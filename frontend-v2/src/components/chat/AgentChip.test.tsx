@@ -74,16 +74,16 @@ describe("AgentChip", () => {
 
   it("each row: the harness icon, the name and the bound model below", async () => {
     const user = userEvent.setup();
-    const sparky: ChipAgent = { ...alpha, id: "sp", name: "Sparky", harness: "omp", model: "mc-openai/GLM-5.3-Flash-EXL3" };
-    const boss: ChipAgent = { ...lead, id: "bo", name: "Boss", harness: "claude", model: "claude-opus-5" };
-    renderChip({ agent: sparky, choices: { canStart: [sparky], onlyOne: [boss] } });
+    const beta: ChipAgent = { ...alpha, id: "sp", name: "Beta", harness: "omp", model: "mc-openai/GLM-5.3-Flash-EXL3" };
+    const boss: ChipAgent = { ...lead, id: "bo", name: "Gamma", harness: "claude", model: "claude-opus-5" };
+    renderChip({ agent: beta, choices: { canStart: [beta], onlyOne: [boss] } });
     await user.click(screen.getByTestId("agent-chip-button"));
     const menu = screen.getByTestId("agent-chip-menu");
 
     const row = within(menu).getByTestId("agent-chip-row");
     expect(within(row).getByTestId("agent-chip-harness")).toHaveAttribute("data-harness", "omp");
     expect(within(row).getByTestId("agent-chip-harness").querySelector("svg")).not.toBeNull();
-    expect(within(row).getByTestId("agent-chip-name")).toHaveTextContent("Sparky");
+    expect(within(row).getByTestId("agent-chip-name")).toHaveTextContent("Beta");
     // The provider path is cut the way the composer's speed line cuts it.
     expect(within(row).getByTestId("agent-chip-model")).toHaveTextContent(/^GLM-5\.3-Flash-EXL3$/);
 
@@ -109,7 +109,7 @@ describe("AgentChip", () => {
 
   it("no model on the agent: the bound runtime's model fills in (same chain as the speed line)", async () => {
     const user = userEvent.setup();
-    const grok: ChipAgent = { ...alpha, id: "g", name: "Grok", harness: "grok", model: null, runtime_id: "rt-grok" };
+    const grok: ChipAgent = { ...alpha, id: "g", name: "Delta", harness: "grok", model: null, runtime_id: "rt-grok" };
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     qc.setQueryData(RUNTIME_ROWS_QUERY_KEY, { runtimes: [{ id: "rt-grok", display_name: "Grok 4.5 (xAI Cloud)", model_identifier: "grok-4.5" }] });
     render(
@@ -123,7 +123,7 @@ describe("AgentChip", () => {
   });
 
   it("the chip shows the draft agent's harness icon before the name", () => {
-    const boss: ChipAgent = { ...alpha, name: "Boss", harness: "claude" };
+    const boss: ChipAgent = { ...alpha, name: "Gamma", harness: "claude" };
     renderChip({ agent: boss, choices: { canStart: [boss], onlyOne: [] } });
     const chip = screen.getByTestId("agent-chip-button");
     const icon = within(chip).getByTestId("agent-chip-harness");
