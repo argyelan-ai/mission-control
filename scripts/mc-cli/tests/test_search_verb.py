@@ -96,3 +96,33 @@ def test_search_is_registered():
     spec = commands.REGISTRY["search"]
     assert spec.endpoints == ("GET /search",)
     assert spec.scope == ""
+
+
+def test_rate_limit_429_is_not_retried(monkeypatch):
+    """MC's search rate limit answers 429; the real client must not turn that
+    into more engine calls (it retries only 5xx / network errors)."""
+    import io
+    import urllib.error
+    from mc_cli import client as client_mod
+    from mc_cli.errors import ClientError
+
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        raise urllib.error.HTTPError(
+            req.full_url, 429, "Too Many Requests", {"Retry-After": "30"},
+            io.BytesIO(b'{"detail":"Too many web searches: at most 20 per minute"}'),
+        )
+
+    monkeypatch.setattr(client_mod.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(client_mod.time, "sleep", lambda s: None)
+    cfg = MagicMock()
+    cfg.api_url = "http://mc.test/api/v1"
+    cfg.require_token.return_value = "t"
+    cfg.dispatch_attempt_id = None
+    cfg.session_role = None
+    real = client_mod.Client(cfg)
+    with pytest.raises(ClientError, match="429"):
+        commands._cmd_search(_args(["search", "x"]), real, cfg)
+    assert len(calls) == 1

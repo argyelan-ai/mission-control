@@ -52,9 +52,10 @@ MCP (harnesses that use MC's MCP server): call the tool `web_search` with
 
 `mc search` answers with a clear message when MC has no engine:
 
-- "Web search is not set up" — the operator has not configured `SEARCH_URL`
-  and MC's own engine is not running.
+- "Web search is not set up" — the operator has switched web search off.
 - "not reachable" / "did not answer in time" — the engine is down or slow.
+- "Too many web searches" / "busy" (HTTP 429) — you searched too often. Wait
+  the seconds it names, then search less: fewer, better queries.
 
 Tell the operator in your report; do not try to reach search engines some
 other way.

@@ -52,8 +52,9 @@ _TRANSPORT: httpx.AsyncBaseTransport | None = None
 _LANG_RE = r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$|^auto$|^all$"
 
 _NOT_SET_UP = (
-    "Web search is not set up: set SEARCH_URL in .env to a SearXNG address, "
-    "or start MC's own engine with `docker compose --profile search up -d searxng`."
+    "Web search is not set up (SEARCH_URL is empty = off). Set SEARCH_URL in .env "
+    "to a SearXNG address, or remove the line to use MC's own engine "
+    "(`docker compose --profile search up -d searxng`), then recreate the backend."
 )
 _NOT_REACHABLE = (
     "Web search engine not reachable. Is it running? Start MC's own engine with "
