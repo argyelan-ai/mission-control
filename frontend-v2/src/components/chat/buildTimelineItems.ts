@@ -12,7 +12,7 @@
  */
 import { isHelperSpawn } from "./helpers";
 import type { ActivityEvent } from "./ToolGroup";
-import type { TimelineChatEvent, ToolEvent } from "@/lib/chatTypes";
+import type { ThinkingEvent, TimelineChatEvent, ToolEvent } from "@/lib/chatTypes";
 import { parseSendCall, type SendCall } from "@/lib/comms";
 
 function isSidechain(ev: TimelineChatEvent): boolean {
@@ -55,6 +55,63 @@ function closesWork(ev: TimelineChatEvent | null): ev is TimelineChatEvent {
  *  cost a tap to get it back. Two or more is where the wall starts. */
 export const ACTIVITY_GROUP_MIN_SIZE = 2;
 
+function thoughtStartMs(ev: ThinkingEvent): number | null {
+  const end = Date.parse(ev.ts);
+  if (Number.isNaN(end)) return null;
+  return end - (typeof ev.durationMs === "number" ? ev.durationMs : 0);
+}
+
+/** Two or more stored rows of ONE thought → one thinking event: the first
+ *  row's id and time, the words joined, the duration from the thought's start
+ *  to its last row (each row's `ts` is when that piece ended). */
+function joinThought(run: ThinkingEvent[]): ThinkingEvent {
+  const first = run[0];
+  const last = run[run.length - 1];
+  const merged: ThinkingEvent = { ...first, text: run.map((ev) => ev.text).join("") };
+  const start = thoughtStartMs(first);
+  const end = Date.parse(last.ts);
+  if (run.some((ev) => typeof ev.durationMs === "number") && start !== null && !Number.isNaN(end)) {
+    merged.durationMs = Math.max(0, end - start);
+  } else {
+    delete merged.durationMs;
+  }
+  return merged;
+}
+
+/**
+ * Consecutive thinking events of one thread are ONE thought. The omp bridge
+ * once ended a thought at every progress note of a running background tool
+ * and stored one row per word (operator finding 28.11.2026; fixed in the
+ * bridge) — rows already stored that way read as one thought here. Anything
+ * between two thinking rows (a reply, a tool call, a message) keeps them
+ * apart; a subagent's thought never joins the main thread's. Returns the
+ * same array when nothing merges.
+ */
+export function mergeAdjacentThinking(events: TimelineChatEvent[]): TimelineChatEvent[] {
+  let out: TimelineChatEvent[] | null = null;
+  let run: ThinkingEvent[] = [];
+  const flush = (upTo: number) => {
+    if (run.length > 1) {
+      out ??= events.slice(0, upTo - run.length);
+      out.push(joinThought(run));
+    } else if (out && run.length === 1) {
+      out.push(run[0]);
+    }
+    run = [];
+  };
+  events.forEach((ev, i) => {
+    if (ev.kind === "thinking") {
+      if (run.length > 0 && run[0].sidechain !== ev.sidechain) flush(i);
+      run.push(ev);
+      return;
+    }
+    flush(i);
+    out?.push(ev);
+  });
+  flush(events.length);
+  return out ?? events;
+}
+
 /**
  * Turns the flat event list into the timeline's render items.
  *
@@ -65,7 +122,8 @@ export const ACTIVITY_GROUP_MIN_SIZE = 2;
  * reference contract asks for: a group covers one working stretch between two
  * things a human said or read.
  */
-export function buildTimelineItems(events: TimelineChatEvent[]): TimelineItem[] {
+export function buildTimelineItems(input: TimelineChatEvent[]): TimelineItem[] {
+  const events = mergeAdjacentThinking(input);
   const out: TimelineItem[] = [];
   let sidechainRun: TimelineChatEvent[] = [];
   let activityRun: ActivityEvent[] = [];
