@@ -158,7 +158,12 @@ describe("InstallRequestCard", () => {
     );
     const result = screen.getByTestId("install-result");
     expect(result).toHaveTextContent(words);
-    if (status === "not_applied") expect(result).toHaveTextContent("config not written");
+    if (status === "not_applied") {
+      // Next step in the UI language; the raw English note only as a tooltip.
+      expect(result).toHaveTextContent(/regenerate the agent's files/i);
+      expect(result).not.toHaveTextContent("config not written");
+      expect(result.querySelector('[title="config not written"]')).not.toBeNull();
+    }
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
   });
 

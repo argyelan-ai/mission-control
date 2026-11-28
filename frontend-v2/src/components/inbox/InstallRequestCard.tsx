@@ -149,7 +149,12 @@ function InstallResult({ approval, payload }: { approval: Approval; payload: Ins
           return (
             <ResultLine key={i} icon={<CircleAlert size={14} />} color={C.warning}>
               {t("installNotApplied", { runtime: runtime ?? "" })}
-              {note(r.note)}
+              {/* The executor's note is English machine text; the card says
+                  the next step in the UI language and keeps the raw note as
+                  a tooltip (K10: one language per screen). */}
+              <p className="mt-1 text-xs break-words text-[var(--color-text-muted)]" title={r.note ?? undefined}>
+                {r.runtime === "host" ? t("installNotAppliedHostHint") : t("installNotAppliedHarnessHint")}
+              </p>
             </ResultLine>
           );
         })}

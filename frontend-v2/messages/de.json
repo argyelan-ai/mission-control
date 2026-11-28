@@ -1008,6 +1008,8 @@
     "installApplied": "Installiert — wirkt sofort ({runtime}).",
     "installNeedsRestart": "Installiert — wirkt ab dem nächsten neuen Chat ({runtime}).",
     "installNotApplied": "Installiert, aber dieser Agent nutzt es noch nicht ({runtime}).",
+    "installNotAppliedHostHint": "Host-Agenten bekommen die Dateien nicht auf diesem Weg. Dateien in den Agent-Einstellungen neu erzeugen.",
+    "installNotAppliedHarnessHint": "Der Harness dieses Agenten liest diese Dateien nicht.",
     "installResultPending": "Freigegeben — noch kein Ergebnis gemeldet.",
     "installResultFailed": "Nicht installiert.",
     "installResultRejected": "Abgelehnt.",
