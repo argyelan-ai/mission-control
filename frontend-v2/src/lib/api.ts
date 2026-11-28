@@ -308,6 +308,8 @@ export type RecordChat = {
   nativeSessionId: string | null;
   pinned: boolean;
   archived: boolean;
+  /** Deleted in the chat list, restorable until the purge (never listed). */
+  deleted?: boolean;
   lastActivityAt: string | null;
   /** When the chat was made — the stable order of an agent's chats. */
   createdAt: string | null;
@@ -399,6 +401,19 @@ export const api = {
       request<RecordChat>("/api/v1/chat-record/chats", { method: "POST", body: JSON.stringify({ agentId }) }),
     history: (chatId: string, limit = 200) =>
       request<RecordHistory>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/history?limit=${limit}`),
+    /** Rename, pin / unpin, archive / unarchive (the chat list's row menu).
+     *  Admins only; the agent's default chat refuses `archived` (409). */
+    updateChat: (chatId: string, body: { title?: string; pinned?: boolean; archived?: boolean }) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    /** Delete from the chat list: a soft delete — `restoreChat` undoes it
+     *  until the purge (30 days). The default chat refuses (409). */
+    deleteChat: (chatId: string) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" }),
+    restoreChat: (chatId: string) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/restore`, { method: "POST" }),
     /** Move a chat to another pair (ADR-105). Refusals come as errors —
      *  read them with `switchRefusal`. */
     switchChat: (chatId: string, body: SwitchRequest) =>
