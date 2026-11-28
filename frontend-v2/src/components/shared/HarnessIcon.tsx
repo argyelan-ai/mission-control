@@ -103,6 +103,8 @@ function OmpMark({ size, strokeWidth: _sw, ...rest }: MarkProps) {
   // License. Monochrome rendering: the colour fills become
   // currentColor, the connector pins are cut out instead of painted dark, and
   // the right leg stops where the connector starts so the cut-outs stay open.
+  // The two decorative dots on the top bar are left out: in one colour they
+  // sit on the bar and cannot be seen.
   // viewBox padded to a square (120×90 → 120×120).
   return (
     <svg width={size} height={size} viewBox="0 -15 120 120" fill="currentColor"
@@ -111,8 +113,6 @@ function OmpMark({ size, strokeWidth: _sw, ...rest }: MarkProps) {
       <rect x="25" y="20" width="12" height="62" rx="2" />
       <rect x="75" y="20" width="12" height="36" rx="2" />
       <path fillRule="evenodd" d="M74 55h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H74a3 3 0 0 1-3-3V58a3 3 0 0 1 3-3ZM76 59v8h3v-8ZM82 59v8h3v-8Z" />
-      <circle cx="18" cy="14" r="2" opacity="0.8" />
-      <circle cx="102" cy="14" r="2" opacity="0.8" />
     </svg>
   );
 }
@@ -149,12 +149,21 @@ interface HarnessIconProps {
   strokeWidth?: number;
 }
 
+// Own-key lookup: harness values come from the backend, and a plain object
+// index would hand back Object.prototype members for keys like "constructor".
+function ownMark<T>(map: Partial<Record<string, T>>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+
 export function HarnessIcon({ harness, size = 12, className, style, strokeWidth = 1.75 }: HarnessIconProps) {
-  const Custom = CUSTOM_MARKS[harness as AnyHarness];
+  const Custom = ownMark(CUSTOM_MARKS, harness);
   if (Custom) {
-    return <Custom size={size} strokeWidth={strokeWidth} className={className} style={style} />;
+    return (
+      <Custom size={size} strokeWidth={strokeWidth} className={className}
+        style={{ flexShrink: 0, ...style }} />
+    );
   }
-  const LucideMark = LUCIDE_MARKS[harness as AnyHarness | "jarvis"] ?? Terminal;
+  const LucideMark = ownMark(LUCIDE_MARKS, harness) ?? Terminal;
   return (
     <LucideMark
       size={size}

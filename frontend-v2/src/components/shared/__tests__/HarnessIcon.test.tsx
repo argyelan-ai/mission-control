@@ -47,4 +47,24 @@ describe("HarnessIcon", () => {
     expect(svgOf("jarvis").getAttribute("class")).toMatch(/lucide-audio-waveform/);
     expect(svgOf("something-new").getAttribute("class")).toMatch(/lucide-terminal/);
   });
+
+  it("keeps custom marks from shrinking in flex rows, like the lucide branch", () => {
+    for (const h of ["hermes", "kimi", "omp", "claude", "grok"]) {
+      const { container } = render(<HarnessIcon harness={h} style={{ color: "red" }} />);
+      const svg = container.querySelector("svg") as SVGElement;
+      expect(svg.style.flexShrink, h).toBe("0");
+      expect(svg.style.color, h).toBe("red");
+    }
+  });
+
+  it("treats prototype keys as unknown harnesses (terminal fallback, no crash)", () => {
+    for (const h of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+      expect(svgOf(h).getAttribute("class"), h).toMatch(/lucide-terminal/);
+    }
+  });
+
+  it("draws no invisible geometry in the omp mark", () => {
+    // currentColor dots on a currentColor bar can never be seen
+    expect(svgOf("omp").querySelectorAll("circle").length).toBe(0);
+  });
 });
