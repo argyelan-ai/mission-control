@@ -117,9 +117,11 @@ mkdir -p "${HOME}/.mc/mcp-screenshots"
 
 # Bundled text-only skills (skills/ in this repo, e.g. web-search) into the
 # skills library — never overwrites a skill that is already there.
-echo ""
-echo "🧩 Bundled skills -> ~/.mc/skills/ ..."
-bash scripts/seed-bundled-skills.sh
+if [ -f scripts/seed-bundled-skills.sh ]; then
+  echo ""
+  echo "🧩 Bundled skills -> ~/.mc/skills/ ..."
+  bash scripts/seed-bundled-skills.sh
+fi
 
 echo ""
 echo "Next steps:"
