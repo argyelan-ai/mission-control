@@ -37,3 +37,17 @@ def test_a_deliberate_override_is_kept():
 def test_service_without_environment_gets_one():
     out = cr._ensure_search_url(["    image: x"])
     assert out[-2:] == ["    environment:", ENTRY]
+
+
+def test_rewrite_adds_mc_search_url_to_an_existing_agent_service():
+    content = (
+        "services:\n"
+        "  mc-agent-probe:\n"
+        "    <<: *claude-agent-base\n"
+        "    container_name: mc-agent-probe\n"
+        "    environment:\n"
+        "      - AGENT_NAME=probe\n"
+    )
+    out = cr._rewrite_compose(content, {})
+    assert out.splitlines().count(ENTRY) == 1
+    assert cr._rewrite_compose(out, {}) == out  # idempotent
