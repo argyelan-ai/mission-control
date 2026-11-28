@@ -232,6 +232,9 @@ class Settings(BaseSettings):
     # Uhrzeit (Europe/Zurich, "HH:MM") zu der das Briefing generiert wird.
     jarvis_briefing_hour: str = "06:30"
 
+    # MC Base URL (externally reachable, for Telegram URL buttons)
+    mc_base_url: str = "http://localhost"
+
     # ── Web search (SearXNG) ─────────────────────────────────────────────
     # GET /api/v1/search, `mc search` and the MCP tool `web_search` proxy to
     # this SearXNG address (routers/search.py). Default = MC's own optional
@@ -240,9 +243,6 @@ class Settings(BaseSettings):
     search_url: str = "http://searxng:8080"
     # Seconds the backend waits for the engine before answering 504.
     search_timeout_s: float = 10.0
-
-    # MC Base URL (externally reachable, for Telegram URL buttons)
-    mc_base_url: str = "http://localhost"
 
     # Base URL for the mc-node-agent install one-liner (POST
     # /api/v1/nodes/pairing-codes) — deliberately separate from
