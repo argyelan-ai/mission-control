@@ -672,6 +672,32 @@ def _ensure_msg_delivery_mode(body_lines: list[str]) -> list[str]:
     return body
 
 
+# Web search (routers/search.py): agents call `mc search` through MC; this
+# env var is only for a direct SearXNG JSON call from inside a container.
+# It follows the backend's SEARCH_URL from .env (default: MC's own engine on
+# the compose network), so the engine changes in one place.
+_SEARCH_URL_ENTRY = "      - MC_SEARCH_URL=${SEARCH_URL:-http://searxng:8080}"
+
+
+def _ensure_search_url(body_lines: list[str]) -> list[str]:
+    """Ensure ``MC_SEARCH_URL`` is in the service's environment block.
+
+    Idempotent; an existing MC_SEARCH_URL entry (any value) is kept so a
+    deliberate per-service override survives re-rendering.
+    """
+    body = list(body_lines)
+    if any(line.strip().startswith("- MC_SEARCH_URL=") for line in body):
+        return body
+    env_range = _find_block_range(body, "environment")
+    if env_range is not None:
+        _, end = env_range
+        body.insert(end, _SEARCH_URL_ENTRY)
+    else:
+        body.append("    environment:")
+        body.append(_SEARCH_URL_ENTRY)
+    return body
+
+
 def _harness_for_image(image: str | None) -> str | None:
     """Reverse of ``HARNESS_IMAGES``: which harness runs on ``image``.
 
@@ -1033,6 +1059,9 @@ def _rewrite_compose(
         # Fleet default nudge+pull (W2.1, ADR-071) for every agent service.
         body_lines = _ensure_msg_delivery_mode(body_lines)
 
+        # Web search engine address for every agent service (MC_SEARCH_URL).
+        body_lines = _ensure_search_url(body_lines)
+
         # ADR-084: per-harness env overrides — omp harness gets ACP via
         # harness_compat.omp_driver_for, never an agent-name list.
         body_lines = _ensure_agent_env_overrides(
@@ -1103,8 +1132,8 @@ def _build_new_agent_block(
       ``_anchor_images()``. Defaults to None for direct unit calls, which then
       falls back to comparing against the module constants (i.e. never emit) —
       production callers pass the real map.
-    - Env: standard 7-var set (AGENT_NAME, MC_API_URL, MC_TOKEN, RECYCLER,
-      VAULT_PATH, VAULT_INBOX, AGENT_SLUG).
+    - Env: standard set (AGENT_NAME, MC_API_URL, MC_TOKEN, RECYCLER,
+      MSG_DELIVERY_MODE, VAULT_PATH, VAULT_INBOX, AGENT_SLUG, MC_SEARCH_URL).
     - Volumes: 4 standard mounts + optional vault :rw when ``is_vault_writer``.
       For claude AND openclaude anchors, workspace-ref; for the claude anchor
       only, also shared-deliverables and shared-mcp — see
@@ -1159,6 +1188,7 @@ def _build_new_agent_block(
         f"      - AGENT_VAULT_PATH=/vault/agents/{slug}",
         "      - AGENT_VAULT_INBOX=/vault/_inbox",
         f"      - AGENT_SLUG={slug}",
+        _SEARCH_URL_ENTRY,
     ]
     # ADR-084: per-harness env overrides — same decision as the rewrite loop
     # (harness from the resolved image; OMP_DRIVER_DEFAULT=native rolls the
