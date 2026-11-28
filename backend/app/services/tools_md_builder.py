@@ -1678,6 +1678,14 @@ Rules:
 
     quick_ref = "\n\n".join(flow_blocks)
 
+    # Web search (routers/search.py): a base tool, no scope. One line, no
+    # address — MC holds the engine address (SEARCH_URL), agents get it as
+    # MC_SEARCH_URL only for a direct SearXNG JSON call.
+    web_search_line = (
+        "Web search: `mc search <query>` (title, url, snippet — cite the urls; "
+        "never put private data in a query). In a container, $MC_SEARCH_URL is the engine itself (SearXNG JSON API)."
+    )
+
     # ── Assemble ───────────────────────────────────────────────────────────
     sections = [s for s in [knowledge_section, vault_section, vault_remember_section, memory_section, heartbeat_section, help_request_section, comm_v2_section, extension_section, install_request_section, credentials_section, deploy_section] if s]
     main_body = "\n\n".join(sections)
@@ -1690,6 +1698,8 @@ All requests need the Authorization header:
   Authorization: Bearer $MC_AGENT_TOKEN
 
 API base: http://localhost
+
+{web_search_line}
 
 ---
 

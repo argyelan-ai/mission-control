@@ -105,6 +105,7 @@ CANONICAL_VERBS: dict[str, str] = {
     "project": "One project: phases + briefing (`<id-or-name>`).",
     "agents": "The board's agents + who is reachable.",
     "ext": "Request a skill from the operator: search/request/status.",
+    "search": "Web search (title, url, snippet) — cite the urls.",
 }
 
 
@@ -183,6 +184,8 @@ CANONICAL_VERB_SCOPES: dict[str, str | None] = {
     # POST/GET /agent/install-requests — require_agent only; the operator's
     # approval is the gate, an agent may request for itself.
     "ext": None,
+    # GET /api/v1/search — require_user_or_agent, no scope (routers/search.py).
+    "search": None,
 }
 
 
@@ -345,7 +348,9 @@ DOC_TOPICS: dict[str, DocTopicSpec] = {
     "tasks": DocTopicSpec(
         title="Task Lifecycle & Verb Reference",
         audience="all",
-        max_bytes=7000,
+        # 7000 -> 7100 (2026-11-28): one more verb line (`mc search`, web
+        # search) — the doc was at ~6990 bytes, no line fits under 7000.
+        max_bytes=7100,
         when_to_read="When unsure which CLI verb applies, or for the close/reflection protocol.",
     ),
     "groupchat": DocTopicSpec(
