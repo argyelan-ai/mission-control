@@ -132,6 +132,7 @@ Eine ruhige, warm-dunkle Architektur: vier Text-Stufen auf drei Flächen-Tönen,
 ### Primary (Clay)
 - **Clay-Akzent** (dunkel #DF8B70, hell #A44E31): der einzige Akzent, **sparsam**: Primär-/Senden-Aktion, Marke (Wordmark), Fokus-Rahmen, Messmarken. Ausgangston ist Clay #D97757; dunkel im selben Farbton auf L 65,6 % angehoben, damit er als Text auf jeder Fläche inkl. dem gehobenen Hover AA schafft (4.52, tiefster Wert), hell abgedunkelt (gleicher Farbton). Hover-Stufe #E59A82 (dunkel, heller) / #8F4329 (hell, dunkler). Tiefe = immer die dunklere Stufe: dunkel #C6613F, hell #7F3A24 (8.29 auf Weiss). `border-accent` (40 % Clay) für betonte Rahmen.
 - **Auswahl ist neutral:** `accent-subtle` ist trotz des Namens **keine** Clay-Tönung, sondern ein neutraler Schleier aus `overlay` (dunkel 8 %, hell 6 %) — gewählte Zeile, aktiver Tab, aktiver Chip. So bleibt Clay selten und die Fläche ruhig; die Auswahl trägt über Schleier + Text/Balken.
+- **Lesetext bleibt neutral:** Code in Chat-Nachrichten (Inline-Code und Code-Blöcke, `MarkdownContent`) steht in `text-primary`, Inline-Code auf dem neutralen `accent-subtle`-Schleier. Code ist Inhalt, kein Signal; in einer code-lastigen Antwort würde Clay die Fläche dominieren. Im Lesetext tragen nur Links und die h1-Stufe Clay.
 - **On-Accent** (dunkel #141413, 7.08:1; hell #FFFFFF, 5.66:1): Text/Icons auf Clay-Flächen. Dunkel nie Weiss auf Clay.
 
 ### Neutral
