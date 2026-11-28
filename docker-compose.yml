@@ -128,6 +128,7 @@ services:
       # Web search (routers/search.py): SearXNG address the backend proxies to.
       # Default = MC's own engine (profile `search`); any SearXNG URL in .env wins.
       SEARCH_URL: ${SEARCH_URL:-http://searxng:8080}
+      SEARCH_TIMEOUT_S: ${SEARCH_TIMEOUT_S:-10}
       # Night shift runner (Etappe 2: frozen) — off unless set in .env
       NIGHT_SHIFT_RUNNER_ENABLED: ${NIGHT_SHIFT_RUNNER_ENABLED:-false}
       # Head watchdog: stop after N min without progress; hard limit = emergency brake
