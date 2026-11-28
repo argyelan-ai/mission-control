@@ -187,3 +187,99 @@ def test_log_redaction_leaves_other_q_params_alone():
     from app.log_redaction import redact_secrets
     line = "GET /api/v1/tasks?q=keep-me"
     assert redact_secrets(line) == line
+
+
+# ── Critic round 1: rate limit, engine address in logs, /search suffix, control chars ──
+
+
+async def _agent_headers(async_session: AsyncSession) -> dict[str, str]:
+    raw, token_hash = generate_agent_token()
+    agent = Agent(name=f"A-{uuid.uuid4().hex[:6]}", agent_runtime="cli-bridge",
+                  agent_token_hash=token_hash)
+    async_session.add(agent)
+    await async_session.commit()
+    return {"Authorization": f"Bearer {raw}"}
+
+
+async def test_one_caller_is_rate_limited_with_a_clear_429(client, engine, async_session, monkeypatch):
+    """A looping agent must not hammer the public engines: N/min per caller."""
+    seen, _ = engine
+    monkeypatch.setattr(settings, "search_rate_per_min", 3)
+    monkeypatch.setattr(settings, "search_rate_global_per_min", 100)
+    headers = await _agent_headers(async_session)
+    codes = [
+        (await client.get("/api/v1/search", params={"q": "x"}, headers=headers)).status_code
+        for _ in range(5)
+    ]
+    assert codes == [200, 200, 200, 429, 429]
+    assert len(seen) == 3  # refused calls never reach the engine
+    r = await client.get("/api/v1/search", params={"q": "x"}, headers=headers)
+    assert r.status_code == 429
+    assert "3 per minute" in r.json()["detail"]
+    assert 1 <= int(r.headers["Retry-After"]) <= 60
+    # 429 is a 4xx: the mc CLI does not retry it (client.py retries only 5xx)
+
+
+async def test_rate_limit_is_per_caller(client, engine, async_session, monkeypatch):
+    monkeypatch.setattr(settings, "search_rate_per_min", 1)
+    monkeypatch.setattr(settings, "search_rate_global_per_min", 100)
+    a, b = await _agent_headers(async_session), await _agent_headers(async_session)
+    assert (await client.get("/api/v1/search", params={"q": "x"}, headers=a)).status_code == 200
+    assert (await client.get("/api/v1/search", params={"q": "x"}, headers=a)).status_code == 429
+    assert (await client.get("/api/v1/search", params={"q": "x"}, headers=b)).status_code == 200
+
+
+async def test_global_rate_limit_caps_all_callers_together(client, engine, async_session, monkeypatch):
+    seen, _ = engine
+    monkeypatch.setattr(settings, "search_rate_per_min", 100)
+    monkeypatch.setattr(settings, "search_rate_global_per_min", 2)
+    codes = []
+    for _ in range(3):
+        h = await _agent_headers(async_session)
+        codes.append((await client.get("/api/v1/search", params={"q": "x"}, headers=h)).status_code)
+    assert codes == [200, 200, 429]
+    assert len(seen) == 2
+
+
+async def test_rate_limit_zero_means_off(auth_client, engine, monkeypatch):
+    monkeypatch.setattr(settings, "search_rate_per_min", 0)
+    monkeypatch.setattr(settings, "search_rate_global_per_min", 0)
+    for _ in range(5):
+        assert (await auth_client.get("/api/v1/search", params={"q": "x"})).status_code == 200
+
+
+async def test_engine_address_is_not_logged(auth_client, engine, caplog):
+    """httpx logs every request URL at INFO — the engine host is private (.env)."""
+    import logging
+    with caplog.at_level(logging.DEBUG):
+        r = await auth_client.get("/api/v1/search", params={"q": "x"})
+        logging.getLogger("httpx").info("HTTP Request: GET http://unrelated.test/x")
+    assert r.status_code == 200
+    assert "search-engine.test" not in caplog.text
+    # only the engine call is hidden; other httpx lines still log
+    assert "unrelated.test" in caplog.text
+
+
+@pytest.mark.parametrize("pasted", [ENGINE + "/search", ENGINE + "/search/", ENGINE + "/"])
+async def test_search_url_with_search_path_still_works(auth_client, engine, monkeypatch, pasted):
+    seen, _ = engine
+    monkeypatch.setattr(settings, "search_url", pasted)
+    r = await auth_client.get("/api/v1/search", params={"q": "x"})
+    assert r.status_code == 200, r.text
+    assert seen[-1].url.path == "/search"
+
+
+async def test_control_characters_never_reach_the_agent(auth_client, engine):
+    _, state = engine
+    state["handler"] = lambda req: httpx.Response(200, json={"results": [
+        {"title": "evil\x1b[31mred\x07", "url": "https://example.com/e",
+         "content": "a\x1b]0;pwned\x07b\x00c\x9bd"},
+        {"title": "bad url", "url": "https://example.com/x\x1b[2J", "content": ""},
+    ]})
+    r = await auth_client.get("/api/v1/search", params={"q": "x"})
+    assert r.status_code == 200
+    body = r.json()
+    for item in body["results"]:
+        for value in item.values():
+            assert not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in value), item
+    assert [x["url"] for x in body["results"]] == ["https://example.com/e"]
