@@ -619,6 +619,79 @@ async def sync_docker_agent_files(
     return results
 
 
+def host_skills_dir(agent: Agent) -> Path:
+    """The folder a native-claude host agent loads its MC skills from:
+    ``<workspace_path>/claude-config/.claude/skills`` (read via
+    ``--add-dir <claude-config>``, see :func:`sync_host_agent_files`)."""
+    return Path(agent.workspace_path) / "claude-config" / ".claude" / "skills"
+
+
+def sync_host_agent_skills(agent: Agent) -> str:
+    """The ONE writer of host-agent skills. Called by ``sync_host_agent_files``
+    (sync-config + install path) and by ``PATCH /agents/{id}/skills`` (the
+    Skills matrix), so all three write and clean the same folder.
+
+    Mirrors ``agent.cli_skills`` into :func:`host_skills_dir` for harnesses
+    with the native host launcher (capability matrix:
+    ``host_native_launcher``). Never raises. Returns a status string:
+
+    * ``synced (N ok)`` — every assigned skill is on disk;
+    * ``partial: ...`` — assigned names that are not in the skills library
+      (``sync_agent_skills_to_disk`` skips those silently);
+    * ``error: ...`` — the copy failed;
+    * ``skipped (...)`` — harness without an MC skills folder, nothing written.
+    """
+    from app.services.harness_compat import capabilities_for
+    from app.services.plugin_manager import sync_agent_skills_to_disk
+
+    harness = getattr(agent, "harness", None)
+    if not capabilities_for(harness).host_native_launcher:
+        return f"skipped (harness={harness!r} has no MC skills folder)"
+    if not agent.workspace_path:
+        return f"error: host agent {agent.name} has no workspace_path set"
+    target = host_skills_dir(agent)
+    try:
+        skill_sync = sync_agent_skills_to_disk(
+            _agent_slug(agent), agent.cli_skills, target_dir=target,
+        )
+    except Exception as e:
+        logger.error("sync_host_agent_skills(%s): %s", agent.name, e)
+        return f"error: {e}"
+    failed = sorted(k for k, v in skill_sync.items() if v is not True)
+    if failed:
+        return f"error: copy failed for {', '.join(failed)}"
+    missing = sorted(
+        n for n in (agent.cli_skills or [])
+        if not (target / n / "SKILL.md").is_file()
+    )
+    if missing:
+        return f"partial: not in the skills library: {', '.join(missing)}"
+    return f"synced ({len(skill_sync)} ok)"
+
+
+def host_launcher_skills_gap(agent: Agent) -> str | None:
+    """``None`` when the launcher that really starts this host agent passes
+    ``--add-dir`` (so it reads :func:`host_skills_dir`); otherwise the reason.
+
+    Wizard-created host agents start from ``<workspace_path>/run.sh``
+    (host_provisioning, only re-rendered by re-provisioning). All others use
+    the generated ``AGENTS_DIR/<slug>-host/start-claude.sh`` (re-rendered by
+    sync-config, step 4d)."""
+    wizard_run = Path(agent.workspace_path) / "run.sh"
+    if wizard_run.is_file():
+        launcher, fix = wizard_run, "re-provision the agent"
+    else:
+        launcher = AGENTS_DIR / f"{_agent_slug(agent)}-host" / "start-claude.sh"
+        fix = "run sync-config for the agent"
+    try:
+        text = launcher.read_text(encoding="utf-8")
+    except OSError:
+        return f"launcher {launcher.name} not found; {fix}"
+    if "--add-dir" not in text:
+        return f"launcher {launcher.name} does not load the skills folder (no --add-dir); {fix}"
+    return None
+
+
 async def sync_host_agent_files(
     session: AsyncSession,
     agent: Agent,
@@ -632,10 +705,19 @@ async def sync_host_agent_files(
     Hermes: ``~/.mc/agents/hermes/claude-config/``).
 
     Mirrors steps 1–4 of the docker variant (Template → DB → File for
-    SOUL/HEARTBEAT/USER/MEMORY/TOOLS). Skips steps 5–6 (settings.json + .env
-    + skills sync) because those wire up the openclaude shim — host agents
-    run their own native CLI (Boss: claude binary, Hermes: MCP bridge) and
-    manage their runtime config independently.
+    SOUL/HEARTBEAT/USER/MEMORY/TOOLS). Skips step 5 (settings.json + .env)
+    because that wires up the openclaude shim — host agents run their own
+    native CLI (claude binary, or the Hermes MCP bridge) and manage their
+    runtime config independently.
+
+    Skills (step 4e) are written only for a harness with the native launcher
+    (claude today), into
+    ``claude-config/.claude/skills``: the generated launcher (start-agent.sh.j2)
+    starts claude with ``--add-dir <claude-config>``, and Claude Code loads
+    ``.claude/skills`` of every added directory. The plain
+    ``claude-config/skills`` folder the docker agents use would NOT be read
+    here — the launcher unsets CLAUDE_CONFIG_DIR (OAuth keychain) and runs
+    in a different cwd.
 
     Returns a per-file status dict in the same shape as the docker variant
     so callers can render identically.
@@ -746,6 +828,10 @@ async def sync_host_agent_files(
     except Exception as e:
         logger.error("sync_host_agent_files(%s) start-claude.sh: %s", agent.name, e)
         results["start-claude.sh"] = f"error: {e}"
+
+    # 4e. Skills — the one host skills writer (also used by the install path
+    # and the Skills matrix), see sync_host_agent_skills.
+    results["skills"] = sync_host_agent_skills(agent)
 
     # 5. DB-Updates persist (SOUL.md/HEARTBEAT.md/MEMORY.md may have been updated)
     session.add(agent)

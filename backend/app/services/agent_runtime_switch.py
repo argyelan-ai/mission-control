@@ -821,12 +821,20 @@ async def switch_agent_runtime(
     # ADR-084: a harness switch must announce its consequences. Plugins and
     # skills that cannot run on the target harness are a VISIBLE warning on
     # the switch result (and in the log) — never a silent drop.
+    # Plugins and skills are separate columns (omp reads skills, not plugins).
     _caps = capabilities_for(effective_new_harness)
-    if not _caps.cli_plugins and (agent.cli_plugins or agent.cli_skills):
+    _lost = [
+        label for label, supported, assigned in (
+            ("CLI-Plugins", _caps.cli_plugins, agent.cli_plugins),
+            ("Skills", _caps.cli_skills, agent.cli_skills),
+        ) if not supported and assigned
+    ]
+    if _lost:
         _warn = (
-            f"Harness '{effective_new_harness}' unterstuetzt keine CLI-Plugins/"
-            f"Skills — die zugewiesenen Eintraege des Agenten '{agent.name}' "
-            f"laufen nach dem Wechsel nicht mehr (Fähigkeiten-Matrix, ADR-084)."
+            f"Harness '{effective_new_harness}' unterstuetzt keine "
+            f"{'/'.join(_lost)} — die zugewiesenen Eintraege des Agenten "
+            f"'{agent.name}' laufen nach dem Wechsel nicht mehr "
+            f"(Fähigkeiten-Matrix, ADR-084)."
         )
         warnings = warnings + [_warn]
         logger.warning("runtime switch %s: %s", agent.name, _warn)

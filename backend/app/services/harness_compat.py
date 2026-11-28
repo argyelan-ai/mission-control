@@ -325,11 +325,17 @@ class HarnessCapabilities:
     #: claude-agent anchor.
     shared_mcp_mount: bool
     #: native start-claude.sh launcher for host agents — docker_agent_sync
-    #: renders it only for harness claude.
+    #: renders it only for harness claude. The launcher passes --add-dir on
+    #: the claude-config dir, so it also decides whether a host agent gets
+    #: MC-synced skills (claude-config/.claude/skills).
     host_native_launcher: bool
-    #: Claude-Code plugin/skill files take effect on this harness (settings.json
+    #: Claude-Code plugin files take effect on this harness (settings.json
     #: consumer). omp/kimi carry their own config surfaces and ignore them.
     cli_plugins: bool
+    #: MC-synced skill folders (``claude-config/skills`` → the container's
+    #: ``~/.claude/skills``) take effect. omp reads that folder too (live
+    #: 2026-11-28: a fresh omp chat lists exactly the assigned skills); kimi
+    #: is unmeasured and stays off.
     cli_skills: bool
 
 
@@ -353,7 +359,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         shared_mcp_mount=False,
         host_native_launcher=False,
         cli_plugins=False,
-        cli_skills=False,
+        cli_skills=True,  # reads ~/.claude/skills (live 2026-11-28)
     ),
     "kimi": HarnessCapabilities(
         settings_extras=False,

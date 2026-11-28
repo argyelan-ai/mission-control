@@ -26,7 +26,11 @@ BINARY="{{ binary }}"
 # Boss host, see docker/mc-claude-agent/start-claude.sh +
 # docker/boss-host/start-claude.sh) — omitting it here would leave this the
 # only claude agent still blocking on tool-call approval too.
-CLAUDE_ARGS="--strict-mcp-config --mcp-config {{ mcp_config_path }} --dangerously-skip-permissions"
+# --add-dir on the agent's claude-config: Claude Code loads .claude/skills of
+# every added dir — that is where sync_host_agent_files writes the assigned
+# skills (agent.cli_skills). Paths in single quotes: tmux runs
+# "$BINARY $CLAUDE_ARGS" through a shell, so a space must not split them.
+CLAUDE_ARGS="--strict-mcp-config --mcp-config '{{ mcp_config_path }}' --dangerously-skip-permissions --add-dir '$WORKSPACE/claude-config'"
 {% else %}
 CLAUDE_ARGS=""
 {% endif %}
