@@ -94,7 +94,9 @@ export function MarkdownContent({ content, compact = false }: { content: string;
           <InCodeBlock.Provider value={true}>
             <pre
               className="block px-4 py-3 rounded-dense text-xs font-mono mb-3 overflow-x-auto"
-              style={{ background: "var(--color-bg-elevated)", color: C.accent, border: "1px solid var(--color-border)" }}
+              // Code is reading content, not a signal: neutral text tone, so a
+              // code-heavy answer stays calm (operator request 28.11.2026).
+              style={{ background: "var(--color-bg-elevated)", color: C.textPrimary, border: "1px solid var(--color-border)" }}
             >
               {children}
             </pre>
@@ -102,7 +104,7 @@ export function MarkdownContent({ content, compact = false }: { content: string;
         ),
         code: ({ children, className }) => {
           return useContext(InCodeBlock) ? (
-            <code className="block text-xs font-mono" style={{ color: C.accent }}>
+            <code className="block text-xs font-mono" style={{ color: C.textPrimary }}>
               {children}
             </code>
           ) : (
@@ -112,7 +114,7 @@ export function MarkdownContent({ content, compact = false }: { content: string;
             // and — since the page itself must never scroll sideways — got
             // clipped, so the end of the identifier was simply unreadable.
             <code className="px-1.5 py-0.5 rounded-sm text-xs font-mono"
-              style={{ background: C.accentSubtle, color: C.accent, overflowWrap: "anywhere" }}>
+              style={{ background: C.accentSubtle, color: C.textPrimary, overflowWrap: "anywhere" }}>
               {children}
             </code>
           );
