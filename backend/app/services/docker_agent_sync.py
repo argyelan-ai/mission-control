@@ -634,7 +634,7 @@ async def sync_host_agent_files(
     Mirrors steps 1–4 of the docker variant (Template → DB → File for
     SOUL/HEARTBEAT/USER/MEMORY/TOOLS). Skips step 5 (settings.json + .env)
     because that wires up the openclaude shim — host agents run their own
-    native CLI (Boss: claude binary, Hermes: MCP bridge) and manage their
+    native CLI (claude binary, or the Hermes MCP bridge) and manage their
     runtime config independently.
 
     Skills (step 4e) are written only for a harness with the native launcher
