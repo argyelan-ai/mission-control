@@ -277,6 +277,16 @@
     "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
     "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-09-16", "recheck": "jarvis gains a task loop (it would then enter the dev ring)", "evidence": ["backend/app/services/host_harness_adapter.py:363-375"]},
     "guest-session": {"status": "open", "note": "box status needs tasks:read; a session token carries only comms:talk — not measured"}
+   }},
+   {"id": "web-search", "label": "Web search (`mc search` / MCP `web_search`)", "cells": {
+    "claude": {"status": "partial", "note": "`mc search` verb -> GET /api/v1/search (SearXNG via SEARCH_URL); needs a rebuilt agent image and a running engine — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "backend/app/routers/search.py:92-93", "docker/mc-claude-agent/Dockerfile:164-167"]},
+    "openclaude": {"status": "partial", "note": "`mc search` verb in the image after a rebuild — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "docker/mc-agent-base/Dockerfile:128-131"]},
+    "omp": {"status": "partial", "note": "`mc search` verb (omp agents use the `mc` CLI) — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "backend/app/routers/search.py:92-93"]},
+    "kimi": {"status": "partial", "note": "`mc search` verb in the image after a rebuild — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "docker/mc-kimi-agent/Dockerfile:123-126"]},
+    "hermes": {"status": "partial", "note": "MCP tool `web_search` (agent mode, own token) — not yet run live", "evidence": ["scripts/mc-mcp.py:2103-2104"]},
+    "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
+    "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-11-28", "recheck": "jarvis gains a task loop (it would then enter the dev ring)"},
+    "guest-session": {"status": "no", "note": "the proxy takes a user or agent token; a session token (comms:talk only) is refused and mc-mcp does not offer `web_search` to a session", "since": "2026-11-28", "recheck": "routers/search.py accepts comms session tokens", "evidence": ["scripts/mc-mcp.py:2103-2104"]}
    }}
   ]},
   {"group": "Extensions", "rows": [
