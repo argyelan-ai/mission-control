@@ -65,4 +65,35 @@ describe("warm neutral palette", () => {
       expect(ratio(col(vars, t), page), t).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it("dark: hover / chip fill LIFTS above page and card (a resting fill never sinks into a black hole)", () => {
+    const hover = lum(col(dark, "--color-bg-hover"));
+    expect(hover).toBeGreaterThan(lum(col(dark, "--color-bg-deep")));
+    expect(hover).toBeGreaterThan(lum(col(dark, "--color-bg-surface")));
+    expect(ratio(col(dark, "--color-bg-hover"), col(dark, "--color-bg-surface"))).toBeGreaterThanOrEqual(1.1);
+  });
+
+  it("selection / active-chip fill (accent-subtle) is a neutral overlay, not a clay tint", () => {
+    for (const block of [":root", ':root[data-theme="light"]']) {
+      const v = blockVars(block, css).get("--color-accent-subtle") ?? dark.get("--color-accent-subtle") ?? "";
+      expect(v, block).toMatch(/var\(--color-overlay\)/);
+      expect(v, block).not.toMatch(/--color-accent\b/);
+    }
+  });
+
+  it("accent-deep is the deeper step in both modes, and AA as text in light", () => {
+    expect(lum(col(light, "--color-accent-deep"))).toBeLessThan(lum(col(light, "--color-accent")));
+    expect(lum(col(dark, "--color-accent-deep"))).toBeLessThan(lum(col(dark, "--color-accent")));
+    for (const s of ["--color-bg-deep", "--color-bg-base", "--color-bg-surface", "--color-bg-elevated", "--color-bg-hover"]) {
+      expect(ratio(col(light, "--color-accent-deep"), col(light, s)), s).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each([["dark", dark], ["light", light]] as const)("%s: text-muted is its own step between secondary and dim", (_m, vars) => {
+    const [sec, mut, dim] = ["--color-text-secondary", "--color-text-muted", "--color-text-dim"].map((t) => col(vars, t));
+    expect(mut).not.toBe(sec);
+    expect(mut).not.toBe(dim);
+    const [ls, lm, ld] = [sec, mut, dim].map(lum);
+    expect(Math.min(ls, ld) < lm && lm < Math.max(ls, ld)).toBe(true);
+  });
 });

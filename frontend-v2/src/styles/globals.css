@@ -258,13 +258,15 @@
   /* ---- Backgrounds (Stufung = Tiefe: deep → hover, neutral) ---- */
   /* Warm neutral palette (operator decision 28.11.2026). Three grounds:
      sidebar/inset (darker) → page → lifted (cards, composer, dialogs share
-     ONE lift tone; borders separate card-in-card). Hover/pressed SINKS
-     below the page instead of lifting, so it reads on every ground. */
+     ONE lift tone; borders separate card-in-card). Hover/pressed/chip fill
+     LIFTS one more step (≈ a 8–10 % light veil, like the reference): many
+     controls use bg-hover as their RESTING fill, and a sunken near-black
+     fill read as a hole under the page. */
   --color-bg-deep: #262624;     /* page */
   --color-bg-base: #1f1e1d;     /* sidebar, drawer, inset, code */
   --color-bg-surface: #30302e;  /* cards, islands */
   --color-bg-elevated: #30302e; /* composer, dialogs, popovers, bubbles */
-  --color-bg-hover: #141413;    /* hover / pressed / chip fill */
+  --color-bg-hover: #383835;    /* hover / pressed / chip fill — above page (1.29) and card (1.12) */
   --color-bg-dark: var(--color-bg-deep);
 
   /* ---- Text (alle ≥4.5:1 auf ALLEN fünf Flächen inkl. bg-hover) ----
@@ -273,8 +275,8 @@
      ist auch text-dim ein AA-Textton; die Stufung primary → dim bleibt. */
   --color-text-primary: #faf9f5;   /* 14.39 on page */
   --color-text-secondary: #c2c0b6; /*  8.31 on page */
-  --color-text-muted: #c2c0b6;     /* same step as secondary (the warm palette has three text tones) */
-  --color-text-dim: #9c9a92;       /*  5.38 on page, 4.69 on card (lowest) */
+  --color-text-muted: #b0aea5;     /*  6.82 on page — midpoint, keeps the secondary → muted → dim step */
+  --color-text-dim: #a3a199;       /* reference #9c9a92 +2.8 % L: AA on the lifted hover too (4.55, lowest) */
   --color-text-body: var(--color-text-primary);
   --color-text: var(--color-text-primary); /* alias used by a few components */
 
@@ -284,13 +286,15 @@
   --color-border-strong: rgba(222, 220, 209, 0.22);
   --color-border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent);
 
-  /* ---- Accent — clay. Brand colour for primary actions, focus, selection.
-     #d97757 lifted to #db7e5e (same hue/saturation, L 59.6 → 61.4 %) so it
-     stays AA as TEXT on the card tone too (4.24 → 4.51). ---- */
-  --color-accent: #db7e5e;
-  --color-accent-light: #e28b6d;
+  /* ---- Accent — clay. Brand colour, used sparingly: primary/send action,
+     brand mark, focus. #d97757 lifted (same hue, L 59.6 → 65.6 %) so it stays
+     AA as TEXT on every ground incl. the lifted hover (4.52, lowest). ---- */
+  --color-accent: #df8b70;
+  --color-accent-light: #e59a82;
   --color-accent-deep: #c6613f;
-  --color-accent-subtle: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  /* Selection / active chip: a NEUTRAL veil (the reference keeps selection
+     neutral; clay stays for actions). Name kept for the existing consumers. */
+  --color-accent-subtle: color-mix(in srgb, var(--color-overlay) 8%, transparent);
   --color-on-accent: #141413; /* ink on clay — white would be 3.1:1 */
   --color-on-status: #161616; /* Text auf voller Status-Fläche (Gefahr-Knopf) — ≥7:1 auf jedem Status-Ton; Hell auf dem gelifteten Rot wäre 2.1:1 */
 
@@ -402,7 +406,7 @@
   /* ---- Text (min. Kontrast über alle 5 Flächen) ---- */
   --color-text-primary: #141413;   /* 17.50 on page */
   --color-text-secondary: #3d3d3a; /* 10.34 on page */
-  --color-text-muted: #3d3d3a;
+  --color-text-muted: #55544f;     /*  7.20 on page — midpoint between secondary and dim */
   /* text-dim: gedacht für Deko/inaktive Icons, wird im Code aber auch für
      kleine Meta-Texte genutzt (Zähler, Etiketten — axe-Befund). Hell daher
      als AA-Textton auf allen fünf Flächen inkl. Hover (min. 4.85; UI-Probe
@@ -419,7 +423,8 @@
      text on every light surface incl. hover; white on it 5.66 ---- */
   --color-accent: #a44e31;
   --color-accent-light: #8f4329; /* hover = darker */
-  --color-accent-deep: #c6613f;
+  --color-accent-deep: #7f3a24;  /* the deeper step stays deeper than the accent; 8.29 on white */
+  --color-accent-subtle: color-mix(in srgb, var(--color-overlay) 6%, transparent);
   --color-on-accent: #ffffff;
   --color-on-status: #ffffff; /* Tinte auf dunklem Rot wäre 2.2:1 */
 
