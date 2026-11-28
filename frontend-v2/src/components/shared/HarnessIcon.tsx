@@ -5,9 +5,9 @@
  *
  * Three kinds of marks:
  *  - official project icons, only where the project ships one under a
- *    permissive licence (Hermes, Kimi Code, omp) — redrawn in currentColor so
- *    they follow the palette; geometry unchanged, source + licence noted at
- *    each mark;
+ *    permissive licence (Hermes, Kimi Code, omp). Kimi Code and omp are
+ *    redrawn in currentColor so they follow the palette (geometry unchanged);
+ *    Hermes is its raster portrait. Source + licence noted at each mark;
  *  - hand-drawn geometric marks for Claude/Grok (their logos are not under a
  *    reuse licence, so nothing is copied);
  *  - Lucide icons for everything else (fallback: Terminal).
@@ -65,20 +65,16 @@ function GrokMark({ size, strokeWidth = 1.75, ...rest }: MarkProps) {
 // These keep their own stroke widths: the upstream geometry is the point, so
 // the `strokeWidth` prop (tuned for the 24-unit Lucide grid) is ignored.
 
-function HermesMark({ size, strokeWidth: _sw, ...rest }: MarkProps) {
-  // Caduceus — the official Hermes Agent icon, from the package's ACP registry
-  // entry (acp_registry/icon.svg in NousResearch/hermes-agent).
-  // Copyright (c) 2025 Nous Research, MIT License. Paths unchanged.
+function HermesMark({ size, strokeWidth: _sw, className, style }: MarkProps) {
+  // Portrait — the Hermes Agent brand mark (website favicon / touch icon,
+  // website/static/img/apple-touch-icon.png in NousResearch/hermes-agent),
+  // scaled to 96 px. Copyright (c) 2025 Nous Research, MIT License.
+  // A raster image: it keeps its own colours instead of following the text.
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden data-harness-mark="hermes" {...rest}>
-      <path d="M8 1.5v13" strokeWidth={1.5} />
-      <path d="M8 3.25c-2.35-1.4-4.7-.95-6.25.35 1.85-.2 3.8.2 5.55 1.55" strokeWidth={1.1} />
-      <path d="M8 3.25c2.35-1.4 4.7-.95 6.25.35-1.85-.2-3.8.2-5.55 1.55" strokeWidth={1.1} />
-      <path d="M8 13.25c-2.3-1-3.05-2.65-1.35-4.15-2 .8-2.35 2.95-.35 4" strokeWidth={1.1} />
-      <path d="M8 13.25c2.3-1 3.05-2.65 1.35-4.15 2 .8 2.35 2.95.35 4" strokeWidth={1.1} />
-      <circle cx="8" cy="1.8" r="1.1" fill="currentColor" stroke="none" />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element -- tiny static icon, no optimisation needed
+    <img src="/harness/hermes.png" width={size} height={size} alt="" aria-hidden
+      data-harness-mark="hermes" className={className}
+      style={{ borderRadius: "var(--radius-dense)", ...style }} />
   );
 }
 

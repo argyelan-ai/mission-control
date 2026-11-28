@@ -10,17 +10,17 @@ function svgOf(harness: string, size = 12) {
 }
 
 describe("HarnessIcon", () => {
-  it("renders the official Hermes Agent caduceus for hermes, not a lucide fallback", () => {
-    const svg = svgOf("hermes", 20);
-    expect(svg.getAttribute("data-harness-mark")).toBe("hermes");
-    expect(svg.getAttribute("class") ?? "").not.toMatch(/lucide/);
-    // the staff of the caduceus from the upstream icon.svg
-    expect(svg.querySelector('path[d="M8 1.5v13"]')).not.toBeNull();
-    expect(svg.getAttribute("viewBox")).toBe("0 0 16 16");
-    expect(svg.getAttribute("width")).toBe("20");
-    expect(svg.getAttribute("height")).toBe("20");
-    expect(svg.getAttribute("aria-hidden")).toBe("true");
-    expect(svg.getAttribute("stroke")).toBe("currentColor");
+  it("renders the official Hermes Agent portrait for hermes, not a lucide fallback", () => {
+    const { container } = render(<HarnessIcon harness="hermes" size={20} />);
+    const img = container.querySelector("img");
+    if (!img) throw new Error("no img rendered for hermes");
+    expect(img.getAttribute("data-harness-mark")).toBe("hermes");
+    expect(img.getAttribute("src")).toBe("/harness/hermes.png");
+    expect(img.getAttribute("width")).toBe("20");
+    expect(img.getAttribute("height")).toBe("20");
+    expect(img.getAttribute("alt")).toBe("");
+    expect(img.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("svg")).toBeNull();
   });
 
   it("renders the official Kimi Code mark for kimi", () => {
@@ -51,7 +51,7 @@ describe("HarnessIcon", () => {
   it("keeps custom marks from shrinking in flex rows, like the lucide branch", () => {
     for (const h of ["hermes", "kimi", "omp", "claude", "grok"]) {
       const { container } = render(<HarnessIcon harness={h} style={{ color: "red" }} />);
-      const svg = container.querySelector("svg") as SVGElement;
+      const svg = container.querySelector("[data-harness-mark]") as HTMLElement;
       expect(svg.style.flexShrink, h).toBe("0");
       expect(svg.style.color, h).toBe("red");
     }
