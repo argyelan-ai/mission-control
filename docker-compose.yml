@@ -125,6 +125,9 @@ services:
       USAGE_TIMEZONE: ${USAGE_TIMEZONE:-UTC}
       # Head launcher switch (docs/specs/head-launcher.md) — off unless set in .env
       HEADS_ENABLED: ${HEADS_ENABLED:-false}
+      # Web search (routers/search.py): SearXNG address the backend proxies to.
+      # Default = MC's own engine (profile `search`); any SearXNG URL in .env wins.
+      SEARCH_URL: ${SEARCH_URL:-http://searxng:8080}
       # Night shift runner (Etappe 2: frozen) — off unless set in .env
       NIGHT_SHIFT_RUNNER_ENABLED: ${NIGHT_SHIFT_RUNNER_ENABLED:-false}
       # Head watchdog: stop after N min without progress; hard limit = emergency brake
@@ -1032,6 +1035,48 @@ services:
       test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:8931/healthz', r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
       interval: 30s
       timeout: 10s
+      retries: 3
+
+  # Web search engine (optional, compose profile `search`). MC's backend proxies
+  # GET /api/v1/search to it (`mc search`, MCP tool `web_search`), so agents
+  # need no route of their own. Already running a SearXNG elsewhere? Leave
+  # this off and set SEARCH_URL in .env instead.
+  #   docker compose --profile search up -d searxng
+  # No host port: only the compose network reaches it (it still needs
+  # outbound internet to ask the public search engines).
+  searxng:
+    # Pinned tag + digest: a pull never swaps the engine silently. Bump on
+    # purpose (tags: hub.docker.com/r/searxng/searxng/tags).
+    image: searxng/searxng:2026.11.21-c6ee3e9fd@sha256:fc1d81d7e9d04d3c8b3e23c7162feddf5c3d6aecd32e67a56eaabcb8d8747f79
+    profiles: ["search"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 10s
+    logging: *default-logging
+    mem_limit: 512m
+    networks:
+      - default
+    environment:
+      # Secret for SearXNG's own cookies/tokens: SEARXNG_SECRET from .env, else
+      # a fresh random one at every start (the entrypoint below) — nothing to
+      # keep, MC only uses the JSON API.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      # settings.yml is mounted read-only: do not try to chown it.
+      FORCE_OWNERSHIP: "false"
+      # Optional: Wikipedia/Wikidata/OSM engines only run with a contact URL
+      # (their usage policy). Empty = those engines stay off, the rest works.
+      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:-}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$${SEARXNG_SECRET:-}" ] || export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9)"; exec /usr/local/searxng/entrypoint.sh'
+    volumes:
+      - ./docker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
       retries: 3
 
 volumes:
