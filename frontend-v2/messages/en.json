@@ -5738,6 +5738,7 @@
     "chatRowRenameLabel": "Name",
     "chatRowRenameSave": "Save",
     "chatRowTooLong": "{max} characters at most",
+    "chatRowSameAsAgent": "Pick a name other than the agent's",
     "chatRowFailed": "That didn't work — please try again.",
     "chatRowSectionPinned": "Pinned",
     "chatRowClose": "Close"

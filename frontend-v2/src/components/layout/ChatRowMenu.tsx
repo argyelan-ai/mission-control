@@ -23,7 +23,8 @@ export type RowMenuKind =
   /** A further chat of an agent (chat record, S2) — every action. */
   | "further"
   /** The agent row = the agent's own default chat: it cannot be archived or
-   *  deleted (the importer routes every session nobody pinned into it). */
+   *  deleted (the importer routes every session nobody pinned into it), and
+   *  it is not renamed — the row always shows the agent's name. */
   | "main"
   /** A group room: rename and archive (groups have no pin and no delete). */
   | "group";
@@ -33,7 +34,7 @@ export type RowAction = "rename" | "pin" | "unpin" | "archive" | "delete";
 /** The actions a row of `kind` offers, in menu order — Delete always last. */
 export function rowMenuItems(kind: RowMenuKind, pinned: boolean): RowAction[] {
   const pin: RowAction = pinned ? "unpin" : "pin";
-  if (kind === "main") return ["rename", pin];
+  if (kind === "main") return [pin];
   if (kind === "group") return ["rename", "archive"];
   return ["rename", pin, "archive", "delete"];
 }

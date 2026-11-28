@@ -1,7 +1,7 @@
 /**
  * Row actions of the chat list (operator 28.11.2026: chats could not be
  * deleted from the list). Pins: which actions each row kind offers (further
- * chat: all four, Delete last; the agent's main chat: rename + pin and the
+ * chat: all four, Delete last; the agent's main chat: pin and the
  * "can't be deleted" line; groups: rename + archive; heads: no menu), Delete
  * asks once and then offers an undo that restores the chat, a pin moves the
  * row into "Pinned", a long press opens the sheet on the phone.
@@ -149,8 +149,8 @@ describe("row menu items per chat kind", () => {
     expect(rowMenuItems("further", false)).toEqual(["rename", "pin", "archive", "delete"]);
     expect(rowMenuItems("further", true)).toEqual(["rename", "unpin", "archive", "delete"]);
   });
-  it("main chat: no archive, no delete", () => {
-    expect(rowMenuItems("main", false)).toEqual(["rename", "pin"]);
+  it("main chat: pin only — no rename, no archive, no delete", () => {
+    expect(rowMenuItems("main", false)).toEqual(["pin"]);
   });
   it("group: rename and archive only", () => {
     expect(rowMenuItems("group", false)).toEqual(["rename", "archive"]);
@@ -168,7 +168,7 @@ describe("chat list row menu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     await userEvent.click(more("agent:a1")!);
-    expect(menuActions()).toEqual(["rename", "pin"]);
+    expect(menuActions()).toEqual(["pin"]);
     expect(screen.getByTestId("chat-row-main-note")).toHaveTextContent("Recipe rework");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -352,6 +352,60 @@ describe("chat list row menu", () => {
       expect(screen.queryByTestId("chat-row-sheet")).toBeNull();
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("critic findings 28.11.2026", () => {
+  it("the main row always shows the agent's name, never a stale record title", async () => {
+    // The default chat's title is the agent's name frozen at creation; an
+    // agent rename does not touch it.
+    data.recordChats = data.recordChats.map((c) => (c.id === "d-1" ? { ...c, title: "Old agent name" } : c));
+    wrap();
+    await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+    expect(row("agent:a1")).toHaveTextContent("Recipe rework");
+    expect(row("agent:a1")).not.toHaveTextContent("Old agent name");
+    // …so the main chat offers no rename (it would show nowhere).
+    await userEvent.click(more("agent:a1")!);
+    expect(menuActions()).toEqual(["pin"]);
+  });
+
+  it("rename of an unnamed further chat starts empty and refuses the bare agent name", async () => {
+    wrap();
+    await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+    await userEvent.click(more("chat:c-2")!);
+    await userEvent.click(within(screen.getByRole("menu")).getByText("Rename"));
+    const input = within(await screen.findByRole("dialog")).getByRole("textbox") as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(input.placeholder).toBe("Recipe rework · chat 2");
+    await userEvent.type(input, "Recipe rework{Enter}");
+    expect(calls.updateChat).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Pick a name other than the agent's");
+  });
+
+  it("undo after deleting the open chat brings the operator back into it", async () => {
+    const { setOpenChat } = await import("../useChatList");
+    nav.pathname = "/sessions";
+    act(() => setOpenChat("c-2"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      wrap();
+      await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+      fireEvent.click(more("chat:c-2")!);
+      fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(calls.deleteChat).toHaveBeenCalledWith("c-2"));
+      // Left for the agent's own chat at once…
+      expect(nav.replace).toHaveBeenLastCalledWith(expect.not.stringContaining("chat=c-2"));
+      await screen.findByTestId("chat-undo-toast");
+      fireEvent.click(screen.getByTestId("chat-undo"));
+      await waitFor(() => expect(calls.restoreChat).toHaveBeenCalledWith("c-2"));
+      // …and back into the restored chat on undo.
+      await waitFor(() => expect(nav.replace).toHaveBeenLastCalledWith(expect.stringContaining("chat=c-2")));
+    } finally {
+      vi.useRealTimers();
+      act(() => setOpenChat(null));
+      nav.pathname = "/models";
     }
   });
 });

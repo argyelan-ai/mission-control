@@ -72,17 +72,18 @@ export type RowMenuSpec = {
 };
 
 /** The record chat facts the list applies on top of `useChatList`. */
-type RecordFacts = Pick<RecordChat, "id" | "title" | "legacyAgentId" | "agentDefault" | "pinned">;
+type RecordFacts = Pick<RecordChat, "id" | "legacyAgentId" | "agentDefault" | "pinned">;
 
 export type ChatListView = ChatListSections & { pinned: ChatListEntry[]; menus: Map<string, RowMenuSpec> };
 
 /**
  * Puts the record's own facts on the rows: a pinned chat moves into the
  * "Pinned" section on top (a chat waiting for the operator stays in
- * "Waiting for you" — attention first), a renamed main chat shows its new
- * title, and every row the operator can act on gets its menu: further chats
- * (all actions), the agent row through its default chat (rename, pin — never
- * delete), groups (rename, archive). Heads get none. Without the record (flag
+ * "Waiting for you" — attention first), and every row the operator can act
+ * on gets its menu: further chats (all actions), the agent row through its
+ * default chat (pin only — never rename or delete: its record title is the
+ * agent's name frozen at creation, so the row keeps showing `agent.name`),
+ * groups (rename, archive). Heads get none. Without the record (flag
  * off) only groups have a menu; a viewer who is no admin gets the record
  * menus not at all (the writes are admin-only).
  */
@@ -113,8 +114,7 @@ export function applyRecordFacts(
       return e;
     }
     menus.set(e.key, { kind: "main", targetId: rec.id, pinned: rec.pinned, mainName: e.title });
-    // The default chat is created with the agent's name; a rename shows here.
-    return rec.title && rec.title !== e.title ? { ...e, title: rec.title } : e;
+    return e;
   };
   const isPinned = (e: ChatListEntry) => recordOf(e)?.pinned === true;
   const pinned: ChatListEntry[] = [];
@@ -322,10 +322,13 @@ function useRowActions(activeKey: string | null) {
     },
     [qc],
   );
-  /** A removed row that was open: go to the agent's own chat instead. */
+  /** A removed row that was open: go to the agent's own chat instead.
+   *  Returns the undo's way back: into the chat again once it is restored. */
   const leaveIfOpen = useCallback(
-    (entry: ChatListEntry) => {
-      if (entry.key === activeKey && entry.kind === "agent") router.replace(chatEntryHref("agent", entry.id));
+    (entry: ChatListEntry): (() => void) => {
+      if (entry.key !== activeKey || entry.kind !== "agent") return () => {};
+      router.replace(chatEntryHref("agent", entry.id));
+      return () => router.replace(entry.href);
     },
     [activeKey, router],
   );
@@ -350,10 +353,13 @@ function useRowActions(activeKey: string | null) {
           await api.chatRecord.updateChat(spec.targetId, { pinned });
         } else if (action === "archive") {
           patchRecord(spec.targetId, () => null);
-          leaveIfOpen(entry);
+          const back = leaveIfOpen(entry);
           await api.chatRecord.updateChat(spec.targetId, { archived: true });
           showUndoToast(t("chatRowArchived"), () => {
-            api.chatRecord.updateChat(spec.targetId, { archived: false }).then(refresh, failed);
+            api.chatRecord.updateChat(spec.targetId, { archived: false }).then(() => {
+              refresh();
+              back();
+            }, failed);
           });
         }
       } catch {
@@ -369,11 +375,14 @@ function useRowActions(activeKey: string | null) {
     const { entry, spec } = confirm;
     setConfirm(null);
     patchRecord(spec.targetId, () => null);
-    leaveIfOpen(entry);
+    const back = leaveIfOpen(entry);
     try {
       await api.chatRecord.deleteChat(spec.targetId);
       showUndoToast(t("chatRowDeleted"), () => {
-        api.chatRecord.restoreChat(spec.targetId).then(refresh, failed);
+        api.chatRecord.restoreChat(spec.targetId).then(() => {
+          refresh();
+          back();
+        }, failed);
       });
     } catch {
       failed();
@@ -400,6 +409,11 @@ function useRowActions(activeKey: string | null) {
     [rename, patchRecord, refresh, failed],
   );
 
+  // A further chat without its own title shows "<agent> · chat N"; its
+  // record title is empty or the agent's name. Saving the bare agent name
+  // would change nothing visible, so the field starts empty with the
+  // visible label as a hint, and the bare agent name is refused.
+  const renameUnnamed = rename?.spec.kind === "further" && !!rename.entry.ordinal;
   const dialogs = (
     <>
       <ConfirmDialog
@@ -418,11 +432,18 @@ function useRowActions(activeKey: string | null) {
         kicker={t("chatRowRenameKicker")}
         title={t("chatRowRenameTitle")}
         inputLabel={t("chatRowRenameLabel")}
-        defaultValue={rename?.entry.title ?? ""}
+        defaultValue={renameUnnamed ? "" : (rename?.entry.title ?? "")}
+        placeholder={renameUnnamed ? t("furtherChat", { name: rename.entry.title, n: rename.entry.ordinal! }) : undefined}
         confirmLabel={t("chatRowRenameSave")}
         cancelLabel={t("chatRowCancel")}
         danger={false}
-        validate={(v) => (v.trim().length > TITLE_MAX ? t("chatRowTooLong", { max: TITLE_MAX }) : null)}
+        validate={(v) =>
+          v.trim().length > TITLE_MAX
+            ? t("chatRowTooLong", { max: TITLE_MAX })
+            : renameUnnamed && v.trim() === rename.entry.title
+              ? t("chatRowSameAsAgent")
+              : null
+        }
         onConfirm={(v) => void doRename(v)}
         onCancel={() => setRename(null)}
       />
