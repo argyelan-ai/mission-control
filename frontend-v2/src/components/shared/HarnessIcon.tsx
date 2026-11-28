@@ -99,8 +99,8 @@ function KimiMark({ size, strokeWidth: _sw, ...rest }: MarkProps) {
 
 function OmpMark({ size, strokeWidth: _sw, ...rest }: MarkProps) {
   // omp (oh-my-pi) — the pi-with-plugin-connector icon from assets/icon.svg in
-  // can1357/oh-my-pi. Copyright (c) 2025 Mario Zechner, (c) 2025-2026 Can
-  // Bölük, MIT License. Monochrome rendering: the colour fills become
+  // can1357/oh-my-pi. Copyright (c) 2025-2026 the oh-my-pi authors, MIT
+  // License. Monochrome rendering: the colour fills become
   // currentColor, the connector pins are cut out instead of painted dark, and
   // the right leg stops where the connector starts so the cut-outs stay open.
   // viewBox padded to a square (120×90 → 120×120).
