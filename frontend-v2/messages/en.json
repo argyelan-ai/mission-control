@@ -5717,6 +5717,7 @@
     "agentChipSectionNew": "New chat",
     "agentChipSectionOnlyOne": "Only one chat",
     "agentChipOpensChat": "opens your chat with {name}",
+    "agentChipOpensOwnChat": "opens your chat",
     "agentChipNewGroup": "New group"
   },
   "taskForm": {

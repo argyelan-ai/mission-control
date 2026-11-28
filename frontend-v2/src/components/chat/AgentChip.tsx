@@ -12,14 +12,18 @@
  *   Only one chat  alive agents with just their own chat, dimmed — a tap
  *                  opens that chat ("opens your chat with Lead").
  *
- * and "New group" at the bottom. Dead and archived agents, head runs and the
+ * and "New group" at the bottom. Each row shows the agent's harness mark
+ * (the shared HarnessIcon), the name and, below it, the bound model — the
+ * same chain the composer's speed line names (agent model, else the bound
+ * runtime's model id, cut by `shortModelName`). No model known → no line. Dead and archived agents, head runs and the
  * group archive are not here (they live in the chat list and settings).
  *
  * While new chats are off (record flag off, or the viewer is no admin) the
  * chip says so before anything is typed: "New chats are off — your chat with
  * Alpha opens."
  */
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Check, ChevronDown, Users, X } from "lucide-react";
 import { C } from "@/lib/colors";
@@ -27,11 +31,107 @@ import { ResponsiveModal } from "@/components/shared/ResponsiveModal";
 import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anchoredPopover";
 import { usePhoneViewport } from "@/lib/chatHistory";
 import type { NewChatAgent, NewChatChoices } from "@/lib/chatList";
+import { HarnessIcon, harnessLabel } from "@/components/shared/HarnessIcon";
+import { useRuntimeRows } from "@/lib/runtimeRows";
+import type { Runtime } from "@/lib/types";
+import { shortModelName } from "./SpeedLine";
+
+/** A chip row: the session row's facts plus the harness and model binding
+ *  (all carried by the sessions list's `SessionAgent`). */
+export type ChipAgent = NewChatAgent & {
+  harness?: string | null;
+  model?: string | null;
+  runtime_id?: string | null;
+};
+
+/**
+ * The model a row names: the agent's own model first, the bound runtime's
+ * model id second — the speed line's chain (SpeedLine: `model ??
+ * runtime.model_identifier`), cut the same way (`shortModelName`). Nothing
+ * known → null, so the row draws no second line.
+ */
+export function agentModelLabel(
+  agent: Pick<ChipAgent, "model">,
+  runtime: Pick<Runtime, "model_identifier"> | null | undefined,
+): string | null {
+  const own = agent.model && agent.model.trim() ? agent.model : null;
+  return shortModelName(own ?? runtime?.model_identifier ?? null);
+}
+
+/** The harness mark in a fixed box, so names line up; none without a harness. */
+function ChipHarness({ harness, size = 14 }: { harness?: string | null; size?: number }) {
+  if (!harness) return null;
+  const label = harnessLabel(harness);
+  return (
+    <span
+      data-testid="agent-chip-harness"
+      data-harness={harness}
+      role="img"
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center justify-center shrink-0"
+      style={{ width: size + 2, height: size + 2, color: C.textMuted }}
+    >
+      <HarnessIcon harness={harness} size={size} />
+    </span>
+  );
+}
+
+type RowText = {
+  agent: ChipAgent;
+  dimmed: boolean;
+  /** After the model on the second line (" · opens your chat"). */
+  after?: string;
+  /** The second line when no model is known. */
+  withoutModel?: string;
+};
+
+/** One row of either section: the mark on the left, name over model. Asks
+ *  the runtime rows for the bound model only inside a query client (a chip
+ *  rendered on its own, e.g. in a unit test, has none: agent model only). */
+function AgentRowBody(props: RowText) {
+  if (!useContext(QueryClientContext)) return <AgentRowView {...props} model={agentModelLabel(props.agent, null)} />;
+  return <AgentRowLoaded {...props} />;
+}
+
+function AgentRowLoaded(props: RowText) {
+  const { agent } = props;
+  const needsRuntime = !(agent.model && agent.model.trim()) && !!agent.runtime_id;
+  const { data } = useRuntimeRows(needsRuntime);
+  const runtime = needsRuntime ? data?.runtimes.find((r) => r.id === agent.runtime_id) ?? null : null;
+  return <AgentRowView {...props} model={agentModelLabel(agent, runtime)} />;
+}
+
+function AgentRowView({ agent, dimmed, after, withoutModel, model }: RowText & { model: string | null }) {
+  const second = model || withoutModel;
+  return (
+    <span className="flex items-center gap-2.5 flex-1 min-w-0">
+      <ChipHarness harness={agent.harness} size={15} />
+      <span className="flex flex-col min-w-0 flex-1">
+        <span data-testid="agent-chip-name" className="text-sm truncate" style={{ color: dimmed ? C.textSecondary : C.textPrimary }}>
+          {agent.name}
+        </span>
+        {second && (
+          <span className="text-xs truncate" style={{ color: C.textMuted }}>
+            {model ? (
+              <>
+                <span data-testid="agent-chip-model">{model}</span>
+                {after && ` · ${after}`}
+              </>
+            ) : (
+              withoutModel
+            )}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
 
 export interface AgentChipProps {
   /** The draft's agent; null while nobody alive can be offered. */
-  agent: NewChatAgent | null;
-  choices: NewChatChoices;
+  agent: ChipAgent | null;
+  choices: NewChatChoices<ChipAgent>;
   /** New chats can be made (record on and the viewer is an admin). */
   newChatsOn: boolean;
   /** The record has answered whether new chats are on. Until then the chip
@@ -110,10 +210,10 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
                   close();
                   onPick(a.id);
                 }}
-                className="w-full flex items-center gap-2 px-2 min-h-touch rounded-md text-sm text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                className="w-full flex items-center gap-2 px-2 py-1.5 min-h-touch rounded-md text-sm text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
                 style={{ color: C.textPrimary }}
               >
-                <span className="flex-1 min-w-0 truncate">{a.name}</span>
+                <AgentRowBody agent={a} dimmed={false} />
                 {current && <Check size={15} aria-hidden="true" style={{ color: C.accent }} />}
               </button>
             );
@@ -136,14 +236,14 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
                 close();
                 onOpenOwnChat(a.id);
               }}
-              className="w-full flex flex-col items-start justify-center px-2 py-2 min-h-touch rounded-md text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+              className="w-full flex items-center px-2 py-1.5 min-h-touch rounded-md text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
             >
-              <span className="text-sm truncate max-w-full" style={{ color: C.textSecondary }}>
-                {a.name}
-              </span>
-              <span className="text-xs truncate max-w-full" style={{ color: C.textMuted }}>
-                {t("agentChipOpensChat", { name: a.name })}
-              </span>
+              <AgentRowBody
+                agent={a}
+                dimmed
+                after={t("agentChipOpensOwnChat")}
+                withoutModel={t("agentChipOpensChat", { name: a.name })}
+              />
             </button>
           ))}
         </section>
@@ -181,9 +281,10 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
         aria-expanded={open}
         aria-label={t("agentChipChange", { label })}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 min-w-0 max-w-full min-h-touch px-2 -mx-1 rounded-md text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+        className="inline-flex items-center gap-1.5 min-w-0 max-w-full min-h-touch px-2 -mx-1 rounded-md text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
         style={{ color: C.textSecondary }}
       >
+        {agent && <ChipHarness harness={agent.harness} size={13} />}
         <span className="truncate">{label}</span>
         <ChevronDown size={14} aria-hidden="true" className="shrink-0" style={{ color: C.textMuted }} />
       </button>
