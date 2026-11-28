@@ -889,6 +889,10 @@ internal:
   # an import creates pending approvals, never installs. The Settings ->
   # Capabilities page is a later frontend slice.
   - "endpoint:* /api/v1/extensions/*"
+  # Web search (docs/setup/web-search.md): proxy to a SearXNG engine
+  # (SEARCH_URL, optional compose profile `search`). Agent tool — called by
+  # `mc search` and the mc-mcp tool `web_search`; no screen reads it yet.
+  - "endpoint:GET /api/v1/search"
   # Skill packs: seeded for the playbook layer, which was removed in E5
   # (migration 0207); the rows stay, nothing reads them any more.
   - "table:skill_packs"
