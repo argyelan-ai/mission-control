@@ -132,8 +132,10 @@ export const LANE: Record<string, string> = {
   inbox: C.textMuted,      // neutral
   in_progress: C.info,     // status-info
   review: C.warning,       // status-warning
-  // user_test = wartet auf den Operator → hellster Ton, nicht bunt (System A)
-  user_test: C.accent,     // #EBE8DE
+  // user_test = waiting on the operator → brightest neutral, not a hue. Not the
+  // accent: clay sits next to the error red (dE ≈ 18) and would read as
+  // "blocked". Guarded by palette.categories.test.
+  user_test: C.textPrimary,
   waiting: C.info,         // status-info — answer-wait, same info family as in_progress
   blocked: C.error,
   failed: C.error,

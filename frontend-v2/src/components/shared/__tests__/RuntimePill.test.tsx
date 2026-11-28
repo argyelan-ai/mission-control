@@ -121,7 +121,7 @@ describe("RuntimePill", () => {
     expect(screen.getByText("claude-opus-4-7")).toBeInTheDocument();
   });
 
-  it("renders hermes runtime with the distinct accent-hover pill color", async () => {
+  it("renders hermes runtime with its own dot colour (brightest neutral, not a second clay)", async () => {
     vi.spyOn(api.runtimes, "listRows").mockResolvedValue({
       runtimes: [
         {
@@ -139,13 +139,11 @@ describe("RuntimePill", () => {
       <RuntimePill agent={mkAgent({ runtime_id: "rt-hermes" })} variant="default" />,
     );
     await waitFor(() => expect(screen.getByText("Hermes")).toBeInTheDocument());
-    // jsdom normalises hex → rgb(193, 190, 178) — C.accentDeep (System A:
-    // hermes is separated from openai_compatible by brightness, not by hue)
-    const dot = Array.from(container.querySelectorAll("span")).find(
-      (el) =>
-        el.getAttribute("style")?.includes(C.accentDeep),
+    // the dot is the rounded span painted with the runtime-type colour
+    const dot = Array.from(container.querySelectorAll("span.rounded-full")).find(
+      (el) => (el as HTMLElement).style.backgroundColor === C.textPrimary,
     );
-    expect(dot, "expected a span with the hermes accent-deep color #C1BEB2").toBeDefined();
+    expect(dot, "expected the hermes dot in C.textPrimary").toBeDefined();
     expect(dot).toBeTruthy();
   });
 
