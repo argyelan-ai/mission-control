@@ -632,10 +632,19 @@ async def sync_host_agent_files(
     Hermes: ``~/.mc/agents/hermes/claude-config/``).
 
     Mirrors steps 1–4 of the docker variant (Template → DB → File for
-    SOUL/HEARTBEAT/USER/MEMORY/TOOLS). Skips steps 5–6 (settings.json + .env
-    + skills sync) because those wire up the openclaude shim — host agents
-    run their own native CLI (Boss: claude binary, Hermes: MCP bridge) and
-    manage their runtime config independently.
+    SOUL/HEARTBEAT/USER/MEMORY/TOOLS). Skips step 5 (settings.json + .env)
+    because that wires up the openclaude shim — host agents run their own
+    native CLI (Boss: claude binary, Hermes: MCP bridge) and manage their
+    runtime config independently.
+
+    Skills (step 4e) are written only for a harness with the native launcher
+    (claude today), into
+    ``claude-config/.claude/skills``: the generated launcher (start-agent.sh.j2)
+    starts claude with ``--add-dir <claude-config>``, and Claude Code loads
+    ``.claude/skills`` of every added directory. The plain
+    ``claude-config/skills`` folder the docker agents use would NOT be read
+    here — the launcher unsets CLAUDE_CONFIG_DIR (OAuth keychain) and runs
+    in a different cwd.
 
     Returns a per-file status dict in the same shape as the docker variant
     so callers can render identically.
@@ -746,6 +755,29 @@ async def sync_host_agent_files(
     except Exception as e:
         logger.error("sync_host_agent_files(%s) start-claude.sh: %s", agent.name, e)
         results["start-claude.sh"] = f"error: {e}"
+
+    # 4e. Skills — the assigned cli_skills, mirrored into the folder the
+    # native launcher loads via --add-dir (see docstring). Only harnesses
+    # with that launcher (capability matrix: host_native_launcher) have a
+    # skills folder MC could write.
+    from app.services.harness_compat import capabilities_for
+    if capabilities_for(getattr(agent, "harness", None)).host_native_launcher:
+        try:
+            from app.services.plugin_manager import sync_agent_skills_to_disk
+            skill_sync = sync_agent_skills_to_disk(
+                _agent_slug(agent), agent.cli_skills,
+                target_dir=claude_config_dir / ".claude" / "skills",
+            )
+            failed = sorted(k for k, v in skill_sync.items() if v is not True)
+            if failed:
+                results["skills"] = f"error: copy failed for {', '.join(failed)}"
+            else:
+                results["skills"] = f"synced ({len(skill_sync)} ok)"
+        except Exception as e:
+            logger.error("sync_host_agent_files(%s) skills: %s", agent.name, e)
+            results["skills"] = f"error: {e}"
+    else:
+        results["skills"] = f"skipped (harness={getattr(agent, 'harness', None)!r} has no MC skills folder)"
 
     # 5. DB-Updates persist (SOUL.md/HEARTBEAT.md/MEMORY.md may have been updated)
     session.add(agent)

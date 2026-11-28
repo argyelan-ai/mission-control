@@ -946,13 +946,45 @@ async def _apply_docker(session: Any, agent: Agent, kind: str) -> dict[str, Any]
 
 
 async def _apply_host(session: Any, agent: Agent, kind: str) -> dict[str, Any]:
-    """Host agents: the install path does not write their config files (their
-    config dir does not follow the derived slug). Say so instead of logging a
-    warning and reporting success."""
-    return {"runtime": "host", "harness": getattr(agent, "harness", None),
-            "status": "not_applied",
-            "note": "host agent config files are not written by the install "
-                    "path; regenerate them in the agent settings"}
+    """Host agents: reuse the host config writer behind
+    ``POST /agents/{id}/sync-config`` (``sync_host_agent_files``). It resolves
+    the config dir from ``agent.workspace_path`` (not the derived slug) and,
+    for harness ``claude``, mirrors ``cli_skills`` into
+    ``claude-config/.claude/skills`` — the folder the generated launcher loads
+    via ``--add-dir``. No restart: the running claude keeps its session, the
+    skill is there from the next chat start.
+
+    Honest ``not_applied`` for everything that writer does not cover: other
+    host harnesses (no MC skills folder) and plugins / MCP (no settings.json
+    or .mcp.json step for host agents)."""
+    from app.services.harness_compat import capabilities_for
+
+    harness = getattr(agent, "harness", None)
+    # The skills folder is loaded by the native host launcher (--add-dir);
+    # only harnesses with that launcher get one (claude today).
+    if not capabilities_for(harness).host_native_launcher:
+        return {"runtime": "host", "harness": harness, "status": "not_applied",
+                "note": f"host harness {harness!r} has no MC-managed {kind} "
+                        "folder; install it in that harness's own config"}
+    if kind != "skill":
+        return {"runtime": "host", "harness": harness, "status": "not_applied",
+                "note": f"host claude agents get no MC-managed {kind} config; "
+                        "only skills are written for host agents"}
+
+    from app.services.docker_agent_sync import sync_host_agent_files
+
+    results = await sync_host_agent_files(session, agent)
+    if not isinstance(results, dict):
+        raise RuntimeError(f"host file sync returned no result: {results!r}")
+    if "_error" in results:
+        raise RuntimeError(f"host file sync error: {results['_error']}")
+    value = results.get("skills")
+    if value is None:
+        raise RuntimeError(f"host file sync did not run the skills step: {results}")
+    if not str(value).startswith("synced"):
+        raise RuntimeError(f"host file sync skills error: {value}")
+    return {"runtime": "host", "harness": harness, "status": "needs_restart",
+            "note": NEEDS_RESTART_NOTE}
 
 
 #: agent_runtime -> applier. A runtime without an entry gets "not_applied".
