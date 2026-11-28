@@ -140,7 +140,7 @@ beforeEach(() => {
   calls.restoreChat.mockResolvedValue({});
   calls.updateChat.mockResolvedValue({});
   calls.archiveGroup.mockResolvedValue({});
-  calls.clearChat.mockResolvedValue({ id: "d-1", clearedAt: new Date().toISOString(), previousClearedAt: null });
+  calls.clearChat.mockResolvedValue({ id: "d-1", clearedAt: "2026-11-28T12:00:00+00:00", previousClearedAt: null });
   calls.unclearChat.mockResolvedValue({});
   notify.mockReset();
   data.hostAgents = [
@@ -295,10 +295,30 @@ describe("chat list row menu", () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-history", "a1"] });
 
       fireEvent.click(screen.getByTestId("chat-undo"));
-      await waitFor(() => expect(calls.unclearChat).toHaveBeenCalledWith("d-1", null));
+      // The undo names the clear it belongs to, so it cannot undo a later one.
+      await waitFor(() => expect(calls.unclearChat).toHaveBeenCalledWith("d-1", null, "2026-11-28T12:00:00+00:00"));
     } finally {
       vi.useRealTimers();
       invalidate.mockRestore();
+    }
+  });
+
+  it("undo of a clear another device already replaced: no error, the list reads again", async () => {
+    calls.unclearChat.mockRejectedValue(new Error('API 409: {"detail":{"reason":"superseded"}}'));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      wrap();
+      await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+      fireEvent.click(more("agent:a1")!);
+      fireEvent.click(within(screen.getByRole("menu")).getByText("Clear history"));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Clear" }));
+      await screen.findByTestId("chat-undo-toast");
+      fireEvent.click(screen.getByTestId("chat-undo"));
+      await waitFor(() => expect(calls.unclearChat).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+    } finally {
+      vi.useRealTimers();
     }
   });
 

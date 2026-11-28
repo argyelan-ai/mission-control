@@ -407,7 +407,18 @@ function useRowActions(activeKey: string | null) {
       const res = await api.chatRecord.clearChat(spec.targetId);
       reread();
       showUndoToast(t("chatRowCleared"), () => {
-        api.chatRecord.unclearChat(spec.targetId, res.previousClearedAt ?? null).then(reread, failed);
+        // The undo names its own clear: if another device cleared again in
+        // the meantime (409 superseded) or already undid it (409
+        // not_cleared), there is nothing left to undo — read the list again,
+        // no error.
+        api.chatRecord.unclearChat(spec.targetId, res.previousClearedAt ?? null, res.clearedAt ?? null).then(
+          reread,
+          (err) => {
+            const gone = err instanceof Error && err.message.startsWith("API 409");
+            if (gone) reread();
+            else failed();
+          },
+        );
       });
     } catch (err) {
       const busy = err instanceof Error && err.message.startsWith("API 409") && err.message.includes('"busy"');

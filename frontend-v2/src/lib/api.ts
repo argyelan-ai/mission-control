@@ -424,10 +424,12 @@ export const api = {
         `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/clear`,
         { method: "POST" },
       ),
-    unclearChat: (chatId: string, previousClearedAt: string | null) =>
+    unclearChat: (chatId: string, previousClearedAt: string | null, clearedAt: string | null) =>
       request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/unclear`, {
         method: "POST",
-        body: JSON.stringify({ previousClearedAt }),
+        // `clearedAt` = the clear this undo belongs to; a later clear from
+        // another device makes it 409 `superseded` (nothing changes).
+        body: JSON.stringify({ previousClearedAt, clearedAt }),
       }),
     /** Move a chat to another pair (ADR-105). Refusals come as errors —
      *  read them with `switchRefusal`. */
