@@ -105,7 +105,7 @@ function AgentRowLoaded(props: RowText) {
 function AgentRowView({ agent, dimmed, after, withoutModel, model }: RowText & { model: string | null }) {
   const second = model || withoutModel;
   return (
-    <span className="flex items-center gap-2.5 flex-1 min-w-0">
+    <span className="flex items-center gap-3 flex-1 min-w-0">
       <ChipHarness harness={agent.harness} size={15} />
       <span className="flex flex-col min-w-0 flex-1">
         <span data-testid="agent-chip-name" className="text-sm truncate" style={{ color: dimmed ? C.textSecondary : C.textPrimary }}>
@@ -210,7 +210,7 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
                   close();
                   onPick(a.id);
                 }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 min-h-touch rounded-md text-sm text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                className="w-full flex items-center gap-2 px-2 py-1 min-h-touch rounded-md text-sm text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
                 style={{ color: C.textPrimary }}
               >
                 <AgentRowBody agent={a} dimmed={false} />
@@ -236,7 +236,7 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
                 close();
                 onOpenOwnChat(a.id);
               }}
-              className="w-full flex items-center px-2 py-1.5 min-h-touch rounded-md text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+              className="w-full flex items-center px-2 py-1 min-h-touch rounded-md text-left cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
             >
               <AgentRowBody
                 agent={a}
@@ -281,7 +281,7 @@ export function AgentChip({ agent, choices, newChatsOn, known = true, onPick, on
         aria-expanded={open}
         aria-label={t("agentChipChange", { label })}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 min-w-0 max-w-full min-h-touch px-2 -mx-1 rounded-md text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+        className="inline-flex items-center gap-2 min-w-0 max-w-full min-h-touch px-2 -mx-1 rounded-md text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
         style={{ color: C.textSecondary }}
       >
         {agent && <ChipHarness harness={agent.harness} size={13} />}
