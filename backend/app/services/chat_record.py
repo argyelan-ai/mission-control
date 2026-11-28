@@ -25,6 +25,7 @@ import copy
 import hashlib
 import json
 import logging
+import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -486,6 +487,9 @@ class LiveRecorder:
         self._queue: asyncio.Queue = asyncio.Queue()
         self._counters: dict[str, KeyCounter] = {}
         self._session_rows: dict[str, tuple[uuid.UUID, uuid.UUID, bool]] = {}
+        #: chat id -> (delete generation, monotonic time, deleted?) of the
+        #: last look at a further chat's ``deleted_at`` (see _chat_deleted).
+        self._deleted_seen: dict[uuid.UUID, tuple[int, float, bool]] = {}
         self._initial_path = initial_path
         #: Paths whose backfill ran: ``True`` = write its events, ``False`` =
         #: skip them (gate, or omp's own file shadowed by the bridge's).
@@ -522,13 +526,28 @@ class LiveRecorder:
         """Tests: wait until everything queued is written."""
         await self._queue.join()
 
+    async def _chat_deleted(self, db: AsyncSession, chat_id: uuid.UUID) -> bool:
+        """Is this further chat deleted? Asked for every live event, so the
+        answer is kept: a delete or restore in this process (the backend
+        runs one worker) bumps :data:`_DELETE_GENERATION` and is seen at
+        once; anything else is looked up again after
+        :data:`DELETED_CHECK_SECONDS`."""
+        seen = self._deleted_seen.get(chat_id)
+        now = time.monotonic()
+        if seen is not None and seen[0] == _DELETE_GENERATION and now - seen[1] < DELETED_CHECK_SECONDS:
+            return seen[2]
+        gen = _DELETE_GENERATION
+        deleted = await _is_deleted(db, chat_id)
+        self._deleted_seen[chat_id] = (gen, now, deleted)
+        return deleted
+
     async def _session_row(self, db: AsyncSession, path: Path) -> tuple[uuid.UUID, uuid.UUID] | None:
         """The (chat, session row) a live event of ``path`` goes into, or
         ``None`` when its chat was deleted in the list — a deleted chat gets
         no new events, and they must not fall back to the default chat."""
         native = self._adapter.session_id_for(path) if hasattr(self._adapter, "session_id_for") else path.stem
         cached = self._session_rows.get(str(path))
-        if cached is not None and not cached[2] and await _is_deleted(db, cached[0]):
+        if cached is not None and not cached[2] and await self._chat_deleted(db, cached[0]):
             return None
         if cached is not None:
             chat_id, row_id, is_default = cached
@@ -543,6 +562,7 @@ class LiveRecorder:
                 return chat_id, row_id
             self._session_rows.pop(str(path), None)
         chat = await chat_for_native(db, self._agent, native)
+        self._deleted_seen[chat.id] = (_DELETE_GENERATION, time.monotonic(), chat.deleted_at is not None)
         if chat.deleted_at is not None:
             return None
         row = await ensure_session(
@@ -944,6 +964,30 @@ async def update_chat(
 
 # ── Delete from the chat list (soft delete, undo, purge) ─────────────────
 
+#: Bumped by every delete / restore in this process: the live sink's cached
+#: "is this chat deleted?" answers (LiveRecorder._chat_deleted) go stale.
+_DELETE_GENERATION = 0
+#: How long the live sink trusts a cached answer without a bump (a delete
+#: from another process, which the single-worker backend does not have).
+DELETED_CHECK_SECONDS = 5.0
+
+
+def _bump_delete_generation() -> None:
+    global _DELETE_GENERATION
+    _DELETE_GENERATION += 1
+
+
+def _bump_now_and_after_commit(session: AsyncSession) -> None:
+    """Bumps at the flush and once more when the caller commits: a live
+    event read between the two saw the old row and must look again."""
+    from sqlalchemy import event as sa_event
+
+    _bump_delete_generation()
+    sync = getattr(session, "sync_session", None)
+    if sync is not None:
+        sa_event.listen(sync, "after_commit", lambda _s: _bump_delete_generation(), once=True)
+
+
 #: Days a deleted chat can still be restored before the purge removes its
 #: record. The list's undo toast offers it for seconds; the API for this long.
 PURGE_AFTER_DAYS = 30
@@ -975,6 +1019,7 @@ async def delete_chat(session: AsyncSession, chat: Chat) -> Chat:
         chat.archived_at = now
     session.add(chat)
     await session.flush()
+    _bump_now_and_after_commit(session)
     return chat
 
 
@@ -994,6 +1039,7 @@ async def restore_chat(session: AsyncSession, chat: Chat) -> Chat:
     chat.deleted_at = None
     session.add(chat)
     await session.flush()
+    _bump_now_and_after_commit(session)
     return chat
 
 

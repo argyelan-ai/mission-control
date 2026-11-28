@@ -16,6 +16,7 @@ for the product until the flag is on. The two lists (``GET /chats``,
 """
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 
@@ -28,6 +29,7 @@ from app.database import get_session
 from app.scopes import Scope, require_scope
 from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/chat-record", tags=["chat-record"])
 
 #: An event kind as the record stores it (``chat_events.kind``, 40 chars).
@@ -214,11 +216,41 @@ async def delete_record_chat(
             await chat_record.purge_chat(session, chat)
             await session.commit()
             return {"id": str(chat_id), "purged": True}
+        if chat.deleted_at is None and not chat.agent_default:
+            await _stop_chat_process(session, chat)
         await chat_record.delete_chat(session, chat)
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
     return chat_record.chat_out(chat)
+
+
+async def _stop_chat_process(session: AsyncSession, chat) -> None:
+    """A deleted chat must not keep working where nobody can see it: a
+    Claude chat's window closes (its turn ends and it frees its slot of
+    ``MAX_WORKING_CHATS``), an omp chat's queue is cleared and its running
+    prompt cancelled on the agent's chat daemon. The session files stay, so
+    a restore resumes the chat. Best effort: a container that cannot be
+    reached runs nothing, so the delete goes through either way."""
+    from app.models.agent import Agent
+    from app.services import acp_chat_chats
+
+    agent = await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
+    if agent is None or not getattr(agent, "slug", None):
+        return
+    try:
+        if chat.harness == "claude" and acp_chat_chats.claude_chats_supported(agent):
+            from app.services import claude_chat_runner
+
+            await claude_chat_runner.close_chat(agent.slug, str(chat.id))
+        elif chat.harness == "omp" and acp_chat_chats.further_chats_supported(agent):
+            from app.services import acp_chat_transport
+
+            transport = acp_chat_transport.DockerCtlTransport(agent.slug, chat_id=str(chat.id))
+            await transport.queue_clear()
+            await transport.cancel()
+    except Exception:  # noqa: BLE001 — never blocks the delete (see above)
+        logger.warning("chat record: could not stop chat %s before its delete", chat.id, exc_info=True)
 
 
 @router.post("/chats/{chat_id}/restore")

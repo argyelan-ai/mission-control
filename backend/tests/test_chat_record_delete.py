@@ -16,6 +16,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import func
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -342,3 +343,154 @@ async def test_agent_token_cannot_reach_a_deleted_chat(host_home, flag_on, make_
             assert getattr(exc, "status_code", None) == 404
         else:  # pragma: no cover
             raise AssertionError("deleted chat reachable with an agent token")
+
+
+# ── a deleted chat stops working (critic 28.11.2026) ────────────────────────
+
+
+class _FakeTmux:
+    """Answers the claude chat runner's docker calls: ``docker ps`` lists the
+    agent's container, ``list-windows`` / ``kill-window`` act on ``windows``."""
+
+    def __init__(self, slug: str, windows=()):
+        self.slug = slug
+        self.windows = set(windows)
+        self.calls: list[list[str]] = []
+
+    async def __call__(self, argv):
+        import subprocess
+
+        self.calls.append(argv)
+        done = lambda rc=0, out="": subprocess.CompletedProcess(argv, rc, out, "")  # noqa: E731
+        if argv[:2] == ["docker", "ps"]:
+            return done(out=f"mc-agent-{self.slug}\n")
+        tmux = argv[argv.index("tmux"):] if "tmux" in argv else []
+        if "list-windows" in tmux:
+            fmt = tmux[tmux.index("-F") + 1]
+            return done(out="".join(
+                fmt.replace("#{session_name}", f"chats-{self.slug}").replace("#{window_name}", n) + "\n"
+                for n in sorted(self.windows)))
+        if "kill-window" in tmux:
+            name = tmux[tmux.index("-t") + 1].split(":", 1)[1]
+            if name not in self.windows:
+                return done(1)
+            self.windows.discard(name)
+            return done()
+        return done(1)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_docker(monkeypatch, tmp_path):
+    """No test here may reach a real docker: the delete route closes a
+    Claude chat's window through the runner."""
+    from app.services import claude_chat_runner as runner
+
+    monkeypatch.setattr(runner, "_docker", _FakeTmux("none"))
+    monkeypatch.setattr(runner, "_host_home", lambda: tmp_path)
+
+
+async def test_deleting_a_working_claude_chat_closes_its_window_and_frees_the_slot(
+    host_home, flag_on, make_agent, auth_client, monkeypatch
+):
+    """Deleting a chat mid-turn must not leave its claude process working
+    unseen: it would hold one of MAX_WORKING_CHATS for up to 15 min and
+    refuse another chat's turn with nobody able to see why."""
+    from app.services import claude_chat_runner as runner
+
+    _agent, second = await _second_chat_with_history(host_home, make_agent)
+    cid = str(second.id)
+    tmux = _FakeTmux("alpha", windows={runner.window_name(cid)})
+    monkeypatch.setattr(runner, "_docker", tmux)
+    runner.note_turn("alpha", cid)  # a turn MC just sent
+    assert ("alpha", cid) in await runner.working_chats()
+
+    r = await auth_client.delete(f"{_BASE}/chats/{cid}")
+    assert r.status_code == 200, r.text
+    assert runner.window_name(cid) not in tmux.windows
+    assert ("alpha", cid) not in await runner.working_chats()
+
+
+async def test_deleting_an_omp_chat_cancels_its_turn_and_clears_its_queue(
+    host_home, flag_on, make_agent, auth_client, monkeypatch
+):
+    from app.services import acp_chat_chats, acp_chat_transport
+
+    agent = await make_agent(name="Omp", slug="omp-a", harness="omp")
+    chat = await _new_chat(agent, title="Busy")
+    ops: list[tuple[str, str | None, str]] = []
+
+    class _Transport:
+        def __init__(self, slug, chat_id=None):
+            self.slug, self.chat_id = slug, chat_id
+
+        async def queue_clear(self):
+            ops.append((self.slug, self.chat_id, "queue_clear"))
+            return {"ok": True, "texts": [], "cleared": 0}
+
+        async def cancel(self):
+            ops.append((self.slug, self.chat_id, "cancel"))
+            return {"ok": True}
+
+    monkeypatch.setattr(acp_chat_chats, "further_chats_supported", lambda a: True)
+    monkeypatch.setattr(acp_chat_transport, "DockerCtlTransport", _Transport)
+    r = await auth_client.delete(f"{_BASE}/chats/{chat.id}")
+    assert r.status_code == 200, r.text
+    assert ops == [("omp-a", str(chat.id), "queue_clear"), ("omp-a", str(chat.id), "cancel")]
+
+
+async def test_delete_goes_through_when_the_chat_process_cannot_be_reached(
+    host_home, flag_on, make_agent, auth_client, monkeypatch
+):
+    """A container that is down holds no turn: the delete is not refused."""
+    from app.services import acp_chat_chats, acp_chat_transport
+
+    agent = await make_agent(name="Omp", slug="omp-b", harness="omp")
+    chat = await _new_chat(agent, title="Down")
+
+    class _Down:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def queue_clear(self):
+            raise acp_chat_transport.AcpChatUnreachableError("down")
+
+        cancel = queue_clear
+
+    monkeypatch.setattr(acp_chat_chats, "further_chats_supported", lambda a: True)
+    monkeypatch.setattr(acp_chat_transport, "DockerCtlTransport", _Down)
+    r = await auth_client.delete(f"{_BASE}/chats/{chat.id}")
+    assert r.status_code == 200, r.text
+    assert (await _chat(chat.id)).deleted_at is not None
+
+
+# ── the live sink checks "deleted" without a query per event ────────────────
+
+
+async def test_live_recorder_does_not_query_deleted_state_per_event(host_home, flag_on, make_agent, monkeypatch):
+    """A 24/7 agent streams many events a second: the deleted check is
+    cached, and a delete in this process is seen at once."""
+    from app.services.transcript_adapters import adapter_for
+
+    agent, second = await _second_chat_with_history(host_home, make_agent)
+    path = _claude_dir(host_home, "alpha") / f"{second.native_session_id}.jsonl"
+    real = chat_record._is_deleted
+    lookups: list[uuid.UUID] = []
+
+    async def counting(db, chat_id):
+        lookups.append(chat_id)
+        return await real(db, chat_id)
+
+    monkeypatch.setattr(chat_record, "_is_deleted", counting)
+    rec = chat_record.LiveRecorder(agent, adapter_for(agent), None, session_factory=_test_factory)
+    for i in range(4):
+        rec.record(path, {"kind": "message", "uuid": f"c{i}", "ts": f"2026-11-03T08:0{i}:00.000Z",
+                          "role": "user", "text": f"stream {i}"})
+        await rec.wait_idle()
+    assert lookups == []
+    await _service_delete(second.id)
+    rec.record(path, {"kind": "message", "uuid": "c9", "ts": "2026-11-03T08:09:00.000Z",
+                      "role": "user", "text": "after the delete"})
+    await rec.wait_idle()
+    rec.close()
+    assert "after the delete" not in await _chat_texts(second.id)
+    assert len(lookups) == 1
