@@ -31,7 +31,7 @@ REDACTED = "<REDACTED>"
 # Substring-Scan.
 _MARKERS = (
     "/bot", "token", "ticket", "Bearer", "key=", "apikey", "secret", "/mc/sessions/", "/s/",
-    "/deliverable-view/", "dv1.",
+    "/deliverable-view/", "dv1.", "search?",
 )
 
 _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -65,6 +65,11 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # base64url), wherever it stands — percent-encoded inside another URL's
     # query (after "%2F", so no word boundary), or on its own.
     (re.compile(r"dv1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"), REDACTED),
+    # Web search (routers/search.py): what an agent searches for is private
+    # and stays out of the logs — MC's own route (`/api/v1/search?q=`, in
+    # uvicorn's access log) and the engine call (`/search?q=…&format=json`,
+    # logged by httpx). Only the q value goes; lang / n / format stay.
+    (re.compile(r"(/search\?(?:[^\s\"'<>#]*?&)?q=)[^&\s\"'<>#]*"), rf"\1{REDACTED}"),
 )
 
 

@@ -29,7 +29,7 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 | **Maturity** | **stable** — the lead agent runs on it (host) and heads are offered; dev ring complete except ssh-push | **experimental** — no live agent; head run unproven; host binary far behind the pinned version | **stable** — the local-model agent (container, ACP chat with thinking, tools, resume); pinned 18.14.2 | **frozen** — task loop wired, but no live agent, no MC chat, cloud only, not offered as head (needs --yolo) | **frozen** — agent paused since quiet mode (ADR-085); MC chat kept until its own app is stable (ADR-100 §5) | **frozen** — agent paused since quiet mode (ADR-085); xAI cloud only; no MC chat; not offered as head | **frozen** — voice concierge, no task loop; to be replaced by the lead agent's voice (ROADMAP Stop 3) | **beta** — ADR-100 stage 2c, shipped 2026-11-01 (#1014, #1015); Claude Code hook only, not yet measured in daily use |
 | Last verified | 2026-11-02 | 2026-11-02 | 2026-11-28 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 | 2026-11-02 |
 | Dev-ring score | C: 23 yes / 1 no / 0 open; H: 23 yes / 1 no / 0 open | C: 20 yes / 1 no / 3 open; H: 21 yes / 1 no / 2 open | C: 23 yes / 1 no / 0 open; H: 21 yes / 1 no / 2 open | C: 22 yes / 1 no / 1 open; H: 22 yes / 1 no / 1 open | H: 14 yes / 1 no / 9 open | H: 22 yes / 1 no / 1 open | not in the ring | not in the ring |
-| Open cells (this table) | 3 | 10 | 2 | 4 | 10 | 9 | 4 | 4 |
+| Open cells (this table) | 3 | 10 | 2 | 4 | 10 | 10 | 4 | 4 |
 
 ## Runtime and model
 
@@ -78,28 +78,29 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 | Auto-enrol hook | **no** — agents need no hook: the agent row is the directory entry (since 2026-11-01) [102] | **no** — agents need no hook: the agent row is the directory entry (since 2026-11-01) [102] | **no** — agents need no hook: the agent row is the directory entry (since 2026-11-01) [102] | **no** — agents need no hook: the agent row is the directory entry (since 2026-11-01) [102] | **no** — agents need no hook: the agent row is the directory entry (since 2026-11-01) [102] | **no** — agents need no hook: the agent row is the directory entry (since 2026-11-01) [102] | **no** — voice worker, no task loop — no directory hook (since 2026-09-16) [25] | **yes** — SessionStart / UserPromptSubmit / Stop / SessionEnd hooks [116] |
 | Busy / idle presence | **yes** — derived from agent liveness and run state — one presence source [114] | **yes** — derived from agent liveness and run state — one presence source [114] | **yes** — derived from agent liveness and run state — one presence source [114] | **yes** — derived from agent liveness and run state — one presence source [114] | **yes** — derived from agent liveness and run state — one presence source [114] | **yes** — derived from agent liveness and run state — one presence source [114] | **open** — would follow from agent liveness; not exercised | **yes** — the hook reports busy on prompt and idle on stop [117][118] |
 | Box status (`mc box status`) | **yes** — `mc box` verb (scope tasks:read) [119] | **yes** — `mc box` verb in the image [119][48] | **yes** — `mc box` verb, live in the container [119][50] | **yes** — `mc box` verb in the image [119][51] | **yes** — `mc_box_status` MCP tool [120] | **open** — depends on the `mc` CLI on the grok host, which is unproven | **no** — voice worker, no task loop — not wired (since 2026-09-16) [25] | **open** — box status needs tasks:read; a session token carries only comms:talk — not measured |
+| Web search (`mc search` / MCP `web_search`) | **partial** — `mc search` verb -> GET /api/v1/search (SearXNG via SEARCH_URL); needs a rebuilt agent image and a running engine — not yet run live [121][122][46] | **partial** — `mc search` verb in the image after a rebuild — not yet run live [121][48] | **partial** — `mc search` verb (omp agents use the `mc` CLI) — not yet run live [121][122] | **partial** — `mc search` verb in the image after a rebuild — not yet run live [121][51] | **partial** — MCP tool `web_search` (agent mode, own token) — not yet run live [123] | **open** — depends on the `mc` CLI on the grok host, which is unproven | **no** — voice worker, no task loop — not wired (since 2026-11-28) | **no** — the proxy takes a user or agent token; a session token (comms:talk only) is refused and mc-mcp does not offer `web_search` to a session (since 2026-11-28) [123] |
 
 ## Extensions
 
 | Capability | Claude Code | OpenClaude | omp | Kimi Code | Hermes | Grok Build | Voice (realtime) | Terminal session (guest card) |
 |---|---|---|---|---|---|---|---|---|
-| Claude-Code skills / plugins managed by MC | **yes** — C: claude-config/skills + settings.json plugins; H: skills only — the host config writer mirrors the assigned skills into claude-config/.claude/skills and the launcher loads them with --add-dir (plugins/MCP: not written for host agents); host end to end not yet measured — needs deploy, sync-config and a restart of the host agent [121][122][123][124][125] | **yes** [126] | **partial** — skills yes: omp reads the synced ~/.claude/skills folder (container); Claude-Code plugins no (own config surface) [127][128] | **no** — own config surfaces (since 2026-09-16) [129] | **no** — host-only, all capabilities off (since 2026-09-16) [130] | **no** — host-only, all capabilities off (since 2026-09-16) [130] | **no** — not in HARNESS_CAPABILITIES; falls to the all-off row (since 2026-09-16) [131] | **no** — a terminal session is not an MC agent — the operator's own CLI setup (since 2026-11-01) [11] |
-| Ask the operator for a skill (`mc ext` / MCP `ext_request`) | **yes** — `mc ext search\|request\|status` (require_agent; request waits for the operator, plain-text skills only); the installed skill takes effect from the next chat start [132][46] | **yes** — `mc ext` verb in the image [132][48] | **yes** — `mc ext` verb in the image; the installed skill lands in the synced skills folder and takes effect from the next chat start (see skills-plugins) [132][49] | **partial** — `mc ext` verb in the image; MC skill files are not applied to kimi (see skills-plugins) [132][51] | **partial** — MCP tools `ext_request` / `ext_status`; MC skill files are not applied to hermes (see skills-plugins) [133] | **open** — depends on the `mc` CLI on the grok host, which is unproven | **no** — voice worker, no tool loop (since 2026-11-28) [25] | **open** — the install-request routes take an agent token; whether a guest session token passes require_agent is not measured |
-| Subagents on the agent's own model | **open** — native in the CLI; MC neither configures nor measures them | **open** — native in the CLI; not measured | **yes** — the config renderer pins subagent roles (task, scout, reviewer) to the bound model [134] | **open** — not measured | **open** — not measured | **open** — not measured | **no** — voice worker, no task loop — no subagents (since 2026-09-16) [25] | **open** — the operator's own CLI; not MC's concern |
-| Turn hooks wired by MC | **yes** — UserPromptSubmit / Stop turn-signal hooks + statusLine in settings.json [135] | **partial** — only when the bound runtime speaks the anthropic protocol [136] | **yes** — guard hook (bash lesson guards) and turn-end hook [137][138] | **yes** — `[[hooks]]` UserPromptSubmit / Stop in config.toml [139] | **open** — none found | **open** — none found | **no** — voice worker, no task loop — no hooks (since 2026-09-16) [25] | **yes** — the comms hook in the operator's own settings [116] |
+| Claude-Code skills / plugins managed by MC | **yes** — C: claude-config/skills + settings.json plugins; H: skills only — the host config writer mirrors the assigned skills into claude-config/.claude/skills and the launcher loads them with --add-dir (plugins/MCP: not written for host agents); host end to end not yet measured — needs deploy, sync-config and a restart of the host agent [124][125][126][127][128] | **yes** [129] | **partial** — skills yes: omp reads the synced ~/.claude/skills folder (container); Claude-Code plugins no (own config surface) [130][131] | **no** — own config surfaces (since 2026-09-16) [132] | **no** — host-only, all capabilities off (since 2026-09-16) [133] | **no** — host-only, all capabilities off (since 2026-09-16) [133] | **no** — not in HARNESS_CAPABILITIES; falls to the all-off row (since 2026-09-16) [134] | **no** — a terminal session is not an MC agent — the operator's own CLI setup (since 2026-11-01) [11] |
+| Ask the operator for a skill (`mc ext` / MCP `ext_request`) | **yes** — `mc ext search\|request\|status` (require_agent; request waits for the operator, plain-text skills only); the installed skill takes effect from the next chat start [135][46] | **yes** — `mc ext` verb in the image [135][48] | **yes** — `mc ext` verb in the image; the installed skill lands in the synced skills folder and takes effect from the next chat start (see skills-plugins) [135][49] | **partial** — `mc ext` verb in the image; MC skill files are not applied to kimi (see skills-plugins) [135][51] | **partial** — MCP tools `ext_request` / `ext_status`; MC skill files are not applied to hermes (see skills-plugins) [136] | **open** — depends on the `mc` CLI on the grok host, which is unproven | **no** — voice worker, no tool loop (since 2026-11-28) [25] | **open** — the install-request routes take an agent token; whether a guest session token passes require_agent is not measured |
+| Subagents on the agent's own model | **open** — native in the CLI; MC neither configures nor measures them | **open** — native in the CLI; not measured | **yes** — the config renderer pins subagent roles (task, scout, reviewer) to the bound model [137] | **open** — not measured | **open** — not measured | **open** — not measured | **no** — voice worker, no task loop — no subagents (since 2026-09-16) [25] | **open** — the operator's own CLI; not MC's concern |
+| Turn hooks wired by MC | **yes** — UserPromptSubmit / Stop turn-signal hooks + statusLine in settings.json [138] | **partial** — only when the bound runtime speaks the anthropic protocol [139] | **yes** — guard hook (bash lesson guards) and turn-end hook [140][141] | **yes** — `[[hooks]]` UserPromptSubmit / Stop in config.toml [142] | **open** — none found | **open** — none found | **no** — voice worker, no task loop — no hooks (since 2026-09-16) [25] | **yes** — the comms hook in the operator's own settings [116] |
 
 ## Operations
 
 | Capability | Claude Code | OpenClaude | omp | Kimi Code | Hermes | Grok Build | Voice (realtime) | Terminal session (guest card) |
 |---|---|---|---|---|---|---|---|---|
-| Provisioning path | **yes** — C: cli-bridge provision; H: generic staged host path (plist + run.sh + agent.env + poll.sh) [140][141] | **yes** — same as claude [140][141] | **yes** — same as claude; host omp also gets its own models.yml profile [141][142] | **yes** — C: cli-bridge provision; H: adapter bootstrap [143][144] | **yes** — adapter bootstrap (singleton) [145][146] | **yes** — adapter bootstrap (singleton) [147][148] | **no** — owned by the voice-worker compose service; bootstrap refuses (since 2026-09-16) [25] | **yes** — an admin issues a guest card; the hook enrols the session [149] |
-| Config sync (`sync-config`) | **yes** — C: files + optional container restart; H: files only, no restart [150] | **yes** — C: files + optional container restart; H: files only, no restart [150] | **yes** — C: files + optional container restart; H: files only, no restart [150] | **yes** — C: files + optional container restart; H: files only, no restart [150] | **yes** — host files only, no restart [150] | **yes** — host files only, no restart [150] | **no** — nothing to sync; the binding is read per call (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — nothing to sync (since 2026-11-01) [11] |
-| Token / auth model | **yes** — Claude account OAuth token from the vault (`CLAUDE_CODE_OAUTH_TOKEN`) [151] | **yes** — `OPENAI_API_KEY`: agent secret first, then runtime secret; keyless local runtimes get none [152] | **yes** — same as openclaude [152] | **yes** — own OAuth credential files in the per-agent config mount; no env token [153] | **yes** — same as openclaude [152] | **yes** — its own OAuth session; MC renders only control-plane vars [7] | **yes** — voice-worker env, or the vault via `/agent/voice/credentials` [154] | **yes** — guest card (≤ 7 days, mode 0600) → per-session token [155] |
-| Pinned CLI version | **yes** 2.1.308 [156] | **yes** 0.30.0 [157] | **yes** 18.10.1 — with sha256 [158] | **yes** 0.29.1 — with sha256 [159] | **no** — not in cli-versions.json (since 2026-11-02) [160] | **yes** 0.2.93 [161] | **no** — voice worker, no task loop — no CLI (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — the operator's own CLI (since 2026-11-01) [11] |
-| Binary on the host PATH (live) | **yes** 2.1.316 [162] | **partial** 0.1.8 — far behind the pin (0.30.0) [163] | **partial** 16.2.13 — host binary behind the pin; the container runs 18.10.1 [164] | **partial** 0.27.0 — behind the pin (0.29.1) [165] | **yes** v0.18.0 [166] | **yes** 0.2.93 — matches the pin [167] | **no** — voice worker, no task loop — no CLI (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — the operator's own CLI (since 2026-11-01) [11] |
-| Pane fixtures in the adapter TCK | **yes** [168] | **yes** [169] | **no** — container omp runs headless over ACP — no pane to scrape (since 2026-11-02) [170] | **yes** [171] | **open** — no fixtures; the hermes TUI path greps its own paste | **open** — no fixtures; the grok bridge scrapes its pane without a TCK | **no** — voice worker, no task loop — no pane (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — not MC-driven (since 2026-11-01) [11] |
-| Known limits | **partial** — fleet matrix refuses local runtimes (heads only, experimental); host chat bound to the lead agent's slug [172][71] | **partial** — turn-signal hooks and statusLine only on anthropic-protocol runtimes [136] | **partial** — stream idle timeout raised to 1 h (engines that hold tool arguments send nothing for minutes); cannot boot without a runtime binding [173][15] | **partial** — OAuth refresh rotation kills copied credential files; unattended only with `--yolo` [4][174] | **partial** — the only harness reading the thinking switch; ACP chat only behind `HERMES_DRIVER=acp` [175][176] | **partial** — `-p` banned fleet-wide; one persistent TUI per host [53] | **partial** — realtime voice only; one provider per call [21] | **partial** — one card enrols at most 5 live sessions sharing one rate limit; a second terminal in the same folder stays out [177][178] |
-| Live agents on this harness | **yes** — 1 active host agent (the lead) [179] | **no** — no agent (since 2026-11-02) [179] | **yes** — 1 active container agent [179] | **no** — no agent (since 2026-11-02) [179] | **no** — 1 agent, paused (since 2026-09-22) [179] | **no** — 1 agent, paused (since 2026-09-22) [179] | **yes** — 1 active voice agent [179] | **open** — guest sessions are not agent rows; not counted |
+| Provisioning path | **yes** — C: cli-bridge provision; H: generic staged host path (plist + run.sh + agent.env + poll.sh) [143][144] | **yes** — same as claude [143][144] | **yes** — same as claude; host omp also gets its own models.yml profile [144][145] | **yes** — C: cli-bridge provision; H: adapter bootstrap [146][147] | **yes** — adapter bootstrap (singleton) [148][149] | **yes** — adapter bootstrap (singleton) [150][151] | **no** — owned by the voice-worker compose service; bootstrap refuses (since 2026-09-16) [25] | **yes** — an admin issues a guest card; the hook enrols the session [152] |
+| Config sync (`sync-config`) | **yes** — C: files + optional container restart; H: files only, no restart [153] | **yes** — C: files + optional container restart; H: files only, no restart [153] | **yes** — C: files + optional container restart; H: files only, no restart [153] | **yes** — C: files + optional container restart; H: files only, no restart [153] | **yes** — host files only, no restart [153] | **yes** — host files only, no restart [153] | **no** — nothing to sync; the binding is read per call (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — nothing to sync (since 2026-11-01) [11] |
+| Token / auth model | **yes** — Claude account OAuth token from the vault (`CLAUDE_CODE_OAUTH_TOKEN`) [154] | **yes** — `OPENAI_API_KEY`: agent secret first, then runtime secret; keyless local runtimes get none [155] | **yes** — same as openclaude [155] | **yes** — own OAuth credential files in the per-agent config mount; no env token [156] | **yes** — same as openclaude [155] | **yes** — its own OAuth session; MC renders only control-plane vars [7] | **yes** — voice-worker env, or the vault via `/agent/voice/credentials` [157] | **yes** — guest card (≤ 7 days, mode 0600) → per-session token [158] |
+| Pinned CLI version | **yes** 2.1.308 [159] | **yes** 0.30.0 [160] | **yes** 18.10.1 — with sha256 [161] | **yes** 0.29.1 — with sha256 [162] | **no** — not in cli-versions.json (since 2026-11-02) [163] | **yes** 0.2.93 [164] | **no** — voice worker, no task loop — no CLI (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — the operator's own CLI (since 2026-11-01) [11] |
+| Binary on the host PATH (live) | **yes** 2.1.316 [165] | **partial** 0.1.8 — far behind the pin (0.30.0) [166] | **partial** 16.2.13 — host binary behind the pin; the container runs 18.10.1 [167] | **partial** 0.27.0 — behind the pin (0.29.1) [168] | **yes** v0.18.0 [169] | **yes** 0.2.93 — matches the pin [170] | **no** — voice worker, no task loop — no CLI (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — the operator's own CLI (since 2026-11-01) [11] |
+| Pane fixtures in the adapter TCK | **yes** [171] | **yes** [172] | **no** — container omp runs headless over ACP — no pane to scrape (since 2026-11-02) [173] | **yes** [174] | **open** — no fixtures; the hermes TUI path greps its own paste | **open** — no fixtures; the grok bridge scrapes its pane without a TCK | **no** — voice worker, no task loop — no pane (since 2026-09-16) [25] | **no** — a terminal session is not an MC agent — not MC-driven (since 2026-11-01) [11] |
+| Known limits | **partial** — fleet matrix refuses local runtimes (heads only, experimental); host chat bound to the lead agent's slug [175][71] | **partial** — turn-signal hooks and statusLine only on anthropic-protocol runtimes [139] | **partial** — stream idle timeout raised to 1 h (engines that hold tool arguments send nothing for minutes); cannot boot without a runtime binding [176][15] | **partial** — OAuth refresh rotation kills copied credential files; unattended only with `--yolo` [4][177] | **partial** — the only harness reading the thinking switch; ACP chat only behind `HERMES_DRIVER=acp` [178][179] | **partial** — `-p` banned fleet-wide; one persistent TUI per host [53] | **partial** — realtime voice only; one provider per call [21] | **partial** — one card enrols at most 5 live sessions sharing one rate limit; a second terminal in the same folder stays out [180][181] |
+| Live agents on this harness | **yes** — 1 active host agent (the lead) [182] | **no** — no agent (since 2026-11-02) [182] | **yes** — 1 active container agent [182] | **no** — no agent (since 2026-11-02) [182] | **no** — 1 agent, paused (since 2026-09-22) [182] | **no** — 1 agent, paused (since 2026-09-22) [182] | **yes** — 1 active voice agent [182] | **open** — guest sessions are not agent rows; not counted |
 
 ## Maturity levels
 
@@ -236,62 +237,65 @@ Places: `C` = container (cli-bridge image), `H` = host (launchd adapter). Number
 118. [`scripts/comms/claude-code/mc-comms-hook.py:152`](../scripts/comms/claude-code/mc-comms-hook.py#L152)
 119. [`scripts/mc-cli/mc_cli/commands.py:4268-4269`](../scripts/mc-cli/mc_cli/commands.py#L4268-L4269)
 120. [`scripts/mc-mcp.py:991-992`](../scripts/mc-mcp.py#L991-L992)
-121. [`backend/app/services/harness_compat.py:343-349`](../backend/app/services/harness_compat.py#L343-L349)
-122. [`backend/app/services/docker_agent_sync.py:759-779`](../backend/app/services/docker_agent_sync.py#L759-L779)
-123. [`backend/templates/start-agent.sh.j2:108`](../backend/templates/start-agent.sh.j2#L108)
-124. [`backend/app/services/install_executor.py:948-987`](../backend/app/services/install_executor.py#L948-L987)
-125. live measurement — 2026-11-28 claude -p --add-dir <dir> listed a probe skill from <dir>/.claude/skills; control run without --add-dir did not
-126. [`backend/app/services/harness_compat.py:350-356`](../backend/app/services/harness_compat.py#L350-L356)
-127. [`backend/app/services/harness_compat.py:357-363`](../backend/app/services/harness_compat.py#L357-L363)
-128. live measurement — 2026-11-28 a fresh omp chat in the container named exactly the agent's assigned skills from the synced skills dir, nothing else
-129. [`backend/app/services/harness_compat.py:364-370`](../backend/app/services/harness_compat.py#L364-L370)
-130. [`backend/app/services/harness_compat.py:373-382`](../backend/app/services/harness_compat.py#L373-L382)
-131. [`backend/app/services/harness_compat.py:385-396`](../backend/app/services/harness_compat.py#L385-L396)
-132. [`scripts/mc-cli/mc_cli/commands.py:4255-4267`](../scripts/mc-cli/mc_cli/commands.py#L4255-L4267)
-133. [`scripts/mc-mcp.py:1130-1131`](../scripts/mc-mcp.py#L1130-L1131)
-134. [`docker/omp-bridge/render-omp-config.sh:311-316`](../docker/omp-bridge/render-omp-config.sh#L311-L316)
-135. [`backend/templates/cli_agent_settings.json.j2:6-38`](../backend/templates/cli_agent_settings.json.j2#L6-L38)
-136. [`backend/app/services/harness_compat.py:399-405`](../backend/app/services/harness_compat.py#L399-L405)
-137. [`docker/omp-bridge/guard-hook.mjs:1-20`](../docker/omp-bridge/guard-hook.mjs#L1-L20)
-138. [`docker/omp-bridge/turn-end-hook.mjs:1-12`](../docker/omp-bridge/turn-end-hook.mjs#L1-L12)
-139. [`docker/mc-kimi-agent/entrypoint.sh:149-162`](../docker/mc-kimi-agent/entrypoint.sh#L149-L162)
-140. [`backend/app/routers/agents.py:2000-2015`](../backend/app/routers/agents.py#L2000-L2015)
-141. [`backend/app/routers/agents.py:2068-2076`](../backend/app/routers/agents.py#L2068-L2076)
-142. [`backend/app/services/host_provisioning.py:87-90`](../backend/app/services/host_provisioning.py#L87-L90)
-143. [`backend/app/services/agent_bootstrap.py:489`](../backend/app/services/agent_bootstrap.py#L489)
-144. [`backend/app/services/host_harness_adapter.py:164-170`](../backend/app/services/host_harness_adapter.py#L164-L170)
-145. [`backend/app/services/agent_bootstrap.py:321`](../backend/app/services/agent_bootstrap.py#L321)
-146. [`backend/app/services/host_harness_adapter.py:79-85`](../backend/app/services/host_harness_adapter.py#L79-L85)
-147. [`backend/app/services/agent_bootstrap.py:580`](../backend/app/services/agent_bootstrap.py#L580)
-148. [`backend/app/services/host_harness_adapter.py:123-129`](../backend/app/services/host_harness_adapter.py#L123-L129)
-149. [`scripts/comms/claude-code/README.md:9-17`](../scripts/comms/claude-code/README.md#L9-L17)
-150. [`backend/app/routers/agents.py:2165-2176`](../backend/app/routers/agents.py#L2165-L2176)
-151. [`backend/app/services/harness_compat.py:195-198`](../backend/app/services/harness_compat.py#L195-L198)
-152. [`backend/app/services/harness_compat.py:200-214`](../backend/app/services/harness_compat.py#L200-L214)
-153. [`backend/app/routers/internal.py:336-342`](../backend/app/routers/internal.py#L336-L342)
-154. [`backend/app/services/harness_compat.py:81-87`](../backend/app/services/harness_compat.py#L81-L87)
-155. [`scripts/comms/claude-code/README.md:9-13`](../scripts/comms/claude-code/README.md#L9-L13)
-156. [`docker/cli-versions.json:5-7`](../docker/cli-versions.json#L5-L7)
-157. [`docker/cli-versions.json:2-4`](../docker/cli-versions.json#L2-L4)
-158. [`docker/cli-versions.json:8-11`](../docker/cli-versions.json#L8-L11)
-159. [`docker/cli-versions.json:12-15`](../docker/cli-versions.json#L12-L15)
-160. [`docker/cli-versions.json:1-19`](../docker/cli-versions.json#L1-L19)
-161. [`docker/cli-versions.json:16-18`](../docker/cli-versions.json#L16-L18)
-162. live measurement — 2026-11-02 `claude --version` on the host → 2.1.316
-163. live measurement — 2026-11-02 `openclaude --version` on the host → 0.1.8
-164. live measurement — 2026-11-02 `omp --version` on the host → 16.2.13; in the omp container → 18.10.1
-165. live measurement — 2026-11-02 `kimi --version` on the host → 0.27.0
-166. live measurement — 2026-11-02 `hermes --version` on the host → v0.18.0
-167. live measurement — 2026-11-02 `grok --version` on the host → 0.2.93
-168. [`backend/tests/fixtures/panes/claude`](../backend/tests/fixtures/panes/claude)
-169. [`backend/tests/fixtures/panes/openclaude`](../backend/tests/fixtures/panes/openclaude)
-170. [`backend/app/services/acp_chat_transport.py:186-188`](../backend/app/services/acp_chat_transport.py#L186-L188)
-171. [`backend/tests/fixtures/panes/kimi`](../backend/tests/fixtures/panes/kimi)
-172. [`backend/app/services/harness_compat.py:144-155`](../backend/app/services/harness_compat.py#L144-L155)
-173. [`backend/app/services/harness_compat.py:281-288`](../backend/app/services/harness_compat.py#L281-L288)
-174. [`docs/specs/head-launcher.md:125`](../docs/specs/head-launcher.md#L125)
-175. [`backend/app/services/harness_compat.py:236-244`](../backend/app/services/harness_compat.py#L236-L244)
-176. [`backend/app/services/acp_chat_transport.py:190-191`](../backend/app/services/acp_chat_transport.py#L190-L191)
-177. [`scripts/comms/claude-code/README.md:11-13`](../scripts/comms/claude-code/README.md#L11-L13)
-178. [`scripts/comms/claude-code/README.md:28-30`](../scripts/comms/claude-code/README.md#L28-L30)
-179. live measurement — 2026-11-02 agents table (read-only query): active = 1 claude host agent, 1 omp container agent, 1 jarvis; paused = 1 grok, 1 hermes; no kimi or openclaude agent
+121. [`scripts/mc-cli/mc_cli/commands.py:4327-4328`](../scripts/mc-cli/mc_cli/commands.py#L4327-L4328)
+122. [`backend/app/routers/search.py:92-93`](../backend/app/routers/search.py#L92-L93)
+123. [`scripts/mc-mcp.py:2103-2104`](../scripts/mc-mcp.py#L2103-L2104)
+124. [`backend/app/services/harness_compat.py:343-349`](../backend/app/services/harness_compat.py#L343-L349)
+125. [`backend/app/services/docker_agent_sync.py:759-779`](../backend/app/services/docker_agent_sync.py#L759-L779)
+126. [`backend/templates/start-agent.sh.j2:108`](../backend/templates/start-agent.sh.j2#L108)
+127. [`backend/app/services/install_executor.py:948-987`](../backend/app/services/install_executor.py#L948-L987)
+128. live measurement — 2026-11-28 claude -p --add-dir <dir> listed a probe skill from <dir>/.claude/skills; control run without --add-dir did not
+129. [`backend/app/services/harness_compat.py:350-356`](../backend/app/services/harness_compat.py#L350-L356)
+130. [`backend/app/services/harness_compat.py:357-363`](../backend/app/services/harness_compat.py#L357-L363)
+131. live measurement — 2026-11-28 a fresh omp chat in the container named exactly the agent's assigned skills from the synced skills dir, nothing else
+132. [`backend/app/services/harness_compat.py:364-370`](../backend/app/services/harness_compat.py#L364-L370)
+133. [`backend/app/services/harness_compat.py:373-382`](../backend/app/services/harness_compat.py#L373-L382)
+134. [`backend/app/services/harness_compat.py:385-396`](../backend/app/services/harness_compat.py#L385-L396)
+135. [`scripts/mc-cli/mc_cli/commands.py:4255-4267`](../scripts/mc-cli/mc_cli/commands.py#L4255-L4267)
+136. [`scripts/mc-mcp.py:1130-1131`](../scripts/mc-mcp.py#L1130-L1131)
+137. [`docker/omp-bridge/render-omp-config.sh:311-316`](../docker/omp-bridge/render-omp-config.sh#L311-L316)
+138. [`backend/templates/cli_agent_settings.json.j2:6-38`](../backend/templates/cli_agent_settings.json.j2#L6-L38)
+139. [`backend/app/services/harness_compat.py:399-405`](../backend/app/services/harness_compat.py#L399-L405)
+140. [`docker/omp-bridge/guard-hook.mjs:1-20`](../docker/omp-bridge/guard-hook.mjs#L1-L20)
+141. [`docker/omp-bridge/turn-end-hook.mjs:1-12`](../docker/omp-bridge/turn-end-hook.mjs#L1-L12)
+142. [`docker/mc-kimi-agent/entrypoint.sh:149-162`](../docker/mc-kimi-agent/entrypoint.sh#L149-L162)
+143. [`backend/app/routers/agents.py:2000-2015`](../backend/app/routers/agents.py#L2000-L2015)
+144. [`backend/app/routers/agents.py:2068-2076`](../backend/app/routers/agents.py#L2068-L2076)
+145. [`backend/app/services/host_provisioning.py:87-90`](../backend/app/services/host_provisioning.py#L87-L90)
+146. [`backend/app/services/agent_bootstrap.py:489`](../backend/app/services/agent_bootstrap.py#L489)
+147. [`backend/app/services/host_harness_adapter.py:164-170`](../backend/app/services/host_harness_adapter.py#L164-L170)
+148. [`backend/app/services/agent_bootstrap.py:321`](../backend/app/services/agent_bootstrap.py#L321)
+149. [`backend/app/services/host_harness_adapter.py:79-85`](../backend/app/services/host_harness_adapter.py#L79-L85)
+150. [`backend/app/services/agent_bootstrap.py:580`](../backend/app/services/agent_bootstrap.py#L580)
+151. [`backend/app/services/host_harness_adapter.py:123-129`](../backend/app/services/host_harness_adapter.py#L123-L129)
+152. [`scripts/comms/claude-code/README.md:9-17`](../scripts/comms/claude-code/README.md#L9-L17)
+153. [`backend/app/routers/agents.py:2165-2176`](../backend/app/routers/agents.py#L2165-L2176)
+154. [`backend/app/services/harness_compat.py:195-198`](../backend/app/services/harness_compat.py#L195-L198)
+155. [`backend/app/services/harness_compat.py:200-214`](../backend/app/services/harness_compat.py#L200-L214)
+156. [`backend/app/routers/internal.py:336-342`](../backend/app/routers/internal.py#L336-L342)
+157. [`backend/app/services/harness_compat.py:81-87`](../backend/app/services/harness_compat.py#L81-L87)
+158. [`scripts/comms/claude-code/README.md:9-13`](../scripts/comms/claude-code/README.md#L9-L13)
+159. [`docker/cli-versions.json:5-7`](../docker/cli-versions.json#L5-L7)
+160. [`docker/cli-versions.json:2-4`](../docker/cli-versions.json#L2-L4)
+161. [`docker/cli-versions.json:8-11`](../docker/cli-versions.json#L8-L11)
+162. [`docker/cli-versions.json:12-15`](../docker/cli-versions.json#L12-L15)
+163. [`docker/cli-versions.json:1-19`](../docker/cli-versions.json#L1-L19)
+164. [`docker/cli-versions.json:16-18`](../docker/cli-versions.json#L16-L18)
+165. live measurement — 2026-11-02 `claude --version` on the host → 2.1.316
+166. live measurement — 2026-11-02 `openclaude --version` on the host → 0.1.8
+167. live measurement — 2026-11-02 `omp --version` on the host → 16.2.13; in the omp container → 18.10.1
+168. live measurement — 2026-11-02 `kimi --version` on the host → 0.27.0
+169. live measurement — 2026-11-02 `hermes --version` on the host → v0.18.0
+170. live measurement — 2026-11-02 `grok --version` on the host → 0.2.93
+171. [`backend/tests/fixtures/panes/claude`](../backend/tests/fixtures/panes/claude)
+172. [`backend/tests/fixtures/panes/openclaude`](../backend/tests/fixtures/panes/openclaude)
+173. [`backend/app/services/acp_chat_transport.py:186-188`](../backend/app/services/acp_chat_transport.py#L186-L188)
+174. [`backend/tests/fixtures/panes/kimi`](../backend/tests/fixtures/panes/kimi)
+175. [`backend/app/services/harness_compat.py:144-155`](../backend/app/services/harness_compat.py#L144-L155)
+176. [`backend/app/services/harness_compat.py:281-288`](../backend/app/services/harness_compat.py#L281-L288)
+177. [`docs/specs/head-launcher.md:125`](../docs/specs/head-launcher.md#L125)
+178. [`backend/app/services/harness_compat.py:236-244`](../backend/app/services/harness_compat.py#L236-L244)
+179. [`backend/app/services/acp_chat_transport.py:190-191`](../backend/app/services/acp_chat_transport.py#L190-L191)
+180. [`scripts/comms/claude-code/README.md:11-13`](../scripts/comms/claude-code/README.md#L11-L13)
+181. [`scripts/comms/claude-code/README.md:28-30`](../scripts/comms/claude-code/README.md#L28-L30)
+182. live measurement — 2026-11-02 agents table (read-only query): active = 1 claude host agent, 1 omp container agent, 1 jarvis; paused = 1 grok, 1 hermes; no kimi or openclaude agent

@@ -1,0 +1,42 @@
+# SearXNG settings for MC's optional web-search engine (compose profile
+# `search`). Everything not listed here keeps SearXNG's own defaults
+# (use_default_settings). MC's backend is the only caller: agents search
+# through `mc search` / the MCP tool `web_search` -> GET /api/v1/search,
+# which asks this engine for JSON (routers/search.py).
+#
+# Enable:   docker compose --profile search up -d searxng
+# Use another SearXNG instead: set SEARCH_URL in .env (JSON format enabled).
+use_default_settings: true
+
+general:
+  instance_name: "MC search"
+  # Not a public instance: no host port, only the compose network reaches it.
+  enable_metrics: false
+
+server:
+  # Placeholder only. The real key comes from SEARXNG_SECRET (.env) or is
+  # generated at container start (see the searxng service in
+  # docker-compose.yml); SearXNG refuses to run with this placeholder.
+  secret_key: "ultrasecretkey"
+  # The limiter (bot protection) is for instances on the open internet and
+  # needs a valkey store; here it would only ever see MC's backend, the one
+  # caller. MC limits the rate itself instead: SEARCH_RATE_PER_MIN per agent
+  # or user and SEARCH_RATE_GLOBAL_PER_MIN for all together (429 above it;
+  # routers/search.py), plus one engine call per request and a timeout.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "auto"
+  # json is what MC reads; html stays for a manual look from inside the network.
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
