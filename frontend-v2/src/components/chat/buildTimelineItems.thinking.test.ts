@@ -98,4 +98,25 @@ describe("buildTimelineItems — one thought is one row", () => {
     expect(out[0].kind === "thinking" && out[0].text).toBe("ab");
     expect(out[0].kind === "thinking" && out[0].durationMs).toBeUndefined();
   });
+
+  it("a row whose sidechain flag is missing counts as main thread (no split)", () => {
+    // Rows from older stores can lack the flag at runtime; missing = false.
+    const loose = { ...thinking("2026-11-28T10:00:01Z", "b") } as Partial<ThinkingEvent>;
+    delete loose.sidechain;
+    const out = mergeAdjacentThinking([thinking("2026-11-28T10:00:00Z", "a"), loose as ThinkingEvent]);
+    expect(out).toHaveLength(1);
+    expect(out[0].kind === "thinking" && out[0].text).toBe("ab");
+  });
+
+  it("the merged thought is the same object on every render of the same rows", () => {
+    // mergeTimeline reuses unchanged items by identity; a fresh object per
+    // render would re-render every merged thought on each preview tick.
+    const rows = perWordTurn();
+    const a = mergeAdjacentThinking(rows);
+    const b = mergeAdjacentThinking([...rows]);
+    expect(a[1]).toBe(b[1]);
+    // A changed row gives a new merged object.
+    const changed = rows.map((e, i) => (i === 3 ? { ...e } : e));
+    expect(mergeAdjacentThinking(changed)[1]).not.toBe(a[1]);
+  });
 });

@@ -64,7 +64,22 @@ function thoughtStartMs(ev: ThinkingEvent): number | null {
 /** Two or more stored rows of ONE thought → one thinking event: the first
  *  row's id and time, the words joined, the duration from the thought's start
  *  to its last row (each row's `ts` is when that piece ended). */
+/** Merged thought per first row, reused while the run holds the very same
+ *  rows: `mergeTimeline` keeps unchanged items by identity, so a fresh object
+ *  per render would re-render every merged thought on each preview tick. */
+const joinedByFirst = new WeakMap<ThinkingEvent, { run: ThinkingEvent[]; merged: ThinkingEvent }>();
+
 function joinThought(run: ThinkingEvent[]): ThinkingEvent {
+  const hit = joinedByFirst.get(run[0]);
+  if (hit && hit.run.length === run.length && hit.run.every((ev, i) => ev === run[i])) {
+    return hit.merged;
+  }
+  const merged = buildJoinedThought(run);
+  joinedByFirst.set(run[0], { run: [...run], merged });
+  return merged;
+}
+
+function buildJoinedThought(run: ThinkingEvent[]): ThinkingEvent {
   const first = run[0];
   const last = run[run.length - 1];
   const merged: ThinkingEvent = { ...first, text: run.map((ev) => ev.text).join("") };
@@ -101,7 +116,7 @@ export function mergeAdjacentThinking(events: TimelineChatEvent[]): TimelineChat
   };
   events.forEach((ev, i) => {
     if (ev.kind === "thinking") {
-      if (run.length > 0 && run[0].sidechain !== ev.sidechain) flush(i);
+      if (run.length > 0 && isSidechain(run[0]) !== isSidechain(ev)) flush(i);
       run.push(ev);
       return;
     }
