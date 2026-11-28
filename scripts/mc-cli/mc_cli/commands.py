@@ -1961,6 +1961,57 @@ def _add_box_args(p):
     p_status.add_argument("--json", action="store_true", help="Print the raw answer")
 
 
+# ── Web search (SearXNG via MC) ───────────────────────────────────────────
+
+SEARCH_MAX_RESULTS = 20  # same cap as routers/search.py MAX_RESULTS
+
+
+def _search_n(raw: str) -> int:
+    try:
+        n = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--n must be a number, got {raw!r}")
+    if not 1 <= n <= SEARCH_MAX_RESULTS:
+        raise argparse.ArgumentTypeError(f"--n must be 1-{SEARCH_MAX_RESULTS}, got {n}")
+    return n
+
+
+def _add_search_args(p):
+    p.add_argument("words", nargs="+", help="What to search for (no private data)")
+    p.add_argument("--lang", default=None, help="Result language, e.g. de or en (default: engine decides)")
+    p.add_argument("--n", type=_search_n, default=8, help=f"Number of results, 1-{SEARCH_MAX_RESULTS} (default 8)")
+    p.add_argument("--json", action="store_true", help="Print the raw answer")
+
+
+def _cmd_search(args, client, cfg):
+    """mc search — web search through MC (GET /api/v1/search -> SEARCH_URL).
+
+    The agent needs no route to the engine; MC holds its address.
+    """
+    words = " ".join(" ".join(args.words).split())
+    if not words:
+        raise UsageError("the search text is empty")
+    query = {"q": words, "n": args.n}
+    if args.lang:
+        query["lang"] = args.lang
+    resp = client.request("GET", "/api/v1/search", query=query)
+    if args.json:
+        print(json.dumps(resp, indent=2, default=str))
+        return 0
+    results = (resp or {}).get("results") or []
+    if not results:
+        print(f"No results for '{words}'. Try other words.")
+        return 0
+    print(f"{len(results)} results for '{words}':")
+    for i, item in enumerate(results, 1):
+        print(f"{i}. {item.get('title') or item.get('url')}")
+        print(f"   {item.get('url')}")
+        if item.get("snippet"):
+            print(f"   {item['snippet']}")
+    print("Cite the url of every fact you use from these results.")
+    return 0
+
+
 # ── Talking across harnesses (ADR-100) ────────────────────────────────────
 
 _NAME_CLEAN = re.compile(r"[^a-z0-9._-]+")
@@ -4272,6 +4323,14 @@ REGISTRY: dict[str, CommandSpec] = {
         scope="tasks:read",  # backend require_scope(Scope.TASKS_READ) — ADR-100
         handler=_cmd_box,
         add_args=_add_box_args,
+    ),
+    "search": CommandSpec(
+        name="search",
+        help="Web search through MC: `mc search <words> [--lang de] [--n 8]` — title, url, snippet",
+        endpoints=("GET /search",),
+        scope="",  # routers/search.py: require_user_or_agent, no scope
+        handler=_cmd_search,
+        add_args=_add_search_args,
     ),
     "hello": CommandSpec(
         name="hello",

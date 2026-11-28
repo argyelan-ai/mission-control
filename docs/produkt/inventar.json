@@ -311,6 +311,7 @@
     "GET /api/v1/schedule/jobs/{job_id}/tasks",
     "GET /api/v1/schedule/stream",
     "GET /api/v1/schedule/upcoming",
+    "GET /api/v1/search",
     "GET /api/v1/secrets",
     "GET /api/v1/secrets/providers",
     "GET /api/v1/settings",

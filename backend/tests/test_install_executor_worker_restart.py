@@ -73,12 +73,13 @@ async def test_docker_agent_files_synced_but_container_never_restarted(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("harness", ["omp", "kimi"])
+@pytest.mark.parametrize("harness", ["kimi"])
 async def test_harness_that_ignores_skill_files_reports_not_applied(
     async_session: AsyncSession, harness: str,
 ):
-    """Capability matrix says omp/kimi ignore MC skill files -> never claim
-    the skill will work there."""
+    """Capability matrix says kimi ignores MC skill files (unmeasured) -> never
+    claim the skill will work there. omp reads them since the 2026-11-28 live
+    check (see test_install_executor_skills_reach.py)."""
     agent = await _agent(async_session, name=f"H-{harness}",
                          agent_runtime="cli-bridge", harness=harness)
     from app.services.install_executor import _trigger_sync_config

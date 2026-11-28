@@ -235,6 +235,21 @@ class Settings(BaseSettings):
     # MC Base URL (externally reachable, for Telegram URL buttons)
     mc_base_url: str = "http://localhost"
 
+    # ── Web search (SearXNG) ─────────────────────────────────────────────
+    # GET /api/v1/search, `mc search` and the MCP tool `web_search` proxy to
+    # this SearXNG address (routers/search.py). Default = MC's own optional
+    # engine (`docker compose --profile search up -d searxng`). Point it at
+    # any other SearXNG with the JSON format enabled; empty = search off.
+    search_url: str = "http://searxng:8080"
+    # Seconds the backend waits for the engine before answering 504.
+    search_timeout_s: float = 10.0
+    # Searches per minute: per caller (one agent / one user) and for all
+    # callers together. Over the limit -> 429 (the mc CLI does not retry a
+    # 4xx). Protects the public engines behind SearXNG — and the operator's
+    # IP — from a looping agent. 0 = no limit.
+    search_rate_per_min: int = 20
+    search_rate_global_per_min: int = 60
+
     # Base URL for the mc-node-agent install one-liner (POST
     # /api/v1/nodes/pairing-codes) — deliberately separate from
     # phone_test_url(): that helper hardcodes an http:// scheme when

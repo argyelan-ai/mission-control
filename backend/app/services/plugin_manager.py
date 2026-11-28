@@ -463,7 +463,11 @@ def list_custom_skills() -> list[CustomSkill]:
     return list_skills_in_dir(_custom_skills_dir())
 
 
-def sync_agent_skills_to_disk(agent_slug: str, cli_skills: list[str] | None) -> dict[str, bool]:
+def sync_agent_skills_to_disk(
+    agent_slug: str,
+    cli_skills: list[str] | None,
+    target_dir: Path | None = None,
+) -> dict[str, bool]:
     """Synchronizes custom skills into the agent's claude-config/skills/.
 
     Deletes old skills and copies only allowed ones as real directories.
@@ -481,12 +485,18 @@ def sync_agent_skills_to_disk(agent_slug: str, cli_skills: list[str] | None) -> 
     Args:
         agent_slug: Agent directory name (e.g. "shakespeare")
         cli_skills: Allowlist (None=all, []=none, ["mc-debug"]=only these)
+        target_dir: Skills folder to mirror into. Default: the docker agent's
+            ``~/.mc/agents/<slug>/claude-config/skills``. Host agents pass
+            their own folder (``sync_host_agent_files``) because their config
+            dir follows ``agent.workspace_path``, not the derived slug.
 
     Returns:
         Dict with skill name → True/False (copied/failed)
     """
     central = _custom_skills_dir()
-    target = _agents_dir() / agent_slug / "claude-config" / "skills"
+    target = target_dir if target_dir is not None else (
+        _agents_dir() / agent_slug / "claude-config" / "skills"
+    )
 
     # Delete old skills (clean state)
     if target.exists():

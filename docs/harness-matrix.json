@@ -7,7 +7,7 @@
  "columns": [
   {"id": "claude", "kind": "harness", "label": "Claude Code", "places": ["container", "host"], "last_verified": "2026-11-02", "maturity": {"level": "stable", "reason": "the lead agent runs on it (host) and heads are offered; dev ring complete except ssh-push"}},
   {"id": "openclaude", "kind": "harness", "label": "OpenClaude", "places": ["container", "host"], "last_verified": "2026-11-02", "maturity": {"level": "experimental", "reason": "no live agent; head run unproven; host binary far behind the pinned version"}},
-  {"id": "omp", "kind": "harness", "label": "omp", "places": ["container", "host"], "last_verified": "2026-11-13", "maturity": {"level": "stable", "reason": "the local-model agent (container, ACP chat with thinking, tools, resume); pinned 18.14.2"}},
+  {"id": "omp", "kind": "harness", "label": "omp", "places": ["container", "host"], "last_verified": "2026-11-28", "maturity": {"level": "stable", "reason": "the local-model agent (container, ACP chat with thinking, tools, resume); pinned 18.14.2"}},
   {"id": "kimi", "kind": "harness", "label": "Kimi Code", "places": ["container", "host"], "last_verified": "2026-11-02", "maturity": {"level": "frozen", "reason": "task loop wired, but no live agent, no MC chat, cloud only, not offered as head (needs --yolo)"}},
   {"id": "hermes", "kind": "harness", "label": "Hermes", "places": ["host"], "last_verified": "2026-11-02", "maturity": {"level": "frozen", "reason": "agent paused since quiet mode (ADR-085); MC chat kept until its own app is stable (ADR-100 §5)"}},
   {"id": "grok", "kind": "harness", "label": "Grok Build", "places": ["host"], "last_verified": "2026-11-02", "maturity": {"level": "frozen", "reason": "agent paused since quiet mode (ADR-085); xAI cloud only; no MC chat; not offered as head"}},
@@ -51,16 +51,16 @@
     "openclaude": {"status": "yes", "note": "C and H, same mechanism", "evidence": ["backend/app/services/host_harness_adapter.py:497-511", "backend/app/services/host_harness_adapter.py:484-494"]},
     "omp": {"status": "yes", "note": "C and H, same mechanism", "evidence": ["backend/app/services/host_harness_adapter.py:497-511", "backend/app/services/host_harness_adapter.py:484-494"]},
     "kimi": {"status": "no", "note": "one runtime type only (`kimi-cloud`) — nothing to switch to", "since": "2026-07-24", "recheck": "a second protocol in HARNESS_PROTOCOLS['kimi']", "evidence": ["backend/app/services/harness_compat.py:80"]},
-    "hermes": {"status": "yes", "note": "in place through the host adapter (single host session)", "evidence": ["backend/app/services/host_harness_adapter.py:484-494", "backend/app/services/agent_runtime_switch.py:876-890"]},
+    "hermes": {"status": "yes", "note": "in place through the host adapter (single host session)", "evidence": ["backend/app/services/host_harness_adapter.py:484-494", "backend/app/services/agent_runtime_switch.py:884-898"]},
     "grok": {"status": "no", "note": "one runtime only (`grok-cloud`) — nothing to switch to", "since": "2026-09-16", "recheck": "a second protocol in HARNESS_PROTOCOLS['grok']", "evidence": ["backend/app/services/harness_compat.py:79"]},
     "jarvis": {"status": "yes", "note": "provider switch (OpenAI ↔ xAI) in place; takes effect on the next call", "evidence": ["backend/app/services/host_harness_adapter.py:363-375", "backend/app/services/host_harness_adapter.py:497-511"]},
     "guest-session": {"status": "no", "note": "a terminal session is not an MC agent — no runtime binding", "since": "2026-11-01", "recheck": "ADR-100 gives guest sessions this capability", "evidence": ["docs/decisions/100-foundation-and-cross-harness-comms.md:97-104"]}
    }},
    {"id": "switch-cross-harness", "label": "Harness change in a switch (cross-image, ADR-086)", "cells": {
-    "claude": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:841-846", "backend/app/services/agent_runtime_switch.py:876-890"]},
-    "openclaude": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:841-846", "backend/app/services/agent_runtime_switch.py:876-890"]},
-    "omp": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:841-846", "backend/app/services/agent_runtime_switch.py:876-890"]},
-    "kimi": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:841-846", "backend/app/services/agent_runtime_switch.py:876-890"]},
+    "claude": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:849-854", "backend/app/services/agent_runtime_switch.py:884-898"]},
+    "openclaude": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:849-854", "backend/app/services/agent_runtime_switch.py:884-898"]},
+    "omp": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:849-854", "backend/app/services/agent_runtime_switch.py:884-898"]},
+    "kimi": {"status": "partial", "note": "C: yes (image change → container recreate); H: the in-place path keeps the old harness's adapter — unproven", "evidence": ["backend/app/services/agent_runtime_switch.py:793", "backend/app/services/agent_runtime_switch.py:849-854", "backend/app/services/agent_runtime_switch.py:884-898"]},
     "hermes": {"status": "no", "note": "host-only singleton bridge; no image to change to", "since": "2026-09-16", "recheck": "hermes gets an entry in compose_renderer.HARNESS_IMAGES", "evidence": ["backend/app/services/harness_compat.py:52-57"]},
     "grok": {"status": "no", "note": "host-only singleton bridge; no image to change to", "since": "2026-09-16", "recheck": "grok gets an entry in compose_renderer.HARNESS_IMAGES", "evidence": ["backend/app/services/harness_compat.py:52-57"]},
     "jarvis": {"status": "no", "note": "a voice runtime is refused for every other harness and vice versa", "since": "2026-09-16", "recheck": "agent_runtime_switch drops the voice-only rule", "evidence": ["backend/app/services/agent_runtime_switch.py:802-808"]},
@@ -277,23 +277,33 @@
     "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
     "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-09-16", "recheck": "jarvis gains a task loop (it would then enter the dev ring)", "evidence": ["backend/app/services/host_harness_adapter.py:363-375"]},
     "guest-session": {"status": "open", "note": "box status needs tasks:read; a session token carries only comms:talk — not measured"}
+   }},
+   {"id": "web-search", "label": "Web search (`mc search` / MCP `web_search`)", "cells": {
+    "claude": {"status": "partial", "note": "`mc search` verb -> GET /api/v1/search (SearXNG via SEARCH_URL); needs a rebuilt agent image and a running engine — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "backend/app/routers/search.py:92-93", "docker/mc-claude-agent/Dockerfile:164-167"]},
+    "openclaude": {"status": "partial", "note": "`mc search` verb in the image after a rebuild — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "docker/mc-agent-base/Dockerfile:128-131"]},
+    "omp": {"status": "partial", "note": "`mc search` verb (omp agents use the `mc` CLI) — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "backend/app/routers/search.py:92-93"]},
+    "kimi": {"status": "partial", "note": "`mc search` verb in the image after a rebuild — not yet run live", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4327-4328", "docker/mc-kimi-agent/Dockerfile:123-126"]},
+    "hermes": {"status": "partial", "note": "MCP tool `web_search` (agent mode, own token) — not yet run live", "evidence": ["scripts/mc-mcp.py:2103-2104"]},
+    "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
+    "jarvis": {"status": "no", "note": "voice worker, no task loop — not wired", "since": "2026-11-28", "recheck": "jarvis gains a task loop (it would then enter the dev ring)"},
+    "guest-session": {"status": "no", "note": "the proxy takes a user or agent token; a session token (comms:talk only) is refused and mc-mcp does not offer `web_search` to a session", "since": "2026-11-28", "recheck": "routers/search.py accepts comms session tokens", "evidence": ["scripts/mc-mcp.py:2103-2104"]}
    }}
   ]},
   {"group": "Extensions", "rows": [
    {"id": "skills-plugins", "label": "Claude-Code skills / plugins managed by MC", "cells": {
-    "claude": {"status": "yes", "evidence": ["backend/app/services/harness_compat.py:337-343"]},
-    "openclaude": {"status": "yes", "evidence": ["backend/app/services/harness_compat.py:344-350"]},
-    "omp": {"status": "no", "note": "own config surfaces; MC plugin/skill files are ignored", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['omp'].cli_plugins becomes True", "evidence": ["backend/app/services/harness_compat.py:351-357"]},
-    "kimi": {"status": "no", "note": "own config surfaces", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['kimi'].cli_plugins becomes True", "evidence": ["backend/app/services/harness_compat.py:358-364"]},
-    "hermes": {"status": "no", "note": "host-only, all capabilities off", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['hermes'] changes", "evidence": ["backend/app/services/harness_compat.py:367-376"]},
-    "grok": {"status": "no", "note": "host-only, all capabilities off", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['grok'] changes", "evidence": ["backend/app/services/harness_compat.py:367-376"]},
-    "jarvis": {"status": "no", "note": "not in HARNESS_CAPABILITIES; falls to the all-off row", "since": "2026-09-16", "recheck": "jarvis added to HARNESS_CAPABILITIES", "evidence": ["backend/app/services/harness_compat.py:379-390"]},
+    "claude": {"status": "yes", "note": "C: claude-config/skills + settings.json plugins; H: skills only — the host config writer mirrors the assigned skills into claude-config/.claude/skills and the launcher loads them with --add-dir (plugins/MCP: not written for host agents); host end to end not yet measured — needs deploy, sync-config and a restart of the host agent", "evidence": ["backend/app/services/harness_compat.py:343-349", "backend/app/services/docker_agent_sync.py:759-779", "backend/templates/start-agent.sh.j2:108", "backend/app/services/install_executor.py:948-987", "live:2026-11-28 claude -p --add-dir <dir> listed a probe skill from <dir>/.claude/skills; control run without --add-dir did not"]},
+    "openclaude": {"status": "yes", "evidence": ["backend/app/services/harness_compat.py:350-356"]},
+    "omp": {"status": "partial", "note": "skills yes: omp reads the synced ~/.claude/skills folder (container); Claude-Code plugins no (own config surface)", "evidence": ["backend/app/services/harness_compat.py:357-363", "live:2026-11-28 a fresh omp chat in the container named exactly the agent's assigned skills from the synced skills dir, nothing else"]},
+    "kimi": {"status": "no", "note": "own config surfaces", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['kimi'].cli_plugins becomes True", "evidence": ["backend/app/services/harness_compat.py:364-370"]},
+    "hermes": {"status": "no", "note": "host-only, all capabilities off", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['hermes'] changes", "evidence": ["backend/app/services/harness_compat.py:373-382"]},
+    "grok": {"status": "no", "note": "host-only, all capabilities off", "since": "2026-09-16", "recheck": "HARNESS_CAPABILITIES['grok'] changes", "evidence": ["backend/app/services/harness_compat.py:373-382"]},
+    "jarvis": {"status": "no", "note": "not in HARNESS_CAPABILITIES; falls to the all-off row", "since": "2026-09-16", "recheck": "jarvis added to HARNESS_CAPABILITIES", "evidence": ["backend/app/services/harness_compat.py:385-396"]},
     "guest-session": {"status": "no", "note": "a terminal session is not an MC agent — the operator's own CLI setup", "since": "2026-11-01", "recheck": "ADR-100 gives guest sessions this capability", "evidence": ["docs/decisions/100-foundation-and-cross-harness-comms.md:97-104"]}
    }},
    {"id": "ext-request", "label": "Ask the operator for a skill (`mc ext` / MCP `ext_request`)", "cells": {
     "claude": {"status": "yes", "note": "`mc ext search|request|status` (require_agent; request waits for the operator, plain-text skills only); the installed skill takes effect from the next chat start", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/mc-claude-agent/Dockerfile:164-167"]},
     "openclaude": {"status": "yes", "note": "`mc ext` verb in the image", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/mc-agent-base/Dockerfile:128-131"]},
-    "omp": {"status": "partial", "note": "`mc ext` verb in the image, the request works — but MC skill files are not applied to omp (see skills-plugins)", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/omp-bridge/Dockerfile:150-152"]},
+    "omp": {"status": "yes", "note": "`mc ext` verb in the image; the installed skill lands in the synced skills folder and takes effect from the next chat start (see skills-plugins)", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/omp-bridge/Dockerfile:150-152"]},
     "kimi": {"status": "partial", "note": "`mc ext` verb in the image; MC skill files are not applied to kimi (see skills-plugins)", "evidence": ["scripts/mc-cli/mc_cli/commands.py:4255-4267", "docker/mc-kimi-agent/Dockerfile:123-126"]},
     "hermes": {"status": "partial", "note": "MCP tools `ext_request` / `ext_status`; MC skill files are not applied to hermes (see skills-plugins)", "evidence": ["scripts/mc-mcp.py:1130-1131"]},
     "grok": {"status": "open", "note": "depends on the `mc` CLI on the grok host, which is unproven"},
@@ -312,7 +322,7 @@
    }},
    {"id": "hooks", "label": "Turn hooks wired by MC", "cells": {
     "claude": {"status": "yes", "note": "UserPromptSubmit / Stop turn-signal hooks + statusLine in settings.json", "evidence": ["backend/templates/cli_agent_settings.json.j2:6-38"]},
-    "openclaude": {"status": "partial", "note": "only when the bound runtime speaks the anthropic protocol", "evidence": ["backend/app/services/harness_compat.py:393-399"]},
+    "openclaude": {"status": "partial", "note": "only when the bound runtime speaks the anthropic protocol", "evidence": ["backend/app/services/harness_compat.py:399-405"]},
     "omp": {"status": "yes", "note": "guard hook (bash lesson guards) and turn-end hook", "evidence": ["docker/omp-bridge/guard-hook.mjs:1-20", "docker/omp-bridge/turn-end-hook.mjs:1-12"]},
     "kimi": {"status": "yes", "note": "`[[hooks]]` UserPromptSubmit / Stop in config.toml", "evidence": ["docker/mc-kimi-agent/entrypoint.sh:149-162"]},
     "hermes": {"status": "open", "note": "none found"},
@@ -384,7 +394,7 @@
    }},
    {"id": "known-limits", "label": "Known limits", "cells": {
     "claude": {"status": "partial", "note": "fleet matrix refuses local runtimes (heads only, experimental); host chat bound to the lead agent's slug", "evidence": ["backend/app/services/harness_compat.py:144-155", "backend/app/services/agent_chat_input.py:651-656"]},
-    "openclaude": {"status": "partial", "note": "turn-signal hooks and statusLine only on anthropic-protocol runtimes", "evidence": ["backend/app/services/harness_compat.py:393-399"]},
+    "openclaude": {"status": "partial", "note": "turn-signal hooks and statusLine only on anthropic-protocol runtimes", "evidence": ["backend/app/services/harness_compat.py:399-405"]},
     "omp": {"status": "partial", "note": "stream idle timeout raised to 1 h (engines that hold tool arguments send nothing for minutes); cannot boot without a runtime binding", "evidence": ["backend/app/services/harness_compat.py:281-288", "backend/app/services/harness_compat.py:247-258"]},
     "kimi": {"status": "partial", "note": "OAuth refresh rotation kills copied credential files; unattended only with `--yolo`", "evidence": ["backend/app/services/harness_compat.py:65-73", "docs/specs/head-launcher.md:125"]},
     "hermes": {"status": "partial", "note": "the only harness reading the thinking switch; ACP chat only behind `HERMES_DRIVER=acp`", "evidence": ["backend/app/services/harness_compat.py:236-244", "backend/app/services/acp_chat_transport.py:190-191"]},

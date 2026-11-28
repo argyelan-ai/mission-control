@@ -91,6 +91,11 @@ else
     echo "WARN: ANTHROPIC_MODEL fehlt in $ENV_FILE — {{ slug }} ist an keine Runtime mit model_identifier gebunden. Kein Pin gesetzt, claude nutzt seinen Account-Default." >&2
 fi
 
+# --add-dir "$CONFIG_DIR": Claude Code laedt .claude/skills jedes per --add-dir
+# hinzugefuegten Ordners. sync_host_agent_files schreibt die zugewiesenen Skills
+# (agent.cli_skills) nach $CONFIG_DIR/.claude/skills — ohne dieses Flag liest
+# claude sie nie (CLAUDE_CONFIG_DIR ist oben ungesetzt, cwd ist ein anderer Ordner).
+#
 # --dangerously-skip-permissions matcht aktuelles Container-Verhalten.
 # Whitelist wurde bewusst NICHT eingebaut (Operator-Vorgabe: "perfekt + sauber" =
 # kein Funktionsverlust gegenueber Container-Boss). Bei Bedarf spaeter
@@ -100,11 +105,13 @@ if [ -s "$CARD_FILE" ]; then
         --dangerously-skip-permissions \
         --strict-mcp-config \
         --mcp-config "$MCP_CONFIG" \
+        --add-dir "$CONFIG_DIR" \
         --append-system-prompt "$(cat "$CARD_FILE")"
 else
     echo "WARN: $CARD_FILE leer oder fehlt — starte ohne system-prompt" >&2
     exec "$CLAUDE_BIN" \
         --dangerously-skip-permissions \
         --strict-mcp-config \
-        --mcp-config "$MCP_CONFIG"
+        --mcp-config "$MCP_CONFIG" \
+        --add-dir "$CONFIG_DIR"
 fi

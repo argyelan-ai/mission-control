@@ -1490,6 +1490,7 @@ _VERB_MAP = """The brief was written for the `mc` command line. Over MCP use the
 - mc deliverable -> mc_register_deliverable
 - mc task-get -> mc_task_detail
 - mc inbox -> mc_inbox, mc msg -> mc_msg
+- mc search -> web_search
 Any other mc command has no tool here: do not guess, say what you needed in an mc_progress note.
 Paths in the brief are paths on the MC host."""
 
@@ -2086,6 +2087,55 @@ def mc_vault_write(
         f"Note accepted. MC files it in the background as {target}; "
         "it can take a moment until mc_vault_search finds it."
     )
+
+
+# ── Web search ────────────────────────────────────────────────────────────────
+
+_SEARCH_MAX = 20  # same cap as backend/app/routers/search.py MAX_RESULTS
+
+
+def _web_search_tool(fn):
+    """Agents and the operator; never a guest session — the proxy accepts a
+    user or agent token only (ADR-100: a session carries comms:talk only)."""
+    return fn if GUEST_MODE else mcp.tool()(fn)
+
+
+@_web_search_tool
+def web_search(query: str, lang: str = "", n: int = 8) -> str:
+    """Search the web through Mission Control (its SearXNG engine).
+
+    Returns title, url and snippet per result. Cite the url of every fact you
+    use. Never put private data (names, addresses, tokens, customer data) in
+    a query: it leaves this machine.
+
+    Args:
+        query: What to search for.
+        lang: Result language, e.g. "de" or "en"; empty = the engine decides.
+        n: Number of results, 1-20 (default 8).
+    """
+    words = " ".join((query or "").split())
+    if not words:
+        return "Error: the search text is empty."
+    params: dict = {"q": words, "n": max(1, min(int(n or 8), _SEARCH_MAX))}
+    if lang.strip():
+        params["lang"] = lang.strip()
+    if _is_agent():
+        resp = _agent_call("GET", "/search", params=params)
+    else:
+        resp = _api("GET", "/search", params=params)
+    if _is_error(resp):
+        return f"Error: {resp['error']}"
+    results = (resp or {}).get("results") or []
+    if not results:
+        return f"No results for '{words}'.\nNext step: try other words."
+    lines = [f"{len(results)} results for '{words}':"]
+    for i, item in enumerate(results, 1):
+        lines.append(f"{i}. {item.get('title') or item.get('url')}")
+        lines.append(f"   {item.get('url')}")
+        if item.get("snippet"):
+            lines.append(f"   {item['snippet']}")
+    lines.append("Cite the url of every fact you use from these results.")
+    return "\n".join(lines)
 
 
 # ── Handbook and connect instructions ─────────────────────────────────────────

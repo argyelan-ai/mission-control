@@ -392,6 +392,7 @@ async def update_agent_skills(
 
     # Custom skills update (cli_skills → claude-config/skills/ copies)
     skills_synced = False
+    skills_note: str | None = None
     if body.update_cli_skills:
         agent.cli_skills = body.cli_skills
         session.add(agent)
@@ -413,6 +414,20 @@ async def update_agent_skills(
                         logger.info("Container restarted nach Skill-Update: %s", agent.name)
                 except Exception as e:
                     logger.warning("Container restart nach Skill-Update fehlgeschlagen: %s", e)
+        elif agent.agent_runtime == "host":
+            # Same writer as sync-config and the install path, so the matrix
+            # also adds AND removes skills in the folder the host agent loads.
+            # No restart: Claude Code picks up skill changes in the folder.
+            from app.services.docker_agent_sync import (
+                host_launcher_skills_gap,
+                sync_host_agent_skills,
+            )
+            status = sync_host_agent_skills(agent)
+            if status.startswith("synced"):
+                skills_note = host_launcher_skills_gap(agent)
+                skills_synced = skills_note is None
+            else:
+                skills_note = status
 
         desc = "alle" if body.cli_skills is None else (", ".join(sorted(body.cli_skills)) if body.cli_skills else "keine")
         await emit_event(
@@ -432,5 +447,6 @@ async def update_agent_skills(
         "gateway_synced": False,  # Phase 29: gateway sync removed
         "cli_synced": cli_synced,
         "skills_synced": skills_synced,
+        "skills_note": skills_note,
         "worker_restarted": worker_restarted,
     }
