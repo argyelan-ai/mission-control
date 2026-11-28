@@ -4,8 +4,8 @@
   "title": "Design System: Mission Control v5 „Signal · warm\"",
   "extensions": {
     "colorMeta": {
-      "accent": {"role": "primary", "displayName": "Clay-Akzent", "canonical": "#DB7E5E", "tonalRamp": ["#2A1710", "#5A2F20", "#8F4329", "#A44E31", "#C6613F", "#DB7E5E", "#E28B6D", "#F0C2B0"]},
-      "bg-deep": {"role": "neutral", "displayName": "Warmer Seitengrund", "canonical": "#262624", "tonalRamp": ["#000000", "#141413", "#1F1E1D", "#262624", "#30302E", "#4A4944", "#9C9A92", "#C2C0B6"]},
+      "accent": {"role": "primary", "displayName": "Clay-Akzent", "canonical": "#DF8B70", "tonalRamp": ["#2A1710", "#5A2F20", "#7F3A24", "#8F4329", "#A44E31", "#C6613F", "#DF8B70", "#E59A82", "#F0C2B0"]},
+      "bg-deep": {"role": "neutral", "displayName": "Warmer Seitengrund", "canonical": "#262624", "tonalRamp": ["#000000", "#141413", "#1F1E1D", "#262624", "#30302E", "#4A4944", "#A3A199", "#B0AEA5", "#C2C0B6"]},
       "text-primary": {"role": "neutral", "displayName": "Warmes Weiss", "canonical": "#FAF9F5", "tonalRamp": ["#141413", "#3D3D3A", "#686762", "#9C9A92", "#C2C0B6", "#E8E6DC", "#F5F4ED", "#FAF9F5"]},
       "status-online": {"role": "status", "displayName": "Online-Grün", "canonical": "#66BD31", "tonalRamp": ["#004708", "#2A6911", "#459315", "#66BD31", "#8FD066", "#B7E29B", "#D6EFC6", "#E7F1DA"]},
       "status-warning": {"role": "status", "displayName": "Warn-Ocker", "canonical": "#CCA463", "tonalRamp": ["#2A2010", "#463619", "#6F5119", "#A67F3E", "#CCA463", "#D9BB8A", "#E6D2B1", "#F2E9D8"]},
@@ -45,7 +45,7 @@
       "refersTo": "button-primary",
       "description": "Hauptaktion — Clay-Akzentfläche mit dunklem Text (on-accent), kein Gradient, kein Glow.",
       "html": "<button class=\"ds-btn-primary\">Auftrag erstellen</button>",
-      "css": ".ds-btn-primary { background: #DB7E5E; color: #141413; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: #E28B6D; } .ds-btn-primary:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
+      "css": ".ds-btn-primary { background: #DF8B70; color: #141413; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: #E59A82; } .ds-btn-primary:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
     },
     {
       "name": "Ghost Button",
@@ -120,7 +120,7 @@
       { "name": "Die Vokabular-Regel", "body": "Farben kommen ausschliesslich aus colors.ts (C, STATUS, LANE, STATUS_TEXT, P2). Lokale Paletten und Inline-Hex sind Regressionen und werden entfernt.", "section": "colors" },
       { "name": "Die Lila-Null-Regel", "body": "Kein Purple/Violett in irgendeiner Form — auch nicht „nur für diese eine Karte\".", "section": "colors" },
       { "name": "Die Flach-Regel", "body": "Karten und Sektionen im Seitenfluss tragen keinen Schatten — Rahmen + Flächenton genügen. Wer einen Schatten setzen will, baut in Wahrheit ein Overlay.", "section": "elevation" },
-      { "name": "Die Kein-Halo-Regel", "body": "Aktive/selektierte Elemente heben sich über accent-subtle-Fläche + Akzent-Rahmen; ein Glow/box-shadow in Akzentfarbe ist verboten.", "section": "elevation" }
+      { "name": "Die Kein-Halo-Regel", "body": "Aktive/selektierte Elemente heben sich über einen neutralen Schleier (accent-subtle) + Text/Balken; ein Glow/box-shadow in Akzentfarbe ist verboten.", "section": "elevation" }
     ],
     "dos": [
       "Do jede Farbe aus colors.ts beziehen (C, STATUS, LANE, STATUS_TEXT, P2) — neue Bedeutung ⇒ neues Token, erst dann verwenden.",

@@ -1,22 +1,22 @@
 ---
 name: Mission Control
-description: Ruhige, dunkle Operations-Konsole für eine AI-Agent-Flotte — warme Neutraltöne (leicht gelblich statt grau), ein einziger Akzent in Clay (Terrakotta) für Primäraktionen, Fokus und Auswahl; sonst bedeutet Farbe Status. Runde Flächen bei eckigem Raster, Mono-Instrumentenstimme.
+description: Ruhige, dunkle Operations-Konsole für eine AI-Agent-Flotte — warme Neutraltöne (leicht gelblich statt grau), ein einziger, sparsam eingesetzter Akzent in Clay (Terrakotta) für Primäraktionen, Marke und Fokus; Auswahl bleibt neutral; sonst bedeutet Farbe Status. Runde Flächen bei eckigem Raster, Mono-Instrumentenstimme.
 colors:
-  accent: "#DB7E5E"
-  accent-hover: "#E28B6D"
+  accent: "#DF8B70"
+  accent-hover: "#E59A82"
   accent-deep: "#C6613F"
-  accent-subtle: "color-mix(accent 12%)"
+  accent-subtle: "color-mix(overlay 8%) — neutral selection veil"
   border-accent: "color-mix(accent 40%)"
   on-accent: "#141413"
   bg-deep: "#262624"
   bg-base: "#1F1E1D"
   bg-surface: "#30302E"
-  bg-elevated: "#141413"
-  bg-hover: "#000000"
+  bg-elevated: "#30302E"
+  bg-hover: "#383835"
   text-primary: "#FAF9F5"
   text-secondary: "#C2C0B6"
-  text-muted: "#C2C0B6"
-  text-dim: "#9C9A92"
+  text-muted: "#B0AEA5"
+  text-dim: "#A3A199"
   border-subtle: "rgba(222,220,209,0.08)"
   border: "rgba(222,220,209,0.15)"
   border-active: "rgba(222,220,209,0.22)"
@@ -26,9 +26,9 @@ colors:
   status-error: "#FE8484"
   status-info: "#77ADE3"
   status-offline: "#4A4944"
-  chart-cpu: "#DB7E5E"
-  chart-ram: "#C2C0B6"
-  chart-disk: "#9C9A92"
+  chart-cpu: "#DF8B70"
+  chart-ram: "#B0AEA5"
+  chart-disk: "#A3A199"
 typography:
   display:
     fontFamily: "Clash Display, General Sans, sans-serif"
@@ -108,7 +108,7 @@ components:
 
 **Creative North Star: „Der Leitstand — Signal"**
 
-Mission Control ist der ruhige, dunkle Instrumentenraum, von dem aus der Operator seine AI-Agent-Flotte überwacht und steuert. **v5 (Operator-Entscheid 28.11.2026): warme Neutralpalette.** Flächen und Text sind leicht gelblich-warm statt reingrau — ruhiger für die Augen, Text gut lesbar. Es gibt **einen** Akzent: Clay (Terrakotta, #DB7E5E dunkel / #A44E31 hell) für Primäraktionen, Fokus, Auswahl und Messmarken. Alles andere, was bunt ist, bedeutet Status. Grundtöne sind nie blaustichig, die Formensprache ist rund für alles Anfassbare und eckig nur noch für dichte Daten, und eine Mono-Instrumentenstimme (JetBrains Mono) kennzeichnet jede Ansicht als Präzisionsgerät. Referenzen: Bloomberg Terminal (Dichte + Ernsthaftigkeit), Linear.app (Präzision + Reduktion), Stripe Dashboard (Klarheit). Die alte Doktrin „Achromatic" im Kopf von `colors.ts` ist mit v5 abgelöst: ein Akzent (Clay), sonst Farbe = Status.
+Mission Control ist der ruhige, dunkle Instrumentenraum, von dem aus der Operator seine AI-Agent-Flotte überwacht und steuert. **v5 (Operator-Entscheid 28.11.2026): warme Neutralpalette.** Flächen und Text sind leicht gelblich-warm statt reingrau — ruhiger für die Augen, Text gut lesbar. Es gibt **einen** Akzent: Clay (Terrakotta, #DF8B70 dunkel / #A44E31 hell), sparsam: Primäraktionen, Marke, Fokus und Messmarken; Auswahl bleibt neutral. Alles andere, was bunt ist, bedeutet Status. Grundtöne sind nie blaustichig, die Formensprache ist rund für alles Anfassbare und eckig nur noch für dichte Daten, und eine Mono-Instrumentenstimme (JetBrains Mono) kennzeichnet jede Ansicht als Präzisionsgerät. Referenzen: Bloomberg Terminal (Dichte + Ernsthaftigkeit), Linear.app (Präzision + Reduktion), Stripe Dashboard (Klarheit). Die alte Doktrin „Achromatic" im Kopf von `colors.ts` ist mit v5 abgelöst: ein Akzent (Clay), sonst Farbe = Status.
 
 **Dunkel = Standard, Hell = Option (ADR-087).** Dunkel bleibt der Standard und der Charakter. Ein heller Modus existiert als Option pro Browser (Einstellungen → Darstellung, Umschalter im Nutzer-Menü, dunkel · hell · System) und folgt denselben Regeln: warmer Papiergrund (#FAF9F5) mit weissen Karten statt dunkler Flächen, Clay abgedunkelt (#A44E31) als der eine Akzent, Status-Töne abgedunkelt auf AA. Terminal und syntax-gefärbter Code bleiben in beiden Modi dunkel. Die Farbwerte beider Modi stehen nur in `styles/globals.css` (`:root` = dunkel, `:root[data-theme="light"]` = hell); `colors.ts` hält die `var()`-Namen.
 
@@ -118,7 +118,7 @@ Dieses System lehnt explizit ab: das generische AI-Tool-Lila, Farb-Gradients, Ne
 
 **Key Characteristics:**
 - Warme Schichtung: Seite #262624, Seitenleiste/Einlass #1F1E1D, Karte #30302E; Zustände (gewählt, Hover) sinken Richtung #141413/#000 — Tiefe durch Flächenton, nie durch Schatten
-- Ein Akzent, Clay (#DB7E5E): ≤10% jeder Fläche; Text darauf dunkel (#141413), hell weiss auf #A44E31
+- Ein Akzent, Clay (#DF8B70): ≤10% jeder Fläche; Text darauf dunkel (#141413), hell weiss auf #A44E31
 - Sonst Farbe = Status: vier Statustöne (Grün/Ocker/Rot/Blau); Fehler schlägt Warnung über Buntheit, nicht Helligkeit
 - Ein normaler Ablauf ist kein Warnfall: „Wartet auf das Modell“ steht beim Start neutral (grau) und wird erst Ocker, wenn es länger als die Frist dauert (`WAITING_MODEL_GRACE_MS`, 20 s ab Zustellung).
 - Runde Radien (6–28px) für Anfassbares, 4px im Raster; 1px-Linien, Corner-Ticks als Positionsmarken
@@ -127,16 +127,17 @@ Dieses System lehnt explizit ab: das generische AI-Tool-Lila, Farb-Gradients, Ne
 
 ## Colors
 
-Eine ruhige, warm-dunkle Architektur: drei Text-Töne auf drei Flächen-Tönen, ein Clay-Akzent, vier Statustöne. Werte stehen nur in `styles/globals.css`; die Verhältnisse unten rechnen `theme.contrast.test` und `palette.warm.test` nach.
+Eine ruhige, warm-dunkle Architektur: vier Text-Stufen auf drei Flächen-Tönen, ein Clay-Akzent, vier Statustöne. Werte stehen nur in `styles/globals.css`; die Verhältnisse unten rechnen `theme.contrast.test` und `palette.warm.test` nach.
 
 ### Primary (Clay)
-- **Clay-Akzent** (dunkel #DB7E5E, hell #A44E31): der einzige Akzent. Primäraktionen, aktive Zustände, Fokus-Ringe, Selektion, Messmarken. Ausgangston ist Clay #D97757; dunkel um 1,8 % Helligkeit angehoben, damit er auch als Text auf der Karte AA schafft (4.24 → 4.51), hell abgedunkelt (gleicher Farbton), damit er auf jeder hellen Fläche inkl. Hover AA schafft. Hover-Stufe #E28B6D (dunkel, heller) / #8F4329 (hell, dunkler), Tiefe #C6613F. Flächig nur als Tönung: `accent-subtle` (12 %) für aktive Chips/Selektion, `border-accent` (40 %) für betonte Rahmen — beide als `color-mix` aus dem Akzent.
-- **On-Accent** (dunkel #141413, 6.28:1; hell #FFFFFF, 5.66:1): Text/Icons auf Clay-Flächen. Dunkel nie Weiss auf Clay (3.1:1).
+- **Clay-Akzent** (dunkel #DF8B70, hell #A44E31): der einzige Akzent, **sparsam**: Primär-/Senden-Aktion, Marke (Wordmark), Fokus-Rahmen, Messmarken. Ausgangston ist Clay #D97757; dunkel im selben Farbton auf L 65,6 % angehoben, damit er als Text auf jeder Fläche inkl. dem gehobenen Hover AA schafft (4.52, tiefster Wert), hell abgedunkelt (gleicher Farbton). Hover-Stufe #E59A82 (dunkel, heller) / #8F4329 (hell, dunkler). Tiefe = immer die dunklere Stufe: dunkel #C6613F, hell #7F3A24 (8.29 auf Weiss). `border-accent` (40 % Clay) für betonte Rahmen.
+- **Auswahl ist neutral:** `accent-subtle` ist trotz des Namens **keine** Clay-Tönung, sondern ein neutraler Schleier aus `overlay` (dunkel 8 %, hell 6 %) — gewählte Zeile, aktiver Tab, aktiver Chip. So bleibt Clay selten und die Fläche ruhig; die Auswahl trägt über Schleier + Text/Balken.
+- **On-Accent** (dunkel #141413, 7.08:1; hell #FFFFFF, 5.66:1): Text/Icons auf Clay-Flächen. Dunkel nie Weiss auf Clay.
 
 ### Neutral
-- **Warme Schichtung, dunkel:** bg-deep #262624 (Seite) · bg-base #1F1E1D (Seitenleiste, Chat-Schublade, Tab-Leiste = `p2-pan`, Einlass, Code) · bg-surface #30302E (Karten, Eingabe-Insel) · bg-elevated #141413 (Nutzer-Blase, Dialog, gewählt) · bg-hover #000000 (Hover/gedrückt). Karten heben sich an, Zustände sinken ab — so lesen sich Hover und Auswahl auf jeder Fläche. Nie blaustichig.
-- **Warme Schichtung, hell:** #FAF9F5 (Seite) · #F5F4ED (Seitenleiste/Einlass) · #FFFFFF (Karten) · #F0EEE6 (elevated) · #E8E6DC (Hover).
-- **Text-Treppe** (dunkel #FAF9F5 / #C2C0B6 / #C2C0B6 / #9C9A92; hell #141413 / #3D3D3A / #3D3D3A / #686762): primary für Inhalte, secondary für Beschreibungen, muted für Meta/Platzhalter (gleicher Ton wie secondary — die Palette hat drei Text-Töne), dim für Deko und inaktive Icons. Kontrast auf der Seite: dunkel 14.39 / 8.31 / 5.38, hell 17.50 / 10.34 / 5.38. Hell-dim ist gegenüber #73726C im selben Farbton abgedunkelt (dort 3.86 auf Hover) — **alle ≥4.5:1 auf allen fünf Flächen inkl. bg-hover** (`theme.contrast.test`). text-dim ist trotzdem kein Fliesstext-Ton (K6); er ist nur AA, weil er in der Praxis kleine Meta-Texte trägt. **Kein Text über `opacity` dimmen** — dafür gibt es muted/dim (halbe Deckkraft fiel in beiden Modi unter AA).
+- **Warme Schichtung, dunkel:** bg-base #1F1E1D (Seitenleiste, Chat-Schublade, Tab-Leiste = `p2-pan`, Einlass, Code) · bg-deep #262624 (Seite) · bg-surface = bg-elevated #30302E (Karten, Eingabe-Insel, Dialoge, Blasen) · bg-hover #383835 (Hover/gedrückt/Chip-Fläche). Jede Stufe hebt an, keine sinkt: viele Bedienelemente nutzen bg-hover als **Ruhe-Fläche**, und eine fast schwarze Fläche unter der Seite las sich als Loch. Nie blaustichig.
+- **Warme Schichtung, hell:** #FAF9F5 (Seite) · #F5F4ED (Seitenleiste/Einlass) · #FFFFFF (Karten, elevated) · #E8E6DC (Hover).
+- **Text-Treppe** (dunkel #FAF9F5 / #C2C0B6 / #B0AEA5 / #A3A199; hell #141413 / #3D3D3A / #55544F / #686762): primary für Inhalte, secondary für Beschreibungen, muted für Meta/Platzhalter (eigene Mittelstufe zwischen secondary und dim — die Referenz hat drei Töne, MC braucht die vierte Stufe für `p2-dim`, Inbox-Lane und Labels), dim für Deko und inaktive Icons. Kontrast auf der Seite: dunkel 14.39 / 8.31 / 6.82 / 5.86, hell 17.50 / 10.34 / 7.20 / 5.38. dim ist gegenüber der Referenz (#9C9A92 / #73726C) im selben Farbton verschoben, damit er auch auf Hover AA bleibt — **alle ≥4.5:1 auf allen fünf Flächen inkl. bg-hover** (`theme.contrast.test`). text-dim ist trotzdem kein Fliesstext-Ton (K6); er ist nur AA, weil er in der Praxis kleine Meta-Texte trägt. **Kein Text über `opacity` dimmen** — dafür gibt es muted/dim (halbe Deckkraft fiel in beiden Modi unter AA).
 - **Warme Rahmen** (dunkel Basis #DEDCD1, hell #1F1E1D, je mit Alpha 0.08 / 0.15 / 0.22): subtle → default → active; 0.15 ist die normale Linie. Rahmen strukturieren, sie schmücken nicht.
 
 ### Status & Lanes
@@ -288,7 +289,7 @@ Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im akt
 
 ### Inputs / Fields
 - **Style:** bg-deep (Seitenton) Fläche, 1px `border`, md/xl-Radius, Text primary, Platzhalter text-muted
-- **Focus:** Rahmen → `${accent}66` + weicher Ring `box-shadow: 0 0 0 3px` in `accent-subtle` (Akzent-Alpha, kein Glow). Einfache Felder setzen den Rahmen auf `border-accent`.
+- **Focus:** Rahmen → `${accent}66` + weicher Ring `box-shadow: 0 0 0 3px` in `accent-subtle` (neutraler Schleier, kein Glow). Einfache Felder setzen den Rahmen auf `border-accent`.
 - **Label:** `.label-sys` (mono uppercase) oder text-muted, oberhalb des Felds, immer mit `htmlFor`/`id` oder `aria-label`. Zahlenfelder tragen Mono-Einheiten-Suffixe.
 - **Auswahlfeld:** `NativeSelect` (`components/shared/NativeSelect.tsx`) statt eines nackten `<select>`: `appearance: none`, eigener Pfeil (lucide `ChevronDown`, text-muted), gleiche Höhe wie die Textfelder daneben (≥ 44 px). WebKit (jedes iPhone) ignoriert sonst `min-height` und zeichnet 27 px. Die native Auswahl (Rad am iPhone) bleibt. Der Rahmen um Auswahl und Pfeil ist genau so hoch wie die Auswahl (`h-fit`): steht im Raster daneben ein Feld mit Meldung, bleibt der Pfeil mittig.
 - **Grenzen und Fehler:** Hat das Backend eine Längengrenze, trägt das Feld `maxLength`; ab 90 % zeigt ein Zähler `181/200` (text-muted, rechts unter dem Feld). Lehnt der Server ein Feld ab (422), steht der Grund in der UI-Sprache **unter diesem Feld** (`STATUS_TEXT.error`, Rahmen in derselben Farbe, `aria-invalid` + `aria-describedby`), und der Fokus springt dorthin. Ein Toast nur für das, wofür es kein Feld gibt. Tippen ins Feld nimmt die Meldung weg. Eigene Ablehnungen des Servers kommen in derselben Form (`[{loc, type, msg, ctx}]`) mit einem festen `type`; die Oberfläche formuliert den Text aus dem `type`, das englische `msg` wird nie gezeigt.
