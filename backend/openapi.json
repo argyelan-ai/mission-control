@@ -2665,6 +2665,13 @@
       }
     },
     "/api/v1/chat-record/chats/{chat_id}": {
+      "delete": {
+        "operationId": "delete_record_chat_api_v1_chat_record_chats__chat_id__delete",
+        "summary": "Delete Record Chat",
+        "tags": [
+          "chat-record"
+        ]
+      },
       "patch": {
         "operationId": "update_record_chat_api_v1_chat_record_chats__chat_id__patch",
         "summary": "Update Record Chat",
@@ -2686,6 +2693,15 @@
       "put": {
         "operationId": "pin_record_chat_session_api_v1_chat_record_chats__chat_id__native_session_put",
         "summary": "Pin Record Chat Session",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/restore": {
+      "post": {
+        "operationId": "restore_record_chat_api_v1_chat_record_chats__chat_id__restore_post",
+        "summary": "Restore Record Chat",
         "tags": [
           "chat-record"
         ]

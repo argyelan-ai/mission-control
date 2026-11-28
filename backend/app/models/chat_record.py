@@ -52,6 +52,8 @@ class Chat(SQLModel, table=True):
             sqlite_where=text("native_session_id IS NOT NULL"),
         ),
         Index("ix_chats_legacy_agent_id", "legacy_agent_id"),
+        # The purge looks up soft-deleted chats by age (migration 0230).
+        Index("ix_chats_deleted_at", "deleted_at"),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
@@ -84,6 +86,20 @@ class Chat(SQLModel, table=True):
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
     archived_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    #: Deleted from the chat list (migration 0230): hidden from the list,
+    #: search and history; ``POST …/restore`` brings it back until the purge
+    #: (30 days, or a second explicit ``DELETE …?purge=true``). Set together
+    #: with ``archived_at`` (same instant) so every "archived chats stay
+    #: quiet" guard holds for a deleted chat too.
+    deleted_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    #: The purge ran: events gone, title blanked. The row stays as a
+    #: tombstone so its native session(s) stay routed here and the importer
+    #: never re-imports them into the agent's default chat. No undo.
+    purged_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
     created_at: datetime = Field(

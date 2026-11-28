@@ -2,7 +2,7 @@
 
 Reads: signed-in users (role viewer or higher). Writes (S2 — a further chat
 on an agent's harness, rename/archive, pin the native session, the resume
-plan): admins, the same role the agent chat's input routes need. The
+plan, delete / restore): admins, the same role the agent chat's input routes need. The
 harness side (omp bridge after ACP ``session/new``, the Claude start
 script) holds an agent token, not a user JWT: ``/agent/me/chats/…`` are the
 pin and resume twins for it, scope ``chat:write`` for the pin, and only the
@@ -192,6 +192,55 @@ async def update_record_chat(
     return chat_record.chat_out(chat)
 
 
+@router.delete("/chats/{chat_id}")
+async def delete_record_chat(
+    chat_id: uuid.UUID,
+    purge: bool = Query(False),
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Deletes a chat from the chat list: soft delete (hidden from list,
+    search and history; ``POST …/restore`` undoes it until the purge, 30
+    days later). ``purge=true`` on a chat already deleted removes its record
+    at once (not offered in the UI); on a chat not deleted it is 409
+    ``not_deleted``. The agent's default chat: 409 ``default_chat``. The
+    harness's own transcript files are never touched."""
+    _require_enabled()
+    chat = await chat_record.get_chat(session, current_user, chat_id, include_deleted=True)
+    if chat is None or chat.purged_at is not None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    try:
+        if purge:
+            await chat_record.purge_chat(session, chat)
+            await session.commit()
+            return {"id": str(chat_id), "purged": True}
+        await chat_record.delete_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return chat_record.chat_out(chat)
+
+
+@router.post("/chats/{chat_id}/restore")
+async def restore_record_chat(
+    chat_id: uuid.UUID,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Undo of a delete, until the purge. 409 ``not_deleted`` on a chat that
+    is not deleted, 410 ``purged`` once its record is gone."""
+    _require_enabled()
+    chat = await chat_record.get_chat(session, current_user, chat_id, include_deleted=True)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    try:
+        await chat_record.restore_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return chat_record.chat_out(chat)
+
+
 @router.put("/chats/{chat_id}/native-session")
 async def pin_record_chat_session(
     chat_id: uuid.UUID,
@@ -330,7 +379,7 @@ async def _own_chat(session: AsyncSession, agent, chat_id: uuid.UUID):
     from app.models.chat_record import Chat
 
     chat = await session.get(Chat, chat_id)
-    if chat is None or chat.legacy_agent_id != agent.id:
+    if chat is None or chat.legacy_agent_id != agent.id or chat.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Chat not found")
     return chat
 

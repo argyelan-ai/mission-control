@@ -28,7 +28,7 @@ import logging
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -522,9 +522,14 @@ class LiveRecorder:
         """Tests: wait until everything queued is written."""
         await self._queue.join()
 
-    async def _session_row(self, db: AsyncSession, path: Path) -> tuple[uuid.UUID, uuid.UUID]:
+    async def _session_row(self, db: AsyncSession, path: Path) -> tuple[uuid.UUID, uuid.UUID] | None:
+        """The (chat, session row) a live event of ``path`` goes into, or
+        ``None`` when its chat was deleted in the list — a deleted chat gets
+        no new events, and they must not fall back to the default chat."""
         native = self._adapter.session_id_for(path) if hasattr(self._adapter, "session_id_for") else path.stem
         cached = self._session_rows.get(str(path))
+        if cached is not None and not cached[2] and await _is_deleted(db, cached[0]):
+            return None
         if cached is not None:
             chat_id, row_id, is_default = cached
             if not is_default:
@@ -538,6 +543,8 @@ class LiveRecorder:
                 return chat_id, row_id
             self._session_rows.pop(str(path), None)
         chat = await chat_for_native(db, self._agent, native)
+        if chat.deleted_at is not None:
+            return None
         row = await ensure_session(
             db,
             chat,
@@ -576,7 +583,7 @@ class LiveRecorder:
                 self.errors += 1
                 logger.warning("chat record: backfill of %s failed", path.name, exc_info=True)
                 await imp.mark_failed(db, self._snapshot, self._adapter, path, exc)
-        ok = result not in (imp.SKIPPED_GATE, imp.SKIPPED_SHADOW)
+        ok = result not in (imp.SKIPPED_GATE, imp.SKIPPED_SHADOW, imp.SKIPPED_DELETED)
         self._settled[str(path)] = ok
         return ok
 
@@ -609,7 +616,10 @@ class LiveRecorder:
                 if not ok:
                     continue
                 async with self._new_session() as db:
-                    chat_id, session_row_id = await self._session_row(db, path)
+                    target = await self._session_row(db, path)
+                    if target is None:
+                        continue
+                    chat_id, session_row_id = target
                     self.written += await upsert_events(db, chat_id, session_row_id, [(key, ev)])
                     await db.commit()
             except asyncio.CancelledError:
@@ -932,6 +942,109 @@ async def update_chat(
     return chat
 
 
+# ── Delete from the chat list (soft delete, undo, purge) ─────────────────
+
+#: Days a deleted chat can still be restored before the purge removes its
+#: record. The list's undo toast offers it for seconds; the API for this long.
+PURGE_AFTER_DAYS = 30
+
+
+async def _is_deleted(session: AsyncSession, chat_id: uuid.UUID) -> bool:
+    chats = Chat.__table__
+    deleted = (
+        await session.execute(sa_select(chats.c.deleted_at).where(chats.c.id == chat_id))
+    ).scalar_one_or_none()
+    return deleted is not None
+
+
+async def delete_chat(session: AsyncSession, chat: Chat) -> Chat:
+    """Soft-deletes a chat: hidden from the list, search and history until
+    :func:`restore_chat` or the purge. Archived in the same instant, so every
+    guard that keeps an archived chat quiet (follower, runners) holds; a chat
+    archived before keeps its own ``archived_at``. The agent's default chat
+    cannot be deleted (the importer and the live sink route every session
+    nobody pinned into it). The native transcript files are not touched.
+    Does not commit."""
+    if chat.agent_default:
+        raise ChatRecordConflict("default_chat")
+    if chat.deleted_at is not None:
+        return chat
+    now = utcnow()
+    chat.deleted_at = now
+    if chat.archived_at is None:
+        chat.archived_at = now
+    session.add(chat)
+    await session.flush()
+    return chat
+
+
+class ChatRecordGone(ChatRecordError):
+    status = 410
+
+
+async def restore_chat(session: AsyncSession, chat: Chat) -> Chat:
+    """Undo of :func:`delete_chat` until the purge. Unarchives only what the
+    delete archived. Does not commit."""
+    if chat.purged_at is not None:
+        raise ChatRecordGone("purged")
+    if chat.deleted_at is None:
+        raise ChatRecordConflict("not_deleted")
+    if chat.archived_at is not None and chat.archived_at == chat.deleted_at:
+        chat.archived_at = None
+    chat.deleted_at = None
+    session.add(chat)
+    await session.flush()
+    return chat
+
+
+async def purge_chat(session: AsyncSession, chat: Chat) -> None:
+    """Removes a soft-deleted chat's record: its events go. A chat that
+    never had a native session is dropped entirely; any other stays as a
+    tombstone (no title, no events, its session rows without paths) so its
+    native sessions stay routed to it and are never re-imported into the
+    agent's default chat. Does not commit."""
+    if chat.deleted_at is None:
+        raise ChatRecordConflict("not_deleted")
+    if chat.purged_at is not None:
+        return
+    await session.execute(delete(ChatEvent.__table__).where(ChatEvent.__table__.c.chat_id == chat.id))
+    sessions = ChatSession.__table__
+    has_sessions = (
+        await session.execute(sa_select(func.count()).select_from(sessions).where(sessions.c.chat_id == chat.id))
+    ).scalar_one()
+    if not has_sessions and not chat.native_session_id:
+        await session.delete(chat)
+        await session.flush()
+        return
+    await session.execute(
+        update(sessions)
+        .where(sessions.c.chat_id == chat.id)
+        .values(transcript_path=None, cwd=None, last_error=None)
+    )
+    chat.title = ""
+    chat.purged_at = utcnow()
+    session.add(chat)
+    await session.flush()
+
+
+async def purge_expired(session: AsyncSession, *, now: datetime | None = None, days: int = PURGE_AFTER_DAYS) -> int:
+    """Purges every chat deleted more than ``days`` ago. Commits; returns
+    the chats purged."""
+    cutoff = (now or utcnow()) - timedelta(days=days)
+    rows = (
+        await session.exec(
+            select(Chat).where(
+                Chat.deleted_at.isnot(None), Chat.deleted_at < cutoff, Chat.purged_at.is_(None)
+            )
+        )
+    ).all()
+    for chat in rows:
+        await purge_chat(session, chat)
+    if rows:
+        await session.commit()
+    return len(rows)
+
+
 async def resume_plan(session: AsyncSession, chat: Chat) -> dict[str, Any]:
     """What the harness side must do to put this chat's own session in
     front of the model: ``start`` a new one or ``resume`` the pinned one.
@@ -979,6 +1092,7 @@ def chat_out(chat: Chat) -> dict[str, Any]:
         "ownerUserId": str(chat.owner_user_id) if chat.owner_user_id else None,
         "pinned": chat.pinned,
         "archived": chat.archived_at is not None,
+        "deleted": chat.deleted_at is not None,
         "lastActivityAt": chat.last_activity_at.isoformat() if chat.last_activity_at else None,
         # Stable order of an agent's chats (the chat list numbers them by it;
         # the list itself is sorted by activity).
@@ -989,13 +1103,16 @@ def chat_out(chat: Chat) -> dict[str, Any]:
 # ── Read side ────────────────────────────────────────────────────────────
 
 
-def _visible(user: Any):
+def _visible(user: Any, *, include_deleted: bool = False):
     """Chats without an owner (imported from agents) are visible to every
     signed-in user, like the agent chats today; owned chats to their owner
-    and admins."""
+    and admins. A chat deleted in the list is visible to nobody (list,
+    search, history) — only the restore and purge routes ask for it."""
+    live = True if include_deleted else Chat.deleted_at.is_(None)
     if getattr(user, "role", None) == "admin":
-        return True
-    return or_(Chat.owner_user_id.is_(None), Chat.owner_user_id == getattr(user, "id", None))
+        return live
+    owned = or_(Chat.owner_user_id.is_(None), Chat.owner_user_id == getattr(user, "id", None))
+    return owned if live is True else and_(live, owned)
 
 
 async def list_chats(
@@ -1051,9 +1168,11 @@ async def list_chats(
     return out
 
 
-async def get_chat(session: AsyncSession, user: Any, chat_id: uuid.UUID) -> Chat | None:
+async def get_chat(
+    session: AsyncSession, user: Any, chat_id: uuid.UUID, *, include_deleted: bool = False
+) -> Chat | None:
     q = select(Chat).where(Chat.id == chat_id)
-    visible = _visible(user)
+    visible = _visible(user, include_deleted=include_deleted)
     if visible is not True:
         q = q.where(visible)
     return (await session.exec(q)).first()
