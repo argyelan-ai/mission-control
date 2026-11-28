@@ -308,3 +308,149 @@ async def test_switch_to_omp_warns_only_about_plugins(
     else:
         assert len(warnings) == 1 and expect in warnings[0]
         assert "Skills" not in warnings[0]
+
+
+# ─────────────── one host writer: Skills matrix (PATCH /agents/{id}/skills) ───────────────
+
+
+@pytest.mark.asyncio
+async def test_skills_matrix_removal_clears_host_folder(
+    auth_client, async_session: AsyncSession, tmp_path: Path,
+    skill_library: Path, launcher_dir: Path,
+):
+    """Removing a skill in the matrix must remove it from the folder the host
+    claude agent loads — otherwise the DB says 'gone' and the agent still has it."""
+    from app.services.docker_agent_sync import sync_host_agent_files
+
+    ws = tmp_path / "ws-matrix"
+    agent = await _agent(async_session, name="MatrixLead", agent_runtime="host",
+                         harness="claude", workspace_path=str(ws),
+                         cli_skills=["alpha-skill"])
+    await sync_host_agent_files(async_session, agent)
+    skills = ws / "claude-config" / ".claude" / "skills"
+    assert (skills / "alpha-skill").is_dir()
+
+    resp = await auth_client.patch(
+        f"/api/v1/agents/{agent.id}/skills",
+        json={"update_cli_skills": True, "cli_skills": []},
+    )
+    assert resp.status_code == 200, resp.text
+    assert not (skills / "alpha-skill").exists()
+    assert resp.json()["skills_synced"] is True
+
+
+@pytest.mark.asyncio
+async def test_skills_matrix_add_reaches_host_folder(
+    auth_client, async_session: AsyncSession, tmp_path: Path,
+    skill_library: Path, launcher_dir: Path,
+):
+    from app.services.docker_agent_sync import sync_host_agent_files
+
+    ws = tmp_path / "ws-matrix-add"
+    agent = await _agent(async_session, name="MatrixAdd", agent_runtime="host",
+                         harness="claude", workspace_path=str(ws), cli_skills=[])
+    await sync_host_agent_files(async_session, agent)  # renders the launcher
+
+    resp = await auth_client.patch(
+        f"/api/v1/agents/{agent.id}/skills",
+        json={"update_cli_skills": True, "cli_skills": ["beta-skill"]},
+    )
+    assert resp.status_code == 200, resp.text
+    skills = ws / "claude-config" / ".claude" / "skills"
+    assert (skills / "beta-skill" / "SKILL.md").is_file()
+    assert not (skills / "alpha-skill").exists()
+    assert resp.json()["skills_synced"] is True
+
+
+@pytest.mark.asyncio
+async def test_skills_matrix_host_with_stale_launcher_is_not_synced(
+    auth_client, async_session: AsyncSession, tmp_path: Path,
+    skill_library: Path, launcher_dir: Path,
+):
+    """Folder written, but the launcher never passes --add-dir: say so."""
+    ws = tmp_path / "ws-matrix-stale"
+    agent = await _agent(async_session, name="MatrixStale", agent_runtime="host",
+                         harness="claude", workspace_path=str(ws), cli_skills=[])
+    resp = await auth_client.patch(
+        f"/api/v1/agents/{agent.id}/skills",
+        json={"update_cli_skills": True, "cli_skills": ["beta-skill"]},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["skills_synced"] is False
+    assert "launcher" in body["skills_note"]
+
+
+@pytest.mark.asyncio
+async def test_skills_matrix_non_claude_host_writes_nothing(
+    auth_client, async_session: AsyncSession, tmp_path: Path,
+    skill_library: Path, launcher_dir: Path,
+):
+    ws = tmp_path / "ws-matrix-hermes"
+    agent = await _agent(async_session, name="MatrixHermes", agent_runtime="host",
+                         harness="hermes", workspace_path=str(ws), cli_skills=[])
+    resp = await auth_client.patch(
+        f"/api/v1/agents/{agent.id}/skills",
+        json={"update_cli_skills": True, "cli_skills": ["beta-skill"]},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["skills_synced"] is False
+    assert not (ws / "claude-config").exists()
+
+
+# ─────────────── install reports needs_restart only when it really lands ───────────────
+
+
+@pytest.mark.asyncio
+async def test_host_install_of_skill_missing_from_library_is_not_applied(
+    async_session: AsyncSession, tmp_path: Path, skill_library: Path, launcher_dir: Path,
+):
+    ws = tmp_path / "ws-ghost"
+    agent = await _agent(async_session, name="GhostLead", agent_runtime="host",
+                         harness="claude", workspace_path=str(ws),
+                         cli_skills=["alpha-skill", "ghost-skill"])
+    from app.services.install_executor import _trigger_sync_config
+
+    report = await _trigger_sync_config(agent.id, "skill")
+
+    assert report["status"] == "not_applied"
+    assert "ghost-skill" in report["note"]
+
+
+@pytest.mark.asyncio
+async def test_host_install_with_stale_wizard_launcher_is_not_applied(
+    async_session: AsyncSession, tmp_path: Path, skill_library: Path, launcher_dir: Path,
+):
+    """A wizard-created host agent starts from <workspace>/run.sh. If that file
+    predates --add-dir, the folder is never read — no needs_restart."""
+    ws = tmp_path / "ws-wizard"
+    ws.mkdir()
+    (ws / "run.sh").write_text('CLAUDE_ARGS="--strict-mcp-config"\n', encoding="utf-8")
+    agent = await _agent(async_session, name="WizardOld", agent_runtime="host",
+                         harness="claude", workspace_path=str(ws),
+                         cli_skills=["alpha-skill"])
+    from app.services.install_executor import _trigger_sync_config
+
+    report = await _trigger_sync_config(agent.id, "skill")
+
+    assert report["status"] == "not_applied"
+    assert "run.sh" in report["note"]
+
+
+def test_wizard_launcher_add_dir_survives_a_space_in_the_workspace(tmp_path: Path):
+    """tmux runs "$BINARY $CLAUDE_ARGS" through a shell: the --add-dir path must
+    arrive as ONE argument even when the workspace path has a space."""
+    import subprocess
+
+    from app.services.template_renderer import render_agent_file
+
+    out = render_agent_file("host_agent_run.sh.j2", {
+        "slug": "w", "harness": "claude", "binary": "claude",
+        "workspace_path": "/x/my ws", "mcp_config_path": "/x/my ws/.mcp.json",
+        "poll_script_path": "/x/poll.sh",
+    })
+    line = next(ln for ln in out.splitlines() if ln.startswith("CLAUDE_ARGS="))
+    script = f"WORKSPACE='/x/my ws'\n{line}\nsh -c \"printf '[%s]\\n' $CLAUDE_ARGS\"\n"
+    printed = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                             check=True).stdout
+    assert "[/x/my ws/claude-config]" in printed.splitlines()

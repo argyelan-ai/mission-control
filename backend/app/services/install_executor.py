@@ -981,8 +981,20 @@ async def _apply_host(session: Any, agent: Agent, kind: str) -> dict[str, Any]:
     value = results.get("skills")
     if value is None:
         raise RuntimeError(f"host file sync did not run the skills step: {results}")
-    if not str(value).startswith("synced"):
+    value = str(value)
+    if value.startswith("partial"):
+        # Assigned names that are not in the library never land — not a
+        # copy failure, but nothing to restart for either.
+        return {"runtime": "host", "harness": harness, "status": "not_applied",
+                "note": value}
+    if not value.startswith("synced"):
         raise RuntimeError(f"host file sync skills error: {value}")
+    from app.services.docker_agent_sync import host_launcher_skills_gap
+
+    gap = host_launcher_skills_gap(agent)
+    if gap:
+        return {"runtime": "host", "harness": harness, "status": "not_applied",
+                "note": gap}
     return {"runtime": "host", "harness": harness, "status": "needs_restart",
             "note": NEEDS_RESTART_NOTE}
 
