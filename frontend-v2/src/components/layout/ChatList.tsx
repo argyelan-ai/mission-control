@@ -18,6 +18,11 @@ export const NEW_CHAT_HREF = "/sessions?new=1";
  *  and the group archive — none of them rows of this list. */
 export const ALL_CHATS_HREF = "/sessions?all=1";
 
+/** Row dot per chat state. "Waiting for you" uses the brightest neutral — the
+ *  same tone as the user_test lane — not the clay accent, which sits next to
+ *  the error red (palette.categories.test). Working = info blue. */
+export const CHAT_STATE_COLOR = { waiting: C.textPrimary, working: C.info } as const;
+
 /** One muted dot for state, nothing at all for a quiet chat; a hollow grey
  *  ring for an agent whose session is not running (user test 21.11.2026). */
 function StateDot({ state, label }: { state: ChatListState; label: string }) {
@@ -39,7 +44,7 @@ function StateDot({ state, label }: { state: ChatListState; label: string }) {
       aria-label={label}
       data-state={state}
       className="w-1.5 h-1.5 rounded-full shrink-0"
-      style={{ background: state === "waiting" ? C.accent : C.info }}
+      style={{ background: CHAT_STATE_COLOR[state === "waiting" ? "waiting" : "working"] }}
     />
   );
 }
