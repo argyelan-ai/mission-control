@@ -119,6 +119,15 @@ Call your lead agent from the chat and give instructions by voice. This uses
 browser only allows the microphone over HTTPS — see
 [Reverse proxy & remote access](docs/handbook/operations/reverse-proxy.md#https-with-your-own-certificate).
 
+### Optional: web search for your agents
+
+Agents search the web with `mc search <words>` (or the MCP tool `web_search`)
+through MC — title, url, snippet, sources cited. Start MC's own
+[SearXNG](https://docs.searxng.org) engine with
+`docker compose --profile search up -d searxng`, or point `SEARCH_URL` in
+`.env` at a SearXNG you already run. Details:
+[docs/setup/web-search.md](docs/setup/web-search.md).
+
 ## Local first, honestly
 
 Your GPU boxes show up as runtimes with model, context, speed and load.
