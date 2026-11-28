@@ -19,9 +19,10 @@ server:
   # docker-compose.yml); SearXNG refuses to run with this placeholder.
   secret_key: "ultrasecretkey"
   # The limiter (bot protection) is for instances on the open internet and
-  # needs a valkey store; it would rate-limit MC's own backend, the only
-  # caller here. Rate is bounded by MC instead (one engine call per
-  # /api/v1/search request, capped results, timeout).
+  # needs a valkey store; here it would only ever see MC's backend, the one
+  # caller. MC limits the rate itself instead: SEARCH_RATE_PER_MIN per agent
+  # or user and SEARCH_RATE_GLOBAL_PER_MIN for all together (429 above it;
+  # routers/search.py), plus one engine call per request and a timeout.
   limiter: false
   public_instance: false
   image_proxy: false

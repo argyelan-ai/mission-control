@@ -74,6 +74,9 @@ def test_backend_gets_search_url_defaulting_to_the_own_engine():
     # empty = web search off (the documented off switch). `:-` would swap
     # the empty value for the default and the off switch could never work.
     assert env["SEARCH_URL"] == "${SEARCH_URL-http://searxng:8080}"
+    # the rate limit reaches the backend and can be tuned in .env
+    assert env["SEARCH_RATE_PER_MIN"] == "${SEARCH_RATE_PER_MIN:-20}"
+    assert env["SEARCH_RATE_GLOBAL_PER_MIN"] == "${SEARCH_RATE_GLOBAL_PER_MIN:-60}"
 
 
 def _compose_backend_search_url(tmp_path, env_line: str) -> str | None:
@@ -104,3 +107,4 @@ def test_env_example_documents_search_url_and_the_profile():
     text = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     assert "SEARCH_URL=http://searxng:8080" in text
     assert "--profile search" in text
+    assert "SEARCH_RATE_PER_MIN=20" in text and "SEARCH_RATE_GLOBAL_PER_MIN=60" in text

@@ -131,6 +131,9 @@ services:
       # empty value with the default and the off switch would never work.
       SEARCH_URL: ${SEARCH_URL-http://searxng:8080}
       SEARCH_TIMEOUT_S: ${SEARCH_TIMEOUT_S:-10}
+      # Searches per minute: per caller / all callers together (0 = no limit).
+      SEARCH_RATE_PER_MIN: ${SEARCH_RATE_PER_MIN:-20}
+      SEARCH_RATE_GLOBAL_PER_MIN: ${SEARCH_RATE_GLOBAL_PER_MIN:-60}
       # Night shift runner (Etappe 2: frozen) — off unless set in .env
       NIGHT_SHIFT_RUNNER_ENABLED: ${NIGHT_SHIFT_RUNNER_ENABLED:-false}
       # Head watchdog: stop after N min without progress; hard limit = emergency brake
