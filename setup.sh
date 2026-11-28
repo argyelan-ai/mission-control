@@ -115,6 +115,12 @@ fi
 # (Docker would create a missing one as root on Linux).
 mkdir -p "${HOME}/.mc/mcp-screenshots"
 
+# Bundled text-only skills (skills/ in this repo, e.g. web-search) into the
+# skills library — never overwrites a skill that is already there.
+echo ""
+echo "🧩 Bundled skills -> ~/.mc/skills/ ..."
+bash scripts/seed-bundled-skills.sh
+
 echo ""
 echo "Next steps:"
 echo "  1. Start the stack:    docker compose up --build -d"
