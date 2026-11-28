@@ -126,8 +126,10 @@ services:
       # Head launcher switch (docs/specs/head-launcher.md) — off unless set in .env
       HEADS_ENABLED: ${HEADS_ENABLED:-false}
       # Web search (routers/search.py): SearXNG address the backend proxies to.
-      # Default = MC's own engine (profile `search`); any SearXNG URL in .env wins.
-      SEARCH_URL: ${SEARCH_URL:-http://searxng:8080}
+      # Unset = MC's own engine (profile `search`); any SearXNG URL in .env wins;
+      # set but empty = web search off. `-`, not `:-`: `:-` would replace the
+      # empty value with the default and the off switch would never work.
+      SEARCH_URL: ${SEARCH_URL-http://searxng:8080}
       SEARCH_TIMEOUT_S: ${SEARCH_TIMEOUT_S:-10}
       # Night shift runner (Etappe 2: frozen) — off unless set in .env
       NIGHT_SHIFT_RUNNER_ENABLED: ${NIGHT_SHIFT_RUNNER_ENABLED:-false}

@@ -6,7 +6,8 @@ place. New service blocks carry it, existing ones get it on re-render.
 """
 from app.services import compose_renderer as cr
 
-ENTRY = "      - MC_SEARCH_URL=${SEARCH_URL:-http://searxng:8080}"
+# `-` not `:-`: an empty SEARCH_URL (search off) stays empty in the agent too.
+ENTRY = "      - MC_SEARCH_URL=${SEARCH_URL-http://searxng:8080}"
 
 
 def test_new_agent_block_carries_mc_search_url():

@@ -4,8 +4,13 @@ The engine is MC's own SearXNG: off unless the profile is started, pinned,
 internal-only, JSON enabled, healthchecked — and the backend knows where
 to find it (SEARCH_URL).
 """
+import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +60,8 @@ def test_settings_enable_json_and_keep_the_engine_private():
     cfg = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8"))
     assert cfg["use_default_settings"] is True
     assert "json" in cfg["search"]["formats"]
+    # SearXNG's own limiter stays off (it would only ever see MC's backend);
+    # MC limits the rate itself (routers/search.py, SEARCH_RATE_*).
     assert cfg["server"]["limiter"] is False
     assert cfg["server"]["public_instance"] is False
     # the real key never lives in the repo
@@ -63,7 +70,34 @@ def test_settings_enable_json_and_keep_the_engine_private():
 
 def test_backend_gets_search_url_defaulting_to_the_own_engine():
     env = COMPOSE["services"]["backend"]["environment"]
-    assert env["SEARCH_URL"] == "${SEARCH_URL:-http://searxng:8080}"
+    # `-` and not `:-`: unset -> MC's own engine, set but EMPTY -> stays
+    # empty = web search off (the documented off switch). `:-` would swap
+    # the empty value for the default and the off switch could never work.
+    assert env["SEARCH_URL"] == "${SEARCH_URL-http://searxng:8080}"
+
+
+def _compose_backend_search_url(tmp_path, env_line: str) -> str | None:
+    env_file = tmp_path / "probe.env"
+    env_file.write_text(env_line, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "SEARCH_URL"}
+    out = subprocess.run(
+        ["docker", "compose", "-f", str(REPO_ROOT / "docker-compose.yml"),
+         "--env-file", str(env_file), "config", "--format", "json"],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    if out.returncode != 0:
+        pytest.skip(f"docker compose config failed: {out.stderr[:200]}")
+    return json.loads(out.stdout)["services"]["backend"]["environment"].get("SEARCH_URL")
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="needs the docker compose CLI")
+@pytest.mark.parametrize("env_line,expected", [
+    ("SEARCH_URL=\n", ""),                                  # empty = search off
+    ("OTHER=1\n", "http://searxng:8080"),                  # unset = own engine
+    ("SEARCH_URL=http://engine.test:1\n", "http://engine.test:1"),
+])
+def test_compose_renders_search_url_as_documented(tmp_path, env_line, expected):
+    assert _compose_backend_search_url(tmp_path, env_line) == expected
 
 
 def test_env_example_documents_search_url_and_the_profile():

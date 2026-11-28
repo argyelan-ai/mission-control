@@ -675,8 +675,9 @@ def _ensure_msg_delivery_mode(body_lines: list[str]) -> list[str]:
 # Web search (routers/search.py): agents call `mc search` through MC; this
 # env var is only for a direct SearXNG JSON call from inside a container.
 # It follows the backend's SEARCH_URL from .env (default: MC's own engine on
-# the compose network), so the engine changes in one place.
-_SEARCH_URL_ENTRY = "      - MC_SEARCH_URL=${SEARCH_URL:-http://searxng:8080}"
+# the compose network), so the engine changes in one place. `-` not `:-`:
+# an empty SEARCH_URL (= search off) must stay empty here too.
+_SEARCH_URL_ENTRY = "      - MC_SEARCH_URL=${SEARCH_URL-http://searxng:8080}"
 
 
 def _ensure_search_url(body_lines: list[str]) -> list[str]:
