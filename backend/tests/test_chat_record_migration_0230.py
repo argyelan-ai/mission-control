@@ -31,12 +31,12 @@ def test_upgrade_adds_soft_delete_columns_and_downgrade_keeps_rows():
         ), {"a": uuid.uuid4().hex})
 
         _run(conn, rev30, "upgrade")
-        assert {"deleted_at", "purged_at"} <= _columns(conn)
+        assert {"deleted_at", "purged_at", "cleared_at"} <= _columns(conn)
         assert "ix_chats_deleted_at" in _indexes(conn)
         # Existing chats are not deleted.
-        assert conn.execute(sa.text("SELECT deleted_at, purged_at FROM chats")).all() == [(None, None)]
+        assert conn.execute(sa.text("SELECT deleted_at, purged_at, cleared_at FROM chats")).all() == [(None, None, None)]
 
         _run(conn, rev30, "downgrade")
-        assert not ({"deleted_at", "purged_at"} & _columns(conn))
+        assert not ({"deleted_at", "purged_at", "cleared_at"} & _columns(conn))
         assert "ix_chats_deleted_at" not in _indexes(conn)
         assert [r[0] for r in conn.execute(sa.text("SELECT title FROM chats")).all()] == ["Alpha"]

@@ -442,6 +442,12 @@ class ChatRecordSync:
                 purged = await chat_record.purge_expired(db)
             if purged:
                 logger.info("chat record sweep: purged %d deleted chat(s)", purged)
+            # Cleared chats lose the events before their clear point after
+            # the same window (the chat itself stays).
+            async with database.async_session_maker() as db:
+                dropped = await chat_record.purge_cleared(db)
+            if dropped:
+                logger.info("chat record sweep: purged %d event(s) of cleared chats", dropped)
         except Exception:  # noqa: BLE001 — the purge never stops the import
             logger.warning("chat record sweep: purge failed", exc_info=True)
         if stats.errors:

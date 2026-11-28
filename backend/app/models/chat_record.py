@@ -102,6 +102,14 @@ class Chat(SQLModel, table=True):
     purged_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
+    #: The history was cleared ("Verlauf leeren", migration 0230): list,
+    #: history and search show only events after this instant, and an event
+    #: from before it is never written again (a re-import after the purge).
+    #: Undo sets it back. The agent's files and memory are not touched. The
+    #: purge removes the events before it 30 days later.
+    cleared_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     created_at: datetime = Field(
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")),

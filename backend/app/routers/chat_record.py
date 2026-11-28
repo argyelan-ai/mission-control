@@ -2,7 +2,7 @@
 
 Reads: signed-in users (role viewer or higher). Writes (S2 — a further chat
 on an agent's harness, rename/archive, pin the native session, the resume
-plan, delete / restore): admins, the same role the agent chat's input routes need. The
+plan, delete / restore, clear / unclear): admins, the same role the agent chat's input routes need. The
 harness side (omp bridge after ACP ``session/new``, the Claude start
 script) holds an agent token, not a user JWT: ``/agent/me/chats/…`` are the
 pin and resume twins for it, scope ``chat:write`` for the pin, and only the
@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -286,6 +287,59 @@ async def restore_record_chat(
         raise HTTPException(status_code=404, detail="Chat not found")
     try:
         await chat_record.restore_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return chat_record.chat_out(chat)
+
+
+class UnclearBody(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    #: The clear point before this clear (the clear's ``previousClearedAt``);
+    #: ``None`` = the chat was never cleared before.
+    previous_cleared_at: datetime | None = Field(default=None, alias="previousClearedAt")
+
+
+@router.post("/chats/{chat_id}/clear")
+async def clear_record_chat(
+    chat_id: uuid.UUID,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Clears a chat's history ("Verlauf leeren" — an agent's main chat
+    cannot be deleted): the chat stays in the list, list / history / search
+    show only what comes after now. ``POST …/unclear`` with the returned
+    ``previousClearedAt`` undoes it; the purge removes the hidden events 30
+    days later. Does not touch the agent: no transcript file, no memory, no
+    restart. A chat that is working right now: 409 ``busy``."""
+    _require_enabled()
+    chat = await _visible_chat(session, current_user, chat_id)
+    states = await chat_turn_state.turn_states(session, [chat])
+    if (states.get(chat.id) or {}).get("state") == chat_turn_state.TURN_BUSY:
+        raise HTTPException(status_code=409, detail={"reason": "busy"})
+    try:
+        previous = await chat_record.clear_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return {**chat_record.chat_out(chat), "previousClearedAt": previous.isoformat() if previous else None}
+
+
+@router.post("/chats/{chat_id}/unclear")
+async def unclear_record_chat(
+    chat_id: uuid.UUID,
+    body: UnclearBody | None = None,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Undo of a clear: the clear point goes back to ``previousClearedAt``.
+    409 ``not_cleared``, 422 ``bad_previous``, 410 ``purged`` after the
+    purge window."""
+    _require_enabled()
+    chat = await _visible_chat(session, current_user, chat_id)
+    try:
+        await chat_record.unclear_chat(session, chat, body.previous_cleared_at if body else None)
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()
