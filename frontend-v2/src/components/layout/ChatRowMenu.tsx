@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import { Archive, Pencil, Pin, PinOff, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, Eraser, Pencil, Pin, PinOff, Trash2, type LucideIcon } from "lucide-react";
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 
 /**
@@ -16,6 +16,10 @@ import { C, STATUS_TEXT, alpha } from "@/lib/colors";
  * opens the same actions as a bottom sheet. Delete is last, in the danger
  * colour; it asks once, then an undo toast offers the chat back for a few
  * seconds (the backend keeps it restorable much longer).
+ *
+ * An agent's main chat cannot be deleted; it offers "Clear history" in that
+ * place instead (operator 28.11.2026: the chat stays in the list, empty).
+ * Same pattern: ask once, then an undo toast.
  */
 
 /** What a row stands for, as far as its actions go. */
@@ -24,17 +28,19 @@ export type RowMenuKind =
   | "further"
   /** The agent row = the agent's own default chat: it cannot be archived or
    *  deleted (the importer routes every session nobody pinned into it), and
-   *  it is not renamed — the row always shows the agent's name. */
+   *  it is not renamed — the row always shows the agent's name. Its history
+   *  can be cleared instead. */
   | "main"
   /** A group room: rename and archive (groups have no pin and no delete). */
   | "group";
 
-export type RowAction = "rename" | "pin" | "unpin" | "archive" | "delete";
+export type RowAction = "rename" | "pin" | "unpin" | "archive" | "delete" | "clear";
 
-/** The actions a row of `kind` offers, in menu order — Delete always last. */
+/** The actions a row of `kind` offers, in menu order — the destructive one
+ *  (Delete, or Clear history on a main chat) always last. */
 export function rowMenuItems(kind: RowMenuKind, pinned: boolean): RowAction[] {
   const pin: RowAction = pinned ? "unpin" : "pin";
-  if (kind === "main") return [pin];
+  if (kind === "main") return [pin, "clear"];
   if (kind === "group") return ["rename", "archive"];
   return ["rename", pin, "archive", "delete"];
 }
@@ -45,6 +51,7 @@ const ICONS: Record<RowAction, LucideIcon> = {
   unpin: PinOff,
   archive: Archive,
   delete: Trash2,
+  clear: Eraser,
 };
 
 const LABEL_KEYS: Record<RowAction, string> = {
@@ -53,6 +60,7 @@ const LABEL_KEYS: Record<RowAction, string> = {
   unpin: "chatRowUnpin",
   archive: "chatRowArchive",
   delete: "chatRowDelete",
+  clear: "chatRowClear",
 };
 
 /** Phone layout: the menu comes up as a sheet (the drawer is phone-only). */
@@ -70,7 +78,6 @@ export function ChatRowMenu({
   title,
   kind,
   pinned,
-  mainName,
   onAction,
   onClose,
 }: {
@@ -82,8 +89,6 @@ export function ChatRowMenu({
   title: string;
   kind: RowMenuKind;
   pinned: boolean;
-  /** The agent's name, for the "main chat can't be deleted" line. */
-  mainName?: string;
   onAction: (action: RowAction) => void;
   onClose: () => void;
 }) {
@@ -98,11 +103,11 @@ export function ChatRowMenu({
     if (!open || sheet || !anchor) return;
     const r = anchor.getBoundingClientRect();
     const left = Math.min(Math.max(8, r.left), window.innerWidth - MENU_WIDTH - 8);
-    const estimated = items.length * 40 + (kind === "main" ? 48 : 0) + 16;
+    const estimated = items.length * 40 + 16;
     const below = r.bottom + 4;
     const top = below + estimated > window.innerHeight - 8 ? Math.max(8, r.top - estimated - 4) : below;
     setPos({ top, left });
-  }, [open, sheet, anchor, items.length, kind]);
+  }, [open, sheet, anchor, items.length]);
 
   // First item takes focus; Esc / Tab / a click outside close and hand
   // focus back to the "…" button.
@@ -168,7 +173,7 @@ export function ChatRowMenu({
     <div ref={menuRef} role="menu" aria-label={t("chatRowMenu", { name: title })} onKeyDown={onKeyDown} className="flex flex-col py-2">
       {items.map((action) => {
         const Icon = ICONS[action];
-        const danger = action === "delete";
+        const danger = action === "delete" || action === "clear";
         return (
           <button
             key={action}
@@ -192,15 +197,6 @@ export function ChatRowMenu({
           </button>
         );
       })}
-      {kind === "main" && mainName && (
-        <p
-          data-testid="chat-row-main-note"
-          className={`px-3 pt-2 pb-1 ${sheet ? "text-sm" : "text-xs"}`}
-          style={{ color: C.textMuted, borderTop: `1px solid ${C.border}` }}
-        >
-          {t("chatRowMainNote", { name: mainName })}
-        </p>
-      )}
     </div>
   );
 

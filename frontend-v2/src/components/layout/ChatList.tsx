@@ -67,7 +67,7 @@ export type RowMenuSpec = {
   /** The chat record id the actions write to (groups: the group id). */
   targetId: string;
   pinned: boolean;
-  /** The agent's name — the "main chat can't be deleted" line. */
+  /** The agent's name — the "clear history" question of its main chat. */
   mainName?: string;
 };
 
@@ -81,8 +81,9 @@ export type ChatListView = ChatListSections & { pinned: ChatListEntry[]; menus: 
  * "Pinned" section on top (a chat waiting for the operator stays in
  * "Waiting for you" — attention first), and every row the operator can act
  * on gets its menu: further chats (all actions), the agent row through its
- * default chat (pin only — never rename or delete: its record title is the
- * agent's name frozen at creation, so the row keeps showing `agent.name`),
+ * default chat (pin and clear history — never rename or delete: its record
+ * title is the agent's name frozen at creation, so the row keeps showing
+ * `agent.name`),
  * groups (rename, archive). Heads get none. Without the record (flag
  * off) only groups have a menu; a viewer who is no admin gets the record
  * menus not at all (the writes are admin-only).
@@ -235,7 +236,6 @@ function Row({
             title={label}
             kind={menu.kind}
             pinned={menu.pinned}
-            mainName={menu.mainName}
             onClose={close}
             onAction={(action) => onAction(entry, menu, action)}
           />
@@ -301,6 +301,7 @@ function useRowActions(activeKey: string | null) {
   const router = useRouter();
   const [confirm, setConfirm] = useState<{ entry: ChatListEntry; spec: RowMenuSpec } | null>(null);
   const [rename, setRename] = useState<{ entry: ChatListEntry; spec: RowMenuSpec } | null>(null);
+  const [clearing, setClearing] = useState<{ entry: ChatListEntry; spec: RowMenuSpec } | null>(null);
 
   // Read at call time: the store is only needed when something failed.
   const failed = useCallback(
@@ -337,6 +338,7 @@ function useRowActions(activeKey: string | null) {
     async (entry: ChatListEntry, spec: RowMenuSpec, action: RowAction) => {
       if (action === "rename") return setRename({ entry, spec });
       if (action === "delete") return setConfirm({ entry, spec });
+      if (action === "clear") return setClearing({ entry, spec });
       try {
         if (spec.kind === "group") {
           if (action !== "archive") return;
@@ -390,6 +392,34 @@ function useRowActions(activeKey: string | null) {
     refresh();
   }, [confirm, patchRecord, leaveIfOpen, refresh, failed, t]);
 
+  /** Clear the agent's main chat: the record hides everything before now,
+   *  and the agent's own chat view (if open) re-reads its page, which then
+   *  starts after the clear point. Nothing on the agent's side changes. */
+  const doClear = useCallback(async () => {
+    if (!clearing) return;
+    const { entry, spec } = clearing;
+    setClearing(null);
+    const reread = () => {
+      refresh();
+      void qc.invalidateQueries({ queryKey: ["chat-history", entry.id] });
+    };
+    try {
+      const res = await api.chatRecord.clearChat(spec.targetId);
+      reread();
+      showUndoToast(t("chatRowCleared"), () => {
+        api.chatRecord.unclearChat(spec.targetId, res.previousClearedAt ?? null).then(reread, failed);
+      });
+    } catch (err) {
+      const busy = err instanceof Error && err.message.startsWith("API 409") && err.message.includes('"busy"');
+      if (!busy) return failed();
+      useNotificationStore.getState().addNotification({
+        type: "info",
+        message: t("chatRowClearBusy", { name: spec.mainName ?? entry.title }),
+        persistent: false,
+      });
+    }
+  }, [clearing, qc, refresh, failed, t]);
+
   const doRename = useCallback(
     async (title: string) => {
       if (!rename) return;
@@ -426,6 +456,17 @@ function useRowActions(activeKey: string | null) {
         danger
         onConfirm={() => void doDelete()}
         onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={clearing !== null}
+        kicker={t("chatRowClearKicker")}
+        title={t("chatRowClearTitle", { name: clearing?.spec.mainName ?? clearing?.entry.title ?? "" })}
+        body={t("chatRowClearBody")}
+        confirmLabel={t("chatRowClearConfirm")}
+        cancelLabel={t("chatRowCancel")}
+        danger
+        onConfirm={() => void doClear()}
+        onCancel={() => setClearing(null)}
       />
       <PromptDialog
         open={rename !== null}

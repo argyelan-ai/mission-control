@@ -310,6 +310,8 @@ export type RecordChat = {
   archived: boolean;
   /** Deleted in the chat list, restorable until the purge (never listed). */
   deleted?: boolean;
+  /** The history was cleared at this instant (only later events show). */
+  clearedAt?: string | null;
   lastActivityAt: string | null;
   /** When the chat was made — the stable order of an agent's chats. */
   createdAt: string | null;
@@ -414,6 +416,19 @@ export const api = {
       request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" }),
     restoreChat: (chatId: string) =>
       request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/restore`, { method: "POST" }),
+    /** Clear a chat's history (an agent's main chat, which cannot be
+     *  deleted): it stays in the list, empty. `unclearChat` with the returned
+     *  `previousClearedAt` undoes it. Refuses a working chat (409 `busy`). */
+    clearChat: (chatId: string) =>
+      request<RecordChat & { previousClearedAt: string | null }>(
+        `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/clear`,
+        { method: "POST" },
+      ),
+    unclearChat: (chatId: string, previousClearedAt: string | null) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/unclear`, {
+        method: "POST",
+        body: JSON.stringify({ previousClearedAt }),
+      }),
     /** Move a chat to another pair (ADR-105). Refusals come as errors —
      *  read them with `switchRefusal`. */
     switchChat: (chatId: string, body: SwitchRequest) =>

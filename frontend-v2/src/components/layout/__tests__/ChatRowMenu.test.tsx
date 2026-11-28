@@ -1,10 +1,12 @@
 /**
  * Row actions of the chat list (operator 28.11.2026: chats could not be
  * deleted from the list). Pins: which actions each row kind offers (further
- * chat: all four, Delete last; the agent's main chat: pin and the
- * "can't be deleted" line; groups: rename + archive; heads: no menu), Delete
- * asks once and then offers an undo that restores the chat, a pin moves the
- * row into "Pinned", a long press opens the sheet on the phone.
+ * chat: all four, Delete last; the agent's main chat: pin and "Clear
+ * history" — never Delete; groups: rename + archive; heads: no menu), Delete
+ * asks once and then offers an undo that restores the chat, Clear history
+ * asks once, keeps the row, offers an undo and refuses politely while the
+ * agent works, a pin moves the row into "Pinned", a long press opens the
+ * sheet on the phone.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -49,7 +51,10 @@ const calls = vi.hoisted(() => ({
   restoreChat: vi.fn(),
   updateChat: vi.fn(),
   archiveGroup: vi.fn(),
+  clearChat: vi.fn(),
+  unclearChat: vi.fn(),
 }));
+const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({
   api: {
     approvals: { list: vi.fn(async () => []) },
@@ -70,6 +75,8 @@ vi.mock("@/lib/api", () => ({
       deleteChat: calls.deleteChat,
       restoreChat: calls.restoreChat,
       updateChat: calls.updateChat,
+      clearChat: calls.clearChat,
+      unclearChat: calls.unclearChat,
     },
   },
 }));
@@ -86,7 +93,7 @@ vi.mock("@/lib/store", () => {
     useAppStore: Object.assign((sel?: (s: typeof state) => unknown) => (sel ? sel(state) : state), {
       setState: () => {},
     }),
-    useNotificationStore: { getState: () => ({ addNotification: vi.fn() }) },
+    useNotificationStore: { getState: () => ({ addNotification: notify }) },
   };
 });
 
@@ -133,6 +140,9 @@ beforeEach(() => {
   calls.restoreChat.mockResolvedValue({});
   calls.updateChat.mockResolvedValue({});
   calls.archiveGroup.mockResolvedValue({});
+  calls.clearChat.mockResolvedValue({ id: "d-1", clearedAt: new Date().toISOString(), previousClearedAt: null });
+  calls.unclearChat.mockResolvedValue({});
+  notify.mockReset();
   data.hostAgents = [
     { id: "a1", name: "Recipe rework", status: "idle", last_task_activity_at: iso(0, 9), last_seen_at: new Date().toISOString() },
     { id: "a2", name: "Bench video", status: "idle", last_task_activity_at: iso(0, 8), last_seen_at: new Date().toISOString() },
@@ -149,8 +159,13 @@ describe("row menu items per chat kind", () => {
     expect(rowMenuItems("further", false)).toEqual(["rename", "pin", "archive", "delete"]);
     expect(rowMenuItems("further", true)).toEqual(["rename", "unpin", "archive", "delete"]);
   });
-  it("main chat: pin only — no rename, no archive, no delete", () => {
-    expect(rowMenuItems("main", false)).toEqual(["pin"]);
+  it("main chat: pin and clear history — no rename, no archive, no delete", () => {
+    expect(rowMenuItems("main", false)).toEqual(["pin", "clear"]);
+    expect(rowMenuItems("main", true)).toEqual(["unpin", "clear"]);
+  });
+  it("only the main chat offers clear history", () => {
+    expect(rowMenuItems("further", false)).not.toContain("clear");
+    expect(rowMenuItems("group", false)).not.toContain("clear");
   });
   it("group: rename and archive only", () => {
     expect(rowMenuItems("group", false)).toEqual(["rename", "archive"]);
@@ -158,7 +173,7 @@ describe("row menu items per chat kind", () => {
 });
 
 describe("chat list row menu", () => {
-  it("offers each row its own actions and explains the main chat", async () => {
+  it("offers each row its own actions; the main chat offers clear history instead of delete", async () => {
     wrap();
     await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
 
@@ -168,8 +183,9 @@ describe("chat list row menu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     await userEvent.click(more("agent:a1")!);
-    expect(menuActions()).toEqual(["pin"]);
-    expect(screen.getByTestId("chat-row-main-note")).toHaveTextContent("Recipe rework");
+    expect(menuActions()).toEqual(["pin", "clear"]);
+    // The old dimmed "can't be deleted" line is gone — clear replaces it.
+    expect(screen.queryByTestId("chat-row-main-note")).toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
@@ -252,6 +268,62 @@ describe("chat list row menu", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("clear history asks once, keeps the row, re-reads the open chat, and undo sets it back", async () => {
+    const { QueryClient: QC } = await import("@tanstack/react-query");
+    const invalidate = vi.spyOn(QC.prototype, "invalidateQueries");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      wrap();
+      await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+      fireEvent.click(more("agent:a1")!);
+      fireEvent.click(within(screen.getByRole("menu")).getByText("Clear history"));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("Clear Recipe rework's history?");
+      expect(dialog).toHaveTextContent("The messages disappear from MC. The agent itself keeps its memory.");
+      expect(calls.clearChat).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
+
+      await waitFor(() => expect(calls.clearChat).toHaveBeenCalledWith("d-1"));
+      expect(calls.deleteChat).not.toHaveBeenCalled();
+      const toast = await screen.findByTestId("chat-undo-toast");
+      expect(toast).toHaveTextContent("History cleared");
+      // The chat stays in the list …
+      expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4);
+      // … and the agent's own chat view (if open) reads its page again.
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chat-history", "a1"] });
+
+      fireEvent.click(screen.getByTestId("chat-undo"));
+      await waitFor(() => expect(calls.unclearChat).toHaveBeenCalledWith("d-1", null));
+    } finally {
+      vi.useRealTimers();
+      invalidate.mockRestore();
+    }
+  });
+
+  it("clear history while the agent works: a calm note, nothing cleared, no undo", async () => {
+    calls.clearChat.mockRejectedValue(new Error('API 409: {"detail":{"reason":"busy"}}'));
+    wrap();
+    await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+    fireEvent.click(more("agent:a1")!);
+    fireEvent.click(within(screen.getByRole("menu")).getByText("Clear history"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(notify.mock.calls[0][0]).toMatchObject({
+      type: "info",
+      message: "Recipe rework is working right now – clear it later",
+    });
+    expect(screen.queryByTestId("chat-undo-toast")).toBeNull();
+  });
+
+  it("cancel in the clear dialog clears nothing", async () => {
+    wrap();
+    await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+    fireEvent.click(more("agent:a1")!);
+    fireEvent.click(within(screen.getByRole("menu")).getByText("Clear history"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByText("Cancel"));
+    expect(calls.clearChat).not.toHaveBeenCalled();
   });
 
   it("pin moves the row into Pinned", async () => {
@@ -367,7 +439,7 @@ describe("critic findings 28.11.2026", () => {
     expect(row("agent:a1")).not.toHaveTextContent("Old agent name");
     // …so the main chat offers no rename (it would show nowhere).
     await userEvent.click(more("agent:a1")!);
-    expect(menuActions()).toEqual(["pin"]);
+    expect(menuActions()).toEqual(["pin", "clear"]);
   });
 
   it("rename of an unnamed further chat starts empty and refuses the bare agent name", async () => {
