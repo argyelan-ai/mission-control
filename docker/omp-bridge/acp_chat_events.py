@@ -318,11 +318,15 @@ def strip_ansi(text: str) -> str:
     return _CTRL_RE.sub("", s)
 
 
-#: Updates that end a running thought (the model moved on). Bookkeeping
-#: updates (usage, config, commands, session info) do not: omp can send them
-#: in the middle of a long thought.
+#: Updates that end a running thought (the model moved on: it answers,
+#: calls a tool or plans). Bookkeeping updates (usage, config, commands,
+#: session info) do not: omp can send them in the middle of a long thought.
+#: Neither does ``tool_call_update``: it is the progress or result of a call
+#: that is ALREADY running — a background ``task`` (subagents) reports while
+#: the model thinks its next thought, and ending the thought there wrote one
+#: thinking block per word (operator finding 28.11.2026).
 _THOUGHT_ENDING_UPDATES = frozenset({
-    "agent_message_chunk", "tool_call", "tool_call_update", "plan",
+    "agent_message_chunk", "tool_call", "plan",
 })
 
 #: Updates that end a text SEGMENT (stream mode, spec A D7): the agent's
@@ -811,12 +815,12 @@ class ACPEventMapper:
         # The agent's words so far end where a tool call, a thought or a
         # plan begins (D7): they land as their own line first.
         pre = self._flush_text() if stream and su in _TEXT_ENDING_UPDATES else []
-        if su in _THOUGHT_ENDING_UPDATES or (
-            su == "agent_thought_chunk" and self._other_thought(update)
-        ):
-            # The model stopped thinking (it answers, calls a tool, plans) or
-            # began a new thought: keep the finished one first, so the
-            # transcript reads in the order it happened.
+        if su in _THOUGHT_ENDING_UPDATES:
+            # The model stopped thinking (it answers, calls a tool, plans):
+            # keep the finished thought first, so the transcript reads in
+            # the order it happened. A thought chunk under a NEW messageId
+            # with nothing of that kind in between continues the open
+            # thought (``_preview_chunk``) — it is still one thinking phase.
             return pre + self._flush_thought() + self._map_one_inner(update, su, stream)
         return pre + self._map_one_inner(update, su, stream)
 
@@ -851,13 +855,6 @@ class ACPEventMapper:
         # session_info_update / anything unknown — no chat value
         # (the chat daemon mirrors them into its state file instead).
         return []
-
-    def _other_thought(self, update: dict[str, Any]) -> bool:
-        if self._open_thought is None:
-            return False
-        message_id = update.get("messageId")
-        key = message_id if isinstance(message_id, str) and message_id else "_anon"
-        return key != self._open_thought["key"]
 
     def _flush_thought(self) -> list[dict[str, Any]]:
         """The open thought -> ONE permanent assistant ``thinking`` line
@@ -1361,6 +1358,10 @@ class ACPEventMapper:
             return []
         message_id = update.get("messageId")
         key = message_id if isinstance(message_id, str) and message_id else "_anon"
+        if block_type == "thinking" and self._open_thought is not None:
+            # One open thought, whatever messageId its chunks carry: only an
+            # answer, a tool call or a plan ends it (_THOUGHT_ENDING_UPDATES).
+            key = self._open_thought["key"]
         store = self._text_by_message if block_type == "text" else self._thought_by_message
         if block_type == "text" and key not in store:
             self._text_order.append(key)
