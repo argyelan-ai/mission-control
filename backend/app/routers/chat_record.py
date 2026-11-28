@@ -299,6 +299,10 @@ class UnclearBody(BaseModel):
     #: The clear point before this clear (the clear's ``previousClearedAt``);
     #: ``None`` = the chat was never cleared before.
     previous_cleared_at: datetime | None = Field(default=None, alias="previousClearedAt")
+    #: The clear point this undo belongs to (the clear's own ``clearedAt``).
+    #: When a later clear has replaced it: 409 ``superseded``, nothing changes.
+    #: Optional for older clients (then the undo applies to whatever is current).
+    cleared_at: datetime | None = Field(default=None, alias="clearedAt")
 
 
 @router.post("/chats/{chat_id}/clear")
@@ -334,12 +338,18 @@ async def unclear_record_chat(
     session: AsyncSession = Depends(get_session),
 ):
     """Undo of a clear: the clear point goes back to ``previousClearedAt``.
-    409 ``not_cleared``, 422 ``bad_previous``, 410 ``purged`` after the
-    purge window."""
+    With ``clearedAt`` (the clear this undo belongs to) a clear that a later
+    one replaced is refused: 409 ``superseded``. 409 ``not_cleared``, 422
+    ``bad_previous``, 410 ``purged`` after the purge window."""
     _require_enabled()
     chat = await _visible_chat(session, current_user, chat_id)
     try:
-        await chat_record.unclear_chat(session, chat, body.previous_cleared_at if body else None)
+        await chat_record.unclear_chat(
+            session,
+            chat,
+            body.previous_cleared_at if body else None,
+            expected=body.cleared_at if body else None,
+        )
     except chat_record.ChatRecordError as exc:
         _raise(exc)
     await session.commit()

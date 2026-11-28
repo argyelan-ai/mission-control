@@ -334,12 +334,17 @@ async def upsert_events(
             await session.execute(sa_select(Chat.__table__.c.cleared_at).where(Chat.__table__.c.id == chat_id))
         ).scalar_one_or_none()
     )
+    # Inside the undo window an event from before the clear point is stored
+    # (hidden on read): a line written just before the clear and imported
+    # during the undo toast must come back with the undo (critic F2). Once
+    # the window is over (undo answers 410, the purge has run or will) it is
+    # never written again: a re-import after the purge (dedupe keys gone) or
+    # a replayed live line must not bring the cleared history back.
+    if cleared is not None and cleared >= utcnow() - timedelta(days=PURGE_AFTER_DAYS):
+        cleared = None
     for key, ev in _dedupe(items):
         ts = parse_ts(ev.get("ts"))
         if cleared is not None and ts is not None and _aware(ts) <= cleared:
-            # From before the chat's clear point: hidden, and never written
-            # again — a re-import after the purge (dedupe keys gone) or a
-            # replayed live line must not bring the cleared history back.
             continue
         payload = capped_payload(ev)
         # U+0000 shows up in real tool output; Postgres text and JSONB refuse
@@ -1135,22 +1140,31 @@ async def clear_chat(session: AsyncSession, chat: Chat) -> datetime | None:
     not commit."""
     if chat.deleted_at is not None:
         raise ChatRecordConflict("deleted")
-    previous = chat.cleared_at
+    previous = _aware(chat.cleared_at)
     chat.cleared_at = utcnow()
     session.add(chat)
     await session.flush()
     return previous
 
 
-async def unclear_chat(session: AsyncSession, chat: Chat, previous: datetime | None) -> Chat:
+async def unclear_chat(
+    session: AsyncSession, chat: Chat, previous: datetime | None, *, expected: datetime | None = None
+) -> Chat:
     """Undo of :func:`clear_chat`: the clear point goes back to ``previous``
     (``None`` = never cleared; a second clear's undo returns to the first).
-    409 ``not_cleared``; 422 ``bad_previous`` for a point that is not before
-    the current one; 410 ``purged`` once the purge window has passed (the
-    events before the clear point may be gone). Does not commit."""
+    ``expected`` is the clear point this undo belongs to (the clear's own
+    ``clearedAt``): when a later clear has replaced it (a second device),
+    409 ``superseded`` and nothing changes — the first undo must not undo
+    the second clear too. 409 ``not_cleared``; 422 ``bad_previous`` for a
+    point that is not before the current one; 410 ``purged`` once the purge
+    window has passed (the events before the clear point may be gone). Does
+    not commit."""
     current = _aware(chat.cleared_at)
     if current is None:
         raise ChatRecordConflict("not_cleared")
+    expected = _aware(expected)
+    if expected is not None and abs(current - expected) > timedelta(milliseconds=1):
+        raise ChatRecordConflict("superseded")
     if current < utcnow() - timedelta(days=PURGE_AFTER_DAYS):
         raise ChatRecordGone("purged")
     previous = _aware(previous)
@@ -1207,23 +1221,34 @@ async def main_clear_point(session: AsyncSession, agent_id: uuid.UUID) -> dateti
 def cleared_history_page(history: dict[str, Any], cleared_at: datetime | None) -> dict[str, Any]:
     """The agent's own chat view reads the native transcript, not the record
     (``/agents/{id}/chat/history``): after a clear it starts after the clear
-    point too. Everything up to the last event at or before the point goes
-    (an event without a time between them with it), there is nothing older
-    to page back to, and the todo list from before is dropped. The session
+    point too. Every event at or before the point goes (an event without a
+    time with the timed one before it); once one went there is nothing
+    older to page back to, and the todo list from before is dropped. The session
     id carries the clear point, so an open view sees a new session, drops
     what it holds and re-seeds — and again on undo."""
     cut = _aware(cleared_at)
     if cut is None:
         return history
     events = list(history.get("events") or [])
-    last_old = -1
-    for i, ev in enumerate(events):
+    # Each event on its own (critic F1): transcripts step back in time, so a
+    # positional cut at the last old line would hide newer messages before
+    # it. A line without a time goes with the timed line before it (the
+    # first timed line on the page for the ones that lead it).
+    old: list[bool | None] = []
+    for ev in events:
         ts = parse_ts(ev.get("ts")) if isinstance(ev, dict) else None
-        if ts is not None and _aware(ts) <= cut:
-            last_old = i
+        old.append(None if ts is None else _aware(ts) <= cut)
+    first = next((o for o in old if o is not None), False)
+    kept: list[Any] = []
+    current = first
+    for ev, is_old in zip(events, old):
+        if is_old is not None:
+            current = is_old
+        if not current:
+            kept.append(ev)
     out = dict(history)
-    out["events"] = events[last_old + 1 :]
-    if last_old >= 0:
+    out["events"] = kept
+    if any(old):
         out["hasMore"] = False
     todos = out.get("todos")
     if isinstance(todos, dict):

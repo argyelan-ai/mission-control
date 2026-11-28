@@ -185,11 +185,32 @@ async def test_purge_removes_the_events_before_the_clear_point_after_30_days(hos
             await chat_record.unclear_chat(s, row, None)
 
 
-async def test_reimport_after_the_purge_does_not_bring_old_events_back(host_home, flag_on, make_agent):
+async def test_undo_keeps_an_event_imported_inside_the_undo_window(host_home, flag_on, make_agent):
+    """Critic F2: a line written just before the clear but imported after it
+    (the sweep runs during the 8 s undo toast) is stored, hidden — and the
+    undo shows it. Before, it was dropped for good (and the file offset
+    moved past it), so the undo lost data."""
+    _agent, default = await _main_chat_with_history(host_home, make_agent)
+    just_before = (utcnow() - timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    _chat, previous = await _service_clear(default.id)
+    _append(_claude_dir(host_home, "alpha") / "older.jsonl", [_user("u8", just_before, "written just before")])
+    await _import_all()
+    assert "written just before" not in await _history_texts(default.id)
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        row = (await s.exec(select(Chat).where(Chat.id == default.id))).one()
+        await chat_record.unclear_chat(s, row, previous)
+        await s.commit()
+    assert (await _history_texts(default.id))[-1] == "written just before"
+
+
+async def test_reimport_after_the_purge_does_not_bring_old_events_back(host_home, flag_on, make_agent, monkeypatch):
     _agent, default = await _main_chat_with_history(host_home, make_agent)
     await _service_clear(default.id)
+    # 31 days pass: the undo window is over and the purge runs.
+    future = utcnow() + timedelta(days=31)
+    monkeypatch.setattr(chat_record, "utcnow", lambda: future)
     async with AsyncSession(test_engine) as s:
-        await chat_record.purge_cleared(s, now=utcnow() + timedelta(days=31))
+        await chat_record.purge_cleared(s)
     assert await _all_events(default.id) == 0
 
     # The agent's transcript file is untouched and keeps growing: the
@@ -211,13 +232,17 @@ async def test_reimport_after_the_purge_does_not_bring_old_events_back(host_home
     assert await _chat_texts(default.id) == ["new answer"]
 
 
-async def test_live_recorder_does_not_write_an_event_from_before_the_clear_point(host_home, flag_on, make_agent):
+async def test_live_recorder_does_not_write_an_event_from_before_the_clear_point(
+    host_home, flag_on, make_agent, monkeypatch
+):
     from app.services.transcript_adapters import adapter_for
 
     agent, default = await _main_chat_with_history(host_home, make_agent)
     await _service_clear(default.id)
+    future = utcnow() + timedelta(days=31)
+    monkeypatch.setattr(chat_record, "utcnow", lambda: future)
     async with AsyncSession(test_engine) as s:
-        await chat_record.purge_cleared(s, now=utcnow() + timedelta(days=31))
+        await chat_record.purge_cleared(s)
     path = _claude_dir(host_home, "alpha") / "older.jsonl"
     rec = chat_record.LiveRecorder(agent, adapter_for(agent), None, session_factory=_test_factory)
     rec.record(path, {"kind": "message", "uuid": "u1", "ts": "2026-11-01T10:00:00.000Z",
@@ -265,6 +290,24 @@ def test_cleared_page_drops_everything_up_to_the_clear_point():
     assert out["todos"] is None
     # A new session id, so an open view drops what it holds and re-seeds.
     assert out["session"]["sessionId"] != "sess1" and out["session"]["sessionId"].startswith("sess1")
+
+
+def test_cleared_page_filters_each_event_so_an_out_of_order_line_hides_nothing():
+    """Critic F1: transcripts step back in time (measured up to ~125 s). One
+    line with a pre-clear time after post-clear messages must not take
+    those messages with it — each event is judged on its own."""
+    cut = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+    page = _page(
+        {"kind": "message", "uuid": "a", "ts": "2026-11-28T11:00:00Z", "text": "old"},
+        {"kind": "tool_output", "uuid": None, "ts": None, "text": "old output"},
+        {"kind": "message", "uuid": "c", "ts": "2026-11-28T12:00:30Z", "text": "new"},
+        {"kind": "tool_output", "uuid": None, "ts": None, "text": "new output"},
+        {"kind": "message", "uuid": "d", "ts": "2026-11-28T11:59:00Z", "text": "late old line"},
+        {"kind": "message", "uuid": "e", "ts": "2026-11-28T12:01:00Z", "text": "newer"},
+    )
+    out = chat_record.cleared_history_page(page, cut)
+    assert [e["text"] for e in out["events"]] == ["new", "new output", "newer"]
+    assert out["hasMore"] is False
 
 
 def test_cleared_page_without_a_clear_point_is_unchanged():
@@ -332,6 +375,33 @@ async def test_api_clear_and_unclear(host_home, flag_on, make_agent, auth_client
     assert (await auth_client.get(f"{_BASE}/chats/{cid}/history")).json()["events"]
     r = await auth_client.post(f"{_BASE}/chats/{cid}/unclear", json={})
     assert r.status_code == 409 and r.json()["detail"] == {"reason": "not_cleared"}
+
+
+async def test_unclear_of_a_superseded_clear_changes_nothing(host_home, flag_on, make_agent, auth_client, idle):
+    """Critic F3: two devices clear one after the other; the first one's
+    undo must not undo the second clear too. The undo names the clear point
+    it belongs to (``clearedAt``) and is refused (409 ``superseded``) once a
+    later clear has replaced it."""
+    _agent, default = await _main_chat_with_history(host_home, make_agent)
+    cid = str(default.id)
+    first = (await auth_client.post(f"{_BASE}/chats/{cid}/clear")).json()
+    second = (await auth_client.post(f"{_BASE}/chats/{cid}/clear")).json()
+    assert second["previousClearedAt"] == first["clearedAt"]
+    r = await auth_client.post(
+        f"{_BASE}/chats/{cid}/unclear",
+        json={"previousClearedAt": first["previousClearedAt"], "clearedAt": first["clearedAt"]},
+    )
+    assert r.status_code == 409 and r.json()["detail"] == {"reason": "superseded"}
+    async with AsyncSession(test_engine) as s:
+        assert (await s.exec(select(Chat).where(Chat.id == default.id))).one().cleared_at is not None
+    # The second clear's own undo still works.
+    r = await auth_client.post(
+        f"{_BASE}/chats/{cid}/unclear",
+        json={"previousClearedAt": second["previousClearedAt"], "clearedAt": second["clearedAt"]},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["clearedAt"] is not None
+    assert r.json()["clearedAt"][:19] == first["clearedAt"][:19]
 
 
 async def test_api_refuses_to_clear_a_working_chat(host_home, flag_on, make_agent, auth_client, monkeypatch):
