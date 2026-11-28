@@ -1,12 +1,30 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactNode } from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InstallRequestCard } from "../InstallRequestCard";
-import type { Approval } from "@/lib/types";
+import type { Agent, Approval } from "@/lib/types";
 
-const mkApproval = (overrides: Partial<Approval> = {}): Approval => ({
+const agentsList = vi.fn<() => Promise<Partial<Agent>[]>>();
+const approvalsResolve = vi.fn();
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    agents: { list: () => agentsList() },
+    approvals: { resolve: (...args: unknown[]) => approvalsResolve(...args) },
+  },
+}));
+
+const TARGET_ID = "7d2c8a1e-0000-4000-8000-000000000001";
+const REQUESTER_ID = "3f9b6c2d-0000-4000-8000-000000000002";
+
+const mkApproval = (
+  overrides: Partial<Approval> = {},
+  payload: Record<string, unknown> = {},
+): Approval => ({
   id: "a1",
   board_id: "b1",
-  agent_id: "requester",
+  agent_id: REQUESTER_ID,
   action_type: "install_skill",
   description: "Install web-performance",
   status: "pending",
@@ -20,40 +38,158 @@ const mkApproval = (overrides: Partial<Approval> = {}): Approval => ({
   task_id: null,
   payload: {
     name: "web-performance",
-    source: "github:anthropic/skill-web-performance",
-    target_agent_id: "t1",
-    target_agent_slug: "spark",
-    requester_agent_id: "r1",
-    requester_agent_slug: "boss-host",
+    source: "github:example/skill-web-performance",
+    target_agent_id: TARGET_ID,
+    requester_agent_id: REQUESTER_ID,
     reason: "Agent failed 3 perf-debug tasks",
     proposed_config: null,
+    ...payload,
   },
   ...overrides,
 } as Approval);
 
+function wrap(ui: ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+}
+
+beforeEach(() => {
+  agentsList.mockReset();
+  approvalsResolve.mockReset();
+  agentsList.mockResolvedValue([
+    { id: TARGET_ID, name: "Builder" },
+    { id: REQUESTER_ID, name: "Scout" },
+  ]);
+});
+
 describe("InstallRequestCard", () => {
-  it("renders target agent and source", () => {
-    render(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
-    expect(screen.getByText(/web-performance/i)).toBeInTheDocument();
-    expect(screen.getByText(/spark/i)).toBeInTheDocument();
-    expect(screen.getByText(/github:anthropic/i)).toBeInTheDocument();
+  it("renders package, source and reason", () => {
+    wrap(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
+    expect(screen.getByText(/github:example/i)).toBeInTheDocument();
     expect(screen.getByText(/3 perf-debug/i)).toBeInTheDocument();
   });
 
-  it("shows install label for install_skill action", () => {
-    render(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
-    const btns = screen.getAllByRole("button");
-    const approveBtn = btns.find(b => /install/i.test(b.textContent || ""));
-    expect(approveBtn).toBeDefined();
+  it("names the requesting agent, not a fixed lead, and resolves UUIDs to names", async () => {
+    wrap(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
+    const who = await screen.findByTestId("install-requester");
+    await waitFor(() => expect(who).toHaveTextContent("Scout"));
+    expect(screen.getByTestId("install-target")).toHaveTextContent("Builder");
+    expect(screen.queryByText(/Boss/)).toBeNull();
+    // No raw UUID anywhere on the card.
+    expect(document.body.textContent).not.toContain(TARGET_ID);
+    expect(document.body.textContent).not.toContain(REQUESTER_ID);
+  });
+
+  it("prefers the names the request carries, falls back to a short id", async () => {
+    agentsList.mockResolvedValue([]);
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({}, { requester_agent_name: "Scout" })}
+        onResolve={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("install-requester")).toHaveTextContent("Scout");
+    await waitFor(() => expect(agentsList).toHaveBeenCalled());
+    expect(screen.getByTestId("install-target")).toHaveTextContent("7d2c8a1e");
+    expect(screen.getByTestId("install-target").textContent).not.toContain(TARGET_ID);
+  });
+
+  it("says 'for itself' when the requester is the target", () => {
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({}, { target_agent_id: REQUESTER_ID, requester_agent_name: "Scout" })}
+        onResolve={() => {}}
+      />,
+    );
+    expect(screen.getByText(/for itself/i)).toBeInTheDocument();
+  });
+
+  it("badge is one whole phrase per action, no mixed words, no bare L2 pill", () => {
+    const { unmount } = wrap(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
+    expect(screen.getByTestId("install-badge")).toHaveTextContent(/^Install skill$/);
+    expect(screen.queryByText("L2")).toBeNull();
+    unmount();
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({ action_type: "uninstall_mcp" })}
+        onResolve={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("install-badge")).toHaveTextContent(/^Uninstall MCP server$/);
+  });
+
+  it("approve and reject go through the parent once — the card never resolves on its own", () => {
+    const onResolve = vi.fn();
+    wrap(<InstallRequestCard approval={mkApproval()} onResolve={onResolve} />);
+    fireEvent.click(screen.getByRole("button", { name: /approve & install/i }));
+    expect(onResolve).toHaveBeenCalledWith("approved", undefined);
+    fireEvent.change(screen.getByPlaceholderText(/rejection reason/i), {
+      target: { value: "not now" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^reject$/i }));
+    expect(onResolve).toHaveBeenLastCalledWith("rejected", "not now");
+    expect(onResolve).toHaveBeenCalledTimes(2);
+    expect(approvalsResolve).not.toHaveBeenCalled();
   });
 
   it("shows uninstall label for uninstall_plugin action", () => {
-    render(<InstallRequestCard
-      approval={mkApproval({ action_type: "uninstall_plugin" as const })}
-      onResolve={() => {}}
-    />);
-    const btns = screen.getAllByRole("button");
-    const approveBtn = btns.find(b => /uninstall/i.test(b.textContent || ""));
-    expect(approveBtn).toBeDefined();
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({ action_type: "uninstall_plugin" })}
+        onResolve={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /approve & uninstall/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["applied", /works now/i],
+    ["needs_restart", /from the next new chat/i],
+    ["not_applied", /does not use it/i],
+  ])("after approval shows the per-runtime result %s in plain words", (status, words) => {
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval(
+          { status: "approved" },
+          { apply: { runtime: "host", harness: "claude-code", status, note: "config not written" } },
+        )}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(words);
+    if (status === "not_applied") expect(result).toHaveTextContent("config not written");
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+  });
+
+  it("after approval without a reported result says so instead of claiming success", () => {
+    wrap(
+      <InstallRequestCard approval={mkApproval({ status: "approved" })} onResolve={() => {}} />,
+    );
+    expect(screen.getByTestId("install-result")).toHaveTextContent(/no result reported yet/i);
+  });
+
+  it("a failed install shows the failure reason", () => {
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({ status: "approved", failure_reason: "skill exists" })}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(/not installed/i);
+    expect(result).toHaveTextContent("skill exists");
+  });
+
+  it("a rejected request shows rejected and the note", () => {
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({ status: "rejected", resolver_note: "not now" })}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(/rejected/i);
+    expect(result).toHaveTextContent("not now");
   });
 });

@@ -159,10 +159,7 @@ export function ApprovalCard({ approval, onResolve, loading }: ApprovalCardProps
   // Dispatch install/uninstall variants to dedicated card
   if (INSTALL_ACTION_TYPES.has(approval.action_type)) {
     return (
-      <InstallRequestCard
-        approval={approval}
-        onResolve={() => onResolve("approved")}
-      />
+      <InstallRequestCard approval={approval} onResolve={onResolve} loading={loading} />
     );
   }
 
