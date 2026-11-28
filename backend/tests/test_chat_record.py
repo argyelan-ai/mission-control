@@ -720,3 +720,110 @@ async def test_omp_native_then_bridge_file_never_doubles_a_turn(host_home, flag_
     # A later importer run agrees.
     await _import_all()
     assert (await _counts())["events"] == 1
+
+
+def _bridge_turn_lines() -> list[dict]:
+    """One omp-over-ACP turn as the bridge writes it since the 28.11.2026
+    fix: the thought that streamed word by word while background subagents
+    reported is ONE assistant ``thinking`` line, then the answer."""
+    def _line(mid, ts, role, block):
+        return {"type": "message", "id": mid, "parentId": None, "timestamp": ts,
+                "message": {"role": role, "content": [block], "model": None}}
+
+    return [
+        _line("acp0000a1", "2026-11-01T10:00:00.000Z", "user", {"type": "text", "text": "not bad"}),
+        _line("acp0000a5", "2026-11-01T10:00:02.000Z", "assistant",
+              {"type": "thinking", "thinking": "Just a light acknowledgment. No tool calls needed.",
+               "durationMs": 1850}),
+        _line("acp0000b2", "2026-11-01T10:00:03.000Z", "assistant",
+              {"type": "text", "text": "Thanks, the results arrive on their own."}),
+    ]
+
+
+async def test_omp_bridge_thought_is_one_row_live_and_after_the_sweep(host_home, flag_on, make_agent):
+    """The live sink and the scheduled import read the bridge's file with the
+    same keys: the one thinking line is one ``thinking`` row, and the sweep
+    that runs afterwards neither splits nor doubles it."""
+    from app.services.omp_chat import OmpLineParser
+    from app.services.transcript_adapters import adapter_for
+
+    agent = await make_agent(name="Omp", slug="omp-t", harness="omp")
+    adapter = adapter_for(agent)
+    folder = host_home / ".mc" / "agents" / "omp-t" / "omp-sessions" / "--workspace--"
+    bridge = folder / ".mc" / "2026-11-01T10-00-00-000Z_s-think.jsonl"
+    head = {"type": "session", "version": 3, "id": "s-think", "timestamp": "2026-11-01T10:00:00.000Z",
+            "cwd": "/workspace", "bridge": "acp"}
+    _write(bridge, [head])
+    rec = chat_record.LiveRecorder(agent, adapter, bridge, session_factory=_test_factory)
+    await rec.backfilled.wait()
+
+    # The tailer: each line the bridge appends goes through the real parser.
+    parser = OmpLineParser()
+    for line in _bridge_turn_lines():
+        _append(bridge, [line])
+        for ev in parser(json.dumps(line)):
+            rec.record(bridge, ev)
+    await rec.wait_idle()
+    rec.close()
+    assert rec.errors == 0
+
+    async with AsyncSession(test_engine) as s:
+        chat = (await s.exec(select(Chat).where(Chat.legacy_agent_id == agent.id))).one()
+    live = [(e.kind, e.source_key) for e in await _events(chat.id)]
+    thinking = [e for e in await _events(chat.id) if e.kind == "thinking"]
+    assert len(thinking) == 1, live
+    assert thinking[0].payload["text"] == "Just a light acknowledgment. No tool calls needed."
+    assert thinking[0].source_key == "acp0000a5:thinking:0"
+
+    # The 10-minute sweep over the same file: same keys, nothing new.
+    await _import_all()
+    assert [(e.kind, e.source_key) for e in await _events(chat.id)] == live
+
+
+async def test_omp_bridge_legacy_per_word_file_keeps_its_rows_after_the_sweep(host_home, flag_on, make_agent):
+    """A bridge file written BEFORE the 28.11.2026 fix holds one thinking line
+    per word, each under its own id. The live sink stored one row per line;
+    the scheduled import over that old file must find the same keys and
+    neither add nor drop a row (the frontend joins them for display)."""
+    from app.services.omp_chat import OmpLineParser
+    from app.services.transcript_adapters import adapter_for
+
+    def _line(mid, ts, role, block):
+        return {"type": "message", "id": mid, "parentId": None, "timestamp": ts,
+                "message": {"role": role, "content": [block], "model": None}}
+
+    words = ["Just", " a", " light", " acknowledgment", ".", " No", " tool", " calls", " needed", "."]
+    lines = [_line("acp0000c1", "2026-11-01T10:00:00.000Z", "user", {"type": "text", "text": "not bad"})]
+    lines += [
+        _line(f"acp0001{i:02x}", f"2026-11-01T10:00:01.{i:03d}Z", "assistant",
+              {"type": "thinking", "thinking": w, "durationMs": 20})
+        for i, w in enumerate(words)
+    ]
+    lines.append(_line("acp0000d2", "2026-11-01T10:00:03.000Z", "assistant", {"type": "text", "text": "Thanks."}))
+
+    agent = await make_agent(name="Omp", slug="omp-l", harness="omp")
+    adapter = adapter_for(agent)
+    folder = host_home / ".mc" / "agents" / "omp-l" / "omp-sessions" / "--workspace--"
+    bridge = folder / ".mc" / "2026-11-01T10-00-00-000Z_s-legacy.jsonl"
+    head = {"type": "session", "version": 3, "id": "s-legacy", "timestamp": "2026-11-01T10:00:00.000Z",
+            "cwd": "/workspace", "bridge": "acp"}
+    _write(bridge, [head])
+    rec = chat_record.LiveRecorder(agent, adapter, bridge, session_factory=_test_factory)
+    await rec.backfilled.wait()
+
+    parser = OmpLineParser()
+    for line in lines:
+        _append(bridge, [line])
+        for ev in parser(json.dumps(line)):
+            rec.record(bridge, ev)
+    await rec.wait_idle()
+    rec.close()
+    assert rec.errors == 0
+
+    async with AsyncSession(test_engine) as s:
+        chat = (await s.exec(select(Chat).where(Chat.legacy_agent_id == agent.id))).one()
+    live = [(e.kind, e.source_key) for e in await _events(chat.id)]
+    assert sum(1 for kind, _ in live if kind == "thinking") == len(words), live
+
+    await _import_all()
+    assert [(e.kind, e.source_key) for e in await _events(chat.id)] == live
