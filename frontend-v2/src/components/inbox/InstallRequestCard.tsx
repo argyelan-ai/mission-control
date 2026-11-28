@@ -66,18 +66,33 @@ function parseActionType(actionType: string): { operation: Operation; resourceTy
 }
 
 /** Name for an agent id: the name the request carries, then the agents list
- *  the app already loads, then a short id — never a full UUID. */
+ *  the app already loads, then a short id — never a full UUID. `unknown` is
+ *  the UI-language word for a request without an id. */
 function agentLabel(
   id: string | undefined,
   name: string | undefined,
   slug: string | undefined,
   agents: Agent[] | undefined,
+  unknown: string,
 ): string {
   if (name) return name;
   if (slug) return slug;
   const found = id ? agents?.find((a) => a.id === id) : undefined;
   if (found?.name) return found.name;
-  return id ? id.slice(0, 8) : "?";
+  return id ? id.slice(0, 8) : unknown;
+}
+
+
+/** Why a runtime reported not_applied (install_executor `_apply_docker` /
+ *  `_apply_host`): only the harness-capability note means "files written,
+ *  harness does not read them". A settings.json or MCP sync failure, an
+ *  unknown runtime or a missing note means the files were not written. */
+type NotAppliedCause = "host" | "harness" | "not_written";
+
+function notAppliedCause(r: InstallApplyResult): NotAppliedCause {
+  if (r.runtime === "host") return "host";
+  if (r.runtime === "cli-bridge" && r.note && /^harness \S+ does not read /.test(r.note)) return "harness";
+  return "not_written";
 }
 
 /** The executor reports one result per target runtime; accept a list too. */
@@ -122,6 +137,13 @@ function InstallResult({ approval, payload }: { approval: Approval; payload: Ins
         {note(approval.failure_reason)}
       </ResultLine>
     );
+  } else if (approval.status !== "approved") {
+    // expired (or a status this card does not know): nothing was decided.
+    body = (
+      <ResultLine icon={<Clock size={14} />} color={C.textMuted}>
+        {approval.status === "expired" ? t("installResultExpired") : t("installResultClosed")}
+      </ResultLine>
+    );
   } else {
     const results = applyResults(payload);
     body = results.length === 0 ? (
@@ -131,29 +153,43 @@ function InstallResult({ approval, payload }: { approval: Approval; payload: Ins
     ) : (
       <div className="flex flex-col gap-2">
         {results.map((r, i) => {
-          const runtime = r.runtime === "host" ? t("installRuntimeHost") : r.runtime === "cli-bridge" ? t("installRuntimeDocker") : r.runtime;
+          // " (host agent)" / " (container agent)"; nothing for a null or
+          // unknown runtime (no empty "()", no raw runtime string).
+          const runtime =
+            r.runtime === "host"
+              ? ` (${t("installRuntimeHost")})`
+              : r.runtime === "cli-bridge"
+                ? ` (${t("installRuntimeDocker")})`
+                : "";
           if (r.status === "applied") {
             return (
               <ResultLine key={i} icon={<CircleCheck size={14} />} color={C.online}>
-                {t("installApplied", { runtime: runtime ?? "" })}
+                {t("installApplied", { runtime })}
               </ResultLine>
             );
           }
           if (r.status === "needs_restart") {
             return (
               <ResultLine key={i} icon={<CircleCheck size={14} />} color={C.online}>
-                {t("installNeedsRestart", { runtime: runtime ?? "" })}
+                {t("installNeedsRestart", { runtime })}
               </ResultLine>
             );
           }
+          const cause = notAppliedCause(r);
+          const [headline, hint] =
+            cause === "host"
+              ? [t("installNotAppliedHost"), t("installNotAppliedHostHint")]
+              : cause === "harness"
+                ? [t("installNotApplied", { runtime }), t("installNotAppliedHarnessHint")]
+                : [t("installNotWritten", { runtime }), t("installNotWrittenHint")];
           return (
             <ResultLine key={i} icon={<CircleAlert size={14} />} color={C.warning}>
-              {t("installNotApplied", { runtime: runtime ?? "" })}
+              {headline}
               {/* The executor's note is English machine text; the card says
                   the next step in the UI language and keeps the raw note as
                   a tooltip (K10: one language per screen). */}
               <p className="mt-1 text-xs break-words text-[var(--color-text-muted)]" title={r.note ?? undefined}>
-                {r.runtime === "host" ? t("installNotAppliedHostHint") : t("installNotAppliedHarnessHint")}
+                {hint}
               </p>
             </ResultLine>
           );
@@ -196,8 +232,9 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
   const pending = approval.status === "pending";
 
   const requesterId = payload.requester_agent_id || approval.agent_id;
-  const requester = agentLabel(requesterId, payload.requester_agent_name, payload.requester_agent_slug, agents);
-  const target = agentLabel(payload.target_agent_id, payload.target_agent_name, payload.target_agent_slug, agents);
+  const unknown = t("installUnknownAgent");
+  const requester = agentLabel(requesterId, payload.requester_agent_name, payload.requester_agent_slug, agents, unknown);
+  const target = agentLabel(payload.target_agent_id, payload.target_agent_name, payload.target_agent_slug, agents, unknown);
   const forItself = !!requesterId && requesterId === payload.target_agent_id;
 
   const who = (chunks: ReactNode) => (
@@ -297,7 +334,7 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
             <button
               onClick={() => onResolve("approved", undefined)}
               disabled={loading}
-              className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 rounded-xl cursor-pointer transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl cursor-pointer transition-all disabled:opacity-50"
               style={{
                 backgroundColor: alpha(C.online, 0.12),
                 color: C.online,
@@ -311,7 +348,7 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
             <button
               onClick={() => onResolve("rejected", rejectReason.trim() || undefined)}
               disabled={loading}
-              className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 rounded-xl cursor-pointer transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl cursor-pointer transition-all disabled:opacity-50"
               style={{
                 backgroundColor: alpha(C.error, 0.12),
                 color: C.error,

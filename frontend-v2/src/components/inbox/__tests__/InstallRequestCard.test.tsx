@@ -145,7 +145,7 @@ describe("InstallRequestCard", () => {
   it.each([
     ["applied", /works now/i],
     ["needs_restart", /from the next new chat/i],
-    ["not_applied", /does not use it/i],
+    ["not_applied", /not set up for this agent/i],
   ])("after approval shows the per-runtime result %s in plain words", (status, words) => {
     wrap(
       <InstallRequestCard
@@ -160,7 +160,7 @@ describe("InstallRequestCard", () => {
     expect(result).toHaveTextContent(words);
     if (status === "not_applied") {
       // Next step in the UI language; the raw English note only as a tooltip.
-      expect(result).toHaveTextContent(/regenerate the agent's files/i);
+      expect(result).toHaveTextContent(/not supported by the install path yet/i);
       expect(result).not.toHaveTextContent("config not written");
       expect(result.querySelector('[title="config not written"]')).not.toBeNull();
     }
@@ -196,5 +196,96 @@ describe("InstallRequestCard", () => {
     const result = screen.getByTestId("install-result");
     expect(result).toHaveTextContent(/rejected/i);
     expect(result).toHaveTextContent("not now");
+  });
+
+  const approvedWith = (apply: Record<string, unknown> | Record<string, unknown>[]) =>
+    mkApproval({ status: "approved" }, { apply });
+
+  it("a container agent whose harness does not read the files gets the harness hint", () => {
+    wrap(
+      <InstallRequestCard
+        approval={approvedWith({ runtime: "cli-bridge", harness: "codex", status: "not_applied", note: "harness codex does not read MC-managed skill files" })}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(/does not use it yet \(container agent\)/i);
+    expect(result).toHaveTextContent(/harness does not read these files/i);
+  });
+
+  it.each([
+    "settings.json not written: skipped",
+    "MCP config sync failed: boom",
+    null,
+  ])("a container agent whose files were not written (%s) is not told 'installed' or blamed on the harness", (note) => {
+    wrap(
+      <InstallRequestCard
+        approval={approvedWith({ runtime: "cli-bridge", harness: "claude", status: "not_applied", note })}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(/files could not be written/i);
+    expect(result).toHaveTextContent(/install log/i);
+    expect(result).not.toHaveTextContent(/installed/i);
+    expect(result).not.toHaveTextContent(/harness/i);
+  });
+
+  it("a host agent is told plainly that the install path does not support it yet", () => {
+    wrap(
+      <InstallRequestCard
+        approval={approvedWith({ runtime: "host", status: "not_applied", note: "host agent config files are not written" })}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(/host agents are not supported by the install path yet/i);
+    expect(result).not.toHaveTextContent(/regenerate/i);
+    expect(result).not.toHaveTextContent(/^installed/i);
+  });
+
+  it("an expired request does not claim it was approved", () => {
+    wrap(<InstallRequestCard approval={mkApproval({ status: "expired" })} onResolve={() => {}} />);
+    const result = screen.getByTestId("install-result");
+    expect(result).toHaveTextContent(/expired/i);
+    expect(result).not.toHaveTextContent(/approved/i);
+  });
+
+  it("an unknown or missing runtime leaves no empty or raw brackets", () => {
+    wrap(
+      <InstallRequestCard
+        approval={approvedWith([
+          { runtime: null, status: "needs_restart" },
+          { runtime: "weird", status: "applied" },
+        ])}
+        onResolve={() => {}}
+      />,
+    );
+    const result = screen.getByTestId("install-result");
+    expect(result.textContent).not.toContain("()");
+    expect(result.textContent).not.toContain("weird");
+    expect(result).toHaveTextContent(/from the next new chat\./i);
+    expect(result).toHaveTextContent(/works now\./i);
+  });
+
+  it("a missing agent id reads as 'unknown', not '?'", async () => {
+    agentsList.mockResolvedValue([]);
+    wrap(
+      <InstallRequestCard
+        approval={mkApproval({}, { target_agent_id: undefined, requester_agent_name: "Scout" })}
+        onResolve={() => {}}
+      />,
+    );
+    await waitFor(() => expect(agentsList).toHaveBeenCalled());
+    const target = screen.getByTestId("install-target");
+    expect(target).toHaveTextContent(/unknown/i);
+    expect(target.textContent).not.toContain("?");
+  });
+
+  it("approve and reject are full touch targets on a phone", () => {
+    wrap(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
+    for (const name of [/approve & install/i, /^reject$/i]) {
+      expect(screen.getByRole("button", { name }).className).toContain("min-h-[44px]");
+    }
   });
 });
