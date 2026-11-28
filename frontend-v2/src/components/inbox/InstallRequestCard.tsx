@@ -94,7 +94,7 @@ function applyResults(payload: InstallApprovalPayload): InstallApplyResult[] {
 function ResultLine({ icon, color, children }: { icon: ReactNode; color: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-2">
-      <span className="mt-0.5 shrink-0" style={{ color }} aria-hidden>
+      <span className="mt-1 shrink-0" style={{ color }} aria-hidden>
         {icon}
       </span>
       <div className="min-w-0 text-sm leading-relaxed text-[var(--color-text-primary)]">{children}</div>
@@ -105,7 +105,7 @@ function ResultLine({ icon, color, children }: { icon: ReactNode; color: string;
 function InstallResult({ approval, payload }: { approval: Approval; payload: InstallApprovalPayload }) {
   const t = useTranslations("inbox");
   const note = (text: string | null | undefined) =>
-    text ? <p className="mt-0.5 text-xs break-words text-[var(--color-text-muted)]">{text}</p> : null;
+    text ? <p className="mt-1 text-xs break-words text-[var(--color-text-muted)]">{text}</p> : null;
 
   let body: ReactNode;
   if (approval.status === "rejected") {
