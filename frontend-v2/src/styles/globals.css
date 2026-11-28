@@ -256,14 +256,15 @@
      override the base tokens. */
 
   /* ---- Backgrounds (Stufung = Tiefe: deep → hover, neutral) ---- */
-  /* Warm neutral palette (operator decision 28.11.2026): page → sidebar/inset →
-     card; elevated/hover step DOWN toward the deepest tone in both modes
-     (state layers sink, cards lift). */
+  /* Warm neutral palette (operator decision 28.11.2026). Three grounds:
+     sidebar/inset (darker) → page → lifted (cards, composer, dialogs share
+     ONE lift tone; borders separate card-in-card). Hover/pressed SINKS
+     below the page instead of lifting, so it reads on every ground. */
   --color-bg-deep: #262624;     /* page */
   --color-bg-base: #1f1e1d;     /* sidebar, drawer, inset, code */
-  --color-bg-surface: #30302e;  /* cards, composer, islands */
-  --color-bg-elevated: #141413; /* bubbles, popovers, selected */
-  --color-bg-hover: #000000;    /* hover / pressed */
+  --color-bg-surface: #30302e;  /* cards, islands */
+  --color-bg-elevated: #30302e; /* composer, dialogs, popovers, bubbles */
+  --color-bg-hover: #141413;    /* hover / pressed / chip fill */
   --color-bg-dark: var(--color-bg-deep);
 
   /* ---- Text (alle ≥4.5:1 auf ALLEN fünf Flächen inkl. bg-hover) ----
@@ -395,7 +396,7 @@
   --color-bg-deep: #faf9f5;
   --color-bg-base: #f5f4ed;
   --color-bg-surface: #ffffff;
-  --color-bg-elevated: #f0eee6;
+  --color-bg-elevated: #ffffff;
   --color-bg-hover: #e8e6dc;
 
   /* ---- Text (min. Kontrast über alle 5 Flächen) ---- */

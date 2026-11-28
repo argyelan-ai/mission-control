@@ -1,34 +1,34 @@
 ---
 name: Mission Control
-description: Dunkle, achromatische Operations-Konsole für eine AI-Agent-Flotte — der einzige Akzent ist ein fast-weisses Off-Cream (#EBE8DE), das über Helligkeit trägt; Farbe bedeutet ausschliesslich Status. Neutrale Off-Blacks, runde Flächen bei eckigem Raster, Mono-Instrumentenstimme.
+description: Ruhige, dunkle Operations-Konsole für eine AI-Agent-Flotte — warme Neutraltöne (leicht gelblich statt grau), ein einziger Akzent in Clay (Terrakotta) für Primäraktionen, Fokus und Auswahl; sonst bedeutet Farbe Status. Runde Flächen bei eckigem Raster, Mono-Instrumentenstimme.
 colors:
-  accent: "#EBE8DE"
-  accent-hover: "#F9F7EF"
-  accent-deep: "#C1BEB2"
-  accent-subtle: "rgba(235,232,222,0.10)"
-  border-accent: "rgba(235,232,222,0.30)"
-  on-accent: "#151411"
-  bg-deep: "#1C1C1C"
-  bg-base: "#181818"
-  bg-surface: "#262626"
-  bg-elevated: "#313131"
-  bg-hover: "#3A3A3A"
-  text-primary: "#F2F2F2"
-  text-secondary: "#C9C9C9"
-  text-muted: "#B3B3B3"
-  text-dim: "#A3A3A3"
-  border-subtle: "rgba(168,168,168,0.05)"
-  border: "rgba(168,168,168,0.10)"
-  border-active: "rgba(168,168,168,0.16)"
-  status-online: "#68BC76"
+  accent: "#DB7E5E"
+  accent-hover: "#E28B6D"
+  accent-deep: "#C6613F"
+  accent-subtle: "color-mix(accent 12%)"
+  border-accent: "color-mix(accent 40%)"
+  on-accent: "#141413"
+  bg-deep: "#262624"
+  bg-base: "#1F1E1D"
+  bg-surface: "#30302E"
+  bg-elevated: "#141413"
+  bg-hover: "#000000"
+  text-primary: "#FAF9F5"
+  text-secondary: "#C2C0B6"
+  text-muted: "#C2C0B6"
+  text-dim: "#9C9A92"
+  border-subtle: "rgba(222,220,209,0.08)"
+  border: "rgba(222,220,209,0.15)"
+  border-active: "rgba(222,220,209,0.22)"
+  status-online: "#66BD31"
   status-warning: "#CCA463"
   status-warning-text: "#CCA463"
-  status-error: "#FF867A"
-  status-info: "#75AEEA"
-  status-offline: "#3A3A3A"
-  chart-cpu: "#EBE8DE"
-  chart-ram: "#B3B3B3"
-  chart-disk: "#A3A3A3"
+  status-error: "#FE8484"
+  status-info: "#77ADE3"
+  status-offline: "#4A4944"
+  chart-cpu: "#DB7E5E"
+  chart-ram: "#C2C0B6"
+  chart-disk: "#9C9A92"
 typography:
   display:
     fontFamily: "Clash Display, General Sans, sans-serif"
@@ -102,24 +102,24 @@ components:
     thumbColor: "{colors.on-accent}"
 ---
 
-# Design System: Mission Control v4 „Signal"
+# Design System: Mission Control v5 „Signal · warm"
 
 ## Overview
 
 **Creative North Star: „Der Leitstand — Signal"**
 
-Mission Control ist der ruhige, dunkle Instrumentenraum, von dem aus der Operator seine AI-Agent-Flotte überwacht und steuert. v4 „Signal" zieht die Konsole radikal achromatisch: Struktur und Interaktion sprechen ausschliesslich über Helligkeit und Fläche, **Farbe ist allein den vier Statustönen vorbehalten**. Der Primär-Akzent ist kein Farbton, sondern ein fast-weisses Off-Cream (#EBE8DE) — es trägt über Leuchtkraft und Position, nie über Buntheit. Off-Blacks sind neutral (nie blaustichig, nie reines #000), die Formensprache ist rund für alles Anfassbare und eckig nur noch für dichte Daten, und eine Mono-Instrumentenstimme (JetBrains Mono) kennzeichnet jede Ansicht als Präzisionsgerät. Referenzen: Bloomberg Terminal (Dichte + Ernsthaftigkeit), Linear.app (Präzision + Reduktion), Stripe Dashboard (Klarheit). Die Doktrin steht wörtlich im Kopf von `colors.ts`: „Serious. Dark. Achromatic. Colour means status — nothing else."
+Mission Control ist der ruhige, dunkle Instrumentenraum, von dem aus der Operator seine AI-Agent-Flotte überwacht und steuert. **v5 (Operator-Entscheid 28.11.2026): warme Neutralpalette.** Flächen und Text sind leicht gelblich-warm statt reingrau — ruhiger für die Augen, Text gut lesbar. Es gibt **einen** Akzent: Clay (Terrakotta, #DB7E5E dunkel / #A44E31 hell) für Primäraktionen, Fokus, Auswahl und Messmarken. Alles andere, was bunt ist, bedeutet Status. Grundtöne sind nie blaustichig, die Formensprache ist rund für alles Anfassbare und eckig nur noch für dichte Daten, und eine Mono-Instrumentenstimme (JetBrains Mono) kennzeichnet jede Ansicht als Präzisionsgerät. Referenzen: Bloomberg Terminal (Dichte + Ernsthaftigkeit), Linear.app (Präzision + Reduktion), Stripe Dashboard (Klarheit). Die alte Doktrin „Achromatic" im Kopf von `colors.ts` ist mit v5 abgelöst: ein Akzent (Clay), sonst Farbe = Status.
 
-**Dunkel = Standard, Hell = Option (ADR-087).** Dunkel bleibt der Standard und der Charakter. Ein heller Modus existiert als Option pro Browser (Einstellungen → Darstellung, Umschalter im Nutzer-Menü, dunkel · hell · System) und folgt denselben Regeln: Papiergrund statt Off-Black, Tinte als der eine achromatische Akzent, Status-Töne abgedunkelt auf AA. Terminal und syntax-gefärbter Code bleiben in beiden Modi dunkel. Die Farbwerte beider Modi stehen nur in `styles/globals.css` (`:root` = dunkel, `:root[data-theme="light"]` = hell); `colors.ts` hält die `var()`-Namen.
+**Dunkel = Standard, Hell = Option (ADR-087).** Dunkel bleibt der Standard und der Charakter. Ein heller Modus existiert als Option pro Browser (Einstellungen → Darstellung, Umschalter im Nutzer-Menü, dunkel · hell · System) und folgt denselben Regeln: warmer Papiergrund (#FAF9F5) mit weissen Karten statt dunkler Flächen, Clay abgedunkelt (#A44E31) als der eine Akzent, Status-Töne abgedunkelt auf AA. Terminal und syntax-gefärbter Code bleiben in beiden Modi dunkel. Die Farbwerte beider Modi stehen nur in `styles/globals.css` (`:root` = dunkel, `:root[data-theme="light"]` = hell); `colors.ts` hält die `var()`-Namen.
 
 Dieses System lehnt explizit ab: das generische AI-Tool-Lila, Farb-Gradients, Neon-Glow, Glassmorphism/`backdrop-blur` als Deko, farbige Schatten und SaaS-Marketing-Ästhetik.
 
 **v3 ist zurückgezogen.** Bis Juli 2026 war der Akzent ein elektrisches argyelan-Cyan (#00E5FF) auf blau-getönten Off-Blacks (System „argyelan Edition"). Dieser Look ist vollständig abgelöst: **jeder verbleibende Cyan-, Teal- oder Lila-Wert im Code ist eine Regression** (Ausnahmen sind explizit dokumentiert — siehe „Do's and Don'ts"). Einzige Farbquelle ist `frontend-v2/src/lib/colors.ts`; `styles/globals.css` spiegelt dieselben Werte als CSS-Custom-Properties.
 
 **Key Characteristics:**
-- Neutrale Off-Black-Schichtung (#0A0A0A → #2C2C2C) — Tiefe durch Flächenton, nie durch Schatten
-- Ein Akzent, achromatisch hell (#EBE8DE): trägt über Helligkeit + Fläche, ≤10% jeder Fläche; Text darauf immer dunkel (#151411)
-- Farbe = Status. Nur vier bunte Töne existieren (Grün/Ocker/Rot/Blau); Fehler schlägt Warnung über Buntheit, nicht Helligkeit
+- Warme Schichtung: Seite #262624, Seitenleiste/Einlass #1F1E1D, Karte #30302E; Zustände (gewählt, Hover) sinken Richtung #141413/#000 — Tiefe durch Flächenton, nie durch Schatten
+- Ein Akzent, Clay (#DB7E5E): ≤10% jeder Fläche; Text darauf dunkel (#141413), hell weiss auf #A44E31
+- Sonst Farbe = Status: vier Statustöne (Grün/Ocker/Rot/Blau); Fehler schlägt Warnung über Buntheit, nicht Helligkeit
 - Ein normaler Ablauf ist kein Warnfall: „Wartet auf das Modell“ steht beim Start neutral (grau) und wird erst Ocker, wenn es länger als die Frist dauert (`WAITING_MODEL_GRACE_MS`, 20 s ab Zustellung).
 - Runde Radien (6–28px) für Anfassbares, 4px im Raster; 1px-Linien, Corner-Ticks als Positionsmarken
 - JetBrains Mono als Signatur: Micro-Labels (`.label-sys`), IDs, Stats, Datastream — Clash Display für Titel/Wordmark, General Sans für UI-Text
@@ -127,27 +127,28 @@ Dieses System lehnt explizit ab: das generische AI-Tool-Lila, Farb-Gradients, Ne
 
 ## Colors
 
-Eine fast monochrome, neutral-dunkle Architektur, in der der helle Akzent über Leuchtkraft spricht und die vier Statustöne die einzige Buntheit tragen.
+Eine ruhige, warm-dunkle Architektur: drei Text-Töne auf drei Flächen-Tönen, ein Clay-Akzent, vier Statustöne. Werte stehen nur in `styles/globals.css`; die Verhältnisse unten rechnen `theme.contrast.test` und `palette.warm.test` nach.
 
-### Primary (achromatisch)
-- **Signal-Akzent** (#EBE8DE): Der einzige Akzent — ein Off-Cream, kein Farbton. Primäraktionen, aktive Zustände, Fokus-Ringe, Selektion, Messmarken. Hover-Stufe #F9F7EF (heller), Tiefe #C1BEB2 (gedimmt, für Rahmen/Verlaufsanfang). Flächig nur als Tönung: `accent-subtle` (rgba(235,232,222,0.10)) für aktive Chips/Selektion, `border-accent` (rgba(235,232,222,0.30)) für betonte Rahmen.
-- **On-Accent** (#151411): Text/Icons auf Akzent-Flächen — 15:1 Kontrast, „Reverse Video". Niemals Weiss auf dem hellen Akzent.
+### Primary (Clay)
+- **Clay-Akzent** (dunkel #DB7E5E, hell #A44E31): der einzige Akzent. Primäraktionen, aktive Zustände, Fokus-Ringe, Selektion, Messmarken. Ausgangston ist Clay #D97757; dunkel um 1,8 % Helligkeit angehoben, damit er auch als Text auf der Karte AA schafft (4.24 → 4.51), hell abgedunkelt (gleicher Farbton), damit er auf jeder hellen Fläche inkl. Hover AA schafft. Hover-Stufe #E28B6D (dunkel, heller) / #8F4329 (hell, dunkler), Tiefe #C6613F. Flächig nur als Tönung: `accent-subtle` (12 %) für aktive Chips/Selektion, `border-accent` (40 %) für betonte Rahmen — beide als `color-mix` aus dem Akzent.
+- **On-Accent** (dunkel #141413, 6.28:1; hell #FFFFFF, 5.66:1): Text/Icons auf Clay-Flächen. Dunkel nie Weiss auf Clay (3.1:1).
 
 ### Neutral
-- **Off-Black-Schichtung** (#1C1C1C / #181818 / #262626 / #313131 / #3A3A3A): bg-deep → bg-hover. Tiefe entsteht durch Aufhellen der Fläche. Nie reines #000, nie blaustichig.
-- **Text-Treppe** (#F2F2F2 / #C9C9C9 / #B3B3B3 / #A3A3A3): primary für Inhalte, secondary für Beschreibungen, muted für Meta/Platzhalter, dim für Deko und inaktive Icons — **alle ≥4.5:1 auf allen fünf Flächen inkl. bg-hover** (`theme.contrast.test`). text-dim ist trotzdem kein Fliesstext-Ton (K6); er ist nur AA, weil er in der Praxis kleine Meta-Texte trägt. **Kein Text über `opacity` dimmen** — dafür gibt es muted/dim (halbe Deckkraft fiel in beiden Modi unter AA).
-- **Neutrale Rahmen** (Basisfarbe #A8A8A8 mit Alpha 0.05 / 0.10 / 0.16): subtle → active. Rahmen strukturieren, sie schmücken nicht.
+- **Warme Schichtung, dunkel:** bg-deep #262624 (Seite) · bg-base #1F1E1D (Seitenleiste, Chat-Schublade, Tab-Leiste = `p2-pan`, Einlass, Code) · bg-surface #30302E (Karten, Eingabe-Insel) · bg-elevated #141413 (Nutzer-Blase, Dialog, gewählt) · bg-hover #000000 (Hover/gedrückt). Karten heben sich an, Zustände sinken ab — so lesen sich Hover und Auswahl auf jeder Fläche. Nie blaustichig.
+- **Warme Schichtung, hell:** #FAF9F5 (Seite) · #F5F4ED (Seitenleiste/Einlass) · #FFFFFF (Karten) · #F0EEE6 (elevated) · #E8E6DC (Hover).
+- **Text-Treppe** (dunkel #FAF9F5 / #C2C0B6 / #C2C0B6 / #9C9A92; hell #141413 / #3D3D3A / #3D3D3A / #686762): primary für Inhalte, secondary für Beschreibungen, muted für Meta/Platzhalter (gleicher Ton wie secondary — die Palette hat drei Text-Töne), dim für Deko und inaktive Icons. Kontrast auf der Seite: dunkel 14.39 / 8.31 / 5.38, hell 17.50 / 10.34 / 5.38. Hell-dim ist gegenüber #73726C im selben Farbton abgedunkelt (dort 3.86 auf Hover) — **alle ≥4.5:1 auf allen fünf Flächen inkl. bg-hover** (`theme.contrast.test`). text-dim ist trotzdem kein Fliesstext-Ton (K6); er ist nur AA, weil er in der Praxis kleine Meta-Texte trägt. **Kein Text über `opacity` dimmen** — dafür gibt es muted/dim (halbe Deckkraft fiel in beiden Modi unter AA).
+- **Warme Rahmen** (dunkel Basis #DEDCD1, hell #1F1E1D, je mit Alpha 0.08 / 0.15 / 0.22): subtle → default → active; 0.15 ist die normale Linie. Rahmen strukturieren, sie schmücken nicht.
 
-### Status & Lanes (die einzige Buntheit)
-- **Online-Grün** (#68BC76), **Warn-Ocker** (#CCA463), **Fehler-Rot** (#FF867A), **Info-Blau** (#75AEEA), **Offline-Grau** (#3A3A3A): kein Glow. In OKLCH so weit aufgehellt (Farbton + Chroma unverändert), dass jeder Ton als Text ≥4.5:1 auf allen fünf Flächen und auf der eigenen 12-%-Tönung über surface/elevated (Chips) schafft. Status-Tönungen hinter Status-Text höchstens ~10–12 %. „busy"/„in Arbeit" ist ein Info-Zustand (Blau), kein Akzent. Der wartende-auf-Operator-Zustand (`user_test`) trägt den hellsten Ton (accent #EBE8DE), nicht Buntheit. Lane-Zuordnung ausschliesslich über die `LANE`-Map in `colors.ts`.
+### Status & Lanes
+- **Online-Grün** (#66BD31 / hell #2A6911), **Warn-Ocker** (#CCA463 / hell #6F5119), **Fehler-Rot** (#FE8484 / hell #A82F2F), **Info-Blau** (#77ADE3 / hell #185DA1), **Offline-Grau** (#4A4944 / hell #D1CFC5): kein Glow. Aus der warmen Referenzpalette (success/danger/info) minimal in der Helligkeit verschoben, sodass jeder Ton als Text ≥4.5:1 auf allen fünf Flächen und auf der eigenen 12-%-Tönung über surface/elevated (Chips) schafft. Status-Tönungen hinter Status-Text höchstens ~10–12 %. „busy"/„in Arbeit" ist ein Info-Zustand (Blau), kein Akzent. Der wartende-auf-Operator-Zustand (`user_test`) trägt den Akzent (Clay). Achtung: Clay und Fehler-Rot liegen im Farbton nah (15° vs. 0°) — Fehler nie nur über Farbe zeigen, immer mit Icon/Text. Lane-Zuordnung ausschliesslich über die `LANE`-Map in `colors.ts`.
 - **Fehler vor Warnung über Chroma:** Rot (Chroma .215) schlägt Ocker (.095) durch Sättigung, nicht durch Helligkeit — beide bleiben gleich hell.
 - **Status-Text-Stufe:** für Fliesstext auf Karten gilt die `STATUS_TEXT`-Map. Im Dunkeln sind alle vier Töne selbst AA (`status-warning-text` = `status-warning`); hell liegen die Text-Stufen eine Spur tiefer.
-- **On-Status** (#161616 dunkel, #FFFFFF hell): Text auf voller Status-Fläche (Gefahr-Knopf) — ≥7:1 auf jedem dunklen Status-Ton.
-- **Chart-Töne**: CPU = accent #EBE8DE, RAM #B3B3B3, Disk #A3A3A3 — Ressourcen-Serien tragen über Helligkeit, nicht über Farbton.
+- **On-Status** (#161616 dunkel, #FFFFFF hell): Text auf voller Status-Fläche (Gefahr-Knopf) — ≥4.5:1 auf jedem Status-Ton.
+- **Chart-Töne**: CPU = accent (Clay), RAM = text-muted, Disk = text-dim.
 
 ### Named Rules
-**Die Eine-Stimme-Regel.** Es gibt genau einen Akzent, und er ist achromatisch: Helligkeit ist das Signal. Er belegt ≤10% jeder Fläche. Einen zweiten (bunten) Akzent einzuführen ist verboten.
-**Die Farbe-heisst-Status-Regel (v4).** Ist etwas bunt, muss es etwas bedeuten. Buntheit ist ausschliesslich den vier Statustönen vorbehalten — keine dekorative Farbe, kein „nur für die Optik".
+**Die Eine-Stimme-Regel.** Es gibt genau einen Akzent: Clay. Er belegt ≤10% jeder Fläche. Einen zweiten Akzent einzuführen ist verboten.
+**Die Farbe-heisst-Status-Regel.** Ausser dem Clay-Akzent muss alles Bunte etwas bedeuten (die vier Statustöne) — keine dekorative Farbe, kein „nur für die Optik".
 **Die Vokabular-Regel.** Farben kommen ausschliesslich aus `colors.ts` (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`). Lokale Paletten und Inline-Hex in Komponenten sind Regressionen und werden entfernt.
 **Die Lila-Null-Regel.** Kein Purple/Violett in irgendeiner Form — auch nicht „nur für diese eine Karte".
 **Die Alpha-Regel (ADR-087).** Durchscheinende Farbe nur über `alpha(C.x, 0.13)` — nie `${C.x}22` oder `C.x + "22"`: mit CSS-Variablen ergibt das stillschweigend ungültiges CSS. Der Test `no-hex-alpha-concat` wacht darüber, `no-raw-colors` gegen Roh-Hex/rgba/Tailwind-Palettenklassen.
@@ -269,7 +270,7 @@ Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im akt
 
 ### Buttons
 - **Shape:** `rounded-md` (10px); echte Pills `rounded-full`
-- **Primary:** Akzent-Fläche (#EBE8DE) mit dunklem Text (#151411, `on-accent`); Hover = brightness/`accent-hover`. Kein Gradient.
+- **Primary:** Clay-Fläche (`accent`) mit `on-accent`-Text (dunkel #141413, hell weiss); Hover = `accent-hover`. Kein Gradient.
 - **Ghost / Sekundär:** Transparent, 1px Rahmen (`border-active`), Text secondary; Hover → bg-hover + Text primary.
 - **Focus:** global 2px Akzent-Ring mit 2px Offset (`:focus-visible`).
 - **Destruktiv:** Fehler-Rot (status-error) nur für endgültige Aktionen, sonst Ghost mit rotem Text.
@@ -280,14 +281,14 @@ Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im akt
 
 ### Cards / Panels
 - **Corner:** `rounded-lg` (14px); ganze Inseln/Panels `rounded-xl` (20px)
-- **Background:** bg-surface (#171717) oder bg-elevated (#222222), je eine Stufe über dem Seitengrund
-- **Border:** 1px `border` (rgba(168,168,168,0.10)); Hover → bg-elevated + `border-active`
+- **Background:** bg-surface (#30302E dunkel, #FFFFFF hell), eine Stufe über dem Seitengrund
+- **Border:** 1px `border` (Alpha 0.15); Hover → bg-elevated + `border-active`
 - **Shadow:** keine (Flach-Regel)
 - **Padding:** 16px (kompakt 12px)
 
 ### Inputs / Fields
-- **Style:** bg-deep (#1C1C1C) Fläche, 1px `border`, md/xl-Radius, Text primary, Platzhalter text-muted
-- **Focus:** Rahmen → `${accent}66` + weicher Ring `box-shadow: 0 0 0 3px rgba(235,232,222,0.10)` (Akzent-Alpha, kein bunter Glow). Einfache Felder setzen den Rahmen auf `border-accent`.
+- **Style:** bg-deep (Seitenton) Fläche, 1px `border`, md/xl-Radius, Text primary, Platzhalter text-muted
+- **Focus:** Rahmen → `${accent}66` + weicher Ring `box-shadow: 0 0 0 3px` in `accent-subtle` (Akzent-Alpha, kein Glow). Einfache Felder setzen den Rahmen auf `border-accent`.
 - **Label:** `.label-sys` (mono uppercase) oder text-muted, oberhalb des Felds, immer mit `htmlFor`/`id` oder `aria-label`. Zahlenfelder tragen Mono-Einheiten-Suffixe.
 - **Auswahlfeld:** `NativeSelect` (`components/shared/NativeSelect.tsx`) statt eines nackten `<select>`: `appearance: none`, eigener Pfeil (lucide `ChevronDown`, text-muted), gleiche Höhe wie die Textfelder daneben (≥ 44 px). WebKit (jedes iPhone) ignoriert sonst `min-height` und zeichnet 27 px. Die native Auswahl (Rad am iPhone) bleibt. Der Rahmen um Auswahl und Pfeil ist genau so hoch wie die Auswahl (`h-fit`): steht im Raster daneben ein Feld mit Meldung, bleibt der Pfeil mittig.
 - **Grenzen und Fehler:** Hat das Backend eine Längengrenze, trägt das Feld `maxLength`; ab 90 % zeigt ein Zähler `181/200` (text-muted, rechts unter dem Feld). Lehnt der Server ein Feld ab (422), steht der Grund in der UI-Sprache **unter diesem Feld** (`STATUS_TEXT.error`, Rahmen in derselben Farbe, `aria-invalid` + `aria-describedby`), und der Fokus springt dorthin. Ein Toast nur für das, wofür es kein Feld gibt. Tippen ins Feld nimmt die Meldung weg. Eigene Ablehnungen des Servers kommen in derselben Form (`[{loc, type, msg, ctx}]`) mit einem festen `type`; die Oberfläche formuliert den Text aus dem `type`, das englische `msg` wird nie gezeigt.
@@ -307,15 +308,15 @@ Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im akt
 
 ### Do:
 - **Do** jede Farbe aus `colors.ts` beziehen (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`) — neue Bedeutung ⇒ neues Token, erst dann verwenden.
-- **Do** Buntheit ausschliesslich für Status einsetzen; Struktur/Interaktion tragen über Helligkeit (Akzent) und Fläche.
-- **Do** Tiefe über Flächenton lösen (eine Stufe heller = eine Ebene höher).
-- **Do** Kontraste prüfen: Body/Labels ≥4.5:1; auf Akzent-Flächen immer #151411-Text, auf vollen Status-Flächen `on-status`; text-dim nur für Deko/Meta.
+- **Do** Buntheit ausser dem Clay-Akzent ausschliesslich für Status einsetzen; Struktur trägt über Fläche.
+- **Do** Tiefe über Flächenton lösen (Karte = eine Stufe heller als die Seite; Hover/Auswahl sinken ab).
+- **Do** Kontraste prüfen: Body/Labels ≥4.5:1; auf Akzent-Flächen immer `on-accent`-Text, auf vollen Status-Flächen `on-status`; text-dim nur für Deko/Meta.
 - **Do** jeden interaktiven Zustand über Fläche+Rahmen sichtbar machen: Hover, Fokus-Ring, aktive Chips — nie über einen Glow.
 - **Do** `prefers-reduced-motion` respektieren; Motion = kurzes Fade/Slide mit ease-out (`cubic-bezier(0.16,1,0.3,1)`, 100–300ms), nur transform+opacity.
 - **Do** Touch-Targets ≥44px und Safe-Areas auf iPhone einhalten.
 
 ### Don't:
-- **Don't** einen bunten Akzent einführen — der Akzent ist achromatisch. Cyan/Teal (#00E5FF, #0FA3A3) sind v3-Regressionen.
+- **Don't** einen zweiten Akzent einführen — der eine Akzent ist Clay. Cyan/Teal (#00E5FF, #0FA3A3) sind v3-Regressionen.
 - **Don't** Lila/Violett in irgendeiner Form — die zentrale Anti-Referenz.
 - **Don't** Neon-Glow, farbige Schatten, Akzent-`box-shadow`-Halos, `backdrop-blur` als Deko.
 - **Don't** Gradient-Text (`background-clip: text`) oder Farb-Verläufe als Akzent.
@@ -323,4 +324,4 @@ Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im akt
 - **Don't** Statusfarben für Deko nutzen oder pro Seite umdeuten.
 - **Don't** identische Karten-Grids ohne Varianz, Hero-Metrik-Schablonen, Stock-/Marketing-Metaphern — Arbeitskonsole mit Signatur, keine Landing Page.
 
-> **Dokumentierte Ausnahmen von der Achromatik** (kein Regressions-Verstoss): externe Marken-Identitäten (`BRAND` — LinkedIn, Sprach-Badges etc.), die Terminal-ANSI-Palette (`XTERM_THEME`, inkl. cyan/magenta — Terminal-Content-Treue) und die frei wählbaren Board-Identitätsfarben (`WORKSPACE_COLORS`, mit bewussten Extras pink/orange/blau — nicht strukturell, kein Purple). Diese sind in `colors.ts` benannt und zentralisiert.
+> **Dokumentierte Ausnahmen von der Farbe-heisst-Status-Regel** (kein Regressions-Verstoss): externe Marken-Identitäten (`BRAND` — LinkedIn, Sprach-Badges etc.), die Terminal-ANSI-Palette (`XTERM_THEME`, inkl. cyan/magenta — Terminal-Content-Treue) und die frei wählbaren Board-Identitätsfarben (`WORKSPACE_COLORS`, mit bewussten Extras pink/orange/blau — nicht strukturell, kein Purple). Diese sind in `colors.ts` benannt und zentralisiert.
