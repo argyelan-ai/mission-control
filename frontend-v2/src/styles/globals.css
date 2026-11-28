@@ -104,12 +104,12 @@
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 
 /* ============================================================
-   Mission Control — v4 „Signal"
-   Dunkel ist Standard und Charakter („Serious. Dark."). Ein heller
-   Modus existiert als Option pro Browser (ADR-087): :root[data-theme="light"]
-   überschreibt dieselben Tokens. KEIN chromatischer Akzent: der Primär-Akzent ist
-   ein achromatisches Off-Cream (#EBE8DE) und trägt über Helligkeit
-   und Fläche. Farbe bedeutet ausschliesslich Status.
+   Mission Control — v5 warm neutral palette (operator decision 28.11.2026)
+   Dunkel ist Standard. Ein heller Modus existiert als Option pro Browser
+   (ADR-087): :root[data-theme="light"] überschreibt dieselben Tokens.
+   Warme, leicht gelbliche Neutraltöne statt reiner Grautöne — ruhig für die
+   Augen, Text gut lesbar. EIN Akzent: Clay (Terrakotta) für Primäraktionen,
+   Fokus und Auswahl; sonst bedeutet Farbe Status.
    Die Farbwerte leben NUR hier (:root = dunkel, [data-theme="light"]
    = hell); src/lib/colors.ts hält nur die var()-Namen.
    ============================================================ */
@@ -256,47 +256,52 @@
      override the base tokens. */
 
   /* ---- Backgrounds (Stufung = Tiefe: deep → hover, neutral) ---- */
-  --color-bg-deep: #1c1c1c;
-  --color-bg-base: #181818;
-  --color-bg-surface: #262626;
-  --color-bg-elevated: #313131;
-  --color-bg-hover: #3a3a3a;
+  /* Warm neutral palette (operator decision 28.11.2026): page → sidebar/inset →
+     card; elevated/hover step DOWN toward the deepest tone in both modes
+     (state layers sink, cards lift). */
+  --color-bg-deep: #262624;     /* page */
+  --color-bg-base: #1f1e1d;     /* sidebar, drawer, inset, code */
+  --color-bg-surface: #30302e;  /* cards, composer, islands */
+  --color-bg-elevated: #141413; /* bubbles, popovers, selected */
+  --color-bg-hover: #000000;    /* hover / pressed */
   --color-bg-dark: var(--color-bg-deep);
 
   /* ---- Text (alle ≥4.5:1 auf ALLEN fünf Flächen inkl. bg-hover) ----
      text-dim war als Deko gedacht, trägt im Code aber viele kleine Meta-Texte
      (Zähler, Etiketten, IDs — UI-Probe: häufigster Kontrast-Befund). Darum
      ist auch text-dim ein AA-Textton; die Stufung primary → dim bleibt. */
-  --color-text-primary: #f2f2f2;
-  --color-text-secondary: #c9c9c9;
-  --color-text-muted: #b3b3b3; /* vorher #a3a3a3 */
-  --color-text-dim: #a3a3a3;   /* vorher #8a8a8a (4.38 auf surface, 3.29 auf hover) */
+  --color-text-primary: #faf9f5;   /* 14.39 on page */
+  --color-text-secondary: #c2c0b6; /*  8.31 on page */
+  --color-text-muted: #c2c0b6;     /* same step as secondary (the warm palette has three text tones) */
+  --color-text-dim: #9c9a92;       /*  5.38 on page, 4.69 on card (lowest) */
   --color-text-body: var(--color-text-primary);
   --color-text: var(--color-text-primary); /* alias used by a few components */
 
-  /* ---- Borders (neutral, Basisfarbe #a8a8a8) ---- */
-  --color-border-subtle: rgba(168, 168, 168, 0.05);
-  --color-border: rgba(168, 168, 168, 0.1);
-  --color-border-strong: rgba(168, 168, 168, 0.16);
-  --color-border-accent: rgba(235, 232, 222, 0.3);
+  /* ---- Borders: one warm base (#dedcd1) at low alpha; 0.15 is the default line ---- */
+  --color-border-subtle: rgba(222, 220, 209, 0.08);
+  --color-border: rgba(222, 220, 209, 0.15);
+  --color-border-strong: rgba(222, 220, 209, 0.22);
+  --color-border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent);
 
-  /* ---- Accent — achromatisch (System A): trägt über Helligkeit + Fläche ---- */
-  --color-accent: #ebe8de;
-  --color-accent-light: #f9f7ef;
-  --color-accent-deep: #c1beb2;
-  --color-accent-subtle: rgba(235, 232, 222, 0.1);
-  --color-on-accent: #151411; /* Text auf Akzent-Fläche — 15.0:1 */
+  /* ---- Accent — clay. Brand colour for primary actions, focus, selection.
+     #d97757 lifted to #db7e5e (same hue/saturation, L 59.6 → 61.4 %) so it
+     stays AA as TEXT on the card tone too (4.24 → 4.51). ---- */
+  --color-accent: #db7e5e;
+  --color-accent-light: #e28b6d;
+  --color-accent-deep: #c6613f;
+  --color-accent-subtle: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  --color-on-accent: #141413; /* ink on clay — white would be 3.1:1 */
   --color-on-status: #161616; /* Text auf voller Status-Fläche (Gefahr-Knopf) — ≥7:1 auf jedem Status-Ton; Hell auf dem gelifteten Rot wäre 2.1:1 */
 
   /* ---- Status — die EINZIGEN bunten Tokens ----
      Gleicher Farbton wie vorher, nur in OKLCH aufgehellt (Chroma bleibt):
      ≥4.5:1 als Text auf allen fünf Flächen UND auf der eigenen 12-%-Tönung
      über surface/elevated (Chips). Vorher 3.1–4.5 (UI-Probe). */
-  --color-status-online: #68bc76;  /* vorher #55a964 */
-  --color-status-warning: #cca463; /* vorher #a67f3e */
-  --color-status-error: #ff867a;   /* vorher #fa4942 */
-  --color-status-info: #75aeea;    /* vorher #5890ca */
-  --color-status-offline: #3a3a3a;
+  --color-status-online: #66bd31;  /* success #65bb30, +0.3 % L for AA on its chip tint */
+  --color-status-warning: #cca463; /* warm ochre (no warning tone in the reference palette) */
+  --color-status-error: #fe8484;   /* danger #fe8181, +0.4 % L for AA on its chip tint */
+  --color-status-info: #77ade3;    /* info #74abe2, +0.6 % L for AA on its chip tint */
+  --color-status-offline: #4a4944;
   --color-online: var(--color-status-online);
   --color-warning: var(--color-status-warning);
   --color-error: var(--color-status-error);
@@ -323,7 +328,7 @@
      overlay = die „Tinte" für halbtransparente Schleier/Haarlinien (dunkel:
      Weiss, hell: Tinte) → alpha(C.overlay, 0.06). scrim = Abdunklung hinter
      Dialogen → alpha(C.scrim, 0.6). */
-  --color-overlay: #ffffff;
+  --color-overlay: #faf9f5;
   --color-scrim: #000000;
   --color-shadow: #000000; /* Schattenfarbe — hell deutlich weicher */
   --color-graph-edge: rgba(255, 255, 255, 0.18);
@@ -349,16 +354,16 @@
 
   /* ---- P2 „SIGNAL" Shell-Set — Aliase auf dieselben System-A-Werte ---- */
   --color-p2-bg: var(--color-bg-deep);
-  --color-p2-pan: var(--color-bg-surface);
+  --color-p2-pan: var(--color-bg-base); /* shell: sidebar, chat drawer, tab bar */
   --color-p2-pan2: var(--color-bg-elevated);
   --color-p2-inset: var(--color-bg-base);
   --color-p2-line: var(--color-border-strong);
-  --color-p2-line2: rgba(168, 168, 168, 0.08);
+  --color-p2-line2: rgba(222, 220, 209, 0.1);
   --color-p2-txt: var(--color-text-primary);
   --color-p2-dim: var(--color-text-muted);
   --color-p2-faint: var(--color-text-dim);
-  --color-p2-glass: rgba(38, 38, 38, 0.7);
-  --color-p2-glass-line: rgba(255, 255, 255, 0.1);
+  --color-p2-glass: color-mix(in srgb, var(--color-bg-surface) 70%, transparent);
+  --color-p2-glass-line: rgba(222, 220, 209, 0.12);
   --color-p2-amb: var(--color-accent);
   --color-p2-amb-d: var(--color-accent-deep);
   --color-p2-inv: var(--color-on-accent);
@@ -374,8 +379,8 @@
 
 /* ============================================================
    Light mode — OPTION, not default (ADR-087)
-   Dunkel bleibt Standard und Charakter. Hell = Papiergrund, weisse
-   Flächen, Tinte als der eine (achromatische) Akzent; Status-Töne
+   Dunkel bleibt Standard. Hell = warmer Papiergrund, weisse Karten,
+   Clay (abgedunkelt) als der eine Akzent; Status-Töne
    abgedunkelt, damit sie auf JEDER Fläche AA (≥4.5:1) schaffen
    (theme.contrast.test rechnet das aus diesen Werten nach).
    Nur Basis-Tokens stehen hier — Aliase (P2, Status-Kurznamen,
@@ -386,66 +391,66 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* ---- Backgrounds: Papier → Weiss (gehoben) → getönt (Hover) ---- */
-  --color-bg-deep: #f3f1eb;
-  --color-bg-base: #f7f5f0;
+  /* ---- Backgrounds: warm paper page, white cards, tinted state layers ---- */
+  --color-bg-deep: #faf9f5;
+  --color-bg-base: #f5f4ed;
   --color-bg-surface: #ffffff;
-  --color-bg-elevated: #ece9e1;
-  --color-bg-hover: #e3dfd5;
+  --color-bg-elevated: #f0eee6;
+  --color-bg-hover: #e8e6dc;
 
   /* ---- Text (min. Kontrast über alle 5 Flächen) ---- */
-  --color-text-primary: #1b1a17;   /* 13.08 */
-  --color-text-secondary: #4e4b44; /*  6.54 */
-  --color-text-muted: #5f5b53;     /*  5.08 */
+  --color-text-primary: #141413;   /* 17.50 on page */
+  --color-text-secondary: #3d3d3a; /* 10.34 on page */
+  --color-text-muted: #3d3d3a;
   /* text-dim: gedacht für Deko/inaktive Icons, wird im Code aber auch für
      kleine Meta-Texte genutzt (Zähler, Etiketten — axe-Befund). Hell daher
      als AA-Textton auf allen fünf Flächen inkl. Hover (min. 4.85; UI-Probe
      fand Zähler auf gehoverten Zeilen). */
-  --color-text-dim: #625e56;
+  /* #73726c would be 3.86 on hover — darkened in the same hue to clear 4.5 */
+  --color-text-dim: #686762;
 
   /* ---- Borders: Tinte statt Grau-Weiss ---- */
-  --color-border-subtle: rgba(27, 26, 23, 0.05);
-  --color-border: rgba(27, 26, 23, 0.1);
-  --color-border-strong: rgba(27, 26, 23, 0.16);
-  --color-border-accent: rgba(27, 26, 23, 0.3);
+  --color-border-subtle: rgba(31, 30, 29, 0.08);
+  --color-border: rgba(31, 30, 29, 0.15);
+  --color-border-strong: rgba(31, 30, 29, 0.22);
 
-  /* ---- Accent: Tinte (achromatisch), Text darauf weiss ---- */
-  --color-accent: #1b1a17;
-  --color-accent-light: #000000; /* Hover = noch dunkler */
-  --color-accent-deep: #4a473f;
-  --color-accent-subtle: rgba(27, 26, 23, 0.08);
+  /* ---- Accent: clay, darkened (#c6613f → #a44e31, same hue) so it is AA as
+     text on every light surface incl. hover; white on it 5.66 ---- */
+  --color-accent: #a44e31;
+  --color-accent-light: #8f4329; /* hover = darker */
+  --color-accent-deep: #c6613f;
   --color-on-accent: #ffffff;
   --color-on-status: #ffffff; /* Tinte auf dunklem Rot wäre 2.2:1 */
 
   /* ---- Status (min. Kontrast über alle 5 Flächen) ---- */
-  --color-status-online: #235d2e;  /* ≥4.5 auch auf eigener 12-%-Tönung */
-  --color-status-warning: #6f5119; /* ≥4.5 auch auf eigener 12-%-Tönung */
-  --color-status-error: #962c27;   /* ≥4.5 auch auf eigener 12-%-Tönung */
-  --color-status-info: #2a5a92;    /* 5.30 */
-  --color-status-offline: #c9c5bb;
+  --color-status-online: #2a6911;  /* success #2f7613, darkened for AA on its chip tint over hover */
+  --color-status-warning: #6f5119;
+  --color-status-error: #a82f2f;   /* danger #b53333, darkened likewise */
+  --color-status-info: #185da1;    /* info #1b67b2, darkened likewise */
+  --color-status-offline: #d1cfc5;
   /* Text-Stufen: auch auf der 12-%-Status-Tönung (Chips) ≥4.5:1 */
   --color-status-warning-text: #6f5119;
-  --color-status-error-text: #962c27;
-  --color-status-online-text: #235d2e;
+  --color-status-error-text: #a82f2f;
+  --color-status-online-text: #2a6911;
 
   /* ---- Overlays ---- */
-  --color-overlay: #1b1a17;
-  --color-scrim: #1b1a17;
-  --color-shadow: rgba(27, 26, 23, 0.3);
-  --color-graph-edge: rgba(27, 26, 23, 0.18);
-  --color-graph-edge-hover: rgba(27, 26, 23, 0.55);
-  --color-graph-edge-filtered: rgba(27, 26, 23, 0.03);
-  --color-graph-edge-faded: rgba(27, 26, 23, 0.05);
+  --color-overlay: #141413;
+  --color-scrim: #141413;
+  --color-shadow: rgba(20, 20, 19, 0.3);
+  --color-graph-edge: rgba(20, 20, 19, 0.18);
+  --color-graph-edge-hover: rgba(20, 20, 19, 0.55);
+  --color-graph-edge-filtered: rgba(20, 20, 19, 0.03);
+  --color-graph-edge-faded: rgba(20, 20, 19, 0.05);
 
   --color-code-bg: var(--color-term);
   --color-code-dim: #8a8a8a;
-  --color-row-opaque: color-mix(in srgb, var(--color-bg-deep) 95%, #1b1a17);
+  --color-row-opaque: color-mix(in srgb, var(--color-bg-deep) 95%, #141413);
   --agent-lightness: 25%; /* ≥4.5:1 für alle Farbtöne auf allen hellen Flächen */
 
   /* ---- P2-Werte ohne Alias ---- */
-  --color-p2-line2: rgba(27, 26, 23, 0.07);
+  --color-p2-line2: rgba(31, 30, 29, 0.1);
   --color-p2-glass: rgba(255, 255, 255, 0.72);
-  --color-p2-glass-line: rgba(27, 26, 23, 0.1);
+  --color-p2-glass-line: rgba(31, 30, 29, 0.12);
 
   /* ---- Schatten: weich und warm statt tiefschwarz ---- */
   --shadow-card: 0 1px 2px rgba(27, 26, 23, 0.04), 0 8px 24px rgba(27, 26, 23, 0.06);
