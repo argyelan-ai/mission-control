@@ -225,6 +225,32 @@ async def delete_record_chat(
     return chat_record.chat_out(chat)
 
 
+async def _close_claude_chat(agent, chat) -> None:
+    from app.services import claude_chat_runner
+
+    await claude_chat_runner.close_chat(agent.slug, str(chat.id))
+
+
+async def _stop_omp_chat(agent, chat) -> None:
+    from app.services import acp_chat_transport
+
+    transport = acp_chat_transport.DockerCtlTransport(agent.slug, chat_id=str(chat.id))
+    await transport.queue_clear()
+    await transport.cancel()
+
+
+def _chat_stoppers() -> dict:
+    """Per chat harness: (can this agent run such a chat?, how to stop it).
+    The same per-harness rule ``acp_chat_chats`` routes a message by — a
+    lookup, not a harness-name comparison (PRINCIPLES §3.4)."""
+    from app.services import acp_chat_chats
+
+    return {
+        "claude": (acp_chat_chats.claude_chats_supported, _close_claude_chat),
+        "omp": (acp_chat_chats.further_chats_supported, _stop_omp_chat),
+    }
+
+
 async def _stop_chat_process(session: AsyncSession, chat) -> None:
     """A deleted chat must not keep working where nobody can see it: a
     Claude chat's window closes (its turn ends and it frees its slot of
@@ -233,22 +259,15 @@ async def _stop_chat_process(session: AsyncSession, chat) -> None:
     a restore resumes the chat. Best effort: a container that cannot be
     reached runs nothing, so the delete goes through either way."""
     from app.models.agent import Agent
-    from app.services import acp_chat_chats
 
-    agent = await session.get(Agent, chat.legacy_agent_id) if chat.legacy_agent_id else None
-    if agent is None or not getattr(agent, "slug", None):
+    supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
+    if stop is None or not chat.legacy_agent_id:
+        return
+    agent = await session.get(Agent, chat.legacy_agent_id)
+    if agent is None or not getattr(agent, "slug", None) or not supported(agent):
         return
     try:
-        if chat.harness == "claude" and acp_chat_chats.claude_chats_supported(agent):
-            from app.services import claude_chat_runner
-
-            await claude_chat_runner.close_chat(agent.slug, str(chat.id))
-        elif chat.harness == "omp" and acp_chat_chats.further_chats_supported(agent):
-            from app.services import acp_chat_transport
-
-            transport = acp_chat_transport.DockerCtlTransport(agent.slug, chat_id=str(chat.id))
-            await transport.queue_clear()
-            await transport.cancel()
+        await stop(agent, chat)
     except Exception:  # noqa: BLE001 — never blocks the delete (see above)
         logger.warning("chat record: could not stop chat %s before its delete", chat.id, exc_info=True)
 
