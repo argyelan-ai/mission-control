@@ -279,7 +279,9 @@ def test_host_launcher_loads_the_config_dir_skills():
     (None, ["alpha-skill"], None),              # omp keeps skills: no warning
     (["plug@src"], ["alpha-skill"], "CLI-Plugins"),
 ])
-async def test_switch_to_omp_warns_only_about_plugins(async_session, plugins, skills, expect):
+async def test_switch_to_omp_warns_only_about_plugins(
+    async_session, fake_redis, plugins, skills, expect,
+):
     from app.services.agent_runtime_switch import switch_agent_runtime
     from tests.test_agent_harness_switch import _mk_agent, _mk_runtime, _side_effect_patches
 
@@ -291,8 +293,13 @@ async def test_switch_to_omp_warns_only_about_plugins(async_session, plugins, sk
     await async_session.commit()
     await async_session.refresh(agent)
 
+    async def _get_fake():
+        return fake_redis
+
     p = _side_effect_patches()
-    with p[0], p[1], p[2], p[3]:
+    with p[0], p[1], p[2], p[3], \
+         patch("app.services.agent_runtime_switch.get_redis", _get_fake), \
+         patch("app.services.sse.get_redis", _get_fake):
         result = await switch_agent_runtime(async_session, agent, rt.id, new_harness="omp")
 
     warnings = [w for w in result.to_dict()["warnings"] if "ADR-084" in w]
