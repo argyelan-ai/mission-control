@@ -63,10 +63,10 @@ CANONICAL_VERBS: dict[str, str] = {
     "review": "Hand a task to review (status -> review).",
     "approve": "Approve a review: `mc approve <task-id>` — name the author's card.",
     "reject": "Request changes: `mc reject <task-id> --feedback \"...\"` — name the author's card.",
-    "review-note": "File a LATE review verdict on an already-closed card (comment + review_decision, no status change).",
-    "finish": "Post the mandatory reflection + set status — the canonical close verb; `--needs-decision \"<question>\"` closes a card whose work is done but that still waits on a human decision.",
+    "review-note": "File a LATE review verdict on a closed card (comment + review_decision, no status change).",
+    "finish": "Post the reflection + set status — the canonical close verb; `--needs-decision \"<question>\"` closes a done card that still waits on a human decision.",
     "blocked": "Block a task with a question/description for the operator.",
-    "park": "Lead: put a worker's sub-task back to inbox with a handoff note — reordering is not a blocker (no approval).",
+    "park": "Lead: put a worker's sub-task back to inbox with a handoff note — not a blocker, no approval.",
     "hold": "Lead: pause a not-yet-dispatched card so it isn't claimed (--reason required).",
     "release": "Lead: undo a `mc hold`, re-opening the card for claim.",
     "reassign": "Lead: hand a card to another agent (--to name-or-uuid), no attempt-id needed.",
@@ -98,14 +98,14 @@ CANONICAL_VERBS: dict[str, str] = {
     "remember": "Save something to the Vault (shortcut for vault-write).",
     "file-answer": "Save a research result as a Vault note.",
     "docs": "Read a local reference doc — no network call, works offline.",
-    "box": "Box facts, read-only: `mc box status [slug]` — verdict, engine, running requests, switch lock.",
+    "box": "Box facts, read-only: `mc box status [slug]` — verdict, engine, requests, switch lock.",
     "who": "Who is reachable across harnesses (alive / listening).",
     "send": "Message one session: `mc send <address> \"…\"` — info, never a permission.",
     "projects": "The board's projects — not folders on disk.",
     "project": "One project: phases + briefing (`<id-or-name>`).",
     "agents": "The board's agents + who is reachable.",
     "ext": "Request a skill from the operator: search/request/status.",
-    "search": "Web search (title, url, snippet) — cite the urls.",
+    "search": "Web search (title, url, snippet); cite urls.",
 }
 
 
@@ -348,9 +348,7 @@ DOC_TOPICS: dict[str, DocTopicSpec] = {
     "tasks": DocTopicSpec(
         title="Task Lifecycle & Verb Reference",
         audience="all",
-        # 7000 -> 7100 (2026-11-28): one more verb line (`mc search`, web
-        # search) — the doc was at ~6990 bytes, no line fits under 7000.
-        max_bytes=7100,
+        max_bytes=7000,
         when_to_read="When unsure which CLI verb applies, or for the close/reflection protocol.",
     ),
     "groupchat": DocTopicSpec(
