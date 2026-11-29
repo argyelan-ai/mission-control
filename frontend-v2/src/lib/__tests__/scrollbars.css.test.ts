@@ -43,12 +43,12 @@ describe("app-wide scrollbars", () => {
     expect(thumb).toMatch(/background-clip:\s*content-box/);
   });
 
-  it("shows the thumb only on hover or keyboard focus, in colour tokens", () => {
-    const shown = rule(fine, '[data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,');
-    expect(shown).toMatch(/background-color:\s*var\(--color-border-strong\)/);
-    const head = fine.slice(fine.indexOf('[data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,'), fine.indexOf("{", fine.indexOf('[data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,')));
-    for (const sel of [":hover::", " :hover::", ":focus-visible::", " :focus-visible::", " :has(:focus-visible)::"]) expect(head).toContain(sel);
-    expect(fine).toMatch(/::-webkit-scrollbar-thumb:hover,\s*\[data-scrollbars="classic"\] ::-webkit-scrollbar-thumb:active\s*\{\s*background-color:\s*var\(--color-text-dim\)/);
+  it("WebKit/Blink: the thumb shows while scrolling (attribute), never via :hover/:focus of the scroller", () => {
+    expect(fine).toMatch(/\[data-scrollbars="classic"\]\[data-scrolling\]::-webkit-scrollbar-thumb,\s*\[data-scrollbars="classic"\] \[data-scrolling\]::-webkit-scrollbar-thumb\s*\{\s*background-color:\s*var\(--color-border-strong\)/);
+    expect(fine).toMatch(/\[data-scrollbars="classic"\] ::-webkit-scrollbar-thumb:hover,\s*\[data-scrollbars="classic"\] ::-webkit-scrollbar-thumb:active\s*\{\s*background-color:\s*var\(--color-text-dim\)/);
+    // Chromium leaves the thumb stale on a hover/focus change of the scroller.
+    const webkit = fine.replace(firefox, "");
+    expect(webkit).not.toMatch(/:(?:hover|focus-visible|focus-within|has\([^)]*\))::-webkit-scrollbar-thumb/);
   });
 
   it("Firefox: thin + transparent at rest, token on hover — at zero specificity", () => {
@@ -59,7 +59,7 @@ describe("app-wide scrollbars", () => {
   // macOS overlay bars (0 px) must stay native: every WebKit rule sits under
   // the classic gate that lib/scrollbarScript.ts sets before the first paint.
   it("styles WebKit bars only on classic-scrollbar systems (overlay bars stay native)", () => {
-    const outsideFirefox = fine.replace(firefox, "");
+    const outsideFirefox = fine.replace(firefox, "").replace(/\/\*[\s\S]*?\*\//g, "");
     const selectors = outsideFirefox.split("}").map((r) => r.split("{")[0]).filter((sel) => sel.includes("::-webkit-scrollbar") && !sel.trim().startsWith("@supports"));
     expect(selectors.length).toBeGreaterThan(0);
     for (const group of selectors) {

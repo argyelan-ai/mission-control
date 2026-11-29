@@ -999,9 +999,10 @@ body {
 .snap-card { scroll-snap-align: start; }
 
 /* Scrollbars — thin and quiet, app-wide (operator request 29.11.2026: the
-   default bars were "far too thick and loud"). Invisible until the area
-   under the pointer is hovered or holds keyboard focus, then a 6 px rounded
-   thumb in `border-strong` (`text-dim` while grabbed), never a track.
+   default bars were "far too thick and loud"). Invisible at rest; a 6 px
+   rounded thumb in `border-strong` (`text-dim` while grabbed) shows while
+   the area scrolls and under the pointer (Chrome/Safari), or
+   while the area is hovered or keyboard-focused (Firefox). Never a track.
    Wheel, touch and keyboard scrolling are untouched — only the paint changes.
 
    - Mouse/trackpad only: touch devices keep their native overlay bars.
@@ -1034,11 +1035,14 @@ body {
     border-radius: var(--radius-full);
     background-clip: content-box;
   }
-  [data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,
-  [data-scrollbars="classic"] :hover::-webkit-scrollbar-thumb,
-  [data-scrollbars="classic"]:focus-visible::-webkit-scrollbar-thumb,
-  [data-scrollbars="classic"] :focus-visible::-webkit-scrollbar-thumb,
-  [data-scrollbars="classic"] :has(:focus-visible)::-webkit-scrollbar-thumb { background-color: var(--color-border-strong); }
+  /* Not `:hover` / `:focus-visible` here: Chromium does not repaint a custom
+     thumb when only the scroller's hover or focus changes — the thumb stayed
+     hidden on hover-in and stuck visible after hover-out (measured in
+     Chromium). An attribute change does repaint, so the thumb shows while
+     the area scrolls (wheel, touchpad, keyboard) and fades 900 ms after. */
+  [data-scrollbars="classic"][data-scrolling]::-webkit-scrollbar-thumb,
+  [data-scrollbars="classic"] [data-scrolling]::-webkit-scrollbar-thumb { background-color: var(--color-border-strong); }
+  /* The pointer on the thumb itself (Chromium tracks scrollbar parts natively). */
   [data-scrollbars="classic"] ::-webkit-scrollbar-thumb:hover,
   [data-scrollbars="classic"] ::-webkit-scrollbar-thumb:active { background-color: var(--color-text-dim); }
 
