@@ -2665,9 +2665,25 @@
       }
     },
     "/api/v1/chat-record/chats/{chat_id}": {
+      "delete": {
+        "operationId": "delete_record_chat_api_v1_chat_record_chats__chat_id__delete",
+        "summary": "Delete Record Chat",
+        "tags": [
+          "chat-record"
+        ]
+      },
       "patch": {
         "operationId": "update_record_chat_api_v1_chat_record_chats__chat_id__patch",
         "summary": "Update Record Chat",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/clear": {
+      "post": {
+        "operationId": "clear_record_chat_api_v1_chat_record_chats__chat_id__clear_post",
+        "summary": "Clear Record Chat",
         "tags": [
           "chat-record"
         ]
@@ -2686,6 +2702,15 @@
       "put": {
         "operationId": "pin_record_chat_session_api_v1_chat_record_chats__chat_id__native_session_put",
         "summary": "Pin Record Chat Session",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/restore": {
+      "post": {
+        "operationId": "restore_record_chat_api_v1_chat_record_chats__chat_id__restore_post",
+        "summary": "Restore Record Chat",
         "tags": [
           "chat-record"
         ]
@@ -2722,6 +2747,15 @@
       "get": {
         "operationId": "get_record_chat_switch_api_v1_chat_record_chats__chat_id__switch__event_id__get",
         "summary": "Get Record Chat Switch",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
+    "/api/v1/chat-record/chats/{chat_id}/unclear": {
+      "post": {
+        "operationId": "unclear_record_chat_api_v1_chat_record_chats__chat_id__unclear_post",
+        "summary": "Unclear Record Chat",
         "tags": [
           "chat-record"
         ]

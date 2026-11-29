@@ -57,6 +57,9 @@ SKIPPED_FAILED_UNCHANGED = -3
 #: omp: omp's own file of a session the bridge also writes — the bridge's
 #: file is the one in the record (independent entry ids, never both).
 SKIPPED_SHADOW = -4
+#: The session belongs to a chat deleted in the chat list: never written,
+#: and never handed to the default chat instead (no resurrection).
+SKIPPED_DELETED = -5
 
 
 @dataclass
@@ -69,6 +72,7 @@ class ImportStats:
     files_skipped_gate: int = 0
     files_empty: int = 0
     files_failed_unchanged: int = 0
+    files_skipped_deleted: int = 0
     events: int = 0
     bytes_read: int = 0
     seconds: float = 0.0
@@ -182,6 +186,7 @@ async def _further_claude_files(db: AsyncSession, agent: Any, adapter: Any) -> l
                 Chat.legacy_agent_id == agent.id,
                 Chat.agent_default.is_(False),
                 Chat.native_session_id.isnot(None),
+                Chat.deleted_at.is_(None),
             )
         )
     ).all()
@@ -217,9 +222,13 @@ def _omp_moves_to_bridge(adapter: Any, recorded: str | None, path: Path) -> bool
     return omp_chat.is_bridge_file(path) and not omp_chat.is_bridge_file(Path(recorded))
 
 
-async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Path):
+async def _chat_for_file(db: AsyncSession, agent: Any, adapter: Any, path: Path):
     native = adapter.session_id_for(path) if hasattr(adapter, "session_id_for") else path.stem
-    chat = await chat_record.chat_for_native(db, agent, native)
+    return native, await chat_record.chat_for_native(db, agent, native)
+
+
+async def _session_row_for(db: AsyncSession, agent: Any, adapter: Any, path: Path, *, resolved=None):
+    native, chat = resolved or await _chat_for_file(db, agent, adapter, path)
     try:
         cwd = adapter.session_cwd(path) if hasattr(adapter, "session_cwd") else None
     except Exception:
@@ -251,7 +260,12 @@ async def import_session_file(
         size = path.stat().st_size
     except OSError:
         return 0
-    chat, row = await _session_row_for(db, agent, adapter, path)
+    resolved = await _chat_for_file(db, agent, adapter, path)
+    if resolved[1].deleted_at is not None:
+        # Deleted in the list (also after the purge — its tombstone keeps
+        # the route): no session row, no events, no fallback to the default.
+        return SKIPPED_DELETED
+    chat, row = await _session_row_for(db, agent, adapter, path, resolved=resolved)
     if not chat.agent_default:
         # A pinned chat (S2): collect every row / event of its native
         # session a writer racing the pin left in another chat. Before the
@@ -311,7 +325,10 @@ async def mark_failed(db: AsyncSession, agent: Any, adapter: Any, path: Path, ex
     Never raises."""
     try:
         size = path.stat().st_size
-        _chat, row = await _session_row_for(db, agent, adapter, path)
+        resolved = await _chat_for_file(db, agent, adapter, path)
+        if resolved[1].deleted_at is not None:
+            return
+        _chat, row = await _session_row_for(db, agent, adapter, path, resolved=resolved)
         row.last_error = type(exc).__name__[:200]
         row.failed_bytes = size
         row.last_error_at = utcnow()
@@ -358,6 +375,8 @@ async def import_agent(
             stats.files_failed_unchanged += 1
         elif written == SKIPPED_SHADOW:
             pass
+        elif written == SKIPPED_DELETED:
+            stats.files_skipped_deleted += 1
         elif written == SKIPPED_GATE:
             stats.files_skipped_gate += 1
         elif written == SKIPPED_UNCHANGED:
@@ -416,6 +435,21 @@ class ChatRecordSync:
                 await chat_switch.sweep_orphans(db)
         except Exception:  # noqa: BLE001 — the switch upkeep never stops the import
             logger.warning("chat record sweep: switch upkeep failed", exc_info=True)
+        try:
+            # Chats deleted in the list more than PURGE_AFTER_DAYS ago lose
+            # their record (the tombstone row stays, see purge_chat).
+            async with database.async_session_maker() as db:
+                purged = await chat_record.purge_expired(db)
+            if purged:
+                logger.info("chat record sweep: purged %d deleted chat(s)", purged)
+            # Cleared chats lose the events before their clear point after
+            # the same window (the chat itself stays).
+            async with database.async_session_maker() as db:
+                dropped = await chat_record.purge_cleared(db)
+            if dropped:
+                logger.info("chat record sweep: purged %d event(s) of cleared chats", dropped)
+        except Exception:  # noqa: BLE001 — the purge never stops the import
+            logger.warning("chat record sweep: purge failed", exc_info=True)
         if stats.errors:
             logger.warning("chat record sweep: %d file(s) failed: %s", len(stats.errors), stats.errors[:5])
         self.last = stats

@@ -41,7 +41,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.chat_record import Chat, ChatEvent
-from app.services.chat_record import _visible
+from app.services.chat_record import _visible, after_clear
 
 #: Roles whose message text is searched.
 SEARCH_ROLES = ("user", "assistant")
@@ -185,6 +185,8 @@ async def _candidates(session: AsyncSession, user: Any, terms: list[str], dialec
         .join(Chat, Chat.id == ChatEvent.chat_id)
         .where(
             Chat.archived_at.is_(None),
+            # a cleared chat's history before its clear point is gone for the product
+            after_clear(),
             ChatEvent.kind == "message",
             ChatEvent.role.in_(SEARCH_ROLES),
             # subagent prompts/answers are not the operator's conversation

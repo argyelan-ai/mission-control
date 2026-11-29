@@ -63,7 +63,7 @@ from app.services.reference_ingest import (
     store_reference,
 )
 from app.models.activity import ActivityEvent
-from app.services import acp_chat_chats, chat_actions, chat_media, chat_run_context, chat_task_steps, commit_llm
+from app.services import acp_chat_chats, chat_actions, chat_record, chat_media, chat_run_context, chat_task_steps, commit_llm
 from app.services.activity import emit_event
 from app.services.chat_changes import aggregate_changes
 from app.services.chat_diff import capture_texts
@@ -304,6 +304,9 @@ async def get_chat_history(
         observed_windows=observed_windows,
         media=chat_media.context_for(agent, path),
     )
+    # The operator cleared the agent's main chat ("Verlauf leeren"): the
+    # view starts after the clear point; the transcript file is untouched.
+    history = chat_record.cleared_history_page(history, await chat_record.main_clear_point(session, agent.id))
     history["session"]["aliveness"] = await resolve_aliveness(agent, path, adapter)
     # While the agent works a task, the panel shows THAT task's list: an ACP
     # task run writes its plan into its own session file, not into the chat

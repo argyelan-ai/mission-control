@@ -2,7 +2,7 @@
 
 Reads: signed-in users (role viewer or higher). Writes (S2 — a further chat
 on an agent's harness, rename/archive, pin the native session, the resume
-plan): admins, the same role the agent chat's input routes need. The
+plan, delete / restore, clear / unclear): admins, the same role the agent chat's input routes need. The
 harness side (omp bridge after ACP ``session/new``, the Claude start
 script) holds an agent token, not a user JWT: ``/agent/me/chats/…`` are the
 pin and resume twins for it, scope ``chat:write`` for the pin, and only the
@@ -16,8 +16,10 @@ for the product until the flag is on. The two lists (``GET /chats``,
 """
 from __future__ import annotations
 
+import logging
 import re
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +30,7 @@ from app.database import get_session
 from app.scopes import Scope, require_scope
 from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/chat-record", tags=["chat-record"])
 
 #: An event kind as the record stores it (``chat_events.kind``, 40 chars).
@@ -192,6 +195,167 @@ async def update_record_chat(
     return chat_record.chat_out(chat)
 
 
+@router.delete("/chats/{chat_id}")
+async def delete_record_chat(
+    chat_id: uuid.UUID,
+    purge: bool = Query(False),
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Deletes a chat from the chat list: soft delete (hidden from list,
+    search and history; ``POST …/restore`` undoes it until the purge, 30
+    days later). ``purge=true`` on a chat already deleted removes its record
+    at once (not offered in the UI); on a chat not deleted it is 409
+    ``not_deleted``. The agent's default chat: 409 ``default_chat``. The
+    harness's own transcript files are never touched."""
+    _require_enabled()
+    chat = await chat_record.get_chat(session, current_user, chat_id, include_deleted=True)
+    if chat is None or chat.purged_at is not None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    try:
+        if purge:
+            await chat_record.purge_chat(session, chat)
+            await session.commit()
+            return {"id": str(chat_id), "purged": True}
+        if chat.deleted_at is None and not chat.agent_default:
+            await _stop_chat_process(session, chat)
+        await chat_record.delete_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return chat_record.chat_out(chat)
+
+
+async def _close_claude_chat(agent, chat) -> None:
+    from app.services import claude_chat_runner
+
+    await claude_chat_runner.close_chat(agent.slug, str(chat.id))
+
+
+async def _stop_omp_chat(agent, chat) -> None:
+    from app.services import acp_chat_transport
+
+    transport = acp_chat_transport.DockerCtlTransport(agent.slug, chat_id=str(chat.id))
+    await transport.queue_clear()
+    await transport.cancel()
+
+
+def _chat_stoppers() -> dict:
+    """Per chat harness: (can this agent run such a chat?, how to stop it).
+    The same per-harness rule ``acp_chat_chats`` routes a message by — a
+    lookup, not a harness-name comparison (PRINCIPLES §3.4)."""
+    from app.services import acp_chat_chats
+
+    return {
+        "claude": (acp_chat_chats.claude_chats_supported, _close_claude_chat),
+        "omp": (acp_chat_chats.further_chats_supported, _stop_omp_chat),
+    }
+
+
+async def _stop_chat_process(session: AsyncSession, chat) -> None:
+    """A deleted chat must not keep working where nobody can see it: a
+    Claude chat's window closes (its turn ends and it frees its slot of
+    ``MAX_WORKING_CHATS``), an omp chat's queue is cleared and its running
+    prompt cancelled on the agent's chat daemon. The session files stay, so
+    a restore resumes the chat. Best effort: a container that cannot be
+    reached runs nothing, so the delete goes through either way."""
+    from app.models.agent import Agent
+
+    supported, stop = _chat_stoppers().get(chat.harness or "", (None, None))
+    if stop is None or not chat.legacy_agent_id:
+        return
+    agent = await session.get(Agent, chat.legacy_agent_id)
+    if agent is None or not getattr(agent, "slug", None) or not supported(agent):
+        return
+    try:
+        await stop(agent, chat)
+    except Exception:  # noqa: BLE001 — never blocks the delete (see above)
+        logger.warning("chat record: could not stop chat %s before its delete", chat.id, exc_info=True)
+
+
+@router.post("/chats/{chat_id}/restore")
+async def restore_record_chat(
+    chat_id: uuid.UUID,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Undo of a delete, until the purge. 409 ``not_deleted`` on a chat that
+    is not deleted, 410 ``purged`` once its record is gone."""
+    _require_enabled()
+    chat = await chat_record.get_chat(session, current_user, chat_id, include_deleted=True)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    try:
+        await chat_record.restore_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return chat_record.chat_out(chat)
+
+
+class UnclearBody(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    #: The clear point before this clear (the clear's ``previousClearedAt``);
+    #: ``None`` = the chat was never cleared before.
+    previous_cleared_at: datetime | None = Field(default=None, alias="previousClearedAt")
+    #: The clear point this undo belongs to (the clear's own ``clearedAt``).
+    #: When a later clear has replaced it: 409 ``superseded``, nothing changes.
+    #: Optional for older clients (then the undo applies to whatever is current).
+    cleared_at: datetime | None = Field(default=None, alias="clearedAt")
+
+
+@router.post("/chats/{chat_id}/clear")
+async def clear_record_chat(
+    chat_id: uuid.UUID,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Clears a chat's history ("Verlauf leeren" — an agent's main chat
+    cannot be deleted): the chat stays in the list, list / history / search
+    show only what comes after now. ``POST …/unclear`` with the returned
+    ``previousClearedAt`` undoes it; the purge removes the hidden events 30
+    days later. Does not touch the agent: no transcript file, no memory, no
+    restart. A chat that is working right now: 409 ``busy``."""
+    _require_enabled()
+    chat = await _visible_chat(session, current_user, chat_id)
+    states = await chat_turn_state.turn_states(session, [chat])
+    if (states.get(chat.id) or {}).get("state") == chat_turn_state.TURN_BUSY:
+        raise HTTPException(status_code=409, detail={"reason": "busy"})
+    try:
+        previous = await chat_record.clear_chat(session, chat)
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return {**chat_record.chat_out(chat), "previousClearedAt": previous.isoformat() if previous else None}
+
+
+@router.post("/chats/{chat_id}/unclear")
+async def unclear_record_chat(
+    chat_id: uuid.UUID,
+    body: UnclearBody | None = None,
+    current_user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Undo of a clear: the clear point goes back to ``previousClearedAt``.
+    With ``clearedAt`` (the clear this undo belongs to) a clear that a later
+    one replaced is refused: 409 ``superseded``. 409 ``not_cleared``, 422
+    ``bad_previous``, 410 ``purged`` after the purge window."""
+    _require_enabled()
+    chat = await _visible_chat(session, current_user, chat_id)
+    try:
+        await chat_record.unclear_chat(
+            session,
+            chat,
+            body.previous_cleared_at if body else None,
+            expected=body.cleared_at if body else None,
+        )
+    except chat_record.ChatRecordError as exc:
+        _raise(exc)
+    await session.commit()
+    return chat_record.chat_out(chat)
+
+
 @router.put("/chats/{chat_id}/native-session")
 async def pin_record_chat_session(
     chat_id: uuid.UUID,
@@ -330,7 +494,7 @@ async def _own_chat(session: AsyncSession, agent, chat_id: uuid.UUID):
     from app.models.chat_record import Chat
 
     chat = await session.get(Chat, chat_id)
-    if chat is None or chat.legacy_agent_id != agent.id:
+    if chat is None or chat.legacy_agent_id != agent.id or chat.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Chat not found")
     return chat
 
