@@ -29,7 +29,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const isAdmin = vi.hoisted(() => ({ value: false }));
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => isAdmin.value }));
 
-import { SpeedLine } from "./SpeedLine";
 import { ChatHeaderSubline } from "./ChatHeaderSubline";
 import { TaskStepsAgentContext } from "@/hooks/useTaskStepDetail";
 
@@ -55,16 +54,6 @@ describe("record off (404) — today's UI exactly", () => {
     apiMock.history.mockReset();
   });
 
-  it("the speed line stays a plain line, no picker door", async () => {
-    mount(<SpeedLine runtimeId="rt-1" model="qwen38" streaming={false} />);
-    const line = await screen.findByTestId("speed-line");
-    await waitFor(() => expect(apiMock.listChats).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId("speed-line").tagName).toBe("DIV");
-    expect(line.getAttribute("aria-haspopup")).toBeNull();
-    expect(apiMock.history).not.toHaveBeenCalled();
-  });
-
   it("the header line says the state word", async () => {
     mount(<ChatHeaderSubline state={IDLE} aliveness="active" turnStartedAt={null} />);
     await waitFor(() => expect(apiMock.listChats).toHaveBeenCalled());
@@ -79,16 +68,6 @@ describe("record on", () => {
       events: [{ id: "e1", seq: 1, sessionId: "s", event: { kind: "switch", status: "pending", path: "model_only", ts: "2026-11-19T10:00:00Z" } }],
       hasMore: false,
     });
-  });
-
-  it("the main chat follows the agent: the speed line stays a plain line, even for an admin", async () => {
-    isAdmin.value = true;
-    mount(<SpeedLine runtimeId="rt-1" model="qwen38" streaming={false} />);
-    await waitFor(() => expect(apiMock.history).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId("speed-line").tagName).toBe("DIV");
-    expect(screen.queryByTestId("pair-picker")).toBeNull();
-    isAdmin.value = false;
   });
 
   it("an open model-only switch does not mask the state word", async () => {

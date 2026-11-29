@@ -74,7 +74,7 @@ import { SendCard } from "./SendCard";
 import { DirectorySheet } from "./DirectorySheet";
 import { reachableCount } from "@/lib/comms";
 import { ChatHeaderSubline, isTurnRunning } from "./ChatHeaderSubline";
-import { SpeedLine } from "./SpeedLine";
+import { chatModelId, useChatBox } from "./chatBox";
 import { DrawerButton } from "@/components/layout/ChatDrawer";
 import { setOpenChat } from "@/components/layout/useChatList";
 import { furtherChatLabel, newChatIdOf, sendToChat, useRecordChat } from "./useRecordChat";
@@ -810,6 +810,21 @@ export function ChatView({
       }),
     [stream.state, tasksApply, chatTasks.settled, chatTasks.error, liveTask, reviewRun],
   );
+  // The chat's pair, named once: the model in the composer chip (the box in
+  // its tooltip), the speed in the subline under the title. A further chat
+  // runs its own pair (its record row); the agent's chat follows the agent.
+  const recordRow = furtherChat && chatParam ? recordStream.recordChats.find((c) => c.id === chatParam) ?? null : null;
+  const pairRuntimeId = head || draft ? null : (recordRow?.runtimeId ?? agent?.runtime_id ?? null);
+  const turnRunning = isTurnRunning(statusState, stream.awaitingResponse);
+  const chatBox = useChatBox(pairRuntimeId, turnRunning);
+  const pairModel = chatModelId({
+    usageModel: stream.usage?.model,
+    capabilitiesModel: stream.capabilities?.model,
+    chatModel: furtherChat ? recordStream.chatModel ?? recordRow?.model : null,
+    agentModel: agent?.model,
+    runtimeModel: chatBox.runtimeModel,
+  });
+  const chatSpeed = chatBox.tps != null ? { tps: chatBox.tps, live: chatBox.live } : null;
   // The first moments of a chat: no state frame yet is "loading", not
   // "unknown" (round-4 t1 NICE-2) — for FIRST_STATE_GRACE_MS per agent.
   const [firstStateGraceOver, setFirstStateGraceOver] = useState(false);
@@ -1021,6 +1036,11 @@ export function ChatView({
          * Bilder 18.11.2026, auch auf main). */
         paneObservable={agent.agent_runtime === "cli-bridge" || headlessChat}
         capabilities={stream.capabilities}
+        boundModel={pairModel}
+        boxName={chatBox.box}
+        // A further chat's stream reports no model list: the chip names the
+        // model, it does not offer the Claude fallback list.
+        modelReadOnly={furtherChat}
         chipSlot={draft?.chip ?? null}
         // Model and effort belong to the agent's running session, not to a
         // chat that does not exist yet.
@@ -1606,6 +1626,7 @@ export function ChatView({
               aliveness={aliveness}
               turnStartedAt={turnStartedAt}
               sending={stream.awaitingResponse}
+              speed={chatSpeed}
             />
           )}
         </div>
@@ -2083,17 +2104,9 @@ export function ChatView({
                 {(voiceSlot) => renderComposer(voiceSlot)}
                 </VoiceLiveDock>
               ) : null}
-              {/* The speed line under the input (variant C, operator
-                  decision 2026-11-18): box · model · live tok/s. */}
-              {/* Not under a draft: box, model and tok/s belong to a chat
-                  that exists (K3). */}
-              {agent && !draft && (
-                <SpeedLine
-                  runtimeId={agent.runtime_id ?? null}
-                  model={stream.usage?.model ?? stream.capabilities?.model ?? agent.model ?? null}
-                  streaming={isTurnRunning(statusState, stream.awaitingResponse)}
-                />
-              )}
+              {/* No line under the input any more (operator 29.11.2026): the
+                  model is in the composer chip, the box in its tooltip, the
+                  speed in the subline under the title. */}
             </>
           )}
         </>

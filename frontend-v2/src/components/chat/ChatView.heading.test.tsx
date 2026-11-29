@@ -134,6 +134,7 @@ function mkRecord(overrides: Partial<RecordChatResult> = {}): RecordChatResult {
     disabled: false,
     missing: false,
     recordChats: CHATS,
+    chatModel: null,
     ...overrides,
   };
 }

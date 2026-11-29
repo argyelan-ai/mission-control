@@ -108,3 +108,32 @@ describe("ChatHeaderSubline", () => {
     expect(screen.queryByTestId("chat-header-subline")).toBeNull();
   });
 });
+
+describe("speed in the subline (the line under the composer is gone, operator 29.11.2026)", () => {
+  it("a running turn carries the box's speed after the state word", () => {
+    renderLine({ state: st("working"), aliveness: "active", speed: { tps: 75, live: true } });
+    const line = screen.getByTestId("chat-header-subline");
+    expect(line).toHaveTextContent("Working · 75 tok/s");
+    expect(screen.getByTestId("subline-tps")).toHaveAttribute("title", en.cockpit.speed.boxTps);
+  });
+
+  it("at rest the last measured speed stands after Ready, marked as last measured", () => {
+    renderLine({ state: st("idle"), aliveness: "idle", speed: { tps: 41, live: false } });
+    expect(screen.getByTestId("chat-header-subline")).toHaveTextContent("Ready · 41 tok/s");
+    expect(screen.getByTestId("subline-tps")).toHaveAttribute("title", en.cockpit.speed.lastTps);
+    // Both catalogs carry the words the number uses.
+    expect(de.cockpit.speed.tps).toBe("{tps} tok/s");
+    expect(de.cockpit.speed.lastTps).toBeTruthy();
+  });
+
+  it("no number while the agent waits for the operator", () => {
+    renderLine({ state: st("waiting_input"), aliveness: "active", speed: { tps: 41, live: false } });
+    expect(screen.queryByTestId("subline-tps")).toBeNull();
+  });
+
+  it("no speed known → no number and no separator (K3)", () => {
+    renderLine({ state: st("idle"), aliveness: "idle", speed: null });
+    expect(screen.getByTestId("chat-header-subline")).toHaveTextContent(/^Ready$/);
+    expect(screen.queryByTestId("subline-tps")).toBeNull();
+  });
+});

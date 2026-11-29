@@ -686,6 +686,28 @@ describe("Composer", () => {
       expect(screen.queryByRole("button", { name: /kimi-code/ })).not.toBeInTheDocument();
     });
 
+    it("a further chat without a session model names the chat's own model, never \"—\" (operator finding 29.11.2026)", () => {
+      // The record stream of a further chat carries no usage and no
+      // capabilities; the pair's model comes from MC (record row / agent).
+      render(
+        <Composer agentId="a1" usage={null} capabilities={null} boundModel="GLM-5.3-Flash-EXL3" boxName="Box A" modelReadOnly state={null} onSend={vi.fn()} onStop={vi.fn()} />
+      );
+      const chip = screen.getByTestId("model-chip-static");
+      expect(chip).toHaveTextContent(/^GLM-5.3-Flash-EXL3$/);
+      // The box lives in the tooltip — the line under the composer is gone.
+      expect(chip).toHaveAttribute("title", "GLM-5.3-Flash-EXL3 · Box A");
+      // No dropdown of Claude aliases in a chat that reports no model list:
+      // a pick would type "/model …" into the wrong harness.
+      expect(screen.queryByTestId("model-chip")).toBeNull();
+    });
+
+    it("the session's own model still wins over the bound one", () => {
+      render(
+        <Composer agentId="a1" usage={mkUsage({ model: "kimi-code/k3", effort: null })} capabilities={FOREIGN} boundModel="other" state={null} onSend={vi.fn()} onStop={vi.fn()} />
+      );
+      expect(screen.getByTestId("model-chip-static")).toHaveTextContent(/^k3$/);
+    });
+
     it("keeps a long model name on one line (truncated, full name in the tooltip)", () => {
       // P3 live finding at 390 px: next to context ring + mode chip the
       // model chip wrapped onto two lines.

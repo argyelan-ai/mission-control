@@ -5646,12 +5646,9 @@
       "waitingInput": "Waits for you"
     },
     "speed": {
-      "label": "Model and box",
       "tps": "{tps} tok/s",
       "boxTps": "Speed of the whole box, measured live",
-      "tpsNone": "– tok/s",
-      "lastTps": "Last speed this box measured",
-      "noTps": "This box has not measured a speed yet"
+      "lastTps": "Last speed this box measured"
     },
     "openLastChat": "Open your last chat",
     "switch": {

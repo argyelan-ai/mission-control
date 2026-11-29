@@ -28,7 +28,7 @@ import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anch
 import { harnessLabel } from "@/components/shared/HarnessIcon";
 import { formatShare } from "@/lib/usage";
 import { isStatusUnknown } from "./StatusLine";
-import { shortModelName } from "./SpeedLine";
+import { chatModelId, shortModelName } from "./chatBox";
 import { appendQuote } from "./chatQuote";
 import { type MentionToken, findMentionToken, insertMention } from "./composer/fileMention";
 import { useChatFileSearch } from "./composer/useChatFileSearch";
@@ -288,6 +288,16 @@ interface ComposerProps {
   /** No model chip and no effort chip — the "New chat" draft: there is no
    *  session yet whose model or effort they could show or set (K3). */
   noEffort?: boolean;
+  /** The model of the chat's pair as MC stores it (a further chat's record
+   *  row, else the agent's binding) — named when the running session itself
+   *  has not said which model it uses (`chatModelId`). */
+  boundModel?: string | null;
+  /** The box the model runs on ("Box A"), for the chip's tooltip. */
+  boxName?: string | null;
+  /** The chip only names the model, it offers no switch: a further chat's
+   *  stream carries no model list of its own, and the Claude fallback list
+   *  would type `/model …` into a session that does not know it. */
+  modelReadOnly?: boolean;
   /** Overrides the default placeholder — while a task runs in this agent's
    *  chat it says where a message goes ("to the chat, not the task", D12). */
   placeholder?: string;
@@ -328,7 +338,7 @@ const HIT_44 =
 const SLOT_HIT_44 =
   "contents [&>button]:relative [&>button]:before:absolute [&>button]:before:left-1/2 [&>button]:before:top-1/2 [&>button]:before:-translate-x-1/2 [&>button]:before:-translate-y-1/2 [&>button]:before:w-full [&>button]:before:h-full [&>button]:before:min-w-11 [&>button]:before:min-h-11 [&>button]:before:content-['']";
 
-export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, barBelow = false, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder }: ComposerProps) {
+export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, barBelow = false, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false }: ComposerProps) {
   const t = useTranslations("sessions");
   // One word per effort level, the same as the bench (round-2 Q2):
   // "High" / "Hoch" instead of the raw "high" the harness reports.
@@ -567,7 +577,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
   const orderedSlash = orderSlashCommands(resolveSlashCommands(capabilities?.slashCommands));
   // One flat list in display order, so keyboard index and rows always agree.
   const slashCommands = [...orderedSlash.mc, ...orderedSlash.other];
-  const modelOptions = resolveModelOptions(capabilities?.modelOptions);
+  const modelOptions = modelReadOnly ? [] : resolveModelOptions(capabilities?.modelOptions);
 
   // Palette is only ever "/<query>" with no space yet — once a space lands,
   // the user has moved on to arguments and the palette has no business
@@ -873,12 +883,16 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
    * jede frische Session "—", obwohl das Modell laengst feststand (Operator-
    * Befund 18.08.2026). Steht dort ein Kurz-Alias ("sonnet"), zeigen wir das
    * Label des passenden Dropdown-Eintrags ("Sonnet"); eine volle ID bleibt
-   * verbatim. */
-  const currentModel = usage?.model ?? capabilities?.model ?? null;
+   * verbatim. Dahinter das Paar, wie MC es kennt (`boundModel`): ein
+   * weiterer Chat hat keine Sitzungs-Fakten, der Chip sagte dort "—"
+   * (Operator-Befund 29.11.2026). */
+  const currentModel = chatModelId({ usageModel: usage?.model, capabilitiesModel: capabilities?.model, chatModel: boundModel });
   // Short and whole (user test 21.11.2026): no provider path, no build date.
   const modelLabel = currentModel
     ? shortModelName(modelOptions.find((m) => isSameModel(m.name, currentModel))?.label ?? currentModel) ?? currentModel
     : "—";
+  // Full id, and the box it runs on (the line that named the box is gone).
+  const modelTitle = [currentModel ?? modelLabel, boxName].filter(Boolean).join(" · ");
   // Backend-stamped, never a frontend model→window guess (see claudeCommands.ts).
   const win = usage?.contextWindow;
   const hasWin = typeof win === "number" && win > 0;
@@ -1197,7 +1211,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                  eines Dropdowns, das Kauderwelsch in die TUI tippen wuerde. */
               <span
                 data-testid="model-chip-static"
-                title={currentModel ?? modelLabel}
+                title={modelTitle}
                 className="inline-flex max-w-full items-center whitespace-nowrap font-mono text-xs font-medium px-2 py-1 rounded-lg"
                 style={{ color: C.textMuted, border: `1px solid ${C.border}` }}
               >
@@ -1213,7 +1227,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
               // it doesn't get the accent tint (which in this system means
               // "selected"). It lights up on hover and while open.
               data-testid="model-chip"
-              title={currentModel ?? modelLabel}
+              title={modelTitle}
               className={`${HIT_44} inline-flex max-w-full items-center gap-1 whitespace-nowrap font-mono text-xs font-medium px-2 py-1 rounded-lg cursor-pointer transition-colors`}
               style={{
                 backgroundColor: modelOpen ? C.bgHover : "transparent",
