@@ -10,8 +10,8 @@ export const LIGHT_QUERY = "(prefers-color-scheme: light)";
 
 /** Browser chrome colour (<meta name="theme-color">) = the page ground. */
 export const THEME_COLOR: Record<ResolvedTheme, string> = {
-  dark: "#1C1C1C", // --color-bg-deep (dark)
-  light: "#F3F1EB", // --color-bg-deep (light)
+  dark: "#262624", // --color-bg-deep (dark) — palette.warm.test keeps them equal
+  light: "#FAF9F5", // --color-bg-deep (light)
 };
 
 /**
