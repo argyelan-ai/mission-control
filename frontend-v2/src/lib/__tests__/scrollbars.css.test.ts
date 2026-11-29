@@ -1,0 +1,64 @@
+/**
+ * Thin, quiet scrollbars app-wide (globals.css). jsdom cannot paint a
+ * scrollbar, so this pins the rules themselves: mouse/trackpad only, a
+ * transparent thumb until hover/keyboard focus, 6 px rounded thumb in a
+ * colour token, no track — and no `scrollbar-color` where it would switch
+ * Chrome's `::-webkit-scrollbar` styling off.
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const css = readFileSync(resolve(__dirname, "../../styles/globals.css"), "utf8");
+
+/** The body of the first block that starts with `head` (balanced braces). */
+function block(src: string, head: string): string {
+  const at = src.indexOf(head);
+  if (at < 0) return "";
+  const open = src.indexOf("{", at);
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth === 0) return src.slice(open + 1, i);
+  }
+  return "";
+}
+
+const fine = block(css, "@media (hover: hover) and (pointer: fine) {\n  ::-webkit-scrollbar");
+const firefox = block(fine, "@supports not selector(::-webkit-scrollbar)");
+const rule = (src: string, selector: string) => block(src, selector).trim();
+
+describe("app-wide scrollbars", () => {
+  it("live in a mouse/trackpad-only block — touch keeps its native bars", () => {
+    expect(fine).not.toBe("");
+  });
+
+  it("WebKit/Blink: 10 px bar with a 2 px transparent border = 6 px rounded thumb, no track", () => {
+    expect(rule(fine, "::-webkit-scrollbar {")).toMatch(/width:\s*10px;\s*height:\s*10px;\s*background:\s*transparent/);
+    expect(rule(fine, "::-webkit-scrollbar-track,")).toMatch(/background:\s*transparent/);
+    const thumb = rule(fine, "::-webkit-scrollbar-thumb {");
+    expect(thumb).toMatch(/background-color:\s*transparent/);
+    expect(thumb).toMatch(/border:\s*2px solid transparent/);
+    expect(thumb).toMatch(/border-radius:\s*var\(--radius-full\)/);
+    expect(thumb).toMatch(/background-clip:\s*content-box/);
+  });
+
+  it("shows the thumb only on hover or keyboard focus, in colour tokens", () => {
+    expect(fine).toMatch(/:hover::-webkit-scrollbar-thumb,\s*:focus-visible::-webkit-scrollbar-thumb,\s*:has\(:focus-visible\)::-webkit-scrollbar-thumb\s*\{\s*background-color:\s*var\(--color-border-strong\)/);
+    expect(fine).toMatch(/::-webkit-scrollbar-thumb:hover,\s*::-webkit-scrollbar-thumb:active\s*\{\s*background-color:\s*var\(--color-text-dim\)/);
+  });
+
+  it("Firefox: thin + transparent at rest, token on hover — at zero specificity", () => {
+    expect(firefox).toMatch(/:where\(\*\)\s*\{\s*scrollbar-width:\s*thin;\s*scrollbar-color:\s*transparent transparent/);
+    expect(firefox).toMatch(/:where\(\*:hover, \*:focus-visible, \*:has\(:focus-visible\)\)\s*\{\s*scrollbar-color:\s*var\(--color-border-strong\) transparent/);
+  });
+
+  it("no literal colours in the scrollbar rules (design ratchet: tokens only)", () => {
+    expect(fine).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+  });
+
+  it("no scrollbar-color outside the Firefox branch — it would switch Chrome's ::-webkit-scrollbar styling off", () => {
+    const outside = css.replace(firefox, "");
+    expect(outside).not.toMatch(/scrollbar-color\s*:/);
+  });
+});

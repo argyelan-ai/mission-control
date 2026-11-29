@@ -998,23 +998,47 @@ body {
 .scroll-x-snap::-webkit-scrollbar { display: none; }
 .snap-card { scroll-snap-align: start; }
 
-/* Thin, palette-tinted scrollbar for long reading surfaces (chat timeline).
-   The default macOS/Windows bar is the one element on the page that belongs to
-   no design system; hiding it entirely would cost the position cue, so it is
-   themed instead of removed. */
-.scroll-quiet {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border-strong) transparent;
+/* Scrollbars — thin and quiet, app-wide (operator request 29.11.2026: the
+   default bars were "far too thick and loud"). Invisible until the area
+   under the pointer is hovered or holds keyboard focus, then a 6 px rounded
+   thumb in `border-strong` (`text-dim` while grabbed), never a track.
+   Wheel, touch and keyboard scrolling are untouched — only the paint changes.
+
+   - Mouse/trackpad only: touch devices keep their native overlay bars.
+   - Chrome/Edge/Safari: `::-webkit-scrollbar` (exact 6 px thumb = 10 px bar
+     minus a 2 px transparent border). The standard properties stay off for
+     them on purpose: since Chrome 121 a `scrollbar-width`/`scrollbar-color`
+     on an element (or an inherited `scrollbar-color`) switches the
+     `::-webkit-scrollbar` styling off.
+   - Firefox (no `::-webkit-scrollbar`): `scrollbar-width: thin` +
+     `scrollbar-color`. `:where()` keeps it at zero specificity, so
+     `.scrollbar-none`, `.tab-strip` and friends still hide their bars.
+   - `.scroll-quiet` (chat timeline, tool output) used to theme a few
+     surfaces; this default now covers every scroller, the class stays as a
+     harmless marker. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border: 2px solid transparent;
+    border-radius: var(--radius-full);
+    background-clip: content-box;
+  }
+  :hover::-webkit-scrollbar-thumb,
+  :focus-visible::-webkit-scrollbar-thumb,
+  :has(:focus-visible)::-webkit-scrollbar-thumb { background-color: var(--color-border-strong); }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active { background-color: var(--color-text-dim); }
+
+  @supports not selector(::-webkit-scrollbar) {
+    :where(*) { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    :where(*:hover, *:focus-visible, *:has(:focus-visible)) {
+      scrollbar-color: var(--color-border-strong) transparent;
+    }
+  }
 }
-.scroll-quiet::-webkit-scrollbar { width: 8px; height: 8px; }
-.scroll-quiet::-webkit-scrollbar-track { background: transparent; }
-.scroll-quiet::-webkit-scrollbar-thumb {
-  background: var(--color-border-strong);
-  border-radius: var(--radius-full);
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-.scroll-quiet::-webkit-scrollbar-thumb:hover { background: var(--color-text-dim); background-clip: content-box; }
 
 /* Reusable: hide scrollbar visually but keep scroll behaviour functional.
    Use for floating side panels where the scrollbar track breaks the
