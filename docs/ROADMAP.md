@@ -44,7 +44,7 @@ is built yet.
 | N1 chat history | Duration in the tool line, an "answer only" detail level, a "changed files" card under the answer, a helper line ("4 helpers, 3 working") | 1 | — | next |
 | N2 input | `@` files, quote an answer, long pasted text becomes a file | 1 | — | next |
 | N3 approvals | Three fixed buttons, typing an answer = no with a reason; four permission levels per chat | 1 | What each harness supports in levels | later |
-| N4 chat list | Chats instead of agents, state per row, search, pin | 1 | Picture round with the navigation | later |
+| N4 chat list | Chats instead of agents, state per row, search, pin; "+ New" always fresh, chat names, the agent's main chat pinned, the lead's earlier sessions read-only, notebook (ADR-106) | 1 | Picture round with the navigation | next |
 | N5 model switch with thread | The conversation moves along when model or harness changes | 3 | Spec and ADR; the stage 0 check of what survives today | later |
 | N6 dictation | Speech to text in the input, sent only on tap | 5 | Where recognition runs (local) | later |
 | N7 first start | Finds installed agents and projects | 3 | ADR-102 (this change) | later |
