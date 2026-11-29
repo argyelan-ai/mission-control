@@ -107,7 +107,7 @@ replaces the earlier idea of "only one lead chat active at a time".
   file with write access, that is a rule in its instruction card, not a lock;
   MC keeps a hash of its last write and shows "changed outside MC" when the
   file changed anyway. Nothing is saved automatically, no model call
-  writes or summarises it (origin rule R3 of ADR-089 stays).
+  writes or summarises it: text from files, the web or other agents never lands in it without the operator (in line with origin rule R3 of ADR-089).
 - A new chat with the agent loads it on start, the same way it loads the
   instruction card. A running chat keeps the notebook it started with.
 - The old `agents.memory_md` field is copied into the notebook once, unless it
@@ -133,7 +133,7 @@ replaces the earlier idea of "only one lead chat active at a time".
 
 - **B — fixed roles with their own memory** (a role page, the role saves a
   summary at the end of each chat) → rejected: a new word and page, and
-  automatic writes into memory that nobody reviews (R3).
+  automatic writes into memory that nobody reviews (against the spirit of R3).
 - **C — keep fixed agents** (one endless chat per agent) → rejected: the
   context fills up and topics mix, which is the problem the operator named.
 - **D — the vendor's remote control for the lead agent** → kept only as an
