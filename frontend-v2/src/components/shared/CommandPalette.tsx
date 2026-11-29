@@ -5,7 +5,7 @@ import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AudioLines, MessageSquare, MessageSquareText, Search, Settings, SquarePen, Users, type LucideIcon } from "lucide-react";
+import { Archive, AudioLines, MessageSquare, MessageSquareText, Search, Settings, SquarePen, Users, type LucideIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { NAV_TREE, type NavItem } from "@/lib/nav";
 import { useAppStore } from "@/lib/store";
@@ -14,7 +14,7 @@ import { chatRowTime, type ChatListEntry } from "@/lib/chatList";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useChatList } from "@/components/layout/useChatList";
 // One link for both "New chat" doors (list button + palette): the draft (P4).
-import { NEW_CHAT_HREF } from "@/components/layout/ChatList";
+import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/components/layout/ChatList";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
 import { useVoiceLiveCall } from "@/components/voice/live/VoiceLiveCall";
 import { C, alpha } from "@/lib/colors";
@@ -215,6 +215,16 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
         names: [tCockpit("newChat"), "new chat", "neuer chat"],
         icon: SquarePen,
         run: () => navigate(NEW_CHAT_HREF),
+      },
+      // The full list (head runs, groups, archives — not rows of the side
+      // list). Its quiet link left the desktop column on 29.11.2026; this is
+      // its door on the desktop now.
+      {
+        key: "all-chats",
+        label: tCockpit("allChats"),
+        names: [tCockpit("allChats"), "all chats", "alle chats", "archive", "archiv", "groups", "gruppen", "heads"],
+        icon: Archive,
+        run: () => navigate(ALL_CHATS_HREF),
       },
     ];
     return typing ? rankByName(list, query, (c) => c.names) : list;
