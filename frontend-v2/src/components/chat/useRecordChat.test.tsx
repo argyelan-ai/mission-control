@@ -209,6 +209,28 @@ describe("useRecordChat", () => {
     expect(result.current.state?.status).toBe("working");
   });
 
+  it("'Sent' ends on the server's own stamp moving on — a browser clock ahead of the server does not matter", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let turnState = "idle";
+    let turnStateAt = "2026-11-19T10:00:05Z";
+    answer(() => ({ ...page([msg("a", "user", "old")]), chat: { id: "chat-2", title: "x", harness: "omp", model: "m", turnState, turnStateAt } }));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.state?.status).toBe("idle"));
+    act(() => result.current.echoSent("hello", false));
+    // Busy, but the stamp has not moved since the send: not yet a sign.
+    turnState = "busy";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECORD_CHAT_FAST_POLL_MS + 10);
+    });
+    expect(result.current.awaitingResponse).toBe(true);
+    // The stamp moves on — still long before the browser's "now" (skew).
+    turnStateAt = "2026-11-19T10:00:09Z";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECORD_CHAT_FAST_POLL_MS + 10);
+    });
+    await waitFor(() => expect(result.current.awaitingResponse).toBe(false));
+  });
+
   it("after the first read the poll asks only a small page, merged by event id", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let events: ChatEvent[] = [msg("a", "user", "hi"), msg("b", "assistant", "hello")];

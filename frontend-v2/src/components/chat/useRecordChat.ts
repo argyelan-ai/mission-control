@@ -61,9 +61,6 @@ export const RECORD_CHAT_AWAIT_CEILING_MS = 120_000;
  *  read only matches an echo when it is not older than the send by more
  *  than this (clock skew between browser and backend). */
 const SEED_MATCH_SKEW_MS = 60_000;
-/** A busy turn's last sign of life may be stamped by the backend clock a
- *  little before the browser's send time and still be the turn it started. */
-const SEND_ALIVE_SKEW_MS = 2_000;
 /** Rows that show the agent took the turn — same set as the agent's own chat
  *  (useChatStream), minus `usage`, which can belong to the previous turn. */
 const TURN_SIGNS = new Set(["state", "tool", "thinking", "message", "preview", "tool_output"]);
@@ -206,8 +203,11 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   const [awaiting, setAwaiting] = useState(false);
   const [chatModel, setChatModel] = useState<string | null>(null);
   const [turnBusy, setTurnBusy] = useState(false);
-  // When the last send left (ms) — a busy turn read after it ends "Sent".
-  const lastSendRef = useRef(0);
+  // The turn's last sign of life as the record reported it (server clock).
+  // A send remembers the value it saw; a busy turn whose stamp moved on
+  // since then is alive after the send — no browser/server clock compare.
+  const turnAtRef = useRef<string | null>(null);
+  const turnAtAtSendRef = useRef<string | null | undefined>(undefined);
   // Bumped on every send: restarts the "Sent" ceiling.
   const [sendSeq, setSendSeq] = useState(0);
   const [recordChats, setRecordChats] = useState<RecordChat[]>([]);
@@ -219,6 +219,8 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   const prevChat = useRef<string | null>(chatId);
   if (prevChat.current !== chatId) {
     prevChat.current = chatId;
+    turnAtRef.current = null;
+    turnAtAtSendRef.current = undefined;
     seen.current = new Set();
     seeded.current = false;
     echoesRef.current = [];
@@ -232,8 +234,9 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
       setTurnBusy(busy);
       // The turn runs and was alive after the send: the agent took it — the
       // same as a state frame ending "Sent" in the agent's own chat.
-      const at = page.chat.turnStateAt ? Date.parse(page.chat.turnStateAt) : NaN;
-      if (busy && lastSendRef.current > 0 && Number.isFinite(at) && at >= lastSendRef.current - SEND_ALIVE_SKEW_MS) {
+      const at = page.chat.turnStateAt ?? null;
+      turnAtRef.current = at;
+      if (busy && turnAtAtSendRef.current !== undefined && at !== turnAtAtSendRef.current) {
         setAwaiting(false);
       }
     }
@@ -353,7 +356,7 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   const echoSent = useCallback(
     (text: string, midTurn = false) => {
       const now = Date.now();
-      lastSendRef.current = now;
+      turnAtAtSendRef.current = turnAtRef.current;
       setEchoes((prev) => [...prev, { id: `rec-${now}-${prev.length}`, text, sentAt: now, status: "pending", midTurn }]);
       // Into a running turn: the turn is already on screen as "working";
       // "Sent…" would cover it (sendAwaitsAnswer).

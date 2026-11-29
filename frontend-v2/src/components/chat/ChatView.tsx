@@ -1039,8 +1039,8 @@ export function ChatView({
         boundModel={pairModel}
         boxName={chatBox.box}
         // A further chat's stream reports no model list: the chip names the
-        // model, it does not offer the Claude fallback list.
-        modelReadOnly={furtherChat}
+        // model; the Claude alias list only where the chat runs Claude.
+        modelReadOnly={furtherChat && recordRow?.harness !== "claude"}
         chipSlot={draft?.chip ?? null}
         // Model and effort belong to the agent's running session, not to a
         // chat that does not exist yet.
