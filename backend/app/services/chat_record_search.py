@@ -181,6 +181,7 @@ async def _candidates(session: AsyncSession, user: Any, terms: list[str], dialec
         select(
             ChatEvent.id, ChatEvent.chat_id, ChatEvent.kind, ChatEvent.role,
             ChatEvent.ts, ChatEvent.search_text, Chat.title, Chat.legacy_agent_id,
+            ChatEvent.session_id,
         )
         .join(Chat, Chat.id == ChatEvent.chat_id)
         .where(
@@ -239,7 +240,7 @@ async def search(
                  if r[0] not in seen]
 
     best: dict[uuid.UUID, dict[str, Any]] = {}
-    for ev_id, chat_id, kind, role, ts, raw, title, legacy_agent in rows:
+    for ev_id, chat_id, kind, role, ts, raw, title, legacy_agent, session_id in rows:
         text = _SPACE.sub(" ", raw or "").strip()
         scored = score(text, terms)
         if scored is None:
@@ -259,6 +260,8 @@ async def search(
             "chatTitle": title,
             "agentId": str(legacy_agent) if legacy_agent else None,
             "eventId": str(ev_id),
+            # the session the hit sits in: an earlier lead session opens there
+            "sessionId": str(session_id) if session_id else None,
             "kind": kind,
             "role": role,
             "ts": ts.isoformat() if ts else None,

@@ -383,7 +383,7 @@ async def test_list_and_search_answer_empty_while_flag_is_off(auth_client):
     a state, so the two lists answer 200, empty, with ``enabled: false``."""
     r = await auth_client.get("/api/v1/chat-record/chats")
     assert r.status_code == 200
-    assert r.json() == {"chats": [], "enabled": False}
+    assert r.json() == {"chats": [], "enabled": False, "furtherChatHarnesses": []}
     r = await auth_client.get("/api/v1/chat-record/search?q=loader")
     assert r.status_code == 200
     assert r.json() == {"hits": [], "enabled": False}

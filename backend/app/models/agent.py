@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from app.utils import utcnow
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import computed_field, field_validator
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Text, event, text, Uuid
@@ -333,6 +333,15 @@ class Agent(SQLModel, table=True):
         from app.services.acp_chat_chats import can_start_chat
 
         return can_start_chat(self)
+
+    # ADR-106: what "+ New" means for this agent (``many`` / ``fresh`` /
+    # ``one``), from the harness registry in ``acp_chat_chats``.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def chat_mode(self) -> Literal["many", "fresh", "one"]:
+        from app.services.acp_chat_chats import chat_mode
+
+        return chat_mode(self)
 
 
 @event.listens_for(Agent, "before_insert")
