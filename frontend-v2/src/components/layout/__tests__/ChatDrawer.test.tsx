@@ -152,12 +152,34 @@ describe("chat drawer (phone)", () => {
     const drawer = await openDrawer();
     const search = within(drawer).getByTestId("drawer-search");
     expect(search).toHaveAccessibleName("Search");
-    // same scroll box as "New chat", which leaves it room on its right
-    expect(search.parentElement).toContainElement(within(drawer).getByTestId("chat-list-new"));
-    expect(search.parentElement?.className).toContain("[&_[data-testid=chat-list-new]]:mr-12");
+    // same row as "New chat", right of it, above the list
+    const newChat = within(drawer).getByTestId("chat-list-new");
+    expect(search.parentElement).toContainElement(newChat);
+    expect(newChat.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(drawer).getByTestId("chat-list")).not.toContainElement(search);
     await userEvent.click(search);
     expect(palette.open).toHaveBeenCalledWith(true);
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  // Operator request 29.11.2026, like a desktop chat app: New chat + search,
+  // then the menu, then the chats (scrolling on their own).
+  it("puts New chat + search, then Models · Knowledge · Settings ABOVE the chat list", async () => {
+    const drawer = await openDrawer();
+    const newChat = within(drawer).getByTestId("chat-list-new");
+    const menu = within(drawer).getByRole("navigation", { name: "Main navigation" });
+    const list = within(drawer).getByTestId("chat-list");
+    expect(within(menu).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Models", "/runtimes"],
+      ["Knowledge", "/knowledge"],
+      ["Settings", "/settings"],
+    ]);
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(newChat, menu)).toBe(true);
+    expect(follows(menu, list)).toBe(true);
+    // only the list scrolls; the menu stays put
+    expect(list.closest(".overflow-y-auto")).not.toBeNull();
+    expect(menu.closest(".overflow-y-auto")).toBeNull();
   });
 
   it("shows two chats of the same agent once the record has a further chat (chats slice S2)", async () => {
@@ -265,10 +287,12 @@ describe("chat drawer (phone)", () => {
     expect(within(drawer).getByText("Recipe rework").closest("a")).not.toHaveAttribute("aria-current");
   });
 
-  it("ends with Models · Knowledge · Settings", async () => {
+  // Menu on top since 29.11.2026 (was: at the foot of the drawer).
+  it("starts with New chat, then Models · Knowledge · Settings", async () => {
     const drawer = await openDrawer();
     const links = within(drawer).getAllByRole("link");
-    expect(links.slice(-3).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    expect(links.slice(0, 4).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["New chat", "/sessions?new=1"],
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
       ["Settings", "/settings"],
@@ -358,16 +382,45 @@ describe("chat column (desktop)", () => {
   });
 
   // Head runs with their archive, groups and the group archive are not rows
-  // of this list; a quiet link under it leads to the full list (critic
-  // 28.11.: without it they were out of reach on the desktop).
-  it("ends the list with a quiet 'All chats' link to the full list (desktop only)", async () => {
+  // of this list. A quiet "All chats" link under it led to the full list
+  // (critic 28.11.); the operator found it not useful (29.11.2026), so it
+  // left the column — the full list stays one search away (CommandPalette).
+  it("has no 'All chats' link in the column any more", async () => {
     wrap(<ChatSidebar />);
     const column = screen.getByTestId("chat-sidebar");
-    const all = await within(column).findByTestId("chat-list-all");
-    expect(all).toHaveTextContent("All chats");
-    expect(all).toHaveAttribute("href", "/sessions?all=1");
-    expect(all.className).toContain("hidden");
-    expect(all.className).toContain("md:flex");
+    await waitFor(() => expect(within(column).getAllByTestId("chat-list-row")).toHaveLength(3));
+    expect(within(column).queryByTestId("chat-list-all")).toBeNull();
+    expect(within(column).queryByText("All chats")).toBeNull();
+  });
+
+  // Wordmark without the domain ending (operator 29.11.2026): "argyelan.ai"
+  // reads "argyelan"; a two-part name like the default "Mission.Control"
+  // keeps both parts.
+  it("the wordmark drops a domain ending but keeps a two-part name", async () => {
+    const { wordmarkParts } = await import("@/lib/brand");
+    expect(wordmarkParts("argyelan.ai")).toEqual({ main: "argyelan", accent: "" });
+    expect(wordmarkParts("example.com")).toEqual({ main: "example", accent: "" });
+    expect(wordmarkParts("Mission.Control")).toEqual({ main: "Mission", accent: ".Control" });
+    expect(wordmarkParts("Solo")).toEqual({ main: "Solo", accent: "" });
+  });
+
+  it("puts New chat, search and Chat · Models · Knowledge · More ABOVE the chat list; the account row stays at the bottom", () => {
+    wrap(<ChatSidebar />);
+    const column = screen.getByTestId("chat-sidebar");
+    const newChat = within(column).getByTestId("chat-list-new");
+    const search = within(column).getByTestId("chat-sidebar-search");
+    const menu = within(column).getByRole("navigation", { name: "Main navigation" });
+    const list = within(column).getByTestId("chat-list");
+    const scroll = within(column).getByTestId("chat-sidebar-scroll");
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(newChat, search)).toBe(true);
+    expect(follows(search, menu)).toBe(true);
+    expect(follows(menu, list)).toBe(true);
+    expect(scroll).toContainElement(list);
+    expect(scroll).not.toContainElement(menu);
+    expect(scroll).not.toContainElement(newChat);
+    // the column's last child is the account row, after the list
+    expect(follows(scroll, column.lastElementChild!)).toBe(true);
   });
 
   it("lights More on the More page (aria-current), and nothing else", async () => {

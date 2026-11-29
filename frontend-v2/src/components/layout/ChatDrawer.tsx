@@ -8,7 +8,7 @@ import { BookOpen, Gauge, PanelLeft, Search, Settings, type LucideIcon } from "l
 import { alpha, C } from "@/lib/colors";
 import { useAppStore } from "@/lib/store";
 import { TAB_HREFS } from "@/lib/mobileNav";
-import { ChatList } from "./ChatList";
+import { ChatList, NewChatLink } from "./ChatList";
 import { useMobileNav, useMobileNavOptional } from "./MobileNav";
 
 /** The sidebar icon that opens the drawer — chat header and app bar alike.
@@ -34,7 +34,7 @@ export function DrawerButton({ className = "" }: { className?: string }) {
   );
 }
 
-function FooterLink({ href, icon: Icon, label, onNavigate }: { href: string; icon: LucideIcon; label: string; onNavigate: () => void }) {
+function MenuLink({ href, icon: Icon, label, onNavigate }: { href: string; icon: LucideIcon; label: string; onNavigate: () => void }) {
   return (
     <Link
       href={href}
@@ -50,8 +50,10 @@ function FooterLink({ href, icon: Icon, label, onNavigate }: { href: string; ico
 
 /**
  * ChatDrawer — the phone's chat menu (variant A, operator decision
- * 2026-11-18): slides in from the left over the chat. "New chat", the chats
- * by section, and at the bottom Models · Knowledge · Settings. Closes on a
+ * 2026-11-18): slides in from the left over the chat. On top "New chat" with
+ * the magnifier, then Models · Knowledge · Settings, then the chats by
+ * section — the only part that scrolls (menu on top since 29.11.2026, like a
+ * desktop chat app). Closes on a
  * pick, on the scrim, on Esc and on any route change (MobileNavProvider).
  * Desktop never shows it — the same list stands in the left column there.
  */
@@ -132,35 +134,39 @@ export function ChatDrawer() {
             exit={{ x: "-100%" }}
             transition={{ duration: reduce ? 0 : 0.25, ease: [0.16, 1, 0.3, 1] }}
           >
-            {/* The magnifier sits on the "New chat" row, right of it (concept
-                "Suche" 5.2): the list's first row leaves it 48 px. It opens
-                the search full screen; the drawer closes underneath. After the
-                list in the DOM, so Tab reaches "New chat" first. */}
-            <div className="relative flex-1 min-h-0 overflow-y-auto px-3 pt-3 [&_[data-testid=chat-list-new]]:mr-12">
-              <ChatList onNavigate={close} />
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  setCommandPaletteOpen(true);
-                }}
-                aria-label={tShell("search")}
-                data-testid="drawer-search"
-                className="absolute top-3 right-3 flex items-center justify-center w-11 h-11 rounded-lg cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-                style={{ color: C.textSecondary }}
+            {/* Top: "New chat" with the magnifier on its right (concept
+                "Suche" 5.2) — it opens the search full screen; the drawer
+                closes underneath. Then the menu. Neither scrolls. */}
+            <div className="shrink-0 px-3 pt-3 flex flex-col">
+              <div className="flex items-center gap-1">
+                <NewChatLink onNavigate={close} className="flex-1" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setCommandPaletteOpen(true);
+                  }}
+                  aria-label={tShell("search")}
+                  data-testid="drawer-search"
+                  className="flex items-center justify-center w-11 h-11 shrink-0 rounded-lg cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                  style={{ color: C.textSecondary }}
+                >
+                  <Search size={18} strokeWidth={1.75} aria-hidden />
+                </button>
+              </div>
+              <nav
+                aria-label={t("mainNav")}
+                className="pt-2 pb-2 flex flex-col"
+                style={{ borderBottom: "1px solid var(--color-p2-line2)" }}
               >
-                <Search size={18} strokeWidth={1.75} aria-hidden />
-              </button>
+                <MenuLink href={TAB_HREFS.models} icon={Gauge} label={t("tabModels")} onNavigate={close} />
+                <MenuLink href={TAB_HREFS.knowledge} icon={BookOpen} label={t("tabKnowledge")} onNavigate={close} />
+                <MenuLink href="/settings" icon={Settings} label={t("settings")} onNavigate={close} />
+              </nav>
             </div>
-            <nav
-              aria-label={t("mainNav")}
-              className="shrink-0 px-3 pt-2 pb-3 flex flex-col"
-              style={{ borderTop: "1px solid var(--color-p2-line2)" }}
-            >
-              <FooterLink href={TAB_HREFS.models} icon={Gauge} label={t("tabModels")} onNavigate={close} />
-              <FooterLink href={TAB_HREFS.knowledge} icon={BookOpen} label={t("tabKnowledge")} onNavigate={close} />
-              <FooterLink href="/settings" icon={Settings} label={t("settings")} onNavigate={close} />
-            </nav>
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-3">
+              <ChatList onNavigate={close} />
+            </div>
           </motion.div>
         </div>
       )}

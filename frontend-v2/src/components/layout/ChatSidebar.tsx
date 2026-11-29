@@ -11,9 +11,10 @@ import { activeTabFor, chatTabHref, MORE_HREF, TAB_HREFS, TAB_ICONS, TAB_LABEL_K
 import { badgeLabel } from "@/lib/inbox";
 import { useWaitingCount } from "@/hooks/useWaitingCount";
 import { NavVoiceButton } from "@/components/voice/live/NavVoiceButton";
-import { ChatList } from "./ChatList";
+import { ChatList, NewChatLink } from "./ChatList";
 import { useRecentChats } from "./MobileTabBar";
 import SidebarFooter from "./SidebarFooter";
+import { BRAND, wordmarkParts } from "@/lib/brand";
 import { ResizeSeparator } from "@/components/shared/ResizeSeparator";
 import {
   SIDEBAR_DEFAULT,
@@ -25,20 +26,19 @@ import {
   sidebarMaxWidth,
 } from "@/lib/sidebarWidth";
 
-// Wordmark (same env-driven logic as the phone app bar)
-const _BRAND = process.env.NEXT_PUBLIC_BRAND || "Mission.Control";
-const _dot = _BRAND.lastIndexOf(".");
-const BRAND_MAIN = _dot > 0 ? _BRAND.slice(0, _dot) : _BRAND;
-const BRAND_ACCENT = _dot > 0 ? _BRAND.slice(_dot) : "";
+// Wordmark — one rule for the desktop column and the phone app bar
+// (lib/brand.ts: a domain ending like ".ai" is dropped).
+const { main: BRAND_MAIN, accent: BRAND_ACCENT } = wordmarkParts(BRAND);
 
 export { MORE_HREF };
 
 /**
  * ChatSidebar — the desktop's one column (operator decision 2026-11-18,
  * variant C + A on the desktop): the same chat list as the phone drawer,
- * always visible, and the three destinations Chat · Models · Knowledge at its
- * foot. More (every other page) and Settings sit in the last row with the
- * user. Replaces the page tree of Shell v4 in the shell; that sidebar
+ * always visible. On top New chat and search, then Chat · Models · Knowledge
+ * and More (every other page) — above the list since 29.11.2026, like a
+ * desktop chat app; only the list scrolls. Settings sits in the last row with
+ * the user. Replaces the page tree of Shell v4 in the shell; that sidebar
  * (Sidebar.tsx) stays in the code, unmounted.
  *
  * Its right edge is a drag handle (desktop only, like a desktop chat app):
@@ -83,14 +83,16 @@ export function ChatSidebar() {
             style={{ color: "var(--color-p2-txt)", fontFamily: "var(--font-p2-display)" }}
           >
             {BRAND_MAIN}
-            <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>
+            {BRAND_ACCENT && <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>}
           </Link>
           <NavVoiceButton size={30} variant="sidebar" enforceTouchTarget={false} />
         </div>
 
-        {/* Search (⌘K) — the command palette reaches every page and action,
-            the way the Shell v4 column offered it. */}
-        <div className="shrink-0 px-2 pb-2">
+        {/* Top, like a desktop chat app (operator request 29.11.2026):
+            New chat, search (⌘K reaches every page and action), then the
+            menu. Only the chat list below scrolls. */}
+        <div className="shrink-0 px-2 pb-2 flex flex-col gap-1">
+          <NewChatLink />
           <button
             type="button"
             data-testid="chat-sidebar-search"
@@ -106,11 +108,7 @@ export function ChatSidebar() {
           </button>
         </div>
 
-        <div data-testid="chat-sidebar-scroll" className="fade-bottom flex-1 min-h-0 overflow-y-auto px-2">
-          <ChatList />
-        </div>
-
-        <nav aria-label={t("mainNav")} className="shrink-0 px-2 pt-2 flex flex-col" style={{ borderTop: "1px solid var(--color-p2-line2)" }}>
+        <nav aria-label={t("mainNav")} className="shrink-0 px-2 pb-2 flex flex-col" style={{ borderBottom: "1px solid var(--color-p2-line2)" }}>
           {TAB_ORDER.map((key) => {
             const Icon = TAB_ICONS[key];
             const on = active === key;
@@ -158,6 +156,10 @@ export function ChatSidebar() {
             {t("more")}
           </Link>
         </nav>
+
+        <div data-testid="chat-sidebar-scroll" className="fade-bottom flex-1 min-h-0 overflow-y-auto px-2 pt-2">
+          <ChatList />
+        </div>
 
         <div className="shrink-0 px-3 pb-3">
           <SidebarFooter collapsible={false} />
