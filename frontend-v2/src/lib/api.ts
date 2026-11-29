@@ -308,12 +308,36 @@ export type RecordChat = {
   nativeSessionId: string | null;
   pinned: boolean;
   archived: boolean;
+  /** Deleted in the chat list, restorable until the purge (never listed). */
+  deleted?: boolean;
+  /** The history was cleared at this instant (only later events show). */
+  clearedAt?: string | null;
   lastActivityAt: string | null;
   /** When the chat was made — the stable order of an agent's chats. */
   createdAt: string | null;
   /** The runtime the chat runs on (its pair: harness × runtime × model). */
   runtimeId?: string | null;
 };
+
+/** One hit of the record's message search (`GET /chat-record/search`, #1068):
+ *  the best message of one chat. `highlight` = [start, end) of the match in
+ *  `snippet`, in UTF-16 units — plain JavaScript string indices. */
+export type RecordSearchHit = {
+  chatId: string;
+  chatTitle: string | null;
+  agentId: string | null;
+  eventId: string;
+  kind: string;
+  role: string;
+  ts: string | null;
+  snippet: string;
+  highlight: [number, number];
+  match?: string;
+  matches?: number;
+};
+
+/** `enabled: false` while CHAT_RECORD_ENABLED is off (200, no hits). */
+export type RecordSearchResult = { hits: RecordSearchHit[]; enabled: boolean; truncated?: boolean };
 
 /** One side of a chat switch (ADR-105): what the chat ran on before, or
  *  runs on after. `sessionId` is the native session (never shown). */
@@ -397,8 +421,42 @@ export const api = {
      *  "<agent> · chat <n>" in the viewer's own language. */
     createChat: (agentId: string) =>
       request<RecordChat>("/api/v1/chat-record/chats", { method: "POST", body: JSON.stringify({ agentId }) }),
+    /** Messages of every chat the viewer can see — one best hit per chat
+     *  (concept "Suche", P3/P5). Flag off: `{hits: [], enabled: false}`. */
+    search: (q: string, limit = 8) =>
+      request<RecordSearchResult>(
+        `/api/v1/chat-record/search?q=${encodeURIComponent(q)}&limit=${limit}`,
+      ),
     history: (chatId: string, limit = 200) =>
       request<RecordHistory>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/history?limit=${limit}`),
+    /** Rename, pin / unpin, archive / unarchive (the chat list's row menu).
+     *  Admins only; the agent's default chat refuses `archived` (409). */
+    updateChat: (chatId: string, body: { title?: string; pinned?: boolean; archived?: boolean }) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    /** Delete from the chat list: a soft delete — `restoreChat` undoes it
+     *  until the purge (30 days). The default chat refuses (409). */
+    deleteChat: (chatId: string) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" }),
+    restoreChat: (chatId: string) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/restore`, { method: "POST" }),
+    /** Clear a chat's history (an agent's main chat, which cannot be
+     *  deleted): it stays in the list, empty. `unclearChat` with the returned
+     *  `previousClearedAt` undoes it. Refuses a working chat (409 `busy`). */
+    clearChat: (chatId: string) =>
+      request<RecordChat & { previousClearedAt: string | null }>(
+        `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/clear`,
+        { method: "POST" },
+      ),
+    unclearChat: (chatId: string, previousClearedAt: string | null, clearedAt: string | null) =>
+      request<RecordChat>(`/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/unclear`, {
+        method: "POST",
+        // `clearedAt` = the clear this undo belongs to; a later clear from
+        // another device makes it 409 `superseded` (nothing changes).
+        body: JSON.stringify({ previousClearedAt, clearedAt }),
+      }),
     /** Move a chat to another pair (ADR-105). Refusals come as errors —
      *  read them with `switchRefusal`. */
     switchChat: (chatId: string, body: SwitchRequest) =>
