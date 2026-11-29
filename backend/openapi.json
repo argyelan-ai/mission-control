@@ -3111,6 +3111,15 @@
         ]
       }
     },
+    "/api/v1/files/recent": {
+      "get": {
+        "operationId": "recent_files_api_v1_files_recent_get",
+        "summary": "Recent Files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/api/v1/files/reindex": {
       "post": {
         "operationId": "reindex_api_v1_files_reindex_post",
