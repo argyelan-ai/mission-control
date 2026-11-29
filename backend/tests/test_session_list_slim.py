@@ -58,6 +58,7 @@ REQUIRED = (
     "headless_chat",
     "tasks_in_own_session",
     "can_start_chat",  # "New chat" gates on it (chats slice S2)
+    "chat_mode",  # many / fresh / one (ADR-106)
 )
 
 BIG_DOC = "x" * 50_000

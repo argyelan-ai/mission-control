@@ -179,6 +179,7 @@
     "GET /api/v1/chat-record/chats",
     "GET /api/v1/chat-record/chats/{chat_id}/history",
     "GET /api/v1/chat-record/chats/{chat_id}/resume",
+    "GET /api/v1/chat-record/chats/{chat_id}/sessions",
     "GET /api/v1/chat-record/chats/{chat_id}/switch/{event_id}",
     "GET /api/v1/chat-record/search",
     "GET /api/v1/claude-account",

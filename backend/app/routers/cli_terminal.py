@@ -12,7 +12,7 @@ import urllib.request
 import urllib.error
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -712,6 +712,7 @@ class SessionAgentRow(BaseModel):
     headless_chat: bool = False
     tasks_in_own_session: bool = False
     can_start_chat: bool = False  # "New chat" gates on it (Agent.can_start_chat)
+    chat_mode: Literal["many", "fresh", "one"] = "one"  # many / fresh / one (Agent.chat_mode, ADR-106)
 
     # Same text as the old dict response (`isoformat()`, "+00:00"), not
     # pydantic's "Z" — the wire format stays exactly as it was.
@@ -743,6 +744,7 @@ class SessionAgentRow(BaseModel):
             headless_chat=agent.headless_chat,
             tasks_in_own_session=agent.tasks_in_own_session,
             can_start_chat=agent.can_start_chat,
+            chat_mode=agent.chat_mode,
         )
 
 

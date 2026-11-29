@@ -77,10 +77,14 @@ async def list_record_chats(
     = only the chats on that agent's harness. Flag off: 200, an empty list
     and ``enabled: false`` — the list sits on every page, and "off" is a
     state, not a missing page (a 404 here was a red console line per load)."""
+    from app.services.acp_chat_chats import further_chat_harnesses
+
     if not chat_record.enabled():
-        return {"chats": [], "enabled": False}
+        return {"chats": [], "enabled": False, "furtherChatHarnesses": []}
     chats = await chat_record.list_chats(session, current_user, limit=limit, agent_id=agent_id)
-    return {"chats": chats, "enabled": True}
+    # The harnesses whose further chats the list shows (ADR-106) — from the
+    # registry, so the client keeps no harness constant of its own.
+    return {"chats": chats, "enabled": True, "furtherChatHarnesses": further_chat_harnesses()}
 
 
 @router.post("/chats", status_code=201)
@@ -134,13 +138,16 @@ async def get_record_history(
     limit: int = Query(200, ge=1, le=1000),
     before: uuid.UUID | None = Query(None),
     kind: list[str] | None = Query(None),
+    session_id: uuid.UUID | None = Query(None, alias="sessionId"),
     current_user=Depends(require_role(Role.VIEWER)),
     session: AsyncSession = Depends(get_session),
 ):
     """One page of a chat's record across all its sessions, oldest first;
     ``before`` = an event id for backward paging; ``kind`` (repeatable) =
     only events of these kinds, e.g. ``kind=switch`` for every switch card
-    of the chat, however old."""
+    of the chat, however old; ``sessionId`` = only that session of the chat
+    (an earlier lead session, read-only, ADR-106) — 404 ``session_not_found``
+    when it is not one of this chat's sessions."""
     _require_enabled()
     kinds = kind or []
     if len(kinds) > _MAX_KINDS or any(not _KIND_RE.fullmatch(k) for k in kinds):
@@ -148,14 +155,22 @@ async def get_record_history(
     chat = await chat_record.get_chat(session, current_user, chat_id)
     if chat is None:
         raise HTTPException(status_code=404, detail="Chat not found")
-    if before is None and not kinds:
+    if session_id is not None:
+        from app.models.chat_record import ChatSession
+
+        row = await session.get(ChatSession, session_id)
+        if row is None or row.chat_id != chat.id:
+            raise HTTPException(status_code=404, detail={"reason": "session_not_found"})
+    if before is None and not kinds and session_id is None:
         # The view of a further chat polls this page: keep the chat live in
         # the record while it is looked at (a restart or a quiet stretch
         # ends the follow a send started).
         from app.services.acp_chat_chats import follow_viewed_chat
 
         await follow_viewed_chat(session, chat)
-    history = await chat_record.chat_history(session, chat.id, limit=limit, before=before, kinds=kinds)
+    history = await chat_record.chat_history(
+        session, chat.id, limit=limit, before=before, kinds=kinds, session_id=session_id
+    )
     history["chat"] = {
         "id": str(chat.id),
         "title": chat.title,
@@ -165,6 +180,29 @@ async def get_record_history(
     states = await chat_turn_state.turn_states(session, [chat])
     chat_turn_state.with_state(history["chat"], states.get(chat.id))
     return history
+
+
+@router.get("/chats/{chat_id}/sessions")
+async def get_record_chat_sessions(
+    chat_id: uuid.UUID,
+    limit: int = Query(100, ge=1, le=500),
+    current_user=Depends(require_role(Role.VIEWER)),
+    session: AsyncSession = Depends(get_session),
+):
+    """The sessions of a chat, newest start first — read only (ADR-106: the
+    lead's earlier sessions are a view over the rows its main chat already
+    has, not chats of their own). Per session: start, last activity, events
+    after the clear point, the first user line shortened, ``current``.
+    Open one with ``GET …/history?sessionId=``."""
+    _require_enabled()
+    chat = await chat_record.get_chat(session, current_user, chat_id)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    sessions = await chat_record.session_summaries(session, chat, limit=limit)
+    return {
+        "chat": {"id": str(chat.id), "title": chat.title, "agentDefault": chat.agent_default},
+        "sessions": sessions,
+    }
 
 
 async def _visible_chat(session: AsyncSession, user, chat_id: uuid.UUID):

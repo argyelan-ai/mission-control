@@ -2725,6 +2725,15 @@
         ]
       }
     },
+    "/api/v1/chat-record/chats/{chat_id}/sessions": {
+      "get": {
+        "operationId": "get_record_chat_sessions_api_v1_chat_record_chats__chat_id__sessions_get",
+        "summary": "Get Record Chat Sessions",
+        "tags": [
+          "chat-record"
+        ]
+      }
+    },
     "/api/v1/chat-record/chats/{chat_id}/switch": {
       "post": {
         "operationId": "switch_record_chat_api_v1_chat_record_chats__chat_id__switch_post",
