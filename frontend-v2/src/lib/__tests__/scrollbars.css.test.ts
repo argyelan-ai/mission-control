@@ -24,7 +24,7 @@ function block(src: string, head: string): string {
   return "";
 }
 
-const fine = block(css, "@media (hover: hover) and (pointer: fine) {\n  ::-webkit-scrollbar");
+const fine = block(css, "@media (hover: hover) and (pointer: fine) {\n  [data-scrollbars=\"classic\"]");
 const firefox = block(fine, "@supports not selector(::-webkit-scrollbar)");
 const rule = (src: string, selector: string) => block(src, selector).trim();
 
@@ -34,9 +34,9 @@ describe("app-wide scrollbars", () => {
   });
 
   it("WebKit/Blink: 10 px bar with a 2 px transparent border = 6 px rounded thumb, no track", () => {
-    expect(rule(fine, "::-webkit-scrollbar {")).toMatch(/width:\s*10px;\s*height:\s*10px;\s*background:\s*transparent/);
-    expect(rule(fine, "::-webkit-scrollbar-track,")).toMatch(/background:\s*transparent/);
-    const thumb = rule(fine, "::-webkit-scrollbar-thumb {");
+    expect(rule(fine, "[data-scrollbars=\"classic\"]::-webkit-scrollbar,")).toMatch(/width:\s*10px;\s*height:\s*10px;\s*background:\s*transparent/);
+    expect(rule(fine, "[data-scrollbars=\"classic\"]::-webkit-scrollbar-track,")).toMatch(/background:\s*transparent/);
+    const thumb = rule(fine, "[data-scrollbars=\"classic\"]::-webkit-scrollbar-thumb,");
     expect(thumb).toMatch(/background-color:\s*transparent/);
     expect(thumb).toMatch(/border:\s*2px solid transparent/);
     expect(thumb).toMatch(/border-radius:\s*var\(--radius-full\)/);
@@ -44,13 +44,27 @@ describe("app-wide scrollbars", () => {
   });
 
   it("shows the thumb only on hover or keyboard focus, in colour tokens", () => {
-    expect(fine).toMatch(/:hover::-webkit-scrollbar-thumb,\s*:focus-visible::-webkit-scrollbar-thumb,\s*:has\(:focus-visible\)::-webkit-scrollbar-thumb\s*\{\s*background-color:\s*var\(--color-border-strong\)/);
-    expect(fine).toMatch(/::-webkit-scrollbar-thumb:hover,\s*::-webkit-scrollbar-thumb:active\s*\{\s*background-color:\s*var\(--color-text-dim\)/);
+    const shown = rule(fine, '[data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,');
+    expect(shown).toMatch(/background-color:\s*var\(--color-border-strong\)/);
+    const head = fine.slice(fine.indexOf('[data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,'), fine.indexOf("{", fine.indexOf('[data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,')));
+    for (const sel of [":hover::", " :hover::", ":focus-visible::", " :focus-visible::", " :has(:focus-visible)::"]) expect(head).toContain(sel);
+    expect(fine).toMatch(/::-webkit-scrollbar-thumb:hover,\s*\[data-scrollbars="classic"\] ::-webkit-scrollbar-thumb:active\s*\{\s*background-color:\s*var\(--color-text-dim\)/);
   });
 
   it("Firefox: thin + transparent at rest, token on hover — at zero specificity", () => {
     expect(firefox).toMatch(/:where\(\*\)\s*\{\s*scrollbar-width:\s*thin;\s*scrollbar-color:\s*transparent transparent/);
     expect(firefox).toMatch(/:where\(\*:hover, \*:focus-visible, \*:has\(:focus-visible\)\)\s*\{\s*scrollbar-color:\s*var\(--color-border-strong\) transparent/);
+  });
+
+  // macOS overlay bars (0 px) must stay native: every WebKit rule sits under
+  // the classic gate that lib/scrollbarScript.ts sets before the first paint.
+  it("styles WebKit bars only on classic-scrollbar systems (overlay bars stay native)", () => {
+    const outsideFirefox = fine.replace(firefox, "");
+    const selectors = outsideFirefox.split("}").map((r) => r.split("{")[0]).filter((sel) => sel.includes("::-webkit-scrollbar") && !sel.trim().startsWith("@supports"));
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const group of selectors) {
+      for (const sel of group.split(",")) expect(sel.trim()).toMatch(/^\[data-scrollbars="classic"\]/);
+    }
   });
 
   it("no literal colours in the scrollbar rules (design ratchet: tokens only)", () => {

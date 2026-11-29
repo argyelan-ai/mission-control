@@ -1006,10 +1006,14 @@ body {
 
    - Mouse/trackpad only: touch devices keep their native overlay bars.
    - Chrome/Edge/Safari: `::-webkit-scrollbar` (exact 6 px thumb = 10 px bar
-     minus a 2 px transparent border). The standard properties stay off for
-     them on purpose: since Chrome 121 a `scrollbar-width`/`scrollbar-color`
-     on an element (or an inherited `scrollbar-color`) switches the
-     `::-webkit-scrollbar` styling off.
+     minus a 2 px transparent border) — only under `[data-scrollbars="classic"]`,
+     set before the first paint by lib/scrollbarScript.ts when the system
+     draws space-taking bars. macOS overlay bars (0 px, fading on their own)
+     stay native: any `::-webkit-scrollbar` rule would turn them into classic
+     bars that reserve 10 px in every scroller. The standard properties stay
+     off for these engines on purpose: since Chrome 121 a `scrollbar-width` /
+     `scrollbar-color` on an element (or an inherited `scrollbar-color`)
+     switches the `::-webkit-scrollbar` styling off.
    - Firefox (no `::-webkit-scrollbar`): `scrollbar-width: thin` +
      `scrollbar-color`. `:where()` keeps it at zero specificity, so
      `.scrollbar-none`, `.tab-strip` and friends still hide their bars.
@@ -1017,20 +1021,26 @@ body {
      surfaces; this default now covers every scroller, the class stays as a
      harmless marker. */
 @media (hover: hover) and (pointer: fine) {
-  ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
-  ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-thumb {
+  [data-scrollbars="classic"]::-webkit-scrollbar,
+  [data-scrollbars="classic"] ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+  [data-scrollbars="classic"]::-webkit-scrollbar-track,
+  [data-scrollbars="classic"] ::-webkit-scrollbar-track,
+  [data-scrollbars="classic"]::-webkit-scrollbar-corner,
+  [data-scrollbars="classic"] ::-webkit-scrollbar-corner { background: transparent; }
+  [data-scrollbars="classic"]::-webkit-scrollbar-thumb,
+  [data-scrollbars="classic"] ::-webkit-scrollbar-thumb {
     background-color: transparent;
     border: 2px solid transparent;
     border-radius: var(--radius-full);
     background-clip: content-box;
   }
-  :hover::-webkit-scrollbar-thumb,
-  :focus-visible::-webkit-scrollbar-thumb,
-  :has(:focus-visible)::-webkit-scrollbar-thumb { background-color: var(--color-border-strong); }
-  ::-webkit-scrollbar-thumb:hover,
-  ::-webkit-scrollbar-thumb:active { background-color: var(--color-text-dim); }
+  [data-scrollbars="classic"]:hover::-webkit-scrollbar-thumb,
+  [data-scrollbars="classic"] :hover::-webkit-scrollbar-thumb,
+  [data-scrollbars="classic"]:focus-visible::-webkit-scrollbar-thumb,
+  [data-scrollbars="classic"] :focus-visible::-webkit-scrollbar-thumb,
+  [data-scrollbars="classic"] :has(:focus-visible)::-webkit-scrollbar-thumb { background-color: var(--color-border-strong); }
+  [data-scrollbars="classic"] ::-webkit-scrollbar-thumb:hover,
+  [data-scrollbars="classic"] ::-webkit-scrollbar-thumb:active { background-color: var(--color-text-dim); }
 
   @supports not selector(::-webkit-scrollbar) {
     :where(*) { scrollbar-width: thin; scrollbar-color: transparent transparent; }
