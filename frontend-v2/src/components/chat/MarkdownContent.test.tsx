@@ -62,4 +62,25 @@ describe("MarkdownContent", () => {
     const code = pre?.querySelector("code");
     expect(code?.className).not.toContain("rounded-sm");
   });
+
+  // Operator request 28.11.2026 ("easy to read, calm for the eyes"): code is
+  // reading content, not a signal. Inline code and fenced blocks read in the
+  // neutral text tone; the accent stays for links and the h1 step only.
+  it("renders inline code and code blocks in the neutral text tone, not the accent", () => {
+    const { container } = render(
+      <MarkdownContent content={"Run `make test` now.\n\n```\nnpm run build\n```"} />,
+    );
+    const pre = container.querySelector("pre") as HTMLElement;
+    const blockCode = pre.querySelector("code") as HTMLElement;
+    const inline = Array.from(container.querySelectorAll("code")).find(
+      (c) => !pre.contains(c),
+    ) as HTMLElement;
+    expect(inline).toBeTruthy();
+    for (const el of [pre, blockCode, inline]) {
+      expect(el.style.color).not.toContain("--color-accent");
+      expect(el.style.color).toBe("var(--color-text-primary)");
+    }
+    // The inline pill keeps its neutral veil so it still reads as code.
+    expect(inline.style.background).toContain("--color-accent-subtle");
+  });
 });
