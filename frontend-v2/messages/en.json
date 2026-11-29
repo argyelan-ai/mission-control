@@ -1556,7 +1556,9 @@
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
     "voiceButton": "Voice (Jarvis)",
-    "skipToComposer": "Skip to message input"
+    "skipToComposer": "Skip to message input",
+    "resizeSidebar": "Resize sidebar",
+    "resizeSidebarHint": "Drag to resize · double-click resets"
   },
   "login": {
     "consoleAccess": "Console · Access",
