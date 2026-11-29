@@ -167,8 +167,19 @@ export function messageHitTarget(
   return byKey.get(`agent:${agentId}`) ?? null;
 }
 
+/** Markdown markers read as noise in a one-line hit: "**", "`", "~~",
+ *  table pipes, heading hashes and quote marks go, line breaks become spaces. */
+function plainSnippet(text: string): string {
+  return text
+    .replace(/^[ \t]*(#{1,6}[ \t]+|>[ \t]?)/gm, "")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ");
+}
+
 /** The snippet cut around the highlighted match (UTF-16 = JS indices); a
- *  range outside the text highlights nothing. */
+ *  range outside the text highlights nothing. The highlight is cut first,
+ *  then each part is turned into plain text, so the range stays right. */
 export function splitHighlight(snippet: string, range: readonly number[] | null | undefined): {
   before: string;
   match: string;
@@ -176,9 +187,13 @@ export function splitHighlight(snippet: string, range: readonly number[] | null 
 } {
   const [a, b] = Array.isArray(range) ? range : [];
   if (typeof a !== "number" || typeof b !== "number" || a < 0 || b <= a || b > snippet.length) {
-    return { before: snippet, match: "", after: "" };
+    return { before: plainSnippet(snippet).trim(), match: "", after: "" };
   }
-  return { before: snippet.slice(0, a), match: snippet.slice(a, b), after: snippet.slice(b) };
+  return {
+    before: plainSnippet(snippet.slice(0, a)).trimStart(),
+    match: plainSnippet(snippet.slice(a, b)),
+    after: plainSnippet(snippet.slice(b)).trimEnd(),
+  };
 }
 
 /** Ask the server? Only from three characters on (trimmed). */

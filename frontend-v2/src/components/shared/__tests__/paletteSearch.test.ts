@@ -153,3 +153,20 @@ it("server search from three characters on", () => {
   expect(wantsMessageSearch(" ab ")).toBe(false);
   expect(wantsMessageSearch("abc")).toBe(true);
 });
+
+describe("splitHighlight — plain text snippets", () => {
+  it("drops markdown markers around and inside the hit, keeps the highlight", () => {
+    // "**Server** | läuft auf `port` 80"  — hit on "Server" (2..8)
+    const s = "**Server** | läuft auf `port` 80";
+    const r = splitHighlight(s, [2, 8]);
+    expect(r.match).toBe("Server");
+    expect(r.before).toBe("");
+    expect(r.after).toBe(" läuft auf port 80");
+  });
+
+  it("strips heading hashes, quote marks and table pipes from an unhighlighted snippet", () => {
+    const r = splitHighlight("## Plan\n> | a | b |", null);
+    expect(r.before).toBe("Plan a b");
+    expect(r.match).toBe("");
+  });
+});
