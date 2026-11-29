@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "A phone remote for coding agents on your own models.",
     start_url: "/",
     display: "standalone",
-    theme_color: "#1C1C1C", // dark = default (ADR-087); lib/theme.ts THEME_COLOR
-    background_color: "#1C1C1C",
+    theme_color: "#262624", // dark = default (ADR-087); lib/theme.ts THEME_COLOR
+    background_color: "#262624",
     icons: [
       {
         src: "/icons/icon-192x192.png",

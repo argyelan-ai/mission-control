@@ -335,9 +335,25 @@ function AgentRosterRow({
   return (
     <div className="relative flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 min-h-[56px] py-2 transition-colors hover:bg-[var(--color-bg-hover)]">
       <StatusDot status={dot} pulse={dot === "online" || dot === "busy"} />
-      <span className="leading-none shrink-0 w-6 text-center" aria-hidden>
-        <EntityIcon value={agent.emoji} size={18} className="inline-block" />
-      </span>
+      {/* One leading icon: the harness mark (operator, 28.11.), the agent's
+          own icon only when no harness is known. Replaces the old harness
+          chip beside the name, so the mark now shows on the phone too. */}
+      {agent.harness ? (
+        <span
+          className="leading-none shrink-0 w-6 inline-flex items-center justify-center"
+          style={{ color: C.textMuted }}
+          title={harnessLabel(agent.harness)}
+          aria-label={harnessLabel(agent.harness)}
+          role="img"
+          data-testid="agent-row-icon"
+        >
+          <HarnessIcon harness={agent.harness} size={18} />
+        </span>
+      ) : (
+        <span className="leading-none shrink-0 w-6 text-center" aria-hidden data-testid="agent-row-icon">
+          <EntityIcon value={agent.emoji} size={18} className="inline-block" />
+        </span>
+      )}
 
       {/* Name + role = row link (covers the row via ::after) */}
       <Link
@@ -358,23 +374,6 @@ function AgentRosterRow({
             <Pill color={prov.color} size="sm" className="max-sm:hidden" data-testid="agent-row-provision">
               {t(prov.labelKey)}
             </Pill>
-          )}
-          {agent.harness && (
-            // "hermes" (ADR-060, host-only) has no HARNESS_LABELS entry — fall
-            // back to the raw value instead of indexing out of bounds.
-            // v3: SVG-Marke statt ausgeschriebenem CLI-Namen; Mobile ausgeblendet.
-            <span
-              className="max-sm:hidden inline-flex items-center justify-center w-6 h-6 rounded-sm shrink-0"
-              style={{
-                color: C.textMuted,
-                backgroundColor: alpha(C.textMuted, 0.08),
-                border: `1px solid ${alpha(C.textMuted, 0.15)}`,
-              }}
-              title={harnessLabel(agent.harness)}
-              aria-label={harnessLabel(agent.harness)}
-            >
-              <HarnessIcon harness={agent.harness} size={12} />
-            </span>
           )}
           {showAllAgents && (
             <span

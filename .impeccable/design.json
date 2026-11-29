@@ -1,16 +1,16 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-08-16",
-  "title": "Design System: Mission Control v4 „Signal\"",
+  "generatedAt": "2026-11-28",
+  "title": "Design System: Mission Control v5 „Signal · warm\"",
   "extensions": {
     "colorMeta": {
-      "accent": { "role": "primary", "displayName": "Signal-Akzent (achromatisch)", "canonical": "#EBE8DE", "tonalRamp": ["#161511", "#2E2C26", "#48453C", "#666257", "#8F8B7E", "#C1BEB2", "#EBE8DE", "#F9F7EF"] },
-      "bg-deep": { "role": "neutral", "displayName": "Off-Black", "canonical": "#0A0A0A", "tonalRamp": ["#0A0A0A", "#101010", "#171717", "#222222", "#2C2C2C", "#3A3A3A", "#666666", "#8F8F8F"] },
-      "text-primary": { "role": "neutral", "displayName": "Instrumenten-Weiss", "canonical": "#EEEEEE", "tonalRamp": ["#222222", "#3A3A3A", "#555555", "#666666", "#8F8F8F", "#BABABA", "#EEEEEE", "#FFFFFF"] },
-      "status-online": { "role": "status", "displayName": "Online-Grün", "canonical": "#55A964", "tonalRamp": ["#14261A", "#1F3F2A", "#2C593A", "#3B7A4E", "#55A964", "#77C185", "#A2D6AC", "#CFE9D5"] },
-      "status-warning": { "role": "status", "displayName": "Warn-Ocker", "canonical": "#A67F3E", "tonalRamp": ["#2A2010", "#463619", "#634C22", "#82652E", "#A67F3E", "#B98F4D", "#CFB07E", "#E4D2B0"] },
-      "status-error": { "role": "status", "displayName": "Fehler-Rot", "canonical": "#FA4942", "tonalRamp": ["#3A1210", "#5E1B18", "#842621", "#B5332C", "#FA4942", "#FB6E68", "#FD9995", "#FEC6C3"] },
-      "status-info": { "role": "status", "displayName": "Info-Blau", "canonical": "#5890CA", "tonalRamp": ["#122234", "#1D3A57", "#28527B", "#356BA1", "#5890CA", "#7CA9D8", "#A4C4E5", "#CFDFF2"] }
+      "accent": {"role": "primary", "displayName": "Clay-Akzent", "canonical": "#DF8B70", "tonalRamp": ["#2A1710", "#5A2F20", "#7F3A24", "#8F4329", "#A44E31", "#C6613F", "#DF8B70", "#E59A82", "#F0C2B0"]},
+      "bg-deep": {"role": "neutral", "displayName": "Warmer Seitengrund", "canonical": "#262624", "tonalRamp": ["#000000", "#141413", "#1F1E1D", "#262624", "#30302E", "#4A4944", "#A3A199", "#B0AEA5", "#C2C0B6"]},
+      "text-primary": {"role": "neutral", "displayName": "Warmes Weiss", "canonical": "#FAF9F5", "tonalRamp": ["#141413", "#3D3D3A", "#686762", "#9C9A92", "#C2C0B6", "#E8E6DC", "#F5F4ED", "#FAF9F5"]},
+      "status-online": {"role": "status", "displayName": "Online-Grün", "canonical": "#66BD31", "tonalRamp": ["#004708", "#2A6911", "#459315", "#66BD31", "#8FD066", "#B7E29B", "#D6EFC6", "#E7F1DA"]},
+      "status-warning": {"role": "status", "displayName": "Warn-Ocker", "canonical": "#CCA463", "tonalRamp": ["#2A2010", "#463619", "#6F5119", "#A67F3E", "#CCA463", "#D9BB8A", "#E6D2B1", "#F2E9D8"]},
+      "status-error": {"role": "status", "displayName": "Fehler-Rot", "canonical": "#FE8484", "tonalRamp": ["#682626", "#8A2424", "#A82F2F", "#DD5353", "#FE8484", "#FEA5A5", "#FCC9C9", "#F9ECEC"]},
+      "status-info": {"role": "status", "displayName": "Info-Blau", "canonical": "#77ADE3", "tonalRamp": ["#1C3F62", "#185DA1", "#1B67B2", "#2C84DB", "#77ADE3", "#9CC3EA", "#C2DAF2", "#D3E5F8"]}
     },
     "typographyMeta": {
       "display": { "displayName": "Display", "purpose": "Seitentitel, Wordmark, grosse KPI-Werte — Clash Display 500–600, -0.02em." },
@@ -43,9 +43,9 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Hauptaktion — achromatische Akzent-Fläche mit dunklem Text (Reverse Video), kein Gradient, kein Glow.",
+      "description": "Hauptaktion — Clay-Akzentfläche mit dunklem Text (on-accent), kein Gradient, kein Glow.",
       "html": "<button class=\"ds-btn-primary\">Auftrag erstellen</button>",
-      "css": ".ds-btn-primary { background: #EBE8DE; color: #151411; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: #F9F7EF; } .ds-btn-primary:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
+      "css": ".ds-btn-primary { background: #DF8B70; color: #141413; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: #E59A82; } .ds-btn-primary:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
     },
     {
       "name": "Ghost Button",
@@ -120,7 +120,7 @@
       { "name": "Die Vokabular-Regel", "body": "Farben kommen ausschliesslich aus colors.ts (C, STATUS, LANE, STATUS_TEXT, P2). Lokale Paletten und Inline-Hex sind Regressionen und werden entfernt.", "section": "colors" },
       { "name": "Die Lila-Null-Regel", "body": "Kein Purple/Violett in irgendeiner Form — auch nicht „nur für diese eine Karte\".", "section": "colors" },
       { "name": "Die Flach-Regel", "body": "Karten und Sektionen im Seitenfluss tragen keinen Schatten — Rahmen + Flächenton genügen. Wer einen Schatten setzen will, baut in Wahrheit ein Overlay.", "section": "elevation" },
-      { "name": "Die Kein-Halo-Regel", "body": "Aktive/selektierte Elemente heben sich über accent-subtle-Fläche + Akzent-Rahmen; ein Glow/box-shadow in Akzentfarbe ist verboten.", "section": "elevation" }
+      { "name": "Die Kein-Halo-Regel", "body": "Aktive/selektierte Elemente heben sich über einen neutralen Schleier (accent-subtle) + Text/Balken; ein Glow/box-shadow in Akzentfarbe ist verboten.", "section": "elevation" }
     ],
     "dos": [
       "Do jede Farbe aus colors.ts beziehen (C, STATUS, LANE, STATUS_TEXT, P2) — neue Bedeutung ⇒ neues Token, erst dann verwenden.",
