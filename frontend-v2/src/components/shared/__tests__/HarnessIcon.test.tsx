@@ -37,8 +37,16 @@ describe("HarnessIcon", () => {
     expect(svg.getAttribute("height")).toBe("24");
   });
 
-  it("keeps the hand-drawn marks for claude and grok", () => {
-    expect(svgOf("claude").getAttribute("data-harness-mark")).toBe("claude");
+  it("renders the official Claude mark (one filled path, no hand-drawn rays) for claude", () => {
+    const svg = svgOf("claude", 18);
+    expect(svg.getAttribute("data-harness-mark")).toBe("claude");
+    expect(svg.getAttribute("fill")).toBe("currentColor");
+    expect(svg.querySelectorAll("line").length).toBe(0);
+    expect(svg.querySelectorAll("path").length).toBe(1);
+    expect(svg.querySelector("path")?.getAttribute("d")).toMatch(/^M4\.709 15\.955/);
+  });
+
+  it("keeps the hand-drawn mark for grok", () => {
     expect(svgOf("grok").getAttribute("data-harness-mark")).toBe("grok");
   });
 
