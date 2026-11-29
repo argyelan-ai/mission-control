@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, X } from "lucide-react";
 import { C, alpha } from "@/lib/colors";
@@ -71,7 +72,11 @@ function DialogShell({
 
   const accent = danger ? C.error : C.accent;
 
-  return (
+  // Rendered into document.body: a caller inside a clipped or masked
+  // container (the chat list fades its bottom edge with mask-image) would
+  // otherwise cut the dialog to an invisible box.
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -182,7 +187,8 @@ function DialogShell({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
