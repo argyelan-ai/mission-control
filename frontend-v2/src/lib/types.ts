@@ -815,6 +815,8 @@ export interface Agent {
   // own routing rule): a new further chat of this agent could run. "New
   // chat" gates on this, never on a harness name. Absent on older backends = no.
   can_start_chat?: boolean;
+  /** ADR-106: what "+ New" does for this agent — several chats, start fresh, or one chat. */
+  chat_mode?: "many" | "fresh" | "one";
   // Split language fields (Migration 0201) — two audiences, two settings.
   // operator_language: what the agent writes TO the operator (mc report/
   // msg/ask, chat replies). work_language: agent-to-agent traffic (task
@@ -853,6 +855,7 @@ export const SESSION_AGENT_KEYS = [
   "headless_chat",
   "tasks_in_own_session",
   "can_start_chat",
+  "chat_mode",
 ] as const;
 
 export type SessionAgent = Pick<
