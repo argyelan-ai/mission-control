@@ -93,14 +93,20 @@ replaces the earlier idea of "only one lead chat active at a time".
 
 ### 5. The notebook
 
-- **One Markdown file per agent**, inside the knowledge MC indexes under
-  ADR-104: today `agents/<slug>/notebook.md` in the vault (the vault's
-  frontmatter rules apply, `agent` equals the folder), which ADR-104 indexes in
-  place and which moves with the vault into the knowledge root.
+- **One Markdown file per agent in the knowledge root** of ADR-104:
+  `notes/agents/<slug>/notebook.md` under `~/.mc/knowledge/`. Files are the
+  truth and the knowledge index lists it like any other note. It deliberately
+  does **not** live in the agent's own vault folder (`agents/<slug>/`), which
+  ADR-034 gives the agent as its write space, and MC writing it does not touch
+  ADR-104's rule that the vault and the skills folder are never written.
+  How each harness gets to read it (prompt at chat start, a read-only mount)
+  is decided in the loading slice.
 - **Only the operator writes it, through MC** ("Remember …" in a chat: the text
   is shown, editable, and saved only on tap; the agent page edits the whole
-  file). Agents read it and never write it; MC shows "changed outside MC" when
-  the file changed anyway. Nothing is saved automatically, no model call
+  file). Agents read it and never write it. Where a harness can reach the
+  file with write access, that is a rule in its instruction card, not a lock;
+  MC keeps a hash of its last write and shows "changed outside MC" when the
+  file changed anyway. Nothing is saved automatically, no model call
   writes or summarises it (origin rule R3 of ADR-089 stays).
 - A new chat with the agent loads it on start, the same way it loads the
   instruction card. A running chat keeps the notebook it started with.
@@ -182,8 +188,8 @@ session view are read-only and can be reverted without data changes.
 ## Referenzen
 
 - ADR-102 (direction, principle 2 amended here), ADR-103 (chat record; import
-  rule stays), ADR-104 (knowledge root, files first), ADR-089 §3/§5 and R3
-  (never-list, memory in the vault, origin rule), ADR-100 (comms path),
+  rule stays), ADR-104 (knowledge root, files first), ADR-034 (vault, the agent's own
+  write space), ADR-089 §3 and R3 (never-list, origin rule), ADR-100 (comms path),
   ADR-105 (pair switch, Proposed — no model button in the "+ New" sheet)
 - `backend/app/services/chat_record.py` (`RESUME_STYLE`, history, sessions),
   `backend/app/services/acp_chat_chats.py` (`can_start_chat`),
