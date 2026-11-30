@@ -9,12 +9,11 @@ import { useTranslations } from "next-intl";
 import { C, P2 } from "@/lib/colors";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { BRAND, wordmarkParts } from "@/lib/brand";
 
-// Wordmark (gleiche Logik wie Sidebar — env-getrieben)
-const _BRAND = process.env.NEXT_PUBLIC_BRAND || "Mission.Control";
-const _dot = _BRAND.lastIndexOf(".");
-const BRAND_MAIN = _dot > 0 ? _BRAND.slice(0, _dot) : _BRAND;
-const BRAND_ACCENT = _dot > 0 ? _BRAND.slice(_dot) : "";
+// Wordmark — one rule for the desktop column and the phone app bar
+// (lib/brand.ts: a domain ending like ".ai" is dropped).
+const { main: BRAND_MAIN, accent: BRAND_ACCENT } = wordmarkParts(BRAND);
 
 /* ────────────────────────────────────────────────────────────────
    Geteilter Zustand der Handy-Navigation.
@@ -165,7 +164,7 @@ export default function MobileNav({
               }}
             >
               {BRAND_MAIN}
-              <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>
+              {BRAND_ACCENT && <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>}
             </Link>
           )}
         </div>

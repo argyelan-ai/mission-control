@@ -32,7 +32,10 @@ import {
 export const NEW_CHAT_HREF = "/sessions?new=1";
 
 /** The full list: agents by project, head runs with their archive, groups
- *  and the group archive — none of them rows of this list. */
+ *  and the group archive — none of them rows of this list. Reached through
+ *  the search ("All chats" command); the quiet link under the desktop list
+ *  left on 29.11.2026 (operator: not useful there). On the phone, back from
+ *  any chat shows the same list. */
 export const ALL_CHATS_HREF = "/sessions?all=1";
 
 /** Row dot per chat state. "Waiting for you" uses the brightest neutral — the
@@ -291,10 +294,10 @@ function Section({
 
 /**
  * The chat list of the shell — the same list in the phone drawer and in the
- * desktop column (operator decision 2026-11-18, variant A's menu): "New chat"
- * on top, then "Waiting for you", "Today", "Earlier". A calm list: title and
+ * desktop column (operator decision 2026-11-18, variant A's menu):
+ * "Waiting for you", "Pinned", "Today", "Earlier". A calm list: title and
  * time, one muted dot for state, no boxes and no runtime badges. The caller
- * puts its own destinations underneath.
+ * puts "New chat" (NewChatLink) and its menu above it (29.11.2026).
  */
 const RECORD_KEY = ["chat-record", "chats"] as const;
 const TITLE_MAX = 200;
@@ -509,6 +512,25 @@ function useRowActions(activeKey: string | null) {
   return { run, dialogs };
 }
 
+/** "New chat" — the first row of the drawer and of the desktop column. It
+ *  sits above the menu (operator request 29.11.2026, like a desktop chat
+ *  app), so it is no longer part of the scrolling list. */
+export function NewChatLink({ onNavigate, className = "" }: { onNavigate?: () => void; className?: string }) {
+  const t = useTranslations("cockpit");
+  return (
+    <Link
+      href={NEW_CHAT_HREF}
+      onClick={onNavigate}
+      data-testid="chat-list-new"
+      className={`flex items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm transition-colors hover:bg-[var(--color-bg-hover)] ${className}`}
+      style={{ color: C.textPrimary, border: `1px solid ${C.borderActive}`, fontWeight: 500 }}
+    >
+      <SquarePen size={16} aria-hidden />
+      {t("newChat")}
+    </Link>
+  );
+}
+
 export function ChatList({ onNavigate }: { onNavigate?: () => void }) {
   const t = useTranslations("cockpit");
   const pathname = usePathname() ?? "/";
@@ -543,16 +565,6 @@ export function ChatList({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="chat-list">
-      <Link
-        href={NEW_CHAT_HREF}
-        onClick={onNavigate}
-        data-testid="chat-list-new"
-        className="flex items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm transition-colors hover:bg-[var(--color-bg-hover)]"
-        style={{ color: C.textPrimary, border: `1px solid ${C.borderActive}`, fontWeight: 500 }}
-      >
-        <SquarePen size={16} aria-hidden />
-        {t("newChat")}
-      </Link>
       <Section label={t("sectionWaiting")} entries={waiting} testId="chat-section-waiting" {...sectionProps} />
       <Section label={t("chatRowSectionPinned")} entries={pinned} testId="chat-section-pinned" {...sectionProps} />
       <Section label={t("sectionToday")} entries={today} testId="chat-section-today" {...sectionProps} />
@@ -562,17 +574,6 @@ export function ChatList({ onNavigate }: { onNavigate?: () => void }) {
           {t("emptyChats")}
         </p>
       )}
-      {/* A quiet link (K11), desktop only: the phone reaches the same list
-          with back from any chat. */}
-      <Link
-        href={ALL_CHATS_HREF}
-        onClick={onNavigate}
-        data-testid="chat-list-all"
-        className="hidden md:flex items-center min-h-11 px-3 rounded-lg text-sm transition-colors hover:bg-[var(--color-bg-hover)]"
-        style={{ color: C.textMuted }}
-      >
-        {t("allChats")}
-      </Link>
       {dialogs}
       {toastHost && <ChatUndoToast />}
     </div>
