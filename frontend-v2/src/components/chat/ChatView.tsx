@@ -1038,9 +1038,10 @@ export function ChatView({
         capabilities={stream.capabilities}
         boundModel={pairModel}
         boxName={chatBox.box}
-        // A further chat's stream reports no model list: the chip names the
-        // model; the Claude alias list only where the chat runs Claude.
-        modelReadOnly={furtherChat && recordRow?.harness !== "claude"}
+        // A further chat offers a model choice only when its own stream
+        // reports one (capability, never a harness name — PRINCIPLES §3.4);
+        // otherwise the chip just names the model.
+        modelReadOnly={furtherChat && !stream.capabilities?.modelOptions?.length}
         chipSlot={draft?.chip ?? null}
         // Model and effort belong to the agent's running session, not to a
         // chat that does not exist yet.
