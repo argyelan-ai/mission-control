@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, text, update
+from sqlalchemy import and_, delete, false, func, or_, text, update
 from sqlalchemy import select as sa_select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -1413,12 +1413,18 @@ async def chat_history(
     limit: int = 200,
     before: uuid.UUID | None = None,
     kinds: Iterable[str] | None = None,
+    session_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """The newest ``limit`` events of a chat (oldest first), or the page
     right before event ``before`` — order is (ts, seq) across all sessions.
     ``kinds`` = only events of these kinds (the switch cards of a long chat
-    sit far behind its newest page); paging works the same inside them."""
+    sit far behind its newest page); paging works the same inside them.
+    ``session_id`` = only the events of that session of the chat (an earlier
+    lead session read on its own, ADR-106); the caller checks it belongs to
+    the chat."""
     q = select(ChatEvent).where(ChatEvent.chat_id == chat_id)
+    if session_id is not None:
+        q = q.where(ChatEvent.session_id == session_id)
     cleared = (
         await session.execute(sa_select(Chat.__table__.c.cleared_at).where(Chat.__table__.c.id == chat_id))
     ).scalar_one_or_none()
@@ -1468,6 +1474,103 @@ async def chat_history(
             for s in sessions
         ],
     }
+
+
+#: The first user line of a session is cut to this many characters.
+FIRST_LINE_MAX = 120
+
+
+def first_line_of(text: str | None, max_len: int = FIRST_LINE_MAX) -> str | None:
+    """The first non-empty line, whitespace joined, cut at a word boundary
+    with "…" when longer than ``max_len``. ``None`` for empty text."""
+    for line in (text or "").splitlines():
+        line = " ".join(line.split())
+        if not line:
+            continue
+        if len(line) <= max_len:
+            return line
+        cut = line[: max_len - 1]
+        space = cut.rfind(" ")
+        if space >= max_len // 2:
+            cut = cut[:space]
+        return cut.rstrip() + "…"
+    return None
+
+
+async def session_summaries(session: AsyncSession, chat: Chat, *, limit: int = 100) -> list[dict[str, Any]]:
+    """One row per session of ``chat``, newest start first (ADR-106: the
+    lead's earlier sessions as a view over existing rows, no new chats).
+    Each row: start (``started_at``, else its first visible event), last
+    activity and number of events after the chat's clear point, the first
+    real user line (no subagent prompt) shortened, and ``current`` — the
+    session the chat drives now (its pinned native session, else the newest).
+    A session whose events all lie before the clear point, and that did not
+    start after it, is hidden like its events. ``chat_sessions.ended_at`` is
+    never written, so the end is the last event's time."""
+    visible = [ChatEvent.chat_id == chat.id]
+    if chat.cleared_at is not None:
+        visible.append(_after_point(chat.cleared_at))
+    stats = (await session.exec(
+        select(
+            ChatEvent.session_id,
+            func.count(),
+            func.min(ChatEvent.ts),
+            func.max(ChatEvent.ts),
+        )
+        .where(*visible)
+        .group_by(ChatEvent.session_id)
+    )).all()
+    by_session = {sid: (int(n), first, last) for sid, n, first, last in stats}
+    rows = (await session.exec(select(ChatSession).where(ChatSession.chat_id == chat.id))).all()
+    cleared = _aware(chat.cleared_at)
+    out: list[dict[str, Any]] = []
+    for s in rows:
+        n, first_ts, last_ts = by_session.get(s.id, (0, None, None))
+        started = _aware(s.started_at) or _aware(first_ts)
+        if cleared is not None and n == 0 and (started is None or started <= cleared):
+            continue
+        out.append({"_row": s, "events": n, "startedAt": started, "lastActivityAt": _aware(last_ts)})
+    out.sort(key=lambda r: (r["startedAt"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
+    out = out[:limit]
+    current_native = chat.native_session_id
+    if current_native is None or not any(r["_row"].native_session_id == current_native for r in out):
+        current_native = out[0]["_row"].native_session_id if out else None
+    result = []
+    for r in out:
+        s = r.pop("_row")
+        line = None
+        if r["events"]:
+            sidechain = func.coalesce(ChatEvent.payload["sidechain"].as_boolean(), false())
+            first_user = (await session.exec(
+                select(ChatEvent.search_text)
+                .where(
+                    *visible,
+                    ChatEvent.session_id == s.id,
+                    ChatEvent.kind == "message",
+                    ChatEvent.role == "user",
+                    sidechain == false(),
+                )
+                .order_by(ChatEvent.ts.asc().nulls_last(), ChatEvent.seq.asc())
+                .limit(5)
+            )).all()
+            for text in first_user:
+                line = first_line_of(text)
+                if line:
+                    break
+        result.append({
+            "id": str(s.id),
+            "harness": s.harness,
+            "model": s.model,
+            "place": s.place,
+            "nativeSessionId": s.native_session_id,
+            "startedAt": r["startedAt"].isoformat() if r["startedAt"] else None,
+            "lastActivityAt": r["lastActivityAt"].isoformat() if r["lastActivityAt"] else None,
+            "events": r["events"],
+            "firstUserLine": line,
+            "current": s.native_session_id == current_native,
+            "error": s.last_error,
+        })
+    return result
 
 
 async def search(session: AsyncSession, user: Any, query: str, *, limit: int = 50) -> list[dict[str, Any]]:

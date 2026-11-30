@@ -29,7 +29,9 @@ that builds them.
    menus: chat, models, knowledge (stages 1–2).
 2. **Chats instead of fixed agents.** No named, long-running agents. Every
    chat picks its model and harness and can switch both at any time
-   (stage 1).
+   (stage 1). An agent stays only as the starting point of a chat: who it
+   starts with, with an inbox (its main chat) and a notebook; "+ New"
+   always starts a fresh conversation (ADR-106).
 3. **Local AI and devices belong to the core.** MC sets up models on the
    operator's devices (GPU boxes, Windows PCs, later others); the speed is
    visible in the chat. Local first, the cloud as fallback (stage 3).

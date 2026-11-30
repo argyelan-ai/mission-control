@@ -107,6 +107,62 @@ def can_start_chat(agent: Any) -> bool:
     return any(supported(agent) for supported in _FURTHER_CHAT_SUPPORT.values())
 
 
+def host_fresh_supported(agent: Any) -> bool:
+    """True when this agent runs ONE coding-CLI session on the host that MC
+    can start over: the record is on (so the earlier sessions stay readable
+    as rows of its main chat) and MC has a key channel into that session
+    (``agent_chat_input._target_kind`` = ``"boss"``, the same channel the
+    ``/clear`` rollover of the agent chat uses)."""
+    if not bool(getattr(settings, "chat_record_enabled", False)):
+        return False
+    if getattr(agent, "agent_runtime", None) != "host":
+        return False
+    if (getattr(agent, "harness", None) or "claude") != "claude":
+        return False
+    from app.services.agent_chat_input import InputNotSupportedError, _target_kind
+
+    try:
+        return _target_kind(agent) == "boss"
+    except InputNotSupportedError:
+        return False
+
+
+#: Which agents can start a fresh session in their one running process, per
+#: chat harness. Asked only when no further chat can run (``many`` wins), so
+#: parallel host chats (ADR-106 §4a) become ``many`` by a rule in
+#: ``_FURTHER_CHAT_SUPPORT`` — no API or client change.
+_FRESH_CHAT_SUPPORT = {
+    "claude": host_fresh_supported,
+}
+
+#: What "+ New" means for an agent (ADR-106 §2): ``many`` = a further chat
+#: next to the main chat · ``fresh`` = the one running session starts over,
+#: earlier sessions stay readable · ``one`` = only the main chat.
+CHAT_MODES = ("many", "fresh", "one")
+
+
+def chat_mode(agent: Any) -> str:
+    """The agent's chat mode from the two registries above — the UI reads it
+    (``Agent.chat_mode``) instead of deriving it from harness or agent names.
+    Never raises: an agent the rules cannot place is ``one``."""
+    try:
+        if can_start_chat(agent):
+            return "many"
+        if any(supported(agent) for supported in _FRESH_CHAT_SUPPORT.values()):
+            return "fresh"
+    except Exception:  # a row read never fails over a capability
+        logger.warning("chat mode: could not classify agent %s", getattr(agent, "id", None), exc_info=True)
+    return "one"
+
+
+def further_chat_harnesses() -> list[str]:
+    """The chat harnesses whose further chats exist for the product: a
+    support rule here AND a resume style in the record (a harness without one
+    cannot pin a session). The chat list shows further chats of exactly these
+    harnesses instead of a constant of its own."""
+    return sorted(h for h in _FURTHER_CHAT_SUPPORT if h in chat_record.RESUME_STYLE)
+
+
 async def resolve_chat(session: AsyncSession, user: Any, agent: Any, chat_id: uuid.UUID | None) -> str | None:
     """The chat id to hand to the daemon, or None for the agent's own chat.
 

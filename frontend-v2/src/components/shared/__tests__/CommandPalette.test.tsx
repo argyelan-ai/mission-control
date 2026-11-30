@@ -218,6 +218,21 @@ describe("CommandPalette — typing: groups and ranking", () => {
     expect(nav.push).toHaveBeenCalledWith(NEW_CHAT_HREF);
   });
 
+  // The column's "All chats" link is gone (29.11.2026); head runs, groups and
+  // their archives stay reachable on the desktop through the search.
+  it("'Commands' holds All chats, which opens the full list", () => {
+    renderPalette();
+    fireEvent.change(input(), { target: { value: "all chats" } });
+    fireEvent.click(within(group("palette-group-commands")!).getByText(en.cockpit.allChats));
+    expect(nav.push).toHaveBeenCalledWith("/sessions?all=1");
+  });
+
+  it("finds All chats by 'archive' too", () => {
+    renderPalette();
+    fireEvent.change(input(), { target: { value: "archive" } });
+    expect(within(group("palette-group-commands")!).getByText(en.cockpit.allChats)).toBeInTheDocument();
+  });
+
   it("no fake 'New task' command that only opens a page", () => {
     renderPalette();
     fireEvent.change(input(), { target: { value: "new" } });

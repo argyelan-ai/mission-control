@@ -1556,7 +1556,9 @@
     "collapseSidebar": "Leiste einklappen",
     "expandSidebar": "Leiste ausklappen",
     "voiceButton": "Sprache (Jarvis)",
-    "skipToComposer": "Zum Eingabefeld"
+    "skipToComposer": "Zum Eingabefeld",
+    "resizeSidebar": "Seitenleistenbreite ändern",
+    "resizeSidebarHint": "Ziehen ändert die Breite · Doppelklick setzt zurück"
   },
   "login": {
     "consoleAccess": "Konsole · Zugang",
