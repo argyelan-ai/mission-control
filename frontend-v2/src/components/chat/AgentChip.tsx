@@ -34,7 +34,7 @@ import type { NewChatAgent, NewChatChoices } from "@/lib/chatList";
 import { HarnessIcon, harnessLabel } from "@/components/shared/HarnessIcon";
 import { useRuntimeRows } from "@/lib/runtimeRows";
 import type { Runtime } from "@/lib/types";
-import { shortModelName } from "./SpeedLine";
+import { shortModelName } from "./chatBox";
 
 /** A chip row: the session row's facts plus the harness and model binding
  *  (all carried by the sessions list's `SessionAgent`). */
@@ -46,7 +46,7 @@ export type ChipAgent = NewChatAgent & {
 
 /**
  * The model a row names: the agent's own model first, the bound runtime's
- * model id second — the speed line's chain (SpeedLine: `model ??
+ * model id second — the chat model chain (chatBox: `model ??
  * runtime.model_identifier`), cut the same way (`shortModelName`). Nothing
  * known → null, so the row draws no second line.
  */

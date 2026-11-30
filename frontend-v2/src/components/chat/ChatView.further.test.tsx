@@ -138,6 +138,7 @@ function mkRecord(overrides: Partial<RecordChatResult> = {}): RecordChatResult {
     disabled: false,
     missing: false,
     recordChats: CHATS,
+    chatModel: null,
     ...overrides,
   };
 }
@@ -248,6 +249,26 @@ describe("ChatView — further chat (?chat=)", () => {
     await waitFor(() => expect(mockSendToChat).toHaveBeenCalledWith("agent-1", "chat-2", "hello two"));
     expect(api.chat.sendText).not.toHaveBeenCalled();
     expect(rec.echoSent).toHaveBeenCalledWith("hello two", false);
+  });
+
+  it("names the further chat's own model in the composer chip, read-only — never \"—\" (operator finding 29.11.2026)", () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({ chatModel: "mc-openai/GLM-5.3-Flash-EXL3" }));
+    renderView();
+    const chip = screen.getByTestId("model-chip-static");
+    expect(chip).toHaveTextContent(/^GLM-5.3-Flash-EXL3$/);
+    // No Claude alias list for a chat that reports no model list.
+    expect(screen.queryByTestId("model-chip")).toBeNull();
+  });
+
+  it("a message sent while the further chat's turn runs goes in as mid-turn", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    const rec = mkRecord({ state: { kind: "state", status: "working", prompt: null } });
+    mockRecord.mockReturnValue(rec);
+    renderView();
+    await send("also add foam");
+    await waitFor(() => expect(mockSendToChat).toHaveBeenCalledWith("agent-1", "chat-2", "also add foam"));
+    expect(rec.echoSent).toHaveBeenCalledWith("also add foam", true);
   });
 
   it("the agent's own chat still sends without a chatId", async () => {

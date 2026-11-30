@@ -48,7 +48,6 @@ vi.mock("@/lib/api", () => ({
 }));
 const adminMock = vi.hoisted(() => ({ admin: true }));
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => adminMock.admin }));
-vi.mock("./SpeedLine", () => ({ SpeedLine: () => <div data-testid="speed-line-stub" /> }));
 const navMock = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => navMock.params }));
 vi.mock("@/components/layout/ChatDrawer", () => ({ DrawerButton: () => null }));
@@ -119,7 +118,7 @@ function mkStream(overrides: Partial<UseChatStreamResult> = {}): UseChatStreamRe
 }
 
 function mkRecord(overrides: Partial<RecordChatResult> = {}): RecordChatResult {
-  return { ...mkStream({ session: null }), disabled: false, missing: false, recordChats: [], ...overrides };
+  return { ...mkStream({ session: null }), disabled: false, missing: false, recordChats: [], chatModel: null, ...overrides };
 }
 
 function OpenChatProbe() {
@@ -214,7 +213,7 @@ describe("ChatView — New chat draft", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("claims nothing about a chat that does not exist yet: no model or effort chip, no speed line", () => {
+  it("claims nothing about a chat that does not exist yet: no model or effort chip, no speed", () => {
     // Capabilities that put the effort chip on any other composer.
     record = mkRecord({ capabilities: { effortReason: "model_no_effort", effortLevels: [], canSwitchEffort: false } as never });
     renderDraft(vi.fn());
@@ -223,7 +222,7 @@ describe("ChatView — New chat draft", () => {
     expect(screen.queryByTestId("effort-chip-static")).toBeNull();
     expect(screen.queryByTestId("model-chip")).toBeNull();
     expect(screen.queryByTestId("model-chip-static")).toBeNull();
-    expect(screen.queryByTestId("speed-line-stub")).toBeNull();
+    expect(screen.queryByTestId("subline-tps")).toBeNull();
   });
 
   it("nobody alive: header and chip, no input to type into", () => {

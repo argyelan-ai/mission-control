@@ -14,6 +14,7 @@ import {
   ECHO_CONFIRM_TIMEOUT_MS,
   MAX_CHAT_EVENTS,
   seedSequence,
+  sendAwaitsAnswer,
   type PendingEcho,
 } from "./useChatStream";
 import type {
@@ -1039,5 +1040,14 @@ describe("Live-Werkzeugausgabe (tool_output) — eigenes Fach je Werkzeugaufruf"
     let st = createInitialChatState();
     for (const ev of seedSequence([done], [out("t1", "alt")])) st = chatReducer(st, ev);
     expect(st.toolOutputs).toEqual({});
+  });
+});
+
+describe("sendAwaitsAnswer — 'Sent…' only for a send from rest (operator finding 29.11.2026)", () => {
+  it("a send from rest waits for the first sign of the turn", () => {
+    expect(sendAwaitsAnswer(false)).toBe(true);
+  });
+  it("a send into a running turn does not cover the working agent", () => {
+    expect(sendAwaitsAnswer(true)).toBe(false);
   });
 });

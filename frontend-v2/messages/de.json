@@ -5648,12 +5648,9 @@
       "waitingInput": "Wartet auf dich"
     },
     "speed": {
-      "label": "Modell und Box",
       "tps": "{tps} tok/s",
       "boxTps": "Tempo der ganzen Box, live gemessen",
-      "tpsNone": "– tok/s",
-      "lastTps": "Zuletzt gemessenes Tempo dieser Box",
-      "noTps": "Diese Box hat noch kein Tempo gemessen"
+      "lastTps": "Zuletzt gemessenes Tempo dieser Box"
     },
     "openLastChat": "Deinen letzten Chat öffnen",
     "switch": {

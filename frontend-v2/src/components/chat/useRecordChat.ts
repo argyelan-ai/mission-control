@@ -37,6 +37,7 @@ import {
   markEchoStarting,
   markUnconfirmedEchoes,
   reconcilePendingEchoes,
+  sendAwaitsAnswer,
   withdrawPendingEcho,
   type ChatReducerState,
   type PendingEcho,
@@ -67,7 +68,16 @@ const TURN_SIGNS = new Set(["state", "tool", "thinking", "message", "preview", "
 export type RecordHistoryPage = {
   events: { id: string; seq: number; sessionId: string; event: ChatEvent }[];
   hasMore: boolean;
-  chat?: { id: string; title: string; harness: string | null; model: string | null };
+  chat?: {
+    id: string;
+    title: string;
+    harness: string | null;
+    model: string | null;
+    /** The chat's turn, read from its own session file (`chat_turn_state`):
+     *  busy = a turn runs, idle = it ended, stale = no sign of life. */
+    turnState?: "busy" | "idle" | "stale" | null;
+    turnStateAt?: string | null;
+  };
 };
 
 /** The URL of a further chat on the sessions page. */
@@ -152,6 +162,11 @@ const NO_RESULTS: UseChatStreamResult["elicitationResults"] = {};
  *  "Sent" line covers the turn after a send (`awaitingResponse`). Never
  *  "unknown": nothing is wrong, there is just no probe for this chat. */
 const RECORD_IDLE: StateEvent = { kind: "state", status: "idle", prompt: null };
+/** The record's session file says a turn runs (`turnState: "busy"`). Before
+ *  29.11.2026 the record view always claimed "ready": a message sent into
+ *  the running turn then read "Sent…" for as long as the agent wrote no new
+ *  row, and its echo was accused "unconfirmed" while the agent held it. */
+const RECORD_WORKING: StateEvent = { kind: "state", status: "working", prompt: null };
 
 export type RecordChatResult = UseChatStreamResult & {
   /** The record is off (404 `chat_record_disabled`) — show the agent's own chat. */
@@ -160,6 +175,8 @@ export type RecordChatResult = UseChatStreamResult & {
   missing: boolean;
   /** The chats of the record, for the header name (empty until loaded). */
   recordChats: RecordChat[];
+  /** The model of this chat's pair as the record stores it (null until read). */
+  chatModel: string | null;
 };
 
 export function useRecordChat(chatId: string | null, active = true): RecordChatResult {
@@ -184,6 +201,13 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
     setEchoesState(next);
   }, []);
   const [awaiting, setAwaiting] = useState(false);
+  const [chatModel, setChatModel] = useState<string | null>(null);
+  const [turnBusy, setTurnBusy] = useState(false);
+  // The turn's last sign of life as the record reported it (server clock).
+  // A send remembers the value it saw; a busy turn whose stamp moved on
+  // since then is alive after the send — no browser/server clock compare.
+  const turnAtRef = useRef<string | null>(null);
+  const turnAtAtSendRef = useRef<string | null | undefined>(undefined);
   // Bumped on every send: restarts the "Sent" ceiling.
   const [sendSeq, setSendSeq] = useState(0);
   const [recordChats, setRecordChats] = useState<RecordChat[]>([]);
@@ -195,6 +219,8 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   const prevChat = useRef<string | null>(chatId);
   if (prevChat.current !== chatId) {
     prevChat.current = chatId;
+    turnAtRef.current = null;
+    turnAtAtSendRef.current = undefined;
     seen.current = new Set();
     seeded.current = false;
     echoesRef.current = [];
@@ -202,6 +228,18 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   }
 
   const apply = useCallback((page: RecordHistoryPage, full: boolean) => {
+    if (page.chat) {
+      setChatModel(page.chat.model && page.chat.model.trim() ? page.chat.model : null);
+      const busy = page.chat.turnState === "busy";
+      setTurnBusy(busy);
+      // The turn runs and was alive after the send: the agent took it — the
+      // same as a state frame ending "Sent" in the agent's own chat.
+      const at = page.chat.turnStateAt ?? null;
+      turnAtRef.current = at;
+      if (busy && turnAtAtSendRef.current !== undefined && at !== turnAtAtSendRef.current) {
+        setAwaiting(false);
+      }
+    }
     const fresh: ChatEvent[] = [];
     for (const row of page.events ?? []) {
       if (!row?.event) continue;
@@ -297,15 +335,15 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   }, [chatId, active, disabled, missing, pollMs, read]);
 
   // Echoes the record does not confirm in time say so — the same clock as
-  // the agent's own chat. There is no live "working" state here, so the
-  // clock always runs (a line the daemon holds behind a running reply can
-  // read "unconfirmed" until it lands; it retires as soon as it does).
+  // the agent's own chat: while the record says the turn runs, a line sent
+  // into it is queued (the daemon holds it behind the running reply) and no
+  // clock runs; once the turn ends the clock restarts.
   const echoesPending = echoes.some((e) => e.status === "pending" || e.status === "queued");
   useEffect(() => {
     if (!echoesPending) return;
-    const id = setInterval(() => setEchoes((prev) => markUnconfirmedEchoes(prev, Date.now(), false)), 1_000);
+    const id = setInterval(() => setEchoes((prev) => markUnconfirmedEchoes(prev, Date.now(), turnBusy)), 1_000);
     return () => clearInterval(id);
-  }, [echoesPending, setEchoes]);
+  }, [echoesPending, setEchoes, turnBusy]);
 
   // "Sent" has a hard ceiling: with no state frame, a turn that writes
   // nothing (refused, cancelled, lost) would otherwise hold it for good.
@@ -316,9 +354,13 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   }, [awaiting, sendSeq]);
 
   const echoSent = useCallback(
-    (text: string) => {
-      setEchoes((prev) => [...prev, { id: `rec-${Date.now()}-${prev.length}`, text, sentAt: Date.now(), status: "pending" }]);
-      setAwaiting(true);
+    (text: string, midTurn = false) => {
+      const now = Date.now();
+      turnAtAtSendRef.current = turnAtRef.current;
+      setEchoes((prev) => [...prev, { id: `rec-${now}-${prev.length}`, text, sentAt: now, status: "pending", midTurn }]);
+      // Into a running turn: the turn is already on screen as "working";
+      // "Sent…" would cover it (sendAwaitsAnswer).
+      setAwaiting(sendAwaitsAnswer(midTurn));
       setSendSeq((n) => n + 1);
     },
     [setEchoes],
@@ -344,7 +386,7 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   return {
     events: chatState?.events ?? NO_EVENTS,
     subagentRuns: [],
-    state: loading ? null : RECORD_IDLE,
+    state: loading ? null : turnBusy ? RECORD_WORKING : RECORD_IDLE,
     usage: null,
     session: null,
     hasMore,
@@ -366,5 +408,6 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
     disabled,
     missing,
     recordChats,
+    chatModel,
   };
 }

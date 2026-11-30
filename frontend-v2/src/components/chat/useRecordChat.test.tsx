@@ -167,6 +167,70 @@ describe("useRecordChat", () => {
     expect(historyCalls().length - before).toBe(2);
   });
 
+  it("names the chat's own model and its running turn from the record (operator finding 29.11.2026)", async () => {
+    answer(() => ({ ...page([msg("a", "user", "build it")]), chat: { id: "chat-2", title: "x", harness: "omp", model: "GLM-5.3-Flash-EXL3", turnState: "busy", turnStateAt: "2026-11-19T10:00:05Z" } }));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.events).toHaveLength(1));
+    expect(result.current.chatModel).toBe("GLM-5.3-Flash-EXL3");
+    // A busy turn is "working", not the quiet "ready" the record used to claim.
+    expect(result.current.state?.status).toBe("working");
+  });
+
+  it("a message sent into a running turn is queued and visible, and 'Sent' does not cover the working agent", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answer(() => ({ ...page([msg("a", "user", "build it"), tool("t1", "done")]), chat: { id: "chat-2", title: "x", harness: "omp", model: "m", turnState: "busy", turnStateAt: "2026-11-19T10:00:05Z" } }));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.state?.status).toBe("working"));
+    act(() => result.current.echoSent("also add foam", true));
+    expect(result.current.pendingEchoes.map((e) => e.text)).toEqual(["also add foam"]);
+    expect(result.current.awaitingResponse).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ECHO_CONFIRM_TIMEOUT_MS + 2_000);
+    });
+    // Held behind the running reply: queued, never accused "unconfirmed".
+    expect(result.current.pendingEchoes[0]?.status).toBe("queued");
+  });
+
+  it("a send from rest ends 'Sent' as soon as the record says the turn runs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let turnState = "idle";
+    let turnStateAt = "2026-11-19T10:00:05Z";
+    answer(() => ({ ...page([msg("a", "user", "old")]), chat: { id: "chat-2", title: "x", harness: "omp", model: "m", turnState, turnStateAt } }));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.state?.status).toBe("idle"));
+    act(() => result.current.echoSent("hello", false));
+    expect(result.current.awaitingResponse).toBe(true);
+    turnState = "busy";
+    turnStateAt = new Date(Date.now() + 1_000).toISOString();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECORD_CHAT_FAST_POLL_MS + 10);
+    });
+    await waitFor(() => expect(result.current.awaitingResponse).toBe(false));
+    expect(result.current.state?.status).toBe("working");
+  });
+
+  it("'Sent' ends on the server's own stamp moving on — a browser clock ahead of the server does not matter", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let turnState = "idle";
+    let turnStateAt = "2026-11-19T10:00:05Z";
+    answer(() => ({ ...page([msg("a", "user", "old")]), chat: { id: "chat-2", title: "x", harness: "omp", model: "m", turnState, turnStateAt } }));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.state?.status).toBe("idle"));
+    act(() => result.current.echoSent("hello", false));
+    // Busy, but the stamp has not moved since the send: not yet a sign.
+    turnState = "busy";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECORD_CHAT_FAST_POLL_MS + 10);
+    });
+    expect(result.current.awaitingResponse).toBe(true);
+    // The stamp moves on — still long before the browser's "now" (skew).
+    turnStateAt = "2026-11-19T10:00:09Z";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECORD_CHAT_FAST_POLL_MS + 10);
+    });
+    await waitFor(() => expect(result.current.awaitingResponse).toBe(false));
+  });
+
   it("after the first read the poll asks only a small page, merged by event id", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let events: ChatEvent[] = [msg("a", "user", "hi"), msg("b", "assistant", "hello")];

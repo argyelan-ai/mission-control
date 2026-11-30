@@ -98,6 +98,18 @@ export function retireEchoesAnsweredByRollover(echoes: PendingEcho[]): PendingEc
   return next.length === echoes.length ? echoes : next;
 }
 
+/**
+ * Whether a send shows "Sent…" until the agent shows a sign of the turn.
+ * Only a send from rest does: a line sent into a running turn finds the
+ * agent already working — the status says so, and the line waits as a
+ * queued echo. "Sent…" outranks every state, so it would hide the working
+ * agent until the next transcript row (operator finding 29.11.2026: omp
+ * writes a thinking block only when it ends, "Sent…" stood for 40 s+).
+ */
+export function sendAwaitsAnswer(midTurn: boolean): boolean {
+  return !midTurn;
+}
+
 /** Echo states that are simply waiting on something known and expected — no
  *  warning belongs on any of them. */
 export function isCalmEchoStatus(status: EchoStatus): boolean {
@@ -767,7 +779,7 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
       ...prev,
       { id: `echo-${echoSeqRef.current}`, text, sentAt: Date.now(), status: "pending", midTurn },
     ]);
-    setAwaitingResponse(true);
+    setAwaitingResponse(sendAwaitsAnswer(midTurn));
   }, []);
 
   const echoFailed = useCallback((text: string) => {
