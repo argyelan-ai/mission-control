@@ -1143,7 +1143,7 @@ describe("ChatView", () => {
       })
     );
     const { rerender } = renderChatView();
-    const el = screen.getByTestId("preview-row").closest(".overflow-y-auto") as HTMLElement;
+    const el = screen.getByTestId("streaming-answer").closest(".overflow-y-auto") as HTMLElement;
     Object.defineProperty(el, "clientHeight", { value: 600, configurable: true });
     Object.defineProperty(el, "scrollHeight", { value: 950, configurable: true });
     el.scrollTop = 350;
@@ -1415,6 +1415,7 @@ describe("ChatView", () => {
     );
     renderChatView();
     expect(screen.queryByTestId("preview-row")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("streaming-answer")).not.toBeInTheDocument();
   });
 
   it("leitet das laufende Werkzeug in die Statuszeile", () => {
@@ -1436,21 +1437,26 @@ describe("ChatView", () => {
     expect(screen.getByTestId("status-label")).not.toHaveTextContent("Read foo.py");
   });
 
-  it("zeigt die ACP-Vorschau als laufende Antwort NACH dem Verlauf, sichtbar markiert", () => {
+  // Operator 01.12.2026: the running answer looks like the finished answer
+  // from the first word (Claude desktop app) — no "live preview" label, no
+  // grey monospace, no clamp; the final message replaces it without a jump.
+  it("zeigt die ACP-Vorschau als laufende Antwort NACH dem Verlauf, im Look der fertigen Antwort", async () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         events: [MSG],
         state: { kind: "state", status: "working", prompt: null },
-        preview: { kind: "preview", uuid: null, ts: "2026-08-31T00:00:00Z", text: "Ich lese gerade foo.py …", source: "acp" },
+        preview: { kind: "preview", uuid: null, ts: "2026-08-31T00:00:00Z", text: "Ich lese gerade **foo.py** …", source: "acp" },
       })
     );
     renderChatView();
 
-    const row = screen.getByTestId("preview-row");
-    expect(row).toHaveTextContent("Ich lese gerade foo.py …");
-    // Sichtbar als Vorschau gekennzeichnet — nie verwechselbar mit einer
-    // bestaetigten Antwort aus dem Transkript.
-    expect(row).toHaveTextContent("Live preview");
+    const row = screen.getByTestId("streaming-answer");
+    await waitFor(() => expect(row).toHaveTextContent("Ich lese gerade foo.py …"));
+    expect(row).not.toHaveTextContent("Live preview");
+    expect(row.querySelector("pre")).toBeNull();
+    expect(row.querySelector("strong")).toHaveTextContent("foo.py");
+    expect(screen.queryByTestId("preview-row")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("preview-clamp")).not.toBeInTheDocument();
     expect(screen.getByText("Hallo!").compareDocumentPosition(row)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     );
@@ -1468,7 +1474,7 @@ describe("ChatView", () => {
       })
     );
     renderChatView();
-    expect(screen.queryByTestId("preview-row")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("streaming-answer")).not.toBeInTheDocument();
     const row = screen.getByTestId("live-thinking");
     expect(row).toHaveTextContent("Thinking");
     expect(row).toHaveTextContent("≈100 tokens");
@@ -1481,26 +1487,37 @@ describe("ChatView", () => {
   // spec A shows the task's steps as sections in the timeline instead —
   // covered by ChatView.tasks.test.tsx ("never renders the old task block").
 
-  it("deckelt die ACP-Vorschau in der Hoehe, damit nichts springt", () => {
+  it("tauscht die laufende Antwort ohne Sprung gegen die fertige Nachricht", async () => {
+    const preview = { kind: "preview" as const, uuid: null, ts: "2026-12-01T00:00:00Z", text: "Fertig: **alles** gut.", source: "acp" as const };
     mockUseChatStream.mockReturnValue(
-      mkStream({
-        events: [MSG],
-        state: { kind: "state", status: "working", prompt: null },
-        preview: { kind: "preview", uuid: null, ts: "2026-08-31T00:00:00Z", text: "a\nb\nc", source: "acp" },
-      })
+      mkStream({ events: [MSG], state: { kind: "state", status: "working", prompt: null }, preview })
     );
-    renderChatView();
-    // Der Text laeuft am unteren Rand mit (justify-end) und waechst nur bis zum
-    // Deckel — danach steht der Block still, aeltere Zeilen wandern oben raus.
-    const clamp = screen.getByTestId("preview-clamp");
-    expect(clamp.className).toMatch(/overflow-hidden/);
-    expect(clamp.className).toMatch(/justify-end/);
+    const { rerender } = renderChatView();
+    const live = screen.getByTestId("streaming-answer");
+    await waitFor(() => expect(live).toHaveTextContent("Fertig: alles gut."));
+    const liveBox = live.className;
+    const liveP = live.querySelector("p")!.outerHTML;
+
+    const answer = {
+      kind: "message" as const, uuid: "ans-1", ts: "2026-12-01T00:00:01Z", role: "assistant" as const,
+      text: "Fertig: **alles** gut.", model: null, sidechain: false,
+    };
+    mockUseChatStream.mockReturnValue(
+      mkStream({ events: [MSG, answer], state: { kind: "state", status: "idle", prompt: null }, preview: null })
+    );
+    rerender(
+      <ChatView agent={mkAgent()} hasTranscript detailLevel="normal" onDetailLevelChange={noop} centerView="chat" onCenterViewChange={noop} />
+    );
+    expect(screen.queryByTestId("streaming-answer")).not.toBeInTheDocument();
+    const done = screen.getByText("alles").closest("[data-quote-message]") as HTMLElement;
+    expect(done.className).toBe(liveBox);
+    expect(done.querySelector("p")!.outerHTML).toBe(liveP);
   });
 
   it("rendert ohne Vorschau keine Vorschau-Zeile", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG], preview: null }));
     renderChatView();
-    expect(screen.queryByTestId("preview-row")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("streaming-answer")).not.toBeInTheDocument();
   });
 
   it("renders a pending echo as a dimmed bubble after the real timeline", () => {

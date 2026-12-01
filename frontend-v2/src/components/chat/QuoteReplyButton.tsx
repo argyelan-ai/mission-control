@@ -16,6 +16,20 @@ function selectionInside(scope: Element | null): string | null {
   return text.trim() ? text : null;
 }
 
+/** The button's box — the spacer below reserves exactly this. */
+const QUOTE_BOX_CLASS = "mt-1 -mb-2 inline-flex items-center min-h-11 min-w-11";
+
+/**
+ * The quote button's place under an answer that is still being written: the
+ * finished message brings the button, so the running answer keeps its room
+ * free — otherwise the text jumps up by one button height at the hand-off.
+ */
+export function QuoteReplySpacer() {
+  const quote = useChatQuote();
+  if (!quote) return null;
+  return <span aria-hidden="true" data-testid="quote-reply-spacer" className={QUOTE_BOX_CLASS} />;
+}
+
 /**
  * "Quote in reply" under an assistant message: the selection inside the
  * message (`[data-quote-message]`), else the whole reply, goes into the
@@ -45,7 +59,7 @@ export function QuoteReplyButton({ text }: { text: string }) {
         pickedRef.current = null;
         quote(picked ?? text);
       }}
-      className="mt-1 -mb-2 inline-flex items-center min-h-11 min-w-11 rounded opacity-70 hover:opacity-100"
+      className={`${QUOTE_BOX_CLASS} rounded opacity-70 hover:opacity-100`}
       style={{ color: C.textSecondary }}
     >
       <TextQuote size={14} aria-hidden="true" />

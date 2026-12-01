@@ -47,7 +47,7 @@ import { WorkingOnRow, type WorkingOn } from "./WorkingOnRow";
 import { matchRuns } from "./agentRuns";
 import type { TimelineItem } from "./buildTimelineItems";
 import { ChatMessage } from "./ChatMessage";
-import { PreviewRow } from "./PreviewRow";
+import { StreamingAnswer } from "./StreamingAnswer";
 import { TodoPanel } from "./TodoPanel";
 import { ToolRow } from "./ToolRow";
 import { ThinkingRow } from "./ThinkingRow";
@@ -1978,7 +1978,7 @@ export function ChatView({
               />
             ))}
 
-            {/* Die Live-Vorschau kommt zuletzt: sie ist die Antwort, die
+            {/* Die laufende Antwort kommt zuletzt: sie ist die Antwort, die
                 gerade entsteht — nach allem Bestaetigten und nach dem eigenen
                 Echo, auf das sie antwortet. NUR aus ACP-Text-Deltas: der
                 tmux-Bildschirmabgriff ("pane") zeigte Bruchstuecke, Werkzeug-
@@ -1987,10 +1987,14 @@ export function ChatView({
             {/* Ein laufender GEDANKE ist keine Antwort (20.10.2026: minutenlanges
                 Denken sah aus wie „nichts passiert"): eigene, eingeklappte
                 Zeile mit Uhr und Token-Schaetzung statt der Antwort-Vorschau. */}
+            {/* Die Antwort steht im Look der fertigen Nachricht da (01.12.2026):
+                der Reducer setzt `preview: null` im selben Schritt, in dem die
+                Antwort-Zeile ankommt — beide tauschen in EINEM Render, am
+                selben Platz, in derselben Box (StreamingAnswer). */}
             {stream.preview && stream.preview.source === "acp" && (
               stream.preview.block === "thinking"
                 ? <LiveThinkingRow preview={stream.preview} />
-                : <PreviewRow preview={stream.preview} />
+                : <StreamingAnswer text={stream.preview.text} />
             )}
 
             {/* The run-record summary card — only once the head has ended

@@ -21,6 +21,15 @@ export { USER_CLAMP_MAX_PX };
 import type { EchoStatus } from "@/hooks/useChatStream";
 import type { Harness, HostHarness } from "@/lib/types";
 
+/** The assistant answer's row and text box. Shared with StreamingAnswer: the
+ *  running answer must sit in exactly this box, or the hand-off to the
+ *  finished message jumps. */
+export const ASSISTANT_ROW_CLASS = "w-full px-4 md:px-5 py-3 md:py-4";
+/* Reading measure, not island width: at full desktop width a line ran ~95
+   characters, well past where the eye loses its place. Capped in `ch` so it
+   stays a measure and not a magic pixel number. */
+export const ASSISTANT_TEXT_CLASS = "text-[14px] leading-[1.7] max-w-[76ch] min-w-0 break-words [&>*:last-child]:mb-0";
+
 function ClampedUserContent({ text }: { text: string }) {
   return (
     // `break-words` ist hier tragend, nicht kosmetisch: die Blase ist ein
@@ -338,7 +347,7 @@ export function ChatMessage({
   }
 
   return (
-    <div className="w-full px-4 md:px-5 py-3 md:py-4" data-quote-message>
+    <div className={ASSISTANT_ROW_CLASS} data-quote-message>
       {/* Only shown when the model CHANGED (see ChatView's modelBadgeUuids):
           stamping every assistant turn with the same name is noise, but a
           switch mid-session is exactly what this fleet's operator needs to
@@ -348,12 +357,7 @@ export function ChatMessage({
           {ev.model}
         </div>
       )}
-      {/* Reading measure, not island width: at full desktop width a line ran
-          ~95 characters, well past where the eye loses its place. Capped in
-          `ch` so it stays a measure and not a magic pixel number; below md the
-          viewport is narrower than the cap anyway, so this is desktop-only in
-          effect. */}
-      <div className="text-[14px] leading-[1.7] max-w-[76ch] min-w-0 break-words [&>*:last-child]:mb-0">
+      <div className={ASSISTANT_TEXT_CLASS}>
         <MarkdownContent content={ev.text} />
       </div>
       <QuoteReplyButton text={ev.text} />
