@@ -4665,7 +4665,8 @@
       "resend": "Nochmal senden",
       "resent": "Gesendet",
       "resendQuoteLabel": "Deine Nachricht",
-      "resendQuote": "„{text}“"
+      "resendQuote": "„{text}“",
+      "details": "Details"
     },
     "notice": {
       "label": "Hinweis",
