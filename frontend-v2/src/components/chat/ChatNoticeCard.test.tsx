@@ -45,12 +45,30 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
     expect(screen.queryByTestId("event-card")).not.toBeInTheDocument();
   });
 
-  it("uses the warning tone of the Signal palette, not the error red", () => {
+  it("a notice that changes what runs carries ONE small warning dot — never a frame or the error red", () => {
     render(<ChatMessage ev={mkNotice()} />);
 
     const card = screen.getByTestId("chat-notice-card");
-    expect(card.style.border).toContain(C.warning);
-    expect(card.style.border).not.toContain(C.error);
+    expect(card.style.border).toBe("");
+    expect(card.style.background).toBe("");
+    expect(screen.getByTestId("chat-notice-card-dot").style.background).toBe(C.warning);
+    expect(card.innerHTML).not.toContain(C.error);
+  });
+
+  it("is a centred hairline divider (chat elements redesign 01.12.2026): line, phrase, line — no box", () => {
+    render(<ChatMessage ev={mkNotice({ notice: { code: "new_conversation" }, source: { kind: "notice", title: "new_conversation" } })} />);
+
+    const card = screen.getByTestId("chat-notice-card");
+    const line = screen.getByTestId("chat-notice-card-line");
+    // hairline · phrase · hairline
+    expect(line.children).toHaveLength(3);
+    expect(line.firstElementChild).toHaveClass("h-px");
+    expect(line.lastElementChild).toHaveClass("h-px");
+    expect(card.className).not.toMatch(/rounded|border/);
+    // A new conversation is no warning: no dot at all.
+    expect(screen.queryByTestId("chat-notice-card-dot")).not.toBeInTheDocument();
+    // The label is plain muted text now, not a framed pill.
+    expect(screen.getByTestId("chat-notice-label").style.border).toBe("");
   });
 
   it("shows the English label and sentence with both model names", () => {
