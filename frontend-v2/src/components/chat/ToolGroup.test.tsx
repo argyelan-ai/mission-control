@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { ToolGroup, summarizeActivity, toolGroupFailed, toolGroupLabel, type ActivityEvent } from "./ToolGroup";
 import type { ThinkingEvent, ToolEvent } from "@/lib/chatTypes";
 import { STATUS_TEXT } from "@/lib/colors";
+import { RunningToolContext } from "./runningTool";
 import en from "../../../messages/en.json";
 import de from "../../../messages/de.json";
 
@@ -182,11 +183,11 @@ describe("ToolGroup", () => {
     const chip = screen.getByRole("button", { name: /command executed/ });
     expect(chip).toHaveTextContent(/tool used/);
     expect(chip).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Read foo.py")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Read foo.py")).not.toBeInTheDocument();
 
     await user.click(chip);
     expect(chip).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Read foo.py")).toBeInTheDocument();
+    expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
     expect(screen.getByText("npm test")).toBeInTheDocument();
   });
 
@@ -219,16 +220,38 @@ describe("ToolGroup", () => {
     expect(screen.getByText(/error included/)).toHaveClass("sr-only");
   });
 
-  it("shows the neutral icon when nothing failed", () => {
+  it("a run without a failure is a quiet text line: no icon, no frame, no fill — also when open", async () => {
     render(<ToolGroup events={RUN} detailLevel="normal" />);
-    expect(screen.getByTestId("tool-group-icon")).toBeInTheDocument();
+    expect(screen.queryByTestId("tool-group-icon")).not.toBeInTheDocument();
     expect(screen.queryByTestId("tool-group-error-icon")).not.toBeInTheDocument();
+    const chip = screen.getByRole("button", { name: /command executed/ });
+    expect(chip.style.border).toBe("");
+    expect(chip.style.background).toBe("");
+    await userEvent.setup().click(chip);
+    expect(chip.style.border).toBe("");
+    expect(chip.style.background).toBe("");
+  });
+
+  it("the live group shimmers — only while one of its tools runs", () => {
+    const running = tool({ toolUseId: "tu-live", result: null });
+    const { rerender } = render(
+      <RunningToolContext.Provider value="tu-live">
+        <ToolGroup events={[tool({ result: "x" }), running]} detailLevel="normal" />
+      </RunningToolContext.Provider>,
+    );
+    expect(screen.getByTestId("tool-group-label")).toHaveClass("text-shimmer");
+    rerender(
+      <RunningToolContext.Provider value={null}>
+        <ToolGroup events={[tool({ result: "x" }), running]} detailLevel="normal" />
+      </RunningToolContext.Provider>,
+    );
+    expect(screen.getByTestId("tool-group-label")).not.toHaveClass("text-shimmer");
   });
 
   it("starts expanded at detailLevel 'verbose'", () => {
     render(<ToolGroup events={RUN} detailLevel="verbose" />);
     expect(screen.getByRole("button", { name: /command executed/ })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Read foo.py")).toBeInTheDocument();
+    expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
   });
 
   it("re-syncs an already-mounted group when the detail level changes", () => {
@@ -271,15 +294,15 @@ describe("ToolGroup — a running tool stays visible when collapsed (chat packag
       </ToolOutputContext.Provider>,
     );
     expect(screen.getByTestId("tool-group-running")).toBeInTheDocument();
-    expect(screen.getByText("$ make")).toBeInTheDocument();
-    expect(screen.queryByText("Read a.py")).toBeNull();
+    expect(screen.getByTitle("$ make")).toBeInTheDocument();
+    expect(screen.queryByTitle("Read a.py")).toBeNull();
     expect(screen.getByTestId("tool-live-output")).toHaveTextContent("step 3");
   });
 
   it("without live output a collapsed group shows no children (unchanged)", () => {
     render(<ToolGroup events={[tool({ title: "Read a.py" }), tool({ title: "Read b.py" })]} />);
     expect(screen.queryByTestId("tool-group-running")).toBeNull();
-    expect(screen.queryByText("Read a.py")).toBeNull();
+    expect(screen.queryByTitle("Read a.py")).toBeNull();
   });
 });
 

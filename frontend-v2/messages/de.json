@@ -1367,7 +1367,18 @@
         "next": "Nächstes Bild",
         "unavailable": "Bild nicht verfügbar"
       },
-      "failed": "fehlgeschlagen"
+      "failed": "fehlgeschlagen",
+      "verbs": {
+        "read": "Lesen",
+        "write": "Schreiben",
+        "edit": "Bearbeiten",
+        "command": "Befehl",
+        "search": "Suche",
+        "web": "Websuche",
+        "fetch": "Abruf",
+        "agent": "Agent"
+      },
+      "ok": "erfolgreich"
     },
     "diff": {
       "scopeLabel": "Änderungen",

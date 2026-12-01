@@ -34,7 +34,7 @@ describe("ToolRow — spec A", () => {
     expect(dot).toHaveAttribute("aria-label", "failed");
     const style = stepFailedStyle(STEP_FAILED_TONE);
     expect(dot.style.background).toBe(style.dot);
-    expect(screen.getByText("Edit index.html").style.color).toBe(style.title);
+    expect(screen.getByText("Edit").style.color).toBe(style.title);
   });
 
   it("the recommended tone is ocker with a neutral title; the red look is one switch away", () => {

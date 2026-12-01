@@ -130,7 +130,7 @@ describe("<SwitchCardView>", () => {
   });
 
   it("a failed switch is a quiet line too: one red dot, the sentence, 'Switch back' as an underlined action — no frame", () => {
-    view(row({ status: "failed", package: null, error: { code: "model_unreachable", detail: "x" } }), true, () => {});
+    view(row({ status: "failed", package: null, error: { code: "model_unreachable", detail: "x" } }), true, vi.fn());
     const card = screen.getByTestId("switch-card");
     expect(card.style.border).toBe("");
     expect(card.style.background).toBe("");

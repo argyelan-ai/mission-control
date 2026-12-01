@@ -687,7 +687,7 @@ describe("ChatView", () => {
     renderChatView({ detailLevel: "compact" });
 
     expect(screen.getByText("Hallo!")).toBeInTheDocument();
-    expect(screen.queryByText("Read foo.py")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Read foo.py")).not.toBeInTheDocument();
     expect(screen.queryByText("Thought")).not.toBeInTheDocument();
     // No group chip either — Kompakt hides the activity entirely, it doesn't
     // trade a wall of rows for a wall of chips.
@@ -702,7 +702,7 @@ describe("ChatView", () => {
     expect(screen.getByText("Hallo!")).toBeInTheDocument();
     expect(screen.queryByText("Let me look")).not.toBeInTheDocument();
     expect(screen.queryByTestId("tool-group")).not.toBeInTheDocument();
-    expect(screen.queryByText("Read foo.py")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Read foo.py")).not.toBeInTheDocument();
   });
 
   it("puts the 'files changed' row under the latest answer only, and it opens the Changes panel", async () => {
@@ -719,7 +719,7 @@ describe("ChatView", () => {
     const answer = screen.getByText("Fertig.");
     expect(answer.compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Hallo!").compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText("Read foo.py").compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTitle("Read foo.py").compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.click(rows[0]);
     expect(onOpenPanel).toHaveBeenCalledWith("diff");
@@ -751,11 +751,11 @@ describe("ChatView", () => {
     // (review finding on PR #756 round 3: this used to be hardcoded German).
     const chip = screen.getByRole("button", { name: /tool used/ });
     expect(chip).toHaveTextContent(/thought/);
-    expect(screen.queryByText("Read foo.py")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Read foo.py")).not.toBeInTheDocument();
     expect(screen.queryByText("Thought")).not.toBeInTheDocument();
 
     await user.click(chip);
-    expect(screen.getByText("Read foo.py")).toBeInTheDocument();
+    expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
     expect(screen.getByText("Thought")).toBeInTheDocument();
     // Rows themselves are still collapsed at Normal — that's Ausführlich's job.
     expect(screen.queryByText(/file_path/)).not.toBeInTheDocument();
@@ -765,8 +765,18 @@ describe("ChatView", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, { ...MSG, uuid: "u9", text: "Fertig." }] }));
     renderChatView({ detailLevel: "normal" });
 
-    expect(screen.getByText("Read foo.py")).toBeInTheDocument();
+    expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
     expect(screen.queryByTestId("tool-group")).not.toBeInTheDocument();
+  });
+
+  it("the tool the agent works on right now shimmers; once the turn is idle it does not (chat elements 01.12.2026)", () => {
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL], state: { kind: "state", status: "working", prompt: null } }));
+    const { unmount } = renderChatView({ detailLevel: "normal" });
+    expect(screen.getByTestId("tool-row-title")).toHaveClass("text-shimmer");
+    unmount();
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL], state: { kind: "state", status: "idle", prompt: null } }));
+    renderChatView({ detailLevel: "normal" });
+    expect(screen.getByTestId("tool-row-title")).not.toHaveClass("text-shimmer");
   });
 
   it("Ausführlich expands tool/thinking rows by default", () => {

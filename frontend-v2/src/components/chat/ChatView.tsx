@@ -85,6 +85,7 @@ import { VoiceLiveDock } from "@/components/voice/live/VoiceLive";
 import { useVoiceLiveActive } from "@/components/voice/live/voiceLiveActivity";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
 import { HeaderPanelButtons, type PanelKind } from "./PanelButtons";
+import { RunningToolContext, toolKey } from "./runningTool";
 import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anchoredPopover";
 import { useChatTasks } from "@/hooks/useChatTasks";
 import { headerAliveness, observedStub, statusLineState } from "./taskSteps/observedState";
@@ -1303,10 +1304,13 @@ export function ChatView({
   const activity = useMemo(() => {
     const last = stream.events[stream.events.length - 1];
     if (last && last.kind === "tool" && last.result == null && !last.sidechain) {
-      return { title: last.title };
+      return { title: last.title, key: toolKey(last) };
     }
     return null;
   }, [stream.events]);
+  // The same open tool, for the rows: it (and its group) shimmers while the
+  // agent works on it (chat elements redesign 01.12.2026).
+  const runningToolKey = activity && stream.state?.status === "working" ? activity.key : null;
 
   // Fallback for `HeadChatFooter`'s "needs you" question: `run.question`
   // (question.md) is the real answer, but the rare run that ended before
@@ -1663,6 +1667,7 @@ export function ChatView({
 
   return (
     <ToolOutputContext.Provider value={toolOutputStore}>
+    <RunningToolContext.Provider value={runningToolKey}>
     <ScrollAnchorContext.Provider value={scrollAnchor}>
     <TaskStepsAgentContext.Provider value={agentId}>
     <TaskStepsRetryContext.Provider value={retrySteps}>
@@ -2286,6 +2291,7 @@ export function ChatView({
     </TaskStepsRetryContext.Provider>
     </TaskStepsAgentContext.Provider>
     </ScrollAnchorContext.Provider>
+    </RunningToolContext.Provider>
     </ToolOutputContext.Provider>
   );
 }

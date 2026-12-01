@@ -786,11 +786,37 @@ body {
   100% { background-color: transparent; }
 }
 
+/* ── Text-Schimmer (Chat-Elemente 01.12.2026): was gerade läuft — eine
+   Werkzeug-Gruppe, eine Werkzeug-Zeile — trägt einen Lichtlauf über den
+   Text, wie die Claude-App. Neutral (Texttöne, keine Statusfarbe); nur
+   background-position animiert. Reduced motion: stehender, lesbarer Text. */
+.text-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-text-muted) 0%,
+    var(--color-text-muted) 35%,
+    var(--color-text-primary) 50%,
+    var(--color-text-muted) 65%,
+    var(--color-text-muted) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 2.2s linear infinite;
+}
+.text-shimmer * { color: inherit !important; }
+@keyframes text-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+
 /* ── Reduced Motion: alle Deko-Loops aus, Interaktion bleibt instant */
 @media (prefers-reduced-motion: reduce) {
   /* Ohne Bewegung: die Markierung steht still, solange sie gilt. */
   .chat-jump-target[data-jump-flash="true"] { animation: none; background-color: var(--color-accent-subtle); }
   .status-dot[data-live="true"], .status-dot[data-live="true"]::after, .status-letter { animation: none; }
+  .text-shimmer { animation: none; background: none; color: var(--color-text-secondary); }
   .status-dot[data-live="true"]::after { display: none; }
   /* Ohne Lichtlauf bleibt der Verlauf stehen — hell genug, dass das Wort
      lesbar ist, statt halb dunkelblau auf dunkelgrau. */

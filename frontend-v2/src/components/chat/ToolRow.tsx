@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { FileText, Pencil, Terminal, Globe, Bot, Wrench } from "lucide-react";
+import { Check, FileText, Pencil, Terminal, Globe, Bot, Plug, Search, Wrench } from "lucide-react";
 import { C, STATUS_TEXT, stepFailedStyle } from "@/lib/colors";
 import { formatSpan } from "@/lib/taskDetail/stateLine";
 import { useNow } from "@/hooks/useNow";
@@ -12,6 +12,8 @@ import { ToolDiffView } from "./ToolDiffView";
 import { ToolImages } from "./ToolImages";
 import { useToolOutput } from "./toolOutputStore";
 import { useAnchoredToggle } from "./useScrollAnchor";
+import { useIsToolRunning } from "./runningTool";
+import { splitToolTitle } from "./toolTitle";
 import type { DetailLevel } from "./chatOptions";
 
 /* Claude Code names its tools in PascalCase, omp/ACP in lower case (the
@@ -29,10 +31,15 @@ const TOOL_ICON: Record<string, typeof Wrench> = {
   edit: Pencil,
   write: Pencil,
   bash: Terminal,
+  Grep: Search,
+  Glob: Search,
+  grep: Search,
+  find: Search,
 };
 
 function iconFor(name: string) {
-  return TOOL_ICON[name] ?? Wrench;
+  // MCP tools carry the server in their name (`mcp__server__tool`).
+  return TOOL_ICON[name] ?? (name.startsWith("mcp__") ? Plug : Wrench);
 }
 
 /** Within this many px of the bottom counts as "following the tail". */
@@ -108,7 +115,7 @@ export const ToolRow = memo(function ToolRow({
   detailLevel,
   lazyDetail,
   liveOutput = true,
-  runningTone = "info",
+  runningTone: _runningTone = "info",
   statsTone = "status",
   runState = null,
   anchored = false,
@@ -121,7 +128,10 @@ export const ToolRow = memo(function ToolRow({
   /** false (task sections): no live output and no opening by itself — not
    *  on Ausführlich, not while running (S9). */
   liveOutput?: boolean;
-  /** The "running" pulse: info blue in a chat turn, neutral in a section (S10). */
+  /** Was the colour of the "running" pulse (info blue in a chat turn,
+   *  neutral in a section, S10). The pulse is gone: a running row shimmers
+   *  in neutral text tones everywhere (chat elements redesign 01.12.2026),
+   *  which is what S10 asked of a section anyway. Kept so callers compile. */
   runningTone?: "info" | "neutral";
   /** Diff numbers in status colours, or muted (a section's steps region, S10). */
   statsTone?: "status" | "muted";
@@ -168,7 +178,16 @@ export const ToolRow = memo(function ToolRow({
   const showDetail = !!body && diffs.length === 0;
   const showResult = !!body && body.result != null && (diffs.length === 0 || isError);
   const running = !!live || runState?.kind === "running";
-  const pulse = runningTone === "neutral" ? C.textMuted : STATUS_TEXT.info;
+  // The chat's running tool (ChatView knows it) shimmers even before any
+  // live output arrives (chat elements redesign 01.12.2026).
+  const chatRunning = useIsToolRunning(ev) && ev.result == null;
+  const shimmer = running || chatRunning;
+  const parts = splitToolTitle(ev.name, ev.title);
+  const verb = parts.verb ? t(`verbs.${parts.verb}`) : parts.lead;
+  const isCommand = parts.verb === "command";
+  // Done ✓ only for commands: "it ran and exited fine" is the one result a
+  // command row cannot say otherwise; every other tool's result is its body.
+  const commandOk = isCommand && !isError && ev.result != null && !shimmer;
 
   return (
     <div className="w-full px-4" data-testid="tool-row" data-running={running ? "true" : undefined}>
@@ -181,26 +200,49 @@ export const ToolRow = memo(function ToolRow({
       >
         {wideIcon ? (
           <span className="w-4 shrink-0 flex justify-center" aria-hidden="true">
-            <Icon size={13} style={{ color: C.textMuted }} />
+            <Icon size={14} style={{ color: C.textMuted }} />
           </span>
         ) : (
-          <Icon size={13} className="shrink-0" style={{ color: C.textMuted }} />
+          <Icon size={14} className="shrink-0" style={{ color: C.textMuted }} />
         )}
+        {/* Bold verb in the UI language + the object muted (no mono pill);
+            mono only where the object is a command (K7). The whole line
+            shimmers while the tool runs. */}
         <span
-          className="text-xs font-mono truncate"
-          style={{ color: isError ? failed.title : C.textSecondary }}
+          data-testid="tool-row-title"
+          data-shimmer={shimmer ? "true" : undefined}
+          className={`min-w-0 truncate text-[13px] ${shimmer ? "text-shimmer" : ""}`}
+          title={ev.title}
         >
-          {ev.title}
+          <span className="font-medium" style={{ color: isError ? failed.title : C.textSecondary }}>
+            {verb}
+          </span>
+          {parts.object && (
+            <>
+              {" "}
+              <span className={isCommand ? "font-mono text-xs" : undefined} style={{ color: C.textMuted }}>
+                {parts.object}
+              </span>
+            </>
+          )}
         </span>
 
-        {running && (
-          <span className="shrink-0 ml-auto flex items-center gap-1 text-xs" style={{ color: C.textMuted }}>
-            <span
-              className="inline-block w-1.5 h-1.5 rounded-full animate-pulse motion-reduce:animate-none"
-              style={{ background: pulse }}
-              aria-hidden="true"
-            />
-            {runState?.kind === "running" ? <RunningLabel since={runState.since} /> : t("running")}
+        {commandOk && (
+          <Check
+            size={13}
+            data-testid="tool-row-ok"
+            role="img"
+            aria-label={t("ok")}
+            className="shrink-0"
+            style={{ color: STATUS_TEXT.online }}
+          />
+        )}
+
+        {/* A task section's step says how long it runs ("running · for
+            3 min"); a chat row's running state is its shimmer alone. */}
+        {runState?.kind === "running" && (
+          <span className="shrink-0 ml-auto text-xs" style={{ color: C.textMuted }}>
+            <RunningLabel since={runState.since} />
           </span>
         )}
 

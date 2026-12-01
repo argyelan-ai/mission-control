@@ -346,7 +346,10 @@ describe("ChatView — head branch", () => {
       // capitalised the way the old "Tool" check assumed).
       expect(toolGroups.some((g) => /tool/i.test(g.textContent ?? ""))).toBe(true);
     } else {
-      expect(container.textContent).toContain(firstTool!.title);
+      // The row splits the title into a verb and its object; the full
+      // title stays on the row as its tooltip.
+      const titles = Array.from(container.querySelectorAll("[data-testid='tool-row-title']")).map((el) => el.getAttribute("title"));
+      expect(titles).toContain(firstTool!.title);
     }
 
     // A thinking event rendered — grouped ("N× thought"/"N× nachgedacht") or

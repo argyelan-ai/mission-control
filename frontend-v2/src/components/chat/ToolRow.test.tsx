@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { ToolRow } from "./ToolRow";
 import type { ToolEvent, ToolOutputEvent } from "@/lib/chatTypes";
 import { ToolOutputContext, createToolOutputStore } from "./toolOutputStore";
+import { RunningToolContext } from "./runningTool";
+import { STATUS_TEXT } from "@/lib/colors";
 
 function mkEvent(overrides: Partial<ToolEvent> = {}): ToolEvent {
   return {
@@ -23,9 +25,13 @@ function mkEvent(overrides: Partial<ToolEvent> = {}): ToolEvent {
 }
 
 describe("ToolRow", () => {
-  it("always shows the tool title", () => {
+  it("always shows the tool title: the verb in the UI language (bold), the object muted, the full title on hover", () => {
     render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
-    expect(screen.getByText("Read backend/app/main.py")).toBeInTheDocument();
+    const title = screen.getByTestId("tool-row-title");
+    expect(title).toHaveAttribute("title", "Read backend/app/main.py");
+    expect(screen.getByText("Read")).toHaveClass("font-medium");
+    // No mono pill for a path (K7: mono only for a command).
+    expect(screen.getByText("backend/app/main.py")).not.toHaveClass("font-mono");
   });
 
   it("does not show the result before expansion", () => {
@@ -36,7 +42,7 @@ describe("ToolRow", () => {
   it("expands to show detail + result on click", async () => {
     const user = userEvent.setup();
     render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
-    await user.click(screen.getByText("Read backend/app/main.py"));
+    await user.click(screen.getByTitle("Read backend/app/main.py"));
     expect(screen.getByText(/line 1/)).toBeInTheDocument();
     expect(screen.getAllByText(/backend\/app\/main\.py/).length).toBeGreaterThan(1);
   });
@@ -60,7 +66,7 @@ describe("ToolRow", () => {
   it("toggles closed again on a second click", async () => {
     const user = userEvent.setup();
     render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
-    const title = screen.getByText("Read backend/app/main.py");
+    const title = screen.getByTitle("Read backend/app/main.py");
     await user.click(title);
     expect(screen.getByText(/line 1/)).toBeInTheDocument();
     await user.click(title);
@@ -89,7 +95,7 @@ describe("ToolRow", () => {
     rerender(<ToolRow ev={mkEvent()} detailLevel="verbose" />);
     expect(screen.getByText(/line 1/)).toBeInTheDocument();
 
-    await user.click(screen.getByText("Read backend/app/main.py"));
+    await user.click(screen.getByTitle("Read backend/app/main.py"));
     expect(screen.queryByText(/line 1/)).not.toBeInTheDocument();
   });
 });
@@ -111,7 +117,9 @@ describe("ToolRow — chat package P1 (live output, diff, locations)", () => {
       { call_bash_1: live("step 1\nstep 2") },
     );
     expect(screen.getByTestId("tool-live-output")).toHaveTextContent("step 1 step 2");
-    expect(screen.getByText("running")).toBeInTheDocument();
+    // Running = the line shimmers (no blue dot + "running" word any more).
+    expect(screen.getByTestId("tool-row-title")).toHaveClass("text-shimmer");
+    expect(screen.queryByText("running")).toBeNull();
   });
 
   it("live output never wraps (terminal layout, sideways scroll inside the box)", async () => {
@@ -151,7 +159,7 @@ describe("ToolRow — chat package P1 (live output, diff, locations)", () => {
       { call_bash_1: live("step 1") },
     );
     expect(screen.queryByTestId("tool-live-output")).toBeNull();
-    expect(screen.queryByText("running")).toBeNull();
+    expect(screen.getByTestId("tool-row-title")).not.toHaveClass("text-shimmer");
   });
 
   it("a new snapshot re-renders the running row in place", async () => {
@@ -183,7 +191,7 @@ describe("ToolRow — chat package P1 (live output, diff, locations)", () => {
         detailLevel="normal"
       />,
     );
-    await user.click(screen.getByText("edit: /workspace/demo.py"));
+    await user.click(screen.getByTitle("edit: /workspace/demo.py"));
     expect(screen.getByTestId("tool-diff")).toBeInTheDocument();
     expect(screen.getByText("return 2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy path /workspace/demo.py" })).toBeInTheDocument();
@@ -194,8 +202,48 @@ describe("ToolRow — chat package P1 (live output, diff, locations)", () => {
   it("a tool without diffs keeps the old expanded view (no regression)", async () => {
     const user = userEvent.setup();
     render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
-    await user.click(screen.getByText("Read backend/app/main.py"));
+    await user.click(screen.getByTitle("Read backend/app/main.py"));
     expect(screen.queryByTestId("tool-diff")).toBeNull();
     expect(screen.getByText(/line 1/)).toBeInTheDocument();
+  });
+});
+
+describe("ToolRow — chat elements redesign (01.12.2026)", () => {
+  it("the chat's running tool shimmers even before any live output, the others do not", () => {
+    render(
+      <RunningToolContext.Provider value="tool-run">
+        <ToolRow ev={mkEvent({ toolUseId: "tool-run", result: null })} detailLevel="normal" />
+        <ToolRow ev={mkEvent({ uuid: "u2", toolUseId: "tool-other", result: null })} detailLevel="normal" />
+      </RunningToolContext.Provider>,
+    );
+    const [running, other] = screen.getAllByTestId("tool-row-title");
+    expect(running).toHaveClass("text-shimmer");
+    expect(running).toHaveAttribute("data-shimmer", "true");
+    expect(other).not.toHaveClass("text-shimmer");
+  });
+
+  it("a finished command gets a ✓ in the ok colour; other tools never do", () => {
+    render(
+      <>
+        <ToolRow ev={mkEvent({ name: "Bash", title: "$ npm run test", result: "ok" })} detailLevel="normal" />
+        <ToolRow ev={mkEvent({ uuid: "u2", toolUseId: "t2" })} detailLevel="normal" />
+      </>,
+    );
+    const ok = screen.getAllByTestId("tool-row-ok");
+    expect(ok).toHaveLength(1);
+    expect(ok[0].getAttribute("style")).toContain(STATUS_TEXT.online);
+    // the command itself is a machine value: mono (K7)
+    expect(screen.getByText("npm run test")).toHaveClass("font-mono");
+    expect(screen.getByText("Command")).toBeInTheDocument();
+  });
+
+  it("a failed or still running command gets no ✓", () => {
+    render(
+      <RunningToolContext.Provider value="t-run">
+        <ToolRow ev={mkEvent({ name: "Bash", title: "$ false", status: "error", result: "exit 1" })} detailLevel="normal" />
+        <ToolRow ev={mkEvent({ uuid: "u3", name: "Bash", title: "$ sleep 9", toolUseId: "t-run", result: null })} detailLevel="normal" />
+      </RunningToolContext.Provider>,
+    );
+    expect(screen.queryByTestId("tool-row-ok")).toBeNull();
   });
 });
