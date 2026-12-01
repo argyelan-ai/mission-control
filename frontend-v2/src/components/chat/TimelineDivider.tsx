@@ -40,7 +40,7 @@ export function TimelineDivider({
       <div data-testid={testId} role={role} className="py-1" {...data}>
         <div className="flex items-center gap-3 text-xs" data-testid={testId ? `${testId}-line` : undefined}>
           <span aria-hidden="true" className="h-px min-w-4 flex-1" style={{ background: C.borderSubtle }} />
-          <span className="flex min-w-0 items-center gap-1.5" style={{ color: C.textMuted }}>
+          <span className="flex min-w-0 items-center gap-2" style={{ color: C.textMuted }}>
             {dot && (
               <span
                 data-testid={testId ? `${testId}-dot` : undefined}

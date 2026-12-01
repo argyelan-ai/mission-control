@@ -4,6 +4,7 @@
  * handoff, model only, and the red failure card with "Switch back" — plus
  * the routing from ChatMessage and the i18n catalogs.
  */
+import { C } from "@/lib/colors";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -112,6 +113,31 @@ describe("<SwitchCardView>", () => {
     expect(offersSwitchBack({ status: "failed", path: "model_only" }, true)).toBe(false);
     expect(offersSwitchBack({ status: "done", path: "restart" }, true)).toBe(false);
     expect(offersSwitchBack({ status: "failed", path: "switch_back" }, true)).toBe(true);
+  });
+
+  it("a switch that worked is a quiet hairline divider, no card (chat elements redesign 01.12.2026)", () => {
+    view(row());
+    const card = screen.getByTestId("switch-card");
+    expect(card.style.border).toBe("");
+    expect(card.style.background).toBe("");
+    const line = screen.getByTestId("switch-card-line");
+    expect(line.firstElementChild).toHaveClass("h-px");
+    expect(line.lastElementChild).toHaveClass("h-px");
+    // title and pair stand on the line, the handoff toggle below it
+    expect(line).toHaveTextContent("Switched");
+    expect(line).toHaveTextContent("Claude Code · opus → omp · qwen38");
+    expect(line).not.toContainElement(screen.getByTestId("switch-card-package-toggle"));
+  });
+
+  it("a failed switch is a quiet line too: one red dot, the sentence, 'Switch back' as an underlined action — no frame", () => {
+    view(row({ status: "failed", package: null, error: { code: "model_unreachable", detail: "x" } }), true, () => {});
+    const card = screen.getByTestId("switch-card");
+    expect(card.style.border).toBe("");
+    expect(card.style.background).toBe("");
+    expect(screen.getByTestId("switch-card-dot").style.background).toBe(C.error);
+    const back = screen.getByTestId("switch-card-back");
+    expect(back).toHaveClass("underline");
+    expect(back.style.borderTop).toBe("");
   });
 
   it("formatTokens follows the UI language", () => {
