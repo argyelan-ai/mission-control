@@ -120,6 +120,48 @@ export function fetchRecordHistory(chatId: string, limit = RECORD_CHAT_PAGE): Pr
   );
 }
 
+/** Page size and page cap of an earlier session read (the record allows
+ *  1000 per page; the reducer keeps MAX_CHAT_EVENTS). */
+export const RECORD_SESSION_PAGE = 1_000;
+export const RECORD_SESSION_MAX_PAGES = 3;
+
+/**
+ * One earlier session of a chat (ADR-106 §4, read only): its newest page,
+ * and further back until the row `around` is in it (a search hit), at most
+ * RECORD_SESSION_MAX_PAGES pages. Rows come oldest first.
+ */
+export async function fetchSessionHistory(
+  chatId: string,
+  sessionId: string,
+  around: string | null,
+): Promise<RecordHistoryPage> {
+  const rows: RecordHistoryPage["events"] = [];
+  let before: string | null = null;
+  let hasMore = false;
+  let chat: RecordHistoryPage["chat"];
+  for (let i = 0; i < RECORD_SESSION_MAX_PAGES; i++) {
+    const q = new URLSearchParams({ limit: String(RECORD_SESSION_PAGE), sessionId });
+    if (before) q.set("before", before);
+    const page = await request<RecordHistoryPage>(
+      `/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/history?${q.toString()}`,
+    );
+    const got = page.events ?? [];
+    chat = chat ?? page.chat;
+    rows.unshift(...got);
+    hasMore = !!page.hasMore;
+    if (!around || got.some((r) => r.id === around) || !hasMore || got.length === 0) break;
+    before = got[0].id;
+  }
+  return { events: rows, hasMore, chat };
+}
+
+export type RecordChatOptions = {
+  /** Read only this earlier session of the chat (no polling, no sending). */
+  sessionId?: string | null;
+  /** …far enough back that this row is in it. */
+  around?: string | null;
+};
+
 function tsMs(ev: ChatEvent): number | null {
   const ts = (ev as { ts?: unknown }).ts;
   if (typeof ts !== "string") return null;
@@ -179,7 +221,12 @@ export type RecordChatResult = UseChatStreamResult & {
   chatModel: string | null;
 };
 
-export function useRecordChat(chatId: string | null, active = true): RecordChatResult {
+export function useRecordChat(chatId: string | null, active = true, options: RecordChatOptions = {}): RecordChatResult {
+  const sessionId = chatId ? options.sessionId ?? null : null;
+  const around = options.around ?? null;
+  // What is read: the chat, or one earlier session of it — a change of
+  // either starts from nothing.
+  const readKey = chatId && sessionId ? `${chatId}#${sessionId}` : chatId;
   // Lazy on purpose: without a chat id nothing of the reducer is touched —
   // the agent's own chat must not depend on this hook at all.
   const [chatState, dispatch] = useReducer(
@@ -216,14 +263,17 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
 
   // A new chat id starts from nothing (the sessions page remounts ChatView
   // on a chat change; this keeps the hook honest on its own too).
-  const prevChat = useRef<string | null>(chatId);
-  if (prevChat.current !== chatId) {
-    prevChat.current = chatId;
+  const prevChat = useRef<string | null>(readKey);
+  if (prevChat.current !== readKey) {
+    prevChat.current = readKey;
     turnAtRef.current = null;
     turnAtAtSendRef.current = undefined;
     seen.current = new Set();
     seeded.current = false;
     echoesRef.current = [];
+    // Loading from the first render on: a reader that waits for the rows
+    // (the search jump) must not take "not loading, empty" for the answer.
+    setLoading(readKey != null);
     dispatch({ kind: "session_changed" } as ChatEvent);
   }
 
@@ -284,26 +334,42 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
 
   const read = useCallback(async (tail = false) => {
     if (!chatId) return;
+    if (sessionId) {
+      // An earlier session does not change: one read, no tail polls.
+      if (tail) return;
+      try {
+        const page = await fetchSessionHistory(chatId, sessionId, around);
+        if (prevChat.current !== readKey) return;
+        setError(null);
+        apply(page, true);
+      } catch (err) {
+        if (prevChat.current !== readKey) return;
+        setError(err instanceof Error ? err : new Error(String(err)));
+      } finally {
+        if (prevChat.current === readKey) setLoading(false);
+      }
+      return;
+    }
     try {
       let full = !tail || !seeded.current;
       let page = await fetchRecordHistory(chatId, full ? RECORD_CHAT_PAGE : RECORD_CHAT_POLL_PAGE);
-      if (prevChat.current !== chatId) return;
+      if (prevChat.current !== readKey) return;
       const rows = page.events ?? [];
       if (!full && page.hasMore && rows.length > 0 && rows.every((r) => !seen.current.has(r.id))) {
         // More arrived since the last read than one poll page holds.
         full = true;
         page = await fetchRecordHistory(chatId, RECORD_CHAT_PAGE);
-        if (prevChat.current !== chatId) return;
+        if (prevChat.current !== readKey) return;
       }
       setError(null);
       apply(page, full);
     } catch (err) {
-      if (prevChat.current !== chatId) return;
+      if (prevChat.current !== readKey) return;
       setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
-      if (prevChat.current === chatId) setLoading(false);
+      if (prevChat.current === readKey) setLoading(false);
     }
-  }, [chatId, apply]);
+  }, [chatId, apply, sessionId, around, readKey]);
 
   // First read, and the record's chat list once for the header name.
   useEffect(() => {
@@ -326,13 +392,13 @@ export function useRecordChat(chatId: string | null, active = true): RecordChatR
   const echoesInFlight = echoes.some(inFlight);
   const pollMs = awaiting || echoesInFlight ? RECORD_CHAT_FAST_POLL_MS : RECORD_CHAT_POLL_MS;
   useEffect(() => {
-    if (!chatId || !active || disabled || missing) return;
+    if (!chatId || !active || disabled || missing || sessionId) return;
     const id = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void read(true);
     }, pollMs);
     return () => clearInterval(id);
-  }, [chatId, active, disabled, missing, pollMs, read]);
+  }, [chatId, active, disabled, missing, pollMs, read, sessionId]);
 
   // Echoes the record does not confirm in time say so — the same clock as
   // the agent's own chat: while the record says the turn runs, a line sent

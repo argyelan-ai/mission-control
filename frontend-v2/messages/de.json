@@ -1518,7 +1518,11 @@
     "sidebarExpand": "Seitenleiste ausklappen",
     "sidebarCollapse": "Seitenleiste einklappen",
     "sidebarTitle": "Chats",
-    "sidebarPick": "Chat wählen"
+    "sidebarPick": "Chat wählen",
+    "jumpNotReachable": "Diese Nachricht lässt sich hier nicht mehr zeigen — vielleicht wurde der Chat geleert.",
+    "jumpEarlier": "Früherer Teil dieses Chats · nur lesen",
+    "jumpEarlierFrom": "Früher · {date} · nur lesen",
+    "jumpBackToLatest": "Zurück zum Neuesten"
   },
   "shell": {
     "searchPlaceholder": "Suchen …",

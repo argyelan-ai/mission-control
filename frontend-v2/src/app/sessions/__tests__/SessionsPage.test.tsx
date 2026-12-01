@@ -112,8 +112,10 @@ vi.mock("@/components/chat/ChatView", () => ({
     onTogglePanel,
     onOpenChat,
     onChatMissing,
+    onJumpDone,
     draft,
   }: {
+    onJumpDone?: () => void;
     draft?: { chip: React.ReactNode; onSend: (text: string) => Promise<void> } | null;
     onOpenChat?: (chatId: string) => void;
     onChatMissing?: () => void;
@@ -129,6 +131,11 @@ vi.mock("@/components/chat/ChatView", () => ({
     workingOn?: { taskId: string; title: string } | null;
   }) => (
     <div data-testid="chat-view-stub" data-voice-on-screen={String(voiceOnScreen ?? true)}>
+      {onJumpDone && (
+        <button type="button" onClick={onJumpDone}>
+          Stub Jump Done
+        </button>
+      )}
       {/* "New chat" draft (P4): the chip above the composer and the first
           send — what ChatView does with them is ChatView.draft.test.tsx. */}
       {draft && (
@@ -1077,6 +1084,21 @@ describe("SessionsPage — mobile stack keeps only one screen in flow", () => {
     await waitFor(() => expect(isHidden(chat())).toBe(false));
     expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("mc-recent-chats") ?? "[]")[0]).toMatchObject({ kind: "agent", id: "agent-2" });
+  });
+
+  // Search palette → "In messages": the hit's message rides along the
+  // page's own URL rewrite, and leaves the URL once ChatView has jumped.
+  it("a link with a message keeps &msg= through the arrival, and drops it after the jump", async () => {
+    const user = userEvent.setup();
+    nav.replaced = [];
+    nav.pushed = [];
+    nav.searchParamsString = "agent=agent-2&enter=1&msg=e1&msgChat=c1&msgSession=s1";
+    renderPage();
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    await waitFor(() => expect(nav.searchParamsString).not.toContain("enter=1"));
+    expect(nav.searchParamsString).toBe("agent=agent-2&msg=e1&msgChat=c1&msgSession=s1");
+    await user.click(screen.getByRole("button", { name: "Stub Jump Done" }));
+    expect(nav.searchParamsString).toBe("agent=agent-2");
   });
 
   it("back to the list stays on the list although the URL still names the chat", async () => {

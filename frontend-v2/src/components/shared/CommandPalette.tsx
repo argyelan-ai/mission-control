@@ -16,6 +16,7 @@ import { useChatList } from "@/components/layout/useChatList";
 // One link for both "New chat" doors (list button + palette): the draft (P4).
 import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/components/layout/ChatList";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
+import { messageHitHref } from "@/components/chat/messageJump";
 import { useVoiceLiveCall } from "@/components/voice/live/VoiceLiveCall";
 import { C, alpha } from "@/lib/colors";
 import {
@@ -319,7 +320,7 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
         {(hits.length > 0 || searching) && (
           <Command.Group heading={heading(t("searchGroupMessages"))} className={groupClass} data-testid="palette-group-messages">
             {hits.map(({ hit, target }) => (
-              <MessageHitItem key={hit.chatId} hit={hit} title={titleOf(target)} onOpen={() => navigate(target.href)} />
+              <MessageHitItem key={hit.chatId} hit={hit} title={titleOf(target)} onOpen={() => navigate(messageHitHref(target.href, hit))} />
             ))}
             {searching && (
               <Command.Loading>
@@ -489,7 +490,7 @@ function ChatItem({
 }
 
 /** One chat that holds the words: its name, then the best message with the
- *  match marked. Opens the chat (the chat view has no message anchor yet). */
+ *  match marked. Opens the chat at that message (`messageJump.ts`). */
 function MessageHitItem({ hit, title, onOpen }: { hit: RecordSearchHit; title: string; onOpen: () => void }) {
   const { before, match, after } = splitHighlight(hit.snippet, hit.highlight);
   let marked: ReactNode = before;

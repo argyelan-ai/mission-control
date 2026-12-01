@@ -773,8 +773,19 @@ body {
   100% { opacity: 1; transform: translateY(0); }
 }
 
+/* ── Sprung zu einem Suchtreffer (messageJump.ts): die gefundene Nachricht
+   leuchtet kurz in der Akzent-Flaeche auf und blendet aus (1,5 s). */
+.chat-jump-target { border-radius: var(--radius-md); }
+.chat-jump-target[data-jump-flash="true"] { animation: chat-jump-flash 1.5s ease-out; }
+@keyframes chat-jump-flash {
+  0%, 35% { background-color: var(--color-accent-subtle); }
+  100% { background-color: transparent; }
+}
+
 /* ── Reduced Motion: alle Deko-Loops aus, Interaktion bleibt instant */
 @media (prefers-reduced-motion: reduce) {
+  /* Ohne Bewegung: die Markierung steht still, solange sie gilt. */
+  .chat-jump-target[data-jump-flash="true"] { animation: none; background-color: var(--color-accent-subtle); }
   .status-dot[data-live="true"], .status-dot[data-live="true"]::after, .status-letter { animation: none; }
   .status-dot[data-live="true"]::after { display: none; }
   /* Ohne Lichtlauf bleibt der Verlauf stehen — hell genug, dass das Wort
