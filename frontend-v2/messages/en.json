@@ -5663,7 +5663,8 @@
       "working": "Working",
       "workingFor": "Working for {span}",
       "ready": "Ready",
-      "waitingInput": "Waits for you"
+      "waitingInput": "Waits for you",
+      "forSpan": "for {span}"
     },
     "speed": {
       "tps": "{tps} tok/s",

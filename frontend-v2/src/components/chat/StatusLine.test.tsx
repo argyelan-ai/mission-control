@@ -44,7 +44,9 @@ describe("StatusLine", () => {
 
   it("ignores a stale activity when the agent is not working", () => {
     render(<StatusLine state={mkState("idle")} connected activity={{ title: "Read poll.sh" }} />);
-    expect(screen.getByText("Ready")).toBeInTheDocument();
+    // At rest the line is empty (header variant A) — and never names the tool.
+    expect(screen.queryByText("Read poll.sh")).toBeNull();
+    expect(screen.getByTestId("status-line-rest")).toBeEmptyDOMElement();
   });
 
   it("shows one of the rotating working verbs for working", () => {
@@ -63,10 +65,9 @@ describe("StatusLine", () => {
   });
 
   it("keeps quiet states plain: no live dot, no letter spans", () => {
-    render(<StatusLine state={mkState("idle")} connected />);
+    render(<StatusLine state={mkState("waiting_input")} connected />);
     expect(screen.getByTestId("status-dot")).toHaveAttribute("data-live", "false");
     expect(screen.getByTestId("status-label").querySelectorAll("[data-letter]").length).toBe(0);
-    expect(screen.getByText("Ready")).toBeInTheDocument();
   });
 
   it("rotates the verb while the agent keeps working", () => {
@@ -105,9 +106,30 @@ describe("StatusLine", () => {
     expect(screen.getByText("Waiting for approval")).toBeInTheDocument();
   });
 
-  it('shows "Ready" for idle', () => {
+  it("says nothing at rest — no dot, no 'Ready' (header variant A, 01.12.2026: status only while the agent works)", () => {
     render(<StatusLine state={mkState("idle")} connected />);
-    expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText("Ready")).toBeNull();
+    expect(screen.queryByTestId("status-dot")).toBeNull();
+    const rest = screen.getByTestId("status-line-rest");
+    expect(rest).toBeEmptyDOMElement();
+    // an empty slot leaves no line behind
+    expect(rest).toHaveClass("empty:hidden");
+  });
+
+  it("at rest a meta text (an open switch) still shows on its own", () => {
+    render(<StatusLine state={mkState("idle")} connected meta={<span>Switching …</span>} />);
+    expect(screen.getByTestId("status-line-rest")).toHaveTextContent("Switching …");
+  });
+
+  it("while working the meta (for 3 min · 75 tok/s) follows the working label", () => {
+    render(<StatusLine state={mkState("working")} connected meta={<span>for 3 min · 75 tok/s</span>} />);
+    expect(screen.getByTestId("status-meta")).toHaveTextContent("for 3 min · 75 tok/s");
+    expect(screen.getByTestId("status-line")).toContainElement(screen.getByTestId("status-meta"));
+  });
+
+  it("a warning state carries no turn meta", () => {
+    render(<StatusLine state={mkState("permission_prompt")} connected meta={<span>for 3 min</span>} />);
+    expect(screen.queryByTestId("status-meta")).toBeNull();
   });
 
   it('shows the truthful fallback for status "unknown"', () => {
@@ -159,7 +181,7 @@ describe("StatusLine", () => {
     // nothing, so the mtime heuristic called it finished and the UI announced
     // "Session beendet" at a session sitting right there.
     render(<StatusLine state={mkState("idle")} connected aliveness="idle" />);
-    expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(screen.getByTestId("status-line-rest")).toBeInTheDocument();
     expect(
       screen.queryByText("Session ended — a new message starts the next session")
     ).not.toBeInTheDocument();
@@ -274,7 +296,8 @@ describe("StatusLine — Arbeits-Verb (Render-Reinheit)", () => {
 
   it("a real state outranks the loading hint", () => {
     render(<StatusLine state={mkState("idle")} connected loading />);
-    expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(screen.getByTestId("status-line-rest")).toBeInTheDocument();
   });
 });
 

@@ -274,7 +274,6 @@ const THINKING: ThinkingEvent = {
 };
 
 const noop = () => {};
-const LIVE_LABEL = "Live — working right now";
 
 // ── Grouping logic ─────────────────────────────────────────────────────────
 // Pure function, tested directly: the render tests below only need to prove
@@ -614,13 +613,14 @@ describe("ChatView", () => {
     expect(screen.queryByTestId("terminal-panel-stub")).not.toBeInTheDocument();
   });
 
-  it("switching the header toggle to Terminal swaps the center content", async () => {
+  it("switching to Terminal in the ⋯ menu swaps the center content", async () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
     const onCenterViewChange = vi.fn();
     const user = userEvent.setup();
     renderChatView({ onCenterViewChange });
 
-    await user.click(screen.getByRole("button", { name: "Terminal" }));
+    await user.click(screen.getByTestId("chat-options-desktop"));
+    await user.click(screen.getByRole("menuitemradio", { name: "Terminal" }));
     expect(onCenterViewChange).toHaveBeenCalledWith("terminal");
   });
 
@@ -639,7 +639,8 @@ describe("ChatView", () => {
     const user = userEvent.setup();
     renderChatView({ centerView: "terminal", onCenterViewChange });
 
-    await user.click(screen.getByRole("button", { name: "Chat" }));
+    await user.click(screen.getByTestId("chat-options-desktop"));
+    await user.click(screen.getByRole("menuitemradio", { name: "Chat" }));
     expect(onCenterViewChange).toHaveBeenCalledWith("chat");
   });
 
@@ -656,14 +657,15 @@ describe("ChatView", () => {
     expect(screen.getByTestId("chat-options-desktop")).toBeInTheDocument();
   });
 
-  it("no-transcript agents force terminal mode and disable the Chat segment", () => {
+  it("no-transcript agents force terminal mode and disable the Chat entry", async () => {
     mockUseChatStream.mockReturnValue(mkStream());
+    const user = userEvent.setup();
     renderChatView({ hasTranscript: false, centerView: "chat" });
 
     expect(screen.getByTestId("terminal-panel-stub")).toBeInTheDocument();
-    const chatButton = screen.getByRole("button", { name: "Chat" });
-    expect(chatButton).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Terminal" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByTestId("chat-options-desktop"));
+    expect(screen.getByRole("menuitemradio", { name: "Chat" })).toBeDisabled();
+    expect(screen.getByRole("menuitemradio", { name: "Terminal" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("a runtime no_transcript 404 also forces terminal mode, even if hasTranscript was true", () => {
@@ -673,7 +675,8 @@ describe("ChatView", () => {
     renderChatView({ hasTranscript: true, centerView: "chat" });
 
     expect(screen.getByTestId("terminal-panel-stub")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Chat" })).toBeDisabled();
+    fireEvent.click(screen.getByTestId("chat-options-desktop"));
+    expect(screen.getByRole("menuitemradio", { name: "Chat" })).toBeDisabled();
   });
 
   it("does not fetch the stream at all when hasTranscript is false", () => {
@@ -1964,46 +1967,44 @@ describe("ChatView", () => {
 
   // ── Session badge semantics ───────────────────────────────────────────────
 
-  it('shows an active session as a green dot before the name, not the word "live" (ADR-099)', () => {
+  it("header variant A: a working session shows no state in the head — the status line above the composer carries it", () => {
     mockUseChatStream.mockReturnValue(
-      mkStream({ session: { sessionId: "s1", live: true, startedAt: null, aliveness: "active" } })
+      mkStream({
+        session: { sessionId: "s1", live: true, startedAt: null, aliveness: "active" },
+        state: { kind: "state", status: "working", prompt: null, aliveness: "active" },
+      })
     );
     renderChatView();
-    const badge = screen.getByTestId("session-badge");
-    expect(badge).toHaveAttribute("data-aliveness", "active");
-    // No word — the meaning lives in the spoken label and the tooltip (i18n).
-    expect(badge).toHaveTextContent("");
-    expect(badge).toHaveAttribute("aria-label", LIVE_LABEL);
-    expect(badge).toHaveAttribute("title", LIVE_LABEL);
-    expect(badge.style.background).toBe(C.online);
-    // It belongs to the name, not to the button group on the right.
-    expect(screen.getByTestId("chat-header-title")).toContainElement(badge);
-    expect(screen.queryByText("live")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-badge")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chat-header-subline")).not.toBeInTheDocument();
+    // Only the name stands left in the head.
+    const title = screen.getByTestId("chat-header-title");
+    expect(title.children).toHaveLength(1);
+    expect(title.firstElementChild?.tagName).toBe("H1");
+    expect(screen.getByTestId("status-dot")).toHaveAttribute("data-live", "true");
   });
 
-  it("shows no alarming word for an IDLE session — only a quiet dot", () => {
+  it("an IDLE session says nothing at all — no dot in the head, no 'Ready' above the composer", () => {
     mockUseChatStream.mockReturnValue(
-      mkStream({ session: { sessionId: "s1", live: false, startedAt: null, aliveness: "idle" } })
+      mkStream({
+        session: { sessionId: "s1", live: false, startedAt: null, aliveness: "idle" },
+        state: { kind: "state", status: "idle", prompt: null },
+      })
     );
     renderChatView();
-    const badge = screen.getByTestId("session-badge");
-    expect(badge).toHaveAttribute("data-aliveness", "idle");
-    expect(badge).toHaveTextContent("");
+    expect(screen.queryByTestId("session-badge")).not.toBeInTheDocument();
     expect(screen.queryByText("ended")).not.toBeInTheDocument();
-    expect(screen.getByTestId("chat-header-title")).toContainElement(badge);
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+    expect(screen.getByTestId("status-line-rest")).toBeEmptyDOMElement();
   });
 
-  it('keeps "ended" as a word for a session the server actually calls ended — from the catalog', () => {
+  it('a session the server calls ended says so in the status line (the head\'s "ended" word is gone)', () => {
     mockUseChatStream.mockReturnValue(
       mkStream({ session: { sessionId: "s1", live: false, startedAt: null, aliveness: "ended" } })
     );
     renderChatView();
-    // A warning stays a word (ADR-099); it used to be hard-wired German.
-    expect(screen.getByTestId("session-badge")).toHaveTextContent("ended");
-    expect(screen.getByTestId("chat-header-title")).not.toContainElement(screen.getByTestId("session-badge"));
-    expect(
-      screen.getByText("Session ended — a new message starts the next session")
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId("session-badge")).not.toBeInTheDocument();
+    expect(screen.getByText("Session ended — a new message starts the next session")).toBeInTheDocument();
   });
 
   it("an ended session's helpers line says 'no report' for a helper that never reported, never 'working'", () => {
@@ -2039,14 +2040,11 @@ describe("ChatView", () => {
       mkStream({ session: { sessionId: "s1", live: false, startedAt: null } })
     );
     renderChatView();
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("data-aliveness", "idle");
     expect(screen.queryByText("ended")).not.toBeInTheDocument();
+    expect(screen.queryByText("Session ended — a new message starts the next session")).not.toBeInTheDocument();
   });
 
-  it('says "live" only while the chat works — "Bereit" in the status line means the quiet dot (r1 NICE-2)', () => {
-    // Round-1 user test: right after a reply the header said "live" (transcript
-    // written < 60 s ago) while the status line already said "Bereit"; seconds
-    // later the same state showed the grey dot. One state, one sign.
+  it("one state, one sign: right after a reply (idle) the line is quiet; while working it is live (r1 NICE-2)", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         session: { sessionId: "s1", live: true, startedAt: null, aliveness: "active" },
@@ -2054,8 +2052,8 @@ describe("ChatView", () => {
       })
     );
     const { unmount } = renderChatView();
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("data-aliveness", "idle");
-    expect(screen.getByTestId("session-badge")).not.toHaveTextContent("live");
+    expect(screen.queryByTestId("status-dot")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-badge")).not.toBeInTheDocument();
     unmount();
 
     mockUseChatStream.mockReturnValue(
@@ -2065,11 +2063,10 @@ describe("ChatView", () => {
       })
     );
     renderChatView();
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("data-aliveness", "active");
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("aria-label", LIVE_LABEL);
+    expect(screen.getByTestId("status-dot")).toHaveAttribute("data-live", "true");
   });
 
-  it('says "live" while a task turn runs, though the chat transcript is quiet (round-4 t1 NICE-4)', () => {
+  it("is live while a task turn runs, though the chat transcript is quiet (round-4 t1 NICE-4)", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         session: { sessionId: "s1", live: false, startedAt: null, aliveness: "idle" },
@@ -2077,8 +2074,7 @@ describe("ChatView", () => {
       })
     );
     renderChatView();
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("data-aliveness", "active");
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("aria-label", LIVE_LABEL);
+    expect(screen.getByTestId("status-dot")).toHaveAttribute("data-live", "true");
   });
 
   it('opens with a neutral "Loading…" until the first state — never "check the terminal" (round-4 t1 NICE-2)', () => {
@@ -2098,11 +2094,10 @@ describe("ChatView", () => {
     }
   });
 
-  it("follows the LIVE state frame over a stale history session (badge must not freeze)", () => {
+  it("follows the LIVE state frame over a stale history session (the state must not freeze)", () => {
     // Die Historien-Abfrage laedt bei Fokuswechsel nicht mehr neu (siehe
     // useChatStream), die Sonde im Backend laeuft aber weiter und schickt
-    // jeden Wechsel als `state`-Frame — auch auf einem versteckten Tab. Ohne
-    // diesen Vorrang stuende der Badge dort fuer immer auf dem letzten Stand.
+    // jeden Wechsel als `state`-Frame — auch auf einem versteckten Tab.
     mockUseChatStream.mockReturnValue(
       mkStream({
         session: { sessionId: "s1", live: true, startedAt: null, aliveness: "active" },
@@ -2110,8 +2105,7 @@ describe("ChatView", () => {
       })
     );
     renderChatView();
-    expect(screen.getByTestId("session-badge")).toHaveAttribute("data-aliveness", "ended");
-    expect(screen.getByTestId("session-badge")).toHaveTextContent("ended");
+    expect(screen.getByText("Session ended — a new message starts the next session")).toBeInTheDocument();
   });
 
   it("offers a Send (not a Stop) on an idle session — the morph follows the agent, not the session", () => {
@@ -2264,17 +2258,25 @@ describe("ChatView", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
-    it("gibt es im Terminal-Modus gar nicht", () => {
-      // Der Detailgrad betrifft nur die geparste Chat-Ansicht — ein leeres
-      // Menü wäre ein Knopf ohne Wirkung.
+    it("im Terminal-Modus bietet ⋯ nur die Ansicht an — keinen Detailgrad", async () => {
+      // Der Detailgrad betrifft nur die geparste Chat-Ansicht. Der Weg zurück
+      // zum Chat steht seit Variante A im ⋯ (Kopf ohne Umschalter).
+      const user = userEvent.setup();
       renderChatView({ centerView: "terminal" });
-      expect(screen.queryByTestId("chat-options-desktop")).toBeNull();
+      await user.click(screen.getByTestId("chat-options-desktop"));
+      expect(screen.getByRole("menuitemradio", { name: "Chat" })).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Detail level" })).toBeNull();
     });
 
-    it("laesst Chat/Terminal sichtbar", () => {
+    it("Variante A: Chat/Terminal steht nicht mehr im Kopf, sondern im ⋯", async () => {
+      const user = userEvent.setup();
       renderChatView({});
-      expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+      await user.click(screen.getByTestId("chat-options-desktop"));
+      expect(screen.getByTestId("menu-view")).toBeInTheDocument();
+      expect(screen.getByRole("menuitemradio", { name: "Chat" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("menuitemradio", { name: "Terminal" })).toHaveAttribute("aria-checked", "false");
     });
   });
 
@@ -2345,49 +2347,19 @@ describe("ChatView", () => {
   describe("Handy-Kopfzeile — Platz fuer den Titel", () => {
     const M = MOBILE_HEADER_METRICS;
 
-    it("reserviert rechts so viel, wie die Knopfgruppe wirklich braucht", () => {
-      // Vorher stand dort pauschal px-14 (56px). Im Browser gemessen
-      // (390x844): die rechte Gruppe belegt mit dem Abzeichen "beendet"
-      // 152px — die Aufgaben-Zeile lief 50px in sie hinein, und das Abzeichen
-      // hat `relative z-10` samt deckendem Hintergrund, malte also ueber den
-      // Namen.
-      const r = headerSideReservation({ hasBack: true, badge: "ended" });
-      expect(r.right).toBe(
-        M.headerPaddingRight + M.control + M.gap + M.control + M.gap + M.badgeEnded
-      );
-      expect(r.right).toBe(152);
-      expect(r.right).toBeGreaterThan(56);
-    });
-
-    it("gibt den Platz wieder frei: Punkte stehen am Namen, rechts nur noch \"beendet\"", () => {
-      // ADR-099: "live" is a dot now, and like the idle dot it sits before the
-      // name — the right group keeps only mic + ⋯ (+ the "ended" word).
-      const ended = headerSideReservation({ hasBack: true, badge: "ended" });
-      const live = headerSideReservation({ hasBack: true, badge: "live" });
-      const dot = headerSideReservation({ hasBack: true, badge: "dot" });
-      const none = headerSideReservation({ hasBack: true, badge: "none" });
-      const bare = M.headerPaddingRight + M.control + M.gap + M.control;
-      expect(none.right).toBe(bare);
-      expect(dot.right).toBe(bare);
-      expect(live.right).toBe(bare);
-      expect(ended.right).toBeGreaterThan(live.right);
+    it("reserviert rechts nur noch das ⋯ — kein Zustandswort mehr im Kopf (Variante A)", () => {
+      const r = headerSideReservation({ hasBack: true });
+      expect(r.right).toBe(M.headerPaddingRight + M.control);
     });
 
     it("reserviert links nur, was der Zurück-Pfeil braucht", () => {
-      expect(headerSideReservation({ hasBack: true, badge: "none" }).left).toBe(
-        M.headerPaddingLeft + M.control
-      );
-      expect(headerSideReservation({ hasBack: false, badge: "none" }).left).toBe(
-        M.headerPaddingLeft
-      );
+      expect(headerSideReservation({ hasBack: true }).left).toBe(M.headerPaddingLeft + M.control);
+      expect(headerSideReservation({ hasBack: false }).left).toBe(M.headerPaddingLeft);
     });
 
-    it("lässt auf einem 390px-Telefon im schlimmsten Fall noch Text übrig", () => {
-      // Der schlimmste Fall ist "beendet" + Zurück-Pfeil. Bliebe hier nichts
-      // uebrig, waere die Reservierung zwar ueberdeckungsfrei, aber nutzlos —
-      // der Name waere auf ein Ellipsen-Zeichen zusammengeschnitten.
-      const r = headerSideReservation({ hasBack: true, badge: "ended" });
-      expect(390 - r.left - r.right).toBeGreaterThanOrEqual(180);
+    it("lässt auf einem 390px-Telefon dem Namen fast die ganze Breite", () => {
+      const r = headerSideReservation({ hasBack: true });
+      expect(390 - r.left - r.right).toBeGreaterThanOrEqual(300);
     });
   });
 
@@ -2410,15 +2382,15 @@ describe("ChatView", () => {
 
     // Variant C: the title sits left next to the drawer icon, in the flow,
     // with one muted subline under it (it was centred and absolute before).
-    it("legt Titel und Unterzeile links neben das Schubladen-Symbol", () => {
+    it("Variante A: nur der Name, links neben dem Schubladen-Symbol — keine Unterzeile", () => {
       mockUseChatStream.mockReturnValue(mkStream({ state: { kind: "state", status: "idle", prompt: null } }));
       renderChatView({ onBack: vi.fn() });
       const title = screen.getByTestId("chat-header-title");
       expect(title.className).not.toContain("absolute");
       expect(title.className).toContain("flex-1");
-      expect(title.className).toContain("flex-col");
       expect(title.previousElementSibling).toBe(screen.getByTestId("drawer-button"));
-      expect(within(title).getByTestId("chat-header-subline")).toBeInTheDocument();
+      expect(within(title).queryByTestId("chat-header-subline")).toBeNull();
+      expect(title.textContent).toBe("Cody");
     });
 
     it("hält oben den Notch frei, weil keine App-Leiste mehr darüber liegt", () => {
@@ -2465,11 +2437,13 @@ describe("ChatView", () => {
       expect(GLOBALS_CSS).toMatch(/\.bg-surface\s*\{\s*background-color:\s*var\(--color-bg-surface\)/);
     });
 
-    it("gibt Optionen eine runde Form", () => {
+    it("⋯ ist ein leises Symbol ohne gefüllten Kreis (Variante A)", () => {
       renderChatView({ onBack: vi.fn() });
-      // Der Kreis ist das SICHTBARE Element im Knopf, nicht der Knopf selbst —
-      // der ist die (groessere, unsichtbare) Trefferflaeche, siehe unten.
-      expect(circleOf("Chat options").className).toContain("rounded-full");
+      const btn = phoneLabeled("Chat options");
+      expect(btn.style.color).toBe(C.textMuted);
+      // no filled circle inside any more: the icon is the button's only child
+      expect(btn.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+      expect(btn.querySelector(".rounded-full")).toBeNull();
     });
 
     it("gibt beiden Knöpfen eine Trefferfläche von mindestens 44px", () => {
@@ -2507,25 +2481,13 @@ describe("ChatView", () => {
       );
     });
 
-    it("zentriert den Namen NUR auf dem Handy, nicht auf dem Desktop", () => {
-      // Operator-Befund 19.08.2026 (Screenshot): auf dem Desktop stand "Boss"
-      // weiterhin mittig. Der Test prueft jetzt den MECHANISMUS, der die
-      // Zentrierung wirklich traegt: auf dem Handy ist der Block eine Spalte
-      // mit `items-center`, ab md eine Zeile mit `md:items-baseline`.
-      //
-      // Frueher stand hier `justify-center`. Das war eine tote Klasse — im
-      // Browser nachgemessen (390x844): mit und ohne sie sitzt der Name bei
-      // exakt x=120.4/w=149.2. Der Block ist `absolute` ohne `top`/`bottom`,
-      // seine Hoehe ergibt sich aus dem Inhalt, es gibt nichts zu verteilen.
-      // Der Test waere also rot geworden, sobald jemand richtig aufgeraeumt
-      // haette.
+    it("der Name: 14 px, Stärke 500, Primärtext — auf Handy und Desktop gleich", () => {
       renderChatView({ onBack: vi.fn() });
-      const title = screen.getByTestId("chat-header-title");
-      // Phone: a column (title over subline); desktop: one baseline row.
-      expect(title.className).toContain("flex-col");
-      expect(title.className).toContain("md:flex-row");
-      expect(title.className).toContain("md:items-baseline");
-      expect(title.className).not.toContain("items-center");
+      const h1 = within(screen.getByTestId("chat-header-title")).getByRole("heading", { level: 1 });
+      expect(h1.className).toContain("text-sm");
+      expect(h1.className).toContain("font-medium");
+      expect(h1.className).not.toMatch(/(^|\s)(md:)?(text-base|font-semibold)/);
+      expect(h1.style.color).toBe(C.textPrimary);
     });
 
     // Variant C: the header carries only drawer icon, title and ⋯. Voice in a
@@ -2577,8 +2539,9 @@ describe("ChatView — headless chat", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
     renderChatView({ agent: mkAgent({ headless_chat: true }) });
 
-    expect(screen.queryByRole("button", { name: "Terminal" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Chat" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("chat-options-desktop"));
+    expect(screen.queryByTestId("menu-view")).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "Terminal" })).not.toBeInTheDocument();
     expect(screen.getByText("Hallo!")).toBeInTheDocument();
   });
 
@@ -2587,8 +2550,9 @@ describe("ChatView — headless chat", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
     renderChatView({ agent: mkAgent({ headless_chat: false }) });
 
-    expect(screen.getByRole("button", { name: "Terminal" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Chat" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("chat-options-desktop"));
+    expect(screen.getByRole("menuitemradio", { name: "Terminal" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "Chat" })).toBeInTheDocument();
   });
 
   it("forces the chat view for a headless agent even when the stored view says terminal", () => {

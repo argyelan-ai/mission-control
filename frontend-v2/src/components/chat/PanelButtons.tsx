@@ -60,17 +60,17 @@ export function HeaderPanelButtons({ active, onToggle, only }: HeaderPanelButton
             aria-label={label}
             title={label}
             data-testid={`header-panel-${key}`}
-            className="flex items-center justify-center w-8 h-8 rounded-md transition-colors cursor-pointer hover:bg-[var(--color-bg-hover)]"
+            className="flex items-center justify-center size-7.5 rounded-md transition-colors cursor-pointer hover:bg-[var(--color-bg-hover)]"
+            // Header variant A (operator 01.12.2026): quiet icons, no frame.
+            // Open = the hover surface + primary text (no accent, no frame).
+            // The resting state gets no inline background, so the hover class
+            // can still show.
             style={{
-              color: isActive ? C.accent : C.textMuted,
-              // Pressed = accent tint + accent frame (DESIGN.md "Kein-Halo"):
-              // the same signal the strip carried. The resting state gets no
-              // inline background, so the hover class can still show.
-              ...(isActive ? { background: C.accentSubtle } : null),
-              border: `1px solid ${isActive ? C.borderAccent : "transparent"}`,
+              color: isActive ? C.textPrimary : C.textMuted,
+              ...(isActive ? { background: C.bgHover } : null),
             }}
           >
-            <Icon size={15} />
+            <Icon size={17} />
           </button>
         );
       })}
