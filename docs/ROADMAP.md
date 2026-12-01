@@ -1,7 +1,8 @@
 # Mission Control — Roadmap
 
 Where the project is on the direction set in
-[ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md).
+[ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md)
+(principle 2 amended by [ADR-106](decisions/106-everything-is-a-chat.md)).
 The rules behind it: [PRINCIPLES.md](PRINCIPLES.md).
 
 No dates are promised. The order is: first MC becomes something the operator
@@ -28,7 +29,7 @@ Its full text is in the git history of this file (`git log -p -- docs/ROADMAP.md
 | Stage | After it, the operator can … | Content | Clarify first | Operator's call | Status |
 |---|---|---|---|---|---|
 | **0** — write down the direction | … rely on every helper reading the new direction in the repo instead of the old one | ADR-102, PRINCIPLES and this roadmap · three checks that decide later stages, without rebuilding anything (see Open checks) · sort the open PRs: finish, close or park — some belong to the old direction (for example #515 task detail, #871 lead agent at first run) | — | Which open PRs to close | in progress |
-| **1** — the chat is home | … open MC, land in the last chat, see all chats with their state on the left, and pick model and harness per chat | New navigation (the variant the operator chose) · box speed in the chat's state line (the line under the input was removed 29.11.2026) · chat list with state and search (N4) · chats instead of fixed agents — changes how MC stores conversations, the largest piece · polish of history and input (N1, N2) · approvals with three fixed buttons and a permission level per chat (N3) | What becomes of today's agents and their histories? Where does a chat's working folder live? How does the list look on the phone? | Pictures (phone first) before anything visible goes live | next |
+| **1** — the chat is home | … open MC, land in the last chat, see all chats with their state on the left, and pick model and harness per chat | New navigation (the variant the operator chose) · box speed in the chat's state line (the line under the input was removed 29.11.2026) · chat list with state and search (N4) · chats instead of fixed agents — changes how MC stores conversations, the largest piece · polish of history and input (N1, N2) · approvals with three fixed buttons and a permission level per chat (N3) | What becomes of today's agents and their histories? Where does a chat's working folder live? How does the list look on the phone? | Pictures (phone first) before anything visible goes live | in progress (#1037 shell, #1059 new chat, #1081 chat list, #1085 ADR-106 cut 1) |
 | **2** — clean up: fewer pages, projects instead of tasks | … use a short menu (chat, models, knowledge), projects as folders, and honest numbers in Insights | The task page goes; a project is a folder with its chats and knowledge · knowledge in one place: notes, skills, project knowledge · every page gets a verdict: core, module or removed, each removal with evidence (page views) and a way back · Insights: one switch all / cloud / local for the whole page, with cost; local usage priced at API prices · the separate voice assistant goes, voice becomes a function in every chat | What happens to old tasks and their data (way back)? Scheduled runs and loops: core or module? | The list "stays · module · removed" per page | later |
 | **3** — models and devices in the core | … switch the model mid-chat without losing the thread, and set up a new device from MC | Model switch with hand-over of the conversation (N5) · many providers through one seam (ACP), depending on the stage 0 check · devices page in the core: GPU boxes, Windows PCs, later others · first start finds installed agents and projects instead of creating sample agents (N7) · Tailscale set up from MC | How much of the conversation moves on a switch? Which providers first? | Little: mostly invisible, goes live after tests and a counter-check; anything visible as in stage 1 | later |
 | **4** — a real product | … have someone else install MC in one step on Mac, Windows or NAS, and everything works | One-step install; Windows means the MC server runs on Windows · update by button with backup and way back (decided in ADR-094) · several users · an automatic test of every feature on a fresh install before every release (a start: open PR #873) · modules with a fixed interface and a marketplace; first candidates: X content, news | What does the module interface look like? What may a module do, and what not (security)? How much of ADR-094 is built? | Whether and when MC is promoted publicly (outside effect) | later |
@@ -36,15 +37,15 @@ Its full text is in the git history of this file (`git log -p -- docs/ROADMAP.md
 
 ## Packages N1–N8
 
-Chat and phone patterns rebuilt independently (ADR-102 principle 9). Nothing
-is built yet.
+Chat and phone patterns rebuilt independently (ADR-102 principle 9). The
+status column says what has started.
 
 | Package | What | Stage | Needs first | Status |
 |---|---|---|---|---|
 | N1 chat history | Duration in the tool line, an "answer only" detail level, a "changed files" card under the answer, a helper line ("4 helpers, 3 working") | 1 | — | next |
-| N2 input | `@` files, quote an answer, long pasted text becomes a file | 1 | — | next |
+| N2 input | `@` files, quote an answer, long pasted text becomes a file | 1 | — | in progress (`@` files: #1032) |
 | N3 approvals | Three fixed buttons, typing an answer = no with a reason; four permission levels per chat | 1 | What each harness supports in levels | later |
-| N4 chat list | Chats instead of agents, state per row, search, pin; "+ New" always fresh, chat names, the agent's main chat pinned, the lead's earlier sessions read-only, notebook (ADR-106) | 1 | Picture round with the navigation | next |
+| N4 chat list | Chats instead of agents, state per row, search, pin; "+ New" always fresh, chat names, the agent's main chat pinned, the lead's earlier sessions read-only, notebook (ADR-106) | 1 | Picture round with the navigation | in progress (#1068 and #1074 search, #1081 rename/pin/archive, #1085 chat mode per agent) |
 | N5 model switch with thread | The conversation moves along when model or harness changes | 3 | Spec and ADR; the stage 0 check of what survives today | later |
 | N6 dictation | Speech to text in the input, sent only on tap | 5 | Where recognition runs (local) | later |
 | N7 first start | Finds installed agents and projects | 3 | ADR-102 (this change) | later |

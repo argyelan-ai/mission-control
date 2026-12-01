@@ -16,7 +16,7 @@ Everyone participating is expected to follow the
    bump one package, `make lock UPGRADE=<package>`. Commit the changed
    `requirements.lock` in the same PR — image and CI install only from it.
 4. Frontend tests: `cd frontend-v2 && npm run test:run` (or `make test-frontend`)
-4. Building an optional feature bundle? Start with
+5. Building an optional feature bundle? Start with
    [Build a vertical](docs/setup/build-a-vertical.md).
 
 ## Workflow
@@ -38,8 +38,8 @@ Everyone participating is expected to follow the
 - Backend: Python 3.12, SQLModel `AsyncSession` everywhere, routers stay
   thin — logic lives in `backend/app/services/`.
 - Frontend: TypeScript strict; colors ONLY via the token maps in
-  `frontend-v2/src/lib/colors.ts` (see `DESIGN.md` — one achromatic
-  off-cream accent, colour means status, no purple). UI changes follow
+  `frontend-v2/src/lib/colors.ts` (see `DESIGN.md` — one accent, clay,
+  used sparingly; every other colour means status; no purple). UI changes follow
   [`docs/design/ui-craft.md`](docs/design/ui-craft.md).
 - FastAPI route ordering: static path segments before parameterized routes.
 - No secrets, tokens, personal data, or machine-specific absolute paths in

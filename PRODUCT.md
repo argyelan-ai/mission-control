@@ -8,15 +8,15 @@ product
 
 Der Operator — betreibt Mission Control selbst-gehostet für die eigene Arbeit. IT-Profi, kein Frontend-Entwickler. Nutzt MC abends und am Wochenende, oft remote vom Notebook oder Handy. Er führt: Richtung, Freigaben, Prioritäten — er will kein Feuer löschen.
 
-Sekundär: Agenten und kurzlebige Arbeits-Sessions („Köpfe") erscheinen als Subjekte im UI — ihr Zustand, ihre Ergebnisse und Laufakten. Die dauerhafte Agenten-Flotte ruht seit ADR-085 und bleibt für bestehende Installationen verfügbar.
+Sekundär: Agenten erscheinen im UI als Startpunkt eines Chats (mit Eingang und Notizbuch, ADR-106); kurzlebige Arbeits-Sessions („Köpfe") bleiben eine Vorschau, bis ROADMAP-Etappe 2 über sie entscheidet. Die dauerhafte Agenten-Flotte ruht und bleibt für bestehende Installationen verfügbar.
 
 ## Product Purpose
 
-Selbst-gehostete Basis für ein autonomes Team, das der Operator führt statt babysittet. Seit [ADR-085](docs/decisions/085-head-per-job.md) heisst „Team": ein geschriebenes Verfahren plus ein kurzlebiger Kopf pro Auftrag (eine Coding-CLI-Session im eigenen Worktree, die plant, prüft, einen PR öffnet, eine Laufakte schreibt und endet) — keine Dauer-Flotte mit festen Rollen.
+Das Cockpit für die eigene KI: ein Chat, die eigenen Modelle und Geräte, das eigene Wissen — auf eigener Hardware, so einfach wie Claude, von jedem installierbar ([ADR-102](docs/decisions/102-cockpit-direction.md), ersetzt den Nordstern „autonomes Team" aus ADR-085).
 
-MC wird dafür bewusst klein. Es behält, was nur der Operator hat: Regeln und Verfahren (als Dateien), den Vault (Markdown/Git), die Steuerung der eigenen GPU-Boxen, Kennzahlen (Verbrauch, Digest, Laufakten) und den Kern (API, DB, Auth, Scheduler). Aufträge starten, Fragen beantworten und Übersicht kommen von der Coding-CLI; konfigurieren geht vor bauen.
+Gearbeitet wird in Chats statt mit festen Agenten: jeder Chat wählt Modell und Harness und kann beides jederzeit wechseln; ein Agent ist nur der Startpunkt eines Chats ([ADR-106](docs/decisions/106-everything-is-a-chat.md)). Lokale KI und Geräte gehören zum Kern, die Cloud ist Rückfall. Der Kern bleibt schlank (Chat, Modelle und Geräte, Wissen und Projekte, Insights); alles andere ist ein Modul. Das Handy ist ein vollwertiger Client.
 
-Erfolg heisst: Aufträge laufen ohne den Operator am Tisch durch, und wenn er hinschaut, sieht er in Sekunden, was auf ihn wartet, was herauskam und was es gekostet hat. Das UI ist ein Arbeitsinstrument, kein Showcase.
+Erfolg heisst: der Operator nutzt MC täglich, landet im letzten Chat und sieht in Sekunden, was auf ihn wartet, was herauskam und was es gekostet hat. Das UI ist ein Arbeitsinstrument, kein Showcase.
 
 Regeln: [docs/PRINCIPLES.md](docs/PRINCIPLES.md) · Stand und nächste Schritte: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -37,7 +37,7 @@ Das Gefühl eines Operations-Rooms: konzentriert, vertrauenswürdig, unaufgeregt
 
 ## Design Principles
 
-1. **Eine Stimme.** Ein Akzent (Off-Cream #EBE8DE, achromatisch — Stand v4 „Signal", siehe DESIGN.md), Grau für Struktur. Farbe bedeutet Zustand oder Aktion — nie Dekoration.
+1. **Eine Stimme.** Ein Akzent (Clay, sparsam — Stand v5 „Signal · warm", Werte in DESIGN.md), Grau für Struktur. Farbe bedeutet Zustand oder Aktion — nie Dekoration.
 2. **Status ist Information.** STATUS/LANE-Vokabular ist app-weit identisch: dieselbe Farbe heisst auf jeder Seite dasselbe.
 3. **Ruhe vor Reiz.** Kein Glow, kein Blur, kein Effekt ohne Funktion. Die Aufmerksamkeit gehört den Daten und den Agents.
 4. **Single Source.** `colors.ts` ist das einzige Farb-Vokabular. Lokale Paletten und Inline-Hex sind Regressions, keine Gestaltungsfreiheit.

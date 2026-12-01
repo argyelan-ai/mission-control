@@ -4,7 +4,7 @@
 >
 > **Lebende Dokumentation.** Bei jeder signifikanten Architektur-Änderung neues ADR anlegen. Bestehende ADRs nicht umschreiben — stattdessen neues ADR das das alte "supersedes".
 >
-> **Überblick:** Die aktuelle Richtung (seit [ADR-102](102-cockpit-direction.md); aus der vorherigen Richtung gelten weiter [ADR-086](086-harness-runtime-cross-switch.md) und [ADR-093](093-user-configurable-and-extensible.md)) und die daraus folgenden Bau-, Beweis- und Entscheidungsregeln stehen in [`../PRINCIPLES.md`](../PRINCIPLES.md); der Stand der Etappen in [`../ROADMAP.md`](../ROADMAP.md).
+> **Überblick:** Die aktuelle Richtung (seit [ADR-102](102-cockpit-direction.md), Grundsatz 2 ergänzt durch [ADR-106](106-everything-is-a-chat.md); aus der vorherigen Richtung gelten weiter [ADR-086](086-harness-runtime-cross-switch.md) und [ADR-093](093-user-configurable-and-extensible.md)) und die daraus folgenden Bau-, Beweis- und Entscheidungsregeln stehen in [`../PRINCIPLES.md`](../PRINCIPLES.md); der Stand der Etappen in [`../ROADMAP.md`](../ROADMAP.md).
 
 ## Format
 
