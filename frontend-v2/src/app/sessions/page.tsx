@@ -13,6 +13,7 @@ import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
 import { DiffPanel } from "@/components/chat/DiffPanel";
 import { furtherChatHref, sendToChat } from "@/components/chat/useRecordChat";
+import { carryJumpParams, withoutJumpParams } from "@/components/chat/messageJump";
 import { AgentChip } from "@/components/chat/AgentChip";
 import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
 import { isAgentStartingError } from "@/lib/chatTypes";
@@ -574,7 +575,8 @@ function SessionsPageContent() {
       setSelectedHeadId(null);
       setMobileView("chat");
       rememberChat({ kind: "agent", id: agent.id });
-      url = chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id);
+      // A search hit's message (`&msg=…`) rides along: ChatView jumps to it.
+      url = carryJumpParams(chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id), searchParams);
     } else if (groupParam) {
       if (!groups.some((g) => g.id === groupParam)) return;
       handledParam.current = key;
@@ -668,6 +670,14 @@ function SessionsPageContent() {
     if (!selectedLive) return;
     router.replace(chatUrl("agent", selectedLive.id), { scroll: false });
   }, [router, selectedLive]);
+
+  // ChatView jumped to `&msg=…` (or said why it could not): the one-shot
+  // parameters leave the URL (replace), so a reload does not jump again and
+  // the next tap on the same hit is a new URL — a new jump.
+  const dropJumpParams = useCallback(() => {
+    const rest = withoutJumpParams(searchParams.toString());
+    router.replace(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
+  }, [router, pathname, searchParams]);
 
   // Phase 15 T3.7: re-mount the terminal when the backend switches the
   // selected agent's runtime (incl. cross-image recreate). Without this
@@ -1097,6 +1107,7 @@ function SessionsPageContent() {
                 onTogglePanel={setActivePanel}
                 onOpenChat={openFurtherChat}
                 onChatMissing={dropMissingChat}
+                onJumpDone={dropJumpParams}
               />
             )}
           </div>

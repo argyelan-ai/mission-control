@@ -327,6 +327,9 @@ export type RecordSearchHit = {
   chatTitle: string | null;
   agentId: string | null;
   eventId: string;
+  /** The record session the message sits in (an earlier session of the
+   *  chat opens there, ADR-106). Absent on an older backend. */
+  sessionId?: string | null;
   kind: string;
   role: string;
   ts: string | null;

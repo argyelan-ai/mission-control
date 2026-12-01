@@ -278,6 +278,18 @@ describe("CommandPalette — 'In messages' (server search)", () => {
     expect(nav.push).toHaveBeenCalledWith("/sessions?agent=a1&from=link&chat=c2");
   });
 
+  it("a tap on a message hit carries the message (and its session) into the chat link", async () => {
+    rec.chats = [{ id: "c1", agentDefault: true, legacyAgentId: "a1", pinned: false }];
+    rec.search = {
+      enabled: true,
+      hits: [{ chatId: "c1", agentId: "a1", eventId: "ev-9", sessionId: "s-old", snippet: "the Kühlstand", highlight: [4, 13] }],
+    };
+    renderPalette();
+    fireEvent.change(input(), { target: { value: "kühl" } });
+    fireEvent.click(await screen.findByTestId("palette-message-hit"));
+    expect(nav.push).toHaveBeenCalledWith("/sessions?agent=a1&from=link&msg=ev-9&msgChat=c1&msgSession=s-old");
+  });
+
   it("record off (enabled: false) → the group stays hidden, quietly", async () => {
     rec.search = { hits: [], enabled: false };
     renderPalette();

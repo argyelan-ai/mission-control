@@ -1519,7 +1519,11 @@
     "sidebarExpand": "Expand sidebar",
     "sidebarCollapse": "Collapse sidebar",
     "sidebarTitle": "Chats",
-    "sidebarPick": "Choose a chat"
+    "sidebarPick": "Choose a chat",
+    "jumpNotReachable": "This message can't be shown here any more — it may have been cleared from the chat.",
+    "jumpEarlier": "Earlier part of this chat · read only",
+    "jumpEarlierFrom": "Earlier · {date} · read only",
+    "jumpBackToLatest": "Back to the latest"
   },
   "shell": {
     "searchPlaceholder": "Search …",

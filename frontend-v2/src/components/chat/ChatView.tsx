@@ -20,12 +20,13 @@
  * in (`activePanel`, `onTogglePanel`); the header only shows the buttons.
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { Check, ChevronDown, MessagesSquare, MoreHorizontal, Users } from "lucide-react";
 import { C, alpha } from "@/lib/colors";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
+import { findRecordMessage, JUMP_FLASH_MS, jumpOf } from "./messageJump";
 import { useChatStream } from "@/hooks/useChatStream";
 import { useHeadTranscript, useHeadTranscriptMeta } from "@/hooks/useHeadTranscript";
 import {
@@ -296,12 +297,19 @@ function renderTimelineEvent(
   detailLevel: DetailLevel,
   showModel = false,
   live = false,
+  flash = false,
 ) {
   switch (ev.kind) {
     case "notification":
       return <NotificationRow key={ev.uuid} ev={ev} />;
     case "message":
-      return <ChatMessage key={ev.uuid} ev={ev} showModel={showModel} live={live} />;
+      // `data-msg-uuid`: the search palette's jump finds the row by it
+      // (messageJump.ts); `data-jump-flash` marks it for a moment.
+      return (
+        <div key={ev.uuid} data-msg-uuid={ev.uuid} data-jump-flash={flash ? "true" : undefined} className="chat-jump-target">
+          <ChatMessage ev={ev} showModel={showModel} live={live} />
+        </div>
+      );
     case "tool":
       // toolUseId ?? uuid: parallel tool calls in one assistant turn share
       // the turn's uuid but carry distinct toolUseIds (useChatStream.ts).
@@ -385,6 +393,9 @@ interface ChatViewProps {
    *  visible): the agent's own chat shows, and the page drops `&chat=` so
    *  the URL never names a chat the screen does not show. */
   onChatMissing?: () => void;
+  /** The URL's message jump (`&msg=…`, messageJump.ts) is done — jumped,
+   *  or said why not: the page drops the one-shot parameters. */
+  onJumpDone?: () => void;
   /** "New chat" draft (concept P4): an empty chat that does not exist yet.
    *  `agent` is the chip's agent (null while nobody alive can be offered).
    *  No history, no stream, no task rows; the header says "New chat" and
@@ -414,11 +425,13 @@ export function ChatView({
   onSelectHeadRun,
   onOpenChat,
   onChatMissing,
+  onJumpDone,
   draft = null,
 }: ChatViewProps) {
   const t = useTranslations("sessions");
   const tCockpit = useTranslations("cockpit");
   const tComms = useTranslations("comms");
+  const locale = useLocale();
   /** Typing into a live session (text, keys, approvals, effort) is admin-only
    *  on the backend — non-admins read the transcript without a composer. */
   const isAdmin = useIsAdmin();
@@ -469,6 +482,19 @@ export function ChatView({
   // changes the agent without touching the URL.
   const chatParam =
     !head && !draft && agent && searchParams?.get("agent") === agent.id ? searchParams.get("chat") || null : null;
+  // A search hit to jump to (`&msg=…`), only for the agent the URL names.
+  const urlNamesAgent = !head && !draft && !!agent && searchParams?.get("agent") === agent.id;
+  const jump = urlNamesAgent ? jumpOf(searchParams) : null;
+  const jumpKey = jump ? `${jump.eventId}|${jump.chatId ?? ""}|${jump.sessionId ?? ""}` : null;
+  // The hit lies before what the chat shows (an earlier session, or older
+  // than the loaded page): that part of the chat is read from the record,
+  // read only, until "Back to the latest".
+  const [earlier, setEarlier] = useState<{ chatId: string; sessionId: string; around: string } | null>(null);
+  const earlierStream = useRecordChat(earlier?.chatId ?? null, false, {
+    sessionId: earlier?.sessionId ?? null,
+    around: earlier?.around ?? null,
+  });
+  // The chat's own record read stays the last call of the hook (tests pin it).
   const recordStream = useRecordChat(chatParam);
   const furtherChat = chatParam != null && !recordStream.disabled && !recordStream.missing;
   const chatMissing = chatParam != null && recordStream.missing;
@@ -526,7 +552,7 @@ export function ChatView({
   const headStream = useHeadTranscript(head?.run_id ?? null, head?.state ?? null);
   // A draft has no history yet: the record hook without a chat id is an
   // empty, quiet stream that still carries the echo of the first send.
-  const stream = head ? headStream : furtherChat || draft ? recordStream : agentStream;
+  const stream = head ? headStream : earlier ? earlierStream : furtherChat || draft ? recordStream : agentStream;
   const voiceCallActive = useVoiceLiveActive(head ? null : agent?.id);
   const headMeta = useHeadTranscriptMeta(head?.run_id ?? null);
 
@@ -595,7 +621,7 @@ export function ChatView({
   // every other agent renders at once, exactly as before.
   const agentId = agent?.id ?? null;
   // A further chat holds no tasks — they run beside the agent's own chat.
-  const taskGateOn = !head && !!agent && agent.tasks_in_own_session === true && streamEnabled;
+  const taskGateOn = !head && !!agent && agent.tasks_in_own_session === true && streamEnabled && !earlier;
   const chatOnScreen = effectiveView === "chat" && voiceOnScreen;
   // A chat-state flip asks for the stubs at once (inside the hook): a task
   // delivered to an idle agent must not wait for the 60 s idle poll.
@@ -1327,6 +1353,97 @@ export function ChatView({
     lastMetricsRef.current = { top: el.scrollTop, height: el.scrollHeight };
     setStick(true);
   }
+
+  // ── Jump to a search hit (`&msg=…`, messageJump.ts) ──────────────────────
+  // 1. Ask the record which row the hit is (its rendered uuid, its session).
+  // 2. Once the chat is drawn, look for the row; found → into view, marked.
+  // 3. Not on screen → read that part of the chat from the record (read
+  //    only) and look again; still not there → say so, quietly.
+  // Every outcome ends with `onJumpDone` (the page drops the parameters).
+  const [jumpTarget, setJumpTarget] = useState<
+    { uuid: string; chatId: string; sessionId: string | null; eventId: string; stage: "shown" | "earlier" } | null
+  >(null);
+  const [flashUuid, setFlashUuid] = useState<string | null>(null);
+  const onJumpDoneRef = useRef(onJumpDone);
+  onJumpDoneRef.current = onJumpDone;
+  const jumpFailed = useCallback(() => {
+    notify.info(t("jumpNotReachable"));
+    onJumpDoneRef.current?.();
+  }, [t]);
+  useEffect(() => {
+    if (!jump || !jumpKey) return;
+    const chatId = jump.chatId ?? chatParam;
+    setJumpTarget(null);
+    setEarlier(null);
+    if (!chatId) {
+      jumpFailed();
+      return;
+    }
+    let gone = false;
+    findRecordMessage(chatId, jump.eventId, jump.sessionId)
+      .then((found) => {
+        if (gone) return;
+        if (!found) return jumpFailed();
+        setJumpTarget({ uuid: found.uuid, chatId, sessionId: found.sessionId, eventId: jump.eventId, stage: "shown" });
+      })
+      .catch(() => {
+        if (!gone) jumpFailed();
+      });
+    return () => {
+      gone = true;
+    };
+    // `jumpKey` names the jump; the object itself is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpKey]);
+
+  const jumpReady = !!jumpTarget && !stream.loading && gateReady && renderAll && effectiveView === "chat";
+  useEffect(() => {
+    if (!jumpTarget || !jumpReady) return;
+    const box = scrollRef.current;
+    const row = box?.querySelector<HTMLElement>(`[data-msg-uuid="${CSS.escape(jumpTarget.uuid)}"]`) ?? null;
+    if (row && box) {
+      // Off the bottom first: the follow effects must not pull the view
+      // back down under the reader.
+      userDrivingUntilRef.current = 0;
+      setStick(false);
+      row.scrollIntoView({ block: "center", behavior: "auto" });
+      lastMetricsRef.current = { top: box.scrollTop, height: box.scrollHeight };
+      setFlashUuid(jumpTarget.uuid);
+      setJumpTarget(null);
+      onJumpDoneRef.current?.();
+      return;
+    }
+    if (jumpTarget.stage === "shown" && jumpTarget.sessionId) {
+      setEarlier({ chatId: jumpTarget.chatId, sessionId: jumpTarget.sessionId, around: jumpTarget.eventId });
+      setJumpTarget({ ...jumpTarget, stage: "earlier" });
+      return;
+    }
+    setJumpTarget(null);
+    setEarlier(null);
+    jumpFailed();
+  }, [jumpTarget, jumpReady, stream.events, setStick, jumpFailed]);
+
+  useEffect(() => {
+    if (!flashUuid) return;
+    const id = setTimeout(() => setFlashUuid(null), JUMP_FLASH_MS);
+    return () => clearTimeout(id);
+  }, [flashUuid]);
+
+  /** Leaves the earlier part for the chat as it is now, at its end. */
+  function leaveEarlier() {
+    setEarlier(null);
+    setJumpTarget(null);
+    setStick(true);
+  }
+  // When the earlier part starts: its first row's time.
+  const earlierFrom = useMemo(() => {
+    if (!earlier) return null;
+    const first = earlierStream.events.find((ev) => typeof (ev as { ts?: unknown }).ts === "string");
+    const ms = first ? Date.parse((first as { ts: string }).ts) : NaN;
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  }, [earlier, earlierStream.events, locale]);
+
   const modelBadges = modelBadgeUuids(visibleEvents);
   const liveUuid = liveEventUuid(visibleEvents, stream.state?.status ?? null);
   // The inline "files changed" row stands under the latest answer only (its
@@ -1499,6 +1616,7 @@ export function ChatView({
                   detailLevel,
                   modelBadges.has(item.event.uuid),
                   item.event.uuid === liveUuid,
+                  item.event.uuid === flashUuid,
                 );
                 if (item.event.uuid !== latestAnswerUuid || !agent || !onOpenPanel) return row;
                 return (
@@ -2060,6 +2178,26 @@ export function ChatView({
               onOpenNewerRun={onSelectHeadRun}
               onRestarted={onSelectHeadRun}
             />
+          ) : earlier ? (
+            // An earlier part of the chat, read from the record: nothing to
+            // send into and no live state — one quiet line and the way back.
+            <div
+              data-testid="chat-earlier-bar"
+              className="flex items-center gap-3 px-4 py-3 text-xs"
+              style={{ borderTop: `1px solid ${C.borderSubtle}`, color: C.textMuted }}
+            >
+              <span className="flex-1 min-w-0 truncate">
+                {earlierFrom ? t("jumpEarlierFrom", { date: earlierFrom }) : t("jumpEarlier")}
+              </span>
+              <button
+                type="button"
+                onClick={leaveEarlier}
+                className="shrink-0 min-h-11 rounded-md px-3 font-medium transition-colors hover:bg-[var(--color-bg-hover)] focus-visible:outline-none focus-visible:ring-1"
+                style={{ color: C.textPrimary }}
+              >
+                {t("jumpBackToLatest")}
+              </button>
+            </div>
           ) : (
             <>
               {/* A draft claims no state ("Ready" of what?) until the first send. */}
