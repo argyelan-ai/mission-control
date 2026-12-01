@@ -1243,7 +1243,6 @@
       "taskInProgress": "{word} · {title}",
       "waitingForModelTask": "Waiting for the model · {title}"
     },
-    "livePreview": "Live preview",
     "noMessagesYet": "No messages yet",
     "noMessagesHint": "Write the first message to {name} below — or open the terminal to see the raw session.",
     "newChatWith": "New chat with {name}",
