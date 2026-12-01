@@ -104,7 +104,7 @@ export function SwitchCardView({
           data-testid="switch-card-package-toggle"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="inline-flex min-h-11 items-center gap-1 text-xs cursor-pointer"
+          className="inline-flex min-h-11 md:min-h-0 items-center gap-1 text-xs cursor-pointer"
           style={{ color: C.textMuted }}
         >
           <span className="tabular-nums">{t("handoff", { tokens: formatTokens(tokens, locale) })}</span>
