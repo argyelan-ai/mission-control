@@ -1891,7 +1891,13 @@ export function ChatView({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="flex-1 min-h-0 overflow-y-auto scroll-quiet flex flex-col pb-3"
+            data-testid="chat-scroller"
+            // Soft top edge (header variant A): the header has no bar, so
+            // text scrolling up under it dissolves over ~28 px instead of
+            // being sliced off under the name. A mask, not an overlay in the
+            // page colour: the desktop ground carries a light gradient, and a
+            // flat colour band showed as a visible strip (picture 02.12.).
+            className="chat-scroll-fade flex-1 min-h-0 overflow-y-auto scroll-quiet flex flex-col pb-3"
           >
           {/* The top gap lives INSIDE the timeline, not on the scroller: a
               sticky task head sticks at the scroller's padding edge, and an

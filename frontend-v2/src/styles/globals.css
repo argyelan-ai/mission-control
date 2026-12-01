@@ -786,6 +786,15 @@ body {
   100% { background-color: transparent; }
 }
 
+/* ── Weiche Oberkante des Chat-Verlaufs (Kopf-Variante A, 02.12.2026): der
+   Kopf hat keine Leiste mehr; Text, der darunter hochläuft, löst sich über
+   28 px auf statt hart abgeschnitten zu werden. Maske statt Farbband: der
+   Grund dahinter ist nicht flach. Nimmt keine Klicks weg. */
+.chat-scroll-fade {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+}
+
 /* ── Text-Schimmer (Chat-Elemente 01.12.2026): was gerade läuft — eine
    Werkzeug-Gruppe, eine Werkzeug-Zeile — trägt einen Lichtlauf über den
    Text, wie die Claude-App. Neutral (Texttöne, keine Statusfarbe); nur

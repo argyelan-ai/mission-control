@@ -782,6 +782,22 @@ describe("ChatView", () => {
     expect(screen.getByTestId("tool-row-title")).not.toHaveClass("text-shimmer");
   });
 
+  it("header variant A: the scroller's top edge fades out (a mask, so it dissolves into any ground) — the header stays without a bar", () => {
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
+    renderChatView();
+    const scroller = screen.getByTestId("chat-scroller");
+    expect(scroller).toHaveClass("chat-scroll-fade");
+    expect(scroller).toContainElement(screen.getByTestId("chat-timeline"));
+    // the class must really exist and fade from transparent at the very top
+    const rule = GLOBALS_CSS.match(/\.chat-scroll-fade\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/mask-image:\s*linear-gradient\(to bottom, transparent 0, #000 (2[4-9]|3[0-2])px\)/);
+    // no bar, no border on the header
+    const header = screen.getByTestId("chat-header");
+    expect(header.style.borderBottom).toBe("");
+    expect(header.className).not.toMatch(/(^|\s)border-b/);
+  });
+
   it("Ausführlich expands tool/thinking rows by default", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, THINKING] }));
     renderChatView({ detailLevel: "verbose" });
