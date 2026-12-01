@@ -1639,7 +1639,7 @@ export function ChatView({
       <div ref={rootRef} className="flex flex-col flex-1 min-h-0 overflow-hidden" data-testid="chat-draft">
         <div
           data-testid="chat-header"
-          className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-2 md:py-3 pt-safe-top md:pt-3 border-b shrink-0 bg-[var(--color-bg-surface)]"
+          className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-2 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
           style={{ borderColor: C.border }}
         >
           <DrawerButton className="md:hidden -m-1" />
@@ -1698,7 +1698,7 @@ export function ChatView({
         // Hintergrundbox: dieselbe Utility-Klasse deckt den Streifen mit ab.
         // Token, nicht Farbwert — beide Themes. Kein Inline-Stil: der
         // schluege jede Klasse und damit spaetere md-Varianten.
-        className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-1.5 md:py-2.5 pt-safe-top md:pt-2.5 border-b shrink-0 bg-[var(--color-bg-surface)]"
+        className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-1.5 md:py-2.5 pt-safe-top md:pt-2.5 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
         style={{ borderColor: C.border }}
       >
         {/* Left: the sidebar icon that opens the chat drawer (variant C +
@@ -1953,7 +1953,7 @@ export function ChatView({
         // Terminal ein andersfarbiger Streifen.
         <div
           data-testid="terminal-safe-area"
-          className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)]`}
+          className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)] md:bg-transparent`}
         >
           {/* `agent!`: this branch only renders when `effectiveView ===
               "terminal"`, which is forced to `"chat"` whenever `head` is
