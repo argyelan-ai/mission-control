@@ -25,7 +25,7 @@ import type { ChatPrompt } from "@/lib/chatTypes";
 
 interface ApprovalCardProps {
   prompt: ChatPrompt;
-  /** Who asks — named in the sentence ("Sparky needs your approval"). */
+  /** Who asks — named in the sentence ("Alpha needs your approval"). */
   agentName?: string | null;
   onAnswer: (key: string) => void;
   onShowTerminal: () => void;

@@ -89,13 +89,13 @@ describe("ApprovalCard", () => {
 
 describe("ApprovalCard — chat elements redesign (01.12.2026)", () => {
   it("a 2 px amber rule on the left, no frame and no fill; the sentence names the agent", () => {
-    render(<ApprovalCard prompt={PROMPT} agentName="Sparky" onAnswer={vi.fn()} onShowTerminal={vi.fn()} />);
+    render(<ApprovalCard prompt={PROMPT} agentName="Alpha" onAnswer={vi.fn()} onShowTerminal={vi.fn()} />);
     const card = screen.getByTestId("approval-card");
     expect(card.style.borderLeft).toContain("2px solid");
     expect(card.style.borderLeft).toContain(C.warning);
     expect(card.style.border).not.toContain("1px");
     expect(card.style.backgroundColor).toBe("");
-    expect(screen.getByTestId("approval-needs")).toHaveTextContent("Sparky needs your approval");
+    expect(screen.getByTestId("approval-needs")).toHaveTextContent("Alpha needs your approval");
   });
 
   it("the first option is the one filled primary, the rest are quiet secondary buttons — none in amber", () => {
