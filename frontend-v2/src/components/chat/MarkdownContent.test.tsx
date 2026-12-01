@@ -80,7 +80,19 @@ describe("MarkdownContent", () => {
       expect(el.style.color).not.toContain("--color-accent");
       expect(el.style.color).toBe("var(--color-text-primary)");
     }
-    // The inline pill keeps its neutral veil so it still reads as code.
-    expect(inline.style.background).toContain("--color-accent-subtle");
+    // The inline pill keeps a NEUTRAL veil so it still reads as code — the
+    // hover grey, never an accent tint (chat elements redesign 01.12.2026).
+    expect(inline.style.background).not.toContain("accent");
+    expect(inline.style.background).toContain("--color-bg-hover");
+  });
+
+  it("a blockquote is a neutral left rule — no coloured box, no fill, not italic (chat elements 01.12.2026)", () => {
+    const { container } = render(<MarkdownContent content={"> quoted line"} />);
+    const bq = container.querySelector("blockquote") as HTMLElement;
+    expect(bq.style.background).toBe("");
+    expect(bq.style.border).toBe("");
+    expect(bq.style.borderLeft).toContain("2px solid");
+    expect(bq.style.borderLeft).not.toContain("accent");
+    expect(bq.className).not.toContain("italic");
   });
 });
