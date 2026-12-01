@@ -2161,9 +2161,10 @@ export function ChatView({
           </div>
 
           {prompt && isAdmin && (
-            <div className="px-3 pt-2">
+            <div className="px-4 md:px-5 pt-2">
               <ApprovalCard
                 prompt={prompt}
+                agentName={agent?.name ?? null}
                 onAnswer={handleAnswer}
                 onShowTerminal={() => onCenterViewChange("terminal")}
                 // The voice asks for a tap; the card shows where (voice PR 4).

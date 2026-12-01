@@ -4719,7 +4719,10 @@
     "unconfirmed": "Nicht bestätigt — Terminal prüfen",
     "you": "Du",
     "approval": {
-      "checkInTerminal": "Im Terminal prüfen"
+      "checkInTerminal": "Im Terminal prüfen",
+      "needsYou": "{agent} braucht deine Freigabe",
+      "needsYouAnon": "Der Agent braucht deine Freigabe",
+      "answered": "Beantwortet"
     }
   },
   "benchResult": {

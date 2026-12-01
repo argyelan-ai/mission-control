@@ -4719,7 +4719,10 @@
     "unconfirmed": "Not confirmed — check the terminal",
     "you": "You",
     "approval": {
-      "checkInTerminal": "Check in the terminal"
+      "checkInTerminal": "Check in the terminal",
+      "needsYou": "{agent} needs your approval",
+      "needsYouAnon": "The agent needs your approval",
+      "answered": "Answered"
     }
   },
   "benchResult": {
