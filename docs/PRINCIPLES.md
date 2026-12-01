@@ -6,7 +6,9 @@ code is the bug — or the rule needs a new ADR, not a quiet exception.
 
 Where the project stands on these rules: [ROADMAP.md](ROADMAP.md).
 The decision behind the current direction:
-[ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md).
+[ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md),
+with principle 2 amended by
+[ADR-106 — Everything is a chat](decisions/106-everything-is-a-chat.md).
 Still in force from earlier decisions:
 [ADR-086 — Harness and runtime freely switchable, local first](decisions/086-harness-runtime-cross-switch.md)
 and [ADR-093 — Everything the user may change is changeable in MC](decisions/093-user-configurable-and-extensible.md).
@@ -110,7 +112,11 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
 4. **The backend knows no harness details** — only job, run record and box
    status. The one exception is the existing harness layer
    (`harness_compat.py`, `harness_catalog.py`); start commands live there,
-   nowhere else (ADR-085 §6 rule 3, ADR-086).
+   nowhere else (ADR-085 §6 rule 3, ADR-086). The same holds for the
+   frontend: it never branches on a harness, runtime or agent name; it
+   renders what the backend reports as capabilities (ADR-106 §2). The ratchet
+   `backend/tests/test_harness_comparison_ratchet.py` holds today's count per
+   file as a ceiling in both trees.
 5. **Third-party components — superseded in part by ADR-102.** The limit
    "at most one new third-party component per quarter, only if it replaces
    something" (ADR-085 §6 rule 4) no longer holds: ready-made parts that fit

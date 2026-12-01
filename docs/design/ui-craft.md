@@ -27,7 +27,7 @@ they do not prove that a screen is calm. The picture does.
 | 2 | **Inventory** — list every fact the region shows, with its zone (K12) and "does the operator need this on more than half of the visits?" | table in the run record | K4 budget holds, otherwise cut first |
 | 3 | **Variants** (only when the direction is open) | 2–3 variants **rendered** at 390 px (dark and light) — never ASCII sketches | the operator picks |
 | 4 | **Build** | only scale values (ratchet green), `data-region` on each region, strings through i18n (K10) | `npm run test:run` |
-| 5 | **Measure** | `npm run design:budget` on the branch's own dev server (`npm run dev`, port 3001 — `http://localhost` is the deployed main): budget JSON, 390 + 1440 pictures, 10 px blur picture; plus the UI probe (`docs/ui-probe.md`) for changed menus and dialogs | findings fixed or explained |
+| 5 | **Measure** | `npm run design:budget` on the branch's own dev server (`npm run dev`, port 3001 — `http://localhost` is the deployed main): budget JSON, 390 + 1440 pictures, 10 px blur picture; plus the UI probe (`docs/ui-probe.md`) for changed menus and dialogs. **Click every new or changed action yourself at 1440 and at 390** and keep the picture of the open state: a jsdom test proves behaviour, not that the thing is visible, unclipped and reachable | findings fixed or explained |
 | 6 | **Critique** (structure only) | a *different* agent than the builder scores the rubric below from the pictures; at most 2 rounds of 1–3 findings each | ≥ 15 / 18 and no axis at 0 |
 | 7 | **Acceptance** | before/after page for the operator (pictures, no code). A new judgement from the operator is proposed as a rule with an ID, never added silently | **operator** |
 
@@ -74,6 +74,7 @@ concrete changes plus what must **stay**. It never edits DESIGN.md and never mer
 15. Two words or two languages for one state ("Blocked" next to "Blockiert") (K10)
 16. Every button the same outlined box — no primary action (K11)
 17. General slop: purple/cyan gradients, glow, glass, emoji (DESIGN.md forbids them already)
+18. A dialog, menu or sheet rendered inside its caller → it gets clipped by `overflow` or a `mask-image`; render it into `document.body` (DESIGN.md, Portal-Regel)
 
 ## 5 · Guards and tools
 
