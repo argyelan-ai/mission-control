@@ -173,12 +173,12 @@ beforeEach(() => {
 });
 
 describe("ChatView — header name is the h1", () => {
-  it("names the chat in an h1 inside the header, same size as before", () => {
+  it("names the chat in an h1 inside the header — 14 px (header variant A)", () => {
     renderView();
     const title = screen.getByTestId("chat-header-title");
     const h1 = screen.getByRole("heading", { level: 1, name: "Cody" });
     expect(title).toContainElement(h1);
-    expect(h1.className).toMatch(/\btext-base\b/);
+    expect(h1.className).toMatch(/\btext-sm\b/);
     expect(h1.className).toMatch(/\btruncate\b/);
   });
 });

@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HeaderPanelButtons } from "./PanelButtons";
+import { C } from "@/lib/colors";
 
 describe("HeaderPanelButtons", () => {
   it("renders Changes and Browser by default — no Terminal, no result doc", () => {
@@ -45,5 +46,24 @@ describe("HeaderPanelButtons", () => {
     const group = screen.getByRole("group", { name: "Panels" });
     expect(group.className).toContain("hidden");
     expect(group.className).toContain("md:flex");
+  });
+
+  it("header variant A: quiet 30 px icon buttons — no frame, muted, hover = the hover token", () => {
+    render(<HeaderPanelButtons active={null} onToggle={vi.fn()} />);
+    for (const name of ["Changes", "Browser"]) {
+      const b = screen.getByRole("button", { name });
+      expect(b.className).toContain("size-7.5");
+      expect(b.className).toContain("hover:bg-[var(--color-bg-hover)]");
+      expect(b.style.border).toBe("");
+      expect(b.style.color).toBe(C.textMuted);
+    }
+  });
+
+  it("the open panel's button: hover surface + primary text, still no frame and no accent", () => {
+    render(<HeaderPanelButtons active="diff" onToggle={vi.fn()} />);
+    const b = screen.getByRole("button", { name: "Changes" });
+    expect(b.style.border).toBe("");
+    expect(b.style.background).toBe(C.bgHover);
+    expect(b.style.color).toBe(C.textPrimary);
   });
 });

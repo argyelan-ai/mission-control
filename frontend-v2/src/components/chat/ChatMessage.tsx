@@ -292,8 +292,10 @@ export function ChatMessage({
           data-echo-status={echoStatus}
           className="max-w-[85%] min-w-0 px-3.5 py-2.5 text-[14px] leading-[1.6] transition-opacity"
           style={{
-            background: C.bgElevated,
-            border: `1px solid ${unconfirmed ? alpha(C.warning, 0.33) : C.border}`,
+            // Filled, no line — like the reference app (operator 01.12.2026);
+            // only the unconfirmed warning still draws an edge.
+            background: C.bgBubble,
+            border: `1px solid ${unconfirmed ? alpha(C.warning, 0.33) : "transparent"}`,
             borderRadius: "var(--radius-xl)",
             // Volle Deckkraft, auch waehrend "pending": Der Server hat die
             // Zustellung mit 204 quittiert, die Nachricht IST unterwegs. Bis

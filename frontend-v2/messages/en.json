@@ -1367,7 +1367,18 @@
         "next": "Next picture",
         "unavailable": "Picture not available"
       },
-      "failed": "failed"
+      "failed": "failed",
+      "verbs": {
+        "read": "Read",
+        "write": "Write",
+        "edit": "Edit",
+        "command": "Command",
+        "search": "Search",
+        "web": "Web search",
+        "fetch": "Fetch",
+        "agent": "Agent"
+      },
+      "ok": "succeeded"
     },
     "diff": {
       "scopeLabel": "Changes",
@@ -4654,7 +4665,8 @@
       "resend": "Send again",
       "resent": "Sent",
       "resendQuoteLabel": "Your message",
-      "resendQuote": "“{text}”"
+      "resendQuote": "“{text}”",
+      "details": "Details"
     },
     "notice": {
       "label": "Notice",
@@ -4708,7 +4720,10 @@
     "unconfirmed": "Not confirmed — check the terminal",
     "you": "You",
     "approval": {
-      "checkInTerminal": "Check in the terminal"
+      "checkInTerminal": "Check in the terminal",
+      "needsYou": "{agent} needs your approval",
+      "needsYouAnon": "The agent needs your approval",
+      "answered": "Answered"
     }
   },
   "benchResult": {
@@ -5648,7 +5663,8 @@
       "working": "Working",
       "workingFor": "Working for {span}",
       "ready": "Ready",
-      "waitingInput": "Waits for you"
+      "waitingInput": "Waits for you",
+      "forSpan": "for {span}"
     },
     "speed": {
       "tps": "{tps} tok/s",

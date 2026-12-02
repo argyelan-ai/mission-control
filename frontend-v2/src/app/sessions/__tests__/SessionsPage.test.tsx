@@ -939,13 +939,16 @@ describe("SessionsPage — islands sit a step above the page ground", () => {
 
   const BG_SURFACE = C.bgSurface;
 
-  it("lifts the chat island above a ground it does NOT paint itself", async () => {
+  it("puts the desktop chat straight on a ground it does NOT paint itself", async () => {
     renderPage();
     await screen.findAllByText("Agent One");
 
     const chat = screen.getByTestId("chat-column");
-    // jsdom keeps a var() only in the shorthand it was written in.
-    expect(chat.style.background).toBe(BG_SURFACE);
+    // Operator 01.12.2026: no lifted chat box on desktop — the island tone
+    // only on the phone, transparent from md up; and no frame around it.
+    expect(chat.className).toContain("bg-[var(--color-bg-surface)]");
+    expect(chat.className).toContain("md:bg-transparent");
+    expect(screen.getByTestId("chat-island").className).not.toMatch(/md:border|md:rounded/);
 
     // Operator-Befund 18.08.2026: der Seiten-Grund darf keine eigene deckende
     // Flaeche malen. Tat er es (bgDeep), uebermalte er den App-Hintergrund samt
@@ -968,7 +971,7 @@ describe("SessionsPage — islands sit a step above the page ground", () => {
     await user.click(
       within(screen.getByTestId("session-list-mobile")).getByRole("option", { name: /Agent One/ })
     );
-    expect(screen.getByTestId("chat-column").style.background).toBe(BG_SURFACE);
+    expect(screen.getByTestId("chat-column").className).toContain("bg-[var(--color-bg-surface)]");
   });
 });
 

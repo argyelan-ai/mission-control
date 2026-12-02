@@ -10,7 +10,7 @@
  * this never guesses a plausible-looking status. It says so and points at
  * the terminal, the one place that can't lie.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -52,6 +52,12 @@ interface StatusLineProps {
   /** The agent has a terminal the operator can open. An ACP agent has none
    *  (`headless_chat`) — its unknown state then does not point at one. */
   hasTerminal?: boolean;
+  /** What the chat header used to say under the title (header variant A,
+   *  operator 01.12.2026): "for 3 min · 75 tok/s" while a turn runs,
+   *  "Switching …" while a restart is open. Shown after the working label,
+   *  and on its own at rest — where the line is otherwise empty. A slot
+   *  that renders nothing leaves no line behind (`empty:hidden`). */
+  meta?: ReactNode;
 }
 
 /**
@@ -293,6 +299,7 @@ export function StatusLine({
   taskHeadVisible = false,
   loading = false,
   hasTerminal = true,
+  meta = null,
 }: StatusLineProps) {
   const t = useTranslations("sessions.status");
   const tAll = useTranslations();
@@ -356,10 +363,24 @@ export function StatusLine({
     );
   }
 
+  // At rest the line says nothing (header variant A, operator 01.12.2026:
+  // status only while the agent works). "Ready" was a word on every quiet
+  // chat; quiet is the default now. Warnings (unknown, permission, ended,
+  // waiting for the model) still speak.
+  const idleReady = !sending && aliveness !== "ended" && connected && state?.status === "idle";
+  if (idleReady) {
+    return (
+      <div data-testid="status-line-rest" className={`${LINE_CLASS} empty:hidden`} style={{ color: C.textMuted }}>
+        {meta}
+      </div>
+    );
+  }
+
   return (
     // Left edge lines up with the message column (px-4 md:px-5), so the status
     // reads as the last line of the conversation rather than composer chrome.
     <div
+      data-testid="status-line"
       className={LINE_CLASS}
       style={{ color: display.textColor }}
       aria-live="polite"
@@ -380,6 +401,15 @@ export function StatusLine({
       >
         {showVerb ? <LetterWord word={workingWord} /> : display.label}
       </span>
+      {display.pulse && meta && (
+        <span
+          data-testid="status-meta"
+          className="shrink-0 empty:hidden before:mr-2 before:content-['·']"
+          style={{ color: C.textMuted }}
+        >
+          {meta}
+        </span>
+      )}
     </div>
   );
 }

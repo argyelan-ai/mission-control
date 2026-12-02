@@ -256,34 +256,36 @@
      override the base tokens. */
 
   /* ---- Backgrounds (Stufung = Tiefe: deep → hover, neutral) ---- */
-  /* Warm neutral palette (operator decision 28.11.2026). Three grounds:
-     sidebar/inset (darker) → page → lifted (cards, composer, dialogs share
+  /* Neutral grey palette after the Claude desktop app (operator 01.12.2026,
+     replaces the warm tones of 28.11.). Grounds: page → chat island
+     #191919 (the reference's chat) → sidebar #1f1f1f → lifted (cards, composer, dialogs share
      ONE lift tone; borders separate card-in-card). Hover/pressed/chip fill
      LIFTS one more step (≈ a 8–10 % light veil, like the reference): many
      controls use bg-hover as their RESTING fill, and a sunken near-black
      fill read as a hole under the page. */
-  --color-bg-deep: #262624;     /* page */
-  --color-bg-base: #1f1e1d;     /* sidebar, drawer, inset, code */
-  --color-bg-surface: #30302e;  /* cards, islands */
-  --color-bg-elevated: #30302e; /* composer, dialogs, popovers, bubbles */
-  --color-bg-hover: #383835;    /* hover / pressed / chip fill — above page (1.29) and card (1.12) */
+  --color-bg-deep: #191919;     /* page = the chat ground (reference: text straight on it) */
+  --color-bg-base: #1f1f1f;     /* sidebar, drawer, inset, code */
+  --color-bg-surface: #191919;  /* cards, islands: same ground, a line separates (operator 01.12.: no lifted chat box) */
+  --color-bg-elevated: #303030; /* composer, dialogs, popovers */
+  --color-bg-bubble: #262626;   /* the operator's own message: filled, no line */
+  --color-bg-hover: #383838;    /* hover / pressed / chip fill — one step above the composer */
   --color-bg-dark: var(--color-bg-deep);
 
   /* ---- Text (alle ≥4.5:1 auf ALLEN fünf Flächen inkl. bg-hover) ----
      text-dim war als Deko gedacht, trägt im Code aber viele kleine Meta-Texte
      (Zähler, Etiketten, IDs — UI-Probe: häufigster Kontrast-Befund). Darum
      ist auch text-dim ein AA-Textton; die Stufung primary → dim bleibt. */
-  --color-text-primary: #faf9f5;   /* 14.39 on page */
-  --color-text-secondary: #c2c0b6; /*  8.31 on page */
-  --color-text-muted: #b0aea5;     /*  6.82 on page — midpoint, keeps the secondary → muted → dim step */
-  --color-text-dim: #a3a199;       /* reference #9c9a92 +2.8 % L: AA on the lifted hover too (4.55, lowest) */
+  --color-text-primary: #efefef;   /* reference body text */
+  --color-text-secondary: #c4c4c4; /*  8.31 on page */
+  --color-text-muted: #b0b0b0;     /*  6.82 on page — midpoint, keeps the secondary → muted → dim step */
+  --color-text-dim: #a3a3a3;       /* reference #9c9c9c lifted: AA on the hover fill too */
   --color-text-body: var(--color-text-primary);
   --color-text: var(--color-text-primary); /* alias used by a few components */
 
-  /* ---- Borders: one warm base (#dedcd1) at low alpha; 0.15 is the default line ---- */
-  --color-border-subtle: rgba(222, 220, 209, 0.08);
-  --color-border: rgba(222, 220, 209, 0.15);
-  --color-border-strong: rgba(222, 220, 209, 0.22);
+  /* ---- Borders: one neutral white base at low alpha; 0.15 is the default line ---- */
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
+  --color-border: rgba(255, 255, 255, 0.15);
+  --color-border-strong: rgba(255, 255, 255, 0.22);
   --color-border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent);
 
   /* ---- Accent — clay. Brand colour, used sparingly: primary/send action,
@@ -306,7 +308,7 @@
   --color-status-warning: #cca463; /* warm ochre (no warning tone in the reference palette) */
   --color-status-error: #fe8484;   /* danger #fe8181, +0.4 % L for AA on its chip tint */
   --color-status-info: #77ade3;    /* info #74abe2, +0.6 % L for AA on its chip tint */
-  --color-status-offline: #4a4944;
+  --color-status-offline: #4a4a4a;
   --color-online: var(--color-status-online);
   --color-warning: var(--color-status-warning);
   --color-error: var(--color-status-error);
@@ -333,7 +335,7 @@
      overlay = die „Tinte" für halbtransparente Schleier/Haarlinien (dunkel:
      Weiss, hell: Tinte) → alpha(C.overlay, 0.06). scrim = Abdunklung hinter
      Dialogen → alpha(C.scrim, 0.6). */
-  --color-overlay: #faf9f5;
+  --color-overlay: #ffffff;
   --color-scrim: #000000;
   --color-shadow: #000000; /* Schattenfarbe — hell deutlich weicher */
   --color-graph-edge: rgba(255, 255, 255, 0.18);
@@ -363,12 +365,12 @@
   --color-p2-pan2: var(--color-bg-elevated);
   --color-p2-inset: var(--color-bg-base);
   --color-p2-line: var(--color-border-strong);
-  --color-p2-line2: rgba(222, 220, 209, 0.1);
+  --color-p2-line2: rgba(255, 255, 255, 0.1);
   --color-p2-txt: var(--color-text-primary);
   --color-p2-dim: var(--color-text-muted);
   --color-p2-faint: var(--color-text-dim);
   --color-p2-glass: color-mix(in srgb, var(--color-bg-surface) 70%, transparent);
-  --color-p2-glass-line: rgba(222, 220, 209, 0.12);
+  --color-p2-glass-line: rgba(255, 255, 255, 0.12);
   --color-p2-amb: var(--color-accent);
   --color-p2-amb-d: var(--color-accent-deep);
   --color-p2-inv: var(--color-on-accent);
@@ -402,6 +404,7 @@
   --color-bg-surface: #ffffff;
   --color-bg-elevated: #ffffff;
   --color-bg-hover: #e8e6dc;
+  --color-bg-bubble: #f0eee6;   /* own message: a soft fill, no line */
 
   /* ---- Text (min. Kontrast über alle 5 Flächen) ---- */
   --color-text-primary: #141413;   /* 17.50 on page */
@@ -595,6 +598,7 @@ body {
 .bg-base     { background-color: var(--color-bg-base); }
 .bg-surface  { background-color: var(--color-bg-surface); }
 .bg-elevated { background-color: var(--color-bg-elevated); }
+.bg-bubble { background-color: var(--color-bg-bubble); }
 .bg-deep     { background-color: var(--color-bg-deep); }
 
 .text-primary { color: var(--color-text-primary); }
@@ -782,11 +786,46 @@ body {
   100% { background-color: transparent; }
 }
 
+/* ── Weiche Oberkante des Chat-Verlaufs (Kopf-Variante A, 02.12.2026): der
+   Kopf hat keine Leiste mehr; Text, der darunter hochläuft, löst sich über
+   28 px auf statt hart abgeschnitten zu werden. Maske statt Farbband: der
+   Grund dahinter ist nicht flach. Nimmt keine Klicks weg. */
+.chat-scroll-fade {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+}
+
+/* ── Text-Schimmer (Chat-Elemente 01.12.2026): was gerade läuft — eine
+   Werkzeug-Gruppe, eine Werkzeug-Zeile — trägt einen Lichtlauf über den
+   Text, wie die Claude-App. Neutral (Texttöne, keine Statusfarbe); nur
+   background-position animiert. Reduced motion: stehender, lesbarer Text. */
+.text-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-text-muted) 0%,
+    var(--color-text-muted) 35%,
+    var(--color-text-primary) 50%,
+    var(--color-text-muted) 65%,
+    var(--color-text-muted) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 2.2s linear infinite;
+}
+.text-shimmer * { color: inherit !important; }
+@keyframes text-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+
 /* ── Reduced Motion: alle Deko-Loops aus, Interaktion bleibt instant */
 @media (prefers-reduced-motion: reduce) {
   /* Ohne Bewegung: die Markierung steht still, solange sie gilt. */
   .chat-jump-target[data-jump-flash="true"] { animation: none; background-color: var(--color-accent-subtle); }
   .status-dot[data-live="true"], .status-dot[data-live="true"]::after, .status-letter { animation: none; }
+  .text-shimmer { animation: none; background: none; color: var(--color-text-secondary); }
   .status-dot[data-live="true"]::after { display: none; }
   /* Ohne Lichtlauf bleibt der Verlauf stehen — hell genug, dass das Wort
      lesbar ist, statt halb dunkelblau auf dunkelgrau. */

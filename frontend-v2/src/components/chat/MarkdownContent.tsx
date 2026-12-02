@@ -113,8 +113,10 @@ export function MarkdownContent({ content, compact = false }: { content: string;
             // flag, a container name). At 390px those ran past the right edge
             // and — since the page itself must never scroll sideways — got
             // clipped, so the end of the identifier was simply unreadable.
+            // Neutral veil (chat elements redesign 01.12.2026): code is
+            // reading content, never an accent tint.
             <code className="px-1.5 py-0.5 rounded-sm text-xs font-mono"
-              style={{ background: C.accentSubtle, color: C.textPrimary, overflowWrap: "anywhere" }}>
+              style={{ background: C.bgHover, color: C.textPrimary, overflowWrap: "anywhere" }}>
               {children}
             </code>
           );
@@ -139,7 +141,9 @@ export function MarkdownContent({ content, compact = false }: { content: string;
           <del style={{ color: "var(--color-text-secondary)" }}>{children}</del>
         ),
         blockquote: ({ children }) => (
-          <blockquote className="pl-4 mb-3 text-sm italic" style={{ border: `1px solid ${C.borderAccent}`, borderRadius: 4, background: C.accentSubtle, paddingLeft: "0.75rem", color: "var(--color-text-secondary)" }}>
+          // A quiet left rule in the neutral line tone — no coloured box,
+          // no fill (chat elements redesign 01.12.2026).
+          <blockquote className="pl-3 mb-3" style={{ borderLeft: `2px solid ${C.border}`, color: "var(--color-text-secondary)" }}>
             {children}
           </blockquote>
         ),

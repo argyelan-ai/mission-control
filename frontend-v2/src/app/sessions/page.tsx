@@ -995,21 +995,19 @@ function SessionsPageContent() {
               the island tone — on mobile it IS the whole screen, edge to edge,
               and it carries the same tone as the list screen so switching
               between them is not a colour jump. */}
-          {/* Chat, Schiene und Panel bilden EINE Insel (Operator-Befund
-              22.08.2026: „vier gerahmte Kästen nebeneinander"). Vier gleich
-              starke Rahmen geben dem Auge keinen Hauptdarsteller — innen
-              trennen jetzt Linien, aussen umfasst ein Rahmen das Ganze.
-              Der Tonschritt zum Grund bleibt: die Insel ist bg-surface, nicht
-              der Seitengrund (bewusst so entschieden, langes Lesen auf
-              Fast-Schwarz war anstrengend). */}
+          {/* Chat, rail and panel are one area with no frame (operator
+              01.12.2026, Claude desktop reference): the transcript sits
+              straight on the dark ground, only the composer keeps a box.
+              Inner lines still separate rail and panel. */}
           <div
             ref={islandRef}
-            className={`${onChatScreen || activePanel ? "flex" : "hidden"} ${allChats ? "md:hidden" : "md:flex"} flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex-row md:relative md:rounded-xl md:border md:border-[var(--color-border)]`}
+            className={`${onChatScreen || activePanel ? "flex" : "hidden"} ${allChats ? "md:hidden" : "md:flex"} flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex-row md:relative`}
             data-testid="chat-island"
           >
           <div
-            className={`${onChatScreen ? "flex" : "hidden"} md:flex flex-1 min-w-0 min-h-0 overflow-hidden flex-col`}
-            style={{ background: C.bgSurface }}
+            // Phone: the island tone (same as the list screen). Desktop: no
+            // ground of its own — the text sits on the page (01.12.2026).
+            className={`${onChatScreen ? "flex" : "hidden"} md:flex flex-1 min-w-0 min-h-0 overflow-hidden flex-col bg-[var(--color-bg-surface)] md:bg-transparent`}
             data-testid="chat-column"
           >
             {drafting ? (

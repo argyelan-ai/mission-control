@@ -85,9 +85,10 @@ import { VoiceLiveDock } from "@/components/voice/live/VoiceLive";
 import { useVoiceLiveActive } from "@/components/voice/live/voiceLiveActivity";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
 import { HeaderPanelButtons, type PanelKind } from "./PanelButtons";
+import { RunningToolContext, toolKey } from "./runningTool";
 import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anchoredPopover";
 import { useChatTasks } from "@/hooks/useChatTasks";
-import { headerAliveness, observedStub, statusLineState } from "./taskSteps/observedState";
+import { observedStub, statusLineState } from "./taskSteps/observedState";
 import { useTaskSteps, type TaskStepsSpec } from "@/hooks/useTaskSteps";
 import { TaskStepsAgentContext } from "@/hooks/useTaskStepDetail";
 import { ScrollAnchorContext, type ScrollAnchor } from "./useScrollAnchor";
@@ -155,48 +156,21 @@ const TOUCH_TARGET = "min-w-touch min-h-touch -m-1";
 export const MOBILE_HEADER_METRICS = {
   headerPaddingLeft: 4, // pl-1
   headerPaddingRight: 8, // pr-2
-  control: 36, // Zurueck, Mikrofon, "…"
+  control: 36, // Drawer-Knopf, "…"
   gap: 8, // gap-2
-  badgeEnded: 56, // "beendet" (das laengere der beiden Woerter)
 } as const;
 
-export type HeaderBadge = "none" | "dot" | "live" | "ended";
-
 /**
- * Wie viel Platz die Kopfzeile links und rechts fuer ihre Knoepfe braucht.
- *
- * Vorher stand dort pauschal `px-14` (56px je Seite). Das war zu wenig: die
- * rechte Gruppe belegt mit dem Abzeichen "beendet" 152px, und der Titel lief
- * ihr entgegen — im Browser nachgemessen ragte die Aufgaben-Zeile 50px hinein.
- * Das Abzeichen hat `relative z-10` samt deckendem Hintergrund und malte damit
- * ueber den Namen.
- *
- * BEWUSSTER TAUSCH: die Reservierung ist ASYMMETRISCH, der Name sitzt also
- * mittig im FREIEN Platz und nicht exakt in der Bildmitte. Symmetrisch
- * (2x152px) blieben auf einem 390px-Telefon 86px fuer den Namen uebrig — dann
- * waere "mc-sessions-explore" auf ein paar Zeichen zusammengeschnitten. Den
- * Namen ganz lesen zu koennen wiegt schwerer als optisch exakte Mitte; wer die
- * exakte Mitte will, muss dem Kopf Ballast nehmen (das Abzeichen ist mit bis
- * zu 56px der breiteste Posten).
+ * Wie viel Platz die Kopfzeile am Handy links und rechts fuer ihre Knoepfe
+ * braucht. Seit Variante A „Nur der Name" (Operator 01.12.2026) steht
+ * rechts nur noch "…" — kein Zustandspunkt, kein Wort "beendet" mehr (das
+ * sagt die Statuszeile ueber dem Eingabefeld). Links der Drawer-Knopf.
  */
-export function headerSideReservation(opts: {
-  hasBack: boolean;
-  badge: HeaderBadge;
-}): { left: number; right: number } {
+export function headerSideReservation(opts: { hasBack: boolean }): { left: number; right: number } {
   const M = MOBILE_HEADER_METRICS;
-  // ADR-099: "live" und "wartet" sind Punkte VOR dem Namen (sie stehen im
-  // Titel-Block, kosten rechts nichts). Rechts bleibt nur das Wort "beendet" —
-  // eine Warnung bleibt ein Wort.
-  const badgeWidth = opts.badge === "ended" ? M.badgeEnded : 0;
   return {
     left: M.headerPaddingLeft + (opts.hasBack ? M.control : 0),
-    // Mikrofon + "…" stehen immer, "beendet" nur manchmal.
-    right:
-      M.headerPaddingRight +
-      M.control +
-      M.gap +
-      M.control +
-      (badgeWidth > 0 ? M.gap + badgeWidth : 0),
+    right: M.headerPaddingRight + M.control,
   };
 }
 
@@ -1303,10 +1277,13 @@ export function ChatView({
   const activity = useMemo(() => {
     const last = stream.events[stream.events.length - 1];
     if (last && last.kind === "tool" && last.result == null && !last.sidechain) {
-      return { title: last.title };
+      return { title: last.title, key: toolKey(last) };
     }
     return null;
   }, [stream.events]);
+  // The same open tool, for the rows: it (and its group) shimmers while the
+  // agent works on it (chat elements redesign 01.12.2026).
+  const runningToolKey = activity && stream.state?.status === "working" ? activity.key : null;
 
   // Fallback for `HeadChatFooter`'s "needs you" question: `run.question`
   // (question.md) is the real answer, but the rare run that ended before
@@ -1481,24 +1458,8 @@ export function ChatView({
     () => (canSend ? (text: string) => setComposerQuote({ text, at: Date.now() }) : null),
     [canSend],
   );
-  // Welches Abzeichen die Kopfzeile gerade zeigt — dieselbe Bedingung wie
-  // unten im JSX, hier einmal als Wert, damit die Platzberechnung nicht raet.
-  // "active" comes from the transcript's age (written < 60 s ago); the status
-  // line from the live state. Right after a reply the two disagreed — "live"
-  // in the header, "Bereit" below — and seconds later the same state showed
-  // the dot (round-1 NICE-2). A chat the status line calls ready gets the dot.
-  // Round 4 (t1 NICE-1/4): from the state the status line shows, not the raw
-  // probe — that one kept "live" 12.9 s over a line that said "Ready".
-  const badgeAliveness = headerAliveness(aliveness, statusState);
-  const headerBadge: HeaderBadge = !(canChat && stream.session)
-    ? "none"
-    : badgeAliveness === "idle"
-      ? "dot"
-      : badgeAliveness === "active"
-        ? "live"
-        : "ended";
   // Start of the running turn = the operator's last message in the
-  // transcript; the header subline counts "working for …" from there.
+  // transcript; the status line counts "for …" from there.
   const turnStartedAt = useMemo(() => {
     for (let i = stream.events.length - 1; i >= 0; i--) {
       const ev = stream.events[i];
@@ -1639,11 +1600,11 @@ export function ChatView({
       <div ref={rootRef} className="flex flex-col flex-1 min-h-0 overflow-hidden" data-testid="chat-draft">
         <div
           data-testid="chat-header"
-          className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-2 md:py-3 pt-safe-top md:pt-3 border-b shrink-0 bg-[var(--color-bg-surface)]"
+          className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-2 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
           style={{ borderColor: C.border }}
         >
           <DrawerButton className="md:hidden -m-1" />
-          <h1 className="flex-1 min-w-0 truncate text-base leading-tight md:text-sm font-semibold md:font-medium" style={{ color: C.textPrimary }}>
+          <h1 className="flex-1 min-w-0 truncate text-sm leading-tight font-medium" style={{ color: C.textPrimary }}>
             {tCockpit("newChat")}
           </h1>
         </div>
@@ -1663,6 +1624,7 @@ export function ChatView({
 
   return (
     <ToolOutputContext.Provider value={toolOutputStore}>
+    <RunningToolContext.Provider value={runningToolKey}>
     <ScrollAnchorContext.Provider value={scrollAnchor}>
     <TaskStepsAgentContext.Provider value={agentId}>
     <TaskStepsRetryContext.Provider value={retrySteps}>
@@ -1698,84 +1660,29 @@ export function ChatView({
         // Hintergrundbox: dieselbe Utility-Klasse deckt den Streifen mit ab.
         // Token, nicht Farbwert — beide Themes. Kein Inline-Stil: der
         // schluege jede Klasse und damit spaetere md-Varianten.
-        className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-1.5 md:py-2.5 pt-safe-top md:pt-2.5 border-b shrink-0 bg-[var(--color-bg-surface)]"
-        style={{ borderColor: C.border }}
+        className="relative flex items-center gap-2 pl-1 pr-2 md:pl-6 md:pr-4 py-1.5 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
       >
-        {/* Left: the sidebar icon that opens the chat drawer (variant C +
-            A's menu, operator decision 2026-11-18) — it replaces the back
-            chevron: every other chat is one tap away there, the list is no
-            longer a screen behind the chat. Desktop: the shell's left column
-            shows the list, so no button. */}
+        {/* Variant A "only the name" (operator choice 01.12.2026): no bar, no
+            border, no state in the head. Left the chat's name, right the
+            panel buttons and ⋯ as quiet icon buttons. State, "working for",
+            speed and "ended" stand in the status line above the composer;
+            the Chat/Terminal switch and "N reachable" live behind ⋯.
+
+            Phone: the sidebar icon that opens the chat drawer (variant C +
+            A's menu, operator decision 2026-11-18) is the way back — every
+            other chat is one tap away there. Desktop: the shell's left
+            column shows the list, so no button. */}
         <DrawerButton className="md:hidden -m-1" />
 
-        {/* Title + one muted subline (state), left-aligned next to the
-            drawer icon on the phone, one baseline row on the desktop. The
-            "N reachable" line moved into the ⋯ menu (K4). */}
-        <div
-          data-testid="chat-header-title"
-          className="flex-1 min-w-0 flex flex-col md:flex-row md:items-baseline md:gap-2"
-        >
-          {/* Zustandspunkt VOR dem Namen (ADR-099): gruen = arbeitet, grau =
-              wartet am Prompt. Farbe traegt nie allein: Vorlesetext und
-              Tooltip kommen aus i18n. */}
-          <span className="flex items-center gap-1.5 max-w-full min-w-0 md:shrink-0">
-            {(headerBadge === "live" || headerBadge === "dot") && (
-              <span
-                data-testid="session-badge"
-                data-aliveness={headerBadge === "live" ? "active" : "idle"}
-                role="img"
-                aria-label={headerBadge === "live" ? t("sessionLive") : t("sessionWaitingAtPrompt")}
-                title={headerBadge === "live" ? t("sessionLive") : t("sessionWaitingAtPrompt")}
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ background: headerBadge === "live" ? C.online : C.textDim }}
-              />
-            )}
-            {/* The chat's name is the page's h1 (a11y) — same look as before. */}
-            <h1
-              className="text-base leading-tight md:text-sm font-semibold md:font-medium truncate min-w-0"
-              style={{ color: C.textPrimary }}
-            >
-              {draft ? tCockpit("newChat") : furtherTitle ?? agent.name}
-            </h1>
-          </span>
-          {/* A draft claims no state: nothing runs until the first send. */}
-          {!draft && (
-            <ChatHeaderSubline
-              state={statusState}
-              aliveness={aliveness}
-              turnStartedAt={turnStartedAt}
-              sending={stream.awaitingResponse}
-              speed={chatSpeed}
-            />
-          )}
+        <div data-testid="chat-header-title" className="flex-1 min-w-0 flex items-center">
+          {/* The chat's name is the page's h1 (a11y). 14 px, weight 500. */}
+          <h1 className="text-sm font-medium leading-tight truncate min-w-0" style={{ color: C.textPrimary }}>
+            {draft ? tCockpit("newChat") : furtherTitle ?? agent.name}
+          </h1>
         </div>
-        {/* Rechte Gruppe: EIN ml-auto buendelt Badge und "…" am rechten Rand.
-            Zwei getrennte auto-Margins wuerden den freien Platz unter sich
-            aufteilen und das Badge in die Naehe der Mitte schieben — genau
-            dorthin, wo der Titel liegt. */}
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-        {/* Only ONE of the three states is a claim about the session being
-            over, and only that one is a word. The old two-way badge read
-            `live`, which is mtime-based and therefore false for any CLI that
-            is running but idle at its prompt; the header then announced
-            "ended" at a session sitting right there. Active and idle are dots
-            before the name (above); "ended" stays a word here. */}
-        {headerBadge === "ended" && (
-          <span
-            data-testid="session-badge"
-            data-aliveness="ended"
-            className="relative z-10 text-[10px] font-medium px-1.5 py-0.5 rounded-sm font-mono shrink-0"
-            style={{ background: C.bgHover, color: C.textMuted, border: `1px solid ${C.border}` }}
-          >
-            {t("sessionEnded")}
-          </span>
-        )}
 
-        {/* The voice-assistant mic left the chat header (variant C: the
-            header carries only the drawer icon, the title and ⋯). Voice in
-            a chat is the composer's live-voice mic (ADR-102: "voice is a
-            function in every chat"); the assistant's mic stays in the app
-            bar of every other page and in the desktop column. */}
+        {/* Phone: ⋯ opens the options sheet (view, detail, panels, reachable).
+            A quiet icon, no filled circle; the finger target stays 44 px. */}
         {!draft && (
         <button
           type="button"
@@ -1783,60 +1690,24 @@ export function ChatView({
           aria-label={t("chatOptions")}
           aria-expanded={optionsOpen}
           className={`relative z-10 flex md:hidden items-center justify-center shrink-0 cursor-pointer ${TOUCH_TARGET}`}
+          style={{ color: C.textMuted }}
         >
-          <span
-            className="flex items-center justify-center w-9 h-9 rounded-full"
-            style={{ color: C.textSecondary, backgroundColor: C.bgHover }}
-          >
-            <MoreHorizontal size={18} />
-          </span>
+          <MoreHorizontal size={18} />
         </button>
         )}
-        </div>
 
         {/* A draft has no view, panel or detail level to set yet. */}
         {!draft && (
-        <div className="hidden md:flex items-center gap-2 shrink-0">
-          {!headlessChat && (
-          <div
-            className="flex items-center rounded-md overflow-hidden"
-            style={{ border: `1px solid ${C.border}` }}
-          >
-            {CENTER_VIEWS.map(({ key, labelKey }) => {
-              const disabled = key === "chat" && !canChat;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onCenterViewChange(key)}
-                  aria-pressed={effectiveView === key}
-                  title={disabled ? t("noTranscript") : undefined}
-                  className="px-2.5 py-1.5 text-[10px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-                  style={{
-                    background: effectiveView === key ? C.accentSubtle : "transparent",
-                    color: effectiveView === key ? C.accent : C.textMuted,
-                    borderRight: key !== "terminal" ? `1px solid ${C.border}` : undefined,
-                  }}
-                >
-                  {t(labelKey)}
-                </button>
-              );
-            })}
-          </div>
-          )}
-
-          {/* Änderungen + Browser (ADR-099): vorher ein eigener 58-px-Streifen
-              rechts vom Chat. Nur wo die Seite eine Panel-Spalte hat. */}
+        <div className="hidden md:flex items-center gap-1 shrink-0">
+          {/* Änderungen + Browser (ADR-099). Nur wo die Seite eine
+              Panel-Spalte hat. */}
           {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} />}
 
-          {/* ⋯ am Desktop: hier wohnt der Detailgrad (ADR-099 E1, verschoben,
-              nicht geloescht). Den stellt man einmal ein; im Kopf stand er als
-              "Normal ▾" dauernd im Blick. Ein kleiner Punkt am ⋯ sagt, dass
-              NICHT Normal eingestellt ist — sonst wuerde eine kompakte Ansicht
-              still Zeilen verschlucken. Nur in der Chat-Ansicht: im Terminal
-              waere das Menue leer. */}
-          {effectiveView === "chat" && (
+          {/* ⋯ am Desktop: Ansicht (Chat/Terminal), Detailgrad (ADR-099 E1)
+              und "N erreichbar" (ADR-100 §4). Ein kleiner Punkt am ⋯ sagt,
+              dass NICHT Normal eingestellt ist — sonst wuerde eine kompakte
+              Ansicht still Zeilen verschlucken. */}
+          {(effectiveView === "chat" || !headlessChat) && (
             <div className="relative" ref={detailBoxRef}>
               <button
                 type="button"
@@ -1846,13 +1717,13 @@ export function ChatView({
                 aria-label={t("chatOptions")}
                 title={detailLevel === "normal" ? t("chatOptions") : t("detailLevelCurrent", { level: currentDetailLabel })}
                 onClick={() => setDetailOpen((v) => !v)}
-                className="relative flex items-center justify-center w-8 h-8 rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                className="relative flex items-center justify-center size-7.5 rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
                 style={{
                   color: detailOpen ? C.textPrimary : C.textMuted,
                   ...(detailOpen ? { background: C.bgHover } : null),
                 }}
               >
-                <MoreHorizontal size={16} />
+                <MoreHorizontal size={17} />
                 {detailLevel !== "normal" && (
                   <span
                     data-testid="detail-level-dot"
@@ -1868,7 +1739,7 @@ export function ChatView({
                     ref={detailMenuRef}
                     role="menu"
                     aria-label={t("chatOptions")}
-                    className="w-44 rounded-lg overflow-hidden z-50 p-1"
+                    className="w-48 rounded-lg overflow-hidden z-50 p-1"
                     style={{
                       ...anchoredBoxStyle(detailMenuStyle),
                       backgroundColor: C.bgElevated,
@@ -1876,7 +1747,47 @@ export function ChatView({
                       boxShadow: "var(--shadow-elevated)",
                     }}
                   >
-                    <div role="group" aria-label={t("detailLevel")}>
+                    {/* Ansicht: Chat / Terminal — moved here from the header's
+                        segmented switch (variant A). Withheld for an ACP
+                        agent: its second console runs no job. */}
+                    {!headlessChat && (
+                      <div role="group" aria-label={t("viewLabel")} data-testid="menu-view">
+                        <div className="label-sys px-2 pt-1 pb-1" style={{ color: C.textMuted }}>
+                          {t("viewLabel")}
+                        </div>
+                        {CENTER_VIEWS.map(({ key, labelKey }) => {
+                          const disabled = key === "chat" && !canChat;
+                          const on = effectiveView === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={on}
+                              disabled={disabled}
+                              title={disabled ? t("noTranscript") : undefined}
+                              onClick={() => {
+                                onCenterViewChange(key);
+                                setDetailOpen(false);
+                              }}
+                              className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                              style={{ color: C.textPrimary, ...(on ? { backgroundColor: C.bgHover } : null) }}
+                            >
+                              <span className="flex-1">{t(labelKey)}</span>
+                              {on && <Check size={13} aria-hidden="true" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {/* Detailgrad: only in the chat view (the terminal has none). */}
+                    {effectiveView === "chat" && (
+                    <div
+                      role="group"
+                      aria-label={t("detailLevel")}
+                      className={!headlessChat ? "mt-1 pt-1" : undefined}
+                      style={!headlessChat ? { borderTop: `1px solid ${C.borderSubtle}` } : undefined}
+                    >
                       <div className="label-sys px-2 pt-1 pb-1" style={{ color: C.textMuted }}>
                         {t("detailLevel")}
                       </div>
@@ -1890,13 +1801,13 @@ export function ChatView({
                             onDetailLevelChange(key);
                             setDetailOpen(false);
                           }}
-                          className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-[12px] rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                          className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
                           // Nicht gewaehlte Eintraege ohne Inline-Flaeche: ein
                           // Inline-Stil schluege auch `hover:` (siehe
                           // globals.css, Kaskaden-Hinweis).
                           style={{
-                            color: detailLevel === key ? C.accent : C.textPrimary,
-                            ...(detailLevel === key ? { backgroundColor: C.accentSubtle } : null),
+                            color: C.textPrimary,
+                            ...(detailLevel === key ? { backgroundColor: C.bgHover } : null),
                           }}
                         >
                           <span className="flex-1">{t(labelKey)}</span>
@@ -1904,7 +1815,8 @@ export function ChatView({
                         </button>
                       ))}
                     </div>
-                    {/* "N reachable" moved here from the header (variant C, K4). */}
+                    )}
+                    {/* "N reachable" (ADR-100 §4) opens the directory sheet. */}
                     {directory.data && (
                       <button
                         type="button"
@@ -1953,7 +1865,7 @@ export function ChatView({
         // Terminal ein andersfarbiger Streifen.
         <div
           data-testid="terminal-safe-area"
-          className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)]`}
+          className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)] md:bg-transparent`}
         >
           {/* `agent!`: this branch only renders when `effectiveView ===
               "terminal"`, which is forced to `"chat"` whenever `head` is
@@ -1979,7 +1891,13 @@ export function ChatView({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="flex-1 min-h-0 overflow-y-auto scroll-quiet flex flex-col pb-3"
+            data-testid="chat-scroller"
+            // Soft top edge (header variant A): the header has no bar, so
+            // text scrolling up under it dissolves over ~28 px instead of
+            // being sliced off under the name. A mask, not an overlay in the
+            // page colour: the desktop ground carries a light gradient, and a
+            // flat colour band showed as a visible strip (picture 02.12.).
+            className="chat-scroll-fade flex-1 min-h-0 overflow-y-auto scroll-quiet flex flex-col pb-3"
           >
           {/* The top gap lives INSIDE the timeline, not on the scroller: a
               sticky task head sticks at the scroller's padding edge, and an
@@ -2156,9 +2074,10 @@ export function ChatView({
           </div>
 
           {prompt && isAdmin && (
-            <div className="px-3 pt-2">
+            <div className="px-4 md:px-5 pt-2">
               <ApprovalCard
                 prompt={prompt}
+                agentName={agent?.name ?? null}
                 onAnswer={handleAnswer}
                 onShowTerminal={() => onCenterViewChange("terminal")}
                 // The voice asks for a tap; the card shows where (voice PR 4).
@@ -2216,6 +2135,18 @@ export function ChatView({
                 taskHeadVisible={taskHeadVisible}
                 loading={firstStatePending}
                 hasTerminal={!headlessChat}
+                // Header variant A (01.12.2026): "for 3 min · 75 tok/s" and
+                // "Switching …" moved here from under the title.
+                meta={
+                  <ChatHeaderSubline
+                    variant="meta"
+                    state={statusState}
+                    aliveness={aliveness}
+                    turnStartedAt={turnStartedAt}
+                    sending={stream.awaitingResponse}
+                    speed={chatSpeed}
+                  />
+                }
               />
               )}
               {!isAdmin ? (
@@ -2249,7 +2180,7 @@ export function ChatView({
               ) : null}
               {/* No line under the input any more (operator 29.11.2026): the
                   model is in the composer chip, the box in its tooltip, the
-                  speed in the subline under the title. */}
+                  speed in the status line above the composer. */}
             </>
           )}
         </>
@@ -2286,6 +2217,7 @@ export function ChatView({
     </TaskStepsRetryContext.Provider>
     </TaskStepsAgentContext.Provider>
     </ScrollAnchorContext.Provider>
+    </RunningToolContext.Provider>
     </ToolOutputContext.Provider>
   );
 }

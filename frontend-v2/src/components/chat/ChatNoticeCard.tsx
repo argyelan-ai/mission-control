@@ -11,9 +11,9 @@
  * instead and says so here — "Previously chosen model … is not available
  * anymore — using …".
  *
- * Signal doctrine (DESIGN.md): colour means status. A notice is the warning
- * tone, on the frame and the label chip only; the sentence stays in calm
- * secondary text (K6: one status colour per area, never doubled).
+ * Signal doctrine (DESIGN.md): colour means status. A notice is a quiet
+ * centred divider (chat elements redesign 01.12.2026); only the codes in
+ * `WARNING_CODES` carry one small warning dot (K6: one status colour, once).
  *
  * S1-Rest (bauplan §9): some notices carry only a code — "new chat started"
  * after a recreate, "storage not moved" when the move of old chat copies did
@@ -34,13 +34,12 @@
  * promise — no sentence.
  */
 import type { ReactNode } from "react";
-import { Info } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { formatClockTime } from "@/lib/clockTime";
-import { C, STATUS_TEXT } from "@/lib/colors";
+import { C } from "@/lib/colors";
 import type { MessageEvent } from "@/lib/chatTypes";
-import { TIMELINE_CARD_GUTTER } from "./timelineCard";
+import { TimelineDivider } from "./TimelineDivider";
 
 interface ChatNoticeCardProps {
   ev: MessageEvent;
@@ -60,6 +59,10 @@ export const CONVERSATION_START_CODES: ReadonlySet<string> = new Set([
  *  only filled when ALL its values arrived — a raw `{previous}` never reaches
  *  the screen (ChatNoticeCard.test.tsx checks this list against the
  *  catalogs). */
+/** Notices that change what runs: the one place a notice keeps a status
+ *  colour (a small warning dot). Everything else is a quiet divider. */
+export const WARNING_CODES: ReadonlySet<string> = new Set(["model_fallback", "sink_migration_skipped"]);
+
 export const NOTICE_VALUES: Record<string, readonly ("previous" | "current")[]> = {
   model_fallback: ["previous", "current"],
 };
@@ -91,50 +94,46 @@ export function ChatNoticeCard({ ev, action }: ChatNoticeCardProps) {
   const label = code && t.has(labelKey) ? t(labelKey) : t("notice.label");
   const clock = CONVERSATION_START_CODES.has(code) ? formatClockTime(ev.ts, locale) : null;
 
+  // Chat elements redesign (01.12.2026): no card any more — the centred
+  // hairline divider ("New conversation started · 17:07"), the sentence as a
+  // muted line below. Only a notice that changes what runs (a model fell
+  // back, storage was not moved) keeps the warning tone, as one small dot.
+  const warn = WARNING_CODES.has(code);
   return (
-    <div className={TIMELINE_CARD_GUTTER}>
-      <div
-        data-testid="chat-notice-card"
-        data-code={code || undefined}
-        role="status"
-        className="rounded-lg px-3 py-2"
-        style={{ border: `1px solid ${C.warning}`, background: C.bgElevated }}
-      >
-        <div className="flex items-center gap-2">
-          <Info size={14} style={{ color: STATUS_TEXT.warning }} aria-hidden="true" />
-          <span
-            data-testid="chat-notice-label"
-            className="rounded px-2 py-1 text-xs font-medium leading-none"
-            style={{ color: STATUS_TEXT.warning, border: `1px solid ${C.warning}` }}
-          >
-            {label}
-          </span>
+    <TimelineDivider
+      testId="chat-notice-card"
+      data={{ "data-code": code || undefined }}
+      dot={warn ? C.warning : undefined}
+      label={
+        <>
+          <span data-testid="chat-notice-label">{label}</span>
           {clock && (
-            <time
-              data-testid="chat-notice-time"
-              dateTime={ev.ts}
-              className="text-xs tabular-nums"
-              style={{ color: C.textMuted }}
-            >
-              {clock}
-            </time>
+            <>
+              <span aria-hidden="true"> · </span>
+              <time data-testid="chat-notice-time" dateTime={ev.ts} className="tabular-nums">
+                {clock}
+              </time>
+            </>
           )}
-        </div>
-        {sentence && (
-          <p
-            data-testid="chat-notice-text"
-            className="mt-2 break-words whitespace-pre-wrap text-sm leading-normal"
-            style={{ color: C.textSecondary }}
-          >
-            {sentence}
-          </p>
-        )}
-        {action && (
-          <div data-testid="chat-notice-action" className="mt-2">
-            {action}
-          </div>
-        )}
-      </div>
-    </div>
+        </>
+      }
+      sub={
+        sentence || action ? (
+          <>
+            {sentence && (
+              <span data-testid="chat-notice-text" className="whitespace-pre-wrap">
+                {sentence}
+              </span>
+            )}
+            {action && (
+              <span data-testid="chat-notice-action">
+                {sentence && <span aria-hidden="true"> · </span>}
+                {action}
+              </span>
+            )}
+          </>
+        ) : undefined
+      }
+    />
   );
 }

@@ -12,6 +12,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ApprovalCard } from "./ApprovalCard";
 import type { ChatPrompt } from "@/lib/chatTypes";
+import { C } from "@/lib/colors";
 
 const PROMPT: ChatPrompt = {
   question: "Datei löschen erlauben?",
@@ -41,13 +42,19 @@ describe("ApprovalCard", () => {
     expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 
-  it("disables all option buttons after a click (single-shot)", () => {
+  it("after a click it collapses to one quiet line '✓ <answer> · <question>' — single-shot, no second button to press", () => {
+    const onAnswer = vi.fn();
     render(
-      <ApprovalCard prompt={PROMPT} onAnswer={vi.fn()} onShowTerminal={vi.fn()} />,
+      <ApprovalCard prompt={PROMPT} onAnswer={onAnswer} onShowTerminal={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Ja" }));
-    expect(screen.getByRole("button", { name: "Ja" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Nein" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Ja" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Nein" })).toBeNull();
+    const line = screen.getByTestId("approval-answered");
+    expect(line).toHaveTextContent("Ja");
+    expect(line).toHaveTextContent("Datei löschen erlauben?");
+    expect(line.style.borderLeft).toBe("");
+    expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 
   it("re-enables buttons once a new prompt (new state event) arrives", () => {
@@ -55,7 +62,7 @@ describe("ApprovalCard", () => {
       <ApprovalCard prompt={PROMPT} onAnswer={vi.fn()} onShowTerminal={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Ja" }));
-    expect(screen.getByRole("button", { name: "Ja" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Ja" })).toBeNull();
 
     const NEXT_PROMPT: ChatPrompt = {
       question: "Noch eine Datei löschen?",
@@ -77,6 +84,34 @@ describe("ApprovalCard", () => {
     );
     fireEvent.click(screen.getByText("Check in the terminal"));
     expect(onShowTerminal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ApprovalCard — chat elements redesign (01.12.2026)", () => {
+  it("a 2 px amber rule on the left, no frame and no fill; the sentence names the agent", () => {
+    render(<ApprovalCard prompt={PROMPT} agentName="Alpha" onAnswer={vi.fn()} onShowTerminal={vi.fn()} />);
+    const card = screen.getByTestId("approval-card");
+    expect(card.style.borderLeft).toContain("2px solid");
+    expect(card.style.borderLeft).toContain(C.warning);
+    expect(card.style.border).not.toContain("1px");
+    expect(card.style.backgroundColor).toBe("");
+    expect(screen.getByTestId("approval-needs")).toHaveTextContent("Alpha needs your approval");
+  });
+
+  it("the first option is the one filled primary, the rest are quiet secondary buttons — none in amber", () => {
+    render(<ApprovalCard prompt={PROMPT} onAnswer={vi.fn()} onShowTerminal={vi.fn()} />);
+    const yes = screen.getByRole("button", { name: "Ja" });
+    const no = screen.getByRole("button", { name: "Nein" });
+    expect(yes).toHaveAttribute("data-rank", "primary");
+    expect(no).toHaveAttribute("data-rank", "secondary");
+    expect(yes.style.background).toBe(C.textPrimary);
+    expect(no.getAttribute("style") ?? "").not.toContain(C.warning);
+    expect(yes.getAttribute("style") ?? "").not.toContain(C.warning);
+  });
+
+  it("without a name it still says who waits, in the UI language", () => {
+    render(<ApprovalCard prompt={PROMPT} onAnswer={vi.fn()} onShowTerminal={vi.fn()} />);
+    expect(screen.getByTestId("approval-needs")).toHaveTextContent("The agent needs your approval");
   });
 });
 

@@ -4,7 +4,8 @@ import { THEME_COLOR } from "../themeScript";
 import { blockVars, cssText, resolveVar } from "./cssTokens";
 
 /**
- * Warm neutral palette (operator decision 28.11.2026). Pins the agreed key
+ * Palette pins: dark = neutral grey after the Claude desktop app (operator
+ * 01.12.2026), light = warm paper (28.11.2026). Pins the agreed key
  * values so a later palette change has to touch this file on purpose — and
  * the agreed ratios are re-computed from globals.css, not copied.
  */
@@ -26,11 +27,11 @@ const ratio = (a: string, b: string) => {
 
 describe("warm neutral palette", () => {
   it("dark: page, shell and card tones are the agreed values", () => {
-    expect(col(dark, "--color-bg-deep")).toBe("#262624");
-    expect(col(dark, "--color-p2-bg")).toBe("#262624"); // AppShell paints the page with p2-bg
-    expect(col(dark, "--color-p2-pan")).toBe("#1f1e1d"); // sidebar / chat drawer
-    expect(col(dark, "--color-bg-surface")).toBe("#30302e");
-    expect(col(dark, "--color-text-primary")).toBe("#faf9f5");
+    expect(col(dark, "--color-bg-deep")).toBe("#191919");
+    expect(col(dark, "--color-p2-bg")).toBe("#191919"); // AppShell paints the page with p2-bg
+    expect(col(dark, "--color-p2-pan")).toBe("#1f1f1f"); // sidebar / chat drawer
+    expect(col(dark, "--color-bg-surface")).toBe("#191919");
+    expect(col(dark, "--color-text-primary")).toBe("#efefef");
   });
 
   it("light: page, shell and card tones are the agreed values", () => {

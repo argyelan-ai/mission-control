@@ -19,15 +19,16 @@
  * PR #756 round 2: the label used to be hardcoded German text inside a
  * component the rest of the English UI never mixes languages in).
  */
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { AlertTriangle, Brain, ChevronRight, Terminal, Wrench } from "lucide-react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
 import { C, STATUS_TEXT } from "@/lib/colors";
 import type { ThinkingEvent, ToolEvent } from "@/lib/chatTypes";
 import { ToolRow } from "./ToolRow";
 import { ThinkingRow } from "./ThinkingRow";
 import { ToolImages } from "./ToolImages";
 import { useStreamingToolIds } from "./toolOutputStore";
+import { RunningToolContext, toolKey } from "./runningTool";
 import { formatDuration, secondsBetween } from "@/lib/taskDetail/format";
 import type { DetailLevel } from "./chatOptions";
 
@@ -114,13 +115,6 @@ export function activityDuration(
   return formatDuration(seconds, locale);
 }
 
-function leadingIcon(summary: ActivitySummary) {
-  if (summary.hasError) return AlertTriangle;
-  if (summary.tools === 0 && summary.commands === 0) return Brain;
-  if (summary.tools === 0) return Terminal;
-  return Wrench;
-}
-
 function renderChild(ev: ActivityEvent, detailLevel: DetailLevel) {
   return ev.kind === "tool" ? (
     <ToolRow key={ev.toolUseId ?? ev.uuid} ev={ev} detailLevel={detailLevel} />
@@ -157,12 +151,18 @@ export function ToolGroup({
     events.map((ev) => (ev.kind === "tool" && ev.result == null ? ev.toolUseId : null)),
   );
 
+  const runningKey = useContext(RunningToolContext);
+
   if (events.length === 0) return null;
 
   const summary = summarizeActivity(events);
   const label = toolGroupLabel(summary, t);
   const failed = toolGroupFailed(summary, t);
-  const Icon = leadingIcon(summary);
+  // The live group (one of its tools runs right now) shimmers: light moves
+  // across its label, the way the Claude app shows work in progress.
+  const live =
+    streaming.size > 0 ||
+    (runningKey != null && events.some((ev) => ev.kind === "tool" && ev.result == null && toolKey(ev) === runningKey));
   const duration = activityDuration(events, endTs, locale);
   // P2: the run's pictures stay visible below a COLLAPSED group — a
   // screenshot must not hide behind "12 tools used". Opened, every row
@@ -171,37 +171,36 @@ export function ToolGroup({
 
   return (
     <div className="w-full px-4 md:px-5 py-1" data-testid="tool-group">
+      {/* A quiet text line, no frame and no fill (chat elements redesign
+          01.12.2026): "3 commands executed, 2 tools used ›". */}
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
-        className="group flex w-full items-center gap-2 rounded-lg px-2.5 text-left min-h-[44px] md:min-h-[34px] cursor-pointer transition-colors"
-        style={{
-          background: expanded ? C.bgElevated : "transparent",
-          border: `1px solid ${C.border}`,
-        }}
+        data-live={live ? "true" : undefined}
+        className="group flex w-full max-w-full items-center gap-2 rounded-md text-left min-h-11 md:min-h-8 cursor-pointer bg-transparent"
       >
-        {/* Signal doctrine: colour is meaning, not emphasis. The failure gets
-            exactly two carriers — the icon's shape/colour and the count — while
-            the label stays ordinary text and the frame stays neutral. Painting
-            all four red made one bad tool out of sixty read as an alert box.
-            And it is a WARNING, not an error: a failed tool inside a run that
-            went on is a partial failure — red is reserved for the run itself
-            failing (the agent's own error line), amber for „something in here
-            went wrong, the number tells you how much". */}
-        <Icon
-          size={13}
-          className="shrink-0"
-          style={{ color: summary.hasError ? STATUS_TEXT.warning : C.textMuted }}
-          data-testid={summary.hasError ? "tool-group-error-icon" : "tool-group-icon"}
-          aria-hidden="true"
-        />
+        {/* Signal doctrine: colour is meaning, not emphasis. A failure has
+            exactly two carriers — the warning icon and the count — the label
+            stays ordinary text. A WARNING, not an error: a failed tool inside
+            a run that went on is a partial failure; red is reserved for the
+            run itself failing (the agent's own error line). A run without a
+            failure has no icon at all (quiet line). */}
+        {summary.hasError && (
+          <AlertTriangle
+            size={13}
+            className="shrink-0"
+            style={{ color: STATUS_TEXT.warning }}
+            data-testid="tool-group-error-icon"
+            aria-hidden="true"
+          />
+        )}
         {/* One line: "N failed · N tools · duration" (user test 21.11.2026).
             The failure is never cut; only the label may shorten (K15). */}
         {failed && (
           <span
             data-testid="tool-group-failed"
-            className="shrink-0 text-[13px] font-medium"
+            className="shrink-0 text-[13px]"
             style={{ color: STATUS_TEXT.warning }}
           >
             {failed}
@@ -210,8 +209,9 @@ export function ToolGroup({
         )}
         <span
           data-testid="tool-group-label"
-          className="flex-1 min-w-0 truncate text-[13px] font-medium"
-          style={{ color: C.textSecondary }}
+          data-shimmer={live ? "true" : undefined}
+          className={`min-w-0 truncate text-[13px] ${live ? "text-shimmer" : ""}`}
+          style={{ color: C.textMuted }}
         >
           {label}
           {/* The failure was carried by colour and an aria-hidden icon alone,
@@ -227,7 +227,7 @@ export function ToolGroup({
         )}
         <ChevronRight
           size={13}
-          className="shrink-0 transition-transform duration-150"
+          className="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
           style={{
             color: C.textMuted,
             transform: expanded ? "rotate(90deg)" : undefined,

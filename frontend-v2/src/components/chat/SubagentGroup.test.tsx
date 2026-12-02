@@ -51,7 +51,7 @@ describe("SubagentGroup", () => {
     render(<SubagentGroup events={events} />);
     await user.click(screen.getByText(/Agent: Recherchiere die API-Struktur/));
     expect(screen.getByText("Fertig.")).toBeInTheDocument();
-    expect(screen.getByText("Read backend/app/main.py")).toBeInTheDocument();
+    expect(screen.getByTitle("Read backend/app/main.py")).toBeInTheDocument();
   });
 
   it("renders nothing for an empty events array", () => {

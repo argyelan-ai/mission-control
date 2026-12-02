@@ -64,6 +64,7 @@ export const C = {
   bgBase: v("bg-base"),
   bgSurface: v("bg-surface"),
   bgElevated: v("bg-elevated"),
+  bgBubble: v("bg-bubble"),
   bgHover: v("bg-hover"),
 
   // Text — all body/label tones clear WCAG AA (≥4.5:1) on every surface, both modes.
