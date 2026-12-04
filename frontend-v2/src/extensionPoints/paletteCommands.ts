@@ -60,6 +60,6 @@ paletteCommands.register({
   label: { key: "settings.navigation.command", fallback: "Customise navigation" },
   icon: Compass,
   order: 30,
-  keywords: ["navigation", "menu", "menü", "customise", "customize", "anpassen", "layout"],
+  keywords: ["navigation", "menu", "customise", "customize", "layout"],
   run: ({ navigate }) => navigate(NAV_SETTINGS_HREF),
 });
