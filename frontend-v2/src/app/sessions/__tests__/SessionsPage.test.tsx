@@ -612,6 +612,214 @@ describe("SessionsPage — the header's panel buttons switch the panel slot's co
     await user.click(screen.getByRole("button", { name: "Changes" }));
     expect(screen.queryByTestId("diff-panel-stub")).not.toBeInTheDocument();
   });
+
+  // ── chat.panel registry (ADR-107) ──────────────────────────────────────
+  it("drops a stored panel id the registry does not know", async () => {
+    store["mc.chat.panel"] = "terminal";
+    renderPage();
+    await screen.findAllByText("Agent One");
+    await screen.findByTestId("chat-view-stub");
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+  });
+
+  it("a stored group panel next to an agent chat opens nothing, reserves nothing and leaves the sidebar alone", async () => {
+    store["mc.chat.panel"] = "doc";
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByText("Agent One");
+    await screen.findByTestId("chat-view-stub");
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("side-panel-backdrop")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "false");
+    // Opening a real panel now counts as "first panel": the sidebar is
+    // collapsed for it and handed back on close.
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    await screen.findByTestId("diff-panel-stub");
+    expect(store["mc.chat.sidebar"]).toBe("collapsed");
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    expect(store["mc.chat.sidebar"]).toBe("open");
+  });
+
+  it("draws any registered panel by its own render, titled by its label", async () => {
+    const { chatPanels } = await import("@/extensionPoints/chatPanels");
+    const { FlaskConical } = await import("lucide-react");
+    const off = chatPanels.register({
+      id: "dummy-notes",
+      buildingBlock: "core",
+      label: { key: "test.missing.dummyNotes", fallback: "Dummy notes" },
+      icon: FlaskConical,
+      chatKinds: ["agent"],
+      trigger: "header",
+      render: ({ agent }) => <div data-testid="dummy-panel-body">notes for {agent?.name}</div>,
+    });
+    try {
+      store["mc.chat.panel"] = "dummy-notes";
+      renderPage();
+      await waitFor(() => expect(screen.getByTestId("dummy-panel-body")).toHaveTextContent("notes for Agent One"));
+      expect(screen.getByTestId("side-panel-bar")).toHaveTextContent("Dummy notes");
+    } finally {
+      off();
+    }
+  });
+
+  it("a panel that throws shows the quiet error card; the chat stays", async () => {
+    const { chatPanels } = await import("@/extensionPoints/chatPanels");
+    const { FlaskConical } = await import("lucide-react");
+    const Boom = () => {
+      throw new Error("boom");
+    };
+    const off = chatPanels.register({
+      id: "dummy-broken",
+      buildingBlock: "core",
+      label: { key: "test.missing.dummyBroken", fallback: "Broken" },
+      icon: FlaskConical,
+      chatKinds: ["agent"],
+      trigger: "header",
+      render: () => <Boom />,
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      store["mc.chat.panel"] = "dummy-broken";
+      renderPage();
+      await screen.findAllByText("Agent One");
+      await waitFor(() => expect(screen.getByText("Chat: Agent One")).toBeInTheDocument());
+      expect(screen.getByTestId("building-block-error")).toHaveTextContent("This panel hit an error");
+      expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    } finally {
+      off();
+      err.mockRestore();
+    }
+  });
+
+  it("a panel whose render() itself throws is caught by the boundary too", async () => {
+    const { chatPanels } = await import("@/extensionPoints/chatPanels");
+    const { FlaskConical } = await import("lucide-react");
+    const off = chatPanels.register({
+      id: "dummy-render-throws",
+      buildingBlock: "core",
+      label: { key: "test.missing.dummyRenderThrows", fallback: "Render throws" },
+      icon: FlaskConical,
+      chatKinds: ["agent"],
+      trigger: "header",
+      render: () => {
+        throw new Error("render boom");
+      },
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      store["mc.chat.panel"] = "dummy-render-throws";
+      renderPage();
+      await screen.findAllByText("Agent One");
+      await waitFor(() => expect(screen.getByText("Chat: Agent One")).toBeInTheDocument());
+      expect(screen.getByTestId("building-block-error")).toHaveTextContent("This panel hit an error");
+    } finally {
+      off();
+      err.mockRestore();
+    }
+  });
+
+  async function openGroup(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("tab", { name: "Groups" }));
+    const row = (await screen.findAllByText("Review room"))
+      .map((el) => el.closest("button"))
+      .find((b): b is HTMLButtonElement => b !== null);
+    await user.click(row!);
+  }
+
+  function mockOneGroup() {
+    vi.spyOn(api.groups, "list").mockResolvedValue([
+      { id: "g-1", name: "Review room", status: "idle", archived_at: null } as never,
+    ]);
+    vi.spyOn(api.groups, "get").mockResolvedValue({ id: "g-1", name: "Review room", status: "idle", members: [] } as never);
+  }
+
+  it("a header panel for group chats gets its button in the real group view and opens there", async () => {
+    const { chatPanels } = await import("@/extensionPoints/chatPanels");
+    const { FlaskConical } = await import("lucide-react");
+    const off = chatPanels.register({
+      id: "dummy-group-notes",
+      buildingBlock: "core",
+      label: { key: "test.missing.dummyGroupNotes", fallback: "Group notes" },
+      icon: FlaskConical,
+      chatKinds: ["group"],
+      trigger: "header",
+      render: ({ group }) => <div data-testid="dummy-group-body">notes for {group?.id}</div>,
+    });
+    try {
+      mockOneGroup();
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findAllByText("Agent One");
+      await openGroup(user);
+      const button = await screen.findByRole("button", { name: "Group notes" });
+      expect(button.closest('[data-testid="header-panel-buttons"]')).not.toBeNull();
+      await user.click(button);
+      expect(await screen.findByTestId("dummy-group-body")).toHaveTextContent("notes for g-1");
+    } finally {
+      off();
+    }
+  });
+
+  it("a stored panel hidden in this chat does not pop up in the next one", async () => {
+    store["mc.chat.panel"] = "doc";
+    mockOneGroup();
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByText("Agent One");
+    await screen.findByTestId("chat-view-stub");
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    await openGroup(user);
+    await screen.findByTestId("group-chat-view");
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    expect(store["mc.chat.panel"]).toBeUndefined();
+  });
+
+  it("switching from an agent with Changes open to a head closes the panel", async () => {
+    vi.spyOn(api.heads, "occupancy").mockResolvedValue({ boxes: {} });
+    vi.spyOn(api.heads, "list").mockResolvedValue({
+      runs: [{
+        run_id: "run-1", task_id: null, title: "Fix flaky retry test", harness: "omp", runtime_slug: "x",
+        model: "glm", repo_full_name: null, branch: "b", mode: "fresh", restarted_from: null, box_keys: [],
+        created_at: "2026-10-04T09:00:00Z", started_at: "2026-10-04T09:00:00Z", exited_at: null,
+        state: "running", reason: null, silent_s: 5, heartbeat_stale: false, step: null, question: null,
+        pr_url: null, tmux: null, run_record: false, task_deleted: false,
+      }],
+      archived_count: 0,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByText("Agent One");
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    await screen.findByTestId("diff-panel-stub");
+
+    const row = (await within(screen.getByTestId("session-list-mobile")).findAllByTestId("head-chat-row"))[0];
+    await user.click(row);
+    await waitFor(() => expect(screen.getByTestId("chat-view-head")).toHaveTextContent("run-1"));
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("diff-panel-stub")).not.toBeInTheDocument();
+    expect(store["mc.chat.panel"]).toBeUndefined();
+  });
+
+  it("switching from an agent with Changes open to a group closes the panel", async () => {
+    vi.spyOn(api.groups, "list").mockResolvedValue([
+      { id: "g-1", name: "Review room", status: "idle", archived_at: null } as never,
+    ]);
+    vi.spyOn(api.groups, "get").mockResolvedValue({ id: "g-1", name: "Review room", status: "idle", members: [] } as never);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByText("Agent One");
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    await screen.findByTestId("diff-panel-stub");
+
+    await user.click(await screen.findByRole("tab", { name: "Groups" }));
+    const row = (await screen.findAllByText("Review room"))
+      .map((el) => el.closest("button"))
+      .find((b): b is HTMLButtonElement => b !== null);
+    await user.click(row!);
+    await waitFor(() => expect(screen.queryByTestId("diff-panel-stub")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    expect(store["mc.chat.panel"]).toBeUndefined();
+  });
 });
 
 describe("SessionsPage — center view (Chat/Terminal) wiring and hasTranscript derivation", () => {

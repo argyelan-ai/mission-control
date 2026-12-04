@@ -1,0 +1,31 @@
+/**
+ * Index of every extension point registry (ADR-107 §2.8).
+ *
+ * Imported only by overview pages and tests, because it pulls in every
+ * registry. A test (`__tests__/index.test.ts`) fails when a file in this
+ * directory calls `createRegistry(` and its registry is not listed here.
+ */
+import { BUILDING_BLOCKS } from "./buildingBlocks";
+import { chatPanels } from "./chatPanels";
+import type { Registry } from "./registry";
+import type { EntryBase, Label } from "./types";
+
+export interface ExtensionPointInfo {
+  /** The extension point id, e.g. "chat.panel" (same as `registry.id`). */
+  id: string;
+  label: Label;
+  registry: Registry<EntryBase>;
+  /** File in this directory that creates the registry. */
+  file: string;
+}
+
+export const EXTENSION_POINTS: readonly ExtensionPointInfo[] = [
+  {
+    id: chatPanels.id,
+    label: { key: "buildingBlocks.points.chatPanel", fallback: "Side panels next to the chat" },
+    registry: chatPanels,
+    file: "chatPanels.tsx",
+  },
+];
+
+export { BUILDING_BLOCKS };

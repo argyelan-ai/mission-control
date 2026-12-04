@@ -397,26 +397,31 @@
       "group": "chat",
       "title": "A side panel next to the chat, with its header button and phone sheet row",
       "kind": "ui",
-      "status": "hardwired",
+      "status": "registry",
       "prio": "P1",
       "phone": "yes, full screen from the ⋯ sheet",
       "where": [
         {
+          "path": "frontend-v2/src/extensionPoints/chatPanels.tsx",
+          "symbol": "chatPanels"
+        },
+        {
           "path": "frontend-v2/src/components/chat/PanelButtons.tsx",
-          "symbol": "PANEL_DEFS"
+          "symbol": "panelsFor"
         },
         {
           "path": "frontend-v2/src/components/chat/ChatOptionsSheet.tsx",
-          "symbol": "PANELS"
+          "symbol": "panelsFor"
         },
         {
           "path": "frontend-v2/src/app/sessions/page.tsx",
-          "symbol": "VALID_PANELS"
+          "symbol": "panelFits"
         }
       ],
+      "registry": "frontend-v2/src/extensionPoints/chatPanels.tsx",
+      "built_in": "PR B",
       "example": "Changes, Browser, Group result (built in); an agent's notebook later",
-      "planned_in": "PR B",
-      "note": "The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`)."
+      "note": "Built in PR B: one registry feeds the desktop header buttons, the phone ⋯ sheet, the panel title and body (inside an error boundary) and the group header's result button (trigger `host`). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). The PR that adds a fourth `header` panel for one chat kind adds the header overflow."
     },
     {
       "id": "chat.header",

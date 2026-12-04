@@ -1469,7 +1469,9 @@
       "browser": "Browser",
       "close": "Panel schliessen",
       "resize": "Panelbreite ändern",
-      "resizeHint": "Ziehen ändert die Breite · Doppelklick setzt zurück"
+      "resizeHint": "Ziehen ändert die Breite · Doppelklick setzt zurück",
+      "crashed": "Dieses Panel hat einen Fehler",
+      "reload": "Neu laden"
     },
     "queueTakeBackFailed": "Eingereihte Nachrichten konnten nicht zurückgeholt werden",
     "todo": {
@@ -5995,6 +5997,18 @@
       "medium": "M",
       "high": "H",
       "critical": "!"
+    }
+  },
+  "buildingBlocks": {
+    "names": {
+      "core": "MC-Kern",
+      "changes": "Änderungen",
+      "browser": "Browser",
+      "groupResult": "Gruppen-Ergebnis",
+      "benchStudio": "Benchmark-Studio"
+    },
+    "points": {
+      "chatPanel": "Seitenpanels neben dem Chat"
     }
   }
 }

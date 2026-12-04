@@ -121,13 +121,13 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 | `nav.main` — Rows of the main navigation (desktop column and phone drawer) | hardwired today | PR C2 |
 | `palette.command` — A command in Cmd-K | hardwired today | PR C1 |
 | `settings.section` — A section in Settings | hardwired today | PR C2 |
-| `chat.panel` — A side panel next to the chat, with its header button and phone sheet row | hardwired today | PR B |
+| `chat.panel` — A side panel next to the chat, with its header button and phone sheet row | [`frontend-v2/src/extensionPoints/chatPanels.tsx`](../frontend-v2/src/extensionPoints/chatPanels.tsx) | PR B (built) |
 | `chat.event` — How a chat event is drawn | hardwired today | PR E1 |
 | `inbox.card` — A card per approval type | hardwired today | PR E2 |
 
 ## Catalog
 
-101 extension points: 23 registry · 11 hook · 55 hardwired · 7 missing · 5 locked.
+101 extension points: 24 registry · 11 hook · 54 hardwired · 7 missing · 5 locked.
 
 **Status words**
 
@@ -168,7 +168,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 | Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
-| `chat.panel` | A side panel next to the chat, with its header button and phone sheet row | **hardwired** → registry in PR B | P1 | yes, full screen from the ⋯ sheet | [`frontend-v2/src/components/chat/PanelButtons.tsx`](../frontend-v2/src/components/chat/PanelButtons.tsx) `PANEL_DEFS`<br>[`frontend-v2/src/components/chat/ChatOptionsSheet.tsx`](../frontend-v2/src/components/chat/ChatOptionsSheet.tsx) `PANELS`<br>[`frontend-v2/src/app/sessions/page.tsx`](../frontend-v2/src/app/sessions/page.tsx) `VALID_PANELS` | Changes, Browser, Group result (built in); an agent's notebook later | The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). |
+| `chat.panel` | A side panel next to the chat, with its header button and phone sheet row | **registry** | P1 | yes, full screen from the ⋯ sheet | [`frontend-v2/src/extensionPoints/chatPanels.tsx`](../frontend-v2/src/extensionPoints/chatPanels.tsx) `chatPanels`<br>[`frontend-v2/src/components/chat/PanelButtons.tsx`](../frontend-v2/src/components/chat/PanelButtons.tsx) `panelsFor`<br>[`frontend-v2/src/components/chat/ChatOptionsSheet.tsx`](../frontend-v2/src/components/chat/ChatOptionsSheet.tsx) `panelsFor`<br>[`frontend-v2/src/app/sessions/page.tsx`](../frontend-v2/src/app/sessions/page.tsx) `panelFits` | Changes, Browser, Group result (built in); an agent's notebook later | Built in PR B: one registry feeds the desktop header buttons, the phone ⋯ sheet, the panel title and body (inside an error boundary) and the group header's result button (trigger `host`). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). The PR that adds a fourth `header` panel for one chat kind adds the header overflow. |
 | `chat.header` | The chat header | **locked** | - | - | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `HeaderPanelButtons` | Name, panel buttons and ⋯ only | Operator choice 2026-12-01: no state in the head. Replaces the old `chat.header.indicator` row. |
 | `chat.statusline` | The status line above the composer | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/StatusLine.tsx`](../frontend-v2/src/components/chat/StatusLine.tsx) `StatusLine`<br>[`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `ChatHeaderSubline` | A device temperature as a dot | State, speed and "ended" moved here from the header. |
 | `chat.msg.action` | An action under a message | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/QuoteReplyButton.tsx`](../frontend-v2/src/components/chat/QuoteReplyButton.tsx) `QuoteReplyButton` | "Remember as a note", "Create a task" |  |

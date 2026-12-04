@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { CheckCircle2, ChevronLeft, ChevronsDownUp, ChevronsUpDown, FileText, Pause, Play, Square, Users } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Pause, Play, Square, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
@@ -33,12 +33,20 @@ import { FinishGroupDialog } from "@/components/groupchat/FinishGroupDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DrawerButton } from "@/components/layout/ChatDrawer";
 import { useMobileNavOptional } from "@/components/layout/MobileNav";
+import { chatPanels, GROUP_RESULT_PANEL, type PanelId } from "@/extensionPoints/chatPanels";
+import { HeaderPanelButtons } from "@/components/chat/PanelButtons";
+import { useLabel } from "@/extensionPoints/useLabel";
 
 interface GroupChatViewProps {
   group: GroupDetail;
   onBack?: () => void;
   onGroupChanged: (group: GroupDetail) => void;
   onOpenResult?: () => void;
+  /** The side panel open next to the room, and its toggle — the room's
+   *  header shows the `chat.panel` entries with `trigger: "header"` for
+   *  group chats (ADR-107; none are built in today). */
+  activePanel?: PanelId | null;
+  onTogglePanel?: (panel: PanelId | null) => void;
   /** Die Gruppe wurde vollstaendig geloescht — die Seite muss ihre Auswahl
    *  raeumen, sonst zeigt sie den Raum einer Gruppe, die es nicht mehr gibt. */
   onGroupGone?: () => void;
@@ -49,9 +57,15 @@ export function GroupChatView({
   onBack,
   onGroupChanged,
   onOpenResult,
+  activePanel = null,
+  onTogglePanel,
   onGroupGone,
 }: GroupChatViewProps) {
   const t = useTranslations("sessions.groups");
+  // The result document is the `chat.panel` entry this header hosts
+  // (trigger "host", ADR-099 §1): its label and icon come from the registry.
+  const labelOf = useLabel();
+  const resultPanel = chatPanels.get(GROUP_RESULT_PANEL);
   // Inside the shell the drawer icon replaces the back chevron on the phone,
   // the same as in an agent chat (shell review A3). On its own (tests, no
   // shell) the chevron stays.
@@ -324,16 +338,17 @@ export function GroupChatView({
               {foldAll.open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
             </button>
           )}
-          {onOpenResult && (
+          {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} chatKind="group" />}
+          {onOpenResult && resultPanel && (
             <button
               type="button"
               onClick={onOpenResult}
-              aria-label={t("resultPanel")}
-              title={t("resultPanel")}
+              aria-label={labelOf(resultPanel.label)}
+              title={labelOf(resultPanel.label)}
               className="relative flex items-center justify-center w-9 h-9 rounded-lg cursor-pointer"
               style={{ color: C.textMuted }}
             >
-              <FileText size={16} />
+              <resultPanel.icon size={16} />
               {stream.docVersion != null && (
                 <span
                   className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"

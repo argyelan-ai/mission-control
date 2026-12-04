@@ -207,6 +207,9 @@ def render(data: dict) -> str:
     for row in rows:
         if row.get("planned_in"):
             w(f"| `{row['id']}` — {_esc(row['title'])} | {_esc(row['status'])} today | {_esc(row['planned_in'])} |")
+        elif row.get("built_in"):
+            reg = row["registry"]
+            w(f"| `{row['id']}` — {_esc(row['title'])} | [`{reg}`](../{reg}) | {_esc(row['built_in'])} (built) |")
     w("")
 
     w("## Catalog")

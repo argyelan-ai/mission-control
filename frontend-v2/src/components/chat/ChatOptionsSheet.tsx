@@ -25,21 +25,16 @@
  */
 import { AnimatePresence, motion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import { Check, GitCompare, Globe, MonitorPlay, MessagesSquare, Users, X } from "lucide-react";
+import { Check, MonitorPlay, MessagesSquare, Users, X } from "lucide-react";
 import { C, alpha } from "@/lib/colors";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
-import type { PanelKind } from "./PanelButtons";
+import { panelsFor, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
+import { useLabel } from "@/extensionPoints/useLabel";
 
 const VIEW_ICON: Record<CenterView, typeof MonitorPlay> = {
   chat: MessagesSquare,
   terminal: MonitorPlay,
 };
-
-// Labels live in `sessions.panels.*` — the same keys the desktop header buttons use (PanelButtons.tsx).
-const PANELS: { key: PanelKind; labelKey: "panels.diff" | "panels.browser"; icon: typeof GitCompare }[] = [
-  { key: "diff", labelKey: "panels.diff", icon: GitCompare },
-  { key: "browser", labelKey: "panels.browser", icon: Globe },
-];
 
 interface ChatOptionsSheetProps {
   open: boolean;
@@ -56,7 +51,11 @@ interface ChatOptionsSheetProps {
   detailLevel: DetailLevel;
   onDetailLevelChange: (level: DetailLevel) => void;
   /** Omitted when the caller has no side panels to offer. */
-  onOpenPanel?: (panel: PanelKind) => void;
+  onOpenPanel?: (panel: PanelId) => void;
+  /** Which chat the sheet belongs to; its Panels rows are the `chat.panel`
+   *  entries with `trigger: "header"` for this kind — the same list the
+   *  desktop header buttons read (ADR-107). */
+  chatKind?: ChatPanelChatKind;
   /** Who can be talked to across harnesses (ADR-100 §4) — moved here from the
    *  header line (variant C, 2026-11-18). Omitted = no directory loaded. */
   reachable?: number | null;
@@ -81,11 +80,14 @@ export function ChatOptionsSheet({
   detailLevel,
   onDetailLevelChange,
   onOpenPanel,
+  chatKind = "agent",
   reachable = null,
   onOpenDirectory,
 }: ChatOptionsSheetProps) {
   const t = useTranslations("sessions");
   const tComms = useTranslations("comms");
+  const labelOf = useLabel();
+  const panels = onOpenPanel ? panelsFor(chatKind, "header") : [];
   return (
     <AnimatePresence>
       {open && (
@@ -174,11 +176,11 @@ export function ChatOptionsSheet({
               </>
             )}
 
-            {onOpenPanel && (
+            {onOpenPanel && panels.length > 0 && (
               <>
                 <SectionLabel>{t("sectionPanels")}</SectionLabel>
                 <div className="flex flex-col">
-                  {PANELS.map(({ key, labelKey, icon: Icon }) => (
+                  {panels.map(({ id: key, label, icon: Icon }) => (
                     <button
                       key={key}
                       type="button"
@@ -190,7 +192,7 @@ export function ChatOptionsSheet({
                       style={{ color: C.textSecondary }}
                     >
                       <Icon size={16} style={{ color: C.textMuted }} aria-hidden="true" />
-                      <span className="flex-1 text-[14px]">{t(labelKey)}</span>
+                      <span className="flex-1 text-[14px]">{labelOf(label)}</span>
                     </button>
                   ))}
                 </div>
