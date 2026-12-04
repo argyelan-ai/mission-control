@@ -26,7 +26,7 @@ export function MorePagesSection() {
   const { layout } = useNavLayout();
   const labelOf = (p: NavPageEntry) => label(p.menu?.label ?? p.label);
   const { usedMost, others } = morePages(layout, labelOf);
-  const toItems = (pages: NavPageEntry[]) => pages.map((p) => ({ href: p.href, icon: p.icon, title: labelOf(p) }));
+  const toItems = (pages: NavPageEntry[]) => pages.map((p) => ({ href: p.href, icon: p.menu?.icon ?? p.icon, title: labelOf(p) }));
   const groups = [
     { id: "used", title: t("usedMost"), items: usedMost },
     { id: "others", title: t("others"), items: others },

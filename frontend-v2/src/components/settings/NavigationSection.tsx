@@ -279,6 +279,8 @@ export function NavigationSection(_: SectionBodyProps) {
 
   const plainRow = (p: NavPageEntry, value: NavPlacement) => (
     <li key={p.id} className={rowClass} data-testid={`nav-row-${p.id}`}>
+      {/* Desktop: the grip's room, so every icon stands on one edge (K9). */}
+      <span className="hidden md:block w-6 -ml-1 shrink-0" aria-hidden />
       <PageName page={p} name={nameOf(p)} hint={hintOf(p)} />
       {control(p, value)}
     </li>
