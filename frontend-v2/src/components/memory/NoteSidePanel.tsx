@@ -56,6 +56,7 @@ function RelatedNotesMini({
     staleTime: 30_000,
   });
 
+  const t = useTranslations("vault");
   const others = (data?.notes ?? []).filter((n) => n.path !== excludePath);
   if (isLoading || others.length === 0) return null;
 
@@ -78,7 +79,7 @@ function RelatedNotesMini({
             color: C.accent,
           }}
         >
-          related · {others.length}
+          {t("related")} · {others.length}
         </span>
       </div>
       <ul className="space-y-0.5">
@@ -546,7 +547,7 @@ export function NoteSidePanel({
                     marginBottom: "3px",
                   }}
                 >
-                  tags (comma)
+                  {t("tagsComma")}
                 </label>
                 <input
                   type="text"
@@ -619,7 +620,7 @@ export function NoteSidePanel({
                 className="text-sm font-mono"
                 style={{ color: "var(--color-text-muted)" }}
               >
-                Failed to load note content.
+                {t("loadFailed")}
               </div>
             )}
 
@@ -665,7 +666,7 @@ export function NoteSidePanel({
                 className="text-sm font-mono"
                 style={{ color: "var(--color-text-muted)" }}
               >
-                No content available.
+                {t("noContent")}
               </div>
             )}
           </div>

@@ -488,7 +488,7 @@ function FileGrid({
             className="cursor-pointer"
             style={{ accentColor: C.accent }}
           />
-          Select all
+          {tr("selectAll")}
         </label>
       )}
       <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>

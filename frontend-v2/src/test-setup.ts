@@ -68,17 +68,26 @@ if (typeof globalThis.localStorage?.setItem !== "function") {
 // next-intl global mock: resolves keys against the REAL English catalog, so
 // tests keep asserting the actual English labels ("Tasks", "Settings", …)
 // without every test having to mount a NextIntlClientProvider. A key that is
-// missing from messages/en.json falls back to the key itself — an assertion
-// on the label then fails loudly instead of passing on a phantom string.
+// missing from messages/en.json THROWS: production would render the raw key
+// path ("SESSIONS.VIEWLABEL"), and a test that only checks "something
+// rendered" used to pass on that phantom string. `t.has()` stays the legal,
+// non-throwing way to probe an optional key.
 vi.mock("next-intl", async () => {
   const React = await import("react");
-  const resolve = (ns: string | undefined, key: string): string => {
+  const lookup = (ns: string | undefined, key: string): string | undefined => {
     const path = [...(ns ? ns.split(".") : []), ...key.split(".")];
     let cur: unknown = en;
     for (const p of path) {
       cur = typeof cur === "object" && cur !== null ? (cur as Record<string, unknown>)[p] : undefined;
     }
-    return typeof cur === "string" ? cur : key;
+    return typeof cur === "string" ? cur : undefined;
+  };
+  const resolveOrThrow = (ns: string | undefined, key: string): string => {
+    const hit = lookup(ns, key);
+    if (hit === undefined) {
+      throw new Error(`next-intl mock: missing key "${ns ? `${ns}.` : ""}${key}" in messages/en.json`);
+    }
+    return hit;
   };
   // ICU plural, e.g. "{count, plural, one {# head} other {# heads}}" (review
   // fix round 6, finding 4): a prior version of this mock did not emulate
@@ -123,12 +132,12 @@ vi.mock("next-intl", async () => {
   // against the tag-render functions in `values`.
   const makeT = (ns?: string) => {
     const t = (key: string, values?: Record<string, unknown>) =>
-      interpolate(resolve(ns, key), values);
+      interpolate(resolveOrThrow(ns, key), values);
     // Mirrors next-intl's t.has(): true iff the key resolves to a real catalog
-    // string (resolve() falls back to the key itself when missing).
-    t.has = (key: string) => resolve(ns, key) !== key;
+    // string.
+    t.has = (key: string) => lookup(ns, key) !== undefined;
     t.rich = (key: string, values?: Record<string, unknown>) => {
-      const s = interpolate(resolve(ns, key), values);
+      const s = interpolate(resolveOrThrow(ns, key), values);
       const nodes: unknown[] = [];
       const re = /<(\w+)>([\s\S]*?)<\/\1>/g;
       let last = 0;

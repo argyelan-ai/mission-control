@@ -38,7 +38,7 @@ import { EntityIcon } from "@/components/shared/EntityIcon";
 import { Section } from "@/components/shared/Section";
 import { ListRow, MetaChip, MetaText, RowAction } from "@/components/shared/ListRow";
 import { groupRuntimes, pickServing } from "./grouping";
-import { typeLabel } from "./runtimeTypeLabel";
+import { useTypeLabel } from "./runtimeTypeLabel";
 import { FleetStage } from "./stage/FleetStage";
 import { CloudUsage } from "./CloudUsage";
 import { RuntimeDetailPanel } from "./RuntimeDetailPanel";
@@ -706,6 +706,7 @@ function KvResetScheduleToggle() {
  *  owns managing. */
 function RuntimeRegister({ runtimes, onOpen }: { runtimes: Runtime[]; onOpen: (rt: Runtime) => void }) {
   const tSlot = useTranslations("runtimes.slotPage");
+  const typeLabel = useTypeLabel();
   if (runtimes.length === 0) return null;
   const sorted = [...runtimes].sort((a, b) => a.display_name.localeCompare(b.display_name));
   return (

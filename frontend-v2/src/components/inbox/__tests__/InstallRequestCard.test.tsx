@@ -40,6 +40,12 @@ describe("InstallRequestCard", () => {
     expect(screen.getByText(/3 perf-debug/i)).toBeInTheDocument();
   });
 
+  // Language audit 2026-12-04: verb + raw type word read "Installieren skill".
+  it("names the action as one sentence from the catalog", () => {
+    render(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
+    expect(screen.getAllByText("Install skill").length).toBeGreaterThan(0);
+  });
+
   it("shows install label for install_skill action", () => {
     render(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
     const btns = screen.getAllByRole("button");

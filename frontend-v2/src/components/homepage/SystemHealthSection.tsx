@@ -6,6 +6,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
+import { useServerText } from "@/lib/serverText";
 import { useAppStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import type { ActivityEvent, MetricsSnapshot, MetricsHistoryResponse, SystemStatus } from "@/lib/types";
@@ -17,6 +18,7 @@ import { TECHNICAL_EVENT_TYPES, isOperatorEvent } from "@/lib/operatorEvents";
 
 function SystemActivityFeed() {
   const t = useTranslations("home");
+  const serverText = useServerText();
   const locale = useLocale();
   const { activeBoardId } = useAppStore();
   // Plumbing types are left out on the server (before the limit), so a burst
@@ -55,7 +57,7 @@ function SystemActivityFeed() {
             }}
           />
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] truncate" style={{ color: C.textSecondary }}>{event.title}</div>
+            <div className="text-[11px] truncate" style={{ color: C.textSecondary }}>{serverText(event.detail, event.title)}</div>
             <div className="text-[10px]" style={{ color: C.textMuted }}>{timeAgo(event.created_at, locale)}</div>
           </div>
         </div>
@@ -127,7 +129,7 @@ export function SystemHealthSection({ status, loading, onOpenActivity }: SystemH
         </div>
         <ServiceDot label="DB" status={database.status} detail={dbDetail} detailColor={database.latency_ms !== undefined ? latencyColor(database.latency_ms) : undefined} />
         <ServiceDot label="Redis" status={redis.status} detail={redisDetail} detailColor={redis.latency_ms !== undefined ? latencyColor(redis.latency_ms) : undefined} />
-        <ServiceDot label="Watchdog" status={wdView.dot} detail={watchdogDetail} />
+        <ServiceDot label={t("serviceWatchdog")} status={wdView.dot} detail={watchdogDetail} />
         <div className="flex items-center gap-2 ml-auto">
           <span className="label-sys">{t("events")}</span>
           <button
@@ -145,7 +147,7 @@ export function SystemHealthSection({ status, loading, onOpenActivity }: SystemH
         <div className="flex-[3] grid grid-cols-3 gap-3 min-w-0">
           <SparklineChart data={cpuHistory.length > 1 ? cpuHistory : [cpuPct * 0.8, cpuPct * 0.9, cpuPct]} color={C.chart.cpu} label="CPU" value={`${cpuPct.toFixed(1)}%`} height={40} />
           <SparklineChart data={memHistory.length > 1 ? memHistory : [memPct * 0.9, memPct * 0.95, memPct]} color={C.chart.ram} label="RAM" value={`${memUsed}/${memTotal} GB`} height={40} />
-          <SparklineChart data={diskHistory.length > 1 ? diskHistory : [diskPct * 0.98, diskPct * 0.99, diskPct]} color={C.chart.disk} label="Disk" value={`${diskUsed}/${diskTotal} GB`} height={40} />
+          <SparklineChart data={diskHistory.length > 1 ? diskHistory : [diskPct * 0.98, diskPct * 0.99, diskPct]} color={C.chart.disk} label={t("serviceDisk")} value={`${diskUsed}/${diskTotal} GB`} height={40} />
         </div>
         <div
           className="flex-[1] min-w-0 overflow-y-auto border-t pt-3 sm:border-t-0 sm:pt-0 sm:border-l sm:pl-3"

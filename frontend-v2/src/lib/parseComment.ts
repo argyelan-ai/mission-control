@@ -19,6 +19,11 @@ export interface ParsedComment {
  * Checklist lines (- [x] / - [ ]) are extracted as their own "Checklist"
  * section when they sit outside bold sections.
  */
+/** Section label (not UI text) for the text before the first **label**; rendered without a heading. */
+export const INTRO_SECTION = "Intro";
+/** Section label (not UI text) for a checklist-only comment; the card shows a translated heading. */
+export const CHECKLIST_SECTION = "Checklist";
+
 export function parseComment(content: string, _commentType?: string): ParsedComment {
   if (!content.trim()) {
     return { type: "plain", sections: [], raw: content };
@@ -53,7 +58,7 @@ export function parseComment(content: string, _commentType?: string): ParsedComm
     if (checklistLines.length > 0) {
       return {
         type: "structured",
-        sections: [{ label: "Checklist", content: content.trim() }],
+        sections: [{ label: CHECKLIST_SECTION, content: content.trim() }],
         raw: content,
       };
     }
@@ -67,7 +72,7 @@ export function parseComment(content: string, _commentType?: string): ParsedComm
   if (matches[0].startIndex > 0) {
     const intro = content.slice(0, matches[0].startIndex).trim();
     if (intro) {
-      sections.push({ label: "Intro", content: intro });
+      sections.push({ label: INTRO_SECTION, content: intro });
     }
   }
 

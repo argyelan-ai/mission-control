@@ -95,7 +95,7 @@ export function RuntimeSelectionSection({ agent, agentId }: { agent: Agent; agen
               border: "1px solid var(--color-border)",
             }}
           >
-            locked · {agent.agent_runtime}
+            {t("lockedRuntime", { runtime: agent.agent_runtime })}
           </span>
         </div>
         <div className="text-[11px] text-[var(--color-text-muted)]">{reason}</div>
@@ -152,10 +152,10 @@ export function RuntimeSelectionSection({ agent, agentId }: { agent: Agent; agen
               {allowsRuntimeFallback(agent.harness) && (
                 <option value="">{t("fallbackOption")}</option>
               )}
-              {/* Die festen Box-Adressen zuerst: an ihnen hängen die Agenten,
-                  sie folgen dem Modell, das gerade auf der Box läuft. Der Name
-                  kommt FERTIG vom Server („BOX-A :8000 (aktuell: <Modell>)") —
-                  hier wird nichts angehängt, sonst stünde das Modell zweimal. */}
+              {/* The fixed box addresses first: agents hang on them and they
+                  follow whatever model runs on the box right now. The name
+                  arrives FINISHED from the server ("BOX-A :8000 · <model>") —
+                  nothing is appended here, or the model would show twice. */}
               {slotRuntimes.length > 0 && (
                 <optgroup label={tSlot("pickerGroup")}>
                   {slotRuntimes.map((r) => (

@@ -133,7 +133,7 @@ describe("ThreadPanel", () => {
   it("degrades to an unavailable note when the read API is not there", async () => {
     listMock.mockRejectedValue(new Error("404"));
     render(<ThreadPanel taskId="t1" />);
-    expect(await screen.findByText(/Thread unavailable/)).toBeTruthy();
+    expect(await screen.findByText(/Conversation unavailable/)).toBeTruthy();
   });
 
   // Defekt 3 (Operator-Befund 15.09.2026): Die erste Nachricht eines neuen

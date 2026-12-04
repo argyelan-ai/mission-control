@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Check, CheckCheck, Clock3, SendHorizonal, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
@@ -31,24 +32,25 @@ function mergePrepend(existing: ThreadMessage[], older: ThreadMessage[]): Thread
 }
 
 function DeliveryMark({ delivery }: { delivery?: ThreadMessage["delivery"] }) {
+  const t = useTranslations("tasks.thread");
   if (!delivery) return null;
   const common = "inline-block align-[-2px]";
   switch (delivery) {
     case "read":
-      return <CheckCheck size={12} className={common} style={{ color: C.accent }} aria-label="Read" />;
+      return <CheckCheck size={12} className={common} style={{ color: C.accent }} aria-label={t("deliveryRead")} />;
     case "delivered":
-      return <Check size={12} className={common} style={{ color: C.textMuted }} aria-label="Delivered" />;
+      return <Check size={12} className={common} style={{ color: C.textMuted }} aria-label={t("deliveryDelivered")} />;
     case "failed":
-      return <X size={12} className={common} style={{ color: C.error }} aria-label="Failed" />;
+      return <X size={12} className={common} style={{ color: C.error }} aria-label={t("deliveryFailed")} />;
     default:
-      return <Clock3 size={11} className={common} style={{ color: C.textDim }} aria-label="Queued" />;
+      return <Clock3 size={11} className={common} style={{ color: C.textDim }} aria-label={t("deliveryQueued")} />;
   }
 }
 
-function fmtTime(iso: string): string {
+function fmtTime(iso: string, locale: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-GB", {
+  return d.toLocaleString(locale, {
     day: "2-digit",
     month: "short",
     hour: "2-digit",
@@ -57,24 +59,24 @@ function fmtTime(iso: string): string {
   });
 }
 
-// Marker, mit dem `dispatch_delivery.py` das Briefing im gespeicherten Body
-// kennzeichnet (`<!-- mc:briefing:attempt=<id> -->`). Er dient der Idempotenz
-// der Zustellung, nicht dem Leser.
+// Marker that `dispatch_delivery.py` puts in front of the stored briefing body
+// (`<!-- mc:briefing:attempt=<id> -->`). It keeps delivery idempotent; it is
+// not meant for the reader.
 const BRIEFING_MARKER_RE = /^<!--\s*mc:briefing:attempt=[^>]*-->\s*/;
 
 /**
- * System-Nachrichten des Threads. Der Dispatch-Briefing-Body ist ein ganzes
- * Dokument (`# New Task:`/`## Approach`/`**Working directory:**` plus dem
- * internen Marker) und lief bis 15.09.2026 durch dieselbe einzeilige Notiz-
- * Optik wie „Migration: bisheriger Verlauf liegt in den Kommentaren…" —
- * sichtbarer Marker, keine Gliederung, Pfad und Portnummer als Fliesstext.
+ * System messages of the thread. The dispatch briefing body is a whole
+ * document (`# New Task:`/`## Approach`/`**Working directory:**` plus the
+ * internal marker) and until 15.09.2026 it ran through the same one-line note
+ * style as a short migration note — visible marker, no structure, path and
+ * port number as running text.
  *
- * Das Briefing wird deshalb als Markdown gerendert (derselbe Renderer wie
- * ueberall im Chat, ADR-075 — kein zweiter). Die `compact`-Stufe ist genau
- * fuer Dispatch-Briefs gedacht: sie flacht die Ueberschriften ab, damit das
- * Briefing nicht lauter ist als die Antwort, auf die es wartet.
+ * The briefing is therefore rendered as Markdown (the same renderer as
+ * everywhere in the chat, ADR-075 — not a second one). The `compact` level is
+ * meant for dispatch briefs: it flattens the headings so the briefing is not
+ * louder than the answer it waits for.
  *
- * Der Rest bleibt, was er ist: eine kurze Notiz in einer Zeile.
+ * Everything else stays what it is: a short one-line note.
  */
 function SystemMessage({ body }: { body: string }) {
   const marker = BRIEFING_MARKER_RE.exec(body);
@@ -85,8 +87,8 @@ function SystemMessage({ body }: { body: string }) {
       </div>
     );
   }
-  // Die Zeile nach dem Marker bleibt stehen: bei einer leeren ersten Zeile
-  // ist der Body leer — dann ueberschreiben `\s*` und `trim` sie zusammen.
+  // The line after the marker stays: with an empty first line the body is
+  // empty — `\s*` and `trim` remove it together.
   const content = body.slice(marker[0].length).trim();
   if (!content) return null;
   return (
@@ -101,6 +103,8 @@ function SystemMessage({ body }: { body: string }) {
 }
 
 export function ThreadPanel({ taskId }: { taskId: string }) {
+  const t = useTranslations("tasks.thread");
+  const locale = useLocale();
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [recipient, setRecipient] = useState<TaskThreadResponse["recipient"]>(null);
   const [hasMoreBefore, setHasMoreBefore] = useState(false);
@@ -185,14 +189,13 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
     return () => clearInterval(id);
   }, [taskId, unavailable, applyResponse, scrollToBottom]);
 
-  // Tastatur: `useKeyboardInset` schrumpft die Shell (globals.css), aber der
-  // Scroll-Container zieht seinen Inhalt nicht nach — die Eingabezeile blieb
-  // in Chromium bei 390x844 mit 300px Tastatur 222px unterhalb der sichtbaren
-  // Kante stehen (bei 430x932 waren es 134px). Ein `position: sticky` loest das
-  // nicht: der Composer sitzt in einem Block, der komplett unterhalb des
-  // Scrollports liegt, und sticky kann seinen Containing Block nicht
-  // verlassen. Deshalb wird der fokussierte Composer hier aktiv in den
-  // sichtbaren Bereich gezogen — nur wenn die Tastatur wirklich offen ist.
+  // Keyboard: `useKeyboardInset` shrinks the shell (globals.css), but the
+  // scroll container does not pull its content along — in Chromium at
+  // 390x844 with a 300px keyboard the input stayed 222px below the visible
+  // edge (134px at 430x932). `position: sticky` does not fix it: the composer
+  // sits in a block that lies entirely below the scrollport, and sticky cannot
+  // leave its containing block. So the focused composer is actively pulled
+  // into view here — only when the keyboard is really open.
   useEffect(() => {
     const root = document.documentElement;
     const reveal = () => {
@@ -245,7 +248,7 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
   if (unavailable) {
     return (
       <div className="px-1 py-6 text-center font-mono text-[11px]" style={{ color: C.textDim }}>
-        Thread unavailable — comm_v2 read API not reachable.
+        {t("unavailable")}
       </div>
     );
   }
@@ -258,15 +261,17 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
       {/* Recipient line — who reads here right now (server-derived, no guessing) */}
       {recipient && (
         <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.08em]" style={{ color: C.textMuted }}>
-          <span className="label-sys label-sys--dim">Thread</span>
+          <span className="label-sys label-sys--dim">{t("label")}</span>
           <span style={{ color: C.textDim }}>→</span>
           <span style={{ color: C.textSecondary }}>{recipient.display}</span>
           <span
             className="inline-block w-1.5 h-1.5 rounded-full"
             style={{ backgroundColor: recipient.listening ? C.online : C.textDim }}
-            aria-label={recipient.listening ? "Listening" : "Not listening"}
+            aria-label={recipient.listening ? t("listeningAria") : t("notListeningAria")}
           />
-          <span style={{ color: C.textDim }}>{recipient.listening ? "listening" : "offline"} · {recipient.reason}</span>
+          <span style={{ color: C.textDim }}>{recipient.listening ? t("listening") : t("offline")}
+            {recipient.reason ? ` · ${t.has(`reason.${recipient.reason}`) ? t(`reason.${recipient.reason}`) : recipient.reason}` : ""}
+          </span>
         </div>
       )}
 
@@ -283,12 +288,12 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
             className="w-full py-1 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors hover:bg-[var(--color-bg-hover)] cursor-pointer disabled:opacity-50"
             style={{ color: C.accent, border: `1px dashed ${C.border}` }}
           >
-            {loadingOlder ? "Loading…" : "Load older"}
+            {loadingOlder ? t("loading") : t("loadOlder")}
           </button>
         )}
         {messages.length === 0 && (
           <div className="py-6 text-center font-mono text-[11px]" style={{ color: C.textDim }}>
-            No messages yet — start the thread.
+            {t("empty")}
           </div>
         )}
         {messages.map((m) => {
@@ -297,10 +302,10 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
           return (
             <div key={m.id}>
               {firstUnread === m.seq && (
-                <div className="flex items-center gap-2 my-1" aria-label="Unread messages">
+                <div className="flex items-center gap-2 my-1" aria-label={t("unreadAria")}>
                   <span className="flex-1 h-px" style={{ backgroundColor: C.accent }} />
                   <span className="font-mono text-[9px] uppercase tracking-[0.12em]" style={{ color: C.accent }}>
-                    New
+                    {t("newDivider")}
                   </span>
                   <span className="flex-1 h-px" style={{ backgroundColor: C.accent }} />
                 </div>
@@ -317,8 +322,8 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
                   }}
                 >
                   <div className="flex items-baseline gap-2 font-mono text-[9px] uppercase tracking-[0.08em]" style={{ color: C.textDim }}>
-                    <span style={{ color: mine ? C.accent : C.textMuted }}>{mine ? "You" : m.author.display}</span>
-                    <span>{fmtTime(m.created_at)}</span>
+                    <span style={{ color: mine ? C.accent : C.textMuted }}>{mine ? t("you") : m.author.display}</span>
+                    <span>{fmtTime(m.created_at, locale)}</span>
                     {mine && (
                       <span className="ml-auto">
                         <DeliveryMark delivery={m.delivery} />
@@ -346,8 +351,8 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
               send();
             }
           }}
-          placeholder={recipient ? `Message ${recipient.display}… (Enter)` : "Message… (Enter)"}
-          aria-label="Thread message"
+          placeholder={recipient ? t("placeholderNamed", { name: recipient.display }) : t("placeholder")}
+          aria-label={t("inputAria")}
           className="flex-1 px-2.5 py-2 rounded-md text-xs outline-none min-w-0"
           style={{
             backgroundColor: "var(--color-bg-surface)",
@@ -358,7 +363,7 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
         <button
           onClick={send}
           disabled={!draft.trim() || sending}
-          aria-label="Send message"
+          aria-label={t("sendAria")}
           className="w-[38px] h-[38px] rounded-md flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
           style={{
             backgroundColor: C.accent,

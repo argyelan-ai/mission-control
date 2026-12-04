@@ -7,6 +7,7 @@
  */
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Paperclip, Download, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
@@ -23,6 +24,7 @@ export function ReferenceFileRow({
   onDelete: () => void;
   deleting: boolean;
 }) {
+  const t = useTranslations("tasks.refs");
   const [confirm, setConfirm] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
@@ -36,7 +38,7 @@ export function ReferenceFileRow({
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      notify.error("Download failed");
+      notify.error(t("downloadFailed"));
     } finally {
       setDownloading(false);
     }
@@ -56,7 +58,7 @@ export function ReferenceFileRow({
               className="shrink-0 text-[9px] px-1.5 py-px rounded-sm uppercase tracking-[0.04em]"
               style={{ color: C.textMuted, border: `1px solid ${C.border}` }}
             >
-              from project
+              {t("fromProject")}
             </span>
           )}
         </div>
@@ -69,7 +71,7 @@ export function ReferenceFileRow({
         type="button"
         onClick={handleDownload}
         disabled={downloading}
-        aria-label={`Download ${reference.original_name}`}
+        aria-label={t("downloadAria", { name: reference.original_name })}
         className="shrink-0 cursor-pointer hover:opacity-80"
         style={{ color: C.textMuted }}
       >
@@ -85,14 +87,14 @@ export function ReferenceFileRow({
               className="text-[10px] font-semibold px-1.5 py-0.5 rounded-sm cursor-pointer"
               style={{ backgroundColor: alpha(C.error, 0.15), color: STATUS_TEXT.error }}
             >
-              {deleting ? "…" : "Delete"}
+              {deleting ? "…" : t("delete")}
             </button>
             <button
               type="button"
               onClick={() => setConfirm(false)}
               className="cursor-pointer"
               style={{ color: C.textMuted }}
-              aria-label="Cancel delete"
+              aria-label={t("cancelDelete")}
             >
               <X size={11} />
             </button>
@@ -101,7 +103,7 @@ export function ReferenceFileRow({
           <button
             type="button"
             onClick={() => setConfirm(true)}
-            aria-label={`Delete ${reference.original_name}`}
+            aria-label={t("deleteAria", { name: reference.original_name })}
             className="shrink-0 cursor-pointer hover:opacity-80"
             style={{ color: C.textMuted }}
           >

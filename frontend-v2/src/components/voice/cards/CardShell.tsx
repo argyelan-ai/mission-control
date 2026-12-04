@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 /**
@@ -24,10 +25,11 @@ export function CardShell({
 }: {
   children: ReactNode;
   icon: ReactNode;
-  kind: string;
+  kind: "task" | "file" | "url" | "memory";
   meta?: string | null;
   onClose: () => void;
 }) {
+  const t = useTranslations("voiceLive.cards");
   return (
     <div
       className="relative flex items-start gap-2 px-2.5 py-2 rounded-lg overflow-hidden"
@@ -53,7 +55,7 @@ export function CardShell({
             style={{ color: "var(--color-text-muted)", letterSpacing: "0.08em" }}
             title={meta}
           >
-            {kind}
+            {t(`kind.${kind}`)}
           </span>
         )}
       </div>
@@ -66,7 +68,7 @@ export function CardShell({
         type="button"
         onClick={onClose}
         className="shrink-0 p-1 rounded-sm hover:bg-[var(--color-overlay)]/5 transition-colors cursor-pointer -mr-1 -mt-1"
-        aria-label="Karte schliessen"
+        aria-label={t("close")}
       >
         <X size={10} style={{ color: "var(--color-text-muted)" }} />
       </button>

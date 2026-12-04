@@ -78,7 +78,10 @@ def slot_slug(host_slug: str) -> str:
 
 
 def slot_display_name(host: Host, endpoint: str, model: str | None) -> str:
-    """„<Box> :8000 (aktuell: <Modell>)" — der Name, den die Oberfläche zeigt.
+    """"<box> :8000 · <model>" — the name the UI shows ("<box> :8000 · —" with
+    no model). Language-neutral on purpose: the name is stored once and shown
+    on German and English screens alike, so it carries no words (language
+    audit 2026-12-04, finding 43: "(aktuell: kein Modell)" on the English UI).
 
     Bewusst SERVERSEITIG zusammengesetzt und an jeder Stelle neu gebildet, an
     der sich das Modell der Zeile ändert (Anlegen, Umschalter-Start,
@@ -92,9 +95,7 @@ def slot_display_name(host: Host, endpoint: str, model: str | None) -> str:
     except ValueError:
         port = None
     label = f"{host.display_name or host.slug} :{port or DEFAULT_SLOT_PORT}"
-    if model:
-        return f"{label} (aktuell: {model})"
-    return f"{label} (aktuell: kein Modell)"
+    return f"{label} · {model or '—'}"
 
 
 def _host_address(host: Host) -> str | None:
@@ -358,7 +359,7 @@ async def reset_serving_since_for_restart(session: AsyncSession, runtime: Runtim
 
 
 async def refresh_slot_display_name(session: AsyncSession, slot: Runtime) -> None:
-    """Den „(aktuell: …)"-Teil nachziehen, nachdem der Wächter gedriftet ist.
+    """Refresh the model part of the name after the watcher drifted.
 
     Best effort: eine kosmetische Zeile darf niemals eine Wächter-Runde kosten.
     """
@@ -538,6 +539,10 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
             await session.refresh(slot)
             created.append(slot.slug)
             logger.info("slot: Zeile %s für Box %s angelegt (%s)", slot.slug, host.slug, endpoint)
+        else:
+            # Existing rows pick up a changed name format on the next start,
+            # not only on the next model change.
+            await refresh_slot_display_name(session, slot)
 
         recipe_runtime_ids = {
             rt.id for rt in host_runtimes if rt.runtime_type in COMMAND_DRIVEN_TYPES

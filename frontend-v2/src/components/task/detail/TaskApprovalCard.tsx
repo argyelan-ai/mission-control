@@ -22,6 +22,7 @@ import { useTranslations } from "next-intl";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { C } from "@/lib/colors";
 import { ApprovalCard, BLOCKER_TYPE_LABELS, INSTALL_ACTION_TYPES, leadText } from "@/components/inbox/ApprovalCard";
+import { useServerText } from "@/lib/serverText";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { Approval } from "@/lib/types";
 import { useOverflows } from "@/hooks/useOverflows";
@@ -51,6 +52,7 @@ export function TaskApprovalCard({
   const [expanded, setExpanded] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const { ref: leadRef, overflows } = useOverflows<HTMLDivElement>(expanded);
+  const serverText = useServerText();
 
   // Special kinds keep the inbox card — they carry their own previews.
   if (INSTALL_ACTION_TYPES.has(approval.action_type) || approval.action_type === "x_post") {
@@ -59,7 +61,8 @@ export function TaskApprovalCard({
 
   const isBlocker = approval.action_type === "blocker_decision";
   const isQuestion = approval.action_type === "clarification_question";
-  const lead = leadText(approval);
+  const lead = leadText(approval, serverText);
+  const description = serverText(approval.payload, approval.description ?? "");
   const blocker = isBlocker ? ((approval.payload ?? {}) as BlockerPayload) : null;
   const question = isQuestion ? ((approval.payload ?? {}) as QuestionPayload) : null;
   const visual = approval.action_type === "visual_review" ? ((approval.payload ?? {}) as VisualPayload) : null;
@@ -67,7 +70,7 @@ export function TaskApprovalCard({
 
   // What "Show full" adds — without repeating the lead.
   const extra: string[] = [];
-  if (approval.description && approval.description.trim() !== lead) extra.push(approval.description.trim());
+  if (description && description.trim() !== lead) extra.push(description.trim());
   if (blocker?.description && blocker.description.trim() !== lead) extra.push(blocker.description.trim());
   if (blocker && !blocker.description && blocker.blocker_comment) extra.push(blocker.blocker_comment.trim());
   const hasMore = extra.length > 0 || !!blockerKind || !!visual?.screenshots?.length || !!visual?.preview_url;
@@ -85,7 +88,7 @@ export function TaskApprovalCard({
           className={`${NEXT_TEXT} prose-comment ${expanded ? "" : "max-h-[8.2em] overflow-hidden"} ${!expanded && overflows ? FADE : ""}`}
           style={{ color: C.textPrimary }}
         >
-          <ReactMarkdown remarkPlugins={[remarkBreaks]}>{lead || approval.description}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkBreaks]}>{lead || description}</ReactMarkdown>
         </div>
 
         {expanded && (

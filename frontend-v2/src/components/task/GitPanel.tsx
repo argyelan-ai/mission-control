@@ -11,6 +11,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, GitBranch, GitCommit } from "lucide-react";
 import { api } from "@/lib/api";
@@ -59,6 +60,7 @@ export function GitPanel({
   taskPrUrl?: string | null;
   taskPrNumber?: number | null;
 }) {
+  const t = useTranslations("tasks.git");
   const [expanded, setExpanded] = useState(false);
   const prUrl = gitInfo.pr_url || taskPrUrl || null;
   const prNumber =
@@ -107,7 +109,7 @@ export function GitPanel({
         {gitInfo.ahead > 0 && (
           <span className="flex items-center gap-1 shrink-0" style={{ color: C.textMuted }}>
             <GitCommit size={10} />
-            <span className="text-[10px]">{gitInfo.ahead} ahead</span>
+            <span className="text-[10px]">{t("ahead", { count: gitInfo.ahead })}</span>
           </span>
         )}
 
@@ -116,7 +118,7 @@ export function GitPanel({
             className="px-1.5 py-0.5 rounded-sm text-[10px] font-medium shrink-0"
             style={{ background: alpha(C.warning, 0.1), color: C.warning, border: `1px solid ${alpha(C.warning, 0.2)}` }}
           >
-            uncommitted
+            {t("uncommitted")}
           </span>
         )}
 
@@ -144,7 +146,7 @@ export function GitPanel({
                 border: `1px solid ${expanded ? C.borderAccent : C.border}`,
               }}
               aria-expanded={expanded}
-              aria-label={`${gitInfo.commits!.length} commits`}
+              aria-label={t("commitCount", { count: gitInfo.commits!.length })}
             >
               <GitCommit size={10} />
               <span>{gitInfo.commits!.length}</span>
@@ -203,7 +205,7 @@ export function GitPanel({
                               onClick={(e) => e.stopPropagation()}
                               className="text-[10px] font-mono shrink-0 hover:underline transition-opacity hover:opacity-80"
                               style={{ color: i === 0 ? C.accent : C.textMuted }}
-                              title={`Open commit ${commit.hash} on GitHub`}
+                              title={t("openCommit", { hash: commit.hash })}
                             >
                               {commit.hash}
                             </a>

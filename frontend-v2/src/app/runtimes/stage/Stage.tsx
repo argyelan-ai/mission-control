@@ -29,7 +29,7 @@ import { api } from "@/lib/api";
 import { pulsePoll } from "./hostPoll";
 import { C, STATUS, STATUS_TEXT } from "@/lib/colors";
 import type { Agent, Device, Host, Runtime, RuntimeLiveStatus } from "@/lib/types";
-import { typeLabel } from "../runtimeTypeLabel";
+import { useTypeLabel } from "../runtimeTypeLabel";
 import { formatUptimeParts, pad2 } from "./uptimeFormat";
 import { fmtCtx } from "@/lib/utils";
 import { formatDuration } from "@/lib/taskDetail/format";
@@ -98,6 +98,7 @@ export function Stage({
   benchSummary?: BenchRuntimeSummary | null;
 }) {
   const t = useTranslations("runtimes.stage");
+  const typeLabel = useTypeLabel();
   const locale = useLocale();
   const currentUser = useAppStore((s) => s.currentUser);
   const reduceMotion = useReducedMotion();

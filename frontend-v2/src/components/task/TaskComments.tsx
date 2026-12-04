@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { api } from "@/lib/api";
 import { CommentCard } from "@/components/task/CommentCard";
 import { ReflectionForm } from "@/components/task/ReflectionForm";
@@ -17,6 +18,7 @@ interface TaskCommentsProps {
 }
 
 export function TaskComments({ task, boardId, agents, focusSignal = 0 }: TaskCommentsProps) {
+  const t = useTranslations("tasks.comment");
   const qc = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -70,7 +72,7 @@ export function TaskComments({ task, boardId, agents, focusSignal = 0 }: TaskCom
                 border: `1px solid ${commentFilter === f ? C.borderAccent : C.border}`,
               }}
             >
-              {f === "all" ? `All (${comments.length})` : f}
+              {f === "all" ? t("filterAll", { count: comments.length }) : t(`type.${f}`)}
             </button>
           ))}
         </div>
@@ -89,13 +91,13 @@ export function TaskComments({ task, boardId, agents, focusSignal = 0 }: TaskCom
       <div className="space-y-2">
         {/* Type selector */}
         <div className="flex gap-1">
-          {["progress", "blocker", "feedback", "resolution", "reflection"].map((t) => {
-            const isActive = newCommentType === t;
-            const color = typeColors[t] ?? C.textMuted;
+          {["progress", "blocker", "feedback", "resolution", "reflection"].map((type) => {
+            const isActive = newCommentType === type;
+            const color = typeColors[type] ?? C.textMuted;
             return (
               <button
-                key={t}
-                onClick={() => setNewCommentType(t)}
+                key={type}
+                onClick={() => setNewCommentType(type)}
                 className="text-[10px] px-2 py-0.5 rounded-sm font-mono capitalize transition-colors cursor-pointer"
                 style={{
                   backgroundColor: isActive ? alpha(color, 0.2) : "var(--color-bg-surface)",
@@ -103,13 +105,13 @@ export function TaskComments({ task, boardId, agents, focusSignal = 0 }: TaskCom
                   border: `1px solid ${isActive ? color : C.border}`,
                 }}
               >
-                {t}
+                {t(`type.${type}`)}
               </button>
             );
           })}
         </div>
 
-        {/* Input: Reflection-Formular oder normaler Freitext */}
+        {/* Input: reflection form or plain free text */}
         {newCommentType === "reflection" ? (
           <ReflectionForm
             isSubmitting={addCommentMutation.isPending}
@@ -132,12 +134,12 @@ export function TaskComments({ task, boardId, agents, focusSignal = 0 }: TaskCom
               }}
               placeholder={
                 newCommentType === "blocker"
-                  ? "Describe the blocker... (Enter)"
+                  ? t("placeholderBlocker")
                   : newCommentType === "feedback"
-                  ? "Give feedback... (Enter)"
-                  : "Comment on progress... (Enter)"
+                  ? t("placeholderFeedback")
+                  : t("placeholderProgress")
               }
-              aria-label="Add comment"
+              aria-label={t("inputAria")}
               ref={inputRef}
               data-comment-input
               className="flex-1 px-2.5 py-2 rounded-lg text-xs outline-none"

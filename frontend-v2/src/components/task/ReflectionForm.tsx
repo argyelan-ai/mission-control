@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useTranslations } from "next-intl";
 import { Sparkles, Send, AlertCircle } from "lucide-react";
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 
@@ -24,34 +25,19 @@ interface ReflectionFormProps {
   isSubmitting?: boolean;
 }
 
+// `heading` is the stored markdown (backend contract, stays English); label and
+// placeholder are UI text from `tasks.reflection.<key>`.
 const FIELDS = [
-  {
-    key: "done",
-    label: "What was done",
-    placeholder: "Facts — what actually happened",
-    heading: "What was done",
-  },
-  {
-    key: "worked",
-    label: "What worked",
-    placeholder: "Success signals, what went well",
-    heading: "What worked",
-  },
-  {
-    key: "unclear",
-    label: "What was unclear",
-    placeholder: "What could have gone better, uncertainties",
-    heading: "What was unclear",
-  },
-  {
-    key: "lesson",
-    label: "Lesson (saved to memory)",
-    placeholder: "What should go differently next time — this part is automatically saved as an agent lesson",
-    heading: "Lesson",
-  },
+  { key: "done", heading: "What was done" },
+  { key: "worked", heading: "What worked" },
+  { key: "unclear", heading: "What was unclear" },
+  { key: "lesson", heading: "Lesson" },
 ] as const;
 
+const MIN_CHARS = 80;
+
 export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) {
+  const t = useTranslations("tasks.reflection");
   const [values, setValues] = useState<Record<string, string>>({
     done: "",
     worked: "",
@@ -66,7 +52,7 @@ export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) 
   }, [values]);
 
   const totalChars = Object.values(values).reduce((sum, v) => sum + v.trim().length, 0);
-  const isValid = totalChars >= 80 && FIELDS.every((f) => values[f.key].trim().length > 0);
+  const isValid = totalChars >= MIN_CHARS && FIELDS.every((f) => values[f.key].trim().length > 0);
 
   function handleSubmit() {
     if (!isValid || isSubmitting) return;
@@ -79,10 +65,10 @@ export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) 
       <div className="flex items-center gap-2 mb-1">
         <Sparkles size={14} style={{ color: STATUS_TEXT.info }} />
         <span className="text-[11px] font-medium" style={{ color: STATUS_TEXT.info }}>
-          Self-Reflection
+          {t("title")}
         </span>
         <span className="text-[10px]" style={{ color: C.textMuted }}>
-          4 required fields — min. 80 characters total
+          {t("rule", { min: MIN_CHARS })}
         </span>
       </div>
 
@@ -92,14 +78,14 @@ export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) 
             className="block text-[10px] font-medium mb-1"
             style={{ color: field.key === "lesson" ? STATUS_TEXT.info : C.textMuted }}
           >
-            {field.label}
+            {t(`${field.key}.label`)}
           </label>
           <textarea
             value={values[field.key]}
             onChange={(e) =>
               setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
             }
-            placeholder={field.placeholder}
+            placeholder={t(`${field.key}.placeholder`)}
             rows={field.key === "lesson" ? 3 : 2}
             className="w-full px-3 py-2 rounded-lg text-xs outline-none resize-none transition-colors"
             style={{
@@ -117,7 +103,7 @@ export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) 
 
       <div className="flex items-center justify-between">
         <AnimatePresence>
-          {totalChars > 0 && totalChars < 80 && (
+          {totalChars > 0 && totalChars < MIN_CHARS && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -126,7 +112,7 @@ export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) 
               style={{ color: C.warning }}
             >
               <AlertCircle size={10} />
-              <span>{80 - totalChars} more characters to minimum length</span>
+              <span>{t("missing", { count: MIN_CHARS - totalChars })}</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -142,7 +128,7 @@ export function ReflectionForm({ onSubmit, isSubmitting }: ReflectionFormProps) 
           }}
         >
           <Send size={11} />
-          Post reflection
+          {t("submit")}
         </button>
       </div>
     </div>

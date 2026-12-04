@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
@@ -38,11 +39,11 @@ export function SlideOverPanel({
   hideHeader = false,
 }: SlideOverPanelProps) {
   const prefersReducedMotion = useReducedMotion();
+  const t = useTranslations("common");
 
-  // Review #440 Fund 4 (06.09.2026): keiner der fünf Nutzer rief den
-  // bestehenden Hook auf — Hintergrund konnte auf iOS unter dem offenen
-  // Sheet weiterscrollen. Zentral hier statt in jedem Aufrufer: behebt es
-  // für alle fünf auf einen Schlag.
+  // Review #440 finding 4 (06.09.2026): none of the five callers used the
+  // existing hook — on iOS the background kept scrolling under the open
+  // sheet. Locking here instead of in every caller fixes all five at once.
   useBodyScrollLock(open);
 
   useEscapeKey(onClose, open);
@@ -107,7 +108,7 @@ export function SlideOverPanel({
                   onClick={onClose}
                   className="flex items-center justify-center min-h-touch min-w-touch rounded-sm transition-opacity hover:opacity-70 cursor-pointer"
                   style={{ color: "var(--color-text-muted)" }}
-                  aria-label="Close"
+                  aria-label={t("close")}
                 >
                   <X size={18} />
                 </button>

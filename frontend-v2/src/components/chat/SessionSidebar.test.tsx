@@ -433,7 +433,7 @@ describe("SessionSidebar", () => {
       expect(screen.queryByText("Terminal")).not.toBeInTheDocument();
       // The no-transcript info still reaches the user, via the title
       // attribute (hover/a11y name) rather than a chip.
-      expect(screen.getByRole("option", { name: "Hermes — nur Terminal" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Hermes — terminal only" })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: "Cody" })).toBeInTheDocument();
     });
 
@@ -650,7 +650,7 @@ describe("SessionSidebar — Gruppen-Sektion", () => {
       />
     );
     await userEvent.click(screen.getByRole("tab", { name: /Groups/ }));
-    const text = screen.getByRole("listbox", { name: "Sessions" }).textContent ?? "";
+    const text = screen.getByRole("listbox", { name: "Chats" }).textContent ?? "";
     expect(text.indexOf("Wartet")).toBeLessThan(text.indexOf("Läuft"));
   });
 
@@ -748,7 +748,7 @@ describe("SessionSidebar — Archiv-Sektion", () => {
     );
     expect(screen.queryByTestId("archived-groups-section")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Groups" }));
-    const text = screen.getByRole("listbox", { name: "Sessions" }).textContent ?? "";
+    const text = screen.getByRole("listbox", { name: "Chats" }).textContent ?? "";
     expect(text.indexOf("Archive")).toBeGreaterThan(text.indexOf("Spark-Runde"));
   });
 

@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { statusReasonText } from "@/lib/taskDetail/eventLabel";
+import { statusLabelKey } from "@/lib/taskDetail/statusLabels";
 import { timeAgo } from "@/lib/utils";
 import { Pill } from "@/components/shared/Pill";
 import type { TaskEvent } from "@/lib/types";
@@ -21,11 +22,20 @@ const statusColors: Record<string, string> = {
   aborted: LANE.aborted,
 };
 
-function getTaskEventTitle(event: TaskEvent) {
+type Translate = ReturnType<typeof useTranslations>;
+
+/** A status value in words: the catalog label, else the spaced raw value. */
+function statusText(t: Translate, status: string | null | undefined): string {
+  const key = status ? statusLabelKey(status) : null;
+  return key ? t(key) : String(status ?? "—").replace(/_/g, " ");
+}
+
+function getTaskEventTitle(t: Translate, event: TaskEvent) {
   if (event.title) return event.title;
-  return `Status geaendert: ${String(event.from_status).replace(/_/g, " ")} -> ${String(
-    event.to_status
-  ).replace(/_/g, " ")}`;
+  return t("history.statusChanged", {
+    from: statusText(t, event.from_status),
+    to: statusText(t, event.to_status),
+  });
 }
 
 // ── TaskHistory ──────────────────────────────────────────────────────────────
@@ -41,7 +51,7 @@ export function TaskHistory({ events, isLoading }: TaskHistoryProps) {
   if (isLoading) {
     return (
       <div className="text-xs" style={{ color: C.textMuted }}>
-        Lade History...
+        {t("history.loading")}
       </div>
     );
   }
@@ -49,7 +59,7 @@ export function TaskHistory({ events, isLoading }: TaskHistoryProps) {
   if (events.length === 0) {
     return (
       <div className="text-xs" style={{ color: C.textMuted }}>
-        Noch keine Task-Events vorhanden.
+        {t("history.empty")}
       </div>
     );
   }
@@ -66,18 +76,18 @@ export function TaskHistory({ events, isLoading }: TaskHistoryProps) {
           }}
         >
           <div className="text-xs font-medium" style={{ color: C.textPrimary }}>
-            {getTaskEventTitle(event)}
+            {getTaskEventTitle(t, event)}
           </div>
 
           {/* Status transition pills */}
           {event.from_status && event.to_status && (
             <div className="mt-1.5 flex items-center gap-1.5">
               <Pill color={statusColors[event.from_status] ?? C.textMuted} size="sm">
-                {String(event.from_status).replace("_", " ")}
+                {statusText(t, event.from_status)}
               </Pill>
               <span className="text-xs" style={{ color: C.textMuted }}>&rarr;</span>
               <Pill color={statusColors[event.to_status] ?? C.textMuted} size="sm">
-                {String(event.to_status).replace("_", " ")}
+                {statusText(t, event.to_status)}
               </Pill>
             </div>
           )}

@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useTranslations } from "next-intl";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mic, MicOff, PhoneOff, X } from "lucide-react";
@@ -83,6 +84,7 @@ interface VoiceTokenResponse {
 }
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
+  const t = useTranslations("voice.widget");
   const [active, setActive] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -126,7 +128,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const onDisconnected = (reason?: DisconnectReason) => {
       console.log("[voice] disconnected, reason=", reason);
       if (reason !== undefined && reason !== DisconnectReason.CLIENT_INITIATED) {
-        setError(`Verbindung abgebrochen (${DisconnectReason[reason] ?? reason})`);
+        setError(t("errDisconnected", { reason: String(DisconnectReason[reason] ?? reason) }));
       }
       setActive(false);
       setDrawerOpen(false);
@@ -144,7 +146,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       room.off(RoomEvent.Disconnected, onDisconnected);
       room.off(RoomEvent.ConnectionStateChanged, onStateChange);
     };
-  }, [room]);
+  }, [room, t]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -171,17 +173,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       console.error("[voice] start-session failed:", e);
       const msg = e instanceof Error ? e.message : String(e);
       if (msg.includes("permission") || msg.includes("NotAllowed")) {
-        setError("Mikrofon-Zugriff verweigert. iPhone: Safari → A → Website-Einstellungen → Mikrofon → Erlauben.");
+        setError(t("errMicDenied"));
       } else if (msg.includes("Network") || msg.includes("ECONN") || msg.includes("WebSocket")) {
-        setError("LiveKit-Server nicht erreichbar (network).");
+        setError(t("errServerUnreachable"));
       } else {
-        setError(`Verbindung fehlgeschlagen: ${msg}`);
+        setError(t("errConnectFailed", { msg }));
       }
       void room.disconnect();
     } finally {
       setConnecting(false);
     }
-  }, [room]);
+  }, [room, t]);
 
   const endSession = useCallback(() => {
     void room.disconnect();
@@ -259,8 +261,9 @@ export function VoiceButton({
   enforceTouchTarget = true,
   label,
 }: VoiceButtonProps) {
+  const t = useTranslations("voice.widget");
   const { active, connecting, anchorRef, toggleButton } = useVoiceContext();
-  const idleLabel = label ?? "Start voice assistant";
+  const idleLabel = label ?? t("startAssistant");
 
   return (
     <button
@@ -286,8 +289,8 @@ export function VoiceButton({
             : "1px solid transparent",
         color: active ? C.accentHover : "var(--color-text-secondary)",
       }}
-      aria-label={active ? "Manage voice session" : idleLabel}
-      title={active ? "Voice active — click for options" : idleLabel}
+      aria-label={active ? t("manageSession") : idleLabel}
+      title={active ? t("activeHint") : idleLabel}
     >
       {connecting ? (
         <div
@@ -336,6 +339,7 @@ function SoundWaveBars() {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function VoiceOverlay() {
+  const t = useTranslations("voice.widget");
   const {
     active, drawerOpen, error, room, anchorRef, cards, dismissCard,
     previewCard, openPreview, closePreview,
@@ -353,10 +357,10 @@ export function VoiceOverlay() {
             color: C.onStatus,
           }}
         >
-          <div className="font-medium mb-1">Voice error</div>
+          <div className="font-medium mb-1">{t("errorTitle")}</div>
           <div className="opacity-90">{error}</div>
           <button onClick={dismissError} className="mt-2 underline text-xs cursor-pointer">
-            Close
+            {t("close")}
           </button>
         </div>
       )}
@@ -373,7 +377,7 @@ export function VoiceOverlay() {
             onEnd={endSession}
           />
           <RoomAudioRenderer />
-          <StartAudio label="Audio aktivieren" />
+          <StartAudio label={t("enableAudio")} />
         </RoomContext.Provider>
       )}
 
@@ -407,6 +411,7 @@ function VoiceDrawer({
   onClose: () => void;
   onEnd: () => void;
 }) {
+  const t = useTranslations("voice.widget");
   const { state, audioTrack } = useVoiceAssistant();
   const connectionState = useConnectionState();
   const { localParticipant } = useLocalParticipant();
@@ -456,14 +461,11 @@ function VoiceDrawer({
   }, [muted, localParticipant]);
 
   const isConnected = connectionState === ConnectionState.Connected;
-  const stateLabel: Record<string, string> = {
-    listening: "Listening",
-    thinking: "Thinking",
-    speaking: "Speaking",
-    initializing: "Initializing",
-    idle: "Ready",
-  };
-  const label = isConnected ? (stateLabel[state] ?? state) : "Connecting …";
+  // Known assistant states have a label in messages (voice.widget.state.*);
+  // an unknown LiveKit state falls back to its raw name.
+  const label = isConnected
+    ? (t.has(`state.${state}`) ? t(`state.${state}`) : state)
+    : t("connecting");
   const isSpeaking = state === "speaking";
   const isThinking = state === "thinking";
 
@@ -570,7 +572,7 @@ function VoiceDrawer({
                 type="button"
                 onClick={onClose}
                 className="p-1.5 rounded-md hover:bg-[var(--color-overlay)]/5 transition-colors cursor-pointer"
-                aria-label="Close"
+                aria-label={t("close")}
               >
                 <X size={14} style={{ color: "var(--color-text-muted)" }} />
               </button>
@@ -663,8 +665,8 @@ function VoiceDrawer({
                   border: `1px solid ${muted ? alpha(C.error, 0.3) : "${alpha(C.overlay, 0.06)}"}`,
                   color: muted ? C.error : "var(--color-text-primary)",
                 }}
-                aria-label={muted ? "Enable microphone" : "Mute"}
-                title={muted ? "Microphone is muted" : "Mute"}
+                aria-label={muted ? t("enableMic") : t("mute")}
+                title={muted ? t("micMuted") : t("mute")}
               >
                 {muted ? <MicOff size={15} /> : <Mic size={15} />}
               </button>
@@ -677,8 +679,8 @@ function VoiceDrawer({
                   color: C.onStatus,
                   boxShadow: `0 4px 14px ${alpha(C.shadow, 0.4)}`,
                 }}
-                aria-label="End"
-                title="End call"
+                aria-label={t("end")}
+                title={t("endCall")}
               >
                 <PhoneOff size={15} />
               </button>

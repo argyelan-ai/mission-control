@@ -93,7 +93,7 @@ export function DeleteFilesDialog({
           className="rounded-xl px-3 py-2.5 text-xs"
           style={{ background: C.accentSubtle, border: `1px solid ${C.borderSubtle}`, color: C.textSecondary }}
         >
-          Moved to trash (~/.mc/.trash) — recoverable.
+          {tr("trashRecoverableNote")}
         </div>
       </div>
 

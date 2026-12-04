@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import en from "../../../../messages/en.json";
 import de from "../../../../messages/de.json";
-import { eventLabel, eventSlug } from "../eventLabel";
+import { eventLabel, eventSlug, hasEventLabel } from "../eventLabel";
 
 function translator(messages: Record<string, unknown>) {
   const lookup = (key: string): unknown =>
@@ -18,9 +18,19 @@ describe("eventLabel", () => {
     expect(eventLabel(tDe, "visual_review")).toBe("Visuelle Prüfung");
   });
 
-  it("falls back to the humanized key for an unknown type", () => {
+  it("falls back to the neutral translated label for an unknown type, never raw English words", () => {
     const tEn = translator(en.tasks as Record<string, unknown>);
-    expect(eventLabel(tEn, "task.brand_new_thing")).toBe("Brand new thing");
+    const tDe = translator(de.tasks as Record<string, unknown>);
+    expect(eventLabel(tEn, "task.brand_new_thing")).toBe(en.tasks.detail.eventOther);
+    expect(eventLabel(tDe, "task.brand_new_thing")).toBe(de.tasks.detail.eventOther);
+    expect(hasEventLabel(tDe, "task.brand_new_thing")).toBe(false);
+  });
+
+  it("labels the dispatch plumbing events in German", () => {
+    const tDe = translator(de.tasks as Record<string, unknown>);
+    expect(hasEventLabel(tDe, "task.missing_dispatch_attempt_id")).toBe(true);
+    expect(eventLabel(tDe, "task.missing_dispatch_attempt_id")).toBe(de.tasks.detail.event.missing_dispatch_attempt_id);
+    expect(hasEventLabel(tDe, "task.dispatch_attempt_rotated")).toBe(true);
   });
 
   it("slugs dotted types without nesting", () => {

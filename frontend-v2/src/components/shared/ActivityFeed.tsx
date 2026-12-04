@@ -1,6 +1,7 @@
 "use client";
 
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useServerText } from "@/lib/serverText";
 import { cn } from "@/lib/utils";
 import { timeAgo } from "@/lib/utils";
 import { StatusDot } from "./StatusDot";
@@ -17,6 +18,8 @@ interface ActivityEvent {
   created_at: string;
   from_status?: string;
   to_status?: string;
+  /** Backend `detail`; `detail.i18n` carries the title as code + params. */
+  detail?: Record<string, unknown> | null;
 }
 
 interface ActivityFeedProps {
@@ -64,10 +67,12 @@ function getStatusForEvent(eventType: string): StatusType {
 
 export function ActivityFeed({ events, className }: ActivityFeedProps) {
   const locale = useLocale();
+  const t = useTranslations("common");
+  const serverText = useServerText();
   if (!events.length) {
     return (
       <div className={cn("text-sm text-[var(--color-text-muted)] py-6 text-center", className)}>
-        No activity
+        {t("noActivity")}
       </div>
     );
   }
@@ -94,7 +99,7 @@ export function ActivityFeed({ events, className }: ActivityFeedProps) {
             {/* Content */}
             <div className="min-w-0 flex-1">
               <p className="text-sm text-[var(--color-text-primary)] leading-snug">
-                {event.title}
+                {serverText(event.detail, event.title)}
               </p>
 
               {/* Status transition */}

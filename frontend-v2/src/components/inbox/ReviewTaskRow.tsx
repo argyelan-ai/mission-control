@@ -48,6 +48,7 @@ export function ReviewTaskRow({
 }: ReviewTaskRowProps) {
   const t = useTranslations("inbox");
   const tHeads = useTranslations("heads");
+  const tTasks = useTranslations("tasks");
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [showRejectInput, setShowRejectInput] = useState(false);
@@ -102,7 +103,7 @@ export function ReviewTaskRow({
         <div className="flex items-start justify-between gap-4 relative">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <Pill color={C.accent} size="sm">review</Pill>
+              <Pill color={C.accent} size="sm">{tTasks("statusReview")}</Pill>
               {task.human_review_required && (
                 <span
                   className="text-[10px] font-medium px-2 py-1 rounded-sm inline-flex items-center gap-1"

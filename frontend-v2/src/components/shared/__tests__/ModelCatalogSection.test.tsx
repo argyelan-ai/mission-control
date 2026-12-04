@@ -329,6 +329,24 @@ describe("ModelCatalogSection", () => {
     expect(screen.queryByText(/aktuell:/)).not.toBeInTheDocument();
   });
 
+  it("drops the word-free slot suffix (' · <model>') while the models are listed", async () => {
+    vi.spyOn(api.modelCatalog, "list").mockResolvedValue(
+      mkList([
+        mkProvider({
+          key: "openai:slot-box",
+          protocol: "openai",
+          display_name: undefined as unknown as string,
+          label: "Slot Box :8000 · Some-Model-1017",
+          models: [mkModel("Some-Model-1017", true)],
+          new_count: 0,
+        }),
+      ]),
+    );
+    renderSection();
+
+    expect(await screen.findByText("Slot Box :8000")).toBeInTheDocument();
+  });
+
   // PR #971 review: "kein Modell" three times in one block — slot suffix,
   // status label and banner. For no_model the suffix goes too.
   it("drops the slot's '(aktuell: kein Modell)' suffix for an awake box without a model", async () => {

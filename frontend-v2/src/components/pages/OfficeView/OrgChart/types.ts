@@ -23,6 +23,20 @@ export type OrgRoleKey =
   | "rolePlugins"
   | "roleAutonomous";
 
+// Message keys (office.*) for crew members named after their role — the
+// proper names (Jarvis, Boss, Hermes) stay as they are in every language.
+export type OrgNameKey =
+  | "nameOperator"
+  | "nameDeveloper"
+  | "nameLocalDev"
+  | "nameReviewer"
+  | "nameMedia"
+  | "nameWriter"
+  | "nameResearcher"
+  | "nameDeployer"
+  | "nameTester"
+  | "nameInstaller";
+
 export type OrgStatus = "online" | "working" | "offline" | "warning" | "error";
 
 export type OrgTier = "operator" | "voice" | "lead" | "worker";
@@ -30,8 +44,10 @@ export type OrgTier = "operator" | "voice" | "lead" | "worker";
 export interface OrgNode {
   /** Stable identifier — match `agent.slug` when DB-backed. */
   id: string;
-  /** Display name. */
+  /** Display name (English; proper names are shown as is). */
   name: string;
+  /** Message key (office.*) for a role-named crew member — wins over `name`. */
+  nameKey?: OrgNameKey;
   /** Message key (office.*) for the role label shown on the card. */
   roleKey: OrgRoleKey;
   /** Runtime environment the agent lives in. */

@@ -1057,3 +1057,13 @@ def _session_factory(existing):
             return False
 
     return _Factory
+
+
+def test_slot_display_name_carries_no_words():
+    """The stored name is shown on German and English screens alike (language
+    audit 2026-12-04, finding 43: "(aktuell: kein Modell)" on the English UI)."""
+    from app.services.slot_runtimes import slot_display_name
+
+    host = Host(slug="box-a", display_name="BOX-A", kind="ssh")
+    assert slot_display_name(host, "http://192.0.2.10:8000/v1", "org/m") == "BOX-A :8000 · org/m"
+    assert slot_display_name(host, "http://192.0.2.10:8000/v1", None) == "BOX-A :8000 · —"

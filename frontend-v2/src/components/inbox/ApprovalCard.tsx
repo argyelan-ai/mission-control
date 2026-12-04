@@ -4,6 +4,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import { useLocale, useTranslations } from "next-intl";
+import { useServerText } from "@/lib/serverText";
 import { motion } from "framer-motion";
 import {
   CheckCircle, XCircle, AlertTriangle, ShieldAlert,
@@ -144,13 +145,18 @@ interface ApprovalCardProps {
 }
 
 /** What the agent actually asks — the one line that belongs on top. */
-export function leadText(approval: Approval): string {
+export function leadText(
+  approval: Approval,
+  serverText?: (blob: unknown, fallback: string) => string,
+): string {
   const p = (approval.payload ?? {}) as { question?: string; description?: string };
-  return (p.question || p.description || approval.description || "").trim();
+  const description = serverText ? serverText(approval.payload, approval.description ?? "") : approval.description;
+  return (p.question || p.description || description || "").trim();
 }
 
 export function ApprovalCard({ approval, onResolve, loading }: ApprovalCardProps) {
   const t = useTranslations("inbox");
+  const serverText = useServerText();
   const locale = useLocale();
   const [note, setNote] = useState("");
   // "Cancel task" fails the task and unassigns the agent — ask first.
@@ -240,7 +246,9 @@ export function ApprovalCard({ approval, onResolve, loading }: ApprovalCardProps
             </div>
 
             <div className="text-sm mt-2.5 prose-comment text-[var(--color-text-primary)]">
-              <ReactMarkdown remarkPlugins={[remarkBreaks]}>{approval.description}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkBreaks]}>
+                {serverText(approval.payload, approval.description ?? "")}
+              </ReactMarkdown>
             </div>
 
             <TriggerLine approval={approval} />

@@ -2247,6 +2247,10 @@ async def sync_agent_config_to_gateway(
             agent_id=agent.id,
             board_id=agent.board_id,
             detail=response,
+            i18n=(
+                "agent_config_synced_restarted" if restart else "agent_config_synced",
+                {"agent": agent.name, "target": "cli-bridge"},
+            ),
         )
         return response
 
@@ -2266,6 +2270,7 @@ async def sync_agent_config_to_gateway(
             agent_id=agent.id,
             board_id=agent.board_id,
             detail=response,
+            i18n=("agent_config_synced", {"agent": agent.name, "target": "host"}),
         )
         return response
 
