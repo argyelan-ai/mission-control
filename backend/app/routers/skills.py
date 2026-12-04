@@ -368,18 +368,18 @@ async def update_agent_skills(
                     if not worker_restarted:
                         logger.warning("Worker restart fehlgeschlagen: %s", restart_result)
                 except Exception as e:
-                    logger.warning("Worker restart nach Plugin-Update fehlgeschlagen: %s", e)
+                    logger.warning("Worker restart after plugin update failed: %s", e)
 
                 # Docker container restart (for V2 Docker agents)
                 try:
                     from app.services.docker_agent_sync import restart_docker_agent_container
                     container_result = restart_docker_agent_container(agent)
                     if container_result.get("status") == "restarted":
-                        logger.info("Container restarted nach Plugin-Update: %s", agent.name)
+                        logger.info("Container restarted after plugin update: %s", agent.name)
                     elif "no container" not in container_result.get("status", ""):
                         logger.warning("Container restart: %s", container_result)
                 except Exception as e:
-                    logger.warning("Container restart nach Plugin-Update fehlgeschlagen: %s", e)
+                    logger.warning("Container restart after plugin update failed: %s", e)
 
         desc = "alle" if body.cli_plugins is None else (", ".join(sorted(body.cli_plugins)) if body.cli_plugins else "keine")
         await emit_event(
@@ -411,9 +411,9 @@ async def update_agent_skills(
                     from app.services.docker_agent_sync import restart_docker_agent_container
                     container_result = restart_docker_agent_container(agent)
                     if container_result.get("status") == "restarted":
-                        logger.info("Container restarted nach Skill-Update: %s", agent.name)
+                        logger.info("Container restarted after skill update: %s", agent.name)
                 except Exception as e:
-                    logger.warning("Container restart nach Skill-Update fehlgeschlagen: %s", e)
+                    logger.warning("Container restart after skill update failed: %s", e)
         elif agent.agent_runtime == "host":
             # Same writer as sync-config and the install path, so the matrix
             # also adds AND removes skills in the folder the host agent loads.

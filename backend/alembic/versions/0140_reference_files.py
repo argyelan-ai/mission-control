@@ -1,4 +1,4 @@
-"""Referenz-Dateien für Tasks & Projekte (ADR-053).
+"""Reference files for tasks & projects (ADR-053).
 
 Revision ID: 0140
 Revises: 0139

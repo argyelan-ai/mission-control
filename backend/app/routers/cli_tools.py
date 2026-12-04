@@ -137,7 +137,7 @@ async def check_cli_tools(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.OPERATOR)),
 ):
-    """Force an immediate re-check of all tools (the "Jetzt prüfen" button).
+    """Force an immediate re-check of all tools (the "Check now" button).
 
     Returns the same enriched list shape as GET / so the frontend can reuse
     one response type for both calls.

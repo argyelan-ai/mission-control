@@ -301,7 +301,7 @@ async def install_skill(
             else:
                 raise HTTPException(502, f"Unbekannter Content-Type: {content_type}")
 
-        logger.info("ClawHub skill '%s' installiert nach %s", slug, skill_dir)
+        logger.info("ClawHub skill '%s' installed to %s", slug, skill_dir)
         return {
             "success": True,
             "slug": slug,

@@ -164,7 +164,7 @@ async def test_single_get_deliverable_404_for_wrong_task(client, fake_redis):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 404
-    assert "gehoert nicht zu Task" in resp.json()["detail"]
+    assert "does not belong to task" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -212,7 +212,7 @@ async def test_create_deliverable_dedup_returns_existing(client, fake_redis, tmp
     assert r2.status_code in (200, 201)
     assert r2.json()["id"] == first_id, "Dedup muss existierende ID returnieren"
     assert r2.json().get("duplicate") is True
-    assert "existiert bereits" in r2.json().get("message", "").lower()
+    assert "already exists" in r2.json().get("message", "").lower()
 
 
 @pytest.mark.asyncio

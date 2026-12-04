@@ -1,24 +1,24 @@
-"""Geräte-Steuerung — Soll-/Ist-Zustand am Host (Vertrag 01.09.2026).
+"""Device control — desired/actual state on the host (contract 01.09.2026).
 
-Beschluss (Mark, 01.09.2026): MC-Nutzer sollen GPU-Modus und Härtung ihrer
-DGX-Spark-Boxen aus der Oberfläche setzen. Der node-agent hat keinen
-Eingangskanal (er redet nur nach aussen, Heartbeat alle 15 s) — deshalb
-Soll-Zustand statt Fernbefehl: MC legt hier ab, wie das Gerät aussehen
-soll, der Agent holt es sich mit dem Heartbeat ab und meldet den Ist zurück.
+Decision (operator, 01.09.2026): MC users should set GPU mode and hardening
+of their DGX Spark boxes from the UI. The node-agent has no inbound channel
+(it only talks outward, heartbeat every 15 s) — hence desired state instead
+of a remote command: MC stores here how the device should look, the agent
+picks it up with the heartbeat and reports the actual state back.
 
-Drei Spalten statt einer:
-- `agent_desired_state` ist die Soll-Seite und wird NUR vom Betreiber
-  geschrieben (Setz-Endpunkt, admin-only),
-- `agent_device_state` die Ist-Seite und wird NUR vom Gerät geschrieben.
-  Ein gemeinsames Feld hätte bei jedem Heartbeat den Wunsch überschrieben.
-- `agent_device_state_updated_at` getrennt von `agent_last_seen_at`, weil
-  ein ALTER Agent zwar heartbeatet (last_seen frisch), aber nie einen Ist
-  meldet — nur mit eigenem Zeitstempel kann die Ampel "frisch gemeldet" von
-  "lebt, meldet aber nichts" unterscheiden.
+Three columns instead of one:
+- `agent_desired_state` is the desired side and is written ONLY by the
+  operator (set endpoint, admin-only),
+- `agent_device_state` is the actual side and is written ONLY by the device.
+  A shared field would have overwritten the wish on every heartbeat.
+- `agent_device_state_updated_at` separate from `agent_last_seen_at`, because
+  an OLD agent does heartbeat (last_seen fresh) but never reports an actual
+  state — only with its own timestamp can the status light tell "freshly
+  reported" from "alive, but reports nothing".
 
-sa.JSON() (nicht jsonb), wie 0185/0186 — dieselbe Tabelle, dasselbe Muster.
-Alle Spalten nullable: bestehende Hosts bleiben unverändert gültig, und
-"kein Soll gesetzt" ist der Normalfall (= Gerät wird nicht gesteuert).
+sa.JSON() (not jsonb), like 0185/0186 — same table, same pattern.
+All columns nullable: existing hosts stay valid unchanged, and
+"no desired state set" is the normal case (= the device is not controlled).
 
 Revision ID: 0190_host_device_state
 Revises: 0189_runtime_hosts_topology

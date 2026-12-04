@@ -1,15 +1,15 @@
-"""Gruppen archivierbar machen (ADR-075).
+"""Make groups archivable (ADR-075).
 
-Operator-Befund 22.08.2026: „ich habe keine Möglichkeit die Gruppen zu
-löschen." Es gab nur einen Endpunkt zum Entfernen von MITGLIEDERN — die Gruppe
-selbst blieb für immer in der Liste stehen.
+Operator finding 22.08.2026: "I have no way to delete the groups." There was
+only an endpoint for removing MEMBERS — the group itself stayed in the list
+forever.
 
-Archivieren ist die reversible Stufe: die Gruppe verschwindet aus der Liste,
-bleibt aber vollständig lesbar. Bewusst ein eigenes Zeitfeld statt eines
-weiteren Wertes in `status`: der Status beschreibt, was die ENGINE tut
-(läuft, wartet, fertig), das Archiv beschreibt, was der OPERATOR sehen will.
-Zwei verschiedene Fragen — in einer Spalte vermischt hätte eine archivierte
-Gruppe ihren Ausgang vergessen.
+Archiving is the reversible step: the group disappears from the list but
+stays fully readable. Deliberately a separate timestamp field instead of
+another value in `status`: the status describes what the ENGINE does
+(running, waiting, done), the archive describes what the OPERATOR wants to
+see. Two different questions — mixed into one column, an archived group
+would have forgotten its outcome.
 
 Revision ID: 0184_group_archived_at
 Revises: 0183_group_speaker_timeout_900

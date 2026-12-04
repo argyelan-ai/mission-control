@@ -1,7 +1,7 @@
 """boards.blocker_triage_minutes — Lead-first Blocker-Triage (Autonomy Hardening Fix A)
 
-Blocker gehen zuerst an den Board-Lead (Triage-Fenster in Minuten), erst nach
-Ablauf an den Operator. 0 = altes Verhalten (direkt Operator-Approval).
+Blockers go to the board lead first (triage window in minutes), and only to the
+operator once it expires. 0 = old behaviour (operator approval right away).
 
 Revision ID: 0135
 Revises: 0134

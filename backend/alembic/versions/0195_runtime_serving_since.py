@@ -1,16 +1,16 @@
-"""Laufzeit-Anzeige der Bühne — ``runtimes.serving_since`` (W3, 06.09.2026).
+"""Uptime display on the stage — ``runtimes.serving_since`` (W3, 06.09.2026).
 
-Die Runtimes-Karte zeigt heute nur den Zustand (erreichbar/nicht erreichbar),
-kein "seit wann". Diese Spalte trägt den Zeitpunkt, seit dem der Wächter die
-Zeile ununterbrochen erreichbar sieht — gesetzt/gelöscht in
-``runtime_watcher._probe_one`` (Übergänge nicht erreichbar/unbekannt ↔
-erreichbar) und explizit neu gesetzt beim bestätigten Rezept-Start der
-Slot-Zeile (``services.slot_runtimes.write_slot_state``).
+Today the runtimes card only shows the state (reachable/not reachable), no
+"since when". This column carries the time since which the watcher has seen
+the row reachable without interruption — set/cleared in
+``runtime_watcher._probe_one`` (transitions not reachable/unknown ↔
+reachable) and explicitly reset on a confirmed recipe start of the slot row
+(``services.slot_runtimes.write_slot_state``).
 
-EINE Spalte, additiv, nullable, kein Server-Default nötig — jede bestehende
-Zeile bleibt ohne Anpassung gültig (``serving_since IS NULL`` = "der Wächter
-hat noch keine erfolgreiche Probe seit dieser Migration gesehen", derselbe
-harmlose Startzustand wie eine frisch angelegte Zeile).
+ONE column, additive, nullable, no server default needed — every existing
+row stays valid without changes (``serving_since IS NULL`` = "the watcher has
+not seen a successful probe since this migration", the same harmless start
+state as a freshly created row).
 
 Revision ID: 0195_runtime_serving_since
 Revises: 0194_runtime_is_slot

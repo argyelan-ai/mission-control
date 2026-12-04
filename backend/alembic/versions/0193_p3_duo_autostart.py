@@ -1,33 +1,33 @@
-"""Rezept-Umschalter P3 — Zweibox-Start und Autostart je Box (Entwurf 04.09.2026).
+"""Recipe switcher P3 — two-box start and autostart per box (draft 04.09.2026).
 
-Beschluss (Betreiber, 04.09.2026): Ein Zweibox-Rezept soll per Klick starten,
-mit wählbarer Worker-Box. MC spricht dabei weiter NUR mit dem Head (ADR-077) —
-das Rezept holt seinen Worker selbst dazu, gesteuert über seine eigene `.env`.
-Damit MC diese `.env` schreiben kann, muss am Katalog stehen, WO sie liegt und
-WELCHE Schlüssel welche Adresse bekommen. Und damit ein Ausfall nicht mehr
-blind wiederbelebt wird, bekommt jede Box einen eigenen Autostart-Schalter.
+Decision (operator, 04.09.2026): a two-box recipe should start with one click,
+with a selectable worker box. MC keeps talking ONLY to the head (ADR-077) —
+the recipe brings in its worker itself, controlled by its own `.env`.
+So that MC can write this `.env`, the catalog must say WHERE it lives and
+WHICH keys get which address. And so that a failure is no longer revived
+blindly, every box gets its own autostart switch.
 
-Sechs Spalten, alle additiv; jede bestehende Zeile bleibt ohne Anpassung gültig:
+Six columns, all additive; every existing row stays valid without changes:
 
-- `local_recipes.env_file` TEXT — Pfad der Rezept-`.env` auf dem Head
-  (z.B. `~/code/mein-rezept/.env`). NULL = das Rezept hat keine, dann kann MC
-  für dieses Rezept keinen Zweibox-Start schreiben und sagt das.
-- `local_recipes.env_map` JSON — flache Zuordnung `{"ENV_KEY": "{platzhalter}"}`.
-  Bekannte Platzhalter: `{head_ip}` `{worker_ip}` (ssh_host),
-  `{head_fabric_ip}` `{worker_fabric_ip}` (hosts.fabric_ip, Fallback ssh_host),
-  `{head_ssh}` `{worker_ssh}` (user@ssh_host). Kein Gerätename im Katalog —
-  welche Box gemeint ist, entscheidet erst der Start.
-- `hosts.autostart_enabled` BOOL NOT NULL DEFAULT false — der Schalter je Box.
-  AUS heisst: MC startet auf dieser Box von sich aus GAR NICHTS (ersetzt den
-  `runtimes.enabled=false`-Trick, mit dem Handtests bisher vor der
-  15-Minuten-Wiederbelebung geschützt werden mussten).
-- `hosts.autostart_recipe_slug` TEXT — das zuletzt über den Umschalter
-  gestartete Rezept (Head-Sicht). Nur DIESES Rezept wird wiederbelebt.
+- `local_recipes.env_file` TEXT — path of the recipe `.env` on the head
+  (e.g. `~/code/my-recipe/.env`). NULL = the recipe has none; then MC cannot
+  write a two-box start for this recipe and says so.
+- `local_recipes.env_map` JSON — flat mapping `{"ENV_KEY": "{placeholder}"}`.
+  Known placeholders: `{head_ip}` `{worker_ip}` (ssh_host),
+  `{head_fabric_ip}` `{worker_fabric_ip}` (hosts.fabric_ip, fallback ssh_host),
+  `{head_ssh}` `{worker_ssh}` (user@ssh_host). No device name in the catalog —
+  which box is meant is only decided at start.
+- `hosts.autostart_enabled` BOOL NOT NULL DEFAULT false — the switch per box.
+  OFF means: MC starts NOTHING AT ALL on this box on its own (replaces the
+  `runtimes.enabled=false` trick that hand tests used to need for protection
+  against the 15-minute revival).
+- `hosts.autostart_recipe_slug` TEXT — the recipe last started through the
+  switcher (head view). Only THIS recipe is revived.
 - `hosts.autostart_last_attempt_at` TIMESTAMPTZ / `hosts.autostart_last_result`
-  TEXT — was beim letzten Versuch passiert ist, als ein Satz für die Kachel.
+  TEXT — what happened on the last attempt, as one sentence for the tile.
 
-KEINE Datenzeilen (Regel 7 ADR-077): welche Rezepte und Boxen ein Betreiber
-hat, lebt in seiner Datenbank, nicht im Repo.
+NO data rows (rule 7 ADR-077): which recipes and boxes an operator has lives
+in their database, not in the repo.
 
 Revision ID: 0193_p3_duo_autostart
 Revises: 0192_host_role_recipe_exclusive

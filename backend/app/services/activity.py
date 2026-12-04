@@ -69,11 +69,11 @@ async def emit_event(
     if event_type.startswith("approval."):
         await broadcast(RedisKeys.approvals_events(), event_type, event_data)
 
-    # Discord: eine Tuer statt zwei paralleler Sends. discord_notify entscheidet
-    # ueber Wiederholungssperre und Sofort-vs-Sammelmeldung — hier steht bewusst
-    # keine Filterlogik mehr, sonst driftet sie wieder auseinander.
-    # Das Event oben ist zu diesem Zeitpunkt bereits geschrieben: die Historie
-    # in der UI bleibt vollstaendig, auch wenn Discord schweigt.
+    # Discord: one door instead of two parallel sends. discord_notify decides
+    # on the repeat lock and immediate vs. collected message — deliberately no
+    # filter logic here anymore, otherwise it drifts apart again.
+    # The event above is already written at this point: the history in the
+    # UI stays complete even when Discord is silent.
     # task.stuck receiver (2026-09-18 incident, hole 3): the escalation was a
     # log entry — UI badge mapping + agent pull endpoint only. Route it through
     # the one channel proven to reach a human that night: a lead-visible

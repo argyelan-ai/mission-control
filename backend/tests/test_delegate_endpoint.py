@@ -272,7 +272,7 @@ async def test_delegate_rejects_cross_board_target(client, fake_redis):
         headers={"Authorization": f"Bearer {data['boss_token']}"},
     )
     assert resp.status_code == 422
-    assert "Board" in resp.json()["detail"]
+    assert "board" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -775,7 +775,7 @@ async def test_lead_without_active_task_and_without_parent_refuses_before_create
 
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert "keine stillschweigende Waisenkarte" in detail
+    assert "no silent orphan card" in detail
     assert "--parent" in detail, (
         "Die Ablehnung muss den Ausweg nennen, sonst steht der Lead wieder "
         "ohne Weg da (live incident 2026-08-06)"

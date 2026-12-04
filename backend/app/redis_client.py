@@ -116,20 +116,20 @@ class RedisKeys:
 
     @staticmethod
     def host_metrics_history(host_id: str) -> str:
-        """1h-Ring der GPU/RAM-Telemetrie je Host (Bühne v2, PR 3, §6/§7).
-        Liste, JSON-Punkte {t,gpu,ram_used,ram_total,temp,fan}, LTRIM auf
-        HISTORY_MAX_POINTS (services/host_metrics_history.py) — gefüllt vom
-        bestehenden 5s-Poll auf GET /hosts/{id}/metrics (kein zweiter
-        SSH-Weg), gedeckelt auf höchstens 1 Punkt je HISTORY_DEDUPE_SECONDS."""
+        """1 h ring of the GPU/RAM telemetry per host (stage v2, PR 3, §6/§7).
+        List of JSON points {t,gpu,ram_used,ram_total,temp,fan}, LTRIM to
+        HISTORY_MAX_POINTS (services/host_metrics_history.py) — filled by the
+        existing 5 s poll on GET /hosts/{id}/metrics (no second SSH path),
+        capped at most 1 point per HISTORY_DEDUPE_SECONDS."""
         return f"mc:host:{host_id}:metrics:history"
 
     @staticmethod
     def host_metrics_history_dedupe_marker(host_id: str) -> str:
-        """Atomarer Dedupe-Marker fürs Ring-Schreiben (Review-Fund rev-437):
-        ``SET ... NX EX HISTORY_DEDUPE_SECONDS`` — nur wer den Marker setzen
-        kann, schreibt den Punkt. Ersetzt das racende "letzten Zeitstempel
-        lesen, dann schreiben" (zwei gleichzeitige Requests konnten beide
-        den Read vor dem jeweils anderen Write sehen und dedupe umgehen)."""
+        """Atomic dedupe marker for ring writes (review finding rev-437):
+        ``SET ... NX EX HISTORY_DEDUPE_SECONDS`` — only whoever can set the
+        marker writes the point. Replaces the racy "read the last timestamp,
+        then write" (two concurrent requests could both see the read before
+        the other's write and bypass the dedupe)."""
         return f"mc:host:{host_id}:metrics:history:last"
 
     @staticmethod
@@ -177,9 +177,9 @@ class RedisKeys:
 
     @staticmethod
     def group_events(group_id: str) -> str:
-        """Per-Gruppe Pub/Sub-Kanal (Gruppenchat V1) — SSE-Events wie
-        group.message_posted / group.member_changed; die Runden-Engine (PR B)
-        publiziert hier round_started/round_completed/doc_updated."""
+        """Per-group pub/sub channel (group chat V1) — SSE events such as
+        group.message_posted / group.member_changed; the round engine (PR B)
+        publishes round_started/round_completed/doc_updated here."""
         return f"mc:events:group:{group_id}"
 
     @staticmethod
@@ -206,28 +206,28 @@ class RedisKeys:
     def model_catalog(
         harness: str, cli_version: str, slug: str, model: str | None = None
     ) -> str:
-        """Der eine Erkennungslauf des /model-Pickers, JSON-kodiert:
+        """The one discovery run of the /model picker, JSON-encoded:
         ``{"models": [{"command","label"}, ...], "effort": {...}}``
         (harness_catalog.discover_harness_capabilities) — keyed by
-        (harness, cli_version, slug, model). cli_version im Schluessel:
-        ein CLI-Upgrade invalidiert automatisch. slug im Schluessel
-        (19.08.2026): der Picker ist PRO AGENT verschieden — Claude Code
-        listet lokal erkannte OpenAI-kompatible Modelle des jeweiligen
-        Containers ("Detected from Local OpenAI-compatible"). Der alte
-        flottenweite Schluessel liess FreeCodes echtes Qwen bei JEDEM
-        Claude-Agenten im Dropdown auftauchen (Operator-Befund).
+        (harness, cli_version, slug, model). cli_version in the key:
+        a CLI upgrade invalidates automatically. slug in the key
+        (19.08.2026): the picker differs PER AGENT — Claude Code lists
+        the locally detected OpenAI-compatible models of the respective
+        container ("Detected from Local OpenAI-compatible"). The old
+        fleet-wide key made another agent's real Qwen show up in the dropdown
+        of EVERY Claude agent (operator finding).
 
-        model im Schluessel (20.08.2026): die Effort-Aussage im Eintrag
-        haengt am MODELL, nicht am Harness — ein Modellwechsel invalidierte
-        vorher NICHTS und der Chip log bis zu 24h lang (Regler weg, obwohl
-        das neue Modell Stufen kennt, oder Regler da, obwohl das neue Modell
-        sie ignoriert). Der Modellname statt eines Loeschbefehls beim
-        Wechsel, weil das Modell auch AM Chat VORBEI umgestellt werden kann
-        (Operator tippt /model im Terminal) — ein Schluessel deckt beide
-        Wege, ein Invalidierungs-Aufruf nur einen.
+        model in the key (20.08.2026): the effort statement in the entry
+        depends on the MODEL, not the harness — a model switch used to
+        invalidate NOTHING and the chip lied for up to 24 h (control gone
+        although the new model knows levels, or control there although the
+        new model ignores them). The model name instead of a delete call on
+        switch, because the model can also be changed PAST the chat
+        (operator types /model in the terminal) — a key covers both paths,
+        an invalidation call only one.
 
-        ``model=`` als eigenes Segment-Praefix, damit kein Modellname je den
-        Sperr-Schluessel (…:discovery-lock) treffen kann.
+        ``model=`` as its own segment prefix, so no model name can ever hit
+        the lock key (…:discovery-lock).
         TTL is set by the writer (24h — see harness_catalog)."""
         return f"mc:catalog:models:{harness}:{cli_version}:{slug}:model={model or '-'}"
 
@@ -237,19 +237,18 @@ class RedisKeys:
     ) -> str:
         """SET NX EX lock so concurrent cache-miss requests for the same
         (harness, cli_version, slug, model) don't each spin up their own
-        throwaway discovery window at once. Wird NICHT freigegeben — die TTL
-        ist zugleich die Abkuehlzeit nach einer gescheiterten Erkennung, damit
-        ein dauerhaft kaputter Container nicht bei jedem Poll ein neues
-        Fenster bekommt.
+        throwaway discovery window at once. NOT released — the TTL is also
+        the cool-down after a failed discovery, so a permanently broken
+        container does not get a new window on every poll.
 
-        Das Modell gehoert genau deswegen mit hinein: sonst bliebe nach einem
-        Modellwechsel bis zu einer Minute lang die Abkuehlzeit des ALTEN
-        Modells stehen, die Effort-Frage waere so lange "unermittelt" — und
-        unermittelt heisst schaltbar. Genau in diesem Fenster koennte der
-        Regler wieder eine Stufe schreiben, die das neue Modell ignoriert.
-        Der Preis ist theoretisch: zwei Anfragen, die einen Modellwechsel
-        ueberlappen, koennten zwei Wegwerf-Fenster oeffnen — zwei Fenster
-        sind Verschwendung, eine luegende Anzeige ist ein Fehler."""
+        That is exactly why the model belongs in it: otherwise, after a
+        model switch, the OLD model's cool-down would stay for up to a
+        minute, and the effort question would be "undetermined" that long —
+        and undetermined means switchable. Exactly in that window the
+        control could write a level again that the new model ignores.
+        The price is theoretical: two requests overlapping a model switch
+        could open two throwaway windows — two windows are waste, a lying
+        display is a bug."""
         return (
             f"mc:catalog:models:{harness}:{cli_version}:{slug}:"
             f"model={model or '-'}:discovery-lock"
@@ -334,11 +333,11 @@ class RedisKeys:
 
     @staticmethod
     def disk_watchdog_notified(percent: int) -> str:
-        """Dedup-Marke fuer die Plattenplatz-Warnung des Watchdogs.
+        """Dedup mark for the watchdog's disk space warning.
 
-        Ein Schluessel PRO Schwellenwert-Stufe (nicht pro Prozentpunkt): sonst
-        wandert der Schluessel bei jeder 0,1-%-Schwankung und die Warnung
-        wiederholt sich im Minutentakt. Die TTL setzt der Aufrufer.
+        One key PER threshold step (not per percentage point): otherwise the
+        key moves with every 0.1 % wobble and the warning repeats every
+        minute. The caller sets the TTL.
         """
         return f"mc:watchdog:disk_notified:{percent}"
 
@@ -668,11 +667,11 @@ class RedisKeys:
         """
         return f"mc:runtime-ctx-drift:{slug}"
 
-    # Drosselung für das Sicherheitsnetz „gebundener Agent trägt noch den
-    # alten Modellnamen" (ADR-078, Nachlese 06.09.2026). Ohne sie flaggte der
-    # Wächter die ganze Flotte in JEDER Runde neu, solange ein Sync nicht
-    # durchkommt. Die TTL ist bewusst kurz genug, dass ein einmal verlorener
-    # Sync von allein wiederkommt.
+    # Throttle for the safety net "bound agent still carries the old model
+    # name" (ADR-078, follow-up 06.09.2026). Without it the watcher flagged
+    # the whole fleet again in EVERY round as long as a sync did not get
+    # through. The TTL is deliberately short enough that a sync lost once
+    # comes back by itself.
     @staticmethod
     def runtime_agent_model_guard(slug: str) -> str:
         return f"mc:runtime-agent-model:{slug}"
@@ -813,13 +812,13 @@ class RedisKeys:
 
     @staticmethod
     def agent_model_sync_giveup(agent_id: str) -> str:
-        """Sperrfrist nach einem aufgegebenen Modell-Sync (Live-Befund 06.09.).
+        """Lock-out period after an abandoned model sync (live finding 06.09.).
 
-        Der Zaehler oben bricht nach MAX_SYNC_ATTEMPTS ab UND raeumt die Fahne
-        weg — der Waechter flaggt den Agenten in der naechsten Runde aber sofort
-        wieder, und jede Runde kostete einen weiteren Container-Neustart
-        ("failed (8/3)"). Dieser Schluessel haelt den Agenten in Ruhe, bis er
-        ablaeuft oder ein erzwungener Sync ihn loescht.
+        The counter above stops after MAX_SYNC_ATTEMPTS AND clears the flag —
+        but the watcher flags the agent again right in the next round, and
+        every round cost another container restart ("failed (8/3)"). This
+        key leaves the agent alone until it expires or a forced sync
+        deletes it.
         """
         return f"mc:agent:{agent_id}:model-sync-giveup"
 

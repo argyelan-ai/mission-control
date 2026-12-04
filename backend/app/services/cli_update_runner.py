@@ -280,10 +280,10 @@ async def _run_update(
         manifest_bumped = True
         await _write_progress(redis, "manifest", tool, from_version, to_version)
 
-        # ── Host-Tool-Pfad (z.B. grok): brew upgrade statt Image-Build ──
-        # Kein Docker-Image, kein Recreate — die Bridge führt
-        # `brew upgrade --cask <cask>` auf dem Mac aus; laufende TUI-Sessions
-        # behalten das alte Binary bis zum nächsten Session-Respawn.
+        # ── Host tool path (e.g. grok): brew upgrade instead of an image build ──
+        # No Docker image, no recreate — the bridge runs
+        # `brew upgrade --cask <cask>` on the Mac; running TUI sessions
+        # keep the old binary until the next session respawn.
         if TOOLS[tool].get("host"):
             await _write_progress(redis, "build", tool, from_version, to_version)
             resp = await _bridge_post(
@@ -296,7 +296,7 @@ async def _run_update(
                     f"Bridge lehnte das Host-Update ab: {_error_detail(resp)}"
                 )
             await _poll_host_update(redis, tool, from_version, to_version, token=token)
-            rollback_enabled = False  # brew hat das Binary bereits getauscht
+            rollback_enabled = False  # brew has already swapped the binary
             await _write_progress(redis, "done", tool, from_version, to_version)
             await emit_event(
                 session,

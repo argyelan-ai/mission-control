@@ -93,12 +93,12 @@ class Runtime(SQLModel, table=True):
     supports_tools: bool = Field(default=False, sa_column=Column(Boolean, server_default=text("false"), nullable=False))
     supports_reasoning: bool = Field(default=False, sa_column=Column(Boolean, server_default=text("false"), nullable=False))
     supports_streaming: bool = Field(default=True, sa_column=Column(Boolean, server_default=text("true"), nullable=False))
-    # Vision-Fähigkeit (W3, 06.09.2026): kann der servierte Motor Bilder lesen?
-    # Getragen an omp via OMP_MODEL_INPUT (build_runtime_env → render-omp-
+    # Vision capability (W3, 06.09.2026): can the served engine read images?
+    # Carried to omp via OMP_MODEL_INPUT (build_runtime_env → render-omp-
     # config.sh → models.yml ``input:``/``modelRoles.vision``/
-    # ``images.blockImages``, live geprüft am omp-Binary — siehe Migration
-    # 0196). Default false: eine unbekannte/neue Runtime blockt Bilder
-    # explizit statt sie ungefragt an einen externen Anbieter zu schicken.
+    # ``images.blockImages``, checked live against the omp binary — see
+    # migration 0196). Default false: an unknown/new runtime blocks images
+    # explicitly instead of sending them unasked to an external provider.
     supports_vision: bool = Field(default=False, sa_column=Column(Boolean, server_default=text("false"), nullable=False))
 
     preferred_context_len: int | None = None
@@ -143,32 +143,32 @@ class Runtime(SQLModel, table=True):
         sa_column=Column(Boolean, server_default=text("false"), nullable=False),
     )
 
-    # ── Slot-Runtime (ADR-078, 05.09.2026) ───────────────────────────────────
-    # "Diese Zeile ist nicht ein Modell, sondern der PLATZ, den die Box gerade
-    # serviert." Auf einer Head-Box hören alle Rezepte auf derselben URL; ein
-    # Agent, der an der Zeile eines bestimmten Rezepts hängt, fragt nach dem
-    # nächsten Rezeptwechsel einen Modellnamen an, den niemand mehr serviert.
-    # Agenten hängen darum an der Slot-Zeile der Box, und der Drift-Wächter
-    # schreibt hier ein, was die Box tatsächlich serviert (Modell + Fenster).
+    # ── Slot runtime (ADR-078, 05.09.2026) ───────────────────────────────────
+    # "This row is not a model but the SLOT the box is currently serving."
+    # On a head box all recipes listen on the same URL; an agent bound to the
+    # row of one specific recipe asks, after the next recipe switch, for a
+    # model name nobody serves any more. So agents are bound to the box's slot
+    # row, and the drift watcher writes here what the box actually serves
+    # (model + window).
     #
-    # Das Kennzeichen ist ABSICHTLICH explizit und nicht aus "kein Anker + kein
-    # launch_command" abgeleitet: recipe_matches_runtime erkennt eine Instanz
-    # auch am gleichen model_identifier — und genau den trägt die Slot-Zeile per
-    # Definition. Eine Konvention hätte das laufende Rezept unstartbar gemacht.
+    # The marker is DELIBERATELY explicit and not derived from "no anchor + no
+    # launch_command": recipe_matches_runtime also recognises an instance by
+    # the same model_identifier — and the slot row carries exactly that by
+    # definition. A convention would have made the running recipe unstartable.
     #
-    # Eine Slot-Zeile ist per Vertrag: runtime_type "openai_compatible", KEIN
-    # container_name/process_name/launch_command, exclusive_memory=false — und
-    # sie BEHÄLT ihre host_id (die Head-Box). Die host_id ist kein Zufall: sie
-    # ist es, die routers/internal.py die langen omp-Zeitgeber (Idle 30 min,
-    # Deadline 2 h) rendern lässt.
+    # By contract a slot row is: runtime_type "openai_compatible", NO
+    # container_name/process_name/launch_command, exclusive_memory=false — and
+    # it KEEPS its host_id (the head box). The host_id is no accident: it is
+    # what makes routers/internal.py render the long omp timers (idle 30 min,
+    # deadline 2 h).
     #
-    # Wo dieses Feld ausschliesst (alle Stellen hängen an is_slot, nie am Typ):
-    #   recipe_switcher.recipe_matches_runtime  → nie Instanz eines Rezepts
-    #   recipe_switcher._load_fleet             → nie Belegung einer Box
-    #   runtime_manager._ensure_exclusive_host  → nie Verdrängungsopfer
+    # Where this field excludes (every place hangs off is_slot, never the type):
+    #   recipe_switcher.recipe_matches_runtime  → never an instance of a recipe
+    #   recipe_switcher._load_fleet             → never an occupancy of a box
+    #   runtime_manager._ensure_exclusive_host  → never an eviction victim
     #   runtime_watcher._autostart_target /
-    #     _maybe_auto_recover                   → nie automatisch gestartet
-    #   runtime_watcher._served_answer_is_own   → folgt IMMER der Engine
+    #     _maybe_auto_recover                   → never started automatically
+    #   runtime_watcher._served_answer_is_own   → ALWAYS follows the engine
     is_slot: bool = Field(
         default=False,
         sa_column=Column(Boolean, server_default=text("false"), nullable=False),
@@ -219,36 +219,35 @@ class Runtime(SQLModel, table=True):
         ),
     )
 
-    # Laufzeit-Anzeige der Bühne (W3, 06.09.2026): seit wann der Wächter
-    # DIESE Zeile ununterbrochen erreichbar sieht. Gesetzt bei der ersten
-    # erfolgreichen Probe nach einem Ausfall/Start (nur wenn leer —
-    # runtime_watcher._probe_one), auf NULL bei derselben Schwelle, die auch
-    # ``runtime.unreachable`` auslöst (UNREACHABLE_EVENT_THRESHOLD), und
-    # explizit auf jetzt beim bestätigten Rezept-Start der Slot-Zeile
-    # (services.slot_runtimes.write_slot_state) — die läuft während eines
-    # Wechsels in der Schalt-Gnadenfrist (``runtime_grace``) weiter und würde
-    # sonst die Uptime des VORHERIGEN Modells zeigen. Ein bereits laufendes
-    # Modell beim MC-Neustart: die erste Probe setzt den Wert nur, wenn er
-    # leer ist — der Wert bedeutet also "seit MC es sieht", nicht zwingend
-    # "seit dem echten Start der Engine".
+    # Uptime display on the stage (W3, 06.09.2026): since when the watcher
+    # has seen THIS row reachable without interruption. Set on the first
+    # successful probe after an outage/start (only when empty —
+    # runtime_watcher._probe_one), set to NULL at the same threshold that
+    # also fires ``runtime.unreachable`` (UNREACHABLE_EVENT_THRESHOLD), and
+    # explicitly set to now on a confirmed recipe start of the slot row
+    # (services.slot_runtimes.write_slot_state) — during a switch that row
+    # keeps running inside the switch grace period (``runtime_grace``) and
+    # would otherwise show the uptime of the PREVIOUS model. A model already
+    # running when MC restarts: the first probe only sets the value when it
+    # is empty — so the value means "since MC sees it", not necessarily
+    # "since the engine really started".
     #
-    # Slot-Zeile: wird beim bestätigten Rezept-Start gesetzt, d.h. bei
-    # Kaltstarts bis zu Minuten zu früh — bewusst, damit nie ein alter Wert
-    # stehen bleibt.
+    # Slot row: set on the confirmed recipe start, i.e. on cold starts up to
+    # minutes too early — on purpose, so that a stale value never remains.
     #
-    # Restart (Review-Fund #443): ``POST /{id}/restart`` steckt dieselbe
-    # Schalt-Gnadenfrist wie ein Start — die unterdrückt die Fehlerzählung,
-    # die den Wert sonst löscht. ``routers/runtimes.restart_runtime`` setzt
-    # ihn darum von Hand auf NULL, auf der Zeile selbst UND ihrer Slot-Zeile
-    # (``slot_runtimes.reset_serving_since_for_restart``), sobald der
-    # Neustart ausgelöst ist; der Wächter setzt beim ersten erfolgreichen
-    # Probe danach neu.
+    # Restart (review finding #443): ``POST /{id}/restart`` sets the same
+    # switch grace period as a start — it suppresses the failure count that
+    # would otherwise clear the value. ``routers/runtimes.restart_runtime``
+    # therefore sets it to NULL by hand, on the row itself AND its slot row
+    # (``slot_runtimes.reset_serving_since_for_restart``), as soon as the
+    # restart is triggered; the watcher sets it again on the first successful
+    # probe after that.
     serving_since: datetime | None = Field(
         default=None,
         sa_column=Column(DateTime(timezone=True), nullable=True),
     )
 
-    # Verbund-UI Phase 1b (30.08.2026): declarative SOLL-topology for a
+    # Cluster UI phase 1b (30.08.2026): declarative TARGET topology for a
     # multi-node runtime — e.g. {"nodes": 2, "tp_total": 2, "roles":
     # ["head", "worker"]}. NULL for every solo runtime (the overwhelming
     # majority) and for every runtime today, since nothing writes this yet —

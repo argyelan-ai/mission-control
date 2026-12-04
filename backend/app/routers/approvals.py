@@ -156,7 +156,7 @@ async def _post_install_callback(
     task = await session.get(Task, task_uuid)
     if task is None:
         logger.info(
-            "Install-Callback: requester_task %s nicht mehr vorhanden (evtl. geloescht)",
+            "Install callback: requester_task %s no longer exists (possibly deleted)",
             requester_task_id_str,
         )
         return
@@ -559,12 +559,12 @@ async def resolve_approval(
                 agent_id=approval.agent_id,
             )
 
-    # ── Loop-Gate (ADR-051): geteilter Pfad mit Telegram-Quick-Resolve ──
+    # ── Loop gate (ADR-051): path shared with the Telegram quick-resolve ──
     if approval.action_type == "loop_gate":
         from app.services.loop_runner import apply_loop_gate_decision
         await apply_loop_gate_decision(session, approval, payload.status)
 
-    # ── Group-Gate (ADR-075): Zwilling des loop_gate-Pfads ──
+    # ── Group gate (ADR-075): twin of the loop_gate path ──
     if approval.action_type == "group_gate":
         from app.services.group_runner import apply_group_gate_decision
         await apply_group_gate_decision(session, approval, payload.status)
@@ -1033,14 +1033,14 @@ async def quick_resolve_confirm(
                 )
                 await session.commit()
 
-    # Loop-Gate (ADR-051): geteilter Pfad mit resolve_approval — ohne diesen
-    # Aufruf wäre ein Telegram-Approve fürs Loop-Gate wirkungslos.
+    # Loop gate (ADR-051): path shared with resolve_approval — without this
+    # call a Telegram approve for the loop gate would have no effect.
     if approval.action_type == "loop_gate":
         from app.services.loop_runner import apply_loop_gate_decision
         await apply_loop_gate_decision(session, approval, status)
 
-    # Group-Gate (ADR-075): Zwilling des loop_gate-Pfads — gilt auch für
-    # Telegram-Quick-Resolve.
+    # Group gate (ADR-075): twin of the loop_gate path — applies to the
+    # Telegram quick-resolve too.
     if approval.action_type == "group_gate":
         from app.services.group_runner import apply_group_gate_decision
         await apply_group_gate_decision(session, approval, status)

@@ -247,5 +247,5 @@ async def test_bootstrap_warns_when_omp_agent_has_no_runtime(client, caplog):
     assert resp.status_code == 200, resp.text
     assert "OPENAI_BASE_URL" not in resp.json()
     assert any(
-        "Runtime-Bindung" in rec.getMessage() for rec in caplog.records
+        "runtime binding" in rec.getMessage() for rec in caplog.records
     ), caplog.text

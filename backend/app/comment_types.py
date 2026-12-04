@@ -24,25 +24,25 @@ ALL_COMMENT_TYPES: Final[frozenset[str]] = frozenset({
     "subtask_completed", "phase_approved", "phase_rewrite_request",
     # Install-Approval Callback
     "install_completed", "install_failed",
-    # Lead-first Blocker-Triage (Fix A): Lead eskaliert explizit an Operator
+    # Lead-first blocker triage (Fix A): the lead escalates to the operator explicitly
     "escalate_to_operator",
-    # Reflexions-Triage (2026-09-11): Lead-Urteil ueber eine Reflexion.
-    # Genau dieser comment_type darf noch eine BoardMemory(lesson) anlegen —
-    # siehe agent_comments.py:_handle_reflection_verdict.
+    # Reflection triage (2026-09-11): the lead's verdict on a reflection.
+    # Only this comment_type may still create a BoardMemory(lesson) —
+    # see agent_comments.py:_handle_reflection_verdict.
     "reflection_verdict",
-    # Fertige Karte, die nur noch auf eine menschliche Entscheidung wartet
-    # (2026-09-11): `mc finish --needs-decision "<Frage>"` haengt die Frage als
-    # DIESEN Typ an die Karte, bevor sie geschlossen wird. Bewusst KEIN neuer
-    # Status — die Karte schliesst, die Frage bleibt an ihr auffindbar.
-    # Absichtlich NICHT in DELIVERABLE_SYSTEM_TYPES: die Karte ist fertig,
-    # niemand soll von ihr geweckt werden. Der Weg zum Operator laeuft ueber
-    # die offene Thread-Frage (POST /agent/tasks/current/ask, #496).
+    # A finished card that only waits for a human decision
+    # (2026-09-11): `mc finish --needs-decision "<question>"` attaches the
+    # question as THIS type to the card before it closes. Deliberately NOT a
+    # new status — the card closes, the question stays findable on it.
+    # Deliberately NOT in DELIVERABLE_SYSTEM_TYPES: the card is done, nobody
+    # should be woken by it. The way to the operator is the open thread
+    # question (POST /agent/tasks/current/ask, #496).
     "needs_decision",
-    # Repo-Bindungs-Waechter (2026-09-16): eine Delegation, die konkrete
-    # Datei-Fundstellen nennt, aber bewusst ohne Repo-Bindung laeuft, wird
-    # mit DIESEM Typ am Subtask dokumentiert. Die Ausnahme bleibt damit
-    # auffindbar statt spurlos zu verschwinden — ohne den Kommentar waere
-    # --no-repo-reason ein stiller Bypass.
+    # Repo binding guard (2026-09-16): a delegation that names concrete
+    # file locations but deliberately runs without a repo binding is
+    # documented on the subtask with THIS type. The exception stays
+    # findable instead of vanishing without a trace — without the comment,
+    # --no-repo-reason would be a silent bypass.
     "repo_binding_waiver",
 })
 

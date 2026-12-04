@@ -259,7 +259,7 @@ async def logout(
     current_user: User = Depends(require_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """Logout — invalidiert alle bestehenden JWTs via token_version increment."""
+    """Logout — invalidates all existing JWTs via a token_version increment."""
     current_user.token_version += 1
     session.add(current_user)
     await session.commit()

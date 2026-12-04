@@ -1,12 +1,12 @@
-"""Gruppen-API (Gruppenchat V1, PR A) — CRUD, Mitglieder, Nachrichten, Dokument.
+"""Groups API (group chat V1, PR A) — CRUD, members, messages, document.
 
-Eine Gruppe = Thread(kind="group") + agent_groups-Zeile + group_members
-(models/group.py). Schreiblogik liegt im group_service — dieser Router
-übersetzt nur HTTP ↔ Service und hält das Fehler-Vokabular:
-422 = ungültige Eingabe · 409 = Mitglied nicht gruppenfähig (comm_v2 fehlt,
-Spiegel von input_not_supported im Sessions-Chat) · 404 = gibt es nicht.
+A group = Thread(kind="group") + agent_groups row + group_members
+(models/group.py). Write logic lives in group_service — this router
+only translates HTTP ↔ service and owns the error vocabulary:
+422 = invalid input · 409 = member not group-capable (comm_v2 missing,
+mirror of input_not_supported in the sessions chat) · 404 = does not exist.
 
-Runden-Steuerung (start/pause/stop) kommt mit der Engine in PR B.
+Round control (start/pause/stop) comes with the engine in PR B.
 """
 
 import os
@@ -59,9 +59,9 @@ class GroupCreate(BaseModel):
 class GroupUpdate(BaseModel):
     name: str | None = None
     goal: str | None = None
-    # Der Lead muss wechselbar sein: fällt er aus (hängendes CLI, archiviert),
-    # steckt die Gruppe sonst fest — er ist nicht entfernbar, und nur er darf
-    # urteilen und das Ergebnis-Dokument schreiben. Live-Befund 21.08.2026.
+    # The lead must be switchable: if it fails (hanging CLI, archived),
+    # the group is otherwise stuck — it cannot be removed, and only it may
+    # judge and write the result document. Live finding 21.08.2026.
     lead_agent_id: uuid.UUID | None = None
     max_rounds: int | None = None
     max_duration_minutes: int | None = None
@@ -150,14 +150,14 @@ async def _get_group_or_404(session: AsyncSession, group_id: uuid.UUID) -> Agent
     return group
 
 
-# WICHTIG: statische Segmente VOR parametrisierten Routen (Router Ordering
-# Note in CLAUDE.local.md) — sonst wird "eligible-members" als UUID geparst.
+# IMPORTANT: static segments BEFORE parametrised routes (router ordering
+# note in CLAUDE.local.md) — otherwise "eligible-members" is parsed as a UUID.
 
-# `mc msg --attach` und der Composer hängen Anhänge als eigene Zeile
-# `[Anhang: <pfad>]` an (siehe frontend chat/attachments.ts). Die Sidebar-
-# Vorschau ist EINE Zeile — nach dem Kollabieren der Umbrüche könnte das
-# Frontend die Zeile nicht mehr erkennen, darum wird sie hier herausgenommen:
-# Text bleibt, ein reines Bild nennt nur den Dateinamen, nie den Ablagepfad.
+# `mc msg --attach` and the composer append attachments as a line of their own
+# `[Anhang: <pfad>]` (see frontend chat/attachments.ts). The sidebar
+# preview is ONE line — after collapsing the line breaks the
+# frontend could no longer recognise the line, so it is taken out here:
+# text stays, a pure image only names the file name, never the storage path.
 _ATTACHMENT_LINE = re.compile(r"^\[Anhang:\s*(.+?)\]$")
 
 
@@ -179,8 +179,8 @@ async def eligible_members(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Gruppenfähige Agenten: comm_v2 UND nicht archiviert. Die Fähigkeit
-    entscheidet das Backend — die UI re-implementiert die Regel nicht."""
+    """Group-capable agents: comm_v2 AND not archived. The backend decides the
+    capability — the UI does not re-implement the rule."""
     agents = (
         await session.exec(
             select(Agent)
@@ -200,8 +200,8 @@ async def list_groups(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    # Archivierte Gruppen sind nicht geloescht, nur weggeraeumt — die Liste
-    # zeigt sie auf Wunsch wieder (Operator-Wunsch 22.08.2026).
+    # Archived groups are not deleted, only put away — the list
+    # shows them again on request (operator request 22.08.2026).
     query = select(AgentGroup).order_by(AgentGroup.created_at.desc())  # type: ignore[union-attr]
     if not include_archived:
         query = query.where(AgentGroup.archived_at.is_(None))  # type: ignore[union-attr]
@@ -209,9 +209,9 @@ async def list_groups(
     out = []
     for group in groups:
         members = await _members_with_agents(session, group)
-        # Vorschau der letzten Nachricht + Avatare: die Sidebar-Zeile zeigt
-        # beides (Hermes-Vorbild), soll dafür aber nicht pro Gruppe einen
-        # zweiten Request brauchen.
+        # Preview of the last message + avatars: the sidebar row shows
+        # both (Hermes model), but should not need a second request
+        # per group for that.
         last = (
             await session.exec(
                 select(Message)
@@ -250,9 +250,9 @@ async def list_groups(
                 "rounds_completed": group.rounds_completed,
                 "current_round_no": group.current_round_no,
                 "max_rounds": group.max_rounds,
-                # Bei include_archived=true stehen aktive und archivierte
-                # Zeilen in EINER Liste — ohne dieses Feld könnte die
-                # Archiv-Sektion im Frontend sie nicht auseinanderhalten.
+                # With include_archived=true active and archived
+                # rows are in ONE list — without this field the
+                # archive section in the frontend could not tell them apart.
                 "archived_at": group.archived_at.isoformat() if group.archived_at else None,
                 "created_at": group.created_at.isoformat() if group.created_at else None,
             }
@@ -317,8 +317,8 @@ async def update_group(
             raise HTTPException(
                 status_code=422, detail="Der neue Lead muss Mitglied der Gruppe sein"
             )
-        # Rollen mitziehen: es gibt genau einen Lead, und der alte fällt auf
-        # „member" zurück — sonst trüge die Mitgliederliste zwei Leads.
+        # Move the roles along: there is exactly one lead, and the old one falls back to
+        # "member" — otherwise the member list would carry two leads.
         if group.lead_agent_id is not None:
             old = await session.get(GroupMember, (group.id, group.lead_agent_id))
             if old is not None and old.role == "lead":
@@ -430,28 +430,28 @@ async def group_stream(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """SSE-Strom eines Gruppenraums (Kanal `mc:events:group:{id}`).
+    """SSE stream of a group room (channel `mc:events:group:{id}`).
 
-    Trägt group.message_posted / round_started / turn_started /
+    Carries group.message_posted / round_started / turn_started /
     round_completed / doc_updated / gate_requested / status_changed /
-    member_changed — die Live-Ansicht im Frontend hängt hier dran.
+    member_changed — the live view in the frontend hangs on this.
 
-    Zusätzlich ``group.preview {agent_id, text, ts}``: was ein Mitglied
-    gerade im Terminal tippt, bevor seine Nachricht gepostet ist. Quelle ist
-    derselbe Vorschau-Strom wie im Sessions-Chat (``group_preview``).
+    Additionally ``group.preview {agent_id, text, ts}``: what a member
+    is typing in the terminal right now, before its message is posted. The source is
+    the same preview stream as in the sessions chat (``group_preview``).
     """
     from app.services.group_preview import group_stream_frames
     from app.services.sse import sse_response
 
     group = await _get_group_or_404(session, group_id)
-    # Transkriptpfade JETZT auflösen — die DB-Session lebt nicht so lange
-    # wie der Strom.
+    # Resolve transcript paths NOW — the DB session does not live as long
+    # as the stream.
     sources = await _group_preview_sources(session, group)
-    # Der alte Kommentar oben glaubte, die Session lebe nicht so lange wie
-    # der Strom — falsch: FastAPI löst Depends(get_session) erst NACH dem
-    # vollständigen Stream auf (routing.py request_response). Ohne dieses
-    # explizite Release läuft die Autobegin-Transaktion aus `_get_group_or_404`
-    # minutenlang mit (405-s-Befund 2026-09-16).
+    # The old comment above believed the session does not live as long as
+    # the stream — wrong: FastAPI resolves Depends(get_session) only AFTER the
+    # complete stream (routing.py request_response). Without this
+    # explicit release the autobegin transaction from `_get_group_or_404`
+    # runs along for minutes (405-s finding 2026-09-16).
     await release_session(session, route=request.url.path)
     return sse_response(group_stream_frames(str(group_id), sources))
 
@@ -459,9 +459,9 @@ async def group_stream(
 async def _group_preview_sources(
     session: AsyncSession, group: AgentGroup
 ) -> list[tuple[Agent, Path]]:
-    """(Agent, Transkriptpfad) je aktivem Mitglied mit Live-Sitzung.
-    Archivierte Mitglieder und Agenten ohne Transkript (Host-Agenten, noch
-    keine Sitzung) fallen still weg — die Vorschau ist Komfort, kein Gate."""
+    """(Agent, transcript path) per active member with a live session.
+    Archived members and agents without a transcript (host agents, no
+    session yet) drop out silently — the preview is comfort, not a gate."""
     sources: list[tuple[Agent, Path]] = []
     for _member, agent in await _members_with_agents(session, group):
         if agent.archived_at is not None:
@@ -529,8 +529,8 @@ async def group_rounds(
     from app.services import group_runner as runner_service
 
     group = await _get_group_or_404(session, group_id)
-    # Der Token-Harvester liest nachlaufend — beendete Runden beim Lesen
-    # nachrechnen, sonst bleibt die letzte Runde eines Laufs auf 0.
+    # The token harvester reads with a lag — recompute finished rounds on read,
+    # otherwise the last round of a run stays at 0.
     if await runner_service.group_runner.refresh_run_usage(session, group):
         await session.commit()
     rounds = (
@@ -546,8 +546,8 @@ async def group_rounds(
                 "id": str(r.id),
                 "round_no": r.round_no,
                 "kind": r.kind,
-                # Die UI setzt den Runden-Trenner exakt an diese seq — ohne
-                # das Feld müsste sie den Brief-Text parsen (fragil).
+                # The UI places the round divider exactly at this seq — without
+                # the field it would have to parse the brief text (fragile).
                 "brief_seq": r.brief_seq,
                 "outcome": r.outcome,
                 "report": r.report,
@@ -570,8 +570,8 @@ async def group_document(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Aktuelles Ergebnis-Dokument (Datei) — oder mit ?version=n der
-    Snapshot der Runde n (Versions-Blätterer im UI)."""
+    """Current result document (file) — or with ?version=n the
+    snapshot of round n (version browser in the UI)."""
     from app.models.group import GroupRound
 
     group = await _get_group_or_404(session, group_id)
@@ -605,7 +605,7 @@ async def group_document(
         reference_ingest.references_root(), group.result_doc_rel_path
     )
     if not os.path.isfile(abs_path):
-        # Ehrlich statt leerer 200: die Datei fehlt auf der Platte (gelöscht?).
+        # Honest instead of an empty 200: the file is missing on disk (deleted?).
         raise HTTPException(
             status_code=404, detail="Ergebnis-Dokument fehlt auf der Platte"
         )
@@ -619,9 +619,9 @@ async def group_document(
     }
 
 
-# ── Abschluss: archivieren, löschen, ins Gedächtnis übernehmen ─────────────
-# Operator-Wunsch 22.08.2026. Drei Stufen mit klar verschiedener Bedeutung,
-# plus eine Memory-Übernahme, die von allen dreien unabhängig ist.
+# ── Wrap-up: archive, delete, adopt into memory ────────────────────────────
+# Operator request 22.08.2026. Three stages with clearly different meanings,
+# plus a memory adoption that is independent of all three.
 
 
 class MemorizeGroupPayload(BaseModel):
@@ -659,11 +659,11 @@ async def memorize_group_result(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Das Ergebnis-Dokument als BoardMemory ablegen — dieselbe Ablage, die
-    Tasks nutzen, damit dieselbe Einbettung greift.
+    """Store the result document as BoardMemory — the same store
+    tasks use, so the same embedding applies.
 
-    Bewusst ein eigener Aufruf und kein Anhängsel des Löschens: eine
-    Erkenntnis soll ihr Arbeitsmaterial überleben können.
+    Deliberately a call of its own and not an appendage of deleting: an
+    insight should be able to outlive its working material.
     """
     group = await _get_group_or_404(session, group_id)
     content = await group_service.read_result_document(group)
@@ -674,8 +674,8 @@ async def memorize_group_result(
 
     memory = BoardMemory(
         title=(payload.title or group.name or "Gruppen-Ergebnis")[:200],
-        # Das Ziel wandert mit: ohne die Frage ist die Antwort in einem halben
-        # Jahr nicht mehr einzuordnen — und die Einbettung findet sie schlechter.
+        # The goal moves along: without the question the answer cannot be placed
+        # in half a year — and the embedding finds it less well.
         content=f"# {group.name}\n\n**Ziel:** {group.goal}\n\n---\n\n{content}",
         tags=list(payload.tags),
         source="group",
@@ -686,13 +686,13 @@ async def memorize_group_result(
     await session.commit()
     await session.refresh(memory)
 
-    # Einbetten best effort: der Eintrag steht schon in der Datenbank, ein
-    # ausgefallener Embedding-Dienst darf ihn nicht wieder wegnehmen.
-    # index_memory kümmert sich selbst um Wiederholungen.
+    # Embed best effort: the entry is already in the database, a
+    # failed embedding service must not take it away again.
+    # index_memory takes care of retries itself.
     try:
         await index_memory(memory)
-    except Exception as exc:  # pragma: no cover - Netz-/Dienst-Sonderfall
-        logger.warning("Einbettung des Gruppen-Ergebnisses %s fehlgeschlagen: %s", memory.id, exc)
+    except Exception as exc:  # pragma: no cover - network/service edge case
+        logger.warning("Embedding the group result %s failed: %s", memory.id, exc)
 
     return {"memory_id": str(memory.id), "title": memory.title}
 
@@ -704,10 +704,10 @@ async def delete_group(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """`scope=chat` löscht nur den Verlauf (Ergebnis bleibt), `scope=all` alles.
+    """`scope=chat` deletes only the history (result stays), `scope=all` everything.
 
-    Zwei Antwortformen, weil zwei Dinge zurückkommen: bei `chat` gibt es die
-    Gruppe noch, bei `all` nicht mehr.
+    Two response shapes, because two things come back: with `chat` the
+    group still exists, with `all` it no longer does.
     """
     if scope not in ("all", "chat"):
         raise HTTPException(status_code=422, detail="scope muss 'all' oder 'chat' sein")

@@ -8,7 +8,7 @@ from sqlmodel import Column, Field, SQLModel
 
 
 class ContentPipeline(SQLModel, table=True):
-    """Content-Pipeline: Multi-Stage Content-Erstellung (Blog, Social, etc.)."""
+    """Content pipeline: multi-stage content creation (blog, social, etc.)."""
     __tablename__ = "content_pipelines"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
@@ -18,18 +18,18 @@ class ContentPipeline(SQLModel, table=True):
     title: str
     content_type: str = "blog"  # blog|social|newsletter|video|docs|linkedin_video
     status: str = "idea"  # idea|research|writing|review|approved|published|script|design|render_draft|render_final|post_ready
-    brief: str | None = None  # Was soll geschrieben werden
+    brief: str | None = None  # What should be written
 
-    # Content-Felder
-    research_summary: str | None = None  # Recherche-Ergebnis
-    draft_content: str | None = None  # Aktueller Draft
-    review_notes: str | None = None  # Review-Feedback
-    final_content: str | None = None  # Finaler Content
+    # Content fields
+    research_summary: str | None = None  # research result
+    draft_content: str | None = None  # current draft
+    review_notes: str | None = None  # review feedback
+    final_content: str | None = None  # final content
 
-    # Research-Verweis (optional: Link zu einer Research-Session)
+    # Research reference (optional: link to a research session)
     research_id: uuid.UUID | None = Field(default=None, nullable=True)
 
-    # Agent-Zuweisungen (pro Stage)
+    # Agent assignments (per stage)
     research_agent_id: uuid.UUID | None = Field(
         default=None, foreign_key="agents.id", nullable=True
     )
@@ -62,12 +62,12 @@ class ContentPipeline(SQLModel, table=True):
     )
 
     # LinkedIn Video Fields
-    script_md: str | None = None  # Das geschriebene Skript (Markdown)
-    design_md_path: str | None = None  # Pfad zur DESIGN.md Datei
-    video_draft_path: str | None = None  # Pfad zum Draft-Video (MP4)
-    video_final_path: str | None = None  # Pfad zum Final-Video (MP4)
-    linkedin_post_text: str | None = None  # Der LinkedIn-Post-Text
-    linkedin_posted_url: str | None = None  # URL des geposteten LinkedIn-Posts
+    script_md: str | None = None  # the written script (Markdown)
+    design_md_path: str | None = None  # path to the DESIGN.md file
+    video_draft_path: str | None = None  # path to the draft video (MP4)
+    video_final_path: str | None = None  # path to the final video (MP4)
+    linkedin_post_text: str | None = None  # the LinkedIn post text
+    linkedin_posted_url: str | None = None  # URL of the posted LinkedIn post
     linkedin_credential_id: uuid.UUID | None = Field(
         default=None, foreign_key="credentials.id", nullable=True
     )

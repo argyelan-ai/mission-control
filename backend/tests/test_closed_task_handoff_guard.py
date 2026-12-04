@@ -113,7 +113,7 @@ async def test_delivered_comment_on_closed_task_is_refused(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 409, resp.text
-    assert "neuen task" in resp.json()["detail"].lower()
+    assert "new task" in resp.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
@@ -246,7 +246,7 @@ async def test_board_lead_without_task_and_without_parent_gets_409(client: Async
             headers={"Authorization": f"Bearer {token}"},
         )
     assert resp.status_code == 409, resp.text
-    assert "keine stillschweigende Waisenkarte" in resp.json()["detail"]
+    assert "no silent orphan card" in resp.json()["detail"]
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         after = (await s.exec(select(Task))).all()

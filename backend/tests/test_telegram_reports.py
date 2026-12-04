@@ -66,7 +66,7 @@ async def test_telegram_report_503_when_not_configured(client, fake_redis):
         )
 
     assert resp.status_code == 503
-    assert "Telegram-Reports-Bot" in resp.json()["detail"]
+    assert "Telegram reports bot" in resp.json()["detail"]
     assert "SLACK_REPORTS_CHANNEL" in resp.json()["detail"]
 
 
@@ -85,7 +85,7 @@ async def test_telegram_report_rejects_empty_text(client, fake_redis):
         )
 
     assert resp.status_code == 422
-    assert "leer" in resp.json()["detail"].lower()
+    assert "empty" in resp.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
@@ -454,5 +454,5 @@ async def test_telegram_file_unresolved_path_returns_422(client, fake_redis):
         )
 
     assert resp.status_code == 422
-    assert "aufloesbar" in resp.json()["detail"].lower() or "auflösbar" in resp.json()["detail"].lower()
+    assert "resolvable" in resp.json()["detail"].lower()
     mock_service.send_document.assert_not_called()

@@ -1,4 +1,4 @@
-"""Channel-neutral outbound pipeline: Thread-Nachricht -> Chat-Kanal (ADR-072).
+"""Channel-neutral outbound pipeline: thread message -> chat channel (ADR-072).
 
 Everything here used to live in ``telegram_outbound`` and is unchanged in
 behaviour — only its home moved, so a second channel inherits the rules instead
@@ -33,7 +33,7 @@ from app.services.chat_adapter import ChatAdapter, ChatSender, OutboundChatMessa
 
 logger = logging.getLogger("mc.chat_outbound")
 
-# Nachtruhe: 23:00–06:59 Ortszeit des Operators kein Ton (ausser priority=critical).
+# Night quiet hours: 23:00–06:59 operator local time, no sound (except priority=critical).
 #
 # ⚠️ NICHT datetime.now() verwenden. Der Kommentar hier behauptete frueher, der
 # Mac Mini laufe in CH-Zeit — das stimmt fuer den HOST, aber post_message laeuft
@@ -55,10 +55,10 @@ _LOUD_CATEGORIES = ("approval", "review")
 
 
 def _is_night(now: datetime) -> bool:
-    """Nacht in der Zeitzone des Operators.
+    """Night in the operator's time zone.
 
-    Ein zeitzonen-behaftetes ``now`` wird umgerechnet; ein naives wird als
-    bereits lokal betrachtet (so uebergeben es die Tests).
+    A timezone-aware ``now`` is converted; a naive one is treated as
+    already local (that is how the tests pass it).
     """
     local = now.astimezone(OPERATOR_TZ) if now.tzinfo is not None else now
     return local.hour >= NIGHT_START_HOUR or local.hour < NIGHT_END_HOUR
@@ -72,11 +72,11 @@ def _mentions_mark(mentions) -> bool:
 
 
 def _ping_is_loud(message: Message) -> bool:
-    """Die vier Ton-Ausloeser aus dem Ursprungsdesign:
-      (a) @Mark in mentions, (b) message_type == "question" (deckt auch
-      Approval-Rueckfragen an Mark ab, die als Frage auftreten),
-      (c) Approval, (d) Review — via question_meta["category"].
-    Alles andere ist stumm.
+    """The four sound triggers from the original design:
+      (a) the operator in mentions, (b) message_type == "question" (also covers
+      approval follow-up questions to the operator that come as a question),
+      (c) approval, (d) review — via question_meta["category"].
+    Everything else is silent.
     """
     if _mentions_mark(message.mentions):
         return True
@@ -88,8 +88,8 @@ def _ping_is_loud(message: Message) -> bool:
 
 
 def _should_disable_notification(message: Message, now: datetime) -> bool:
-    """True = stumm senden. Nachtruhe hat Vorrang: 23–07 ist alles stumm, ausser
-    einer als `critical` markierten Frage. Tagsueber gilt die Ping-Regel."""
+    """True = send silently. Night quiet hours take precedence: 23–07 everything is silent,
+    except a question marked `critical`. During the day the ping rule applies."""
     if _is_night(now):
         critical = (message.question_meta or {}).get("priority") == "critical"
         return not critical
@@ -97,24 +97,24 @@ def _should_disable_notification(message: Message, now: datetime) -> bool:
 
 
 def _skip_reason(message: Message) -> str | None:
-    """Grund, diese Nachricht NICHT zu spiegeln — oder None (= spiegeln)."""
+    """Reason NOT to mirror this message — or None (= mirror)."""
     from app.services.dispatch_delivery import _BRIEFING_MARKER_PREFIX
     from app.services.messaging import BACKFILL_SEED_BODY
 
     if message.sender_type == "user":
-        return "user-message"          # Mark schrieb sie (Schleifenschutz, s.o.)
+        return "user-message"          # the operator wrote it (loop protection, see above)
     body = message.body or ""
     if _BRIEFING_MARKER_PREFIX in body:
-        return "dispatch-briefing"     # internes 8k-Briefing, gehoert nicht in Chat
+        return "dispatch-briefing"     # internal 8k briefing, does not belong in the chat
     if body == BACKFILL_SEED_BODY:
-        return "backfill-seed"         # Migrations-Artefakt
+        return "backfill-seed"         # migration artefact
     return None
 
 
 async def resolve_sender(session: AsyncSession, message: Message) -> ChatSender:
-    """Wer spricht? Kanal-neutral aufgeloest, damit jeder Kanal dieselbe
-    Identitaet bekommt und selbst entscheidet, wie er sie zeigt (Slack: eigener
-    Absendername/Avatar; Telegram: Prefix, weil alles vom selben Bot kommt)."""
+    """Who is speaking? Resolved channel-neutrally, so every channel gets the same
+    identity and decides itself how to show it (Slack: own
+    sender name/avatar; Telegram: prefix, because everything comes from the same bot)."""
     if message.sender_type == "system":
         return ChatSender(kind="system", display_name="System")
 
@@ -139,16 +139,16 @@ async def mirror_message(
     now: datetime | None = None,
     attachment=None,
 ) -> bool:
-    """Spiegle eine Thread-Message in den Raum ihres Threads auf ``adapter``.
+    """Mirror a thread message into its thread's room on ``adapter``.
 
-    Gibt True zurueck, wenn ein Sendeversuch lief, sonst False (uebersprungen
-    oder Kanal nicht bereit). Wirft NIE — jeder Fehler wird geloggt, damit der
-    Aufrufer (`post_message`) und die Agentenarbeit nie kippen.
+    Returns True if a send attempt ran, otherwise False (skipped
+    or channel not ready). NEVER raises — every error is logged, so the
+    caller (`post_message`) and the agent work never break.
 
-    ``attachment`` (ChatAttachment) erreicht nur Kanaele mit
-    ``capabilities.files`` — fuer alle anderen wird es HIER gestrippt, nicht
-    im Adapter. Sichtbar degradiert bleibt es trotzdem: der Message-Body nennt
-    die Datei (der Endpoint haengt die 📎-Zeile VOR dem Speichern an).
+    ``attachment`` (ChatAttachment) only reaches channels with
+    ``capabilities.files`` — for all others it is stripped HERE, not
+    in the adapter. It still stays visibly degraded: the message body names
+    the file (the endpoint appends the 📎 line BEFORE saving).
     """
     try:
         reason = _skip_reason(message)
@@ -160,7 +160,7 @@ async def mirror_message(
             await session.exec(select(Thread).where(Thread.id == message.thread_id))
         ).one_or_none()
         if thread is None:
-            logger.warning("mirror: Thread %s nicht gefunden", message.thread_id)
+            logger.warning("mirror: thread %s not found", message.thread_id)
             return False
 
         room = None
@@ -168,7 +168,7 @@ async def mirror_message(
             room = await adapter.ensure_room(session, thread)
             if room is None:
                 logger.info(
-                    "%s nicht bereit (Thread %s ungemappt) — msg %s nicht gespiegelt",
+                    "%s not ready (thread %s unmapped) — msg %s not mirrored",
                     adapter.label, thread.id, message.id,
                 )
                 return False
@@ -184,8 +184,8 @@ async def mirror_message(
                 body=message.body, sender=sender, silent=silent, attachment=carried
             ),
         )
-    except Exception as e:  # noqa: BLE001 — der Spiegel darf post_message nie kippen
-        logger.warning("mirror_message (%s) fehlgeschlagen: %s", adapter.key, e)
+    except Exception as e:  # noqa: BLE001 — the mirror must never break post_message
+        logger.warning("mirror_message (%s) failed: %s", adapter.key, e)
         return False
 
 
@@ -196,9 +196,9 @@ async def mirror_message_to_all(
     now: datetime | None = None,
     attachment=None,
 ) -> int:
-    """Spiegle in JEDEN aktiven Kanal (der Operator darf mehrere gleichzeitig
-    fahren). Gibt die Zahl der erfolgten Sendeversuche zurueck. Kein aktiver
-    Kanal = 0, still, kein Fehler."""
+    """Mirror into EVERY active channel (the operator may run several at once).
+    Returns the number of send attempts made. No active
+    channel = 0, silent, no error."""
     from app.models.thread import Thread
     from app.services.chat_adapter import sendable_chat_adapters
 
@@ -216,6 +216,6 @@ async def mirror_message_to_all(
                 session, message, now=now, attachment=attachment
             ):
                 sent += 1
-        except Exception as e:  # noqa: BLE001 — ein Kanal darf die anderen nicht kippen
+        except Exception as e:  # noqa: BLE001 — one channel must not break the others
             logger.warning("chat mirror via %s failed: %s", adapter.key, e)
     return sent

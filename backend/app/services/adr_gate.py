@@ -119,8 +119,8 @@ async def fetch_pr_files(
         # like a non-ADR — a silent pass. Fail instead, so the caller's
         # fail-open path makes it loud.
         raise RuntimeError(
-            f"gh lieferte keinen head-SHA fuer PR #{pr_number} — "
-            "ADR-Pruefung nicht moeglich"
+            f"gh returned no head SHA for PR #{pr_number} — "
+            "ADR check not possible"
         )
 
     files: list[tuple[str, str | None]] = []
@@ -157,7 +157,7 @@ async def fetch_file_content(run_cmd, repo_full_name: str, path: str, ref: str) 
             "-H", "Accept: application/vnd.github.raw",
         )
     except Exception as exc:  # noqa: BLE001 — a 404 on a deleted path is expected
-        logger.info("ADR-Gate: Inhalt von %s@%s nicht lesbar (%s)", path, ref, exc)
+        logger.info("ADR gate: content of %s@%s not readable (%s)", path, ref, exc)
         return None
 
 
@@ -306,7 +306,7 @@ async def evaluate_adr_gate(
     digest = adr_digest(entries)
     approved = await find_approved_adr_gate(session, digest=digest, task_id=task_id, board_id=board_id)
     if approved is not None:
-        logger.info("ADR-Gate: Freigabe %s deckt PR #%d ab", approved.id, pr_number)
+        logger.info("ADR gate: approval %s covers PR #%d", approved.id, pr_number)
         return
 
     described = describe_entries(entries)
@@ -349,8 +349,8 @@ async def evaluate_adr_gate(
             # record could not be written. Fail closed anyway — the operator
             # gets the same 409, minus the convenience link.
             logger.exception(
-                "ADR-Gate: Freigabe fuer PR #%d konnte nicht angelegt werden — "
-                "Merge bleibt gesperrt", pr_number,
+                "ADR gate: approval for PR #%d could not be created — "
+                "merge stays blocked", pr_number,
             )
             raise AdrGateBlocked(detail, approval_id=None, digest=digest)
         resolved = await find_pending_adr_gate(session, digest=digest, task_id=task_id)
@@ -423,8 +423,8 @@ async def guard_adr_merge(
         # can tell "not an ADR change" apart from "never checked". Note the
         # *verdict* itself never fails open — see `evaluate_adr_gate`.
         logger.warning(
-            "ADR-Gate: Pruefung fuer PR #%s (Task %s) nicht moeglich, Merge "
-            "OHNE ADR-Pruefung zugelassen: %s", pr_number, task.id, exc,
+            "ADR gate: check for PR #%s (task %s) not possible, merge "
+            "allowed WITHOUT ADR check: %s", pr_number, task.id, exc,
         )
         try:
             from app.services.activity import emit_event
@@ -440,7 +440,7 @@ async def guard_adr_merge(
                 detail={"pr_number": pr_number, "error": str(exc)[:300]},
             )
         except Exception:  # noqa: BLE001 — never let the audit trail block the board
-            logger.warning("ADR-Gate: Nicht-pruefbar-Event fehlgeschlagen", exc_info=True)
+            logger.warning("ADR gate: emitting the not-checkable event failed", exc_info=True)
         return
 
     try:
@@ -462,5 +462,5 @@ async def guard_adr_merge(
                 f" Freigabe anfordern/freigeben: PATCH /api/v1/approvals/{blocked.approval_id}"
                 " (status=approved)."
             )
-        logger.warning("ADR-Gate: Merge fuer Task %s blockiert — %s", task.id, detail)
+        logger.warning("ADR gate: merge for task %s blocked — %s", task.id, detail)
         raise HTTPException(status_code=409, detail=detail) from blocked

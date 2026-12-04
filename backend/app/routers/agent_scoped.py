@@ -161,33 +161,33 @@ class DelegateCreate(BaseModel):
     description: str
     assigned_agent_id: uuid.UUID
     priority: Literal["low", "medium", "high", "critical"] | None = None
-    callback: bool = True  # True = Parent wartet auf Callback; False = Fire-and-Forget
-    # Herkunfts-Gespraech (thread-anchor fix 2026-08-05). Ohne Angabe erbt der
-    # Subtask die Herkunft des Parent-Tasks — der Konsolidierungs-Report des
-    # Orchestrators landet damit im richtigen Chat-Thread.
+    callback: bool = True  # True = parent waits for the callback; False = fire-and-forget
+    # Origin conversation (thread-anchor fix 2026-08-05). If not given, the
+    # subtask inherits the origin of the parent task — so the orchestrator's
+    # consolidation report lands in the right chat thread.
     origin_thread_id: uuid.UUID | None = None
-    # Explizite Parent-Wahl (W5-F, live incident 2026-09-11: Boss hat per
-    # `mc delegate` zwei elternlose Karten erzeugt, b7d29be3 + 70d6b417 —
-    # `your_status: no_task`, kein Fehler, kein Hinweis). Ohne agent.current_task_id
-    # (kein aktiver Task) blieb die einzige Option bisher stillschweigende
-    # Waisen-Anlage. --parent gibt dem Aufrufer einen bewussten, expliziten Weg,
-    # einen Parent zu setzen, statt sich auf die implizite current_task_id-Aufloesung
-    # zu verlassen. Ueberschreibt current_task_id, wenn gesetzt.
+    # Explicit parent choice (W5-F, live incident 2026-09-11: Boss created two
+    # parentless cards via `mc delegate`, b7d29be3 + 70d6b417 —
+    # `your_status: no_task`, no error, no hint). Without agent.current_task_id
+    # (no active task) the only option so far was silently creating an
+    # orphan. --parent gives the caller a deliberate, explicit way to set a
+    # parent instead of relying on the implicit current_task_id resolution.
+    # Overrides current_task_id when set.
     parent_task_id: uuid.UUID | None = None
-    # Registry-Repo-Bindung (ADR-052) fuer `mc delegate --repo` — ohne
-    # Angabe erbt der Subtask den Projekt-Pfad wie bisher; ein Ad-hoc-Task
-    # ohne Projektbezug landet sonst im gemeinsamen Ad-hoc-Klon. UUID oder
-    # Name-Slug ("owner/name" bzw. nur "name"), Aufloesung server-seitig
-    # (app.services.repo_registry.resolve_repo_ref) — dieselbe Haerte wie
-    # die Operator-Route: unbekannt/inaktiv lehnt ab statt still zu ignorieren.
+    # Registry repo binding (ADR-052) for `mc delegate --repo` — if not
+    # given, the subtask inherits the project path as before; an ad-hoc task
+    # without a project otherwise lands in the shared ad-hoc clone. UUID or
+    # name slug ("owner/name" or just "name"), resolved server-side
+    # (app.services.repo_registry.resolve_repo_ref) — the same strictness as
+    # the operator route: unknown/inactive is rejected instead of silently ignored.
     repo_id: str | None = None
-    # Bewusster Ausweg aus dem Repo-Bindungs-Waechter (Vorfall 2026-09: drei
-    # Karten ohne --repo mit konkreten Datei-Fundstellen in der Beschreibung,
-    # Worker landete im Ad-hoc-Klon statt im System-Repo). Ohne dieses Feld
-    # bliebe dem Aufrufer bei einer Recherche-Karte, die zufaellig eine
-    # Fundstelle zitiert, nur ein Dummy-Repo — die Regel wuerde umgangen statt
-    # befolgt. Der Grund wird als TaskComment dokumentiert, damit die
-    # Ausnahme pruefbar bleibt statt spurlos zu verschwinden.
+    # Deliberate way out of the repo-binding guard (incident 2026-09: three
+    # cards without --repo with concrete file references in the description,
+    # the worker landed in the ad-hoc clone instead of the system repo).
+    # Without this field the caller of a research card that happens to cite a
+    # file reference would only have a dummy repo — the rule would be
+    # bypassed instead of followed. The reason is recorded as a TaskComment so
+    # the exception stays checkable instead of vanishing without a trace.
     no_repo_reason: str | None = None
 
 
@@ -450,7 +450,7 @@ async def agent_update_own_soul(
                 soul_path.write_text(payload.content, encoding="utf-8")
                 disk_synced = True
         except Exception as e:
-            logger.warning("SOUL.md Disk-Sync fehlgeschlagen fuer %s: %s", agent.name, e)
+            logger.warning("SOUL.md disk sync failed for %s: %s", agent.name, e)
     elif agent.agent_runtime == "host" and agent.workspace_path:
         try:
             from pathlib import Path
@@ -459,7 +459,7 @@ async def agent_update_own_soul(
             soul_path.write_text(payload.content, encoding="utf-8")
             disk_synced = True
         except Exception as e:
-            logger.warning("SOUL.md Host-Disk-Sync fehlgeschlagen fuer %s: %s", agent.name, e)
+            logger.warning("SOUL.md host disk sync failed for %s: %s", agent.name, e)
 
     # Activity event (the operator sees the change)
     await emit_event(
@@ -551,8 +551,8 @@ async def agent_get_me(
         "board_id": str(agent.board_id) if agent.board_id else None,
         "agent_runtime": agent.agent_runtime,
         "model": agent.model,
-        "scopes": agent.scopes or [],  # [] = alle Scopes (backward compat)
-        "cli_skills": agent.cli_skills,  # None = alle, [] = keine, [...] = Allowlist
+        "scopes": agent.scopes or [],  # [] = all scopes (backward compat)
+        "cli_skills": agent.cli_skills,  # None = all, [] = none, [...] = allowlist
         "cli_plugins": agent.cli_plugins,
         "skill_filter": agent.skill_filter,
         "current_task": current_task,
@@ -590,7 +590,7 @@ async def _resolve_active_task_for_agent(
     if body_task_id is not None:
         task = await session.get(Task, body_task_id)
         if task is None:
-            raise HTTPException(status_code=404, detail=f"Task {body_task_id} nicht gefunden.")
+            raise HTTPException(status_code=404, detail=f"Task {body_task_id} not found.")
         _same_board_lead = agent.is_board_lead and agent.board_id == task.board_id
         if (
             task.assigned_agent_id != agent.id
@@ -599,7 +599,7 @@ async def _resolve_active_task_for_agent(
         ):
             raise HTTPException(
                 status_code=403,
-                detail="Du bist nicht der zugewiesene Agent dieses Tasks (und nicht Board Lead desselben Boards).",
+                detail="You are not the assigned agent of this task (and not the board lead of the same board).",
             )
         return task
 
@@ -620,9 +620,9 @@ async def _resolve_active_task_for_agent(
     raise HTTPException(
         status_code=422,
         detail=(
-            "Keine aktive Task gefunden. Entweder task_id im Body mitgeben "
-            "oder sicherstellen dass der Task via Subagent-Dispatch gestartet wurde "
-            "(spawn_session_key wird dabei automatisch gesetzt)."
+            "No active task found. Either pass task_id in the body "
+            "or make sure the task was started via subagent dispatch "
+            "(spawn_session_key is then set automatically)."
         ),
     )
 
@@ -647,7 +647,7 @@ async def agent_memory_search(
     if len(q) > 1000:
         raise HTTPException(
             status_code=400,
-            detail="Query zu lang (max 1000 Zeichen). Suche mit kuerzeren Keywords.",
+            detail="Query too long (max 1000 characters). Search with shorter keywords.",
         )
     from app.services.memory_query import run_memory_query, InvalidQueryError
 
@@ -700,7 +700,7 @@ async def agent_get_board(
         )
     ).all()
 
-    # Fix 2: Memory sortiert — gepinnte zuerst, neueste zuerst, weniger Rauschen
+    # Fix 2: memory sorted — pinned first, newest first, less noise
     memory = (
         await session.exec(
             select(BoardMemory)
@@ -802,7 +802,7 @@ async def agent_list_board_agents(
     ]
 
 
-# ── Agent-Auth Task CRUD (Board Lead / Coordinator Endpoints) ─────────────────
+# ── Agent-auth task CRUD (board lead / coordinator endpoints) ─────────────────
 
 
 # ── Agent-Auth Agent-Inspection Endpoints ───────────────────────────────────
@@ -987,8 +987,8 @@ async def agent_create_project(
                     detail={
                         "error": "duplicate_project",
                         "existing_project_id": str(_existing.id),
-                        "message": f"Projekt mit gleichem Namen existiert bereits (erstellt vor "
-                                   f"{int((utcnow() - _existing.created_at).total_seconds())}s)",
+                        "message": f"A project with the same name already exists (created "
+                                   f"{int((utcnow() - _existing.created_at).total_seconds())}s ago)",
                     },
                 )
 
@@ -1031,23 +1031,23 @@ async def agent_help_request(
     if not current_task_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Kein aktiver Task — Help Request nur aus aktiver Arbeit heraus moeglich.",
+            detail="No active task — a help request is only possible from active work.",
         )
     current_task = await session.get(Task, current_task_id)
     if not current_task or current_task.status != "in_progress":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Task ist nicht in_progress — Help Request nur waehrend aktiver Arbeit moeglich.",
+            detail="Task is not in_progress — a help request is only possible during active work.",
         )
     # From the chat session this would block the RUN's task; the helper's
     # result would then start a second run (round-2 review r1 S2).
     await refuse_chat_task_write(session, request, agent, current_task, "help")
 
-    # 2. Tiefenlimit
+    # 2. Depth limit
     if current_task.help_request_from is not None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Help Requests koennen nicht verschachtelt werden (max. 1 Ebene).",
+            detail="Help requests cannot be nested (max. 1 level).",
         )
 
     # 3. Find a helper agent
@@ -1060,7 +1060,7 @@ async def agent_help_request(
     if not helpers:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Kein provisionierter Agent mit Rolle '{payload.needed_role}' auf diesem Board.",
+            detail=f"No provisioned agent with role '{payload.needed_role}' on this board.",
         )
 
     helper = next((h for h in helpers if h.current_task_id is None), helpers[0])
@@ -1084,7 +1084,7 @@ async def agent_help_request(
     )
     session.add(subtask)
 
-    # 5. Absender blockieren
+    # 5. Block the sender
     current_task, _ = await lock_and_set(session, current_task.id, "blocked", actor="agent")
     current_task.blocked_by_task_id = subtask.id
     session.add(current_task)
@@ -1154,55 +1154,55 @@ async def agent_delegate_task(
         if not explicit_parent:
             raise HTTPException(
                 status_code=404,
-                detail=f"--parent Task {payload.parent_task_id} nicht gefunden.",
+                detail=f"--parent task {payload.parent_task_id} not found.",
             )
         if explicit_parent.board_id != board_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="--parent Task gehoert nicht zu diesem Board.",
+                detail="--parent task does not belong to this board.",
             )
-        # B1 (Rex-Review PR #510, 11.09.2026): der Root-Zweig prueft
-        # `agent.board_id != board_id` explizit (Zeile weiter unten) — dieser
-        # Zweig pruefte bisher nur den PARENT, nie den AGENTEN. Ein Agent von
-        # Board A konnte so per --parent auf eine Karte in Board B delegieren.
-        # Gleiche Pruefung wie der Root-Zweig, hier vorgezogen.
+        # B1 (Rex review PR #510, 11.09.2026): the root branch checks
+        # `agent.board_id != board_id` explicitly (further down) — this
+        # branch used to check only the PARENT, never the AGENT. An agent of
+        # board A could thus delegate via --parent onto a card in board B.
+        # Same check as the root branch, moved up here.
         if agent.board_id != board_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Agent gehoert nicht zu diesem Board.",
+                detail="Agent does not belong to this board.",
             )
-        # W1 (Rex-Review): eine bereits geschlossene Karte als --parent zu
-        # setzen, haengt die neue Arbeit stillschweigend unter eine tote
-        # Karte auf, die nie wieder angeschaut wird. Ablehnen statt nur warnen.
+        # W1 (Rex review): setting an already closed card as --parent silently
+        # hangs the new work under a dead card that nobody looks at again.
+        # Refuse instead of only warning.
         if explicit_parent.status in ("done", "archived", "failed"):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    f"--parent Task {explicit_parent.id} ist bereits "
-                    f"'{explicit_parent.status}' — die Arbeit wuerde unter einer "
-                    f"geschlossenen Karte haengen, die niemand mehr ansieht. "
-                    f"Waehle eine offene Karte, oder lass --parent weg fuer eine "
-                    f"Root-Delegation."
+                    f"--parent task {explicit_parent.id} is already "
+                    f"'{explicit_parent.status}' — the work would hang under a "
+                    f"closed card that nobody looks at any more. "
+                    f"Pick an open card, or leave out --parent for a "
+                    f"root delegation."
                 ),
             )
-        # B3 (Rex-Review): der Root-Zweig verlangt `agent.is_board_lead`, wenn
-        # keine eigene aktive Karte vorliegt (Ownership-Gate) — dieser Zweig
-        # umging das komplett: JEDER Agent konnte --parent auf JEDE fremde
-        # Karte setzen, unabhaengig von eigener Arbeit oder Rolle. Boss'
-        # Entscheid (11.09.): --parent WAEHLT den Parent explizit, umgeht aber
-        # nicht die Besitzverhaeltnisse. Board Leads duerfen frei orchestrieren
-        # (wie beim Root-Pfad); alle anderen nur auf eine Karte, die ihnen
-        # tatsaechlich zugewiesen ist (z.B. weil current_task_id stale/leer
-        # ist und --parent die eigene Karte bewusst neu benennt).
+        # B3 (Rex review): the root branch requires `agent.is_board_lead` when
+        # there is no own active card (ownership gate) — this branch bypassed
+        # that completely: ANY agent could set --parent to ANY other card,
+        # regardless of own work or role. Boss's decision (11.09.): --parent
+        # CHOOSES the parent explicitly but does not bypass ownership. Board
+        # leads may orchestrate freely (as on the root path); everyone else
+        # only onto a card actually assigned to them (e.g. because
+        # current_task_id is stale/empty and --parent deliberately names the
+        # own card again).
         if not agent.is_board_lead and explicit_parent.assigned_agent_id != agent.id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    f"--parent Task {explicit_parent.id} ist nicht deine aktive "
-                    f"Arbeit (assigned_agent_id stimmt nicht mit dir ueberein) — "
-                    f"Delegation nur aus aktiver Arbeit heraus moeglich. Setze "
-                    f"--parent auf eine dir zugewiesene Karte, oder als Board "
-                    f"Lead auf eine beliebige Karte."
+                    f"--parent task {explicit_parent.id} is not your active "
+                    f"work (assigned_agent_id does not match you) — "
+                    f"delegation is only possible from active work. Set "
+                    f"--parent to a card assigned to you, or, as board "
+                    f"lead, to any card."
                 ),
             )
     elif current_task_id:
@@ -1210,23 +1210,23 @@ async def agent_delegate_task(
         if not current_task or current_task.status != "in_progress":
             if current_task is None:
                 detail = (
-                    f"Aktiver Task {current_task_id} existiert nicht mehr — "
-                    f"Delegation blockiert, keine stillschweigende Waisenkarte. "
-                    f"Nutze --parent <task-id>, um bewusst einen Parent zu setzen."
+                    f"Active task {current_task_id} no longer exists — "
+                    f"delegation blocked, no silent orphan card. "
+                    f"Use --parent <task-id> to set a parent deliberately."
                 )
             else:
                 detail = (
-                    f"Aktiver Task {current_task.id} hat Status '{current_task.status}' "
-                    f"(erwartet 'in_progress') — Delegation blockiert, keine "
-                    f"stillschweigende Waisenkarte. Nutze --parent <task-id>, um "
-                    f"bewusst einen anderen Parent zu setzen, oder reaktiviere den "
-                    f"aktiven Task zuerst."
+                    f"Active task {current_task.id} has status '{current_task.status}' "
+                    f"(expected 'in_progress') — delegation blocked, no "
+                    f"silent orphan card. Use --parent <task-id> to "
+                    f"deliberately set another parent, or reactivate the "
+                    f"active task first."
                 )
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
         if current_task.board_id != board_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Task gehoert nicht zu diesem Board.",
+                detail="Task does not belong to this board.",
             )
     else:
         # No active task AND no explicit --parent. This used to be the "root
@@ -1245,16 +1245,16 @@ async def agent_delegate_task(
         # branch only has to stop the silent fallback.
         if agent.is_board_lead:
             detail = (
-                "Kein aktiver Task und kein --parent gesetzt — Delegation "
-                "blockiert, keine stillschweigende Waisenkarte. Als Board Lead "
-                "mit einer Chat-Bestellung: setze explizit --parent <task-id> "
-                "auf die Karte, unter der die Arbeit haengen soll "
+                "No active task and no --parent set — delegation "
+                "blocked, no silent orphan card. As board lead "
+                "with a chat order: set --parent <task-id> explicitly "
+                "to the card the work should hang under "
                 "(`mc delegate --parent <task-id> ...`)."
             )
         else:
             detail = (
-                "Kein aktiver Task — Delegation nur aus aktiver Arbeit heraus "
-                "moeglich (oder --parent <task-id> explizit setzen)."
+                "No active task — delegation is only possible from active "
+                "work (or set --parent <task-id> explicitly)."
             )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
@@ -1268,35 +1268,35 @@ async def agent_delegate_task(
 
     target_agent = await session.get(Agent, payload.assigned_agent_id)
     if not target_agent:
-        raise HTTPException(status_code=404, detail="Ziel-Agent nicht gefunden.")
+        raise HTTPException(status_code=404, detail="Target agent not found.")
     # Board isolation: target must be on the same board (prevents cross-board leak)
     if target_agent.board_id != board_id:
         raise HTTPException(
             status_code=422,
-            detail=f"Ziel-Agent '{target_agent.name}' gehoert nicht zu diesem Board.",
+            detail=f"Target agent '{target_agent.name}' does not belong to this board.",
         )
     if target_agent.status == "archived":
         raise HTTPException(
             status_code=422,
-            detail=f"Agent '{target_agent.name}' ist archiviert und kann keine neuen Tasks erhalten.",
+            detail=f"Agent '{target_agent.name}' is archived and cannot receive new tasks.",
         )
     if target_agent.provision_status != "provisioned":
         raise HTTPException(
             status_code=422,
             detail=(
-                f"Agent '{target_agent.name}' ist nicht provisioniert "
-                f"(status: {target_agent.provision_status}). Provision zuerst."
+                f"Agent '{target_agent.name}' is not provisioned "
+                f"(status: {target_agent.provision_status}). Provision it first."
             ),
         )
     if target_agent.id == agent.id:
         raise HTTPException(
             status_code=422,
-            detail="Selbst-Delegation ist nicht erlaubt. Eigenarbeit direkt am Task machen.",
+            detail="Self-delegation is not allowed. Do your own work directly on the task.",
         )
 
-    # Registry-Repo-Bindung (ADR-052): gleiche Haerte wie die Operator-Route
-    # (routers/tasks.py create_task) — ein unbekanntes oder deaktiviertes
-    # Repo lehnt ab, statt das Feld still zu ignorieren.
+    # Registry repo binding (ADR-052): same strictness as the operator route
+    # (routers/tasks.py create_task) — an unknown or deactivated repo is
+    # rejected instead of silently ignoring the field.
     resolved_repo_id: uuid.UUID | None = None
     if payload.repo_id:
         from app.services.repo_registry import resolve_repo_ref
@@ -1304,7 +1304,7 @@ async def agent_delegate_task(
         if not chosen_repo or not chosen_repo.is_active:
             raise HTTPException(
                 status_code=400,
-                detail="repo_id verweist auf kein aktives Registry-Repo",
+                detail="repo_id does not point to an active registry repo",
             )
         resolved_repo_id = chosen_repo.id
 
@@ -1319,8 +1319,8 @@ async def agent_delegate_task(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "origin_thread_id verweist auf kein Gespraech, an dem du "
-                    "teilnimmst — Herkunft muss ein eigener Thread sein."
+                    "origin_thread_id does not point to a conversation you "
+                    "take part in — the origin must be your own thread."
                 ),
             )
     elif current_task is not None:
@@ -1351,21 +1351,21 @@ async def agent_delegate_task(
         project_id = parent_for_subtask.project_id
         with_callback = False
 
-    # Repo-Bindungs-Waechter — NACH der Projekt-Vererbung, nicht davor: erst
-    # hier steht fest, ob die Karte ueberhaupt ein Projekt erbt. Vorher
-    # greifen hiesse, auf jeder Board-Karte mit default_project_id falsch
-    # anzuschlagen.
+    # Repo-binding guard — AFTER the project inheritance, not before: only
+    # here is it settled whether the card inherits a project at all. Acting
+    # earlier would fire wrongly on every board card with a
+    # default_project_id.
     #
-    # Vorfall 2026-09: drei Karten ohne --repo, deren Beschreibungen konkrete
-    # Fundstellen nannten; der Worker landete im gemeinsamen Ad-hoc-Klon und
-    # die Arbeit war wertlos. Eine Regel, die den Alltag blockiert, wird
-    # umgangen — deshalb prueft der Waechter nur Fundstellen UND fehlende
-    # Bindung, und bietet mit --no-repo-reason einen bewussten Ausweg.
+    # Incident 2026-09: three cards without --repo whose descriptions named
+    # concrete file references; the worker landed in the shared ad-hoc clone
+    # and the work was worthless. A rule that blocks everyday work gets
+    # bypassed — so the guard only checks file references AND a missing
+    # binding, and offers --no-repo-reason as a deliberate way out.
     from app.services.repo_binding import enforce_repo_binding, project_binds_repo
 
-    # Eine geerbte `project_id` allein ist KEINE Bindung: es gibt Projekte
-    # ohne GitHub-Repo, und dort landet die Arbeit im gemeinsamen Ad-hoc-Klon.
-    # Deshalb wird das Projekt geladen und auf eine wirksame Bindung geprueft.
+    # An inherited `project_id` alone is NOT a binding: there are projects
+    # without a GitHub repo, and there the work lands in the shared ad-hoc
+    # clone. So the project is loaded and checked for an effective binding.
     inherited_project = (
         await session.get(Project, project_id) if project_id is not None else None
     )
@@ -1411,8 +1411,8 @@ async def agent_delegate_task(
         raise HTTPException(
             status_code=503,
             detail=(
-                f"Delegation blockiert: {reason}. "
-                f"Versuche es spaeter erneut, wenn der Ziel-Agent bereit ist."
+                f"Delegation blocked: {reason}. "
+                f"Try again later, when the target agent is ready."
             ),
         )
 
@@ -1433,10 +1433,9 @@ async def agent_delegate_task(
     #   active parent task.
     await session.flush()
 
-    # Die bewusste Ausnahme dokumentieren (s.o.): sichtbar an der Karte,
-    # nicht nur im Request. Beides muss zusammenkommen — Fundstelle UND
-    # fehlende Bindung — sonst ist es keine Ausnahme und braucht keinen
-    # Eintrag.
+    # Record the deliberate exception (see above): visible on the card, not
+    # only in the request. Both must come together — file reference AND
+    # missing binding — otherwise it is no exception and needs no entry.
     if payload.no_repo_reason and not repo_bound:
         from app.services.repo_binding import find_file_references
 
@@ -1554,13 +1553,13 @@ async def agent_clarification(
     if not current_task_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Kein aktiver Task — Klaerungsfrage nur aus aktiver Arbeit heraus moeglich.",
+            detail="No active task — a clarification question is only possible from active work.",
         )
     current_task = await session.get(Task, current_task_id)
     if not current_task or current_task.status != "in_progress":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Task ist nicht in_progress — Klaerungsfrage nur waehrend aktiver Arbeit moeglich.",
+            detail="Task is not in_progress — a clarification question is only possible during active work.",
         )
     # From the chat session this would block the RUN's task; the operator's
     # answer would then start a second run (round-2 review r1 S2). The chat
@@ -1574,8 +1573,8 @@ async def agent_clarification(
         if project:
             project_name = project.name
 
-    # 3. Create approval — mit expires_at, damit das Fix-E-Renewal (24h-
-    # Reminder statt stilles Vergessen) auch fuer Klaerungsfragen greift.
+    # 3. Create approval — with expires_at, so the Fix-E renewal (24h
+    # reminder instead of silent forgetting) also applies to clarification questions.
     from datetime import timedelta as _timedelta
     approval = Approval(
         id=uuid.uuid4(),
@@ -1605,9 +1604,9 @@ async def agent_clarification(
     current_task, _ = await lock_and_set(session, current_task.id, "blocked", actor="agent")
     session.add(current_task)
 
-    # 5. Lead-FYI (G1): Der Lead darf antworten, wenn er die Antwort kennt —
-    # sein Unblock supersedet das Approval (approval_cleanup). Die Frage
-    # selbst bleibt ein Operator-Fall (Telegram laeuft wie bisher).
+    # 5. Lead FYI (G1): the lead may answer if it knows the answer —
+    # its unblock supersedes the approval (approval_cleanup). The question
+    # itself stays an operator case (Telegram works as before).
     from app.services.blocker_triage import find_board_lead
     _lead = await find_board_lead(session, board_id)
     if _lead is not None and _lead.id != agent.id:
@@ -1734,7 +1733,7 @@ async def agent_ask(
         if Scope.TASKS_MANAGE.value not in get_agent_effective_scopes(agent):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Kein aktiver Task — ask nur aus aktiver Arbeit heraus moeglich.",
+                detail="No active task — ask is only possible from active work.",
             )
         if payload.blocking:
             # Nothing to pause: `waiting` is a task-status transition, and
@@ -1742,8 +1741,8 @@ async def agent_ask(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    "Kein aktiver Task — blocking ask braucht einen Task zum "
-                    "Pausieren. Nutze `mc ask` ohne `--blocking`."
+                    "No active task — a blocking ask needs a task to "
+                    "pause. Use `mc ask` without `--blocking`."
                 ),
             )
         thread, current_task = await _resolve_message_target(
@@ -1774,8 +1773,8 @@ async def agent_ask(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    f"Task-Status '{current_task.status}' erlaubt keinen Wechsel zu "
-                    f"'waiting' — blocking ask nur waehrend aktiver Arbeit moeglich."
+                    f"Task status '{current_task.status}' allows no change to "
+                    f"'waiting' — a blocking ask is only possible during active work."
                 ),
             )
 
@@ -1846,17 +1845,17 @@ class MessageCreate(BaseModel):
     body: str
     message_type: str = "message"
     reply_to: uuid.UUID | None = None
-    # Optional: Datei-Anhang via Vault-Wrapper-Pfad (aus `mc vault-search`).
-    # Der Anhang reist ueber den Chat-Spiegel (Slack-Upload / Telegram-
-    # sendDocument, ChatCapabilities.files); der Body bekommt eine sichtbare
-    # 📎-Zeile, damit der Thread-Verlauf die Datei fuer jeden Leser nennt.
+    # Optional: file attachment via vault wrapper path (from `mc vault-search`).
+    # The attachment travels via the chat mirror (Slack upload / Telegram
+    # sendDocument, ChatCapabilities.files); the body gets a visible
+    # 📎 line so the thread history names the file for every reader.
     vault_path: str | None = None
 
     @field_validator("body")
     @classmethod
     def _body_not_empty(cls, v: str) -> str:
         if not v.strip():
-            raise ValueError("body darf nicht leer sein")
+            raise ValueError("body must not be empty")
         return v
 
     @field_validator("message_type")
@@ -1864,15 +1863,15 @@ class MessageCreate(BaseModel):
     def _validate_message_type(cls, v: str) -> str:
         allowed = ("message", "status", "decision")
         if v not in allowed:
-            raise ValueError(f"message_type muss eines von {allowed} sein (Fragen → /ask)")
+            raise ValueError(f"message_type must be one of {allowed} (questions → /ask)")
         return v
 
 
 def _message_attachment(payload: "MessageCreate"):
-    """(body, ChatAttachment|None) fuer die beiden Message-Endpoints.
+    """(body, ChatAttachment|None) for the two message endpoints.
 
-    EIN Aufloeser fuer beide Routen: vault_path -> Binary (geguarded), Body
-    bekommt die 📎-Zeile. Ohne vault_path unveraendert durchgereicht.
+    ONE resolver for both routes: vault_path -> binary (guarded), the body
+    gets the 📎 line. Without vault_path it is passed through unchanged.
     """
     if not payload.vault_path:
         return payload.body, None
@@ -1953,8 +1952,8 @@ async def _resolve_message_target(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"{len(owned)} offene Tasks — Ziel ist mehrdeutig. Nutze "
-                "`mc msg --thread <id>` mit der Thread-ID aus `mc inbox`."
+                f"{len(owned)} open tasks — the target is ambiguous. Use "
+                "`mc msg --thread <id>` with the thread ID from `mc inbox`."
             ),
         )
 
@@ -1976,8 +1975,8 @@ async def _resolve_message_target(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    "Kein aktiver Task. Für Nachrichten an andere Agenten: "
-                    "mc send <name> \"…\" (Adressen: mc who)."
+                    "No active task. For messages to other agents: "
+                    "mc send <name> \"…\" (addresses: mc who)."
                 ),
             )
     return dm, None
@@ -2081,16 +2080,16 @@ async def agent_write_group_document(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.CHAT_WRITE)),
 ):
-    """Der Lead schreibt das lebende Ergebnis-Dokument seiner Gruppe (ADR-075).
+    """The lead writes the living result document of its group (ADR-075).
 
-    Warum über die API und nicht über die Datei: Der References-Mount ist in
-    den Agenten-Containern **read-only** (live belegt am 21.08.2026 — der
-    Lead suchte die Datei, fand sie, und scheiterte am Schreiben). Der
-    ursprünglich gedachte Weg „Lead editiert mit seinen Datei-Tools" war
-    damit unmöglich; das Backend hat den Schreibzugriff, der Agent nicht.
+    Why via the API and not via the file: the references mount is
+    **read-only** in the agent containers (proven live on 21.08.2026 — the
+    lead looked for the file, found it, and failed to write). The originally
+    intended path "lead edits with its file tools" was therefore impossible;
+    the backend has write access, the agent does not.
 
-    Nebeneffekt und eigentlicher Gewinn: „nur der Lead schreibt" ist jetzt
-    eine serverseitig durchgesetzte Regel statt einer Bitte im Prompt.
+    Side effect and the real gain: "only the lead writes" is now a rule
+    enforced server-side instead of a request in the prompt.
     """
     import os as _os
 
@@ -2099,14 +2098,14 @@ async def agent_write_group_document(
 
     group = await session.get(AgentGroup, group_id)
     if group is None:
-        raise HTTPException(status_code=404, detail="Gruppe nicht gefunden")
+        raise HTTPException(status_code=404, detail="Group not found")
     if group.lead_agent_id != agent.id:
         raise HTTPException(
             status_code=403,
-            detail="Nur der Lead dieser Gruppe darf das Ergebnis-Dokument schreiben.",
+            detail="Only the lead of this group may write the result document.",
         )
     if not group.result_doc_rel_path:
-        raise HTTPException(status_code=404, detail="Gruppe hat kein Ergebnis-Dokument")
+        raise HTTPException(status_code=404, detail="Group has no result document")
 
     abs_path = _os.path.join(
         reference_ingest.references_root(), group.result_doc_rel_path
@@ -2123,7 +2122,7 @@ async def agent_write_group_document(
         "group.doc_updated",
         {"group_id": str(group.id), "version": group.current_round_no},
     )
-    logger.info("Group-Doc: %s schreibt %s", agent.name, group.result_doc_rel_path)
+    logger.info("Group doc: %s writes %s", agent.name, group.result_doc_rel_path)
     return {"ok": True, "rel_path": group.result_doc_rel_path, "bytes": len(payload.content)}
 
 
@@ -2160,7 +2159,7 @@ async def agent_post_thread_message(
     if thread is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Thread nicht gefunden oder nicht deiner.",
+            detail="Thread not found or not yours.",
         )
 
     # A reply must stay inside its own thread. `answer_clears_awaiting` matches
@@ -2173,7 +2172,7 @@ async def agent_post_thread_message(
         if parent is None or parent.thread_id != thread.id:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="reply_to zeigt auf eine Nachricht aus einem anderen Thread.",
+                detail="reply_to points to a message from another thread.",
             )
 
     # A task thread reached this way must ACK its dispatch exactly like
@@ -2189,18 +2188,18 @@ async def agent_post_thread_message(
 
     body_text, attachment = _message_attachment(payload)
 
-    # Gruppen-Threads (Gruppenchat V1): @-Mentions im Body gegen die
-    # MITGLIEDER auflösen — nur so erreicht ein Agent einen anderen, denn die
-    # Zustellung ist mention-gefiltert (routers/agents._group_message_visible_to).
-    # Bewusst KEIN Lead-Default und kein "@alle" für Agenten (Sturm-Schutz):
-    # ein unaufgeforderter Post liegt im Protokoll, weckt aber niemanden.
+    # Group threads (group chat V1): resolve @-mentions in the body against
+    # the MEMBERS — only this way does an agent reach another one, because
+    # delivery is mention-filtered (routers/agents._group_message_visible_to).
+    # Deliberately NO lead default and no "@all" for agents (storm guard):
+    # an unsolicited post is in the log but wakes nobody.
     # Implicit answer (review #496 B2): `mc msg --thread` carries no reply_to
     # and there is no `mc answer` — so "answered → awaiting=False" had no
     # reachable trigger. A board lead posting into a task thread that holds
     # an open question addressed to "boss" answers the OLDEST such question.
     effective_reply_to = payload.reply_to
     # Only a plain `message` counts as the implicit answer (review #496 B3):
-    # a `status`/`decision` line ("moment, schaue ich mir an") must not close
+    # a `status`/`decision` line ("one moment, I will look at it") must not close
     # the question.
     if (effective_reply_to is None and agent.is_board_lead and thread.task_id is not None
             and payload.message_type == "message"):
@@ -2223,11 +2222,11 @@ async def agent_post_thread_message(
             members = await group_service.group_member_agents(session, group_row)
             group_mentions = group_service.resolve_agent_mentions(members, body_text)
 
-            # Anti-Ping-Pong (ADR-075): Agent-zu-Agent-Ketten sind auf
-            # live_max_turns_per_impulse gedeckelt, gezählt seit der letzten
-            # User-/System-Nachricht. Ab dem Deckel werden die Mentions
-            # gestrichen — der Post bleibt im Protokoll (die Engine sammelt
-            # ihn ins nächste Brief-Delta), weckt aber niemanden mehr.
+            # Anti ping-pong (ADR-075): agent-to-agent chains are capped at
+            # live_max_turns_per_impulse, counted since the last user/system
+            # message. From the cap on, the mentions are dropped — the post
+            # stays in the log (the engine collects it into the next brief
+            # delta) but wakes nobody any more.
             if group_mentions:
                 from app.models.thread import Message as _Msg
 
@@ -2257,14 +2256,14 @@ async def agent_post_thread_message(
         body=body_text,
         reply_to=effective_reply_to,
         mentions=group_mentions,
-        # Gruppen spiegeln in V1 nicht in die Chat-Kanäle (ADR-075) — eine
-        # autonome Runde würde Slack/Telegram fluten.
+        # Groups do not mirror into the chat channels in V1 (ADR-075) — an
+        # autonomous round would flood Slack/Telegram.
         mirror_to_telegram=(thread.kind != "group"),
         attachment=attachment,
         from_chat=is_chat_session(request),  # round-3 re-review M1, see above
     )
 
-    # SSE für Marks Live-Ansicht des Gruppenraums (Kanal mc:events:group:{id}).
+    # SSE for the operator's live view of the group room (Kanal mc:events:group:{id}).
     if group_row is not None:
         from app.redis_client import RedisKeys
         from app.routers.groups import _serialize_message as _serialize_group_message
@@ -2335,11 +2334,11 @@ async def _resolve_thread_task_for_agent(
     if task_id is not None:
         task = await session.get(Task, task_id)
         if task is None:
-            raise HTTPException(status_code=404, detail=f"Task {task_id} nicht gefunden.")
+            raise HTTPException(status_code=404, detail=f"Task {task_id} not found.")
         if task.assigned_agent_id != agent.id and task.owner_agent_id != agent.id:
             raise HTTPException(
                 status_code=403,
-                detail="Du kannst nur Threads deiner eigenen Tasks lesen.",
+                detail="You can only read threads of your own tasks.",
             )
         return task
 
@@ -2389,7 +2388,7 @@ _EMPTY_THREAD_PAGE = {
 # not their size, so a thread read was the one unbounded payload. Matched to
 # DISPATCH_HARD_CHARS: this lands in the same place a dispatch prompt does.
 THREAD_READ_MAX_CHARS = 4000
-_TRUNCATION_MARKER = "\n\n… [gekuerzt — ganze Nachricht via `mc thread --task-id … --json`]"
+_TRUNCATION_MARKER = "\n\n… [truncated — full message via `mc thread --task-id … --json`]"
 
 
 def _apply_thread_char_budget(rows: list) -> tuple[list, bool, bool]:
@@ -2550,7 +2549,7 @@ def _activity_events_window(since: datetime | None, until: datetime | None) -> t
     (start, end, clamped).
 
     Default window (no `since` given): last ACTIVITY_EVENTS_DEFAULT_WINDOW_DAYS
-    days — named per DoD ("Standardfenster ... benannt"). The clamp bounds
+    days — named per DoD ("default window ... named"). The clamp bounds
     the SPAN of a single request, protecting against an unbounded row scan;
     it does NOT bound how far into the past that span may sit — shifting
     `since` and `until` together equally still returns arbitrarily old
@@ -2612,7 +2611,7 @@ async def agent_list_activity_events(
     instead of per-task, so an agent can answer "how often did X happen"
     without a human pulling it from psql.
 
-    Scope: the tragende Bedingung — results are ALWAYS filtered to
+    Scope: the load-bearing condition — results are ALWAYS filtered to
     `agent.board_id`, matching the single-board-scope pattern used by every
     other `/boards/{board_id}/...` agent endpoint (e.g. `agent_get_board`).
     A `board_id` filter may be passed for clarity/audit but MUST equal the
@@ -2722,8 +2721,8 @@ async def agent_activity_events_summary(
     thousands of rows through an agent's context window.
 
     Chose count-per-event_type-per-day over a flat per-event_type total
-    because the DoD's own example question ("wie oft ... in den letzten 7
-    Tagen, und was folgte darauf") is inherently about a TREND, not a single
+    because the DoD's own example question ("how often ... in the last 7
+    days, and what followed") is inherently about a TREND, not a single
     number — a flat total can't show "spiked on Tuesday" or feed a
     week-over-week comparison, and collapsing to per-day here costs nothing
     (the raw list endpoint above still answers the "then what happened"
@@ -2815,28 +2814,28 @@ class DeliverableCreate(BaseModel):
     path: str | None = None
     description: str | None = None
     # V2 fields
-    content: str | None = None         # Text-Inhalt direkt (Markdown etc.)
+    content: str | None = None         # text content directly (Markdown etc.)
     scope: str = "task"                # task | phase | project
-    tags: list[str] | None = None      # Für Suche
-    is_pinned: bool = False            # Immer in Agent-Kontext injiziert
-    is_reusable: bool = False          # Cross-Project wiederverwendbar
-    git_commit: bool = False           # Deliverable als Datei in Git committen
+    tags: list[str] | None = None      # for search
+    is_pinned: bool = False            # always injected into the agent context
+    is_reusable: bool = False          # reusable across projects
+    git_commit: bool = False           # commit the deliverable as a file to git
 
     @field_validator("title")
     @classmethod
     def title_not_empty(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("title darf nicht leer sein")
+            raise ValueError("title must not be empty")
         if len(v) > 500:
-            raise ValueError("title max 500 Zeichen")
+            raise ValueError("title max 500 characters")
         return v
 
     @field_validator("scope")
     @classmethod
     def scope_valid(cls, v: str) -> str:
         if v not in ("task", "phase", "project"):
-            raise ValueError("scope muss task | phase | project sein")
+            raise ValueError("scope must be task | phase | project")
         return v
 
 
@@ -2919,15 +2918,15 @@ async def agent_create_deliverable(
             "content_length": len(existing_dup.content) if existing_dup.content else 0,
             "duplicate": True,
             "message": (
-                "Deliverable existiert bereits (gleicher Pfad/Titel + Agent + Task). "
-                "Nutze GET /boards/{board_id}/tasks/{task_id}/deliverables/{id} um "
-                "content zu verifizieren, statt neu zu registrieren."
+                "Deliverable already exists (same path/title + agent + task). "
+                "Use GET /boards/{board_id}/tasks/{task_id}/deliverables/{id} to "
+                "verify the content instead of registering again."
             ),
         }
 
     git_commit_hash: str | None = None
 
-    # Optional: Deliverable als Datei in Git committen
+    # Optional: commit the deliverable as a file to git
     if payload.git_commit and payload.content and task.project_id:
         project = await session.get(Project, task.project_id)
         if project and project.workspace_path:
@@ -2951,7 +2950,7 @@ async def agent_create_deliverable(
                     title=payload.title,
                 )
             except Exception as e:
-                logger.warning("Git-Commit für Deliverable fehlgeschlagen: %s", e)
+                logger.warning("Git commit for deliverable failed: %s", e)
 
     deliverable = TaskDeliverable(
         task_id=task_id,
@@ -2971,7 +2970,7 @@ async def agent_create_deliverable(
     await session.commit()
     await session.refresh(deliverable)
 
-    # Auto-Memory-Write: jedes Deliverable landet im 3-schichtigen Memory-System
+    # Auto memory write: every deliverable lands in the 3-layer memory system
     # (board_memory) so research results are searchable and don't get lost —
     # without the agent having to make a second POST.
     from app.models.memory import BoardMemory
@@ -3014,7 +3013,7 @@ async def agent_create_deliverable(
         await session.commit()
     except Exception as e:
         # A memory-write failure must not block the deliverable flow — just log it.
-        logger.warning("Auto-memory-write fuer deliverable %s fehlgeschlagen: %s", deliverable.id, e)
+        logger.warning("Auto memory write for deliverable %s failed: %s", deliverable.id, e)
 
     logger.info(
         "Deliverable created: task=%s agent=%s type=%s title='%s' scope=%s pinned=%s memory_type=%s",
@@ -3176,7 +3175,7 @@ async def agent_get_deliverable(
     if deliverable.task_id != task_id:
         raise HTTPException(
             status_code=404,
-            detail=f"Deliverable {deliverable_id} gehoert nicht zu Task {task_id}",
+            detail=f"Deliverable {deliverable_id} does not belong to task {task_id}",
         )
 
     # Board check via task: prevents cross-board leak
@@ -3217,12 +3216,12 @@ async def agent_request_spawn(
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen Agent-Spawns anfragen",
+            detail="Only board leads may request agent spawns",
         )
     if not payload.name or not payload.role or not payload.reason:
-        raise HTTPException(status_code=400, detail="name, role, reason sind Pflicht")
+        raise HTTPException(status_code=400, detail="name, role, reason are required")
     if agent.board_id is None:
-        raise HTTPException(status_code=400, detail="Requester hat kein board_id")
+        raise HTTPException(status_code=400, detail="Requester has no board_id")
 
     # Race-safe Duplicate-Check via Redis SET NX Lock (60s TTL).
     # Prevents two parallel POST requests from both getting through. The
@@ -3236,12 +3235,12 @@ async def agent_request_spawn(
         if not _lock_acquired:
             raise HTTPException(
                 status_code=409,
-                detail=f"Spawn fuer '{payload.name}' gerade in Bearbeitung (Race-Lock)",
+                detail=f"Spawn for '{payload.name}' is being processed right now (race lock)",
             )
     except HTTPException:
         raise
     except Exception as e:
-        logger.warning("Redis spawn-lock nicht verfuegbar, fallback auf DB-Check: %s", e)
+        logger.warning("Redis spawn lock unavailable, falling back to the DB check: %s", e)
         # Continue to the DB check — don't block if Redis is down
 
     # Duplicate check: no pending spawn with the same name
@@ -3255,7 +3254,7 @@ async def agent_request_spawn(
         if appr.payload and appr.payload.get("name") == payload.name:
             raise HTTPException(
                 status_code=409,
-                detail=f"Spawn fuer '{payload.name}' haengt bereits in Approval {appr.id}",
+                detail=f"Spawn for '{payload.name}' is already pending in approval {appr.id}",
             )
 
     approval = Approval(
@@ -3286,7 +3285,7 @@ async def agent_request_spawn(
         },
     )
     logger.info(
-        "Spawn-Approval %s erstellt von %s fuer '%s' (%s)",
+        "Spawn approval %s created by %s for '%s' (%s)",
         approval.id, agent.name, payload.name, payload.role,
     )
     return SpawnApprovalResponse(approval_id=approval.id, status="pending")
@@ -3311,7 +3310,7 @@ async def agent_list_plugins(
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen Plugins auflisten",
+            detail="Only board leads may list plugins",
         )
     from app.services.plugin_manager import list_available_plugins
     plugins = list_available_plugins()
@@ -3336,15 +3335,15 @@ async def agent_get_plugins(
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen Plugin-Zuweisungen lesen",
+            detail="Only board leads may read plugin assignments",
         )
     target = await session.get(Agent, target_agent_id)
     if not target:
-        raise HTTPException(status_code=404, detail="Ziel-Agent nicht gefunden")
+        raise HTTPException(status_code=404, detail="Target agent not found")
     if target.board_id != agent.board_id:
         raise HTTPException(
             status_code=403,
-            detail="Ziel-Agent gehoert zu einem anderen Board",
+            detail="Target agent belongs to another board",
         )
     return {
         "agent_id": str(target.id),
@@ -3368,22 +3367,22 @@ async def agent_patch_plugins(
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen Plugins anderer Agents setzen",
+            detail="Only board leads may set plugins of other agents",
         )
     target = await session.get(Agent, target_agent_id)
     if not target:
-        raise HTTPException(status_code=404, detail="Ziel-Agent nicht gefunden")
+        raise HTTPException(status_code=404, detail="Target agent not found")
     if target.board_id != agent.board_id:
         raise HTTPException(
             status_code=403,
-            detail="Ziel-Agent gehoert zu einem anderen Board",
+            detail="Target agent belongs to another board",
         )
     # Board Leads may NOT set plugins on each other (privilege guard):
     # One board lead shouldn't be able to change another lead's plugin config.
     if target.is_board_lead and target.id != agent.id:
         raise HTTPException(
             status_code=403,
-            detail="Board-Lead-Agents koennen einander keine Plugins setzen (nur self)",
+            detail="Board lead agents cannot set plugins on each other (self only)",
         )
 
     target.cli_plugins = payload.cli_plugins
@@ -3417,7 +3416,7 @@ async def agent_patch_plugins(
     worker_restarted: bool | None = None
     if payload.restart_worker:
         if target.agent_runtime != "cli-bridge":
-            logger.info("restart_worker ignoriert fuer %s — agent_runtime=%s hat keinen Worker", target.name, target.agent_runtime)
+            logger.info("restart_worker ignored for %s — agent_runtime=%s has no worker", target.name, target.agent_runtime)
             worker_restarted = False
         else:
             try:
@@ -3425,7 +3424,7 @@ async def agent_patch_plugins(
                 restart_result = _bridge_post(f"/worker/{slug}/restart", {})
                 worker_restarted = bool(restart_result and restart_result.get("ok"))
             except Exception as e:
-                logger.warning("Worker-Restart fuer %s fehlgeschlagen: %s", target.name, e)
+                logger.warning("Worker restart for %s failed: %s", target.name, e)
                 worker_restarted = False
 
     await emit_event(
@@ -3444,7 +3443,7 @@ async def agent_patch_plugins(
         },
     )
     logger.info(
-        "Plugins fuer %s von %s auf %s gesetzt (restart=%s)",
+        "Plugins for %s set by %s to %s (restart=%s)",
         target.name, agent.name, target.cli_plugins, worker_restarted,
     )
     return {
@@ -3474,32 +3473,32 @@ async def agent_restart_worker(
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen Worker restarten",
+            detail="Only board leads may restart workers",
         )
     target = await session.get(Agent, target_agent_id)
     if not target:
-        raise HTTPException(status_code=404, detail="Ziel-Agent nicht gefunden")
+        raise HTTPException(status_code=404, detail="Target agent not found")
     if target.board_id != agent.board_id:
         raise HTTPException(
             status_code=403,
-            detail="Ziel-Agent gehoert zu einem anderen Board",
+            detail="Target agent belongs to another board",
         )
     if target.is_board_lead and target.id != agent.id:
         raise HTTPException(
             status_code=403,
-            detail="Board-Lead-Agents koennen einander nicht restarten (nur self)",
+            detail="Board lead agents cannot restart each other (self only)",
         )
     if target.agent_runtime != "cli-bridge":
         raise HTTPException(
             status_code=400,
-            detail=f"Worker-Restart nicht verfuegbar fuer agent_runtime={target.agent_runtime}",
+            detail=f"Worker restart not available for agent_runtime={target.agent_runtime}",
         )
 
     slug = (target.name or "").lower().replace(" ", "-")
     from app.routers.cli_terminal import _bridge_post
     result = _bridge_post(f"/worker/{slug}/restart", {})
     if result is None:
-        raise HTTPException(status_code=503, detail="CLI-Bridge nicht erreichbar")
+        raise HTTPException(status_code=503, detail="CLI bridge unreachable")
     ok = bool(result.get("ok"))
 
     await emit_event(
@@ -3546,25 +3545,25 @@ async def agent_patch_workflow_flags(
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen workflow-flags setzen",
+            detail="Only board leads may set workflow flags",
         )
     target = await session.get(Agent, target_agent_id)
     if not target:
-        raise HTTPException(status_code=404, detail="Ziel-Agent nicht gefunden")
+        raise HTTPException(status_code=404, detail="Target agent not found")
     if target.board_id != agent.board_id:
         raise HTTPException(
             status_code=403,
-            detail="Ziel-Agent gehoert zu einem anderen Board",
+            detail="Target agent belongs to another board",
         )
     if target.is_board_lead and target.id != agent.id:
         raise HTTPException(
             status_code=403,
-            detail="Board-Lead-Agents koennen einander keine workflow-flags setzen (nur self)",
+            detail="Board lead agents cannot set workflow flags on each other (self only)",
         )
 
     changes = payload.model_dump(exclude_none=True)
     if not changes:
-        raise HTTPException(status_code=422, detail="Keine Flags zum Aendern")
+        raise HTTPException(status_code=422, detail="No flags to change")
 
     for k, v in changes.items():
         setattr(target, k, v)
@@ -3587,7 +3586,7 @@ async def agent_patch_workflow_flags(
         },
     )
     logger.info(
-        "Workflow-Flags fuer %s von %s gesetzt: %s",
+        "Workflow flags for %s set by %s: %s",
         target.name, agent.name, changes,
     )
     return {
@@ -3597,7 +3596,7 @@ async def agent_patch_workflow_flags(
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Memory Query — 3-stufiges Memory-System (Phase 3, 2026-04-11)
+# Memory query — 3-layer memory system (Phase 3, 2026-04-11)
 # ─────────────────────────────────────────────────────────────────────────
 
 class MemoryQueryRequest(BaseModel):
@@ -3760,8 +3759,8 @@ async def agent_list_knowledge(
     """
     # Scope filter: own + board + global
     scope_conditions = [
-        BoardMemory.agent_id == agent.id,  # eigene Eintraege
-        and_(BoardMemory.board_id.is_(None), BoardMemory.agent_id.is_(None)),  # type: ignore[attr-defined]  # globale Eintraege
+        BoardMemory.agent_id == agent.id,  # own entries
+        and_(BoardMemory.board_id.is_(None), BoardMemory.agent_id.is_(None)),  # type: ignore[attr-defined]  # global entries
     ]
     if agent.board_id:
         scope_conditions.append(BoardMemory.board_id == agent.board_id)  # Board-Memory
@@ -3810,7 +3809,7 @@ async def agent_create_knowledge(
             raise HTTPException(status_code=400, detail="Agent has no board assigned")
         board_id = agent.board_id
     elif payload.scope == "global":
-        pass  # beide bleiben None
+        pass  # both stay None
     else:
         agent_id = agent.id  # default: agent-scoped
 
@@ -3859,7 +3858,7 @@ class AgentCreateByAgentRequest(BaseModel):
             AgentRole(v)
         except ValueError:
             valid = ", ".join(r.value for r in AgentRole)
-            raise ValueError(f"Ungueltige Rolle: '{v}'. Gueltig: {valid}")
+            raise ValueError(f"Invalid role: '{v}'. Valid: {valid}")
         return v
 
 
@@ -3890,11 +3889,11 @@ async def agent_instantiate_template(
     from app.services.provisioning import provision_agent_background as _provision_agent_background
 
     if not agent.is_board_lead:
-        raise HTTPException(status_code=403, detail="Nur Board Leads duerfen neue Agents erstellen")
+        raise HTTPException(status_code=403, detail="Only board leads may create new agents")
 
     template = await session.get(AgentTemplate, template_id)
     if not template:
-        raise HTTPException(status_code=404, detail="Template nicht gefunden")
+        raise HTTPException(status_code=404, detail="Template not found")
 
     effective_board_id = body.board_id or agent.board_id
 
@@ -3940,7 +3939,7 @@ async def agent_create_custom(
     from app.services.provisioning import provision_agent_background as _provision_agent_background
 
     if not agent.is_board_lead:
-        raise HTTPException(status_code=403, detail="Nur Board Leads duerfen neue Agents erstellen")
+        raise HTTPException(status_code=403, detail="Only board leads may create new agents")
 
     effective_board_id = body.board_id or agent.board_id
     board_id_str = str(effective_board_id) if effective_board_id else None
@@ -4038,7 +4037,7 @@ async def agent_create_checklist(
 
     task = await session.get(Task, task_id)
     if not task or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task nicht gefunden")
+        raise HTTPException(status_code=404, detail="Task not found")
     await refuse_chat_task_write(session, request, agent, task, "checklist add")
 
     # Dedup only against NON-TERMINAL items (pending/in_progress). An already
@@ -4115,12 +4114,12 @@ async def agent_update_checklist_item(
     # Validate task belongs to this board
     task = await session.get(Task, task_id)
     if not task or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task nicht gefunden")
+        raise HTTPException(status_code=404, detail="Task not found")
     await refuse_chat_task_write(session, request, agent, task, f"checklist {payload.status}")
 
     item = await session.get(TaskChecklistItem, item_id)
     if not item or item.task_id != task_id:
-        raise HTTPException(status_code=404, detail="Checklist-Item nicht gefunden")
+        raise HTTPException(status_code=404, detail="Checklist item not found")
 
     old_status = item.status
     item.status = payload.status
@@ -4176,18 +4175,18 @@ async def agent_delete_checklist_item(
 
     task = await session.get(Task, task_id)
     if not task or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task nicht gefunden")
+        raise HTTPException(status_code=404, detail="Task not found")
     await refuse_chat_task_write(session, request, agent, task, "checklist delete")
 
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Checklist-Items loeschen duerfen nur Board-Leads.",
+            detail="Only board leads may delete checklist items.",
         )
 
     item = await session.get(TaskChecklistItem, item_id)
     if not item or item.task_id != task_id:
-        raise HTTPException(status_code=404, detail="Checklist-Item nicht gefunden")
+        raise HTTPException(status_code=404, detail="Checklist item not found")
 
     await session.delete(item)
     await session.flush()
@@ -4223,7 +4222,7 @@ async def agent_get_checklist(
 
     task = await session.get(Task, task_id)
     if not task or task.board_id != board_id:
-        raise HTTPException(status_code=404, detail="Task nicht gefunden")
+        raise HTTPException(status_code=404, detail="Task not found")
 
     result = await session.exec(
         select(TaskChecklistItem)
@@ -4285,14 +4284,14 @@ class VisualVerifyBody(BaseModel):
     send_to_telegram: bool = True
     caption: str | None = None  # HTML caption on the first image
 
-    # --- Interaktions-Mode (2026-04-23) ---------------------------------------
+    # --- Interaction mode (2026-04-23) ----------------------------------------
     credential_id: uuid.UUID | None = None   # Vault-Resolve (Login) — Backend
     auth_token: str | None = None            # JWT direkt in localStorage
     login: VisualVerifyLogin | None = None   # Inline form login without vault
     interactions: list[VisualVerifyInteraction] = []
     wait_for_selector: str | None = None     # Final wait before screenshot
     full_page: bool = True                   # False: viewport-only (for modals)
-    force_telegram_resend: bool = False      # Override per-task Dedup — sendet auch bei 2.+ run
+    force_telegram_resend: bool = False      # override per-task dedup — also sends on the 2nd+ run
 
 
 class TelegramReportBody(BaseModel):
@@ -4329,12 +4328,15 @@ class TelegramReportBody(BaseModel):
 
 
 def _resolve_vault_attachment_path(vault_path: str) -> str:
-    """Vault-Wrapper-Pfad -> absoluter Pfad der Binary. Wirft HTTPException.
+    """Vault wrapper path -> absolute path of the binary. Raises HTTPException.
 
-    Ein Aufloeser fuer beide Verwender (Operator-Report --vault-path und
-    mc msg --vault-path): Wrapper im Vault-Root finden, Frontmatter lesen,
-    ``attachment_path`` gegen den Vault-Root guarden. Die Guards sind die
-    bewaehrten aus dem Voice-Concierge-Pfad — hier wohnen sie EINMAL.
+    One resolver for both users (operator report --vault-path and
+    mc msg --vault-path): find the wrapper in the vault root, read the
+    frontmatter, guard ``attachment_path`` against the vault root. The guards
+    are the proven ones from the voice concierge path — they live here ONCE.
+
+    The German detail texts below are matched by
+    ``jarvis_core.mc_client._TELEGRAM_REASON_MAP``; change both together.
     """
     from app.config import settings as _settings
     from app.helpers.vault_frontmatter import FrontmatterError, parse_frontmatter
@@ -4423,11 +4425,11 @@ async def agent_generate_pdf(
     # Task check (agent may only address its own/assigned tasks)
     task = await session.get(Task, task_id)
     if task is None:
-        raise HTTPException(status_code=404, detail=f"Task {task_id} nicht gefunden.")
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found.")
     # Board-Isolation
     if agent.board_id != task.board_id:
-        raise HTTPException(status_code=403, detail="Task gehoert nicht zu deinem Board.")
-    # Ownership: assigned_agent, owner, oder Board-Lead
+        raise HTTPException(status_code=403, detail="Task does not belong to your board.")
+    # Ownership: assigned_agent, owner, or board lead
     if (
         task.assigned_agent_id != agent.id
         and task.owner_agent_id != agent.id
@@ -4435,11 +4437,11 @@ async def agent_generate_pdf(
     ):
         raise HTTPException(
             status_code=403,
-            detail="Du bist nicht der zugewiesene Agent dieses Tasks (und nicht Board Lead).",
+            detail="You are not the assigned agent of this task (and not board lead).",
         )
 
     if not body.markdown and not body.html:
-        raise HTTPException(status_code=422, detail="Entweder 'markdown' ODER 'html' mitschicken.")
+        raise HTTPException(status_code=422, detail="Send either 'markdown' OR 'html'.")
     if body.markdown and body.html:
         raise HTTPException(status_code=422, detail="'markdown' und 'html' schliessen sich aus.")
 
@@ -4461,18 +4463,18 @@ async def agent_generate_pdf(
         detail = e.response.text[:500] if e.response is not None else str(e)
         raise HTTPException(
             status_code=502,
-            detail=f"mc-playwright Sidecar antwortete {e.response.status_code if e.response else '?'}: {detail}",
+            detail=f"mc-playwright sidecar answered {e.response.status_code if e.response else '?'}: {detail}",
         )
     except Exception as e:
         logger.exception("PDF generation failed task=%s: %s", task_id, e)
         raise HTTPException(
             status_code=503,
-            detail=f"PDF-Generation fehlgeschlagen ({type(e).__name__}: {e}). "
-                   f"Pruefe ob mc-playwright Sidecar laeuft (docker ps | grep mc-playwright).",
+            detail=f"PDF generation failed ({type(e).__name__}: {e}). "
+                   f"Check that the mc-playwright sidecar is running (docker ps | grep mc-playwright).",
         )
 
     logger.info(
-        "PDF erzeugt: task=%s agent=%s title=%s deliverable=%s",
+        "PDF created: task=%s agent=%s title=%s deliverable=%s",
         task_id, agent.name, body.title, deliverable.id,
     )
 
@@ -4518,12 +4520,12 @@ async def agent_visual_verify(
     # Load task + ownership check
     task = await session.get(Task, task_id)
     if task is None:
-        raise HTTPException(404, "Task nicht gefunden")
+        raise HTTPException(404, "Task not found")
     _same_board = agent.board_id == task.board_id
     _is_owner = task.assigned_agent_id == agent.id or task.owner_agent_id == agent.id
     if not (_is_owner or (agent.is_board_lead and _same_board)):
         raise HTTPException(
-            403, "Du bist nicht assigned, owner oder same-board Lead auf diesem Task."
+            403, "You are not assigned, owner or same-board lead on this task."
         )
 
     # --- Vault resolve on credential_id --------------------------------------
@@ -4537,7 +4539,7 @@ async def agent_visual_verify(
         if Scope.CREDENTIALS_READ.value not in effective:
             raise HTTPException(
                 403,
-                "credential_id benoetigt Scope 'credentials:read'.",
+                "credential_id needs scope 'credentials:read'.",
             )
         import json as _json
         from app.models.credential import Credential
@@ -4545,11 +4547,11 @@ async def agent_visual_verify(
 
         cred = await session.get(Credential, body.credential_id)
         if cred is None:
-            raise HTTPException(404, f"Credential {body.credential_id} nicht gefunden")
+            raise HTTPException(404, f"Credential {body.credential_id} not found")
         if cred.credential_type != "login":
             raise HTTPException(
                 422,
-                f"Credential ist type='{cred.credential_type}' — nur 'login' wird fuer visual-verify unterstuetzt.",
+                f"Credential is type='{cred.credential_type}' — only 'login' is supported for visual-verify.",
             )
         from app.services.comms_credential_brake import guard_credential_read
 
@@ -4561,12 +4563,12 @@ async def agent_visual_verify(
         username = data.get("username")
         password = data.get("password")
         if not username or not password:
-            raise HTTPException(500, "Credential hat kein username/password Feld.")
+            raise HTTPException(500, "Credential has no username/password field.")
         if not cred.url:
             raise HTTPException(
                 422,
-                "Credential hat keine url — wird fuer Login-Page benoetigt. "
-                "Setze credential.url oder nutze login.url inline.",
+                "Credential has no url — it is needed for the login page. "
+                "Set credential.url or use login.url inline.",
             )
         resolved_login = {
             "url": cred.url,
@@ -4618,24 +4620,24 @@ async def agent_visual_verify(
             detail={
                 "error": "form_login_failed",
                 "message": (
-                    "Form-Login an mc-playwright fehlgeschlagen — Page blieb auf "
-                    "der Login-URL. Vermutlich wurden Username/Password vom "
-                    "Backend abgelehnt, oder der Auth-Guard hat redirected. "
-                    "Der Screenshot zeigt vermutlich die Login-Maske statt "
-                    "der gewuenschten Page."
+                    "Form login via mc-playwright failed — the page stayed on "
+                    "the login URL. Probably the username/password was rejected "
+                    "by the backend, or the auth guard redirected. "
+                    "The screenshot probably shows the login form instead of "
+                    "the wanted page."
                 ),
                 "final_url": login_info.get("final_url"),
                 "reason": login_info.get("reason"),
                 "fix_hints": [
-                    "Pruefe ob die Vault-Credential das richtige Password fuer den User hat.",
-                    "Pruefe ob Backend das Login akzeptiert: curl -X POST <login_url> ...",
-                    "Bei false-positive (Login klappte aber Path-Check zu pessimistisch): "
-                    "setze login.wait_for_url oder login.wait_for_selector im Body.",
+                    "Check that the vault credential has the right password for the user.",
+                    "Check that the backend accepts the login: curl -X POST <login_url> ...",
+                    "On a false positive (login worked but the path check was too pessimistic): "
+                    "set login.wait_for_url or login.wait_for_selector in the body.",
                 ],
             },
         )
 
-    # Deliverables registrieren
+    # Register deliverables
     deliverables = await register_screenshots_as_deliverables(
         session, task_id, agent.id, result,
     )
@@ -4650,15 +4652,15 @@ async def agent_visual_verify(
     tg_sent = False
     tg_skipped_reason: str | None = None
 
-    # G4 (Incident 2026-07-04): Operator bekam dieselben Screenshots doppelt —
-    # zwei Agenten (Selbst-Check nach Deploy + offizielle QA) verifizierten
-    # dieselbe URL im Abstand von 2 Minuten; der Dedup war nur pro Task.
-    # 1) Rollen-Default: Telegram nur vom designierten Verifier (QA/Test/
-    #    Review-Rolle oder Board-Lead). Selbst-Checks anderer Agenten laufen
-    #    silent — die Screenshots sind trotzdem als Deliverables registriert.
-    # 2) URL-Fenster: gleiche URL im selben Board → max. 1 Telegram-Meldung
-    #    pro 30min, egal von welchem Task.
-    # Override fuer beide: force_telegram_resend=true.
+    # G4 (incident 2026-07-04): the operator got the same screenshots twice —
+    # two agents (self-check after deploy + official QA) verified the same
+    # URL 2 minutes apart; the dedup was only per task.
+    # 1) Role default: Telegram only from the designated verifier (QA/test/
+    #    review role or board lead). Self-checks of other agents run
+    #    silent — the screenshots are still registered as deliverables.
+    # 2) URL window: same URL in the same board → max. 1 Telegram message
+    #    per 30 min, no matter from which task.
+    # Override for both: force_telegram_resend=true.
     def _is_designated_verifier() -> bool:
         if agent.is_board_lead:
             return True
@@ -4668,8 +4670,8 @@ async def agent_visual_verify(
     if body.send_to_telegram and not _is_designated_verifier() and not body.force_telegram_resend:
         tg_skipped_reason = "not_verifier"
         logger.info(
-            "visual-verify telegram skipped: agent=%s ist kein designierter "
-            "Verifier (Selbst-Check laeuft silent). "
+            "visual-verify telegram skipped: agent=%s is not a designated "
+            "verifier (self-check runs silent). "
             "Use force_telegram_resend=true to override.",
             agent.name,
         )
@@ -4704,8 +4706,8 @@ async def agent_visual_verify(
         elif url_recently_sent and not body.force_telegram_resend:
             tg_skipped_reason = "url_recently_sent"
             logger.info(
-                "visual-verify telegram dedup: URL wurde in den letzten 30min "
-                "bereits an Telegram gemeldet (board-weit), skipping. agent=%s",
+                "visual-verify telegram dedup: URL was already reported to "
+                "Telegram in the last 30 min (board-wide), skipping. agent=%s",
                 agent.name,
             )
         else:
@@ -4775,14 +4777,14 @@ async def agent_send_operator_report(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Kein Report-Kanal konfiguriert. Der Operator muss den "
-                "Telegram-Reports-Bot ODER SLACK_REPORTS_CHANNEL einrichten."
+                "No report channel configured. The operator must set up the "
+                "Telegram reports bot OR SLACK_REPORTS_CHANNEL."
             ),
         )
 
     text = (body.text or "").strip()
     if not text:
-        raise HTTPException(status_code=422, detail="text darf nicht leer sein.")
+        raise HTTPException(status_code=422, detail="text must not be empty.")
     if len(text) > 4000:
         raise HTTPException(
             status_code=422,
@@ -4801,7 +4803,7 @@ async def agent_send_operator_report(
             ),
         )
 
-    # Task-Context aufloesen: body_task_id > current_task_id (Board Lead) > spawn_session_key (Worker)
+    # Resolve the task context: body_task_id > current_task_id (board lead) > spawn_session_key (worker)
     resolved_task: Task | None = await _resolve_active_task_for_agent(
         agent, body.task_id, session, required=False
     )
@@ -4821,10 +4823,10 @@ async def agent_send_operator_report(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Subtask sendet kein Telegram an den Operator — der Orchestrator (Parent-Task) "
-                "konsolidiert + sendet final. Liefere stattdessen: `mc deliverable` + "
-                "Reflection-Comment + `mc done`. Wenn Boss bewusst Autonomie wollte, "
-                "muesste der Brief das Flag `autonomous_report=true` enthalten."
+                "A subtask sends no Telegram to the operator — the orchestrator (parent task) "
+                "consolidates + sends the final report. Deliver instead: `mc deliverable` + "
+                "reflection comment + `mc done`. If Boss deliberately wanted autonomy, "
+                "the brief would have to contain the flag `autonomous_report=true`."
             ),
         )
 
@@ -4856,7 +4858,7 @@ async def agent_send_operator_report(
             await session.commit()
         except Exception as _rb_exc:
             logger.warning(
-                "Claim-Rollback fehlgeschlagen fuer Task %s: %s — Agent kann Gate nicht retryen",
+                "Claim rollback failed for task %s: %s — the agent cannot retry the gate",
                 resolved_task.id, _rb_exc,
             )
 
@@ -4873,14 +4875,14 @@ async def agent_send_operator_report(
         if deliverable is None:
             raise HTTPException(
                 status_code=404,
-                detail=f"Deliverable {body.deliverable_id} nicht gefunden.",
+                detail=f"Deliverable {body.deliverable_id} not found.",
             )
         if deliverable.deliverable_type != "screenshot":
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    f"deliverable_id verweist auf type='{deliverable.deliverable_type}' — "
-                    "nur 'screenshot' kann als Telegram-Photo angehaengt werden."
+                    f"deliverable_id points to type='{deliverable.deliverable_type}' — "
+                    "only 'screenshot' can be attached as a Telegram photo."
                 ),
             )
         # Ownership check: agent may only send its own deliverables (or its board's)
@@ -4890,15 +4892,15 @@ async def agent_send_operator_report(
         ):
             raise HTTPException(
                 status_code=403,
-                detail="Du darfst nur eigene Deliverables als Telegram-Photo senden (oder Board Lead sein).",
+                detail="You may only send your own deliverables as a Telegram photo (or be board lead).",
             )
         photo_path = await _resolve_deliverable_fs_path(deliverable, session)
         if not photo_path:
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    f"Deliverable {body.deliverable_id} hat keinen aufloesbaren File-Pfad "
-                    f"(path={deliverable.path!r}). Telegram-Photo nicht moeglich."
+                    f"Deliverable {body.deliverable_id} has no resolvable file path "
+                    f"(path={deliverable.path!r}). Telegram photo not possible."
                 ),
             )
 
@@ -4914,16 +4916,16 @@ async def agent_send_operator_report(
         if deliverable is None:
             raise HTTPException(
                 status_code=404,
-                detail=f"Deliverable {body.document_deliverable_id} nicht gefunden.",
+                detail=f"Deliverable {body.document_deliverable_id} not found.",
             )
         # url/data have no path — pointless to send as a document
         if deliverable.deliverable_type in ("url", "data"):
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    f"deliverable_id verweist auf type='{deliverable.deliverable_type}' — "
-                    "url/data haben keinen File-Pfad und koennen nicht als "
-                    "Telegram-Document gesendet werden."
+                    f"deliverable_id points to type='{deliverable.deliverable_type}' — "
+                    "url/data have no file path and cannot be sent as a "
+                    "Telegram document."
                 ),
             )
         # Ownership check: same as the photo path
@@ -4933,15 +4935,15 @@ async def agent_send_operator_report(
         ):
             raise HTTPException(
                 status_code=403,
-                detail="Du darfst nur eigene Deliverables als Telegram-Document senden (oder Board Lead sein).",
+                detail="You may only send your own deliverables as a Telegram document (or be board lead).",
             )
         document_path = await _resolve_deliverable_fs_path(deliverable, session)
         if not document_path:
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    f"Deliverable {body.document_deliverable_id} hat keinen aufloesbaren "
-                    f"File-Pfad (path={deliverable.path!r}). Telegram-Document nicht moeglich."
+                    f"Deliverable {body.document_deliverable_id} has no resolvable "
+                    f"file path (path={deliverable.path!r}). Telegram document not possible."
                 ),
             )
 
@@ -4965,7 +4967,7 @@ async def agent_send_operator_report(
     )
     if not delivered:
         await _rollback_claim()
-        details = "; ".join(f"{r.backend}: {r.detail}" for r in results) or "kein Backend"
+        details = "; ".join(f"{r.backend}: {r.detail}" for r in results) or "no backend"
         if any(not r.retryable for r in results):
             # Semantic rejection (Telegram "can't parse entities", Slack
             # msg_too_long/file_uploads_disabled): the agent must fix the
@@ -4974,7 +4976,7 @@ async def agent_send_operator_report(
             raise HTTPException(status_code=422, detail=details)
         raise HTTPException(
             status_code=503,
-            detail=f"Report-Zustellung fehlgeschlagen ({details}). Retry moeglich.",
+            detail=f"Report delivery failed ({details}). Retry possible.",
         )
     # Telegram's message id survives the fan-out (the old response carried
     # it); with several backends the Telegram one wins.
@@ -5000,14 +5002,14 @@ async def agent_send_operator_report(
                 sender_id=agent.id,
                 body=mirror_text,
             )
-        except Exception as _mirror_exc:  # noqa: BLE001 — best-effort, s.o.
+        except Exception as _mirror_exc:  # noqa: BLE001 — best-effort, see above
             logger.warning(
-                "Origin-Mirror fehlgeschlagen (Task %s -> Thread %s): %s",
+                "Origin mirror failed (task %s -> thread %s): %s",
                 resolved_task.id, resolved_task.origin_thread_id, _mirror_exc,
             )
 
     logger.info(
-        "Operator-Report von %s gesendet via %s (%d chars, task=%s, claimed=%s)",
+        "Operator report from %s sent via %s (%d chars, task=%s, claimed=%s)",
         agent.name, ",".join(channels_delivered), len(text),
         resolved_task.id if resolved_task else None,
         claimed,
@@ -5021,7 +5023,7 @@ async def agent_send_operator_report(
 
 # ── /me/* Auto-Task-Resolution Endpoints ─────────────────────────────────────
 # Agent no longer has to manually put a task UUID into the URL.
-# Backend resolviert via: body.task_id > current_task_id > spawn_session_key.
+# The backend resolves via: body.task_id > current_task_id > spawn_session_key.
 
 @router.post(
     "/me/pdf",
@@ -5228,12 +5230,12 @@ async def agent_get_operator(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
-    """Anzeigename + Zeitzone des Operators, fuer die Anrede in der Jarvis-Persona.
+    """Display name + time zone of the operator, for the salutation in the Jarvis persona.
 
-    Bewusst minimal: kein E-Mail, keine Rolle, keine ID. Der Endpoint existiert
-    nur, damit Jarvis den Operator beim Namen nennen kann statt generisch
-    "Operator" zu sagen. Fail-soft (200 + ok=False), weil der Voice-Agent auch
-    ohne Konfiguration starten koennen muss.
+    Deliberately minimal: no e-mail, no role, no ID. The endpoint only exists
+    so Jarvis can call the operator by name instead of a generic "Operator".
+    Fail-soft (200 + ok=False), because the voice agent must be able to start
+    without configuration too.
     """
     import os
     import uuid as _uuid
@@ -5264,21 +5266,22 @@ async def agent_get_voice_config(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
-    """Welchen Sprach-Anbieter der Operator gebunden hat (ADR-082).
+    """Which voice provider the operator has bound (ADR-082).
 
-    Der voice-worker ruft das zu Beginn JEDES Anrufs auf — nur so wirkt ein
-    Wechsel in MC ohne Container-Neustart. Nur der Jarvis-Agent selbst darf
-    das abfragen; jeder andere Agent bekommt 403 (die Bindung ist Jarvis'
-    Privatsache, kein generisches Runtime-Introspektions-Endpoint).
+    The voice worker calls this at the start of EVERY call — only this way
+    does a change in MC take effect without a container restart. Only the
+    Jarvis agent itself may query this; every other agent gets 403 (the
+    binding is Jarvis' private matter, not a generic runtime introspection
+    endpoint).
 
-    Enthaelt bewusst KEIN Schluesselmaterial (ADR-056 Finding 5). Keys, die
-    der Operator im MC-Tresor gespeichert hat, holt der Worker getrennt und
-    eng begrenzt ueber ``/voice/credentials`` (unten); sonst gilt seine Env.
+    Deliberately contains NO key material (ADR-056 finding 5). Keys the
+    operator stored in the MC vault are fetched by the worker separately and
+    narrowly via ``/voice/credentials`` (below); otherwise its env applies.
     """
     if not is_voice_harness(agent.harness):
         raise HTTPException(
             status_code=403,
-            detail="Nur der Jarvis-Agent darf seine Voice-Bindung abfragen.",
+            detail="Only the Jarvis agent may query its voice binding.",
         )
 
     from app.services.voice_runtime import resolve_voice_config
@@ -5338,23 +5341,22 @@ async def agent_report_voice_unsupported_model(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.TASKS_READ)),
 ):
-    """Der Worker meldet: die gebundene Runtime spricht eine API, die diese
-    Worker-Version nicht kann (ADR-082 Follow-up, z.B. OpenAI Live API statt
+    """The worker reports: the bound runtime speaks an API this worker
+    version cannot handle (ADR-082 follow-up, e.g. OpenAI Live API instead of
     Realtime).
 
-    Macht den stillen Fehlschlag laut: der Worker faellt selbst auf seine
-    Env-Defaults zurueck (sonst bliebe Jarvis stumm) — dieser Call ist NUR
-    dafuer da, dass die Drift in MCs Activity-Feed sichtbar wird, statt dass
-    Mark erst beim naechsten Anruf merkt, dass 'gpt-live-1' nie ankam.
+    Makes the silent failure loud: the worker falls back to its env defaults
+    by itself (otherwise Jarvis would stay mute) — this call ONLY exists so
+    the drift becomes visible in MC's activity feed, instead of the operator
+    noticing only on the next call that 'gpt-live-1' never arrived.
 
-    Nur Jarvis selbst darf das melden (gleiches Gate wie /voice/config).
-    Immer 200 — ein fehlschlagender Melde-Call darf den Worker nicht
-    zusaetzlich stoeren.
+    Only Jarvis itself may report this (same gate as /voice/config).
+    Always 200 — a failing report call must not disturb the worker further.
     """
     if not is_voice_harness(agent.harness):
         raise HTTPException(
             status_code=403,
-            detail="Nur der Jarvis-Agent darf eine Voice-API-Inkompatibilitaet melden.",
+            detail="Only the Jarvis agent may report a voice API incompatibility.",
         )
 
     logger.warning(

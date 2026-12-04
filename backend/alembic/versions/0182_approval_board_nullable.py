@@ -1,10 +1,10 @@
-"""approvals.board_id nullable — group_gate-Approvals sind board-frei (ADR-075).
+"""approvals.board_id nullable — group_gate approvals are board-free (ADR-075).
 
-Gruppen (Multi-Agent-Gruppenchat) hängen bewusst an keinem Board; ihre
-Gates (`action_type="group_gate"`) brauchen deshalb ein Approval ohne
-board_id. Die globale Pending-Liste (GET /approvals) zeigt sie weiterhin;
-board-gescopte Listen (GET /boards/{id}/approvals) filtern sie schlicht
-nicht ein — genau die gewünschte Semantik.
+Groups (multi-agent group chat) deliberately hang off no board; their
+gates (`action_type="group_gate"`) therefore need an approval without a
+board_id. The global pending list (GET /approvals) still shows them;
+board-scoped lists (GET /boards/{id}/approvals) simply do not include
+them — exactly the intended semantics.
 
 Revision ID: 0182
 Revises: 0181_agent_groups
@@ -25,8 +25,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Rückweg nur möglich, wenn keine board-freien Approvals existieren —
-    # die müssten vorher gelöscht oder einem Board zugeordnet werden.
+    # The way back only works when no board-free approvals exist — those
+    # would have to be deleted or assigned to a board first.
     op.alter_column(
         "approvals", "board_id", existing_type=sa.Uuid(), nullable=False
     )

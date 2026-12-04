@@ -68,7 +68,7 @@ async def test_board_lead_delegation_requires_description(client):
         },
     )
     assert resp.status_code == 422
-    assert "Delegation braucht" in resp.json()["detail"]
+    assert "Delegation needs" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -86,7 +86,7 @@ async def test_board_lead_delegation_rejects_short_description(client):
         },
     )
     assert resp.status_code == 422
-    assert "mind. 50 Zeichen" in resp.json()["detail"]
+    assert "at least 50 characters" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio

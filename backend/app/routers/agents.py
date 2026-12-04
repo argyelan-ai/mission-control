@@ -170,9 +170,9 @@ class TriggerPayload(BaseModel):
     message: str = "Please continue with your current task."
 
 
-# Nach so vielen Herzschlaegen ohne context_pct gilt der Kontextwert als
-# unbekannt (NULL). 3 = ein Scrape-Aussetzer wird toleriert, ein Formatwechsel
-# der Statuszeile nicht mehr verschleiert.
+# After this many heartbeats without context_pct the context value counts as
+# unknown (NULL). 3 = one scrape dropout is tolerated, a format change of the
+# status line is no longer hidden.
 CONTEXT_UNKNOWN_AFTER_MISSES = 3
 
 
@@ -828,7 +828,7 @@ async def setup_agent_coordination(
             if not agent.memory_md and rendered.get("MEMORY.md"):
                 agent.memory_md = rendered["MEMORY.md"]
         except Exception as e:
-            logger.warning("Template-Rendering fehlgeschlagen fuer %s: %s — nutze Fallback", agent.name, e)
+            logger.warning("Template rendering failed for %s: %s — using fallback", agent.name, e)
             agent.soul_md = config["soul_md"]
 
         # Regenerate tools_md for all agents with an existing token
@@ -1251,15 +1251,15 @@ _SQL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 async def _clear_agent_references(session: AsyncSession, agent_id: uuid.UUID) -> None:
-    """Löst jede Fremdschlüssel-Referenz auf diesen Agenten auf.
+    """Resolve every foreign-key reference to this agent.
 
-    Liest die Referenzen aus dem laufenden Schema (SQLAlchemy-Inspector), statt
-    sie in einer Liste zu pflegen: NOT-NULL-Spalten werden mitsamt Zeile
-    gelöscht, nullable Spalten auf NULL gesetzt. Fremdschlüssel, die schon eine
-    ON-DELETE-Regel tragen, bleiben der Datenbank überlassen.
+    Reads the references from the live schema (SQLAlchemy inspector) instead
+    of keeping them in a list: NOT NULL columns are deleted together with
+    their row, nullable columns set to NULL. Foreign keys that already carry
+    an ON DELETE rule are left to the database.
 
-    Die UUID wird in beiden Schreibweisen gebunden — Postgres speichert sie mit
-    Bindestrichen, das SQLite-Testschema als 32 Hex-Zeichen.
+    The UUID is bound in both spellings — Postgres stores it with hyphens,
+    the SQLite test schema as 32 hex characters.
     """
     from sqlalchemy import inspect as _sa_inspect
 
@@ -1267,8 +1267,8 @@ async def _clear_agent_references(session: AsyncSession, agent_id: uuid.UUID) ->
         insp = _sa_inspect(sync_session.get_bind())
         found: list[tuple[str, str, bool]] = []
         for table in insp.get_table_names():
-            # Niemals die agents-Tabelle selbst anfassen: eine Selbst-Referenz
-            # würde sonst fremde Agenten treffen.
+            # Never touch the agents table itself: a self-reference would
+            # otherwise hit other agents.
             if table == "agents":
                 continue
             nullable = {c["name"]: c["nullable"] for c in insp.get_columns(table)}
@@ -1276,11 +1276,11 @@ async def _clear_agent_references(session: AsyncSession, agent_id: uuid.UUID) ->
                 if fk.get("referred_table") != "agents":
                     continue
                 if (fk.get("options") or {}).get("ondelete"):
-                    continue  # die Datenbank räumt selbst auf
+                    continue  # the database cleans up itself
                 for col in fk.get("constrained_columns", []):
                     if not (_SQL_NAME_RE.match(table) and _SQL_NAME_RE.match(col)):
                         logger.warning(
-                            "FK-Aufräumen übersprungen: unerwarteter Bezeichner %s.%s",
+                            "FK cleanup skipped: unexpected identifier %s.%s",
                             table,
                             col,
                         )
@@ -1376,15 +1376,15 @@ async def delete_agent(
         )
     )
 
-    # Agent-gebundene Referenz-Dateien (0172): Row + Datei zusammen löschen,
-    # statt sie per ON DELETE SET NULL zu verwaisen. Fehler blockieren den
-    # Delete nie (Konvention von reference_cleanup).
+    # Agent-bound reference files (0172): delete row + file together instead
+    # of orphaning them via ON DELETE SET NULL. Errors never block the
+    # delete (reference_cleanup convention).
     try:
         from app.services.reference_cleanup import delete_references_for
 
         await delete_references_for(session, agent_id=agent_id)
     except Exception:  # noqa: BLE001
-        logger.warning("Agent-Referenzen nicht löschbar", exc_info=True)
+        logger.warning("Agent references could not be deleted", exc_info=True)
 
     # Chat package P2: the pictures its tools produced in the chat go with
     # the agent (same never-block-the-delete convention).
@@ -1393,19 +1393,19 @@ async def delete_agent(
 
         await asyncio.to_thread(chat_media.delete_for_agent, str(agent_id))
     except Exception:  # noqa: BLE001
-        logger.warning("Chat-Bilder nicht löschbar", exc_info=True)
+        logger.warning("Chat pictures could not be deleted", exc_info=True)
 
-    # FK-Aufräumen — aus dem Schema abgeleitet, nicht aus einer Liste.
+    # FK cleanup — derived from the schema, not from a list.
     #
-    # Bis 31.08.2026 standen hier zwei handgepflegte Tabellenlisten. Jede
-    # Migration, die eine neue Tabelle mit agent_id anlegte, fehlte darin —
-    # still, bis jemand einen Agenten löschen wollte und ein HTTP 500
-    # ForeignKeyViolationError bekam (live belegt an model_usage_events).
-    # Der Schema-Durchgang kennt jede Tabelle, auch die von morgen.
+    # Until 31.08.2026 two hand-kept table lists stood here. Every migration
+    # that added a new table with agent_id was missing from them — silently,
+    # until someone wanted to delete an agent and got an HTTP 500
+    # ForeignKeyViolationError (proven live on model_usage_events).
+    # The schema pass knows every table, including tomorrow's.
     #
-    # Regeln: Spalte NOT NULL -> Zeile löschen. Spalte nullable -> auf NULL
-    # setzen. Fremdschlüssel mit eigener ON-DELETE-Regel überspringen — die
-    # erledigt die Datenbank selbst.
+    # Rules: column NOT NULL -> delete the row. Column nullable -> set to
+    # NULL. Skip foreign keys with their own ON DELETE rule — the database
+    # handles those itself.
     await _clear_agent_references(session, agent_id)
 
     # External-artifact cleanup (found 2026-07-11 — DELETE only touched the DB,
@@ -2809,16 +2809,16 @@ def _is_own_message(message, agent: Agent) -> bool:
 
 
 def _group_message_visible_to(message, thread, agent: Agent) -> bool:
-    """Mention-Filter für Gruppen-Threads (Gruppenchat V1, Sturm-Schutz).
+    """Mention filter for group threads (group chat V1, storm protection).
 
-    Auf einem Thread(kind="group") wird eine Nachricht nur zugestellt, wenn
-    der Agent in ``message.mentions`` steht — fold-tolerant gegen Slug UND
-    Name (chat_inbound._fold: Gross/Klein, ``-``/``_`` egal). Ohne mentions
-    wird NIEMAND geweckt: ein unaufgeforderter Agenten-Post kann so
-    strukturell keinen anderen Agenten triggern; das Wort erteilen nur die
-    Runden-Engine, Marks @-Mentions und explizite Agenten-@-Mentions.
-    Cursor rücken trotzdem vor (Aufrufer behandelt das wie _is_own_message).
-    Alle anderen Thread-Arten bleiben ungefiltert (bestehendes Verhalten).
+    On a Thread(kind="group") a message is only delivered when the agent is
+    in ``message.mentions`` — fold-tolerant against slug AND name
+    (chat_inbound._fold: case, ``-``/``_`` do not matter). Without mentions
+    NOBODY is woken: an unprompted agent post therefore structurally cannot
+    trigger another agent; only the round engine, the operator's @-mentions
+    and explicit agent @-mentions give the floor.
+    Cursors still advance (the caller treats this like _is_own_message).
+    All other thread kinds stay unfiltered (existing behaviour).
     """
     if thread.kind != "group":
         return True
@@ -3022,11 +3022,11 @@ async def _collect_new_messages(session: AsyncSession, agent: Agent, acked: dict
     poll would echo the agent's own posts back into a redelivery loop.
     """
     out: list[dict] = []
-    # Frisch angelegte Cursor muessen persistiert werden, auch wenn dieser
-    # Poll nichts liefert — sonst rollt die Session den fast-forward zurueck
-    # und der naechste Poll fast-forwardet ERNEUT ueber inzwischen
-    # eingetroffene Messages hinweg. (Explizites created-Signal statt
-    # `cursor in session.new`: Autoflush leert session.new vor dem Check.)
+    # Freshly created cursors must be persisted even when this poll returns
+    # nothing — otherwise the session rolls the fast-forward back and the
+    # next poll fast-forwards AGAIN past messages that arrived meanwhile.
+    # (Explicit created signal instead of `cursor in session.new`: autoflush
+    # empties session.new before the check.)
     resolved, changed = await _resolve_agent_threads_with_cursors(session, agent)
     for thread, thread_task, cursor in resolved:
         tid = str(thread.id)
@@ -3867,7 +3867,7 @@ async def agent_poll(
     # Set the active-task lock — analogous to comment auto-ACK in
     # agent_scoped.py:3788 and PATCH-ACK in agent_scoped.py:1294.
     # Without this, agent.current_task_id stays None and mc delegate /
-    # mc help-request / mc clarification respond with 409 "Kein aktiver Task"
+    # mc help-request / mc clarification respond with 409 (no active task)
     # for agents that work via push dispatch and want to delegate BEFORE
     # the first comment (live bug Boss 2026-04-25: 6-minute loop on the
     # weather task before the first comment, multiple mc delegate 409s). Same
@@ -4420,7 +4420,7 @@ _WITHDRAWN_TASK_STATUSES = ("inbox", "cancelled", "aborted", "failed")
 
 def _delivered_not_yet_claimed(task, attempt_id) -> bool:
     """A card the poll delivered and the bridge is still waiting on the
-    model for (19.10.2026, "zustellen ist nicht arbeiten"): inbox,
+    model for (19.10.2026, "delivering is not working"): inbox,
     dispatched_at set, not acked, and the bridge reports the SAME dispatch
     attempt. The omp-bridge (ACP) claims only on the model's first sign of
     life, so this shape is live work, not a withdrawal. Every requeue path
@@ -4869,11 +4869,11 @@ async def agent_heartbeat(
         except Exception:  # noqa: BLE001 — bookkeeping only
             pass
     elif payload.context_pct is None and agent.context_tokens is not None:
-        # "Kein Wert" statt "alter Wert" (10.09.2026): meldet ein Agent drei
-        # Herzschlaege in Folge keinen Kontextwert (Statuszeile nicht erkannt,
-        # frische Session), wird der gespeicherte Wert zu NULL = unbekannt.
-        # Sonst zeigt die Startseite einen Stunden alten Prozentwert als
-        # aktuell — und warnt bei "100 %", waehrend der Agent bei 10 % steht.
+        # "No value" instead of "old value" (10.09.2026): when an agent
+        # reports no context value for three heartbeats in a row (status line
+        # not recognised, fresh session), the stored value becomes NULL =
+        # unknown. Otherwise the start page shows an hours-old percentage as
+        # current — and warns at "100 %" while the agent is at 10 %.
         try:
             _r = await get_redis()
             _miss = await _r.incr(f"mc:ctx:miss:{agent.id}")

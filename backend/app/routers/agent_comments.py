@@ -373,23 +373,23 @@ async def _create_comment(
         raise HTTPException(
             status_code=409,
             detail=(
-                f"Task ist {task.status} — ein `{payload.comment_type}`-Kommentar "
-                "erreicht hier niemanden mehr. Ein Folgeauftrag gehoert in einen "
-                "NEUEN Task: `mc delegate \"…\" --to <agent> --description \"…\"` "
-                "(geht auch ohne aktiven Task, wenn du Board Lead bist)."
+                f"Task is {task.status} — a `{payload.comment_type}` comment "
+                "no longer reaches anyone here. A follow-up job belongs in a "
+                "NEW task: `mc delegate \"…\" --to <agent> --description \"…\"` "
+                "(works without an active task too if you are the board lead)."
             ),
         )
 
-    # ── Reflexions-Triage (2026-09-11): Urteil validieren, BEVOR irgendetwas
-    # geschrieben wird. Drei Urteile, siehe _parse_reflection_verdict. Nur
-    # der Lead darf triagieren — sonst waere die Triage selbst umgehbar.
+    # ── Reflection triage (2026-09-11): validate the verdict BEFORE anything
+    # is written. Three verdicts, see _parse_reflection_verdict. Only the
+    # lead may triage — otherwise the triage itself could be bypassed.
     reflection_verdict: dict | None = None
     if payload.comment_type == "reflection_verdict":
         if not is_lead_agent(agent):
             raise HTTPException(
                 status_code=403,
                 detail=(
-                    "Nur der Board Lead darf Reflexionen triagieren "
+                    "Only the board lead may triage reflections "
                     "(uebernehmen/ablehnen/spaeter)."
                 ),
             )
@@ -525,7 +525,7 @@ async def _create_comment(
         task.updated_at = utcnow()
         session.add(task)
         logger.info(
-            "Report-back Contract erfuellt von %s fuer Task '%s'",
+            "Report-back contract fulfilled by %s for task '%s'",
             agent.name, task.title[:60],
         )
 
@@ -563,9 +563,9 @@ async def _create_comment(
                 from app.services.task_lifecycle import handle_human_review_handoff
                 await handle_human_review_handoff(session, task, board_id, developer=agent)
 
-    # ── Lead-Eskalation (Fix A): Lead entscheidet, dass der Blocker ein
-    # Operator-Fall ist → sofort Stufe 2 (Approval + Telegram), Triage-Frist
-    # nicht abwarten.
+    # ── Lead escalation (Fix A): the lead decides the blocker is an
+    # operator case → stage 2 right away (approval + Telegram), without
+    # waiting for the triage window.
     if (
         payload.comment_type == "escalate_to_operator"
         and task.status == "blocked"
@@ -573,7 +573,7 @@ async def _create_comment(
         from app.services.blocker_triage import escalate_blocker_to_operator
         if not is_lead_agent(agent):
             logger.info(
-                "escalate_to_operator ignoriert: %s ist kein Lead", agent.name,
+                "escalate_to_operator ignored: %s is not a lead", agent.name,
             )
         else:
             try:
@@ -582,7 +582,7 @@ async def _create_comment(
                 )
             except Exception as e:
                 logger.warning(
-                    "Lead-Eskalation fehlgeschlagen fuer Task %s: %s", task.id, e,
+                    "Lead escalation failed for task %s: %s", task.id, e,
                 )
 
     # Phase Approval Workflow: phase_approved / phase_rewrite_request trigger parent action
@@ -609,17 +609,17 @@ async def _create_comment(
     # agent's cli-bridge poll.sh picks it up on the next tick via
     # GET /agent/me/comments. This makes delivery runtime-agnostic.
 
-    # ── Reflexions-Triage (2026-09-11) — ersetzt die alte automatische
-    # Reflection → Agent-Memory Pipeline (Phase B, 2026-04-11).
+    # ── Reflection triage (2026-09-11) — replaces the old automatic
+    # reflection → agent memory pipeline (Phase B, 2026-04-11).
     #
-    # VORHER: jeder `reflection`-Kommentar landete UNGEFILTERT als
-    # BoardMemory(memory_type='lesson') im Vault — 81 Lessons in 2 Tagen,
-    # unbelegt und dopplt (Mark, 11.09.2026). JETZT: ein `reflection`-Kommentar
-    # legt fuer sich genommen KEINE Memory mehr an. Nur wenn der Lead
-    # anschliessend explizit mit `reflection_verdict`/Urteil=uebernehmen
-    # antwortet, entsteht ein BoardMemory-Eintrag — mit Quelle. `ablehnen`
-    # und `spaeter` bleiben als sichtbarer Kommentar stehen, schreiben aber
-    # nichts in board_memory/Vault. Siehe _handle_reflection_verdict.
+    # BEFORE: every `reflection` comment landed UNFILTERED as
+    # BoardMemory(memory_type='lesson') in the vault — 81 lessons in 2 days,
+    # without evidence and duplicated (operator, 11.09.2026). NOW: a
+    # `reflection` comment on its own creates NO memory any more. Only when
+    # the lead then answers explicitly with `reflection_verdict`/Urteil=uebernehmen
+    # is a BoardMemory entry created — with a source. `ablehnen` and
+    # `spaeter` stay as a visible comment but write nothing to
+    # board_memory/vault. See _handle_reflection_verdict.
     if payload.comment_type == "reflection_verdict" and reflection_verdict is not None:
         await _handle_reflection_verdict(session, task, agent, reflection_verdict)
 
@@ -636,10 +636,10 @@ async def _create_comment(
         and task.assigned_agent_id != agent.id
     ):
         response["delivery_hint"] = (
-            "Worker bekommt diesen `message`-Comment nicht via /me/poll — "
-            "er ist als Routine-Notiz/Audit klassifiziert. Fuer Briefings "
-            "auf existierende Tasks nutze `mc comment handoff \"...\"`, "
-            "fuer neue Sub-Aufgaben `mc delegate`."
+            "The worker does not get this `message` comment via /me/poll — "
+            "it is classified as a routine note/audit. For briefings "
+            "on existing tasks use `mc comment handoff \"...\"`, "
+            "for new subtasks `mc delegate`."
         )
     return response
 
@@ -685,16 +685,17 @@ def _extract_reflection_lesson(content: str) -> str:
     return tail if len(tail) >= 20 else ""
 
 
-# ── Reflexions-Triage (2026-09-11) ───────────────────────────────────────────
+# ── Reflection triage (2026-09-11) ───────────────────────────────────────────
 #
-# Ersetzt die vorherige "jede Reflexion wird automatisch Lesson"-Pipeline.
-# Entscheid Mark, 11.09.2026: 81 Lessons in 2 Tagen — unbelegt, doppelt,
-# unbewertet verwaessern den Speicher genau dann, wenn er im naechsten
-# Dispatch als Treffer zurueckkommt. Ab jetzt bewertet der Lead JEDE
-# Reflexion mit GENAU EINEM von drei Urteilen — nur "uebernehmen" darf eine
-# BoardMemory(memory_type='lesson') anlegen; "ablehnen" (mit Begruendung)
-# und "spaeter" (mit Ausloeser) bleiben als sichtbarer Kommentar stehen und
-# schreiben nichts in board_memory/Vault.
+# Replaces the earlier "every reflection automatically becomes a lesson"
+# pipeline. Operator decision, 11.09.2026: 81 lessons in 2 days — without
+# evidence, duplicated and unrated, they dilute the memory exactly when it
+# comes back as a hit in the next dispatch. From now on the lead rates EVERY
+# reflection with EXACTLY ONE of three verdicts — only "uebernehmen" (adopt)
+# may create a BoardMemory(memory_type='lesson'); "ablehnen" (reject, with
+# Begruendung) and "spaeter" (later, with Ausloeser) stay as a visible
+# comment and write nothing to board_memory/vault.
+# The verdict keywords are a wire format agents write (english-sweep R1).
 
 _VERDICT_ALIASES: dict[str, str] = {
     "uebernehmen": "uebernehmen",
@@ -785,7 +786,7 @@ async def _handle_reflection_verdict(
     """
     if verdict["verdict"] != "uebernehmen":
         logger.info(
-            "Reflexions-Triage: Urteil '%s' fuer Task '%s' — kein BoardMemory-Eintrag.",
+            "Reflection triage: verdict '%s' for task '%s' — no BoardMemory entry.",
             verdict["verdict"], task.title[:60],
         )
         return
@@ -805,8 +806,8 @@ async def _handle_reflection_verdict(
     reflection = result.first()
     if not reflection or not (reflection.content or "").strip():
         logger.warning(
-            "Reflexions-Triage: Urteil 'uebernehmen' fuer Task '%s' ohne "
-            "Reflexions-Kommentar — kein BoardMemory-Eintrag.",
+            "Reflection triage: verdict 'uebernehmen' for task '%s' without a "
+            "reflection comment — no BoardMemory entry.",
             task.title[:60],
         )
         return
@@ -821,9 +822,9 @@ async def _handle_reflection_verdict(
         title=f"Lesson: {task.title[:60]}",
         content=f"{lesson_text}\n\n**Quelle:** {verdict['quelle']}",
         memory_type="lesson",
-        source=agent.name,  # der triagierende Lead, nicht der Reflektierende
+        source=agent.name,  # the triaging lead, not the reflecting agent
         tags=["triaged", "uebernehmen"],
-        auto_generated=False,  # von einem Menschen(-Agenten)-Urteil ausgeloest, nicht blind-automatisch
+        auto_generated=False,  # triggered by a (human or agent) verdict, not blindly automatic
     )
     session.add(lesson_memory)
     await session.commit()
@@ -832,8 +833,8 @@ async def _handle_reflection_verdict(
         from app.services.memory_indexing import index_memory
         await index_memory(lesson_memory)
     except Exception as e:
-        logger.warning("Reflexions-Triage: index_memory failed: %s", e)
+        logger.warning("Reflection triage: index_memory failed: %s", e)
     logger.info(
-        "Reflexions-Triage: Lead %s hat Reflexion fuer '%s' uebernommen (Quelle: %s)",
+        "Reflection triage: lead %s adopted the reflection for '%s' (source: %s)",
         agent.name, task.title[:60], verdict["quelle"],
     )

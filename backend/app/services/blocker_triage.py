@@ -1,24 +1,24 @@
-"""Lead-first Blocker-Triage (Autonomy Hardening, Fix A).
+"""Lead-first blocker triage (Autonomy Hardening, Fix A).
 
-Eskalations-Leiter fuer Agent-Blocker:
+Escalation ladder for agent blockers:
 
-  Stufe 1 (Lead-Triage):  Blocker → Board-Lead bekommt einen actionable
-                          Kommentar und darf selbst loesen (resolution +
-                          PATCH in_progress). KEIN Operator-Approval,
-                          KEIN Telegram.
-  Stufe 2 (Operator):     Erst wenn das Triage-Fenster ablaeuft (Watchdog)
-                          oder der Lead explizit eskaliert
-                          (comment_type=escalate_to_operator), entsteht das
-                          blocker_decision-Approval + Telegram — wie frueher.
+  Stage 1 (lead triage):  blocker → the board lead gets an actionable
+                          comment and may resolve it itself (resolution +
+                          PATCH in_progress). NO operator approval,
+                          NO Telegram.
+  Stage 2 (operator):     Only when the triage window expires (watchdog)
+                          or the lead escalates explicitly
+                          (comment_type=escalate_to_operator) is the
+                          blocker_decision approval + Telegram created — as before.
 
-Direkt zu Stufe 2 gehen:
-  - blocker_type in {decision_needed, permission_needed} (echte Operator-Entscheide)
-  - Boards mit blocker_triage_minutes == 0 (Triage abgeschaltet)
-  - Boards ohne (anderen) Lead — niemand da, der triagieren koennte
+Go straight to stage 2:
+  - blocker_type in {decision_needed, permission_needed} (real operator decisions)
+  - boards with blocker_triage_minutes == 0 (triage switched off)
+  - boards without an (other) lead — nobody there who could triage
 
-Das Blocker-Payload der Stufe 1 lebt in Redis (kein Approval-Row existiert
-noch). Faellt Redis aus, rekonstruiert die Eskalation das Payload aus dem
-letzten Blocker-Kommentar — gleiche Degradation wie der Alt-Flow.
+The stage-1 blocker payload lives in Redis (no approval row exists yet).
+If Redis is down, the escalation rebuilds the payload from the last
+blocker comment — the same degradation as the old flow.
 """
 
 from __future__ import annotations
@@ -40,12 +40,12 @@ from app.utils import utcnow
 
 logger = logging.getLogger("mc.blocker_triage")
 
-# Blocker-Typen, die immer ein Operator-Entscheid sind — keine Lead-Triage.
+# Blocker types that are always an operator decision — no lead triage.
 OPERATOR_ONLY_BLOCKER_TYPES = {"decision_needed", "permission_needed"}
 
 TRIAGE_KEY_PREFIX = "mc:blocker:triage"
-# TTL deutlich groesser als jedes plausible Triage-Fenster; verwaiste Keys
-# (Task verliess blocked ohne Eskalation) verfallen von selbst.
+# TTL well above any plausible triage window; orphaned keys
+# (task left blocked without escalation) expire on their own.
 TRIAGE_PAYLOAD_TTL = 48 * 3600
 
 
@@ -57,8 +57,8 @@ async def store_triage_payload(task_id: uuid.UUID, payload: dict) -> None:
     try:
         redis = await get_redis()
         await redis.set(triage_key(task_id), json.dumps(payload), ex=TRIAGE_PAYLOAD_TTL)
-    except Exception as exc:  # noqa: BLE001 — Redis ist optional, Fallback existiert
-        logger.warning("Triage-Payload konnte nicht gespeichert werden (%s): %s", task_id, exc)
+    except Exception as exc:  # noqa: BLE001 — Redis is optional, a fallback exists
+        logger.warning("Triage payload could not be stored (%s): %s", task_id, exc)
 
 
 async def load_triage_payload(task_id: uuid.UUID) -> dict | None:
@@ -71,7 +71,7 @@ async def load_triage_payload(task_id: uuid.UUID) -> dict | None:
             raw = raw.decode()
         return json.loads(raw)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Triage-Payload konnte nicht gelesen werden (%s): %s", task_id, exc)
+        logger.warning("Triage payload could not be read (%s): %s", task_id, exc)
         return None
 
 
@@ -80,15 +80,15 @@ async def clear_triage_payload(task_id: uuid.UUID) -> None:
         redis = await get_redis()
         await redis.delete(triage_key(task_id))
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Triage-Payload delete fehlgeschlagen (%s): %s", task_id, exc)
+        logger.debug("Triage payload delete failed (%s): %s", task_id, exc)
 
 
 def is_lead_agent(agent: Agent) -> bool:
-    """Einheitliche Lead-Erkennung fuer Triage-Rechte (Gate-Ausnahme,
-    escalate_to_operator). `is_board_lead` UND role='lead' zaehlen — die
-    Triage-Benachrichtigung laeuft ueber find_agent_by_role(LEAD), das auf
-    `role` matcht; wer benachrichtigt wird, muss auch loesen duerfen
-    (sonst 403 fuer den zustaendigen Lead = Incident-Reproduktion)."""
+    """Single lead detection for triage rights (gate exception,
+    escalate_to_operator). `is_board_lead` AND role='lead' both count — the
+    triage notification goes through find_agent_by_role(LEAD), which matches
+    on `role`; whoever is notified must also be allowed to resolve
+    (otherwise a 403 for the responsible lead = reproducing the incident)."""
     if agent.is_board_lead:
         return True
     return (agent.role or "").strip().lower() == "lead"
@@ -115,7 +115,7 @@ async def start_lead_triage(
     blocker_payload: dict,
     triage_minutes: int,
 ) -> None:
-    """Stufe 1: Blocker-Payload parken + Lead actionable informieren."""
+    """Stage 1: park the blocker payload + inform the lead in an actionable way."""
     await store_triage_payload(task.id, blocker_payload)
 
     question = blocker_payload.get("question") or ""
@@ -157,7 +157,7 @@ async def start_lead_triage(
         },
     )
     logger.info(
-        "Lead-Triage gestartet: task=%s agent=%s lead=%s fenster=%dmin",
+        "Lead triage started: task=%s agent=%s lead=%s window=%dmin",
         task.id, agent.name, lead.name, triage_minutes,
     )
 
@@ -165,7 +165,7 @@ async def start_lead_triage(
 async def _payload_from_comments(
     session: AsyncSession, task: Task,
 ) -> dict:
-    """Fallback: Blocker-Payload aus dem letzten Blocker-Kommentar rekonstruieren."""
+    """Fallback: rebuild the blocker payload from the last blocker comment."""
     cmt = (await session.exec(
         select(TaskComment)
         .where(TaskComment.task_id == task.id)
@@ -190,11 +190,11 @@ async def escalate_blocker_to_operator(
     blocker_payload: dict | None = None,
     lead_context: bool = True,
 ) -> Approval | None:
-    """Stufe 2: blocker_decision-Approval erstellen + Telegram + Warning-Event.
+    """Stage 2: create the blocker_decision approval + Telegram + warning event.
 
-    ``reason``: "direct" (Typ/Board erzwingt Operator), "triage_timeout"
-    (Watchdog), "lead_escalated" (expliziter Lead-Entscheid).
-    Idempotent: existiert bereits ein pending Approval, passiert nichts.
+    ``reason``: "direct" (type/board forces the operator), "triage_timeout"
+    (watchdog), "lead_escalated" (explicit lead decision).
+    Idempotent: if a pending approval already exists, nothing happens.
     """
     existing = (await session.exec(
         select(Approval).where(
@@ -214,7 +214,7 @@ async def escalate_blocker_to_operator(
     agent = await session.get(Agent, task.assigned_agent_id) if task.assigned_agent_id else None
     agent_name = agent.name if agent else "unbekannt"
 
-    # Lead-Kontext anreichern: was hat der Lead waehrend der Triage kommentiert?
+    # Enrich with lead context: what did the lead comment during the triage?
     if lead_context:
         lead = await find_board_lead(session, task.board_id)
         if lead:
@@ -275,6 +275,6 @@ async def escalate_blocker_to_operator(
         detail={"escalation_reason": reason},
     )
     logger.info(
-        "Blocker eskaliert an Operator: task=%s reason=%s", task.id, reason,
+        "Blocker escalated to operator: task=%s reason=%s", task.id, reason,
     )
     return approval

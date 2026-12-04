@@ -12,7 +12,7 @@ module is the template, this is deliberately not a second pattern:
 Only keys in ``AI_PROVIDER_SETTING_FIELDS`` may be overridden — the allowlist
 is the security boundary, exactly as in ``channel_config``.
 
-── Warum die Keys NICHT auf das Settings-Singleton wandern ────────────────
+── Why the keys do NOT move onto the settings singleton ───────────────────
 Channel config applies Telegram tokens onto ``settings`` because dozens of
 call sites read ``settings.telegram_bot_token``. The keys here (``hf_token``,
 ``ollama_api_key``, ``embeddings_api_key``, ``embeddings_cloud_api_key``)
@@ -29,7 +29,7 @@ named accessors below, and only the MC-function consumers call them:
 ``harness_compat.resolve_provider_credentials`` (the agent-runtime path) does
 not import this module, and ``tests/test_provider_credentials.py`` pins that.
 
-── Provider-Auflösung ────────────────────────────────────────────────────
+── Provider resolution ───────────────────────────────────────────────────
 An empty ``ai_embeddings_url`` / ``_model`` / ``ai_insights_model`` means
 "inherit the function's legacy source" (spark_embedding_url, the runtime
 model resolver). That is what keeps the defaults identical to today's
@@ -96,8 +96,8 @@ async def stored_overrides(session: AsyncSession) -> dict[str, str]:
             continue
         if allowed is not None and row.value not in allowed:
             logger.warning(
-                "app_settings: %r=%r ist kein gueltiger Wert mehr (%s) — "
-                "ignoriert; einmal neu speichern raeumt die Zeile auf",
+                "app_settings: %r=%r is no longer a valid value (%s) — "
+                "ignored; saving once again cleans up the row",
                 row.key, row.value, ", ".join(allowed),
             )
             continue
@@ -117,14 +117,14 @@ async def apply_ai_provider_overrides(session: AsyncSession) -> dict[str, str]:
             allowed = AI_PROVIDER_SETTING_FIELDS[key]
             if allowed is not None and value not in allowed:
                 logger.warning(
-                    "app_settings: %r=%r ist kein gueltiger Wert (%s) — ignoriert",
+                    "app_settings: %r=%r is not a valid value (%s) — ignored",
                     key, value, ", ".join(allowed),
                 )
                 continue
             setattr(settings, key, value)
             applied[key] = value
     except Exception as e:  # noqa: BLE001 — degrade to env defaults
-        logger.warning("ai provider overrides nicht anwendbar: %s", e)
+        logger.warning("ai provider overrides not applicable: %s", e)
     return applied
 
 
@@ -174,7 +174,7 @@ async def _secret(key: str) -> str | None:
         async with async_session_maker() as session:
             return await get_secret_plaintext_by_key(session, key)
     except Exception as e:  # noqa: BLE001
-        logger.warning("secret %s nicht lesbar: %s", key, e)
+        logger.warning("secret %s not readable: %s", key, e)
         return None
 
 

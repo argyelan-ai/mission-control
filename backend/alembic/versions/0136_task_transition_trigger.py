@@ -1,13 +1,13 @@
-"""Task-Status-Transition-Trigger — Invariante aus der Ur-Instanz in Code giessen.
+"""Task status transition trigger — cast the invariant from the original instance into code.
 
-`enforce_task_transition` existierte bisher NUR in der Ur-Instanz-DB (manuell
-angelegt, in keiner Migration) — Fresh-Installs liefen ohne die Invariante.
-Das adversariale Review 2026-07-04 fand dadurch einen Fix, der auf Fresh-
-Installs funktioniert haette, in der Ur-Instanz aber crashte (done→inbox).
-Ab jetzt haben alle Installationen dieselbe Transition-Matrix.
+`enforce_task_transition` existed so far ONLY in the original instance's DB
+(created by hand, in no migration) — fresh installs ran without the invariant.
+Because of that, the adversarial review 2026-07-04 found a fix that would have
+worked on fresh installs but crashed on the original instance (done→inbox).
+From now on all installations have the same transition matrix.
 
-Idempotent: CREATE OR REPLACE + DROP TRIGGER IF EXISTS — auf der Ur-Instanz
-ein No-op-Aequivalent, auf Fresh-Installs die Neuanlage.
+Idempotent: CREATE OR REPLACE + DROP TRIGGER IF EXISTS — a no-op equivalent
+on the original instance, a fresh creation on fresh installs.
 
 Revision ID: 0136
 Revises: 0135
@@ -19,7 +19,7 @@ down_revision = "0135"
 branch_labels = None
 depends_on = None
 
-# 1:1 der Live-Definition (pg_get_functiondef, 2026-07-04).
+# 1:1 copy of the live definition (pg_get_functiondef, 2026-07-04).
 _FUNCTION_SQL = """
 CREATE OR REPLACE FUNCTION public.validate_task_transition()
  RETURNS trigger
@@ -57,7 +57,7 @@ FOR EACH ROW EXECUTE FUNCTION validate_task_transition()
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
-        return  # plpgsql-Trigger — MC laeuft produktiv nur auf Postgres
+        return  # plpgsql trigger — MC runs in production only on Postgres
     op.execute(_FUNCTION_SQL)
     op.execute("DROP TRIGGER IF EXISTS enforce_task_transition ON public.tasks")
     op.execute(_TRIGGER_SQL)

@@ -37,14 +37,14 @@ from app.utils import utcnow
 #: engines MC starts over SSH (``vllm_docker``, ``llamacpp_docker``,
 #: ``ssh_process``) — a recipe's engine IS the runtime_type of its instance.
 #:
-#: Rezept-Umschalter (02.09.2026): ``sparkrun`` ist kein Engine-Wert mehr.
-#: Ein sparkrun-Rezept ist ein gewöhnlicher Startbefehl (``uvx sparkrun run …``)
-#: und wird beim Import/Startup zu ``vllm_docker`` umgewandelt
-#: (services/local_registry.normalise_legacy_engine) — der Befehl bleibt.
+#: Recipe switcher (02.09.2026): ``sparkrun`` is no longer an engine value.
+#: A sparkrun recipe is an ordinary start command (``uvx sparkrun run …``)
+#: and is converted to ``vllm_docker`` on import/startup
+#: (services/local_registry.normalise_legacy_engine) — the command stays.
 ENGINES = ("vllm_docker", "llamacpp_docker", "ssh_process")
 
-#: Der alte Engine-Wert, den Seeds/Registries noch liefern dürfen — wird
-#: umgewandelt, nie abgelehnt und nie gespeichert.
+#: The old engine value that seeds/registries may still deliver — it is
+#: converted, never rejected and never stored.
 LEGACY_ENGINE_SPARKRUN = "sparkrun"
 
 #: CPU architecture of the target box. ``any`` = runs on both; used as the
@@ -92,40 +92,40 @@ class LocalRecipe(SQLModel, table=True):
     recipe_ref: str | None = Field(default=None, max_length=256)
     launch_template: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
-    # ── Rezept-Umschalter (Vertrag 02.09.2026) ───────────────────────────────
-    # topology = {"nodes": 1|2}: wie viele Boxen das Rezept braucht — NUR die
-    # Anzahl, nie die Geräte. NULL = 1 (Solo), damit jede bestehende Zeile
-    # unverändert gültig bleibt. Beim Anlegen einer Instanz wird es nach
-    # runtimes.topology kopiert; welche Boxen es konkret sind, steht dort
-    # (host_id = Head) und in runtime_hosts (Mitglieder).
+    # ── Recipe switcher (contract 02.09.2026) ────────────────────────────────
+    # topology = {"nodes": 1|2}: how many boxes the recipe needs — ONLY the
+    # number, never the devices. NULL = 1 (solo), so every existing row stays
+    # valid unchanged. When an instance is created it is copied to
+    # runtimes.topology; which boxes it concretely is lives there
+    # (host_id = head) and in runtime_hosts (members).
     topology: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
-    # Standard-Port des Rezepts. Die Oberfläche braucht ihn für den Satz
-    # „Port 8000 auf dieser Box belegt durch …", ohne den Befehl zu parsen.
+    # The recipe's default port. The UI needs it for the sentence
+    # "port 8000 on this box is taken by …" without parsing the command.
     port: int | None = Field(default=None, sa_column=Column(Integer, nullable=True))
-    # Rezept-Umschalter P2: braucht das Rezept die Box exklusiv? Das Feld ist
-    # die Wahrheit, sobald es gesetzt ist; NULL heisst „das Rezept sagt
-    # nichts" und dann greift die alte Heuristik (min_vram_gb gesetzt →
-    # exklusiv) als Fallback — siehe recipe_switcher.recipe_is_exclusive.
+    # Recipe switcher P2: does the recipe need the box exclusively? The field
+    # is the truth as soon as it is set; NULL means "the recipe says nothing"
+    # and then the old heuristic (min_vram_gb set → exclusive) applies as the
+    # fallback — see recipe_switcher.recipe_is_exclusive.
     exclusive: bool | None = Field(default=None, sa_column=Column(Boolean, nullable=True))
 
-    # ── Rezept-Umschalter P3: die .env des Rezepts (Entwurf 04.09.2026) ──────
+    # ── Recipe switcher P3: the recipe's .env (draft 04.09.2026) ─────────────
     #
-    # Ein Zweibox-Rezept orchestriert seinen Worker SELBST (ADR-077, Regel 5).
-    # Gesteuert wird es über seine eigene `.env` auf dem Head: das Startskript
-    # lädt sie VOR den Standardwerten, die `.env` gewinnt also gegen alles,
-    # was MC als Umgebungsvariable mitgeben könnte. Darum schreibt MC beim
-    # Duo-Start genau diese Datei — idempotent, nur die hier genannten
-    # Schlüssel (services/recipe_env.py).
+    # A two-box recipe orchestrates its worker ITSELF (ADR-077, rule 5).
+    # It is controlled through its own `.env` on the head: the start script
+    # loads it BEFORE the defaults, so the `.env` wins over anything MC could
+    # pass as an environment variable. That is why MC writes exactly this
+    # file on a duo start — idempotent, only the keys named here
+    # (services/recipe_env.py).
     #
-    # env_file: absoluter Pfad ODER ~-Pfad auf dem Head. `~` bleibt für die
-    # Shell der Box stehen; MC löst es nicht lokal auf (der Backend-Container
-    # hat ein anderes Zuhause als der Betreiber auf der Box).
+    # env_file: absolute path OR ~ path on the head. `~` is left for the box's
+    # shell; MC does not resolve it locally (the backend container has a
+    # different home than the operator on the box).
     env_file: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
-    # env_map: {"ENV_KEY": "{platzhalter}"} — welcher Schlüssel welche Adresse
-    # bekommt. Erlaubte Platzhalter: services/recipe_env.PLACEHOLDERS. Ein Wert
-    # darf Text drumherum haben ("tcp://{worker_fabric_ip}:29500").
-    # KEINE Gerätedaten: der Katalog sagt nur, WELCHE Rolle in welchen
-    # Schlüssel gehört — welche Box das ist, entscheidet erst der Start.
+    # env_map: {"ENV_KEY": "{placeholder}"} — which key gets which address.
+    # Allowed placeholders: services/recipe_env.PLACEHOLDERS. A value may have
+    # text around it ("tcp://{worker_fabric_ip}:29500").
+    # NO device data: the catalog only says WHICH role belongs in which key —
+    # which box that is is only decided at start.
     env_map: dict[str, str] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
     # One-click installation (PR 6). The command that puts the engine ON the
@@ -138,15 +138,15 @@ class LocalRecipe(SQLModel, table=True):
     # stop_command / process_name. Templated like the launch command, because
     # a stop script usually needs the same port.
     stop_template: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
-    # Prozess- ODER Container-Name — MC prüft beides: erst ``pgrep -x``, sonst
-    # ``docker inspect``. Viele Startskripte einer Host-Engine starten in
-    # Wahrheit einen Container; ohne diesen Namen könnte MC den Start zwar
-    # auslösen, ihn danach aber weder sehen noch stoppen. Darum ist das Feld
-    # für ssh_process-Rezepte Startbedingung, nicht Kür.
+    # Process OR container name — MC checks both: first ``pgrep -x``, else
+    # ``docker inspect``. Many start scripts of a host engine actually start
+    # a container; without this name MC could trigger the start but then
+    # neither see nor stop it. That is why the field is a start condition for
+    # ssh_process recipes, not an extra.
     process_name: str | None = Field(default=None, max_length=64)
 
     # Attribution. Community engines and quants are somebody's work; the card
-    # shows "von {author}" with a link. Nullable because an honest blank beats
+    # shows "by {author}" with a link. Nullable because an honest blank beats
     # a guessed credit.
     author: str | None = Field(default=None, max_length=128)
     author_url: str | None = Field(default=None, max_length=512)
@@ -171,13 +171,13 @@ class LocalRecipe(SQLModel, table=True):
     tags: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     notes: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
-    # Vision-Fähigkeit (W3, 06.09.2026): kann dieses Rezept Bilder lesen? Der
-    # Rezept-Umschalter kopiert diesen Wert beim Start in die Instanz-Zeile
-    # (services.recipe_switcher.build_runtime_from_recipe) UND in die
-    # Slot-Zeile der Box (services.slot_runtimes.write_slot_state) — siehe
-    # runtimes.supports_vision für den vollen Weg zu omp. Default false: ein
-    # neu importiertes Rezept blockt Bilder, bis jemand es als vision-fähig
-    # markiert.
+    # Vision capability (W3, 06.09.2026): can this recipe read images? The
+    # recipe switcher copies this value on start into the instance row
+    # (services.recipe_switcher.build_runtime_from_recipe) AND into the box's
+    # slot row (services.slot_runtimes.write_slot_state) — see
+    # runtimes.supports_vision for the full path to omp. Default false: a
+    # newly imported recipe blocks images until someone marks it as
+    # vision-capable.
     supports_vision: bool = Field(
         default=False,
         sa_column=Column(Boolean, server_default=text("false"), nullable=False),
