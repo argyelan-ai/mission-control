@@ -1059,9 +1059,6 @@ export function ChatView({
             />
           ) : null
         }
-        // The tab bar sits under the chat on the phone now
-        // (variant C) and owns the home-indicator strip.
-        barBelow
       />
     );
   }
@@ -1851,8 +1848,8 @@ export function ChatView({
 
       {effectiveView === "terminal" ? (
         // Home-Balken freihalten. Die Tab-Leiste trug den Zuschlag
-        // (`env(safe-area-inset-bottom)`); `mobileChromeless` nimmt sie weg,
-        // und der Ersatz sitzt im Composer — den es hier gar nicht gibt.
+        // (`env(safe-area-inset-bottom)`); sie ist weg (04.12.2026), und der
+        // Ersatz sitzt im Composer — den es hier gar nicht gibt.
         // Ohne diesen Rahmen liegt die unterste Terminal-Zeile unter dem
         // Balken. Betrifft auch jeden Agenten ohne Transkript, der ueber
         // `canChat` fest im Terminal steht (Hermes, Jarvis).

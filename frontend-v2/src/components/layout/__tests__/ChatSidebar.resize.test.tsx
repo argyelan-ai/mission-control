@@ -39,7 +39,7 @@ vi.mock("@/lib/store", () => {
 vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 0 }));
 vi.mock("@/components/voice/live/NavVoiceButton", () => ({ NavVoiceButton: () => null }));
 vi.mock("../ChatList", () => ({ ChatList: () => null, NewChatLink: () => null }));
-vi.mock("../MobileTabBar", () => ({ useRecentChats: () => [] }));
+vi.mock("@/hooks/useRecentChats", () => ({ useRecentChats: () => [] }));
 vi.mock("../SidebarFooter", () => ({ default: () => null }));
 
 import { ChatSidebar } from "../ChatSidebar";

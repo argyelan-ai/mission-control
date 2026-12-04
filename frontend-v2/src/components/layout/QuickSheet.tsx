@@ -29,7 +29,7 @@ import { CreateTaskModal } from "@/components/shared/CreateTaskModal";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
 import { useVoiceLiveCall } from "@/components/voice/live/VoiceLiveCall";
 import { useMobileNav } from "./MobileNav";
-import { useRecentChats } from "./MobileTabBar";
+import { useRecentChats } from "@/hooks/useRecentChats";
 
 type Named = { id: string; name: string };
 

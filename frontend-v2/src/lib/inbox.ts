@@ -9,8 +9,8 @@
  *      answered it yet (no newer run for the same task).
  *
  * `deriveInbox` is the ONLY place that decides what counts. The Inbox page
- * renders its buckets and the phone tab bar shows `count` as the badge — so
- * the number on the icon is always the number of rows on the page.
+ * renders its buckets and the Chat row of the main navigation shows `count`
+ * as the badge — so that number is always the number of rows on the page.
  *
  * Pure: no React, no fetching. The data comes from `hooks/useInbox.ts`.
  */

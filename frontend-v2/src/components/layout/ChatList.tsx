@@ -13,7 +13,7 @@ import { chatRowTime, type ChatListEntry, type ChatListSections, type ChatListSt
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useNotificationStore } from "@/lib/store";
 import { ConfirmDialog, PromptDialog } from "@/components/shared/ConfirmDialog";
-import { useRecentChats } from "./MobileTabBar";
+import { useRecentChats } from "@/hooks/useRecentChats";
 import { activeChatKey, useChatList, useOpenChat } from "./useChatList";
 import {
   ChatRowMenu,

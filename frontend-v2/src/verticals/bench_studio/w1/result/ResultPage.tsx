@@ -75,7 +75,9 @@ export default function ResultPage({ testId }: ResultPageProps) {
   return (
     <AppShell fullHeight mobileHideAppBar wide>
       {/* One scroll for the page up to 1535 px; from 1536 px the panes scroll. */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pt-safe md:pt-0 2xl:overflow-hidden">
+      {/* Phone: no bottom dock (04.12.2026) — the page keeps the
+          home-indicator strip free itself (`pb-safe-bottom`, phone only). */}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pt-safe pb-safe-bottom md:pt-0 2xl:overflow-hidden">
         <ResultView testId={testId} />
       </div>
     </AppShell>

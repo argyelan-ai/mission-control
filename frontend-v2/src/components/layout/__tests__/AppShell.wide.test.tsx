@@ -29,7 +29,6 @@ vi.mock("../MobileNav", () => ({
   default: () => null,
   MobileNavProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("../MobileTabBar", () => ({ MobileTabBar: () => null }));
 vi.mock("../ChatDrawer", () => ({ ChatDrawer: () => null, DrawerButton: () => null }));
 vi.mock("../ChatSidebar", () => ({ ChatSidebar: () => null }));
 vi.mock("../Sidebar", () => ({ __esModule: true, default: () => null }));

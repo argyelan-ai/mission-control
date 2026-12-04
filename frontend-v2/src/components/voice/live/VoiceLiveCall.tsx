@@ -19,8 +19,8 @@
  *   call's agent has its chat open, the call DOCKS there: the full call bar
  *   above the composer, the chat's own stream for listening along, the echo
  *   of forwarded messages. Any other chat shows the compact bar in-flow.
- * - With no chat on screen, the compact bar floats: in-flow above the phone
- *   tab bar, as a small overlay card bottom-right on desktop. The voice keeps
+ * - With no chat on screen, the compact bar floats: in-flow at the phone's
+ *   bottom edge, as a small overlay card bottom-right on desktop. The voice keeps
  *   listening along through a stream of its own (`CallStreamListener`).
  * - The lead agent comes from MC (`GET /voice/live/default-target`) — the
  *   public repo never names it.
@@ -503,9 +503,10 @@ export function VoiceCallCompact({
 }
 
 /**
- * The call while no chat is on screen (AppShell, between the page and the
- * phone tab bar). Phone: in the flow above the tab bar, so it never covers
- * content. Desktop: a small card bottom-right over the page (an overlay, so
+ * The call while no chat is on screen (AppShell, below the page). Phone: in
+ * the flow at the bottom edge, so it never covers content; it keeps the
+ * home-indicator strip free itself (`pb-safe-bottom`) — the bottom dock that
+ * owned the strip is gone (04.12.2026). Desktop: a small card bottom-right over the page (an overlay, so
  * the elevated shadow — DESIGN "Elevation").
  */
 export function FloatingVoiceCall() {
@@ -516,7 +517,7 @@ export function FloatingVoiceCall() {
     <div
       data-region="voice-call-floating"
       data-testid="voice-call-floating"
-      className="shrink-0 px-3 pb-2 md:p-0 md:absolute md:bottom-4 md:right-6 md:z-30 md:w-96"
+      className="shrink-0 px-3 pb-safe-bottom md:p-0 md:absolute md:bottom-4 md:right-6 md:z-30 md:w-96"
     >
       {/* Shadow on desktop only: on the phone the bar sits in the flow
           (DESIGN "Flach-Regel" — surfaces in the page flow carry none). */}

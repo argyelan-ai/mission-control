@@ -56,7 +56,6 @@ vi.mock("@/components/layout/MobileNav", async () => {
     MobileNavProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   };
 });
-vi.mock("@/components/layout/MobileTabBar", () => ({ MobileTabBar: () => <div data-testid="mobile-tabbar" /> }));
 vi.mock("@/components/layout/QuickSheet", () => ({ QuickSheet: () => null }));
 vi.mock("@/components/layout/ChatDrawer", () => ({ ChatDrawer: () => null, DrawerButton: () => null }));
 vi.mock("@/components/layout/ChatSidebar", () => ({ ChatSidebar: () => null }));

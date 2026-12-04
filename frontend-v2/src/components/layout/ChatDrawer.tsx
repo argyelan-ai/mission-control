@@ -4,32 +4,50 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BookOpen, Gauge, PanelLeft, Search, Settings, type LucideIcon } from "lucide-react";
+import { PanelLeft, Search, Settings, type LucideIcon } from "lucide-react";
 import { alpha, C } from "@/lib/colors";
 import { useAppStore } from "@/lib/store";
-import { TAB_HREFS } from "@/lib/mobileNav";
+import { useWaitingCount } from "@/hooks/useWaitingCount";
 import { ChatList, NewChatLink } from "./ChatList";
+import { MainNavRows } from "./MainNavRows";
 import { useMobileNav, useMobileNavOptional } from "./MobileNav";
 
 /** The sidebar icon that opens the drawer — chat header and app bar alike.
- *  Visible circle 36 px, finger target 44 px (K11). */
+ *  Visible circle 36 px, finger target 44 px (K11).
+ *
+ *  Since the phone lost its bottom dock (operator decision 04.12.2026) this
+ *  is the only way into the menu, so it carries a small accent dot while
+ *  something waits on the operator — the number itself sits on the drawer's
+ *  Chat row (MainNavRows), the dot only says "look inside". */
 export function DrawerButton({ className = "" }: { className?: string }) {
-  const t = useTranslations("cockpit");
   const nav = useMobileNavOptional();
   if (!nav) return null;
-  const { drawerOpen, setDrawerOpen } = nav;
+  return <DrawerButtonInner className={className} open={nav.drawerOpen} onOpen={() => nav.setDrawerOpen(true)} />;
+}
+
+function DrawerButtonInner({ className, open, onOpen }: { className: string; open: boolean; onOpen: () => void }) {
+  const t = useTranslations("cockpit");
+  const count = useWaitingCount();
   return (
     <button
       type="button"
-      onClick={() => setDrawerOpen(true)}
-      aria-label={t("openChats")}
-      aria-expanded={drawerOpen}
+      onClick={onOpen}
+      aria-label={count > 0 ? `${t("openChats")}, ${t("chatWaiting", { count })}` : t("openChats")}
+      aria-expanded={open}
       aria-controls="chat-drawer"
       data-testid="drawer-button"
-      className={`flex items-center justify-center w-11 h-11 shrink-0 cursor-pointer ${className}`}
+      className={`relative flex items-center justify-center w-11 h-11 shrink-0 cursor-pointer ${className}`}
       style={{ color: C.textSecondary }}
     >
       <PanelLeft size={20} strokeWidth={1.75} aria-hidden />
+      {count > 0 && (
+        <span
+          data-testid="drawer-button-dot"
+          aria-hidden
+          className="absolute top-2 right-2 w-2 h-2 rounded-full"
+          style={{ background: C.accent, boxShadow: "0 0 0 2px var(--color-p2-pan)" }}
+        />
+      )}
     </button>
   );
 }
@@ -51,9 +69,11 @@ function MenuLink({ href, icon: Icon, label, onNavigate }: { href: string; icon:
 /**
  * ChatDrawer — the phone's chat menu (variant A, operator decision
  * 2026-11-18): slides in from the left over the chat. On top "New chat" with
- * the magnifier, then Models · Knowledge · Settings, then the chats by
- * section — the only part that scrolls (menu on top since 29.11.2026, like a
- * desktop chat app). Closes on a
+ * the magnifier, then Chat · Models · Knowledge · More (MainNavRows, the same
+ * rows as the desktop column, Chat with the waiting count) and Settings, then
+ * the chats by section — the only part that scrolls (menu on top since
+ * 29.11.2026, like a desktop chat app). Since 04.12.2026 it is the phone's
+ * only menu: the bottom dock is gone (operator decision). Closes on a
  * pick, on the scrim, on Esc and on any route change (MobileNavProvider).
  * Desktop never shows it — the same list stands in the left column there.
  */
@@ -159,8 +179,7 @@ export function ChatDrawer() {
                 className="pt-2 pb-2 flex flex-col"
                 style={{ borderBottom: "1px solid var(--color-p2-line2)" }}
               >
-                <MenuLink href={TAB_HREFS.models} icon={Gauge} label={t("tabModels")} onNavigate={close} />
-                <MenuLink href={TAB_HREFS.knowledge} icon={BookOpen} label={t("tabKnowledge")} onNavigate={close} />
+                <MainNavRows phone onNavigate={close} />
                 <MenuLink href="/settings" icon={Settings} label={t("settings")} onNavigate={close} />
               </nav>
             </div>

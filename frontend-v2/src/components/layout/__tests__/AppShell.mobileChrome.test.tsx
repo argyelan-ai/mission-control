@@ -42,7 +42,11 @@ vi.mock("../MobileNav", () => ({
   default: () => <div data-testid="mobile-appbar" />,
   MobileNavProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("../MobileTabBar", () => ({ MobileTabBar: () => <div data-testid="mobile-tabbar" /> }));
+// No bottom dock any more (operator decision 04.12.2026): what used to be
+// mocked here as the tab bar is checked for absence below, against the real
+// shell — its count and recent-chat hooks are stubbed so nothing fetches.
+vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 2 }));
+vi.mock("@/hooks/useKeyboardOpen", () => ({ useKeyboardOpen: () => false }));
 vi.mock("../ChatDrawer", () => ({ ChatDrawer: () => null, DrawerButton: () => null }));
 vi.mock("../ChatSidebar", () => ({ ChatSidebar: () => null }));
 vi.mock("../Sidebar", () => ({ __esModule: true, default: () => null }));
@@ -60,17 +64,45 @@ vi.mock("@/components/voice/VoiceWidget", () => ({
 describe("AppShell — mobileChromeless", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("zeigt normalerweise App-Leiste und Tab-Leiste", async () => {
+  it("zeigt normalerweise die App-Leiste", async () => {
     render(<AppShell fullHeight>inhalt</AppShell>);
     expect(await screen.findByTestId("mobile-appbar")).toBeTruthy();
-    expect(screen.getByTestId("mobile-tabbar")).toBeTruthy();
   });
 
-  it("blendet beide aus, wenn der Chat-Bildschirm sie übernimmt", async () => {
+  it("blendet sie aus, wenn der Chat-Bildschirm sie übernimmt", async () => {
     render(<AppShell fullHeight mobileChromeless>inhalt</AppShell>);
     await screen.findByText("inhalt");
     expect(screen.queryByTestId("mobile-appbar")).toBeNull();
-    expect(screen.queryByTestId("mobile-tabbar")).toBeNull();
+  });
+
+  it.each([
+    ["scrolling page", {}],
+    ["full-height page", { fullHeight: true }],
+    ["chat screen", { fullHeight: true, mobileHideAppBar: true }],
+  ])("renders no bottom dock on the phone (%s) — the drawer is the one menu", async (_name, props) => {
+    // Operator decision 04.12.2026: Chat · Models · Knowledge and the badge
+    // live in the drawer behind the sidebar icon; nothing sits at the bottom.
+    const { container } = render(<AppShell {...props}>inhalt</AppShell>);
+    await screen.findByText("inhalt");
+    expect(screen.queryByTestId("mobile-tab-bar")).toBeNull();
+    expect(container.querySelector("[data-tab]")).toBeNull();
+    expect(container.querySelector("nav")).toBeNull();
+  });
+
+  it("a scrolling page keeps the home-indicator strip free itself (the dock did that before)", async () => {
+    const { container } = render(<AppShell>inhalt</AppShell>);
+    await screen.findByText("inhalt");
+    expect(container.querySelector("main")?.className).toContain("main-content-pb-safe");
+  });
+
+  it("the chat screen leaves the strip to the composer — no second reservation", async () => {
+    const { container } = render(
+      <AppShell fullHeight mobileHideAppBar>
+        inhalt
+      </AppShell>,
+    );
+    await screen.findByText("inhalt");
+    expect(container.querySelector("main")?.className).not.toContain("main-content-pb-safe");
   });
 
   it("nimmt die Polsterung mit, die nur die App-Leiste freihalten sollte", async () => {

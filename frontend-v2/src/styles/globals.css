@@ -1151,20 +1151,29 @@ option {
   }
 }
 
-/* Main content bottom padding — reiner Atem-Abstand.
-   Früher glich das hier die FIXED Mobile-Tab-Bar aus (52px + safe-area).
-   Die Leiste liegt jetzt als Flex-Kind der App-Shell im Fluss und beansprucht
-   ihren Platz selbst (inkl. safe-area-inset-bottom) — ein Ausgleich wäre
-   doppelt. Desktop hatte nie einen Ausgleich und bleibt unverändert bei 1rem. */
+/* Main content bottom padding — reiner Atem-Abstand (Desktop und Handy). */
 .main-content-pb {
   padding-bottom: 1rem;
 }
 
+/* Handy: den Home-Balken freihalten. Bis 04.12.2026 tat das die untere
+   Tab-Leiste (sie trug env(safe-area-inset-bottom)); die ist weg
+   (Operator-Entscheid: das Menü ist nur noch die Schublade oben links).
+   AppShell setzt die Klasse auf jede Seite ausser Bildschirmen mit eigenem
+   Boden (Chat: der Composer traegt `pb-safe-bottom` selbst). Desktop: kein
+   Home-Balken, env() ist dort 0 — die Regel gilt trotzdem nur unter md. */
+@media (max-width: 767px) {
+  .main-content-pb-safe {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
+  }
+}
+
 /* ── Safe-Area-Helfer fuer den Chat-Bildschirm ───────────────────────────
-   Auf dem Chat-Bildschirm blendet AppShell die App-Leiste UND die Tab-Leiste
-   aus (siehe `mobileChromeless`). Beide Systemstreifen — Notch oben,
-   Home-Balken unten — gehoeren damit niemandem mehr; diese zwei Helfer geben
-   sie den Elementen, die dort jetzt anliegen.
+   Auf dem Chat-Bildschirm blendet AppShell die App-Leiste aus (siehe
+   `mobileHideAppBar`); eine untere Tab-Leiste gibt es seit 04.12.2026 gar
+   nicht mehr. Beide Systemstreifen — Notch oben, Home-Balken unten —
+   gehoeren damit niemandem mehr; diese zwei Helfer geben sie den Elementen,
+   die dort jetzt anliegen.
 
    `pt-safe-top`  — der Chat-Kopf haelt den Notch selbst frei.
    `pb-safe-bottom` — Composer bzw. Terminal halten den Home-Balken frei. Beim

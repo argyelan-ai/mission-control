@@ -2348,7 +2348,7 @@ function SettingsContent() {
   return (
     // fullHeight shell. From md up only the content column scrolls, so the
     // section nav stays in view on long sections. On phones the whole page
-    // scrolls as one: the app bar and bottom tab bar already take height.
+    // scrolls as one: the app bar already takes height.
     <div
       ref={scrollerRef}
       className="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden md:-m-6"

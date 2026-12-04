@@ -10,7 +10,8 @@ import type { HeadRun } from "@/lib/heads";
 
 /**
  * Everything that waits on the operator, loaded once and shared: the Inbox
- * page renders the buckets, the phone tab bar shows `count`. Both mount this
+ * page renders the buckets, the main navigation's Chat row (desktop column,
+ * phone drawer) shows `count`. Both mount this
  * hook with the same query keys, so React Query serves one set of requests.
  *
  * Comments are only fetched for reviews that wait on the assigned agent's
