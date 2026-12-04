@@ -33,7 +33,8 @@ import { FinishGroupDialog } from "@/components/groupchat/FinishGroupDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DrawerButton } from "@/components/layout/ChatDrawer";
 import { useMobileNavOptional } from "@/components/layout/MobileNav";
-import { chatPanels, GROUP_RESULT_PANEL } from "@/extensionPoints/chatPanels";
+import { chatPanels, GROUP_RESULT_PANEL, type PanelId } from "@/extensionPoints/chatPanels";
+import { HeaderPanelButtons } from "@/components/chat/PanelButtons";
 import { useLabel } from "@/extensionPoints/useLabel";
 
 interface GroupChatViewProps {
@@ -41,6 +42,11 @@ interface GroupChatViewProps {
   onBack?: () => void;
   onGroupChanged: (group: GroupDetail) => void;
   onOpenResult?: () => void;
+  /** The side panel open next to the room, and its toggle — the room's
+   *  header shows the `chat.panel` entries with `trigger: "header"` for
+   *  group chats (ADR-107; none are built in today). */
+  activePanel?: PanelId | null;
+  onTogglePanel?: (panel: PanelId | null) => void;
   /** Die Gruppe wurde vollstaendig geloescht — die Seite muss ihre Auswahl
    *  raeumen, sonst zeigt sie den Raum einer Gruppe, die es nicht mehr gibt. */
   onGroupGone?: () => void;
@@ -51,6 +57,8 @@ export function GroupChatView({
   onBack,
   onGroupChanged,
   onOpenResult,
+  activePanel = null,
+  onTogglePanel,
   onGroupGone,
 }: GroupChatViewProps) {
   const t = useTranslations("sessions.groups");
@@ -330,6 +338,7 @@ export function GroupChatView({
               {foldAll.open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
             </button>
           )}
+          {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} chatKind="group" />}
           {onOpenResult && resultPanel && (
             <button
               type="button"

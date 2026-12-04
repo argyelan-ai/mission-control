@@ -17,7 +17,15 @@ import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib
 import { isAgentStartingError } from "@/lib/chatTypes";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
-import { chatPanels, GROUP_RESULT_PANEL, panelFits, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
+import {
+  chatPanels,
+  GROUP_RESULT_PANEL,
+  panelFits,
+  type ChatPanelChatKind,
+  type ChatPanelContext,
+  type ChatPanelEntry,
+  type PanelId,
+} from "@/extensionPoints/chatPanels";
 import { useLabel } from "@/extensionPoints/useLabel";
 import { BuildingBlockBoundary } from "@/components/shared/BuildingBlockBoundary";
 import { agentIsRunning, type AgentWithState } from "@/components/chat/TerminalPanel";
@@ -274,16 +282,6 @@ function SessionsPageContent() {
   const [islandRef, islandWidth] = useElementWidth<HTMLDivElement>();
   const panelWidth = clampPanelWidth(panelWidthChoice ?? defaultPanelWidth(islandWidth), islandWidth);
   const panelOverlay = panelOverlays(islandWidth);
-  // Overlay mode: panel and veil stop above the composer (send stays free).
-  // Which kind of chat is on screen — the same order the chat column renders
-  // in (a head wins over a group, a group over the agent).
-  const chatKind: ChatPanelChatKind = selectedHeadId ? "head" : selectedGroupId ? "group" : "agent";
-  // The panel actually shown: the stored choice only while it belongs to this
-  // kind of chat. Every reader below uses this one value (render, composer
-  // inset, header state, sidebar memory) — a stored group panel next to an
-  // agent chat draws nothing and reserves nothing.
-  const panel: PanelId | null = panelFits(activePanel, chatKind) ? activePanel : null;
-  const composerInset = useComposerInset(panelOverlay && panel !== null, selected?.id);
 
   // Persisted state is read from localStorage after mount (SSR has no
   // window) — same pattern as loadLastAgentId's restore effect below.
@@ -322,7 +320,10 @@ function SessionsPageContent() {
    *  next chat's kind closes (a group's result next to an agent, changes
    *  next to a group, any panel next to a head). */
   function closePanelUnlessFits(nextKind: ChatPanelChatKind) {
-    if (activePanel && !panelFits(activePanel, nextKind)) setActivePanel(null);
+    // Measured against what is on screen: a stored panel that is hidden in
+    // this chat (`panel` null) is dropped too, so it cannot pop up again in
+    // the next chat the operator did not open it for.
+    if (activePanel && (panel === null || !panelFits(activePanel, nextKind))) setActivePanel(null);
   }
 
   function setDetailLevel(level: DetailLevel) {
@@ -376,6 +377,25 @@ function SessionsPageContent() {
     // (Status, Mitglieder, Budget) frisch, falls ein Ereignis verloren geht.
     refetchInterval: 15_000,
   });
+
+  // Which kind of chat the column actually renders — the same order and the
+  // same conditions as the chat column below (draft, head, a LOADED group,
+  // else the agent chat). While a group still loads, the agent chat is on
+  // screen, so the kind is "agent".
+  const chatKind: ChatPanelChatKind = drafting
+    ? "agent"
+    : selectedHeadId
+      ? "head"
+      : selectedGroupId && selectedGroup
+        ? "group"
+        : "agent";
+  // The panel actually shown: the stored choice only while it belongs to this
+  // kind of chat. Every reader below uses this one value (render, composer
+  // inset, header state, sidebar memory) — a stored group panel next to an
+  // agent chat draws nothing and reserves nothing.
+  const panel: PanelId | null = panelFits(activePanel, chatKind) ? activePanel : null;
+  // Overlay mode: panel and veil stop above the composer (send stays free).
+  const composerInset = useComposerInset(panelOverlay && panel !== null, selected?.id);
 
   // Only the tasks the listed agents are bound to — not the board's whole
   // list (about 1 MB on a busy board) to look up one task per agent.
@@ -1064,6 +1084,9 @@ function SessionsPageContent() {
                   centerView="chat"
                   onCenterViewChange={() => {}}
                   onBack={backToList}
+                  onOpenPanel={setActivePanel}
+                  activePanel={panel}
+                  onTogglePanel={setActivePanel}
                   newerHeadRunId={newerHeadRunId}
                   onSelectHeadRun={(runId) => handleSelectHead(runId, true)}
                 />
@@ -1078,6 +1101,8 @@ function SessionsPageContent() {
                 onBack={backToList}
                 onGroupChanged={handleGroupChanged}
                 onOpenResult={() => setActivePanel(panel === GROUP_RESULT_PANEL ? null : GROUP_RESULT_PANEL)}
+                activePanel={panel}
+                onTogglePanel={setActivePanel}
                 onGroupGone={() => {
                   // Erst die Auswahl raeumen, dann neu laden: sonst rendert die
                   // Seite fuer einen Frame den Raum einer geloeschten Gruppe.
@@ -1220,15 +1245,18 @@ function SessionsPageContent() {
                   message={t("panels.crashed")}
                   retryLabel={t("panels.reload")}
                 >
-                  {panelEntry.render({
-                    chatKind,
-                    agent: selectedLive ? { id: selectedLive.id, name: selectedLive.name } : null,
-                    group: selectedGroup
-                      ? { id: selectedGroup.id, roundsCompleted: selectedGroup.rounds_completed, status: selectedGroup.status }
-                      : null,
-                    working: chatStatus === "working",
-                    compact: panelOverlay,
-                  })}
+                  <PanelBody
+                    entry={panelEntry}
+                    ctx={{
+                      chatKind,
+                      agent: selectedLive ? { id: selectedLive.id, name: selectedLive.name } : null,
+                      group: selectedGroup
+                        ? { id: selectedGroup.id, roundsCompleted: selectedGroup.rounds_completed, status: selectedGroup.status }
+                        : null,
+                      working: chatStatus === "working",
+                      compact: panelOverlay,
+                    }}
+                  />
                 </BuildingBlockBoundary>
               </div>
             </div>
@@ -1250,6 +1278,13 @@ function SessionsPageContent() {
       />
     </AppShell>
   );
+}
+
+/** Calls the entry's `render` inside its own component, so an error thrown
+ *  by `render` itself (not only by the element it returns) happens below
+ *  the BuildingBlockBoundary and is caught there. */
+function PanelBody({ entry, ctx }: { entry: ChatPanelEntry; ctx: ChatPanelContext }) {
+  return <>{entry.render(ctx)}</>;
 }
 
 // useSearchParams requires a Suspense boundary in the app router (same
