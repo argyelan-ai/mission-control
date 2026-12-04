@@ -169,6 +169,13 @@ class RedisKeys:
         return f"mc:agent:{agent_id}:chat"
 
     @staticmethod
+    def chat_live_channel(chat_id: str) -> str:
+        """Per further chat (ADR-106) Redis pub/sub channel for its VOLATILE
+        live events (``preview`` / ``tool_output``, ``chat_live``). Same wire
+        event type ``chat_event`` as ``agent_chat_channel``."""
+        return f"mc:chat:{chat_id}:live"
+
+    @staticmethod
     def group_events(group_id: str) -> str:
         """Per-Gruppe Pub/Sub-Kanal (Gruppenchat V1) — SSE-Events wie
         group.message_posted / group.member_changed; die Runden-Engine (PR B)

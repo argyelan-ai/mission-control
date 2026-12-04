@@ -100,6 +100,23 @@ describe("StreamingAnswer", () => {
     expect(shownText()).toBe(`Start ${long}`);
   });
 
+  it("keeps up with a snapshot every 0.1 s: never more than about one snapshot behind", () => {
+    vi.useFakeTimers(RAF_TIMERS);
+    let text = "Start";
+    const { rerender } = render(wrap(<StreamingAnswer text={text} />));
+    let previous = text;
+    for (let i = 0; i < 20; i++) {
+      previous = text;
+      // A fast engine: ~20 words per snapshot (≈1 500 characters a second).
+      text = `${text} ${Array.from({ length: 20 }, (_, k) => `w${i}x${k}`).join(" ")}`;
+      rerender(wrap(<StreamingAnswer text={text} />));
+      act(() => { vi.advanceTimersByTime(100); });
+    }
+    // Steady state: what the previous snapshot brought is on screen.
+    expect(shownText().length).toBeGreaterThanOrEqual(previous.length);
+    expect(text.startsWith(shownText())).toBe(true);
+  });
+
   it("with prefers-reduced-motion shows the full text at once", () => {
     setReducedMotion(true);
     vi.useFakeTimers(RAF_TIMERS);

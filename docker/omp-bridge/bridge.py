@@ -5102,8 +5102,9 @@ def run_acp_once(
         # of the permanent transcript by construction, not filtered by every
         # reader). They stay THROTTLED (Dritt-Review #471 N3): one line per
         # chunk is 0.6 MB per 200 chunks — pointless I/O for a replace-me
-        # preview slot. Flush a snapshot only on >200 chars of growth OR
-        # >250 ms since the last flush; non-preview lines (tools, permission,
+        # preview slot. Flush at the shared pace (acp_chat_events.
+        # preview_flush_due: a segment's first snapshot at once, then at
+        # most one per PREVIEW_INTERVAL_S); non-preview lines (tools, permission,
         # usage) always pass through to the transcript. The FINAL state is
         # flushed unconditionally at the end of the run so the preview never
         # rests on a stale snapshot.
@@ -5118,9 +5119,7 @@ def run_acp_once(
                 emit_preview([entry])
                 continue
             entry_text = entry.get("content") or ""
-            grew = len(entry_text) - _throttle["chars"] > 200
-            elapsed = time.monotonic() - _throttle["at"] >= 0.25
-            if grew or elapsed:
+            if acp_chat_events.preview_flush_due(_throttle, time.monotonic()):
                 _throttle["chars"] = len(entry_text)
                 _throttle["at"] = time.monotonic()
                 _throttle["pending"] = None
@@ -5665,6 +5664,11 @@ def _make_acp_run_factory(
         # (one file per ACP session — recreating per batch would spawn one
         # file per event).
         holder: dict = {"session_id": "acp-session"}
+        # Each run is a turn: a resumed session's preview file holds this
+        # turn only (its first snapshot replaces the file), so a task with
+        # many continues does not grow it (see PreviewEventSink.begin_turn).
+        for psink_obj in psinks_by_session.values():
+            psink_obj.begin_turn()
 
         def on_session_id(session_id: str) -> None:
             holder["session_id"] = session_id

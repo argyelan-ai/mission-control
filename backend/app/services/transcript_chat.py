@@ -2079,6 +2079,23 @@ def preview_event(content: str, ts: str, data: Any) -> dict[str, Any]:
     return event
 
 
+#: How much of a preview file's start identifies it (its first line begins
+#: with a fresh entry id and timestamp).
+_PREVIEW_HEAD_BYTES = 128
+
+
+def _preview_identity(path: Path) -> dict[str, Any]:
+    """Size, inode and first bytes of a preview file — the state a reader
+    starting at the file's END needs to notice a later replacement."""
+    try:
+        st = path.stat()
+        with open(path, "rb") as handle:
+            head = handle.read(_PREVIEW_HEAD_BYTES)
+    except OSError:
+        return {"offset": 0, "head": b""}
+    return {"offset": st.st_size, "ino": st.st_ino, "head": head}
+
+
 def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
     """Ein Takt Vorschau-Kanal: neue Zeilen der ACP-Preview-Datei lesen und
     zu ``kind: "preview", source: "acp"``-Ereignissen normalisieren.
@@ -2093,17 +2110,34 @@ def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     events: list[dict[str, Any]] = []
 
+    def _restart(ino: int) -> None:
+        state["offset"] = 0
+        state["buffer"] = b""
+        state["head"] = b""
+        state["ino"] = ino
+
     def _read() -> None:
         try:
-            size = path.stat().st_size
+            st = path.stat()
         except OSError:
             return
-        if size < state["offset"]:  # geleert/rotiert -> von vorn
-            state["offset"] = 0
+        size = st.st_size
+        # A new file (the bridge replaces the file per turn) is read from its
+        # start: a smaller size, another inode, or another first line. Size
+        # alone missed a new turn whose first write was already as long as
+        # the old file — its first snapshot was skipped.
+        if size < state["offset"] or state.get("ino", st.st_ino) != st.st_ino:
+            _restart(st.st_ino)
         if size == state["offset"]:
             return
         try:
             with open(path, "rb") as handle:
+                head = handle.read(_PREVIEW_HEAD_BYTES)
+                known = state.get("head") or b""
+                if known and head[: len(known)] != known[: len(head)]:
+                    _restart(st.st_ino)
+                state["head"] = head
+                state["ino"] = st.st_ino
                 handle.seek(state["offset"])
                 chunk = handle.read()
         except OSError:
@@ -2153,6 +2187,54 @@ def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
     return events
 
 
+class PreviewChannelTail:
+    """Follows the preview channel (``adapter.preview_channel``) of ONE
+    session file: the volatile ``preview`` / ``tool_output`` events of the
+    answer being written.
+
+    One reader for every live view of a chat — the agent's own chat
+    (``ChatTailerManager``) and a further chat (``chat_live``) — so both
+    stream the answer the same way. ``poll`` is one tick: the channel is
+    resolved again every tick, because the bridge may start a new preview
+    file (a new turn, a resumed session), and a newly found file is read
+    from its END — a fresh viewer must not replay the snapshots of an
+    answer that already ended (operator finding 16.09.2026); the next
+    snapshot of a running turn is a full picture anyway. A harness without
+    a channel (``preview_channel is None``) yields nothing. Never raises
+    for a missing or unreadable file."""
+
+    def __init__(self, adapter: Any, allowed: Any = None) -> None:
+        self._resolve = getattr(adapter, "preview_channel", None)
+        #: Optional gate for a resolved preview file (``chat_live``: inside
+        #: the agent's folder and allowed by the harness).
+        self._allowed = allowed
+        self._path: Path | None = None
+        self._state: dict[str, Any] | None = None
+
+    def reset(self) -> None:
+        """Forget the file (the session changed); the next tick resolves anew."""
+        self._path = None
+        self._state = None
+
+    async def poll(self, session_path: Path) -> list[dict[str, Any]]:
+        if self._resolve is None:
+            return []
+        resolved = await asyncio.to_thread(self._resolve, session_path)
+        if resolved is not None and self._allowed is not None:
+            if not await asyncio.to_thread(self._allowed, resolved):
+                resolved = None
+        if resolved != self._path:
+            self._path = resolved
+            if resolved is None:
+                self._state = None
+            else:
+                ident = await asyncio.to_thread(_preview_identity, resolved)
+                self._state = {"path": resolved, "buffer": b"", **ident}
+        if self._state is None:
+            return []
+        return await asyncio.to_thread(_read_preview_channel, self._state)
+
+
 class ChatTailerManager:
     """Refcounted, per-agent background poller that follows a live Claude
     Code transcript and republishes each new line as a ``chat_event`` SSE
@@ -2171,13 +2253,31 @@ class ChatTailerManager:
     instead of appending a second one.
     """
 
-    # 0,3 s statt 1,0 s: Der Tailer stat()et nur die Dateigroesse und liest
-    # ausschliesslich, wenn sie gewachsen ist — der Takt kostet also fast
-    # nichts, spart aber bis zu einer vollen Sekunde pro Antwort. Gemessen
-    # 01.09.2026: die CLI schreibt einen fertigen Assistenten-Block auf einen
-    # Schlag; bis zu diesem Zeitpunkt sieht die Oberflaeche gar nichts, danach
-    # entschied allein dieser Takt, wie lange sie weiter nichts sieht.
-    POLL_INTERVAL = 0.3
+    # The tick only stat()s the transcript and reads when it grew, so it
+    # costs almost nothing (measured 01.09.2026: the CLI writes a finished
+    # assistant block in one go; after that, this tick alone decided how long
+    # the screen still showed nothing).
+    #
+    # 0.1 s (04.12.2026, was 0.3 s): the ACP preview now arrives about every
+    # 0.1 s (omp-bridge ``PREVIEW_INTERVAL_S``); a 0.3 s tick would bundle two
+    # or three snapshots and show the words in bursts again. The tick stays
+    # cheap: one ``stat`` of the transcript and a glob over the small
+    # ``previews/`` folder (measured live: 0.13 ms). Only the session search
+    # (``find_active_session``, measured live: 11 ms for an omp agent) is
+    # expensive, so it keeps its OWN pace (``ROLLOVER_SCAN_INTERVAL_SECONDS``),
+    # every 0.3 s as before.
+    POLL_INTERVAL = 0.1
+
+    # How often the tailer looks for a newer session (rollover). Its own
+    # pace, so the faster tick does not triple the expensive search.
+    ROLLOVER_SCAN_INTERVAL_SECONDS = 0.3
+
+    # How often the terminal-screen preview (``_pump_preview``, the pane
+    # stream of a harness without a preview channel) is read and rendered.
+    # Its own pace, unchanged at 0.3 s: rendering the emulator costs 1-7 ms
+    # per call on a 168x45 screen, and its "two readings agree" debounce is
+    # tuned to readings 0.3 s apart — the faster tick must change neither.
+    PANE_PREVIEW_INTERVAL_SECONDS = 0.3
 
     # Pane-Sonde: rund alle 2 Sekunden, gemessen in SEKUNDEN statt in
     # Poll-Durchlaeufen. In Ticks gezaehlt wanderte die erste Zustandsmeldung
@@ -2353,7 +2453,9 @@ class ChatTailerManager:
         # per poll tick forever.
         rejected_rollover_path: Path | None = None
 
-        last_probe_at = 0.0  # 0.0 = noch nie -> die erste Sonde laeuft sofort
+        last_probe_at = 0.0  # 0.0 = never -> the first probe runs at once
+        last_scan_at = 0.0  # same: the first session search runs at once
+        last_pane_at = 0.0  # same: the first screen reading runs at once
 
         # ── Frische Sitzung ohne Datei (omp ``/new``) ────────────────────
         # omp legt bei ``/new`` keine Datei an; nur das Terminal zeigt den
@@ -2366,14 +2468,13 @@ class ChatTailerManager:
         marker_count: int | None = None
         stale_path: Path | None = None
 
-        # ── Vorschau-Kanal (ACP, Folge-PR zu #471) ───────────────────────
-        # Der omp-bridge ACP-Treiber schreibt seine fluechtigen Vorschau-
-        # Snapshots in eine Schwesterdatei der Session (``previews/``), nicht
-        # in die Transkript-JSONL. Der Adapter löst die Datei aus dem Pfad
-        # der aktiven Session auf; ``None`` = dieser Harness hat keinen
-        # eigenen Kanal (Claude Code), dann bleibt alles beim Pane-Strom.
-        preview_file_state: dict[str, Any] | None = None
-        preview_file_path: Path | None = None
+        # ── Preview channel (ACP, follow-up to #471) ─────────────────────
+        # The omp-bridge ACP driver writes its volatile preview snapshots to
+        # a sibling file of the session (``previews/``), not into the
+        # transcript JSONL. ``PreviewChannelTail`` resolves that file from
+        # the active session's path; a harness without a channel of its own
+        # (``preview_channel is None``) keeps the pane stream only.
+        preview_tail = PreviewChannelTail(adapter)
 
         # ── Live-Vorschau aus dem Terminal-Strom ─────────────────────────
         # Das Transkript bekommt einen Assistenten-Block erst, wenn er fertig
@@ -2403,52 +2504,22 @@ class ChatTailerManager:
                 await asyncio.sleep(self.POLL_INTERVAL)
                 tick += 1
 
-                # Vorschau-Kanal (ACP): jede neue Zeile der Preview-Datei ist
-                # ein eigenes volatiles Ereignis — dedup-frei (uuid None), die
-                # Datei selbst ist die Quelle der Reihenfolge. Die Aufloesung
-                # (Verzeichnis-Glob) laeuft JEDEN Takt — nicht nur bei
-                # Rollover/Start —, weil der ACP-Sink pro Turn eine neue
-                # Datei anlegt (PreviewEventSink); nur Adapter ohne eigenen
-                # Kanal (``preview_channel is None``) ueberspringen sie ganz.
-                if adapter.preview_channel is not None:
-                    resolved = await asyncio.to_thread(
-                        adapter.preview_channel, current_path
-                    )
-                    if resolved != preview_file_path:
-                        preview_file_path = resolved
-                        if resolved is None:
-                            preview_file_state = None
-                        else:
-                            # Am Dateiende einsteigen, nicht bei Offset 0:
-                            # der frische Tailer (erster Client nach einer
-                            # Pause) darf die Snapshots der LETZten Antwort
-                            # nicht nachspielen — sie sind Nachlauf einer
-                            # beendeten Antwort, und beim Oeffnen rauschte
-                            # der komplette Puffer durch (Operator-Befund
-                            # 16.09.2026). Dieselbe Regel wie der Transkript-
-                            # Tail (``initial_offset`` in ``acquire``). Die
-                            # naechste Snapshot-Zeile eines laufenden Zugs
-                            # ist ein VOLLES Bild (replace-me-Slot) und
-                            # stellt den Stand ohne Verzoegerung wieder her.
-                            try:
-                                size = (await asyncio.to_thread(resolved.stat)).st_size
-                            except OSError:
-                                size = 0
-                            preview_file_state = {
-                                "path": resolved, "offset": size, "buffer": b"",
-                            }
-                    if preview_file_state is not None:
-                        p_events = await asyncio.to_thread(
-                            _read_preview_channel, preview_file_state
-                        )
-                        for p_ev in p_events:
-                            await sse.broadcast(channel, "chat_event", p_ev)
+                # Preview channel (ACP): every new line of the preview file
+                # is a volatile event of its own — no dedup (uuid None), the
+                # file itself is the order. The file is resolved again EVERY
+                # tick (a directory glob), not only on rollover/start, because
+                # the bridge may start a new preview file.
+                for p_ev in await preview_tail.poll(current_path):
+                    await sse.broadcast(channel, "chat_event", p_ev)
 
                 try:
-                    if preview_state is not None:
-                        await self._pump_preview(channel, preview_state)
-
                     now = time.monotonic()
+                    if (
+                        preview_state is not None
+                        and now - last_pane_at >= self.PANE_PREVIEW_INTERVAL_SECONDS
+                    ):
+                        last_pane_at = now
+                        await self._pump_preview(channel, preview_state)
                     probe_due = (now - last_probe_at) >= self.STATE_PROBE_INTERVAL_SECONDS
                     if agent is not None and probe_due:
                         last_probe_at = now
@@ -2498,10 +2569,13 @@ class ChatTailerManager:
                                 )
                             marker_count = count
 
-                    try:
-                        active = await asyncio.to_thread(adapter.find_active_session, tdir)
-                    except OSError:
-                        active = None
+                    active = None
+                    if now - last_scan_at >= self.ROLLOVER_SCAN_INTERVAL_SECONDS:
+                        last_scan_at = now
+                        try:
+                            active = await asyncio.to_thread(adapter.find_active_session, tdir)
+                        except OSError:
+                            active = None
                     if active is not None and self._is_genuine_rollover(
                         adapter, active[0], current_path
                     ):
@@ -2536,11 +2610,10 @@ class ChatTailerManager:
                             rejected_rollover_path = None
                             current_path = active[0]
                             stale_path = None
-                            # Vorschau-Kanal neu aufloesen (neue Session ->
-                            # neue Preview-Datei); der naechste Takt liest sie
-                            # ab Offset 0.
-                            preview_file_path = None
-                            preview_file_state = None
+                            # Resolve the preview channel again (new session
+                            # -> new preview file); the next tick starts at
+                            # its end.
+                            preview_tail.reset()
                             offset = 0
                             buffer = b""
                             tool_events_by_id = {}
@@ -2879,18 +2952,23 @@ class ChatTailerManager:
         state["screen"] = state["screen"].fresh()
         state["pending"] = None
         state["last_sent"] = ""
+        state["settled"] = None
 
     async def _pump_preview(self, channel: str, state: dict[str, Any]) -> None:
-        """Liest den Zuwachs des Stroms und schickt die Vorschau.
+        """Reads what the stream grew by and sends the preview.
 
-        Zwei Regeln, beide aus Messungen:
+        Called every ``PANE_PREVIEW_INTERVAL_SECONDS`` (0.3 s), not every
+        tailer tick. Rules, all from measurements:
 
-        * Gesendet wird erst, wenn ZWEI Durchlaeufe denselben Text ergeben.
-          Friert man den Strom mitten im Neuzeichnen ein — und das tut jeder
-          Poll —, steht kurz eine halb ueberschriebene Zeile da. Ein Tick
-          Verzoegerung kostet 0,3 s und erspart dem Leser das Flackern.
-        * Nie eine Dedup-Kennung: die Vorschau konkurriert nicht mit dem
-          Transkript, sie wird davon abgeloest.
+        * Only what TWO readings have in common is sent. Freezing the stream
+          mid-redraw — which every poll does — shows a half-overwritten line
+          for a moment. One reading of delay (0.3 s) spares the reader the
+          flicker.
+        * No render without news: once two readings agreed and no new bytes
+          came (and the anchor did not move), the screen is not rendered
+          again — a render costs 1-7 ms on the event loop.
+        * Never a dedup id: the preview does not compete with the
+          transcript, it is replaced by it.
         """
         path: Path = state["path"]
 
@@ -2926,11 +3004,15 @@ class ChatTailerManager:
                 await self._rearm_preview(state)
 
         chunk = await asyncio.to_thread(_read)
+        anchor = state.get("anchor") or ""
         if chunk:
             state["screen"].feed(chunk)
-        anchor = state.get("anchor") or ""
+        elif state.get("settled") == (state["offset"], anchor):
+            return  # nothing new since two readings agreed: no render
         text = (state["screen"].text_after(anchor) if anchor else state["screen"].text()).strip()
         if not text:
+            if not chunk:
+                state["settled"] = (state["offset"], anchor)
             return
         previous, state["pending"] = state["pending"], text
         # Gesendet wird, was zwei Lesungen GEMEINSAM haben, bis zur letzten
@@ -2941,6 +3023,8 @@ class ChatTailerManager:
         # 20 s stumm (02.09.2026).
         if previous is None:
             return
+        if previous == text and not chunk:
+            state["settled"] = (state["offset"], anchor)
         stable = text if previous == text else _stable_prefix(previous, text)
         if not stable or stable == state["last_sent"]:
             return

@@ -763,8 +763,8 @@ def test_preview_contract_own_channel_not_transcript(tmp_path):
 def test_preview_emit_throttled_own_sink_last_state_always_flushed():
     """Dritt-Review #471 (b) + Folge-PR: run_acp_once must NOT flush one
     preview line per chunk, and the flushes go to the PREVIEW sink (own
-    channel), never the transcript sink. Throttle: >200 chars growth OR
-    >250 ms since the last flush; the FINAL state always reaches the
+    channel), never the transcript sink. Throttle: the shared pace
+    (``acp_chat_events.preview_flush_due``); the FINAL state always reaches the
     preview sink. End to end through run_acp_once + a fake ACP server
     replaying 200 chunk updates."""
     import bridge

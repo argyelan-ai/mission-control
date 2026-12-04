@@ -2931,4 +2931,6 @@ export const sseUrls = {
   activity: () => `${BASE_URL}/api/v1/activity/stream`,
   schedule: () => `${BASE_URL}/api/v1/schedule/stream`,
   chat: (agentId: string) => `${BASE_URL}/api/v1/agents/${agentId}/chat/stream`,
+  /** A further chat's live answer (preview / tool output), ADR-106. */
+  recordChat: (chatId: string) => `${BASE_URL}/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/stream`,
 };
