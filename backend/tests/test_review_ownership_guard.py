@@ -125,7 +125,7 @@ async def test_reject_on_own_card_is_blocked(client, fake_redis, make_board, mak
 
     assert resp.status_code == 409, resp.text[:400]
     detail = resp.json().get("detail", "")
-    assert "eigene karte" in detail.lower()
+    assert "own card" in detail.lower()
     assert "review-note" in detail.lower(), "Der 409 muss den Ausweg fuer Fall D nennen"
 
     refreshed = await _refresh(task.id)
@@ -187,7 +187,7 @@ async def test_reject_on_own_card_is_blocked_with_user_attributed_events(
 
     assert resp.status_code == 409, resp.text[:400]
     detail = resp.json().get("detail", "")
-    assert "eigene karte" in detail.lower()
+    assert "own card" in detail.lower()
 
     refreshed = await _refresh(task.id)
     assert refreshed.status == "review", "Die Karte darf nicht nach inbox/in_progress rutschen"
