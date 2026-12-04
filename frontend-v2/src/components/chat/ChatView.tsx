@@ -574,7 +574,7 @@ export function ChatView({
         ? (terminalDeepLink ? "terminal" : "chat")
         : centerView;
 
-  /* useMemo mit Grund: ein preview-Tick (alle 0.3 s ein replace-me-Event)
+  /* useMemo mit Grund: ein preview-Tick (alle ~0.1 s ein replace-me-Event)
      erzeugt ein neues `stream`-Objekt, veraendert aber `events` nicht. Ohne
      Memo liefen filter + buildTimelineItems über den ganzen Verlauf bei JEDEM
      Tick — bei einem grossen Transkript blockte das den Main-Thread so lange,

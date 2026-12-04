@@ -7,9 +7,13 @@
  *
  * - The URL names it: `/sessions?agent=<id>&chat=<record chat id>`.
  * - Its events come from `GET /chat-record/chats/{id}/history` (the record
- *   holds what the chat daemon wrote for that chat). There is no SSE for a
- *   further chat, so the page is read again on a short interval while the
- *   chat is open — faster right after a send.
+ *   holds what the chat daemon wrote for that chat), read again on a short
+ *   interval while the chat is open — faster right after a send.
+ * - The answer being written streams in live, exactly like in the agent's
+ *   own chat: `GET /chat-record/chats/{id}/stream` carries the chat's
+ *   `preview` / `tool_output` events (the record never holds them) into the
+ *   same reducer. Before 04.12.2026 there was no stream here and a further
+ *   chat showed its answer only once it was complete.
  * - Sending goes to the agent's existing input route with `chatId`.
  * - The record answers 404 `chat_record_disabled` while `CHAT_RECORD_ENABLED`
  *   is off: then `disabled` is true and the caller shows the agent's own chat
@@ -25,7 +29,8 @@
  * many tests, and one small poll does not need a cache.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { request, type RecordChat } from "@/lib/api";
+import { request, sseUrls, type RecordChat } from "@/lib/api";
+import { useSSE } from "@/lib/sse";
 import { chatUrl } from "@/lib/chatHistory";
 import { buildChatList } from "@/lib/chatList";
 import type { ChatEvent, StateEvent } from "@/lib/chatTypes";
@@ -258,8 +263,13 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
   // Bumped on every send: restarts the "Sent" ceiling.
   const [sendSeq, setSendSeq] = useState(0);
   const [recordChats, setRecordChats] = useState<RecordChat[]>([]);
-  const seen = useRef<Set<string>>(new Set());
+  // Every row shown, by event id, with its payload as last dispatched.
+  const seen = useRef<Map<string, string>>(new Map());
   const seeded = useRef(false);
+  // A live preview / tool output is on screen (from the stream).
+  const liveShown = useRef(false);
+  // The record's previous read said the turn ended.
+  const idleBefore = useRef(false);
 
   // A new chat id starts from nothing (the sessions page remounts ChatView
   // on a chat change; this keeps the hook honest on its own too).
@@ -268,8 +278,10 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     prevChat.current = readKey;
     turnAtRef.current = null;
     turnAtAtSendRef.current = undefined;
-    seen.current = new Set();
+    seen.current = new Map();
     seeded.current = false;
+    liveShown.current = false;
+    idleBefore.current = false;
     echoesRef.current = [];
     // Loading from the first render on: a reader that waits for the rows
     // (the search jump) must not take "not loading, empty" for the answer.
@@ -293,11 +305,28 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     const fresh: ChatEvent[] = [];
     for (const row of page.events ?? []) {
       if (!row?.event) continue;
-      if (!seen.current.has(row.id)) fresh.push(row.event);
-      seen.current.add(row.id);
-      // Every row again: a tool card that got its result later is the same
-      // key with a fuller payload — the reducer replaces it in place.
-      dispatch(row.event);
+      const payload = JSON.stringify(row.event);
+      const before = seen.current.get(row.id);
+      if (before === undefined) fresh.push(row.event);
+      seen.current.set(row.id, payload);
+      // A row already shown goes in again only when it CHANGED (a tool card
+      // that got its result later: same key, fuller payload — the reducer
+      // replaces it in place). An unchanged answer re-sent on every poll
+      // would end the live answer of the NEXT turn each time (the reducer
+      // clears the preview on an assistant message).
+      if (before !== payload) dispatch(row.event);
+    }
+    if (page.chat) {
+      // A turn that ended without an answer row (cancelled, refused, an
+      // error card) must not leave its live answer standing. Ended on two
+      // reads in a row: the record follower imports the final row about
+      // once a second, so by then the answer itself has replaced the preview.
+      const idle = page.chat.turnState === "idle";
+      if (idle && idleBefore.current && liveShown.current) {
+        liveShown.current = false;
+        dispatch(RECORD_IDLE);
+      }
+      idleBefore.current = idle;
     }
     // Only the full read knows whether older history exists.
     if (full) setHasMore(!!page.hasMore);
@@ -389,6 +418,23 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
 
   const disabled = chatId != null && isRecordOff(error);
   const missing = chatId != null && isChatMissing(error);
+
+  // The answer being written, live — the same `preview` / `tool_output`
+  // events and the same reducer as the agent's own chat (useChatStream).
+  // Not for an earlier session (read only) and not before the first read:
+  // until then the reducer cannot tell whether the answer is already in.
+  const liveUrl = chatId && !sessionId ? sseUrls.recordChat(chatId) : "";
+  const onLive = useCallback((name: string, data: Record<string, unknown>) => {
+    if (name !== "chat_event" || !seeded.current) return;
+    const ev = data as unknown as ChatEvent;
+    if (ev.kind !== "preview" && ev.kind !== "tool_output") return;
+    liveShown.current = true;
+    dispatch(ev);
+    // The agent took the turn — the same sign that ends "Sent" in the
+    // agent's own chat.
+    setAwaiting(false);
+  }, []);
+  useSSE(liveUrl, { enabled: !!liveUrl && active && !disabled && !missing, onEvent: onLive });
   const echoesInFlight = echoes.some(inFlight);
   const pollMs = awaiting || echoesInFlight ? RECORD_CHAT_FAST_POLL_MS : RECORD_CHAT_POLL_MS;
   useEffect(() => {
@@ -466,7 +512,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     echoAgentStarting,
     withdrawQueued: NO_OP_WITHDRAW,
     awaitingResponse: awaiting,
-    preview: null,
+    preview: chatState?.preview ?? null,
     todos: chatState?.todos ?? null,
     toolOutputs: chatState?.toolOutputs ?? NO_OUTPUTS,
     elicitationResults: chatState?.elicitationResults ?? NO_RESULTS,

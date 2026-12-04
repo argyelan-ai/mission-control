@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { RecordChat } from "@/lib/api";
-import type { ChatEvent, MessageEvent, ToolEvent } from "@/lib/chatTypes";
+import type { ChatEvent, MessageEvent, PreviewEvent, ToolEvent } from "@/lib/chatTypes";
 import { ECHO_CONFIRM_TIMEOUT_MS } from "@/hooks/useChatStream";
 import {
   furtherChatHref,
@@ -21,7 +21,28 @@ import {
 } from "./useRecordChat";
 
 const requestMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api", () => ({ request: requestMock }));
+vi.mock("@/lib/api", () => ({
+  request: requestMock,
+  sseUrls: { recordChat: (id: string) => `/api/v1/chat-record/chats/${id}/stream` },
+}));
+/* The live stream: every useSSE call is recorded; `emit` plays a frame into
+   the newest enabled subscription of a URL. */
+const sseMock = vi.hoisted(() => {
+  const calls: { url: string; enabled: boolean; onEvent?: (n: string, d: Record<string, unknown>) => void }[] = [];
+  return {
+    calls,
+    emit(url: string, name: string, data: object) {
+      const sub = [...calls].reverse().find((c) => c.url === url && c.enabled);
+      if (!sub?.onEvent) throw new Error(`no live subscription for ${url}`);
+      sub.onEvent(name, data as Record<string, unknown>);
+    },
+  };
+});
+vi.mock("@/lib/sse", () => ({
+  useSSE: (url: string, opts: { enabled?: boolean; onEvent?: (n: string, d: Record<string, unknown>) => void } = {}) => {
+    sseMock.calls.push({ url, enabled: opts.enabled !== false && !!url, onEvent: opts.onEvent });
+  },
+}));
 
 function msg(uuid: string, role: MessageEvent["role"], text: string): MessageEvent {
   return { kind: "message", uuid, ts: "2026-11-19T10:00:00Z", role, text, model: null, sidechain: false };
@@ -56,6 +77,7 @@ function answer(history: () => Answer, chats: RecordChat[] = []) {
 
 beforeEach(() => {
   requestMock.mockReset();
+  sseMock.calls.length = 0;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -354,5 +376,67 @@ describe("further chat helpers", () => {
     expect(furtherChatLabel(chats, agent, "late", fmt)).toBe("Cody · chat 3");
     expect(furtherChatLabel(chats, agent, "named", fmt)).toBe("Refactor");
     expect(furtherChatLabel(chats, agent, "missing", fmt)).toBeNull();
+  });
+
+  describe("live answer of a further chat (04.12.2026)", () => {
+    const LIVE = "/api/v1/chat-record/chats/chat-7/stream";
+    function preview(text: string, ts = "2026-11-19T10:00:09Z"): PreviewEvent {
+      return { kind: "preview", uuid: null, ts, text, source: "acp" };
+    }
+
+    it("streams the answer being written, like the agent's own chat", async () => {
+      answer(() => ({ ...page([msg("a", "user", "tell me")]), chat: { id: "chat-7", title: "x", harness: "omp", model: "m", turnState: "busy", turnStateAt: "2026-11-19T10:00:05Z" } }));
+      const { result } = renderHook(() => useRecordChat("chat-7"));
+      await waitFor(() => expect(result.current.events).toHaveLength(1));
+      expect(sseMock.calls.some((c) => c.url === LIVE && c.enabled)).toBe(true);
+
+      act(() => sseMock.emit(LIVE, "chat_event", preview("Hello")));
+      expect(result.current.preview?.text).toBe("Hello");
+      act(() => sseMock.emit(LIVE, "chat_event", preview("Hello from chat seven")));
+      expect(result.current.preview?.text).toBe("Hello from chat seven");
+    });
+
+    it("the finished answer replaces the live one, and later polls never end the next turn's", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let events: ChatEvent[] = [msg("a", "user", "one")];
+      answer(() => ({ ...page(events), chat: { id: "chat-7", title: "x", harness: "omp", model: "m", turnState: "busy", turnStateAt: "2026-11-19T10:00:05Z" } }));
+      const { result } = renderHook(() => useRecordChat("chat-7"));
+      await waitFor(() => expect(result.current.events).toHaveLength(1));
+      act(() => sseMock.emit(LIVE, "chat_event", preview("first answer", "2026-11-19T10:00:06Z")));
+      expect(result.current.preview?.text).toBe("first answer");
+
+      events = [msg("a", "user", "one"), { ...msg("b", "assistant", "first answer"), ts: "2026-11-19T10:00:07Z" }, { ...msg("c", "user", "two"), ts: "2026-11-19T10:00:08Z" }];
+      await act(async () => { await vi.advanceTimersByTimeAsync(RECORD_CHAT_POLL_MS + 10); });
+      await waitFor(() => expect(result.current.events).toHaveLength(3));
+      expect(result.current.preview).toBeNull();
+
+      // The next turn streams; the record keeps sending the old answer on
+      // every poll — the live answer must stay.
+      act(() => sseMock.emit(LIVE, "chat_event", preview("second ans", "2026-11-19T10:00:09Z")));
+      await act(async () => { await vi.advanceTimersByTimeAsync(RECORD_CHAT_POLL_MS + 10); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(RECORD_CHAT_POLL_MS + 10); });
+      expect(result.current.preview?.text).toBe("second ans");
+    });
+
+    it("a turn that ended without an answer row does not leave its live answer standing", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let turnState = "busy";
+      answer(() => ({ ...page([msg("a", "user", "go")]), chat: { id: "chat-7", title: "x", harness: "omp", model: "m", turnState, turnStateAt: "2026-11-19T10:00:05Z" } }));
+      const { result } = renderHook(() => useRecordChat("chat-7"));
+      await waitFor(() => expect(result.current.events).toHaveLength(1));
+      act(() => sseMock.emit(LIVE, "chat_event", preview("half an ans")));
+      turnState = "idle";
+      await act(async () => { await vi.advanceTimersByTimeAsync(RECORD_CHAT_POLL_MS + 10); });
+      expect(result.current.preview?.text).toBe("half an ans"); // one idle read: the answer row may still come
+      await act(async () => { await vi.advanceTimersByTimeAsync(RECORD_CHAT_POLL_MS + 10); });
+      expect(result.current.preview).toBeNull();
+    });
+
+    it("an earlier session (read only) opens no live stream", async () => {
+      answer(() => page([msg("a", "user", "old")]));
+      const { result } = renderHook(() => useRecordChat("chat-7", true, { sessionId: "s-old" }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(sseMock.calls.some((c) => c.enabled)).toBe(false);
+    });
   });
 });
