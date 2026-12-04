@@ -1,31 +1,33 @@
-# ADR-012 — `use_alter=True` für Zyklus-ForeignKeys
+# ADR-012 — `use_alter=True` for cyclic foreign keys
 
 **Status:** Accepted
-**Datum:** 2025 (beim Current-Task-Tracking)
+**Date:** 2025 (during current-task tracking)
 **Scope:** Backend/DB
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Im DB-Schema gibt es zirkuläre Abhängigkeiten:
+## Context
+
+The DB schema has circular dependencies:
 
 1. **Agent ↔ Task**:
-   - `Agent.current_task_id → Task.id` (der Task an dem Agent gerade arbeitet)
-   - `Task.assigned_agent_id → Agent.id` (welcher Agent den Task hat)
+   - `Agent.current_task_id → Task.id` (the task the agent is currently working on)
+   - `Task.assigned_agent_id → Agent.id` (which agent has the task)
 
 2. **Board ↔ Project**:
-   - `Board.default_project_id → Project.id` (Default-Project für neue Tasks)
-   - `Project.board_id → Board.id` (zu welchem Board gehört das Project)
+   - `Board.default_project_id → Project.id` (default project for new tasks)
+   - `Project.board_id → Board.id` (which board the project belongs to)
 
-SQLAlchemy versucht bei INSERT automatisch die richtige Reihenfolge zu finden (erst Parent, dann Child). Bei Zyklen scheitert das:
+On INSERT, SQLAlchemy automatically tries to find the right order (parent first, then child). With cycles this fails:
 ```
 sqlalchemy.exc.CircularDependencyError: Can't sort tables in Agent/Task insert order
 ```
 
-Beim Ersten-Setup müssen aber Agent UND Task existieren können, ohne dass einer "zuerst" da ist.
+On first setup, however, Agent AND Task must be able to exist without one of them being there "first".
 
-## Entscheidung
+## Decision
 
-**`ForeignKey(..., use_alter=True)`** auf den Seiten die den Zyklus schliessen:
+**`ForeignKey(..., use_alter=True)`** on the sides that close the cycle:
 
 ```python
 # Agent.current_task_id → Task.id
@@ -41,39 +43,39 @@ default_project_id: Optional[UUID] = Field(
 )
 ```
 
-`use_alter=True` bedeutet: Der Foreign Key wird nach dem CREATE TABLE als separates ALTER TABLE angelegt (statt inline). Beim INSERT werden die FK-Checks deferred — SQLAlchemy weiss dann, dass die Reihenfolge nicht kritisch ist.
+`use_alter=True` means: the foreign key is created after CREATE TABLE as a separate ALTER TABLE (instead of inline). On INSERT the FK checks are deferred — SQLAlchemy then knows that the order is not critical.
 
-## Alternativen
+## Alternatives
 
-- **A: Nullable FKs akzeptieren ohne use_alter** → verworfen weil SQLAlchemy auch bei nullable FKs Circular Dependencies erkennt und beim INSERT scheitert
-- **B: Zyklus auflösen durch Join-Tabelle** → verworfen weil:
-  - Join-Tabelle `agent_task_assignments` wäre essentiell eine 1:1 mit Agent+Task
-  - Query-Komplexität steigt (immer JOIN nötig für "current task")
-  - Mehr Indizes, mehr Writes
-- **C: Deferred Constraints in Postgres** → verworfen weil:
-  - DB-Spezifisch (SQLite für Tests würde brechen)
-  - Weniger explizit, schwerer zu debuggen
-- **D: Einen der beiden FKs weglassen** → verworfen weil:
-  - `current_task_id` ist wichtig für "welche Tasks sind gerade belegt?"
-  - `assigned_agent_id` ist wichtig für "welcher Agent arbeitet am Task?"
-  - Beide Richtungen werden aktiv genutzt
+- **A: Accept nullable FKs without use_alter** → rejected because SQLAlchemy detects circular dependencies even with nullable FKs and fails on INSERT
+- **B: Resolve the cycle via a join table** → rejected because:
+  - The join table `agent_task_assignments` would essentially be a 1:1 with Agent+Task
+  - Query complexity rises (a JOIN is always needed for "current task")
+  - More indexes, more writes
+- **C: Deferred constraints in Postgres** → rejected because:
+  - DB-specific (SQLite for tests would break)
+  - Less explicit, harder to debug
+- **D: Omit one of the two FKs** → rejected because:
+  - `current_task_id` is important for "which tasks are currently occupied?"
+  - `assigned_agent_id` is important for "which agent is working on the task?"
+  - Both directions are actively used
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **INSERT-Reihenfolge egal**: Alembic-Migrations können Agent + Task in beliebiger Reihenfolge erstellen
-- **Kleine Änderung**: Nur 2 FKs betroffen, minimal-invasiv
-- **Postgres + SQLite-kompatibel**: Funktioniert in beiden (SQLite für Tests)
-- **Performance-neutral**: FK-Check passiert beim COMMIT, nicht beim INSERT
+### Positive
+- **INSERT order does not matter**: Alembic migrations can create Agent + Task in any order
+- **Small change**: only 2 FKs affected, minimally invasive
+- **Postgres + SQLite compatible**: works in both (SQLite for tests)
+- **Performance-neutral**: the FK check happens at COMMIT, not at INSERT
 
-### Negativ
-- **Ein separater ALTER TABLE pro FK**: Migration ist etwas länger
-- **Expliziter Constraint-Name nötig** (`name="fk_..."`): Ohne wird Postgres' generierter Name verwendet, der bei Alembic-Autogenerate Probleme machen kann
-- **Mental-Overhead**: Entwickler muss wissen warum diese FKs "anders" sind
-- **Nicht Idiomatic**: SQLModel/SQLAlchemy-Standard ist inline FK — `use_alter` ist Speziallösung
+### Negative
+- **One separate ALTER TABLE per FK**: the migration is somewhat longer
+- **Explicit constraint name needed** (`name="fk_..."`): without it, Postgres' generated name is used, which can cause problems with Alembic autogenerate
+- **Mental overhead**: developers must know why these FKs are "different"
+- **Not idiomatic**: the SQLModel/SQLAlchemy standard is an inline FK — `use_alter` is a special solution
 
-## Referenzen
+## References
 
-- Model-Definitionen: `backend/app/models/agent.py` (current_task_id), `backend/app/models/board.py` (default_project_id)
-- Migrations die diese FKs einführen: `backend/alembic/versions/` (siehe 0013/0014 Bereich)
-- SQLAlchemy Docs: [use_alter Documentation](https://docs.sqlalchemy.org/en/20/core/constraints.html#sqlalchemy.schema.ForeignKey.params.use_alter)
+- Model definitions: `backend/app/models/agent.py` (current_task_id), `backend/app/models/board.py` (default_project_id)
+- Migrations that introduce these FKs: `backend/alembic/versions/` (see the 0013/0014 area)
+- SQLAlchemy docs: [use_alter documentation](https://docs.sqlalchemy.org/en/20/core/constraints.html#sqlalchemy.schema.ForeignKey.params.use_alter)

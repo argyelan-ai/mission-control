@@ -1,49 +1,51 @@
-# ADR-018 — Runtime-Wechsel via Container-Restart (kein Hot-Reload)
+# ADR-018 — Runtime switch via container restart (no hot reload)
 
-**Status:** Accepted (Erweitert durch ADR-027 — Image-aware lifecycle + atomic switch + rollback)
-**Datum:** 2026-04-19
+**Status:** Accepted (Extended by ADR-027 — Image-aware lifecycle + atomic switch + rollback)
+**Date:** 2026-04-19
 **Scope:** Backend/Runtime, Infra/Agent
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Wenn ein cli-bridge Docker-Agent seinen LLM-Runtime wechselt (`runtime_id` in der DB), muss der openclaude-Prozess im Container die neuen `OPENAI_BASE_URL` + `OPENAI_MODEL` übernehmen. openclaude liest diese env-Vars nur beim Prozess-Start — ein hot reload ist im aktuellen CLI nicht vorgesehen.
+## Context
 
-Zwei Varianten standen im Raum:
+When a cli-bridge Docker agent switches its LLM runtime (`runtime_id` in the DB), the openclaude process in the container must pick up the new `OPENAI_BASE_URL` + `OPENAI_MODEL`. openclaude reads these env vars only at process start — a hot reload is not provided for in the current CLI.
 
-1. **Hot-Reload:** openclaude per Signal (SIGHUP) neu konfigurieren oder die API so erweitern, dass jeder API-Call den Ziel-Endpoint im Body mitgibt.
-2. **Container-Restart:** `docker restart mc-agent-{slug}` nach jeder Runtime-Änderung; entrypoint.sh lädt alle env-Vars frisch aus `/internal/bootstrap` + `.env`.
+Two variants were on the table:
 
-## Entscheidung
+1. **Hot reload:** reconfigure openclaude via a signal (SIGHUP), or extend the API so that every API call carries the target endpoint in its body.
+2. **Container restart:** `docker restart mc-agent-{slug}` after every runtime change; entrypoint.sh loads all env vars fresh from `/internal/bootstrap` + `.env`.
 
-Runtime-Änderung → `docker restart`. Implementiert in `PATCH /agents/{id}`: bei gesetztem `runtime_id` oder `?restart=true` wird `sync_docker_agent_files` + `restart_docker_agent_container` nach dem Commit aufgerufen.
+## Decision
 
-UI zeigt einen Confirm-Dialog, weil die laufende Session beendet wird.
+Runtime change → `docker restart`. Implemented in `PATCH /agents/{id}`: when `runtime_id` is set or `?restart=true` is given, `sync_docker_agent_files` + `restart_docker_agent_container` are called after the commit.
 
-## Alternativen
+The UI shows a confirm dialog, because the running session is ended.
 
-- **Hot-Reload via SIGHUP:** openclaude unterstützt das nicht nativ. Eigener Patch im Upstream-Projekt wäre ein mehrtägiger Umweg mit unklarem Outcome. Verworfen.
-- **Per-Request Endpoint-Override:** würde den API-Layer (openclaude → backend) komplizieren und jede Task-Dispatch-Message aufblähen. Und löst nicht das `OPENAI_API_KEY`-Problem (wenn die neue Runtime andere Auth braucht). Verworfen.
-- **Nur `docker kill -s HUP`:** openclaude reagiert darauf nicht; in der Praxis äquivalent zum full restart, aber weniger vorhersehbar.
+## Alternatives
 
-## Konsequenzen
+- **Hot reload via SIGHUP:** openclaude does not support this natively. A custom patch in the upstream project would be a multi-day detour with an unclear outcome. Rejected.
+- **Per-request endpoint override:** would complicate the API layer (openclaude → backend) and bloat every task dispatch message. And it does not solve the `OPENAI_API_KEY` problem (when the new runtime needs different auth). Rejected.
+- **Only `docker kill -s HUP`:** openclaude does not react to it; in practice equivalent to a full restart, but less predictable.
 
-### Positiv
-- Ehrliche, nachvollziehbare Semantik: eine Änderung = ein sauberer Neustart.
-- Keine Sonderlogik in openclaude / poll.sh / entrypoint.sh nötig.
-- Auto-Restart des tmux-Watchdogs greift eh bei Container-Exit — die Codebasis war bereits für Restarts gebaut.
+## Consequences
 
-### Negativ
-- Laufende Session geht verloren (~5 s Downtime pro Agent). UI warnt explizit davor.
-- Tasks die gerade in flight sind, müssen vom Task-Runner re-dispatched werden (ACK-Timeout existiert bereits).
+### Positive
+- Honest, traceable semantics: one change = one clean restart.
+- No special logic needed in openclaude / poll.sh / entrypoint.sh.
+- The tmux watchdog's auto-restart kicks in on container exit anyway — the codebase was already built for restarts.
 
-## Implementierung
+### Negative
+- The running session is lost (~5 s downtime per agent). The UI warns about this explicitly.
+- Tasks that are currently in flight must be re-dispatched by the task runner (ACK timeout already exists).
 
-- `backend/app/routers/agents.py::update_agent()` akzeptiert `runtime_id` + optional `?restart=true`.
-- Nach DB-Commit: `sync_docker_agent_files(session, agent)` rendert `.env` mit neuen Werten, dann `restart_docker_agent_container(agent)` triggert `docker restart -t 5 mc-agent-{slug}`.
-- Response enthält `_restart: {status, container}` für UI-Feedback.
+## Implementation
 
-## Verwandte ADRs
+- `backend/app/routers/agents.py::update_agent()` accepts `runtime_id` + optional `?restart=true`.
+- After the DB commit: `sync_docker_agent_files(session, agent)` renders `.env` with the new values, then `restart_docker_agent_container(agent)` triggers `docker restart -t 5 mc-agent-{slug}`.
+- The response contains `_restart: {status, container}` for UI feedback.
 
-- ADR-003 (Triple-Runtime-Architektur) — definiert die Agent-Runtime-Typen.
-- ADR-013 (Settings.json als echte Kopie) — gleiche Motivation: Docker-Mount-Kompatibilität statt komplexerer Sync.
-- ADR-017 (Runtime Registry in DB) — liefert die Datenquelle für diesen Flow.
+## Related ADRs
+
+- ADR-003 (Triple runtime architecture) — defines the agent runtime types.
+- ADR-013 (Settings.json as a real copy) — same motivation: Docker mount compatibility instead of more complex sync.
+- ADR-017 (Runtime registry in DB) — provides the data source for this flow.

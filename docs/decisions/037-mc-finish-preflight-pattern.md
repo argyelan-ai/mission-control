@@ -1,17 +1,18 @@
 # ADR-037 — `mc finish` Preflight + Idempotency Pattern
 
 **Status:** Accepted
-**Datum:** 2026-05-16
+**Date:** 2026-05-16
 **Scope:** Agent CLI (mc-cli), Frontend/Agent-Workflow
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Der `mc finish` Befehl bündelt zwei Schritte, die ein Agent am Ende eines
-Tasks erledigen muss: einen `comment_type=reflection` Comment mit den vier
-Pflicht-Sektionen (Was wurde gemacht / Was hat funktioniert / Was war
-unklar / Lesson für Agent-Memory) **und** den Status-PATCH auf
-`done`/`review`. Die vorherige Implementation tat das in genau dieser
-Reihenfolge:
+## Context
+
+The `mc finish` command bundles two steps that an agent has to do at the end of a
+task: a `comment_type=reflection` comment with the four
+required sections (what was done / what worked / what was unclear / lesson for agent memory) **and** the status PATCH to
+`done`/`review`. The previous implementation did this in exactly this
+order:
 
 ```
 POST /agent/.../comments  (reflection)        → 201
@@ -19,34 +20,34 @@ PATCH /agent/.../tasks/{id} status=done       → 422 "Checklist-Item(s) noch of
 process exit 1
 ```
 
-Beim 2026-05-16 "DNA PDF Dokument"-Vorfall postete der Researcher in 53 s
-**drei** reflection-Comments für denselben Task: jeder `mc finish`-Versuch
-postete erfolgreich den Comment, dann scheiterte der PATCH mit 422 (offene
-Checklist), Researcher sah Exit 1, retried, und produzierte einen weiteren
-Comment. Auf dem dritten Versuch fiel er auf manuelles `python3
-urllib.request` zurück — ohne `X-Dispatch-Attempt-Id`-Header — und löste
-zusätzlich ein `task.missing_dispatch_attempt_id` Activity-Event aus.
+In the 2026-05-16 "DNA PDF Dokument" incident, the researcher posted **three** reflection comments
+for the same task within 53 s: each `mc finish` attempt
+successfully posted the comment, then the PATCH failed with 422 (open
+checklist), the researcher saw exit 1, retried, and produced another
+comment. On the third attempt it fell back to manual `python3
+urllib.request` — without the `X-Dispatch-Attempt-Id` header — and additionally
+triggered a `task.missing_dispatch_attempt_id` activity event.
 
-Die Dupes verschmutzen den Reflection-Audit-Trail dauerhaft (board_memory
-+ Agent-Lessons werden aus Reflections gefüllt) und maskieren den
-eigentlichen Failure-Pfad ("offene Checklist") hinter einem nackten Exit 1.
+The dupes permanently pollute the reflection audit trail (board_memory
++ agent lessons are filled from reflections) and mask the
+actual failure path ("open checklist") behind a bare exit 1.
 
-## Entscheidung
+## Decision
 
-`mc finish` bekommt einen **Preflight-Check** der jedes Backend-Gate, das
-der PATCH danach prüfen würde, vorher per GET abklopft. Erst wenn alles
-sauber ist, läuft die POST-PATCH-Sequenz. Plus eine
-**Reflexions-Idempotenz** (5 min Window, gleicher Agent) damit ein
-ehrlicher Retry nach generischem Backend-Fehler nicht erneut einen
-Comment landen lässt.
+`mc finish` gets a **preflight check** that probes via GET every backend gate that
+the PATCH would check afterwards. Only when everything is
+clean does the POST-PATCH sequence run. Plus a
+**reflection idempotency** (5 min window, same agent) so that an
+honest retry after a generic backend error does not land another
+comment.
 
 ```python
 def _cmd_finish(args, client, cfg):
-    _validate_reflection(args.message)             # 4 Pflichtfelder + length
+    _validate_reflection(args.message)             # 4 required fields + length
     pre = _preflight_finish(client, cfg, target)
-    if pre["skip_patch"]:                          # Task schon im Ziel-Status
+    if pre["skip_patch"]:                          # task already in target status
         return 0
-    if pre["should_post_comment"]:                 # keine recent reflection
+    if pre["should_post_comment"]:                 # no recent reflection
         client.request("POST", ".../comments", body=…)
     try:
         return _patch_status(client, cfg, target)
@@ -57,97 +58,95 @@ def _cmd_finish(args, client, cfg):
         raise
 ```
 
-`_preflight_finish` checkt:
+`_preflight_finish` checks:
 
-1. **Status-Transition möglich?** GET `/tasks/{id}/detail`. Nur
-   `in_progress` → `done`/`review` und `review` → `done` sind valide.
-   Andere Source-Status → fail-fast mit klarer Message.
-2. **Idempotenz**: wenn aktueller Status == Ziel-Status → No-op, exit 0
-   (kein Comment, kein PATCH).
-3. **Checklist alle done/skipped?** GET `/tasks/{id}/checklist`. Pending
-   Items → Fehlermeldung mit den ersten 3 Item-Titeln + "+N weitere".
-4. **Recent self-reflection (5 min, gleicher Agent)?** GET
-   `/tasks/{id}/comments`. Falls ja → `should_post_comment=False`, nur
-   PATCH wird versucht. Anderer Agent oder älter als 5 min → POST fährt
-   normal.
+1. **Is the status transition possible?** GET `/tasks/{id}/detail`. Only
+   `in_progress` → `done`/`review` and `review` → `done` are valid.
+   Other source statuses → fail fast with a clear message.
+2. **Idempotency**: if the current status == target status → no-op, exit 0
+   (no comment, no PATCH).
+3. **Are all checklist items done/skipped?** GET `/tasks/{id}/checklist`. Pending
+   items → error message with the first 3 item titles + "+N more" (`"+N weitere"` is the German runtime string).
+4. **Recent self-reflection (5 min, same agent)?** GET
+   `/tasks/{id}/comments`. If so → `should_post_comment=False`, only the
+   PATCH is attempted. Another agent or older than 5 min → POST proceeds
+   normally.
 
-Plus eine lokale Validation:
+Plus a local validation:
 
-5. **Literal `\n` Detection**: wenn der Reflection-Text das 2-Zeichen-
-   Escape `\n` enthält **und** keine echten Newlines hat, ist das fast
-   sicher der Bash-Quoting-Bug
-   (`mc finish "## … \n## …"` ohne `$'…'`). Fail-fast mit Hilfsmeldung
-   die `$'…'` und Heredoc-Syntax zeigt.
+5. **Literal `\n` detection**: if the reflection text contains the 2-character
+   escape `\n` **and** has no real newlines, that is almost
+   certainly the bash quoting bug
+   (`mc finish "## … \n## …"` without `$'…'`). Fail fast with a help message
+   showing `$'…'` and heredoc syntax.
 
-## Alternativen
+## Alternatives
 
-- **Atomic Backend-Endpoint** (`POST /agent/.../tasks/{id}/finish` der
-  intern Comment + Status macht) → Verworfen weil parallel im selben
-  Repo eine andere Claude-Session aktiv am Backend (vault-Phasen)
-  arbeitete; Backend-Add wäre kollidiert mit ihren Migrations + Routern.
-  Plus: Pre-flight im CLI funktioniert für **bestehende** Backend-API
-  ohne Server-Deploy.
-- **PATCH zuerst, Comment hinterher** → Verworfen weil die `enforce_-
-  reflection` Backend-Validation den PATCH ohne vorherige Reflection mit
-  400 ablehnt.
-- **Keine Idempotenz-Window** (jeder `mc finish`-Aufruf postet) →
-  Verworfen weil genau das den DNA-PDF-Vorfall ausgelöst hat.
-- **Status Pre-Check ohne Checklist Pre-Check** (rely auf Backend-422) →
-  Verworfen weil das exakt das alte Verhalten ist.
+- **Atomic backend endpoint** (`POST /agent/.../tasks/{id}/finish` that
+  does comment + status internally) → Rejected because another Claude session was actively working on the backend
+  in the same repo in parallel (vault phases); the backend addition would have collided with its migrations + routers.
+  Plus: the preflight in the CLI works against the **existing** backend API
+  without a server deploy.
+- **PATCH first, comment afterwards** → Rejected because the `enforce_-
+  reflection` backend validation rejects the PATCH without a prior reflection with
+  400.
+- **No idempotency window** (every `mc finish` call posts) →
+  Rejected because exactly that triggered the DNA PDF incident.
+- **Status pre-check without checklist pre-check** (rely on backend 422) →
+  Rejected because that is exactly the old behavior.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- Keine Dupe-Reflections aus Retry-Loops mehr — der Comment landet erst
-  wenn der PATCH (nahezu sicher) durchgeht.
-- Fehlermeldungen erklären jetzt was zu tun ist statt Exit 1: "1
-  Checklist-Item(s) noch offen: 60ae6cdd (PDF erstellen). Erst alle mit
-  `mc checklist done <id>` schliessen, dann `mc finish` erneut."
-- Idempotenz: ein ehrlicher Retry nach generischem 5xx schluckt nicht
-  noch einen Comment.
-- Literal-`\n`-Detection fängt einen wiederkehrenden Bash-Quoting-Bug ab,
-  bevor er als unleserlicher Comment in der Datenbank landet.
-- Recovery-Hint bei post-POST-Fail: Agent weiss genau welchen retry-
-  Befehl er starten soll (`mc done` vs `mc review`).
-- Pattern ist generisch: jeder weitere CLI-Wrapper um eine multi-step
-  Backend-Sequenz (z.B. ein hypothetisches `mc release` mit "Tag → Push →
-  Notification") kann denselben Aufbau übernehmen.
+- No more dupe reflections from retry loops — the comment only lands
+  when the PATCH will (almost certainly) go through.
+- Error messages now explain what to do instead of exit 1 (German runtime string; English: "1 checklist item(s) still open: 60ae6cdd (create PDF). First close all with `mc checklist done <id>`, then run `mc finish` again."):
+  ``1 Checklist-Item(s) noch offen: 60ae6cdd (PDF erstellen). Erst alle mit `mc checklist done <id>` schliessen, dann `mc finish` erneut.`` <!-- lang-de-ok -->
+- Idempotency: an honest retry after a generic 5xx does not swallow yet
+  another comment.
+- Literal-`\n` detection catches a recurring bash quoting bug
+  before it lands in the database as an unreadable comment.
+- Recovery hint on post-POST failure: the agent knows exactly which retry
+  command to run (`mc done` vs `mc review`).
+- The pattern is generic: any further CLI wrapper around a multi-step
+  backend sequence (e.g. a hypothetical `mc release` with "tag → push →
+  notification") can adopt the same structure.
 
-### Negativ
+### Negative
 
-- 2-3 zusätzliche GET-Requests pro `mc finish` (detail + checklist +
-  comments). Bei der heutigen Last vernachlässigbar, aber jede Pre-flight-
-  Phase kostet messbare Wallclock-Time bei einem Watchdog-Stress-Test.
-- Race zwischen Preflight und PATCH bleibt theoretisch: wenn der Operator in der
-  UI eine neue Checklist-Sache hinzufügt zwischen Pre-flight und PATCH,
-  kommt 422 trotzdem. Recovery-Hint führt aber durch, kein Dupe.
-- Children-Integrität (Backend-Rule `check_children_complete`) wird **nicht**
-  pre-checked, weil kein agent-scoped `/tasks/{id}/children` endpoint
-  existiert — Backend-422 bei Parent-Tasks bleibt, Recovery-Hint zeigt
-  retry mit `mc done`.
-- 5-Minuten Dedup-Window ist eine Heuristik. Wenn ein Agent (rare)
-  innerhalb von 5 min eine LEGITIME zweite Reflection posten will (z.B.
-  nach Re-Open via UI), wird sie übersprungen. Workaround: Window per CLI
-  flag override-bar machen ist nicht implementiert.
-- Constants (`_FINISH_ALLOWED_FROM`, Status-Set, MIN_CHARS,
-  REQUIRED_FIELDS) duplizieren Backend-Werte — wenn Backend sie ändert,
-  hier auch ändern. Public Contract.
+- 2-3 additional GET requests per `mc finish` (detail + checklist +
+  comments). Negligible at today's load, but every preflight
+  phase costs measurable wall-clock time in a watchdog stress test.
+- A race between preflight and PATCH remains theoretically possible: if the operator adds a new checklist item in the
+  UI between preflight and PATCH,
+  422 still comes. The recovery hint guides through it, though, no dupe.
+- Children integrity (backend rule `check_children_complete`) is **not**
+  pre-checked, because no agent-scoped `/tasks/{id}/children` endpoint
+  exists — backend 422 on parent tasks remains, the recovery hint shows
+  retry with `mc done`.
+- The 5-minute dedup window is a heuristic. If an agent (rarely)
+  wants to post a LEGITIMATE second reflection within 5 min (e.g.
+  after a re-open via the UI), it is skipped. Workaround: making the window overridable via CLI
+  flag is not implemented.
+- Constants (`_FINISH_ALLOWED_FROM`, status set, MIN_CHARS,
+  REQUIRED_FIELDS) duplicate backend values — if the backend changes them,
+  change them here too. Public contract.
 
-## Referenzen
+## References
 
-- Betroffene Dateien:
+- Affected files:
   - `scripts/mc-cli/mc_cli/commands.py:159-300` (validate, preflight,
-    helpers, neuer `_cmd_finish`)
+    helpers, new `_cmd_finish`)
 - Commit: `a9acb9e3` — fix(mc-cli): preflight + idempotency for
   `mc finish` — no more dupe reflections
-- Verwandte ADRs: ADR-023 (Reflection als Audit-Hebel + Review-Policy),
-  ADR-031 (Hermes Hardening — Poll Claim, ähnlicher Pattern für Worker)
-- Tests: `scripts/mc-cli/tests/test_finish_preflight.py` (19 Cases),
-  21/21 grün
-- Live-verifiziert: 2026-05-16 12:21 UTC, Researcher Task "LLM Modelle
-  für DGX Spark" (358 s, 1 Reflection sauber gepostet vs 3 beim DNA-PDF-
-  Vorfall ohne Fix)
-- Motivierender Vorfall: `db4905cb-a478-46f6-b3a2-ffe7ac14d248` ("DNA
-  PDF Dokument"), 3 Reflections in 53 s, 1× `task.missing_dispatch_-
-  attempt_id` Event
+- Related ADRs: ADR-023 (reflection as audit lever + review policy),
+  ADR-031 (Hermes hardening — poll claim, similar pattern for workers)
+- Tests: `scripts/mc-cli/tests/test_finish_preflight.py` (19 cases),
+  21/21 green
+- Live-verified: 2026-05-16 12:21 UTC, researcher task "LLM Modelle für DGX Spark" (task title, German) <!-- lang-de-ok -->
+  (358 s, 1 reflection posted cleanly vs 3 in the DNA PDF
+  incident without the fix)
+- Motivating incident: `db4905cb-a478-46f6-b3a2-ffe7ac14d248` ("DNA
+  PDF Dokument"), 3 reflections in 53 s, 1× `task.missing_dispatch_-
+  attempt_id` event

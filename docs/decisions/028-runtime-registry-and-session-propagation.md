@@ -1,74 +1,76 @@
-# ADR-028 — Runtime Registry Konsolidierung + Session-Env-Propagation
+# ADR-028 — Runtime registry consolidation + session env propagation
 
 **Status:** Accepted (D-22 superseded by [ADR-054](054-runtime-watcher.md), 2026-07-05)
-**Datum:** 2026-04-29
+**Date:** 2026-04-29
 **Scope:** Backend/Runtime, Backend/DB, Frontend/Runtimes
-**Erweitert:** ADR-027 (Universal Agent ↔ Runtime Binding)
+**Extends:** ADR-027 (Universal Agent ↔ Runtime Binding)
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-ADR-027 hat den atomaren Cross-Image-Switch (claude ↔ openclaude) etabliert und damit das größere Problem gelöst. Im Praxisbetrieb haben sich danach drei kleinere, aber unangenehme Lücken gezeigt:
+## Context
 
-1. **Registry-Dualismus.** `GET /api/v1/runtimes` und `GET /runtimes/{id}` lasen weiterhin aus `runtime_manager.load_registry()` (JSON-Datei `backend/config/runtimes.json`), während alle Mutationen seit Phase 15 über die DB-Tabelle `runtimes` liefen. Resultat: Display-Name + Endpoint konnten in DB editiert werden, GET-Handler servierten aber stale JSON-Werte. Beim Live-Verify in Phase 16 fiel auf, dass `qwen-general` in DB das alte vLLM-Modell auf totem Port 8001 zeigte, der JSON-Seed das richtige auf 8000 — keine Mutation hatte je synchronisiert.
+ADR-027 established the atomic cross-image switch (claude ↔ openclaude) and thereby solved the bigger problem. In day-to-day operation, three smaller but unpleasant gaps then showed up:
 
-2. **Same-Image Switch zu langsam.** ADR-027 nutzt für jeden Switch `force_recreate=image_change`. Ein Wechsel **innerhalb derselben Image-Klasse** (z.B. zwei verschiedene vLLM-Modelle) braucht aber gar keine neue Container-Instanz — nur frische Env-Vars in der laufenden openclaude- bzw. claude-Session. `force_recreate` killt dabei poll.sh (Window 1) + Recycler (Window 2) mit, kostet 30–90s und führt zu ACK-Lücken im Watchdog.
+1. **Registry dualism.** `GET /api/v1/runtimes` and `GET /runtimes/{id}` still read from `runtime_manager.load_registry()` (JSON file `backend/config/runtimes.json`), while all mutations since phase 15 went through the DB table `runtimes`. Result: display name + endpoint could be edited in the DB, but the GET handlers served stale JSON values. During the live verify in phase 16 it turned out that `qwen-general` in the DB showed the old vLLM model on dead port 8001, while the JSON seed had the right one on 8000 — no mutation had ever synchronized them.
 
-3. **Frontend-Cache-Inkohärenz.** TanStack-Query-Caches mit `staleTime: 30_000` zeigten bis zu 30s veraltete Runtime- und Agent-Daten nach Mutationen. Insbesondere `RuntimeSwitchModal`-Preview holte Probe-Daten aus dem Cache statt frisch.
+2. **Same-image switch too slow.** ADR-027 uses `force_recreate=image_change` for every switch. A switch **within the same image class** (e.g. two different vLLM models), however, needs no new container instance at all — only fresh env vars in the running openclaude or claude session. `force_recreate` also kills poll.sh (window 1) + recycler (window 2), costs 30–90s and leads to ACK gaps in the watchdog.
 
-Drei zusätzliche Anforderungen waren über die Lücken hinaus offen: (a) Bootstrap-Routing für Token-Vars (`ANTHROPIC_AUTH_TOKEN` für claude-Image vs. `OPENAI_API_KEY` + `OPENAI_BASE_URL` für openclaude-Image) musste isoliert testbar werden — vorher verteilt in `routers/internal.py` ohne Unit-Tests; (b) der Operator wollte ohne Switch einen vLLM/LM-Studio-Endpoint manuell re-probnen können (Re-probe-Button für Reload-Szenarien); (c) ein generischer Background-Probe alle 60s wurde ausdrücklich verworfen.
+3. **Frontend cache incoherence.** TanStack Query caches with `staleTime: 30_000` showed up to 30s stale runtime and agent data after mutations. In particular the `RuntimeSwitchModal` preview fetched probe data from the cache instead of fresh.
 
-## Entscheidung
+Three additional requirements beyond the gaps were open: (a) bootstrap routing for token vars (`ANTHROPIC_AUTH_TOKEN` for the claude image vs. `OPENAI_API_KEY` + `OPENAI_BASE_URL` for the openclaude image) had to become testable in isolation — previously spread across `routers/internal.py` without unit tests; (b) the operator wanted to be able to manually re-probe a vLLM/LM Studio endpoint without a switch (re-probe button for reload scenarios); (c) a generic background probe every 60s was explicitly rejected.
 
-Phase 16 erweitert ADR-027 in fünf abgegrenzten Punkten:
+## Decision
 
-1. **DB ist alleinige Wahrheit für die Runtime-Liste.** `GET /runtimes` und `GET /runtimes/{id}` lesen über `runtime_manager.list_db_runtimes(session)` aus der `runtimes`-Tabelle. `load_registry()` bleibt erhalten — wird aber nur noch beim Lifespan-Bootstrap als Seed-Quelle verwendet (`main.py`). Migration 0094 prüft idempotent: für jeden Slug aus `runtimes.json` ohne DB-Row wird ein INSERT mit den JSON-Defaults ausgeführt; existierende Rows werden niemals UPDATE-d oder DROPPED.
+Phase 16 extends ADR-027 in five delimited points:
 
-2. **Same-Image-Switch via tmux respawn-window.** `restart_docker_agent_container` bekommt einen dritten Modus `respawn_window_only=True`, der `docker exec mc-agent-{slug} tmux respawn-window -k -t {slug}:0` ausführt. Window 1 (poll.sh) und Window 2 (recycler.sh) bleiben unangetastet. `wait_for_agent_healthy(respawn_mode=True)` pollt `tmux capture-pane` bis ein Ready-Signal (`╭─` Header oder `❯` Prompt) auftaucht. Bei multi-model Endpoints klickt `_wait_for_window_ready` einmalig den Modell-Picker mit Enter weg. Der Switch-Service wählt den Modus per `detect_image_change(old_runtime, new_runtime)`: Image-Wechsel → `force_recreate=True`, sonst `respawn_window_only=True`.
+1. **The DB is the sole truth for the runtime list.** `GET /runtimes` and `GET /runtimes/{id}` read from the `runtimes` table via `runtime_manager.list_db_runtimes(session)`. `load_registry()` is kept — but is only used as a seed source during the lifespan bootstrap (`main.py`). Migration 0094 checks idempotently: for every slug from `runtimes.json` without a DB row, an INSERT with the JSON defaults is executed; existing rows are never UPDATEd or DROPPED.
 
-3. **`build_runtime_env(runtime)` Helper isoliert.** Routing-Logik aus `routers/internal.py` extrahiert in `runtime_manager.build_runtime_env(rt)` mit fünf Unit-Tests: claude-Image (`anthropic_*` runtime_type) → setzt `ANTHROPIC_AUTH_TOKEN`; openclaude-Image (`vllm_docker` / `lmstudio` / `openai_compatible` / `unsloth` / `cloud`) → setzt `OPENAI_API_KEY` + `OPENAI_BASE_URL`. `agent_bootstrap` ruft den Helper auf statt selbst zu routen.
+2. **Same-image switch via tmux respawn-window.** `restart_docker_agent_container` gets a third mode `respawn_window_only=True`, which runs `docker exec mc-agent-{slug} tmux respawn-window -k -t {slug}:0`. Window 1 (poll.sh) and window 2 (recycler.sh) stay untouched. `wait_for_agent_healthy(respawn_mode=True)` polls `tmux capture-pane` until a ready signal (`╭─` header or `❯` prompt) appears. With multi-model endpoints, `_wait_for_window_ready` clicks the model picker away once with Enter. The switch service chooses the mode via `detect_image_change(old_runtime, new_runtime)`: image change → `force_recreate=True`, otherwise `respawn_window_only=True`.
 
-4. **Frontend Cache-Invalidation.** `staleTime: 0` für `runtime-switch-preview` in `RuntimeSwitchModal`. Nach jeder Runtime-Mutation und nach jedem Switch invalidiert der Mutation-`onSuccess` die Keys `["runtimes"]`, `["agents"]`, `["agent", agentId]` und `["runtime-switch-preview", agentId]`.
+3. **`build_runtime_env(runtime)` helper isolated.** Routing logic extracted from `routers/internal.py` into `runtime_manager.build_runtime_env(rt)` with five unit tests: claude image (`anthropic_*` runtime_type) → sets `ANTHROPIC_AUTH_TOKEN`; openclaude image (`vllm_docker` / `lmstudio` / `openai_compatible` / `unsloth` / `cloud`) → sets `OPENAI_API_KEY` + `OPENAI_BASE_URL`. `agent_bootstrap` calls the helper instead of routing itself.
 
-5. **`POST /api/v1/runtimes/{id}/probe-model` Endpoint.** Re-uses Phase-15 Probe-Logik (`probe_runtime_model`) gegen den Endpoint einer Runtime. Persistiert das Ergebnis (kein Cache). 422 für `cloud`-Runtimes, 404 für unbekannte Slugs/UUIDs. Auf Endpoints mit mehreren Modellen wird `data[0].id` als kanonisch gewählt. Re-probe-Button im Frontend triggert den Endpoint manuell — ein periodischer Background-Probe wird **nicht** eingeführt (D-22, deferred).
+4. **Frontend cache invalidation.** `staleTime: 0` for `runtime-switch-preview` in `RuntimeSwitchModal`. After every runtime mutation and after every switch, the mutation `onSuccess` invalidates the keys `["runtimes"]`, `["agents"]`, `["agent", agentId]` and `["runtime-switch-preview", agentId]`.
 
-## Alternativen
+5. **`POST /api/v1/runtimes/{id}/probe-model` endpoint.** Reuses the phase 15 probe logic (`probe_runtime_model`) against a runtime's endpoint. Persists the result (no cache). 422 for `cloud` runtimes, 404 for unknown slugs/UUIDs. On endpoints with several models, `data[0].id` is chosen as canonical. The re-probe button in the frontend triggers the endpoint manually — a periodic background probe is **not** introduced (D-22, deferred).
 
-- **Live-JSON statt DB.** `runtimes.json` weiter als SSoT, jede Mutation schreibt zurück. Verworfen — bricht atomare Transaktionen, blockiert Multi-Worker-Konsistenz, und die DB-Tabelle existiert seit ADR-017 ohnehin.
-- **Container-Hot-Reload statt respawn-window.** openclaude und claude haben kein Public Reload-API. tmux respawn-window war die kleinste Lösung, die ohne Container-Neustart neue Env-Vars im Prozess landet.
-- **`staleTime: Infinity` + manuelles Refresh.** Verworfen — der ganze Punkt ist, dass nach einer Mutation die Liste sofort frisch ist. `0` + targeted invalidate liefert das ohne Polling-Druck.
-- **Periodisches Background-Probing aller Runtimes.** Verworfen (D-22) — Cost/Benefit ungünstig, der Operator probet bei Bedarf manuell. Re-probe-Button macht das auf einen Klick zugänglich. **Superseded 2026-07-05 by [ADR-054](054-runtime-watcher.md):** "engine leads, MC follows" turned out to require exactly the active observation D-22 rejected — the `RuntimeWatcher` now probes every 90s with two-probe drift confirmation.
+## Alternatives
 
-## Konsequenzen
+- **Live JSON instead of DB.** Keep `runtimes.json` as SSoT, every mutation writes back. Rejected — breaks atomic transactions, blocks multi-worker consistency, and the DB table has existed since ADR-017 anyway.
+- **Container hot reload instead of respawn-window.** openclaude and claude have no public reload API. tmux respawn-window was the smallest solution that gets new env vars into the process without a container restart.
+- **`staleTime: Infinity` + manual refresh.** Rejected — the whole point is that the list is fresh immediately after a mutation. `0` + targeted invalidate delivers that without polling pressure.
+- **Periodic background probing of all runtimes.** Rejected (D-22) — cost/benefit unfavorable, the operator probes manually when needed. The re-probe button makes that accessible in one click. **Superseded 2026-07-05 by [ADR-054](054-runtime-watcher.md):** "engine leads, MC follows" turned out to require exactly the active observation D-22 rejected — the `RuntimeWatcher` now probes every 90s with two-probe drift confirmation.
 
-### Positiv
+## Consequences
 
-- **Same-Image Switches in <5s** statt 30–90s. poll.sh + recycler überleben den Switch.
-- **Display-Name/Endpoint-Edits in der UI sind sofort wirksam** — keine Stale-Reads mehr aus JSON.
-- **Token-Routing testbar isoliert** — `build_runtime_env` hat Unit-Tests, das Verhalten beim Cross-Image-Switch ist nicht mehr "läuft hoffentlich".
-- **Re-probe-Button** löst den vLLM-Reload-Use-Case ohne Roundtrip über docker compose.
-- **Migration 0094 idempotent** — Re-Apply auf bereits geseedeten Datenbanken ist no-op, kein Risiko bei Backups/Restore.
+### Positive
 
-### Negativ
+- **Same-image switches in <5s** instead of 30–90s. poll.sh + recycler survive the switch.
+- **Display name/endpoint edits in the UI take effect immediately** — no more stale reads from JSON.
+- **Token routing testable in isolation** — `build_runtime_env` has unit tests, the behavior on a cross-image switch is no longer "hopefully works".
+- **Re-probe button** solves the vLLM reload use case without a round trip via docker compose.
+- **Migration 0094 idempotent** — re-applying on already seeded databases is a no-op, no risk with backups/restore.
 
-- **Two restart paths** (`force_recreate` + `respawn_window_only`) erhöhen die Test-Matrix. `detect_image_change` muss korrekt klassifizieren — Fehler in beide Richtungen sind unangenehm (zu viele Recreates → Watchdog-Lücken; zu wenige → Cross-Image-Switch silent broken).
-- **Backend braucht Host-Pfad-Mounts.** Cross-Image-Switches rufen `docker compose -f .../docker-compose.yml -f .../docker-compose.agents.yml up -d --force-recreate <service>` aus dem Backend-Container. Die compose-Files + `.env` müssen unter dem absoluten Host-Pfad ins Backend gemountet werden, und `HOME` muss beim Subprocess-Call auf `$HOME_HOST` gezwungen werden, sonst expandiert docker compose `${HOME}` zu `/home/mcuser` und der Daemon verweigert Mounts.
-- **Backend-Image braucht `docker-compose-plugin`** zusätzlich zu `docker-ce-cli`. Bare CLI ohne Plugin parst `docker compose ...` nicht.
+### Negative
 
-### Live-Verifikation (D-13, 2026-04-29)
+- **Two restart paths** (`force_recreate` + `respawn_window_only`) increase the test matrix. `detect_image_change` must classify correctly — errors in both directions are unpleasant (too many recreates → watchdog gaps; too few → cross-image switch silently broken).
+- **The backend needs host-path mounts.** Cross-image switches call `docker compose -f .../docker-compose.yml -f .../docker-compose.agents.yml up -d --force-recreate <service>` from the backend container. The compose files + `.env` must be mounted into the backend under the absolute host path, and `HOME` must be forced to `$HOME_HOST` in the subprocess call, otherwise docker compose expands `${HOME}` to `/home/mcuser` and the daemon refuses mounts.
+- **The backend image needs `docker-compose-plugin`** in addition to `docker-ce-cli`. The bare CLI without the plugin does not parse `docker compose ...`.
 
-Beim Live-Verify in Phase 16 wurden vier Phase-15-Restbestände gefunden und gefixt; alle in Commits `b5a98432`, `f7566696`, `deabc96c` (Plus die Wave-1-3-Code-Commits) eingefangen:
+### Live verification (D-13, 2026-04-29)
 
-- `compose_renderer` brauchte Mounts für `docker-compose.yml`, `docker/docker-compose.agents.yml` und `.env` unter dem Host-Pfad in den Backend-Container.
-- `docker compose` Plugin fehlte im Backend-Image.
-- `HOME`-Substitution musste explizit auf `$HOME_HOST` gesetzt werden.
-- RESEARCH.md Pitfall-3 war falsch: tmux-Session = `slug` (lowercase, aus `AGENT_NAME` Env-Var in `docker-compose.agents.yml`), nicht `agent.name`. `_respawn_agent_window` und `_wait_for_window_ready` korrigiert.
+During the live verify in phase 16, four phase 15 leftovers were found and fixed; all captured in commits `b5a98432`, `f7566696`, `deabc96c` (plus the wave 1-3 code commits):
 
-Plus zwei UX-Korrekturen im Wait-Loop: openclaude druckt `❯` mit U+00A0 statt regulärem Space (Match auf bare `❯`), und ein Modell-Picker bei Multi-Model-Endpoints wird automatisch mit Enter dismissed. Cross-CLI-Switch wurde an Tester (claude → openclaude) und Same-Image-Switch an Sparky (vLLM Qwen → Ollama Cloud) live durchgespielt — beide Pfade laufen.
+- `compose_renderer` needed mounts for `docker-compose.yml`, `docker/docker-compose.agents.yml` and `.env` under the host path in the backend container.
+- The `docker compose` plugin was missing in the backend image.
+- The `HOME` substitution had to be set explicitly to `$HOME_HOST`.
+- RESEARCH.md pitfall 3 was wrong: tmux session = `slug` (lowercase, from the `AGENT_NAME` env var in `docker-compose.agents.yml`), not `agent.name`. `_respawn_agent_window` and `_wait_for_window_ready` corrected.
 
-## Referenzen
+Plus two UX corrections in the wait loop: openclaude prints `❯` with U+00A0 instead of a regular space (match on bare `❯`), and a model picker on multi-model endpoints is automatically dismissed with Enter. The cross-CLI switch was played through live on Tester (claude → openclaude) and the same-image switch on Sparky (vLLM Qwen → Ollama Cloud) — both paths work.
+
+## References
 
 - Plans: `.planning/phases/16-runtime-registry-sync-and-session-env-propagation/16-{01..05}-*-PLAN.md`
 - Backend: `backend/app/services/runtime_manager.py:list_db_runtimes`, `backend/app/services/runtime_manager.py:build_runtime_env`, `backend/app/services/docker_agent_sync.py:_respawn_agent_window`, `backend/app/services/docker_agent_sync.py:_wait_for_window_ready`, `backend/app/services/docker_agent_sync.py:restart_docker_agent_container`, `backend/app/services/agent_runtime_switch.py`, `backend/app/routers/runtimes.py`, `backend/app/routers/internal.py`, `backend/alembic/versions/0094_runtime_registry_seed_check.py`
 - Frontend: `frontend-v2/src/lib/api.ts:probeModel`, `frontend-v2/src/components/shared/RuntimeSwitchModal.tsx`, `frontend-v2/src/app/agents/[id]/page.tsx`, `frontend-v2/src/app/runtimes/page.tsx`
 - Infra: `backend/Dockerfile` (docker-compose-plugin), `docker-compose.yml` (host-path mounts)
-- Verwandte ADRs: ADR-027 (atomic switch + image-aware lifecycle), ADR-017 (DB-backed runtime registry), ADR-018 (Container-Restart als Switch-Mechanismus)
+- Related ADRs: ADR-027 (atomic switch + image-aware lifecycle), ADR-017 (DB-backed runtime registry), ADR-018 (container restart as switch mechanism)

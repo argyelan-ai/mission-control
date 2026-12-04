@@ -1,135 +1,137 @@
 # ADR-031: Hermes Hardening — Poll-Claim Semantic, Per-Agent Idle Timeout, Deliverable Dual-Path
 
 **Status:** Accepted
-**Datum:** 2026-05-01
+**Date:** 2026-05-01
 **Scope:** Backend/Dispatch · Backend/Watchdog · Backend/Agent-Scoped · Infra/Host-Worker
 **Related:** ADR-030 (Hermes Autonomous-Worker Config), ADR-029 (Hermes Host-Side tmux Worker), Migration 0018 (Dispatch ACK Handshake), Migration 0096 (ack_timeout_minutes), Migration 0097 (idle_timeout_minutes), Migration 0098 (deliverable agent_id nullable)
 
----
-
-## Kontext
-
-Phase 26 Smoke (2026-05-01) auf Hermes deckte drei strukturelle Lücken auf, die alle dieselbe Wurzel teilen: MC's Lifecycle-, Timeout- und Deliverable-Path-Code enthielt Annahmen die nur für Docker-Worker gelten — Hermes läuft aber auf dem Host.
-
-ADR-030 hatte den autonomen Worker-Config-Bündel etabliert (board_id auto-assign, --yolo, env_passthrough, MCP-first). Was ADR-030 nicht berührt hat: **wie der Backend-Server den Task-Lifecycle für einen host-side Worker handhabt** und **wie Dateipfade auf dem Host registriert werden**.
-
-Drei strukturelle Probleme, alle aus derselben Phase-26-Smoke sichtbar:
-
-1. **F1/F2/F3 — Poll-Claim kollabiert den ACK-Handshake zu einem einzigen Moment.**
-   `GET /agent/me/poll` schrieb beim Inbox-Claim atomar `status=in_progress + dispatched_at=now + ack_at=now`. Das verstieß gegen Migration 0018 (Dispatch ACK Handshake): Status wechselte schon bevor die LLM-Session den Prompt gesehen hatte (F1), `dispatched_at == ack_at` ohne messbare Spanne (F3), und `started_at` blieb NULL weil der PATCH-Pfad nie erreicht wurde (F2).
-
-2. **F6 — Global Idle-Timeout killt Deployer/heavy-Coder mitten in der Arbeit.**
-   Der Watchdog nutzte einen globalen `STALE_PROGRESS_MINUTES` für alle Agents. Deployer-Tasks beinhalten npm install (3–5min) + next build (2–4min) + Vercel-Deploy (1–3min) + DNS — routinemäßig über 10 Minuten ohne sichtbaren Status-Update. Migration 0096 hatte bereits `ack_timeout_minutes` als per-Agent-Override eingeführt; das sibling pattern für Idle-Timeout fehlte.
-
-3. **F8 — Deliverable-Path-Validator akzeptiert nur Docker-interne Mount-Pfade.**
-   Hermes (Host-Worker) erzeugt Dateien unter `~/.mc/deliverables/{task_id}/`. Der Validator kannte nur `/deliverables/{task_id}/` (Docker-internes Mount-Ziel) und `/shared-mcp/{task_id}/`. Hermes bekam 422, fiel auf `document`-Type mit Inline-Content zurück, und das physisch vorhandene PDF landete nicht als File-Deliverable im System.
+_Translated from German 2026-12; content unchanged._
 
 ---
 
-## Entscheidung 1 — Poll-Claim reserviert, flippt aber nicht den Status
+## Context
 
-### Was
+The Phase 26 smoke test (2026-05-01) on Hermes uncovered three structural gaps that all share the same root: MC's lifecycle, timeout and deliverable-path code contained assumptions that hold only for Docker workers — but Hermes runs on the host.
 
-`GET /api/v1/agent/me/poll` setzt beim Inbox-Claim **nur** `dispatched_at` (wenn noch NULL) und den `current_task_id`-Lock. Status bleibt `inbox`. `ack_at` und `started_at` werden **nicht** im poll-Pfad gesetzt.
+ADR-030 had established the autonomous worker config bundle (board_id auto-assign, --yolo, env_passthrough, MCP-first). What ADR-030 did not touch: **how the backend server handles the task lifecycle for a host-side worker** and **how file paths on the host are registered**.
 
-Der Agent's eigener `PATCH /api/v1/agent/tasks/{id}` mit `status=in_progress` ist der einzige Pfad der **atomar** setzt: `status=in_progress`, `ack_at=now()`, `started_at=now()` (via tasks.py:1239-1241 — already correct since Migration 0018).
+Three structural problems, all visible in the same Phase 26 smoke test:
 
-**Vorher** (atomarer, fehlerhafte Write):
+1. **F1/F2/F3 — Poll-claim collapses the ACK handshake into a single moment.**
+   `GET /agent/me/poll` atomically wrote `status=in_progress + dispatched_at=now + ack_at=now` on the inbox claim. That violated migration 0018 (Dispatch ACK Handshake): status changed before the LLM session had even seen the prompt (F1), `dispatched_at == ack_at` with no measurable span (F3), and `started_at` stayed NULL because the PATCH path was never reached (F2).
+
+2. **F6 — Global idle timeout kills deployer/heavy-coder agents in the middle of their work.**
+   The watchdog used a global `STALE_PROGRESS_MINUTES` for all agents. Deployer tasks include npm install (3–5min) + next build (2–4min) + Vercel deploy (1–3min) + DNS — routinely over 10 minutes without a visible status update. Migration 0096 had already introduced `ack_timeout_minutes` as a per-agent override; the sibling pattern for idle timeout was missing.
+
+3. **F8 — Deliverable path validator accepts only Docker-internal mount paths.**
+   Hermes (host worker) creates files under `~/.mc/deliverables/{task_id}/`. The validator only knew `/deliverables/{task_id}/` (Docker-internal mount target) and `/shared-mcp/{task_id}/`. Hermes got a 422, fell back to the `document` type with inline content, and the physically present PDF did not end up in the system as a file deliverable.
+
+---
+
+## Decision 1 — Poll-claim reserves but does not flip the status
+
+### What
+
+`GET /api/v1/agent/me/poll` sets **only** `dispatched_at` (if still NULL) and the `current_task_id` lock on the inbox claim. Status stays `inbox`. `ack_at` and `started_at` are **not** set in the poll path.
+
+The agent's own `PATCH /api/v1/agent/tasks/{id}` with `status=in_progress` is the only path that **atomically** sets: `status=in_progress`, `ack_at=now()`, `started_at=now()` (via tasks.py:1239-1241 — already correct since migration 0018).
+
+**Before** (atomic, faulty write):
 ```python
 was_inbox = task.status == "inbox"
 if was_inbox:
-    task.status = "in_progress"      # F1: Status leckt nach oben
+    task.status = "in_progress"      # F1: status leaks upward
     task.dispatched_at = now
-task.ack_at = now                    # F3: identischer now-Literal, Spanne = 0
+task.ack_at = now                    # F3: identical now literal, span = 0
 ```
 
-**Nachher** (Split-Write):
+**After** (split write):
 ```python
 was_inbox = task.status == "inbox"
 if was_inbox:
-    # F1 fix: Status bleibt "inbox" bis der Agent selbst PATCH schickt
+    # F1 fix: status stays "inbox" until the agent sends PATCH itself
     if task.dispatched_at is None:
         task.dispatched_at = now
-    # NOTE: ack_at NICHT setzen. status NICHT setzen.
+    # NOTE: do NOT set ack_at. do NOT set status.
 else:
-    # in_progress/review/blocked Recovery-Pfad (bereits-geackte Tasks)
+    # in_progress/review/blocked recovery path (already-acked tasks)
     task.ack_at = now
 ```
 
-Response-Payload um `task.status`, `task.dispatched_at`, `task.ack_at` erweitert (Beobachtbarkeit — kein Consumer musste angepasst werden, alle nutzen `task.id` aus der Antwort).
+Response payload extended by `task.status`, `task.dispatched_at`, `task.ack_at` (observability — no consumer had to be adapted, all use `task.id` from the response).
 
-### Warum
+### Why
 
-Migration 0018 definiert den ACK-Handshake als bewusste Zeitspanne: Dispatch (Server sendet Prompt) → `dispatched_at`; Agent bestätigt Empfang → `ack_at`. Diese Spanne ist menschlich bedeutsam: "Hat der Agent die Aufgabe überhaupt gesehen?" Ein poll-claim der beides gleichzeitig setzt (mit demselben `datetime.now()` Literal) kollabiert diese Spanne auf exakt 0ms und macht das Feld wertlos als Diagnose-Signal.
+Migration 0018 defines the ACK handshake as a deliberate time span: dispatch (server sends prompt) → `dispatched_at`; agent confirms receipt → `ack_at`. This span is meaningful to humans: "Has the agent even seen the task?" A poll-claim that sets both at the same time (with the same `datetime.now()` literal) collapses this span to exactly 0ms and makes the field worthless as a diagnostic signal.
 
-Hermes' Bridge-Deduplizierung (`_last_dispatched_task_id` Cache) verhindert Re-Dispatch in tmux solange der Task noch auf ACK wartet. Docker-Agents (`LAST_DISPATCHED_TASK_ID` in poll.sh) haben denselben Guard. Kein Consumer ist auf den Status-Wechsel im poll-Response angewiesen — alle Bridges lesen `task.id` + `task.title` + `task.prompt`.
+Hermes' bridge deduplication (`_last_dispatched_task_id` cache) prevents re-dispatch in tmux as long as the task is still waiting for ACK. Docker agents (`LAST_DISPATCHED_TASK_ID` in poll.sh) have the same guard. No consumer depends on the status change in the poll response — all bridges read `task.id` + `task.title` + `task.prompt`.
 
-### Alternativen
+### Alternatives
 
-- **`claimed_at` als neuer Lifecycle-Status zwischen `inbox` und `in_progress`:** Würde den 5-stufigen Status-Flow erweitern, alle UIs + Watchdog-Guards anpassen erfordern, und einen völlig neuen Status für ein Problem einführen das der bestehende ACK-Handshake bereits modelliert. Verworfen — overkill.
-- **`ack_at = dispatched_at + 1ms` künstlich setzen:** Dishonest — die Spanne soll die Realität spiegeln (Zeit bis der Agent die Dispatch-Message prozessiert), nicht eine Konstante sein. Verworfen.
-- **Bridge setzt `dispatched_at` statt Backend:** Würde das Bridging-Protokoll complexer machen (Bridge braucht extra PATCH call) ohne einen Vorteil. Backend ist der richtige Ort für Lifecycle-Timestamps.
+- **`claimed_at` as a new lifecycle status between `inbox` and `in_progress`:** Would extend the 5-stage status flow, require adapting all UIs + watchdog guards, and introduce a completely new status for a problem that the existing ACK handshake already models. Rejected — overkill.
+- **Artificially set `ack_at = dispatched_at + 1ms`:** Dishonest — the span should reflect reality (time until the agent processes the dispatch message), not be a constant. Rejected.
+- **Bridge sets `dispatched_at` instead of the backend:** Would make the bridging protocol more complex (bridge needs an extra PATCH call) without any benefit. The backend is the right place for lifecycle timestamps.
 
 ### Implementation
 
-- `backend/app/routers/agents.py:2944-3055` (Poll-Endpoint, Plan 26-02)
+- `backend/app/routers/agents.py:2944-3055` (poll endpoint, Plan 26-02)
 - Commits: `96d568cc` (RED tests), `5d36d36d` (GREEN implementation)
 - Tests: `test_hermes_lifecycle_hardening.py` (3 tests: F1/F3/F2), `test_hermes_bridge.py::test_dispatch_then_ack_timestamps_diverge`
 
 ---
 
-## Entscheidung 2 — Per-Agent `idle_timeout_minutes` als Sibling zu `ack_timeout_minutes`
+## Decision 2 — Per-agent `idle_timeout_minutes` as a sibling to `ack_timeout_minutes`
 
-### Was
+### What
 
-`agents.dispatch_config` (JSON column) bekommt einen neuen Key `idle_timeout_minutes`. `task_runner._idle_threshold_for(agent)` liest in 4-stufiger Priorität:
+`agents.dispatch_config` (JSON column) gets a new key `idle_timeout_minutes`. `task_runner._idle_threshold_for(agent)` reads in 4-level priority:
 
-1. `dispatch_config["idle_timeout_minutes"]` — **NEU, Migration 0097**
-2. `dispatch_config["stale_progress_minutes"]` — bestehend, backwards-compat
-3. `STALE_PROGRESS_MINUTES_BY_ROLE` — rollenbasierter Default
-4. `STALE_PROGRESS_MINUTES` — globaler Hard-Fallback (60min)
+1. `dispatch_config["idle_timeout_minutes"]` — **NEW, migration 0097**
+2. `dispatch_config["stale_progress_minutes"]` — existing, backwards-compat
+3. `STALE_PROGRESS_MINUTES_BY_ROLE` — role-based default
+4. `STALE_PROGRESS_MINUTES` — global hard fallback (60min)
 
-Migration 0097 setzt initial:
-- Deployer: 30 Minuten
-- FreeCode: 20 Minuten
-- Davinci: 20 Minuten
-- Neo: 20 Minuten (WARN + Skip wenn Agent nicht in DB — idempotent by design, analog zu Migration 0096)
-- Alle anderen Agents: kein Eintrag → fallback auf bestehende Defaults
+Migration 0097 initially sets:
+- Deployer: 30 minutes
+- FreeCode: 20 minutes
+- Davinci: 20 minutes
+- Neo: 20 minutes (WARN + skip if the agent is not in the DB — idempotent by design, analogous to migration 0096)
+- All other agents: no entry → fallback to existing defaults
 
-### Warum
+### Why
 
-Migration 0096 etablierte `ack_timeout_minutes` als per-Agent Override für ACK-Timeouts. Das Muster ist bekannt, getestet, und DB-driven (kein Redeploy für Anpassungen). `idle_timeout_minutes` als sibling-key folgt exakt demselben Muster — gleiche Lookup-Funktion, gleiche fallback-Kette, gleiche Idempotenz-Eigenschaft der Migration.
+Migration 0096 established `ack_timeout_minutes` as a per-agent override for ACK timeouts. The pattern is known, tested, and DB-driven (no redeploy for adjustments). `idle_timeout_minutes` as a sibling key follows exactly the same pattern — same lookup function, same fallback chain, same idempotence property of the migration.
 
-Alternative "globalen Default auf 30min bumpen" würde die Stale-Detection für schnelle Workers (Rex, Shakespeare, Tester) unnötig verlangsamen und Bugs in diesen Agents länger unentdeckt lassen. Per-Agent ist das ehrlichere Modell: Deployer braucht 30min, Reviewer braucht 10min.
+The alternative "bump the global default to 30min" would needlessly slow down stale detection for fast workers (Rex, Shakespeare, Tester) and leave bugs in these agents undetected for longer. Per-agent is the more honest model: Deployer needs 30min, Reviewer needs 10min.
 
-### Alternativen
+### Alternatives
 
-- **Globalen `STALE_PROGRESS_MINUTES` erhöhen:** Einfach, aber zu breit — verlangsamt Stale-Detection für alle schnellen Agents. Verworfen.
-- **Neues Boolean-Feld `long_running_agent: bool`:** Weniger flexibel als Minuten-Wert (kein graduelles Tuning), würde ein neues Migrations-Pattern einführen obwohl das JSON-dispatch_config Pattern bereits vorhanden ist. Verworfen.
-- **Task-seitiger Override (per-Task idle_timeout):** Sinnvoll für extrem lange Tasks, aber komplexer (Task-Schema erweitern, Dispatch-Protokoll erweitern). Als Future-Enhancement offen, nicht für Phase 26 notwendig.
+- **Raise the global `STALE_PROGRESS_MINUTES`:** Simple, but too broad — slows down stale detection for all fast agents. Rejected.
+- **New boolean field `long_running_agent: bool`:** Less flexible than a minutes value (no gradual tuning), would introduce a new migration pattern although the JSON dispatch_config pattern already exists. Rejected.
+- **Task-side override (per-task idle_timeout):** Useful for extremely long tasks, but more complex (extend task schema, extend dispatch protocol). Open as a future enhancement, not necessary for Phase 26.
 
 ### Implementation
 
-- `backend/alembic/versions/0097_per_agent_idle_timeout_minutes.py` — Migration (Plan 26-06)
-- `backend/app/services/task_runner.py:67-89` — `_idle_threshold_for(agent)` Erweiterung
+- `backend/alembic/versions/0097_per_agent_idle_timeout_minutes.py` — migration (Plan 26-06)
+- `backend/app/services/task_runner.py:67-89` — `_idle_threshold_for(agent)` extension
 - Commit: `293dd98e`
 - Tests: `test_idle_timeout_hardening.py` (2 tests), `test_hermes_dispatch_config.py` (5 helper-level tests)
 
-**Hinweis für künftige per-Agent Timeout-Knöpfe:** Das Muster ist jetzt etabliert — neuer Key in `dispatch_config`, neue Lookup-Priorität in der jeweiligen `_threshold_for(agent)` Funktion, idempotente Migration die bestehende Agents updated. Keine Schema-Migration auf `agents` selbst nötig.
+**Note for future per-agent timeout knobs:** The pattern is now established — new key in `dispatch_config`, new lookup priority in the respective `_threshold_for(agent)` function, an idempotent migration that updates existing agents. No schema migration on `agents` itself needed.
 
 ---
 
-## Entscheidung 3 — Deliverable-Validator akzeptiert Host-Form und Docker-Form
+## Decision 3 — Deliverable validator accepts host form and Docker form
 
-### Was
+### What
 
-`accepted_prefixes` im Deliverable-POST-Validator (`agent_scoped.py:1289-1340`) wird erweitert von:
+`accepted_prefixes` in the deliverable POST validator (`agent_scoped.py:1289-1340`) is extended from:
 
 ```python
 accepted_prefixes = (agent_prefix, mcp_prefix)  # Docker-only
 ```
 
-auf:
+to:
 
 ```python
 home_host = os.environ.get("HOME_HOST", os.path.expanduser("~"))
@@ -139,7 +141,7 @@ accepted_prefixes = (agent_prefix, mcp_prefix,
                      host_tilde_prefix, host_resolved_prefix)
 ```
 
-Der FileResponse-Resolver (`tasks.py:_resolve_deliverable_fs_path`) mapped Host-Form auf Docker-interne Form **bevor** der per-Agent-Slug-Expansion:
+The FileResponse resolver (`tasks.py:_resolve_deliverable_fs_path`) maps host form to Docker-internal form **before** the per-agent slug expansion:
 
 ```python
 _stored = deliverable.path
@@ -149,62 +151,62 @@ elif _stored.startswith(f"{home_host}/.mc/deliverables/"):
     _stored = "/deliverables/" + _stored[len(f"{home_host}/.mc/deliverables/"):]
 ```
 
-Der ORM-Object (`deliverable.path`) wird nie mutiert — die DB speichert den originalen Host-Pfad wie der Agent ihn geschrieben hat. Das Mapping ist rein serverseitig für die Datei-Auslieferung via `FileResponse`.
+The ORM object (`deliverable.path`) is never mutated — the DB stores the original host path as the agent wrote it. The mapping is purely server-side for file delivery via `FileResponse`.
 
-Path-Traversal-Schutz (`os.path.normpath` + Prefix-Recheck) gilt für **alle vier** Prefix-Formen — es gibt keinen Bypass durch Form-Wechsel.
+Path-traversal protection (`os.path.normpath` + prefix recheck) applies to **all four** prefix forms — there is no bypass by switching forms.
 
-Parallel dazu: `task_deliverables.agent_id` wird nullable (Migration 0098) und ein spiegelgleicher Admin-POST-Endpoint unter `tasks.py` für den MCP-Pfad (`mc_register_deliverable` via admin JWT) wird eingeführt — sodass Hermes' MCP-Tool einen 201-Response bekommt statt 405 (Plan 26-04, HERM-11/F4).
+In parallel: `task_deliverables.agent_id` becomes nullable (migration 0098) and a mirror-image admin POST endpoint under `tasks.py` for the MCP path (`mc_register_deliverable` via admin JWT) is introduced — so that Hermes' MCP tool gets a 201 response instead of 405 (Plan 26-04, HERM-11/F4).
 
-### Warum
+### Why
 
-Die physische Datei ist dieselbe — `~/.mc/deliverables/` auf dem Host ist via Docker-Volume-Mount identisch mit `/deliverables/` im Backend-Container. Hermes weiß aber nur den Host-Pfad (wo es läuft). Es zu zwingen, den Docker-internen Pfad zu kennen, wäre eine leakende Abstraktion: ein Host-Worker müsste verstehen wie sein Dateisystem im Backend-Container ausschaut.
+The physical file is the same — `~/.mc/deliverables/` on the host is identical to `/deliverables/` in the backend container via the Docker volume mount. Hermes, however, only knows the host path (where it runs). Forcing it to know the Docker-internal path would be a leaky abstraction: a host worker would have to understand what its filesystem looks like inside the backend container.
 
-Beide Pfadformen zu akzeptieren ist ehrlich gegenüber der tatsächlichen Runtime-Topologie. Der Backend-Resolver ist der richtige Ort für das Mapping, weil:
-1. Er bereits der einzige Integration-Punkt für alle 4 FileResponse-Handler ist (image/file/directory/open)
-2. Das Mapping vor der per-Agent-Slug-Expansion stattfinden muss (bestehende Logik bleibt unverändert)
-3. Kein Consumer (Hermes Bridge, mc-mcp.py) muss geändert werden
+Accepting both path forms is honest with respect to the actual runtime topology. The backend resolver is the right place for the mapping, because:
+1. It is already the single integration point for all 4 FileResponse handlers (image/file/directory/open)
+2. The mapping has to happen before the per-agent slug expansion (existing logic stays unchanged)
+3. No consumer (Hermes bridge, mc-mcp.py) has to be changed
 
-### Alternativen
+### Alternatives
 
-- **Hermes kopiert Dateien in Docker-gemounteten Pfad:** Friction — Hermes müsste `/deliverables/` auf dem Host kennen und schreiben-können. Gleiche Quelle, unnötige Kopie. Verworfen.
-- **Backend-Transparentes Rewrite ohne Whitelist-Erweiterung:** Das Rewrite im Resolver allein genügt für `FileResponse`, aber der Validator würde weiterhin 422 liefern (er kennt die Host-Form nicht). Beide Ebenen müssen angepasst werden für ein konsistentes API-Verhalten. Verworfen (halbherzig).
-- **Separater Endpoint für Host-Worker-Deliverables:** Unnötige API-Oberfläche, kein Mehrwert. Ein einziger Endpoint der beide Formen akzeptiert ist einfacher. Verworfen.
-- **Expliziter `serve_path` Helper (Plan-Vorschlag):** Der Plan schlug `_resolve_deliverable_serve_path()` als separaten Helper vor. Verworfen zugunsten von Inlining im bestehenden `_resolve_deliverable_fs_path` Resolver — der bereits der einzige Aufrufpunkt für alle 4 FileResponse-Handler ist, und das Mapping muss vor der Slug-Expansion stattfinden. Keine Verhaltensänderung.
+- **Hermes copies files into the Docker-mounted path:** Friction — Hermes would have to know `/deliverables/` on the host and be able to write to it. Same source, needless copy. Rejected.
+- **Backend-transparent rewrite without extending the whitelist:** The rewrite in the resolver alone is enough for `FileResponse`, but the validator would still return 422 (it does not know the host form). Both levels have to be adapted for consistent API behavior. Rejected (half-hearted).
+- **Separate endpoint for host-worker deliverables:** Unnecessary API surface, no added value. A single endpoint that accepts both forms is simpler. Rejected.
+- **Explicit `serve_path` helper (plan proposal):** The plan proposed `_resolve_deliverable_serve_path()` as a separate helper. Rejected in favor of inlining in the existing `_resolve_deliverable_fs_path` resolver — which is already the single call point for all 4 FileResponse handlers, and the mapping has to happen before the slug expansion. No behavior change.
 
 ### Implementation
 
-- `backend/app/routers/agent_scoped.py:1289-1340` — Validator, HOST_HOST-Erweiterung (Plan 26-08)
+- `backend/app/routers/agent_scoped.py:1289-1340` — validator, HOST_HOST extension (Plan 26-08)
 - `backend/app/routers/tasks.py` — `_resolve_deliverable_fs_path` + Admin-POST-Route (Plan 26-04 + Plan 26-08)
 - `backend/alembic/versions/0098_deliverable_agent_id_nullable.py` — agent_id nullable (Plan 26-04)
-- Commits: `698c999f` (Validator + Resolver, Plan 26-08), `55f3b4e9` (Admin-Route + Migration 0098, Plan 26-04)
-- Tests: `test_agent_scoped_deliverables.py` (8 tests), `test_mc_mcp_routes.py` (6 neue Tests für F4)
+- Commits: `698c999f` (validator + resolver, Plan 26-08), `55f3b4e9` (admin route + migration 0098, Plan 26-04)
+- Tests: `test_agent_scoped_deliverables.py` (8 tests), `test_mc_mcp_routes.py` (6 new tests for F4)
 
 ---
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- **Zukünftige Host-Worker erben alle drei Patterns kostenlos.** Ein neuer host-side Worker bekommt Poll-Claim-Split (bereits im Backend), `idle_timeout_minutes` in `dispatch_config` (per-Agent configurierbar), und Deliverable-Host-Path-Support (Validator kennt tilde + HOME_HOST) ohne neue Code-Änderungen.
-- **Migration 0018 ACK-Handshake ist wiederhergestellt.** `dispatched_at < ack_at` ist jetzt eine invariante Eigenschaft des Systems — nicht nur ein Versprechen das vom Poll-Pfad gebrochen werden konnte.
-- **Per-Agent dispatch_config ist ein etabliertes Erweiterungsmuster.** `ack_timeout_minutes` (Migration 0096) + `idle_timeout_minutes` (Migration 0097) zeigen: neue per-Agent Timeout-Knöpfe können ohne Schema-Migration auf `agents` selbst hinzugefügt werden.
-- **Path-Traversal-Schutz ist konsistent** — keine asymmetrische Sicherheit zwischen Docker-Form und Host-Form.
+- **Future host workers inherit all three patterns for free.** A new host-side worker gets the poll-claim split (already in the backend), `idle_timeout_minutes` in `dispatch_config` (configurable per agent), and deliverable host-path support (validator knows tilde + HOME_HOST) without new code changes.
+- **The migration 0018 ACK handshake is restored.** `dispatched_at < ack_at` is now an invariant property of the system — not just a promise that the poll path could break.
+- **Per-agent dispatch_config is an established extension pattern.** `ack_timeout_minutes` (migration 0096) + `idle_timeout_minutes` (migration 0097) show: new per-agent timeout knobs can be added without a schema migration on `agents` itself.
+- **Path-traversal protection is consistent** — no asymmetric security between Docker form and host form.
 
-### Negativ
+### Negative
 
-- **Poll-Response gibt jetzt `status`, `dispatched_at`, `ack_at` zurück.** Bridge-Consumers, die diese Felder lesen, müssten den neuen Status-Wert verstehen. Aktuell liest kein Consumer diese Felder (verifiziert via grep) — aber zukünftige Bridge-Updates müssen das beachten.
-- **Zwei Deliverable-Pfad-Validator-Implementierungen** (agent_scoped.py + tasks.py Admin-Route) müssen synchron gehalten werden wenn sich die Prefixes ändern. Beide sind via Docstring-Querverweise verbunden ("Mirrors agent_scoped.py POST"). Ein dritter Caller würde eine shared `services/deliverables.py` Extraktion rechtfertigen.
-- **`dispatch_config`-Schema ist undokumentiert.** Bekannte Keys: `ack_timeout_minutes`, `idle_timeout_minutes`, `stale_progress_minutes`. Keine JSON-Schema-Validierung — fehlerhafte Keys werden still ignoriert. Future-Enhancement: Pydantic-Modell für dispatch_config.
+- **The poll response now returns `status`, `dispatched_at`, `ack_at`.** Bridge consumers that read these fields would have to understand the new status value. Currently no consumer reads these fields (verified via grep) — but future bridge updates have to take this into account.
+- **Two deliverable-path validator implementations** (agent_scoped.py + tasks.py admin route) have to be kept in sync when the prefixes change. Both are connected via docstring cross-references ("Mirrors agent_scoped.py POST"). A third caller would justify extracting a shared `services/deliverables.py`.
+- **The `dispatch_config` schema is undocumented.** Known keys: `ack_timeout_minutes`, `idle_timeout_minutes`, `stale_progress_minutes`. No JSON-schema validation — faulty keys are silently ignored. Future enhancement: Pydantic model for dispatch_config.
 
 ---
 
-## Referenzen
+## References
 
-### Betroffene Dateien
+### Affected files
 
-- `backend/app/routers/agents.py:2944-3055` — Poll-Endpoint Split-Write
-- `backend/app/routers/agent_scoped.py:1289-1340` — Deliverable-Validator accepted_prefixes
-- `backend/app/routers/tasks.py` — Admin-POST-Route + `_resolve_deliverable_fs_path` Host-Mapping
+- `backend/app/routers/agents.py:2944-3055` — poll endpoint split write
+- `backend/app/routers/agent_scoped.py:1289-1340` — deliverable validator accepted_prefixes
+- `backend/app/routers/tasks.py` — admin POST route + `_resolve_deliverable_fs_path` host mapping
 - `backend/app/services/task_runner.py:67-89` — `_idle_threshold_for(agent)`
 - `backend/alembic/versions/0097_per_agent_idle_timeout_minutes.py`
 - `backend/alembic/versions/0098_deliverable_agent_id_nullable.py`
@@ -220,9 +222,9 @@ Beide Pfadformen zu akzeptieren ist ehrlich gegenüber der tatsächlichen Runtim
 - `698c999f` — Deliverable validator + FileResponse host-path resolver (Plan 26-08)
 - `a7e99984` — Bridge crash-safe main loop + plist KeepAlive:true (Plan 26-05)
 
-### Verwandte ADRs
+### Related ADRs
 
-- **ADR-029** — Hermes als host-side tmux Worker (Phase 24 Fundament)
-- **ADR-030** — Hermes Autonomous-Worker Config (Phase 25, direkt vorausgehend)
-- **Migration 0018** — Dispatch ACK Handshake (Entscheidung 1 stellt dessen Intent wieder her)
-- **Migration 0096** — `ack_timeout_minutes` per-Agent (Entscheidung 2 mirrors its shape)
+- **ADR-029** — Hermes as host-side tmux worker (Phase 24 foundation)
+- **ADR-030** — Hermes Autonomous-Worker Config (Phase 25, directly preceding)
+- **Migration 0018** — Dispatch ACK Handshake (Decision 1 restores its intent)
+- **Migration 0096** — `ack_timeout_minutes` per agent (Decision 2 mirrors its shape)

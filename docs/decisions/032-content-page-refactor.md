@@ -1,52 +1,54 @@
-# ADR-032 — Content Page Refactor: Von 4 Tabs zu 2 Top-Level Pages
+# ADR-032 — Content Page Refactor: From 4 Tabs to 2 Top-Level Pages
 
-**Status:** Superseded (2026-09-29) — `/content` und `/news` wurden mit dem
-News-Vertical entfernt (Migration `0206_drop_news_tables`).
-**Datum:** 2026-05-10
+**Status:** Superseded (2026-09-29) — `/content` and `/news` were removed together with the
+news vertical (migration `0206_drop_news_tables`).
+**Date:** 2026-05-10
 **Scope:** Frontend/Pages · UX/Navigation
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Die `/content` Seite hatte 4 historisch gewachsene Top-Level Tabs:
+## Context
 
-| Tab | Zweck | Status |
+The `/content` page had 4 historically grown top-level tabs:
+
+| Tab | Purpose | Status |
 |---|---|---|
-| Pipeline | Generisches Board-Kanban (idea → script → publish) | Inaktiv |
-| News Hub | News-Crawler + RSS + Public Site news.argyelan.ai | Aktiv |
-| Shorts | Argyelan Multi-Format Content Director Console | Aktiv (neu) |
-| LinkedIn Video | Legacy Video-Generation Pipeline | Inaktiv |
+| Pipeline | Generic board kanban (idea → script → publish) | Inactive |
+| News Hub | News crawler + RSS + public site news.argyelan.ai | Active |
+| Shorts | Argyelan multi-format content director console | Active (new) |
+| LinkedIn Video | Legacy video generation pipeline | Inactive |
 
-Der Operator nutzte Pipeline und LinkedIn Video nicht mehr. Shorts war das neue Master-Interface für Argyelan Content. News Hub war ein eigenständiges Monitoring-System, das zwar Trend-Signale für Shorts lieferte, aber als Sub-Tab unter "Content" semantisch falsch platziert war.
+The operator no longer used Pipeline and LinkedIn Video. Shorts was the new master interface for Argyelan content. News Hub was a standalone monitoring system that did deliver trend signals for Shorts, but was semantically misplaced as a sub-tab under "Content".
 
-## Entscheidung
+## Decision
 
-1. **News Hub wird eigene Top-Level Page** `/news` mit eigener Sidebar-Navigation (`Newspaper` Icon).
-2. **`/content` wird auf ShortsHub reduziert** — keine Tabs mehr, nur noch Argyelan Content.
-3. **Pipeline- und LinkedIn-Video-Komponenten werden Frontend-seitig entfernt** (Backend-Router bleiben vorerst unangetastet).
+1. **News Hub becomes its own top-level page** `/news` with its own sidebar navigation (`Newspaper` icon).
+2. **`/content` is reduced to ShortsHub** — no tabs anymore, only Argyelan content.
+3. **Pipeline and LinkedIn Video components are removed on the frontend side** (backend routers stay untouched for now).
 
-## Alternativen
+## Alternatives
 
-- **Variante A (2 Tabs: Argyelan + News):** News unter `/content` gelassen. → Verworfen weil News ist kein Content-Edit-Tool, es ist ein Monitoring-System mit eigener Public Site. Semantisch falsch vermischt.
-- **Variante C (News als Mini-Sektion in Shorts):** Trend Radar als einklappbare Komponente. → Verworfen weil NewsHub ist 1.208 Zeilen — eine Mini-Version wäre signifikante Neuentwicklung ohne klaren ROI.
+- **Variant A (2 tabs: Argyelan + News):** News left under `/content`. → Rejected because News is not a content-editing tool, it is a monitoring system with its own public site. Semantically wrong mix.
+- **Variant C (News as a mini section in Shorts):** Trend radar as a collapsible component. → Rejected because NewsHub is 1,208 lines — a mini version would be significant new development without a clear ROI.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Klare semantische Trennung: Content = Produktion, News = Monitoring
-- `/content` von 559 Zeilen auf 26 reduziert
-- Kein Context-Switch für den Operator zwischen Content-Planung und News-Crawler
-- LinkedIn Video (746 Zeilen) komplett gelöscht — tot Code raus
+### Positive
+- Clear semantic separation: Content = production, News = monitoring
+- `/content` reduced from 559 lines to 26
+- No context switch for the operator between content planning and the news crawler
+- LinkedIn Video (746 lines) deleted completely — dead code gone
 
-### Negativ
-- Sidebar wird um 1 Item länger (14 → 15 Items)
-- News-Trend-Signale für Shorts erfordern jetzt Navigation `/news` → `/content`
+### Negative
+- Sidebar gets 1 item longer (14 → 15 items)
+- News trend signals for Shorts now require navigating `/news` → `/content`
 
-## Referenzen
+## References
 
-- Betroffene Dateien:
-  - `frontend-v2/src/app/content/page.tsx` (26 Zeilen, down from 559)
-  - `frontend-v2/src/app/news/page.tsx` (neu, 25 Zeilen)
+- Affected files:
+  - `frontend-v2/src/app/content/page.tsx` (26 lines, down from 559)
+  - `frontend-v2/src/app/news/page.tsx` (new, 25 lines)
   - `frontend-v2/src/components/layout/Sidebar.tsx` (+1 NAV_ITEM)
-  - `frontend-v2/src/components/linkedin-video/LinkedInVideoPanel.tsx` (gelöscht, 746 Zeilen)
+  - `frontend-v2/src/components/linkedin-video/LinkedInVideoPanel.tsx` (deleted, 746 lines)
 - Commits: `487b3813` — feat(content): add /news route + sidebar nav (merged to main)
-- Verwandte ADRs: —
+- Related ADRs: —

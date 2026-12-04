@@ -1,36 +1,36 @@
 # ADR-035 — `dispatch_attempt_id` Audit Trail + Race-Safe Initialisation
 
 **Status:** Accepted
-**Datum:** 2026-05-15
+**Date:** 2026-05-15
 **Scope:** Backend/Dispatch
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-`tasks.dispatch_attempt_id` ist das Header-Token (`X-Dispatch-Attempt-Id`) das
-poll.sh + cli-bridge nutzen, um *stale* Status-Updates eines Agenten zu er-
-kennen: setzt der Agent z.B. `status: review` mit einer alten ID, wird der
-PATCH stillschweigend abgelehnt. Das Feld wurde an **12 verschiedenen Stellen**
-(5 Services, 7 Routers) direkt mutiert — als simples
+## Context
+
+`tasks.dispatch_attempt_id` is the header token (`X-Dispatch-Attempt-Id`) that
+poll.sh + cli-bridge use to detect *stale* status updates from an agent:
+if the agent sets e.g. `status: review` with an old ID, the
+PATCH is silently rejected. The field was mutated directly in **12 different places**
+(5 services, 7 routers) — as a simple
 `task.dispatch_attempt_id = str(uuid.uuid4()); session.add(task); commit()`.
 
-Zwei Probleme manifestierten sich am 2026-05-15 (Researcher / "Wetter-
-Staufen"-Vorfall):
+Two problems manifested on 2026-05-15 (Researcher / "Wetter-Staufen"
+incident):
 
-1. **Race zwischen `auto_dispatch_task` und `/agent/me/poll`**: beide Pfade
-   konkurrieren um die initiale Vergabe des `dispatch_attempt_id` während
-   eines ~5s-Fensters (git-clone). Beide sahen `NULL`, beide setzten je
-   eine UUID, der spätere Commit gewann (last-writer-wins). Folge: poll.sh
-   bekam Header A ausgeliefert, Backend speicherte Header B → jeder Agent-
-   PATCH wurde als stale verworfen.
-2. **Forensik unmöglich**: nach dem Vorfall wussten wir, dass die ID ge-
-   wechselt hatte, aber NICHT *welcher Code-Pfad* den Wechsel verursacht
-   hatte. 30 Min Code-Archäologie endeten in einer Hypothese, keiner Ge-
-   wissheit.
+1. **Race between `auto_dispatch_task` and `/agent/me/poll`**: both paths
+   compete for the initial assignment of the `dispatch_attempt_id` during
+   a ~5s window (git clone). Both saw `NULL`, each set a
+   UUID, the later commit won (last-writer-wins). Consequence: poll.sh
+   was delivered header A, the backend stored header B → every agent
+   PATCH was discarded as stale.
+2. **Forensics impossible**: after the incident we knew that the ID had
+   changed, but NOT *which code path* caused the change. 30 min of code archaeology ended in a hypothesis, not certainty.
 
-## Entscheidung
+## Decision
 
-Jeder Schreibzugriff auf `tasks.dispatch_attempt_id` läuft ab sofort
-ausschliesslich über die zwei Helper aus
+Every write access to `tasks.dispatch_attempt_id` now goes
+exclusively through the two helpers from
 `app/services/dispatch_attempt_audit.py`:
 
 ```python
@@ -46,84 +46,84 @@ await clear_dispatch_attempt_id(
 )
 ```
 
-Beide Helper:
+Both helpers:
 
-1. Mutieren das Feld in derselben Transaktion wie ein `TaskAttemptAudit`-
-   Insert (Migration 0116 legt die Tabelle an).
-2. Loggen eine strukturierte Zeile (`mc.dispatch_attempt_audit`).
-3. `set_dispatch_attempt_id(only_if_null=True)` macht ein konditionales
+1. Mutate the field in the same transaction as a `TaskAttemptAudit`
+   insert (migration 0116 creates the table).
+2. Log a structured line (`mc.dispatch_attempt_audit`).
+3. `set_dispatch_attempt_id(only_if_null=True)` does a conditional
    `UPDATE … WHERE dispatch_attempt_id IS NULL` — first-writer-wins, race-
-   frei. Verlierer sehen `False` als Return und refreshen die ORM-Instanz
-   auf den kanonischen Wert.
+   free. Losers see `False` as the return value and refresh the ORM instance
+   to the canonical value.
 
-Tabelle `task_attempt_audit`:
+Table `task_attempt_audit`:
 
-| Spalte | Typ | Inhalt |
+| Column | Type | Content |
 |--------|-----|--------|
 | `id` | UUID | PK |
-| `task_id` | UUID | FK auf `tasks.id` (CASCADE on delete) |
-| `old_attempt` | UUID | NULL für initiale Vergabe |
-| `new_attempt` | UUID | NULL bei `clear_*` |
-| `caller` | VARCHAR(64) | Code-Pfad-Identifier (z.B. `agent_poll`, `d1_silent_retry`) |
-| `reason` | VARCHAR(256) | Freier Kontext |
-| `created_at` | TIMESTAMPTZ | server-default `NOW()` |
+| `task_id` | UUID | FK to `tasks.id` (CASCADE on delete) |
+| `old_attempt` | UUID | NULL for initial assignment |
+| `new_attempt` | UUID | NULL on `clear_*` |
+| `caller` | VARCHAR(64) | code path identifier (e.g. `agent_poll`, `d1_silent_retry`) |
+| `reason` | VARCHAR(256) | free-form context |
+| `created_at` | TIMESTAMPTZ | server default `NOW()` |
 
-Index `ix_task_attempt_audit_task_id_created_at` macht Forensik ein einziges
-SQL-Statement:
+Index `ix_task_attempt_audit_task_id_created_at` makes forensics a single
+SQL statement:
 
 ```sql
 SELECT created_at, caller, reason, old_attempt, new_attempt
 FROM task_attempt_audit WHERE task_id = '<uuid>' ORDER BY created_at;
 ```
 
-## Alternativen
+## Alternatives
 
-- **Pessimistic Lock mit `SELECT … FOR UPDATE`** auf der `tasks`-Row beim
-  Setzen → Verworfen weil sich das nicht auf das `auto_dispatch_task`-vs-
-  `/agent/me/poll` Race anwenden lässt (zwei separate Sessions können
-  trotzdem beide ein `SELECT` machen) und Lock-Eskalation in async-Pfaden
-  Deadlock-Risiko hat.
-- **Backend-Logging ohne separate Tabelle** → Verworfen weil Logs rotieren,
-  Aggregation pro `task_id` aufwendig ist und SQL-basierte Forensik die
-  Default-Operations-Tooling-Sprache ist.
-- **Audit-Tabelle pro Mutation aller Felder generisch** (z.B. via Trigger)
-  → Verworfen wegen Performance-Overhead + Komplexität bei selektivem
-  Recovery; das `dispatch_attempt_id`-Feld ist ein hot-path-Spezialfall.
-- **`compare_and_swap` über Redis** → Verworfen weil die Source-of-Truth
-  Postgres ist und ein zweiter Speicher Inkonsistenz-Risiko addiert.
+- **Pessimistic lock with `SELECT … FOR UPDATE`** on the `tasks` row when
+  setting → Rejected because it cannot be applied to the `auto_dispatch_task`-vs-
+  `/agent/me/poll` race (two separate sessions can
+  still both do a `SELECT`) and lock escalation in async paths
+  carries deadlock risk.
+- **Backend logging without a separate table** → Rejected because logs rotate,
+  aggregation per `task_id` is laborious, and SQL-based forensics is the
+  default operations tooling language.
+- **Generic audit table per mutation of all fields** (e.g. via trigger)
+  → Rejected because of performance overhead + complexity in selective
+  recovery; the `dispatch_attempt_id` field is a hot-path special case.
+- **`compare_and_swap` via Redis** → Rejected because the source of truth
+  is Postgres and a second store adds inconsistency risk.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- Race-freie Initialisierung: erste atomare `UPDATE`-Wins-Semantik schliesst
-  das git-clone-Fenster.
-- Vollständiger Audit-Trail: jede Mutation hat Zeitstempel, Caller, Reason,
-  Old, New. Nächster ähnlicher Vorfall ist eine SQL-Query, kein
-  Code-Walkthrough.
-- Klare API für neue Caller: ein einziger Helper-Aufruf statt drei Zeilen
-  Boilerplate (`task.dispatch_attempt_id = …; session.add; commit`).
-- `clear_spawn_tracking()` (in `task_lifecycle.py`) **gibt die Verantwortung
-  ab**: Caller, die das Feld geclearet haben wollten, müssen jetzt explizit
-  `clear_dispatch_attempt_id` aufrufen — mit eigenem `caller`/`reason`,
-  damit der Audit-Trail Aufrufkontext kennt.
+- Race-free initialisation: first atomic `UPDATE`-wins semantics closes
+  the git-clone window.
+- Complete audit trail: every mutation has timestamp, caller, reason,
+  old, new. The next similar incident is an SQL query, not a
+  code walkthrough.
+- Clear API for new callers: a single helper call instead of three lines of
+  boilerplate (`task.dispatch_attempt_id = …; session.add; commit`).
+- `clear_spawn_tracking()` (in `task_lifecycle.py`) **hands off the responsibility**:
+  callers that wanted the field cleared now have to explicitly
+  call `clear_dispatch_attempt_id` — with their own `caller`/`reason`,
+  so the audit trail knows the call context.
 
-### Negativ
+### Negative
 
-- Eine zusätzliche Insert-Operation pro Mutation. Bei den ~50-100 Status-
-  Wechseln pro Tag vernachlässigbar, aber bei einer hypothetischen Lastspitze
-  mit 1000+ dispatchs/sec wäre die Audit-Tabelle der dichteste Hot-Pfad.
-- Caller-/Reason-Strings sind ein Public Contract. Wenn wir den Wert eines
-  `caller`-Strings in einem Refactor ändern, brechen Forensik-Queries (selten
-  geschrieben aber wenn dann kritisch).
-- `clear_spawn_tracking()` macht jetzt **weniger** als der Name andeutet —
-  Caller müssen den dispatch_attempt_id-Clear bewusst dazu aufrufen.
-- Migration `0116` muss vor jedem Backend-Restart gefahren sein, sonst
-  500-Errors auf jedem Status-Update.
+- One additional insert operation per mutation. Negligible at the ~50-100 status
+  changes per day, but with a hypothetical load spike
+  of 1000+ dispatches/sec the audit table would be the densest hot path.
+- Caller/reason strings are a public contract. If we change the value of a
+  `caller` string in a refactor, forensic queries break (rarely
+  written but critical when needed).
+- `clear_spawn_tracking()` now does **less** than the name suggests —
+  callers must deliberately also call the dispatch_attempt_id clear.
+- Migration `0116` must have been run before every backend restart, otherwise
+  500 errors on every status update.
 
-## Referenzen
+## References
 
-- Betroffene Dateien:
+- Affected files:
   - `backend/app/services/dispatch_attempt_audit.py` (NEW, single source of truth)
   - `backend/app/models/task_attempt_audit.py` (NEW model)
   - `backend/alembic/versions/0116_task_attempt_audit.py` (NEW migration)
@@ -138,6 +138,6 @@ FROM task_attempt_audit WHERE task_id = '<uuid>' ORDER BY created_at;
   - `backend/app/routers/approvals.py:248-258, 791-799`
   - `backend/app/routers/tasks.py:1424-1430, 1481-1487`
 - Commit: `2aae4788` — feat(dispatch): race-free dispatch_attempt_id with audit trail
-- Verwandte ADRs: ADR-027 (Universal Agent Runtime Binding), ADR-031 (Hermes Hardening — Poll Claim)
-- Tests: `backend/tests/test_dispatch_attempt_audit.py` (6 Cases), aktualisierte
+- Related ADRs: ADR-027 (Universal Agent Runtime Binding), ADR-031 (Hermes Hardening — Poll Claim)
+- Tests: `backend/tests/test_dispatch_attempt_audit.py` (6 cases), updated
   `test_operations.py::test_resume_rotates_dispatch_attempt_id`

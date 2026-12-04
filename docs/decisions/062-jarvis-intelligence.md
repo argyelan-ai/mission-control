@@ -1,155 +1,155 @@
-# ADR-062 — Jarvis Intelligence: Frontier-Delegation, Agent-Dispatch, Morgenbriefing
+# ADR-062 — Jarvis Intelligence: Frontier Delegation, Agent Dispatch, Morning Briefing
 
 **Status:** Accepted
-**Datum:** 2026-07-10
+**Date:** 2026-07-10
 **Scope:** jarvis_core (frontier/tools/persona/mc_client) · voice_worker · Backend/Services · Backend/Config · Backend/Router (vault) · Infra/Compose · Docs
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Jarvis (ADR-038/061) ist ein Concierge: Tasks aufnehmen, Status melden, Wissen
-abrufen. Er kann bisher aber (1) keine schweren Fragen beantworten (die Realtime-/
-Text-Modelle sind auf schnelle Konversation optimiert, nicht auf Analyse/Planung),
-(2) einen Agenten nicht direkt loslegen lassen (nur `create_task` als
-Backlog-Eintrag an Boss), und (3) kein proaktives Morgenbriefing liefern. Welle C
-macht Jarvis in diesen drei Punkten intelligent — ohne die bestehende Voice-/
-Telegram-Erfahrung oder die Auth-Grenzen zu verletzen.
+## Context
 
-## Entscheidung
+Jarvis (ADR-038/061) is a concierge: take tasks, report status, retrieve
+knowledge. So far, however, he cannot (1) answer hard questions (the realtime/
+text models are optimized for fast conversation, not for analysis/planning),
+(2) let an agent get started directly (only `create_task` as a backlog entry
+to Boss), and (3) deliver a proactive morning briefing. Wave C makes Jarvis
+intelligent in these three points — without breaking the existing voice/
+Telegram experience or the auth boundaries.
 
-### C1 — `ask_frontier`-Tool (Frontier-Delegation)
+## Decision
 
-Neues Modul `jarvis_core/frontier.py`: `ask_frontier(question, context_hint)` und
-das geteilte `complete_text(...)` delegieren schwere Fragen an ein starkes OpenAI-
-Textmodell (ein einzelner Chat-Completions-Aufruf ohne Tools). Bewusst über
-`httpx` direkt — exakt wie `jarvis_core.brain` (ADR-061), kein neues SDK.
+### C1 — `ask_frontier` tool (frontier delegation)
 
-- **Modellwahl** per Env `JARVIS_FRONTIER_MODEL`, sonst `DEFAULT_FRONTIER_MODEL`.
-  Am 10.07.2026 lieferte `GET /v1/models` mit dem Operator-Key u.a. `gpt-5.6-luna/
+New module `jarvis_core/frontier.py`: `ask_frontier(question, context_hint)` and
+the shared `complete_text(...)` delegate hard questions to a strong OpenAI
+text model (a single chat-completions call without tools). Deliberately via
+`httpx` directly — exactly like `jarvis_core.brain` (ADR-061), no new SDK.
+
+- **Model choice** via env `JARVIS_FRONTIER_MODEL`, otherwise `DEFAULT_FRONTIER_MODEL`.
+  On 2026-07-10, `GET /v1/models` with the operator key returned, among others, `gpt-5.6-luna/
   sol/terra`, `gpt-5.5-pro`, `gpt-5.5`, `gpt-5.4-pro`, `gpt-5-pro`, `gpt-4.1`,
-  `gpt-4o`, `o3`, `o1`. Default = **`gpt-5.5`**: das neueste klar benannte,
-  allgemein verfügbare Flaggschiff. Bewusst NICHT die `-pro`-Stufe (sehr hohe
-  Reasoning-Latenz, sprengt das 120s-Concierge-Budget) und NICHT die
-  5.6-Codenamen (luna/sol/terra unklar spezialisiert).
-- **Fallback-Kette:** konfiguriertes/Default-Modell → bei Aufruf-Fehler einmalig
-  `gpt-4o` → sonst ehrlicher Fehler an Jarvis (der ihn narrativiert).
-- **Timeout** großzügig (120s), zusätzlich ein harter 90s-Gesamtdeckel über den
-  Tool-Aufruf (inkl. Fallback); token-gedeckelt (`max_completion_tokens`=800).
-  Persona: bei komplexen Fragen kurz ansagen („einen Moment, ich denk kurz nach"),
-  Antwort in eigenen Worten komprimiert wiedergeben, nicht wie ein Dokument vorlesen.
-- **Eigenes Feature-Gate `JARVIS_FRONTIER_ENABLED` (Default false)** — jeder
-  ask_frontier-Aufruf kostet pro Anfrage, daher opt-in. Ist es aus, wird das Tool
-  in **keinem** Kanal-Schema angeboten (Voice + Telegram) und die Persona-Passage
-  über „schwere Fragen delegieren" gar nicht erst eingefügt (kein toter Verweis).
-  Gegated an drei Stellen: `tools_for`/`openai_tool_schemas` (Telegram-Schema),
-  LiveKit-`update_tools` (Voice-Schema) und defensiv in `dispatch`. Der tägliche
-  Briefing-Job (C3) hat sein **eigenes** Gate `JARVIS_BRIEFING_ENABLED` + einen
-  max_tokens-Deckel + 1 Call/Tag und ist von diesem Gate **unberührt**.
-- Verfügbar (wenn Gate an) auf **beiden** Kanälen (Voice + Telegram).
+  `gpt-4o`, `o3`, `o1`. Default = **`gpt-5.5`**: the newest clearly named,
+  generally available flagship. Deliberately NOT the `-pro` tier (very high
+  reasoning latency, blows the 120s concierge budget) and NOT the
+  5.6 code names (luna/sol/terra have unclear specializations).
+- **Fallback chain:** configured/default model → on call error once
+  `gpt-4o` → otherwise an honest error to Jarvis (who narrates it).
+- **Timeout** generous (120s), plus a hard 90s overall cap on the
+  tool call (including fallback); token-capped (`max_completion_tokens`=800).
+  Persona: for complex questions, announce briefly (`„einen Moment, ich denk kurz nach"`; German persona phrase, "one moment, let me think"), <!-- lang-de-ok -->
+  repeat the answer condensed in his own words, not read it out like a document.
+- **Own feature gate `JARVIS_FRONTIER_ENABLED` (default false)** — every
+  ask_frontier call costs money per request, hence opt-in. If it is off, the tool
+  is offered in **no** channel schema (voice + Telegram) and the persona passage
+  about "delegating hard questions" is not inserted at all (no dead reference).
+  Gated in three places: `tools_for`/`openai_tool_schemas` (Telegram schema),
+  LiveKit `update_tools` (voice schema) and defensively in `dispatch`. The daily
+  briefing job (C3) has its **own** gate `JARVIS_BRIEFING_ENABLED` + a
+  max_tokens cap + 1 call/day and is **unaffected** by this gate.
+- Available (when the gate is on) on **both** channels (voice + Telegram).
 
-### C2 — `dispatch_to_agent`-Tool (Agent sofort loslegen lassen)
+### C2 — `dispatch_to_agent` tool (let an agent start right away)
 
-Neues Tool + `mc_client.dispatch_to_agent(agent_name, instruction, priority)`.
-Es erstellt einen Task und weist ihn dem genannten Agenten zu — der **normale
-MC-Dispatch-Flow** greift dann: `POST /api/v1/agent/boards/{board}/tasks` mit
-`assigned_agent_id != creator` triggert im agent-scoped Router (`agent_create_task`)
-direkt den CLI-Bridge-Dispatch (Session-Start des Agenten). **Kein neuer Endpoint,
-kein Auth-Bypass, keine Direkt-DB, kein Schreiben in Sessions.** Das `dispatch`-Feld
-der Backend-Antwort (`{status: dispatched|blocked|not_dispatched|...}`) wird
-durchgereicht, damit Jarvis ehrlich sagen kann, ob der Agent wirklich losgelegt hat.
+New tool + `mc_client.dispatch_to_agent(agent_name, instruction, priority)`.
+It creates a task and assigns it to the named agent — the **normal
+MC dispatch flow** then applies: `POST /api/v1/agent/boards/{board}/tasks` with
+`assigned_agent_id != creator` triggers the CLI-bridge dispatch (session start
+of the agent) directly in the agent-scoped router (`agent_create_task`). **No new endpoint,
+no auth bypass, no direct DB, no writing into sessions.** The `dispatch` field
+of the backend response (`{status: dispatched|blocked|not_dispatched|...}`) is
+passed through so that Jarvis can honestly say whether the agent really got started.
 
-Abgrenzung zu `create_task` (in beiden Tool-Beschreibungen deutlich gemacht):
-- `create_task` = **Backlog-Eintrag**; unbekannter/fehlender Assignee → Fallback
-  auf Board Lead (Boss) zur Orchestrierung.
-- `dispatch_to_agent` = **sofort loslegen**; `agent_name` ist Pflicht, Fuzzy-Match
-  (wiederverwendet `_resolve_agent_id`), aber **KEIN** stiller Board-Lead-Fallback
-  — unbekannter Name → klarer Fehler, damit Jarvis nachfragt statt falsch zu raten.
-- **Mindestqualität:** `instruction` < 50 Zeichen wird im Tool abgewiesen
-  (`instruction_too_thin`) — ein Agent, der sofort loslegt, würde bei einer zu
-  dünnen Anweisung Fehlarbeit produzieren; Jarvis fragt stattdessen nach.
+Distinction from `create_task` (made clear in both tool descriptions):
+- `create_task` = **backlog entry**; unknown/missing assignee → fallback
+  to Board Lead (Boss) for orchestration.
+- `dispatch_to_agent` = **start right away**; `agent_name` is required, fuzzy match
+  (reuses `_resolve_agent_id`), but **NO** silent Board Lead fallback
+  — unknown name → clear error, so that Jarvis asks back instead of guessing wrong.
+- **Minimum quality:** `instruction` < 50 characters is rejected in the tool
+  (`instruction_too_thin`) — an agent that starts right away would produce
+  faulty work from an instruction that is too thin; Jarvis asks back instead.
 
-### Sicherheit — Pre-Dispatch-Gating gilt auch für `dispatch_to_agent`
+### Security — pre-dispatch gating also applies to `dispatch_to_agent`
 
-Ein `dispatch_to_agent`-Task ist ein **parentloser Root-Task mit expliziter
-Fremd-Zuweisung durch einen Nicht-Board-Lead-Agent** (Jarvis). Die bisherige
-Gating-Bedingung (`agent_task_status.py`) stufte nur **Sub-Tasks** (`parent_task_id
-is not None`) als „executable work item" ein — parentlose Tasks umgingen das
-Pre-Dispatch-Gating (`evaluate_promote_decision`, `HIGH_RISK_TAGS`,
-`autonomy_level`) komplett. Damit hätte Jarvis einen Agenten an einem
-High-Risk-Task (z.B. `db`/`migration`/`security`) ohne Risk-/Autonomy-Bewertung
-starten können.
+A `dispatch_to_agent` task is a **parentless root task with explicit
+foreign assignment by a non-Board-Lead agent** (Jarvis). The previous
+gating condition (`agent_task_status.py`) classified only **sub-tasks** (`parent_task_id
+is not None`) as an "executable work item" — parentless tasks bypassed the pre-dispatch gating
+(`evaluate_promote_decision`, `HIGH_RISK_TAGS`,
+`autonomy_level`) entirely. As a result, Jarvis could have started an agent on a
+high-risk task (e.g. `db`/`migration`/`security`) without a risk/autonomy assessment.
 
-**Fix:** Die Klassifikation ist in die reine Funktion
-`dispatch_gating.is_executable_work_item(...)` extrahiert (kein Fake-`parent_task_id`-
-Hack). Ein Task ist executable, wenn er einer **anderen** Person zugewiesen ist UND
-(Sub-Task ODER Ersteller ist **nicht** Board Lead). Damit läuft auch der
-parentlose Jarvis-Dispatch durch das volle Gating; ist es gated on, wird ein
-solcher Task konservativ als `planning` behandelt (auto-promote nur bei klaren
-Low-Risk-Signalen), und Jarvis meldet den `dispatch_status` ehrlich.
+**Fix:** The classification is extracted into the pure function
+`dispatch_gating.is_executable_work_item(...)` (no fake `parent_task_id`
+hack). A task is executable if it is assigned to **another** party AND
+(sub-task OR creator is **not** Board Lead). As a result, the
+parentless Jarvis dispatch also runs through the full gating; if gating is on, such
+a task is conservatively treated as `planning` (auto-promote only on clear
+low-risk signals), and Jarvis reports the `dispatch_status` honestly.
 
-Unverändert (durch Regressionstests abgesichert): Board-Lead-Sub-Task-Delegation
-bleibt gated, Board-Lead-**Root**-Delegation bleibt ungated (der Board Lead ist der
-Orchestrator), der Sub-Task-Pfad bleibt gated, self-assigned/unassigned bleibt
-ungated. Gating ist per `enable_dispatch_gating` (Default false) geschaltet — bei
-Default-Konfiguration ändert sich nichts, der Fix schließt den Bypass für den
-gehärteten Betrieb.
+Unchanged (secured by regression tests): Board Lead sub-task delegation
+stays gated, Board Lead **root** delegation stays ungated (the Board Lead is the
+orchestrator), the sub-task path stays gated, self-assigned/unassigned stays
+ungated. Gating is switched via `enable_dispatch_gating` (default false) — with
+the default configuration nothing changes, the fix closes the bypass for
+hardened operation.
 
-### C3 — Tägliches Morgenbriefing (Backend-Job)
+### C3 — Daily morning briefing (backend job)
 
-Neuer Hintergrund-Loop `app.services.jarvis_briefing.jarvis_briefing_loop`,
-gestartet in der FastAPI-Lifespan nach demselben Muster wie `_vault_lint_loop`/
-`_vault_decay_loop` (`create_tracked_task`, Cancel im Shutdown).
+New background loop `app.services.jarvis_briefing.jarvis_briefing_loop`,
+started in the FastAPI lifespan following the same pattern as `_vault_lint_loop`/
+`_vault_decay_loop` (`create_tracked_task`, cancel on shutdown).
 
-- Täglich zur Zeit `JARVIS_BRIEFING_HOUR` (Default `06:30` Europe/Zurich), gated
-  auf `JARVIS_BRIEFING_ENABLED` (Default false) + `OPENAI_API_KEY`.
-- Aggregiert die `/agent/vault/briefing`-Daten (frischer V1.5-Pfad: age_days,
-  staleness, dedup) über den geteilten `mc_client` (Self-Call mit Jarvis-Token),
-  formatiert sie mit `format_briefing_as_context` und lässt das Frontier-Modell
-  (C1-Codepfad) einen kompakten deutschen Briefing-Text schreiben.
-- Schreibt das Ergebnis als **Vault-Note** `Morgenbriefing YYYY-MM-DD` (durable)
-  und cacht es in **Redis** (`mc:jarvis:briefing:{date}`, 36h). Der Redis-Key ist
-  zugleich der **Idempotenz-Guard** (SET NX → max. 1 Lauf/Tag; bei Fehler wird der
-  Guard freigegeben, damit ein späterer Lauf erneut versucht) und der **lag-freie
-  Read-Path**.
-- Der `/agent/vault/briefing`-Endpoint liefert das heutige generierte Briefing als
-  `generated_briefing` (+ `generated_briefing_date`) mit. Jarvis' `briefing`-Tool/
-  Persona: existiert ein heutiges generiertes Briefing → dieses bevorzugt
-  wiedergeben; sonst Live-Daten + ehrlicher Hinweis „ein generiertes Morgenbriefing
-  von heute gibt es nicht".
+- Daily at the time `JARVIS_BRIEFING_HOUR` (default `06:30` in the usage timezone `USAGE_TIMEZONE`), gated
+  on `JARVIS_BRIEFING_ENABLED` (default false) + `OPENAI_API_KEY`.
+- Aggregates the `/agent/vault/briefing` data (fresh V1.5 path: age_days,
+  staleness, dedup) via the shared `mc_client` (self-call with Jarvis token),
+  formats it with `format_briefing_as_context` and has the frontier model
+  (C1 code path) write a compact German-language briefing text.
+- Writes the result as a **vault note** `Morgenbriefing YYYY-MM-DD` ("morning briefing"; durable)
+  and caches it in **Redis** (`mc:jarvis:briefing:{date}`, 36h). The Redis key is
+  at the same time the **idempotency guard** (SET NX → max. 1 run/day; on error the
+  guard is released so that a later run tries again) and the
+  **lag-free read path**.
+- The `/agent/vault/briefing` endpoint also returns today's generated briefing as
+  `generated_briefing` (+ `generated_briefing_date`). Jarvis' `briefing` tool/
+  persona: if a generated briefing from today exists → prefer repeating that;
+  otherwise live data + an honest note (`„ein generiertes Morgenbriefing von heute gibt es nicht"`; German runtime phrase, "there is no generated morning briefing from today"). <!-- lang-de-ok -->
 
-## Alternativen
+## Alternatives
 
-- **`ask_frontier` über das `openai`-SDK** → Verworfen (neue schwergewichtige
-  Dependency + Lock-Regeneration), `httpx` reicht — konsistent mit ADR-061.
-- **`dispatch_to_agent` als neuer Endpoint / Direkt-Session-Write** → Verworfen.
-  Der bestehende agent-scoped Task-Endpoint dispatcht bei Zuweisung bereits; ein
-  Zweitweg wäre ein Auth-/Lifecycle-Bypass (vgl. `no_second_lifecycle`).
-- **Morgenbriefing als DB-`ScheduledJob`** → Verworfen. Das Feature ist env-gegatet
-  (nicht DB-konfiguriert) und braucht keinen Job-Datensatz; der env-gegatete
-  Hintergrund-Loop (wie vault_lint/decay) ist die passendere, seedfreie Konvention.
-- **Briefing-Note per Vault-Search zurücklesen** → Verworfen zugunsten des
-  Redis-Read-Paths (kein Kompaktierungs-Lag, keine Snippet-Truncation, saubere
-  „heute?"-Prüfung). Die Vault-Note bleibt der durable Record.
+- **`ask_frontier` via the `openai` SDK** → Rejected (new heavyweight
+  dependency + lock regeneration), `httpx` is enough — consistent with ADR-061.
+- **`dispatch_to_agent` as a new endpoint / direct session write** → Rejected.
+  The existing agent-scoped task endpoint already dispatches on assignment; a
+  second path would be an auth/lifecycle bypass (cf. `no_second_lifecycle`).
+- **Morning briefing as a DB `ScheduledJob`** → Rejected. The feature is env-gated
+  (not DB-configured) and needs no job record; the env-gated
+  background loop (like vault_lint/decay) is the more fitting, seed-free convention.
+- **Reading the briefing note back via vault search** → Rejected in favor of the
+  Redis read path (no compaction lag, no snippet truncation, clean
+  "today?" check). The vault note remains the durable record.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Jarvis kann echte Analyse/Planung liefern (delegiert, in eigenen Worten),
-  Agenten unmittelbar starten und proaktiv briefen — ohne neue Auth-Pfade.
-- Eine Quelle der Wahrheit: Frontier-Codepfad von Tool + Briefing geteilt; Tools
-  auf beiden Kanälen identisch.
-- Default-off (Briefing) + Fallback-Kette (Frontier) → Bestandsverhalten und reine
-  GHCR-Images ohne Config bleiben unberührt.
+### Positive
+- Jarvis can deliver real analysis/planning (delegated, in his own words),
+  start agents immediately and brief proactively — without new auth paths.
+- One source of truth: frontier code path shared by tool + briefing; tools
+  identical on both channels.
+- Default-off (briefing) + fallback chain (frontier) → existing behavior and plain
+  GHCR images without config remain unaffected.
 
-### Negativ
-- Der `ask_frontier`-Tool-Handler liest `OPENAI_API_KEY`/`JARVIS_FRONTIER_MODEL`
-  aus dem Environment (jarvis_core kennt keine Backend-Settings). In Produktion
-  reicht docker-compose beide als echte Env-Vars an Backend + voice_worker durch;
-  ein reines lokales `.env` ohne Export würde den Tool-Pfad still deaktivieren
-  (der Briefing-Job dagegen übergibt `settings.*` explizit).
-- Ein weiterer env-gegateter Hintergrund-Loop im Backend (geringe Kosten, Cancel
-  im Shutdown gehandhabt).
+### Negative
+- The `ask_frontier` tool handler reads `OPENAI_API_KEY`/`JARVIS_FRONTIER_MODEL`
+  from the environment (jarvis_core knows no backend settings). In production,
+  docker-compose passes both through as real env vars to backend + voice_worker;
+  a plain local `.env` without export would silently disable the tool path
+  (the briefing job, by contrast, passes `settings.*` explicitly).
+- One more env-gated background loop in the backend (low cost, cancel
+  on shutdown is handled).
 
-## Nicht-Ziele (Welle C)
+## Non-goals (wave C)
 
-Keine proaktive Push-Meldung („Cody ist fertig") — nur die synchrone Bestätigung
-beim Dispatch. Kein Frontier-Tool-Use (nur Text-Delegation). Kein UI.
+No proactive push message ("Cody is done") — only the synchronous confirmation
+at dispatch. No frontier tool use (text delegation only). No UI.
