@@ -113,6 +113,8 @@ class ChatLiveManager:
         from app.services.transcript_adapters import adapter_for
 
         adapter = adapter_for(agent)
+        if getattr(adapter, "preview_channel", None) is None:
+            return  # this harness writes no live answer: the stream only pings
         channel = RedisKeys.chat_live_channel(chat_id)
         tail = PreviewChannelTail(adapter)
         current: Path | None = None
