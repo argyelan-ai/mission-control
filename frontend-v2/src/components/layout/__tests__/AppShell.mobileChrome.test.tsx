@@ -49,7 +49,6 @@ vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 2 }));
 vi.mock("@/hooks/useKeyboardOpen", () => ({ useKeyboardOpen: () => false }));
 vi.mock("../ChatDrawer", () => ({ ChatDrawer: () => null, DrawerButton: () => null }));
 vi.mock("../ChatSidebar", () => ({ ChatSidebar: () => null }));
-vi.mock("../Sidebar", () => ({ __esModule: true, default: () => null }));
 vi.mock("../WorkspaceSwitcher", () => ({ __esModule: true, default: () => null }));
 vi.mock("../StatusBar", () => ({ __esModule: true, default: () => null }));
 vi.mock("../TopBar", () => ({ __esModule: true, default: () => null }));

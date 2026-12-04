@@ -2289,7 +2289,8 @@
       "appearance": "Darstellung",
       "claude": "Claude",
       "language": "Sprache",
-      "more": "Mehr"
+      "more": "Mehr",
+      "navigation": "Navigation"
     },
     "security": {
       "title": "Sicherheit",
@@ -3071,6 +3072,32 @@
         "terminal": "im Terminal",
         "bridge": "vom Gerät fortgesetzt"
       }
+    },
+    "navigation": {
+      "title": "Navigation",
+      "lead": "Wähle, was im Menü steht. Die Suche findet jede Seite aus dieser Liste, auch ausgeblendete.",
+      "groupMain": "In der Navigation",
+      "groupMore": "Unter Mehr",
+      "groupOff": "Ausgeblendet",
+      "groupLanding": "Auf der Seite {page}",
+      "placeMain": "Navigation",
+      "placeMore": "Unter Mehr",
+      "placeOff": "Ausgeblendet",
+      "placeLanding": "Auf der Seite {page}",
+      "placeAria": "Wo {page} steht",
+      "hintRequired": "Immer sichtbar",
+      "hintInbox": "Hier kommen deine Freigaben an",
+      "full": "Höchstens {max} Einträge",
+      "moveUpAria": "{page} nach oben",
+      "moveDownAria": "{page} nach unten",
+      "dragAria": "{page} verschieben: ziehen oder Pfeiltasten",
+      "movedTo": "{page}: Platz {position} von {count}",
+      "reset": "Zurücksetzen",
+      "resetTitle": "Navigation zurücksetzen?",
+      "resetBody": "Chat, Modelle und Wissen stehen wieder in der Navigation, alle anderen Seiten unter Mehr.",
+      "cancel": "Abbrechen",
+      "saveFailed": "Die Navigation konnte nicht gespeichert werden.",
+      "command": "Navigation anpassen"
     }
   },
   "skills": {
@@ -5659,7 +5686,9 @@
       "title": "Mehr",
       "lead": "Alle Seiten ausserhalb der Hauptnavigation. Alle funktionieren wie bisher.",
       "usedMost": "Häufig",
-      "others": "Weitere"
+      "others": "Weitere",
+      "empty": "Unter Mehr steht gerade nichts: Jede Seite ist in der Navigation oder ausgeblendet.",
+      "emptyLink": "Navigation ändern"
     },
     "header": {
       "working": "Arbeitet",

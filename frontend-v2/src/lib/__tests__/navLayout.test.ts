@@ -4,12 +4,24 @@
  * functions it replaced produced (frozen copies below). Sabotage probes:
  * drop `alsoActiveFor` from Models (→ activeMainId table red), drop the
  * `landing` rule in `morePages` (→ More default red), drop the MAIN_MAX cut
- * (→ cap red).
+ * (→ cap red), drop the `required` / `hideable` checks in `canPlace` (→ the
+ * mutator rules red), make `activeMainId` take the first match instead of
+ * the longest (→ longest-prefix red).
  */
 import { describe, expect, it } from "vitest";
 import { Server } from "lucide-react";
 import { navPages, type NavPageEntry } from "@/extensionPoints/navPages";
-import { activeMainId, DEFAULT_LAYOUT, MAIN_MAX, morePages, resolveLayout } from "../navLayout";
+import {
+  activeMainId,
+  DEFAULT_LAYOUT,
+  MAIN_MAX,
+  moreIsEmpty,
+  morePages,
+  moveInMain,
+  reorderMain,
+  resolveLayout,
+  setPlacement,
+} from "../navLayout";
 import en from "../../../messages/en.json";
 import de from "../../../messages/de.json";
 
@@ -115,5 +127,111 @@ describe("morePages under the default equals the old sheetPages", () => {
       off();
     }
     expect(navPages.has("test-aardvark")).toBe(false);
+  });
+});
+
+describe("resolveLayout — more repairs", () => {
+  it("a non-object or a wrong version is the default", () => {
+    for (const stored of [42, [], { v: "1", main: ["files"] }, { v: 1, main: "files" }]) {
+      expect(ids(resolveLayout(stored).main)).toEqual(["chat", "models", "knowledge"]);
+    }
+  });
+
+  it("a stored order is kept as stored", () => {
+    const l = resolveLayout({ v: 1, main: ["knowledge", "agents", "chat"], more: [], off: [] });
+    expect(ids(l.main)).toEqual(["knowledge", "agents", "chat", "models"]);
+  });
+
+  it("a required page that is missing everywhere goes to the front of main", () => {
+    const all = ids(navPages.all()).filter((id) => id !== "chat");
+    const l = resolveLayout({ v: 1, main: ["models"], more: all.filter((id) => id !== "models"), off: [] });
+    expect(ids(l.main)).toEqual(["chat", "models"]);
+  });
+});
+
+describe("the mutators keep the rules", () => {
+  const empty = DEFAULT_LAYOUT;
+
+  it("setPlacement moves a page and returns a complete layout", () => {
+    const next = setPlacement(empty, "agents", "main");
+    expect(next.main).toEqual(["chat", "models", "knowledge", "agents"]);
+    expect(next.more).not.toContain("agents");
+    expect([...next.main, ...next.more, ...next.off].sort()).toEqual(ids(navPages.all()).sort());
+  });
+
+  it("setPlacement refuses More or off for Chat (required)", () => {
+    expect(setPlacement(empty, "chat", "more").main).toContain("chat");
+    expect(setPlacement(empty, "chat", "off").main).toContain("chat");
+  });
+
+  it("setPlacement refuses off for Inbox, but moves it to main and back", () => {
+    expect(setPlacement(empty, "inbox", "off").off).toEqual([]);
+    const inMain = setPlacement(empty, "inbox", "main");
+    expect(inMain.main).toContain("inbox");
+    expect(setPlacement(inMain, "inbox", "more").more).toContain("inbox");
+  });
+
+  it(`setPlacement refuses a ${MAIN_MAX + 1}th main page`, () => {
+    let l = setPlacement(empty, "agents", "main");
+    l = setPlacement(l, "inbox", "main");
+    l = setPlacement(l, "files", "main");
+    expect(l.main).toHaveLength(MAIN_MAX);
+    const refused = setPlacement(l, "tasks", "main");
+    expect(refused.main).toHaveLength(MAIN_MAX);
+    expect(refused.main).not.toContain("tasks");
+  });
+
+  it("moveInMain swaps neighbours and does nothing at either end", () => {
+    expect(moveInMain(empty, "chat", 1).main).toEqual(["models", "chat", "knowledge"]);
+    expect(moveInMain(empty, "chat", -1).main).toEqual(["chat", "models", "knowledge"]);
+    expect(moveInMain(empty, "knowledge", 1).main).toEqual(["chat", "models", "knowledge"]);
+    expect(moveInMain(empty, "files", 1).main).toEqual(["chat", "models", "knowledge"]);
+  });
+
+  it("reorderMain takes a reordering of the same rows, nothing else", () => {
+    expect(reorderMain(empty, ["knowledge", "chat", "models"]).main).toEqual(["knowledge", "chat", "models"]);
+    expect(reorderMain(empty, ["knowledge", "chat"]).main).toEqual(["chat", "models", "knowledge"]);
+    expect(reorderMain(empty, ["knowledge", "chat", "files"]).main).toEqual(["chat", "models", "knowledge"]);
+  });
+});
+
+describe("activeMainId — the longest own href wins", () => {
+  const entry = (id: string, href: string, alsoActiveFor?: string[]): NavPageEntry => ({
+    id,
+    buildingBlock: "core",
+    label: { key: `test.${id}`, fallback: id },
+    icon: Server,
+    href,
+    defaultPlacement: "main",
+    ...(alsoActiveFor ? { alsoActiveFor } : {}),
+  });
+
+  it("a nested route lights the nested row, whatever the row order", () => {
+    const outer = entry("outer", "/lab");
+    const inner = entry("inner", "/lab/deep");
+    for (const main of [[outer, inner], [inner, outer]]) {
+      expect(activeMainId("/lab/deep/x", main)).toBe("inner");
+      expect(activeMainId("/lab/other", main)).toBe("outer");
+    }
+  });
+
+  it("an own href beats another row's alsoActiveFor", () => {
+    const parent = entry("parent", "/knowledge", ["/memory"]);
+    const memory = entry("memory", "/memory");
+    expect(activeMainId("/memory/n1", [parent, memory])).toBe("memory");
+    expect(activeMainId("/memory/n1", [parent])).toBe("parent");
+  });
+});
+
+describe("More can be empty", () => {
+  it("not under the default", () => {
+    expect(moreIsEmpty(resolveLayout(undefined))).toBe(false);
+  });
+
+  it("when every page outside main is off or sits on the Knowledge landing", () => {
+    const main = ["chat", "models", "knowledge", "inbox"];
+    const off = ids(navPages.all()).filter((id) => !main.includes(id) && id !== "memory" && id !== "skills");
+    const l = resolveLayout({ v: 1, main, more: ["memory", "skills"], off });
+    expect(moreIsEmpty(l)).toBe(true);
   });
 });

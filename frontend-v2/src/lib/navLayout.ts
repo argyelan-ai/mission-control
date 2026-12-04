@@ -2,13 +2,17 @@
  * The main navigation and the More page, derived from the `nav.page`
  * registry (ADR-107). Pure functions, no React.
  *
- * `resolveLayout` turns a stored layout (from PR C2 on: the user's choice in
- * Settings › Navigation) into main rows / More / off. Until then every caller
- * passes `undefined` and gets the default: the pages with
- * `defaultPlacement: "main"` (Chat · Models · Knowledge) in main, all others
- * on More.
+ * `resolveLayout` turns a stored layout — the user's choice in Settings ›
+ * Navigation, user setting `nav.layout` (hooks/useNavLayout.ts) — into main
+ * rows / More / off. Nothing stored (or anything unreadable) gives the
+ * default: the pages with `defaultPlacement: "main"` (Chat · Models ·
+ * Knowledge) in main, all others on More.
+ *
+ * The mutators (`setPlacement`, `moveInMain`, `reorderMain`) take whatever is
+ * stored, repair it through `resolveLayout` first and return a complete,
+ * clean layout; a move the rules forbid returns that clean layout unchanged.
  */
-import { navPages, type NavPageEntry } from "@/extensionPoints/navPages";
+import { navPages, type NavPageEntry, type NavPlacement } from "@/extensionPoints/navPages";
 
 export type StoredNavLayout = { v: 1; main: string[]; more: string[]; off: string[] };
 export type ResolvedNavLayout = { main: NavPageEntry[]; more: NavPageEntry[]; off: NavPageEntry[] };
@@ -25,13 +29,16 @@ function isStored(x: unknown): x is StoredNavLayout {
 }
 
 /**
- * Rules, in this order: (1) not a v1 layout → default; (2) unknown ids and
- * duplicates are dropped (first occurrence wins, main before more before
- * off); (3) pages missing from all three take their `defaultPlacement`,
- * appended in registry order (a missing
- * `required` page goes to the front of main); (4) a `required` page outside main goes to the
- * front of main, a `hideable: false` page in off goes to More; (5) main
- * longer than MAIN_MAX → the surplus non-required pages go to the front of More.
+ * Rules, in this order:
+ * 1. not a v1 layout → default;
+ * 2. unknown ids and duplicates are dropped (first occurrence wins, main
+ *    before more before off);
+ * 3. pages missing from all three take their `defaultPlacement`, appended in
+ *    registry order (a missing `required` page goes to the front of main);
+ * 4. a `required` page outside main goes to the front of main, a
+ *    `hideable: false` page in off goes to More;
+ * 5. main longer than MAIN_MAX → the surplus non-required pages go to the
+ *    front of More.
  */
 export function resolveLayout(stored: unknown, pages: readonly NavPageEntry[] = navPages.all()): ResolvedNavLayout {
   const s: StoredNavLayout = isStored(stored) ? stored : DEFAULT_LAYOUT;
@@ -122,4 +129,80 @@ export function morePages(layout: ResolvedNavLayout, labelOf: (p: NavPageEntry) 
     .filter((p) => p.phoneRank === undefined)
     .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
   return { usedMost, others };
+}
+
+const ids = (list: readonly NavPageEntry[]) => list.map((p) => p.id);
+
+/** The resolved layout as a complete stored value (every known page in exactly one list). */
+export function toStored(l: ResolvedNavLayout): StoredNavLayout {
+  return { v: 1, main: ids(l.main), more: ids(l.more), off: ids(l.off) };
+}
+
+/** Where a page stands now, or `null` for an unknown id. */
+export function placementOf(l: ResolvedNavLayout, id: string): NavPlacement | null {
+  if (l.main.some((p) => p.id === id)) return "main";
+  if (l.more.some((p) => p.id === id)) return "more";
+  if (l.off.some((p) => p.id === id)) return "off";
+  return null;
+}
+
+/**
+ * Whether a page may go to `to`: Chat (`required`) never leaves main, Inbox
+ * (`hideable: false`) is never off, and main takes no seventh page.
+ */
+export function canPlace(l: ResolvedNavLayout, page: NavPageEntry, to: NavPlacement): boolean {
+  if (page.required && to !== "main") return false;
+  if (page.hideable === false && to === "off") return false;
+  if (to === "main" && placementOf(l, page.id) !== "main" && l.main.length >= MAIN_MAX) return false;
+  return true;
+}
+
+/** Put one page into main (at the end), More or off. */
+export function setPlacement(
+  stored: unknown,
+  id: string,
+  to: NavPlacement,
+  pages: readonly NavPageEntry[] = navPages.all(),
+): StoredNavLayout {
+  const l = resolveLayout(stored, pages);
+  const clean = toStored(l);
+  const page = pages.find((p) => p.id === id);
+  if (!page || placementOf(l, id) === to || !canPlace(l, page, to)) return clean;
+  const drop = (list: string[]) => list.filter((x) => x !== id);
+  const next: StoredNavLayout = { v: 1, main: drop(clean.main), more: drop(clean.more), off: drop(clean.off) };
+  next[to].push(id);
+  return next;
+}
+
+/** Move a main row one step up (-1) or down (+1); at either end nothing moves. */
+export function moveInMain(
+  stored: unknown,
+  id: string,
+  delta: -1 | 1,
+  pages: readonly NavPageEntry[] = navPages.all(),
+): StoredNavLayout {
+  const clean = toStored(resolveLayout(stored, pages));
+  const i = clean.main.indexOf(id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= clean.main.length) return clean;
+  const main = [...clean.main];
+  [main[i], main[j]] = [main[j], main[i]];
+  return { ...clean, main };
+}
+
+/** A new order for the main rows (drag). Anything but a reordering of the same rows is ignored. */
+export function reorderMain(
+  stored: unknown,
+  order: readonly string[],
+  pages: readonly NavPageEntry[] = navPages.all(),
+): StoredNavLayout {
+  const clean = toStored(resolveLayout(stored, pages));
+  const same = order.length === clean.main.length && [...order].sort().join() === [...clean.main].sort().join();
+  return same ? { ...clean, main: [...order] } : clean;
+}
+
+/** True when the More page would list nothing (every page outside main is off or sits on a landing). */
+export function moreIsEmpty(l: ResolvedNavLayout): boolean {
+  const { usedMost, others } = morePages(l, (p) => p.id);
+  return usedMost.length + others.length === 0;
 }

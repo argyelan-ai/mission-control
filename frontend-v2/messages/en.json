@@ -2289,7 +2289,8 @@
       "appearance": "Appearance",
       "claude": "Claude",
       "language": "Language",
-      "more": "More"
+      "more": "More",
+      "navigation": "Navigation"
     },
     "security": {
       "title": "Security",
@@ -3071,6 +3072,32 @@
         "terminal": "in the terminal",
         "bridge": "resumed by the machine"
       }
+    },
+    "navigation": {
+      "title": "Navigation",
+      "lead": "Choose what stands in the menu. Search finds every page listed here, also hidden ones.",
+      "groupMain": "In the navigation",
+      "groupMore": "Under More",
+      "groupOff": "Hidden",
+      "groupLanding": "On the {page} page",
+      "placeMain": "Navigation",
+      "placeMore": "Under More",
+      "placeOff": "Hidden",
+      "placeLanding": "On the {page} page",
+      "placeAria": "Where {page} stands",
+      "hintRequired": "Always shown",
+      "hintInbox": "Your approvals arrive here",
+      "full": "At most {max} entries",
+      "moveUpAria": "Move {page} up",
+      "moveDownAria": "Move {page} down",
+      "dragAria": "Move {page}: drag, or use the arrow keys",
+      "movedTo": "{page}: place {position} of {count}",
+      "reset": "Reset",
+      "resetTitle": "Reset the navigation?",
+      "resetBody": "Chat, Models and Knowledge go back into the navigation, every other page under More.",
+      "cancel": "Cancel",
+      "saveFailed": "The navigation could not be saved.",
+      "command": "Customise navigation"
     }
   },
   "skills": {
@@ -5659,7 +5686,9 @@
       "title": "More",
       "lead": "Every page outside the main navigation. All still work as before.",
       "usedMost": "Used most",
-      "others": "Others"
+      "others": "Others",
+      "empty": "Nothing stands under More right now: every page is in the navigation or hidden.",
+      "emptyLink": "Change the navigation"
     },
     "header": {
       "working": "Working",

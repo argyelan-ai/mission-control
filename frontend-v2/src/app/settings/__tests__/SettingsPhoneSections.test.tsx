@@ -84,7 +84,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // Written out on purpose, not read from SECTIONS: a section dropped from the
 // registry must turn this test red, not silently shrink the expectation.
 const ALL = [
-  "more",
+  "more", "navigation",
   "profile", "security", "appearance", "language", "shortcuts",
   "autonomy", "intelligence", "costs", "night-shift",
   "claude", "github", "slack", "telegram", "ai-providers",
@@ -95,7 +95,7 @@ const ALL = [
 // section code stay, the page no longer shows or opens them.
 const PARKED = ["slack", "telegram", "night-shift"];
 const SHOWN = ALL.filter((id) => !PARKED.includes(id));
-const MEMBER = ["more", "profile", "security", "appearance", "language", "shortcuts", "about"];
+const MEMBER = ["more", "navigation", "profile", "security", "appearance", "language", "shortcuts", "about"];
 
 const ADMIN = { id: "u1", email: "a@b.com", name: "Admin", role: "admin" };
 const MEMBER_USER = { id: "u2", email: "m@b.com", name: "Member", role: "member" };

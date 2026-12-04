@@ -12,6 +12,14 @@ import en from "../../../../messages/en.json";
 // advertised shortcuts (Cmd+N, Cmd+Shift+A) that no handler implements.
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
+// The user's layout (Settings › Navigation) — the palette must ignore it.
+const layoutState = vi.hoisted(() => ({ stored: undefined as unknown }));
+vi.mock("@/hooks/useNavLayout", async () => {
+  const { resolveLayout } = await import("@/lib/navLayout");
+  return {
+    useNavLayout: () => ({ stored: layoutState.stored, layout: resolveLayout(layoutState.stored), save: () => {} }),
+  };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push, replace: vi.fn() }),
   usePathname: () => "/",
@@ -400,8 +408,7 @@ describe("CommandPalette — Jarvis (classic voice), voice PR 5", () => {
 
 // ADR-107: commands and pages come from the `palette.command` and `nav.page`
 // registries — a registered entry shows up without touching the palette.
-// Sabotage probe: build `commands` from a fixed list or `pages` from
-// NAV_TREE again → red.
+// Sabotage probe: build `commands` or `pages` from a fixed list again → red.
 describe("CommandPalette — read from the registries", () => {
   it("a registered command is listed and runs with navigate + close", () => {
     const run = vi.fn(({ navigate }: { navigate: (h: string) => void }) => navigate("/test-target"));
@@ -447,9 +454,39 @@ describe("CommandPalette — read from the registries", () => {
     }
   });
 
-  it("the page's English name still finds it ('sessions' → Chats)", () => {
+  // D18 (operator decision 04.12.2026): one name per page on every menu
+  // surface — the menu name. The old words stay searchable.
+  // Sabotage probe: show `label(p.label)` again → "Runtimes" instead of "Models", red.
+  it("shows a page by its menu name; the old words still find it ('runtimes' → Models, 'sessions' → Chat)", () => {
     renderPalette();
+    fireEvent.change(input(), { target: { value: "runtimes" } });
+    const pages = group("palette-group-pages")!;
+    expect(within(pages).getByText("Models")).toBeInTheDocument();
+    expect(within(pages).queryByText("Runtimes")).toBeNull();
     fireEvent.change(input(), { target: { value: "sessions" } });
-    expect(within(group("palette-group-pages")!).getByText("Chats")).toBeInTheDocument();
+    expect(within(group("palette-group-pages")!).getByText("Chat")).toBeInTheDocument();
+  });
+
+  // ADR-107 §5 / D10: search is the way back to a hidden page. The palette
+  // must never filter by the user's layout. Sabotage probe: filter `pages`
+  // by `useNavLayout().layout.off` → red.
+  it("finds a page the user placed 'off'", () => {
+    layoutState.stored = { v: 1, main: [], more: [], off: ["insights"] };
+    try {
+      renderPalette();
+      fireEvent.change(input(), { target: { value: "insights" } });
+      expect(within(group("palette-group-pages")!).getByText("Insights")).toBeInTheDocument();
+    } finally {
+      layoutState.stored = undefined;
+    }
+  });
+
+  // Carry-over from #1100: the ranking reads the menu name too.
+  // Sabotage probe: drop `p.menu.label` from the ranked names → "modelle"/"models" finds nothing, red.
+  it("finds a page by its menu name ('models')", () => {
+    renderPalette();
+    fireEvent.change(input(), { target: { value: "models" } });
+    fireEvent.click(within(group("palette-group-pages")!).getByText("Models"));
+    expect(nav.push).toHaveBeenCalledWith("/runtimes");
   });
 });

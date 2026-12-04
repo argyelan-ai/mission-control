@@ -40,6 +40,11 @@ vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 0 }));
 vi.mock("@/components/voice/live/NavVoiceButton", () => ({ NavVoiceButton: () => null }));
 vi.mock("../ChatList", () => ({ ChatList: () => null, NewChatLink: () => null }));
 vi.mock("@/hooks/useRecentChats", () => ({ useRecentChats: () => [] }));
+// The rows' layout is not this test's subject: the default, without a server.
+vi.mock("@/hooks/useNavLayout", async () => {
+  const { resolveLayout } = await import("@/lib/navLayout");
+  return { useNavLayout: () => ({ stored: undefined, layout: resolveLayout(undefined), save: () => {} }) };
+});
 vi.mock("../SidebarFooter", () => ({ default: () => null }));
 
 import { ChatSidebar } from "../ChatSidebar";

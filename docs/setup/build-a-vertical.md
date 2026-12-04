@@ -23,8 +23,9 @@ Read these files first:
   may fill.
 - `frontend-v2/src/lib/verticals.ts` is the frontend gate used by stripped
   public builds.
-- `frontend-v2/src/components/layout/Sidebar.tsx` shows how navigation checks
-  a vertical flag before exposing feature routes.
+- `frontend-v2/src/extensionPoints/navPages.ts` shows how navigation checks
+  a vertical flag before exposing feature routes (an entry of a disabled
+  building block is skipped, ADR-107).
 
 Core code must not import from a vertical package directly. The coupling point
 is `register(app)` plus the hook registries in `backend/app/verticals/hooks.py`.

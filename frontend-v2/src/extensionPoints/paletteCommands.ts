@@ -7,7 +7,7 @@
  * i18n keys. The voice assistant item stays hand-wired in CommandPalette.tsx
  * until the separate voice assistant goes (ROADMAP stage 2).
  */
-import { Archive, SquarePen } from "lucide-react";
+import { Archive, Compass, SquarePen } from "lucide-react";
 import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/lib/chatLinks";
 import { createRegistry } from "./registry";
 import type { EntryBase } from "./types";
@@ -47,4 +47,19 @@ paletteCommands.register({
   order: 20,
   keywords: ["all chats", "alle chats", "archive", "archiv", "groups", "gruppen", "heads"],
   run: ({ navigate }) => navigate(ALL_CHATS_HREF),
+});
+
+/** `sectionHref("navigation")` — spelled out so this file imports no component module (a test ties the two). */
+export const NAV_SETTINGS_HREF = "/settings?section=navigation";
+
+// Settings › Navigation: where a page placed "off" comes back from, and the
+// way to the layout for anyone who searches instead of opening Settings.
+paletteCommands.register({
+  id: "nav-settings",
+  buildingBlock: "core",
+  label: { key: "settings.navigation.command", fallback: "Customise navigation" },
+  icon: Compass,
+  order: 30,
+  keywords: ["navigation", "menu", "customise", "customize", "layout"],
+  run: ({ navigate }) => navigate(NAV_SETTINGS_HREF),
 });

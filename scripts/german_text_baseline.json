@@ -825,7 +825,6 @@
   "frontend-v2/src/components/layout/AppShell.tsx": 19,
   "frontend-v2/src/components/layout/ChatRowMenu.tsx": 2,
   "frontend-v2/src/components/layout/MobileNav.tsx": 5,
-  "frontend-v2/src/components/layout/Sidebar.tsx": 8,
   "frontend-v2/src/components/layout/__tests__/AppShell.keyboardInset.test.tsx": 11,
   "frontend-v2/src/components/layout/__tests__/AppShell.mobileChrome.test.tsx": 13,
   "frontend-v2/src/components/loops/__tests__/LoopCard.preview.test.tsx": 3,
