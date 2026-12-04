@@ -12,18 +12,6 @@ import { navPages } from "../navPages";
 const APP = join(__dirname, "..", "..", "app");
 
 describe("nav.page built-ins", () => {
-  it("lists today's fourteen pages (Settings stays chrome, frozen pages stay out)", () => {
-    expect(navPages.all().map((p) => p.href).sort()).toEqual(
-      [
-        "/agents", "/bench", "/files", "/home", "/inbox", "/insights", "/knowledge",
-        "/memory", "/repos", "/runtimes", "/schedule", "/sessions", "/skills", "/tasks",
-      ].sort(),
-    );
-    for (const p of navPages.all()) {
-      expect(["/settings", "/office", "/loops", "/more"]).not.toContain(p.href);
-    }
-  });
-
   it("the default main rows are Chat · Models · Knowledge, in that order", () => {
     expect(navPages.all().filter((p) => p.defaultPlacement === "main").map((p) => p.id)).toEqual([
       "chat",
@@ -57,8 +45,6 @@ describe("nav.page with the bench vertical switched off", () => {
     const { navPages: stripped } = await import("../navPages");
     expect(stripped.has("bench")).toBe(false);
     expect(stripped.all().some((p) => p.href === "/bench")).toBe(false);
-    const { NAV_ITEMS } = await import("@/lib/nav");
-    expect(NAV_ITEMS.some((i) => i.href === "/bench")).toBe(false);
     vi.doUnmock("@/lib/verticals");
     vi.resetModules();
   });

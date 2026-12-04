@@ -3,17 +3,23 @@
  * Sabotage probe: change the new-chat entry's `run` to another href → red.
  */
 import { describe, it, expect, vi } from "vitest";
-import { paletteCommands } from "../paletteCommands";
+import { NAV_SETTINGS_HREF, paletteCommands } from "../paletteCommands";
+import { sectionHref } from "@/components/settings/sections";
 import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/lib/chatLinks";
 
 describe("palette.command built-ins", () => {
-  it("are New chat and All chats, in that order", () => {
-    expect(paletteCommands.all().map((c) => c.id)).toEqual(["new-chat", "all-chats"]);
+  it("are New chat, All chats and Customise navigation, in that order", () => {
+    expect(paletteCommands.all().map((c) => c.id)).toEqual(["new-chat", "all-chats", "nav-settings"]);
+  });
+
+  it("Customise navigation opens Settings › Navigation (the same link as the settings list)", () => {
+    expect(NAV_SETTINGS_HREF).toBe(sectionHref("navigation"));
   });
 
   it.each([
     ["new-chat", NEW_CHAT_HREF],
     ["all-chats", ALL_CHATS_HREF],
+    ["nav-settings", NAV_SETTINGS_HREF],
   ])("%s navigates to %s", (id, href) => {
     const ctx = { navigate: vi.fn(), close: vi.fn() };
     paletteCommands.get(id)!.run(ctx);

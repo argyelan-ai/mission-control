@@ -304,7 +304,7 @@ Tools, not jewelry: restrained at rest, unambiguous when active.
 
 ### Navigation
 - **Sidebar (desktop):** P2-bg, entries ~13px, group marks via `.label-sys`; active = accent-subtle surface + light accent text/bar; inactive text-secondary, hover bg-hover. Wordmark in Clash Display.
-- **Mobile:** no bottom bar (operator decision 2026-12-04). The only menu is the drawer behind the sidebar icon at the top left (app bar and chat header): New chat · Search, Chat · Models · Knowledge · More (the same rows as the desktop column, `MainNavRows`) · Settings, below them the chats. What waits for you shows as a number on the chat row and as a dot on the drawer button. The page itself keeps the home bar clear (`main-content-pb-safe`, in the chat the composer). The app bar carries drawer button + wordmark/title + voice — on detail pages it becomes the context bar (K12).
+- **Mobile:** no bottom bar (operator decision 2026-12-04). The only menu is the drawer behind the sidebar icon at the top left (app bar and chat header): New chat · Search, Chat · Models · Knowledge · More (the same rows as the desktop column, `MainNavRows`) · Settings, below them the chats. The rows are the user's layout (Settings › Navigation, ADR-107: at most six, default Chat · Models · Knowledge; More is drawn only when something stands under it); a page has one name on every menu surface. What waits for you shows as a number on the chat row and as a dot on the drawer button. The page itself keeps the home bar clear (`main-content-pb-safe`, in the chat the composer). The app bar carries drawer button + wordmark/title + voice — on detail pages it becomes the context bar (K12).
 
 ## Do's and Don'ts
 

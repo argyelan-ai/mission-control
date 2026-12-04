@@ -45,6 +45,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const api = vi.hoisted(() => ({
+  /** The user's stored `nav.layout`; null = nothing stored (404). */
+  navLayout: null as unknown,
   clearToken: vi.fn(),
   boards: [
     { id: "b1", name: "Board One", color: null, icon: null },
@@ -66,6 +68,13 @@ vi.mock("@/lib/api", () => ({
     heads: { list: vi.fn(async () => ({ runs: [] })), pairs: vi.fn(async () => null) },
     vault: { list: vi.fn(async () => ({ count: 0, items: [] })) },
     skills: { list: vi.fn(async () => ({ skills: [], total: 0 })) },
+    settings: {
+      get: vi.fn(async () => {
+        if (api.navLayout === null) throw new Error("API 404: Setting not found");
+        return { key: "nav.layout", value: api.navLayout };
+      }),
+      set: vi.fn(async (key: string, value: unknown) => ({ key, value })),
+    },
   },
 }));
 vi.mock("@/components/layout/AppShell", () => ({
@@ -76,7 +85,6 @@ const store = vi.hoisted(() => ({
   activeBoardId: "b1",
   currentUser: { id: "u1", name: "Operator", email: "op@example.test", role: "admin" },
   setActiveBoardId: vi.fn(),
-  pinnedNav: undefined,
 }));
 vi.mock("@/lib/store", () => ({
   useAppStore: Object.assign((sel?: (s: typeof store) => unknown) => (sel ? sel(store) : store), {
@@ -155,6 +163,7 @@ beforeEach(() => {
   store.setActiveBoardId.mockClear();
   voice.toggleButton.mockClear();
   waiting.count = 0;
+  api.navLayout = null;
 });
 
 describe("phone navigation completeness (app bar + drawer + Knowledge + More)", () => {
@@ -201,6 +210,49 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
       offMain();
       offMore();
     }
+  });
+
+  // ADR-107 §5 (PR C2): a page the user switched off is in no menu (the
+  // search still finds it: CommandPalette.test.tsx). Sabotage probe: let
+  // MorePagesSection or MainNavRows ignore the stored layout → red.
+  it("a page placed 'off' is in no menu; the stored order is the drawer's order", async () => {
+    api.navLayout = { v: 1, main: ["chat", "agents", "models", "knowledge"], more: [], off: ["insights"] };
+    const found = await reachablePhoneRoutes();
+    expect(found.has("/insights")).toBe(false);
+    expect(found.has("/agents")).toBe(true);
+    cleanup();
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const drawer = screen.getByTestId("chat-drawer");
+    await waitFor(() =>
+      expect([...drawer.querySelectorAll("a[data-tab]")].map((a) => a.getAttribute("data-tab"))).toEqual([
+        "chat", "agents", "models", "knowledge", "more",
+      ]),
+    );
+  });
+
+  // D20: data and page cannot drift — the pages that say "I am linked on the
+  // Knowledge landing" are exactly the links that landing renders.
+  it("the nav.page entries with landing 'knowledge' are the Knowledge page's links", () => {
+    wrap(<KnowledgePage />);
+    const rendered = linksIn(screen.getByTestId("knowledge-links")).sort();
+    const declared = navPages.all().filter((p) => p.landing === "knowledge").map((p) => p.href).sort();
+    expect(declared).toEqual(rendered);
+  });
+
+  it("with nothing left for More, the drawer draws no More row", async () => {
+    const main = ["chat", "models", "knowledge", "inbox"];
+    api.navLayout = {
+      v: 1,
+      main,
+      more: ["memory", "skills"],
+      off: navPages.all().map((p) => p.id).filter((id) => !main.includes(id) && id !== "memory" && id !== "skills"),
+    };
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const drawer = screen.getByTestId("chat-drawer");
+    await waitFor(() => expect(drawer.querySelector('a[data-tab="inbox"]')).not.toBeNull());
+    expect(drawer.querySelector('a[data-tab="more"]')).toBeNull();
   });
 
   it("the phone chrome has no bottom dock", () => {

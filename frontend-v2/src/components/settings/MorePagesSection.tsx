@@ -2,14 +2,17 @@
 
 import { useTranslations } from "next-intl";
 import { LinkList } from "@/components/cockpit/LinkList";
-import { morePages, resolveLayout } from "@/lib/navLayout";
+import { morePages } from "@/lib/navLayout";
+import { useNavLayout } from "@/hooks/useNavLayout";
 import { useLabel } from "@/extensionPoints/useLabel";
 import type { NavPageEntry } from "@/extensionPoints/navPages";
 import { C } from "@/lib/colors";
 
 /**
- * The body of the More page (/more): every page that is not in the main
- * navigation, in two titled groups — "Used most" and "Others".
+ * The body of the More page (/more): the pages the user placed under More
+ * (Settings › Navigation; default: every page outside Chat · Models ·
+ * Knowledge), in two titled groups — "Used most" and "Others". A page reads
+ * with its menu name, the same on every menu surface (D18).
  *
  * Derived from the `nav.page` registry (`morePages`, ADR-107), never a
  * second list: a registered page shows up here, a switched-off vertical
@@ -20,8 +23,9 @@ import { C } from "@/lib/colors";
 export function MorePagesSection() {
   const t = useTranslations("cockpit.more_page");
   const label = useLabel();
-  const labelOf = (p: NavPageEntry) => label(p.label);
-  const { usedMost, others } = morePages(resolveLayout(undefined), labelOf);
+  const { layout } = useNavLayout();
+  const labelOf = (p: NavPageEntry) => label(p.menu?.label ?? p.label);
+  const { usedMost, others } = morePages(layout, labelOf);
   const toItems = (pages: NavPageEntry[]) => pages.map((p) => ({ href: p.href, icon: p.icon, title: labelOf(p) }));
   const groups = [
     { id: "used", title: t("usedMost"), items: usedMost },

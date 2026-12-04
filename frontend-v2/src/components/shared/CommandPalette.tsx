@@ -216,7 +216,15 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
   // ── Pages: the `nav.page` registry — last, only while typing ─────────────
   const pages = useMemo(() => {
     if (!typing) return [];
-    return rankByName(navPages.all(), query, (p) => [label(p.label), p.label.fallback, ...(p.keywords ?? [])]).slice(
+    // One name per page on every menu surface (D18): shown is the menu name
+    // ("Models", "Chat"); the page's own name (shown and English) and its
+    // keywords still find it ("runtimes", "sessions").
+    return rankByName(navPages.all(), query, (p) => [
+      ...(p.menu?.label ? [label(p.menu.label), p.menu.label.fallback] : []),
+      label(p.label),
+      p.label.fallback,
+      ...(p.keywords ?? []),
+    ]).slice(
       0,
       GROUP_MAX,
     );
@@ -340,7 +348,7 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
             {pages.map((p) => (
               <Command.Item key={p.href} value={`page:${p.href}`} onSelect={() => navigate(p.href)} className={itemClass}>
                 <p.icon size={16} aria-hidden style={{ color: C.textSecondary }} />
-                <span style={{ color: C.textPrimary }}>{label(p.label)}</span>
+                <span style={{ color: C.textPrimary }}>{label(p.menu?.label ?? p.label)}</span>
               </Command.Item>
             ))}
           </Command.Group>

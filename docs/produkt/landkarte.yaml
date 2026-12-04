@@ -324,7 +324,11 @@ features:
       # Caller: the "Voice calls" row in Settings → Language
       # (LanguageSection.tsx), which saves a {"language": "auto"|"de"|"en"} value
       # under key "voice_language" — read by voice session minting
-      # (services/voice_live.py) to override the UI locale. GET /settings
+      # (services/voice_live.py) to override the UI locale. Settings ›
+      # Navigation (NavigationSection.tsx, hooks/useNavLayout.ts, ADR-107)
+      # saves the user's menu layout under key "nav.layout"
+      # ({"v":1,"main":[ids],"more":[ids],"off":[ids]}); the shell reads it for
+      # the main rows, More and the Settings list. GET /settings
       # (list) still has no caller (internal).
       - "GET /api/v1/settings/{key}"
       - "PUT /api/v1/settings/{key}"
@@ -395,7 +399,9 @@ features:
     status: active
     source: "ADR-102 principle 1 (few menus: chat, models, knowledge); operator decision 2026-11-18; ADR-107 (extension points; navigation composed by the user)"
     # Its own page since 2026-11-22 (was Settings > More; /settings?section=more
-    # forwards here). Generated from lib/nav.ts (sheetPages), no API of its own.
+    # forwards here). Generated from the nav.page registry and the user's
+    # layout (lib/navLayout.ts morePages, user setting nav.layout under
+    # F-settings); no API of its own.
   - id: F-memory
     name: "Memory: the vault"
     ui: {route: [/memory, /memory/graph]}

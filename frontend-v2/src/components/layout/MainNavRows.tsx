@@ -6,7 +6,8 @@ import { useTranslations } from "next-intl";
 import { LayoutGrid } from "lucide-react";
 import { C } from "@/lib/colors";
 import { chatTabHref, MORE_HREF } from "@/lib/mobileNav";
-import { activeMainId, resolveLayout } from "@/lib/navLayout";
+import { activeMainId, moreIsEmpty } from "@/lib/navLayout";
+import { useNavLayout } from "@/hooks/useNavLayout";
 import { useLabel } from "@/extensionPoints/useLabel";
 import { badgeLabel } from "@/lib/inbox";
 import { useWaitingCount } from "@/hooks/useWaitingCount";
@@ -16,20 +17,24 @@ import { useRecentChats } from "@/hooks/useRecentChats";
  * MainNavRows — the one main navigation (default: Chat · Models · Knowledge)
  * plus More. The desktop column (ChatSidebar) and the phone drawer
  * (ChatDrawer) render these same rows; the rows are the `nav.page` entries
- * placed in main (lib/navLayout.ts, ADR-107) — no list of its own.
+ * placed in main by the user's layout (Settings › Navigation, `useNavLayout`;
+ * default Chat · Models · Knowledge, ADR-107) — no list of its own.
  * Since 04.12.2026 the phone has no bottom dock (operator decision); the
  * drawer is its only menu, so the waiting count rides the row whose entry
  * asks for it (`menu.badge: "waiting"`, the Chat row).
  *
  * A row with `menu.hrefFrom: "lastChat"` leads into the last chat; More
- * lists every other page.
+ * lists the pages placed under More. With nothing to list, the More row is
+ * not drawn (K3: nothing empty).
  * `phone`: 44 px finger targets (K11) instead of the desktop's 40 px rows.
  */
 export function MainNavRows({ phone = false, onNavigate }: { phone?: boolean; onNavigate?: () => void }) {
   const t = useTranslations("cockpit");
   const label = useLabel();
   const pathname = usePathname() ?? "/";
-  const { main } = resolveLayout(undefined);
+  const { layout } = useNavLayout();
+  const { main } = layout;
+  const showMore = !moreIsEmpty(layout);
   const active = activeMainId(pathname, main);
   const moreOn = pathname === MORE_HREF;
   // Inbox "For you" plus a red journey run — the same sum as the inbox tab.
@@ -75,18 +80,20 @@ export function MainNavRows({ phone = false, onNavigate }: { phone?: boolean; on
           </Link>
         );
       })}
-      <Link
-        href={MORE_HREF}
-        onClick={onNavigate}
-        data-tab="more"
-        aria-current={moreOn ? "page" : undefined}
-        className={row}
-        // Lit like a main row on /more; otherwise the quieter foot link.
-        style={lit(moreOn, C.textMuted)}
-      >
-        <LayoutGrid size={iconSize} strokeWidth={moreOn ? 2 : 1.75} aria-hidden />
-        {t("more")}
-      </Link>
+      {showMore && (
+        <Link
+          href={MORE_HREF}
+          onClick={onNavigate}
+          data-tab="more"
+          aria-current={moreOn ? "page" : undefined}
+          className={row}
+          // Lit like a main row on /more; otherwise the quieter foot link.
+          style={lit(moreOn, C.textMuted)}
+        >
+          <LayoutGrid size={iconSize} strokeWidth={moreOn ? 2 : 1.75} aria-hidden />
+          {t("more")}
+        </Link>
+      )}
     </>
   );
 }
