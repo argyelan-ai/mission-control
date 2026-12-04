@@ -2216,25 +2216,23 @@ class ChatTailerManager:
     instead of appending a second one.
     """
 
-    # 0,3 s statt 1,0 s: Der Tailer stat()et nur die Dateigroesse und liest
-    # ausschliesslich, wenn sie gewachsen ist — der Takt kostet also fast
-    # nichts, spart aber bis zu einer vollen Sekunde pro Antwort. Gemessen
-    # 01.09.2026: die CLI schreibt einen fertigen Assistenten-Block auf einen
-    # Schlag; bis zu diesem Zeitpunkt sieht die Oberflaeche gar nichts, danach
-    # entschied allein dieser Takt, wie lange sie weiter nichts sieht.
+    # The tick only stat()s the transcript and reads when it grew, so it
+    # costs almost nothing (measured 01.09.2026: the CLI writes a finished
+    # assistant block in one go; after that, this tick alone decided how long
+    # the screen still showed nothing).
     #
-    # 0,1 s (04.12.2026): die ACP-Vorschau kommt jetzt alle ~0,1 s (omp-bridge
-    # ``PREVIEW_INTERVAL_S``) — ein 0,3-s-Takt haette jede zweite und dritte
-    # Momentaufnahme gebuendelt und die Woerter wieder in Schueben gezeigt.
-    # Der Takt selbst bleibt billig: ein ``stat`` des Transkripts und ein
-    # Glob ueber den kleinen ``previews/``-Ordner (live gemessen 0,13 ms).
-    # Teuer ist nur die Sitzungssuche (``find_active_session``, live 11 ms
-    # bei einem omp-Agenten) — sie laeuft darum auf ihrem EIGENEN Takt
-    # (``ROLLOVER_SCAN_INTERVAL_SECONDS``), wie bisher alle 0,3 s.
+    # 0.1 s (04.12.2026, was 0.3 s): the ACP preview now arrives about every
+    # 0.1 s (omp-bridge ``PREVIEW_INTERVAL_S``); a 0.3 s tick would bundle two
+    # or three snapshots and show the words in bursts again. The tick stays
+    # cheap: one ``stat`` of the transcript and a glob over the small
+    # ``previews/`` folder (measured live: 0.13 ms). Only the session search
+    # (``find_active_session``, measured live: 11 ms for an omp agent) is
+    # expensive, so it keeps its OWN pace (``ROLLOVER_SCAN_INTERVAL_SECONDS``),
+    # every 0.3 s as before.
     POLL_INTERVAL = 0.1
 
-    # Wie oft der Tailer nach einer neueren Sitzung sucht (Rollover). Eigener
-    # Takt, damit der schnellere Poll-Takt die teure Suche nicht verdreifacht.
+    # How often the tailer looks for a newer session (rollover). Its own
+    # pace, so the faster tick does not triple the expensive search.
     ROLLOVER_SCAN_INTERVAL_SECONDS = 0.3
 
     # Pane-Sonde: rund alle 2 Sekunden, gemessen in SEKUNDEN statt in
@@ -2411,8 +2409,8 @@ class ChatTailerManager:
         # per poll tick forever.
         rejected_rollover_path: Path | None = None
 
-        last_probe_at = 0.0  # 0.0 = noch nie -> die erste Sonde laeuft sofort
-        last_scan_at = 0.0  # dito: die erste Sitzungssuche laeuft sofort
+        last_probe_at = 0.0  # 0.0 = never -> the first probe runs at once
+        last_scan_at = 0.0  # same: the first session search runs at once
 
         # ── Frische Sitzung ohne Datei (omp ``/new``) ────────────────────
         # omp legt bei ``/new`` keine Datei an; nur das Terminal zeigt den
@@ -2425,12 +2423,12 @@ class ChatTailerManager:
         marker_count: int | None = None
         stale_path: Path | None = None
 
-        # ── Vorschau-Kanal (ACP, Folge-PR zu #471) ───────────────────────
-        # Der omp-bridge ACP-Treiber schreibt seine fluechtigen Vorschau-
-        # Snapshots in eine Schwesterdatei der Session (``previews/``), nicht
-        # in die Transkript-JSONL. Der Adapter löst die Datei aus dem Pfad
-        # der aktiven Session auf; ``None`` = dieser Harness hat keinen
-        # eigenen Kanal (Claude Code), dann bleibt alles beim Pane-Strom.
+        # ── Preview channel (ACP, follow-up to #471) ─────────────────────
+        # The omp-bridge ACP driver writes its volatile preview snapshots to
+        # a sibling file of the session (``previews/``), not into the
+        # transcript JSONL. ``PreviewChannelTail`` resolves that file from
+        # the active session's path; a harness without a channel of its own
+        # (``preview_channel is None``) keeps the pane stream only.
         preview_tail = PreviewChannelTail(adapter)
 
         # ── Live-Vorschau aus dem Terminal-Strom ─────────────────────────
@@ -2461,13 +2459,11 @@ class ChatTailerManager:
                 await asyncio.sleep(self.POLL_INTERVAL)
                 tick += 1
 
-                # Vorschau-Kanal (ACP): jede neue Zeile der Preview-Datei ist
-                # ein eigenes volatiles Ereignis — dedup-frei (uuid None), die
-                # Datei selbst ist die Quelle der Reihenfolge. Die Aufloesung
-                # (Verzeichnis-Glob) laeuft JEDEN Takt — nicht nur bei
-                # Rollover/Start —, weil der ACP-Sink pro Turn eine neue
-                # Datei anlegt (PreviewEventSink); nur Adapter ohne eigenen
-                # Kanal (``preview_channel is None``) ueberspringen sie ganz.
+                # Preview channel (ACP): every new line of the preview file
+                # is a volatile event of its own — no dedup (uuid None), the
+                # file itself is the order. The file is resolved again EVERY
+                # tick (a directory glob), not only on rollover/start, because
+                # the bridge may start a new preview file.
                 for p_ev in await preview_tail.poll(current_path):
                     await sse.broadcast(channel, "chat_event", p_ev)
 
@@ -2566,9 +2562,9 @@ class ChatTailerManager:
                             rejected_rollover_path = None
                             current_path = active[0]
                             stale_path = None
-                            # Vorschau-Kanal neu aufloesen (neue Session ->
-                            # neue Preview-Datei); der naechste Takt steigt an
-                            # ihrem Ende ein.
+                            # Resolve the preview channel again (new session
+                            # -> new preview file); the next tick starts at
+                            # its end.
                             preview_tail.reset()
                             offset = 0
                             buffer = b""

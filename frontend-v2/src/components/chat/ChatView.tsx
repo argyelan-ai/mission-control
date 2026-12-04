@@ -574,13 +574,13 @@ export function ChatView({
         ? (terminalDeepLink ? "terminal" : "chat")
         : centerView;
 
-  /* useMemo mit Grund: ein preview-Tick (alle ~0.1 s ein replace-me-Event)
-     erzeugt ein neues `stream`-Objekt, veraendert aber `events` nicht. Ohne
-     Memo liefen filter + buildTimelineItems über den ganzen Verlauf bei JEDEM
-     Tick — bei einem grossen Transkript blockte das den Main-Thread so lange,
-     dass die Ansicht sprang (Mark: "der chat bewegt sich die ganze zeit").
-     `visibleEvents`-Identitaet kommt aus dem Reducer (bei preview unveraendert),
-     deshalb ist hier events die Abhaengigkeit, nicht das stream-Objekt. */
+  /* useMemo on purpose: a preview tick (a replace-me event about every 0.1 s)
+     makes a new `stream` object but leaves `events` unchanged. Without the
+     memo, filter + buildTimelineItems ran over the whole history on EVERY
+     tick — with a large transcript that blocked the main thread long enough
+     for the view to jump ("the chat keeps moving"). `visibleEvents` identity
+     comes from the reducer (unchanged on a preview), so `events` is the
+     dependency here, not the stream object. */
   const visibleEvents = useMemo(
     () => filterByDetailLevel(stream.events, detailLevel),
     [stream.events, detailLevel],
