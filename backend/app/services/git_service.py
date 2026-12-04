@@ -127,10 +127,10 @@ class GitService:
                 "--description", description or "",
                 "--clone=false",
             )
-            logger.info("GitHub-Repo erstellt: %s", full_name)
+            logger.info("GitHub repo created: %s", full_name)
         except RuntimeError as e:
             if "already exists" in str(e).lower():
-                logger.info("GitHub-Repo existiert bereits: %s", full_name)
+                logger.info("GitHub repo already exists: %s", full_name)
             else:
                 raise
         return f"https://github.com/{full_name}.git"
@@ -169,7 +169,7 @@ class GitService:
                 "git", "commit", "-m", "Initial commit", cwd=tmpdir,
             )
             await self._run_cmd("git", "push", "-u", "origin", "main", cwd=tmpdir)
-        logger.info("Initial-Commit gepusht: %s", full_name)
+        logger.info("Initial commit pushed: %s", full_name)
 
     # ── Workspace Setup ──────────────────────────────────────────────
 
@@ -200,7 +200,7 @@ class GitService:
         """Create and check out task branch. Returns: branch name."""
         branch = f"task/{task_slug}"
         await self._run_cmd("git", "checkout", "-b", branch, cwd=project_dir)
-        logger.info("Branch erstellt: %s in %s", branch, project_dir)
+        logger.info("Branch created: %s in %s", branch, project_dir)
         return branch
 
     async def setup_git_identity(
@@ -268,7 +268,7 @@ class GitService:
         target = next((c for c in candidates if os.path.isdir(c)), None)
         if target is None:
             logger.warning(
-                "Worktree-Gitdir-Ziel nicht auffindbar, Zeiger unangetastet: "
+                "Worktree gitdir target not found, pointer left untouched: "
                 "%s (gitdir: %s)", gitfile, raw,
             )
             return False
@@ -278,7 +278,7 @@ class GitService:
             return False
         with open(gitfile, "w", encoding="utf-8") as f:
             f.write(new_content)
-        logger.info("Worktree-Zeiger relativ geschrieben: %s -> %s", gitfile, new_content.strip())
+        logger.info("Worktree pointer written as relative: %s -> %s", gitfile, new_content.strip())
         return True
 
 
@@ -418,7 +418,7 @@ _Keine Revisionen._
                 await self._run_cmd("git", "checkout", branch, cwd=project_dir)
             else:
                 raise
-        logger.info("Phase-Branch erstellt: %s in %s", branch, project_dir)
+        logger.info("Phase branch created: %s in %s", branch, project_dir)
         return branch
 
     async def commit_deliverable(
@@ -497,8 +497,8 @@ _Keine Revisionen._
         worktree_path = os.path.join(worktrees_dir, task_slug)
 
         if os.path.isdir(worktree_path):
-            logger.info("Worktree existiert bereits: %s", worktree_path)
-            # Selbstheilung: Zeiger relativ schreiben statt zu scheitern
+            logger.info("Worktree already exists: %s", worktree_path)
+            # Self-healing: write the pointer as relative instead of failing
             self._relativize_worktree_gitdir(worktree_path, project_dir)
             return worktree_path
 
@@ -537,7 +537,7 @@ _Keine Revisionen._
                 raise
 
         self._relativize_worktree_gitdir(worktree_path, project_dir)
-        logger.info("Worktree erstellt: %s → branch %s", worktree_path, branch)
+        logger.info("Worktree created: %s → branch %s", worktree_path, branch)
         return worktree_path
 
     async def cleanup_worktree(
@@ -563,7 +563,7 @@ _Keine Revisionen._
                 )
             except RuntimeError:
                 pass  # Not critical — files remain, Git cleans up later
-            logger.info("Worktree aus Index entfernt (Dateien bleiben): %s", worktree_path)
+            logger.info("Worktree removed from index (files stay): %s", worktree_path)
         else:
             # Full cleanup: remove worktree + files
             try:
@@ -573,7 +573,7 @@ _Keine Revisionen._
                 )
                 logger.info("Worktree vollstaendig bereinigt: %s", worktree_path)
             except RuntimeError as e:
-                logger.warning("Worktree-Cleanup fehlgeschlagen: %s — %s", worktree_path, e)
+                logger.warning("Worktree cleanup failed: %s — %s", worktree_path, e)
 
         # Git worktree prune (clean up orphaned entries)
         try:
@@ -699,7 +699,7 @@ _Keine Revisionen._
             "--base", base,
             cwd=project_dir,
         )
-        logger.info("PR erstellt: %s", url)
+        logger.info("PR created: %s", url)
         return url
 
     async def create_phase_pr(
@@ -722,7 +722,7 @@ _Keine Revisionen._
             body=pr_body,
             base="main",
         )
-        logger.info("Phase-PR erstellt: %s (%s)", branch, url)
+        logger.info("Phase PR created: %s (%s)", branch, url)
         return url
 
     async def create_git_tag(self, project_dir: str, tag_name: str) -> None:
@@ -731,7 +731,7 @@ _Keine Revisionen._
             "git", "tag", "-a", tag_name, "-m", tag_name, cwd=project_dir,
         )
         await self._run_cmd("git", "push", "origin", tag_name, cwd=project_dir)
-        logger.info("Git-Tag erstellt und gepusht: %s", tag_name)
+        logger.info("Git tag created and pushed: %s", tag_name)
 
     async def get_resume_briefing(self, project_dir: str) -> str:
         """Return the last 20 commits as a Markdown summary.

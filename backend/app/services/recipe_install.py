@@ -190,42 +190,42 @@ class _Run:
         """
         await self._check_disk_on(self.host, prefix="")
         if self.worker is not None:
-            await self._check_disk_on(self.worker, prefix="Zweite Box: ")
+            await self._check_disk_on(self.worker, prefix="Second box: ")
 
     async def _check_disk_on(self, host: ResolvedHost, *, prefix: str) -> None:
         try:
             stdout, _, exit_code = await self.run_ssh("df -Pk $HOME", timeout=30, host=host)
         except Exception as exc:  # noqa: BLE001 — a failed check is not a failed install
-            await self.log(f"{prefix}Speicherplatz konnte nicht geprüft werden: {exc}", level="warn")
+            await self.log(f"{prefix}Disk space could not be checked: {exc}", level="warn")
             return
         free_gb = _parse_free_gb(stdout) if exit_code == 0 else None
         if free_gb is None:
-            await self.log(f"{prefix}Speicherplatz konnte nicht ermittelt werden (df unlesbar).", level="warn")
+            await self.log(f"{prefix}Disk space could not be determined (df unreadable).", level="warn")
             return
         if self.est_weights_gb is None:
-            await self.log(f"{prefix}Freier Speicher: {free_gb} GB.")
+            await self.log(f"{prefix}Free space: {free_gb} GB.")
             return
         # 10 % head room: the build tree, a partial download and the package
         # cache all live next to the weights.
         needed = round(self.est_weights_gb * 1.1, 1)
         if free_gb < needed:
             await self.log(
-                f"{prefix}WARNUNG: nur {free_gb} GB frei, geschätzt gebraucht werden ~{needed} GB "
-                f"({self.est_weights_gb} GB Gewichte + 10 % Reserve). Die Installation "
-                f"läuft trotzdem los — sie wird abbrechen, wenn der Platz wirklich fehlt.",
+                f"{prefix}WARNING: only {free_gb} GB free, an estimated ~{needed} GB is needed "
+                f"({self.est_weights_gb} GB weights + 10 % reserve). The installation "
+                f"starts anyway - it will abort if the space really runs out.",
                 level="warn",
             )
         else:
-            await self.log(f"{prefix}Speicherplatz ok: {free_gb} GB frei, ~{needed} GB gebraucht.")
+            await self.log(f"{prefix}Disk space ok: {free_gb} GB free, ~{needed} GB needed.")
 
     async def launch(self) -> str | None:
         """Start the install detached. Returns the remote PID, or None."""
         detach = install_detach_command(self.command, self.log_path)
         stdout, stderr, exit_code = await self.run_ssh(detach)
         if exit_code != 0:
-            raise RuntimeError(stderr.strip() or f"Start der Installation schlug fehl (exit {exit_code})")
+            raise RuntimeError(stderr.strip() or f"Starting the installation failed (exit {exit_code})")
         pid = stdout.strip().splitlines()[-1] if stdout.strip() else None
-        await self.log(f"Installation läuft auf der Box (PID {pid or '?'}), Log: {self.log_path}")
+        await self.log(f"Installation is running on the box (PID {pid or '?'}), log: {self.log_path}")
         return pid
 
     async def follow(self, pid: str | None) -> None:
@@ -239,7 +239,7 @@ class _Run:
                     f"tail -c +{offset + 1} {self.log_path} 2>/dev/null"
                 )
             except Exception as exc:  # noqa: BLE001 — a dropped poll is not a failed install
-                await self.log(f"Log konnte nicht gelesen werden ({exc}) — nächster Versuch.", level="warn")
+                await self.log(f"Log could not be read ({exc}) - trying again.", level="warn")
                 continue
             if exit_code == 0 and stdout:
                 offset += len(stdout.encode("utf-8", errors="replace"))
@@ -254,15 +254,15 @@ class _Run:
 
             if asyncio.get_running_loop().time() >= deadline:
                 await self.log(
-                    f"MC beobachtet diese Installation seit {_max_seconds // 3600} h und hört "
-                    f"hier auf. Der Prozess auf der Box läuft weiter — Fortschritt: "
+                    f"MC has been watching this installation for {_max_seconds // 3600} h and stops "
+                    f"here. The process on the box keeps running - progress: "
                     f"tail -f {self.log_path}",
                     level="warn",
                 )
                 await self.set_status(
                     STATUS_FAILED,
                     phase="timeout",
-                    message="Zeitlimit der Beobachtung erreicht — Installation läuft evtl. weiter.",
+                    message="Observation time limit reached - the installation may still be running.",
                 )
                 return
 
@@ -276,24 +276,24 @@ class _Run:
                     continue
                 if alive != 0:
                     await self.log(
-                        "Der Installationsprozess ist weg, ohne ein Ergebnis zu hinterlassen "
-                        "(abgebrochen oder Box neu gestartet).",
+                        "The installation process is gone without leaving a result "
+                        "(aborted or box restarted).",
                         level="error",
                     )
                     await self.set_status(
-                        STATUS_FAILED, phase="lost", message="Prozess ohne Ergebnis beendet."
+                        STATUS_FAILED, phase="lost", message="Process ended without a result."
                     )
                     return
 
     async def _finish(self, exit_code: int) -> None:
         if exit_code == 0:
-            message = f"{self.display_name} installiert."
+            message = f"{self.display_name} installed."
             await self.log(message)
             await self.set_status(STATUS_DONE, phase="done", message=message)
             return
         message = (
-            f"Installation fehlgeschlagen (exit {exit_code}). "
-            f"Vollständiges Log auf der Box: {self.log_path}"
+            f"Installation failed (exit {exit_code}). "
+            f"Full log on the box: {self.log_path}"
         )
         await self.log(message, level="error")
         await self.set_status(STATUS_FAILED, phase="failed", message=message)
@@ -318,10 +318,10 @@ async def run_install(
     try:
         await run.set_status(STATUS_RUNNING, phase="preflight")
         await run.log(
-            f"Installation von {run.display_name} gestartet. Der Befehl ist idempotent — "
-            f"ein zweiter Lauf holt nur Fehlendes nach."
+            f"Installation of {run.display_name} started. The command is idempotent - "
+            f"a second run only catches up on what is missing."
         )
-        await run.log(f"Befehl: {command}")
+        await run.log(f"Command: {command}")
         await run.check_disk()
 
         await run.set_status(STATUS_RUNNING, phase="install")

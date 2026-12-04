@@ -333,7 +333,7 @@ def test_guard_stays_silent_when_repo_or_project_is_bound():
         enforce_repo_binding(
             title="x", description=ref, repo_bound=False, waiver_reason=None
         )
-    assert "422" in str(exc.value) or "Fundstellen" in str(exc.value)
+    assert "422" in str(exc.value) or "file locations" in str(exc.value)
 
     # Bedingung 1 erfuellt (gebunden) -> laeuft durch.
     enforce_repo_binding(title="x", description=ref, repo_bound=True, waiver_reason=None)

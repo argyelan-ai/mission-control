@@ -506,8 +506,8 @@ async def test_auto_draft_includes_reflection_and_escapes_html():
     # Header structure
     assert text.startswith("🔍 <b>Researcher &lt;weird&gt;</b>")
     assert "❌" in text
-    assert "<b>Reflexion des Agenten</b>" in text
-    assert "<b>Letzte Kommentare</b>" in text
+    assert "<b>Agent reflection</b>" in text
+    assert "<b>Recent comments</b>" in text
     assert "abc12345" in text  # Short ID
 
 
@@ -827,5 +827,5 @@ async def test_auto_draft_handles_missing_reflection_and_comments():
     assert "Task ❌" in text
     assert "abc12345" in text
     # Reflection/comments sections are missing
-    assert "<b>Reflexion des Agenten</b>" not in text
-    assert "<b>Letzte Kommentare</b>" not in text
+    assert "<b>Agent reflection</b>" not in text
+    assert "<b>Recent comments</b>" not in text

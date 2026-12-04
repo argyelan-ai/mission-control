@@ -83,7 +83,7 @@ _FALLBACK_HEALTHCHECK_PATH = "/v1/models"
 def load_registry() -> list[dict]:
     """Loads the runtime definitions from the JSON file."""
     if not _REGISTRY_PATH.exists():
-        logger.warning("runtimes.json nicht gefunden: %s", _REGISTRY_PATH)
+        logger.warning("runtimes.json not found: %s", _REGISTRY_PATH)
         return []
     with open(_REGISTRY_PATH, "r") as f:
         return json.load(f)
@@ -281,7 +281,7 @@ async def list_vllm_containers(host: ResolvedHost | None = None) -> list[dict]:
     try:
         stdout, _, exit_code = await _ssh_run(cmd, host=host)
     except Exception as e:
-        logger.warning("SSH fehlgeschlagen für list_vllm_containers: %s", e)
+        logger.warning("SSH failed for list_vllm_containers: %s", e)
         return []
     if exit_code != 0:
         return []
@@ -304,7 +304,7 @@ async def list_vllm_containers(host: ResolvedHost | None = None) -> list[dict]:
                 is_vllm, endpoint = await _container_runs_vllm_server(name, host=host)
             except Exception as exc:  # noqa: BLE001 — best-effort discovery:
                 # an unreadable container is simply not listed this round.
-                logger.warning("docker top %s fehlgeschlagen: %s", name, exc)
+                logger.warning("docker top %s failed: %s", name, exc)
                 is_vllm, endpoint = False, ""
             if not is_vllm:
                 logger.info(
@@ -378,7 +378,7 @@ async def _resolve_ssh_client_keys(target: ResolvedHost) -> list:
                 return [asyncssh.import_private_key(pem)]
             except asyncssh.KeyImportError as e:
                 logger.warning(
-                    "Host '%s': Vault-Key (Credential %s) unlesbar (%s) — falle auf ssh_key_path zurück.",
+                    "Host '%s': vault key (credential %s) unreadable (%s) — falling back to ssh_key_path.",
                     target.slug or target.ssh_host, target.ssh_credential_id, e,
                 )
     return [target.ssh_key_path or settings.dgx_ssh_key_path]
@@ -415,9 +415,9 @@ async def _ssh_run(
     target = host or settings_fallback_host()
     if target is None or not target.ssh_host:
         raise RuntimeError(
-            "Runtime hat keinen Host — kein Host in der Registry gebunden, kein "
-            "Legacy-host-Feld und settings.dgx_ssh_host ist leer. Host unter "
-            "/hosts anlegen und die Runtime binden."
+            "Runtime has no host — no host bound in the registry, no "
+            "legacy host field, and settings.dgx_ssh_host is empty. Create a host under "
+            "/hosts and bind the runtime."
         )
     # Host key: trust on first use, pinned on the host row (services/
     # ssh_host_keys.py). A target without host_id (settings fallback, legacy
@@ -594,7 +594,7 @@ def detached_launch(launch_command: str, log_path: str) -> str:
     as a subshell that keeps the SSH session's stdout open until the launch
     command ends — fine for templates that background themselves, but a recipe
     whose ``start.sh`` runs in the foreground (TensorFold, live 01.10.2026)
-    held the SSH call until it timed out and MC reported an empty "SSH-Fehler".
+    held the SSH call until it timed out and MC reported an empty "SSH error".
     """
     return (
         "mkdir -p ~/.cache/mc && "
@@ -701,7 +701,7 @@ def _eviction_discovery_script(slug: str | None, container_name: str | None = No
         else "true"
     )
     project_fmt = '{{.ID}}|{{.Label "' + _COMPOSE_PROJECT_LABEL + '"}}'
-    # Task #29 (2× live gebissen): a recipe container without the
+    # Task #29 (bitten twice live): a recipe container without the
     # ``mc.runtime.slug`` label patch is invisible to the label matcher, but
     # the runtime ROW knows its exact name — list id|name pairs and match the
     # exact name client-side (`docker ps --filter name=` is substring-ish and
@@ -806,7 +806,7 @@ async def _emit_ownership_blocked_event(slug: str | None, blocked: list[dict]) -
             await emit_event(
                 session,
                 "runtime.eviction_ownership_blocked",
-                f"{slug}: {len(blocked)} Container nicht gestoppt (Besitz nicht bewiesen) — "
+                f"{slug}: {len(blocked)} containers not stopped (ownership not proven) — "
                 + "; ".join(f"{b['container_id'][:12]} ({b['reason']})" for b in blocked),
                 severity="warning",
                 detail={"slug": slug, "blocked": blocked},
@@ -815,8 +815,8 @@ async def _emit_ownership_blocked_event(slug: str | None, blocked: list[dict]) -
         logger.debug("ownership-blocked event emit failed for %s: %s", slug, exc)
 
 
-#: Frist für ``docker stop`` bei der Verdrängung (Sekunden). Zweibox-Engines
-#: brauchen zum Beenden bis zu einer Minute — 04.09.2026 live gemessen.
+#: Grace period for ``docker stop`` during eviction (seconds). Two-box engines
+#: need up to a minute to shut down — measured live 04.09.2026.
 _EVICT_STOP_GRACE = 120
 
 
@@ -876,12 +876,12 @@ async def evict_spark_runtime_containers(
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("evict: discovery raised for %s: %s", slug, exc)
-        return {"ok": False, "message": f"Eviction-Discovery fehlgeschlagen: {exc}", "stopped": []}
+        return {"ok": False, "message": f"Eviction discovery failed: {exc}", "stopped": []}
     if discovery_ec != 0:
         logger.warning("evict: discovery exited %s for %s: %s", discovery_ec, slug, discovery_err)
         return {
             "ok": False,
-            "message": f"Eviction-Discovery fehlgeschlagen (exit {discovery_ec}): {discovery_err}",
+            "message": f"Eviction discovery failed (exit {discovery_ec}): {discovery_err}",
             "stopped": [],
         }
 
@@ -895,8 +895,8 @@ async def evict_spark_runtime_containers(
 
     if not found["all"]:
         message = (
-            f"Spark freigegeben (nichts lief; {found['total']} Container insgesamt auf der Box, "
-            f"keiner passte zu Label/Solo-Sweep/Manual-Sweep/Compose-Projekt)."
+            f"Spark freed (nothing was running; {found['total']} containers in total on the box, "
+            f"none matched label/solo-sweep/manual-sweep/compose-project)."
         )
         logger.info("evict: nothing found for %s (%s)", slug, message)
         return {"ok": True, "message": message, "stopped": [], "blocked": []}
@@ -917,19 +917,19 @@ async def evict_spark_runtime_containers(
         # `xargs -r`-equivalent via an explicit id list: empty is impossible
         # here (safe_to_stop is non-empty in this branch), but the ids are
         # still individually quoted — same injection posture as before.
-        # Grosse Engines (Zweibox-Verbund, NCCL, --privileged) brauchen zum
-        # sauberen Beenden deutlich länger als Dockers 10-s-Standard. Live
-        # 04.09.2026: GLM-Head brauchte ~60 s; die 30-s-SSH-Frist lief ab, MC
-        # meldete „Eviction-Stop fehlgeschlagen: " (leere Nachricht = Timeout),
-        # der Container starb trotzdem — halb verdrängt, Worker blieb als Waise.
-        # Darum: docker stop mit eigener Frist, und ein Zeitüberlauf ist KEIN
-        # Scheitern — entscheidend ist die Kontrolle unten, ob die Container
-        # wirklich weg sind.
+        # Big engines (two-box cluster, NCCL, --privileged) need much longer than
+        # Docker's 10 s default to shut down cleanly. Live
+        # 04.09.2026: GLM head needed ~60 s; the 30 s SSH deadline expired, MC
+        # reported "Eviction stop failed: " (empty message = timeout),
+        # the container died anyway — half evicted, worker stayed behind as an orphan.
+        # Hence: docker stop with its own deadline, and a timeout is NOT a
+        # failure — what matters is the check below whether the containers
+        # are really gone.
         stop_grace = int(max(timeout, _EVICT_STOP_GRACE))
         stop_cmd = f"docker stop -t {stop_grace} " + " ".join(shlex_quote(c) for c in safe_to_stop)
         try:
             stopped_out, stop_err, _ = await _ssh_run(stop_cmd, host=host, timeout=stop_grace + 30)
-        except Exception as exc:  # noqa: BLE001 — verifizieren statt aufgeben
+        except Exception as exc:  # noqa: BLE001 — verify instead of giving up
             logger.warning(
                 "evict: stop command raised for %s: %r — checking whether the containers are gone anyway",
                 slug, exc,
@@ -943,9 +943,9 @@ async def evict_spark_runtime_containers(
         return {
             "ok": False,
             "message": (
-                f"{len(blocked)} Container gefunden, aber keiner konnte als eigener bewiesen "
-                f"werden (Nonce fehlt/stimmt nicht) — Stop verweigert, Box gilt als NICHT frei. "
-                f"Details im Event-Feed (runtime.eviction_ownership_blocked)."
+                f"{len(blocked)} containers found, but none could be proven to be our own "
+                f"(nonce missing/mismatch) — stop refused, box is NOT considered free. "
+                f"Details in the event feed (runtime.eviction_ownership_blocked)."
             ),
             "stopped": [],
             "blocked": blocked,
@@ -971,9 +971,9 @@ async def evict_spark_runtime_containers(
                 return {
                     "ok": False,
                     "message": (
-                        f"Gestoppt: {stopped or 'nichts lief'}. Aber {len(blocked)} Container "
-                        f"konnten nicht als eigener bewiesen werden und laufen weiter — Box gilt "
-                        f"als NICHT frei. Details im Event-Feed."
+                        f"Stopped: {stopped or 'nothing was running'}. But {len(blocked)} containers "
+                        f"could not be proven to be our own and keep running — box is "
+                        f"NOT considered free. Details in the event feed."
                     ),
                     "stopped": stopped,
                     "blocked": blocked,
@@ -981,7 +981,7 @@ async def evict_spark_runtime_containers(
             logger.info("evict: Spark free for %s (stopped=%s)", slug, stopped)
             return {
                 "ok": True,
-                "message": f"Spark freigegeben (gestoppt: {stopped or 'nichts lief'}).",
+                "message": f"Spark freed (stopped: {stopped or 'nothing was running'}).",
                 "stopped": stopped,
                 "blocked": [],
             }
@@ -997,15 +997,15 @@ async def evict_spark_runtime_containers(
     return {
         "ok": False,
         "message": (
-            f"Container laufen noch nach {timeout:.0f}s (still running): "
-            f"{remaining}. GPU/RAM evtl. nicht frei — Start abgebrochen."
+            f"Containers still running after {timeout:.0f}s (still running): "
+            f"{remaining}. GPU/RAM possibly not free — start aborted."
         ),
         "stopped": stopped,
         "blocked": blocked,
     }
 
 
-#: Wie lange ein Zweibox-Verbund Zeit hat, bis sein Head-Container erscheint.
+#: How long a two-box cluster has until its head container appears.
 _MULTI_BOX_APPEAR_TIMEOUT = 120.0
 
 
@@ -1069,9 +1069,9 @@ async def verify_spark_vllm_process_started(
     already does for discovery, but polls briefly (not the full 2-5 min model
     warmup) right after launch so a dead-on-arrival process is caught early.
 
-    Returns a tri-state instead of a bool (Paket 2, live-belegt 15.08.26 —
-    beide Launches meldeten "kein vllm-Prozess", während die Box unter Last
-    stand und SSH nur stockte):
+    Returns a tri-state instead of a bool (package 2, proven live 15.08.26 —
+    both launches reported "no vllm process" while the box was under load
+    and SSH merely stalled):
 
     - ``"serving"`` — the process was seen,
     - ``"absent"``  — at least one CLEAN read happened (SSH answered, docker
@@ -1086,7 +1086,7 @@ async def verify_spark_vllm_process_started(
     safe = _sanitize_slug(slug)
     query = f"docker ps -q --filter label=mc.runtime.slug={shlex_quote(safe)}"
     if container_name:
-        # Rezept-Container ohne MC-Label: der Anker-Name zählt (04.09.2026).
+        # Recipe container without MC label: the anchor name counts (04.09.2026).
         query += f"; docker ps -q --filter name={shlex_quote('^/' + container_name + '$')}"
     deadline = asyncio.get_running_loop().time() + timeout
     saw_clean_read = False
@@ -1219,7 +1219,7 @@ async def stop_llamacpp_containers_by_label(
     """
     safe = _sanitize_slug(slug) if slug else None
     if not safe:
-        return {"ok": False, "message": "Kein Slug/Label — Container nicht auffindbar.", "stopped": []}
+        return {"ok": False, "message": "No slug/label — container cannot be found.", "stopped": []}
     stop_cmd = (
         f"docker ps -q --filter label=mc.runtime.slug={shlex_quote(safe)} "
         f"| xargs -r docker stop"
@@ -1228,16 +1228,16 @@ async def stop_llamacpp_containers_by_label(
         out, err, ec = await _ssh_run(stop_cmd, host=host, timeout=120)
     except Exception as exc:  # noqa: BLE001
         logger.warning("llamacpp stop raised for %s: %s", slug, exc)
-        return {"ok": False, "message": f"Stop fehlgeschlagen: {exc}", "stopped": []}
+        return {"ok": False, "message": f"Stop failed: {exc}", "stopped": []}
     if ec != 0:
-        return {"ok": False, "message": err or f"docker stop schlug fehl (exit {ec})", "stopped": []}
+        return {"ok": False, "message": err or f"docker stop failed (exit {ec})", "stopped": []}
     stopped = [x for x in out.splitlines() if x.strip()]
     return {
         "ok": True,
         "message": (
-            f"Container mit Label mc.runtime.slug={safe} gestoppt: {stopped}"
+            f"Container with label mc.runtime.slug={safe} stopped: {stopped}"
             if stopped
-            else f"Kein laufender Container mit Label mc.runtime.slug={safe} — gilt als gestoppt."
+            else f"No running container with label mc.runtime.slug={safe} — considered stopped."
         ),
         "stopped": stopped,
     }
@@ -1269,12 +1269,12 @@ def _container_name_of(runtime: dict) -> str:
 
 
 def _ssh_handle_names(runtime: dict) -> list[str]:
-    """Alle hinterlegten Handles dieser Runtime, ohne Dubletten.
+    """All handles stored for this runtime, without duplicates.
 
-    ``process_name`` ist das GENERISCHE Handle: der Katalog trägt dort den
-    Prozess- ODER den Containernamen ein (Entscheid 03.09.2026, siehe
-    ``models/local_recipe.py``). Es gibt darum keine Rangfolge zwischen den
-    Feldern — jeder gesetzte Name wird auf beide Arten geprüft.
+    ``process_name`` is the GENERIC handle: the catalog puts the
+    process OR the container name there (decision 03.09.2026, see
+    ``models/local_recipe.py``). So there is no ranking between the
+    fields — every set name is checked in both ways.
     """
     names: list[str] = []
     for value in (_process_name(runtime), _container_name_of(runtime)):
@@ -1284,44 +1284,44 @@ def _ssh_handle_names(runtime: dict) -> list[str]:
 
 
 def _ssh_handle_label(runtime: dict) -> str:
-    """Der Name für Meldungen — der erste hinterlegte Handle."""
+    """The name for messages — the first stored handle."""
     names = _ssh_handle_names(runtime)
     return names[0] if names else ""
 
 
-#: Sätze für die Vorbedingungen eines ssh_process-Starts. Als Konstanten,
-#: weil Vorprüfung (start_runtime), Netz (_start_runtime_impl) und die
-#: Rezeptliste denselben Wortlaut zeigen müssen.
-SSH_PROCESS_NO_COMMAND = "Keine launch_command konfiguriert."
+#: Sentences for the preconditions of an ssh_process start. As constants,
+#: because the pre-check (start_runtime), the safety net (_start_runtime_impl) and the
+#: recipe list must show the same wording.
+SSH_PROCESS_NO_COMMAND = "No launch_command configured."
 SSH_PROCESS_NO_HANDLE = (
-    "Kein process_name/container_name konfiguriert — MC könnte den Prozess "
-    "starten, danach aber weder sehen noch stoppen."
+    "No process_name/container_name configured — MC could start the process "
+    "but then neither see nor stop it."
 )
-#: Derselbe Mangel aus Sicht der Zustandsabfrage: ohne Handle ist die Runtime
-#: nicht „gestoppt" und schon gar nicht „bereit", sondern unbeobachtbar.
+#: The same defect from the viewpoint of the state query: without a handle the runtime
+#: is not "stopped" and certainly not "ready", but unobservable.
 SSH_PROCESS_UNCONFIGURED = (
-    "Kein process_name/container_name konfiguriert — MC kann diese Runtime "
-    "nicht beobachten. Der antwortende Port beweist nichts: auf demselben "
-    "Port kann eine andere Engine laufen."
+    "No process_name/container_name configured — MC cannot observe this runtime. "
+    "The answering port proves nothing: another engine can run on the same "
+    "port."
 )
 
 
 def ssh_process_start_preflight(runtime: dict) -> str | None:
-    """Kann dieser ssh_process-Start überhaupt gelingen? Satz oder None.
+    """Can this ssh_process start succeed at all? A sentence or None.
 
-    WARUM DAS VOR ALLEM ANDEREN LAUFEN MUSS (Vorfall 03.09.2026)
+    WHY THIS MUST RUN BEFORE EVERYTHING ELSE (incident 03.09.2026)
     -------------------------------------------------------------
-    Ein Rezept-Start hat damals in dieser Reihenfolge gearbeitet: erst die
-    Box freigeräumt (``ensure_exclusive_host`` stoppte das laufende Modell),
-    dann den Seitenspeicher geleert — und ERST DANN im Start-Zweig gemerkt,
-    dass die Runtime gar kein Handle hat, mit dem MC den neuen Prozess
-    später wiederfinden könnte. Ergebnis: das laufende Modell war tot, das
-    neue nie gestartet. Eine Vorbedingung, die man erst nach der Verdrängung
-    prüft, ist keine Vorbedingung.
+    A recipe start used to work in this order: first clear the
+    box (``ensure_exclusive_host`` stopped the running model),
+    then empty the page cache — and ONLY THEN notice in the start branch
+    that the runtime has no handle with which MC could find the new process
+    again later. Result: the running model was dead, the
+    new one never started. A precondition that is only checked after the
+    eviction is not a precondition.
 
-    Geprüft wird nur, was ohne Netzzugriff feststeht — ein Startbefehl und
-    ein Handle (Prozess- ODER Containername). Alles, was die Box selbst
-    beantworten muss (läuft schon? Speicher frei?), bleibt im Start-Zweig.
+    Only what is known without network access is checked — a start command and
+    a handle (process OR container name). Everything the box itself
+    has to answer (already running? memory free?) stays in the start branch.
     """
     if runtime.get("runtime_type") != SSH_PROCESS_TYPE:
         return None
@@ -1347,39 +1347,39 @@ def _ssh_probe_path(endpoint: str, healthcheck_path: str | None) -> str:
 
 
 def _handle_alive_command(name: str) -> str:
-    """Ein Befehl, der beide Arten prüft, wie ein Handle „läuft" heissen kann.
+    """One command that checks both ways a handle can be "running".
 
-    ``-x`` (exakter Name) statt eines Musters: ein Muster träfe den
-    ``bash -lc "… start.sh"``-Wrapper, den SSH-Befehl selbst und jeden Editor
-    mit dem Namen im Fenstertitel — und ``pkill`` auf diese Menge ist, wie man
-    die Shell eines Kollegen abschiesst.
+    ``-x`` (exact name) instead of a pattern: a pattern would hit the
+    ``bash -lc "… start.sh"`` wrapper, the SSH command itself and every editor
+    with the name in its window title — and ``pkill`` on that set is like
+    shooting down a colleague's shell.
 
-    Exit 0 = läuft, 1 = läuft nicht. Ein SSH-Fehler kommt als Ausnahme durch:
-    „wir erreichen die Box nicht" ist eine andere Antwort als „es läuft nicht",
-    und wer sie verwechselt, hält eine volle Box für frei.
+    Exit 0 = running, 1 = not running. An SSH error comes through as an exception:
+    "we cannot reach the box" is a different answer than "it is not running",
+    and whoever mixes them up takes a full box for a free one.
     """
     return f"pgrep -x {shlex_quote(name)} >/dev/null 2>&1 || {_container_running_command(name)}"
 
 
 def _container_running_command(name: str) -> str:
-    """Läuft ein Container dieses Namens? Exit 0 = ja, 1 = nein.
+    """Is a container of this name running? Exit 0 = yes, 1 = no.
 
-    ``docker inspect`` schreibt bei unbekanntem Namen auf stderr und endet mit
-    != 0; der Vergleich macht daraus dasselbe „nein" wie bei einem gestoppten
-    Container. Es gibt hier keinen dritten Ausgang — „Container weg" und
-    „Container aus" heissen für den Lebenszyklus dasselbe.
+    ``docker inspect`` writes to stderr for an unknown name and exits with
+    != 0; the comparison turns that into the same "no" as for a stopped
+    container. There is no third outcome here — "container gone" and
+    "container off" mean the same for the lifecycle.
     """
     q = shlex_quote(name)
     return f"[ \"$(docker inspect -f '{{{{.State.Running}}}}' {q} 2>/dev/null)\" = true ]"
 
 
 def runtime_anchor_names(runtime: dict) -> list[str]:
-    """Die Namen, an denen MC diese Runtime AUF DER BOX wiedererkennt.
+    """The names by which MC recognizes this runtime ON THE BOX.
 
-    Der Anker ist das, was eine Instanz von „irgendwas antwortet auf dem Port"
-    unterscheidet. Docker-Engines haben ihren Containernamen, Host-Engines
-    ihre Handles. Alles andere (Cloud, LM Studio, lokale Runtimes ohne Box)
-    hat keinen — dort bleibt der Port die einzige Auskunft.
+    The anchor is what distinguishes an instance from "something answers on the port".
+    Docker engines have their container name, host engines
+    their handles. Everything else (cloud, LM Studio, local runtimes without a box)
+    has none — there the port stays the only information.
     """
     runtime_type = runtime.get("runtime_type")
     if runtime_type in DOCKER_ENGINE_TYPES:
@@ -1391,7 +1391,7 @@ def runtime_anchor_names(runtime: dict) -> list[str]:
 
 
 def _anchor_check_command(runtime_type: str | None, name: str) -> str:
-    """Ein Container wird als Container geprüft, ein Handle auf beide Arten."""
+    """A container is checked as a container, a handle in both ways."""
     if runtime_type in DOCKER_ENGINE_TYPES:
         return _container_running_command(name)
     return _handle_alive_command(name)
@@ -1400,22 +1400,22 @@ def _anchor_check_command(runtime_type: str | None, name: str) -> str:
 async def anchor_running(
     runtime: dict, *, host: ResolvedHost | None = None
 ) -> bool:
-    """Läuft der Anker dieser Runtime auf der Box? Eine Regel für alle Engines.
+    """Is this runtime's anchor running on the box? One rule for all engines.
 
-    Nicht jede „Host-Engine" ist ein nackter Prozess: viele Rezept-Startskripte
-    starten in Wahrheit einen Container und legen sich schlafen. Für die ist
-    ``pgrep -x`` blind — der Beobachtungspunkt ist dann der Containername.
-    Weil ``process_name`` das generische Handle-Feld ist, wird jeder
-    hinterlegte Name auf BEIDE Arten geprüft, statt aus dem Feldnamen auf die
-    Art zu schliessen. Ein Treffer genügt.
+    Not every "host engine" is a bare process: many recipe start scripts
+    actually start a container and go to sleep. For those
+    ``pgrep -x`` is blind — the observation point is then the container name.
+    Because ``process_name`` is the generic handle field, every
+    stored name is checked in BOTH ways, instead of inferring the
+    kind from the field name. One hit is enough.
 
-    Der Watcher kennt diesen Rückfall schon
-    (``runtime_watcher._served_answer_is_own``); hier bekommt der Lebenszyklus
-    dieselbe Regel, damit Start, Zustand und Stopp nicht auf verschiedene
-    Wahrheiten schauen.
+    The watcher already knows this fallback
+    (``runtime_watcher._served_answer_is_own``); here the lifecycle gets
+    the same rule, so that start, state and stop do not look at different
+    truths.
 
-    Für Docker-Engines ist der Anker der Containername — dieselbe Frage, die
-    ``get_runtime_state`` dort seit jeher stellt, nur an einer Stelle.
+    For Docker engines the anchor is the container name — the same question
+    ``get_runtime_state`` has always asked there, just in one place.
     """
     runtime_type = runtime.get("runtime_type")
     names = runtime_anchor_names(runtime)
@@ -1428,9 +1428,9 @@ async def anchor_running(
         if exit_code == 0:
             return True
         if exit_code > 1:
-            # 0/1 sind die einzigen erwarteten Ausgänge; alles darüber ist ein
-            # Fehler der Prüfung selbst und darf nicht als „läuft nicht" gelten.
-            raise RuntimeError(f"Handle-Prüfung schlug fehl (exit {exit_code})")
+            # 0/1 are the only expected exits; anything above is an
+            # error of the check itself and must not count as "not running".
+            raise RuntimeError(f"Handle check failed (exit {exit_code})")
     return False
 
 
@@ -1466,7 +1466,7 @@ async def verify_ssh_process_started(
                 return True
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "verify-ssh-process: Handle-Prüfung schlug fehl für %s: %s",
+                "verify-ssh-process: handle check failed for %s: %s",
                 _ssh_handle_label(runtime), exc,
             )
         if asyncio.get_running_loop().time() >= deadline:
@@ -1497,7 +1497,7 @@ async def verify_ssh_process_stopped(
             still_running = await anchor_running(runtime, host=host)
         except Exception as exc:  # noqa: BLE001 — unknown counts as still busy
             logger.warning(
-                "verify-ssh-stopped: Handle-Prüfung schlug fehl für %s: %s",
+                "verify-ssh-stopped: handle check failed for %s: %s",
                 _ssh_handle_label(runtime), exc,
             )
             still_running = True
@@ -1510,8 +1510,8 @@ async def verify_ssh_process_stopped(
 
 
 async def stop_ssh_process(runtime: dict, *, host: ResolvedHost | None = None) -> dict:
-    """Stop an ssh_process runtime: its own ``stop_command``, else der Rückfall
-    über beide Handle-Arten.
+    """Stop an ssh_process runtime: its own ``stop_command``, else the fallback
+    over both handle kinds.
 
     The engine's script wins when it exists because it usually knows more than
     we do (ds4's stop.sh waits for the port to be released, which pkill does
@@ -1524,18 +1524,18 @@ async def stop_ssh_process(runtime: dict, *, host: ResolvedHost | None = None) -
         return {
             "ok": False,
             "message": (
-                "ssh_process-Runtime ohne process_name/container_name und ohne "
-                "stop_command — MC hat keinen Weg, den Prozess zu beenden."
+                "ssh_process runtime without process_name/container_name and without "
+                "stop_command — MC has no way to end the process."
             ),
         }
 
     if stop_command:
         command = f"bash -lc {shlex_quote(stop_command)}"
     else:
-        # Spiegelbild der Prüfung: derselbe Name kann ein Prozess ODER ein
-        # Container sein, also beendet der Rückfall beides. `pkill` und
-        # `docker stop` melden 1, wenn nichts passte — schon gestoppt ist kein
-        # Fehler, darum jeweils `|| true`.
+        # Mirror image of the check: the same name can be a process OR a
+        # container, so the fallback ends both. `pkill` and
+        # `docker stop` report 1 if nothing matched — already stopped is not an
+        # error, hence `|| true` each.
         command = "; ".join(
             f"pkill -x {shlex_quote(name)} || true; "
             f"docker stop {shlex_quote(name)} >/dev/null 2>&1 || true"
@@ -1545,19 +1545,19 @@ async def stop_ssh_process(runtime: dict, *, host: ResolvedHost | None = None) -
         _, stderr, exit_code = await _ssh_run(command, host=host, timeout=180)
     except Exception as exc:  # noqa: BLE001
         logger.error("ssh_process stop raised for %s: %s", runtime.get("id"), exc)
-        return {"ok": False, "message": f"SSH-Fehler beim Stoppen: {exc}"}
+        return {"ok": False, "message": f"SSH error while stopping: {exc}"}
 
     if exit_code != 0 and stop_command:
         return {
             "ok": False,
-            "message": stderr or f"stop_command schlug fehl (exit {exit_code})",
+            "message": stderr or f"stop_command failed (exit {exit_code})",
         }
 
     if not handle:
         # Nothing to verify against — the stop_command is all we have.
         return {
             "ok": True,
-            "message": f"{runtime.get('display_name') or runtime.get('id')}: stop_command ausgeführt.",
+            "message": f"{runtime.get('display_name') or runtime.get('id')}: stop_command executed.",
         }
 
     gone = await verify_ssh_process_stopped(runtime, host=host)
@@ -1566,14 +1566,14 @@ async def stop_ssh_process(runtime: dict, *, host: ResolvedHost | None = None) -
         return {
             "ok": False,
             "message": (
-                f"Prozess '{handle}' läuft nach dem Stop-Befehl weiter — "
-                f"Speicher ist nicht frei. Auf der Box prüfen: {check}"
+                f"Process '{handle}' keeps running after the stop command — "
+                f"memory is not free. Check on the box: {check}"
             ),
         }
     await runtime_grace.clear_switching(_grace_slug(runtime))
     return {
         "ok": True,
-        "message": f"{runtime.get('display_name') or runtime.get('id')} gestoppt (Prozess '{handle}' beendet).",
+        "message": f"{runtime.get('display_name') or runtime.get('id')} stopped (process '{handle}' ended).",
     }
 
 
@@ -1667,7 +1667,7 @@ async def get_runtime_state(runtime: dict, *, host: ResolvedHost | None = None) 
             stdout, _, _ = await _ssh_run(f"{lms_cli} ps 2>/dev/null", host=host)
             loaded = lms_id in stdout
         except Exception as e:
-            logger.warning("SSH fehlgeschlagen für %s: %s", runtime["id"], e)
+            logger.warning("SSH failed for %s: %s", runtime["id"], e)
             return {"state": "failed", "http_reachable": False, "container_status": "ssh_error"}
         reachable = await _probe_http(endpoint, healthcheck_path) if loaded else False
         return {
@@ -1693,7 +1693,7 @@ async def get_runtime_state(runtime: dict, *, host: ResolvedHost | None = None) 
                 host=host,
             )
         except Exception as e:
-            logger.warning("SSH fehlgeschlagen für %s: %s", runtime["id"], e)
+            logger.warning("SSH failed for %s: %s", runtime["id"], e)
             return {"state": "failed", "http_reachable": False, "container_status": "ssh_error"}
 
         container_status = stdout.strip("'\"") if stdout else "not_found"
@@ -1719,30 +1719,30 @@ async def get_runtime_state(runtime: dict, *, host: ResolvedHost | None = None) 
         return {"state": "stopped", "http_reachable": False, "container_status": container_status}
 
     if runtime_type == SSH_PROCESS_TYPE:
-        # Der Zustand einer Host-Engine ist eine UND-Verknüpfung: das Handle
-        # muss auf der Box laufen UND der Port antworten. Der Port allein
-        # beweist nichts — mehrere Rezepte teilen sich denselben Port, und am
-        # 03.09.2026 galt deshalb eine nie gestartete Instanz als „läuft",
-        # weil eine fremde Engine auf Port und Adresse antwortete.
+        # The state of a host engine is an AND: the handle
+        # must run on the box AND the port must answer. The port alone
+        # proves nothing — several recipes share the same port, and on
+        # 03.09.2026 an instance that had never been started therefore counted as "running",
+        # because a foreign engine answered on port and address.
         if not _ssh_handle_label(runtime):
-            # Ohne Handle (Prozess- ODER Containername) gibt es nichts zu
-            # beobachten. "unknown" ist die ehrliche Antwort — "stopped" würde
-            # zu einem Start einladen, der danach nicht mehr stoppbar wäre,
-            # und "ready" wäre eine Behauptung ohne jeden Beleg. Es wird
-            # bewusst NICHT geprobt: das Ergebnis dürfte nichts ändern.
+            # Without a handle (process OR container name) there is nothing to
+            # observe. "unknown" is the honest answer — "stopped" would
+            # invite a start that could not be stopped afterwards,
+            # and "ready" would be a claim without any evidence. It is
+            # deliberately NOT probed: the result could not change anything.
             return {
                 "state": "unknown",
                 "http_reachable": False,
                 "container_status": "unconfigured",
-                # Eigener Schlüssel, weil der Zustand in den Routern in die
-                # Runtime-Antwort hineingemischt wird ({**rt, **state}) — ein
-                # generisches "message" würde dort mit allem kollidieren.
+                # Own key, because the state is mixed into the runtime response in
+                # the routers ({**rt, **state}) — a
+                # generic "message" would collide with everything there.
                 "state_message": SSH_PROCESS_UNCONFIGURED,
             }
         try:
             running = await anchor_running(runtime, host=host)
         except Exception as e:  # noqa: BLE001
-            logger.warning("SSH fehlgeschlagen für %s: %s", runtime["id"], e)
+            logger.warning("SSH failed for %s: %s", runtime["id"], e)
             return {"state": "unknown", "http_reachable": False, "container_status": "ssh_error"}
 
         if not running:
@@ -1764,7 +1764,7 @@ async def get_runtime_state(runtime: dict, *, host: ResolvedHost | None = None) 
                 f"tmux has-session -t {tmux_session} 2>/dev/null", host=host
             )
         except Exception as e:
-            logger.warning("SSH fehlgeschlagen für %s: %s", runtime["id"], e)
+            logger.warning("SSH failed for %s: %s", runtime["id"], e)
             return {"state": "failed", "http_reachable": False, "container_status": "ssh_error"}
 
         if exit_code != 0:
@@ -1780,7 +1780,7 @@ async def get_runtime_state(runtime: dict, *, host: ResolvedHost | None = None) 
     if runtime_type == "flask_wol":
         # Power-managed Windows host: box sleeps, woken via WoL, controlled via
         # Flask :5555. Two-tier check → honest UI states:
-        #   :5555 down            → stopped / "asleep"        (UI: Wecken)
+        #   :5555 down            → stopped / "asleep"        (UI: Wake)
         #   :5555 up, /v1 200     → ready   / "serving"       (UI: Stop)
         #   :5555 up, /v1 not 200 → stopped / "booted_no_model" (UI: Start)
         # The model-load window (1-3 min after Start) briefly reads as
@@ -1874,58 +1874,58 @@ def _is_multi_box_instance(runtime: "Runtime") -> bool:
 
 
 def is_multi_node(runtime: dict) -> bool:
-    """Öffentliche Variante von :func:`_is_multi_box_dict` für Router/Services.
+    """Public variant of :func:`_is_multi_box_dict` for routers/services.
 
-    Ein Verbund ist eine Runtime, deren ``topology.nodes`` >= 2 ist — der Head
-    steht in ``runtimes.host_id``, die Worker in ``runtime_hosts``.
+    A cluster is a runtime whose ``topology.nodes`` is >= 2 — the head
+    sits in ``runtimes.host_id``, the workers in ``runtime_hosts``.
     """
     return _is_multi_box_dict(runtime)
 
 
-#: Antwort, wenn ein Verbund neu gestartet werden soll, MC den Verbund aber
-#: nicht vollständig kennt (kein eigener Stop-/Startbefehl). Ein halber
-#: Restart (nur der Head) ist genau der Vorfall vom 12.09.2026 — lieber ein
-#: klarer Fehler als ein Head, der im NCCL-Rendezvous verhungert.
+#: Answer when a cluster is to be restarted but MC does not know the cluster
+#: completely (no own stop/start command). A half
+#: restart (head only) is exactly the incident of 12.09.2026 — better a
+#: clear error than a head that starves in the NCCL rendezvous.
 MULTI_NODE_RESTART_UNSUPPORTED = (
-    "Multi-Node-Runtime: bitte Stop + Start. Für diesen Verbund fehlt ein "
-    "eigener stop_command/launch_command — ein Neustart nur am Head liesse "
-    "den Worker in der alten NCCL-Gruppe zurück."
+    "Multi-node runtime: please Stop + Start. This cluster lacks its own "
+    "stop_command/launch_command — a restart on the head alone would leave "
+    "the worker behind in the old NCCL group."
 )
 
 
 async def stop_multi_box_instance(runtime: dict, *, host: ResolvedHost | None = None) -> dict:
-    """Verbund über seinen eigenen ``stop_command`` beenden und am Head prüfen.
+    """End a cluster via its own ``stop_command`` and verify on the head.
 
-    Der Befehl darf lange dauern (Worker per SSH, NCCL-Abbau) — Frist 300 s.
-    Erfolg heisst: der Anker am Head (Container/Handle) ist danach weg. Ohne
-    Anker gilt nur der Exit-Code des Befehls.
+    The command may take long (worker via SSH, NCCL teardown) — deadline 300 s.
+    Success means: the anchor on the head (container/handle) is gone afterwards. Without an
+    anchor only the command's exit code counts.
     """
     stop_command = (runtime.get("stop_command") or "").strip()
     command = f"bash -lc {shlex_quote(stop_command)}"
     try:
         _, stderr, exit_code = await _ssh_run(command, host=host, timeout=300)
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "message": f"SSH-Fehler beim Stoppen des Verbunds: {exc!r}"}
+        return {"ok": False, "message": f"SSH error while stopping the cluster: {exc!r}"}
     if exit_code != 0:
         return {
             "ok": False,
-            "message": stderr.strip() or f"stop_command des Verbunds schlug fehl (exit {exit_code})",
+            "message": stderr.strip() or f"cluster stop_command failed (exit {exit_code})",
         }
     names = runtime_anchor_names(runtime)
     if not names:
-        return {"ok": True, "message": "Verbund gestoppt (stop_command ausgeführt, kein Anker zum Prüfen)."}
+        return {"ok": True, "message": "Cluster stopped (stop_command executed, no anchor to verify)."}
     deadline = asyncio.get_running_loop().time() + 90
     while True:
         try:
             alive = await anchor_running(runtime, host=host)
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "message": f"Anker nach dem Stopp nicht prüfbar: {exc!r}"}
+            return {"ok": False, "message": f"Anchor not verifiable after the stop: {exc!r}"}
         if not alive:
-            return {"ok": True, "message": "Verbund gestoppt (Anker am Head weg)."}
+            return {"ok": True, "message": "Cluster stopped (anchor on the head gone)."}
         if asyncio.get_running_loop().time() > deadline:
             return {
                 "ok": False,
-                "message": f"Anker '{names[0]}' läuft 90 s nach dem stop_command noch — Verbund nicht frei.",
+                "message": f"Anchor '{names[0]}' still running 90 s after the stop_command — cluster not free.",
             }
         await asyncio.sleep(3)
 
@@ -1957,12 +1957,12 @@ async def ensure_exclusive_host(
     rows, and the host binding lives in the DB — so this has to look.
 
     ``host_id`` frees a SPECIFIC box instead of the runtime's own one
-    (Rezept-Umschalter P3): ein Zweibox-Start räumt zuerst die Worker-Box,
-    die in ``runtimes.host_id`` gar nicht steht. Ohne den Parameter bleibt
-    alles wie bisher — die Box der Runtime.
+    (recipe switcher P3): a two-box start first clears the worker box,
+    which is not in ``runtimes.host_id`` at all. Without the parameter
+    everything stays as before — the runtime's box.
     """
     if not runtime.get("exclusive_memory"):
-        return {"ok": True, "message": "Runtime beansprucht die Box nicht exklusiv.", "stopped": []}
+        return {"ok": True, "message": "Runtime does not claim the box exclusively.", "stopped": []}
 
     slug = _grace_slug(runtime)
     if session is not None:
@@ -2001,12 +2001,12 @@ async def _exclusive_targets(
     statement = select(Runtime).where(
         Runtime.enabled == True,  # noqa: E712
         Runtime.exclusive_memory == True,  # noqa: E712
-        # ADR-078: eine Slot-Zeile hält keinen Speicher — sie zeigt nur, was
-        # die Box gerade serviert. Sie darf nie Verdrängungsopfer sein: es
-        # gibt nichts zu stoppen, und ein fehlgeschlagener Stopp würde den
-        # ganzen Start abbrechen. Der Riegel hängt an is_slot und nicht an
-        # exclusive_memory allein, damit ein versehentlich gesetztes Flag
-        # keinen Start blockieren kann.
+        # ADR-078: a slot row holds no memory — it only shows what
+        # the box is currently serving. It must never be an eviction victim: there
+        # is nothing to stop, and a failed stop would abort the
+        # whole start. The guard hangs on is_slot and not on
+        # exclusive_memory alone, so that an accidentally set flag
+        # cannot block a start.
         Runtime.is_slot == False,  # noqa: E712
     )
     # Same host only. A NULL host_id means "the settings fallback box" — two
@@ -2021,13 +2021,13 @@ async def _exclusive_targets(
     )
     others = [rt for rt in (await session.exec(statement)).all() if rt.slug != slug]
 
-    # Rezept-Umschalter P3: eine Box wird auch von einem VERBUND belegt, dessen
-    # Head woanders steht (``runtime_hosts``). Bis P3 wurde diese Tabelle nur
-    # gelesen; jetzt, wo sie gefüllt wird, muss die Verdrängung sie kennen —
-    # sonst startet ein Solo-Rezept auf einer Box, auf der noch die zweite
-    # Hälfte eines laufenden Verbunds arbeitet. Für Boxen ohne Mitgliedschaft
-    # (heute die grosse Mehrheit) liefert die Abfrage nichts und alles bleibt,
-    # wie es war.
+    # Recipe switcher P3: a box is also occupied by a CLUSTER whose
+    # head sits elsewhere (``runtime_hosts``). Until P3 this table was only
+    # read; now that it is filled, the eviction must know it —
+    # otherwise a solo recipe starts on a box where the second
+    # half of a running cluster is still working. For boxes without membership
+    # (today the great majority) the query returns nothing and everything stays
+    # as it was.
     if host_id is not None:
         from app.models.runtime_host import RuntimeHost
 
@@ -2101,10 +2101,10 @@ async def _free_exclusive_targets(
             other.slug, runtime_grace.INTENT_SWITCHED_AWAY, by=slug
         )
         if _is_multi_box_instance(other) and (other.stop_command or "").strip():
-            # Ein Verbund lebt auf mehreren Boxen; nur sein eigener Stopp-Befehl
-            # kennt den Worker (ADR-077: das Rezept orchestriert seine zweite
-            # Box). Ein blosses ``docker stop`` am Head liesse den Worker als
-            # Waise mit belegtem Speicher zurück (Live 04.09.2026).
+            # A cluster lives on several boxes; only its own stop command
+            # knows the worker (ADR-077: the recipe orchestrates its second
+            # box). A plain ``docker stop`` on the head would leave the worker as an
+            # orphan holding memory (live 04.09.2026).
             result = await stop_multi_box_instance(other_dict, host=other_host)
         elif other.runtime_type in DOCKER_ENGINE_TYPES:
             result = await evict_spark_runtime_containers(
@@ -2124,9 +2124,9 @@ async def _free_exclusive_targets(
             return {
                 "ok": False,
                 "message": (
-                    f"'{other.display_name}' ({other.slug}) läuft noch und konnte nicht "
-                    f"gestoppt werden: {result.get('message')}. Start abgebrochen — "
-                    f"zwei grosse Modelle passen nicht gleichzeitig auf die Box."
+                    f"'{other.display_name}' ({other.slug}) is still running and could not "
+                    f"be stopped: {result.get('message')}. Start aborted — "
+                    f"two big models do not fit on the box at the same time."
                 ),
                 "stopped": stopped,
             }
@@ -2140,9 +2140,9 @@ async def _free_exclusive_targets(
     return {
         "ok": True,
         "message": (
-            f"Box freigegeben (gestoppt: {', '.join(stopped)})."
+            f"Box freed (stopped: {', '.join(stopped)})."
             if stopped
-            else "Box war bereits frei."
+            else "Box was already free."
         ),
         "stopped": stopped,
         "switch_lock_unknown": lock_unknown,
@@ -2182,7 +2182,7 @@ async def _emit_exclusive_event(slug: str | None, result: dict, *, box: str | No
 
     ``box``: which member box of a duo was freed ("worker"); None = the
     runtime's own box. Without it the worker eviction of a recipe switch was
-    invisible and the head's "Box war bereits frei" read as if nothing had
+    invisible and the head's "Box was already free" read as if nothing had
     been stopped (live 01.10.2026)."""
     try:
         from app.services.activity import emit_event
@@ -2212,14 +2212,14 @@ async def already_running(runtime: dict, *, host: ResolvedHost | None = None) ->
     name = runtime.get("display_name") or _grace_slug(runtime) or "Runtime"
     if state.get("state") == "ready":
         return {"ok": True, "already_running": True,
-                "message": f"{name} läuft bereits — nichts zu tun."}
+                "message": f"{name} is already running — nothing to do."}
     if state.get("state") == "warming":
         return {
             "ok": True,
             "already_running": True,
             "message": (
-                f"{name} startet bereits (Engine läuft, Endpunkt antwortet noch "
-                f"nicht) — nichts zu tun."
+                f"{name} is already starting (engine running, endpoint not "
+                f"answering yet) — nothing to do."
             ),
         }
     return None
@@ -2235,8 +2235,8 @@ async def start_runtime(
 
     Four things wrap the actual start:
 
-    * **Vorbedingungen** (03.09.2026) — was ohne Netzzugriff feststeht
-      (:func:`ssh_process_start_preflight`) wird VOR jedem Eingriff geprüft.
+    * **Preconditions** (03.09.2026) — what is known without network access
+      (:func:`ssh_process_start_preflight`) is checked BEFORE any intervention.
     * **Exclusivity** (PR6) — an ``exclusive_memory`` runtime frees its box
       first (:func:`ensure_exclusive_host`) and refuses to start if it can't.
       Runtimes without the flag are untouched, so vLLM behaves exactly as
@@ -2263,21 +2263,21 @@ async def start_runtime(
     is_docker = runtime_type in DOCKER_ENGINE_TYPES
     is_ssh_process = runtime_type == SSH_PROCESS_TYPE
 
-    # Vorbedingungen ZUERST — vor Verdrängung, Grace-Marker und Speicher-Prep.
-    # Am 03.09.2026 lief es umgekehrt: die Verdrängung beendete das laufende
-    # Modell, der Cache-Dropper räumte den Speicher, und erst der Start-Zweig
-    # stellte fest, dass die Runtime kein Handle hat. Ein Fehler, der VOR dem
-    # ersten Eingriff feststeht, muss auch vor ihm gemeldet werden: hier wurde
-    # noch nichts angefasst.
+    # Preconditions FIRST — before eviction, grace marker and memory prep.
+    # On 03.09.2026 it ran the other way round: the eviction ended the running
+    # model, the cache dropper cleared the memory, and only the start branch
+    # noticed that the runtime has no handle. An error that is known BEFORE the
+    # first intervention must also be reported before it: nothing had
+    # been touched yet.
     blocker = ssh_process_start_preflight(runtime)
     if blocker:
         return {"ok": False, "message": blocker}
 
-    # Läuft die Engine schon? Diese Antwort kommt VOR Verdrängung und
-    # Speicher-Prep (Live 01.10.2026): ein zweiter TensorFold-Start fand
-    # nichts zu verdrängen, wartete dann 180 s auf 20 GiB freien Speicher —
-    # den TensorFold selbst belegte — und brach mit 400 ab. Ein laufendes
-    # Modell braucht keinen freien Platz, es IST der Platz.
+    # Is the engine already running? This answer comes BEFORE eviction and
+    # memory prep (live 01.10.2026): a second TensorFold start found
+    # nothing to evict, then waited 180 s for 20 GiB of free memory —
+    # which TensorFold itself occupied — and aborted with 400. A running
+    # model needs no free space, it IS the space.
     if grace_source != runtime_grace.SOURCE_AUTO_RECOVERY:
         # Someone chose THIS runtime again — a switch that stopped it earlier
         # no longer speaks for the operator.
@@ -2340,10 +2340,10 @@ async def start_runtime(
         result = {
             "ok": False,
             "message": (
-                f"Box-Speicher nicht rechtzeitig frei — nur "
-                f"{(prep.mem_available_after_wait_kb or 0) // 1024} MiB verfügbar, "
-                f"benötigt {(prep.mem_wait_threshold_kb or 0) // 1024} MiB. "
-                f"Start abgebrochen statt blind zu versuchen."
+                f"Box memory not free in time — only "
+                f"{(prep.mem_available_after_wait_kb or 0) // 1024} MiB available, "
+                f"{(prep.mem_wait_threshold_kb or 0) // 1024} MiB needed. "
+                f"Start aborted instead of trying blindly."
             ),
         }
     else:
@@ -2382,7 +2382,7 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
         lms_cli = runtime.get("lms_cli_path", "~/.lmstudio/bin/lms")
         context_length = runtime.get("context_length")
         if not lms_id:
-            return {"ok": False, "message": "lms_identifier nicht konfiguriert."}
+            return {"ok": False, "message": "lms_identifier not configured."}
         try:
             ctx_flag = f" --context-length {int(context_length)}" if context_length else ""
             # lms load runs in the foreground and can take >60s for large models
@@ -2391,12 +2391,12 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                 f"{lms_cli} load {lms_id} --yes{ctx_flag} 2>&1", host=host, timeout=300
             )
             if exit_code == 0:
-                logger.info("LM Studio Modell geladen: %s (ctx=%s)", lms_id, context_length or "default")
-                return {"ok": True, "message": f"{runtime['display_name']} wird geladen. Braucht ~1 Minute."}
-            return {"ok": False, "message": stderr or f"lms load schlug fehl (exit {exit_code})"}
+                logger.info("LM Studio model loaded: %s (ctx=%s)", lms_id, context_length or "default")
+                return {"ok": True, "message": f"{runtime['display_name']} is loading. Takes ~1 minute."}
+            return {"ok": False, "message": stderr or f"lms load failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("LMS load fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("LMS load failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type in DOCKER_ENGINE_TYPES:
         container_name = (runtime.get("container_name") or "").strip()
@@ -2406,11 +2406,11 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
             # Path A — try `docker start` on a previously-known container.
             # Skipped when container_name is empty (sparkrun assigns random
             # IDs at launch — only launch_command is set in that case).
-            # Ein Verbund mit eigenem Startbefehl wird NIE über `docker start`
-            # des alten Head-Containers geweckt: der Worker auf der zweiten Box
-            # käme nicht mit, der Head stürbe beim NCCL-Aufbau (Live 04.09.2026,
-            # 21:30 — sah 20 Minuten lang wie ein Start aus). Nur das Rezept
-            # weiss, wie beide Boxen starten.
+            # A cluster with its own start command is NEVER woken via `docker start`
+            # of the old head container: the worker on the second box
+            # would not come along, the head would die during NCCL setup (live 04.09.2026,
+            # 21:30 — looked like a start for 20 minutes). Only the recipe
+            # knows how both boxes start.
             multi_box = _is_multi_box_dict(runtime) and bool(launch_command)
             if container_name and not multi_box:
                 _, _, inspect_ec = await _ssh_run(
@@ -2423,16 +2423,16 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                     )
                     if exit_code == 0:
                         logger.info(
-                            "Runtime gestartet via docker start: %s (%s)",
+                            "Runtime started via docker start: %s (%s)",
                             runtime["id"], container_name,
                         )
                         return {
                             "ok": True,
-                            "message": f"Container {container_name} wird gestartet. Warmup dauert 2-5 Minuten.",
+                            "message": f"Container {container_name} is starting. Warmup takes 2-5 minutes.",
                         }
                     return {
                         "ok": False,
-                        "message": stderr or f"docker start schlug fehl (exit {exit_code})",
+                        "message": stderr or f"docker start failed (exit {exit_code})",
                     }
             # Path B — container is gone (auto-removed, never created, or
             # fresh runtime). Fall through to launch_command.
@@ -2454,7 +2454,7 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                 if exit_code != 0:
                     return {
                         "ok": False,
-                        "message": stderr or f"launch_command schlug fehl (exit {exit_code}). Logs: {log_path}",
+                        "message": stderr or f"launch_command failed (exit {exit_code}). Logs: {log_path}",
                     }
                 # P2 — nohup returns exit 0 instantly even if vLLM OOM-crashes in
                 # the background. Verify a labelled container actually appears
@@ -2465,9 +2465,9 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                     appeared = await verify_spark_container_started(
                         str(runtime_slug),
                         host=host,
-                        # Rezept-Container tragen kein MC-Label — der Anker-Name
-                        # zählt genauso. Ein Verbund richtet erst den Worker per
-                        # SSH ein, der Head erscheint darum später (Live 04.09.).
+                        # Recipe containers carry no MC label — the anchor name
+                        # counts just the same. A cluster first sets up the worker via
+                        # SSH, so the head appears later (live 04.09.).
                         container_name=container_name or None,
                         timeout=_MULTI_BOX_APPEAR_TIMEOUT if multi_box else 12.0,
                     )
@@ -2480,9 +2480,9 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                         return {
                             "ok": False,
                             "message": (
-                                f"{runtime['display_name']} gestartet, aber kein Container "
-                                f"mit Label mc.runtime.slug={slug_safe} erschienen "
-                                f"(wahrscheinlich OOM/Crash). Logs: {log_path}"
+                                f"{runtime['display_name']} started, but no container "
+                                f"with label mc.runtime.slug={slug_safe} appeared "
+                                f"(probably OOM/crash). Logs: {log_path}"
                             ),
                         }
                     # ADR-059 — container existing is not enough: some launches
@@ -2496,21 +2496,21 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                     # llama-server never matches "vllm serve", so llamacpp rows
                     # get the equivalent check on their own process name.
                     if multi_box:
-                        # Verbund: der Rezept-Container läuft erst Prüfungen und
-                        # Patches, der vllm-Prozess kommt Minuten später — und
-                        # der Worker auf der zweiten Box wartet derweil. Der
-                        # Container ist hier der Beweis; ob der Endpunkt kommt,
-                        # entscheidet die normale Probe (Live 04.09.2026, 23:20:
-                        # „kein vllm-serve-Prozess" bei einem gesunden Start).
+                        # Cluster: the recipe container first runs checks and
+                        # patches, the vllm process comes minutes later — and
+                        # the worker on the second box waits meanwhile. The
+                        # container is the proof here; whether the endpoint comes
+                        # is decided by the normal probe (live 04.09.2026, 23:20:
+                        # "no vllm-serve process" on a healthy start).
                         serving = "serving"
-                        process_label, likely_cause = ("verbund", "")
+                        process_label, likely_cause = ("cluster", "")
                     elif is_llamacpp:
                         serving = await verify_llamacpp_process_started(
                             str(runtime_slug), host=host
                         )
                         process_label, likely_cause = (
                             "llama-server",
-                            "falsches GGUF/Repo, fehlende Flags oder Crash",
+                            "wrong GGUF/repo, missing flags or crash",
                         )
                     else:
                         serving = await verify_spark_vllm_process_started(
@@ -2518,7 +2518,7 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                         )
                         process_label, likely_cause = (
                             "vllm-serve",
-                            "falsche tp/Flags oder Crash",
+                            "wrong tp/flags or crash",
                         )
                     if serving == "absent":
                         logger.error(
@@ -2529,58 +2529,58 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                         return {
                             "ok": False,
                             "message": (
-                                f"{runtime['display_name']}: Container erschien, aber "
-                                f"kein {process_label}-Prozess gestartet (wahrscheinlich "
+                                f"{runtime['display_name']}: container appeared, but "
+                                f"no {process_label} process started (probably "
                                 f"{likely_cause}). Logs: {log_path}"
                             ),
                         }
                     if serving == "unknown":
-                        # Paket 2 — "nicht feststellbar" ist kein Fehlschlag:
-                        # beide Live-Launches am 15.08. wurden fälschlich als
-                        # tot gemeldet, weil die Box unter Last stand und SSH
-                        # nur stockte. Optimistisch melden; der Watcher (Grace,
-                        # Crash-Loop, Unreachable) übernimmt das Urteil.
+                        # Package 2 — "cannot be determined" is not a failure:
+                        # both live launches on 15.08. were wrongly reported as
+                        # dead because the box was under load and SSH
+                        # merely stalled. Report optimistically; the watcher (grace,
+                        # crash loop, unreachable) takes over the verdict.
                         logger.warning(
-                            "Runtime %s: %s-Prozess nicht verifizierbar "
-                            "(SSH/Box unter Last) — Start optimistisch gemeldet, "
-                            "Watcher übernimmt. Log: %s",
+                            "Runtime %s: %s process not verifiable "
+                            "(SSH/box under load) — start reported optimistically, "
+                            "watcher takes over. Log: %s",
                             runtime["id"], process_label, log_path,
                         )
                         return {
                             "ok": True,
                             "message": (
-                                f"{runtime['display_name']} wird gestartet; "
-                                f"Verifikation gerade nicht möglich (Box unter "
-                                f"Last) — der Watcher prüft weiter. Logs: {log_path}"
+                                f"{runtime['display_name']} is starting; "
+                                f"verification currently not possible (box under "
+                                f"load) — the watcher keeps checking. Logs: {log_path}"
                             ),
                         }
                 logger.info(
-                    "Runtime gestartet via launch_command: %s (log %s)",
+                    "Runtime started via launch_command: %s (log %s)",
                     runtime["id"], log_path,
                 )
                 return {
                     "ok": True,
                     "message": (
-                        f"{runtime['display_name']} wird via launch_command gestartet. "
-                        f"Warmup dauert 2-5 Minuten. Logs: {log_path}"
+                        f"{runtime['display_name']} is being started via launch_command. "
+                        f"Warmup takes 2-5 minutes. Logs: {log_path}"
                     ),
                 }
             # No container, no launch_command → cannot start.
             return {
                 "ok": False,
                 "message": (
-                    f"Container {container_name or '<none>'} existiert nicht "
-                    f"und keine launch_command konfiguriert."
+                    f"Container {container_name or '<none>'} does not exist "
+                    f"and no launch_command configured."
                 ),
             }
         except Exception as e:
-            logger.error("Start fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("Start failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type == SSH_PROCESS_TYPE:
-        # Netz, nicht Erstprüfung: dieselben Vorbedingungen laufen schon in
-        # start_runtime VOR der Verdrängung (Vorfall 03.09.2026). Hier bleiben
-        # sie, weil _start_runtime_impl auch direkt aufgerufen wird.
+        # Safety net, not the first check: the same preconditions already run in
+        # start_runtime BEFORE the eviction (incident 03.09.2026). They stay
+        # here because _start_runtime_impl is also called directly.
         blocker = ssh_process_start_preflight(runtime)
         if blocker:
             return {"ok": False, "message": blocker}
@@ -2595,14 +2595,14 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
             if state.get("state") == "ready":
                 return {
                     "ok": True,
-                    "message": f"{runtime['display_name']} läuft bereits — nichts zu tun.",
+                    "message": f"{runtime['display_name']} is already running — nothing to do.",
                 }
             if state.get("state") == "warming":
                 return {
                     "ok": True,
                     "message": (
-                        f"{runtime['display_name']} startet bereits (Prozess läuft, "
-                        f"Endpunkt antwortet noch nicht) — nichts zu tun."
+                        f"{runtime['display_name']} is already starting (process running, "
+                        f"endpoint not answering yet) — nothing to do."
                     ),
                 }
 
@@ -2613,15 +2613,15 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
             if exit_code != 0:
                 return {
                     "ok": False,
-                    "message": stderr or f"launch_command schlug fehl (exit {exit_code}). Logs: {log_path}",
+                    "message": stderr or f"launch_command failed (exit {exit_code}). Logs: {log_path}",
                 }
 
             appeared = await verify_ssh_process_started(
                 runtime,
                 host=host,
-                # Ein Verbund richtet erst NFS/Worker per SSH ein; sein Handle
-                # erscheint ~1 min nach dem Startbefehl (Live 04.09.2026, 22:47:
-                # Container kam nach 50 s, MC hatte schon „kein Prozess" gemeldet).
+                # A cluster first sets up NFS/worker via SSH; its handle
+                # appears ~1 min after the start command (live 04.09.2026, 22:47:
+                # container came after 50 s, MC had already reported "no process").
                 timeout=_MULTI_BOX_APPEAR_TIMEOUT if _is_multi_box_dict(runtime) else None,
             )
             if not appeared:
@@ -2632,25 +2632,25 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                 return {
                     "ok": False,
                     "message": (
-                        f"{runtime['display_name']} gestartet, aber kein Prozess "
-                        f"'{handle}' erschienen (wahrscheinlich Crash beim Start "
-                        f"oder Engine nicht installiert). Logs auf der Box: {log_path}"
+                        f"{runtime['display_name']} started, but no process "
+                        f"'{handle}' appeared (probably a crash at start "
+                        f"or engine not installed). Logs on the box: {log_path}"
                     ),
                 }
             logger.info(
-                "ssh_process gestartet: %s (Prozess %s, log %s)",
+                "ssh_process started: %s (process %s, log %s)",
                 runtime["id"], handle, log_path,
             )
             return {
                 "ok": True,
                 "message": (
-                    f"{runtime['display_name']} gestartet (Prozess '{handle}' läuft). "
-                    f"Gewichte laden dauert je nach Grösse mehrere Minuten. Logs: {log_path}"
+                    f"{runtime['display_name']} started (process '{handle}' running). "
+                    f"Loading weights takes several minutes depending on size. Logs: {log_path}"
                 ),
             }
         except Exception as e:  # noqa: BLE001
-            logger.error("ssh_process Start fehlgeschlagen für %s: %r", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e or type(e).__name__}"}
+            logger.error("ssh_process start failed for %s: %r", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e or type(e).__name__}"}
 
     if runtime_type == "unsloth":
         tmux_session = runtime.get("tmux_session") or "unsloth-studio"
@@ -2664,15 +2664,15 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
                 f"tmux new-session -d -s {tmux_session} '{launch_cmd}' 2>&1", host=host
             )
             if exit_code == 0:
-                logger.info("Unsloth Studio gestartet (tmux %s)", tmux_session)
+                logger.info("Unsloth Studio started (tmux %s)", tmux_session)
                 return {
                     "ok": True,
-                    "message": f"{runtime['display_name']} wird gestartet (tmux session '{tmux_session}'). Warmup kann 1-3 Minuten dauern.",
+                    "message": f"{runtime['display_name']} is starting (tmux session '{tmux_session}'). Warmup can take 1-3 minutes.",
                 }
-            return {"ok": False, "message": stderr or f"tmux new-session schlug fehl (exit {exit_code})"}
+            return {"ok": False, "message": stderr or f"tmux new-session failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("Unsloth Start fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("Unsloth start failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type == "flask_wol":
         control_url = (
@@ -2684,30 +2684,30 @@ async def _start_runtime_impl(runtime: dict, *, host: ResolvedHost | None = None
         if not launch_cmd or launch_cmd.strip().startswith("TODO"):
             return {
                 "ok": False,
-                "message": "launch_command nicht konfiguriert — echten PowerShell-Befehl "
-                "eintragen, der den unsloth-OpenAI-Server auf der Box startet (detached, z.B. Start-Process).",
+                "message": "launch_command not configured — enter a real PowerShell command "
+                "that starts the unsloth OpenAI server on the box (detached, e.g. Start-Process).",
             }
         if not await _control_server_reachable(control_url):
             return {
                 "ok": False,
-                "message": "Box nicht erreichbar (:5555). Box zuerst wecken (Wake-on-LAN).",
+                "message": "Box not reachable (:5555). Wake the box first (Wake-on-LAN).",
             }
         _, stderr, rc = await _control_server_powershell(control_url, launch_cmd, timeout=60)
         if rc == 0:
-            logger.info("flask_wol gestartet via %s", control_url)
+            logger.info("flask_wol started via %s", control_url)
             return {
                 "ok": True,
-                "message": f"{runtime['display_name']} wird gestartet. Modell-Warmup kann 1-3 Minuten dauern.",
+                "message": f"{runtime['display_name']} is starting. Model warmup can take 1-3 minutes.",
             }
-        return {"ok": False, "message": stderr or f"PowerShell-Start schlug fehl (rc {rc})"}
+        return {"ok": False, "message": stderr or f"PowerShell start failed (rc {rc})"}
 
     if runtime_type in ("openai_compatible", "cloud"):
         return {
             "ok": False,
-            "message": "Remote-hosted Runtime — Lifecycle wird vom Provider gesteuert.",
+            "message": "Remote-hosted runtime — lifecycle is controlled by the provider.",
         }
 
-    return {"ok": False, "message": f"Unbekannter runtime_type: {runtime_type}"}
+    return {"ok": False, "message": f"Unknown runtime_type: {runtime_type}"}
 
 
 async def stop_runtime(
@@ -2741,22 +2741,22 @@ async def stop_runtime(
         lms_id = runtime.get("lms_identifier", "")
         lms_cli = runtime.get("lms_cli_path", "~/.lmstudio/bin/lms")
         if not lms_id:
-            return {"ok": False, "message": "lms_identifier nicht konfiguriert."}
+            return {"ok": False, "message": "lms_identifier not configured."}
         try:
             _, stderr, exit_code = await _ssh_run(f"{lms_cli} unload {lms_id} 2>&1", host=host)
             if exit_code == 0:
-                logger.info("LM Studio Modell entladen: %s", lms_id)
-                return {"ok": True, "message": f"{runtime['display_name']} wurde entladen. LM Studio läuft weiter."}
-            return {"ok": False, "message": stderr or f"lms unload schlug fehl (exit {exit_code})"}
+                logger.info("LM Studio model unloaded: %s", lms_id)
+                return {"ok": True, "message": f"{runtime['display_name']} was unloaded. LM Studio keeps running."}
+            return {"ok": False, "message": stderr or f"lms unload failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("LMS unload fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("LMS unload failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type in DOCKER_ENGINE_TYPES:
         container_name = (runtime.get("container_name") or "").strip()
         if _is_multi_box_dict(runtime) and (runtime.get("stop_command") or "").strip():
-            # Verbund: nur der eigene Stopp-Befehl nimmt den Worker mit
-            # (Live 04.09.2026: docker stop am Head liess ihn als Waise zurück).
+            # Cluster: only its own stop command takes the worker along
+            # (live 04.09.2026: docker stop on the head left it behind as an orphan).
             return await stop_multi_box_instance(runtime, host=host)
         # RC-1 fix: container_name is None right after a recipe switch (sparkrun
         # assigns a fresh random id each run). Running `docker stop ` with an
@@ -2778,12 +2778,12 @@ async def stop_runtime(
                 f"docker stop {shlex_quote(container_name)}", host=host, timeout=120
             )
             if exit_code == 0:
-                logger.info("Runtime gestoppt: %s (%s)", runtime["id"], container_name)
-                return {"ok": True, "message": f"Container {container_name} wurde gestoppt."}
-            return {"ok": False, "message": stderr or f"docker stop schlug fehl (exit {exit_code})"}
+                logger.info("Runtime stopped: %s (%s)", runtime["id"], container_name)
+                return {"ok": True, "message": f"Container {container_name} was stopped."}
+            return {"ok": False, "message": stderr or f"docker stop failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("Stop fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("Stop failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type == SSH_PROCESS_TYPE:
         return await stop_ssh_process(runtime, host=host)
@@ -2796,12 +2796,12 @@ async def stop_runtime(
             )
             # Exit code 1 with "can't find session" is fine — already stopped
             if exit_code == 0 or "can't find session" in stderr.lower():
-                logger.info("Unsloth Studio gestoppt (tmux %s)", tmux_session)
-                return {"ok": True, "message": f"{runtime['display_name']} wurde gestoppt."}
-            return {"ok": False, "message": stderr or f"tmux kill-session schlug fehl (exit {exit_code})"}
+                logger.info("Unsloth Studio stopped (tmux %s)", tmux_session)
+                return {"ok": True, "message": f"{runtime['display_name']} was stopped."}
+            return {"ok": False, "message": stderr or f"tmux kill-session failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("Unsloth Stop fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("Unsloth Stop failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type == "flask_wol":
         control_url = (
@@ -2811,25 +2811,25 @@ async def stop_runtime(
         )
         if not await _control_server_reachable(control_url):
             # Box already asleep / unreachable → nothing to stop.
-            return {"ok": True, "message": f"{runtime['display_name']} nicht erreichbar — gilt als gestoppt."}
+            return {"ok": True, "message": f"{runtime['display_name']} not reachable — considered stopped."}
         if not _endpoint_port(runtime.get("endpoint", "")):
             # No derivable port → we cannot build a real kill command. Fail loudly
             # instead of running a no-op that would falsely report VRAM freed.
-            return {"ok": False, "message": "Kein Port aus endpoint ableitbar — Stop-Befehl manuell konfigurieren."}
+            return {"ok": False, "message": "No port derivable from endpoint — configure the stop command manually."}
         stop_cmd = _control_server_stop_command(runtime.get("endpoint", ""))
         _, stderr, rc = await _control_server_powershell(control_url, stop_cmd, timeout=30)
         if rc == 0:
-            logger.info("flask_wol gestoppt via %s", control_url)
-            return {"ok": True, "message": f"{runtime['display_name']} wurde gestoppt (Modell aus VRAM entladen)."}
-        return {"ok": False, "message": stderr or f"PowerShell-Stop schlug fehl (rc {rc})"}
+            logger.info("flask_wol stopped via %s", control_url)
+            return {"ok": True, "message": f"{runtime['display_name']} was stopped (model unloaded from VRAM)."}
+        return {"ok": False, "message": stderr or f"PowerShell stop failed (rc {rc})"}
 
     if runtime_type in ("openai_compatible", "cloud"):
         return {
             "ok": False,
-            "message": "Remote-hosted Runtime — Lifecycle wird vom Provider gesteuert.",
+            "message": "Remote-hosted runtime — lifecycle is controlled by the provider.",
         }
 
-    return {"ok": False, "message": f"Unbekannter runtime_type: {runtime_type}"}
+    return {"ok": False, "message": f"Unknown runtime_type: {runtime_type}"}
 
 
 async def restart_runtime(
@@ -2877,8 +2877,8 @@ async def _restart_runtime_impl(
     """Restarts a runtime.
 
     vllm_docker / llamacpp_docker (solo): docker restart via SSH
-    vllm_docker / llamacpp_docker (Verbund, topology.nodes >= 2): stop_command
-    + launch_command — derselbe Weg, den der Autostart-Wächter geht
+    vllm_docker / llamacpp_docker (cluster, topology.nodes >= 2): stop_command
+    + launch_command — the same path the autostart watcher takes
     lmstudio: lms unload + lms load via SSH
     host: resolved host of the runtime (ADR-048); None → legacy chain.
     Returns: {"ok": bool, "message": str}
@@ -2890,7 +2890,7 @@ async def _restart_runtime_impl(
         lms_id = runtime.get("lms_identifier", "")
         lms_cli = runtime.get("lms_cli_path", "~/.lmstudio/bin/lms")
         if not lms_id:
-            return {"ok": False, "message": "lms_identifier nicht konfiguriert."}
+            return {"ok": False, "message": "lms_identifier not configured."}
         try:
             await _ssh_run(f"{lms_cli} unload {lms_id} 2>&1", host=host)
             # Same generous timeout as start_runtime — lms load blocks until
@@ -2899,23 +2899,23 @@ async def _restart_runtime_impl(
                 f"{lms_cli} load {lms_id} --yes 2>&1", host=host, timeout=300
             )
             if exit_code == 0:
-                logger.info("LM Studio Modell neu geladen: %s", lms_id)
-                return {"ok": True, "message": f"{runtime['display_name']} wird neu geladen."}
-            return {"ok": False, "message": stderr or f"lms load schlug fehl (exit {exit_code})"}
+                logger.info("LM Studio model reloaded: %s", lms_id)
+                return {"ok": True, "message": f"{runtime['display_name']} is being reloaded."}
+            return {"ok": False, "message": stderr or f"lms load failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("LMS restart fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("LMS restart failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type in DOCKER_ENGINE_TYPES:
         if _is_multi_box_dict(runtime):
-            # Verbund (topology.nodes >= 2): `docker restart` am Head tauscht
-            # NUR den Head-Container aus. Der Worker behält seine alte
-            # NCCL-Gruppe, der neue Head hängt im Rendezvous und stirbt nach
-            # dem NCCL-Timeout (live 12.09.2026, 22:37 → 22:49). Der einzige
-            # ehrliche Neustart ist derselbe Weg, den der Autostart-Wächter
-            # geht: sauberer Stop über den eigenen stop_command (nimmt den
-            # Worker mit) und Start über launch_command (erzeugt BEIDE
-            # Container neu).
+            # Cluster (topology.nodes >= 2): `docker restart` on the head replaces
+            # ONLY the head container. The worker keeps its old
+            # NCCL group, the new head hangs in the rendezvous and dies after
+            # the NCCL timeout (live 12.09.2026, 22:37 → 22:49). The only
+            # honest restart is the same path the autostart watcher
+            # takes: clean stop via its own stop_command (takes the
+            # worker along) and start via launch_command (recreates BOTH
+            # containers).
             stop_command = (runtime.get("stop_command") or "").strip()
             launch_command = (runtime.get("launch_command") or "").strip()
             if not (stop_command and launch_command):
@@ -2940,46 +2940,46 @@ async def _restart_runtime_impl(
                 else:
                     discovered = await _running_solo_containers(slug, host=host)
             except Exception as e:  # noqa: BLE001
-                logger.error("Restart: container-discovery fehlgeschlagen für %s: %s", runtime["id"], e)
+                logger.error("Restart: container discovery failed for %s: %s", runtime["id"], e)
                 return {
                     "ok": False,
                     "message": (
-                        f"container_name ist nicht gesetzt und die Container-Suche "
-                        f"schlug fehl: {e}. Logs: ~/.cache/mc/runtime-launch-{slug}.log"
+                        f"container_name is not set and the container search "
+                        f"failed: {e}. Logs: ~/.cache/mc/runtime-launch-{slug}.log"
                     ),
                 }
             if not discovered:
-                logger.warning("Restart: kein laufender Spark-Container für %s gefunden", runtime["id"])
+                logger.warning("Restart: no running Spark container found for %s", runtime["id"])
                 return {
                     "ok": False,
                     "message": (
-                        f"Kein laufender Spark-Container für Runtime '{runtime['id']}' gefunden "
-                        f"(container_name nicht gesetzt, kein sparkrun_*_solo aktiv). "
-                        f"Start-Log: ~/.cache/mc/runtime-launch-{slug}.log"
+                        f"No running Spark container found for runtime '{runtime['id']}' "
+                        f"(container_name not set, no sparkrun_*_solo active). "
+                        f"Start log: ~/.cache/mc/runtime-launch-{slug}.log"
                     ),
                 }
             if len(discovered) > 1:
-                logger.warning("Restart: mehrere Spark-Container für %s: %s", runtime["id"], discovered)
+                logger.warning("Restart: several Spark containers for %s: %s", runtime["id"], discovered)
                 return {
                     "ok": False,
                     "message": (
-                        f"Mehrdeutig: {len(discovered)} Spark-Container laufen für "
-                        f"'{runtime['id']}' ({discovered}). Manuelles Eingreifen nötig."
+                        f"Ambiguous: {len(discovered)} Spark containers running for "
+                        f"'{runtime['id']}' ({discovered}). Manual intervention needed."
                     ),
                 }
             container_name = discovered[0]
-            logger.info("Restart: container_name nicht gesetzt, per Sweep gefunden: %s", container_name)
+            logger.info("Restart: container_name not set, found via sweep: %s", container_name)
         try:
             _, stderr, exit_code = await _ssh_run(
                 f"docker restart {container_name}", host=host
             )
             if exit_code == 0:
-                logger.info("Runtime neugestartet: %s (%s)", runtime["id"], container_name)
-                return {"ok": True, "message": f"Container {container_name} wird neugestartet. Warmup dauert 2-5 Minuten."}
-            return {"ok": False, "message": stderr or f"docker restart schlug fehl (exit {exit_code})"}
+                logger.info("Runtime restarted: %s (%s)", runtime["id"], container_name)
+                return {"ok": True, "message": f"Container {container_name} is restarting. Warmup takes 2-5 minutes."}
+            return {"ok": False, "message": stderr or f"docker restart failed (exit {exit_code})"}
         except Exception as e:
-            logger.error("Restart fehlgeschlagen für %s: %s", runtime["id"], e)
-            return {"ok": False, "message": f"SSH-Fehler: {e}"}
+            logger.error("Restart failed for %s: %s", runtime["id"], e)
+            return {"ok": False, "message": f"SSH error: {e}"}
 
     if runtime_type == SSH_PROCESS_TYPE:
         # No `docker restart` equivalent for a bare process: stop, verify it is
@@ -3003,7 +3003,7 @@ async def _restart_runtime_impl(
             return stop_result
         return await start_runtime(runtime, host=host)
 
-    return {"ok": False, "message": f"Unbekannter runtime_type: {runtime_type}"}
+    return {"ok": False, "message": f"Unknown runtime_type: {runtime_type}"}
 
 
 # The host-side wake watcher runs on every new file (WatchPaths) and at least
@@ -3062,12 +3062,12 @@ def _wake_helper_down(wake_dir: Path) -> tuple[str, str] | None:
     """
     beat_age = _wake_helper_heartbeat_age(wake_dir)
     if beat_age is None:
-        return "no_heartbeat", "kein Lebenszeichen"
+        return "no_heartbeat", "no sign of life"
     if beat_age > WAKE_HELPER_HEARTBEAT_S:
-        return "heartbeat_stale", f"letztes Lebenszeichen vor {int(beat_age // 60)} min"
+        return "heartbeat_stale", f"last sign of life {int(beat_age // 60)} min ago"
     stale_age = _stale_wake_request_age(wake_dir)
     if stale_age is not None:
-        return "request_waiting", f"eine Weck-Anfrage wartet seit {int(stale_age // 60)} min"
+        return "request_waiting", f"a wake request has been waiting for {int(stale_age // 60)} min"
     return None
 
 
@@ -3096,22 +3096,22 @@ def _write_wake_request(*, slug: str, label: str, mac: str, ip: str | None) -> d
     if down is not None:
         reason, why = down
         logger.warning(
-            "Weck-Helfer läuft nicht (%s, %s in %s) — kein Wake für %s",
+            "Wake helper not running (%s, %s in %s) — no wake for %s",
             reason, why, wake_dir, slug,
         )
         return {
             "ok": False,
             "helper_down": True,
             "reason": reason,
-            "message": f"Weck-Helfer auf dem Mac läuft nicht ({why}). "
-            f"{label} wurde nicht geweckt.",
+            "message": f"The wake helper on the Mac is not running ({why}). "
+            f"{label} was not woken.",
         }
     pending = wake_dir / f"{safe_slug}.request.json"
     if pending.exists():
         return {
             "ok": True,
-            "message": f"Wake-on-LAN für {label} ist schon unterwegs. "
-            "Box braucht ~1-2 Min bis erreichbar.",
+            "message": f"Wake-on-LAN for {label} is already on its way. "
+            "The box needs ~1-2 min until reachable.",
         }
     payload = {
         "slug": slug,
@@ -3124,15 +3124,15 @@ def _write_wake_request(*, slug: str, label: str, mac: str, ip: str | None) -> d
         wake_dir.mkdir(parents=True, exist_ok=True)
         target = pending
         target.write_text(json.dumps(payload), encoding="utf-8")
-        logger.info("Wake-on-LAN Trigger geschrieben: %s (mac=%s)", target, mac)
+        logger.info("Wake-on-LAN trigger written: %s (mac=%s)", target, mac)
         return {
             "ok": True,
-            "message": f"Wake-on-LAN ausgelöst für {label}. "
-            "Box braucht ~1-2 Min bis erreichbar.",
+            "message": f"Wake-on-LAN triggered for {label}. "
+            "The box needs ~1-2 min until reachable.",
         }
     except Exception as e:
-        logger.error("Wake-Trigger schreiben fehlgeschlagen für %s: %s", slug, e)
-        return {"ok": False, "message": f"Konnte Wake-Trigger nicht schreiben: {e}"}
+        logger.error("Writing wake trigger failed for %s: %s", slug, e)
+        return {"ok": False, "message": f"Could not write wake trigger: {e}"}
 
 
 async def wake_runtime(runtime: dict, *, host: ResolvedHost | None = None) -> dict:
@@ -3144,14 +3144,14 @@ async def wake_runtime(runtime: dict, *, host: ResolvedHost | None = None) -> di
     Returns {"ok": bool, "message": str}.
     """
     if not (runtime.get("power_managed") or (host is not None and host.power_managed)):
-        return {"ok": False, "message": "Runtime ist nicht power_managed — kein Wake-on-LAN."}
+        return {"ok": False, "message": "Runtime is not power_managed — no Wake-on-LAN."}
     mac = (
         (host.wol_mac_address if host else None)
         or runtime.get("wol_mac_address")
         or settings.wol_mac
     )
     if not mac:
-        return {"ok": False, "message": "Keine wol_mac_address konfiguriert."}
+        return {"ok": False, "message": "No wol_mac_address configured."}
 
     slug = runtime.get("slug") or runtime.get("id") or "runtime"
     return _write_wake_request(
@@ -3176,10 +3176,10 @@ async def wake_host(host: ResolvedHost) -> dict:
     Returns {"ok": bool, "message": str}.
     """
     if not host.power_managed:
-        return {"ok": False, "message": "Host ist nicht power_managed — kein Wake-on-LAN."}
+        return {"ok": False, "message": "Host is not power_managed — no Wake-on-LAN."}
     mac = host.wol_mac_address or settings.wol_mac
     if not mac:
-        return {"ok": False, "message": "Keine wol_mac_address konfiguriert."}
+        return {"ok": False, "message": "No wol_mac_address configured."}
     ip = host.ssh_host
     if not ip and host.control_url:
         ip = urlparse(host.control_url).hostname
@@ -3200,12 +3200,12 @@ async def lms_unload_all(host: ResolvedHost | None = None) -> dict:
     try:
         _, stderr, exit_code = await _ssh_run(f"{_LMS_CLI} unload --all 2>&1", host=host)
         if exit_code == 0:
-            logger.info("Alle LM Studio Modelle entladen")
-            return {"ok": True, "message": "Alle Modelle entladen."}
-        return {"ok": False, "message": stderr or f"lms unload --all schlug fehl (exit {exit_code})"}
+            logger.info("All LM Studio models unloaded")
+            return {"ok": True, "message": "All models unloaded."}
+        return {"ok": False, "message": stderr or f"lms unload --all failed (exit {exit_code})"}
     except Exception as e:
-        logger.error("lms_unload_all fehlgeschlagen: %s", e)
-        return {"ok": False, "message": f"SSH-Fehler: {e}"}
+        logger.error("lms_unload_all failed: %s", e)
+        return {"ok": False, "message": f"SSH error: {e}"}
 
 
 async def lms_get_loaded_models(host: ResolvedHost | None = None) -> list[str]:
@@ -3224,20 +3224,20 @@ async def lms_get_loaded_models(host: ResolvedHost | None = None) -> list[str]:
         if not isinstance(data, list):
             return []
         models = [item["modelKey"] for item in data if isinstance(item, dict) and "modelKey" in item]
-        logger.info("Aktuell geladene LMS Modelle: %s", models)
+        logger.info("Currently loaded LMS models: %s", models)
         return models
     except _json.JSONDecodeError:
         # Fallback: parse text table (first column = identifier, skip header)
-        logger.warning("lms ps --json nicht verfügbar, parse Text-Output")
+        logger.warning("lms ps --json not available, parsing text output")
         models = []
         for line in stdout.splitlines():
             parts = line.split()
             if parts and "/" in parts[0] and parts[0] != "IDENTIFIER":
                 models.append(parts[0])
-        logger.info("Aktuell geladene LMS Modelle (text): %s", models)
+        logger.info("Currently loaded LMS models (text): %s", models)
         return models
     except Exception as e:
-        logger.error("lms_get_loaded_models fehlgeschlagen: %s", e)
+        logger.error("lms_get_loaded_models failed: %s", e)
         return []
 
 
@@ -3257,12 +3257,12 @@ async def lms_load_by_id(
             f"{_LMS_CLI} load {model_id} --yes{ctx_flag} 2>&1", host=host, timeout=300
         )
         if exit_code == 0:
-            logger.info("LM Studio Modell geladen (by ID): %s (ctx=%s)", model_id, context_length or "default")
-            return {"ok": True, "message": f"{model_id} geladen."}
-        return {"ok": False, "message": stderr or f"lms load schlug fehl (exit {exit_code})"}
+            logger.info("LM Studio model loaded (by ID): %s (ctx=%s)", model_id, context_length or "default")
+            return {"ok": True, "message": f"{model_id} loaded."}
+        return {"ok": False, "message": stderr or f"lms load failed (exit {exit_code})"}
     except Exception as e:
-        logger.error("lms_load_by_id fehlgeschlagen für %s: %s", model_id, e)
-        return {"ok": False, "message": f"SSH-Fehler: {e}"}
+        logger.error("lms_load_by_id failed for %s: %s", model_id, e)
+        return {"ok": False, "message": f"SSH error: {e}"}
 
 
 def _parse_lms_ls(stdout: str) -> list[dict]:
@@ -3326,7 +3326,7 @@ async def list_lms_models(host: ResolvedHost | None = None) -> list[dict]:
         stdout, _, _ = await _ssh_run(f"{_LMS_CLI} ls 2>/dev/null", host=host)
         return _parse_lms_ls(stdout)
     except Exception as e:
-        logger.warning("lms ls fehlgeschlagen: %s", e)
+        logger.warning("lms ls failed: %s", e)
         return []
 
 
@@ -3350,14 +3350,14 @@ async def lms_download_model(
     command = f"nohup {_LMS_CLI} get '{short_name}' --yes > {log_path} 2>&1 &"
     try:
         await _ssh_run(command, host=host)
-        logger.info("LMS Download gestartet: %s", model_id)
+        logger.info("LMS download started: %s", model_id)
         return {
             "ok": True,
-            "message": f"Download gestartet. '{model_id}' erscheint in der Liste wenn fertig.",
+            "message": f"Download started. '{model_id}' appears in the list when done.",
         }
     except Exception as e:
-        logger.error("LMS Download fehlgeschlagen für %s: %s", model_id, e)
-        return {"ok": False, "message": f"SSH-Fehler: {e}"}
+        logger.error("LMS Download failed for %s: %s", model_id, e)
+        return {"ok": False, "message": f"SSH error: {e}"}
 
 
 async def lms_delete_model(model_id: str, host: ResolvedHost | None = None) -> dict:
@@ -3370,14 +3370,14 @@ async def lms_delete_model(model_id: str, host: ResolvedHost | None = None) -> d
         )
         dirs = [d.strip() for d in find_out.strip().splitlines() if d.strip()]
         if not dirs:
-            return {"ok": False, "message": f"Modell '{model_id}' nicht gefunden."}
+            return {"ok": False, "message": f"Model '{model_id}' not found."}
         for d in dirs:
             await _ssh_run(f"rm -rf '{d}'", host=host)
-        logger.info("LMS Modell gelöscht: %s → %s", model_id, dirs)
-        return {"ok": True, "message": f"'{model_id}' wurde gelöscht."}
+        logger.info("LMS model deleted: %s → %s", model_id, dirs)
+        return {"ok": True, "message": f"'{model_id}' was deleted."}
     except Exception as e:
-        logger.error("LMS Delete fehlgeschlagen für %s: %s", model_id, e)
-        return {"ok": False, "message": f"SSH-Fehler: {e}"}
+        logger.error("LMS Delete failed for %s: %s", model_id, e)
+        return {"ok": False, "message": f"SSH error: {e}"}
 
 
 # ── DGX Spark Hardware Metrics ────────────────────────────────────────────────
@@ -3509,7 +3509,7 @@ async def get_host_metrics(host: ResolvedHost | None) -> dict:
         return _parse_spark_metrics(stdout)
     except Exception as e:
         logger.warning(
-            "Host-Metriken nicht abrufbar (%s): %s",
+            "Host metrics not retrievable (%s): %s",
             (host.slug or host.ssh_host) if host else "settings-fallback", e,
         )
         return dict(_SPARK_UNREACHABLE)
@@ -3561,7 +3561,7 @@ async def search_lmstudio_catalog(query: str) -> list[dict]:
             results.append({"model_id": model_id, "name": name, "params": params_val, "size_gb": size_gb})
         return results
     except Exception as e:
-        logger.warning("LM Studio Catalog Suche fehlgeschlagen: %s", e)
+        logger.warning("LM Studio catalog search failed: %s", e)
         return []
 
 
@@ -3577,7 +3577,7 @@ async def get_hf_repo_files(repo_id: str) -> dict:
                 headers=headers,
             )
             if resp.status_code == 404:
-                return {"error": "Repo nicht gefunden"}
+                return {"error": "Repo not found"}
             resp.raise_for_status()
             data = resp.json()
         files = [
@@ -3586,12 +3586,12 @@ async def get_hf_repo_files(repo_id: str) -> dict:
             if s.get("rfilename", "").endswith(".gguf")
         ]
         if not files:
-            return {"error": "Keine GGUF-Dateien in diesem Repo gefunden"}
+            return {"error": "No GGUF files found in this repo"}
         name = repo_id.split("/")[-1] if "/" in repo_id else repo_id
         return {"repo_id": repo_id, "name": name, "files": files}
     except Exception as e:
-        logger.warning("HF Repo Abfrage fehlgeschlagen für %s: %s", repo_id, e)
-        return {"error": f"Fehler: {e}"}
+        logger.warning("HF repo query failed for %s: %s", repo_id, e)
+        return {"error": f"Error: {e}"}
 
 
 async def download_hf_file(
@@ -3625,11 +3625,11 @@ async def download_hf_file(
     )
     try:
         await _ssh_run(command, host=host)
-        logger.info("HF Download gestartet: %s / %s", repo_id, filename)
-        return {"ok": True, "message": f"Download gestartet. '{filename}' erscheint in LM Studio wenn fertig."}
+        logger.info("HF download started: %s / %s", repo_id, filename)
+        return {"ok": True, "message": f"Download started. '{filename}' appears in LM Studio when done."}
     except Exception as e:
-        logger.error("HF Download fehlgeschlagen %s/%s: %s", repo_id, filename, e)
-        return {"ok": False, "message": f"SSH-Fehler: {e}"}
+        logger.error("HF download failed %s/%s: %s", repo_id, filename, e)
+        return {"ok": False, "message": f"SSH error: {e}"}
 
 
 async def get_active_downloads(host: ResolvedHost | None = None) -> list[dict]:
@@ -3662,10 +3662,10 @@ async def get_active_downloads(host: ResolvedHost | None = None) -> list[dict]:
                 "name": model_id,
                 "type": "lmstudio",
                 "progress_pct": pct,
-                "progress_text": last_line or "Lädt...",
+                "progress_text": last_line or "Loading...",
             })
     except Exception as e:
-        logger.warning("Download-Check (lms) fehlgeschlagen: %s", e)
+        logger.warning("Download check (lms) failed: %s", e)
 
     # ── HF curl processes ──
     try:
@@ -3691,10 +3691,10 @@ async def get_active_downloads(host: ResolvedHost | None = None) -> list[dict]:
                 "type": "huggingface",
                 "repo": repo,
                 "progress_pct": None,
-                "progress_text": f"{size_gb} GB geladen" if size_bytes > 0 else "Verbinde...",
+                "progress_text": f"{size_gb} GB loaded" if size_bytes > 0 else "Connecting...",
             })
     except Exception as e:
-        logger.warning("Download-Check (HF) fehlgeschlagen: %s", e)
+        logger.warning("Download check (HF) failed: %s", e)
 
     return results
 
@@ -3718,8 +3718,8 @@ async def cancel_download(model_name: str, host: ResolvedHost | None = None) -> 
         # Remove log file
         safe_id = model_name.replace("/", "_").replace(" ", "_")
         await _ssh_run(f"rm -f /tmp/lms-download-{safe_id}.log 2>/dev/null; true", host=host)
-        logger.info("Download abgebrochen: %s", model_name)
-        return {"ok": True, "message": f"Download '{model_name}' abgebrochen."}
+        logger.info("Download cancelled: %s", model_name)
+        return {"ok": True, "message": f"Download '{model_name}' cancelled."}
     except Exception as e:
-        logger.error("Cancel fehlgeschlagen für %s: %s", model_name, e)
-        return {"ok": False, "message": f"Fehler: {e}"}
+        logger.error("Cancel failed for %s: %s", model_name, e)
+        return {"ok": False, "message": f"Error: {e}"}

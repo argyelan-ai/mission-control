@@ -193,7 +193,7 @@ async def test_a_box_that_is_too_small_is_grey_with_the_numbers(auth_client, ses
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
 
     assert entry["startable"] is False
-    assert entry["reason"] == "Box 'box-a' hat 60 GB, Rezept braucht 100 GB."
+    assert entry["reason"] == "Box 'box-a' has 60 GB, recipe needs 100 GB."
     assert entry["capacity"]["ok"] is False
 
 
@@ -243,7 +243,7 @@ async def test_missing_telemetry_warns_but_does_not_block(auth_client, session):
 
     assert entry["startable"] is True
     assert entry["capacity"]["ok"] is True
-    assert entry["capacity"]["warnings"] == ["Box 'box-a': Kapazität unbekannt (keine Telemetrie)."]
+    assert entry["capacity"]["warnings"] == ["Box 'box-a': capacity unknown (no telemetry)."]
     assert entry["capacity"]["boxes"] == [
         {"slug": "box-a", "mem_total_gb": None, "mem_available_gb": None, "disk_free_gb": None}
     ]
@@ -263,7 +263,7 @@ async def test_little_free_memory_warns_but_stays_startable(auth_client, session
     assert entry["startable"] is True
     assert entry["reason"] is None
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-a': nur 20 GB frei, Start kann am Speicher scheitern."
+        "Box 'box-a': only 20 GB free, start may fail on memory."
     ]
 
 
@@ -298,7 +298,7 @@ async def test_a_shared_box_still_warns_when_nothing_would_be_evicted(auth_clien
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
 
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-a': nur 20 GB frei, Start kann am Speicher scheitern."
+        "Box 'box-a': only 20 GB free, start may fail on memory."
     ]
 
 
@@ -318,7 +318,7 @@ async def test_a_full_disk_warns_but_does_not_block(auth_client, session):
     assert entry["startable"] is True
     assert entry["capacity"]["ok"] is True
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-a': nur 30 GB Platte frei, die Gewichte brauchen etwa 110 GB."
+        "Box 'box-a': only 30 GB disk free, the weights need about 110 GB."
     ]
 
 
@@ -362,7 +362,7 @@ async def test_a_duo_checks_head_and_worker(auth_client, session):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-duo"]
 
     assert entry["startable"] is False
-    assert entry["reason"] == "Box 'box-b' hat 60 GB, Rezept braucht 100 GB."
+    assert entry["reason"] == "Box 'box-b' has 60 GB, recipe needs 100 GB."
     assert [b["slug"] for b in entry["capacity"]["boxes"]] == ["box-a", "box-b"]
 
 
@@ -384,7 +384,7 @@ async def test_a_duo_warns_for_the_worker_box_too(auth_client, session):
 
     assert entry["startable"] is True
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-b': nur 30 GB frei, Start kann am Speicher scheitern."
+        "Box 'box-b': only 30 GB free, start may fail on memory."
     ]
 
 
@@ -433,7 +433,7 @@ async def test_starting_on_a_too_small_box_is_409_and_touches_nothing(auth_clien
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
 
     assert resp.status_code == 409, resp.text
-    assert resp.json()["detail"] == "Box 'box-a' hat 60 GB, Rezept braucht 100 GB."
+    assert resp.json()["detail"] == "Box 'box-a' has 60 GB, recipe needs 100 GB."
     assert start.await_count == 0
     assert evict.await_count == 0
     assert ssh.calls == []
@@ -466,7 +466,7 @@ async def test_starting_a_duo_with_a_too_small_worker_is_409(auth_client, sessio
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-duo/start")
 
     assert resp.status_code == 409, resp.text
-    assert resp.json()["detail"] == "Box 'box-b' hat 60 GB, Rezept braucht 100 GB."
+    assert resp.json()["detail"] == "Box 'box-b' has 60 GB, recipe needs 100 GB."
     assert evict.await_count == 0
     assert ssh.calls == []
 

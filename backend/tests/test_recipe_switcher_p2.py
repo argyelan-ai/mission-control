@@ -264,7 +264,7 @@ async def test_agent_host_without_ssh_host_reports_it_honestly(auth_client, sess
     with _probe(set()):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
     assert entry["startable"] is False
-    assert entry["reason"].startswith("Box hat keinen SSH-Zugang")
+    assert entry["reason"].startswith("Box has no SSH access")
     resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
     assert resp.status_code == 409
 
@@ -382,7 +382,7 @@ async def test_exclusive_field_drives_the_port_collision_rule(auth_client, sessi
     with _probe({"blocker"}):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
     assert entry["startable"] is False
-    assert entry["reason"] == "Port 8000 auf dieser Box belegt durch Blocker"
+    assert entry["reason"] == "Port 8000 on this box is taken by Blocker"
 
 
 @pytest.mark.asyncio

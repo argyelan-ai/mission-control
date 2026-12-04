@@ -35,5 +35,5 @@ def delete_mcp_media_for_task(task_id: uuid.UUID | str) -> int:
             shutil.rmtree(target)
             removed += 1
         except OSError as e:
-            logger.warning("MCP-Media nicht löschbar (%s): %s", target, e)
+            logger.warning("MCP media could not be deleted (%s): %s", target, e)
     return removed

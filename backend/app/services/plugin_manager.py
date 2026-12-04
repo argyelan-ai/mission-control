@@ -54,14 +54,14 @@ def list_available_plugins() -> list[CliPlugin]:
     """Reads the master installed_plugins.json from the shared cache."""
     master_file = _plugins_dir() / "installed_plugins.json"
     if not master_file.exists():
-        logger.warning("Shared installed_plugins.json nicht gefunden: %s", master_file)
+        logger.warning("Shared installed_plugins.json not found: %s", master_file)
         return []
 
     try:
         data = json.loads(master_file.read_text())
         plugins_dict = data.get("plugins", {})
     except (json.JSONDecodeError, OSError) as e:
-        logger.error("Fehler beim Lesen von installed_plugins.json: %s", e)
+        logger.error("Error reading installed_plugins.json: %s", e)
         return []
 
     result = []
@@ -256,7 +256,7 @@ def sync_agent_plugins_to_disk(
         mirror_file.write_text(content)
         written["settings.json"] = True
     except Exception as e:
-        logger.error("Fehler beim Schreiben von settings.json fuer %s: %s", agent_slug, e)
+        logger.error("Error writing settings.json for %s: %s", agent_slug, e)
         written["settings.json"] = False
 
     # statusline-mc.sh — the script settings.json's `statusLine.command`
@@ -273,7 +273,7 @@ def sync_agent_plugins_to_disk(
             written["statusline-mc.sh"] = True
         except Exception as e:
             logger.error(
-                "Fehler beim Kopieren von statusline-mc.sh fuer %s: %s", agent_slug, e
+                "Error copying statusline-mc.sh for %s: %s", agent_slug, e
             )
             written["statusline-mc.sh"] = False
 
@@ -284,7 +284,7 @@ def sync_agent_plugins_to_disk(
         ipj_file.write_text(content)
         written["installed_plugins.json"] = True
     except Exception as e:
-        logger.error("Fehler beim Schreiben von installed_plugins.json fuer %s: %s", agent_slug, e)
+        logger.error("Error writing installed_plugins.json for %s: %s", agent_slug, e)
         written["installed_plugins.json"] = False
 
     # known_marketplaces.json — copy with container paths
@@ -298,7 +298,7 @@ def sync_agent_plugins_to_disk(
         km_out.write_text(json.dumps(rewritten, indent=2))
         written["known_marketplaces.json"] = True
     except Exception as e:
-        logger.error("Fehler beim Schreiben von known_marketplaces.json fuer %s: %s", agent_slug, e)
+        logger.error("Error writing known_marketplaces.json for %s: %s", agent_slug, e)
         written["known_marketplaces.json"] = False
 
     # cache/ and marketplaces/ — only copy needed marketplace dirs
@@ -341,7 +341,7 @@ def sync_agent_plugins_to_disk(
 
             written[dirname] = True
         except Exception as e:
-            logger.error("Fehler beim Sync von %s fuer %s: %s", dirname, agent_slug, e)
+            logger.error("Error syncing %s for %s: %s", dirname, agent_slug, e)
             written[dirname] = False
 
     return written
@@ -373,7 +373,7 @@ def list_github_skill_repos() -> list[GithubSkillRepo]:
         data = json.loads(lock_file.read_text())
         skills_map = data.get("skills", {})
     except (json.JSONDecodeError, OSError) as e:
-        logger.error("Fehler beim Lesen von skills-lock.json: %s", e)
+        logger.error("Error reading skills-lock.json: %s", e)
         return []
 
     result = []
@@ -411,7 +411,7 @@ def _custom_skills_dir() -> Path:
 class CustomSkill(BaseModel):
     name: str           # "mc-debug"
     description: str    # from SKILL.md frontmatter (first line after name:)
-    path: str           # absoluter Pfad
+    path: str           # absolute path
 
 
 def list_skills_in_dir(skills_dir: Path) -> list[CustomSkill]:
@@ -544,10 +544,10 @@ def sync_agent_skills_to_disk(
             shutil.copytree(src, target / skill_name, symlinks=False, ignore=skill_ignore)
             result[skill_name] = True
         except (OSError, shutil.Error) as e:
-            logger.error("Skill-Kopie fehlgeschlagen %s → %s: %s", skill_name, agent_slug, e)
+            logger.error("Skill copy failed %s → %s: %s", skill_name, agent_slug, e)
             result[skill_name] = False
 
     logger.info("Skills synced for %s: %d/%d (%s)",
                 agent_slug, sum(result.values()), len(allowed),
-                ", ".join(sorted(result.keys())) or "keine")
+                ", ".join(sorted(result.keys())) or "none")
     return result

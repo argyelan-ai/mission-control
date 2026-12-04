@@ -251,9 +251,9 @@ async def test_unknown_disabled_and_sleeping_boxes_are_422(session):
     rt = await _duo_rt(session, "duo", a)
 
     for worker_id, words in (
-        (uuid.uuid4(), "nicht eingetragen"),
-        (off.id, "ausgeschaltet"),
-        (sleepy.id, "schläft bei Bedarf"),
+        (uuid.uuid4(), "not registered"),
+        (off.id, "turned off"),
+        (sleepy.id, "sleeps on demand"),
     ):
         with pytest.raises(rm.MembershipError) as exc:
             await rm.set_members(session, rt, rm.duo(a.id, worker_id))
@@ -391,7 +391,7 @@ async def test_crud_patch_of_a_running_duo_to_another_worker_is_409(auth_client,
             json={"topology": {"nodes": 2, "worker_host_id": str(c.id)}},
         )
     assert resp.status_code == 409, resp.text
-    assert "erst stoppen" in resp.json()["detail"]
+    assert "stop it first" in resp.json()["detail"]
     rt = (await session.exec(select(Runtime).where(Runtime.slug == "duo"))).one()
     assert await _rows(session, rt.id) == [("head", 0, a.id), ("worker", 1, b.id)]
 
@@ -407,7 +407,7 @@ async def test_crud_a_sleeping_worker_is_refused(auth_client, session):
         )
     # Refused by the candidate rule (same as the recipe start) before any write.
     assert resp.status_code == 409, resp.text
-    assert "schläft bei Bedarf" in resp.json()["detail"]
+    assert "sleeps on demand" in resp.json()["detail"]
     assert (await session.exec(select(Runtime).where(Runtime.slug == "duo"))).first() is None
 
 
@@ -569,7 +569,7 @@ async def test_audit_repairs_a_legacy_worker_field_and_reports_it(session):
         )
     ).all()
     assert len(events) == 1
-    assert "box-b gilt jetzt als belegt" in events[0].title
+    assert "box-b now counts as occupied" in events[0].title
 
     assert await rm.membership_audit(session, repair=True) == []
 

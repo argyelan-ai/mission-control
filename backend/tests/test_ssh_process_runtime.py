@@ -203,7 +203,7 @@ async def test_state_unknown_without_any_handle():
         )
     assert state["state"] == "unknown"
     assert state["container_status"] == "unconfigured"
-    assert "beweist nichts" in state["state_message"]
+    assert "proves nothing" in state["state_message"]
     # Ein antwortender Port darf daran nichts ändern — er wird nicht gefragt.
     probe.assert_not_awaited()
 
@@ -239,7 +239,7 @@ async def test_start_is_idempotent_when_already_ready():
         result = await runtime_manager._start_runtime_impl(_rt(), host=_host())
 
     assert result["ok"] is True
-    assert "läuft bereits" in result["message"]
+    assert "already running" in result["message"]
     assert all("nohup" not in c for c in calls)
 
 
@@ -249,7 +249,7 @@ async def test_start_is_idempotent_while_still_warming():
             patch.object(runtime_manager, "_probe_http", AsyncMock(return_value=False)):
         result = await runtime_manager._start_runtime_impl(_rt(), host=_host())
     assert result["ok"] is True
-    assert "startet bereits" in result["message"]
+    assert "already starting" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -388,7 +388,7 @@ async def test_stop_fails_when_the_process_survives():
         result = await runtime_manager.stop_runtime(_rt(), host=_host())
 
     assert result["ok"] is False
-    assert "läuft nach dem Stop-Befehl weiter" in result["message"]
+    assert "keeps running after the stop command" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -770,7 +770,7 @@ async def test_start_is_aborted_when_the_neighbour_cannot_be_stopped(session):
 
     assert result["ok"] is False
     assert "qwen-general" in result["message"]
-    assert "abgebrochen" in result["message"]
+    assert "aborted" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -887,7 +887,7 @@ def test_docker_engines_still_require_the_label():
 
 
 def test_ssh_process_without_a_template_says_so():
-    with pytest.raises(ValueError, match="eigenes launch_template"):
+    with pytest.raises(ValueError, match="own launch_template"):
         build_launch_command(
             engine=SSH_PROCESS, model_identifier="x", slug="y", port=8888,
         )
@@ -906,14 +906,14 @@ def test_install_template_renders_the_same_placeholders():
 
 
 def test_install_command_refuses_an_unknown_placeholder():
-    with pytest.raises(ValueError, match="Unbekannte Platzhalter"):
+    with pytest.raises(ValueError, match="Unknown placeholders"):
         build_install_command(
             slug="x", install_template="run --secret {api_key}",
         )
 
 
 def test_install_command_without_a_template_is_a_clear_error():
-    with pytest.raises(ValueError, match="nichts zu installieren"):
+    with pytest.raises(ValueError, match="nothing to install"):
         build_install_command(slug="x", install_template="")
 
 
@@ -1076,7 +1076,7 @@ async def test_install_warns_when_the_disk_is_too_small():
 
     log = await recipe_install.read_log("host-1", "ds4")
     warnings = [line for line in log["lines"] if line["level"] == "warn"]
-    assert any("20.0 GB frei" in line["text"] for line in warnings)
+    assert any("20.0 GB free" in line["text"] for line in warnings)
     # Warned, and still ran.
     status = await recipe_install.get_status("host-1", "ds4")
     assert status["status"] == recipe_install.STATUS_DONE
@@ -1251,7 +1251,7 @@ async def test_install_endpoint_400s_without_an_install_template(auth_client, se
         "/api/v1/local-registry/laguna-s21-nvfp4/install", json={"host_id": "spark"}
     )
     assert response.status_code == 400
-    assert "nichts zu installieren" in response.json()["detail"]
+    assert "nothing to install" in response.json()["detail"]
 
 
 @pytest.mark.asyncio

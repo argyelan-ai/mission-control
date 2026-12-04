@@ -367,7 +367,7 @@ def test_tool_result_error_flag():
 def test_tool_result_image_block_is_marked_not_dropped():
     (ev,) = parse(TOOL_RESULT_IMAGE_LINE)
     assert "Read image file" in ev["content"]
-    assert "[Bild: image/webp]" in ev["content"]
+    assert "[Image: image/webp]" in ev["content"]
 
 
 def test_tool_result_without_call_id_is_dropped():

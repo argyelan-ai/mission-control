@@ -109,7 +109,7 @@ async def provision_agent_background(agent_id: uuid.UUID) -> None:
     async with AsyncSession(engine, expire_on_commit=False) as session:
         agent = await session.get(Agent, agent_id)
         if not agent:
-            logger.error("provision_agent_background: Agent %s nicht gefunden", agent_id)
+            logger.error("provision_agent_background: Agent %s not found", agent_id)
             return
 
         runtime = getattr(agent, "agent_runtime", "cli-bridge") or "cli-bridge"
@@ -168,10 +168,10 @@ async def provision_agent_background(agent_id: uuid.UUID) -> None:
                 await emit_event(
                     session,
                     "agent.provision_failed",
-                    f"{agent.name}: Config-Files noch nicht auf Disk "
-                    f"({sync_results['_error']}) — auf der Agent-Seite "
-                    "«Provision» ausfuehren (cli-bridge Host-Helper noetig, "
-                    "siehe docs/setup/first-agent.md).",
+                    f"{agent.name}: config files not on disk yet "
+                    f"({sync_results['_error']}) - run \"Provision\" on the "
+                    "agent page (cli-bridge host helper needed, "
+                    "see docs/setup/first-agent.md).",
                     severity="warning",
                     agent_id=agent.id,
                     board_id=agent.board_id,
@@ -197,9 +197,9 @@ async def provision_agent_background(agent_id: uuid.UUID) -> None:
                 await emit_event(
                     session,
                     "agent.provision_failed",
-                    f"{agent.name}: Config-Files ok, aber Container-Start "
-                    f"fehlgeschlagen ({start_status}) — docker logs "
-                    f"{start_result.get('container') or 'mc-agent-<slug>'} prüfen.",
+                    f"{agent.name}: config files ok, but container start "
+                    f"failed ({start_status}) - check docker logs "
+                    f"{start_result.get('container') or 'mc-agent-<slug>'}.",
                     severity="warning",
                     agent_id=agent.id,
                     board_id=agent.board_id,
@@ -251,7 +251,7 @@ async def provision_agent_background(agent_id: uuid.UUID) -> None:
         await emit_event(
             session,
             "agent.created",
-            f"{agent.name} erstellt (runtime '{runtime}' nicht provisionierbar — manuelles Setup noetig)",
+            f"{agent.name} created (runtime '{runtime}' cannot be provisioned - manual setup needed)",
             severity="warning",
             agent_id=agent.id,
             board_id=agent.board_id,

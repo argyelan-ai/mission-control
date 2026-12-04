@@ -149,18 +149,18 @@ def incompat_reason(harness: str, runtime: Runtime) -> str | None:
     proto = runtime_protocol(runtime)
     if harness == "claude" and proto == "openai":
         return (
-            f"{label} spricht nur das Anthropic-Protokoll — "
-            f"'{runtime.slug}' ist ein OpenAI-kompatibler Provider. "
-            f"Nutze omp oder OpenClaude (Claude Code x OpenAI kommt in v2 via Proxy)."
+            f"{label} only speaks the Anthropic protocol — "
+            f"'{runtime.slug}' is an OpenAI-compatible provider. "
+            f"Use omp or OpenClaude (Claude Code x OpenAI comes in v2 via proxy)."
         )
     if proto == "anthropic":
         return (
-            f"{label} unterstuetzt keine Anthropic-OAuth-Provider — "
-            f"'{runtime.slug}' braucht das Harness Claude Code."
+            f"{label} does not support Anthropic OAuth providers — "
+            f"'{runtime.slug}' needs the Claude Code harness."
         )
     return (
-        f"Provider '{runtime.slug}' (Typ '{runtime.runtime_type}') ist kein "
-        f"Standard-Protokoll und kann nicht frei kombiniert werden."
+        f"Provider '{runtime.slug}' (type '{runtime.runtime_type}') is not a "
+        f"standard protocol and cannot be combined freely."
     )
 
 
@@ -268,14 +268,14 @@ def requires_runtime_binding(harness: str | None) -> bool:
     return (harness or "") in HARNESSES_REQUIRING_RUNTIME_BINDING
 
 
-# ── ADR-084: ACP als Harness-Eigenschaft + Fähigkeiten-Matrix ───────────────
+# ── ADR-084: ACP as a harness property + capability matrix ──────────────────
 #
-# Verhalten leitet sich aus Harness und Runtime-Fähigkeit ab, NIE aus der
-# Identität eines Agenten. ADR-081 hatte den omp-ACP-Treiber per
-# Namensliste (OMP_ACP_AGENT_SLUGS) deployment-konfiguriert — ein frisch
-# angelegter Agent fiel dadurch auf den nativen TUI-Pfad zurück (Pane-Scrape,
-# Komposer-Verifikation, Hook-Signal-Datei; docs/dispatch-path-parity.md
-# Zeilen 20/33/43), mit vier gescheiterten Versuchen als Live-Evidenz.
+# Behaviour is derived from harness and runtime capability, NEVER from the
+# identity of an agent. ADR-081 configured the omp ACP driver per deployment
+# via a name list (OMP_ACP_AGENT_SLUGS) — a freshly created agent therefore
+# fell back to the native TUI path (pane scrape, composer verification,
+# hook signal file; docs/dispatch-path-parity.md lines 20/33/43), with four
+# failed attempts as live evidence.
 
 
 # omp aborts a model turn after 300 s without an SSE event. A local engine

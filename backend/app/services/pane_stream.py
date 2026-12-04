@@ -1,17 +1,17 @@
-"""Den Terminal-Strom eines Agenten an- und abschalten (Live-Schicht).
+"""Switch an agent's terminal stream on and off (live layer).
 
-``tmux pipe-pane`` schreibt alles, was in einem Pane erscheint, fortlaufend in
-eine Datei — Push statt Abfrage. Die Datei liegt im Container unter
-``/home/agent/.claude``, und dieses Verzeichnis ist bei JEDEM Agenten-Container
-auf den Host gemountet (live geprueft fuer claude, omp und kimi:
+``tmux pipe-pane`` continuously writes everything that appears in a pane to a
+file — push instead of polling. The file lives in the container under
+``/home/agent/.claude``, and this directory is mounted onto the host for EVERY
+agent container (verified live for claude, omp and kimi:
 ``~/.mc/agents/<slug>/claude-config`` → ``/home/agent/.claude``).
 
-Damit liest das Backend den Strom mit derselben Mechanik wie ein Transkript:
-Byte-Offsets, Datei-I/O im Thread, Fehler pro Durchlauf abgefangen. Kein neuer
-Transportweg, kein zusaetzlicher Dienst, keine zweite WebSocket-Kette.
+So the backend reads the stream with the same mechanism as a transcript:
+byte offsets, file I/O in a thread, errors caught per pass. No new transport,
+no extra service, no second WebSocket chain.
 
-Der Strom ist die Kuer, das Transkript die Pflicht: schlaegt hier irgendetwas
-fehl, faellt die Vorschau aus — der Chat selbst darf davon nichts merken.
+The stream is optional, the transcript is mandatory: if anything here fails,
+the preview drops out — the chat itself must not notice.
 """
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ from pathlib import Path
 
 logger = logging.getLogger("mc.pane_stream")
 
-#: Wurzel der Agenten-Verzeichnisse auf dem HOST. ``HOME_HOST`` ist Pflicht:
-#: im Backend-Container zeigt ``~`` auf ``/home/mcuser``, der Docker-Daemon
-#: aber braucht den Pfad des Hosts.
+#: Root of the agent directories on the HOST. ``HOME_HOST`` is required:
+#: inside the backend container ``~`` points to ``/home/mcuser``, but the
+#: Docker daemon needs the host's path.
 AGENTS_ROOT = Path(os.environ.get("HOME_HOST") or os.path.expanduser("~")) / ".mc" / "agents"
 
 #: Im Container: /home/agent/.claude/<STREAM_FILENAME>
@@ -44,10 +44,10 @@ def _slug(agent) -> str | None:
 
 
 def stream_path_for(agent) -> Path | None:
-    """Host-Pfad der Strom-Datei — oder None, wenn dieser Agent keine hat.
+    """Host path of the stream file — or None if this agent has none.
 
-    Host-Agenten (Boss) laufen nicht in einem Container mit diesem Mount; fuer
-    sie gibt es keinen Strom und damit keine Vorschau.
+    Host agents (boss) do not run in a container with this mount; they have
+    no stream and therefore no preview.
     """
     if getattr(agent, "agent_runtime", None) != "cli-bridge":
         return None
@@ -58,11 +58,11 @@ def stream_path_for(agent) -> Path | None:
 
 
 def _container_slug(agent) -> str | None:
-    """Slug des Agenten-Containers — oder None fuer Agenten ohne Strom.
+    """Slug of the agent container — or None for agents without a stream.
 
-    Gleiche Regel wie :func:`stream_path_for`: ein Host-Agent (Boss) hat
-    keinen ``mc-agent-<slug>``-Container; ein ``docker exec`` dorthin endet
-    nur in "No such container" im Log (Prueftest 21.11.2026).
+    Same rule as :func:`stream_path_for`: a host agent (boss) has no
+    ``mc-agent-<slug>`` container; a ``docker exec`` there only ends in
+    "No such container" in the log (check on 2026-11-21).
     """
     if stream_path_for(agent) is None:
         return None
@@ -70,8 +70,8 @@ def _container_slug(agent) -> str | None:
 
 
 def _docker_argv(slug: str, *tmux_args: str) -> list[str]:
-    # Gleiche env/user-Flags wie capture_pane und agent_chat_input: eine
-    # falsche Locale zerlegt mehrbyte Zeichen.
+    # Same env/user flags as capture_pane and agent_chat_input: a wrong
+    # locale breaks multibyte characters.
     return [
         "docker", "exec", "-e", "LANG=C.UTF-8", "-u", "agent",
         f"mc-agent-{slug}",
@@ -82,8 +82,8 @@ def _docker_argv(slug: str, *tmux_args: str) -> list[str]:
 def _run(argv: list[str]) -> bool:
     try:
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=_TIMEOUT_SECONDS)
-    except Exception as exc:  # noqa: BLE001 — Docker weg, Timeout, alles gleich
-        logger.warning("pane_stream: %s fehlgeschlagen: %s", argv[:8], exc)
+    except Exception as exc:  # noqa: BLE001 — Docker gone, timeout, all the same
+        logger.warning("pane_stream: %s failed: %s", argv[:8], exc)
         return False
     if proc.returncode != 0:
         logger.warning("pane_stream: %s -> rc=%s %s", argv[:8], proc.returncode, proc.stderr.strip())
@@ -92,11 +92,11 @@ def _run(argv: list[str]) -> bool:
 
 
 async def start(agent) -> Path | None:
-    """Schaltet den Strom ein und gibt den Host-Pfad zurueck.
+    """Switch the stream on and return the host path.
 
-    Die Datei wird vorher geleert: sonst liest der erste Poll die Reste der
-    letzten Sitzung als frischen Text — derselbe Fehler, den der
-    Transkript-Tailer schon einmal gemacht hat (Historie als 'live' ausgegeben).
+    The file is truncated first: otherwise the first poll reads the leftovers
+    of the last session as fresh text — the same mistake the transcript tailer
+    made once (history presented as 'live').
     """
     path = stream_path_for(agent)
     slug = _slug(agent)
@@ -108,7 +108,7 @@ async def start(agent) -> Path | None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"")
         except OSError as exc:
-            logger.warning("pane_stream: %s nicht schreibbar: %s", path, exc)
+            logger.warning("pane_stream: %s not writable: %s", path, exc)
             return False
         return _run(_docker_argv(slug, "pipe-pane", "-t", f"{slug}:0", "-O", f"cat >> {CONTAINER_STREAM_PATH}"))
 
@@ -117,11 +117,11 @@ async def start(agent) -> Path | None:
 
 
 async def pane_size(agent) -> tuple[int, int]:
-    """Breite und Hoehe der Pane — oder 80x24, wenn tmux nicht antwortet.
+    """Width and height of the pane — or 80x24 if tmux does not answer.
 
-    Der Emulator muss so breit sein wie die echte Pane: mit 80 Spalten brach
-    jede Zeile von Sparkys 168 breiter Pane bei Zeichen 80 ab (Live-Gate
-    01.09.2026). Ein Fehler ist nie fatal — dann ist die Vorschau nur schmal.
+    The emulator must be as wide as the real pane: with 80 columns every line
+    of a 168-column pane broke off at character 80 (live gate 2026-09-01).
+    An error is never fatal — the preview is then just narrow.
     """
     slug = _container_slug(agent)
     if slug is None:
@@ -135,18 +135,18 @@ async def pane_size(agent) -> tuple[int, int]:
             cols, rows = int(width), int(height)
             if cols > 0 and rows > 0:
                 return cols, rows
-        except Exception as exc:  # noqa: BLE001 — Docker weg, Timeout, Murks in stdout
-            logger.warning("pane_stream: Pane-Groesse von %s unbekannt: %s", slug, exc)
+        except Exception as exc:  # noqa: BLE001 — Docker gone, timeout, garbage in stdout
+            logger.warning("pane_stream: pane size of %s unknown: %s", slug, exc)
         return 80, 24
 
     return await asyncio.to_thread(_query)
 
 
 async def stop(agent) -> None:
-    """Schaltet den Strom ab.
+    """Switch the stream off.
 
-    ``pipe-pane`` OHNE Kommando ist der Ausschalter. Mit Kommando liefe ein
-    zweiter Schreiber weiter und die Datei wuechse ohne Zuschauer.
+    ``pipe-pane`` WITHOUT a command is the off switch. With a command a second
+    writer would keep running and the file would grow without a viewer.
     """
     slug = _container_slug(agent)
     if slug is None:
@@ -155,15 +155,15 @@ async def stop(agent) -> None:
 
 
 async def is_piping(agent) -> bool | None:
-    """Schreibt tmux gerade in die Strom-Datei? True/False — oder None, wenn
-    tmux nicht antwortet.
+    """Is tmux currently writing to the stream file? True/False — or None if
+    tmux does not answer.
 
-    Ein Container-Neustart (Runtime-Wechsel) bringt einen neuen tmux-Server,
-    und der kennt das ``pipe-pane`` des alten nicht mehr. Der Chat-Tailer
-    stand dann auf dem letzten Bild vor dem Neustart und zeigte zu jeder neuen
-    Frage die alte Historie (06.09.2026, omp-Agent). ``#{pane_pipe}`` ist
-    tmux' eigenes Flag dafuer. Keine Antwort ist KEIN Urteil: ein Timeout darf
-    den Emulator nicht leeren.
+    A container restart (runtime switch) brings a new tmux server, and it does
+    not know the old one's ``pipe-pane`` anymore. The chat tailer then stayed
+    on the last frame before the restart and showed the old history for every
+    new question (2026-09-06, omp agent). ``#{pane_pipe}`` is tmux's own flag
+    for this. No answer is NOT a verdict: a timeout must not clear the
+    emulator.
     """
     slug = _container_slug(agent)
     if slug is None:
@@ -173,8 +173,8 @@ async def is_piping(agent) -> bool | None:
         argv = _docker_argv(slug, "display", "-p", "-t", f"{slug}:0", "#{pane_pipe}")
         try:
             proc = subprocess.run(argv, capture_output=True, text=True, timeout=_TIMEOUT_SECONDS)
-        except Exception as exc:  # noqa: BLE001 — Docker weg, Timeout
-            logger.warning("pane_stream: pane_pipe von %s unbekannt: %s", slug, exc)
+        except Exception as exc:  # noqa: BLE001 — Docker gone, timeout
+            logger.warning("pane_stream: pane_pipe of %s unknown: %s", slug, exc)
             return None
         out = proc.stdout.strip()
         if proc.returncode != 0 or out not in ("0", "1"):
@@ -185,12 +185,12 @@ async def is_piping(agent) -> bool | None:
 
 
 async def ensure(agent) -> Path | None:
-    """Schaltet den Strom wieder ein, wenn er abgerissen ist.
+    """Switch the stream back on if it has broken off.
 
-    Rueckgabe: der Pfad, wenn neu eingeschaltet wurde (Datei ist dann geleert,
-    der Leser muss von vorn anfangen) — sonst None. Laeuft der Strom oder ist
-    sein Zustand unbekannt, wird nichts angefasst: ein zweites ``pipe-pane``
-    wuerde den Strom neu starten und die Datei leeren, mitten im Lesen.
+    Returns the path if it was switched on again (the file is then truncated,
+    the reader must start from the beginning) — otherwise None. If the stream
+    is running or its state is unknown, nothing is touched: a second
+    ``pipe-pane`` would restart the stream and truncate the file mid-read.
     """
     if await is_piping(agent) is False:
         return await start(agent)

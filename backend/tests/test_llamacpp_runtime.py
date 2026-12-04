@@ -289,7 +289,7 @@ async def test_restart_without_any_container_fails_honestly():
     with patch.object(runtime_manager, "_ssh_run", new=AsyncMock(return_value=("", "", 0))):
         result = await runtime_manager.restart_runtime(_rt(container_name=""))
     assert result["ok"] is False
-    assert "Kein laufender" in result["message"]
+    assert "No running" in result["message"]
 
 
 # ── Template (documented, not seeded) ────────────────────────────────────────

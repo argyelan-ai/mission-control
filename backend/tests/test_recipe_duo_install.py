@@ -153,7 +153,7 @@ def test_a_duo_placeholder_without_a_worker_is_a_readable_error():
 def test_launch_templates_still_do_not_know_the_duo_placeholders():
     """ADR-077 rule 5: the start talks to the head and the recipe's .env says
     who the worker is — the launch command itself stays box-agnostic."""
-    with pytest.raises(ValueError, match="Unbekannte Platzhalter"):
+    with pytest.raises(ValueError, match="Unknown placeholders"):
         launch_template.build_launch_command(
             engine="ssh_process", model_identifier="m", slug="s", port=8000,
             launch_template="./start.sh --worker {worker_ssh}",
@@ -338,7 +338,7 @@ async def test_the_install_job_checks_the_disk_on_the_worker_too():
         await run.check_disk()
     assert seen == ["192.0.2.10", "192.0.2.11"]
     lines = (await recipe_install.read_log("h", "duo"))["lines"]
-    assert sum("WARNUNG" in line["text"] for line in lines) == 2
+    assert sum("WARNING" in line["text"] for line in lines) == 2
 
 
 # ── 4. drop_page_cache: catalog → instance ───────────────────────────────────

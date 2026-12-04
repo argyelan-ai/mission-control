@@ -1,6 +1,6 @@
 """Runtime Pulse (Runtimes-Buehne v2, PR 1 — see docs/specs/runtimes-buehne-v2.md §6/§7).
 
-A Bühne card's "Lebenszeichen" heat strip needs live tokens/second per host.
+A stage card's "sign of life" heat strip needs live tokens/second per host.
 This poller supplies it: every ``settings.runtime_pulse_interval`` seconds it
 scrapes the Prometheus ``/metrics`` endpoint of every host that carries a slot
 runtime (``runtimes.is_slot=True`` with a bound ``host_id`` — the fixed box
@@ -29,7 +29,7 @@ probe succeeded and which engine answered. ``GET /hosts/{id}/pulse``
 Design choices worth calling out:
   - **Reuses the watcher's liveness cache** (``RedisKeys.runtime_live``,
     written every tick by ``runtime_watcher``) instead of probing the host a
-    second time — the spec is explicit ("Nur pollen, wenn die hosts-Runtime
+    second time — the spec is explicit ("Only poll when the hosts runtime is
     reachable"). An unreachable host is skipped outright: no HTTP call, no
     ring write, meta flips to ``available: false``.
   - **First counter probe after a gap always reports 0 tok/s.** There is no

@@ -197,7 +197,7 @@ async def test_notify_false_never_writes_the_held_line(async_session):
         ok, reason = await runtime_readiness.runtime_ready_for_agent(
             agent, async_session, include_local=True, notify=False,
         )
-        assert ok is False and "antwortet nicht" in reason
+        assert ok is False and "does not respond" in reason
         note.assert_not_called()
         await runtime_readiness.runtime_ready_for_agent(agent, async_session, include_local=True)
         note.assert_called_once()
@@ -267,7 +267,7 @@ async def test_model_wait_names_the_runtime_that_does_not_answer(
     body = resp.json()
     assert body["applies"] is True and body["delivered"] is True
     assert body["ready"] is False and body["runtime"] == "BOX-A :8000"
-    assert "antwortet nicht" in body["reason"]
+    assert "does not respond" in body["reason"]
     note.assert_not_called()  # a read never writes the timeline
 
 

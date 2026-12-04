@@ -251,7 +251,7 @@ async def test_wake_host_says_so_when_the_helper_left_a_request_waiting(tmp_path
     assert result["ok"] is False
     assert result["helper_down"] is True
     assert result["reason"] == "request_waiting"
-    assert "läuft nicht" in result["message"]
+    assert "is not running" in result["message"]
     # Nothing new is queued, and the old request is left for the helper.
     assert not (tmp_path / "wake-host.request.json").exists()
     assert stale.exists()
@@ -319,7 +319,7 @@ async def test_route_answers_503_when_the_helper_is_down(auth_client, tmp_path):
         resp = await auth_client.post(f"/api/v1/hosts/{created['id']}/wake")
     assert resp.status_code == 503, resp.text
     detail = resp.json()["detail"]
-    assert "läuft nicht" in detail["message"]
+    assert "is not running" in detail["message"]
     # The caller learns why, not only that (round-7 L5 re-check, SHOULD 1).
     assert detail["reason"] == "request_waiting"
     # Nothing was queued for a helper that is not there.
@@ -351,7 +351,7 @@ async def test_an_empty_folder_without_heartbeat_is_a_missing_helper(tmp_path):
     assert result["ok"] is False
     assert result["helper_down"] is True
     assert result["reason"] == "no_heartbeat"
-    assert "Weck-Helfer" in result["message"] and "Wake Host" in result["message"]
+    assert "wake helper" in result["message"] and "Wake Host" in result["message"]
     # Nothing queued for a helper that is not there.
     assert not (tmp_path / "wake-host.request.json").exists()
 
@@ -426,7 +426,7 @@ async def test_runtime_route_answers_503_without_heartbeat(async_session, auth_c
         resp = await auth_client.post("/api/v1/runtimes/wake-rt/wake")
     assert resp.status_code == 503, resp.text
     detail = resp.json()["detail"]
-    assert "Weck-Helfer" in detail["message"]
+    assert "wake helper" in detail["message"]
     assert detail["reason"] == "no_heartbeat"
     assert not (tmp_path / "wake-rt.request.json").exists()
 

@@ -1,6 +1,6 @@
 """Auto-onboarding a box by IP+user+password (Fleet & Rezepte v2, Phase 2).
 
-Marks Zielbild: the operator types an address, a username and a password (or
+Target picture: the operator types an address, a username and a password (or
 hands over a private key / an existing credential) — MC does everything else
 itself: connects, leaves its own key behind, anchors access in the Vault,
 optionally bootstraps the box (docker/nvidia) and installs the node-agent.
@@ -81,8 +81,8 @@ STATUS_DONE = "done"
 STATUS_FAILED = "failed"
 STATUS_NEEDS_SUDO = "needs_sudo"
 # The two OnboardingError statuses the frontend distinguishes with their own
-# instructions (spec: "Fehlerzustände: auth_failed / unreachable / needs_sudo
-# mit klarer Anleitung") — terminal outcomes just like the three above.
+# instructions (spec: "Error states: auth_failed / unreachable / needs_sudo
+# with clear instructions") — terminal outcomes just like the three above.
 STATUS_AUTH_FAILED = "auth_failed"
 STATUS_UNREACHABLE = "unreachable"
 TERMINAL_STATUSES = (STATUS_DONE, STATUS_FAILED, STATUS_NEEDS_SUDO, STATUS_AUTH_FAILED, STATUS_UNREACHABLE)
@@ -117,7 +117,7 @@ _auth_failures: dict[str, list[float]] = defaultdict(list)
 class RateLimitExceeded(Exception):
     def __init__(self, address: str):
         self.address = address
-        super().__init__(f"Zu viele fehlgeschlagene SSH-Logins für '{address}'")
+        super().__init__(f"Too many failed SSH logins for '{address}'")
 
 
 def check_rate_limit(address: str) -> None:
@@ -179,7 +179,7 @@ class OnboardParams:
     display_name: str | None = None
     bootstrap: bool = True
     install_agent: bool = True
-    # P2: Geräterolle (head | worker | None) — landet in hosts.role.
+    # P2: device role (head | worker | None) — ends up in hosts.role.
     role: str | None = None
 
 
@@ -238,14 +238,14 @@ class _Run:
             pem = await _load_vault_ssh_private_key(p.existing_credential_id)
             if not pem:
                 raise OnboardingError(
-                    "failed", "Das gewählte vorhandene Credential enthält keinen lesbaren privaten Schlüssel."
+                    "failed", "The selected existing credential does not contain a readable private key."
                 )
             connect_kwargs["client_keys"] = [asyncssh.import_private_key(pem)]
         elif p.private_key_pem is not None:
             try:
                 connect_kwargs["client_keys"] = [asyncssh.import_private_key(p.private_key_pem)]
             except asyncssh.KeyImportError as e:
-                raise OnboardingError("failed", f"Der angegebene private Schlüssel ist unlesbar: {e}")
+                raise OnboardingError("failed", f"The provided private key is unreadable: {e}")
         else:
             connect_kwargs["password"] = p.password  # local only — see docstring above
 
@@ -255,14 +255,14 @@ class _Run:
             raise OnboardingError("failed", str(e))
         except asyncssh.PermissionDenied as e:
             _record_auth_failure(p.address)
-            raise OnboardingError("auth_failed", f"SSH-Login fehlgeschlagen (falsches Passwort/Key?): {e}")
+            raise OnboardingError("auth_failed", f"SSH login failed (wrong password/key?): {e}")
         except (asyncssh.Error, OSError, asyncio.TimeoutError) as e:
-            raise OnboardingError("unreachable", f"Box nicht erreichbar unter '{p.address}': {e}")
+            raise OnboardingError("unreachable", f"Box not reachable at '{p.address}': {e}")
         self.host_key = pin.expected or pin.presented
         return conn
 
     async def _connect_with_new_key(self, private_key: asyncssh.SSHKey):
-        """Step 3 — the gegenprobe: reconnect using ONLY the freshly
+        """Step 3 — the verification probe: reconnect using ONLY the freshly
         generated key, no password, no other fallback. Proof-before-persist:
         nothing is written to the Vault/hosts table until this succeeds.
 
@@ -282,7 +282,7 @@ class _Run:
         except (asyncssh.Error, OSError, asyncio.TimeoutError) as e:
             raise OnboardingError(
                 "failed",
-                f"Der neu hinterlegte Schlüssel wurde nicht akzeptiert (Gegenprobe fehlgeschlagen): {e}",
+                f"The newly stored key was not accepted (verification probe failed): {e}",
             )
 
     # ── step 2: authorized_keys ──────────────────────────────────────────────
@@ -301,7 +301,7 @@ class _Run:
         if result.exit_status != 0:
             raise OnboardingError(
                 "failed",
-                f"authorized_keys konnte nicht geschrieben werden: {(result.stderr or '').strip()}",
+                f"authorized_keys could not be written: {(result.stderr or '').strip()}",
             )
 
     # ── step 6: node-agent install (via _ssh_run — the credential is already
@@ -317,13 +317,13 @@ class _Run:
         script = read_agent_script_or_none()
         if script is None:
             await self.log(
-                "Monitoring-Agent übersprungen: mc-node-agent.py ist auf dieser Instanz "
-                "nicht verfügbar (fehlender docker-compose-Mount).",
+                "Monitoring agent skipped: mc-node-agent.py is not available on this instance "
+                "(missing docker-compose mount).",
                 level="warn",
             )
             return
 
-        await self.log("Übertrage mc-node-agent.py auf die Box …")
+        await self.log("Transferring mc-node-agent.py to the box ...")
         b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
         _, stderr, exit_code = await _ssh_run(
             f"echo {b64} | base64 -d > {AGENT_INSTALL_PATH}.mc-tmp "
@@ -332,7 +332,7 @@ class _Run:
             host=resolved, timeout=_CHECK_TIMEOUT,
         )
         if exit_code != 0:
-            await self.log(f"Agent-Skript konnte nicht übertragen werden: {stderr.strip()}", level="warn")
+            await self.log(f"Agent script could not be transferred: {stderr.strip()}", level="warn")
             return
 
         async with async_session_maker() as session:
@@ -341,24 +341,24 @@ class _Run:
         base_url = node_agent_base_url()
         _, _, sudo_exit = await _ssh_run("sudo -n true", host=resolved, timeout=_CHECK_TIMEOUT)
         if sudo_exit == 0:
-            await self.log("Installiere node-agent als systemd-Dienst (sudo -n verfügbar) …")
+            await self.log("Installing node-agent as a systemd service (sudo -n available) ...")
             stdout, stderr, exit_code = await _ssh_run(
                 f"sudo -n python3 {AGENT_INSTALL_PATH} --mc-url {base_url} --pair {pairing.code} --install",
                 host=resolved, timeout=_CHECK_TIMEOUT,
             )
             if exit_code == 0:
-                await self.log("Monitoring-Agent als systemd-Dienst installiert.")
+                await self.log("Monitoring agent installed as a systemd service.")
             else:
                 tail = "\n".join(stdout.splitlines()[-6:])
                 await self.log(
-                    f"Agent-Installation als Dienst schlug fehl (exit {exit_code}): {stderr.strip() or tail}",
+                    f"Agent installation as a service failed (exit {exit_code}): {stderr.strip() or tail}",
                     level="warn",
                 )
         else:
             await self.log(
-                "Kein passwortloses sudo — der Agent läuft OHNE systemd (nohup), "
-                "startet also nicht automatisch nach einem Neustart der Box. Für einen "
-                "dauerhaften Dienst später einmalig auf der Box: "
+                "No passwordless sudo - the agent runs WITHOUT systemd (nohup), "
+                "so it does not start automatically after a restart of the box. For a "
+                "permanent service later, run once on the box: "
                 f"sudo python3 {AGENT_INSTALL_PATH} --mc-url {base_url} --install",
                 level="warn",
             )
@@ -368,9 +368,9 @@ class _Run:
                 host=resolved, timeout=_CHECK_TIMEOUT,
             )
             if exit_code == 0:
-                await self.log("Monitoring-Agent per nohup gestartet (siehe Hinweis oben für dauerhaften Dienst).")
+                await self.log("Monitoring agent started via nohup (see the note above for a permanent service).")
             else:
-                await self.log(f"Agent-Start (nohup) schlug fehl: {stderr.strip()}", level="warn")
+                await self.log(f"Agent start (nohup) failed: {stderr.strip()}", level="warn")
 
     # ── the whole run ────────────────────────────────────────────────────────
 
@@ -380,14 +380,14 @@ class _Run:
         p = self.params
         try:
             await self.set_status(STATUS_RUNNING, phase="connect")
-            await self.log(f"Verbinde zu {p.username}@{p.address} …")
+            await self.log(f"Connecting to {p.username}@{p.address} ...")
             conn = await self._connect_with_supplied_credential()
             _clear_auth_failures(p.address)
-            await self.log("Verbindung erfolgreich.")
+            await self.log("Connection successful.")
 
             async with conn:
                 await self.set_status(STATUS_RUNNING, phase="key")
-                await self.log("Erzeuge neuen Ed25519-Schlüssel für MC …")
+                await self.log("Generating new Ed25519 key for MC ...")
                 private_key = asyncssh.generate_private_key("ssh-ed25519")
                 public_key = private_key.export_public_key().decode().strip()
                 private_key_pem = private_key.export_private_key().decode()
@@ -406,10 +406,10 @@ class _Run:
                 await self._append_authorized_key(conn, public_key, self.host_slug)
 
             await self.set_status(STATUS_RUNNING, phase="verify")
-            await self.log("Gegenprobe: verbinde erneut NUR mit dem neuen Schlüssel …")
+            await self.log("Verification probe: reconnecting ONLY with the new key ...")
             verify_conn = await self._connect_with_new_key(private_key)
             verify_conn.close()  # sync in asyncssh — NOT a coroutine, awaiting it would raise
-            await self.log("Gegenprobe erfolgreich — der Schlüssel funktioniert eigenständig.")
+            await self.log("Verification probe successful - the key works on its own.")
 
             # ── persist (only now — proof came before anything durable) ────
             await self.set_status(STATUS_RUNNING, phase="persist")
@@ -435,8 +435,8 @@ class _Run:
                     existing_host.kind = "ssh"
                     if p.display_name:
                         existing_host.display_name = p.display_name
-                    # P2: nur überschreiben, wenn ausdrücklich eine Rolle mitkam —
-                    # ein Re-Onboarding ohne Angabe lässt die alte Rolle stehen.
+                    # P2: only overwrite if a role was explicitly passed -
+                    # a re-onboarding without it keeps the old role.
                     if p.role is not None:
                         existing_host.role = p.role
                     host = existing_host
@@ -464,7 +464,7 @@ class _Run:
                 except IntegrityError:
                     # Review finding #7 (30.08.2026): self.host_slug was
                     # computed via _unique_slug BEFORE the authorized_keys
-                    # write and the gegenprobe reconnect — a long enough
+                    # write and the verification-probe reconnect — a long enough
                     # window for a second concurrent onboarding run to grab
                     # the same slug first. The DB's unique index on
                     # hosts.slug is the actual referee (same pattern as
@@ -475,12 +475,12 @@ class _Run:
                     await session.rollback()
                     raise OnboardingError(
                         "failed",
-                        f"Ein Host mit dem Slug '{self.host_slug}' wurde gerade gleichzeitig "
-                        "angelegt — bitte das Onboarding erneut starten.",
+                        f"A host with the slug '{self.host_slug}' was just created "
+                        "concurrently - please restart the onboarding.",
                     )
                 await session.refresh(host)
             self.host_id = str(host.id)
-            await self.log(f"Zugang im Vault gespeichert, Host '{self.host_slug}' angelegt/aktualisiert.")
+            await self.log(f"Access stored in the vault, host '{self.host_slug}' created/updated.")
             if new_host_key is not None:
                 fp = ssh_host_keys.fingerprint(new_host_key)
                 await self.log(f"SSH host key stored (trust on first use): {fp}")
@@ -493,12 +493,12 @@ class _Run:
             )
 
             terminal_status = STATUS_DONE
-            terminal_message = f"Onboarding von '{self.host_slug}' abgeschlossen."
+            terminal_message = f"Onboarding of '{self.host_slug}' complete."
 
             if p.bootstrap:
                 await self.set_status(STATUS_RUNNING, phase="bootstrap")
                 await self.log(
-                    f"Starte Box-Vorbereitung (Docker/NVIDIA) — Details: "
+                    f"Starting box preparation (Docker/NVIDIA) - details: "
                     f"GET /api/v1/hosts/{self.host_id}/bootstrap/log"
                 )
                 from app.services import host_bootstrap
@@ -507,8 +507,8 @@ class _Run:
                 bootstrap_status = await host_bootstrap.get_status(self.host_id) or {}
                 bstatus = bootstrap_status.get("status")
                 if bstatus == host_bootstrap.STATUS_NEEDS_SUDO:
-                    hint = bootstrap_status.get("message") or "Passwortloses sudo fehlt."
-                    await self.log(f"Box-Vorbereitung braucht sudo: {hint}", level="warn")
+                    hint = bootstrap_status.get("message") or "Passwordless sudo is missing."
+                    await self.log(f"Box preparation needs sudo: {hint}", level="warn")
                     terminal_status = STATUS_NEEDS_SUDO
                     terminal_message = hint
                 elif bstatus == host_bootstrap.STATUS_FAILED:
@@ -518,12 +518,12 @@ class _Run:
                     # failed. Downgrade exactly like the needs_sudo branch
                     # above; SSH+Vault+host-row still succeeded, so this
                     # isn't a hard "failed" run, but it must not read as done.
-                    msg = bootstrap_status.get("message") or "unbekannter Fehler"
-                    await self.log(f"Box-Vorbereitung fehlgeschlagen: {msg}", level="error")
+                    msg = bootstrap_status.get("message") or "unknown error"
+                    await self.log(f"Box preparation failed: {msg}", level="error")
                     terminal_status = STATUS_FAILED
-                    terminal_message = f"Box-Vorbereitung fehlgeschlagen: {msg}"
+                    terminal_message = f"Box preparation failed: {msg}"
                 else:
-                    await self.log("Box-Vorbereitung abgeschlossen.")
+                    await self.log("Box preparation complete.")
 
             if p.install_agent:
                 await self.set_status(STATUS_RUNNING, phase="agent")
@@ -535,7 +535,7 @@ class _Run:
         except OnboardingError as e:
             # e.status IS the terminal status verbatim ("auth_failed" /
             # "unreachable" / "failed") — the frontend distinguishes these
-            # (spec: klare Anleitung je Fehlerzustand), so it must reach the
+            # (spec: clear instructions per error state), so it must reach the
             # log unmapped, not collapsed onto a generic STATUS_FAILED.
             await self.log(e.message, level="error")
             await self.set_status(e.status, phase=e.status, message=e.message)

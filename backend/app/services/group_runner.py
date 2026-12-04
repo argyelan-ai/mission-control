@@ -1,31 +1,31 @@
-"""Group-Runner — die Runden-Engine des Multi-Agent-Gruppenchats (ADR-075, PR B).
+"""Group runner — the round engine of the multi-agent group chat (ADR-075, PR B).
 
-Moderations-LOGIK = Code, Moderations-URTEIL = Lead-Agent. Dieser Runner ruft
-NIE ein LLM: er baut Briefe, verteilt sie parallel an alle Sprecher (Runde 1
-blind), sammelt Antworten (Timeout überspringt Säumige ehrlich), erteilt dem
-Lead den Synthese-Turn (Beiträge als Delta, Dokument-Pflicht, Zwangsformat)
-und wertet das Verdikt:
+Moderation LOGIC = code, moderation VERDICT = lead agent. This runner never
+calls an LLM: it builds briefs, distributes them in parallel to all speakers
+(round 1 blind), collects replies (a timeout honestly skips laggards), gives
+the lead the synthesis turn (contributions as delta, document duty, forced
+format) and evaluates the verdict:
 
     ZIEL ERREICHT: … → one_shot: done · standing: idle
-    WEITER: …        → nächste Runde (Delta + PASS-Klausel im Brief)
-    FRAGE AN OPERATOR: … → waiting_gate + group_gate-Approval
-    formwidrig/Timeout → Fehlrunde (Circuit-Breaker nach N in Folge)
+    WEITER: …        → next round (delta + PASS clause in the brief)
+    FRAGE AN OPERATOR: … → waiting_gate + group_gate approval
+    malformed/timeout → failed round (circuit breaker after N in a row)
 
-Kürze ist Teil des Auftrags (Kursänderung 22.08.2026): der Chat trägt die
-Meinungsbildung (2–4 Sätze je Beitrag), das Ergebnis-Dokument trägt die
-Substanz. Wer nichts Neues hat, antwortet `PASS` — das zählt als geliefert,
-nicht als Fehlrunde. Passen ALLE Sprecher einer Runde, endet der Lauf regulär,
-ohne den Lead überhaupt zu wecken (`all_passed` → `room_settled`).
+Brevity is part of the assignment (course change 22.08.2026): the chat carries
+the opinion forming (2–4 sentences per contribution), the result document
+carries the substance. Whoever has nothing new answers `PASS` — that counts as
+delivered, not as a failed round. If ALL speakers of a round pass, the run
+ends regularly without even waking the lead (`all_passed` → `room_settled`).
 
-Deckel-Kaskade an jeder Rundengrenze (Reihenfolge wie loop_runner, ADR-051):
-Circuit-Breaker → Gate-Frage → Ziel → stille Runde (alle gepasst) →
-Fortschritts-Bremse (2× ohne neue Substanz) → max_rounds (der HARTE Deckel)
-→ max_duration → Budget (weiche Bremse: Zeitfenster × Mitglieder,
-Harvester-Lag — kann ~1 Runde überschiessen) → Human-Gate → nächste Runde.
+Cap cascade at every round boundary (order as in loop_runner, ADR-051):
+circuit breaker → gate question → goal → silent round (all passed) →
+progress brake (2× without new substance) → max_rounds (the HARD cap)
+→ max_duration → budget (soft brake: time window × members,
+harvester lag — can overshoot by ~1 round) → human gate → next round.
 
-Sturm-Schutz bleibt strukturell (PR A): nur dieser Runner, Marks @-Mentions
-und explizite Agenten-@-Mentions erteilen das Wort; die Timeout-Notiz trägt
-bewusst KEINE mentions.
+Storm protection stays structural (PR A): only this runner, the operator's
+@-mentions and explicit agent @-mentions give the floor; the timeout note
+deliberately carries NO mentions.
 """
 
 import asyncio
@@ -56,33 +56,33 @@ logger = logging.getLogger("mc.group_runner")
 
 LOCK_KEY = "mc:group_runner:cycle_lock"
 
-# Marker des Lead-Zwangsformats — es zählt der Marker, der im Urteil ZUERST
-# auftaucht (ein Lead, der "WEITER" erklärt und später "FRAGE AN OPERATOR"
-# erwähnt, meint das Erste).
+# Markers of the lead's forced format — the marker that appears FIRST in the
+# verdict counts (a lead that explains "WEITER" and later mentions
+# "FRAGE AN OPERATOR" means the first one).
 _VERDICT_MARKERS = (
     ("ZIEL ERREICHT", "goal_reached"),
     ("FRAGE AN OPERATOR", "ask_operator"),
     ("WEITER", "continue"),
 )
 
-# Passen ist eine vollwertige Antwort (Kursänderung 22.08.2026). Streng wie
-# bei Hermes: nur wer NICHTS ausser "PASS" sagt, hat gepasst — sonst würde
-# "PASS wäre hier falsch, weil …" als Schweigen durchgehen.
+# Passing is a full-fledged answer (course change 22.08.2026). Strict as
+# in Hermes: only whoever says NOTHING except "PASS" has passed — otherwise
+# "PASS would be wrong here, because …" would count as silence.
 _PASS_RE = re.compile(r"^\(?\s*pass\s*\)?[.!]?$", re.IGNORECASE)
-# Deutsche Altform. Bleibt gültig, damit laufende Gruppen nicht brechen: ihre
-# alten Briefe im Thread fordern noch wörtlich "NICHTS NEUES". Bewusst
-# prefix-tolerant — genau das war das bisherige Verhalten.
+# Old German form. Stays valid so running groups do not break: their
+# old briefs in the thread still literally demand "NICHTS NEUES". Deliberately
+# prefix-tolerant — that was exactly the previous behavior.
 _STALE_PREFIX = "NICHTS NEUES"
 
-# Längen-Deckel für alles, was die Engine zwischen Agenten weiterreicht.
-# Vorher 2000 Zeichen je Beitrag — das waren 30 000–41 800 Token pro Runde
-# (Live-Messung 22.08.). Der Chat trägt die Meinungsbildung, die Substanz
-# steht im Ergebnis-Dokument; zum Weiterdenken reicht der Kern.
-# 400 → 1200 (02.09.2026): seit Beiträge Tabellen tragen dürfen, muss eine
-# kompakte Vergleichstabelle (6 Zeilen ≈ 300–600 Zeichen) den Lead GANZ
-# erreichen — abgeschnitten wäre sie wertlos. Ein Aufsatz passt weiterhin nicht.
-_CONTRIB_LIMIT = 1200  # Beitrag eines Sprechers im Lead-Auftrag
-_HEADER_LIMIT = 300    # Vorrunden-Delta und Operator-Einwürfe im Brief
+# Length cap for everything the engine passes between agents.
+# Previously 2000 characters per contribution — that was 30,000–41,800 tokens
+# per round (live measurement 22.08.). The chat carries the opinion forming,
+# the substance is in the result document; the core is enough to keep thinking.
+# 400 → 1200 (02.09.2026): since contributions may carry tables, a compact
+# comparison table (6 rows ≈ 300–600 characters) must reach the lead IN FULL —
+# truncated it would be worthless. An essay still does not fit.
+_CONTRIB_LIMIT = 1200  # a speaker's contribution in the lead assignment
+_HEADER_LIMIT = 300    # previous-round delta and operator interjections in the brief
 
 
 def _short(text: str | None, limit: int = 500) -> str:
@@ -93,10 +93,10 @@ def _short(text: str | None, limit: int = 500) -> str:
 
 
 def _is_pass(text: str | None) -> bool:
-    """Hat dieser Beitrag bewusst nichts Neues beigetragen?
+    """Did this contribution deliberately add nothing new?
 
-    Erkennt `PASS` / `(pass)` / `pass.` (Hermes-Muster), die leere Antwort
-    (Schweigen zählt wie passen) und die deutsche Altform `NICHTS NEUES`.
+    Recognizes `PASS` / `(pass)` / `pass.` (Hermes pattern), the empty reply
+    (silence counts as passing) and the old German form `NICHTS NEUES`.
     """
     body = (text or "").strip()
     if not body:
@@ -107,7 +107,7 @@ def _is_pass(text: str | None) -> bool:
 
 
 def _parse_verdict(text: str | None) -> tuple[str | None, str]:
-    """(outcome, Text nach dem Marker) — None = formwidrig."""
+    """(outcome, text after the marker) — None = malformed."""
     up = (text or "").upper()
     best: tuple[int, str, str] | None = None
     for marker, outcome in _VERDICT_MARKERS:
@@ -122,7 +122,7 @@ def _parse_verdict(text: str | None) -> tuple[str | None, str]:
 
 
 class GroupRunnerService:
-    """Singleton nach loop_runner-Muster: Intervall-Tick + Per-Cycle-Redis-Lock."""
+    """Singleton following the loop_runner pattern: interval tick + per-cycle Redis lock."""
 
     def __init__(self, interval: int = 15) -> None:
         self.interval = interval
@@ -134,7 +134,7 @@ class GroupRunnerService:
             return
         self._running = True
         self._task = asyncio.create_task(self._run_loop())
-        logger.info("Group-Runner gestartet (Intervall %ss)", self.interval)
+        logger.info("Group runner started (interval %ss)", self.interval)
 
     async def stop(self) -> None:
         self._running = False
@@ -145,7 +145,7 @@ class GroupRunnerService:
             except asyncio.CancelledError:
                 pass
             self._task = None
-        logger.info("Group-Runner gestoppt")
+        logger.info("Group runner stopped")
 
     async def _run_loop(self) -> None:
         await asyncio.sleep(15)  # Boot-Grace
@@ -157,11 +157,11 @@ class GroupRunnerService:
                     async with AsyncSession(engine, expire_on_commit=False) as session:
                         await self.tick(session)
                     await redis.delete(LOCK_KEY)
-            except Exception:  # noqa: BLE001 — ein Fehler darf den Runner nie killen
-                logger.exception("Group-Runner-Tick fehlgeschlagen")
+            except Exception:  # noqa: BLE001 — an error must never kill the runner
+                logger.exception("Group runner tick failed")
             await asyncio.sleep(self.interval)
 
-    # ── Kern-Tick (separat aufrufbar für Tests) ─────────────────────────
+    # ── Core tick (callable separately for tests) ───────────────────────
 
     async def tick(self, session: AsyncSession) -> None:
         result = await session.exec(
@@ -171,7 +171,7 @@ class GroupRunnerService:
             try:
                 await self._advance(session, group)
             except Exception:  # noqa: BLE001
-                logger.exception("Gruppe %s: advance fehlgeschlagen", group.id)
+                logger.exception("Group %s: advance failed", group.id)
                 try:
                     await session.rollback()
                 except Exception:  # noqa: BLE001
@@ -185,13 +185,13 @@ class GroupRunnerService:
             # round starts until the drain is gone.
             from app.services import update_drain
             if (await update_drain.current(session)).active:
-                logger.info("Gruppe %s: next round waits for the MC update to end", group.id)
+                logger.info("Group %s: next round waits for the MC update to end", group.id)
                 return
             await self._start_round(session, group)
             return
         await self._continue_round(session, group, round_row)
 
-    # ── Runde starten ───────────────────────────────────────────────────
+    # ── Start round ─────────────────────────────────────────────────────
 
     async def _start_round(self, session: AsyncSession, group: AgentGroup) -> None:
         members = await group_service.group_member_agents(session, group)
@@ -205,8 +205,8 @@ class GroupRunnerService:
                 session, group,
                 reason="no_speakers",
                 description=(
-                    f"Gruppe '{group.name}' pausiert: kein Lead oder keine "
-                    "Sprecher übrig — Mitglieder prüfen."
+                    f"Group '{group.name}' paused: no lead or no "
+                    "speakers left — check the members."
                 ),
             )
             return
@@ -229,7 +229,7 @@ class GroupRunnerService:
 
         await emit_event(
             session, "group.round_started",
-            f"Gruppe '{group.name}': Runde {round_no}/{group.max_rounds} gestartet",
+            f"Group '{group.name}': round {round_no}/{group.max_rounds} started",
             detail={"group_id": str(group.id), "round_no": round_no},
         )
         await self._broadcast(group, "group.round_started", {
@@ -243,9 +243,9 @@ class GroupRunnerService:
         self, session: AsyncSession, group: AgentGroup,
         round_row: GroupRound, members: list[Agent],
     ) -> None:
-        """Brief posten + brief_seq/started_at setzen. Recovery-sicher:
-        Crash zwischen Runden-Row und Brief → der nächste Tick postet den
-        Brief erneut (at-least-once, für die Agenten idempotent genug)."""
+        """Post the brief + set brief_seq/started_at. Recovery-safe:
+        crash between round row and brief → the next tick posts the
+        brief again (at-least-once, idempotent enough for the agents)."""
         brief = await self._build_brief(session, group, round_row, members)
         msg = await post_message(
             session,
@@ -290,26 +290,26 @@ class GroupRunnerService:
             f"## Deine Aufgabe (Runde {n}/{mx})",
             "- Recherchiere/denke selbstständig im Sinne des Ziels und antworte "
             f"mit GENAU EINEM Beitrag: `mc msg --thread {group.thread_id} \"…\"`.",
-            # Die vollständigen Raum-Regeln leben im Referenz-Doc `mc docs
-            # groupchat` (08.09.2026) — NICHT in der SOUL: die würde für jeden
-            # Task mitgeladen, obwohl nur Gruppen-Threads sie brauchen. Der
-            # Brief nennt nur den Kern und verweist auf das Doc.
+            # The full room rules live in the reference doc `mc docs
+            # groupchat` (08.09.2026) — NOT in the SOUL: it would be loaded for
+            # every task although only group threads need it. The
+            # brief names only the core and points to the doc.
             "- **Zuerst lesen:** `mc docs groupchat` — die Schreibregeln für "
             "diesen Raum (2 Minuten).",
-            # Der grösste Hebel gegen Textwände: ohne Längenbudget schreibt ein
-            # so beauftragter Agent einen Aufsatz — er tut genau, was dasteht.
-            # Zweiter Hebel (Marks Wunsch 02.09. + 08.09.2026): kein Fliesstext,
-            # sondern kurz und freundlich im Raum, die Details als Dokument.
+            # The biggest lever against walls of text: without a length budget an
+            # agent given such an assignment writes an essay — it does exactly
+            # what is written. Second lever (operator request 02.09. + 08.09.2026):
+            # no running text, but short and friendly in the room, details as a document.
             "- **Format (Pflicht, kein Fliesstext):** Zeile 1 = deine Kernaussage "
             "in EINEM Satz, **fett** (sie ist die Vorschau-Zeile des Raums). "
             "Danach höchstens ~10 kurze Zeilen: Stichpunkte mit fettem Etikett "
             "(`- **Grund:** …`, `- **Einwand/Risiko:** …`, `- **Quelle:** https://…`), "
             "Zahlen als Tabelle. Einfache Sprache — der Operator ist IT-ler, "
             "kein Entwickler. Kein Absatz länger als 2 Sätze.",
-            # Der Raum rendert Markdown (GFM) — eine kompakte Tabelle ist für
-            # Vergleiche das bessere Format als drei Sätze mit Zahlen.
-            # Mehrzeilig NUR per Heredoc über stdin: in einem "…"-Argument
-            # zerreisst die Shell die Pipes und Zeilenumbrüche.
+            # The room renders Markdown (GFM) — a compact table is the better
+            # format for comparisons than three sentences with numbers.
+            # Multi-line ONLY via heredoc over stdin: in a "…" argument
+            # the shell tears apart the pipes and line breaks.
             "- Mehrzeilig senden per Heredoc:",
             "```",
             f"mc msg --thread {group.thread_id} - <<'EOF'",
@@ -323,8 +323,8 @@ class GroupRunnerService:
             "| A | … | https://… |",
             "EOF",
             "```",
-            # Marks Wunsch 08.09.2026: Details nicht in den Raum quetschen,
-            # sondern als Dokument hochladen — der Raum zeigt .md direkt an.
+            # Operator request 08.09.2026: do not squeeze details into the room,
+            # upload them as a document instead — the room shows .md directly.
             "- **Details als Dokument hochladen:** Alles, was länger ist als "
             "~10 Zeilen (Messungen, Logs, Belege, Vergleiche), schreibst du in "
             "eine Datei und hängst sie an deinen Beitrag: "
@@ -345,8 +345,8 @@ class GroupRunnerService:
                 "einen konkreten Einwand oder eine Lücke — in einem Satz.",
             ]
         if round_row.round_no >= 2:
-            # Erst ab Runde 2: in Runde 1 hat noch niemand etwas gehört, ein
-            # PASS wäre dort kein Schweigen, sondern Arbeitsverweigerung.
+            # Only from round 2: in round 1 nobody has heard anything yet, a
+            # PASS there would not be silence but refusal to work.
             parts += [
                 "- Hast du nichts Neues beizutragen, antworte nur mit `PASS`. "
                 "Passen ist eine vollwertige Antwort; reine Zustimmung dagegen "
@@ -354,7 +354,7 @@ class GroupRunnerService:
             ]
         return "\n".join(parts)
 
-    # ── Runde fortführen: sammeln → Lead-Turn → Verdikt ─────────────────
+    # ── Continue round: collect → lead turn → verdict ───────────────────
 
     async def _continue_round(
         self, session: AsyncSession, group: AgentGroup, round_row: GroupRound,
@@ -396,16 +396,16 @@ class GroupRunnerService:
             )
             if not timed_out:
                 return
-            # Ehrlich überspringen — Notiz OHNE mentions (weckt niemanden).
+            # Skip honestly — note WITHOUT mentions (wakes nobody).
             await post_message(
                 session,
                 thread_id=group.thread_id,
                 sender_type="system",
                 message_type="system",
                 body=(
-                    "⏳ Timeout — übersprungen: "
+                    "⏳ Timeout — skipped: "
                     + ", ".join(f"@{s}" for s in pending)
-                    + f" (keine Antwort nach {group.speaker_timeout_seconds}s)."
+                    + f" (no reply after {group.speaker_timeout_seconds}s)."
                 ),
                 mentions=[],
                 mirror_to_telegram=False,
@@ -415,18 +415,18 @@ class GroupRunnerService:
             session.add(round_row)
             await session.commit()
 
-        # ── Stille Runde beendet den Lauf ───────────────────────────────
-        # Hermes: „the room settles when a full round stays silent." Haben ALLE
-        # Sprecher gepasst, gibt es nichts zu synthetisieren — die Gruppe endet
-        # regulär, und der teuerste Turn (Lead-Synthese) entfällt gleich mit.
+        # ── A silent round ends the run ─────────────────────────────────
+        # Hermes: "the room settles when a full round stays silent." If ALL
+        # speakers passed, there is nothing to synthesize — the group ends
+        # regularly, and the most expensive turn (lead synthesis) is dropped too.
         #
-        # Bewusst NUR bei aktivem Passen aller: wer per Timeout übersprungen
-        # wurde, ist nicht einverstanden, sondern unbekannt — dann läuft die
-        # Runde normal weiter zum Lead.
+        # Deliberately ONLY when everyone actively passes: whoever was skipped
+        # by timeout does not agree but is unknown — then the round
+        # continues normally to the lead.
         #
-        # Die Fortschritts-Bremse (continue_stale) bleibt DANEBEN bestehen: sie
-        # deckt den Teil-Fall ab, in dem nur die Hälfte passt und der Lead
-        # trotzdem WEITER urteilt. Ersetzen würde diese Lücke aufreissen.
+        # The progress brake (continue_stale) stays IN ADDITION: it covers the
+        # partial case where only half pass and the lead still judges
+        # WEITER. Replacing it would tear open that gap.
         lead_slug = slug_by_id.get(group.lead_agent_id)
         first_by_slug = _first_reply_per_speaker(replies, slug_by_id, lead_slug)
         if (
@@ -440,15 +440,15 @@ class GroupRunnerService:
                 sender_type="system",
                 message_type="system",
                 body=(
-                    "🤫 Alle Sprecher haben gepasst — die Runde bleibt still. "
-                    "Es gibt nichts Neues zu synthetisieren, der Lauf endet hier."
+                    "🤫 All speakers passed — the round stays silent. "
+                    "There is nothing new to synthesize, the run ends here."
                 ),
-                mentions=[],  # Sturm-Schutz: die Schluss-Notiz weckt niemanden.
+                mentions=[],  # Storm protection: the closing note wakes nobody.
                 mirror_to_telegram=False,
             )
             await self._complete_round(
                 session, group, round_row, outcome="all_passed",
-                note="Alle Sprecher haben gepasst — stille Runde.",
+                note="All speakers passed — silent round.",
             )
             return
 
@@ -465,7 +465,7 @@ class GroupRunnerService:
         if lead is None:
             await self._complete_round(
                 session, group, round_row, outcome="failed",
-                note="Lead ist nicht mehr Mitglied — Runde ohne Urteil geschlossen.",
+                note="Lead is no longer a member — round closed without a verdict.",
             )
             return
         lead_slug = group_service.canonical_handle(lead)
@@ -478,22 +478,22 @@ class GroupRunnerService:
         contrib_parts: list[str] = []
         passed: list[str] = []
         for slug, body in first_by_slug.items():
-            # Wer gepasst hat, kostet eine Zeile statt eines Blocks — sein
-            # "PASS" trägt keine Information, nur Token.
+            # Whoever passed costs one line instead of a block — their
+            # "PASS" carries no information, only tokens.
             if _is_pass(body):
                 passed.append(slug)
                 continue
             contrib_parts += [f"### @{slug}", _short(body, _CONTRIB_LIMIT)]
-        # `skipped` reicht der Sammler durch: `round_row.pending_speakers` ist
-        # zu diesem Zeitpunkt IMMER schon leer (der Timeout-Zweig räumt es
-        # selbst), die Liste hier aus der Runden-Zeile zu lesen ergab nie einen
-        # Namen — der Lead erfuhr nie, wer gefehlt hat.
+        # The collector passes `skipped` through: `round_row.pending_speakers` is
+        # ALWAYS already empty at this point (the timeout branch clears it
+        # itself), reading the list from the round row here never yielded a
+        # name — the lead never learned who was missing.
         skipped = [s for s in (skipped or []) if s not in first_by_slug]
 
-        # Lesen darf der Agent die Datei (Mount ist da), SCHREIBEN nicht —
-        # der References-Mount ist in den Agenten-Containern read-only (live
-        # belegt 21.08.2026). Deshalb nennt der Auftrag beide Wege getrennt:
-        # Pfad zum Lesen, API zum Schreiben.
+        # The agent may READ the file (mount is there), but not WRITE it —
+        # the references mount is read-only in the agent containers (proven
+        # live 21.08.2026). That is why the assignment names both ways
+        # separately: path for reading, API for writing.
         doc_abs = ""
         if group.result_doc_rel_path:
             doc_abs = os.path.join(
@@ -536,10 +536,10 @@ class GroupRunnerService:
             "   - `ZIEL ERREICHT: <Kernaussage in einem Satz>`",
             "   - `WEITER: <was noch offen ist, ein Satz>`",
             "   - `FRAGE AN OPERATOR: <deine Frage>`",
-            # Der Synthese-Beitrag war die grösste einzelne Textwand im Raum
-            # (bis 4900 Zeichen). Die Substanz ist im Dokument nicht verloren,
-            # sondern dort erst am richtigen Platz. Der Lead-Beitrag steht als
-            # einziger OFFEN im Raum — er prägt den Ton: Gerüst statt Fliesstext.
+            # The synthesis contribution was the biggest single wall of text in the room
+            # (up to 4900 characters). The substance is not lost in the document,
+            # it is first in the right place there. The lead contribution is the
+            # only one shown OPEN in the room — it sets the tone: scaffold instead of running text.
             "Die Raum-Regeln stehen in `mc docs groupchat` — kurz und verständlich "
             "im Raum, Details ins Dokument.",
             "**Format (Pflicht, kein Fliesstext):** Zeile 1 = Marker + Kernaussage, "
@@ -574,11 +574,11 @@ class GroupRunnerService:
         self, session: AsyncSession, group: AgentGroup,
         round_row: GroupRound, members: list[Agent],
     ) -> None:
-        # Es zählt der Marker, nicht die erste Nachricht: ein Lead, der beim
-        # Erkunden des CLI eine Probe schickt (live 02.09.2026: „Test-
-        # Nachricht"), hat damit noch nicht geurteilt. Markerlose Nachrichten
-        # werden übersprungen; erst der Timeout schliesst die Runde als
-        # formwidrig — mit der letzten markerlosen Nachricht als Beleg.
+        # The marker counts, not the first message: a lead that sends a probe
+        # while exploring the CLI (live 02.09.2026: "test
+        # message") has not judged yet. Marker-less messages
+        # are skipped; only the timeout closes the round as
+        # malformed — with the last marker-less message as evidence.
         lead_messages = list(
             await session.exec(
                 select(Message)
@@ -614,13 +614,13 @@ class GroupRunnerService:
                 if lead_messages:
                     await self._complete_round(
                         session, group, round_row, outcome="failed",
-                        note="Lead-Urteil ohne Marker (formwidrig).",
+                        note="Lead verdict without a marker (malformed).",
                         verdict_text=lead_messages[-1].body,
                     )
                 else:
                     await self._complete_round(
                         session, group, round_row, outcome="failed",
-                        note="Lead-Timeout — Runde ohne Urteil geschlossen.",
+                        note="Lead timeout — round closed without a verdict.",
                     )
             return
 
@@ -629,7 +629,7 @@ class GroupRunnerService:
             session, group, round_row, outcome=outcome, verdict_text=remainder,
         )
 
-    # ── Rundenabschluss + Kaskade ───────────────────────────────────────
+    # ── Round close + cascade ───────────────────────────────────────────
 
     async def _complete_round(
         self, session: AsyncSession, group: AgentGroup, round_row: GroupRound,
@@ -640,7 +640,7 @@ class GroupRunnerService:
         lead_slug = slug_by_id.get(group.lead_agent_id)
         speakers_total = len([a for a in members if a.id != group.lead_agent_id])
 
-        # Fortschritts-Substanz: erster Beitrag je Sprecher — gepasst?
+        # Progress substance: first contribution per speaker — passed?
         replies = await _agent_messages_since(
             session, group, since_seq=round_row.brief_seq or 0
         )
@@ -650,10 +650,10 @@ class GroupRunnerService:
         if outcome == "continue" and is_stale:
             outcome = "continue_stale"
 
-        # Dokument-Snapshot + Unverändert-Prüfung (ehrlich statt still).
-        # Beides gilt nur, wenn der Lead überhaupt einen Turn hatte — in einer
-        # stillen Runde (alle gepasst) wurde er nie gefragt, weder „aktualisiert"
-        # noch „unverändert" wäre da eine ehrliche Aussage.
+        # Document snapshot + unchanged check (honest instead of silent).
+        # Both only apply if the lead had a turn at all — in a silent
+        # round (all passed) it was never asked, neither "updated"
+        # nor "unchanged" would be an honest statement there.
         lead_had_turn = round_row.lead_prompt_seq is not None
         doc_note = ""
         snapshot = await self._snapshot_doc(session, group, round_row)
@@ -667,41 +667,41 @@ class GroupRunnerService:
                 )
             if snapshot == prev_snapshot:
                 doc_note = (
-                    "Ergebnis-Dokument unverändert — der Lead hat es in dieser "
-                    "Runde nicht angefasst."
+                    "Result document unchanged — the lead did not touch it in this "
+                    "round."
                 )
 
-        # Budget-Snapshot: Zeitfenster × Mitglieder (Python-seitig gefiltert —
-        # korrekt vor clever; Volumen pro Runde ist klein).
+        # Budget snapshot: time window × members (filtered on the Python side —
+        # correct before clever; volume per round is small).
         tokens, cost = await self._usage_in_window(
             session, members, since=round_row.started_at
         )
         round_row.tokens_used = tokens
         round_row.cost_usd = cost
-        # Der Harvester liest nachlaufend — Events der VORIGEN Runden koennen
-        # erst jetzt in der DB stehen (live 02.09.: Runde 1 stand auf 0, das
-        # Event kam 16 s nach Rundenschluss an). Deshalb die abgeschlossenen
-        # Runden dieses Laufs per Zeitfenster nachrechnen.
+        # The harvester reads with a lag — events of the PREVIOUS rounds may
+        # only now be in the DB (live 02.09.: round 1 stood at 0, the
+        # event arrived 16 s after the round closed). So recompute the finished
+        # rounds of this run per time window.
         await self._refresh_finished_round_usage(session, group, members, round_row)
 
         report_lines = [f"**Outcome:** {outcome}"]
         if note:
-            report_lines.append(f"**Hinweis:** {note}")
+            report_lines.append(f"**Note:** {note}")
         if verdict_text:
             report_lines.append(f"**Lead:** {_short(verdict_text)}")
         if doc_note:
-            report_lines.append(f"**Dokument:** {doc_note}")
+            report_lines.append(f"**Document:** {doc_note}")
         elif snapshot is not None and lead_had_turn:
             report_lines.append(
-                f"**Dokument:** aktualisiert (Snapshot Runde {round_row.round_no})."
+                f"**Document:** updated (snapshot round {round_row.round_no})."
             )
         if stale_count:
             report_lines.append(
-                f"**Substanz:** {stale_count}/{speakers_total} Sprecher haben "
-                "gepasst."
+                f"**Substance:** {stale_count}/{speakers_total} speakers "
+                "passed."
             )
         if cost:
-            report_lines.append(f"**Kosten (Fenster):** ~{cost:.2f} USD")
+            report_lines.append(f"**Cost (window):** ~{cost:.2f} USD")
 
         round_row.outcome = outcome
         round_row.report = "\n".join(report_lines)
@@ -719,7 +719,7 @@ class GroupRunnerService:
 
         await emit_event(
             session, "group.round_completed",
-            f"Gruppe '{group.name}': Runde {round_row.round_no} → {outcome}",
+            f"Group '{group.name}': round {round_row.round_no} → {outcome}",
             severity="info" if outcome != "failed" else "warning",
             detail={"group_id": str(group.id), "round_no": round_row.round_no,
                     "outcome": outcome},
@@ -743,8 +743,8 @@ class GroupRunnerService:
                 session, group,
                 reason="circuit_breaker",
                 description=(
-                    f"Gruppe '{group.name}' pausiert: "
-                    f"{group.consecutive_failed_rounds} Fehlrunden in Folge."
+                    f"Group '{group.name}' paused: "
+                    f"{group.consecutive_failed_rounds} failed rounds in a row."
                 ),
             )
             return
@@ -757,9 +757,9 @@ class GroupRunnerService:
             await self._finish_run(session, group, reason="goal_reached")
             return
 
-        # Stille Runde: alle haben gepasst → der Raum hat sich gesetzt. Kein
-        # Fehler, kein Deckel — ein reguläres Ende wie ZIEL ERREICHT, nur ohne
-        # Verdikt (der Lead wurde gar nicht erst geweckt, siehe _collect).
+        # Silent round: everyone passed → the room has settled. No
+        # error, no cap — a regular end like ZIEL ERREICHT, only without a
+        # verdict (the lead was never woken, see _collect).
         if outcome == "all_passed":
             await self._finish_run(session, group, reason="room_settled")
             return
@@ -796,9 +796,9 @@ class GroupRunnerService:
                     session, group,
                     reason="budget_exceeded",
                     description=(
-                        f"Gruppe '{group.name}' pausiert: Budget erschöpft "
-                        f"(~{run_cost:.2f} USD / {run_tokens} Tokens in diesem Lauf). "
-                        "Budget erhöhen oder beenden."
+                        f"Group '{group.name}' paused: budget exhausted "
+                        f"(~{run_cost:.2f} USD / {run_tokens} tokens in this run). "
+                        "Raise the budget or end the run."
                     ),
                 )
                 return
@@ -809,7 +809,7 @@ class GroupRunnerService:
         ):
             await self._wait_for_gate(
                 session, group,
-                question=f"Gate nach Runde {group.current_round_no} — weiterlaufen?",
+                question=f"Gate after round {group.current_round_no} — keep going?",
                 reason="scheduled_gate",
             )
             return
@@ -832,19 +832,19 @@ class GroupRunnerService:
         except OSError:
             return None
         if len(content.encode("utf-8", errors="replace")) > DOC_SNAPSHOT_MAX_BYTES:
-            content = content[:DOC_SNAPSHOT_MAX_BYTES] + "\n\n_[gekürzt — Snapshot-Cap]_"
+            content = content[:DOC_SNAPSHOT_MAX_BYTES] + "\n\n_[truncated — snapshot cap]_"
         return content
 
     async def refresh_run_usage(
         self, session: AsyncSession, group: AgentGroup,
     ) -> bool:
-        """Alle beendeten Runden des Laufs nachrechnen — auch die LETZTE.
+        """Recompute all finished rounds of the run — including the LAST one.
 
-        Noetig fuer 1-Runden-Gruppen: da folgt kein Rundenschluss mehr, der
-        ``_refresh_finished_round_usage`` ausloest (live 03.09.: Harvester kam
-        88 s nach Rundenschluss, Runde blieb auf 0). Der Runden-Endpoint ruft
-        das beim Lesen auf. Liefert True, wenn sich etwas geaendert hat —
-        der Aufrufer committet."""
+        Needed for 1-round groups: no further round close follows that would
+        trigger ``_refresh_finished_round_usage`` (live 03.09.: harvester came
+        88 s after the round closed, round stayed at 0). The rounds endpoint calls
+        this on read. Returns True if something changed —
+        the caller commits."""
         members = await group_service.group_member_agents(session, group)
         return await self._refresh_finished_round_usage(
             session, group, members, None
@@ -857,10 +857,10 @@ class GroupRunnerService:
         members: list[Agent],
         current: GroupRound | None,
     ) -> bool:
-        """Abgeschlossene Runden dieses Laufs (vor ``current``; alle, wenn
-        ``current`` None ist) per Fenster [started_at, finished_at] neu
-        snapshotten — Nachzuegler-Events landen so bei ihrer Runde statt
-        nirgends."""
+        """Re-snapshot the finished rounds of this run (before ``current``; all if
+        ``current`` is None) per window [started_at, finished_at] —
+        late-arriving events thus land with their round instead of
+        nowhere."""
         stmt = select(GroupRound).where(
             GroupRound.group_id == group.id,
             GroupRound.finished_at != None,  # noqa: E711
@@ -888,12 +888,12 @@ class GroupRunnerService:
     async def _usage_in_window(
         self, session: AsyncSession, members: list[Agent], *, since, until=None,
     ) -> tuple[int, float]:
-        """Summe (input+output Tokens, USD) der Mitglieder seit `since`.
+        """Sum (input+output tokens, USD) of the members since `since`.
 
-        Bekannte Unschärfe (ADR-075): parallele Task-Arbeit eines Mitglieds
-        zählt mit ins Fenster (konservativ — stoppt eher zu früh), und der
-        Token-Harvester liest nachlaufend. Cache-Tokens zählen nicht
-        (Begründung loop_runner._loop_usage)."""
+        Known fuzziness (ADR-075): parallel task work of a member
+        counts into the window (conservative — stops rather too early), and the
+        token harvester reads with a lag. Cache tokens do not count
+        (rationale in loop_runner._loop_usage)."""
         from app.models.model_usage import ModelUsageEvent
 
         if since is None:
@@ -923,7 +923,7 @@ class GroupRunnerService:
     async def _run_usage(
         self, session: AsyncSession, group: AgentGroup,
     ) -> tuple[int, float]:
-        """Summe der Runden-Snapshots dieses Laufs (Runden seit started_at)."""
+        """Sum of the round snapshots of this run (rounds since started_at)."""
         rows = (
             await session.exec(
                 select(GroupRound).where(GroupRound.group_id == group.id)
@@ -950,7 +950,7 @@ class GroupRunnerService:
             if not report_backends():
                 return
             lines = [
-                f"👥 <b>{group.name}</b> — Runde {round_row.round_no}/"
+                f"👥 <b>{group.name}</b> — round {round_row.round_no}/"
                 f"{group.max_rounds}: <b>{outcome.upper()}</b>",
             ]
             short = _short(excerpt, 220)
@@ -958,9 +958,9 @@ class GroupRunnerService:
                 lines.append(short)
             await send_report("\n".join(lines))
         except Exception as e:  # noqa: BLE001
-            logger.warning("Gruppen-Runden-Report fehlgeschlagen: %s", e)
+            logger.warning("Group round report failed: %s", e)
 
-    # ── Gates / Finish ──────────────────────────────────────────────────
+    # ── Gates / finish ──────────────────────────────────────────────────
 
     async def _create_gate_approval(
         self, session: AsyncSession, group: AgentGroup, *,
@@ -989,11 +989,11 @@ class GroupRunnerService:
         try:
             from app.services import operator_approvals
             await operator_approvals.send_approval(
-                approval.id, f"Gruppe '{group.name}'", description,
-                "Approve = weiterlaufen, Reject = pausiert lassen.",
+                approval.id, f"Group '{group.name}'", description,
+                "Approve = keep going, reject = stay paused.",
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning("Group-Gate-Report fehlgeschlagen: %s", e)
+            logger.warning("Group gate report failed: %s", e)
         return approval
 
     async def _pause_with_gate(
@@ -1025,12 +1025,12 @@ class GroupRunnerService:
         await session.commit()
         await self._create_gate_approval(
             session, group, reason=reason,
-            description=f"Gruppe '{group.name}' wartet auf dich: {_short(question, 200)}",
+            description=f"Group '{group.name}' is waiting for you: {_short(question, 200)}",
             question=question,
         )
         await emit_event(
             session, "group.gate_requested",
-            f"Gruppe '{group.name}' wartet auf dein Go",
+            f"Group '{group.name}' is waiting for your go",
             detail={"group_id": str(group.id), "question": question},
         )
         await self._broadcast(group, "group.gate_requested", {
@@ -1041,7 +1041,7 @@ class GroupRunnerService:
         self, session: AsyncSession, group: AgentGroup, *, reason: str,
     ) -> None:
         if group.lifecycle == "standing":
-            group.status = "idle"  # Dauergruppe lebt weiter
+            group.status = "idle"  # standing group lives on
         else:
             group.status = "done"
             group.finished_at = utcnow()
@@ -1050,8 +1050,8 @@ class GroupRunnerService:
         await session.commit()
         await emit_event(
             session, "group.run_finished",
-            f"Gruppe '{group.name}': Lauf beendet ({reason}) — "
-            f"{group.current_round_no} Runden",
+            f"Group '{group.name}': run finished ({reason}) — "
+            f"{group.current_round_no} rounds",
             detail={"group_id": str(group.id), "reason": reason},
         )
         await self._broadcast(group, "group.status_changed", {
@@ -1065,10 +1065,10 @@ class GroupRunnerService:
                 RedisKeys.group_events(str(group.id)), event_type, data
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning("Group-SSE fehlgeschlagen (%s): %s", event_type, e)
+            logger.warning("Group SSE failed (%s): %s", event_type, e)
 
 
-# ── Query-Hilfen (modulweit, auch für Router nutzbar) ───────────────────────
+# ── Query helpers (module-wide, also usable by routers) ─────────────────────
 
 
 async def _latest_round(session: AsyncSession, group: AgentGroup) -> GroupRound | None:
@@ -1085,7 +1085,7 @@ async def _latest_round(session: AsyncSession, group: AgentGroup) -> GroupRound 
 async def _previous_finished_round(
     session: AsyncSession, group: AgentGroup, *, before_no: int,
 ) -> GroupRound | None:
-    """Die zuletzt abgeschlossene Runde vor `before_no` in DIESEM Lauf."""
+    """The most recently finished round before `before_no` in THIS run."""
     start = ensure_aware(group.started_at) if group.started_at else None
     rows = (
         await session.exec(
@@ -1127,10 +1127,10 @@ async def _previous_doc_snapshot(
 def _first_reply_per_speaker(
     replies: list[Message], slug_by_id: dict, lead_slug: str | None,
 ) -> dict[str, str]:
-    """Erster Beitrag je Sprecher (Lead ausgenommen), Reihenfolge = seq.
+    """First contribution per speaker (lead excluded), order = seq.
 
-    Es zählt der ERSTE Beitrag: wer nachlegt, bekommt keinen zweiten Platz im
-    Lead-Auftrag — sonst hätte die Sprecherliste keine Wirkung mehr.
+    The FIRST contribution counts: whoever adds more gets no second slot in the
+    lead assignment — otherwise the speaker list would have no effect anymore.
     """
     first: dict[str, str] = {}
     for m in replies:
@@ -1213,7 +1213,7 @@ async def _resolve_lead_verdict(
     return _parse_verdict(reply.body)
 
 
-# ── Steuerung (Router + UI) ─────────────────────────────────────────────────
+# ── Control (router + UI) ───────────────────────────────────────────────────
 
 
 async def supersede_pending_gates(session: AsyncSession, group_id) -> None:
@@ -1235,12 +1235,12 @@ async def supersede_pending_gates(session: AsyncSession, group_id) -> None:
 async def start_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
     """idle/draft/paused/waiting_gate → running.
 
-    Resume (offene Runde vorhanden) behält Lauf-Zähler und started_at —
-    die Runde läuft weiter, wo sie stand. Frischer Lauf setzt
-    current_round_no=0 und started_at neu (max_rounds zählt PRO Lauf)."""
+    Resume (open round exists) keeps run counter and started_at —
+    the round continues where it stood. A fresh run resets
+    current_round_no=0 and started_at (max_rounds counts PER run)."""
     if group.status not in ("draft", "idle", "paused", "waiting_gate"):
         raise ValueError(
-            f"Gruppe kann aus Status '{group.status}' nicht gestartet werden"
+            f"Group cannot be started from status '{group.status}'"
         )
     open_round = await _latest_round(session, group)
     resuming = open_round is not None and open_round.finished_at is None
@@ -1257,7 +1257,7 @@ async def start_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
     await session.refresh(group)
     await emit_event(
         session, "group.started",
-        f"Gruppe '{group.name}' läuft ({'Resume' if resuming else 'neuer Lauf'})",
+        f"Group '{group.name}' is running ({'resume' if resuming else 'new run'})",
         detail={"group_id": str(group.id)},
     )
     return group
@@ -1265,22 +1265,22 @@ async def start_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
 
 async def pause_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
     if group.status not in ("running", "waiting_gate"):
-        raise ValueError(f"Gruppe ist nicht aktiv (Status '{group.status}')")
+        raise ValueError(f"Group is not active (status '{group.status}')")
     group.status = "paused"
     group.updated_at = utcnow()
     session.add(group)
     await session.commit()
     await session.refresh(group)
     await emit_event(
-        session, "group.paused", f"Gruppe '{group.name}' pausiert (Operator)",
+        session, "group.paused", f"Group '{group.name}' paused (operator)",
         detail={"group_id": str(group.id), "reason": "operator"},
     )
     return group
 
 
 async def stop_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
-    """one_shot → done (abgeschlossen); standing → idle. Offene Runde wird
-    als `stopped` geschlossen — danach postet die Engine NICHTS mehr."""
+    """one_shot → done (completed); standing → idle. The open round is
+    closed as `stopped` — afterwards the engine posts NOTHING more."""
     open_round = await _latest_round(session, group)
     if open_round is not None and open_round.finished_at is None:
         open_round.outcome = "stopped"
@@ -1299,7 +1299,7 @@ async def stop_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
     await session.refresh(group)
     await emit_event(
         session, "group.stopped",
-        f"Gruppe '{group.name}' gestoppt (Operator) → {group.status}",
+        f"Group '{group.name}' stopped (operator) → {group.status}",
         detail={"group_id": str(group.id)},
     )
     return group
@@ -1308,8 +1308,8 @@ async def stop_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
 async def apply_group_gate_decision(
     session: AsyncSession, approval: Approval, decision: str,
 ) -> None:
-    """group_gate-Entscheidung — geteilter Pfad für resolve_approval (UI)
-    UND Telegram-Quick-Resolve (Zwilling von apply_loop_gate_decision)."""
+    """group_gate decision — shared path for resolve_approval (UI)
+    AND Telegram quick-resolve (twin of apply_loop_gate_decision)."""
     import uuid as _uuid
 
     _group_id = (approval.payload or {}).get("group_id")
@@ -1318,7 +1318,7 @@ async def apply_group_gate_decision(
     try:
         group = await session.get(AgentGroup, _uuid.UUID(str(_group_id)))
     except (ValueError, TypeError):
-        logger.warning("group_gate mit kaputter group_id im Payload: %r", _group_id)
+        logger.warning("group_gate with broken group_id in payload: %r", _group_id)
         return
     if group is None or group.status not in ("paused", "waiting_gate"):
         return
@@ -1333,7 +1333,7 @@ async def apply_group_gate_decision(
     await session.commit()
     await emit_event(
         session, "group.gate_resolved",
-        f"Gruppe '{group.name}': Gate {decision}",
+        f"Group '{group.name}': gate {decision}",
         detail={"group_id": str(group.id), "decision": decision},
     )
 

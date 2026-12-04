@@ -197,7 +197,7 @@ async def _state(task_id):
         task = await s.get(Task, task_id)
         comments = (await s.exec(
             select(TaskComment).where(TaskComment.task_id == task_id,
-                                      TaskComment.content.like("%Beweis-Tor%"))
+                                      TaskComment.content.like("%Proof gate%"))
         )).all()
     return task, comments
 
@@ -270,7 +270,7 @@ async def test_sabotage_enforce_refuses_with_422(client, fake_redis, gate_mode, 
     assert code in _codes(resp)
     task, comments = await _state(data["task"].id)
     assert task.status == "in_progress", "422 darf den Status nicht gesetzt haben"
-    assert len(comments) == 1 and "abgelehnt" in comments[0].content
+    assert len(comments) == 1 and "rejected" in comments[0].content
     assert events and events[0].kwargs["detail"]["blocked"] is True
 
 

@@ -14,7 +14,7 @@ Three deliberate choices:
   ``--format '{{.State.Status}}'`` passes through untouched — that syntax
   would break ``str.format`` and is exactly why this isn't ``str.format``.
 * **Wrapper recipes (``uvx sparkrun run …``) are ordinary templates.** Since
-  the Rezept-Umschalter (02.09.2026) they carry their whole command in
+  the recipe switcher (02.09.2026) they carry their whole command in
   ``launch_template`` — with the ``mc.runtime.slug={slug}`` label like any
   other docker engine — and go through this renderer like everything else.
 * **The ``mc.runtime.slug`` label is mandatory.** Stop, restart and the
@@ -41,7 +41,7 @@ KNOWN_PLACEHOLDERS = (
 # demanding a value there would make ``env`` mandatory for every compose entry.
 OPTIONAL_PLACEHOLDERS = ("env_yaml",)
 
-# The two-box placeholders (Rezept-Umschalter P3, services/recipe_env). An
+# The two-box placeholders (recipe switcher P3, services/recipe_env). An
 # INSTALL template may use them: a duo recipe's installer itself reaches the
 # second box (image and weights on both), so it has to know which one. A
 # LAUNCH template may not — ADR-077 rule 5: the start talks to the head only,
@@ -112,7 +112,7 @@ def render_launch_template(
     :data:`DUO_PLACEHOLDERS`).
     """
     if not template or not template.strip():
-        raise ValueError("launch_template ist leer")
+        raise ValueError("launch_template is empty")
 
     missing: list[str] = []
     unknown: list[str] = []
@@ -134,12 +134,12 @@ def render_launch_template(
 
     if unknown:
         raise ValueError(
-            f"Unbekannte Platzhalter im launch_template: {', '.join(sorted(set(unknown)))}. "
-            f"Erlaubt: {', '.join(known)}"
+            f"Unknown placeholders in launch_template: {', '.join(sorted(set(unknown)))}. "
+            f"Allowed: {', '.join(known)}"
         )
     if missing:
         raise ValueError(
-            f"Kein Wert für Platzhalter: {', '.join(sorted(set(missing)))}"
+            f"No value for placeholder: {', '.join(sorted(set(missing)))}"
         )
     return rendered
 
@@ -180,15 +180,15 @@ def render_compose_env(env: dict[str, str] | None) -> str:
         value = items[key]
         if not _ENV_KEY_RE.fullmatch(key):
             raise ValueError(
-                f"Ungültiger env-Schlüssel {key!r} — erlaubt sind Buchstaben, "
-                f"Ziffern und _ (nicht mit einer Ziffer beginnend)."
+                f"Invalid env key {key!r} - allowed are letters, "
+                f"digits and _ (not starting with a digit)."
             )
         bad = [c for c in _ENV_FORBIDDEN if c in value]
         if bad:
             raise ValueError(
-                f"env-Wert für {key!r} enthält unzulässige Zeichen "
-                f"({', '.join(repr(c) for c in bad)}) — der Wert wird in eine "
-                f"compose.override.yaml geschrieben, die per printf entsteht."
+                f"env value for {key!r} contains disallowed characters "
+                f"({', '.join(repr(c) for c in bad)}) - the value is written into a "
+                f"compose.override.yaml that is created via printf."
             )
         lines.append(f"{_ENV_ITEM_INDENT}- {key}={value}")
     return "\\n".join(lines) + "\\n"
@@ -222,21 +222,21 @@ def build_launch_command(
     ignored rather than silently dropped into an unrelated command line.
     """
     if not _SLUG_RE.fullmatch(slug or ""):
-        raise ValueError(f"slug muss alphanumerisch / _ / - sein: {slug!r}")
+        raise ValueError(f"slug must be alphanumeric / _ / -: {slug!r}")
     if not model_identifier or not model_identifier.strip():
-        raise ValueError("model_identifier fehlt")
+        raise ValueError("model_identifier is missing")
     port = int(port)
     if not (1 <= port <= 65535):
-        raise ValueError(f"Port ausserhalb des gültigen Bereichs: {port}")
+        raise ValueError(f"Port outside the valid range: {port}")
 
     template = launch_template or DEFAULT_TEMPLATES.get(engine)
     if not template:
         raise ValueError(
-            f"Engine '{engine}' hat kein launch_template und keinen Default — "
-            f"unterstützt: {', '.join(SUPPORTED_ENGINES)}"
+            f"Engine '{engine}' has no launch_template and no default - "
+            f"supported: {', '.join(SUPPORTED_ENGINES)}"
             + (
-                ". ssh_process-Einträge MÜSSEN ein eigenes launch_template mitbringen: "
-                "wie eine Host-Engine gestartet wird, weiss nur sie selbst."
+                ". ssh_process entries MUST bring their own launch_template: "
+                "only the host engine itself knows how it is started."
                 if engine in LABEL_FREE_ENGINES
                 else ""
             )
@@ -259,8 +259,8 @@ def build_launch_command(
 
     if engine not in LABEL_FREE_ENGINES and f"mc.runtime.slug={slug}" not in command:
         raise ValueError(
-            "launch_template muss --label mc.runtime.slug={slug} enthalten — "
-            "ohne dieses Label findet MC den Container später nicht wieder."
+            "launch_template must contain --label mc.runtime.slug={slug} - "
+            "without this label MC cannot find the container again later."
         )
     return command
 
@@ -294,9 +294,9 @@ def build_install_command(
     a literal ``{worker_ssh}`` on the box.
     """
     if not _SLUG_RE.fullmatch(slug or ""):
-        raise ValueError(f"slug muss alphanumerisch / _ / - sein: {slug!r}")
+        raise ValueError(f"slug must be alphanumeric / _ / -: {slug!r}")
     if not install_template or not install_template.strip():
-        raise ValueError("Dieser Eintrag hat kein install_template — nichts zu installieren.")
+        raise ValueError("This entry has no install_template - nothing to install.")
     return render_launch_template(
         install_template,
         {

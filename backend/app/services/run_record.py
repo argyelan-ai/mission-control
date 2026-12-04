@@ -2,9 +2,9 @@
 task's full history, built from six existing sources (TaskEvent,
 TaskComment, ActivityEvent, TaskDeliverable, Approval, ModelUsageEvent).
 
-Bauplan 6.1 / Analyse Stufe 1 §3.3 (Kuratierung), §4.3 (UTF-8-Landmine),
-Nachtrag team-lead (siehe backend/tests/test_task_run_record.py Docstring)
-— dieser Nachtrag ist die massgebliche, jüngere Fassung des Vertrags.
+Blueprint 6.1 / Analysis stage 1 §3.3 (curation), §4.3 (UTF-8 landmine),
+team-lead addendum (see backend/tests/test_task_run_record.py docstring)
+— this addendum is the authoritative, newer version of the contract.
 
 The record has EIGHT boxes, always in this order:
   auftrag, zeiten, plan, schritte, beweise, kosten, entscheidungen, reibung
@@ -93,9 +93,9 @@ DISTURBANCE_APPROVAL_TYPES = (
 )
 FRICTION_SEVERITIES = ("warning", "error", "critical")  # schritte: keep blockers visible
 REIBUNG_SEVERITIES = ("warning", "error", "critical")  # Kopf-Entscheid Runde 3: critical gehoert dazu
-STEP_TRUNCATE = 25  # Runde 3: 30->25, damit Schritte vor Reibung geschrumpft werden kann
+STEP_TRUNCATE = 25  # Round 3: 30->25, so steps can be shrunk before friction
 CHILD_LISTING_THRESHOLD = 20
-CLAUDE_COST_HINT = "Claude-Kosten nicht zugeordnet (keine session-Verknuepfung)."
+CLAUDE_COST_HINT = "Claude costs not attributed (no session link)."
 
 # Nacharbeit (Live-Smoke 22.09.) — per-box item caps for the Markdown
 # renderer, so one box can never alone blow the 120-line budget.
@@ -276,7 +276,7 @@ async def build_run_record(session: AsyncSession, task_id: uuid.UUID) -> dict[st
 
     # ── Entscheidungen: real (non-disturbance) approvals — decided ones
     # keep their status, a still-open one shows as "offen" (Kopf-Entscheid
-    # team-lead: Mark muss offene echte Fragen in der Akte sehen).
+    # team-lead: the operator must see open real questions in the record).
     # Disturbance types (dispatch_escalation/lead_escalation/review_stuck/
     # dependency_zombie) never land here, whatever their status — they
     # belong to `reibung` instead.
@@ -525,21 +525,21 @@ def _build_markdown_lines(
 
 
 def render_run_record_markdown(record: dict[str, Any]) -> str:
-    """Deutsch, sortiert wie die Kastenreihenfolge (Nachtrag):
+    """German, ordered like the box order (addendum):
     Auftrag, Zeiten, Plan, Schritte, Beweise, Kosten, Entscheidungen,
-    Reibung. Jede Liste ist einzeln gedeckelt (Plan/Beweis-Arten <= 10,
-    Schritte <= 25, Entscheidungen/Reibung <= 10, je mit "… n weitere"),
-    Beschreibung/Freitexte sind einzeilig und zeichenbasiert gekuerzt.
-    Kinder (in Auftrag) werden bei <= 20 Stueck einzeln aufgelistet
-    (Titel + Status), darueber nur als Zähler.
+    Reibung. Each list is capped individually (Plan/Beweis-Arten <= 10,
+    Schritte <= 25, Entscheidungen/Reibung <= 10, each with "… n weitere"),
+    description/free texts are single-line and truncated by characters.
+    Children (in Auftrag) are listed individually at <= 20 items
+    (title + status), above that only as a count.
 
-    Wenn das Ergebnis trotz der festen Deckel > 120 Zeilen waere, wird
-    NICHT hart am Ende abgeschnitten (Pruefbericht Runde 3, Punkt 3: das
-    haette den Reibungs-Kasten unbemerkt verschlucken koennen, Puffer war
-    nur ~2 Zeilen). Stattdessen schrumpft zuerst Schritte weiter, dann
-    Plan, dann Beweis-Arten (Kopf-Entscheid Runde 3) — Entscheidungen und
-    Reibung bleiben dabei immer bei ihrem vollen Deckel. Ein absoluter
-    Notnagel bleibt als letzte Sicherung, sollte selbst das nicht reichen.
+    If the result would still exceed 120 lines despite the fixed caps, it
+    is NOT cut hard at the end (review round 3, point 3: that could
+    silently swallow the friction box, the buffer was only ~2 lines).
+    Instead, steps shrink further first, then plan, then evidence types
+    (head decision round 3) — decisions and friction always keep their
+    full cap. An absolute last-resort cut remains as a final safeguard
+    should even that not suffice.
     """
     schritte_cap = STEP_TRUNCATE
     plan_cap = PLAN_CAP

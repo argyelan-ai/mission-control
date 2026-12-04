@@ -137,42 +137,42 @@ async def _execute_schedule(schedule: RuntimeSchedule) -> None:
             # KV reset: remember current state → unload everything → reload
             loaded_models = await runtime_manager.lms_get_loaded_models()
             if not loaded_models:
-                message = "Keine Modelle geladen — KV Reset übersprungen."
-                logger.info("KV Reset: keine Modelle geladen, übersprungen.")
+                message = "No models loaded - KV reset skipped."
+                logger.info("KV Reset: no models loaded, skipped.")
             else:
-                logger.info("KV Reset: entlade %d Modell(e): %s", len(loaded_models), loaded_models)
+                logger.info("KV Reset: unloading %d model(s): %s", len(loaded_models), loaded_models)
                 unload_result = await runtime_manager.lms_unload_all()
                 if not unload_result["ok"]:
-                    raise ValueError(f"Unload fehlgeschlagen: {unload_result['message']}")
+                    raise ValueError(f"Unload failed: {unload_result['message']}")
                 await asyncio.sleep(3)
                 errors = []
                 for model_id in loaded_models:
                     load_result = await runtime_manager.lms_load_by_id(model_id)
                     if not load_result["ok"]:
                         errors.append(model_id)
-                        logger.warning("KV Reset: Reload fehlgeschlagen für %s: %s", model_id, load_result["message"])
+                        logger.warning("KV Reset: reload failed for %s: %s", model_id, load_result["message"])
                 if errors:
                     success = False
-                    message = f"Reload fehlgeschlagen für: {', '.join(errors)}"
+                    message = f"Reload failed for: {', '.join(errors)}"
                 else:
-                    message = f"KV Reset OK — {len(loaded_models)} Modell(e) neu geladen: {', '.join(loaded_models)}"
+                    message = f"KV Reset OK - {len(loaded_models)} model(s) reloaded: {', '.join(loaded_models)}"
         else:
             runtime = runtime_manager.get_runtime(schedule.runtime_id)
             if not runtime:
-                raise ValueError(f"Runtime '{schedule.runtime_id}' nicht in runtimes.json gefunden")
+                raise ValueError(f"Runtime '{schedule.runtime_id}' not found in runtimes.json")
 
             if schedule.action == "start":
                 if schedule.unload_first and runtime.get("runtime_type") == "lmstudio":
                     unload_result = await runtime_manager.lms_unload_all()
                     if not unload_result["ok"]:
-                        logger.warning("lms unload --all schlug fehl: %s", unload_result["message"])
+                        logger.warning("lms unload --all failed: %s", unload_result["message"])
                 result = await runtime_manager.start_runtime(runtime)
             elif schedule.action == "stop":
                 result = await runtime_manager.stop_runtime(
                     runtime, stop_intent=runtime_grace.INTENT_SCHEDULE,
                 )
             else:
-                raise ValueError(f"Unbekannte Aktion: {schedule.action}")
+                raise ValueError(f"Unknown action: {schedule.action}")
 
             if not result["ok"]:
                 success = False
@@ -183,7 +183,7 @@ async def _execute_schedule(schedule: RuntimeSchedule) -> None:
     except Exception as e:
         success = False
         message = str(e)
-        logger.error("Schedule-Ausführung fehlgeschlagen für %s: %s", schedule.name, e)
+        logger.error("Schedule execution failed for %s: %s", schedule.name, e)
 
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session:
@@ -196,13 +196,13 @@ async def _execute_schedule(schedule: RuntimeSchedule) -> None:
             session.add(run)
             await session.commit()
     except Exception as db_err:
-        logger.error("Fehler beim Speichern des Schedule-Runs für %s: %s", schedule.name, db_err)
+        logger.error("Error saving the schedule run for %s: %s", schedule.name, db_err)
 
     logger.info(
-        "Schedule ausgeführt: %s (%s) → %s",
+        "Schedule executed: %s (%s) → %s",
         schedule.name,
         schedule.action,
-        "OK" if success else f"FEHLER: {message}",
+        "OK" if success else f"ERROR: {message}",
     )
 
 
@@ -232,7 +232,7 @@ async def _scheduler_loop() -> None:
                     task.add_done_callback(_running_tasks.discard)
 
         except Exception as e:
-            logger.error("Fehler im Runtime-Scheduler-Loop: %s", e)
+            logger.error("Error in the runtime scheduler loop: %s", e)
 
 
 class RuntimeScheduleService:
@@ -241,7 +241,7 @@ class RuntimeScheduleService:
 
     async def start(self):
         self._task = asyncio.create_task(_scheduler_loop())
-        logger.info("RuntimeScheduleService gestartet")
+        logger.info("RuntimeScheduleService started")
 
     async def stop(self):
         if self._task:
@@ -251,7 +251,7 @@ class RuntimeScheduleService:
             except asyncio.CancelledError:
                 pass
             self._task = None
-        logger.info("RuntimeScheduleService gestoppt")
+        logger.info("RuntimeScheduleService stopped")
 
 
 runtime_schedule_service = RuntimeScheduleService()

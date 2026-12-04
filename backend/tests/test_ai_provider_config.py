@@ -486,7 +486,7 @@ async def test_embeddings_test_reports_not_configured_as_guided_state(
     body = resp.json()
     assert body["connected"] is False
     assert body["url"] == ""
-    assert "keinen Endpunkt konfiguriert" in (body["error"] or "")
+    assert "has no endpoint configured" in (body["error"] or "")
 
 
 @pytest.mark.asyncio

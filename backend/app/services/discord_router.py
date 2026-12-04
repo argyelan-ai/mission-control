@@ -23,8 +23,8 @@ async def notify_user_test(task_title: str, task_id: str) -> None:
         return
     from app.services.discord import send_to_discord_channel
     await send_to_discord_channel(channel_id, embed={
-        "title": f"Bereit zum Testen: {task_title}",
-        "description": f"Bitte auf dem Handy testen.\nTask-ID: `{task_id}`",
+        "title": f"Ready for testing: {task_title}",
+        "description": f"Please test on your phone.\nTask ID: `{task_id}`",
         "color": 0x7C3AED,
     })
 

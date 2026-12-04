@@ -107,8 +107,8 @@ MIN_SHA_LEN = 7
 DEDUP_WINDOW = timedelta(minutes=30)
 
 #: Comment types that are not a reviewer's verdict: the reflection (``mc
-#: finish`` writes one right before its PATCH) and status chatter ("schaue
-#: mir das an …") — a verdict is review / feedback / message / handoff / …
+#: finish`` writes one right before its PATCH) and status chatter ("looking
+#: into it …") — a verdict is review / feedback / message / handoff / …
 _NOT_A_VERDICT = {"reflection", "system", "progress", "subtask_completed", "checkpoint",
                   "blocker",
                   # a chat session's reply speaks for the chat, not the review run
@@ -199,7 +199,7 @@ def _configured_mode() -> str:
 
     mode = (getattr(settings, "proof_gate_mode", "warn") or "warn").strip().lower()
     if mode not in ("off", "warn", "enforce"):
-        logger.warning("PROOF_GATE_MODE=%r unbekannt — benutze 'warn'", mode)
+        logger.warning("PROOF_GATE_MODE=%r unknown — using 'warn'", mode)
         mode = "warn"
     return mode
 
@@ -213,7 +213,7 @@ def _flip_date() -> date | None:
     try:
         return date.fromisoformat(raw)
     except ValueError:
-        logger.warning("PROOF_GATE_ENFORCE_AFTER=%r ist kein ISO-Datum — ignoriert", raw)
+        logger.warning("PROOF_GATE_ENFORCE_AFTER=%r is not an ISO date — ignored", raw)
         return None
 
 
@@ -254,7 +254,7 @@ async def count_checks(session) -> int:
             .where(ActivityEvent.event_type == PROOF_GATE_EVENT)
         )).one())
     except Exception:  # noqa: BLE001 — counting must never break a PATCH
-        logger.warning("proof_gate: Zaehlung fehlgeschlagen", exc_info=True)
+        logger.warning("proof_gate: counting failed", exc_info=True)
         return 0
 
 
@@ -358,7 +358,7 @@ async def _github_token(session) -> str:
     try:
         config = await resolve_github_config(session)
     except Exception:  # noqa: BLE001 — the resolver must never break a PATCH
-        logger.warning("proof_gate: GitHub-Konfiguration nicht lesbar", exc_info=True)
+        logger.warning("proof_gate: GitHub configuration not readable", exc_info=True)
         return ""
     return config.token or ""
 
@@ -376,9 +376,9 @@ async def _gh(token: str, *args: str) -> tuple[int, str, str]:
     try:
         return await pr_merge_monitor._run_gh("gh", *args, env=env, timeout=GH_TIMEOUT_S)
     except asyncio.TimeoutError as exc:
-        raise GithubUnavailable(f"gh antwortet nicht innerhalb {GH_TIMEOUT_S:.0f}s") from exc
+        raise GithubUnavailable(f"gh did not answer within {GH_TIMEOUT_S:.0f}s") from exc
     except OSError as exc:  # gh binary missing
-        raise GithubUnavailable(f"gh nicht ausfuehrbar ({exc})") from exc
+        raise GithubUnavailable(f"gh not executable ({exc})") from exc
 
 
 async def _repo_visible(owner: str, repo: str, token: str) -> bool:
@@ -409,9 +409,9 @@ async def fetch_pr_evidence(owner: str, repo: str, number: int, token: str) -> d
     try:
         data = json.loads(out)
     except json.JSONDecodeError as exc:
-        raise GithubUnavailable(f"gh pr view: JSON nicht lesbar ({exc})") from exc
+        raise GithubUnavailable(f"gh pr view: JSON not readable ({exc})") from exc
     if not isinstance(data, dict):
-        raise GithubUnavailable("gh pr view: unerwartete Antwort")
+        raise GithubUnavailable("gh pr view: unexpected response")
     return data
 
 
@@ -917,7 +917,7 @@ async def _developer(session, task):
         developer = await find_last_developer(session, target)
         return None if getattr(developer, "is_board_lead", False) else developer
     except Exception:  # noqa: BLE001 — a lookup failure must not break the PATCH
-        logger.info("proof_gate: Entwickler nicht ermittelbar fuer %s", task.id, exc_info=True)
+        logger.info("proof_gate: developer could not be determined for %s", task.id, exc_info=True)
         return None
 
 
@@ -1113,8 +1113,8 @@ async def _check_claims(session, task, result: ProofGateResult, actor_agent, tok
         except PrNotFound:
             result.findings.append(Finding(
                 "claimed_pr_not_found", HARD,
-                f"Im eigenen Kommentar genannter PR {owner}/{repo}#{number} "
-                "existiert auf GitHub nicht.",
+                f"PR {owner}/{repo}#{number} named in the agent's own comment "
+                "does not exist on GitHub.",
             ))
         except (RepoNotVisible, GithubUnavailable):
             continue
@@ -1156,9 +1156,9 @@ async def evaluate_proof_gate(
             pr_url, ref = found, parse_pr_url(found)
             result.findings.append(Finding(
                 "pr_not_on_card", NOTICE,
-                f"Karte nennt keinen PR — das Tor hat {found} selbst gefunden "
-                f"({ {'branch': 'Branch der Karte', 'marker': 'PR-erstellt-Notiz', 'source_task': 'Ursprungskarte'}.get(where, where) }) "
-                "und prueft ihn. `pr_url` auf der Karte setzen.",
+                f"Card names no PR — the gate found {found} itself "
+                f"({ {'branch': 'the card branch', 'marker': 'the PR-created note', 'source_task': 'the originating card'}.get(where, where) }) "
+                "and checks it. Set `pr_url` on the card.",
             ))
     result.pr_url = pr_url
     if pr_url is None:
@@ -1169,17 +1169,17 @@ async def evaluate_proof_gate(
         if level == HARD and where == "unknown":
             result.findings.append(Finding(
                 "pr_lookup_unavailable", NOTICE,
-                f"Code-Karte ohne PR auf der Karte, und das Tor konnte Branch "
-                f"'{getattr(task, 'branch_name', None) or '-'}' auf GitHub nicht pruefen "
-                "(kein Token, kein Repo auf der Karte oder GitHub-Fehler) — ungeprueft "
-                "zugelassen. `pr_url` auf der Karte setzen.",
+                f"Code card without a PR on the card, and the gate could not check branch "
+                f"'{getattr(task, 'branch_name', None) or '-'}' on GitHub "
+                "(no token, no repo on the card, or GitHub error) — allowed "
+                "unchecked. Set `pr_url` on the card.",
             ))
         elif level is not None:
             result.findings.append(Finding(
                 "pr_missing", level,
-                f"Code-Karte ohne PR: weder auf der Karte, noch als PR-Notiz, noch auf "
-                f"Branch '{getattr(task, 'branch_name', None) or '-'}' auf GitHub gefunden — "
-                f"'{target_status}' ohne PR belegt keine Code-Aenderung.",
+                f"Code card without a PR: found neither on the card, nor as a PR note, nor on "
+                f"branch '{getattr(task, 'branch_name', None) or '-'}' on GitHub — "
+                f"'{target_status}' without a PR proves no code change.",
             ))
         # (f) the agent's text may still claim one
         if token and actor_agent is not None:
@@ -1191,8 +1191,8 @@ async def evaluate_proof_gate(
     if ref is None:
         result.findings.append(Finding(
             "pr_url_invalid", HARD,
-            f"pr_url '{pr_url}' ist keine GitHub-PR-Adresse "
-            "(erwartet: https://github.com/<owner>/<repo>/pull/<nr>).",
+            f"pr_url '{pr_url}' is not a GitHub PR address "
+            "(expected: https://github.com/<owner>/<repo>/pull/<nr>).",
         ))
         return result
 
@@ -1200,9 +1200,9 @@ async def evaluate_proof_gate(
     if not token:
         result.findings.append(Finding(
             "no_github_token", NOTICE,
-            "Kein GitHub-Token konfiguriert — Beweis-Tor konnte PR, CI und "
-            "Reviews NICHT pruefen (Statuswechsel ungeprueft zugelassen). "
-            "Token setzen: Einstellungen → GitHub.",
+            "No GitHub token configured — the proof gate could NOT check the PR, CI and "
+            "reviews (status change allowed unchecked). "
+            "Set a token: Settings → GitHub.",
         ))
         return result
 
@@ -1212,22 +1212,22 @@ async def evaluate_proof_gate(
     except PrNotFound as exc:
         result.findings.append(Finding(
             "pr_not_found", HARD,
-            f"PR {owner}/{repo}#{number} existiert auf GitHub nicht ({exc}).",
+            f"PR {owner}/{repo}#{number} does not exist on GitHub ({exc}).",
         ))
         return result
     except RepoNotVisible:
         result.findings.append(Finding(
             "repo_not_visible", NOTICE,
-            f"Repo {owner}/{repo} ist mit dem GitHub-Token nicht sichtbar (privat "
-            "ohne Zugriff, oder Repo-Name falsch) — PR ungeprueft zugelassen. "
-            "Token-Rechte bzw. Repo auf der Karte pruefen.",
+            f"Repo {owner}/{repo} is not visible with the GitHub token (private "
+            "without access, or wrong repo name) — PR allowed unchecked. "
+            "Check the token permissions or the repo on the card.",
         ))
         return result
     except GithubUnavailable as exc:
         result.findings.append(Finding(
             "github_unavailable", NOTICE,
-            f"GitHub nicht erreichbar — PR {owner}/{repo}#{number} ungeprueft "
-            f"zugelassen ({exc}).",
+            f"GitHub unreachable — PR {owner}/{repo}#{number} allowed "
+            f"unchecked ({exc}).",
         ))
         return result
 
@@ -1241,8 +1241,8 @@ async def evaluate_proof_gate(
     if state and state not in allowed:
         result.findings.append(Finding(
             "pr_not_open", HARD,
-            f"PR #{number} ist {state} — '{target_status}' braucht einen "
-            f"{' oder '.join(allowed)}-PR. Ein geschlossener oder fremder PR belegt nichts.",
+            f"PR #{number} is {state} — '{target_status}' needs an "
+            f"{' or '.join(allowed)} PR. A closed or foreign PR proves nothing.",
         ))
     owner_card = await _branch_of_other_card(session, task, remote_branch)
     if owner_card is not None:
@@ -1250,9 +1250,9 @@ async def evaluate_proof_gate(
         # the colleague's PR, whatever this card's own branch says.
         result.findings.append(Finding(
             "pr_branch_of_other_card", HARD,
-            f"PR #{number} laeuft auf Branch '{remote_branch}' der offenen Karte "
+            f"PR #{number} runs on branch '{remote_branch}' of the open card "
             f"'{(owner_card.title or '')[:60]}' ({str(owner_card.id)[:8]}) — "
-            "ein fremder PR belegt diese Karte nicht.",
+            "a foreign PR does not prove this card.",
         ))
     card_branch = (getattr(task, "branch_name", None) or "").strip()
     if (owner_card is None and card_branch and remote_branch
@@ -1271,24 +1271,24 @@ async def evaluate_proof_gate(
         tied = (not older) and await _pr_tied_to_card(session, task, pr, pr_url)
         hard = older or (target_status == "done" and not tied)
         if older:
-            why = " — und der PR ist aelter als die Karte: nicht der PR dieser Karte."
+            why = " — and the PR is older than the card: not this card's PR."
         elif tied:
-            why = " — der PR nennt die Karte; Branch auf der Karte nachtragen."
+            why = " — the PR names the card; add the branch to the card."
         else:
-            why = (" — nichts verbindet den PR mit dieser Karte. Karten-ID "
-                   f"'{str(task.id)[:8]}' in Titel oder Beschreibung des PR schreiben"
-                   + (" (ohne das kein 'done')." if target_status == "done" else "."))
+            why = (" — nothing ties the PR to this card. Write the card ID "
+                   f"'{str(task.id)[:8]}' into the PR title or description"
+                   + (" (without it no 'done')." if target_status == "done" else "."))
         result.findings.append(Finding(
             "pr_branch_mismatch", HARD if hard else NOTICE,
-            f"PR #{number} laeuft auf Branch '{remote_branch}', die Karte auf "
+            f"PR #{number} runs on branch '{remote_branch}', the card on "
             f"'{card_branch}'" + why,
         ))
     other = await _pr_on_other_card(session, task, pr_url)
     if other is not None:
         result.findings.append(Finding(
             "pr_on_other_card", HARD,
-            f"PR #{number} gehoert schon zur Karte '{(other.title or '')[:60]}' "
-            f"({str(other.id)[:8]}) — ein PR belegt nur die eigene Karte.",
+            f"PR #{number} already belongs to card '{(other.title or '')[:60]}' "
+            f"({str(other.id)[:8]}) — a PR proves only its own card.",
         ))
 
     # b) a PR that changes nothing proves no work (an empty branch pushed
@@ -1298,7 +1298,7 @@ async def evaluate_proof_gate(
     if isinstance(changed_files, int) and changed_files == 0 and state != "MERGED":
         result.findings.append(Finding(
             "pr_empty", HARD,
-            f"PR #{number} aendert keine einzige Datei — ein leerer PR belegt keine Arbeit.",
+            f"PR #{number} changes no file at all — an empty PR proves no work.",
         ))
     result.diff_fp = await fetch_diff_fingerprint(owner, repo, number, token)
 
@@ -1310,19 +1310,19 @@ async def evaluate_proof_gate(
         if len(reported) < MIN_SHA_LEN:
             result.findings.append(Finding(
                 "sha_too_short", INFO,
-                f"Gemeldeter Stand '{reported}' ist kuerzer als {MIN_SHA_LEN} Zeichen — ignoriert.",
+                f"Reported state '{reported}' is shorter than {MIN_SHA_LEN} characters — ignored.",
             ))
         elif head_branch and remote_branch and head_branch.strip() != remote_branch:
             result.findings.append(Finding(
                 "sha_other_branch", INFO,
-                f"Gemeldeter Stand stammt von Branch '{head_branch}', der PR laeuft auf "
-                f"'{remote_branch}' — SHA-Vergleich uebersprungen.",
+                f"Reported state comes from branch '{head_branch}', the PR runs on "
+                f"'{remote_branch}' — SHA comparison skipped.",
             ))
         elif remote_sha and not remote_sha.startswith(reported):
             result.findings.append(Finding(
                 "sha_mismatch", HARD,
-                f"Gemeldeter Stand {reported[:12]} ist nicht der Stand auf GitHub "
-                f"({remote_sha[:12]}, Branch '{remote_branch}'). Erst pushen, dann melden.",
+                f"Reported state {reported[:12]} is not the state on GitHub "
+                f"({remote_sha[:12]}, branch '{remote_branch}'). Push first, then report.",
             ))
 
     # (c) CI green — the required checks when the repo has any, else all
@@ -1330,15 +1330,15 @@ async def evaluate_proof_gate(
     ci = classify_required(required) if required is not None else classify_ci(pr.get("statusCheckRollup"))
     if ci == "red":
         result.findings.append(Finding(
-            "ci_red", HARD, f"CI auf PR #{number} ist rot — erst gruen machen, dann melden.",
+            "ci_red", HARD, f"CI on PR #{number} is red — make it green first, then report.",
         ))
     elif ci == "pending":
         result.findings.append(Finding(
             "ci_pending", HARD if target_status == "done" else INFO,
-            f"CI auf PR #{number} laeuft noch — 'done' braucht gruenes CI.",
+            f"CI on PR #{number} is still running — 'done' needs green CI.",
         ))
     elif ci == "none":
-        result.findings.append(Finding("ci_none", INFO, f"PR #{number} hat keine CI-Checks."))
+        result.findings.append(Finding("ci_none", INFO, f"PR #{number} has no CI checks."))
 
     snapshots = await _review_snapshots(session, task)
 
@@ -1357,37 +1357,37 @@ async def evaluate_proof_gate(
             if old_sha == remote_sha:
                 result.findings.append(Finding(
                     "no_commit_after_change", HARD,
-                    f"Seit dem Change-Feedback ({last_change:%Y-%m-%d %H:%M} UTC) steht "
-                    f"PR #{number} unveraendert auf {remote_sha[:12]} — erst den Change umsetzen.",
+                    f"Since the change feedback ({last_change:%Y-%m-%d %H:%M} UTC) "
+                    f"PR #{number} is unchanged at {remote_sha[:12]} — implement the change first.",
                 ))
             elif real is False:
                 result.findings.append(Finding(
                     "no_commit_after_change", HARD,
-                    f"Seit dem Change-Feedback kam auf PR #{number} keine echte Aenderung "
-                    f"({old_sha[:12]} → {remote_sha[:12]}): nur leere Commits, ein Merge von "
-                    "main oder derselbe Inhalt neu gepusht.",
+                    f"Since the change feedback PR #{number} got no real change "
+                    f"({old_sha[:12]} → {remote_sha[:12]}): only empty commits, a merge from "
+                    "main, or the same content pushed again.",
                 ))
             elif real is None:
                 # could not tell — never a silent pass (fail-open, loud)
                 result.findings.append(Finding(
                     "change_unverifiable", NOTICE,
-                    f"Ob seit dem Change-Feedback auf PR #{number} wirklich etwas geaendert "
-                    f"wurde, konnte das Tor nicht pruefen ({old_sha[:12]} → {remote_sha[:12]}: "
-                    "Vergleich fehlgeschlagen, Historie umgeschrieben oder zu viele Commits) — "
-                    "der Reviewer muss es selbst ansehen.",
+                    f"Whether PR #{number} really changed since the change feedback "
+                    f"could not be checked by the gate ({old_sha[:12]} → {remote_sha[:12]}: "
+                    "comparison failed, history rewritten, or too many commits) — "
+                    "the reviewer has to look at it themselves.",
                 ))
         else:
             # no server record from before the change (older card) → timestamps
             last_commit = _last_commit_at(pr)
             if last_commit is None:
                 result.findings.append(Finding(
-                    "commit_unknown", INFO, "Commit-Zeiten des PR nicht lesbar — Pruefung (d) uebersprungen.",
+                    "commit_unknown", INFO, "Commit times of the PR not readable — check (d) skipped.",
                 ))
             elif last_commit <= last_change:
                 result.findings.append(Finding(
                     "no_commit_after_change", HARD,
-                    f"Seit dem letzten Change-Feedback ({last_change:%Y-%m-%d %H:%M} UTC) "
-                    f"kam kein neuer Commit auf PR #{number} (letzter: "
+                    f"Since the last change feedback ({last_change:%Y-%m-%d %H:%M} UTC) "
+                    f"no new commit arrived on PR #{number} (last: "
                     f"{last_commit:%Y-%m-%d %H:%M} UTC).",
                 ))
 
@@ -1407,8 +1407,8 @@ async def evaluate_proof_gate(
         if named is not None and developer_id and named.id == developer_id:
             result.findings.append(Finding(
                 "reviewer_is_developer", HARD,
-                f"Genannter Reviewer '{reviewer}' hat die Karte selbst gebaut — "
-                "kein unabhaengiger Review.",
+                f"Named reviewer '{reviewer}' built the card themselves — "
+                "not an independent review.",
             ))
         else:
             in_mc = await _agent_commented(session, task, named.id, since) if named else False
@@ -1416,15 +1416,15 @@ async def evaluate_proof_gate(
             if not in_mc and not on_github:
                 result.findings.append(Finding(
                     "reviewer_silent", HARD,
-                    f"Genannter Reviewer '{reviewer}' hat weder auf der Karte noch "
-                    f"auf PR #{number} selbst kommentiert (der PR-Autor zaehlt nicht).",
+                    f"Named reviewer '{reviewer}' commented neither on the card nor "
+                    f"on PR #{number} themselves (the PR author does not count).",
                 ))
     if target_status == "done" and actor_agent is not None:
         if developer_id and actor_agent.id == developer_id and old_status == "review":
             result.findings.append(Finding(
                 "self_review", HARD,
-                f"{actor_agent.name} hat die Karte gebaut und schliesst den eigenen "
-                "Review — das muss jemand anderes tun.",
+                f"{actor_agent.name} built the card and is closing their own "
+                "review — someone else has to do that.",
             ))
         elif old_status == "review" and not reviewer_comment_in_flight:
             # review → done by PATCH: the actor IS the reviewer — he must have
@@ -1433,9 +1433,9 @@ async def evaluate_proof_gate(
             if not await _agent_commented(session, task, actor_agent.id, since):
                 result.findings.append(Finding(
                     "reviewer_silent", HARD,
-                    f"{actor_agent.name} schliesst den Review ohne eigenes Urteil "
-                    "auf der Karte (eine Reflexion zaehlt nicht) — "
-                    "`mc approve --feedback \"…\"` benutzen.",
+                    f"{actor_agent.name} closes the review without their own verdict "
+                    "on the card (a reflection does not count) — "
+                    "use `mc approve --feedback \"…\"`.",
                 ))
         elif old_status != "review" and not getattr(task, "skip_review", False):
             # The reviewer is determined here, not named by the agent: an
@@ -1446,9 +1446,9 @@ async def evaluate_proof_gate(
                 own = bool(developer_id) and actor_agent.id == developer_id
                 result.findings.append(Finding(
                     "no_independent_review", HARD if own else NOTICE,
-                    f"'{getattr(task, 'title', '')[:60]}' geht ohne Review direkt auf done — "
-                    "kein Approve in MC, keine Review-Karte, kein Approve eines anderen auf GitHub."
-                    + (" Der Entwickler schliesst seine eigene PR-Karte." if own else ""),
+                    f"'{getattr(task, 'title', '')[:60]}' goes straight to done without a review — "
+                    "no approve in MC, no review card, no approve by someone else on GitHub."
+                    + (" The developer is closing their own PR card." if own else ""),
                 ))
 
     # review → done: did the PR really change after it entered review? A
@@ -1463,13 +1463,13 @@ async def evaluate_proof_gate(
             if real is False:
                 result.findings.append(Finding(
                     "head_moved_since_review", INFO,
-                    f"PR #{number} bewegte sich seit dem Review nur durch Merge/leere Commits.",
+                    f"PR #{number} moved since the review only through merges/empty commits.",
                 ))
             else:
                 result.findings.append(Finding(
                     "head_moved_since_review", NOTICE,
-                    f"PR #{number} steht jetzt auf {remote_sha[:12]}, beim Eintritt in Review "
-                    f"stand er auf {seen[:12]} — der Review galt evtl. einem aelteren Stand.",
+                    f"PR #{number} is now at {remote_sha[:12]}, when entering review "
+                    f"it was at {seen[:12]} — the review may have covered an older state.",
                 ))
 
     # (f) other PRs quoted in the agent's own text
@@ -1483,8 +1483,8 @@ async def evaluate_proof_gate(
 
 def _comment_text(result: ProofGateResult) -> str:
     head = (
-        "**Beweis-Tor: Abschluss abgelehnt**" if result.blocks
-        else "**Beweis-Tor: Warnung** (Modus `warn`, Statuswechsel zugelassen)"
+        "**Proof gate: closure rejected**" if result.blocks
+        else "**Proof gate: warning** (mode `warn`, status change allowed)"
     )
     lines = [head, ""]
     if result.pr_url:
@@ -1556,11 +1556,11 @@ async def publish(session, *, task_id, board_id, title: str, result: ProofGateRe
 
         if result.visible:
             codes = ", ".join(f.code for f in result.visible)
-            title_text = (f"Beweis-Tor ({'abgelehnt' if result.blocks else result.mode}): "
+            title_text = (f"Proof gate ({'rejected' if result.blocks else result.mode}): "
                           f"'{(title or '')[:60]}' — {codes}")
             severity = "warning"
         else:
-            title_text = f"Beweis-Tor: '{(title or '')[:60]}' geprueft, sauber"
+            title_text = f"Proof gate: '{(title or '')[:60]}' checked, clean"
             severity = "info"
         await emit_event(
             session, PROOF_GATE_EVENT, title_text,
@@ -1571,7 +1571,7 @@ async def publish(session, *, task_id, board_id, title: str, result: ProofGateRe
             detail=_event_detail(result),
         )
     except Exception:  # noqa: BLE001 — the audit trail must not break the PATCH
-        logger.warning("proof_gate: Event fehlgeschlagen", exc_info=True)
+        logger.warning("proof_gate: event failed", exc_info=True)
 
 
 async def run_proof_gate(
@@ -1610,10 +1610,10 @@ async def run_proof_gate(
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — a gate bug must not freeze the board
-        logger.error("proof_gate: Pruefung fehlgeschlagen fuer Task %s: %s", task.id, exc, exc_info=True)
+        logger.error("proof_gate: check failed for task %s: %s", task.id, exc, exc_info=True)
         result = ProofGateResult(mode=_configured_mode(), target_status=target_status)
         result.findings.append(Finding(
-            "gate_error", NOTICE, f"Beweis-Tor konnte nicht pruefen ({type(exc).__name__}) — zugelassen.",
+            "gate_error", NOTICE, f"The proof gate could not check ({type(exc).__name__}) — allowed.",
         ))
 
     for f in result.findings:
@@ -1631,20 +1631,20 @@ async def run_proof_gate(
             session.add(TaskComment(
                 task_id=task_id, author_type="agent", author_agent_id=agent_id,
                 comment_type="review",
-                content=("Review-Urteil (approve) — vom Beweis-Tor angehalten, "
-                         "erneut approven sobald behoben:\n\n" + verdict_text),
+                content=("Review verdict (approve) — held back by the proof gate, "
+                         "approve again once fixed:\n\n" + verdict_text),
             ))
         await _stage_comment(session, task_id, result)
         await session.commit()  # the refusal stays visible on the card
         await publish(session, task_id=task_id, board_id=board_id, title=title,
                       result=result, agent_id=agent_id)
-        hint = (" Dein Urteil steht als Kommentar auf der Karte — `mc approve` erneut, "
-                "sobald behoben." if verdict_text else "")
+        hint = (" Your verdict is on the card as a comment — run `mc approve` again "
+                "once fixed." if verdict_text else "")
         raise HTTPException(
             status_code=422,
             detail={
                 "error": "proof_gate",
-                "message": "Beweis-Tor: Abschluss ohne Beleg abgelehnt. "
+                "message": "Proof gate: closure without evidence rejected. "
                            + " ".join(f.message for f in result.hard) + hint,
                 "findings": [f.as_dict() for f in result.hard],
             },

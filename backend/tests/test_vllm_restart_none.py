@@ -100,7 +100,7 @@ async def test_restart_none_container_name_multiple_found():
         result = await runtime_manager.restart_runtime(_SPARK_RT_NO_NAME)
 
     assert result["ok"] is False
-    assert "Mehrdeutig" in result["message"] or "2" in result["message"]
+    assert "Ambiguous" in result["message"] or "2" in result["message"]
 
     all_cmds = [str(c) for c in ssh.call_args_list]
     assert not any("docker restart" in cmd for cmd in all_cmds)

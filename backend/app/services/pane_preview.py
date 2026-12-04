@@ -1,19 +1,20 @@
-"""Vorschau aus dem Terminal-Strom — die schnelle Haelfte der Chat-Ansicht.
+"""Preview from the terminal stream — the fast half of the chat view.
 
-Warum es das gibt (gemessen 01.09.2026): Die CLIs schreiben ihr Transkript
-BLOCKWEISE. Zwischen Frage und fertiger Antwort liegen dort Sekunden voelliger
-Stille, waehrend im Terminal der Text laengst laeuft — ein 150-Woerter-Absatz
-erschien nach zehn Sekunden auf einen Schlag in der Datei, war im Pane aber ab
-Sekunde vier zu sehen. Das Transkript bleibt die Wahrheit (Rollen, Werkzeuge,
-Modell, Verbrauch); dieses Modul liefert, was bis dahin zu sehen ist.
+Why this exists (measured 2026-09-01): the CLIs write their transcript in
+BLOCKS. Between question and finished answer there are seconds of complete
+silence, while the text has long been running in the terminal — a
+150-word paragraph appeared in the file all at once after ten seconds, but
+was visible in the pane from second four. The transcript stays the truth
+(roles, tools, model, usage); this module delivers what can be seen until
+then.
 
-Der Strom aus ``tmux pipe-pane`` ist rohe Terminal-Ausgabe mit Cursor-Spruengen
-(``\\e[2B``, ``\\e[3G``), kein anhaengbarer Text. Deshalb rechnet ``pyte`` einen
-Bildschirm nach, und gelesen wird der Bildschirm — nicht der Strom.
+The stream from ``tmux pipe-pane`` is raw terminal output with cursor jumps
+(``\\e[2B``, ``\\e[3G``), not appendable text. So ``pyte`` re-computes a
+screen, and the screen is read — not the stream.
 
-Bewusst OHNE CLI-spezifische Marker: omp kennzeichnet Antworten gar nicht,
-Claude Code mit ``●``. Genommen wird stattdessen, was auf dem Bildschirm steht,
-abzueglich des Rahmens der Oberflaeche. Das traegt jede CLI, auch die naechste.
+Deliberately WITHOUT CLI-specific markers: omp does not mark answers at all,
+Claude Code uses ``●``. Instead, whatever is on the screen is taken, minus the
+interface chrome. That works for any CLI, including the next one.
 """
 from __future__ import annotations
 
@@ -22,87 +23,86 @@ from typing import Optional
 
 import pyte
 
-#: Rueckfall-Groesse des nachgerechneten Bildschirms, wenn tmux nicht sagt, wie
-#: gross die Pane wirklich ist. Die echte Groesse ist PFLICHT (Live-Gate
-#: 01.09.2026: die Pane des omp-Agenten war 168x45, mit 80 Spalten brach jede Zeile bei
-#: Zeichen 80 ab und der Rest ging beim Neuzeichnen verloren). Der Rueckblick
-#: faengt weggescrollte Zeilen auf.
+#: Fallback size of the re-computed screen when tmux does not say how big the
+#: pane really is. The real size is REQUIRED (live gate 2026-09-01: the omp
+#: agent's pane was 168x45, with 80 columns every line broke off at character
+#: 80 and the rest was lost on redraw). The history catches scrolled-away
+#: lines.
 COLS, ROWS, HISTORY = 80, 24, 3000
 
-#: omp zeigt eingereihte Nachrichten in einer Box "Steering · N" mit N
-#: nummerierten Zeilen. Das ist das Echo des Operators, nie Inhalt.
+#: omp shows queued messages in a box "Steering · N" with N numbered lines.
+#: That is the operator's echo, never content.
 _STEERING = re.compile(r"^\s*Steering\s*·\s*(\d+)\s*$")
 
-#: Zeilen, die zur Oberflaeche gehoeren und nie Inhalt sind. Bewusst als
-#: Muster-Liste und nicht als Adapter-Methode: die Rahmen der vier CLIs
-#: unterscheiden sich in den Zeichen, nicht in der Art.
-# Claude Code zeichnet einen Werkzeugaufruf als Block: Kopf „● Name(…" (die
-# Argumente brechen in Folgezeilen um), darunter „⎿"-Ergebniszeilen, die
-# ebenfalls umbrechen. Der Kopf eines Bash-Aufrufs ist seine Beschreibung OHNE
-# Klammern — erkennbar nur daran, dass direkt darunter „⎿" steht.
+#: Lines that belong to the interface and are never content. Deliberately a
+#: pattern list and not an adapter method: the chrome of the four CLIs
+#: differs in characters, not in kind.
+# Claude Code draws a tool call as a block: head "● Name(…" (the arguments
+# wrap onto following lines), below it "⎿" result lines, which wrap as well.
+# The head of a Bash call is its description WITHOUT parentheses — recognisable
+# only by "⎿" directly below it.
 _TOOL_HEAD = re.compile(r"^\s*●\s*[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)*\(")
 _TOOL_RESULT = re.compile(r"^\s*⎿")
 _BULLET = re.compile(r"^\s*●")
 _MARKDOWN_MARKS = re.compile(r"\*\*|__|`|^\s*#{1,6}\s+", re.M)
 
-#: omp zeichnet eine Markdown-Tabelle als Kasten: ``│ a │ b │`` fuer Zeilen,
-#: ``├──┼──┤`` als Trenner, ``┌┬┐``/``└┴┘`` als Rand. Zeilen mit mindestens
-#: zwei Zellen sind Inhalt (der Eingabe-Rahmen hat nur eine) und werden zu
-#: Markdown-Pipes; der Rand bleibt Rahmen (siehe ``_FURNITURE``).
+#: omp draws a Markdown table as a box: ``│ a │ b │`` for rows, ``├──┼──┤``
+#: as divider, ``┌┬┐``/``└┴┘`` as border. Rows with at least two cells are
+#: content (the input frame has only one) and become Markdown pipes; the
+#: border stays chrome (see ``_FURNITURE``).
 _TABLE_ROW = re.compile(r"^\s*│(.*│.*)│\s*$")
 _TABLE_DIVIDER = re.compile(r"^\s*├[─┼]*┼[─┼]*┤\s*$")
 _FENCE = re.compile(r"^\s*```")
 
-#: omps Willkommens-Kasten nach jedem (Task-)Neustart: zwei Spalten (Logo /
-#: Tips), also fuer den Tabellen-Umbau eine Tabelle. Live stand
-#: ``| Welcome back! | # for prompt actions |`` einen ganzen Zug lang ueber
-#: der Vorschau (omp-Agent, 04.09.2026). Erkannt am Titel, uebersprungen bis zum
-#: unteren Rand.
+#: omp's welcome box after every (task) restart: two columns (logo / tips),
+#: so a table for the table conversion. Live, ``| Welcome back! | # for prompt
+#: actions |`` sat above the preview for a whole turn (omp agent, 2026-09-04).
+#: Recognised by its title, skipped up to the bottom border.
 _OMP_BANNER_TOP = re.compile(r"^\s*╭─+\s*omp v[\d.]+\s*─+╮\s*$")
 _BOX_BOTTOM = re.compile(r"^\s*╰[─┴]*╯\s*$")
 
-#: Das Echo eines eingespielten Auftrags (``bridge.py:inject_file``): mit
-#: dieser Zeile beginnt der Zug. Was davor steht — alte Antwort, Banner —
-#: gehoert nicht in die Vorschau, egal ob das Transkript schon einen Anker
-#: kennt (den kennt es bei omp erst am Zugende).
+#: The echo of an injected job (``bridge.py:inject_file``): the turn starts
+#: with this line. Whatever precedes it — old answer, banner — does not belong
+#: in the preview, whether or not the transcript already knows an anchor
+#: (with omp it only knows one at the end of the turn).
 _DISPATCH_ECHO = re.compile(r"^\s*@\S*/\.omp/tasks/task-[0-9a-f-]+\.md\s*$")
 
 _FURNITURE = re.compile(
     r"""
-      ^\s*[─━═╭╰│╮╯┌└├┤]                    # Rahmen- und Trennlinien (├ = omp-Box)
-    | ^\s*❯                                  # Eingabezeile
-    | ^\s*⏵⏵                                 # Berechtigungs-Hinweis
-    | ^\s*⎿\s*Tip:                           # eingeblendete Tipps
+      ^\s*[─━═╭╰│╮╯┌└├┤]                    # frame and divider lines (├ = omp box)
+    | ^\s*❯                                  # input line
+    | ^\s*⏵⏵                                 # permission hint
+    | ^\s*⎿\s*Tip:                           # displayed tips
     | (bypass\ permissions|esc\ to\ interrupt|⟦esc⟧|for\ agents)
-    | ^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏·✻✽✢✶✳✻*](\s|$)        # Spinner-Zeilen (auch allein)
+    | ^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏·✻✽✢✶✳✻*](\s|$)        # spinner lines (also alone)
     | ^\s*\w+…\s*$                           # "Working…", "Germinating…"
     | ^\s*\S+\ for\ \d+s                     # "Baked for 2s · done"
-    | 📬\ Neue\ Nachrichten\ \(bis\ seq          # Zustell-Echo, das poll.sh eintippt
-    | ^\s*@\S*\.msg-nudge\.msg                # Zustell-Echo, das die omp-Bridge eintippt
-    | ^\s*\[Pasted\ text\ \#\d+                # Claude Code: eingefuegter Auftrag im Composer
-    | ^\s*paste\ again\ to\ expand             #   … und sein Hinweis darunter
-    | ^\s*(●\s*)?Running\ \d+\ .*…\s*$         # Claude Code: Werkzeug-Statuszeile
-    | ^\s*Ran\ \d+\ shell\ command                #   … und ihr Abschluss
-    | ^\s*●\s*$                                # Claude Code: Platzhalter der kommenden Antwort
-    | ^\s*[▐▝▎]                               # Claude Code: Logo-Banner + „▎ Using …" nach Neustart
-    | ^\s*Update\ Available\s*$                # omp: Update-Banner nach Frischstart
-    | ^\s*New\ version\ .*Run:\ omp\ update      #   … zweite Zeile davon
-    | ^\s*lines\)\s*$                          # omp: Umbruch-Rest von „└─ Read … (144" / „lines)"
-    | ^\s*⎋\s                                  # omp: Arbeitszeile „⎋ Working… <Zustand>"
-    | ^\s*π\s+>\s                              # omp: Statusleiste „π  > ◒ MC model > … 4% … 500K"
+    | 📬\ Neue\ Nachrichten\ \(bis\ seq          # delivery echo typed by poll.sh
+    | ^\s*@\S*\.msg-nudge\.msg                # delivery echo typed by the omp bridge
+    | ^\s*\[Pasted\ text\ \#\d+                # Claude Code: pasted job in the composer
+    | ^\s*paste\ again\ to\ expand             #   … and its hint below
+    | ^\s*(●\s*)?Running\ \d+\ .*…\s*$         # Claude Code: tool status line
+    | ^\s*Ran\ \d+\ shell\ command                #   … and its completion
+    | ^\s*●\s*$                                # Claude Code: placeholder for the coming answer
+    | ^\s*[▐▝▎]                               # Claude Code: logo banner + "▎ Using …" after restart
+    | ^\s*Update\ Available\s*$                # omp: update banner after fresh start
+    | ^\s*New\ version\ .*Run:\ omp\ update      #   … second line of it
+    | ^\s*lines\)\s*$                          # omp: wrap remainder of "└─ Read … (144" / "lines)"
+    | ^\s*⎋\s                                  # omp: work line "⎋ Working… <state>"
+    | ^\s*π\s+>\s                              # omp: status bar "π  > ◒ MC model > … 4% … 500K"
     """,
     re.VERBOSE,
 )
 
 
 class PanePreview:
-    """Haelt einen nachgerechneten Bildschirm und gibt seinen Text aus.
+    """Holds a re-computed screen and outputs its text.
 
-    ``feed`` darf beliebig oft mit Teilstuecken aufgerufen werden — der
-    Bildschirm ist zustandsbehaftet, der Text waechst also mit dem Strom. Genau
-    das braucht die Live-Ansicht: bei halb eingespieltem Strom kommt ein
-    korrektes PRAEFIX heraus, kein Kauderwelsch (in der Machbarkeitsprobe an
-    230 von 556 Zeichen belegt).
+    ``feed`` may be called any number of times with partial chunks — the
+    screen is stateful, so the text grows with the stream. That is exactly
+    what the live view needs: with a half-fed stream a correct PREFIX comes
+    out, not gibberish (shown in the feasibility test at 230 of 556
+    characters).
     """
 
     def __init__(self, cols: int = COLS, rows: int = ROWS) -> None:
@@ -111,16 +111,16 @@ class PanePreview:
         self._stream = pyte.Stream(self._screen)
 
     def fresh(self) -> "PanePreview":
-        """Ein leerer Bildschirm derselben Groesse — fuer den Neustart, wenn
-        die Strom-Datei geleert wurde."""
+        """An empty screen of the same size — for the restart when the stream
+        file was truncated."""
         return PanePreview(self.cols, self.rows)
 
     def feed(self, chunk: bytes | str) -> None:
         if not chunk:
             return
         if isinstance(chunk, bytes):
-            # Ein Teilstueck kann mitten in einer UTF-8-Folge enden — ersetzen
-            # statt werfen, der naechste Zufluss bringt den Rest ohnehin neu.
+            # A chunk can end in the middle of a UTF-8 sequence — replace
+            # instead of raising, the next inflow brings the rest anyway.
             chunk = chunk.decode("utf-8", errors="replace")
         self._stream.feed(chunk)
 
@@ -130,13 +130,13 @@ class PanePreview:
         return [self._row_text(row) for row in rows]
 
     def _row_text(self, row) -> str:
-        """Eine Bildschirmzeile als Text — oder leer, wenn sie NUR aus
-        kursiven Zeichen besteht.
+        """A screen row as text — or empty if it consists ONLY of italic
+        characters.
 
-        omp zeichnet die Zusammenfassung seines Denkens kursiv und grau, den
-        Antworttext aufrecht. Die Denk-Zeile ist kein Inhalt (Live-Gate
-        02.09.2026: sie stand in der Vorschau, in der Antwort nie). Ein
-        einzelnes kursives Wort in einer sonst aufrechten Zeile bleibt.
+        omp draws the summary of its thinking in italic grey, the answer text
+        upright. The thinking line is not content (live gate 2026-09-02: it
+        appeared in the preview, never in the answer). A single italic word
+        in an otherwise upright line stays.
         """
         chars = [row[x] if x in row else None for x in range(self.cols)]
         text = "".join(c.data if c is not None else " " for c in chars).rstrip()
@@ -146,18 +146,18 @@ class PanePreview:
         return text
 
     def text(self) -> str:
-        """Der sichtbare Inhalt ohne den Rahmen der Oberflaeche — und ohne
-        alles vor dem letzten Auftrags-Echo (siehe ``_dispatch_floor``)."""
+        """The visible content without the interface chrome — and without
+        anything before the last job echo (see ``_dispatch_floor``)."""
         lines = self._lines()
         cut = self._dispatch_floor(lines, -1)
         return "\n".join(self._filter(lines[cut + 1 :])).strip()
 
     @staticmethod
     def _dispatch_floor(lines: list[str], cut: int) -> int:
-        """Der Schnitt liegt nie VOR dem letzten Auftrags-Echo. Ohne diesen
-        Boden trug die Vorschau nach einem Task-Neustart die alte Antwort und
-        den Willkommens-Kasten — der Anker aus dem Transkript zeigte noch auf
-        den vorigen Zug, oder es gab (Neuverbinden) gar keinen."""
+        """The cut is never BEFORE the last job echo. Without this floor the
+        preview carried the old answer and the welcome box after a task
+        restart — the anchor from the transcript still pointed at the
+        previous turn, or there was none at all (reconnect)."""
         for i in range(len(lines) - 1, cut, -1):
             if _DISPATCH_ECHO.match(lines[i]):
                 return i
@@ -165,13 +165,13 @@ class PanePreview:
 
     @staticmethod
     def anchor_from(text: str) -> str:
-        """Die Marke aus einer Transkript-Nachricht: ihr letzter Absatz, der
-        nach dem Abstreifen der Auszeichnung noch Inhalt hat.
+        """The marker from a transcript message: its last paragraph that still
+        has content after stripping the markup.
 
-        Endet die Antwort mit einem Codeblock, ist der letzte Absatz der Zaun
-        '```' — davon bleibt nichts, und ``text_after`` fiele auf den ganzen
-        Bildschirm zurueck (live 03.09.2026, omp-Agent: nach der fertigen
-        Antwort blitzten alte Fehler, der Prompt und die Antwort nochmal auf).
+        If the answer ends with a code block, the last paragraph is the fence
+        '```' — nothing remains of it, and ``text_after`` would fall back to
+        the whole screen (live 2026-09-03, omp agent: after the finished
+        answer old errors, the prompt and the answer flashed up again).
         """
         for paragraph in reversed((text or "").splitlines()):
             if _MARKDOWN_MARKS.sub("", paragraph).strip():
@@ -179,38 +179,38 @@ class PanePreview:
         return ""
 
     def text_after(self, anchor: str) -> str:
-        """Nur das, was NACH ``anchor`` auf dem Bildschirm steht.
+        """Only what stands AFTER ``anchor`` on the screen.
 
-        Der Bildschirm traegt auch aeltere Zuege. Die Live-Ansicht will aber
-        ausschliesslich das Neue: der Aufrufer reicht die letzte ihm bekannte
-        Zeile aus dem Transkript herein (oder das Echo der gerade gesendeten
-        Nachricht) und bekommt zurueck, was seitdem dazugekommen ist.
+        The screen also carries older turns. The live view wants only what is
+        new: the caller passes in the last line it knows from the transcript
+        (or the echo of the message just sent) and gets back what has been
+        added since.
 
-        Gesucht wird ueber ALLE Zeilen, auch die des Rahmens: das Echo einer
-        gesendeten Nachricht steht in der Eingabezeile, und die faellt sonst
-        schon vor der Suche weg. Zurueck kommt nur Inhalt.
+        The search covers ALL lines, including the chrome: the echo of a sent
+        message sits in the input line, which would otherwise drop out before
+        the search. Only content is returned.
 
-        Eine lange Zeile steht im Terminal umgebrochen ueber mehrere
-        Bildschirmzeilen; der Schnitt gehoert HINTER die letzte davon. Gesucht
-        wird darum mit Kopf UND Schwanz des Ankers, genommen wird der letzte
-        Treffer — sonst tropfte der Rest der alten Antwort in die Vorschau.
+        A long line is wrapped over several screen lines in the terminal; the
+        cut belongs BEHIND the last of them. So the search uses the head AND
+        tail of the anchor, and the last hit is taken — otherwise the rest of
+        the old answer would leak into the preview.
 
-        Ohne Treffer kommt der ganze Inhalt zurueck — lieber zu viel zeigen als
-        eine Antwort verschlucken; die Wahrheit raeumt ohnehin auf.
+        Without a hit the whole content is returned — better to show too much
+        than to swallow an answer; the truth cleans up anyway.
         """
-        # Das Transkript traegt Markdown ('- **Bereit** für …'), der Bildschirm
-        # zeigt es gerendert ('- Bereit für …'). Die Auszeichnung faellt darum
-        # vor der Suche weg (live 03.09.2026: sonst kein Treffer, Rueckfall
-        # auf den ganzen Bildschirm nach der fertigen Antwort).
+        # The transcript carries Markdown ('- **Ready** for …'), the screen
+        # shows it rendered ('- Ready for …'). So the markup is dropped before
+        # the search (live 2026-09-03: otherwise no hit, fallback to the whole
+        # screen after the finished answer).
         needle = re.sub(r"\s+", " ", _MARKDOWN_MARKS.sub("", anchor)).strip()
         lines = self._lines()
         if not needle:
             return self.text()
-        # Gesucht wird im ZUSAMMENGEFUEGTEN Text, nicht Zeile fuer Zeile: die
-        # CLI bricht an Wortgrenzen um, Kopf oder Schwanz des Ankers liegen
-        # also gern ueber zwei Bildschirmzeilen (live 02.09.2026: '…sowie der'
-        # | 'Kilauea auf Hawaii.'). Jede Zeile kennt ihren Startversatz im
-        # Ganzen; die Fundstelle wird darueber auf die Zeile zurueckgerechnet.
+        # The search runs on the JOINED text, not line by line: the CLI wraps
+        # at word boundaries, so the head or tail of the anchor often spans
+        # two screen lines (live 2026-09-02: '…as well as the' | 'Kilauea in
+        # Hawaii.'). Each line knows its start offset in the whole; the hit
+        # position is mapped back to the line through that.
         flat_lines = [re.sub(r"\s+", " ", line).strip() for line in lines]
         joined, starts = "", []
         for flat in flat_lines:
@@ -226,9 +226,10 @@ class PanePreview:
                 end = pos + len(probe) - 1
                 break
         if end < 0:
-            # Kurzer Anker (ein Wort, ein Emoji — Marks 'danke', 03.09.2026):
-            # als Teilstueck traefe er mitten im Wort, als GANZE Zeile ist er
-            # eindeutig. Genommen wird die letzte Zeile, die genau so lautet.
+            # Short anchor (one word, one emoji — the operator's 'thanks',
+            # 2026-09-03): as a fragment it would hit in the middle of a word,
+            # as a WHOLE line it is unambiguous. The last line that reads
+            # exactly like this is taken.
             hits = [
                 i for i, flat in enumerate(flat_lines)
                 if flat.lstrip("❯>● ") == needle
@@ -242,9 +243,9 @@ class PanePreview:
     def _after(self, lines: list[str], cut: int) -> str:
         cut = self._dispatch_floor(lines, cut)
         rest = lines[cut + 1 :]
-        # Ist die Marke die letzte Codezeile einer Antwort, folgt ihr direkt
-        # der schliessende Zaun '```' — der gehoert noch zur Marke, sonst
-        # oeffnete er einen neuen Block und schluckte, was danach kommt.
+        # If the marker is the last code line of an answer, the closing fence
+        # '```' follows directly — it still belongs to the marker, otherwise
+        # it would open a new block and swallow what comes after.
         while rest and not rest[0].strip():
             rest.pop(0)
         if rest and rest[0].strip() == "```":
@@ -256,37 +257,36 @@ class PanePreview:
 
     @staticmethod
     def _filter(lines: list[str]) -> list[str]:
-        """Rahmen weg — und wiederholte Zeilen weg.
+        """Drop chrome — and drop repeated lines.
 
-        Beim Umbrechen zeichnet eine CLI ihren Absatz neu: die alte Fassung
-        liegt dann im Rueckblick, die neue im Bild, und beide zusammen ergaeben
-        einen Text, der Passagen doppelt zeigt. Fuer eine Vorschau ist das der
-        schlimmste Fehler — sie soll nicht wie ein Fehler aussehen. Eine Zeile,
-        die (bis auf Leerraum) schon dasteht, wird darum nur einmal gezeigt.
+        When wrapping, a CLI redraws its paragraph: the old version sits in the
+        history, the new one on screen, and together they give a text that
+        shows passages twice. For a preview that is the worst error — it should
+        not look like an error. A line that already stands (apart from
+        whitespace) is therefore shown only once.
 
-        Die Grenze von 30 Zeichen schuetzt kurze, echt wiederholte Zeilen
-        (``}``, ``---``, ein Listenpunkt ``2.``) davor, faelschlich zu
-        verschwinden.
+        The 30-character limit protects short, genuinely repeated lines
+        (``}``, ``---``, a list item ``2.``) from wrongly disappearing.
         """
         out: list[str] = []
         seen: set[str] = set()
-        skip = 0            # verbleibende Zeilen der Steering-Box
-        in_tool = False     # innerhalb eines Werkzeug-Blocks (bis Leerzeile / neues „●")
-        code: Optional[list[str]] = None   # Zeilen eines offenen ```-Blocks
-        table_divided = False              # Kopf-Trenner der laufenden Tabelle schon gesetzt
+        skip = 0            # remaining lines of the steering box
+        in_tool = False     # inside a tool block (until blank line / new "●")
+        code: Optional[list[str]] = None   # lines of an open ``` block
+        table_divided = False              # header divider of the current table already emitted
 
         def flush_code() -> None:
-            # Ein Codeblock ist als Ganzes eingerueckt; nur die Einrueckung
-            # RELATIV zueinander ist Inhalt (Python!). Gemeinsamen Vorspann weg.
-            # Ein noch offener Zaun zieht die leeren Bildschirmzeilen darunter
-            # mit — die sind kein Code.
+            # A code block is indented as a whole; only the indentation
+            # RELATIVE to each other is content (Python!). Drop the common
+            # prefix. A still-open fence drags the empty screen lines below it
+            # along — they are not code.
             while code and not code[-1].strip():
                 code.pop()
             if code:
                 indent = min(len(l) - len(l.lstrip()) for l in code if l.strip())
                 out.extend(l[indent:] for l in code)
 
-        in_banner = False   # innerhalb von omps Willkommens-Kasten
+        in_banner = False   # inside omp's welcome box
 
         for i, raw in enumerate(lines):
             line = raw.strip()
@@ -324,7 +324,7 @@ class PanePreview:
                 skip = int(steering.group(1))
                 continue
             if _TABLE_DIVIDER.match(line):
-                # omp trennt JEDE Zeile; Markdown kennt nur den Kopf-Trenner.
+                # omp separates EVERY row; Markdown only knows the header divider.
                 if not table_divided:
                     cells = line.count("┼") + 1
                     out.append("| " + " | ".join(["---"] * cells) + " |")
@@ -344,5 +344,5 @@ class PanePreview:
                     continue
                 seen.add(key)
             out.append(line)
-        flush_code()    # Block laeuft noch (Antwort mitten im Codeblock)
+        flush_code()    # block still open (answer in the middle of a code block)
         return out

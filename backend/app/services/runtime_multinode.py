@@ -1,15 +1,15 @@
-"""Verbund-Helfer für den Neustart einer Multi-Node-Runtime (12.09.2026).
+"""Cluster helpers for restarting a multi-node runtime (12.09.2026).
 
-Eine Multi-Node-Runtime ("Verbund") läuft auf mehr als einer Box: der Head
-steht in ``runtimes.host_id``, die Worker in ``runtime_hosts`` (siehe
-``models/runtime_host.py``). Für den Lebenszyklus heisst das: ein
-``docker restart`` am Head allein ist kein Neustart des Verbunds — der Worker
-behält seine alte NCCL-Gruppe und der neue Head verhungert im Rendezvous.
+A multi-node runtime ("cluster") runs on more than one box: the head
+is in ``runtimes.host_id``, the workers in ``runtime_hosts`` (see
+``models/runtime_host.py``). For the lifecycle this means: a
+``docker restart`` on the head alone is not a restart of the cluster - the worker
+keeps its old NCCL group and the new head starves in the rendezvous.
 
-Hier liegt nur, was der Router dafür aus der DB braucht: wer Head und wer
-Worker ist, und das Ereignis, das den Neustart nachvollziehbar macht. Die
-eigentliche Ausführung bleibt in ``runtime_manager`` (Stop über
-``stop_command``, Start über ``launch_command``).
+All that lives here is what the router needs from the DB for this: who is head and who
+is worker, and the event that makes the restart traceable. The
+actual execution stays in ``runtime_manager`` (stop via
+``stop_command``, start via ``launch_command``).
 """
 
 import logging
@@ -32,11 +32,11 @@ def _host_ref(host: Host | None) -> dict | None:
 
 
 async def worker_host_ids(session: AsyncSession, runtime_id, head_host_id) -> list:
-    """Die Boxen aus ``runtime_hosts``, die NICHT der Head sind.
+    """The boxes from ``runtime_hosts`` that are NOT the head.
 
-    ``runtime_membership.set_members`` schreibt den Head bewusst mit (rank 0), also
-    wird er hier abgezogen — sonst zählte eine Solo-Zeile mit Head-Eintrag als
-    Verbund.
+    ``runtime_membership.set_members`` deliberately writes the head too (rank 0), so
+    it is subtracted here - otherwise a solo row with a head entry would count as
+    a cluster.
     """
     rows = (
         await session.exec(
@@ -49,14 +49,14 @@ async def worker_host_ids(session: AsyncSession, runtime_id, head_host_id) -> li
 async def resolve_multi_node(
     session: AsyncSession, runtime: dict, runtime_id
 ) -> tuple[dict, bool]:
-    """Ist diese Runtime ein Verbund — und weiss ihr Dict das auch?
+    """Is this runtime a cluster - and does its dict know that too?
 
-    ``topology.nodes`` ist die erklärte Wahrheit und entscheidet normalerweise.
-    ``runtime_hosts`` ist das Sicherheitsnetz: eine Zeile mit Worker-Box, deren
-    ``topology`` nie gefüllt wurde (von Hand angelegt, oder aus der Zeit vor
-    dem Feld), würde sonst als Solo behandelt — also genau der halbe Neustart,
-    den dieser Pfad verhindern soll. In dem Fall bekommt das Dict die fehlende
-    Topologie mit, damit der Lebenszyklus dieselbe Entscheidung trifft.
+    ``topology.nodes`` is the declared truth and normally decides.
+    ``runtime_hosts`` is the safety net: a row with a worker box whose
+    ``topology`` was never filled (created by hand, or from the time before
+    the field) would otherwise be treated as solo - i.e. exactly the half restart
+    this path is meant to prevent. In that case the dict gets the missing
+    topology, so the lifecycle makes the same decision.
     """
     from app.services import runtime_manager
 
@@ -68,8 +68,8 @@ async def resolve_multi_node(
     topology = dict(runtime.get("topology") or {})
     topology["nodes"] = len(workers) + 1
     logger.warning(
-        "Runtime %s hat %s Worker-Box(en) in runtime_hosts, aber keine "
-        "topology.nodes >= 2 — wird für den Neustart als Verbund behandelt.",
+        "Runtime %s has %s worker box(es) in runtime_hosts, but no "
+        "topology.nodes >= 2 - treated as a cluster for the restart.",
         runtime.get("slug"),
         len(workers),
     )
@@ -77,12 +77,12 @@ async def resolve_multi_node(
 
 
 async def describe_nodes(session: AsyncSession, runtime: Runtime) -> dict:
-    """Head + Worker-Boxen eines Verbunds, so wie das Ereignis sie zeigt.
+    """Head + worker boxes of a cluster, as the event shows them.
 
-    Der Head kommt aus ``runtime.host_id`` (die einzige Wahrheit dafür,
-    ADR-048). Aus ``runtime_hosts`` kommen nur die ÜBRIGEN Boxen — eine Zeile,
-    die den Head dort noch einmal nennt, wird übersprungen, damit er nicht
-    doppelt in der Liste steht.
+    The head comes from ``runtime.host_id`` (the only truth for it,
+    ADR-048). Only the OTHER boxes come from ``runtime_hosts`` - a row
+    that names the head there again is skipped, so it does not appear
+    twice in the list.
     """
     head = await session.get(Host, runtime.host_id) if runtime.host_id else None
     rows = (
@@ -106,11 +106,11 @@ async def describe_nodes(session: AsyncSession, runtime: Runtime) -> dict:
 async def emit_restart_multinode(
     session: AsyncSession, runtime: Runtime, nodes: dict
 ) -> None:
-    """Ereignis ``runtime.restart_multinode`` — Head und Worker namentlich.
+    """Event ``runtime.restart_multinode`` - head and workers by name.
 
-    Bewusst eigenes Ereignis statt eines stillen Restarts: wer später fragt
-    „warum war der Verbund 5 Minuten weg?", sieht hier, dass BEIDE Boxen neu
-    hochgefahren sind, und nicht nur der Head angefasst wurde.
+    Deliberately its own event instead of a silent restart: whoever later asks
+    "why was the cluster gone for 5 minutes?" sees here that BOTH boxes were
+    restarted, and not only the head touched.
     """
     head = (nodes.get("head") or {}).get("slug") or "?"
     worker_slugs = [w.get("slug") or "?" for w in nodes.get("workers") or []]
@@ -118,7 +118,7 @@ async def emit_restart_multinode(
     await emit_event(
         session,
         "runtime.restart_multinode",
-        f"{runtime.slug}: Verbund neu gestartet (Head {head}, Worker {workers})",
+        f"{runtime.slug}: cluster restarted (head {head}, workers {workers})",
         severity="info",
         detail={
             "runtime_id": str(runtime.id),

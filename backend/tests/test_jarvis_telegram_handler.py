@@ -168,7 +168,7 @@ async def test_unsupported_media_gets_reply(bot, enable_jarvis, monkeypatch):
     await handler.handle_message({"chat": {"id": 12345}, "photo": [{"file_id": "P"}]})
     bot.send_message.assert_awaited_once()
     reply = bot.send_message.await_args.args[0]
-    assert "Text- und Sprachnachrichten" in reply
+    assert "text and voice messages" in reply
 
 
 @pytest.mark.asyncio
@@ -179,7 +179,7 @@ async def test_voice_transcription_failure_asks_retry(bot, enable_jarvis, monkey
     await handler.handle_message({"chat": {"id": 12345}, "voice": {"file_id": "x"}})
 
     reply = bot.send_message.await_args.args[0]
-    assert "nicht verstehen" in reply or "nochmal" in reply
+    assert "understand" in reply or "again" in reply
 
 
 @pytest.mark.asyncio
@@ -198,4 +198,4 @@ async def test_brain_exception_sends_friendly_error(bot, enable_jarvis, monkeypa
     handler = JarvisTelegramHandler(bot)
     await handler.handle_message({"chat": {"id": 12345}, "text": "hi"})
     reply = bot.send_message.await_args.args[0]
-    assert "schiefgelaufen" in reply.lower() or "nochmal" in reply.lower()
+    assert "went wrong" in reply.lower() or "again" in reply.lower()

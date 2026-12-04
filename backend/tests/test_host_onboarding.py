@@ -247,7 +247,7 @@ async def test_gegenprobe_failure_persists_nothing():
 
     status = await host_onboarding.get_status(job_id)
     assert status["status"] == "failed"
-    assert "Gegenprobe" in (status.get("message") or "")
+    assert "verification probe" in (status.get("message") or "")
 
     async with AsyncSession(test_engine, expire_on_commit=False) as session:
         assert (await session.exec(select(Host))).first() is None
@@ -273,7 +273,7 @@ async def test_slug_race_returns_clean_failed_status_not_raw_500():
 
     status = await host_onboarding.get_status(job_id)
     assert status["status"] == "failed"
-    assert "gleichzeitig angelegt" in (status.get("message") or "")
+    assert "created concurrently" in (status.get("message") or "")
 
     async with AsyncSession(test_engine, expire_on_commit=False) as session:
         hosts = (await session.exec(select(Host))).all()

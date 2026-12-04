@@ -342,7 +342,7 @@ async def test_bootstrap_fully_prepared_box_is_a_noop(fake_redis):
     assert not fake.ran("apt-get install")
     assert not fake.ran("usermod")
     log = await host_bootstrap.read_log(host_id)
-    assert any("nichts zu tun" in ln["text"] for ln in log["lines"])
+    assert any("nothing to do" in ln["text"] for ln in log["lines"])
 
 
 @pytest.mark.asyncio
@@ -369,11 +369,11 @@ async def test_bootstrap_installs_docker_when_missing(fake_redis):
     # The action was logged BEFORE it ran.
     log = await host_bootstrap.read_log(host_id)
     texts = [ln["text"] for ln in log["lines"]]
-    announce = next(i for i, t in enumerate(texts) if "Installer wird geladen" in t)
-    done = next(i for i, t in enumerate(texts) if t == "Docker installiert.")
+    announce = next(i for i, t in enumerate(texts) if "downloading installer" in t)
+    done = next(i for i, t in enumerate(texts) if t == "Docker installed.")
     assert announce < done
     # No driver work — a CPU-only box gets a hint, never an install.
-    assert any("Treiber installiert MC bewusst nicht" in t for t in texts)
+    assert any("MC deliberately does not install drivers" in t for t in texts)
 
 
 @pytest.mark.asyncio
@@ -447,7 +447,7 @@ async def test_bootstrap_non_apt_box_warns_instead_of_guessing(fake_redis):
     assert "nvidia_toolkit_installed" not in status["actions"]
     assert not fake.ran("apt-get install")
     log = await host_bootstrap.read_log(host_id)
-    assert any(ln["level"] == "warn" and "kein apt" in ln["text"] for ln in log["lines"])
+    assert any(ln["level"] == "warn" and "does not use apt" in ln["text"] for ln in log["lines"])
 
 
 @pytest.mark.asyncio
@@ -608,12 +608,12 @@ def test_render_launch_template_leaves_docker_format_braces_alone():
 
 
 def test_render_launch_template_rejects_unknown_placeholder():
-    with pytest.raises(ValueError, match="Unbekannte Platzhalter"):
+    with pytest.raises(ValueError, match="Unknown placeholders"):
         render_launch_template("run {gpus} {model}", {"model": "m"})
 
 
 def test_render_launch_template_rejects_missing_value():
-    with pytest.raises(ValueError, match="Kein Wert für Platzhalter"):
+    with pytest.raises(ValueError, match="No value for placeholder"):
         render_launch_template("run {model} on {port}", {"model": "m"})
 
 
@@ -672,7 +672,7 @@ def test_build_launch_command_requires_the_runtime_slug_label():
 
 
 def test_build_launch_command_rejects_bad_slug_and_port():
-    with pytest.raises(ValueError, match="alphanumerisch"):
+    with pytest.raises(ValueError, match="alphanumeric"):
         build_launch_command(
             engine="llamacpp_docker", model_identifier="M", slug="rm -rf /", port=8080
         )
@@ -706,7 +706,7 @@ async def test_launch_command_endpoint_bad_template_is_400(auth_client):
         "launch_template": "docker run {gpus}",
     })
     assert resp.status_code == 400
-    assert "Unbekannte Platzhalter" in resp.json()["detail"]
+    assert "Unknown placeholders" in resp.json()["detail"]
 
 
 def test_build_launch_command_unsupported_engine():

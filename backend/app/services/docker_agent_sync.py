@@ -608,7 +608,7 @@ async def sync_docker_agent_files(
         skill_sync = sync_agent_skills_to_disk(slug, agent.cli_skills)
         results["skills"] = f"synced ({sum(1 for v in skill_sync.values() if v is True)} ok)"
     except Exception as e:
-        logger.error("Skills-Sync fuer %s fehlgeschlagen: %s", agent.name, e)
+        logger.error("Skills sync for %s failed: %s", agent.name, e)
         results["skills"] = f"error: {e}"
 
     # 7. Persist DB updates (SOUL.md/HEARTBEAT.md/MEMORY.md may have been updated in DB)
@@ -1150,11 +1150,11 @@ def restart_docker_agent_container(
                 "mode": "recreate",
             }
 
-        # Plattenplatz-Preflight. Der Recreate baut nichts (`--force-recreate`,
-        # kein `--build`), belegt aber ein neues beschreibbares Layer je
-        # Container — auf einer vollen Platte scheitert er mit genau dem rohen
-        # "no space left on device", das den Vorfall vom 2026-09-16
-        # undiagnostizierbar machte. Die Pruefung kostet ein `df`.
+        # Disk space preflight. The recreate builds nothing (`--force-recreate`,
+        # no `--build`), but it claims a new writable layer per
+        # container - on a full disk it fails with exactly the raw
+        # "no space left on device" that made the incident of 2026-09-16
+        # undiagnosable. The check costs one `df`.
         disk_error = disk_build_preflight_error()
         if disk_error:
             logger.error(
