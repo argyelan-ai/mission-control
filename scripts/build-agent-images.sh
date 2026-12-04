@@ -61,14 +61,14 @@ print(data.get("kimi", {}).get("sha256", ""))
 
 read_manifest
 
-# Plattenplatz-Preflight (docker/shared/disk-preflight.sh). Gesourct, weil
-# dieses Skript der einzige Bau-Weg fuer die Agent-Images ist — und weil
-# auto-rebuild-agents-on-drift.sh und cli-bridge.py transitiv hier landen:
-# ein Preflight hier deckt alle drei ab.
+# Disk-space preflight (docker/shared/disk-preflight.sh). Sourced because
+# this script is the only way to build the agent images — and because
+# auto-rebuild-agents-on-drift.sh and cli-bridge.py end up here transitively:
+# one preflight here covers all three.
 #
-# MC_ENV_FILE auf $ROOT/.env: das Skript darf aus jedem Verzeichnis laufen,
-# die .env liegt aber am Repo-Root. Ohne das laese die Lib die .env des
-# aufrufenden Verzeichnisses und faende die Schwelle nicht.
+# MC_ENV_FILE points to $ROOT/.env: the script may run from any directory,
+# but the .env lives at the repo root. Without this the lib would read the
+# .env of the calling directory and not find the threshold.
 MC_ENV_FILE="${MC_ENV_FILE:-$ROOT/.env}"
 export MC_ENV_FILE
 . "$ROOT/docker/shared/disk-preflight.sh"
@@ -246,12 +246,12 @@ case "$WHICH" in
     ;;
 esac
 
-# Cache-Aufraeumen nach erfolgreichem Bau. `set -euo pipefail` oben: ein
-# fehlgeschlagener `docker build` bricht vorher ab, ein Fehlschlag erreicht
-# diese Zeile also nicht (und der Layer-Cache bleibt fuer den Retry).
-# --sync-only (oben, exit 0) materialisiert nur Quellen und baut nichts —
-# ein Prune dort waere ein Cache-Wipe ohne Bau, genau das Verhalten, das
-# die Header-Begruendung ausschliesst.
+# Cache cleanup after a successful build. `set -euo pipefail` above: a
+# failed `docker build` aborts earlier, so a failure never reaches this
+# line (and the layer cache stays for the retry).
+# --sync-only (above, exit 0) only materializes sources and builds nothing —
+# a prune there would be a cache wipe without a build, exactly the behavior
+# the header rationale rules out.
 mc_build_cache_cleanup
 
 echo "✓ Done."

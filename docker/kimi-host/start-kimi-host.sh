@@ -1,10 +1,10 @@
 #!/bin/bash
-# start-kimi-host.sh — Kimi-Launcher für den Host-Agent (Window 0).
+# start-kimi-host.sh — Kimi launcher for the host agent (window 0).
 #
-# SOUL-Brücke wie im Container (start-kimi.sh): Kimi lädt AGENTS.md aus dem
-# Startverzeichnis automatisch. CARD.md > SOUL.md, Quelle ist das Host-
-# Config-Dir ~/.mc/agents/kimi/ (von sync/provision geschrieben).
-# Startverzeichnis = Agent-Workspace.
+# SOUL bridge as in the container (start-kimi.sh): Kimi loads AGENTS.md from the
+# start directory automatically. CARD.md > SOUL.md, source is the host
+# config dir ~/.mc/agents/kimi/ (written by sync/provision).
+# Start directory = agent workspace.
 
 set -eu
 

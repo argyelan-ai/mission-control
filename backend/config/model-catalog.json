@@ -58,14 +58,14 @@
       },
       {
         "id": "composer-2.5-fast",
-        "display_name": "Composer 2.5 Fast (nur im CLI)",
+        "display_name": "Composer 2.5 Fast (CLI only)",
         "cli_only": true,
-        "note": "Im grok-Binary 0.2.93 enthalten (neben dem mitgelieferten 'Cursor Composer toolset and prompt'), aber von KEINER HTTP-Quelle gemeldet: /v1/models liefert unter jeder client-surface nur grok-4.5, ebenso `grok models` und models_cache.json. Direkt getestet am 2026-07-28 gegen cli-chat-proxy.grok.com/v1/chat/completions mit den CLI-eigenen Headern: HTTP 400, 'Model not found: composer-2.5-fast' (grok-4.5 im selben Lauf: HTTP 200). Deshalb NICHT bindbar — hier nur dokumentiert, damit der Eintrag nicht als vergessene Handarbeit wieder verschwindet."
+        "note": "Contained in the grok binary 0.2.93 (next to the bundled 'Cursor Composer toolset and prompt'), but reported by NO HTTP source: /v1/models returns only grok-4.5 under every client surface, as do `grok models` and models_cache.json. Tested directly on 2026-07-28 against cli-chat-proxy.grok.com/v1/chat/completions with the CLI's own headers: HTTP 400, 'Model not found: composer-2.5-fast' (grok-4.5 in the same run: HTTP 200). Therefore NOT bindable — only documented here so the entry does not disappear again as forgotten manual work."
       }
     ]
   },
   "kimi": {
-    "note": "Letztes Netz. Primaerquelle ist seit 2026-07-28 die CLI-Config (~/.mc/agents/<slug>/kimi-config/config.toml, tokenunabhaengig) — dieselbe Datei, die `kimi provider list --json` liest. api.kimi.com/coding/v1/models liefert dieselben IDs, braucht aber einen Access-Token mit ~900 s Lebensdauer.",
+    "note": "Last resort. Since 2026-07-28 the primary source is the CLI config (~/.mc/agents/<slug>/kimi-config/config.toml, token-independent) — the same file that `kimi provider list --json` reads. api.kimi.com/coding/v1/models returns the same IDs, but needs an access token with a ~900 s lifetime.",
     "verified_at": "2026-07-28",
     "models": [
       {"id": "kimi-for-coding", "display_name": "K2.7 Coding", "context_window": 262144},

@@ -119,8 +119,8 @@ RUN adduser --disabled-password --gecos "" mcuser \
 EXPOSE 8000
 
 # Migrate-then-serve (siehe docker-entrypoint.sh): alembic upgrade head
-# vor dem Serverstart — loest das Henne-Ei "Backend braucht Schema,
-# Migrationen brauchen laufenden Container" fuer frische Installs.
+# before the server starts — solves the chicken-and-egg "backend needs schema,
+# migrations need a running container" for fresh installs.
 COPY --chmod=755 docker-entrypoint.sh /docker-entrypoint.sh
 ENTRYPOINT ["/docker-entrypoint.sh"]
 # See the dev-target CMD above for why --proxy-headers is required and where

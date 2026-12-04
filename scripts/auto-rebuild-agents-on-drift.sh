@@ -179,7 +179,7 @@ ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 if [ ${#SAFE[@]} -eq 0 ]; then
     # All drifted containers were busy. Notify but don't touch them.
     busy_csv=$(IFS=,; echo "${BUSY[*]}")
-    printf '{"systemMessage": "⚠️  Container-Scripts gedriftet aber mid-task — skipped: %s. Rebuild manuell via scripts/auto-rebuild-agents-on-drift.sh wenn idle."}\n' "$busy_csv"
+    printf '{"systemMessage": "⚠️  Container scripts drifted but mid-task — skipped: %s. Rebuild manually via scripts/auto-rebuild-agents-on-drift.sh when idle."}\n' "$busy_csv"
     exit 0
 fi
 
@@ -245,4 +245,4 @@ suffix=""
 if [ ${#BUSY[@]} -gt 0 ]; then
     suffix=" (mid-task skipped: $(IFS=,; echo "${BUSY[*]}"))"
 fi
-printf '{"systemMessage": "🔄 Container-Scripts gedriftet → rebuilt + recreated: %s%s"}\n' "$safe_csv" "$suffix"
+printf '{"systemMessage": "🔄 Container scripts drifted → rebuilt + recreated: %s%s"}\n' "$safe_csv" "$suffix"

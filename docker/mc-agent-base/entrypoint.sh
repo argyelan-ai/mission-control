@@ -1,11 +1,11 @@
 #!/bin/sh
 # entrypoint.sh — Container PID 1
-# Window 0: openclaude interaktiv (User sieht CLI-Header + Prompt live)
-# Window 1: poll.sh pollt Tasks und sendet sie via tmux send-keys an Window 0
+# Window 0: openclaude interactive (user sees the CLI header + prompt live)
+# Window 1: poll.sh polls tasks and sends them via tmux send-keys to window 0
 
 SESSION="${AGENT_NAME:-agent}"
 
-# Bun in PATH (claude-mem Worker braucht bun:sqlite, installiert unter ~/.bun/bin)
+# Bun in PATH (claude-mem worker needs bun:sqlite, installed under ~/.bun/bin)
 export PATH="/home/agent/.bun/bin:${PATH}"
 
 # Graceful shutdown (docker/shared/sigforward.sh): trap TERM/INT, forward to
@@ -14,15 +14,15 @@ export PATH="/home/agent/.bun/bin:${PATH}"
 # `docker stop` ended in SIGKILL on the whole tree (Exit 137).
 . /home/agent/sigforward.sh
 
-# ── Bootstrap: Tokens vom Backend holen (Vault-dekryptiert, kein Klartext auf Disk) ──
-# Retry-Loop: Backend braucht beim Kaltstart ein paar Sekunden.
+# ── Bootstrap: fetch tokens from the backend (vault-decrypted, no plaintext on disk) ──
+# Retry loop: the backend needs a few seconds on a cold start.
 BOOTSTRAP_URL="${MC_API_URL:-http://backend:8000}/api/v1/internal/bootstrap?agent_name=${AGENT_NAME}"
 BOOTSTRAP_RESPONSE=""
-# Wir lesen den HTTP-Code mit (statt nur curl -sf), weil "leere Antwort" zwei
-# voellig verschiedene Dinge bedeuten kann: Backend noch nicht da (retry) oder
-# Secret falsch (kein Retry heilt das). Frueher lief der Container in BEIDEN
-# Faellen stumm ohne Tokens weiter — online aussehend, ohne zu arbeiten
-# (PR #404 Review, MITTEL-2).
+# We also read the HTTP code (instead of just curl -sf), because "empty response" can mean two
+# completely different things: backend not there yet (retry) or
+# wrong secret (no retry will fix that). Previously the container carried on
+# silently without tokens in BOTH cases — looking online without doing any work
+# (PR #404 review, MEDIUM-2).
 _BOOTSTRAP_BODY="/tmp/.mc-bootstrap-$$.json"
 BOOTSTRAP_HTTP=""
 for _attempt in 1 2 3 4 5 6; do
@@ -33,26 +33,26 @@ for _attempt in 1 2 3 4 5 6; do
         break
     fi
     if [ "$BOOTSTRAP_HTTP" = "401" ] || [ "$BOOTSTRAP_HTTP" = "403" ]; then
-        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — INTERNAL_BOOTSTRAP_SECRET fehlt oder passt nicht zum Backend (Quelle: docker/.env.shared). Agent-Images nach einem Backend-Deploy neu bauen und Container neu erzeugen." >&2
+        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — INTERNAL_BOOTSTRAP_SECRET is missing or does not match the backend (source: docker/.env.shared). Rebuild the agent images after a backend deploy and recreate the container." >&2
         rm -f "$_BOOTSTRAP_BODY"
         exit 1
     fi
-    echo "[entrypoint] Bootstrap Versuch $_attempt fehlgeschlagen (HTTP $BOOTSTRAP_HTTP), retry in 3s..."
+    echo "[entrypoint] Bootstrap attempt $_attempt failed (HTTP $BOOTSTRAP_HTTP), retry in 3s..."
     sleep 3
 done
 rm -f "$_BOOTSTRAP_BODY"
 
-# 5xx kann beim Kaltstart voruebergehen, darum erst nach allen Versuchen
-# abbrechen — aber dann laut statt stumm.
+# A 5xx can pass on a cold start, so only give up after all attempts
+# — but then loudly instead of silently.
 case "$BOOTSTRAP_HTTP" in
     5??)
-        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — Backend antwortet mit Serverfehler; ohne Tokens startet der Agent nicht." >&2
+        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — backend answers with a server error; the agent does not start without tokens." >&2
         exit 1
         ;;
 esac
 
 if [ -n "$BOOTSTRAP_RESPONSE" ]; then
-    # JSON parsen und direkt exportieren (kein Funktions-Scope)
+    # Parse JSON and export directly (no function scope)
     _EXPORTS=$(echo "$BOOTSTRAP_RESPONSE" | python3 -c '
 import sys, json
 try:
@@ -64,9 +64,9 @@ except Exception:
     sys.exit(1)
 ' 2>/dev/null)
     if [ $? -eq 0 ] && [ -n "$_EXPORTS" ]; then
-        # Bootstrap-Werte nur uebernehmen wenn sie nicht leer sind.
-        # Agents ohne secret_id bekommen kein MC_AGENT_TOKEN vom Bootstrap —
-        # dann darf der docker-compose MC_TOKEN NICHT ueberschrieben werden.
+        # Only adopt bootstrap values if they are non-empty.
+        # Agents without a secret_id get no MC_AGENT_TOKEN from the bootstrap —
+        # then the docker-compose MC_TOKEN must NOT be overwritten.
         _NEW_TOKEN=$(echo "$_EXPORTS" | grep '^MC_AGENT_TOKEN=' | cut -d= -f2-)
         _NEW_API_KEY=$(echo "$_EXPORTS" | grep '^OPENAI_API_KEY=' | cut -d= -f2-)
         _NEW_BASE_URL=$(echo "$_EXPORTS" | grep '^OPENAI_BASE_URL=' | cut -d= -f2-)
@@ -77,14 +77,14 @@ except Exception:
             export MC_AGENT_TOKEN="$_NEW_TOKEN"
             export MC_TOKEN="$_NEW_TOKEN"
         else
-            # Kein Token vom Bootstrap — docker-compose MC_TOKEN als Fallback
+            # No token from the bootstrap — docker-compose MC_TOKEN as fallback
             export MC_AGENT_TOKEN="${MC_TOKEN:-}"
         fi
         if [ -n "$_NEW_API_KEY" ]; then
             export OPENAI_API_KEY="$_NEW_API_KEY"
         fi
-        # Per-Agent runtime override — aus Bootstrap-Response. Wenn leer:
-        # docker-compose env greift (OPENAI_BASE_URL/MODEL defaults).
+        # Per-agent runtime override — from the bootstrap response. If empty:
+        # the docker-compose env applies (OPENAI_BASE_URL/MODEL defaults).
         if [ -n "$_NEW_BASE_URL" ]; then
             export OPENAI_BASE_URL="$_NEW_BASE_URL"
         fi
@@ -111,35 +111,35 @@ except Exception:
         fi
         if [ -n "$_NEW_GH_TOKEN" ]; then
             export GH_TOKEN="$_NEW_GH_TOKEN"
-            # Zwei Wege, den Token im Container wirksam zu machen:
-            #   gh CLI  → nutzt GH_TOKEN env automatisch (keine Extra-Config)
-            #   git     → braucht Credential-Helper mit Auth-Info
-            # `gh auth login --with-token` weigert sich wenn GH_TOKEN env
-            # gesetzt ist ("clear the value from the environment first"),
-            # also konfigurieren wir git direkt via credential-store. Format:
-            # https://<user>:<token>@github.com  — git liest das beim push.
-            # Den User-Namen parst git selber nicht, nur das Token-Feld zaehlt,
-            # aber ein korrekter User in der URL stoert nicht.
+            # Two ways to make the token effective in the container:
+            #   gh CLI  → uses the GH_TOKEN env automatically (no extra config)
+            #   git     → needs a credential helper with auth info
+            # `gh auth login --with-token` refuses when the GH_TOKEN env is
+            # set ("clear the value from the environment first"),
+            # so we configure git directly via credential-store. Format:
+            # https://<user>:<token>@github.com  — git reads this on push.
+            # git does not parse the user name itself, only the token field counts,
+            # but a correct user in the URL does no harm.
             GIT_CRED_FILE="${HOME}/.git-credentials"
             echo "https://oauth:${GH_TOKEN}@github.com" > "$GIT_CRED_FILE"
             chmod 600 "$GIT_CRED_FILE"
             git config --global credential.helper "store --file=${GIT_CRED_FILE}"
             git config --global user.email "${AGENT_NAME}@mc.local"
             git config --global user.name "${AGENT_NAME}"
-            echo "[entrypoint] GH_TOKEN aktiv (git credential.helper + gh CLI env)"
+            echo "[entrypoint] GH_TOKEN active (git credential.helper + gh CLI env)"
 
-            # MC pre-push hook global aktivieren. Der Hook prueft bei jedem
-            # push ob die Origin-URL zur erwarteten Remote-URL passt (steht
-            # als .mc-expected-remote im Workspace). Ohne expectation-file
-            # ist er still. Verhindert "push auf fremdes Repo" (2026-04-19).
+            # Enable the MC pre-push hook globally. On every push the hook checks
+            # whether the origin URL matches the expected remote URL (stored
+            # as .mc-expected-remote in the workspace). Without an expectation file
+            # it stays silent. Prevents "push to a foreign repo" (2026-04-19).
             if [ -d /home/agent/.git-hooks ]; then
                 git config --global core.hooksPath /home/agent/.git-hooks
-                echo "[entrypoint] mc pre-push guard aktiv (core.hooksPath=/home/agent/.git-hooks)"
+                echo "[entrypoint] mc pre-push guard active (core.hooksPath=/home/agent/.git-hooks)"
             fi
         fi
-        echo "[entrypoint] Bootstrap OK — Tokens aus Vault geladen"
+        echo "[entrypoint] Bootstrap OK — tokens loaded from vault"
     else
-        echo "[entrypoint] Bootstrap JSON-Parse fehlgeschlagen — Fallback auf Env-Vars"
+        echo "[entrypoint] Bootstrap JSON parse failed — falling back to env vars"
         # Defense layer 2: resolve MC_TOKEN from per-agent env var (loaded by
         # env_file: docker/.env.agents) when MC_TOKEN is still blank.
         if [ -z "${MC_TOKEN:-}" ]; then
@@ -154,7 +154,7 @@ except Exception:
         export MC_AGENT_TOKEN="${MC_TOKEN:-}"
     fi
 else
-    echo "[entrypoint] Bootstrap fehlgeschlagen — Fallback auf Env-Vars"
+    echo "[entrypoint] Bootstrap failed — falling back to env vars"
     # Defense layer 2: resolve MC_TOKEN from per-agent env var (loaded by
     # env_file: docker/.env.agents) when MC_TOKEN is still blank.
     if [ -z "${MC_TOKEN:-}" ]; then
@@ -169,26 +169,26 @@ else
     export MC_AGENT_TOKEN="${MC_TOKEN:-}"
 fi
 
-# Fail-fast guard (ADR-054-Muster, exakt nach Vorbild
-# docker/omp-bridge/entrypoint.sh:136-139): dieses Image wird ausschliesslich
-# fuer harness openclaude verwendet, das OpenAI-kompatibel gegen
-# OPENAI_BASE_URL/OPENAI_MODEL routet. Ohne Bootstrap-Wert UND ohne
-# env-Fallback (Dockerfile backt seit der Sanierung KEIN Default-Modell mehr
-# ein) waere OPENAI_MODEL leer/unbekannt — lieber gar nicht starten als mit
-# dem falschen oder gar keinem Modell laufen.
+# Fail-fast guard (ADR-054 pattern, modelled exactly on
+# docker/omp-bridge/entrypoint.sh:136-139): this image is used exclusively
+# for the openclaude harness, which routes OpenAI-compatibly against
+# OPENAI_BASE_URL/OPENAI_MODEL. Without a bootstrap value AND without an
+# env fallback (since the cleanup the Dockerfile no longer bakes in a default model)
+# OPENAI_MODEL would be empty/unknown — better not to start at all than to run with
+# the wrong model or none.
 #
-# ADR-078 (05.09.2026): der Riegel bleibt, der SOFORTIGE Abbruch nicht.
-# Seit alle Agenten einer Box an EINER Slot-Zeile hängen, heisst „kein Modell"
-# meistens nicht „Bootstrap kaputt", sondern „die Box lädt gerade ein anderes
-# Rezept" (8–30 Minuten). Ein Exit schickte den Container dafür in einen
-# Neustart-Kreisel. Also: bis zu 30 Minuten alle 20 Sekunden erneut fragen —
-# und erst dann aufgeben. Ein stiller Rückfall auf ein altes Modell bleibt
-# ausgeschlossen: gewartet wird auf den ECHTEN Wert, nie auf einen Default.
+# ADR-078 (2026-09-05): the guard stays, the IMMEDIATE abort does not.
+# Since all agents of a box hang off ONE slot row, "no model"
+# usually does not mean "bootstrap broken" but "the box is currently loading a different
+# recipe" (8–30 minutes). An exit sent the container into a
+# restart carousel for that. So: ask again every 20 seconds for up to 30 minutes
+# — and only then give up. A silent fallback to an old model stays
+# ruled out: we wait for the REAL value, never for a default.
 _wait_for_bootstrap_model() {
     _waited=0
     while [ "$_waited" -lt 1800 ]; do
         _RETRY=$(curl -sf --max-time 5 "$BOOTSTRAP_URL" 2>/dev/null) || {
-            echo "[entrypoint] MC nicht erreichbar — warte (${_waited}s/1800s)"
+            echo "[entrypoint] MC not reachable — waiting (${_waited}s/1800s)"
             mc_sleep_wait 20
             _waited=$((_waited + 20))
             continue
@@ -204,8 +204,8 @@ try:
 except Exception:
     sys.exit(1)
 ' 2>/dev/null) || _RETRY_EXPORTS=""
-        # Kein `continue` ohne Schlafen: eine kaputte Antwort wuerde sonst eine
-        # Endlosschleife mit voller CPU-Last drehen, statt zu warten.
+        # No `continue` without sleeping: a broken response would otherwise spin
+        # an endless loop at full CPU load instead of waiting.
         _R_MODEL=$(echo "$_RETRY_EXPORTS" | grep '^OPENAI_MODEL=' | cut -d= -f2-)
         _R_URL=$(echo "$_RETRY_EXPORTS" | grep '^OPENAI_BASE_URL=' | cut -d= -f2-)
         _R_KEY=$(echo "$_RETRY_EXPORTS" | grep '^OPENAI_API_KEY=' | cut -d= -f2-)
@@ -213,13 +213,12 @@ except Exception:
         if [ -n "$_R_MODEL" ] && [ -n "$_R_URL" ]; then
             export OPENAI_MODEL="$_R_MODEL"
             export OPENAI_BASE_URL="$_R_URL"
-            echo "[entrypoint] Modell da: $OPENAI_MODEL"
+            echo "[entrypoint] Model available: $OPENAI_MODEL"
             return 0
         fi
-        # Erst NACH dem Versuch schlafen: kam das Modell in genau der Sekunde
-        # herein, in der der Container hochfuhr, waere sonst eine ganze
-        # Wartestufe verschenkt.
-        echo "[entrypoint] Kein Modell von MC — warte auf die Box (${_waited}s/1800s)"
+        # Sleep only AFTER the attempt: if the model arrived in the very second
+        # the container came up, a whole wait step would otherwise be wasted.
+        echo "[entrypoint] No model from MC — waiting for the box (${_waited}s/1800s)"
         mc_sleep_wait 20
         _waited=$((_waited + 20))
     done
@@ -234,24 +233,24 @@ if [ -z "${OPENAI_MODEL:-}" ]; then
     echo "[entrypoint] FATAL: OPENAI_MODEL not set (bootstrap failed and no env fallback) — refusing to boot with an unknown model" >&2
     exit 1
 fi
-# Gleiche Symmetrie fuer den Endpoint. Bis 08.08. backte das Image einen
-# ollama.com-Default ein, der bei fehlendem Bootstrap still eingesprungen
-# waere — ein Agent, der unbemerkt bei einem fremden Anbieter landet, ist
-# schlimmer als ein Agent, der nicht startet.
+# Same symmetry for the endpoint. Until 08.08. the image baked in an
+# ollama.com default that would have silently kicked in when the bootstrap was missing
+# — an agent that unnoticed ends up at a foreign provider is
+# worse than an agent that does not start.
 if [ -z "${OPENAI_BASE_URL:-}" ]; then
     echo "[entrypoint] FATAL: OPENAI_BASE_URL not set (bootstrap failed and no env fallback) — refusing to boot against an unknown endpoint" >&2
     exit 1
 fi
 
-# Trust-Dialog pre-akzeptieren für /home/agent + /workspace.
-# Ohne das zeigt claude-code beim ersten Start einen interaktiven Trust-Prompt
-# der die Session blockiert. Gleicher Fix wie in mc-claude-agent/entrypoint.sh.
-# WICHTIG (Vorfall 18.08.2026): claude-code liest seine Config aus
-# $CLAUDE_CONFIG_DIR/.claude.json, sobald CLAUDE_CONFIG_DIR gesetzt ist. Der frueher
-# hier hartkodierte Pfad wurde dadurch NIE gelesen — der Trust-Dialog kam bei JEDEM
-# Neustart wieder und blockierte die Session. Details im Kommentar in
+# Pre-accept the trust dialog for /home/agent + /workspace.
+# Without it claude-code shows an interactive trust prompt on first start
+# which blocks the session. Same fix as in mc-claude-agent/entrypoint.sh.
+# IMPORTANT (incident 2026-08-18): claude-code reads its config from
+# $CLAUDE_CONFIG_DIR/.claude.json as soon as CLAUDE_CONFIG_DIR is set. The path
+# previously hard-coded here was therefore NEVER read — the trust dialog came back on EVERY
+# restart and blocked the session. Details in the comment in
 # docker/mc-claude-agent/entrypoint.sh.
-python3 - <<'PY' || echo "[entrypoint] warn: konnte Trust-Dialog nicht pre-akzeptieren"
+python3 - <<'PY' || echo "[entrypoint] warn: could not pre-accept the trust dialog"
 import json, os
 
 cfg_dir = os.environ.get("CLAUDE_CONFIG_DIR") or "/home/agent"
@@ -286,7 +285,7 @@ for p in targets:
   print("[entrypoint] trust-dialog pre-accepted for /home/agent + /workspace in " + p)
 PY
 
-# tmux config — wird automatisch beim server start geladen
+# tmux config — loaded automatically on server start
 cat > /home/agent/.tmux.conf <<'TMUX_CONF'
 # mouse on — tmux handles wheel events natively via mouse button 4/5 CSI sequences
 # that xterm.js generates and the backend forwards through the PTY.
@@ -301,19 +300,19 @@ set -g history-limit 50000
 set -g default-terminal "xterm-256color"
 TMUX_CONF
 
-# W2.1 Turn-Signal (Phase A): frische Signal-Datei beim Boot. Ein `stop` aus
-# einem frueheren Container-Leben hat keine Staleness-Grenze und wuerde sonst
-# nach docker restart/respawn als frisches idle gelesen. poll.sh leert die
-# Datei zusaetzlich beim Startup + jedem Session-Reset (Belt-and-Suspenders).
-# Muster analog omp-bridge/entrypoint.sh (`: > "$OMP_TURN_SIGNAL_FILE"`).
-# (openclaude bekommt keine Hooks — die Datei bleibt hier leer, harmlos.)
+# W2.1 turn signal (phase A): fresh signal file at boot. A `stop` from
+# an earlier container life has no staleness limit and would otherwise
+# be read as a fresh idle after docker restart/respawn. poll.sh additionally empties the
+# file at startup + on every session reset (belt and suspenders).
+# Pattern analogous to omp-bridge/entrypoint.sh (`: > "$OMP_TURN_SIGNAL_FILE"`).
+# (openclaude gets no hooks — the file stays empty here, harmless.)
 : > /home/agent/.turn-signal
 
-# Hilfsfunktion: tmux-Session mit beiden Windows starten
-# Backoff-Strategie (ADR-023 ultrareview): exponentiell 2,4,8,16,32,60s statt
-# flat 5s — verhindert Restart-Cascade bei persistenten Auth/Connection-Errors.
+# Helper function: start the tmux session with all windows
+# Backoff strategy (ADR-023 ultrareview): exponential 2,4,8,16,32,60s instead of
+# flat 5s — prevents a restart cascade on persistent auth/connection errors.
 start_tmux() {
-    # Window 0: openclaude interaktiv
+    # Window 0: openclaude interactive
     tmux new-session -d -s "$SESSION" \
         'd=2; while true; do /home/agent/start-claude.sh; echo "[entrypoint] openclaude exited, restart in ${d}s..."; sleep "$d"; d=$(( d*2 > 60 ? 60 : d*2 )); done'
 
@@ -327,42 +326,42 @@ start_tmux() {
     tmux new-window -t "$SESSION:2" \
         'd=2; while true; do bash /home/agent/recycler.sh; echo "[entrypoint] recycler.sh exited, restart in ${d}s..."; sleep "$d"; d=$(( d*2 > 60 ? 60 : d*2 )); done'
 
-    # User sieht Window 0 (openclaude) wenn er sich verbindet
+    # The user sees window 0 (openclaude) when connecting
     tmux select-window -t "$SESSION:0"
 }
 
-# Erster Start
+# First start
 start_tmux
 
-# Einzelnes Fenster nachstarten (Window-weiser Watchdog)
+# Restart a single window (per-window watchdog)
 restart_poll_window() {
     tmux new-window -t "$SESSION:1" \
         'd=2; while true; do bash /home/agent/poll.sh; echo "[entrypoint] poll.sh exited, restart in ${d}s..."; sleep "$d"; d=$(( d*2 > 60 ? 60 : d*2 )); done'
-    echo "[watchdog] poll window (1) neugestartet"
+    echo "[watchdog] poll window (1) restarted"
 }
 
 restart_claude_window() {
     tmux new-window -t "$SESSION:0" \
         'd=2; while true; do /home/agent/start-claude.sh; echo "[entrypoint] openclaude exited, restart in ${d}s..."; sleep "$d"; d=$(( d*2 > 60 ? 60 : d*2 )); done'
-    echo "[watchdog] claude window (0) neugestartet"
+    echo "[watchdog] claude window (0) restarted"
 }
 
 restart_recycler_window() {
     tmux new-window -t "$SESSION:2" \
         'd=2; while true; do bash /home/agent/recycler.sh; echo "[entrypoint] recycler.sh exited, restart in ${d}s..."; sleep "$d"; d=$(( d*2 > 60 ? 60 : d*2 )); done'
-    echo "[watchdog] recycler window (2) neugestartet"
+    echo "[watchdog] recycler window (2) restarted"
 }
 
-# PID 1: Watchdog — prueft alle 30s ob tmux-Session + beide Windows leben.
-# Session allein reicht nicht: wenn nur Window 1 (poll) stirbt, bleibt die
-# Session bestehen, Tasks haengen aber ohne poll.sh (kein Dispatch, kein Heartbeat).
+# PID 1: watchdog — checks every 30s whether the tmux session + all windows are alive.
+# The session alone is not enough: if only window 1 (poll) dies, the
+# session survives, but tasks hang without poll.sh (no dispatch, no heartbeat).
 while true; do
     # mc_sleep_wait, NOT bare `sleep 30`: a foreground external sleep defers
     # the TERM trap until it completes (30s > the 20s stop_grace_period —
     # SIGKILL would win). `wait` is interrupted by the trapped signal.
     mc_sleep_wait 30
     if ! tmux has-session -t "$SESSION" 2>/dev/null; then
-        echo "[watchdog] tmux session '$SESSION' weg — neustart"
+        echo "[watchdog] tmux session '$SESSION' gone — restarting"
         start_tmux
         continue
     fi

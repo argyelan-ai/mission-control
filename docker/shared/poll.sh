@@ -1,18 +1,18 @@
 #!/bin/bash
-# poll.sh — Agent HTTP-Poll Loop (läuft in Window 1)
-# Pollt MC-Backend für nächsten Task, sendet Prompt via tmux paste-buffer an
-# interaktiven openclaude in Window 0. User sieht CLI-Header + AI-Antwort live.
+# poll.sh — agent HTTP poll loop (runs in window 1)
+# Polls the MC backend for the next task, sends the prompt via tmux paste-buffer to
+# interactive openclaude in window 0. The user sees the CLI header + AI answer live.
 #
 # Single endpoint: GET /agent/me/poll
 # Returns one of: cancelled, working, new_task, idle
 
 set -euo pipefail
 
-# Test-Hook: wird poll.sh gesourcet (Unit-Tests der bash-Funktionen), nur
-# Funktionen definieren — keine Env-Requires, kein Poll-Loop. Tests setzen
-# POLL_SH_SOURCE_ONLY=1 und ueberschreiben tmux/lib-Helfer nach dem source.
+# Test hook: when poll.sh is sourced (unit tests of the bash functions), only
+# define functions — no env requirements, no poll loop. Tests set
+# POLL_SH_SOURCE_ONLY=1 and override the tmux/lib helpers after sourcing.
 POLL_SH_SOURCE_ONLY="${POLL_SH_SOURCE_ONLY:-0}"
-# Lib-Verzeichnis — im Container /home/agent/lib, in Tests via ENV umgelenkt.
+# Lib directory — /home/agent/lib in the container, redirected via ENV in tests.
 POLL_LIB_DIR="${POLL_LIB_DIR:-/home/agent/lib}"
 
 if [ "$POLL_SH_SOURCE_ONLY" != "1" ]; then
@@ -25,26 +25,25 @@ POLL_INTERVAL="${POLL_INTERVAL:-5}"
 HEARTBEAT_INTERVAL=30
 LAST_HEARTBEAT=0
 
-# Turn-State Tracking (siehe docker/mc-agent-base/lib/turn-state.sh)
+# Turn-state tracking (see docker/mc-agent-base/lib/turn-state.sh)
 # shellcheck source=lib/turn-state.sh
 source "$POLL_LIB_DIR/turn-state.sh"
-# UI-Runtime-Detection (siehe docker/mc-agent-base/lib/ui-detect.sh) —
-# Bug 14: openclaude bricht bei bracketed-paste-end-marker, claude-cli braucht ihn.
+# UI runtime detection (see docker/mc-agent-base/lib/ui-detect.sh) —
+# Bug 14: openclaude breaks on the bracketed-paste end marker, claude-cli needs it.
 # shellcheck source=lib/ui-detect.sh
 source "$POLL_LIB_DIR/ui-detect.sh"
-# Harness-aware Kontext-Prozent-Scraper (siehe docker/mc-agent-base/lib/context-detect.sh)
-# — CTX-01 Nachzug: heartbeat() suchte frueher NUR Claudes `ctx: NN`-Format,
-# alle anderen Harnesses blieben dauerhaft bei 0%.
+# Harness-aware context-percent scraper (see docker/mc-agent-base/lib/context-detect.sh)
+# — CTX-01 follow-up: heartbeat() used to look ONLY for Claude's `ctx: NN` format,
+# so all other harnesses stayed at 0% permanently.
 # shellcheck source=lib/context-detect.sh
 source "$POLL_LIB_DIR/context-detect.sh"
-# Cached runtime-UI of tmux Window 0. Set by wait_for_clean_prompt() on every
-# Karte, auf die paste_and_submit eskaliert, wenn ein Paste unabgesendet im
-# Eingabefeld haengenbleibt. Leer => CURRENT_TASK_ID/CURRENT_BOARD_ID. Nur der
-# Dispatch-Pfad setzt sie, weil CURRENT_TASK_ID dort noch die VORHERIGE Karte
-# haelt.
+# Card to which paste_and_submit escalates when a paste stays stuck unsent in the
+# input field. Empty => CURRENT_TASK_ID/CURRENT_BOARD_ID. Only the dispatch
+# path sets it, because CURRENT_TASK_ID there still holds the PREVIOUS card.
 PASTE_ESCALATION_TASK_ID=""
 PASTE_ESCALATION_BOARD_ID=""
 
+# Cached runtime UI of tmux window 0. Set by wait_for_clean_prompt() on every
 # successful detect, used by paste_and_submit() to decide whether to send the
 # `\e[201~` end-marker. Empty until first detection — paste_and_submit treats
 # empty as "send marker" (safe default for claude-cli majority).
@@ -53,12 +52,12 @@ CURRENT_TASK_ID=""
 CURRENT_BOARD_ID=""
 LAST_TURN_STATE=""
 LAST_ACTIVITY_HASH=""
-# Task-ID des zuletzt via run_task() an openclaude gesendeten Tasks. Wird zum
-# Erkennen von Task-Wechseln genutzt — bei Wechsel feuert /clear, bei
-# Re-Dispatch desselben Tasks (Review-Rejection, Recovery) bleibt der Kontext.
+# Task ID of the task last sent to openclaude via run_task(). Used to
+# detect task switches — on a switch /clear fires, on a
+# re-dispatch of the same task (review rejection, recovery) the context stays.
 LAST_DISPATCHED_TASK_ID=""
 LAST_DISPATCHED_ATTEMPT_ID=""   # Dedup-Guard via dispatch_attempt_id (sicherer als task_id)
-# Task-ID fuer letzten gehandhabten Stop (Idempotenz-Guard gegen repeated /clear).
+# Task ID of the last handled stop (idempotency guard against repeated /clear).
 LAST_STOPPED_TASK_ID=""
 # Epoch seconds of the most recent stop_task_session() — used by run_task() to
 # detect "operator stop+restart of the same task within a short window" and
@@ -72,148 +71,148 @@ LAST_STOPPED_AT_EPOCH=0
 # minutes later".
 QUICK_RESTART_WINDOW_SEC="${QUICK_RESTART_WINDOW_SEC:-60}"
 STAGNATION_COUNT=0
-# Bug 6 (2026-05-13): Threshold von 12 (60s) auf 36 (180s) angehoben.
-# 60s ohne Screen-Aenderung ist fuer komplexe LLM-Reasonings (Cogitated/
-# Crunched Phasen, lange Tool-Calls) zu aggressiv. Sparky bekam waehrend
-# einem 12-Min-Cook einen false-positive Blocker. ENV-tunable damit der Operator
-# fuer einzelne Agents (Researcher, Sparky) anders setzen kann.
+# Bug 6 (2026-05-13): threshold raised from 12 (60s) to 36 (180s).
+# 60s without a screen change is too aggressive for complex LLM reasoning (Cogitated/
+# Crunched phases, long tool calls). Sparky got a false-positive blocker during
+# a 12-minute cook. ENV-tunable so the operator
+# can set it differently for individual agents (Researcher, Sparky).
 STAGNATION_THRESHOLD="${STAGNATION_THRESHOLD:-36}"   # 36 * POLL_INTERVAL (5s) = 180s
-# Bug 6 idempotency: dedup-Marker damit poll.sh nicht jeden Zyklus erneut
-# einen Blocker postet sobald die Threshold erreicht ist. Wird beim Wechsel
-# zu einer neuen CURRENT_TASK_ID resettet.
+# Bug 6 idempotency: dedup marker so poll.sh does not post a blocker again
+# every cycle once the threshold is reached. Reset when switching
+# to a new CURRENT_TASK_ID.
 LAST_BLOCKED_TASK_ID=""
-# G6 idempotency (dispatch-path-parity.md Zeile 31/32): ein Escape pro Task
-# fuer einen HARD-Interrupt aus dem Heartbeat-Control-Kanal, nicht pro
-# 30s-Heartbeat-Zyklus. Wird beim Wechsel zu einer neuen CURRENT_TASK_ID
-# resettet (siehe run_task()), analog zu LAST_BLOCKED_TASK_ID.
+# G6 idempotency (dispatch-path-parity.md line 31/32): one Escape per task
+# for a HARD interrupt from the heartbeat control channel, not per
+# 30s heartbeat cycle. Reset when switching to a new CURRENT_TASK_ID
+# (see run_task()), analogous to LAST_BLOCKED_TASK_ID.
 LAST_HARD_INTERRUPT_TASK_ID=""
-# Lockfile: poll.sh schreibt dieses File sobald ein Task aktiv ist.
-# recycler.sh prueft es vor idle-Kill — verhindert Recycle mitten im Task.
-# Stale-Lock-Schutz: recycler prueft ob poll.sh noch laeuft (pgrep).
-# ENV-overridable fuer Host-Betrieb (kimi-host, 2026-07-24): auf macOS gibt es
-# kein /home/agent — der Host-Entrypoint setzt den Pfad ins Agent-Config-Dir.
+# Lockfile: poll.sh writes this file as soon as a task is active.
+# recycler.sh checks it before an idle kill — prevents a recycle in the middle of a task.
+# Stale-lock protection: the recycler checks whether poll.sh is still running (pgrep).
+# ENV-overridable for host operation (kimi-host, 2026-07-24): macOS has
+# no /home/agent — the host entrypoint sets the path into the agent config dir.
 TASK_LOCK_FILE="${TASK_LOCK_FILE:-/home/agent/.task-active.lock}"
-# Recycler-Idle-Marker (ADR-024): recycler.sh misst "untaetig" AUSSCHLIESSLICH
-# an der mtime dieser Datei. ENV-overridable aus denselben Gruenden wie
-# TASK_LOCK_FILE (Host-Betrieb ohne /home/agent, Tests auf macOS) — Default
-# byte-identisch zum bisherigen Literal.
+# Recycler idle marker (ADR-024): recycler.sh measures "idle" EXCLUSIVELY
+# by the mtime of this file. ENV-overridable for the same reasons as
+# TASK_LOCK_FILE (host operation without /home/agent, tests on macOS) — default
+# byte-identical to the previous literal.
 RECYCLER_MARKER_FILE="${RECYCLER_MARKER_FILE:-/home/agent/.claude/last-task.marker}"
 
-# Poll-interne Prompt-Dateien (nur poll.sh liest/schreibt sie: run_task pastet
-# TASK_PROMPT_FILE, deliver_comments pastet COMMENTS_PROMPT_FILE). Im Container
-# ist /tmp pro Container isoliert; auf dem Host teilen sich mehrere poll.sh-
-# Prozesse dasselbe /tmp und wuerden sich gegenseitig den Prompt ueberschreiben
-# — der Host-Entrypoint lenkt sie deshalb ins Agent-Config-Dir um. Exportiert,
-# damit die python3-Bloecke die Pfade via os.environ lesen (Default = altes
-# Verhalten, byte-identisch fuer die Container).
+# poll-internal prompt files (only poll.sh reads/writes them: run_task pastes
+# TASK_PROMPT_FILE, deliver_comments pastes COMMENTS_PROMPT_FILE). In the container
+# /tmp is isolated per container; on the host, several poll.sh
+# processes share the same /tmp and would overwrite each other's prompt
+# — so the host entrypoint redirects them into the agent config dir. Exported
+# so the python3 blocks read the paths via os.environ (default = old
+# behaviour, byte-identical for the containers).
 export TASK_PROMPT_FILE="${TASK_PROMPT_FILE:-/tmp/current_task_prompt.txt}"
 export COMMENTS_PROMPT_FILE="${COMMENTS_PROMPT_FILE:-/tmp/new_comments_prompt.txt}"
 
-# W5 (2026-09-13): mc-context.env pro Host-Agent statt geteilter /tmp-Datei.
-# Im Container ist /tmp isoliert (OUT of scope dieser Aenderung) — Legacy-
-# Default bleibt /tmp/mc-context.env, byte-identisch zum bisherigen Literal.
-# Auf dem Host teilen sich alle poll.sh-Loops, Bridges UND die mc-CLIs der
-# Agenten dieselbe Datei: wer zuletzt schreibt, setzt TASK_ID und
-# X_DISPATCH_ATTEMPT_ID fuer ALLE (Beleg 13.09.2026: Hermes' TASK_ID=4c9bb492
-# färbte auf andere Karten ab, progress-Kommentare landeten auf der falschen
-# Karte). Der Host-Entrypoint (docker/boss-host|kimi-host/entrypoint.sh) lenkt
-# den Pfad deshalb wie TASK_PROMPT_FILE ins Agent-Config-Dir:
+# W5 (2026-09-13): mc-context.env per host agent instead of a shared /tmp file.
+# In the container /tmp is isolated (OUT of scope of this change) — the legacy
+# default stays /tmp/mc-context.env, byte-identical to the previous literal.
+# On the host all poll.sh loops, bridges AND the agents' mc CLIs share
+# the same file: whoever writes last sets TASK_ID and
+# X_DISPATCH_ATTEMPT_ID for ALL (evidence 13.09.2026: Hermes' TASK_ID=4c9bb492
+# bled into other cards, progress comments landed on the wrong
+# card). The host entrypoint (docker/boss-host|kimi-host/entrypoint.sh) therefore
+# redirects the path into the agent config dir, like TASK_PROMPT_FILE:
 #   MC_CONTEXT_ENV_PATH="$BASE/mc-context.env"
-# Die mc-CLI liest dieselbe Variable (mc_cli/config.py:context_env_path) und
-# faellt ohne sie auf den Legacy-Pfad zurueck — laufende Zuege brechen nicht.
+# The mc CLI reads the same variable (mc_cli/config.py:context_env_path) and
+# falls back to the legacy path without it — running turns do not break.
 export MC_CONTEXT_ENV_PATH="${MC_CONTEXT_ENV_PATH:-/tmp/mc-context.env}"
 
 
-# Interaction Model 2.0 (comm_v2) — Turn-Grenzen-Gate fuer Thread-Messages.
-# new_messages aus /me/poll (Task 4) werden NICHT sofort gepastet: waehrend
-# claude arbeitet (turn_state=working) oder der Prompt nicht clean ist, landen
-# sie in einer Queue (eine Datei pro Message, seq-benannt) und werden erst an
-# der naechsten Turn-Grenze (idle + clean prompt) in seq-Reihenfolge geflusht.
-# Erst ein tatsaechlich GEPASTETES (nicht nur empfangenes) seq wird via
-# acked_seq im naechsten Poll bestaetigt — Pasten ist die Konsumierung, auf die
-# die at-least-once-Semantik des Backends wartet.
+# Interaction Model 2.0 (comm_v2) — turn-boundary gate for thread messages.
+# new_messages from /me/poll (task 4) are NOT pasted immediately: while
+# claude is working (turn_state=working) or the prompt is not clean, they land
+# in a queue (one file per message, named by seq) and are only flushed in seq order at
+# the next turn boundary (idle + clean prompt).
+# Only a seq that was actually PASTED (not merely received) is confirmed via
+# acked_seq in the next poll — pasting is the consumption that
+# the backend's at-least-once semantics wait for.
 MSG_QUEUE_DIR="${MSG_QUEUE_DIR:-/home/agent/.msg-queue}"
-# Hoechstes bereits GEPASTETES seq pro Thread — als acked_seq an /me/poll
-# gehaengt. Eine Datei pro Thread (Name = thread_id, Inhalt = seq). High-Water-
-# Mark, bleibt bestehen (Backend capped + nimmt max → idempotent). Als Dateien
-# statt bash-Assoc-Array: ueberlebt einen poll.sh-Restart (kein Re-Paste bereits
-# gelieferter Messages) und laeuft auch unter bash 3.2 (macOS-Testumgebung).
+# Highest seq already PASTED per thread — appended to /me/poll as acked_seq.
+# One file per thread (name = thread_id, content = seq). High-water
+# mark, persists (backend caps + takes max → idempotent). As files
+# instead of a bash assoc array: survives a poll.sh restart (no re-paste of already
+# delivered messages) and also works under bash 3.2 (macOS test environment).
 MSG_ACK_DIR="${MSG_ACK_DIR:-/home/agent/.msg-acked}"
 
 # W2.1 Nudge+Pull delivery mode. Two modes:
-#   paste (DEFAULT) — heutiges Verhalten, byte-identisch: new_messages werden
-#                     als Volltext an der Turn-Grenze gepastet (queue/ack Dateien).
-#   nudge          — poll.sh pastet nur EINEN fixen Weckruf ("📬 …"); den Inhalt
-#                     holt der Agent selbst via `mc inbox`, das Ack passiert beim
-#                     API-Call (POST /me/inbox/ack), nicht per Bildschirm-Heuristik.
+#   paste (DEFAULT) — today's behaviour, byte-identical: new_messages are
+#                     pasted as full text at the turn boundary (queue/ack files).
+#   nudge          — poll.sh pastes only ONE fixed wake-up call ("📬 …"); the content
+#                     the agent fetches itself via `mc inbox`, the ack happens on the
+#                     API call (POST /me/inbox/ack), not via a screen heuristic.
 #
-# Pro-Agent setzen: die Env-Var in den `environment:`-Block des Agent-Service in
-# docker/docker-compose.agents.yml eintragen (generator-managed via
-# compose_renderer — oder via docker/.env.agents), z.B.:
+# Set per agent: add the env var to the `environment:` block of the agent service in
+# docker/docker-compose.agents.yml (generator-managed via
+# compose_renderer — or via docker/.env.agents), e.g.:
 #     environment:
 #       - MSG_DELIVERY_MODE=nudge
-# poll.sh liest sie direkt aus der Container-Umgebung (wie MC_API_URL/AGENT_NAME).
+# poll.sh reads it directly from the container environment (like MC_API_URL/AGENT_NAME).
 MSG_DELIVERY_MODE="${MSG_DELIVERY_MODE:-paste}"
-# Sekunden ohne Cursor-Fortschritt (Agent hat noch nicht via `mc inbox` geackt,
-# Backend liefert dieselben seqs weiter), nach denen ein bereits genudgetes seq
-# erneut angestupst wird. 0 waere Dauer-Spam — Default 10 Min.
+# Seconds without cursor progress (the agent has not yet acked via `mc inbox`,
+# the backend keeps delivering the same seqs) after which an already nudged seq
+# is nudged again. 0 would be permanent spam — default 10 min.
 NUDGE_REMIND_SECONDS="${NUDGE_REMIND_SECONDS:-600}"
-# High-Water-State fuer den nudge-Modus: eine Zeile PRO THREAD
-# "<thread_id> <last_nudged_seq> <epoch>". Per-Thread (nicht global), weil seq
-# nur INNERHALB eines Threads eindeutig ist — sonst wuerde ein neuer Thread mit
-# niedrigem seq hinter einem alten Thread mit hohem seq versteckt. Ersetzt die
-# queue/ack-Dateien (im nudge-Modus ist der Server-Cursor die Wahrheit).
+# High-water state for nudge mode: one line PER THREAD
+# "<thread_id> <last_nudged_seq> <epoch>". Per thread (not global), because seq
+# is only unique WITHIN a thread — otherwise a new thread with a
+# low seq would be hidden behind an old thread with a high seq. Replaces the
+# queue/ack files (in nudge mode the server cursor is the truth).
 NUDGE_STATE_FILE="${NUDGE_STATE_FILE:-/home/agent/.msg-nudge-state}"
-# Der Weckruf traegt ein EINDEUTIGES Token (hoechstes seq + epoch), damit die
-# paste-verify Fingerprint-Mechanik jeden Nudge als neuen Text erkennt. Ein
-# konstanter Text wuerde false-passen: der Fingerprint des ERSTEN Nudges bleibt
-# im 2000-Zeilen-Scrollback und liesse jeden spaeteren Verify durchgehen (kein
-# Retry bei real durchgefallenem Paste). Das 📬-Praefix bleibt stabil fuer den
-# SOUL-Trigger. Format: "📬 Neue Nachrichten (bis seq <max>, <epoch>) — lies sie
-# jetzt mit: mc inbox" — gebaut in deliver_messages_nudge().
+# The wake-up call carries a UNIQUE token (highest seq + epoch) so the
+# paste-verify fingerprint mechanism recognises every nudge as new text. A
+# constant text would false-pass: the fingerprint of the FIRST nudge stays
+# in the 2000-line scrollback and would let every later verify pass (no
+# retry when a paste really failed). The 📬 prefix stays stable for the
+# SOUL trigger. Format: "📬 Neue Nachrichten (bis seq <max>, <epoch>) — lies sie
+# jetzt mit: mc inbox" — built in deliver_messages_nudge().  # lang-de-ok
 
-# W2.1 Turn-Signal (Phase A): Datei an die die Claude-Code-Hooks
-# UserPromptSubmit/Stop je eine `<epoch> submit|stop` Zeile appenden.
-# detect_turn_state (lib/turn-state.sh) liest sie primaer; Scraping bleibt
-# Fallback. Bei jedem Session-Reset (/clear, neuer Task) via reset_turn_signal
-# geleert, damit ein alter Turn-State nicht in den neuen Task leakt.
+# W2.1 turn signal (phase A): file to which the Claude Code hooks
+# UserPromptSubmit/Stop each append a `<epoch> submit|stop` line.
+# detect_turn_state (lib/turn-state.sh) reads it first; scraping stays the
+# fallback. Cleared on every session reset (/clear, new task) via reset_turn_signal,
+# so an old turn state does not leak into the new task.
 TURN_SIGNAL_FILE="${TURN_SIGNAL_FILE:-/home/agent/.turn-signal}"
 
 
-# reset_turn_signal — leert die Turn-Signal-Datei bei einem Session-Reset.
-# Verhindert dass ein `stop`/`submit` aus dem vorigen Task faelschlich den
-# neuen Turn-State faerbt (detect_turn_state faellt bei leerer Datei auf das
-# byte-identische Scraping zurueck, bis der naechste Hook feuert). Fehlen der
-# Datei ist ok — die Hooks legen sie beim naechsten Submit neu an.
+# reset_turn_signal — clears the turn-signal file on a session reset.
+# Prevents a `stop`/`submit` from the previous task from wrongly colouring the
+# new turn state (detect_turn_state falls back to the byte-identical scraping
+# when the file is empty, until the next hook fires). A missing
+# file is fine — the hooks recreate it on the next submit.
 reset_turn_signal() {
     : > "$TURN_SIGNAL_FILE" 2>/dev/null || true
 }
 
-# touch_recycler_marker — Aktivitaets-Signal an recycler.sh (mtime = jetzt).
-# Fail-silent wie die bisherigen Inline-touches: auf Hosts ohne /home/agent
-# (kimi-host, Tests) darf ein fehlender Pfad poll.sh nicht killen (set -e).
+# touch_recycler_marker — activity signal to recycler.sh (mtime = now).
+# Fail-silent like the previous inline touches: on hosts without /home/agent
+# (kimi-host, tests) a missing path must not kill poll.sh (set -e).
 touch_recycler_marker() {
     touch "$RECYCLER_MARKER_FILE" 2>/dev/null || true
 }
 
-# protect_chat_turn_if_working — Recycler-Schutz fuer laufende Chat-Turns.
+# protect_chat_turn_if_working — recycler protection for running chat turns.
 #
-# Fix 2026-08-23: Board-Tasks signalisieren Aktivitaet doppelt (TASK_LOCK_FILE
-# + Marker-Touch bei state=working), aber ein Chat-Turn (comm_v2-Nudge/Message,
-# Sessions-Chat-Eingabe) lief voellig unsichtbar fuer den Recycler — der killte
-# Agenten mitten im Turn, sobald sie vorher >= RECYCLER_IDLE_MIN untaetig waren
-# (Live-Beleg Gruppenlauf 22.08.: zwei Sprecher wurden 2s nach ihrem
-# Suchergebnis gekillt — der Turn war noch nicht fertig.)
+# Fix 2026-08-23: board tasks signal activity twice (TASK_LOCK_FILE
+# + marker touch on state=working), but a chat turn (comm_v2 nudge/message,
+# sessions-chat input) ran completely invisible to the recycler — it killed
+# agents in the middle of a turn as soon as they had previously been idle for >= RECYCLER_IDLE_MIN
+# (live evidence group run 22.08.: two speakers were killed 2s after their
+# search result — the turn was not finished yet.)
 #
-# Bewusst SELBSTBEGRENZEND, damit der Recycler seinen Zweck behaelt (Speicher-
-# Hygiene): getoucht wird NUR solange detect_turn_state wirklich "working"
-# meldet. Endet der Turn, enden die Touches — nach RECYCLER_IDLE_MIN echter
-# Untaetigkeit wird weiterhin recycelt. Ein Touch pro eingehender Nachricht
-# (ohne Turn-Pruefung) haette den Recycler dauerhaft ausgehebelt.
-# crashed schuetzt ABSICHTLICH nicht: der Recycler-Respawn ist dort die Heilung.
+# Deliberately SELF-LIMITING so the recycler keeps its purpose (memory
+# hygiene): touching happens ONLY as long as detect_turn_state really reports "working".
+# When the turn ends, the touches end — after RECYCLER_IDLE_MIN of real
+# inactivity it is recycled as before. One touch per incoming message
+# (without a turn check) would have disabled the recycler permanently.
+# crashed deliberately does not protect: the recycler respawn is the cure there.
 protect_chat_turn_if_working() {
-    # Aktiver Board-Task: der Task-Pfad signalisiert selbst — nichts tun,
-    # damit dieser Pfad byte-identisch zum bisherigen Verhalten bleibt.
+        # Active board task: the task path signals itself — do nothing,
+        # so this path stays byte-identical to the previous behaviour.
     [ -n "$CURRENT_TASK_ID" ] && return 0
     local ts
     ts=$(detect_turn_state "$SESSION_NAME" 2>/dev/null || echo "unknown")
@@ -251,71 +250,71 @@ tmux_submit() {
     tmux send-keys -t "$1" -H 0d
 }
 
-# paste_and_submit FILE — laedt FILE in tmux paste-buffer, pastet in Window 0,
-# schickt expliziten Bracketed-Paste-End-Marker + Enter zum Submit.
+# paste_and_submit FILE — loads FILE into the tmux paste buffer, pastes into window 0,
+# sends an explicit bracketed-paste end marker + Enter to submit.
 #
-# Hintergrund (Bug 2026-04-23): tmux paste-buffer aktiviert Bracketed-Paste-Mode
-# (\e[200~ ... \e[201~). Bei manchen Konstellationen kommt der \e[201~ End-
-# Marker nicht zuverlaessig durch — claude/openclaude bleibt im Paste-Mode
-# haengen, der nachfolgende Enter wird als Newline IM Paste-Buffer interpretiert
-# (statt Submit). Folge: Prompt sitzt im Input-Feld, Agent arbeitet nicht,
-# DB sagt "in_progress" (poll-claim hat ack gesetzt) — System haengt.
+# Background (bug 2026-04-23): tmux paste-buffer enables bracketed-paste mode
+# (\e[200~ ... \e[201~). In some constellations the \e[201~ end
+# marker does not arrive reliably — claude/openclaude stays stuck in paste mode,
+# the following Enter is interpreted as a newline IN the paste buffer
+# (instead of a submit). Result: prompt sits in the input field, agent does not work,
+# DB says "in_progress" (poll-claim set the ack) — system hangs.
 #
-# Fix: nach paste-buffer den End-Marker EXPLIZIT als Hex senden (-H ...),
-# DANN Enter. Verifiziert auf Boss-Host am 2026-04-23.
+# Fix: after paste-buffer, send the end marker EXPLICITLY as hex (-H ...),
+# THEN Enter. Verified on the boss host on 2026-04-23.
 #
-# Defense (Bug 2026-05-12): vor dem paste warten bis openclaude einen sauberen
-# Prompt zeigt. Sonst landen pending Keystrokes aus dem pty-Buffer (z.B. ein
-# `/clear` aus einem kurz vorher abgesetzten stop_task_session) IN die paste-
-# Boundary → erscheinen als Text im Prompt statt als Slash-Command. Wir polle
-# das pane-Capture auf openclaude's input-box Border-Glyph (╭ / ╰). Wenn nach
-# READY_TIMEOUT_SEC kein clean prompt erkannt wird: paste trotzdem (fail-open
-# wie bisher), aber WARNING loggen damit der Operator/wir das in den Logs sehen.
+# Defense (bug 2026-05-12): before the paste, wait until openclaude shows a clean
+# prompt. Otherwise pending keystrokes from the pty buffer (e.g. a
+# `/clear` from a stop_task_session sent shortly before) land IN the paste
+# boundary → appear as text in the prompt instead of as a slash command. We poll
+# the pane capture for openclaude's input-box border glyph (╭ / ╰). If after
+# READY_TIMEOUT_SEC no clean prompt is detected: paste anyway (fail-open
+# as before), but log a WARNING so the operator/we can see it in the logs.
 READY_TIMEOUT_SEC="${READY_TIMEOUT_SEC:-5}"
 READY_POLL_INTERVAL_SEC="${READY_POLL_INTERVAL_SEC:-0.2}"
 
 wait_for_clean_prompt() {
-    # Erfolgsfall: gibt 0 zurueck wenn pane einen clean-prompt zeigt.
-    # Fehlerfall: gibt 1 zurueck nach Timeout — caller entscheidet ob trotzdem
-    # pasten oder retry.
+        # Success: returns 0 when the pane shows a clean prompt.
+        # Failure: returns 1 after timeout — the caller decides whether to paste anyway
+        # or retry.
     #
-    # Bug 12+13 fix (2026-05-13): toleriert beide Runtime-UIs via detect_pane_ui.
+        # Bug 12+13 fix (2026-05-13): tolerates both runtime UIs via detect_pane_ui.
     # - claude-cli: input box mit `╭─` / `╰─` glyphs
     # - openclaude: horizontal `────` lines mit `❯` prompt
     #
-    # Bug 14 fix (2026-05-13): bei jedem positiven Match wird die globale
-    # PANE_UI_DETECTED gesetzt, damit paste_and_submit weiss ob es den
-    # Bracketed-Paste-End-Marker schicken darf (claude) oder nicht (openclaude).
+        # Bug 14 fix (2026-05-13): on every positive match the global
+        # PANE_UI_DETECTED is set, so paste_and_submit knows whether it may send the
+        # bracketed-paste end marker (claude) or not (openclaude).
     #
-    # Interrupt-Gate fix (2026-09-12): nach einem User-Interrupt (Esc) zeigt die
-    # TUI den Dialog `Interrupted · What should Claude do instead?`. Die Box-
-    # Glyphs / `❯` sind darin SICHTBAR, detect_pane_ui matcht also weiterhin —
-    # das alte Gate veroeffnete den Paste zu frueh, der Submit-Enter ging in den
-    # Dialog statt ins Eingabefeld, und der Nudge blieb unabgeschickt stehen
-    # (vier Live-Faelle am 2026-09-12). Ein Pane im Interrupted-Dialog ist KEIN
-    # clean prompt: solange der Dialog sichtbar ist, pollen wir weiter.
+        # Interrupt-gate fix (2026-09-12): after a user interrupt (Esc) the
+        # TUI shows the dialog `Interrupted · What should Claude do instead?`. The box
+        # glyphs / `❯` are VISIBLE in it, so detect_pane_ui still matches —
+        # the old gate opened the paste too early, the submit Enter went into the
+        # dialog instead of the input field, and the nudge was left unsent
+        # (four live cases on 2026-09-12). A pane in the interrupted dialog is NOT a
+        # clean prompt: as long as the dialog is visible, we keep polling.
     #
-    # W3 (Review PR #529) — wer loest den Dialog auf? Bewusst NICHT dieses Gate.
-    # Aufgeloest wird er (a) vom naechsten erfolgreich abgesendeten Paste — der
-    # Dialog-Composer nimmt den Text an, und der Zweit-Enter-Pfad in
-    # paste_and_submit faengt ab, wenn das erste Enter im Dialog verschluckt
-    # wurde, (b) vom Escape in report_blocker auf dem Eskalationspfad, (c) vom
-    # Menschen, der interrupted hat. Ein Escape hier waere falsch: das Gate
-    # laeuft vor JEDEM Paste, und ein blindes Escape wuerde einen legitim
-    # laufenden Zug abbrechen.
-    # Folge fuer die Queue: nur flush_msg_queue (--no-fail-open) haelt strikt
-    # und laesst die Message gequeued; Nudge- und Dispatch-Pfad pasten nach
-    # READY_TIMEOUT_SEC fail-open, und deren Ergebnis wird jetzt korrekt
-    # klassifiziert und notfalls laut eskaliert. Ein dauerhaft stehender Dialog
-    # staut also die Queue, bleibt aber nicht still — die Eskalation auf dem
-    # Nudge-Pfad blockiert die Karte vorher.
+        # W3 (review PR #529) — who resolves the dialog? Deliberately NOT this gate.
+        # It is resolved (a) by the next successfully submitted paste — the
+        # dialog composer accepts the text, and the second-Enter path in
+        # paste_and_submit catches it when the first Enter was swallowed in the
+        # dialog, (b) by the Escape in report_blocker on the escalation path, (c) by the
+        # human who interrupted. An Escape here would be wrong: the gate
+        # runs before EVERY paste, and a blind Escape would cancel a legitimately
+        # running turn.
+        # Consequence for the queue: only flush_msg_queue (--no-fail-open) holds strictly
+        # and leaves the message queued; the nudge and dispatch paths paste after
+        # READY_TIMEOUT_SEC fail-open, and their result is now correctly
+        # classified and, if need be, loudly escalated. A permanently standing dialog
+        # therefore backs up the queue, but does not stay silent — the escalation on the
+        # nudge path blocks the card beforehand.
     local deadline
     deadline=$(( $(date +%s) + READY_TIMEOUT_SEC ))
-    # Fall 4 (14.09.2026): pro Aufruf hoechstens EIN Wegdrueck-Versuch je
-    # Dialogtyp — sonst koennte ein Dialog, der aus anderem Grund stehen
-    # bleibt (z.B. echter Ratings-Dialog der auf eine Person wartet), poll.sh
-    # in eine Dauerschleife aus Tastendruecken schicken. Bleibt er trotzdem
-    # stehen, greift danach dasselbe fail-open + Eskalation wie bisher.
+        # Case 4 (14.09.2026): at most ONE dismiss attempt per dialog type
+        # per call — otherwise a dialog that stays up for another reason
+        # (e.g. a real ratings dialog waiting for a person) could send poll.sh
+        # into an endless loop of keystrokes. If it stays up anyway,
+        # the same fail-open + escalation as before applies afterwards.
     local survey_dismissed=false
     local effort_dismissed=false
     local picker_dismissed=false
@@ -326,7 +325,7 @@ wait_for_clean_prompt() {
             continue
         fi
         if ! $survey_dismissed && pane_in_survey_dialog "${SESSION_NAME}:0"; then
-            log "wait_for_clean_prompt: Feedback-Umfrage-Dialog erkannt — sende '0' (Dismiss), kein Enter (koennte sonst eine Bewertung abschicken)."
+            log "wait_for_clean_prompt: feedback survey dialog detected — sending '0' (dismiss), no Enter (it could otherwise submit a rating)."
             tmux send-keys -t "${SESSION_NAME}:0" "0" 2>/dev/null || true
             survey_dismissed=true
             sleep "$READY_POLL_INTERVAL_SEC"
@@ -355,37 +354,37 @@ wait_for_clean_prompt() {
     return 1
 }
 
-# pane_in_interrupted_dialog TARGET — 0 (true) wenn das Pane den claude-
-# Interrupt-Dialog rendert (`Interrupted` + `What should Claude do instead?`).
+# pane_in_interrupted_dialog TARGET — 0 (true) if the pane renders the claude
+# interrupt dialog (`Interrupted` + `What should Claude do instead?`).
 #
-# W2 (Review PR #529, Runde 3): der Kommentar "nur die letzten ~15 Zeilen
-# zaehlen" beschrieb Scrollback-Ausschluss — auf dem Alternate Screen (claude-
-# TUI) gibt es aber KEIN Scrollback, `capture-pane -S -15` liefert nur die
-# sichtbaren ~15 der ~24 Pane-Zeilen (dieselbe Einsicht wie bei B1). Innerhalb
-# dieser 15 Zeilen konnte der Substring-Match aber trotzdem auf zitierten Text
-# im sichtbaren Verlauf ansprechen — ein Kartentext, der genau diesen Satz
-# beschreibt (dieser hier zum Beispiel), haelt das Gate faelschlich offen: auf
-# --no-fail-open (Queue) bleiben Messages liegen, solange der Text sichtbar
-# ist; auf Nudge/Dispatch kostet es nur READY_TIMEOUT_SEC (fail-open).
+# W2 (review PR #529, round 3): the comment "only the last ~15 lines
+# count" described a scrollback exclusion — but the alternate screen (claude
+# TUI) has NO scrollback, `capture-pane -S -15` only returns the
+# visible ~15 of the ~24 pane lines (same insight as in B1). Within
+# those 15 lines the substring match could still trigger on quoted text
+# in the visible history — a card text that describes exactly this sentence
+# (this one, for example) wrongly keeps the gate open: on
+# --no-fail-open (queue) messages stay put as long as the text is visible;
+# on nudge/dispatch it only costs READY_TIMEOUT_SEC (fail-open).
 #
-# Fix: enger ankern. Der Dialog rendert strukturell immer unmittelbar UEBER
-# der Composer-Box (siehe Fixture claude-24-unsubmitted.txt: Dialogtext Zeile
-# 18, Box ab Zeile 21). Mit demselben ❯/╭-Anker wie _input_field_tail_lines
-# (paste-verify.sh) wird das Suchfenster auf die Composer-Box plus
-# PASTE_DIALOG_LOOKBACK_LINES Zeilen darueber beschraenkt — genug fuer den
-# Leerzeilen-Abstand, zu knapp fuer Zitate weiter oben im Verlauf. Ohne
-# erkennbaren Anker (fremde CLI, Box ausserhalb des Bereichs) faellt es auf
-# das volle 15-Zeilen-Fenster zurueck — altes Verhalten, kein neues Risiko.
+# Fix: anchor more tightly. The dialog structurally always renders directly ABOVE
+# the composer box (see fixture claude-24-unsubmitted.txt: dialog text line
+# 18, box from line 21). With the same ❯/╭ anchor as _input_field_tail_lines
+# (paste-verify.sh), the search window is limited to the composer box plus
+# PASTE_DIALOG_LOOKBACK_LINES lines above it — enough for the
+# blank-line gap, too tight for quotes further up in the history. Without a
+# recognisable anchor (foreign CLI, box outside the range) it falls back to
+# the full 15-line window — old behaviour, no new risk.
 PASTE_DIALOG_LOOKBACK_LINES="${PASTE_DIALOG_LOOKBACK_LINES:-6}"
 
-# _dialog_lookback_window TARGET — gemeinsame Grundlage fuer alle vier
-# pane_in_*_dialog-Erkenner unten: derselbe Anker/Fallback-Ausschnitt
-# (Composer-Box plus PASTE_DIALOG_LOOKBACK_LINES Zeilen darueber, oder das
-# volle 15-Zeilen-Fenster ohne erkennbaren Anker) wie die urspruengliche
-# pane_in_interrupted_dialog vor diesem Refactor (Fall 4, 2026-09-14) — nur
-# einmal geschrieben, damit ein neuer Dialogtyp nicht seine eigene, womoeglich
-# abweichende Fensterlogik mitbringt. Gibt rc 1 zurueck wenn das Pane leer
-# ist (keine echte tmux-Session) — Aufrufer behandeln das wie "kein Dialog".
+# _dialog_lookback_window TARGET — common basis for all four
+# pane_in_*_dialog detectors below: the same anchor/fallback excerpt
+# (composer box plus PASTE_DIALOG_LOOKBACK_LINES lines above it, or the
+# full 15-line window without a recognisable anchor) as the original
+# pane_in_interrupted_dialog before this refactor (case 4, 2026-09-14) — written
+# only once so a new dialog type does not bring its own, possibly
+# diverging window logic. Returns rc 1 when the pane is empty
+# (no real tmux session) — callers treat that like "no dialog".
 _dialog_lookback_window() {
     local tail
     tail=$(tmux capture-pane -t "$1" -p -S -15 2>/dev/null || echo "")
@@ -408,13 +407,13 @@ pane_in_interrupted_dialog() {
         && echo "$window" | grep -q 'What should Claude do instead'
 }
 
-# pane_in_survey_dialog TARGET — Fall 4 (14.09.2026, live bei Rex gefunden):
-# Claude Code zeigt gelegentlich einen Feedback-Umfrage-Dialog
-# ("1: Bad   2: Fine   3: Good   0: Dismiss"). Er belegt das Eingabefeld genau
-# wie der Interrupted-Dialog — ein generisches Enter waere aber falsch: es
-# koennte "1: Bad" als Bewertung abschicken statt den Dialog nur wegzudruecken.
-# Deshalb eigene Erkennung + eigene, sichere Aktion (dismiss_known_dialog
-# unten sendet "0", nicht Enter).
+# pane_in_survey_dialog TARGET — case 4 (14.09.2026, found live at Rex):
+# Claude Code occasionally shows a feedback survey dialog
+# ("1: Bad   2: Fine   3: Good   0: Dismiss"). It occupies the input field just
+# like the interrupted dialog — but a generic Enter would be wrong: it
+# could submit "1: Bad" as a rating instead of merely dismissing the dialog.
+# Hence its own detection + its own safe action (dismiss_known_dialog
+# below sends "0", not Enter).
 pane_in_survey_dialog() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
@@ -422,47 +421,47 @@ pane_in_survey_dialog() {
         && echo "$window" | grep -qE '[1-3]: (Bad|Fine|Good)'
 }
 
-# pane_in_model_picker TARGET — derselbe Mechanismus wie der Modell-Picker,
-# den wait_for_agent_healthy/_wait_for_window_ready (backend/app/services/
-# docker_agent_sync.py:849) beim Container-Start schon abfaengt: openclaude
-# zeigt "Enter to confirm" wenn der Endpoint mehrere Modelle anbietet. Dort
-# wird das beim Boot einmalig abgefangen — dieselbe Situation kann aber auch
-# MITTEN im Betrieb auftauchen (Modellwechsel-Nudge, Recovery), wo poll.sh
-# bisher keinen Blick dafuer hatte. Bewusst dasselbe Muster (Text erkennen,
-# Enter bestaetigt den Default) statt eines zweiten, unabhaengigen Wegs.
+# pane_in_model_picker TARGET — the same mechanism as the model picker
+# that wait_for_agent_healthy/_wait_for_window_ready (backend/app/services/
+# docker_agent_sync.py:849) already handles at container start: openclaude
+# shows "Enter to confirm" when the endpoint offers several models. There
+# it is handled once at boot — but the same situation can also appear
+# IN THE MIDDLE of operation (model-switch nudge, recovery), where poll.sh
+# had no view of it so far. Deliberately the same pattern (detect the text,
+# Enter confirms the default) instead of a second, independent route.
 pane_in_model_picker() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
     echo "$window" | grep -q 'Enter to confirm'
 }
 
-# pane_in_effort_dialog TARGET — Fall 5 (15.09.2026, live ueber Nacht bei
-# einem Regressionslauf): Claude Code fragt an Sessions mit gecachtem
-# Verlauf gelegentlich selbsttaetig nach ("Change effort level? / Your next
+# pane_in_effort_dialog TARGET — case 5 (15.09.2026, live overnight during
+# a regression run): Claude Code occasionally asks by itself on sessions with cached
+# history ("Change effort level? / Your next
 # response will be slower and use more tokens / ❯ 1. Yes, switch to medium /
-#   2. No, go back") und verdeckt das Eingabefeld wie der Survey-Dialog —
-# der Agent stand darueber ueber eine Stunde still.
+#   2. No, go back") and covers the input field like the survey dialog —
+# the agent stood still over it for more than an hour.
 #
-# WARUM Taste "2" und NIEMALS Enter: Enter bestaetigt die MARKIERTE Option,
-# und die ist hier "1. Yes, switch to medium" — genau die teure Umstellung
-# (naechste Antwort langsamer, mehr Token, gesamte Unterhaltung neu
-# eingelesen). Ein blindes Enter haette bei dem nachtlichen Vorfall die
-# Arbeitsstufe eines Agenten umgeschaltet, der ueber eine Stunde an einem
-# Regressionslauf sass. "2" waehlt direkt "No, go back": der Dialog ist zu,
-# der Agent unverändert auf derselben Stufe. (Der Backend-Pfad
-# backend/app/services/agent_chat_input.py bestaetigt denselben Dialog
-# bewusst mit Enter — dort will der Operator den Wechsel ja explizit; hier
-# taucht der Dialog UNVERLANGT auf, also immer verneinen.)
+# WHY key "2" and NEVER Enter: Enter confirms the HIGHLIGHTED option,
+# and that is "1. Yes, switch to medium" here — exactly the expensive switch
+# (next answer slower, more tokens, entire conversation
+# re-read). A blind Enter in the overnight incident would have
+# switched the working level of an agent that had been sitting for over an hour on a
+# regression run. "2" picks "No, go back" directly: the dialog is closed,
+# the agent unchanged at the same level. (The backend path
+# backend/app/services/agent_chat_input.py deliberately confirms the same dialog
+# with Enter — there the operator explicitly wants the switch; here
+# the dialog appears UNREQUESTED, so always decline.)
 #
-# WARUM diese zwei Anker ("Change effort level" + "No, go back"), und nicht
-# nur einer: der Titel allein koennte als Kartentext-Zitat im sichtbaren
-# Verlauf stehen (dieselbe Falle wie P4/S3 — Substring-Match auf zitierten
-# Text); die Optionszeile allein ("No, go back") ist zu generisch. Erst
-# Titel + Optionszeile zusammen belegen, dass der ZWEI-Optionen-Dialog
-# tatsaechlich ueber der Composer-Box offen ist — der Zustand, in dem eine
-# Taste ueberhaupt etwas ausloest. Das Untertitel-Muster ("Your next
-# response will be slower ...") wird bewusst NICHT verankert: laengster,
-# formulierungsreichster Text, den ein CLI-Update am ehesten umformuliert.
+# WHY these two anchors ("Change effort level" + "No, go back"), and not
+# just one: the title alone could stand in the visible history as a card-text
+# quote (same trap as P4/S3 — substring match on quoted
+# text); the option line alone ("No, go back") is too generic. Only
+# title + option line together prove that the TWO-option dialog is
+# actually open above the composer box — the state in which a
+# key press triggers anything at all. The subtitle pattern ("Your next
+# response will be slower ...") is deliberately NOT anchored: longest,
+# most wording-rich text, the one a CLI update is most likely to rephrase.
 pane_in_effort_dialog() {
     local window
     window=$(_dialog_lookback_window "$1") || return 1
@@ -470,61 +469,61 @@ pane_in_effort_dialog() {
         && echo "$window" | grep -q 'No, go back'
 }
 
-# Bug 10 (2026-05-13): fail-open des paste-Schritts war silent — bei Race
-# zwischen paste-buffer und openclaude pty landete die Eingabe gelegentlich
-# NICHT im Pane (claude blieb idle, Task stuck, kein Hinweis im Log).
+# Bug 10 (2026-05-13): the fail-open of the paste step was silent — on a race
+# between paste-buffer and the openclaude pty the input occasionally did
+# NOT land in the pane (claude stayed idle, task stuck, no hint in the log).
 #
-# Tunables fuer Post-Paste-Verify + Retry:
-#   PASTE_VERIFY_DELAY_SEC — Wartezeit nach Enter bevor wir capture-pane probieren
-#   PASTE_RETRY_DELAY_SEC  — Zusaetzliche Wartezeit zwischen Versuch 1 und 2
-#   PASTE_FINGERPRINT_LEN  — Zeichen der ersten nicht-leeren Zeile als Fingerprint
-#   PASTE_MAX_ATTEMPTS     — wie oft retry (default 2 = 1 Original + 1 Retry)
+# Tunables for post-paste verify + retry:
+#   PASTE_VERIFY_DELAY_SEC — wait after Enter before we try capture-pane
+#   PASTE_RETRY_DELAY_SEC  — extra wait between attempt 1 and 2
+#   PASTE_FINGERPRINT_LEN  — characters of the first non-empty line used as fingerprint
+#   PASTE_MAX_ATTEMPTS     — how often to retry (default 2 = 1 original + 1 retry)
 PASTE_VERIFY_DELAY_SEC="${PASTE_VERIFY_DELAY_SEC:-2}"
 PASTE_RETRY_DELAY_SEC="${PASTE_RETRY_DELAY_SEC:-1}"
 PASTE_FINGERPRINT_LEN="${PASTE_FINGERPRINT_LEN:-40}"
 PASTE_MAX_ATTEMPTS="${PASTE_MAX_ATTEMPTS:-2}"
 
-# verify_paste_landed wird aus lib/paste-verify.sh geladen (sourceable fuer Tests).
+# verify_paste_landed is loaded from lib/paste-verify.sh (sourceable for tests).
 # shellcheck source=lib/paste-verify.sh
 source "$POLL_LIB_DIR/paste-verify.sh"
 
-# escalate_unsubmitted_nudge TASK_ID BOARD_ID DETAIL — der laute Pfad.
+# escalate_unsubmitted_nudge TASK_ID BOARD_ID DETAIL — the loud path.
 #
-# Wenn der Text nach dem zweiten Enter IMMER NOCH unabgesendet im Eingabefeld
-# steht, ist der Agent gewedged: der naechste Paste wuerde sich an den Rest im
-# Feld anhaengen, und der laufende Zug startet nie. Genau hier hat am
-# 12.09.2026 viermal ein Mensch von Hand Enter gedrueckt, weil poll.sh den
-# Fehlschlag nur ins Log geschrieben hat — sichtbar fuer niemanden.
+# If the text is STILL unsubmitted in the input field after the second Enter,
+# the agent is wedged: the next paste would attach itself to the remainder in the
+# field, and the running turn never starts. Exactly here, on
+# 12.09.2026, a human pressed Enter by hand four times, because poll.sh only wrote
+# the failure to the log — visible to nobody.
 #
-# "Laut" heisst deshalb zwei Dinge, nicht eins:
-#   1. Kommentar auf die Karte (comment_type=blocker) mit der exakten Diagnose.
-#   2. Status blocked — erst die Statusflanke startet die Lead-Triage
-#      (blocker_triage.py). Ein Blocker-Kommentar allein pingt niemanden.
-# Beides macht report_blocker bereits; das Escape darin raeumt zusaetzlich den
-# haengengebliebenen Text aus dem Eingabefeld, damit der naechste Dispatch
-# nicht auf einem verschmutzten Feld landet.
+# "Loud" therefore means two things, not one:
+#   1. A comment on the card (comment_type=blocker) with the exact diagnosis.
+#   2. Status blocked — only the status edge starts the lead triage
+#      (blocker_triage.py). A blocker comment alone pings nobody.
+# report_blocker already does both; the Escape in it additionally clears the
+# stuck text from the input field, so the next dispatch
+# does not land on a dirty field.
 #
-# Ohne bekannte Karte (Dispatch vor dem ersten Task, Nudge ohne aktiven Task)
-# bleibt nur das ERROR-Log — dann gibt es keine Karte, auf die man schreiben
-# koennte. Still weitergegangen wird trotzdem nie: der Aufrufer gibt 2 zurueck.
+# Without a known card (dispatch before the first task, nudge without an active task)
+# only the ERROR log remains — then there is no card to write on.
+# Still, we never move on silently: the caller returns 2.
 escalate_unsubmitted_nudge() {
     local task_id="$1"
     local board_id="$2"
     local detail="$3"
     if [ -z "$task_id" ] || [ -z "$board_id" ]; then
-        log "ERROR: Nudge steht unabgesendet im Eingabefeld und es ist KEINE Karte zugeordnet (task_id='${task_id}', board_id='${board_id}') — keine Eskalation moeglich, nur dieses Log. Manueller Eingriff noetig."
+        log "ERROR: Nudge is sitting unsent in the input field and NO card is assigned (task_id='${task_id}', board_id='${board_id}') — escalation not possible, only this log. Manual intervention needed."
         return 1
     fi
     local prev_task="$CURRENT_TASK_ID" prev_board="$CURRENT_BOARD_ID"
     CURRENT_TASK_ID="$task_id"
     CURRENT_BOARD_ID="$board_id"
     report_blocker "$task_id" \
-        "Nudge blieb unabgesendet im Eingabefeld — auch das zweite Enter hat ihn nicht losgeschickt" \
+        "Nudge stayed unsent in the input field — even the second Enter did not send it" \
         "$detail" \
         "poll.sh paste_and_submit"
-    # report_blocker leert CURRENT_TASK_ID/BOARD_ID absichtlich. War vorher eine
-    # ANDERE Karte aktiv, stellen wir die nicht wieder her — sie waere jetzt
-    # falsch; war es dieselbe, muss sie geleert bleiben.
+        # report_blocker deliberately clears CURRENT_TASK_ID/BOARD_ID. If a
+        # DIFFERENT card was active before, we do not restore it — it would now be
+        # wrong; if it was the same one, it must stay cleared.
     if [ -n "$prev_task" ] && [ "$prev_task" != "$task_id" ]; then
         log "WARNING: escalate_unsubmitted_nudge hat Karte $task_id blockiert, vorher aktiv war $prev_task ($prev_board) — Turn-State-Tracking ist zurueckgesetzt."
     fi
@@ -532,32 +531,32 @@ escalate_unsubmitted_nudge() {
 }
 
 paste_and_submit() {
-    # Optionaler erster Parameter --no-fail-open: statt nach READY_TIMEOUT_SEC
-    # trotzdem zu pasten (fail-open), wird mit Return-Code 2 abgebrochen. Nutzt
-    # das Turn-Grenzen-Gate (flush_msg_queue): kein clean prompt ⇒ nicht pasten,
-    # Message bleibt gequeued und wird beim naechsten Idle erneut versucht.
+        # Optional first parameter --no-fail-open: instead of pasting anyway after
+        # READY_TIMEOUT_SEC (fail-open), aborts with return code 2. Uses
+        # the turn-boundary gate (flush_msg_queue): no clean prompt ⇒ do not paste,
+        # the message stays queued and is retried at the next idle.
     local no_fail_open=false
     if [ "${1:-}" = "--no-fail-open" ]; then
         no_fail_open=true
         shift
     fi
     local file="$1"
-    # W1 (Review PR #529, Runde 3): rc 2 hat auf dem --no-fail-open-Pfad zwei
-    # Bedeutungen — "Gate zu, gar nicht gepastet" (unten) und "gepastet, im
-    # Feld stehengeblieben, Karte eskaliert/blockiert" (Eskalationszweig
-    # unten). PASTE_LAST_ESCALATED disambiguiert das fuer Aufrufer wie
-    # flush_msg_queue, ohne den bestehenden rc-Vertrag zu aendern (E1/E2
-    # erwarten weiterhin rc=2 fuer die Eskalation).
+        # W1 (review PR #529, round 3): rc 2 has two meanings on the --no-fail-open path
+        # — "gate closed, not pasted at all" (below) and "pasted, stuck
+        # in the field, card escalated/blocked" (escalation branch
+        # below). PASTE_LAST_ESCALATED disambiguates this for callers such as
+        # flush_msg_queue without changing the existing rc contract (E1/E2
+        # still expect rc=2 for the escalation).
     PASTE_LAST_ESCALATED=0
     if ! wait_for_clean_prompt; then
         if $no_fail_open; then
-            log "paste_and_submit --no-fail-open: kein clean-prompt nach ${READY_TIMEOUT_SEC}s — NICHT gepastet (Turn-Grenzen-Gate). Message bleibt gequeued."
+            log "paste_and_submit --no-fail-open: no clean prompt after ${READY_TIMEOUT_SEC}s — NOT pasted (turn-boundary gate). Message stays queued."
             return 2
         fi
-        log "WARNING: paste_and_submit ohne clean-prompt nach ${READY_TIMEOUT_SEC}s — paste trotzdem (fail-open). Pending keystrokes im pty-Buffer koennen mit pasten."
-        # Bug 14: letzte Chance auf UI-Detection vor dem paste, damit wir den
-        # End-Marker korrekt routen koennen auch wenn wait_for_clean_prompt
-        # nicht zum sauberen Prompt durchkam.
+        log "WARNING: paste_and_submit without clean prompt after ${READY_TIMEOUT_SEC}s — pasting anyway (fail-open). Pending keystrokes in the pty buffer may be pasted along."
+                # Bug 14: last chance for UI detection before the paste, so we can route
+                # the end marker correctly even if wait_for_clean_prompt
+                # did not reach a clean prompt.
         if [ -z "$PANE_UI_DETECTED" ]; then
             local ui_probe
             if ui_probe=$(detect_pane_ui "${SESSION_NAME}:0"); then
@@ -567,35 +566,35 @@ paste_and_submit() {
     fi
     local attempt=1
     while [ "$attempt" -le "$PASTE_MAX_ATTEMPTS" ]; do
-        # Pre-paste snapshot fuer den Collapse-Marker-Pfad in
-        # verify_paste_landed (claude-cli >=2.x rendert mehrzeilige Pastes
-        # als "[Pasted text #N +M lines]" — Fingerprint kann nie matchen).
-        # Verify akzeptiert nur einen ZUWACHS der Marker-Anzahl im
-        # Tail-Fenster, darum pro Versuch frisch snapshotten.
+                # Pre-paste snapshot for the collapse-marker path in
+                # verify_paste_landed (claude-cli >=2.x renders multi-line pastes
+                # as "[Pasted text #N +M lines]" — the fingerprint can never match).
+                # Verify only accepts an INCREASE of the marker count in the
+                # tail window, hence snapshot fresh per attempt.
         PASTE_PRE_COLLAPSE_COUNT=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S "-${PASTE_COLLAPSE_TAIL_LINES:-40}" 2>/dev/null | grep -cF '[Pasted text' 2>/dev/null || true)
         [ -n "$PASTE_PRE_COLLAPSE_COUNT" ] || PASTE_PRE_COLLAPSE_COUNT=0
         tmux load-buffer "$file"
         tmux paste-buffer -t "${SESSION_NAME}:0"
         sleep 0.3
-        # Bug 14 (2026-05-13): bracketed-paste end-marker `\e[201~` ist
-        # runtime-spezifisch. claude-cli BRAUCHT ihn (sonst bleibt der pty im
-        # paste-mode und der Enter wird als Newline interpretiert). openclaude
-        # BRECHT bei dem Marker (zeigt ihn als Literal-Text + verschluckt das
-        # Submit). Skip wenn openclaude erkannt. Bei unbekannter UI: senden
-        # (safe default — claude-cli ist die Mehrheit der Agents).
+                # Bug 14 (2026-05-13): bracketed-paste end marker `\e[201~` is
+                # runtime-specific. claude-cli NEEDS it (otherwise the pty stays in
+                # paste mode and the Enter is interpreted as a newline). openclaude
+                # BREAKS on the marker (shows it as literal text + swallows the
+                # submit). Skip when openclaude is detected. For an unknown UI: send
+                # (safe default — claude-cli is the majority of agents).
         if [ "$PANE_UI_DETECTED" != "openclaude" ]; then
             tmux send-keys -t "${SESSION_NAME}:0" -H 1b 5b 32 30 31 7e
             sleep 0.2
         fi
         tmux_submit "${SESSION_NAME}:0"
-        # Post-Paste-Verify (Bug 10 fix). Wir warten kurz und klassifizieren das
-        # Ergebnis DREI-WEG (Interrupt-Gate fix 2026-09-12):
-        #   0 = abgesendet  (Fingerprint im Scrollback ODER Feld leer)
-        #   2 = im Feld, nicht abgesendet (Fingerprint nur im Input-Feld-Tail)
-        #   1 = gar nicht angekommen (Fingerprint nirgends)
-        # Die alten Meldungen verschwiegen Fall 2 ("Fingerprint nicht sichtbar"),
-        # obwohl der Text sichtbar im Feld stand — wer das las, suchte an der
-        # falschen Stelle.
+                # Post-paste verify (bug 10 fix). We wait briefly and classify the
+                # result THREE-WAY (interrupt-gate fix 2026-09-12):
+                #   0 = submitted  (fingerprint in scrollback OR field empty)
+                #   2 = in the field, not submitted (fingerprint only in the input-field tail)
+                #   1 = did not arrive at all (fingerprint nowhere)
+                # The old messages concealed case 2 ("fingerprint not visible"),
+                # although the text was visible in the field — whoever read that looked in the
+                # wrong place.
         sleep "$PASTE_VERIFY_DELAY_SEC"
         local outcome
         outcome=$(classify_paste_outcome "$file")
@@ -606,11 +605,11 @@ paste_and_submit() {
             return 0
         fi
         if [ "$outcome" = "2" ]; then
-            # Text steht sichtbar im Eingabefeld, das Enter ging woanders hin
-            # (klassisch: in den Interrupted-Dialog). EIN zweites Enter nach-
-            # schieben, bevor wir aufgeben — das ist der vorgesehene Selbstheil-
-            # pfand, kein stiller Fehlschlag.
-            log "WARNING: paste_and_submit Versuch ${attempt}: Text steht im Eingabefeld, aber wurde NICHT abgesendet — zweites Enter."
+                        # Text is visible in the input field, the Enter went elsewhere
+                        # (classically: into the interrupted dialog). Push a second Enter
+                        # after it before we give up — that is the intended self-healing
+                        # path, not a silent failure.
+            log "WARNING: paste_and_submit attempt ${attempt}: text is in the input field but was NOT submitted — second Enter."
             tmux_submit "${SESSION_NAME}:0"
             sleep "$PASTE_VERIFY_DELAY_SEC"
             outcome=$(classify_paste_outcome "$file")
@@ -619,16 +618,16 @@ paste_and_submit() {
                 return 0
             fi
             if [ "$outcome" = "2" ]; then
-                # Fall 4 (14.09.2026, live bei Rex): das zweite Enter kann
-                # selbst einen bekannten Dialog (Feedback-Umfrage,
-                # Modell-Picker) ausloesen oder aufdecken, statt den Nudge
-                # abzusenden — der verdeckt das Feld genauso wie der
-                # Interrupted-Dialog. Ein DRITTES blindes Enter waere hier
-                # aber falsch (die Umfrage wuerde "1: Bad" als Bewertung
-                # werten statt sie zu schliessen). Deshalb: einmal auf einen
-                # bekannten Dialogtyp pruefen und mit dessen SICHEREM Tastendruck
-                # reagieren (nie ein pauschales Enter), erst danach neu
-                # klassifizieren. Kein Treffer: faellt unveraendert in die
+                                # Case 4 (14.09.2026, live at Rex): the second Enter can
+                                # itself trigger or reveal a known dialog (feedback survey,
+                                # model picker) instead of submitting the nudge — it covers the field just like the
+                                # interrupted dialog. A THIRD blind Enter would be wrong here
+                                # (the survey would count "1: Bad" as a rating
+                                # instead of closing it). Therefore: check once for a
+                                # known dialog type and react with its SAFE key press
+                                # (never a blanket Enter), only then re-classify.
+                                # No match: falls through unchanged into the
+                                # existing escalation below.
                 # bestehende Eskalation unten durch.
                 local dialog_kind=""
                 if pane_in_survey_dialog "${SESSION_NAME}:0"; then
@@ -654,59 +653,59 @@ paste_and_submit() {
                 fi
             fi
             if [ "$outcome" = "2" ]; then
-                log "ERROR: paste_and_submit FAILED (Versuch ${attempt}): Nudge steht WEITERHIN unabgesendet im Eingabefeld — auch das zweite Enter hat ihn nicht losgeschickt. Eskalation: Kommentar auf die Karte plus Status blocked (Lead-Triage). NIEMALS still weitergehen — ein stiller Fehlschlag hier kostet Stunden."
-                # W2 (Review PR #529): rc auswerten. Ohne zugeordnete Karte
-                # macht escalate_unsubmitted_nudge NICHTS — kein Kommentar,
-                # kein blocked, und auch kein Escape, weil das in
-                # report_blocker steckt. Ein pauschales `return 2` liess den
-                # Aufrufer dann "Karte wurde blockiert und an den Lead
-                # gemeldet" loggen, obwohl niemand etwas erfahren hat: wieder
-                # eine Meldung, die nicht beschreibt was passiert ist.
+                log "ERROR: paste_and_submit FAILED (attempt ${attempt}): nudge is STILL sitting unsent in the input field — even the second Enter did not send it. Escalation: comment on the card plus status blocked (lead triage). NEVER move on silently — a silent failure here costs hours."
+                                # W2 (review PR #529): evaluate the rc. Without an assigned card
+                                # escalate_unsubmitted_nudge does NOTHING — no comment,
+                                # no blocked, and no Escape either, because that lives in
+                                # report_blocker. A blanket `return 2` made the
+                                # caller log "card was blocked and reported to the lead"
+                                # although nobody was told anything: again
+                                # a message that does not describe what happened.
                 if escalate_unsubmitted_nudge \
                     "${PASTE_ESCALATION_TASK_ID:-$CURRENT_TASK_ID}" \
                     "${PASTE_ESCALATION_BOARD_ID:-$CURRENT_BOARD_ID}" \
-                    "paste_and_submit Versuch ${attempt}: der Text steht sichtbar im Eingabefeld, wurde aber nicht abgesendet (classify_paste_outcome=2 auch nach dem zweiten Enter). Typische Ursache: das Submit-Enter landete in einem Dialog statt im Feld. Das Feld wurde per Escape geraeumt; der Nudge ist NICHT zugestellt."; then
-                    # 2 statt 1: der Aufrufer soll wissen, dass die Karte
-                    # bereits blockiert wurde und er kein Turn-State-Tracking
-                    # mehr aufsetzt. PASTE_LAST_ESCALATED=1 markiert diesen
-                    # Fall zusaetzlich fuer Aufrufer, die rc 2 vom
-                    # Gate-zu-Fall (oben) unterscheiden muessen (W1).
+                    "paste_and_submit attempt ${attempt}: the text is visibly in the input field but was not submitted (classify_paste_outcome=2 even after the second Enter). Typical cause: the submit Enter landed in a dialog instead of the field. The field was cleared with Escape; the nudge was NOT delivered."; then
+                                        # 2 instead of 1: the caller should know the card
+                                        # was already blocked and that it must not set up
+                                        # turn-state tracking any more. PASTE_LAST_ESCALATED=1 additionally marks this
+                                        # case for callers that must tell rc 2 apart from the
+                                        # gate-closed case (above) (W1).
                     PASTE_LAST_ESCALATED=1
                     return 2
                 fi
-                # Keine Karte zugeordnet: das Escape hier selbst senden, sonst
-                # bleibt der unabgesendete Text im Feld stehen und der naechste
-                # Paste haengt sich daran. rc 1 = "nicht zugestellt, NICHTS
-                # eskaliert" — der Aufrufer darf keine Blockade behaupten.
+                                # No card assigned: send the Escape here ourselves, otherwise
+                                # the unsent text stays in the field and the next
+                                # paste attaches to it. rc 1 = "not delivered, NOTHING
+                                # escalated" — the caller must not claim a block.
                 tmux send-keys -t "${SESSION_NAME}:0" Escape 2>/dev/null || true
-                log "ERROR: paste_and_submit (Versuch ${attempt}): Nudge steht unabgesendet im Feld UND es ist keine Karte zugeordnet — Feld per Escape geraeumt, aber es wurde NICHTS eskaliert. Nur dieses Log. Manueller Eingriff noetig."
+                log "ERROR: paste_and_submit (attempt ${attempt}): nudge is sitting unsent in the field AND no card is assigned — field cleared with Escape, but NOTHING was escalated. Only this log. Manual intervention needed."
                 return 1
             fi
-            # outcome=1 nach zweitem Enter: Feld leer geworden, aber Fingerprint
-            # nicht im Scrollback — als Nicht-Angekommen melden und normal retry.
-            log "WARNING: paste_and_submit Versuch ${attempt}: Feld nach zweitem Enter leer, aber Fingerprint nicht im Verlauf — behandle als nicht angekommen."
+                        # outcome=1 after the second Enter: field became empty, but fingerprint
+                        # not in the scrollback — report as not-arrived and retry normally.
+            log "WARNING: paste_and_submit attempt ${attempt}: field empty after the second Enter, but fingerprint not in the history — treating as not arrived."
         elif [ "$attempt" -lt "$PASTE_MAX_ATTEMPTS" ]; then
             log "WARNING: paste_and_submit Versuch ${attempt}: Eingabe ist NICHT im claude-Pane angekommen (Fingerprint nirgends sichtbar) — Retry in ${PASTE_RETRY_DELAY_SEC}s."
             sleep "$PASTE_RETRY_DELAY_SEC"
         fi
         attempt=$((attempt + 1))
     done
-    log "ERROR: paste_and_submit FAILED nach ${PASTE_MAX_ATTEMPTS} Versuchen — Eingabe ist NICHT im claude-Pane gelandet (weder abgesendet noch sichtbar im Feld). Task stuck. Manueller Eingriff (Status-Flip oder tmux send-keys) noetig."
+    log "ERROR: paste_and_submit FAILED after ${PASTE_MAX_ATTEMPTS} attempts — input did NOT land in the claude pane (neither submitted nor visible in the field). Task stuck. Manual intervention (status flip or tmux send-keys) needed."
     return 1
 }
 
-# build_heartbeat_payload STATUS CTX_PCT TASK_ID ATTEMPT_ID — reines JSON-Encoding,
-# keine Netzwerk-Seiteneffekte (testbar ohne Mock, analog zu build_acked_seq_param).
+# build_heartbeat_payload STATUS CTX_PCT TASK_ID ATTEMPT_ID — pure JSON encoding,
+# no network side effects (testable without a mock, analogous to build_acked_seq_param).
 #
-# G6 (dispatch-path-parity.md #31/#32): der Bridge-Pfad meldet im Heartbeat
-# WELCHER Task/Attempt gerade laeuft (_build_heartbeat_payload, bridge.py) —
-# poll.sh tat das nie. task_id/attempt_id werden nur mitgeschickt wenn TASK_ID
-# nicht leer ist (Aufrufer gated das ueber CURRENT_TASK_ID — von run_task()
-# gesetzt, von cancel_task()/stop_task_session() geleert; spiegelt bridge.py's
-# turn_ctx-Gate).
+# G6 (dispatch-path-parity.md #31/#32): the bridge path reports in the heartbeat
+# WHICH task/attempt is currently running (_build_heartbeat_payload, bridge.py) —
+# poll.sh never did that. task_id/attempt_id are only sent along when TASK_ID
+# is not empty (the caller gates that via CURRENT_TASK_ID — set by run_task(),
+# cleared by cancel_task()/stop_task_session(); mirrors bridge.py's
+# turn_ctx gate).
 build_heartbeat_payload() {
     local status="$1" ctx_pct="$2" task_id="$3" attempt_id="$4"
-    # Pass values via env-vars statt f-string-Interpolation — defense against
+        # Pass values via env vars instead of f-string interpolation — defense against
     # shell-metachar injection if pane_title is ever attacker-controlled
     # (T-06-03-01).
     STATUS="$status" CTX_PCT="$ctx_pct" TASK_ID="$task_id" ATTEMPT_ID="$attempt_id" python3 -c "
@@ -729,13 +728,13 @@ print(json.dumps(payload))
 
 heartbeat() {
     local status="${1:-idle}"
-    # CTX-01 (Phase 6) + CTX-01-Nachzug (2026-08-09): scrape ctx% from the
+        # CTX-01 (Phase 6) + CTX-01 follow-up (2026-08-09): scrape ctx% from the
     # harness's statusline in tmux Window 0 via scrape_context_pct()
-    # (docker/mc-agent-base/lib/context-detect.sh) — harness-aware, mit
-    # Fallback ueber alle bekannten Muster.
+        # (docker/mc-agent-base/lib/context-detect.sh) — harness-aware, with
+        # a fallback across all known patterns.
     # Strategy 1: pane_title (claude writes status-right here in newer versions).
-    # Strategy 2: capture-pane tail (older versions / andere Harnesses schreiben
-    # in die untere Statuszeile).
+        # Strategy 2: capture-pane tail (older versions / other harnesses write
+        # into the bottom status line).
     # On scrape failure: omit context_pct entirely — backend handler treats None
     # as "not reported this cycle" and preserves previous context_tokens value.
     local ctx_pct=""
@@ -746,10 +745,10 @@ heartbeat() {
     local payload
     payload=$(build_heartbeat_payload "$status" "$ctx_pct" "$CURRENT_TASK_ID" "$LAST_DISPATCHED_ATTEMPT_ID" 2>/dev/null || true)
     [ -n "$payload" ] || payload="{\"status\":\"${status}\"}"
-    # G6 (dispatch-path-parity.md #31/#32): die Antwort wurde bisher komplett
-    # verworfen (Backend-Feld `control`, gesetzt von `_collect_heartbeat_control`/
-    # `_withdrawn_task_reason`, agents.py:3798/3767, nie gelesen). Jetzt wird sie
-    # eingelesen und an handle_heartbeat_control uebergeben.
+        # G6 (dispatch-path-parity.md #31/#32): the response used to be discarded
+        # completely (backend field `control`, set by `_collect_heartbeat_control`/
+        # `_withdrawn_task_reason`, agents.py:3798/3767, never read). Now it is
+        # read in and passed to handle_heartbeat_control.
     local response
     response=$(PAYLOAD="$payload" python3 -c "
 import json, urllib.request, os, sys
@@ -772,32 +771,32 @@ except Exception as e:
     handle_heartbeat_control "$response"
 }
 
-# handle_heartbeat_control RESPONSE_JSON — G6 fix: reagiert auf das `control`-
-# Feld der Heartbeat-Antwort. Der Bridge-Pfad tut das schon lange (`_on_control`,
-# bridge.py:1717); poll.sh las die Antwort bisher gar nicht.
+# handle_heartbeat_control RESPONSE_JSON — G6 fix: reacts to the `control`
+# field of the heartbeat response. The bridge path has done this for a long time (`_on_control`,
+# bridge.py:1717); poll.sh did not read the response at all so far.
 #
-# Nur "hard" wird gehandhabt — "soft" bleibt hier bewusst No-Op, ANDERS als
-# die Bridge, nicht als deren Spiegelung: bridge.py:3660 prueft
-# interrupt_state.fired() in jeder Turn-Runde, und fired() ist fuer "soft"
-# genauso gesetzt wie fuer "hard" (InterruptState-Docstring, bridge.py:3419-
-# 3422: "soft also ends the run"). Die Bridge cancelt den Turn also auch bei
-# "soft" ueber dieselbe Abbruchleiter (_run_interrupt_ladder, bridge.py:3453) —
-# bridge.py:2916 ist nur die Nachbearbeitung DANACH (der Nudge-Kommentar),
-# nicht der Beleg dafuer, dass "soft" den Turn am Laufen liesse. Die Bridge
-# kann sich den Abbruch leisten, weil sie dieselbe Session anschliessend mit
-# dem Nudge fortsetzt (serve_loop). poll.sh hat keinen Fortsetzungspfad: ein
-# Escape auf "soft" wuerde den Turn killen und nichts wieder aufnehmen, waere
-# also strikt schlechter als warten. Die zugrundeliegenden ungelesenen
-# Kommentare, die einen soft-Interrupt ausloesen, kommen ohnehin ueber den
-# bestehenden deliver_comments/deliver_messages-Kanal an — ein zusaetzliches
-# Escape hier waere ein neuer Eingriff, keine Parity-Angleichung.
+# Only "hard" is handled — "soft" deliberately stays a no-op here, UNLIKE
+# the bridge, not as a mirror of it: bridge.py:3660 checks
+# interrupt_state.fired() in every turn round, and fired() is set for "soft"
+# just as for "hard" (InterruptState docstring, bridge.py:3419-
+# 3422: "soft also ends the run"). So the bridge cancels the turn on
+# "soft" too via the same abort ladder (_run_interrupt_ladder, bridge.py:3453) —
+# bridge.py:2916 is only the post-processing AFTER it (the nudge comment),
+# not evidence that "soft" would leave the turn running. The bridge
+# can afford the abort because it continues the same session afterwards with
+# the nudge (serve_loop). poll.sh has no continuation path: an
+# Escape on "soft" would kill the turn and resume nothing, so it would be
+# strictly worse than waiting. The underlying unread
+# comments that trigger a soft interrupt arrive anyway via the
+# existing deliver_comments/deliver_messages channel — an additional
+# Escape here would be a new intervention, not a parity alignment.
 #
-# Idempotenz ueber LAST_HARD_INTERRUPT_TASK_ID (wie LAST_CANCELLED_TASK_ID /
-# LAST_STOPPED_TASK_ID): ein Escape pro Task, nicht pro 30s-Heartbeat-Zyklus.
-# Absichtlich KEIN /clear und KEIN CURRENT_TASK_ID-Reset hier — das bleibt
-# Sache der bestehenden state=cancelled/stopped-Pfade (naechster Poll, <=5s),
-# die den vollen Session-Reset samt Backend-Semantik schon korrekt handhaben.
-# Dieser Pfad schickt NUR das sonst fehlende, sofortige Escape.
+# Idempotency via LAST_HARD_INTERRUPT_TASK_ID (like LAST_CANCELLED_TASK_ID /
+# LAST_STOPPED_TASK_ID): one Escape per task, not per 30s heartbeat cycle.
+# Deliberately NO /clear and NO CURRENT_TASK_ID reset here — that remains
+# the business of the existing state=cancelled/stopped paths (next poll, <=5s),
+# which already handle the full session reset including backend semantics correctly.
+# This path sends ONLY the otherwise missing, immediate Escape.
 handle_heartbeat_control() {
     local response="$1"
     [ -n "$response" ] || return 0
@@ -827,12 +826,12 @@ except Exception:
     LAST_HARD_INTERRUPT_TASK_ID="$key"
 }
 
-# build_acked_seq_param — serialisiert ACKED_SEQ (thread_id → hoechstes
-# gepastetes seq) als urlencoded JSON {thread_id: seq} fuer den acked_seq
-# Query-Parameter. Leer wenn nichts gepastet wurde (kein Parameter angehaengt).
+# build_acked_seq_param — serialises ACKED_SEQ (thread_id → highest
+# pasted seq) as urlencoded JSON {thread_id: seq} for the acked_seq
+# query parameter. Empty when nothing was pasted (no parameter appended).
 build_acked_seq_param() {
-    # Im nudge-Modus gibt es keine lokalen Ack-Dateien — das Ack passiert
-    # server-seitig via `mc inbox` (POST /me/inbox/ack). Kein acked_seq-Param.
+        # In nudge mode there are no local ack files — the ack happens
+        # server-side via `mc inbox` (POST /me/inbox/ack). No acked_seq param.
     [ "$MSG_DELIVERY_MODE" = "nudge" ] && return 0
     [ -d "$MSG_ACK_DIR" ] || return 0
     local json="{" first=1 tid seq f
@@ -845,7 +844,7 @@ build_acked_seq_param() {
         json+="\"${tid}\":${seq}"
         first=0
     done
-    [ "$first" -eq 1 ] && return 0   # keine Ack-Dateien → kein Parameter
+    [ "$first" -eq 1 ] && return 0   # no ack files → no parameter
     json+="}"
     ACKED_JSON="$json" python3 -c "import os,urllib.parse; print(urllib.parse.quote(os.environ['ACKED_JSON']))"
 }
@@ -864,17 +863,17 @@ poll() {
         2>/dev/null || echo '{"state":"error"}'
 }
 
-# Recovery (ADR-024): read-only Prompt-Neu-Lieferung nach Container-Restart.
-# Neuer Weg GET /me/active-task-recovery statt alter POST /recover-task
-# (der mutierte den Status → Dispatch-Loop-Risiko). Response-Form ist
-# identisch zu /me/poll new_task sodass run_task() direkt wiederverwendet wird.
+# Recovery (ADR-024): read-only prompt re-delivery after a container restart.
+# New route GET /me/active-task-recovery instead of the old POST /recover-task
+# (which mutated the status → dispatch-loop risk). Response shape is
+# identical to /me/poll new_task so run_task() is reused directly.
 #
-# Bug 15 (2026-05-13): vor diesem fix returnte run_task() bei `task.status=
-# in_progress` early aus dem "Session-Restart-Ausnahme"-Block (Commit
-# 35dc7b16, 2026-05-03), ohne paste_and_submit zu rufen. Effekt: bei jedem
-# Container-Recreate sah Sparky/FreeCode den prompt nie — pane blieb leer
-# am ❯/╭─ prompt. recover_task() setzt jetzt IS_RECOVERY_DISPATCH=true
-# damit run_task() den /clear ueberspringt ABER trotzdem pasted.
+# Bug 15 (2026-05-13): before this fix run_task() returned early on `task.status=
+# in_progress` from the "session-restart exception" block (commit
+# 35dc7b16, 2026-05-03) without calling paste_and_submit. Effect: on every
+# container recreate Sparky/FreeCode never saw the prompt — pane stayed empty
+# at the ❯/╭─ prompt. recover_task() now sets IS_RECOVERY_DISPATCH=true
+# so run_task() skips the /clear BUT still pastes.
 recover_task() {
     local response
     response=$(curl -sf \
@@ -886,10 +885,10 @@ recover_task() {
     if [ "$active" = "True" ]; then
         local tid
         tid=$(echo "$response" | python3 -c "import json,sys; print(json.load(sys.stdin).get('task',{}).get('id','?'))" 2>/dev/null)
-        log "Startup-Recovery: aktiver Task $tid — Prompt wird re-dispatched (read-only, kein Status-Change)"
+        log "Startup recovery: active task $tid — prompt is re-dispatched (read-only, no status change)"
         IS_RECOVERY_DISPATCH=true run_task "$response"
     else
-        log "Startup-Recovery: kein aktiver Task — Agent ist frei"
+        log "Startup recovery: no active task — agent is free"
     fi
 }
 
@@ -902,8 +901,8 @@ run_task() {
     board_id=$(echo "$response_json" | python3 -c "import json,sys; print(json.load(sys.stdin)['task'].get('board_id') or '')" 2>/dev/null || echo "")
     attempt_id=$(echo "$response_json" | python3 -c "import json,sys; print(json.load(sys.stdin)['task'].get('dispatch_attempt_id') or '')" 2>/dev/null || echo "")
 
-    # Guard 1 (client-side twin of the backend's Guard 2 — erledigte/fremde
-    # Karte incident, 14.09.2026, see scripts/hermes-bridge.py
+        # Guard 1 (client-side twin of the backend's Guard 2 — done/foreign
+        # card incident, 14.09.2026, see scripts/hermes-bridge.py
     # _task_is_dispatchable_for_me for the sibling implementation). The
     # backend (agents.py _task_still_dispatchable) is what's actually
     # supposed to prevent a done/foreign card from ever reaching
@@ -914,19 +913,19 @@ run_task() {
     task_status=$(echo "$response_json" | python3 -c "import json,sys; print(json.load(sys.stdin)['task'].get('status') or '')" 2>/dev/null || echo "")
     task_assigned_agent_id=$(echo "$response_json" | python3 -c "import json,sys; print(json.load(sys.stdin)['task'].get('assigned_agent_id') or '')" 2>/dev/null || echo "")
     my_agent_id=$(echo "$response_json" | python3 -c "import json,sys; print(json.load(sys.stdin).get('my_agent_id') or '')" 2>/dev/null || echo "")
-    # Rolle fuer das /clear-Gate unten. Kommt AUSSCHLIESSLICH aus der Poll-
-    # Response (Top-Level-Key `is_board_lead`) — NIEMALS aus Agent-Namen
-    # ableiten: die Namenskonvention ist kein Vertrag, und ein umbenannter
-    # Lead wuerde seine laufende Orchestrierung verlieren. Alles ausser dem
-    # literalen `True` gilt als false; ein fehlender Key (aelteres Backend)
-    # darf den Dispatch nicht brechen.
+        # Role for the /clear gate below. Comes EXCLUSIVELY from the poll
+        # response (top-level key `is_board_lead`) — NEVER derive it from agent names:
+        # the naming convention is not a contract, and a renamed
+        # lead would lose its running orchestration. Everything except the
+        # literal `True` counts as false; a missing key (older backend)
+        # must not break the dispatch.
     is_board_lead=$(echo "$response_json" | python3 -c "import json,sys; print(json.load(sys.stdin).get('is_board_lead'))" 2>/dev/null || echo "")
     if [ "$task_status" = "done" ] || [ "$task_status" = "failed" ]; then
         log "GUARD 1: Task $task_id hat status=$task_status — Dispatch verweigert (erledigte Karte)"
         return
     fi
     if [ -n "$my_agent_id" ] && [ -n "$task_assigned_agent_id" ] && [ "$my_agent_id" != "$task_assigned_agent_id" ]; then
-        log "GUARD 1: Task $task_id ist assigned_agent_id=$task_assigned_agent_id, ich bin $my_agent_id — Dispatch verweigert (fremde Karte)"
+        log "GUARD 1: task $task_id has assigned_agent_id=$task_assigned_agent_id, I am $my_agent_id — dispatch refused (foreign card)"
         return
     fi
 
@@ -944,15 +943,15 @@ TASK_ID=$task_id
 BOARD_ID=$board_id
 X_DISPATCH_ATTEMPT_ID=$attempt_id
 EOF
-    # Pro-Agent-Pfad: strikt 0600 (enthaelt Attempt-IDs). Legacy-/tmp-Pfad:
-    # 644 wie bisher — Container-Verhalten byte-identisch.
+        # Per-agent path: strictly 0600 (contains attempt IDs). Legacy /tmp path:
+        # 644 as before — container behaviour byte-identical.
     if [ "$MC_CONTEXT_ENV_PATH" = "/tmp/mc-context.env" ]; then
         chmod 644 "$MC_CONTEXT_ENV_PATH" 2>/dev/null || true
     else
         chmod 600 "$MC_CONTEXT_ENV_PATH" 2>/dev/null || true
     fi
 
-    # Prompt in Datei schreiben
+        # Write prompt to file
     echo "$response_json" | python3 -c "
 import json, sys, os
 data = json.load(sys.stdin)
@@ -966,30 +965,30 @@ with open(os.environ['TASK_PROMPT_FILE'], 'w') as f:
     # Updates mtime so recycler.sh sees activity = now. File-only signal,
     # no syscall to backend. First-boot is handled by recycler.sh itself.
     touch_recycler_marker
-    # Lockfile: recycler.sh prueft dieses File vor idle-Kill.
+        # Lockfile: recycler.sh checks this file before an idle kill.
     echo "$task_id" > "$TASK_LOCK_FILE" 2>/dev/null || true
 
-    # /clear bei echtem Task-Wechsel, nicht bei Re-Dispatch des gleichen Tasks.
+        # /clear on a real task switch, not on a re-dispatch of the same task.
     #
-    # Warum ueberhaupt clearen: openclaude haelt die komplette Conversation-
-    # History in seiner Session, auch ueber abgeschlossene Tasks hinweg. Ohne
-    # Reset summiert sich jeder Dispatch-Prompt mit der gesamten alten Historie
-    # im Request-Payload. Bei Cloud-LLMs (ollama.com / glm-5.1:cloud heute
-    # beobachtet) fuehrt das nach 1-2 Tasks zu "API Error: fetch failed" —
-    # Streaming-Response bricht ab, Model haengt im Sauteed/Moseying/Churned
-    # state.
+        # Why clear at all: openclaude keeps the complete conversation
+        # history in its session, also across finished tasks. Without a
+        # reset every dispatch prompt adds up with the entire old history
+        # in the request payload. With cloud LLMs (ollama.com / glm-5.1:cloud observed
+        # today) this leads to "API Error: fetch failed" after 1-2 tasks —
+        # the streaming response aborts, the model hangs in the Sauteed/Moseying/Churned
+        # state.
     #
-    # Warum NICHT immer clearen: bei Re-Dispatch (Review-Rejection, Recovery)
-    # kommt der gleiche Task nochmal zurueck — der Agent hat Zwischenstand,
-    # Lessons, Datei-Reads. Wegwerfen waere Verlust. poll.sh merkt sich die
-    # letzte gelieferte Task-ID und cleart nur bei Wechsel.
+        # Why NOT always clear: on a re-dispatch (review rejection, recovery)
+        # the same task comes back — the agent has intermediate state,
+        # lessons, file reads. Throwing them away would be a loss. poll.sh remembers the
+        # last delivered task ID and clears only on a switch.
     #
-    # Session-Restart-Ausnahme: nach manuellem Restart (Sessions-Seite) ist
-    # LAST_DISPATCHED_TASK_ID leer — der aktive Task sieht wie ein "neuer" aus.
-    # Wenn task.status bereits "in_progress" ist, ist der Agent mitten in der
-    # Arbeit. /clear wuerde die laufende Session zerstoeren. Loesung: Status
-    # aus der Response lesen und bei in_progress immer ueberspringen, egal ob
-    # LAST_DISPATCHED_TASK_ID leer ist.
+        # Session-restart exception: after a manual restart (sessions page)
+        # LAST_DISPATCHED_TASK_ID is empty — the active task looks like a "new" one.
+        # If task.status is already "in_progress", the agent is in the middle of
+        # work. /clear would destroy the running session. Solution: read the status
+        # from the response and always skip when in_progress, regardless of whether
+        # LAST_DISPATCHED_TASK_ID is empty.
     local current_task_status=""
     current_task_status=$(echo "$response_json" | python3 -c "
 import json, sys
@@ -1001,24 +1000,24 @@ except Exception:
 
     if [ "$task_id" != "$LAST_DISPATCHED_TASK_ID" ]; then
         if [ "$current_task_status" = "in_progress" ]; then
-            # Task laeuft bereits (Session-Restart oder Recovery-Pfad) — context erhalten.
+                        # Task is already running (session restart or recovery path) — preserve context.
             log "Task $task_id: bereits in_progress (Session-Restart oder Recovery) — /clear UEBERSPRUNGEN"
             LAST_DISPATCHED_TASK_ID="$task_id"
-            # Bug 15 (2026-05-13): vor diesem fix war hier ein hartes `return`,
-            # das bei jedem Container-Recreate / Recovery den paste-Step
-            # uebersprungen hat — Sparky bekam den prompt nie. Jetzt: nur bei
-            # echtem Session-Restart (poll.sh laeuft schon, der Operator restartet
-            # claude-Pane manuell, Agent cookt evtl. weiter) den paste skippen.
-            # Bei Recovery (Container-Recreate, claude-Prozess ist neu, pane
-            # leer) den paste durchfuehren — sonst weiss der Agent nichts vom
-            # aktiven Task.
+                        # Bug 15 (2026-05-13): before this fix there was a hard `return` here
+                        # that skipped the paste step on every container recreate / recovery
+                        # — Sparky never got the prompt. Now: skip the paste only on a
+                        # real session restart (poll.sh is already running, the operator restarts the
+                        # claude pane manually, the agent may still be cooking).
+                        # On recovery (container recreate, claude process is new, pane
+                        # empty) do the paste — otherwise the agent knows nothing about the
+                        # active task.
             if [ "${IS_RECOVERY_DISPATCH:-false}" != "true" ]; then
                 LAST_DISPATCHED_ATTEMPT_ID="$attempt_id"
                 return
             fi
             # IS_RECOVERY_DISPATCH=true → fall through to paste path below.
-            # LAST_DISPATCHED_ATTEMPT_ID wird erst beim erfolgreichen paste
-            # gesetzt (siehe nach der attempt-dedup-Sektion).
+                        # LAST_DISPATCHED_ATTEMPT_ID is only set on a successful paste
+                        # (see after the attempt-dedup section).
         fi
 
         # Quick stop+restart of THIS task — the stop already did ESC + /clear,
@@ -1035,8 +1034,8 @@ except Exception:
            && [ "$time_since_stop" -lt "$QUICK_RESTART_WINDOW_SEC" ]; then
             log "Task $task_id: stop+restart within ${time_since_stop}s — /clear UEBERSPRUNGEN (session already cleared by stop_task_session)"
         else
-            # Defense gegen Context-Loss: wenn der VORHERIGE Task noch in_progress ist,
-            # wuerde /clear die laufende Arbeit zerstoeren.
+                        # Defense against context loss: if the PREVIOUS task is still in_progress,
+                        # /clear would destroy the running work.
             local prev_status=""
             if [ -n "$LAST_DISPATCHED_TASK_ID" ] && [ -n "$board_id" ]; then
                 prev_status=$(curl -sf \
@@ -1047,24 +1046,24 @@ except Exception:
             fi
 
             if [ "$prev_status" = "in_progress" ]; then
-                log "WARNING: Task $task_id kam, aber vorheriger Task $LAST_DISPATCHED_TASK_ID ist noch in_progress — /clear UEBERSPRUNGEN (Context-Preservation, siehe dispatch _skip_busy)"
+                log "WARNING: Task $task_id kam, aber vorheriger Task $LAST_DISPATCHED_TASK_ID ist noch in_progress — /clear UEBERSPRUNGEN (Context-Preservation, siehe dispatch _skip_busy)"  # lang-de-ok
             else
-                # Zwei weitere Gruende, den Context NICHT wegzuwerfen. Beide
-                # sind unabhaengig vom Kartenwechsel: das /clear zerstoert in
-                # beiden Faellen laufende Arbeit, die niemand wiederherstellen
-                # kann. Der Grund wird geloggt, sonst sieht der Operator nur
-                # ein fehlendes /clear ohne Erklaerung.
+                                # Two more reasons NOT to throw the context away. Both
+                                # are independent of the card switch: in both cases /clear destroys
+                                # running work that nobody can restore.
+                                # The reason is logged, otherwise the operator only sees
+                                # a missing /clear without an explanation.
                 #
-                # 1. Board Lead (Incident 2026-09-18): ein Lead legt seine
-                #    Karten SELBST an und arbeitet ueber Kartengrenzen hinweg.
-                #    Jede selbst erzeugte Karte sah damit wie ein "neuer Task"
-                #    aus und clearte die laufende Orchestrierung weg. Die Rolle
-                #    kommt aus der Poll-Response (siehe oben); der Lead-Pfad
-                #    gewinnt gegen den Turn-Check, weil er die Ursache benennt.
-                # 2. Laufender Turn: detect_turn_state=working heisst, die TUI
-                #    arbeitet gerade (z.B. der Lead hat diese Karte selbst
-                #    angelegt, waehrend sein Turn noch lief). Ein /clear
-                #    dazwischen loescht den Turn, bevor er fertig ist.
+                                # 1. Board lead (incident 2026-09-18): a lead creates its
+                                #    cards ITSELF and works across card boundaries.
+                                #    Every self-created card thus looked like a "new task"
+                                #    and cleared away the running orchestration. The role
+                                #    comes from the poll response (see above); the lead path
+                                #    wins over the turn check, because it names the cause.
+                                # 2. Running turn: detect_turn_state=working means the TUI
+                                #    is working right now (e.g. the lead created this card itself
+                                #    while its turn was still running). A /clear in
+                                #    between deletes the turn before it is finished.
                 local clear_skip_reason=""
                 if [ "$is_board_lead" = "True" ]; then
                     clear_skip_reason="Board Lead — orchestriert ueber Kartengrenzen hinweg"
@@ -1081,7 +1080,7 @@ except Exception:
                     tmux send-keys -t "${SESSION_NAME}:0" "/clear"
                     tmux_submit "${SESSION_NAME}:0"
                     sleep 2
-                    reset_turn_signal   # W2.1: alten Turn-State nicht in neuen Task leaken
+                    reset_turn_signal   # W2.1: do not leak the old turn state into the new task
                     log "Task $task_id: context cleared (new task, previous: ${LAST_DISPATCHED_TASK_ID:-none}, prev_status=${prev_status:-unknown})"
                 fi
             fi
@@ -1092,10 +1091,10 @@ except Exception:
     fi
     LAST_DISPATCHED_TASK_ID="$task_id"
 
-    # Dedup via dispatch_attempt_id: gleiche attempt_id = derselbe Dispatch-Versuch,
-    # noch kein ACK vom Agenten — nicht nochmal senden (verhindert Loop).
-    # Neue attempt_id = echter Re-Dispatch (Review-Rejection, Unblocking) — senden.
-    # Fallback: leere attempt_id deaktiviert Dedup (sicheres Fallback).
+        # Dedup via dispatch_attempt_id: same attempt_id = the same dispatch attempt,
+        # no ACK from the agent yet — do not send again (prevents a loop).
+        # New attempt_id = a real re-dispatch (review rejection, unblocking) — send.
+        # Fallback: an empty attempt_id disables dedup (safe fallback).
     if [ "$attempt_id" = "$LAST_DISPATCHED_ATTEMPT_ID" ] && [ -n "$attempt_id" ]; then
         log "Task $task_id: attempt $attempt_id bereits gesendet, warte auf ACK"
         return
@@ -1103,16 +1102,16 @@ except Exception:
     LAST_DISPATCHED_ATTEMPT_ID="$attempt_id"
 
     sleep 0.5
-    # Bug 12 fix (2026-05-13): paste_and_submit kann mit return 1 fehlschlagen
-    # (Bug 10 fix). Vorher: `set -euo pipefail` killte poll.sh komplett, der
-    # entrypoint restartete den Loop, und race-condition entschied ob der
-    # Task doch lief. Jetzt: Return-Code explicit handlen — bei Fehler nur
-    # WARN-Log, kein poll.sh exit. Der Task bleibt assigned + in_progress,
-    # claude meldet sich entweder selbst oder der Operator sieht den Task stuck.
-    # Die Eskalation in paste_and_submit braucht die Karte, die GERADE gepastet
-    # wird — CURRENT_TASK_ID zeigt hier noch auf die vorherige (es wird erst
-    # unten gesetzt). Ohne diese beiden Variablen wuerde ein Fehlschlag die
-    # falsche Karte blockieren.
+        # Bug 12 fix (2026-05-13): paste_and_submit can fail with return 1
+        # (bug 10 fix). Before: `set -euo pipefail` killed poll.sh completely, the
+        # entrypoint restarted the loop, and a race condition decided whether the
+        # task ran after all. Now: handle the return code explicitly — on error only a
+        # WARN log, no poll.sh exit. The task stays assigned + in_progress,
+        # claude either reports in by itself or the operator sees the task stuck.
+        # The escalation in paste_and_submit needs the card that is BEING pasted
+        # right now — CURRENT_TASK_ID still points to the previous one here (it is only set
+        # below). Without these two variables a failure would block the
+        # wrong card.
     PASTE_ESCALATION_TASK_ID="$task_id"
     PASTE_ESCALATION_BOARD_ID="$board_id"
     local paste_rc=0
@@ -1120,48 +1119,48 @@ except Exception:
     PASTE_ESCALATION_TASK_ID=""
     PASTE_ESCALATION_BOARD_ID=""
     if [ "$paste_rc" = "2" ]; then
-        # Karte ist bereits blockiert + Feld geraeumt (escalate_unsubmitted_nudge).
-        # Kein Turn-State-Tracking aufsetzen — sonst wuerde die eben blockierte
-        # Karte unten als "working" wieder aktiv gesetzt.
-        log "Task $task_id: Prompt blieb unabgesendet im Eingabefeld — Karte wurde blockiert und an den Lead gemeldet. Kein Turn-State-Tracking."
+                # Card is already blocked + field cleared (escalate_unsubmitted_nudge).
+                # Do not set up turn-state tracking — otherwise the just-blocked
+                # card would be set active as "working" again below.
+        log "Task $task_id: prompt stayed unsent in the input field — card was blocked and reported to the lead. No turn-state tracking."
         return
     fi
     if [ "$paste_rc" != "0" ]; then
-        log "WARNING: paste_and_submit returnte non-zero fuer Task $task_id — claude koennte den Prompt verzoegert verarbeiten oder Task ist stuck. Kein poll.sh exit, Task bleibt in_progress."
+        log "WARNING: paste_and_submit returned non-zero for task $task_id — claude may process the prompt with a delay or the task is stuck. No poll.sh exit, task stays in_progress."
     else
         log "Task $task_id (attempt ${attempt_id:-unbekannt}) an claude gesendet (fire-and-forget)"
     fi
 
-    # Turn-State Tracking initialisieren fuer crashed/stagnation Detection
+        # Initialise turn-state tracking for crashed/stagnation detection
     CURRENT_TASK_ID="$task_id"
     CURRENT_BOARD_ID="$board_id"
     LAST_TURN_STATE="working"
     STAGNATION_COUNT=0
     LAST_ACTIVITY_HASH=$(turn_activity_hash "$SESSION_NAME")
-    # Reset stop-dedup Marker — erlaubt spaeteren Stop dieses Tasks neu clearen.
+        # Reset stop-dedup marker — allows a later stop of this task to clear again.
     LAST_STOPPED_TASK_ID=""
-    # Reset Bug-6 dedup-Marker (LAST_BLOCKED_TASK_ID) sobald wir einen neuen
-    # Task starten — sonst werden false-positive Blocker im naechsten Task
-    # auch nicht mehr gemeldet wenn der WIRKLICH stagnations-blocked ist.
+        # Reset bug-6 dedup marker (LAST_BLOCKED_TASK_ID) as soon as we start a new
+        # task — otherwise false-positive blockers in the next task
+        # would no longer be reported when it REALLY is stagnation-blocked.
     LAST_BLOCKED_TASK_ID=""
-    # G6: gleiches Prinzip fuer den Heartbeat-Control-Dedup — ein neuer
-    # Task-Dispatch darf nicht durch das Escape-Dedup einer VORHERIGEN Karte
+        # G6: same principle for the heartbeat-control dedup — a new
+        # task dispatch must not be suppressed by the escape dedup of a PREVIOUS card.
     # unterdrueckt werden.
     LAST_HARD_INTERRUPT_TASK_ID=""
-    # Kein Warten auf Completion — claude meldet sich selbst via MC API.
+        # No waiting for completion — claude reports in itself via the MC API.
 }
 
 cancel_task() {
-    # Idempotent via $LAST_CANCELLED_TASK_ID Marker — Backend returnt state=cancelled
-    # solange Task failed bleibt, aber wir wollen ESC nur EINMAL senden (sonst
-    # pruegelt jeder 5s-Poll ein ESC in die Session). Analog zu stop_task_session().
+        # Idempotent via the $LAST_CANCELLED_TASK_ID marker — the backend returns state=cancelled
+        # as long as the task stays failed, but we want to send ESC only ONCE (otherwise
+        # every 5s poll hammers an ESC into the session). Analogous to stop_task_session().
     local task_id="$1"
     if [ "$task_id" = "${LAST_CANCELLED_TASK_ID:-}" ]; then
         return 0
     fi
     log "Task $task_id extern auf 'failed' gesetzt — sende ESC an claude"
     tmux send-keys -t "${SESSION_NAME}:0" Escape
-    reset_turn_signal   # W2.1: ESC bricht Turn ab, Stop-Hook feuert nicht — lone submit sonst bis Staleness
+    reset_turn_signal   # W2.1: ESC aborts the turn, stop hook does not fire — lone submit otherwise until staleness
     LAST_CANCELLED_TASK_ID="$task_id"
     CURRENT_TASK_ID=""
     CURRENT_BOARD_ID=""
@@ -1172,10 +1171,10 @@ cancel_task() {
 }
 
 stop_task_session() {
-    # Manual stop vom Operator (run_control=stopped). Idempotent via $LAST_STOPPED_TASK_ID
-    # Marker — Backend returnt `state=stopped` solange run_control=stopped, aber
-    # wir wollen /clear nur EINMAL senden (sonst prügelt jeder 5s-Poll ein /clear
-    # in die Session).
+        # Manual stop by the operator (run_control=stopped). Idempotent via the $LAST_STOPPED_TASK_ID
+        # marker — the backend returns `state=stopped` as long as run_control=stopped, but
+        # we want to send /clear only ONCE (otherwise every 5s poll hammers a /clear
+        # into the session).
     local task_id="$1"
     if [ "$task_id" = "${LAST_STOPPED_TASK_ID:-}" ]; then
         return 0
@@ -1202,20 +1201,20 @@ stop_task_session() {
     heartbeat "idle"
 }
 
-# Task bei Backend als blockiert melden + Blocker-Kommentar posten.
-# Wird aufgerufen wenn poll.sh einen crashed/stagnated Turn erkennt.
+# Report the task as blocked to the backend + post a blocker comment.
+# Called when poll.sh detects a crashed/stagnated turn.
 report_blocker() {
     local task_id="$1"
     local reason="$2"
     local error_detail="${3:-no error detail captured}"
-    # Quellenkennung im Kommentar. Default = der alte Wortlaut, damit die
-    # beiden turn-state-Aufrufer unveraendert bleiben; der Nudge-Pfad
-    # (escalate_unsubmitted_nudge) setzt seine eigene, damit der Lead auf den
-    # ersten Blick sieht, dass es NICHT die turn-state-Erkennung war.
+        # Source identifier in the comment. Default = the old wording, so the
+        # two turn-state callers stay unchanged; the nudge path
+        # (escalate_unsubmitted_nudge) sets its own, so the lead sees at
+        # first glance that it was NOT the turn-state detection.
     local source_label="${4:-poll.sh turn-state}"
     log "Blocker erkannt auf Task $task_id: $reason"
 
-    # Blocker-Kommentar via Python (sichere JSON-Encoding mit Newlines/Quotes)
+        # Blocker comment via Python (safe JSON encoding with newlines/quotes)
     if [ -n "$CURRENT_BOARD_ID" ]; then
         POLL_REASON="$reason" POLL_ERROR="$error_detail" POLL_SOURCE="$source_label" \
         POLL_URL="$MC_API_URL/api/v1/agent/boards/$CURRENT_BOARD_ID/tasks/$task_id/comments" \
@@ -1240,17 +1239,17 @@ except Exception as e:
 " 2>/dev/null || true
     fi
 
-    # Task-Status auf blocked (PATCH).
-    # WICHTIG: agent_task_status.py:1599-1608 verlangt seit Phase 28+
-    # bei status=blocked pflichtmaessig blocker_type + blocker_question
-    # (D-14 callback-wait Sonderfall greift hier nicht). Ohne diese
-    # Felder → HTTP 422 + Task bleibt in_progress → Watchdog stale-loop
-    # alle 60min (recovery_started Discord-spam). Daher senden wir hier
-    # einen vollstaendigen Body mit blocker_type='technical_problem'.
-    # W1 (Review PR #529): POLL_SOURCE gehoert AUCH hierher. Die
-    # blocker_question ist das Feld, das die Lead-Triage liest — stand dort
-    # fest verdrahtet "turn-state auto-detection", sagte sie bei einem
-    # Nudge-Blocker das Gegenteil von dem, wofuer das Label gebaut wurde.
+        # Set task status to blocked (PATCH).
+        # IMPORTANT: since phase 28+ agent_task_status.py:1599-1608 requires
+        # blocker_type + blocker_question for status=blocked
+        # (the D-14 callback-wait special case does not apply here). Without these
+        # fields → HTTP 422 + task stays in_progress → watchdog stale loop
+        # every 60 min (recovery_started Discord spam). So here we send
+        # a complete body with blocker_type='technical_problem'.
+        # W1 (review PR #529): POLL_SOURCE belongs HERE too. The
+        # blocker_question is the field the lead triage reads — with
+        # "turn-state auto-detection" hard-wired there, it said the opposite of
+        # what the label was built for on a nudge blocker.
     POLL_REASON="$reason" POLL_ERROR="$error_detail" POLL_SOURCE="$source_label" \
     POLL_URL="$MC_API_URL/api/v1/agent/me/tasks/$task_id" \
     POLL_TOKEN="$MC_TOKEN" python3 -c "
@@ -1273,9 +1272,9 @@ except Exception as e:
     print(f'status-patch failed: {e}', file=__import__('sys').stderr)
 " 2>/dev/null || true
 
-    # Claude aus dem crashed/stalled state befreien
+        # Free claude from the crashed/stalled state
     tmux send-keys -t "${SESSION_NAME}:0" Escape 2>/dev/null || true
-    reset_turn_signal   # W2.1: ESC-Abbruch feuert kein Stop-Hook — lone submit sonst bis Staleness
+    reset_turn_signal   # W2.1: ESC abort does not fire a stop hook — lone submit otherwise until staleness
 
     CURRENT_TASK_ID=""
     CURRENT_BOARD_ID=""
@@ -1285,9 +1284,9 @@ except Exception as e:
 }
 
 deliver_comments() {
-    # Neue User-Kommentare aus poll-Response an claude uebergeben.
-    # Keine Zustellung wenn leer. Vermeidet Spam durch eigene Agent-Kommentare
-    # (Backend filtert die bereits raus via author_type).
+        # Hand new user comments from the poll response to claude.
+        # No delivery when empty. Avoids spam from the agent's own comments
+        # (the backend already filters those out via author_type).
     local response_json="$1"
     local count
     count=$(echo "$response_json" | python3 -c "
@@ -1303,7 +1302,7 @@ except Exception:
 
     log "Liefere $count neuen Kommentar(e)/Event(s) an claude"
 
-    # Response ueber env-var uebergeben (Heredoc wuerde stdin blocken)
+        # Pass the response via an env var (a heredoc would block stdin)
     export MC_POLL_RESPONSE="$response_json"
     python3 -c "
 import json, os
@@ -1315,7 +1314,7 @@ sys_c  = [c for c in comments if c.get('source') == 'system']
 lines = []
 if user_c:
     lines += [
-        '# Neue User-Kommentare auf deinen aktiven Tasks',
+        '# Neue User-Kommentare auf deinen aktiven Tasks',  # lang-de-ok
         '',
         'Der Operator hat kommentiert. Lies, antworte im Task-Thread, arbeite am Task weiter.',
         '',
@@ -1335,11 +1334,11 @@ if sys_c:
         '# System-Events auf deinen aktiven Tasks',
         '',
         'Automatische Events (kein User-Input). Reagiere faktenbasiert:',
-        '- subtask_completed: Subtask ist fertig. Pruefe Deliverables (GET /deliverables auf Root-Task-ID!), entscheide ob Parent-Task auf review kann.',
+        '- subtask_completed: Subtask ist fertig. Pruefe Deliverables (GET /deliverables auf Root-Task-ID!), entscheide ob Parent-Task auf review kann.',  # lang-de-ok
         '- resolution: Agent hat Task abgeschlossen.',
         '- blocker: Task blockiert. Pruefe Impact + Entscheidung.',
         '',
-        '**WICHTIG — State vor Block pruefen:** Bevor du einen Task auf blocked setzt, MUSS du den aktuellen Deliverable/Task-Zustand via GET frisch abfragen. Alte Checkpoints koennten ueberholt sein.',
+        '**WICHTIG — State vor Block pruefen:** Bevor du einen Task auf blocked setzt, MUSS du den aktuellen Deliverable/Task-Zustand via GET frisch abfragen. Alte Checkpoints koennten ueberholt sein.',  # lang-de-ok
         '',
     ]
     for c in sys_c:
@@ -1351,29 +1350,29 @@ if sys_c:
             lines.append(f'  > {line}')
         lines.append('')
 
-lines.append('**Aktion:** Arbeite am relevanten Task weiter. Antwort-Kommentar nur wenn inhaltlich noetig.')
+lines.append('**Aktion:** Arbeite am relevanten Task weiter. Antwort-Kommentar nur wenn inhaltlich noetig.')  # lang-de-ok
 with open(os.environ['COMMENTS_PROMPT_FILE'], 'w') as f:
     f.write('\n'.join(lines))
 " || { log "deliver_comments: python parse failed — skipping"; unset MC_POLL_RESPONSE; return; }
     unset MC_POLL_RESPONSE
 
-    # Bug 12 fix (2026-05-13): siehe run_task — kein set-e-kill bei Fehler.
+        # Bug 12 fix (2026-05-13): see run_task — no set-e kill on error.
     if ! paste_and_submit "$COMMENTS_PROMPT_FILE"; then
-        log "WARNING: paste_and_submit fuer new_comments returnte non-zero — Comments wurden ggf. nicht ans claude-Pane geliefert. Nicht fatal, poll-Loop laeuft weiter."
+        log "WARNING: paste_and_submit for new_comments returned non-zero — comments may not have been delivered to the claude pane. Not fatal, poll loop continues."
     else
-        # Zugestellte Kommentare starten einen Turn — Recycler-Uhr nullen,
-        # sonst killt ein altes Idle-Fenster den Turn Sekunden nach dem Paste
-        # (gleiche Luecke wie bei comm_v2, Fix 2026-08-23).
+                # Delivered comments start a turn — zero the recycler clock,
+                # otherwise an old idle window kills the turn seconds after the paste
+                # (same gap as with comm_v2, fix 2026-08-23).
         touch_recycler_marker
     fi
 }
 
-# ── Interaction Model 2.0: Turn-Grenzen-Gate fuer Thread-Messages ──────────
-# Nur aktiv fuer comm_v2-Pilot-Agenten (Backend liefert dann `new_messages`).
-# Der Alt-Pfad deliver_comments/`new_comments` bleibt unangetastet.
+# ── Interaction Model 2.0: turn-boundary gate for thread messages ───────────
+# Only active for comm_v2 pilot agents (the backend then delivers `new_messages`).
+# The legacy path deliver_comments/`new_comments` stays untouched.
 
-# _record_ack THREAD SEQ — merkt sich das hoechste tatsaechlich gepastete seq
-# pro Thread (High-Water-Mark fuer den naechsten acked_seq). Eine Datei je Thread.
+# _record_ack THREAD SEQ — remembers the highest actually pasted seq
+# per thread (high-water mark for the next acked_seq). One file per thread.
 _record_ack() {
     local tid="$1" seq="$2"
     mkdir -p "$MSG_ACK_DIR"
@@ -1386,9 +1385,9 @@ _record_ack() {
     fi
 }
 
-# msg_gate_open — 0 (offen) nur an einer echten Turn-Grenze: claude arbeitet
-# NICHT (turn_state=idle) UND der Prompt zeigt eine saubere Input-Box.
-# working/crashed/unknown ⇒ 1 (geschlossen, Message bleibt gequeued).
+# msg_gate_open — 0 (open) only at a real turn boundary: claude is NOT
+# working (turn_state=idle) AND the prompt shows a clean input box.
+# working/crashed/unknown ⇒ 1 (closed, message stays queued).
 msg_gate_open() {
     local ts
     ts=$(detect_turn_state "$SESSION_NAME" 2>/dev/null || echo "unknown")
@@ -1398,10 +1397,10 @@ msg_gate_open() {
     wait_for_clean_prompt
 }
 
-# queue_or_deliver RESPONSE_JSON — schreibt jede empfangene new_messages-Message
-# als eigene, seq-benannte Datei in MSG_QUEUE_DIR (persistiert VOR jedem Paste,
-# damit bei Absturz nichts verloren geht und der Ack korrekt erst nach Paste
-# gesetzt wird). Idempotent: Redelivery ueberschreibt dieselbe Datei.
+# queue_or_deliver RESPONSE_JSON — writes every received new_messages message
+# as its own seq-named file into MSG_QUEUE_DIR (persisted BEFORE any paste,
+# so nothing is lost on a crash and the ack is correctly only set
+# after the paste). Idempotent: a redelivery overwrites the same file.
 queue_or_deliver() {
     local response_json="$1"
     mkdir -p "$MSG_QUEUE_DIR"
@@ -1414,9 +1413,9 @@ n = 0
 for m in msgs:
     seq = int(m['seq'])
     tid = str(m['thread_id'])
-    # Dateiname <seq>__<thread_id>.msg — sort -n ordnet nach fuehrendem seq;
-    # thread_id (UUID, keine Unterstriche) verhindert Kollision gleicher seq
-    # ueber verschiedene Threads.
+        # File name <seq>__<thread_id>.msg — sort -n orders by the leading seq;
+        # thread_id (UUID, no underscores) prevents a collision of the same seq
+        # across different threads.
     fname = f'{seq}__{tid}.msg'
     lines = [
         '# Neue Nachricht (Interaction 2.0)',
@@ -1432,13 +1431,13 @@ print(n)
 " >/dev/null 2>&1 || { log "queue_or_deliver: python parse failed — skipping"; return; }
 }
 
-# flush_msg_queue — pastet alle gequeueten Messages in seq-Reihenfolge (sort -n).
-# Voraussetzung: das Gate ist offen (Aufrufer prueft). Nutzt paste_and_submit
-# --no-fail-open: geht claude mitten im Flush wieder in einen Turn (kein clean
-# prompt mehr), bricht der Paste mit Code 2 ab — Rest bleibt gequeued, KEIN Ack.
-# Erst ein erfolgreicher Paste setzt den Ack (High-Water) und loescht die Datei.
-# msg_queue_files — gibt die Basenamen aller gequeueten Messages aus, numerisch
-# nach fuehrendem seq sortiert (sort -n). Glob + nullglob statt `ls` (SC2012).
+# flush_msg_queue — pastes all queued messages in seq order (sort -n).
+# Precondition: the gate is open (the caller checks). Uses paste_and_submit
+# --no-fail-open: if claude goes back into a turn in the middle of the flush (no clean
+# prompt any more), the paste aborts with code 2 — the rest stays queued, NO ack.
+# Only a successful paste sets the ack (high-water) and deletes the file.
+# msg_queue_files — prints the base names of all queued messages, sorted numerically
+# by leading seq (sort -n). Glob + nullglob instead of `ls` (SC2012).
 msg_queue_files() {
     local f files
     shopt -s nullglob
@@ -1462,34 +1461,34 @@ flush_msg_queue() {
         local rc=0
         paste_and_submit --no-fail-open "$path" || rc=$?
         if [ "$rc" -eq 0 ]; then
-            # Gepastete Message = Turn-Start: Recycler-Uhr nullen (Fix
-            # 2026-08-23). NUR bei erfolgreichem Paste — blosses Queuen ist
-            # keine Aktivitaet, sonst waere der Recycler dauerhaft ausgehebelt.
+                        # Pasted message = turn start: zero the recycler clock (fix
+                        # 2026-08-23). ONLY on a successful paste — merely queueing is
+                        # no activity, otherwise the recycler would be disabled permanently.
             touch_recycler_marker
             _record_ack "$tid" "$seq"
             rm -f "$path"
         elif [ "$rc" -eq 2 ]; then
-            # W1 (Review PR #529, Runde 3): rc 2 bedeutet seit dem Interrupt-Gate-
-            # Fix zwei verschiedene Dinge — PASTE_LAST_ESCALATED trennt sie, sonst
-            # sagt der Log bei einer bereits eskalierten/blockierten Karte
-            # faelschlich "Gate zu" und wer das liest sucht an der falschen Stelle.
+                        # W1 (review PR #529, round 3): since the interrupt-gate
+                        # fix rc 2 means two different things — PASTE_LAST_ESCALATED separates them, otherwise
+                        # the log for an already escalated/blocked card
+                        # wrongly says "Gate zu" and whoever reads it looks in the wrong place.
             if [ "${PASTE_LAST_ESCALATED:-0}" = "1" ]; then
-                log "flush_msg_queue: Paste fuer seq $seq (thread $tid) wurde eskaliert — Nudge blieb im Feld stehen, Karte wurde blockiert und Feld per Escape geraeumt. Flush gestoppt, Rest bleibt gequeued."
+                log "flush_msg_queue: Paste fuer seq $seq (thread $tid) wurde eskaliert — Nudge blieb im Feld stehen, Karte wurde blockiert und Feld per Escape geraeumt. Flush gestoppt, Rest bleibt gequeued."  # lang-de-ok
             else
-                log "flush_msg_queue: Paste fuer seq $seq (thread $tid) nicht moeglich (Gate zu) — Flush gestoppt, Rest bleibt gequeued."
+                log "flush_msg_queue: Paste fuer seq $seq (thread $tid) nicht moeglich (Gate zu) — Flush gestoppt, Rest bleibt gequeued."  # lang-de-ok
             fi
             return 1
         else
-            log "flush_msg_queue: Paste fuer seq $seq (thread $tid) FEHLGESCHLAGEN (Verify) — Flush gestoppt, Rest bleibt gequeued, kein Ack."
+            log "flush_msg_queue: paste for seq $seq (thread $tid) FAILED (verify) — flush stopped, rest stays queued, no ack."
             return 1
         fi
     done < <(msg_queue_files)
     return 0
 }
 
-# _nudge_thread_seqs RESPONSE_JSON — druckt "<thread_id> <max_seq>" je Thread
-# (hoechstes seq PRO Thread) aus new_messages. Leer wenn nichts pending. Basis
-# fuer den per-Thread-Dedup (seq ist nur innerhalb eines Threads eindeutig).
+# _nudge_thread_seqs RESPONSE_JSON — prints "<thread_id> <max_seq>" per thread
+# (highest seq PER thread) from new_messages. Empty when nothing is pending. Basis
+# for the per-thread dedup (seq is only unique within a thread).
 _nudge_thread_seqs() {
     echo "$1" | python3 -c "
 import json, sys
@@ -1508,8 +1507,8 @@ except Exception:
 " 2>/dev/null
 }
 
-# _nudge_state_get THREAD — druckt "<last_nudged_seq> <epoch>" fuer THREAD aus
-# dem State-File, oder "0 0" wenn der Thread noch nie genudget wurde.
+# _nudge_state_get THREAD — prints "<last_nudged_seq> <epoch>" for THREAD from
+# the state file, or "0 0" if the thread has never been nudged.
 _nudge_state_get() {
     local tid="$1" line
     if [ -f "$NUDGE_STATE_FILE" ]; then
@@ -1522,12 +1521,12 @@ _nudge_state_get() {
     echo "0 0"
 }
 
-# deliver_messages_nudge RESPONSE_JSON — nudge-Modus: statt Volltext nur einen
-# Weckruf an der Turn-Grenze pasten. PER-THREAD-Dedup ueber NUDGE_STATE_FILE
-# (Zeile je Thread): stupsen sobald IRGENDEIN Thread ein seq ueber seinem
-# letzten genudgten Stand hat ODER nach NUDGE_REMIND_SECONDS ohne Fortschritt
-# (Backend liefert dieselben seqs weiter solange der Agent nicht via `mc inbox`
-# geackt hat). Leere new_messages = alles geholt+geackt → State loeschen.
+# deliver_messages_nudge RESPONSE_JSON — nudge mode: instead of full text paste only a
+# wake-up call at the turn boundary. PER-THREAD dedup via NUDGE_STATE_FILE
+# (one line per thread): nudge as soon as ANY thread has a seq above its
+# last nudged state OR after NUDGE_REMIND_SECONDS without progress
+# (the backend keeps delivering the same seqs as long as the agent has not acked via `mc inbox`).
+# Empty new_messages = everything fetched+acked → delete state.
 deliver_messages_nudge() {
     local response_json="$1"
     local seqs
@@ -1540,8 +1539,8 @@ deliver_messages_nudge() {
     local now; now=$(date +%s)
     local do_nudge=0 global_max=0
     local tid mseq rest sseq sts
-    # Entscheidung + globales Max (nur fuer das eindeutige Token) — heredoc statt
-    # Pipe, damit die Zuweisungen in bash 3.2 im Funktions-Scope bleiben.
+        # Decision + global max (only for the unique token) — heredoc instead of
+        # pipe, so the assignments stay in function scope in bash 3.2.
     while read -r tid mseq; do
         [ -n "$tid" ] || continue
         [ "$mseq" -gt "$global_max" ] && global_max="$mseq"
@@ -1552,14 +1551,14 @@ deliver_messages_nudge() {
         if [ "$mseq" -gt "$sseq" ]; then
             do_nudge=1   # neue, hoehere seq in DIESEM Thread → sofort stupsen
         elif [ $(( now - sts )) -ge "$NUDGE_REMIND_SECONDS" ]; then
-            do_nudge=1   # Remind: dieser Thread noch nicht geackt
+            do_nudge=1   # remind: this thread has not been acked yet
         fi
     done <<EOF
 $seqs
 EOF
     [ "$do_nudge" -eq 1 ] || return 0
 
-    # Nur an einer echten Turn-Grenze stupsen (gleiches Gate wie der paste-Modus).
+        # Only nudge at a real turn boundary (same gate as paste mode).
     if ! msg_gate_open; then
         log "deliver_messages_nudge: Gate zu (claude arbeitet / Prompt nicht clean) — Nudge aufgeschoben (bis seq=$global_max)."
         return 0
@@ -1567,16 +1566,16 @@ EOF
 
     local nf
     nf="${NUDGE_TMP_FILE:-/tmp/mc-nudge.txt}"
-    # Eindeutiges Token (global_max + epoch) — siehe Kommentar bei NUDGE_STATE_FILE.
+        # Unique token (global_max + epoch) — see the comment at NUDGE_STATE_FILE.
     printf '📬 Neue Nachrichten (bis seq %s, %s) — lies sie jetzt mit: mc inbox\n' \
         "$global_max" "$now" > "$nf"
     if paste_and_submit "$nf"; then
-        # Gepasteter Nudge = Turn-Start: Recycler-Uhr nullen (Fix 2026-08-23).
-        # Genau hier starb der Gruppenlauf 22.08.: Nudge kam nach >15 Min Idle,
-        # der Marker blieb alt, recycler.sh killte den Turn 18s spaeter.
+                # Pasted nudge = turn start: zero the recycler clock (fix 2026-08-23).
+                # Exactly here the group run of 22.08. died: the nudge came after >15 min idle,
+                # the marker stayed old, recycler.sh killed the turn 18s later.
         touch_recycler_marker
-        # Ein Nudge deckt ALLE pending Threads ab (der Agent liest via `mc inbox`
-        # alles) — darum den High-Water fuer jeden aktuell pending Thread setzen.
+                # One nudge covers ALL pending threads (the agent reads everything via `mc inbox`)
+                # — so set the high-water for every currently pending thread.
         : > "$NUDGE_STATE_FILE"
         while read -r tid mseq; do
             [ -n "$tid" ] || continue
@@ -1590,9 +1589,9 @@ EOF
     fi
 }
 
-# deliver_messages RESPONSE_JSON — Einstieg aus dem Poll-Loop (comm_v2-Pfad).
-# paste-Modus (Default): persistiert neue Messages und flusht die Queue nur an
-# der Turn-Grenze. nudge-Modus: nur Weckruf, Inhalt via `mc inbox`.
+# deliver_messages RESPONSE_JSON — entry point from the poll loop (comm_v2 path).
+# paste mode (default): persists new messages and flushes the queue only at
+# the turn boundary. nudge mode: only a wake-up call, content via `mc inbox`.
 deliver_messages() {
     local response_json="$1"
     if [ "$MSG_DELIVERY_MODE" = "nudge" ]; then
@@ -1600,7 +1599,7 @@ deliver_messages() {
         return 0
     fi
     queue_or_deliver "$response_json"
-    # Nichts zu tun wenn die Queue leer ist.
+        # Nothing to do when the queue is empty.
     local pending
     pending=$(msg_queue_files | grep -c . || true)
     if [ "$pending" -eq 0 ]; then
@@ -1609,14 +1608,14 @@ deliver_messages() {
     if msg_gate_open; then
         flush_msg_queue || true
     else
-        log "deliver_messages: Gate zu (claude arbeitet / Prompt nicht clean) — $pending Message(s) bleiben gequeued, kein Ack."
+        log "deliver_messages: Gate zu (claude arbeitet / Prompt nicht clean) — $pending Message(s) bleiben gequeued, kein Ack."  # lang-de-ok
     fi
 }
 
-# response_has_new_messages RESPONSE_JSON — 0 wenn der Key `new_messages`
-# in der Poll-Response vorhanden ist (nur comm_v2-Pilot-Agenten). Auch bei
-# leerer Liste true: erlaubt Flush einer frueher gequeueten, noch nicht
-# gepasteten Message sobald der Agent idle wird.
+# response_has_new_messages RESPONSE_JSON — 0 if the key `new_messages`
+# is present in the poll response (comm_v2 pilot agents only). True even for an
+# empty list: allows flushing an earlier queued, not yet
+# pasted message as soon as the agent goes idle.
 response_has_new_messages() {
     echo "$1" | python3 -c "
 import json, sys
@@ -1627,48 +1626,48 @@ except Exception:
 " 2>/dev/null
 }
 
-# run_poll_loop — der eigentliche Laufzeit-Teil (Trap, Startup-Log, Poll-Loop).
-# In eine Funktion gekapselt, damit poll.sh fuer Unit-Tests gesourcet werden
-# kann (POLL_SH_SOURCE_ONLY=1) ohne den Loop zu starten — der Aufruf unten ist
-# gegated. Alle bisherigen globalen Variablen bleiben global (unqualifizierte
-# Zuweisungen in einer bash-Funktion schreiben in den globalen Scope).
+# run_poll_loop — the actual runtime part (trap, startup log, poll loop).
+# Encapsulated in a function so poll.sh can be sourced for unit tests
+# (POLL_SH_SOURCE_ONLY=1) without starting the loop — the call below is
+# gated. All previous global variables stay global (unqualified
+# assignments in a bash function write into the global scope).
 run_poll_loop() {
 
-# Stale lock von vorherigem poll.sh-Run entfernen (z.B. nach SIGKILL wo trap nicht lief).
+# Remove a stale lock from a previous poll.sh run (e.g. after SIGKILL where the trap did not run).
 rm -f "$TASK_LOCK_FILE" 2>/dev/null || true
-# W2.1: Turn-Signal beim poll.sh-Startup leeren. Ein `stop` aus einem frueheren
-# Container-Leben hat KEINE Staleness-Grenze und wuerde sonst nach docker
-# restart/respawn als frisches idle gelesen. Die Entrypoints truncaten die
-# Datei zusaetzlich beim Boot (Belt-and-Suspenders).
+# W2.1: clear the turn signal at poll.sh startup. A `stop` from an earlier
+# container life has NO staleness limit and would otherwise be read as a fresh idle after a docker
+# restart/respawn. The entrypoints additionally truncate the
+# file at boot (belt and suspenders).
 reset_turn_signal
-# Lockfile bei sauberem Exit raeumen. SIGKILL kann trap nicht abfangen —
-# recycler.sh prueft deshalb zusaetzlich ob poll.sh noch laeuft (pgrep).
+# Clean up the lockfile on a clean exit. SIGKILL cannot be caught by a trap —
+# so recycler.sh additionally checks whether poll.sh is still running (pgrep).
 #
-# TERM/INT bekommen ein eigenes trap MIT exit: seit die Entrypoints TERM an die
-# tmux-Fenster weiterleiten (sigforward.sh), sieht poll.sh das Signal wirklich —
-# ohne `exit` liefe der Handler weiter und poll.sh pochte als Zombie im toten
-# Container weiter. exit 143 = 128+SIGTERM; der EXIT-trap raeumt danach nochmal
-# (idempotent), ohne den Code zu veraendern.
+# TERM/INT get their own trap WITH exit: since the entrypoints forward TERM to the
+# tmux windows (sigforward.sh), poll.sh really sees the signal —
+# without `exit` the handler would carry on and poll.sh would keep pinging as a zombie in the dead
+# container. exit 143 = 128+SIGTERM; the EXIT trap then cleans up again
+# (idempotent), without changing the code.
 trap 'rm -f "$TASK_LOCK_FILE"' EXIT
 trap 'rm -f "$TASK_LOCK_FILE"; exit 143' TERM INT
 
 log "Gestartet. Polle $MC_API_URL alle ${POLL_INTERVAL}s..."
 
-# Startup-Recovery Flag: wird nach dem ersten Poll-Zyklus auf false gesetzt.
-# Wenn das Backend beim allerersten Poll bereits `state=working` meldet, hat
-# der Container/Host einen Restart erlebt waehrend ein Task lief — die tmux-
-# Session ist leer und claude hat den Prompt nicht mehr. Dann Recovery triggern.
+# Startup-recovery flag: set to false after the first poll cycle.
+# If the backend already reports `state=working` on the very first poll, the
+# container/host went through a restart while a task was running — the tmux
+# session is empty and claude no longer has the prompt. Then trigger recovery.
 FIRST_POLL=true
 
 while true; do
     NOW=$(date +%s)
 
-    # Heartbeat alle 30s. Bug 13 fix (2026-05-13): vorher wurde pauschal
-    # "idle" gesendet — auch wenn claude im Cook ist. Backend musste mit
-    # Bug 2 self-heal kompensieren (zu aggressiv, maskierte echte Inaktivitaet).
-    # Jetzt: detect_turn_state aus lib/turn-state.sh liefert working|crashed|
-    # idle|unknown. Wir mappen es auf "working" oder "idle" fuer den Heartbeat-
-    # Payload — Backend uebernimmt das 1:1 in agent.status (Bug 2 refined).
+        # Heartbeat every 30s. Bug 13 fix (2026-05-13): previously a blanket
+        # "idle" was sent — even when claude is cooking. The backend had to compensate with
+        # bug 2 self-heal (too aggressive, masked real inactivity).
+        # Now: detect_turn_state from lib/turn-state.sh returns working|crashed|
+        # idle|unknown. We map it to "working" or "idle" for the heartbeat
+        # payload — the backend takes that 1:1 into agent.status (bug 2 refined).
     if [ $((NOW - LAST_HEARTBEAT)) -ge $HEARTBEAT_INTERVAL ]; then
         HB_STATE="idle"
         if [ -n "$CURRENT_TASK_ID" ]; then
@@ -1679,24 +1678,24 @@ while true; do
         fi
         heartbeat "$HB_STATE"
         LAST_HEARTBEAT=$NOW
-        # Chat-Turn-Schutz im Heartbeat-Takt (30s — reicht bei 15-Min-Idle-
-        # Schwelle locker): laeuft ein Turn OHNE Board-Task, Recycler-Uhr
-        # nullen. Deckt Turns > RECYCLER_IDLE_MIN ab und auch Turns, die nicht
-        # poll.sh gestartet hat (Sessions-Chat-Eingabe direkt in den Container).
-        # Bei aktivem Task no-op (early return) — Task-Pfad bleibt unveraendert.
+                # Chat-turn protection at the heartbeat cadence (30s — easily enough with a 15-minute idle
+                # threshold): if a turn is running WITHOUT a board task, zero the recycler
+                # clock. Covers turns > RECYCLER_IDLE_MIN and also turns not
+                # started by poll.sh (sessions-chat input directly into the container).
+                # No-op (early return) with an active task — task path stays unchanged.
         protect_chat_turn_if_working
     fi
 
-    # Turn-State Check — wenn wir einen aktiven Task haben, pruefen ob claude
-    # noch arbeitet (vs. crashed / stagnated). Siehe lib/turn-state.sh.
+        # Turn-state check — if we have an active task, check whether claude
+        # is still working (vs. crashed / stagnated). See lib/turn-state.sh.
     if [ -n "$CURRENT_TASK_ID" ]; then
         CUR_STATE=$(detect_turn_state "$SESSION_NAME")
 
         if [ "$CUR_STATE" = "crashed" ]; then
-            # 3 CONSECUTIVE crashed-Detections als Minimum bevor Blocker fuert.
-            # Einzelne Matches passieren oft wenn der Agent aus einem transient
-            # Error self-correcting ist. Nur ein persistenter crashed-State
-            # (3x in Folge, ~15s) ist ein echter Turn-Crash.
+                        # 3 CONSECUTIVE crashed detections as a minimum before the blocker fires.
+                        # Single matches often happen when the agent is self-correcting from a transient
+                        # error. Only a persistent crashed state
+                        # (3x in a row, ~15s) is a real turn crash.
             CRASHED_COUNT=$((${CRASHED_COUNT:-0} + 1))
             if [ "$CRASHED_COUNT" -ge 3 ]; then
                 ERR=$(extract_turn_error "$SESSION_NAME")
@@ -1704,7 +1703,7 @@ while true; do
                 CRASHED_COUNT=0
             fi
         elif [ "$CUR_STATE" = "idle" ] && [ "$LAST_TURN_STATE" = "working" ]; then
-            # War am arbeiten, jetzt idle ohne Completion-Signal → Stagnation pruefen.
+                        # Was working, now idle without a completion signal → check for stagnation.
             CUR_HASH=$(turn_activity_hash "$SESSION_NAME")
             if [ "$CUR_HASH" = "$LAST_ACTIVITY_HASH" ]; then
                 STAGNATION_COUNT=$((STAGNATION_COUNT + 1))
@@ -1713,12 +1712,12 @@ while true; do
                 LAST_ACTIVITY_HASH="$CUR_HASH"
             fi
             if [ $STAGNATION_COUNT -ge $STAGNATION_THRESHOLD ]; then
-                # Bug 6 fix (2026-05-13): final re-check vor Blocker-Post.
-                # Lange LLM-Reasonings koennen das Pane fuer 3+ Min static
-                # halten ohne dass claude wirklich aufgehoert hat. Wir warten
-                # 2s und prueffen erneut detect_turn_state + activity_hash.
-                # Wenn jetzt working ODER Hash-Aenderung → false-positive,
-                # reset counter und kein Blocker.
+                                # Bug 6 fix (2026-05-13): final re-check before the blocker post.
+                                # Long LLM reasoning can keep the pane static for 3+ min
+                                # without claude actually having stopped. We wait
+                                # 2s and check detect_turn_state + activity_hash again.
+                                # If it is now working OR the hash changed → false positive,
+                                # reset counter and no blocker.
                 sleep 2
                 RECHECK_STATE=$(detect_turn_state "$SESSION_NAME")
                 RECHECK_HASH=$(turn_activity_hash "$SESSION_NAME")
@@ -1727,13 +1726,13 @@ while true; do
                     STAGNATION_COUNT=0
                     LAST_ACTIVITY_HASH="$RECHECK_HASH"
                 elif [ "$LAST_BLOCKED_TASK_ID" = "$CURRENT_TASK_ID" ]; then
-                    # Idempotency: schon einmal fuer diesen Task gemeldet,
-                    # nicht spammen bis Operator/Agent reagiert.
+                                        # Idempotency: already reported once for this task,
+                                        # do not spam until the operator/agent reacts.
                     :
                 else
                     report_blocker "$CURRENT_TASK_ID" \
-                        "Agent idle nach working, ${STAGNATION_THRESHOLD} Zyklen ohne Screen-Aenderung" \
-                        "turn wurde beendet ohne status-completion (PATCH review/blocked/failed fehlt)"
+                        "Agent idle after working, ${STAGNATION_THRESHOLD} cycles without a screen change" \
+                        "turn ended without status completion (PATCH review/blocked/failed missing)"
                     LAST_BLOCKED_TASK_ID="$CURRENT_TASK_ID"
                 fi
             fi
@@ -1743,12 +1742,12 @@ while true; do
             CRASHED_COUNT=0
             LAST_ACTIVITY_HASH=$(turn_activity_hash "$SESSION_NAME")
         else
-            # idle/unknown → reset Crash-Counter.
+                        # idle/unknown → reset crash counter.
             CRASHED_COUNT=0
         fi
     fi
 
-    # Unified poll: ein Request, vier moegliche States
+        # Unified poll: one request, four possible states
     RESPONSE=$(poll)
     STATE=$(echo "$RESPONSE" | python3 -c "
 import json, sys
@@ -1758,16 +1757,16 @@ except Exception:
     print('error')
 " 2>/dev/null || echo "error")
 
-    # Startup-Recovery: Backend meldet aktiven Task, wir haben keinen lokalen
-    # Kontext (Container-Restart oder poll.sh-Crash). Aktiv-Polling via
-    # detect_turn_state() bis Claude einen stabilen State zeigt — max 30s,
-    # alle 2s pruefen. Backend rate-limited zusaetzlich auf 1x/60s pro Task.
+        # Startup recovery: the backend reports an active task, we have no local
+        # context (container restart or poll.sh crash). Active polling via
+        # detect_turn_state() until Claude shows a stable state — max 30s,
+        # check every 2s. The backend additionally rate-limits to 1x/60s per task.
     #
-    # Bug 2026-04-28: Vorheriger PANE_SIGNALS-Check nutzte grep -E '●|...' —
-    # das '●' allein war ein False-Positive: Claude Code TUI zeigt '●' waehrend
-    # der System-Prompt-Initialisierung (--append-system-prompt, 29KB SOUL.md).
-    # detect_turn_state() matcht korrekt nur '● Bash\(', '● Read\(' etc.
-    # (Space + konkreter Tool-Name) und ist die kanonische Erkennungsmethode.
+        # Bug 2026-04-28: the previous PANE_SIGNALS check used grep -E '●|...' —
+        # the '●' alone was a false positive: the Claude Code TUI shows '●' during
+        # system-prompt initialisation (--append-system-prompt, 29KB SOUL.md).
+        # detect_turn_state() correctly matches only '● Bash\(', '● Read\(' etc.
+        # (space + concrete tool name) and is the canonical detection method.
     if $FIRST_POLL && [ "$STATE" = "working" ] && [ -z "$CURRENT_TASK_ID" ]; then
         STARTUP_RESOLVED=false
         STARTUP_WAIT=0
@@ -1823,18 +1822,18 @@ print(json.load(sys.stdin).get('task_id', '?'))" 2>/dev/null || echo "?")
             stop_task_session "$STOP_TASK_ID"
             ;;
         working)
-            # Marker refreshen damit der Recycler weiss dass der Agent aktiv ist.
-            # Ohne diesen Touch wuerde ein Task der laenger als RECYCLER_IDLE_MIN
-            # (Default 15 Min) dauert durch den Recycler gekillt — Bug 2026-05-03.
+                        # Refresh the marker so the recycler knows the agent is active.
+                        # Without this touch a task lasting longer than RECYCLER_IDLE_MIN
+                        # (default 15 min) would be killed by the recycler — bug 2026-05-03.
             touch_recycler_marker
             ;;
         idle)
-            # Task-State unveraendert — nur Kommentare zustellen (unten).
-            # Wenn CURRENT_TASK_ID gesetzt aber Backend meldet idle → Task wurde
-            # abgeschlossen oder extern geloescht. Monitoring-State clearen damit
-            # der Recycler nicht dauerhaft blockiert wird (Lock freigeben).
+                        # Task state unchanged — only deliver comments (below).
+                        # If CURRENT_TASK_ID is set but the backend reports idle → the task was
+                        # completed or deleted externally. Clear the monitoring state so
+                        # the recycler is not blocked permanently (release the lock).
             if [ -n "$CURRENT_TASK_ID" ]; then
-                log "Task $CURRENT_TASK_ID nicht mehr aktiv (state=idle) — resetting"
+                log "Task $CURRENT_TASK_ID is no longer active (state=idle) — resetting"
                 CURRENT_TASK_ID=""
                 CURRENT_BOARD_ID=""
                 LAST_TURN_STATE=""
@@ -1844,19 +1843,19 @@ print(json.load(sys.stdin).get('task_id', '?'))" 2>/dev/null || echo "?")
             fi
             ;;
         error|*)
-            # Backend nicht erreichbar oder unerwartete Antwort — nicht spammen.
+                        # Backend unreachable or unexpected response — do not spam.
             :
             ;;
     esac
 
-    # Kommentare/System-Events zustellen — auch bei new_task (Re-Dispatch
-    # nach review_rejection schickt den Task-Prompt UND haengt den Review-
-    # Kommentar des Operators an). Nur error/cancelled/stopped ueberspringen.
+        # Deliver comments/system events — also on new_task (a re-dispatch
+        # after review_rejection sends the task prompt AND appends the operator's
+        # review comment). Skip only error/cancelled/stopped.
     if [ "$STATE" != "error" ] && [ "$STATE" != "cancelled" ] && [ "$STATE" != "stopped" ]; then
         deliver_comments "$RESPONSE"
-        # comm_v2-Pilot: liefert `new_messages` via Turn-Grenzen-Gate. Nur wenn
-        # das Backend den Key sendet (Nicht-Pilot-Agenten unveraendert). Auch bei
-        # leerer Liste rufen — flusht eine frueher gequeuete Message sobald idle.
+                # comm_v2 pilot: delivers `new_messages` via the turn-boundary gate. Only if
+                # the backend sends the key (non-pilot agents unchanged). Also call
+                # with an empty list — flushes an earlier queued message as soon as idle.
         if response_has_new_messages "$RESPONSE"; then
             deliver_messages "$RESPONSE"
         fi
@@ -1866,7 +1865,7 @@ print(json.load(sys.stdin).get('task_id', '?'))" 2>/dev/null || echo "?")
 done
 }
 
-# Nur beim echten Ausfuehren den Loop starten; beim Sourcen (Tests) nicht.
+# Only start the loop on a real run; not when sourced (tests).
 if [ "$POLL_SH_SOURCE_ONLY" != "1" ]; then
     run_poll_loop
 fi

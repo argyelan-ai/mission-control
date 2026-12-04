@@ -1,21 +1,21 @@
-"""Visual Verifier Service — Playwright-basierte Screenshots + Performance-Metriken.
+"""Visual Verifier Service — Playwright-based screenshots + performance metrics.
 
-Zentraler Service den Agents + Backend nutzen koennen. Schreibt Outputs in
-/shared-deliverables/<task_id>/ damit das Backend sie als TaskDeliverable
-registrieren kann und der Agent sie als Telegram-Anhang senden.
+Central service that agents + backend can use. Writes outputs to
+/shared-deliverables/<task_id>/ so the backend can register them as a TaskDeliverable
+and the agent can send them as a Telegram attachment.
 
 Endpoints:
   POST /snapshot       — Screenshot (desktop/mobile, optional full_page + scroll)
   POST /scroll-capture — 3 Screenshots: top/middle/bottom
   POST /metrics        — Performance-Metriken (TTFB, LCP, FCP, total bytes)
-  POST /verify         — alles auf einmal (Convenience fuer Agents)
+  POST /verify         — everything at once (convenience for agents)
   GET  /health         — Liveness
 
-Interaktions-Mode (2026-04-23):
-  auth_token         — JWT wird als localStorage["mc_auth_token"] gesetzt vor navigate
+Interaction mode (2026-04-23):
+  auth_token         — JWT is set as localStorage["mc_auth_token"] before navigate
   login              — Form-Login: fill username/password → click submit → wait for URL
-  interactions       — Liste: click / fill / wait_for / scroll / evaluate vor Screenshot
-  wait_for_selector  — Finale Wartezeit vor Screenshot (Modal, Toast, etc.)
+  interactions       — list: click / fill / wait_for / scroll / evaluate before the screenshot
+  wait_for_selector  — final wait before the screenshot (modal, toast, etc.)
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ logger = logging.getLogger("mc.playwright_service")
 
 app = FastAPI(title="mc-playwright visual verifier", version="1.1.0")
 
-# Shared Volume — Backend + dieser Service schreiben/lesen beide hier.
+# Shared volume — backend + this service both read/write here.
 SHARED_DELIVERABLES = Path(os.environ.get("SHARED_DELIVERABLES", "/shared-deliverables"))
 
 
@@ -97,7 +97,7 @@ async def _launch_chromium(p) -> Browser:
 
 
 def _safe_filename(name: str) -> str:
-    """URL- und pfad-sichere Filenames fuer Screenshots."""
+    """URL- and path-safe filenames for screenshots."""
     return re.sub(r"[^a-zA-Z0-9_-]", "-", name)[:60]
 
 
@@ -113,26 +113,26 @@ def _task_dir(task_id: str) -> Path:
 
 
 class InteractionSpec(BaseModel):
-    """Einzelne Browser-Interaktion vor dem Screenshot.
+    """A single browser interaction before the screenshot.
 
-    Reihenfolge der Felder entscheidend: click benoetigt nur `selector`,
-    fill benoetigt `selector` + `value`, wait_for benoetigt `selector`, evaluate
-    benoetigt `script` (vorsichtig nutzen).
+    Field order matters: click needs only `selector`,
+    fill needs `selector` + `value`, wait_for needs `selector`, evaluate
+    needs `script` (use with care).
     """
     action: Literal["click", "fill", "wait_for", "scroll_to", "evaluate", "press"]
     selector: str | None = None
     value: str | None = None
-    script: str | None = None  # fuer action=evaluate
-    wait_after_ms: int = 300   # kurz atmen lassen nach jeder Aktion
+    script: str | None = None  # for action=evaluate
+    wait_after_ms: int = 300   # let it settle briefly after each action
 
 
 class SnapshotRequest(BaseModel):
     url: str
-    task_id: str = Field(description="Ziel-Task fuer /deliverables/<task_id>/")
+    task_id: str = Field(description="Target task for /deliverables/<task_id>/")
     viewport: str = "desktop"
     full_page: bool = True
     wait_until: str = "networkidle"
-    wait_ms: int = 500  # zusaetzlich nach wait_until
+    wait_ms: int = 500  # additionally after wait_until
     name_suffix: str = "snapshot"
 
     # --- Interaktions-Mode -----------------------------------------------------
@@ -154,7 +154,7 @@ class VerifyRequest(BaseModel):
     login: LoginSpec | None = None
     interactions: list[InteractionSpec] = Field(default_factory=list)
     wait_for_selector: str | None = None
-    full_page: bool = True  # fuer Modal-only (False): nur Viewport schiessen
+    full_page: bool = True  # for modal-only (False): capture just the viewport
 
 
 class SnapshotResponse(BaseModel):
@@ -184,11 +184,11 @@ async def _new_context_with_auth(
     target_url: str,
     auth_token: str | None,
 ) -> BrowserContext:
-    """Erstellt BrowserContext mit optional vorgesetztem localStorage-Token.
+    """Creates a BrowserContext with an optionally pre-set localStorage token.
 
-    Nutzt storage_state (origin-scoped, race-frei) — das Token ist BEVOR
-    irgendeine Page geladen wird im richtigen Origin. Fallback: wenn
-    target_url keinen validen origin hat, wird ohne storage_state erstellt.
+    Uses storage_state (origin-scoped, race-free) — the token is in the right
+    origin BEFORE any page is loaded. Fallback: if target_url has no valid
+    origin, the context is created without storage_state.
     """
     state = build_storage_state(target_url, auth_token)
     if state is not None:
@@ -201,35 +201,35 @@ async def _new_context_with_auth(
 
 
 async def _do_form_login(page: Page, spec: LoginSpec) -> dict:
-    """Macht Form-Login + wartet bis fertig.
+    """Performs a form login + waits until done.
 
-    Returns dict mit:
-      succeeded (bool): heuristisch — Login gilt als gescheitert wenn nach
-                        Submit/Wait die Page weiterhin auf der Login-URL bleibt
-                        und kein expliziter wait_for_url/selector den Erfolg
-                        bewiesen hat.
-      final_url (str):  page.url nach Submit + Wait
-      reason (str|None): nur gesetzt bei succeeded=False — fuer bessere Fehler-Meldungen
-                        Backend-Layer.
+    Returns a dict with:
+      succeeded (bool): heuristic — login counts as failed if, after
+                        submit/wait, the page is still on the login URL
+                        and no explicit wait_for_url/selector has proven
+                        success.
+      final_url (str):  page.url after submit + wait
+      reason (str|None): set only when succeeded=False — for better error messages in the
+                        backend layer.
 
-    Raises HTTPException(502) nur bei harten Fehlern (Page nicht erreichbar,
-    Form-Selectors nicht gefunden, Wait-Timeout). Soft-Failures (Login-Form
-    bleibt nach Submit sichtbar weil Backend abgelehnt hat) werden als
-    succeeded=False zurueckgegeben — der Backend-Layer entscheidet ob das ein
-    422-Fehler ist oder nicht.
+    Raises HTTPException(502) only on hard errors (page unreachable,
+    form selectors not found, wait timeout). Soft failures (login form
+    still visible after submit because the backend rejected it) are
+    returned as succeeded=False — the backend layer decides whether that is a
+    422 error or not.
     """
     logger.info("form-login: %s", spec.url)
     try:
         await page.goto(spec.url, wait_until="domcontentloaded", timeout=30000)
     except Exception as e:
-        raise HTTPException(502, f"Login-Page nicht erreichbar: {e}")
+        raise HTTPException(502, f"Login page unreachable: {e}")
 
     try:
         await page.fill(spec.username_selector, spec.username, timeout=10000)
         await page.fill(spec.password_selector, spec.password, timeout=10000)
         await page.click(spec.submit_selector, timeout=10000)
     except Exception as e:
-        raise HTTPException(502, f"Login-Form-Aktion fehlgeschlagen: {e}")
+        raise HTTPException(502, f"Login form action failed: {e}")
 
     explicit_wait = bool(spec.wait_for_url or spec.wait_for_selector)
     initial_url = page.url
@@ -239,12 +239,12 @@ async def _do_form_login(page: Page, spec: LoginSpec) -> dict:
         elif spec.wait_for_selector:
             await page.wait_for_selector(spec.wait_for_selector, timeout=15000)
         else:
-            # Default: warte bis URL sich aendert (= Login-Erfolg) ODER Timeout.
-            # WICHTIG: networkidle alleine reicht nicht — bei SPA-Frontends
-            # (Next.js etc.) ist das Network oft schon idle BEVOR der client-side
-            # router.push() die URL aendert. Dann meldet networkidle "fertig"
-            # waehrend die Page noch auf /login ist, der spaetere Path-Check
-            # in Bug-B-Heuristik fasst das faelschlicherweise als "failed" auf.
+            # Default: wait until the URL changes (= login success) OR timeout.
+            # IMPORTANT: networkidle alone is not enough — with SPA frontends
+            # (Next.js etc.) the network is often already idle BEFORE the client-side
+            # router.push() changes the URL. Then networkidle reports "done"
+            # while the page is still on /login, and the later path check
+            # in the bug-B heuristic wrongly treats that as "failed".
             try:
                 await page.wait_for_function(
                     "(initial) => window.location.href !== initial",
@@ -252,19 +252,19 @@ async def _do_form_login(page: Page, spec: LoginSpec) -> dict:
                     timeout=10000,
                 )
             except Exception:
-                # URL hat sich nicht geaendert — ggf. echter Login-Fehler.
-                # Fallback: kurz networkidle abwarten als best-effort.
+                # URL did not change — possibly a real login failure.
+                # Fallback: briefly wait for networkidle as best-effort.
                 await page.wait_for_load_state("networkidle", timeout=5000)
     except Exception as e:
-        raise HTTPException(502, f"Login-Wait fehlgeschlagen: {e}")
+        raise HTTPException(502, f"Login wait failed: {e}")
 
     final_url = page.url
-    # Heuristik: wenn KEIN explicit wait gesetzt war (Default-Pfad) UND die
-    # Page nach Wait auf demselben Pfad wie spec.url ist, ist der Login
-    # vermutlich gescheitert (Backend lehnte ab → Auth-Guard blieb auf /login,
-    # Form bleibt sichtbar). Dies ist genau der 2026-04-23 Bug B Fall:
-    # mc-playwright meldete "fertig" obwohl Backend 401 wirft → Screenshot
-    # zeigt Login-Maske statt eingeloggter Page.
+    # Heuristic: if NO explicit wait was set (default path) AND the
+    # page after the wait is on the same path as spec.url, the login
+    # most likely failed (backend rejected it → auth guard stayed on /login,
+    # form stays visible). This is exactly the 2026-04-23 bug B case:
+    # mc-playwright reported "done" although the backend returns 401 → screenshot
+    # shows the login form instead of the logged-in page.
     succeeded = True
     reason = None
     if not explicit_wait:
@@ -274,12 +274,12 @@ async def _do_form_login(page: Page, spec: LoginSpec) -> dict:
             if initial_path == final_path:
                 succeeded = False
                 reason = (
-                    f"Page blieb nach Submit auf der Login-URL ({final_path}) — "
-                    "vermutlich hat das Backend Username/Password abgelehnt, "
-                    "der Auth-Guard hat redirected oder die Form ist sichtbar geblieben. "
-                    "Setze einen `wait_for_url` (z.B. die Ziel-Page-URL) oder `wait_for_selector` "
-                    "(z.B. ein Element das nur nach Login existiert) im LoginSpec wenn dein Login "
-                    "tatsaechlich erfolgreich ist und der Default-Pfad-Check zu pessimistisch ist."
+                    f"Page stayed on the login URL after submit ({final_path}) — "
+                    "the backend probably rejected the username/password, "
+                    "the auth guard redirected, or the form stayed visible. "
+                    "Set a `wait_for_url` (e.g. the target page URL) or `wait_for_selector` "
+                    "(e.g. an element that only exists after login) in the LoginSpec if your login "
+                    "actually succeeded and the default path check is too pessimistic."
                 )
         except Exception as e:
             logger.warning("login success-check (path-compare) failed: %s — assuming success", e)
@@ -293,12 +293,12 @@ async def _do_form_login(page: Page, spec: LoginSpec) -> dict:
 
 
 async def _apply_interaction(page: Page, step: InteractionSpec) -> None:
-    """Fuehrt eine einzelne Interaktion aus."""
+    """Performs a single interaction."""
     logger.info("interaction: %s selector=%s", step.action, step.selector)
     try:
         if step.action == "click":
             if not step.selector:
-                raise ValueError("click: selector fehlt")
+                raise ValueError("click: selector missing")
             await page.click(step.selector, timeout=10000)
         elif step.action == "fill":
             if not step.selector or step.value is None:
@@ -310,24 +310,24 @@ async def _apply_interaction(page: Page, step: InteractionSpec) -> None:
             await page.press(step.selector, step.value, timeout=10000)
         elif step.action == "wait_for":
             if not step.selector:
-                raise ValueError("wait_for: selector fehlt")
+                raise ValueError("wait_for: selector missing")
             await page.wait_for_selector(step.selector, timeout=15000)
         elif step.action == "scroll_to":
             if not step.selector:
-                raise ValueError("scroll_to: selector fehlt")
+                raise ValueError("scroll_to: selector missing")
             el = await page.query_selector(step.selector)
             if el:
                 await el.scroll_into_view_if_needed(timeout=5000)
         elif step.action == "evaluate":
             if not step.script:
-                raise ValueError("evaluate: script fehlt")
+                raise ValueError("evaluate: script missing")
             await page.evaluate(step.script)
         else:
             raise ValueError(f"unbekannte action: {step.action}")
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(502, f"interaction {step.action} ({step.selector}) fehlgeschlagen: {e}")
+        raise HTTPException(502, f"interaction {step.action} ({step.selector}) failed: {e}")
 
     if step.wait_after_ms > 0:
         await page.wait_for_timeout(step.wait_after_ms)
@@ -343,21 +343,21 @@ async def _prepare_page(
     wait_until: str = "networkidle",
     wait_ms: int = 500,
 ) -> dict | None:
-    """Gemeinsamer Prepare-Flow: Login → Navigate → Interaktionen → Finale Wartezeit.
+    """Shared prepare flow: login → navigate → interactions → final wait.
 
-    Returns das LoginResult-Dict (oder None wenn kein Login). Caller entscheidet
-    ob `succeeded=False` ein Hard-Fail oder nur ein Warn-Signal ist.
+    Returns the LoginResult dict (or None if no login). The caller decides
+    whether `succeeded=False` is a hard fail or just a warning signal.
 
-    Hinweis: `auth_token` wird NICHT hier gesetzt — er muss schon beim Context-
-    Create via `storage_state` uebergeben werden (siehe _new_context_with_auth).
-    Das ist race-frei gegenueber `add_init_script` wo der Client-side Auth-Guard
-    von Next.js beim Hydrate redirecten kann bevor das Script localStorage setzt.
+    Note: `auth_token` is NOT set here — it must already be passed at context
+    creation via `storage_state` (see _new_context_with_auth).
+    This is race-free, unlike `add_init_script`, where the client-side auth guard
+    of Next.js can redirect on hydrate before the script sets localStorage.
     """
     login_result: dict | None = None
     if login is not None:
         login_result = await _do_form_login(page, login)
 
-    # Jetzt zur eigentlichen Ziel-URL
+    # Now to the actual target URL
     try:
         await page.goto(target_url, wait_until=wait_until, timeout=30000)
     except Exception as e:
@@ -397,38 +397,38 @@ async def health():
 # PDF-Generation Endpoint (2026-04-23)
 # ──────────────────────────────────────────────────────────────────────────────
 #
-# Zentrale Primitive fuer Markdown/HTML → PDF. Agents (besonders FreeCode +
-# Sparky) brauchen kein eigenes puppeteer/chromium Setup mehr — der bestehende
-# Playwright-Sidecar hat Chromium ARM-nativ und rendert mit `page.pdf()`.
+# Central primitive for Markdown/HTML → PDF. Agents (especially FreeCode +
+# Sparky) no longer need their own puppeteer/chromium setup — the existing
+# Playwright sidecar has ARM-native Chromium and renders with `page.pdf()`.
 #
-# Background: Ohne diesen Endpoint versuchten Agents lokales puppeteer zu
-# installieren, was zu Rosetta x86-vs-ARM Konflikten fuehrte ("rosetta error:
-# failed to open elf") + bis zu 2h stuck-Zeit pro Task. Ironisch: der
-# Playwright-Sidecar lief die ganze Zeit ARM-korrekt daneben.
+# Background: without this endpoint agents tried to install a local puppeteer,
+# which led to Rosetta x86-vs-ARM conflicts ("rosetta error:
+# failed to open elf") + up to 2h of stuck time per task. Ironic: the
+# Playwright sidecar was running ARM-correct right next to it the whole time.
 
 
 class PdfRequest(BaseModel):
     """Markdown/HTML → PDF via page.pdf()."""
     task_id: str
     title: str
-    # Entweder markdown ODER html mitschicken (nicht beide).
+    # Send either markdown OR html (not both).
     markdown: str | None = None
     html: str | None = None
-    # Optional CSS zusaetzlich zum default-Stylesheet
+    # Optional CSS in addition to the default stylesheet
     custom_css: str | None = None
-    # Filename-Prefix; final: <prefix>.pdf im /shared-deliverables/<task_id>/
+    # Filename prefix; final: <prefix>.pdf in /shared-deliverables/<task_id>/
     filename_prefix: str = "report"
     # A4/Letter/Legal, default A4
     format: Literal["A4", "Letter", "Legal"] = "A4"
-    # Margins in CSS-Einheiten (z.B. "2cm", "1in")
+    # Margins in CSS units (e.g. "2cm", "1in")
     margin_top: str = "2cm"
     margin_right: str = "2cm"
     margin_bottom: str = "2cm"
     margin_left: str = "2cm"
-    # Header/Footer (HTML-Strings, optional). Siehe Playwright page.pdf() docs.
+    # Header/footer (HTML strings, optional). See Playwright page.pdf() docs.
     header_html: str | None = None
     footer_html: str | None = None
-    # Print-Backgrounds (sonst keine Farben im PDF)
+    # Print backgrounds (otherwise no colors in the PDF)
     print_background: bool = True
 
 
@@ -440,9 +440,9 @@ class PdfResponse(BaseModel):
     pages: int | None = None  # best-effort via byte heuristic
 
 
-# Default-Stylesheet fuer Markdown→PDF. Bewusst zurueckhaltend: gut lesbar
-# fuer Research-Reports, kein AI-slop purple-gradient. Geist Mono fuer Code
-# passt zu MCs Design-DNA.
+# Default stylesheet for Markdown→PDF. Deliberately restrained: easy to read
+# for research reports, no AI-slop purple gradient. Geist Mono for code
+# fits MC's design DNA.
 _DEFAULT_PDF_CSS = """
 @page { size: A4; margin: 2cm; }
 body {
@@ -479,7 +479,7 @@ img { max-width: 100%; height: auto; }
 
 
 def _markdown_to_html(md_text: str, custom_css: str | None, title: str) -> str:
-    """Rendert Markdown zu vollstaendigem HTML mit Styling."""
+    """Renders Markdown to complete HTML with styling."""
     import markdown as _md
 
     body_html = _md.markdown(
@@ -512,15 +512,15 @@ def _markdown_to_html(md_text: str, custom_css: str | None, title: str) -> str:
 
 @app.post("/pdf", response_model=PdfResponse)
 async def generate_pdf(req: PdfRequest):
-    """Markdown oder HTML → PDF via Playwright page.pdf().
+    """Markdown or HTML → PDF via Playwright page.pdf().
 
-    Entweder `markdown` ODER `html` mitschicken. Bei `markdown` rendert der
-    Service es mit Default-Stylesheet (MC-Design-DNA) + optional custom_css.
-    Bei `html` wird der String unveraendert genommen (Caller verantwortlich
-    fuer kompletten HTML-Wrapper + CSS).
+    Send either `markdown` OR `html`. With `markdown` the
+    service renders it with the default stylesheet (MC design DNA) + optional custom_css.
+    With `html` the string is taken unchanged (caller is responsible
+    for the complete HTML wrapper + CSS).
     """
     if not req.markdown and not req.html:
-        raise HTTPException(422, "Entweder 'markdown' ODER 'html' mitgeben.")
+        raise HTTPException(422, "Provide either 'markdown' OR 'html'.")
     if req.markdown and req.html:
         raise HTTPException(422, "'markdown' und 'html' schliessen sich aus.")
 
@@ -556,9 +556,9 @@ async def generate_pdf(req: PdfRequest):
         try:
             context = await browser.new_context()
             page = await context.new_page()
-            # setContent + wait_until=networkidle fuer externe Assets
-            # (Bilder, Webfonts). Default commit+load reicht fuer inline-HTML
-            # ohne externe Dependencies — schnellst.
+            # setContent + wait_until=networkidle for external assets
+            # (images, web fonts). Default commit+load is enough for inline HTML
+            # without external dependencies — fastest.
             wait_strategy = "networkidle" if ("<img" in final_html or "fonts.googleapis" in final_html) else "load"
             await page.set_content(final_html, wait_until=wait_strategy)  # type: ignore[arg-type]
             pdf_bytes = await page.pdf(**pdf_kwargs)
@@ -567,8 +567,8 @@ async def generate_pdf(req: PdfRequest):
             await browser.close()
 
     size = out_path.stat().st_size
-    # Best-effort page count: Chromium PDF hat typisch ~1500-3000 bytes/page
-    # fuer Text-Content mit Default-Styling. Heuristik — fuer UI-Anzeige.
+    # Best-effort page count: Chromium PDF typically has ~1500-3000 bytes/page
+    # for text content with default styling. Heuristic — for UI display.
     estimated_pages = max(1, size // 2500)
 
     logger.info(
@@ -587,9 +587,9 @@ async def generate_pdf(req: PdfRequest):
 
 @app.post("/snapshot", response_model=SnapshotResponse)
 async def snapshot(req: SnapshotRequest):
-    """Ein Screenshot, viewport-konfiguriert, full_page option."""
+    """One screenshot, viewport-configured, full_page option."""
     if req.viewport not in VIEWPORTS:
-        raise HTTPException(422, f"viewport muss einer von {list(VIEWPORTS)} sein")
+        raise HTTPException(422, f"viewport must be one of {list(VIEWPORTS)}")
 
     out = _task_dir(req.task_id) / f"{_safe_filename(req.name_suffix)}-{req.viewport}.png"
     vp = VIEWPORTS[req.viewport]
@@ -622,7 +622,7 @@ async def snapshot(req: SnapshotRequest):
 async def metrics(req: SnapshotRequest):
     """Performance-Metriken via Browser-API (Navigation Timing + LCP/FCP).
 
-    Metrics werden OHNE Interactions/Login gemessen — reine Page-Load-Zahlen.
+    Metrics are measured WITHOUT interactions/login — pure page-load numbers.
     """
     t0 = time.monotonic()
     async with async_playwright() as p:
@@ -648,7 +648,7 @@ async def metrics(req: SnapshotRequest):
                 await page.goto(req.url, wait_until="load", timeout=30000)
             except Exception as e:
                 raise HTTPException(502, f"Page navigation failed: {e}")
-            # FCP/LCP ueber JS abfragen (Web Performance API)
+            # Query FCP/LCP via JS (Web Performance API)
             perf = await page.evaluate(
                 """() => {
                     const navi = performance.getEntriesByType('navigation')[0];
@@ -679,22 +679,22 @@ async def metrics(req: SnapshotRequest):
 
 @app.post("/verify")
 async def verify(req: VerifyRequest):
-    """Convenience: Screenshots fuer alle requested Viewports + optional Scroll + Metrics.
+    """Convenience: screenshots for all requested viewports + optional scroll + metrics.
 
-    Unterstuetzt Auth (Token oder Form-Login) + pre-Screenshot Interaktionen.
-    Login/Token/Interaktionen werden PRO Viewport wiederholt (jeder Viewport =
-    frischer Context), das ist simpel und vermeidet Session-Leaks zwischen
-    Viewport-Sizes.
+    Supports auth (token or form login) + pre-screenshot interactions.
+    Login/token/interactions are repeated PER viewport (each viewport =
+    fresh context); this is simple and avoids session leaks between
+    viewport sizes.
     """
     if not req.viewports:
-        raise HTTPException(422, "viewports darf nicht leer sein")
+        raise HTTPException(422, "viewports must not be empty")
     for vp in req.viewports:
         if vp not in VIEWPORTS:
-            raise HTTPException(422, f"viewport '{vp}' unbekannt — erlaubt: {list(VIEWPORTS)}")
+            raise HTTPException(422, f"viewport '{vp}' unknown — allowed: {list(VIEWPORTS)}")
 
-    # Unique run-id damit parallele verify-Aufrufe sich nicht gegenseitig die
-    # Screenshot-Files ueberschreiben (alte Bilder behalten ihren Namen). Ein
-    # 6-stelliger Hex ist kurz genug fuers Filesystem + visuell unterscheidbar.
+    # Unique run-id so parallel verify calls do not overwrite each other's
+    # screenshot files (old images keep their name). A
+    # 6-digit hex is short enough for the filesystem + visually distinguishable.
     import uuid as _uuid
     run_id = _uuid.uuid4().hex[:6]
 
@@ -702,7 +702,7 @@ async def verify(req: VerifyRequest):
         "screenshots": [],
         "scroll_shots": [],
         "metrics": None,
-        "login": None,  # gefuellt mit {succeeded, final_url, reason} bei Form-Login
+        "login": None,  # filled with {succeeded, final_url, reason} on form login
     }
 
     async with async_playwright() as p:
@@ -719,13 +719,13 @@ async def verify(req: VerifyRequest):
                         interactions=req.interactions,
                         wait_for_selector=req.wait_for_selector,
                     )
-                    # Erster Login-Run gewinnt — bei multi-viewport ist's eh derselbe Login
+                    # First login run wins — with multiple viewports it is the same login anyway
                     if login_result is not None and result["login"] is None:
                         result["login"] = login_result
                 except HTTPException:
                     await context.close()
                     raise
-                # Unique filename pro run damit parallele runs sich nicht ueberschreiben
+                # Unique filename per run so parallel runs do not overwrite each other
                 shot = _task_dir(req.task_id) / f"verify-{vp_name}-{run_id}.png"
                 await page.screenshot(path=str(shot), full_page=req.full_page)
                 result["screenshots"].append({
@@ -751,8 +751,8 @@ async def verify(req: VerifyRequest):
         finally:
             await browser.close()
 
-    # Separate Metrics-Call (eigener Browser-Kontext fuer saubere Timing-Messung).
-    # Metrics messen die Ziel-URL OHNE Login/Interaktionen — reine Page-Performance.
+    # Separate metrics call (own browser context for clean timing measurement).
+    # Metrics measure the target URL WITHOUT login/interactions — pure page performance.
     if req.metrics:
         metrics_resp = await metrics(SnapshotRequest(
             url=req.url, task_id=req.task_id, name_suffix="metrics-only",
@@ -775,13 +775,13 @@ async def verify(req: VerifyRequest):
 #                    2026-07-15, deterministic frame-pipe capture)
 # ──────────────────────────────────────────────────────────────────────────────
 #
-# /record:  HTML-Datei oder URL laden, N Frames deterministisch aufnehmen
-#           (virtualisierte Page-Clock, siehe deterministic_shim.js) + ein
-#           CDP-Screenshot pro Frame, direkt als image2pipe-Stream in ffmpeg
-#           gepiped -> H.264 mp4 (X-kompatibel) + screenshot.png.
-#           /compose: N mp4s -> beschriftetes Grid-Video.
-# Lehre aus dem Grok-Review: JEDER Subprocess laeuft mit Timeout + captured
-# stderr — nichts haengt still.
+# /record:  load an HTML file or URL, capture N frames deterministically
+#           (virtualized page clock, see deterministic_shim.js) + one
+#           CDP screenshot per frame, piped directly as an image2pipe stream into ffmpeg
+#           -> H.264 mp4 (X-compatible) + screenshot.png.
+#           /compose: N mp4s -> labeled grid video.
+# Lesson from the Grok review: EVERY subprocess runs with a timeout + captured
+# stderr — nothing hangs silently.
 
 FFMPEG_TIMEOUT_S = 300
 
@@ -890,14 +890,14 @@ async def _render_w1_assets(req: ComposeRequest, render_dir: Path) -> tuple[Path
 
 
 def _require_shared_path(raw: str, what: str) -> Path:
-    """Containment: alle Record/Compose/Transcode-Pfade muessen unter
+    """Containment: all record/compose/transcode paths must be under
     /shared-deliverables liegen. Delegates to media.resolve_contained_path
     (pure, unit-tested in the backend venv — this wrapper only adds the
     FastAPI-specific 422)."""
     resolved = resolve_contained_path(raw, str(SHARED_DELIVERABLES))
     if resolved is None:
         raise HTTPException(
-            422, f"{what} muss unter {SHARED_DELIVERABLES.resolve()} liegen: {raw}",
+            422, f"{what} must be under {SHARED_DELIVERABLES.resolve()}: {raw}",
         )
     return resolved
 
@@ -916,9 +916,9 @@ def _run_ffmpeg(cmd: list[str], timeout: float = FFMPEG_TIMEOUT_S) -> None:
             cmd, capture_output=True, text=True, timeout=timeout
         )
     except subprocess.TimeoutExpired:
-        raise HTTPException(502, f"ffmpeg timeout nach {timeout}s")
+        raise HTTPException(502, f"ffmpeg timeout after {timeout}s")
     except FileNotFoundError:
-        raise HTTPException(502, "ffmpeg binary nicht gefunden — Image ohne ffmpeg gebaut?")
+        raise HTTPException(502, "ffmpeg binary not found — image built without ffmpeg?")
     if proc.returncode != 0:
         raise HTTPException(
             502,
@@ -945,9 +945,9 @@ def _run_ffprobe(path: str) -> dict:
             cmd, capture_output=True, text=True, timeout=FFMPEG_TIMEOUT_S
         )
     except subprocess.TimeoutExpired:
-        raise HTTPException(502, f"ffprobe timeout nach {FFMPEG_TIMEOUT_S}s")
+        raise HTTPException(502, f"ffprobe timeout after {FFMPEG_TIMEOUT_S}s")
     except FileNotFoundError:
-        raise HTTPException(502, "ffprobe binary nicht gefunden — Image ohne ffmpeg gebaut?")
+        raise HTTPException(502, "ffprobe binary not found — image built without ffmpeg?")
     if proc.returncode != 0:
         raise HTTPException(
             502,
@@ -962,7 +962,7 @@ def _run_ffprobe(path: str) -> dict:
             "duration_s": float(data["format"]["duration"]),
         }
     except (KeyError, IndexError, ValueError, _json.JSONDecodeError) as e:
-        raise HTTPException(502, f"ffprobe output nicht parsbar: {e}")
+        raise HTTPException(502, f"ffprobe output not parseable: {e}")
 
 
 async def _run_ffmpeg_async(cmd: list[str]) -> None:
@@ -985,7 +985,7 @@ async def _run_ffmpeg_async(cmd: list[str]) -> None:
             *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
         )
     except FileNotFoundError:
-        raise HTTPException(502, "ffmpeg binary nicht gefunden — Image ohne ffmpeg gebaut?")
+        raise HTTPException(502, "ffmpeg binary not found — image built without ffmpeg?")
 
     capture_exc: BaseException | None = None
     stderr_tail = b""
@@ -995,7 +995,7 @@ async def _run_ffmpeg_async(cmd: list[str]) -> None:
         )
         stderr_tail = stderr_data or b""
     except asyncio.TimeoutError:
-        capture_exc = HTTPException(502, f"ffmpeg timeout nach {FFMPEG_TIMEOUT_S}s")
+        capture_exc = HTTPException(502, f"ffmpeg timeout after {FFMPEG_TIMEOUT_S}s")
     except BaseException as e:  # noqa: BLE001 — see docstring: re-raised below after cleanup
         capture_exc = e
     finally:
@@ -1130,44 +1130,44 @@ async def _capture_deterministic(
 
 @app.post("/record", response_model=RecordResponse)
 async def record(req: RecordRequest):
-    """Laedt html_path/url und nimmt duration_s Sekunden Video deterministisch
-    auf: statt Playwrights record_video (Echtzeit) wird die Page-Uhr virtua-
-    lisiert (deterministic_shim.js) und pro Frame exakt 1000/RECORD_FPS ms
-    weitergeschaltet, dann ein CDP-Screenshot des settled Frames genommen und
-    direkt als image2pipe-Stream in ffmpeg gepiped -> recording.mp4.
+    """Loads html_path/url and records duration_s seconds of video deterministically:
+    instead of Playwright's record_video (real time) the page clock is virtua-
+    lized (deterministic_shim.js) and advanced by exactly 1000/RECORD_FPS ms per
+    frame, then a CDP screenshot of the settled frame is taken and
+    piped straight into ffmpeg as an image2pipe stream -> recording.mp4.
 
-    Root Cause (2026-07-14, gemessen): headless Chromium ohne GPU rendert
-    schwere Canvas/Partikel-Animationen real nur mit ~11fps statt 60fps —
-    record_video zeichnet diese Zeitlupe originalgetreu auf, das Video wirkt
-    "slow motion + laggy" obwohl der Code korrekt laeuft. Die deterministische
-    Aufnahme umgeht das Problem komplett: jeder Frame ist per Definition
-    "richtig" unabhaengig davon wie lange Chromium zum Rendern gebraucht hat
-    -> konstante 30fps Wiedergabe der beabsichtigten Animationsgeschwindig-
-    keit, egal wie langsam/schnell der Sandbox-Host gerade ist.
+    Root cause (2026-07-14, measured): headless Chromium without a GPU renders
+    heavy canvas/particle animations at only ~11fps instead of 60fps —
+    record_video faithfully records that slow motion, so the video looks
+    "slow motion + laggy" although the code runs correctly. The deterministic
+    recording sidesteps the problem entirely: every frame is by definition
+    "correct" regardless of how long Chromium took to render it
+    -> constant 30fps playback of the intended animation speed,
+    no matter how slow/fast the sandbox host currently is.
 
-    Kein White-Flash-Settle-Trim mehr noetig (das alte RECORD_SETTLE_S/
-    build_transcode_cmd-Duo ist entfallen): die Aufnahme beginnt erst NACH
-    page.goto's "load"-Event, es gibt also keinen Pre-Paint-Blitz der
-    Chromium-Default-Page mehr, der weggeschnitten werden muesste.
+    No white-flash settle trim needed any more (the old RECORD_SETTLE_S/
+    build_transcode_cmd pair is gone): recording starts only AFTER
+    page.goto's "load" event, so there is no pre-paint flash of the
+    Chromium default page that would need to be trimmed off.
 
-    viewport ist bei /record derzeit fix (RECORD_VIEWPORT, 16:9) statt aus
-    dem `viewport`-Request-Feld (das bleibt fuer /snapshot etc. relevant) —
-    Bench-Videos sind immer Desktop-Grid-Material. req.viewport wird
-    trotzdem entgegengenommen (Schema-Pflichtfeld) und bei einem Wert
-    != "desktop" geloggt statt still ignoriert (2026-07-15, Review-Finding:
-    Contract-Drift zwischen dem was der Request verspricht und dem was der
-    Sidecar tatsaechlich tut soll sichtbar sein, nicht stumm verschluckt)."""
+    viewport is currently fixed for /record (RECORD_VIEWPORT, 16:9) instead of taken from
+    the `viewport` request field (which stays relevant for /snapshot etc.) —
+    bench videos are always desktop-grid material. req.viewport is
+    still accepted (required schema field) and logged when it is
+    != "desktop" instead of being silently ignored (2026-07-15, review finding:
+    contract drift between what the request promises and what the
+    sidecar actually does should be visible, not silently swallowed)."""
     if req.viewport != "desktop":
         logger.warning(
-            "record: req.viewport=%r wird ignoriert — /record captured seit "
-            "2026-07-15 immer mit RECORD_VIEWPORT (%s @%dx)",
+            "record: req.viewport=%r is ignored — /record has always captured with "
+            "RECORD_VIEWPORT (%s @%dx) since 2026-07-15",
             req.viewport, RECORD_VIEWPORT, RECORD_DEVICE_SCALE,
         )
     out_dir = _require_shared_path(req.output_dir, "output_dir")
     if req.html_path:
         html = _require_shared_path(req.html_path, "html_path")
         if not html.is_file():
-            raise HTTPException(422, f"html_path existiert nicht: {req.html_path}")
+            raise HTTPException(422, f"html_path does not exist: {req.html_path}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     screenshot_path = out_dir / "screenshot.png"
@@ -1298,7 +1298,7 @@ async def record(req: RecordRequest):
         logger.info("record: blocked %s", net["blocked_requests"])
     return RecordResponse(
         video_path=str(video_path),
-        # "" wenn die Thumbnail-Aufnahme uebersprungen wurde (best-effort)
+        # "" if the thumbnail capture was skipped (best-effort)
         screenshot_path=str(screenshot_path) if screenshot_path.exists() else "",
         duration_s=req.duration_s,
         bytes=video_path.stat().st_size,
@@ -1319,20 +1319,20 @@ async def record(req: RecordRequest):
 
 @app.post("/compose", response_model=ComposeResponse)
 async def compose(req: ComposeRequest):
-    """Komponiert N mp4-Aufnahmen zu einem Grid-Video mit Modell-Labels
-    (2x1 / 3x1 / 2x2 je nach Anzahl). speed_labels (optional) werden an die
-    Labels angehaengt (z.B. 'DeepSeek · 87 tok/s').
+    """Composes N mp4 recordings into a grid video with model labels
+    (2x1 / 3x1 / 2x2 depending on count). speed_labels (optional) are appended to the
+    labels (e.g. 'DeepSeek · 87 tok/s').
 
-    Mit `branding` gesetzt (1 oder 2 inputs, ComposeRequest validiert dass
-    inputs/branding.models gleich viele Eintraege haben): statt des neutralen
-    Grids wird/werden die Aufnahme(n) in den Slot(s) des argyelan-Frame-
-    Templates (frame.html bei 2, frame_single.html bei 1) compositiert + ein
-    2s Outro-Card angehaengt (Benchmark Studio Video-Branding, 2026-07-12;
-    Single-Video-Branding 2026-07-13)."""
+    With `branding` set (1 or 2 inputs, ComposeRequest validates that
+    inputs/branding.models have the same number of entries): instead of the neutral
+    grid, the recording(s) are composited into the slot(s) of the argyelan frame
+    template (frame.html for 2, frame_single.html for 1) + a
+    2s outro card is appended (Benchmark Studio video branding, 2026-07-12;
+    single-video branding 2026-07-13)."""
     for raw in req.inputs:
         resolved = _require_shared_path(raw, "input")
         if not resolved.is_file():
-            raise HTTPException(422, f"Input nicht gefunden: {raw}")
+            raise HTTPException(422, f"Input not found: {raw}")
     out_path = _require_shared_path(req.output_path, "output_path")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1412,7 +1412,7 @@ async def transcode(req: TranscodeRequest):
     /shared-deliverables — same containment convention as /record + /compose."""
     src = _require_shared_path(req.input_path, "input_path")
     if not src.is_file():
-        raise HTTPException(422, f"input_path nicht gefunden: {req.input_path}")
+        raise HTTPException(422, f"input_path not found: {req.input_path}")
     out_dir = _require_shared_path(req.output_dir, "output_dir")
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1442,7 +1442,7 @@ async def transcode(req: TranscodeRequest):
         # (e.g. an input with no keyframe near the clamped timestamp) —
         # never report a poster_path that doesn't actually exist.
         raise HTTPException(
-            502, f"poster.jpg wurde nicht erzeugt (poster_at_s={clamped_poster_at_s})",
+            502, f"poster.jpg was not created (poster_at_s={clamped_poster_at_s})",
         )
 
     probe = await asyncio.to_thread(_run_ffprobe, str(video_path))

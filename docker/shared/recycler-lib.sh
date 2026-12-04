@@ -64,9 +64,9 @@ proc_alive() {
 }
 
 # ── G4 (Paritaets-Audit #521): silent-child liveness ────────────────────────
-# Ein langer pytest-/build-Lauf rendert nichts im Pane; der Marker-mtime-
-# Sensor sieht "idle", obwohl der Agent arbeitet. CPU-Jiffies des
-# Prozessbaums sind der Sensor, der auch stumme Arbeit sieht.
+# A long pytest/build run renders nothing in the pane; the marker-mtime
+# sensor sees "idle" even though the agent is working. CPU jiffies of the
+# process tree are the sensor that also sees silent work.
 
 # proc_cpu_jiffies <pid> — print utime+stime (stat fields 14+15) or empty if
 # unreadable. After stripping up to the last ")", field 14 is position 12 of
