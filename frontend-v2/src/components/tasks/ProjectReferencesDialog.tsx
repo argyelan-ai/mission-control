@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { Paperclip, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
@@ -27,6 +28,7 @@ export function ProjectReferencesDialog({
   projectId: string;
   projectName: string;
 }) {
+  const t = useTranslations("tasks");
   const qc = useQueryClient();
   const queryKey = ["references", "project", projectId];
 
@@ -42,7 +44,7 @@ export function ProjectReferencesDialog({
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.references.remove(id),
     onSuccess: () => qc.invalidateQueries({ queryKey }),
-    onError: () => notify.error("Delete failed"),
+    onError: () => notify.error(t("refs.deleteFailed")),
   });
 
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
@@ -57,24 +59,24 @@ export function ProjectReferencesDialog({
       }
       await qc.invalidateQueries({ queryKey });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      setUploadError(err instanceof Error ? err.message : t("refs.uploadFailed"));
     } finally {
       setUploading(false);
     }
   }
 
   return (
-    <ResponsiveModal open={open} onClose={onClose} aria-label={`References for ${projectName}`}>
+    <ResponsiveModal open={open} onClose={onClose} aria-label={t("referenceFilesFor", { name: projectName })}>
       <div className="flex items-center justify-between gap-3 px-5 py-3.5 shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
         <div className="min-w-0">
           <span className="block text-sm font-semibold truncate" style={{ color: C.textPrimary }}>{projectName}</span>
           <span className="block text-[10px] mt-0.5" style={{ color: C.textMuted }}>
-            Agents receive these files with every task in this project.
+            {t("refs.projectHint")}
           </span>
         </div>
         <button
           onClick={onClose}
-          aria-label="Close"
+          aria-label={t("refs.close")}
           className="shrink-0 cursor-pointer hover:opacity-80 transition-opacity touch-hit"
           style={{ color: C.textMuted }}
         >
@@ -85,7 +87,7 @@ export function ProjectReferencesDialog({
       <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-1.5">
         {references.length === 0 && (
           <div className="text-xs text-center py-6" style={{ color: C.textMuted }}>
-            No reference files yet.
+            {t("refs.empty")}
           </div>
         )}
         {references.map((r) => (
@@ -101,7 +103,7 @@ export function ProjectReferencesDialog({
           style={{ border: `1px dashed ${C.border}`, color: C.textMuted }}
         >
           <Paperclip size={11} />
-          {uploading ? "Uploading…" : "Add files"}
+          {uploading ? t("refs.uploading") : t("refs.addFilesShort")}
           <input
             type="file"
             multiple

@@ -52,7 +52,7 @@ export function FilesActionBar({ root, selected, onClear }: FilesActionBarProps)
           a.remove();
           URL.revokeObjectURL(url);
         } catch {
-          notify.error(`Failed to load ${basename(sub)}`);
+          notify.error(tr("fileLoadFailed", { name: basename(sub) }));
         }
       }
     } finally {
@@ -108,7 +108,7 @@ export function FilesActionBar({ root, selected, onClear }: FilesActionBarProps)
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
           <Trash2 size={15} />
-          Delete
+          {tr("delete")}
         </button>
 
         <div className="w-px h-5 mx-0.5" style={{ background: C.border }} />
@@ -121,7 +121,7 @@ export function FilesActionBar({ root, selected, onClear }: FilesActionBarProps)
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = C.textMuted; }}
         >
           <X size={15} />
-          Cancel
+          {tr("cancel")}
         </button>
       </motion.div>
 

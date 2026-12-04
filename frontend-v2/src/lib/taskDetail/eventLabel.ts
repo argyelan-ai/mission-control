@@ -1,10 +1,11 @@
-import { humanizeEventType } from "./timelineGroups";
-
 /**
  * UI label for a machine event / approval type ("task.blocked_reminder",
  * "blocker.escalated_to_operator", "visual_review"). Labels are UI text, so
- * they come from i18n (`tasks.detail.event.<slug>`); an unknown type falls
- * back to the humanized key so a new backend type never renders blank.
+ * they come from i18n (`tasks.detail.event.<slug>`). An unknown type gets the
+ * neutral translated `tasks.detail.eventOther` label — never the humanized
+ * English key, which read as English words in the German UI ("Missing
+ * dispatch attempt id"). Callers can show the raw type as a tooltip
+ * (`hasEventLabel` tells them when).
  */
 
 type Translator = ((key: string) => string) & { has: (key: string) => boolean };
@@ -14,9 +15,12 @@ export function eventSlug(eventType: string): string {
   return eventType.replace(/^task\./, "").replace(/\./g, "_");
 }
 
+export function hasEventLabel(t: Translator, eventType: string): boolean {
+  return t.has(`detail.event.${eventSlug(eventType)}`);
+}
+
 export function eventLabel(t: Translator, eventType: string): string {
-  const key = `detail.event.${eventSlug(eventType)}`;
-  return t.has(key) ? t(key) : humanizeEventType(eventType);
+  return hasEventLabel(t, eventType) ? t(`detail.event.${eventSlug(eventType)}`) : t("detail.eventOther");
 }
 
 /**

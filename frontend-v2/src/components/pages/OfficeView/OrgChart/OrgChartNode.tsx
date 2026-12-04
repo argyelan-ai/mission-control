@@ -12,19 +12,21 @@ import { C, STATUS as STATUS_TOKENS, alpha } from "@/lib/colors";
 // look live: every dot is the neutral offline grey and nothing pulses. The
 // labels stay to show which states a crew member can have.
 const EXAMPLE_DOT = STATUS_TOKENS.offline;
-const STATUS: Record<OrgStatus, { color: string; label: string; pulse: boolean }> = {
-  online:  { color: EXAMPLE_DOT, label: "online",  pulse: false },
-  working: { color: EXAMPLE_DOT, label: "working", pulse: false },
-  offline: { color: EXAMPLE_DOT, label: "offline", pulse: false },
-  warning: { color: EXAMPLE_DOT, label: "warning", pulse: false },
-  error:   { color: EXAMPLE_DOT, label: "error",   pulse: false },
+const STATUS: Record<OrgStatus, { color: string; pulse: boolean }> = {
+  online:  { color: EXAMPLE_DOT, pulse: false },
+  working: { color: EXAMPLE_DOT, pulse: false },
+  offline: { color: EXAMPLE_DOT, pulse: false },
+  warning: { color: EXAMPLE_DOT, pulse: false },
+  error:   { color: EXAMPLE_DOT, pulse: false },
 };
 
 // ── Runtime badge config ──────────────────────────────────────────────────
 
-const RUNTIME: Record<OrgRuntime, { label: string; icon: typeof HardDrive; color: string }> = {
-  human:  { label: "human",  icon: UserRound, color: C.textPrimary },
-  voice:  { label: "voice",  icon: Radio,     color: C.accent },
+// `labelKey` = office.* message key; host/docker are technical names and
+// read the same in every language.
+const RUNTIME: Record<OrgRuntime, { labelKey?: "runtimeHuman" | "runtimeVoice"; label: string; icon: typeof HardDrive; color: string }> = {
+  human:  { labelKey: "runtimeHuman", label: "human",  icon: UserRound, color: C.textPrimary },
+  voice:  { labelKey: "runtimeVoice", label: "voice",  icon: Radio,     color: C.accent },
   host:   { label: "host",   icon: HardDrive, color: C.warning },
   docker: { label: "docker", icon: Container, color: C.textSecondary },
 };
@@ -37,8 +39,17 @@ interface OrgChartNodeProps {
 
 export function OrgChartNode({ node }: OrgChartNodeProps) {
   const t = useTranslations("office");
-  const status = STATUS[node.status];
-  const runtime = RUNTIME[node.runtime];
+  const tStatus = useTranslations("agents.status");
+  const name = node.nameKey ? t(node.nameKey) : node.name;
+  const status = {
+    ...STATUS[node.status],
+    label: node.status === "warning" ? t("statusWarning") : tStatus(node.status),
+  };
+  const runtimeCfg = RUNTIME[node.runtime];
+  const runtime = {
+    ...runtimeCfg,
+    label: runtimeCfg.labelKey ? t(runtimeCfg.labelKey) : runtimeCfg.label,
+  };
   const Icon = node.icon;
   const RuntimeIcon = runtime.icon;
 
@@ -87,7 +98,7 @@ export function OrgChartNode({ node }: OrgChartNodeProps) {
               <StatusDot status={status} />
             </div>
             <div className="display text-[24px] font-semibold leading-tight mt-1 tracking-tight" style={{ color: C.textPrimary }}>
-              {node.name}
+              {name}
             </div>
             <div className="text-[13px] mt-1.5 leading-snug" style={{ color: C.textSecondary }}>
               {t(node.taglineKey)}
@@ -134,7 +145,7 @@ export function OrgChartNode({ node }: OrgChartNodeProps) {
               <StatusDot status={status} />
             </div>
             <div className="display text-[20px] font-semibold mt-1 leading-tight" style={{ color: C.textPrimary }}>
-              {node.name}
+              {name}
             </div>
             <RuntimeRow runtime={runtime} RuntimeIcon={RuntimeIcon} model={node.model} />
             <div className="text-[12px] mt-2 leading-snug" style={{ color: C.textSecondary }}>
@@ -193,7 +204,7 @@ export function OrgChartNode({ node }: OrgChartNodeProps) {
               <StatusDot status={status} />
             </div>
             <div className="display text-[26px] font-semibold leading-tight mt-1 tracking-tight" style={{ color: C.textPrimary }}>
-              {node.name}
+              {name}
             </div>
             <RuntimeRow runtime={runtime} RuntimeIcon={RuntimeIcon} model={node.model} />
             <div className="text-[13px] mt-2 leading-snug" style={{ color: C.textSecondary }}>
@@ -229,7 +240,7 @@ export function OrgChartNode({ node }: OrgChartNodeProps) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-semibold leading-tight truncate">
-            {node.name}
+            {name}
           </div>
           <div className="text-[10.5px] uppercase tracking-[0.1em] mt-0.5 font-mono">
             {t(node.roleKey)}

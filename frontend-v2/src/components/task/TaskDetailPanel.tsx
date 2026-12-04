@@ -12,6 +12,7 @@
  */
 
 import { motion } from "framer-motion";
+import { useTranslations } from "next-intl";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { C, alpha } from "@/lib/colors";
@@ -36,6 +37,7 @@ export default function TaskDetailPanel({
   onClose,
   variant,
 }: TaskDetailPanelProps) {
+  const t = useTranslations("tasks");
   // iOS-safe scroll lock — only in modal variant (M4); panel variant is embedded in layout
   useBodyScrollLock(variant === "modal");
 
@@ -93,7 +95,7 @@ export default function TaskDetailPanel({
           className="relative w-full rounded-t-lg sm:rounded-lg sm:max-w-2xl flex flex-col z-[51] overflow-hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Task details"
+          aria-label={t("detail.dialogAria")}
           style={{
             maxHeight: "calc(100dvh - env(safe-area-inset-top) - 5.5rem)",
             backgroundColor: C.bgBase,

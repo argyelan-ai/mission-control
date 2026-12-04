@@ -1,6 +1,7 @@
 "use client";
 
 import { FileText, ArrowUpRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { MemoryCardData } from "./types";
 import { CardShell } from "./CardShell";
 import { C } from "@/lib/colors";
@@ -21,8 +22,9 @@ export function MemoryCard({
   onClose: () => void;
   onPreview: () => void;
 }) {
+  const t = useTranslations("voiceLive.cards");
   const displayTitle =
-    title || data.title || (data.vault_path || "").split("/").pop() || "Memory";
+    title || data.title || (data.vault_path || "").split("/").pop() || t("memoryFallback");
 
   return (
     <CardShell

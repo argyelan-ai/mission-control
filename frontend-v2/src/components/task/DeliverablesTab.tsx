@@ -88,6 +88,7 @@ function AuthImage({
 function ImageLightbox({
   src, alt, onClose,
 }: { src: string; alt: string; onClose: () => void }) {
+  const t = useTranslations("tasks.deliverables");
   return (
     <AnimatePresence>
       <motion.div
@@ -121,7 +122,7 @@ function ImageLightbox({
             onClick={onClose}
             className="absolute top-2 right-2 flex items-center justify-center w-8 h-8 rounded-full cursor-pointer"
             style={{ background: alpha(C.scrim, 0.6), color: C.textPrimary, border: `1px solid ${C.borderActive}` }}
-            aria-label="Close"
+            aria-label={t("close")}
           >
             <X size={14} />
           </button>
@@ -155,7 +156,7 @@ export function DeliverablesTab({
       <div className="flex flex-col items-center justify-center py-10 gap-2">
         {bench}
         <ImageIcon size={24} style={{ color: C.bgHover }} />
-        <p className="text-sm" style={{ color: C.textMuted }}>No deliverables</p>
+        <p className="text-sm" style={{ color: C.textMuted }}>{t("deliverables.empty")}</p>
       </div>
     );
   }
@@ -183,9 +184,9 @@ export function DeliverablesTab({
             color: C.accent,
           }}
         >
-          <span>{deliverables.length - fromSubtasks} from this task</span>
+          <span>{t("deliverables.fromThisTask", { count: deliverables.length - fromSubtasks })}</span>
           <span style={{ color: C.textMuted }}>·</span>
-          <span>{fromSubtasks} from subtasks (marked with ← badge)</span>
+          <span>{t("deliverables.fromSubtasks", { count: fromSubtasks })}</span>
         </div>
       )}
 
@@ -196,7 +197,7 @@ export function DeliverablesTab({
             className="text-[10px] font-semibold uppercase tracking-[0.07em] mb-2"
             style={{ color: C.textDim }}
           >
-            Screenshots ({screenshots.length})
+            {t("deliverables.screenshots", { count: screenshots.length })}
           </div>
           <div
             className="grid gap-2"

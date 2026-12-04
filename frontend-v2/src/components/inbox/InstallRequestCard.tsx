@@ -55,7 +55,12 @@ export function InstallRequestCard({ approval, onResolve }: Props) {
 
   const { operation, resourceType } = parseActionType(approval.action_type);
   const Icon = TYPE_ICON[resourceType] ?? Package;
-  const verb = operation === "install" ? t("installVerb") : t("uninstallVerb");
+  // One sentence per language ("Install skill" / "Skill installieren") —
+  // verb + raw type word read "Installieren skill" on the German screen.
+  const typeLabel = t(`installType.${resourceType in TYPE_ICON ? resourceType : "skill"}`);
+  const verb = operation === "install"
+    ? t("installAction", { type: typeLabel })
+    : t("uninstallAction", { type: typeLabel });
   const accentColor = operation === "install" ? C.online : C.warning;
 
   async function resolve(status: "approved" | "rejected") {
@@ -94,7 +99,7 @@ export function InstallRequestCard({ approval, onResolve }: Props) {
                 }}
               >
                 <Icon size={12} />
-                {verb} {resourceType}
+                {verb}
               </span>
 
               {approval.autonomy_level && (

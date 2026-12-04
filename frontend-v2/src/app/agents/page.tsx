@@ -95,8 +95,8 @@ function AssignBoardModal({
       qc.invalidateQueries({ queryKey: ["agents"] });
       onClose();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Error";
-      notify.error(`Error: ${msg}`);
+      const msg = e instanceof Error ? e.message : String(e);
+      notify.error(t("errorWithMessage", { message: msg }));
     }
   }
 

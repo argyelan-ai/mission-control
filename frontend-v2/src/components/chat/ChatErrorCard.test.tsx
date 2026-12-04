@@ -229,9 +229,9 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.getByTestId("chat-error-resend")).toBeInTheDocument();
     expect(tDe("error.model_unreachable")).toBe("Modell antwortet nicht");
     expect(tDe("error.modelUnreachableHint")).toBe(
-      "Prüfe die Runtimes-Seite. Deine Nachricht ist nicht verloren."
+      "Prüfe die Seite Modelle. Deine Nachricht ist nicht verloren."
     );
-    expect(tDe("error.runtimesLink")).toBe("Zur Runtimes-Seite");
+    expect(tDe("error.runtimesLink")).toBe("Zur Seite Modelle");
   });
 
   it("puts the translated sentence first and the raw detail only small below it", () => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { Folder, FileText, ChevronRight, Loader2, AlertCircle, FolderX, Download } from "lucide-react";
 import { api, getToken } from "@/lib/api";
 import { FilePreview } from "./FilePreview";
@@ -39,6 +40,7 @@ async function downloadWorkspaceFile(fileUrl: string, fileName: string) {
 }
 
 export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
+  const t = useTranslations("tasks.workspace");
   const [currentSubpath, setCurrentSubpath] = useState("");
   const [selectedFile, setSelectedFile] = useState<string | null>(null); // subpath of selected file
   const [selectedFileSize, setSelectedFileSize] = useState<number>(0);
@@ -88,7 +90,7 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
         className="hover:underline cursor-pointer"
         style={{ color: parts.length > 0 ? C.accent : C.textMuted }}
       >
-        workspace
+        {t("root")}
       </button>
       {parts.map((part, i) => (
         <span key={i} className="flex items-center gap-1">
@@ -119,7 +121,7 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
         {parts.length > 0 && breadcrumb}
         <div className="flex items-center gap-2 py-4 px-2">
           <AlertCircle size={14} style={{ color: C.error }} />
-          <span className="text-xs" style={{ color: C.textMuted }}>Failed to load workspace</span>
+          <span className="text-xs" style={{ color: C.textMuted }}>{t("loadFailed")}</span>
         </div>
       </div>
     );
@@ -130,8 +132,9 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
       <div className="flex flex-col items-center justify-center py-8 gap-2 text-center">
         <FolderX size={18} style={{ color: C.textMuted }} />
         <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-          The workspace folder no longer exists. Any produced results live under the{" "}
-          <span style={{ color: C.textSecondary }}>Deliverables</span> tab instead.
+          {t.rich("folderGone", {
+            tab: (chunks) => <span style={{ color: C.textSecondary }}>{chunks}</span>,
+          })}
         </p>
       </div>
     );
@@ -150,7 +153,7 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
 
       {/* File list */}
       {data.entries.length === 0 ? (
-        <p className="text-xs py-2" style={{ color: C.textMuted }}>Directory is empty</p>
+        <p className="text-xs py-2" style={{ color: C.textMuted }}>{t("folderEmpty")}</p>
       ) : (
         <div className="flex flex-col gap-0.5">
           {data.entries.map((entry) => {
@@ -218,8 +221,7 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
           {selectedFileTooBig && !forcePreview ? (
             <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
               <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-                This file is {(selectedFileSize / 1024 / 1024).toFixed(1)} MB — too large to preview
-                automatically.
+                {t("tooLarge", { size: (selectedFileSize / 1024 / 1024).toFixed(1) })}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -227,7 +229,7 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
                   className="px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors"
                   style={{ background: C.accentSubtle, color: C.accent, border: `1px solid ${C.borderAccent}` }}
                 >
-                  Load preview anyway
+                  {t("loadPreviewAnyway")}
                 </button>
                 <button
                   onClick={() => downloadWorkspaceFile(selectedFileUrl, selectedFilePath)}
@@ -235,7 +237,7 @@ export function WorkspaceTab({ task, boardId }: WorkspaceTabProps) {
                   style={{ background: C.bgElevated, color: C.textSecondary, border: `1px solid ${C.border}` }}
                 >
                   <Download size={12} />
-                  Download
+                  {t("download")}
                 </button>
               </div>
             </div>

@@ -172,6 +172,25 @@ export function setStoredUser(user: { id: string; email: string; name: string; r
   }
 }
 
+/** Text of the error thrown after a 401 sent the browser to /login. Callers
+ *  show `err.message` in toasts and inline errors, so it must be in the UI
+ *  language: LocaleSync (i18n/LocaleSync.tsx, mounted once in the root
+ *  layout) registers the translated `common.sessionExpired` on load. English
+ *  until then. */
+let sessionExpiredText = "Session expired";
+
+export function setSessionExpiredText(text: string): void {
+  sessionExpiredText = text;
+}
+
+/** A 401 ended the session; the browser is already on its way to /login. */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super(sessionExpiredText);
+    this.name = "SessionExpiredError";
+  }
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...init,
@@ -187,7 +206,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401 && typeof window !== "undefined" && !path.includes("/auth/")) {
     clearToken();
     window.location.href = "/login";
-    throw new Error("Session abgelaufen");
+    throw new SessionExpiredError();
   }
 
   if (!res.ok) {
@@ -220,7 +239,7 @@ export async function requestWithEtag<T>(
   if (res.status === 401 && typeof window !== "undefined") {
     clearToken();
     window.location.href = "/login";
-    throw new Error("Session abgelaufen");
+    throw new SessionExpiredError();
   }
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
@@ -239,7 +258,7 @@ export async function requestText(path: string, init?: RequestInit): Promise<str
   if (res.status === 401 && typeof window !== "undefined") {
     clearToken();
     window.location.href = "/login";
-    throw new Error("Session abgelaufen");
+    throw new SessionExpiredError();
   }
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
@@ -2587,7 +2606,7 @@ export const api = {
       if (res.status === 401 && typeof window !== "undefined") {
         clearToken();
         window.location.href = "/login";
-        throw new Error("Session abgelaufen");
+        throw new SessionExpiredError();
       }
       if (!res.ok) {
         const text = await res.text().catch(() => res.statusText);

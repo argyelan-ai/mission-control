@@ -7,6 +7,7 @@
  */
 
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
@@ -34,6 +35,7 @@ export function VoicePreviewSheet({
   card: DisplayCard | null;
   onClose: () => void;
 }) {
+  const t = useTranslations("voice.preview");
   useEscapeKey(onClose, card != null);
 
   if (typeof document === "undefined") return null;
@@ -58,7 +60,7 @@ export function VoicePreviewSheet({
             className="fixed z-[59] rounded-2xl overflow-hidden flex flex-col left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 w-[calc(100vw-1.5rem)] md:w-[640px]"
             role="dialog"
             aria-modal="true"
-            aria-label="Preview"
+            aria-label={t("dialogAria")}
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 4 }}
@@ -97,6 +99,7 @@ function SheetContent({ card, onClose }: { card: DisplayCard; onClose: () => voi
 }
 
 function HangupChip() {
+  const t = useTranslations("voice.preview");
   const { active, endSession } = useVoiceContext();
   if (!active) return null;
   return (
@@ -109,9 +112,9 @@ function HangupChip() {
         color: C.textPrimary,
         boxShadow: `0 2px 8px ${alpha(C.error, 0.25)}`,
       }}
-      title="End call (saves tokens) — this preview stays open"
+      title={t("endCallHint")}
     >
-      <PhoneOff size={11} /> End call
+      <PhoneOff size={11} /> {t("endCall")}
     </button>
   );
 }
@@ -123,6 +126,7 @@ function NoteSheet({
   card: Extract<DisplayCard, { kind: "memory" | "file" }>;
   onClose: () => void;
 }) {
+  const t = useTranslations("voice.preview");
   const path = card.data.vault_path ?? "";
   const enabled = path.length > 0;
   const { data, isLoading, error } = useQuery({
@@ -133,8 +137,8 @@ function NoteSheet({
   });
 
   const title = useMemo(
-    () => card.title || card.data.title || path.split("/").pop() || "Note",
-    [card, path],
+    () => card.title || card.data.title || path.split("/").pop() || t("noteFallback"),
+    [card, path, t],
   );
 
   const openInVaultHref = `/memory?note=${encodeURIComponent(path)}`;
@@ -170,16 +174,16 @@ function NoteSheet({
               rel="noopener noreferrer"
               className="flex items-center gap-1 px-2 py-1 rounded-sm text-[10px] hover:bg-[var(--color-overlay)]/5 cursor-pointer"
               style={{ color: "var(--color-text-secondary)" }}
-              title="Open in Vault (new tab)"
+              title={t("openMemory")}
             >
-              <ExternalLink size={11} /> Vault
+              <ExternalLink size={11} /> {t("memory")}
             </a>
           )}
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-sm hover:bg-[var(--color-overlay)]/5 cursor-pointer"
-            aria-label="Close"
+            aria-label={t("close")}
           >
             <X size={14} style={{ color: "var(--color-text-secondary)" }} />
           </button>
@@ -190,19 +194,19 @@ function NoteSheet({
       <div className="relative flex-1 overflow-y-auto px-6 py-5">
         {!enabled && (
           <div className="text-xs" style={{ color: "var(--color-text-muted)" }}>
-            No vault path information.
+            {t("noPath")}
           </div>
         )}
         {enabled && isLoading && (
           <div className="flex items-center gap-2 text-xs" style={{ color: "var(--color-text-muted)" }}>
-            <Loader2 size={13} className="animate-spin" /> Loading content …
+            <Loader2 size={13} className="animate-spin" /> {t("loading")}
           </div>
         )}
         {enabled && error && (
           <div className="flex items-start gap-2 text-xs" style={{ color: C.error }}>
             <AlertCircle size={13} className="mt-0.5" />
             <div>
-              <div className="font-medium">Failed to load note</div>
+              <div className="font-medium">{t("loadFailed")}</div>
               <div className="opacity-80 mt-0.5">{(error as Error).message}</div>
             </div>
           </div>
@@ -212,7 +216,7 @@ function NoteSheet({
             className="prose prose-invert prose-sm max-w-none"
             style={{ color: "var(--color-text-body)" }}
           >
-            <ReactMarkdown>{data.content || "_Empty._"}</ReactMarkdown>
+            <ReactMarkdown>{data.content || t("empty")}</ReactMarkdown>
           </article>
         )}
       </div>
@@ -227,7 +231,12 @@ function TaskSheet({
   card: Extract<DisplayCard, { kind: "task" }>;
   onClose: () => void;
 }) {
-  const title = card.title || card.data.title || "Task";
+  const t = useTranslations("voice.preview");
+  const title = card.title || card.data.title || t("taskFallback");
+  // Known task states have a label in messages; an unknown one shows raw.
+  const status = card.data.status
+    ? (t.has(`statusLabel.${card.data.status}`) ? t(`statusLabel.${card.data.status}`) : card.data.status)
+    : "";
   const statusColor = STATUS_COLORS[card.data.status || ""] || C.textMuted;
   const openHref = card.data.task_id ? `/tasks?taskId=${card.data.task_id}` : "/tasks";
 
@@ -251,7 +260,7 @@ function TaskSheet({
               className="text-[10px] mt-0.5"
               style={{ color: "var(--color-text-muted)" }}
             >
-              {[card.data.status, card.data.assignee, card.data.priority].filter(Boolean).join(" · ")}
+              {[status, card.data.assignee, card.data.priority].filter(Boolean).join(" · ")}
             </div>
           </div>
         </div>
@@ -263,15 +272,15 @@ function TaskSheet({
             rel="noopener noreferrer"
             className="flex items-center gap-1 px-2 py-1 rounded-sm text-[10px] hover:bg-[var(--color-overlay)]/5 cursor-pointer"
             style={{ color: "var(--color-text-secondary)" }}
-            title="Open in tasks board (new tab)"
+            title={t("openTasks")}
           >
-            <ExternalLink size={11} /> Tasks
+            <ExternalLink size={11} /> {t("tasks")}
           </a>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-sm hover:bg-[var(--color-overlay)]/5 cursor-pointer"
-            aria-label="Close"
+            aria-label={t("close")}
           >
             <X size={14} style={{ color: "var(--color-text-secondary)" }} />
           </button>
@@ -279,15 +288,15 @@ function TaskSheet({
       </div>
       <div className="px-6 py-6 text-xs" style={{ color: "var(--color-text-body)" }}>
         <div className="grid grid-cols-2 gap-y-2 gap-x-6 max-w-md">
-          <span style={{ color: "var(--color-text-muted)" }}>Status</span>
-          <span style={{ color: statusColor }}>{card.data.status || "—"}</span>
-          <span style={{ color: "var(--color-text-muted)" }}>Assignee</span>
+          <span style={{ color: "var(--color-text-muted)" }}>{t("status")}</span>
+          <span style={{ color: statusColor }}>{status || "—"}</span>
+          <span style={{ color: "var(--color-text-muted)" }}>{t("assignee")}</span>
           <span>{card.data.assignee || "—"}</span>
-          <span style={{ color: "var(--color-text-muted)" }}>Priority</span>
+          <span style={{ color: "var(--color-text-muted)" }}>{t("priority")}</span>
           <span>{card.data.priority || "—"}</span>
           {card.data.task_id && (
             <>
-              <span style={{ color: "var(--color-text-muted)" }}>ID</span>
+              <span style={{ color: "var(--color-text-muted)" }}>{t("taskId")}</span>
               <span className="font-mono text-[10px] truncate">{card.data.task_id}</span>
             </>
           )}

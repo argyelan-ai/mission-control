@@ -179,6 +179,7 @@ export function SessionSidebar({
   const th = useTranslations("heads");
   const tc = useTranslations("cockpit");
   const ts = useTranslations("sessions");
+  const tn = useTranslations("nav");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [headArchiveOpen, setHeadArchiveOpen] = useState(false);
   const showHeads = !!onSelectHead && ((heads?.length ?? 0) > 0 || archivedCount > 0);
@@ -313,7 +314,7 @@ export function SessionSidebar({
   ) : null;
 
   const list = (
-    <div role="listbox" aria-label="Sessions" className="flex flex-col gap-3">
+    <div role="listbox" aria-label={tn("sessions")} className="flex flex-col gap-3">
       {modeSwitch}
       {groupSection}
       {!showGroups && showHeads && (
@@ -575,13 +576,13 @@ export function SessionSidebar({
             })}
           </div>
         )}
-        <div role="listbox" aria-label="Sessions" className="flex flex-col items-center gap-1 w-full">
+        <div role="listbox" aria-label={tn("sessions")} className="flex flex-col items-center gap-1 w-full">
           {agents.map((agent) => {
             const selected = agent.id === selectedId;
             // Icon-only strip has no room for the open rail's "Terminal"
             // chip — the same information (no transcript, terminal-only
             // agent) folds into the title instead, never a visible chip.
-            const title = hasTranscript(agent.id) ? agent.name : `${agent.name} — nur Terminal`;
+            const title = hasTranscript(agent.id) ? agent.name : ts("terminalOnlyTitle", { name: agent.name });
             return (
               <button
                 key={agent.id}
@@ -627,7 +628,7 @@ export function SessionSidebar({
           style={{ borderBottom: `1px solid ${C.border}` }}
         >
           <span className="label-sys truncate" style={{ color: C.textMuted }}>
-            Sessions
+            {tn("sessions")}
           </span>
           <button
             type="button"

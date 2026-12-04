@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleDot, ArrowUpRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { TaskCardData } from "./types";
 import { CardShell } from "./CardShell";
 import { C, LANE } from "@/lib/colors";
@@ -36,7 +37,8 @@ export function TaskCard({
   onClose: () => void;
   onPreview: () => void;
 }) {
-  const displayTitle = title || data.title || "Task";
+  const t = useTranslations("voiceLive.cards");
+  const displayTitle = title || data.title || t("taskFallback");
   const statusColor = STATUS_COLORS[data.status || ""] || C.textMuted;
   const prioColor = PRIO_COLORS[data.priority || ""] || "transparent";
 

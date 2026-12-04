@@ -36,15 +36,18 @@ export const RUNTIME_TYPE_COLOR: Record<string, string> = {
   hermes: C.textPrimary,
 };
 
-/** A slot row's name already carries the model ("BOX-A :8000 (aktuell:
- *  <model>)", written by the backend). Where the pill leads with the model
- *  itself, that suffix said it a second time (round-3 t3 NICE-5b) — only the
- *  box part is shown next to it. The full name stays in the tooltip. */
+/** A slot row's name already carries the model ("BOX-A :8000 · <model>",
+ *  written by the backend; rows written before 2026-12 read "BOX-A :8000
+ *  (aktuell: <model>)" until the next backend start renames them). Where the
+ *  pill leads with the model itself, that suffix said it a second time
+ *  (round-3 t3 NICE-5b) — only the box part is shown next to it. The full
+ *  name stays in the tooltip. */
 const SERVED_SUFFIX = /\s*\((?:aktuell|current):[^()]*\)\s*$/i;
+const SLOT_MODEL_SUFFIX = /(:\d+)\s+·\s+[^·]+$/;
 
 export function boxLabel(displayName: string, modelShown: boolean): string {
   if (!modelShown) return displayName;
-  return displayName.replace(SERVED_SUFFIX, "").trim() || displayName;
+  return displayName.replace(SERVED_SUFFIX, "").replace(SLOT_MODEL_SUFFIX, "$1").trim() || displayName;
 }
 
 interface Props {
@@ -82,7 +85,7 @@ export function RuntimePill({ agent, variant = "default" }: Props) {
   if (rt) {
     const color = RUNTIME_TYPE_COLOR[rt.runtime_type] ?? C.textDim;
     const isLocked = rt.single_instance === true;
-    const lockTitle = isLocked ? " · single-instance (locked)" : "";
+    const lockTitle = isLocked ? ` · ${t("singleInstanceLocked")}` : "";
     // The window the agent is actually sized against — the same column the
     // backend renders into its env. Shown next to the model because the two
     // change together on an engine switch, and a stale window is as wrong as
@@ -105,7 +108,7 @@ export function RuntimePill({ agent, variant = "default" }: Props) {
             <Lock
               size={10}
               data-testid="runtime-lock-icon"
-              aria-label="single-instance"
+              aria-label={t("singleInstance")}
               style={{ color }}
             />
           )}
@@ -120,7 +123,7 @@ export function RuntimePill({ agent, variant = "default" }: Props) {
           color: "var(--color-text-secondary)",
           border: `1px solid ${alpha(color, 0.2)}`,
         }}
-        title={`Runtime: ${rt.display_name} · Endpoint: ${rt.endpoint}${lockTitle}`}
+        title={`${t("runtimePillTitle", { name: rt.display_name, endpoint: rt.endpoint })}${lockTitle}`}
       >
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
         {/* The MODEL leads, the box name follows. display_name is the
@@ -145,7 +148,7 @@ export function RuntimePill({ agent, variant = "default" }: Props) {
           <Lock
             size={12}
             data-testid="runtime-lock-icon"
-            aria-label="single-instance"
+            aria-label={t("singleInstance")}
             style={{ color }}
           />
         )}

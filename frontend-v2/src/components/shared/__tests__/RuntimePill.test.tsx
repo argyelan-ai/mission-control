@@ -89,6 +89,21 @@ describe("RuntimePill", () => {
     expect(container).not.toHaveTextContent("aktuell");
   });
 
+  // Language audit 2026-12-04: the backend now writes a word-free slot name
+  // ("BOX-A :8000 · <model>"); the model is still named once.
+  it("names the model once for a slot row with the word-free name", async () => {
+    vi.spyOn(api.runtimes, "listRows").mockResolvedValue({
+      runtimes: [
+        { id: "rt-1", slug: "box-a-slot", display_name: "BOX-A :8000 · Model-X",
+          runtime_type: "openai_compatible", endpoint: "http://x/v1", enabled: true,
+          model_identifier: "Model-X", is_slot: true, max_context_len: 1_048_576 } as never,
+      ],
+    } as never);
+    const { container } = renderWithQuery(<RuntimePill agent={mkAgent()} />);
+    await waitFor(() => expect(container).toHaveTextContent("BOX-A :8000"));
+    expect(container.textContent?.match(/Model-X/g) ?? []).toHaveLength(1);
+  });
+
   it("shows a neutral placeholder while loading — never 'no runtime'", () => {
     vi.spyOn(api.runtimes, "listRows").mockImplementation(() => new Promise(() => {}));
     renderWithQuery(<RuntimePill agent={mkAgent()} />);

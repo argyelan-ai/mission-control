@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { AlertTriangle, Check, Loader2, Lock, RefreshCw, RotateCcw, X, Zap, Box } from "lucide-react";
@@ -25,12 +26,8 @@ import { notify } from "@/lib/notify";
 import { C, STATUS, STATUS_TEXT, alpha } from "@/lib/colors";
 import { humanApiError } from "@/components/shared/HostRecipeSwitcher";
 
-const SWITCH_STEPS: Array<{ key: string; label: string }> = [
-  { key: "rendering", label: "Rendering config" },
-  { key: "restarting", label: "Restarting container" },
-  { key: "waiting_healthy", label: "Waiting for agent health" },
-  { key: "done", label: "Done" },
-];
+// Labels live in messages (runtimeSwitch.steps.<key>).
+const SWITCH_STEPS = ["rendering", "restarting", "waiting_healthy", "done"] as const;
 
 interface Props {
   open: boolean;
@@ -84,6 +81,7 @@ export function RuntimeSwitchModal({
   onConfirm,
   onSwitched,
 }: Props) {
+  const t = useTranslations("runtimeSwitch");
   const [forceWhenInProgress, setForceWhenInProgress] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +188,7 @@ export function RuntimeSwitchModal({
       // „omp braucht eine gebundene Runtime"). Ungefiltert stünde hier
       // `API 422: {"detail":"…"}` — der Operator soll den Satz lesen, nicht
       // das JSON drumherum. Gleiches Muster wie im Rezept-Umschalter.
-      setError(humanApiError(e as Error) || "Switch failed");
+      setError(humanApiError(e as Error) || t("failed"));
     } finally {
       setSubmitting(false);
       if (longSwitchTimer.current) {
@@ -248,7 +246,7 @@ export function RuntimeSwitchModal({
                 <div className="flex items-center gap-2">
                   <RotateCcw size={16} style={{ color: C.accent }} />
                   <h2 className="text-sm font-semibold" style={{ color: "var(--color-text-primary)" }}>
-                    Switch runtime — {agent.name}
+                    {t("title", { name: agent.name })}
                   </h2>
                 </div>
                 <button
@@ -263,12 +261,14 @@ export function RuntimeSwitchModal({
               {completed !== null ? (
                 <div className="flex flex-col items-center gap-2 py-10 px-5">
                   <span className="text-sm font-medium" style={{ color: STATUS_TEXT.online }}>
-                    ✓ Switch complete
+                    {t("complete")}
                   </span>
                   <span className="text-sm text-center" style={{ color: C.textSecondary }}>
-                    {agent.name} now runs{" "}
-                    {completed.new_runtime.model_identifier ?? completed.new_runtime.display_name} on{" "}
-                    {completed.new_runtime.display_name}
+                    {t("nowRuns", {
+                      agent: agent.name,
+                      model: completed.new_runtime.model_identifier ?? completed.new_runtime.display_name,
+                      runtime: completed.new_runtime.display_name,
+                    })}
                   </span>
                   {/* Task #26 — the switch DB/config change and the agent
                       restart that makes it actually take effect are no
@@ -286,11 +286,11 @@ export function RuntimeSwitchModal({
                     >
                       <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                       <div>
-                        <div className="font-medium">Restart failed</div>
+                        <div className="font-medium">{t("restartFailedTitle")}</div>
                         <div className="opacity-80">
-                          The switch is saved, but the automatic restart didn&apos;t go through
-                          {completed.restart_skip_reason ? ` (${completed.restart_skip_reason})` : ""}.
-                          Retry the restart manually.
+                          {completed.restart_skip_reason
+                            ? t("restartFailedBodyReason", { reason: completed.restart_skip_reason })
+                            : t("restartFailedBody")}
                         </div>
                       </div>
                     </div>
@@ -306,9 +306,9 @@ export function RuntimeSwitchModal({
                     >
                       <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                       <div>
-                        <div className="font-medium">Restart pending</div>
+                        <div className="font-medium">{t("restartPendingTitle")}</div>
                         <div className="opacity-80">
-                          {completed.restart_skip_reason ?? "The automatic restart was skipped."}
+                          {completed.restart_skip_reason ?? t("restartSkippedFallback")}
                         </div>
                       </div>
                     </div>
@@ -319,7 +319,7 @@ export function RuntimeSwitchModal({
                       data-testid="restart-done-note"
                     >
                       <Check size={12} />
-                      Agent restarted automatically
+                      {t("restartDone")}
                     </div>
                   )}
                   <button
@@ -330,7 +330,7 @@ export function RuntimeSwitchModal({
                     className="mt-3 text-[12px] px-4 py-1.5 rounded-lg cursor-pointer transition-all"
                     style={{ backgroundColor: C.accent, color: C.onAccent }}
                   >
-                    Close
+                    {t("close")}
                   </button>
                 </div>
               ) : (
@@ -347,7 +347,7 @@ export function RuntimeSwitchModal({
                     className="text-[12px] font-medium"
                     style={{ color: "var(--color-text-secondary)" }}
                   >
-                    Harness
+                    {t("harnessLabel")}
                   </label>
                   <select
                     id="harness-select"
@@ -362,7 +362,7 @@ export function RuntimeSwitchModal({
                     }}
                   >
                     {agent.harness == null && (
-                      <option value="">Default (derived from provider)</option>
+                      <option value="">{t("harnessDefault")}</option>
                     )}
                     {compatMatrix?.harnesses.map((h) => {
                       const incompatible = targetCompat ? !targetCompat.compatible_harnesses.includes(h.key) : false;
@@ -374,8 +374,7 @@ export function RuntimeSwitchModal({
                           disabled={incompatible}
                           title={incompatible ? reason : undefined}
                         >
-                          {h.label}
-                          {incompatible ? " — incompatible" : ""}
+                          {incompatible ? t("harnessOptionIncompatible", { label: h.label }) : h.label}
                         </option>
                       );
                     })}
@@ -386,7 +385,7 @@ export function RuntimeSwitchModal({
                       style={{ color: STATUS_TEXT.error }}
                       data-testid="harness-incompatible-reason"
                     >
-                      {selectedHarnessIncompatibleReason ?? "This harness is not compatible with the target runtime."}
+                      {selectedHarnessIncompatibleReason ?? t("harnessIncompatibleFallback")}
                     </div>
                   )}
                 </div>
@@ -396,7 +395,7 @@ export function RuntimeSwitchModal({
                 {previewLoading && (
                   <div className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]">
                     <Loader2 size={12} className="animate-spin" />
-                    Checking compatibility…
+                    {t("checking")}
                   </div>
                 )}
                 {previewErrMsg && (
@@ -410,7 +409,7 @@ export function RuntimeSwitchModal({
                   >
                     <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-medium">Switch blocked</div>
+                      <div className="font-medium">{t("blockedTitle")}</div>
                       <div className="opacity-80">{previewErrMsg}</div>
                     </div>
                   </div>
@@ -421,7 +420,7 @@ export function RuntimeSwitchModal({
                       {preview.old_runtime ? (
                         <MiniRuntimeChip runtime={preview.old_runtime} />
                       ) : (
-                        <span className="font-mono text-[11px] text-[var(--color-text-muted)]">— no runtime set —</span>
+                        <span className="font-mono text-[11px] text-[var(--color-text-muted)]">{t("noRuntime")}</span>
                       )}
                       <span
                         className={singleInstanceBlocked ? "opacity-50 cursor-not-allowed" : ""}
@@ -451,13 +450,11 @@ export function RuntimeSwitchModal({
                       >
                         <Lock size={13} className="mt-0.5 shrink-0" />
                         <div>
-                          <div className="font-medium">
-                            Single-instance runtime — switch not possible
-                          </div>
+                          <div className="font-medium">{t("singleInstanceTitle")}</div>
                           <div className="opacity-80">
                             {targetLocked
-                              ? "Target runtime is single-instance and doesn't accept additional agents."
-                              : "Source runtime is single-instance and can't be released."}
+                              ? t("singleInstanceTarget")
+                              : t("singleInstanceSource")}
                           </div>
                         </div>
                       </div>
@@ -479,12 +476,8 @@ export function RuntimeSwitchModal({
                       >
                         <RefreshCw size={13} className="mt-0.5 shrink-0" />
                         <div>
-                          <div className="font-medium">In-place switch</div>
-                          <div className="opacity-80">
-                            Host agent — no parallel container. The runtime binding is
-                            rewritten and the session restarts briefly (short session
-                            restart, current work is lost).
-                          </div>
+                          <div className="font-medium">{t("inplaceTitle")}</div>
+                          <div className="opacity-80">{t("inplaceBody")}</div>
                         </div>
                       </div>
                     )}
@@ -501,12 +494,8 @@ export function RuntimeSwitchModal({
                       >
                         <Box size={13} className="mt-0.5 shrink-0" />
                         <div>
-                          <div className="font-medium">Container image will change</div>
-                          <div className="opacity-80">
-                            Switching between claude-code and openclaude — the container is
-                            <code className="font-mono mx-1">--force-recreate</code>
-                            rebuilt. Expected duration ~30–90s.
-                          </div>
+                          <div className="font-medium">{t("imageTitle")}</div>
+                          <div className="opacity-80">{t("imageBody")}</div>
                         </div>
                       </div>
                     )}
@@ -523,7 +512,7 @@ export function RuntimeSwitchModal({
                       >
                         <div className="flex items-center gap-1.5 font-medium">
                           <AlertTriangle size={12} />
-                          Notes
+                          {t("notes")}
                         </div>
                         <ul className="list-disc pl-5 opacity-90">
                           {preview.warnings.map((w, i) => (
@@ -547,11 +536,13 @@ export function RuntimeSwitchModal({
                   >
                     <div className="flex items-center gap-1.5 font-medium">
                       <Zap size={12} />
-                      Agent is working on an active task
+                      {t("busyTitle")}
                     </div>
                     <div className="opacity-80">
-                      <span className="font-mono">{agent.current_task_id?.slice(0, 8)}</span> is running.
-                      Switch without force returns 409. The active session will be lost.
+                      {t.rich("busyBody", {
+                        taskId: agent.current_task_id?.slice(0, 8) ?? "",
+                        id: (chunks) => <span className="font-mono">{chunks}</span>,
+                      })}
                     </div>
                     <label className="flex items-center gap-2 cursor-pointer pt-1">
                       <input
@@ -560,7 +551,7 @@ export function RuntimeSwitchModal({
                         onChange={(e) => setForceWhenInProgress(e.target.checked)}
                         className="w-3.5 h-3.5 cursor-pointer"
                       />
-                      <span>Switch anyway (force)</span>
+                      <span>{t("force")}</span>
                     </label>
                   </div>
                 )}
@@ -569,12 +560,12 @@ export function RuntimeSwitchModal({
                 {submitting && progress?.step !== "rolled_back" && (
                   <div className="space-y-1.5" data-testid="switch-progress-stepper">
                     {SWITCH_STEPS.map((step, i) => {
-                      const activeIdx = SWITCH_STEPS.findIndex((s) => s.key === progress?.step);
+                      const activeIdx = SWITCH_STEPS.findIndex((s) => s === progress?.step);
                       const isDone = activeIdx >= 0 && i < activeIdx;
                       const isActive = i === activeIdx;
                       return (
                         <div
-                          key={step.key}
+                          key={step}
                           className="flex items-center gap-2 text-[12px]"
                           style={{
                             color: isDone
@@ -591,7 +582,7 @@ export function RuntimeSwitchModal({
                           ) : (
                             <span className="w-3 h-3 inline-block" />
                           )}
-                          {step.label}
+                          {t(`steps.${step}`)}
                         </div>
                       );
                     })}
@@ -611,7 +602,7 @@ export function RuntimeSwitchModal({
                   >
                     <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-medium">Rolled back to previous runtime</div>
+                      <div className="font-medium">{t("rolledBack")}</div>
                       {progress.error && <div className="opacity-80">{progress.error}</div>}
                     </div>
                   </div>
@@ -621,7 +612,7 @@ export function RuntimeSwitchModal({
                 {longSwitch && (
                   <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)]">
                     <Loader2 size={12} className="animate-spin" />
-                    Rebuilding container, ~60s…
+                    {t("longSwitch")}
                   </div>
                 )}
 
@@ -655,9 +646,9 @@ export function RuntimeSwitchModal({
                           qc.invalidateQueries({ queryKey: ["runtimes"] });
                           qc.invalidateQueries({ queryKey: ["agents"] });
                           qc.invalidateQueries({ queryKey: ["agent", agent.id] });
-                          notify.success(`${agent.name} reloaded`);
+                          notify.success(t("reloaded", { name: agent.name }));
                         } catch (e) {
-                          notify.error((e as Error).message ?? "Reload failed");
+                          notify.error((e as Error).message || t("reloadFailed"));
                         } finally {
                           setReloading(false);
                         }
@@ -667,7 +658,7 @@ export function RuntimeSwitchModal({
                       style={{ color: "var(--color-text-secondary)", border: "1px solid var(--color-border)" }}
                     >
                       {reloading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-                      Reload
+                      {t("reload")}
                     </button>
                   )}
                 </div>
@@ -678,7 +669,7 @@ export function RuntimeSwitchModal({
                     className="text-[12px] px-3 py-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                     style={{ color: "var(--color-text-secondary)" }}
                   >
-                    Cancel
+                    {t("cancel")}
                   </button>
                   <button
                     onClick={handleSubmit}
@@ -691,16 +682,16 @@ export function RuntimeSwitchModal({
                     }
                     title={
                       blockedBySingleInstance
-                        ? "Single-instance runtime — switch not possible"
+                        ? t("singleInstanceTitle")
                         : selectedHarnessIncompatible
-                          ? (selectedHarnessIncompatibleReason ?? "Harness incompatible with target runtime")
+                          ? (selectedHarnessIncompatibleReason ?? t("harnessIncompatibleTitle"))
                           : undefined
                     }
                     className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg cursor-pointer transition-all disabled:cursor-not-allowed disabled:opacity-40"
                     style={{ backgroundColor: C.accent, color: C.onAccent }}
                   >
                     {submitting ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />}
-                    Switch
+                    {t("submit")}
                   </button>
                 </div>
               </div>

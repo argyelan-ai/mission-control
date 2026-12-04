@@ -46,6 +46,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "operator",
       name: "Operator",
+      nameKey: "nameOperator",
       roleKey: "roleOperator",
       runtime: "human",
       status: "online",
@@ -90,6 +91,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "developer",
       name: "Developer",
+      nameKey: "nameDeveloper",
       roleKey: "roleDeveloper",
       runtime: "docker",
       status: "online",
@@ -102,6 +104,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "local-dev",
       name: "Local Dev",
+      nameKey: "nameLocalDev",
       roleKey: "roleDeveloper",
       runtime: "docker",
       status: "online",
@@ -114,6 +117,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "reviewer",
       name: "Reviewer",
+      nameKey: "nameReviewer",
       roleKey: "roleReviewer",
       runtime: "docker",
       status: "online",
@@ -126,6 +130,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "media",
       name: "Media",
+      nameKey: "nameMedia",
       roleKey: "roleContent",
       runtime: "docker",
       status: "online",
@@ -138,6 +143,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "writer",
       name: "Writer",
+      nameKey: "nameWriter",
       roleKey: "roleContent",
       runtime: "docker",
       status: "online",
@@ -150,6 +156,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "researcher",
       name: "Researcher",
+      nameKey: "nameResearcher",
       roleKey: "roleResearch",
       runtime: "docker",
       status: "online",
@@ -162,6 +169,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "deployer",
       name: "Deployer",
+      nameKey: "nameDeployer",
       roleKey: "roleDeploy",
       runtime: "docker",
       status: "online",
@@ -174,6 +182,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "tester",
       name: "Tester",
+      nameKey: "nameTester",
       roleKey: "roleQA",
       runtime: "docker",
       status: "online",
@@ -186,6 +195,7 @@ export const ORG_CHART: OrgChartData = {
     {
       id: "installer",
       name: "Installer",
+      nameKey: "nameInstaller",
       roleKey: "rolePlugins",
       runtime: "docker",
       status: "offline",

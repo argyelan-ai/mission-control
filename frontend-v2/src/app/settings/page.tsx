@@ -1094,6 +1094,7 @@ function ApiKeysSection({
   const t = useTranslations("settings.apikeys");
   const tRoot = useTranslations("settings");
   const tProviderDesc = useTranslations("providerDescriptions");
+  const tProviderLabel = useTranslations("providerLabels");
   const queryClient = useQueryClient();
   const [addingKey, setAddingKey] = useState<string | null>(null);
   const [newValue, setNewValue] = useState("");
@@ -1216,7 +1217,7 @@ function ApiKeysSection({
                         className="text-sm font-medium"
                         style={{ color: "var(--color-text-primary)" }}
                       >
-                        {tmpl.label}
+                        {tProviderLabel.has(tmpl.key) ? tProviderLabel(tmpl.key) : tmpl.label}
                       </span>
                       {!isSet && (
                         <span
