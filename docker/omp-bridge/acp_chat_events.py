@@ -138,6 +138,28 @@ _RESULT_TRUNCATE_LEN = 4000
 # and the tests.
 PREVIEW_CUSTOM_TYPE = "acp-preview"
 
+#: Text-preview pace, shared by the chat daemon (acp_chat) and the task path
+#: (bridge.run_acp_once): the first snapshot of a text segment goes out at
+#: once, after that at most one every ``PREVIEW_INTERVAL_S``.
+#:
+#: 0.1 s (04.12.2026, was ">200 chars OR 0.25 s"): the operator wants the
+#: words to appear as promptly as in the Claude app. A snapshot every 0.1 s
+#: is below what reads as a delay, and the chat's reveal (useSmoothReveal)
+#: runs the new words in between. There is deliberately NO growth trigger
+#: any more: under the old OR rule it only ever ADDED writes, and only for
+#: fast engines (a 400 tok/s engine would have flushed on every chunk —
+#: dozens of full snapshots a second), where 0.1 s already carries plenty of
+#: new words. The time rule caps the channel at 10 snapshots a second for
+#: every engine.
+PREVIEW_INTERVAL_S = 0.1
+
+
+def preview_flush_due(throttle: dict[str, Any], now: float) -> bool:
+    """Is a text snapshot due? ``throttle``: the caller's ``{"chars", "at",
+    "pending"}``; ``chars < 0`` marks a segment whose first snapshot has not
+    gone out (turn start, or a text line was just written — D7)."""
+    return throttle["chars"] < 0 or now - throttle["at"] >= PREVIEW_INTERVAL_S
+
 # customType of a forwarded ACP `plan` update (the agent's todo list). The
 # backend's omp_chat parser turns it into a `todo` snapshot event
 # (backend/app/services/chat_todos.py).
@@ -2088,6 +2110,8 @@ class PreviewEventSink:
         instead (``beside``)."""
         self._session_id = session_id or "acp-session"
         self._path: Optional[Path] = None
+        #: Set by ``begin_turn``: the next write replaces the file.
+        self._replace_next = False
         if directory is not None or previews_dir is not None:
             try:
                 pdir = (Path(previews_dir) if previews_dir is not None
@@ -2142,13 +2166,27 @@ class PreviewEventSink:
     def path(self) -> Optional[Path]:
         return self._path
 
+    def begin_turn(self) -> None:
+        """A turn starts: its FIRST write replaces the file instead of
+        appending. Only the running answer's snapshots matter, and every
+        snapshot repeats the whole segment so far — appended over a long
+        session the file grew to twice the transcript (live 04.12.2026:
+        1.3 MB of previews beside a 0.6 MB transcript, mostly thinking
+        snapshots), and more so at the faster ``PREVIEW_INTERVAL_S``. Now it
+        holds one turn. No I/O here (the turn's start stays as quick as
+        before); a turn that writes no preview leaves the file alone.
+        Readers take a shrunk file as "read from the start" (backend
+        ``_read_preview_channel``)."""
+        self._replace_next = True
+
     def write(self, lines: list[str]) -> None:
         if not lines or self._path is None:
             return
         try:
-            with open(self._path, "a", encoding="utf-8") as fh:
+            with open(self._path, "w" if self._replace_next else "a", encoding="utf-8") as fh:
                 for line in lines:
                     fh.write(line + "\n")
+            self._replace_next = False
         except OSError:
             # Disk gone/ro — the preview dies quietly; the run goes on.
             self._path = None
