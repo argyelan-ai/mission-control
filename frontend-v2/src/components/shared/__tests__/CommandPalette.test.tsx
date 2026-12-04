@@ -80,6 +80,9 @@ vi.mock("@/components/voice/VoiceWidget", () => ({ useVoiceContext: () => jarvis
 
 import CommandPalette from "../CommandPalette";
 import { NEW_CHAT_HREF } from "@/components/layout/ChatList";
+import { paletteCommands } from "@/extensionPoints/paletteCommands";
+import { navPages } from "@/extensionPoints/navPages";
+import { Rocket } from "lucide-react";
 
 const row = (key: string, title: string, at: string, extra: Record<string, unknown> = {}) => {
   const [kind, id] = key.split(":");
@@ -392,5 +395,61 @@ describe("CommandPalette — Jarvis (classic voice), voice PR 5", () => {
   it("no Jarvis item when the live voice is off — the sidebar mic is Jarvis then", () => {
     renderPalette();
     expect(screen.queryByTestId("palette-jarvis")).toBeNull();
+  });
+});
+
+// ADR-107: commands and pages come from the `palette.command` and `nav.page`
+// registries — a registered entry shows up without touching the palette.
+// Sabotage probe: build `commands` from a fixed list or `pages` from
+// NAV_TREE again → red.
+describe("CommandPalette — read from the registries", () => {
+  it("a registered command is listed and runs with navigate + close", () => {
+    const run = vi.fn(({ navigate }: { navigate: (h: string) => void }) => navigate("/test-target"));
+    const off = paletteCommands.register({
+      id: "test-launch",
+      buildingBlock: "core",
+      label: { key: "test.launch", fallback: "Launch the probe" },
+      icon: Rocket,
+      keywords: ["rakete"],
+      run,
+    });
+    try {
+      renderPalette();
+      const commands = group("palette-group-commands")!;
+      expect(within(commands).getByText("Launch the probe")).toBeInTheDocument();
+      fireEvent.change(input(), { target: { value: "rakete" } });
+      fireEvent.click(within(group("palette-group-commands")!).getByText("Launch the probe"));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(nav.push).toHaveBeenCalledWith("/test-target");
+      expect(state.setCommandPaletteOpen).toHaveBeenCalledWith(false);
+    } finally {
+      off();
+    }
+  });
+
+  it("a registered page is found while typing, by its label and its keywords", () => {
+    const off = navPages.register({
+      id: "test-devices",
+      buildingBlock: "core",
+      label: { key: "test.devices", fallback: "Device status" },
+      icon: Rocket,
+      href: "/test-devices",
+      defaultPlacement: "more",
+      keywords: ["fans"],
+    });
+    try {
+      renderPalette();
+      fireEvent.change(input(), { target: { value: "fans" } });
+      fireEvent.click(within(group("palette-group-pages")!).getByText("Device status"));
+      expect(nav.push).toHaveBeenCalledWith("/test-devices");
+    } finally {
+      off();
+    }
+  });
+
+  it("the page's English name still finds it ('sessions' → Chats)", () => {
+    renderPalette();
+    fireEvent.change(input(), { target: { value: "sessions" } });
+    expect(within(group("palette-group-pages")!).getByText("Chats")).toBeInTheDocument();
   });
 });

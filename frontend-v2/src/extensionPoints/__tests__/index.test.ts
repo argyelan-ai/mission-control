@@ -36,6 +36,6 @@ describe("the extension point index", () => {
     const blocks = new Set(
       EXTENSION_POINTS.flatMap((p) => p.registry.all().map((e) => e.buildingBlock)),
     );
-    expect([...blocks].sort()).toEqual(["browser", "changes", "group-result"]);
+    expect([...blocks].sort()).toEqual(["bench-studio", "browser", "changes", "core", "group-result"]);
   });
 });

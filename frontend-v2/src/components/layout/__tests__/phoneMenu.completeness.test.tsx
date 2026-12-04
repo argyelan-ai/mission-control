@@ -10,9 +10,11 @@
  * drawer, the Knowledge landing or More (account, board, log out and theme
  * stay in Settings).
  *
- * The expected set is built from the whole navigation tree (NAV_TREE +
- * CHROME_ITEMS), not from the new menus' own generators, so dropping a
- * destination anywhere turns this red.
+ * The expected set is built from the whole `nav.page` registry (ADR-107)
+ * plus CHROME_ITEMS, not from the menus' own placement logic, so dropping a
+ * destination anywhere turns this red. A page registered in the test shows up
+ * as a main row or on More by itself (sabotage probe: render a fixed list in
+ * MainNavRows or MorePagesSection → red).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within, cleanup } from "@testing-library/react";
@@ -97,7 +99,9 @@ vi.mock("@/components/shared/CreateTaskModal", () => ({
     openRequest ? <div data-testid="create-task-modal" /> : null,
 }));
 
-import { CHROME_ITEMS, NAV_TREE } from "@/lib/nav";
+import { CHROME_ITEMS } from "@/lib/nav";
+import { navPages } from "@/extensionPoints/navPages";
+import { Rocket } from "lucide-react";
 import MobileNav, { MobileNavProvider } from "../MobileNav";
 import { ChatDrawer } from "../ChatDrawer";
 import { MorePagesSection } from "@/components/settings/MorePagesSection";
@@ -123,11 +127,8 @@ const pathOf = (href: string | null) => (href ?? "").split("?")[0];
 const linksIn = (el: HTMLElement) =>
   [...el.querySelectorAll("a[href]")].map((a) => pathOf(a.getAttribute("href")));
 
-/** Every route the old drawer listed: the whole NAV_TREE + the chrome row (Settings). */
-const OLD_DRAWER_ROUTES = [
-  ...NAV_TREE.flatMap((g) => g.children.map((c) => c.href)),
-  ...CHROME_ITEMS,
-];
+/** Every page with a menu entry (the whole `nav.page` registry) + the chrome row (Settings). */
+const OLD_DRAWER_ROUTES = [...navPages.all().map((p) => p.href), ...CHROME_ITEMS];
 
 /** Every route reachable on the phone without a URL: app bar + drawer + Knowledge + More. */
 async function reachablePhoneRoutes(): Promise<Set<string>> {
@@ -165,6 +166,41 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     const found = await reachablePhoneRoutes();
     const missing = OLD_DRAWER_ROUTES.filter((h) => !found.has(h));
     expect(missing).toEqual([]);
+  });
+
+  it("a page registered for main is a drawer row, one registered for More is on More", async () => {
+    const offMain = navPages.register({
+      id: "test-main",
+      buildingBlock: "core",
+      label: { key: "test.main", fallback: "Probe main" },
+      icon: Rocket,
+      href: "/test-main",
+      defaultPlacement: "main",
+    });
+    const offMore = navPages.register({
+      id: "test-more",
+      buildingBlock: "core",
+      label: { key: "test.more", fallback: "Probe more" },
+      icon: Rocket,
+      href: "/test-more",
+      defaultPlacement: "more",
+    });
+    try {
+      renderPhoneChrome();
+      await userEvent.click(screen.getByTestId("drawer-button"));
+      const drawer = screen.getByTestId("chat-drawer");
+      expect(drawer.querySelector('a[data-tab="test-main"]')).toHaveAttribute("href", "/test-main");
+      expect(within(drawer).getByText("Probe main")).toBeInTheDocument();
+      cleanup();
+      wrap(<MorePagesSection />);
+      expect(within(screen.getByTestId("more-pages")).getByRole("link", { name: /Probe more/ })).toHaveAttribute(
+        "href",
+        "/test-more",
+      );
+    } finally {
+      offMain();
+      offMore();
+    }
   });
 
   it("the phone chrome has no bottom dock", () => {
