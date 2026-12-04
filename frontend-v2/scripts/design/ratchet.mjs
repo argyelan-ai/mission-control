@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Design-token ratchet (DESIGN.md "Komposition" K5/K6 and the scales in
+// Design-token ratchet (DESIGN.md "Composition" K5/K6 and the scales in
 // globals.css). Counts free values that bypass the tokens — arbitrary pixel
 // font sizes, off-scale spacing, inline hex/rgba colours, free tracking — and
 // compares the TOTAL per rule with ratchet-baseline.json:

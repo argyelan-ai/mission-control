@@ -520,7 +520,7 @@ export function FloatingVoiceCall() {
       className="shrink-0 px-3 pb-safe-bottom md:p-0 md:absolute md:bottom-4 md:right-6 md:z-30 md:w-96"
     >
       {/* Shadow on desktop only: on the phone the bar sits in the flow
-          (DESIGN "Flach-Regel" — surfaces in the page flow carry none). */}
+          (DESIGN "Flat rule" — surfaces in the page flow carry none). */}
       <div className="rounded-xl md:shadow-elevated">
         <VoiceCallCompact call={ctx.call} target={ctx.target} />
       </div>

@@ -74,7 +74,7 @@ concrete changes plus what must **stay**. It never edits DESIGN.md and never mer
 15. Two words or two languages for one state ("Blocked" next to "Blockiert") (K10)
 16. Every button the same outlined box — no primary action (K11)
 17. General slop: purple/cyan gradients, glow, glass, emoji (DESIGN.md forbids them already)
-18. A dialog, menu or sheet rendered inside its caller → it gets clipped by `overflow` or a `mask-image`; render it into `document.body` (DESIGN.md, Portal-Regel)
+18. A dialog, menu or sheet rendered inside its caller → it gets clipped by `overflow` or a `mask-image`; render it into `document.body` (DESIGN.md, Portal rule)
 
 ## 5 · Guards and tools
 

@@ -6,47 +6,47 @@ product
 
 ## Users
 
-Der Operator — betreibt Mission Control selbst-gehostet für die eigene Arbeit. IT-Profi, kein Frontend-Entwickler. Nutzt MC abends und am Wochenende, oft remote vom Notebook oder Handy. Er führt: Richtung, Freigaben, Prioritäten — er will kein Feuer löschen.
+The operator — runs Mission Control self-hosted for their own work. An IT professional, not a frontend developer. Uses MC in the evening and at weekends, often remotely from a laptop or phone. The operator leads: direction, approvals, priorities — and does not want to fight fires.
 
-Sekundär: Agenten erscheinen im UI als Startpunkt eines Chats (mit Eingang und Notizbuch, ADR-106); kurzlebige Arbeits-Sessions („Köpfe") bleiben eine Vorschau, bis ROADMAP-Etappe 2 über sie entscheidet. Die dauerhafte Agenten-Flotte ruht und bleibt für bestehende Installationen verfügbar.
+Secondary: agents appear in the UI as the starting point of a chat (with an inbox and a notebook, ADR-106); short-lived work sessions ("heads") stay a preview until ROADMAP stage 2 decides on them. The permanent agent fleet is dormant and stays available for existing installations.
 
 ## Product Purpose
 
-Das Cockpit für die eigene KI: ein Chat, die eigenen Modelle und Geräte, das eigene Wissen — auf eigener Hardware, so einfach wie Claude, von jedem installierbar ([ADR-102](docs/decisions/102-cockpit-direction.md), ersetzt den Nordstern „autonomes Team" aus ADR-085).
+The cockpit for your own AI: one chat, your own models and devices, your own knowledge — on your own hardware, as simple as Claude, installable by anyone ([ADR-102](docs/decisions/102-cockpit-direction.md), replaces the north star "autonomous team" from ADR-085).
 
-Gearbeitet wird in Chats statt mit festen Agenten: jeder Chat wählt Modell und Harness und kann beides jederzeit wechseln; ein Agent ist nur der Startpunkt eines Chats ([ADR-106](docs/decisions/106-everything-is-a-chat.md)). Lokale KI und Geräte gehören zum Kern, die Cloud ist Rückfall. Der Kern bleibt schlank (Chat, Modelle und Geräte, Wissen und Projekte, Insights); alles andere ist ein Modul. Das Handy ist ein vollwertiger Client.
+Work happens in chats instead of with fixed agents: each chat picks its model and harness and can change both at any time; an agent is only the starting point of a chat ([ADR-106](docs/decisions/106-everything-is-a-chat.md)). Local AI and devices belong to the core, the cloud is the fallback. The core stays slim (chat, models and devices, knowledge and projects, insights); everything else is a module. The phone is a full client.
 
-Erfolg heisst: der Operator nutzt MC täglich, landet im letzten Chat und sieht in Sekunden, was auf ihn wartet, was herauskam und was es gekostet hat. Das UI ist ein Arbeitsinstrument, kein Showcase.
+Success means: the operator uses MC every day, lands in the last chat and sees within seconds what is waiting for them, what came out and what it cost. The UI is a working instrument, not a showcase.
 
-Regeln: [docs/PRINCIPLES.md](docs/PRINCIPLES.md) · Stand und nächste Schritte: [docs/ROADMAP.md](docs/ROADMAP.md).
+Rules: [docs/PRINCIPLES.md](docs/PRINCIPLES.md) · Status and next steps: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Brand Personality
 
-Ernst. Ruhig. Präzise. — „Serious. Dark. No neon. No purple." (colors.ts-Doktrin)
+Serious. Calm. Precise. — "Serious. Dark. No neon. No purple." (the colors.ts doctrine)
 
-Dunkel ist der Standard und der Charakter. Ein heller Modus existiert als Option pro Browser (Einstellungen → Darstellung, ADR-087) und folgt denselben Regeln — er ersetzt den dunklen Standard nicht.
+Dark is the default and the character. A light mode exists as a per-browser option (Settings → Appearance, ADR-087) and follows the same rules — it does not replace the dark default.
 
-Das Gefühl eines Operations-Rooms: konzentriert, vertrauenswürdig, unaufgeregt. Referenzen: Bloomberg Terminal (Dichte + Ernsthaftigkeit), Linear.app (Präzision + Reduktion), Stripe Dashboard (Klarheit). Vertrauen entsteht durch Zurückhaltung — das System wirkt kompetent, weil es nicht um Aufmerksamkeit buhlt.
+The feel of an operations room: focused, trustworthy, unexcited. References: Bloomberg Terminal (density + seriousness), Linear.app (precision + reduction), Stripe Dashboard (clarity). Trust comes from restraint — the system looks competent because it does not beg for attention.
 
 ## Anti-references
 
-- **Generisches AI-Tool-Lila** (#8B5CF6/#7C3AED-Dashboards mit Purple-Gradient): MC hatte genau diesen Look und hat ihn mit der MC=Teal-Entscheidung (Juni 2026) bewusst abgelegt. Lila ist verboten.
-- **Neon-Glow & Glassmorphism als Deko**: keine leuchtenden Schatten, kein backdrop-blur ohne Funktion.
-- **Status-Feuerwerk**: keine 5 gleichlauten, gesättigten Farben pro Screen. Statusfarben sind gedämpft und sparsam.
-- **SaaS-Marketing-Ästhetik**: Hero-Metriken, Gradient-Text, identische Karten-Grids — das ist eine Arbeitskonsole, keine Landing Page.
+- **Generic AI-tool purple** (#8B5CF6/#7C3AED dashboards with a purple gradient): MC had exactly this look and deliberately dropped it with the MC=Teal decision (June 2026). Purple is forbidden.
+- **Neon glow & glassmorphism as decoration**: no glowing shadows, no backdrop-blur without a function.
+- **Status fireworks**: no 5 equally loud, saturated colors per screen. Status colors are muted and sparing.
+- **SaaS marketing aesthetic**: hero metrics, gradient text, identical card grids — this is a working console, not a landing page.
 
 ## Design Principles
 
-1. **Eine Stimme.** Ein Akzent (Clay, sparsam — Stand v5 „Signal · warm", Werte in DESIGN.md), Grau für Struktur. Farbe bedeutet Zustand oder Aktion — nie Dekoration.
-2. **Status ist Information.** STATUS/LANE-Vokabular ist app-weit identisch: dieselbe Farbe heisst auf jeder Seite dasselbe.
-3. **Ruhe vor Reiz.** Kein Glow, kein Blur, kein Effekt ohne Funktion. Die Aufmerksamkeit gehört den Daten und den Agents.
-4. **Single Source.** `colors.ts` ist das einzige Farb-Vokabular. Lokale Paletten und Inline-Hex sind Regressions, keine Gestaltungsfreiheit.
-5. **Bedienbar bleibt benutzbar.** Tastatur, Screenreader, Zoom — WCAG AA ist Untergrenze, nicht Ziel.
+1. **One voice.** One accent (Clay, used sparingly — state v5 "Signal · warm", values in DESIGN.md), gray for structure. Color means state or action — never decoration.
+2. **Status is information.** The STATUS/LANE vocabulary is identical across the app: the same color means the same thing on every page.
+3. **Calm over stimulus.** No glow, no blur, no effect without a function. Attention belongs to the data and the agents.
+4. **Single source.** `colors.ts` is the only color vocabulary. Local palettes and inline hex are regressions, not design freedom.
+5. **Operable stays usable.** Keyboard, screen reader, zoom — WCAG AA is the lower bound, not the goal.
 
 ## Accessibility & Inclusion
 
-- WCAG 2.2 AA als verbindlicher Standard, verifiziert per accesslint-Live-Scans (Stand Juni 2026: 0 Violations auf Home + Neuer-Auftrag-Modal inkl. aller aufgeklappten Zustände).
-- Body-/Label-Text ≥4.5:1 auf allen Hintergründen (#050505–#161616); `textDim` nur für Deko/inaktive Icons.
-- Interaktive Elemente mit echten Labels (aria-label / htmlFor+id), Fokus sichtbar, keine Keyboard-Traps.
-- Pinch-Zoom nie blockieren (kein `maximumScale: 1`), `prefers-reduced-motion` respektieren.
-- UI-Tests fahren alle Zustände aktiv durch (Modi, Akkordeons, Toggles) — ein Scan des Default-Zustands ist kein UI-Test.
+- WCAG 2.2 AA as the binding standard, verified by accesslint live scans (as of June 2026: 0 violations on Home + the New Task modal, including all expanded states).
+- Body/label text ≥4.5:1 on all backgrounds (#050505–#161616); `textDim` only for decoration/inactive icons.
+- Interactive elements with real labels (aria-label / htmlFor+id), visible focus, no keyboard traps.
+- Never block pinch zoom (no `maximumScale: 1`), respect `prefers-reduced-motion`.
+- UI tests actively walk through all states (modes, accordions, toggles) — a scan of the default state is not a UI test.

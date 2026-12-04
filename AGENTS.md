@@ -98,12 +98,12 @@ Before the first code change, in your plan or run record (not in the PR).
 
 ### Anything visible in `frontend-v2/`
 
-[DESIGN.md](DESIGN.md) is the only design rule source (read its **Komposition**
+[DESIGN.md](DESIGN.md) is the only design rule source (read its **Composition (binding)**
 table, K1–K14, first); [docs/design/ui-craft.md](docs/design/ui-craft.md) is
 the procedure: fix vs. structure, steps, ratchet and `design:budget`, rubric.
 
 - **Dialogs, menus and sheets render into `document.body`** (portal), so a
-  clipped or masked parent cannot hide them (DESIGN.md, Portal-Regel).
+  clipped or masked parent cannot hide them (DESIGN.md, Portal rule).
 - **Click every new or changed action live** at desktop 1440 px **and** phone
   390 px and keep a picture of each. A green jsdom test does not prove that
   something is visible or reachable.
