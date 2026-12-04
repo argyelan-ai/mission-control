@@ -1,99 +1,99 @@
-# v4 — Plan Komplett-Neuaufbau Frontend („clean sheet")
+# v4 — Full Frontend Rebuild Plan ("clean sheet")
 
-> **Status: ENTWURF / wartet auf Operator-Go.** Erstellt 2026-07-18 nach dem
-> Operator-Feedback „v3 sieht inkonsistent aus". Dieser Plan beschreibt den
-> vollständigen Neuaufbau des MC-Frontends mit echtem Design-System —
-> statt v3s Token-Reskin auf gewachsenen Strukturen.
+> **Status: DRAFT / waiting for operator go.** Created 2026-07-18 after the
+> operator feedback "v3 looks inconsistent". This plan describes the
+> full rebuild of the MC frontend with a real design system —
+> instead of v3's token reskin on top of grown structures.
 
 ---
 
-## 1. Warum v3 inkonsistent wirkt (ehrliche Analyse)
+## 1. Why v3 looks inconsistent (honest analysis)
 
-| Problem | Ursache |
+| Problem | Cause |
 |---|---|
-| Jede Seite „atmet" anders | v3 hat Tokens/Farben ersetzt, aber die heterogenen Seiten-Layouts behalten (Roster-Tabellen, Karten, Panels, Custom-Grids) |
-| Mikro-Muster ungleichmäßig | Corner-Ticks, Messmarke, label-sys, Cyan-Kanten wurden seitenweise unterschiedlich tief eingesetzt |
-| Kein echtes Komponenten-System | Jede Seite baut Buttons/Cards/Inputs per Hand mit Inline-Styles — ~15 Varianten derselben Primitive |
-| Dichte schwankt | 10px-Mono hier, 16px-Body dort, Padding-Rhythmus nicht durchgehend |
-| Icon-Systeme gemischt | EntityIcon, HarnessIcon, Lucide direkt, Emoji-Reste, Custom-SVGs ohne gemeinsame Größen/Rasten-Regel |
+| Every page "breathes" differently | v3 replaced tokens/colors but kept the heterogeneous page layouts (roster tables, cards, panels, custom grids) |
+| Micro-patterns applied unevenly | Corner ticks, measure mark, label-sys, cyan edges were applied to different depths page by page |
+| No real component system | Every page builds buttons/cards/inputs by hand with inline styles — ~15 variants of the same primitive |
+| Density fluctuates | 10px mono here, 16px body there, padding rhythm not consistent |
+| Mixed icon systems | EntityIcon, HarnessIcon, Lucide directly, leftover emoji, custom SVGs without a shared size/grid rule |
 
-**Lehre:** Reskin reicht nicht. v4 = Struktur neu, Inhalte/Logik bleiben.
+**Lesson:** A reskin is not enough. v4 = new structure, content/logic stay.
 
 ---
 
-## 2. Was aus v3 übernommen wird (bewährt)
+## 2. What is carried over from v3 (proven)
 
-- **Design-Tokens:** Cyan `#00E5FF`, blau-getönte Off-Blacks, Radien eckig, Status-Vokabular (`lib/colors.ts` API)
+- **Design tokens:** Cyan `#00E5FF`, blue-tinted off-blacks, square radii, status vocabulary (`lib/colors.ts` API)
 - **Fonts:** Clash Display + General Sans + JetBrains Mono (self-hosted)
-- **Shell-Konzept:** Sidebar mit Gruppen, Mobile Bottom-Tab-Bar, StatusBar-Datastream (Layout neu gebaut, Konzept bleibt)
-- **EntityIcon / HarnessIcon** (als Teil des neuen Icon-Moduls)
-- **Daten-Schicht komplett:** `lib/api`, `lib/store`, `lib/sse`, React-Query-Nutzung, xterm-Theme, Tests als Verhaltens-Referenz
+- **Shell concept:** Sidebar with groups, mobile bottom tab bar, StatusBar datastream (layout rebuilt, concept stays)
+- **EntityIcon / HarnessIcon** (as part of the new icon module)
+- **Entire data layer:** `lib/api`, `lib/store`, `lib/sse`, React Query usage, xterm theme, tests as behavior reference
 
-## 3. Was wegfliegt
+## 3. What goes away
 
-- Sämtliche Inline-Style-Blöcke in Seiten (ersetzt durch cva-Varianten in Primitives)
-- `GlassCard` (Name+Konzept), `SpotlightCard`-Hover-Spielereien, Corner-Ticks/Messmarke (werden durch EIN konsistentes Card-System ersetzt)
-- Seitenspezifische Ad-hoc-Layouts ohne Archetyp
-- Dead Deps (three/@react-three — 0 Imports), `page.tsx.bak`-Datei
+- All inline-style blocks in pages (replaced by cva variants in primitives)
+- `GlassCard` (name + concept), `SpotlightCard` hover gimmicks, corner ticks/measure mark (replaced by ONE consistent card system)
+- Page-specific ad-hoc layouts without an archetype
+- Dead deps (three/@react-three — 0 imports), `page.tsx.bak` file
 
 ---
 
-## 4. Architektur des Neuaufbaus
+## 4. Architecture of the rebuild
 
-### 4.1 Schichten
+### 4.1 Layers
 
 ```
-tokens/        → unverändert aus v3 (colors.ts, globals.css @theme)
+tokens/        → unchanged from v3 (colors.ts, globals.css @theme)
 primitives/    → Button, IconButton, Input, Select, Textarea, Card,
                  Chip, Badge, Tabs, Dialog, Sheet, Toast, Tooltip,
                  Menu, Switch, Checkbox, Skeleton, EmptyState, PageHeader
 archetypes/    → ListPage, DetailPage, DashboardPage, ConsolePage, FormSheet
-features/      → tasks/, agents/, sessions/, … (Daten-Logik + arcytype-Befüllung)
+features/      → tasks/, agents/, sessions/, … (data logic + archetype filling)
 shell/         → AppShell, Sidebar, TabBar, StatusBar, CommandPalette
 ```
 
-### 4.2 Primitives (zuerst bauen, ~20 Stück)
+### 4.2 Primitives (build first, ~20 of them)
 
-Jede Primitive: cva-Varianten (size/tone/state), keine Inline-Styles in Konsumenten, Radix wo vorhanden. **PageHeader** ist Pflicht für jede Route: `eyebrow (label-sys) / title (display) / meta / actions` — ein Muster, überall.
+Every primitive: cva variants (size/tone/state), no inline styles in consumers, Radix where available. **PageHeader** is mandatory for every route: `eyebrow (label-sys) / title (display) / meta / actions` — one pattern, everywhere.
 
-### 4.3 Archetypes (Seiten-Schablonen)
+### 4.3 Archetypes (page templates)
 
-| Archetyp | Struktur | Verwendet für |
+| Archetype | Structure | Used for |
 |---|---|---|
-| **ListPage** | PageHeader + Toolbar (Suche/Filter/Tabs) + Listen-Body (Rows ODER Cards, nie gemischt) + Pagination/Scroll | Tasks, Agents, Inbox, Files, Repos, Loops, Schedule, News, Content |
-| **DetailPage** | PageHeader (Back, Titel, Meta, Actions) + Spalten-Layout (Main + Aside) | Agent-Detail, Job-Detail, Task-Detail (als Page, nicht Sheet), Repo-Detail |
-| **DashboardPage** | PageHeader + KPI-Reihe + Widget-Grid (Bento, definierte Slot-Typen) | Home, Insights |
-| **ConsolePage** | Vollfläche, Split-View (Master/Terminal), kein Page-Padding | Sessions, Office |
-| **FormSheet** | ResponsiveModal/SlideOver mit FormGrid-Primitive | alle Create/Edit-Dialoge |
+| **ListPage** | PageHeader + Toolbar (search/filter/tabs) + list body (rows OR cards, never mixed) + pagination/scroll | Tasks, Agents, Inbox, Files, Repos, Loops, Schedule, News, Content |
+| **DetailPage** | PageHeader (back, title, meta, actions) + column layout (main + aside) | Agent detail, job detail, task detail (as a page, not a sheet), repo detail |
+| **DashboardPage** | PageHeader + KPI row + widget grid (bento, defined slot types) | Home, Insights |
+| **ConsolePage** | Full surface, split view (master/terminal), no page padding | Sessions, Office |
+| **FormSheet** | ResponsiveModal/SlideOver with FormGrid primitive | all create/edit dialogs |
 
-**Regel:** Eine Seite = EIN Archetyp. Keine Sonderlocken ohne ADR-artigen Eintrag in der Registry.
+**Rule:** One page = ONE archetype. No special cases without an ADR-style entry in the registry.
 
-### 4.4 Icon-Modul
+### 4.4 Icon module
 
-Ein `Icon`-Wrapper mit Größenraster (12/14/16/20/24) und Tönungstoken; EntityIcon + HarnessIcon als Sub-Module. Regel: gleiche Größen für gleiche Semantik (Avatar-Icon immer 16, Row-Meta immer 12, …).
+One `Icon` wrapper with a size grid (12/14/16/20/24) and tint tokens; EntityIcon + HarnessIcon as sub-modules. Rule: same sizes for same semantics (avatar icon always 16, row meta always 12, …).
 
-### 4.5 Motion-Standard
+### 4.5 Motion standard
 
-Framer-Presets als Modul: `enterPage` (fade-up staggered), `openSheet`, `openDialog`, `layoutSpring`. Keine seitenweisen Custom-Transitions.
+Framer presets as a module: `enterPage` (fade-up staggered), `openSheet`, `openDialog`, `layoutSpring`. No per-page custom transitions.
 
 ---
 
-## 5. Feature-Registry (ERWEITERBAR — hier neue Features eintragen)
+## 5. Feature registry (EXTENSIBLE — add new features here)
 
-> Format pro Zeile: **Feature/Route · Archetyp · Datenquelle · benötigte Primitives · Status · Notizen.**
-> Bei neuem Feature: Zeile ergänzen → Archetyp wählen → Primitives checken → loslegen.
-> Neue Primitive NUR bei echtem Bedarf (Registry-Eintrag begründen).
+> Format per row: **feature/route · archetype · data source · required primitives · status · notes.**
+> For a new feature: add a row → pick an archetype → check primitives → get going.
+> New primitive ONLY if genuinely needed (justify in the registry entry).
 
-### 5.1 Bestand (Rebuild-Kandidaten)
+### 5.1 Existing (rebuild candidates)
 
-| # | Feature / Route | Archetyp | Daten | Primitives-Bedarf | Status |
+| # | Feature / Route | Archetype | Data | Primitives needed | Status |
 |---|---|---|---|---|---|
-| 1 | Login `/login` | Dashboard (eigen) | auth | Input, Button, Card | v3 ✓ (übernehmen) |
+| 1 | Login `/login` | Dashboard (own) | auth | Input, Button, Card | v3 ✓ (carry over) |
 | 2 | Home `/` | Dashboard | system, activity, pipeline | KPI, Card, Sparkline, Feed | rebuild |
 | 3 | Tasks `/tasks` | List + Detail | tasks | Toolbar, Row, Chip, Tabs, Sheet | rebuild |
 | 4 | Agents `/agents` | List | agents | Row, Chip, Menu, Sheet | rebuild |
-| 5 | Agent-Detail `/agents/[id]` | Detail | agent, logs | Tabs, Card, FormGrid | rebuild |
-| 6 | Sessions `/sessions` | Console | tmux/ws | Split, Tabs, StatusChip | rebuild (Funktionalität 1:1!) |
+| 5 | Agent detail `/agents/[id]` | Detail | agent, logs | Tabs, Card, FormGrid | rebuild |
+| 6 | Sessions `/sessions` | Console | tmux/ws | Split, Tabs, StatusChip | rebuild (functionality 1:1!) |
 | 7 | Office `/office` | Console | org | Canvas-Wrapper, Zoom | rebuild |
 | 8 | Inbox `/inbox` | List | approvals | Row, Card, ActionBar | rebuild |
 | 9 | Insights `/insights` | Dashboard | metrics | KPI, Chart (recharts-Wrapper), Tabs | rebuild |
@@ -104,40 +104,40 @@ Framer-Presets als Modul: `enterPage` (fade-up staggered), `openSheet`, `openDia
 | 14 | Runtimes `/runtimes` | List | runtimes | Row, Editor, StatusChip | rebuild |
 | 15 | Loops `/loops` | List | loops | Row, Dialog | rebuild |
 | 16 | Schedule `/schedule` | List | jobs | Row, KPI, Heatmap, Dialog | rebuild |
-| 17 | Settings `/settings` | Detail (Sektionen) | user/system | FormGrid, Nav | rebuild |
-| 18 | News `/news` (privat) | List | news | Row, Toolbar, Chip | später (Vertical) |
-| 19 | Content `/content` (privat) | List | content | Row, Card | später (Vertical) |
-| 20 | Bench `/bench` (privat) | List | bench | Row, Dialog | später (Vertical) |
-| 21 | Agent-Wizard `/agents/wizard` | FormSheet (Steps) | wizard | Stepper, FormGrid, Review | rebuild |
+| 17 | Settings `/settings` | Detail (sections) | user/system | FormGrid, Nav | rebuild |
+| 18 | News `/news` (private) | List | news | Row, Toolbar, Chip | later (vertical) |
+| 19 | Content `/content` (private) | List | content | Row, Card | later (vertical) |
+| 20 | Bench `/bench` (private) | List | bench | Row, Dialog | later (vertical) |
+| 21 | Agent wizard `/agents/wizard` | FormSheet (Steps) | wizard | Stepper, FormGrid, Review | rebuild |
 | 22 | Setup `/setup` | FormSheet (Steps) | setup | Stepper | rebuild |
 
-### 5.2 Geplant/neu (Platzhalter — Operator ergänzt)
+### 5.2 Planned/new (placeholders — operator fills in)
 
-| # | Feature / Route | Archetyp | Daten | Primitives-Bedarf | Status |
+| # | Feature / Route | Archetype | Data | Primitives needed | Status |
 |---|---|---|---|---|---|
-| N1 | _(neu)_ Agent Meetings | List + Console | agent_meetings (DB existiert) | Row, Chat-Stream | ☐ idea |
-| N2 | _(neu)_ Notifications-Center | List | notifications (DB existiert) | Row, Badge, Popover | ☐ idea |
-| N3 | _(neu)_ Deploy-History | List (Timeline) | deploy_history (DB existiert) | Timeline, StatusChip | ☐ idea |
-| N4 | _(neu)_ … | … | … | … | ☐ |
+| N1 | _(new)_ Agent Meetings | List + Console | agent_meetings (DB exists) | Row, Chat-Stream | ☐ idea |
+| N2 | _(new)_ Notifications center | List | notifications (DB exists) | Row, Badge, Popover | ☐ idea |
+| N3 | _(new)_ Deploy history | List (timeline) | deploy_history (DB exists) | Timeline, StatusChip | ☐ idea |
+| N4 | _(new)_ … | … | … | … | ☐ |
 
 ---
 
-## 6. Reihenfolge & Prozess
+## 6. Order & process
 
-1. **Fundament (1–2 Tage):** Primitives + PageHeader + Icon-Modul + Motion-Presets. Storybook-ähnliche `/dev/primitives`-Seite (intern, nicht prod) zum Abnehmen.
-2. **Shell (0.5 T):** AppShell/Sidebar/TabBar/StatusBar auf Primitives umgebaut.
-3. **Pilot (0.5 T):** Home + Tasks als Referenz für ListPage/DashboardPage — **Operator-Review-Gate hier, bevor Rest gebaut wird.**
-4. **Rollout:** Agents(+Detail), Sessions (Console, Funktionalität 1:1), Insights, Inbox, dann Rest in Registry-Reihenfolge.
-5. **Verticals zuletzt:** News/Content/Bench erst wenn Kern steht.
-6. **Cleanup:** three-Deps raus, `.bak` weg, RuntimeCard-Export fixen, LegacyMemoryPage prüfen (ersetzt?).
+1. **Foundation (1–2 days):** Primitives + PageHeader + icon module + motion presets. Storybook-like `/dev/primitives` page (internal, not prod) for sign-off.
+2. **Shell (0.5 d):** AppShell/Sidebar/TabBar/StatusBar rebuilt on primitives.
+3. **Pilot (0.5 d):** Home + Tasks as reference for ListPage/DashboardPage — **operator review gate here, before the rest is built.**
+4. **Rollout:** Agents (+detail), Sessions (console, functionality 1:1), Insights, Inbox, then the rest in registry order.
+5. **Verticals last:** News/Content/Bench only once the core is done.
+6. **Cleanup:** remove three deps, delete `.bak`, fix RuntimeCard export, check LegacyMemoryPage (replaced?).
 
-**Qualitäts-Gates pro Seite:** Screenshot Desktop+Mobile in Registry verlinkt, Tests grün, kein Inline-Style außer dynamischen Werten (Breiten, Positionen).
+**Quality gates per page:** desktop+mobile screenshot linked in registry, tests green, no inline style except dynamic values (widths, positions).
 
-## 7. Aufwand (grob)
+## 7. Effort (rough)
 
-Fundament 1.5–2 T · Shell 0.5 · Pilot 0.5 · Kernseiten (6×) 2–2.5 · Rest 1.5–2 · Verticals 1 — **≈ 6–8 Tage** bei voller Dringlichkeit, parallelisierbar auf Kern- vs. Rest-Seiten.
+Foundation 1.5–2 d · Shell 0.5 · Pilot 0.5 · Core pages (6×) 2–2.5 · Rest 1.5–2 · Verticals 1 — **≈ 6–8 days** at full urgency, parallelizable across core vs. remaining pages.
 
-## 8. Was mit Branch `feat/frontend-v3-redesign` passiert
+## 8. What happens to branch `feat/frontend-v3-redesign`
 
-Option A (empfohlen): als Zwischenstand committen + taggen (`v3-reskin`), aber NICHT mergen; v4 startet auf neuem Branch `feat/frontend-v4` von main + Cherry-Picks aus v3 (Tokens, Fonts, Icons, vertikale Flags).
-Option B: v3 mergen (es ist besser als main-Stand), v4 baut darauf auf. Operator entscheidet.
+Option A (recommended): commit as an interim state + tag (`v3-reskin`), but do NOT merge; v4 starts on a new branch `feat/frontend-v4` from main + cherry-picks from v3 (tokens, fonts, icons, vertical flags).
+Option B: merge v3 (it is better than the main state), v4 builds on it. Operator decides.

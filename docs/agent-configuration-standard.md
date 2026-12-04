@@ -1,108 +1,108 @@
 # Agent Configuration Standard
 
-> **Golddokument.** Dieses Dokument beschreibt die verbindliche Konfiguration aller Agent-Rollen im Mission Control Fleet. Jede Änderung an Scopes, Plugins oder MCPs muss hier dokumentiert werden. Authoritative Quelle für Scopes: `backend/app/scopes.py` `DEFAULT_SCOPES`.
+> **Gold-standard document.** This document describes the binding configuration of all agent roles in the Mission Control fleet. Every change to scopes, plugins or MCPs must be documented here. Authoritative source for scopes: `backend/app/scopes.py` `DEFAULT_SCOPES`.
 
-**Erstellt:** 2026-04-28
-**Stand:** Phase 11 — MCP Assignment Fixes + Config Standard
-**Verwandte ADRs:** ADR-013 (Settings SSoT), ADR-016 (MCP Management), ADR-025 (dispatch split)
-
----
-
-## Übersicht
-
-Ein Fleet besteht aus Agenten in verschiedenen Rollen. Jede Rolle hat definierte:
-
-1. **Scopes** — welche API-Endpoints der Agent nutzen darf (durchgesetzt via TOOLS.md + `require_scope()`)
-2. **CLI Plugins** — welche Claude Code Plugins im `settings.json` aktiviert sind
-3. **MCP Server** — welche Model Context Protocol Server dem Agent zugewiesen sind
-4. **Runtime** — wie der Agent gestartet und gemanagt wird
-
-Ziel dieses Dokuments: Jeder Operator oder Entwickler kann die Frage "Was bekommt ein Tester-Agent?" ohne Reverse Engineering beantworten.
-
-**Welche Agenten du betreibst, steht nicht hier.** Dieses Dokument beschreibt
-ROLLEN, keine konkrete Flotte. Deine eigenen Agenten, ihre Modelle und
-Container zeigt Mission Control unter **Agents**; der Container heisst immer
-`mc-agent-<slug>`, das Image ergibt sich aus dem Harness (siehe
-`backend/app/services/compose_renderer.py`). Eine Liste an dieser Stelle waere
-die Flotte ihres Autors — und beim naechsten Modellwechsel falsch.
+**Created:** 2026-04-28
+**Status:** Phase 11 — MCP Assignment Fixes + Config Standard
+**Related ADRs:** ADR-013 (Settings SSoT), ADR-016 (MCP Management), ADR-025 (dispatch split)
 
 ---
 
-## Geltungsbereich
+## Overview
 
-| Bereich | Gilt für |
-|---------|---------|
-| Scopes | Alle Agents, alle Runtimes |
-| CLI Plugins | Nur CLI-Bridge und Host-Agents (claude binary) |
-| MCP Server | Nur Agents mit claude oder openclaude binary |
-| SOUL.md | Alle Agents (verschiedene Render-Mechanismen je Runtime) |
+A fleet consists of agents in different roles. Each role has defined:
 
-Henry (relay, OpenClaw Gateway) ist eine Sonderrolle — MCP-Konzepte gelten nicht.
+1. **Scopes** — which API endpoints the agent may use (enforced via TOOLS.md + `require_scope()`)
+2. **CLI Plugins** — which Claude Code plugins are enabled in `settings.json`
+3. **MCP servers** — which Model Context Protocol servers are assigned to the agent
+4. **Runtime** — how the agent is started and managed
 
----
+Goal of this document: any operator or developer can answer the question "What does a tester agent get?" without reverse engineering.
 
-## Rollenarchitektur
-
-| Rolle (AgentRole enum) | Zweck |
-|------------------------|-------|
-| `orchestrator` | Autonomer Orchestrator, verteilt Tasks, trifft Entscheidungen |
-| `relay` | OpenClaw Gateway Relay, Frontdoor für den Operator |
-| `reviewer` | Code-Review, Security, Qualitätssicherung |
-| `writer` | Content-Erstellung, Dokumentation, Video/Grafik |
-| `developer` | Feature-Implementierung, Bugfixing |
-| `tester` | QA, Browser-Automatisierung, E2E-Tests |
-| `deployer` | Deployment zu Vercel, Docker, Infra |
-| `researcher` | Recherche, Knowledge-Synthesis, Lessons |
-| `planner` | **RETIRED** — siehe unten |
+**Which agents you run is not listed here.** This document describes
+ROLES, not a concrete fleet. Mission Control shows your own agents, their
+models and containers under **Agents**; the container is always called
+`mc-agent-<slug>`, and the image follows from the harness (see
+`backend/app/services/compose_renderer.py`). A list at this spot would be
+its author's fleet — and wrong after the next model change.
 
 ---
 
-## Konfigurationsschichten
+## Scope of Validity
 
-Jeder Agent hat vier unabhängige Konfigurationsschichten:
+| Area | Applies to |
+|------|-----------|
+| Scopes | All agents, all runtimes |
+| CLI Plugins | Only CLI bridge and host agents (claude binary) |
+| MCP servers | Only agents with a claude or openclaude binary |
+| SOUL.md | All agents (different render mechanisms per runtime) |
 
-**1. SOUL.md (Identität + Lifecycle-Regeln)**
-Gerendert via `backend/templates/SOUL.md.j2` — Jinja2-Template mit rollenspezifischen Branches. Niemals direkt in der DB editieren — wird beim nächsten Reprovision überschrieben. Änderung: Template bearbeiten → Backend rebuild → sync-config.
-
-**2. Scopes (API-Zugriff)**
-Gespeichert als JSON-Array in `agents.scopes` (DB). Steuert TOOLS.md-Generierung und Backend `require_scope()` Checks. Authoritative Quelle: `DEFAULT_SCOPES` in `backend/app/scopes.py`. Leeres Array `[]` = ALL_SCOPES (Backward-Compat).
-
-**3. CLI Plugins (Claude Code Erweiterungen)**
-Gespeichert als JSON-Array in `agents.cli_plugins` (DB). Gerendert in `settings.json` als `enabledPlugins` dict. Shared Cache unter `~/.openclaw/plugins/`. Änderung via `PATCH /api/v1/agents/{id}/skills` mit `update_cli_plugins: true`.
-
-**4. MCP Server (Model Context Protocol)**
-Gespeichert als JSON-Array in `agents.mcp_servers` (DB). Gerendert in `~/.mc/agents/{slug}/claude-config/.claude.json`. Drei installierte Server: `filesystem`, `higgsfield`, `playwright`. Null = alle (Legacy-Bug — immer explizit setzen).
+The relay agent (OpenClaw Gateway) is a special role — MCP concepts do not apply.
 
 ---
 
-## Rolle: orchestrator
+## Role Architecture
 
-### Zweck
+| Role (AgentRole enum) | Purpose |
+|------------------------|---------|
+| `orchestrator` | Autonomous orchestrator, distributes tasks, makes decisions |
+| `relay` | OpenClaw Gateway relay, front door for the operator |
+| `reviewer` | Code review, security, quality assurance |
+| `writer` | Content creation, documentation, video/graphics |
+| `developer` | Feature implementation, bug fixing |
+| `tester` | QA, browser automation, E2E tests |
+| `deployer` | Deployment to Vercel, Docker, infra |
+| `researcher` | Research, knowledge synthesis, lessons |
+| `planner` | **RETIRED** — see below |
 
-Autonomer Top-Level Orchestrator. Boss empfängt Tasks vom Operator oder Henry, erstellt Subtasks, koordiniert das Worker-Team und trifft Architekturentscheidungen. Implementiert nie selbst — delegiert immer.
+---
+
+## Configuration Layers
+
+Every agent has four independent configuration layers:
+
+**1. SOUL.md (identity + lifecycle rules)**
+Rendered via `backend/templates/SOUL.md.j2` — a Jinja2 template with role-specific branches. Never edit directly in the DB — it is overwritten on the next reprovision. To change: edit the template → rebuild the backend → sync-config.
+
+**2. Scopes (API access)**
+Stored as a JSON array in `agents.scopes` (DB). Controls TOOLS.md generation and backend `require_scope()` checks. Authoritative source: `DEFAULT_SCOPES` in `backend/app/scopes.py`. An empty array `[]` = ALL_SCOPES (backward compat).
+
+**3. CLI Plugins (Claude Code extensions)**
+Stored as a JSON array in `agents.cli_plugins` (DB). Rendered into `settings.json` as an `enabledPlugins` dict. Shared cache under `~/.openclaw/plugins/`. Change via `PATCH /api/v1/agents/{id}/skills` with `update_cli_plugins: true`.
+
+**4. MCP servers (Model Context Protocol)**
+Stored as a JSON array in `agents.mcp_servers` (DB). Rendered into `~/.mc/agents/{slug}/claude-config/.claude.json`. Three installed servers: `filesystem`, `higgsfield`, `playwright`. Null = all (legacy bug — always set explicitly).
+
+---
+
+## Role: orchestrator
+
+### Purpose
+
+Autonomous top-level orchestrator. The orchestrator receives tasks from the operator or the relay agent, creates subtasks, coordinates the worker team and makes architecture decisions. It never implements itself — it always delegates.
 
 ### Scopes
 
-Boss hat ALL_SCOPES (alle 18 Scopes) — identisch mit dem `lead`-Default aus Backward-Compat-Gründen:
+The orchestrator has ALL_SCOPES (all 18 scopes) — identical to the `lead` default for backward-compat reasons:
 
-- `tasks:read` — Task-Lesezugriff
-- `tasks:write` — Task-Statusänderungen
-- `tasks:create` — Neue Tasks erstellen
-- `tasks:manage` — Task-Administration
-- `knowledge:read` — Knowledge Base lesen
-- `knowledge:write` — Knowledge Base schreiben
-- `memory:read` — Board-Memory lesen
-- `memory:write` — Board-Memory schreiben
-- `approvals:create` — Approval-Anfragen stellen
-- `chat:write` — Chat-Nachrichten senden
-- `agents:manage` — Agents erstellen und verwalten
-- `content:submit` — Content einreichen
-- `heartbeat` — Heartbeat senden
-- `deploy:execute` — Deployments starten
-- `project:read` — Projekt-Metadaten lesen
-- `project:write` — Projekt-Metadaten schreiben
-- `tasks:help` — Help Requests stellen
-- `credentials:read` — Credentials Vault lesen
+- `tasks:read` — task read access
+- `tasks:write` — task status changes
+- `tasks:create` — create new tasks
+- `tasks:manage` — task administration
+- `knowledge:read` — read the knowledge base
+- `knowledge:write` — write the knowledge base
+- `memory:read` — read board memory
+- `memory:write` — write board memory
+- `approvals:create` — raise approval requests
+- `chat:write` — send chat messages
+- `agents:manage` — create and manage agents
+- `content:submit` — submit content
+- `heartbeat` — send heartbeat
+- `deploy:execute` — start deployments
+- `project:read` — read project metadata
+- `project:write` — write project metadata
+- `tasks:help` — raise help requests
+- `credentials:read` — read the credentials vault
 
 ### CLI Plugins
 
@@ -113,15 +113,15 @@ voltagent-core-dev, voltagent-meta, voltagent-research,
 document-skills, example-skills, claude-api, github
 ```
 
-Boss ist der vollständig ausgestattete Orchestrator — bekommt alle verfügbaren Plugins.
+The orchestrator is the fully equipped agent — it gets all available plugins.
 
-### MCP Server
+### MCP Servers
 
 ```
-[] (leer — kein MCP)
+[] (empty — no MCP)
 ```
 
-**Warum kein MCP:** Boss läuft als Host-Prozess (launchd), nicht in einem Docker-Container. Der MCP-Sync-Mechanismus (`PATCH mcp-servers`) schreibt in `~/.mc/agents/boss/claude-config/.claude.json`, nicht in das aktive `boss-host/`-Workspace-Verzeichnis. Boss verwendet direkte CLI-Befehle und Subagent-Delegation statt MCP-Tools.
+**Why no MCP:** The orchestrator runs as a host process (launchd), not in a Docker container. The MCP sync mechanism (`PATCH mcp-servers`) writes to `~/.mc/agents/<slug>/claude-config/.claude.json`, not into the active `boss-host/` workspace directory. The orchestrator uses direct CLI commands and subagent delegation instead of MCP tools.
 
 ### SOUL.md Template
 
@@ -130,29 +130,29 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "orchestrator" %}
 ```
 
-Boss-spezifische Identität: autonomer Orchestrator, Entscheidungsträger, kein direktes Implementieren.
+Orchestrator-specific identity: autonomous orchestrator, decision maker, no direct implementing.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `host` — kein Docker, läuft direkt auf dem Mac Mini
+- **Runtime:** `host` — no Docker, runs directly on the operator's Mac
 - **Start:** `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.openclaw.boss.plist`
 - **Stop:** `launchctl bootout gui/$(id -u) com.openclaw.boss`
-- **Aktiver Workspace:** `boss-host/` (nicht `boss/` — legacy-Verzeichnis wird nicht mehr genutzt)
-- **sync-config:** Schlägt mit 400 fehl (`No gateway configured`) — Boss hat `gateway_id=null`. Config-Änderungen direkt in `boss-host/`-Files
-- **DB-Sync:** `PATCH mcp-servers` schreibt in `boss/claude-config/` (falscher Pfad) — bei Boss direkt ignorieren
-- **Neustart nach Config-Änderung:** `launchctl bootout` + `launchctl bootstrap`
+- **Active workspace:** `boss-host/` (not `boss/` — the legacy directory is no longer used)
+- **sync-config:** Fails with 400 (`No gateway configured`) — the orchestrator has `gateway_id=null`. Make config changes directly in the `boss-host/` files
+- **DB sync:** `PATCH mcp-servers` writes to `boss/claude-config/` (wrong path) — ignore this for the orchestrator
+- **Restart after a config change:** `launchctl bootout` + `launchctl bootstrap`
 
 ---
 
-## Rolle: relay
+## Role: relay
 
-### Zweck
+### Purpose
 
-OpenClaw Gateway Relay. Henry ist die Frontdoor für den Operator — empfängt Anweisungen via Telegram/Chat, leitet an das Agent-Team weiter, aggregiert Ergebnisse. Kein lokaler Prozess — läuft ausschliesslich im OpenClaw Gateway.
+OpenClaw Gateway relay. The relay agent is the front door for the operator — it receives instructions via Telegram/chat, forwards them to the agent team and aggregates results. No local process — it runs exclusively in the OpenClaw Gateway.
 
 ### Scopes
 
-Henry hat ALL_SCOPES (alle 18 Scopes) — identisch wie orchestrator:
+The relay agent has ALL_SCOPES (all 18 scopes) — identical to orchestrator:
 
 - `tasks:read`, `tasks:write`, `tasks:create`, `tasks:manage`
 - `knowledge:read`, `knowledge:write`
@@ -164,18 +164,18 @@ Henry hat ALL_SCOPES (alle 18 Scopes) — identisch wie orchestrator:
 ### CLI Plugins
 
 ```
-[] (keine — nicht anwendbar)
+[] (none — not applicable)
 ```
 
-Henry hat keinen lokalen `claude`-Prozess. CLI-Plugin-Konzepte gelten nicht für den Gateway-Runtime.
+The relay agent has no local `claude` process. CLI plugin concepts do not apply to the gateway runtime.
 
-### MCP Server
+### MCP Servers
 
 ```
-N/A (nicht anwendbar)
+N/A (not applicable)
 ```
 
-MCP ist ein Claude Code / claude-binary Konzept. Henry läuft im OpenClaw Gateway, der keinen lokalen LLM-Client verwaltet. `agents.mcp_servers = []` in der DB, aber der Wert wird nie gerendert oder angewendet.
+MCP is a Claude Code / claude-binary concept. The relay agent runs in the OpenClaw Gateway, which does not manage a local LLM client. `agents.mcp_servers = []` in the DB, but the value is never rendered or applied.
 
 ### SOUL.md Template
 
@@ -184,41 +184,41 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "relay" %}
 ```
 
-Henry-spezifische Identität: persönliche rechte Hand vom Operator, Koordinator, Kommunikations-Hub.
+Relay-specific identity: the operator's personal right hand, coordinator, communication hub.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `openclaw` — kein lokales Binary, kein `.claude.json`, kein `settings.json`
-- **SOUL.md Sync:** Via Gateway RPC (`rpc.agents_files_set("SOUL.md", content)`) — Gateway verwaltet den System-Prompt
-- **sync-config:** Funktioniert via OpenClaw-Pfad — pusht SOUL.md via RPC
-- **Nach sync-config:** Kein Container-Restart nötig — Gateway lädt SOUL.md automatisch
-- **Keine Disk-Files:** `~/.mc/agents/henry/` existiert auf dem Host nicht — keine claude-config, keine Plugins
+- **Runtime:** `openclaw` — no local binary, no `.claude.json`, no `settings.json`
+- **SOUL.md sync:** Via gateway RPC (`rpc.agents_files_set("SOUL.md", content)`) — the gateway manages the system prompt
+- **sync-config:** Works via the OpenClaw path — pushes SOUL.md via RPC
+- **After sync-config:** No container restart needed — the gateway loads SOUL.md automatically
+- **No disk files:** `~/.mc/agents/<slug>/` does not exist on the host for this agent — no claude-config, no plugins
 
 ---
 
-## Rolle: reviewer
+## Role: reviewer
 
-### Zweck
+### Purpose
 
-Code-Review, Security-Analyse und Qualitätssicherung. Rex prüft die Arbeit der Developer-Agents, gibt strukturiertes Feedback und setzt Tasks auf `done` (Approve) oder `in_progress` (Request Changes).
+Code review, security analysis and quality assurance. The reviewer checks the developer agents' work, gives structured feedback and sets tasks to `done` (approve) or `in_progress` (request changes).
 
 ### Scopes
 
-Aus `DEFAULT_SCOPES[AgentRole.REVIEWER]` in `scopes.py`:
+From `DEFAULT_SCOPES[AgentRole.REVIEWER]` in `scopes.py`:
 
-- `tasks:read` — Tasks und ihre Details lesen
-- `tasks:write` — Task-Status ändern (review → done / in_progress)
-- `knowledge:read` — Projektdokumentation lesen
-- `knowledge:write` — Review-Erkenntnisse dokumentieren
-- `memory:read` — Frühere Lessons und Entscheidungen lesen
-- `approvals:create` — Approval-Anfragen an den Operator stellen
-- `chat:write` — Feedback-Kommentare schreiben
-- `heartbeat` — Heartbeat senden
-- `tasks:help` — Help Requests stellen
+- `tasks:read` — read tasks and their details
+- `tasks:write` — change task status (review → done / in_progress)
+- `knowledge:read` — read project documentation
+- `knowledge:write` — document review findings
+- `memory:read` — read earlier lessons and decisions
+- `approvals:create` — raise approval requests to the operator
+- `chat:write` — write feedback comments
+- `heartbeat` — send heartbeat
+- `tasks:help` — raise help requests
 
-**Nicht vorhanden (bewusst):** `memory:write`, `tasks:create`, `agents:manage`, `deploy:execute`, `credentials:read`, `project:read/write`
+**Deliberately absent:** `memory:write`, `tasks:create`, `agents:manage`, `deploy:execute`, `credentials:read`, `project:read/write`
 
-Rex dokumentiert Erkenntnisse in Knowledge (`knowledge:write`), schreibt aber nicht in den Board-Memory. Task-Erstellung und Agent-Management sind Orchestrator-Domäne.
+The reviewer documents findings in knowledge (`knowledge:write`) but does not write to board memory. Task creation and agent management are the orchestrator's domain.
 
 ### CLI Plugins
 
@@ -227,15 +227,15 @@ code-review, discord, firecrawl, playground, superpowers, skill-creator,
 document-skills, example-skills, github, playwright
 ```
 
-Code-Review-Plugin für strukturiertes Review-Feedback. playwright für visuelle Verifikation von Frontend-Änderungen. Discord für direkte Kommunikation.
+Code-review plugin for structured review feedback. playwright for visual verification of frontend changes. Discord for direct communication.
 
-### MCP Server
+### MCP Servers
 
 ```
 ["filesystem"]
 ```
 
-**Warum filesystem:** Rex liest häufig lokale Projektdateien direkt für Code-Review — direkter Dateizugriff via MCP ist effizienter als `cat`-Befehle.
+**Why filesystem:** The reviewer frequently reads local project files directly for code review — direct file access via MCP is more efficient than `cat` commands.
 
 ### SOUL.md Template
 
@@ -244,64 +244,64 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "reviewer" %}
 ```
 
-Rex-spezifische Identität: kritisch, präzise, sicherheitsbewusst. Kennt gute Code-Qualität.
+Reviewer-specific identity: critical, precise, security-conscious. Knows good code quality.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `cli-bridge` — Docker-Container, `mc-claude-agent:latest` Image
+- **Runtime:** `cli-bridge` — Docker container, `mc-claude-agent:latest` image
 - **Binary:** `claude` (native Anthropic CLI) + `CLAUDE_CODE_OAUTH_TOKEN`
-- **Workspace:** `~/.mc/agents/<slug>/claude-config/` (bind-gemountet als `/home/agent/.claude/`)
-- **sync-config:** Läuft via `docker_agent_sync.sync_docker_agent_files()` — schreibt direkt in den Bind-Mount
-- **Container-Neustart:** Nach `PATCH mcp-servers` muss der Container neu gestartet werden, damit `.claude.json` eingelesen wird
+- **Workspace:** `~/.mc/agents/<slug>/claude-config/` (bind-mounted as `/home/agent/.claude/`)
+- **sync-config:** Runs via `docker_agent_sync.sync_docker_agent_files()` — writes directly into the bind mount
+- **Container restart:** After `PATCH mcp-servers` the container must be restarted so that `.claude.json` is read in
 
 ---
 
-## Rolle: writer
+## Role: writer
 
-### Zweck
+### Purpose
 
-Content-Erstellung, Dokumentation, Blog-Posts, Video-Skripte und Grafik-Produktion. Zwei spezialisierte Agents: Davinci (Video/Grafik), Shakespeare (Text/Content).
+Content creation, documentation, blog posts, video scripts and graphics production. Two specialized agents: a video/graphics writer and a text/content writer.
 
 ### Scopes
 
-Aus `DEFAULT_SCOPES[AgentRole.WRITER]` in `scopes.py`:
+From `DEFAULT_SCOPES[AgentRole.WRITER]` in `scopes.py`:
 
-- `knowledge:read` — Projektdokumentation und Referenz-Material lesen
-- `memory:read` — Frühere Content-Entscheidungen nachlesen
-- `chat:write` — Chat-Kommunikation
-- `content:submit` — Finalen Content einreichen
-- `heartbeat` — Heartbeat senden
-- `tasks:help` — Help Requests stellen
+- `knowledge:read` — read project documentation and reference material
+- `memory:read` — look up earlier content decisions
+- `chat:write` — chat communication
+- `content:submit` — submit final content
+- `heartbeat` — send heartbeat
+- `tasks:help` — raise help requests
 
-**Nicht vorhanden (bewusst):** `tasks:write`, `tasks:create`, `knowledge:write`, `memory:write`, `agents:manage`, `deploy:execute`, `credentials:read`, `project:read/write`
+**Deliberately absent:** `tasks:write`, `tasks:create`, `knowledge:write`, `memory:write`, `agents:manage`, `deploy:execute`, `credentials:read`, `project:read/write`
 
-Writer-Agents sind reine Content-Produzenten. Sie lesen Kontext, erstellen Content und reichen ein — keine Systemzugriffe, keine Task-Status-Änderungen ausser via Orchestrator-Delegation.
+Writer agents are pure content producers. They read context, create content and submit it — no system access, no task status changes except via orchestrator delegation.
 
 ### CLI Plugins
 
-**Davinci (Video/Grafik-Spezialist):**
+**Video/graphics specialist:**
 ```
 frontend-design, playground, skill-creator, superpowers, ui-ux-pro-max,
 code-review, discord, github, firecrawl, remotion-superpowers,
 document-skills, example-skills
 ```
 
-Davinci hat `remotion-superpowers` — spezialisiertes Plugin für programmatische Video-Erstellung (Remotion Framework). `ui-ux-pro-max` und `frontend-design` für visuelle Aufgaben.
+The video/graphics writer has `remotion-superpowers` — a specialized plugin for programmatic video creation (Remotion framework). `ui-ux-pro-max` and `frontend-design` for visual tasks.
 
-**Shakespeare (Text/Content-Spezialist):**
+**Text/content specialist:**
 ```
 github, skill-creator, firecrawl, superpowers, document-skills, example-skills
 ```
 
-Shakespeare hat einen schmaleren Plugin-Set — fokussiert auf Research (firecrawl), GitHub (Content-Publishing) und Standard-Utilities.
+The text/content writer has a narrower plugin set — focused on research (firecrawl), GitHub (content publishing) and standard utilities.
 
-### MCP Server
+### MCP Servers
 
 ```
-[] (leer)
+[] (empty)
 ```
 
-**Warum kein MCP:** Writer-Agents erstellen Content via natürliche Sprache und CLI-Tools. Direkter Filesystem- oder Browser-Automation-Zugriff ist kein Teil des Writer-Workflows.
+**Why no MCP:** Writer agents create content via natural language and CLI tools. Direct filesystem or browser-automation access is not part of the writer workflow.
 
 ### SOUL.md Template
 
@@ -310,69 +310,69 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "writer" %}
 ```
 
-Writer-spezifische Identität: kreativ, stilbewusst. Unterschiedliche Personas je Agent (Davinci = Künstler, Shakespeare = Schreiber).
+Writer-specific identity: creative, style-conscious. Different personas per agent (video/graphics = artist, text = writer).
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `cli-bridge` — Docker-Container, `mc-claude-agent:latest` Image
+- **Runtime:** `cli-bridge` — Docker container, `mc-claude-agent:latest` image
 - **Binary:** `claude` (native Anthropic CLI) + `CLAUDE_CODE_OAUTH_TOKEN`
-- **Workspace je Agent:** `~/.mc/agents/<slug>/claude-config/`
-- **Hinweis:** `remotion-superpowers` Plugin ist nur bei Davinci — bei neuen Writer-Agents prüfen ob das Plugin benötigt wird
+- **Workspace per agent:** `~/.mc/agents/<slug>/claude-config/`
+- **Note:** The `remotion-superpowers` plugin is only on the video/graphics writer — for new writer agents, check whether the plugin is needed
 
 ---
 
-## Rolle: developer
+## Role: developer
 
-### Zweck
+### Purpose
 
-Feature-Implementierung, Bugfixing, Code-Änderungen. Developer-Agents empfangen konkrete Implementierungs-Tasks, arbeiten in Git-Branches und setzen Status auf `review` wenn fertig.
+Feature implementation, bug fixing, code changes. Developer agents receive concrete implementation tasks, work in Git branches and set the status to `review` when done.
 
 ### Scopes
 
-Aus `DEFAULT_SCOPES[AgentRole.DEVELOPER]` in `scopes.py`:
+From `DEFAULT_SCOPES[AgentRole.DEVELOPER]` in `scopes.py`:
 
-- `tasks:read` — Tasks und ihre Details lesen
-- `tasks:write` — Task-Status ändern (in_progress → review/blocked/failed)
-- `knowledge:read` — Projektdokumentation und API-Referenzen lesen
-- `knowledge:write` — Lessons und Erkenntnisse dokumentieren
-- `memory:read` — Board-Memory und frühere Entscheidungen lesen
-- `memory:write` — Learnings in Board-Memory schreiben
-- `approvals:create` — Approval-Anfragen für Architekturentscheidungen
-- `chat:write` — Status-Updates und Fragen
-- `heartbeat` — Heartbeat senden
-- `project:read` — Projekt-Metadaten und GitHub-Repo-URL lesen
-- `project:write` — Projekt-Status aktualisieren
-- `tasks:help` — Help Requests stellen
-- `credentials:read` — API-Keys und Secrets aus dem Credentials Vault lesen
+- `tasks:read` — read tasks and their details
+- `tasks:write` — change task status (in_progress → review/blocked/failed)
+- `knowledge:read` — read project documentation and API references
+- `knowledge:write` — document lessons and findings
+- `memory:read` — read board memory and earlier decisions
+- `memory:write` — write learnings to board memory
+- `approvals:create` — approval requests for architecture decisions
+- `chat:write` — status updates and questions
+- `heartbeat` — send heartbeat
+- `project:read` — read project metadata and GitHub repo URL
+- `project:write` — update project status
+- `tasks:help` — raise help requests
+- `credentials:read` — read API keys and secrets from the credentials vault
 
-**Nicht vorhanden:** `tasks:create`, `agents:manage`, `deploy:execute`
+**Not present:** `tasks:create`, `agents:manage`, `deploy:execute`
 
-Developer erstellen keine Tasks selbst (Orchestrator-Domäne) und deployen nicht selbst (Deployer-Domäne).
+Developers do not create tasks themselves (orchestrator domain) and do not deploy themselves (deployer domain).
 
 ### CLI Plugins
 
-**FreeCode (Allrounder Developer):**
+**General-purpose developer agent:**
 ```
 superpowers, github, skill-creator, code-review, frontend-design, playground,
 document-skills, example-skills, claude-api, playwright
 ```
 
-**Sparky (Workhorse Developer, lokales LLM):**
+**Workhorse developer agent (local LLM):**
 ```
 code-review, discord, firecrawl, frontend-design, github, skill-creator,
 supabase, superpowers, ui-ux-pro-max, voltagent-research,
 document-skills, example-skills, claude-api, playwright
 ```
 
-Sparky hat `supabase` und `voltagent-research` — spezialisierter für Backend-Infrastruktur und Research-Aufgaben.
+The workhorse developer has `supabase` and `voltagent-research` — more specialized for backend infrastructure and research tasks.
 
-### MCP Server
+### MCP Servers
 
 ```
-[] (leer)
+[] (empty)
 ```
 
-**Warum kein MCP:** Developer-Agents arbeiten via `claude` CLI mit Editor-Integration (Read/Write/Edit Tools). playwright-MCP ist für Browser-Automation (Tester-Domäne). Direkter Filesystem-Zugriff via MCP würde mit Claude's nativen File-Tools konkurrieren.
+**Why no MCP:** Developer agents work via the `claude` CLI with editor integration (Read/Write/Edit tools). The playwright MCP is for browser automation (tester domain). Direct filesystem access via MCP would compete with Claude's native file tools.
 
 ### SOUL.md Template
 
@@ -381,40 +381,40 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "developer" %}
 ```
 
-Developer-spezifische Identität: pragmatisch, lösungsorientiert, kennt die MC-Codebase.
+Developer-specific identity: pragmatic, solution-oriented, knows the MC codebase.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `docker` (`mc-agent-base:latest`, openclaude — gegen ein Cloud-Modell oder gegen eine lokale OpenAI-kompatible Runtime) — `exec openclaude --append-system-prompt`
+- **Runtime:** `docker` (`mc-agent-base:latest`, openclaude — against a cloud model or against a local OpenAI-compatible runtime) — `exec openclaude --append-system-prompt`
 - **Workspace:** `~/.mc/agents/<slug>/claude-config/`
-- **sync-config Sparky:** Routing über OpenClaw-Pfad via `gateway_agent_id="spark"` — pusht SOUL.md via RPC. `.claude.json` wird via `PATCH mcp-servers` direkt in den Bind-Mount geschrieben
-- **sync-config FreeCode:** Routing über OpenClaw-Pfad via `gateway_agent_id="free-code"` — beide sind im Gateway registriert
+- **sync-config (workhorse agent):** Routing via the OpenClaw path using the agent's `gateway_agent_id` — pushes SOUL.md via RPC. `.claude.json` is written directly into the bind mount via `PATCH mcp-servers`
+- **sync-config (general-purpose agent):** Routing via the OpenClaw path using the agent's `gateway_agent_id` — both are registered in the gateway
 
 ---
 
-## Rolle: tester
+## Role: tester
 
-### Zweck
+### Purpose
 
-QA-Automatisierung, Browser-Tests, End-to-End-Tests. Tester-Agents führen Test-Suites aus, erstellen Playwright-Tests und verifizieren visuell Deployments.
+QA automation, browser tests, end-to-end tests. Tester agents run test suites, create Playwright tests and visually verify deployments.
 
 ### Scopes
 
-Aus `DEFAULT_SCOPES[AgentRole.TESTER]` in `scopes.py`:
+From `DEFAULT_SCOPES[AgentRole.TESTER]` in `scopes.py`:
 
-- `tasks:read` — Tasks und Test-Anforderungen lesen
-- `tasks:write` — Task-Status nach Test-Abschluss setzen
-- `knowledge:read` — Bestehende Test-Dokumentation lesen
-- `knowledge:write` — Test-Ergebnisse und Erkenntnisse dokumentieren
-- `memory:write` — Test-Learnings in Board-Memory schreiben
-- `chat:write` — Test-Reports kommunizieren
-- `heartbeat` — Heartbeat senden
-- `tasks:help` — Help Requests stellen
-- `credentials:read` — Test-Accounts und API-Keys aus dem Credentials Vault
+- `tasks:read` — read tasks and test requirements
+- `tasks:write` — set task status after test completion
+- `knowledge:read` — read existing test documentation
+- `knowledge:write` — document test results and findings
+- `memory:write` — write test learnings to board memory
+- `chat:write` — communicate test reports
+- `heartbeat` — send heartbeat
+- `tasks:help` — raise help requests
+- `credentials:read` — test accounts and API keys from the credentials vault
 
-**Nicht vorhanden:** `memory:read`, `tasks:create`, `agents:manage`, `deploy:execute`, `project:read/write`
+**Not present:** `memory:read`, `tasks:create`, `agents:manage`, `deploy:execute`, `project:read/write`
 
-Tester schreiben Erkenntnisse (`memory:write`) lesen aber nicht systematisch den gesamten Memory-Kontext.
+Testers write findings (`memory:write`) but do not systematically read the entire memory context.
 
 ### CLI Plugins
 
@@ -422,19 +422,19 @@ Tester schreiben Erkenntnisse (`memory:write`) lesen aber nicht systematisch den
 superpowers, github, skill-creator, code-review, playwright, document-skills, example-skills
 ```
 
-`playwright` Plugin für Browser-Automatisierung und Snapshot-Tests.
+`playwright` plugin for browser automation and snapshot tests.
 
-### MCP Server
+### MCP Servers
 
 ```
 ["playwright"]
 ```
 
-**Warum playwright MCP:** Tester-Agents führen Browser-Automatisierung als primäre Aufgabe aus. Das playwright MCP server (`mcr.microsoft.com/playwright/mcp`, HTTP-Transport) ermöglicht Browser-Kontrolle via MCP-Protokoll — effizienter als CLI-Commands für komplexe UI-Tests.
+**Why playwright MCP:** Tester agents perform browser automation as their primary task. The playwright MCP server (`mcr.microsoft.com/playwright/mcp`, HTTP transport) enables browser control via the MCP protocol — more efficient than CLI commands for complex UI tests.
 
-**Transport:** HTTP (Docker-Container `playwright/mcp`). Der Container muss erreichbar sein wenn Tester läuft.
+**Transport:** HTTP (Docker container `playwright/mcp`). The container must be reachable while the tester is running.
 
-**Warum nicht filesystem:** Tester liest Test-Code via Claude's native File-Tools. Direkter MCP-Filesystem-Zugriff ist nicht notwendig.
+**Why not filesystem:** The tester reads test code via Claude's native file tools. Direct MCP filesystem access is not necessary.
 
 ### SOUL.md Template
 
@@ -443,42 +443,42 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "tester" %}
 ```
 
-Tester-spezifische Identität: methodisch, Detail-orientiert, kennt Testing Best Practices.
+Tester-specific identity: methodical, detail-oriented, knows testing best practices.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `cli-bridge` — Docker-Container, `mc-claude-agent:latest` Image
+- **Runtime:** `cli-bridge` — Docker container, `mc-claude-agent:latest` image
 - **Binary:** `claude` (native Anthropic CLI) + `CLAUDE_CODE_OAUTH_TOKEN`
 - **Workspace:** `~/.mc/agents/<slug>/claude-config/`
-- **playwright MCP Voraussetzung:** `mcr.microsoft.com/playwright/mcp` Docker-Image muss laufen und vom Tester-Container erreichbar sein
-- **Nach `PATCH mcp-servers`:** Container-Neustart erforderlich (`docker compose -f docker/docker-compose.agents.yml restart mc-agent-<slug>`)
+- **playwright MCP prerequisite:** The `mcr.microsoft.com/playwright/mcp` Docker image must be running and reachable from the tester container
+- **After `PATCH mcp-servers`:** Container restart required (`docker compose -f docker/docker-compose.agents.yml restart mc-agent-<slug>`)
 
 ---
 
-## Rolle: deployer
+## Role: deployer
 
-### Zweck
+### Purpose
 
-Deployment-Automation für Vercel, Docker und andere Infrastruktur. Deployer-Agents führen Deployment-Befehle aus, monitoren den Deploy-Status und berichten Ergebnisse.
+Deployment automation for Vercel, Docker and other infrastructure. Deployer agents run deployment commands, monitor the deploy status and report results.
 
 ### Scopes
 
-Aus `DEFAULT_SCOPES[AgentRole.DEPLOYER]` in `scopes.py`:
+From `DEFAULT_SCOPES[AgentRole.DEPLOYER]` in `scopes.py`:
 
-- `tasks:read` — Tasks und Deployment-Anforderungen lesen
-- `tasks:write` — Task-Status nach Deployment setzen
-- `knowledge:read` — Deployment-Dokumentation und Runbooks lesen
-- `knowledge:write` — Deployment-Ergebnisse dokumentieren
-- `memory:write` — Deployment-Learnings festhalten
-- `chat:write` — Deploy-Status kommunizieren
-- `heartbeat` — Heartbeat senden
-- `deploy:execute` — Deployments starten (z.B. `POST /api/v1/deployments`)
-- `tasks:help` — Help Requests stellen
-- `credentials:read` — Deployment-Credentials (Vercel-Token, etc.) aus dem Vault
+- `tasks:read` — read tasks and deployment requirements
+- `tasks:write` — set task status after deployment
+- `knowledge:read` — read deployment documentation and runbooks
+- `knowledge:write` — document deployment results
+- `memory:write` — record deployment learnings
+- `chat:write` — communicate deploy status
+- `heartbeat` — send heartbeat
+- `deploy:execute` — start deployments (e.g. `POST /api/v1/deployments`)
+- `tasks:help` — raise help requests
+- `credentials:read` — deployment credentials (Vercel token, etc.) from the vault
 
-**Nicht vorhanden:** `memory:read`, `tasks:create`, `agents:manage`, `project:read/write`
+**Not present:** `memory:read`, `tasks:create`, `agents:manage`, `project:read/write`
 
-`deploy:execute` ist der exklusive Scope für Deployment-Operationen — nur Deployer-Agents haben diesen Zugriff.
+`deploy:execute` is the exclusive scope for deployment operations — only deployer agents have this access.
 
 ### CLI Plugins
 
@@ -486,15 +486,15 @@ Aus `DEFAULT_SCOPES[AgentRole.DEPLOYER]` in `scopes.py`:
 superpowers, github, skill-creator, vercel, document-skills
 ```
 
-`vercel` Plugin für Vercel-Deployments. `github` für Deployment-Branches und Release-Management.
+`vercel` plugin for Vercel deployments. `github` for deployment branches and release management.
 
-### MCP Server
+### MCP Servers
 
 ```
-[] (leer)
+[] (empty)
 ```
 
-**Warum kein MCP:** Deployer nutzt Vercel CLI, GitHub CLI (`gh`) und Docker CLI — alles via Shell-Commands in Claude's Bash-Tool. MCP-Tools würden keinen Mehrwert bringen und erweitern unnötig die Angriffsfläche.
+**Why no MCP:** The deployer uses the Vercel CLI, GitHub CLI (`gh`) and Docker CLI — all via shell commands in Claude's Bash tool. MCP tools would add no value and needlessly widen the attack surface.
 
 ### SOUL.md Template
 
@@ -503,42 +503,42 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "deployer" %}
 ```
 
-Deployer-spezifische Identität: präzise, versteht Deployment-Risiken, bestätigt vor irreversiblen Operationen.
+Deployer-specific identity: precise, understands deployment risks, confirms before irreversible operations.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `cli-bridge` — Docker-Container, `mc-claude-agent:latest` Image
+- **Runtime:** `cli-bridge` — Docker container, `mc-claude-agent:latest` image
 - **Binary:** `claude` (native Anthropic CLI) + `CLAUDE_CODE_OAUTH_TOKEN`
 - **Workspace:** `~/.mc/agents/<slug>/claude-config/`
-- **Vercel-Auth:** Via `credentials:read` + Credentials Vault (kein hardcodierter Token)
-- **GitHub-Auth:** Via `GH_TOKEN` Env-Var im Container
+- **Vercel auth:** Via `credentials:read` + credentials vault (no hardcoded token)
+- **GitHub auth:** Via the `GH_TOKEN` env var in the container
 
 ---
 
-## Rolle: researcher
+## Role: researcher
 
-### Zweck
+### Purpose
 
-Research, Wissens-Synthese und Lesson-Extraktion. Researcher-Agents führen tiefe Recherchen durch, schreiben Knowledge Base Einträge und destillieren Erkenntnisse in strukturierte Lessons.
+Research, knowledge synthesis and lesson extraction. Researcher agents conduct deep research, write knowledge base entries and distill findings into structured lessons.
 
 ### Scopes
 
-Aus `DEFAULT_SCOPES[AgentRole.RESEARCHER]` in `scopes.py`:
+From `DEFAULT_SCOPES[AgentRole.RESEARCHER]` in `scopes.py`:
 
-- `knowledge:read` — Bestehendes Wissen lesen (Knowledge Base, Board Memory)
-- `knowledge:write` — Research-Ergebnisse in Knowledge Base schreiben
-- `memory:read` — Frühere Lessons nachschlagen (für mc memory search, Reflection-Flow)
-- `memory:write` — Neue Lessons in Board-Memory schreiben
-- `chat:write` — Research-Berichte kommunizieren
-- `content:submit` — Content-Artefakte einreichen
-- `heartbeat` — Heartbeat senden
-- `project:read` — Projekt-Kontext für Research verstehen
-- `project:write` — Research-Erkenntnisse in Projekt-Dokumentation schreiben
-- `tasks:help` — Help Requests stellen
+- `knowledge:read` — read existing knowledge (knowledge base, board memory)
+- `knowledge:write` — write research results to the knowledge base
+- `memory:read` — look up earlier lessons (for mc memory search, reflection flow)
+- `memory:write` — write new lessons to board memory
+- `chat:write` — communicate research reports
+- `content:submit` — submit content artifacts
+- `heartbeat` — send heartbeat
+- `project:read` — understand project context for research
+- `project:write` — write research findings into project documentation
+- `tasks:help` — raise help requests
 
-**Hinweis:** `memory:read` wurde in Phase v0.5 (2026-04-23) zu Researcher hinzugefügt. Vorher schlug `mc memory search` mit 403 fehl — der Lesson-Reflection-Loop war kaputt. Nie wieder entfernen.
+**Note:** `memory:read` was added to the researcher in phase v0.5 (2026-04-23). Before that, `mc memory search` failed with 403 — the lesson reflection loop was broken. Never remove it again.
 
-**Nicht vorhanden:** `tasks:write`, `tasks:create`, `agents:manage`, `deploy:execute`, `approvals:create`, `credentials:read`
+**Not present:** `tasks:write`, `tasks:create`, `agents:manage`, `deploy:execute`, `approvals:create`, `credentials:read`
 
 ### CLI Plugins
 
@@ -546,15 +546,15 @@ Aus `DEFAULT_SCOPES[AgentRole.RESEARCHER]` in `scopes.py`:
 superpowers, github, skill-creator, firecrawl, voltagent-research, document-skills
 ```
 
-`firecrawl` für Web-Scraping und Research. `voltagent-research` für strukturierte Research-Workflows.
+`firecrawl` for web scraping and research. `voltagent-research` for structured research workflows.
 
-### MCP Server
+### MCP Servers
 
 ```
-[] (leer)
+[] (empty)
 ```
 
-**Warum kein MCP:** Researcher nutzt `firecrawl` Plugin und Web-Search-Befehle für Research. MCP filesystem ist nicht notwendig — Researcher liest externe Quellen, nicht lokale Codebases. MCP-Zugriff würde den Research-Scope unangemessen erweitern.
+**Why no MCP:** The researcher uses the `firecrawl` plugin and web search commands for research. MCP filesystem is not necessary — the researcher reads external sources, not local codebases. MCP access would inappropriately widen the research scope.
 
 ### SOUL.md Template
 
@@ -563,65 +563,65 @@ Branch in `backend/templates/SOUL.md.j2`:
 {% elif agent.role == "researcher" %}
 ```
 
-Researcher-spezifische Identität: analytisch, quellenorientiert, strukturiert.
+Researcher-specific identity: analytical, source-oriented, structured.
 
-### Runtime-Notizen
+### Runtime Notes
 
-- **Runtime:** `cli-bridge` — Docker-Container, `mc-claude-agent:latest` Image
+- **Runtime:** `cli-bridge` — Docker container, `mc-claude-agent:latest` image
 - **Binary:** `claude` (native Anthropic CLI) + `CLAUDE_CODE_OAUTH_TOKEN`
 - **Workspace:** `~/.mc/agents/<slug>/claude-config/`
 
 ---
 
-## Rolle: planner (RETIRED)
+## Role: planner (RETIRED)
 
-### Warum retired
+### Why It Was Retired
 
-Die `planner` Rolle und alle Planner-Agents wurden in **Phase 9 (2026-04-28)** entfernt.
+The `planner` role and all planner agents were removed in **phase 9 (2026-04-28)**.
 
-**Hintergrund:** Ein dedizierter Planner-Agent war für strukturierte Phasen-Planung zuständig. Die Rolle erwies sich als Bottleneck: Boss (orchestrator) hat denselben Planungs-Kontext und alle notwendigen Scopes. Ein separater Planner erzeugte einen unnötigen Dispatch-Hop ohne Mehrwert.
+**Background:** A dedicated planner agent was responsible for structured phase planning. The role turned out to be a bottleneck: the orchestrator has the same planning context and all necessary scopes. A separate planner created an unnecessary dispatch hop with no added value.
 
-**Aktueller Stand:**
-- Kein aktiver Agent hat `role = "planner"` in der DB
-- Ghost-Agents "Planner" und "Neo" wurden entfernt (nicht mehr in DB)
-- `AgentRole.PLANNER` enum und `DEFAULT_SCOPES[AgentRole.PLANNER]` bleiben in `scopes.py` erhalten (Backward-Compat für bestehende Scopes-Checks)
-- `_find_planning_agent()` in `dispatch.py` prüft noch auf Planner — falls kein Planner gefunden, fällt es auf Board Lead (Henry) zurück
+**Current state:**
+- No active agent has `role = "planner"` in the DB
+- Ghost planner agents were removed (no longer in the DB)
+- `AgentRole.PLANNER` enum and `DEFAULT_SCOPES[AgentRole.PLANNER]` remain in `scopes.py` (backward compat for existing scope checks)
+- `_find_planning_agent()` in `dispatch.py` still checks for a planner — if none is found, it falls back to the board lead (the relay agent)
 
-**Scopes die Planner hatte (historisch):**
+**Scopes the planner had (historical):**
 `tasks:read`, `knowledge:read/write`, `memory:write`, `approvals:create`, `chat:write`, `heartbeat`, `project:read/write`, `tasks:help`
 
-**Wenn ein neuer Planner-Agent gewünscht wird:** Neuen Agent mit `role="planner"` erstellen — das Template und die Scopes sind noch vorhanden. Boss übernimmt derzeit die Planungs-Funktion.
+**If a new planner agent is wanted:** Create a new agent with `role="planner"` — the template and the scopes are still there. The orchestrator currently takes over the planning function.
 
 ---
 
-## Konfiguration ändern — Workflows
+## Changing Configuration — Workflows
 
-### 1. Scopes ändern
+### 1. Change Scopes
 
-Scopes werden in der DB gespeichert und über TOOLS.md an den Agent gerendert.
+Scopes are stored in the DB and rendered to the agent via TOOLS.md.
 
 ```bash
-# Option A: Via API (empfohlen)
+# Option A: Via API (recommended)
 curl -X PATCH http://localhost/api/v1/agents/{agent_id} \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"scopes": ["tasks:read", "tasks:write", "knowledge:read", ...]}'
 
-# Danach: sync-config damit TOOLS.md neu generiert wird
+# Afterwards: sync-config so that TOOLS.md is regenerated
 curl -X POST http://localhost/api/v1/agents/{agent_id}/sync-config \
   -H "Authorization: Bearer $TOKEN"
 
-# Option B: Direkt in DB (nur für Notfälle)
+# Option B: Directly in the DB (emergencies only)
 docker compose exec db psql -U mc mission_control
-UPDATE agents SET scopes = '["tasks:read", "tasks:write"]' WHERE name = 'Rex';
+UPDATE agents SET scopes = '["tasks:read", "tasks:write"]' WHERE name = '<agent-name>';
 ```
 
-**Nach der Änderung:** sync-config erzeugt neues TOOLS.md. Container-Neustart ist NICHT zwingend nötig (TOOLS.md wird per Append-System-Prompt beim nächsten claude-Start geladen).
+**After the change:** sync-config generates a new TOOLS.md. A container restart is NOT strictly necessary (TOOLS.md is loaded via append-system-prompt at the next claude start).
 
-### 2. CLI Plugins ändern
+### 2. Change CLI Plugins
 
 ```bash
-# Via API — rendert settings.json neu + startet Worker neu
+# Via API — re-renders settings.json + restarts the worker
 curl -X PATCH http://localhost/api/v1/agents/{agent_id}/skills \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -631,72 +631,72 @@ curl -X PATCH http://localhost/api/v1/agents/{agent_id}/skills \
   }'
 ```
 
-Plugin-Keys haben das Format `{name}@{publisher}`. Alle installierten Plugins: `GET /api/v1/plugins`.
+Plugin keys have the format `{name}@{publisher}`. All installed plugins: `GET /api/v1/plugins`.
 
-**Wichtig:** `enabledPlugins` in `settings.json` MUSS ein dict sein, kein Array. `plugin_manager.py` rendert korrekt — nie manuell in `settings.json` editieren.
+**Important:** `enabledPlugins` in `settings.json` MUST be a dict, not an array. `plugin_manager.py` renders correctly — never edit `settings.json` manually.
 
-### 3. MCP Server ändern
+### 3. Change MCP Servers
 
 ```bash
-# Setzen (überschreibt komplett)
+# Set (overwrites completely)
 curl -X PATCH http://localhost/api/v1/agents/{agent_id}/mcp-servers \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"mcp_servers": ["playwright"]}'
 
-# Zurücksetzen auf leer
+# Reset to empty
 curl -X PATCH http://localhost/api/v1/agents/{agent_id}/mcp-servers \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"mcp_servers": []}'
 ```
 
-**Nach `PATCH mcp-servers`:** Container-Neustart zwingend erforderlich — claude binary liest `.claude.json` nur beim Start.
+**After `PATCH mcp-servers`:** A container restart is mandatory — the claude binary reads `.claude.json` only at startup.
 
 ```bash
 docker compose -f docker/docker-compose.agents.yml restart mc-agent-{slug}
 ```
 
-**Verfügbare MCP-Namen:** `filesystem`, `higgsfield`, `playwright`
-**Semantik:** `null` = alle (Legacy-Bug), `[]` = keine, `["name"]` = explizit (empfohlen)
+**Available MCP names:** `filesystem`, `higgsfield`, `playwright`
+**Semantics:** `null` = all (legacy bug), `[]` = none, `["name"]` = explicit (recommended)
 
-### 4. SOUL.md ändern
+### 4. Change SOUL.md
 
 ```bash
-# 1. Template bearbeiten (NIEMALS direkt DB-Edit)
+# 1. Edit the template (NEVER edit the DB directly)
 vi backend/templates/SOUL.md.j2
 
-# 2. Backend rebuild
+# 2. Rebuild the backend
 docker compose up --build -d backend
 
-# 3. sync-config um neue SOUL.md zu pushen
+# 3. sync-config to push the new SOUL.md
 curl -X POST http://localhost/api/v1/agents/{agent_id}/sync-config \
   -H "Authorization: Bearer $TOKEN"
 
-# Bei Henry: PUT /config/soul_md + sync-config (da kein --append-system-prompt)
-curl -X PUT http://localhost/api/v1/agents/{henry_id}/config/soul_md \
+# For the relay agent: PUT /config/soul_md + sync-config (since there is no --append-system-prompt)
+curl -X PUT http://localhost/api/v1/agents/{relay_agent_id}/config/soul_md \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"soul_md": "..."}'
 ```
 
-**Absolutes Verbot:** Nie direkte DB-Edits für soul_md — werden beim nächsten Reprovision überschrieben.
+**Absolute prohibition:** Never edit soul_md directly in the DB — it is overwritten on the next reprovision.
 
-### 5. Neuen Agent einer Rolle hinzufügen
+### 5. Add a New Agent to a Role
 
 ```bash
-# 1. Agent erstellen (setzt automatisch DEFAULT_SCOPES für die Rolle)
+# 1. Create the agent (automatically sets DEFAULT_SCOPES for the role)
 curl -X POST http://localhost/api/v1/agents \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "NewAgent", "role": "developer", "model": "claude-sonnet-4-6"}'
 
-# 2. Provision (erstellt Workspace, SOUL.md, TOOLS.md)
+# 2. Provision (creates workspace, SOUL.md, TOOLS.md)
 curl -X POST http://localhost/api/v1/agents/{id}/provision \
   -H "Authorization: Bearer $TOKEN"
 
-# 3. Plugins zuweisen (optional, Standard = alle)
-# 4. MCP setzen (immer explizit setzen — nie null lassen)
+# 3. Assign plugins (optional, default = all)
+# 4. Set MCP (always set explicitly — never leave null)
 curl -X PATCH http://localhost/api/v1/agents/{id}/mcp-servers \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"mcp_servers": []}'
@@ -704,8 +704,8 @@ curl -X PATCH http://localhost/api/v1/agents/{id}/mcp-servers \
 
 ---
 
-## Änderungshistorie
+## Change History
 
-| Datum | Version | Änderung |
+| Date | Version | Change |
 |-------|---------|---------|
-| 2026-04-28 | 1.0 | Erstellt im Rahmen von Phase 11 (AUD-07). 8 aktive Rollen + planner retired dokumentiert. MCP-Zielzustand nach Phase 11 festgehalten. |
+| 2026-04-28 | 1.0 | Created as part of phase 11 (AUD-07). 8 active roles + planner retired documented. MCP target state after phase 11 recorded. |

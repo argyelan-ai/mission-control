@@ -38,7 +38,7 @@ break in ways that look like model problems:
 1. **Write `/tmp/mc-context.env` on every dispatch.** The `mc` CLI reads
    `TASK_ID` / `BOARD_ID` / `X_DISPATCH_ATTEMPT_ID` from this file first
    (`scripts/mc-cli/mc_cli/config.py:from_env`). Without it the agent's own
-   `mc ack|deliverable|done` fail (*"TASK_ID … müssen gesetzt sein"*) and status
+   `mc ack|deliverable|done` fail (*"TASK_ID … müssen gesetzt sein"*, i.e. "must be set") and status <!-- lang-de-ok -->
    calls are rejected 409 (*"Missing X-Dispatch-Attempt-Id"*) → the agent can't
    register deliverables. `poll.sh` writes it (`docker/shared/poll.sh`); here
    `bridge.py:write_task_context_env` does. Fallback: `mc recover` rewrites it.

@@ -271,9 +271,6 @@ docker/omp-bridge/tests/test_native_tui.py: sparky
 docker/omp-bridge/tests/test_serve_loop.py: sparky
 docker/shared/poll.sh: freecode, sparky
 docs/ARCHITECTURE.md: davinci, freecode, shakespeare, sparky
-docs/agent-configuration-standard.md: davinci, freecode, shakespeare, sparky
-docs/archive/lifecycle-safety-watchdog-REPORT.md: sparky
-docs/archive/omp-runtime-REPORT.md: sparky
 docs/decisions/005-board-lead-first-dispatch.md: freecode
 docs/decisions/017-runtime-registry-db.md: sparky
 docs/decisions/019-claude-fleet-hybrid.md: davinci, freecode, shakespeare, sparky

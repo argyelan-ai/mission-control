@@ -18,7 +18,7 @@ Command line (every agent with the `mc` CLI):
 ```
 mc search "DGX Spark memory bandwidth"
 mc search "fastapi lifespan" --lang en --n 5
-mc search "Mietrecht Kündigungsfrist" --lang de
+mc search "rental law notice period" --lang de
 mc search "postgres 17 release notes" --json
 ```
 

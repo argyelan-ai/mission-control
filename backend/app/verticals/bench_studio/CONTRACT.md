@@ -93,7 +93,7 @@ Stub marker: until A builds a route it returns its fixture with header
 ## 3. Behaviour rules every package keeps
 
 - **Names:** `display_name` = served model id verbatim (gate R2); alias only next to it. Never the agent name on artefacts.
-- **Money (D3/D4):** local = "lokal" + small hypothetical API price; subscription = "über dein Abo" (no $ on the button); `api_price` = "Start · $X — OK?", over $1 a second confirmation. Never a bare `$` on local/subscription, never "$0.00" from the `*` fallback.
+- **Money (D3/D4):** local = "lokal" + small hypothetical API price; subscription = "über dein Abo" (German UI label, "via your subscription"; no $ on the button); `api_price` = "Start · $X — OK?", over $1 a second confirmation. Never a bare `$` on local/subscription, never "$0.00" from the `*` fallback. <!-- lang-de-ok -->
 - **Classes:** A before B, never at the same time on one box, never one table (`blocks[]`, divider). Class B: no tempo row, n=1, effort display-only (D5).
 - **Missing headline number:** "nicht gemessen: Grund" (K15, `Stat.measured=false`); other empty values are omitted (K3).
 - **Truncation (operator decision 24.10.):** NOT on any public artefact. The result page and the X-Kit sheet warn the operator privately (`truncation`) and offer "re-run with a larger budget" (`rerun` budget `larger`) before the download.

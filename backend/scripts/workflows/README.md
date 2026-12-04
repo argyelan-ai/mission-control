@@ -1,12 +1,12 @@
 # Workflow Scripts
 
-Dieser Ordner ist die erlaubte Heimat fuer `script_ref`-Workflows.
+This folder is the permitted home for `script_ref` workflows.
 
-Regeln fuer den MVP:
+Rules for the MVP:
 
-- nur bewusst freigegebene Scripts hier ablegen
-- bevorzugt Python-Scripts
-- keine freien Shell-Kommandos aus Workflow-Definitionen
-- Eingaben kommen ueber feste `args` oder `WORKFLOW_INPUT`
+- only place deliberately approved scripts here
+- Python scripts preferred
+- no free-form shell commands from workflow definitions
+- inputs come via fixed `args` or `WORKFLOW_INPUT`
 
-So bleibt `script_ref` kontrollierbar und trennt Workflow-Scripts sauber von Admin-/Setup-Scripts.
+This keeps `script_ref` controllable and cleanly separates workflow scripts from admin/setup scripts.

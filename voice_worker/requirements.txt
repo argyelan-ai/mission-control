@@ -1,8 +1,8 @@
-# livekit-agents 1.8.1 (released 10.09.2026) enthaelt GPTLiveModel regulaer auf
-# PyPI — der frueher noetige Force-Reinstall aus dem offenen LiveKit-PR #7212
-# im voice_worker/Dockerfile ist damit weg (ADR-083). Dieser Pin deckt jetzt
-# alle drei livekit-Packages ab: core, plugins-openai (GPT-Live) und
-# plugins-xai (Realtime-Rueckweg).
+# livekit-agents 1.8.1 (released 10.09.2026) ships GPTLiveModel regularly on
+# PyPI — the force-reinstall from the open LiveKit PR #7212 that used to be
+# needed in voice_worker/Dockerfile is gone (ADR-083). This pin now covers
+# all three livekit packages: core, plugins-openai (GPT-Live) and
+# plugins-xai (Realtime fallback).
 livekit-agents[openai,xai]==1.8.1
 httpx>=0.27
 python-dotenv>=1.0
