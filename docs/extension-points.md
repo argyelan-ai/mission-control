@@ -1,8 +1,8 @@
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. -->
-<!-- Source: docs/andockstellen.json · regenerate: python3 tools/render-andockstellen.py -->
-<!-- Guard: backend/tests/test_andockstellen_catalog.py fails when this file and the source drift. -->
+<!-- Source: docs/extension-points.json · regenerate: python3 tools/render-extension-points.py -->
+<!-- Guard: backend/tests/test_extension_points_catalog.py fails when this file and the source drift. -->
 
-# Andockstellen (extension points) and Bausteine (building blocks)
+# Extension points and building blocks
 
 MC is a slim core that grows through **registries**. This page lists every
 place where something can dock, and how far each place is today. The rules
@@ -10,98 +10,98 @@ are decided in [ADR-107](decisions/107-extension-points-and-building-blocks.md).
 
 ## Words
 
-| Word | Meaning | UI (EN / DE) |
-|---|---|---|
-| **Andockstelle** | A fixed, named place in MC where entries register. Id in dotted English, e.g. `chat.panel`. | Extension point / Andockstelle |
-| **Baustein** | A named set of entries in one or more Andockstellen, e.g. "Changes" = the `diff` entry in `chat.panel`. Built-in features are Bausteine too. | Building block / Baustein |
+| Word | Meaning |
+|---|---|
+| **Extension point** | A fixed, named place in MC where entries register. Id in dotted English, e.g. `chat.panel`. |
+| **Building block** | A named set of entries in one or more extension points, e.g. "Changes" = the `diff` entry in `chat.panel`. Built-in features are building blocks too. |
 
 Not used for this, because the words are taken: *plugin* (coding-CLI plugins
-per agent, "Erweiterungen" in the German UI), *extension* (the `.mcext`
-bundle), *module* (a backend vertical, ADR-044). A module in the sense of
-ADR-102 principle 4 is a package of one or more Bausteine.
+per agent), *extension* (the `.mcext` bundle), *module* (a backend vertical,
+ADR-044). A module in the sense of ADR-102 principle 4 is a package of one or
+more building blocks.
 
-## Rules (stage 1: built-in Bausteine only)
+## Rules (stage 1: built-in building blocks only)
 
-1. **One registry per Andockstelle.** Consumers read only through the
+1. **One registry per extension point.** Consumers read only through the
    registry (`all()` / `get()`); no consumer keeps its own list of ids, no
    `switch` / `if` over ids.
 2. **Built-ins are entries.** They register at module load through the same
    `register()` a later source would use.
-3. **Duplicate ids throw; an unknown Baustein id throws; an entry of a
-   disabled Baustein is skipped silently** (a stripped vertical leaves no dead
-   button).
+3. **Duplicate ids throw; an unknown building-block id throws; an entry of a
+   disabled building block is skipped silently** (a stripped vertical leaves
+   no dead button).
 4. **Labels** are i18n keys present in `en.json` **and** `de.json`.
-   **Icons** are lucide components; no colour per Baustein.
-5. **Gates are data:** the Baustein's build flag (`enabled`), `adminOnly`
-   where the Andockstelle defines it, `chatKinds` for panels. Nothing else in
-   stage 1 — no `when` callback, no permissions.
+   **Icons** are lucide components; no colour per building block.
+5. **Gates are data:** the building block's build flag (`enabled`),
+   `adminOnly` where the extension point defines it, `chatKinds` for panels.
+   Nothing else in stage 1 — no `when` callback, no permissions.
 6. **Stored ids are checked on read** against the registry; unknown ids are
    dropped, missing ids get their default.
 7. **Crash isolation:** content drawn from a registry entry sits inside an
    error boundary; one broken entry shows a quiet card, the page keeps working.
-8. **Where registries live:** `frontend-v2/src/andockstellen/<name>.ts(x)`,
-   each listed in `andockstellen/index.ts`. Declared exception:
+8. **Where registries live:** `frontend-v2/src/extensionPoints/<name>.ts(x)`,
+   each listed in `extensionPoints/index.ts`. Declared exception:
    `settings.section` stays the data list in
    `components/settings/sections.ts` until its legacy body chain is gone.
-9. **Two real users.** A new Andockstelle needs two real users in the repo
-   (built-in entries count) and a row in `docs/andockstellen.json` in the
+9. **Two real users.** A new extension point needs two real users in the repo
+   (built-in entries count) and a row in `docs/extension-points.json` in the
    same PR.
 10. **Foreign code is not part of stage 1.** Stage 2 needs its own ADR and a
     second operator yes; until then ADR-093's "rejected for now" holds.
 
-## A Baustein in five steps
+## A building block in five steps
 
-1. **Entry:** one `register()` call in the registry file of the Andockstelle
-   (`frontend-v2/src/andockstellen/…`), or one `append` in `register(app)` of
-   a backend vertical.
+1. **Entry:** one `register()` call in the registry file of the extension
+   point (`frontend-v2/src/extensionPoints/…`), or one `append` in
+   `register(app)` of a backend vertical.
 2. **Labels:** the label key in `frontend-v2/messages/en.json` and `de.json`.
 3. **Phone:** open the surface at 390 px and check the entry is reachable.
 4. **Test:** a dummy-entry test — the entry appears on every surface of the
-   Andockstelle and nowhere else.
+   extension point and nowhere else.
 5. **Picture:** 390 px and 1440 px pictures in the run record (never in the
-   public PR); update `docs/andockstellen.json` and run
-   `python3 tools/render-andockstellen.py`.
+   public PR); update `docs/extension-points.json` and run
+   `python3 tools/render-extension-points.py`.
 
 ## Contract (frontend, stage 1)
 
 ```ts
-// frontend-v2/src/andockstellen/types.ts
+// frontend-v2/src/extensionPoints/types.ts
 export type Label = { key: string; fallback: string };   // full next-intl path + English fallback
-export type BausteinSource = "builtin";                   // stage 2 may add another source — not now
+export type BuildingBlockSource = "builtin";              // stage 2 may add another source — not now
 
-export interface BausteinMeta {
+export interface BuildingBlockMeta {
   id: string;            // "core", "changes", "browser", "group-result", "bench-studio"
   name: Label;
-  source: BausteinSource;
-  enabled: boolean;      // build-time switch; entries of a disabled Baustein are not registered
+  source: BuildingBlockSource;
+  enabled: boolean;      // build-time switch; entries of a disabled building block are not registered
 }
 
 export interface EntryBase {
-  id: string;            // unique inside its Andockstelle, /^[a-z0-9][a-z0-9.-]*$/
-  baustein: string;      // BausteinMeta.id
+  id: string;            // unique inside its extension point, /^[a-z0-9][a-z0-9.-]*$/
+  buildingBlock: string; // BuildingBlockMeta.id
   label: Label;
   icon: LucideIcon;
   order?: number;        // default position; ties keep registration order
 }
 
-// frontend-v2/src/andockstellen/registry.ts
+// frontend-v2/src/extensionPoints/registry.ts
 export interface Registry<T extends EntryBase> {
-  readonly id: string;                 // the Andockstelle id, e.g. "chat.panel"
+  readonly id: string;                 // the extension point id, e.g. "chat.panel"
   all(): readonly T[];                 // sorted by (order ?? 1000, registration index)
   get(id: string): T | undefined;
   has(id: string): boolean;
   register(entry: T): () => void;      // returns "unregister"
 }
-export function createRegistry<T extends EntryBase>(andockstelleId: string): Registry<T>;
+export function createRegistry<T extends EntryBase>(extensionPointId: string): Registry<T>;
 ```
 
-Each Andockstelle extends `EntryBase` with its own fields (for example
+Each extension point extends `EntryBase` with its own fields (for example
 `chatKinds` and `render(ctx)` for `chat.panel`, `href` and
 `defaultPlacement` for `nav.page`).
 
 ## Contract (backend)
 
-The backend Andockstellen exist already: module-level lists in
+The backend extension points exist already: module-level lists in
 `backend/app/verticals/hooks.py`, each with one runner that logs and swallows
 errors. A vertical appends in `register(app)`; core never imports a vertical
 (ADR-044).
@@ -115,7 +115,7 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 ## Built in stage 1
 
-| Andockstelle | Registry | PR |
+| Extension point | Registry | PR |
 |---|---|---|
 | `nav.page` — A page with a menu entry | hardwired today | PR C1 |
 | `nav.main` — Rows of the main navigation (desktop column and phone drawer) | hardwired today | PR C2 |
@@ -127,7 +127,7 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 ## Catalog
 
-101 Andockstellen: 23 registry · 11 hook · 55 hardwired · 7 missing · 5 locked.
+101 extension points: 23 registry · 11 hook · 55 hardwired · 7 missing · 5 locked.
 
 **Status words**
 
@@ -141,7 +141,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Shell, navigation, home, settings, cross-cutting UI
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `nav.page` | A page with a menu entry | **hardwired** → registry in PR C1 | P1 | yes, via More or the main navigation | [`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_ITEMS`<br>[`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_TREE` | A device status page with temperature and fans | Pages become entries of the `nav.page` registry; `NAV_ITEMS` is derived from it. |
 | `nav.more` | An entry on the More page | **registry** | P1 | yes | [`frontend-v2/src/lib/mobileNav.ts`](../frontend-v2/src/lib/mobileNav.ts) `sheetPages`<br>[`frontend-v2/src/app/more/page.tsx`](../frontend-v2/src/app/more/page.tsx) `MorePagesSection` | Pages outside the main navigation land here | Derived from `NAV_ITEMS` today; derived from `nav.page` from PR C1 on. |
@@ -166,9 +166,9 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Chat workspace, composer, voice
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
-| `chat.panel` | A side panel next to the chat, with its header button and phone sheet row | **hardwired** → registry in PR B | P1 | yes, full screen from the ⋯ sheet | [`frontend-v2/src/components/chat/PanelButtons.tsx`](../frontend-v2/src/components/chat/PanelButtons.tsx) `PANEL_DEFS`<br>[`frontend-v2/src/components/chat/ChatOptionsSheet.tsx`](../frontend-v2/src/components/chat/ChatOptionsSheet.tsx) `PANELS`<br>[`frontend-v2/src/app/sessions/page.tsx`](../frontend-v2/src/app/sessions/page.tsx) `VALID_PANELS` | Changes, Browser, Group result (built in); an agent's notebook later | The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this Andockstelle, not an own one (was `chat.sheet`). |
+| `chat.panel` | A side panel next to the chat, with its header button and phone sheet row | **hardwired** → registry in PR B | P1 | yes, full screen from the ⋯ sheet | [`frontend-v2/src/components/chat/PanelButtons.tsx`](../frontend-v2/src/components/chat/PanelButtons.tsx) `PANEL_DEFS`<br>[`frontend-v2/src/components/chat/ChatOptionsSheet.tsx`](../frontend-v2/src/components/chat/ChatOptionsSheet.tsx) `PANELS`<br>[`frontend-v2/src/app/sessions/page.tsx`](../frontend-v2/src/app/sessions/page.tsx) `VALID_PANELS` | Changes, Browser, Group result (built in); an agent's notebook later | The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). |
 | `chat.header` | The chat header | **locked** | - | - | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `HeaderPanelButtons` | Name, panel buttons and ⋯ only | Operator choice 2026-12-01: no state in the head. Replaces the old `chat.header.indicator` row. |
 | `chat.statusline` | The status line above the composer | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/StatusLine.tsx`](../frontend-v2/src/components/chat/StatusLine.tsx) `StatusLine`<br>[`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `ChatHeaderSubline` | A device temperature as a dot | State, speed and "ended" moved here from the header. |
 | `chat.msg.action` | An action under a message | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/QuoteReplyButton.tsx`](../frontend-v2/src/components/chat/QuoteReplyButton.tsx) `QuoteReplyButton` | "Remember as a note", "Create a task" |  |
@@ -191,7 +191,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Inbox, approvals, installing
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `inbox.card` | A card per approval type | **hardwired** → registry in PR E2 | P2 | yes | [`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `INSTALL_ACTION_TYPES`<br>[`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `APPROVAL_TYPE_CONFIG` | "New request: approve?" | Unknown types already fall back to a generic card with the raw type as label; that fallback stays. |
 | `inbox.tab` | A tab of the inbox | **hardwired** | P3 | yes | [`frontend-v2/src/app/inbox/page.tsx`](../frontend-v2/src/app/inbox/page.tsx) `InboxTab` | A tab for building blocks |  |
@@ -201,7 +201,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Inside pages
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `agents.template` | Agent page and agent templates | **registry** | P3 | yes | [`frontend-v2/src/app/agents/page.tsx`](../frontend-v2/src/app/agents/page.tsx) `TemplatesTab`<br>[`backend/app/services/template_seeder.py`](../backend/app/services/template_seeder.py) `BUILTIN_TEMPLATES` | An own agent template for night checks | Templates are database rows the operator can create. |
 | `runtimes.tab` | A tab of the runtimes page | **hardwired** | P3 | yes | [`frontend-v2/src/app/runtimes/page.tsx`](../frontend-v2/src/app/runtimes/page.tsx) `infra` | A tab for power and heat |  |
@@ -222,7 +222,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Backend hooks (`backend/app/verticals/hooks.py`)
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `hook.task_done` | A task becomes `done` | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `task_done_hooks` | Store a result picture when a task is done | 1 user in the repo (bench_studio). |
 | `hook.tools_md_sections` | Extra sections in TOOLS.md | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `tools_md_sections` | A building block explains its agent command | 0 users in the repo: use it or remove it. |
@@ -238,7 +238,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Backend registries (ADR-093 §4)
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `reg.recipe` | The recipe catalog | **registry** | P2 | yes | [`backend/app/services/local_registry.py`](../backend/app/services/local_registry.py) `RecipeSpec` | An own recipe for a new model |  |
 | `reg.recipe.feed` | A foreign recipe source (feed) | **registry** | P2 | - | [`backend/app/services/local_registry.py`](../backend/app/services/local_registry.py) `registry_sources` | An own feed with checked recipes | Empty setting = never an HTTP call. |
@@ -262,7 +262,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | `reg.omp.mechanism` | omp bridge mechanisms | **registry** | P3 | - | [`docker/omp-bridge/registry/mechanisms.py`](../docker/omp-bridge/registry/mechanisms.py) `def` | - | File content not reviewed for this catalog. |
 | `reg.mcp` | MCP server register | **registry** | - | yes (skills page) | [`backend/app/services/mcp_registry.py`](../backend/app/services/mcp_registry.py) `manifest.json` | An MCP server for a home automation hub | ADR-016. |
 | `reg.skill` | Skills | **registry** | - | yes | [`backend/app/routers/skills.py`](../backend/app/routers/skills.py) `router` | A maintenance skill |  |
-| `reg.cliplugin` | Coding-CLI plugin per agent | **registry** | - | yes | [`backend/app/routers/cli_plugins.py`](../backend/app/routers/cli_plugins.py) `router`<br>[`backend/app/services/plugin_manager.py`](../backend/app/services/plugin_manager.py) `def` | - | These are the "plugins" / "Erweiterungen" of the UI — not Bausteine. |
+| `reg.cliplugin` | Coding-CLI plugin per agent | **registry** | - | yes | [`backend/app/routers/cli_plugins.py`](../backend/app/routers/cli_plugins.py) `router`<br>[`backend/app/services/plugin_manager.py`](../backend/app/services/plugin_manager.py) `def` | - | These are the "plugins" of the UI — not building blocks. |
 | `reg.bundle` | `.mcext` package (text only) | **registry** | P2 | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `PERSONA_ACTION`<br>[`backend/app/routers/extensions.py`](../backend/app/routers/extensions.py) `import` | Hand on a skill or persona package | Import creates pending approvals only. No UI yet. |
 | `reg.bundle.code` | Code inside a package | **locked** | - | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `contains_code` | Locked until a stage-2 ADR | `contains_code` refuses scripts, hooks, allowed-tools and inline shell. |
 | `reg.vertical.backend` | Load a backend vertical | **registry** | P3 | - | [`backend/app/verticals/__init__.py`](../backend/app/verticals/__init__.py) `register_all` | An own feature as a folder with `register(app)` | ADR-044. An import error skips only that vertical. |
@@ -270,7 +270,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 ### Cross-cutting
 
-| Andockstelle | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `x.route_beacon` | Page view counter | **hardwired** | P2 | - | [`frontend-v2/src/lib/pageBeacon.ts`](../frontend-v2/src/lib/pageBeacon.ts) `export` | "Keep or remove" with numbers | Whether pages of building blocks are counted was not checked. |
 | `x.kv_store` | Key/value storage per building block | **missing** | P3 | - | [`backend/app/models/user.py`](../backend/app/models/user.py) `UserSettings` | Settings of a building block | Per-user values live in `user_settings` today; a store per building block is stage 2. |
@@ -288,6 +288,6 @@ registry entry.
 
 ## Stage 2 (not decided)
 
-Foreign Bausteine — code that does not come from this repository — are not
+Foreign building blocks — code that does not come from this repository — are not
 possible. Allowing them needs its own ADR and a second operator yes
 (ADR-107 §7). Until then ADR-093's "rejected for now" holds unchanged.

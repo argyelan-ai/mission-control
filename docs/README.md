@@ -31,8 +31,8 @@ it contradicts them — they win:
 ## Technical truth
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — the living system doc, "where do I change what"
-- [andockstellen.md](andockstellen.md) — extension points: where a new panel, page,
-  command, section or card docks (generated from `andockstellen.json`, ADR-107)
+- [extension-points.md](extension-points.md) — extension points: where a new panel, page,
+  command, section or card docks (generated from `extension-points.json`, ADR-107)
 - [decisions/](decisions/) — ADRs, one per real decision, never rewritten
 - [flows/](flows/) — dispatch, task lifecycle, watchdogs, provisioning in detail
 - [specs/](specs/) — specifications for work currently in progress

@@ -158,7 +158,7 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
     (ADR-093, operator decision 2026-10-17). The same holds for the UI's
     extension points — side panels, pages, commands, settings sections,
     cards: one registry each, built-in parts are entries in it (ADR-107;
-    catalog `docs/andockstellen.md`).
+    catalog `docs/extension-points.md`).
 
 ## 4 · Evidence rules
 

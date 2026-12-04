@@ -1026,30 +1026,27 @@ Orchestriert die komplette Benchmark-Studio-Kette.
 
 ---
 
-### 8. Andockstellen und Bausteine (NEU 2026-12-04, ADR-107)
+### 8. Extension points and building blocks (new 2026-12-04, ADR-107)
 
-Eine **Andockstelle** (in der englischen Oberfläche „Extension point“) ist ein
-fester, benannter Platz, an dem sich Einträge anmelden, z. B. `chat.panel` oder
-`nav.page`. Ein **Baustein** („Building block“) ist ein benannter Satz von
-Einträgen an einer oder mehreren Andockstellen; eingebaute Funktionen sind
-ebenfalls Bausteine. Das Wort meint hier nicht die Publishing-Kern-Bausteine
-von ADR-070 aus §7.
+An **extension point** is a fixed, named place where entries register, e.g.
+`chat.panel` or `nav.page`. A **building block** is a named set of entries in
+one or more extension points; built-in features are building blocks too.
 
-- **Regel:** eine Registry pro Andockstelle. Wer anzeigt, liest nur über die
-  Registry (`all()` / `get()`), nie über eine zweite Liste oder ein `switch`
-  über ids; eingebaute Einträge melden sich über dasselbe `register()` an wie
-  spätere Quellen.
-- **Frontend:** Die Registries liegen in `frontend-v2/src/andockstellen/`
-  (ab Stufe 1, PR für PR) und stehen alle in `andockstellen/index.ts`.
-  Erklärte Ausnahme: `settings.section` bleibt die Datenliste in
+- **Rule:** one registry per extension point. Consumers read only through the
+  registry (`all()` / `get()`), never through a second list or a `switch`
+  over ids; built-in entries register through the same `register()` a later
+  source would use.
+- **Frontend:** registries live in `frontend-v2/src/extensionPoints/` (from
+  stage 1 on, PR by PR), each listed in `extensionPoints/index.ts`. Declared
+  exception: `settings.section` stays the data list in
   `components/settings/sections.ts`.
-- **Backend:** Die Hook-Listen in `backend/app/verticals/hooks.py` (§7) und
-  die bestehenden Registries (`config_checks.register`, `HOST_ADAPTERS`,
-  `chat_adapter`, Rezepte) sind schon Andockstellen.
-- **Katalog und Stand:** [`docs/andockstellen.md`](andockstellen.md), erzeugt
-  aus `docs/andockstellen.json` (Wächter
-  `backend/tests/test_andockstellen_catalog.py`). Fremder Code (Stufe 2) ist
-  nicht entschieden und braucht ein eigenes ADR.
+- **Backend:** the hook lists in `backend/app/verticals/hooks.py` (§7) and the
+  existing registries (`config_checks.register`, `HOST_ADAPTERS`,
+  `chat_adapter`, recipes) are extension points already.
+- **Catalog and status:** [`docs/extension-points.md`](extension-points.md),
+  generated from `docs/extension-points.json` (guard
+  `backend/tests/test_extension_points_catalog.py`). Foreign code (stage 2) is
+  not decided; it needs its own ADR.
 
 ---
 
@@ -1609,7 +1606,7 @@ Alle ADRs in `docs/decisions/`:
 - **ADR-042** — unsloth_porsche power-managed Runtime (PORSCHE Windows-Box, Flask `:5555`/PowerShell statt DGX-SSH, Wake-on-LAN via Host-Helper, bedarfsgesteuerter Lebenszyklus, fail-open Runtime-Readiness-Dispatch-Gate nur für power-managed Agenten)
 - **ADR-046** — Lifecycle Safety Watchdog (Silent-Abort Auto-Block; acked+verstummt → `blocked`; cli-bridge v1, host deferred; Prime-Directive-safe: runtime-gate + konservativer geflooter Threshold + Korroboration + staged nudge)
 - **ADR-077** — Ein Rezept-Modell (Engine · Startbefehl (Pflicht) · Port · Topologie = Anzahl Boxen, nie Geräte); sparkrun kein Konzept mehr; eine Schnittstelle `GET /hosts/{id}/recipes` für beide Umschalter, Backend rechnet, Frontend zeigt; kein neuer Multi-Host-Startcode (MC spricht nur mit dem Head). Supersedes ADR-059
-- **ADR-107** — Andockstellen und Bausteine, Stufe 1: eine Registry pro Andockstelle, eingebaute Funktionen sind Einträge; jeder Nutzer stellt seine Hauptnavigation selbst zusammen; fremder Code braucht ein eigenes ADR (§8, `docs/andockstellen.md`)
+- **ADR-107** — Extension points and building blocks, stage 1: one registry per extension point, built-in features are entries; each user composes the main navigation; foreign code needs its own ADR (§8, `docs/extension-points.md`)
 
 ---
 
@@ -1661,7 +1658,7 @@ Alle ADRs in `docs/decisions/`:
 | Deliverable-Pfad-Auflösung | `backend/app/services/fs_service.py::resolve_deliverable` (runtime-aware) | `deliverable_fs_resolver` + `tasks.py` delegieren nur |
 | Files-API / `/files`-Seite | `backend/app/routers/files.py` + `frontend-v2/src/app/files/page.tsx` | `api.files` Namespace + `file_index` (Accelerator) |
 | Design-Token | `frontend-v2/src/styles/globals.css` (`@theme`) | — |
-| Neues Panel, neue Seite, neuer Befehl, neue Karte (Eintrag an einer Andockstelle) | Ein `register()`-Eintrag in der Registry der Andockstelle (`frontend-v2/src/andockstellen/…`) + Label-Keys in `en.json` und `de.json` | ADR-107 — Zeile in `docs/andockstellen.json` + `python3 tools/render-andockstellen.py`; nie eine zweite Liste oder ein `if` über ids |
+| New panel, page, command or card (an entry at an extension point) | One `register()` entry in the registry of the extension point (`frontend-v2/src/extensionPoints/…`) + label keys in `en.json` and `de.json` | ADR-107 — a row in `docs/extension-points.json` + `python3 tools/render-extension-points.py`; never a second list or an `if` over ids |
 
 **Vor grösseren Änderungen:** `python3 tools/generate-code-map.py` + `docs/code-map.md` lesen (Dependency-Graph).
 
@@ -1679,11 +1676,11 @@ Alle ADRs in `docs/decisions/`:
 
 ## Änderungshistorie (high-level)
 
-- **2026-12-04** — **Andockstellen und Bausteine (ADR-107), nur Doku.** Neuer §8;
-  Katalog `docs/andockstellen.json` → `docs/andockstellen.md` (101 Stellen: 34 Registry/Hook,
-  55 fest verdrahtet, 7 fehlen, 5 bewusst gesperrt), Renderer `tools/render-andockstellen.py`,
-  Wächter `backend/tests/test_andockstellen_catalog.py`, Regel `R-andockstellen-catalog-current`.
-  Kein Laufzeit-Code; die Registries der Stufe 1 folgen PR für PR.
+- **2026-12-04** — **Extension points and building blocks (ADR-107), docs only.** New §8;
+  catalog `docs/extension-points.json` → `docs/extension-points.md` (101 places: 34 registry or
+  hook, 55 hardwired, 7 missing, 5 locked on purpose), renderer `tools/render-extension-points.py`,
+  guard `backend/tests/test_extension_points_catalog.py`, rule `R-extension-points-catalog-current`.
+  No runtime code; the stage-1 registries follow PR by PR.
 - **2026-11-13** — **Pause holds the poll too (ADR-089 Nachtrag 2026-11-13).** `agent_poll`
   (`_paused_hold` in `backend/app/routers/agents.py`) hands a paused agent no card — fresh,
   phase approval or undelivered — and answers `idle` + `agent_paused`; a card in flight keeps

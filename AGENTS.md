@@ -35,7 +35,7 @@ existing mechanism, needs the operator before it is built.
 | Product and design | [PRODUCT.md](PRODUCT.md) · [DESIGN.md](DESIGN.md) + [docs/design/ui-craft.md](docs/design/ui-craft.md) |
 | Product map, rule register, known gaps (`kz check`) | [docs/produkt/README.md](docs/produkt/README.md) |
 | What each harness can do in MC | [docs/harness-matrix.md](docs/harness-matrix.md) (generated from `docs/harness-matrix.json`) |
-| Extension points (where a new panel, page, command, section or card docks) | [docs/andockstellen.md](docs/andockstellen.md) (generated from `docs/andockstellen.json`) |
+| Extension points (where a new panel, page, command, section or card docks) | [docs/extension-points.md](docs/extension-points.md) (generated from `docs/extension-points.json`) |
 | What really blocks (CI jobs, hooks, guards) | [tools/guards/GATES.md](tools/guards/GATES.md) |
 
 - **Decisions** that change direction or replace an older one are a new ADR

@@ -95,7 +95,7 @@ build unnecessary — check here before building.
 The coherence thread (product map and `kz check`, [docs/produkt/README.md](produkt/README.md))
 runs alongside every stage and gates nothing. The extension-point registries
 (ADR-107 stage 1, built-in entries only) are built alongside stages 1–2 and
-gate nothing; their status is the catalog in [docs/andockstellen.md](andockstellen.md).
+gate nothing; their status is the catalog in [docs/extension-points.md](extension-points.md).
 
 ---
 

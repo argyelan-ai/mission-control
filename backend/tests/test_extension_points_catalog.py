@@ -1,8 +1,8 @@
-"""Andockstellen catalog guard — keeps docs/andockstellen.md true (ADR-107).
+"""Extension points catalog guard — keeps docs/extension-points.md true (ADR-107).
 
-One machine-readable source, docs/andockstellen.json, lists every extension
-point (Andockstelle) with its status. The human table docs/andockstellen.md is
-generated from it by tools/render-andockstellen.py.
+One machine-readable source, docs/extension-points.json, lists every extension
+point with its status. The human table docs/extension-points.md is
+generated from it by tools/render-extension-points.py.
 
 This guard fails when
   (a) the committed doc differs from the renderer output (drift);
@@ -20,13 +20,13 @@ from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
-REGEN_CMD = "python3 tools/render-andockstellen.py"
+REGEN_CMD = "python3 tools/render-extension-points.py"
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]*$")
 
 
 def _load_renderer():
-    path = REPO_ROOT / "tools" / "render-andockstellen.py"
-    spec = importlib.util.spec_from_file_location("render_andockstellen", path)
+    path = REPO_ROOT / "tools" / "render-extension-points.py"
+    spec = importlib.util.spec_from_file_location("render_extension_points", path)
     mod = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(mod)
@@ -35,20 +35,20 @@ def _load_renderer():
 
 R = _load_renderer()
 DATA = R.load()
-ROWS = DATA["andockstellen"]
+ROWS = DATA["extension_points"]
 
 
 def test_doc_matches_renderer():
     current = R.OUTPUT.read_text(encoding="utf-8") if R.OUTPUT.exists() else ""
     assert current == R.render(DATA), (
-        f"docs/andockstellen.md is stale or hand-edited — run: {REGEN_CMD}"
+        f"docs/extension-points.md is stale or hand-edited — run: {REGEN_CMD}"
     )
 
 
 def test_ids_are_unique_and_well_formed():
     ids = [r["id"] for r in ROWS]
     dupes = sorted({i for i in ids if ids.count(i) > 1})
-    assert not dupes, f"duplicate Andockstelle ids: {dupes}"
+    assert not dupes, f"duplicate extension point ids: {dupes}"
     bad = [i for i in ids if not ID_RE.match(i)]
     assert not bad, f"malformed ids (want {ID_RE.pattern}): {bad}"
     statuses = set(DATA["statuses"])
@@ -69,7 +69,7 @@ def test_every_cited_path_exists():
             elif w["symbol"] not in path.read_text(encoding="utf-8"):
                 problems.append(f"{r['id']}: symbol {w['symbol']!r} not found in {w['path']}")
     assert not problems, (
-        "docs/andockstellen.json cites code that moved or went away — fix the row, "
+        "docs/extension-points.json cites code that moved or went away — fix the row, "
         f"then run {REGEN_CMD}:\n" + "\n".join(problems)
     )
 

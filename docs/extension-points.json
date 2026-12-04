@@ -37,7 +37,7 @@
       "title": "Cross-cutting"
     }
   ],
-  "andockstellen": [
+  "extension_points": [
     {
       "id": "nav.page",
       "group": "shell",
@@ -416,7 +416,7 @@
       ],
       "example": "Changes, Browser, Group result (built in); an agent's notebook later",
       "planned_in": "PR B",
-      "note": "The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this Andockstelle, not an own one (was `chat.sheet`)."
+      "note": "The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`)."
     },
     {
       "id": "chat.header",
@@ -1759,7 +1759,7 @@
       ],
       "example": "-",
       "registry": "backend/app/services/plugin_manager.py",
-      "note": "These are the \"plugins\" / \"Erweiterungen\" of the UI — not Bausteine."
+      "note": "These are the \"plugins\" of the UI — not building blocks."
     },
     {
       "id": "reg.bundle",
