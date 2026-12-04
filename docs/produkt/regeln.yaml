@@ -202,6 +202,20 @@ rules:
     status: active
     checked: 2026-11-02
 
+  - id: R-andockstellen-catalog-current
+    says: "docs/andockstellen.json is the one catalog of MC's extension points (Andockstellen). The generated docs/andockstellen.md equals the renderer output, ids are unique, every cited path exists and still contains its symbol, every registry or hook row names an existing registry file, and a row with a registry is never 'planned in' a later PR."
+    source: "ADR-107"
+    owner: docs/andockstellen.json
+    applies_to: ["docs/andockstellen.json", "docs/andockstellen.md", "tools/render-andockstellen.py"]
+    enforced_by:
+      - {test: "backend/tests/test_andockstellen_catalog.py::test_doc_matches_renderer"}
+      - {test: "backend/tests/test_andockstellen_catalog.py::test_ids_are_unique_and_well_formed"}
+      - {test: "backend/tests/test_andockstellen_catalog.py::test_every_cited_path_exists"}
+      - {test: "backend/tests/test_andockstellen_catalog.py::test_registry_rows_name_an_existing_registry_file"}
+      - {test: "backend/tests/test_andockstellen_catalog.py::test_planned_in_only_on_rows_without_a_registry"}
+    status: active
+    checked: 2026-12-04
+
   - id: R-github-vault-before-env
     says: "GitHub owner and token resolve through one central resolver (services/github_config.py) with Vault before Env."
     source: "ADR-055 decision"

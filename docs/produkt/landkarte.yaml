@@ -284,7 +284,7 @@ features:
     name: "Settings"
     ui: {route: /settings}
     status: active
-    source: "ROADMAP UI wave 2; E2 (night-shift window)"
+    source: "ROADMAP UI wave 2; E2 (night-shift window); ADR-107 (extension points; navigation composed by the user)"
     api:
       # Night-shift window config (NightShiftTab, ROADMAP E2).
       - "* /api/v1/night-shift/config"
@@ -393,7 +393,7 @@ features:
     name: "More: every page outside Chat, Models and Knowledge"
     ui: {route: /more}
     status: active
-    source: "ADR-102 principle 1 (few menus: chat, models, knowledge); operator decision 2026-11-18"
+    source: "ADR-102 principle 1 (few menus: chat, models, knowledge); operator decision 2026-11-18; ADR-107 (extension points; navigation composed by the user)"
     # Its own page since 2026-11-22 (was Settings > More; /settings?section=more
     # forwards here). Generated from lib/nav.ts (sheetPages), no API of its own.
   - id: F-memory
@@ -520,7 +520,7 @@ features:
       - threads
       - messages
     status: frozen
-    source: "ADR-085 section 4 (build stop) + Nachtrag 2026-10-04 (read-only head transcripts in this view are not a removal candidate; input/delivery for paused agents still is); ROADMAP E5 (group chat to be deleted together with the paused-agent input/delivery half of the sessions chat); ROADMAP: candidate for removal (input/delivery half only)"
+    source: "ADR-085 section 4 (build stop) + Nachtrag 2026-10-04 (read-only head transcripts in this view are not a removal candidate; input/delivery for paused agents still is); ROADMAP E5 (group chat to be deleted together with the paused-agent input/delivery half of the sessions chat); ROADMAP: candidate for removal (input/delivery half only); ADR-107 (extension points; navigation composed by the user)"
   - id: F-voice
     name: "Voice overlay (Jarvis)"
     # Global overlay (sidebar mic button, VoiceWidget/VoiceDrawer) — no route

@@ -17,7 +17,8 @@ knowledge. On your own hardware, as simple as Claude, installable by anyone**
 - **The phone is a full client.** Anything visible is judged on the phone first.
 - **A slim core, extended through registries and extension points** — never
   through a special case or a second path beside an existing one
-  ([ADR-093](docs/decisions/093-user-configurable-and-extensible.md), PRINCIPLES §3.10–11).
+  ([ADR-093](docs/decisions/093-user-configurable-and-extensible.md),
+  [ADR-107](docs/decisions/107-extension-points-and-building-blocks.md), PRINCIPLES §3.10–11).
 - **Simplify before extending.** What nobody uses goes away, with evidence.
 
 A change that serves none of these, or solves its case alone next to an
@@ -34,6 +35,7 @@ existing mechanism, needs the operator before it is built.
 | Product and design | [PRODUCT.md](PRODUCT.md) · [DESIGN.md](DESIGN.md) + [docs/design/ui-craft.md](docs/design/ui-craft.md) |
 | Product map, rule register, known gaps (`kz check`) | [docs/produkt/README.md](docs/produkt/README.md) |
 | What each harness can do in MC | [docs/harness-matrix.md](docs/harness-matrix.md) (generated from `docs/harness-matrix.json`) |
+| Extension points (where a new panel, page, command, section or card docks) | [docs/andockstellen.md](docs/andockstellen.md) (generated from `docs/andockstellen.json`) |
 | What really blocks (CI jobs, hooks, guards) | [tools/guards/GATES.md](tools/guards/GATES.md) |
 
 - **Decisions** that change direction or replace an older one are a new ADR

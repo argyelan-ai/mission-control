@@ -62,7 +62,9 @@ from app.services.decision_docs import (
 #   purpose. ADR-103 (chat record) had already landed without a comment line.
 # +1 on 2026-11-19: ADR-105 (chat switch with handoff, S3 core) — status
 #   Proposed, confirmed on purpose.
-EXPECTED_DECISION_DOCS = 105
+# +1 on 2026-12-04: ADR-107 (extension points and building blocks, stage 1) —
+#   Accepted, operator decisions of 2026-12-01 and 2026-12-04.
+EXPECTED_DECISION_DOCS = 106
 
 
 def _repo_root() -> Path:

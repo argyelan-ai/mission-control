@@ -1026,6 +1026,33 @@ Orchestriert die komplette Benchmark-Studio-Kette.
 
 ---
 
+### 8. Andockstellen und Bausteine (NEU 2026-12-04, ADR-107)
+
+Eine **Andockstelle** (in der englischen Oberfläche „Extension point“) ist ein
+fester, benannter Platz, an dem sich Einträge anmelden, z. B. `chat.panel` oder
+`nav.page`. Ein **Baustein** („Building block“) ist ein benannter Satz von
+Einträgen an einer oder mehreren Andockstellen; eingebaute Funktionen sind
+ebenfalls Bausteine. Das Wort meint hier nicht die Publishing-Kern-Bausteine
+von ADR-070 aus §7.
+
+- **Regel:** eine Registry pro Andockstelle. Wer anzeigt, liest nur über die
+  Registry (`all()` / `get()`), nie über eine zweite Liste oder ein `switch`
+  über ids; eingebaute Einträge melden sich über dasselbe `register()` an wie
+  spätere Quellen.
+- **Frontend:** Die Registries liegen in `frontend-v2/src/andockstellen/`
+  (ab Stufe 1, PR für PR) und stehen alle in `andockstellen/index.ts`.
+  Erklärte Ausnahme: `settings.section` bleibt die Datenliste in
+  `components/settings/sections.ts`.
+- **Backend:** Die Hook-Listen in `backend/app/verticals/hooks.py` (§7) und
+  die bestehenden Registries (`config_checks.register`, `HOST_ADAPTERS`,
+  `chat_adapter`, Rezepte) sind schon Andockstellen.
+- **Katalog und Stand:** [`docs/andockstellen.md`](andockstellen.md), erzeugt
+  aus `docs/andockstellen.json` (Wächter
+  `backend/tests/test_andockstellen_catalog.py`). Fremder Code (Stufe 2) ist
+  nicht entschieden und braucht ein eigenes ADR.
+
+---
+
 ## Zentrale Flows
 
 ### Task-Lifecycle
@@ -1582,6 +1609,7 @@ Alle ADRs in `docs/decisions/`:
 - **ADR-042** — unsloth_porsche power-managed Runtime (PORSCHE Windows-Box, Flask `:5555`/PowerShell statt DGX-SSH, Wake-on-LAN via Host-Helper, bedarfsgesteuerter Lebenszyklus, fail-open Runtime-Readiness-Dispatch-Gate nur für power-managed Agenten)
 - **ADR-046** — Lifecycle Safety Watchdog (Silent-Abort Auto-Block; acked+verstummt → `blocked`; cli-bridge v1, host deferred; Prime-Directive-safe: runtime-gate + konservativer geflooter Threshold + Korroboration + staged nudge)
 - **ADR-077** — Ein Rezept-Modell (Engine · Startbefehl (Pflicht) · Port · Topologie = Anzahl Boxen, nie Geräte); sparkrun kein Konzept mehr; eine Schnittstelle `GET /hosts/{id}/recipes` für beide Umschalter, Backend rechnet, Frontend zeigt; kein neuer Multi-Host-Startcode (MC spricht nur mit dem Head). Supersedes ADR-059
+- **ADR-107** — Andockstellen und Bausteine, Stufe 1: eine Registry pro Andockstelle, eingebaute Funktionen sind Einträge; jeder Nutzer stellt seine Hauptnavigation selbst zusammen; fremder Code braucht ein eigenes ADR (§8, `docs/andockstellen.md`)
 
 ---
 
@@ -1633,6 +1661,7 @@ Alle ADRs in `docs/decisions/`:
 | Deliverable-Pfad-Auflösung | `backend/app/services/fs_service.py::resolve_deliverable` (runtime-aware) | `deliverable_fs_resolver` + `tasks.py` delegieren nur |
 | Files-API / `/files`-Seite | `backend/app/routers/files.py` + `frontend-v2/src/app/files/page.tsx` | `api.files` Namespace + `file_index` (Accelerator) |
 | Design-Token | `frontend-v2/src/styles/globals.css` (`@theme`) | — |
+| Neues Panel, neue Seite, neuer Befehl, neue Karte (Eintrag an einer Andockstelle) | Ein `register()`-Eintrag in der Registry der Andockstelle (`frontend-v2/src/andockstellen/…`) + Label-Keys in `en.json` und `de.json` | ADR-107 — Zeile in `docs/andockstellen.json` + `python3 tools/render-andockstellen.py`; nie eine zweite Liste oder ein `if` über ids |
 
 **Vor grösseren Änderungen:** `python3 tools/generate-code-map.py` + `docs/code-map.md` lesen (Dependency-Graph).
 
@@ -1650,6 +1679,11 @@ Alle ADRs in `docs/decisions/`:
 
 ## Änderungshistorie (high-level)
 
+- **2026-12-04** — **Andockstellen und Bausteine (ADR-107), nur Doku.** Neuer §8;
+  Katalog `docs/andockstellen.json` → `docs/andockstellen.md` (101 Stellen: 34 Registry/Hook,
+  55 fest verdrahtet, 7 fehlen, 5 bewusst gesperrt), Renderer `tools/render-andockstellen.py`,
+  Wächter `backend/tests/test_andockstellen_catalog.py`, Regel `R-andockstellen-catalog-current`.
+  Kein Laufzeit-Code; die Registries der Stufe 1 folgen PR für PR.
 - **2026-11-13** — **Pause holds the poll too (ADR-089 Nachtrag 2026-11-13).** `agent_poll`
   (`_paused_hold` in `backend/app/routers/agents.py`) hands a paused agent no card — fresh,
   phase approval or undelivered — and answers `idle` + `agent_paused`; a card in flight keeps
