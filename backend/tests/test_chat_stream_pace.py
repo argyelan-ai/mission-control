@@ -80,3 +80,82 @@ async def test_fast_ticks_stream_every_snapshot_but_scan_for_sessions_at_their_o
     assert texts == ["Hello", "Hello world"], texts
     # ~0.55 s at a 0.1 s scan pace: about 6 scans, never one per 0.01 s tick.
     assert 3 <= len(scans) <= 9, len(scans)
+
+
+# ── the terminal-screen preview keeps its own pace (review M1) ──────────────
+
+
+async def test_pane_preview_is_read_at_its_own_pace_not_every_tick(tmp_path, monkeypatch):
+    """The screen preview renders a terminal emulator (1-7 ms per call) and
+    debounces over two readings; the 0.1 s tick must change neither."""
+    session = tmp_path / "s.jsonl"
+    session.write_text("")
+    base = transcript_adapters.adapter_for(None)
+    adapter = dataclasses.replace(base, find_active_session=lambda tdir: None, preview_channel=None)
+    monkeypatch.setattr(transcript_adapters, "adapter_for", lambda agent: adapter)
+    pumps: list[float] = []
+
+    m = tc.ChatTailerManager()
+
+    async def _start(agent):
+        return {"anchor": ""}
+
+    async def _pump(channel, state):
+        pumps.append(time.monotonic())
+
+    monkeypatch.setattr(m, "_start_preview", _start)
+    monkeypatch.setattr(m, "_pump_preview", _pump)
+    m.POLL_INTERVAL = 0.01
+    m.PANE_PREVIEW_INTERVAL_SECONDS = 0.1
+    await m.acquire("a", session)
+    try:
+        await asyncio.sleep(0.55)
+    finally:
+        await m.release("a")
+    assert tc.ChatTailerManager.PANE_PREVIEW_INTERVAL_SECONDS >= 0.3
+    # ~0.55 s at a 0.1 s pace: about 6 readings, never one per 0.01 s tick.
+    assert 3 <= len(pumps) <= 9, len(pumps)
+
+
+class _CountingScreen:
+    """Stands in for PanePreview: shows everything fed, counts renders."""
+
+    def __init__(self) -> None:
+        self.data = b""
+        self.renders = 0
+
+    def feed(self, chunk: bytes) -> None:
+        self.data += chunk
+
+    def text(self) -> str:
+        self.renders += 1
+        return self.data.decode()
+
+    def text_after(self, anchor: str) -> str:
+        return self.text()
+
+
+async def test_pane_preview_renders_only_when_something_changed(tmp_path, monkeypatch):
+    stream = tmp_path / "pane.log"
+    stream.write_bytes(b"hello world ")
+    screen = _CountingScreen()
+    state = {"path": stream, "offset": 0, "screen": screen, "last_sent": "",
+             "pending": None, "anchor": ""}
+    sent: list[str] = []
+
+    async def _fake(channel, event_type, data):
+        sent.append(data["text"])
+
+    monkeypatch.setattr(tc.sse, "broadcast", _fake)
+    m = tc.ChatTailerManager()
+    await m._pump_preview("c", state)  # new bytes: render, first reading
+    await m._pump_preview("c", state)  # no bytes: second reading agrees -> sent
+    assert sent == ["hello world"]
+    renders = screen.renders
+    for _ in range(5):
+        await m._pump_preview("c", state)  # nothing new: no render at all
+    assert screen.renders == renders
+    with stream.open("ab") as fh:
+        fh.write(b"again")
+    await m._pump_preview("c", state)
+    assert screen.renders == renders + 1

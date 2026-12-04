@@ -2235,6 +2235,13 @@ class ChatTailerManager:
     # pace, so the faster tick does not triple the expensive search.
     ROLLOVER_SCAN_INTERVAL_SECONDS = 0.3
 
+    # How often the terminal-screen preview (``_pump_preview``, the pane
+    # stream of a harness without a preview channel) is read and rendered.
+    # Its own pace, unchanged at 0.3 s: rendering the emulator costs 1-7 ms
+    # per call on a 168x45 screen, and its "two readings agree" debounce is
+    # tuned to readings 0.3 s apart — the faster tick must change neither.
+    PANE_PREVIEW_INTERVAL_SECONDS = 0.3
+
     # Pane-Sonde: rund alle 2 Sekunden, gemessen in SEKUNDEN statt in
     # Poll-Durchlaeufen. In Ticks gezaehlt wanderte die erste Zustandsmeldung
     # mit jedem geaenderten Poll-Takt mit — wer den Chat oeffnete, sah den
@@ -2411,6 +2418,7 @@ class ChatTailerManager:
 
         last_probe_at = 0.0  # 0.0 = never -> the first probe runs at once
         last_scan_at = 0.0  # same: the first session search runs at once
+        last_pane_at = 0.0  # same: the first screen reading runs at once
 
         # ── Frische Sitzung ohne Datei (omp ``/new``) ────────────────────
         # omp legt bei ``/new`` keine Datei an; nur das Terminal zeigt den
@@ -2468,10 +2476,13 @@ class ChatTailerManager:
                     await sse.broadcast(channel, "chat_event", p_ev)
 
                 try:
-                    if preview_state is not None:
-                        await self._pump_preview(channel, preview_state)
-
                     now = time.monotonic()
+                    if (
+                        preview_state is not None
+                        and now - last_pane_at >= self.PANE_PREVIEW_INTERVAL_SECONDS
+                    ):
+                        last_pane_at = now
+                        await self._pump_preview(channel, preview_state)
                     probe_due = (now - last_probe_at) >= self.STATE_PROBE_INTERVAL_SECONDS
                     if agent is not None and probe_due:
                         last_probe_at = now
@@ -2904,18 +2915,23 @@ class ChatTailerManager:
         state["screen"] = state["screen"].fresh()
         state["pending"] = None
         state["last_sent"] = ""
+        state["settled"] = None
 
     async def _pump_preview(self, channel: str, state: dict[str, Any]) -> None:
-        """Liest den Zuwachs des Stroms und schickt die Vorschau.
+        """Reads what the stream grew by and sends the preview.
 
-        Zwei Regeln, beide aus Messungen:
+        Called every ``PANE_PREVIEW_INTERVAL_SECONDS`` (0.3 s), not every
+        tailer tick. Rules, all from measurements:
 
-        * Gesendet wird erst, wenn ZWEI Durchlaeufe denselben Text ergeben.
-          Friert man den Strom mitten im Neuzeichnen ein — und das tut jeder
-          Poll —, steht kurz eine halb ueberschriebene Zeile da. Ein Tick
-          Verzoegerung kostet 0,3 s und erspart dem Leser das Flackern.
-        * Nie eine Dedup-Kennung: die Vorschau konkurriert nicht mit dem
-          Transkript, sie wird davon abgeloest.
+        * Only what TWO readings have in common is sent. Freezing the stream
+          mid-redraw — which every poll does — shows a half-overwritten line
+          for a moment. One reading of delay (0.3 s) spares the reader the
+          flicker.
+        * No render without news: once two readings agreed and no new bytes
+          came (and the anchor did not move), the screen is not rendered
+          again — a render costs 1-7 ms on the event loop.
+        * Never a dedup id: the preview does not compete with the
+          transcript, it is replaced by it.
         """
         path: Path = state["path"]
 
@@ -2951,11 +2967,15 @@ class ChatTailerManager:
                 await self._rearm_preview(state)
 
         chunk = await asyncio.to_thread(_read)
+        anchor = state.get("anchor") or ""
         if chunk:
             state["screen"].feed(chunk)
-        anchor = state.get("anchor") or ""
+        elif state.get("settled") == (state["offset"], anchor):
+            return  # nothing new since two readings agreed: no render
         text = (state["screen"].text_after(anchor) if anchor else state["screen"].text()).strip()
         if not text:
+            if not chunk:
+                state["settled"] = (state["offset"], anchor)
             return
         previous, state["pending"] = state["pending"], text
         # Gesendet wird, was zwei Lesungen GEMEINSAM haben, bis zur letzten
@@ -2966,6 +2986,8 @@ class ChatTailerManager:
         # 20 s stumm (02.09.2026).
         if previous is None:
             return
+        if previous == text and not chunk:
+            state["settled"] = (state["offset"], anchor)
         stable = text if previous == text else _stable_prefix(previous, text)
         if not stable or stable == state["last_sent"]:
             return
