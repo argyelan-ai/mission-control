@@ -18,7 +18,7 @@
  *
  * App-wide single source since June 2026 (previously components/homepage/colors.ts —
  * a re-export lives there for existing imports).
- * v4 (July 2026): argyelan cyan removed as accent (System A "Signal"),
+ * v4 (July 2026): the former brand cyan removed as accent (System A "Signal"),
  * blue-tinted off-blacks → neutral off-blacks.
  */
 

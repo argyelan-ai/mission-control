@@ -787,14 +787,14 @@ export interface ChatCapabilities {
    *    ("Effort not supported for <model>") — the most common case for
    *    agents on local/own models.
    *  - `foreign_harness`: this CLI does not know `/effort` at all (kimi, omp).
-   *  - `no_pane`: the runtime has no controllable channel (voice, hermes
+   *  - `no_pane`: the runtime has no controllable channel (voice, host bridges
    *    on the old tmux driver).
    *  - `acp_state_missing`: headless agent (ACP), its chat daemon has not yet
    *    reported any settings.
    *  - `harness_no_effort`: headless agent, settings reported, but
    *    its harness offers no thinking level (name in `effortHarness`). */
   effortReason?: string | null;
-  /** The harness key (e.g. `hermes`) for `effortReason:
+  /** The harness key (e.g. `kimi`) for `effortReason:
    *  "harness_no_effort"` — the sentence then names it explicitly
    *  (`harnessLabel`). Absent = generic sentence without a name. */
   effortHarness?: string | null;

@@ -12,7 +12,7 @@
  *   contract — unlike the mockup ("@ c2325b2") the row shows only what is
  *   really there.
  * - `path`: OMITTED — neither `Runtime` nor `LocalRecipe` carries an
- *   install path. The mockup field ("~/code/qwen38-flash-next") has
+ *   install path. The mockup field ("<home>/code/<recipe>") has
  *   no real source; inventing it violates the brief.
  * - `env`: `LocalRecipe.env` (excerpt, first entries).
  * - `worker`: the other box in the duo (slug · fabric IP), if present.

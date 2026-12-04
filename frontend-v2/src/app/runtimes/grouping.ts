@@ -5,14 +5,14 @@ import type { Host, Runtime, RuntimeLiveStatus } from "@/lib/types";
 // orphaned box runtime. A host-bound openai_compatible runtime still routes
 // into its host group as normal (groupRuntimes checks rt.host first).
 //
-// voice_openai/voice_xai (Jarvis Voice, ADR-074) are hosted APIs too — no
+// voice_openai/voice_xai (voice runtimes, ADR-074) are hosted APIs too — no
 // box, no MC lifecycle. Live-verified against main (06.09.2026): these two
 // were missing here, so both voice rows fell into "unassigned" under the
 // Fleet tab (reads like a misconfiguration) instead of the Cloud tab where
 // every other hosted API lives. [Assumption: the exact runtime_type values
-// come from the not yet merged PR #339 (feat/jarvis-voice-runtime-switch,
+// come from the not yet merged PR #339 (the voice runtime-switch branch,
 // commit 6153eb17) — the only place in the repo that
-// models Jarvis Voice as a runtime.]
+// models the voice assistant as a runtime.]
 export const CLOUD_TYPES = new Set<string>([
   "cloud", "grok", "kimi", "openai_compatible", "voice_openai", "voice_xai",
 ]);

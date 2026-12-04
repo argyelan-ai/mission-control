@@ -11,7 +11,7 @@ import { C, alpha } from "@/lib/colors";
 /**
  * SkillMatrix — switch custom skills on/off per agent.
  *
- * Analogous to PluginMatrix, but for ~/.openclaw/skills/ custom skills.
+ * Analogous to PluginMatrix, but for the retired gateway's custom skills directory.
  * Controls agents.cli_skills (null=all, []=none, ["x"]=allowlist).
  */
 

@@ -109,7 +109,7 @@ export function effortReasonText(
     case "foreign_harness":
       return t("effortLockedForeignHarness");
     /* Headless agents (ACP): the state file is still missing — or it is there,
-       but the harness offers no thinking level (Hermes before its
+       but the harness offers no thinking level (a host bridge before its
        upstream PR). Neither is a MISSING terminal; before, both codes ended up
        in the terminal sentence below (operator finding 22.10.2026). */
     case "acp_state_missing":
@@ -255,10 +255,10 @@ interface ComposerProps {
    *  composer instead of silently losing its only control. */
   sessionLive?: boolean;
   /** Can MC read the agent's screen? Only for `cli-bridge` (Docker+tmux)
-   *  does `capture_pane` deliver real text. For host agents (Boss, Hermes, Jarvis)
+   *  does `capture_pane` deliver real text. For host-bridge agents
    *  there is no such channel: `_compute_pane_state` derives `working`/`idle` there
    *  from the turn in the transcript (not finished = `working`, up to the
-   *  stale limit), so a boss in the middle of a long tool call
+   *  stale limit), so a lead agent in the middle of a long tool call
    *  reports `working`. Since 21.11.2026 this value no longer changes the button:
    *  Stop follows the state that the status line and header also show (check test,
    *  "Ready" next to Stop). Stays in the contract because ChatView still passes it along. */
@@ -461,7 +461,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
    * while the turn runs and gone when the status line says "Bereit". */
   const showStop = !hasText && (isWorking || statusUnknown);
   /* The harness ladder, shared: the ranked levels carry slider and
-   * column; an entry without rank (Hermes `default` = back to the
+   * column; an entry without rank (a host bridge `default` = back to the
    * configured level) is not a point on the scale but a separate
    * button. Before, `default` was the lowest level left of `none` and
    * filled the column to 1/8. */
@@ -538,7 +538,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
   const currentEffortIndex = currentEffort ? effortLevels.indexOf(currentEffort) : -1;
   const sliderIndex = draftIndex ?? (currentEffortIndex >= 0 ? currentEffortIndex : 0);
   /* What is shown under the slider. If the agent reports an entry without rank
-   * (Hermes `default` = configured level), the thumb rests on the
+   * (a host bridge `default` = configured level), the thumb rests on the
    * first level, but the label must not claim "none". While
    * dragging it shows the preview level again. */
   const sliderLabel =
@@ -1404,7 +1404,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                where the explanation arrives at all.
 
                WITHOUT coupling to `displayLevels`: for
-               `foreign_harness` (kimi, omp) and `no_pane` (Hermes, Jarvis) the backend hard-returns
+               `foreign_harness` (kimi, omp) and `no_pane` (host bridges, voice) the backend hard-returns
                an EMPTY level list — so the condition excluded precisely
                two of the three reasons, and they never reached the
                surface. A reason without levels is no contradiction,
@@ -1566,7 +1566,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
               </div>
             ) : displayLevels.length > 0 || capabilities?.effortReason ? (
               /* Read-only variant of the brain chip (operator request 18.08.2026:
-                 the boss showed the bare fallback label). Same look as the
+                 a lead agent showed the bare fallback label). Same look as the
                  switchable button — brain + column — but as a span without action:
                  the ladder comes from the backend (canSwitchEffort=false means
                  "the harness knows it", not "you may press it"), the level from

@@ -75,7 +75,7 @@ export interface PendingEcho {
 /** Commands whose SUCCESS discards the session. By definition their confirmation
  *  cannot appear in the transcript: the CLI starts a new file, and the sent line
  *  never shows up in it. The session switch itself IS the proof here (operator
- *  finding 2026-08-19: after /clear on the boss agent, the chat showed
+ *  finding 2026-08-19: after /clear on the lead agent, the chat showed
  *  "not confirmed, check the terminal" although /clear ran cleanly).
  *  Deliberately narrow: only commands whose purpose is the rollover.
  *  /compact is NOT included - it compacts within the same session.
