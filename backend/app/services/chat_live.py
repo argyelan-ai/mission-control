@@ -42,6 +42,17 @@ from app.services.transcript_chat import ChatTailerManager, PreviewChannelTail
 logger = logging.getLogger(__name__)
 
 
+class _ChatGone(Exception):
+    """The chat may not be streamed any more (see ``_resolve``)."""
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        return path.resolve().is_relative_to(root.resolve())
+    except OSError:
+        return False
+
+
 class ChatLiveManager:
     """One background task per watched further chat."""
 
@@ -51,8 +62,12 @@ class ChatLiveManager:
     #: glob): a switch or ``/new`` moves the chat to another session, and the
     #: bridge's copy can appear after omp's own file.
     RESOLVE_SECONDS = 2.0
-    #: …and while the chat has no file yet (its first turn is starting).
+    #: …and while the chat has no file yet: first soon (its first turn is
+    #: starting), then less and less often up to ``RESOLVE_PENDING_MAX`` — a
+    #: chat that was opened and never written to costs a DB read every few
+    #: seconds, not two a second.
     RESOLVE_PENDING_SECONDS = 0.5
+    RESOLVE_PENDING_MAX = 5.0
 
     def __init__(self, session_factory: Callable[[], AsyncSession] | None = None) -> None:
         self._factory = session_factory
@@ -66,15 +81,17 @@ class ChatLiveManager:
 
         return async_session_maker()
 
-    async def acquire(self, chat_id: str, agent: Any) -> None:
-        """One more viewer of ``chat_id`` (a further chat of ``agent``)."""
+    async def acquire(self, chat_id: str, agent: Any, owner_user_id: Any = None) -> None:
+        """One more viewer of ``chat_id`` (a further chat of ``agent``,
+        owned by ``owner_user_id`` when the stream was opened)."""
         count = self._refcounts.get(chat_id, 0)
         self._refcounts[chat_id] = count + 1
         if count == 0:
             from app.services.chat_record_import import agent_snapshot
 
             self._tasks[chat_id] = asyncio.create_task(
-                self._run(chat_id, agent_snapshot(agent)), name=f"chat_live:{chat_id}"
+                self._run(chat_id, agent_snapshot(agent), owner_user_id),
+                name=f"chat_live:{chat_id}",
             )
 
     async def release(self, chat_id: str) -> None:
@@ -93,41 +110,78 @@ class ChatLiveManager:
         task = self._tasks.get(chat_id)
         return task is not None and not task.done()
 
-    async def _resolve(self, chat_id: str, agent: Any, adapter: Any) -> Path | None:
+    async def _resolve(self, chat_id: str, agent: Any, adapter: Any, owner: Any) -> Path | None:
         """The chat's current session file, or None (not pinned yet, no file
-        yet, archived, or the agent's own chat — that one has the tailer)."""
+        yet, or a file outside the agent's folder / not allowed by the
+        harness's privacy gate). Raises :class:`_ChatGone` when the chat may
+        not be streamed any more: deleted, archived, the agent's own chat,
+        moved to another agent or to another owner."""
         import uuid
 
         from app.models.chat_record import Chat
-        from app.services.chat_record_import import further_chat_files
+        from app.services.chat_record_import import further_chat_files, further_chat_root
 
         async with self._new_session() as db:
             chat = await db.get(Chat, uuid.UUID(chat_id))
-            if chat is None or chat.archived_at is not None or chat.agent_default:
-                return None
+            if (
+                chat is None
+                or chat.archived_at is not None
+                or getattr(chat, "deleted_at", None) is not None
+                or chat.agent_default
+                or chat.legacy_agent_id != getattr(agent, "id", None)
+                or chat.owner_user_id != owner
+            ):
+                raise _ChatGone()
             native = chat.native_session_id
-        files = await asyncio.to_thread(further_chat_files, agent, adapter, chat_id, native)
-        return files[0] if files else None
 
-    async def _run(self, chat_id: str, agent: Any) -> None:
+        def _find() -> Path | None:
+            files = further_chat_files(agent, adapter, chat_id, native)
+            if not files:
+                return None
+            root = further_chat_root(agent, adapter, chat_id)
+            if root is None or not _inside(files[0], root):
+                return None
+            return files[0] if adapter.transcript_allowed(agent, files[0]) else None
+
+        return await asyncio.to_thread(_find)
+
+    async def _run(self, chat_id: str, agent: Any, owner: Any = None) -> None:
         from app.services.transcript_adapters import adapter_for
 
         adapter = adapter_for(agent)
         if getattr(adapter, "preview_channel", None) is None:
             return  # this harness writes no live answer: the stream only pings
         channel = RedisKeys.chat_live_channel(chat_id)
-        tail = PreviewChannelTail(adapter)
+        from app.services.chat_record_import import further_chat_root
+
+        root = further_chat_root(agent, adapter, chat_id)
+
+        def _allowed(preview: Path) -> bool:
+            # The same gate as the task steps' preview (chat_task_steps):
+            # inside the agent's folder, and allowed by the harness.
+            return root is not None and _inside(preview, root) and adapter.transcript_allowed(agent, preview)
+
+        tail = PreviewChannelTail(adapter, allowed=_allowed)
         current: Path | None = None
         resolved_at = float("-inf")
+        pending_wait = self.RESOLVE_PENDING_SECONDS
         failing = False
         try:
             while True:
                 try:
                     now = time.monotonic()
-                    every = self.RESOLVE_SECONDS if current is not None else self.RESOLVE_PENDING_SECONDS
+                    every = self.RESOLVE_SECONDS if current is not None else pending_wait
                     if now - resolved_at >= every:
                         resolved_at = now
-                        found = await self._resolve(chat_id, agent, adapter)
+                        try:
+                            found = await self._resolve(chat_id, agent, adapter, owner)
+                        except _ChatGone:
+                            logger.info("chat live: chat %s may not be streamed any more", chat_id)
+                            return
+                        if found is None:
+                            pending_wait = min(pending_wait * 2, self.RESOLVE_PENDING_MAX)
+                        else:
+                            pending_wait = self.RESOLVE_PENDING_SECONDS
                         if found != current:
                             current = found
                             tail.reset()

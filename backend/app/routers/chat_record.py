@@ -216,10 +216,11 @@ async def stream_record_chat(
     from app.services.sse import _sse_generator, sse_response
 
     key = str(chat.id)
+    owner = chat.owner_user_id
     channel = RedisKeys.chat_live_channel(key)
 
     async def _generator():
-        await LIVE.acquire(key, snap)
+        await LIVE.acquire(key, snap, owner)
         try:
             async for frame in _sse_generator([channel]):
                 yield frame

@@ -2203,8 +2203,11 @@ class PreviewChannelTail:
     a channel (``preview_channel is None``) yields nothing. Never raises
     for a missing or unreadable file."""
 
-    def __init__(self, adapter: Any) -> None:
+    def __init__(self, adapter: Any, allowed: Any = None) -> None:
         self._resolve = getattr(adapter, "preview_channel", None)
+        #: Optional gate for a resolved preview file (``chat_live``: inside
+        #: the agent's folder and allowed by the harness).
+        self._allowed = allowed
         self._path: Path | None = None
         self._state: dict[str, Any] | None = None
 
@@ -2217,6 +2220,9 @@ class PreviewChannelTail:
         if self._resolve is None:
             return []
         resolved = await asyncio.to_thread(self._resolve, session_path)
+        if resolved is not None and self._allowed is not None:
+            if not await asyncio.to_thread(self._allowed, resolved):
+                resolved = None
         if resolved != self._path:
             self._path = resolved
             if resolved is None:
