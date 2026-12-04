@@ -721,7 +721,7 @@ async def host_metrics(
             redis = await get_redis()
             await host_metrics_history.record_metrics_point_safe(redis, str(host.id), metrics)
         except Exception as e:
-            host_metrics_history.log_history_failure(str(host.id), "geschrieben", e)
+            host_metrics_history.log_history_failure(str(host.id), "written", e)
     return {"kind": host.kind, "slug": host.slug, **metrics}
 
 
@@ -822,7 +822,7 @@ async def host_metrics_history_endpoint(
         redis = await get_redis()
         points = await host_metrics_history.read_history_safe(redis, str(host.id), window)
     except Exception as e:
-        host_metrics_history.log_history_failure(str(host.id), "gelesen", e)
+        host_metrics_history.log_history_failure(str(host.id), "read", e)
         points = []
     return {
         "points": points,

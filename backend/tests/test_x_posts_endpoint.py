@@ -81,7 +81,7 @@ async def test_x_post_draft_link_warning(client: AsyncClient, fake_redis):
         json={"text": "Check this out: https://example.com/big-news"},
     )
     assert resp.status_code == 201, resp.text
-    assert any("Kosten" in w for w in resp.json()["warnings"])
+    assert any("charges extra" in w for w in resp.json()["warnings"])
 
 
 @pytest.mark.asyncio

@@ -859,13 +859,13 @@ class TaskMonitorMixin:
     # via dispatch.auto_dispatch_task (runtime-aware).
 
     async def _check_blocked_tasks(self, session: AsyncSession) -> None:
-        """Blocked-Task-Leiter (Fix A):
+        """Blocked-task ladder (fix A):
 
-        1. Callback-Waits (blocked_by_task_id) sind Orchestrierung — skip.
-        2. Pending Approval vorhanden → Operator ist dran; nur Reminder-Event.
-        3. Kein Approval → Lead-Triage laeuft. Nach Ablauf des Board-
-           Triage-Fensters eskaliert der Watchdog an den Operator
-           (blocker_decision-Approval + Telegram).
+        1. Callback waits (blocked_by_task_id) are orchestration — skip.
+        2. Pending approval exists → the operator is up; reminder event only.
+        3. No approval → lead triage is running. After the board's
+           triage window has elapsed, the watchdog escalates to the operator
+           (blocker_decision approval + Telegram).
         """
         from app.models.approval import Approval
         from app.models.board import Board
@@ -885,8 +885,8 @@ class TaskMonitorMixin:
         for task in blocked_tasks:
             if not task.board_id or not task.updated_at:
                 continue
-            # Orchestrierungs-Wait: Callback-Resume kuemmert sich, kein Fall
-            # fuer Lead oder Operator.
+            # Orchestration wait: callback resume takes care of it, not a case
+            # for the lead or the operator.
             if task.blocked_by_task_id is not None:
                 continue
             # Deliberately stopped/held (stop_task_run — e.g. a bench time
@@ -907,8 +907,8 @@ class TaskMonitorMixin:
             blocked_ref = task.blocked_at or task.updated_at
             age_minutes = (now - blocked_ref).total_seconds() / 60
 
-            # Offene Approvals (Blocker ODER Klaerungsfrage) → Fall liegt
-            # bereits beim Operator; nur periodischer Reminder.
+            # Open approvals (blocker OR clarification question) → the case is
+            # already with the operator; periodic reminder only.
             pending_approval = (await session.exec(
                 select(Approval).where(
                     Approval.task_id == task.id,
@@ -943,18 +943,18 @@ class TaskMonitorMixin:
                 )
                 continue
 
-            # Lead-Triage laeuft: eskalieren, sobald das Board-Fenster um ist.
-            # (Legacy-Bestand ohne Triage-Payload eskaliert genauso — der
+            # Lead triage is running: escalate as soon as the board window is over.
+            # (Legacy entries without a triage payload escalate the same way — the
             # Kommentar-Fallback in escalate_blocker_to_operator greift.)
             board = await session.get(Board, task.board_id)
             triage_minutes = getattr(board, "blocker_triage_minutes", 15) if board else 15
             if age_minutes < max(triage_minutes, 1):
                 continue
 
-            # Dedup: Eskalation nur einmal pro 2h anstossen (escalate selbst
-            # ist zusaetzlich idempotent gegen existierende pending Approvals).
-            # Key erst NACH erfolgreichem Escalate setzen — sonst unterdrueckt
-            # ein Commit-Fehler die Eskalation fuer 2h (genau der stille Tod,
+            # Dedup: trigger the escalation only once per 2h (escalate itself
+            # is additionally idempotent against existing pending approvals).
+            # Set the key only AFTER a successful escalate — otherwise a
+            # commit failure suppresses the escalation for 2h (exactly the silent death,
             # den Fix E verhindert).
             dedup_key = f"mc:watchdog:blocker_escalated:{task.id}"
             if await redis.get(dedup_key):
@@ -966,7 +966,7 @@ class TaskMonitorMixin:
                 )
             except Exception as e:  # noqa: BLE001 — naechster Tick versucht erneut
                 logger.warning(
-                    "Blocker-Eskalation fehlgeschlagen fuer '%s': %s", task.title, e,
+                    "Blocker escalation failed for '%s': %s", task.title, e,
                 )
                 continue
             await redis.set(dedup_key, "1", ex=7200)
@@ -1030,12 +1030,12 @@ class TaskMonitorMixin:
             dep_updated_at = dep_row.updated_at
 
             # ── `blocked` ist NICHT terminal (Fix D, Incident 2026-07-04) ──
-            # Ein blockierter Upstream hat einen aktiven Loesungsweg:
-            # Lead-Triage laeuft oder ein Operator-Approval ist offen. Ein
-            # zusaetzliches Zombie-Approval waere ein zweites Approval fuer
-            # denselben Vorfall (im Incident: 60s nach dem Ursprungs-Blocker).
-            # Zombie-Eskalation nur, wenn der Upstream >60min blocked ist UND
-            # kein offener Fall existiert (Leiter faktisch tot = Safety-Net).
+            # A blocked upstream has an active resolution path:
+            # lead triage is running or an operator approval is open. An
+            # additional zombie approval would be a second approval for the
+            # same incident (in the incident: 60s after the original blocker).
+            # Zombie escalation only if the upstream has been blocked >60min AND
+            # no open case exists (ladder effectively dead = safety net).
             if dep_status == "blocked":
                 pending_upstream = (await session.exec(
                     select(Approval).where(
@@ -2242,8 +2242,8 @@ class TaskMonitorMixin:
                         f"reagiert nicht"
                     ),
                     body=(
-                        f"Lead {lead.name} hat seit {minutes_waiting}min nicht auf die "
-                        f"Lead-Meldung bei \"{task.title}\" reagiert"
+                        f"Lead {lead.name} has not reacted to the "
+                        f"lead notice on \"{task.title}\" for {minutes_waiting}min"
                     ),
                     agent_id=lead.id,
                 )
@@ -2254,8 +2254,8 @@ class TaskMonitorMixin:
                     agent_id=task.assigned_agent_id,
                     action_type="lead_escalation",
                     description=(
-                        f"Lead {lead.name} hat seit {minutes_waiting}min nicht auf die "
-                        f"Lead-Meldung bei \"{task.title}\" reagiert"
+                        f"Lead {lead.name} has not reacted to the "
+                        f"lead notice on \"{task.title}\" for {minutes_waiting}min"
                     ),
                     payload={
                         "stage1_comment_type": stage1.comment_type,
@@ -2283,8 +2283,8 @@ class TaskMonitorMixin:
                         f"Lead-Meldung ohne Reaktion seit {minutes_waiting}min "
                         f"(Lead: {lead.name}).",
                     )
-                except Exception as e:  # noqa: BLE001 — Approval+Marker sind persistiert,
-                    # der Operator sieht es im Approval-Inbox auch ohne Push
+                except Exception as e:  # noqa: BLE001 — approval + marker are persisted,
+                    # the operator sees it in the approval inbox even without a push
                     logger.warning(
                         "Lead-escalation operator push failed for '%s': %s",
                         task.title, e,
@@ -2307,7 +2307,7 @@ class TaskMonitorMixin:
                         "source": "lead_notify_escalation",
                     },
                 )
-            except Exception as e:  # noqa: BLE001 — Eskalation ist persistiert
+            except Exception as e:  # noqa: BLE001 — escalation is persisted
                 logger.debug("lead_notify_escalated event emit failed: %s", e)
 
             logger.info(
@@ -2402,8 +2402,8 @@ class TaskMonitorMixin:
                 continue  # still silent — nothing moved after the alert
 
             resolver_note = (
-                f"Karte bewegt sich wieder: echte Aktivitaet seit "
-                f"{last_activity.isoformat()} (Alarm vom {alert_at.isoformat()})."
+                f"Card is moving again: real activity since "
+                f"{last_activity.isoformat()} (alert from {alert_at.isoformat()})."
             )
             session.add(TaskComment(
                 task_id=task.id,
@@ -2463,13 +2463,13 @@ class TaskMonitorMixin:
             elif await notice_active(task.id):
                 # Notice-only path (Lauf 4, Pruefbericht B2): no Approval row
                 # to supersede, so the ESKALATION notice would otherwise
-                # never get its Entwarnung. lead_escalation is the only
+                # never get its all-clear. lead_escalation is the only
                 # notice type this watchdog covers a stage-2 for.
                 await retract_notice(
                     session,
                     action_type="lead_escalation",
                     task=task,
-                    title=f"Entwarnung: '{task.title}' bewegt sich wieder",
+                    title=f"All clear: '{task.title}' is moving again",
                     body=resolver_note,
                 )
 
@@ -2570,11 +2570,11 @@ class TaskMonitorMixin:
                     dispatched_agents.add(agent.id)  # Once per agent per tick
                     continue
 
-                # Bereitschafts-Tor (ADR-078): dieser Pfad ist der zweite Weg
-                # zum Agenten und hat das Tor bisher gar nicht gesehen. Ohne
-                # diese Zeilen würde die Aufgabe, die auto_dispatch_task gerade
-                # bewusst zurückgehalten hat, 30 s später hier doch zugestellt
-                # — in ein Modell, das noch lädt.
+                # Readiness gate (ADR-078): this path is the second way
+                # to the agent and has not seen the gate at all so far. Without
+                # these lines the task that auto_dispatch_task has just
+                # deliberately held back would be delivered here anyway 30 s later
+                # — into a model that is still loading.
                 from app.services.dispatch_delivery import _check_runtime_readiness
                 if not await _check_runtime_readiness(
                     task, agent, session, task.board_id, str(agent.id),

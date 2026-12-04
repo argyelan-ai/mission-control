@@ -213,7 +213,7 @@ async def test_voice_transcription_failure_asks_retry(async_session, bot):
     )
     assert await _messages(async_session, thread.id) == []
     reply = bot.send_message.await_args.args[0]
-    assert "nicht verstehen" in reply or "nochmal" in reply
+    assert "understand" in reply or "again" in reply
 
 
 # ── Andere Medien ─────────────────────────────────────────────────────────
@@ -229,7 +229,7 @@ async def test_unsupported_media_gets_reply(async_session, bot):
     )
     assert await _messages(async_session, thread.id) == []
     reply = bot.send_message.await_args.args[0]
-    assert "Text- und Sprachnachrichten" in reply
+    assert "text and voice messages" in reply
 
 
 # ── Telegram bleibt Telegram (Regressionsschutz zum Slack-Inbound) ────────

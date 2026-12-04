@@ -94,12 +94,12 @@ async def consume_action_token(token: str) -> dict | None:
 
 
 def _is_parse_error(description: str) -> bool:
-    """Ob Telegram die Nachricht wegen der Formatierung abgelehnt hat.
+    """Whether Telegram rejected the message because of its formatting.
 
-    Telegram liefert dafuer keinen Fehlercode, nur Prosa wie
-    "Bad Request: can't parse entities: Unsupported start tag ..." — bewusst
-    breit gematcht, weil ein verpasster Treffer die Nachricht kostet, ein
-    falsch-positiver Treffer dagegen nur einen unformatierten Zweitversuch.
+    Telegram gives no error code for this, only prose like
+    "Bad Request: can't parse entities: Unsupported start tag ..." — deliberately
+    matched broadly, because a missed hit costs the message, whereas a
+    false positive only costs an unformatted second attempt.
     """
     low = description.lower()
     return "parse" in low and ("entit" in low or "tag" in low or "markup" in low)
@@ -166,15 +166,15 @@ class TelegramBotService:
                 return data["result"]["message_id"]
 
             description = data.get("description") or ""
-            # Zustellung schlaegt Formatierung: Agenten schreiben staendig Code
-            # (`a < b`, `<div>`), und Telegram lehnt so einen Body im HTML-Modus
-            # mit "can't parse entities" ab. Ohne diesen zweiten Versuch waere die
-            # Nachricht still weg — geloggt, aber nie zugestellt. Genau den
-            # stillen Verlust soll comm_v2 abschaffen, also lieber unformatiert
-            # ankommen als formatiert verschwinden.
+            # Delivery beats formatting: agents constantly write code
+            # (`a < b`, `<div>`), and Telegram rejects such a body in HTML mode
+            # with "can't parse entities". Without this second attempt the
+            # message would silently be gone — logged, but never delivered. That very
+            # silent loss is what comm_v2 is meant to abolish, so better to arrive
+            # unformatted than to vanish formatted.
             if "parse_mode" in payload and _is_parse_error(description):
                 logger.info(
-                    "sendMessage: HTML-Parse abgelehnt (%s) — sende unformatiert nach.",
+                    "sendMessage: HTML parse rejected (%s) — resending unformatted.",
                     description,
                 )
                 retry = {k: v for k, v in payload.items() if k != "parse_mode"}
@@ -587,15 +587,15 @@ class TelegramBotService:
             # update_resolved_telegram / emit_event ran).
             await self.answer_callback_query(
                 callback_id,
-                "Approval geloest, Task-Status hat sich aber zwischenzeitlich "
-                "geaendert — bitte im Board pruefen.",
+                "Approval resolved, but the task status changed in the meantime "
+                "— please check the board.",
             )
             await self.update_resolved_telegram(
                 approval_id,
                 "approved" if action == "approve" else "rejected",
                 resolver_note=(
-                    "Task-Status hat sich zwischenzeitlich geaendert (Race) — "
-                    "bitte im Board pruefen."
+                    "Task status changed in the meantime (race) — "
+                    "please check the board."
                 ),
             )
         elif resolved == "task_held":
@@ -605,19 +605,19 @@ class TelegramBotService:
             # run_control (mc hold / stop_task_run), not stale.
             await self.answer_callback_query(
                 callback_id,
-                "Approval geloest, Karte ist aber gestoppt/gehalten — "
-                "erst im Board freigeben, dann erneut entblocken.",
+                "Approval resolved, but the card is stopped/held — "
+                "release it on the board first, then unblock again.",
             )
             await self.update_resolved_telegram(
                 approval_id,
                 "approved" if action == "approve" else "rejected",
                 resolver_note=(
-                    "Karte ist gestoppt/gehalten (run_control) — erst im "
-                    "Board freigeben, dann erneut entblocken."
+                    "Card is stopped/held (run_control) — release it on the "
+                    "board first, then unblock again."
                 ),
             )
         else:
-            await self.answer_callback_query(callback_id, "Bereits erledigt.")
+            await self.answer_callback_query(callback_id, "Already handled.")
 
     async def _resolve_approval(self, approval_id: uuid.UUID, action: str) -> str:
         """Resolve approval in DB.

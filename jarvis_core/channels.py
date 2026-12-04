@@ -1,14 +1,14 @@
-"""Kanal-Definitionen fuer Jarvis (ADR-061).
+"""Channel definitions for Jarvis (ADR-061).
 
-Ein ``Channel`` beschreibt, ueber welchen Weg der Operator mit Jarvis spricht und
-welche Faehigkeiten dieser Weg hat. Die Tool-Handler (``jarvis_core.tools``)
-degradieren ihr Verhalten anhand dieser Capabilities:
+A ``Channel`` describes the route through which the operator talks to Jarvis and
+which capabilities that route has. The tool handlers (``jarvis_core.tools``)
+degrade their behaviour based on these capabilities:
 
-- ``supports_cards`` — kann visuelle Cards auf ein Display pushen (Voice-Drawer).
-  Telegram hat das nicht → show_* liefert stattdessen Text/Link zurueck.
-- ``supports_graph_highlight`` — kann den 3D-Memory-Graph fernsteuern (nur am
-  Desk / im Voice-Frontend). Telegram → hoefliche Ablehnung.
-- ``persona_addendum`` — der kanal-spezifische Teil des System-Prompts.
+- ``supports_cards`` — can push visual cards to a display (voice drawer).
+  Telegram has no such display → show_* returns text/link instead.
+- ``supports_graph_highlight`` — can remote-control the 3D memory graph (only at the
+  desk / in the voice frontend). Telegram → polite refusal.
+- ``persona_addendum`` — the channel-specific part of the system prompt.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ class Channel:
     supports_graph_highlight: bool
 
 
-# Voice: gesprochener Kanal mit Voice-Drawer-Display (Cards) und 3D-Graph.
+# Voice: spoken channel with voice-drawer display (cards) and 3D graph.
 VOICE = Channel(
     name="voice",
     label="Voice",

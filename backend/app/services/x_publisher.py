@@ -5,8 +5,8 @@ Part of the generic Draft -> Approve -> Post flow (Approval action_type
 
 Auth: OAuth 1.0a user context (tweepy.Client with consumer key/secret +
 access token/secret) — required for POST /2/tweets on behalf of a user
-account. Tokens are System-Tokens (ADR-033: "wie MC selbst mit der Welt
-redet") and therefore live in the `secrets` table, not `credentials`.
+account. Tokens are System-Tokens (ADR-033: "how MC itself talks to the
+world") and therefore live in the `secrets` table, not `credentials`.
 
 Secret keys (set once by the operator via Settings -> Secrets, Admin-only):
     x_api_key             (Consumer/API Key)
@@ -37,8 +37,8 @@ log = logging.getLogger("mc.x_publisher")
 
 MAX_TWEET_LENGTH = 280
 LINK_COST_HINT = (
-    "Link erkannt — X berechnet fuer Posts mit Link zusaetzlich Kosten "
-    "(ca. $0.015-0.20 je nach Volumen, Stand Juli 2026)."
+    "Link detected — X charges extra for posts with a link "
+    "(approx. $0.015-0.20 depending on volume, as of July 2026)."
 )
 
 _URL_RE = re.compile(r"https?://\S+")
@@ -146,8 +146,8 @@ def validate_media(media_paths: list[str], *, root: Path | None = None) -> Draft
 
     if videos and images:
         errors.append(
-            "Video und Bilder im selben Tweet sind nicht erlaubt "
-            "(1 Video ODER bis zu 4 Bilder)"
+            "Video and images in the same tweet are not allowed "
+            "(1 video OR up to 4 images)"
         )
     if len(videos) > 1:
         errors.append(f"Nur 1 Video pro Tweet erlaubt ({len(videos)} uebergeben)")

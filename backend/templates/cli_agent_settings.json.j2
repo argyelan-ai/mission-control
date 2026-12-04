@@ -4,14 +4,14 @@
   "enabledPlugins": {{ enabled_plugins | tojson(indent=4) }},
   {% if extra_marketplaces %}"extraKnownMarketplaces": {{ extra_marketplaces | tojson(indent=4) }},
   {% endif %}{% if turn_signal_hooks %}{#
-    W2.1 Turn-Signal (Phase A): native Claude-Code-Hooks appenden bei jedem
-    Prompt-Submit bzw. Turn-Ende eine Zeile `<epoch> submit` / `<epoch> stop`
-    an /home/agent/.turn-signal. poll.sh/lib/turn-state.sh liest diese Datei
-    statt des fragilen Pane-Scrapings (Scraping bleibt Fallback). Der Block
-    wird NUR fuer die claude-Harness gerendert (turn_signal_hooks=True, gesetzt
-    aus runtime_protocol == "anthropic"); openclaude bekommt ihn gar nicht —
-    dessen Toleranz gegen einen unbekannten `hooks`-Key ist unbelegt.
-    `\\n` in printf: JSON-escaped, damit die Shell ein echtes Newline schreibt.
+    W2.1 turn signal (phase A): native Claude Code hooks append one line
+    `<epoch> submit` / `<epoch> stop` on every prompt submit or turn end
+    to /home/agent/.turn-signal. poll.sh/lib/turn-state.sh reads this file
+    instead of fragile pane scraping (scraping remains the fallback). The block
+    is rendered ONLY for the claude harness (turn_signal_hooks=True, set
+    from runtime_protocol == "anthropic"); openclaude does not get it at all —
+    its tolerance for an unknown `hooks` key is unproven.
+    `\\n` in printf: JSON-escaped so that the shell writes a real newline.
   #}"hooks": {
     "UserPromptSubmit": [
       {

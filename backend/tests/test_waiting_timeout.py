@@ -190,7 +190,7 @@ class TestWaitingTimeoutPark:
                     Message.message_type == "system",
                 )
             )).all()
-            assert any("Geparkt" in m.body for m in systems)
+            assert any("Parked" in m.body for m in systems)
 
         assert await fake_redis.get(f"mc:task:{task.id}:waiting_parked")
 

@@ -525,7 +525,7 @@ async def test_orchestrator_close_nudge_escalates_to_mark_after_threshold():
             assert mock_reports.send.await_count == 1, \
                 f"Erwartet genau 1 Eskalation-Send, got {mock_reports.send.await_count}"
             sent_text = mock_reports.send.await_args.args[0]
-            assert "Eskalation" in sent_text or "eskalation" in sent_text.lower()
+            assert "escalation" in sent_text.lower()
             assert str(parent.id) in sent_text
 
 

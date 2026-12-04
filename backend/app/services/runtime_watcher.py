@@ -147,21 +147,21 @@ DEATH_CHECK_WINDOW_S = 270
 # Auto-recovery (PR5). One attempt per runtime per cooldown window; after this
 # many consecutive attempts that did not bring the engine back, stop and hand
 # over to the operator rather than restarting in a loop.
-#: Rezept-Umschalter P3: die Engines, die MC über einen Startbefehl hochfährt —
-#: genau die drei Engines, die ein Rezept haben kann (models/local_recipe.ENGINES).
-#: Bis P3 war die Auto-Wiederbelebung auf Docker beschränkt, weil niemand einen
-#: Host-Prozess ungefragt neu starten wollte. Mit dem Schalter an der Box ist es
-#: eine bewusste Entscheidung des Betreibers, also darf ``ssh_process`` mit.
+#: Recipe switcher P3: the engines MC brings up via a start command —
+#: exactly the three engines a recipe can have (models/local_recipe.ENGINES).
+#: Until P3 auto-recovery was limited to Docker, because nobody wanted to
+#: restart a host process unasked. With the switch on the box it is a
+#: deliberate decision of the operator, so ``ssh_process`` may join.
 COMMAND_DRIVEN_ENGINE_TYPES = frozenset(DOCKER_ENGINE_TYPES) | {SSH_PROCESS_TYPE}
 
 AUTO_RECOVERY_COOLDOWN = 900  # 15 min — longer than a normal warmup
 AUTO_RECOVERY_MAX_ATTEMPTS = 2
 AUTO_RECOVERY_FAILURE_TTL = 6 * 3600  # attempts "age out" after 6h of quiet
 
-#: Drosselung des Sicherheitsnetzes „gebundener Agent trägt noch den alten
-#: Modellnamen" (ADR-078, Nachlese 06.09.2026). 10 Minuten: lang genug, dass
-#: ein laufender Sync (Reload = Sekunden, Neustart = bis 60 s Health-Frist) in
-#: Ruhe durchkommt, kurz genug, dass ein verlorener Sync von allein wiederkehrt.
+#: Throttle of the safety net "bound agent still carries the old model name"
+#: (ADR-078, follow-up 06.09.2026). 10 minutes: long enough for a running sync
+#: (reload = seconds, restart = up to 60 s health deadline) to get through in
+#: peace, short enough for a lost sync to come back on its own.
 AGENT_MODEL_GUARD_TTL = 600
 #: ADR-096 §2 — one "members incomplete" event per runtime and day, not per cycle.
 MEMBERS_NOTICE_TTL = 24 * 3600
@@ -491,13 +491,13 @@ class RuntimeWatcher:
                     last_served_model=remembered.get("served_model"),
                     was_own=bool(remembered.get("own")),
                 )
-                # ADR-078: solange DIESE Instanz lädt, lädt auch die Box —
-                # also bekommt die Slot-Zeile der Box denselben Marker mit
-                # derselben Restlaufzeit. Ohne diese Zeilen lief der
-                # Slot-Marker nach 20 Minuten aus (``SWITCHING_TTL``) und ein
-                # ehrlicher 30-Minuten-Kaltstart feuerte ab Minute 21
-                # ``runtime.unreachable`` für die Slot-Zeile — Fehlalarm bei
-                # jedem langsamen Wechsel (Review 05.09.2026, M1).
+                # ADR-078: as long as THIS instance is loading, the box is
+                # loading too — so the box's slot row gets the same marker
+                # with the same remaining lifetime. Without these lines the
+                # slot marker expired after 20 minutes (``SWITCHING_TTL``) and
+                # an honest 30-minute cold start fired
+                # ``runtime.unreachable`` for the slot row from minute 21 —
+                # a false alarm on every slow switch (review 05.09.2026, M1).
                 await self._refresh_slot_grace(session, runtime, switching)
                 return
             # What did the port say last, and was it THIS row's own answer?
@@ -565,8 +565,8 @@ class RuntimeWatcher:
                     if suggestion:
                         detail["suggested_endpoint"] = suggestion
                         message += (
-                            f" — Endpoint ist eine LAN-Adresse, Host hat eine "
-                            f"Tailscale-Adresse: '{suggestion}' probieren"
+                            f" — endpoint is a LAN address, host has a "
+                            f"Tailscale address: try '{suggestion}'"
                         )
                     await emit_event(
                         session,
@@ -575,10 +575,10 @@ class RuntimeWatcher:
                         severity="warning",
                         detail=detail,
                     )
-                # Laufzeit-Anzeige (W3): dieselbe Schwelle, die den Alarm
-                # auslöst, beendet auch die "seit wann erreichbar"-Uhr — drei
-                # Fehlproben sind derselbe Vertrauensverlust, ob er als
-                # Ereignis gemeldet wird oder nur die Bühne beeinflusst.
+                # Uptime display (W3): the same threshold that triggers the
+                # alert also ends the "reachable since" clock — three failed
+                # probes are the same loss of trust, whether it is reported
+                # as an event or only affects the stage.
                 if runtime.serving_since is not None:
                     runtime.serving_since = None
                     session.add(runtime)
@@ -653,11 +653,11 @@ class RuntimeWatcher:
             consecutive_failures=0,
             own_answer=own_answer,
         )
-        # Laufzeit-Anzeige (W3): erste erfolgreiche Probe nach einem
-        # Ausfall/Start setzt die Uhr — NUR wenn sie leer ist. Ein bereits
-        # laufendes Modell behält seinen (vom Umschalter gesetzten) Wert über
-        # jede weitere ruhige Probe hinweg; erst der Übergang von "nicht
-        # erreichbar"/"unbekannt" löst ein neues "seit wann" aus.
+        # Uptime display (W3): the first successful probe after an
+        # outage/start sets the clock — ONLY if it is empty. A model that is
+        # already running keeps its value (set by the switcher) across every
+        # further quiet probe; only the transition from "unreachable"/
+        # "unknown" triggers a new "since when".
         if runtime.serving_since is None:
             runtime.serving_since = datetime.now(timezone.utc)
             session.add(runtime)
@@ -681,14 +681,14 @@ class RuntimeWatcher:
             runtime, served_ctx
         )
         if model_would_change or ctx_would_change:
-            # Probe-Guard (Paket 2, live-belegt 15.08.26): mehrere Zeilen können
-            # sich einen Endpoint teilen (Spark-Konvention: alle exklusiven
-            # Motoren auf :8000). Die Antwort von /v1/models sagt nur, was der
-            # PORT serviert — nicht, DASS es dieser Eintrag ist. Eine Zeile mit
-            # eigenem Anker (Container/Prozess) bekommt ihre Identität nur
-            # geschrieben, wenn der Anker wirklich läuft; sonst gehört die
-            # Antwort dem fremden Motor, der den Port gerade hält (so bekamen
-            # ds4 und omp-qwen das Qwen-Modell samt 1M-Fenster verpasst).
+            # Probe guard (package 2, proven live 15.08.26): several rows can
+            # share one endpoint (Spark convention: all exclusive engines on
+            # :8000). The answer of /v1/models only says what the PORT serves
+            # — not THAT it is this entry. A row with its own anchor
+            # (container/process) only gets its identity written if the anchor
+            # is really running; otherwise the answer belongs to the foreign
+            # engine currently holding the port (that is how ds4 and omp-qwen
+            # were wrongly given the Qwen model including its 1M window).
             if not own_answer:
                 logger.info(
                     "runtime %s: drift ignored — own anchor not running, the "
@@ -705,8 +705,8 @@ class RuntimeWatcher:
         # refreshed the row above, so the comparison here sees current values.
         if served_ctx is not None:
             await self._handle_context_drift(session, redis, runtime, served_ctx)
-        # Sicherheitsnetz, ganz zum Schluss: die Zeile stimmt, aber trägt ein
-        # gebundener Agent noch den alten Namen? (Nachlese 06.09.2026)
+        # Safety net, at the very end: the row is right, but does a bound
+        # agent still carry the old name? (follow-up 06.09.2026)
         try:
             await self._sync_stale_agent_models(session, redis, runtime)
         except Exception:  # noqa: BLE001 — ein Netz darf die Runde nie kosten
@@ -715,25 +715,24 @@ class RuntimeWatcher:
     async def _sync_stale_agent_models(
         self, session: AsyncSession, redis, runtime: Runtime
     ) -> None:
-        """Antwortet die Runtime, muss jeder Agent daran ihr Modell fahren.
+        """If the runtime answers, every agent bound to it must run its model.
 
-        Der Drift-Pfad (``_handle_drift``) flaggt die Agenten nur, wenn sich
-        die ZEILE ändert. Seit ADR-078 schreibt der Umschalter das neue Modell
-        aber sofort selbst in die Slot-Zeile — danach gibt es keine Drift mehr,
-        und vor dieser Runde gab es damit auch keinen Sync (Live-Befund
-        06.09.2026: ``omp.env`` blieb auf dem alten Modell, jede Anfrage 404).
-        Der Umschalter flaggt inzwischen selbst; dies hier ist das Netz für
-        jeden anderen Weg, auf dem die beiden auseinanderlaufen können
-        (Backend-Neustart mitten im Wechsel, aufgegebener Sync, Handarbeit an
-        der Zeile).
+        The drift path (``_handle_drift``) only flags the agents when the ROW
+        changes. Since ADR-078 the switcher writes the new model into the slot
+        row itself right away — after that there is no drift any more, and
+        before this round there was therefore no sync either (live finding
+        06.09.2026: ``omp.env`` stayed on the old model, every request 404).
+        The switcher now flags on its own; this is the net for every other way
+        in which the two can diverge (backend restart mid-switch, abandoned
+        sync, manual edits to the row).
 
-        Gedrosselt über einen SET-nx-Anspruch: sonst flaggte ein Sync, der
-        nicht durchkommt, die ganze Flotte in jeder Runde neu.
+        Throttled through a SET-nx claim: otherwise a sync that does not get
+        through would re-flag the whole fleet every round.
 
-        Ein Agent OHNE eingetragenes Modell (``agents.model`` leer) zählt
-        bewusst nicht als veraltet: leer ist kein Beleg für „fährt etwas
-        anderes", sondern nur fehlende Buchhaltung — und ein Netz, das auf
-        fehlende Buchhaltung reagiert, startet Container ohne Anlass neu.
+        An agent WITHOUT a recorded model (``agents.model`` empty) deliberately
+        does not count as stale: empty is no proof of "runs something else",
+        just missing bookkeeping — and a net that reacts to missing
+        bookkeeping restarts containers for no reason.
         """
         model = (runtime.model_identifier or "").strip()
         if not model:
@@ -775,8 +774,8 @@ class RuntimeWatcher:
             session, runtime, only_ids={agent.id for agent in stale}
         )
         logger.info(
-            "runtime %s: %s Agent(en) trugen noch ein anderes Modell als %r "
-            "(%s) — %s für den Sync geflaggt",
+            "runtime %s: %s agent(s) still carried a different model than %r "
+            "(%s) — %s flagged for sync",
             runtime.slug, len(stale), model,
             ", ".join(agent.name for agent in stale), flagged,
         )
@@ -784,15 +783,15 @@ class RuntimeWatcher:
     async def _refresh_slot_grace(
         self, session: AsyncSession, runtime: Runtime, switching: dict
     ) -> None:
-        """Den Marker der Slot-Zeile mitziehen, solange die Instanz lädt.
+        """Carry the slot row's marker along while the instance is loading.
 
-        Der Marker der Rezept-Instanz wird bei jedem Startversuch neu gesetzt;
-        der Slot-Marker hatte bisher nur die eine Startzeit. Diese Runde ist der
-        Beleg „die Box ist gerade beim Laden" — also wird er hier erneuert. Er
-        stirbt damit genau dann, wenn auch der Marker der Instanz stirbt.
+        The recipe instance's marker is re-set on every start attempt; the slot
+        marker so far only had the one start time. This round is the proof
+        "the box is loading right now" — so the marker is renewed here. It thus
+        dies exactly when the instance's marker dies too.
 
-        Nichts davon darf eine Wächter-Runde kosten: alles best effort, und
-        Zeilen ohne Box oder Slot-Zeilen selbst werden übersprungen.
+        None of this may cost a watcher round: all best effort, and rows
+        without a box as well as slot rows themselves are skipped.
         """
         if runtime.is_slot or runtime.host_id is None:
             return
@@ -875,9 +874,9 @@ class RuntimeWatcher:
           auf BEIDE Arten geprueft: ``pgrep -x`` ODER ``docker inspect``.
           Seit #396 darf ``process_name`` naemlich ein Containername sein —
           viele Rezept-Startskripte starten in Wahrheit einen Container.
-          Nur ``pgrep`` zu fragen war dafuer blind: die eigene Engine galt
-          als fremd, ``model_identifier`` blieb auf dem HF-Pfad stehen und ein
-          Agent bekam 404 (Live-Befund 05.09.2026),
+          Asking only ``pgrep`` was blind to that: the engine's own process was
+          treated as foreign, ``model_identifier`` stayed on the HF path and an
+          agent got 404 (live finding 05.09.2026),
         - rows WITHOUT an anchor (omp & friends — deliberately "switchbar"
           pointers at whatever the box serves) keep following the engine:
           for them drift IS the feature, not the bug.
@@ -890,11 +889,11 @@ class RuntimeWatcher:
         from shlex import quote as shlex_quote
 
         if runtime.is_slot:
-            # ADR-078: eine Slot-Zeile IST der Zeiger auf „was die Box gerade
-            # serviert". Für sie ist die Antwort des Ports per Definition die
-            # eigene — sie hat keinen Anker und soll auch keinen haben. Diese
-            # Prüfung steht VOR der Typ-Verzweigung, damit die Regel nicht
-            # daran hängt, welchen runtime_type jemand der Zeile gegeben hat.
+            # ADR-078: a slot row IS the pointer to "what the box is serving
+            # right now". For it the port's answer is by definition its own —
+            # it has no anchor and is not meant to have one. This check sits
+            # BEFORE the type branch, so the rule does not depend on which
+            # runtime_type someone gave the row.
             return True
 
         container = (runtime.container_name or "").strip()
@@ -906,9 +905,9 @@ class RuntimeWatcher:
         else:
             return True
         if not anchor:
-            # Host-Engine ohne Handle: es gibt keinen Beleg, dass DIESE Instanz
-            # antwortet. Auf einem geteilten Port wäre es sonst das Modell des
-            # Nachbarn, das hier eingetragen wird (Live-Befund 04.09.2026).
+            # Host engine without a handle: there is no proof that THIS instance
+            # is answering. On a shared port it would otherwise be the
+            # neighbour's model that gets written here (live finding 04.09.2026).
             return runtime.runtime_type != SSH_PROCESS_TYPE
 
         try:
@@ -930,10 +929,10 @@ class RuntimeWatcher:
                     host=host, timeout=20,
                 )
                 return ec == 0 and out.strip() == "running"
-            # Eine Regel fuer Host-Engines: dieselbe Pruefung, die auch Start,
-            # Zustand und Stopp benutzen — Prozess ODER Container, ein Treffer
-            # genuegt. Wirft sie (SSH tot, Pruefung selbst fehlerhaft), faellt
-            # das unten auf „nicht eigen" zurueck.
+            # One rule for host engines: the same check that start, state and
+            # stop use — process OR container, one hit is enough. If it raises
+            # (SSH dead, check itself faulty), this falls back to "not own"
+            # below.
             return await anchor_running(
                 {
                     "runtime_type": runtime.runtime_type,
@@ -968,10 +967,10 @@ class RuntimeWatcher:
         await session.refresh(runtime)
         await invalidate_cached_model(runtime.slug)
         if runtime.is_slot:
-            # ADR-078: der Name einer Slot-Zeile trägt das laufende Modell
-            # („<Box> :8000 (aktuell: …)"). Wandert das Modell und der Name
-            # nicht mit, zeigt die Oberfläche nach dem ersten Rezeptwechsel
-            # etwas Falsches an. Best effort — Kosmetik kostet nie eine Runde.
+            # ADR-078: a slot row's name carries the running model
+            # ("<box> :8000 (current: …)"). If the model moves and the name
+            # does not follow, the UI shows something wrong after the first
+            # recipe switch. Best effort — cosmetics never cost a round.
             try:
                 from app.services.slot_runtimes import refresh_slot_display_name
 
@@ -1152,8 +1151,8 @@ class RuntimeWatcher:
             "runtime.crash_loop_stopped",
             f"{runtime.slug}: Container startet in Endlosschleife neu "
             f"({delta} Neustarts) — angehalten. Grund: {reason}. "
-            f"restart-Policy bleibt auf 'no' — künftige Starts laufen über MC "
-            f"(mit Memory-Prep), nicht mehr über Dockers Boot-Autostart.",
+            f"restart policy stays at 'no' — future starts go through MC "
+            f"(with memory prep), no longer through Docker's boot autostart.",
             severity="warning",
             detail={
                 "slug": runtime.slug,
@@ -1744,31 +1743,30 @@ class RuntimeWatcher:
 
         WER ENTSCHEIDET, OB HIER ETWAS STARTET (P3)
         --------------------------------------------
-        Bis P3 entschied das die Engine-Art: Docker ja, alles andere nie. Wer
-        eine Wiederbelebung verhindern wollte (Handtest auf der Box!), musste
-        ``runtimes.enabled`` umlegen — ein Trick mit Nebenwirkungen.
+        Until P3 the engine kind decided: Docker yes, everything else never.
+        Whoever wanted to prevent a revival (hand test on the box!) had to flip
+        ``runtimes.enabled`` — a trick with side effects.
 
-        Jetzt entscheidet die BOX: ``hosts.autostart_enabled``. Aus (Standard)
-        heisst „MC startet hier von sich aus gar nichts". An heisst „starte
-        genau das Rezept, das zuletzt über den Umschalter lief"
-        (``hosts.autostart_recipe_slug``) — keine andere Runtime auf derselben
-        Box, auch keine, die zufällig gerade ausfällt.
+        Now the BOX decides: ``hosts.autostart_enabled``. Off (default) means
+        "MC starts nothing here on its own". On means "start exactly the recipe
+        that last ran through the switcher" (``hosts.autostart_recipe_slug``) —
+        no other runtime on the same box, not even one that happens to fail
+        right now.
 
-        Eine Runtime OHNE ``host_id`` (Cloud, Settings-Fallback) hat keine Box,
-        die entscheiden könnte: für sie gilt unverändert die alte Regel
-        (nur Docker-Engines).
+        A runtime WITHOUT ``host_id`` (cloud, settings fallback) has no box that
+        could decide: for it the old rule applies unchanged (Docker engines
+        only).
 
-        Die Schwellen bleiben, wie sie waren:
+        The thresholds stay as they were:
 
-        - nur ein BESTÄTIGTER Ausfall (Fehlerzähler an der Schwelle),
-        - nie während eines geplanten Wechsels (der Aufrufer steigt bei
-          Grace vorher aus),
-        - nur wenn die Box selbst wieder antwortet,
-        - ein Versuch je 15 Minuten (Redis-Claim, auch über Worker hinweg),
-        - nach zwei erfolglosen Versuchen Schluss, mit Meldung.
+        - only a CONFIRMED outage (failure counter at the threshold),
+        - never during a planned switch (the caller bails out at grace),
+        - only if the box itself answers again,
+        - one attempt per 15 minutes (Redis claim, across workers too),
+        - after two unsuccessful attempts it ends, with a report.
 
-        Alles best effort: ein Fehler hier lässt den Wächter genau so
-        funktionsfähig zurück, wie er vorher war.
+        All best effort: an error here leaves the watcher exactly as
+        functional as it was before.
         """
         if not settings.runtime_auto_recovery_enabled:
             return
@@ -1777,10 +1775,10 @@ class RuntimeWatcher:
         if not runtime.enabled:
             return
         if runtime.is_slot:
-            # ADR-078: eine Slot-Zeile hat nichts, was man starten könnte —
-            # keinen Startbefehl, keinen Anker. Ohne diesen Riegel meldeten
-            # Slot- UND Rezeptzeile denselben Ausfall und es liefen ZWEI
-            # Startpfade auf dieselbe Box (Betriebs-Review 05.09.2026, A3).
+            # ADR-078: a slot row has nothing that could be started — no start
+            # command, no anchor. Without this bolt the slot AND the recipe
+            # row reported the same outage and TWO start paths ran on the same
+            # box (ops review 05.09.2026, A3).
             return
         intent = await get_stop_intent(runtime.slug, redis)
         if intent is not None:
@@ -1795,11 +1793,10 @@ class RuntimeWatcher:
             return
         evicted = await get_evicted(runtime.slug, redis)
         if evicted is not None:
-            # Ein Start hat diese Runtime ABSICHTLICH gestoppt, um die Box
-            # freizumachen (Rezeptwechsel). Sie jetzt „wiederzubeleben" hiesse,
-            # den Wechsel des Betreibers rückgängig zu machen — und die neue
-            # Engine mitten im Laden zu verdrängen (Live 01.10.2026). Erst ein
-            # neuer Start dieser Runtime oder das Ablaufen der Frist hebt das auf.
+            # A start stopped this runtime ON PURPOSE to free the box (recipe
+            # switch). "Reviving" it now would undo the operator's switch — and
+            # evict the new engine mid-load (live 01.10.2026). Only a new start
+            # of this runtime or the expiry of the deadline lifts that.
             logger.info(
                 "auto-recovery: skipping %s — stopped on purpose by the start of %s",
                 runtime.slug, evicted.get("by"),
@@ -1808,20 +1805,20 @@ class RuntimeWatcher:
 
         host_row, recipe = await self._autostart_target(session, runtime)
         if runtime.host_id is not None:
-            # Die Box hat das letzte Wort — und sie hat es abgelehnt.
+            # The box has the last word — and it declined.
             if host_row is None or recipe is None:
                 return
-            # Auch mit Schalter nur Engines, die MC über einen BEFEHL startet
-            # (das sind genau die drei Rezept-Engines). LM Studio startet über
-            # ``lms load``, Cloud-Runtimes gar nicht — für die gäbe es hier
-            # nichts zu starten.
+            # Even with the switch on, only engines MC starts via a COMMAND
+            # (exactly the three recipe engines). LM Studio starts via
+            # ``lms load``, cloud runtimes not at all — there would be nothing
+            # to start here for them.
             if runtime.runtime_type not in COMMAND_DRIVEN_ENGINE_TYPES:
                 return
         elif runtime.runtime_type not in DOCKER_ENGINE_TYPES:
-            # Runtime ohne Box: wie bisher NUR Docker. Ein Host-Prozess ist nur
-            # gegen die Prozesstabelle prüfbar, und die Engines dahinter laden
-            # schon mal eine Stunde — ein blinder Neustart könnte den Ausfall
-            # verschlimmern.
+            # Runtime without a box: ONLY Docker, as before. A host process can
+            # only be checked against the process table, and the engines behind
+            # it sometimes load for an hour — a blind restart could make the
+            # outage worse.
             return
         try:
             host = await resolve_host_for_runtime(session, runtime)
@@ -1861,8 +1858,8 @@ class RuntimeWatcher:
         # A duo needs its recorded worker box, and that box must not be held by
         # another active engine. Both are DETERMINISTIC refusals, not failed
         # attempts: counting them burned the two attempts and ended in
-        # ``auto_recovery_given_up`` ("der Wächter schaltet einfach ab",
-        # Mark 19.10.) although nothing had been tried. A missing worker is
+        # ``auto_recovery_given_up`` ("the watcher just switches itself off",
+        # operator 19.10.) although nothing had been tried. A missing worker is
         # reported once a day as ``runtime.members_incomplete`` by the
         # membership check of this cycle; a busy worker box is the operator's
         # choice (same rule as the head box above) — auto-recovery never
@@ -1922,14 +1919,14 @@ class RuntimeWatcher:
             )
 
     async def _confirm_autostart_recipe(self, session: AsyncSession, runtime: Runtime) -> None:
-        """Das Autostart-Rezept der Box folgt dem Rezept, das WIRKLICH läuft.
+        """The box's autostart recipe follows the recipe that REALLY runs.
 
-        Live-Befund 05.09.2026: ein Klick auf DeepSeek setzte das Rezept sofort
-        um; DeepSeek scheiterte an seiner Speicherprüfung, der Wächter versuchte
-        4× DeepSeek — und GLM, das vorher lief, kam nie von selbst zurück.
-        Darum zählt erst die bestätigte Antwort des Endpunkts, und nur wenn
-        die Antwort nachweislich von DIESER Instanz kommt (Anker am Host),
-        nicht vom Nachbarn auf demselben Port.
+        Live finding 05.09.2026: a click on DeepSeek applied the recipe
+        immediately; DeepSeek failed its memory check, the watcher tried
+        DeepSeek 4× — and GLM, which had been running before, never came back
+        on its own. So only the confirmed answer of the endpoint counts, and
+        only if the answer provably comes from THIS instance (anchor on the
+        host), not from the neighbour on the same port.
         """
         if runtime.host_id is None:
             return
@@ -1951,7 +1948,7 @@ class RuntimeWatcher:
         await emit_event(
             session,
             "host.autostart_recipe_confirmed",
-            f"{host.slug}: Autostart folgt jetzt {recipe_slug} (läuft bestätigt; vorher {old or '—'})",
+            f"{host.slug}: autostart now follows {recipe_slug} (confirmed running; before {old or '—'})",
             severity="info",
             detail={"host_id": str(host.id), "slug": host.slug, "recipe_slug": recipe_slug, "previous": old},
         )
@@ -1959,23 +1956,23 @@ class RuntimeWatcher:
     async def _autostart_target(
         self, session: AsyncSession, runtime: Runtime
     ) -> tuple[object | None, object | None]:
-        """Darf diese Runtime auf IHRER Box automatisch starten? (P3)
+        """May this runtime start automatically on ITS box? (P3)
 
-        Liefert ``(host, recipe)``, wenn die Box den Autostart eingeschaltet
-        hat UND diese Runtime die Instanz des dort hinterlegten Rezepts ist.
-        Sonst ``(None, None)`` — und das heisst: nicht anfassen.
+        Returns ``(host, recipe)`` if the box has autostart switched on AND this
+        runtime is the instance of the recipe stored there. Otherwise
+        ``(None, None)`` — which means: do not touch.
 
-        Die Zuordnung Runtime ↔ Rezept macht ``recipe_switcher`` und niemand
-        sonst (ADR-077: ein Ort rechnet, einer zeigt).
+        The runtime ↔ recipe mapping is done by ``recipe_switcher`` and nobody
+        else (ADR-077: one place computes, one shows).
         """
         if runtime.host_id is None:
             return None, None
         if runtime.is_slot:
-            # ADR-078: die Slot-Zeile ist nie die Instanz eines Rezepts — sie
-            # darf also auch nie das Autostart-Ziel einer Box sein. Doppelt
-            # geriegelt (recipe_matches_runtime sagt für sie ohnehin nein),
-            # weil ein Autostart auf einer Zeile ohne Startbefehl nichts
-            # anderes als eine Endlosschleife wäre.
+            # ADR-078: the slot row is never the instance of a recipe — so it
+            # must never be a box's autostart target either. Bolted twice
+            # (recipe_matches_runtime says no for it anyway), because an
+            # autostart on a row without a start command would be nothing but
+            # an endless loop.
             return None, None
         from app.models.host import Host
         from app.models.local_recipe import LocalRecipe
@@ -1996,13 +1993,12 @@ class RuntimeWatcher:
     async def _autostart_start(
         self, session: AsyncSession, runtime: Runtime, host, host_row, recipe
     ) -> dict:
-        """Der Start selbst — Solo wie bisher, Verbund über den Umschalter.
+        """The start itself — solo as before, a cluster through the switcher.
 
-        Ein Zweibox-Rezept darf NICHT einfach ``start_runtime`` bekommen: seine
-        `.env` muss vorher die Adressen der beiden Boxen tragen und die
-        Worker-Box muss frei sein. Genau das macht
-        ``recipe_switcher.start_recipe_on_host`` — derselbe Weg wie ein Klick
-        des Betreibers, kein zweiter Startpfad.
+        A two-box recipe must NOT simply get ``start_runtime``: its `.env` must
+        first carry the addresses of both boxes and the worker box must be
+        free. That is exactly what ``recipe_switcher.start_recipe_on_host``
+        does — the same path as an operator's click, no second start path.
         """
         from app.services.runtime_manager import runtime_row_to_dict, start_runtime
 
@@ -2024,8 +2020,8 @@ class RuntimeWatcher:
                 return {
                     "ok": False,
                     "message": (
-                        f"{runtime.slug}: Verbund ohne eingetragene Worker-Box — "
-                        "nicht automatisch gestartet (Worker wählen)"
+                        f"{runtime.slug}: cluster without a recorded worker box — "
+                        "not started automatically (choose a worker)"
                     ),
                 }
             try:
@@ -2051,10 +2047,10 @@ class RuntimeWatcher:
     async def _record_autostart_attempt(
         self, session: AsyncSession, host_row, recipe, result: dict
     ) -> None:
-        """Was beim letzten Versuch passierte, an der Box festhalten (P3).
+        """Record on the box what happened on the last attempt (P3).
 
-        Die Kachel zeigt genau einen Satz. Best effort: eine misslungene Notiz
-        darf einen gelungenen Start nicht in einen Fehler verwandeln.
+        The tile shows exactly one sentence. Best effort: a failed note must
+        not turn a successful start into an error.
         """
         if host_row is None:
             return
@@ -2134,9 +2130,9 @@ class RuntimeWatcher:
         box = worker.slug if worker is not None else str(worker_id)
         sentence = {
             "de": (
-                f"{runtime.slug} wird nicht automatisch neu gestartet: die Worker-Box "
-                f"{box} ist durch {sibling} belegt. Der Wächter stoppt nie, was dort "
-                f"läuft — {sibling} stoppen oder {runtime.slug} selbst starten."
+                f"{runtime.slug} wird nicht automatisch neu gestartet: die Worker-Box "  # lang-de-ok
+                f"{box} ist durch {sibling} belegt. Der Wächter stoppt nie, was dort "  # lang-de-ok
+                f"läuft — {sibling} stoppen oder {runtime.slug} selbst starten."  # lang-de-ok
             ),
             "en": (
                 f"{runtime.slug} is not restarted automatically: its worker box {box} "
@@ -2215,9 +2211,9 @@ class RuntimeWatcher:
             rt for rt in (await session.exec(statement)).all() if rt.slug != runtime.slug
         ]
         if box is not None:
-            # Ein Verbund, dessen Head woanders steht, belegt diese Box als
-            # Worker (``runtime_hosts``) — dieselbe Sicht wie die Verdrängung
-            # in ``runtime_manager._ensure_exclusive_host``.
+            # A cluster whose head sits elsewhere occupies this box as a
+            # worker (``runtime_hosts``) — the same view as the eviction in
+            # ``runtime_manager._ensure_exclusive_host``.
             from app.models.runtime_host import RuntimeHost
 
             member_ids = [
@@ -2271,14 +2267,13 @@ class RuntimeWatcher:
                 if handle.slug and handle.slug != runtime.slug:
                     return handle.slug
 
-        # Zuletzt die Box selbst fragen (Live 01.10.2026): alle Marker oben
-        # können fehlen, während eine Engine trotzdem lädt — ein Start, der
-        # „gescheitert" meldete, obwohl die Engine hochkam, räumt Grace-Marker
-        # und Prep-Handle weg; ein Kaltstart über 20 min überlebt den
-        # Grace-Marker nicht. Läuft der ANKER eines Geschwisters (Container
-        # oder Prozess), gehört die Box ihm. Eine Prüfung, die nicht antwortet,
-        # zählt als belegt: lieber eine Wiederbelebung verpassen als eine
-        # ladende Engine verdrängen.
+        # Finally ask the box itself (live 01.10.2026): all markers above can
+        # be missing while an engine is loading anyway — a start that reported
+        # "failed" although the engine came up clears the grace marker and the
+        # prep handle; a cold start over 20 min does not survive the grace
+        # marker. If a sibling's ANCHOR (container or process) is running, the
+        # box belongs to it. A check that does not answer counts as occupied:
+        # better to miss a revival than to evict a loading engine.
         from app.services.runtime_manager import anchor_running, runtime_anchor_names
 
         for sibling in siblings:

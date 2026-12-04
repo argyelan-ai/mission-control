@@ -174,7 +174,7 @@ async def test_parent_done_blocked_when_children_open(auth_client):
     )
 
     assert resp.status_code == 400
-    assert "Subtask(s) noch offen" in resp.json()["detail"]
+    assert "subtask(s) still open" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -265,7 +265,7 @@ async def test_parent_done_blocked_via_agent(client):
     )
 
     assert resp.status_code == 400
-    assert "Subtask(s) noch offen" in resp.json()["detail"]
+    assert "subtask(s) still open" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -300,7 +300,7 @@ async def test_parent_done_blocked_mixed_children(auth_client):
     )
 
     assert resp.status_code == 400
-    assert "Subtask(s) noch offen" in resp.json()["detail"]
+    assert "subtask(s) still open" in resp.json()["detail"]
 
 
 # ────────────────────────────────────────────────────────────

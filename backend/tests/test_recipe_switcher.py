@@ -640,7 +640,7 @@ async def test_create_runtime_requires_a_command_when_bound_and_enabled(auth_cli
 
     resp = await auth_client.post("/api/v1/runtimes/db", json=_runtime_body(box_a))
     assert resp.status_code == 422
-    assert resp.json()["detail"].startswith("Startbefehl fehlt")
+    assert resp.json()["detail"].startswith("Launch command missing")
 
     ok = await auth_client.post("/api/v1/runtimes/db", json=_runtime_body(box_a, launch_command="docker run img"))
     assert ok.status_code == 200, ok.text
@@ -669,7 +669,7 @@ async def test_patch_keeps_old_rows_readable_but_blocks_re_enabling_without_comm
     # Aktivieren ohne Befehl: nein, mit Satz.
     resp = await auth_client.patch("/api/v1/runtimes/db/old-a", json={"enabled": True})
     assert resp.status_code == 422
-    assert resp.json()["detail"].startswith("Startbefehl fehlt")
+    assert resp.json()["detail"].startswith("Launch command missing")
     # Befehl nachtragen + aktivieren in einem Schritt: ja.
     resp = await auth_client.patch("/api/v1/runtimes/db/old-a", json={"enabled": True, "launch_command": "docker run img"})
     assert resp.status_code == 200, resp.text

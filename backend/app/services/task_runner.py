@@ -499,7 +499,7 @@ class TaskRunnerService:
             except Exception as e:
                 # One bad task must not abort the whole pass.
                 logger.warning(
-                    "Waiting-Timeout Check fuer Task %s fehlgeschlagen: %s",
+                    "Waiting-timeout check for task %s failed: %s",
                     task.id, e,
                 )
 
@@ -572,9 +572,9 @@ class TaskRunnerService:
             sender_type="system",
             message_type="system",
             body=(
-                f"⏸ Geparkt — {agent.name} wartet seit über {hours}h auf eine "
-                f"Antwort und übernimmt derweil anderes. Sobald die Antwort da "
-                f"ist, wird dieser Task automatisch wieder eingelastet."
+                f"⏸ Parked — {agent.name} has been waiting for a reply for over {hours}h "
+                f"and is taking on other work meanwhile. Once the reply "
+                f"arrives, this task will automatically be queued again."
             ),
         )
 
@@ -825,7 +825,7 @@ class TaskRunnerService:
             return False
         from app.services.dispatch_attempt_audit import clear_dispatch_attempt_id
 
-        reason = reason or "das Modell antwortet nicht"
+        reason = reason or "the model is not responding"
         task.dispatched_at = None
         task.ack_at = None
         session.add(task)
@@ -834,9 +834,9 @@ class TaskRunnerService:
             author_type="system",
             comment_type="watchdog_notify",
             content=(
-                f"Zurück in die Inbox: an {agent.name} zugestellt, aber das Modell "
-                f"hat in {int(minutes)} min nicht geantwortet ({reason}). Der Task "
-                "wird neu zugestellt, sobald das Modell wieder läuft."
+                f"Back in the inbox: delivered to {agent.name}, but the model "
+                f"did not respond within {int(minutes)} min ({reason}). The task "
+                "will be redelivered once the model is running again."
             ),
         ))
         await clear_dispatch_attempt_id(
@@ -845,7 +845,7 @@ class TaskRunnerService:
         await emit_event(
             session,
             "task.returned_model_unreachable",
-            f"'{task.title[:60]}' zurück in die Inbox — Modell von {agent.name} antwortet nicht",
+            f"'{task.title[:60]}' back in the inbox — model of {agent.name} is not responding",
             severity="warning",
             agent_id=agent.id,
             board_id=task.board_id,
@@ -891,9 +891,9 @@ class TaskRunnerService:
 
         # Create an approval instead of auto-reassigning
         escalation_kind = await self._create_dispatch_approval(
-            session, task, agent, minutes_since_dispatch, "kein ACK nach Dispatch"
+            session, task, agent, minutes_since_dispatch, "no ACK after dispatch"
         )
-        await redis.set(ack_check_key, "1", ex=86400)  # 24h Cooldown
+        await redis.set(ack_check_key, "1", ex=86400)  # 24h cooldown
 
         logger.warning(
             "ACK timeout: '%s' — %s did not ACK after dispatch (%dmin), %s",
@@ -980,7 +980,7 @@ class TaskRunnerService:
         await emit_event(
             session,
             "task.dispatch_attempt_rotated",
-            f"Silent retry: dispatch_attempt_id rotiert für '{task.title[:60]}' nach {int(minutes_since_dispatch)}min ohne ACK",
+            f"Silent retry: dispatch_attempt_id rotated for '{task.title[:60]}' after {int(minutes_since_dispatch)}min without ACK",
             severity="warning",
             agent_id=agent.id,
             board_id=task.board_id,
@@ -995,8 +995,8 @@ class TaskRunnerService:
             },
         )
         logger.warning(
-            "D-1 silent retry: '%s' — %s hat nicht ACK'd nach %dmin (threshold=%dmin), "
-            "neue attempt_id %s (agent_was_busy=%s, retry_ttl=%ds)",
+            "D-1 silent retry: '%s' — %s did not ACK after %dmin (threshold=%dmin), "
+            "new attempt_id %s (agent_was_busy=%s, retry_ttl=%ds)",
             task.title[:60], agent.name, int(minutes_since_dispatch),
             int(rotation_threshold), new_attempt_id[:8], agent_was_busy, rotated_key_ttl,
         )
@@ -1161,7 +1161,7 @@ class TaskRunnerService:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 pass
         except Exception as e:
-            logger.warning("CLI-Bridge Recovery: Konnte Task nicht neu einreihen: %s", e)
+            logger.warning("CLI-bridge recovery: could not requeue task: %s", e)
             return
 
         # Set a cooldown (30 min) to prevent duplicate recovery
@@ -1292,8 +1292,8 @@ class TaskRunnerService:
                     approval.id,
                     agent.name,
                     task.title,
-                    f"Dispatch-Eskalation nach {int(minutes_waiting)}min ohne ACK ({reason}). "
-                    f"Manuell entscheiden: re-dispatchen, anderem Agent zuweisen oder canceln.",
+                    f"Dispatch escalation after {int(minutes_waiting)}min without ACK ({reason}). "
+                    f"Decide manually: re-dispatch, assign to another agent or cancel.",
                 )
             except Exception as e:
                 logger.warning(
@@ -1460,7 +1460,7 @@ class TaskRunnerService:
             await emit_event(
               session,
               "agent.recovery_tier_complete",
-              f"{agent.name}: Tier 2 {'ok' if tier2_ok else ('fehlgeschlagen' if runtime in ('docker', 'host') else 'uebersprungen')} — Restart ({runtime})",
+              f"{agent.name}: Tier 2 {'ok' if tier2_ok else ('failed' if runtime in ('docker', 'host') else 'skipped')} — Restart ({runtime})",
               severity="info" if tier2_ok else ("warning" if runtime in ("docker", "host") else "info"),
               agent_id=agent.id, board_id=task.board_id, task_id=task.id,
               detail={
@@ -1569,7 +1569,7 @@ class TaskRunnerService:
         await emit_event(
             session,
             "agent.recovery_tier_complete",
-            f"{agent.name}: Tier 3 {'ok' if tier3_ok else 'fehlgeschlagen'} — Resume",
+            f"{agent.name}: Tier 3 {'ok' if tier3_ok else 'failed'} — Resume",
             severity="info" if tier3_ok else "warning",
             agent_id=agent.id, board_id=task.board_id, task_id=task.id,
             detail={"tier": 3, "tier_name": "resume", "result": "ok" if tier3_ok else "failed"},
@@ -1582,15 +1582,15 @@ class TaskRunnerService:
         # a Tier-3 FAILURE. wait_for's own comment above says the background
         # auto_dispatch_task "may still complete" after the bound expires —
         # and it did, live, that night: the redispatch worked, but this event
-        # still read "Auto-Recovery fehlgeschlagen", costing an hour of
+        # still read "Auto-recovery failed", costing an hour of
         # looking in the wrong direction. Wording now names the ambiguous
         # case for what it is instead of asserting an outcome nobody confirmed.
         _tier4_msg = (
-            f"{agent.name}: Tier 3 (Resume) Zeitueberschreitung — Re-Dispatch "
-            "laeuft moeglicherweise im Hintergrund weiter, Kartenstatus vor "
-            "manuellem Eingriff pruefen"
+            f"{agent.name}: Tier 3 (resume) timed out — re-dispatch "
+            "may still be running in the background, check the card status before "
+            "intervening manually"
             if tier3_timed_out else
-            f"{agent.name}: Auto-Recovery fehlgeschlagen — Operator benachrichtigt"
+            f"{agent.name}: Auto-recovery failed — operator notified"
         )
         await emit_event(
             session,
@@ -1611,7 +1611,7 @@ class TaskRunnerService:
         )
         return False
 
-    # ── In-Progress Tasks ohne Fortschritt ───────────────────────────
+    # ── In-progress tasks without progress ───────────────────────────
 
     async def _check_stale_in_progress(self, session: AsyncSession) -> None:
         """Tasks in status 'in_progress' that haven't had a comment in a while.
@@ -2182,8 +2182,8 @@ class TaskRunnerService:
                 from app.services import operator_approvals
                 await operator_approvals.send_approval(
                     approval.id, agent.name, task.title,
-                    f"Silent-Abort: {agent.name} verstummt seit {int(mins_silent)}min "
-                    f"auf '{task.title[:50]}'. Re-dispatchen oder abbrechen?",
+                    f"Silent abort: {agent.name} has been silent for {int(mins_silent)}min "
+                    f"on '{task.title[:50]}'. Re-dispatch or abort?",
                 )
             except Exception as e:
                 logger.warning(

@@ -50,7 +50,7 @@ def test_validate_draft_link_cost_hint():
     result = x_publisher.validate_draft("Check this out: https://example.com/post")
     assert result.ok is True
     assert result.has_link is True
-    assert any("Kosten" in w for w in result.warnings)
+    assert any("charges extra" in w for w in result.warnings)
 
 
 # ── validate_media ───────────────────────────────────────────────────────────
@@ -101,7 +101,7 @@ def test_validate_media_mixed_video_and_image_fails(tmp_path):
     image = _touch(tmp_path, "bench-1/shot.png")
     result = x_publisher.validate_media([str(video), str(image)], root=tmp_path)
     assert result.ok is False
-    assert any("nicht erlaubt" in e for e in result.errors)
+    assert any("not allowed" in e for e in result.errors)
 
 
 def test_validate_media_unsupported_extension_fails(tmp_path):
