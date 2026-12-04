@@ -45,8 +45,8 @@ describe("nav.page built-ins", () => {
 
   it("navPages.ts imports nothing from components or lib/nav (no import cycle)", () => {
     const src = readFileSync(join(__dirname, "..", "navPages.ts"), "utf8");
-    expect(src).not.toMatch(/from\s+["']@\/components/);
-    expect(src).not.toMatch(/from\s+["'](@\/lib\/nav|\.\.\/lib\/nav)["']/);
+    expect(src).not.toMatch(/["']@\/components\//);
+    expect(src).not.toMatch(/["'](@\/lib\/nav|\.\.\/lib\/nav)["']/);
   });
 });
 
