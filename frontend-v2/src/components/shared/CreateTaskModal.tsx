@@ -519,10 +519,10 @@ export function CreateTaskModal({ activeBoardId, agents, onOpenTask = openTaskPa
               style={{
                 background: C.elevated,
                 border: "1px solid var(--color-border)",
-                // Kein farbiger Halo mehr: unter dem hellen Akzent wäre ein
-                // 60px-Schein um den Dialog das lauteste Element der Seite,
-                // und Farbe ist hier reserviert für Status. Tiefe kommt allein
-                // aus dem Schlagschatten.
+                // No colored halo any more: under the light accent a
+                // 60px glow around the dialog would be the loudest element on the page,
+                // and color is reserved for status here. Depth comes solely
+                // from the drop shadow.
                 boxShadow: `0 25px 80px ${alpha(MC.shadow, 0.6)}`,
               }}
             >

@@ -29,8 +29,8 @@ import type { SubagentRun } from "@/lib/chatTypes";
 import type { UseChatStreamResult } from "./useChatStream";
 
 /** How often the page re-fetches while the head is still active. Matches
- *  the bauplan's own number (§3.2: "alle 5 s nur solange der Head aktiv
- *  ist") — a head writes its transcript far less often than an agent's
+ *  the blueprint's own number (§3.2: "every 5 s only as long as the head is
+ *  active") — a head writes its transcript far less often than an agent's
  *  live tailer ticks, so this is slower than `useChatStream`'s SSE push on
  *  purpose, not an oversight. */
 export const HEAD_TRANSCRIPT_POLL_MS = 5_000;

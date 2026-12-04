@@ -4,9 +4,9 @@
  * HeadContinueSheet — "Continue" (bauplan `heads-sichtbar` PR 4 §5): the
  * focused sheet behind a PASSED head's "Continue" button, replacing the
  * full `HeadRestartDialog` PR 2 used there as a stand-in (see that
- * component's own `fertig: "Weitermachen"` note — "öffnet vorerst
- * bestehenden HeadRestartDialog im continue-Modus; PR 4 ersetzt durch das
- * Blatt"). Always `mode: "continue"` — no fresh/continue toggle. A
+ * component's own `fertig: "Weitermachen"` note — "opens the existing
+ * HeadRestartDialog in continue mode for now; PR 4 replaces it with the
+ * sheet"). Always `mode: "continue"` — no fresh/continue toggle. A
  * finished head's own branch IS what "Continue" means here; "Restart
  * with …" on a failed/stopped run still offers the full choice, for that
  * different situation (still `HeadRestartDialog`, unchanged by this PR).

@@ -1,25 +1,25 @@
 "use client";
 
 /**
- * Ein Anhang im Chat-Verlauf — Bild als echte Vorschau, alles andere als Karte.
+ * An attachment in the chat history — image as a real preview, everything else as a card.
  *
- * Die Datei liegt als Agenten-Referenz unter `~/.mc/references/agent/<id>/…`;
- * der Files-Root
- * "references" ist browsable, also kann das Frontend sie über den
- * bestehenden Content-Endpunkt holen (mit Bearer-Header, darum `useAuthBlob`).
- * Es gibt bewusst KEINEN eigenen Ausliefer-Endpunkt für Anhänge — ein zweiter
- * Weg zu denselben Bytes wäre eine zweite Stelle, an der die Rechte stimmen
- * müssten.
+ * The file lies as an agent reference under `~/.mc/references/agent/<id>/…`;
+ * the files root
+ * "references" is browsable, so the frontend can fetch it via the
+ * existing content endpoint (with a Bearer header, hence `useAuthBlob`).
+ * There is deliberately NO delivery endpoint of its own for attachments — a second
+ * route to the same bytes would be a second place where the permissions
+ * would have to be right.
  *
- * Nicht-Bilder bekommen absichtlich keine Vorschau: Ein Video oder eine
- * 20-MB-PDF im Verlauf zu laden kostet Bandbreite für etwas, das niemand
- * angefordert hat. Die Karte nennt den Namen und öffnet die Datei auf Klick.
+ * Non-images deliberately get no preview: loading a video or a
+ * 20 MB PDF in the history costs bandwidth for something nobody
+ * asked for. The card shows the name and opens the file on click.
  *
- * Ausnahme sind Text-Dokumente (`.md`, `.txt`): Das sind die Berichte, die
- * Agenten im Gruppenchat „hochladen" (kurze Antwort im Raum, Details im
- * Dokument). Die klappt die Karte auf Klick direkt im Verlauf auf und rendert
- * sie als Markdown — erst dann wird geladen, und nur mit Bearer-Header wie
- * die Bilder.
+ * The exception is text documents (`.md`, `.txt`): these are the reports that
+ * agents "upload" in the group chat (short answer in the room, details in the
+ * document). The card unfolds these on click directly in the history and renders
+ * them as markdown — only then is it loaded, and only with a Bearer header like
+ * the images.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -32,24 +32,24 @@ import type { ParsedAttachmentRef } from "./attachments";
 
 const READABLE_EXT = new Set(["md", "markdown", "txt"]);
 
-/** Darf der Anhang direkt im Chat aufgeklappt gelesen werden? */
+/** May the attachment be unfolded and read directly in the chat? */
 export function isReadableDocument(name: string): boolean {
   const dot = name.lastIndexOf(".");
   if (dot <= 0) return false;
   return READABLE_EXT.has(name.slice(dot + 1).toLowerCase());
 }
 
-/** Wo der Files-Endpunkt den Anhang findet.
+/** Where the files endpoint finds the attachment.
  *
- *  Der Regelfall ist keine Rechnung: Der Anhang-Endpunkt gibt `root` und
- *  `subpath` selbst zurück, und der Composer reicht sie durch — das ist die
- *  Auskunft der Ablage, nicht eine Vermutung über sie.
+ *  The normal case is no calculation: the attachment endpoint returns `root` and
+ *  `subpath` itself, and the composer passes them through — that is the
+ *  storage's own statement, not a guess about it.
  *
- *  Zurückgerechnet wird nur, was aus dem TRANSKRIPT stammt: Dort steht
- *  ausschliesslich der absolute Pfad, den der Agent gesehen hat (mehr gibt es
- *  in einem CLI-Transkript nicht, siehe `attachments.ts`). Liegt der Pfad
- *  nicht im references-Root, wird `null` zurückgegeben — dann lädt die Kachel
- *  nichts und behauptet nichts, statt eine Adresse zu raten. */
+ *  Only what comes from the TRANSCRIPT is back-calculated: there is
+ *  only the absolute path the agent saw (there is nothing more
+ *  in a CLI transcript, see `attachments.ts`). If the path
+ *  is not in the references root, `null` is returned — then the tile loads
+ *  nothing and claims nothing, instead of guessing an address. */
 export function toFilesRef(
   att: Pick<ParsedAttachmentRef, "path" | "root" | "subpath">,
 ): { root: string; subpath: string } | null {
@@ -139,8 +139,8 @@ export function ChatAttachmentTile({ att }: { att: ParsedAttachmentRef }) {
         className="block rounded-lg overflow-hidden cursor-pointer"
         style={{ border: `1px solid ${C.border}` }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- blob:-URL, kein
-            Kandidat für die Bild-Optimierung von Next */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- blob: URL, not a
+            candidate for Next's image optimisation */}
         <img
           src={blobUrl}
           alt={att.name}
@@ -151,8 +151,8 @@ export function ChatAttachmentTile({ att }: { att: ParsedAttachmentRef }) {
     );
   }
 
-  // Bild, das sich nicht laden liess: ehrlich benennen statt einen leeren
-  // Rahmen zu zeigen. Meist wurde der Agent samt seinen Referenzen gelöscht.
+  // An image that could not be loaded: say so honestly instead of showing an empty
+  // frame. Usually the agent was deleted together with its references.
   const Icon = att.isImage && error ? ImageOff : FileText;
   const hint = att.isImage && error ? t("attachmentUnavailable") : null;
 

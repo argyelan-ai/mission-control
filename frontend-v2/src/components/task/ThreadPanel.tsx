@@ -208,8 +208,8 @@ export function ThreadPanel({ taskId }: { taskId: string }) {
       input.scrollIntoView({ block: "nearest" });
     };
     reveal();
-    // Die Variable setzt `useKeyboardInset` in einem eigenen resize-Handler;
-    // ohne den Microtask liefe diese Reaktion auf dem alten Wert.
+    // `useKeyboardInset` sets the variable in its own resize handler;
+    // without the microtask this reaction would run on the old value.
     const observer = new MutationObserver(() => queueMicrotask(reveal));
     observer.observe(root, { attributes: true, attributeFilter: ["style"] });
     return () => observer.disconnect();

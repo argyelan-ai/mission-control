@@ -9,10 +9,10 @@ import type { Host, Runtime, RuntimeLiveStatus } from "@/lib/types";
 // box, no MC lifecycle. Live-verified against main (06.09.2026): these two
 // were missing here, so both voice rows fell into "unassigned" under the
 // Fleet tab (reads like a misconfiguration) instead of the Cloud tab where
-// every other hosted API lives. [Annahme: die genauen runtime_type-Werte
-// stammen aus dem noch nicht gemergten PR #339 (feat/jarvis-voice-runtime-switch,
-// Commit 6153eb17) — die einzige Stelle im Repo, die Jarvis Voice als Runtime
-// modelliert.]
+// every other hosted API lives. [Assumption: the exact runtime_type values
+// come from the not yet merged PR #339 (feat/jarvis-voice-runtime-switch,
+// commit 6153eb17) — the only place in the repo that
+// models Jarvis Voice as a runtime.]
 export const CLOUD_TYPES = new Set<string>([
   "cloud", "grok", "kimi", "openai_compatible", "voice_openai", "voice_xai",
 ]);
@@ -90,11 +90,11 @@ export function groupRuntimes(runtimes: Runtime[], hosts: Host[]): RuntimeGroups
   // membership per host wins if a host were ever listed twice — shouldn't
   // happen (runtime_hosts.host_id has no cross-runtime uniqueness, but a
   // host is realistically a worker of one verbund at a time).
-  // Seit P3 (05.09.2026) ist eine Box realistisch Worker MEHRERER Verbünde
-  // (GLM und DeepSeek nutzen dieselbe zweite Box). Dann gewinnt der Verbund,
-  // der LÄUFT — sonst stand auf der Worker-Kachel „Teil von GLM", während
-  // DeepSeek antwortete (Marks Fund). Gleiche Reihenfolge wie die Bühne:
-  // aktiv vor gescheitert vor gestoppt.
+  // Since P3 (05.09.2026) a box is realistically the worker of SEVERAL clusters
+  // (GLM and DeepSeek use the same second box). Then the cluster
+  // that is RUNNING wins — otherwise the worker tile said "part of GLM" while
+  // DeepSeek was answering (the operator's finding). Same order as the stage:
+  // active before failed before stopped.
   const workerOfByHostId = new Map<string, WorkerMembership>();
   for (const rt of sortGroup(runtimes)) {
     for (const member of rt.member_hosts ?? []) {
@@ -163,13 +163,13 @@ export interface PanelCapabilities {
 
 export function panelCapabilities(rt: Runtime): PanelCapabilities {
   const probe = PROBEABLE_TYPES.has(rt.runtime_type);
-  // Slot-Runtime (ADR-078): die feste Box-URL, an der die Agenten hängen.
-  // Sie hat keinen Startbefehl, keinen Anker und kein eigenes Rezept — jeder
-  // Knopf hier griffe ins Leere. Der Riegel hängt am Kennzeichen `is_slot`,
-  // nicht am Typ oder an einzelnen Spalten: ein versehentlich gesetztes
-  // Autostart-Flag in der DB darf der Oberfläche nie einen Knopf zeigen.
-  // „Erneut prüfen" (probe) bleibt: das liest nur, was die Box antwortet —
-  // und genau das IST diese Zeile.
+  // Slot runtime (ADR-078): the fixed box URL that the agents attach to.
+  // It has no start command, no anchor and no recipe of its own — every
+  // button here would reach into nothing. The lock hangs on the `is_slot` flag,
+  // not on the type or on individual columns: an accidentally set
+  // autostart flag in the DB must never show the UI a button.
+  // "Check again" (probe) stays: it only reads what the box answers —
+  // and that is exactly what this row IS.
   if (rt.is_slot) {
     return {
       lifecycle: false,
@@ -188,11 +188,11 @@ export function panelCapabilities(rt: Runtime): PanelCapabilities {
     // Non-probeable runtimes have no watcher-driven live model; their static
     // DB value is the only source of truth and needs the manual editor.
     modelEditor: !probe,
-    // Rezept-Umschalter (Vertrag 02.09.2026): jede host-gebundene Runtime
-    // kann Rezepte haben — welche, sagt GET /hosts/{id}/recipes. Ob die
-    // Box tatsächlich Rezepte hat, entscheidet der Umschalter selbst an der
-    // Liste (hideWhenEmpty); hier gibt es nur die Vorbedingung „hat Box".
-    // Früher hing das an EINEM runtime_type — das war die Hardcodierung.
+    // Recipe switcher (contract 02.09.2026): every host-bound runtime
+    // can have recipes — which ones, GET /hosts/{id}/recipes says. Whether the
+    // box actually has recipes is decided by the switcher itself from the
+    // list (hideWhenEmpty); here there is only the precondition "has a box".
+    // Formerly this hung on ONE runtime_type — that was the hardcoding.
     recipeSwitcher: rt.host != null,
     contextSettings: rt.runtime_type === "lmstudio",
     autostart: rt.autostart_supported === true,
@@ -231,11 +231,11 @@ export function pickServing(
   live?: Record<string, RuntimeLiveStatus>
 ): Runtime | null {
   const liveFor = (rt: Runtime) => live?.[rt.slug ?? rt.id];
-  // Slot-Runtime (ADR-078) ausschliessen: sie zeigt auf DENSELBEN Endpunkt
-  // wie das laufende Rezept, ist also genauso erreichbar — und mit ui_order 0
-  // würde sie den Gleichstand gewinnen und die Bühne kapern. Die Bühne zeigt,
-  // WAS läuft (das Rezept); die Slot-Zeile ist die Adresse, unter der die
-  // Agenten es erreichen, und bekommt ihre eigene ruhige Zeile.
+  // Exclude the slot runtime (ADR-078): it points to the SAME endpoint
+  // as the running recipe, so it is just as reachable — and with ui_order 0
+  // it would win the tie and hijack the stage. The stage shows
+  // WHAT is running (the recipe); the slot row is the address under which the
+  // agents reach it, and gets its own quiet row.
   const candidates = group.runtimes.filter((rt) => !rt.is_slot);
 
   const switching = candidates.filter((rt) => liveFor(rt)?.status === "switching");
@@ -279,10 +279,10 @@ export function hostProbePending(group: HostGroup): boolean {
   return group.runtimes.some((rt) => !rt.is_slot && rt.container_status === "not_probed");
 }
 
-/** Die Slot-Zeile dieser Box (ADR-078) — die feste „Box-URL", an der die
- *  Agenten hängen. null, solange das Backend für die Box keine angelegt hat
- *  (ältere Stände, Boxen ohne befehlsgetriebene Runtime). Gibt es mehrere,
- *  gewinnt die erste in der ohnehin sortierten Gruppenliste. */
+/** The slot row of this box (ADR-078) — the fixed "box URL" that the
+ *  agents attach to. null as long as the backend has not created one for the box
+ *  (older versions, boxes without a command-driven runtime). If there are several,
+ *  the first in the already sorted group list wins. */
 export function pickSlot(group: HostGroup): Runtime | null {
   return group.runtimes.find((rt) => rt.is_slot === true) ?? null;
 }

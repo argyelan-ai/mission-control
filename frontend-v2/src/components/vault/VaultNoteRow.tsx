@@ -141,7 +141,7 @@ export function parseTags(tagsStr: string): string[] {
  * Plain-text preview of a note for the list (2-line clamp). Drops the
  * frontmatter, headings, attachment embeds and image syntax, and unwraps
  * Markdown (quotes, emphasis, code, links, wikilinks, list bullets) so the
- * row reads as text — not as "> **Für …**" or "!../attachments/x.html".
+ * row reads as text — not as "> **For …**" or "!../attachments/x.html".
  */
 export function excerptFromContent(content: string, maxChars = 200): string {
   const stripped = content

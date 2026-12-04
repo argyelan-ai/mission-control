@@ -18,10 +18,10 @@ const nextConfig: NextConfig = {
   // not just chat, and costs nothing because Caddy does the compression.
   // See ~/.mc/bench-chat/fix-vorschlag.md Punkt 1 for the live repro.
   compress: false,
-  // API-Proxy: Browser spricht nur :3001 (same-origin), Next reicht /api/*
-  // serverseitig ans Backend weiter. Nötig für Geräte-Tests (iPhone via
-  // LAN/Tailscale) — dort zeigt "localhost:8000" sonst aufs Gerät selbst.
-  // Greift nur, wenn NEXT_PUBLIC_API_URL leer ist (relative API-Calls).
+  // API proxy: the browser only talks to :3001 (same-origin), Next forwards /api/*
+  // server-side to the backend. Needed for device tests (iPhone via
+  // LAN/Tailscale) — there "localhost:8000" would otherwise point at the device itself.
+  // Only takes effect when NEXT_PUBLIC_API_URL is empty (relative API calls).
   async rewrites() {
     return [
       {

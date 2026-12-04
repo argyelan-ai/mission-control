@@ -7,30 +7,30 @@
  */
 import type { ChatDiffSource } from "./types";
 
-/** Woher eine Zeile „von aussen" stammt (Backend `_mention_source` in
- *  `omp_chat.py` bzw. `_parse_teammate_message` in `transcript_chat.py`).
- *  `task` = Auftrag (Dispatch-Datei), `nudge` = Anstoss „Posteingang lesen",
- *  `inbox` = ueber MC zugestellte Nachricht, `teammate` = Rueckmeldung eines
- *  Subagenten/einer anderen Sitzung, `system` = Meldung des Harness selbst.
- *  `title` ist nur beim Auftrag gefuellt (aus der ungekuerzten Datei). */
-/*  `error` = eine Stoerung des Chat-Daemons selbst (ACP, siehe
- *  docs/specs/chat-over-acp.md). Sie steht als Transkript-Zeile im Verlauf,
- *  weil ein Fehler, den nur das Log kennt, fuer den Operator nicht
- *  stattgefunden hat — der Code liegt dann in `MessageEvent.error`. */
-/*  `notice` = etwas, das MC fuer den Operator entschieden hat, ohne dass der
- *  Zug scheitert (z.B. `model_fallback`: das gemerkte Modell bietet die
- *  Runtime nicht mehr an, ein anderes wird genutzt). Werte in
+/** Where a line "from outside" comes from (backend `_mention_source` in
+ *  `omp_chat.py` or `_parse_teammate_message` in `transcript_chat.py`).
+ *  `task` = job (dispatch file), `nudge` = prompt "read inbox",
+ *  `inbox` = message delivered via MC, `teammate` = reply from a
+ *  subagent/another session, `system` = message from the harness itself.
+ *  `title` is only filled for a job (from the untruncated file). */
+/*  `error` = a fault of the chat daemon itself (ACP, see
+ *  docs/specs/chat-over-acp.md). It appears as a transcript line in the history,
+ *  because an error that only the log knows about has not happened for the
+ *  operator — the code is then in `MessageEvent.error`. */
+/*  `notice` = something MC decided for the operator without the
+ *  turn failing (e.g. `model_fallback`: the remembered model is no longer
+ *  offered by the runtime, another one is used). Values in
  *  `MessageEvent.notice`. */
-/*  `switch` = ein Wechsel des Chats auf ein anderes Paar (ADR-105). Er steht
- *  nicht im Transkript, sondern in MCs Aufzeichnung; useChatStream legt ihn
- *  zu seiner Zeit in den Verlauf. Werte in `MessageEvent.switchInfo`. */
+/*  `switch` = a change of the chat to another pair (ADR-105). It is
+ *  not in the transcript but in MC's record; useChatStream inserts it
+ *  into the history at its time. Values in `MessageEvent.switchInfo`. */
 export type MessageSourceKind = "task" | "nudge" | "inbox" | "teammate" | "system" | "error" | "notice" | "switch";
 
 export interface MessageSource {
   kind: MessageSourceKind;
   title: string | null;
-  /** Nur bei `kind === "task"`: ein Korrektur-Lauf nach einem Review-„Change"
-   *  (`# CORRECTION NEEDED:`), kein neuer Auftrag. */
+  /** Only for `kind === "task"`: a correction run after a review "change"
+   *  (`# CORRECTION NEEDED:`), not a new job. */
   redispatch?: boolean;
 }
 
@@ -38,33 +38,33 @@ export interface MessageEvent {
   kind: "message";
   uuid: string;
   ts: string;
-  /** `teammate` = Rückmeldung eines Subagenten/einer anderen Sitzung. Claude
-   *  Code schreibt die als gewöhnlichen USER-Turn ins Transkript — ohne diese
-   *  dritte Rolle erschiene sie als Nachricht des Operators, die er nie
-   *  getippt hat (Operator-Befund 19.08.2026). */
+  /** `teammate` = reply from a subagent/another session. Claude
+   *  Code writes it into the transcript as an ordinary USER turn — without this
+   *  third role it would appear as a message from the operator that they never
+   *  typed (operator finding 2026-08-19). */
   role: "user" | "assistant" | "teammate";
   text: string;
   model: string | null;
   sidechain: boolean;
-  /** Nur bei `role: "teammate"`: wer geschrieben hat. `null`, wenn die
-   *  Nachricht keinen Absender trug — dann wird nichts behauptet. */
+  /** Only for `role: "teammate"`: who wrote it. `null` if the
+   *  message carried no sender — then nothing is claimed. */
   teammate?: string | null;
-  /** Nur bei `role: "teammate"`: die Herkunft, sofern der Parser sie sicher
-   *  kennt. `null`/fehlend = keine Behauptung, die Zeile bleibt schlicht. */
+  /** Only for `role: "teammate"`: the origin, if the parser knows it
+   *  for sure. `null`/missing = no claim, the line stays plain. */
   source?: MessageSource | null;
-  /** Nur bei `source.kind === "error"`: was schiefging. `code` ist eine der
-   *  Marken des Chat-Daemons (`rpc_error`, `provider_error`, `empty_turn`,
-   *  `process_exit`, `busy`, `session_reset`) und waehlt den Text der Karte;
-   *  ein unbekannter Code faellt auf den Sammelbegriff zurueck, statt die
-   *  Meldung zu verschlucken. `detail` ist der Wortlaut der Quelle und darf
-   *  fehlen — dann traegt `text` die Erklaerung. */
+  /** Only for `source.kind === "error"`: what went wrong. `code` is one of the
+   *  tags of the chat daemon (`rpc_error`, `provider_error`, `empty_turn`,
+   *  `process_exit`, `busy`, `session_reset`) and selects the card text;
+   *  an unknown code falls back to the catch-all term instead of swallowing
+   *  the message. `detail` is the wording of the source and may be
+   *  missing — then `text` carries the explanation. */
   error?: ChatErrorInfo | null;
-  /** Nur bei `source.kind === "notice"`: `code` waehlt den Satz,
-   *  `previous`/`current` sind die Werte darin. */
+  /** Only for `source.kind === "notice"`: `code` selects the sentence,
+   *  `previous`/`current` are the values in it. */
   notice?: ChatNoticeInfo | null;
-  /** Nur bei `source.kind === "switch"`: die Zeile der Aufzeichnung, der
-   *  Chat, zu dem sie gehoert, und ob sie der juengste Wechsel ist (nur der
-   *  bietet „Zurueck wechseln" an). */
+  /** Only for `source.kind === "switch"`: the line of the record, the
+   *  chat it belongs to, and whether it is the most recent switch (only that one
+   *  offers "switch back"). */
   switchInfo?: { row: import("./api").SwitchRow; chatId: string; latest: boolean } | null;
 }
 
@@ -394,11 +394,11 @@ export interface SessionChangedEvent {
   kind: "session_changed";
 }
 
-/** Live-Vorschau aus dem Terminal (Live-Schicht A): der Tailer liest den
- *  Bildschirm der CLI mit und schickt den ruhig gewordenen Text, BEVOR die
- *  Antwort im Transkript steht. Keine uuid — das ist keine Zeile des
- *  Gespraechs, sondern ein Blick ueber die Schulter: eine neue Vorschau
- *  ersetzt die alte, die echte Antwort loest sie ab. */
+/** Live preview from the terminal (live layer A): the tailer reads the
+ *  CLI screen along and sends the text once it has settled, BEFORE the
+ *  answer is in the transcript. No uuid — this is not a line of the
+ *  conversation but a glance over the shoulder: a new preview
+ *  replaces the old one, the real answer replaces it in turn. */
 export interface PreviewEvent {
   kind: "preview";
   uuid: null;
@@ -542,15 +542,15 @@ export interface TaskStepDetail {
 
 export type TaskStepLiveDetail = { liveRow: TaskLiveRow | null };
 
-/** Eine Hintergrund-Meldung der CLI: ein Subagent oder ein Hintergrund-Befehl
- *  ist fertig. Sie steht im Transkript als Nachricht mit der Rolle `user` —
- *  ungedeutet stand sie darum als Nachricht des Operators im Chat, samt
- *  Kennungen und Host-Pfaden. Der Pfad (`output-file`) kommt bewusst gar
- *  nicht erst vom Backend.
+/** A background notice from the CLI: a subagent or a background command
+ *  is done. It appears in the transcript as a message with the role `user` —
+ *  uninterpreted, it therefore appeared as a message from the operator in the chat, along with
+ *  identifiers and host paths. The path (`output-file`) deliberately never
+ *  even comes from the backend.
  *
- *  `toolUseId` verbindet sie mit dem Werkzeugaufruf, der den Vorgang gestartet
- *  hat — bei einem Subagenten also mit seiner Karte. Nicht garantiert: über
- *  400 Transkripte gemessen trägt sie 66 von 77 Meldungen. */
+ *  `toolUseId` links it to the tool call that started the operation —
+ *  for a subagent, that is its card. Not guaranteed: measured over
+ *  400 transcripts it is present in 66 of 77 notices. */
 export interface NotificationEvent {
   kind: "notification";
   uuid: string;
@@ -752,24 +752,24 @@ export function resolveSessionAliveness(stream: {
 export interface ChatCapabilities {
   effortLevels: string[];
   canSwitchEffort: boolean;
-  /** Die im `settings.json` des Agenten hinterlegte Effort-Stufe: der Standard,
-   *  mit dem jede neue Session startet. Dient dem Composer als Startwert,
-   *  solange die laufende Session noch kein `usage`-Ereignis geschrieben hat —
-   *  vorher fehlte der Chip in genau diesem Fenster komplett. Ein spaeteres
-   *  `usage.effort` gewinnt immer (nur es kennt die session-only-Stufen
-   *  `max`/`ultracode`). `null`/absent = unbekannt, der Chip zeigt dann `auto`. */
+  /** The effort level stored in the agent's `settings.json`: the default
+   *  with which every new session starts. Serves the composer as a start value
+   *  as long as the running session has not yet written a `usage` event —
+   *  before that, the chip was completely missing in exactly this window. A later
+   *  `usage.effort` always wins (only it knows the session-only levels
+   *  `max`/`ultracode`). `null`/absent = unknown, the chip then shows `auto`. */
   effort?: string | null;
-  /** True bei Boss: er nutzt Marks eigene ~/.claude/settings.json — eine
-   *  persistierende Stufe (low..xhigh) aendert damit auch den Standard der
-   *  lokalen Claude-Sessions des Operators. Der Regler-Hinweis muss das am
-   *  Wert sagen, nicht verschweigen. */
+  /** True for the lead agent: it uses the operator's own ~/.claude/settings.json — a
+   *  persisting level (low..xhigh) therefore also changes the default of the
+   *  operator's local Claude sessions. The control hint must say so
+   *  at the value, not conceal it. */
   effortShared?: boolean;
-  /** True, wenn `effort` aus der LAUFENDEN Session stammt (omp: Statuszeile
-   *  des Panes) und damit juenger ist als jedes `usage.effort` — das traegt
-   *  nach einem Shift+Tab-Wechsel noch die Stufe des vorigen Zugs. Dann
-   *  gewinnt `effort` ueber `usage.effort` (Live-Befund 03.09.2026: Chip
-   *  zeigte nach Neuladen "high", Pane sagte "low"). Absent/false = der Wert
-   *  ist der settings.json-Standard fuer NEUE Sessions, usage bleibt vorn. */
+  /** True if `effort` comes from the RUNNING session (omp: status line
+   *  of the pane) and is therefore newer than any `usage.effort` — which still carries
+   *  the level of the previous turn after a Shift+Tab switch. Then
+   *  `effort` wins over `usage.effort` (live finding 2026-09-03: chip
+   *  showed "high" after reload, pane said "low"). Absent/false = the value
+   *  is the settings.json default for NEW sessions, usage stays ahead. */
   effortLive?: boolean;
   /** `"session"`: a switch holds for the running chat session only and is
    *  never written into the agent's own settings — every ACP agent (the level
@@ -777,35 +777,35 @@ export interface ChatCapabilities {
    *  only" hint, not just the ones `SESSION_ONLY_EFFORT_LEVELS` names.
    *  Absent = the per-level rule below applies. */
   effortScope?: "session" | null;
-  /** WARUM sich der Effort nicht umschalten laesst — damit das UI es erklaeren
-   *  kann, statt das Bedienelement wortlos wegzulassen. Nur gesetzt, wenn
-   *  `canSwitchEffort` false ist; `null`/absent = kein Grund noetig oder
-   *  aelteres Backend.
+  /** WHY effort cannot be switched — so the UI can explain it
+   *  instead of silently omitting the control. Only set when
+   *  `canSwitchEffort` is false; `null`/absent = no reason needed or
+   *  older backend.
    *
-   *  - `model_no_effort`: der Harness kann `/effort`, das MODELL des Agenten
-   *    nicht. openclaude sagt das selbst im `/model`-Picker
-   *    ("Effort not supported for <modell>") — der haeufigste Fall bei
-   *    Agenten auf lokalen/eigenen Modellen.
-   *  - `foreign_harness`: diese CLI kennt `/effort` gar nicht (kimi, omp).
-   *  - `no_pane`: die Runtime hat keinen steuerbaren Kanal (Jarvis, Hermes
-   *    auf dem alten tmux-Treiber).
-   *  - `acp_state_missing`: kopfloser Agent (ACP), sein Chat-Daemon hat noch
-   *    keine Einstellungen gemeldet.
-   *  - `harness_no_effort`: kopfloser Agent, Einstellungen gemeldet, aber
-   *    sein Harness bietet keine Denkstufe an (Name in `effortHarness`). */
+   *  - `model_no_effort`: the harness supports `/effort`, the agent's MODEL
+   *    does not. openclaude says so itself in the `/model` picker
+   *    ("Effort not supported for <model>") — the most common case for
+   *    agents on local/own models.
+   *  - `foreign_harness`: this CLI does not know `/effort` at all (kimi, omp).
+   *  - `no_pane`: the runtime has no controllable channel (voice, hermes
+   *    on the old tmux driver).
+   *  - `acp_state_missing`: headless agent (ACP), its chat daemon has not yet
+   *    reported any settings.
+   *  - `harness_no_effort`: headless agent, settings reported, but
+   *    its harness offers no thinking level (name in `effortHarness`). */
   effortReason?: string | null;
-  /** Der Harness-Schluessel (z.B. `hermes`) bei `effortReason:
-   *  "harness_no_effort"` — der Satz nennt ihn dann beim Namen
-   *  (`harnessLabel`). Absent = allgemeiner Satz ohne Namen. */
+  /** The harness key (e.g. `hermes`) for `effortReason:
+   *  "harness_no_effort"` — the sentence then names it explicitly
+   *  (`harnessLabel`). Absent = generic sentence without a name. */
   effortHarness?: string | null;
-  /** Das MODELL, ueber das die CLI die Effort-Aussage gemacht hat — direkt aus
-   *  ihrer eigenen Picker-Zeile ("Effort not supported for <modell>"). Nur bei
-   *  `effortReason: "model_no_effort"` gesetzt.
+  /** The MODEL the CLI made the effort statement about — taken directly from
+   *  its own picker line ("Effort not supported for <model>"). Only set for
+   *  `effortReason: "model_no_effort"`.
    *
-   *  Der Erklaertext muss dieses Modell nennen, nicht das gerade angezeigte:
-   *  die Messung ist zwischengespeichert, die Anzeige nicht. Sonst stand dort
-   *  schon "Das Modell X kennt keine Effort-Stufen" ueber ein Modell, das
-   *  Stufen sehr wohl kennt. */
+   *  The explanatory text must name this model, not the one currently displayed:
+   *  the measurement is cached, the display is not. Otherwise it used to say
+   *  "Model X has no effort levels" about a model that does
+   *  know levels. */
   effortModel?: string | null;
   /** Every slash command this harness actually offers — built-ins AND the
    *  agent's skills. Absent on older backends, where the composer falls back to
@@ -817,11 +817,11 @@ export interface ChatCapabilities {
    *  backends, where the switcher falls back to its static list and shows no
    *  window sizes at all — better than printing a number we made up. */
   modelOptions?: ChatModelOption[] | null;
-  /** Das im settings.json des Agenten hinterlegte Modell — Startwert fuers
-   *  Composer-Label, solange die Session noch kein usage-Ereignis hat (vorher
-   *  stand dort "—"). Kommt als Kurz-Alias ("sonnet") ODER volle ID
-   *  ("claude-sonnet-5") — beide Gestalten existieren real in der Flotte.
-   *  usage.model gewinnt immer. */
+  /** The model stored in the agent's settings.json — start value for the
+   *  composer label as long as the session has no usage event yet (before that
+   *  it showed "—"). Comes as a short alias ("sonnet") OR full ID
+   *  ("claude-sonnet-5") — both forms exist in the fleet in practice.
+   *  usage.model always wins. */
   model?: string | null;
   /** Session modes the agent reports (ACP `configOptions[id=mode]`, chat
    *  package P3) — at least two, else empty: the composer then shows no mode
@@ -889,14 +889,14 @@ export function isRankedEffort(level: string): boolean {
   return !UNRANKED_EFFORT_LEVELS.has(level);
 }
 
-/** Eine hochgeladene Datei, wie sie der Anhang-Endpunkt zurueckgibt.
- *  `path` ist absolut und gilt auf dem Host wie im Container gleichermassen —
- *  genau dieser String wird der Nachricht angehaengt, damit die CLI die Datei
- *  selbst liest.
+/** An uploaded file, as the attachment endpoint returns it.
+ *  `path` is absolute and equally valid on the host and in the container —
+ *  exactly this string is appended to the message so the CLI reads the file
+ *  itself.
  *
- *  `root`/`subpath` sind derselbe Ort in der Sprache des Files-Endpunkts, aus
- *  dem das UI die Bytes holt. Sie kommen direkt aus der Ablage, damit das
- *  Frontend sie nicht aus dem absoluten Pfad zurueckrechnen muss. */
+ *  `root`/`subpath` are the same place in the language of the files endpoint, from
+ *  which the UI fetches the bytes. They come straight from storage so the
+ *  frontend does not have to recompute them from the absolute path. */
 export interface ChatAttachment {
   path: string;
   name: string;
@@ -906,17 +906,17 @@ export interface ChatAttachment {
   subpath: string;
 }
 
-/** Ein delegierter Auftrag dieser Sitzung — ein Subagenten-Lauf.
+/** A delegated job of this session — a subagent run.
  *
- *  Claude Code legt je Subagent eine eigene Transkript-Datei an; im
- *  Hauptstrom steht davon nichts (live gemessen: 0 Zeilen mit
- *  `isSidechain: true`). Was hier steht, kommt aus dem Steckbrief neben
- *  dieser Datei.
+ *  Claude Code creates a separate transcript file per subagent; nothing of it
+ *  appears in the main stream (measured live: 0 lines with
+ *  `isSidechain: true`). What is here comes from the profile next to
+ *  this file.
  *
- *  Alles ausser `runId` ist `null`-faehig, und das ist kein Schoenheitsfehler:
- *  ueber 754 gemessene Steckbriefe war `agentType` immer vorhanden, `name`
- *  in 50 %, `model` in 57 %. Die Karte muss also ohne jedes einzelne Feld
- *  auskommen. */
+ *  Everything except `runId` can be `null`, and that is not a cosmetic flaw:
+ *  across 754 measured profiles `agentType` was always present, `name`
+ *  in 50 %, `model` in 57 %. The card must therefore cope without any
+ *  single field. */
 export interface SubagentRun {
   runId: string;
   name: string | null;
@@ -934,17 +934,17 @@ export interface ChatHistoryResponse {
   hasMore: boolean;
   /** Absent on older backends — consumers must treat that as "cannot switch". */
   capabilities?: ChatCapabilities | null;
-  /** Fehlt bei aelteren Backends und ist dann schlicht leer. Kommt nur beim
-   *  Handshake, nicht ueber den Live-Strom: ein Subagent, der NACH dem Laden
-   *  startet, erscheint erst beim naechsten Abruf. */
+  /** Missing on older backends and then simply empty. Only comes with the
+   *  handshake, not over the live stream: a subagent that starts AFTER loading
+   *  appears only on the next fetch. */
   subagentRuns?: SubagentRun[];
   /** The session's newest todo snapshot (whole file, not just this page) or
    *  `null`. Absent on older backends. Live updates arrive as `todo` events. */
   todos?: TodoEvent | null;
 }
 
-/** Der Verlauf EINES Subagenten. Wie eine History-Seite, aber ohne
- *  `capabilities` (es gibt nichts zu steuern) und mit dem Steckbrief dabei. */
+/** The history of ONE subagent. Like a history page, but without
+ *  `capabilities` (there is nothing to control) and with the profile included. */
 export interface SubagentHistoryResponse extends ChatHistoryResponse {
   subagent: SubagentRun;
 }

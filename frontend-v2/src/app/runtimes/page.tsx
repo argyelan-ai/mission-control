@@ -901,8 +901,8 @@ export default function RuntimesPage() {
           >
             {tCockpit("tabModels")}
           </h1>
-          {/* Kein Seiten-Untertitel (Spec §2) — die Bühne selbst erklärt
-              den Zustand der Flotte. */}
+          {/* No page subtitle (spec §2) - the stage itself explains
+              the state of the fleet. */}
           {addButton}
         </div>
 

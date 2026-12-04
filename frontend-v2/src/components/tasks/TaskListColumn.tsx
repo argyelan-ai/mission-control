@@ -233,16 +233,16 @@ function GroupHeader({
 }) {
   const t = useTranslations("tasks");
   return (
-    // Sticky braucht einen Grund, damit Zeilen beim Scrollen darunter
-    // verschwinden. Seit die Liste auf einer Insel liegt (ADR-076-Umfeld,
-    // Operator-Entscheid 23.08.2026) ist das trivial: die Insel IST eine
-    // glatte Fläche, der Kopf malt schlicht ihre Farbe.
+    // Sticky needs a reason so that rows disappear beneath it while scrolling.
+    // Since the list sits on an island (ADR-076 context,
+    // operator decision 2026-08-23) this is trivial: the island IS a
+    // smooth surface, the header simply paints its colour.
     //
-    // Vorher stand hier transluzent + Weichzeichner, weil der Kopf auf dem
-    // Seitengrund lag — der trägt den Ambient-Schleier, und jede Füllung
-    // darauf blieb sichtbar (deckend als dunkles, geblurrt als glattes
-    // Rechteck in gekörnter Umgebung). Auf der Insel gibt es weder Verlauf
-    // noch Korn, also auch nichts, wogegen der Kopf abstechen könnte.
+    // Previously this was translucent + blur, because the header lay on the
+    // page background - which carries the ambient veil, and any fill
+    // on it stayed visible (opaque as a dark, blurred as a smooth
+    // rectangle in a grainy surrounding). On the island there is neither gradient
+    // nor grain, so nothing for the header to stand out against either.
     <div
       className="sticky top-0 z-[1] flex items-center gap-1.5 px-3 pt-3 pb-1 min-w-0"
       style={{ background: C.bgSurface }}
@@ -251,12 +251,12 @@ function GroupHeader({
         type="button"
         onClick={onToggle}
         aria-expanded={!collapsed}
-        // `flex-1`: der Namensblock nimmt den ganzen freien Platz, damit die
-        // Fortschritts-Spalte bei JEDER Zeile an derselben x-Position beginnt.
-        // Vorher richtete sie sich nach der Namenslänge (gemessen 421 bis 432)
-        // — die Balken standen treppenartig versetzt (Operator-Befund 23.08.).
-        // Nebeneffekt, den der Operator ausdrücklich wollte: damit ist auch
-        // festgelegt, wie viel vom Projektnamen sichtbar bleibt.
+        // `flex-1`: the name block takes all the free space, so that the
+        // progress column starts at the same x position on EVERY row.
+        // Previously it depended on the name length (measured 421 to 432)
+        // - the bars stood staggered like stairs (operator finding 08-23).
+        // Side effect the operator explicitly wanted: this also
+        // fixes how much of the project name stays visible.
         className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
         style={{ color: C.textMuted }}
       >
@@ -266,9 +266,9 @@ function GroupHeader({
           style={{ transform: collapsed ? "none" : "rotate(90deg)", color: C.textDim }}
         />
         {adHoc && <Zap size={10} style={{ color: C.accent }} />}
-        {/* Der Name dehnt sich, die Zahl rutscht dadurch an die rechte Kante
-            des Blocks — so stehen Zahl UND Balken je in einer festen Spalte
-            statt hinter dem Namen herzuwandern. */}
+        {/* The name stretches, so the number slides to the right edge
+            of the block - this way number AND bar each stand in a fixed column
+            instead of wandering along behind the name. */}
         <span className="label-sys truncate flex-1 text-left">{label}</span>
         <span className="text-[10px] font-mono" style={{ color: C.textDim }}>
           {count}
@@ -364,8 +364,8 @@ export default function TaskListColumn({
   onFocusHandled?: () => void;
 }) {
   const t = useTranslations("tasks");
-  // One shared fetch for the whole list (heads-sichtbar PR 3, bauplan §4:
-  // "ein Abruf für die ganze Liste") — every `ListRow` gets its own run (or
+  // One shared fetch for the whole list (heads-visible PR 3, blueprint §4:
+  // "one fetch for the whole list") - every `ListRow` gets its own run (or
   // `null`) from this single map, never a per-row query.
   const { byTask: headByTask } = useHeadRuns();
   // First visit (nothing stored): project view, all groups collapsed —
@@ -537,7 +537,7 @@ export default function TaskListColumn({
             {t("openCount", { count: openCount })}
           </span>
         </div>
-        {/* Messmarke: 1px-Linie mit Akzent-Segment — Instrumenten-Detail */}
+        {/* Measurement mark: 1px line with accent segment - instrument detail */}
         <div className="relative mt-3 h-px" style={{ backgroundColor: C.border }}>
           <div
             className="absolute left-0 -top-px h-[2px] w-16"

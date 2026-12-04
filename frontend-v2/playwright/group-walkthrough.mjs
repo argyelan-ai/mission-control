@@ -1,18 +1,18 @@
 /**
- * Gruppenchat — Durchgang wie ein Mensch, mit Belegen.
+ * Group chat — walkthrough like a human, with evidence.
  *
- * Kein Unit-Test: hier wird geklickt, was ein Operator klickt, und nach jedem
- * Schritt ein Screenshot abgelegt. Zweck ist der Wirk-Beweis am laufenden
- * System — Unit-Tests haben bei diesem Feature schon dreimal grün gemeldet,
- * während die Sache live nicht funktionierte (read-only Mount, fehlender
- * CLI-Befehl, Kopf unter der Statusleiste).
+ * Not a unit test: this clicks what an operator clicks, and saves a
+ * screenshot after every step. The purpose is proof of effect on the running
+ * system — unit tests have already reported green three times for this feature
+ * while it did not work live (read-only mount, missing
+ * CLI command, header under the status bar).
  *
- * Aufruf (aus frontend-v2/):  MC_JWT=<token> node playwright/group-walkthrough.mjs
- * Ergebnisse:                 $MC_SHOTS (Standard /tmp/ui-walkthrough) + stdout
+ * Usage (from frontend-v2/):  MC_JWT=<token> node playwright/group-walkthrough.mjs
+ * Results:                    $MC_SHOTS (default /tmp/ui-walkthrough) + stdout
  *
- * Der Token kommt wie in `graph-visual.spec.ts` aus der Umgebung — bewusst
- * nicht aus einer Datei: dieses Repo ist öffentlich, ein eingebauter Pfad in
- * eine lokale `.env` wäre sowohl nutzlos für andere als auch verräterisch.
+ * As in `graph-visual.spec.ts`, the token comes from the environment — deliberately
+ * not from a file: this repo is public, a built-in path to
+ * a local `.env` would be both useless to others and revealing.
  */
 import { chromium, devices } from "playwright";
 import fs from "node:fs";
@@ -50,7 +50,7 @@ async function durchgang(browser, label, deviceOpts) {
   const page = await ctx.newPage();
   await page.addInitScript((t) => localStorage.setItem("mc_auth_token", t), TOKEN);
 
-  // 1. Sessions-Seite öffnen — steht die Gruppen-Sektion oben?
+  // 1. Open the sessions page — is the groups section at the top?
   await page.goto("http://localhost/sessions", { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(3500);
   await shot(page, `${label}-1-liste`);
@@ -73,11 +73,11 @@ async function durchgang(browser, label, deviceOpts) {
     ? ok(`${label}: Sektion GRUPPEN sichtbar`, `an Position ${sektion.position} der Liste`)
     : fehler(`${label}: Sektion GRUPPEN sichtbar`, `nicht gefunden, Liste beginnt mit: ${sektion.anfang}`);
 
-  // 2. Eine Gruppe öffnen — wie ein Mensch: anklicken, nicht per URL springen
-  // `:visible` ist hier nicht Kosmetik: die Sidebar rendert mehrere Varianten
-  // (Schiene, Liste, Sheet) und blendet die unpassenden per `md:`-Klassen aus.
-  // Ohne den Filter klickt der Test auf eine Zeile, die ein Mensch gar nicht
-  // sehen kann — und wartet 30 s auf ein Element, das nie sichtbar wird.
+  // 2. Open a group — like a human: click it, do not jump via URL
+  // `:visible` is not cosmetic here: the sidebar renders several variants
+  // (rail, list, sheet) and hides the unsuitable ones via `md:` classes.
+  // Without the filter the test clicks a row that a human cannot
+  // see at all — and waits 30 s for an element that never becomes visible.
   const zeile = page.locator('[role="option"]:visible').first();
   if (await zeile.count()) {
     await zeile.click();
@@ -109,8 +109,8 @@ async function durchgang(browser, label, deviceOpts) {
     ? fehler(`${label}: nur der Verlauf scrollt`, "die ganze Seite scrollt — Kopf wandert weg")
     : ok(`${label}: nur der Verlauf scrollt`, `Verlauf scrollbar: ${raum.verlaufScrollt}`);
   if (label === "mobil") {
-    // Auf dem Handy laeuft die Seite chromelos; die Kopfzeile MUSS die
-    // Statusleiste selbst abfedern (pt-safe-top).
+    // On the phone the page runs chromeless; the header row MUST absorb
+    // the status bar itself (pt-safe-top).
     raum.kopfPaddingTop && parseFloat(raum.kopfPaddingTop) > 0
       ? ok("mobil: Kopf federt Statusleiste ab", `padding-top ${raum.kopfPaddingTop}`)
       : fehler("mobil: Kopf federt Statusleiste ab", `padding-top ${raum.kopfPaddingTop}`);
@@ -134,7 +134,7 @@ async function durchgang(browser, label, deviceOpts) {
     fehler(`${label}: Runden-Briefe zugeklappt`, "kein einziger Aufklapper im Raum");
   }
 
-  // 4. Lange Beiträge: geklemmt? aufklappbar?
+  // 4. Long posts: clamped? expandable?
   const beitragZu = await page.locator('[data-testid="group-contribution-toggle"]').count();
   if (beitragZu > 0) {
     ok(`${label}: lange Beiträge geklemmt`, `${beitragZu} Aufklapper`);

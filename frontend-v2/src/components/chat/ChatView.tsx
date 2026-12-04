@@ -103,9 +103,9 @@ import { TaskStepsRetryContext } from "./taskSteps/TaskUnits";
 export { CENTER_VIEWS, DETAIL_LEVELS };
 export type { CenterView, DetailLevel };
 
-// buildTimelineItems lebt jetzt in seinem eigenen Modul (Test-Naht: ein Test
-// kann die echte Funktion via Modul-Spy zaehlen, waehrend ChatView rendert —
-// PR #595 Nacharbeit). Re-export, damit Importeure unverändert bleiben.
+// buildTimelineItems now lives in its own module (test seam: a test
+// can count the real function via a module spy while ChatView renders —
+// PR #595 follow-up). Re-export so importers stay unchanged.
 export { buildTimelineItems, ACTIVITY_GROUP_MIN_SIZE } from "./buildTimelineItems";
 export type { TimelineItem } from "./buildTimelineItems";
 
@@ -117,42 +117,42 @@ const SCROLL_LOCK_THRESHOLD_PX = 48;
 const DRAFT_OPEN_CHAT = "draft";
 
 /**
- * Wie lange eine Scroll-Geste nachwirkt (ms).
+ * How long a scroll gesture keeps its effect (ms).
  *
- * Grosszuegig, weil iOS nach dem Loslassen bis zu rund zwei Sekunden
- * weiterscrollt, ohne dass ein weiteres Geraete-Ereignis kommt; jeder Scroll
- * innerhalb des Fensters verlaengert es. Entscheidend ist nicht die Laenge,
- * sondern DASS die Bewaffnung ueberhaupt verfaellt: vorher galt sie unbegrenzt
- * weiter, und ein spaetes Bild-/Schrift-Reflow erbte sie.
+ * Generous, because after release iOS keeps scrolling for up to about two
+ * seconds without any further device event; every scroll
+ * inside the window extends it. What matters is not the length
+ * but THAT the arming expires at all: before, it stayed valid
+ * indefinitely, and a late image/font reflow inherited it.
  */
 const GESTURE_TTL_MS = 2500;
 
 /**
- * Trefferflaeche der beiden runden Handy-Knoepfe in der Kopfzeile.
+ * Hit area of the two round phone buttons in the header row.
  *
- * `min-*-touch` sind die 44px-Utilities aus globals.css (DESIGN.md
- * „Mobile-Disziplin: Touch-Targets >= 44px", WCAG 2.5.5). Der SICHTBARE Kreis
- * bleibt 36px und liegt als Kind mittig darin — die zusaetzlichen 8px sind
- * unsichtbar und trotzdem antippbar.
+ * `min-*-touch` are the 44px utilities from globals.css (DESIGN.md
+ * "Mobile discipline: touch targets >= 44px", WCAG 2.5.5). The VISIBLE circle
+ * stays 36px and sits centred inside as a child — the extra 8px are
+ * invisible yet still tappable.
  *
- * `-m-1` (je 4px) ist der Grund, warum der Kopf davon nicht hoeher wird: das
- * negative Aussenmass zieht den 44px-Knopf auf ein Aussenmass von 36px zurueck,
- * die Trefferflaeche ragt in die Polsterung der Kopfzeile hinein statt sie
- * aufzublaehen. Der Kopf bleibt damit bei
- * safe + 16px + 36px + 6px + 1px Linie = safe + 3.6875rem — genau der Wert von
- * `--mobile-chat-topbar-h`, an dem die Handy-Blaetter (Optionen, Kontext) ihre
- * Oberkante ausrichten. Waechst der Kopf, bleibt unter dem Blatt ein Streifen
- * Gespraech stehen. Horizontal gilt dasselbe: der Kreis sitzt exakt dort, wo
- * er vorher sass, die Flaeche reicht nur bis an den Bildschirmrand.
+ * `-m-1` (4px each) is why the header does not get taller from this: the
+ * negative outer margin pulls the 44px button back to an outer size of 36px,
+ * the hit area reaches into the header row's padding instead of
+ * inflating it. The header thus stays at
+ * safe + 16px + 36px + 6px + 1px line = safe + 3.6875rem — exactly the value of
+ * `--mobile-chat-topbar-h`, to which the phone sheets (options, context) align
+ * their top edge. If the header grows, a strip of conversation stays
+ * visible under the sheet. The same holds horizontally: the circle sits exactly where
+ * it sat before, the area only reaches to the screen edge.
  */
 const TOUCH_TARGET = "min-w-touch min-h-touch -m-1";
 
 /**
- * Breiten der Handy-Kopfzeile in px, alle im Browser nachgemessen
- * (Chromium, 390x844, echte JetBrains Mono) — nicht geschaetzt.
+ * Widths of the phone header row in px, all re-measured in the browser
+ * (Chromium, 390x844, real JetBrains Mono) — not estimated.
  *
- * `control` ist das AUSSENMASS eines runden Knopfes: 44px Trefferflaeche
- * minus `-m-1` auf beiden Seiten (siehe `TOUCH_TARGET`).
+ * `control` is the OUTER size of a round button: 44px hit area
+ * minus `-m-1` on both sides (see `TOUCH_TARGET`).
  */
 export const MOBILE_HEADER_METRICS = {
   headerPaddingLeft: 4, // pl-1
@@ -162,10 +162,10 @@ export const MOBILE_HEADER_METRICS = {
 } as const;
 
 /**
- * Wie viel Platz die Kopfzeile am Handy links und rechts fuer ihre Knoepfe
- * braucht. Seit Variante A „Nur der Name" (Operator 01.12.2026) steht
- * rechts nur noch "…" — kein Zustandspunkt, kein Wort "beendet" mehr (das
- * sagt die Statuszeile ueber dem Eingabefeld). Links der Drawer-Knopf.
+ * How much room the header row on a phone needs on the left and right for its buttons.
+ * Since variant A "name only" (operator 01.12.2026) only "…" is on the
+ * right — no state dot, no "ended" word any more (the
+ * status line above the input says that). On the left the drawer button.
  */
 export function headerSideReservation(opts: { hasBack: boolean }): { left: number; right: number } {
   const M = MOBILE_HEADER_METRICS;
@@ -246,22 +246,22 @@ function TimelineSkeleton() {
 }
 
 /**
- * Welches Ereignis „von aussen" gerade lebt: das juengste mit bekannter
- * Herkunft, und nur solange der Agent arbeitet. Nur dessen Motiv bewegt sich
- * (EventCard/Motif) — ein Verlauf voller kreisender Ringe waere Laerm, ein
- * einzelnes sagt „daran ist er gerade dran". Sobald der Agent still steht,
- * steht auch das Motiv.
+ * Which event "from outside" is currently alive: the most recent one with a known
+ * origin, and only while the agent is working. Only its motif moves
+ * (EventCard/Motif) — a history full of circling rings would be noise, a
+ * single one says "it is working on this right now". As soon as the agent stands still,
+ * the motif stands still too.
  */
 export function liveEventUuid(events: TimelineChatEvent[], status: StateEvent["status"] | null): string | null {
   if (status !== "working") return null;
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i];
     if (ev.kind !== "message") continue; // Werkzeuge/Denken = der Agent arbeitet daran
-    // Die erste Nachricht von hinten entscheidet: ist es eine Ereignis-Karte,
-    // arbeitet der Agent gerade an ihr. Alles andere (Antwort, Operator-Text)
-    // heisst: das Ereignis ist beantwortet — es darf nicht mehr pulsieren.
-    // omp schreibt die Aufgaben-Nachricht erst am Zug-Ende ins Transcript;
-    // ohne diese Regel pulsierte waehrend des Zugs die VORIGE Aufgabe (04.09.).
+    // The first message from the end decides: if it is an event card,
+    // the agent is working on it right now. Anything else (answer, operator text)
+    // means: the event has been answered — it must no longer pulse.
+    // omp writes the task message to the transcript only at the end of the turn;
+    // without this rule the PREVIOUS task pulsed during the turn (04.09.).
     return ev.role === "teammate" && ev.source ? ev.uuid : null;
   }
   return null;
@@ -427,7 +427,7 @@ export function ChatView({
   // ADR-100 §4: "N reachable" in the header opens the directory sheet.
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directory = useCommsDirectory(!!agent && !head);
-  /** Text eines zurueckgeholten Steers, der noch einmal bearbeitet werden soll. */
+  /** Text of a retrieved steer that is to be edited once more. */
   const [composerPrefill, setComposerPrefill] = useState<{ text: string; at: number } | null>(null);
   /** A reply quoted from the transcript (chatQuote.ts) — appended, never sent. */
   const [composerQuote, setComposerQuote] = useState<{ text: string; at: number } | null>(null);
@@ -498,9 +498,9 @@ export function ChatView({
         : null,
     [furtherChat, agent, chatParam, recordStream.recordChats, tCockpit],
   );
-  // Klick daneben oder Escape schliesst das ⋯-Menue. Ohne das bliebe es
-  // offen stehen, waehrend man laengst woanders arbeitet — dasselbe Muster
-  // wie beim Modell-Waehler im Composer.
+  // A click outside or Escape closes the ⋯ menu. Without it, it would
+  // stay open while you are long since working elsewhere — same pattern
+  // as the model picker in the composer.
   useEffect(() => {
     if (!detailOpen) return;
     function onPointerDown(e: PointerEvent) {
@@ -552,15 +552,15 @@ export function ChatView({
   // the same way a known-no-transcript agent (Hermes/Jarvis) does — no
   // separate dead-end empty-state screen, the toggle just can't reach "chat".
   const canChat = furtherChat || !!draft || (hasTranscript && !isNoTranscriptError(stream.error));
-  // Ein ACP-Agent (`headless_chat`) hat keinen zweiten Kopf: die TUI in
-  // tmux-Fenster 0 faehrt nichts, was der Operator hier tippt. Der Umschalter
-  // entfaellt darum — und mit ihm der gespeicherte `centerView`, der sonst
-  // einen Agenten stumm im toten Terminal parken wuerde (ein „terminal" aus
-  // einer frueheren Sitzung ueberlebt in localStorage).
+  // An ACP agent (`headless_chat`) has no second head: the TUI in
+  // tmux window 0 drives nothing of what the operator types here. The switcher
+  // is therefore dropped — and with it the stored `centerView`, which would otherwise
+  // silently park an agent in the dead terminal (a "terminal" from
+  // an earlier session survives in localStorage).
   //
-  // Der Tiefenlink bleibt: `?view=terminal` ist die bewusste Ausnahme, mit der
-  // Betrieb/Health die Konsole weiterhin erreicht (Spec
-  // docs/specs/chat-over-acp.md, Nicht-Ziele).
+  // The deep link stays: `?view=terminal` is the deliberate exception with which
+  // operations/health still reach the console (spec
+  // docs/specs/chat-over-acp.md, non-goals).
   const headlessChat = !!agent?.headless_chat;
   const terminalDeepLink = searchParams?.get("view") === "terminal";
   // A head never has a terminal (ADR-085 Nachtrag 2026-10-04 §4: files only,
@@ -861,8 +861,8 @@ export function ChatView({
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-    // Basis fuer handleScroll gleich mitfuehren: ohne sie kann das erste
-    // Scroll-Ereignis nicht sagen, ob sich Hoehe oder Ansicht geaendert hat.
+    // Carry the base for handleScroll along too: without it the first
+    // scroll event cannot tell whether height or view changed.
     lastMetricsRef.current = { top: el.scrollTop, height: el.scrollHeight };
   }, [
     stream.events,
@@ -920,41 +920,40 @@ export function ChatView({
     // the first run finds no element — and nothing else re-runs this effect.
   }, [stickToBottom, effectiveView]);
 
-  // Das Mitlaufen wird NUR durch eine echte Geste beendet — nie durch ein
-  // Scroll-Ereignis allein (Operator-Befund 20.08.2026: "beginnt ganz am
-  // Anfang des Gespraechs").
+  // Following is ended ONLY by a real gesture — never by a
+  // scroll event alone (operator finding 20.08.2026: "starts at the very
+  // beginning of the conversation").
   //
-  // Warum die Unterscheidung noetig ist: Zuerst rendern nur die letzten
-  // ``INITIAL_RENDER_WINDOW`` Eintraege, einen Frame spaeter mounten ALLE —
-  // und zwar OBERHALB des Sichtfensters. Die Hoehe springt dabei von ein paar
-  // hundert auf mehrere tausend Pixel, ``scrollTop`` bleibt stehen, und der
-  // Browser feuert fuer diesen Umbruch ein ``scroll``-Ereignis. Das sah
-  // vorher exakt aus wie "der Nutzer hat hochgescrollt": der Abstand zum Ende
-  // war riesig, das Mitlaufen wurde abgeschaltet, und der Effekt, der ans Ende
-  // gesprungen waere, fand es bereits aus vor. Ergebnis: die Ansicht stand am
-  // Anfang einer langen Historie. Ein Wettlauf — darum trat er bei kurzen
-  // Verlaeufen nie auf und wurde mit jedem gewachsenen Gespraech schlimmer.
+  // Why the distinction is needed: first only the last ``INITIAL_RENDER_WINDOW``
+  // entries render, one frame later ALL mount — and
+  // ABOVE the viewport. The height jumps from a few
+  // hundred to several thousand pixels, ``scrollTop`` stays put, and the
+  // browser fires a ``scroll`` event for this reflow. That used to look exactly like "the user
+  // scrolled up": the distance to the end was huge, following was switched off,
+  // and the effect that would have jumped to the end found it already off. Result: the view stood at the
+  // start of a long history. A race — so it never occurred with short
+  // histories and got worse with every conversation that grew.
   //
-  // Ein Scroll-Ereignis kann diese Frage grundsaetzlich nicht beantworten:
-  // Layout-Umbrueche und Nutzer-Gesten erzeugen dasselbe Ereignis. Also wird
-  // die Absicht dort gelesen, wo sie eindeutig ist — am Eingabegeraet.
-  // Zwei Loecher im ersten Anlauf (Review 20.08.2026), beide hier behoben:
+  // A scroll event cannot answer this question in principle:
+  // layout reflows and user gestures produce the same event. So
+  // the intent is read where it is unambiguous — at the input device.
+  // Two holes in the first attempt (review 20.08.2026), both fixed here:
   //
-  // 1. `onPointerDown` bewaffnete die Geste bei JEDEM Antippen — Nachricht
-  //    antippen zum Kopieren, "Mehr anzeigen", Fehlgriff. Abgeraeumt wurde nur
-  //    im `atBottom`-Zweig. Einmal bewaffnet, galt der naechste layoutbedingte
-  //    Scroll wieder als Geste. Jetzt zaehlt erst eine BEWEGUNG bei gedruecktem
-  //    Zeiger, und die Bewaffnung VERFAELLT.
-  // 2. Ein Scroll OHNE Geste liess das Mitlaufen an — auch wenn die Ansicht
-  //    dabei wirklich woanders hinsprang (Seitensuche im Browser,
-  //    `scrollIntoView`, wiederhergestellte Scroll-Position). Beim naechsten
-  //    Ereignis wurde der Operator vom Text weggerissen, den er gerade las.
+  // 1. `onPointerDown` armed the gesture on EVERY tap — tapping a message
+  //    to copy it, "show more", a mis-tap. Cleanup happened only
+  //    in the `atBottom` branch. Once armed, the next layout-induced
+  //    scroll counted as a gesture again. Now only a MOVEMENT with the pointer
+  //    held counts, and the arming EXPIRES.
+  // 2. A scroll WITHOUT a gesture left following on — even if the view
+  //    really jumped elsewhere (in-browser page search,
+  //    `scrollIntoView`, restored scroll position). On the next
+  //    event the operator was torn away from the text they were reading.
   //
-  // Der zweite Punkt ist ohne Eingabegeraet entscheidbar, und zwar sicherer als
-  // ueber Gesten: ein Layout-Umbruch aendert die HOEHE (der Inhalt waechst
-  // oberhalb, `scrollTop` bleibt stehen), eine verschobene Ansicht aendert den
-  // SCROLLTOP bei gleicher Hoehe. Nur waehrend laufender Ausgabe aendert sich
-  // beides gleichzeitig — dort entscheidet weiterhin die Geste.
+  // The second point can be decided without an input device, and more safely than
+  // via gestures: a layout reflow changes the HEIGHT (content grows
+  // above, `scrollTop` stays put), a moved view changes the
+  // SCROLLTOP at the same height. Only during running output do both change
+  // at the same time — there the gesture still decides.
   const userDrivingUntilRef = useRef(0);
   const pointerDraggingRef = useRef(false);
   const lastMetricsRef = useRef<{ top: number; height: number } | null>(null);
@@ -963,10 +962,10 @@ export function ChatView({
     userDrivingUntilRef.current = Date.now() + GESTURE_TTL_MS;
   }
 
-  // Nur gedrueckte Bewegung ist eine Scroll-Absicht. Ein Antippen erzeugt
-  // `pointerdown` ohne nennenswerte Bewegung und darf nichts bewaffnen; die
-  // Rollbalken-Geste mit der Maus erzeugt weder `wheel` noch `touchmove` und
-  // muss trotzdem zaehlen.
+  // Only pressed movement is a scroll intent. A tap produces
+  // `pointerdown` without noticeable movement and must not arm anything; the
+  // scrollbar gesture with the mouse produces neither `wheel` nor `touchmove` and
+  // must count anyway.
   function handlePointerDown() {
     pointerDraggingRef.current = true;
   }
@@ -988,8 +987,8 @@ export function ChatView({
     const distanceFromBottom = height - top - el.clientHeight;
     const atBottom = distanceFromBottom < SCROLL_LOCK_THRESHOLD_PX;
 
-    // Zurueck ans Ende gilt immer — egal wodurch. Wer unten steht, will
-    // mitlaufen, und die Geste ist damit beendet.
+    // Back at the end always counts — no matter how. Whoever is at the bottom wants to
+    // follow, and the gesture is thereby ended.
     if (atBottom) {
       userDrivingUntilRef.current = 0;
       setStick(true);
@@ -998,15 +997,15 @@ export function ChatView({
 
     const gesture = Date.now() < userDrivingUntilRef.current;
     if (gesture) {
-      // Nachlauf: iOS scrollt nach dem Loslassen bis zu ~2s weiter, ohne dass
-      // ein weiteres Geraete-Ereignis kommt. Jeder Scroll waehrend einer noch
-      // gueltigen Geste haelt sie am Leben.
+      // Trailing effect: iOS keeps scrolling for up to ~2s after release without
+      // any further device event. Every scroll during a still
+      // valid gesture keeps it alive.
       markUserDriving();
       setStick(false);
       return;
     }
 
-    // Ohne Geste: nur eine verschobene ANSICHT zaehlt, kein Hoehensprung.
+    // Without a gesture: only a moved VIEW counts, not a height jump.
     const heightChanged = previous != null && previous.height !== height;
     const viewMoved = previous != null && previous.top !== top;
     if (viewMoved && !heightChanged) setStick(false);
@@ -1028,13 +1027,13 @@ export function ChatView({
         quote={composerQuote}
         placeholder={liveTask ? t("messagePlaceholderTaskRunning") : undefined}
         sessionLive={aliveness !== "ended"}
-        /* Nur die Docker-tmux-Bruecke liefert echten Pane-Text; Host-Agenten
-         * (Boss/Hermes/Jarvis) haben diesen Kanal nicht — dort ist "arbeitet"
-         * nie widerlegbar, also bleibt Stop erreichbar.
-         * Ausnahme ACP (`headless_chat`): dort meldet das Protokoll
-         * selbst, ob ein Zug laeuft — "Bereit" ist dann belegt, und
-         * ein Stopp-Quadrat neben "Bereit" war falsch (Operator-
-         * Bilder 18.11.2026, auch auf main). */
+        /* Only the Docker tmux bridge delivers real pane text; host agents
+         * (non-Docker agents) do not have this channel — there "working" is
+         * never refutable, so Stop stays reachable.
+         * Exception ACP (`headless_chat`): there the protocol itself
+         * reports whether a turn is running — "Ready" is then proven, and
+         * a stop square next to "Ready" was wrong (operator
+         * images 18.11.2026, also on main). */
         paneObservable={agent.agent_runtime === "cli-bridge" || headlessChat}
         capabilities={stream.capabilities}
         boundModel={pairModel}
@@ -1196,16 +1195,16 @@ export function ChatView({
     api.chat.sendKeys(agent.id, [key]).catch(() => notify.error(t("answerFailed")));
   }
 
-  /* Einmal je Verlauf, nicht je Karte: die Zuordnung laeuft ueber ALLE
-     Ereignisse (nicht nur die sichtbaren), damit ein in "Kompakt"
-     ausgeblendetes Werkzeug keinen Lauf freigibt, der einem spaeteren
-     Aufruf faelschlich zufiele. */
+  /* Once per history, not per card: the assignment runs over ALL
+     events (not only the visible ones), so that a tool hidden in "Compact"
+     does not release a run that would wrongly fall to a later
+     call. */
   const runMatches = useMemo(
     () => matchRuns(stream.events, stream.subagentRuns),
     [stream.events, stream.subagentRuns],
   );
-  /* Meldungen, die zu einem Werkzeugaufruf gehoeren, werden in dessen Karte
-     gezeigt — nicht zusaetzlich als eigene Zeile daneben. */
+  /* Messages that belong to a tool call are shown in its card
+     — not additionally as their own row beside it. */
   /* Every observed end of a helper (reports, idle team members) — the
      helpers line reads its "3 working" from these, over ALL events so a
      detail level that hides reports never freezes a helper at "working". */
@@ -1217,14 +1216,14 @@ export function ChatView({
     [stream.state, stream.events, stream.todos],
   );
 
-  // "Nach unten"-Knopf (S7): neu ist, was eine NEUERE Zeit traegt als das
-  // Neueste beim Loslassen — Chat-Eintraege, Aufgaben-Schritte und Echos.
-  // Keine Laengen-Differenz: eine spaet eintreffende Seite alter Schritte
-  // oder ein geteiltes Kapitel aendert die Laenge, ohne dass etwas neu ist.
+  // "Scroll down" button (S7): new is whatever carries a NEWER time than
+  // the newest at release — chat entries, task steps and echoes.
+  // No length difference: a late-arriving page of old steps
+  // or a split chapter changes the length without anything being new.
   const newestAtUnstickRef = useRef<{ server: number | null; echo: number } | null>(null);
   useEffect(() => {
     newestAtUnstickRef.current = stickToBottom ? null : { server: merged.newestTs, echo: Date.now() };
-    // Nur beim Umschalten einfrieren, nicht bei jedem neuen Eintrag.
+    // Freeze only on toggling, not on every new entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stickToBottom]);
   const unstick = newestAtUnstickRef.current;
@@ -1268,10 +1267,10 @@ export function ChatView({
     return () => observer.disconnect();
   }, [liveTaskId, merged, gateReady, effectiveView]);
 
-  // Was der Agent GERADE tut, aus dem Transkript statt vom Bildschirm
-  // (Befund 10.09.2026): der Tailer sendet ein Werkzeug-Ereignis sofort beim
-  // Aufruf (result null) und noch einmal, sobald das Ergebnis da ist. Ist das
-  // letzte Ereignis ein Werkzeug ohne Ergebnis, laeuft es jetzt.
+  // What the agent is doing RIGHT NOW, from the transcript instead of the screen
+  // (finding 10.09.2026): the tailer sends a tool event immediately on
+  // call (result null) and once more as soon as the result is there. If the
+  // last event is a tool without a result, it is running now.
   const activity = useMemo(() => {
     const last = stream.events[stream.events.length - 1];
     if (last && last.kind === "tool" && last.result == null && !last.sidechain) {
@@ -1465,9 +1464,9 @@ export function ChatView({
     }
     return null;
   }, [stream.events]);
-  // Die Beschriftung der aktuellen Stufe kommt aus dem Katalog, nicht aus der
-  // Liste selbst (chatOptions.ts fuehrt nur Schluessel) — sonst stuende hier
-  // wieder ein deutsches Wort in der englischen Oberflaeche.
+  // The label of the current level comes from the catalogue, not from the
+  // list itself (chatOptions.ts only carries keys) — otherwise a German word
+  // would again stand here in the English interface.
   const currentDetailLabel = t(
     DETAIL_LEVELS.find((d) => d.key === detailLevel)?.labelKey ?? "detailNormal"
   );
@@ -1644,20 +1643,20 @@ export function ChatView({
       ) : agent ? (
       <div
         data-testid="chat-header"
-        // pt-safe-top: auf dem Handy liegt ueber dieser Zeile nichts mehr
-        // (AppShell blendet die App-Leiste auf dem Chat-Schirm aus), also muss
-        // sie den Notch selbst freihalten — sonst sitzt der Agentenname unter
-        // der Uhrzeit des Telefons.
+        // pt-safe-top: on the phone nothing lies above this row any more
+        // (AppShell hides the app bar on the chat screen), so it must
+        // keep the notch free itself — otherwise the agent name sits under
+        // the phone's clock.
         //
-        // Deckende Flaeche (Operator-Befund 19.09.2026): der Kopf hatte gar
-        // keine eigene — sichtbar war bisher nur der Grund der Ahnen
-        // (`chat-column`), und der Notch-Streifen, den `pt-safe-top`
-        // freihaelt, wurde vom Plattform-Backdrop durch den transparenten
-        // Kopf hindurchgemalt. Beim Ueberziehen (iOS-Rubber-Band) liest sich
-        // Inhalt darin durch. `padding-top` liegt INNERHALB der
-        // Hintergrundbox: dieselbe Utility-Klasse deckt den Streifen mit ab.
-        // Token, nicht Farbwert — beide Themes. Kein Inline-Stil: der
-        // schluege jede Klasse und damit spaetere md-Varianten.
+        // Opaque surface (operator finding 19.09.2026): the header had none
+        // of its own — until now only the ground of the ancestors was visible
+        // (`chat-column`), and the notch strip that `pt-safe-top`
+        // keeps free was painted through the transparent header by the
+        // platform backdrop. On overscroll (iOS rubber band) content
+        // shows through there. `padding-top` lies INSIDE the
+        // background box: the same utility class covers the strip too.
+        // Token, not colour value — both themes. No inline style: it
+        // would beat every class and thus later md variants.
         className="relative flex items-center gap-2 pl-1 pr-2 md:pl-6 md:pr-4 py-1.5 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
       >
         {/* Variant A "only the name" (operator choice 01.12.2026): no bar, no
@@ -1697,14 +1696,14 @@ export function ChatView({
         {/* A draft has no view, panel or detail level to set yet. */}
         {!draft && (
         <div className="hidden md:flex items-center gap-1 shrink-0">
-          {/* Änderungen + Browser (ADR-099). Nur wo die Seite eine
-              Panel-Spalte hat. */}
+          {/* Changes + browser (ADR-099). Only where the page has a
+              panel column. */}
           {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} chatKind={head ? "head" : "agent"} />}
 
-          {/* ⋯ am Desktop: Ansicht (Chat/Terminal), Detailgrad (ADR-099 E1)
-              und "N erreichbar" (ADR-100 §4). Ein kleiner Punkt am ⋯ sagt,
-              dass NICHT Normal eingestellt ist — sonst wuerde eine kompakte
-              Ansicht still Zeilen verschlucken. */}
+          {/* ⋯ on desktop: view (chat/terminal), level of detail (ADR-099 E1)
+              and "N reachable" (ADR-100 §4). A small dot on the ⋯ says
+              that NOT Normal is set — otherwise a compact
+              view would silently swallow rows. */}
           {(effectiveView === "chat" || !headlessChat) && (
             <div className="relative" ref={detailBoxRef}>
               <button
@@ -1800,9 +1799,9 @@ export function ChatView({
                             setDetailOpen(false);
                           }}
                           className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-                          // Nicht gewaehlte Eintraege ohne Inline-Flaeche: ein
-                          // Inline-Stil schluege auch `hover:` (siehe
-                          // globals.css, Kaskaden-Hinweis).
+                          // Unselected entries without an inline surface: an
+                          // inline style would beat `hover:` too (see
+                          // globals.css, cascade note).
                           style={{
                             color: C.textPrimary,
                             ...(detailLevel === key ? { backgroundColor: C.bgHover } : null),
@@ -1848,19 +1847,19 @@ export function ChatView({
       )}
 
       {effectiveView === "terminal" ? (
-        // Home-Balken freihalten. Die Tab-Leiste trug den Zuschlag
-        // (`env(safe-area-inset-bottom)`); sie ist weg (04.12.2026), und der
-        // Ersatz sitzt im Composer — den es hier gar nicht gibt.
-        // Ohne diesen Rahmen liegt die unterste Terminal-Zeile unter dem
-        // Balken. Betrifft auch jeden Agenten ohne Transkript, der ueber
-        // `canChat` fest im Terminal steht (Hermes, Jarvis).
+        // Keep the home indicator free. The tab bar carried the allowance
+        // (`env(safe-area-inset-bottom)`); it is gone (04.12.2026), and the
+        // replacement sits in the composer — which does not exist here.
+        // Without this frame the bottom terminal row lies under the
+        // indicator. Also affects every agent without a transcript that is fixed in the terminal
+        // via `canChat`.
         //
-        // Der Zuschlag sitzt hier und nicht am Chat-Container: der Composer
-        // soll den Streifen bewusst MITBENUTZEN (die Pille laeuft in ihn
-        // hinein), das Terminal darf es nicht.
+        // The allowance sits here and not on the chat container: the composer
+        // is deliberately meant to SHARE the strip (the pill runs into
+        // it), the terminal must not.
         //
-        // Gleiche Flaechenfarbe wie das Panel, sonst stuende unter dem
-        // Terminal ein andersfarbiger Streifen.
+        // Same surface colour as the panel, otherwise a differently coloured strip
+        // would sit under the terminal.
         <div
           data-testid="terminal-safe-area"
           className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)] md:bg-transparent`}
@@ -1879,9 +1878,9 @@ export function ChatView({
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            // Die Geste, nicht ihre Folge: Rad, Finger und die Navigations-
-            // tasten sagen eindeutig, dass der Mensch scrollt. Ein
-            // ``scroll``-Ereignis allein sagt das nicht (siehe handleScroll).
+            // The gesture, not its consequence: wheel, finger and the navigation
+            // keys say unambiguously that the human is scrolling. A
+            // ``scroll`` event alone does not say that (see handleScroll).
             onWheel={markUserDriving}
             onTouchMove={markUserDriving}
             onKeyDown={markUserDriving}
@@ -2012,19 +2011,19 @@ export function ChatView({
               />
             ))}
 
-            {/* Die laufende Antwort kommt zuletzt: sie ist die Antwort, die
-                gerade entsteht — nach allem Bestaetigten und nach dem eigenen
-                Echo, auf das sie antwortet. NUR aus ACP-Text-Deltas: der
-                tmux-Bildschirmabgriff ("pane") zeigte Bruchstuecke, Werkzeug-
-                Rahmen und den Dispatch-Prompt und ist seit 10.09.2026 nicht
-                mehr Teil des Chats — die Statuszeile sagt, was laeuft. */}
-            {/* Ein laufender GEDANKE ist keine Antwort (20.10.2026: minutenlanges
-                Denken sah aus wie „nichts passiert"): eigene, eingeklappte
-                Zeile mit Uhr und Token-Schaetzung statt der Antwort-Vorschau. */}
-            {/* Die Antwort steht im Look der fertigen Nachricht da (01.12.2026):
-                der Reducer setzt `preview: null` im selben Schritt, in dem die
-                Antwort-Zeile ankommt — beide tauschen in EINEM Render, am
-                selben Platz, in derselben Box (StreamingAnswer). */}
+            {/* The running answer comes last: it is the answer that is
+                being created right now — after everything confirmed and after the own
+                echo it answers. ONLY from ACP text deltas: the
+                tmux screen tap ("pane") showed fragments, tool
+                frames and the dispatch prompt and has not been
+                part of the chat since 10.09.2026 — the status line says what is running. */}
+            {/* A running THOUGHT is not an answer (20.10.2026: minutes of
+                thinking looked like "nothing happening"): own, collapsed
+                row with clock and token estimate instead of the answer preview. */}
+            {/* The answer appears in the look of the finished message (01.12.2026):
+                the reducer sets `preview: null` in the same step in which the
+                answer row arrives — both swap in ONE render, in the
+                same place, in the same box (StreamingAnswer). */}
             {stream.preview && stream.preview.source === "acp" && (
               stream.preview.block === "thinking"
                 ? <LiveThinkingRow preview={stream.preview} />

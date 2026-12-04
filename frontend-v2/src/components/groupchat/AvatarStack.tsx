@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * AvatarStack — überlappende Mitglieder-Avatare einer Gruppe (Discord-Muster).
+ * AvatarStack — overlapping member avatars of a group (Discord pattern).
  *
- * Streng achromatisch: kein Mitglied bekommt eine eigene Farbe, die Runde wird
- * allein über Icon + Name unterscheidbar. Nicht offensichtlich: <EntityIcon>
- * setzt `aria-hidden`, der Stapel wäre für Screenreader also komplett stumm —
- * deshalb trägt der Container role="img" und listet ALLE Namen im Label, auch
- * die, die hinter dem „+N"-Kreis stecken.
+ * Strictly achromatic: no member gets a colour of its own, the group can only be
+ * told apart via icon + name. Not obvious: <EntityIcon>
+ * sets `aria-hidden`, so the stack would be completely mute for screen readers —
+ * that is why the container carries role="img" and lists ALL names in the label, even
+ * those hidden behind the "+N" circle.
  */
 
 import { useTranslations } from "next-intl";
@@ -16,17 +16,17 @@ import { EntityIcon } from "@/components/shared/EntityIcon";
 
 interface AvatarStackProps {
   members: { id: string; emoji: string | null; name: string }[];
-  /** Wie viele Kreise voll ausgezeichnet werden; der Rest wandert in „+N". */
+  /** How many circles are fully labelled; the rest moves into "+N". */
   max?: number;
-  /** Kantenlänge eines Kreises in px. */
+  /** Edge length of a circle in px. */
   size?: number;
 }
 
 export function AvatarStack({ members, max = 3, size = 20 }: AvatarStackProps) {
   const t = useTranslations("sessions.groups");
 
-  // Kein Mitglied = kein Platzhalter: eine leere Gruppe soll die Zeile nicht
-  // um einen sinnlosen Kreis breiter machen.
+  // No member = no placeholder: an empty group should not make the row
+  // wider by a pointless circle.
   if (members.length === 0) return null;
 
   const visible = members.slice(0, max);
@@ -63,7 +63,7 @@ export function AvatarStack({ members, max = 3, size = 20 }: AvatarStackProps) {
           style={{
             ...circle,
             color: C.textMuted,
-            // Skaliert mit der Kreisgröße, aber nie unter die Lesbarkeitsgrenze.
+            // Scales with the circle size, but never below the legibility limit.
             fontSize: Math.max(9, Math.round(size * 0.45)),
           }}
         >

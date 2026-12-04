@@ -1,27 +1,27 @@
 "use client";
 
 /**
- * BoxWizard — eine GPU-Box per Klick anbinden (PR 4).
+ * BoxWizard - attach a GPU box with one click (PR 4).
  *
- * Fünf Schritte, die genau der Reihenfolge folgen, in der eine neue Box
- * tatsächlich nutzbar wird:
+ * Five steps that follow exactly the order in which a new box
+ * actually becomes usable:
  *
- *   1 Verbindung   SSH-Daten eingeben, testen → Inventar der Box sehen
- *   2 Basis        Ampeln (Docker / NVIDIA-Runtime / GPU / Platz), fehlende
- *                  Basis per Bootstrap nachziehen, Live-Log
- *   3 Engine+Modell Registry-Einträge, gefiltert auf die Architektur der Box
- *                  und geprüft gegen ihren ECHTEN Speicher
- *   4 Zusammenfassung inkl. des Kommandos, das gleich auf der Box laufen wird
- *   5 Ergebnis     Health-Status der frisch angelegten Runtime
+ *   1 Connection   enter SSH data, test -> see the box inventory
+ *   2 Base         traffic lights (Docker / NVIDIA runtime / GPU / space), pull in
+ *                  missing base via bootstrap, live log
+ *   3 Engine+model registry entries, filtered to the box's architecture
+ *                  and checked against its REAL memory
+ *   4 Summary incl. the command that is about to run on the box
+ *   5 Result       health status of the freshly created runtime
  *
- * Der Wizard ersetzt nichts — er orchestriert Bestehendes: POST /hosts legt
- * die Host-Zeile an, POST /runtimes die Runtime, /runtimes/{id}/start startet
- * sie. Es gibt keinen zweiten Lifecycle-Pfad; wäre einer hier, würde er beim
- * ersten Backend-Umbau auseinanderlaufen.
+ * The wizard replaces nothing - it orchestrates what exists: POST /hosts creates
+ * the host row, POST /runtimes the runtime, /runtimes/{id}/start starts
+ * it. There is no second lifecycle path; if there were one here, it would diverge
+ * at the first backend refactor.
  *
- * Die Host-Zeile entsteht bewusst erst beim Übergang 1→2, also NACH einem
- * erfolgreichen Probe. Sonst hinterlässt jeder Tippfehler eine tote Host-Zeile,
- * die jemand später wieder aufräumen muss.
+ * The host row deliberately arises only at the 1->2 transition, i.e. AFTER a
+ * successful probe. Otherwise every typo leaves behind a dead host row
+ * that someone has to clean up later.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -75,9 +75,9 @@ export const BOX_WIZARD_STEPS = [
 ] as const;
 
 /**
- * Engines, für die dieser Wizard eine Runtime bauen kann. Alles andere
- * (z.B. Host-Prozesse) hat einen eigenen Weg über den Rezept-Start je Box
- * bzw. den Install-Dialog im LocalModelBrowser.
+ * Engines for which this wizard can build a runtime. Everything else
+ * (e.g. host processes) has its own path via the recipe start per box
+ * or the install dialog in the LocalModelBrowser.
  */
 const WIZARD_ENGINES = ["llamacpp_docker", "vllm_docker"] as const;
 
@@ -91,10 +91,10 @@ export interface BoxWizardState {
   step: number;
   slug: string;
   displayName: string;
-  /** Geräterolle (P2) — Vorschlag aus dem Bestand, im Schritt 1 änderbar.
-   *  null nur, solange die Vorbelegung noch nicht gesetzt wurde. */
+  /** Device role (P2) - suggestion from the inventory, changeable in step 1.
+   *  null only while the prefill has not been set yet. */
   role: HostRole | null;
-  /** true, solange der Wert der Vorschlag ist (niemand hat geklickt). */
+  /** true while the value is the suggestion (nobody has clicked). */
   roleSuggested: boolean;
   sshHost: string;
   sshUser: string;
@@ -124,9 +124,9 @@ export function initialBoxWizardState(): BoxWizardState {
   };
 }
 
-// ── Reine Logik (separat testbar) ────────────────────────────────────────────
+// ── Pure logic (testable separately) ─────────────────────────────────────────
 
-/** `uname -m` → das arch-Vokabular der Registry (arm64 | x86_64). */
+/** `uname -m` -> the registry's arch vocabulary (arm64 | x86_64). */
 export function archFilter(probeArch: string | null): string | undefined {
   if (!probeArch) return undefined;
   const a = probeArch.toLowerCase();
@@ -136,12 +136,12 @@ export function archFilter(probeArch: string | null): string | undefined {
 }
 
 /**
- * Nutzbarer Speicher der Box in GB — das, wogegen ein Rezept geprüft wird.
+ * Usable memory of the box in GB - what a recipe is checked against.
  *
- * Summe des GPU-VRAM, wenn nvidia-smi Grössen liefert. Auf Unified-Memory-
- * Boxen (GB10/DGX Spark) meldet nvidia-smi bereits den geteilten Speicher;
- * meldet es gar nichts Brauchbares, ist der RAM die ehrlichere Schätzung als
- * eine Konstante. Genau das ersetzt die 121-GB-Annahme aus PR 2.
+ * Sum of the GPU VRAM if nvidia-smi reports sizes. On unified-memory
+ * boxes (GB10/DGX Spark) nvidia-smi already reports the shared memory;
+ * if it reports nothing usable, RAM is the more honest estimate than
+ * a constant. This replaces exactly the 121 GB assumption from PR 2.
  */
 export function usableMemoryGb(probe: HostProbeResult | null): number | null {
   if (!probe) return null;
@@ -152,18 +152,18 @@ export function usableMemoryGb(probe: HostProbeResult | null): number | null {
   return probe.ram_gb;
 }
 
-/** `false` nur, wenn wir Bedarf UND Kapazität kennen und es nicht passt. */
+/** `false` only if we know both demand AND capacity and it does not fit. */
 export function recipeFits(recipe: LocalRecipe, capacityGb: number | null): boolean {
   if (recipe.min_vram_gb == null || capacityGb == null) return true;
   return recipe.min_vram_gb <= capacityGb;
 }
 
-/** Braucht die Box überhaupt einen Bootstrap? */
+/** Does the box need a bootstrap at all? */
 export function needsBootstrap(probe: HostProbeResult | null): boolean {
   if (!probe || !probe.reachable) return false;
   if (!probe.docker.installed) return true;
-  // GPU vorhanden, aber Docker kennt die NVIDIA-Runtime nicht → `--gpus all`
-  // scheitert später, und zwar erst beim ersten Start des Modells.
+  // GPU present, but Docker does not know the NVIDIA runtime -> `--gpus all`
+  // fails later, and only at the first start of the model.
   if (probe.gpus.length > 0 && !probe.docker.nvidia_runtime) return true;
   return false;
 }
@@ -178,8 +178,8 @@ export function canProceed(state: BoxWizardState): boolean {
         state.sshHost.trim().length > 0
       );
     case 1:
-      // Ohne Docker gibt es keine Engine — hier ist Weiterklicken sinnlos,
-      // nicht bloss unschön.
+      // Without Docker there is no engine - clicking on is pointless here,
+      // not merely unattractive.
       return !!state.probe?.docker.installed;
     case 2:
       return !!state.recipe && state.runtimeSlug.trim().length > 0 && state.port > 0;
@@ -190,7 +190,7 @@ export function canProceed(state: BoxWizardState): boolean {
   }
 }
 
-/** "DGX Spark" → "dgx-spark" — Slug-Vorschlag beim Tippen des Namens. */
+/** "DGX Spark" → "dgx-spark" - slug suggestion while typing the name. */
 export function slugify(value: string): string {
   return value
     .toLowerCase()
@@ -306,8 +306,8 @@ function ConnectionStep({
       });
       update({ probe: result });
     } catch (err) {
-      // Eine unerreichbare Box ist ein 200 mit reachable:false — hier landet
-      // nur ein echter Request-Fehler (422, Netz, Auth).
+      // An unreachable box is a 200 with reachable:false - only a real
+      // request error (422, network, auth) lands here.
       setError(extractApiError(err));
       update({ probe: null });
     } finally {
@@ -329,7 +329,7 @@ function ConnectionStep({
         onChange={(v) =>
           update({
             displayName: v,
-            // Slug folgt dem Namen, solange niemand ihn von Hand angefasst hat.
+            // The slug follows the name as long as nobody has touched it by hand.
             slug: state.slug === slugify(state.displayName) ? slugify(v) : state.slug,
           })
         }
@@ -464,8 +464,8 @@ function BaseStep({
 
   const polling = status === "running";
 
-  // Poll-Schleife: dieselbe Idee wie die CLI-Tool-Updates, nur cursorbasiert —
-  // wir holen ausschliesslich neue Zeilen, statt den ganzen Log neu zu laden.
+  // Poll loop: same idea as the CLI tool updates, but cursor-based -
+  // we fetch only new lines instead of reloading the whole log.
   useEffect(() => {
     if (!polling || !state.hostId) return;
     let cancelled = false;
@@ -478,8 +478,8 @@ function BaseStep({
         setStatus(res.status);
         setStatusMessage(res.message);
         if (res.status !== "running") {
-          // Nach dem Lauf frisch messen statt das alte Inventar weiterzureichen
-          // — die Ampeln sollen zeigen, was JETZT auf der Box ist.
+          // Measure fresh after the run instead of passing on the old inventory
+          // - the traffic lights should show what is on the box NOW.
           const fresh = await api.hosts.probe({ host_id: state.hostId! });
           if (!cancelled) update({ probe: fresh });
         }
@@ -664,7 +664,7 @@ function ModelStep({
     queryFn: () => api.localRegistry.list({ enabled: true, ...(arch ? { arch } : {}) }),
   });
 
-  // Nur Wizard-Engines: alles andere hat seinen eigenen Startweg (siehe
+  // Wizard engines only: everything else has its own start path (see
   // WIZARD_ENGINES).
   const recipes = (data?.recipes ?? []).filter((r) =>
     (WIZARD_ENGINES as readonly string[]).includes(r.engine),
@@ -793,9 +793,9 @@ function ReviewStep({
 
   const recipe = state.recipe!;
 
-  // Das Kommando kommt vom Backend, nicht aus dem Frontend: es gibt genau
-  // einen Renderer (services/launch_template), und der Operator sieht hier
-  // exakt den String, der gleich auf seiner Box landet.
+  // The command comes from the backend, not from the frontend: there is exactly
+  // one renderer (services/launch_template), and the operator sees here
+  // exactly the string that will shortly land on their box.
   const { data: preview, error: previewError } = useQuery({
     queryKey: ["launch-command", recipe.slug, state.runtimeSlug, state.port],
     queryFn: () =>
@@ -819,15 +819,15 @@ function ReviewStep({
         display_name: recipe.display_name,
         runtime_type: recipe.engine,
         endpoint: `http://${state.sshHost}:${state.port}/v1`,
-        // null lässt runtime_manager den Engine-Default wählen
-        // (/health für llama.cpp, /v1/models sonst).
+        // null lets runtime_manager choose the engine default
+        // (/health for llama.cpp, /v1/models otherwise).
         healthcheck_path: null,
         model_identifier: recipe.model_identifier,
         container_name: `mc-${state.runtimeSlug}`,
         launch_command: preview.launch_command,
         host_id: state.hostId,
       });
-      // Bestehender Start-Endpoint — kein zweiter Startweg.
+      // Existing start endpoint - no second start path.
       await api.runtimes.start(runtime.id);
       queryClient.invalidateQueries({ queryKey: ["runtimes"] });
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
@@ -914,8 +914,8 @@ function ResultStep({ runtimeId, onClose }: { runtimeId: string; onClose: () => 
   const { data } = useQuery({
     queryKey: ["runtime-health", runtimeId],
     queryFn: () => api.runtimes.health(runtimeId),
-    // Ein frisch gestarteter Motor lädt Gewichte — "warming" ist der
-    // Normalzustand der ersten Minuten, nicht ein Fehler.
+    // A freshly started engine loads weights - "warming" is the
+    // normal state of the first minutes, not an error.
     refetchInterval: 5_000,
   });
 
@@ -957,9 +957,9 @@ export function BoxWizard({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<BoxWizardState>(initialBoxWizardState);
   const [runtimeId, setRuntimeId] = useState<string | null>(null);
 
-  // Rollen-Vorschlag (P2): erste Box im Bestand → Head, sonst Worker. Kommt
-  // die Liste nicht (Netz, Rechte), bleibt die Rolle null — der Operator kann
-  // sie trotzdem wählen; nur vorgeschlagen wird nichts.
+  // Role suggestion (P2): first box in the inventory -> head, otherwise worker. If
+  // the list does not arrive (network, permissions), the role stays null - the operator can
+  // still choose it; nothing is merely suggested.
   const { data: existingHosts } = useQuery<Host[]>({ queryKey: ["hosts"], queryFn: api.hosts.list });
   useEffect(() => {
     if (existingHosts === undefined) return;
@@ -968,17 +968,17 @@ export function BoxWizard({ onClose }: { onClose: () => void }) {
   const [navError, setNavError] = useState<string | null>(null);
   const [navBusy, setNavBusy] = useState(false);
 
-  // Stabile Identität: BaseStep hängt seine Poll-Schleife an `update` — mit
-  // einer neuen Funktion je Render würde das Intervall bei jedem Re-Render
-  // abgeräumt und neu gesetzt und könnte nie feuern.
+  // Stable identity: BaseStep hangs its poll loop on `update` - with
+  // a new function per render the interval would be cleared and reset
+  // on every re-render and could never fire.
   const update = useCallback(
     (patch: Partial<BoxWizardState>) => setState((s) => ({ ...s, ...patch })),
     [],
   );
 
   /**
-   * Der Übergang 1→2 legt die Host-Zeile an — erst hier, nach erfolgreichem
-   * Probe. Ein zweiter Klick legt nichts doppelt an (hostId ist gesetzt).
+   * The 1->2 transition creates the host row - only here, after a successful
+   * probe. A second click creates nothing twice (hostId is set).
    */
   async function goNext() {
     setNavError(null);
@@ -989,8 +989,8 @@ export function BoxWizard({ onClose }: { onClose: () => void }) {
           slug: state.slug.trim(),
           display_name: state.displayName.trim(),
           kind: "ssh",
-          // null, solange der Bestand unbekannt ist (Liste nicht geladen) —
-          // kein stiller „head". Vorschlag greift nur mit echtem Bestand.
+          // null while the inventory is unknown (list not loaded) -
+          // no silent "head". The suggestion only applies with a real inventory.
           role: state.role,
           ssh_host: state.sshHost.trim(),
           ssh_user: state.sshUser.trim() || null,

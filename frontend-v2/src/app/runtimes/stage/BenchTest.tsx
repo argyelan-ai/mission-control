@@ -9,8 +9,8 @@
  *   - `reason` model_fresh → "Testen ab 22:27" (the test waits for the 15-min
  *     rule), box_busy → "Testen (wartet)"; both still start a test
  *   - `testable:false` → a disabled button + the blocker in words
- *   - `running_test_id` → "Test läuft", opens that test
- *   - `last_test` → "Letzter Test: 22.10. · Pagoda Garden", opens that result
+ *   - `running_test_id` → "Test running", opens that test
+ *   - `last_test` → "Last test: 22.10. · Pagoda Garden", opens that result
  * A box without a model cannot be tested: it says so (mockup 01 "offline").
  */
 

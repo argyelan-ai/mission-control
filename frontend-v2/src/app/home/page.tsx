@@ -134,7 +134,7 @@ function HomePage() {
             />
           </div>
         </div>
-        {/* Messmarke: 1px-Linie mit Akzent-Segment — Desktop; Mobile nur feine Linie */}
+        {/* Measurement mark: 1px line with accent segment — desktop; mobile only a fine line */}
         <div className="relative mt-3 sm:mt-4 h-px" style={{ backgroundColor: C.border }}>
           <div
             className="absolute left-0 -top-px h-[2px] w-16 hidden sm:block"

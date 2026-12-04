@@ -11,7 +11,7 @@
  * backend and then dropped on the floor.
  *
  * Collapsed by default like ToolRow: a command's output is reference material,
- * not conversation. `Ausführlich` opens it, the same as every other detail in
+ * not conversation. `Verbose` opens it, the same as every other detail in
  * this timeline.
  */
 import { useEffect, useState } from "react";

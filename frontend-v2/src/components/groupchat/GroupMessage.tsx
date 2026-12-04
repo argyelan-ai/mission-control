@@ -1,28 +1,28 @@
 "use client";
 
 /**
- * GroupMessage — eine Nachricht im Gruppen-Thread (ADR-075).
+ * GroupMessage - one message in the group thread (ADR-075).
  *
- * Drei Register statt Sprecherfarben: Marks Beitrag ist eine rechtsbündige
- * Blase, ein Agentenbeitrag steht flach links mit Avatar + Name, System-Zeilen
- * (Runden-Briefe, Gate-Notizen) laufen zentriert und leise in der Mitte.
- * Die Unterscheidung trägt bewusst über Form und Position — die Palette bleibt
- * achromatisch, weil Farbe im Leitstand Zustand bedeutet und nicht Identität;
- * bei zehn Sprechern wäre eine Farbskala ohnehin nur noch Dekoration.
+ * Three registers instead of speaker colours: the operator's contribution is a
+ * right-aligned bubble, an agent contribution sits flat on the left with avatar + name, system lines
+ * (round briefs, gate notes) run centred and quiet in the middle.
+ * The distinction deliberately rests on shape and position - the palette stays
+ * achromatic, because colour in the control room means state and not identity;
+ * with ten speakers a colour scale would be mere decoration anyway.
  *
- * Erwähnungen (`message.mentions`) werden NICHT zusätzlich gerendert: sie
- * stehen bereits im Text, und der angezeigte Text wird nie umgeschrieben.
+ * Mentions (`message.mentions`) are NOT rendered additionally: they
+ * are already in the text, and the displayed text is never rewritten.
  *
- * Agenten-Beiträge stehen OFFEN (Marks Wunsch 08.09.2026: den Raum wie einen
- * Chat lesen, sauber gesetztes Markdown, nichts aufklappen müssen). Die
- * Textwand-Sorge vom 02.09. (damals: alles zugeklappt, nur das Lead-Urteil
- * offen) löst jetzt der Schreib-Vertrag im Runden-Brief: kurz im Raum,
- * Details als Datei-Anhang. Der Chevron bleibt als Griff zum Zuklappen —
- * zugeklappt zeigt die Kopfzeile Avatar, Name, Uhrzeit und die erste Zeile.
- * `foldAll` ist der Sammelbefehl aus dem Raum-Kopf („alle zuklappen/öffnen"):
- * jede neue Epoche setzt den Zustand, danach darf man wieder einzeln klicken.
- * System-Briefe behalten ihren eigenen Aufklapper (Maschinen-Auftrag, man
- * liest ihn nur auf Verdacht). Siehe ADR-075, Punkt F.
+ * Agent contributions are shown OPEN (operator's wish 2026-09-08: read the room like a
+ * chat, cleanly set Markdown, nothing to unfold). The
+ * wall-of-text concern from 09-02 (back then: everything collapsed, only the lead verdict
+ * open) is now solved by the writing contract in the round brief: short in the room,
+ * details as a file attachment. The chevron remains as a handle for collapsing -
+ * when collapsed the header line shows avatar, name, time and the first line.
+ * `foldAll` is the collective command from the room header ("collapse/open all"):
+ * every new epoch sets the state, after that one may click individually again.
+ * System briefs keep their own expander (machine job, one
+ * reads it only on suspicion). See ADR-075, point F.
  */
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -37,37 +37,37 @@ import type { GroupMessage as GroupMessageData } from "@/lib/groupTypes";
 
 interface GroupMessageProps {
   message: GroupMessageData;
-  /** Aufgelöster Anzeigename des Absenders; null = unbekannt → dann zeigen wir
-   *  keinen Namen statt eine UUID oder einen erfundenen Platzhalter. */
+  /** Resolved display name of the sender; null = unknown -> then we show
+   *  no name rather than a UUID or an invented placeholder. */
   senderName: string | null;
   senderEmoji: string | null;
   isOwn: boolean;
-  /** Vorgänger kommt vom selben Sprecher → Kopfzeile weglassen, damit ein
-   *  mehrteiliger Beitrag als ein Block liest statt als Stakkato. */
+  /** Predecessor is from the same speaker -> omit the header line, so that a
+   *  multi-part contribution reads as one block instead of staccato. */
   groupWithPrevious?: boolean;
-  /** Weitere Maschinen-Aufträge, die direkt auf diesen folgten. Sie werden
-   *  unter DIESEM Aufklapper mitgeführt statt eigene Zeilen zu bekommen:
-   *  pro Runde standen sonst Brief, Timeout-Notiz und Synthese-Auftrag als
-   *  drei Zeilen zwischen zwei Beiträgen, die man vergleichen will. */
+  /** Further machine jobs that directly followed this one. They are carried
+   *  under THIS expander instead of getting their own lines:
+   *  otherwise per round the brief, timeout note and synthesis job stood as
+   *  three lines between two contributions one wants to compare. */
   alsoContains?: string[];
-  /** Offen starten — nur für das Lead-Urteil am Rundenende. Alles andere
-   *  klappt zu, damit der Raum ruhig bleibt. */
+  /** Start open - only for the lead verdict at the end of the round. Everything else
+   *  collapses, so that the room stays calm. */
   defaultOpen?: boolean;
-  /** Sammelbefehl aus dem Raum-Kopf: bei jeder neuen `epoch` nimmt der Beitrag
-   *  `open` an. Epoche 0 ist „noch nie gedrückt" und ändert nichts. */
+  /** Collective command from the room header: on every new `epoch` the contribution
+   *  takes on `open`. Epoch 0 means "never pressed" and changes nothing. */
   foldAll?: { open: boolean; epoch: number };
 }
 
-/** Ab dieser Länge wird eine System-Nachricht zugeklappt. Runden-Briefe und
- *  Synthese-Aufträge liegen bei 1000–5000 Zeichen, Timeout-Notizen bei ~60 —
- *  dazwischen ist viel Luft, die Grenze muss nicht fein justiert sein. */
+/** From this length a system message is collapsed. Round briefs and
+ *  synthesis jobs are 1000-5000 characters, timeout notes ~60 -
+ *  there is plenty of room in between, the limit need not be finely tuned. */
 const SYSTEM_COLLAPSE_CHARS = 240;
 
-/** Die eine Zeile auf dem zugeklappten Beitrag: erste nicht-leere Zeile,
- *  von Markdown-Zierrat befreit. Nichts wird geparst, was man nicht sieht —
- *  nur Überschriftszeichen, Betonung, Listenpunkte, Zitatzeichen und die
- *  Pipes einer Tabellenzeile (die wird zur Phrase „A · B"). Gekürzt wird per
- *  CSS (`truncate`), nicht hier — die Breite kennt nur der Bildschirm. */
+/** The one line on the collapsed contribution: first non-empty line,
+ *  stripped of Markdown ornament. Nothing is parsed that one does not see -
+ *  only heading marks, emphasis, list bullets, quote marks and the
+ *  pipes of a table row (which becomes the phrase "A · B"). Truncation is done by
+ *  CSS (`truncate`), not here - only the screen knows the width. */
 export function contributionExcerpt(body: string): string {
   const line = (body ?? "").split("\n").find((l) => l.trim()) ?? "";
   let out = line.trim();
@@ -89,8 +89,8 @@ export function contributionExcerpt(body: string): string {
     .trim();
 }
 
-/** HH:MM, 24h, de-CH. Ein kaputter Zeitstempel darf die Kopfzeile nicht
- *  killen — dann bleibt die Uhrzeit weg statt „Invalid Date" zu zeigen. */
+/** HH:MM, 24h, de-CH. A broken timestamp must not kill the header
+ *  line - then the clock time is omitted instead of showing "Invalid Date". */
 function formatClock(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const d = new Date(raw);
@@ -109,50 +109,50 @@ export function GroupMessage({
   foldAll,
 }: GroupMessageProps) {
   const t = useTranslations("sessions.groups");
-  // Zugeklappt starten: der Verlauf gehört den Beiträgen, nicht den Aufträgen
-  // der Engine. Wer wissen will, was genau beauftragt wurde, klappt auf.
+  // Start collapsed: the history belongs to the contributions, not to the engine's
+  // jobs. Whoever wants to know what exactly was commissioned expands it.
   const [systemOpen, setSystemOpen] = useState(false);
-  // Beiträge starten offen (Marks Wunsch 08.09.2026). Der Zustand lebt pro
-  // Nachricht (Key = message.id im Verlauf) und bleibt deshalb beim
-  // Nachladen/Scrollen erhalten.
+  // Contributions start open (operator's wish 2026-09-08). The state lives per
+  // message (key = message.id in the history) and therefore survives
+  // reloading/scrolling.
   const [open, setOpen] = useState(defaultOpen);
   const foldEpoch = foldAll?.epoch ?? 0;
   const foldOpen = foldAll?.open ?? true;
   useEffect(() => {
     if (foldEpoch > 0) setOpen(foldOpen);
-    // Nur die Epoche zählt: derselbe Befehl zweimal ist zweimal gemeint.
+    // Only the epoch counts: the same command twice is meant twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [foldEpoch]);
 
   const pending = message.pending === true;
-  // Gedimmt statt Spinner: die Nachricht steht schon da, sie ist nur noch nicht
-  // quittiert. Der Titel sagt, worauf sie wartet — ohne eine eigene Zeile zu
-  // verbrauchen, die nach dem Bestätigen sofort wieder verschwinden müsste.
+  // Dimmed instead of a spinner: the message is already there, it just has not been
+  // acknowledged yet. The title says what it is waiting for - without using up
+  // a line of its own that would have to disappear again right after confirmation.
   const pendingStyle = pending ? { opacity: 0.6 } : undefined;
   const pendingTitle = pending ? t("composerQueuedNote") : undefined;
 
   if (message.sender_type === "system") {
     const body = message.body ?? "";
     const lines = body.split("\n");
-    // Die erste nicht-leere Zeile IST bereits die Zusammenfassung — der
-    // Runden-Brief beginnt mit „# Gruppe: … — Runde 1/2", der Synthese-Auftrag
-    // mit „@beta — Synthese-Turn Runde 2/2". Deshalb wird hier nichts
-    // geparst und nichts geraten: was oben steht, steht auf dem Knopf.
+    // The first non-empty line IS already the summary - the
+    // round brief begins with "# Group: ... - Round 1/2", the synthesis job
+    // with "@beta - synthesis turn round 2/2". So nothing is parsed
+    // here and nothing guessed: what stands at the top stands on the button.
     const summary = (lines.find((l) => l.trim()) ?? "").replace(/^#+\s*/, "").trim();
     const merged = alsoContains ?? [];
-    // Die Trennlinie macht sichtbar, dass hier mehrere Auftraege stehen —
-    // sonst laese sich der aufgeklappte Block als ein einziger langer Text.
-    // Als Markdown-Linie (---), weil der Block seit 03.09.2026 als Markdown
-    // gerendert wird: Runden-Brief und Synthese-Auftrag tragen Ueberschriften,
-    // Fettdruck und die Format-Tabelle — als Rohtext war das unlesbar.
+    // The separator line shows that several jobs stand here -
+    // otherwise the expanded block would read as one single long text.
+    // As a Markdown rule (---), because since 2026-09-03 the block is rendered
+    // as Markdown: round brief and synthesis job carry headings,
+    // bold text and the format table - as raw text that was unreadable.
     const fullBody = merged.length
       ? [body, ...merged].join("\n\n---\n\n")
       : body;
     const long =
       merged.length > 0 || body.length > SYSTEM_COLLAPSE_CHARS || lines.length > 3;
 
-    // Kurze Systemzeilen (Timeout-Notiz, Statuswechsel) bleiben offen: sie sind
-    // eine Zeile lang und genau dann wichtig, wenn man sie nicht sucht.
+    // Short system lines (timeout note, status change) stay open: they are
+    // one line long and important exactly when one is not looking for them.
     if (!long) {
       return (
         <div className="w-full px-4 md:px-5 py-2">
@@ -169,10 +169,10 @@ export function GroupMessage({
       );
     }
 
-    // Lange Maschinen-Aufträge (Runden-Brief, Synthese-Turn) walzen den Verlauf
-    // sonst zu: mehrere tausend Zeichen Anweisung zwischen zwei Beiträgen, die
-    // der Leser eigentlich vergleichen will. Zugeklappt wie ein Denk-Block —
-    // sichtbar bleibt, DASS die Engine das Wort erteilt hat, und an wen.
+    // Long machine jobs (round brief, synthesis turn) would otherwise flood
+    // the history: several thousand characters of instruction between two contributions that
+    // the reader actually wants to compare. Collapsed like a thinking block -
+    // what stays visible is THAT the engine granted the floor, and to whom.
     return (
       <div className="w-full px-4 md:px-5 py-2">
         <div
@@ -197,10 +197,10 @@ export function GroupMessage({
               style={{ color: C.textDim }}
             />
             <span
-              // textMuted, nicht textDim: colors.ts sagt zu textDim
-              // ausdruecklich „decoration / inactive icons ONLY — never body
-              // text". Die Beschriftung IST Text; der Chevron daneben darf
-              // dekorativ bleiben.
+              // textMuted, not textDim: colors.ts says of textDim
+              // explicitly "decoration / inactive icons ONLY - never body
+              // text". The label IS text; the chevron next to it may
+              // stay decorative.
               className="font-mono text-[11px] truncate"
               style={{ color: C.textMuted }}
             >
@@ -241,8 +241,8 @@ export function GroupMessage({
             ...pendingStyle,
           }}
         >
-          {/* Die Ausrichtung trägt den Sprecher visuell; ein Screenreader kann
-              „rechts" nicht hören, also bleibt das Label als sr-only. */}
+          {/* The alignment carries the speaker visually; a screen reader cannot
+              hear "right", so the label stays as sr-only. */}
           {isOwn && <span className="sr-only">{t("you")}</span>}
           {message.body}
         </div>
@@ -251,21 +251,21 @@ export function GroupMessage({
   }
 
   const clock = formatClock(message.created_at);
-  // Anhänge kommen als `[Anhang: <pfad>]`-Zeile im Text (`mc msg --attach`,
-  // dasselbe Format wie der Operator-Composer im 1:1-Chat). Im Raum wird
-  // daraus eine Kachel; die Pfadzeile selbst sieht niemand — auch nicht in
-  // der zugeklappten Kopfzeile. Ein Beitrag, der NUR aus einem Bild besteht,
-  // trägt den Dateinamen als Griff.
+  // Attachments arrive as an `[Anhang: <pfad>]` line in the text (`mc msg --attach`, lang-de-ok
+  // same format as the operator composer in the 1:1 chat). In the room this
+  // becomes a tile; nobody sees the path line itself - not even in
+  // the collapsed header line. A contribution consisting ONLY of an image
+  // carries the file name as a handle.
   const parsed = splitAttachments(message.body);
   const excerpt =
     contributionExcerpt(parsed.text) || parsed.attachments.map((a) => a.name).join(" · ");
 
   return (
-    // Sprecher-Rinne statt bündiger Kante (Operator-Befund 22.08.2026): eine
-    // schmale Spalte links hält den Avatar, der Text rückt auf Namenshöhe ein
-    // — so liest sich der Verlauf als Raum mit Leuten darin, nicht als
-    // Protokoll. Die Kopfzeile bleibt auch beim selben Sprecher stehen: sie
-    // IST zugeklappt der Beitrag und der Griff zum Öffnen.
+    // Speaker gutter instead of a flush edge (operator finding 2026-08-22): a
+    // narrow column on the left holds the avatar, the text indents to name height
+    // - so the history reads as a room with people in it, not as a
+    // log. The header line stays even for the same speaker: collapsed it
+    // IS the contribution and the handle to open it.
     <div className={`w-full px-4 md:px-5 ${groupWithPrevious ? "pt-0.5 pb-1" : "pt-2 pb-1"}`}>
       <div className="flex gap-2.5">
         <div
@@ -286,8 +286,8 @@ export function GroupMessage({
             aria-expanded={open}
             title={pendingTitle}
             data-testid="group-contribution-toggle"
-            // Ganze Zeile klickbar, ohne Rahmen: der Griff soll nicht lauter
-            // sein als der Text, den er zeigt. Aufhellen statt Farbwechsel.
+            // Whole line clickable, without a border: the handle should not be louder
+            // than the text it shows. Brighten instead of changing colour.
             className="w-full flex items-baseline gap-2 text-left bg-transparent border-0 p-0 cursor-pointer opacity-90 hover:opacity-100 transition-opacity"
           >
             <ChevronRight
@@ -311,8 +311,8 @@ export function GroupMessage({
               </span>
             )}
             {!open && (
-              // Auszug nur zugeklappt: offen steht die erste Zeile ohnehin
-              // direkt darunter, doppelt wäre sie Rauschen.
+              // Excerpt only when collapsed: when open the first line is directly
+              // below anyway, doubled it would be noise.
               <span
                 className="min-w-0 truncate text-[13px]"
                 style={{ color: C.textMuted }}
@@ -324,8 +324,8 @@ export function GroupMessage({
           <Unfold open={open}>
             <div
               data-testid="group-contribution-body"
-              // Leseweite statt Panelbreite — dieselbe Kappung wie im 1:1-Chat,
-              // damit ein Agentenbeitrag hier nicht anders liest als dort.
+              // Reading width instead of panel width - the same cap as in the 1:1 chat,
+              // so that an agent contribution does not read differently here than there.
               className="mt-1 max-w-[76ch] min-w-0 text-[14px] leading-[1.7] [&>*:last-child]:mb-0"
             >
               {parsed.text && <MarkdownContent content={parsed.text} />}

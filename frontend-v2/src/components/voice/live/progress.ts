@@ -383,7 +383,7 @@ export function speakDecision(level: SpeakLevel, floor: VoiceFloor, now: number)
 
 const SUCCESS =
   /\b(erledigt|fertig|geschafft|abgeschlossen|erfolgreich|done|finished|complete|completed|succeeded|successful|successfully)\b/i;
-// Negations and conditionals: "noch nicht fertig", "sobald er fertig ist",
+// Negations and conditionals: "noch nicht fertig", "sobald er fertig ist", lang-de-ok
 // "not done yet", "when he's done" are honest, not claims.
 const HEDGE =
   /\b(nicht|nichts|kein|keine|noch|sobald|wenn|falls|bis|not|no|never|yet|when|once|if|until|after|soon)\b|n't\b|n’t\b/i;

@@ -1,16 +1,16 @@
 "use client";
 
 /**
- * ActionBar — Zone 4 (Spec §2). Switch model (primär, wiederverwendet den
- * bestehenden HostRecipeSwitcher-Auslöser) · Zahnrad (Cockpit — vorerst das
- * bestehende RuntimeDetailPanel der Head-Runtime, das eigentliche Cockpit
- * kommt in PR 5) · Stop (Ghost, roter Text).
+ * ActionBar — zone 4 (spec §2). Switch model (primary, reuses the
+ * existing HostRecipeSwitcher trigger) · gear (cockpit — for now the
+ * existing RuntimeDetailPanel of the head runtime, the actual cockpit
+ * comes in PR 5) · Stop (ghost, red text).
  *
- * Stop-Dispatch-Gate (Spec §5, Form verifiziert gegen den PR-2-Review-Vorlauf
- * 06.09.2026: `detail:{code:"agent_busy", agents:[{name,slug,task_id}]}`): ein
- * 409 zeigt eine inline Bestätigungszeile ("Stop anyway") statt
- * window.confirm; ein Klick darauf wiederholt den Stop mit `force=true`.
- * Jeder andere Fehler zeigt nur den Satz aus humanApiError.
+ * Stop dispatch gate (spec §5, shape verified against the PR 2 review run-up
+ * 06.09.2026: `detail:{code:"agent_busy", agents:[{name,slug,task_id}]}`): a
+ * 409 shows an inline confirmation row ("Stop anyway") instead of
+ * window.confirm; a click on it repeats the stop with `force=true`.
+ * Every other error shows only the sentence from humanApiError.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -29,9 +29,9 @@ import { parseHeadOnBox, type HeadBusy } from "@/lib/heads";
 import { benchEnabled, type BenchRuntimeSummary } from "@/lib/benchLinks";
 import { BenchTestAction, BenchTestNotes } from "./BenchTest";
 
-/** Exportiert (Cockpit PR 5): dieselbe 409-Konflikt-Erkennung wie hier, damit
- *  der Stop-Knopf im Cockpit dieselbe inline Bestätigung zeigt statt eine
- *  zweite Kopie dieser Logik zu pflegen. */
+/** Exported (cockpit PR 5): the same 409 conflict detection as here, so that
+ *  the stop button in the cockpit shows the same inline confirmation instead of maintaining
+ *  a second copy of this logic. */
 export function parseStopConflict(err: Error): RuntimeStopConflict | null {
   const m = /^API 409: ([\s\S]*)$/.exec(err.message);
   if (!m) return null;
@@ -67,12 +67,12 @@ export function ActionBar({
   hostName: string | null;
   servingName: string | null;
   runtimeId: string;
-  /** Verbund (die Runtime spannt mehr als eine Box, `member_hosts` nicht leer):
-   *  der Neustart nimmt beide Boxen mit — der Knopf sagt das im Tooltip, damit
-   *  niemand einen Neustart "nur am Head" erwartet (Vorfall 12.09.2026). */
+  /** Cluster (the runtime spans more than one box, `member_hosts` not empty):
+   *  the restart takes both boxes along — the button says so in the tooltip, so that
+   *  nobody expects a restart "on the head only" (incident 12.09.2026). */
   multiNode?: boolean;
-  /** "trouble" = Störung (Spec §2 Zone 4): primär wird "Restart now", zweite
-   *  Reihe "Other model" + Stop. */
+  /** "trouble" = fault (spec §2 zone 4): the primary becomes "Restart now", second
+   *  row "Other model" + Stop. */
   variant?: "normal" | "trouble";
   onOpenCockpit: () => void;
   /** Head launcher §8.3: a head works on this box. While the engine serves,
@@ -287,11 +287,11 @@ export function ActionBar({
         ) : (
           <HostRecipeSwitcher hostId={hostId} hostName={hostName} servingName={servingName} compact primary label={t("switchModel")} blockedBy={lockedReason} onBlocked={() => setBlockedClick("switch")} />
         )}
-        {/* 44px Touch-Ziel (DESIGN.md) mobil, 36px ab der 600px-Container-Breite —
-            gleiche Konvention wie die Icon-Knöpfe auf page.tsx (w-11 h-11 sm:w-7 sm:h-7).
-            Hier bewusst KEIN `sm:` (das ist Viewport-Breite): die Karte selbst trägt
-            `container-type: inline-size`, darum reagiert die Grösse auf die Karten-
-            breite über dieselbe @container-Regel wie `.stage-actions`. */}
+        {/* 44px touch target (DESIGN.md) on mobile, 36px from the 600px container width —
+            same convention as the icon buttons on page.tsx (w-11 h-11 sm:w-7 sm:h-7).
+            Deliberately NO `sm:` here (that is viewport width): the card itself carries
+            `container-type: inline-size`, so the size reacts to the card
+            width via the same @container rule as `.stage-actions`. */}
         <button
           type="button"
           onClick={onOpenCockpit}

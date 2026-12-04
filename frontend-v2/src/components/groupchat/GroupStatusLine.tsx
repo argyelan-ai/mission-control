@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * GroupStatusLine — EINE wahrhaftige Zeile über dem Gruppen-Composer: Punkt +
- * Text (+ optional die laufenden Kosten rechts). Gegenstück zu
- * `chat/StatusLine.tsx`, nur speist sie sich aus dem Gruppen-SSE-Kanal statt
- * aus dem Transkript-Tailer eines einzelnen Agenten.
+ * GroupStatusLine - ONE truthful line above the group composer: dot +
+ * text (+ optionally the running costs on the right). Counterpart to
+ * `chat/StatusLine.tsx`, except it is fed from the group SSE channel instead
+ * of the transcript tailer of a single agent.
  *
- * Design-Entscheidung (nicht offensichtlich): `connected` schlägt JEDEN
- * fachlichen Status. Der Status kommt über denselben Stream, der gerade
- * abgerissen ist — er ist also veraltet, sobald die Verbindung weg ist.
- * Lieber „Status unbekannt" sagen als eine hübsche Lüge rendern.
+ * Design decision (not obvious): `connected` beats EVERY functional
+ * status. The status arrives over the same stream that has just
+ * dropped - so it is stale as soon as the connection is gone.
+ * Better to say "status unknown" than to render a pretty lie.
  */
 import { C, STATUS_TEXT } from "@/lib/colors";
 import { useTranslations } from "next-intl";
@@ -19,15 +19,15 @@ interface GroupStatusLineProps {
   status: GroupStatus;
   state: GroupStreamState;
   connected: boolean;
-  /** Kostendeckel der Gruppe (USD) — null/undefined = kein Budget gesetzt. */
+  /** Cost cap of the group (USD) - null/undefined = no budget set. */
   budgetUsd?: number | null;
-  /** Bisher verbrauchte Kosten (USD) — null/undefined = noch nichts gemessen. */
+  /** Costs consumed so far (USD) - null/undefined = nothing measured yet. */
   spentUsd?: number | null;
 }
 
-/** Ab hier färbt sich die Kostenanzeige warnend: der Budget-Stopp greift erst
- *  an der Rundengrenze, kann also leicht überschiessen — die Warnung muss
- *  daher VOR dem Limit stehen, nicht daran. */
+/** From here the cost display turns to a warning colour: the budget stop only takes effect
+ *  at the round boundary, so it can easily overshoot - the warning must
+ *  therefore stand BEFORE the limit, not at it. */
 const BUDGET_WARN_RATIO = 0.85;
 
 export function GroupStatusLine({
@@ -62,9 +62,9 @@ export function GroupStatusLine({
     textColor = C.textDim;
     label = t("statusDone");
   } else if (status === "failed") {
-    // Ohne diesen Zweig fiele eine gescheiterte Gruppe in den Else-Fall und
-    // meldete „Bereit" — genau die Sorte plausibler Unwahrheit, die diese
-    // Zeile verhindern soll.
+    // Without this branch a failed group would fall into the else case and
+    // report "Ready" - exactly the kind of plausible untruth this
+    // line is meant to prevent.
     dotColor = C.error;
     textColor = STATUS_TEXT.error;
     label = t("statusFailed");
@@ -90,8 +90,8 @@ export function GroupStatusLine({
     label = t("statusIdle");
   }
 
-  // Kosten nur zeigen, wenn wir sie WISSEN. Ohne Messwert bleibt die Zeile leer
-  // statt „0.00" zu behaupten — das wäre eine Aussage, kein fehlender Wert.
+  // Show costs only when we KNOW them. Without a measured value the line stays empty
+  // instead of claiming "0.00" - that would be a statement, not a missing value.
   const hasCost = spentUsd !== null && spentUsd !== undefined;
   const hasBudget = budgetUsd !== null && budgetUsd !== undefined;
   const costValue = hasCost
@@ -103,8 +103,8 @@ export function GroupStatusLine({
     hasCost && hasBudget && budgetUsd > 0 && spentUsd / budgetUsd >= BUDGET_WARN_RATIO;
 
   return (
-    // Linke Kante auf der Nachrichtenspalte (px-4 md:px-5), damit die Zeile als
-    // letzte Zeile des Gesprächs liest und nicht als Composer-Chrom.
+    // Left edge on the message column (px-4 md:px-5), so that the line reads as the
+    // last line of the conversation and not as composer chrome.
     <div
       className="flex items-center gap-2 px-4 md:px-5 pb-1.5 text-[12px]"
       aria-live="polite"

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * HarnessIcon — SVG-Marken für CLI-Harnesses statt ausgeschriebener Namen.
+ * HarnessIcon - SVG marks for CLI harnesses instead of spelled-out names.
  *
  * Three kinds of marks:
  *  - official project icons, only where the project ships one under a
@@ -28,7 +28,7 @@ export function harnessLabel(harness: string): string {
   );
 }
 
-// ── Eigene Marken (24×24, stroke-basiert wie Lucide) ────────────────────────
+// ── Own marks (24×24, stroke-based like Lucide) ─────────────────────────────
 
 function ClaudeMark({ size, strokeWidth: _sw, className, style }: MarkProps) {
   // The Claude mark (Anthropic) — path from @lobehub/icons-static-svg 1.106.0

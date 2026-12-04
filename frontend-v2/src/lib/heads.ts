@@ -217,12 +217,12 @@ export function headStateKey(state: HeadState): string {
 /** Lowercases a resolved state word's first letter, for embedding mid-
  *  sentence after a "·" separator in `HeadChatRow`/`HeadChatHeader`'s
  *  context line. `heads.state.*` is sentence case ("Passed", "Needs you",
- *  German "Bestanden", "Braucht dich") because other surfaces show the SAME
+ *  German "Bestanden", "Braucht dich") because other surfaces show the SAME lang-de-ok
  *  word standalone, as a badge (`HeadStateCard`, `HeadRunsList`, the
  *  night-shift list) — correct there. Embedded next to the running row's
- *  own lowercase phrase ("läuft seit …"/"running for …"), the sentence-case
+ *  own lowercase phrase ("läuft seit …"/"running for …"), the sentence-case lang-de-ok
  *  word read as inconsistently capitalised (review finding on PR #756
- *  round 3: "· Bestanden ·", "· Braucht dich"). Only the mid-line USE
+ *  round 3: "· Bestanden ·", "· Braucht dich"). Only the mid-line USE lang-de-ok
  *  lowercases; the i18n value and every other reader of it are untouched. */
 export function midLineStateWord(word: string): string {
   return word.length > 0 ? word.charAt(0).toLowerCase() + word.slice(1) : word;
@@ -552,7 +552,7 @@ export interface HeadCleanupResponse {
 }
 
 /** A run's own working copy sits on changes `mc-head gc` will not touch for
- *  exactly that reason (bauplan PR 4 §5, "Arbeitskopie: nicht gesichert") —
+ *  exactly that reason (blueprint PR 4 §5, "Arbeitskopie: nicht gesichert") — lang-de-ok
  *  uncommitted changes (`dirty`) or a branch tip that never reached the
  *  scratch origin (`not_pushed`). Both are host-side SAFETY reasons the
  *  cleanup report already carries; this deliberately does NOT flag
@@ -607,8 +607,8 @@ export function pairShort(run: Pick<HeadRun, "harness" | "model">): string {
 
 /** The task title, as the Chats list shows it: a leading bracket tag
  *  (`"[fixture] scrubbed head run…"`, `"[night] …"`) is operator/tooling
- *  bookkeeping, not what the head is doing — K3 ("jede Angabe genau
- *  einmal"), the tag means nothing extra to someone scanning the list.
+ *  bookkeeping, not what the head is doing — K3 ("each piece of information exactly
+ *  once"), the tag means nothing extra to someone scanning the list.
  *  More than one leading tag is stripped in one pass. A title that is
  *  NOTHING but tags (empty after stripping) falls back to the original,
  *  trimmed — never an empty list row. */

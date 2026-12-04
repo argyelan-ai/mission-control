@@ -1,13 +1,13 @@
 /**
- * Gruppenchat-Typen (ADR-075) — Spiegel der Backend-Serialisierer in
- * `backend/app/routers/groups.py`. Bewusst getrennt von `chatTypes.ts`:
- * jenes beschreibt Transkript-EVENTS eines einzelnen CLI-Agenten, hier geht
- * es um comm_v2-NACHRICHTEN auf einem gemeinsamen Thread (seq-geordnet).
+ * Group chat types (ADR-075) — mirror of the backend serializers in
+ * `backend/app/routers/groups.py`. Deliberately separate from `chatTypes.ts`:
+ * that one describes transcript EVENTS of a single CLI agent, here it is
+ * about comm_v2 MESSAGES on a shared thread (seq-ordered).
  */
 
-/** Status-Maschine der Gruppe (models/group.py GROUP_STATUSES).
- *  `idle` = keine Runde aktiv → Live-Verhalten (Erwähnte antworten direkt).
- *  Es gibt bewusst KEINEN Modus-Schalter; das Verhalten folgt aus dem Status. */
+/** State machine of the group (models/group.py GROUP_STATUSES).
+ *  `idle` = no round active → live behaviour (mentioned agents answer directly).
+ *  There is deliberately NO mode switch; the behaviour follows from the status. */
 export type GroupStatus =
   | "draft"
   | "idle"
@@ -43,28 +43,28 @@ export interface GroupSummary {
   current_round_no: number;
   max_rounds: number;
   created_at: string | null;
-  /** Vorschau der letzten Nachricht — optional, damit die UI auch gegen ein
-   *  Backend ohne dieses Feld sauber rendert (dann bleibt die Zeile leer). */
+  /** Preview of the last message — optional, so the UI also renders cleanly
+   *  against a backend without this field (the row then stays empty). */
   last_message?: { body: string; sender: string; created_at: string | null } | null;
-  /** Avatare für den AvatarStack; optional aus demselben Grund. */
+  /** Avatars for the AvatarStack; optional for the same reason. */
   member_avatars?: { id: string; emoji: string | null; name: string }[];
-  /** Gesetzt = aus der Liste geräumt, aber vollständig lesbar. Bewusst kein
-   *  Status-Wert: `status` sagt, was die Engine tut, das Archiv, was der
-   *  Operator noch sehen will. Bei `include_archived=true` stehen aktive und
-   *  archivierte Zeilen in EINER Antwort — dieses Feld trennt sie. */
+  /** Set = cleared from the list, but fully readable. Deliberately not a
+   *  status value: `status` says what the engine is doing, the archive what the
+   *  operator still wants to see. With `include_archived=true` active and
+   *  archived rows come in ONE response — this field separates them. */
   archived_at?: string | null;
 }
 
-/** Detail (`GET /groups/{id}`) — enthält die Mitglieder. */
+/** Detail (`GET /groups/{id}`) — includes the members. */
 export interface GroupDetail extends Omit<GroupSummary, "member_count"> {
   lead_agent_id: string | null;
   max_duration_minutes: number | null;
   budget_usd: number | null;
   budget_tokens: number | null;
   result_doc_rel_path: string | null;
-  /** Gesetzt = aus der Liste geräumt, aber vollständig lesbar. Bewusst kein
-   *  Status-Wert: `status` sagt, was die Engine tut, das Archiv, was der
-   *  Operator noch sehen will. */
+  /** Set = cleared from the list, but fully readable. Deliberately not a
+   *  status value: `status` says what the engine is doing, the archive what the
+   *  operator still wants to see. */
   archived_at?: string | null;
   members: GroupMemberInfo[];
 }
@@ -79,8 +79,8 @@ export interface GroupMessage {
   body: string;
   mentions: string[];
   created_at: string | null;
-  /** Nur clientseitig: eine gerade abgeschickte, noch nicht bestätigte
-   *  Nachricht (optimistisches Echo) — nie vom Server. */
+  /** Client-side only: a message that was just sent but is not yet confirmed
+   *  (optimistic echo) — never from the server. */
   pending?: boolean;
 }
 
@@ -128,13 +128,13 @@ export interface GroupCreatePayload {
 
 /** SSE-Nutzlast des Gruppen-Kanals (`mc:events:group:{id}`). */
 export interface GroupStreamState {
-  /** Läuft gerade eine Runde, und auf wen wartet sie? */
+  /** Is a round running right now, and who is it waiting for? */
   roundNo: number | null;
   maxRounds: number | null;
   pendingSpeakers: string[];
-  /** Wer schreibt gerade (Lead-Synthese o.ä.) — null = niemand bekannt. */
+  /** Who is writing right now (lead synthesis or similar) — null = nobody known. */
   activeSpeaker: string | null;
-  /** Offene Frage an Mark (Gate) — null = keine. */
+  /** Open question for the operator (gate) — null = none. */
   gateQuestion: string | null;
   /** Kosten der zuletzt abgeschlossenen Runde (USD). */
   lastRoundCostUsd: number | null;
@@ -152,13 +152,13 @@ export const EMPTY_GROUP_STREAM_STATE: GroupStreamState = {
   docVersion: null,
 };
 
-/** Welcher Chip eine Gruppenzeile trägt — genau einer, nie mehrere (Design-DNA:
- *  Farbe trägt Bedeutung, nicht Schmuck).
+/** Which chip a group row carries — exactly one, never several (design DNA:
+ *  colour carries meaning, not decoration).
  *
- *  Bewusst eine ART, kein fertiger Text: MC läuft deutsch UND englisch, und
- *  ein Helfer, der Anzeigetexte zurückgibt, wird früher oder später direkt
- *  gerendert — dann steht in der englischen Oberfläche „wartet". Die Zuordnung
- *  Art → i18n-Schlüssel macht die Komponente. */
+ *  Deliberately a KIND, not finished text: MC runs in German AND English, and
+ *  a helper that returns display texts sooner or later gets rendered directly
+ *  — then the English interface shows the German word for "waiting". The mapping
+ *  kind → i18n key is done by the component. */
 export type GroupChipKind = "waiting" | "round" | "paused" | "done" | "failed";
 
 export function groupChipKind(group: GroupSummary): GroupChipKind | null {
@@ -178,7 +178,7 @@ export function groupChipKind(group: GroupSummary): GroupChipKind | null {
   }
 }
 
-/** Gruppen, die auf Mark warten, gehören nach oben. */
+/** Groups that are waiting for the operator belong at the top. */
 export function sortGroups(groups: GroupSummary[]): GroupSummary[] {
   const rank = (g: GroupSummary) =>
     g.status === "waiting_gate" ? 0 : g.status === "running" ? 1 : g.status === "done" ? 3 : 2;

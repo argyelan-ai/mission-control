@@ -1,14 +1,14 @@
 /**
  * Timeline-Gruppierung — aus ChatView.tsx ausgezogen (PR #595 Nacharbeit).
  *
- * Warum ein eigenes Modul: ChatView rief `buildTimelineItems` bei jedem
- * Render auf (vor dem useMemo-Fix bei jedem Preview-Tick, alle 0.3 s). Als
- * Funktion innerhalb der Komponenten-Datei gab es keine Naht, an der ein
- * Test ansetzen konnte, um die Aufrufe zu zaehlen — der alte Probe-Test
- * bildete das Muster nur nach, statt den echten Code zu pruefen. Als
- * eigenes Modul kann ein Test die echte Funktion via Modul-Spy zaehlen,
- * waehrend ChatView rendert (siehe buildTimelineItems.seam-Abschnitt in
- * ChatView.test.tsx). Reines Umhaengen: gleiche Ein- und Ausgaben.
+ * Why a separate module: ChatView called `buildTimelineItems` on every
+ * render (before the useMemo fix on every preview tick, every 0.3 s). As a
+ * function inside the component file there was no seam at which a
+ * test could attach to count the calls — the old probe test
+ * only imitated the pattern instead of checking the real code. As a
+ * separate module a test can count the real function via module spy
+ * while ChatView renders (see buildTimelineItems.seam section in
+ * ChatView.test.tsx). Pure relocation: same inputs and outputs.
  */
 import { isHelperSpawn } from "./helpers";
 import type { ActivityEvent } from "./ToolGroup";
@@ -51,7 +51,7 @@ function closesWork(ev: TimelineChatEvent | null): ev is TimelineChatEvent {
 }
 
 /** Runs shorter than this render as plain rows: collapsing a single tool call
- *  behind "1 Befehl ausgeführt" would hide its title (the useful part) and
+ *  behind "1 command executed" would hide its title (the useful part) and
  *  cost a tap to get it back. Two or more is where the wall starts. */
 export const ACTIVITY_GROUP_MIN_SIZE = 2;
 
@@ -178,8 +178,8 @@ export function buildTimelineItems(input: TimelineChatEvent[]): TimelineItem[] {
       ev.kind === "notification" &&
       ((ev.toolUseId && absorbiert.has(ev.toolUseId)) || (ev.taskId && helperIds.has(ev.taskId)))
     ) {
-      /* Gehoert zu einer Karte — dort wird sie gezeigt. Zweimal dasselbe
-         nebeneinander war genau das Rauschen, das hier weg soll. */
+      /* Belongs to a card — it is shown there. The same thing twice
+         side by side was exactly the noise that is to go away here. */
       continue;
     }
     if (isSidechain(ev)) {
@@ -199,9 +199,9 @@ export function buildTimelineItems(input: TimelineChatEvent[]): TimelineItem[] {
       continue;
     }
     if (isHelperSpawn(ev)) {
-      /* Muss VOR der Aktivitaets-Sammlung stehen: sonst verschwindet der
-         Auftrag als anonymes "+1 Tool" in einer Werkzeug-Gruppe, weil er in
-         der Praxis fast immer neben Bash/Read steht. */
+      /* Must come BEFORE the activity collection: otherwise the
+         task disappears as an anonymous "+1 Tool" in a tool group, because in
+         practice it almost always sits next to Bash/Read. */
       flushActivity(ev);
       if (openHelpers) {
         openHelpers.push(ev);

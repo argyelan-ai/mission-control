@@ -1,25 +1,25 @@
 "use client";
 
 /**
- * NodePairingDialog — "Gerät meldet sich selbst" (Fleet & Rezepte v2, Phase 1/2).
+ * NodePairingDialog — "device reports itself" (fleet & recipes v2, phase 1/2).
  *
- * Alternative zum SSH-Auto-Onboarding (HostOnboardDialog) für Boxen, die MC
- * nicht per SSH erreicht: ein Pairing-Code + fertiger Install-Einzeiler
- * (POST /api/v1/nodes/pairing-codes), den der Operator auf dem Gerät
- * ausführt — es meldet sich danach selbst per Push-Telemetrie
+ * Alternative to SSH auto-onboarding (HostOnboardDialog) for boxes that MC
+ * cannot reach via SSH: a pairing code + ready-made install one-liner
+ * (POST /api/v1/nodes/pairing-codes) that the operator runs on the device —
+ * afterwards it reports itself via push telemetry
  * (routers/nodes.py, kind='agent').
  *
  * Rezept-Umschalter P2 (02.09.2026):
- *  - Rolle (Head/Worker): Vorschlag aus dem Bestand wie im Wizard (erste Box
- *    Head, weitere Worker), Handklick gewinnt; geht als `role` mit.
- *  - Optionales Feld „SSH-Adresse": wird ans Pairing mitgegeben, damit der
- *    kind=agent-Host ZUSÄTZLICH per SSH startbar ist. Ohne sie meldet die
- *    Box nur — starten kann MC sie dann nicht (der Satz steht am Feld).
- *  - Mehrere Install-Befehle: das Backend baut je erreichbarer Adresse des
- *    MC-Hosts einen Einzeiler (`install_commands`, z. B. Tailscale + LAN).
- *    Die UI zeigt alle untereinander mit Beschriftung und eigenem Kopier-
- *    knopf. Fehlt die Liste (altes Backend), bleibt `install_command` als
- *    einzige Zeile — kein Bruch beim gemischten Deploy.
+ *  - Role (head/worker): suggestion from the inventory as in the wizard (first box
+ *    head, further workers), a manual click wins; goes along as `role`.
+ *  - Optional field "SSH address": passed along with the pairing so the
+ *    kind=agent host is ADDITIONALLY startable via SSH. Without it the
+ *    box only reports — MC cannot start it then (the sentence sits at the field).
+ *  - Several install commands: the backend builds one one-liner per reachable address of the
+ *    MC host (`install_commands`, e.g. Tailscale + LAN).
+ *    The UI shows all of them one below the other with a label and its own copy
+ *    button. If the list is missing (old backend), `install_command` remains as the
+ *    only row — no break on a mixed deploy.
  *
  * Modal-Chrome ist ResponsiveModal (review finding #10, 30.08.2026 — 9
  * andere Dialoge nutzen es bereits), nicht handgebaut.
@@ -36,8 +36,8 @@ import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import { extractApiError } from "@/components/shared/SshProcessDeployDialog";
 
 /**
- * Liste der Install-Zeilen — neu aus `install_commands`, alt aus
- * `install_command`. Reine Funktion, separat testbar (Fallback-Probe).
+ * List of install rows — new from `install_commands`, old from
+ * `install_command`. Pure function, separately testable (fallback probe).
  */
 export function installCommandRows(res: NodePairingCodeResponse): NodeInstallCommand[] {
   if (res.install_commands && res.install_commands.length > 0) return res.install_commands;
@@ -45,9 +45,9 @@ export function installCommandRows(res: NodePairingCodeResponse): NodeInstallCom
 }
 
 /**
- * Backend-Label → Satz in der Oberfläche; Unbekanntes bleibt, wie es kommt.
- * Das Backend liefert (Stand 02.09.): "Tailscale", "LAN", "Adresse" (DNS-Name),
- * "Öffentlich"; Dubletten als "LAN 2" — deshalb Präfix-Treffer plus Suffix.
+ * Backend label → sentence in the UI; unknown stays as it comes.
+ * The backend delivers (as of 02.09.): "Tailscale", "LAN", "Adresse" (DNS name), lang-de-ok
+ * "Öffentlich"; duplicates as "LAN 2" — hence prefix match plus suffix. lang-de-ok
  */
 const INSTALL_LABEL_KEY: Record<string, string> = {
   tailscale: "pairingInstallLabelTailscale",
@@ -59,7 +59,7 @@ const INSTALL_LABEL_KEY: Record<string, string> = {
   public: "pairingInstallLabelPublic",
 };
 
-/** Übersetzt "LAN 2" zu „im LAN 2": Wort übersetzen, Zähler anhängen. */
+/** Translates "LAN 2" to e.g. "on LAN 2": translate the word, append the counter. */
 export function installLabelParts(raw: string): { key: string | null; suffix: string } {
   const m = raw.trim().toLowerCase().match(/^(.*?)(?:\s+(\d+))?$/);
   const word = m?.[1] ?? "";
@@ -72,7 +72,7 @@ export function NodePairingDialog({ open, onClose }: { open: boolean; onClose: (
   const [displayNameHint, setDisplayNameHint] = useState("");
   const [sshHost, setSshHost] = useState("");
   const [role, setRole] = useState<HostRole | null>(null);
-  /** true, solange niemand geklickt hat — dann darf der Bestand vorbelegen. */
+  /** true as long as nobody has clicked — then the inventory may prefill. */
   const [roleSuggested, setRoleSuggested] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,10 +86,10 @@ export function NodePairingDialog({ open, onClose }: { open: boolean; onClose: (
     if (!open) return;
     setDisplayNameHint(""); setSshHost(""); setBusy(false); setError(null); setResult(null); setCopiedIdx(null);
     setRole(null); setRoleSuggested(true);
-    // Rollen-Vorschlag aus dem Bestand (P2). Kein useQuery: der Dialog läuft
-    // auch ohne QueryClientProvider (Tests, Einzelverwendung). Schlägt die
-    // Liste fehl oder ist sie noch nicht da, bleibt die Rolle null — ein
-    // stiller „Head"-Vorschlag ohne Wissen wäre eine Falschaussage.
+    // Role suggestion from the inventory (P2). No useQuery: the dialog also runs
+    // without a QueryClientProvider (tests, standalone use). If the
+    // list fails or is not there yet, the role stays null — a
+    // silent "head" suggestion without knowledge would be a false statement.
     let cancelled = false;
     api.hosts.list()
       .then((hosts) => { if (!cancelled) setRole((r) => r ?? suggestRole(hosts.length)); })
@@ -104,7 +104,7 @@ export function NodePairingDialog({ open, onClose }: { open: boolean; onClose: (
       const res = await api.nodes.createPairingCode({
         display_name_hint: displayNameHint.trim() || null,
         ssh_host: sshHost.trim() || null,
-        // null = Bestand unbekannt oder bewusst nichts gewählt — nie ein stilles „head".
+        // null = inventory unknown or deliberately nothing chosen — never a silent "head".
         role,
       });
       setResult(res);
@@ -176,8 +176,8 @@ export function NodePairingDialog({ open, onClose }: { open: boolean; onClose: (
               suggested={roleSuggested}
             />
 
-            {/* P2: SSH-Adresse — optional, aber der Unterschied zwischen
-                „MC sieht die Box" und „MC kann sie starten". */}
+            {/* P2: SSH address — optional, but the difference between
+                "MC sees the box" and "MC can start it". */}
             <label className="flex flex-col gap-1">
               <span className="text-xs" style={{ color: C.textMuted }}>{t("pairingFieldSshHost")}</span>
               <input

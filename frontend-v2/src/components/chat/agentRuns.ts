@@ -1,49 +1,49 @@
 /**
- * Welcher Agent-Aufruf im Verlauf gehoert zu welchem Subagenten-Lauf?
+ * Which agent call in the history belongs to which subagent run?
  *
- * Der Aufruf steht im Hauptstrom (`tool`-Ereignis, Werkzeug `Agent`), der
- * Verlauf des Subagenten in einer eigenen Datei daneben. Verbunden sind die
- * beiden nur ueber das, was die CLI ins ERGEBNIS des Aufrufs schreibt:
+ * The call sits in the main stream (`tool` event, tool `Agent`), the
+ * subagent's history in a separate file next to it. The two are connected
+ * only through what the CLI writes into the RESULT of the call:
  *
  *     agent_id: cc-transcript-research@session-6f861be5
  *               ^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^
  *               meta.name             meta.teamName
  *
- * Beides zusammen ist ein EXAKTER Schluessel. Live gemessen ueber 91
- * Sitzungen und 601 Spawns (22.08.2026): wo die Zeile lesbar ist, trifft sie
- * in 97,1 % der Faelle genau einen Steckbrief — und die Fehltreffer sind
- * Spawns, deren Datei gar nicht existiert, keine Fehlzuordnungen.
+ * Both together are an EXACT key. Measured live over 91
+ * sessions and 601 spawns (22.08.2026): where the line is readable, it hits
+ * exactly one profile in 97.1 % of cases — and the misses are
+ * spawns whose file does not exist at all, not mis-assignments.
  *
- * Lesbar ist sie allerdings nur in gut der Haelfte der Spawns, mit klarem
- * Trend nach oben bei neueren CLI-Staenden (2.1.233/235: 100 %) — die Flotte
- * faehrt aber teils noch 2.1.207, wo sie fehlt. Darum zwei Rueckfaelle, beide
- * nur bei EINDEUTIGKEIT:
+ * It is readable, though, in only a good half of the spawns, with a clear
+ * upward trend on newer CLI versions (2.1.233/235: 100 %) — but the fleet
+ * still partly runs 2.1.207, where it is missing. Hence two fallbacks, both
+ * only when UNAMBIGUOUS:
  *
- *   2. `input.description` == `meta.description`. Der Auftragstext, den der
- *      Aufrufer vergibt, landet unveraendert im Steckbrief. Live gemessen
- *      ueber 602 Spawns: hebt die Abdeckung von 50,2 % auf 95,5 %; 16 Faelle
- *      bleiben mehrdeutig (mehrfach derselbe Auftragstext) und werden
- *      uebersprungen, 11 haben ueberhaupt keine Datei.
- *   3. `input.name` == `meta.name`, fuer die wenigen Faelle mit Namen aber
- *      ohne verwertbaren Auftragstext.
+ *   2. `input.description` == `meta.description`. The task text that the
+ *      caller assigns lands unchanged in the profile. Measured live
+ *      over 602 spawns: raises coverage from 50.2 % to 95.5 %; 16 cases
+ *      remain ambiguous (the same task text several times) and are
+ *      skipped, 11 have no file at all.
+ *   3. `input.name` == `meta.name`, for the few cases with a name but
+ *      without a usable task text.
  *
- * Die Leitplanke dahinter: **falsch zuordnen ist schlimmer als nicht
- * zuordnen.** Eine Karte, die den Steckbrief eines fremden Laufs zeigt, ist
- * eine Luege; eine Karte ohne Steckbrief ist bloss karg. Darum wird ein Lauf
- * hoechstens EINMAL vergeben, und ein mehrdeutiger Rueckfall gar nicht.
+ * The guardrail behind it: **mis-assigning is worse than not
+ * assigning.** A card that shows the profile of a foreign run is
+ * a lie; a card without a profile is merely sparse. Hence a run is
+ * assigned at most ONCE, and an ambiguous fallback not at all.
  *
- * Dass es mehr Laeufe als Aufrufe gibt, ist der NORMALFALL, kein Fehler: der
- * Ordner enthaelt auch die Laeufe von Subagenten, die ihrerseits Subagenten
- * gestartet haben (`spawnDepth >= 1` in 359 von 754 Steckbriefen).
+ * That there are more runs than calls is the NORMAL case, not an error: the
+ * folder also contains the runs of subagents that in turn started
+ * subagents (`spawnDepth >= 1` in 359 of 754 profiles).
  */
 
 import type { ChatEvent, NotificationEvent, SubagentRun, ToolEvent } from "@/lib/chatTypes";
 import { isHelperSpawn } from "./helpers";
 
-/** `agent_id: <name>@<teamName>` aus dem Ergebnis des Agent-Aufrufs.
- *  Der Text drumherum wird NIE angezeigt — er traegt Spawn-Metadaten und
- *  bezeichnet sich selbst als nicht zitierfaehig. Hier dient er allein als
- *  Schluessel. */
+/** `agent_id: <name>@<teamName>` from the result of the agent call.
+ *  The text around it is NEVER displayed — it carries spawn metadata and
+ *  describes itself as not quotable. Here it serves solely as
+ *  key. */
 const AGENT_ID_RE = /agent_id:\s*([A-Za-z0-9_.-]+)@(session-[A-Za-z0-9]+)/;
 
 /** Same rule as the helpers line (`helpers.ts`) — one place decides what a
@@ -63,9 +63,9 @@ function detailText(ev: ToolEvent, key: "name" | "description"): string | null {
 }
 
 /**
- * Ordnet jedem Agent-Aufruf seinen Lauf zu — geschluesselt auf `toolUseId`.
- * Aufrufe ohne sicheren Treffer fehlen in der Abbildung; die Karte faellt
- * dann auf das zurueck, was im Aufruf selbst steht.
+ * Assigns each agent call its run — keyed on `toolUseId`.
+ * Calls without a safe match are missing from the mapping; the card then
+ * falls back to what is in the call itself.
  */
 export function matchRuns(
   events: readonly ChatEvent[],
@@ -77,8 +77,8 @@ export function matchRuns(
   const vergeben = new Set<string>();
   const spawns = events.filter(isAgentSpawn).filter((ev) => ev.toolUseId);
 
-  // Durchgang 1 — exakter Schluessel. Laeuft zuerst, damit er nie einen Lauf
-  // an den unsicheren Rueckfall verliert.
+  // Pass 1 — exact key. Runs first so that it never loses a run
+  // to the uncertain fallback.
   for (const ev of spawns) {
     const id = readAgentId(ev);
     if (!id) continue;
@@ -91,10 +91,10 @@ export function matchRuns(
     }
   }
 
-  /* Durchgang 2 und 3 — Rueckfaelle, jeweils NUR bei Eindeutigkeit. Bleiben
-     zwei Kandidaten uebrig, wird geraten, also gar nicht zugeordnet. Erst der
-     Auftragstext, dann der Name: der Text ist spezifischer und in der Praxis
-     deutlich haeufiger vorhanden. */
+  /* Pass 2 and 3 — fallbacks, each ONLY when unambiguous. If
+     two candidates remain, it would be a guess, so no assignment at all. First
+     the task text, then the name: the text is more specific and in practice
+     far more often present. */
   for (const key of ["description", "name"] as const) {
     for (const ev of spawns) {
       if (out.has(ev.toolUseId!)) continue;
@@ -113,17 +113,17 @@ export function matchRuns(
 }
 
 /**
- * Die Hintergrund-Meldungen, geschluesselt auf den Werkzeugaufruf, zu dem sie
- * gehoeren.
+ * The background notifications, keyed on the tool call they
+ * belong to.
  *
- * Damit bekommt eine Agent-Karte ihren Zustand aus einer BEOBACHTUNG statt aus
- * einer Vermutung: bisher hiess "kein Ergebnis" gleich "laeuft noch", was nach
- * einem Abbruch dauerhaft falsch stehen blieb. Und die Meldung wird an genau
- * einer Stelle gezeigt — in der Karte — statt zusaetzlich als eigene Zeile
- * daneben.
+ * This gives an agent card its state from an OBSERVATION instead of
+ * a guess: previously "no result" meant "still running", which after
+ * an abort stayed permanently wrong. And the notification is shown in exactly
+ * one place — in the card — instead of additionally as its own row
+ * next to it.
  *
- * Ohne `toolUseId` (11 von 77 gemessenen Meldungen) bleibt sie eine eigene
- * Zeile: sie gehoert dann zu einem Hintergrund-Befehl, nicht zu einer Karte.
+ * Without `toolUseId` (11 of 77 measured notifications) it remains its own
+ * row: it then belongs to a background command, not to a card.
  */
 export function notificationsByTool(
   events: readonly ChatEvent[],
@@ -131,8 +131,8 @@ export function notificationsByTool(
   const out = new Map<string, NotificationEvent>();
   for (const ev of events) {
     if (ev.kind !== "notification" || !ev.toolUseId) continue;
-    // Die letzte gewinnt: derselbe Vorgang kann mehrfach melden (die CLI sagt
-    // das in ihrer Meldung selbst), und der spaetere Stand ist der wahre.
+    // The last one wins: the same operation may report several times (the CLI says
+    // so in its notification itself), and the later state is the true one.
     out.set(ev.toolUseId, ev);
   }
   return out;

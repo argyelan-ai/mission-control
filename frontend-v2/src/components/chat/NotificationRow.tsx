@@ -1,16 +1,16 @@
 "use client";
 
 /**
- * Eine Hintergrund-Meldung der CLI als schmale Zeile.
+ * A background notification from the CLI as a slim row.
  *
- * Gezeigt wird sie NUR, wenn sie zu keinem Werkzeugaufruf im Verlauf gehoert —
- * also fuer Hintergrund-Befehle. Meldungen zu einem Subagenten wandern in
- * dessen Karte (siehe `notificationsByTool`), damit dieselbe Aussage nicht
- * zweimal nebeneinander steht.
+ * It is shown ONLY if it belongs to no tool call in the history —
+ * i.e. for background commands. Notifications about a subagent move into
+ * its card (see `notificationsByTool`) so that the same statement does not
+ * stand twice next to each other.
  *
- * Was die CLI schickt, ist eine Wand aus Kennungen und einem Host-Pfad. Hier
- * steht nur, was ein Mensch davon braucht: was passiert ist und wie es
- * ausging. Den Pfad reicht das Backend gar nicht erst durch.
+ * What the CLI sends is a wall of identifiers and a host path. Here
+ * only what a human needs of it is shown: what happened and how it
+ * turned out. The backend does not even pass the path through.
  */
 
 import { CheckCircle2, XCircle } from "lucide-react";

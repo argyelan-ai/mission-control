@@ -184,10 +184,10 @@ export function RuntimeSwitchModal({
       onSwitched?.(result ?? null);
       setCompleted(result ?? preview ?? null);
     } catch (e) {
-      // Das Backend schickt Gründe als ganze Sätze im `detail` (z.B. 422
-      // „omp braucht eine gebundene Runtime"). Ungefiltert stünde hier
-      // `API 422: {"detail":"…"}` — der Operator soll den Satz lesen, nicht
-      // das JSON drumherum. Gleiches Muster wie im Rezept-Umschalter.
+      // The backend sends reasons as whole sentences in `detail` (e.g. 422
+      // "omp needs a bound runtime"). Unfiltered, this would show
+      // `API 422: {"detail":"…"}` — the operator should read the sentence, not
+      // the JSON around it. Same pattern as in the recipe switcher.
       setError(humanApiError(e as Error) || t("failed"));
     } finally {
       setSubmitting(false);

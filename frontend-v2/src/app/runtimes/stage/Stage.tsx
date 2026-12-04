@@ -1,24 +1,24 @@
 "use client";
 
 /**
- * Stage — die laufende Bühne (Spec §2): ein Modell, eine Karte. Zonen in
- * fester Reihenfolge: 0 Lauflicht · 1 Lebenszeichen · 2 Instrumente ·
- * 3 Mitglieder · 4 Aktionen.
+ * Stage — the running stage (spec §2): one model, one card. Zones in
+ * fixed order: 0 running light · 1 sign of life · 2 instruments ·
+ * 3 members · 4 actions.
  *
- * HONESTY RULE (wie SlotStage, siehe dessen Kopfkommentar): nur echte Felder.
- * Seit #443 trägt `RuntimeLiveStatus.serving_since` (vom Wächter gesetzt/
- * gelöscht, nie clientseitig abgeleitet) die Laufzeit der Ecke rechts oben
- * ("up 2 h 41" / "up 34 min", Minuten-Auflösung) — fehlt der Wert (Modell
- * gerade erst geladen, Wächter noch ohne Probe), bleibt die Ecke beim
- * Zustandswort ("serving"). Wechsel-/Störungs-Ecke ("switching"/
- * "unreachable") bleibt Wort-only: weder `RuntimeLiveStatus` noch `Runtime`
- * tragen einen Phasenbeginn- oder Unreachable-Zeitstempel, ein erfundener
- * Wert wäre genau die Lüge, die diese Regel verbietet.
+ * HONESTY RULE (as in SlotStage, see its header comment): real fields only.
+ * Since #443 `RuntimeLiveStatus.serving_since` (set/cleared by the watchdog,
+ * never derived client-side) carries the uptime in the top-right corner
+ * ("up 2 h 41" / "up 34 min", minute resolution) — if the value is missing (model
+ * just loaded, watchdog still without a probe), the corner stays at the
+ * state word ("serving"). The switching/fault corner ("switching"/
+ * "unreachable") stays word-only: neither `RuntimeLiveStatus` nor `Runtime`
+ * carries a phase-start or unreachable timestamp, an invented
+ * value would be exactly the lie this rule forbids.
  *
- * Review-Nachtrag: ein eigener 60s-Ticker (useEffect/setInterval, siehe
- * `servingSince`-Effekt unten) hält "up X" unabhängig von anderen Queries
- * aktuell — TanStack Querys structural sharing hält die Puls-Abfrage-
- * Referenz im Leerlauf stabil und löst sonst kein Re-Render aus.
+ * Review addendum: a dedicated 60s ticker (useEffect/setInterval, see the
+ * `servingSince` effect below) keeps "up X" current independent of other queries
+ * — TanStack Query's structural sharing keeps the pulse-query
+ * reference stable when idle and otherwise triggers no re-render.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -54,10 +54,10 @@ export interface StageMember {
   role: "head" | "worker" | null;
   device?: Device;
   /**
-   * Die Slot-Runtime dieser Box (ADR-078, `is_slot=true`) — Team-Lead-Fund
-   * 06.09.2026: die Agenten hängen an DIESER Zeile, nicht an der laufenden
-   * Rezept-Runtime. Die Instrumente-Zelle "Agents" muss darum die Head-Box-
-   * Slot-Runtime abfragen, nicht `runtime` (das Rezept).
+   * The slot runtime of this box (ADR-078, `is_slot=true`) — team lead finding
+   * 2026-09-06: the agents are attached to THIS row, not to the running
+   * recipe runtime. The "Agents" instruments cell must therefore query the head box's
+   * slot runtime, not `runtime` (the recipe).
    */
   slot?: Runtime | null;
 }
@@ -91,8 +91,8 @@ export function Stage({
   runtime: Runtime;
   members: StageMember[];
   live?: RuntimeLiveStatus;
-  /** Cockpit öffnet immer für die Head-Box (Spec §4: "Head-Box bei Duo" —
-   *  der Umschalter zu Worker sitzt im Cockpit-Kopf, nicht auf der Karte). */
+  /** The cockpit always opens for the head box (spec §4: "head box for duo" —
+   *  the switch to worker sits in the cockpit header, not on the card). */
   onOpenCockpit: (headHostId: string) => void;
   /** Bench W1 P1: this runtime's "Testen" row (GET /bench/runtime-summary). */
   benchSummary?: BenchRuntimeSummary | null;
@@ -129,9 +129,9 @@ export function Stage({
     refetchInterval: pulsePoll(queryClient, headHost?.host.id),
   });
 
-  // Team-Lead-Fund 06.09.2026: Agenten hängen an der Slot-Runtime der
-  // Head-Box (ADR-078), nicht am laufenden Rezept — `runtime` bleibt nur
-  // Fallback für Boxen ohne eigene Slot-Zeile (ältere Stände).
+  // Team lead finding 2026-09-06: agents are attached to the head box's slot
+  // runtime (ADR-078), not to the running recipe — `runtime` remains only a
+  // fallback for boxes without their own slot row (older states).
   const agentsSlug = (headHost?.slot?.slug ?? headHost?.slot?.id ?? runtime.slug ?? runtime.id) as string;
   const { data: agentsData, isPending: agentsPending } = useQuery({
     queryKey: ["runtime-agents", agentsSlug],
@@ -178,23 +178,23 @@ export function Stage({
   const flowKind = flowKindFor(status, idleSeconds);
   const isDuo = members.length > 1;
 
-  // Laufzeit-Ecke (#443/W3-Nachlese): nur solange serving — "switching"/
-  // "unreachable" bleiben Wort-only (kein Phasenbeginn-/Unreachable-
-  // Zeitstempel im Vertrag, s. Datei-Kopfkommentar). `live.serving_since`
-  // ist der gespiegelte Wert extra für die Karte; `runtime.serving_since`
-  // deckt den Rand ab, in dem der 30s-Live-Poll noch nicht nachgezogen hat,
-  // aber die 15s-Runtime-Liste schon.
+  // Uptime corner (#443/W3 follow-up): only while serving — "switching"/
+  // "unreachable" stay word-only (no phase-start/unreachable
+  // timestamp in the contract, see file header comment). `live.serving_since`
+  // is the mirrored value specifically for the card; `runtime.serving_since`
+  // covers the window in which the 30s live poll has not caught up yet,
+  // but the 15s runtime list already has.
   const servingSince = status === "serving" ? (live?.serving_since ?? runtime.serving_since ?? null) : null;
 
-  // Review-Nachtrag (06.09.2026): TanStack Querys `structuralSharing` hält
-  // die Objekt-Referenz stabil, solange sich der Inhalt eines Polls nicht
-  // ändert — die Puls-Abfrage refetcht zwar alle 5s, liefert im Leerlauf
-  // aber denselben Inhalt und löst darum KEIN Re-Render aus. Ohne einen
-  // eigenen Ticker bliebe "up X" stehen, bis irgendeine andere Query (z.B.
-  // der 30s-Live-Poll) zufällig einen echten Wertwechsel bringt. Ein
-  // eigener 60s-Ticker läuft NUR, solange die Karte überhaupt eine
-  // Laufzeit zeigt — sobald `servingSince` null wird (Wechsel/Störung/
-  // unmount), räumt das Cleanup den Intervall sauber ab.
+  // Review addendum (2026-09-06): TanStack Query's `structuralSharing` keeps
+  // the object reference stable as long as the content of a poll does not
+  // change — the pulse query does refetch every 5s, but when idle returns
+  // the same content and therefore triggers NO re-render. Without a
+  // dedicated ticker "up X" would stay put until some other query (e.g.
+  // the 30s live poll) happens to bring a real value change. A
+  // dedicated 60s ticker runs ONLY while the card shows an uptime at all
+  // — as soon as `servingSince` becomes null (switch/fault/
+  // unmount), the cleanup removes the interval cleanly.
   const [, forceUptimeTick] = useState(0);
   useEffect(() => {
     if (!servingSince) return;
@@ -220,8 +220,8 @@ export function Stage({
 
   // "In use" used to count a working head and a merely-connected, idle
   // agent as the same "1" (bauplan `heads-sichtbar` PR 3 §4 — the approved
-  // mockup's own annotation: "'2' zählt einen arbeitenden Head und einen
-  // ruhenden Agenten gleich."). Split instead into WORKING (heads on this
+  // mockup's own annotation: "'2' counts a working head and an idle
+  // agent the same."). Split instead into WORKING (heads on this
   // box + bound agents whose turn runs, `isAgentWorking`, paused or not)
   // and CONNECTED (the box's other active, idle bound agents) — an idle
   // paused agent counts as neither (same split as the /agents page and the
@@ -374,11 +374,11 @@ export function Stage({
           >
             {shortModelTitle(runtime.display_name)}
           </span>
-          {/* Ecke rechts oben (#443/W3-Nachlese): "up 2 h 41" / "up 34 min"
-              sobald `serving_since` da ist, sonst das Zustandswort — nie
-              erfunden (HONESTY RULE, s.o.). "switching"/"unreachable" bleiben
-              Wort-only: ein Phasenbeginn-/Unreachable-Zeitstempel existiert
-              im Vertrag (noch) nicht, s. Datei-Kopfkommentar. */}
+          {/* Top-right corner (#443/W3 follow-up): "up 2 h 41" / "up 34 min"
+              as soon as `serving_since` is there, otherwise the state word — never
+              invented (HONESTY RULE, see above). "switching"/"unreachable" stay
+              word-only: a phase-start/unreachable timestamp does not (yet) exist
+              in the contract, see file header comment. */}
           <span
             className="text-xs tabular-nums shrink-0"
             style={{ color: C.textMuted }}
@@ -436,12 +436,12 @@ export function Stage({
         data-testid="stage-members"
         data-duo={isDuo ? "true" : "false"}
       >
-        {/* Duo→Solo-Übergang (Spec, PR 6 "Schliff"): verliert die Bühne ein
-            Mitglied (Verbund endet), blendet dessen Zeile statt abrupt zu
-            verschwinden — opacity + translateY, 200ms ease-out. `layout` lässt
-            die verbleibende(n) Zeile(n) sanft nachrücken statt zu springen.
-            `prefers-reduced-motion` → kein Übergang (initial=false, exit
-            entfällt effektiv da AnimatePresence ohne Animation sofort entfernt). */}
+        {/* Duo→solo transition (spec, PR 6 "polish"): if the stage loses a
+            member (composite ends), its row fades instead of abruptly
+            disappearing — opacity + translateY, 200ms ease-out. `layout` lets
+            the remaining row(s) slide up gently instead of jumping.
+            `prefers-reduced-motion` → no transition (initial=false, exit
+            is effectively dropped since AnimatePresence without animation removes immediately). */}
         <AnimatePresence initial={false}>
           {members.map((m) => (
             <motion.div

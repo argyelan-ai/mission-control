@@ -26,7 +26,7 @@ export const SCORE_AGENT = 2;
 export const SCORE_INSIDE = 1.5;
 export const SCORE_FUZZY = 1;
 
-/** Lower case, accents and umlauts folded ("Kühl" ⇄ "kuhl"). */
+/** Lower case, accents and umlauts folded ("Kühl" ⇄ "kuhl"). lang-de-ok */
 export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}+/gu, "").toLocaleLowerCase();
 }

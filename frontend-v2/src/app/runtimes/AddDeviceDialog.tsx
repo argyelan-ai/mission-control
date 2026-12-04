@@ -1,26 +1,26 @@
 "use client";
 
 /**
- * AddDeviceDialog — „Gerät hinzufügen": EIN Einstieg statt vier Knöpfe.
+ * AddDeviceDialog — "Add device": ONE entry point instead of four buttons.
  *
- * Vorher standen in der Geräteverwaltung vier Wege nebeneinander („Box
- * hinzufügen" · „Host" · „Gerät automatisch einrichten" · „Gerät meldet sich
- * selbst"), und man sah ihnen nicht an, wann man welchen nimmt. Dieser Dialog
- * fragt nicht nach dem Verfahren, sondern nach der SITUATION des Operators —
- * und sagt je Wahl in einem Satz, was danach passiert:
+ * Before, the device management had four paths side by side ("Add
+ * box" · "Host" · "Set up device automatically" · "Device reports in
+ * by itself"), and you could not tell when to take which one. This dialog
+ * does not ask about the procedure but about the operator's SITUATION —
+ * and says per choice in one sentence what happens afterwards:
  *
- *   onboard  „Ich habe Benutzername und Passwort"    → HostOnboardDialog
- *   pairing  „Ich kann selbst auf der Box arbeiten" → NodePairingDialog
- *   wizard   „MC erreicht die Box schon per Schlüssel" → BoxWizard (mit Modell)
- *   manual   Nebenweg: Formular von Hand (flask_wol / local haben NUR diesen)
+ *   onboard  "I have a username and password"    → HostOnboardDialog
+ *   pairing  "I can work on the box myself" → NodePairingDialog
+ *   wizard   "MC already reaches the box via key" → BoxWizard (with model)
+ *   manual   Side path: form by hand (flask_wol / local have ONLY this)
  *
- * Der Dialog entscheidet nichts und ruft keine API: er liefert nur die
- * gewählte Route (`onChoose`) — das Öffnen des passenden Dialogs bleibt in
- * HostsSection. So kann der Betreiber später die Modell-Schritte an die
- * Passwort-Route anhängen (Onboarding → Wizard-Schritt 3), ohne hier etwas
- * umzubauen: nur der Handler für `onboard` in HostsSection ändert sich.
+ * The dialog decides nothing and calls no API: it only delivers the
+ * chosen route (`onChoose`) — opening the matching dialog stays in
+ * HostsSection. That way the operator can later append the model steps to the
+ * password route (onboarding → wizard step 3) without rebuilding anything here:
+ * only the handler for `onboard` in HostsSection changes.
  *
- * Alle vier Wege bleiben erreichbar; nichts wurde entfernt.
+ * All four paths stay reachable; nothing was removed.
  */
 
 import { useTranslations } from "next-intl";
@@ -31,8 +31,8 @@ import { C } from "@/lib/colors";
 
 export type DeviceRoute = "onboard" | "pairing" | "wizard" | "manual";
 
-/** Reihenfolge = empfohlene Reihenfolge. Der Weg mit den geringsten
- *  Voraussetzungen (nur Zugangsdaten) steht zuoberst. */
+/** Order = recommended order. The path with the lowest
+ *  prerequisites (credentials only) is at the top. */
 const ROUTES: ReadonlyArray<{
   route: Exclude<DeviceRoute, "manual">;
   icon: LucideIcon;
@@ -77,9 +77,9 @@ export function AddDeviceDialog({
         </button>
       </div>
 
-      {/* Situationen — eine Liste, keine drei gleichen Karten nebeneinander.
-          Die Zeilen tragen eine Mono-Laufnummer als Instrumentenstimme; der
-          empfohlene Weg hebt sich über Fläche + Rahmen ab, nicht über Farbe. */}
+      {/* Situations — one list, not three identical cards side by side.
+          The rows carry a mono running number as an instrument voice; the
+          recommended path stands out via surface + frame, not via colour. */}
       <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-2" role="group" aria-label={t("addDeviceQuestion")}>
         {ROUTES.map(({ route, icon: Icon, titleKey, descKey, recommended }, i) => (
           <button
@@ -112,9 +112,9 @@ export function AddDeviceDialog({
           </button>
         ))}
 
-        {/* Nebenweg: Sonderfälle ohne SSH (Windows-Box mit Wake-on-LAN, dieser
-            Rechner selbst) haben NUR das Formular. Bewusst unauffällig — er
-            darf den Hauptfall nicht verkomplizieren. */}
+        {/* Side path: special cases without SSH (Windows box with Wake-on-LAN, this
+            machine itself) have ONLY the form. Deliberately unobtrusive — it
+            must not complicate the main case. */}
         <p className="text-xs pt-3 mt-1 border-t leading-relaxed" style={{ color: C.textMuted, borderColor: C.borderSubtle }}>
           {t("routeManualLead")}{" "}
           <button

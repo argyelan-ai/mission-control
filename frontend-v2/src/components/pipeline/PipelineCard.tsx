@@ -214,9 +214,9 @@ export function PipelineCard({ task, laneKey, onClick }: PipelineCardProps) {
         </div>
       </div>
 
-      {/* Sizing + Hover via CSS — Breite kommt vom Grid-Track in PipelineView
-          (minmax 180/210px, 1fr), damit die Reihe bündig mit dem Panel darüber
-          abschliesst; hier nur noch Höhe + Hover. */}
+      {/* Sizing + hover via CSS — width comes from the grid track in PipelineView
+          (minmax 180/210px, 1fr), so that the row ends flush with the panel
+          above; here only height + hover. */}
       <style>{`
         .pipeline-card { min-width: 0; height: 120px; }
         @media (min-width: 768px) { .pipeline-card { height: 130px; } }

@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * KpiRow — Zone 2 „Instrumente" (Spec §2). Vier gleiche Zellen, 2 Spalten
- * unter 600px Kartenbreite, 4 darüber (Container-Query, siehe globals.css
- * `.stage-kpi`). Desktop bekommt Hairlines zwischen den Zellen.
+ * KpiRow — zone 2 "Instruments" (spec §2). Four equal cells, 2 columns
+ * below 600px card width, 4 above (container query, see globals.css
+ * `.stage-kpi`). Desktop gets hairlines between the cells.
  */
 
 import { useState } from "react";
@@ -14,7 +14,7 @@ export interface KpiCell {
   value: string;
   unit?: string;
   label: string;
-  /** Wenn gesetzt, wird die Zelle als Copy-Zeile gerendert (Endpoint). */
+  /** If set, the cell is rendered as a copy row (endpoint). */
   copyValue?: string;
   /** Tooltip der ganzen Zelle (z.B. "In use": wer die Box gerade nutzt). */
   title?: string;

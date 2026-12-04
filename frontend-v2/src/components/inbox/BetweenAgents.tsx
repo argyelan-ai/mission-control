@@ -7,7 +7,7 @@
  * Why it looks the way it does:
  * - It never counts toward the inbox badge: only "For you" asks something of
  *   the operator. A conversation between agents is something to read, so it
- *   stays quiet (§4: "zählt nicht fürs Badge, sonst wird es laut").
+ *   stays quiet (§4: "does not count toward the badge, otherwise it gets loud").
  * - A message here must never look like the operator's own. Every message
  *   sits left-aligned on a surface under its sender's address (the chat puts
  *   the operator's own words right-aligned in a bubble), and the opened

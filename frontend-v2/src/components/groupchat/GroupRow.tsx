@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * GroupRow — eine Gruppenzeile für die Session-Rail (Desktop) und die
- * Mobil-Liste, im Schnitt der bestehenden SessionSidebar-Zeilen.
+ * GroupRow — a group row for the session rail (desktop) and the
+ * mobile list, cut like the existing SessionSidebar rows.
  *
- * Nicht offensichtlich: `groupChipKind()` liefert nur die ART des Chips, nie
- * seinen Text — der kommt hier aus dem i18n-Katalog. So kann in der
- * englischen Oberfläche gar nicht erst „wartet" stehen.
+ * Not obvious: `groupChipKind()` only returns the KIND of the chip, never
+ * its text — that comes from the i18n catalogue here. That way the
+ * English interface cannot even show the German word for "waiting".
  */
 
 import { useTranslations } from "next-intl";
@@ -17,7 +17,7 @@ import { AvatarStack } from "@/components/groupchat/AvatarStack";
 import { groupChipKind } from "@/lib/groupTypes";
 import type { GroupChipKind, GroupSummary } from "@/lib/groupTypes";
 
-/** Art → i18n-Schlüssel. Eine Zuordnung, an einer Stelle. */
+/** Kind → i18n key. One mapping, in one place. */
 const CHIP_KEYS: Record<Exclude<GroupChipKind, "round">, string> = {
   waiting: "chipWaiting",
   paused: "chipPaused",
@@ -29,7 +29,7 @@ interface GroupRowProps {
   group: GroupSummary;
   selected: boolean;
   onSelect: (id: string) => void;
-  /** Rail = dichte Desktop-Spalte. List = Mobil-Bildschirm mit Touch-Höhe. */
+  /** Rail = dense desktop column. List = mobile screen with touch height. */
   variant?: "rail" | "list";
 }
 
@@ -38,11 +38,11 @@ export function GroupRow({ group, selected, onSelect, variant = "rail" }: GroupR
   const stack = variant === "list";
 
   const last = group.last_message ?? null;
-  // Ohne letzte Nachricht trägt das Ziel die zweite Zeile — eine frisch
-  // angelegte Gruppe soll nie mit einer leeren Zeile dastehen.
-  // Anhänge stehen als `[Anhang: <pfad>]`-Zeile im Text (`mc msg --attach`);
-  // der Raum zeigt dafür eine Kachel — die Vorschau nennt den Dateinamen
-  // statt des Ablagepfads.
+  // Without a last message the goal carries the second line — a freshly
+  // created group should never stand there with an empty line.
+  // Attachments appear as an `[Attachment: <path>]` line in the text (`mc msg --attach`);
+  // the room shows a tile for that — the preview names the file name
+  // instead of the storage path.
   const preview = last ? `${last.sender}: ${previewText(last.body)}` : group.goal;
 
   const chipKind = groupChipKind(group);
@@ -54,8 +54,8 @@ export function GroupRow({ group, selected, onSelect, variant = "rail" }: GroupR
         : t(CHIP_KEYS[chipKind]);
 
   const waiting = group.status === "waiting_gate";
-  // Farbe trägt hier Bedeutung, nicht Schmuck: hell = will etwas von Mark,
-  // rot = kaputt, alles andere bleibt stummes Grau.
+  // Colour carries meaning here, not decoration: bright = wants something from the operator,
+  // red = broken, everything else stays a silent grey.
   const chipColor = waiting ? C.accent : group.status === "failed" ? C.error : C.textMuted;
 
   return (

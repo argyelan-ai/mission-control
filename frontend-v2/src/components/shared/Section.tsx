@@ -149,9 +149,9 @@ export function Section({
           <div className="flex items-center gap-2 min-w-0 flex-1 py-1 pr-2">{heading}</div>
         )}
         {actions && (
-          // flex-wrap: vier Admin-Knöpfe (Box, Host, Onboarding, Pairing)
-          // passen bei 390 px nicht nebeneinander und schoben die ganze Seite
-          // seitlich aus dem Bild. Umbrechen statt überlaufen.
+          // flex-wrap: four admin buttons (box, host, onboarding, pairing)
+          // do not fit side by side at 390 px and pushed the whole page
+          // sideways out of the picture. Wrap instead of overflow.
           <div className="flex items-center gap-1.5 flex-wrap justify-end">{actions}</div>
         )}
       </div>
@@ -245,12 +245,12 @@ export function SectionNav({ items }: { items: SectionNavItem[] }) {
     <nav
       aria-label={t("jumpTo")}
       // Sticky on mobile: the page is ~2900px there, so the three stations have
-      // to stay reachable without scrolling back to the top. Sticky braucht eine
-      // Füllung, damit Inhalt beim Scrollen darunter verschwindet — aber NICHT
-      // opak: der Seitengrund trägt den Ambient-Schleier, und opakes p2-bg
-      // stanzt dort einen flachen Balken heraus. Darum das MonthMarker-Rezept
-      // (VaultNoteRow): transluzent + Blur. Das ist funktionale Maskierung,
-      // kein Dekor-Glas — im Ruhezustand unsichtbar.
+      // to stay reachable without scrolling back to the top. Sticky needs a
+      // fill so that content disappears underneath when scrolling — but NOT
+      // opaque: the page ground carries the ambient veil, and an opaque p2-bg
+      // punches a flat bar out of it there. Hence the MonthMarker recipe
+      // (VaultNoteRow): translucent + blur. This is functional masking,
+      // not decorative glass — invisible at rest.
       className="sticky top-0 z-20 -mx-4 px-4 sm:static sm:mx-0 sm:px-0 flex items-center gap-1 overflow-x-auto sm:flex-wrap mb-4 sm:mb-6 py-2 sm:py-0 sm:pb-3"
       style={{
         borderBottom: `1px solid ${C.borderSubtle}`,

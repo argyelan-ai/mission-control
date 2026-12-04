@@ -7,7 +7,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** null = unbekannt (kein frischer Wert vom Agenten) — nie als 0 anzeigen. */
+/** null = unknown (no fresh value from the agent) — never display as 0. */
 export function contextPercent(tokens: number | null | undefined, max: number): number | null {
   if (!max || tokens === null || tokens === undefined) return null;
   return Math.round((tokens / max) * 100);

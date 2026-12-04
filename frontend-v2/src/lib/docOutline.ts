@@ -1,29 +1,29 @@
 /**
  * Gliederung eines Gruppen-Ergebnisdokuments (ADR-075).
  *
- * Das Panel zeigte bis 22.08.2026 den rohen Markdown-Fluss. Ganz oben stand
- * damit erst das Vorspann-Zitat (eine Anweisung an den Lead-Agenten, die den
- * Leser nichts angeht), dann das Ziel, das der Operator selbst getippt hat —
- * und die eigentliche Antwort erst an dritter Stelle, auf dem Handy zwei
- * Bildschirme tief. Operator-Befund: „sehr übersichtlich … es soll wirklich
- * übersichtlicher sein."
+ * Until 22.08.2026 the panel showed the raw markdown flow. At the very top was
+ * the preamble quote (an instruction to the lead agent that is none of the
+ * reader's business), then the goal the operator typed themselves —
+ * and the actual answer only in third place, two screens deep on a phone.
+ * Operator finding: "very clear … it should really be
+ * clearer."
  *
- * Deshalb wird hier nicht gerendert, sondern zuerst SORTIERT: Verdikt nach
- * oben, Abschnitte als aufklappbare Einträge, Ziel ans Ende. Bewusst eine
- * reine Funktion ohne React — so ist die Sortierung prüfbar, ohne eine
- * Komponente zu mounten.
+ * So nothing is rendered here, first things are SORTED: verdict to the
+ * top, sections as collapsible entries, goal at the end. Deliberately a
+ * pure function without React — so the sorting is testable without mounting a
+ * component.
  *
- * Kein Markdown-Parser: wir brauchen die Gliederung, nicht den Syntaxbaum.
- * Die einzige Feinheit, die wirklich zählt, sind Code-Blöcke — eine Raute in
- * einem Shell-Beispiel ist keine Überschrift.
+ * No markdown parser: we need the outline, not the syntax tree.
+ * The only subtlety that really matters is code blocks — a hash sign in
+ * a shell example is not a heading.
  */
 
 export interface DocSection {
-  /** Stabil über Neuladen hinweg (Titel + Position) — taugt als React-key
-   *  und als Merker, welcher Eintrag offen ist. */
+  /** Stable across reloads (title + position) — usable as a React key
+   *  and as a marker of which entry is open. */
   id: string;
   title: string;
-  /** Roher Markdown-Rumpf OHNE die eigene Überschrift; `###` bleibt drin. */
+  /** Raw markdown body WITHOUT its own heading; `###` stays in. */
   body: string;
   /** Erste Inhaltszeile, von Markdown-Zeichen befreit. */
   preview: string;
@@ -32,11 +32,11 @@ export interface DocSection {
 
 export interface DocOutline {
   title: string | null;
-  /** Das Vorspann-Zitat. Wird nicht im Fluss gezeigt, aber auch nicht
-   *  weggeworfen — wer es sehen will, kann es sich holen. */
+  /** The preamble quote. Not shown in the flow, but not
+   *  thrown away either — whoever wants to see it can fetch it. */
   note: string | null;
-  /** Die Antwort in einem Satz: erster Absatz des ersten Abschnitts, der
-   *  nicht das Ziel ist. `null`, wenn es noch keine gibt. */
+  /** The answer in one sentence: first paragraph of the first section that
+   *  is not the goal. `null` if there is none yet. */
   lead: string | null;
   sections: DocSection[];
   empty: boolean;
@@ -44,9 +44,9 @@ export interface DocOutline {
 
 const GOAL_TITLE = /^(ziel|goal|auftrag|objective)\b/i;
 
-/** Markdown-Auszeichnung für eine einzeilige Vorschau entfernen. Absichtlich
- *  grob: das Ergebnis ist Text zum Überfliegen, kein Rendering. Auch für die
- *  Ziel-Vorschau der Loop-Karte. */
+/** Strip markdown markup for a one-line preview. Deliberately
+ *  rough: the result is text for skimming, not a rendering. Also for the
+ *  goal preview of the loop card. */
 export function stripMarkdown(raw: string): string {
   return raw
     .replace(/```[\s\S]*?```/g, " ")
@@ -60,7 +60,7 @@ export function stripMarkdown(raw: string): string {
     .trim();
 }
 
-/** Erster zusammenhängender Absatz eines Rumpfes, geputzt. */
+/** First contiguous paragraph of a body, cleaned up. */
 function firstParagraph(body: string): string {
   const lines = body.split("\n");
   const out: string[] = [];
@@ -72,7 +72,7 @@ function firstParagraph(body: string): string {
       if (out.length) break;
       continue;
     }
-    // Unterüberschriften sind kein Absatz — sie kündigen einen an.
+    // Subheadings are not a paragraph — they announce one.
     if (!fence && /^\s{0,3}#{1,6}\s/.test(line)) {
       if (out.length) break;
       continue;
@@ -94,8 +94,8 @@ export function parseDocOutline(markdown: string): DocOutline {
   const raw: { title: string; body: string[] }[] = [];
   let current: { title: string; body: string[] } | null = null;
   let fence = false;
-  // Der Vorspann gilt nur, solange noch kein Abschnitt begonnen hat und noch
-  // kein normaler Text kam — ein Zitat mitten im Dokument ist Inhalt.
+  // The preamble only applies as long as no section has begun yet and no
+  // normal text has come yet — a quote in the middle of the document is content.
   let inLeadingNote = false;
 
   for (const line of lines) {
@@ -127,8 +127,8 @@ export function parseDocOutline(markdown: string): DocOutline {
     }
 
     if (current === null) {
-      // Text vor dem ersten `##`, der kein Vorspann ist: ein Dokument ganz
-      // ohne Gliederung darf nicht verschwinden.
+      // Text before the first `##` that is not a preamble: a document entirely
+      // without an outline must not disappear.
       current = { title: "", body: [] };
       raw.push(current);
     }
@@ -148,9 +148,9 @@ export function parseDocOutline(markdown: string): DocOutline {
     })
     .filter((s) => s.title !== "" || s.body !== "");
 
-  // Ziel ans Ende: der Operator hat es selbst formuliert und liest es nicht
-  // noch einmal, wenn er auf den Stand schaut. Innerhalb der beiden Gruppen
-  // bleibt die Reihenfolge des Dokuments erhalten.
+  // Goal to the end: the operator formulated it themselves and does not read it
+  // again when looking at the status. Within the two groups
+  // the document order is preserved.
   const ordered = [...sections.filter((s) => !s.isGoal), ...sections.filter((s) => s.isGoal)];
 
   const leadSection = ordered.find((s) => !s.isGoal && s.preview);

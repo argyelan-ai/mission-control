@@ -235,7 +235,7 @@ function PhaseSection({
   onTaskClick: (task: Task) => void;
   repoUrl?: string | null;
   /** The newest head run per task, from the ONE shared fetch in
-   *  `ProjectDetail` (heads-sichtbar PR 3, bauplan §4: "ein Abruf für die
+   *  `ProjectDetail` (heads-sichtbar PR 3, bauplan §4: "one fetch for the
    *  ganze Liste") — never queried per row. */
   headByTask: Map<string, HeadRun>;
 }) {
@@ -572,7 +572,7 @@ export function ProjectDetail({
   const t = useTranslations("tasks");
   const [showTagManager, setShowTagManager] = useState(false);
   // One shared fetch for the whole project view (heads-sichtbar PR 3,
-  // bauplan §4: "ein Abruf für die ganze Liste") — every phase's subtasks
+  // bauplan §4: "one fetch for the whole list") — every phase's subtasks
   // and the standalone list below read from this one map, never per row.
   const { byTask: headByTask } = useHeadRuns();
 

@@ -143,7 +143,7 @@ export default function LoginPage() {
     >
       <AmbientBackground />
 
-      {/* ── Brand-Zone (links, Desktop) — asymmetrische Bühne ──────────── */}
+      {/* ── Brand zone (left, desktop) — asymmetric stage ───────────────── */}
       <div className="hidden md:flex flex-col justify-between flex-1 p-10 lg:p-14 relative z-10">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -343,7 +343,7 @@ export default function LoginPage() {
               </motion.p>
             )}
 
-            {/* Submit button — Akzent-Fläche, dunkler Text (Kontrast!) */}
+            {/* Submit button — accent surface, dark text (contrast!) */}
             <button
               type="submit"
               disabled={loading || !email.trim() || !password.trim()}

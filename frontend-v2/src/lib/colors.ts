@@ -18,8 +18,8 @@
  *
  * App-wide single source since June 2026 (previously components/homepage/colors.ts —
  * a re-export lives there for existing imports).
- * v4 (Juli 2026): argyelan-Cyan als Akzent entfernt (System A „Signal"),
- * blau-getönte Off-Blacks → neutrale Off-Blacks.
+ * v4 (July 2026): argyelan cyan removed as accent (System A "Signal"),
+ * blue-tinted off-blacks → neutral off-blacks.
  */
 
 // ── Colour helpers (ADR-087) ─────────────────────────────────────────────────
@@ -79,14 +79,14 @@ export const C = {
   borderActive: v("border-strong"),
   borderAccent: v("border-accent"),
 
-  // ONE accent — achromatisch (System A „Signal"): trägt über Helligkeit
-  // und Fläche, nicht über Buntheit.
+  // ONE accent — achromatic (System A "Signal"): carries through brightness
+  // and area, not through hue.
   accent: v("accent"),
   accentSubtle: v("accent-subtle"),
   accentHover: v("accent-light"),
   accentDeep: v("accent-deep"),
-  onAccent: v("on-accent"), // Text auf Akzent-Fläche
-  onStatus: v("on-status"), // Text auf voller Status-Fläche (dark = textPrimary)
+  onAccent: v("on-accent"), // text on accent surface
+  onStatus: v("on-status"), // text on full status surface (dark = textPrimary)
 
   // Status — die EINZIGEN bunten Tokens
   online: v("status-online"),
@@ -107,7 +107,7 @@ export const C = {
   codeBg: v("code-bg"), // syntax-highlighted code (dark in both modes)
   codeDim: v("code-dim"),
 
-  // Charts: Ressourcen-Serien tragen über Helligkeit, nicht über Farbton.
+  // Charts: resource series carry through brightness, not through hue.
   chart: {
     cpu: v("chart-cpu"),
     ram: v("chart-ram"),

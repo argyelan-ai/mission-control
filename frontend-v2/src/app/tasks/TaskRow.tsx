@@ -126,8 +126,8 @@ export function TaskRow({
 
   return (
     <div className="relative">
-      {/* Kein <button> als Container (nested-interactive): Titel-Button deckt
-          per ::after die ganze Zeile ab, Aktionen liegen mit z-[1] darüber. */}
+      {/* No <button> as a container (nested-interactive): the title button covers
+          the whole row via ::after, actions sit above it with z-[1]. */}
       <div className="w-full rounded-md transition-all bg-[var(--color-bg-surface)] hover:bg-[var(--color-bg-hover)] group" style={{ border: `1px solid ${C.border}` }}>
         <div className="flex items-center gap-3 px-3 py-2 text-left">
           <TaskStatusDot status={task.status} />

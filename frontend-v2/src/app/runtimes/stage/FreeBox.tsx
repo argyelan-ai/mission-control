@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * FreeBox — die freie Karte: Box läuft, kein Modell (Spec §3
- * „Kapazitäts-Ausweis"). Gleiche Zonen wie die Bühne, aber ohne Lauflicht.
+ * FreeBox — the free card: box running, no model (spec §3
+ * "capacity certificate"). Same zones as the stage, but without the running light.
  */
 
 import { useMemo } from "react";
@@ -30,8 +30,8 @@ export function FreeBox({
   onOpenCockpit,
 }: {
   host: Host;
-  /** Slot-Runtime (ADR-078) dieser Box, falls vorhanden — liefert Endpoint +
-   *  gebundene Agenten für eine sonst leere Box. */
+  /** Slot runtime (ADR-078) of this box, if present — provides endpoint +
+   *  bound agents for an otherwise empty box. */
   slot: Runtime | null;
   device?: Device;
   /** GET /runtimes cut this box's state probe off: nothing is known about
@@ -90,7 +90,7 @@ export function FreeBox({
   // page still paints from the unprobed rows, it is being checked.
   // Only the box's own check says it does not answer. The runtime watcher's
   // "dark" is about the MODEL port — an awake box without a model is dark
-  // there too, and read SCHLÄFT → PRÜFT → FREI in 2 s, once "asleep" next to
+  // there too, and read ASLEEP → CHECKING → FREE in 2 s, once "asleep" next to
   // "Start model" (round-4 user test t3 S1, r2 S1). Until the check is in,
   // the card is being checked.
   const unreachable = metrics?.reachable === false;

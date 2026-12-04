@@ -1,63 +1,63 @@
 "use client";
 
 /**
- * FlowEdge — das „Lauflicht" um die Kartenkante (Spec §2 Zone 0).
+ * FlowEdge - the "running light" around the card edge (spec §2 zone 0).
  *
- * Vier SVG-Rect-Lagen (Deckung 1/.5/.25/.1) ziehen als heller Kopf mit
- * ausblendendem Schweif um den Kartenrand. Bewegung läuft über rAF-JS statt
- * CSS `stroke-dashoffset` + `pathLength` — Safari rendert `pathLength` auf
- * einem `<rect>` inkonsistent, ein JS-getriebener `stroke-dashoffset` ist
- * überall gleich. Der rAF-Tick schreibt die Offsets direkt in die Rects
- * (Refs) — kein React-Re-Render pro Frame.
+ * Four SVG rect layers (opacity 1/.5/.25/.1) travel as a bright head with
+ * a fading tail around the card edge. Motion runs via rAF JS instead of
+ * CSS `stroke-dashoffset` + `pathLength` - Safari renders `pathLength` on
+ * a `<rect>` inconsistently, a JS-driven `stroke-dashoffset` is
+ * the same everywhere. The rAF tick writes the offsets directly into the rects
+ * (refs) - no React re-render per frame.
  *
- * Geometrie (Nachlese 09.09.):
- *  - Grösse = Layout-Grösse aus dem ResizeObserver (`contentRect`), NICHT
- *    `getBoundingClientRect()`: die ist transform-behaftet und lieferte
- *    während des framer-motion-Layout-Übergangs (scaleY) eine gestauchte
- *    Höhe, die dann für immer stehen blieb.
- *  - Eckradius folgt dem `border-radius` der Karte (konzentrisch, der Strich
- *    liegt 1.75 px innerhalb der Aussenkante).
- *  - Muster-Periode = echte Pfadlänge des abgerundeten Rechtecks, sonst
- *    setzt das Licht einmal pro Runde aus.
- *  - Alle Lagen enden am Kopf → der Schweif liegt hinter dem Kopf.
+ * Geometry (retrospective 09-09):
+ *  - Size = layout size from the ResizeObserver (`contentRect`), NOT
+ *    `getBoundingClientRect()`: that one is transform-affected and during
+ *    the framer-motion layout transition (scaleY) returned a squashed
+ *    height that then stayed forever.
+ *  - Corner radius follows the card's `border-radius` (concentric, the stroke
+ *    lies 1.75 px inside the outer edge).
+ *  - Pattern period = real path length of the rounded rectangle, otherwise
+ *    the light drops out once per lap.
+ *  - All layers end at the head -> the tail lies behind the head.
  *
- * Nur wenn sichtbar (IntersectionObserver) und nur wenn die Karte "live" ist
- * (serving/switching) läuft die Animation — `prefers-reduced-motion` hält
- * die Lagen still und gedimmt, eine gestoppte/leere/blaupausene Karte bekommt
- * gar kein FlowEdge (die aufrufende Stage rendert es dann einfach nicht).
+ * The animation runs only when visible (IntersectionObserver) and only when the card is "live"
+ * (serving/switching) - `prefers-reduced-motion` keeps
+ * the layers still and dimmed, a stopped/empty/blueprint card gets
+ * no FlowEdge at all (the calling stage simply does not render it).
  */
 
 import { useEffect, useRef, useState } from "react";
 
 export type FlowKind = "live" | "quiet" | "dim" | "dead";
 
-// Sekunden pro Runde je Zustand (Spec §2 Zone 0).
+// Seconds per lap per state (spec §2 zone 0).
 const DURATION_S: Record<FlowKind, number> = {
   live: 7,
   quiet: 16,
   dim: 16,
-  dead: 0, // still — kein Loop
+  dead: 0, // still - no loop
 };
 
 const LAYER_OPACITY = [1, 0.5, 0.25, 0.1];
-// Schweiflänge je Lage als Bruchteil des Umfangs.
+// Tail length per layer as a fraction of the perimeter.
 const LAYER_LENGTH_FRAC = [0.02, 0.05, 0.08, 0.12];
 
-// Abstand Strich-Mitte zur SVG-Kante; die SVG sitzt in der Padding-Box, also
-// 1 px (Kartenrand) weiter innen als die Aussenkante.
+// Distance of stroke centre to the SVG edge; the SVG sits in the padding box, so
+// 1 px (card border) further inside than the outer edge.
 const STROKE_INSET = 0.75;
 const CARD_BORDER = 1;
 const FALLBACK_RADIUS = 8;
 
-/** Pfadlänge eines Rechtecks mit abgerundeten Ecken (Radius geklemmt auf die halbe kurze Seite). */
+/** Path length of a rectangle with rounded corners (radius clamped to half the short side). */
 export function roundedRectPerimeter(w: number, h: number, r: number): number {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   return 2 * (w + h) - 8 * rr + 2 * Math.PI * rr;
 }
 
 /**
- * `stroke-dashoffset` je Lage, so dass jede Lage am Kopf (Lage 0) ENDET.
- * Lage i belegt [head + len0 − len_i, head + len0]; Sichtbereich beginnt bei −offset.
+ * `stroke-dashoffset` per layer, so that every layer ENDS at the head (layer 0).
+ * Layer i occupies [head + len0 - len_i, head + len0]; the visible range starts at -offset.
  */
 export function layerDashOffsets(head: number, lens: number[]): number[] {
   return lens.map((len) => -(head + lens[0] - len));
@@ -108,7 +108,7 @@ export function FlowEdge({ kind }: { kind: FlowKind }) {
     const parent = el.parentElement;
     if (!parent || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([entry]) => {
-      // Layout-Grösse — transform-unabhängig (siehe Kopfkommentar).
+      // Layout size - transform-independent (see header comment).
       setSize({ w: entry.contentRect.width, h: entry.contentRect.height });
       setRadius(readCardRadius(parent));
     });

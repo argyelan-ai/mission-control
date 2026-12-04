@@ -50,7 +50,7 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** "überschrieben" — this value comes from the settings page, not from .env.
+/** "overridden" — this value comes from the settings page, not from .env.
  *  Without it the page cannot answer "why is it set to that?". */
 function OverriddenBadge({ shown }: { shown: boolean }) {
   const t = useTranslations("settings.aiProviders");

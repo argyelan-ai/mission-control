@@ -8,10 +8,10 @@ interface GlassCardProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * v3: historischer Name — ist längst keine Glass-Card mehr.
- * Flache Surface: bg-surface, 1px Border, eckige Radien, kein Blur,
- * kein Highlight-Streak, kein Glow-Schatten. `glow` wird akzeptiert
- * (API-Kompatibilität), aber ignoriert — farbige Schatten sind v3-verboten.
+ * v3: historical name — has long since stopped being a glass card.
+ * Flat surface: bg-surface, 1px border, square radii, no blur,
+ * no highlight streak, no glow shadow. `glow` is accepted
+ * (API compatibility) but ignored — coloured shadows are forbidden in v3.
  */
 export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
   ({ children, className, glow: _glow, onClick, ...props }, ref) => {

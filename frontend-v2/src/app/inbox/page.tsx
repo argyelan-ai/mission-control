@@ -130,8 +130,8 @@ function InboxView() {
   const tHeads = useTranslations("heads");
   const qc = useQueryClient();
   const { activeBoardId } = useAppStore();
-  // One shared fetch (heads-sichtbar PR 3, bauplan §4: "ein Abruf für die
-  // ganze Liste") — looks up which review card a head finished, without a
+  // One shared fetch (heads-visible PR 3, blueprint §4: "one fetch for the
+  // whole list") — looks up which review card a head finished, without a
   // query per row. The head-questions bucket below has its own run objects
   // already (`useInbox`'s own `heads.list()` call, unbounded by recency —
   // an open question must never age out of sight) and needs no lookup.
