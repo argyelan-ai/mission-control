@@ -1,7 +1,6 @@
 {
   "_why": "de value = en value is correct here: product, tool and harness names, units, abbreviations (PR, ID, URL, GPU, RAM, MCP, SSH), mode words (ECO, BOOST, Plan, Standard) and established German loanwords (Chat, Skills, Repos, Terminal, Name, Status, Agent, Board, Details, Start, Tag, Job, Bot, App). Seeded from the language audit of 2026-12-04, appendix C. Add a key only for one of these reasons.",
   "keys": [
-    "agents.config",
     "agents.detail.homepage",
     "agents.detail.scopes",
     "agents.detail.skills",
@@ -67,6 +66,7 @@
     "benchSheet.row.test",
     "benchSheet.start",
     "browserLive.live",
+    "buildingBlocks.names.browser",
     "chat.error.details",
     "chat.event.fromMc",
     "chat.event.system",

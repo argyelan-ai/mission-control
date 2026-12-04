@@ -21,7 +21,7 @@ function entry(overrides: Partial<TaskTimelineEntry>): TaskTimelineEntry {
 describe("timelineTitle (German UI never shows the backend's English title)", () => {
   it("milestones come from the catalog", () => {
     expect(timelineTitle(tDe, entry({ kind: "created" }))).toBe("Aufgabe erstellt");
-    expect(timelineTitle(tDe, entry({ kind: "dispatched", title: "Dispatched to agent" }))).toBe("An Agent übergeben");
+    expect(timelineTitle(tDe, entry({ kind: "dispatched", title: "Dispatched to agent" }))).toBe("An Agent übergeben"); // lang-de-ok
     expect(timelineTitle(tEn, entry({ kind: "acked", title: "Acknowledged by agent" }))).toBe("Acknowledged by agent");
   });
 
@@ -42,7 +42,7 @@ describe("timelineTitle (German UI never shows the backend's English title)", ()
       title: "review → done",
       meta: { event_type: "task.status_changed", detail: { old_status: "review", new_status: "done" } },
     });
-    expect(timelineTitle(tDe, step)).toBe("Zur Prüfung → Erledigt");
+    expect(timelineTitle(tDe, step)).toBe("Zur Prüfung → Erledigt"); // lang-de-ok
   });
 
   it("an activity event with a catalog label uses it, otherwise keeps the backend title", () => {
