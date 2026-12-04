@@ -24,8 +24,8 @@ async def broadcast(channel: str, event_type: str, data: dict) -> None:
     await redis.publish(channel, payload)
 
 
-# Uebersetzer je Kanal: bekommt (Kanalname, geparste Nutzlast) und gibt die
-# Nutzlast zurueck — umgeschrieben oder unveraendert — oder None zum Verwerfen.
+# Per-channel translator: receives (channel name, parsed payload) and returns the
+# payload — rewritten or unchanged — or None to drop it.
 Transform = Callable[[str, dict], dict | None]
 
 
@@ -41,11 +41,11 @@ async def _sse_generator(
 
     try:
         while True:
-            # ``timeout`` MUSS an get_message selbst: ohne ihn (Standard 0.0)
-            # kehrt redis-py sofort mit None zurueck, ``wait_for`` lief darum
-            # nie in seinen Timeout, und jede Runde schickte einen Ping —
-            # 57 000 pro Sekunde und 1,4 MB/s je offenem Tab (Live-Befund
-            # 02.09.2026, seit dem ersten Release).
+            # ``timeout`` MUST go to get_message itself: without it (default 0.0)
+            # redis-py returns None immediately, ``wait_for`` therefore never ran
+            # into its timeout, and every round sent a ping —
+            # 57,000 per second and 1.4 MB/s per open tab (live finding
+            # 2026-09-02, since the first release).
             message = await pubsub.get_message(
                 ignore_subscribe_messages=True, timeout=ping_interval
             )

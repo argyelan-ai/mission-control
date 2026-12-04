@@ -529,7 +529,7 @@ async def test_consistency_request_changes_ship_ready_blocked(make_board, make_a
                     actor_agent=reviewer,
                 )
             assert exc_info.value.status_code == 409
-            assert "Widerspruch" in str(exc_info.value.detail)
+            assert "Contradiction" in str(exc_info.value.detail)
 
 
 # ── Test 12: Consistency guard — hold + ship-ready = 409 ─────────────
@@ -559,7 +559,7 @@ async def test_consistency_hold_ship_ready_blocked(make_board, make_agent, make_
                     actor_agent=reviewer,
                 )
             assert exc_info.value.status_code == 409
-            assert "Widerspruch" in str(exc_info.value.detail)
+            assert "Contradiction" in str(exc_info.value.detail)
 
 
 # ── Test 13: Consistency guard — approve + not ship-ready = 409 ──────
@@ -592,7 +592,7 @@ async def test_consistency_approve_not_ship_ready_blocked(make_board, make_agent
                     actor_agent=reviewer,
                 )
             assert exc_info.value.status_code == 409
-            assert "Widerspruch" in str(exc_info.value.detail)
+            assert "Contradiction" in str(exc_info.value.detail)
 
 
 # ── Test 14: Consistency guard — approve + ship-ready = OK ───────────

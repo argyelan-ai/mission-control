@@ -1,34 +1,34 @@
-"""Kanal-agnostische Jarvis-Persona (ADR-061).
+"""Channel-agnostic Jarvis persona (ADR-061).
 
-Der Persona-Text war frueher fest in ``voice_worker/main.py`` verdrahtet
-(``JARVIS_INSTRUCTIONS``) und mit LiveKit-/Voice-spezifischen Formulierungen
-durchsetzt (Aussprache, Voice-Drawer-Cards, gesprochene Brueckenwoerter).
+The persona text used to be hard-wired in ``voice_worker/main.py``
+(``JARVIS_INSTRUCTIONS``) and interleaved with LiveKit/voice-specific wording
+(pronunciation, voice-drawer cards, spoken bridge words).
 
-Hier ist die Persona in drei Teile zerlegt:
+Here the persona is split into three parts:
 
-- ``PERSONA_CORE`` — wer Jarvis ist, das Team-Roster, die Grundregeln und
-  die Tool-Trigger. Gilt fuer JEDEN Kanal (Voice, Telegram, spaeter mehr).
-- ``VOICE_ADDENDUM`` — nur fuer den gesprochenen Kanal: Aussprache, gesprochene
-  Brueckenwoerter waehrend Tool-Calls, Voice-Drawer-Cards (show_*).
-- ``TELEGRAM_ADDENDUM`` — nur fuer den Text-/Telegram-Kanal: kein Display mit
-  Cards, dafuer Links/Pfade im Text, Graph-Highlight nicht verfuegbar.
+- ``PERSONA_CORE`` — who Jarvis is, the team roster, the ground rules and
+  the tool triggers. Applies to EVERY channel (voice, Telegram, more later).
+- ``VOICE_ADDENDUM`` — only for the spoken channel: pronunciation, spoken
+  bridge words during tool calls, voice-drawer cards (show_*).
+- ``TELEGRAM_ADDENDUM`` — only for the text/Telegram channel: no display with
+  cards, links/paths in the text instead, graph highlight not available.
 
-``build_instructions(channel, briefing_ctx=None)`` setzt Core + das passende
-Kanal-Addendum (plus optionalen Briefing-Kontext) zusammen.
+``build_instructions(channel, briefing_ctx=None)`` assembles core + the matching
+channel addendum (plus optional briefing context).
 
 ## Live-Split (ADR-083, GPT-Live/``delegation="responses"``)
 
-Full-Duplex-Voice-Modelle wie ``gpt-live-1`` trennen Stimme und Denken strikt:
-``session.instructions`` (Voice-Layer) steuert NUR den gesprochenen Stil — das
-Voice-Modell ruft selbst keine Tools auf und braucht die Tool-/Verfahrensregeln
-nicht (tote Last im knappen Voice-Prompt-Budget). Das Backend-Responses-Modell
-(``delegation.responses.instructions``) bekommt die vollen Verfahrensregeln
-(Tool-Trigger, Honesty-Regeln, Team-Roster) — dort werden die Tools wirklich
-aufgerufen. ``build_live_voice_instructions()`` und
-``build_live_delegation_instructions()`` liefern diese zwei getrennten
-Bloecke. Beide bleiben bewusst IN diesem Modul (kein separater Persona-Pfad
-nur fuer Live, ADR-061 gilt weiter) und speisen aus denselben Parametern
-(``operator_name``, ``frontier_enabled``, ``briefing_ctx``) wie
+Full-duplex voice models like ``gpt-live-1`` strictly separate voice and thinking:
+``session.instructions`` (voice layer) controls ONLY the spoken style — the
+voice model itself calls no tools and does not need the tool/procedure rules
+(dead weight in the tight voice prompt budget). The backend responses model
+(``delegation.responses.instructions``) gets the full procedure rules
+(tool triggers, honesty rules, team roster) — that is where the tools are
+really called. ``build_live_voice_instructions()`` and
+``build_live_delegation_instructions()`` deliver these two separate
+blocks. Both deliberately stay IN this module (no separate persona path
+just for live, ADR-061 still applies) and draw on the same parameters
+(``operator_name``, ``frontier_enabled``, ``briefing_ctx``) as
 ``build_instructions()``.
 """
 
@@ -37,10 +37,10 @@ from __future__ import annotations
 from jarvis_core.channels import Channel
 
 
-#: Neutrale Anrede, wenn kein Name konfiguriert/erreichbar ist. Der Voice-Agent
-#: muss auch ohne Backend starten koennen — dann bleibt es beim generischen Wort.
-#: Alle Persona-Saetze mit ``{operator}`` sind so formuliert, dass sie sowohl mit
-#: einem Namen ("Mark") als auch mit dieser Dativ-Wendung grammatikalisch stimmen.
+#: Neutral form of address when no name is configured/reachable. The voice agent
+#: must be able to start even without a backend — then it stays with the generic phrase.
+#: All persona sentences with ``{operator}`` are worded so that they are grammatical both with
+#: a name and with this German dative phrase.
 DEFAULT_OPERATOR = "dem Operator"
 
 
@@ -213,8 +213,8 @@ Du chattest mit {operator} per Telegram-Text. Er tippt oder schickt Sprachnotize
 """
 
 
-# Nur eingefuegt wenn das ask_frontier-Tool aktiv ist (JARVIS_FRONTIER_ENABLED).
-# Sonst waere es ein toter Verweis auf ein Tool, das gar nicht im Schema steht.
+# Only inserted when the ask_frontier tool is active (JARVIS_FRONTIER_ENABLED).
+# Otherwise it would be a dead reference to a tool that is not in the schema at all.
 FRONTIER_ADDENDUM = """\
 SCHWERE FRAGEN — ask_frontier
 - SCHWERE FRAGE (Analyse, Planung, Konzept, Abwaegung, Wissensfrage die NICHT im
@@ -226,8 +226,8 @@ SCHWERE FRAGEN — ask_frontier
 """
 
 
-# Kanal-Name → Addendum. Getrennt vom ``Channel``-Dataclass gehalten, damit die
-# Kanal-Definition (channels.py) keinen Persona-Text kennen muss.
+# Channel name → addendum. Kept separate from the ``Channel`` dataclass so that the
+# channel definition (channels.py) does not have to know any persona text.
 _ADDENDA = {
     "voice": VOICE_ADDENDUM,
     "telegram": TELEGRAM_ADDENDUM,
@@ -240,18 +240,18 @@ def build_instructions(
     frontier_enabled: bool | None = None,
     operator_name: str | None = None,
 ) -> str:
-    """Setzt die Persona fuer einen Kanal zusammen.
+    """Assembles the persona for a channel.
 
     Args:
-        channel: Ziel-Kanal (bestimmt welches Addendum angehaengt wird).
-        briefing_ctx: optionaler vorformatierter Briefing-Kontext-Block, der als
-            "Aktueller Kontext (Pre-Session Briefing)" angehaengt wird.
-        frontier_enabled: ob die ask_frontier-Passage eingefuegt wird. None →
-            aus dem Environment (JARVIS_FRONTIER_ENABLED) lesen, damit die Persona
-            keinen toten Verweis auf ein deaktiviertes Tool traegt.
-        operator_name: Anzeigename des Operators (aus users.preferred_name).
-            None/leer → neutrale Anrede, damit ein Backend-Ausfall den Agenten
-            nicht am Starten hindert.
+        channel: target channel (determines which addendum is appended).
+        briefing_ctx: optional pre-formatted briefing context block, appended as
+            "Aktueller Kontext (Pre-Session Briefing)".
+        frontier_enabled: whether the ask_frontier passage is inserted. None →
+            read from the environment (JARVIS_FRONTIER_ENABLED), so that the persona
+            carries no dead reference to a disabled tool.
+        operator_name: display name of the operator (from users.preferred_name).
+            None/empty → neutral form of address, so that a backend outage does
+            not prevent the agent from starting.
     """
     if frontier_enabled is None:
         from jarvis_core import frontier
@@ -266,10 +266,10 @@ def build_instructions(
         parts.append(
             "## Aktueller Kontext (Pre-Session Briefing)\n" + briefing_ctx
         )
-    # Platzhalter bewusst erst NACH dem Zusammenbau aufloesen (Addenda +
-    # Briefing-Block sind so mit erfasst) und bewusst per str.replace statt
-    # str.format — der Persona-Text enthaelt geschweifte Klammern in Beispielen,
-    # die format() sprengen wuerden.
+    # Deliberately resolve the placeholder only AFTER assembly (addenda +
+    # briefing block are thus covered too) and deliberately via str.replace instead of
+    # str.format — the persona text contains curly braces in examples
+    # that would break format().
     return "\n\n".join(p.strip() for p in parts if p and p.strip()).replace(
         "{operator}", who
     )
@@ -277,16 +277,16 @@ def build_instructions(
 
 # ── Live-Split (ADR-083) ──────────────────────────────────────────────
 #
-# GPT-Live (``delegation="responses"``) trennt Stimme und Denken hart: das
-# Voice-Modell selbst ruft nie ein Tool auf, das Backend-Responses-Modell tut
-# es exakt wie bei Realtime. Deshalb zwei separate, kurze Bloecke statt der
-# vollen PERSONA_CORE fuer beide Seiten (siehe Review, docs im PR #490/ADR-083):
-# Voice-Layer = NUR Sprechstil (knappes Prompt-Budget, keine tote Tool-Last),
-# Backend-Layer = die vollen Verfahrens-/Honesty-/Team-Regeln, dort wo sie
-# tatsaechlich gebraucht werden. Bewusst Englisch (wie OpenAIs eigene
-# Live-API-Doku-Beispiele) — die Sprach-Anweisung "antworte auf Deutsch"
-# steht explizit selbst im Text, das gilt fuer die gesprochene/geschriebene
-# AUSGABE, nicht fuer die Prompt-Sprache.
+# GPT-Live (``delegation="responses"``) hard-separates voice and thinking: the
+# voice model itself never calls a tool, the backend responses model does
+# so exactly like with Realtime. Hence two separate, short blocks instead of the
+# full PERSONA_CORE for both sides (see review, docs in PR #490/ADR-083):
+# voice layer = ONLY speaking style (tight prompt budget, no dead tool weight),
+# backend layer = the full procedure/honesty/team rules, where they are
+# actually needed. Deliberately English (like OpenAI's own
+# live API doc examples) — the language instruction "answer in German"
+# is itself explicit in the text, that applies to the spoken/written
+# OUTPUT, not to the prompt language.
 LIVE_VOICE_INSTRUCTIONS = """\
 You are Jarvis, the operator's concierge voice in Mission Control — talk like
 a sharp colleague on a call, not like an assistant reading a screen. Speak
@@ -369,8 +369,8 @@ plain sentence.\
 """
 
 
-# Nur angehaengt wenn ask_frontier aktiv ist (JARVIS_FRONTIER_ENABLED) — sonst
-# toter Tool-Verweis im Backend-Prompt, siehe FRONTIER_ADDENDUM oben.
+# Only appended when ask_frontier is active (JARVIS_FRONTIER_ENABLED) — otherwise
+# a dead tool reference in the backend prompt, see FRONTIER_ADDENDUM above.
 LIVE_FRONTIER_ADDENDUM = """\
 HEAVY QUESTIONS — ask_frontier
 For analysis, planning, weighing options, or a knowledge question NOT in the
@@ -383,17 +383,17 @@ not lookup.\
 
 
 def build_live_voice_instructions(operator_name: str | None = None) -> str:
-    """Voice-Layer-Instructions fuer GPT-Live (``session.instructions``).
+    """Voice-layer instructions for GPT-Live (``session.instructions``).
 
-    Kurz gehalten (ADR-083): nur Sprechstil, Tempo, Sprach-Switch,
-    Brueckenwoerter, Delegations-Trigger — KEINE Tool-/Verfahrensregeln (das
-    Voice-Modell ruft bei ``delegation="responses"`` selbst nie ein Tool auf).
+    Kept short (ADR-083): only speaking style, pace, language switch,
+    bridge words, delegation triggers — NO tool/procedure rules (the
+    voice model itself never calls a tool with ``delegation="responses"``).
 
-    ``operator_name`` wird hier bewusst entgegengenommen (Signatur-Symmetrie
-    zu ``build_instructions()``/``build_live_delegation_instructions()``),
-    aber nicht gebraucht — der Text spricht generisch von "the operator";
-    die persoenliche Anrede kommt ueber die gesprochene Begruessung
-    (``voice_worker/main.py::_build_greeting``), nicht ueber diesen Block.
+    ``operator_name`` is deliberately accepted here (signature symmetry
+    with ``build_instructions()``/``build_live_delegation_instructions()``),
+    but not used — the text speaks generically of "the operator";
+    the personal address comes via the spoken greeting
+    (``voice_worker/main.py::_build_greeting``), not via this block.
     """
     return LIVE_VOICE_INSTRUCTIONS.strip()
 
@@ -403,12 +403,12 @@ def build_live_delegation_instructions(
     frontier_enabled: bool | None = None,
     operator_name: str | None = None,
 ) -> str:
-    """Backend-Layer-Instructions fuer GPT-Live (``delegation.responses.instructions``).
+    """Backend-layer instructions for GPT-Live (``delegation.responses.instructions``).
 
-    Traegt die vollen Verfahrens-/Tool-/Honesty-Regeln — dort werden die
-    Tools tatsaechlich aufgerufen (Responses-Delegation). Gleiche Parameter
-    wie ``build_instructions()``, damit Live nicht aus einer zweiten,
-    divergierenden Quelle speist (ADR-061 bleibt gueltig).
+    Carries the full procedure/tool/honesty rules — that is where the
+    tools are actually called (responses delegation). Same parameters
+    as ``build_instructions()``, so that live does not draw on a second,
+    diverging source (ADR-061 remains valid).
     """
     if frontier_enabled is None:
         from jarvis_core import frontier

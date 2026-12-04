@@ -38,10 +38,10 @@ CostKind = Literal["local", "api_price", "subscription", "unknown"]
 Locality = Literal["local", "cloud"]
 PresetId = Literal["standard", "quick", "effort_ladder", "rerun"]
 Trigger = Literal["runtimes", "quick", "template", "rerun", "auto_switch", "list"]
-# Human states (concept §3): Läuft · Wartet (Grund) · Fertig ·
-# Fertig – Zahlen fehlen (Grund) · Abgebrochen (Grund)
+# Human states (concept §3): Running · Waiting (reason) · Done ·
+# Done – numbers missing (reason) · Aborted (reason)
 BenchTestState = Literal["waiting", "running", "done", "done_missing", "aborted"]
-# List sections (P7): Läuft (running + waiting) · Braucht Blick · Fertig
+# List sections (P7): Running (running + waiting) · Needs a look · Done
 Section = Literal["running", "needs_look", "done"]
 GateStatus = Literal["green", "amber", "red", "pending"]
 RunState = Literal["waiting", "running", "done", "failed"]
@@ -93,7 +93,7 @@ class Money(BaseModel):
 
     - local: ``usd`` None; ``hypothetical_usd`` = API list price for
       comparison only (shown small, never on a button).
-    - subscription: "über dein Ollama-Abo"; ``hypothetical_usd`` small.
+    - subscription: "via your Ollama subscription"; ``hypothetical_usd`` small.
     - api_price: real money; ``needs_confirmation`` True; over $1
       ``second_confirmation`` True (D4).
     - unknown: ``reason`` says why ("*" price fallback is unknown, never $0).
@@ -136,7 +136,7 @@ class EffortProbeView(BaseModel):
     """The effort chips as the probe really found them (critic 32 S3)."""
     status: ProbeStatus
     options: list[EffortOption] = Field(default_factory=list)
-    # First probe after serving_since — the stamp "geprüft am 21.10.".
+    # First probe after serving_since — the stamp "checked on 21.10.".
     probed_at: datetime | None = None
     default_observed: Literal["on", "off", "unknown"] = "unknown"
 

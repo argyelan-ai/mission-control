@@ -87,10 +87,10 @@ async def message_threads_for_agent(agent: Agent, session: AsyncSession) -> list
         )
     )
     dm_pairs = [(th, None) for th in dm_res.all()]
-    # Gruppen-Threads (Gruppenchat V1): Teilnahme steht in group_members, nicht
-    # in Thread.agent_id (der bleibt NULL — eine Gruppe gehört niemandem allein).
-    # Geschlossene Gruppen (closed_at) fallen raus wie beendete Gespräche.
-    # Second tuple entry None wie bei dm/chat: kein Task, kein Fast-Forward.
+    # Group threads (group chat V1): participation lives in group_members, not
+    # in Thread.agent_id (which stays NULL — a group belongs to no one alone).
+    # Closed groups (closed_at) drop out like ended conversations.
+    # Second tuple entry None as with dm/chat: no task, no fast-forward.
     group_res = await session.exec(
         select(Thread)
         .join(AgentGroup, AgentGroup.thread_id == Thread.id)  # type: ignore[arg-type]
@@ -115,13 +115,13 @@ async def message_threads_for_agent(agent: Agent, session: AsyncSession) -> list
         )
     )
     group_pairs += [(th, None) for th in session_res.all()]
-    # Offene Fragen AN den Lead (`mc ask --to boss`, Vorfall 10.09.2026): ein
-    # Worker fragt auf dem Thread SEINER Karte; der Lead haelt nur den
-    # Eltern-Task und sah den Thread nie — die Frage verschwand lautlos, der
-    # Worker wartete eine Runde und entschied dann allein. Ein Board-Lead
-    # nimmt deshalb zusaetzlich an jedem Task-Thread seines Boards teil, auf
-    # dem eine noch offene Frage mit to="boss" liegt (Teilnahme = Zustellung
-    # per Poll/Inbox UND Antwortrecht via thread_agent_may_write_to).
+    # Open questions TO the lead (`mc ask --to boss`, incident 2026-09-10): a
+    # worker asks on the thread of ITS card; the lead only holds the
+    # parent task and never saw the thread — the question vanished silently, the
+    # worker waited one round and then decided alone. A board lead
+    # therefore additionally participates in every task thread of its board on
+    # which a still-open question with to="boss" lies (participation = delivery
+    # via poll/inbox AND right to answer via thread_agent_may_write_to).
     # Second tuple entry is None ON PURPOSE (review #496 B1): with the task
     # attached, a done/failed card would fast-forward the fresh cursor past
     # the open question — exactly the incident's end state (worker asks, gets

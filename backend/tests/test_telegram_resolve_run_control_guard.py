@@ -178,14 +178,14 @@ async def test_stopped_task_callback_reports_held_not_generic_conflict(
 
     mock_answer.assert_awaited_once()
     _callback_id, answer_text = mock_answer.await_args.args
-    assert "gestoppt" in answer_text and "gehalten" in answer_text, answer_text
-    assert "zwischenzeitlich" not in answer_text, (
+    assert "stopped" in answer_text and "held" in answer_text, answer_text
+    assert "in the meantime" not in answer_text, (
         f"must not fall back to the task_conflict wording: {answer_text!r}"
     )
 
     mock_update.assert_awaited_once()
     resolver_note = mock_update.await_args.kwargs.get("resolver_note", "")
-    assert "gestoppt/gehalten" in resolver_note, resolver_note
+    assert "stopped/held" in resolver_note, resolver_note
 
 
 @pytest.mark.asyncio

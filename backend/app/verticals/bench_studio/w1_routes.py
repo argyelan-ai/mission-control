@@ -55,7 +55,7 @@ async def list_contestants(
     current_user=Depends(require_user),
 ):
     """All testable models: local (one row per engine) + cloud. Used by
-    "+ Gegner hinzufügen" and "Cloud-Modelle ›"."""
+    "+ Add opponent" and "Cloud models ›"."""
     return await w1_plan.list_contestants(session)
 
 

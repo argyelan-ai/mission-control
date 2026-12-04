@@ -1,18 +1,18 @@
 """Provider-neutrale Jarvis-Tools (ADR-061).
 
-Jedes Tool ist ein ``ToolSpec``: Name, Beschreibung, JSON-Schema der Parameter,
-ein async Handler und die Menge der Kanaele, auf denen es verfuegbar ist.
+Each tool is a ``ToolSpec``: name, description, JSON schema of the parameters,
+an async handler and the set of channels on which it is available.
 
-Der Handler bekommt immer ``(client, channel, **kwargs)``:
-- ``client`` — ein Objekt mit den ``mc_client``-Koroutinen (create_task,
-  vault_search, voice_display, ...). In Produktion ist das das Modul
-  ``jarvis_core.mc_client``; in Tests ein Mock.
-- ``channel`` — der aktive ``Channel``; Handler degradieren ihr Verhalten
-  anhand von ``channel.supports_cards`` / ``supports_graph_highlight``.
+The handler always receives ``(client, channel, **kwargs)``:
+- ``client`` — an object with the ``mc_client`` coroutines (create_task,
+  vault_search, voice_display, ...). In production this is the module
+  ``jarvis_core.mc_client``; in tests a mock.
+- ``channel`` — the active ``Channel``; handlers degrade their behaviour
+  based on ``channel.supports_cards`` / ``supports_graph_highlight``.
 
-Die Voice-Wrapper (LiveKit ``@function_tool`` in ``voice_worker/main.py``) und der
-Text-``JarvisBrain`` (Telegram) rufen dieselben Handler auf — eine einzige Quelle
-der Tool-Wahrheit fuer alle Kanaele.
+The voice wrappers (LiveKit ``@function_tool`` in ``voice_worker/main.py``) and the
+text ``JarvisBrain`` (Telegram) call the same handlers — a single source
+of tool truth for all channels.
 """
 
 from __future__ import annotations
@@ -38,11 +38,11 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]  # JSON Schema (OpenAI function-tool "parameters")
     handler: Handler
-    #: Kanal-Namen, auf denen dieses Tool angeboten wird. Leer = alle.
+    #: Channel names on which this tool is offered. Empty = all.
     channels: frozenset[str] = field(default_factory=frozenset)
-    #: Optionales Feature-Gate. Gibt es False zurueck, wird das Tool weder im
-    #: Schema angeboten noch dispatcht (env-basiert, pro Aufruf ausgewertet). None
-    #: = immer aktiv. Beispiel: ask_frontier hinter JARVIS_FRONTIER_ENABLED.
+    #: Optional feature gate. If it returns False, the tool is neither offered in
+    #: the schema nor dispatched (env-based, evaluated per call). None
+    #: = always active. Example: ask_frontier behind JARVIS_FRONTIER_ENABLED.
     enabled: Callable[[], bool] | None = None
 
     def available_on(self, channel: Channel) -> bool:
@@ -81,8 +81,8 @@ async def _dispatch_to_agent(
     priority: str = "medium",
 ) -> dict:
     logger.info("Tool: dispatch_to_agent(agent=%r, prio=%s)", agent_name, priority)
-    # Mindestqualitaet: ein Agent legt SOFORT los — eine zu duenne Anweisung fuehrt
-    # zu Fehlarbeit. Vor dem Dispatch abfangen und Jarvis nachfragen lassen.
+    # Minimum quality: an agent starts IMMEDIATELY — an instruction that is too thin leads
+    # to wasted work. Catch it before dispatch and let Jarvis ask back.
     if len((instruction or "").strip()) < 50:
         return {
             "ok": False,
@@ -100,8 +100,8 @@ async def _dispatch_to_agent(
 
 
 def _frontier_tool_enabled() -> bool:
-    """Feature-Gate fuer das ask_frontier-Tool (lazy import — jarvis_core.frontier
-    liest JARVIS_FRONTIER_ENABLED aus dem Environment)."""
+    """Feature gate for the ask_frontier tool (lazy import — jarvis_core.frontier
+    reads JARVIS_FRONTIER_ENABLED from the environment)."""
     from jarvis_core import frontier
     return frontier.is_tool_enabled()
 
@@ -112,9 +112,9 @@ async def _ask_frontier(
     question: str,
     context_hint: str | None = None,
 ) -> dict:
-    # Frontier-Delegation braucht keinen MC-Client — sie geht direkt an OpenAI
-    # (API-Key + Modell aus dem Environment, wie brain/transcribe). Der client-
-    # Parameter bleibt nur, damit die Handler-Signatur einheitlich ist.
+    # Frontier delegation needs no MC client — it goes straight to OpenAI
+    # (API key + model from the environment, like brain/transcribe). The client
+    # parameter stays only so the handler signature is uniform.
     logger.info("Tool: ask_frontier(len=%d, hint=%s)", len(question or ""), bool(context_hint))
     try:
         from jarvis_core import frontier
@@ -145,11 +145,11 @@ async def _list_tasks(
 
 
 async def _resolve_task(client, query: str) -> dict | None:
-    """Findet einen Task per Titel-Substring — erst offen, dann abgeschlossen.
+    """Finds a task by title substring — open first, then completed.
 
-    Die Reihenfolge ist Absicht: fragt der Operator nach "dem Briefing", meint
-    er meist das aktuelle. Erst wenn offen nichts passt, wird unter done
-    gesucht (dort liegen die Ergebnisse).
+    The order is intentional: if the operator asks for "the briefing", they
+    usually mean the current one. Only when nothing open matches is done
+    searched (that is where the results live).
     """
     q = (query or "").strip().lower()
     if not q:
@@ -198,17 +198,17 @@ async def _get_task_result(client, channel: Channel, query: str) -> dict:
         return {"ok": False, "error": str(e)}
 
 
-#: Checklist-Status, die als "abgehakt" zaehlen. ``skipped`` gehoert dazu:
-#: ein bewusst uebersprungener Schritt ist erledigt, nicht offen (siehe
+#: Checklist statuses that count as "ticked off". ``skipped`` belongs to them:
+#: a deliberately skipped step is done, not open (see
 #: `mc checklist skip --reason`).
 _CHECKLIST_CLOSED = frozenset({"done", "skipped"})
 
 
 def _item_is_done(item: dict) -> bool:
-    """Ist ein Checklist-Item abgeschlossen?
+    """Is a checklist item completed?
 
-    Der reale Endpoint liefert ``status``; ein boolesches ``done``/``checked``
-    wird zusaetzlich akzeptiert, damit ein Formwechsel das Tool nicht killt.
+    The real endpoint returns ``status``; a boolean ``done``/``checked``
+    is accepted in addition, so a shape change does not kill the tool.
     """
     if item.get("done") is not None:
         return bool(item.get("done"))
@@ -218,12 +218,12 @@ def _item_is_done(item: dict) -> bool:
 
 
 def _item_text(item: dict) -> str:
-    """Der Anzeigetext eines Checklist-Items (real: ``title``)."""
+    """The display text of a checklist item (real: ``title``)."""
     return str(item.get("title") or item.get("text") or item.get("label") or "")
 
 
 def _event_text(event: dict) -> str:
-    """Ein TaskEvent als vorlesbarer Einzeiler.
+    """A TaskEvent as a one-line read-aloud summary.
 
     Reale Felder: from_status / to_status / changed_by / reason. Ein freies
     ``message``/``event_type`` gewinnt, falls es je eins gibt.
@@ -245,11 +245,11 @@ def _event_text(event: dict) -> str:
 
 
 async def _task_progress(client, channel: Channel, query: str) -> dict:
-    """Wie weit ist ein laufender Task? Checkliste + letzte Ereignisse.
+    """How far along is a running task? Checklist + latest events.
 
-    Checkliste und Events werden EINZELN abgesichert: faellt eine Quelle aus,
-    liefert das Tool trotzdem den Rest — ein fehlender Endpoint darf die
-    Antwort nicht komplett verschlucken.
+    Checklist and events are guarded SEPARATELY: if one source fails,
+    the tool still returns the rest — a missing endpoint must not
+    swallow the answer entirely.
     """
     logger.info("Tool: task_progress(q=%r)", query)
     try:
@@ -301,12 +301,12 @@ _BRIEFING_KEYWORDS = ("briefing", "morgenbriefing")
 
 
 async def _summarize_text(text: str) -> dict:
-    """Faesst einen langen Deliverable-Text ueber das Frontier-Modell zusammen.
+    """Summarises a long deliverable text via the frontier model.
 
-    Ein Morgenbriefing hat ~19'000 Zeichen — nicht vorlesbar und zu teuer fuer
-    den Realtime-Kontext. Ist Frontier deaktiviert oder faellt der Aufruf aus,
-    meldet die Funktion das strukturiert zurueck und der Aufrufer faellt auf
-    einen Auszug zurueck (degraded), statt zu scheitern.
+    A morning briefing has ~19'000 characters — not readable aloud and too expensive for
+    the realtime context. If frontier is disabled or the call fails,
+    the function reports that in a structured way and the caller falls back to
+    an excerpt (degraded) instead of failing.
     """
     from jarvis_core import frontier
 
@@ -588,8 +588,8 @@ async def _show_memory(client, channel: Channel, query: str) -> dict:
             "snippet": (top.get("content") or "")[:280],
         }
         if not channel.supports_cards:
-            # Kein Display — den Fund als Text zurueckgeben, damit der Brain ihn
-            # im Chat vorlesen/zusammenfassen kann.
+            # No display — return the finding as text so the brain can
+            # read it out / summarise it in the chat.
             return {"ok": True, "degraded": True, "kind": "memory", **card_data}
         return await client.voice_display(kind="memory", data=card_data, title=card_data["title"])
     except Exception as e:
@@ -603,7 +603,7 @@ async def _show_url(client, channel: Channel, url: str, title: str | None = None
         parsed = urlparse(url)
         domain = parsed.netloc or url
         if not channel.supports_cards:
-            # Kein Display — der Brain schickt den Link einfach im Text mit.
+            # No display — the brain simply includes the link in the text.
             return {"ok": True, "degraded": True, "kind": "url", "url": url,
                     "domain": domain, "title": title}
         return await client.voice_display(
@@ -633,8 +633,8 @@ async def _show_file(client, channel: Channel, query: str) -> dict:
             "date": top.get("date"),
         }
         if not channel.supports_cards:
-            # Kein Display — Metadaten zurueck + Hinweis, dass die Datei per
-            # deliver_to_telegram tatsaechlich verschickt werden kann.
+            # No display — return metadata + a hint that the file can actually be
+            # sent via deliver_to_telegram.
             return {
                 "ok": True, "degraded": True, "kind": "file",
                 "hint": "use deliver_to_telegram to send the file", **card_data,
@@ -694,7 +694,7 @@ async def _highlight_graph(
 ) -> dict:
     logger.info("Tool: highlight_graph(agent=%s, type=%s, tag=%s)", agent, type, tag)
     if not channel.supports_graph_highlight:
-        # Der 3D-Memory-Graph existiert nur im Voice-/Desk-Frontend.
+        # The 3D memory graph exists only in the voice/desk frontend.
         return {
             "ok": False,
             "reason": "desk_only",
@@ -1018,12 +1018,12 @@ BY_NAME: dict[str, ToolSpec] = {t.name: t for t in ALL_TOOLS}
 
 
 def tools_for(channel: Channel) -> list[ToolSpec]:
-    """Die auf einem Kanal verfuegbaren + aktivierten Tools."""
+    """The tools available + enabled on a channel."""
     return [t for t in ALL_TOOLS if t.available_on(channel) and t.is_enabled()]
 
 
 def openai_tool_schemas(channel: Channel) -> list[dict[str, Any]]:
-    """Die Tool-Definitionen im OpenAI function-calling Format fuer einen Kanal."""
+    """The tool definitions in OpenAI function-calling format for a channel."""
     return [
         {
             "type": "function",
@@ -1040,10 +1040,10 @@ def openai_tool_schemas(channel: Channel) -> list[dict[str, Any]]:
 async def dispatch(
     name: str, client, channel: Channel, arguments: dict[str, Any]
 ) -> dict[str, Any]:
-    """Fuehrt den Handler eines Tools aus.
+    """Runs a tool's handler.
 
-    Unbekannte Tools oder auf diesem Kanal nicht verfuegbare Tools liefern einen
-    strukturierten Fehler statt zu werfen (der Brain narrativiert ihn).
+    Unknown tools or tools not available on this channel return a
+    structured error instead of raising (the brain narrates it).
     """
     spec = BY_NAME.get(name)
     if spec is None:
@@ -1054,8 +1054,8 @@ async def dispatch(
             "reason": "unavailable_on_channel",
             "message": f"Tool '{name}' ist auf {channel.label} nicht verfuegbar.",
         }
-    # Feature-Gate (z.B. ask_frontier hinter JARVIS_FRONTIER_ENABLED): auch wenn das
-    # Tool nicht im Schema steht, hier defensiv abfangen statt den Handler zu rufen.
+    # Feature gate (e.g. ask_frontier behind JARVIS_FRONTIER_ENABLED): even if the
+    # tool is not in the schema, defensively catch it here instead of calling the handler.
     if not spec.is_enabled():
         return {
             "ok": False,

@@ -186,9 +186,9 @@ def clean_line(text: str) -> str:
 #: "tell me …" never match. Only line 1 is cleaned; the Wortlaut stays as said.
 _FORWARD_PHRASES = (
     re.compile(
-        r"^\s*(?i:bitte\s+)?(?i:gib|sag|richte|teile?|leite)\s+(?i:(?:es|das|bitte|doch)\s+)*"
-        r"(?i:an\s+|dem\s+|der\s+)?[A-ZÄÖÜ][\w-]{1,20}(?i:\s+(?:bitte|doch))*"
-        r"(?i:\s+(?:weiter|aus|mit))?\s*[:,]\s*"
+        r"^\s*(?i:bitte\s+)?(?i:gib|sag|richte|teile?|leite)\s+(?i:(?:es|das|bitte|doch)\s+)*"  # lang-de-ok
+        r"(?i:an\s+|dem\s+|der\s+)?[A-ZÄÖÜ][\w-]{1,20}(?i:\s+(?:bitte|doch))*"  # lang-de-ok
+        r"(?i:\s+(?:weiter|aus|mit))?\s*[:,]\s*"  # lang-de-ok
     ),
     re.compile(
         r"^\s*(?i:please\s+)?(?i:tell|ask|pass\s+(?:this\s+|it\s+)?on\s+to)\s+"
@@ -222,13 +222,13 @@ def compose_message(text: str, verbatim: str) -> str:
 # ── stop command (voice PR 4) ─────────────────────────────────────────────
 
 #: Words that stop on their own. "halt" counts only because the WHOLE
-#: utterance must be stop words ("Das ist halt so" has other words).
+#: utterance must be stop words ("Das ist halt so" has other words).  # lang-de-ok
 _STOP_WORDS = frozenset({"stopp", "stop", "halt", "abbrechen", "abbruch", "cancel"})
 #: Two-word stop commands, as token pairs.
-_STOP_PAIRS = frozenset({("hör", "auf"), ("hoer", "auf"), ("hor", "auf")})
+_STOP_PAIRS = frozenset({("hör", "auf"), ("hoer", "auf"), ("hor", "auf")})  # lang-de-ok
 #: Politeness and urgency around a stop: "Bitte stopp", "Stop now", "Okay, stopp".
 _STOP_FILLERS = frozenset(
-    {"bitte", "please", "ok", "okay", "jetzt", "now", "sofort", "immediately", "hey", "sofortig", "right"}
+    {"bitte", "please", "ok", "okay", "jetzt", "now", "sofort", "immediately", "hey", "sofortig", "right"}  # lang-de-ok
 )
 #: An utterance longer than this is a sentence, not a stop command.
 _STOP_MAX_CHARS = 60
@@ -268,7 +268,7 @@ def _name_matches(heard: list[str], name: list[str]) -> bool:
 
 def is_stop_command(transcript: str, agent_name: str) -> bool:
     """True only when the WHOLE utterance is a stop command: stop words
-    ("Stopp", "Stop", "Halt", "Abbrechen", "Hör auf"), optionally with
+    ("Stopp", "Stop", "Halt", "Abbrechen", "Hoer auf"), optionally with
     politeness ("bitte", "now") and THIS agent's name at the start or end.
     Anything else — an object ("Stopp den Container"), a negation ("Stopp
     nicht"), a question, another agent's name — is not a stop (bauplan B3:

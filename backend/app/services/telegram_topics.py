@@ -1,22 +1,22 @@
 """Telegram forum topic <-> MC thread lifecycle.
 
-Ein Telegram-Thema (`message_thread_id`) bildet 1:1 auf einen MC-Thread ab
-(`threads.telegram_topic_id`). Dieser Service legt Themen an, benennt sie um und
-loescht alte — idempotent und ausfallsicher: ein Telegram-Fehler blockiert nie
-Agentenarbeit, er degradiert.
+A Telegram topic (`message_thread_id`) maps 1:1 to an MC thread
+(`threads.telegram_topic_id`). This service creates topics, renames them and
+deletes old ones — idempotent and failure-safe: a Telegram error never blocks
+agent work, it degrades.
 
-Live-Fakten (27.07.2026, am Produktiv-Bot gemessen):
-  * `createForumTopic`/`editForumTopic`/`deleteForumTopic` funktionieren im
-    Privatchat (Bot API 10.2, seit 14.07.2026).
-  * `closeForumTopic` funktioniert NICHT (`the chat is not a supergroup forum`) —
-    wird hier bewusst nicht benutzt.
-  * Der Chat wird erst zum Forum, wenn der Nutzer das erste Thema anlegt. Vorher
-    scheitert `createForumTopic` mit `the chat is not a forum` → sauber
-    degradieren (Thema NULL lassen), nicht werfen.
-  * Ratenlimit ~1 Nachricht/Sekunde pro Chat; HTTP 429 darf nicht crashen.
+Live facts (2026-07-27, measured against the production bot):
+  * `createForumTopic`/`editForumTopic`/`deleteForumTopic` work in a
+    private chat (Bot API 10.2, since 2026-07-14).
+  * `closeForumTopic` does NOT work (`the chat is not a supergroup forum`) —
+    deliberately not used here.
+  * The chat only becomes a forum once the user creates the first topic. Before
+    that `createForumTopic` fails with `the chat is not a forum` → degrade
+    cleanly (leave the topic NULL), do not raise.
+  * Rate limit ~1 message/second per chat; HTTP 429 must not crash.
 
-Der Telegram-Client wird injiziert (siehe `ForumTopicClient`), damit Tests ohne
-Netz laufen. `TelegramForumClient` ist die produktive Implementierung.
+The Telegram client is injected (see `ForumTopicClient`) so tests run without
+network. `TelegramForumClient` is the production implementation.
 """
 import logging
 import uuid
@@ -36,35 +36,35 @@ from app.models.thread import Thread
 
 logger = logging.getLogger(__name__)
 
-# Das Allgemein-Thema hat in Telegram keine eigene message_thread_id — Nachrichten
-# dorthin gehen ohne den Parameter. Wir reservieren 0 als Sentinel dafuer; er wird
-# nie in die DB geschrieben (der Thread bleibt telegram_topic_id IS NULL).
+# The General topic has no message_thread_id of its own in Telegram — messages
+# to it are sent without the parameter. We reserve 0 as a sentinel for it; it is
+# never written to the DB (the thread stays telegram_topic_id IS NULL).
 GENERAL_TOPIC_ID = 0
 
-# createForumTopic.name akzeptiert 1..128 Zeichen.
+# createForumTopic.name accepts 1..128 characters.
 TELEGRAM_TOPIC_NAME_MAX = 128
 
 _DONE_PREFIX = "✓ "
 
 
-# ── Fehlertypen ───────────────────────────────────────────────────────────
+# ── Error types ───────────────────────────────────────────────────────────
 
 class TelegramTopicError(Exception):
-    """Basisklasse fuer Fehler der Forum-Topic-API."""
+    """Base class for errors of the forum topic API."""
 
 
 class TelegramNotAForumError(TelegramTopicError):
-    """`createForumTopic` bevor der Nutzer den Chat zum Forum gemacht hat."""
+    """`createForumTopic` before the user turned the chat into a forum."""
 
 
 class TelegramRateLimitError(TelegramTopicError):
-    """HTTP 429 — zu viele Anfragen an diesen Chat."""
+    """HTTP 429 — too many requests to this chat."""
 
 
-# ── Client-Kontrakt + produktive Implementierung ──────────────────────────
+# ── Client contract + production implementation ──────────────────────────
 
 class ForumTopicClient(Protocol):
-    """Was der Service vom Telegram-Client braucht — in Tests gefaelscht."""
+    """What the service needs from the Telegram client — faked in tests."""
 
     async def create_forum_topic(self, name: str) -> int: ...
     async def edit_forum_topic(self, message_thread_id: int, name: str) -> None: ...
@@ -72,10 +72,10 @@ class ForumTopicClient(Protocol):
 
 
 class TelegramForumClient:
-    """Produktiver Client — spricht die Bot-API via httpx an.
+    """Production client — talks to the Bot API via httpx.
 
-    Uebersetzt Telegram-Antworten in die typisierten Fehler oben, damit der
-    Service `not a forum` von 429 von echten Fehlern unterscheiden kann.
+    Translates Telegram responses into the typed errors above so that the
+    service can tell `not a forum` and 429 apart from real errors.
     """
 
     def __init__(self, *, token: str | None = None, chat_id: str | int | None = None):
@@ -95,7 +95,7 @@ class TelegramForumClient:
         client = await self._get_client()
         try:
             resp = await client.post(self._url(method), data=payload)
-        except httpx.HTTPError as e:  # Netzfehler
+        except httpx.HTTPError as e:  # network error
             raise TelegramTopicError(f"{method} transport error: {e}") from e
         try:
             data = resp.json()
@@ -130,20 +130,20 @@ class TelegramForumClient:
         )
 
 
-# ── Hilfsfunktionen ───────────────────────────────────────────────────────
+# ── Helper functions ──────────────────────────────────────────────────────
 
 def _truncate(name: str, limit: int = TELEGRAM_TOPIC_NAME_MAX) -> str:
     name = name.strip()
     if len(name) <= limit:
         return name
-    return name[: limit - 1].rstrip() + "…"  # … zaehlt als ein Zeichen
+    return name[: limit - 1].rstrip() + "…"  # … counts as one character
 
 
 def _is_general_thread(thread: Thread) -> bool:
-    """Der Allgemein-Chat ist der DM-Thread (Mark <-> Boss) — er bekommt nie ein
-    eigenes Forum-Thema, sondern schreibt in den Chat-Stamm. Slack-verankerte
-    Gespraeche (kind="chat") behandeln wir auf Telegram genauso: ihr Anker ist
-    ein Slack-Konzept, ein Forum-Thema dafuer waere ein leerer Doppelgaenger."""
+    """The General chat is the DM thread (operator <-> Boss) — it never gets an
+    own forum topic but writes to the chat root. Slack-anchored
+    conversations (kind="chat") are treated the same way on Telegram: their anchor is
+    a Slack concept, a forum topic for them would be an empty duplicate."""
     return thread.kind in ("dm", "chat")
 
 
@@ -159,36 +159,36 @@ async def _load_project(session: AsyncSession, project_id) -> Project | None:
     return (await session.exec(select(Project).where(Project.id == project_id))).one_or_none()
 
 
-# Ein Subtask-Baum ist flach (Phase -> Task). Fuer den Aufstieg durch die
-# Parent-Kette gilt dieselbe Regel wie in der Zykluspruefung von
-# agent_task_status (Task b410d705): die Menge der bereits besuchten Tasks ist
-# die Schranke, nicht eine Tiefenzahl. Jeder Task hat genau einen
-# parent_task_id-Zeiger, also kann ein erneuter Besuch nur bedeuten, dass die
-# Kette schleift — `_seen` beendet den Lauf dann. Ein Depth-Cap hier haette
-# dieselbe Unsoundheit wie dort: er bricht mitten in einer legitimen (nur
-# tiefen) Kette ab und liefert still das falsche Thema, ohne dass es jemand
-# merkt. Der Unterschied zur Pruefstelle ist die Reaktion auf einen Zyklus:
-# dort wird abgelehnt (eine neue Kante in kaputte Daten), hier wird die
-# vorhandene Anzeige nur zugeordnet — also auf das eigene Thread-Thema
-# zurueckfallen und loggen, statt eine Topic-Aufloesung zu verweigern.
+# A subtask tree is flat (phase -> task). For the climb through the
+# parent chain the same rule applies as in the cycle check of
+# agent_task_status (task b410d705): the set of already visited tasks is
+# the bound, not a depth counter. Every task has exactly one
+# parent_task_id pointer, so a repeat visit can only mean that the
+# chain loops — `_seen` then ends the run. A depth cap here would have
+# the same unsoundness as there: it aborts in the middle of a legitimate (merely
+# deep) chain and silently returns the wrong topic without anyone
+# noticing. The difference from the check site is the reaction to a cycle:
+# there it is rejected (a new edge into broken data), here the
+# existing display is only being assigned — so fall back to the thread's own topic
+# and log, instead of refusing to resolve a topic.
 
 
 async def _resolve_topic_owner(session: AsyncSession, thread: Thread):
-    """Wem gehoert das Thema, in dem dieser Thread redet? (Marks Regeln)
+    """Who owns the topic this thread talks in? (the operator's rules)
 
-    Kette:
-      1. Gehoert der Task zu einem Projekt -> dem PROJEKT (ein Thema fuer alle
-         seine Tasks).
-      2. Ist es ein Subtask -> dem ELTERNTASK (dessen Thread bzw. dessen Projekt,
-         darum rekursiv).
-      3. Sonst -> dem Thread selbst (Ad-hoc-Task = eigenes Thema).
+    Chain:
+      1. If the task belongs to a project -> the PROJECT (one topic for all
+         its tasks).
+      2. If it is a subtask -> the PARENT TASK (its thread or its project,
+         hence recursive).
+      3. Otherwise -> the thread itself (ad-hoc task = own topic).
 
-    Gibt das Objekt zurueck, an dem `telegram_topic_id` haengt: eine `Project`-
-    oder eine `Thread`-Zeile.
+    Returns the object that `telegram_topic_id` hangs on: a `Project`
+    or a `Thread` row.
     """
     task = await _load_task(session, thread.task_id)
 
-    # Projekt-Bezug: am Task (kanonisch) oder am Thread (Side-Thread eines Projekts).
+    # Project link: on the task (canonical) or on the thread (side thread of a project).
     project_id = task.project_id if task is not None else None
     if project_id is None:
         project_id = thread.project_id
@@ -196,7 +196,7 @@ async def _resolve_topic_owner(session: AsyncSession, thread: Thread):
     if project is not None:
         return project
 
-    # Subtask: das Thema gehoert dem Elterntask. `seen` = Schranke (s.o.).
+    # Subtask: the topic belongs to the parent task. `seen` = bound (see above).
     seen: set[uuid.UUID] = {task.id} if task is not None else set()
     while task is not None and task.parent_task_id is not None:
         parent = await _load_task(session, task.parent_task_id)
@@ -204,9 +204,9 @@ async def _resolve_topic_owner(session: AsyncSession, thread: Thread):
             break
         if parent.id in seen:
             logger.warning(
-                "Telegram-Thema: Parent-Kette von Task %s enthaelt einen Zyklus "
-                "(Task %s zum zweiten Mal) — faellt auf das Thread-Thema zurueck. "
-                "Der Datenstand sollte repariert werden (parent_task_id loesen).",
+                "Telegram topic: parent chain of task %s contains a cycle "
+                "(task %s a second time) — falling back to the thread topic. "
+                "The data should be repaired (resolve parent_task_id).",
                 thread.task_id, parent.id,
             )
             return thread
@@ -218,10 +218,10 @@ async def _resolve_topic_owner(session: AsyncSession, thread: Thread):
             parent_thread = (
                 await session.exec(select(Thread).where(Thread.task_id == parent.id))
             ).first()
-            # Hat der Elterntask (noch) keinen Thread, faellt der Subtask auf sein
-            # eigenes Thema zurueck — besser ein eigenes als gar keins.
+            # If the parent task has no thread (yet), the subtask falls back to its
+            # own topic — better its own than none at all.
             return parent_thread if parent_thread is not None else thread
-        # Der Elterntask ist selbst Subtask — weiter die Kette hoch.
+        # The parent task is itself a subtask — keep climbing the chain.
         task = parent
 
     return thread
@@ -234,9 +234,9 @@ async def _topic_title_for_owner(session: AsyncSession, owner) -> str:
 
 
 async def _topic_title_for_thread(session: AsyncSession, thread: Thread) -> str:
-    """Titel eines Themas: `#<short-id> <Task-Titel>` bzw. Projektname, sonst der
-    Thread-Titel. (Es gibt keine fortlaufende Task-Nummer im Schema — die 8-stellige
-    Kurz-ID ist die Codebase-Konvention, vgl. agent_comments.py.)"""
+    """Title of a topic: `#<short-id> <task title>` or the project name, otherwise the
+    thread title. (There is no sequential task number in the schema — the 8-character
+    short ID is the codebase convention, cf. agent_comments.py.)"""
     if thread.task_id is not None:
         task = (await session.exec(select(Task).where(Task.id == thread.task_id))).one_or_none()
         if task is not None:
@@ -252,23 +252,23 @@ async def _topic_title_for_thread(session: AsyncSession, thread: Thread) -> str:
     return _truncate(f"Thread {str(thread.id)[:8]}")
 
 
-# ── Oeffentliche Service-API ──────────────────────────────────────────────
+# ── Public service API ────────────────────────────────────────────────────
 
 async def ensure_topic_for_thread(
     session: AsyncSession, thread: Thread, client: ForumTopicClient
 ) -> int | None:
-    """Gib das Telegram-Thema dieses Threads zurueck, lege es bei Bedarf an.
+    """Return the Telegram topic of this thread, creating it if needed.
 
-    Der Besitzer des Themas folgt Marks Kette (siehe `_resolve_topic_owner`):
-    Projekt-Task -> Projekt-Thema, Subtask -> Thema des Elterntasks, sonst ->
-    eigenes Task-Thema.
+    The topic owner follows the operator's chain (see `_resolve_topic_owner`):
+    project task -> project topic, subtask -> topic of the parent task, otherwise ->
+    own task topic.
 
-    Idempotent (ein zweiter Aufruf legt nichts Neues an). Liefert:
-      * die gespeicherte ID, wenn der Besitzer schon eine hat,
-      * GENERAL_TOPIC_ID (0) fuer das Allgemein-Thema (nie via API angelegt),
-      * die frisch angelegte ID sonst,
-      * None, wenn Telegram (noch) nicht bereit ist (`not a forum`, 429, Fehler) —
-        der Thread bleibt ungemappt, nichts wirft.
+    Idempotent (a second call creates nothing new). Returns:
+      * the stored ID if the owner already has one,
+      * GENERAL_TOPIC_ID (0) for the General topic (never created via the API),
+      * the freshly created ID otherwise,
+      * None if Telegram is not (yet) ready (`not a forum`, 429, error) —
+        the thread stays unmapped, nothing raises.
     """
     if thread.telegram_topic_id is not None:
         return thread.telegram_topic_id
@@ -279,25 +279,25 @@ async def ensure_topic_for_thread(
     if owner.telegram_topic_id is not None:
         return owner.telegram_topic_id
 
-    owner_id = owner.id  # vor dem Commit festhalten: nach einem Rollback ist das
-    #                      Attribut expired und ein Zugriff loeste Lazy-IO aus.
+    owner_id = owner.id  # keep before the commit: after a rollback the
+    #                      attribute is expired and access would trigger lazy IO.
     owner_model = type(owner)
     title = await _topic_title_for_owner(session, owner)
     try:
         topic_id = await client.create_forum_topic(title)
     except TelegramNotAForumError:
         logger.info(
-            "Telegram-Chat ist noch kein Forum; Thread %s bleibt ungemappt", thread.id
+            "Telegram chat is not a forum yet; thread %s stays unmapped", thread.id
         )
         return None
     except TelegramRateLimitError:
         logger.warning(
-            "Telegram hat createForumTopic ratenlimitiert; Thread %s bleibt ungemappt",
+            "Telegram rate-limited createForumTopic; thread %s stays unmapped",
             thread.id,
         )
         return None
     except TelegramTopicError as e:
-        logger.warning("createForumTopic fuer Thread %s fehlgeschlagen: %s", thread.id, e)
+        logger.warning("createForumTopic for thread %s failed: %s", thread.id, e)
         return None
 
     owner.telegram_topic_id = topic_id
@@ -305,20 +305,20 @@ async def ensure_topic_for_thread(
     try:
         await session.commit()
     except IntegrityError:
-        # Guertel-und-Hosentraeger (P2.2-Review): zwei gleichzeitige Aufrufe fuer
-        # denselben Besitzer koennen je ein Telegram-Thema anlegen. Scheitert unser
-        # Commit am Unique-Constraint (uq_threads_telegram_topic_id bzw.
-        # uq_projects_telegram_topic_id), reissen wir nicht mit einem 500 ab,
-        # sondern lesen den bereits persistierten (Gewinner-)Wert und verwenden
-        # ihn. Ist keiner da (Fremd-Kollision: dieselbe ID an einem anderen
-        # Besitzer — bei echtem Telegram unmoeglich, da IDs global eindeutig
-        # sind), degradieren wir wie bei „nicht bereit".
+        # Belt and braces (P2.2 review): two concurrent calls for
+        # the same owner can each create a Telegram topic. If our
+        # commit fails on the unique constraint (uq_threads_telegram_topic_id or
+        # uq_projects_telegram_topic_id), we do not blow up with a 500,
+        # but read the already persisted (winner) value and use
+        # it. If there is none (foreign collision: the same ID on another
+        # owner — impossible with real Telegram, since IDs are globally unique),
+        # we degrade as in the "not ready" case.
         await session.rollback()
         winner = (
             await session.exec(select(owner_model).where(owner_model.id == owner_id))
         ).one().telegram_topic_id
         logger.warning(
-            "createForumTopic-Kollision fuer Besitzer %s (Thema %s); bestehender Wert=%s",
+            "createForumTopic collision for owner %s (topic %s); existing value=%s",
             owner_id, topic_id, winner,
         )
         return winner
@@ -329,15 +329,15 @@ async def ensure_topic_for_thread(
 async def mark_topic_done(
     session: AsyncSession, owner, client: ForumTopicClient
 ) -> None:
-    """Benenne das Thema zu `✓ …` um (erledigte Aufgabe). `owner` ist die Zeile,
-    an der die Themen-ID haengt — ein Thread ODER ein Projekt. No-op fuer Besitzer
-    ohne eigenes Thema (still gelaufen) und fuer das Allgemein-Thema. Das
-    Haekchen wird nie doppelt gesetzt.
+    """Rename the topic to `✓ …` (finished task). `owner` is the row
+    that the topic ID hangs on — a thread OR a project. No-op for owners
+    without a topic of their own (ran silently) and for the General topic. The
+    checkmark is never set twice.
 
-    Bewusst besitzer-generisch: WER umbenannt werden darf, entscheidet allein
-    `handle_task_done` (Marks Regel — ein Projekt-Thema laeuft weiter, wenn ein
-    einzelner Task fertig wird). Zwei Orte mit derselben Regel waeren zwei Orte,
-    an denen sie brechen kann."""
+    Deliberately owner-generic: WHO may be renamed is decided solely by
+    `handle_task_done` (operator rule — a project topic keeps running when a
+    single task finishes). Two places with the same rule would be two places
+    where it can break."""
     topic_id = owner.telegram_topic_id
     if topic_id is None or topic_id == GENERAL_TOPIC_ID:
         return
@@ -349,31 +349,31 @@ async def mark_topic_done(
         await client.edit_forum_topic(topic_id, done_title)
     except TelegramTopicError as e:
         logger.warning(
-            "editForumTopic fuer %s %s fehlgeschlagen: %s", type(owner).__name__, owner.id, e
+            "editForumTopic for %s %s failed: %s", type(owner).__name__, owner.id, e
         )
 
 
 async def handle_task_done(
     session: AsyncSession, task: Task, *, client: ForumTopicClient | None = None
 ) -> None:
-    """Ein Task ist `done` — kuemmere dich um sein Telegram-Thema.
+    """A task is `done` — take care of its Telegram topic.
 
-    Marks Regeln, hier explizit durchgesetzt (nicht bloss als Nebenwirkung der
-    Themen-Aufloesung):
-      * Ad-hoc-Task -> sein EIGENES Thema wird zu `✓ …` umbenannt und der Thread
-        geschlossen (`closed_at`), damit der 30-Tage-Purge ihn spaeter sieht.
-      * Task eines PROJEKTS -> nichts. Das Projekt-Thema traegt alle Tasks des
-        Projekts und laeuft weiter.
-      * SUBTASK -> nichts. Das Thema gehoert dem Elterntask.
+    The operator's rules, enforced explicitly here (not merely as a side effect of
+    topic resolution):
+      * Ad-hoc task -> its OWN topic is renamed to `✓ …` and the thread
+        is closed (`closed_at`) so that the 30-day purge sees it later.
+      * Task of a PROJECT -> nothing. The project topic carries all tasks of the
+        project and keeps running.
+      * SUBTASK -> nothing. The topic belongs to the parent task.
 
-    Wirft nie: ein Telegram- oder DB-Fehler darf einen Task-Abschluss nicht
-    kippen. Ist der Team-Chat abgeschaltet, passiert gar nichts.
+    Never raises: a Telegram or DB error must not topple a task completion.
+    If the team chat is switched off, nothing happens at all.
     """
     try:
         if not getattr(settings, "telegram_team_chat_enabled", False):
             return
         if task.thread_id is None:
-            return  # still gelaufen, es gibt keinen Thread
+            return  # ran silently, there is no thread
 
         thread = (
             await session.exec(select(Thread).where(Thread.id == task.thread_id))
@@ -381,12 +381,12 @@ async def handle_task_done(
         if thread is None:
             return
         if _is_general_thread(thread):
-            return  # Allgemein-Thema wird nie umbenannt
+            return  # General topic is never renamed
 
-        # DIE Regel: umbenannt wird nur ein Thema, das diesem Task ALLEIN gehoert.
-        # Gehoert es dem Projekt (alle seine Tasks reden dort) oder dem Elterntask
-        # (Subtask), laeuft es weiter — sonst haengt an einem laufenden Projekt
-        # ploetzlich ein ✓, nur weil ein einzelner Task fertig wurde.
+        # THE rule: only a topic that belongs to this task ALONE is renamed.
+        # If it belongs to the project (all its tasks talk there) or the parent task
+        # (subtask), it keeps running — otherwise a running project would
+        # suddenly get a ✓ just because a single task finished.
         owner = await _resolve_topic_owner(session, thread)
         if not isinstance(owner, Thread) or owner.id != thread.id:
             return
@@ -399,25 +399,25 @@ async def handle_task_done(
             thread.closed_at = datetime.now(timezone.utc)
             session.add(thread)
             await session.commit()
-    except Exception as e:  # noqa: BLE001 — nie den Task-Abschluss kippen
-        logger.warning("handle_task_done fuer Task %s fehlgeschlagen: %s", task.id, e)
+    except Exception as e:  # noqa: BLE001 — never topple the task completion
+        logger.warning("handle_task_done for task %s failed: %s", task.id, e)
 
 
 async def purge_old_topics(
     session: AsyncSession, client: ForumTopicClient, older_than_days: int = 30
 ) -> int:
-    """Loesche alte Themen (`deleteForumTopic`) und setze danach
-    `telegram_topic_id` auf NULL. Der Verlauf bleibt im Web vollstaendig. Gibt die
-    Anzahl geloeschter Themen zurueck.
+    """Delete old topics (`deleteForumTopic`) and then set
+    `telegram_topic_id` to NULL. The history stays complete on the web. Returns the
+    number of deleted topics.
 
-    Zwei Quellen:
-      * Task-Threads, die seit mehr als `older_than_days` geschlossen sind
-        (`closed_at`, gesetzt von `handle_task_done`).
-      * Projekte, die seit mehr als `older_than_days` abgeschlossen/archiviert
-        sind — sonst waechst die Themenliste eines langlebigen Chats ewig.
+    Two sources:
+      * Task threads that have been closed for more than `older_than_days`
+        (`closed_at`, set by `handle_task_done`).
+      * Projects that have been completed/archived for more than `older_than_days`
+        — otherwise the topic list of a long-lived chat grows forever.
 
-    Das Allgemein-Thema (Sentinel 0) wird nie geloescht. Ein Loesch-Fehler laesst
-    die ID stehen, damit ein spaeterer Lauf es erneut versucht."""
+    The General topic (sentinel 0) is never deleted. A delete error leaves
+    the ID in place so that a later run retries it."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
     threads = (
         await session.exec(
@@ -435,10 +435,10 @@ async def purge_old_topics(
                 Project.telegram_topic_id.is_not(None),
                 Project.telegram_topic_id != GENERAL_TOPIC_ID,
                 Project.status.in_(("done", "archived")),
-                # `completed_at` schreibt in MC KEIN Code-Pfad (geprueft
-                # 28.07.2026) — ein Projekt wird per PATCH auf `done` gesetzt.
-                # Haengt der Purge allein daran, loescht er nie ein Projekt-Thema.
-                # `updated_at` (onupdate) traegt den Zeitpunkt dieses PATCH.
+                # No code path in MC writes `completed_at` (checked
+                # 2026-07-28) — a project is set to `done` via PATCH.
+                # If the purge depends on it alone, it never deletes a project topic.
+                # `updated_at` (onupdate) carries the time of that PATCH.
                 func.coalesce(Project.completed_at, Project.updated_at) < cutoff,
             )
         )
@@ -450,7 +450,7 @@ async def purge_old_topics(
             await client.delete_forum_topic(owner.telegram_topic_id)
         except TelegramTopicError as e:
             logger.warning(
-                "deleteForumTopic fuer %s %s fehlgeschlagen: %s",
+                "deleteForumTopic for %s %s failed: %s",
                 type(owner).__name__, owner.id, e,
             )
             continue
@@ -464,9 +464,9 @@ async def purge_old_topics(
 
 
 async def purge_topics_tick(older_than_days: int = 30) -> int:
-    """Ein Purge-Lauf des periodischen Jobs (siehe `_telegram_topic_purge_loop`
-    in main.py). Oeffnet seine eigene Session, respektiert das Feature-Flag und
-    schluckt jeden Fehler — der Job darf nie sterben."""
+    """One purge run of the periodic job (see `_telegram_topic_purge_loop`
+    in main.py). Opens its own session, respects the feature flag and
+    swallows every error — the job must never die."""
     if not getattr(settings, "telegram_team_chat_enabled", False):
         return 0
     try:
@@ -477,7 +477,7 @@ async def purge_topics_tick(older_than_days: int = 30) -> int:
                 session, TelegramForumClient(), older_than_days=older_than_days
             )
         if purged:
-            logger.info("telegram_topic_purge: %d Themen geloescht", purged)
+            logger.info("telegram_topic_purge: %d topics deleted", purged)
         return purged
     except Exception as e:  # noqa: BLE001 — der periodische Job darf nie sterben
         logger.warning("telegram_topic_purge fehlgeschlagen: %s", e)

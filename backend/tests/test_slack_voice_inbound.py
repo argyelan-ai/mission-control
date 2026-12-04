@@ -156,7 +156,7 @@ async def test_failed_transcription_tells_the_operator(async_session):
     msgs = list((await async_session.exec(select(Message))).all())
     assert msgs == [], "no transcript -> nothing to store"
     assert adapter.sent, "the operator must be told in the channel"
-    assert "Sprachnachricht" in adapter.sent[0][1]
+    assert "voice message" in adapter.sent[0][1]
 
 
 @pytest.mark.asyncio
@@ -247,4 +247,4 @@ def test_slack_preview_fallback_flags_truncation():
     file = _voice_event()["files"][0]
     file["transcription"]["preview"]["has_more"] = True
     text = slack_transcript_fallback(file)
-    assert "…" in text or "unvollständig" in text
+    assert "…" in text or "incomplete" in text

@@ -119,7 +119,7 @@ async def test_human_review_required_skips_agent_reviewer(client, fake_redis):
     assert resp.status_code == 200, resp.text
     mock_agent_handoff.assert_not_called()
     mock_telegram.assert_called_once()
-    assert "Human-Review" in mock_telegram.call_args.args[0]
+    assert "Human review" in mock_telegram.call_args.args[0]
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         from app.models.task import Task
@@ -250,7 +250,7 @@ async def test_operator_patch_review_transition_respects_human_review_gate(clien
     assert resp.status_code == 200, resp.text
     mock_agent_handoff.assert_not_called()
     mock_telegram.assert_called_once()
-    assert "Human-Review" in mock_telegram.call_args.args[0]
+    assert "Human review" in mock_telegram.call_args.args[0]
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         updated = await s.get(Task, task_id)

@@ -20,18 +20,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY voice_worker/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# --- ADR-083: GPT-Live transport (regulaer aus PyPI seit 1.8.1) ---
+# --- ADR-083: GPT-Live transport (regular release on PyPI since 1.8.1) ---
 # GPTLiveModel ("feat: add openai gpt-live duplex support", LiveKit-PR #7212)
-# wurde am 10.09.2026 gemerged und ist ab livekit-agents /
-# livekit-plugins-openai 1.8.1 regulaer auf PyPI. Bis dahin hat dieses
-# Dockerfile die zwei Packages per
-# `pip install --force-reinstall --no-deps git+...@<PR-SHA>` ueber die
-# requirements.txt drueberinstalliert; dieser Bastel-Block ist mit dem
-# Versionspin in requirements.txt (==1.8.1) ersatzlos entfallen.
+# was merged on 2026-09-10 and has been a regular release on PyPI since
+# livekit-agents / livekit-plugins-openai 1.8.1. Until then this
+# Dockerfile installed the two packages via
+# `pip install --force-reinstall --no-deps git+...@<PR-SHA>` on top of
+# requirements.txt; this hack block was removed without replacement once the
+# version pin in requirements.txt (==1.8.1) landed.
 #
-# Der Import-Check unten bleibt als Regressionsschutz: er beweist bei JEDEM
-# Build, dass GPTLiveModel auf diesem Image wirklich importierbar ist.
-# Siehe docs/decisions/083-jarvis-gpt-live-transport.md.
+# The import check below stays as regression protection: on EVERY build it
+# proves that GPTLiveModel is really importable on this image.
+# See docs/decisions/083-jarvis-gpt-live-transport.md.
 
 # Build-time proof both plugins actually import on this image — fails the
 # build loud (not a `|| true` swallow) so a build can never silently ship

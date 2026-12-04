@@ -1,74 +1,74 @@
 """Mission Control Voice-Worker — hosts the Jarvis agent.
 
-Joint einen LiveKit-Room als Agent + spricht mit dem Operator via Realtime
-Voice-API. Hosted-Persona ist "Jarvis" — des Operators persoenlicher Concierge,
-kann Tasks anlegen, Status abfragen, Memory durchsuchen, Agent-Pipeline
-kontrollieren.
+Joins a LiveKit room as an agent + talks to the operator via the realtime
+voice API. The hosted persona is "Jarvis" — the operator's personal concierge,
+can create tasks, query status, search memory, control the agent
+pipeline.
 
-Seit ADR-061 ist dieser Worker ein duenner Wrapper: Persona, Tool-Handler und
-der MC-Client leben im geteilten Package ``jarvis_core`` und werden mit dem
-Telegram-Kanal geteilt. Hier bleibt nur das LiveKit-/Voice-spezifische:
-Transport-Modell-Factory, die ``@function_tool``-Methoden (delegieren an die
-geteilten Handler) und die gesprochene Begruessung.
+Since ADR-061 this worker is a thin wrapper: persona, tool handlers and
+the MC client live in the shared package ``jarvis_core`` and are shared with the
+Telegram channel. Only the LiveKit/voice-specific parts remain here:
+transport model factory, the ``@function_tool`` methods (delegating to the
+shared handlers) and the spoken greeting.
 
-Tool-Calls gehen ueber agent-scoped MC-API mit dem Jarvis-Agent
-PBKDF2-Token (Boss-equivalente Scopes). Siehe ADR-038 zum Rename
-Voice-Agent -> Jarvis (LiveKit / voice-worker Infrastruktur behalten
-den Namen "voice").
+Tool calls go through the agent-scoped MC API with the Jarvis agent
+PBKDF2 token (Boss-equivalent scopes). See ADR-038 on the rename
+voice agent -> Jarvis (LiveKit / voice-worker infrastructure keeps
+the name "voice").
 
 Stack:
-- livekit-agents[openai,xai] (Version: siehe voice_worker/requirements.txt +
-  voice_worker/Dockerfile — der Live-Pfad unten force-installt zusaetzlich
-  aus einem LiveKit-PR-SHA).
-- Provider/Modell/Stimme kommen aus Jarvis' Runtime-Bindung in MC (ADR-082,
-  ``GET /api/v1/agent/voice/config``, gepullt pro Anruf in ``entrypoint()``) —
-  umschaltbar im MC-Runtime-Picker wie bei jedem anderen Agenten. Die
-  Entscheidungslogik (MC schlaegt Env, Env schlaegt Hardcoded-Default, nie
-  verstummen) sitzt in ``jarvis_core.voice_provider.resolve_voice_choice``.
-  `VOICE_PROVIDER`/`VOICE_MODEL`/`VOICE_*_VOICE_ID` env vars bleiben der
-  Rueckfall, wenn MC nicht antwortet oder nichts gebunden ist.
-- Welches WIRE-PROTOKOLL ein Provider/Modell-Paar spricht ("realtime" vs.
-  "live") klassifiziert ``jarvis_core.voice_provider.classify_voice_api`` und
-  steht als ``VoiceChoice.api`` bereit; ``_API_TRANSPORTS`` unten mappt jeden
-  unterstuetzten Wert auf seinen Builder (ADR-082 Follow-up + ADR-083).
-- Sprache: Auto-detect (das Modell antwortet in der Sprache des Inputs —
-  Deutsch ok)
+- livekit-agents[openai,xai] (version: see voice_worker/requirements.txt +
+  voice_worker/Dockerfile — the live path below additionally force-installs
+  from a LiveKit PR SHA).
+- Provider/model/voice come from Jarvis' runtime binding in MC (ADR-082,
+  ``GET /api/v1/agent/voice/config``, pulled per call in ``entrypoint()``) —
+  switchable in the MC runtime picker like any other agent. The
+  decision logic (MC beats env, env beats hardcoded default, never
+  go silent) sits in ``jarvis_core.voice_provider.resolve_voice_choice``.
+  `VOICE_PROVIDER`/`VOICE_MODEL`/`VOICE_*_VOICE_ID` env vars remain the
+  fallback when MC does not answer or nothing is bound.
+- Which WIRE PROTOCOL a provider/model pair speaks ("realtime" vs.
+  "live") is classified by ``jarvis_core.voice_provider.classify_voice_api`` and
+  is available as ``VoiceChoice.api``; ``_API_TRANSPORTS`` below maps each
+  supported value to its builder (ADR-082 follow-up + ADR-083).
+- Language: auto-detect (the model answers in the language of the input —
+  German ok)
 
-## GPT-Live-Transport (ADR-083)
+## GPT-Live transport (ADR-083)
 
-Seit 10.09.2026 Jarvis' PRODUKTIVER Voice-Transport (Marks Entscheid: Ersatz,
-kein Nebenlaeufer) fuer ``api="live"`` ueber OpenAIs **Live API**
-(``gpt-live-1``, Full-Duplex Voice-Modell, getrennt vom Denk-Backend):
+Since 2026-09-10 Jarvis' PRODUCTIVE voice transport (operator decision: replacement,
+not a side runner) for ``api="live"`` via OpenAI's **Live API**
+(``gpt-live-1``, full-duplex voice model, separate from the thinking backend):
 
-- "realtime" (``_build_realtime_transport``): wie bisher, OpenAI/xAI Realtime
-  WebSocket ueber die livekit-Plugins — bleibt der dokumentierte Rueckweg.
+- "realtime" (``_build_realtime_transport``): as before, OpenAI/xAI realtime
+  WebSocket via the livekit plugins — remains the documented way back.
 - "live" (``_build_live_transport``): ``GPTLiveModel``
-  (``livekit.plugins.openai.realtime.GPTLiveModel``) aus
-  ``livekit-plugins-openai``. Seit dem Merge von LiveKit-PR #7212 (10.09.2026)
-  regulaer auf PyPI ab Version 1.8.1 — der REGULAERE
-  ``voice_worker/Dockerfile``-Build zieht es ueber den normalen Versionspin in
-  ``voice_worker/requirements.txt``, kein Vorab-Install per PR-SHA mehr.
+  (``livekit.plugins.openai.realtime.GPTLiveModel``) from
+  ``livekit-plugins-openai``. Since the merge of LiveKit PR #7212 (2026-09-10)
+  a regular release on PyPI from version 1.8.1 — the REGULAR
+  ``voice_worker/Dockerfile`` build pulls it via the normal version pin in
+  ``voice_worker/requirements.txt``, no pre-install by PR SHA any more.
 
-Delegation: ``delegation="responses"`` — ein eigenes Backend-Responses-Modell
-(``_resolve_live_backend_model()``, Default ``gpt-5.6-luna`` — Latenz-Tuning
-nach Marks erstem Anruf, siehe ``_build_live_transport()`` Docstring) ruft
-unsere ``@function_tool``-Methoden exakt wie bisher; Jarvis' Denken/Tools
-bleiben unveraendert in ``jarvis_core``. "Client delegation" (PR-Beispiel
-``client_delegation.py``) verlangt eine Agent-Instanz OHNE jegliche Tools (die
-Tools laufen dort auf einer separaten ``llm.LLM``, von der Anwendung selbst
-ueber ``delegation_created``-Events getrieben) — das haette einen kompletten
-Umbau unserer ~20 Tool-Handler erfordert. Siehe
+Delegation: ``delegation="responses"`` — a dedicated backend responses model
+(``_resolve_live_backend_model()``, default ``gpt-5.6-luna`` — latency tuning
+after the operator's first call, see ``_build_live_transport()`` docstring) calls
+our ``@function_tool`` methods exactly as before; Jarvis' thinking/tools
+remain unchanged in ``jarvis_core``. "Client delegation" (PR example
+``client_delegation.py``) requires an agent instance WITHOUT any tools (the
+tools run there on a separate ``llm.LLM``, driven by the application itself
+via ``delegation_created`` events) — that would have required a complete
+rebuild of our ~20 tool handlers. See
 ``docs/decisions/083-jarvis-gpt-live-transport.md``.
 
-Ist ``GPTLiveModel`` nicht importierbar (z.B. das dokumentierte Rueckweg-Image
-``realtime-backup-20260910`` ohne den Vorab-Plugin-Block) und die Bindung
-(MC ODER die ``VOICE_MODEL``-Env) zeigt trotzdem auf ``api="live"``, faellt
-``entrypoint()`` mit einer lauten Warnung + MC-Meldung
-(``report_voice_unsupported``) auf einen ERZWUNGENEN Realtime-Choice zurueck
-(fest ``openai``/``gpt-realtime-2.1``, nicht nur ein erneuter
-``resolve_voice_choice(None)``-Aufruf — der wuerde bei gesetztem
-``VOICE_MODEL=gpt-live-1`` denselben Fehler reproduzieren) — statt den Worker
-crashen zu lassen oder mit dem falschen Endpoint zu verbinden.
+If ``GPTLiveModel`` is not importable (e.g. the documented way-back image
+``realtime-backup-20260910`` without the pre-install plugin block) and the binding
+(MC OR the ``VOICE_MODEL`` env) still points to ``api="live"``, ``entrypoint()``
+falls back with a loud warning + MC report
+(``report_voice_unsupported``) to a FORCED realtime choice
+(hard ``openai``/``gpt-realtime-2.1``, not just another
+``resolve_voice_choice(None)`` call — that would reproduce the same error with
+``VOICE_MODEL=gpt-live-1`` set) — instead of letting the worker
+crash or connecting with the wrong endpoint.
 """
 
 import logging
@@ -102,11 +102,11 @@ logger = logging.getLogger("voice_worker")
 # is removed again, these come back.
 _BASELINE_KEY_ENV = key_env_snapshot(os.environ)
 
-# GPT-Live-Plugin (ADR-083) kommt aus livekit-plugins-openai >= 1.8.1, gepinnt
-# in voice_worker/requirements.txt. Import-Fehler wird trotzdem abgefangen
-# (z.B. ein aelteres Image mit einem aelteren Pin), damit eine Bindung auf
-# ``api="live"`` dann laut (statt mit einem nackten ImportError-Traceback) auf
-# ``realtime`` zurueckfaellt.
+# The GPT-Live plugin (ADR-083) comes from livekit-plugins-openai >= 1.8.1, pinned
+# in voice_worker/requirements.txt. An import error is still caught
+# (e.g. an older image with an older pin), so that a binding to
+# ``api="live"`` then falls back loudly (instead of with a bare ImportError traceback)
+# to ``realtime``.
 try:
     from livekit.plugins.openai.realtime import GPTLiveModel  # type: ignore[attr-defined]
     _GPT_LIVE_AVAILABLE = True
@@ -114,23 +114,23 @@ except ImportError:
     GPTLiveModel = None  # type: ignore[assignment]
     _GPT_LIVE_AVAILABLE = False
 
-# ADR-083 Nachschliff: livekit-plugins-openai>=~1.7 (inkl. das 1.8.0, das der
-# Live-Build-Schritt force-installiert) verschaerfte RealtimeModel/
-# xai.RealtimeModel's turn_detection-Parameter von "beliebiges dict" auf ein
-# typisiertes Objekt (openai.types.beta.realtime.session.TurnDetection — beide
-# Plugins importieren dieselbe Klasse). Ein reines dict wirft seither beim
-# Konstruieren "AttributeError: 'dict' object has no attribute
-# 'create_response'" (live reproduziert 10.09.2026, unabhaengig vom
-# GPT-Live-Bezug — betrifft auch den Realtime-FALLBACK-Pfad, der auf diesem
-# Image funktionieren muss). Import ist genauso abgesichert wie GPTLiveModel:
-# aeltere Plugin-Releases akzeptieren weiterhin ein blosses dict.
+# ADR-083 polish: livekit-plugins-openai>=~1.7 (incl. 1.8.0, which the
+# live build step force-installs) tightened RealtimeModel/
+# xai.RealtimeModel's turn_detection parameter from "any dict" to a
+# typed object (openai.types.beta.realtime.session.TurnDetection — both
+# plugins import the same class). A plain dict has since thrown on
+# construction "AttributeError: 'dict' object has no attribute
+# 'create_response'" (reproduced live 2026-09-10, independent of the
+# GPT-Live path — also affects the realtime FALLBACK path, which must
+# work on this image). The import is guarded the same way as GPTLiveModel:
+# older plugin releases still accept a bare dict.
 try:
     from openai.types.beta.realtime.session import TurnDetection as _TurnDetectionType
 except ImportError:
     _TurnDetectionType = None  # type: ignore[assignment]
 
-# Turn-detection ist provider-uebergreifend identisch: xAI's Realtime + OpenAI's
-# Realtime sind beide server-VAD-kompatibel und akzeptieren dieselbe Struktur.
+# Turn detection is identical across providers: xAI's realtime + OpenAI's
+# realtime are both server-VAD compatible and accept the same structure.
 _TURN_DETECTION_KWARGS = {
     "type": "server_vad",
     "threshold": 0.6,
@@ -151,13 +151,13 @@ def _build_realtime_transport(
     frontier_enabled: bool | None = None,
     operator_name: str | None = None,
 ):
-    """Die "realtime"-api: livekit's Realtime-Plugins (openai/xai).
+    """The "realtime" api: livekit's realtime plugins (openai/xai).
 
-    Returnt ``(llm, agent_instructions)`` wie jeder Transport-Builder in
-    ``_API_TRANSPORTS`` (ADR-083 Instructions-Split) — realtime bekommt
-    weiterhin die volle ``build_instructions()``-Persona als Top-Level-Agent-
-    Instructions (kein Split noetig, hier ruft das EINE Modell die Tools
-    selbst auf).
+    Returns ``(llm, agent_instructions)`` like every transport builder in
+    ``_API_TRANSPORTS`` (ADR-083 instructions split) — realtime still gets
+    the full ``build_instructions()`` persona as top-level agent
+    instructions (no split needed, here the ONE model calls the tools
+    itself).
     """
     instructions = build_instructions(
         VOICE, briefing_ctx=briefing_ctx, frontier_enabled=frontier_enabled,
@@ -173,20 +173,20 @@ def _build_realtime_transport(
         return llm, instructions
 
     if choice.provider == "xai":
-        # model ist absichtlich WEGGELASSEN (nicht als None uebergeben), wenn
-        # choice.model leer ist — der Plugin-eigene Default ist NOT_GIVEN, und
-        # der Type-Hint akzeptiert None fuer `model` nicht so wie fuer `voice`.
-        # Bindet MC ein Modell (z.B. grok-voice-think-fast-1.0 auf der
-        # voice-xai Seed-Zeile), MUSS es ankommen — Review-Fund (2026-09-10):
-        # dieser Zweig liess choice.model vorher stillschweigend fallen.
+        # model is deliberately OMITTED (not passed as None) when
+        # choice.model is empty — the plugin's own default is NOT_GIVEN, and
+        # the type hint does not accept None for `model` the way it does for `voice`.
+        # If MC binds a model (e.g. grok-voice-think-fast-1.0 on the
+        # voice-xai seed row), it MUST arrive — review finding (2026-09-10):
+        # this branch previously dropped choice.model silently.
         if (choice.model or "").strip().lower().startswith("gpt-live"):
-            # classify_voice_api() gibt fuer Provider "xai" IMMER "realtime"
-            # zurueck (nur OpenAI spricht Live). Bindet jemand trotzdem ein
-            # gpt-live-*-Modell an die voice-xai-Zeile, landet der Name hier
-            # unveraendert im xAI-Realtime-Plugin und wuerde erst beim Connect
-            # abgelehnt (stumme Leitung bis dahin) — Review-Fund (2026-09-10).
-            # Kein harter Stop (das Modell KOENNTE in Zukunft bei xAI
-            # existieren), aber laut warnen statt schweigend zu verbinden.
+            # classify_voice_api() ALWAYS returns "realtime" for provider "xai"
+            # (only OpenAI speaks Live). If someone still binds a
+            # gpt-live-* model to the voice-xai row, the name lands here
+            # unchanged in the xAI realtime plugin and would only be rejected on connect
+            # (silent line until then) — review finding (2026-09-10).
+            # No hard stop (the model COULD exist at xAI in the
+            # future), but warn loudly instead of connecting silently.
             logger.warning(
                 "voice-xai bound to %r, which looks like an OpenAI Live model "
                 "name — xAI's Realtime plugin will very likely reject this at "
@@ -203,31 +203,31 @@ def _build_realtime_transport(
     raise RuntimeError(f"Unknown voice provider {choice.provider!r} from resolve_voice_choice.")
 
 
-# GPT-Live-Stimmen-Validierung: lebt in jarvis_core.voice_greeting (kein
-# livekit-Import dort, ADR-083 Review-Fund 10.09.2026 — dieses Modul
-# importiert livekit auf Modulebene, also skippte JEDER Test dafuer still in
-# CI). GPT_LIVE_KNOWN_VOICES/GPT_LIVE_DEFAULT_VOICE bleiben hier als Re-Export
-# fuer bestehenden Code/Doku-Verweise.
+# GPT-Live voice validation: lives in jarvis_core.voice_greeting (no
+# livekit import there, ADR-083 review finding 2026-09-10 — this module
+# imports livekit at module level, so EVERY test for it was silently skipped in
+# CI). GPT_LIVE_KNOWN_VOICES/GPT_LIVE_DEFAULT_VOICE stay here as a re-export
+# for existing code/doc references.
 GPT_LIVE_KNOWN_VOICES = _voice_greeting.GPT_LIVE_KNOWN_VOICES
 GPT_LIVE_DEFAULT_VOICE = _voice_greeting.GPT_LIVE_DEFAULT_VOICE
 _validate_live_voice = _voice_greeting.validate_live_voice
 
 
-# Backend-Modell fuer die GPT-Live-Responses-Delegation. ADR-083 waehlte
-# urspruenglich jarvis_core.frontier.resolve_model() (gpt-5.5, ein
-# Reasoning-Modell ohne Effort-Limit) — Marks erster echter Anruf zeigte
-# dann 16s Latenz zwischen letztem User-Item und erster Assistant-Antwort.
-# GPTLiveModel's EIGENER Default ist "gpt-5.6-luna" (siehe DEFAULT_BACKEND_MODEL
-# in gpt_live_model.py) — OpenAIs "Fast mode" fuer genau diesen
-# Full-Duplex-Anwendungsfall, kein reines Codename-Raetsel wie im Frontier-
-# Kontext, sondern der vom PR selbst gewaehlte Live-Default. JARVIS_LIVE_BACKEND_MODEL
-# (Default "gpt-5.6-luna") ist eine EIGENE Env-Var, getrennt von
-# JARVIS_FRONTIER_MODEL — die beiden Anwendungsfaelle (schnelle Voice-
-# Delegation vs. schwere ask_frontier-Analyse) brauchen unterschiedliche
-# Modelle, keine gemeinsame Config. Konstante + Resolver leben in
-# jarvis_core.voice_provider (nicht hier) — geteilt mit
-# scripts/gpt_live_protocol_smoke.py, damit dort keine zweite, driftende
-# "gpt-5.5"/"gpt-5.6-luna"-Kopie entsteht (genau das brach CI: 10.09.2026,
+# Backend model for the GPT-Live responses delegation. ADR-083 originally chose
+# jarvis_core.frontier.resolve_model() (gpt-5.5, a
+# reasoning model without effort limit) — the first real call then showed
+# 16s latency between the last user item and the first assistant reply.
+# GPTLiveModel's OWN default is "gpt-5.6-luna" (see DEFAULT_BACKEND_MODEL
+# in gpt_live_model.py) — OpenAI's "fast mode" for exactly this
+# full-duplex use case, not a mere code-name riddle as in the frontier
+# context, but the live default chosen by the PR itself. JARVIS_LIVE_BACKEND_MODEL
+# (default "gpt-5.6-luna") is its OWN env var, separate from
+# JARVIS_FRONTIER_MODEL — the two use cases (fast voice
+# delegation vs. heavy ask_frontier analysis) need different
+# models, no shared config. Constant + resolver live in
+# jarvis_core.voice_provider (not here) — shared with
+# scripts/gpt_live_protocol_smoke.py, so that no second, drifting
+# "gpt-5.5"/"gpt-5.6-luna" copy arises there (exactly that broke CI: 2026-09-10,
 # backend/tests/test_no_hardcoded_models.py).
 _resolve_live_backend_model = resolve_live_backend_model
 
@@ -239,27 +239,27 @@ def _build_live_transport(
     frontier_enabled: bool | None = None,
     operator_name: str | None = None,
 ):
-    """Die "live"-api: ``GPTLiveModel`` (ADR-083, livekit-plugins-openai >= 1.8.1).
+    """The "live" api: ``GPTLiveModel`` (ADR-083, livekit-plugins-openai >= 1.8.1).
 
-    ``delegation="responses"``: ein Backend-Responses-Modell fuehrt Reasoning +
-    Tool-Calls, exakt wie bei ``_build_realtime_transport()`` — unsere
-    ``@function_tool``-Methoden funktionieren unveraendert.
+    ``delegation="responses"``: a backend responses model runs reasoning +
+    tool calls, exactly as with ``_build_realtime_transport()`` — our
+    ``@function_tool`` methods work unchanged.
 
-    Latenz-Tuning (ADR-083 Nachschliff nach Marks erstem Anruf, 16s
-    Antwortzeit): Backend-Modell auf ``_resolve_live_backend_model()``
-    (Fast-Mode-Default ``gpt-5.6-luna`` statt des Reasoning-Modells
+    Latency tuning (ADR-083 polish after the operator's first call, 16s
+    response time): backend model set to ``_resolve_live_backend_model()``
+    (fast-mode default ``gpt-5.6-luna`` instead of the reasoning model
     ``gpt-5.5``), ``reasoning={"effort":"low"}``, ``text={"verbosity":"low"}``,
-    ``service_tier="priority"``, ``max_output_tokens=400`` — Full-Duplex
-    verlangt zuegige Antworten, nicht erschoepfende.
+    ``service_tier="priority"``, ``max_output_tokens=400`` — full duplex
+    demands brisk answers, not exhaustive ones.
 
-    Instructions-Split (ADR-083, Review-Fund): returnt ``(llm,
-    agent_instructions)`` wie jeder Transport-Builder — die
-    ``agent_instructions`` sind hier die KURZE Voice-Layer-Persona
-    (``build_live_voice_instructions()``, Stil/Tempo/Sprach-Switch, KEINE
-    Tool-Regeln). Das Backend-Responses-Modell bekommt separat seine eigenen,
-    vollen Verfahrens-/Tool-/Honesty-Instructions
-    (``build_live_delegation_instructions()``), weil DORT die Tools
-    tatsaechlich aufgerufen werden.
+    Instructions split (ADR-083, review finding): returns ``(llm,
+    agent_instructions)`` like every transport builder — the
+    ``agent_instructions`` here are the SHORT voice-layer persona
+    (``build_live_voice_instructions()``, style/pace/language switch, NO
+    tool rules). The backend responses model separately gets its own,
+    full procedure/tool/honesty instructions
+    (``build_live_delegation_instructions()``), because THAT is where the tools
+    are actually called.
     """
     if not _GPT_LIVE_AVAILABLE:
         raise RuntimeError(
@@ -317,19 +317,19 @@ def _build_transport(
     frontier_enabled: bool | None = None,
     operator_name: str | None = None,
 ):
-    """Baut Transport-LLM + Agent-Instructions aus einer bereits entschiedenen
+    """Builds transport LLM + agent instructions from an already decided
     ``VoiceChoice``.
 
-    Die Entscheidung WELCHER Anbieter/Modell/Stimme/Api selbst liegt in
-    ``jarvis_core.voice_provider.resolve_voice_choice`` (ADR-082, MC-Runtime-
-    Bindung schlaegt Env) — hier bleibt nur der livekit-/GPTLive-Plugin-
-    Aufbau, den dieses Modul bewusst als einzigen livekit-Import traegt
-    (siehe voice_provider-Docstring: Trennung wegen der stumm uebersprungenen
-    Worker-Tests, Memory 2026-08-21).
+    The decision WHICH provider/model/voice/api lives in
+    ``jarvis_core.voice_provider.resolve_voice_choice`` (ADR-082, MC runtime
+    binding beats env) — only the livekit/GPTLive plugin
+    setup remains here, which this module deliberately carries as the only livekit import
+    (see voice_provider docstring: separation because of the silently skipped
+    worker tests, memory 2026-08-21).
 
-    Erwartet ein bereits api-geprueftes ``choice`` (entrypoint() faellt auf
-    einen unterstuetzten Wert zurueck, BEVOR dieses hier gerufen wird) — der
-    RuntimeError unten ist die letzte Verteidigungslinie, kein normaler Pfad.
+    Expects an already api-checked ``choice`` (entrypoint() falls back to
+    a supported value BEFORE this is called) — the
+    RuntimeError below is the last line of defence, not a normal path.
     """
     logger.info(choice.as_log())
 
@@ -346,12 +346,12 @@ def _build_transport(
 
 
 class VoiceAssistant(Agent):
-    """Jarvis — der persoenliche Voice-Assistant des Operators.
+    """Jarvis — the operator's personal voice assistant.
 
-    Persona + Tool-Logik kommen aus ``jarvis_core`` (ADR-061); die
-    ``@function_tool``-Methoden hier sind duenne Delegationen an die geteilten
-    Handler mit ``channel=VOICE``. So verhaelt sich Voice identisch zum
-    Telegram-Kanal (dieselbe Wahrheit), nur ueber ein anderes Transport-Modell.
+    Persona + tool logic come from ``jarvis_core`` (ADR-061); the
+    ``@function_tool`` methods here are thin delegations to the shared
+    handlers with ``channel=VOICE``. So voice behaves identically to the
+    Telegram channel (same truth), just over a different transport model.
     """
 
     def __init__(
@@ -360,27 +360,27 @@ class VoiceAssistant(Agent):
         briefing: dict | None = None,
         operator_name: str | None = None,
     ) -> None:
-        # Low-latency turn-detection: kurze Silence-Window damit der Operator schneller
-        # Antworten bekommt (default ist ~700ms, wir gehen auf 400ms).
-        # OpenAI + xAI Realtime akzeptieren beide dieselbe TurnDetection-Struktur
-        # (_TURN_DETECTION oben, provider-agnostisch).
+        # Low-latency turn detection: short silence window so the operator gets
+        # answers faster (default is ~700ms, we go to 400ms).
+        # OpenAI + xAI realtime both accept the same TurnDetection structure
+        # (_TURN_DETECTION above, provider-agnostic).
         briefing_ctx = self._format_briefing_as_context(briefing) if briefing else None
         frontier_on = frontier.is_tool_enabled()
-        # _build_transport() returns (llm, agent_instructions): die Top-Level-
-        # Agent-Instructions sind transport-abhaengig (ADR-083 Instructions-
-        # Split — realtime bekommt die volle Persona, live bekommt die kurze
-        # Voice-Layer-Persona, waehrend die vollen Verfahrensregeln bei live
-        # stattdessen ins Backend-Responses-Modell gehen).
+        # _build_transport() returns (llm, agent_instructions): the top-level
+        # agent instructions are transport-dependent (ADR-083 instructions
+        # split — realtime gets the full persona, live gets the short
+        # voice-layer persona, while with live the full procedure rules
+        # go to the backend responses model instead).
         llm, agent_instructions = _build_transport(
             voice_choice, briefing_ctx=briefing_ctx, frontier_enabled=frontier_on,
             operator_name=operator_name,
         )
         super().__init__(instructions=agent_instructions, llm=llm)
-        # ask_frontier ist per JARVIS_FRONTIER_ENABLED gated (Default off, ADR-062):
-        # ist es aus, das Tool aus dem LiveKit-Schema entfernen, sodass das
-        # Realtime-Modell es gar nicht erst anbieten/aufrufen kann (Persona-Passage
-        # oben ist bereits konditional). Fail-soft: aendert sich die livekit-API,
-        # greift zusaetzlich der Gate-Check in jarvis_core.tools.dispatch.
+        # ask_frontier is gated by JARVIS_FRONTIER_ENABLED (default off, ADR-062):
+        # if it is off, remove the tool from the LiveKit schema so that the
+        # realtime model cannot even offer/call it (the persona passage
+        # above is already conditional). Fail-soft: if the livekit API changes,
+        # the gate check in jarvis_core.tools.dispatch applies in addition.
         if not frontier_on:
             try:
                 remaining = [t for t in self.tools if getattr(t, "name", None) != "ask_frontier"]
@@ -398,10 +398,10 @@ class VoiceAssistant(Agent):
         """
         return jtools.format_briefing_as_context(b)
 
-    # ── Tool-Delegationen ────────────────────────────────────────────────
-    # Jede Methode reicht ihre Argumente an den geteilten jarvis_core-Handler
-    # weiter (channel=VOICE). Signatur + Docstring bleiben reich, weil das
-    # Realtime-Modell daraus das Tool-Schema ableitet.
+    # ── Tool delegations ─────────────────────────────────────────────────
+    # Each method passes its arguments on to the shared jarvis_core handler
+    # (channel=VOICE). Signature + docstring stay rich, because the
+    # realtime model derives the tool schema from them.
 
     @function_tool
     async def create_task(
@@ -635,15 +635,15 @@ class VoiceAssistant(Agent):
 
 
 async def entrypoint(ctx: JobContext) -> None:
-    """LiveKit Worker entrypoint — wird pro Jarvis-Session aufgerufen."""
+    """LiveKit worker entrypoint — called per Jarvis session."""
     logger.info("Jarvis session starting, room=%s", ctx.room.name)
     await ctx.connect()
 
-    # Pull die MC-Runtime-Bindung VOR dem Modellaufbau (ADR-082) — LiveKit gibt
-    # pro Anruf einen frischen Raum, ein Wechsel im Runtime-Picker wirkt also
-    # ohne Container-Neustart ab dem naechsten Anruf. Fail-soft: mc_config
-    # bleibt None bei Backend-Ausfall, resolve_voice_choice faellt dann auf die
-    # Env-Defaults zurueck (raist nur, wenn wirklich kein API-Key existiert).
+    # Pull the MC runtime binding BEFORE building the model (ADR-082) — LiveKit gives
+    # a fresh room per call, so a switch in the runtime picker takes effect
+    # from the next call without a container restart. Fail-soft: mc_config
+    # stays None on a backend outage, resolve_voice_choice then falls back to the
+    # env defaults (raises only if there is really no API key).
     # Keys saved in the MC vault win over this container's env (ADR-093);
     # without one the env the container started with stays in place.
     apply_vault_keys(
@@ -652,27 +652,27 @@ async def entrypoint(ctx: JobContext) -> None:
     mc_config = await mc_client.voice_config()
     voice_choice = resolve_voice_choice(mc_config)
 
-    # Saubere Ablehnung statt stillem Fehlschlag (ADR-082 Follow-up, ADR-083
-    # Review-Fund 10.09.2026). Zwei Faelle, beide muessen abgefangen werden
-    # BEVOR _build_transport laeuft:
+    # Clean rejection instead of a silent failure (ADR-082 follow-up, ADR-083
+    # review finding 2026-09-10). Two cases, both must be caught
+    # BEFORE _build_transport runs:
     #
-    # (a) Die Bindung zeigt auf eine api, fuer die _API_TRANSPORTS gar keinen
-    #     Builder hat (zukuenftiger api-Wert, den classify_voice_api schon
-    #     kennt, dieses Image aber noch nicht baut). Aktuell unerreichbar
-    #     (beide heutigen Werte "realtime"/"live" sind registriert), bleibt
-    #     als Verteidigungslinie fuer einen kuenftigen dritten Wert.
+    # (a) The binding points to an api for which _API_TRANSPORTS has no
+    #     builder at all (a future api value that classify_voice_api already
+    #     knows, but this image does not build yet). Currently unreachable
+    #     (both current values "realtime"/"live" are registered), stays
+    #     as a line of defence for a future third value.
     #
-    # (b) api == "live", aber GPTLiveModel ist auf DIESEM Image nicht
-    #     importierbar (kein Vorab-Plugin-Build-Schritt, z.B. das
-    #     dokumentierte Rueckweg-Image realtime-backup-20260910). Vorher
-    #     ENDETE das hier in _build_live_transport()s RuntimeError, weil
-    #     "live" laengst in _API_TRANSPORTS registriert ist — der alte Guard
-    #     (nur "api not in _API_TRANSPORTS") kann diesen Fall NIE mehr fangen.
-    #     resolve_voice_choice(None) allein reicht als Fix NICHT: die Prod-.env
-    #     hat VOICE_MODEL=gpt-live-1 gesetzt, also klassifiziert der reine
-    #     Env-Fallback erneut api="live" — derselbe Fehler waere sofort
-    #     zurueck. Deshalb hier ein ERZWUNGENER Realtime-Choice, der jedes
-    #     Modellnamen-Signal (MC UND Env) ignoriert.
+    # (b) api == "live", but GPTLiveModel is not importable on THIS image
+    #     (no pre-install plugin build step, e.g. the
+    #     documented way-back image realtime-backup-20260910). Previously
+    #     this ENDED in _build_live_transport()'s RuntimeError, because
+    #     "live" has long been registered in _API_TRANSPORTS — the old guard
+    #     (only "api not in _API_TRANSPORTS") can NEVER catch this case any more.
+    #     resolve_voice_choice(None) alone is NOT enough as a fix: the prod .env
+    #     has VOICE_MODEL=gpt-live-1 set, so the plain env fallback
+    #     classifies api="live" again — the same error would be right
+    #     back. Hence a FORCED realtime choice here that ignores every
+    #     model-name signal (MC AND env).
     if voice_choice.api not in _API_TRANSPORTS or (
         voice_choice.api == "live" and not _GPT_LIVE_AVAILABLE
     ):
@@ -710,9 +710,9 @@ async def entrypoint(ctx: JobContext) -> None:
         logger.warning("Briefing fetch failed (non-fatal): %s", e)
         briefing = None
 
-    # Anzeigename fuer die Anrede (Persona + Begruessung). Fail-soft in
-    # mc_client.get_operator: ohne Namen bleibt die Persona neutral und die
-    # Begruessung laesst die Anrede weg.
+    # Display name for the salutation (persona + greeting). Fail-soft in
+    # mc_client.get_operator: without a name the persona stays neutral and the
+    # greeting omits the salutation.
     operator = await mc_client.get_operator()
     operator_name = operator.get("name") if operator.get("ok") else None
 
@@ -723,27 +723,27 @@ async def entrypoint(ctx: JobContext) -> None:
         room=ctx.room,
     )
 
-    # Adaptive Begruessung mit Briefing-Snapshot (siehe Greeting-Pool unten).
+    # Adaptive greeting with briefing snapshot (see greeting pool below).
     await session.generate_reply(instructions=_build_greeting(briefing, operator_name))
 
 
 def _attach_latency_logging(session: AgentSession) -> None:
-    """Misst + loggt die Verzoegerung zwischen dem letzten User-Item und der
-    ersten Assistant-Antwort pro Gespraechsrunde (ADR-083 Nachschliff).
+    """Measures + logs the delay between the last user item and the
+    first assistant reply per conversation round (ADR-083 polish).
 
-    Konkreter Anlass: Marks erster GPT-Live-Anruf zeigte 16s zwischen "Erzähl
-    ein bitz" und Jarvis' Antwort — mit dieser Zahl allein im Transkript war
-    unklar, ob das die Backend-Delegation war oder etwas anderes. Ab jetzt
-    steht ``delegation_latency_s=…`` pro Runde im Log, egal ob Realtime oder
-    GPT-Live (``session.on("conversation_item_added")`` ist transport-
-    unabhaengig — kein GPT-Live-spezifischer Hook noetig).
+    Concrete trigger: the operator's first GPT-Live call showed 16s between a short
+    spoken request and Jarvis' reply — with that number alone in the transcript it was
+    unclear whether that was the backend delegation or something else. From now on
+    ``delegation_latency_s=…`` appears per round in the log, whether realtime or
+    GPT-Live (``session.on("conversation_item_added")`` is transport-
+    independent — no GPT-Live-specific hook needed).
 
-    Die eigentliche Latenz-Arithmetik ist ``jarvis_core.voice_greeting.
-    track_latency()`` (pure, livekit-frei, ADR-083 Review-Fund — laeuft jetzt
-    im gewoehnlichen Backend-Testjob statt still zu skippen). Hier bleibt nur
-    das livekit-spezifische Event-Handling + Logging.
+    The actual latency arithmetic is ``jarvis_core.voice_greeting.
+    track_latency()`` (pure, livekit-free, ADR-083 review finding — now runs
+    in the ordinary backend test job instead of silently skipping). Only the
+    livekit-specific event handling + logging remains here.
 
-    Fail-soft: ein Fehler hier darf die Session nie stoppen.
+    Fail-soft: an error here must never stop the session.
     """
     state: dict[str, float | None] = {"last_user_at": None}
 
@@ -760,21 +760,21 @@ def _attach_latency_logging(session: AgentSession) -> None:
     session.on("conversation_item_added", _on_item)
 
 
-# Begruessung: lebt in jarvis_core.voice_greeting (kein livekit-Import dort,
-# ADR-083 Review-Fund 10.09.2026) — build_greeting/urgent_note laufen jetzt
-# im gewoehnlichen Backend-Testjob statt still zu skippen. _urgent_note bleibt
-# hier als Re-Export fuer bestehende Doku-Verweise.
+# Greeting: lives in jarvis_core.voice_greeting (no livekit import there,
+# ADR-083 review finding 2026-09-10) — build_greeting/urgent_note now run
+# in the ordinary backend test job instead of silently skipping. _urgent_note stays
+# here as a re-export for existing doc references.
 _urgent_note = _voice_greeting.urgent_note
 _build_greeting = build_greeting
 
 
 if __name__ == "__main__":
-    # AGENT_NAME (optional, default unset): leer = automatischer Dispatch, wie
-    # der Produktions-Worker heute (LiveKit dispatcht jede neue Room-Job an
-    # jeden Worker ohne agent_name). Gesetzt = NUR explizites Dispatch
-    # (RoomConfiguration.agents=[{agent_name: ...}] oder CreateDispatch API)
-    # erreicht diesen Worker — so kann ein Test-Worker NEBEN dem
-    # Produktions-Worker laufen, ohne ihm Anrufe wegzuschnappen (siehe
+    # AGENT_NAME (optional, default unset): empty = automatic dispatch, like
+    # the production worker today (LiveKit dispatches every new room job to
+    # every worker without agent_name). Set = ONLY explicit dispatch
+    # (RoomConfiguration.agents=[{agent_name: ...}] or CreateDispatch API)
+    # reaches this worker — so a test worker can run ALONGSIDE the
+    # production worker without snatching calls from it (see
     # docs/decisions/083-jarvis-gpt-live-transport.md).
     agent_name = os.environ.get("AGENT_NAME", "").strip()
     cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, agent_name=agent_name))

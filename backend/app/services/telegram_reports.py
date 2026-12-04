@@ -212,7 +212,7 @@ class TelegramReportsService:
             return await self.send_photo(files_to_send[0], caption, parse_mode)
         if len(files_to_send) > 10:
             files_to_send = files_to_send[:10]
-            logger.warning("send_media_group: mehr als 10 Bilder, trimmed auf 10")
+            logger.warning("send_media_group: more than 10 images, trimmed to 10")
 
         import json as _json
         url = TELEGRAM_MEDIA_GROUP_API.format(token=self._token)

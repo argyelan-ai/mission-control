@@ -2,7 +2,7 @@
 
 The receiving end of the operator→agent file path (Konzept §3D): a non-audio
 ``file_share`` in a served channel becomes a reference file (ADR-053) instead
-of the old "kann ich hier noch nicht annehmen" reply. Ownership follows the
+of the old "cannot accept that here yet" reply. Ownership follows the
 message's routing, which the caller (``slack_inbound``) has already decided:
 
   * a reply in a mapped task thread   → the file belongs to that TASK,
@@ -114,8 +114,8 @@ async def ingest_event_files(
     owner = await _resolve_owner(session, thread)
     if owner is None:
         outcome.rejected = [
-            f"{f.get('name') or 'Datei'}: Thread hat weder Task noch Projekt "
-            "noch Agent — Datei nicht übernommen."
+            f"{f.get('name') or 'File'}: thread has neither task nor project "
+            "nor agent — file not accepted."
             for f in files
         ]
         return outcome
@@ -123,19 +123,19 @@ async def ingest_event_files(
 
     cap = int(getattr(settings, "slack_file_ingest_max_bytes", 25 * 1024 * 1024))
     for file in files:
-        name = file.get("name") or file.get("title") or "datei"
+        name = file.get("name") or file.get("title") or "file"
         mime = file.get("mimetype")
         if mime not in ALLOWED_MIMES:
             outcome.rejected.append(
-                f"{name}: Dateityp {mime or 'unbekannt'} wird nicht angenommen "
-                "(erlaubt: Bilder, PDF, Text/MD/CSV/JSON, ZIP, XLSX, DOCX)."
+                f"{name}: file type {mime or 'unknown'} is not accepted "
+                "(allowed: images, PDF, text/MD/CSV/JSON, ZIP, XLSX, DOCX)."
             )
             continue
         declared = declared_file_size(file)
         if declared is not None and declared > cap:
             outcome.rejected.append(
-                f"{name}: {declared // (1024 * 1024)} MB überschreitet das "
-                f"Limit von {cap // (1024 * 1024)} MB."
+                f"{name}: {declared // (1024 * 1024)} MB exceeds the "
+                f"limit of {cap // (1024 * 1024)} MB."
             )
             continue
 
