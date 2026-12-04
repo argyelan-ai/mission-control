@@ -2153,6 +2153,51 @@ def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
     return events
 
 
+class PreviewChannelTail:
+    """Follows the preview channel (``adapter.preview_channel``) of ONE
+    session file: the volatile ``preview`` / ``tool_output`` events of the
+    answer being written.
+
+    One reader for every live view of a chat — the agent's own chat
+    (``ChatTailerManager``) and a further chat (``chat_live``) — so both
+    stream the answer the same way. ``poll`` is one tick: the channel is
+    resolved again every tick, because the bridge may start a new preview
+    file (a new turn, a resumed session), and a newly found file is read
+    from its END — a fresh viewer must not replay the snapshots of an
+    answer that already ended (operator finding 16.09.2026); the next
+    snapshot of a running turn is a full picture anyway. A harness without
+    a channel (``preview_channel is None``) yields nothing. Never raises
+    for a missing or unreadable file."""
+
+    def __init__(self, adapter: Any) -> None:
+        self._resolve = getattr(adapter, "preview_channel", None)
+        self._path: Path | None = None
+        self._state: dict[str, Any] | None = None
+
+    def reset(self) -> None:
+        """Forget the file (the session changed); the next tick resolves anew."""
+        self._path = None
+        self._state = None
+
+    async def poll(self, session_path: Path) -> list[dict[str, Any]]:
+        if self._resolve is None:
+            return []
+        resolved = await asyncio.to_thread(self._resolve, session_path)
+        if resolved != self._path:
+            self._path = resolved
+            if resolved is None:
+                self._state = None
+            else:
+                try:
+                    size = (await asyncio.to_thread(resolved.stat)).st_size
+                except OSError:
+                    size = 0
+                self._state = {"path": resolved, "offset": size, "buffer": b""}
+        if self._state is None:
+            return []
+        return await asyncio.to_thread(_read_preview_channel, self._state)
+
+
 class ChatTailerManager:
     """Refcounted, per-agent background poller that follows a live Claude
     Code transcript and republishes each new line as a ``chat_event`` SSE
@@ -2177,7 +2222,20 @@ class ChatTailerManager:
     # 01.09.2026: die CLI schreibt einen fertigen Assistenten-Block auf einen
     # Schlag; bis zu diesem Zeitpunkt sieht die Oberflaeche gar nichts, danach
     # entschied allein dieser Takt, wie lange sie weiter nichts sieht.
-    POLL_INTERVAL = 0.3
+    #
+    # 0,1 s (04.12.2026): die ACP-Vorschau kommt jetzt alle ~0,1 s (omp-bridge
+    # ``PREVIEW_INTERVAL_S``) — ein 0,3-s-Takt haette jede zweite und dritte
+    # Momentaufnahme gebuendelt und die Woerter wieder in Schueben gezeigt.
+    # Der Takt selbst bleibt billig: ein ``stat`` des Transkripts und ein
+    # Glob ueber den kleinen ``previews/``-Ordner (live gemessen 0,13 ms).
+    # Teuer ist nur die Sitzungssuche (``find_active_session``, live 11 ms
+    # bei einem omp-Agenten) — sie laeuft darum auf ihrem EIGENEN Takt
+    # (``ROLLOVER_SCAN_INTERVAL_SECONDS``), wie bisher alle 0,3 s.
+    POLL_INTERVAL = 0.1
+
+    # Wie oft der Tailer nach einer neueren Sitzung sucht (Rollover). Eigener
+    # Takt, damit der schnellere Poll-Takt die teure Suche nicht verdreifacht.
+    ROLLOVER_SCAN_INTERVAL_SECONDS = 0.3
 
     # Pane-Sonde: rund alle 2 Sekunden, gemessen in SEKUNDEN statt in
     # Poll-Durchlaeufen. In Ticks gezaehlt wanderte die erste Zustandsmeldung
@@ -2354,6 +2412,7 @@ class ChatTailerManager:
         rejected_rollover_path: Path | None = None
 
         last_probe_at = 0.0  # 0.0 = noch nie -> die erste Sonde laeuft sofort
+        last_scan_at = 0.0  # dito: die erste Sitzungssuche laeuft sofort
 
         # ── Frische Sitzung ohne Datei (omp ``/new``) ────────────────────
         # omp legt bei ``/new`` keine Datei an; nur das Terminal zeigt den
@@ -2372,8 +2431,7 @@ class ChatTailerManager:
         # in die Transkript-JSONL. Der Adapter löst die Datei aus dem Pfad
         # der aktiven Session auf; ``None`` = dieser Harness hat keinen
         # eigenen Kanal (Claude Code), dann bleibt alles beim Pane-Strom.
-        preview_file_state: dict[str, Any] | None = None
-        preview_file_path: Path | None = None
+        preview_tail = PreviewChannelTail(adapter)
 
         # ── Live-Vorschau aus dem Terminal-Strom ─────────────────────────
         # Das Transkript bekommt einen Assistenten-Block erst, wenn er fertig
@@ -2410,39 +2468,8 @@ class ChatTailerManager:
                 # Rollover/Start —, weil der ACP-Sink pro Turn eine neue
                 # Datei anlegt (PreviewEventSink); nur Adapter ohne eigenen
                 # Kanal (``preview_channel is None``) ueberspringen sie ganz.
-                if adapter.preview_channel is not None:
-                    resolved = await asyncio.to_thread(
-                        adapter.preview_channel, current_path
-                    )
-                    if resolved != preview_file_path:
-                        preview_file_path = resolved
-                        if resolved is None:
-                            preview_file_state = None
-                        else:
-                            # Am Dateiende einsteigen, nicht bei Offset 0:
-                            # der frische Tailer (erster Client nach einer
-                            # Pause) darf die Snapshots der LETZten Antwort
-                            # nicht nachspielen — sie sind Nachlauf einer
-                            # beendeten Antwort, und beim Oeffnen rauschte
-                            # der komplette Puffer durch (Operator-Befund
-                            # 16.09.2026). Dieselbe Regel wie der Transkript-
-                            # Tail (``initial_offset`` in ``acquire``). Die
-                            # naechste Snapshot-Zeile eines laufenden Zugs
-                            # ist ein VOLLES Bild (replace-me-Slot) und
-                            # stellt den Stand ohne Verzoegerung wieder her.
-                            try:
-                                size = (await asyncio.to_thread(resolved.stat)).st_size
-                            except OSError:
-                                size = 0
-                            preview_file_state = {
-                                "path": resolved, "offset": size, "buffer": b"",
-                            }
-                    if preview_file_state is not None:
-                        p_events = await asyncio.to_thread(
-                            _read_preview_channel, preview_file_state
-                        )
-                        for p_ev in p_events:
-                            await sse.broadcast(channel, "chat_event", p_ev)
+                for p_ev in await preview_tail.poll(current_path):
+                    await sse.broadcast(channel, "chat_event", p_ev)
 
                 try:
                     if preview_state is not None:
@@ -2498,10 +2525,13 @@ class ChatTailerManager:
                                 )
                             marker_count = count
 
-                    try:
-                        active = await asyncio.to_thread(adapter.find_active_session, tdir)
-                    except OSError:
-                        active = None
+                    active = None
+                    if now - last_scan_at >= self.ROLLOVER_SCAN_INTERVAL_SECONDS:
+                        last_scan_at = now
+                        try:
+                            active = await asyncio.to_thread(adapter.find_active_session, tdir)
+                        except OSError:
+                            active = None
                     if active is not None and self._is_genuine_rollover(
                         adapter, active[0], current_path
                     ):
@@ -2537,10 +2567,9 @@ class ChatTailerManager:
                             current_path = active[0]
                             stale_path = None
                             # Vorschau-Kanal neu aufloesen (neue Session ->
-                            # neue Preview-Datei); der naechste Takt liest sie
-                            # ab Offset 0.
-                            preview_file_path = None
-                            preview_file_state = None
+                            # neue Preview-Datei); der naechste Takt steigt an
+                            # ihrem Ende ein.
+                            preview_tail.reset()
                             offset = 0
                             buffer = b""
                             tool_events_by_id = {}

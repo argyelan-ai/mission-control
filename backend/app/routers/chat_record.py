@@ -21,12 +21,12 @@ import re
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_agent, require_role
-from app.database import get_session
+from app.database import get_session, release_session
 from app.scopes import Scope, require_scope
 from app.services import chat_record, chat_record_search, chat_switch, chat_turn_state
 
@@ -180,6 +180,53 @@ async def get_record_history(
     states = await chat_turn_state.turn_states(session, [chat])
     chat_turn_state.with_state(history["chat"], states.get(chat.id))
     return history
+
+
+@router.get("/chats/{chat_id}/stream")
+async def stream_record_chat(
+    chat_id: uuid.UUID,
+    request: Request,
+    current_user=Depends(require_role(Role.VIEWER)),
+    session: AsyncSession = Depends(get_session),
+):
+    """SSE of a FURTHER chat's live answer (``chat_live``): the volatile
+    ``preview`` / ``tool_output`` events the agent's own chat gets from its
+    tailer, read from this chat's own session with the same reader. The
+    permanent rows stay on ``/history``. 404 for a chat that is not there,
+    archived, or the agent's own chat (that one streams on the agent's
+    ``/chat/stream``)."""
+    _require_enabled()
+    chat = await chat_record.get_chat(session, current_user, chat_id)
+    if chat is None or chat.archived_at is not None or chat.agent_default or chat.legacy_agent_id is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    from app.models.agent import Agent
+
+    agent = await session.get(Agent, chat.legacy_agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    from app.services.chat_record_import import agent_snapshot
+
+    snap = agent_snapshot(agent)
+    # Same rule as the agent's stream: no DB connection held for the
+    # stream's lifetime (pool exhaustion incident 2026-09-14).
+    await release_session(session, route=request.url.path)
+
+    from app.redis_client import RedisKeys
+    from app.services.chat_live import LIVE
+    from app.services.sse import _sse_generator, sse_response
+
+    key = str(chat.id)
+    channel = RedisKeys.chat_live_channel(key)
+
+    async def _generator():
+        await LIVE.acquire(key, snap)
+        try:
+            async for frame in _sse_generator([channel]):
+                yield frame
+        finally:
+            await LIVE.release(key)
+
+    return sse_response(_generator())
 
 
 @router.get("/chats/{chat_id}/sessions")
