@@ -92,6 +92,56 @@ def test_a_turn_without_a_preview_leaves_the_file_alone(tmp_path):
     assert sink.path.read_text() == '{"n": 2}\n{"n": 3}\n'
 
 
+
+def test_a_task_run_that_continues_its_session_replaces_the_preview_file(tmp_path):
+    """Task path (bridge._make_acp_run_factory): every run is a turn. A
+    continue that resumes the same session must not append to the preview
+    file of the earlier run — it holds the running turn only, like the chat
+    daemon's. The replacement is a new file (new inode), so a reader sees
+    it whatever its size."""
+    import json
+    import os
+
+    import bridge
+
+    agent_dir = tmp_path / "agent"
+    old_env = {k: os.environ.get(k) for k in ("PI_CODING_AGENT_DIR", "OMP_PROFILE", "OMP_ACP_CWD")}
+    os.environ["PI_CODING_AGENT_DIR"] = str(agent_dir)
+    os.environ.pop("OMP_PROFILE", None)
+    os.environ["OMP_ACP_CWD"] = "/workspace"
+    real = bridge.run_acp_once
+    texts = iter(["first run answer", "second run answer"])
+
+    def fake_run_acp_once(prompt, **kwargs):
+        kwargs["on_session_id"]("sid-task")
+        mapper = acp_chat_events.ACPEventMapper()
+        line = {"type": "custom_message", "customType": acp_chat_events.PREVIEW_CUSTOM_TYPE,
+                "content": next(texts)}
+        kwargs["preview_sink"]([json.dumps(line)])
+        return "outcome"
+
+    try:
+        bridge.run_acp_once = fake_run_acp_once
+        run = bridge._make_acp_run_factory(
+            model="m", max_time=10, permission_policy="yolo", task_id="T1", cwd="/workspace")
+        run("do the task")
+        files = list(agent_dir.rglob("previews/*.jsonl"))
+        assert len(files) == 1, files
+        inode = files[0].stat().st_ino
+        run("continue", resume_session_id="sid-task")
+        files = list(agent_dir.rglob("previews/*.jsonl"))
+        assert len(files) == 1, files
+        contents = [json.loads(l)["content"] for l in files[0].read_text().splitlines() if l.strip()]
+        assert contents == ["second run answer"], contents
+        assert files[0].stat().st_ino != inode, "the replacement must be a new file"
+    finally:
+        bridge.run_acp_once = real
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
 if __name__ == "__main__":  # standalone runner
     import inspect
     import tempfile

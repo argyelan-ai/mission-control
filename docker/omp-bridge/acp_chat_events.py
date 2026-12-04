@@ -2183,10 +2183,19 @@ class PreviewEventSink:
         if not lines or self._path is None:
             return
         try:
-            with open(self._path, "w" if self._replace_next else "a", encoding="utf-8") as fh:
+            if self._replace_next:
+                # A whole new file (new inode) moved into place: a reader
+                # sees at once that this is another file, whatever its size.
+                tmp = self._path.with_name(self._path.name + ".tmp")
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    for line in lines:
+                        fh.write(line + "\n")
+                os.replace(tmp, self._path)
+                self._replace_next = False
+                return
+            with open(self._path, "a", encoding="utf-8") as fh:
                 for line in lines:
                     fh.write(line + "\n")
-            self._replace_next = False
         except OSError:
             # Disk gone/ro — the preview dies quietly; the run goes on.
             self._path = None

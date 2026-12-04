@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
 import time
 
 import pytest
@@ -159,3 +160,45 @@ async def test_pane_preview_renders_only_when_something_changed(tmp_path, monkey
         fh.write(b"again")
     await m._pump_preview("c", state)
     assert screen.renders == renders + 1
+
+
+# ── a preview file replaced per turn is read from its start (review m1) ─────
+
+
+async def test_a_replaced_preview_file_is_read_from_its_start(tmp_path):
+    """The bridge replaces the preview file when a turn starts. When the new
+    turn's first write is already as long as the old file, size alone does
+    not show the change — the first snapshot of the new turn was lost."""
+    session = tmp_path / "2026-12-04T08-00-00_s1.jsonl"
+    session.write_text("")
+    preview = tmp_path / "previews" / "2026-12-04T08-00-00_s1_abcdef.jsonl"
+    preview.parent.mkdir()
+    preview.write_text(json.dumps(_preview("old turn")) + "\n")
+    adapter = dataclasses.replace(transcript_adapters.adapter_for(None),
+                                  preview_channel=lambda path: preview)
+    tail = tc.PreviewChannelTail(adapter)
+    assert await tail.poll(session) == []  # starts at the end: nothing old
+
+    # New turn: the file is replaced (new inode) by a longer first snapshot.
+    fresh = preview.with_suffix(".tmp")
+    fresh.write_text(json.dumps(_preview("the new turn starts with a long first snapshot")) + "\n")
+    os.replace(fresh, preview)
+    events = await tail.poll(session)
+    assert [e["text"] for e in events] == ["the new turn starts with a long first snapshot"]
+
+
+async def test_a_rewritten_preview_file_is_noticed_by_its_first_line(tmp_path):
+    """Same, when the file is truncated and rewritten in place (same inode)."""
+    session = tmp_path / "2026-12-04T08-00-00_s1.jsonl"
+    session.write_text("")
+    preview = tmp_path / "previews" / "2026-12-04T08-00-00_s1_abcdef.jsonl"
+    preview.parent.mkdir()
+    preview.write_text(json.dumps({**_preview("old turn"), "id": "aaaa1111"}) + "\n")
+    adapter = dataclasses.replace(transcript_adapters.adapter_for(None),
+                                  preview_channel=lambda path: preview)
+    tail = tc.PreviewChannelTail(adapter)
+    assert await tail.poll(session) == []
+    with preview.open("w") as fh:  # truncate + rewrite, longer than before
+        fh.write(json.dumps({**_preview("a much longer first snapshot of the new turn"), "id": "bbbb2222"}) + "\n")
+    events = await tail.poll(session)
+    assert [e["text"] for e in events] == ["a much longer first snapshot of the new turn"]

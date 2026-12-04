@@ -5664,6 +5664,11 @@ def _make_acp_run_factory(
         # (one file per ACP session — recreating per batch would spawn one
         # file per event).
         holder: dict = {"session_id": "acp-session"}
+        # Each run is a turn: a resumed session's preview file holds this
+        # turn only (its first snapshot replaces the file), so a task with
+        # many continues does not grow it (see PreviewEventSink.begin_turn).
+        for psink_obj in psinks_by_session.values():
+            psink_obj.begin_turn()
 
         def on_session_id(session_id: str) -> None:
             holder["session_id"] = session_id

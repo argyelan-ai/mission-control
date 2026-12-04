@@ -2079,6 +2079,23 @@ def preview_event(content: str, ts: str, data: Any) -> dict[str, Any]:
     return event
 
 
+#: How much of a preview file's start identifies it (its first line begins
+#: with a fresh entry id and timestamp).
+_PREVIEW_HEAD_BYTES = 128
+
+
+def _preview_identity(path: Path) -> dict[str, Any]:
+    """Size, inode and first bytes of a preview file — the state a reader
+    starting at the file's END needs to notice a later replacement."""
+    try:
+        st = path.stat()
+        with open(path, "rb") as handle:
+            head = handle.read(_PREVIEW_HEAD_BYTES)
+    except OSError:
+        return {"offset": 0, "head": b""}
+    return {"offset": st.st_size, "ino": st.st_ino, "head": head}
+
+
 def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
     """Ein Takt Vorschau-Kanal: neue Zeilen der ACP-Preview-Datei lesen und
     zu ``kind: "preview", source: "acp"``-Ereignissen normalisieren.
@@ -2093,17 +2110,34 @@ def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     events: list[dict[str, Any]] = []
 
+    def _restart(ino: int) -> None:
+        state["offset"] = 0
+        state["buffer"] = b""
+        state["head"] = b""
+        state["ino"] = ino
+
     def _read() -> None:
         try:
-            size = path.stat().st_size
+            st = path.stat()
         except OSError:
             return
-        if size < state["offset"]:  # geleert/rotiert -> von vorn
-            state["offset"] = 0
+        size = st.st_size
+        # A new file (the bridge replaces the file per turn) is read from its
+        # start: a smaller size, another inode, or another first line. Size
+        # alone missed a new turn whose first write was already as long as
+        # the old file — its first snapshot was skipped.
+        if size < state["offset"] or state.get("ino", st.st_ino) != st.st_ino:
+            _restart(st.st_ino)
         if size == state["offset"]:
             return
         try:
             with open(path, "rb") as handle:
+                head = handle.read(_PREVIEW_HEAD_BYTES)
+                known = state.get("head") or b""
+                if known and head[: len(known)] != known[: len(head)]:
+                    _restart(st.st_ino)
+                state["head"] = head
+                state["ino"] = st.st_ino
                 handle.seek(state["offset"])
                 chunk = handle.read()
         except OSError:
@@ -2188,11 +2222,8 @@ class PreviewChannelTail:
             if resolved is None:
                 self._state = None
             else:
-                try:
-                    size = (await asyncio.to_thread(resolved.stat)).st_size
-                except OSError:
-                    size = 0
-                self._state = {"path": resolved, "offset": size, "buffer": b""}
+                ident = await asyncio.to_thread(_preview_identity, resolved)
+                self._state = {"path": resolved, "buffer": b"", **ident}
         if self._state is None:
             return []
         return await asyncio.to_thread(_read_preview_channel, self._state)
