@@ -1,6 +1,6 @@
 ---
 name: web-search
-description: "Search the web through Mission Control (`mc search` or the MCP tool web_search) and cite every source; never put private data in a query. Use when a task needs current facts, docs, versions, prices or news from the internet."
+description: "Search the web through Mission Control (`mc search` or the MCP tool web_search) and cite every source; never put private data in a query. Use when a task needs current facts, docs, versions, prices or news from the internet. · DE: Websuche über Mission Control (`mc search` oder MCP-Tool web_search), jede Quelle zitieren, keine privaten Daten in die Suche."
 license: MIT
 version: "1.0"
 ---
