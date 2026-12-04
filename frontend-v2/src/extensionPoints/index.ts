@@ -7,6 +7,8 @@
  */
 import { BUILDING_BLOCKS } from "./buildingBlocks";
 import { chatPanels } from "./chatPanels";
+import { navPages } from "./navPages";
+import { paletteCommands } from "./paletteCommands";
 import type { Registry } from "./registry";
 import type { EntryBase, Label } from "./types";
 
@@ -25,6 +27,18 @@ export const EXTENSION_POINTS: readonly ExtensionPointInfo[] = [
     label: { key: "buildingBlocks.points.chatPanel", fallback: "Side panels next to the chat" },
     registry: chatPanels,
     file: "chatPanels.tsx",
+  },
+  {
+    id: navPages.id,
+    label: { key: "buildingBlocks.points.navPage", fallback: "Pages with a menu entry" },
+    registry: navPages,
+    file: "navPages.ts",
+  },
+  {
+    id: paletteCommands.id,
+    label: { key: "buildingBlocks.points.paletteCommand", fallback: "Commands in the search (Cmd-K)" },
+    registry: paletteCommands,
+    file: "paletteCommands.ts",
   },
 ];
 

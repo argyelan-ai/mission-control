@@ -1,40 +1,29 @@
 /**
  * Navigation model — Shell v4 „Eine Spalte".
  *
- * Single source for what the shell can navigate to. Split into a flat list
- * (command palette, deep links) and a nestable tree (sidebar). The sidebar
- * shows a user-chosen set of pinned leaves first; everything not pinned stays
- * reachable one click deep inside its group.
+ * What the shell can navigate to. The pages themselves are entries of the
+ * `nav.page` registry (extensionPoints/navPages.ts, ADR-107); the mounted
+ * menus (main rows, More, Cmd-K) read that registry through lib/navLayout.ts.
+ * This file keeps the flat `NAV_ITEMS` (derived) and the grouping `NAV_TREE`,
+ * which only the unmounted legacy `Sidebar.tsx` reads; a test keeps every
+ * flat page in exactly one group.
  *
  * Pure data + pure functions — no React, no store. Labels are i18n keys under
  * the "nav" namespace; the components resolve them with useTranslations.
  * Tested in __tests__/nav.test.ts.
  */
 import {
-  Home,
   FolderKanban,
-  Bot,
-  Inbox,
-  Calendar,
   Settings,
-  TrendingUp,
-  Brain,
-  Puzzle,
-  FolderGit2,
-  Server,
   Building2,
-  FolderOpen,
   Repeat,
-  MessageSquareCode,
-  FlaskConical,
   Compass,
   Library,
   Clapperboard,
   Cpu,
-  BookOpen,
   type LucideIcon,
 } from "lucide-react";
-import { VERTICALS } from "./verticals";
+import { navPages } from "@/extensionPoints/navPages";
 
 export type NavItem = {
   href: string;
@@ -61,26 +50,21 @@ export type NavGroup = {
   children: NavItem[];
 };
 
-/** Every destination the shell knows, flat. */
+/**
+ * Every destination the shell knows, flat: the `nav.page` registry
+ * (extensionPoints/navPages.ts, ADR-107) plus the chrome item Settings.
+ * Derived, never a second list — a page registered there appears here; a
+ * switched-off vertical (Benchmark) does not.
+ */
 export const NAV_ITEMS: NavItem[] = [
-  // The dashboard moved off "/" (ADR-102: MC opens in the last chat).
-  { href: "/home", icon: Home, label: "Home", labelKey: "home" },
-  { href: "/tasks", icon: FolderKanban, label: "Tasks", labelKey: "tasks" },
-  { href: "/agents", icon: Bot, label: "Agents", labelKey: "agents", phoneRank: 2 },
-  { href: "/inbox", icon: Inbox, label: "Inbox", labelKey: "inbox" },
-  { href: "/insights", icon: TrendingUp, label: "Insights", labelKey: "insights", phoneRank: 3 },
-  { href: "/memory", icon: Brain, label: "Memory", labelKey: "memory", phoneRank: 4 },
-  { href: "/files", icon: FolderOpen, label: "Files", labelKey: "files" },
-  // Benchmark-Studio vertical — strippable (flag flipped by release script)
-  ...(VERTICALS.benchStudio
-    ? [{ href: "/bench", icon: FlaskConical, label: "Benchmark", labelKey: "bench" }]
-    : []),
-  { href: "/repos", icon: FolderGit2, label: "Repos", labelKey: "repos" },
-  { href: "/skills", icon: Puzzle, label: "Skills", labelKey: "skills" },
-  { href: "/knowledge", icon: BookOpen, label: "Knowledge", labelKey: "knowledge" },
-  { href: "/runtimes", icon: Server, label: "Runtimes", labelKey: "runtimes", phoneRank: 1 },
-  { href: "/sessions", icon: MessageSquareCode, label: "Sessions", labelKey: "sessions" },
-  { href: "/schedule", icon: Calendar, label: "Schedule", labelKey: "schedule" },
+  ...navPages.all().map((p) => ({
+    href: p.href,
+    icon: p.icon,
+    label: p.label.fallback,
+    // NavItem keys are relative to the "nav" namespace.
+    labelKey: p.label.key.replace(/^nav\./, ""),
+    ...(p.phoneRank !== undefined ? { phoneRank: p.phoneRank } : {}),
+  })),
   { href: "/settings", icon: Settings, label: "Settings", labelKey: "settings" },
 ];
 
@@ -90,7 +74,7 @@ export const NAV_ITEMS: NavItem[] = [
  * They left every menu (sidebar, command palette, Settings › More), but nothing
  * was deleted: the route still opens the page, read-only, and creating a loop
  * is refused by the API (410 "frozen"). Way back: move the entry into
- * NAV_ITEMS and its group in NAV_TREE again.
+ * the `nav.page` registry and its group in NAV_TREE again.
  */
 export const FROZEN_ITEMS: NavItem[] = [
   { href: "/office", icon: Building2, label: "Office", labelKey: "office" },

@@ -43,22 +43,31 @@
       "group": "shell",
       "title": "A page with a menu entry",
       "kind": "ui",
-      "status": "hardwired",
+      "status": "registry",
       "prio": "P1",
       "phone": "yes, via More or the main navigation",
       "where": [
         {
-          "path": "frontend-v2/src/lib/nav.ts",
-          "symbol": "NAV_ITEMS"
+          "path": "frontend-v2/src/extensionPoints/navPages.ts",
+          "symbol": "navPages"
+        },
+        {
+          "path": "frontend-v2/src/lib/navLayout.ts",
+          "symbol": "resolveLayout"
+        },
+        {
+          "path": "frontend-v2/src/components/layout/MainNavRows.tsx",
+          "symbol": "resolveLayout"
         },
         {
           "path": "frontend-v2/src/lib/nav.ts",
-          "symbol": "NAV_TREE"
+          "symbol": "NAV_ITEMS"
         }
       ],
       "example": "A device status page with temperature and fans",
-      "planned_in": "PR C1",
-      "note": "Pages become entries of the `nav.page` registry; `NAV_ITEMS` is derived from it."
+      "note": "Built in PR C1: one registry feeds the main rows (desktop column and phone drawer, through `resolveLayout`), the More page (`morePages`), the pages group in Cmd-K and the derived `NAV_ITEMS`. Settings stays a chrome item, the frozen pages stay `FROZEN_ITEMS`. `NAV_TREE` remains a hand-written grouping read only by the unmounted legacy sidebar; a test keeps every page in exactly one group.",
+      "registry": "frontend-v2/src/extensionPoints/navPages.ts",
+      "built_in": "PR C1"
     },
     {
       "id": "nav.more",
@@ -70,8 +79,8 @@
       "phone": "yes",
       "where": [
         {
-          "path": "frontend-v2/src/lib/mobileNav.ts",
-          "symbol": "sheetPages"
+          "path": "frontend-v2/src/lib/navLayout.ts",
+          "symbol": "morePages"
         },
         {
           "path": "frontend-v2/src/app/more/page.tsx",
@@ -79,8 +88,8 @@
         }
       ],
       "example": "Pages outside the main navigation land here",
-      "registry": "frontend-v2/src/lib/mobileNav.ts",
-      "note": "Derived from `NAV_ITEMS` today; derived from `nav.page` from PR C1 on."
+      "registry": "frontend-v2/src/extensionPoints/navPages.ts",
+      "note": "Derived from `nav.page` since PR C1 (`morePages`): every page placed in More, minus those linked on the landing of a main row."
     },
     {
       "id": "nav.main",
@@ -92,8 +101,8 @@
       "phone": "yes, the drawer is the phone's only menu",
       "where": [
         {
-          "path": "frontend-v2/src/lib/mobileNav.ts",
-          "symbol": "TAB_ORDER"
+          "path": "frontend-v2/src/lib/navLayout.ts",
+          "symbol": "resolveLayout"
         },
         {
           "path": "frontend-v2/src/components/layout/MainNavRows.tsx",
@@ -102,25 +111,30 @@
       ],
       "example": "Default Chat · Models · Knowledge; the user composes their own",
       "planned_in": "PR C2",
-      "note": "Replaces the old `nav.tabs` row: the bottom dock is gone, one list feeds column and drawer. No longer locked (ADR-107)."
+      "note": "Replaces the old `nav.tabs` row: the bottom dock is gone, one list feeds column and drawer. Since PR C1 the rows are the `nav.page` entries placed in main by `resolveLayout` (default Chat · Models · Knowledge); PR C2 adds the user's stored layout. No longer locked (ADR-107)."
     },
     {
       "id": "palette.command",
       "group": "shell",
       "title": "A command in Cmd-K",
       "kind": "command",
-      "status": "hardwired",
+      "status": "registry",
       "prio": "P1",
       "phone": "yes, via search",
       "where": [
         {
+          "path": "frontend-v2/src/extensionPoints/paletteCommands.ts",
+          "symbol": "paletteCommands"
+        },
+        {
           "path": "frontend-v2/src/components/shared/CommandPalette.tsx",
-          "symbol": "type Cmd"
+          "symbol": "paletteCommands"
         }
       ],
       "example": "A status check over all devices",
-      "planned_in": "PR C1",
-      "note": "The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2)."
+      "note": "Built in PR C1: New chat and All chats are entries; an entry gets `navigate` and `close` in `run(ctx)`. The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2).",
+      "registry": "frontend-v2/src/extensionPoints/paletteCommands.ts",
+      "built_in": "PR C1"
     },
     {
       "id": "palette.page",
@@ -133,12 +147,12 @@
       "where": [
         {
           "path": "frontend-v2/src/components/shared/CommandPalette.tsx",
-          "symbol": "NAV_TREE"
+          "symbol": "navPages"
         }
       ],
       "example": "Comes from `nav.page` by itself",
-      "registry": "frontend-v2/src/lib/nav.ts",
-      "note": "Read from `NAV_TREE` today; from `nav.page` from PR C1 on."
+      "registry": "frontend-v2/src/extensionPoints/navPages.ts",
+      "note": "Read from `nav.page` since PR C1: every registered page, ranked by its name, its English name and its `keywords`."
     },
     {
       "id": "palette.group",
@@ -1144,16 +1158,16 @@
       "phone": "yes",
       "where": [
         {
-          "path": "frontend-v2/src/lib/nav.ts",
-          "symbol": "VERTICALS.benchStudio"
+          "path": "frontend-v2/src/extensionPoints/navPages.ts",
+          "symbol": "bench-studio"
         },
         {
-          "path": "frontend-v2/src/lib/verticals.ts",
-          "symbol": "benchStudio"
+          "path": "frontend-v2/src/extensionPoints/buildingBlocks.ts",
+          "symbol": "VERTICALS.benchStudio"
         }
       ],
       "example": "-",
-      "note": "Becomes a `nav.page` entry of the building block `bench-studio` in PR C1."
+      "note": "Since PR C1 its menu entry is a `nav.page` entry of the building block `bench-studio` (skipped when the vertical is stripped). The route itself is still a file under `frontend-v2/src/app/bench/`."
     },
     {
       "id": "hook.task_done",

@@ -5,16 +5,16 @@ import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, AudioLines, MessageSquare, MessageSquareText, Search, Settings, SquarePen, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, MessageSquare, MessageSquareText, Search, Settings, Users, type LucideIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { NAV_TREE, type NavItem } from "@/lib/nav";
+import { navPages } from "@/extensionPoints/navPages";
+import { paletteCommands } from "@/extensionPoints/paletteCommands";
+import { useLabel } from "@/extensionPoints/useLabel";
 import { useAppStore } from "@/lib/store";
 import { api, type RecordChat, type RecordSearchHit } from "@/lib/api";
 import { chatRowTime, type ChatListEntry } from "@/lib/chatList";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useChatList } from "@/components/layout/useChatList";
-// One link for both "New chat" doors (list button + palette): the draft (P4).
-import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/components/layout/ChatList";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
 import { messageHitHref } from "@/components/chat/messageJump";
 import { useVoiceLiveCall } from "@/components/voice/live/VoiceLiveCall";
@@ -110,7 +110,7 @@ export default function CommandPalette() {
  *  asked only then, and the box starts empty every time. */
 function PaletteLayer({ onClose }: { onClose: () => void }) {
   const t = useTranslations("shell");
-  const tNav = useTranslations("nav");
+  const label = useLabel();
   const tCockpit = useTranslations("cockpit");
   const locale = useLocale();
   const router = useRouter();
@@ -206,38 +206,21 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
   const searching =
     wantsMessageSearch(query) && !recordOff && (debounced !== query.trim() || search.isFetching) && hits.length === 0;
 
-  // ── Commands: only ones that do something ────────────────────────────────
-  type Cmd = { key: string; label: string; names: string[]; icon: LucideIcon; run: () => void; testId?: string };
+  // ── Commands: the `palette.command` registry (only ones that do something)
   const commands = useMemo(() => {
-    const list: Cmd[] = [
-      {
-        key: "new-chat",
-        label: tCockpit("newChat"),
-        names: [tCockpit("newChat"), "new chat", "neuer chat"],
-        icon: SquarePen,
-        run: () => navigate(NEW_CHAT_HREF),
-      },
-      // The full list (head runs, groups, archives — not rows of the side
-      // list). Its quiet link left the desktop column on 29.11.2026; this is
-      // its door on the desktop now.
-      {
-        key: "all-chats",
-        label: tCockpit("allChats"),
-        names: [tCockpit("allChats"), "all chats", "alle chats", "archive", "archiv", "groups", "gruppen", "heads"],
-        icon: Archive,
-        run: () => navigate(ALL_CHATS_HREF),
-      },
-    ];
-    return typing ? rankByName(list, query, (c) => c.names) : list;
-  }, [tCockpit, navigate, typing, query]);
+    const list = paletteCommands.all();
+    return typing ? rankByName(list, query, (c) => [label(c.label), ...c.keywords]) : list;
+  }, [label, typing, query]);
   const jarvisShown = jarvisInMenu && (!typing || rankByName([0], query, () => ["jarvis", "voice", "sprache"]).length > 0);
 
-  // ── Pages: last, only while typing ───────────────────────────────────────
+  // ── Pages: the `nav.page` registry — last, only while typing ─────────────
   const pages = useMemo(() => {
     if (!typing) return [];
-    const leaves: NavItem[] = NAV_TREE.flatMap((g) => g.children);
-    return rankByName(leaves, query, (p) => [tNav(p.labelKey) || p.label, p.label]).slice(0, GROUP_MAX);
-  }, [typing, query, tNav]);
+    return rankByName(navPages.all(), query, (p) => [label(p.label), p.label.fallback, ...(p.keywords ?? [])]).slice(
+      0,
+      GROUP_MAX,
+    );
+  }, [typing, query, label]);
 
   const total = chatRows.length + hits.length + commands.length + (jarvisShown ? 1 : 0) + pages.length;
 
@@ -335,9 +318,14 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
         {(commands.length > 0 || jarvisShown) && (
           <Command.Group heading={heading(t("searchGroupCommands"))} className={groupClass} data-testid="palette-group-commands">
             {commands.map((c) => (
-              <Command.Item key={c.key} value={`command:${c.key}`} onSelect={c.run} className={itemClass}>
+              <Command.Item
+                key={c.id}
+                value={`command:${c.id}`}
+                onSelect={() => c.run({ navigate, close: onClose })}
+                className={itemClass}
+              >
                 <c.icon size={16} aria-hidden style={{ color: C.textSecondary }} />
-                <span style={{ color: C.textPrimary }}>{c.label}</span>
+                <span style={{ color: C.textPrimary }}>{label(c.label)}</span>
               </Command.Item>
             ))}
             {/* Jarvis lives here on the desktop since voice PR 5: the
@@ -349,10 +337,10 @@ function PaletteLayer({ onClose }: { onClose: () => void }) {
 
         {pages.length > 0 && (
           <Command.Group heading={heading(t("searchGroupPages"))} className={groupClass} data-testid="palette-group-pages">
-            {pages.map(({ icon: Icon, labelKey, label, href }) => (
-              <Command.Item key={href} value={`page:${href}`} onSelect={() => navigate(href)} className={itemClass}>
-                <Icon size={16} aria-hidden style={{ color: C.textSecondary }} />
-                <span style={{ color: C.textPrimary }}>{tNav(labelKey) || label}</span>
+            {pages.map((p) => (
+              <Command.Item key={p.href} value={`page:${p.href}`} onSelect={() => navigate(p.href)} className={itemClass}>
+                <p.icon size={16} aria-hidden style={{ color: C.textSecondary }} />
+                <span style={{ color: C.textPrimary }}>{label(p.label)}</span>
               </Command.Item>
             ))}
           </Command.Group>

@@ -6008,7 +6008,9 @@
       "benchStudio": "Benchmark-Studio"
     },
     "points": {
-      "chatPanel": "Seitenpanels neben dem Chat"
+      "chatPanel": "Seitenpanels neben dem Chat",
+      "navPage": "Seiten mit Menüeintrag",
+      "paletteCommand": "Befehle in der Suche (Cmd-K)"
     }
   }
 }

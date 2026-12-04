@@ -26,17 +26,10 @@ import {
   type RowMenuKind,
 } from "./ChatRowMenu";
 
-/** Where "New chat" leads: an empty draft on the sessions page — the agent
- *  is chosen in a chip above the composer, the chat is made on the first
- *  send (concept "Neuer Chat", P4). No picker in between. */
-export const NEW_CHAT_HREF = "/sessions?new=1";
-
-/** The full list: agents by project, head runs with their archive, groups
- *  and the group archive — none of them rows of this list. Reached through
- *  the search ("All chats" command); the quiet link under the desktop list
- *  left on 29.11.2026 (operator: not useful there). On the phone, back from
- *  any chat shows the same list. */
-export const ALL_CHATS_HREF = "/sessions?all=1";
+// "New chat" and the full list ("All chats"): defined in lib/chatLinks.ts
+// (dependency-free, so the Cmd-K command registry can use them too).
+import { ALL_CHATS_HREF, NEW_CHAT_HREF } from "@/lib/chatLinks";
+export { ALL_CHATS_HREF, NEW_CHAT_HREF };
 
 /** Row dot per chat state. "Waiting for you" uses the brightest neutral — the
  *  same tone as the user_test lane — not the clay accent, which sits next to
