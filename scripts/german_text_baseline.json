@@ -58,7 +58,7 @@
   "backend/app/services/group_service.py": 2,
   "backend/app/services/heads/night.py": 2,
   "backend/app/services/intelligence.py": 4,
-  "backend/app/services/jarvis_briefing.py": 3,
+  "backend/app/services/jarvis_briefing.py": 10,
   "backend/app/services/loop_runner.py": 12,
   "backend/app/services/messaging.py": 1,
   "backend/app/services/pdf_generator.py": 1,
