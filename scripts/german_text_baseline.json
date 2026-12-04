@@ -996,6 +996,7 @@
   "scripts/stt-server/setup.sh": 3,
   "scripts/vault-cleanup-orchestrate.py": 4,
   "setup.sh": 5,
+  "skills/web-search/SKILL.md": 1,
   "tools/generate-agent-map.py": 19,
   "tools/generate-code-map.py": 5,
   "tools/guards/GATES.md": 93,
