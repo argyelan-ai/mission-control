@@ -109,7 +109,7 @@ async def test_lms_delete_model_failure():
         mock_ssh.return_value = ("", "", 0)
         result = await lms_delete_model("nvidia/not-existing")
         assert result["ok"] is False
-        assert "nicht gefunden" in result["message"]
+        assert "not found" in result["message"]
 
 
 @pytest.mark.asyncio

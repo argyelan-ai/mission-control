@@ -84,31 +84,31 @@ async def persist_briefing_message(
         sender_type="system",
         message_type="system",
         body=f"{marker}\n{message}",
-        # Internes 8k-Dispatch-Briefing — gehoert nicht in den Telegram-Chat.
-        # telegram_outbound ueberspringt es zusaetzlich am Marker (Guertel+Hose).
+        # Internal 8k dispatch briefing — does not belong in the Telegram chat.
+        # telegram_outbound additionally skips it at the marker (belt and braces).
         mirror_to_telegram=False,
     )
 
 
-#: Ab hier ist ein Wechsel kein „lädt noch" mehr, sondern ein Problem, das
-#: jemand ansehen sollte.
+#: From here on a switch is no longer "still loading", but a problem that
+#: someone should look at.
 SWITCH_WAIT_WARN_SECONDS = 45 * 60
 
-#: Wie oft je Aufgabe höchstens ein „wartet"-Ereignis entsteht. Der
-#: Nachzügler-Wächter fragt das Tor alle 30 s; ohne Drosselung wären das bei
-#: einem 30-Minuten-Wechsel 60 Ereignisse je Agent — genau die Alarm-Müdigkeit,
-#: die dieses Feature abschaffen sollte (Review 05.09.2026, M2).
+#: How often at most one "waiting" event is created per task. The
+#: straggler watcher asks the gate every 30 s; without throttling a
+#: 30-minute switch would mean 60 events per agent — exactly the alert
+#: fatigue this feature was meant to abolish (review 2026-09-05, M2).
 DEFER_EVENT_INTERVAL_SECONDS = 5 * 60
 
-#: Redis-Schlüssel für den EIGENEN Wartezähler je Aufgabe.
+#: Redis key for the task's OWN wait counter.
 #:
-#: Warum nicht der Grace-Marker: der lebt nur 20 Minuten
-#: (``runtime_grace.SWITCHING_TTL``) und niemand erneuert ihn für eine
-#: Slot-Zeile. Nach 20 Minuten war ``switching = None``, das Alter also
-#: unbekannt — und die 45-Minuten-Warnung konnte NIE feuern, gerade bei der
-#: wirklich toten Box, für die sie gedacht ist (Review 05.09.2026, H1).
-#: Der eigene Zähler startet beim ERSTEN Aufschub und lebt lange genug, um
-#: auch einen 30-Minuten-Kaltstart plus Warnfrist zu überdauern.
+#: Why not the grace marker: it lives only 20 minutes
+#: (``runtime_grace.SWITCHING_TTL``) and nobody renews it for a slot row.
+#: After 20 minutes ``switching = None`` was true, so the age was unknown —
+#: and the 45-minute warning could NEVER fire, precisely for the really dead
+#: box it is meant for (review 2026-09-05, H1).
+#: The own counter starts at the FIRST deferral and lives long enough to
+#: outlast even a 30-minute cold start plus the warning period.
 _DEFER_KEY = "mc:dispatch:defer:{task_id}"
 _DEFER_TTL = 6 * 60 * 60
 
@@ -120,39 +120,38 @@ async def _check_runtime_readiness(
     board_id: uuid.UUID,
     agent_id_str: str,
 ) -> bool:
-    """Ist die Runtime dieses Agenten gerade ansprechbar? (ADR-078)
+    """Is this agent's runtime reachable right now? (ADR-078)
 
-    Bis 05.09.2026 stand hier ``return True`` — es gab kein Bereitschafts-Tor.
-    Das war richtig, solange ein Agent an der Zeile SEINES Rezepts hing: war
-    die Zeile weg, war der Agent es auch. Mit der Slot-Zeile teilen sich alle
-    Agenten einer Box EINE Runtime-Zeile, und ein Rezeptwechsel macht sie für
-    8–30 Minuten stumm. Eine Aufgabe, die in dieses Fenster fällt, ginge an
-    einen Agenten, dessen Modell 404 antwortet — und wäre verloren
-    (Betriebs-Review 05.09.2026, Fund A2).
+    Until 2026-09-05 this was ``return True`` — there was no readiness gate.
+    That was right as long as an agent hung on the row of ITS recipe: if the
+    row was gone, so was the agent. With the slot row, all agents of a box
+    share ONE runtime row, and a recipe switch silences them for 8–30
+    minutes. A task falling into that window would go to an agent whose model
+    answers 404 — and would be lost (operations review 2026-09-05, finding A2).
 
-    Zwei Signale, beide schon vorhanden, keins neu erfunden:
+    Two signals, both already present, none invented:
 
-    * der **Übergangs-Marker** (``runtime_grace.get_switching``) — jemand hat
-      diesen Start ausgelöst, die Stille ist geplant;
-    * der **Live-Schnappschuss** des Wächters (``mc:runtime:<slug>:live``) —
-      ``reachable = false`` heisst: die letzte Probe bekam keine Antwort.
+    * the **transition marker** (``runtime_grace.get_switching``) — someone
+      triggered this start, the silence is planned;
+    * the watcher's **live snapshot** (``mc:runtime:<slug>:live``) —
+      ``reachable = false`` means: the last probe got no answer.
 
-    Verzögert wird NUR für Agenten an einer Slot-Zeile. Jede andere Bindung
-    verhält sich exakt wie vorher — dieselbe Zurückhaltung, mit der auch das
-    Readiness-Tor (``services/runtime_readiness``) gebaut ist: ein Tor-Fehler
-    darf niemals die ganze Flotte anhalten.
+    Delivery is delayed ONLY for agents on a slot row. Every other binding
+    behaves exactly as before — the same restraint the readiness gate
+    (``services/runtime_readiness``) is built with: a gate error must never
+    stop the whole fleet.
 
-    WIE DIE VERZÖGERUNG WIRKT (am Code nachgeprüft, nicht angenommen)
-    -----------------------------------------------------------------
-    ``False`` setzt in ``dispatch.auto_dispatch_task`` ``dispatch_mode`` auf
-    ``"push_pending"``: es wird NICHTS ausgeliefert, ``task.dispatched_at``
-    bleibt NULL, der Status bleibt ``inbox``. Genau diese Kombination sucht
-    ``watchdog/task_monitor._check_undispatched_tasks`` alle 30 s und stellt
-    erneut zu — und ruft dieses Tor dabei erneut auf. Die Aufgabe wartet also
-    sichtbar und startet von selbst, sobald das Modell antwortet; es musste
-    dafür keine zweite Warteschlange gebaut werden.
+    HOW THE DELAY WORKS (checked in the code, not assumed)
+    ------------------------------------------------------
+    ``False`` sets ``dispatch_mode`` to ``"push_pending"`` in
+    ``dispatch.auto_dispatch_task``: NOTHING is delivered, ``task.dispatched_at``
+    stays NULL, the status stays ``inbox``. This exact combination is what
+    ``watchdog/task_monitor._check_undispatched_tasks`` looks for every 30 s
+    and re-delivers — calling this gate again in the process. So the task
+    waits visibly and starts by itself as soon as the model answers; no
+    second queue had to be built for it.
 
-    Fail-open: jeder unerwartete Fehler lässt die Zustellung zu.
+    Fail-open: any unexpected error lets the delivery through.
     """
     runtime_id = getattr(agent, "runtime_id", None)
     if runtime_id is None:
@@ -169,9 +168,9 @@ async def _check_runtime_readiness(
         switching = await get_switching(runtime.slug)
         reachable = await _runtime_reachable(runtime.slug)
         if switching is None and reachable is not False:
-            # Die Box antwortet wieder: der Wartezähler dieser Aufgabe hat
-            # seinen Zweck erfüllt. Weg damit, sonst zählt der NÄCHSTE Wechsel
-            # ab dem alten Startpunkt und würde sofort warnen.
+            # The box answers again: this task's wait counter has served
+            # its purpose. Drop it, otherwise the NEXT switch counts
+            # from the old start point and would warn immediately.
             await clear_deferral(str(task.id))
             return True
 
@@ -179,19 +178,19 @@ async def _check_runtime_readiness(
         model_hint = runtime.model_identifier or runtime.display_name or runtime.slug
         severity = "info"
         message = (
-            f"{agent.name}: {model_hint} lädt noch — Aufgabe '{task.title}' "
-            f"wartet und wird zugestellt, sobald das Modell antwortet."
+            f"{agent.name}: {model_hint} is still loading — task '{task.title}' "
+            f"is waiting and will be delivered as soon as the model answers."
         )
         if waited_seconds is not None and waited_seconds >= SWITCH_WAIT_WARN_SECONDS:
             severity = "warning"
             message = (
-                f"{agent.name}: {model_hint} lädt seit "
-                f"{int(waited_seconds // 60)} Minuten — Aufgabe '{task.title}' "
-                f"wartet immer noch. Bitte die Box ansehen."
+                f"{agent.name}: {model_hint} has been loading for "
+                f"{int(waited_seconds // 60)} minutes — task '{task.title}' "
+                f"is still waiting. Please check the box."
             )
-            # Eine Warnung darf die Drosselung durchbrechen: sie ist der eine
-            # Satz, auf den jemand reagieren soll. Sie kommt trotzdem nur alle
-            # 5 Minuten, nicht alle 30 Sekunden.
+            # A warning may break through the throttling: it is the one
+            # sentence someone is supposed to react to. It still comes only every
+            # 5 minutes, not every 30 seconds.
         if should_emit:
             await emit_event(
                 session,
@@ -212,22 +211,22 @@ async def _check_runtime_readiness(
                 },
             )
         logger.info(
-            "Dispatch verschoben: %s haengt an der Slot-Zeile %s "
+            "Dispatch deferred: %s hangs on slot row %s "
             "(switching=%s, reachable=%s)",
             agent.name, runtime.slug, bool(switching), reachable,
         )
         return False
-    except Exception:  # noqa: BLE001 — ein Tor-Fehler darf die Flotte nie anhalten
-        logger.exception("Bereitschafts-Tor fehlgeschlagen — Zustellung wird erlaubt")
+    except Exception:  # noqa: BLE001 — a gate error must never stop the fleet
+        logger.exception("Readiness gate failed — delivery is allowed")
         return True
 
 
 async def _runtime_reachable(slug: str) -> bool | None:
-    """Was die letzte Wächter-Probe gesehen hat: ``True`` / ``False`` / ``None``.
+    """What the last watcher probe saw: ``True`` / ``False`` / ``None``.
 
-    ``None`` heisst „noch nie geprobt" (frischer Backend-Start, Redis leer) —
-    das ist ausdrücklich KEIN Grund zu warten, sonst stünde nach jedem Neustart
-    die ganze Flotte still.
+    ``None`` means "never probed" (fresh backend start, Redis empty) —
+    that is explicitly NOT a reason to wait, otherwise the whole fleet
+    would stand still after every restart.
     """
     try:
         import json as _json
@@ -248,24 +247,24 @@ async def _runtime_reachable(slug: str) -> bool | None:
 
 
 async def _note_deferral(task_id: str) -> tuple[float | None, bool]:
-    """Wartezähler dieser Aufgabe fortschreiben.
+    """Advance this task's wait counter.
 
-    Liefert ``(gewartete Sekunden, soll ein Ereignis entstehen)``.
+    Returns ``(seconds waited, whether an event should be created)``.
 
-    Zwei Zahlen in EINEM Redis-Dokument, weil sie dieselbe Lebensdauer haben:
+    Two numbers in ONE Redis document, because they have the same lifetime:
 
-    * ``first`` — wann diese Aufgabe zum ERSTEN Mal aufgeschoben wurde. Das ist
-      die Quelle für die 45-Minuten-Warnung. Sie darf NICHT aus dem
-      Grace-Marker kommen: der stirbt nach 20 Minuten, und danach wäre das
-      Alter für immer unbekannt — die Warnung hätte nie gefeuert (H1).
-    * ``last_event`` — wann zuletzt ein Ereignis entstand, für die Drosselung
-      auf ``DEFER_EVENT_INTERVAL_SECONDS`` (M2).
+    * ``first`` — when this task was deferred for the FIRST time. This is the
+      source for the 45-minute warning. It must NOT come from the grace
+      marker: that dies after 20 minutes, and afterwards the age would be
+      unknown forever — the warning would never have fired (H1).
+    * ``last_event`` — when an event was last created, for throttling to
+      ``DEFER_EVENT_INTERVAL_SECONDS`` (M2).
 
-    Der Zähler wird gelöscht, sobald die Aufgabe wirklich zugestellt wird
-    (:func:`clear_deferral`) — der nächste Wechsel fängt also bei null an.
+    The counter is deleted as soon as the task is really delivered
+    (:func:`clear_deferral`) — so the next switch starts at zero.
 
-    Fail-open: ist Redis weg, gibt es kein Alter und JEDES Mal ein Ereignis —
-    lieber zu laut als stumm, aber nie ein blockierter Dispatch.
+    Fail-open: if Redis is gone, there is no age and an event EVERY time —
+    better too loud than silent, but never a blocked dispatch.
     """
     import json as _json
     from datetime import datetime, timezone
@@ -306,12 +305,12 @@ async def _note_deferral(task_id: str) -> tuple[float | None, bool]:
         )
         return waited, should_emit
     except Exception:  # noqa: BLE001
-        logger.debug("Wartezähler für Aufgabe %s nicht verfügbar", task_id)
+        logger.debug("Wait counter for task %s unavailable", task_id)
         return None, True
 
 
 async def clear_deferral(task_id: str) -> None:
-    """Wartezähler wegräumen — die Aufgabe ist zugestellt. Best effort."""
+    """Remove the wait counter — the task is delivered. Best effort."""
     try:
         from app.redis_client import get_redis
 
@@ -334,10 +333,10 @@ def _parse_stamp(value):
 
 
 def _switch_age_seconds(switching: dict | None) -> float | None:
-    """Wie lange läuft dieser Wechsel schon? ``None``, wenn unbekannt.
+    """How long has this switch been running? ``None`` if unknown.
 
-    Nur noch Zusatzinformation im Ereignis-Detail — das ALTER, an dem die
-    Warnung hängt, kommt aus :func:`_note_deferral`.
+    Only extra information in the event detail now — the AGE the warning
+    hangs on comes from :func:`_note_deferral`.
     """
     from datetime import datetime, timezone
 
@@ -459,7 +458,7 @@ async def _deliver_dispatch_message(
         )
         await emit_event(
             session, "task.dispatch_runtime_unsupported",
-            f"Dispatch nicht moeglich: {agent.name} hat Runtime '{runtime}' (kein Dispatcher).",
+            f"Dispatch not possible: {agent.name} has runtime '{runtime}' (no dispatcher).",
             board_id=board_id, task_id=task.id, agent_id=agent.id,
             severity="warning",
             detail={"runtime": runtime, "agent_name": agent.name},
@@ -473,7 +472,7 @@ async def _deliver_dispatch_message(
             await persist_briefing_message(task, message, session)
         except Exception as e:
             logger.warning(
-                "Briefing-Message-Persist fehlgeschlagen fuer Task %s: %s",
+                "Briefing message persist failed for task %s: %s",
                 task.id, e,
             )
 

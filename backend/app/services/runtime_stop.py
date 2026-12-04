@@ -1,22 +1,21 @@
 """Stop ↔ Autostart coupling + Dispatch-Gate (PR 2, Buehne v2 Spec §5/§7).
 
-Zwei unabhaengige Dinge, die der Router beim Stoppen einer host-gebundenen
-Runtime braucht — beide sind reine DB/Redis-Operationen, kein SSH, damit sie
-in pytest ohne echte Boxen testbar bleiben:
+Two independent things the router needs when stopping a host-bound
+runtime — both are pure DB/Redis operations, no SSH, so they stay testable
+in pytest without real boxes:
 
-1. ``check_dispatch_gate`` — LAEUFT VOR dem eigentlichen Stop. Ein Agent, der
-   gerade an dieser Runtime (oder ihrer Slot-Zeile auf derselben Box, Duo)
-   dispatcht, darf nicht mitten im Zug gekappt werden. ``force=True``
-   uebersteuert bewusst.
-2. ``apply_stop_autostart_coupling`` — LAEUFT NACH einem ERFOLGREICHEN Stop.
-   War ``hosts.autostart_enabled`` an, geht es aus — sonst holt der Waechter
-   (``runtime_watcher._maybe_auto_recover``) das gerade gestoppte Modell
-   innerhalb von 15 Minuten zurueck (das war exakt der Vorfall, der den
-   Skill ``mc-runtime-pause`` noetig machte).
+1. ``check_dispatch_gate`` — RUNS BEFORE the actual stop. An agent that is
+   currently dispatching on this runtime (or its slot row on the same box,
+   Duo) must not be cut off mid-turn. ``force=True`` overrides deliberately.
+2. ``apply_stop_autostart_coupling`` — RUNS AFTER a SUCCESSFUL stop.
+   If ``hosts.autostart_enabled`` was on, it is switched off — otherwise the
+   watcher (``runtime_watcher._maybe_auto_recover``) brings the model that
+   was just stopped back within 15 minutes (that was exactly the incident
+   that made the ``mc-runtime-pause`` skill necessary).
 
-Bei Duo (Head+Worker) haengt Autostart an der Box, auf der die Runtime-Zeile
-selbst sitzt (``runtime.host_id``) — das ist immer die Head-Box, weil der
-Katalog-Switcher die Duo-Instanz dort anlegt (P3, ``recipe_switcher``).
+For Duo (head+worker) autostart hangs on the box where the runtime row
+itself sits (``runtime.host_id``) — that is always the head box, because the
+catalog switcher creates the Duo instance there (P3, ``recipe_switcher``).
 """
 
 import logging
@@ -36,9 +35,9 @@ logger = logging.getLogger("mc.runtime_stop")
 async def find_busy_agents(
     session: AsyncSession, runtime_id: uuid.UUID, host_id: uuid.UUID | None
 ) -> list[Agent]:
-    """Agents dispatching against this runtime, or against the Slot-Zeile of
-    the same host (Duo: Agents binden auf die Slot-Runtime, nicht auf die
-    Rezept-Instanz selbst — ADR-078)."""
+    """Agents dispatching against this runtime, or against the slot row of
+    the same host (Duo: agents bind to the slot runtime, not to the
+    recipe instance itself — ADR-078)."""
     runtime_ids: set[uuid.UUID] = {runtime_id}
     if host_id is not None:
         slot_ids = (
@@ -72,7 +71,7 @@ async def emit_stop_forced(session: AsyncSession, runtime: Runtime, agents: list
     await emit_event(
         session,
         "runtime.stop_forced",
-        f"{runtime.slug}: Stop erzwungen trotz laufender Arbeit ({names})",
+        f"{runtime.slug}: stop forced despite running work ({names})",
         severity="warning",
         detail={
             "runtime_id": str(runtime.id),
@@ -85,10 +84,10 @@ async def emit_stop_forced(session: AsyncSession, runtime: Runtime, agents: list
 async def apply_stop_autostart_coupling(
     session: AsyncSession, host_id: uuid.UUID | None
 ) -> dict:
-    """Nach erfolgreichem Stop: Autostart der Box ausschalten, wenn es an war.
+    """After a successful stop: switch off the box's autostart if it was on.
 
-    Gibt immer ein Dict zurueck (auch wenn nichts zu tun war), damit der
-    Router es unbesehen in die Antwort mergen kann.
+    Always returns a dict (even if there was nothing to do), so the
+    router can merge it into the response as-is.
     """
     if host_id is None:
         return {"autostart_disabled": False, "host_slug": None}
@@ -103,7 +102,7 @@ async def apply_stop_autostart_coupling(
     await emit_event(
         session,
         "host.autostart_disabled_by_stop",
-        f"{host.slug}: Autostart ausgeschaltet, weil das Modell manuell gestoppt wurde",
+        f"{host.slug}: autostart switched off because the model was stopped manually",
         severity="info",
         detail={"host_id": str(host.id), "slug": host.slug},
     )

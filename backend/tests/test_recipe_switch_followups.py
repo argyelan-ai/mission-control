@@ -73,7 +73,7 @@ async def test_a_running_engine_is_answered_before_eviction_and_memory_prep(rt, 
 
     assert result["ok"] is True
     assert result["already_running"] is True
-    assert "läuft bereits" in result["message"] or "startet bereits" in result["message"]
+    assert "already running" in result["message"] or "already starting" in result["message"]
     exclusive.assert_not_awaited()
     prep.assert_not_awaited()
     impl.assert_not_awaited()
@@ -145,7 +145,7 @@ async def test_switching_to_the_recipe_that_already_runs_touches_no_box(auth_cli
     body = resp.json()
     assert body["ok"] is True
     assert body["already_running"] is True
-    assert "läuft bereits" in body["message"]
+    assert "already running" in body["message"]
     assert body["created"] is False
     assert body["env_written"] == []
     assert body["switch_lock"]["state"] == "no_switch"

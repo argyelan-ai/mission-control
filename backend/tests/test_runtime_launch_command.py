@@ -209,7 +209,7 @@ async def test_path_c_missing_container_and_no_launch_command_returns_error():
         result = await runtime_manager.start_runtime(rt)
 
     assert result["ok"] is False
-    assert "keine launch_command" in result["message"]
+    assert "no launch_command" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -223,4 +223,4 @@ async def test_path_c_no_container_name_and_no_launch_command():
         result = await runtime_manager.start_runtime(rt)
 
     assert result["ok"] is False
-    assert "keine launch_command" in result["message"]
+    assert "no launch_command" in result["message"]

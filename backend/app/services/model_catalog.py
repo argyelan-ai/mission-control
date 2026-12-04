@@ -565,16 +565,16 @@ def read_grok_token() -> str:
             data = json.load(f)
     except (OSError, json.JSONDecodeError) as exc:
         raise _CredentialUnavailable(
-            f"Grok-OAuth ({path}) ist aus dem Backend-Container nicht lesbar. "
-            f"Erwartet wird der Verzeichnis-Mount ~/.grok:ro (ein Einzeldatei-"
-            f"Mount stirbt bei Groks atomarer Token-Rotation — Inode-Bind). "
-            f"Katalog kommt aus dem Manifest. ({exc.__class__.__name__})"
+            f"Grok OAuth ({path}) is not readable from the backend container. "
+            f"Expected is the directory mount ~/.grok:ro (a single-file "
+            f"mount dies on Grok's atomic token rotation — inode bind). "
+            f"Catalog comes from the manifest. ({exc.__class__.__name__})"
         ) from exc
     # Keyed by "<issuer>::<client_id>"; the bearer lives in the "key" field.
     for entry in data.values():
         if isinstance(entry, dict) and isinstance(entry.get("key"), str):
             return entry["key"]
-    raise _CredentialUnavailable(f"Grok-OAuth ({path}) enthält keinen Token.")
+    raise _CredentialUnavailable(f"Grok OAuth ({path}) contains no token.")
 
 
 # ── Adapters ─────────────────────────────────────────────────────────────────
@@ -584,7 +584,7 @@ async def _discover_anthropic(target: ProviderTarget, creds: dict[str, str]) -> 
     token = creds.get("CLAUDE_CODE_OAUTH_TOKEN")
     if not token:
         raise _CredentialUnavailable(
-            "Vault-Key 'claude_code_oauth_token' fehlt oder ist nicht entschlüsselbar."
+            "Vault key 'claude_code_oauth_token' is missing or cannot be decrypted."
         )
     # Bearer, NOT x-api-key — the OAuth token is rejected as an api key (401).
     # anthropic-version is mandatory; the API 400s without it.
@@ -804,7 +804,7 @@ async def _cache_set(key: str, payload: dict, ttl: int) -> None:
 
 
 async def invalidate_cache(session: AsyncSession) -> None:
-    """Drop every provider's cached entry (the "Jetzt prüfen" button)."""
+    """Drop every provider's cached entry (the "Check now" button)."""
     try:
         redis = await get_redis()
     except Exception as exc:  # noqa: BLE001
@@ -824,7 +824,7 @@ async def discover_provider(session: AsyncSession, target: ProviderTarget) -> Di
     endpoint whose job is to describe broken providers.
     """
     if target.protocol not in ADAPTERS:
-        return Discovery(STATUS_UNREACHABLE, [], f"Kein Adapter für '{target.protocol}'.")
+        return Discovery(STATUS_UNREACHABLE, [], f"No adapter for '{target.protocol}'.")
     return await _probe(target, await _resolve_creds(session, target))
 
 
@@ -850,7 +850,7 @@ async def _probe(target: ProviderTarget, creds: dict[str, str]) -> Discovery:
         return _fallback(target.protocol, STATUS_UNREACHABLE, f"{exc.__class__.__name__}: {exc}")
     except (ValueError, KeyError, TypeError) as exc:
         # Malformed body on a 200 (HTML captive portal, empty response, ...)
-        return _fallback(target.protocol, STATUS_UNREACHABLE, f"Ungültige Antwort: {exc}")
+        return _fallback(target.protocol, STATUS_UNREACHABLE, f"Invalid response: {exc}")
 
 
 async def get_provider_catalog(
@@ -1102,7 +1102,7 @@ async def build_catalog(session: AsyncSession, *, force: bool = False) -> list[d
         if target.protocol not in ADAPTERS:
             entries[target.key] = await _store(
                 target,
-                Discovery(STATUS_UNREACHABLE, [], f"Kein Adapter für '{target.protocol}'."),
+                Discovery(STATUS_UNREACHABLE, [], f"No adapter for '{target.protocol}'."),
             )
             continue
         to_probe.append((target, await _resolve_creds(session, target)))

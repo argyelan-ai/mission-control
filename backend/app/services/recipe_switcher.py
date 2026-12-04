@@ -1,43 +1,43 @@
-"""Rezept-Umschalter — Backend-Logik hinter ``GET/POST /api/v1/hosts/{id}/recipes``
-(Vertrag P0+P1, 02.09.2026: docs/plans/2026-09-02-rezept-umschalter-vertrag.md).
+"""Recipe switcher — backend logic behind ``GET/POST /api/v1/hosts/{id}/recipes``
+(contract P0+P1, 2026-09-02: docs/plans/2026-09-02-rezept-umschalter-vertrag.md).
 
-Warum es dieses Modul gibt
---------------------------
-Bisher gab es ZWEI Wege, ein Rezept auf eine Box zu bringen: den Box-Wizard
-(Katalog → ``POST /runtimes`` → ``POST /runtimes/{id}/start``) und den
-sparkrun-Sonderweg (Rezeptliste per SSH vom Wrapper → eigener Wechsel-Endpunkt). Der
-zweite Weg hing an einem einzigen Werkzeug und einer einzigen Gerätefamilie —
-für andere MC-Nutzer war er wertlos. Der Vertrag macht daraus EIN Modell:
-Ein Rezept = Engine · Startbefehl · Port · Topologie (Anzahl Boxen). Ein
-sparkrun-Rezept ist damit nur noch ein gewöhnlicher Startbefehl.
+Why this module exists
+----------------------
+Until now there were TWO ways to get a recipe onto a box: the box wizard
+(catalog → ``POST /runtimes`` → ``POST /runtimes/{id}/start``) and the
+sparkrun special path (recipe list via SSH from the wrapper → its own switch endpoint). The
+second path hung on a single tool and a single device family —
+worthless for other MC users. The contract turns this into ONE model:
+a recipe = engine · start command · port · topology (number of boxes). A
+sparkrun recipe is thus just an ordinary start command.
 
-Was hier passiert
+What happens here
 -----------------
-* :func:`list_host_recipes` — die eine Quelle für beide Umschalter in der
-  Oberfläche. Das Backend rechnet ``fit`` / ``startable`` / ``reason`` fertig
-  aus; das Frontend rechnet NICHTS nach (das war die Wurzel der alten
-  Uneinigkeit zwischen Frontend und Backend beim Runtime-Wechsel).
-* :func:`start_recipe_on_host` — komponiert NUR bestehende Logik: Instanz aus
-  dem Katalog anlegen (dieselben Felder wie der Box-Wizard), dann
-  ``runtime_manager.start_runtime`` (SSH, ``nohup bash -lc``, Verifikation
-  über das Label ``mc.runtime.slug``, ``exclusive_memory``-Verdrängung).
-  Kein zweiter Lebenszyklus.
+* :func:`list_host_recipes` — the one source for both switchers in the
+  UI. The backend computes ``fit`` / ``startable`` / ``reason`` ready-made;
+  the frontend recomputes NOTHING (that was the root of the old
+  disagreement between frontend and backend on runtime switching).
+* :func:`start_recipe_on_host` — composes ONLY existing logic: create the instance from
+  the catalog (same fields as the box wizard), then
+  ``runtime_manager.start_runtime`` (SSH, ``nohup bash -lc``, verification
+  via the label ``mc.runtime.slug``, ``exclusive_memory`` eviction).
+  No second lifecycle.
 
-Zweibox-Start (P3, 04.09.2026)
+Two-box start (P3, 2026-09-04)
 ------------------------------
-``start_recipe_on_host`` startet jetzt auch ``nodes>=2``. MC spricht dabei
-weiter NUR mit dem Head (ADR-077, Regel 5): das Rezept holt seinen Worker
-selbst dazu. MC tut genau drei Dinge zusätzlich — die Worker-Box wählen (aus
-``candidate_workers``, oder die vom Betreiber genannte), die Adressen in die
-`.env` des Rezepts schreiben (``services/recipe_env``) und die Mitgliedschaft
-in ``runtime_hosts`` festhalten. Kein neuer Startpfad, kein zweiter
-Lebenszyklus: gestartet wird weiter über ``runtime_manager.start_runtime``
-auf dem Head.
+``start_recipe_on_host`` now also starts ``nodes>=2``. MC keeps talking
+ONLY to the head (ADR-077, rule 5): the recipe pulls in its worker
+itself. MC does exactly three additional things — choose the worker box (from
+``candidate_workers``, or the one named by the operator), write the addresses into the
+`.env` of the recipe (``services/recipe_env``) and record the membership
+in ``runtime_hosts``. No new start path, no second
+lifecycle: starting still goes through ``runtime_manager.start_runtime``
+on the head.
 
-Gründe (``reason``) sind SÄTZE in einfacher Sprache, keine Codes — die
-Oberfläche zeigt sie unverändert an. Das Backend hat keine i18n-Schicht für
-API-Antworten (die Detail-Texte der Router sind heute schon deutsch), darum
-stehen die Sätze hier als Konstanten an einer Stelle.
+Reasons (``reason``) are SENTENCES in plain language, not codes — the
+UI shows them unchanged. The backend has no i18n layer for
+API responses (the router detail texts are German today as well), so
+the sentences live here as constants in one place.
 """
 
 from __future__ import annotations
@@ -61,37 +61,37 @@ from app.services.host_resolver import ResolvedHost, resolved_host_from_row, ssh
 
 logger = logging.getLogger("mc.recipe_switcher")
 
-# ── Grau-Gründe als Sätze (Vertrag: "Sätze, keine Codes") ────────────────────
-REASON_NO_COMMAND = "Startbefehl fehlt"
-REASON_NO_SECOND_BOX = "braucht 2 Boxen — keine freie zweite Box"
-REASON_RUNNING = "läuft bereits auf dieser Box"
-REASON_NO_SSH = "Box hat keinen SSH-Zugang — MC kann hier nichts starten"
-REASON_RECIPE_HIDDEN = "Rezept ist ausgeblendet"
-#: P3 — ein Zweibox-Rezept ohne .env-Zuordnung kann MC nicht starten: es
-#: wüsste nicht, wohin es die Adresse der zweiten Box schreiben soll. Das
-#: steht von Anfang an fest, also grau in der Liste und 422 beim Start.
+# ── Grey-out reasons as sentences (contract: "sentences, not codes") ────────
+REASON_NO_COMMAND = "Start command missing"
+REASON_NO_SECOND_BOX = "needs 2 boxes — no free second box"
+REASON_RUNNING = "already running on this box"
+REASON_NO_SSH = "Box has no SSH access — MC cannot start anything here"
+REASON_RECIPE_HIDDEN = "Recipe is hidden"
+#: P3 — MC cannot start a two-box recipe without an .env mapping: it
+#: would not know where to write the address of the second box. This
+#: is known from the start, so grey in the list and 422 on start.
 REASON_NO_ENV_MAP = (
-    "Rezept hat keine Umgebungs-Zuordnung (env_file/env_map) — Katalog nachtragen."
+    "Recipe has no environment mapping (env_file/env_map) — complete the catalog entry."
 )
-#: P3 — keine Box übrig, die Worker sein könnte.
+#: P3 — no box left that could be a worker.
 REASON_NO_FREE_WORKER = (
-    "Keine freie Worker-Box mit SSH-Zugang — alle anderen Boxen sind belegt "
-    "oder MC kann sie nicht erreichen"
+    "No free worker box with SSH access — all other boxes are busy "
+    "or MC cannot reach them"
 )
 
 
 def reason_box_is_worker(runtime_name: str) -> str:
-    """P3 — Solo-Start auf einer Box, die gerade Worker eines Verbunds ist."""
+    """P3 — solo start on a box that is currently the worker of a cluster."""
     return (
-        f"Diese Box arbeitet gerade als zweite Box für '{runtime_name}' — "
-        f"erst den Verbund stoppen"
+        f"This box is currently working as the second box for '{runtime_name}' — "
+        f"stop the cluster first"
     )
 
 
 def reason_worker_not_free(slug: str) -> str:
     return (
-        f"Box '{slug}' steht als zweite Box nicht zur Verfügung "
-        f"(belegt, aus, schläft bei Bedarf oder ohne SSH-Zugang)"
+        f"Box '{slug}' is not available as a second box "
+        f"(busy, off, sleeps on demand or has no SSH access)"
     )
 
 
@@ -179,77 +179,77 @@ async def _resume_paused_instance(session: AsyncSession, instance: Runtime) -> N
 
 
 def reason_host_unreachable(slug: str) -> str:
-    return f"Box '{slug}' ist per SSH nicht erreichbar — Start abgebrochen, bevor etwas angefasst wird"
+    return f"Box '{slug}' is not reachable via SSH — start aborted before anything is touched"
 
 
-#: Eine Host-Engine (``ssh_process``) startet MC über SSH und findet sie danach
-#: nur an einem Namen wieder: Prozessname (``pgrep -x``) oder Containername
-#: (``docker inspect``) — viele Rezept-Startskripte starten in Wahrheit einen
-#: Container. Ohne einen der beiden wäre der Start ein Einbahnweg: gestartet,
-#: aber nie wieder sichtbar oder stoppbar. Darum grau in der Liste und 422
-#: beim Start, BEVOR eine Instanz angelegt oder eine Box freigeräumt wird
-#: (Vorfall 03.09.2026: die Verdrängung lief vor der Prüfung).
+#: MC starts a host engine (``ssh_process``) over SSH and afterwards finds it again
+#: only by a name: process name (``pgrep -x``) or container name
+#: (``docker inspect``) — many recipe start scripts actually start a
+#: container. Without one of the two the start would be a one-way street: started,
+#: but never visible or stoppable again. So grey in the list and 422
+#: on start, BEFORE an instance is created or a box is cleared
+#: (incident 2026-09-03: the eviction ran before the check).
 REASON_NO_HANDLE = (
-    "Kein Prozess-/Container-Name hinterlegt — MC könnte starten, "
-    "aber nicht sehen oder stoppen"
+    "No process/container name stored — MC could start it, "
+    "but not see or stop it"
 )
 
 
 def reason_port_busy(port: int, blocker_name: str) -> str:
-    return f"Port {port} auf dieser Box belegt durch {blocker_name}"
+    return f"Port {port} on this box is taken by {blocker_name}"
 
 
-# ── P4 „Vorflug": Sätze zur Kapazität ────────────────────────────────────────
+# ── P4 "preflight": capacity sentences ───────────────────────────────────────
 
 
 def reason_box_too_small(slug: str, have_gb: float, need_gb: float) -> str:
-    """Harter Riegel: die Box ist schlicht kleiner als das Rezept."""
-    return f"Box '{slug}' hat {_gb(have_gb)} GB, Rezept braucht {_gb(need_gb)} GB."
+    """Hard bolt: the box is simply smaller than the recipe."""
+    return f"Box '{slug}' has {_gb(have_gb)} GB, recipe needs {_gb(need_gb)} GB."
 
 
 def warn_capacity_unknown(slug: str) -> str:
-    """Kein Heartbeat = kein Urteil. Wir sagen das, statt zu blockieren."""
-    return f"Box '{slug}': Kapazität unbekannt (keine Telemetrie)."
+    """No heartbeat = no verdict. We say so instead of blocking."""
+    return f"Box '{slug}': capacity unknown (no telemetry)."
 
 
 def warn_memory_tight(slug: str, free_gb: float) -> str:
-    return f"Box '{slug}': nur {_gb(free_gb)} GB frei, Start kann am Speicher scheitern."
+    return f"Box '{slug}': only {_gb(free_gb)} GB free, start may fail on memory."
 
 
 def warn_disk_tight(slug: str, free_gb: float, need_gb: float) -> str:
     return (
-        f"Box '{slug}': nur {_gb(free_gb)} GB Platte frei, "
-        f"die Gewichte brauchen etwa {_gb(need_gb)} GB."
+        f"Box '{slug}': only {_gb(free_gb)} GB disk free, "
+        f"the weights need about {_gb(need_gb)} GB."
     )
 
 
 def _gb(value: float) -> str:
-    """Zahlen für Menschen: 120 statt 120.0, aber 0.5 bleibt 0.5."""
+    """Numbers for humans: 120 instead of 120.0, but 0.5 stays 0.5."""
     rounded = round(float(value), 1)
     return str(int(rounded)) if rounded == int(rounded) else str(rounded)
 
 
-#: Standard-Port, wenn weder Katalog noch Instanz einen nennen. 8000 ist der
-#: Port, den vLLM und die üblichen Rezept-Wrapper ohne Angabe öffnen — ein
-#: Rezept mit anderem Port trägt ihn im Katalog (``local_recipes.port``).
+#: Default port when neither catalog nor instance names one. 8000 is the
+#: port that vLLM and the usual recipe wrappers open by default — a
+#: recipe with another port carries it in the catalog (``local_recipes.port``).
 DEFAULT_PORT = 8000
 
-#: Startbefehl-Pflicht gilt nur für Runtimes, die MC selbst über einen
-#: Befehl startet. LM Studio startet über ``lms load``, Cloud-Runtimes gar
-#: nicht — für die wäre ein Pflichtfeld eine Lüge.
+#: The start-command requirement applies only to runtimes that MC itself starts via
+#: a command. LM Studio starts via ``lms load``, cloud runtimes not
+#: at all — a required field would be a lie for those.
 COMMAND_DRIVEN_RUNTIME_TYPES: frozenset[str] = frozenset(
     {"vllm_docker", "llamacpp_docker", "ssh_process"}
 )
 
-#: Die Engine, die keinen Docker-Daemon hinter sich hat — ihr Lebenszyklus
-#: hängt an einem Namen auf der Box (siehe REASON_NO_HANDLE).
+#: The engine with no Docker daemon behind it — its lifecycle
+#: hangs on a name on the box (see REASON_NO_HANDLE).
 SSH_PROCESS_ENGINE = "ssh_process"
 
 
 class RecipeStartError(Exception):
-    """Ein Start, der ehrlich abgelehnt wird. ``status`` ist der HTTP-Code,
-    ``detail`` der Satz für die Oberfläche (beim Switch-Lock das 409-Detail
-    ``engine_busy`` als dict)."""
+    """A start that is honestly rejected. ``status`` is the HTTP code,
+    ``detail`` the sentence for the UI (for the switch lock the 409 detail
+    ``engine_busy`` as a dict)."""
 
     def __init__(self, status: int, detail: str | dict) -> None:
         super().__init__(detail)
@@ -257,11 +257,11 @@ class RecipeStartError(Exception):
         self.detail = detail
 
 
-# ── Kleine, reine Helfer (einzeln testbar) ───────────────────────────────────
+# ── Small, pure helpers (individually testable) ──────────────────────────────
 
 
 def recipe_nodes(topology: dict[str, Any] | None) -> int:
-    """Anzahl Boxen aus ``topology``. NULL/kaputt = 1 (Solo), wie heute."""
+    """Number of boxes from ``topology``. NULL/broken = 1 (solo), as today."""
     try:
         nodes = int((topology or {}).get("nodes", 1))
     except (TypeError, ValueError):
@@ -270,7 +270,7 @@ def recipe_nodes(topology: dict[str, Any] | None) -> int:
 
 
 def endpoint_port(endpoint: str | None) -> int | None:
-    """Port aus einer Endpoint-URL, oder None wenn keiner drinsteht."""
+    """Port from an endpoint URL, or None if there is none."""
     if not endpoint:
         return None
     try:
@@ -280,35 +280,35 @@ def endpoint_port(endpoint: str | None) -> int | None:
 
 
 def recipe_matches_runtime(recipe: LocalRecipe, runtime: Runtime) -> bool:
-    """Ist diese Runtime eine Instanz dieses Rezepts?
+    """Is this runtime an instance of this recipe?
 
-    Drei Signale, vom stärksten zum schwächsten:
-      1. ``runtimes.topology.recipe_slug`` — der explizite Verweis, den
-         :func:`build_runtime_from_recipe` beim Anlegen setzt.
-      2. ``recipe_ref`` steht im ``launch_command`` — so sehen die schon
-         vorhandenen sparkrun-Runtimes aus (Vertrag: bleiben unverändert).
-      3. gleicher ``model_identifier`` — dasselbe Signal, das die Katalog-
-         seite für ihr „läuft"-Badge schon immer benutzt hat.
+    Three signals, from strongest to weakest:
+      1. ``runtimes.topology.recipe_slug`` — the explicit link that
+         :func:`build_runtime_from_recipe` sets on creation.
+      2. ``recipe_ref`` appears in the ``launch_command`` — this is what the existing
+         sparkrun runtimes look like (contract: stay unchanged).
+      3. same ``model_identifier`` — the same signal the catalog
+         page has always used for its "running" badge.
 
-    Eine SLOT-Zeile ist NIE die Instanz eines Rezepts (ADR-078). Sie trägt per
-    Definition den ``model_identifier`` des gerade laufenden Rezepts — Signal 3
-    würde also genau dieses Rezept matchen, und weil die Slot-Zeile keinen
-    Startbefehl hat, wäre das laufende Rezept danach nie wieder startbar
-    (422 „Startbefehl fehlt"). Derselbe Ausschluss macht auch das „läuft"-Badge
-    der Katalogseite wieder ehrlich (``local_registry._running_matcher`` benutzt
-    dieselbe Regel).
+    A SLOT row is NEVER the instance of a recipe (ADR-078). By definition it carries the
+    ``model_identifier`` of the recipe currently running — signal 3
+    would match exactly this recipe, and since the slot row has no
+    start command, the running recipe could never be started again
+    (422 "Start command missing"). The same exclusion also makes the "running" badge
+    of the catalog page honest again (``local_registry._running_matcher`` uses
+    the same rule).
     """
     if runtime.is_slot:
         return False
     topology = runtime.topology if isinstance(runtime.topology, dict) else {}
     backlink = topology.get("recipe_slug")
     if backlink:
-        # Ein expliziter Rückverweis entscheidet — in BEIDE Richtungen. Eine
-        # Instanz, die auf ein anderes Rezept zeigt, ist nie unsere, auch wenn
-        # ihr ``model_identifier`` zufällig passt (Live-Befund 04.09.2026: zwei
-        # Rezepte auf demselben Port, der Wächter schrieb der gestoppten
-        # Instanz das Modell der laufenden zu — und der Umschalter hielt das
-        # laufende Rezept für gestoppt).
+        # An explicit back-link decides — in BOTH directions. An
+        # instance that points to another recipe is never ours, even if
+        # its ``model_identifier`` happens to match (live finding 2026-09-04: two
+        # recipes on the same port, the watcher wrote the running one's model
+        # to the stopped instance — and the switcher considered the
+        # running recipe stopped).
         return backlink == recipe.slug
     ref = (recipe.recipe_ref or "").strip()
     if ref and runtime.launch_command and ref in runtime.launch_command:
@@ -318,11 +318,11 @@ def recipe_matches_runtime(recipe: LocalRecipe, runtime: Runtime) -> bool:
 
 
 def has_launch_command(recipe: LocalRecipe) -> bool:
-    """Kann aus diesem Katalogeintrag ein Startbefehl entstehen?
+    """Can a start command result from this catalog entry?
 
-    Entweder bringt er ein eigenes ``launch_template`` mit, oder seine Engine
-    hat einen Standard (``launch_template.DEFAULT_TEMPLATES``). ssh_process
-    hat keinen Standard: wie eine Host-Engine startet, weiss nur sie selbst.
+    Either it brings its own ``launch_template``, or its engine
+    has a default (``launch_template.DEFAULT_TEMPLATES``). ssh_process
+    has no default: only a host engine itself knows how it starts.
     """
     if (recipe.launch_template or "").strip():
         return True
@@ -330,37 +330,37 @@ def has_launch_command(recipe: LocalRecipe) -> bool:
 
 
 def recipe_needs_handle(recipe: LocalRecipe) -> bool:
-    """Gilt die Handle-Pflicht für dieses Rezept?
+    """Does the handle requirement apply to this recipe?
 
-    Nur für Host-Engines. Docker-Engines bekommen ihren Containernamen aus
-    dem Template bzw. werden über das Label ``mc.runtime.slug`` wiedergefunden
-    — für die wäre ein Pflichtfeld eine Lüge.
+    Only for host engines. Docker engines get their container name from
+    the template or are found again via the label ``mc.runtime.slug``
+    — a required field would be a lie for those.
     """
     return recipe.engine == SSH_PROCESS_ENGINE
 
 
 def recipe_handle(recipe: LocalRecipe, instance: Runtime | None) -> str:
-    """Der hinterlegte Prozess- oder Containername, Instanz schlägt Katalog."""
+    """The stored process or container name, instance beats catalog."""
     if instance is not None:
         return (instance.process_name or instance.container_name or "").strip()
     return (recipe.process_name or "").strip()
 
 
 def host_can_ssh(host: Host) -> bool:
-    """MC startet über SSH — ohne SSH-Zugang kann es hier nichts starten.
+    """MC starts over SSH — without SSH access it cannot start anything here.
 
-    P2: eine ``kind=agent``-Box mit ``ssh_host`` zählt (host_resolver.ssh_capable
-    ist die eine Regel dafür).
+    P2: a ``kind=agent`` box with ``ssh_host`` counts (host_resolver.ssh_capable
+    is the one rule for that).
     """
     return ssh_capable(host)
 
 
 def recipe_is_exclusive(recipe: LocalRecipe) -> bool:
-    """Belegt dieses Rezept die Box exklusiv?
+    """Does this recipe occupy the box exclusively?
 
-    P2: Das Katalogfeld ``exclusive`` ist die Wahrheit, sobald es gesetzt ist.
-    Die Heuristik „min_vram_gb gesetzt → exklusiv" bleibt NUR der Fallback
-    für Rezepte, die dazu nichts sagen (alle Zeilen von vor P2).
+    P2: the catalog field ``exclusive`` is the truth as soon as it is set.
+    The heuristic "min_vram_gb set → exclusive" stays ONLY the fallback
+    for recipes that say nothing about it (all rows from before P2).
     """
     if recipe.exclusive is not None:
         return bool(recipe.exclusive)
@@ -368,25 +368,24 @@ def recipe_is_exclusive(recipe: LocalRecipe) -> bool:
 
 
 def recipe_claims_box(recipe: LocalRecipe, instance: Runtime | None) -> bool:
-    """Braucht dieses Rezept die Box exklusiv? Bei einer vorhandenen Instanz
-    entscheidet deren Flag; sonst dieselbe Regel wie beim Anlegen."""
+    """Does this recipe need the box exclusively? With an existing instance
+    its flag decides; otherwise the same rule as on creation."""
     if instance is not None:
         return bool(instance.exclusive_memory)
     return recipe_is_exclusive(recipe)
 
 
 def worker_candidates(hosts: list[Host], head: Host, exclusive_busy: set[uuid.UUID]) -> list[dict[str, Any]]:
-    """Freie Boxen als mögliche Worker — mit Rolle aus ``hosts.role``.
+    """Free boxes as possible workers — with role from ``hosts.role``.
 
-    Reihenfolge (Vertrag P2): Boxen mit ``role=worker`` zuerst, dann die
-    übrigen; innerhalb stabil nach ``ui_order``/``slug``. Die Rolle ist nur
-    eine Vorbelegung — eine Head-Box steht trotzdem in der Liste, sie
-    kommt nur später.
+    Order (contract P2): boxes with ``role=worker`` first, then the
+    rest; within each stable by ``ui_order``/``slug``. The role is only
+    a preset — a head box is still in the list, it just
+    comes later.
     """
-    # Dieselbe Regel wie ``runtime_membership.member_capable``: eine
-    # ausgeschaltete oder bei Bedarf schlafende Box wird nie als Worker
-    # angeboten. Sonst legte ein Start die Instanz an und scheiterte erst
-    # danach am 422 der Mitgliedschaft — eine halbe Zeile (Kritik 19.10.).
+    # Same rule as ``runtime_membership.member_capable``: a switched-off
+    # or sleep-on-demand box is never offered as a worker. Otherwise a start would create the
+    # instance and only afterwards fail on the membership 422 — a half-done row (critique 19.10.).
     from app.services.runtime_membership import member_capable
 
     free = [
@@ -398,26 +397,26 @@ def worker_candidates(hosts: list[Host], head: Host, exclusive_busy: set[uuid.UU
     return [{"host_id": str(h.id), "slug": h.slug, "role": h.role} for h in free]
 
 
-# ── P4 „Vorflug": passt das Rezept auf die Boxen? ────────────────────────────
+# ── P4 "preflight": does the recipe fit on the boxes? ───────────────────────
 #
-# Die Zahlen kommen aus der letzten Node-Agent-Telemetrie (``hosts.agent_telemetry``,
-# Vertrag ``routers/nodes.NodeTelemetry``): ``mem_total_mb`` / ``mem_available_mb``
-# sind MiB aus /proc/meminfo, ``disk_total_gb`` / ``disk_used_gb`` GiB aus
-# statvfs. Wir rechnen in GiB und beschriften sie „GB" — genau wie der Katalog
-# (``min_vram_gb``, ``est_weights_gb``) und der Rest der Oberfläche das tun.
+# The numbers come from the last node-agent telemetry (``hosts.agent_telemetry``,
+# contract ``routers/nodes.NodeTelemetry``): ``mem_total_mb`` / ``mem_available_mb``
+# are MiB from /proc/meminfo, ``disk_total_gb`` / ``disk_used_gb`` GiB from
+# statvfs. We compute in GiB and label them "GB" — just like the catalog
+# (``min_vram_gb``, ``est_weights_gb``) and the rest of the UI do.
 #
-# Auf einer GB10-Box ist Arbeitsspeicher = GPU-Speicher (unified memory), darum
-# ist ``mem_total`` hier die richtige Grösse für ``min_vram_gb``. Die
-# ``vram_*``-Felder sind auf diesen Boxen null (siehe NodeTelemetry).
+# On a GB10 box main memory = GPU memory (unified memory), so
+# ``mem_total`` is the right size for ``min_vram_gb`` here. The
+# ``vram_*`` fields are null on these boxes (see NodeTelemetry).
 
 
 def box_capacity(host: Host) -> dict[str, Any] | None:
-    """Die drei Zahlen einer Box — oder None, wenn keine Telemetrie da ist.
+    """The three numbers of a box — or None if there is no telemetry.
 
-    „Keine Telemetrie" heisst: kein Heartbeat, oder ein Heartbeat ganz ohne
-    diese Felder (eine Box mitten im Hochlauf, ein alter Agent). Halb gefüllt
-    ist dagegen ein gültiges Ergebnis mit ``None`` an den fehlenden Stellen —
-    eine fehlende Plattenzahl darf die Speicherprüfung nicht mitreissen.
+    "No telemetry" means: no heartbeat, or a heartbeat entirely without
+    these fields (a box in the middle of booting, an old agent). Half-filled
+    on the other hand is a valid result with ``None`` in the missing places —
+    a missing disk number must not drag down the memory check.
     """
     telemetry = host.agent_telemetry if isinstance(host.agent_telemetry, dict) else None
     if not telemetry:
@@ -460,26 +459,26 @@ def evaluate_capacity(
     *,
     frees_memory: set[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
-    """Der Vorflug für EINEN Start: trägt jede Ziel-Box dieses Rezept?
+    """The preflight for ONE start: does every target box carry this recipe?
 
-    ``boxes`` ist der Head zuerst, danach die zweite Box (bei einem
-    Zweibox-Rezept). ``frees_memory`` sind die Boxen, auf denen dieser Start
-    ein exklusives Modell verdrängt — dort macht er den Speicher selbst frei,
-    also wäre eine Warnung über „wenig frei" falsch.
+    ``boxes`` is the head first, then the second box (for a
+    two-box recipe). ``frees_memory`` are the boxes on which this start
+    evicts an exclusive model — there it frees the memory itself,
+    so a "little free" warning would be wrong.
 
-    Ergebnis (dasselbe Feld ``capacity`` in Liste und Start):
-      * ``ok`` — False nur bei einem HARTEN Verstoss (Box kleiner als
-        ``min_vram_gb``). Der Aufrufer macht daraus grau + 409.
-      * ``blocker`` — der Satz dazu (None, wenn ok).
-      * ``warnings`` — Sätze, die nichts sperren: unbekannte Kapazität,
-        wenig freier Speicher, wenig freie Platte.
-      * ``boxes`` — die gelesenen Zahlen, damit die Oberfläche nicht raten muss.
+    Result (the same ``capacity`` field in list and start):
+      * ``ok`` — False only on a HARD violation (box smaller than
+        ``min_vram_gb``). The caller turns that into grey + 409.
+      * ``blocker`` — the sentence for it (None if ok).
+      * ``warnings`` — sentences that block nothing: unknown capacity,
+        little free memory, little free disk.
+      * ``boxes`` — the numbers read, so the UI does not have to guess.
 
-    Zwei Dinge tut der Vorflug bewusst NICHT hart:
-    Ohne Telemetrie wird nichts gesperrt (ein blinder Riegel wäre schlimmer
-    als ein später Fehler), und die Platte sperrt nie — MC kann heute nicht
-    feststellen, ob die Gewichte schon auf der Box liegen (kein „installiert"-
-    Feld; ``agent_inventory`` ist ein Verzeichnis-Scan ohne Rezept-Bezug).
+    The preflight deliberately does NOT enforce two things hard:
+    without telemetry nothing is blocked (a blind bolt would be worse
+    than a late error), and the disk never blocks — MC cannot today
+    tell whether the weights are already on the box (no "installed"
+    field; ``agent_inventory`` is a directory scan without recipe reference).
     """
     frees_memory = frees_memory or set()
     need = recipe.min_vram_gb
@@ -510,8 +509,8 @@ def evaluate_capacity(
         ):
             warnings.append(warn_memory_tight(host.slug, free))
 
-        # Platte nur am Kopf: dorthin lädt der Betreiber die Gewichte, der
-        # Worker holt sich seine selbst (oder hat sie schon).
+        # Disk only at the head: that is where the operator loads the weights, the
+        # worker fetches its own (or already has them).
         disk_free = cap["disk_free_gb"]
         if index == 0 and weights is not None and disk_free is not None and disk_free < weights:
             warnings.append(warn_disk_tight(host.slug, disk_free, weights))
@@ -527,33 +526,33 @@ def evaluate_capacity(
 async def probe_running(
     runtime: Runtime, *, host: ResolvedHost | None = None
 ) -> bool:
-    """Ist DIESE Instanz gesund? Nie geraten — und für Host-Engines nie am
-    Port allein entschieden.
+    """Is THIS instance healthy? Never guessed — and for host engines never
+    decided by the port alone.
 
-    WARUM DER PORT ALLEIN NICHT REICHT (Live-Befunde 03.09.2026)
-    ------------------------------------------------------------
-    Mehrere Rezepte einer Box benutzen denselben Port. Antwortet dort eine
-    FREMDE Engine, hielt die Liste eine Instanz für laufend, die nie
-    gestartet war — zuerst gesehen bei einer Host-Engine ohne Handle, zwei
-    Stunden später bei einem verdrängten Docker-Rezept, dessen Container
-    längst beendet war, während der Nachfolger auf demselben Port antwortete.
+    WHY THE PORT ALONE IS NOT ENOUGH (live findings 2026-09-03)
+    -----------------------------------------------------------
+    Several recipes on one box use the same port. If a FOREIGN engine answers there,
+    the list considered an instance running that was never
+    started — first seen with a host engine without a handle, two
+    hours later with an evicted Docker recipe whose container had
+    long ended while its successor answered on the same port.
 
-    Beide Male dieselbe Ursache und darum dieselbe Regel wie in
-    ``runtime_manager.get_runtime_state``: der ANKER muss auf der Box laufen
-    UND der Port antworten. Anker heisst Containername bei Docker-Engines,
-    Handle bei Host-Engines (``runtime_manager.runtime_anchor_names``).
+    Both times the same cause and therefore the same rule as in
+    ``runtime_manager.get_runtime_state``: the ANCHOR must run on the box
+    AND the port must answer. Anchor means container name for Docker engines,
+    handle for host engines (``runtime_manager.runtime_anchor_names``).
 
-    Zwei bewusste Ausnahmen:
+    Two deliberate exceptions:
 
-    * Eine Host-Engine OHNE hinterlegtes Handle ist nie „laufend" — es gibt
-      keinen Beleg, und ein unbelegtes „läuft" ist genau die Lüge, die den
-      Umschalter blockiert hat.
-    * Eine Runtime ohne Anker oder ohne SSH-Box (Cloud, LM Studio, lokal
-      laufende Container) behält die reine Port-Probe: dort gibt es nichts
-      Besseres zu fragen, und eine strengere Regel würde sie unsichtbar
-      machen, ohne je eine Lüge verhindert zu haben.
+    * A host engine WITHOUT a stored handle is never "running" — there is
+      no evidence, and an unproven "running" is exactly the lie that blocked
+      the switcher.
+    * A runtime without an anchor or without an SSH box (cloud, LM Studio, locally
+      running containers) keeps the plain port probe: there is nothing
+      better to ask, and a stricter rule would make it invisible
+      without ever having prevented a lie.
 
-    Eigene Funktion, damit Tests sie ersetzen können, ohne ins Netz zu gehen.
+    Separate function so tests can replace it without touching the network.
     """
     from app.services import runtime_manager
 
@@ -565,24 +564,24 @@ async def probe_running(
         try:
             alive = await runtime_manager.anchor_running(registry, host=host)
         except Exception as exc:  # noqa: BLE001
-            # Box nicht erreichbar = kein Beleg. „Läuft" behaupten wir nur,
-            # wenn wir es gesehen haben.
-            logger.debug("probe: Anker-Prüfung fehlgeschlagen für %s: %s", runtime.slug, exc)
+            # Box not reachable = no evidence. We only claim "running"
+            # if we have seen it.
+            logger.debug("probe: anchor check failed for %s: %s", runtime.slug, exc)
             return False
         if not alive:
             return False
     elif names and runtime.runtime_type == SSH_PROCESS_ENGINE:
-        # Ohne aufgelöste Box würde die SSH-Prüfung auf den Standard-Host der
-        # Einstellungen zurückfallen und die falsche Kiste befragen. Lieber
-        # kein Beleg als ein Beleg von woanders.
+        # Without a resolved box the SSH check would fall back to the default host
+        # of the settings and ask the wrong machine. Better
+        # no evidence than evidence from elsewhere.
         return False
 
-    return await runtime_manager._probe_http(  # noqa: SLF001 — dieselbe Probe wie get_runtime_state
+    return await runtime_manager._probe_http(  # noqa: SLF001 — same probe as get_runtime_state
         runtime.endpoint, runtime.healthcheck_path or "/v1/models"
     )
 
 
-# ── Die Liste ────────────────────────────────────────────────────────────────
+# ── The list ─────────────────────────────────────────────────────────────────
 
 
 async def _load_fleet(
@@ -598,9 +597,9 @@ async def _load_fleet(
                 select(Runtime).where(
                     Runtime.enabled == True,  # noqa: E712
                     Runtime.host_id.is_not(None),
-                    # ADR-078: eine Slot-Zeile ist kein Motor, sondern der
-                    # Platzhalter für den, der gerade läuft. Sie darf eine Box
-                    # NIE belegen — sonst hielte jede Box sich selbst besetzt.
+                    # ADR-078: a slot row is not an engine but the
+                    # placeholder for the one currently running. It must NEVER
+                    # occupy a box — otherwise every box would consider itself occupied.
                     Runtime.is_slot == False,  # noqa: E712
                 )
             )
@@ -619,11 +618,11 @@ async def _load_fleet(
 
 
 def runtime_host_ids(runtime: Runtime, members: dict[uuid.UUID, list[RuntimeHost]]) -> list[uuid.UUID]:
-    """Alle Boxen, die diese Instanz belegt: Head plus Mitglieder.
+    """All boxes this instance occupies: head plus members.
 
-    Ein Verbund belegt BEIDE Boxen, auch wenn nur der Head in
-    ``runtimes.host_id`` steht — sonst gälte die Worker-Box als frei und der
-    nächste Start würde sie unter dem laufenden Verbund wegziehen.
+    A cluster occupies BOTH boxes, even if only the head is in
+    ``runtimes.host_id`` — otherwise the worker box would count as free and the
+    next start would pull it away from under the running cluster.
     """
     ids = [runtime.host_id] if runtime.host_id else []
     ids.extend(m.host_id for m in members.get(runtime.id, []))
@@ -631,11 +630,11 @@ def runtime_host_ids(runtime: Runtime, members: dict[uuid.UUID, list[RuntimeHost
 
 
 class FleetState:
-    """Ein Blick auf die Flotte: wer läuft gerade wo (eine Probe je Instanz).
+    """A view of the fleet: who is currently running where (one probe per instance).
 
-    Eigene kleine Klasse, weil sowohl die Liste als auch der Start dieselbe
-    Frage stellen — „welche Box ist belegt?" — und zwei Antworten darauf genau
-    die Uneinigkeit wären, die ADR-077 abgeschafft hat.
+    A small class of its own, because both the list and the start ask the same
+    question — "which box is occupied?" — and two answers to it would be exactly
+    the disagreement ADR-077 abolished.
     """
 
     def __init__(
@@ -666,8 +665,8 @@ class FleetState:
         return runtime_host_ids(runtime, self.members)
 
     def worker_member_runtimes(self, host_id: uuid.UUID) -> list[Runtime]:
-        """Laufende Instanzen, die diese Box als MITGLIED belegen (ihr Head ist
-        eine andere Box) — die Belegung, die ``runtimes.host_id`` nicht zeigt."""
+        """Running instances that occupy this box as a MEMBER (their head is
+        another box) — the occupation that ``runtimes.host_id`` does not show."""
         return [
             rt
             for rt in self.occupied.get(host_id, [])
@@ -676,10 +675,10 @@ class FleetState:
 
 
 async def load_fleet_state(session: AsyncSession) -> FleetState:
-    """Flotte laden und JEDE Instanz einmal probieren (parallel).
+    """Load the fleet and probe EVERY instance once (in parallel).
 
-    Alle Probes laufen gleichzeitig; eine Box mit 20 Runtimes wartet 5 s,
-    nicht 100.
+    All probes run at the same time; a box with 20 runtimes waits 5 s,
+    not 100.
     """
     recipes, hosts, runtimes, members = await _load_fleet(session)
     resolved_by_host_id = {h.id: resolved_host_from_row(h) for h in hosts if host_can_ssh(h)}
@@ -692,10 +691,10 @@ async def load_fleet_state(session: AsyncSession) -> FleetState:
 
 
 def recipe_env_ready(recipe: LocalRecipe) -> bool:
-    """Kann MC für dieses Rezept die Adressen der Boxen hinterlegen?
+    """Can MC store the box addresses for this recipe?
 
-    Nur für Zweibox-Rezepte eine echte Frage — ein Solo-Rezept braucht keine
-    zweite Adresse und ist darum immer „bereit".
+    Only a real question for two-box recipes — a solo recipe needs no
+    second address and is therefore always "ready".
     """
     if recipe_nodes(recipe.topology) < 2:
         return True
@@ -705,12 +704,12 @@ def recipe_env_ready(recipe: LocalRecipe) -> bool:
 def boxes_freed_by_start(
     state: FleetState, recipe: LocalRecipe, instance: Runtime | None
 ) -> set[uuid.UUID]:
-    """Boxen, auf denen DIESER Start selbst Speicher frei macht.
+    """Boxes on which THIS start itself frees memory.
 
-    Ein exklusiver Start verdrängt die exklusive Instanz auf jeder Box, die er
-    belegt (``ensure_exclusive_host``, beim Verbund erst Worker, dann Head).
-    Über „nur noch wenig frei" auf so einer Box zu warnen wäre falsch — die
-    Verdrängung räumt sie ja gerade.
+    An exclusive start evicts the exclusive instance on every box it
+    occupies (``ensure_exclusive_host``, for a cluster worker first, then head).
+    Warning about "only little free" on such a box would be wrong — the
+    eviction is clearing it right now.
     """
     if not recipe_claims_box(recipe, instance):
         return set()
@@ -728,13 +727,13 @@ def _capacity_targets(
     candidate_workers: list[dict[str, Any]],
     own_other_boxes: set[uuid.UUID],
 ) -> list[Host]:
-    """Die Boxen, die dieser Start belegen würde — Head zuerst.
+    """The boxes this start would occupy — head first.
 
-    Für ein Solo-Rezept ist das genau der Head. Für ein Zweibox-Rezept kommt
-    die Box dazu, die der Start OHNE Angabe nehmen würde: der erste Kandidat
-    (Worker-Rolle zuerst), sonst die zweite Box des eigenen laufenden
-    Verbunds. Wählt der Betreiber im Dialog eine andere, prüft der Start sie
-    noch einmal — mit derselben Funktion.
+    For a solo recipe that is exactly the head. For a two-box recipe the box
+    the start would take WITHOUT further input is added: the first candidate
+    (worker role first), otherwise the second box of the own running
+    cluster. If the operator picks another one in the dialog, the start checks it
+    once more — with the same function.
     """
     targets = [head]
     if nodes < 2:
@@ -751,10 +750,10 @@ def _capacity_targets(
 
 
 async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str, Any]]:
-    """Alle freigegebenen Rezepte aus Sicht EINER Box — exakt das Vertrags-Schema.
+    """All released recipes from the point of view of ONE box — exactly the contract schema.
 
-    Belegung kommt aus ``runtimes.host_id`` (Head) + ``runtime_hosts``
-    (Mitglieder) + einer laufenden Health-Probe je Instanz.
+    Occupation comes from ``runtimes.host_id`` (head) + ``runtime_hosts``
+    (members) + a live health probe per instance.
     """
     state = await load_fleet_state(session)
     recipes, hosts, runtimes = state.recipes, state.hosts, state.runtimes
@@ -765,10 +764,10 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
     def _hosts_of(rt: Runtime) -> list[uuid.UUID]:
         return state.hosts_of(rt)
 
-    # Wirklich freie Boxen (Worker-Rolle zuerst, P2) — für einen NEUEN Start.
-    # P3: nur Boxen mit SSH-Zugang, denn der Duo-Start prüft vorher, ob BEIDE
-    # Boxen antworten. Eine Box, die im Dialog wählbar ist und beim Klick
-    # abgelehnt wird, wäre genau die Unehrlichkeit, die ADR-077 abgeschafft hat.
+    # Really free boxes (worker role first, P2) — for a NEW start.
+    # P3: only boxes with SSH access, because the duo start first checks whether BOTH
+    # boxes answer. A box that is selectable in the dialog and rejected
+    # on click would be exactly the dishonesty ADR-077 abolished.
     free_workers = worker_candidates(
         [h for h in hosts if host_can_ssh(h)], host, foreign_exclusive_busy(state, host)
     )
@@ -793,10 +792,10 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
         nodes = recipe_nodes(recipe.topology)
         reason: str | None = None
         own_busy = {hid for rt in matching if running_by_id[rt.id] for hid in _hosts_of(rt)}
-        # Kandidaten = wirklich freie Boxen (für einen NEUEN Start, P3). Für die
-        # Frage „passt das Rezept auf dieses Paar?" zählt zusätzlich die Box,
-        # die das EIGENE laufende Duo belegt — sonst stünde ein laufender
-        # Verbund als „keine freie zweite Box" da (Live-Befund 02.09.).
+        # Candidates = really free boxes (for a NEW start, P3). For the
+        # question "does the recipe fit this pair?" the box the OWN running
+        # duo occupies counts too — otherwise a running
+        # cluster would show up as "no free second box" (live finding 02.09.).
         candidate_workers = free_workers if nodes >= 2 else []
         own_other_boxes = own_busy - {host.id}
         if nodes >= 2:
@@ -812,16 +811,16 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
         handle_ok = not recipe_needs_handle(recipe) or bool(recipe_handle(recipe, instance))
         if command_ok and not handle_ok:
             reason = REASON_NO_HANDLE
-        # P3: ein Zweibox-Rezept ohne .env-Zuordnung kann MC nicht starten —
-        # das steht ohne Netzzugriff fest, also grau statt „klick und scheitere".
+        # P3: a two-box recipe without an .env mapping cannot be started by MC —
+        # that is known without network access, so grey instead of "click and fail".
         env_ready = recipe_env_ready(recipe)
         if command_ok and handle_ok and not env_ready:
             reason = REASON_NO_ENV_MAP
 
-        # P4 „Vorflug": trägt die Box das Rezept überhaupt? Geprüft werden der
-        # Head und — beim Zweibox-Rezept — die Box, die der Start ohne weitere
-        # Angabe nehmen würde (erster Kandidat, sonst die des eigenen
-        # laufenden Verbunds).
+        # P4 "preflight": does the box carry the recipe at all? Checked are the
+        # head and — for a two-box recipe — the box the start would take without
+        # further input (first candidate, otherwise the one of the own
+        # running cluster).
         capacity = evaluate_capacity(
             recipe,
             _capacity_targets(state, host, nodes, candidate_workers, own_other_boxes),
@@ -832,14 +831,15 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
 
         startable = command_ok and handle_ok and env_ready and capacity["ok"] and fit != "none"
         if running:
-            # Ein laufendes Rezept ist gesetzt, nicht startbar — der Grund sagt
-            # das, statt „keine freie Box" oder „Port belegt" zu behaupten.
+            # A running recipe is set, not startable — the reason says
+            # that, instead of claiming "no free box" or "port busy".
             startable = False
             reason = REASON_RUNNING
 
-        # Port-Kollision auf DIESER Box: nur ein Blocker, den der Start nicht
-        # selbst wegräumt, zählt. Eine exklusive Runtime wird von einem
-        # exklusiven Start verdrängt (ensure_exclusive_host) — das ist der
+        # Port collision on THIS box: only a blocker that the start does not
+        # clear itself counts. An exclusive runtime is evicted by an
+        # exclusive start (ensure_exclusive_host) — that is the
+        # normal recipe SWITCH, not a collision.
         # normale Rezept-WECHSEL, keine Kollision.
         port = recipe.port
         if startable and not running and port is not None:
@@ -873,11 +873,11 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
                 "reason": reason,
                 "busy_hosts": busy_hosts,
                 "candidate_workers": candidate_workers if nodes >= 2 else [],
-                # P3: sagt der Oberfläche, ob der Duo-Dialog überhaupt etwas
-                # zu wählen hat. Solo-Rezepte sind immer bereit.
+                # P3: tells the UI whether the duo dialog has anything
+                # to choose at all. Solo recipes are always ready.
                 "env_ready": env_ready,
-                # P4: die gelesenen Zahlen plus die weichen Hinweise. Harte
-                # Verstösse stehen wie alles andere in ``reason``.
+                # P4: the numbers read plus the soft hints. Hard
+                # violations are in ``reason`` like everything else.
                 "capacity": {
                     "ok": capacity["ok"],
                     "warnings": capacity["warnings"],
@@ -886,18 +886,18 @@ async def list_host_recipes(session: AsyncSession, host: Host) -> list[dict[str,
             }
         )
 
-    # Vertrag: laufend zuerst, dann startbar, dann grau — innerhalb nach Name.
+    # Contract: running first, then startable, then grey — by name within each.
     entries.sort(
         key=lambda e: (0 if e["running"] else 1 if e["startable"] else 2, e["display_name"].lower())
     )
     return entries
 
 
-# ── Der Start ────────────────────────────────────────────────────────────────
+# ── The start ────────────────────────────────────────────────────────────────
 
 
 async def _unique_runtime_slug(session: AsyncSession, base: str) -> str:
-    """``<rezept>-<box>``, auf 64 Zeichen gekappt, bei Kollision mit Suffix."""
+    """``<recipe>-<box>``, capped at 64 characters, with a suffix on collision."""
     base = "".join(c if c.isalnum() or c in "-_" else "-" for c in base).strip("-") or "recipe"
     taken = set((await session.exec(select(Runtime.slug))).all())
     candidate = base[:64]
@@ -912,27 +912,27 @@ async def _unique_runtime_slug(session: AsyncSession, base: str) -> str:
 def _endpoint_for(host: ResolvedHost, port: int) -> str:
     from app.services import runtime_manager
 
-    return f"http://{runtime_manager._host_ip(host)}:{port}/v1"  # noqa: SLF001 — dieselbe Adresswahl wie vllm/discover
+    return f"http://{runtime_manager._host_ip(host)}:{port}/v1"  # noqa: SLF001 — same address choice as vllm/discover
 
 
 async def build_runtime_from_recipe(
     session: AsyncSession, recipe: LocalRecipe, host: Host, resolved: ResolvedHost
 ) -> Runtime:
-    """Die Instanz eines Rezepts auf einer Box — dieselben Felder, die der
-    Box-Wizard heute über ``POST /runtimes`` anlegt, plus ``topology`` aus dem
-    Katalog kopiert (Vertrag) und ``recipe_slug`` als expliziter Rückverweis.
+    """The instance of a recipe on a box — the same fields the box wizard
+    creates today via ``POST /runtimes``, plus ``topology`` copied from the
+    catalog (contract) and ``recipe_slug`` as the explicit back-link.
 
-    Raises ValueError, wenn kein Startbefehl entstehen kann (kein Template,
-    kein Engine-Standard, kaputter Platzhalter) — der Aufrufer macht daraus
-    ein 422 „Startbefehl fehlt".
+    Raises ValueError if no start command can result (no template,
+    no engine default, broken placeholder) — the caller turns that into
+    a 422 "Start command missing".
     """
     runtime_slug = await _unique_runtime_slug(session, f"{recipe.slug}-{host.slug}")
     port = int(recipe.port or DEFAULT_PORT)
     template = recipe.launch_template or launch_template.DEFAULT_TEMPLATES.get(recipe.engine)
-    # Ein Container-Name nur dort, wo der Befehl ihn auch vergibt. Wrapper,
-    # die ihre Container selbst benennen (``uvx sparkrun run``), bekommen
-    # keinen — sonst würde ``docker start <name>`` ins Leere greifen und die
-    # Label-Suche ist ohnehin der Weg, den start_runtime für sie nimmt.
+    # A container name only where the command also assigns it. Wrappers
+    # that name their containers themselves (``uvx sparkrun run``) get
+    # none — otherwise ``docker start <name>`` would hit nothing and the
+    # label search is the way start_runtime takes for them anyway.
     container_name = (
         f"mc-{runtime_slug}" if template and "{container_name}" in template else None
     )
@@ -969,42 +969,42 @@ async def build_runtime_from_recipe(
         display_name=recipe.display_name,
         runtime_type=recipe.engine,
         endpoint=_endpoint_for(resolved, port),
-        # None lässt runtime_manager den Engine-Standard wählen (/health für
-        # llama.cpp, /v1/models sonst) — wie im Box-Wizard.
+        # None lets runtime_manager choose the engine default (/health for
+        # llama.cpp, /v1/models otherwise) — as in the box wizard.
         healthcheck_path=None,
         model_identifier=recipe.model_identifier,
         container_name=container_name,
         launch_command=command,
         stop_command=stop_command,
         process_name=recipe.process_name,
-        # Katalogfeld ``exclusive`` = Wahrheit, Heuristik (min_vram_gb
-        # gesetzt) = Fallback — siehe recipe_is_exclusive. Nur so greift die
-        # Verdrängung (ensure_exclusive_host) auch für Instanzen, die nicht
-        # von Hand angelegt wurden.
+        # Catalog field ``exclusive`` = truth, heuristic (min_vram_gb
+        # set) = fallback — see recipe_is_exclusive. Only that way the
+        # eviction (ensure_exclusive_host) also applies to instances that were not
+        # created by hand.
         exclusive_memory=recipe_is_exclusive(recipe),
         host_id=host.id,
         max_context_len=recipe.context_len,
         topology={"nodes": recipe_nodes(recipe.topology), "recipe_slug": recipe.slug},
-        # Vision-Fähigkeit (W3, 06.09.2026) vom Katalog in die Instanz —
-        # ohne diese Kopie bliebe jede frisch angelegte Rezept-Instanz beim
-        # sicheren Default false, egal was der Katalog sagt.
+        # Vision capability (W3, 2026-09-06) from the catalog into the instance —
+        # without this copy every freshly created recipe instance would stay at the
+        # safe default false, whatever the catalog says.
         supports_vision=recipe.supports_vision,
-        # Seitenspeicher-Pflege beim Start (host_memory_prep) — das Rezept
-        # sagt, ob seine Engine sie verträgt; die Instanz trägt es weiter.
+        # Page-cache care on start (host_memory_prep) — the recipe
+        # says whether its engine tolerates it; the instance carries it on.
         drop_page_cache=recipe.drop_page_cache,
         enabled=True,
     )
 
 
 def foreign_exclusive_busy(state: FleetState, head: Host) -> set[uuid.UUID]:
-    """Boxen, die durch FREMDE exklusive Instanzen belegt sind.
+    """Boxes occupied by FOREIGN exclusive instances.
 
-    Fremd = der Head der belegenden Instanz ist eine andere Box. Instanzen
-    mit diesem Head verdrängt ein Start von hier ohnehin (Worker zuerst, dann
-    Head) — ihre Worker-Box ist darum ein gültiger Kandidat. Ohne diese
-    Unterscheidung liesse sich ein laufender Verbund nie durch einen anderen
-    ersetzen: „keine freie zweite Box", obwohl die Box nur vom eigenen
-    Vorgänger belegt ist (Live-Befund 04.09.2026).
+    Foreign = the head of the occupying instance is another box. Instances
+    with this head are evicted by a start from here anyway (worker first, then
+    head) — their worker box is therefore a valid candidate. Without this
+    distinction a running cluster could never be replaced by another:
+    "no free second box", although the box is only occupied by its own
+    predecessor (live finding 2026-09-04).
     """
     return {
         hid
@@ -1023,7 +1023,7 @@ def _plain_solo_on(state: FleetState, rt: Runtime, box_id: uuid.UUID) -> bool:
 
     Such a solo is evictable for a duo start exactly like the old duo in
     Duo->Duo: the start frees the worker box first (``ensure_exclusive_host``
-    with ``host_id``), then the head. Mark 19.10.: Solo<->Duo on the same
+    with ``host_id``), then the head. The operator 19.10.: Solo<->Duo on the same
     boxes must work with engines running. A duo of ANOTHER head (as head or as
     worker) stays busy — stopping it would take a box away from a third one.
     """
@@ -1039,41 +1039,41 @@ def _plain_solo_on(state: FleetState, rt: Runtime, box_id: uuid.UUID) -> bool:
 def duo_worker_candidates(
     state: FleetState, head: Host, instance: Runtime | None
 ) -> list[dict[str, Any]]:
-    """Die Boxen, die JETZT Worker werden könnten — aus Sicht dieses Starts.
+    """The boxes that could become workers NOW — from the point of view of this start.
 
-    Unterschied zur Liste: die eigene laufende Instanz zählt hier NICHT als
-    Belegung. Sonst könnte man einen laufenden Verbund nie neu starten — seine
-    Worker-Box wäre durch ihn selbst blockiert.
+    Difference from the list: the own running instance does NOT count here as
+    occupation. Otherwise a running cluster could never be restarted — its
+    worker box would be blocked by itself.
     """
     ssh_hosts = [h for h in state.hosts if host_can_ssh(h)]
     return worker_candidates(ssh_hosts, head, foreign_exclusive_busy(state, head))
 
 
-#: Installation eines Zweibox-Rezepts: die genannte zweite Box gibt es nicht
-#: (oder sie ist der Head selbst, oder MC erreicht sie nicht per SSH).
+#: Installing a two-box recipe: the named second box does not exist
+#: (or it is the head itself, or MC cannot reach it via SSH).
 def reason_install_worker_invalid(name: str) -> str:
     return (
-        f"'{name}' kann nicht die zweite Box dieser Installation sein — "
-        f"es muss eine andere Box mit SSH-Zugang sein."
+        f"'{name}' cannot be the second box of this installation — "
+        f"it must be another box with SSH access."
     )
 
 
-#: Installation eines Zweibox-Rezepts in einen anderen Ordner: die `.env`
-#: steht im Katalog als fester Pfad, sie läge dann neben dem Klon.
+#: Installing a two-box recipe into another folder: the `.env`
+#: is in the catalog as a fixed path, it would then lie next to the clone.
 REASON_INSTALL_SRC_DIR = (
-    "Zweibox-Rezepte installieren in ihren Standardordner — dort erwartet der "
-    "Katalog ihre .env (env_file). Ein anderer Ordner (src_dir) geht hier nicht."
+    "Two-box recipes install into their default folder — that is where the "
+    "catalog expects their .env (env_file). Another folder (src_dir) is not possible here."
 )
 
 
 @dataclass
 class DuoInstallPlan:
-    """Was eine Zweibox-Installation vor dem ersten SSH-Befehl festlegt."""
+    """What a two-box installation fixes before the first SSH command."""
 
     worker: Host
-    #: Die Zeilen für die `.env` des Rezepts — dieselben wie beim Start.
+    #: The lines for the recipe's `.env` — the same as on start.
     env_values: dict[str, str]
-    #: Die Werte der Platzhalter ``{worker_ssh}`` & Co. für das install_template.
+    #: The values of the placeholders ``{worker_ssh}`` & co. for the install_template.
     placeholders: dict[str, str]
 
 
@@ -1086,15 +1086,15 @@ async def plan_duo_install(
     port: int | None = None,
     src_dir: str | None = None,
 ) -> DuoInstallPlan:
-    """Worker wählen und `.env`-Zeilen rendern — ohne Netz, ohne Schreiben.
+    """Choose the worker and render the `.env` lines — no network, no writing.
 
-    Dieselben Regeln wie beim Start (P3), mit einem Unterschied: Belegung
-    zählt nicht. Eine Installation verdrängt nichts — sie legt Image und
-    Gewichte auf die zweite Box, auch wenn dort gerade ein anderes Modell
-    läuft. Darum alle anderen Boxen mit SSH-Zugang als Kandidaten, in der
-    Reihenfolge von :func:`worker_candidates` (``role=worker`` zuerst).
+    The same rules as on start (P3), with one difference: occupation
+    does not count. An installation evicts nothing — it puts image and
+    weights on the second box, even if another model is currently running
+    there. So all other boxes with SSH access are candidates, in the
+    order of :func:`worker_candidates` (``role=worker`` first).
 
-    Raises :class:`RecipeStartError` (422/409) mit einem Satz.
+    Raises :class:`RecipeStartError` (422/409) with a sentence.
     """
     from app.services import recipe_env
 
@@ -1108,7 +1108,7 @@ async def plan_duo_install(
     if worker_host_id:
         match = next((c for c in candidates if c["host_id"] == str(worker_host_id)), None)
         if match is None:
-            # Nicht in der Liste heisst: unbekannt, der Head selbst, oder ohne SSH.
+            # Not in the list means: unknown, the head itself, or without SSH.
             named = next((h for h in hosts if str(h.id) == str(worker_host_id)), None)
             raise RecipeStartError(
                 409, reason_install_worker_invalid(named.slug if named else str(worker_host_id))
@@ -1136,16 +1136,16 @@ async def plan_duo_install(
 
 
 async def _require_ssh_alive(host: Host) -> None:
-    """Antwortet die Box überhaupt? Ein ``true`` über SSH, sonst 502 mit Satz.
+    """Does the box answer at all? A ``true`` over SSH, otherwise 502 with a sentence.
 
-    Läuft VOR jeder Verdrängung: eine Box freizuräumen und danach zu merken,
-    dass die zweite gar nicht erreichbar ist, wäre genau der Vorfall vom
-    03.09.2026 in gross (Modell tot, Verbund nie gestartet).
+    Runs BEFORE any eviction: clearing a box and only then noticing
+    that the second one is not reachable at all would be exactly the incident of
+    2026-09-03 on a large scale (model dead, cluster never started).
     """
     from app.services import runtime_manager
 
     try:
-        _, _, code = await runtime_manager._ssh_run(  # noqa: SLF001 — die eine SSH-Primitive
+        _, _, code = await runtime_manager._ssh_run(  # noqa: SLF001 — the one SSH primitive
             "true", host=resolved_host_from_row(host), timeout=15
         )
     except Exception as exc:  # noqa: BLE001
@@ -1267,7 +1267,7 @@ async def start_recipe_on_host(
     worker_host_id: str | None = None,
     resume_paused: bool = False,
 ) -> dict[str, Any]:
-    """Ein Rezept auf einer Box starten — Solo wie Verbund (P3).
+    """Start a recipe on a box — solo or cluster (P3).
 
     An instance that exists but is paused (``enabled = false``) is reused,
     never duplicated: without ``resume_paused`` the start is a 409
@@ -1277,22 +1277,22 @@ async def start_recipe_on_host(
     No DB transaction stays open across a box step (SSH, engine probe,
     eviction, the start itself): :func:`_end_transaction` before each.
 
-    ``host`` ist immer der HEAD: die Box, mit der MC redet. Bei einem
-    Zweibox-Rezept kommen drei Schritte dazu, mehr nicht (ADR-077, Regel 5 —
-    kein neuer Multi-Host-Startcode):
+    ``host`` is always the HEAD: the box MC talks to. For a
+    two-box recipe three steps are added, no more (ADR-077, rule 5 —
+    no new multi-host start code):
 
-    1. Worker-Box wählen (``worker_host_id`` oder der erste freie Kandidat),
-    2. die Adressen in die `.env` des Rezepts auf dem Head schreiben —
-       das Startskript holt sich seinen Worker daraus selbst,
-    3. die Mitgliedschaft in ``runtime_hosts`` festhalten, damit die nächste
-       Frage „ist diese Box frei?" beide Boxen sieht.
+    1. choose the worker box (``worker_host_id`` or the first free candidate),
+    2. write the addresses into the recipe's `.env` on the head —
+       the start script fetches its worker from there itself,
+    3. record the membership in ``runtime_hosts``, so the next
+       question "is this box free?" sees both boxes.
 
-    Reihenfolge mit Absicht: ALLES, was ohne Netzzugriff feststeht (Rezept
-    freigegeben, Startbefehl, Handle, .env-Zuordnung, freie Worker-Box), wird
-    geprüft, BEVOR irgendetwas auf einer Box angefasst wird. Danach erst
-    Erreichbarkeit, Verdrängung (Worker zuerst, dann Head), `.env`, Start.
+    Order on purpose: EVERYTHING that is known without network access (recipe
+    released, start command, handle, .env mapping, free worker box) is
+    checked BEFORE anything on a box is touched. Only then
+    reachability, eviction (worker first, then head), `.env`, start.
 
-    Raises :class:`RecipeStartError` mit HTTP-Status + Satz.
+    Raises :class:`RecipeStartError` with HTTP status + sentence.
     """
     from app.services import (
         recipe_env,
@@ -1327,10 +1327,10 @@ async def start_recipe_on_host(
                 raise RecipeStartError(409, paused_instance_detail(instance))
             paused = True
 
-    # VOR dem Anlegen der Instanz: eine Host-Engine ohne Handle darf gar nicht
-    # erst in den Startpfad. Sonst legt MC eine Zeile an, räumt die Box frei
-    # (Verdrängung) — und scheitert danach an einer Bedingung, die von Anfang
-    # an feststand (Vorfall 03.09.2026).
+    # BEFORE creating the instance: a host engine without a handle must not
+    # even enter the start path. Otherwise MC creates a row, clears the box
+    # (eviction) — and then fails on a condition that was known from the
+    # start (incident 2026-09-03).
     command_ok = (
         bool((instance.launch_command or "").strip())
         if instance is not None
@@ -1339,12 +1339,12 @@ async def start_recipe_on_host(
     if command_ok and recipe_needs_handle(recipe) and not recipe_handle(recipe, instance):
         raise RecipeStartError(422, REASON_NO_HANDLE)
 
-    # Läuft genau dieses Rezept schon? Dann ist nichts umzuschalten — und vor
-    # allem nichts anzufassen: keine `.env`, keine Worker-Verdrängung, kein
-    # Übergangs-Marker, keine Speicher-Prep (Live 01.10.2026, 19:49: ein
-    # zweiter TensorFold-Start wartete 180 s auf Speicher, den TensorFold
-    # selbst hielt, und endete mit 400). Nur lesen; eine Instanz ohne
-    # Startbefehl fällt unten wie bisher auf ihren eigenen Satz.
+    # Is exactly this recipe already running? Then there is nothing to switch — and above
+    # all nothing to touch: no `.env`, no worker eviction, no
+    # transition marker, no memory prep (live 2026-10-01, 19:49: a
+    # second TensorFold start waited 180 s for memory that TensorFold
+    # itself held, and ended with 400). Read only; an instance without a
+    # start command falls through below to its own sentence as before.
     if instance is not None and command_ok:
         await _end_transaction(session)
         already = await runtime_manager.already_running(instance.model_dump(), host=resolved)
@@ -1411,13 +1411,13 @@ async def start_recipe_on_host(
         if not env_values:
             raise RecipeStartError(422, REASON_NO_ENV_MAP)
     else:
-        # Solo auf einer Box, die gerade als zweite Box eines laufenden
-        # Verbunds arbeitet: der Verbund steht nicht in ``runtimes.host_id``
-        # dieser Box, belegt sie aber trotzdem (Mitgliedschaft, siehe
-        # runtime_host_ids). Ohne diese Prüfung zöge ein Solo-Start dem
-        # laufenden Verbund die Box unter den Füssen weg.
+        # Solo on a box that currently works as the second box of a running
+        # cluster: the cluster is not in this box's ``runtimes.host_id``,
+        # but occupies it anyway (membership, see
+        # runtime_host_ids). Without this check a solo start would pull the box
+        # out from under the running cluster.
         #
-        # Mark 19.10. (Solo<->Duo on the same boxes): a solo that claims the
+        # The operator 19.10. (Solo<->Duo on the same boxes): a solo that claims the
         # box exclusively EVICTS the duo — ``start_runtime`` →
         # ``ensure_exclusive_host`` also stops runtimes that use this box as a
         # member, through the duo's own stop command (both boxes). Only a
@@ -1443,11 +1443,11 @@ async def start_recipe_on_host(
     await _end_transaction(session)
     lock_unknown = await box_guard.check_engine_idle(occupants) if displaces else []
 
-    # P4 „Vorflug": passen die Zahlen? Steht ohne Netzzugriff fest und läuft
-    # darum HIER — vor der Instanz, vor der `.env`, vor jeder Verdrängung.
-    # Derselbe Satz wie in der Liste, damit niemand zwei Erklärungen für
-    # dieselbe Sache bekommt. Weiche Hinweise halten nichts auf: die Zahlen
-    # sind Schätzungen, und der Betreiber weiss unter Umständen mehr als wir.
+    # P4 "preflight": do the numbers fit? Known without network access, so it runs
+    # HERE — before the instance, before the `.env`, before any eviction.
+    # The same sentence as in the list, so nobody gets two explanations for
+    # the same thing. Soft hints stop nothing: the numbers
+    # are estimates, and the operator may know more than we do.
     capacity = evaluate_capacity(
         recipe,
         [host] + ([worker] if worker is not None else []),
@@ -1461,8 +1461,8 @@ async def start_recipe_on_host(
         try:
             instance = await build_runtime_from_recipe(session, recipe, host, resolved)
         except ValueError as exc:
-            # Kein Template und kein Standard → der Vertragssatz; jeder andere
-            # Template-Fehler (Platzhalter, Label) bleibt lesbar dahinter.
+            # No template and no default → the contract sentence; any other
+            # template error (placeholder, label) stays readable behind it.
             raise RecipeStartError(422, f"{REASON_NO_COMMAND} — {exc}") from exc
         session.add(instance)
         await session.commit()
@@ -1476,10 +1476,10 @@ async def start_recipe_on_host(
 
     env_written: list[str] = []
     if worker is not None:
-        # WELCHE zweite Box gemeint ist, steht ab jetzt nur in runtime_hosts
-        # (ADR-096 §1.5) — der Wächter startet den Verbund später mit genau
-        # dieser wieder. ``topology`` trägt nur noch Anzahl + Rezept; ein
-        # alter ``worker_host_id``-Eintrag fällt dabei weg.
+        # WHICH second box is meant is, from now on, only in runtime_hosts
+        # (ADR-096 §1.5) — the watcher later restarts the cluster with exactly
+        # that one. ``topology`` only carries count + recipe now; an
+        # old ``worker_host_id`` entry is dropped in the process.
         from app.services import runtime_membership
 
         topology = runtime_membership.without_legacy_worker(dict(instance.topology or {})) or {}
@@ -1497,10 +1497,10 @@ async def start_recipe_on_host(
         await _require_ssh_alive(host)
         await _require_ssh_alive(worker)
 
-        # Verdrängung über alle Mitglieder: erst die Worker-Box, dann der Head
-        # (den räumt ``start_runtime`` selbst über ``ensure_exclusive_host``).
-        # Andersherum stünde der Head kurz leer, während die Worker-Box noch
-        # das alte Modell hält — und der Start liefe in eine halb belegte Box.
+        # Eviction across all members: first the worker box, then the head
+        # (``start_runtime`` clears that one itself via ``ensure_exclusive_host``).
+        # The other way round the head would briefly stand empty while the worker box still
+        # holds the old model — and the start would run into a half-occupied box.
         if instance.exclusive_memory:
             # The eviction ends this session's transaction after its reads,
             # before it stops anything (SSH, minutes).
@@ -1518,18 +1518,18 @@ async def start_recipe_on_host(
             resolved_host_from_row(host), recipe.env_file or "", env_values
         )
 
-    # Das Autostart-Rezept der Box wird NICHT hier gesetzt, sondern erst,
-    # wenn der Wächter die neue Instanz antworten sieht
-    # (``runtime_watcher._confirm_autostart_recipe``). Ein Rezept, das nie
-    # hochkommt, darf den Vorgänger nicht aus dem Autostart verdrängen
-    # (Live 05.09.2026: DeepSeek scheiterte, GLM kam nie zurück).
-    # ── Slot-Zeile der Head-Box: Übergangs-Marker VOR dem Start (ADR-078) ────
-    # Der Grace-Marker hängt am Slug (``runtime_grace``). Der Umschalter setzt
-    # ihn auf die REZEPT-Zeile — die Slot-Zeile hat einen anderen Slug und
-    # zählte während der 8–30 min Ladezeit Fehlversuche, feuerte nach drei
-    # Proben ``runtime.unreachable`` und rief die Auto-Recovery. Bei JEDEM
-    # Wechsel (Architektur-Review 05.09.2026, B4). Also markieren wir sie hier
-    # mit — der Wächter räumt den Marker selbst weg, sobald sie antwortet.
+    # The box's autostart recipe is NOT set here, but only
+    # when the watcher sees the new instance answer
+    # (``runtime_watcher._confirm_autostart_recipe``). A recipe that never
+    # comes up must not displace its predecessor from autostart
+    # (live 2026-09-05: DeepSeek failed, GLM never came back).
+    # ── Slot row of the head box: transition marker BEFORE the start (ADR-078) ──
+    # The grace marker hangs on the slug (``runtime_grace``). The switcher sets
+    # it on the RECIPE row — the slot row has a different slug and
+    # counted failed attempts during the 8–30 min load time, fired
+    # ``runtime.unreachable`` after three probes and called auto-recovery. On EVERY
+    # switch (architecture review 2026-09-05, B4). So we mark it
+    # here too — the watcher clears the marker itself as soon as it answers.
     slot = await slot_runtimes.find_slot_runtime(session, host.id)
     if slot is not None:
         await runtime_grace.mark_switching(
@@ -1545,19 +1545,19 @@ async def start_recipe_on_host(
             await runtime_grace.clear_switching(slot.slug)
         raise
     if not result.get("ok"):
-        # Kein Start = kein Wechsel: der Marker muss weg, sonst sieht die
-        # Oberfläche 20 Minuten lang ein „wechselt gerade", das nie endet.
+        # No start = no switch: the marker must go, otherwise the
+        # UI shows a "switching" for 20 minutes that never ends.
         if slot is not None:
             await runtime_grace.clear_switching(slot.slug)
         if result.get("switch_lock"):
             # The old engine got a request between our check and the eviction.
             raise RecipeStartError(409, result["switch_lock"])
-        raise RecipeStartError(400, str(result.get("message") or "Start fehlgeschlagen"))
+        raise RecipeStartError(400, str(result.get("message") or "Start failed"))
 
-    # Ziel-Modell SOFORT in die Slot-Zeile, nicht erst nach zwei Wächter-Proben
-    # (bis zu drei Minuten, in denen jeder Agent den alten Namen anfragt und
-    # 404 bekommt). Der Wächter korrigiert später, falls die Engine doch etwas
-    # anderes serviert als der Katalog sagt — Engine führt, MC folgt.
+    # Target model IMMEDIATELY into the slot row, not only after two watcher probes
+    # (up to three minutes in which every agent asks for the old name and
+    # gets 404). The watcher corrects later if the engine serves something
+    # different from what the catalog says — the engine leads, MC follows.
     if slot is not None:
         try:
             previous_model = slot.model_identifier
@@ -1574,26 +1574,26 @@ async def start_recipe_on_host(
                 context_len=instance.max_context_len or recipe.context_len,
                 supports_vision=recipe.supports_vision,
             )
-            # …und die Agenten an dieser Zeile müssen es auch erfahren.
-            # Warum HIER und nicht beim Wächter (Live-Befund 06.09.2026): den
-            # einzigen Sync-Auslöser hatte bis heute der Drift-Pfad
-            # (``runtime_watcher._handle_drift``) — und der sieht nach diesem
-            # Sofort-Schreiben gar keine Drift mehr, weil die Zeile schon den
-            # servierten Namen trägt. Ergebnis: die ``omp.env`` im Container
-            # behielt das alte ``OPENAI_MODEL``, und jede Anfrage lief in ein
-            # 404 auf ein Modell, das die Box nicht mehr kennt.
-            # Geflaggt wird nur bei ECHTEM Modellwechsel: ein Neustart
-            # desselben Rezepts soll nicht die ganze Flotte durch den
-            # Reload-Pfad schicken. Das Nachziehen von ``agents.model`` und der
-            # Reload selbst passieren im Sync-Lauf des Wächters
-            # (``runtime_propagation._sync_one``) — hier wird nur geflaggt,
-            # damit ein langsamer Reload nie einen Start blockiert.
+            # …and the agents on this row must learn about it too.
+            # Why HERE and not in the watcher (live finding 2026-09-06): until
+            # today the only sync trigger was the drift path
+            # (``runtime_watcher._handle_drift``) — and after this
+            # immediate write it no longer sees any drift, because the row already
+            # carries the served name. Result: the ``omp.env`` in the container
+            # kept the old ``OPENAI_MODEL``, and every request ran into a
+            # 404 on a model the box no longer knows.
+            # Flagged only on a REAL model change: a restart of
+            # the same recipe should not send the whole fleet through the
+            # reload path. Catching up ``agents.model`` and the
+            # reload itself happen in the watcher's sync run
+            # (``runtime_propagation._sync_one``) — here we only flag,
+            # so a slow reload never blocks a start.
             #
-            # Fenster und Vision zählen genauso (Live 01.10.2026): GLM vLLM →
-            # GLM TensorFold behält den Modellnamen, ändert aber das Fenster
-            # 250000 → 1048576. Ohne Flag stand das neue Fenster nur in der
-            # Zeile — die gerenderte ``OMP_CONTEXT_WINDOW`` der Agenten blieb
-            # alt, und auch der Wächter sah danach keine Drift mehr.
+            # Window and vision count the same (live 2026-10-01): GLM vLLM →
+            # GLM TensorFold keeps the model name but changes the window
+            # 250000 → 1048576. Without the flag the new window was only in the
+            # row — the rendered ``OMP_CONTEXT_WINDOW`` of the agents stayed
+            # old, and the watcher no longer saw any drift afterwards either.
             if updated is not None and (
                 (updated.model_identifier or "") != (previous_model or "")
                 or (updated.max_context_len, updated.preferred_context_len) != previous_ctx
@@ -1601,12 +1601,12 @@ async def start_recipe_on_host(
             ):
                 flagged = await runtime_propagation.mark_agents_for_sync(session, updated)
                 logger.info(
-                    "slot: %s Agent(en) an %s geflaggt (Modell %r → %r, Fenster %r → %r)",
+                    "slot: flagged %s agent(s) on %s (model %r → %r, window %r → %r)",
                     flagged, updated.slug, previous_model, updated.model_identifier,
                     previous_ctx[0], updated.max_context_len,
                 )
-        except Exception:  # noqa: BLE001 — ein erfolgreicher Start bleibt erfolgreich
-            logger.exception("slot: Sofort-Schreiben für Box %s fehlgeschlagen", host.slug)
+        except Exception:  # noqa: BLE001 — a successful start stays successful
+            logger.exception("slot: immediate write for box %s failed", host.slug)
 
     await runtime_readiness.invalidate_readiness(instance.slug)
     return {
@@ -1653,9 +1653,9 @@ async def _fill_running_members(
             current = state.host_by_id.get(recorded)
             raise RecipeStartError(
                 409,
-                f"'{instance.slug}' läuft mit der Worker-Box "
-                f"'{current.slug if current else recorded}' — erst stoppen, dann "
-                "die Boxen ändern",
+                f"'{instance.slug}' is running with worker box "
+                f"'{current.slug if current else recorded}' — stop it first, then "
+                "change the boxes",
             )
         return recorded
     topology = instance.topology if isinstance(instance.topology, dict) else {}

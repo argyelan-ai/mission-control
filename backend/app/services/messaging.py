@@ -34,18 +34,18 @@ BACKFILL_SEED_BODY = "Migration: bisheriger Verlauf liegt in den Kommentaren die
 async def _maybe_mirror_to_chat(
     session: AsyncSession, message, attachment=None
 ) -> None:
-    """Best-effort outbound Chat-Spiegel (P2.3, kanal-neutral seit ADR-072).
+    """Best-effort outbound chat mirror (P2.3, channel-neutral since ADR-072).
 
-    Spiegelt in JEDEN aktiven Kanal (``chat_adapter.sendable_chat_adapters()``
-    — Auswahl via CHAT_CHANNELS, Schalter + Zugangsdaten pro Kanal). Kein
-    aktiver Kanal = still nichts tun. Wirft NIE — ein Chat-Ausfall darf
-    `post_message` und damit Agentenarbeit nicht blockieren.
+    Mirrors into EVERY active channel (``chat_adapter.sendable_chat_adapters()``
+    - selection via CHAT_CHANNELS, switch + credentials per channel). No
+    active channel = silently do nothing. NEVER raises - a chat outage must not
+    block `post_message` and with it agent work.
     """
     try:
         from app.services.chat_outbound import mirror_message_to_all
 
         await mirror_message_to_all(session, message, attachment=attachment)
-    except Exception as e:  # noqa: BLE001 — Spiegel darf post_message nie kippen
+    except Exception as e:  # noqa: BLE001 — the mirror must never break post_message
         logger.warning("chat mirror hook failed: %s", e)
 
 
@@ -124,9 +124,9 @@ async def ensure_task_thread(session: AsyncSession, task: Task) -> Thread:
 async def ensure_dm_thread(session: AsyncSession, agent: Agent) -> Thread:
     """Return the Mark <-> agent DM thread, creating it on first use. Idempotent.
 
-    Zwilling von ensure_task_thread fuer kind="dm": kein Task-Bezug, der
-    Gespraechspartner steckt in Thread.agent_id. Der Operator ist implizit die
-    zweite Seite — MC hat genau einen.
+    Twin of ensure_task_thread for kind="dm": no task reference, the
+    conversation partner is in Thread.agent_id. The operator is implicitly the
+    other side - MC has exactly one.
     """
     result = await session.exec(
         select(Thread).where(Thread.kind == "dm", Thread.agent_id == agent.id)
@@ -140,17 +140,17 @@ async def ensure_dm_thread(session: AsyncSession, agent: Agent) -> Thread:
     try:
         await session.commit()
     except IntegrityError:
-        # Race: zwischen SELECT und INSERT hat ein zweiter Aufruf denselben
-        # DM-Thread angelegt (der partielle Unique-Index uq_threads_dm_per_agent
-        # faengt das ab). Der Verlierer nimmt den Thread des Gewinners — sonst
-        # zerfiele das Gespraech in zwei Haelften.
+        # Race: between SELECT and INSERT a second call created the same
+        # DM thread (the partial unique index uq_threads_dm_per_agent
+        # catches that). The loser takes the winner's thread - otherwise
+        # the conversation would fall apart into two halves.
         await session.rollback()
         existing = (
             await session.exec(
                 select(Thread).where(Thread.kind == "dm", Thread.agent_id == agent.id)
             )
         ).first()
-        if existing is None:  # pragma: no cover — nur bei fremdem IntegrityError
+        if existing is None:  # pragma: no cover — only on a foreign IntegrityError
             raise
         return existing
     await session.refresh(thread)
@@ -345,7 +345,7 @@ async def last_task_activity(session: AsyncSession, task: Task, *, comm_v2: bool
     thread.
 
     `comm_v2` scopes the Message half of the read: threads carry system
-    messages (dispatch briefing, waiting-resume "Antwort erhalten" lines) for
+    messages (dispatch briefing, waiting-resume "Reply received" lines) for
     EVERY task regardless of the assigned agent's comm_v2 status — those
     aren't comment-signal-equivalent activity for a non-pilot agent, and
     folding them in would silently shift stale-check timing for the whole
@@ -421,7 +421,7 @@ async def maybe_post_finish_nudge(session: AsyncSession, task: Task) -> None:
     Dedupe: an "episode" runs from the agent's last Message on the thread to
     now. Skip if the nudge has already been posted within THIS episode (i.e.
     a nudge with this exact body exists after the last agent Message). Other
-    system messages (e.g. the waiting-resume "▶ Antwort erhalten" line) may
+    system messages (e.g. the waiting-resume "▶ Reply received" line) may
     freely interleave without resetting the dedupe — only a new agent
     Message starts a fresh episode and allows the nudge to fire again.
     """
@@ -465,7 +465,7 @@ async def resume_task_after_answer(
     """A blocking question on `thread` was just answered: if the task is parked
     in `waiting` and no blocking question remains open, move it back to
     in_progress — re-dispatch with a recap when the agent was released,
-    otherwise just a "▶ Antwort erhalten" line (the session is still live).
+    otherwise just a "▶ Reply received" line (the session is still live).
 
     Extracted from the operator answer endpoint (tasks.py) so the LEAD answer
     path (agent_scoped, review #496 B4) behaves identically — before, a lead
@@ -530,7 +530,7 @@ async def resume_task_after_answer(
         session.add(task)
         await session.commit()
         await session.refresh(task)
-        # ACP-Pfad card f5cc4cee point (d): `waiting` is deliberately NOT a
+        # ACP path card f5cc4cee point (d): `waiting` is deliberately NOT a
         # dispatch_attempt_id-clearing transition (task_lifecycle.py module
         # doc — the session is meant to stay alive, paused). That is exactly
         # right for the NOT-parked branch below (the live session just gets a
@@ -557,7 +557,7 @@ async def resume_task_after_answer(
         await session.commit()
         await post_message(
             session, thread_id=thread.id, sender_type="system", message_type="system",
-            body=f"▶ Antwort erhalten — {agent_name} wird neu eingelastet",
+            body=f"▶ Reply received - {agent_name} is being re-queued",
         )
         try:
             from app.redis_client import get_redis
@@ -572,6 +572,6 @@ async def resume_task_after_answer(
         await session.refresh(task)
         await post_message(
             session, thread_id=thread.id, sender_type="system", message_type="system",
-            body=f"▶ Antwort erhalten — {agent_name} macht weiter",
+            body=f"▶ Reply received - {agent_name} continues",
         )
     return True

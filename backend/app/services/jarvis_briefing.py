@@ -1,25 +1,25 @@
-"""Taegliches Jarvis-Morgenbriefing (ADR-062).
+"""Daily Jarvis morning briefing (ADR-062).
 
-Ein Hintergrund-Loop (gleiche Konvention wie ``_vault_lint_loop`` /
-``_vault_decay_loop`` in ``app.main``) generiert einmal taeglich um
-``JARVIS_BRIEFING_HOUR`` (Europe/Zurich) ein kompaktes deutsches Morgenbriefing:
+A background loop (same convention as ``_vault_lint_loop`` /
+``_vault_decay_loop`` in ``app.main``) generates a compact German morning
+briefing once a day at ``JARVIS_BRIEFING_HOUR`` (local time):
 
-1. Aggregierte Vault-/Board-Daten holen — ueber den geteilten
-   ``jarvis_core.mc_client`` (Self-Call gegen ``/agent/vault/briefing`` mit dem
-   Jarvis-Token, exakt der V1.5-Briefing-Pfad: age_days, staleness, dedup).
-2. Das Frontier-Modell (C1-Codepfad, ``jarvis_core.frontier``) schreibt daraus
-   einen kurzen Briefing-Text (was offen ist, was neu ist, was Marks Entscheidung
-   braucht).
-3. Der Text wird als Vault-Note ``Morgenbriefing YYYY-MM-DD`` abgelegt (durable)
-   und zusaetzlich in Redis gecacht (schneller, lag-freier Read-Path fuer das
-   ``briefing``-Tool + Idempotenz-Guard).
+1. Fetch aggregated vault/board data - via the shared
+   ``jarvis_core.mc_client`` (self-call against ``/agent/vault/briefing`` with the
+   Jarvis token, exactly the V1.5 briefing path: age_days, staleness, dedup).
+2. The frontier model (C1 code path, ``jarvis_core.frontier``) writes a
+   short briefing text from it (what is open, what is new, what needs the
+   operator's decision).
+3. The text is stored as the vault note ``Morgenbriefing YYYY-MM-DD`` (durable)
+   and additionally cached in Redis (fast, lag-free read path for the
+   ``briefing`` tool + idempotency guard).
 
-Idempotent pro Tag: der Redis-Key wird per ``SET NX`` gesetzt; ein zweiter Lauf
-am selben Tag ist ein No-Op. Schlaegt die Generierung fehl, wird der Guard wieder
-freigegeben, damit ein spaeterer Lauf es erneut versuchen kann.
+Idempotent per day: the Redis key is set via ``SET NX``; a second run
+on the same day is a no-op. If generation fails, the guard is released again,
+so that a later run can try again.
 
-Feature-Gate: aktiv nur bei ``JARVIS_BRIEFING_ENABLED=true`` UND gesetztem
-``OPENAI_API_KEY``. Sonst startet der Loop gar nicht erst.
+Feature gate: active only with ``JARVIS_BRIEFING_ENABLED=true`` AND a set
+``OPENAI_API_KEY``. Otherwise the loop does not even start.
 """
 
 from __future__ import annotations
@@ -36,11 +36,11 @@ logger = logging.getLogger("mc.jarvis_briefing")
 
 
 def _resolve_zurich():
-    """Europe/Zurich tz, mit defensivem UTC-Fallback.
+    """Local timezone, with a defensive UTC fallback.
 
-    Fehlt tzdata im Image (ZoneInfoNotFoundError), soll der Briefing-Loop NICHT
-    dauerhaft crashen — dann laeuft er auf UTC-Basis weiter (die Uhrzeit ist dann
-    UTC statt lokal, aber das Feature bleibt funktionsfaehig) und warnt einmal.
+    If tzdata is missing in the image (ZoneInfoNotFoundError), the briefing loop must NOT
+    crash permanently - it keeps running on a UTC basis instead (the time of day is then
+    UTC instead of local, but the feature stays functional) and warns once.
     """
     try:
         return ZoneInfo("Europe/Zurich")
@@ -50,17 +50,17 @@ def _resolve_zurich():
 
 
 ZURICH = _resolve_zurich()
-# 36h TTL: laenger als ein Tag, sodass der Read-Path das heutige Briefing sicher
-# noch findet, aber alte Tage von selbst verfallen.
+# 36h TTL: longer than a day, so the read path surely still finds today's
+# briefing, but old days expire on their own.
 BRIEFING_TTL_SECONDS = 36 * 3600
-# Kurzes TTL fuer den "__generating__"-Platzhalter: schlaegt die Generierung
-# hart fehl (Prozess-Crash, bevor der finally-Release greift), soll der Guard
-# nicht 36h blockieren — nach 15 Min ist ein Retry am selben Tag wieder moeglich.
+# Short TTL for the "__generating__" placeholder: if generation fails
+# hard (process crash before the finally release kicks in), the guard must
+# not block for 36h - after 15 min a retry on the same day is possible again.
 PLACEHOLDER_TTL_SECONDS = 15 * 60
 
-# jarvis_core liegt im Repo-Root (Live-Mount im Backend-Image, ADR-061). Weicher
-# Import: fehlt das Package, bleibt das Feature still inaktiv statt den Start zu
-# gefaehrden — identisch zur jarvis_telegram-Konvention.
+# jarvis_core lives in the repo root (live mount in the backend image, ADR-061). Soft
+# import: if the package is missing, the feature stays silently inactive instead of
+# endangering the start - identical to the jarvis_telegram convention.
 try:
     from jarvis_core import frontier
     from jarvis_core import mc_client
@@ -78,7 +78,7 @@ except Exception as _exc:  # noqa: BLE001 — degrade gracefully if package abse
 
 
 def parse_hhmm(value: str, *, default: tuple[int, int] = (6, 30)) -> tuple[int, int]:
-    """Parst 'HH:MM' → (hour, minute); faellt bei Unsinn auf ``default`` zurueck."""
+    """Parses 'HH:MM' -> (hour, minute); falls back to ``default`` on nonsense."""
     try:
         h_str, m_str = str(value).split(":", 1)
         h, m = int(h_str), int(m_str)
@@ -91,10 +91,10 @@ def parse_hhmm(value: str, *, default: tuple[int, int] = (6, 30)) -> tuple[int, 
 
 
 def seconds_until_next(hour: int, minute: int, now: datetime) -> float:
-    """Sekunden bis zur naechsten Uhrzeit hour:minute (tz-aware ``now``).
+    """Seconds until the next time of day hour:minute (tz-aware ``now``).
 
-    Faellt der Zeitpunkt heute schon in die Vergangenheit, ist es der Zeitpunkt
-    morgen. Reine Funktion — im Test ohne echte Zeit pruefbar.
+    If the time has already passed today, it is the time
+    tomorrow. Pure function - testable without real time.
     """
     target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if target <= now:
@@ -103,7 +103,7 @@ def seconds_until_next(hour: int, minute: int, now: datetime) -> float:
 
 
 def _briefing_prompt(context_md: str, date_iso: str) -> tuple[str, str]:
-    """System- + User-Prompt fuer das Frontier-Modell."""
+    """System + user prompt for the frontier model."""
     system = (
         "Du schreibst das taegliche Morgenbriefing fuer Mark, den Operator eines "
         "AI-Agent-Command-Centers (Mission Control). Fasse die gelieferten Board-/"
@@ -119,11 +119,11 @@ def _briefing_prompt(context_md: str, date_iso: str) -> tuple[str, str]:
 
 
 async def run_briefing_once(now: datetime | None = None) -> dict:
-    """Generiert + speichert das Morgenbriefing fuer HEUTE (idempotent).
+    """Generates + stores the morning briefing for TODAY (idempotent).
 
-    Rueckgabe ist ein Status-Dict (fuer Tests/Logs). Wirft nicht — Fehler werden
-    als ``{"ok": False, ...}`` zurueckgegeben und der Idempotenz-Guard wieder
-    freigegeben.
+    Returns a status dict (for tests/logs). Does not raise - errors are
+    returned as ``{"ok": False, ...}`` and the idempotency guard is
+    released again.
     """
     if not (_JARVIS_CORE_OK and settings.jarvis_briefing_enabled):
         return {"ok": False, "reason": "disabled"}
@@ -142,7 +142,7 @@ async def run_briefing_once(now: datetime | None = None) -> dict:
     key = RedisKeys.jarvis_daily_briefing(date_iso)
 
     redis = await get_redis()
-    # Kurzes TTL nur auf den Platzhalter (W1): der fertige Text bekommt unten 36h.
+    # Short TTL only on the placeholder (W1): the finished text gets 36h below.
     acquired = await redis.set(key, "__generating__", nx=True, ex=PLACEHOLDER_TTL_SECONDS)
     if not acquired:
         logger.info("Morning briefing for %s already done/in progress — skip", date_iso)
@@ -160,15 +160,15 @@ async def run_briefing_once(now: datetime | None = None) -> dict:
             max_tokens=frontier.BRIEFING_MAX_TOKENS,
         )
         if not text:
-            raise RuntimeError("Frontier-Modell lieferte keinen Briefing-Text")
+            raise RuntimeError("Frontier model returned no briefing text")
 
-        # Read-Path + Idempotenz: den echten Text unter denselben Key legen.
+        # Read path + idempotency: put the real text under the same key.
         await redis.set(
             key,
             json.dumps({"date": date_iso, "text": text}),
             ex=BRIEFING_TTL_SECONDS,
         )
-        # Durable Vault-Note (upsert auf deterministischen Pfad via Titel-Slug).
+        # Durable vault note (upsert to a deterministic path via the title slug).
         await mc_client.vault_write_note(
             text,
             type="note",
@@ -187,13 +187,13 @@ async def run_briefing_once(now: datetime | None = None) -> dict:
 
 
 async def jarvis_briefing_loop() -> None:
-    """Loop: schlaeft bis zur naechsten JARVIS_BRIEFING_HOUR, generiert, wiederholt.
+    """Loop: sleeps until the next JARVIS_BRIEFING_HOUR, generates, repeats.
 
-    Startet nur bei aktivem Feature. Der OpenAI-Key wird NICHT hier geprueft,
-    sondern pro Lauf in ``run_briefing_once`` (Tresor zuerst, env als
-    Rueckfall) — sonst wirkte ein spaeter in der App gespeicherter Key erst nach
-    einem Neustart. Per-Iteration-Fehler werden geloggt, der Loop laeuft weiter; nur ein
-    ``CancelledError`` (Shutdown) bricht ab.
+    Starts only when the feature is active. The OpenAI key is NOT checked here,
+    but per run in ``run_briefing_once`` (vault first, env as
+    fallback) - otherwise a key saved later in the app would only take effect after
+    a restart. Per-iteration errors are logged, the loop keeps running; only a
+    ``CancelledError`` (shutdown) aborts.
     """
     if not (_JARVIS_CORE_OK and settings.jarvis_briefing_enabled):
         logger.info("jarvis_briefing_loop not started (feature disabled)")
@@ -211,5 +211,5 @@ async def jarvis_briefing_loop() -> None:
             break
         except Exception as e:  # noqa: BLE001 — never kill the loop
             logger.error("jarvis_briefing_loop iteration error: %s", e, exc_info=True)
-            # Kurze Pause, damit ein sofort-wiederkehrender Fehler keinen Tight-Loop macht.
+            # Short pause so an immediately recurring error does not cause a tight loop.
             await asyncio.sleep(60)

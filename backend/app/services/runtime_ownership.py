@@ -203,9 +203,9 @@ async def partition_by_ownership(
             safe.append(cid)
         else:
             reason = (
-                "Container trägt keinen Nonce-Label"
+                "Container carries no nonce label"
                 if not actual
-                else "Nonce stimmt nicht überein"
+                else "Nonce does not match"
             )
             blocked.append({"container_id": cid, "slug": slug, "reason": reason})
     return safe, blocked

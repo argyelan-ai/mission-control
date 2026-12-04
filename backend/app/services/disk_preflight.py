@@ -1,25 +1,25 @@
-"""Plattenplatz-Preflight fuer Bau-Wege, die im Backend-Prozess laufen.
+"""Disk space preflight for build paths that run inside the backend process.
 
-Warum es das gibt (gemessen, 2026-09-16): die Platte lief voll. `docker system
-df` zeigte 75,8 GB Build-Cache — Docker raeumt den von sich aus nie auf.
-`docker compose up --build` starb mitten im Layer-Schreiben mit einem rohen
-"no space left on device", nach Minuten Arbeit, und der einzige Anhaltspunkt
-war der rohe Docker-Fehler.
+Why this exists (measured, 2026-09-16): the disk filled up. `docker system
+df` showed 75.8 GB of build cache - Docker never cleans that up on its own.
+`docker compose up --build` died in the middle of writing a layer with a raw
+"no space left on device", after minutes of work, and the only clue
+was the raw Docker error.
 
-Dieses Modul ist die Python-Seite derselben Pruefung, die
-``docker/shared/disk-preflight.sh`` fuer die Shell-Seite macht. Beide lesen
-dieselbe Schwelle aus derselben Quelle (``build_min_free_gb`` /
-``MC_BUILD_MIN_FREE_GB``) — zwei Implementierungen, die auseinanderdriften
-koennten, sind genau die Bug-Klasse, die dieses Projekt schon einmal hatte;
-deshalb hier die Formel, dort die Formel, aber dieselbe Zahl und dieselbe
-Richtung (unten == verweigern).
+This module is the Python side of the same check that
+``docker/shared/disk-preflight.sh`` does on the shell side. Both read
+the same threshold from the same source (``build_min_free_gb`` /
+``MC_BUILD_MIN_FREE_GB``) - two implementations that could drift apart
+are exactly the bug class this project has had before;
+hence the formula here, the formula there, but the same number and the same
+direction (below == refuse).
 
-Zwei Regeln:
+Two rules:
 
-* **Unlesbar heisst unbekannt, nicht null.** Laesst sich der freie Platz nicht
-  ermitteln, laeuft der Bau weiter (mit Warnung). Eine Verweigerung auf Basis
-  einer erfundenen Zahl waere schlimmer als das Problem, das sie verhindert.
-* **Ein unbekannter Wert darf keine Zahl erfinden** — dieselbe Regel wie
+* **Unreadable means unknown, not zero.** If the free space cannot be
+  determined, the build continues (with a warning). A refusal based on
+  an invented number would be worse than the problem it prevents.
+* **An unknown value must not invent a number** - same rule as
   ``recipe_install._parse_free_gb``.
 """
 
@@ -33,18 +33,18 @@ from app.services import docker_gateway
 
 logger = logging.getLogger("mc.disk_preflight")
 
-# `df` darf den Bau nie haengen lassen. Ein haengendes `df` (haengendes NFS-
-# Mount) waere schlimmer als kein Preflight: der Bau haette ohnehin nicht
-# laufen koennen, aber jetzt wartet der Aufrufer stattdessen.
+# `df` must never hang the build. A hanging `df` (hanging NFS
+# mount) would be worse than no preflight: the build could not have
+# run anyway, but now the caller waits instead.
 DF_TIMEOUT_S = 10.0
 
 
 def parse_free_gb(df_output: str) -> float | None:
-    """Freie GB aus ``df -Pk <pfad>``. None, wenn nicht lesbar.
+    """Free GB from ``df -Pk <path>``. None if unreadable.
 
-    Nimmt die LETZTE Zeile: ``df -Pk`` gibt genau eine Datenzeile aus, aber
-    haengt bei manchen Filesystemen eine Zeile nach — und die letzte ist die
-    ausgewertete. ``parts[3]`` ist `Avail` (POSIX-Spalte 4).
+    Takes the LAST line: ``df -Pk`` prints exactly one data line, but
+    some filesystems append an extra line - and the last one is the
+    one evaluated. ``parts[3]`` is `Avail` (POSIX column 4).
     """
     lines = [ln for ln in df_output.splitlines() if ln.strip()]
     if len(lines) < 2:
@@ -59,10 +59,10 @@ def parse_free_gb(df_output: str) -> float | None:
 
 
 def free_gb(path: str = "/") -> float | None:
-    """Freier Platz in GB an ``path``, oder None wenn unlesbar.
+    """Free space in GB at ``path``, or None if unreadable.
 
-    ``df -Pk`` ist POSIX — ``df -h --output=avail`` ist GNU-only und stirbt auf
-    BSD/macOS (dieselbe Begruendung wie ``services/host_probe.py``).
+    ``df -Pk`` is POSIX - ``df -h --output=avail`` is GNU-only and dies on
+    BSD/macOS (same rationale as ``services/host_probe.py``).
     """
     try:
         proc = subprocess.run(
@@ -72,27 +72,27 @@ def free_gb(path: str = "/") -> float | None:
             timeout=DF_TIMEOUT_S,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as e:
-        logger.warning("df -Pk %s nicht ausfuehrbar: %s", path, e)
+        logger.warning("df -Pk %s could not be executed: %s", path, e)
         return None
     if proc.returncode != 0:
-        logger.warning("df -Pk %s fehlgeschlagen: %s", path, proc.stderr[:200])
+        logger.warning("df -Pk %s failed: %s", path, proc.stderr[:200])
         return None
     return parse_free_gb(proc.stdout)
 
 
 def build_preflight_error(path: str = "/") -> str | None:
-    """Meldung fuer den Betreiber, oder None wenn gebaut werden darf.
+    """Message for the operator, or None if building is allowed.
 
-    Dasselbe Vertragsmuster wie ``docker_agent_sync.compose_preflight_error``:
-    ein String heisst "nicht bauen, das hier anzeigen", None heisst "weiter".
+    Same contract pattern as ``docker_agent_sync.compose_preflight_error``:
+    a string means "do not build, show this", None means "go on".
     """
     minimum = settings.build_min_free_gb
     available = free_gb(path)
 
     if available is None:
-        # Unbekannt ist nicht null — siehe Modul-Docstring.
+        # Unknown is not zero - see module docstring.
         logger.warning(
-            "Plattenplatz an %s nicht lesbar — Bau laeuft weiter (Pruefung uebersprungen)",
+            "Disk space at %s not readable - build continues (check skipped)",
             path,
         )
         return None
@@ -104,27 +104,27 @@ def build_preflight_error(path: str = "/") -> str | None:
         # config-drift bug the watchdog note is tested against.
         keep = settings.build_cache_keep_gb
         return (
-            f"Zu wenig Plattenplatz: {available} GB frei an {path}, "
-            f"noetig sind {minimum} GB (Schwelle BUILD_MIN_FREE_GB). "
-            "Ein Bau ohne Platz stirbt mitten im Layer-Schreiben mit einem "
-            "rohen \"no space left on device\". "
+            f"Not enough disk space: {available} GB free at {path}, "
+            f"{minimum} GB needed (threshold BUILD_MIN_FREE_GB). "
+            "A build without space dies in the middle of writing a layer with a "
+            "raw \"no space left on device\". "
             f"Fix: docker builder prune --keep-storage {keep}g, "
-            "oder die Schwelle senken (BUILD_MIN_FREE_GB in .env)."
+            "or lower the threshold (BUILD_MIN_FREE_GB in .env)."
         )
 
-    logger.debug("Plattenplatz-Preflight: %.1f GB frei (Schwelle %d GB)", available, minimum)
+    logger.debug("Disk space preflight: %.1f GB free (threshold %d GB)", available, minimum)
     return None
 
 
 def build_cache_cleanup() -> None:
-    """Build-Cache nach einem ERFOLGREICHEN Bau unter die Obergrenze stutzen.
+    """Trim the build cache below the ceiling after a SUCCESSFUL build.
 
-    Nur nach Erfolg aufrufen: ein Cache-Wipe nach einem FEHLGESCHLAGENEN Bau
-    zerstoert genau den Layer-Cache, den der Wiederholungsversuch braucht.
+    Only call after success: a cache wipe after a FAILED build
+    destroys exactly the layer cache the retry needs.
 
-    Wirft nie — ein Cache-Problem nach einem gruenen Bau ist kein Baufehler,
-    und daraus einen zu machen wuerde einen Bau scheitern lassen, der sein
-    Image bereits produziert hat.
+    Never raises - a cache problem after a green build is not a build failure,
+    and turning it into one would fail a build that has already
+    produced its image.
     """
     keep = settings.build_cache_keep_gb
     try:
@@ -134,10 +134,10 @@ def build_cache_cleanup() -> None:
             text=True,
             timeout=120,
         )
-    except Exception as e:  # noqa: BLE001 — best-effort, siehe Docstring
-        logger.warning("Build-Cache-Aufraeumen fehlgeschlagen: %s", e)
+    except Exception as e:  # noqa: BLE001 — best-effort, see docstring
+        logger.warning("Build cache cleanup failed: %s", e)
         return
     if proc.returncode != 0:
-        logger.warning("docker builder prune fehlgeschlagen: %s", proc.stderr[:200])
+        logger.warning("docker builder prune failed: %s", proc.stderr[:200])
     else:
-        logger.info("Build-Cache auf %d GB begrenzt", keep)
+        logger.info("Build cache limited to %d GB", keep)

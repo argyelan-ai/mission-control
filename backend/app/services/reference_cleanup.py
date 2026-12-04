@@ -1,6 +1,6 @@
-"""Referenz-Dateien-Cleanup (ADR-053) — von den Delete-Endpoints gerufen.
+"""Reference file cleanup (ADR-053) - called by the delete endpoints.
 
-Löscht Rows + Dateien zusammen; Fehler blockieren den Entity-Delete nie.
+Deletes rows + files together; errors never block the entity delete.
 """
 
 import logging
@@ -23,7 +23,7 @@ async def delete_references_for(
     project_id: uuid.UUID | None = None,
     agent_id: uuid.UUID | None = None,
 ) -> int:
-    """Referenzen GENAU EINES Besitzers (task/project/agent) löschen."""
+    """Delete the references of EXACTLY ONE owner (task/project/agent)."""
     owners = [x for x in (task_id, project_id, agent_id) if x is not None]
     if len(owners) != 1:
         return 0
@@ -40,7 +40,7 @@ async def delete_references_for(
 async def delete_references_for_tasks(
     session: AsyncSession, task_ids: list[uuid.UUID]
 ) -> int:
-    """Bulk-Variante für Projekt-Kaskaden (Tasks werden per SQL gelöscht)."""
+    """Bulk variant for project cascades (tasks are deleted via SQL)."""
     if not task_ids:
         return 0
     refs = (await session.exec(
@@ -59,9 +59,9 @@ async def _delete_rows(session: AsyncSession, refs) -> int:
             try:
                 os.remove(target)
             except OSError:
-                logger.warning("Referenz-Datei nicht löschbar: %s", target)
-        # Index-Row miträumen — deren task_id-FK würde sonst den Task-Delete
-        # blockieren (Live-Smoke-Fund 04.07.).
+                logger.warning("Reference file could not be deleted: %s", target)
+        # Clear the index row too - its task_id FK would otherwise block the task
+        # delete (live smoke finding 04.07.).
         for idx in (await session.exec(
             select(FileIndexEntry).where(
                 FileIndexEntry.root_key == "references",

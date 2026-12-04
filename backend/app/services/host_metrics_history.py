@@ -1,19 +1,19 @@
-"""Telemetrie-Verlauf 1h je Host (Bühne v2 §6, PR 3).
+"""Telemetry history of 1h per host (stage v2 §6, PR 3).
 
-Schreibweg A (Pflicht, siehe Spec): dieses Modul hängt sich in den
-BESTEHENDEN 5s-Poll von ``GET /hosts/{id}/metrics`` (Frontend SlotStage/
-useGpuSparkline) — jeder erfolgreiche Aufruf schreibt maximal einen Punkt
-alle HISTORY_DEDUPE_SECONDS in einen Redis-Ring. Kein zweiter SSH-Weg.
+Write path A (mandatory, see spec): this module hooks into the
+EXISTING 5s poll of ``GET /hosts/{id}/metrics`` (frontend SlotStage/
+useGpuSparkline) — every successful call writes at most one point
+every HISTORY_DEDUPE_SECONDS into a Redis ring. No second SSH path.
 
-Schreibweg B (Hintergrund-Sampler, Setting HOST_METRICS_HISTORY_SAMPLER)
-wurde bewusst NICHT gebaut: runtime_manager.get_host_metrics() öffnet für
-kind=="ssh" eine echte SSH-Verbindung + nvidia-smi/free-Aufruf pro Host
-(_ssh_run) — ein alle-5s-Sampler für jeden registrierten Host, egal ob ein
-Browser offen ist, würde die SSH-Last der Flotte vervielfachen. Für
-kind=="agent" wäre es zwar billig (nur der zuletzt gepushte Snapshot), aber
-ein gemischter Sampler (billig für agent, teuer für ssh) ist mehr Komplexität
-als der Nutzen hergibt, solange PR 3 (SlotStage/Bühne) sowieso einen offenen
-Browser voraussetzt. Siehe PR-Beschreibung für die volle Abwägung.
+Write path B (background sampler, setting HOST_METRICS_HISTORY_SAMPLER)
+was deliberately NOT built: runtime_manager.get_host_metrics() opens a real
+SSH connection + nvidia-smi/free call per host for kind=="ssh"
+(_ssh_run) — an every-5s sampler for every registered host, whether or not a
+browser is open, would multiply the fleet's SSH load. For
+kind=="agent" it would be cheap (only the last pushed snapshot), but
+a mixed sampler (cheap for agent, expensive for ssh) is more complexity
+than the benefit justifies, as long as PR 3 (SlotStage/stage) requires an open
+browser anyway. See the PR description for the full trade-off.
 """
 
 from __future__ import annotations
@@ -28,27 +28,27 @@ from app.redis_client import RedisKeys
 
 logger = logging.getLogger(__name__)
 
-# 720 Punkte @ 5s Poll-Intervall = 1h Fenster (Spec §6).
+# 720 points @ 5s poll interval = 1h window (spec §6).
 HISTORY_MAX_POINTS = 720
 HISTORY_WINDOW_SECONDS = 3600
-# Dedupe: das Frontend pollt alle 5s je Host, aber mehrere Tabs/Clients
-# können denselben Host gleichzeitig pollen — ein Punkt pro 4s reicht für
-# eine 1h/720-Punkte-Auflösung und verhindert doppelte/verdichtete Punkte.
+# Dedupe: the frontend polls every 5s per host, but several tabs/clients
+# can poll the same host at the same time — one point per 4s is enough for
+# a 1h/720-point resolution and prevents duplicate/condensed points.
 HISTORY_DEDUPE_SECONDS = 4
 
-# Wie oft (max.) ein Redis-Fehler beim Ring-Schreiben geloggt wird, je Host —
-# verhindert Log-Spam, wenn Redis für längere Zeit ausfällt (bei 5s-Poll
-# wären das sonst 12 identische Fehler pro Minute).
+# How often (at most) a Redis error on ring writing is logged, per host —
+# prevents log spam when Redis is down for a longer time (at a 5s poll
+# that would otherwise be 12 identical errors per minute).
 _ERROR_LOG_THROTTLE_SECONDS = 60
 _last_error_logged_at: dict[str, float] = {}
 
 
 def metrics_to_history_point(metrics: dict, *, t: float | None = None) -> dict:
-    """Mappt das host_metrics()-Rückgabe-Dict auf einen Verlaufspunkt.
+    """Map the host_metrics() return dict to a history point.
 
-    ``fan`` gibt es in keiner der bestehenden Metrikquellen (SSH-Parsing
-    nvidia-smi/free, Node-Agent-Telemetrie) — bleibt darum immer ``None``,
-    wie in der Spec vorgesehen ("fan null wenn nicht vorhanden")."""
+    ``fan`` exists in none of the existing metric sources (SSH parsing of
+    nvidia-smi/free, node agent telemetry) — so it always stays ``None``,
+    as the spec provides ("fan null if not present")."""
     return {
         "t": t if t is not None else time.time(),
         "gpu": metrics.get("gpu_util_pct"),
@@ -60,22 +60,22 @@ def metrics_to_history_point(metrics: dict, *, t: float | None = None) -> dict:
 
 
 async def record_metrics_point(redis: aioredis.Redis, host_id: str, metrics: dict) -> bool:
-    """Schreibt einen Verlaufspunkt für ``host_id``, dedupliziert atomar.
+    """Write a history point for ``host_id``, deduplicated atomically.
 
-    Review-Fund rev-437: die frühere Version las den letzten Zeitstempel und
-    schrieb dann erst — bei zwei gleichzeitigen Aufrufen (mehrere offene
-    Tabs/Clients pollen denselben Host) konnten beide den Read VOR dem
-    jeweils anderen Write sehen und die Dedupe umgehen (Doppelpunkt im
-    selben 4s-Fenster). Jetzt: ``SET NX EX HISTORY_DEDUPE_SECONDS`` auf einen
-    separaten Marker-Key — Redis garantiert, dass genau EIN gleichzeitiger
-    Aufrufer den Marker bekommt (atomare Operation, kein Read-then-Write).
-    Nur dieser eine schreibt den Punkt.
+    Review finding rev-437: the earlier version read the last timestamp and
+    only then wrote — with two simultaneous calls (several open
+    tabs/clients poll the same host) both could see the read BEFORE the
+    other's write and bypass the dedupe (double point in the
+    same 4s window). Now: ``SET NX EX HISTORY_DEDUPE_SECONDS`` on a
+    separate marker key — Redis guarantees that exactly ONE simultaneous
+    caller gets the marker (atomic operation, no read-then-write).
+    Only that one writes the point.
 
-    Nur für erfolgreiche, GPU-tragende Metrik-Aufrufe gedacht — der Aufrufer
-    (routers/hosts.py) ruft dies nur bei ``metrics.get("reachable")`` und
-    kind in (ssh, agent). Gibt True zurück wenn geschrieben wurde, sonst
-    False (Dedupe-Fenster noch offen bzw. jemand anders hat es gerade
-    gewonnen) — nützlich für Tests."""
+    Intended only for successful, GPU-carrying metric calls — the caller
+    (routers/hosts.py) calls this only for ``metrics.get("reachable")`` and
+    kind in (ssh, agent). Returns True if written, otherwise
+    False (dedupe window still open, or someone else just
+    won it) — useful for tests."""
     marker_key = RedisKeys.host_metrics_history_dedupe_marker(host_id)
     won_marker = await redis.set(marker_key, "1", nx=True, ex=HISTORY_DEDUPE_SECONDS)
     if not won_marker:
@@ -89,48 +89,48 @@ async def record_metrics_point(redis: aioredis.Redis, host_id: str, metrics: dic
 
 
 def log_history_failure(host_id: str, op: str, exc: Exception) -> None:
-    """Loggt einen fehlgeschlagenen Ring-Zugriff (Schreiben ODER Lesen),
-    gedrosselt auf höchstens 1×/_ERROR_LOG_THROTTLE_SECONDS je Host — bei
-    5s-Poll wären das sonst 12 identische Warnungen pro Minute, solange
-    Redis down ist (Review-Fund rev-437). ``op`` ist nur für die Log-Zeile
-    ("schreiben"/"lesen") — die Drossel selbst ist pro Host, nicht pro
-    Operation, damit ein flatterndes Redis nicht doppelt so oft loggt.
-    Geteilte Funktion für ``record_metrics_point_safe`` (Schreiben),
-    ``read_history_safe`` (Lesen) und den Router (Fehler schon beim
-    ``get_redis()``, vor jedem der beiden)."""
+    """Log a failed ring access (write OR read),
+    throttled to at most 1x/_ERROR_LOG_THROTTLE_SECONDS per host — at a
+    5s poll that would otherwise be 12 identical warnings per minute while
+    Redis is down (review finding rev-437). ``op`` is only for the log line
+    ("written"/"read") — the throttle itself is per host, not per
+    operation, so a flapping Redis does not log twice as often.
+    Shared function for ``record_metrics_point_safe`` (write),
+    ``read_history_safe`` (read) and the router (error already at
+    ``get_redis()``, before either of the two)."""
     now = time.time()
     last_logged = _last_error_logged_at.get(host_id, 0.0)
     if now - last_logged >= _ERROR_LOG_THROTTLE_SECONDS:
         _last_error_logged_at[host_id] = now
         logger.warning(
-            "Telemetrie-Verlauf für Host %s konnte nicht %s werden "
-            "(gedrosseltes Log, max. 1/%ss): %s",
+            "Telemetry history for host %s could not be %s "
+            "(throttled log, max. 1/%ss): %s",
             host_id, op, _ERROR_LOG_THROTTLE_SECONDS, exc,
         )
 
 
 async def record_metrics_point_safe(redis: aioredis.Redis, host_id: str, metrics: dict) -> bool:
-    """Wie ``record_metrics_point``, aber schluckt jeden Fehler.
+    """Like ``record_metrics_point``, but swallows every error.
 
-    Der Telemetrie-Verlauf ist ein Nebenprodukt des 5s-Metrics-Polls, nie
-    sein Zweck — fällt Redis aus oder wirft der JSON-Serializer, darf das
-    den eigentlichen ``GET /hosts/{id}/metrics``-Aufruf (SlotStage-Poll der
-    ganzen Seite) NIE mitreissen (Review-Fund rev-437). Gibt False zurück,
-    wenn nicht geschrieben wurde (Fehler ODER Dedupe)."""
+    The telemetry history is a by-product of the 5s metrics poll, never
+    its purpose — if Redis goes down or the JSON serializer raises, that must
+    NEVER drag down the actual ``GET /hosts/{id}/metrics`` call (the SlotStage poll of
+    the whole page) (review finding rev-437). Returns False
+    if nothing was written (error OR dedupe)."""
     try:
         return await record_metrics_point(redis, host_id, metrics)
     except Exception as e:
-        log_history_failure(host_id, "geschrieben", e)
+        log_history_failure(host_id, "written", e)
         return False
 
 
 async def read_history(
     redis: aioredis.Redis, host_id: str, window_seconds: int = HISTORY_WINDOW_SECONDS
 ) -> list[dict]:
-    """Liest den Ring, gefiltert auf die letzten ``window_seconds``.
+    """Read the ring, filtered to the last ``window_seconds``.
 
-    Leerer Ring oder kaputte Einträge → leere/übersprungene Punkte statt
-    5xx (gleicher Grundsatz wie host_metrics: nie einen Fehler werfen)."""
+    Empty ring or broken entries → empty/skipped points instead of
+    5xx (same principle as host_metrics: never raise an error)."""
     key = RedisKeys.host_metrics_history(host_id)
     raw_points = await redis.lrange(key, 0, -1)
     cutoff = time.time() - window_seconds
@@ -148,13 +148,13 @@ async def read_history(
 async def read_history_safe(
     redis: aioredis.Redis, host_id: str, window_seconds: int = HISTORY_WINDOW_SECONDS
 ) -> list[dict]:
-    """Wie ``read_history``, aber schluckt jeden Fehler (Redis down o.ä.) und
-    liefert eine leere Liste statt eine Exception nach oben durchzureichen —
-    GET /{host_id}/metrics/history muss immer 200 mit ``points: []``
-    beantworten können, nie 5xx (Review-Fund rev-437). Gedrosseltes Log
-    teilt sich die Drossel mit dem Schreibweg (``log_history_failure``)."""
+    """Like ``read_history``, but swallows every error (Redis down etc.) and
+    returns an empty list instead of passing an exception upward —
+    GET /{host_id}/metrics/history must always be able to answer 200 with
+    ``points: []``, never 5xx (review finding rev-437). The throttled log
+    shares its throttle with the write path (``log_history_failure``)."""
     try:
         return await read_history(redis, host_id, window_seconds)
     except Exception as e:
-        log_history_failure(host_id, "gelesen", e)
+        log_history_failure(host_id, "read", e)
         return []

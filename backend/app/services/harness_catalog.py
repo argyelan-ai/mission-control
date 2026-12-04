@@ -10,13 +10,13 @@ Two independent Redis-backed layers:
    ``pane_state``'s module docstrings for why a working session must never
    be disturbed; the same rule applies here even though this is a read-only
    discovery, not a switch — opening `/model` in a REAL session would leave
-   a picker open in front of the operator/agent). Das Wegwerf-Fenster
-   arbeitet ausserdem in ``_DISCOVERY_CWD``, damit seine eigene
-   Sitzungsdatei nicht im Projektordner des Agenten landet und dort das
-   echte Gespraech verdeckt. Cached in Redis keyed by ``(harness,
-   cli_version, slug, model)`` so a CLI upgrade ODER ein Modellwechsel den
-   alten Eintrag automatisch entwertet, statt stillschweigend veraltete
-   Zeilen (und eine veraltete Effort-Aussage) weiterzuliefern.
+   a picker open in front of the operator/agent). The throwaway window
+   also works in ``_DISCOVERY_CWD``, so its own session file does not land
+   in the agent's project folder and hide the real conversation there.
+   Cached in Redis keyed by ``(harness,
+   cli_version, slug, model)`` so a CLI upgrade OR a model change
+   invalidates the old entry automatically, instead of silently serving
+   stale rows (and a stale effort statement).
    ``app.config.settings.model_aliases`` is the FALLBACK ONLY — served when
    the catalog is empty (cold cache, discovery not finished yet, or
    discovery genuinely failed) — never the primary source once a catalog
@@ -41,28 +41,28 @@ Docker/cli-bridge only (v1) — ``harness_for`` returns ``None`` for every
 other runtime, the same boundary ``agent_chat_input``'s capability
 functions already enforce (no pane/tmux to discover from).
 
-**Zwei Harnesses, ein Mechanismus (19.08.2026).** ``openclaude`` ist ein
-Claude-Code-Fork: Transkript, Eingabe und Zustands-Sonde tragen unveraendert,
-die Capabilities-Schicht nicht. Vier Unterschiede, alle live erhoben und in
-den Konstanten unten dokumentiert:
+**Two harnesses, one mechanism (2026-08-19).** ``openclaude`` is a
+Claude Code fork: transcript, input and state probe carry over unchanged,
+the capabilities layer does not. Four differences, all observed live and
+documented in the constants below:
 
-1. Anderes Binary UND andere Versionsquelle — das Transkript-Feld ``version``
-   sagt bei openclaude ``"unknown"``, ``openclaude --version`` dagegen
-   ``0.7.0 (OpenClaude)``.
-2. Scroll-Marker ``↑``/``↓`` in der Cursor-Spalte (``_MODEL_ROW_RE``).
-3. Die Liste ist laenger als der Picker-Ausschnitt — sie muss GEBLAETTERT
-   werden, sonst liefert eine einzelne ``capture-pane`` einen stillen
-   Teilkatalog (``_PICKER_MORE_RE`` liefert die Sollzahl).
-4. Der Picker OEFFNET nach EINEM Enter, nicht nach zweien — ein zweites
-   Enter waehlt bereits aus, und die Wahl persistiert.
+1. Different binary AND different version source — the transcript field
+   ``version`` says ``"unknown"`` for openclaude, ``openclaude --version``
+   says ``0.7.0 (OpenClaude)``.
+2. Scroll markers ``↑``/``↓`` in the cursor column (``_MODEL_ROW_RE``).
+3. The list is longer than the picker viewport — it must be SCROLLED,
+   otherwise a single ``capture-pane`` yields a silent partial catalog
+   (``_PICKER_MORE_RE`` provides the target count).
+4. The picker OPENS after ONE Enter, not two — a second Enter already
+   selects, and the choice persists.
 
-Und ein fuenfter, der ueber diesen Fork hinausgeht: **Effort haengt am
-MODELL, nicht am Harness.** ``parse_effort_line`` liest die Aussage aus
-demselben Picker-Pane, aus dem der Katalog kommt — ein zweiter Probelauf
-waere ein zweites Wegwerf-Fenster fuer eine Information, die schon auf dem
-Schirm stand. Darum liefert ``discover_harness_capabilities`` beides, und
-``discover_model_catalog``/``discover_effort_support`` sind nur die zwei
-Sichten darauf.
+And a fifth, which goes beyond this fork: **effort depends on the MODEL,
+not on the harness.** ``parse_effort_line`` reads the statement from the
+same picker pane the catalog comes from — a second probe run would be a
+second throwaway window for information that was already on screen. So
+``discover_harness_capabilities`` returns both, and
+``discover_model_catalog``/``discover_effort_support`` are just the two
+views of it.
 """
 from __future__ import annotations
 
@@ -85,67 +85,66 @@ _DISCOVERY_READY_TIMEOUT_SECONDS = 8
 _DISCOVERY_POLL_INTERVAL_SECONDS = 0.3
 _VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 
-# Welches Binary gehoert zu welchem Harness. Ein Harness ohne Eintrag wird
-# NIE angefasst — lieber kein Katalog als ``claude --version`` auf gut Glueck
-# in einen kimi-/omp-Container (das Gate von 18.08.2026, jetzt als Tabelle).
-# ``openclaude --version`` -> ``0.7.0 (OpenClaude)`` (live 19.08.2026); das
-# Transkript-Feld ``version`` sagt bei openclaude ``"unknown"`` und taugt
-# darum NICHT als Cache-Schluessel.
+# Which binary belongs to which harness. A harness without an entry is
+# NEVER touched — better no catalog than ``claude --version`` at random
+# in a kimi/omp container (the gate of 2026-08-18, now as a table).
+# ``openclaude --version`` -> ``0.7.0 (OpenClaude)`` (live 2026-08-19); the
+# transcript field ``version`` says ``"unknown"`` for openclaude and is
+# therefore NOT usable as a cache key.
 _HARNESS_BINARIES = {"claude": "claude", "openclaude": "openclaude"}
 
-# Wie oft Enter noetig ist, damit sich der ``/model``-Picker OEFFNET, laesst
-# sich NICHT je Harness festverdrahten — und die feste Zahl war der teuerste
-# Fehler dieser Runde. Sie unterstellte, das erste Enter nehme nur die
-# Autovervollstaendigung an. Live widerlegt (Wegwerf-Fenster, 19.08.2026):
-# nach EINEM Enter steht der Picker offen, und seine Fusszeile lautet
-# woertlich ``Enter to set as default · s to use this session only · Esc to
-# cancel`` — ein zweites Enter SETZT also das markierte Modell als Standard.
-# Unentdeckt blieb es, weil der Picker auf dem AKTIVEN Modell steht und die
-# "Wahl" meist dasselbe wieder traf; 41 Sitzungsdateien bei 8 Agenten tragen
-# trotzdem "Set model to … and saved as your default".
+# How many Enters it takes for the ``/model`` picker to OPEN can NOT be
+# hardwired per harness — and the fixed number was the most expensive
+# mistake of this round. It assumed the first Enter only accepts the
+# autocomplete. Disproved live (throwaway window, 2026-08-19):
+# after ONE Enter the picker is open, and its footer reads
+# literally ``Enter to set as default · s to use this session only · Esc to
+# cancel`` — so a second Enter SETS the highlighted model as the default.
+# It went unnoticed because the picker sits on the ACTIVE model and the
+# "choice" mostly hit the same one again; 41 session files across 8 agents
+# still carry "Set model to … and saved as your default".
 #
-# Darum jetzt: ein Enter senden, NACHSEHEN, und nur dann noch eines senden,
-# wenn der Picker noch nicht offen ist (``_open_picker``). Das haelt auch,
-# wenn die CLI ihr Verhalten wieder aendert — eine Zahl je Harness haelt
-# genau bis zum naechsten CLI-Update. Die Obergrenze ist reine Notbremse:
-# oeffnet sich nach so vielen Versuchen nichts, wird nicht endlos in eine
-# Eingabe getippt, die uns offenbar nicht versteht.
+# So now: send one Enter, LOOK, and send another only if the picker is
+# not open yet (``_open_picker``). This also holds if the CLI changes its
+# behaviour again — a number per harness holds exactly until the next CLI
+# update. The upper bound is a pure emergency brake: if nothing opens after
+# that many tries, we do not keep typing endlessly into an input that
+# apparently does not understand us.
 _PICKER_OPEN_MAX_ENTERS = 2
-# Wie lange nach einem Enter auf den Picker gewartet wird, BEVOR ein weiteres
-# nachgelegt wird. Grosszuegig mit Absicht: ein zu frueh nachgelegtes Enter
-# IST der Schaden, den diese Runde behebt — lieber eine Sekunde laenger
-# warten als ein Modell setzen.
+# How long to wait for the picker after an Enter, BEFORE sending another.
+# Generous on purpose: an Enter sent too early IS the damage this round
+# fixes — better to wait a second longer than to set a model.
 _PICKER_OPEN_CONFIRM_SECONDS = 2.0
-# Woran der offene Picker erkannt wird — seine Kopfzeile, bei claude wie
-# openclaude identisch (beide Fixtures in test_openclaude_capabilities.py).
+# How the open picker is recognised — its header line, identical for claude
+# and openclaude (both fixtures in test_openclaude_capabilities.py).
 _PICKER_OPEN_MARKER = "Select model"
 
-# Arbeitsverzeichnis des Wegwerf-Fensters. NICHT ``/home/agent``: die CLI legt
-# ihre Sitzungsdatei im Projektordner ihres cwd ab, und ``/home/agent`` ist
-# genau der Ordner, aus dem ``transcript_chat.resolve_transcript_dir`` die
-# Sitzung des Agenten liest. Jeder Erkennungslauf schob dort eine frische,
-# inhaltsleere Datei nach oben — der Chat zeigte danach die Probe statt des
-# echten Gespraechs (Operator-Befund 19.08.2026: researcher 10 Zeilen / 0
-# Antworten statt 218 / 65).
+# Working directory of the throwaway window. NOT ``/home/agent``: the CLI puts
+# its session file in the project folder of its cwd, and ``/home/agent`` is
+# exactly the folder ``transcript_chat.resolve_transcript_dir`` reads the
+# agent's session from. Every discovery run pushed a fresh, empty file to the
+# top there — the chat then showed the probe instead of the real
+# conversation (operator finding 2026-08-19: researcher 10 lines / 0
+# answers instead of 218 / 65).
 #
-# ``/workspace`` ist die Arbeitszone jedes Agent-Containers: JEDER Dienst in
-# docker-compose.agents.yml mountet ``~/.mc/workspaces/<slug>`` dorthin, das
-# Verzeichnis existiert also immer (darum ohne Existenzpruefung — ein
-# zusaetzlicher docker-exec je Erkennung waere teurer als der Fall, den er
-# abdeckt). Und es ist von beiden Entrypoints (mc-agent-base,
-# mc-claude-agent) im Trust-Dialog VORAB bestaetigt — ohne das haengt die CLI
-# still in "Is this a project you trust?" und das Fenster wird nie bereit
-# (siehe Skill mc-container-lifecycle). Live gegengeprueft am 20.08.2026:
-# alle 10 claude/openclaude-Container tragen
-# ``projects["/workspace"].hasTrustDialogAccepted = true`` und haben das
-# Verzeichnis.
+# ``/workspace`` is the work zone of every agent container: EVERY service in
+# docker-compose.agents.yml mounts ``~/.mc/workspaces/<slug>`` there, so the
+# directory always exists (hence no existence check — an extra docker-exec
+# per discovery would cost more than the case it covers). And both
+# entrypoints (mc-agent-base, mc-claude-agent) confirm the trust dialog
+# for it IN ADVANCE — without that the CLI hangs silently in "Is this a
+# project you trust?" and the window never becomes ready (see skill
+# mc-container-lifecycle). Verified live on 2026-08-20: all 10
+# claude/openclaude containers carry
+# ``projects["/workspace"].hasTrustDialogAccepted = true`` and have the
+# directory.
 _DISCOVERY_CWD = "/workspace"
 
-# Der Picker zeigt einen FESTEN Ausschnitt von ~10 Zeilen — auch in einem
-# 200x60-Fenster (live gegengeprueft). Geblaettert wird mit Down; die Liste
-# laeuft am Ende um (von Zeile 7 fuehrten 9x Down auf 16, weitere 9x auf 9),
-# darum genuegt EINE Richtung. Schrittweite knapp unter der Fensterhoehe,
-# damit sich die Ausschnitte ueberlappen.
+# The picker shows a FIXED viewport of ~10 rows — even in a 200x60 window
+# (verified live). Scrolling uses Down; the list wraps around at the end
+# (from row 7, 9x Down led to 16, another 9x to 9), so ONE direction is
+# enough. Step size just under the window height, so the viewports
+# overlap.
 _PICKER_PAGE_STEP = 9
 _PICKER_MAX_PAGE_ROUNDS = 8
 
@@ -154,23 +153,23 @@ _PICKER_MAX_PAGE_ROUNDS = 8
 # CLI's own column separator (2+ spaces, mirrored from
 # pane_state._LABEL_SPLIT_RE) and a description we don't need here.
 #
-# ⚠️ Die Marker-Klasse ist NICHT kosmetisch: openclaude setzt ``↑``/``↓`` in
-# dieselbe Spalte wie den Cursor ``❯``, sobald die Liste laenger als der
-# Ausschnitt ist — also auf der ersten und letzten sichtbaren Zeile JEDER
-# Aufnahme. Das alte Muster (nur ``❯``) verwarf genau die still.
+# ⚠️ The marker class is NOT cosmetic: openclaude puts ``↑``/``↓`` in the
+# same column as the cursor ``❯`` once the list is longer than the
+# viewport — i.e. on the first and last visible row of EVERY capture.
+# The old pattern (only ``❯``) silently discarded exactly those.
 _MODEL_ROW_RE = re.compile(
     r"^\s*(?:[❯↑↓>]\s*)*(?P<index>\d+)\.\s+(?P<label>\S.*?)(?:\s{2,}\S.*)?$"
 )
 
-# Fusszeile des Pickers: die Zahl der NICHT sichtbaren Zeilen. ``total =
-# sichtbar + N`` — die einzige ehrliche Sollzahl, an der der Sammler merkt,
-# ob er fertig ist (live nachgerechnet: 10 sichtbar + ``and 6 more…`` = 16,
-# und der obere Ausschnitt zeigte dieselben 6).
+# Footer of the picker: the number of NOT visible rows. ``total =
+# visible + N`` — the only honest target count, by which the collector
+# knows whether it is done (recomputed live: 10 visible + ``and 6 more…`` = 16,
+# and the top viewport showed the same 6).
 _PICKER_MORE_RE = re.compile(r"\band\s+(\d+)\s+more")
 
-# Die Effort-Zeile UNTER der Liste. Sie beschreibt die MARKIERTE Zeile —
-# beim Oeffnen also das aktive Modell des Agenten. Beide Auspraegungen live
-# gesehen (openclaude 0.7.0):
+# The effort line BELOW the list. It describes the HIGHLIGHTED row —
+# on opening that is the agent's active model. Both forms seen live
+# (openclaude 0.7.0):
 #   ``○ Effort not supported for qwen38-27b-unsloth-nvfp4``
 #   ``◐ Medium effort (default) ← → to adjust``
 # Claude Code schreibt die zweite als ``● High effort (default) ←/→ to adjust``.
@@ -192,35 +191,35 @@ _KNOWN_ALIAS_COMMANDS = {
     "sonnet": "sonnet",
     "opus": "opus",
     "haiku": "haiku",
-    # Live 03.09.2026: ``/model fable`` gueltig, persistiert "fable".
+    # Live 2026-09-03: ``/model fable`` valid, persists "fable".
     "fable": "fable",
 }
 
-# openclaude beschriftet seine Zeilen anders ("Opus 4.1", "Sonnet (1M
-# context)"), und ein falsches Token ist hier kein Schoenheitsfehler: die CLI
-# VALIDIERT (``/model zzz-not-a-model`` -> ``Model 'zzz-not-a-model' not
-# found``), aber was sie annimmt, persistiert sofort in die settings.json des
-# Agenten — ein geratenes Token schaltet also einen echten Agenten auf ein
-# Modell, das niemand wollte.
+# openclaude labels its rows differently ("Opus 4.1", "Sonnet (1M
+# context)"), and a wrong token is no cosmetic flaw here: the CLI
+# VALIDATES (``/model zzz-not-a-model`` -> ``Model 'zzz-not-a-model' not
+# found``), but whatever it accepts is persisted at once into the agent's
+# settings.json — so a guessed token switches a real agent to a
+# model nobody wanted.
 #
-# Darum wurde JEDES Token hier live gegengeprueft, in einem Wegwerf-Fenster
-# mit EIGENEM ``CLAUDE_CONFIG_DIR`` (die echte settings.json des Agenten war
-# dabei nachweislich unangetastet, md5 vorher==nachher):
-#   ``default``  -> "Set model to … (default)", der ``model``-Schluessel
-#                   verschwindet aus der Datei — genau die Bedeutung der Zeile
-#   ``opus``     -> das ``✔`` landet auf Zeile 14 "Opus 4.1"
-#   ``haiku``    -> das ``✔`` landet auf Zeile 15 "Haiku"
-#   ``sonnet``   -> gueltig und persistiert
+# So EVERY token here was verified live, in a throwaway window
+# with its OWN ``CLAUDE_CONFIG_DIR`` (the agent's real settings.json was
+# demonstrably untouched, md5 before==after):
+#   ``default``  -> "Set model to … (default)", the ``model`` key
+#                   disappears from the file — exactly the meaning of the row
+#   ``opus``     -> the ``✔`` lands on row 14 "Opus 4.1"
+#   ``haiku``    -> the ``✔`` lands on row 15 "Haiku"
+#   ``sonnet``   -> valid and persisted
 #
-# ⚠️ EINE Unsicherheit bleibt bewusst stehen: ``sonnet`` erscheint danach als
-# "16. sonnet ✔  Custom model", NICHT als Zeile 12 "Sonnet". Das Token ist
-# also ein echtes, funktionierendes Sonnet — aber unbewiesen, ob es dieselbe
-# Variante meint wie die Zeile. Weil es weder validierungs- noch
-# betriebsgefaehrlich ist (gueltiges Modell), bleibt es drin.
-# ``Sonnet (1M context)`` dagegen hat KEIN belegtes Token (``sonnet (1m
-# context)`` und ``sonnet-1m`` -> "not found"; ``sonnet[1m]`` wird zwar
-# angenommen, erscheint aber ebenfalls als "Custom model") — die Zeile faellt
-# darum unten heraus und wird protokolliert, nicht geraten.
+# ⚠️ ONE uncertainty remains on purpose: ``sonnet`` then shows up as
+# "16. sonnet ✔  Custom model", NOT as row 12 "Sonnet". So the token is a
+# real, working Sonnet — but unproven whether it means the same
+# variant as the row. Because it is neither dangerous for validation nor
+# for operation (valid model), it stays in.
+# ``Sonnet (1M context)`` on the other hand has NO proven token (``sonnet (1m
+# context)`` and ``sonnet-1m`` -> "not found"; ``sonnet[1m]`` is accepted
+# but also shows up as "Custom model") — so the row drops out
+# below and is logged, not guessed.
 _OPENCLAUDE_ALIAS_COMMANDS = {
     "default": "default",
     "default (recommended)": "default",
@@ -235,10 +234,10 @@ _HARNESS_ALIAS_COMMANDS = {
     "openclaude": _OPENCLAUDE_ALIAS_COMMANDS,
 }
 
-# Was als blanke Modell-ID durchgeht und darum sein eigenes Token IST.
-# Belegt an der Zeile des Agenten selbst: "qwen38-27b-unsloth-nvfp4" steht
-# wortgleich als ``model`` in seiner settings.json. Alles mit Leerzeichen
-# oder Klammern ist eine ANZEIGE-Beschriftung, kein Argument.
+# What passes as a bare model id and therefore IS its own token.
+# Proven on the agent's own row: "qwen38-27b-unsloth-nvfp4" appears
+# verbatim as ``model`` in its settings.json. Anything with spaces
+# or parentheses is a DISPLAY label, not an argument.
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\\@+-]*$")
 
 
@@ -248,18 +247,18 @@ def harness_for(agent) -> str | None:
     ``agent_chat_input.effort_capabilities``/``slash_command_capabilities``
     already enforce (no pane/tmux to discover from for any other runtime).
 
-    Kritischer Zusatz (18.08.2026, kritischer Test-Durchgang): NUR fuer
-    Harnesses mit bekanntem Binary (siehe ``_HARNESS_BINARIES``). Vorher galt
-    JEDER cli-bridge-Agent als Claude — Kimi (kimi-CLI) und der omp-Agent
-    haetten damit einen /model-Picker-Probe in eine fremde TUI bekommen und
-    canSwitchEffort=true gemeldet, worauf ein Klick /effort-Kommandos in eine
-    CLI getippt haette, die sie nicht kennt. Eine fremde CLI ist kein
-    defekter Claude, sondern ein anderes Gerät.
+    Critical addition (2026-08-18, critical test pass): ONLY for
+    harnesses with a known binary (see ``_HARNESS_BINARIES``). Before, EVERY
+    cli-bridge agent counted as Claude — Kimi (kimi CLI) and the omp agent
+    would have received a /model picker probe in a foreign TUI and
+    reported canSwitchEffort=true, after which a click would have typed /effort
+    commands into a CLI that does not know them. A foreign CLI is not a
+    broken Claude, but a different device.
 
-    Seit 19.08.2026 gehoert ``openclaude`` dazu — ein Claude-Code-Fork mit
-    demselben Transkript-Format, aber EIGENEM Katalog, eigener Stufenliste
-    und eigenem Zeilenformat (darum ein eigener Harness-Name, kein Alias
-    auf "claude")."""
+    Since 2026-08-19 ``openclaude`` is included — a Claude Code fork with
+    the same transcript format, but its OWN catalog, its own level list
+    and its own row format (hence its own harness name, not an alias
+    for "claude")."""
     runtime = getattr(agent, "agent_runtime", None)
     slug = getattr(agent, "slug", None)
     harness = getattr(agent, "harness", None)
@@ -271,22 +270,22 @@ def harness_for(agent) -> str | None:
 def _parse_picker_page(
     pane_text: str, harness: str = "claude", dropped: list[str] | None = None
 ) -> tuple[dict[int, dict[str, str]], int | None, set[int]]:
-    """Eine EINZELNE Picker-Aufnahme -> ``({zeilennummer: {"command","label"}},
-    versteckte_zeilen, gesehene_zeilennummern)``.
+    """A SINGLE picker capture -> ``({row_number: {"command","label"}},
+    hidden_rows, seen_row_numbers)``.
 
-    Die Zeilennummer ist der Schluessel, weil sie ueber Aufnahmen hinweg
-    stabil ist: beim Blaettern ueberlappen sich die Ausschnitte, und nur der
-    Index sagt zuverlaessig, ob zwei Zeilen dieselbe sind.
+    The row number is the key because it is stable across captures:
+    when scrolling, the viewports overlap, and only the
+    index reliably tells whether two rows are the same.
 
-    ``versteckte_zeilen`` ist ``None``, wenn die Liste ganz in den Ausschnitt
-    passt (keine ``and N more…``-Fusszeile) — dann gibt es nichts zu
-    blaettern.
+    ``hidden_rows`` is ``None`` if the list fits entirely in the viewport
+    (no ``and N more…`` footer) — then there is nothing to
+    scroll.
 
-    ``gesehene_zeilennummern`` zaehlt AUCH die Zeilen, deren Kommando-Token
-    unbelegt ist und die darum aus ``rows`` fallen. Nur so stimmt die
-    Vollstaendigkeits-Rechnung ``total = sichtbar + versteckt``: wer nur die
-    verwertbaren Zeilen zaehlt, unterschaetzt die Gesamtzahl und hoert zu
-    frueh auf zu blaettern."""
+    ``seen_row_numbers`` ALSO counts the rows whose command token
+    is unproven and which therefore drop out of ``rows``. Only that way the
+    completeness calculation ``total = visible + hidden`` holds: counting only
+    the usable rows underestimates the total and stops scrolling
+    too early."""
     aliases = _HARNESS_ALIAS_COMMANDS.get(harness, _KNOWN_ALIAS_COMMANDS)
     rows: dict[int, dict[str, str]] = {}
     seen: set[int] = set()
@@ -300,11 +299,11 @@ def _parse_picker_page(
         label = re.sub(r"\s*\(recommended\)\s*$", "", label, flags=re.IGNORECASE).strip()
         command = aliases.get(label.lower())
         if command is None:
-            # Kein bekannter Alias — nur eine blanke Modell-ID ist ihr
-            # eigenes Token. Eine Anzeige-Beschriftung ("Sonnet (1M
-            # context)") waere geraten, und Raten schaltet hier echte
-            # Agenten um: die Zeile faellt heraus (der Aufrufer
-            # protokolliert sie).
+            # No known alias — only a bare model id is its
+            # own token. A display label ("Sonnet (1M
+            # context)") would be guessed, and guessing switches real
+            # agents here: the row drops out (the caller
+            # logs it).
             candidate = raw_label.replace("✔", "").strip()
             if not _MODEL_ID_RE.match(candidate):
                 if dropped is not None and label not in dropped:
@@ -326,24 +325,24 @@ def parse_model_picker(pane_text: str, harness: str = "claude") -> list[dict[str
     trailing ``(recommended)`` suffix are stripped from the label used for
     BOTH the command lookup and the display label itself.
 
-    Nur EIN Ausschnitt. Fuer den vollstaendigen Katalog blaettert
-    ``_discover_via_throwaway_window`` und fuegt die Ausschnitte zusammen."""
+    Only ONE viewport. For the full catalog,
+    ``_discover_via_throwaway_window`` scrolls and merges the viewports."""
     rows, _, _ = _parse_picker_page(pane_text, harness)
     return [rows[i] for i in sorted(rows)]
 
 
 def parse_effort_line(pane_text: str) -> dict[str, object]:
-    """Die Effort-Zeile des ``/model``-Pickers -> ``{"supported": bool|None,
+    """The effort line of the ``/model`` picker -> ``{"supported": bool|None,
     "model": str|None, "level": str|None}``.
 
-    **Effort haengt am MODELL, nicht am Harness** — der teuerste Befund
-    dieser Runde. Derselbe openclaude-Agent meldet fuer sein Spark-Modell
-    ``○ Effort not supported for qwen38-27b-unsloth-nvfp4`` und eine
-    Cursor-Zeile weiter fuer ``gpt-5.2-codex`` ``◐ Medium effort (default)
+    **Effort depends on the MODEL, not on the harness** — the most expensive
+    finding of this round. The same openclaude agent reports for its Spark model
+    ``○ Effort not supported for qwen38-27b-unsloth-nvfp4`` and one
+    cursor row further for ``gpt-5.2-codex`` ``◐ Medium effort (default)
     ← → to adjust``.
 
-    ``supported=None`` heisst ehrlich "steht nicht drin" (Adapter-Kontrakt:
-    ``unknown`` ist ein erstklassiger Zustand) — nie "geht nicht"."""
+    ``supported=None`` honestly means "not stated" (adapter contract:
+    ``unknown`` is a first-class state) — never "not possible"."""
     unsupported = _EFFORT_UNSUPPORTED_RE.search(pane_text)
     if unsupported:
         return {"supported": False, "model": unsupported.group("model").strip(), "level": None}
@@ -360,8 +359,8 @@ async def resolve_cli_version(agent) -> str | None:
     """CLI version for cache-keying — ``docker exec -u agent
     mc-agent-{slug} <binary> --version``, parsed for a ``N.N.N`` pattern
     (real output: ``"2.1.234 (Claude Code)"`` / ``"0.7.0 (OpenClaude)"``).
-    Das Binary kommt aus ``_HARNESS_BINARIES``; ein Harness ohne Eintrag
-    fuehrt GAR NICHTS aus. Docker/cli-bridge only; ``None`` on any failure
+    The binary comes from ``_HARNESS_BINARIES``; a harness without an entry
+    runs NOTHING. Docker/cli-bridge only; ``None`` on any failure
     (container gone, unexpected output) — the caller treats a missing
     version the same as a cache miss it can't key, forcing fresh discovery
     rather than risking a wrong cache hit."""
@@ -387,30 +386,30 @@ async def resolve_cli_version(agent) -> str | None:
 
 
 async def discover_harness_capabilities(agent, model: str | None = None) -> dict[str, object]:
-    """Der EINE Wegwerf-Lauf, aus dem beide Fragen beantwortet werden:
+    """The ONE throwaway run that answers both questions:
     ``{"models": [{"command","label"}, ...], "effort": {"supported","model",
     "level"}}``.
 
-    Warum zusammen: der ``/model``-Picker steht beim Oeffnen auf dem aktiven
-    Modell des Agenten UND schreibt darunter, ob genau dieses Modell Effort
-    kann. Die Effort-Antwort faellt also gratis ab — ein zweiter
-    ``/effort``-Probelauf waere ein zweites Fenster fuer eine Information,
-    die schon auf dem Schirm stand.
+    Why together: on opening, the ``/model`` picker sits on the agent's active
+    model AND writes underneath whether exactly this model supports
+    effort. The effort answer thus comes for free — a second
+    ``/effort`` probe run would be a second window for information
+    that was already on screen.
 
-    Redis-cached by ``(harness, cli_version, slug, model)``, frisch entdeckt
-    (Wegwerf-Fenster, nie die eigene Session des Agenten) bei Cache-Miss.
+    Redis-cached by ``(harness, cli_version, slug, model)``, freshly discovered
+    (throwaway window, never the agent's own session) on a cache miss.
 
-    ``model`` ist das aktuell eingestellte Modell des Agenten, wie der
-    Aufrufer es kennt (``agent_chat_input._persisted_model``). Es gehoert in
-    den Schluessel, weil die Effort-Aussage im Eintrag AM MODELL haengt: ohne
-    es meldete der Cache nach einem Modellwechsel bis zu 24h lang die
-    Antwort des alten Modells — mal "keine Stufen" fuer ein Modell, das
-    welche hat, mal einen aktiven Regler fuer eines, das die Stufe ignoriert.
-    ``None`` (unbekannt) ist ein eigener, gueltiger Schluesselwert.
-    Liefert leere Modelle und ``supported=None``, wenn: die Runtime keinen
-    Harness hat (Boss/Host), die CLI-Version nicht ermittelbar ist, ein
-    anderer Request gerade entdeckt (Lock) oder die Entdeckung scheitert.
-    Wirft nie."""
+    ``model`` is the agent's currently set model, as the
+    caller knows it (``agent_chat_input._persisted_model``). It belongs in
+    the key because the effort statement in the entry DEPENDS ON THE MODEL: without
+    it, after a model change the cache would report the old model's
+    answer for up to 24h — sometimes "no levels" for a model that
+    has some, sometimes an active control for one that ignores the level.
+    ``None`` (unknown) is its own, valid key value.
+    Returns empty models and ``supported=None`` when: the runtime has no
+    harness (boss/host), the CLI version cannot be determined, another
+    request is currently discovering (lock) or discovery fails.
+    Never raises."""
     empty: dict[str, object] = {"models": [], "effort": dict(_UNKNOWN_EFFORT)}
 
     harness = harness_for(agent)
@@ -464,10 +463,10 @@ async def discover_harness_capabilities(agent, model: str | None = None) -> dict
 
 
 def _normalize_cached(cached) -> dict[str, object]:
-    """Cache-Eintraege aus der Zeit vor dieser Runde sind eine BLANKE Liste.
-    Ein Deploy darf daran nicht zerschellen — so ein Eintrag hat nur eben
-    keine Effort-Aussage (``supported=None``), und die naechste
-    Entdeckung nach Ablauf der TTL ergaenzt sie."""
+    """Cache entries from before this round are a BARE list.
+    A deploy must not break on that — such an entry just has
+    no effort statement (``supported=None``), and the next
+    discovery after the TTL expires adds it."""
     if isinstance(cached, list):
         return {"models": cached, "effort": dict(_UNKNOWN_EFFORT)}
     if isinstance(cached, dict):
@@ -479,16 +478,16 @@ def _normalize_cached(cached) -> dict[str, object]:
 
 
 async def discover_model_catalog(agent, model: str | None = None) -> list[dict[str, str]]:
-    """Nur der Modell-Teil von ``discover_harness_capabilities`` — die Form,
-    an der ``agent_chat_input.model_options_capabilities`` haengt."""
+    """Only the model part of ``discover_harness_capabilities`` — the shape
+    ``agent_chat_input.model_options_capabilities`` depends on."""
     return (await discover_harness_capabilities(agent, model))["models"]  # type: ignore[return-value]
 
 
 async def discover_effort_support(agent, model: str | None = None) -> dict[str, object]:
-    """Nur der Effort-Teil: ``{"supported": bool|None, "model", "level"}``.
-    Teilt sich Cache und Wegwerf-Lauf mit ``discover_model_catalog`` — wer
-    beides in einem Request braucht, zahlt trotzdem nur einmal. ``model``
-    muss dabei derselbe Wert sein wie dort, sonst zahlt er zweimal."""
+    """Only the effort part: ``{"supported": bool|None, "model", "level"}``.
+    Shares cache and throwaway run with ``discover_model_catalog`` — whoever needs
+    both in one request still pays only once. ``model``
+    must be the same value as there, otherwise it pays twice."""
     return (await discover_harness_capabilities(agent, model))["effort"]  # type: ignore[return-value]
 
 
@@ -499,18 +498,18 @@ async def _discover_via_throwaway_window(agent) -> dict[str, object]:
     success or failure (``finally``). NEVER touches the agent's own window 0
     or any other real session.
 
-    **Kein Enter, sobald der Picker offen ist.** Enter WAEHLT dort aus, und
-    die Wahl persistiert als STANDARD ("Enter to set as default", Fusszeile
-    des offenen Pickers) — eine Lese-Probe darf einen echten Agenten nicht
-    umschalten. ``_open_picker`` schickt darum nur so lange Enter, bis der
-    Picker steht, und danach keines mehr. Abgebrochen wird mit Escape; live
-    gegengeprueft, dass das auch nach dem Blaettern nichts veraendert
+    **No Enter once the picker is open.** Enter SELECTS there, and
+    the choice persists as the DEFAULT ("Enter to set as default", footer
+    of the open picker) — a read probe must not switch a real agent.
+    ``_open_picker`` therefore sends Enter only until the picker is
+    open, and none afterwards. Cancelled with Escape; verified live
+    that this changes nothing even after scrolling
     (``⎿ Kept model as qwen38-27b-unsloth-nvfp4``, settings.json md5
-    vorher==nachher).
+    before==after).
 
-    Das Fenster startet ausserdem in ``_DISCOVERY_CWD``, nicht im
-    Heimatverzeichnis — sonst landet die Sitzungsdatei der Probe im
-    Projektordner, aus dem der Chat das echte Gespraech des Agenten liest."""
+    The window also starts in ``_DISCOVERY_CWD``, not in the
+    home directory — otherwise the probe's session file lands in the
+    project folder the chat reads the agent's real conversation from."""
     slug = agent.slug
     harness = getattr(agent, "harness", None) or "claude"
     binary = _HARNESS_BINARIES.get(harness, "claude")
@@ -521,8 +520,8 @@ async def _discover_via_throwaway_window(agent) -> dict[str, object]:
     try:
         if not await _wait_for_ready(slug, window):
             logger.warning(
-                "harness_catalog: Wegwerf-Fenster wurde nicht bereit fuer slug=%s "
-                "(Arbeitsverzeichnis %s) — kein Katalog, kein Effort-Befund.",
+                "harness_catalog: throwaway window did not become ready for slug=%s "
+                "(working directory %s) — no catalog, no effort finding.",
                 slug, _DISCOVERY_CWD,
             )
             return {"models": [], "effort": dict(_UNKNOWN_EFFORT)}
@@ -533,9 +532,9 @@ async def _discover_via_throwaway_window(agent) -> dict[str, object]:
             await _send_key(slug, window, "Escape")
             return {"models": [], "effort": dict(_UNKNOWN_EFFORT)}
 
-        # Die Effort-Zeile der ERSTEN Aufnahme gilt dem aktiven Modell des
-        # Agenten — genau die Frage, die effort_capabilities stellt. Nach dem
-        # Blaettern zeigt sie ein anderes Modell und waere die falsche Antwort.
+        # The effort line of the FIRST capture belongs to the agent's active model
+        # — exactly the question effort_capabilities asks. After
+        # scrolling it shows another model and would be the wrong answer.
         effort = parse_effort_line(pane_text)
 
         dropped: list[str] = []
@@ -557,25 +556,25 @@ async def _discover_via_throwaway_window(agent) -> dict[str, object]:
         await _send_key(slug, window, "Escape")  # cancel — no selection change
 
         if total is not None and len(seen) < total:
-            # Kein stilles Abschneiden: was fehlt, wird gesagt. Der Katalog
-            # geht trotzdem raus — ehrlich unvollstaendig ist besser als
-            # gar keine Auswahl.
+            # No silent truncation: what is missing gets said. The catalog
+            # goes out anyway — honestly incomplete is better than
+            # no choice at all.
             logger.warning(
-                "harness_catalog: /model-Katalog unvollstaendig fuer slug=%s harness=%s "
-                "— %d von %d Zeilen gelesen (%d Blaetter-Runden). Fehlende "
-                "Modelle fehlen im Dropdown; der Terminal-Weg bleibt.",
+                "harness_catalog: /model catalog incomplete for slug=%s harness=%s "
+                "— read %d of %d rows (%d scroll rounds). Missing "
+                "models are missing in the dropdown; the terminal path remains.",
                 slug, harness, len(seen), total, rounds,
             )
         if dropped:
-            # Ebenfalls kein stilles Abschneiden: diese Zeilen SIND im Picker,
-            # aber ihr /model-Argument ist unbelegt (z. B. "Sonnet (1M
-            # context)"). Raten wuerde den Agenten auf ein fremdes Modell
-            # schalten — darum fehlen sie im Dropdown und stehen stattdessen
-            # hier.
+            # Likewise no silent truncation: these rows ARE in the picker,
+            # but their /model argument is unproven (e.g. "Sonnet (1M
+            # context)"). Guessing would switch the agent to a foreign model
+            # — so they are missing in the dropdown and are listed
+            # here instead.
             logger.warning(
-                "harness_catalog: %d /model-Zeile(n) ohne belegtes Kommando-Token "
-                "fuer slug=%s harness=%s uebersprungen: %s. Umschalten geht dort "
-                "nur ueber das Terminal, bis das Token live gegengeprueft ist.",
+                "harness_catalog: %d /model row(s) without a proven command token "
+                "skipped for slug=%s harness=%s: %s. Switching there works "
+                "only via the terminal until the token is verified live.",
                 len(dropped), slug, harness, ", ".join(dropped),
             )
         return {"models": [rows[i] for i in sorted(rows)], "effort": effort}
@@ -598,8 +597,8 @@ async def _wait_for_ready(slug: str, window: str) -> bool:
 
 
 async def _wait_for_picker(slug: str, window: str, budget_seconds: float) -> str | None:
-    """Pollt ``budget_seconds`` lang auf die Kopfzeile des offenen Pickers.
-    Tippt selbst NICHTS — das ist der ganze Punkt der Trennung von
+    """Polls for ``budget_seconds`` for the header line of the open picker.
+    Types NOTHING itself — that is the whole point of the separation from
     ``_open_picker``."""
     deadline = time.time() + budget_seconds
     while True:
@@ -612,20 +611,20 @@ async def _wait_for_picker(slug: str, window: str, budget_seconds: float) -> str
 
 
 async def _open_picker(slug: str, window: str) -> str | None:
-    """Oeffnet den ``/model``-Picker und gibt die erste Aufnahme zurueck —
-    oder ``None``, wenn er sich nicht oeffnen liess.
+    """Opens the ``/model`` picker and returns the first capture —
+    or ``None`` if it could not be opened.
 
-    Der Vertrag, an dem alles haengt: **nach dem Oeffnen wird kein Enter
-    mehr geschickt**. Vor jedem Enter wird der Pane angesehen; steht der
-    Picker schon, kehrt die Funktion sofort zurueck. Eine feste Enter-Zahl
-    je Harness (die Vorfassung) setzte genau darum echte Modelle als
-    Standard — die Fusszeile des offenen Pickers lautet ``Enter to set as
-    default``. Siehe ``_PICKER_OPEN_MAX_ENTERS``."""
+    The contract everything hangs on: **no Enter is sent after
+    opening**. Before each Enter the pane is inspected; if the
+    picker is already open, the function returns immediately. A fixed Enter count
+    per harness (the earlier version) set real models as the
+    default for exactly this reason — the footer of the open picker reads ``Enter to set as
+    default``. See ``_PICKER_OPEN_MAX_ENTERS``."""
     deadline = time.time() + _DISCOVERY_READY_TIMEOUT_SECONDS
     for _ in range(_PICKER_OPEN_MAX_ENTERS):
         pane = await _capture(slug, window)
         if pane and _PICKER_OPEN_MARKER in pane:
-            return pane  # schon offen -> NIE noch ein Enter
+            return pane  # already open -> NEVER another Enter
         await _send_enter(slug, window)
         budget = min(_PICKER_OPEN_CONFIRM_SECONDS, max(deadline - time.time(), 0.0))
         pane = await _wait_for_picker(slug, window, budget)

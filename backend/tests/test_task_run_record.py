@@ -30,7 +30,7 @@ Curation rules under test (kuratierung.md + Nachtrag):
   - schritte: curated status/activity events, carrying actor_label.
   - beweise: TaskDeliverables + evidence/deliverable-typed comments.
   - kosten: sum(cost_usd) + tokens from model_usage_events with task_id set,
-    plus a mandatory "Claude-Kosten nicht zugeordnet" hint until an
+    plus a mandatory "Claude costs not attributed" hint until an
     anthropic-provider event is attributed to the card.
   - entscheidungen: Approvals with status in (approved, rejected) AND
     action_type NOT IN a disturbance-type list (dispatch_escalation,
@@ -285,7 +285,7 @@ async def test_run_record_costs_flag_unattributed_claude(auth_client, make_board
     kosten = record["kosten"]
     assert kosten["gesamt_usd"] == pytest.approx(0.02)
     assert "hinweis" in kosten
-    assert "Claude-Kosten nicht zugeordnet" in kosten["hinweis"]
+    assert "Claude costs not attributed" in kosten["hinweis"]
     # The unattributed 5.00 USD must never silently appear in the sum.
     assert kosten["gesamt_usd"] < 1.0
 

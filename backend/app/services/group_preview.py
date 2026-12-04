@@ -1,11 +1,11 @@
-"""Gruppen-Vorschau: Live-Tipp-Vorschau eines Mitglieds im Gruppenraum.
+"""Group preview: live typing preview of a member in the group room.
 
-Der Sessions-Chat zeigt schon, was ein Agent gerade im Terminal schreibt
-(``chat_event`` mit ``kind="preview"``, siehe ``transcript_chat``). Der
-Gruppenraum verwendet genau diesen Strom wieder: Der Gruppen-SSE abonniert
-zusaetzlich die Chat-Kanaele seiner Mitglieder und uebersetzt deren Frames
-hier in ``group.preview {agent_id, text, ts}``. Leerer ``text`` = Vorschau
-loeschen (fertige Antwort, Agent wieder idle, neue Sitzung).
+The sessions chat already shows what an agent is currently writing in the
+terminal (``chat_event`` with ``kind="preview"``, see ``transcript_chat``).
+The group room reuses exactly this stream: the group SSE additionally
+subscribes to its members' chat channels and translates their frames
+here into ``group.preview {agent_id, text, ts}``. Empty ``text`` = clear
+the preview (answer finished, agent idle again, new session).
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _clear(agent_id: str, frame_id: str | None) -> dict:
 
 
 def member_chat_event_to_group_event(agent_id: str, payload: dict) -> dict | None:
-    """Ein ``chat_event``-Frame eines Mitglieds → ``group.preview`` oder None."""
+    """A member's ``chat_event`` frame → ``group.preview`` or None."""
     if payload.get("event") != "chat_event":
         return None
     data = payload.get("data") or {}
@@ -49,8 +49,8 @@ def member_chat_event_to_group_event(agent_id: str, payload: dict) -> dict | Non
 
 
 def build_group_transform(group_channel: str, member_ids: list[str]):
-    """Uebersetzer fuer ``_sse_generator``: Gruppenkanal 1:1 durchreichen,
-    Mitglieder-Chatkanaele in ``group.preview`` umschreiben, Rest verwerfen."""
+    """Translator for ``_sse_generator``: pass the group channel through 1:1,
+    rewrite member chat channels into ``group.preview``, drop the rest."""
     by_channel = {RedisKeys.agent_chat_channel(a): a for a in member_ids}
 
     def transform(channel: str, payload: dict) -> dict | None:
@@ -69,12 +69,12 @@ async def group_stream_frames(
     sources: list[tuple[Any, Path]],
     manager: Any | None = None,
 ) -> AsyncGenerator[dict, None]:
-    """SSE-Frames eines Gruppenraums inklusive Mitglieder-Vorschau.
+    """SSE frames of a group room including the member preview.
 
-    ``sources`` = (Agent, Transkriptpfad) je Mitglied, das eine Live-Sitzung
-    hat. Fuer jedes wird der Chat-Tailer gemietet (startet Pane-Stream +
-    Vorschau, wenn noch kein Sessions-Chat-Tab offen ist) und beim Trennen
-    wieder freigegeben — sonst liefe ``tmux pipe-pane`` ewig weiter.
+    ``sources`` = (agent, transcript path) per member that has a live
+    session. For each, the chat tailer is leased (starts pane stream +
+    preview if no sessions-chat tab is open yet) and released again on
+    disconnect — otherwise ``tmux pipe-pane`` would run forever.
     """
     from app.services.sse import _sse_generator
     from app.services.transcript_chat import tailer_manager as default_manager

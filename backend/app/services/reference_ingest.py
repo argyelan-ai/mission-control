@@ -7,15 +7,15 @@ rules: size cap, path-traversal guard, sha16-prefixed filename, atomic write,
 row + file-index upsert. This module is that ONE implementation; the callers
 keep only what is genuinely theirs (HTTP status codes vs. Slack replies).
 
-Zwei Hürden sind pro Aufrufer verstellbar, weil sie Politik sind und nicht
-Sicherheit: die MIME-Allowlist (``allowed_mimes``) und der Deckel von 20
-Dateien pro Ziel (``max_files``). Die Voreinstellung ist die strenge — wer
-nichts übergibt, bekommt das Verhalten von References-Upload und Slack-Ingest
-unverändert. Der Chat schaltet beide ab (Operator-Entscheid 19.08.2026:
-„alle Dateitypen, alle Agenten"); gefährlich ist das nicht, weil
-``fs_service.read_stream`` aktive Inhalte grundsätzlich als Download
-ausliefert, nie inline (der Grund, aus dem die Allowlist überhaupt existiert
-— Review-Fund M1).
+Two hurdles can be adjusted per caller, because they are policy and not
+security: the MIME allowlist (``allowed_mimes``) and the cap of 20
+files per target (``max_files``). The default is the strict one - a caller
+that passes nothing gets the behaviour of the References upload and Slack
+ingest unchanged. The chat turns both off (operator decision 19.08.2026:
+"all file types, all agents"); that is not dangerous, because
+``fs_service.read_stream`` always serves active content as a download,
+never inline (the reason the allowlist exists at all
+- review finding M1).
 
 Ownership: exactly one of task/project/agent. Task/project references reach
 the agent via the dispatch directive; agent-bound references (a file dropped
@@ -36,9 +36,9 @@ from app.services.fs_roots import mc_home
 
 logger = logging.getLogger("mc.reference_ingest")
 
-# KEIN text/html und KEIN image/svg+xml: der browsable Files-Root served
-# Inhalte inline mit Endungs-MIME — aktive Inhalte wären Stored XSS im
-# App-Origin (Review-Fund M1).
+# NO text/html and NO image/svg+xml: the browsable Files root serves
+# content inline with the extension MIME - active content would be stored XSS
+# in the app origin (review finding M1).
 ALLOWED_MIMES = {
     "image/png", "image/jpeg", "image/webp", "image/gif",
     "application/pdf", "text/plain", "text/markdown", "text/csv",
@@ -49,7 +49,7 @@ ALLOWED_MIMES = {
 MAX_BYTES = 25 * 1024 * 1024  # 25 MB
 MAX_FILES_PER_ENTITY = 20
 
-# Endungen, bei denen das UI eine echte Vorschau zeigt statt einer Karte.
+# Extensions for which the UI shows a real preview instead of a card.
 IMAGE_EXTENSIONS = frozenset(
     {".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif", ".bmp", ".avif"}
 )
@@ -61,18 +61,18 @@ class ReferenceIngestError(Exception):
 
 
 class ReferenceTooLargeError(ReferenceIngestError):
-    """Die Datei sprengt ``max_bytes``.
+    """The file exceeds ``max_bytes``.
 
-    Eigene Klasse, weil das der einzige Grund ist, den der Aufrufer anders
-    behandeln muss (HTTP 413 statt 422). Vorher entschied der Router das per
-    Textsuche in der deutschen Meldung — ein Umformulieren hätte den Status
-    still gekippt."""
+    Own class, because this is the only reason the caller has to treat
+    differently (HTTP 413 instead of 422). Previously the router decided this by
+    searching the message text - rewording it would have flipped
+    the status silently."""
 
 
 def is_image_reference(filename: str) -> bool:
-    """Ob das UI eine Bildvorschau versuchen soll. Endung, nicht MIME: den
-    MIME liefert der Browser, die Endung steht im Namen — und genau danach
-    entscheidet das Frontend beim Zurücklesen aus dem Transkript auch
+    """Whether the UI should try an image preview. Extension, not MIME: the
+    browser supplies the MIME, the extension is in the name - and that is also
+    what the frontend goes by when reading back from the transcript
     (frontend-v2/src/components/chat/attachments.ts)."""
     return os.path.splitext(filename or "")[1].lower() in IMAGE_EXTENSIONS
 
@@ -84,7 +84,7 @@ def references_root() -> str:
 def serialize_reference(ref: ReferenceFile) -> dict:
     return {
         **ref.model_dump(),
-        # Absoluter Pfad, wie ihn Agenten (gleicher ~/.mc-Mount) lesen können.
+        # Absolute path, as agents (same ~/.mc mount) can read it.
         "abs_path": os.path.join(references_root(), ref.rel_path),
     }
 
@@ -130,25 +130,25 @@ async def store_reference(
     Exactly one of task_id/project_id/agent_id must be set — the caller
     resolved ownership, this function only refuses nonsense.
 
-    ``allowed_mimes=None`` schaltet die Typen-Prüfung ab, ``max_files=None``
-    den Deckel pro Ziel. Beides ist ein bewusster Aufrufer-Entscheid; die
-    Voreinstellung bleibt streng.
+    ``allowed_mimes=None`` turns off the type check, ``max_files=None``
+    the cap per target. Both are a deliberate caller decision; the
+    default stays strict.
     """
     owners = [x for x in (task_id, project_id, agent_id) if x is not None]
     if len(owners) != 1:
         raise ReferenceIngestError(
-            "Genau eines von task/project/agent muss gesetzt sein."
+            "Exactly one of task/project/agent must be set."
         )
 
     if allowed_mimes is not None and mime not in allowed_mimes:
         raise ReferenceIngestError(
-            f"Dateityp {mime or 'unbekannt'} wird nicht angenommen. Erlaubt: "
+            f"File type {mime or 'unknown'} is not accepted. Allowed: "
             "PNG/JPEG/WebP/GIF, PDF, TXT/MD/CSV/JSON, ZIP, XLSX, DOCX."
         )
     if len(contents) > max_bytes:
         raise ReferenceTooLargeError(
-            f"Datei ist {len(contents) // (1024 * 1024)} MB — Referenzen sind "
-            f"auf {max_bytes // (1024 * 1024)} MB begrenzt."
+            f"File is {len(contents) // (1024 * 1024)} MB - references are "
+            f"limited to {max_bytes // (1024 * 1024)} MB."
         )
 
     if max_files is not None:
@@ -157,15 +157,15 @@ async def store_reference(
         )
         if count >= max_files:
             raise ReferenceIngestError(
-                f"Limit erreicht: max {max_files} Referenzen pro Ziel."
+                f"Limit reached: max {max_files} references per target."
             )
 
-    # Traversal-Guard auf dem ROHEN Namen, vor basename (memory.py Pitfall 6).
+    # Traversal guard on the RAW name, before basename (memory.py pitfall 6).
     raw_name = filename or "file"
     if ".." in raw_name or "/" in raw_name or "\\" in raw_name:
-        raise ReferenceIngestError(f"Ungültiger Dateiname: {raw_name!r}")
-    # NUL-Bytes killen jedes open() weiter unten mit einem ValueError (→ 500
-    # statt einer Meldung) — hier abfangen, nicht dort.
+        raise ReferenceIngestError(f"Invalid file name: {raw_name!r}")
+    # NUL bytes kill any open() further down with a ValueError (-> 500
+    # instead of a message) - catch them here, not there.
     safe_orig = os.path.basename(raw_name).replace("\x00", "") or "file"
 
     if task_id is not None:
@@ -185,21 +185,21 @@ async def store_reference(
     real_dir = os.path.realpath(file_dir)
     real_target = os.path.realpath(target)
     if not real_target.startswith(real_dir + os.sep):
-        raise ReferenceIngestError("Pfad verlässt den References-Root.")
+        raise ReferenceIngestError("Path leaves the references root.")
 
-    # Erst neben die Zieldatei schreiben, dann umbenennen: ein Abbruch mitten
-    # im Schreiben (volle Platte, Neustart) darf nie eine halbe Datei unter
-    # dem Zielnamen hinterlassen — ein Agent, der sie liest, sieht keinen
-    # Fehler, sondern ein falsches Ergebnis. os.replace ist auf demselben
-    # Dateisystem atomar.
+    # Write next to the target file first, then rename: an abort in the middle
+    # of writing (full disk, restart) must never leave a half file under
+    # the target name - an agent reading it sees no
+    # error, but a wrong result. os.replace is atomic on the same
+    # filesystem.
     tmp = f"{target}.part"
     try:
         with open(tmp, "wb") as f:
             f.write(contents)
         os.replace(tmp, target)
     except BaseException:
-        # Das Fragment nie liegen lassen; es zählt sonst gegen die Platte und
-        # sieht im Files-Browser wie ein echter Anhang aus.
+        # Never leave the fragment behind; otherwise it counts against the disk and
+        # looks like a real attachment in the Files browser.
         try:
             os.remove(tmp)
         except OSError:
@@ -222,7 +222,7 @@ async def store_reference(
     await session.commit()
     await session.refresh(ref)
 
-    # Best-effort: sofort in den Files-Index (statt auf den Walker zu warten).
+    # Best-effort: straight into the Files index (instead of waiting for the walker).
     try:
         from app.services.file_indexer import _upsert
         await _upsert(
@@ -232,6 +232,6 @@ async def store_reference(
         )
         await session.commit()
     except Exception:  # noqa: BLE001
-        logger.debug("Referenz-Index-Upsert übersprungen", exc_info=True)
+        logger.debug("Reference index upsert skipped", exc_info=True)
 
     return ref

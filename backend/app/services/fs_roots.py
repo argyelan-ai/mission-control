@@ -90,9 +90,9 @@ _ROOTS: tuple[FsRoot, ...] = (
     FsRoot("workspaces", "Workspaces", "FolderGit2", "workspaces", True, False),
     FsRoot("vault", "Vault", "BookOpen", "vault", True, False),
     FsRoot("attachments", "Attachments", "Paperclip", "attachments", True, False),
-    # Referenz-/Asset-Uploads für Tasks & Projekte (ADR-053). Löschen läuft
-    # ausschliesslich über die References-API (Row + Datei zusammen), darum
-    # NICHT deletable im Files-Browser.
+    # Reference/asset uploads for tasks & projects (ADR-053). Deletion goes
+    # exclusively through the References API (row + file together), hence
+    # NOT deletable in the Files browser.
     FsRoot("references", "References", "FileInput", "references", True, False),
     FsRoot("mcp-screenshots", "Screenshots", "Camera", "mcp-screenshots", True, False, deletable=True),
     FsRoot("media", "Media", "Image", "media", True, False, deletable=True),

@@ -1,18 +1,18 @@
-"""Loop-Runner — Meta-Controller für ergebnisgesteuerte Task-Schleifen (ADR-051, L1).
+"""Loop runner — meta-controller for result-driven task loops (ADR-051, L1).
 
-Der Runner führt selbst NICHTS aus. Pro Runde erzeugt er einen normalen
-Parent-Task (Board-Lead-first via create_task_internal, kein assigned_agent_id)
-und beobachtet dessen Ausgang. Danach entscheidet er:
+The runner executes NOTHING itself. Per round it creates a normal
+parent task (board-lead-first via create_task_internal, no assigned_agent_id)
+and watches its outcome. Then it decides:
 
-    Runde terminal → auswerten (LoopRound.outcome + Report)
-      → Circuit-Breaker (N Fehlrunden in Folge → paused + loop_gate-Approval)
-      → Stop-Bedingungen (max_rounds, max_duration, backlog_empty bei project)
-      → Human-Gate (human_every_n_rounds → waiting_gate + loop_gate-Approval)
-      → sonst: nächste Runde starten.
+    round terminal → evaluate (LoopRound.outcome + report)
+      → circuit breaker (N failed rounds in a row → paused + loop_gate approval)
+      → stop conditions (max_rounds, max_duration, backlog_empty for project)
+      → human gate (human_every_n_rounds → waiting_gate + loop_gate approval)
+      → otherwise: start the next round.
 
-Leitplanken (Workspace-Praxis): jede Runde läuft durch die vollen Gates der
-Task-Pipeline (Review-Pflicht, Watchdog, Approvals); der Runner startet keine
-neue Runde, solange die letzte nicht terminal ist; 1 aktiver Loop pro Board.
+Guardrails (workspace practice): every round runs through the full gates of
+the task pipeline (review requirement, watchdog, approvals); the runner starts
+no new round while the last one is not terminal; 1 active loop per board.
 """
 
 import asyncio
@@ -33,23 +33,23 @@ from app.utils import utcnow
 
 logger = logging.getLogger("mc.loop_runner")
 
-# "aborted" ist terminal: sonst hängt der Loop für immer an einer
-# abgebrochenen Runde (Stop-Bedingungen werden nur an Rundengrenzen geprüft).
+# "aborted" is terminal: otherwise the loop hangs forever on an
+# aborted round (stop conditions are only checked at round boundaries).
 TERMINAL_TASK_STATUSES = ("done", "failed", "aborted")
-REPORT_HISTORY_ROUNDS = 3  # wie viele Runden-Reports in den nächsten Brief wandern
-TAG_BACKLOG_LIMIT = 20  # wie viele offene Tag-Tasks maximal in den Brief wandern
+REPORT_HISTORY_ROUNDS = 3  # how many round reports go into the next brief
+TAG_BACKLOG_LIMIT = 20  # how many open tag tasks at most go into the brief
 
 LOCK_KEY = "mc:loop_runner:cycle_lock"
 
 
 class LoopAlreadyActiveError(Exception):
-    """Auf dem Board läuft bereits ein anderer aktiver Loop (1 pro Board, ADR-051)."""
+    """Another active loop is already running on the board (1 per board, ADR-051)."""
 
     def __init__(self, other_loop_name: str) -> None:
         self.other_loop_name = other_loop_name
         super().__init__(
-            f"Auf diesem Board läuft bereits Loop '{other_loop_name}' — "
-            "nur 1 aktiver Loop pro Board"
+            f"Loop '{other_loop_name}' is already running on this board — "
+            "only 1 active loop per board"
         )
 
 
@@ -66,7 +66,7 @@ async def active_loop_on_board(
 
 
 async def supersede_pending_gates(session: AsyncSession, loop_id) -> None:
-    """Operator-Aktion (UI oder Scheduler-Trigger) ersetzt offene loop_gate-Approvals."""
+    """An operator action (UI or scheduler trigger) supersedes open loop_gate approvals."""
     pending = (await session.exec(
         select(Approval).where(
             Approval.action_type == "loop_gate",
@@ -80,7 +80,7 @@ async def supersede_pending_gates(session: AsyncSession, loop_id) -> None:
             session.add(a)
 
 
-# Etappe 2 "clean up" (ADR-102 §3): loops are frozen — page counter
+# Stage 2 "clean up" (ADR-102 §3): loops are frozen — page counter
 # 28.09.–19.11.: 4 views, 0 in the last 14 days; last loop round 07.07.
 # The switch lives HERE, in the shared service, so every caller obeys it:
 # the HTTP router (create/start/edit/delete → 410), the scheduler's
@@ -105,19 +105,19 @@ class LoopsFrozenError(ValueError):
 
 
 async def start_loop(session: AsyncSession, loop: Loop) -> Loop:
-    """Startet einen Loop (draft/paused/waiting_gate → running).
+    """Start a loop (draft/paused/waiting_gate → running).
 
-    Geteilter Pfad für den Router-Endpoint (Operator-UI) UND den
-    Scheduler-Trigger `start_loop`-Action (ADR-051 L2) — beide sollen exakt
-    dasselbe Verhalten haben statt eine zweite Implementierung zu pflegen.
-    Raises ValueError bei ungültigem Status, LoopAlreadyActiveError bei
-    Board-Konflikt — der Aufrufer übersetzt das in HTTPException bzw.
-    einen Job-Fehler.
+    Shared path for the router endpoint (operator UI) AND the
+    scheduler trigger `start_loop` action (ADR-051 L2) — both should have
+    exactly the same behavior instead of maintaining a second implementation.
+    Raises ValueError for an invalid status, LoopAlreadyActiveError on a
+    board conflict — the caller translates that into HTTPException or
+    a job error.
     """
     if FROZEN:
         raise LoopsFrozenError()
     if loop.status not in ("draft", "paused", "waiting_gate"):
-        raise ValueError(f"Loop kann aus Status '{loop.status}' nicht gestartet werden")
+        raise ValueError(f"Loop cannot be started from status '{loop.status}'")
 
     other = await active_loop_on_board(session, loop.board_id, exclude=loop.id)
     if other:
@@ -134,7 +134,7 @@ async def start_loop(session: AsyncSession, loop: Loop) -> Loop:
     await session.refresh(loop)
     await emit_event(
         session, "loop.started",
-        f"Loop '{loop.name}' gestartet ({loop.rounds_completed}/{loop.max_rounds} Runden)",
+        f"Loop '{loop.name}' started ({loop.rounds_completed}/{loop.max_rounds} rounds)",
         board_id=loop.board_id, detail={"loop_id": str(loop.id)},
     )
     return loop
@@ -148,7 +148,7 @@ def _short(text: str | None, limit: int = 500) -> str:
 
 
 class LoopRunnerService:
-    """Singleton nach Watchdog-Muster: Intervall-Tick mit Per-Cycle-Redis-Lock."""
+    """Singleton following the watchdog pattern: interval tick with per-cycle Redis lock."""
 
     def __init__(self, interval: int = 30) -> None:
         self.interval = interval
@@ -160,7 +160,7 @@ class LoopRunnerService:
             return
         self._running = True
         self._task = asyncio.create_task(self._run_loop())
-        logger.info("Loop-Runner gestartet (Intervall %ss)", self.interval)
+        logger.info("Loop runner started (interval %ss)", self.interval)
 
     async def stop(self) -> None:
         self._running = False
@@ -171,10 +171,10 @@ class LoopRunnerService:
             except asyncio.CancelledError:
                 pass
             self._task = None
-        logger.info("Loop-Runner gestoppt")
+        logger.info("Loop runner stopped")
 
     async def _run_loop(self) -> None:
-        await asyncio.sleep(15)  # Boot-Grace, DB/Redis hochfahren lassen
+        await asyncio.sleep(15)  # boot grace, let DB/Redis come up
         while self._running:
             try:
                 redis = await get_redis()
@@ -185,11 +185,11 @@ class LoopRunnerService:
                     async with AsyncSession(engine, expire_on_commit=False) as session:
                         await self.tick(session)
                     await redis.delete(LOCK_KEY)
-            except Exception:  # noqa: BLE001 — ein Fehler darf den Runner nie killen
-                logger.exception("Loop-Runner-Tick fehlgeschlagen")
+            except Exception:  # noqa: BLE001 — an error must never kill the runner
+                logger.exception("Loop runner tick failed")
             await asyncio.sleep(self.interval)
 
-    # ── Kern-Tick (separat aufrufbar für Tests) ─────────────────────────
+    # ── Core tick (callable separately for tests) ───────────────────────
 
     async def tick(self, session: AsyncSession) -> None:
         result = await session.exec(select(Loop).where(Loop.status == "running"))
@@ -197,9 +197,9 @@ class LoopRunnerService:
             try:
                 await self._advance(session, loop)
             except Exception:  # noqa: BLE001
-                logger.exception("Loop %s: advance fehlgeschlagen", loop.id)
-                # Session sauber halten — sonst failen alle Folgeloops
-                # dieses Ticks an der abgebrochenen Transaktion (Review M2).
+                logger.exception("Loop %s: advance failed", loop.id)
+                # Keep the session clean — otherwise all following loops
+                # of this tick fail on the aborted transaction (review M2).
                 try:
                     await session.rollback()
                 except Exception:  # noqa: BLE001
@@ -207,7 +207,7 @@ class LoopRunnerService:
 
     async def _advance(self, session: AsyncSession, loop: Loop) -> None:
         if loop.current_task_id is None:
-            # Frisch gestartet oder nach Gate/Resume: nächste Runde fällig.
+            # Freshly started or after gate/resume: next round is due.
             # MC update drain (ADR-094 decision 7): no new round while an
             # update runs — the loop stays "running" and its next round
             # starts on the first tick after the drain is gone.
@@ -220,16 +220,16 @@ class LoopRunnerService:
 
         task = await session.get(Task, loop.current_task_id)
         if task is None:
-            # Runden-Task wurde gelöscht → als Fehlrunde werten.
+            # Round task was deleted → count as a failed round.
             await self._complete_round(session, loop, outcome="failed",
-                                       note="Runden-Task wurde gelöscht")
+                                       note="Round task was deleted")
             return
         if task.status not in TERMINAL_TASK_STATUSES:
-            return  # Runde läuft — volle Gates der Task-Pipeline gelten.
+            return  # Round is running — the full gates of the task pipeline apply.
 
         await self._complete_round(session, loop, outcome=task.status, task=task)
 
-    # ── Runde starten ───────────────────────────────────────────────────
+    # ── Start round ─────────────────────────────────────────────────────
 
     async def _start_round(self, session: AsyncSession, loop: Loop) -> None:
         from app.services.task_create import create_task_internal
@@ -246,7 +246,7 @@ class LoopRunnerService:
             project_id=loop.project_id,
             is_auto_created=True,
             auto_reason=f"loop:{loop.id}:round:{round_no}",
-            # KEIN assigned_agent_id → Board-Lead-first-Dispatch greift.
+            # NO assigned_agent_id → board-lead-first dispatch applies.
         )
 
         session.add(LoopRound(
@@ -261,7 +261,7 @@ class LoopRunnerService:
 
         await emit_event(
             session, "loop.round_started",
-            f"Loop '{loop.name}': Runde {round_no}/{loop.max_rounds} gestartet",
+            f"Loop '{loop.name}': round {round_no}/{loop.max_rounds} started",
             board_id=loop.board_id, task_id=task.id,
             detail={"loop_id": str(loop.id), "round_no": round_no},
         )
@@ -276,7 +276,7 @@ class LoopRunnerService:
             loop.goal.strip(),
         ]
 
-        # Backlog-Quelle
+        # Backlog source
         if loop.backlog_source == "markdown" and loop.backlog_md:
             parts += ["", "## Backlog",
                       loop.backlog_md.strip(),
@@ -310,7 +310,7 @@ class LoopRunnerService:
         if loop.round_brief:
             parts += ["", "## Runden-Anweisungen", loop.round_brief.strip()]
 
-        # Kontinuität: Reports der letzten N Runden
+        # Continuity: reports of the last N rounds
         reports = (await session.exec(
             select(LoopRound)
             .where(LoopRound.loop_id == loop.id, LoopRound.report != None)  # noqa: E711
@@ -334,7 +334,7 @@ class LoopRunnerService:
         ]
         return "\n".join(parts)
 
-    # ── Runde auswerten ──────────────────────────────────────────────────
+    # ── Evaluate round ───────────────────────────────────────────────────
 
     async def _complete_round(
         self, session: AsyncSession, loop: Loop, *,
@@ -373,7 +373,7 @@ class LoopRunnerService:
 
         await emit_event(
             session, "loop.round_completed",
-            f"Loop '{loop.name}': Runde {loop.current_round_no} → {outcome}",
+            f"Loop '{loop.name}': round {loop.current_round_no} → {outcome}",
             board_id=loop.board_id, task_id=task.id if task else None,
             severity="info" if outcome == "done" else "warning",
             detail={"loop_id": str(loop.id), "round_no": loop.current_round_no,
@@ -386,19 +386,19 @@ class LoopRunnerService:
                 reflection=reflection, note=note,
             )
 
-        # 1) Circuit-Breaker: N Fehlrunden in Folge → Pause + Eskalation.
+        # 1) Circuit breaker: N failed rounds in a row → pause + escalation.
         if loop.consecutive_failed_rounds >= max(loop.pause_on_failed_rounds, 1):
             await self._pause_with_gate(
                 session, loop,
                 reason="circuit_breaker",
                 description=(
-                    f"Loop '{loop.name}' pausiert: "
-                    f"{loop.consecutive_failed_rounds} Fehlrunden in Folge"
+                    f"Loop '{loop.name}' paused: "
+                    f"{loop.consecutive_failed_rounds} failed rounds in a row"
                 ),
             )
             return
 
-        # 2) Stop-Bedingungen (an Rundengrenzen geprüft).
+        # 2) Stop conditions (checked at round boundaries).
         stop_reason = None
         if goal_reached and loop.stop_on_backlog_empty:
             stop_reason = "backlog_empty"
@@ -410,24 +410,24 @@ class LoopRunnerService:
         ):
             stop_reason = "max_duration"
         elif loop.budget_usd is not None or loop.budget_tokens is not None:
-            # L3: Budget an der Rundengrenze — Summe der task-attribuierten
-            # Usage-Events aller Runden-Tasks. Ohne Attribution ist die
-            # Summe 0 (Budget greift dann schlicht nie, kein False-Stop).
+            # L3: budget at the round boundary — sum of the task-attributed
+            # usage events of all round tasks. Without attribution the
+            # sum is 0 (the budget then simply never triggers, no false stop).
             used_tokens, used_usd = await self._loop_usage(session, loop)
             if loop.budget_usd is not None and used_usd >= loop.budget_usd:
-                logger.info("Loop '%s': Budget erreicht (%.2f/%.2f USD)",
+                logger.info("Loop '%s': budget reached (%.2f/%.2f USD)",
                             loop.name, used_usd, loop.budget_usd)
                 stop_reason = "budget_exceeded"
             elif loop.budget_tokens is not None and used_tokens >= loop.budget_tokens:
-                logger.info("Loop '%s': Budget erreicht (%d/%d Tokens)",
+                logger.info("Loop '%s': budget reached (%d/%d tokens)",
                             loop.name, used_tokens, loop.budget_tokens)
                 stop_reason = "budget_exceeded"
         if stop_reason:
             await self._finish(session, loop, reason=stop_reason)
             return
 
-        # 3) Human-Gate nach Zeitplan (Default 0 = nie; Marks Entscheid:
-        #    Gates nur bei Problemen/Merges — Merges gated die Task-Pipeline).
+        # 3) Human gate on schedule (default 0 = never; operator's decision:
+        #    gates only on problems/merges — the task pipeline gates merges).
         if (
             loop.human_every_n_rounds > 0
             and loop.rounds_completed % loop.human_every_n_rounds == 0
@@ -435,7 +435,7 @@ class LoopRunnerService:
             await self._wait_for_gate(session, loop)
             return
 
-        # 4) Weiter: nächste Runde sofort.
+        # 4) Continue: next round immediately.
         await self._start_round(session, loop)
 
     async def _build_round_report(
@@ -476,7 +476,7 @@ class LoopRunnerService:
     async def _open_tag_backlog(
         self, session: AsyncSession, loop: Loop,
     ) -> list[tuple]:
-        """Offene, nicht dispatchte Board-Tasks mit `loop.backlog_tag` (L2)."""
+        """Open, not-yet-dispatched board tasks with `loop.backlog_tag` (L2)."""
         if not loop.backlog_tag:
             return []
         rows = (await session.exec(
@@ -497,18 +497,18 @@ class LoopRunnerService:
         self, loop: Loop, *, round_no: int, outcome: str,
         reflection: str | None, note: str,
     ) -> None:
-        """Kompakter Report an den Operator nach jeder Runde (L2, Opt-out via
-        `loop.operator_reports`). Fehler dürfen den Runner nie stören.
+        """Compact report to the operator after every round (L2, opt-out via
+        `loop.operator_reports`). Errors must never disturb the runner.
 
-        Läuft über den OperatorReports-Adapter (Fan-out Telegram + Slack,
-        PR 2 des Slack-Umbaus) — kein Backend konfiguriert = gleicher
-        stiller Skip wie zuvor bei unkonfiguriertem Reports-Bot."""
+        Goes through the OperatorReports adapter (fan-out Telegram + Slack,
+        PR 2 of the Slack rework) — no backend configured = the same
+        silent skip as before with an unconfigured reports bot."""
         try:
             from app.services.operator_reports import report_backends, send_report
             if not report_backends():
                 return
             lines = [
-                f"🔁 <b>{loop.name}</b> — Runde {round_no}/{loop.max_rounds}: "
+                f"🔁 <b>{loop.name}</b> — round {round_no}/{loop.max_rounds}: "
                 f"<b>{outcome.upper()}</b>",
             ]
             excerpt = _short(reflection or note, 220)
@@ -517,13 +517,13 @@ class LoopRunnerService:
             if loop.max_rounds:
                 remaining = max(loop.max_rounds - loop.rounds_completed, 0)
                 lines.append(
-                    f"Verbleibend: {remaining} Runde{'n' if remaining != 1 else ''}"
+                    f"Remaining: {remaining} round{'s' if remaining != 1 else ''}"
                 )
             await send_report("\n".join(lines))
         except Exception as e:  # noqa: BLE001
-            logger.warning("Loop-Runden-Report fehlgeschlagen: %s", e)
+            logger.warning("Loop round report failed: %s", e)
 
-    # ── Gates / Pause / Finish ───────────────────────────────────────────
+    # ── Gates / pause / finish ──────────────────────────────────────────
 
     async def _create_gate_approval(
         self, session: AsyncSession, loop: Loop, *, reason: str, description: str,
@@ -553,11 +553,11 @@ class LoopRunnerService:
             from app.services import operator_approvals
             await operator_approvals.send_approval(
                 approval.id, f"Loop '{loop.name}'", description,
-                f"Runde {loop.rounds_completed}/{loop.max_rounds} — "
-                f"Approve = weiterlaufen, Reject = pausiert lassen.",
+                f"Round {loop.rounds_completed}/{loop.max_rounds} — "
+                f"Approve = keep running, Reject = stay paused.",
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning("Loop-Gate-Telegram fehlgeschlagen: %s", e)
+            logger.warning("Loop gate Telegram failed: %s", e)
         return approval
 
     async def _pause_with_gate(
@@ -585,23 +585,23 @@ class LoopRunnerService:
             session, loop,
             reason="scheduled_gate",
             description=(
-                f"Loop '{loop.name}': Gate nach Runde {loop.rounds_completed} — "
-                "weiterlaufen?"
+                f"Loop '{loop.name}': gate after round {loop.rounds_completed} — "
+                "keep running?"
             ),
         )
         await emit_event(
             session, "loop.gate_requested",
-            f"Loop '{loop.name}' wartet auf dein Go (Runde {loop.rounds_completed})",
+            f"Loop '{loop.name}' is waiting for your go (round {loop.rounds_completed})",
             board_id=loop.board_id, severity="info",
             detail={"loop_id": str(loop.id)},
         )
 
     async def _loop_usage(self, session, loop) -> tuple[int, float]:
-        """Summe (input+output tokens, cost_usd) der Events aller Runden-Tasks.
+        """Sum (input+output tokens, cost_usd) of the events of all round tasks.
 
-        Cache-Tokens zählen bewusst NICHT in budget_tokens (sie würden das
-        Budget um Größenordnungen verzerren); cost_usd enthält sie über die
-        Preisberechnung ohnehin korrekt gewichtet.
+        Cache tokens deliberately do NOT count toward budget_tokens (they would
+        skew the budget by orders of magnitude); cost_usd includes them
+        correctly weighted via the price calculation anyway.
         """
         from sqlalchemy import func as sa_func
 
@@ -635,20 +635,20 @@ class LoopRunnerService:
         await session.commit()
         await emit_event(
             session, "loop.finished",
-            f"Loop '{loop.name}' abgeschlossen ({reason}) — "
-            f"{loop.rounds_completed} Runden",
+            f"Loop '{loop.name}' finished ({reason}) — "
+            f"{loop.rounds_completed} rounds",
             board_id=loop.board_id,
             detail={"loop_id": str(loop.id), "reason": reason},
         )
 
 
 async def handle_round_task_deleted(session: AsyncSession, task_id) -> None:
-    """Von den Task-Delete-Endpoints gerufen, BEVOR der Task gelöscht wird.
+    """Called by the task delete endpoints BEFORE the task is deleted.
 
-    Ein gelöschter Runden-Task ist eine Fehlrunde (ADR-051 §Leitplanken) —
-    volle Wertung inkl. Circuit-Breaker/Stop/Gate-Entscheidung. Ohne diesen
-    Hook würde das blosse FK-Nullen den Fail-Pfad des Runners umgehen
-    (Review-Fund M1). Fehler dürfen den Delete nie blockieren.
+    A deleted round task is a failed round (ADR-051 §guardrails) —
+    fully scored incl. circuit breaker/stop/gate decision. Without this
+    hook, merely nulling the FK would bypass the runner's fail path
+    (review finding M1). Errors must never block the delete.
     """
     runner = LoopRunnerService()
     loops = (await session.exec(
@@ -659,14 +659,14 @@ async def handle_round_task_deleted(session: AsyncSession, task_id) -> None:
             if loop.status == "running":
                 await runner._complete_round(
                     session, loop, outcome="failed",
-                    note="Runden-Task wurde gelöscht",
+                    note="Round task was deleted",
                 )
             else:
                 loop.current_task_id = None
                 loop.updated_at = utcnow()
                 session.add(loop)
         except Exception:  # noqa: BLE001
-            logger.exception("Loop %s: Delete-Wertung fehlgeschlagen — FK wird nur gelöst", loop.id)
+            logger.exception("Loop %s: delete scoring failed — FK is only released", loop.id)
             await session.rollback()
             fresh = await session.get(Loop, loop.id)
             if fresh and fresh.current_task_id == task_id:
@@ -684,11 +684,11 @@ async def handle_round_task_deleted(session: AsyncSession, task_id) -> None:
 async def apply_loop_gate_decision(
     session: AsyncSession, approval: Approval, decision: str,
 ) -> None:
-    """Wendet eine loop_gate-Entscheidung an — geteilter Pfad für
-    resolve_approval (UI) UND Telegram-Quick-Resolve.
+    """Apply a loop_gate decision — shared path for
+    resolve_approval (UI) AND Telegram quick-resolve.
 
-    approved → Loop läuft weiter (Fehlerserie zurückgesetzt, Runner startet
-    die nächste Runde im nächsten Tick); rejected → bleibt pausiert.
+    approved → loop keeps running (failure streak reset, runner starts
+    the next round on the next tick); rejected → stays paused.
     """
     import uuid as _uuid
 
@@ -698,10 +698,10 @@ async def apply_loop_gate_decision(
     try:
         loop = await session.get(Loop, _uuid.UUID(str(_loop_id)))
     except (ValueError, TypeError):
-        logger.warning("loop_gate mit kaputter loop_id im Payload: %r", _loop_id)
+        logger.warning("loop_gate with broken loop_id in payload: %r", _loop_id)
         return
     if loop is None or loop.status not in ("paused", "waiting_gate"):
-        return  # Loop weg oder inzwischen anders weitergeschaltet — no-op.
+        return  # Loop gone or meanwhile moved on differently — no-op.
 
     resumed = decision == "approved" and not FROZEN
     if resumed:
@@ -715,10 +715,10 @@ async def apply_loop_gate_decision(
     await session.commit()
     await emit_event(
         session, "loop.gate_resolved",
-        f"Loop '{loop.name}': Gate {decision} — "
-        + ("läuft weiter" if resumed else (
-            "bleibt pausiert (Loops eingefroren)" if decision == "approved"
-            else "bleibt pausiert"
+        f"Loop '{loop.name}': gate {decision} — "
+        + ("keeps running" if resumed else (
+            "stays paused (loops frozen)" if decision == "approved"
+            else "stays paused"
         )),
         board_id=loop.board_id,
         detail={"loop_id": str(loop.id), "decision": decision},

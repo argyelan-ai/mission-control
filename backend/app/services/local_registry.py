@@ -121,17 +121,17 @@ class RecipeSpec(BaseModel):
     # spelled on the way into an environment variable is a decision, and it
     # belongs to whoever wrote the recipe, not to a JSON parser.
     env: dict[str, str] | None = None
-    # Rezept-Umschalter (02.09.2026): Anzahl Boxen + Standard-Port. Beide
-    # optional — fehlend heisst Solo ohne Port-Angabe, wie jede alte Zeile.
+    # Recipe switcher (02.09.2026): number of boxes + default port. Both
+    # optional - missing means solo without a port, like every old row.
     topology: dict | None = None
     port: int | None = PydanticField(default=None, ge=1, le=65535)
-    # P2: belegt das Rezept die Box exklusiv? Fehlend = das Rezept sagt
-    # nichts, dann gilt die Heuristik (min_vram_gb gesetzt).
+    # P2: does the recipe occupy the box exclusively? Missing = the recipe says
+    # nothing, then the heuristic applies (min_vram_gb set).
     exclusive: bool | None = None
-    # P3: die .env des Rezepts. env_file = Pfad auf dem Head (``~`` erlaubt,
-    # es gehört der Shell der Box), env_map = {"ENV_KEY": "{platzhalter}"}.
-    # Kein Gerätename im Katalog — welche Box gemeint ist, entscheidet der
-    # Start (services/recipe_env.PLACEHOLDERS).
+    # P3: the recipe's .env. env_file = path on the head (``~`` allowed,
+    # it belongs to the box's shell), env_map = {"ENV_KEY": "{placeholder}"}.
+    # No device name in the catalog - which box is meant is decided by the
+    # start (services/recipe_env.PLACEHOLDERS).
     env_file: str | None = None
     env_map: dict[str, str] | None = None
     # Page-cache care at start (services/host_memory_prep). False = the engine
@@ -169,15 +169,15 @@ class RecipeSpec(BaseModel):
         return dict(self.topology) if self.topology else None
 
     def normalised(self) -> "RecipeSpec":
-        """Alte ``engine: sparkrun``-Einträge in das eine Rezept-Modell heben.
+        """Lift old ``engine: sparkrun`` entries into the single recipe model.
 
-        Ein sparkrun-Rezept ist ein gewöhnlicher Startbefehl: der Wrapper
-        erzeugt einen Docker-Container mit dem Label ``mc.runtime.slug``, also
-        genau das, was der ``vllm_docker``-Lebenszyklus startet, verifiziert
-        und verdrängt. Fehlt ein eigenes ``launch_template``, entsteht es aus
-        ``recipe_ref``. Ohne beides bleibt der Eintrag lesbar (Engine
-        ``ssh_process``, kein Befehl) und meldet in der Oberfläche ehrlich
-        „Startbefehl fehlt", statt abgelehnt zu werden.
+        A sparkrun recipe is an ordinary launch command: the wrapper
+        creates a Docker container with the label ``mc.runtime.slug``, i.e.
+        exactly what the ``vllm_docker`` lifecycle starts, verifies
+        and displaces. If there is no own ``launch_template``, it is derived from
+        ``recipe_ref``. With neither, the entry stays readable (engine
+        ``ssh_process``, no command) and honestly reports in the UI
+        "launch command missing", instead of being rejected.
         """
         if self.engine != LEGACY_ENGINE_SPARKRUN:
             return self
@@ -277,41 +277,41 @@ def _parse_entries(entries, origin: str, reasons: list[str]) -> list[RecipeSpec]
     return specs
 
 
-#: Die Flags, die der alte Sonderweg an jeden ``uvx sparkrun run`` hängte:
-#: Einzelbox-Modus, Container behalten (sonst löscht ``--rm`` ihn nach dem
-#: Stop und ``docker start`` findet nichts mehr), idempotent, nicht folgen.
+#: The flags the old special path appended to every ``uvx sparkrun run``:
+#: single-box mode, keep the container (otherwise ``--rm`` deletes it after
+#: stop and ``docker start`` finds nothing), idempotent, do not follow.
 SPARKRUN_RUN_FLAGS = "--solo --no-rm --ensure --no-follow"
 
 
 def build_sparkrun_launch_template(recipe_ref: str) -> str:
-    """``uvx sparkrun run <ref> …`` als gewöhnliches launch_template, mit dem
-    Pflicht-Label ``mc.runtime.slug={slug}`` — der Platzhalter wird beim
-    Anlegen der Instanz gerendert (services/launch_template)."""
+    """``uvx sparkrun run <ref> ...`` as an ordinary launch_template, with the
+    mandatory label ``mc.runtime.slug={slug}`` - the placeholder is rendered when
+    the instance is created (services/launch_template)."""
     return f"uvx sparkrun run {recipe_ref.strip()} {SPARKRUN_RUN_FLAGS} --label mc.runtime.slug={{slug}}"
 
 
 def normalise_legacy_engine(
     engine: str, recipe_ref: str | None, launch_template: str | None
 ) -> tuple[str, str | None]:
-    """(engine, launch_template) für einen alten sparkrun-Eintrag — s. RecipeSpec.normalised."""
+    """(engine, launch_template) for an old sparkrun entry - see RecipeSpec.normalised."""
     if engine != LEGACY_ENGINE_SPARKRUN:
         return engine, launch_template
     template = (launch_template or "").strip() or None
     if template is None and (recipe_ref or "").strip():
         template = build_sparkrun_launch_template(recipe_ref)
-    # Mit Befehl: ein Docker-Start wie jeder andere. Ohne: lesbar, aber ohne
-    # Startweg — ssh_process hat keinen Engine-Standard, also erfindet
-    # niemand einen falschen ``docker run`` dafür.
+    # With a command: a Docker start like any other. Without: readable, but no
+    # start path - ssh_process has no engine default, so nobody
+    # invents a wrong ``docker run`` for it.
     return ("vllm_docker" if template else "ssh_process"), template
 
 
 async def repair_legacy_sparkrun_rows(session: AsyncSession) -> int:
-    """Startup-Reparatur: bestehende Katalogzeilen mit ``engine=sparkrun``
-    umwandeln, nicht löschen (Vertrag, Regel 6). Idempotent; Runtime-Zeilen
-    werden nicht angefasst — eine Runtime mit ``uvx sparkrun run`` im
-    Startbefehl war schon immer ein gewöhnlicher ``vllm_docker``-Start.
+    """Startup repair: convert existing catalog rows with ``engine=sparkrun``,
+    do not delete them (contract, rule 6). Idempotent; runtime rows
+    are not touched - a runtime with ``uvx sparkrun run`` in the
+    start command was always an ordinary ``vllm_docker`` start.
 
-    Returns: Anzahl umgewandelter Zeilen.
+    Returns: number of converted rows.
     """
     rows = (
         await session.exec(select(LocalRecipe).where(LocalRecipe.engine == LEGACY_ENGINE_SPARKRUN))
@@ -326,7 +326,7 @@ async def repair_legacy_sparkrun_rows(session: AsyncSession) -> int:
         session.add(row)
     if rows:
         await session.commit()
-        logger.info("local registry: %d sparkrun-Zeile(n) umgewandelt", len(rows))
+        logger.info("local registry: %d sparkrun row(s) converted", len(rows))
     return len(rows)
 
 
@@ -984,7 +984,7 @@ class LocalRegistryChecker:
     app lifespan, one Redis-locked tick per interval.
 
     Six hours by default: a curated registry gains an entry a handful of times
-    per year, and the operator can always press "Jetzt prüfen" in the UI.
+    per year, and the operator can always press "Check now" in the UI.
     """
 
     def __init__(self, interval: int | None = None) -> None:

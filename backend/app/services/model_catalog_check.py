@@ -17,7 +17,7 @@ from the CLI cockpit — a second idiom would be a second thing to learn.
 ``model_catalog_check_interval = 0`` disables the loop entirely.
 
 
-Three rules that keep this quiet (Marks Ärgernis: Notification-Sturm)
+Three rules that keep this quiet (the operator's pain point: notification storm)
 ---------------------------------------------------------------------
 1. **Only ``status == ok`` providers can notify.** A provider that is down or
    whose credential is missing degrades to ``manifest_fallback`` — and the

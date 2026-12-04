@@ -128,9 +128,9 @@ async def _notify_local_down(session: AsyncSession, rt: Runtime, agent, task) ->
             await emit_event(
                 session,
                 "task.dispatch_held_runtime_down",
-                f"'{getattr(task, 'title', 'Task')}' wartet — Runtime "
-                f"'{rt.display_name}' antwortet nicht. Zustellung, sobald das "
-                "Modell läuft.",
+                f"'{getattr(task, 'title', 'Task')}' is waiting - runtime "
+                f"'{rt.display_name}' does not respond. Delivery as soon as the "
+                "model is running.",
                 severity="warning",
                 agent_id=getattr(agent, "id", None),
                 task_id=task_id,
@@ -171,8 +171,8 @@ async def _notify_asleep(session: AsyncSession, rt: Runtime, agent) -> None:
             await emit_event(
                 session,
                 "runtime.power_managed_asleep",
-                f"Runtime '{rt.display_name}' schläft — ein Task für Agent "
-                f"{getattr(agent, 'name', '?')} wartet. Box wecken (Wake-on-LAN).",
+                f"Runtime '{rt.display_name}' is asleep - a task for agent "
+                f"{getattr(agent, 'name', '?')} is waiting. Wake the box (Wake-on-LAN).",
                 severity="info",
                 agent_id=getattr(agent, "id", None),
             )
@@ -217,8 +217,8 @@ async def runtime_ready_for_agent(
                 await _notify_local_down(session, rt, agent, task)
             return (
                 False,
-                f"Runtime '{rt.display_name}' antwortet nicht ({rt.endpoint}) — "
-                "Modell starten; der Task wird zugestellt, sobald es läuft",
+                f"Runtime '{rt.display_name}' does not respond ({rt.endpoint}) - "
+                "start the model; the task is delivered as soon as it is running",
             )
         if await is_runtime_ready(rt):
             return True, None
@@ -226,8 +226,8 @@ async def runtime_ready_for_agent(
             await _notify_asleep(session, rt, agent)
         return (
             False,
-            f"Runtime '{rt.display_name}' schläft (power-managed) — Box wecken, "
-            "bevor Tasks injiziert werden",
+            f"Runtime '{rt.display_name}' is asleep (power-managed) - wake the box "
+            "before tasks are injected",
         )
     except Exception as e:  # fail OPEN — a gate bug must never stall the fleet
         logger.warning("runtime_ready_for_agent error (fail-open): %s", e)

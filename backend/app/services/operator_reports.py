@@ -83,7 +83,7 @@ class TelegramReportsBackend:
             # A Telegram API rejection ("can't parse entities", …) is the
             # agent's content, not the wire — non-retryable, description
             # passes through verbatim so the agent can fix its HTML.
-            detail = result.get("description", "Telegram API Fehler")
+            detail = result.get("description", "Telegram API error")
             return ReportResult(self.name, False, str(detail), retryable=False)
         return ReportResult(
             self.name, True,
@@ -100,7 +100,7 @@ class TelegramReportsBackend:
         if result is None:
             return ReportResult(self.name, False, "Telegram-Send fehlgeschlagen", retryable=True)
         if not result.get("ok"):
-            detail = result.get("description", "Telegram API Fehler")
+            detail = result.get("description", "Telegram API error")
             return ReportResult(self.name, False, str(detail), retryable=False)
         return ReportResult(
             self.name, True,
@@ -141,7 +141,7 @@ class SlackReportsBackend:
             return ReportResult(
                 self.name,
                 False,
-                f"Reports-Kanal {settings.slack_reports_channel!r} nicht auflösbar",
+                f"Reports channel {settings.slack_reports_channel!r} not resolvable",
             )
         transport = SlackTransport()
         # Telegram reports are HTML (<b>/<i>/<code>); Slack renders mrkdwn.
@@ -156,7 +156,7 @@ class SlackReportsBackend:
                 # above and stay retryable via send_report's containment.
                 return ReportResult(
                     self.name, False,
-                    result.error or "Slack-Send fehlgeschlagen",
+                    result.error or "Slack send failed",
                     retryable=False,
                 )
         return ReportResult(self.name, True)
@@ -169,7 +169,7 @@ class SlackReportsBackend:
         if not channel:
             return ReportResult(
                 self.name, False,
-                f"Reports-Kanal {settings.slack_reports_channel!r} nicht auflösbar",
+                f"Reports channel {settings.slack_reports_channel!r} not resolvable",
             )
         # Slack has no photo/document split — one upload path for both; the
         # caption rides as initial_comment (mrkdwn, same converter as text).
@@ -182,7 +182,7 @@ class SlackReportsBackend:
             retryable = result.code in ("transport_error", "upload_hop", "no_token")
             return ReportResult(
                 self.name, False,
-                result.error or "Slack-Upload fehlgeschlagen",
+                result.error or "Slack upload failed",
                 retryable=retryable,
             )
         return ReportResult(self.name, True)
@@ -268,5 +268,5 @@ async def send_report(
     delivered = any(r.ok for r in results)
     for r in results:
         if not r.ok:
-            logger.warning("Report via %s fehlgeschlagen: %s", r.backend, r.detail)
+            logger.warning("Report via %s failed: %s", r.backend, r.detail)
     return delivered, results

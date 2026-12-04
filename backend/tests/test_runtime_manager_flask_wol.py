@@ -95,7 +95,7 @@ async def test_start_blocks_when_box_asleep():
     with patch.object(runtime_manager, "_control_server_reachable", new=AsyncMock(return_value=False)):
         result = await runtime_manager.start_runtime(WOL_RT)
     assert result["ok"] is False
-    assert "wecken" in result["message"].lower()
+    assert "wake" in result["message"].lower()
 
 
 @pytest.mark.asyncio
@@ -128,7 +128,7 @@ async def test_stop_without_port_fails_loudly():
          patch.object(runtime_manager, "_control_server_powershell", new=AsyncMock(side_effect=AssertionError("must not run a no-op stop"))):
         result = await runtime_manager.stop_runtime(rt)
     assert result["ok"] is False
-    assert "Port" in result["message"]
+    assert "port" in result["message"]
 
 
 @pytest.mark.asyncio

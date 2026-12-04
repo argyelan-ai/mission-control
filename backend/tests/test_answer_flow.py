@@ -136,7 +136,7 @@ class TestAnswerFlow:
             )).all()
             system = [m for m in msgs if m.message_type == "system"]
             assert len(system) == 1
-            assert "Antwort erhalten" in system[0].body
+            assert "Reply received" in system[0].body
             assert agent.name in system[0].body
 
         # Delivery: the answer rides the existing poll path to the assigned agent.

@@ -5,7 +5,7 @@ Same shape as the chat-adapter registry (ADR-072,
 ``Protocol`` + a dict registry + lookup/catalog helpers. Deliberately the same
 mechanics, not a third one.
 
-── Warum überhaupt ────────────────────────────────────────────────────────
+── Why it exists at all ────────────────────────────────────────────────────────
 The contract already existed de facto, it was just written down twice.
 ``VaultEmbeddings`` takes "any dgx_client that has ``async embed(text)``"
 (vault_embeddings.py), and TWO clients satisfied it: the
@@ -105,8 +105,8 @@ class BaseEmbeddingProvider:
         url = self.url()
         if not url:
             raise EmbeddingNotConfiguredError(
-                f"Embedding-Provider '{self.key}' hat keinen Endpunkt konfiguriert "
-                "— Settings → KI-Provider."
+                f"Embedding provider '{self.key}' has no endpoint configured "
+                "- Settings → AI providers."
             )
         client = await self._get_client()
         resp = await client.post(
@@ -124,7 +124,7 @@ class BaseEmbeddingProvider:
         vec = data["data"][0]["embedding"]
         if len(vec) != EMBED_DIM:
             logger.warning(
-                "Embedding hat unerwartete Dim %d (erwartet %d) — Modell/Provider geaendert?",
+                "Embedding has unexpected dim %d (expected %d) - model/provider changed?",
                 len(vec), EMBED_DIM,
             )
         return vec
@@ -154,7 +154,7 @@ class SparkEmbeddingProvider(BaseEmbeddingProvider):
     an endpoint behind an auth proxy can store ``embeddings_api_key``."""
 
     key = "spark"
-    label = "Eigener Server (OpenAI-kompatibel)"
+    label = "Own server (OpenAI-compatible)"
 
     def url(self) -> str:
         return ai_provider_config.embeddings_url()
@@ -182,7 +182,7 @@ class CloudEmbeddingProvider(BaseEmbeddingProvider):
     spaces. The test button reports the real dimension."""
 
     key = "cloud"
-    label = "Cloud (OpenAI-kompatibel)"
+    label = "Cloud (OpenAI-compatible)"
 
     def url(self) -> str:
         return ai_provider_config.embeddings_url()

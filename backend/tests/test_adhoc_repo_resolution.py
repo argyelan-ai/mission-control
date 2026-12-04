@@ -161,7 +161,7 @@ async def test_resolve_adhoc_repo_rejects_archived_registry_repo():
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         loaded_task = await s.get(Task, task.id)
-        with pytest.raises(ValueError, match="kein aktives"):
+        with pytest.raises(ValueError, match="no active registry repo"):
             await resolve_adhoc_repo_target(s, loaded_task)
 
 
@@ -190,7 +190,7 @@ async def test_resolve_adhoc_repo_raises_loud_instead_of_silent_fallback():
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         loaded_task = await s.get(Task, task.id)
-        with pytest.raises(ValueError, match="kein aktives"):
+        with pytest.raises(ValueError, match="no active registry repo"):
             await resolve_adhoc_repo_target(s, loaded_task)
 
 

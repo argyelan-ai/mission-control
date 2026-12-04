@@ -14,7 +14,7 @@ back-compat chain (first hit wins):
   3. settings.dgx_ssh_host set  → ad-hoc ResolvedHost from settings (today's
                                   single-box behaviour, byte-identical).
   4. otherwise                  → None. Lifecycle ops surface a clear
-                                  "Runtime hat keinen Host" error; HTTP-only
+                                  "Runtime has no host" error; HTTP-only
                                   probes (cloud/openai_compatible) never need
                                   a host and keep working.
 
@@ -68,28 +68,28 @@ class ResolvedHost:
     agent_last_seen_at: datetime | None = None
     agent_version: str | None = None
 
-    # Rezept-Umschalter P2: Geräterolle (Vorbelegung im Duo-Dialog) und die
-    # Verbund-Adresse, die P3 als HEAD_IP/WORKER_IP schreibt. Beide nur
-    # durchgereicht — entschieden wird damit hier nichts.
+    # Recipe switcher P2: device role (preset in the duo dialog) and the
+    # cluster address that P3 writes as HEAD_IP/WORKER_IP. Both are only
+    # passed through - nothing is decided with them here.
     role: str | None = None
     fabric_ip: str | None = None
 
 
 def ssh_capable(host) -> bool:
-    """Kann MC diese Box per SSH erreichen? Gilt für Host-Zeilen UND ResolvedHost.
+    """Can MC reach this box via SSH? Applies to host rows AND ResolvedHost.
 
-    Rezept-Umschalter P2 (Vertrag 02.09.2026): Der Pairing-Weg legt Boxen als
-    ``kind=agent`` an — die Box redet nur nach aussen. Trägt so eine Box
-    ZUSÄTZLICH ein ``ssh_host`` (vom Betreiber oder beim Pairing gemeldet),
-    kann MC sie genauso starten/stoppen wie eine ``kind=ssh``-Box:
-    ``runtime_manager._ssh_run`` fragt nie nach ``kind``, nur nach der
-    Adresse (Schlüssel: ssh_credential_id → ssh_key_path → settings, wie
-    bei jedem anderen Host). Diese EINE Funktion ist die Regel dafür —
-    jede ``kind == "ssh"``-Prüfung im Lebenszyklus geht über sie, damit
-    Umschalter, Wächter und Installer nie verschiedener Meinung sind.
+    Recipe switcher P2 (contract 02.09.2026): the pairing path creates boxes as
+    ``kind=agent`` - the box only talks outward. If such a box
+    ADDITIONALLY carries an ``ssh_host`` (reported by the operator or at pairing),
+    MC can start/stop it just like a ``kind=ssh`` box:
+    ``runtime_manager._ssh_run`` never asks for ``kind``, only for the
+    address (key: ssh_credential_id -> ssh_key_path -> settings, as
+    with any other host). This ONE function is the rule for that -
+    every ``kind == "ssh"`` check in the lifecycle goes through it, so that
+    switcher, watcher and installer never disagree.
 
-    ``flask_wol`` und ``local`` bleiben bewusst draussen: die eine Box wird
-    über ihren Control-Server gesteuert, die andere ist MC selbst.
+    ``flask_wol`` and ``local`` deliberately stay outside: the one box is
+    controlled via its control server, the other is MC itself.
     """
     if host is None:
         return False
@@ -187,7 +187,7 @@ async def resolve_host_for_runtime(
                 host_id = uuid.UUID(str(host_id))
             except ValueError:
                 logger.warning(
-                    "Runtime '%s': host_id %r ist keine gültige UUID — Legacy-Kette.",
+                    "Runtime '%s': host_id %r is not a valid UUID - legacy chain.",
                     _get(runtime, "slug") or _get(runtime, "id"), host_id,
                 )
                 host_id = None
@@ -197,7 +197,7 @@ async def resolve_host_for_runtime(
                 # Should not happen (FK ondelete=SET NULL) — SQLite test DBs
                 # without FK enforcement can get here. Warn, then legacy chain.
                 logger.warning(
-                    "Runtime '%s': host_id %s zeigt auf keinen Host — Legacy-Kette.",
+                    "Runtime '%s': host_id %s points to no host - legacy chain.",
                     _get(runtime, "slug") or _get(runtime, "id"), host_id,
                 )
             else:
@@ -205,8 +205,8 @@ async def resolve_host_for_runtime(
                     # Explicitly NO silent fallback to another box: a disabled
                     # host stays the target, the operator sees why ops fail.
                     logger.warning(
-                        "Runtime '%s' ist an disabled Host '%s' gebunden — "
-                        "Host wird trotzdem verwendet (kein Silent-Fallback).",
+                        "Runtime '%s' is bound to a disabled host '%s' - "
+                        "host is used anyway (no silent fallback).",
                         _get(runtime, "slug") or _get(runtime, "id"), host.slug,
                     )
                 return _from_host_row(host)

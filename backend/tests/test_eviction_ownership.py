@@ -143,7 +143,7 @@ async def test_container_with_missing_nonce_label_is_not_stopped_and_warns():
 
     assert result["ok"] is False
     assert result["stopped"] == []
-    assert result["blocked"][0]["reason"] == "Container trägt keinen Nonce-Label"
+    assert result["blocked"][0]["reason"] == "Container carries no nonce label"
 
 
 @pytest.mark.asyncio
@@ -222,7 +222,7 @@ async def test_free_box_message_carries_diagnostic_numbers():
         result = await runtime_manager.evict_spark_runtime_containers("qwen-general")
     assert result["ok"] is True
     assert "5" in result["message"]
-    assert "Container insgesamt auf der Box" in result["message"]
+    assert "containers in total on the box" in result["message"]
 
 
 # ── runtime_ownership unit-level coverage ────────────────────────────────────

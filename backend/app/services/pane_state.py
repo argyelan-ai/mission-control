@@ -21,7 +21,7 @@ adapter (parser stays pure, capture is the only I/O):
   (agent slug, process name); same Boss/host `None` scoping as
   ``capture_pane``. The process name comes from the harness adapter
   (``transcript_adapters``) — it is ``claude`` for Claude Code and ``omp``
-  for der omp-Agent.
+  for the omp agent.
 
 ``parse_pane_state`` here is the CLAUDE CODE probe. A foreign TUI has its own
 (``omp_chat.parse_pane_state``); the adapter registry picks which one runs.
@@ -46,29 +46,29 @@ from typing import Any
 logger = logging.getLogger("mc.pane_state")
 
 _PANE_TAIL_LINES = 40
-# Siehe parse_pane_state: Fenster, in dem die Eingabezeile ueber dem Fuss stehen darf.
+# See parse_pane_state: window in which the input line may sit above the footer.
 _PROMPT_WINDOW_LINES = 8
-# Die Eingabezeile BEGINNT mit dem Marker — optional hinter Rahmenzeichen, weil
-# manche CLI-Versionen den Prompt in eine Box zeichnen (``│ ❯   …   │``). Ein
-# "> " mitten in einer Ausgabe (Zitat, Diff, Log) ist dagegen keine
-# Eingabeaufforderung und darf den Ruhezustand nicht vortaeuschen.
+# The input line STARTS with the marker — optionally behind frame characters,
+# because some CLI versions draw the prompt inside a box (``│ ❯   …   │``). A
+# "> " in the middle of output (quote, diff, log), by contrast, is not an
+# input prompt and must not fake the idle state.
 #
-# ``>`` ist bewusst KEIN erlaubtes Praefix-Zeichen mehr und ``> `` allein kein
-# Marker mehr (Review 20.08.2026): das alte Muster traf jede Zeile, die mit
-# "> " BEGINNT — "> zitierte Zeile", "  > Blockquote", "> > verschachtelt",
-# "|> Pipe". Mit dem auf 8 Zeilen erweiterten Fenster stehen vier Zeilen echter
-# Ausgabe ueber der Eingabebox: ein bootender Pane, dessen Scrollback auf so
-# einer Zeile endet, galt als "idle" und das Readiness-Gate liess in die halb
-# gestartete TUI tippen.
+# ``>`` is deliberately no longer an allowed prefix character and ``> `` alone
+# no longer a marker (review 2026-08-20): the old pattern matched every line
+# that STARTS with "> " — "> quoted line", "  > blockquote", "> > nested",
+# "|> pipe". With the window widened to 8 lines, four lines of real output
+# sit above the input box: a booting pane whose scrollback ended on such a
+# line counted as "idle" and the readiness gate let typing into the
+# half-started TUI through.
 #
-# Wie die Eingabezeile in der Flotte WIRKLICH aussieht (20.08.2026 an den
-# laufenden Containern abgelesen):
-#   Claude Code / openclaude : "❯\xa0"              (nbsp, ohne Rahmen)
-#   kimi                     : " │ >            │"  (">" nur INNERHALB der Box)
-# Darum: "❯" darf hinter Einrueckung/Rahmen stehen, ">" nur hinter einem
-# echten Rahmenzeichen plus Abstand. Faellt eine kuenftige CLI mit blankem
-# "> "-Prompt durchs Raster, ist das Ergebnis "unknown" — das Readiness-Gate
-# haelt dann an, statt in einen ungelesenen Pane zu tippen.
+# What the input line REALLY looks like in the fleet (read off the running
+# containers on 2026-08-20):
+#   Claude Code / openclaude : "❯\xa0"              (nbsp, no frame)
+#   kimi                     : " │ >            │"  (">" only INSIDE the box)
+# Hence: "❯" may follow indentation/frame, ">" only behind a real frame
+# character plus a space. If a future CLI with a bare "> " prompt slips
+# through the net, the result is "unknown" — the readiness gate then holds
+# instead of typing into an unread pane.
 _PROMPT_LINE_RE = re.compile(r"^[\s│┃]*❯|^\s*[│┃|]\s+>")
 _QUESTION_LOOKBACK_LINES = 6
 _FOOTER_LOOKAHEAD_LINES = 6
@@ -159,22 +159,22 @@ def parse_pane_state(pane_text: str, transcript_active: bool) -> dict[str, Any]:
     if _ESC_TO_INTERRUPT in tail_text:
         return {"status": "working", "prompt": None}
 
-    # Wie weit ueber der letzten Zeile die Eingabezeile stehen darf. Frueher 3 —
-    # das reichte, solange unter dem Prompt nur der Rahmen stand. Claude Code
-    # rendert dort inzwischen MEHRERE Fusszeilen (Trennlinie, Statuszeile mit
-    # Modell/Kontext, Bypass-Hinweis), womit "❯" auf Platz 4+ rutschte und ein
-    # voellig normaler Ruhezustand als "unknown" galt. Folge im Betrieb
-    # (Operator-Befund 18.08.2026): das Readiness-Gate von send_text hielt JEDE
-    # Nachricht an Container-Agenten mit Statuszeile fuer einen bootenden Agenten
-    # und lehnte sie mit 409 agent_starting ab — im Chat kam nichts an.
-    # Grosszuegig gewaehlt, weil zusaetzliche Fusszeilen jederzeit dazukommen
-    # koennen; die Praezision liefert stattdessen der Zeilenanfang unten.
+    # How far above the last line the input line may sit. Formerly 3 — that
+    # was enough while only the frame stood below the prompt. Claude Code now
+    # renders SEVERAL footer lines there (divider, status line with
+    # model/context, bypass hint), so "❯" slid to position 4+ and a perfectly
+    # normal idle state counted as "unknown". Consequence in operation
+    # (operator finding 2026-08-18): send_text's readiness gate treated EVERY
+    # message to container agents with a status line as a booting agent
+    # and rejected it with 409 agent_starting — nothing arrived in the chat.
+    # Chosen generously because extra footer lines can be added at any time;
+    # precision comes from the line start below instead.
     non_empty = [line for line in tail if line.strip()]
     prompt_window = non_empty[-_PROMPT_WINDOW_LINES:]
-    # Zeilenanfang statt "irgendwo enthalten": die Eingabezeile BEGINNT mit dem
-    # Marker. Ein "> " mitten in einer Ausgabe (Zitat, Diff, Log) ist keine
-    # Eingabeaufforderung — mit dem groesseren Fenster waere die alte
-    # Enthaelt-Pruefung sonst deutlich falsch-positiver geworden.
+    # Line start instead of "contained anywhere": the input line STARTS with
+    # the marker. A "> " in the middle of output (quote, diff, log) is not an
+    # input prompt — with the larger window the old contains-check would
+    # have produced clearly more false positives.
     has_bare_prompt = any(_PROMPT_LINE_RE.match(line) for line in prompt_window)
     has_queued_draft_prompt = any(_QUEUED_DRAFT_PROMPT_RE.search(line) for line in tail)
     if has_bare_prompt or has_queued_draft_prompt:
@@ -385,17 +385,16 @@ def _process_alive_argv(slug: str, process_name: str) -> list[str]:
 _PROCESS_ALIVE_CACHE_TTL_SECONDS = 30
 _process_alive_cache: dict[tuple[str, str], tuple[float, bool]] = {}
 
-# Welcher PROZESSNAME gehoert zu welchem Harness. ``pgrep -x`` vergleicht den
-# Basenamen EXAKT — ``docker/mc-claude-agent/recycler.sh:12`` sagt es
-# woertlich: "pgrep -x claude (exact basename). openclaude matched NICHT".
-# ``docker/mc-agent-base/start-claude.sh`` startet genau dieses ``openclaude``.
+# Which PROCESS NAME belongs to which harness. ``pgrep -x`` compares the
+# basename EXACTLY — ``docker/mc-claude-agent/recycler.sh:12`` says it
+# literally: "pgrep -x claude (exact basename). openclaude matched NICHT".
+# ``docker/mc-agent-base/start-claude.sh`` starts exactly this ``openclaude``.
 #
-# Ohne diese Tabelle bekam JEDE openclaude-Sitzung ``rc=1`` -> alive=False ->
-# ``resolve_aliveness`` == "ended", sobald sie 60s still war; das Frontend
-# gab ``sessionLive=false`` und der Composer blendete Senden UND Stop ganz
-# aus. Nach einer Minute Stille war der Agent also nicht mehr ansprechbar —
-# ausgerechnet in der Runde, die das Senden an openclaude erst moeglich
-# gemacht hat.
+# Without this table EVERY openclaude session got ``rc=1`` -> alive=False ->
+# ``resolve_aliveness`` == "ended" as soon as it had been quiet for 60s; the
+# frontend gave ``sessionLive=false`` and the composer hid Send AND Stop
+# entirely. After a minute of silence the agent was no longer reachable —
+# in exactly the round that first made sending to openclaude possible.
 async def process_alive(agent, process_name: str) -> bool | None:
     """Cheap liveness probe independent of pane TEXT: is the agent's actual
     CLI process still running? ``docker exec ... pgrep -x <process_name>``
@@ -406,16 +405,16 @@ async def process_alive(agent, process_name: str) -> bool | None:
     often than a process genuinely starts/dies, and each check is still a
     real docker-exec round trip.
 
-    ``process_name`` (omp-Runde) kommt aus dem Harness-Adapter
-    (``transcript_adapters.TranscriptAdapter.process_name``) und ist
-    PFLICHT — ohne Vorgabewert. Der frueher fest verdrahtete Wert ``claude``
-    machte jede omp-Sitzung „beendet": ``pgrep -x claude`` findet im
-    omp-Container nichts, rc=1 heisst aber „nachweislich weg" — der
-    Container faehrt ``omp`` (live geprueft: ``ps`` in ``mc-agent-<slug>``).
-    Ein ``claude``-Standard in einem Modul, das gerade harness-generisch
-    geworden ist, waere genau dieselbe Falle noch einmal: ein Aufrufer, der
-    das Argument vergisst, sucht still den falschen Prozess. So wird daraus
-    ein TypeError beim Aufruf statt einer falschen Antwort im Chat.
+    ``process_name`` (omp round) comes from the harness adapter
+    (``transcript_adapters.TranscriptAdapter.process_name``) and is
+    REQUIRED — no default value. The formerly hard-wired value ``claude``
+    made every omp session "ended": ``pgrep -x claude`` finds nothing in the
+    omp container, but rc=1 means "provably gone" — the container runs
+    ``omp`` (verified live: ``ps`` in ``mc-agent-<slug>``).
+    A ``claude`` default in a module that has just become harness-generic
+    would be exactly the same trap again: a caller that forgets the argument
+    silently looks for the wrong process. This way it becomes a TypeError at
+    call time instead of a wrong answer in the chat.
 
     Returns:
     - ``True``: pgrep found a matching process (rc=0).

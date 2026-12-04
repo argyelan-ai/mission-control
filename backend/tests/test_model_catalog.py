@@ -76,7 +76,7 @@ async def test_get_hf_repo_files_not_found():
     with patch("httpx.AsyncClient", return_value=_mock_httpx_get({}, status_code=404)):
         result = await get_hf_repo_files("nonexistent/model")
 
-    assert result.get("error") == "Repo nicht gefunden"
+    assert result.get("error") == "Repo not found"
 
 
 @pytest.mark.asyncio
@@ -86,7 +86,7 @@ async def test_download_hf_file_correct_command():
         result = await download_hf_file("Jackrong/MyModel", "Q4_K_M.gguf")
 
     assert result["ok"] is True
-    assert "Download gestartet" in result["message"]
+    assert "Download started" in result["message"]
     cmd = mock_ssh.call_args[0][0]
     assert "~/.lmstudio/models/Jackrong/MyModel" in cmd
     assert "Q4_K_M.gguf" in cmd

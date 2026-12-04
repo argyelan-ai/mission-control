@@ -123,9 +123,9 @@ async def _ensure_sudo(run: _Run) -> bool:
 
 def _sudo_hint(missing: str) -> str:
     return (
-        f"Passwortloses sudo fehlt — {missing} kann nicht automatisch "
-        f"installiert werden. Einmalig auf der Box ausführen und danach den "
-        f"Bootstrap wiederholen:\n"
+        f"Passwordless sudo is missing - {missing} cannot be installed "
+        f"automatically. Run this once on the box, then repeat the "
+        f"bootstrap:\n"
         f"  echo \"$USER ALL=(ALL) NOPASSWD:ALL\" | sudo tee /etc/sudoers.d/mc-$USER"
     )
 
@@ -138,7 +138,7 @@ async def _install_docker(run: _Run) -> None:
     their machine in the log, which is the whole difference between "a script
     from the internet ran as root" and "this script, this hash, ran as root".
     """
-    await run.log(f"Docker fehlt — Installer wird geladen: {_DOCKER_INSTALLER_URL}")
+    await run.log(f"Docker is missing - downloading installer: {_DOCKER_INSTALLER_URL}")
     stdout, stderr, exit_code = await run.run_ssh(
         f"curl -fsSL {_DOCKER_INSTALLER_URL} -o /tmp/mc-get-docker.sh "
         f"&& sha256sum /tmp/mc-get-docker.sh 2>/dev/null "
@@ -147,11 +147,11 @@ async def _install_docker(run: _Run) -> None:
     )
     if exit_code != 0:
         raise RuntimeError(
-            f"Installer konnte nicht geladen werden: {stderr.strip() or stdout.strip() or f'exit {exit_code}'}"
+            f"Could not download installer: {stderr.strip() or stdout.strip() or f'exit {exit_code}'}"
         )
-    await run.log(f"Installer geladen (sha256: {stdout.strip()})")
+    await run.log(f"Installer downloaded (sha256: {stdout.strip()})")
 
-    await run.log("Führe aus: sudo -n sh /tmp/mc-get-docker.sh")
+    await run.log("Running: sudo -n sh /tmp/mc-get-docker.sh")
     stdout, stderr, exit_code = await run.run_ssh(
         "sudo -n sh /tmp/mc-get-docker.sh 2>&1", timeout=INSTALL_TIMEOUT
     )
@@ -160,11 +160,11 @@ async def _install_docker(run: _Run) -> None:
         await run.log(tail)
     if exit_code != 0:
         raise RuntimeError(
-            f"Docker-Installation schlug fehl (exit {exit_code}): "
-            f"{stderr.strip() or tail or 'keine Ausgabe'}"
+            f"Docker installation failed (exit {exit_code}): "
+            f"{stderr.strip() or tail or 'no output'}"
         )
     run.actions.append("docker_installed")
-    await run.log("Docker installiert.")
+    await run.log("Docker installed.")
 
 
 async def _install_nvidia_toolkit(run: _Run, pkg_manager: str | None) -> None:
@@ -176,15 +176,15 @@ async def _install_nvidia_toolkit(run: _Run, pkg_manager: str | None) -> None:
     """
     if not pkg_manager or "apt-get" not in pkg_manager:
         await run.log(
-            "NVIDIA Container Toolkit fehlt, aber die Box nutzt kein apt — "
-            "bitte nach NVIDIAs Anleitung für die eigene Distribution "
-            "installieren (nvidia-container-toolkit) und den Bootstrap danach "
-            "erneut laufen lassen.",
+            "NVIDIA Container Toolkit is missing, but the box does not use apt - "
+            "please install it (nvidia-container-toolkit) following NVIDIA's "
+            "instructions for your own distribution, then run the bootstrap "
+            "again.",
             level="warn",
         )
         return
 
-    await run.log("NVIDIA Container Toolkit fehlt — NVIDIA-Repository wird eingetragen.")
+    await run.log("NVIDIA Container Toolkit is missing - adding the NVIDIA repository.")
     repo_cmd = (
         "curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey "
         "| sudo -n gpg --batch --yes --dearmor "
@@ -196,11 +196,11 @@ async def _install_nvidia_toolkit(run: _Run, pkg_manager: str | None) -> None:
     _, stderr, exit_code = await run.run_ssh(repo_cmd, timeout=INSTALL_TIMEOUT)
     if exit_code != 0:
         raise RuntimeError(
-            f"NVIDIA-Repository konnte nicht eingetragen werden: "
+            f"Could not add the NVIDIA repository: "
             f"{stderr.strip() or f'exit {exit_code}'}"
         )
 
-    await run.log("Führe aus: sudo -n apt-get update && apt-get install -y nvidia-container-toolkit")
+    await run.log("Running: sudo -n apt-get update && apt-get install -y nvidia-container-toolkit")
     stdout, stderr, exit_code = await run.run_ssh(
         "sudo -n apt-get update -qq "
         "&& sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nvidia-container-toolkit 2>&1",
@@ -211,12 +211,12 @@ async def _install_nvidia_toolkit(run: _Run, pkg_manager: str | None) -> None:
         await run.log(tail)
     if exit_code != 0:
         raise RuntimeError(
-            f"nvidia-container-toolkit-Installation schlug fehl (exit {exit_code}): "
-            f"{stderr.strip() or tail or 'keine Ausgabe'}"
+            f"nvidia-container-toolkit installation failed (exit {exit_code}): "
+            f"{stderr.strip() or tail or 'no output'}"
         )
 
     # The toolkit is only usable once the daemon knows about the runtime.
-    await run.log("Führe aus: sudo -n nvidia-ctk runtime configure --runtime=docker && systemctl restart docker")
+    await run.log("Running: sudo -n nvidia-ctk runtime configure --runtime=docker && systemctl restart docker")
     _, stderr, exit_code = await run.run_ssh(
         "sudo -n nvidia-ctk runtime configure --runtime=docker "
         "&& sudo -n systemctl restart docker",
@@ -224,34 +224,34 @@ async def _install_nvidia_toolkit(run: _Run, pkg_manager: str | None) -> None:
     )
     if exit_code != 0:
         await run.log(
-            "Toolkit installiert, aber die Docker-Konfiguration schlug fehl "
-            f"({stderr.strip() or f'exit {exit_code}'}). Manuell: "
+            "Toolkit installed, but the Docker configuration failed "
+            f"({stderr.strip() or f'exit {exit_code}'}). Manually: "
             "sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker",
             level="warn",
         )
         return
     run.actions.append("nvidia_toolkit_installed")
-    await run.log("NVIDIA Container Toolkit installiert und in Docker eingetragen.")
+    await run.log("NVIDIA Container Toolkit installed and registered in Docker.")
 
 
 async def _add_docker_group(run: _Run, user: str | None) -> None:
-    await run.log(f"Führe aus: sudo -n usermod -aG docker {user or '$USER'}")
+    await run.log(f"Running: sudo -n usermod -aG docker {user or '$USER'}")
     target = user or "$(id -un)"
     _, stderr, exit_code = await run.run_ssh(
         f"sudo -n usermod -aG docker {target}", timeout=CHECK_TIMEOUT
     )
     if exit_code != 0:
         await run.log(
-            f"Konnte den Benutzer nicht zur docker-Gruppe hinzufügen "
-            f"({stderr.strip() or f'exit {exit_code}'}). MC funktioniert trotzdem, "
-            f"solange docker-Kommandos per sudo laufen.",
+            f"Could not add the user to the docker group "
+            f"({stderr.strip() or f'exit {exit_code}'}). MC still works "
+            f"as long as docker commands run via sudo.",
             level="warn",
         )
         return
     run.actions.append("docker_group_added")
     await run.log(
-        "Benutzer zur docker-Gruppe hinzugefügt — wirksam erst nach einer neuen "
-        "SSH-Sitzung (die laufende Verbindung behält die alten Gruppen)."
+        "User added to the docker group - takes effect only after a new "
+        "SSH session (the running connection keeps the old groups)."
     )
 
 
@@ -259,42 +259,42 @@ async def run_bootstrap(host_id: str, host: ResolvedHost) -> None:
     """The whole run. Writes its own progress; never raises to the caller.
 
     Re-probes the box itself instead of trusting whatever the wizard's step 1
-    saw: between the probe and the click on "Bootstrap starten" someone may
+    saw: between the probe and the click on "Start bootstrap" someone may
     have installed docker by hand, and acting on a stale picture is how an
     "idempotent" script stops being idempotent.
     """
     run = _Run(host_id, host)
     try:
         await run.set_status(STATUS_RUNNING, phase="inventory")
-        await run.log("Bootstrap gestartet — Inventar wird frisch geprüft.")
+        await run.log("Bootstrap started - checking inventory afresh.")
 
         try:
             stdout, stderr, _ = await run.run_ssh(PROBE_COMMAND, timeout=CHECK_TIMEOUT)
         except Exception as exc:  # noqa: BLE001
-            await run.log(f"SSH-Verbindung fehlgeschlagen: {exc}", level="error")
+            await run.log(f"SSH connection failed: {exc}", level="error")
             await run.set_status(
-                STATUS_FAILED, phase="inventory", message=f"SSH fehlgeschlagen: {exc}"
+                STATUS_FAILED, phase="inventory", message=f"SSH failed: {exc}"
             )
             return
 
         inv = parse_probe_output(stdout)
         if inv["arch"] is None and inv["os"] is None:
-            reason = stderr.strip() or "Box antwortet, liefert aber kein Inventar."
+            reason = stderr.strip() or "Box responds, but returns no inventory."
             await run.log(reason, level="error")
             await run.set_status(STATUS_FAILED, phase="inventory", message=reason)
             return
 
         has_gpu = bool(inv["gpus"])
         await run.log(
-            f"Inventar: {inv['arch'] or '?'} / {inv['os'] or '?'}, "
+            f"Inventory: {inv['arch'] or '?'} / {inv['os'] or '?'}, "
             f"{len(inv['gpus'])} GPU(s), Docker "
-            f"{'vorhanden' if inv['docker']['installed'] else 'fehlt'}."
+            f"{'present' if inv['docker']['installed'] else 'missing'}."
         )
 
         # ── Docker ────────────────────────────────────────────────────────
         await run.set_status(STATUS_RUNNING, phase="docker")
         if inv["docker"]["installed"]:
-            await run.log(f"Docker vorhanden: {inv['docker']['version']} — nichts zu tun.")
+            await run.log(f"Docker present: {inv['docker']['version']} - nothing to do.")
         else:
             if not await _ensure_sudo(run):
                 hint = _sudo_hint("Docker")
@@ -308,24 +308,24 @@ async def run_bootstrap(host_id: str, host: ResolvedHost) -> None:
         if not has_gpu:
             if inv["nvidia_smi"]:
                 await run.log(
-                    "nvidia-smi ist da, meldet aber keine GPU — Treiber/Karte prüfen.",
+                    "nvidia-smi is present, but reports no GPU - check driver/card.",
                     level="warn",
                 )
             else:
                 await run.log(
-                    "Keine NVIDIA-GPU erkannt (kein nvidia-smi). Die Box läuft im "
-                    "CPU-Betrieb; Treiber installiert MC bewusst nicht — das ist "
-                    "ein Kernel-Eingriff mit Reboot-Risiko und gehört in deine Hand."
+                    "No NVIDIA GPU detected (no nvidia-smi). The box runs in "
+                    "CPU mode; MC deliberately does not install drivers - that is "
+                    "a kernel change with reboot risk and belongs in your hands."
                 )
         elif inv["docker"]["nvidia_runtime"]:
-            await run.log("NVIDIA-Runtime in Docker aktiv — nichts zu tun.")
+            await run.log("NVIDIA runtime active in Docker - nothing to do.")
         elif inv["docker"]["toolkit_installed"]:
             await run.log(
-                "NVIDIA Container Toolkit ist installiert, Docker kennt die Runtime "
-                "aber nicht. Führe aus: sudo -n nvidia-ctk runtime configure --runtime=docker"
+                "NVIDIA Container Toolkit is installed, but Docker does not know the "
+                "runtime. Running: sudo -n nvidia-ctk runtime configure --runtime=docker"
             )
             if not await _ensure_sudo(run):
-                hint = _sudo_hint("die Docker-NVIDIA-Konfiguration")
+                hint = _sudo_hint("the Docker NVIDIA configuration")
                 await run.log(hint, level="error")
                 await run.set_status(STATUS_NEEDS_SUDO, phase="nvidia", message=hint)
                 return
@@ -336,15 +336,15 @@ async def run_bootstrap(host_id: str, host: ResolvedHost) -> None:
             )
             if exit_code == 0:
                 run.actions.append("nvidia_runtime_configured")
-                await run.log("NVIDIA-Runtime in Docker eingetragen.")
+                await run.log("NVIDIA runtime registered in Docker.")
             else:
                 await run.log(
-                    f"Konfiguration schlug fehl ({stderr.strip() or f'exit {exit_code}'}).",
+                    f"Configuration failed ({stderr.strip() or f'exit {exit_code}'}).",
                     level="warn",
                 )
         else:
             if not await _ensure_sudo(run):
-                hint = _sudo_hint("das NVIDIA Container Toolkit")
+                hint = _sudo_hint("the NVIDIA Container Toolkit")
                 await run.log(hint, level="error")
                 await run.set_status(STATUS_NEEDS_SUDO, phase="nvidia", message=hint)
                 return
@@ -354,21 +354,21 @@ async def run_bootstrap(host_id: str, host: ResolvedHost) -> None:
         await run.set_status(STATUS_RUNNING, phase="group")
         if inv["in_docker_group"]:
             await run.log(
-                f"Benutzer '{inv['user'] or '?'}' ist bereits in der docker-Gruppe — nichts zu tun."
+                f"User '{inv['user'] or '?'}' is already in the docker group - nothing to do."
             )
         elif not await _ensure_sudo(run):
             await run.log(
-                "Kein passwortloses sudo — der Benutzer bleibt ausserhalb der "
-                "docker-Gruppe. Manuell: sudo usermod -aG docker $USER",
+                "No passwordless sudo - the user stays outside the "
+                "docker group. Manually: sudo usermod -aG docker $USER",
                 level="warn",
             )
         else:
             await _add_docker_group(run, inv["user"])
 
         summary = (
-            "Bootstrap abgeschlossen — nichts zu tun, die Box war schon bereit."
+            "Bootstrap complete - nothing to do, the box was already ready."
             if not run.actions
-            else f"Bootstrap abgeschlossen — ausgeführt: {', '.join(run.actions)}."
+            else f"Bootstrap complete - executed: {', '.join(run.actions)}."
         )
         await run.log(summary)
         await run.set_status(STATUS_DONE, phase="done", message=summary)

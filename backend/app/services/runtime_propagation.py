@@ -3,27 +3,28 @@
 When the runtime watcher confirms that an engine serves a different model,
 every cli-bridge agent bound to that runtime must reload it.
 
-Zwei Wege, in dieser Reihenfolge (ADR-078, 05.09.2026):
+Two paths, in this order (ADR-078, 2026-09-05):
 
-1. **Reload (omp).** ``docker exec <container> render-omp-config.sh`` schreibt
-   ``models.yml`` + ``omp.env`` im laufenden Container neu. ``launch-omp.sh``
-   liest ``omp.env`` bei jedem Window-Respawn neu ein, und die Bridge respawnt
-   Window 0 für jede Aufgabe — die nächste Aufgabe fährt also auf dem neuen
-   Modell, ohne Neustart. Unter ``OMP_DRIVER=acp`` gibt es kein Window-0-omp:
-   dort lesen der Chat-Daemon (``acp_chat.py``) und der Task-Pfad
-   (``bridge.py``) den Selektor bei JEDER neuen Sitzung frisch aus ``omp.env``
-   (``docker/omp-bridge/acp_model.py``) — vorher behielten beide tagelang das
-   Modell ihres Starts (Vorfall 19.10.2026: „Unknown ACP model"). Wichtig, seit alle Agenten einer Box an derselben
-   Slot-Zeile hängen: ein Wechsel flaggt die ganze Flotte, und serielle
-   Neustarts mit je 60 s Health-Frist wären Minuten Stillstand.
-2. **Neustart (Rückfall, und der einzige Weg für alle anderen Harnesses).**
-   ``docker restart``: der Entrypoint ruft ``/internal/bootstrap`` neu und
-   bekommt das frische ``OPENAI_MODEL`` aus der DB-Zeile.
+1. **Reload (omp).** ``docker exec <container> render-omp-config.sh``
+   rewrites ``models.yml`` + ``omp.env`` in the running container.
+   ``launch-omp.sh`` re-reads ``omp.env`` on every window respawn, and the
+   bridge respawns window 0 for every task — so the next task runs on the
+   new model, without a restart. Under ``OMP_DRIVER=acp`` there is no
+   window-0 omp: there the chat daemon (``acp_chat.py``) and the task path
+   (``bridge.py``) read the selector fresh from ``omp.env`` on EVERY new
+   session (``docker/omp-bridge/acp_model.py``) — before that, both kept the
+   model of their start for days (incident 2026-10-19: "Unknown ACP model").
+   Important since all agents of a box hang on the same slot row: one switch
+   flags the whole fleet, and serial restarts with a 60 s health window each
+   would be minutes of downtime.
+2. **Restart (fallback, and the only path for all other harnesses).**
+   ``docker restart``: the entrypoint calls ``/internal/bootstrap`` again and
+   gets the fresh ``OPENAI_MODEL`` from the DB row.
 
-``respawn_window_only`` ist hier weiterhin bewusst NICHT im Spiel — ein blosser
-Window-Respawn OHNE vorheriges Rendern erbt die alte tmux-Umgebung und behielte
-das alte Modell. Genau deshalb rendert Weg 1 die Datei zuerst und zieht die
-tmux-Server-Umgebung gleich mit nach.
+``respawn_window_only`` is deliberately still NOT in play here — a bare
+window respawn WITHOUT rendering first inherits the old tmux environment and
+would keep the old model. That is exactly why path 1 renders the file first
+and also updates the tmux server environment.
 
 Busy agents are only flagged (``pending_runtime_sync``); the watcher's next
 tick retries until the agent is idle. A Redis failure counter trips a circuit
@@ -64,12 +65,12 @@ logger = logging.getLogger(__name__)
 
 MAX_SYNC_ATTEMPTS = 3
 _FAIL_TTL = 3600  # failure counter window (seconds)
-#: Ruhe nach dem Aufgeben (Sekunden). Live-Befund 06.09.2026: der Zaehler gab
-#: nach 3 Versuchen auf und raeumte die Fahne weg — der Waechter setzte sie in
-#: der naechsten Runde wieder, also gab es Runde fuer Runde einen weiteren
-#: Neustart ("model sync for <Agent> failed (8/3)"). Solange dieser Schluessel
-#: steht, wird der Agent uebersprungen: hoechstens EIN Neustart je Vorfall,
-#: danach 15 Minuten Ruhe. Ein erzwungener Sync (Marks Knopf) hebt sie auf.
+#: Quiet period after giving up (seconds). Live finding 2026-09-06: the counter
+#: gave up after 3 attempts and cleared the flag — the watcher set it again
+#: in the next round, so there was one more restart round after round
+#: ("model sync for <agent> failed (8/3)"). While this key exists, the agent
+#: is skipped: at most ONE restart per incident, then 15 minutes of quiet.
+#: A forced sync (the operator's button) lifts it.
 _GIVEUP_COOLDOWN = 900
 #: Pause after a failed attempt before the next one (seconds). Sync and
 #: recreate run once per watcher tick — 30 s since 2026-10-20 (was 90 s). A
@@ -79,54 +80,53 @@ _GIVEUP_COOLDOWN = 900
 #: least three minutes, as they did at the 90 s tick. A forced sync (the
 #: operator's button) never waits.
 SYNC_RETRY_SPACING = 90
-#: Health-Frist des Rueckfall-Neustarts fuer alle Nicht-omp-Harnesses.
+#: Health window of the fallback restart for all non-omp harnesses.
 _SYNC_HEALTH_TIMEOUT = 60
 _OMP_READY_SIGNALS = OMP_READY_SIGNALS  # omp TUI glyphs + ACP sentinel (ADR-049, fix omp-acp-no-tui-window)
 
-#: Das Skript im omp-Image, das ``models.yml`` + ``omp.env`` schreibt
-#: (docker/omp-bridge/render-omp-config.sh, ADR-078). Liegt als Symlink in
-#: PATH, weil ``docker exec`` keine Login-Shell startet.
+#: The script in the omp image that writes ``models.yml`` + ``omp.env``
+#: (docker/omp-bridge/render-omp-config.sh, ADR-078). Lives as a symlink in
+#: PATH, because ``docker exec`` does not start a login shell.
 _OMP_RENDER_SCRIPT = "render-omp-config.sh"
-#: Ein Rendern ist Dateien schreiben plus EIN Bootstrap-Aufruf — Sekunden.
-#: Länger warten hiesse, den Neustart-Rückfall unnötig lange zu verzögern.
+#: A render is writing files plus ONE bootstrap call — seconds.
+#: Waiting longer would delay the restart fallback needlessly.
 _OMP_RENDER_TIMEOUT = 30
 
 
 def reload_omp_config(agent: Agent, env: dict[str, str] | None = None) -> dict[str, str]:
-    """Das Modell IM laufenden Container neu rendern — statt ihn neu zu starten.
+    """Re-render the model INSIDE the running container — instead of restarting it.
 
-    Warum das reicht (am Code nachgeprüft, nicht angenommen): ``launch-omp.sh``
-    liest ``omp.env`` bei JEDEM ``tmux respawn-window`` neu ein, und die Bridge
-    respawnt Window 0 für jede Aufgabe (``bridge.py``). Die nächste Aufgabe
-    fährt also auf dem neuen Modell — ohne Neustart, ohne 60-Sekunden-
-    Health-Frist, ohne Trust-Dialog, und ohne die laufende Sitzung zu verlieren.
+    Why this is enough (checked in the code, not assumed): ``launch-omp.sh``
+    re-reads ``omp.env`` on EVERY ``tmux respawn-window``, and the bridge
+    respawns window 0 for every task (``bridge.py``). So the next task runs
+    on the new model — without a restart, without the 60-second health
+    window, without a trust dialog, and without losing the running session.
 
-    Das war vor ADR-078 ein netter Vorteil und ist seitdem eine Notwendigkeit:
-    an einer Slot-Zeile hängen ALLE Agenten einer Box, ein Wechsel flaggt also
-    die ganze Flotte — seriell neu gestartet wären das Minuten Stillstand.
+    Before ADR-078 that was a nice advantage and since then it is a necessity:
+    ALL agents of a box hang on one slot row, so one switch flags the whole
+    fleet — restarted serially that would be minutes of downtime.
 
-    ``env`` sind die Werte, die der Container beim Start vom Bootstrap bekäme
-    (``build_runtime_env``) — sie gehen als ``docker exec -e`` mit, und das
-    Skript wird mit ``--no-bootstrap`` gerufen. Warum nicht einfach das Skript
-    selbst holen lassen? Live-Befund 06.09.2026: sein ``curl`` schickte den
-    ``Authorization: Bearer <INTERNAL_BOOTSTRAP_SECRET>`` nicht mit, den
-    ``/internal/bootstrap`` verlangt — jeder Reload endete mit „kein Modell
-    bekannt" und fiel auf den Neustart zurück. Das Skript ist inzwischen
-    repariert; die Werte hier mitzugeben bleibt trotzdem der richtige Weg:
-    dieselbe Quelle wie der Container-Start, keine zweite Wahrheit, und ein
-    Netzweg weniger.
+    ``env`` holds the values the container would get from the bootstrap at
+    start (``build_runtime_env``) — they go along as ``docker exec -e``, and
+    the script is called with ``--no-bootstrap``. Why not just let the script
+    fetch them itself? Live finding 2026-09-06: its ``curl`` did not send the
+    ``Authorization: Bearer <INTERNAL_BOOTSTRAP_SECRET>`` that
+    ``/internal/bootstrap`` requires — every reload ended with "no model
+    known" and fell back to the restart. The script has since been fixed;
+    passing the values here is still the right way: the same source as the
+    container start, no second truth, and one network hop less.
 
-    Gibt ``{"status": "reloaded"|"error: …"}`` zurück. Ein Fehler ist kein
-    Drama: der Aufrufer fällt auf den Neustart zurück.
+    Returns ``{"status": "reloaded"|"error: …"}``. An error is no drama:
+    the caller falls back to the restart.
     """
     import subprocess
 
     slug = _agent_slug(agent)
     container_name = f"mc-agent-{slug}"
-    # Gleiche Stolperdraht-Zusicherung wie im Neustart-Pfad: der Name kommt
-    # AUSSCHLIESSLICH aus dem Agenten-Slug, nie aus einem Modell- oder
-    # Runtime-Namen. Ein `docker exec` in einen Modell-Container wäre der
-    # Vorfall, den ADR-059 abgeschafft hat.
+    # Same tripwire assertion as in the restart path: the name comes
+    # ONLY from the agent slug, never from a model or runtime name.
+    # A `docker exec` into a model container would be the incident
+    # ADR-059 abolished.
     assert container_name.startswith("mc-agent-"), (
         f"refusing to exec into non-agent container {container_name!r}"
     )
@@ -134,18 +134,18 @@ def reload_omp_config(agent: Agent, env: dict[str, str] | None = None) -> dict[s
     values = {k: v for k, v in (env or {}).items() if v not in (None, "")}
     missing = [k for k in ("OPENAI_BASE_URL", "OPENAI_MODEL") if not values.get(k)]
     if missing:
-        # Ohne Modell hat ein Rendern keinen Sinn — und ein Exec ins Blaue
-        # hinein würde die Datei mit den alten Werten überschreiben.
+        # Without a model a render makes no sense — and a blind exec
+        # would overwrite the file with the old values.
         return {
-            "status": f"error: Runtime-Zeile liefert kein {'/'.join(missing)}",
+            "status": f"error: runtime row provides no {'/'.join(missing)}",
             "container": container_name,
         }
 
     cmd = ["docker", "exec"]
     for key in sorted(values):
         cmd += ["-e", f"{key}={values[key]}"]
-    # --no-bootstrap: die Werte stehen schon oben; das Skript soll sie NICHT
-    # noch einmal über das Netz holen.
+    # --no-bootstrap: the values are already above; the script must NOT
+    # fetch them again over the network.
     cmd += [container_name, _OMP_RENDER_SCRIPT, "--no-bootstrap"]
     try:
         result = subprocess.run(
@@ -154,7 +154,7 @@ def reload_omp_config(agent: Agent, env: dict[str, str] | None = None) -> dict[s
             text=True,
             timeout=_OMP_RENDER_TIMEOUT,
         )
-    except Exception as exc:  # noqa: BLE001 — jeder Fehler heisst „Rückfall"
+    except Exception as exc:  # noqa: BLE001 — any error means "fallback"
         return {"status": f"error: {exc}", "container": container_name}
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip()[:200]
@@ -266,19 +266,19 @@ async def _sync_one(session: AsyncSession, agent: Agent, *, force: bool = False)
         await session.commit()
         return
 
-    # ── Sperrfrist nach dem Aufgeben ────────────────────────────────────────
-    # Der Zaehler unten gibt nach MAX_SYNC_ATTEMPTS auf und raeumt die Fahne
-    # weg — der Waechter setzt sie in der naechsten Runde aber wieder, und so
-    # bekam ein kaputter Agent Runde fuer Runde einen weiteren Neustart
-    # (Live-Befund 06.09.2026: "failed (8/3)"). Solange die Frist laeuft, wird
-    # er uebersprungen. Ein erzwungener Sync (Marks Knopf) hebt sie auf.
+    # ── Cooldown after giving up ────────────────────────────────────────────
+    # The counter below gives up after MAX_SYNC_ATTEMPTS and clears the flag
+    # — but the watcher sets it again in the next round, so a broken agent
+    # got one more restart round after round (live finding 2026-09-06:
+    # "failed (8/3)"). While the cooldown runs it is skipped.
+    # A forced sync (the operator's button) lifts it.
     giveup_key = RedisKeys.agent_model_sync_giveup(str(agent.id))
     if force:
         await _clear_failures(giveup_key)
     elif await _key_exists(giveup_key):
         logger.info(
-            "model sync for %s skipped — nach dem Aufgeben in der Sperrfrist "
-            "(%ss); Sync erzwingen hebt sie auf",
+            "model sync for %s skipped — in cooldown after giving up "
+            "(%ss); forcing a sync lifts it",
             agent.name, _GIVEUP_COOLDOWN,
         )
         agent.pending_runtime_sync = False
@@ -385,19 +385,19 @@ async def _sync_one(session: AsyncSession, agent: Agent, *, force: bool = False)
             # is the legacy-row fallback (mirrors mark_agents_for_recreate above).
             effective_harness = agent.harness or derive_harness(runtime)
 
-            # ── Reload statt Neustart (ADR-078) ──────────────────────────────
-            # Für omp reicht es, models.yml + omp.env IM Container neu zu
-            # schreiben: die nächste Aufgabe respawnt Window 0 und liest sie
-            # frisch. Kein Neustart heisst: keine Health-Frist, kein
-            # Trust-Dialog, keine verlorene Sitzung — und bei einer ganzen
-            # Flotte an derselben Slot-Zeile Sekunden statt Minuten.
-            # Schlägt der Exec fehl (altes Image ohne das Skript, Container
-            # gerade weg), bleibt der Neustart exakt wie vorher der Rückweg.
+            # ── Reload instead of restart (ADR-078) ──────────────────────────
+            # For omp it is enough to rewrite models.yml + omp.env INSIDE the
+            # container: the next task respawns window 0 and reads them
+            # fresh. No restart means: no health window, no trust dialog,
+            # no lost session — and for a whole fleet on the same slot row
+            # seconds instead of minutes.
+            # If the exec fails (old image without the script, container
+            # just gone), the restart stays the fallback exactly as before.
             reloaded = False
             if effective_harness == "omp":
-                # Dieselbe Quelle wie der Container-Start (keine zweite
-                # Wahrheit): was der Bootstrap liefern wuerde, geht als
-                # `docker exec -e` mit — siehe reload_omp_config.
+                # Same source as the container start (no second truth):
+                # what the bootstrap would deliver goes along as
+                # `docker exec -e` — see reload_omp_config.
                 from app.routers.internal import build_runtime_env
 
                 render_env = await build_runtime_env(runtime, session, agent=agent)
@@ -420,12 +420,12 @@ async def _sync_one(session: AsyncSession, agent: Agent, *, force: bool = False)
                     raise RuntimeError(f"container restart failed: {status}")
                 is_omp = effective_harness == "omp"
                 ready = _OMP_READY_SIGNALS if is_omp else None
-                # Der omp-TUI braucht nach einem Neustart laenger als 60 s, bis
-                # die Prompt-Glyphen stehen (Live-Befund 05./06.09.2026:
-                # "timeout after 60s — window not ready", Container danach
-                # gesund). Genau dieselbe Frist wie im Umschalter — eine
-                # grosszuegige Obergrenze kostet nichts, gewartet wird nur bis
-                # die Glyphen erscheinen.
+                # After a restart the omp TUI needs longer than 60 s until
+                # the prompt glyphs appear (live finding 2026-09-05/06:
+                # "timeout after 60s — window not ready", container healthy
+                # afterwards). Exactly the same window as in the switcher — a
+                # generous upper bound costs nothing, we only wait until
+                # the glyphs show up.
                 health = await wait_for_agent_healthy(
                     agent,
                     timeout=(
@@ -475,8 +475,8 @@ async def _sync_one(session: AsyncSession, agent: Agent, *, force: bool = False)
             detail={
                 "runtime": runtime.slug,
                 "model": runtime.model_identifier,
-                # „reload" = ohne Container-Neustart (ADR-078). Das ist der
-                # Beleg, den die Abnahme sucht: gleiche Uptime, neues Modell.
+                # "reload" = without a container restart (ADR-078). This is the
+                # proof the acceptance looks for: same uptime, new model.
                 "mode": "reload" if reloaded else "restart",
             },
         )
@@ -517,7 +517,7 @@ async def _key_exists(key: str) -> bool:
     try:
         redis = await get_redis()
         return bool(await redis.exists(key))
-    except Exception:  # noqa: BLE001 — Redis optional: ohne Redis keine Sperre
+    except Exception:  # noqa: BLE001 — Redis optional: without Redis no cooldown
         return False
 
 
@@ -525,7 +525,7 @@ async def _start_giveup_cooldown(key: str) -> None:
     try:
         redis = await get_redis()
         await redis.set(key, "1", ex=_GIVEUP_COOLDOWN)
-    except Exception:  # noqa: BLE001 — best effort, sonst wie bisher
+    except Exception:  # noqa: BLE001 — best effort, as before
         pass
 
 

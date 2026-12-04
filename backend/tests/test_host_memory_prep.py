@@ -1125,7 +1125,7 @@ async def test_start_runtime_aborts_without_calling_impl_when_the_wait_times_out
 
     impl.assert_not_awaited()
     assert result["ok"] is False
-    assert "nicht rechtzeitig frei" in result["message"]
+    assert "not free in time" in result["message"]
     # Cleanup still ran — the dropper/watermark the prep changed are undone,
     # same as any other start that never got off the ground.
     assert box.watermark == CONFIGURED_WATERMARK

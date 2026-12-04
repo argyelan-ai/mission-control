@@ -1,90 +1,91 @@
-"""omp-Adapter fuer die Sessions-Chat-Ansicht — Transkript-Aufloesung, Zeilen-
-Parser und Pane-Sonde fuer den Harness ``omp`` (Agent der omp-Agent).
+"""omp adapter for the Sessions chat view — transcript resolution, line
+parser and pane probe for the ``omp`` harness (an omp agent).
 
-Gegenstueck zu ``transcript_chat.py`` (Claude Code) und ueber
-``transcript_adapters.adapter_for`` angebunden. Der ChatEvent-Vertrag
-(``frontend-v2/src/lib/chatTypes.ts``) bleibt unveraendert — dieser Adapter
-uebersetzt nur das omp-Format in dieselben normalisierten Ereignisse.
+Counterpart to ``transcript_chat.py`` (Claude Code), wired in through
+``transcript_adapters.adapter_for``. The ChatEvent contract
+(``frontend-v2/src/lib/chatTypes.ts``) stays unchanged — this adapter only
+translates the omp format into the same normalised events.
 
-Phase-0-Discovery (live erhoben am 19.08.2026 gegen der omp-Agent, omp im Container
-``mc-agent-<slug>``, Modell ``mc-openai/qwen38-27b-unsloth-nvfp4``):
+Phase-0 discovery (gathered live on 2026-08-19 against an omp agent, omp in
+container ``mc-agent-<slug>``, model ``mc-openai/qwen38-27b-unsloth-nvfp4``):
 
-ABLAGE — omp schreibt JSONL live, eine Datei je Session:
-    <OMP_HOME>/profiles/<profil>/agent/sessions/<kodiertes-cwd>/<ts>_<uuid>.jsonl
-  Im Container ist das ``/home/agent/.omp/profiles/mc-agent/agent/sessions``;
-  dieses Verzeichnis ist per Bind-Mount auf dem Host als
-  ``~/.mc/agents/<slug>/omp-sessions`` sichtbar (``docker inspect
-  mc-agent-<slug>``), und genau von dort liest das Backend. Wichtiger
-  Unterschied zu Claude Code: die Sessions liegen NICHT flach im Verzeichnis,
-  sondern eine Ebene tiefer in einem pro-cwd-Unterordner (z. B.
-  ``--workspace--``) — ``find_active_session`` sucht deshalb eine Ebene tief.
+LOCATION — omp writes JSONL live, one file per session:
+    <OMP_HOME>/profiles/<profile>/agent/sessions/<encoded-cwd>/<ts>_<uuid>.jsonl
+  In the container this is ``/home/agent/.omp/profiles/mc-agent/agent/sessions``;
+  this directory is visible on the host via bind mount as
+  ``~/.mc/agents/<slug>/omp-sessions`` (``docker inspect
+  mc-agent-<slug>``), and that is exactly where the backend reads from.
+  Important difference to Claude Code: the sessions do NOT lie flat in the
+  directory but one level deeper in a per-cwd subfolder (e.g.
+  ``--workspace--``) — ``find_active_session`` therefore searches one level
+  deep.
 
-FORMAT — eigenes, VERSIONIERTES Format (``{"type":"session","version":3}``).
-  Zeilentypen (Erhebung ueber alle 18 vorhandenen Transkripte, 1050 Zeilen,
-  0 unparsebar): ``title``, ``session``, ``model_change``,
+FORMAT — its own, VERSIONED format (``{"type":"session","version":3}``).
+  Line types (survey over all 18 existing transcripts, 1050 lines,
+  0 unparseable): ``title``, ``session``, ``model_change``,
   ``thinking_level_change``, ``service_tier_change``, ``title_change``,
   ``message``, ``custom``, ``custom_message``.
 
-  * Die STABILE Eintrags-ID ist das Top-Level-Feld ``id`` (8 Hex-Zeichen),
-    nicht ``message.id`` (das gibt es nicht) — sie ist der Dedup-Schluessel.
-    ``parentId`` verkettet die Eintraege zu einer Liste.
-  * ``message.role`` kennt VIER Werte: ``user``, ``assistant``,
-    ``toolResult`` und ``fileMention``. ``toolResult`` ist eine eigene Rolle
-    (bei Claude Code ist es ein Block INNERHALB eines user-Eintrags).
-  * ``message.content`` ist in ALLEN 657 beobachteten Zeilen eine Liste von
-    Bloecken — die String-Form, die bei Claude Code echte getippte Turns
-    schreibt, existiert bei omp nicht. Trotzdem defensiv behandelt (Formate
-    aendern sich ohne Ankuendigung).
-  * Assistant-Bloecke: ``thinking`` (Feld ``thinking``), ``text``,
-    ``toolCall`` (``id``/``name``/``arguments``). Ein Zug kann MEHRERE
-    ``toolCall``-Bloecke tragen (live gesehen: zwei parallele Aufrufe mit
-    ``streamIndex`` 0/1).
-  * ``toolResult`` traegt ``toolCallId`` (Verknuepfung zum ``toolCall.id``),
-    ``toolName``, ``isError`` und eine Block-Liste, die auch ``image``-
-    Bloecke enthalten kann.
-  * Usage steht in ``message.usage`` mit ``input``/``output``/``cacheRead``/
-    ``cacheWrite``/``totalTokens`` und ``cost`` (Kosten sind im
-    ChatEvent-Schema nicht vorgesehen und werden bewusst weggelassen).
-    WICHTIG: ``input`` ist SITZUNGSKUMULATIV, nicht der Fuellstand — jeder
-    API-Aufruf ohne Prompt-Cache re-processiert das ganze Gespraech, und
-    omp summiert das auf (live 14.09.2026: input=11.795.309 bei einem
-    500k-Fenster). Der echten Fuellstand schreibt omp seit spaeterem Build
-    separat als ``usedTokens`` nebst ``contextWindow``; aeltere Builds
-    haben die beiden Felder nicht.
-  * Die Effort-Stufe steht NICHT am Zug, sondern in eigenen
-    ``thinking_level_change``-Zeilen (``thinkingLevel``). Der Parser ist
-    deshalb ZUSTANDSBEHAFTET (``OmpLineParser``) und traegt die zuletzt
-    gesehene Stufe an die folgenden ``usage``-Ereignisse — ein reiner
-    Pro-Zeile-Parser koennte das nicht.
+  * The STABLE entry ID is the top-level field ``id`` (8 hex characters),
+    not ``message.id`` (which does not exist) — it is the dedup key.
+    ``parentId`` chains the entries into a list.
+  * ``message.role`` has FOUR values: ``user``, ``assistant``,
+    ``toolResult`` and ``fileMention``. ``toolResult`` is a role of its own
+    (in Claude Code it is a block INSIDE a user entry).
+  * ``message.content`` is a list of blocks in ALL 657 observed lines — the
+    string form that Claude Code writes for real typed turns does not exist
+    in omp. Still handled defensively (formats change without notice).
+  * Assistant blocks: ``thinking`` (field ``thinking``), ``text``,
+    ``toolCall`` (``id``/``name``/``arguments``). One turn can carry MULTIPLE
+    ``toolCall`` blocks (seen live: two parallel calls with ``streamIndex``
+    0/1).
+  * ``toolResult`` carries ``toolCallId`` (link to ``toolCall.id``),
+    ``toolName``, ``isError`` and a block list that may also contain
+    ``image`` blocks.
+  * Usage is in ``message.usage`` with ``input``/``output``/``cacheRead``/
+    ``cacheWrite``/``totalTokens`` and ``cost`` (cost is not part of the
+    ChatEvent schema and is deliberately left out).
+    IMPORTANT: ``input`` is SESSION-CUMULATIVE, not the fill level — every
+    API call without a prompt cache re-processes the whole conversation, and
+    omp sums that up (live 2026-09-14: input=11,795,309 with a 500k window).
+    Since a later build omp writes the real fill level separately as
+    ``usedTokens`` along with ``contextWindow``; older builds do not have
+    these two fields.
+  * The effort level is NOT on the turn but in separate
+    ``thinking_level_change`` lines (``thinkingLevel``). The parser is
+    therefore STATEFUL (``OmpLineParser``) and carries the last seen level
+    onto the following ``usage`` events — a pure per-line parser could not
+    do that.
 
-HELFER: omp startet Subagenten mit dem Werkzeug ``task`` — EIN Aufruf kann
-  mehrere starten (``arguments.tasks``), das Ergebnis listet sie unter
-  ``details.progress``, und ihr Ende steht spaeter in einer
-  ``async-result``-Zeile (``details.jobs`` mit ``type: "task"``) ODER im
-  Ergebnis des ``job``-Werkzeugs (poll/await, ``details.jobs[].status``).
-  Daraus werden ``helpers`` auf der Karte und je Helfer ein
-  ``notification``-Ereignis (siehe ``transcript_chat.clean_helpers``). Der
-  ``async-result``-Systemhinweis bleibt stehen: er traegt die Antwort der
-  Helfer.
+HELPERS: omp starts subagents with the ``task`` tool — ONE call can start
+  several (``arguments.tasks``), the result lists them under
+  ``details.progress``, and their end appears later in an
+  ``async-result`` line (``details.jobs`` with ``type: "task"``) OR in the
+  result of the ``job`` tool (poll/await, ``details.jobs[].status``).
+  From this, ``helpers`` on the card and one ``notification`` event per
+  helper are built (see ``transcript_chat.clean_helpers``). The
+  ``async-result`` system note stays in place: it carries the helpers'
+  answer.
 
-WAS OMP NICHT HAT: Sidechains im Hauptstrom (``sidechain`` ist immer ``False``),
-  In-Session-Slash-Kommandos im Transkript (kein ``command``-Ereignis) und
-  keine Statuszeilen-Datei wie Claude Code (die Prozentangabe im Pane wird
-  bewusst nicht gescraped) — ABER seit omp ``usedTokens``/``contextWindow``
-  am Zug schreibt, stempelt der Parser daraus ``usedPct`` mit
-  ``source: "cli"``: die Zahl kommt direkt vom CLI, auch ohne Statuszeile.
+WHAT OMP DOES NOT HAVE: sidechains in the main stream (``sidechain`` is
+  always ``False``), in-session slash commands in the transcript (no
+  ``command`` event) and no status-line file like Claude Code (the
+  percentage in the pane is deliberately not scraped) — BUT since omp writes
+  ``usedTokens``/``contextWindow`` on the turn, the parser stamps ``usedPct``
+  with ``source: "cli"`` from them: the number comes straight from the CLI,
+  even without a status line.
 
-PANE — omp Fenster 0 ist die ECHTE, interaktive TUI (ADR-049 loest den
-  headless ``omp -p``-Betrieb von ADR-045 ab; live bestaetigt: ``ps`` zeigt
-  ``omp --hook … --cwd /workspace`` in tmux ``omp-agent:0``). Zwei Formen
-  reichen zur Klassifikation:
-    Arbeitszeile:  `` ⠴ Working… ⟦esc⟧`` bzw. `` ⠇ Reading hostname file ⟦esc⟧``
-                   — der Text WECHSELT, stabil ist die Abbruch-Marke ``⟦esc⟧``.
-    Eingabefeld:   ``╭── π  > … ▶───╮`` / ``╰─   …   ─╯`` — die untere
-                   Rahmenzeile ist das Eingabefeld selbst (leer = bereit,
-                   Text darin = getippter, noch nicht abgeschickter Entwurf).
-                   Dieselbe Regel benutzt ``docker/omp-bridge/bridge.py``
-                   (``_composer_state``) seit 2026-07-12 in Produktion.
+PANE — omp window 0 is the REAL, interactive TUI (ADR-049 replaces the
+  headless ``omp -p`` operation of ADR-045; confirmed live: ``ps`` shows
+  ``omp --hook … --cwd /workspace`` in tmux ``omp-agent:0``). Two shapes
+  suffice for classification:
+    Work line:     `` ⠴ Working… ⟦esc⟧`` or `` ⠇ Reading hostname file ⟦esc⟧``
+                   — the text CHANGES, the abort marker ``⟦esc⟧`` is stable.
+    Input field:   ``╭── π  > … ▶───╮`` / ``╰─   …   ─╯`` — the lower frame
+                   line is the input field itself (empty = ready, text in it
+                   = typed, not yet submitted draft). The same rule is used
+                   by ``docker/omp-bridge/bridge.py`` (``_composer_state``),
+                   in production since 2026-07-12.
 """
 from __future__ import annotations
 
@@ -117,19 +118,19 @@ from app.services.chat_todos import (
 
 logger = logging.getLogger("mc.omp_chat")
 
-#: Der Harness-Wert in ``agents.harness``, fuer den dieser Adapter zustaendig ist.
+#: The harness value in ``agents.harness`` this adapter is responsible for.
 HARNESS = "omp"
 
-#: Prozessname der CLI im Container — fuer ``pane_state.process_alive``.
+#: Process name of the CLI in the container — for ``pane_state.process_alive``.
 PROCESS_NAME = "omp"
 
-#: Unterverzeichnis unter ``~/.mc/agents/<slug>/``, auf das der Container sein
-#: ``…/agent/sessions`` mountet (siehe Modul-Docstring).
+#: Subdirectory under ``~/.mc/agents/<slug>/`` onto which the container mounts
+#: its ``…/agent/sessions`` (see module docstring).
 _SESSIONS_DIRNAME = "omp-sessions"
 
-#: Was omp nach ``/new`` ins Terminal schreibt (live 01.09.2026: ``✔ New
-#: session started``). Ohne das Haekchen verglichen — Symbol und Farbe sind
-#: Kosmetik der TUI, der Text ist die Aussage.
+#: What omp writes to the terminal after ``/new`` (live 2026-09-01: ``✔ New
+#: session started``). Compared without the check mark — symbol and colour
+#: are TUI cosmetics, the text is the statement.
 FRESH_SESSION_MARKER = "New session started"
 
 #: Folder below a per-cwd folder that holds MC's OWN files of a session: the
@@ -152,31 +153,31 @@ _MC_SINK_DIRNAME = ".mc"
 #: are previews, media and blobs, never a session.
 _SESSION_GLOBS = ("*.jsonl", "*/*.jsonl", f"*/{_MC_SINK_DIRNAME}/*.jsonl")
 
-#: Unterverzeichnis im Sessions-Wurzelverzeichnis, in dem der omp-bridge ACP-
-#: Treiber die FLUECHTIGEN Vorschau-Snapshots ablegt (Folge-PR zu #471):
-#: ``<ordner der kopie>/previews/<ts>_<sessionId>.jsonl`` (also
-#: ``<kodiertes-cwd>/previews/`` bzw. ``<kodiertes-cwd>/.mc/previews/``). Es
-#: liegt TIEFER als ``_SESSION_GLOBS`` sucht — die History-/Rollover-Logik
-#: kann diese Dateien also nie mit Transkripten verwechseln — und wird vom
-#: Tailer ausschliesslich ueber :func:`preview_channel` gelesen.
+#: Subdirectory in the sessions root where the omp-bridge ACP driver puts the
+#: VOLATILE preview snapshots (follow-up PR to #471):
+#: ``<copy folder>/previews/<ts>_<sessionId>.jsonl`` (i.e.
+#: ``<encoded-cwd>/previews/`` or ``<encoded-cwd>/.mc/previews/``). It lies
+#: DEEPER than ``_SESSION_GLOBS`` searches — so the history/rollover logic can
+#: never confuse these files with transcripts — and is read by the tailer
+#: exclusively through :func:`preview_channel`.
 _PREVIEWS_DIRNAME = "previews"
 _PREVIEW_SUFFIX = ".jsonl"
 
 
-# ── Session-Aufloesung (I/O) ────────────────────────────────────────────────
+# ── Session resolution (I/O) ────────────────────────────────────────────────
 
 
 def resolve_transcript_dir(agent) -> Path | None:
-    """Wurzelverzeichnis der omp-Transkripte dieses Agenten, oder ``None``.
+    """Root directory of this agent's omp transcripts, or ``None``.
 
-    Fail-closed und explizit auf den Harness gegated: nur ein
-    ``cli-bridge``-Agent mit ``harness == "omp"`` und einem Slug bekommt ein
-    Verzeichnis. „Nicht Claude" ist ausdruecklich KEIN ausreichendes
-    Kriterium (Review-Befund A2 am Claude-Adapter) — Kimi laeuft ebenfalls
-    als cli-bridge und hat ein voellig anderes Format.
+    Fail-closed and explicitly gated on the harness: only a ``cli-bridge``
+    agent with ``harness == "omp"`` and a slug gets a directory. "Not Claude"
+    is explicitly NOT a sufficient criterion (review finding A2 on the Claude
+    adapter) — Kimi also runs as cli-bridge and has a completely different
+    format.
 
-    Enten-typisiert auf ``agent.slug`` / ``agent.agent_runtime`` /
-    ``agent.harness``, damit Tests einen einfachen Stub uebergeben koennen.
+    Duck-typed on ``agent.slug`` / ``agent.agent_runtime`` /
+    ``agent.harness`` so that tests can pass a simple stub.
     """
     slug = getattr(agent, "slug", None)
     if not slug:
@@ -184,12 +185,12 @@ def resolve_transcript_dir(agent) -> Path | None:
     runtime = getattr(agent, "agent_runtime", None)
     harness = getattr(agent, "harness", None)
 
-    # Zweiter erlaubter Fall seit „Chat over ACP" (docs/specs/chat-over-acp.md):
-    # der Hermes-Chat-Daemon laeuft auf dem HOST, schreibt aber exakt dasselbe
-    # omp-Transkriptformat in dieselbe Ordnerform. Damit liest die ganze
-    # Leser-/Vorschau-/Rollover-Kette unveraendert weiter — ein zweites Format
-    # waere reine Doppelarbeit. Das Tor bleibt eng: host + harness „hermes",
-    # nichts anderes.
+    # Second permitted case since "Chat over ACP" (docs/specs/chat-over-acp.md):
+    # the Hermes chat daemon runs on the HOST but writes exactly the same omp
+    # transcript format into the same folder shape. So the whole reader /
+    # preview / rollover chain keeps working unchanged — a second format would
+    # be pure duplicate work. The gate stays narrow: host + harness "hermes",
+    # nothing else.
     if runtime == "host" and harness == "hermes":
         return _host_home() / ".mc" / "agents" / slug / _SESSIONS_DIRNAME
 
@@ -200,24 +201,24 @@ def resolve_transcript_dir(agent) -> Path | None:
     return _host_home() / ".mc" / "agents" / slug / _SESSIONS_DIRNAME
 
 
-#: Name der Zustandsdatei des Chat-Daemons (``docker/omp-bridge/acp_chat.py``
-#: ``_STATE_FILENAME``). Er schreibt sie neben sein Transkript; ihr Feld
-#: ``transcript`` ist der ZEIGER auf die Chat-Sitzung (docs/specs/chat-over-
-#: acp.md). Gilt fuer jeden ACP-Chat-Daemon, der dieses Transkriptformat
-#: schreibt (omp im Container, Hermes auf dem Host).
+#: Name of the chat daemon's state file (``docker/omp-bridge/acp_chat.py``
+#: ``_STATE_FILENAME``). It writes it next to its transcript; its field
+#: ``transcript`` is the POINTER to the chat session (docs/specs/chat-over-
+#: acp.md). Applies to every ACP chat daemon that writes this transcript
+#: format (omp in the container, Hermes on the host).
 CHAT_STATE_FILENAME = "acp-chat-state.json"
 
-#: Arbeitsverzeichnisse IM CONTAINER, in denen unter ACP nur TASKS laufen
-#: (Task-Worktrees, Task-Ordner). Bewusst am Container-Layout verankert, nicht
-#: an einem beliebigen Pfad-Segment: ein Host-Chat (Hermes), dessen eigener
-#: Pfad zufaellig ``worktrees`` enthaelt, ist kein Task.
+#: Working directories INSIDE THE CONTAINER in which only TASKS run under ACP
+#: (task worktrees, task folders). Deliberately anchored to the container
+#: layout, not to an arbitrary path segment: a host chat (Hermes) whose own
+#: path happens to contain ``worktrees`` is not a task.
 _TASK_CWD_PREFIXES = ("/workspace/worktrees/", "/workspace/_tasks/")
 
 
 def chat_state_file(tdir: Path) -> Path | None:
-    """Die juengste ``acp-chat-state.json`` unter ``tdir`` (Wurzel oder eine
-    Ebene tief), oder ``None``. Ein Agent kann mehrere cwd-Ordner haben —
-    die zuletzt geschriebene Datei ist die des laufenden Daemons."""
+    """The newest ``acp-chat-state.json`` under ``tdir`` (root or one level
+    deep), or ``None``. An agent can have several cwd folders — the most
+    recently written file is the running daemon's."""
     newest: Path | None = None
     newest_mtime = -1.0
     for pattern in (CHAT_STATE_FILENAME, f"*/{CHAT_STATE_FILENAME}"):
@@ -237,24 +238,24 @@ def chat_state_file(tdir: Path) -> Path | None:
 
 
 def _pointed_chat_transcript(tdir: Path) -> Path | None:
-    """Die Transkript-Datei, die der Chat-Daemon als SEINE Sitzung nennt.
+    """The transcript file the chat daemon names as ITS session.
 
-    Der Daemon schreibt den Pfad aus SEINER Sicht (im Container
-    ``/home/agent/.omp/...``) — auf dem Host zaehlen nur der Dateiname und
-    der cwd-Ordner. Aufgeloest wird darum ausschliesslich INNERHALB von
-    ``tdir``, in dieser Reihenfolge:
+    The daemon writes the path from ITS point of view (in the container
+    ``/home/agent/.omp/...``) — on the host only the file name and the cwd
+    folder count. Resolution therefore happens exclusively INSIDE ``tdir``,
+    in this order:
 
-    1. ``<tdir>/<ordner>/<datei>``
-    2. ``<tdir>/<ordner>/.mc/<datei>``
-    3. ``<ordner der zustandsdatei>/<datei>``
-    4. ``<ordner der zustandsdatei>/.mc/<datei>``
+    1. ``<tdir>/<folder>/<file>``
+    2. ``<tdir>/<folder>/.mc/<file>``
+    3. ``<folder of the state file>/<file>``
+    4. ``<folder of the state file>/.mc/<file>``
 
-    ``<ordner>`` ist der cwd-Ordner — zeigt der Zeiger schon in ``.mc/``,
-    der Name DARUEBER. So findet ein alter Zeiger (ohne ``.mc/``) die
-    verschobene Kopie, und ein neuer Zeiger (mit ``.mc/``) die Datei auch
-    dann, wenn sie wieder am alten Ort liegt (Rueckweg des Umzugs). Ein
-    Zeiger, der aus dem Baum hinauszeigt oder auf eine (noch) fehlende
-    Datei, zaehlt nicht — dann gilt der Rueckfall."""
+    ``<folder>`` is the cwd folder — if the pointer already points into
+    ``.mc/``, the name ABOVE it. So an old pointer (without ``.mc/``) finds
+    the moved copy, and a new pointer (with ``.mc/``) finds the file even if
+    it lies in the old place again (the way back of the move). A pointer that
+    points out of the tree or to a (still) missing file does not count — the
+    fallback applies then."""
     state_file = chat_state_file(tdir)
     if state_file is None:
         return None
@@ -298,10 +299,10 @@ def _pointed_chat_transcript(tdir: Path) -> Path | None:
     return None
 
 
-#: Sitzungen, die als Task-Sitzung ERKANNT sind, je ``(ordner, sitzungs-id)``.
-#: Nur positive Antworten werden gemerkt: Task-Sein aendert sich nie zurueck,
-#: aber der Kopf mit ``taskId`` (Bridge-Datei) kann eine Sekunde NACH omps
-#: eigener Datei erscheinen — ein gemerktes "nein" waere dann falsch.
+#: Sessions that were RECOGNISED as task sessions, per ``(folder, session id)``.
+#: Only positive answers are remembered: being a task never changes back, but
+#: the header with ``taskId`` (bridge file) can appear a second AFTER omp's own
+#: file — a remembered "no" would then be wrong.
 _TASK_SESSION_CACHE: set[tuple[str, str]] = set()
 
 
@@ -348,13 +349,12 @@ def session_files(path: Path) -> list[Path]:
 
 
 def is_task_session(path: Path) -> bool:
-    """Gehoert ``path`` zu einer Task-Sitzung (nicht zum Chat)?
+    """Does ``path`` belong to a task session (not to the chat)?
 
-    Ja, wenn irgendeine Datei DERSELBEN Sitzung (:func:`session_files` —
-    Ordner und sein ``.mc/``) einen ``taskId`` im Kopf traegt (das schreibt
-    nur der Bridge-Sink des Task-Pfads — omps eigene Datei hat ihn nie) oder
-    wenn die Sitzung in einem Task-Arbeitsverzeichnis laeuft (Worktree,
-    Task-Ordner)."""
+    Yes, if any file of the SAME session (:func:`session_files` — folder and
+    its ``.mc/``) carries a ``taskId`` in its header (only the bridge sink of
+    the task path writes that — omp's own file never has it) or if the
+    session runs in a task working directory (worktree, task folder)."""
     session_id = session_id_for(path)
     key = (str(_session_folder(path)), session_id)
     if key in _TASK_SESSION_CACHE:
@@ -378,9 +378,9 @@ def is_task_session(path: Path) -> bool:
 
 
 def _session_mtime(path: Path) -> float:
-    """Juengste mtime ueber alle Dateien DERSELBEN Sitzung (Ordner und sein
-    ``.mc/``) — unter ACP schreiben omp und der Bridge-Sink je eine eigene
-    Datei, und ``live`` soll die Sitzung meinen, nicht die eine Datei."""
+    """Newest mtime over all files of the SAME session (folder and its
+    ``.mc/``) — under ACP omp and the bridge sink each write a file of their
+    own, and ``live`` should mean the session, not the one file."""
     session_id = session_id_for(path)
     best = -1.0
     files = [path] + [f for f in session_files(path) if f != path]
@@ -394,26 +394,26 @@ def _session_mtime(path: Path) -> float:
     return best
 
 
-#: Laufzeit, unter der ein Harness mit omp-Transkripten seinen Chat fuehren
-#: KANN — exakt die zwei Faelle, fuer die :func:`resolve_transcript_dir` ein
-#: Verzeichnis liefert. Damit fragt :func:`chat_runs_over_acp` dieselbe
-#: Entscheidungsfunktion wie jeder andere ACP-Konsument
-#: (``acp_chat_transport.headless_chat_kind``), statt eine zweite zu pflegen.
+#: Runtime under which a harness with omp transcripts CAN run its chat —
+#: exactly the two cases for which :func:`resolve_transcript_dir` returns a
+#: directory. So :func:`chat_runs_over_acp` asks the same decision function as
+#: every other ACP consumer (``acp_chat_transport.headless_chat_kind``)
+#: instead of maintaining a second one.
 _RUNTIME_FOR_HARNESS = {HARNESS: "cli-bridge", "hermes": "host"}
 
 
 def chat_runs_over_acp(harness: str | None) -> bool:
-    """Fuehrt ein Agent dieses Harness seinen Chat ueber den ACP-Daemon?
+    """Does an agent of this harness run its chat through the ACP daemon?
 
-    Nur dann gibt es einen Zeiger (``acp-chat-state.json``), der etwas
-    bedeutet, und nur dann laufen Tasks in EIGENEN Sitzungen neben dem Chat.
-    Unter dem nativen Treiber (Rueckweg ``OMP_DRIVER_DEFAULT=native`` bzw.
-    ``HERMES_DRIVER`` != acp) tippt der Operator in die TUI in Fenster 0, die
-    die Bridge fuer einen Task mit dem Task-cwd neu startet — dort ist eine
-    Worktree-Sitzung sehr wohl der Chat, und eine liegengebliebene
-    Zustandsdatei aus einer frueheren ACP-Zeit zeigt auf eine tote Sitzung.
-    Der Treiber haengt nur am Harness und an globalen Schaltern, darum
-    reicht der Harness."""
+    Only then is there a pointer (``acp-chat-state.json``) that means
+    something, and only then do tasks run in sessions OF THEIR OWN beside the
+    chat. Under the native driver (way back ``OMP_DRIVER_DEFAULT=native`` or
+    ``HERMES_DRIVER`` != acp) the operator types into the TUI in window 0,
+    which the bridge restarts for a task with the task cwd — there a
+    worktree session is very much the chat, and a leftover state file from an
+    earlier ACP time points to a dead session.
+    The driver depends only on the harness and on global switches, so the
+    harness is enough."""
     from app.services.acp_chat_transport import headless_chat_kind
 
     runtime = _RUNTIME_FOR_HARNESS.get(harness or "")
@@ -426,36 +426,36 @@ def chat_runs_over_acp(harness: str | None) -> bool:
 def find_active_session(
     tdir: Path, *, acp_chat: bool | None = None
 ) -> tuple[Path, dict[str, Any]] | None:
-    """Die CHAT-Sitzung unter ``tdir`` — die, die der Agenten-Chat zeigt.
+    """The CHAT session under ``tdir`` — the one the agent chat shows.
 
-    ``acp_chat`` sagt, ob der Chat ueber den ACP-Daemon laeuft. ``None``
-    (der omp-Adapter): zur Aufrufzeit aus dem Treiber des omp-Harness
-    (:func:`chat_runs_over_acp`). Der Hermes-Adapter setzt es aus
+    ``acp_chat`` says whether the chat runs through the ACP daemon. ``None``
+    (the omp adapter): determined at call time from the omp harness's driver
+    (:func:`chat_runs_over_acp`). The Hermes adapter sets it from
     ``HERMES_DRIVER``.
 
-    ``acp_chat=False`` (nativer Treiber, auch der Flotten-Rueckweg
-    ``OMP_DRIVER_DEFAULT=native``): die zuletzt geschriebene Sitzung, nichts
-    ausgenommen und kein Zeiger — das Verhalten vor dieser Aenderung.
+    ``acp_chat=False`` (native driver, also the fleet's way back
+    ``OMP_DRIVER_DEFAULT=native``): the most recently written session,
+    nothing excluded and no pointer — the behaviour before this change.
 
     ``acp_chat=True``:
 
-    1. Der Zeiger des Chat-Daemons (``acp-chat-state.json`` → ``transcript``)
-       entscheidet. Ein ACP-Agent fuehrt Chat und Tasks PARALLEL: beide
-       schreiben Transkripte in denselben Baum, oft im Sekundentakt. "Die
-       neueste Datei" sprang darum zwischen Chat und Task hin und her
-       (Operator-Befund 19.10.2026: "als wuerde er zwischen zwei Sessions
-       wechseln") — Verlauf, Live-Strom und Status-Badge gleich mit. Nach
-       ``/new`` schreibt der Daemon den neuen Zeiger, und der Chat folgt.
-    2. Ohne Zeiger (TUI-Treiber, Daemon hat noch nicht geschrieben, Zeiger
-       auf eine fehlende Datei): die zuletzt geschriebene Sitzung — aber NIE
-       eine Task-Sitzung (:func:`is_task_session`).
+    1. The chat daemon's pointer (``acp-chat-state.json`` → ``transcript``)
+       decides. An ACP agent runs chat and tasks IN PARALLEL: both write
+       transcripts into the same tree, often every second. "The newest file"
+       therefore jumped back and forth between chat and task (operator
+       finding 2026-10-19: "as if it were switching between two sessions") —
+       history, live stream and status badge along with it. After ``/new``
+       the daemon writes the new pointer, and the chat follows.
+    2. Without a pointer (TUI driver, daemon has not written yet, pointer to
+       a missing file): the most recently written session — but NEVER a task
+       session (:func:`is_task_session`).
 
-    omp legt je Arbeitsverzeichnis einen Unterordner an (``--workspace--``,
-    ``--workspace-worktrees-…--``) — gesucht wird darum eine Ebene tief.
+    omp creates a subfolder per working directory (``--workspace--``,
+    ``--workspace-worktrees-…--``) — so the search goes one level deep.
 
-    Rueckgabe wie beim Claude-Adapter: ``(pfad, meta)`` mit
-    ``{"sessionId", "mtime", "live"}``. ``None``, wenn es das Verzeichnis
-    nicht gibt oder keine Chat-Sitzung darin liegt.
+    Returns like the Claude adapter: ``(path, meta)`` with
+    ``{"sessionId", "mtime", "live"}``. ``None`` if the directory does not
+    exist or no chat session lies in it.
     """
     if not tdir.is_dir():
         return None
@@ -489,12 +489,12 @@ def find_active_session(
 
 
 def _newest_session(tdir: Path, *, skip_tasks: bool) -> Path | None:
-    """Die zuletzt geschriebene Sitzung — mit ``skip_tasks`` (ACP-Rueckfall
-    ohne Zeiger) ohne Task-Sitzungen.
+    """The most recently written session — with ``skip_tasks`` (ACP fallback
+    without a pointer) without task sessions.
 
-    Rangfolge nach dem Zeitstempel des LETZTEN EINTRAGS, nicht nach mtime —
-    eine beruehrte Altdatei wuerde sonst die laufende Sitzung verdecken
-    (siehe transcript_chat.last_entry_timestamp)."""
+    Ranked by the timestamp of the LAST ENTRY, not by mtime — a touched old
+    file would otherwise hide the running session (see
+    transcript_chat.last_entry_timestamp)."""
     from app.services.transcript_chat import last_entry_timestamp
 
     ranked: list[tuple[float, float, Path]] = []
@@ -515,27 +515,27 @@ def _newest_session(tdir: Path, *, skip_tasks: bool) -> Path | None:
 
 
 def session_scan_root(session_path: Path) -> Path:
-    """Von einer Session-Datei zurueck auf die Sessions-WURZEL.
+    """From a session file back to the sessions ROOT.
 
-    Genau ueber dieser Wurzel muss der Rollover-Scan laufen: wechselt der
-    Agent das Arbeitsverzeichnis, legt omp die neue Session in einem ANDEREN
-    Unterordner an, und ein Scan nur im alten Ordner wuerde den Wechsel nie
-    bemerken.
+    The rollover scan must run exactly over this root: if the agent changes
+    its working directory, omp creates the new session in a DIFFERENT
+    subfolder, and a scan only in the old folder would never notice the
+    change.
 
-    Die Wurzel wird am VERZEICHNISNAMEN erkannt (``_SESSIONS_DIRNAME``) —
-    demselben Namen, den ``resolve_transcript_dir`` baut — und nicht durch
-    Zaehlen von ``.parent``. Zwei Ebenen hoch stimmt nur fuer das uebliche
-    Layout ``<wurzel>/<kodiertes-cwd>/<datei>.jsonl``; fuer eine FLACHE
-    Datei direkt unter der Wurzel (``find_active_session`` unterstuetzt das
-    ausdruecklich, ``_SESSION_GLOBS``) landete man eine Ebene ZU HOCH — in
-    ``~/.mc/agents/<slug>``. Dort liegt ``claude-config/history.jsonl``, und
-    der Rollover-Scan haette dieses fremde Transkript als „neuere Session"
-    gesehen: ``resolve_aliveness`` meldet ``ended`` fuer eine LEBENDE
-    Sitzung, und der Tailer versucht jeden Tick einen Rollover dorthin.
+    The root is recognised by the DIRECTORY NAME (``_SESSIONS_DIRNAME``) —
+    the same name ``resolve_transcript_dir`` builds — and not by counting
+    ``.parent``. Two levels up is only right for the usual layout
+    ``<root>/<encoded-cwd>/<file>.jsonl``; for a FLAT file directly under
+    the root (``find_active_session`` explicitly supports that,
+    ``_SESSION_GLOBS``) one would end up one level TOO HIGH — in
+    ``~/.mc/agents/<slug>``. ``claude-config/history.jsonl`` lies there, and
+    the rollover scan would have seen this foreign transcript as a "newer
+    session": ``resolve_aliveness`` reports ``ended`` for a LIVE session, and
+    the tailer attempts a rollover there every tick.
 
-    Ohne ``omp-sessions`` im Pfad (heute nur in Tests) bleibt es beim
-    Ordner der Datei selbst — lieber einen cwd-Wechsel verpassen als in
-    einen fremden Baum hinauslaufen.
+    Without ``omp-sessions`` in the path (today only in tests) it stays at
+    the file's own folder — better to miss a cwd change than to run out into
+    a foreign tree.
     """
     for parent in session_path.parents:
         if parent.name == _SESSIONS_DIRNAME:
@@ -546,14 +546,13 @@ def session_scan_root(session_path: Path) -> Path:
 def transcript_allowed(agent, path: Path) -> bool:
     """Privacy-Tor, fail-closed.
 
-    omp-Sessions liegen pro Agent in einem eigenen Bind-Mount
-    (``~/.mc/agents/<slug>/omp-sessions``) — anders als Boss teilt sich hier
-    kein Agent ein Verzeichnis mit den privaten Sitzungen des Operators.
-    Trotzdem wird NICHT einfach ``True`` zurueckgegeben: geprueft wird, dass
-    der Pfad tatsaechlich unterhalb des Verzeichnisses DIESES Agenten liegt.
-    Ein Aufrufer, der einen fremden Pfad mitgibt (Rollover-Pruefung, Test,
-    kuenftiger Aufrufer), faellt damit sauber durch, statt ein fremdes
-    Transkript freizugeben.
+    omp sessions lie per agent in a bind mount of their own
+    (``~/.mc/agents/<slug>/omp-sessions``) — unlike Boss, no agent here
+    shares a directory with the operator's private sessions.
+    Still, it does NOT simply return ``True``: it checks that the path
+    actually lies below THIS agent's directory. A caller that passes a
+    foreign path (rollover check, test, future caller) falls through
+    cleanly instead of releasing a foreign transcript.
     """
     tdir = resolve_transcript_dir(agent)
     if tdir is None:
@@ -567,39 +566,38 @@ def transcript_allowed(agent, path: Path) -> bool:
 
 
 def _session_id_from_stem(stem: str) -> str:
-    """Die Sitzungs-UUID aus einem Transkript-Dateistamm ``<ts>_<uuid>``.
+    """The session UUID from a transcript file stem ``<ts>_<uuid>``.
 
-    Der Zeitstempel-Teil enthaelt keinen Unterstrich, die UUID also der Rest
-    nach dem ersten. Geteilt aus ``preview_channel`` (Session-Bindung) und
-    ``session_id_for`` (Rollover-Vergleich) — beide brauchen exakt dieselbe
-    Extraktion, und zwei leicht abweichende Kopien waeren genau die Falle,
-    die ein gemeinsamer Helfer verhindert."""
+    The timestamp part contains no underscore, so the UUID is the rest after
+    the first one. Shared by ``preview_channel`` (session binding) and
+    ``session_id_for`` (rollover comparison) — both need exactly the same
+    extraction, and two slightly different copies would be exactly the trap
+    a shared helper prevents."""
     return stem.split("_", 1)[1] if "_" in stem else stem
 
 
 def session_id_for(path: Path) -> str:
-    """Die stabile Sitzungs-UUID einer Transkript-Datei — fuer den Tailer-
-    Rollover-Vergleich (``transcript_chat.ChatTailerManager.
-    _is_genuine_rollover``), der sonst JEDEN Pfadwechsel als neue Sitzung
-    liest.
+    """The stable session UUID of a transcript file — for the tailer
+    rollover comparison (``transcript_chat.ChatTailerManager.
+    _is_genuine_rollover``), which otherwise reads EVERY path change as a new
+    session.
 
-    Unter ``OMP_DRIVER=acp`` schreiben ZWEI unabhaengige Prozesse je eine
-    eigene Datei fuer DIESELBE Sitzung in denselben cwd-Ordner: die native
-    omp-CLI und der ACP-Bridge-Sink (``docker/omp-bridge/acp_chat_events.
-    ChatEventSink`` — dessen eigener Docstring sagt „the same shape omp
-    writes", bewusst dasselbe Schema). Beide Dateinamen tragen dieselbe
-    Sitzungs-UUID, nur mit unterschiedlich genauem Zeitstempel-Praefix
-    (Sekunden vs. Millisekunden+``Z``), und beide wachsen ueber einen langen
-    Zug mit vielen Werkzeugaufrufen unabhaengig weiter — „die neueste Datei"
-    kann darum im Sekundentakt zwischen ihnen hin- und herspringen, OHNE
-    dass sich die Sitzung je aendert (Operator-Befund 04.10.2026: der
-    Kontext-Ring im Composer blinkte deshalb waehrend eines laufenden Zugs
-    mehrfach weg/zurueck — jeder Sprung loeste einen echten, aber
-    FALSCHEN ``session_changed`` auf dem SSE-Strom aus).
+    Under ``OMP_DRIVER=acp`` TWO independent processes each write a file of
+    their own for the SAME session into the same cwd folder: the native omp
+    CLI and the ACP bridge sink (``docker/omp-bridge/acp_chat_events.
+    ChatEventSink`` — whose own docstring says "the same shape omp
+    writes", deliberately the same schema). Both file names carry the same
+    session UUID, only with a timestamp prefix of different precision
+    (seconds vs. milliseconds+``Z``), and both keep growing independently
+    over a long turn with many tool calls — "the newest file" can therefore
+    jump back and forth between them every second WITHOUT the session ever
+    changing (operator finding 2026-10-04: the context ring in the composer
+    therefore blinked away/back several times during a running turn — every
+    jump triggered a real but FALSE ``session_changed`` on the SSE stream).
 
-    Vergleicht der Aufrufer zwei Pfaden ueber diese Funktion statt ueber den
-    Pfad selbst, ist eine Geschwisterdatei mit derselben UUID keine neue
-    Sitzung mehr."""
+    If the caller compares two paths through this function instead of
+    through the path itself, a sibling file with the same UUID is no longer
+    a new session."""
     return _session_id_from_stem(path.stem)
 
 
@@ -844,29 +842,27 @@ def session_cwd(path: Path) -> str | None:
 
 
 def preview_channel(session_path: Path) -> Path | None:
-    """Die Vorschau-Kanal-Datei zu einer ACP-Session, oder ``None``.
+    """The preview channel file of an ACP session, or ``None``.
 
-    Der omp-bridge ACP-Treiber schreibt die fluechtigen Vorschau-Snapshots
-    (Folge-PR zu #471) NICHT mehr in die Transkript-JSONL, sondern in eine
-    Schwesterdatei unter ``previews/``. Diese Funktion leitet aus dem Pfad
-    der getailten Transkript-Session die zugehoerige Vorschau-Datei her —
-    das juengste ``*.jsonl`` im ``previews/``-Ordner desselben cwd-Ordners,
-    das DIESE Session traegt.
+    The omp-bridge ACP driver no longer writes the volatile preview snapshots
+    (follow-up PR to #471) into the transcript JSONL but into a sibling file
+    under ``previews/``. This function derives the matching preview file from
+    the path of the tailed transcript session — the newest ``*.jsonl`` in the
+    ``previews/`` folder of the same cwd folder that carries THIS session.
 
-    Session-Bindung (Operator-Befund 16.09.2026): Transkript
-    (``<ts>_<sessionId>.jsonl``, ``ChatEventSink``) und Vorschau
-    (``<ts>_<sessionId>_<uniq>.jsonl``, ``PreviewEventSink``) tragen
-    dieselbe ACP-Session-ID. Ohne Bindung gewann nach einem Container-
-    neustart die juengste FREMDE Datei einer beendeten Session — der Verlauf
-    zeigte die neue, leere Session („No messages yet"), waehrend LIVE
-    PREVIEW den letzten Zug VOR dem Neustart nachspielte. Zwei Quellen, die
-    auseinanderlaufen. Sichtbarkeitsregel, die dadurch entsteht: eine
-    Vorschau existiert nur zu einer Session, deren Transkript der Tailer
-    gerade liest; beim Oeffnen eines ruhenden Agenten gibt es keine.
+    Session binding (operator finding 2026-09-16): transcript
+    (``<ts>_<sessionId>.jsonl``, ``ChatEventSink``) and preview
+    (``<ts>_<sessionId>_<uniq>.jsonl``, ``PreviewEventSink``) carry the same
+    ACP session ID. Without binding, after a container restart the newest
+    FOREIGN file of an ended session won — the history showed the new, empty
+    session ("No messages yet") while LIVE PREVIEW replayed the last turn
+    BEFORE the restart. Two sources that diverge. The visibility rule that
+    results: a preview exists only for a session whose transcript the tailer
+    is currently reading; when opening an idle agent there is none.
 
-    Fail-closed: fehlt der Ordner, ist er leer oder traegt keine Datei
-    diese Session (native Sitzung, alter Stand), gibt es keine Vorschau
-    ueber diesen Kanal — der Pane-Strom bleibt unberuehrt.
+    Fail-closed: if the folder is missing, empty or no file carries this
+    session (native session, old state), there is no preview through this
+    channel — the pane stream stays untouched.
     """
     pdir = session_path.parent / _PREVIEWS_DIRNAME
     session_id = _session_id_from_stem(session_path.stem)
@@ -889,11 +885,11 @@ def preview_channel(session_path: Path) -> Path | None:
     return newest
 
 
-# ── Parser (rein) ───────────────────────────────────────────────────────────
+# ── Parser (pure) ───────────────────────────────────────────────────────────
 
-#: Zeilentypen, die bewusst KEIN Chat-Ereignis erzeugen. Explizit gelistet,
-#: damit ein unbekannter Typ vom bekannten-aber-stummen unterscheidbar ist
-#: (Debug-Log nur beim wirklich Unbekannten).
+#: Line types that deliberately produce NO chat event. Listed explicitly so
+#: that an unknown type can be told apart from a known-but-silent one (debug
+#: log only for the truly unknown).
 _SILENT_TYPES = frozenset(
     {
         "title",
@@ -904,19 +900,19 @@ _SILENT_TYPES = frozenset(
     }
 )
 
-#: ``custom``-Untertypen, die kein Chat-Ereignis erzeugen.
-#: ``tool_execution_start`` spiegelt nur den ``toolCall``-Block, den der
-#: Assistant-Eintrag bereits getragen hat — daraus ein zweites Werkzeug-
-#: Ereignis zu bauen wuerde jede Karte doppeln.
+#: ``custom`` subtypes that produce no chat event.
+#: ``tool_execution_start`` only mirrors the ``toolCall`` block that the
+#: assistant entry already carried — building a second tool event from it
+#: would duplicate every card.
 _SILENT_CUSTOM_TYPES = frozenset({"tool_execution_start", "session_exit", "autoresearch-control"})
 
-#: Werkzeuge, deren Titel aus einem Pfad-Argument gebaut wird.
+#: Tools whose title is built from a path argument.
 _PATH_TOOLS = {"read": "Read", "write": "Write", "edit": "Edit"}
 
-#: Ergebnis-Text wird auf dieselbe Laenge gekuerzt wie beim Claude-Adapter
-#: (``transcript_chat._RESULT_TRUNCATE_LEN``) — die Kuerzung dort passiert
-#: erst beim Merge, hier schon beim Zusammenfuegen der Bloecke, damit ein
-#: 500-KB-Bash-Ergebnis nicht erst komplett im Speicher landet.
+#: Result text is truncated to the same length as in the Claude adapter
+#: (``transcript_chat._RESULT_TRUNCATE_LEN``) — the truncation there happens
+#: only at merge time, here already when joining the blocks, so that a
+#: 500 KB bash result does not first land completely in memory.
 _RESULT_TRUNCATE_LEN = 4000
 
 #: Longest operator message a ``chat_error`` card may offer to send again
@@ -925,25 +921,25 @@ _RESULT_TRUNCATE_LEN = 4000
 #: a text that passes here is never refused when it is sent.
 _RETRY_TEXT_MAX_CHARS = 8000
 
-#: Ein ``fileMention``-Eintrag traegt den ganzen Dateiinhalt. Im Chat zeigen
-#: wir Kopf + Anfang, nicht die ganze Datei.
+#: A ``fileMention`` entry carries the whole file content. In the chat we
+#: show header + beginning, not the whole file.
 _READ_HEADER = re.compile(r"^\[.*#[0-9A-Za-z]+\]$")
 _LINE_NUMBER = re.compile(r"^\d+:")
 _MENTION_TRUNCATE_LEN = 2000
 
 
 def build_tool_title(name: str, args: dict[str, Any]) -> str:
-    """Kurzer, lesbarer Titel fuer einen omp-Werkzeugaufruf.
+    """Short, readable title for an omp tool call.
 
-    omp-Werkzeuge heissen klein (``read``, ``bash``, ``edit``, …) und tragen
-    ihre Argumente unter anderen Schluesseln als Claude Code (``path`` statt
-    ``file_path``, ``command``, ``pattern``). Zusaetzlich gibt es ``i`` — die
-    Kurzabsicht, die manche Treiber (z.B. `hermes acp`, docker/omp-bridge/
-    acp_chat_events.py `_tool_seed`) als EINZIGES Argument mitschicken, ohne
-    ``command``/``path``/``pattern`` ueberhaupt zu setzen. Ein Titel, der nur
-    auf dem sprechenden Argument aufbaut, wird dann leer (bzw. beim Bash-Titel
-    zum nackten ``"$"``) — jeder Zweig faellt deshalb selbst auf ``i`` zurueck,
-    bevor der Aufrufer ganz am Werkzeugnamen landet.
+    omp tools are lowercase (``read``, ``bash``, ``edit``, …) and carry their
+    arguments under other keys than Claude Code (``path`` instead of
+    ``file_path``, ``command``, ``pattern``). In addition there is ``i`` —
+    the short intent that some drivers (e.g. `hermes acp`, docker/omp-bridge/
+    acp_chat_events.py `_tool_seed`) send as the ONLY argument, without
+    setting ``command``/``path``/``pattern`` at all. A title that builds only
+    on the telling argument then becomes empty (or, for the bash title, the
+    bare ``"$"``) — so every branch falls back to ``i`` itself, before the
+    caller ends up at the bare tool name altogether.
     """
     intent = args.get("i")
     intent = intent.strip() if isinstance(intent, str) else ""
@@ -1022,11 +1018,11 @@ def _basename(path: Any) -> str:
 
 
 def _blocks_to_text(content: Any) -> str:
-    """Flacht eine omp-Blockliste zu Text ab.
+    """Flattens an omp block list to text.
 
-    ``image``-Bloecke tragen nur eine Blob-Referenz (``blob:sha256:…``) und
-    keinen darstellbaren Inhalt — sie werden als Marke vermerkt, damit der
-    Operator sieht, DASS ein Bild kam, statt dass es spurlos verschwindet.
+    ``image`` blocks carry only a blob reference (``blob:sha256:…``) and no
+    displayable content — they are noted as a marker so that the operator
+    sees THAT an image arrived, instead of it vanishing without a trace.
     """
     if isinstance(content, str):
         return content
@@ -1042,15 +1038,15 @@ def _blocks_to_text(content: Any) -> str:
             if isinstance(text, str):
                 parts.append(text)
         elif btype == "image":
-            parts.append(f"[Bild: {block.get('mimeType') or 'image'}]")
+            parts.append(f"[Image: {block.get('mimeType') or 'image'}]")
     return "\n".join(parts)
 
 
 def _strip_read_format(content: str) -> str:
-    """omp legt den Inhalt einer ``@datei`` in seinem Leseformat ab:
-    ``[pfad#HASH]`` als Kopfzeile, dann jede Zeile mit ``N:`` davor. Das ist
-    omps Zeilenzaehler, nicht der Auftrag — im Chat stand er trotzdem
-    (``1:# Operating Card — Alpha``, Marks Screenshot 04.09.2026)."""
+    """omp stores the content of a ``@file`` in its read format:
+    ``[path#HASH]`` as header line, then every line prefixed with ``N:``. That
+    is omp's line counter, not the job — yet it showed up in the chat
+    (``1:# Operating Card — Alpha``, the operator's screenshot 2026-09-04)."""
     lines = content.split("\n")
     if lines and _READ_HEADER.match(lines[0]):
         lines = lines[1:]
@@ -1068,20 +1064,20 @@ _NEW_TASK_RE = re.compile(
 
 
 def _mention_source(name: str | None, content: str) -> dict[str, Any] | None:
-    """Herkunft einer ``@datei``-Erwaehnung, maschinenlesbar fuer das Chat-Motiv.
+    """Origin of a ``@file`` mention, machine-readable for the chat motif.
 
-    Zeilen „von aussen" sollen zugeklappt auf einen Blick erkennbar sein, mit
-    eigenem Motiv je Herkunft. Das Frontend soll dafuer nicht an Dateinamen
-    herumraten, also entscheidet der Parser:
+    Lines "from outside" should be recognisable at a glance when collapsed,
+    with a motif of their own per origin. The frontend should not guess at
+    file names for that, so the parser decides:
 
-    * ``task-….md`` → ``task``. Der Titel steht in der Auftragsdatei erst
-      hinter der Operating Card — also weit hinter den
-      ``_MENTION_TRUNCATE_LEN`` Zeichen, die im Chat mitgezeigt werden. Er
-      wird deshalb hier aus dem UNGEKUERZTEN Inhalt gelesen.
-    * ``.msg-nudge.msg`` → ``nudge`` (Anstoss „schau in den Posteingang").
-    * ``0000000N__….msg`` → ``inbox`` (ueber MC zugestellte Nachricht).
+    * ``task-….md`` → ``task``. The title is in the job file only after the
+      Operating Card — so far behind the ``_MENTION_TRUNCATE_LEN`` characters
+      that are shown in the chat. It is therefore read here from the
+      UNTRUNCATED content.
+    * ``.msg-nudge.msg`` → ``nudge`` (nudge "look in the inbox").
+    * ``0000000N__….msg`` → ``inbox`` (message delivered via MC).
 
-    Ohne einzelnen Absender (mehrere Dateien) wird keine Herkunft behauptet.
+    Without a single sender (several files) no origin is claimed.
     """
     if not name:
         return None
@@ -1098,23 +1094,23 @@ def _mention_source(name: str | None, content: str) -> dict[str, Any] | None:
     return None
 
 
-#: omps Werkzeug, das Helfer (Subagenten) startet.
+#: omp's tool that starts helpers (subagents).
 _HELPER_TOOL = "task"
-#: omps Werkzeug, mit dem der Agent Hintergrund-Jobs abfragt/abwartet.
+#: omp's tool with which the agent polls/awaits background jobs.
 _JOB_TOOL = "job"
-#: Endzustaende eines Jobs im ``job``-Ergebnis (wie im Frontend, helpers.ts).
+#: Final states of a job in the ``job`` result (as in the frontend, helpers.ts).
 _FINAL_JOB_STATES = {
     "completed", "done", "success", "failed", "error", "killed", "aborted",
     "cancelled", "stopped",
 }
-#: ``details.progress[].status`` -> Zustand. Unbekanntes verwirft die Liste.
+#: ``details.progress[].status`` -> state. Anything unknown discards the list.
 _PROGRESS_STATES = {
     "pending": "working", "queued": "working", "running": "working",
     "in_progress": "working", "completed": "done", "done": "done",
     "success": "done", "failed": "failed", "error": "failed",
     "aborted": "failed", "cancelled": "failed",
 }
-#: Die Kopfzeile je Rueckmeldung in ``async-result`` (live 16.09.2026):
+#: The header line per report in ``async-result`` (live 2026-09-16):
 #: ``<task-result id="X" agent="scout" status="failed (exit 1)" duration="4.0s">``.
 _TASK_RESULT_RE = re.compile(
     r'<task-result\s+id="(?P<id>[^"]{1,200})"[^>]*?\sstatus="(?P<status>[^"]{0,100})"'
@@ -1122,7 +1118,7 @@ _TASK_RESULT_RE = re.compile(
 
 
 def _helpers_from_task_args(args: dict[str, Any]) -> list[dict[str, Any]] | None:
-    """Die Helfer, die ein ``task``-Aufruf START — vor jedem Ergebnis."""
+    """The helpers that a ``task`` call STARTS — before any result."""
     tasks = args.get("tasks")
     if not isinstance(tasks, list):
         return None
@@ -1157,18 +1153,17 @@ def _helpers_from_progress(progress: Any) -> list[dict[str, Any]] | None:
 
 
 class OmpLineParser:
-    """Zustandsbehafteter Zeilen-Parser: eine Rohzeile -> 0..n ChatEvents.
+    """Stateful line parser: one raw line -> 0..n ChatEvents.
 
-    Der Zustand ist bewusst minimal — die zuletzt gesehene Effort-Stufe
-    (``thinking_level_change``), weil omp sie in einer EIGENEN Zeile
-    protokolliert statt am Zug, und ein kleiner Zwischenspeicher fuer
-    ``write``-Werkzeugaufrufe (s. ``_write_args``). Jeder Lesevorgang
-    (History-Seite, Tailer-Lauf) bekommt eine eigene Instanz; ein
-    Session-Wechsel setzt sie zurueck.
+    The state is deliberately minimal — the last seen effort level
+    (``thinking_level_change``), because omp records it in a line OF ITS OWN
+    instead of on the turn, and a small buffer for ``write`` tool calls
+    (see ``_write_args``). Every read pass (history page, tailer run) gets
+    an instance of its own; a session change resets it.
 
-    Wirft nie: eine kaputte oder unbekannte Zeile ergibt eine leere Liste
-    (Transkript-Formate aendern sich ohne Ankuendigung, ein Parser darf
-    daran nicht sterben).
+    Never raises: a broken or unknown line yields an empty list
+    (transcript formats change without notice, a parser must not die of
+    that).
     """
 
     def __init__(self, runtime_window: int | None = None) -> None:
@@ -1193,9 +1188,9 @@ class OmpLineParser:
         # user line is a prompt MC wrote — files written before the bridge
         # stamped ``attribution: "mc"`` (19.10.2026) are recognised by this.
         self._task_session = False
-        # Helfer-Job-Id (``task``-Werkzeug) -> toolCallId des Aufrufs, der ihn
-        # gestartet hat. Damit traegt die spaetere Rueckmeldung den Aufruf,
-        # zu dem sie gehoert (dieselbe Verknuepfung wie bei Claude Code).
+        # Helper job id (``task`` tool) -> toolCallId of the call that started
+        # it. So the later report carries the call it belongs to (the same
+        # link as in Claude Code).
         self._helper_jobs: dict[str, str] = {}
 
     def set_runtime_window(self, window: int | None) -> None:
@@ -1217,8 +1212,8 @@ class OmpLineParser:
         self._helper_jobs = {}
 
     def seed_from(self, session_path: Path) -> None:
-        """Liest die zuletzt geschriebene Effort-Stufe aus einer bestehenden
-        Datei. Siehe ``new_parser`` fuer das Warum. Wirft nie."""
+        """Reads the last written effort level from an existing file. See
+        ``new_parser`` for the why. Never raises."""
         try:
             with open(session_path, "rb") as f:
                 for raw in f:
@@ -1226,20 +1221,20 @@ class OmpLineParser:
                         continue
                     self(raw.decode("utf-8", errors="replace"))
         except OSError:
-            logger.debug("omp_chat: Effort-Vorgabe nicht lesbar", exc_info=True)
+            logger.debug("omp_chat: effort default not readable", exc_info=True)
 
-    # Signatur identisch zu ``transcript_chat.parse_transcript_line``, damit
-    # beide Adapter dieselben Aufrufstellen bedienen.
+    # Signature identical to ``transcript_chat.parse_transcript_line``, so that
+    # both adapters serve the same call sites.
     def __call__(
         self, line: str, observed_windows: dict[str, int] | None = None
     ) -> list[dict[str, Any]]:
         try:
             d = json.loads(line)
         except (json.JSONDecodeError, ValueError):
-            logger.debug("omp_chat: kaputte JSON-Zeile, uebersprungen")
+            logger.debug("omp_chat: broken JSON line, skipped")
             return []
         if not isinstance(d, dict):
-            logger.debug("omp_chat: Zeile ist kein JSON-Objekt, uebersprungen")
+            logger.debug("omp_chat: line is not a JSON object, skipped")
             return []
 
         entry_type = d.get("type")
@@ -1269,15 +1264,15 @@ class OmpLineParser:
                 if d.get("customType") == ACP_MODE_CUSTOM_TYPE:
                     return _mode_event(d)
                 if d.get("customType") not in _SILENT_CUSTOM_TYPES:
-                    logger.debug("omp_chat: unbekannter custom-Typ %s", d.get("customType"))
+                    logger.debug("omp_chat: unknown custom type %s", d.get("customType"))
                 return []
             if entry_type in _SILENT_TYPES:
                 return []
         except Exception:
-            logger.debug("omp_chat: %s-Eintrag nicht parsebar", entry_type, exc_info=True)
+            logger.debug("omp_chat: %s entry not parseable", entry_type, exc_info=True)
             return []
 
-        logger.debug("omp_chat: unbekannter Zeilentyp %s, uebersprungen", entry_type)
+        logger.debug("omp_chat: unknown line type %s, skipped", entry_type)
         return []
 
     # -- message ------------------------------------------------------------
@@ -1300,7 +1295,7 @@ class OmpLineParser:
             return self._parse_tool_result(message, entry_id, ts)
         if role == "fileMention":
             return self._parse_file_mention(entry_id, ts, message)
-        logger.debug("omp_chat: unbekannte Rolle %s, uebersprungen", role)
+        logger.debug("omp_chat: unknown role %s, skipped", role)
         return []
 
     @staticmethod
@@ -1366,28 +1361,28 @@ class OmpLineParser:
     def _parse_file_mention(
         entry_id: str, ts: str, message: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """``@datei``-Erwaehnung -> eine Nachricht mit der Rolle ``teammate``.
+        """``@file`` mention -> a message with the role ``teammate``.
 
-        So spielt die omp-Bruecke (``bridge.py:inject_file``) jeden Auftrag,
-        jede gequeuete Nachricht und jeden Nudge ein. Es ist Eingabe ins
-        Gespraech — aber NICHT vom Operator: geschrieben hat sie Mission
-        Control selbst. Auf der Nutzer-Seite (so war es bis hierher) sah es
-        aus, als haette Mark 2000 Zeichen Briefing getippt; live in der omp-Agents
-        Transkripten sind das 33 Zeilen, darunter zwei Operating-Cards.
+        This is how the omp bridge (``bridge.py:inject_file``) injects every
+        job, every queued message and every nudge. It is input into the
+        conversation — but NOT from the operator: Mission Control itself
+        wrote it. On the user side (as it was until here) it looked as if
+        the operator had typed 2000 characters of briefing; live in an omp
+        agent's transcripts that is 33 lines, including two Operating Cards.
 
-        Das ist dieselbe Fehlerklasse, die ``0fd8542c`` fuer Claude Code
-        behoben hat, und sie bekommt dieselbe Behandlung: die dritte Rolle
-        ``teammate``, die das Frontend als ruhige, sichtbar fremde Zeile
-        rendert (``ChatMessage.tsx``).
+        This is the same class of error that ``0fd8542c`` fixed for Claude
+        Code, and it gets the same treatment: the third role ``teammate``,
+        which the frontend renders as a calm, visibly foreign line
+        (``ChatMessage.tsx``).
 
-        Absender ist der Dateiname — der steht so in den Daten und sagt dem
-        Operator, WOHER es kam (``task-….md`` = Auftrag, ``.msg-nudge.msg``
-        = Anstoss, ``0000000N__….msg`` = zugestellte Nachricht). Bei
-        mehreren Dateien gibt es keinen einzelnen Absender, dann wird auch
-        keiner behauptet.
+        The sender is the file name — it is in the data like that and tells
+        the operator WHERE it came from (``task-….md`` = job,
+        ``.msg-nudge.msg`` = nudge, ``0000000N__….msg`` = delivered
+        message). With several files there is no single sender, so none is
+        claimed.
 
-        Der Dateiinhalt wird gekuerzt mitgezeigt, damit im Chat sichtbar
-        ist, WAS der Agent bekommen hat, statt nur eines nackten Pfades.
+        The file content is shown truncated, so that the chat shows WHAT the
+        agent received, instead of just a bare path.
         """
         files = message.get("files")
         if not isinstance(files, list) or not files:
@@ -1432,10 +1427,10 @@ class OmpLineParser:
     ) -> list[dict[str, Any]]:
         content = message.get("content")
         if isinstance(content, str):
-            # Bei omp bisher nie beobachtet (657/657 Zeilen sind Listen) —
-            # defensiv trotzdem behandelt, weil genau diese Annahme beim
-            # Claude-Adapter live gebrochen ist und dort still jede getippte
-            # Nachricht verschluckt hat.
+            # Never observed with omp so far (657/657 lines are lists) —
+            # handled defensively anyway, because exactly this assumption
+            # broke live in the Claude adapter and silently swallowed every
+            # typed message there.
             content = [{"type": "text", "text": content}]
         if not isinstance(content, list):
             return []
@@ -1538,8 +1533,8 @@ class OmpLineParser:
             components = {
                 "input": usage.get("input") or 0,
                 "cacheRead": usage.get("cacheRead") or 0,
-                # omp nennt es cacheWrite, das Schema cacheCreation — dasselbe
-                # Ding, der Vertrag gewinnt.
+                # omp calls it cacheWrite, the schema cacheCreation — the same
+                # thing, the contract wins.
                 "cacheCreation": usage.get("cacheWrite") or 0,
                 "output": usage.get("output") or 0,
             }
@@ -1553,7 +1548,7 @@ class OmpLineParser:
             # forever (task 156f57c7). When the truth fields exist they win
             # outright: usedPct becomes a CLI figure (source "cli"), the
             # window replaces the model-name guess, and inputTokens carries
-            # the fill itself so the panel's Belegt/Frei rows and the ring
+            # the fill itself so the panel's Used/Free rows and the ring
             # can't disagree. The raw cumulative buckets stay out of
             # `components` — a breakdown of "where the window went" is not
             # derivable from them, and a wrong breakdown reads as a
@@ -1603,12 +1598,12 @@ class OmpLineParser:
                     ),
                     "outputTokens": components["output"],
                     "model": model,
-                    # Aus der zuletzt gesehenen thinking_level_change-Zeile —
-                    # omp schreibt die Stufe nicht an den Zug (s. Docstring).
+                    # From the last seen thinking_level_change line —
+                    # omp does not write the level onto the turn (see docstring).
                     "effort": self._effort,
                     "contextWindow": window,
-                    # Kein Breakdown aus kumulativen Buckets ableitbar (s.o.)
-                    # — ehrlich gar keine statt einer falschen.
+                    # No breakdown derivable from cumulative buckets (see above)
+                    # — honestly none at all instead of a wrong one.
                     "components": components if not has_fill_truth else None,
                     "cacheHitRate": cache_hit_rate,
                     **(
@@ -1659,13 +1654,13 @@ class OmpLineParser:
     def _parse_tool_result(
         self, message: dict[str, Any], entry_id: Any = None, ts: Any = None
     ) -> list[dict[str, Any]]:
-        """``role: toolResult`` -> internes ``_tool_result``-Ereignis.
+        """``role: toolResult`` -> internal ``_tool_result`` event.
 
-        Verknuepft ueber ``toolCallId`` == ``toolCall.id`` — genau die
-        Verknuepfung, die einen Zug mit MEHREREN parallelen Werkzeugaufrufen
-        korrekt aufloest (live beobachtet: zwei Aufrufe, deren Ergebnisse in
-        umgekehrter Reihenfolge eintrafen). Erreicht das Frontend nie
-        alleine; der Aufrufer merged es auf die passende Werkzeug-Karte.
+        Linked via ``toolCallId`` == ``toolCall.id`` — exactly the link that
+        resolves a turn with SEVERAL parallel tool calls correctly (observed
+        live: two calls whose results arrived in reverse order). Never
+        reaches the frontend on its own; the caller merges it onto the
+        matching tool card.
         """
         tool_call_id = message.get("toolCallId")
         if not tool_call_id:
@@ -1729,12 +1724,12 @@ class OmpLineParser:
     def _job_tool_reports(
         self, details: dict[str, Any], entry_id: Any, ts: Any
     ) -> list[dict[str, Any]]:
-        """``job``-Werkzeug (poll/await) -> je FERTIGEM Helfer ein ``notification``.
+        """``job`` tool (poll/await) -> one ``notification`` per FINISHED helper.
 
-        Der zweite Weg, auf dem omp das Ende eines Helfers schreibt:
+        The second way in which omp writes the end of a helper:
         ``details.jobs[{id, type: "task", status, durationMs}]`` (live 10/2026 —
-        10 von 72 echten Helfern endeten NUR hier). ``running`` und Unbekanntes
-        bleiben ohne Meldung: ein Ende nur aus einer Beobachtung."""
+        10 of 72 real helpers ended ONLY here). ``running`` and unknown values
+        stay without a report: an end only from an observation.""" 
         if not entry_id or not ts:
             return []
         jobs = details.get("jobs")
@@ -1776,12 +1771,12 @@ class OmpLineParser:
                 self._helper_jobs[helper["id"]] = tool_call_id
 
     def _helper_reports(self, d: dict[str, Any], ts: Any, content: str) -> list[dict[str, Any]]:
-        """``async-result`` -> je Helfer-Job ein ``notification``-Ereignis.
+        """``async-result`` -> one ``notification`` event per helper job.
 
-        Die Ereignisse kommen ZUSAETZLICH zum Systemhinweis, nie statt ihm:
-        der Hinweis traegt das ``<output>`` der Helfer, und omp hat kein
-        Subagenten-Protokoll zum Aufklappen — ohne ihn koennte niemand lesen,
-        was ein Helfer gefunden hat oder woran er scheiterte."""
+        The events come IN ADDITION to the system note, never instead of it:
+        the note carries the helpers' ``<output>``, and omp has no subagent
+        log to expand — without it nobody could read what a helper found or
+        what it failed on."""
         details = d.get("details") if isinstance(d.get("details"), dict) else {}
         jobs = details.get("jobs") if isinstance(details.get("jobs"), list) else []
         jobs = [j for j in jobs if isinstance(j, dict)]
@@ -1816,28 +1811,27 @@ class OmpLineParser:
         return events
 
     def _parse_custom_message(self, d: dict[str, Any]) -> list[dict[str, Any]]:
-        """Systemhinweis, den omp selbst ins Gespraech einspeist.
+        """System note that omp itself feeds into the conversation.
 
-        Real beobachtet: ``customType: "async-result"`` — das Ergebnis eines
-        im Hintergrund gestarteten Bash-Jobs, das dem Modell als
-        ``<system-notice>`` nachgereicht wird. Es hat den naechsten Zug
-        ausgeloest, also gehoert es sichtbar in den Verlauf; ohne es
-        erschiene die Antwort des Agenten grundlos.
+        Actually observed: ``customType: "async-result"`` — the result of a
+        bash job started in the background, handed to the model afterwards as
+        ``<system-notice>``. It triggered the next turn, so it belongs visibly
+        in the history; without it the agent's answer would appear without
+        cause.
 
-        Rolle ``teammate``, nicht ``user``: es ist zwar EINGABE — der Agent
-        hat es nicht gesagt, er hat es bekommen — aber getippt hat es
-        niemand. omp speist es selbst ein, und als Nachricht des Operators
-        angezeigt ist es schlicht falsch zugeordnet (dieselbe Fehlerklasse
-        wie bei ``_parse_file_mention``). Absender ist der ``customType``,
-        der einzige Hinweis auf die Herkunft, den die Zeile mitbringt.
+        Role ``teammate``, not ``user``: it is INPUT — the agent did not say
+        it, it received it — but nobody typed it. omp feeds it in itself, and
+        shown as an operator message it is simply misattributed (the same
+        class of error as in ``_parse_file_mention``). The sender is the
+        ``customType``, the only hint of origin the line brings along.
 
-        ``display: false`` heisst „omp zeigt das selbst nicht an" — dann
-        zeigen wir es auch nicht. Ein FEHLENDES ``display`` ist ausdruecklich
-        etwas anderes: das Format ist versioniert und aendert sich ohne
-        Ankuendigung; alle drei Live-Beispiele tragen das Feld, aber das ist
-        eine Beobachtung, keine Zusage. Ein weggeworfener Systemhinweis
-        liesse genau die Antwort grundlos dastehen, die dieser Docstring
-        ausschliesst — deshalb nur der explizite ``False``-Vergleich.
+        ``display: false`` means "omp does not show this itself" — then we do
+        not show it either. A MISSING ``display`` is explicitly something
+        else: the format is versioned and changes without notice; all three
+        live examples carry the field, but that is an observation, not a
+        promise. A discarded system note would leave exactly the answer
+        standing without cause that this docstring rules out — hence only the
+        explicit ``False`` comparison.
         """
         if d.get("display") is False:
             return []
@@ -1878,11 +1872,11 @@ class OmpLineParser:
                 }
             ]
         if custom_type == ACP_ELICITATION_CUSTOM_TYPE:
-            # Chat-Paket P3: eine Rueckfrage des Agenten (ACP form
-            # elicitation). Eigene Art, damit das Frontend eine Karte mit
-            # Knoepfen/Feldern baut. Ohne brauchbares Schema faellt die Zeile
-            # unten durch und erscheint als schlichter Systemhinweis — die
-            # Frage geht nie verloren.
+            # Chat package P3: a question from the agent (ACP form
+            # elicitation). Its own kind, so the frontend builds a card with
+            # buttons/fields. Without a usable schema the line falls through
+            # below and appears as a plain system note — the question is
+            # never lost.
             event = _elicitation_event(d, entry_id, ts, content)
             if event is not None:
                 return [event]
@@ -1916,12 +1910,12 @@ class OmpLineParser:
                 }
             ]
         if custom_type == "chat_error":
-            # Chat over ACP: der Chat-Daemon hat keinen anderen Weg, einen
-            # Fehler sichtbar zu machen — er schreibt ihn als eigene Zeile ins
-            # Transkript (Boss' Bedingung: „Fehler muessen als sichtbares
-            # Ereignis im Chat landen"). Eigene Quelle ``error`` + Code, damit
-            # das Frontend eine rote Karte daraus baut, statt den Fehler unter
-            # den uebrigen Systemhinweisen verschwinden zu lassen.
+            # Chat over ACP: the chat daemon has no other way to make an
+            # error visible — it writes it as a line of its own into the
+            # transcript (requirement: "errors must land as a visible
+            # event in the chat"). Own source ``error`` + code, so that the
+            # frontend builds a red card from it instead of letting the error
+            # disappear among the other system notes.
             data = d.get("data") if isinstance(d.get("data"), dict) else {}
             error: dict[str, Any] = {"code": data.get("code"), "detail": data.get("detail")}
             # "Send again" (chat reliability S1): the daemon hands the
@@ -1964,8 +1958,8 @@ class OmpLineParser:
         ] + helper_reports
 
 
-#: Chat-Paket P3 (docker/omp-bridge/acp_chat_events.py): Rueckfrage-Karte,
-#: ihr Ausgang, und der Sitzungsmodus (Plan-Modus).
+#: Chat package P3 (docker/omp-bridge/acp_chat_events.py): question card,
+#: its outcome, and the session mode (plan mode).
 ACP_ELICITATION_CUSTOM_TYPE = "acp-elicitation"
 ACP_ELICITATION_RESULT_CUSTOM_TYPE = "acp-elicitation-result"
 ACP_MODE_CUSTOM_TYPE = "acp-mode"
@@ -1975,10 +1969,10 @@ _ELICITATION_STATUSES = frozenset({"answered", "declined", "cancelled", "expired
 def _elicitation_event(
     d: dict[str, Any], entry_id: Any, ts: Any, content: str
 ) -> dict[str, Any] | None:
-    """``acp-elicitation`` -> ``{"kind": "elicitation", ...}`` oder ``None``,
-    wenn Kennung oder Schema fehlen (dann zeigt der Aufrufer die Frage als
-    schlichten Systemhinweis). Das Schema hat der Chat-Daemon bereits auf die
-    gerenderten Felder beschnitten (``acp_chat.clean_schema``)."""
+    """``acp-elicitation`` -> ``{"kind": "elicitation", ...}`` or ``None`` if
+    the id or schema is missing (then the caller shows the question as a
+    plain system note). The chat daemon has already trimmed the schema to the
+    rendered fields (``acp_chat.clean_schema``)."""
     data = d.get("data") if isinstance(d.get("data"), dict) else {}
     elicitation_id = data.get("elicitationId")
     schema = data.get("schema")
@@ -2006,8 +2000,8 @@ def _elicitation_event(
 
 def _elicitation_result_event(d: dict[str, Any]) -> list[dict[str, Any]]:
     """``acp-elicitation-result`` -> ``{"kind": "elicitation_result", ...}``.
-    Kein Zeitleisten-Eintrag: das Frontend legt es neben die Karte mit
-    derselben ``elicitationId`` (beantwortet / abgelaufen)."""
+    No timeline entry: the frontend places it next to the card with the
+    same ``elicitationId`` (answered / expired)."""
     data = d.get("data") if isinstance(d.get("data"), dict) else {}
     elicitation_id = data.get("elicitationId")
     status = data.get("status")
@@ -2029,8 +2023,8 @@ def _elicitation_result_event(d: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _mode_event(d: dict[str, Any]) -> list[dict[str, Any]]:
-    """``acp-mode`` -> ``{"kind": "mode", "modeId"}`` — der Modus-Chip im
-    Composer folgt dem neuesten (leise, keine Karte)."""
+    """``acp-mode`` -> ``{"kind": "mode", "modeId"}`` — the mode chip in the
+    composer follows the newest one (quietly, no card)."""
     data = d.get("data") if isinstance(d.get("data"), dict) else {}
     mode_id = data.get("modeId")
     if not isinstance(mode_id, str) or not mode_id or not d.get("id") or not d.get("timestamp"):
@@ -2065,25 +2059,25 @@ def _log_window_drift(model: Any, reported: int, runtime_window: int) -> None:
 def new_parser(
     session_path: Path | None = None, *, runtime_window: int | None = None
 ) -> OmpLineParser:
-    """Frischer Parser, optional mit dem Zustand der bereits geschriebenen
-    Zeilen vorgeladen.
+    """Fresh parser, optionally preloaded with the state of the lines
+    already written.
 
-    Der Live-Tailer setzt seinen Lese-Offset ans DATEIENDE (sonst wuerde beim
-    Verbinden die ganze Historie noch einmal als „live" durchlaufen). Damit
-    sieht er die ``thinking_level_change``-Zeile nie, die am Session-ANFANG
-    steht — und jedes Live-``usage``-Ereignis truege ``effort: null``, waehrend
-    die History-Seite fuer dieselbe Session ``"high"`` liefert. Im Composer
-    kippt der Effort-Chip dann mitten im Gespraech von „high" auf „auto"
-    (live gesehen 19.08.2026). Deshalb wird die zuletzt protokollierte Stufe
-    hier einmal aus der Datei nachgelesen.
+    The live tailer sets its read offset to the END OF THE FILE (otherwise
+    the whole history would run through once more as "live" on connect). So
+    it never sees the ``thinking_level_change`` line that sits at the START
+    of the session — and every live ``usage`` event would carry
+    ``effort: null``, while the history page returns ``"high"`` for the same
+    session. In the composer the effort chip would then flip from "high" to
+    "auto" in the middle of the conversation (seen live 2026-08-19). So the
+    last recorded level is read back from the file once here.
 
-    Fail-silent: eine fehlende oder unlesbare Datei laesst den Parser
-    schlicht ohne Vorgabe starten.
+    Fail-silent: a missing or unreadable file simply lets the parser start
+    without a preset.
 
-    ``runtime_window``: das Kontextfenster der gebundenen Runtime (siehe
-    ``OmpLineParser._effective_window``). Wird vom Leser mit DB-Zugriff
-    mitgegeben (``transcript_adapters.bind_runtime_window``) — der Parser
-    selbst fragt nie die DB.
+    ``runtime_window``: the context window of the bound runtime (see
+    ``OmpLineParser._effective_window``). Handed in by the reader with DB
+    access (``transcript_adapters.bind_runtime_window``) — the parser itself
+    never asks the DB.
     """
     parser = OmpLineParser(runtime_window=runtime_window)
     if session_path is not None:
@@ -2092,8 +2086,8 @@ def new_parser(
 
 
 def peek_entry_id(line: str) -> str | None:
-    """Bester Versuch, die stabile Eintrags-ID (``id``) zu lesen — der
-    Dedup-Schluessel des Live-Pfades. Wirft nie."""
+    """Best attempt to read the stable entry ID (``id``) — the dedup key of
+    the live path. Never raises."""
     try:
         d = json.loads(line)
     except (json.JSONDecodeError, ValueError):
@@ -2105,22 +2099,22 @@ def peek_entry_id(line: str) -> str | None:
 
 
 def stamp_usage(ev: dict[str, Any], session_path: Path) -> None:
-    """Kein Statuszeilen-Kanal bei omp — bewusst wirkungslos.
+    """No status-line channel in omp — deliberately a no-op.
 
-    Claude Code spiegelt seine eigene Kontextfenster-Buchhaltung in eine
-    Datei (``statusline-state/<session>.json``); omp tut das nicht. Statt
-    eine Zahl zu erfinden, bleibt ``usedPct``/``source`` schlicht leer und
-    das UI faellt auf seine eigene Schaetzung zurueck.
+    Claude Code mirrors its own context-window bookkeeping into a file
+    (``statusline-state/<session>.json``); omp does not. Instead of
+    inventing a number, ``usedPct``/``source`` simply stay empty and the UI
+    falls back to its own estimate.
     """
     return None
 
 
-# ── Zug-Ende aus dem Transkript ─────────────────────────────────────────────
+# ── Turn end from the transcript ────────────────────────────────────────────
 
-#: Nur diese ``stopReason``-Werte beenden einen Zug. ``toolUse`` und
-#: ``length`` heissen „der Agent macht weiter" (Werkzeuglauf bzw.
-#: Auto-Kompaktierung) — dieselbe Zuordnung, die ``bridge.py`` seit ADR-049
-#: gegen omp v16.2.13 verifiziert benutzt.
+#: Only these ``stopReason`` values end a turn. ``toolUse`` and ``length``
+#: mean "the agent carries on" (tool run or auto-compaction) — the same
+#: mapping that ``bridge.py`` has used since ADR-049, verified against omp
+#: v16.2.13.
 _TERMINAL_STOP_REASONS = frozenset({"stop", "error", "aborted"})
 
 _TURN_END_TAIL_BYTES = 262_144
@@ -2128,19 +2122,19 @@ _TURN_END_SCAN_LINES = 50
 
 
 def transcript_suggests_turn_ended(path: Path) -> bool:
-    """``True``, wenn die letzte inhaltliche Zeile einen beendeten Zug zeigt.
+    """``True`` if the last substantive line shows a finished turn.
 
-    Gegenstueck zu ``ChatTailerManager._transcript_suggests_turn_ended`` fuer
-    Claude Code, aber praeziser: omp schreibt ``message.stopReason`` an jeden
-    Assistant-Zug, also muss nichts aus der Blockliste erraten werden.
+    Counterpart to ``ChatTailerManager._transcript_suggests_turn_ended`` for
+    Claude Code, but more precise: omp writes ``message.stopReason`` on every
+    assistant turn, so nothing has to be guessed from the block list.
 
-    Zweck: eine frische mtime allein heisst nicht „arbeitet" — sie stammt
-    direkt nach dem Zug von der Abschlussantwort selbst. Ohne diese Probe
-    dreht die Statuszeile nach Zug-Ende noch sekundenlang weiter.
+    Purpose: a fresh mtime alone does not mean "working" — right after the
+    turn it comes from the final answer itself. Without this probe the status
+    line keeps spinning for seconds after the turn ended.
 
-    Synchron und billig (ein Tail-Read); der Aufrufer wrappt in
-    ``asyncio.to_thread``. Fail-silent -> ``False`` (dann gilt konservativ
-    das reine mtime-Verhalten).
+    Synchronous and cheap (one tail read); the caller wraps it in
+    ``asyncio.to_thread``. Fail-silent -> ``False`` (then the pure mtime
+    behaviour applies, conservatively).
     """
     try:
         size = path.stat().st_size
@@ -2154,8 +2148,8 @@ def transcript_suggests_turn_ended(path: Path) -> bool:
             try:
                 entry = json.loads(raw.decode("utf-8", errors="replace"))
             except Exception:
-                # Erste Zeile kann ein abgeschnittener Rest der Chunk-Grenze
-                # sein — dann konservativ aufhoeren statt raten.
+                # The first line can be a truncated remainder of the chunk
+                # boundary — then stop conservatively instead of guessing.
                 return False
             if not isinstance(entry, dict) or entry.get("type") != "message":
                 continue
@@ -2164,7 +2158,7 @@ def transcript_suggests_turn_ended(path: Path) -> bool:
                 return False
             role = message.get("role")
             if role != "assistant":
-                # user / toolResult / fileMention: der Zug laeuft noch.
+                # user / toolResult / fileMention: the turn is still running.
                 return False
             return message.get("stopReason") in _TERMINAL_STOP_REASONS
         return False
@@ -2172,49 +2166,49 @@ def transcript_suggests_turn_ended(path: Path) -> bool:
         return False
 
 
-# ── Pane-Sonde (rein) ───────────────────────────────────────────────────────
+# ── Pane probe (pure) ───────────────────────────────────────────────────────
 
-#: Die Abbruch-Marke der omp-Arbeitszeile. Der Text davor WECHSELT
-#: („Working…", „Reading hostname file" — beides live am 19.08.2026
-#: aufgezeichnet), diese Marke nicht. Sie ist damit das omp-Gegenstueck zu
-#: Claude Codes ``esc to interrupt``.
+#: The abort marker of omp's work line. The text before it CHANGES
+#: ("Working…", "Reading hostname file" — both recorded live on 2026-08-19),
+#: this marker does not. It is thus omp's counterpart to Claude Code's
+#: ``esc to interrupt``.
 _WORKING_MARKER = "⟦esc⟧"
 
-#: Untere Rahmenzeile des Eingabefeldes. Identisch zu
-#: ``bridge.py:_COMPOSER_BOTTOM_PREFIX`` — die dortige Regel laeuft seit
-#: 2026-07-12 in Produktion und entscheidet dort ueber Absende-Erfolg.
+#: Lower frame line of the input field. Identical to
+#: ``bridge.py:_COMPOSER_BOTTOM_PREFIX`` — the rule there has run in
+#: production since 2026-07-12 and decides there on send success.
 _COMPOSER_BOTTOM_PREFIX = "╰─"
-#: Rechtes Ende derselben Zeile — real bis omp 18.1.x: ``╰─ <entwurf> … ─╯``
-#: (18.10.1 zeichnet keinen rechten Rand mehr, die Zeile endet nach dem Text).
+#: Right end of the same line — real up to omp 18.1.x: ``╰─ <draft> … ─╯``
+#: (18.10.1 no longer draws a right border, the line ends after the text).
 _COMPOSER_BOTTOM_SUFFIX = "─╯"
-#: Platzhalter-Hinweis im LEEREN Eingabefeld (omp 18.x, live geprueft an
-#: 18.10.1, in 18.1.10 noch nicht vorhanden): rechtsbuendig
-#: ``<Taste> to change thinking effort`` (frische Sitzung) bzw.
-#: ``<Taste> to see N running agents`` — Quelle omp
-#: ``packages/tui/src/prompt/composer-hints.ts``. ``capture-pane -p`` verliert
-#: die gedimmte Darstellung, ohne diese Regel liest er sich wie ein Entwurf
-#: und eine frisch gestartete TUI stuende fuer immer auf ``working``.
-#: Rechtsbuendig = mindestens zwei Leerzeichen vor der Taste; die Tasten-
-#: Beschriftung darf selbst ein Leerzeichen tragen ("Left Left"). Dieselbe
-#: Regel steht in ``docker/omp-bridge/bridge.py`` (``_COMPOSER_HINT_RE``).
+#: Placeholder hint in the EMPTY input field (omp 18.x, verified live on
+#: 18.10.1, not yet present in 18.1.10): right-aligned
+#: ``<key> to change thinking effort`` (fresh session) or
+#: ``<key> to see N running agents`` — source omp
+#: ``packages/tui/src/prompt/composer-hints.ts``. ``capture-pane -p`` loses
+#: the dimmed rendering; without this rule it reads like a draft and a
+#: freshly started TUI would stand on ``working`` forever.
+#: Right-aligned = at least two spaces before the key; the key label may
+#: itself contain a space ("Left Left"). The same rule is in
+#: ``docker/omp-bridge/bridge.py`` (``_COMPOSER_HINT_RE``).
 _COMPOSER_HINT_RE = re.compile(
     r"^\s{2,}\S+(?: \S+)? to (?:change thinking effort|see \d+ running agents?)\s*$"
 )
 
 
 def _composer_draft(composer_line: str) -> str:
-    """Schaelt den Entwurfstext aus der unteren Rahmenzeile.
+    """Peels the draft text out of the lower frame line.
 
-    Nur PRAEFIX und SUFFIX werden entfernt, nicht eine Zeichenmenge: ein
-    ``strip("╰╯─│╭╮ ")`` frisst dieselben Glyphen auch mitten aus dem
-    Entwurf heraus. Ein Entwurf, der nur aus solchen Zeichen besteht,
-    schrumpfte damit auf ``""`` — der Agent haette eine eingereihte, nicht
-    abgeschickte Nachricht und wuerde als ``idle`` gemeldet.
+    Only the PREFIX and SUFFIX are removed, not a character set: a
+    ``strip("╰╯─│╭╮ ")`` also eats the same glyphs from the middle of the
+    draft. A draft consisting only of such characters would thereby shrink to
+    ``""`` — the agent would have a queued, not submitted message and be
+    reported as ``idle``.
     """
     line = composer_line.strip()
     line = line.removeprefix(_COMPOSER_BOTTOM_PREFIX)
     if _COMPOSER_HINT_RE.match(line):
-        return ""  # nur der Platzhalter des leeren Feldes, kein Entwurf
+        return ""  # only the placeholder of the empty field, not a draft
     line = line.removesuffix(_COMPOSER_BOTTOM_SUFFIX)
     return line.strip()
 
@@ -2222,26 +2216,26 @@ def _composer_draft(composer_line: str) -> str:
 _PANE_TAIL_LINES = 40
 
 
-# ── Denk-Stufe aus der Statuszeile ─────────────────────────────────────────
+# ── Thinking level from the status line ────────────────────────────────────
 #
-# omp hat kein ``/thinking``-Kommando in der TUI (live geprueft am omp-Pane eines Agenten,
-# omp v16.4.6, 02.09.2026: der Text ging als normale Nachricht ans Modell).
-# Die Stufe wird per Shift+Tab im Ring gedreht und steht in der Statuszeile
-# ueber dem Eingabefeld:
+# omp has no ``/thinking`` command in the TUI (verified live on an agent's
+# omp pane, omp v16.4.6, 2026-09-02: the text went to the model as a normal
+# message). The level is rotated in a ring with Shift+Tab and is shown in the
+# status line above the input field:
 #   ``╭── π  > ⬢ MC model · ◒ high > 📁 /workspace > ◫ 5.9%/500K ⟲ ▶…``
-# Beobachtete Anzeigen: ``⟳ auto``, ``○ min``, ``◔ low``, ``◑ med``,
-# ``◒ high``, ``◕ xhigh``; ``off`` hat KEINEN Suffix (``⬢ MC model >``).
-# Das Glyph vor dem Wort wird bewusst nicht ausgewertet — nur das Wort.
+# Observed displays: ``⟳ auto``, ``○ min``, ``◔ low``, ``◑ med``,
+# ``◒ high``, ``◕ xhigh``; ``off`` has NO suffix (``⬢ MC model >``).
+# The glyph before the word is deliberately not evaluated — only the word.
 _STATUS_LINE_MODEL_MARKER = "⬢"
 _STATUS_LINE_THINKING_RE = re.compile(r"⬢\s*[^>·\n]*?(?:\s·\s\S+\s+(\w+))?\s*>")
 _STATUS_LINE_LEVEL_ALIASES = {"min": "minimal", "med": "medium"}
 
 
 def status_line_thinking_level(pane_text: str | None) -> str | None:
-    """Die aktuelle Denk-Stufe (omps Effort-Pendant) aus der Statuszeile —
-    ``"off"`` ohne Suffix, ``None`` wenn gar keine Statuszeile im Pane steht
-    (TUI bootet noch). Liest die LETZTE Statuszeile: der Pane kann ueber der
-    aktuellen noch alte aus dem Scrollback zeigen."""
+    """The current thinking level (omp's effort counterpart) from the status
+    line — ``"off"`` without a suffix, ``None`` if there is no status line in
+    the pane at all (TUI still booting). Reads the LAST status line: the pane
+    can still show old ones from the scrollback above the current one."""
     if not pane_text:
         return None
     level: str | None = None
@@ -2257,28 +2251,27 @@ def status_line_thinking_level(pane_text: str | None) -> str | None:
 
 
 def parse_pane_state(pane_text: str, transcript_active: bool) -> dict[str, Any]:
-    """Klassifiziert einen aufgezeichneten omp-Pane.
+    """Classifies a captured omp pane.
 
-    Reihenfolge (erste Regel gewinnt), auf den letzten
-    ``_PANE_TAIL_LINES`` Zeilen:
+    Order (first rule wins), on the last ``_PANE_TAIL_LINES`` lines:
 
-    1. Arbeitszeile (``⟦esc⟧``) irgendwo im Ausschnitt -> ``working``.
-    2. Untere Rahmenzeile des Eingabefeldes gefunden -> die TUI ist da und
-       nimmt Eingaben an. Mit Entwurfstext darin ODER waehrend das
-       Transkript waechst -> ``working`` (der Zug laeuft noch bzw. eine
-       eingereihte Nachricht wartet), sonst ``idle``.
-    3. Sonst -> ``unknown``.
+    1. Work line (``⟦esc⟧``) anywhere in the excerpt -> ``working``.
+    2. Lower frame line of the input field found -> the TUI is there and
+       accepts input. With draft text in it OR while the transcript is
+       growing -> ``working`` (the turn is still running or a queued message
+       is waiting), otherwise ``idle``.
+    3. Otherwise -> ``unknown``.
 
-    ``permission_prompt`` liefert dieser Adapter NIE, und das ist Absicht:
-    die Flotte faehrt omp mit ``--approval-mode yolo`` (live in ``ps``
-    nachgesehen), es gibt also keine Genehmigungsdialoge, und fuer
-    irgendeine andere Auswahl-Oberflaeche existiert keine einzige
-    aufgezeichnete Beobachtung. Eine erfundene Prompt-Karte waere schlimmer
-    als keine — ``prompt`` bleibt ``None``.
+    ``permission_prompt`` is NEVER returned by this adapter, and that is
+    intentional: the fleet runs omp with ``--approval-mode yolo`` (checked
+    live in ``ps``), so there are no approval dialogs, and for any other
+    selection interface there is not a single recorded observation. An
+    invented prompt card would be worse than none — ``prompt`` stays
+    ``None``.
 
-    ``unknown`` ist ein vollwertiger Zustand: eine bootende TUI, ein
-    respawntes tmux-Fenster oder eine abgestuerzte CLI sehen alle so aus,
-    und „Status unklar" ist ehrlicher als eine geratene Anzeige.
+    ``unknown`` is a full state: a booting TUI, a respawned tmux window or a
+    crashed CLI all look like this, and "status unclear" is more honest than
+    a guessed display.
     """
     lines = pane_text.splitlines()[-_PANE_TAIL_LINES:]
 

@@ -1,18 +1,18 @@
-"""Gruppen-Service — einzige Schreibstelle für Gruppen (Gruppenchat V1, PR A).
+"""Group service — the only place that writes groups (group chat V1, PR A).
 
-Erzwingt die Invarianten, die das Datenmodell allein nicht halten kann:
-- goal ist Pflicht (eine Gruppe ohne Ziel gibt es nicht),
-- mindestens 2 Mitglieder, alle comm_v2-fähig und nicht archiviert,
-- der Lead ist immer Mitglied und nicht entfernbar (erst wechseln),
-- Marks Nachrichten bekommen aufgelöste Mentions (fold-tolerant gegen die
-  Mitglieder; "@alle" → alle; keine Mention → Lead) — ohne Mentions würde
-  der Zustell-Filter (routers/agents._group_message_visible_to) die
-  Nachricht niemandem zustellen.
+Enforces the invariants the data model cannot hold on its own:
+- goal is required (a group without a goal does not exist),
+- at least 2 members, all comm_v2-capable and not archived,
+- the lead is always a member and cannot be removed (switch first),
+- the operator's messages get resolved mentions (fold-tolerant against the
+  members; "@alle" → all; no mention → lead) — without mentions the delivery
+  filter (routers/agents._group_message_visible_to) would deliver the
+  message to nobody.
 
-Das Ergebnis-Dokument (Plan §4.4) entsteht hier als Skelett unter
-references/groups/<slug>/result.md + ReferenceFile-Row beim Lead: Backend-
-und Agenten-Container mounten ~/.mc 1:1, der Lead editiert später mit seinen
-normalen Datei-Tools — kein eigener Schreib-Endpoint.
+The result document (plan §4.4) is created here as a skeleton under
+references/groups/<slug>/result.md + a ReferenceFile row for the lead: the
+backend and agent containers mount ~/.mc 1:1, the lead later edits it with
+its normal file tools — no dedicated write endpoint.
 """
 from __future__ import annotations
 
@@ -40,11 +40,11 @@ from app.services.messaging import post_message
 from app.utils import slugify, utcnow
 
 
-# Rundfunk-Handles: "@alle" adressiert die ganze Gruppe. MC ist zweisprachig
-# (deutsche und englische Oberfläche) und liegt öffentlich — wer die englische
-# UI benutzt, tippt "@all". Ein einsprachiger Vergleich hätte diese Nachricht
-# still nur an den Lead geschickt statt an alle: kein Fehler, keine Meldung,
-# einfach die halbe Gruppe nicht erreicht.
+# Broadcast handles: "@alle" addresses the whole group. MC is bilingual
+# (German and English UI) and public — whoever uses the English UI types
+# "@all". A single-language comparison would have silently sent that message
+# only to the lead instead of everyone: no error, no notice, half the group
+# simply not reached.
 BROADCAST_HANDLES = frozenset({"alle", "all", "everyone"})
 
 
@@ -52,22 +52,22 @@ logger = logging.getLogger(__name__)
 
 
 class GroupValidationError(ValueError):
-    """Ungültige Eingabe — der Router antwortet 422."""
+    """Invalid input — the router answers 422."""
 
 
 class GroupRunningError(Exception):
-    """Löschen einer laufenden Gruppe — der Router antwortet 409. Erst
-    anhalten: sonst zöge man Agenten mitten im Turn den Thread weg."""
+    """Deleting a running group — the router answers 409. Stop it first:
+    otherwise the thread would be pulled away from agents mid-turn."""
 
 
 class GroupMemberNotCapable(Exception):
-    """Mitglied ohne comm_v2 (oder archiviert) — der Router antwortet 409,
-    Spiegel von input_not_supported im Sessions-Chat."""
+    """Member without comm_v2 (or archived) — the router answers 409,
+    mirror of input_not_supported in the sessions chat."""
 
     def __init__(self, agent_names: list[str]):
         self.agent_names = agent_names
         super().__init__(
-            "Nicht gruppenfähig (comm_v2 fehlt oder archiviert): "
+            "Not group-capable (comm_v2 missing or archived): "
             + ", ".join(agent_names)
         )
 
@@ -89,12 +89,12 @@ _Noch keine Runde gelaufen._
 
 
 def _canonical_handle(agent: Agent) -> str:
-    """Der Slug ist die kanonische Anrede; Fallback: Name in Slug-Form."""
+    """The slug is the canonical handle; fallback: name in slug form."""
     return agent.slug or slugify(agent.name or "") or str(agent.id)
 
 
-# Öffentlicher Alias — die Runden-Engine (group_runner) braucht dieselbe
-# kanonische Anrede für pending_speakers/mentions.
+# Public alias — the round engine (group_runner) needs the same
+# canonical handle for pending_speakers/mentions.
 canonical_handle = _canonical_handle
 
 
@@ -107,7 +107,7 @@ async def _load_capable_agents(
     by_id = {a.id: a for a in agents}
     missing = [str(i) for i in member_ids if i not in by_id]
     if missing:
-        raise GroupValidationError(f"Unbekannte Agenten: {', '.join(missing)}")
+        raise GroupValidationError(f"Unknown agents: {', '.join(missing)}")
     incapable = [
         a.name
         for a in agents
@@ -133,23 +133,23 @@ async def create_group(
 ) -> AgentGroup:
     goal = (goal or "").strip()
     if not goal:
-        raise GroupValidationError("goal ist Pflicht — eine Gruppe ohne Ziel gibt es nicht")
+        raise GroupValidationError("goal is required — a group without a goal does not exist")
     ids = list(dict.fromkeys(member_ids or []))
     if len(ids) < 2:
-        raise GroupValidationError("Eine Gruppe braucht mindestens 2 Mitglieder")
+        raise GroupValidationError("A group needs at least 2 members")
     if lifecycle not in GROUP_LIFECYCLES:
-        raise GroupValidationError(f"lifecycle muss eines von {GROUP_LIFECYCLES} sein")
+        raise GroupValidationError(f"lifecycle must be one of {GROUP_LIFECYCLES}")
     if max_rounds < 1:
-        raise GroupValidationError("max_rounds muss >= 1 sein (harter Deckel, Pflicht)")
+        raise GroupValidationError("max_rounds must be >= 1 (hard cap, required)")
 
     by_id = await _load_capable_agents(session, ids)
     if lead_agent_id is None:
-        # Default: das Board-Lead-Mitglied, sonst das erste Mitglied.
+        # Default: the board-lead member, otherwise the first member.
         lead_agent_id = next(
             (i for i in ids if by_id[i].is_board_lead), ids[0]
         )
     if lead_agent_id not in by_id:
-        raise GroupValidationError("Der Lead muss Mitglied der Gruppe sein")
+        raise GroupValidationError("The lead must be a member of the group")
 
     display_name = (name or "").strip() or goal[:60]
 
@@ -184,8 +184,8 @@ async def create_group(
         )
     await session.commit()
 
-    # Dokument-Skelett + ReferenceFile-Row (Plan §4.4). id-Suffix im Slug:
-    # zwei Gruppen dürfen denselben Namen tragen, ihre Dokumente nie denselben Pfad.
+    # Document skeleton + ReferenceFile row (plan §4.4). id suffix in the slug:
+    # two groups may share a name, their documents never the same path.
     doc_slug = f"{slugify(display_name) or 'gruppe'}-{group.id.hex[:6]}"
     rel_path = f"groups/{doc_slug}/result.md"
     abs_path = os.path.join(reference_ingest.references_root(), rel_path)
@@ -203,7 +203,7 @@ async def create_group(
             original_name="result.md",
             mime="text/markdown",
             size=len(content.encode("utf-8")),
-            note=f"Ergebnis-Dokument der Gruppe «{display_name}»",
+            note=f"Result document of the group «{display_name}»",
             uploaded_by="system",
         )
     )
@@ -213,7 +213,7 @@ async def create_group(
 
 
 async def group_member_agents(session: AsyncSession, group: AgentGroup) -> list[Agent]:
-    """Mitglieder in Beitritts-Reihenfolge (stabil für speaker_order, PR B)."""
+    """Members in join order (stable for speaker_order, PR B)."""
     rows = (
         await session.exec(
             select(GroupMember, Agent)
@@ -226,8 +226,8 @@ async def group_member_agents(session: AsyncSession, group: AgentGroup) -> list[
 
 
 def _member_mention_hits(members: list[Agent], text: str) -> tuple[list[str], list[str]]:
-    """(Treffer als kanonische Slugs, explizite Roh-Handles) — fold-tolerant
-    gegen Slug UND Name, in Nennungs-Reihenfolge, dedupliziert."""
+    """(hits as canonical slugs, explicit raw handles) — fold-tolerant
+    against slug AND name, in order of mention, deduplicated."""
     explicit, candidates = parse_handles(text or "")
     by_fold: dict[str, str] = {}
     for agent in members:
@@ -246,10 +246,10 @@ def _member_mention_hits(members: list[Agent], text: str) -> tuple[list[str], li
 def resolve_user_mentions(
     members: list[Agent], text: str, *, lead_agent_id: uuid.UUID | None
 ) -> list[str]:
-    """Mentions einer Operator-Nachricht → kanonische Mitglieds-Slugs.
+    """Mentions of an operator message → canonical member slugs.
 
-    Der Rundfunk-Handle schlägt alles. Kein Treffer → der Lead (die Nachricht
-    muss IRGENDWEN erreichen — Zustellung ist mention-gefiltert).
+    The broadcast handle beats everything. No hit → the lead (the message
+    must reach SOMEONE — delivery is mention-filtered).
     """
     hits, explicit = _member_mention_hits(members, text)
     if any(_fold(h) in BROADCAST_HANDLES for h in explicit):
@@ -261,10 +261,10 @@ def resolve_user_mentions(
 
 
 def resolve_agent_mentions(members: list[Agent], text: str) -> list[str]:
-    """Mentions eines AGENTEN-Posts — bewusst enger als beim Operator:
-    kein Lead-Default (unaufgefordert weckt niemanden — Sturm-Schutz) und
-    kein "@alle" (ein Agent kann nicht die ganze Gruppe wecken; das Wort an
-    alle erteilt nur die Runden-Engine)."""
+    """Mentions of an AGENT post — deliberately narrower than for the operator:
+    no lead default (an unsolicited post wakes nobody — storm protection) and
+    no "@alle" (an agent cannot wake the whole group; only the round engine
+    gives the floor to everyone)."""
     hits, _explicit = _member_mention_hits(members, text)
     return hits
 
@@ -276,10 +276,10 @@ async def post_user_message(
     *,
     message_type: str = "message",
 ) -> Message:
-    """Marks Nachricht in den Gruppen-Thread, mit aufgelösten Mentions.
+    """The operator's message into the group thread, with resolved mentions.
 
-    mirror_to_telegram=False: Gruppen spiegeln in V1 bewusst NICHT in die
-    Chat-Kanäle (Plan §4.5) — eine autonome Runde würde Slack/Telegram fluten.
+    mirror_to_telegram=False: in V1 groups deliberately do NOT mirror into the
+    chat channels (plan §4.5) — an autonomous round would flood Slack/Telegram.
     """
     members = await group_member_agents(session, group)
     mentions = resolve_user_mentions(
@@ -314,7 +314,7 @@ async def remove_member(
 ) -> None:
     if agent_id == group.lead_agent_id:
         raise GroupValidationError(
-            "Der Lead ist nicht entfernbar — erst einen neuen Lead wählen"
+            "The lead cannot be removed — choose a new lead first"
         )
     member = await session.get(GroupMember, (group.id, agent_id))
     if member is None:
@@ -323,17 +323,17 @@ async def remove_member(
     await session.commit()
 
 
-# ── Abschluss: archivieren, löschen, ins Gedächtnis übernehmen ─────────────
-# Operator-Wunsch 22.08.2026: selbst bestimmen, ob mit oder ohne Daten gelöscht
-# wird — und das Ergebnis soll wie ein Task im Memory landen (eingebettet).
+# ── Wrap-up: archive, delete, adopt into memory ────────────────────────────
+# Operator request 22.08.2026: decide yourself whether to delete with or
+# without data — and the result should land in memory like a task (embedded).
 #
-# Drei Stufen, weil sie drei verschiedene Absichten sind:
-#   archivieren      → nur aus der Liste (reversibel, der Normalfall)
-#   Chat löschen     → Verlauf weg, Ergebnis-Dokument bleibt
-#   alles löschen    → Gruppe, Runden, Verlauf und Datei weg
+# Three levels, because they are three different intents:
+#   archive          → only out of the list (reversible, the normal case)
+#   delete chat      → history gone, result document stays
+#   delete everything → group, rounds, history and file gone
 #
-# Die Memory-Übernahme steht bewusst DANEBEN und nicht darin: eine Erkenntnis
-# darf ihr Arbeitsmaterial überleben.
+# The memory adoption deliberately sits NEXT to this, not inside it: an
+# insight may outlive its working material.
 
 
 async def archive_group(session: AsyncSession, group: AgentGroup) -> AgentGroup:
@@ -355,25 +355,25 @@ async def unarchive_group(session: AsyncSession, group: AgentGroup) -> AgentGrou
 
 
 def _assert_not_running(group: AgentGroup) -> None:
-    """Eine laufende Gruppe zu löschen zöge Agenten mitten im Turn den Thread
-    unter den Füssen weg — sie würden in einen 404 antworten. Erst anhalten."""
+    """Deleting a running group would pull the thread out from under agents
+    mid-turn — they would answer into a 404. Stop it first."""
     if group.status in ACTIVE_GROUP_STATUSES:
         raise GroupRunningError(
-            "Die Gruppe läuft noch. Halte sie erst an, dann kann sie weg."
+            "The group is still running. Stop it first, then it can be deleted."
         )
 
 
 async def delete_group_chat(session: AsyncSession, group: AgentGroup) -> AgentGroup:
-    """Nur den Verlauf: Nachrichten und Lese-Zeiger weg, Gruppe und Dokument
-    bleiben. Der Chat war Arbeitsmaterial, das Ergebnis zählt."""
+    """History only: messages and read cursors gone, group and document
+    stay. The chat was working material, the result is what counts."""
     _assert_not_running(group)
     await session.exec(
         sa_delete(AgentThreadCursor).where(AgentThreadCursor.thread_id == group.thread_id)
     )
     await session.exec(sa_delete(Message).where(Message.thread_id == group.thread_id))
-    # Runden-Berichte zeigen per brief_seq auf gelöschte Nachrichten; die
-    # Zeiger würden ins Leere laufen und die Runden-Ansicht mit Teilern an
-    # Stellen füllen, an denen nichts mehr steht.
+    # Round reports point at deleted messages via brief_seq; the pointers
+    # would dangle and fill the round view with dividers at places where
+    # nothing is left.
     for row in (
         await session.exec(select(GroupRound).where(GroupRound.group_id == group.id))
     ).all():
@@ -389,8 +389,8 @@ async def delete_group_chat(session: AsyncSession, group: AgentGroup) -> AgentGr
 
 
 async def delete_group_completely(session: AsyncSession, group: AgentGroup) -> None:
-    """Alles: Gruppe, Mitglieder, Runden, Thread samt Nachrichten und die
-    Ergebnis-Datei. Ein etwaiger Memory-Eintrag bleibt — das ist der Punkt."""
+    """Everything: group, members, rounds, thread with messages and the
+    result file. Any memory entry stays — that is the point."""
     _assert_not_running(group)
     rel_path = group.result_doc_rel_path
     thread_id = group.thread_id
@@ -411,8 +411,8 @@ async def delete_group_completely(session: AsyncSession, group: AgentGroup) -> N
         await session.delete(thread)
     await session.commit()
 
-    # Datei zuletzt und best effort: eine Datei, die nicht mehr wegzubekommen
-    # ist, darf den Datenbank-Teil nicht rückgängig machen.
+    # File last and best effort: a file that cannot be removed must not
+    # undo the database part.
     if rel_path:
         abs_path = os.path.join(reference_ingest.references_root(), rel_path)
         try:
@@ -421,8 +421,8 @@ async def delete_group_completely(session: AsyncSession, group: AgentGroup) -> N
             parent = os.path.dirname(abs_path)
             if os.path.isdir(parent) and not os.listdir(parent):
                 os.rmdir(parent)
-        except OSError as exc:  # pragma: no cover - Dateisystem-Sonderfall
-            logger.warning("Ergebnis-Datei %s liess sich nicht löschen: %s", rel_path, exc)
+        except OSError as exc:  # pragma: no cover - filesystem edge case
+            logger.warning("Result file %s could not be deleted: %s", rel_path, exc)
 
 
 async def read_result_document(group: AgentGroup) -> str:

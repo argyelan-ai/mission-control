@@ -182,7 +182,7 @@ async def test_duo_needs_a_free_second_box(auth_client, session):
     assert [c["slug"] for c in entry["candidate_workers"]] == ["box-b"]
 
     # box-b arbeitet als Worker eines laufenden Verbunds mit ANDEREM Head
-    # → keine freie zweite Box.
+    # → no free second box.
     from app.services import runtime_membership
 
     box_c = await _host(session, "box-c", ssh_host="192.0.2.12")
@@ -196,7 +196,7 @@ async def test_duo_needs_a_free_second_box(auth_client, session):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-duo"]
     assert entry["fit"] == "none"
     assert entry["startable"] is False
-    assert entry["reason"] == "braucht 2 Boxen — keine freie zweite Box"
+    assert entry["reason"] == "needs 2 boxes — no free second box"
     assert entry["candidate_workers"] == []
 
 
@@ -214,9 +214,9 @@ async def test_missing_command_is_reported_as_a_sentence(auth_client, session):
         body = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())
 
     assert body["recipe-nocmd"]["startable"] is False
-    assert body["recipe-nocmd"]["reason"] == "Startbefehl fehlt"
+    assert body["recipe-nocmd"]["reason"] == "Start command missing"
     assert body["recipe-inst"]["startable"] is False
-    assert body["recipe-inst"]["reason"] == "Startbefehl fehlt"
+    assert body["recipe-inst"]["reason"] == "Start command missing"
     assert body["recipe-inst"]["instance_runtime_id"] is not None
 
 
@@ -255,7 +255,7 @@ async def test_instance_is_recognised_by_recipe_ref_in_launch_command(auth_clien
     assert entry["instance_runtime_id"] == str(legacy.id)
     assert entry["running"] is True
     assert entry["startable"] is False  # läuft → nicht doppelt startbar
-    assert entry["reason"] == "läuft bereits auf dieser Box"
+    assert entry["reason"] == "already running on this box"
 
 
 @pytest.mark.asyncio
@@ -294,7 +294,7 @@ async def test_port_collision_on_the_same_box(auth_client, session):
         body = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())
 
     assert body["recipe-port"]["startable"] is False
-    assert body["recipe-port"]["reason"] == "Port 8080 auf dieser Box belegt durch Embeddings"
+    assert body["recipe-port"]["reason"] == "Port 8080 on this box is taken by Embeddings"
     assert body["recipe-x"]["startable"] is True
     assert body["recipe-x"]["reason"] is None
 
@@ -306,7 +306,7 @@ async def test_host_without_ssh_reports_it_honestly(auth_client, session):
     with _probe(set()):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{agent_box.id}/recipes")).json())["recipe-x"]
     assert entry["startable"] is False
-    assert entry["reason"] == "Box hat keinen SSH-Zugang — MC kann hier nichts starten"
+    assert entry["reason"] == "Box has no SSH access — MC cannot start anything here"
 
 
 @pytest.mark.asyncio
@@ -575,7 +575,7 @@ async def test_start_without_command_is_422(auth_client, session):
     with patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-nocmd/start")
     assert resp.status_code == 422
-    assert resp.json()["detail"].startswith("Startbefehl fehlt")
+    assert resp.json()["detail"].startswith("Start command missing")
     start.assert_not_awaited()
 
 
@@ -738,7 +738,7 @@ def test_registry_spec_with_engine_sparkrun_is_normalised_on_import():
     assert row.topology == {"nodes": 1}
 
     # Ohne recipe_ref gibt es nichts, woraus ein Befehl entstehen könnte:
-    # der Eintrag bleibt lesbar, aber ohne Startweg (→ „Startbefehl fehlt").
+    # der Eintrag bleibt lesbar, aber ohne Startweg (→ „Start command missing").
     bare = local_registry.RecipeSpec(slug="recipe-y", display_name="Y", engine="sparkrun", model_identifier="m")
     assert bare.validate_vocabulary() is None
     bare_row = local_registry._row_from_spec(bare)  # noqa: SLF001
@@ -787,7 +787,7 @@ async def test_model_round_trips_topology_and_port(session):
 @pytest.mark.asyncio
 async def test_running_duo_is_fitted_not_reported_as_no_free_box(auth_client, session):
     """Live-Befund 02.09.: Ein laufendes Zweibox-Rezept belegt seine eigene
-    zweite Box — das darf nicht als „keine freie zweite Box" gelten."""
+    zweite Box — das darf nicht als „no free second box" gelten."""
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     recipe = await _recipe(session, "recipe-duo", topology={"nodes": 2})
@@ -802,7 +802,7 @@ async def test_running_duo_is_fitted_not_reported_as_no_free_box(auth_client, se
     assert entry["running"] is True
     assert entry["fit"] == "duo"
     assert entry["startable"] is False
-    assert entry["reason"] == "läuft bereits auf dieser Box"
+    assert entry["reason"] == "already running on this box"
     assert entry["busy_hosts"] == ["box-a", "box-b"]
     # Für einen NEUEN Start ist box-b nicht frei — Kandidatenliste bleibt leer.
     # Der eigene Worker bleibt wählbar — ein Neustart verdrängt den Vorgänger (04.09.2026).

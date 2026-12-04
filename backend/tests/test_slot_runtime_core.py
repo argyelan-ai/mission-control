@@ -137,7 +137,7 @@ async def test_slot_row_never_matches_a_recipe(session):
     """Gleicher ``model_identifier`` — und trotzdem kein Match.
 
     Ohne diesen Riegel hielte der Umschalter die Slot-Zeile für die Instanz des
-    laufenden Rezepts und lehnte den nächsten Start mit „Startbefehl fehlt" ab.
+    laufenden Rezepts und lehnte den nächsten Start mit „Start command missing" ab.
     """
     host = await _host(session)
     recipe = await _recipe(session)

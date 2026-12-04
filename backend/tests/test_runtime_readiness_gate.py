@@ -60,7 +60,7 @@ async def test_gate_blocks_power_managed_not_ready(async_session):
     with patch.object(runtime_readiness, "is_runtime_ready", new=AsyncMock(return_value=False)):
         ok, reason = await runtime_ready_for_agent(agent, async_session)
     assert ok is False
-    assert "schläft" in reason.lower()
+    assert "asleep" in reason.lower()
 
 
 @pytest.mark.asyncio
@@ -278,7 +278,7 @@ async def test_local_runtime_down_holds_the_poll_claim(async_session):
     with patch.object(runtime_readiness, "is_local_runtime_serving", new=AsyncMock(return_value=False)):
         ok, reason = await runtime_ready_for_agent(agent, async_session, include_local=True)
     assert ok is False
-    assert "antwortet nicht" in reason
+    assert "does not respond" in reason
 
 
 @pytest.mark.asyncio
@@ -421,7 +421,7 @@ async def test_poll_holds_task_while_local_runtime_is_down(client, fake_redis):
         )).all()
     held = [e for e in events if e.event_type == "task.dispatch_held_runtime_down"]
     assert len(held) == 1, [e.event_type for e in events]  # debounced, not per poll
-    assert "antwortet nicht" in held[0].title
+    assert "does not respond" in held[0].title
 
 
 @pytest.mark.asyncio

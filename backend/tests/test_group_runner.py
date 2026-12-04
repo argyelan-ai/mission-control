@@ -329,7 +329,7 @@ async def test_speaker_timeout_skips_with_honest_note(async_session: AsyncSessio
     assert round_row.pending_speakers == []
     assert round_row.lead_prompt_seq is not None
     msgs = await _thread_messages(async_session, group.thread_id)
-    note = next(m for m in msgs if "übersprungen" in m.body)
+    note = next(m for m in msgs if "skipped" in m.body)
     assert "gamma" in note.body.lower()
 
 
@@ -419,7 +419,7 @@ async def test_pass_counts_as_delivered_not_as_failed_round(
     assert round_row.pending_speakers == []
     assert round_row.lead_prompt_seq is not None   # Lead-Turn kommt trotzdem
     msgs = await _thread_messages(async_session, group.thread_id)
-    assert not any("übersprungen" in m.body for m in msgs)  # kein Timeout
+    assert not any("skipped" in m.body for m in msgs)  # kein Timeout
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
     assert "@beta" in lead_prompt.body            # als gepasst ausgewiesen
     assert "### @beta" not in lead_prompt.body    # aber nicht als Beitrag
@@ -451,7 +451,7 @@ async def test_all_speakers_pass_ends_group_regularly(async_session: AsyncSessio
     assert group.status == "done"                # one_shot: Lauf beendet
     assert group.consecutive_failed_rounds == 0  # passen ist keine Fehlrunde
     msgs = await _thread_messages(async_session, group.thread_id)
-    settle = next(m for m in msgs if "still" in m.body.lower())
+    settle = next(m for m in msgs if "silent" in m.body.lower())
     assert settle.mentions == []                 # Sturm-Schutz: weckt niemanden
 
 
@@ -667,7 +667,7 @@ async def test_malformed_lead_verdict_fails_round_and_circuit_breaker_pauses(
         await _tick(async_session)  # Timeout → formwidrig
         await async_session.refresh(round_row)
         assert round_row.outcome == "failed"
-        assert "Marker" in (round_row.report or "")
+        assert "marker" in (round_row.report or "")
     await async_session.refresh(group)
     assert group.status == "paused"
     assert group.consecutive_failed_rounds == 2
@@ -926,7 +926,7 @@ async def test_doc_snapshot_stored_and_unchanged_doc_noted(
         )
     ).one()
     assert "Runde 1" in (round1.doc_snapshot or "")
-    assert "unverändert" not in (round1.report or "")
+    assert "unchanged" not in (round1.report or "")
 
     # Runde 2: der Lead fasst das Dokument NICHT an → ehrliche Notiz
     await _agent_says(async_session, group, beta, "C. Quelle: https://x.org")
@@ -942,7 +942,7 @@ async def test_doc_snapshot_stored_and_unchanged_doc_noted(
             )
         )
     ).one()
-    assert "unverändert" in (round2.report or "")
+    assert "unchanged" in (round2.report or "")
 
 
 # ── Steuerung: Start/Stop/Pause/Gate ───────────────────────────────────────

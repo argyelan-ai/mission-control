@@ -50,18 +50,18 @@ async def get_system_mode() -> str:
             return mode
         return "active"
     except Exception:
-        logger.warning("Redis nicht erreichbar — System Mode defaults auf 'active'")
+        logger.warning("Redis not reachable - System Mode defaults to 'active'")
         return "active"
 
 
 async def set_system_mode(mode: str, changed_by: str, reason: str = "") -> dict:
     """Set System Mode + store metadata."""
     if mode not in VALID_SYSTEM_MODES:
-        raise ValueError(f"Ungültiger System Mode: {mode}")
+        raise ValueError(f"Invalid System Mode: {mode}")
 
     redis = await get_redis()
     if redis is None:
-        raise RuntimeError("Redis nicht verfügbar")
+        raise RuntimeError("Redis not available")
 
     previous_mode = await get_system_mode()
     now = utcnow().isoformat()
@@ -112,7 +112,7 @@ def is_continuation_flow(task: Task) -> bool:
 
 #: Refusal reasons of the system mode (check_dispatch_allowed and the poll).
 SYSTEM_HALTED_REASON = "System HALTED"
-SYSTEM_DRAINING_REASON = "System DRAINING — nur automatische Flows erlaubt"
+SYSTEM_DRAINING_REASON = "System DRAINING - only automatic flows allowed"
 
 
 def system_mode_refusal(system_mode: str, task: Task) -> str | None:
@@ -207,7 +207,7 @@ async def check_dispatch_allowed(
         from app.services.runtime_readiness import runtime_ready_for_agent
         rt_ready, rt_reason = await runtime_ready_for_agent(agent, session)
         if not rt_ready:
-            return False, rt_reason or "Runtime nicht bereit"
+            return False, rt_reason or "Runtime not ready"
 
     # 4. Agent Liveness Check — is the agent reachable?
     # Phase 30: Gateway-session gating removed. Heartbeat is now just a soft
@@ -218,13 +218,13 @@ async def check_dispatch_allowed(
         seconds_since_heartbeat = (utcnow() - ensure_aware(agent.last_seen_at)).total_seconds()
         if seconds_since_heartbeat > 900:  # > 15 min
             logger.warning(
-                "Dispatch warning: Agent %s hat seit %.0f Min keinen Heartbeat "
-                "(Dispatch trotzdem erlaubt — poll-runtime holt sich Tasks aktiv)",
+                "Dispatch warning: Agent %s has had no heartbeat for %.0f min "
+                "(dispatch allowed anyway - poll runtime pulls tasks actively)",
                 agent.name, seconds_since_heartbeat / 60,
             )
         elif seconds_since_heartbeat > 300:  # > 5 min
             logger.info(
-                "Dispatch info: Agent %s Heartbeat ist %.0f Min alt",
+                "Dispatch info: Agent %s heartbeat is %.0f min old",
                 agent.name, seconds_since_heartbeat / 60,
             )
 
@@ -264,8 +264,8 @@ async def stop_task_run(
     if not has_active_run:
         raise HTTPException(
             status_code=409,
-            detail=f"Task hat keinen aktiven Run (status={task.status}, dispatched_at={task.dispatched_at}). "
-                   "Für nicht-gestartete Tasks: Hold/Unhold verwenden."
+            detail=f"Task has no active run (status={task.status}, dispatched_at={task.dispatched_at}). "
+                   "For tasks that have not started: use Hold/Unhold."
         )
 
     agent = await session.get(Agent, task.assigned_agent_id) if task.assigned_agent_id else None
@@ -361,7 +361,7 @@ async def stop_task_run(
 
     await emit_event(
         session, "task.run_stopped",
-        f"Task '{task.title}' Run gestoppt" + (f" — {reason}" if reason else ""),
+        f"Task '{task.title}' run stopped" + (f" — {reason}" if reason else ""),
         board_id=task.board_id, task_id=task.id,
         agent_id=task.assigned_agent_id,
         detail={"stopped_by": user_id, "reason": reason, "old_status": old_status},
@@ -387,7 +387,7 @@ async def resume_task_run(
     if task.run_control not in ("stopped", "manual_hold"):
         raise HTTPException(
             status_code=409,
-            detail=f"Task ist nicht gestoppt/gehalten (run_control={task.run_control})"
+            detail=f"Task is not stopped/held (run_control={task.run_control})"
         )
 
     old_status = task.status
@@ -444,6 +444,6 @@ async def resume_task_run(
     try:
         await auto_dispatch_task(task.id, task.board_id)
     except Exception as e:
-        logger.warning("Auto-dispatch nach Resume fehlgeschlagen fuer %s: %s", task.id, e)
+        logger.warning("Auto-dispatch after resume failed for %s: %s", task.id, e)
 
     return task

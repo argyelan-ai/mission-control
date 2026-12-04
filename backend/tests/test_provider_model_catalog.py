@@ -213,7 +213,7 @@ async def test_grok_token_unreadable_degrades_to_manifest(session, monkeypatch):
     assert result.status == model_catalog.STATUS_MANIFEST_FALLBACK
     # The badge says "stale", but the underlying cause stays inspectable.
     assert result.reason == model_catalog.STATUS_CREDENTIAL_MISSING
-    assert "nicht lesbar" in (result.error or "")
+    assert "not readable" in (result.error or "")
     assert "grok-4.5" in [m["id"] for m in result.models]
     assert seen == []
 

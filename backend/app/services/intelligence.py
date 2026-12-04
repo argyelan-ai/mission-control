@@ -644,7 +644,7 @@ class IntelligenceService:
                 await emit_event(
                     session,
                     "intelligence.report",
-                    f"Taeglicher Intelligence Report erstellt ({today})",
+                    f"Daily Intelligence Report created ({today})",
                     severity="info",
                 )
 
@@ -726,7 +726,7 @@ Schreibe auf Deutsch, maximal 500 Woerter. Sei konkret und praxisnah."""
         """
         provider = ai_provider_config.insights_provider_key()
         if provider == "off":
-            logger.info("Insights-Provider steht auf 'off' — Destillation uebersprungen")
+            logger.info("Insights provider is set to 'off' - distillation skipped")
             return None
         if provider == "ollama_cloud":
             return await self._call_ollama_cloud(prompt, config)
@@ -747,7 +747,7 @@ Schreibe auf Deutsch, maximal 500 Woerter. Sei konkret und praxisnah."""
             )
             return (answer or "").strip() or None
         except Exception as e:  # noqa: BLE001 — distillation is best-effort
-            logger.warning("Insights via Spark fehlgeschlagen: %s", e)
+            logger.warning("Insights via Spark failed: %s", e)
             return None
 
     async def _call_ollama_cloud(self, prompt: str, config=None) -> str | None:
@@ -775,8 +775,8 @@ Schreibe auf Deutsch, maximal 500 Woerter. Sei konkret und praxisnah."""
             headers["Authorization"] = f"Bearer {api_key}"
         else:
             logger.warning(
-                "Insights-Provider 'ollama_cloud' ohne ollama_api_key — "
-                "ollama.com wird den Aufruf ablehnen"
+                "Insights provider 'ollama_cloud' without ollama_api_key - "
+                "ollama.com will reject the call"
             )
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
@@ -801,7 +801,7 @@ Schreibe auf Deutsch, maximal 500 Woerter. Sei konkret und praxisnah."""
                 data = resp.json()
                 return data.get("response", "").strip() or None
         except httpx.ConnectError:
-            logger.info("Ollama Cloud nicht erreichbar (%s) — Destillation uebersprungen", base)
+            logger.info("Ollama Cloud not reachable (%s) - distillation skipped", base)
             return None
         except Exception as e:  # noqa: BLE001
             logger.warning("Ollama Cloud call failed: %s", e)

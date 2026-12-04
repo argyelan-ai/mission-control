@@ -1,34 +1,34 @@
-"""Eine Tuer fuer Discord-Alarme — mit Wiederholungssperre und Sammelmeldung.
+"""One door for Discord alerts — with repeat suppression and digest.
 
-Vorher schickte ``emit_event`` jede Warnung sofort und einzeln nach Discord.
-Gemessen an der Live-DB (7 Tage): 164 Alarm-Events, davon 156 Warnungen,
-einzelne Meldungen bis zu 13x wortgleich. Wer so viel bekommt, liest nichts
-mehr — die eine Meldung, die zaehlt, geht im Rest unter.
+Before, ``emit_event`` sent every warning to Discord immediately and
+individually. Measured on the live DB (7 days): 164 alert events, 156 of them
+warnings, single messages up to 13x word for word identical. Whoever gets that
+much reads nothing anymore — the one message that counts drowns in the rest.
 
-Zwei Regeln:
+Two rules:
 
-* **Wiederholungssperre.** Pro Schluessel (Ereignisart + betroffene
-  Runtime-/Agent-ID) geht eine Meldung max. 1x pro 60 Minuten raus
-  (Redis-Key ``mc:alert:dedup:<key>``, TTL 3600). Weitere Treffer im Fenster
-  werden gezaehlt und beim naechsten erlaubten Senden als
-  "+N gleiche Meldungen in der letzten Stunde" nachgereicht. Ohne ID im
-  detail-Payload greift der normalisierte Titel-Fingerabdruck — Zahlen im
-  Titel (Millisekunden) bilden so kein neues Thema.
-* **Dringlichkeit entscheidet den Weg.** ``critical`` geht IMMER sofort raus
-  und wird NIE dedupt. ``error`` geht sofort raus, Warnungen sammeln sich
-  und kommen als EINE Nachricht, sobald das Zeitfenster voll ist oder zu
-  viele warten.
-* **Eskalation ist keine Wiederholung.** Der Sperr-Key merkt sich die Stufe,
-  die das Fenster geoeffnet hat. Kommt zum selben Schluessel eine
-  dringendere Meldung (``error`` nach ``warning``), geht sie sofort raus,
-  uebernimmt das Fenster, und die ueberholte Warnung faellt aus der
-  Sammlung. Anlass 2026-10-20: die schlichte Warnung "endpoint unreachable"
-  verschluckte den spaeter bestaetigten Engine-Tod mit seiner Ursache
+* **Repeat suppression.** Per key (event type + affected
+  runtime/agent ID) a message goes out at most once per 60 minutes
+  (Redis key ``mc:alert:dedup:<key>``, TTL 3600). Further hits in the window
+  are counted and added at the next allowed send as
+  "+N identical alerts in the last hour". Without an ID in the
+  detail payload the normalized title fingerprint applies — numbers in the
+  title (milliseconds) thus do not form a new topic.
+* **Urgency decides the route.** ``critical`` ALWAYS goes out immediately
+  and is NEVER deduped. ``error`` goes out immediately, warnings are collected
+  and come as ONE message as soon as the time window is full or too
+  many are waiting.
+* **Escalation is not a repeat.** The suppression key remembers the level
+  that opened the window. If a more urgent message arrives for the same key
+  (``error`` after ``warning``), it goes out immediately,
+  takes over the window, and the superseded warning drops out of the
+  digest. Occasion 2026-10-20: the plain warning "endpoint unreachable"
+  swallowed the later confirmed engine death with its cause
   (ADR-096 §11.4).
 
-Was hier NICHT passiert: das ActivityEvent unterdruecken. Die Historie in der
-UI bleibt vollstaendig — nur der Discord-Kanal wird leiser. Wer einen Vorfall
-nachvollziehen will, findet ihn weiterhin lueckenlos.
+What does NOT happen here: suppressing the ActivityEvent. The history in the
+UI stays complete — only the Discord channel gets quieter. Whoever wants to
+trace an incident still finds it without gaps.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from app.redis_client import get_redis
 
 logger = logging.getLogger("mc.discord_notify")
 
-# Sofort-Zustellung nur fuer diese Stufen. Warnungen werden gesammelt.
+# Immediate delivery only for these levels. Warnings are collected.
 IMMEDIATE_SEVERITIES = ("error", "critical")
 DIGEST_SEVERITIES = ("warning",)
 
@@ -52,42 +52,42 @@ DIGEST_KEY = "mc:discord:digest"
 ALERT_DEDUP_KEY_PREFIX = "mc:alert:dedup:"
 ALERT_DEDUP_TTL_SECONDS = 3600
 ALERT_DEDUP_COUNT_PREFIX = "mc:alert:dedupcnt:"
-DIGEST_MAX_ITEMS = 20  # Sammlung geht frueher raus, wenn so viele warten
+DIGEST_MAX_ITEMS = 20  # digest goes out earlier when this many are waiting
 
-# Stufe im Sperr-Key: nur eine dringendere Meldung durchbricht das Fenster.
-# critical sieht den Key nie (geht immer raus), deshalb fehlt es hier.
+# Level in the suppression key: only a more urgent message breaks the window.
+# critical never sees the key (always goes out), so it is missing here.
 _SEVERITY_RANK = {"warning": 1, "error": 2}
 
-# Beide ueber .env stellbar (DISCORD_DIGEST_WINDOW_SECONDS /
-# DISCORD_DEDUP_TTL_SECONDS), damit die Lautstaerke ohne Code-Aenderung passt.
+# Both settable via .env (DISCORD_DIGEST_WINDOW_SECONDS /
+# DISCORD_DEDUP_TTL_SECONDS), so the volume can be tuned without a code change.
 DEDUP_TTL_SECONDS = settings.discord_dedup_ttl_seconds
 DIGEST_WINDOW_SECONDS = settings.discord_digest_window_seconds
 
-# Nur eingeklammerte Messwerte gelten als Rauschen: "(342ms)", "(3 consecutive
-# probes)", "(5 Neustarts)". Bewusst NICHT jede Zahl — sonst faellt
-# "deepseek-v4" mit "deepseek-v5" zusammen und zwei echte Runtimes werden zu
-# einem Thema. Lieber eine Meldung zu viel als eine verschluckte.
+# Only bracketed measurements count as noise: "(342ms)", "(3 consecutive
+# probes)", "(5 restarts)". Deliberately NOT every number — otherwise
+# "deepseek-v4" collapses with "deepseek-v5" and two real runtimes become
+# one topic. Better one message too many than a swallowed one.
 _MEASURED = re.compile(r"\(\s*\d[^)]*\)")
 
 
 def _topic(event_type: str, title: str) -> str:
-    """Fingerabdruck eines Themas.
+    """Fingerprint of a topic.
 
-    "antwortet langsam (342ms)" und "(501ms)" sind dasselbe Problem, nicht
-    zwei — sonst greift die Sperre nie, weil der Watchdog alle 30s einen
-    anderen Wert misst.
+    "responds slowly (342ms)" and "(501ms)" are the same problem, not
+    two — otherwise the suppression never kicks in, because the watchdog
+    measures a different value every 30s.
     """
     normalised = _MEASURED.sub("(#)", title)[:200]
     return hashlib.sha1(f"{event_type}|{normalised}".encode()).hexdigest()
 
 
 def _affected_key(event_type: str, detail: dict | None, title: str) -> str:
-    """Dedup-Schluessel: (Ereignisart, betroffene Runtime-/Agent-ID).
+    """Dedup key: (event type, affected runtime/agent ID).
 
-    Die ID kommt aus dem detail-Payload (``slug``/``runtime_slug`` fuer
-    Runtimes, ``agent_name``/``agent_id`` fuer Agenten). Fehlt sie, greift der
-    normalisierte Titel-Thema-Fingerabdruck — besser ein grober Schluessel
-    als keine Sperre.
+    The ID comes from the detail payload (``slug``/``runtime_slug`` for
+    runtimes, ``agent_name``/``agent_id`` for agents). If it is missing, the
+    normalized title-topic fingerprint applies — a coarse key is better
+    than no suppression.
     """
     affected = ""
     if detail:
@@ -105,10 +105,10 @@ def _affected_key(event_type: str, detail: dict | None, title: str) -> str:
 
 
 def _window_rank(raw) -> int:
-    """Stufe, die das laufende Fenster geoeffnet hat.
+    """Level that opened the current window.
 
-    Keys von vor der Eskalationsregel tragen ``1`` statt der Stufe: sie
-    zaehlen als Warnung. Lieber eine Meldung zu viel als eine verschluckte.
+    Keys from before the escalation rule carry ``1`` instead of the level: they
+    count as a warning. Better one message too many than a swallowed one.
     """
     if isinstance(raw, bytes):
         raw = raw.decode(errors="replace")
@@ -116,11 +116,11 @@ def _window_rank(raw) -> int:
 
 
 async def _drop_superseded(redis, affected: str) -> None:
-    """Wartende Warnungen zum eskalierten Schluessel aus der Sammlung nehmen.
+    """Take waiting warnings for the escalated key out of the digest.
 
-    Sie wuerden sonst bis zu ``DIGEST_WINDOW_SECONDS`` NACH der dringenderen
-    Meldung noch einmal ankommen, ohne deren Inhalt. Die Historie in der UI
-    bleibt vollstaendig; nur der Kanal sagt es nicht zweimal.
+    Otherwise they would arrive once more up to ``DIGEST_WINDOW_SECONDS`` AFTER
+    the more urgent message, without its content. The history in the UI
+    stays complete; only the channel does not say it twice.
     """
     for raw in await redis.lrange(DIGEST_KEY, 0, -1):
         try:
@@ -132,20 +132,20 @@ async def _drop_superseded(redis, affected: str) -> None:
 
 
 def _with_repeat_suffix(description: str, repeats: int) -> str:
-    """Haengt ' (+N gleiche Meldungen in der letzten Stunde)' an."""
+    """Appends ' (+N identical alerts in the last hour)'."""
     if repeats <= 0:
         return description
-    return f"{description} (+{repeats} gleiche Meldungen in der letzten Stunde)"
+    return f"{description} (+{repeats} identical alerts in the last hour)"
 
 
 async def _deliver(title: str, description: str, severity: str = "warning") -> None:
-    """Tatsaechlicher Versand. Eigene Funktion, damit Tests hier ansetzen."""
+    """Actual delivery. Separate function so tests can hook in here."""
     from app.services.discord import send_discord_notification
     from app.services.discord_router import notify_alert
 
-    # Ops-Webhook ist optional und steigt ohne Konfiguration still aus
-    # (discord.py). Wo beide Wege konfiguriert sind, kaeme dieselbe Meldung
-    # sonst doppelt an — deshalb liegt der Kanal-Post im else.
+    # The ops webhook is optional and quietly bows out without configuration
+    # (discord.py). Where both routes are configured, the same message would
+    # otherwise arrive twice — hence the channel post sits in the else.
     if settings.discord_webhook_ops:
         await send_discord_notification(
             title=title, description=description, severity=severity,
@@ -161,19 +161,19 @@ async def notify_event(
     *,
     detail: dict | None = None,
 ) -> str:
-    """Einen Alarm einreichen.
+    """Submit an alert.
 
-    Gibt zurueck, was damit passiert ist — ``sent``, ``queued``,
-    ``suppressed`` (Wiederholung) oder ``skipped`` (nicht alarmwuerdig).
-    Wirft nie: eine Benachrichtigung darf den Arbeitsfluss nicht kippen.
+    Returns what happened to it — ``sent``, ``queued``,
+    ``suppressed`` (repeat) or ``skipped`` (not alert-worthy).
+    Never raises: a notification must not topple the workflow.
 
-    Wiederholungssperre: (event_type, betroffene Runtime-/Agent-ID) geht
-    max. 1x pro 60 Minuten raus (``mc:alert:dedup:<key>``, TTL 3600).
-    Unterdrueckte Wiederholungen werden gezaehhlt und beim naechsten
-    erlaubten Senden als "+N" nachgereicht. ``critical`` umgeht die Sperre
-    und geht IMMER sofort raus. Eine dringendere Stufe zum selben Schluessel
-    (``error`` nach ``warning``) ist keine Wiederholung: sie geht raus und
-    uebernimmt das Fenster.
+    Repeat suppression: (event_type, affected runtime/agent ID) goes out
+    at most once per 60 minutes (``mc:alert:dedup:<key>``, TTL 3600).
+    Suppressed repeats are counted and added at the next
+    allowed send as "+N". ``critical`` bypasses the suppression
+    and ALWAYS goes out immediately. A more urgent level for the same key
+    (``error`` after ``warning``) is not a repeat: it goes out and
+    takes over the window.
     """
     if severity not in IMMEDIATE_SEVERITIES and severity not in DIGEST_SEVERITIES:
         return "skipped"
@@ -181,30 +181,30 @@ async def notify_event(
     try:
         redis = await get_redis()
 
-        # critical umgeht ALLE Sperren: geht immer sofort raus, wird nie
-        # gezaehlt und nie dedupt.
+        # critical bypasses ALL suppression: always goes out immediately, is never
+        # counted and never deduped.
         if severity == "critical":
-            await _deliver(title, f"Ereignis: {event_type}", severity)
+            await _deliver(title, f"Event: {event_type}", severity)
             return "sent"
 
-        # Schluessel-Sperre: (event_type, betroffene Runtime-/Agent-ID) geht
-        # max. 1x pro 60 Minuten raus. Der Sperr-Key ``mc:alert:dedup:<key>``
-        # (TTL 3600) ist DAS Fenster: existiert er, wurde in diesem Fenster
-        # schon zugestellt. Der Zaehler lebt daneben in
-        # ``mc:alert:dedupcnt:<key>`` (TTL 7200), damit die im Fenster
-        # unterdrueckten Wiederholungen das Fenster ueberleben und beim
-        # naechsten erlaubten Senden als "+N" nachgereicht werden koennen —
-        # ein String-Key kann nicht beides: Sperre UND ueberlebenden Zaehler.
-        # critical (oben) sieht keinen der beiden Keys.
+        # Key suppression: (event_type, affected runtime/agent ID) goes out
+        # at most once per 60 minutes. The suppression key ``mc:alert:dedup:<key>``
+        # (TTL 3600) IS the window: if it exists, a delivery already happened
+        # in this window. The counter lives next to it in
+        # ``mc:alert:dedupcnt:<key>`` (TTL 7200), so the repeats suppressed
+        # in the window outlive the window and can be added at the
+        # next allowed send as "+N" — a string key cannot do both:
+        # suppression AND a surviving counter.
+        # critical (above) sees neither of the two keys.
         affected = _affected_key(event_type, detail, title)
         dedup_key = f"{ALERT_DEDUP_KEY_PREFIX}{affected}"
         count_key = f"{ALERT_DEDUP_COUNT_PREFIX}{affected}"
         opened_by = await redis.get(dedup_key)
         escalation = False
         if opened_by is not None:
-            # Gleiche oder leisere Stufe: Wiederholung. Dringendere Stufe
-            # (error nach warning): Neuigkeit — sie geht raus und uebernimmt
-            # das Fenster, statt als Wiederholung verschluckt zu werden.
+            # Same or quieter level: repeat. More urgent level
+            # (error after warning): news — it goes out and takes over
+            # the window, instead of being swallowed as a repeat.
             if _SEVERITY_RANK[severity] <= _window_rank(opened_by):
                 await redis.incr(count_key)
                 return "suppressed"
@@ -214,9 +214,9 @@ async def notify_event(
         if escalation:
             await _drop_superseded(redis, affected)
 
-        # repeats > 0: das vorige Fenster hat Wiederholungen angesammelt —
-        # sie werden hier nachgereicht. Sonst erste Meldung, kein Anhang.
-        description = _with_repeat_suffix(f"Ereignis: {event_type}", repeats)
+        # repeats > 0: the previous window collected repeats —
+        # they are added here. Otherwise first message, no suffix.
+        description = _with_repeat_suffix(f"Event: {event_type}", repeats)
 
         if severity in IMMEDIATE_SEVERITIES:
             await _deliver(title, description, severity)
@@ -228,20 +228,20 @@ async def notify_event(
             "event_type": event_type,
             "severity": severity,
             "repeats": repeats,
-            "key": affected,  # damit eine Eskalation sie zurueckziehen kann
+            "key": affected,  # so an escalation can withdraw it
         }))
         return "queued"
-    except Exception as e:  # noqa: BLE001 — Benachrichtigung ist best-effort
-        logger.warning("Discord-Benachrichtigung fehlgeschlagen: %s", e)
+    except Exception as e:  # noqa: BLE001 — notification is best-effort
+        logger.warning("Discord notification failed: %s", e)
         return "skipped"
 
 
 async def flush_digest() -> int:
-    """Gesammelte Warnungen als eine Nachricht rausschicken.
+    """Send collected warnings out as one message.
 
-    Laeuft im Watchdog-Takt. Sendet nur, wenn das Zeitfenster abgelaufen ist
-    oder zu viele warten — sonst sammelt es weiter. Gibt die Zahl der
-    zugestellten Warnungen zurueck (0 = nichts getan).
+    Runs on the watchdog beat. Sends only when the time window has elapsed
+    or too many are waiting — otherwise it keeps collecting. Returns the number
+    of delivered warnings (0 = nothing done).
     """
     try:
         redis = await get_redis()
@@ -257,9 +257,9 @@ async def flush_digest() -> int:
                     if time.time() - float(oldest.get("ts", 0)) < DIGEST_WINDOW_SECONDS:
                         return 0
                 except (ValueError, TypeError):
-                    pass  # unlesbarer Eintrag: lieber jetzt rausschicken
+                    pass  # unreadable entry: better send now
 
-        # Atomar leeren, damit ein zweiter Worker nicht dasselbe nochmal sendet.
+        # Empty atomically, so a second worker does not send the same again.
         items_raw = await redis.lrange(DIGEST_KEY, 0, -1)
         await redis.delete(DIGEST_KEY)
 
@@ -272,7 +272,7 @@ async def flush_digest() -> int:
         if not items:
             return 0
 
-        # Wiederholungen buendeln: "3x qwen-general nicht erreichbar"
+        # Bundle repeats: "3x qwen-general unreachable"
         grouped: dict[str, dict] = {}
         for item in items:
             t = _topic(item.get("event_type", ""), item.get("title", ""))
@@ -285,14 +285,14 @@ async def flush_digest() -> int:
             lines.append(f"• {prefix}{entry['title']}")
 
         minutes = max(1, round(DIGEST_WINDOW_SECONDS / 60))
-        title = f"{len(items)} Warnungen gesammelt"
+        title = f"{len(items)} warnings collected"
         description = (
             "\n".join(lines[:25])
-            + f"\n\nGesammelt ueber bis zu {minutes} Minuten. "
-            "Fehler kommen weiterhin sofort."
+            + f"\n\nCollected over up to {minutes} minutes. "
+            "Errors still come immediately."
         )
         await _deliver(title, description, "warning")
         return len(items)
     except Exception as e:  # noqa: BLE001 — best-effort
-        logger.warning("Discord-Sammelmeldung fehlgeschlagen: %s", e)
+        logger.warning("Discord digest failed: %s", e)
         return 0

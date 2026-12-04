@@ -7,7 +7,7 @@ in 7 Tagen). Regelwerk, hier festgenagelt:
      geht raus; alles Weitere im 60-Minuten-Fenster wird in Redis gezaehlt
      (Key ``mc:alert:dedup:<key>``, TTL 3600) und unterdrueckt.
   2. Beim naechsten erlaubten Senden haengt der Text
-     "(+N gleiche Meldungen in der letzten Stunde)" an.
+     "(+N identical alerts in the last hour)" an.
   3. ``critical`` geht IMMER sofort raus und wird NIE dedupt.
 
 Redis kommt aus der bestehenden Fake-Redis-Isolation (conftest), Discord-
@@ -112,7 +112,7 @@ async def test_nach_ablauf_geht_naechste_mit_plus4_raus(sent, _redis):
     assert result == "sent"
     assert len(sent) == 2
     text = sent[1]["description"]
-    assert "(+4 gleiche Meldungen in der letzten Stunde)" in text, f"+4 fehlt: {text}"
+    assert "(+4 identical alerts in the last hour)" in text, f"+4 fehlt: {text}"
 
 
 @pytest.mark.asyncio
@@ -122,7 +122,7 @@ async def test_ohne_wiederholungen_kein_plus_anhang(sent):
         detail=RUNTIME_DETAIL,
     )
     assert "+0" not in sent[0]["description"]
-    assert "gleiche Meldungen" not in sent[0]["description"]
+    assert "identical alerts" not in sent[0]["description"]
 
 
 # ── Pflichtfall 4: critical umgeht die Dedup komplett ────────────────────

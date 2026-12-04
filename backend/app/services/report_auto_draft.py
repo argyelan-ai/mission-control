@@ -95,13 +95,13 @@ def _render_draft(
     # Reflection (first ~300 characters)
     if reflection:
         parts.append("")
-        parts.append("📝 <b>Reflexion des Agenten</b>")
+        parts.append("📝 <b>Agent reflection</b>")
         parts.append(_escape(_truncate(reflection.strip(), 500)))
 
     # Recent comments
     if recent_comments:
         parts.append("")
-        parts.append("💬 <b>Letzte Kommentare</b>")
+        parts.append("💬 <b>Recent comments</b>")
         for c in recent_comments:
             snippet = _escape(_truncate(c.strip(), 250))
             parts.append(f"• {snippet}")
@@ -129,7 +129,7 @@ async def render_and_send_failure_draft(
 
     if not report_backends():
         logger.info(
-            "Kein Report-Backend konfiguriert — Auto-Draft fuer Task %s uebersprungen",
+            "No report backend configured - auto-draft for task %s skipped",
             task.id,
         )
         return False
@@ -157,7 +157,7 @@ async def render_and_send_failure_draft(
             "unconfigured/network",
         )
         logger.warning(
-            "Auto-Draft send fehlgeschlagen fuer Task %s: %s", task.id, detail,
+            "Auto-draft send failed for task %s: %s", task.id, detail,
         )
         return False
     return True
