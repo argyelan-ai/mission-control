@@ -310,11 +310,11 @@ def harvest_file(path: str, processed_lines: int = 0) -> list[dict[str, Any]]:
     # (those turns fall back to the cwd match) — else a long-lived reviewer
     # session would keep billing the reviewed task.
     current_task = _bridge_copy_task_id(path)
-    # omp-JSONL traegt das cwd NUR auf der `type:"session"`-Headerzeile —
-    # message-Zeilen haben keins. Ohne diesen Fallback bleibt jedes omp-Event
-    # cwd-los und damit fuer die Task-Attribution unsichtbar (Bench #18).
-    # Die Header-Position ist NICHT fix (real: `title`-Zeile zuerst, session
-    # meist Zeile 2) → jede Zeile per Substring-Guard pruefen.
+    # omp JSONL carries the cwd ONLY on the `type:"session"` header line —
+    # message lines have none. Without this fallback every omp event stays
+    # cwd-less and thus invisible to task attribution (bench #18).
+    # The header position is NOT fixed (in practice: `title` line first,
+    # session usually line 2) → check every line with a substring guard.
     header_cwd = ""
     # omp usage.input is FULL CONTEXT per call (see split_omp_context) — the
     # delta derivation needs the running previous reading across the whole
@@ -327,8 +327,8 @@ def harvest_file(path: str, processed_lines: int = 0) -> list[dict[str, Any]]:
                 line = line.strip()
                 if not line:
                     continue
-                # Headerzeile immer auswerten — auch beim Offset-Resume, wo
-                # i < processed_lines sie sonst ungelesen ueberspringen wuerde.
+                # Always evaluate the header line — also on offset resume,
+                # where i < processed_lines would otherwise skip it unread.
                 if not header_cwd and '"type":"session"' in line:
                     try:
                         head = json.loads(line)
@@ -649,7 +649,7 @@ def _provider_from_model(model: str) -> str:
     m = model.lower()
     if "claude" in m:
         return "anthropic"
-    if ":" in m or "qwen2.5-coder" in m or "llama" in m or "mistral" in m:  # model-catalog: allow (liest einen bereits bekannten Modellnamen, waehlt keinen aus)
+    if ":" in m or "qwen2.5-coder" in m or "llama" in m or "mistral" in m:  # model-catalog: allow (reads an already known model name, does not pick one)
         # Format "model:tag" = ollama
         return "ollama"
     if "/" in m:

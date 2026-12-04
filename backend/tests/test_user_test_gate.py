@@ -183,7 +183,7 @@ async def test_e2e_flag_blocks_when_no_tester(make_board, make_agent, make_task)
             select(TaskComment).where(TaskComment.task_id == task_row.id)
         )).all()
         blockers = [c for c in comments if c.comment_type == "blocker"]
-        assert blockers and "kein Tester-Agent" in blockers[0].content
+        assert blockers and "no tester agent" in blockers[0].content
 
 
 @pytest.mark.anyio

@@ -1171,8 +1171,8 @@ async def _validate_host_id(session: AsyncSession, host_id: uuid.UUID) -> None:
 _LAUNCH_COMMAND_RULE_FIELDS = frozenset({"launch_command", "enabled", "host_id", "runtime_type"})
 
 LAUNCH_COMMAND_REQUIRED = (
-    "Startbefehl fehlt — eine aktivierte Runtime mit Box braucht einen "
-    "Startbefehl (launch_command), sonst kann MC sie nie starten."
+    "Launch command missing — an enabled runtime with a box needs a "
+    "launch command (launch_command), otherwise MC can never start it."
 )
 
 

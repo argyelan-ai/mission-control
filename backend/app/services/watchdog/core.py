@@ -131,17 +131,17 @@ class WatchdogService(HealthChecksMixin, SessionMonitorMixin, TaskMonitorMixin):
 
         system_mode = await get_system_mode()
 
-        # Gesammelte Discord-Warnungen zustellen, sobald ihr Fenster voll ist.
-        # Haengt hier statt an einem eigenen Timer: der Watchdog-Takt (30s) ist
-        # fein genug fuer ein 15-Minuten-Fenster, und der Redis-Lock oben sorgt
-        # dafuer, dass bei mehreren Workern nur einer sendet.
+        # Deliver collected Discord warnings once their window is full.
+        # Hooked in here instead of a timer of its own: the watchdog tick (30s) is
+        # fine-grained enough for a 15-minute window, and the Redis lock above ensures
+        # that with several workers only one sends.
         try:
             from app.services.discord_notify import flush_digest
             delivered = await flush_digest()
             if delivered:
                 logger.info("[WATCHDOG] %d gesammelte Warnungen an Discord", delivered)
         except Exception as e:  # noqa: BLE001 — darf den Watchdog nie kippen
-            logger.warning("Discord-Sammelmeldung fehlgeschlagen: %s", e)
+            logger.warning("Discord digest failed: %s", e)
 
         async with AsyncSession(engine, expire_on_commit=False) as session:
             # Health checks always run (even when HALTED)
@@ -220,10 +220,10 @@ class WatchdogService(HealthChecksMixin, SessionMonitorMixin, TaskMonitorMixin):
                 # gateway-only (TODO Phase 31: cli-bridge task-queue timeouts).
 
             db_latency, redis_latency = await self._check_system_health(session)
-            # session durchgereicht: der Plattenplatz-Waechter in
-            # _collect_system_metrics meldet ueber emit_event, und das braucht
-            # eine Session. Die Plattenmessung selbst hat der Snapshot dort
-            # schon gemacht — kein zweiter psutil-Aufruf.
+            # session passed through: the disk-space guard in
+            # _collect_system_metrics reports via emit_event, and that needs
+            # a session. The snapshot there has already done the disk
+            # measurement itself — no second psutil call.
             await self._collect_system_metrics(db_latency, redis_latency, session)
 
             # Token harvester: Phase 31 — reads JSONL transcripts, inserts

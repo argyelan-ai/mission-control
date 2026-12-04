@@ -90,7 +90,7 @@ async def main():
 
     bot_token = settings.discord_bot_token
     if not bot_token:
-        print("DISCORD_BOT_TOKEN nicht gesetzt. Bitte in .env eintragen.")
+        print("DISCORD_BOT_TOKEN not set. Please add it to .env.")
         sys.exit(1)
 
     # Guild ID comes from the environment (the discord_config table was
@@ -98,7 +98,7 @@ async def main():
     guild_id = settings.discord_guild_id or os.environ.get("DISCORD_GUILD_ID")
 
     if not guild_id:
-        print("Keine Guild ID gefunden. Bitte DISCORD_GUILD_ID in .env eintragen.")
+        print("No guild ID found. Please add DISCORD_GUILD_ID to .env.")
         sys.exit(1)
 
     print(f"Guild ID: {guild_id}")

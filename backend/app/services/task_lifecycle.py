@@ -650,7 +650,7 @@ async def _merge_pr_if_exists(
             reviewer_dir = os.path.join(workspace, project_slug)
             if os.path.isdir(reviewer_dir):
                 await git_service.merge_pr(reviewer_dir, pr_number)
-                logger.info("PR #%d gemerged fuer Task '%s'", pr_number, task.title)
+                logger.info("PR #%d merged for task '%s'", pr_number, task.title)
                 return
 
         # Fallback: global gh CLI
@@ -660,9 +660,9 @@ async def _merge_pr_if_exists(
                 "--repo", project.github_repo_name,
                 "--squash", "--delete-branch",
             )
-            logger.info("PR #%d gemerged (global) fuer Task '%s'", pr_number, task.title)
+            logger.info("PR #%d merged (global) for task '%s'", pr_number, task.title)
     except Exception as e:
-        logger.warning("PR-Merge fehlgeschlagen: %s", e)
+        logger.warning("PR merge failed: %s", e)
 
 
 async def get_review_worker_agent_ids(session: AsyncSession, task: Task) -> set[uuid.UUID]:
@@ -759,7 +759,7 @@ async def stop_running_reviewer_turn(
     When the operator decides on a review themselves ("Selbst entscheiden"),
     the reviewer agent may still be mid-turn on this card. Releasing the
     lock via update_agent_active_task alone leaves that turn running — it
-    then dies at the end with a bare 409 ("Task ist nicht im Review") and
+    then dies at the end with a bare 409 ("Task is not in review") and
     the review work is lost without explanation.
 
     This runs BEFORE the reviewer is released and only fires when an agent
@@ -847,7 +847,7 @@ async def execute_review_decision(
     """
     # ── Guards ──────────────────────────────────────────────
     if task.status != "review":
-        raise HTTPException(409, "Task ist nicht im Review")
+        raise HTTPException(409, "Task is not in review")
     if task.run_control in ("stopped", "manual_hold"):
         raise HTTPException(409, f"Task run_control={task.run_control}")
 
@@ -883,12 +883,12 @@ async def execute_review_decision(
             if not actor_agent.is_board_lead:
                 raise HTTPException(
                     409,
-                    f"Eigene Karte: Agent '{actor_agent.name}' hat auf '{task.title}' "
-                    f"selbst gearbeitet und kann sie nicht reviewen. "
-                    f"Review-Verben entscheiden die Karte des AUTORS — gib deren "
-                    f"Task-ID explizit an: `mc {'reject' if decision == 'request_changes' else 'hold'} <task-id> ...`. "
-                    f"Ist die Autorenkarte schon geschlossen, halte das Urteil mit "
-                    f"`mc review-note <task-id> --decision {decision} --feedback \"...\"` fest.",
+                    f"Own card: agent '{actor_agent.name}' worked on '{task.title}' "
+                    f"itself and cannot review it. "
+                    f"Review verbs decide the AUTHOR's card — pass its "
+                    f"task ID explicitly: `mc {'reject' if decision == 'request_changes' else 'hold'} <task-id> ...`. "
+                    f"If the author card is already closed, record the verdict with "
+                    f"`mc review-note <task-id> --decision {decision} --feedback \"...\"`.",
                 )
 
         if actor_agent.id in worker_agent_ids and decision == "approve":
@@ -931,8 +931,8 @@ async def execute_review_decision(
                 else:
                     raise HTTPException(
                         409,
-                        f"Self-review not allowed: Agent '{actor_agent.name}' war als Bearbeiter beteiligt. "
-                        f"Kein Board Lead fuer Eskalation verfuegbar.",
+                        f"Self-review not allowed: agent '{actor_agent.name}' was involved as the assignee. "
+                        f"No Board Lead available for escalation.",
                     )
 
     # ── Consistency guard: ship-ready ↔ review_decision ────
@@ -944,20 +944,20 @@ async def execute_review_decision(
     if decision == "request_changes" and has_ship_ready:
         raise HTTPException(
             409,
-            "Widerspruch: request_changes + ship-ready. "
-            "Bei Aenderungsbedarf muss das Urteil 'not ship-ready' sein.",
+            "Contradiction: request_changes + ship-ready. "
+            "When changes are needed, the verdict must be 'not ship-ready'.",
         )
     if decision == "hold" and has_ship_ready:
         raise HTTPException(
             409,
-            "Widerspruch: hold + ship-ready. "
-            "Bei Hold darf kein ship-ready Urteil gegeben werden.",
+            "Contradiction: hold + ship-ready. "
+            "A hold must not be given a ship-ready verdict.",
         )
     if decision == "approve" and has_not_ship_ready:
         raise HTTPException(
             409,
-            "Widerspruch: approve + not ship-ready. "
-            "Bei Blocker-Findings muss request_changes statt approve verwendet werden.",
+            "Contradiction: approve + not ship-ready. "
+            "With blocker findings, request_changes must be used instead of approve.",
         )
 
     old_status = task.status
@@ -1051,10 +1051,10 @@ async def execute_review_decision(
                 raise HTTPException(
                     status_code=422,
                     detail=(
-                        "Review-Approve abgelehnt: Root-Task hat report_back_required=true "
-                        "aber es wurde noch kein Report via `mc report` gesendet. "
-                        "Der urspruengliche Owner muss zuerst liefern — oder du sendest "
-                        "den Report selbst wenn du den Kontext hast."
+                        "Review approve rejected: root task has report_back_required=true "
+                        "but no report has been sent via `mc report` yet. "
+                        "The original owner must deliver first — or you send "
+                        "the report yourself if you have the context."
                     ),
                 )
 
@@ -1097,8 +1097,8 @@ async def execute_review_decision(
             await session.commit()
             from app.verticals import hooks as vertical_hooks
             await vertical_hooks.run_task_done_hooks(session, task)
-            # Chat-Raum als erledigt markieren (kanal-neutral, ADR-072; Telegram:
-            # `✓ …` nur am eigenen Ad-hoc-Thema, nie Projekt/Eltern).
+            # Mark the chat room as done (channel-neutral, ADR-072; Telegram:
+            # `✓ …` only on the own ad-hoc topic, never project/parent).
             from app.services.chat_rooms import handle_task_done
             await handle_task_done(session, task)
 
@@ -1132,18 +1132,18 @@ async def execute_review_decision(
                         author_type="system",
                         comment_type="blocker",
                         content=(
-                            "**E2E-Test angefordert, aber kein Tester-Agent auf diesem Board.**\n\n"
-                            "Der Auftrag verlangt human-simulating E2E-Testing "
-                            "(Toggle in der Auftragsmaske), es ist aber kein Agent "
-                            "mit Rolle `tester` verfuegbar.\n\n"
-                            "**Question for @Operator** — Tester-Agent anlegen/aktivieren "
-                            "oder das E2E-Gate fuer diesen Task aufheben?"
+                            "**E2E test requested, but no tester agent on this board.**\n\n"
+                            "The job requires human-simulating E2E testing "
+                            "(toggle in the job form), but no agent "
+                            "with role `tester` is available.\n\n"
+                            "**Question for @Operator** — create/activate a tester agent "
+                            "or lift the E2E gate for this task?"
                         ),
                     ))
                     session.add(task)
                     await session.commit()
             except Exception as e:
-                logger.warning("Test-Handoff fehlgeschlagen: %s", e)
+                logger.warning("Test handoff failed: %s", e)
 
         # TaskEvent
         await record_task_event(
@@ -1180,9 +1180,9 @@ async def execute_review_decision(
         )
         for dep in dep_result.all():
             dependent_task = await session.get(Task, dep.task_id)
-            # in_progress + dispatched_at=NULL = reopened Rewrite-Dependent,
-            # der auf diesen Upstream gewartet hat (Fix C — done→inbox ist
-            # durch den Prod-Transition-Trigger verboten).
+            # in_progress + dispatched_at=NULL = reopened rewrite dependent
+            # that was waiting on this upstream (fix C — done→inbox is
+            # forbidden by the prod transition trigger).
             if (dependent_task
                     and dependent_task.status in ("inbox", "in_progress")
                     and not dependent_task.dispatched_at
@@ -1319,11 +1319,11 @@ async def record_late_review_note(
     if task.status == "review" and not is_blocked_worker:
         raise HTTPException(
             409,
-            f"Karte '{task.title}' steht offen im Review — nutze die normale "
-            f"Entscheidung (`mc approve <task-id>` / `mc reject <task-id> --feedback ...`). "
-            f"`review-note` ist nur fuer Nachzuegler-Reviews auf bereits geschlossenen Karten "
-            f"oder fuer den Ausweg aus dem Besitz-Guard, wenn die normale Entscheidung "
-            f"dir gerade mit 409 verweigert wurde.",
+            f"Card '{task.title}' is open in review — use the normal "
+            f"decision (`mc approve <task-id>` / `mc reject <task-id> --feedback ...`). "
+            f"`review-note` is only for late reviews on already closed cards "
+            f"or as the way out of the ownership guard when the normal decision "
+            f"was just refused with a 409.",
         )
 
     comment_text = (comment_text or "").strip()
@@ -1339,9 +1339,9 @@ async def record_late_review_note(
     if is_blocked_worker and task.status != "review":
         raise HTTPException(
             409,
-            f"Eigene Karte: Agent '{actor_agent.name}' hat auf '{task.title}' selbst "
-            f"gearbeitet — ein Nachtrag dazu waere Self-Review. Gib die Task-ID der "
-            f"Karte an, die du tatsaechlich reviewt hast.",
+            f"Own card: agent '{actor_agent.name}' worked on '{task.title}' itself "
+            f"— a follow-up note on it would be self-review. Pass the task ID of the "
+            f"card you actually reviewed.",
         )
 
     decision_map = {
@@ -1451,8 +1451,8 @@ async def system_finalize_task_done(
         await session.commit()
         from app.verticals import hooks as vertical_hooks
         await vertical_hooks.run_task_done_hooks(session, task)
-        # Chat-Raum als erledigt markieren (kanal-neutral, ADR-072; Telegram:
-        # `✓ …` nur am eigenen Ad-hoc-Thema, nie Projekt/Eltern).
+        # Mark the chat room as done (channel-neutral, ADR-072; Telegram:
+        # `✓ …` only on the own ad-hoc topic, never project/parent).
         from app.services.chat_rooms import handle_task_done
         await handle_task_done(session, task)
 
@@ -1561,13 +1561,13 @@ async def _notify_no_reviewer_found(
             )
         except Exception as e:
             logger.warning(
-                "No-reviewer notify: DM an Lead fehlgeschlagen fuer Task %s: %s",
+                "No-reviewer notify: DM to lead failed for task %s: %s",
                 task.id, e,
             )
 
     await emit_event(
         session, "task.review_unassigned",
-        f"Kein Reviewer gefunden fuer '{task.title}' — Karte bleibt unassigned in review",
+        f"No reviewer found for '{task.title}' — card stays unassigned in review",
         board_id=board_id, task_id=task.id, severity="warning",
     )
 
@@ -1601,8 +1601,8 @@ def review_card_would_self_dispatch(task: Task, agent: Agent | None) -> bool:
     silently swallow the wrong verb rather than tell the reviewer what
     went wrong). The Board Lead is exempt — manually routing a card to a
     second reviewer for a deliberate second opinion is a legitimate,
-    tested lead action (#6e828ffc DoD: "kein Fix, der den Lead-Bypass
-    einschraenkt") and goes through this exact transition too.
+    tested lead action (#6e828ffc DoD: "no fix that restricts
+    the lead bypass") and goes through this exact transition too.
     """
     if task.dispatch_intent != "review_handoff":
         return False
@@ -1610,11 +1610,11 @@ def review_card_would_self_dispatch(task: Task, agent: Agent | None) -> bool:
 
 
 REVIEW_CARD_SELF_DISPATCH_DETAIL = (
-    "Diese Karte ist bereits eine Review-Zuweisung (dispatch_intent="
-    "review_handoff). `status=review` ist hier keine Abgabe, sondern "
-    "wuerde eine ZWEITE Review-Zuweisung an einen anderen Reviewer "
-    "ausloesen (siehe #6e828ffc). Nutze `mc review approve|reject` fuer "
-    "deine Entscheidung."
+    "This card is already a review assignment (dispatch_intent="
+    "review_handoff). `status=review` is not a submission here, but "
+    "would trigger a SECOND review assignment to another reviewer "
+    "(see #6e828ffc). Use `mc review approve|reject` for "
+    "your decision."
 )
 
 
@@ -1637,21 +1637,21 @@ async def handle_review_handoff(
     if task.assigned_agent_id and task.dispatch_intent == "review_handoff":
         existing_reviewer = await session.get(Agent, task.assigned_agent_id)
         if existing_reviewer and existing_reviewer.role == "reviewer":
-            logger.info("Review-Handoff dedupe: '%s' bereits bei %s", task.title, existing_reviewer.name)
+            logger.info("Review handoff dedupe: '%s' already with %s", task.title, existing_reviewer.name)
             return existing_reviewer
 
     reviewer = await _find_reviewer(
         session, board_id,
-        # Autor-Ausschluss: der Developer, der den Review eingereicht hat,
-        # darf nie als eigener Reviewer gewaehlt werden (alle Fallback-Stufen).
+        # Author exclusion: the developer who submitted the review
+        # must never be picked as their own reviewer (all fallback stages).
         exclude_agent_id=developer.id if developer else None,
     )
     if not reviewer:
-        # Sichtbarer None-Pfad: kein lebendiger Reviewer-Kandidat uebrig
-        # (alle offline, belegt oder Autor). Kein stiller Fallback.
+        # Visible None path: no live reviewer candidate left
+        # (all offline, busy or the author). No silent fallback.
         logger.info(
-            "Review-Handoff: kein Reviewer-Kandidat fuer Board %s "
-            "(offline / Autor / keine Rolle) — Task '%s' bleibt unzugewiesen",
+            "Review handoff: no reviewer candidate for board %s "
+            "(offline / author / no role) — task '%s' stays unassigned",
             board_id, task.title,
         )
         await _notify_no_reviewer_found(session, task, board_id)
@@ -1799,8 +1799,8 @@ async def handle_human_review_handoff(
         author_type="system",
         comment_type="handoff",
         content=(
-            f"Human-Review angefordert für '{task.title}' — wartet auf Mark "
-            "(kein Agent-Reviewer dispatcht)."
+            f"Human review requested for '{task.title}' — waiting for the operator "
+            "(no agent reviewer dispatched)."
         ),
     )
     session.add(comment)
@@ -1808,7 +1808,7 @@ async def handle_human_review_handoff(
 
     await emit_event(
         session, "task.human_review_requested",
-        f"Human-Review angefordert: '{task.title}' wartet auf Mark",
+        f"Human review requested: '{task.title}' is waiting for the operator",
         board_id=board_id, task_id=task.id,
     )
 
@@ -1817,8 +1817,8 @@ async def handle_human_review_handoff(
     if telegram_bot.configured:
         tailscale_url = phone_test_url()
         await telegram_bot.send_message(
-            f"<b>Human-Review angefordert: {task.title}</b>\n\n"
-            f"Bitte selbst freigeben:\n{tailscale_url}\n\n"
+            f"<b>Human review requested: {task.title}</b>\n\n"
+            f"Please approve it yourself:\n{tailscale_url}\n\n"
             f"Task-ID: {task.id}"
         )
 
@@ -1842,7 +1842,7 @@ async def handle_test_handoff(
     # got a tester dispatched.
     tester = await find_agent_by_role(session, board_id, AgentRole.TESTER)
     if not tester:
-        logger.info("Test-Handoff: kein Tester-Agent fuer Board %s", board_id)
+        logger.info("Test handoff: no tester agent for board %s", board_id)
         return None
 
     task.assigned_agent_id = tester.id
@@ -1964,8 +1964,8 @@ async def handle_review_rejection(
                     agent_id=rejecting_agent.id,
                     action_type="review_escalation",
                     description=(
-                        f"Task '{task.title}' wurde {rejection_count}x vom Review abgelehnt. "
-                        f"Manuelle Pruefung erforderlich."
+                        f"Task '{task.title}' was rejected in review {rejection_count}x. "
+                        f"Manual check required."
                     ),
                 )
                 session.add(approval)
@@ -2351,9 +2351,9 @@ async def requeue_unblocked_task(
     await session.refresh(task)
 
     logger.info(
-        "Unblock-Requeue: task=%s — Agent %s arbeitet gerade an einem anderen "
-        "Task; entblockter Task geht zurueck in die Inbox (Claim nach der "
-        "aktuellen Arbeit, kein Interrupt)",
+        "Unblock requeue: task=%s — agent %s is currently working on another "
+        "task; unblocked task goes back to the inbox (claim after the "
+        "current work, no interrupt)",
         task.id, task.assigned_agent_id,
     )
     await emit_event(
@@ -2785,7 +2785,7 @@ async def _notify_lead_on_completion(
                             body=notify_message,
                         )
                     except Exception as e:
-                        logger.warning("Completion-Callback DM-Delivery fehlgeschlagen: %s", e)
+                        logger.warning("Completion callback DM delivery failed: %s", e)
 
                     # Direct Telegram notice to the operator (best-effort).
                     # Preferred channel from task context.
@@ -2793,10 +2793,10 @@ async def _notify_lead_on_completion(
                     if preferred == "telegram":
                         try:
                             from app.services.telegram_bot import telegram_bot
-                            # parse_mode gab es an send_message nie — der TypeError wurde vom
-                            # except unten verschluckt, die Meldung kam also NIE an.
-                            # send_message formatiert selbst (HTML, mit unformatiertem
-                            # Zweitversuch bei Parse-Fehlern).
+                            # send_message never had a parse_mode — the TypeError was swallowed
+                            # by the except below, so the message NEVER arrived.
+                            # send_message formats itself (HTML, with an unformatted
+                            # second attempt on parse errors).
                             await telegram_bot.send_message(notify_message)
                         except Exception as e:
                             logger.warning("Telegram completion notify failed: %s", e)
@@ -2816,7 +2816,7 @@ async def _notify_lead_on_completion(
                 )
 
         except Exception as e:
-            logger.warning("Completion-Notification fehlgeschlagen: %s", e)
+            logger.warning("Completion notification failed: %s", e)
 
 
 async def _existing_phase_approval_for_parent(
@@ -2961,27 +2961,27 @@ async def _escalate_orch_close_to_mark(
         if await redis.get(escalated_key):
             return False
     except Exception as e:
-        logger.warning("Redis fuer Eskalation-Check nicht verfuegbar: %s", e)
+        logger.warning("Redis not available for escalation check: %s", e)
         return False
 
     if not telegram_reports.configured:
         logger.debug(
-            "Eskalation geskippt fuer Parent %s — Reports-Bot nicht konfiguriert",
+            "Escalation skipped for parent %s — reports bot not configured",
             parent.id,
         )
         return False
 
     title_safe = (parent.title or "")[:80]
     message = (
-        f"⚠️ <b>Orchestrator-Close-Eskalation</b>\n\n"
+        f"⚠️ <b>Orchestrator close escalation</b>\n\n"
         f"<b>Parent:</b> {title_safe}\n"
         f"<b>Task-ID:</b> <code>{parent.id}</code>\n"
         f"<b>Orchestrator:</b> {orchestrator.name}\n"
-        f"<b>Reminder gesendet:</b> {nudge_count}× ohne Reaktion\n\n"
-        f"Phase wurde approved aber der Parent ist nicht abgeschlossen. "
-        f"Bitte prüfe:\n"
+        f"<b>Reminders sent:</b> {nudge_count}× without a reaction\n\n"
+        f"The phase was approved but the parent is not closed. "
+        f"Please check:\n"
         f"• Boss offline/stuck?\n"
-        f"• Manuelles Eingreifen nötig (schließen/re-delegieren/cancellen)?"
+        f"• Manual intervention needed (close/re-delegate/cancel)?"
     )
 
     try:
@@ -2995,7 +2995,7 @@ async def _escalate_orch_close_to_mark(
             return True
         return False
     except Exception as e:
-        logger.warning("Eskalation send fehlgeschlagen fuer Parent %s: %s", parent.id, e)
+        logger.warning("Escalation send failed for parent %s: %s", parent.id, e)
         return False
 
 
@@ -3010,7 +3010,7 @@ async def _increment_close_nudge_count(parent_id: uuid.UUID) -> int:
             await redis.expire(count_key, 48 * 3600)
         return int(count)
     except Exception as e:
-        logger.warning("Redis fuer Nudge-Counter nicht verfuegbar: %s", e)
+        logger.warning("Redis not available for nudge counter: %s", e)
         return 0
 
 
@@ -3306,8 +3306,8 @@ async def handle_phase_approval_decision(
         from app.services.dispatch_attempt_audit import clear_dispatch_attempt_id
         from app.services.dispatch import auto_dispatch_task
 
-        # Pass 1: sammeln, wer reopened wird (fuer die Topologie-Entscheidung
-        # muessen alle Reopen-Kandidaten VOR dem Statuswechsel bekannt sein).
+        # Pass 1: collect who gets reopened (for the topology decision
+        # all reopen candidates must be known BEFORE the status change).
         to_reopen = [
             st for st in all_subtasks
             if st.delegation_type != "phase_approval" and str(st.id) in mentioned_ids
@@ -3319,11 +3319,11 @@ async def handle_phase_approval_decision(
         reopened_ids: list[uuid.UUID] = []
         dispatch_now: list[uuid.UUID] = []
         for st in to_reopen:
-            # ── Topologie-Ordnung (Fix C, Incident 2026-07-04) ─────────
-            # Der alte parallele Re-Dispatch liess den Verifier VOR dem
-            # Fix des Coders laufen → falscher Blocker + Operator-Approval.
-            # Ein Subtask "wartet", wenn einer seiner Vorgaenger ebenfalls
-            # reopened wird oder ohnehin nicht done ist.
+            # ── Topology ordering (fix C, incident 2026-07-04) ─────────
+            # The old parallel re-dispatch let the verifier run BEFORE the
+            # coder's fix → false blocker + operator approval.
+            # A subtask "waits" if one of its predecessors is also
+            # being reopened or is not done anyway.
             dep_rows = (await session.exec(
                 select(TaskDependency).where(TaskDependency.task_id == st.id)
             )).all()
@@ -3337,15 +3337,15 @@ async def handle_phase_approval_decision(
                     waits_on_upstream = True
                     break
 
-            # Alle reopneten Subtasks gehen auf `in_progress` — Marks Prod-DB
-            # hat einen enforce_task_transition-Trigger, der aus `done` NUR
-            # `in_progress` erlaubt (done→inbox = check_violation; von den
-            # SQLite-Tests nicht abgedeckt!). Wartende Dependents bleiben
-            # dispatched_at=NULL und werden NICHT dispatcht — die Done-Kaskade
-            # weckt sie, sobald der Vorgaenger erneut done ist; der Watchdog
-            # _check_undispatched_tasks ist das Safety-Net. Sofort startbare
-            # Subtasks behalten den expliziten Re-Dispatch (Incident
-            # 2026-05-20: ohne aktiven Dispatch hing ein reopened Subtask 1h).
+            # All reopened subtasks go to `in_progress` — the prod DB
+            # has an enforce_task_transition trigger that allows ONLY
+            # `in_progress` out of `done` (done→inbox = check_violation; not
+            # covered by the SQLite tests!). Waiting dependents stay
+            # dispatched_at=NULL and are NOT dispatched — the done cascade
+            # wakes them once the predecessor is done again; the watchdog
+            # _check_undispatched_tasks is the safety net. Immediately startable
+            # subtasks keep the explicit re-dispatch (incident
+            # 2026-05-20: without an active dispatch a reopened subtask hung for 1h).
             st, _st_from_status = await lock_and_set(session, st.id, "in_progress", actor=agent.name)
             await record_task_event(
                 session, st.id, _st_from_status, "in_progress",

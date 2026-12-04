@@ -1,48 +1,48 @@
 """Standalone entrypoint for Mission Control's background services.
 
-Architektur E, Teil 2 (eigener ``mc-worker``-Container — siehe PR-Text).
-Startet denselben Boot-Pfad wie die API-lifespan, OHNE ``app.main`` zu
-importieren — weder beim Modul-Import noch im Boot-Pfad: der komplette
-FastAPI-Rumpf (``app = FastAPI(...)`` + alle ``include_router()``-Aufrufe +
-CORS/Rate-Limit-Middleware + Verticals-Discovery) laedt ausschliesslich im
-API-Prozess. Ein Importfehler in irgendeinem Router legt den Worker nicht
-mehr lahm (Rex-Review PR #500, B1/B2: die Vorversion zog in
-``prepare_process()`` per ``from app.main import _seed_*`` doch app.main
-an; die Seed-Helfer leben jetzt in ``app.seeds`` — Test:
-``tests/test_worker_no_main_import.py``, prueft den Boot-Pfad im
-Subprozess, nicht nur die Import-Zeit).
+Architecture E, part 2 (separate ``mc-worker`` container — see PR text).
+Starts the same boot path as the API lifespan, WITHOUT importing ``app.main``
+— neither at module import nor in the boot path: the complete FastAPI body
+(``app = FastAPI(...)`` + all ``include_router()`` calls + CORS/rate-limit
+middleware + verticals discovery) loads exclusively in the API process. An
+import error in any router no longer cripples the worker (review PR #500,
+B1/B2: the earlier version still pulled in app.main in ``prepare_process()``
+via ``from app.main import _seed_*``; the seed helpers now live in
+``app.seeds`` — test: ``tests/test_worker_no_main_import.py``, which checks
+the boot path in a subprocess, not just the import time).
 
-Boot-Pfad (identisch zur API-lifespan, siehe ``app.background``):
-    1. ``prepare_process()`` — Boot-Secret-Guard, DB-Seeds,
-       Channel-/AI-Provider-Overrides, Qdrant-Index-Setup
-    2. ``start_background_services()`` — die ENABLE_BACKGROUND_SERVICES-
-       gegateden Singleton-Dienste (Scheduler/Watchdog/Task-Runner/Telegram/
-       Slack-Socket/...)
-    3. ``start_vault_services()`` — Vault-Wiring (Index/Activity/Git/
-       Embeddings/Watcher/Compactor/Lint-Cron). Vor Teil 2 an die API-
-       lifespan gebunden, laeuft jetzt HIER.
+Boot path (identical to the API lifespan, see ``app.background``):
+    1. ``prepare_process()`` — boot secret guard, DB seeds,
+       channel/AI provider overrides, Qdrant index setup
+    2. ``start_background_services()`` — the singleton services gated by
+       ENABLE_BACKGROUND_SERVICES (scheduler/watchdog/task runner/telegram/
+       slack socket/...)
+    3. ``start_vault_services()`` — vault wiring (index/activity/git/
+       embeddings/watcher/compactor/lint cron). Before part 2 bound to the
+       API lifespan, now runs HERE.
 
-Ausfuehren (gleiches Image wie die API, eigener Compose-Service
-``mc-worker`` mit ``command: python -m app.worker``):
+Run (same image as the API, separate compose service ``mc-worker`` with
+``command: python -m app.worker``):
 
     python -m app.worker
 
-``ENABLE_BACKGROUND_SERVICES`` muss in GENAU EINEM der beiden Prozesse auf
-``true`` stehen (compose setzt: API=false, Worker=true) — sonst starten
-Scheduler/Watchdog/etc. doppelt. Der Scheduler-Redis-Lock (siehe #133)
-sichert das zusaetzlich ab, ist aber bei korrektem Wiring unnoetig.
+``ENABLE_BACKGROUND_SERVICES`` must be ``true`` in EXACTLY ONE of the two
+processes (compose sets: API=false, worker=true) — otherwise
+scheduler/watchdog/etc. start twice. The scheduler Redis lock (see #133)
+additionally guards against that, but is unnecessary with correct wiring.
 
-Bewusst NICHT im Worker (request-gebunden bzw. API-domainspezifisch):
-- HTTP-Router, Terminal-/Browser-WebSockets (nur im API-Prozess sinnvoll)
-- ``jarvis_briefing_loop`` + ``telegram_topic_purge_loop`` (API-lifespan-
-  Crons; haengen an Chat-/Report-Oberflaechen des API-Prozesses — doppelte
-  Ausfuehrung in beiden Prozessen waere ein Verhaltenswechsel, der nicht
-  Teil dieses Umzugs ist)
+Deliberately NOT in the worker (request-bound or API-domain-specific):
+- HTTP routers, terminal/browser WebSockets (only meaningful in the API
+  process)
+- ``jarvis_briefing_loop`` + ``telegram_topic_purge_loop`` (API-lifespan
+  crons; tied to the chat/report surfaces of the API process — running them
+  in both processes would be a behaviour change that is not part of this
+  move)
 
-Vault-Decay-Cron laeuft weiter in der API (unconditional, wie vor Teil 2);
-der Vault-Lint-Cron ist Teil von ``start_vault_services`` und laeuft im
-ENABLE_BACKGROUND_SERVICES-Prozess (hier) — in der API bei flag=false
-nicht (Rex-Review PR #500, B3: vorher lief er in BEIDEN Prozessen).
+The vault decay cron keeps running in the API (unconditional, as before
+part 2); the vault lint cron is part of ``start_vault_services`` and runs in
+the ENABLE_BACKGROUND_SERVICES process (here) — not in the API when
+flag=false (review PR #500, B3: previously it ran in BOTH processes).
 """
 
 import asyncio
@@ -80,35 +80,33 @@ async def run() -> None:
         )
         return
 
-    # W4 (11.09.2026, Karte 70d6b417 — Rex-Review PR #509, Blocker B1): die
-    # Handler-Registrierung stand vorher NACH start_background_services()/
-    # start_vault_services(). Ein SIGTERM, das waehrend dieser beiden (u.a.
-    # dem Vault-Reindex) eintrifft, traf damit auf SIG_DFL — keinen
-    # Python-Handler.
+    # W4 (2026-09-11, card 70d6b417 — review PR #509, blocker B1): the
+    # handler registration used to come AFTER start_background_services()/
+    # start_vault_services(). A SIGTERM arriving during those two (among
+    # others the vault reindex) therefore hit SIG_DFL — no Python handler.
     #
-    # Das ist hier kein harmloses "dann stirbt der Prozess halt sofort statt
-    # spaeter" (was fuer einen gewoehnlichen Prozess so waere — belegt per
-    # Sub-Prozess-Repro im PR-Text: SIG_DFL killt normalerweise instant,
-    # rc=-15). mc-worker laeuft aber als PID 1 seines Containers
-    # (docker-entrypoint.sh: `exec "$@"`, kein tini/dumb-init davor, kein
-    # `init: true` in docker-compose.yml). Fuer PID 1 einer PID-Namespace
-    # gilt eine kernelseitige Sonderregel (siehe `man 7 pid_namespaces`):
-    # ein Signal OHNE registrierten Handler wird NICHT per Default-Aktion
-    # verarbeitet, sondern schlicht VERWORFEN (Ausnahmen: SIGKILL/SIGSTOP).
-    # Ein SIGTERM waehrend des Boots trifft also nicht auf "Prozess stirbt
-    # sofort", sondern auf "Signal verschwindet spurlos" — `docker stop`
-    # wartet dadurch die vollen `stop_grace_period` (30s) und eskaliert erst
-    # dann zu SIGKILL. Exakt der gemessene Befund (Rex-Review, Blocker B1).
+    # This is not the harmless "the process just dies immediately instead of
+    # later" (which is how it would be for an ordinary process — shown by a
+    # subprocess repro in the PR text: SIG_DFL normally kills instantly,
+    # rc=-15). But mc-worker runs as PID 1 of its container
+    # (docker-entrypoint.sh: `exec "$@"`, no tini/dumb-init in front, no
+    # `init: true` in docker-compose.yml). For PID 1 of a PID namespace a
+    # kernel special rule applies (see `man 7 pid_namespaces`): a signal
+    # WITHOUT a registered handler is NOT processed with the default action
+    # but simply DISCARDED (exceptions: SIGKILL/SIGSTOP). So a SIGTERM during
+    # boot does not meet "process dies immediately" but "signal vanishes
+    # without a trace" — `docker stop` therefore waits the full
+    # `stop_grace_period` (30s) and only then escalates to SIGKILL. Exactly
+    # the measured finding (review, blocker B1).
     #
-    # Handler jetzt VOR jedem Boot-Schritt registrieren: ein SIGTERM
-    # waehrend prepare_process()/start_background_services()/
-    # start_vault_services() wird gefangen (`stop` wird gesetzt) und der
-    # Worker faehrt, sobald der laufende (nicht abbrechbare) Boot-Schritt
-    # fertig ist, sofort den geordneten Shutdown-Pfad statt das Signal
-    # verpuffen zu lassen. Die Schritte selbst bleiben nicht-kooperativ
-    # abbrechbar (unveraendert), aber es gibt jetzt ueberhaupt einen Pfad,
-    # der den Scheduler-Lock/Heartbeat sauber aufraeumt, statt sich auf die
-    # 15s-Heartbeat-TTL aus #506 zu verlassen.
+    # Register the handler now BEFORE every boot step: a SIGTERM during
+    # prepare_process()/start_background_services()/start_vault_services() is
+    # caught (`stop` is set) and, as soon as the running (non-abortable) boot
+    # step is done, the worker immediately takes the orderly shutdown path
+    # instead of letting the signal fizzle. The steps themselves stay
+    # non-cooperatively abortable (unchanged), but there is now at least a
+    # path that cleans up the scheduler lock/heartbeat properly instead of
+    # relying on the 15s heartbeat TTL from #506.
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     registered: list[signal.Signals] = []
@@ -118,17 +116,17 @@ async def run() -> None:
 
     await prepare_process()
 
-    logger.info("Worker startet Hintergrund-Dienste (kein HTTP-Router, kein Port offen)")
+    logger.info("Worker starting background services (no HTTP router, no open port)")
     state = _WorkerState()
     await start_background_services(state)
     vault_runtime = await start_vault_services(state)
-    logger.info("Worker: Hintergrund-Dienste laufen")
-    # W3 (Rex-Review PR #500): der alte Compose-Healthcheck pruefte
-    # os.kill(1, 0) — PID 1 ist der Worker selbst, der Check konnte nie
-    # fehlschlagen. Herzschlag-Datei statt Tautologie: ein Loop toucht
-    # /tmp/mc-worker.alive alle 30s, der Healthcheck prueft das Alter.
-    # Stirbt der Ereignis-Loop (oder haengt er), altert die Datei und der
-    # Container faellt auf unhealthy. /tmp ist containerlokal, kein Volume.
+    logger.info("Worker: background services running")
+    # W3 (review PR #500): the old compose healthcheck checked
+    # os.kill(1, 0) — PID 1 is the worker itself, so the check could never
+    # fail. Heartbeat file instead of a tautology: a loop touches
+    # /tmp/mc-worker.alive every 30s, the healthcheck checks its age. If the
+    # event loop dies (or hangs), the file ages and the container goes
+    # unhealthy. /tmp is container-local, not a volume.
     heartbeat_path = os.environ.get("MC_WORKER_HEARTBEAT", "/tmp/mc-worker.alive")
     async def _heartbeat_loop() -> None:
         while True:
@@ -136,17 +134,17 @@ async def run() -> None:
                 with open(heartbeat_path, "w") as fh:
                     fh.write(str(time.time()))
             except OSError:
-                pass  # Healthcheck darf am Dateifehler nicht crashen
+                pass  # the healthcheck must not crash on a file error
             await asyncio.sleep(30)
 
     heartbeat_task = asyncio.create_task(_heartbeat_loop(), name="worker_heartbeat")
 
-    # Handler sind bereits registriert (siehe oben, vor prepare_process()) —
-    # CPython wandelt SIGTERM NICHT in eine Exception um, die Default-
-    # Disposition beendet den Prozess sofort, ohne dass ein `finally` laeuft;
-    # `docker stop` schickt SIGTERM (nicht SIGINT). `stop` kann an dieser
-    # Stelle schon gesetzt sein, wenn das Signal waehrend eines der obigen
-    # Boot-Schritte ankam — `wait()` kehrt dann sofort zurueck.
+    # Handlers are already registered (see above, before prepare_process()) —
+    # CPython does NOT turn SIGTERM into an exception, the default
+    # disposition ends the process immediately without any `finally` running;
+    # `docker stop` sends SIGTERM (not SIGINT). `stop` may already be set at
+    # this point if the signal arrived during one of the boot steps above —
+    # `wait()` then returns immediately.
     try:
         await stop.wait()
     finally:

@@ -1,18 +1,18 @@
-"""Tool-Bridge: macht authentifizierte API-Calls gegen das MC-Backend im Namen
-des Jarvis-Agents.
+"""Tool bridge: makes authenticated API calls against the MC backend on behalf
+of the Jarvis agent.
 
-Geteilt (ADR-061) zwischen dem ``voice_worker`` (LiveKit-Host) und dem Backend
-(Telegram-Inbound). Beide Kanaele fuehren Jarvis-Tool-Calls ueber denselben
-agent-scoped Pfad /api/v1/agent/* aus — kein Auth-Bypass, keine Direkt-DB.
+Shared (ADR-061) between the ``voice_worker`` (LiveKit host) and the backend
+(Telegram inbound). Both channels run Jarvis tool calls through the same
+agent-scoped path /api/v1/agent/* — no auth bypass, no direct DB.
 
-Base-URL + Token kommen aus dem Environment und unterscheiden sich pro Prozess:
+Base URL + token come from the environment and differ per process:
 - voice_worker: ``MC_BACKEND_URL=http://backend:8000`` (Docker-Netz).
 - backend (self-call): ``MC_BACKEND_URL=http://localhost:8000``.
 
-Nutzt den Jarvis-Agent PBKDF2-Token (env ``JARVIS_AGENT_TOKEN`` mit
-``VOICE_AGENT_TOKEN`` als Legacy-Fallback fuer Bootstrap-Phasen wo das
-.env noch nicht durchgezogen wurde — siehe ADR-038). Die Boss-equivalenten
-Scopes (siehe agent.scopes) gelten fuer alle Calls.
+Uses the Jarvis agent PBKDF2 token (env ``JARVIS_AGENT_TOKEN`` with
+``VOICE_AGENT_TOKEN`` as legacy fallback for bootstrap phases where the
+.env has not been updated yet — see ADR-038). The Boss-equivalent
+scopes (see agent.scopes) apply to all calls.
 """
 
 import logging
@@ -24,10 +24,10 @@ import httpx
 logger = logging.getLogger("voice_worker.mc_client")
 
 MC_BACKEND_URL = os.environ.get("MC_BACKEND_URL", "http://backend:8000")
-# ADR-038: Token-Var-Name ist jetzt JARVIS_AGENT_TOKEN. VOICE_AGENT_TOKEN
-# bleibt einen Release-Zyklus lang als Fallback erhalten damit ein nicht
-# nachgezogenes .env keinen 401-Loop verursacht. Bei nur einem gesetzten Wert
-# nehmen wir den; bei beiden gewinnt der neue Name.
+# ADR-038: the token var name is now JARVIS_AGENT_TOKEN. VOICE_AGENT_TOKEN
+# is kept as a fallback for one release cycle so that a not-yet-updated
+# .env does not cause a 401 loop. If only one is set we use that one;
+# if both are set the new name wins.
 JARVIS_AGENT_TOKEN = (
     os.environ.get("JARVIS_AGENT_TOKEN")
     or os.environ.get("VOICE_AGENT_TOKEN")
@@ -48,42 +48,42 @@ _client = httpx.AsyncClient(
 )
 
 
-# Deutsche + englische Stoppwörter, die der Operator beim Sprechen reinwirft aber
-# die in der Vault FTS5-Suche nichts beitragen. Bewusst klein gehalten —
-# wir wollen NICHT semantisch wichtige Wörter rauswerfen (z.B. "morgen"
-# ist hier drin, aber "Morgen-Briefing" hat den Bindestrich-Token "morgen"
-# der INHALT ist; die Heuristik unten behandelt den Spezialfall: wenn die
-# Query nach dem Filtern leer wird, geben wir die Original-Query zurück).
+# German + English stop words that the operator throws in while speaking but
+# that contribute nothing to the vault FTS5 search. Deliberately kept small —
+# we do NOT want to throw out semantically important words (e.g. "morgen"
+# is in here, but "Morgen-Briefing" has the hyphen token "morgen"
+# that is CONTENT; the heuristic below handles the special case: if the
+# query becomes empty after filtering, we return the original query).
 _STOPWORDS = frozenset({
-    # Artikel + Demonstrativ
-    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer",
+    # Articles + demonstratives
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer",  # lang-de-ok
     "eines", "ne", "nem",
-    # Pronomen / Possessiv
-    "ich", "du", "er", "sie", "es", "wir", "ihr", "mich", "dich", "mir", "dir",
+    # Pronouns / possessives
+    "ich", "du", "er", "sie", "es", "wir", "ihr", "mich", "dich", "mir", "dir",  # lang-de-ok
     "uns", "euch", "sich", "mein", "meine", "dein", "deine",
-    # Hilfsverben
-    "ist", "sind", "war", "waren", "bin", "bist", "hab", "habe", "hat", "hatte",
+    # Auxiliary verbs
+    "ist", "sind", "war", "waren", "bin", "bist", "hab", "habe", "hat", "hatte",  # lang-de-ok
     "wird", "werde", "wurden",
-    # Konjunktionen / Partikeln
-    "und", "oder", "aber", "denn", "sondern", "weil", "dass", "ob", "wenn",
-    "noch", "auch", "nur", "ganz", "gar", "schon", "halt", "eben", "ja", "doch",
-    # Präpositionen
-    "auf", "an", "in", "zu", "von", "mit", "bei", "fuer", "für", "aus", "nach",
-    "über", "ueber", "unter", "vor", "ohne", "bis", "durch",
-    # Fragewörter (die LEERE Frage interessiert uns selten — der INHALT zählt)
+    # Conjunctions / particles
+    "und", "oder", "aber", "denn", "sondern", "weil", "dass", "ob", "wenn",  # lang-de-ok
+    "noch", "auch", "nur", "ganz", "gar", "schon", "halt", "eben", "ja", "doch",  # lang-de-ok
+    # Prepositions
+    "auf", "an", "in", "zu", "von", "mit", "bei", "fuer", "für", "aus", "nach",  # lang-de-ok
+    "über", "ueber", "unter", "vor", "ohne", "bis", "durch",  # lang-de-ok
+    # Question words (the EMPTY question rarely interests us — the CONTENT counts)
     "was", "wer", "wie", "wo", "wann", "wieso", "warum", "welche", "welcher",
     "welches",
-    # Höflichkeit + Voice-Floskeln
-    "bitte", "danke", "mal", "etwas", "ein", "paar", "kannst", "könntest",
+    # Politeness + voice filler phrases
+    "bitte", "danke", "mal", "etwas", "ein", "paar", "kannst", "könntest",  # lang-de-ok
     "koenntest", "zeig", "zeige", "such", "suche", "finde", "gib", "sag",
-    "erzähl", "erzaehl", "such", "look",
-    # Temporal-Modifier
+    "erzähl", "erzaehl", "such", "look",  # lang-de-ok
+    # Temporal modifiers
     "heutig", "heutige", "heutiges", "letzt", "letzte", "letzter", "letzten",
     "gestern",
-    # Generisch / leere Modifier
-    "nicht", "nichts", "alles", "alle", "etwas", "irgend", "irgendwas",
+    # Generic / empty modifiers
+    "nicht", "nichts", "alles", "alle", "etwas", "irgend", "irgendwas",  # lang-de-ok
     "irgendwie", "mehr", "weniger",
-    # English equivalents (der Operator switcht sprachlich)
+    # English equivalents (the operator switches language)
     "the", "a", "an", "is", "are", "was", "were", "and", "or", "but",
     "for", "of", "to", "in", "on", "at", "with", "from", "this", "that",
     "what", "who", "how", "when", "where", "why", "please", "show", "find",
@@ -92,34 +92,34 @@ _STOPWORDS = frozenset({
 
 
 def _smart_query(q: str) -> tuple[str, bool]:
-    """Reduziert eine Voice-Phrase auf such-taugliche Keywords.
+    """Reduces a voice phrase to search-friendly keywords.
 
-    Der Operator spricht in Sätzen — Jarvis sendet die direkt an FTS5, das mit
-    AND-Semantik dann 0 Treffer liefert wenn auch nur ein irrelevantes
-    Wort (z.B. "heutiges") nirgends im Vault steht. Heuristik:
+    The operator speaks in sentences — Jarvis sends those straight to FTS5, which
+    with AND semantics returns 0 hits if even one irrelevant
+    word (e.g. "heutiges") appears nowhere in the vault. Heuristic:
 
-    1. Lowercase + auf Wort-Tokens splitten (alpha + Bindestrich/Underscore).
-    2. Stoppwörter wegfiltern.
-    3. Falls ≥ 2 Tokens übrigbleiben → Wörter mit Komma trennen (FTS5
-       bekommt sie als getrennte Phrasen, der index.search-Sanitizer
-       macht daraus AND — das ist die strenge Variante).
-    4. Returnt zusätzlich ein Flag ``or_fallback_useful`` damit der Caller
-       weiß: bei 0 Treffern lohnt sich ein zweiter Versuch mit OR.
-    5. Wenn nach Filter NICHTS uebrig → Original zurück (der Operator hat nur ein
-       einzelnes Stoppwort gesagt, da wollen wir nicht löschen).
+    1. Lowercase + split into word tokens (alpha + hyphen/underscore).
+    2. Filter out stop words.
+    3. If ≥ 2 tokens remain → separate words with commas (FTS5
+       gets them as separate phrases, the index.search sanitizer
+       turns that into AND — the strict variant).
+    4. Additionally returns a flag ``or_fallback_useful`` so the caller
+       knows: on 0 hits a second attempt with OR is worthwhile.
+    5. If NOTHING is left after filtering → return the original (the operator
+       only said a single stop word, we do not want to delete that).
     """
     import re
     raw = (q or "").strip()
     if not raw:
         return raw, False
-    # Tokens: alphanumeric + Bindestrich/Underscore (so dass "morgen-briefing"
-    # ein Token bleibt). Punkte/Kommas etc. fliegen raus.
-    tokens = re.findall(r"[\wäöüÄÖÜß][\wäöüÄÖÜß\-_]*", raw, flags=re.UNICODE)
+    # Tokens: alphanumeric + hyphen/underscore (so that "morgen-briefing"
+    # stays one token). Periods/commas etc. are dropped.
+    tokens = re.findall(r"[\wäöüÄÖÜß][\wäöüÄÖÜß\-_]*", raw, flags=re.UNICODE)  # lang-de-ok
     if not tokens:
         return raw, False
     kept = [t for t in tokens if t.lower() not in _STOPWORDS and len(t) >= 2]
     if not kept:
-        # Reine Stoppwort-Query? Original behalten als Fallback.
+        # Pure stop-word query? Keep the original as fallback.
         return raw, False
     cleaned = " ".join(kept)
     or_fallback_useful = len(kept) >= 2
@@ -127,11 +127,11 @@ def _smart_query(q: str) -> tuple[str, bool]:
 
 
 async def _resolve_agent_id(name: str | None) -> tuple[str | None, str | None]:
-    """Resolve einen Agent-Namen → (agent_id, canonical_name).
+    """Resolves an agent name → (agent_id, canonical_name).
 
-    Case-insensitive + Levenshtein-ish fuzzy match (Single-Char-Distance) damit
-    STT-Fehler wie "Kodi"→"Cody" oder "Spaki"→"Sparky" trotzdem treffen.
-    Returnt (None, None) wenn nichts gefunden.
+    Case-insensitive + Levenshtein-ish fuzzy match (single-char distance) so
+    that STT errors like "Kodi"→"Cody" or "Spaki"→"Sparky" still match.
+    Returns (None, None) if nothing is found.
     """
     if not name:
         return None, None
@@ -178,7 +178,7 @@ async def _resolve_agent_id(name: str | None) -> tuple[str | None, str | None]:
 
 
 async def _find_board_lead() -> tuple[str | None, str | None]:
-    """Holt den Board-Lead-Agent als Fallback fuer unklare Task-Zuweisungen."""
+    """Fetches the board-lead agent as fallback for unclear task assignments."""
     resp = await _client.get(f"/api/v1/agent/boards/{JARVIS_BOARD_ID}/agents")
     if resp.status_code != 200:
         return None, None
@@ -195,14 +195,14 @@ async def create_task(
     assigned_agent_name: str | None = None,
     priority: str = "medium",
 ) -> dict[str, Any]:
-    """Erstellt einen MC-Task.
+    """Creates an MC task.
 
-    - Wenn assigned_agent_name gesetzt + erkannt → direkt zugewiesen.
-    - Wenn assigned_agent_name None ODER nicht erkannt → Board Lead (Boss) bekommt
-      ihn zur Orchestrierung. NIEMALS dem Jarvis-Agent selbst zuweisen.
+    - If assigned_agent_name is set + recognised → assigned directly.
+    - If assigned_agent_name is None OR not recognised → the board lead (Boss) gets
+      it for orchestration. NEVER assign to the Jarvis agent itself.
 
-    Backend defaultet sonst auf agent.id (Jarvis) — siehe agent_task_status.py:1016.
-    Daher MUSS hier ein expliziter assigned_agent_id rein.
+    Otherwise the backend defaults to agent.id (Jarvis) — see agent_task_status.py:1016.
+    Hence an explicit assigned_agent_id MUST be passed here.
     """
     assigned_id: str | None = None
     canonical_name: str | None = None
@@ -210,7 +210,7 @@ async def create_task(
         assigned_id, canonical_name = await _resolve_agent_id(assigned_agent_name)
         if assigned_id is None:
             logger.warning(
-                "create_task: agent_name=%r nicht erkannt — Fallback auf Board Lead",
+                "create_task: agent_name=%r not recognised — falling back to board lead",
                 assigned_agent_name,
             )
 
@@ -221,7 +221,7 @@ async def create_task(
         if not assigned_id:
             return {
                 "ok": False,
-                "error": "Kein Board Lead auf diesem Board gefunden — Task kann nicht zugewiesen werden.",
+                "error": "No board lead found on this board — task cannot be assigned.",
             }
 
     payload = {
@@ -255,22 +255,22 @@ async def dispatch_to_agent(
     instruction: str,
     priority: str = "medium",
 ) -> dict[str, Any]:
-    """Weist einem konkreten Agenten SOFORT einen Auftrag zu (ADR-062).
+    """IMMEDIATELY assigns a job to a specific agent (ADR-062).
 
-    Unterschied zu ``create_task``:
-    - ``create_task`` faellt bei unbekanntem/fehlendem Assignee auf den Board Lead
-      (Boss) zurueck → Backlog/Orchestrierung.
-    - ``dispatch_to_agent`` braucht einen ECHTEN Agenten. Wird der Name nicht
-      erkannt, gibt es KEINEN stillen Fallback — stattdessen ein klarer Fehler,
-      damit Jarvis nachfragt statt den falschen Weg zu gehen.
+    Difference to ``create_task``:
+    - ``create_task`` falls back to the board lead (Boss) for an unknown/missing
+      assignee → backlog/orchestration.
+    - ``dispatch_to_agent`` needs a REAL agent. If the name is not recognised,
+      there is NO silent fallback — instead a clear error, so that Jarvis asks
+      back instead of going the wrong way.
 
-    Der eigentliche Dispatch (Session-Start des Agenten) passiert im Backend:
-    ``POST /boards/{board}/tasks`` mit ``assigned_agent_id != creator`` triggert im
-    agent-scoped Router direkt den CLI-Bridge-Dispatch (kein Auth-Bypass, keine
-    Direkt-DB, kein neuer Endpoint). Die Antwort des Backends enthaelt ein
-    ``dispatch``-Feld mit dem Status ({status: dispatched|blocked|...}), das wir
-    unveraendert durchreichen, damit Jarvis dem Operator ehrlich sagen kann, ob der
-    Agent wirklich losgelegt hat oder (z.B. offline) in der Queue haengt.
+    The actual dispatch (session start of the agent) happens in the backend:
+    ``POST /boards/{board}/tasks`` with ``assigned_agent_id != creator`` directly
+    triggers the CLI-bridge dispatch in the agent-scoped router (no auth bypass,
+    no direct DB, no new endpoint). The backend's response contains a
+    ``dispatch`` field with the status ({status: dispatched|blocked|...}), which we
+    pass through unchanged so that Jarvis can honestly tell the operator whether the
+    agent really got going or (e.g. offline) is stuck in the queue.
     """
     assigned_id, canonical_name = await _resolve_agent_id(agent_name)
     if assigned_id is None:
@@ -278,7 +278,7 @@ async def dispatch_to_agent(
             "ok": False,
             "reason": "agent_not_found",
             "requested": agent_name,
-            "error": f"Agent '{agent_name}' nicht erkannt — an wen soll der Auftrag gehen?",
+            "error": f"Agent '{agent_name}' not recognised — who should the job go to?",
         }
 
     payload = {
@@ -303,19 +303,19 @@ async def dispatch_to_agent(
     }
 
 
-#: Status, die als "offen" gelten. Server-seitig gibt es keinen Sammelfilter
-#: dafuer (der Endpoint kennt nur einen einzelnen ?status=), deshalb bleibt
-#: dieser eine Fall client-seitig.
+#: Statuses that count as "open". There is no server-side collective filter
+#: for it (the endpoint only knows a single ?status=), so this one case
+#: stays client-side.
 _OPEN_STATUSES = ("inbox", "in_progress", "blocked", "review")
 
 
 async def list_tasks(status: str | None = None, limit: int = 10) -> dict[str, Any]:
-    """Tasks des Jarvis-Boards, optional nach Status gefiltert.
+    """Tasks of the Jarvis board, optionally filtered by status.
 
-    ``status=None`` → nur offene Tasks (bisheriges Verhalten von
-    list_open_tasks). Ein konkreter Status (z.B. "done") wird als Query-Param
-    ans Backend durchgereicht, statt clientseitig aus einer Seite gefiltert zu
-    werden — sonst waeren aeltere Tasks unerreichbar.
+    ``status=None`` → open tasks only (previous behaviour of
+    list_open_tasks). A concrete status (e.g. "done") is passed to the backend
+    as a query param instead of being filtered client-side from one page —
+    otherwise older tasks would be unreachable.
     """
     limit = max(1, min(int(limit or 10), 50))
     params: dict[str, Any] = {"limit": limit}
@@ -350,7 +350,7 @@ async def list_open_tasks() -> dict[str, Any]:
 
 
 async def get_agent_status(agent_name: str | None = None) -> dict[str, Any]:
-    """Status eines Agents oder Übersicht aller."""
+    """Status of one agent or an overview of all."""
     resp = await _client.get(f"/api/v1/agent/boards/{JARVIS_BOARD_ID}/agents")
     resp.raise_for_status()
     agents = resp.json()
@@ -377,31 +377,30 @@ async def get_agent_status(agent_name: str | None = None) -> dict[str, Any]:
 
 
 async def get_operator() -> dict[str, Any]:
-    """GET /api/v1/agent/operator — Anzeigename des Operators fuer die Anrede.
+    """GET /api/v1/agent/operator — display name of the operator for the salutation.
 
-    Fail-soft: jeder Fehler wird zu {"ok": False}, damit der Agent auch bei
-    Backend-Ausfall startet (dann greift die neutrale Anrede in der Persona).
+    Fail-soft: every error becomes {"ok": False}, so that the agent also starts
+    when the backend is down (then the neutral salutation in the persona applies).
     """
     try:
         resp = await _client.get("/api/v1/agent/operator")
         if resp.status_code != 200:
             return {"ok": False, "status": resp.status_code}
         return resp.json()
-    except Exception as e:  # noqa: BLE001 — fail-soft, Anrede ist nicht kritisch
+    except Exception as e:  # noqa: BLE001 — fail-soft, salutation is not critical
         logger.warning("get_operator failed: %s", e)
         return {"ok": False, "error": str(e)}
 
 
 async def voice_config() -> dict[str, Any] | None:
-    """GET /api/v1/agent/voice/config — welcher Sprach-Anbieter gebunden ist (ADR-082).
+    """GET /api/v1/agent/voice/config — which voice provider is bound (ADR-082).
 
-    Wird pro Anruf VOR dem Aufbau des Realtime-Modells gerufen (siehe
-    voice_worker/main.py::entrypoint) — nur so wirkt ein Runtime-Wechsel in MC
-    ohne Container-Neustart. Fail-soft: liefert None statt zu raisen, damit
-    ``jarvis_core.voice_provider.resolve_voice_choice`` auf die Env-Defaults
-    zurueckfaellt und Jarvis auch bei Backend-Ausfall sprechfaehig bleibt.
-    Kurzer Timeout (3s) — ein haengender Call darf den Session-Start nicht
-    verzoegern.
+    Called per call BEFORE the realtime model is built (see
+    voice_worker/main.py::entrypoint) — only that way does a runtime switch in MC
+    take effect without a container restart. Fail-soft: returns None instead of
+    raising, so that ``jarvis_core.voice_provider.resolve_voice_choice`` falls back
+    to the env defaults and Jarvis stays able to speak even when the backend is down.
+    Short timeout (3s) — a hanging call must not delay the session start.
     """
     try:
         resp = await _client.get("/api/v1/agent/voice/config", timeout=3.0)
@@ -436,18 +435,18 @@ async def voice_credentials() -> dict[str, str] | None:
 
 
 async def report_voice_unsupported(provider: str, model: str | None, api: str) -> None:
-    """POST /api/v1/agent/voice/unsupported-model — macht einen stillen
-    Fehlschlag laut (ADR-082 Follow-up).
+    """POST /api/v1/agent/voice/unsupported-model — makes a silent
+    failure loud (ADR-082 follow-up).
 
-    Gerufen wenn die gebundene Runtime eine API nennt (z.B. "live" — OpenAIs
-    Live API, disjunkt von Realtime), die DIESES Worker-Image nicht bauen
-    kann. Der Aufrufer faellt selbst auf seine Env-Defaults zurueck (Jarvis
-    darf nie verstummen) — dieser Call sorgt nur dafuer, dass die Drift in
-    MCs Activity-Feed sichtbar wird, statt dass ein falscher Endpoint einfach
-    beim Verbindungsaufbau scheitert.
+    Called when the bound runtime names an API (e.g. "live" — OpenAI's
+    Live API, disjoint from Realtime) that THIS worker image cannot
+    build. The caller itself falls back to its env defaults (Jarvis
+    must never go silent) — this call only ensures that the drift becomes
+    visible in MC's activity feed, instead of a wrong endpoint simply
+    failing at connection setup.
 
-    Fail-soft wie jeder andere Call hier: ein fehlschlagender Melde-Call darf
-    den Fallback nicht zusaetzlich verzoegern oder blockieren.
+    Fail-soft like every other call here: a failing report call must not
+    additionally delay or block the fallback.
     """
     try:
         resp = await _client.post(
@@ -519,14 +518,14 @@ async def vault_search(
     limit is capped at 20 by the backend (Query(le=50), voice caps at 20).
 
     Smart-query behaviour (added 2026-05-18):
-    1. Der Operator spricht Sätze ("zeig mir das heutige Morgen-Briefing"). FTS5
-       per Default = AND aller Tokens → "heutig" oder "zeig" sind in
-       keiner Note → 0 Treffer obwohl "Morgen-Briefing" existiert.
-    2. Wir filtern Stoppwörter via _smart_query und schicken die
-       reduzierten Keywords ans Backend.
-    3. Falls trotzdem 0 Treffer + Original-Query hatte ≥2 nutzbare Tokens:
-       zweiter Versuch mit der Original-Query (manchmal hat das STT
-       Eigennamen als "Stoppwort"-ähnliche Wörter zerlegt).
+    1. The operator speaks sentences ("zeig mir das heutige Morgen-Briefing"). FTS5
+       by default = AND of all tokens → "heutig" or "zeig" are in
+       no note → 0 hits although "Morgen-Briefing" exists.
+    2. We filter stop words via _smart_query and send the
+       reduced keywords to the backend.
+    3. If there are still 0 hits and the original query had ≥2 usable tokens:
+       second attempt with the original query (sometimes the STT
+       split proper names into "stop-word"-like words).
     """
     cleaned, or_fallback_useful = _smart_query(query)
     params: dict[str, Any] = {"q": cleaned, "limit": limit}
@@ -538,9 +537,9 @@ async def vault_search(
     resp.raise_for_status()
     data = resp.json()
     hits = data.get("hits") or []
-    # Falls Smart-Query 0 Treffer ergab UND wir gefiltert haben → 2nd-try
-    # mit dem unmodifizierten Original (z.B. wenn der Operator ein Buzzword sagt
-    # das im Stoppwort-Filter mit drin steht).
+    # If the smart query gave 0 hits AND we filtered → 2nd try
+    # with the unmodified original (e.g. if the operator says a buzzword
+    # that is in the stop-word filter).
     if not hits and or_fallback_useful and cleaned != query.strip():
         logger.info(
             "vault_search retry: smart-query %r→0 hits, retrying with original %r",
@@ -558,15 +557,15 @@ async def vault_search(
 # voice can actually explain to the operator in human-friendly German.
 _TELEGRAM_REASON_MAP: tuple[tuple[str, str], ...] = (
     ("file too large", "file_too_large"),                  # backend telegram_reports too-large
-    ("Reports-Bot nicht konfiguriert", "bot_unconfigured"),
-    ("Wrapper hat keinen attachment_path", "wrapper_no_attachment"),  # document/url kind
-    ("Vault-Wrapper nicht gefunden", "wrapper_not_found"),
-    ("attachment fehlt", "attachment_missing"),            # hardlink broken
-    ("attachment_path verlaesst", "attachment_unsafe"),    # path traversal blocked
-    ("Wrapper-Frontmatter ungueltig", "wrapper_invalid"),
-    ("schliessen sich aus", "input_mutex"),                # vault_path + deliverable_id
-    ("Telegram-Limit", "text_too_long"),
-    ("Telegram-Send fehlgeschlagen", "telegram_send_failed"),
+    ("Reports-Bot nicht konfiguriert", "bot_unconfigured"),  # lang-de-ok
+    ("Wrapper hat keinen attachment_path", "wrapper_no_attachment"),  # document/url kind  # lang-de-ok
+    ("Vault-Wrapper nicht gefunden", "wrapper_not_found"),  # lang-de-ok
+    ("attachment fehlt", "attachment_missing"),            # hardlink broken  # lang-de-ok
+    ("attachment_path verlaesst", "attachment_unsafe"),    # path traversal blocked  # lang-de-ok
+    ("Wrapper-Frontmatter ungueltig", "wrapper_invalid"),  # lang-de-ok
+    ("schliessen sich aus", "input_mutex"),                # vault_path + deliverable_id  # lang-de-ok
+    ("Telegram-Limit", "text_too_long"),  # lang-de-ok
+    ("Telegram-Send fehlgeschlagen", "telegram_send_failed"),  # lang-de-ok
 )
 
 
@@ -613,7 +612,7 @@ async def vault_deliver_to_telegram(
     placeholder) as text since text becomes the document caption.
     """
     body: dict[str, Any] = {
-        "text": caption or "Hier ist die Datei.",
+        "text": caption or "Here is the file.",
         "vault_path": vault_path,
     }
     resp = await _client.post("/api/v1/agent/me/telegram", json=body)
@@ -679,13 +678,13 @@ async def get_deliverables(
 ) -> dict[str, Any]:
     """GET /api/v1/agent/boards/{board}/tasks/{id}/deliverables.
 
-    Deliverables sind das eigentliche Arbeitsergebnis eines Tasks (Markdown-
-    Dokumente, Dateien, Reports). ``include_content=True`` liefert den
-    Volltext mit — nur anfordern, wenn er auch gebraucht wird, sonst wird die
-    Response gross.
+    Deliverables are the actual work result of a task (Markdown
+    documents, files, reports). ``include_content=True`` also returns the
+    full text — only request it when it is needed, otherwise the
+    response gets large.
 
-    Der Endpoint antwortet mit einer nackten Liste; der ``deliverables``-Key
-    wird hier defensiv trotzdem akzeptiert, falls sich die Form aendert.
+    The endpoint responds with a bare list; the ``deliverables`` key
+    is still accepted defensively here in case the shape changes.
     """
     resp = await _client.get(
         f"/api/v1/agent/boards/{JARVIS_BOARD_ID}/tasks/{task_id}/deliverables",
@@ -699,12 +698,12 @@ async def get_deliverables(
 
 
 async def get_task_events(task_id: str, limit: int = 10) -> dict[str, Any]:
-    """GET /api/v1/agent/boards/{board}/tasks/{id}/events — Status-Historie.
+    """GET /api/v1/agent/boards/{board}/tasks/{id}/events — status history.
 
-    Verifiziert 25.07. (agent_task_status.py): der Endpoint antwortet mit einer
-    nackten Liste von ``TaskEvent``-Dumps, jeweils mit ``from_status``,
-    ``to_status``, ``changed_by``, ``reason``, ``created_at`` — neueste zuerst.
-    Der ``events``-Key wird defensiv trotzdem akzeptiert.
+    Verified 25.07. (agent_task_status.py): the endpoint responds with a
+    bare list of ``TaskEvent`` dumps, each with ``from_status``,
+    ``to_status``, ``changed_by``, ``reason``, ``created_at`` — newest first.
+    The ``events`` key is still accepted defensively.
     """
     resp = await _client.get(
         f"/api/v1/agent/boards/{JARVIS_BOARD_ID}/tasks/{task_id}/events",
@@ -718,11 +717,11 @@ async def get_task_events(task_id: str, limit: int = 10) -> dict[str, Any]:
 
 
 async def get_task_checklist(task_id: str) -> dict[str, Any]:
-    """GET /api/v1/agent/boards/{board}/tasks/{id}/checklist — Fortschritt.
+    """GET /api/v1/agent/boards/{board}/tasks/{id}/checklist — progress.
 
-    Verifiziert 25.07. (agent_scoped.py): nackte Liste von
-    ``TaskChecklistItem`` mit ``title`` und ``status``
-    (pending|in_progress|done|blocked|skipped), sortiert nach ``sort_order``.
+    Verified 25.07. (agent_scoped.py): bare list of
+    ``TaskChecklistItem`` with ``title`` and ``status``
+    (pending|in_progress|done|blocked|skipped), sorted by ``sort_order``.
     """
     resp = await _client.get(
         f"/api/v1/agent/boards/{JARVIS_BOARD_ID}/tasks/{task_id}/checklist"
@@ -756,17 +755,17 @@ async def voice_graph_highlight(filter: dict[str, Any]) -> dict[str, Any]:
 
 
 async def query_memory(query: str, limit: int = 5) -> dict[str, Any]:
-    """Sucht in der Knowledge-Base nach relevanten Eintraegen.
+    """Searches the knowledge base for relevant entries.
 
-    Bug A fix (2026-05-14): Endpoint ist /api/v1/agent/knowledge (NICHT
-    /api/v1/agent/boards/{id}/knowledge — letzteres returnt 404). Der Endpoint
-    filtert selbst nach agent.board_id + agent.id + globalen Eintraegen
-    (siehe agent_scoped.py:agent_list_knowledge).
+    Bug A fix (2026-05-14): the endpoint is /api/v1/agent/knowledge (NOT
+    /api/v1/agent/boards/{id}/knowledge — the latter returns 404). The endpoint
+    itself filters by agent.board_id + agent.id + global entries
+    (see agent_scoped.py:agent_list_knowledge).
 
-    Smart-query (2026-05-18): Stoppwoerter raus bevor die Query ans
-    Backend geht — Knowledge.search ist `LIKE %q%`, also wenig
-    tolerant gegenueber "heutiges morgen briefing"-artigen Phrasen.
-    Bei 0 Treffern fallback auf Original-Query.
+    Smart query (2026-05-18): stop words removed before the query goes to the
+    backend — Knowledge.search is `LIKE %q%`, so not very
+    tolerant of "heutiges morgen briefing"-style phrases.
+    On 0 hits, fall back to the original query.
     """
     cleaned, or_fallback_useful = _smart_query(query)
     resp = await _client.get(
@@ -776,8 +775,8 @@ async def query_memory(query: str, limit: int = 5) -> dict[str, Any]:
     if resp.status_code != 200:
         return {"ok": False, "error": f"Knowledge query failed ({resp.status_code})"}
     entries = resp.json()
-    # Fallback: Wenn Smart-Filter 0 Treffer ergab und es etwas zu filtern gab,
-    # versuche es nochmal mit dem Original-String. Ist billig (in-memory LIKE).
+    # Fallback: if the smart filter gave 0 hits and there was something to filter,
+    # try again with the original string. It is cheap (in-memory LIKE).
     if not entries and or_fallback_useful and cleaned != query.strip():
         logger.info(
             "query_memory retry: smart-query %r→0 hits, retrying with original %r",

@@ -124,7 +124,7 @@ async def test_unreachable_model_returns_the_delivered_task_with_the_reason(
     comments = await _comments(task.id)
     assert len(comments) == 1, [c.content for c in comments]
     assert comments[0].author_type == "system"
-    assert "BOX-A :8000" in comments[0].content and "Inbox" in comments[0].content
+    assert "BOX-A :8000" in comments[0].content and "inbox" in comments[0].content
     assert await _approvals(task.id) == 0
     assert "task.returned_model_unreachable" in [c.args[1] for c in ev.call_args_list]
     # The same gate the poll uses, local runtimes included, without its own
@@ -170,7 +170,7 @@ async def test_a_reachable_model_keeps_the_old_ladder(
     after = await _task(task.id)
     assert after.dispatched_at is not None
     assert after.dispatch_attempt_id != before.dispatch_attempt_id  # D-1 rotation
-    assert all("Inbox" not in c.content for c in await _comments(task.id))
+    assert all("inbox" not in c.content for c in await _comments(task.id))
 
 
 # ── 2. the gate's timeline note can be switched off for reads ───────────────

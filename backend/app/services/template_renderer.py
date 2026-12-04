@@ -271,7 +271,7 @@ def render_all_agent_files(
         try:
             result[filename] = render_agent_file(template_name, context)
         except Exception as e:
-            logger.error("Fehler beim Rendern von %s fuer Agent %s: %s", filename, agent.name, e)
+            logger.error("Error rendering %s for agent %s: %s", filename, agent.name, e)
             result[filename] = ""
 
     return result

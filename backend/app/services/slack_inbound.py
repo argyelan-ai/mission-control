@@ -241,14 +241,14 @@ async def _ingest(session: AsyncSession, event: dict, adapter) -> None:
             # The agent reads the file straight off the shared ~/.mc mount —
             # the absolute path in the thread message IS the delivery.
             file_note = "\n".join(
-                f"📎 Referenz-Datei: {serialize_reference(r)['abs_path']} "
+                f"📎 Reference file: {serialize_reference(r)['abs_path']} "
                 f"({r.original_name}, {_fmt_size(r.size)})"
                 for r in outcome.stored
             )
         reply_lines = []
         if outcome.stored:
             names = ", ".join(r.original_name for r in outcome.stored)
-            reply_lines.append(f"📎 {names} — angehängt an {outcome.owner_label}.")
+            reply_lines.append(f"📎 {names} — attached to {outcome.owner_label}.")
         reply_lines.extend(f"⚠️ {reason}" for reason in outcome.rejected)
         await _reply(adapter, room, "\n".join(reply_lines))
 
@@ -300,8 +300,8 @@ async def _transcribe_voice(event: dict, adapter) -> str | None:
     await _reply(
         adapter,
         room_for(event),
-        "🎤 Deine Sprachnachricht ist angekommen, aber ich konnte sie nicht "
-        "transkribieren. Bitte einmal als Text senden.",
+        "🎤 Your voice message arrived, but I could not "
+        "transcribe it. Please send it once as text.",
     )
     return None
 

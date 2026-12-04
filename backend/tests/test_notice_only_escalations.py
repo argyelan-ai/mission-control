@@ -684,7 +684,7 @@ async def test_lead_escalation_retraction_when_notice_active(
     assert retraction_events, "must emit operator.notice_retracted"
     retract_send.assert_awaited_once()
     retract_text = retract_send.call_args.args[0]
-    assert "Entwarnung" in retract_text
+    assert "All clear" in retract_text
 
     assert await notice_active(task.id) is False, "marker must be deleted"
 

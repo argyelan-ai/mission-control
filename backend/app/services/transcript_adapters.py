@@ -1,34 +1,32 @@
-"""Adapter-Register der Sessions-Chat-Ansicht — welcher Harness wird wie
-gelesen, geparst und beobachtet.
+"""Adapter registry of the sessions chat view — which harness is read,
+parsed and observed how.
 
-Der Chat-Kern (SSE-Strom, Tailer, History-Seite, Frontend-Reducer) ist
-generisch; pro CLI braucht er vier Bausteine (Session-Aufloesung, Parser,
-Eingabe, Zustands-Sonde). Bis hierher war der Claude-Code-Adapter in
-``transcript_chat.py`` die einzige Umsetzung und damit implizit fest
-verdrahtet — an drei Stellen sogar so, dass ein Nicht-Claude-Agent still
-falsche Antworten bekam:
+The chat core (SSE stream, tailer, history page, frontend reducer) is
+generic; per CLI it needs four building blocks (session resolution, parser,
+input, state probe). Until now the Claude Code adapter in
+``transcript_chat.py`` was the only implementation and was therefore
+implicitly hard-wired — in three places even in a way that silently gave a
+non-Claude agent wrong answers:
 
-  * ``transcript_chat.resolve_transcript_dir`` gab JEDEM ``cli-bridge``-Agenten
-    das Claude-Verzeichnis. der omp-Agent (omp) landete damit auf seinen ALTEN
-    Claude-Transkripten aus der Zeit vor der omp-Umstellung — der Chat zeigte
-    eine Sitzung, die es nicht mehr gibt.
-  * ``pane_state.process_alive`` sucht ``pgrep -x claude``. Bei omp findet das
-    nichts, rc=1 heisst „nachweislich weg" -> die Sitzung galt als ``ended``,
-    obwohl die TUI lief.
-  * ``pane_state.parse_pane_state`` kennt nur Claude-Glyphen; die omp-TUI fiel
-    auf ``unknown``, und ``agent_chat_input`` musste sein Bereitschafts-Tor
-    fuer fremde Harnesses ganz abschalten.
+  * ``transcript_chat.resolve_transcript_dir`` gave EVERY ``cli-bridge`` agent
+    the Claude directory. The omp agent (omp) thus landed on its OLD Claude
+    transcripts from before the omp switch — the chat showed a session that
+    no longer exists.
+  * ``pane_state.process_alive`` looks for ``pgrep -x claude``. With omp that
+    finds nothing, and rc=1 means "provably gone" -> the session counted as
+    ``ended`` although the TUI was running.
+  * ``pane_state.parse_pane_state`` only knows Claude glyphs; the omp TUI fell
+    back to ``unknown``, and ``agent_chat_input`` had to switch its readiness
+    gate off entirely for foreign harnesses.
 
-Dieses Modul macht die Auswahl explizit. ``adapter_for(agent)`` liefert immer
-einen Adapter — der Claude-Adapter ist der Vorgabewert, damit jede bestehende
-Aufrufstelle unveraendert weiterlaeuft. Ein neuer Harness kommt hinzu, indem
-er ein Modul mit denselben Funktionsnamen liefert und hier eingetragen wird;
-der Kern bleibt unberuehrt.
+This module makes the choice explicit. ``adapter_for(agent)`` always returns
+an adapter — the Claude adapter is the default, so every existing call site
+keeps running unchanged. A new harness is added by supplying a module with
+the same function names and registering it here; the core stays untouched.
 
-Die Importe der Adapter-Module passieren ABSICHTLICH erst in ``adapter_for``
-und nicht auf Modulebene: ``transcript_chat`` importiert dieses Modul selbst
-(fuer den Tailer), ein Modulebenen-Import wuerde also einen Ringschluss
-erzeugen.
+The adapter modules are imported DELIBERATELY only inside ``adapter_for`` and
+not at module level: ``transcript_chat`` itself imports this module (for the
+tailer), so a module-level import would create an import cycle.
 """
 from __future__ import annotations
 
@@ -37,9 +35,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-#: Harness-Wert, der zum Claude-Code-Adapter fuehrt. Alles Unbekannte
-#: (``None``, Alt-Datensaetze ohne Harness) faellt ebenfalls hierher — das war
-#: das Verhalten vor diesem Register und bleibt es.
+#: Harness value that leads to the Claude Code adapter. Anything unknown
+#: (``None``, legacy records without a harness) falls back here too — that was
+#: the behaviour before this registry and stays so.
 CLAUDE = "claude"
 OPENCLAUDE = "openclaude"
 OMP = "omp"
@@ -50,7 +48,7 @@ HERMES = "hermes"
 
 
 def _no_subagent_runs(_session_path: Path) -> list[dict[str, Any]]:
-    """Der Standard fuer jeden Harness ohne eigenes Subagenten-Layout."""
+    """The default for every harness without its own subagent layout."""
     return []
 
 
@@ -76,93 +74,92 @@ class TaskFile(NamedTuple):
 
 @dataclass(frozen=True)
 class TranscriptAdapter:
-    """Die harness-spezifische Haelfte der Chat-Ansicht.
+    """The harness-specific half of the chat view.
 
-    Jedes Feld hat exakt die Signatur der Claude-Umsetzung in
-    ``transcript_chat``/``pane_state`` — der Kern ruft sie auf, ohne zu
-    wissen, welche CLI dahintersteht.
+    Every field has exactly the signature of the Claude implementation in
+    ``transcript_chat``/``pane_state`` — the core calls them without knowing
+    which CLI is behind them.
     """
 
-    #: Harness-Schluessel, unter dem dieser Adapter registriert ist.
+    #: Harness key under which this adapter is registered.
     name: str
 
-    #: Agent -> Verzeichnis mit den Transkripten (``None`` = keins).
+    #: Agent -> directory with the transcripts (``None`` = none).
     resolve_transcript_dir: Callable[[Any], Path | None]
 
-    #: Verzeichnis -> ``(pfad, meta)`` der aktiven Session (``None`` = keine).
+    #: Directory -> ``(path, meta)`` of the active session (``None`` = none).
     find_active_session: Callable[[Path], tuple[Path, dict[str, Any]] | None]
 
-    #: Pfad EINER Session -> das Verzeichnis, ueber dem
-    #: ``find_active_session`` fuer den Rollover-Scan laufen muss. Bei Claude
-    #: Code ist das schlicht der Ordner der Datei; bei omp liegt die Session
-    #: eine Ebene tief in einem pro-cwd-Ordner, der Scan muss also darueber
-    #: laufen — sonst faende ein Rollover in ein ANDERES Arbeitsverzeichnis
-    #: nie statt. Bewusst aus dem PFAD abgeleitet und nicht aus dem Agenten:
-    #: so bleibt die Aufloesung an die tatsaechlich getailte Datei gebunden.
+    #: Path of ONE session -> the directory over which ``find_active_session``
+    #: has to run for the rollover scan. For Claude Code that is simply the
+    #: file's folder; for omp the session sits one level deep in a per-cwd
+    #: folder, so the scan has to run above it — otherwise a rollover into a
+    #: DIFFERENT working directory would never happen. Deliberately derived
+    #: from the PATH and not from the agent: this keeps the resolution tied to
+    #: the file actually being tailed.
     session_scan_root: Callable[[Path], Path]
 
-    #: Privacy-Tor, fail-closed: darf DIESER Agent DIESEN Pfad zeigen?
+    #: Privacy gate, fail-closed: may THIS agent show THIS path?
     transcript_allowed: Callable[[Any, Path], bool]
 
-    #: Fabrik fuer einen Zeilen-Parser. Eine Fabrik statt einer Funktion,
-    #: weil ein Adapter Zustand ueber die Zeilen einer Session hinweg
-    #: brauchen kann (omp protokolliert die Effort-Stufe in einer EIGENEN
-    #: Zeile, nicht am Zug). Jeder Lesevorgang holt sich eine frische
-    #: Instanz; ein Session-Wechsel holt eine neue.
+    #: Factory for a line parser. A factory instead of a function, because an
+    #: adapter may need state across the lines of a session (omp logs the
+    #: effort level in a SEPARATE line, not on the turn). Every read gets a
+    #: fresh instance; a session change gets a new one.
     #:
-    #: Das optionale Argument ist der Pfad der Session, die gleich gelesen
-    #: wird. Ein zustandsbehafteter Parser laedt daraus seinen Anfangszustand
-    #: — noetig fuer den Live-Tailer, der am DATEIENDE einsteigt und die
-    #: Zustands-Zeilen vom Session-Anfang sonst nie saehe.
+    #: The optional argument is the path of the session about to be read. A
+    #: stateful parser loads its initial state from it — needed for the live
+    #: tailer, which joins at the END of the file and would otherwise never
+    #: see the state lines from the start of the session.
     new_parser: Callable[..., Callable[[str, dict[str, int] | None], list[dict[str, Any]]]]
 
-    #: Rohzeile -> stabile Eintrags-ID fuer die Dedup-Menge des Live-Pfades.
+    #: Raw line -> stable entry ID for the live path's dedup set.
     peek_entry_id: Callable[[str], str | None]
 
-    #: Verfeinert ein ``usage``-Ereignis mit der CLI-eigenen Kontext-
-    #: Buchhaltung, wenn die CLI so etwas schreibt. Sonst wirkungslos.
+    #: Refines a ``usage`` event with the CLI's own context accounting, if the
+    #: CLI writes such a thing. Otherwise has no effect.
     stamp_usage: Callable[[dict[str, Any], Path], None]
 
-    #: Transkript-Pfad -> „der letzte Zug ist abgeschlossen".
+    #: Transcript path -> "the last turn is finished".
     transcript_suggests_turn_ended: Callable[[Path], bool]
 
-    #: Pane-Text + „Transkript waechst gerade" -> Zustands-Dikt.
+    #: Pane text + "transcript is growing right now" -> state dict.
     parse_pane_state: Callable[[str, bool], dict[str, Any]]
 
-    #: Prozessname im Container fuer ``pane_state.process_alive``.
+    #: Process name in the container for ``pane_state.process_alive``.
     process_name: str
 
-    #: Sitzungspfad -> die Subagenten-Laeufe dieser Sitzung (Steckbriefe).
+    #: Session path -> the subagent runs of this session (profile cards).
     #:
-    #: MIT Standard, und der Standard ist die leere Liste: Subagenten-Dateien
-    #: schreibt nur Claude Code und sein Fork openclaude. omp hat nachweislich
-    #: keine Sidechains (``omp_chat``: ``sidechain=False`` an jeder Stelle),
-    #: kimi hat gar keinen eigenen Adapter. Ein Pflichtfeld zwaenge beide zu
-    #: einer Attrappe — der leere Standard sagt dasselbe ehrlicher. Muss als
-    #: letztes Feld stehen: Python verlangt Felder mit Standard hinter allen
-    #: ohne.
+    #: WITH a default, and the default is the empty list: only Claude Code
+    #: and its fork openclaude write subagent files. omp provably has no
+    #: sidechains (``omp_chat``: ``sidechain=False`` everywhere), kimi has no
+    #: adapter of its own at all. A required field would force both into a
+    #: dummy — the empty default says the same thing more honestly. Must be
+    #: the last field: Python requires fields with a default after all those
+    #: without.
     subagent_runs: Callable[[Path], list[dict[str, Any]]] = _no_subagent_runs
 
-    #: Terminal-Zeile, die eine FRISCHE Sitzung ohne Datei anzeigt (omp:
-    #: ``New session started``). omp legt bei ``/new`` keine Datei an, die
-    #: alte bleibt die neueste auf der Platte — nur das Terminal weiss vom
-    #: Wechsel. Der Tailer zaehlt den Marker im Pane; ein ZUWACHS setzt
-    #: ``fresh_session.mark``. ``None`` = die CLI schreibt den Wechsel selbst
-    #: ins Transkript (Claude Code: ``/clear`` eroeffnet eine neue Datei).
+    #: Terminal line that indicates a FRESH session without a file (omp:
+    #: ``New session started``). omp creates no file on ``/new``, the old one
+    #: stays the newest on disk — only the terminal knows about the switch.
+    #: The tailer counts the marker in the pane; an INCREASE sets
+    #: ``fresh_session.mark``. ``None`` = the CLI writes the switch into the
+    #: transcript itself (Claude Code: ``/clear`` opens a new file).
     fresh_session_pane_marker: str | None = None
 
-    #: Pfad der AKTIVEN Session -> die Vorschau-Kanal-Datei dieses Harness
-    #: (``None`` = der Harness hat keinen eigenen Vorschau-Kanal).
+    #: Path of the ACTIVE session -> this harness's preview channel file
+    #: (``None`` = the harness has no preview channel of its own).
     #:
-    #: Der omp-bridge ACP-Treiber schreibt seine fluechtigen Vorschau-
-    #: Snapshots (Folge-PR zu #471) in eine Schwesterdatei der Session —
-    #: NICHT in die Transkript-JSONL. Der Tailer liest sie ueber dieses
-    #: Feld und broadcastet jede Zeile als volatile ``preview``-Ereignis.
-    #: Claude Code schreibt Previews nicht auf die Platte (dort lebt der
-    #: Kanal im Pane-Strom), darum der ``None``-Standard — echtes ``None``,
-    #: keine Attrappen-Lambda: der Tailer gated per ``is not None`` (Review
-    #: #473 N3), eine Lambda waere immer „nicht None" und der `to_thread`-Hop
-    #: liefe bei jedem Takt fuer Adapter ohne eigenen Kanal ins Leere.
+    #: The omp-bridge ACP driver writes its volatile preview snapshots
+    #: (follow-up PR to #471) into a sibling file of the session — NOT into
+    #: the transcript JSONL. The tailer reads them through this field and
+    #: broadcasts every line as a volatile ``preview`` event. Claude Code does
+    #: not write previews to disk (there the channel lives in the pane
+    #: stream), hence the ``None`` default — a real ``None``, no dummy lambda:
+    #: the tailer gates on ``is not None`` (review #473 N3), a lambda would
+    #: always be "not None" and the `to_thread` hop would run empty on every
+    #: tick for adapters without a channel of their own.
     preview_channel: Callable[[Path], Path | None] | None = None
 
     #: Session file -> the working directory the CLI recorded for it (its own
@@ -177,33 +174,32 @@ class TranscriptAdapter:
     #: fallbacks (running task, most recently used repo).
     session_cwd: Callable[[Path], str | None] = _no_session_cwd
 
-    #: Session-Datei -> die stabile ID der LOGISCHEN Sitzung, die sie
-    #: traegt — fuer den Rollover-Vergleich im Tailer (``transcript_chat.
-    #: ChatTailerManager``'s ``_is_genuine_rollover``), der sonst JEDEN
-    #: Pfadwechsel als neue Sitzung behandelt.
+    #: Session file -> the stable ID of the LOGICAL session it carries — for
+    #: the rollover comparison in the tailer (``transcript_chat.
+    #: ChatTailerManager``'s ``_is_genuine_rollover``), which would otherwise
+    #: treat EVERY path change as a new session.
     #:
-    #: Vorgabe: der volle Datei-Stamm (deckt sich mit Claude Code, wo der
-    #: Stamm selbst die Sitzungs-UUID ist — ``_claude_adapter`` setzt dieses
-    #: Feld deshalb nie explizit, der Vorgabewert ist dort bereits exakt die
-    #: alte Pfadgleichheits-Pruefung).
+    #: Default: the full file stem (matches Claude Code, where the stem itself
+    #: is the session UUID — ``_claude_adapter`` therefore never sets this
+    #: field explicitly, the default there is exactly the old path-equality
+    #: check).
     #:
-    #: omp (``_omp_adapter``) ueberschreibt das: unter ``OMP_DRIVER=acp``
-    #: schreiben ZWEI unabhaengige Prozesse — die native omp-CLI und der
-    #: ACP-Bridge-Sink (``docker/omp-bridge/acp_chat_events.ChatEventSink``,
-    #: dessen eigener Docstring sagt „the same shape omp writes" — bewusst
-    #: dasselbe Schema) — je eine eigene Datei fuer DIESELBE Sitzung in
-    #: denselben Ordner; beide tragen dieselbe Sitzungs-UUID im Dateinamen,
-    #: nur mit unterschiedlich genauem Zeitstempel-Praefix. Beide wachsen
-    #: ueber den ganzen Zug hinweg unabhaengig weiter, sodass „die neueste
-    #: Datei" im Sekundentakt zwischen ihnen hin- und herspringen kann, OHNE
-    #: dass sich die Sitzung je aendert — Operator-Befund 04.10.2026: der
-    #: Kontext-Ring im Composer blinkte waehrend eines laufenden Zugs mehrfach
-    #: weg und kam zurueck, weil jeder Sprung einen echten (aber falschen)
-    #: ``session_changed`` auf dem SSE-Strom ausloeste (der den Verlauf im
-    #: Frontend-Reducer absichtlich leert — richtig bei einem ECHTEN Rollover
-    #: wie ``/clear``, falsch hier). Mit diesem Feld vergleicht der Tailer die
-    #: eingebettete UUID statt des Pfades: dieselbe UUID in einer
-    #: Geschwisterdatei ist keine neue Sitzung.
+    #: omp (``_omp_adapter``) overrides it: under ``OMP_DRIVER=acp`` TWO
+    #: independent processes write — the native omp CLI and the ACP bridge sink
+    #: (``docker/omp-bridge/acp_chat_events.ChatEventSink``, whose own
+    #: docstring says "the same shape omp writes" — deliberately the same
+    #: schema) — each its own file for the SAME session in the same folder;
+    #: both carry the same session UUID in the file name, only with a
+    #: timestamp prefix of differing precision. Both keep growing independently
+    #: over the whole turn, so "the newest file" can flip back and forth
+    #: between them every second WITHOUT the session ever changing — operator
+    #: finding 04.10.2026: the context ring in the composer blinked away
+    #: several times during a running turn and came back, because every flip
+    #: triggered a real (but wrong) ``session_changed`` on the SSE stream (which
+    #: deliberately clears the history in the frontend reducer — right for a
+    #: REAL rollover like ``/clear``, wrong here). With this field the tailer
+    #: compares the embedded UUID instead of the path: the same UUID in a
+    #: sibling file is not a new session.
     session_id_for: Callable[[Path], str] = lambda path: path.stem
 
     #: ``(new, current) -> bool``: within ONE session, should the tailer move
@@ -255,15 +251,15 @@ class TranscriptAdapter:
 def _claude_adapter(
     name: str = CLAUDE, process_name: str = "claude"
 ) -> TranscriptAdapter:
-    """Der Claude-Code-Adapter — und zugleich der von openclaude.
+    """The Claude Code adapter — and at the same time the one for openclaude.
 
-    openclaude ist ein Fork von Claude Code: Transkript-Format, Pane-Marker
-    und Bereitschafts-Erkennung sind nachweislich dieselben (am echten Pane
-    gegengeprueft, nur gelesen). Verschieden ist einzig, wie der Prozess im
-    Container HEISST — ``pgrep -x`` vergleicht exakt, und eine Sitzung, die
-    unter ``openclaude`` laeuft, waere unter ``claude`` gesucht "beweisbar
-    beendet". Darum eine Fabrik mit zwei Registrierungen statt einer Kopie:
-    faellt am Format je etwas auseinander, ist hier die Stelle dafuer.
+    openclaude is a fork of Claude Code: transcript format, pane markers and
+    readiness detection are provably the same (checked against the real pane,
+    read only). The only difference is what the process in the container is
+    CALLED — ``pgrep -x`` compares exactly, and a session running as
+    ``openclaude`` would be "provably ended" when searched as ``claude``. So:
+    one factory with two registrations instead of a copy; if the format ever
+    diverges, this is the place for it.
     """
     from app.services import pane_state, transcript_chat
 
@@ -274,8 +270,8 @@ def _claude_adapter(
         session_scan_root=lambda session_path: session_path.parent,
         transcript_allowed=transcript_chat.transcript_allowed,
         session_cwd=transcript_chat.session_cwd,
-        # Claude Codes Parser ist zustandslos — die Fabrik gibt schlicht ihn
-        # selbst zurueck; der Pfad interessiert ihn nicht.
+        # Claude Code's parser is stateless — the factory simply returns it
+        # itself; the path does not matter to it.
         new_parser=lambda session_path=None: transcript_chat.parse_transcript_line,
         peek_entry_id=transcript_chat._peek_uuid,
         stamp_usage=lambda ev, session_path: transcript_chat._stamp_usage_source(
@@ -292,13 +288,13 @@ def _claude_adapter(
 
 
 def _omp_adapter(harness: str = OMP) -> TranscriptAdapter:
-    """omp-Transkripte lesen — fuer omp selbst und fuer Hermes.
+    """Read omp transcripts — for omp itself and for Hermes.
 
-    ``harness`` waehlt nur, WELCHER Treiber-Schalter gilt: der Chat folgt dem
-    Zeiger des ACP-Daemons nur, wenn der Chat dieses Harness wirklich ueber
-    ACP laeuft (``omp_chat.chat_runs_over_acp``, zur Aufrufzeit gelesen —
-    ``omp_chat.find_active_session`` fragt den omp-Treiber selbst). Der
-    Adapter-Name bleibt ``omp`` — Leser und Format sind dieselben."""
+    ``harness`` only selects WHICH driver switch applies: the chat follows
+    the ACP daemon's pointer only if this harness's chat really runs over
+    ACP (``omp_chat.chat_runs_over_acp``, read at call time —
+    ``omp_chat.find_active_session`` asks the omp driver itself). The adapter
+    name stays ``omp`` — reader and format are the same."""
     from app.services import omp_chat
 
     find_active_session = omp_chat.find_active_session
@@ -344,35 +340,35 @@ _BUILDERS: dict[str, Callable[[], TranscriptAdapter]] = {
     CLAUDE: _claude_adapter,
     OPENCLAUDE: lambda: _claude_adapter(OPENCLAUDE, process_name=OPENCLAUDE),
     OMP: _omp_adapter,
-    # Hermes liest mit dem omp-Adapter: sein Chat-Daemon schreibt dieselben
-    # Transkripte in dieselbe Ordnerform (``omp_chat.resolve_transcript_dir``
-    # laesst host+hermes ausdruecklich zu). Ohne diesen Eintrag waere jener
-    # Zweig toter Code — der History-Endpunkt fragt immer ueber
-    # ``adapter_for``, und ein unbekannter Harness bekommt den Claude-Adapter.
+    # Hermes reads with the omp adapter: its chat daemon writes the same
+    # transcripts in the same folder layout (``omp_chat.resolve_transcript_dir``
+    # explicitly allows host+hermes). Without this entry that branch would be
+    # dead code — the history endpoint always asks via ``adapter_for``, and
+    # an unknown harness gets the Claude adapter.
     HERMES: lambda: _omp_adapter(HERMES),
 }
 
-#: Harnesses mit eigener Pane-Sonde — und damit die, bei denen ein
-#: Bereitschafts-Tor vor dem Senden ueberhaupt eine Aussage treffen kann.
+#: Harnesses with their own pane probe — and thus those for which a readiness
+#: gate before sending can say anything at all.
 #:
-#: Abgeleitet aus der Registrierung, nicht von Hand gepflegt: wer einen
-#: Adapter ergaenzt, hat damit eine Sonde, und das Tor gilt sofort. Eine
-#: zweite, handgefuehrte Liste war genau der Fehler, den diese Zusammen-
-#: fuehrung aufgeraeumt hat — sie waere beim naechsten Harness still
-#: auseinandergelaufen, und ein Agent haette Nachrichten ungeprueft in eine
-#: womoeglich noch bootende TUI bekommen, ohne dass ein Test rot wird.
+#: Derived from the registry, not maintained by hand: whoever adds an adapter
+#: thereby has a probe, and the gate applies immediately. A second,
+#: hand-kept list was exactly the error this consolidation cleaned up — it
+#: would have silently drifted apart at the next harness, and an agent would
+#: have received messages unchecked into a possibly still-booting TUI without
+#: any test turning red.
 PANE_PROBED_HARNESSES = frozenset(_BUILDERS)
 
 
 def adapter_for(agent: Any | None) -> TranscriptAdapter:
-    """Der Adapter fuer diesen Agenten — nie ``None``.
+    """The adapter for this agent — never ``None``.
 
-    Ein unbekannter oder fehlender Harness bekommt den Claude-Adapter. Das
-    ist bewusst KEIN Privacy-Loch: der Claude-Adapter entscheidet danach
-    selbst (``resolve_transcript_dir`` / ``transcript_allowed``), ob dieser
-    Agent ueberhaupt ein Transkript hat. Ein fremder Harness ohne eigenen
-    Adapter landet damit im selben „nichts zu zeigen"-Zustand wie vorher —
-    Kimi ist heute genau dieser Fall.
+    An unknown or missing harness gets the Claude adapter. This is
+    deliberately NOT a privacy hole: the Claude adapter then decides itself
+    (``resolve_transcript_dir`` / ``transcript_allowed``) whether this agent
+    has a transcript at all. A foreign harness without an adapter of its own
+    thus ends up in the same "nothing to show" state as before — Kimi is
+    exactly this case today.
     """
     harness = getattr(agent, "harness", None)
     builder = _BUILDERS.get(harness or CLAUDE, _claude_adapter)

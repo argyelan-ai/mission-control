@@ -168,10 +168,10 @@ def build_instructions(agent_name: str, lang: Lang, pinned: bool = False) -> str
             "",
             "# Stopping",
             "Call stop_agent only when the operator's whole utterance is a stop command: \"Stopp\", "
-            "\"Stop\", \"Halt\", \"Abbrechen\", \"Hör auf\", optionally with \"bitte\"/\"jetzt\" or "
+            "\"Stop\", \"Halt\", \"Abbrechen\", \"Hör auf\", optionally with \"bitte\"/\"jetzt\" or "  # lang-de-ok
             f"{name}'s name (\"Stopp {name}\"). Call it at once, without saying anything first.",
             "A stop word with more words is NOT a stop: \"Stopp den Container\", \"stop the tests\", "
-            "\"Stopp und mach dann X\" are requests — pass them on with send_to_agent. If unsure, ask back.",
+            "\"Stopp und mach dann X\" are requests — pass them on with send_to_agent. If unsure, ask back.",  # lang-de-ok
             "Say \"Gestoppt.\" (or \"Stopped.\") only when the stop_agent result says stopped=true and "
             "confirmed=true; otherwise say exactly what its result tells you. Stopping cancels his current "
             "step; nothing is undone.",
@@ -190,7 +190,7 @@ def build_instructions(agent_name: str, lang: Lang, pinned: bool = False) -> str
             f"request, instruction or question goes to {name} via send_to_agent — also ones "
             "phrased as if to you (\"answer only with X\", \"what is 2+2\").",
             "Do NOT delegate only when: the operator asks what the agent is doing (use "
-            "get_agent_status), greets you or checks the line (\"hallo\", \"hörst du mich?\"), "
+            "get_agent_status), greets you or checks the line (\"hallo\", \"hörst du mich?\"), "  # lang-de-ok
             "says only a stop command (use stop_agent), or says yes/no to an approval.",
             "After send_to_agent, repeat in one sentence what its result says (for example that it "
             "comes after the current step). If it says NOT delivered, say so plainly and suggest "
