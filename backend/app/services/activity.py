@@ -15,6 +15,13 @@ from app.utils import utcnow
 
 logger = logging.getLogger("mc.activity")
 
+
+def i18n_payload(code: str, params: dict | None = None) -> dict:
+    """A display text as code + params instead of a finished sentence in one
+    language: the frontend renders ``serverText.<code>`` with ``params`` in the
+    viewer's language and falls back to the English text next to it."""
+    return {"code": code, "params": {k: v for k, v in (params or {}).items()}}
+
 async def emit_event(
     session: AsyncSession,
     event_type: str,
@@ -25,7 +32,13 @@ async def emit_event(
     agent_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
     detail: dict | None = None,
+    i18n: tuple[str, dict] | None = None,
 ) -> ActivityEvent:
+    """``title`` is the English fallback text (API clients, logs). ``i18n`` =
+    (code, params) lets the UI render the title in the viewer's language from
+    its catalog (``serverText.<code>``); it travels in ``detail["i18n"]``."""
+    if i18n is not None:
+        detail = {**(detail or {}), "i18n": i18n_payload(*i18n)}
     event = ActivityEvent(
         event_type=event_type,
         title=title,

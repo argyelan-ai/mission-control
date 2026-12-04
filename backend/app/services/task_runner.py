@@ -34,7 +34,7 @@ from app.models.task import Task, TaskComment
 from app.utils import utcnow, ensure_aware
 from app.redis_client import RedisKeys, get_redis, try_claim_heal
 from app.scopes import Scope, get_agent_effective_scopes
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.services.cli_bridge_auth import bridge_headers
 from app.services.dispatch import auto_dispatch_task, TURN_SIGNAL_HEARTBEAT_MAX_AGE_SECONDS
 from app.services.messaging import last_task_activity, maybe_post_finish_nudge
@@ -1247,13 +1247,14 @@ class TaskRunnerService:
                 session,
                 action_type="dispatch_escalation",
                 task=task,
-                title=f"Dispatch-Eskalation: '{task.title}' - {agent.name} reagiert nicht",
+                title=f"Dispatch escalation: '{task.title}' - {agent.name} is not responding",
                 body=(
-                    f"'{task.title}' - {agent.name} hat seit {int(minutes_waiting)} Min. "
-                    f"nicht reagiert ({reason}). Bitte Task manuell zuweisen oder re-dispatchen."
+                    f"'{task.title}' - {agent.name} has not responded for {int(minutes_waiting)} min "
+                    f"({reason}). Assign the task by hand or dispatch it again."
                 ),
                 agent_id=agent.id,
                 board_id=task.board_id,
+                i18n=("dispatch_escalation", {"task": task.title, "agent": agent.name}),
             )
             return "notice"
         else:
@@ -1263,9 +1264,20 @@ class TaskRunnerService:
                 agent_id=agent.id,
                 action_type="dispatch_escalation",
                 description=(
-                    f"'{task.title}' — {agent.name} hat seit {int(minutes_waiting)} Min. "
-                    f"nicht reagiert ({reason}). Bitte Task manuell zuweisen oder re-dispatchen."
+                    f"'{task.title}' — {agent.name} has not responded for {int(minutes_waiting)} min "
+                    f"({reason}). Assign the task by hand or dispatch it again."
                 ),
+                payload={
+                    "i18n": i18n_payload(
+                        "dispatch_escalation_body",
+                        {
+                            "task": task.title,
+                            "agent": agent.name,
+                            "minutes": int(minutes_waiting),
+                            "reason": reason,
+                        },
+                    ),
+                },
                 status="pending",
                 expires_at=utcnow() + timedelta(hours=24),
             )
@@ -1292,11 +1304,12 @@ class TaskRunnerService:
             await emit_event(
                 session,
                 "approval.created",
-                f"Dispatch-Eskalation: '{task.title}' — {agent.name} reagiert nicht",
+                f"Dispatch escalation: '{task.title}' — {agent.name} is not responding",
                 severity="warning",
                 board_id=task.board_id,
                 task_id=task.id,
                 agent_id=agent.id,
+                i18n=("dispatch_escalation", {"task": task.title, "agent": agent.name}),
             )
             return "approval"
 
