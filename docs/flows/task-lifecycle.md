@@ -1,6 +1,6 @@
 # Task Lifecycle
 
-> Vollstaendiger Lebenszyklus eines Tasks von der Erstellung bis zum Abschluss.
+> Complete lifecycle of a task from creation to completion.
 
 ## Status-Flow
 
@@ -10,23 +10,23 @@ inbox → in_progress → review → done
                   ↘ failed
 ```
 
-**Gueltige Transitions** (definiert in `routers/tasks.py:VALID_TRANSITIONS`):
+**Valid transitions** (defined in `routers/tasks.py:VALID_TRANSITIONS`):
 - `inbox` → in_progress, blocked, done
 - `in_progress` → review, done, blocked, failed
 - `review` → in_progress, done
 - `blocked` → inbox, in_progress
 - `failed` → inbox, in_progress
 
-## 1. Task-Erstellung
+## 1. Task Creation
 
-### Via User (Frontend)
+### Via User (frontend)
 ```
 routers/tasks.py:create_task()
   → POST /boards/{board_id}/tasks
   → DB: Task INSERT (status=inbox)
   → emit_event("task.created")
   → broadcast(SSE)
-  → IF kein assigned_agent_id UND Board.auto_dispatch_enabled:
+  → IF no assigned_agent_id AND board.auto_dispatch_enabled:
       → BackgroundTask: auto_dispatch_task(task_id, board_id)
 ```
 
@@ -38,21 +38,21 @@ routers/agent_scoped.py:agent_create_task()
   → emit_event("task.created")
 ```
 
-### Via Planner (Plan finalisieren)
+### Via Planner (finalize plan)
 ```
 routers/planner.py:finalize_plan()
   → POST /planner/{project_id}/finalize
   → _extract_and_create_tasks() → _parse_plan_to_phases()
-  → Erstellt Parent-Task (Phase) + Subtasks
+  → Creates parent task (phase) + subtasks
   → Phase 1 Subtasks: status=inbox + auto_dispatch_task()
-  → Phase 2+ Subtasks: status=inbox (warten auf den Operator)
+  → Phase 2+ Subtasks: status=inbox (wait for the operator)
 ```
 
-### Via Content-Pipeline
+### Via Content Pipeline
 ```
 routers/content.py:create_pipeline()
   → POST /content/pipelines
-  → Erstellt Tasks fuer Research, Writing, Review
+  → Creates tasks for research, writing, review
   → TaskDependency: Writing depends_on Research, Review depends_on Writing
 ```
 
@@ -60,57 +60,57 @@ routers/content.py:create_pipeline()
 
 ```
 services/dispatch.py:auto_dispatch_task()
-  → Pruefen: Board.auto_dispatch_enabled?
+  → Check: Board.auto_dispatch_enabled?
   → find_dispatch_target(session, task, board_id)
-      → 1. Board Lead (is_board_lead=True + gateway_agent_id) — Prioritaet!
-      → 2. Fallback: erster Agent mit gateway_agent_id
-  → Agent gefunden?
-      → Agent busy? (in_progress ODER inbox+dispatched_at)
-          → JA: task_queue.enqueue_task() — Redis FIFO Queue
-          → NEIN: Task.status BLEIBT "inbox"
-                  → _build_dispatch_message() (mit Kontext + ACK-Instruktion)
-                  → rpc.chat_send() — Nachricht an Agent via Gateway
-                  → Erfolg: Task.dispatched_at = now()
-                  → Fehlgeschlagen: pending_dispatch Queue
+      → 1. Board Lead (is_board_lead=True + gateway_agent_id) — priority!
+      → 2. Fallback: first agent with gateway_agent_id
+  → Agent found?
+      → Agent busy? (in_progress OR inbox+dispatched_at)
+          → YES: task_queue.enqueue_task() — Redis FIFO Queue
+          → NO: Task.status STAYS "inbox"
+                  → _build_dispatch_message() (with context + ACK instruction)
+                  → rpc.chat_send() — message to agent via gateway
+                  → Success: Task.dispatched_at = now()
+                  → Failed: pending_dispatch queue
 ```
 
 **ACK Handshake:**
-- Task bleibt `inbox` bis Agent explizit `PATCH status: in_progress` sendet
-- Bei ACK: `task.ack_at = now()`, `task.started_at = now()`, `task.status = "in_progress"`
-- Kein ACK nach 10min → Task Runner eskaliert (Re-Assign, nach 3 Versuchen Discord)
-- Neue Felder: `dispatched_at` (Nachricht gesendet), `ack_at` (Agent hat bestaetigt)
+- Task stays `inbox` until the agent explicitly sends `PATCH status: in_progress`
+- On ACK: `task.ack_at = now()`, `task.started_at = now()`, `task.status = "in_progress"`
+- No ACK after 10 min → Task Runner escalates (re-assign, Discord after 3 attempts)
+- New fields: `dispatched_at` (message sent), `ack_at` (agent confirmed)
 
-**Dispatch-Message Inhalt:**
-- Task-Titel + Beschreibung + Projekt-Kontext
-- Board Memory + Agent-Lessons + relevante Lessons + Intelligence
-- ACK-Instruktion ("Bestaetige SOFORT mit PATCH status: in_progress")
-- Kommentar-Protokoll (Update/Evidence/Next Format)
-- Callback-URLs fuer Status-Updates
+**Dispatch message content:**
+- Task title + description + project context
+- Board memory + agent lessons + relevant lessons + intelligence
+- ACK instruction ("Confirm IMMEDIATELY with PATCH status: in_progress")
+- Comment protocol (Update/Evidence/Next format)
+- Callback URLs for status updates
 
-## 3. Status-Aenderungen
+## 3. Status Changes
 
-### User aendert Status
+### User Changes Status
 ```
 routers/tasks.py:update_task()
   → PATCH /boards/{board_id}/tasks/{task_id}
   → _enforce_board_rules():
-      → require_review_before_done: inbox/in_progress → done wird geblockt (muss durch review)
-      → only_lead_can_change_status: Nur Board Lead darf Status aendern
-  → Timestamp-Updates:
+      → require_review_before_done: inbox/in_progress → done is blocked (must go through review)
+      → only_lead_can_change_status: only the board lead may change status
+  → Timestamp updates:
       → → in_progress: started_at = now(), ack_at = now() (= ACK)
       → → done: completed_at = now()
-  → IF status=in_progress UND parent_task_id:
-      → Alle inbox-Subtasks des Parents dispatchen (Phase-Start)
+  → IF status=in_progress AND parent_task_id:
+      → Dispatch all inbox subtasks of the parent (phase start)
   → emit_event("task.updated")
   → broadcast(SSE)
-  → IF Pipeline-Task auf done: pipeline_sync.sync_pipeline_from_task_done()
+  → IF pipeline task reaches done: pipeline_sync.sync_pipeline_from_task_done()
 ```
 
-### Agent aendert Status
+### Agent Changes Status
 ```
 routers/agent_scoped.py:agent_update_task()
   → PATCH /agent/boards/{board_id}/tasks/{task_id}
-  → Gleiche Board-Rules + Timestamps
+  → Same board rules + timestamps
   → IF inbox → in_progress: task.ack_at = now() (= ACK Handshake)
   → IF → done: total_tasks_completed++
   → emit_event()
@@ -119,21 +119,21 @@ routers/agent_scoped.py:agent_update_task()
 ### Board Lead Implicit ACK
 ```
 routers/agent_scoped.py:agent_create_task()
-  → POST /agent/boards/{board_id}/tasks (mit parent_task_id)
-  → Parent-Task laden
-  → IF parent.status == "inbox" UND parent.assigned_agent_id == current_agent:
-      → Parent automatisch ACK'd: status = "in_progress", ack_at = now()
-      → (Board Lead bestaetigt implizit durch Subtask-Erstellung)
+  → POST /agent/boards/{board_id}/tasks (with parent_task_id)
+  → Load parent task
+  → IF parent.status == "inbox" AND parent.assigned_agent_id == current_agent:
+      → Parent automatically ACK'd: status = "in_progress", ack_at = now()
+      → (board lead confirms implicitly by creating a subtask)
 ```
 
 ## 4. Phase-Completion (Watchdog)
 
 ```
 services/watchdog.py:_check_phase_completions()
-  → Alle 30s: Parent-Tasks mit status=in_progress pruefen
-  → Alle Subtasks done?
-      → JA: Parent → review
-      → Board Lead via rpc.chat_send() benachrichtigen
+  → Every 30s: check parent tasks with status=in_progress
+  → All subtasks done?
+      → YES: Parent → review
+      → Notify board lead via rpc.chat_send()
       → emit_event("task.phase_completed")
 ```
 
@@ -141,32 +141,32 @@ services/watchdog.py:_check_phase_completions()
 
 ```
 services/watchdog.py:_process_task_queues()
-  → Alle 30s: Agents pruefen (kein in_progress, kein inbox+dispatched_at)
+  → Every 30s: check agents (no in_progress, no inbox+dispatched_at)
   → task_queue.dequeue_task(agent_id)
-  → Task gefunden?
-      → Task.dispatched_at = now() (Status bleibt inbox!)
+  → Task found?
+      → Task.dispatched_at = now() (status stays inbox!)
       → _build_dispatch_message()
       → rpc.chat_send()
-      → Agent muss ACK senden (PATCH status: in_progress)
+      → Agent must send ACK (PATCH status: in_progress)
 ```
 
 ## Side-Effects
 
-| Aktion | DB | Redis | SSE | Discord | RPC |
+| Action | DB | Redis | SSE | Discord | RPC |
 |--------|----|----|-----|---------|-----|
-| Task erstellt | Task INSERT, ActivityEvent | Pub/Sub broadcast | task.created | Bei warning+ | - |
-| Task dispatched | Task UPDATE, Agent UPDATE | Queue (wenn busy) | task.updated | - | chat_send() |
-| Status geaendert | Task UPDATE, ActivityEvent | Pub/Sub broadcast | task.updated | Bei warning+ | - |
+| Task created | Task INSERT, ActivityEvent | Pub/Sub broadcast | task.created | On warning+ | - |
+| Task dispatched | Task UPDATE, Agent UPDATE | Queue (if busy) | task.updated | - | chat_send() |
+| Status changed | Task UPDATE, ActivityEvent | Pub/Sub broadcast | task.updated | On warning+ | - |
 | Phase complete | Task UPDATE (parent) | Pub/Sub broadcast | task.updated | - | chat_send() (Lead notify) |
 | Task done | Task UPDATE, Agent UPDATE | Pub/Sub broadcast | task.updated | - | - |
 
 ## Edge Cases
 
-- **Race Condition bei Dispatch**: `auto_dispatch_task` laedt Task frisch aus DB, prueft ob immer noch inbox
-- **Board Rules**: `require_review_before_done` verhindert Ueberspringen von Review
-- **Pipeline-Sync Loop**: `sync_pipeline_from_task_done` prueft `pipeline.status == task.pipeline_stage` um Loops zu verhindern
-- **ACK Timeout**: Task Runner prueft alle 60s: dispatched_at > 10min ohne ack_at → Re-Assign
-- **Dispatch Pending**: assigned_agent_id gesetzt aber dispatched_at leer > 15min → Retry
-- **Circuit Breaker**: 3 fehlgeschlagene Dispatch-Versuche → severity=error → Discord an den Operator
-- **Phase-Start**: Wenn ein Parent-Task auf in_progress gesetzt wird, werden alle inbox-Subtasks automatisch dispatched
-- **Implicit ACK**: Board Lead erstellt Subtask → Parent wird automatisch ACK'd
+- **Race condition during dispatch**: `auto_dispatch_task` freshly loads the task from the DB and checks that it is still inbox
+- **Board Rules**: `require_review_before_done` prevents skipping review
+- **Pipeline-Sync Loop**: `sync_pipeline_from_task_done` checks `pipeline.status == task.pipeline_stage` to prevent loops
+- **ACK Timeout**: Task Runner checks every 60s: dispatched_at > 10 min without ack_at → re-assign
+- **Dispatch pending**: assigned_agent_id set but dispatched_at empty > 15 min → retry
+- **Circuit Breaker**: 3 failed dispatch attempts → severity=error → Discord to the operator
+- **Phase-Start**: When a parent task is set to in_progress, all inbox subtasks are dispatched automatically
+- **Implicit ACK**: Board lead creates subtask → parent is automatically ACK'd

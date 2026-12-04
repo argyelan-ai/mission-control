@@ -45,7 +45,7 @@
 
 1. **Delete Guard** (~line 152–158)
    - Wrapped `removeMutation.mutate(tpl.id)` with `window.confirm()`
-   - Message: `Template "<title>" wirklich löschen?` (German, matches schedule/page.tsx pattern)
+   - Message: `Template "<title>" wirklich löschen?` (German; English: "Really delete template "<title>"?"; matches schedule/page.tsx pattern) <!-- lang-de-ok -->
    - Returns early if user cancels
 
 2. **Border Token** (~line 101–104)

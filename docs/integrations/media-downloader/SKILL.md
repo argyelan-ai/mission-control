@@ -1,6 +1,6 @@
 ---
 name: mc-media-downloader
-description: Search, add and download movies (in German, Apple-TV/Plex-optimized) to the QNAP NAS via Radarr + NZBGet. Use whenever a task asks to find, request, download, or check the status of a movie — "lade Film X", "such mir Film Y auf Deutsch", "ist Film Z schon da", "download queue". Handles the full flow: TMDb lookup → add to Radarr with the German quality profile → trigger Usenet search → monitor NZBGet download → report status back.
+description: Search, add and download movies (in German, Apple-TV/Plex-optimized) to the QNAP NAS via Radarr + NZBGet. Use whenever a task asks to find, request, download, or check the status of a movie — "download movie X", "find me movie Y in German", "is movie Z already there", "download queue". Handles the full flow: TMDb lookup → add to Radarr with the German quality profile → trigger Usenet search → monitor NZBGet download → report status back.
 ---
 
 # mc-media-downloader

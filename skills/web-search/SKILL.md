@@ -1,6 +1,6 @@
 ---
 name: web-search
-description: "Search the web through Mission Control (`mc search` or the MCP tool web_search) and cite every source; never put private data in a query. Use when a task needs current facts, docs, versions, prices or news from the internet. · DE: Websuche über Mission Control (`mc search` oder MCP-Tool web_search), jede Quelle zitieren, keine privaten Daten in die Suche."
+description: "Search the web through Mission Control (`mc search` or the MCP tool web_search) and cite every source; never put private data in a query. Use when a task needs current facts, docs, versions, prices or news from the internet."
 license: MIT
 version: "1.0"
 ---
@@ -18,7 +18,7 @@ Command line (every agent with the `mc` CLI):
 ```
 mc search "DGX Spark memory bandwidth"
 mc search "fastapi lifespan" --lang en --n 5
-mc search "Mietrecht Kündigungsfrist" --lang de
+mc search "rental law notice period" --lang de
 mc search "postgres 17 release notes" --json
 ```
 
