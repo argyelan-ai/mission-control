@@ -388,6 +388,7 @@
   "backend/tests/test_workspace_diff.py": 5,
   "backend/tests/test_worktree_relative_gitdir.py": 1,
   "caddy/maintenance/503.html": 3,
+  "docker-compose.yml": 2,
   "docker/docker-compose.agents.example.yml": 5,
   "docker/host-pty-bridge/tests/test_send_keys.py": 14,
   "docker/mc-playwright/service.py": 1,

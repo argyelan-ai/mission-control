@@ -185,25 +185,25 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_REPORTS_BOT_TOKEN: ${TELEGRAM_REPORTS_BOT_TOKEN:-}
       TELEGRAM_REPORTS_CHAT_ID: ${TELEGRAM_REPORTS_CHAT_ID:-}
-      # Jarvis Telegram-Inbound (ADR-061): mobiler Jarvis via Telegram Text/Voice.
-      # Default aus → Verhalten unveraendert (nur Approval-URL-Buttons).
-      # Team-Chat: Telegram-Themen <-> MC-Threads (P2.2-P2.4). Ohne diese
-      # Zeile erreicht das Flag den Container nie — die .env allein reicht
-      # nicht, weil hier jede Telegram-Variable einzeln durchgereicht wird.
+      # Jarvis Telegram inbound (ADR-061): mobile Jarvis via Telegram text/voice.
+      # Off by default → behavior unchanged (only approval URL buttons).
+      # Team chat: Telegram topics <-> MC threads (P2.2-P2.4). Without this
+      # line the flag never reaches the container — .env alone is not
+      # enough, because every Telegram variable is passed through individually here.
       TELEGRAM_TEAM_CHAT_ENABLED: ${TELEGRAM_TEAM_CHAT_ENABLED:-false}
-      # Kanal-Schalter des Team-Chats (ADR-072): Komma-Liste der aktiven
-      # Kanaele, z.B. "telegram", "slack" oder "telegram,slack". Leer =
-      # keine explizite Auswahl → jeder registrierte Kanal darf laufen,
-      # sofern sein eigener Schalter an ist (heutiges Verhalten).
+      # Channel switch of the team chat (ADR-072): comma list of the active
+      # channels, e.g. "telegram", "slack" or "telegram,slack". Empty =
+      # no explicit selection → every registered channel may run,
+      # provided its own switch is on (current behavior).
       CHAT_CHANNELS: ${CHAT_CHANNELS:-}
-      # Slack-Team-Chat (ADR-072). Wie bei Telegram muss JEDE Variable hier
-      # einzeln stehen — die .env allein erreicht den Container nicht. Die
-      # beiden Slack-TOKEN gehoeren bewusst NICHT hierher: sie liegen
-      # verschluesselt in der secrets-Tabelle (ADR-033).
+      # Slack team chat (ADR-072). As with Telegram, EVERY variable must be
+      # listed here individually — .env alone does not reach the container. The
+      # two Slack TOKENs deliberately do NOT belong here: they are stored
+      # encrypted in the secrets table (ADR-033).
       SLACK_TEAM_CHAT_ENABLED: ${SLACK_TEAM_CHAT_ENABLED:-false}
       SLACK_DEFAULT_CHANNEL: ${SLACK_DEFAULT_CHANNEL:-}
-      # Reports-Kanal (#mc-reports) fuer den OperatorReports-Adapter — leer =
-      # Slack-Reports aus, Telegram-Bot bleibt alleiniger Report-Weg.
+      # Reports channel (#mc-reports) for the OperatorReports adapter — empty =
+      # Slack reports off, the Telegram bot stays the only report path.
       SLACK_REPORTS_CHANNEL: ${SLACK_REPORTS_CHANNEL:-}
       # Cap fuer Dateien, die der Operator ueber Slack an MC schickt
       # (Datei-Ingest -> References). Default 25 MB.
@@ -272,9 +272,9 @@ services:
       # Self-Call-Basis fuer den geteilten mc_client (Brain laeuft IM Backend).
       MC_BACKEND_URL: http://localhost:8000
       MC_BASE_URL: ${MC_BASE_URL:-http://localhost}
-      # Adresse(n) fuer den node-agent-Install-Einzeiler (Geraete -> "Geraet
-      # hinzufuegen"); kommagetrennt = eine Zeile je Netz (Tailscale + LAN).
-      # Ohne Passthrough las das Backend die Variable nie (Live-Fund 03.09.2026).
+      # Address(es) for the node-agent install one-liner (Devices -> "Add
+      # device"); comma-separated = one line per network (Tailscale + LAN).
+      # Without passthrough the backend never read the variable (live finding 2026-09-03).
       MC_NODE_AGENT_BASE_URL: ${MC_NODE_AGENT_BASE_URL:-}
       # Operator identity (see .env.example)
       OPERATOR_NAME: ${OPERATOR_NAME:-Operator}
