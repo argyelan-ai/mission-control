@@ -1,10 +1,12 @@
 # ADR-054 — Runtime Watcher: periodic model-drift probing (supersedes D-22)
 
 **Status:** Accepted
-**Datum:** 2026-07-05
+**Date:** 2026-07-05
 **Scope:** Backend/Runtime · Backend/DB · Backend/Services · Frontend/Runtimes
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
+
+## Context
 
 "Runtime & Model Management v1" (`docs/plans/2026-07-04-runtime-model-management-design.md`)
 set the goal "engine leads, MC follows": when an operator swaps the model
@@ -17,9 +19,9 @@ This is exactly the case Phase 16 rejected. ADR-028
 (`docs/decisions/028-runtime-registry-and-session-propagation.md`) recorded
 **D-22**:
 
-> **Periodisches Background-Probing aller Runtimes.** Verworfen (D-22) —
-> Cost/Benefit ungünstig, der Operator probet bei Bedarf manuell. Re-probe-
-> Button macht das auf einen Klick zugänglich.
+> **Periodic background probing of all runtimes.** Rejected (D-22) —
+> unfavorable cost/benefit, the operator probes manually when needed. A re-probe
+> button makes that accessible with one click.
 
 At the time, a manual re-probe button was judged sufficient because the
 common case was an operator-initiated MC-side switch, not an out-of-band
@@ -30,7 +32,7 @@ until someone remembers to click it — the exact opposite of "engine leads,
 MC follows". That property is unachievable without an actively observing
 loop; a manual-only re-probe cannot detect drift it isn't told to look for.
 
-## Entscheidung
+## Decision
 
 **`RuntimeWatcher`** (`backend/app/services/runtime_watcher.py`) is a
 singleton background loop, same lifecycle pattern as `IntelligenceService`
@@ -43,8 +45,8 @@ Every tick:
    (`vllm_docker`, `lmstudio`, `openai_compatible`, `unsloth` —
    `anthropic_*`/`cloud` are skipped). A probe is a single cheap
    `GET {endpoint}/v1/models` (reuses the existing `probe_runtime_model`
-   helper from Phase 15), timeout ~5 s. This is the "billiger GET auf
-   LAN-Endpoints" the design doc bets on — the cost side of D-22's
+   helper from Phase 15), timeout ~5 s. This is the "cheap GET on
+   LAN endpoints" the design doc bets on — the cost side of D-22's
    cost/benefit call no longer holds once the check is this cheap.
 2. **Publish live status** to Redis (`mc:runtime-live:{slug}`, TTL = 3×
    interval): `reachable`, `served_model`, `latency_ms`, `last_probe_at`.
@@ -101,7 +103,7 @@ counter and emits `agent.model_synced`.
 operator sync all bound agents immediately (busy included, via `force=True`)
 instead of waiting for the next tick or task end.
 
-## Alternativen
+## Alternatives
 
 - **Keep D-22 as-is (manual re-probe only).** Rejected — this is precisely
   the case D-22 didn't anticipate: an engine-side model swap the operator
@@ -129,11 +131,11 @@ instead of waiting for the next tick or task end.
   negligible while still being fast enough that drift-to-detection latency
   is imperceptible relative to normal task durations; the design explicitly
   avoids scope creep into MC-side engine control (still out of scope, see
-  the design doc's "Nicht im Scope").
+  the design doc's "Not in scope").
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 - `/runtimes` reflects what the engine is actually serving, not just what
   MC last wrote — closes the exact gap D-22 left open.
 - Drift and propagation are fully automatic for idle agents (no operator
@@ -147,14 +149,14 @@ instead of waiting for the next tick or task end.
   `model_identifier` starts `null` in seeds and is filled by the first
   probe, matching "engine leads" end-to-end.
 
-### Negativ
+### Negative
 - One more always-on background loop (per-worker Redis lock, `2×N` extra
   HTTP requests per interval where `N` = probeable runtimes) — negligible
   at current fleet size, worth re-checking if the runtime count grows by
   an order of magnitude.
 - Busy-agent sync latency is bounded by the watcher interval (≤90 s; ≤30 s
   since the amendment of 2026-10-20), not
-  by task completion directly — an intentional trade-off (see Alternativen)
+  by task completion directly — an intentional trade-off (see Alternatives)
   that trades a small window for coupling avoidance.
 - A `docker restart` is heavier than `respawn_window_only` (full container
   bootstrap vs. tmux respawn) — but that's the entire point: only a full
@@ -193,9 +195,9 @@ What changes and what deliberately does not:
   `.env` for this setting (`docker-compose.yml` has no `env_file` and no
   `RUNTIME_WATCHER_INTERVAL` line), so setting it in `.env` changes nothing.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `backend/app/services/runtime_watcher.py`,
+- Affected files: `backend/app/services/runtime_watcher.py`,
   `backend/app/services/runtime_propagation.py`,
   `backend/app/services/agent_runtime_switch.py` (probe helpers, reused),
   `backend/app/routers/runtimes.py` (`GET /live-status`,
@@ -206,7 +208,7 @@ What changes and what deliberately does not:
   `backend/config/runtimes.json`, `docker/omp-bridge/register-omp-runtime.sh`
   (provider renamed `qwen-spark` → `mc-openai`, `model_identifier: null`).
 - Design doc: `docs/plans/2026-07-04-runtime-model-management-design.md`
-- Verwandte ADRs: supersedes D-22 (`docs/decisions/028-runtime-registry-and-session-propagation.md`);
+- Related ADRs: supersedes D-22 (`docs/decisions/028-runtime-registry-and-session-propagation.md`);
   builds on ADR-017 (Runtime Registry in DB), ADR-018 (switch via restart),
   ADR-027/ADR-028 (agent↔runtime binding, `respawn_window_only` fast path
   this ADR deliberately does *not* reuse), ADR-045/ADR-049 (omp runtime).

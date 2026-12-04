@@ -1,105 +1,105 @@
-# ADR-057 — Engine Control v0: Autostart-Flag via SSH
+# ADR-057 — Engine Control v0: Autostart Flag via SSH
 
 **Status:** Accepted
-**Datum:** 2026-07-05
+**Date:** 2026-07-05
 **Scope:** Backend/Runtime | Backend/DB | Frontend/Runtimes | Infra/Runtime
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Runtime Management v1 (ADR-054) macht MC zum reinen Beobachter der Inference-
-Engine ("Engine führt, MC folgt"): der Watcher probt das aktive Modell alle
-90s, aber MC kann selbst nichts am Boot-/Lifecycle-Verhalten der Engine
-steuern. Einzige Ausnahme bislang: Wake-on-LAN für `power_managed`-Hosts
-(ADR-042), das nur die Box weckt, nicht die Engine selbst konfiguriert.
+## Context
 
-Ein konkreter Bedarf: auf dem DGX Spark entscheidet ein systemd-Unit beim
-Boot anhand einer Flag-Datei (`~/scripts/vllm-autostart.enabled`), ob vLLM
-automatisch hochfährt oder nicht — z.B. um nach einem Neustart bewusst
-manuell zu starten (Recipe-Wechsel, Debugging) statt dass der alte Stand
-sofort wieder hochkommt. Bisher war das nur per manuellem SSH steuerbar,
-ohne Sichtbarkeit im Cockpit.
+Runtime Management v1 (ADR-054) makes MC a pure observer of the inference
+engine ("the engine leads, MC follows"): the watcher probes the active model every
+90s, but MC cannot control anything about the engine's boot/lifecycle behavior
+itself. The only exception so far: Wake-on-LAN for `power_managed` hosts
+(ADR-042), which only wakes the box and does not configure the engine itself.
 
-Der Host-Registry-Umbau (ADR-048) hat bereits eine generische `hosts`-Tabelle
-mit SSH-Zugangsdaten (`ssh_host`/`ssh_user`/`ssh_key_path`) + Resolver
-(`host_resolver.resolve_host_for_runtime()`) etabliert — jede Runtime kennt
-über `host_id` bereits ihren Host, ohne dass Zugangsdaten dupliziert werden
-müssten.
+A concrete need: on the DGX Spark, a systemd unit decides at boot, based on a
+flag file (`~/scripts/vllm-autostart.enabled`), whether vLLM starts up
+automatically or not — e.g. to deliberately start manually after a restart
+(recipe change, debugging) instead of the old state coming straight back up.
+So far this could only be controlled via manual SSH, with no visibility in the
+cockpit.
 
-## Entscheidung
+The host-registry rework (ADR-048) has already established a generic `hosts` table
+with SSH credentials (`ssh_host`/`ssh_user`/`ssh_key_path`) + a resolver
+(`host_resolver.resolve_host_for_runtime()`) — every runtime already knows its
+host via `host_id`, without credentials having to be duplicated.
 
-Zwei neue Spalten auf `runtimes` (Migration `0146_runtime_autostart`):
-`autostart_supported` (bool, default false) und `autostart_flag_path`
-(nullable string) — der absolute Pfad der Flag-Datei auf dem gebundenen Host.
-Beide werden vom Operator zur Laufzeit gesetzt (`PATCH /runtimes/db/{slug}`
-oder die UI), nie geseeded — der Public-Repo-Grundsatz "keine echten Hosts/
-Pfade im Code" bleibt gewahrt.
+## Decision
 
-Neuer Service `services/runtime_autostart.py` führt `test -f` (Status) bzw.
-`touch`/`rm -f` (Toggle) über den bestehenden `runtime_manager._ssh_run()`
-aus — **keine zweite SSH-Implementierung**, sondern derselbe asyncssh-Pfad
-wie jeder andere Lifecycle-Befehl (docker start/stop, lms load, tmux). Der
-Host kommt über den bestehenden Resolver (`host_id` → `hosts`-Registry), es
-gibt kein zusätzliches `engine_control`-JSON mit eigenem host/user — das
-wäre eine zweite, konkurrierende Quelle für Zugangsdaten gewesen.
+Two new columns on `runtimes` (migration `0146_runtime_autostart`):
+`autostart_supported` (bool, default false) and `autostart_flag_path`
+(nullable string) — the absolute path of the flag file on the bound host.
+Both are set by the operator at runtime (`PATCH /runtimes/db/{slug}`
+or the UI), never seeded — the public-repo principle "no real hosts/
+paths in the code" is preserved.
 
-API: `GET /api/v1/runtimes/db/{slug}/autostart` (on-demand Live-Probe, nicht
-Teil des 90s-Watcher-Takts — SSH bei jedem Tick fleet-weit wäre unnötige
-Last) und `POST .../autostart {"enabled": bool}` (touch/rm + Rücklese-
-Verifikation + `runtime.autostart_changed` Activity-Event). Ein
-unerreichbarer Host liefert `enabled: null, reachable: false` bzw. bei POST
-einen 502 mit klarer deutscher Fehlermeldung — nie einen Stacktrace.
+New service `services/runtime_autostart.py` runs `test -f` (status) and
+`touch`/`rm -f` (toggle) via the existing `runtime_manager._ssh_run()`
+— **no second SSH implementation**, but the same asyncssh path
+as every other lifecycle command (docker start/stop, lms load, tmux). The
+host comes via the existing resolver (`host_id` → `hosts` registry); there
+is no additional `engine_control` JSON with its own host/user — that
+would have been a second, competing source for credentials.
 
-Frontend: `AutostartToggle`-Komponente auf der `/runtimes`-Karte (nur wenn
-`autostart_supported=true`), 3 Zustände (an/aus/unbekannt), disabled bei
-unbekanntem Host, kein optimistisches UI — der Toggle zeigt erst nach
-Backend-Verifikation den neuen Zustand.
+API: `GET /api/v1/runtimes/db/{slug}/autostart` (on-demand live probe, not
+part of the 90s watcher cycle — SSH on every tick fleet-wide would be unnecessary
+load) and `POST .../autostart {"enabled": bool}` (touch/rm + read-back
+verification + `runtime.autostart_changed` activity event). An
+unreachable host returns `enabled: null, reachable: false` or, on POST,
+a 502 with a clear German-language error message — never a stack trace.
 
-## Alternativen
+Frontend: `AutostartToggle` component on the `/runtimes` card (only if
+`autostart_supported=true`), 3 states (on/off/unknown), disabled for an
+unknown host, no optimistic UI — the toggle shows the new state only after
+backend verification.
 
-- **Neues `engine_control`-JSON-Feld mit eigenem host/user/flag_path**
-  (ursprünglicher Auftrag): hätte die Host-Registry (ADR-048) dupliziert —
-  zwei Quellen für "wo läuft das", eine über `host_id`, eine embedded im
-  JSON. → Verworfen zugunsten der bestehenden Registry; nur `flag_path`
-  bleibt runtime-spezifisch (der Host selbst ist längst modelliert).
-- **Periodisches Polling im Runtime Watcher** (analog Modell-Probing,
-  ADR-054): hätte SSH-Last auf jeden Tick draufgesetzt, auch wenn niemand
-  die Seite ansieht. → Verworfen (D-22-Präzedenzfall: periodisches Probing
-  bewusst vermieden wo On-Demand reicht).
-- **Eigene SSH-Bibliothek/-Verbindung für Engine-Control**: hätte die
-  Timeout-/Fehlerbehandlungs-Semantik von `_ssh_run` dupliziert. → Verworfen,
-  `_ssh_run` wiederverwendet.
+## Alternatives
 
-## Konsequenzen
+- **New `engine_control` JSON field with its own host/user/flag_path**
+  (original assignment): would have duplicated the host registry (ADR-048) —
+  two sources for "where does this run", one via `host_id`, one embedded in the
+  JSON. → Rejected in favor of the existing registry; only `flag_path`
+  stays runtime-specific (the host itself is long modeled).
+- **Periodic polling in the Runtime Watcher** (analogous to model probing,
+  ADR-054): would have put SSH load on every tick, even if nobody
+  is looking at the page. → Rejected (D-22 precedent: periodic probing
+  deliberately avoided where on-demand is enough).
+- **Own SSH library/connection for engine control**: would have duplicated the
+  timeout/error-handling semantics of `_ssh_run`. → Rejected,
+  `_ssh_run` reused.
 
-### Positiv
-- Erster konkreter Baustein von Cockpit v2 (Engine-Steuerung statt nur
-  Beobachtung) — reine Additive-Migration, kein bestehendes Verhalten
-  betroffen (`autostart_supported` default false).
-- Keine neue Zugangsdaten-Quelle: Host-Auflösung, SSH-Timeout- und
-  Fehlersemantik sind 1:1 die der bestehenden Lifecycle-Ops.
-- Ehrlicher UI-Zustand: "unbekannt" statt eines falschen "aus" bei totem
-  Host.
+## Consequences
 
-### Negativ
-- Der Live-Status ist ein separater On-Demand-Call (kein Redis-Cache wie der
-  90s-Watcher) — bei sehr vielen gleichzeitigen `/runtimes`-Betrachtern
-  entstehen mehrere parallele SSH-Verbindungen pro Karte. Aktuell kein
-  Problem (Single-Operator-Deployment), müsste bei Multi-User-Skalierung
-  gecacht werden.
-- `autostart_flag_path` ist auf Zeichensatz + absoluten Pfad beschränkt
-  (Regex) und wird zusätzlich `shlex.quote`-escaped — wer eine Datei mit
-  exotischeren Zeichen im Pfad autostart-steuern will, muss sie umbenennen.
-- Cockpit v2 (volle Engine-Steuerung: Start/Stop-Policies, Recipe-Presets)
-  bleibt bewusst geparkt — dieser ADR deckt nur den ersten, engen Fall.
+### Positive
+- First concrete building block of Cockpit v2 (engine control instead of mere
+  observation) — a purely additive migration, no existing behavior
+  affected (`autostart_supported` default false).
+- No new credentials source: host resolution, SSH timeout and
+  error semantics are 1:1 those of the existing lifecycle ops.
+- Honest UI state: "unknown" instead of a false "off" for a dead
+  host.
 
-## Referenzen
+### Negative
+- The live status is a separate on-demand call (no Redis cache like the
+  90s watcher) — with very many simultaneous `/runtimes` viewers,
+  several parallel SSH connections per card result. Currently not a
+  problem (single-operator deployment), would have to be cached with multi-user scaling.
+- `autostart_flag_path` is restricted to a character set + absolute path
+  (regex) and is additionally `shlex.quote`-escaped — anyone who wants to autostart-control a file
+  with more exotic characters in the path has to rename it.
+- Cockpit v2 (full engine control: start/stop policies, recipe presets)
+  deliberately stays parked — this ADR covers only the first, narrow case.
 
-- Betroffene Dateien: `backend/app/models/runtime.py`,
+## References
+
+- Affected files: `backend/app/models/runtime.py`,
   `backend/app/services/runtime_autostart.py`,
   `backend/app/routers/runtimes.py`,
   `backend/alembic/versions/0146_runtime_autostart.py`,
   `frontend-v2/src/app/runtimes/AutostartToggle.tsx`,
   `frontend-v2/src/lib/types.ts`, `frontend-v2/src/lib/api.ts`
-- Verwandte ADRs: ADR-048 (Host-Registry — Quelle der SSH-Zugangsdaten),
-  ADR-054 (Runtime Watcher — On-Demand-vs-Takt-Präzedenzfall),
-  ADR-042 (flask_wol/Wake-on-LAN — der bisher einzige Engine-Control-Fall)
+- Related ADRs: ADR-048 (host registry — source of the SSH credentials),
+  ADR-054 (Runtime Watcher — on-demand-vs-cycle precedent),
+  ADR-042 (flask_wol/Wake-on-LAN — the only engine-control case so far)

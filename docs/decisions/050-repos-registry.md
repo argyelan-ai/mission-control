@@ -1,79 +1,81 @@
-# ADR-050: Repos Registry — first-class Repo-Modell mit per-Repo-Arbeitsregeln
+# ADR-050: Repos Registry — first-class repo model with per-repo working rules
 
 **Status:** Accepted (2026-07-04)
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-GitHub-Repos waren bisher kein eigenes Konzept in MC, sondern zwei String-Felder
-auf `Project` (`github_repo_url`, `github_repo_name`, Migration 0019). Folgen:
+## Context
 
-- **Keine Verwaltungssicht.** Repos tauchten nur indirekt in der Task-Maske auf
-  (via Projekt-Auswahl). Kein Ort zum Anschauen, Importieren, Archivieren.
-- **Keine per-Repo-Arbeitsregeln.** Unterschiedliche Projekte/Codebases haben
-  unterschiedliche Konventionen (Test-Kommandos, Branch-Policy, Stil) — es gab
-  keinen Platz dafür; Regeln existierten nur pro Agent (`rules_md`) oder als
-  Board-Bools.
-- **Keine Wiederverwendung.** Zwei Projekte im selben Repo bedeuteten
-  duplizierte Strings ohne Konsistenzgarantie.
-- **Latenter Bug:** `init-repo` speicherte `github_repo_name = "mc-{slug}"`
-  OHNE Owner-Präfix — alle `gh --repo {name}`- und
-  `gh api repos/{name}/...`-Aufrufe (PR-Merge, Branch-Liste) brauchen aber
+GitHub repos were previously not a concept of their own in MC, just two string fields
+on `Project` (`github_repo_url`, `github_repo_name`, migration 0019). Consequences:
+
+- **No management view.** Repos appeared only indirectly in the task form
+  (via project selection). No place to view, import or archive them.
+- **No per-repo working rules.** Different projects/codebases have
+  different conventions (test commands, branch policy, style) — there was
+  no place for them; rules existed only per agent (`rules_md`) or as
+  board bools.
+- **No reuse.** Two projects in the same repo meant
+  duplicated strings without a consistency guarantee.
+- **Latent bug:** `init-repo` stored `github_repo_name = "mc-{slug}"`
+  WITHOUT the owner prefix — but all `gh --repo {name}` and
+  `gh api repos/{name}/...` calls (PR merge, branch list) need
   `owner/name`.
 
-## Entscheidung
+## Decision
 
-Neues Modell **`Repo`** (`repos`-Tabelle, `models/repo.py`, Migration 0137):
-`full_name` (unique, kanonisch `owner/name`), `url`, `default_branch`,
+New model **`Repo`** (`repos` table, `models/repo.py`, migration 0137):
+`full_name` (unique, canonical `owner/name`), `url`, `default_branch`,
 `description`, **`rules_md`**, `visibility`, `is_active`, `source`
-(`mc`|`imported`), `last_synced_at`. `Project` erhält `repo_id` FK.
+(`mc`|`imported`), `last_synced_at`. `Project` gets a `repo_id` FK.
 
-**Kompatibilitäts-Kontrakt:** Die Legacy-Felder `github_repo_url`/`_name`
-bleiben der Read-Pfad aller Clone-/PR-/Merge-Flows und werden beim
-(Ent-)Verknüpfen aus der Repo-Row gesynct
-(`services/repo_registry.apply_repo_link`/`clear_repo_link`). Dadurch bleiben
+**Compatibility contract:** The legacy fields `github_repo_url`/`_name`
+remain the read path of all clone/PR/merge flows and are synced from the repo row on
+linking/unlinking
+(`services/repo_registry.apply_repo_link`/`clear_repo_link`). As a result,
 `task_context_builder`, `cli_bridge_runner`, `agent_git`, `task_lifecycle`
-unverändert.
+stay unchanged.
 
-**Regeln-Injektion:** `task_context_builder._load_dispatch_context` löst das
-Repo des Projekts auf (`repo_id`, Fallback Legacy-`full_name`-Match) und
-stasht `rules_md` auf dem `DispatchContext`; `dispatch_message_builder` hängt
-sie als Abschnitt „Repository-Arbeitsregeln (owner/name) — BINDEND" an die
-Git-Sektion der Worker-Directive. Best-effort — kein Regel-Lookup-Fehler
-bricht je einen Dispatch.
+**Rules injection:** `task_context_builder._load_dispatch_context` resolves the
+project's repo (`repo_id`, fallback legacy `full_name` match) and
+stashes `rules_md` on the `DispatchContext`; `dispatch_message_builder` appends
+it as a section `"Repository-Arbeitsregeln (owner/name) — BINDEND"` (German runtime string; "Repository working rules (owner/name) — BINDING") to the
+git section of the worker directive. Best-effort — no rules lookup failure
+ever breaks a dispatch.
 
-**API** (`routers/repos.py`, `/api/v1/repos`, User-Auth): list/get/patch,
-`POST /repos` (Import eines bestehenden GitHub-Repos via `gh repo view`),
-`GET /repos/import-candidates` (`gh repo list` minus bereits registrierte,
-minus archivierte), `POST /{id}/sync`, `POST /{id}/link-project` +
-`DELETE /{id}/link-project/{pid}`, `DELETE /{id}` (409 solange Projekte
-verknüpft; **löscht NIE auf GitHub**).
+**API** (`routers/repos.py`, `/api/v1/repos`, user auth): list/get/patch,
+`POST /repos` (import of an existing GitHub repo via `gh repo view`),
+`GET /repos/import-candidates` (`gh repo list` minus already registered,
+minus archived), `POST /{id}/sync`, `POST /{id}/link-project` +
+`DELETE /{id}/link-project/{pid}`, `DELETE /{id}` (409 while projects are
+linked; **NEVER deletes on GitHub**).
 
-**Backfill (0137):** bestehende `projects.github_repo_name`-Werte werden
-distinct zu Repo-Rows; Namen ohne `/` werden mit `GITHUB_OWNER` normalisiert.
-`init-repo` legt seither Repo-Row + Link an und schreibt kanonisches
-`owner/name` (Bugfix).
+**Backfill (0137):** existing `projects.github_repo_name` values are turned
+distinct into repo rows; names without `/` are normalized with `GITHUB_OWNER`.
+Since then, `init-repo` creates the repo row + link and writes the canonical
+`owner/name` (bugfix).
 
-**Frontend:** neue Seite `/repos` (Liste, Detail mit Regeln-Editor,
-Import-Dialog, Link/Unlink, Sync, Archivieren) + Sidebar-Eintrag.
+**Frontend:** new page `/repos` (list, detail with rules editor,
+import dialog, link/unlink, sync, archive) + sidebar entry.
 
-## Alternativen
+## Alternatives
 
-1. **`project_config`-JSON für Regeln** (kein neues Modell): minimal-invasiv,
-   aber Regeln blieben pro Projekt dupliziert, keine Verwaltungssicht, keine
-   Wiederverwendung — löst Marks Kernanliegen nicht. Verworfen.
-2. **Repo-Regeln in `agent.rules_md`**: falsche Achse — Regeln gehören zur
-   Codebase, nicht zum Agenten. Verworfen.
-3. **Harte Migration auf `repo_id` (Legacy-Felder droppen):** sauberer
-   Endzustand, aber grosser Blast-Radius (8+ Konsumenten) für null
-   Nutzer-Mehrwert jetzt. Verschoben; Legacy-Felder können in einer späteren
-   Phase fallen, wenn alle Read-Pfade auf `repo_id` umgestellt sind.
+1. **`project_config` JSON for rules** (no new model): minimally invasive,
+   but rules would stay duplicated per project, no management view, no
+   reuse — does not solve Mark's core concern. Rejected.
+2. **Repo rules in `agent.rules_md`**: wrong axis — rules belong to the
+   codebase, not to the agent. Rejected.
+3. **Hard migration to `repo_id` (drop legacy fields):** cleaner
+   end state, but large blast radius (8+ consumers) for zero
+   user benefit right now. Postponed; legacy fields can be dropped in a later
+   phase once all read paths have been switched to `repo_id`.
 
-## Konsequenzen
+## Consequences
 
-- Repos sind verwalt- und teilbar; Regeln fliessen automatisch in jeden
-  Dispatch im betreffenden Repo.
-- Zwei Wahrheiten (Repo-Row + Legacy-Strings) — bewusst, mit Sync-Kontrakt an
-  genau einer Stelle (`repo_registry`). Drift ist möglich, wenn jemand die
-  Legacy-Felder direkt schreibt; neue Codepfade MÜSSEN über
-  `apply_repo_link` gehen.
-- `gh` CLI bleibt die einzige GitHub-Anbindung (kein neuer HTTP-Client).
+- Repos are manageable and shareable; rules flow automatically into every
+  dispatch in the repo concerned.
+- Two truths (repo row + legacy strings) — deliberate, with the sync contract in
+  exactly one place (`repo_registry`). Drift is possible if someone writes the
+  legacy fields directly; new code paths MUST go through
+  `apply_repo_link`.
+- The `gh` CLI remains the only GitHub integration (no new HTTP client).

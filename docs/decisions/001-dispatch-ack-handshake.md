@@ -1,57 +1,59 @@
 # ADR-001 — Dispatch ACK Handshake
 
 **Status:** Accepted
-**Datum:** 2026-02
+**Date:** 2026-02
 **Scope:** Backend/Dispatch
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Ursprünglich hat MC beim Dispatch sofort den Task-Status auf `in_progress` gesetzt, nachdem `chat_send()` die RPC-Message erfolgreich an das Gateway geschickt hatte. Das führte zu mehreren Problemen:
+## Context
 
-1. **Task-Verlust nach Agent-Restart**: Agent crashte nach Dispatch → Task stand auf `in_progress`, aber niemand arbeitete daran
-2. **Gateway-Lags unsichtbar**: RPC-Message kam nicht an oder verzögerte sich → keine Möglichkeit das zu erkennen
-3. **Halluzinierte Arbeit**: Agent konnte antworten "arbeite daran" ohne tatsächlich den Kontext gelesen zu haben
-4. **Auto-Reassign gefährlich**: Wenn man bei Stale Progress automatisch reassigned, verliert man den Kontext des ersten Versuchs
+Originally, MC set the task status to `in_progress` immediately at dispatch, right after `chat_send()` had successfully sent the RPC message to the gateway. This led to several problems:
 
-## Entscheidung
+1. **Task loss after agent restart**: The agent crashed after dispatch → the task stayed at `in_progress`, but nobody was working on it
+2. **Gateway lags invisible**: The RPC message did not arrive or was delayed → no way to detect that
+3. **Hallucinated work**: The agent could answer "working on it" without having actually read the context
+4. **Auto-reassign dangerous**: If you automatically reassign on stale progress, you lose the context of the first attempt
 
-Task bleibt nach Dispatch im Status **`inbox`** (nicht `in_progress`). Zwei neue Timestamps werden eingeführt:
-- `dispatched_at` — Zeitpunkt als `chat_send()` erfolgreich war
-- `ack_at` — Zeitpunkt als Agent explizit per PATCH `status: in_progress` bestätigt (= ACK)
+## Decision
 
-Task-Runner (60s Loop) prüft: kein ACK nach 10min → erzeugt **Approval** für den Operator (nicht Auto-Reassign). Nach 3 fehlgeschlagenen ACK-Versuchen → Circuit Breaker, Discord-Notification an den Operator.
+After dispatch, the task stays in status **`inbox`** (not `in_progress`). Two new timestamps are introduced:
+- `dispatched_at` — time when `chat_send()` succeeded
+- `ack_at` — time when the agent explicitly confirmed via PATCH `status: in_progress` (= ACK)
 
-Jede Dispatch-Message enthält ACK-Instruktion explizit:
-> "Bestätige SOFORT mit PATCH status: in_progress"
+The task runner (60s loop) checks: no ACK after 10 min → creates an **approval** for the operator (not auto-reassign). After 3 failed ACK attempts → circuit breaker, Discord notification to the operator.
 
-Zusätzlich wird ein `dispatch_attempt_id` (UUID) pro Dispatch-Versuch generiert, den der Agent als Header bei Status-Updates mitsenden muss. Verhindert stale Updates von einem vorherigen Dispatch-Versuch.
+Every dispatch message contains the ACK instruction explicitly:
+> "Confirm IMMEDIATELY with PATCH status: in_progress"
 
-## Alternativen
+In addition, a `dispatch_attempt_id` (UUID) is generated per dispatch attempt, which the agent must send along as a header on status updates. This prevents stale updates from a previous dispatch attempt.
 
-- **A: Sofort auf in_progress setzen** (altes Verhalten) → verworfen weil Task-Verlust bei Agent-Crash
-- **B: Auto-Reassign bei Timeout** → verworfen weil riskant (Kontext weg, doppelte Arbeit möglich)
-- **C: Nur Notification, keine State-Änderung** → verworfen weil Task dann unentdeckt im inbox bleibt
+## Alternatives
 
-## Konsequenzen
+- **A: Set to in_progress immediately** (old behavior) → rejected because of task loss on agent crash
+- **B: Auto-reassign on timeout** → rejected because it is risky (context gone, duplicate work possible)
+- **C: Notification only, no state change** → rejected because the task would then stay undiscovered in the inbox
 
-### Positiv
-- **Garantierte Delivery-Confirmation**: Task wird nur als "in Arbeit" markiert wenn Agent tatsächlich geantwortet hat
-- **Idempotenz**: Agent kann `next-task` mehrmals aufrufen — solange kein ACK, bekommt er denselben Task
-- **10min Debugging-Fenster**: Ausfälle werden sichtbar bevor sie stumm verloren gehen
-- **Operator-gated Recovery**: Eskalation an Mensch statt Auto-Magic, transparent
-- **Audit Trail**: `dispatched_at` vs `ack_at` Lücke ist messbar (Intelligence kann Pattern erkennen)
+## Consequences
 
-### Negativ
-- **Komplexerer Dispatch-Code**: Task-Runner + Watchdog müssen Timeouts tracken
-- **Latency**: Bei langsamen Agents können ACK-Approvals unnötigerweise entstehen (der Operator muss abwinken)
-- **Two-Phase**: Frontend muss `inbox + dispatched_at != null` vs `pure inbox` unterscheiden
-- **`dispatch_attempt_id` Overhead**: Agent muss Header mitsenden, ansonsten 409 Conflict
+### Positive
+- **Guaranteed delivery confirmation**: A task is only marked "in progress" when the agent has actually answered
+- **Idempotency**: The agent can call `next-task` several times — as long as there is no ACK, it gets the same task
+- **10 min debugging window**: Failures become visible before they are silently lost
+- **Operator-gated recovery**: Escalation to a human instead of auto-magic, transparent
+- **Audit trail**: The gap between `dispatched_at` and `ack_at` is measurable (Intelligence can detect patterns)
 
-## Referenzen
+### Negative
+- **More complex dispatch code**: Task runner + watchdog must track timeouts
+- **Latency**: With slow agents, ACK approvals can arise unnecessarily (the operator has to wave them off)
+- **Two-phase**: The frontend must distinguish `inbox + dispatched_at != null` from `pure inbox`
+- **`dispatch_attempt_id` overhead**: The agent must send the header along, otherwise 409 Conflict
+
+## References
 
 - Migration: `backend/alembic/versions/0018_dispatch_ack.py`
 - Services: `backend/app/services/task_runner.py` (`_check_dispatch_ack()`)
 - Dispatch: `backend/app/services/dispatch.py` (`_build_dispatch_message()`)
-- Agent-seitig: `backend/app/routers/agent_scoped.py` (enforcement `dispatch_attempt_id`)
-- Design-Doc: `docs/plans/2026-02-28-dispatch-ack-handshake-design.md`
-- Verwandt: ADR-002 (Subagent Dispatch), ADR-007 (Structured Messages)
+- Agent side: `backend/app/routers/agent_scoped.py` (enforcement `dispatch_attempt_id`)
+- Design doc: `docs/plans/2026-02-28-dispatch-ack-handshake-design.md`
+- Related: ADR-002 (Subagent Dispatch), ADR-007 (Structured Messages)

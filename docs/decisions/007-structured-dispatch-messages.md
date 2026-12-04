@@ -1,70 +1,72 @@
-# ADR-007 — Structured Dispatch Messages mit Curl-Callbacks
+# ADR-007 — Structured Dispatch Messages with Curl Callbacks
 
 **Status:** Accepted
-**Datum:** 2026-02
+**Date:** 2026-02
 **Scope:** Backend/Dispatch
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Ursprüngliche Dispatch-Messages waren kurze, unstrukturierte Prompts:
-> "Neue Task: Fixe Bug XYZ. Task-ID abc-123."
+## Context
 
-Probleme:
-1. **Agent halluzinierte API-Calls**: Ohne konkrete Curl-Beispiele erfand der Agent URLs, die gar nicht existierten
-2. **Kontext fehlte**: Agent wusste nicht was das Board tut, welche Konventionen gelten, welche Memories relevant sind
-3. **Kein Audit Trail**: Prompts zu kurz um nachzuvollziehen was der Agent wissen sollte
-4. **Agent brauchte Rückfragen**: "Wie poste ich einen Kommentar?" → zusätzliche RPC-Roundtrips
-5. **Review-Kontext weg**: Bei Review-Rejection musste alles nochmal gesendet werden
+The original dispatch messages were short, unstructured prompts:
+> "New task: Fix bug XYZ. Task ID abc-123."
 
-## Entscheidung
+Problems:
+1. **The agent hallucinated API calls**: Without concrete curl examples, the agent invented URLs that did not exist at all
+2. **Context was missing**: The agent did not know what the board does, which conventions apply, which memories are relevant
+3. **No audit trail**: Prompts too short to trace what the agent was supposed to know
+4. **The agent needed follow-up questions**: "How do I post a comment?" → additional RPC round trips
+5. **Review context gone**: On review rejection, everything had to be sent again
 
-**Strukturierte Dispatch-Messages** (~8000 Zeichen, erzeugt in `_build_dispatch_message()`) enthalten:
+## Decision
 
-1. **Identity-Reminder**: "Du bist {agent_name}, {role}. Board: {board_name}."
-2. **Task-Details**: Titel, Beschreibung, Priority, Tags, Fristen
-3. **Projekt-Kontext**: Falls Task zu einem Projekt gehört → Project-Beschreibung, GitHub-URL, aktuelle Phase
-4. **Board Memory**: Top 3-5 relevante Einträge (knowledge, decision, lesson) aus `board_memory`
-5. **Agent Lessons**: Private Learnings des Agents die zu Task-Tags passen
-6. **Intelligence**: Relevante Failure-Patterns, Agent-Performance-Warnungen
-7. **Git-Sektion**: Falls Git-Workflow aktiv → Branch-Name, Workspace-Pfad, Push-Anweisung
-8. **Curl-Callbacks self-contained**: Konkrete 1:1 kopierbare Befehle für ACK, Progress, Checkpoint, Completion, Blocker. Mit `$MC_API_URL` + `$MC_TOKEN` als Env-Vars (Agent hat die bereits)
-9. **Comment-Protokoll**: Update/Evidence/Next Format erklärt
-10. **ACK-Instruktion**: "Bestätige SOFORT mit PATCH status: in_progress — bevor du irgendwas anderes machst"
-11. **Callback-Expectations**: "Bei Blockade nach 5min → status: blocked mit Begründung"
+**Structured dispatch messages** (~8000 characters, produced in `_build_dispatch_message()`) contain:
 
-Jeder Curl-Befehl nutzt **Python-Heredoc-Pattern** statt Inline-JSON (siehe feedback_soul_md_api_calls.md):
+1. **Identity reminder**: "You are {agent_name}, {role}. Board: {board_name}."
+2. **Task details**: Title, description, priority, tags, deadlines
+3. **Project context**: If the task belongs to a project → project description, GitHub URL, current phase
+4. **Board memory**: Top 3-5 relevant entries (knowledge, decision, lesson) from `board_memory`
+5. **Agent lessons**: The agent's private learnings that match the task tags
+6. **Intelligence**: Relevant failure patterns, agent performance warnings
+7. **Git section**: If the git workflow is active → branch name, workspace path, push instruction
+8. **Self-contained curl callbacks**: Concrete, 1:1 copyable commands for ACK, progress, checkpoint, completion, blocker. With `$MC_API_URL` + `$MC_TOKEN` as env vars (the agent already has them)
+9. **Comment protocol**: Update/Evidence/Next format explained
+10. **ACK instruction**: "Confirm IMMEDIATELY with PATCH status: in_progress — before you do anything else"
+11. **Callback expectations**: "If blocked for 5 min → status: blocked with a reason"
+
+Every curl command uses the **Python heredoc pattern** instead of inline JSON (see feedback_soul_md_api_calls.md):
 ```bash
 python3 -c "import json; print(json.dumps({'content': '...', 'comment_type': 'progress'}))" > /tmp/mc_payload.json
 curl -s -X POST "$MC_API_URL/..." -H "Authorization: Bearer $MC_TOKEN" --data @/tmp/mc_payload.json
 ```
 
-## Alternativen
+## Alternatives
 
-- **A: Kurze Prompts, Agent zieht Context selbst nach** → verworfen weil zusätzliche RPC-Roundtrips + Halluzinationen
-- **B: Komplette TOOLS.md + SOUL.md in jeder Message** → verworfen weil zu lang (20k+ Token) + Redundanz
-- **C: JSON-strukturierte Messages** → verworfen weil schwer für Agent zu lesen, verliert Natural-Language-Vorteile
-- **D: Vorlage + Placeholder** → zu starr, kann nicht auf Task-spezifischen Kontext reagieren
+- **A: Short prompts, the agent fetches context itself** → rejected because of additional RPC round trips + hallucinations
+- **B: Complete TOOLS.md + SOUL.md in every message** → rejected because too long (20k+ tokens) + redundancy
+- **C: JSON-structured messages** → rejected because hard for the agent to read, loses the natural-language advantages
+- **D: Template + placeholders** → too rigid, cannot react to task-specific context
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **Halluzinations-Prevention**: Curl-Befehle sind 1:1 kopierbar, Agent rät keine URLs
-- **Self-contained**: Agent braucht keine zusätzlichen Infos, kann sofort loslegen
-- **Kontext-Aware**: Board Memory + Lessons + Intelligence fliessen ein
-- **Audit Trail**: Dispatch-Message ist ein Artefakt (testwürdig, debuggt)
-- **Template-getrieben**: `_build_dispatch_message()` ist pure function, testbar
-- **Parallel-fetchbar**: Kontext wird via `asyncio.gather()` gleichzeitig geladen (Board Memory + Lessons + Intelligence), schnell
+### Positive
+- **Hallucination prevention**: Curl commands are 1:1 copyable, the agent does not guess URLs
+- **Self-contained**: The agent needs no additional info and can start right away
+- **Context-aware**: Board memory + lessons + intelligence flow in
+- **Audit trail**: The dispatch message is an artifact (worth testing, debugged)
+- **Template-driven**: `_build_dispatch_message()` is a pure function, testable
+- **Fetchable in parallel**: Context is loaded at the same time via `asyncio.gather()` (board memory + lessons + intelligence), fast
 
-### Negativ
-- **Message-Grösse**: 8000+ Zeichen pro Dispatch → "Lost in the Middle" Risiko
-- **Token-Kosten**: Jeder Task verursacht 2-3k Tokens nur für den Kontext
-- **Wartungsaufwand**: `_build_dispatch_message()` muss bei Template-Änderungen mit-aktualisiert werden
-- **Curl-Drift**: Wenn API-Endpoints sich ändern, Messages in alten Tasks sind stale (aber nicht kritisch, Agent arbeitet neuen Task, nicht alten)
-- **Inline-JSON-Gefahr**: Ursprünglich curl mit Inline `-d '...'` → brach bei Markdown-Zeichen im Prompt. Heute python3-Heredoc. Regression-Risiko bei unbedachten Änderungen.
+### Negative
+- **Message size**: 8000+ characters per dispatch → "Lost in the Middle" risk
+- **Token cost**: Every task causes 2-3k tokens just for the context
+- **Maintenance effort**: `_build_dispatch_message()` must be updated along with template changes
+- **Curl drift**: When API endpoints change, messages in old tasks are stale (but not critical, the agent works on the new task, not the old one)
+- **Inline JSON danger**: Originally curl with inline `-d '...'` → broke on Markdown characters in the prompt. Today python3 heredoc. Regression risk with careless changes.
 
-## Referenzen
+## References
 
 - Code: `backend/app/services/dispatch.py:_build_dispatch_message()` + `_load_dispatch_context()`
-- Regression-Fix: feedback_soul_md_api_calls.md — "python3+json.dumps für POST, nie curl Inline-JSON"
-- Comment-Protokoll: CLAUDE.md "Progress-Kommentar Format" + Agent Soul-Templates
-- Verwandt: ADR-001 (Dispatch ACK — ist Teil der Message), ADR-004 (Board Memory Loading), ADR-002 (Subagent Dispatch — Review-Rejection reused Message)
+- Regression fix: feedback_soul_md_api_calls.md — "python3+json.dumps for POST, never curl inline JSON"
+- Comment protocol: CLAUDE.md "Progress-Kommentar Format" + agent soul templates
+- Related: ADR-001 (Dispatch ACK — is part of the message), ADR-004 (Board Memory Loading), ADR-002 (Subagent Dispatch — review rejection reuses the message)
