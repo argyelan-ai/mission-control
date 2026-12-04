@@ -598,10 +598,10 @@ export function NoteSidePanel({
               </div>
             )}
 
-            {/* Phase E "Verwandt"-Sektion — wenn die Note ein `task`-Field
-                hat, zeigen wir alle anderen Notes desselben Tasks. Click
-                routet via dem bestehenden onWikilinkClick (das in dieser
-                Page-Variante schon Path-basiert ist). */}
+            {/* Phase E "Related" section — if the note has a `task` field,
+                we show all other notes of the same task. Click
+                routes via the existing onWikilinkClick (which in this
+                page variant is already path-based). */}
             {!isEditing && typeof fm.task === "string" && path && (
               <RelatedNotesMini
                 taskId={String(fm.task)}

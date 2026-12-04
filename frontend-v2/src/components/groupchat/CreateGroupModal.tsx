@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * CreateGroupModal — Anlage-Dialog für eine Gruppe (ADR-075).
+ * CreateGroupModal — creation dialog for a group (ADR-075).
  *
- * Zweck: aus zwei Angaben — Ziel und Mitglieder — eine arbeitsfähige Gruppe
- * machen. Alles andere (Name, Lebensdauer, Lead, Runden, Budget) hat eine
- * tragfähige Vorgabe und darf leer bleiben.
+ * Purpose: turn two inputs — goal and members — into a workable group.
+ * Everything else (name, lifetime, lead, rounds, budget) has a
+ * sound default and may stay empty.
  *
- * Nicht offensichtliche Entscheidung: Der Mitglieder-Deckel (6) sperrt die
- * Chips NICHT über `disabled`. Ein gesperrter Knopf verschluckt den Klick
- * stumm; hier bleibt jeder Chip anklickbar, die Auswahl wird nur nicht
- * angenommen — der Zähler „Members (6/6)" daneben bleibt stehen und erklärt
- * die Ablehnung selbst. `aria-disabled` sagt Screenreadern dasselbe.
+ * Non-obvious decision: the member cap (6) does NOT lock the
+ * chips via `disabled`. A locked button swallows the click
+ * silently; here every chip stays clickable, the selection is merely not
+ * accepted — the counter "Members (6/6)" next to it stays and explains
+ * the rejection itself. `aria-disabled` tells screen readers the same.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,7 +28,7 @@ import type {
   GroupLifecycle,
 } from "@/lib/groupTypes";
 
-/** Harte Obergrenze: mehr Sprecher pro Runde wird teuer und unlesbar. */
+/** Hard upper limit: more speakers per round becomes expensive and unreadable. */
 const MAX_MEMBERS = 6;
 const DEFAULT_MAX_ROUNDS = "3";
 
@@ -55,8 +55,8 @@ export function CreateGroupModal({ open, onClose, onCreated }: CreateGroupModalP
 
   const goalRef = useRef<HTMLTextAreaElement>(null);
 
-  // Beim Öffnen: leeres Formular UND frische Kandidatenliste. Wer wählbar ist,
-  // entscheidet das Backend (comm_v2-Fähigkeit) — die UI rät hier nicht mit.
+  // On open: empty form AND fresh candidate list. Who is selectable is
+  // decided by the backend (comm_v2 capability) — the UI does not guess here.
   useEffect(() => {
     if (!open) return;
     setGoal("");
@@ -91,7 +91,7 @@ export function CreateGroupModal({ open, onClose, onCreated }: CreateGroupModalP
       if (prev.length >= MAX_MEMBERS) return prev; // Deckel: Klick wird ignoriert
       return [...prev, id];
     });
-    // Ein abgewähltes Mitglied darf nicht als Lead zurückbleiben.
+    // A deselected member must not stay behind as lead.
     setLeadId((lead) => (lead === id ? "" : lead));
   }, []);
 
@@ -118,8 +118,8 @@ export function CreateGroupModal({ open, onClose, onCreated }: CreateGroupModalP
       onCreated(group);
       onClose();
     } catch {
-      // Absichtlich offen lassen: die Eingaben sind Marks Arbeit, ein
-      // geschlossenes Modal würde sie wegwerfen.
+      // Deliberately leave open: the inputs are the operator's work, a
+      // closed modal would throw them away.
       setFailed(true);
     } finally {
       setSubmitting(false);
@@ -402,9 +402,9 @@ export function CreateGroupModal({ open, onClose, onCreated }: CreateGroupModalP
 
 // ── Feld-Optik — ausschliesslich Tokens, wie in CreateLoopDialog ────────────
 
-/** Label und Hinweis sind bewusst Geschwister statt in ein umschliessendes
- *  <label> gepackt: sonst würde der Hinweistext Teil des zugänglichen Namens
- *  („Goal Required. The group works towards it…") statt eine Beschreibung. */
+/** Label and hint are deliberately siblings instead of being wrapped in an enclosing
+ *  <label>: otherwise the hint text would become part of the accessible name
+ *  ("Goal Required. The group works towards it…") instead of a description. */
 function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
   return (
     <label htmlFor={htmlFor} className="text-[11px] font-medium" style={{ color: C.textSecondary }}>

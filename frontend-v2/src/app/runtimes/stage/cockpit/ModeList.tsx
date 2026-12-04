@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * ModeList — Cockpit-Gruppe „Mode" (Spec §4.2). Radio-Liste, 4 Zeilen à 48px,
- * Kopfzeile Mode · Power · Fan, aktive Zeile accent-subtle, KEINE
- * Speed-Spalte und KEIN „Auto" (bewusst gestrichen — Spec §4: "Keine
- * Speed-Spalte, kein Auto"). Fusszeile "this box · now {temp}".
+ * ModeList — cockpit group "Mode" (spec §4.2). Radio list, 4 rows of 48px,
+ * header row Mode · Power · Fan, active row accent-subtle, NO
+ * speed column and NO "Auto" (deliberately dropped — spec §4: "No
+ * speed column, no auto"). Footer "this box · now {temp}".
  *
- * Teilt Klick-/Sperr-/Nachzieh-Logik mit dem Vierer auf der Karte über
- * `useDeviceModeControl` (Spec §4: "Karte (Vierer) und Cockpit zeigen
- * denselben Zustand") — kein zweiter Mutations-Pfad.
+ * Shares click/lock/catch-up logic with the four-up on the card via
+ * `useDeviceModeControl` (spec §4: "card (four-up) and cockpit show
+ * the same state") — no second mutation path.
  *
- * Fan-Spalte: ein qualitatives Wort je Stufe (silent/quiet/audible/loud), aus
- * derselben Referenzmessung wie die Watt-Spalte (MODE_FACTS) — KEINE
- * Live-Fan-Prozentzahl in der Fusszeile, weil `DeviceState` keine trägt
- * (HONESTY RULE, wie Stage.tsx's fehlende Laufzeit).
+ * Fan column: one qualitative word per level (silent/quiet/audible/loud), from
+ * the same reference measurement as the watt column (MODE_FACTS) — NO
+ * live fan percentage in the footer, because `DeviceState` carries none
+ * (HONESTY RULE, like Stage.tsx's missing uptime).
  */
 
 import { useTranslations } from "next-intl";

@@ -99,8 +99,8 @@ function langForExt(ext: string): string {
 }
 
 // ── Authenticated Fetch Hooks ──────────────────────────────────────────────
-// (useAuthBlob lebt jetzt in hooks/useAuthBlob.ts — auch die Chat-Anhaenge
-//  brauchen ihn.)
+// (useAuthBlob now lives in hooks/useAuthBlob.ts — the chat attachments
+//  need it too.)
 
 /** Reads at most `maxBytes` of a response as UTF-8 text, then stops the
  *  download. A cut inside a multi-byte character drops that character
@@ -362,10 +362,10 @@ function PreviewError() {
 interface FilePreviewProps {
   /** URL zum Backend-Content-Endpoint (Deliverable-File ODER /api/v1/files/content). */
   fileUrl: string;
-  /** Originalpfad der Datei (für Extension-Erkennung und Code-Sprache). */
+  /** Original path of the file (for extension detection and code language). */
   path: string;
-  /** Download-Anker immer anzeigen (Default true). Mobile-tauglicher Fallback
-   *  für jeden Dateityp — funktioniert ohne native Abhängigkeit. */
+  /** Always show the download anchor (default true). Mobile-friendly fallback
+   *  for every file type — works without a native dependency. */
   showDownload?: boolean;
   /** Deliverables only: mints the signed folder URL an HTML page needs when
    *  it links its own CSS/images/scripts (HtmlPreview). Other callers leave it

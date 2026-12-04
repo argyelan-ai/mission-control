@@ -8,8 +8,8 @@ import { Archive, Eraser, Pencil, Pin, PinOff, Trash2, type LucideIcon } from "l
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 
 /**
- * The row actions of the chat list (operator 28.11.2026: "ich kann Chats
- * nicht löschen, das sollte in der Liste links möglich sein").
+ * The row actions of the chat list (operator 28.11.2026: "I can't delete
+ * chats, that should be possible in the list on the left").
  *
  * Desktop: a "…" button on hover / focus of a row opens a small menu next to
  * it. Phone: a long press on a row (or the "…" the open row always shows)

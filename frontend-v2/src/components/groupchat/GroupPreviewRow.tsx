@@ -6,14 +6,14 @@ import { C } from "@/lib/colors";
 import { EntityIcon } from "@/components/shared/EntityIcon";
 
 /**
- * GroupPreviewRow — was ein Mitglied gerade im Terminal tippt, bevor sein
- * Beitrag im Raum steht (Live-Schicht A, Gruppen-Ausgabe; Quelle ist derselbe
- * Vorschau-Strom wie im Sessions-Chat, siehe `group.preview`).
+ * GroupPreviewRow — what a member is currently typing in the terminal before its
+ * post appears in the room (live layer A, group output; the source is the same
+ * preview stream as in the sessions chat, see `group.preview`).
  *
- * Sitzt in der Sprecher-Rinne wie ein echter Beitrag (Avatar links, Name
- * oben), damit klar ist, WER schreibt — ist aber unverwechselbar als Vorschau
- * gekennzeichnet: pulsierender Punkt, „tippt …", Monospace und gedämpfte
- * Farbe. Roher Bildschirmtext, kein Markdown (halbe Sätze, Tool-Zeilen).
+ * Sits in the speaker gutter like a real post (avatar on the left, name
+ * above) so it is clear WHO is writing — but is unmistakably marked as a
+ * preview: pulsing dot, "typing …", monospace and muted
+ * color. Raw screen text, no markdown (half sentences, tool lines).
  */
 export function GroupPreviewRow({
   name,

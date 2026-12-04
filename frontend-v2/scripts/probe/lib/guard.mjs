@@ -55,7 +55,7 @@ export const DANGER_STEMS = [
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Word boundaries are spelled out because \b is ASCII-only and would
-// mis-handle "ö", "ü" etc. Longest stems first so "log out" wins over "log".
+// mis-handle "ö", "ü" etc. Longest stems first so "log out" wins over "log". lang-de-ok
 const STEMS_SORTED = [...DANGER_STEMS].sort((a, b) => b.length - a.length);
 const DANGER_RE = new RegExp(
   "(^|[^\\p{L}\\p{N}])(" +

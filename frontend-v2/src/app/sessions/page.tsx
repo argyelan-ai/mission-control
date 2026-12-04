@@ -69,7 +69,7 @@ function saveLastAgentId(id: string) {
 const PANEL_STORAGE_KEY = "mc.chat.panel";
 const DETAIL_STORAGE_KEY = "mc.chat.detail";
 const VIEW_STORAGE_KEY = "mc.chat.view";
-// Gruppen merken sich wie Agenten, was zuletzt offen war (ADR-075).
+// Groups remember what was last open, like agents (ADR-075).
 const LAST_GROUP_STORAGE_KEY = "mc-sessions-last-group";
 
 function loadLastGroupId(): string | null {
@@ -157,9 +157,9 @@ const BOSS_SLUGS = new Set(["boss", "boss-host"]);
 
 function agentHasTranscript(agent: AgentWithState | null | undefined): boolean {
   if (!agent) return false;
-  // ACP-Agenten (`headless_chat`) schreiben in dieselbe omp-Ablage, auch auf
-  // dem Host — der Chat ist dort die einzige Oberflaeche. Das Merkmal kommt
-  // vom Backend, das denselben Pfad aufloest; hier nichts nachrechnen.
+  // ACP agents (`headless_chat`) write to the same omp store, also on
+  // the host — chat is the only surface there. The attribute comes
+  // from the backend, which resolves the same path; do not recompute it here.
   if (agent.headless_chat) return true;
   if (agent.agent_runtime === "cli-bridge") return true;
   return agent.agent_runtime === "host" && !!agent.slug && BOSS_SLUGS.has(agent.slug);
@@ -225,9 +225,9 @@ function SessionsPageContent() {
   const allChats = searchParams.get("all") === "1" && !drafting;
   const isAdmin = useIsAdmin();
   const [selected, setSelected] = useState<AgentWithState | null>(null);
-  // Gruppen-Auswahl liegt bewusst NEBEN der Agenten-Auswahl statt in einer
-  // Union: wer aus einer Gruppe zurück zu seinem Agenten springt, landet
-  // wieder in derselben Session statt in einer leeren Seite.
+  // The group selection deliberately sits NEXT TO the agent selection instead of in a
+  // union: whoever jumps from a group back to their agent lands
+  // in the same session again instead of an empty page.
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   // Heads in Chats (heads-sichtbar PR 2) — a third, mutually-exclusive
   // selection NEXT TO `selected`/`selectedGroupId`, same pattern groups
@@ -293,15 +293,15 @@ function SessionsPageContent() {
     setPanelWidthChoice(loadPanelWidth());
   }, []);
 
-  // Nie drei Inhaltsspalten gleichzeitig (Operator-Befund 22.08.2026).
-  // Gemessen bei 1440px mit offenem Panel: Liste 258 · Chat 265 · Panel 497.
-  // 265px sind rund 30 Zeichen je Zeile — angenehm liest man ab 45. Eine
-  // einzelne URL brach dort über vier Zeilen. Kein Feintuning rettet das, die
-  // Spalte ist zu schmal; also weicht die Liste, sobald ein Panel aufgeht.
+  // Never three content columns at the same time (operator finding 22.08.2026).
+  // Measured at 1440px with the panel open: list 258 · chat 265 · panel 497.
+  // 265px is about 30 characters per line — reading is comfortable from 45. A
+  // single URL broke across four lines there. No fine-tuning saves that, the
+  // column is too narrow; so the list yields as soon as a panel opens.
   //
-  // Der vorherige Zustand wird gemerkt und beim Schliessen zurückgegeben: wer
-  // die Liste bewusst offen hatte, bekommt sie wieder — die Regel greift ein,
-  // sie übernimmt nicht.
+  // The previous state is remembered and handed back on closing: whoever
+  // deliberately had the list open gets it back — the rule steps in,
+  // it does not take over.
   const sidebarBeforePanel = useRef<boolean | null>(null);
 
   function setActivePanel(next: PanelId | null) {
@@ -356,11 +356,11 @@ function SessionsPageContent() {
     refetchInterval: 15_000,
   });
 
-  // Gruppen (ADR-075). Eigene Abfrage neben den Agenten — eine Gruppe hängt
-  // an keinem Board und keinem Agenten, sie ist ein eigener Raum.
-  // include_archived, damit EINE Abfrage die aktive Liste UND die
-  // Archiv-Sektion speist — und eine geöffnete archivierte Gruppe nicht vom
-  // „Gruppe verschwunden"-Aufräumer unten abgewählt wird.
+  // Groups (ADR-075). Own query next to the agents — a group hangs
+  // on no board and no agent, it is a room of its own.
+  // include_archived, so that ONE query feeds the active list AND the
+  // archive section — and an open archived group is not deselected by the
+  // "group vanished" cleanup below.
   const { data: groups = [] } = useQuery({
     queryKey: ["groups"],
     queryFn: () => api.groups.list({ includeArchived: true }),
@@ -373,8 +373,8 @@ function SessionsPageContent() {
     queryKey: ["group", selectedGroupId],
     queryFn: () => api.groups.get(selectedGroupId!),
     enabled: !!selectedGroupId,
-    // Der Verlauf kommt live über SSE; diese Abfrage hält nur Kopfdaten
-    // (Status, Mitglieder, Budget) frisch, falls ein Ereignis verloren geht.
+    // The history arrives live via SSE; this query only keeps header data
+    // (status, members, budget) fresh in case an event is lost.
     refetchInterval: 15_000,
   });
 
@@ -863,8 +863,8 @@ function SessionsPageContent() {
     closePanelUnlessFits("head");
   }
 
-  // Gruppen-Deep-Link (?group=<id>) und zuletzt geöffnete Gruppe. Der
-  // Deep-Link gewinnt — dieselbe Rangfolge wie bei ?agent=.
+  // Group deep link (?group=<id>) and last opened group. The
+  // deep link wins — same precedence as for ?agent=.
   useEffect(() => {
     if (groups.length === 0 || selectedGroupId) return;
     const paramId = searchParams.get("group");
@@ -882,7 +882,7 @@ function SessionsPageContent() {
     }
   }, [groups, selectedGroupId, searchParams]);
 
-  // Eine gelöschte oder verschwundene Gruppe darf die Seite nicht leer lassen.
+  // A deleted or vanished group must not leave the page empty.
   useEffect(() => {
     if (selectedGroupId && groups.length > 0 && !groups.some((g) => g.id === selectedGroupId)) {
       setSelectedGroupId(null);
@@ -895,8 +895,8 @@ function SessionsPageContent() {
     qc.invalidateQueries({ queryKey: ["groups"] });
   }
 
-  // Zurückholen wählt bewusst NICHT aus: wer aufräumt, will in seiner Liste
-  // bleiben — die Gruppe taucht einfach wieder bei den aktiven auf.
+  // Restoring deliberately does NOT select: whoever tidies up wants to stay in their list
+  // — the group simply reappears among the active ones.
   async function handleUnarchiveGroup(groupId: string) {
     try {
       const updated = await api.groups.unarchive(groupId);
@@ -913,8 +913,8 @@ function SessionsPageContent() {
 
   // Mobile stack navigation. Desktop (≥md) ignores all three: it always shows
   // list + chat side by side, so every branch below resolves via `md:` classes.
-  // Auch eine Gruppe ist ein „Chat-Bildschirm" im Handy-Stapel — sonst
-  // tippt man eine Gruppe an und landet wieder in der Liste.
+  // A group is also a "chat screen" in the phone stack — otherwise
+  // you tap a group and land back in the list.
   const onChatScreen = !allChats && (drafting || (mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId)));
   // On the phone the list screen keeps the last chat mounted but hidden; a
   // live voice call must float there, not dock into the invisible chat.
@@ -937,21 +937,21 @@ function SessionsPageContent() {
           4rem tall). A chat must not — phone width and height are the scarce
           resources, and the composer belongs on the floor at the bottom edge. These negative margins reclaim that padding
           below md (leaving 0.5rem above the header) and nothing above it. */}
-      {/* Kein eigener Seiten-Grund mehr (Operator-Befund 18.08.2026): ein
-          deckendes bgDeep hier malte den App-Hintergrund zu — inklusive des
-          AmbientBackground-Verlaufs, der jede andere Seite oben leicht aufhellt.
-          Sichtbar wurde das als harte, komplett schwarze Flaeche rund um die
-          Inseln, die nicht zum Rest der App passte. Ohne die Uebermalung liegen
-          die Inseln (bg-surface) auf genau demselben Grund wie ueberall sonst;
-          der Tonschritt Insel-zu-Grund bleibt unveraendert erhalten. */}
+      {/* No page ground of its own any more (operator finding 18.08.2026): an
+          opaque bgDeep here painted over the app background — including the
+          AmbientBackground gradient, which lightens every other page slightly at the top.
+          That showed up as a hard, completely black surface around the
+          islands that did not match the rest of the app. Without the overpainting the
+          islands (bg-surface) lie on exactly the same ground as everywhere else;
+          the tone step island-to-ground stays unchanged. */}
       <div
         className={`flex flex-col flex-1 overflow-hidden -mx-4 -mb-4 md:mx-0 md:mb-0 md:mt-0 ${
-          // Auf dem Chat-Schirm ist die Polsterung oben schon weg (AppShell,
-          // `mobileChromeless`) — ein zusaetzliches -mt-4 wuerde den Chat-Kopf
-          // unter die Statusleiste des Telefons ziehen.
-          // Kein "mt-0" im Gegenzweig: Tailwinds Preflight setzt margin
-          // ohnehin auf 0, die Klasse waere reine Deko. (`md:mt-0` oben wird
-          // dagegen gebraucht — es hebt `-mt-4` ab md wieder auf.)
+          // On the chat screen the padding at the top is already gone (AppShell,
+          // `mobileChromeless`) — an additional -mt-4 would pull the chat header
+          // under the phone's status bar.
+          // No "mt-0" in the other branch: Tailwind's preflight sets margin
+          // to 0 anyway, the class would be pure decoration. (`md:mt-0` above is
+          // needed, though — it cancels `-mt-4` again from md up.)
           onChatScreen ? "" : "-mt-4"
         }`}
       >
@@ -1092,9 +1092,9 @@ function SessionsPageContent() {
                 />
               )
             ) : selectedGroupId && selectedGroup ? (
-              // Gruppenraum statt 1:1-Chat — gleiche Insel, andere Ansicht.
-              // `key` auf der Gruppen-id, damit ein Wechsel den Strom sauber
-              // neu aufbaut (gleiche Begründung wie beim Agenten unten).
+              // Group room instead of 1:1 chat — same island, different view.
+              // `key` on the group id so that a switch rebuilds the stream
+              // cleanly (same reasoning as for the agent below).
               <GroupChatView
                 key={selectedGroup.id}
                 group={selectedGroup}
@@ -1104,8 +1104,8 @@ function SessionsPageContent() {
                 activePanel={panel}
                 onTogglePanel={setActivePanel}
                 onGroupGone={() => {
-                  // Erst die Auswahl raeumen, dann neu laden: sonst rendert die
-                  // Seite fuer einen Frame den Raum einer geloeschten Gruppe.
+                  // Clear the selection first, then reload: otherwise the
+                  // page renders the room of a deleted group for one frame.
                   setSelectedGroupId(null);
                   setActivePanel(null);
                   qc.invalidateQueries({ queryKey: ["groups"] });
@@ -1140,11 +1140,11 @@ function SessionsPageContent() {
             )}
           </div>
 
-          {/* Die Panel-Schiene rechts vom Chat ist weg (ADR-099, Operator
-              01.11.2026): Änderungen und Browser sind Knöpfe im Chat-Kopf
-              (`onTogglePanel` oben). Gruppen öffnen ihr Ergebnis-Dokument über
-              den eigenen Kopf-Knopf (`onOpenResult`), Heads haben kein Panel
-              (ADR-085 Nachtrag §4) — beide bekommen keine Panel-Knöpfe. */}
+          {/* The panel rail to the right of the chat is gone (ADR-099, operator
+              01.11.2026): changes and browser are buttons in the chat header
+              (`onTogglePanel` above). Groups open their result document via
+              their own header button (`onOpenResult`), heads have no panel
+              (ADR-085 addendum §4) — neither gets panel buttons. */}
 
           {/* Panel content — desktop: its own island column; mobile: full-
               screen overlay with its own close button (single markup block,
@@ -1169,22 +1169,22 @@ function SessionsPageContent() {
           {panelEntry && (
             <div
               // Mobile: a sheet filling everything below whichever bar is
-              // actually up there. Auf dem Chat-Bildschirm ist das der
-              // Chat-Kopf (die App-Leiste tritt dort zurueck, AppShell
-              // `mobileChromeless`), sonst die App-Leiste. Mit einem festen
-              // Bezug auf die App-Leiste bliebe im Chat ein Streifen frei,
-              // der zu keiner Leiste mehr gehoert.
+              // actually up there. On the chat screen that is the
+              // chat header (the app bar steps back there, AppShell
+              // `mobileChromeless`), otherwise the app bar. With a fixed
+              // reference to the app bar a strip would stay free in chat
+              // that no longer belongs to any bar.
               //
-              // Desktop: innerhalb der gemeinsamen Insel trennt eine LINIE
-              // statt eines zweiten Rahmens — der äussere Rahmen umfasst Chat
-              // und Panel zusammen (sonst stünden vier gerahmte Kästen
-              // nebeneinander, Operator-Befund 22.08.2026).
+              // Desktop: inside the shared island a LINE separates
+              // instead of a second frame — the outer frame encloses chat
+              // and panel together (otherwise four framed boxes would stand
+              // side by side, operator finding 22.08.2026).
               //
-              // Breite (ADR-099): ziehbar ueber den Griff an der linken Kante,
-              // als CSS-Variable, die nur die md-Klasse liest — das Handy-Blatt
-              // bleibt randlos. Passen Chat (400) und Panel (320) nicht
-              // nebeneinander, legt sich das Panel ueber den Chat statt ihn
-              // zusammenzudruecken (heute unter ~1100 px Fensterbreite).
+              // Width (ADR-099): draggable via the handle on the left edge,
+              // as a CSS variable that only the md class reads — the phone sheet
+              // stays edge-to-edge. If chat (400) and panel (320) do not fit
+              // side by side, the panel lays over the chat instead of
+              // squeezing it (today below ~1100 px window width).
               data-testid="side-panel"
               data-overlay={panelOverlay || undefined}
               className={`fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden md:inset-auto md:w-(--panel-w) md:shrink-0 ${
@@ -1265,8 +1265,8 @@ function SessionsPageContent() {
         </div>
       </div>
 
-      {/* Gruppe anlegen. Nichts startet dabei automatisch — die frische Gruppe
-          wird nur ausgewählt; die erste Runde löst Mark selbst aus. */}
+      {/* Create a group. Nothing starts automatically — the fresh group
+          is only selected; the operator triggers the first round themselves. */}
       <CreateGroupModal
         open={createGroupOpen}
         onClose={() => setCreateGroupOpen(false)}

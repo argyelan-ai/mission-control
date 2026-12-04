@@ -52,7 +52,7 @@ export function BenchResultCard({
   const aborted = p.state === "aborted";
   const reasonCode = typeof p.state_reason === "string" ? p.state_reason : null;
   // One state word + its dot (K6): stopped → why; cut at the token limit →
-  // look first; else the gate word ("Postbar", "Nicht zum Posten").
+  // look first; else the gate word ("postable", "not for posting").
   let stateWord: string | null = null;
   let dot: string = STATUS.idle;
   if (aborted) {

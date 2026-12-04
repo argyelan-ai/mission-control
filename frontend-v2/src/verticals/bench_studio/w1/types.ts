@@ -25,7 +25,7 @@ export type PresetId = "standard" | "quick" | "effort_ladder" | "rerun";
 export type Trigger = "runtimes" | "quick" | "template" | "rerun" | "auto_switch" | "list";
 /** Human states (concept §3). */
 export type BenchTestState = "waiting" | "running" | "done" | "done_missing" | "aborted";
-/** List sections (P7): Läuft · Braucht Blick · Fertig. */
+/** List sections (P7): Running · Needs a look · Done. */
 export type Section = "running" | "needs_look" | "done";
 export type GateStatus = "green" | "amber" | "red" | "pending";
 export type RunState = "waiting" | "running" | "done" | "failed";
@@ -102,7 +102,7 @@ export interface EffortOption {
 export interface EffortProbeView {
   status: ProbeStatus;
   options: EffortOption[];
-  /** First probe after serving_since — the stamp "geprüft am 21.10.". */
+  /** First probe after serving_since — the stamp "checked on 21.10.". */
   probed_at: string | null;
   default_observed: "on" | "off" | "unknown";
 }

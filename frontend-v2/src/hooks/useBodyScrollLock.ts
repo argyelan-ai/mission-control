@@ -3,15 +3,15 @@
 import { useEffect } from "react";
 
 /**
- * Body-Scroll-Lock für Modals/Drawer/Sheets — iOS-fest.
+ * Body scroll lock for modals/drawers/sheets — iOS-proof.
  *
- * `overflow: hidden` auf <body> stoppt Touch-Scrolling auf iOS Safari NICHT
- * (Hintergrund scrollt weiter, Scroll-Position springt). Einzig zuverlässig
- * ist die Fixed-Position-Technik: body fixieren, Scroll-Offset merken,
- * beim Unlock exakt zurückspringen. (MOBILE-SPEC M4)
+ * `overflow: hidden` on <body> does NOT stop touch scrolling on iOS Safari
+ * (the background keeps scrolling, the scroll position jumps). The only reliable
+ * way is the fixed-position technique: fix the body, remember the scroll offset,
+ * jump back exactly on unlock. (MOBILE-SPEC M4)
  *
- * Verwendung: `useBodyScrollLock(open)` in jeder Modal-/Sheet-Komponente.
- * Mehrere gleichzeitige Locks werden über einen Zähler entschachtelt.
+ * Usage: `useBodyScrollLock(open)` in every modal/sheet component.
+ * Several simultaneous locks are untangled via a counter.
  */
 let lockCount = 0;
 let savedScrollY = 0;

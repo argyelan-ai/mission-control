@@ -179,12 +179,12 @@ export interface MoneyView {
   hypotheticalUsd: number | null;
   needsConfirmation: boolean;
   secondConfirmation: boolean;
-  /** Provider of the subscription run(s), for "über dein Abo bei …". */
+  /** Provider of the subscription run(s), for the "via your subscription at ..." label. */
   provider: string | null;
 }
 
 // Same order as the server (w1_plan.total_money): an unknown price is never
-// hidden behind "über dein Abo" (D4 fail-closed).
+// hidden behind the "via your subscription" label (D4 fail-closed).
 const KIND_RANK: Record<CostKind, number> = { api_price: 3, unknown: 2, subscription: 1, local: 0 };
 
 function addOpt(a: number | null, b: number | null): number | null {

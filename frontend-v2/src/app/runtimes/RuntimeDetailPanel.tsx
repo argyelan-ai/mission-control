@@ -500,8 +500,8 @@ function RuntimeDetailBody({ runtime, live }: { runtime: Runtime; live?: Runtime
           {typeLabel(runtime.runtime_type)}
           {runtime.host && ` · ${runtime.host.display_name}`}
         </span>
-        {/* Slot-Runtime (ADR-078): gleicher Chip wie auf der Bühne, damit man
-            die Zeile in beiden Ansichten am selben Zeichen wiedererkennt. */}
+        {/* Slot runtime (ADR-078): same chip as on the stage, so that the
+            row is recognized by the same sign in both views. */}
         {runtime.is_slot && (
           <span
             className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono uppercase tracking-wide shrink-0"
@@ -586,9 +586,9 @@ function RuntimeDetailBody({ runtime, live }: { runtime: Runtime; live?: Runtime
           </div>
         )}
 
-        {/* Slot-Runtime (ADR-078): die feste Box-Adresse. Der Endpunkt ist
-            hier die eigentliche Nachricht — das ist, was ein Agent anspricht.
-            Danach ein Satz, warum es hier nichts zu starten gibt. */}
+        {/* Slot runtime (ADR-078): the fixed box address. The endpoint is
+            here the actual message — it is what an agent talks to.
+            After that a sentence on why there is nothing to start here. */}
         {runtime.is_slot && (
           <>
             <div className="flex items-center gap-1.5">
@@ -666,8 +666,8 @@ function RuntimeDetailBody({ runtime, live }: { runtime: Runtime; live?: Runtime
               variant="default"
             />
           )}
-          {/* Dieselbe Liste, dieselbe Quelle wie in der Gerätekachel —
-              kein zweiter Datenweg (Vertrag 02.09.2026). */}
+          {/* The same list, the same source as in the device tile —
+              no second data path (contract 02.09.2026). */}
           {caps.recipeSwitcher && runtime.host && (
             <HostRecipeSwitcher hostId={runtime.host.id} hostName={runtime.host.slug} compact hideWhenEmpty />
           )}

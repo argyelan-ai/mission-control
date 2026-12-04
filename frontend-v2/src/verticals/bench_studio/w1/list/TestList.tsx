@@ -3,9 +3,9 @@
 /**
  * Bench W1 list (P7, package D) — the bench home.
  *
- * Sections Läuft · Neu · Braucht Blick · Fertig (GET /bench/tests, human
- * states only; "Neu" = the list's own: ended tests started < 24 h ago), every row a link to its result page (benchResultHref), header
- * button "Modell testen" into the test sheet (benchTestHref, trigger
+ * Sections Running · New · Needs a look · Done (GET /bench/tests, human
+ * states only; "New" = the list's own: ended tests started < 24 h ago), every row a link to its result page (benchResultHref), header
+ * button "Test model" into the test sheet (benchTestHref, trigger
  * "list") with the prompt library next to it, filters model · device ·
  * harness · class (server-side query), archive toggle. Replaces the legacy
  * ChallengesTab list.

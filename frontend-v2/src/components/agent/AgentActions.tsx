@@ -11,9 +11,9 @@ import type { Agent } from "@/lib/types";
 
 // ── Agent lifecycle actions (Phase: archive → delete) ────────────────────────
 // Single-responsibility control cluster, shared by the agent detail page and
-// the "Archiviert" section of the agents list. Conditional on `archived_at`:
-//   • active   → Archivieren + Löschen (disabled, "Erst archivieren")
-//   • archived → Wiederherstellen + Löschen (enabled, inline confirm)
+// the "Archived" section of the agents list. Conditional on `archived_at`:
+//   • active   → Archive + Delete (disabled, "archive first")
+//   • archived → Restore + Delete (enabled, inline confirm)
 // Backend 409 (busy) / 422 (singleton bridge) `detail` is surfaced verbatim in
 // the toast — never swallowed (see extractDetail).
 

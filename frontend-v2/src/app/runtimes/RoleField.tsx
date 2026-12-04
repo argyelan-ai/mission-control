@@ -1,21 +1,21 @@
 "use client";
 
 /**
- * RoleField + RoleChip — Geräterolle (Rezept-Umschalter P2).
+ * RoleField + RoleChip — device role (recipe switcher P2).
  *
- * Die Rolle ist NUR eine Standardvorgabe für den Zweibox-Fall: welche Box im
- * Duo per Default Head ist und welche Worker. Ein-Box-Rezepte ignorieren sie
- * vollständig — deshalb sperrt die Oberfläche nirgends etwas und die Auswahl
- * ist überall änderbar (Wizard, Formular, Pairing, Einstellungsmaske).
+ * The role is ONLY a default for the two-box case: which box in a
+ * duo is head by default and which is worker. Single-box recipes ignore it
+ * entirely — which is why the UI locks nothing anywhere and the choice
+ * can be changed everywhere (wizard, form, pairing, settings mask).
  *
- * Vorbelegung (`suggestRole`): die erste Box im Bestand wird Head, jede
- * weitere Worker. Das ist ein Vorschlag, sichtbar als solcher beschriftet,
- * und mit einem Klick umgedreht.
+ * Pre-fill (`suggestRole`): the first box in the inventory becomes head, every
+ * further one worker. This is a suggestion, labeled visibly as such,
+ * and flipped with one click.
  *
- * Ein Feld, drei Wirte: das Formular (HostsSection) beschriftet mit kleinem
- * Muted-Text, der Wizard mit Mono-Uppercase-Label. Deshalb trägt das Feld
- * seine Beschriftung selbst und nimmt nur die Label-Klasse des Wirts an —
- * so sieht die Rolle in jedem Dialog aus wie dessen übrige Felder.
+ * One field, three hosts: the form (HostsSection) labels with small
+ * muted text, the wizard with a mono-uppercase label. The field therefore carries
+ * its label itself and only accepts the host's label class —
+ * so the role looks like the other fields in every dialog.
  */
 
 import { useRef, type KeyboardEvent } from "react";
@@ -45,9 +45,9 @@ export function RoleField({
   onChange: (role: HostRole | null) => void;
   /** Label-Klasse des Wirts (Formular: `text-xs`, Wizard: wizardLabelClass). */
   labelClassName: string;
-  /** true = der Wert ist ein Vorschlag → Satz „Vorschlag: …" erscheint. */
+  /** true = the value is a suggestion → the sentence "Suggestion: …" appears. */
   suggested?: boolean;
-  /** Einstellungsmaske: „Keine" als dritte Wahl, damit NULL erreichbar bleibt. */
+  /** Settings mask: "None" as a third choice, so NULL stays reachable. */
   allowNone?: boolean;
   idPrefix?: string;
 }) {
@@ -55,8 +55,8 @@ export function RoleField({
   const hintId = `${idPrefix}-hint`;
   const groupRef = useRef<HTMLDivElement | null>(null);
 
-  // ARIA-Radiogroup: genau EIN Radio im Tab-Fluss (das gewählte, sonst das
-  // erste), Pfeiltasten wechseln die Option und tragen den Fokus mit.
+  // ARIA radiogroup: exactly ONE radio in the tab flow (the selected one, else the
+  // first), arrow keys change the option and carry the focus along.
   const values: Array<HostRole | null> = [
     ...ROLE_OPTIONS.map((o) => o.value),
     ...(allowNone ? [null] : []),
@@ -147,9 +147,9 @@ export function RoleField({
 }
 
 /**
- * Kleiner Mono-Chip `HEAD` / `WORKER` für die Kopfzeile der Gerätekachel.
- * Rendert NICHTS ohne Rolle — die Kachel bleibt unverändert, wenn keine
- * gesetzt ist (Vertrag: „nur wenn gesetzt").
+ * Small mono chip `HEAD` / `WORKER` for the header row of the device tile.
+ * Renders NOTHING without a role — the tile stays unchanged when none
+ * is set (contract: "only when set").
  */
 export function RoleChip({ role }: { role: HostRole | null | undefined }) {
   const t = useTranslations("runtimes.hosts");

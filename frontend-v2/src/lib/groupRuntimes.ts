@@ -44,15 +44,15 @@ export function groupRuntimesByProvider(runtimes: Runtime[]): RuntimeGroup[] {
  * runtime for a host-inplace agent.
  */
 /**
- * Slot-Runtime (ADR-078) — die festen Box-Adressen aus der Liste ziehen.
+ * Slot runtime (ADR-078) — pull the fixed box addresses out of the list.
  *
- * Im Runtime-Picker eines Agenten ist die Slot-Zeile fast immer die richtige
- * Wahl: sie ist die Adresse, unter der die Box antwortet, und sie folgt dem
- * Modell, das gerade läuft. Darum steht sie oben — in ihrer eigenen Gruppe,
- * nicht in die Anbieter-Gruppen des Servers gemischt.
+ * In an agent's runtime picker the slot row is almost always the right
+ * choice: it is the address under which the box answers, and it follows the
+ * model that is currently running. That is why it stands at the top — in its own group,
+ * not mixed into the server's provider groups.
  *
- * Die Reihenfolge INNERHALB beider Hälften bleibt die des Servers. Hier wird
- * nur getrennt, nie sortiert — sonst gäbe es eine zweite Ordnungsregel.
+ * The order WITHIN both halves stays the server's. Here things are
+ * only separated, never sorted — otherwise there would be a second ordering rule.
  */
 export function splitSlotRuntimes(runtimes: Runtime[]): { slots: Runtime[]; rest: Runtime[] } {
   return {
@@ -62,22 +62,22 @@ export function splitSlotRuntimes(runtimes: Runtime[]): { slots: Runtime[]; rest
 }
 
 /**
- * Darf dieser Agent OHNE Runtime-Bindung laufen (Fallback auf die
- * docker-compose-Umgebung)?
+ * May this agent run WITHOUT a runtime binding (fallback to the
+ * docker-compose environment)?
  *
- * Für omp nicht: dieser Harness braucht eine gebundene Runtime, sonst startet
- * er ohne Modell. Das Backend lehnt das Lösen der Bindung mit 422 ab — die
- * Option gar nicht erst anzubieten ist ehrlicher als ein Klick, der in einer
- * Fehlermeldung endet.
+ * Not for omp: this harness needs a bound runtime, otherwise it starts
+ * without a model. The backend rejects releasing the binding with 422 — not
+ * offering the option at all is more honest than a click that ends in an
+ * error message.
  */
 export function allowsRuntimeFallback(harness: Agent["harness"] | undefined): boolean {
   return harness !== "omp";
 }
 
 export function isRuntimeBlockedByLocality(_runtime: Runtime, _isHostInplace: boolean): boolean {
-  // Bewusst immer false: Host-inplace-Agenten (Boss/claude, grok, kimi) fahren
-  // produktiv Cloud-Runtimes — "host-inplace" sagt nichts über Netz-Erreichbarkeit.
-  // Ein Locality-Filter hier würde den laufenden Betrieb blockieren (Review-Finding).
-  // Die Rezept-Auswahl der Slot-Bühne ist ohnehin schon host-gebunden gefiltert.
+  // Deliberately always false: host-inplace agents (cloud-backed CLIs) run
+  // cloud runtimes in production — "host-inplace" says nothing about network reachability.
+  // A locality filter here would block live operation (review finding).
+  // The recipe selection of the slot stage is already filtered by host binding anyway.
   return false;
 }

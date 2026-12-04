@@ -1,16 +1,16 @@
 "use client";
 
 /**
- * MemberRow — Zone 3 „Mitglieder" (Spec §2). Je Box: Punkt + Name + Rolle,
- * GPU-/RAM-Balken (nur `transform: scaleX`, kein Layout-Thrash), der
- * bestehende kompakte Modus-Vierer (`CompactDeviceModeSwitch`, wiederverwendet
- * statt neu gebaut) und die Temperatur rechts.
+ * MemberRow - zone 3 "Members" (spec §2). Per box: dot + name + role,
+ * GPU/RAM bars (only `transform: scaleX`, no layout thrash), the
+ * existing compact mode quartet (`CompactDeviceModeSwitch`, reused
+ * instead of rebuilt) and the temperature on the right.
  *
- * Live-Sichtprüfung 06.09.2026: der volle `DeviceModeStrip` (Label „GPU MODE",
- * „Details"-Knopf, Watt/Diagramm bei aufgeklappt) gehört hier NICHT hin — nur
- * der nackte Vierer, Watt/Details bleiben dem Cockpit vorbehalten (PR 5). Und
- * der Name zeigt nie den technischen Hostnamen-Zusatz ("GX10 (gx10-dd72)");
- * die Rolle ist ein Mono-Uppercase-Text ohne Chip-Rahmen (Mockup `.who small`).
+ * Live visual check 2026-09-06: the full `DeviceModeStrip` (label "GPU MODE",
+ * "Details" button, watt/diagram when expanded) does NOT belong here - only
+ * the bare quartet, watt/details stay reserved for the cockpit (PR 5). And
+ * the name never shows the technical hostname suffix ("GX10 (gx10-dd72)");
+ * the role is a mono uppercase text without a chip border (mockup `.who small`).
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -47,9 +47,9 @@ function Meter({ label, value, pct, ram = false }: { label: string; value: strin
   );
 }
 
-/** Plain Mono-Uppercase-Rollentext, wie das Mockup's `.who small` — kein
- *  Rahmen, keine Fläche, anders als der Register-Chip `RoleChip`
- *  (SlotStage/HostsSection), der auf der Bühne zu schwer wirkt. */
+/** Plain mono uppercase role text, like the mockup's `.who small` - no
+ *  border, no surface, unlike the register chip `RoleChip`
+ *  (SlotStage/HostsSection), which looks too heavy on the stage. */
 function RoleText({ role }: { role: "head" | "worker" | null }) {
   const t = useTranslations("runtimes.hosts");
   if (!role) return null;

@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * GroupChatView — der Gruppenraum in der Mitte der Sessions-Seite (ADR-075).
+ * GroupChatView — the group room in the middle of the sessions page (ADR-075).
  *
- * Bewusst kein zweiter ChatView: dessen Reducer verarbeitet Transkript-Events
- * EINES CLI-Agenten. Hier fliessen comm_v2-Nachrichten mehrerer Absender über
- * `useGroupStream`. Übernommen ist dagegen die Haltung des Sessions-Chats —
- * eine wahrhaftige Statuszeile, Mitlaufen nur solange der Leser unten steht,
- * und ein Kopf, der auf dem Handy genauso funktioniert wie am Schreibtisch.
+ * Deliberately not a second ChatView: its reducer processes transcript events
+ * of ONE CLI agent. Here comm_v2 messages from several senders flow through
+ * `useGroupStream`. What is adopted, though, is the attitude of the sessions chat —
+ * an honest status line, following along only while the reader is at the bottom,
+ * and a header that works on the phone just like at the desk.
  *
- * Es gibt keinen Modus-Schalter: läuft keine Runde, ist die Gruppe ein
- * Chatraum (Erwähnte antworten direkt); läuft eine, fliesst Marks Einwurf in
- * den nächsten Runden-Brief. Das Verhalten folgt dem Status, nicht einem Knopf.
+ * There is no mode switch: if no round is running, the group is a
+ * chat room (mentioned agents answer directly); if one is running, the operator's input flows into
+ * the next round brief. The behavior follows the status, not a button.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -47,8 +47,8 @@ interface GroupChatViewProps {
    *  group chats (ADR-107; none are built in today). */
   activePanel?: PanelId | null;
   onTogglePanel?: (panel: PanelId | null) => void;
-  /** Die Gruppe wurde vollstaendig geloescht — die Seite muss ihre Auswahl
-   *  raeumen, sonst zeigt sie den Raum einer Gruppe, die es nicht mehr gibt. */
+  /** The group was deleted completely — the page must clear its selection,
+   *  otherwise it shows the room of a group that no longer exists. */
   onGroupGone?: () => void;
 }
 
@@ -79,8 +79,8 @@ export function GroupChatView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
-  // Runden dienen hier nur als Trenner-Anker (brief_seq). Neu geladen wird,
-  // sobald sich die Rundenzahl ändert — nicht im Sekundentakt.
+  // Rounds serve only as divider anchors here (brief_seq). Reload happens
+  // as soon as the round count changes — not every second.
   useEffect(() => {
     let cancelled = false;
     api.groups
@@ -92,9 +92,9 @@ export function GroupChatView({
     };
   }, [group.id, group.current_round_no, group.status]);
 
-  // Mitlaufen nur, solange der Leser wirklich unten steht — sonst reisst ein
-  // eintreffender Beitrag ihn aus der Stelle, die er gerade liest (teuer
-  // bezahlte Lektion aus dem Sessions-Chat).
+  // Follow along only while the reader is really at the bottom — otherwise an
+  // incoming post tears them away from the spot they are reading (a lesson
+  // paid for dearly in the sessions chat).
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -114,17 +114,17 @@ export function GroupChatView({
     return map;
   }, [rounds]);
 
-  // Aufeinanderfolgende Maschinen-Aufträge einer Runde werden zu EINER Zeile
-  // gebündelt (Operator-Befund 22.08.2026). Zwischen zwei Beiträgen, die man
-  // vergleichen will, standen sonst Runden-Brief, Timeout-Notiz und
-  // Synthese-Auftrag als drei einzelne Aufklapper.
+  // Consecutive machine tasks of a round are bundled into ONE row
+  // (operator finding 22.08.2026). Between two posts one wants to
+  // compare, there used to be a round brief, timeout note and
+  // synthesis task as three separate expanders.
   //
-  // Zwei Grenzen, beide absichtlich:
-  //   • Ein Runden-Teiler bricht die Bündelung — sonst verschwände der Auftrag
-  //     der neuen Runde im Bündel der alten.
-  //   • Kurze System-Zeilen (Timeout-Notiz, Statuswechsel) bleiben eigenständig
-  //     und offen. Sie sind eine Zeile lang und genau dann wichtig, wenn man
-  //     sie nicht sucht — im Bündel wären sie weggeklappt.
+  // Two limits, both intentional:
+  //   • A round divider breaks the bundling — otherwise the task
+  //     of the new round would vanish into the bundle of the old one.
+  //   • Short system rows (timeout note, status change) stay standalone
+  //     and open. They are one line long and matter exactly when one is
+  //     not looking for them — in a bundle they would be folded away.
   const renderItems = useMemo(() => {
     const MACHINE_BRIEF_CHARS = 240;
     const isBrief = (m: (typeof stream.messages)[number]) =>
@@ -144,8 +144,8 @@ export function GroupChatView({
         last &&
         isBrief(last.message)
       ) {
-        // Der Runden-Brief selbst DARF Bündel-Anfang sein — er trägt den
-        // Teiler, und genau dann steht am Ende eine Zeile pro Runde.
+        // The round brief itself MAY be the start of a bundle — it carries the
+        // divider, and exactly then there is one row per round at the end.
         last.alsoContains = [...(last.alsoContains ?? []), message.body ?? ""];
         return;
       }
@@ -154,11 +154,11 @@ export function GroupChatView({
     return out;
   }, [stream.messages, roundBySeq]);
 
-  // Sammelbefehl „alle zuklappen/öffnen" (Marks Wunsch 08.09.2026: Beiträge
-  // stehen offen; wer bei langen Runden Ruhe will, klappt alles auf einmal zu).
-  // Die Epoche zählt hoch, damit derselbe Befehl auch nach Einzel-Klicks
-  // wieder für ALLE greift — ein reiner boolean würde beim zweiten „zu" nichts
-  // mehr auslösen.
+  // Collective command "fold/open all" (operator's wish 08.09.2026: posts
+  // are open; whoever wants calm in long rounds folds everything at once).
+  // The epoch counts up so the same command also takes effect for ALL
+  // again after single clicks — a plain boolean would trigger nothing
+  // on the second "fold".
   const [foldAll, setFoldAll] = useState<{ open: boolean; epoch: number }>({
     open: true,
     epoch: 0,
@@ -216,31 +216,31 @@ export function GroupChatView({
     group.status === "waiting_gate" ? stream.state.gateQuestion ?? group.goal : null;
 
   return (
-    // `flex-1 min-h-0 overflow-hidden` wie ChatView — NICHT `h-full`: sonst
-    // wächst die Spalte über die Bildschirmhöhe hinaus, die ganze Seite
-    // scrollt statt nur des Verlaufs, und der Kopf wandert auf dem iPhone
-    // unter die Statusleiste (Operator-Befund 21.08.2026, iPhone 15).
+    // `flex-1 min-h-0 overflow-hidden` like ChatView — NOT `h-full`: otherwise
+    // the column grows beyond the screen height, the whole page
+    // scrolls instead of just the history, and the header moves on the iPhone
+    // under the status bar (operator finding 21.08.2026, iPhone 15).
     <div
       className="flex flex-col flex-1 min-h-0 overflow-hidden"
       data-testid="group-chat-view"
     >
-      {/* Kopf — mobil mit Zurück-Chevron, Titel mittig (Muster aus dem
-          Handy-Chat), darunter das Ziel als Kontextzeile: eine Gruppe ohne
-          sichtbares Ziel wäre nur ein Haufen Agenten. */}
-      {/* pt-safe-top wie in ChatView: auf dem Handy laeuft die Sessions-Seite
-          chromelos (AppShell `mobileChromeless`) — ueber dieser Zeile liegt
-          nichts mehr, also muss SIE die Statusleiste abfedern. Ohne das sass
-          der Gruppen-Kopf unter der Uhrzeit (Operator-Befund 21.08.2026).
+      {/* Header — on mobile with a back chevron, title centered (pattern from the
+          phone chat), below it the goal as a context line: a group without a
+          visible goal would just be a heap of agents. */}
+      {/* pt-safe-top as in ChatView: on the phone the sessions page runs
+          chromeless (AppShell `mobileChromeless`) — nothing lies above this row
+          any more, so IT must absorb the status bar. Without that, the
+          group header sat under the clock (operator finding 21.08.2026).
 
-          Deckende Flaeche (Operator-Befund 01.10.2026, derselbe Fund wie
-          ChatView #636): dieser Kopf hatte — anders als dort gefixt — nie
-          eine eigene Hintergrundfarbe. `pt-safe-top` haelt den Notch-Streifen
-          frei, aber ohne Flaeche malt der Plattform-Backdrop beim iOS-
-          Ueberziehen (Rubber-Band) den Verlauf darunter durch den transparenten
-          Kopf hindurch — die oberste Nachricht wirkt halb durchsichtig.
-          `bg-[var(--color-bg-surface)]` sitzt auf DEMSELBEN Element wie
-          `pt-safe-top`, damit die Polsterung innerhalb der Hintergrundbox
-          liegt. Token, nicht Farbwert — beide Themes. */}
+          Opaque surface (operator finding 01.10.2026, same finding as
+          ChatView #636): this header never had — unlike the fix there —
+          its own background color. `pt-safe-top` keeps the notch strip
+          free, but without a surface the platform backdrop paints the history
+          through the transparent header on iOS overscroll (rubber band)
+          — the topmost message looks half transparent.
+          `bg-[var(--color-bg-surface)]` sits on the SAME element as
+          `pt-safe-top` so the padding lies within the background box.
+          Token, not color value — both themes. */}
       <div
         className="shrink-0 flex items-center gap-2 px-3 py-2 pt-safe-top md:pt-2 border-b bg-[var(--color-bg-surface)]"
         style={{ borderColor: C.border }}
@@ -310,8 +310,8 @@ export function GroupChatView({
               <Square size={15} />
             </button>
           )}
-          {/* Abschliessen: erst wenn nichts mehr laeuft. Waehrend einer Runde
-              waere der Knopf eine Falle — Loeschen ist dann ohnehin gesperrt. */}
+          {/* Finish: only when nothing is running any more. During a round
+              the button would be a trap — deletion is blocked then anyway. */}
           {!running && (
             <button
               type="button"
@@ -410,8 +410,8 @@ export function GroupChatView({
             </div>
           );
         })}
-        {/* Live-Vorschau: wer gerade tippt, steht dort, wo sein Beitrag gleich
-            landet — hinter dem Verlauf, in der Reihenfolge der Mitglieder. */}
+        {/* Live preview: whoever is typing now stands where their post will
+            land shortly — after the history, in the order of the members. */}
         {group.members
           .filter((m) => stream.previews[m.id]?.text)
           .map((m) => (

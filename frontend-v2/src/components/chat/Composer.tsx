@@ -82,24 +82,24 @@ export function resolveEffortLevels(capabilities: ChatCapabilities | null | unde
 
 
 /**
- * Warum der Regler fehlt, in einem Satz — aus dem `effortReason` des Backends.
+ * Why the slider is missing, in one sentence — from the backend's `effortReason`.
  *
- * Der haeufigste Fall ist neu und war vorher unsichtbar: bei openclaude
- * haengen die Effort-Stufen am MODELL, nicht am Harness. Ein Agent auf einem
- * eigenen/lokalen Modell bekommt darum keinen Regler, obwohl seine CLI
- * `/effort` sehr wohl kennt. Ohne diesen Satz sieht man nur, dass etwas
- * fehlt — und sucht den Fehler bei sich.
+ * The most common case is new and used to be invisible: with openclaude
+ * the effort levels hang off the MODEL, not the harness. An agent on a
+ * custom/local model therefore gets no slider, even though its CLI
+ * knows `/effort` perfectly well. Without this sentence you only see that
+ * something is missing — and look for the fault in yourself.
  */
 export function effortReasonText(
   capabilities: ChatCapabilities | null | undefined,
   model: string | null | undefined,
   t: (key: string, values?: Record<string, string>) => string,
 ): string {
-  /* Das Modell, ueber das die CLI die Aussage gemacht hat, schlaegt das gerade
-     angezeigte: die Effort-Messung ist zwischengespeichert, das Modell-Label
-     nicht. Ohne diesen Vorrang benennt der Satz nach einem Modellwechsel das
-     FRISCHE Modell und behauptet ueber es etwas, das nur fuer das alte gemessen
-     wurde. */
+  /* The model the CLI made the statement about beats the one currently
+     displayed: the effort measurement is cached, the model label
+     is not. Without this precedence, after a model switch the sentence names the
+     FRESH model and claims something about it that was only measured for the old
+     one. */
   const measured = capabilities?.effortModel ?? model;
   switch (capabilities?.effortReason) {
     case "model_no_effort":
@@ -108,19 +108,19 @@ export function effortReasonText(
         : t("effortLockedModelNoEffortGeneric");
     case "foreign_harness":
       return t("effortLockedForeignHarness");
-    /* Kopflose Agenten (ACP): die Zustandsdatei fehlt noch — oder sie ist da,
-       aber der Harness bietet keine Denkstufe an (Hermes vor seinem
-       Upstream-PR). Beides ist KEIN fehlendes Terminal; vorher landeten
-       beide Codes im Terminal-Satz unten (Operator-Befund 22.10.2026). */
+    /* Headless agents (ACP): the state file is still missing — or it is there,
+       but the harness offers no thinking level (a host bridge before its
+       upstream PR). Neither is a MISSING terminal; before, both codes ended up
+       in the terminal sentence below (operator finding 22.10.2026). */
     case "acp_state_missing":
       return t("effortLockedStateMissing");
     case "harness_no_effort":
       return capabilities?.effortHarness
         ? t("effortLockedHarnessNoEffort", { harness: harnessLabel(capabilities.effortHarness) })
         : t("effortLockedHarnessNoEffortGeneric");
-    /* `no_pane` ist zugleich der Rueckfall: der Text nennt die fehlende
-       Terminal-Steuerung und ist damit fuer aeltere Backends ohne Grund-Feld
-       die einzige Aussage, die nicht raet. */
+    /* `no_pane` is also the fallback: the text names the missing
+       terminal control and is thus, for older backends without a reason field,
+       the only statement that does not guess. */
     case "no_pane":
     default:
       return t("effortLockedHint");
@@ -141,10 +141,10 @@ export function effortReasonText(
 export function resolveSlashCommands(
   reported: ChatSlashCommand[] | null | undefined,
 ): SlashCommand[] {
-  // null/undefined = aelteres Backend ohne das Feld -> statische Claude-Liste.
-  // Ein EXPLIZIT leeres Array ist dagegen eine Aussage: dieser Harness (kimi,
-  // omp) hat diese Kommandos nicht — dann darf die Palette nichts Falsches
-  // versprechen (kritischer Test-Durchgang 18.08.2026).
+  // null/undefined = older backend without the field -> static Claude list.
+  // An EXPLICITLY empty array, however, is a statement: this harness (kimi,
+  // omp) does not have these commands — then the palette must not promise
+  // anything false (critical test pass 18.08.2026).
   if (reported == null) return SLASH_COMMANDS;
   if (reported.length === 0) return [];
   const normalized = reported
@@ -209,9 +209,9 @@ export function resolveModelOptions(
   reported: ChatModelOption[] | null | undefined,
 ): ModelChoice[] {
   const fallback = CLAUDE_MODELS.map((m) => ({ name: m.name, label: m.label, contextWindow: null }));
-  // Gleiche Unterscheidung wie bei den Slash-Kommandos: fehlendes Feld =
-  // altes Backend -> Fallback; explizit leer = dieser Harness kennt unsere
-  // /model-Aliasse nicht -> nichts anbieten.
+  // Same distinction as for the slash commands: missing field =
+  // old backend -> fallback; explicitly empty = this harness does not know our
+  // /model aliases -> offer nothing.
   if (reported == null) return fallback;
   if (reported.length === 0) return [];
   const normalized = reported
@@ -254,14 +254,14 @@ interface ComposerProps {
    *  `true` so a caller that hasn't wired the real value yet keeps a usable
    *  composer instead of silently losing its only control. */
   sessionLive?: boolean;
-  /** Kann MC den Bildschirm des Agenten lesen? Nur fuer `cli-bridge` (Docker+tmux)
-   *  liefert `capture_pane` echten Text. Bei Host-Agenten (Boss, Hermes, Jarvis)
-   *  gibt es diesen Kanal nicht: `_compute_pane_state` leitet dort `working`/`idle`
-   *  aus dem Zug im Transkript ab (nicht beendet = `working`, bis zur
-   *  Stale-Grenze), so dass ein Boss mitten in einem langen Werkzeug-Aufruf
-   *  `working` meldet. Seit 21.11.2026 aendert dieser Wert den Knopf nicht mehr:
-   *  Stop folgt dem Zustand, den auch Statuszeile und Kopf zeigen (Prueftest,
-   *  „Bereit" neben Stop). Bleibt im Vertrag, weil ChatView es weiter mitgibt. */
+  /** Can MC read the agent's screen? Only for `cli-bridge` (Docker+tmux)
+   *  does `capture_pane` deliver real text. For host-bridge agents
+   *  there is no such channel: `_compute_pane_state` derives `working`/`idle` there
+   *  from the turn in the transcript (not finished = `working`, up to the
+   *  stale limit), so a lead agent in the middle of a long tool call
+   *  reports `working`. Since 21.11.2026 this value no longer changes the button:
+   *  Stop follows the state that the status line and header also show (check test,
+   *  "Ready" next to Stop). Stays in the contract because ChatView still passes it along. */
   paneObservable?: boolean;
   /** Server-derived harness capabilities. Drives the effort chip: no
    *  capabilities (or `canSwitchEffort: false`) means the level is shown
@@ -317,8 +317,8 @@ interface ComposerProps {
  * `search` state simply stayed empty forever and every item was shown
  * unfiltered — the bug this component was rewritten to fix.
  */
-/** Dauer des Settle-Pulses der Effort-Saeule — muss zu `effort-settle` in
- *  globals.css passen. */
+/** Duration of the settle pulse of the effort column — must match `effort-settle` in
+ *  globals.css. */
 export const EFFORT_SETTLE_MS = 320;
 
 /**
@@ -362,38 +362,38 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
   const [effortOpen, setEffortOpen] = useState(false);
   /** Ties the locked chip to its reason popover (aria-controls). */
   const effortReasonId = useId();
-  /** Vorschau-Position des Reglers waehrend des Ziehens; `null` = zeige den
-   *  echten aktuellen Wert. Erst das Loslassen schickt den Wechsel los. */
+  /** Preview position of the slider while dragging; `null` = show the
+   *  real current value. Only releasing sends the switch. */
   const [draftIndex, setDraftIndex] = useState<number | null>(null);
   /** The level asked for, while the request is in flight. Never used as the
    *  chip's label — the label stays transcript truth. */
   const [pendingEffort, setPendingEffort] = useState<string | null>(null);
-  // Einmaliger Settle-Puls der Saeule nach bestaetigtem Wechsel (CSS
-  // `effort-settle`, 320 ms). Per Timer statt `onAnimationEnd` zurueckgesetzt:
-  // unter prefers-reduced-motion laeuft keine Animation, also kaeme das
-  // Ereignis nie — und der Marker bliebe kleben.
+  // One-time settle pulse of the column after a confirmed switch (CSS
+  // `effort-settle`, 320 ms). Reset by a timer instead of `onAnimationEnd`:
+  // under prefers-reduced-motion no animation runs, so the
+  // event would never come — and the marker would stick.
   const [effortSettled, setEffortSettled] = useState(false);
   useEffect(() => {
     if (!effortSettled) return;
     const id = setTimeout(() => setEffortSettled(false), EFFORT_SETTLE_MS);
     return () => clearTimeout(id);
   }, [effortSettled]);
-  /** Die Stufe, die das Backend zuletzt BESTAETIGT hat — zusammen mit dem
-   *  usage-Ereignis, das in dem Moment galt.
+  /** The level the backend last CONFIRMED — together with the
+   *  usage event that applied at that moment.
    *
-   *  Warum es das braucht (Review 20.08.2026): `capabilities` kommt aus
-   *  historyQuery.data und wird nur bei `session_changed` neu geholt. Eine
-   *  frische Sitzung hat noch kein usage-Ereignis, der Chip stand also auf dem
-   *  persistierten Standard — und blieb dort, auch nachdem der Operator
-   *  umgeschaltet hatte und das Backend den Wechsel an der CLI verifiziert
-   *  hatte. Ein ruhender Agent schickt evtl. NIE ein usage; die Saeule blieb
-   *  dann die ganze Sitzung falsch, und der Weg zurueck auf den alten Wert
-   *  wurde von `level === currentEffort` stumm verschluckt.
+   *  Why it is needed (review 20.08.2026): `capabilities` comes from
+   *  historyQuery.data and is only refetched on `session_changed`. A
+   *  fresh session has no usage event yet, so the chip showed the
+   *  persisted default — and stayed there, even after the operator
+   *  had switched and the backend had verified the switch at the CLI.
+   *  An idle agent may NEVER send a usage; the column then stayed
+   *  wrong for the whole session, and the way back to the old value
+   *  was silently swallowed by `level === currentEffort`.
    *
-   *  Keine optimistische Umbenennung: gesetzt wird erst NACH dem 204, das das
-   *  Backend nur gibt, wenn die CLI ihre eigene Bestaetigungszeile geschrieben
-   *  hat. Und es gewinnt nur, solange kein NEUERES usage-Ereignis da ist —
-   *  das kennt den laufenden Zug und damit auch die session-only-Stufen. */
+   *  No optimistic renaming: it is only set AFTER the 204, which the
+   *  backend only gives once the CLI has written its own confirmation line.
+   *  And it only wins as long as there is no NEWER usage event —
+   *  that one knows the running turn and thus also the session-only levels. */
   const [confirmedEffort, setConfirmedEffort] =
     useState<{ level: string; usageAt: UsageEvent | null } | null>(null);
   /** Flips to false the first time the backend answers `input_not_supported`
@@ -460,27 +460,27 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
    * tool call, long think) until the stale limit, so Stop is there exactly
    * while the turn runs and gone when the status line says "Bereit". */
   const showStop = !hasText && (isWorking || statusUnknown);
-  /* Die Leiter des Harness, geteilt: die Stufen mit Rang tragen Regler und
-   * Saeule; ein Eintrag ohne Rang (Hermes `default` = zurueck zur
-   * konfigurierten Stufe) ist kein Punkt auf der Skala, sondern ein eigener
-   * Knopf. Vorher stand `default` als unterste Stufe links von `none` und
-   * fuellte die Saeule zu 1/8. */
+  /* The harness ladder, shared: the ranked levels carry slider and
+   * column; an entry without rank (a host bridge `default` = back to the
+   * configured level) is not a point on the scale but a separate
+   * button. Before, `default` was the lowest level left of `none` and
+   * filled the column to 1/8. */
   const switchableLevels = resolveEffortLevels(capabilities);
   const effortLevels = switchableLevels.filter(isRankedEffort);
   const effortResetLevel = switchableLevels.find((l) => !isRankedEffort(l)) ?? null;
-  /* Welche Stufe der Chip anzeigt. Das usage-Ereignis der laufenden Session
-   * gewinnt (nur es kennt die session-only-Stufen max/ultracode); solange es
-   * fehlt — eine frisch gestartete Session hat noch keines — faellt der Chip auf
-   * den persistierten Standard aus settings.json zurueck, den das Backend in
-   * capabilities.effort mitliefert. Kennt niemand einen Wert, steht dort "auto":
-   * genau das, was die CLI ohne Override tut. Vorher hing der GANZE Chip an
-   * usage?.effort — ohne usage war der Effort schlicht nicht schaltbar
-   * (Operator-Befund 18.08.2026). */
-  /* Popovers schliessen wie ueberall sonst im System: Klick daneben oder
-   * Escape. Vorher blieben Modell-Dropdown und Effort-Regler offen, bis man
-   * den Chip erneut traf (kritischer Test-Durchgang 18.08.2026). Escape
-   * verwirft beim Regler auch die Zieh-Vorschau, damit der anschliessende
-   * blur-Commit nichts Ungewolltes sendet (draftIndex zuerst nullen). */
+  /* Which level the chip shows. The usage event of the running session
+   * wins (only it knows the session-only levels max/ultracode); as long as it
+   * is missing — a freshly started session has none yet — the chip falls back to
+   * the persisted default from settings.json, which the backend delivers in
+   * capabilities.effort. If nobody knows a value, it says "auto":
+   * exactly what the CLI does without an override. Before, the WHOLE chip hung on
+   * usage?.effort — without usage the effort simply could not be switched
+   * (operator finding 18.08.2026). */
+  /* Close popovers like everywhere else in the system: click outside or
+   * Escape. Before, the model dropdown and effort slider stayed open until you
+   * hit the chip again (critical test pass 18.08.2026). Escape
+   * also discards the slider's drag preview, so that the subsequent
+   * blur commit sends nothing unintended (null draftIndex first). */
   useEffect(() => {
     if (!modelOpen && !effortOpen) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -510,14 +510,14 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
     };
   }, [modelOpen, effortOpen]);
 
-  /* Reihenfolge der Wahrheit: ein usage-Ereignis, das NACH unserer letzten
-   * Bestaetigung kam > unsere eigene bestaetigte Stufe > der persistierte
-   * Standard aus settings.json. `usageAt` haelt fest, welches usage bei der
-   * Bestaetigung galt; kommt ein anderes, ist es das juengere Wissen. */
+  /* Order of truth: a usage event that came AFTER our last
+   * confirmation > our own confirmed level > the persisted
+   * default from settings.json. `usageAt` records which usage applied at the
+   * confirmation; if another one arrives, it is the newer knowledge. */
   const confirmedIsNewest = confirmedEffort != null && confirmedEffort.usageAt === usage;
-  /* Ausnahme `effortLive` (omp): capabilities.effort kommt aus der Statuszeile
-   * der LAUFENDEN Session und ist juenger als das letzte usage, das nach einem
-   * Shift+Tab-Wechsel noch den vorigen Zug beschreibt. */
+  /* Exception `effortLive` (omp): capabilities.effort comes from the status line
+   * of the RUNNING session and is newer than the last usage, which after a
+   * Shift+Tab switch still describes the previous turn. */
   const currentEffort =
     (confirmedIsNewest ? confirmedEffort!.level : null) ??
     (capabilities?.effortLive ? capabilities.effort : null) ??
@@ -525,33 +525,33 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
     capabilities?.effort ??
     null;
 
-  /* Der Agent im Composer kann wechseln, ohne dass die Komponente neu
-   * montiert wird — eine Bestaetigung fuer den vorigen Agenten darf dann
-   * nicht stehenbleiben. */
+  /* The agent in the composer can change without the component being
+   * remounted — a confirmation for the previous agent must then
+   * not stick around. */
   useEffect(() => {
     setConfirmedEffort(null);
   }, [agentId]);
 
-  /* Position des Reglers: waehrend des Ziehens die Vorschau, sonst der aktuelle
-   * Wert. Kennt der Agent noch keine Stufe (frische Session, kein usage), steht
-   * der Regler auf der ersten — angezeigt wird trotzdem, was wirklich gilt. */
+  /* Slider position: while dragging the preview, otherwise the current
+   * value. If the agent does not know a level yet (fresh session, no usage), the
+   * slider sits on the first one — what actually applies is still displayed. */
   const currentEffortIndex = currentEffort ? effortLevels.indexOf(currentEffort) : -1;
   const sliderIndex = draftIndex ?? (currentEffortIndex >= 0 ? currentEffortIndex : 0);
-  /* Was unter dem Regler steht. Meldet der Agent einen Eintrag ohne Rang
-   * (Hermes `default` = konfigurierte Stufe), ruht der Daumen zwar auf der
-   * ersten Stufe, die Beschriftung darf aber nicht "none" behaupten. Beim
-   * Ziehen zeigt sie wieder die Vorschau-Stufe. */
+  /* What is shown under the slider. If the agent reports an entry without rank
+   * (a host bridge `default` = configured level), the thumb rests on the
+   * first level, but the label must not claim "none". While
+   * dragging it shows the preview level again. */
   const sliderLabel =
     draftIndex == null && currentEffort != null && !isRankedEffort(currentEffort)
       ? currentEffort
       : effortLevels[sliderIndex];
 
-  /* Fuellstand der Saeule im Brain-Knopf: Anteil der aktuellen Stufe an der
-   * Stufenleiter des Harness. +1, damit schon "low" sichtbar gefuellt ist —
-   * eine leere Saeule ist fuer "unbekannt/auto" reserviert. */
-  /* Leiter fuer die reine ANZEIGE — unabhaengig vom Schaltrecht. resolveEffortLevels
-   * gated bewusst auf canSwitchEffort (der Regler darf nur Schaltbares anbieten);
-   * die Saeule des read-only-Chips braucht die Leiter trotzdem. */
+  /* Fill level of the column in the brain button: share of the current level in the
+   * harness's level ladder. +1, so that even "low" is visibly filled —
+   * an empty column is reserved for "unknown/auto". */
+  /* Ladder for display ONLY — independent of switching permission. resolveEffortLevels
+   * deliberately gates on canSwitchEffort (the slider may only offer what can be switched);
+   * the column of the read-only chip needs the ladder anyway. */
   const displayLevels = (capabilities?.effortLevels ?? [])
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && isRankedEffort(l));
@@ -646,16 +646,16 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
     el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
   }, [text]);
 
-  // ── Anhänge ─────────────────────────────────────────────────────────────
+  // ── Attachments ─────────────────────────────────────────────────────────
   //
-  // Der Weg ist bewusst simpel: Datei hoch, absoluten Pfad zurück, Pfad an
-  // die Nachricht hängen — die CLI liest die Datei selbst. Kein neues
-  // Protokoll, keine Bild-Kodierung im Prompt.
+  // The path is deliberately simple: upload the file, get an absolute path back, append the path to
+  // the message — the CLI reads the file itself. No new
+  // protocol, no image encoding in the prompt.
   //
-  // Hochgeladen wird SOFORT beim Anhängen, nicht erst beim Senden: sonst
-  // steht man nach dem Tippen vor einer Wartezeit, deren Grund man nicht
-  // sieht, und ein Fehlschlag käme genau dann, wenn man ihn am wenigsten
-  // gebrauchen kann.
+  // Uploading happens IMMEDIATELY on attach, not only on send: otherwise
+  // after typing you face a wait whose reason you
+  // cannot see, and a failure would come exactly when you can
+  // least use it.
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -670,8 +670,8 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
           const stored = await api.chat.uploadAttachment(agentId, file);
           setAttachments((prev) => [...prev, stored]);
         } catch (err) {
-          // Sichtbar, nicht still: "zu gross" ist die eine Ablehnung, die
-          // beim Auswählen niemand sehen konnte.
+          // Visible, not silent: "too large" is the one rejection that
+          // nobody could see when selecting.
           notify.error(err instanceof Error ? err.message : t("attachmentFailed"));
         } finally {
           setUploading((n) => Math.max(0, n - 1));
@@ -682,18 +682,18 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
   );
 
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
-    // Marks realer Weg: Cmd+Shift+4, dann Cmd+V ins Feld. Nur wenn wirklich
-    // Dateien im Zwischenspeicher liegen — sonst bliebe normales Text-
-    // Einfügen auf der Strecke.
+    // The operator's real flow: Cmd+Shift+4, then Cmd+V into the field. Only when files
+    // are actually in the clipboard — otherwise normal text
+    // pasting would be left by the wayside.
     const files = Array.from(e.clipboardData?.files ?? []);
     if (files.length > 0) {
       e.preventDefault();
       void addFiles(files);
       return;
     }
-    // Ein sehr langer Text (Log, ganze Datei) gehoert nicht ins Eingabefeld:
-    // er sprengt die Zeilen und reist sonst unsichtbar mit. Er wird zum
-    // Anhang — derselbe Weg wie eine gewaehlte Datei.
+    // A very long text (log, whole file) does not belong in the input field:
+    // it blows up the rows and otherwise travels along invisibly. It becomes an
+    // attachment — the same path as a chosen file.
     const pasted = e.clipboardData?.getData("text/plain") ?? "";
     if (!isLongPaste(pasted)) return;
     e.preventDefault();
@@ -716,16 +716,16 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
   }
 
   function removeAttachment(path: string) {
-    // Nur aus dem Composer nehmen — die Datei auf der Platte bleibt liegen.
-    // Ein Löschen-Aufruf hier würde eine Datei entfernen, die eine bereits
-    // gesendete Nachricht noch referenzieren kann. Sie gehört dem Agenten und
-    // verschwindet mit ihm (`delete_references_for(agent_id=…)`).
+    // Only remove from the composer — the file on disk stays put.
+    // A delete call here would remove a file that an already
+    // sent message may still reference. It belongs to the agent and
+    // disappears with it (`delete_references_for(agent_id=…)`).
     setAttachments((prev) => prev.filter((a) => a.path !== path));
   }
 
   function send() {
-    // Ein Anhang allein ist eine vollwertige Nachricht ("schau dir das an") —
-    // Text ist dann nicht nötig.
+    // An attachment alone is a full message ("look at this") —
+    // text is then not needed.
     if (text.trim().length === 0 && attachments.length === 0) return;
     const lines = attachments.map((a) => `[Anhang: ${a.path}]`);
     const typed = text.trim();
@@ -838,11 +838,11 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
     setPendingEffort(level);
     try {
       await api.chat.setEffort(agentId, level);
-      // Keine optimistische Umbenennung — aber eine BESTAETIGTE ist keine
-      // Behauptung: das Backend antwortet erst 204, nachdem es die eigene
-      // Bestaetigungszeile der CLI gelesen hat. Bis ein neueres
-      // usage-Ereignis etwas anderes sagt, ist das die ehrlichste Zahl, die
-      // wir haben (s. confirmedEffort).
+      // No optimistic renaming — but a CONFIRMED one is not a
+      // claim: the backend only answers 204 after it has read the CLI's own
+      // confirmation line. Until a newer
+      // usage event says otherwise, this is the most honest number
+      // we have (see confirmedEffort).
       setConfirmedEffort({ level, usageAt: usage });
       setEffortSettled(true);
     } catch (err) {
@@ -875,14 +875,14 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
     textareaRef.current?.focus();
   }
 
-  /* Modell-Label: laufende Session > persistierter Standard aus settings.json
-   * (capabilities.model) > "—". Gleiche Kette wie beim Effort — vorher zeigte
-   * jede frische Session "—", obwohl das Modell laengst feststand (Operator-
-   * Befund 18.08.2026). Steht dort ein Kurz-Alias ("sonnet"), zeigen wir das
-   * Label des passenden Dropdown-Eintrags ("Sonnet"); eine volle ID bleibt
-   * verbatim. Dahinter das Paar, wie MC es kennt (`boundModel`): ein
-   * weiterer Chat hat keine Sitzungs-Fakten, der Chip sagte dort "—"
-   * (Operator-Befund 29.11.2026). */
+  /* Model label: running session > persisted default from settings.json
+   * (capabilities.model) > "—". Same chain as for effort — before, every
+   * fresh session showed "—", although the model had long been settled (operator
+   * finding 18.08.2026). If a short alias ("sonnet") is there, we show the
+   * label of the matching dropdown entry ("Sonnet"); a full ID stays
+   * verbatim. Behind it the pair as MC knows it (`boundModel`): a
+   * further chat has no session facts, the chip said "—" there
+   * (operator finding 29.11.2026). */
   const currentModel = chatModelId({ usageModel: usage?.model, capabilitiesModel: capabilities?.model, chatModel: boundModel });
   // Short and whole (user test 21.11.2026): no provider path, no build date.
   const modelLabel = currentModel
@@ -920,8 +920,8 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
           win: formatCompactTokens(win),
         })
       : "";
-  // "CLI" ist in beiden Sprachen dasselbe Wort und bleibt darum ein Literal —
-  // uebersetzt wird nur die Alternative dazu.
+  // "CLI" is the same word in both languages and therefore stays a literal —
+  // only the alternative to it is translated.
   const sourceLabel = pctSource === "estimate" ? t("contextSourceEstimate") : "CLI";
   // Prompt cache hit rate for the latest turn — the figure that matters most
   // for the local GLM (omp), where ~90% of prompt tokens come from cache.
@@ -949,18 +949,18 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
       // The composer is the app's own floor, not a strip bolted to the
       // timeline: no top border, the pill inside carries the edge.
       //
-      // (Hier stand frueher "No safe-area padding here — the app's bottom tab
-      // bar already owns env(safe-area-inset-bottom)". Das gilt nicht mehr:
-      // die untere Tab-Leiste gibt es seit 04.12.2026 nicht mehr, es gibt
-      // also nichts mehr, was den Streifen besitzt.)
+      // (This used to say "No safe-area padding here — the app's bottom tab
+      // bar already owns env(safe-area-inset-bottom)". That no longer applies:
+      // the bottom tab bar has not existed since 04.12.2026, so
+      // there is nothing left that owns the strip.)
       //
-      // pb-safe-bottom (nur Handy): iOS reserviert unten ~34 px fuer den
-      // Home-Balken. Bisher endete der Composer DARUEBER und der Streifen
-      // blieb tote Flaeche. Jetzt traegt der Container den Zuschlag, die
-      // Pille laeuft mit ihrer Rundung bis an die Kante heran statt darueber
-      // zu schweben (Operator-Wunsch 19.08.2026, iPhone 15). Der Zuschlag
-      // sitzt bewusst am Container und nicht an der Pille — sonst wuerde die
-      // Pille selbst hoeher, statt naeher an den Rand zu ruecken.
+      // pb-safe-bottom (phone only): iOS reserves ~34 px at the bottom for the
+      // home indicator. Before, the composer ended ABOVE it and the strip
+      // was dead space. Now the container carries the extra padding, the
+      // pill runs with its rounding right up to the edge instead of floating above it
+      // (operator request 19.08.2026, iPhone 15). The padding
+      // deliberately sits on the container and not on the pill — otherwise the
+      // pill itself would get taller instead of moving closer to the edge.
       className="relative px-3 pt-2 pb-safe-bottom md:pb-4 md:px-4"
     >
       {paletteVisible && (
@@ -1065,16 +1065,16 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
         style={{
           backgroundColor: C.bgElevated,
           borderRadius: "var(--radius-xl)",
-          // Beim Ziehen tritt derselbe Rahmen in die Akzentfarbe — kein
-          // zusaetzliches Overlay, das die Pille verdeckt und beim Loslassen
-          // flackert. Die Pille SELBST ist das Ziel, das sagt sie damit.
+          // While dragging, the same frame takes on the accent colour — no
+          // additional overlay that would cover the pill and
+          // flicker on release. The pill ITSELF is the target, and it says so.
           border: `1px solid ${dragging ? C.accent : focused ? C.textMuted : C.border}`,
         }}
       >
         {(attachments.length > 0 || uploading > 0) && (
-          /* Kacheln ueber dem Textfeld, innerhalb der Pille: der Anhang
-             gehoert sichtbar zur Nachricht, die man gerade schreibt — nicht
-             in eine eigene Leiste daneben. */
+          /* Tiles above the text field, inside the pill: the attachment
+             visibly belongs to the message being written — not
+             in a separate bar next to it. */
           <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {attachments.map((a) => (
               <div
@@ -1162,16 +1162,16 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
         />
 
         <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1.5">
-          {/* Anhaengen — ganz links, nur Symbol. Die Stelle, an der WhatsApp,
-              Slack und die Claude-App ihn haben (Operator-Entscheid
-              19.08.2026, Vorbild-Screenshot): man sucht ihn dort nicht, man
-              greift hin.
+          {/* Attach — far left, icon only. The spot where WhatsApp,
+              Slack and the Claude app have it (operator decision
+              19.08.2026, reference screenshot): you don't search for it there, you
+              just reach for it.
 
-              KEIN `accept`-Filter und KEIN `capture`: beides schneidet auf
-              dem Handy Wege ab. Ohne sie zeigt iOS von selbst die Auswahl
-              "Fotomediathek · Aufnehmen · Datei waehlen" — ein Knopf, alle
-              drei Faelle. Und jeder Dateityp ist ohnehin erlaubt; ob der
-              Agent ihn liest, ist seine Sache, nicht das Versprechen des UI. */}
+              NO `accept` filter and NO `capture`: both cut off paths on
+              the phone. Without them iOS itself shows the choice
+              "Photo library · Take photo · Choose file" — one button, all
+              three cases. And every file type is allowed anyway; whether the
+              agent reads it is its business, not the UI's promise. */}
           <input
             ref={fileInputRef}
             data-testid="attachment-input"
@@ -1180,8 +1180,8 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
             className="hidden"
             onChange={(e) => {
               void addFiles(Array.from(e.target.files ?? []));
-              // Zuruecksetzen, sonst loest dieselbe Datei beim zweiten Mal
-              // kein change-Ereignis aus.
+              // Reset, otherwise the same file does not trigger a
+              // change event the second time.
               e.target.value = "";
             }}
           />
@@ -1203,9 +1203,9 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
           {!noEffort && (
           <div className="relative min-w-0 max-w-40" ref={modelBoxRef}>
             {modelOptions.length === 0 ? (
-              /* Fremde CLI (kimi, omp): das Backend meldet explizit keine
-                 /model-Aliasse — dann ist der Chip ein ehrliches Label statt
-                 eines Dropdowns, das Kauderwelsch in die TUI tippen wuerde. */
+              /* Foreign CLI (kimi, omp): the backend explicitly reports no
+                 /model aliases — then the chip is an honest label instead of
+                 a dropdown that would type gibberish into the TUI. */
               <span
                 data-testid="model-chip-static"
                 title={modelTitle}
@@ -1397,25 +1397,25 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
           {modeSlot && <span className={SLOT_HIT_44}>{modeSlot}</span>}
           {!noEffort && (currentEffort ||
             (effortSupported && effortLevels.length > 0) ||
-            /* Der Chip erscheint AUCH ohne bekannte Stufe, sobald das Backend
-               einen Grund mitliefert. Genau dieser Fall — openclaude auf einem
-               Modell ohne Effort-Stufen — hatte vorher weder Wert noch Regler
-               und verschwand damit spurlos; der Tooltip ist die einzige Stelle,
-               an der die Erklaerung ueberhaupt ankommt.
+            /* The chip appears EVEN without a known level, as soon as the backend
+               supplies a reason. Exactly this case — openclaude on a
+               model without effort levels — used to have neither value nor slider
+               and thus vanished without a trace; the tooltip is the only place
+               where the explanation arrives at all.
 
-               OHNE Kopplung an `displayLevels`: das Backend liefert fuer
-               `foreign_harness` (kimi, omp) und `no_pane` (Hermes, Jarvis) hart
-               eine LEERE Stufenliste — die Bedingung schloss also ausgerechnet
-               zwei der drei Begruendungen aus, und sie erreichten die
-               Oberflaeche nie. Ein Grund ohne Stufen ist kein Widerspruch,
-               sondern der Normalfall: die Saeule bleibt dann leer (nichts
-               behaupten), der Satz steht trotzdem da. */
+               WITHOUT coupling to `displayLevels`: for
+               `foreign_harness` (kimi, omp) and `no_pane` (host bridges, voice) the backend hard-returns
+               an EMPTY level list — so the condition excluded precisely
+               two of the three reasons, and they never reached the
+               surface. A reason without levels is no contradiction,
+               but the normal case: the column then stays empty (claim
+               nothing), the sentence is still there. */
             capabilities?.effortReason) &&
             // A picker needs levels to offer. No capabilities, `canSwitchEffort:
             // false`, or an empty list all mean the same thing here: show the
-            // level, don't pretend it can be changed. Umgekehrt gilt: kann der
-            // Agent umschalten, gehoert der Chip hin — auch bevor die Session
-            // ihr erstes usage-Ereignis geschrieben hat.
+            // level, don't pretend it can be changed. Conversely: if the
+            // agent can switch, the chip belongs there — even before the session
+            // has written its first usage event.
             (effortSupported && effortLevels.length > 0 ? (
               <div className="relative" ref={effortBoxRef}>
                 <button
@@ -1438,12 +1438,12 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                   }}
                 >
                   <Brain size={15} strokeWidth={1.75} aria-hidden="true" />
-                  {/* Fuellstands-Saeule (Vorbild Claude-Desktop-App): die Hoehe
-                      des gruenen Segments IST die Stufe — von unten gefuellt,
-                      low = kleiner Rest, ultracode = voll. Ohne bekannte Stufe
-                      ("auto") bleibt die Saeule leer: nichts behaupten. Der
-                      exakte Wert steht beim Oeffnen am Regler und fuer
-                      Screenreader im aria-label. */}
+                  {/* Fill-level column (modelled on the Claude desktop app): the height
+                      of the green segment IS the level — filled from the bottom,
+                      low = small remainder, ultracode = full. Without a known level
+                      ("auto") the column stays empty: claim nothing. The
+                      exact value is shown on the slider when opened and for
+                      screen readers in the aria-label. */}
                   <span
                     aria-hidden="true"
                     className="relative inline-block w-[4px] h-[15px] rounded-full overflow-hidden shrink-0"
@@ -1462,12 +1462,12 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                   </span>
                 </button>
                 {effortOpen && (
-                  /* Schieberegler statt Liste (Operator-Wunsch 18.08.2026, nach
-                     dem Vorbild der Claude-Desktop-App). Die Stufen sind eine
-                     ECHTE Reihenfolge — von sparsam nach gruendlich — und ein
-                     Regler zeigt diese Ordnung, wo eine Liste sie nur behauptet.
-                     Die Stufen kommen weiterhin ausschliesslich aus den
-                     Capabilities des Harness, nichts davon steht hier fest. */
+                  /* Slider instead of list (operator request 18.08.2026, modelled on
+                     the Claude desktop app). The levels are a
+                     REAL order — from frugal to thorough — and a
+                     slider shows this order where a list merely asserts it.
+                     The levels still come exclusively from the
+                     harness capabilities, none of it is hard-coded here. */
                   <PopoverPortal>
                   <div
                     ref={effortPopRef}
@@ -1493,16 +1493,16 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                       aria-valuetext={effortWord(sliderLabel)}
                       disabled={pendingEffort != null}
                       autoFocus
-                      /* Ziehen aendert nur die Vorschau. Gesendet wird erst beim
-                         Loslassen — sonst schickt ein einziger Zug ueber den
-                         Regler fuenf Umschalt-Befehle in die TUI. */
+                      /* Dragging only changes the preview. Sending happens only on
+                         release — otherwise a single drag across the
+                         slider sends five switch commands into the TUI. */
                       onChange={(e) => setDraftIndex(Number(e.target.value))}
                       onPointerUp={commitSlider}
-                      /* Tastatur: Pfeiltasten sind VORSCHAU — sonst schickt
-                         jede einzelne Pfeiltaste einen Umschalt-Befehl in die
-                         TUI. Bestaetigt wird mit Enter (oder implizit beim
-                         Verlassen des Reglers); Escape verwirft (siehe
-                         Dokument-Listener oben, der draftIndex zuerst nullt). */
+                      /* Keyboard: arrow keys are PREVIEW — otherwise
+                         every single arrow key sends a switch command into the
+                         TUI. Confirmation is with Enter (or implicitly on
+                         leaving the slider); Escape discards (see
+                         document listener above, which nulls draftIndex first). */
                       onKeyUp={(e) => { if (e.key === "Enter") commitSlider(); }}
                       onBlur={commitSlider}
                       className="w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-wait"
@@ -1519,12 +1519,12 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                       >
                         {effortWord(sliderLabel)}
                       </span>
-                      {/* Pro Stufe, nicht pauschal: low/medium/high/xhigh
-                          schreiben den persistierten Standard des Agenten um,
-                          max/ultracode gelten nur fuer die laufende Session
-                          (CLI-Design, empirisch belegt in agent_chat_input.py).
-                          Genau diese Frage — "ueberlebt das meine Session?" —
-                          muss am gewaehlten Wert stehen, nicht im Kleingedruckten. */}
+                      {/* Per level, not blanket: low/medium/high/xhigh
+                          rewrite the agent's persisted default,
+                          max/ultracode apply only to the running session
+                          (CLI design, empirically confirmed in agent_chat_input.py).
+                          Exactly this question — "does it survive my session?" —
+                          must be shown on the chosen value, not in the fine print. */}
                       <span className="text-[10px]" style={{ color: C.textMuted }}>
                         {capabilities?.effortScope === "session" ||
                         isSessionOnlyEffort(effortLevels[sliderIndex])
@@ -1534,18 +1534,18 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                             : t("effortBecomesDefault")}
                       </span>
                       {pendingEffort != null && (
-                        /* "…" solange der Wechsel unterwegs ist. Ein Haken
-                           erscheint nie vorab — bestaetigt wird erst, was das
-                           Transkript meldet. */
+                        /* "…" while the switch is in flight. A checkmark
+                           never appears in advance — only what the
+                           transcript reports is confirmed. */
                         <span className="ml-auto text-[10px]" style={{ color: C.textMuted }}>
                           {t("effortApplying")}
                         </span>
                       )}
                     </div>
                     {effortResetLevel && (
-                      /* Neben-Knopf (K11): Text ohne Rahmen, Fingerziel
-                         44 px am Handy. Akzent, solange die Session auf der
-                         konfigurierten Stufe steht. */
+                      /* Side button (K11): text without a frame, finger target
+                         44 px on phone. Accent while the session is on the
+                         configured level. */
                       <button
                         type="button"
                         data-testid="effort-default"
@@ -1565,25 +1565,25 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                 )}
               </div>
             ) : displayLevels.length > 0 || capabilities?.effortReason ? (
-              /* Read-only-Variante des Brain-Chips (Operator-Wunsch 18.08.2026:
-                 Boss zeigte das nackte Alt-Label). Gleiche Optik wie der
-                 schaltbare Knopf — Gehirn + Saeule — aber als span ohne Aktion:
-                 die Leiter kommt vom Backend (canSwitchEffort=false heisst
-                 "kennt der Harness", nicht "darfst du druecken"), die Stufe aus
-                 dem usage-Ereignis. Der Tooltip sagt ehrlich, warum hier nichts
-                 zu klicken ist.
+              /* Read-only variant of the brain chip (operator request 18.08.2026:
+                 a lead agent showed the bare fallback label). Same look as the
+                 switchable button — brain + column — but as a span without action:
+                 the ladder comes from the backend (canSwitchEffort=false means
+                 "the harness knows it", not "you may press it"), the level from
+                 the usage event. The tooltip honestly says why there is nothing
+                 to click here.
 
-                 Auch OHNE Stufenleiter (fremde CLI, Runtime ohne Terminal):
-                 dann bleibt die Saeule leer — `staticFillPct` ist 0, sobald
-                 keine Stufe zuzuordnen ist — und der Chip traegt nur noch den
-                 Grund. Das ist der ganze Zweck des Grundes. */
-              /* Seit 22.10.2026 ein Knopf: der Grund stand nur im title — und den
-                 zeigt ein Handy nie. Antippen oeffnet denselben Satz als kleines
-                 Popover (gleiche Optik und Schliess-Regeln wie der Regler:
-                 Klick daneben / Escape, `effortBoxRef`). Gesperrt bleibt
-                 gesperrt: es oeffnet sich nur die Erklaerung, nie ein Regler.
-                 Fingerziel am Handy 44 px (K11) — die Flaeche waechst, die
-                 sichtbare Pille nicht (-my-1 haelt die Zeilenhoehe). */
+                 Also WITHOUT a level ladder (foreign CLI, runtime without terminal):
+                 then the column stays empty — `staticFillPct` is 0 as soon as
+                 no level can be assigned — and the chip carries only the
+                 reason. That is the whole purpose of the reason. */
+              /* Since 22.10.2026 a button: the reason was only in the title — and a phone
+                 never shows that. Tapping opens the same sentence as a small
+                 popover (same look and closing rules as the slider:
+                 click outside / Escape, `effortBoxRef`). Locked stays
+                 locked: only the explanation opens, never a slider.
+                 Finger target on phone 44 px (K11) — the area grows, the
+                 visible pill does not (-my-1 keeps the row height). */
               <div className="relative" ref={effortBoxRef}>
                 <button
                   type="button"
@@ -1642,9 +1642,9 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
                 )}
               </div>
             ) : (
-              /* Aeltere Backends ohne Stufenleiter in den Capabilities: ohne
-                 Leiter waere jede Saeulen-Fuellung geraten — dann lieber der
-                 ehrliche Text. */
+              /* Older backends without a level ladder in the capabilities: without
+                 a ladder every column fill would be guessed — better the
+                 honest text. */
               <span
                 data-testid="effort-chip-static"
                 title={effortReasonText(capabilities, currentModel, t)}

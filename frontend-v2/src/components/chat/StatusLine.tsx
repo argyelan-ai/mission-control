@@ -81,45 +81,45 @@ interface StatusDisplay {
 }
 
 /**
- * Wechselnde Verben fuer den Arbeits-Zustand (Operator-Wunsch 18.08.2026, nach
- * dem Vorbild der Claude-Code-CLI). Ein starres "Arbeitet…" ueber Minuten sieht
- * aus wie ein eingefrorenes UI; ein Wort, das sich alle paar Sekunden aendert,
- * zeigt Leben — ohne etwas zu behaupten, das wir nicht wissen. Deshalb sind alle
- * Begriffe bewusst inhaltsleer: sie beschreiben NICHT, was der Agent tut (das
- * wuesste nur er selbst), sondern nur DASS er laeuft. Der pulsierende Punkt
- * bleibt das eigentliche Signal.
+ * Rotating verbs for the working state (operator request 2026-08-18, modeled
+ * on the Claude Code CLI). A rigid "Working…" over minutes looks
+ * like a frozen UI; a word that changes every few seconds
+ * shows life — without claiming anything we do not know. That is why all
+ * terms are deliberately content-free: they do NOT describe what the agent is doing (only
+ * it would know that), but only THAT it is running. The pulsing dot
+ * remains the actual signal.
  */
-/** Die Liste steht im Katalog (`sessions.status.workingWords`, EN/DE), mit `|`
- *  getrennt — next-intl liefert keine Arrays. */
+/** The list lives in the catalog (`sessions.status.workingWords`, EN/DE), separated
+ *  by `|` — next-intl does not deliver arrays. */
 function useWorkingWords(): readonly string[] {
   const t = useTranslations("sessions.status");
   return t("workingWords").split("|");
 }
 
-/** Wie lange ein Wort stehen bleibt. Kurz genug, dass es lebendig wirkt, lang
- *  genug, dass man es zu Ende lesen kann, bevor es wechselt. */
+/** How long a word stays. Short enough to feel alive, long
+ *  enough to read it to the end before it changes. */
 export const WORKING_WORD_INTERVAL_MS = 4000;
 
-/** Liefert das aktuelle Arbeits-Verb und rotiert es, solange gearbeitet wird.
- *  Der Startpunkt wird bei jedem NEUEN Arbeitsabschnitt neu gewuerfelt, damit
- *  nicht jeder Zug mit demselben Wort beginnt; steht der Agent still, laeuft
- *  kein Timer (kein Rendern im Ruhezustand). */
+/** Returns the current working verb and rotates it while work is going on.
+ *  The starting point is re-rolled on every NEW work segment, so
+ *  not every turn begins with the same word; while the agent is idle, no
+ *  timer runs (no rendering at rest). */
 function useWorkingWord(active: boolean): string {
   const WORKING_WORDS = useWorkingWords();
   const [tick, setTick] = useState(0);
   const [seed, setSeed] = useState(0);
 
-  // Gewuerfelt wird im Effekt, NICHT im Render (Review 20.08.2026). Vorher
-  // standen `seed.current = Math.random()…` und `wasActive.current = active`
-  // im Render-Koerper — beides verbietet React, und beides hatte eine echte
-  // Folge: der Server-Render wuerfelte ein anderes Verb als der Client beim
-  // Hydrieren (Hydration-Mismatch, im Test durch zwei ungleiche
-  // renderToStaticMarkup-Ausgaben belegt), und unter Concurrent Rendering
-  // liess ein verworfener Render `wasActive.current = true` stehen, womit der
-  // naechste Zug NICHT neu wuerfelte — genau das, was die Zufallsauswahl
-  // verhindern soll. Der Effekt haengt ohnehin an `active` und laeuft damit
-  // exakt einmal pro Arbeitsabschnitt. `tick` faengt dabei wieder bei 0 an,
-  // damit das erste Wort eines Zuges sein volles Intervall steht.
+  // The roll happens in the effect, NOT in render (review 2026-08-20). Before,
+  // `seed.current = Math.random()…` and `wasActive.current = active`
+  // were in the render body — React forbids both, and both had a real
+  // consequence: the server render rolled a different verb than the client on
+  // hydration (hydration mismatch, proven in the test by two unequal
+  // renderToStaticMarkup outputs), and under concurrent rendering
+  // a discarded render left `wasActive.current = true` behind, so the
+  // next turn did NOT re-roll — exactly what the random selection
+  // is meant to prevent. The effect depends on `active` anyway and thus runs
+  // exactly once per work segment. `tick` starts again at 0 there,
+  // so the first word of a turn stays for its full interval.
   useEffect(() => {
     if (!active) return;
     setSeed(Math.floor(Math.random() * WORKING_WORDS.length));
@@ -230,8 +230,8 @@ function resolveDisplay(
 
   switch (state.status) {
     case "working":
-      // Ein laufendes Werkzeug ist konkreter als jedes Verb: es stammt aus
-      // dem Transkript, nicht aus geratenem Bildschirmtext (Befund 10.09.2026).
+      // A running tool is more concrete than any verb: it comes from
+      // the transcript, not from guessed screen text (finding 2026-09-10).
       if (activity) {
         return { dotColor: STATUS.busy, textColor: STATUS_TEXT.info, label: activity.title, pulse: true };
       }
@@ -261,14 +261,14 @@ function resolveDisplay(
 }
 
 /**
- * Das Arbeits-Wort buchstabenweise (Livefeed-Look, Operator-Wunsch
- * 04.09.2026): jeder Buchstabe ist ein eigenes <span>, damit ein Lichtlauf
- * durch die Buchstaben ziehen und ein neues Wort buchstabenweise
- * hereinkommen kann (CSS `.status-letter`, globals.css). Die Ellipse bleibt
- * ein ruhiges Zeichen am Ende. Der `key` am Wort sorgt dafuer, dass beim
- * Wechsel neue Buchstaben eingehaengt werden — ihre Eintritts-Animation ist
- * der „Swap". Nur der Arbeits-Zustand wird so gesetzt; jede andere Zeile
- * bleibt schlichter Text.
+ * The working word letter by letter (live-feed look, operator request
+ * 2026-09-04): each letter is its own <span>, so a light sweep can
+ * run through the letters and a new word can come in letter by letter
+ * (CSS `.status-letter`, globals.css). The ellipsis stays
+ * a calm character at the end. The `key` on the word ensures that on
+ * change new letters are mounted — their entry animation is
+ * the "swap". Only the working state is set this way; every other line
+ * stays plain text.
  */
 function LetterWord({ word }: { word: string }) {
   return (
@@ -304,8 +304,8 @@ export function StatusLine({
   const t = useTranslations("sessions.status");
   const tAll = useTranslations();
   const locale = useLocale();
-  // Der Hook muss VOR jedem fruehen Return laufen (Regeln der Hooks); er ist nur
-  // aktiv, wenn wirklich gearbeitet wird, und laesst sonst keinen Timer laufen.
+  // The hook must run BEFORE any early return (rules of hooks); it is only
+  // active when work is really going on, and otherwise lets no timer run.
   const workingWord = useWorkingWord(connected && state?.status === "working" && !sending);
   const modelLate = useWaitedTooLong(connected && state?.status === "waiting_model", task?.deliveredAt);
   const display = resolveDisplay(state, connected, aliveness, sending, workingWord, activity, t, loading, hasTerminal, modelLate);
@@ -313,8 +313,8 @@ export function StatusLine({
   // Only a running CHAT turn shows its tool title (mono, one line).
   const toolRuns = !sending && aliveness !== "ended" && connected && !!activity
     && state?.status === "working";
-  // Buchstaben-Lauf nur fuer das Verb; ein Werkzeug-Titel steht ruhig da
-  // (Monospace, eine Zeile, abgeschnitten — nichts springt).
+  // Letter sweep only for the verb; a tool title stands calmly
+  // (monospace, one line, truncated — nothing jumps).
   const showVerb = working && !activity;
 
   // A task section in the chat (spec A): the task is named, as a link.
@@ -385,9 +385,9 @@ export function StatusLine({
       style={{ color: display.textColor }}
       aria-live="polite"
     >
-      {/* Leucht-Punkt mit auslaufendem Ring, solange etwas passiert (CSS
-          `.status-dot[data-live]`); still und ohne Schein in jedem Ruhe- oder
-          Warnzustand. Farbe bleibt die des Zustands. */}
+      {/* Glowing dot with a fading ring while something is happening (CSS
+          `.status-dot[data-live]`); still and without glow in every idle or
+          warning state. Color stays that of the state. */}
       <span
         data-testid="status-dot"
         data-live={display.pulse}

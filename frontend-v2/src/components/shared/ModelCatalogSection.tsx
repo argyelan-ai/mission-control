@@ -1,24 +1,24 @@
 "use client";
 
 /**
- * ModelCatalogSection — Anbieter-Modellkatalog auf /runtimes.
+ * ModelCatalogSection — provider model catalogue on /runtimes.
  *
- * Leitprinzip: Der Katalog sagt NUR „diese Modelle gibt es beim Anbieter",
- * niemals „dieses Modell läuft". Die laufende Wahrheit bleibt allein
- * runtime.model_identifier. Ein Katalog-Modell wird per „Als Runtime anlegen"
- * zu einer Runtime-Zeile — danach taucht es im bestehenden RuntimeSwitchModal
- * auf. Es gibt hier bewusst KEINEN zweiten Switch-Pfad und kein Modell-Dropdown
- * am Agent.
+ * Guiding principle: the catalogue says ONLY "these models exist at the provider",
+ * never "this model is running". The running truth stays solely
+ * runtime.model_identifier. A catalogue model becomes a runtime row via
+ * "Add as runtime" — afterwards it shows up in the existing RuntimeSwitchModal.
+ * There is deliberately NO second switch path here and no model dropdown
+ * on the agent.
  *
- * Ehrliche Status-Darstellung ist der Kern: eine leere oder unvollständige
- * Liste wird nie als „keine Modelle" getarnt — jeder Fehlerzustand nennt
- * seinen Grund.
+ * Honest status display is the core: an empty or incomplete
+ * list is never disguised as "no models" — every error state names
+ * its reason.
  *
- * Struktur folgt der CliToolsSection (Fleet-Sektion + „Update verfügbar"-Badge
- * + Aktions-Button), nur mit Modellen statt CLI-Binaries. Styling: ausschliesslich
- * semantische Klassen aus globals.css, keine lib/colors.ts-Konstanten, kein
- * inline style={{}} — damit die anstehende Kontrast-Nachkalibrierung der Tokens
- * automatisch durchzieht.
+ * Structure follows the CliToolsSection (fleet section + "update available" badge
+ * + action button), only with models instead of CLI binaries. Styling: exclusively
+ * semantic classes from globals.css, no lib/colors.ts constants, no
+ * inline style={{}} — so the upcoming contrast recalibration of the tokens
+ * carries through automatically.
  */
 
 import { useMemo, useState } from "react";
@@ -53,14 +53,14 @@ import { ListRow, MetaChip, MetaText, RowAction } from "@/components/shared/List
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { boxLabel } from "@/components/shared/RuntimePill";
 
-// ── Status-Vokabular ─────────────────────────────────────────────────────────
-// Jeder Zustand bekommt eigene Worte. „unreachable" darf NIE wie „leer"
-// aussehen, „credential_missing" nie wie „Anbieter hat nichts".
+// ── Status vocabulary ─────────────────────────────────────────────────────────
+// Every state gets its own words. "unreachable" must NEVER look like "empty",
+// "credential_missing" never like "provider has nothing".
 
 interface StatusChrome {
   /** Kurzlabel in der Kopfzeile. */
   labelKey: string;
-  /** Erklärender Satz im Hinweisband (null = kein Band, alles in Ordnung). */
+  /** Explanatory sentence in the notice band (null = no band, everything fine). */
   headlineKey: string | null;
   tone: "ok" | "warn" | "err" | "idle";
   Icon: typeof AlertTriangle;
@@ -156,11 +156,11 @@ function ModelRow({
   binding: boolean;
 }) {
   const t = useTranslations("runtimes.modelCatalog");
-  // cli_only: existiert nur im CLI selbst, der Provider-Endpoint lehnt es ab.
-  // Es wird gezeigt (der Operator soll wissen, dass es das Modell gibt), aber
-  // NICHT als „neu" beworben und nicht zum Anlegen angeboten — das Backend
-  // würde den Bind ohnehin mit 422 ablehnen. Eine Option anzubieten, die dann
-  // scheitert, wäre schlechter als sie wegzulassen.
+  // cli_only: exists only in the CLI itself, the provider endpoint rejects it.
+  // It is shown (the operator should know the model exists), but
+  // NOT advertised as "new" and not offered for creation — the backend
+  // would reject the bind with 422 anyway. Offering an option that then
+  // fails would be worse than leaving it out.
   const isCliOnly = model.cli_only === true;
   const isNew = model.bound === false && !isCliOnly;
 
@@ -254,12 +254,12 @@ function ProviderGroup({
   const newCount = provider.new_count ?? models.filter((m) => !m.bound).length;
   const chrome = STATUS_CHROME[provider.status] ?? STATUS_CHROME.ok;
 
-  // „Keine Modelle" ist eine AUSSAGE — sie darf nur fallen, wenn die Probe
-  // wirklich durchlief. Bei jedem Fehlerzustand spricht stattdessen das Band.
+  // "No models" is a STATEMENT — it may only be made when the probe
+  // really ran through. In every error state the band speaks instead.
   const probeSucceeded = provider.status === "ok";
 
-  // Standard: aufgeklappt, wenn es etwas Neues gibt ODER etwas nicht stimmt —
-  // sonst bleibt die Seite ruhig (Anthropic allein liefert 11 Modelle).
+  // Default: expanded when there is something new OR something is wrong —
+  // otherwise the page stays calm (Anthropic alone delivers 11 models).
   // A sleeping box has nothing to unfold — its banner says everything.
   const notAsked = UNPROBED.has(provider.status);
   const [open, setOpen] = useState(newCount > 0 || (!probeSucceeded && !notAsked));
@@ -279,7 +279,7 @@ function ProviderGroup({
       data-status={provider.status}
       className="rounded-lg border border-subtle bg-elevated overflow-hidden"
     >
-      {/* Kopfzeile — eine Zeile: Status, Name, Protokoll, Anzahl, Prüfzeit. */}
+      {/* Header row — one line: status, name, protocol, count, probe time. */}
       <ListRow
         testId="catalog-provider-row"
         tone={
@@ -429,8 +429,8 @@ export function ModelCatalogSection({ embedded = false }: { embedded?: boolean }
       api.modelCatalog.bind(provider.key, model.id),
     onSuccess: (res, vars) => {
       setPending(null);
-      // Die neue Zeile muss sofort in der Runtime-Liste dieser Seite stehen —
-      // erst dadurch erscheint sie im bestehenden RuntimeSwitchModal.
+      // The new row must appear in this page's runtime list immediately —
+      // only then does it show up in the existing RuntimeSwitchModal.
       queryClient.invalidateQueries({ queryKey: ["runtimes"] });
       queryClient.invalidateQueries({ queryKey: ["model-catalog"] });
       const slug = res?.slug;
@@ -444,7 +444,7 @@ export function ModelCatalogSection({ embedded = false }: { embedded?: boolean }
     },
     onError: (err: Error) => {
       setPending(null);
-      // 409 = Slug-Kollision mit einem ANDEREN Modell — kein stiller Fehlschlag.
+      // 409 = slug collision with a DIFFERENT model — no silent failure.
       addNotification({
         type: "error",
         message: err.message.includes("409")

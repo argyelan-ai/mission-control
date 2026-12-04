@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * MarkdownContent — der eine Markdown-Renderer der Chat-Oberflächen.
+ * MarkdownContent — the one markdown renderer of the chat surfaces.
  *
- * Lag bis zum Gruppenchat (ADR-075) als lokale Funktion in ChatMessage.tsx.
- * Der Gruppenraum rendert dieselben Inhalte (Agenten-Beiträge, Lead-Synthese,
- * Ergebnis-Dokument) und soll dabei nicht anders aussehen als der 1:1-Chat —
- * eine zweite Kopie wäre genau die Drift, die man später nicht mehr findet.
- * Verhalten unverändert; ChatMessage importiert jetzt von hier.
+ * Until the group chat (ADR-075) it lived as a local function in ChatMessage.tsx.
+ * The group room renders the same content (agent contributions, lead synthesis,
+ * result document) and should not look different from the 1:1 chat —
+ * a second copy would be exactly the drift that can no longer be found later.
+ * Behaviour unchanged; ChatMessage now imports from here.
  */
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -27,27 +27,27 @@ import { C } from "@/lib/colors";
 // flattens every heading to one weighted body step and drops the display
 // rhythm; the content is unchanged, only its volume. ────────────────────────
 
-// Ein gefencer Block (<pre><code>) ist CODE, egal ob er einen Language-Tag
-// traegt — "```" ohne Tag ist im Agenten-Alltag der Normalfall. Ueber den
-// Context bekommt das <code> das mit und rendert ohne Inline-Pill-Styling;
-// das <pre> selbst ist der Block-Kasten und der horizontale Scroller.
+// A fenced block (<pre><code>) is CODE, whether or not it carries a language tag
+// — "```" without a tag is the normal case in everyday agent use. Via the
+// context the <code> learns this and renders without inline-pill styling;
+// the <pre> itself is the block box and the horizontal scroller.
 const InCodeBlock = createContext(false);
 
 export function MarkdownContent({ content, compact = false }: { content: string; compact?: boolean }) {
   const headingClass = compact ? "text-[14px] font-semibold mb-1 mt-2.5" : null;
   return (
     <ReactMarkdown
-      // Ohne GFM kennt react-markdown weder Tabellen noch ~~durchgestrichen~~
-      // noch Aufgabenlisten — die Pipe-Zeilen einer Tabelle landeten als
-      // Fliesstext im Chat (Operator-Befund 01.09.2026). Agenten schreiben
-      // ihre Ergebnisse haeufig als Tabelle; das ist keine Randnotiz.
+      // Without GFM react-markdown knows neither tables nor ~~strikethrough~~
+      // nor task lists — the pipe rows of a table ended up as
+      // running text in the chat (operator finding 01.09.2026). Agents write
+      // their results often as a table; that is no side note.
       remarkPlugins={[remarkGfm]}
       components={{
-        // Ueberschriften tragen ihre Ebene in der FARBE, nicht nur in der
-        // Groesse — so wie Claude Code es im Terminal tut. Drei gleich
-        // eingefaerbte Stufen lesen sich in einer langen Antwort als eine
-        // einzige Ebene, und die Gliederung geht verloren (Marks Wunsch
-        // 01.09.2026). Die Akzentfarbe fuehrt, danach zwei Textstufen.
+        // Headings carry their level in COLOUR, not only in
+        // size — just as Claude Code does in the terminal. Three equally
+        // coloured levels read in a long answer as a single
+        // level, and the outline is lost (operator request
+        // 01.09.2026). The accent colour leads, then two text levels.
         h1: ({ children }) => <h1 className={headingClass ?? "text-lg font-bold mb-3 mt-4"} style={{ color: C.accent }}>{children}</h1>,
         h2: ({ children }) => <h2 className={headingClass ?? "text-base font-semibold mb-2 mt-4"} style={{ color: "var(--color-text-primary)" }}>{children}</h2>,
         h3: ({ children }) => <h3 className={headingClass ?? "text-sm font-semibold mb-1.5 mt-3"} style={{ color: "var(--color-text-secondary)" }}>{children}</h3>,
@@ -84,13 +84,13 @@ export function MarkdownContent({ content, compact = false }: { content: string;
           </li>
         ),
         pre: ({ children }) => (
-          // Der Scroller sitzt hier, nicht auf dem <code>: ein gefencer Block
-          // ohne Language-Tag erreicht den Inline-Zweig nie als "isBlock" —
-          // und ein <pre> ohne eigenen Scroller zieht mit `white-space: pre`
-          // das ganze Transkript seitwaerts, obwohl seine Zeilen nur
-          // Leerzeichen enthalten (Operator-Befund 19.09.2026, iPhone:
-          // scrollWidth 568 vs clientWidth 390). overflow-wrap hilft in einem
-          // <pre> nicht — kein Wrap-Point, kein Umbruch.
+          // The scroller sits here, not on the <code>: a fenced block
+          // without a language tag never reaches the inline branch as "isBlock" —
+          // and a <pre> without its own scroller drags the whole transcript
+          // sideways with `white-space: pre`, even though its lines contain only
+          // spaces (operator finding 19.09.2026, iPhone:
+          // scrollWidth 568 vs clientWidth 390). overflow-wrap does not help in a
+          // <pre> — no wrap point, no line break.
           <InCodeBlock.Provider value={true}>
             <pre
               className="block px-4 py-3 rounded-dense text-xs font-mono mb-3 overflow-x-auto"
@@ -121,8 +121,8 @@ export function MarkdownContent({ content, compact = false }: { content: string;
             </code>
           );
         },
-        // Tabellen scrollen in ihrem eigenen Kasten: eine breite Tabelle darf
-        // die Seite nicht seitwaerts schieben (auf dem Handy sonst garantiert).
+        // Tables scroll in their own box: a wide table must not
+        // push the page sideways (guaranteed on a phone otherwise).
         table: ({ children }) => (
           <div className="mb-3 overflow-x-auto" style={{ border: `1px solid ${C.border}`, borderRadius: "var(--radius-md, 6px)" }}>
             <table className="w-full text-[13px]" style={{ borderCollapse: "collapse" }}>{children}</table>

@@ -108,8 +108,8 @@ export function StartStep({ state, update }: WizardStepProps) {
               <Icon size={18} style={{ color: active ? C.accent : "var(--color-text-muted)" }} />
               <div
                 className="text-sm font-medium mt-2"
-                // System A: aktiv/inaktiv trägt die Fläche + der Rahmen (oben), nicht die
-                // Textfarbe — Akzent und text-primary stehen 1.06:1 zueinander.
+                // System A: active/inactive is carried by the surface + the border (above), not the
+                // text colour - accent and text-primary stand at 1.06:1 to each other.
                 style={{ color: "var(--color-text-primary)" }}
               >
                 {t(m.key)}

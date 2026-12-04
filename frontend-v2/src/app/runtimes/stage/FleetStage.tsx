@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * FleetStage — die neue Fleet-Ansicht v2 „Die Bühne" (Spec, Welle 4).
+ * FleetStage — the new fleet view v2 "The Stage" (spec, wave 4).
  *
- * Gruppiert wie die heutige Seite (`grouping.ts`), aber auf Modell-Ebene
- * statt Box-Ebene: ein laufendes Modell = eine Karte (`Stage`), mit Head +
- * Worker als Mitgliedern. Freie erreichbare Boxen werden `FreeBox`,
- * schlafende/aus `AsleepBox`. Läuft nichts und sind Boxen frei, zeigt die
- * Seite den Leer-Zustand (Spec §3).
+ * Grouped like today's page (`grouping.ts`), but at model level
+ * instead of box level: one running model = one card (`Stage`), with head +
+ * worker as members. Free reachable boxes become `FreeBox`,
+ * sleeping/off ones `AsleepBox`. If nothing is running and boxes are free, the
+ * page shows the empty state (spec §3).
  */
 
 import { useMemo, useState } from "react";
@@ -103,12 +103,12 @@ function StageRow({
   const devices = useDevices();
   const memberOf = new Map((runtime.member_hosts ?? []).map((m) => [m.host_id, m]));
 
-  // Cockpit-Fund 06.09.2026 (Team-Lead-Sichtprüfung): die Connection-URL muss
-  // die Slot-Runtime dieser Box zeigen (ADR-078, `is_slot=true`), NICHT den
-  // Endpoint der laufenden Engine (`runtime` hier ist `pickServing()` — kann
-  // an der LAN-Adresse hängen, während die Slot-Zeile die stabile Adresse
-  // trägt, an der die Agenten wirklich hängen). Jedes Mitglied trägt darum
-  // seine EIGENE Slot-Runtime, nicht die der Bühne.
+  // Cockpit finding 2026-09-06 (team lead visual check): the connection URL must
+  // show this box's slot runtime (ADR-078, `is_slot=true`), NOT the
+  // endpoint of the running engine (`runtime` here is `pickServing()` — may
+  // sit on the LAN address while the slot row carries the stable address
+  // the agents are really attached to). Each member therefore carries
+  // its OWN slot runtime, not the stage's.
   const members: BoxCockpitMember[] = hostIds
     .map((id) => groupsByHostId.get(id))
     .filter((g): g is HostGroup => !!g)
@@ -217,10 +217,10 @@ interface CockpitState {
   members: BoxCockpitMember[];
   runtime: Runtime | null;
   activeHostId: string;
-  /** Review #440 Fund 2 (06.09.2026): das Zahnrad, das das Cockpit geöffnet
-   *  hat — beim Schliessen bekommt es den Fokus zurück (Spec §4 "Fokus-
-   *  Rückgabe"). `document.activeElement` ist im Klick-Handler synchron
-   *  bereits der geklickte Button, darum kein eigener Ref pro Aufrufer nötig. */
+  /** Review #440 finding 2 (2026-09-06): the gear that opened the cockpit
+   *  — on closing it gets the focus back (spec §4 "focus
+   *  return"). `document.activeElement` is synchronously already the clicked button
+   *  in the click handler, so no separate ref per caller is needed. */
   triggerElement: HTMLElement | null;
 }
 
@@ -240,14 +240,14 @@ export function FleetStage({
   const devices = useDevices();
   // Bench W1 P1: which live card gets "Testen" (and which one leads, K11).
   const benchSummary = useBenchRuntimeSummary();
-  // Das Cockpit (Zahnrad, Spec §4) — ersetzt seit PR 5 das alte
-  // RuntimeDetailPanel für Stage/FreeBox/AsleepBox. `onOpen` bleibt nur noch
-  // für EmptyStage's "Start model" (öffnet den Rezept-Umschalter-Kontext,
-  // kein Box-Cockpit).
+  // The cockpit (gear, spec §4) — replaces the old
+  // RuntimeDetailPanel since PR 5 for Stage/FreeBox/AsleepBox. `onOpen` remains only
+  // for EmptyStage's "Start model" (opens the recipe-switcher context,
+  // not a box cockpit).
   const [cockpit, setCockpit] = useState<CockpitState | null>(null);
 
-  // Der Klick-Handler ruft dies synchron auf — `document.activeElement` ist
-  // in diesem Moment noch der geklickte Zahnrad-Knopf.
+  // The click handler calls this synchronously — `document.activeElement` is
+  // at this moment still the clicked gear button.
   const openCockpit = (payload: Omit<CockpitState, "triggerElement">) => {
     const triggerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setCockpit({ ...payload, triggerElement });
@@ -265,12 +265,12 @@ export function FleetStage({
     stages.length === 0 && !freeGroups.some((g) => hostProbeTimedOut(g) || hostProbePending(g));
   const reduceMotion = useReducedMotion();
 
-  // Duo→Solo-Übergang (Spec, PR 6 "Schliff"): löst sich ein Verbund auf (eine
-  // Mitglied-Box wird frei) oder startet ein Solo-Rezept auf der zweiten Box,
-  // verschwindet die alte Karte nicht abrupt — sie blendet aus, während die
-  // neue FreeBox/Stage-Karte mit demselben Fade darunter erscheint. Stable
-  // keys (runtime.id / host.id, unchanged from before) + `layout` auf jeder
-  // Karte lassen die übrigen Karten sanft nachrücken statt zu springen.
+  // Duo→solo transition (spec, PR 6 "polish"): if a composite dissolves (a
+  // member box becomes free) or a solo recipe starts on the second box,
+  // the old card does not vanish abruptly — it fades out while the
+  // new FreeBox/Stage card appears beneath it with the same fade. Stable
+  // keys (runtime.id / host.id, unchanged from before) + `layout` on every
+  // card let the remaining cards slide up gently instead of jumping.
   const cardMotionProps = reduceMotion
     ? {}
     : {

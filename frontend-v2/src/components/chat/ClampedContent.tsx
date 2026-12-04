@@ -31,8 +31,8 @@ export function ClampedContent({
   style?: React.CSSProperties;
   children: React.ReactNode;
 }) {
-  // Der Aufklapper stand bis 22.08.2026 fest auf Deutsch — in der
-  // englischen Oberflaeche also mitten im Satz die falsche Sprache.
+  // The expander was hard-wired to German until 2026-08-22 - so in the
+  // English interface it showed the wrong language in the middle of a sentence.
   const tChat = useTranslations("chat");
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);

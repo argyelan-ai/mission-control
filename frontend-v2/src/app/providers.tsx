@@ -8,7 +8,7 @@ import { startThemeSync } from "@/lib/theme";
 import { VoiceCallRoot } from "@/components/voice/live/VoiceLiveCall";
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  // iOS: Tastaturhöhe als --keyboard-inset bereitstellen (MOBILE-SPEC M9)
+  // iOS: provide the keyboard height as --keyboard-inset (MOBILE-SPEC M9)
   useKeyboardInset();
   // Theme (ADR-087): follow OS switches ("system") and other tabs.
   useEffect(() => startThemeSync(), []);

@@ -51,8 +51,8 @@ export function RuntimeSelectionSection({ agent, agentId }: { agent: Agent; agen
   const [modalOpen, setModalOpen] = useState(false);
   const dirty = selected !== (agent.runtime_id ?? null);
 
-  // Slot-Runtime (ADR-078): die festen Box-Adressen stehen oben in einer
-  // eigenen Gruppe, alles andere behält die Reihenfolge des Servers.
+  // Slot runtime (ADR-078): the fixed box addresses are at the top in a
+  // group of their own, everything else keeps the server's order.
   const { slots: slotRuntimes, rest: otherRuntimes } = splitSlotRuntimes(
     runtimesData?.runtimes ?? []
   );
@@ -136,10 +136,10 @@ export function RuntimeSelectionSection({ agent, agentId }: { agent: Agent; agen
                 color: "var(--color-text-primary)",
               }}
             >
-              {/* Slot-Runtime (ADR-078): omp braucht eine gebundene Runtime.
-                  Ohne sie startet der Harness ohne Modell, und das Backend
-                  lehnt das Lösen der Bindung ohnehin mit 422 ab — die Option
-                  gar nicht anzubieten ist ehrlicher als ein Klick ins Leere. */}
+              {/* Slot runtime (ADR-078): omp needs a bound runtime.
+                  Without it the harness starts without a model, and the backend
+                  rejects unbinding with 422 anyway — not offering the
+                  option at all is more honest than a click into the void. */}
               {showBoundPlaceholder && (
                 <option value={boundId!}>
                   {runtimesData

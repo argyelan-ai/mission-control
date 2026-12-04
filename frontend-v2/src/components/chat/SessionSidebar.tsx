@@ -32,9 +32,9 @@ import { HeadArchiveSheet } from "@/components/heads/HeadArchiveSheet";
 import { supersededNeedsYouIds, type HeadRun } from "@/lib/heads";
 import type { SessionAgent, AgentStatus, Task, Project } from "@/lib/types";
 
-// Umschalter Agents · Groups (Marks Wunsch 11.09.: Gruppen standardmässig
-// zu). Der gewählte Tab überlebt den Reload; eine gewählte Gruppe zieht den
-// Tab trotzdem immer auf „Groups", sonst sähe man seine eigene Auswahl nicht.
+// Switcher Agents · Groups (operator request 11.09.: groups closed
+// by default). The chosen tab survives the reload; a selected group always pulls the
+// tab to "Groups" anyway, otherwise you would not see your own selection.
 type SidebarMode = "agents" | "groups";
 const SIDEBAR_MODE_KEY = "mc.chat.sidebar-mode";
 
@@ -115,10 +115,10 @@ interface SessionSidebarProps {
   projects: Project[];
   selectedId: string | null;
   onSelect: (agentId: string) => void;
-  /** Multi-Agent-Gruppen (ADR-075) — eigene Sektion ÜBER den 1:1-Sessions:
-   *  eine wartende Gruppe ist das Dringendste auf dieser Seite. Alle vier
-   *  Gruppen-Props sind optional, damit bestehende Aufrufer (und die
-   *  bestehenden Tests) unverändert weiterlaufen. */
+  /** Multi-agent groups (ADR-075) — own section ABOVE the 1:1 sessions:
+   *  a waiting group is the most urgent thing on this page. All four
+   *  group props are optional, so existing callers (and the
+   *  existing tests) keep working unchanged. */
   groups?: GroupSummary[];
   selectedGroupId?: string | null;
   onSelectGroup?: (groupId: string) => void;
@@ -204,9 +204,9 @@ export function SessionSidebar({
   const sortedChatGroups = chatGroups ? sortGroups(chatGroups) : [];
   const waitingGroups = sortedChatGroups.filter((g) => g.status === "waiting_gate").length;
 
-  // Tab-Zustand: Start immer „agents" (SSR-sicher), gespeicherter Wert erst
-  // nach dem Mount. Reihenfolge der Effekte ist Absicht — die Gruppen-Auswahl
-  // kommt zuletzt und gewinnt damit gegen Speicher UND Agenten-Auswahl.
+  // Tab state: always start at "agents" (SSR-safe), stored value only
+  // after mount. The order of the effects is intentional — the group selection
+  // comes last and thereby wins over storage AND agent selection.
   const [mode, setMode] = useState<SidebarMode>("agents");
   useEffect(() => { setMode(loadSidebarMode()); }, []);
   useEffect(() => { if (selectedId) setMode("agents"); }, [selectedId]);
@@ -228,11 +228,11 @@ export function SessionSidebar({
   // has structure. The desktop rail keeps its dense rhythm.
   const stack = variant === "list";
 
-  // Gruppen-Liste (nur auf dem Groups-Tab): „Neue Gruppe" als erste Zeile,
-  // darunter die Räume. Wartende Gruppen sortiert `sortGroups` nach oben.
-  // Umschalter: zwei Tabs, Agents links (Standard), Groups rechts. Wartende
-  // Gruppen zählen auf dem Tab mit — so bleibt „eine Gruppe braucht dich"
-  // sichtbar, obwohl die Zeilen selbst zugeklappt sind.
+  // Group list (only on the Groups tab): "New group" as the first row,
+  // below it the rooms. Waiting groups are sorted to the top by `sortGroups`.
+  // Switcher: two tabs, Agents on the left (default), Groups on the right. Waiting
+  // groups count on the tab too — so "a group needs you" stays
+  // visible even though the rows themselves are collapsed.
   const groupsTabLabel = waitingGroups > 0 ? t("tabGroupsWaiting", { count: waitingGroups }) : t("tabGroups");
   const modeSwitch = showGroupSection ? (
     <div
@@ -458,10 +458,10 @@ export function SessionSidebar({
           </div>
         </div>
       ))}
-      {/* Archiv zuunterst und zugeklappt, nur auf dem Groups-Tab: Weggeräumtes
-          darf auffindbar sein, aber nie mit dem aktiven Tagesgeschäft um
-          Aufmerksamkeit ringen. Ohne archivierte Gruppen rendert die Sektion
-          selbst gar nichts. */}
+      {/* Archive at the very bottom and collapsed, only on the Groups tab: things put away
+          may be findable, but must never compete with the active daily business for
+          attention. Without archived groups the section renders
+          nothing at all. */}
       {showGroups && onUnarchiveGroup && (
         <ArchivedGroupsSection
           groups={archivedGroups ?? []}
@@ -543,10 +543,10 @@ export function SessionSidebar({
             <ChevronRight size={14} />
           </button>
         )}
-        {/* Gruppen zuerst, auch schmal: ein wartender Raum darf nicht
-            unsichtbar werden, nur weil die Leiste eingeklappt ist. Der
-            needs-you-Punkt sitzt an derselben Ecke wie der Status-Punkt der
-            Agenten — gleiche Stelle, gleiche Bedeutung. */}
+        {/* Groups first, even when narrow: a waiting room must not
+            become invisible just because the bar is collapsed. The
+            needs-you dot sits at the same corner as the agents' status
+            dot — same place, same meaning. */}
         {showGroupSection && sortedChatGroups.length > 0 && (
           <div className="flex flex-col items-center gap-1 w-full pb-1 mb-1" style={{ borderBottom: `1px solid ${C.borderSubtle}` }}>
             {sortedChatGroups.map((group) => {

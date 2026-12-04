@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * EventCard — eine Zeile „von aussen" als zugeklappte Karte.
+ * EventCard — a line "from outside" as a collapsed card.
  *
- * Auftrag, Hinweis, zugestellte Nachricht, Rueckmeldung eines Teamkollegen,
- * Meldung des Harness: bis 04.09.2026 sahen die alle gleich aus (Personen-
- * Icon, Dateiname, zehn Zeilen Rohtext) und waren im Verlauf nicht von
- * einander zu unterscheiden. Die Karte sagt zugeklappt auf einen Blick, WAS
- * es ist (Motiv + Wort) und WORUM es geht (Titel, sonst Absender); der Text
- * kommt erst auf Klick — wie bei der Werkzeug-Gruppe.
+ * Task, hint, delivered message, reply from a teammate,
+ * message from the harness: until 04.09.2026 these all looked the same (person
+ * icon, file name, ten lines of raw text) and could not be told
+ * apart in the history. Collapsed, the card says at a glance WHAT
+ * it is (motif + word) and WHAT it is about (title, otherwise sender); the text
+ * only comes on click — as with the tool group.
  *
- * Signal-Doktrin: Blau ist hier Herkunft („von Mission Control"), nicht
- * Betonung. Der Rahmen bleibt neutral; nur Motiv und Wort tragen die Farbe.
+ * Signal doctrine: blue here is origin ("from Mission Control"), not
+ * emphasis. The frame stays neutral; only motif and word carry the colour.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -26,8 +26,8 @@ const MOTIF_SIZE = 22;
 
 interface EventCardProps {
   ev: MessageEvent;
-  /** Getrennt uebergeben, damit der Aufrufer die Herkunft nachweislich hat
-   *  (`ev.source` ist optional; ohne sie bleibt es die schlichte Zeile). */
+  /** Passed separately so that the caller demonstrably has the origin
+   *  (`ev.source` is optional; without it the plain row remains). */
   source: MessageSource;
   live: boolean;
 }
@@ -37,10 +37,10 @@ export function EventCard({ ev, source, live }: EventCardProps) {
   const [expanded, setExpanded] = useState(false);
   const { kind, title } = source;
 
-  // Ein Teamkollege spricht fuer sich selbst; alles andere kommt ueber MC.
+  // A teammate speaks for themselves; everything else comes via MC.
   const origin = kind === "teammate" ? ev.teammate ?? null : t("fromMc");
-  // Zweite Spalte: der Auftragstitel, sonst der Absender (Dateiname). Beim
-  // Teamkollegen steht der Name schon als Herkunft — nicht doppelt zeigen.
+  // Second column: the task title, otherwise the sender (file name). For a
+  // teammate the name is already shown as the origin — don't show it twice.
   const detail = title ?? (kind === "teammate" ? null : ev.teammate ?? null);
 
   return (

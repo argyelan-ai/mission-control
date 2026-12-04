@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * GroupComposer — die Eingabezeile eines Gruppenraums: Textfeld mit Auto-Grow,
- * @-Erwähnungs-Palette und Senden. Bewusst NICHT der 1:1-Composer: in einem
- * Gruppenraum gibt es kein einzelnes CLI, dessen Modell, Effort oder Kontext
- * man umschalten könnte — alles, was danach aussieht, wäre eine Attrappe.
+ * GroupComposer — the input row of a group room: text field with auto-grow,
+ * @-mention palette and send. Deliberately NOT the 1:1 composer: in a
+ * group room there is no single CLI whose model, effort or context
+ * could be switched — anything that looks like that would be a dummy.
  *
- * Nicht offensichtlich: die Rundfunk-Zeile fügt den ÜBERSETZTEN Handle ein
- * („@alle" bzw. „@all"). Das ist nur zulässig, weil das Backend beide Formen
- * kennt (`group_service.BROADCAST_HANDLES`) — ein einsprachiger Vergleich
- * hätte die Nachricht in der englischen Oberfläche still nur an den Lead
- * geschickt. Eingefügtes und angezeigtes Wort müssen deshalb identisch
- * bleiben: eine Palette, die etwas anderes einfügt als sie zeigt, ist eine
- * Falle.
+ * Not obvious: the broadcast row inserts the TRANSLATED handle
+ * ("@alle" or "@all"). That is only permissible because the backend knows both forms
+ * (`group_service.BROADCAST_HANDLES`) — a single-language comparison
+ * would have silently sent the message only to the lead in the English UI.
+ * Inserted and displayed word must therefore stay identical:
+ * a palette that inserts something other than it shows is a
+ * trap.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -21,15 +21,15 @@ import { useTranslations } from "next-intl";
 import { C } from "@/lib/colors";
 import { EntityIcon } from "@/components/shared/EntityIcon";
 
-/** Höhe des Felds in Zeilen: eine im Ruhezustand, sechs als Deckel. */
+/** Height of the field in lines: one at rest, six as the cap. */
 const MAX_ROWS = 6;
-/** Muss der line-height des Feldes entsprechen (14px × 1.5, gerundet), sonst
- *  endet das Auto-Grow mitten in einer Zeile. */
+/** Must match the field's line-height (14px × 1.5, rounded), otherwise
+ *  auto-grow ends in the middle of a line. */
 const LINE_HEIGHT_PX = 22;
 
-/** Fallback, falls der Katalog den Rundfunk-Handle nicht liefert. Das Backend
- *  akzeptiert `alle`/`all`/`everyone` (group_service.BROADCAST_HANDLES) — die
- *  Palette fügt darum den übersetzten Handle ein, nicht einen festen. */
+/** Fallback if the catalog does not supply the broadcast handle. The backend
+ *  accepts `alle`/`all`/`everyone` (group_service.BROADCAST_HANDLES) — the
+ *  palette therefore inserts the translated handle, not a fixed one. lang-de-ok */
 const ALL_HANDLE_FALLBACK = "alle";
 
 export interface GroupComposerMember {
@@ -40,20 +40,20 @@ export interface GroupComposerMember {
 
 interface GroupComposerProps {
   members: GroupComposerMember[];
-  /** Darf synchron oder asynchron sein — der Raum quittiert die Zustellung,
-   *  nicht das Feld. */
+  /** May be sync or async — the room acknowledges the delivery,
+   *  not the field. */
   onSend: (text: string) => void | Promise<void>;
   sending?: boolean;
-  /** Läuft gerade eine Runde? Dann wird die Nachricht erst zur nächsten
-   *  Runde zugestellt — Senden bleibt trotzdem erlaubt. */
+  /** Is a round currently running? Then the message is only delivered at the next
+   *  round — sending is still allowed. */
   roundRunning?: boolean;
   disabled?: boolean;
 }
 
 interface MentionEntry {
-  /** Was eingefügt wird. */
+  /** What gets inserted. */
   handle: string;
-  /** Menschlicher Name bzw. das übersetzte Wort für „alle". */
+  /** Human name or the translated word for "all". */
   label: string;
   emoji: string | null;
   isAll: boolean;
@@ -65,18 +65,18 @@ interface MentionToken {
   start: number;
 }
 
-/** Vergleichsform wie im Backend (chat_inbound._fold): Gross/Klein und
- *  Trennzeichen fallen raus. Entscheidet hier nur, ob der Name neben dem
- *  Handle überhaupt etwas Neues sagt. */
+/** Comparison form as in the backend (chat_inbound._fold): case and
+ *  separators are dropped. Here it only decides whether the name next to the
+ *  handle says anything new at all. */
 function fold(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 /**
- * Das angefangene @-Wort links vom Cursor — oder null.
+ * The started @-word to the left of the cursor — or null.
  *
- * Das „@" muss am Wortanfang stehen: `mail@example` ist eine Adresse, keine
- * Erwähnung, und darf die Palette nicht aufreissen.
+ * The "@" must be at the start of a word: `mail@example` is an address, not a
+ * mention, and must not open the palette.
  */
 function readMentionToken(text: string, caret: number): MentionToken | null {
   const pos = Math.max(0, Math.min(caret, text.length));
@@ -100,8 +100,8 @@ export function GroupComposer({
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [focused, setFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  /** Cursorposition, die nach dem nächsten Render gesetzt werden muss — eine
-   *  Erwähnung landet mitten im Satz, der Cursor gehört dahinter. */
+  /** Cursor position that must be set after the next render — a
+   *  mention lands in the middle of the sentence, the cursor belongs after it. */
   const pendingCaret = useRef<number | null>(null);
 
   const entries: MentionEntry[] = [
@@ -116,8 +116,8 @@ export function GroupComposer({
 
   const token = readMentionToken(text, caret);
   const query = token ? token.query.toLowerCase() : "";
-  // Präfix-Suche gegen Handle UND Name: Mark tippt mal den Slug, mal den
-  // Namen, den er in der Mitgliederliste sieht.
+  // Prefix search against handle AND name: the operator types the slug sometimes, the
+  // name they see in the member list at other times.
   const matches = token
     ? entries.filter(
         (e) =>
@@ -135,9 +135,9 @@ export function GroupComposer({
     if (!el) return;
     const previous = el.style.height;
     el.style.height = "auto";
-    // Ein ausgeblendetes Feld misst 0 (die Mobil-Ansicht hält die andere
-    // Spalte mit `display: none` montiert). Diesen Wert zurückzuschreiben
-    // würde das Feld dauerhaft auf Padding-Höhe festnageln.
+    // A hidden field measures 0 (the mobile view keeps the other
+    // column mounted with `display: none`). Writing that value back
+    // would pin the field permanently to padding height.
     if (el.scrollHeight === 0) {
       el.style.height = previous;
       return;
@@ -157,9 +157,9 @@ export function GroupComposer({
     setText("");
     setCaret(0);
     setPaletteOpen(false);
-    // Fehler gehören dem Raum (Toast + Wiedervorlage), nicht dem Feld. Hier
-    // nur abfangen, damit eine abgelehnte Zustellung keine unbehandelte
-    // Promise-Warnung in der Konsole hinterlässt.
+    // Errors belong to the room (toast + resubmission), not to the field. Only
+    // catch here so a rejected delivery does not leave an unhandled
+    // promise warning in the console.
     void Promise.resolve(onSend(trimmed)).catch(() => {});
   }
 
@@ -197,14 +197,14 @@ export function GroupComposer({
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
-        // Solange die Palette führt, gewinnt der markierte Eintrag über beide
-        // Standardbedeutungen — sonst schickt Enter eine halbe Erwähnung los.
+        // While the palette is in charge, the highlighted entry wins over both
+        // default meanings — otherwise Enter sends off half a mention.
         e.preventDefault();
         applyMention(matches[highlighted]);
         return;
       }
       if (e.key === "Escape") {
-        // Schliesst nur die Palette; das getippte „@…" bleibt stehen.
+        // Only closes the palette; the typed "@…" stays.
         e.preventDefault();
         setPaletteOpen(false);
         return;
@@ -223,11 +223,11 @@ export function GroupComposer({
         <div
           role="listbox"
           data-testid="mention-palette"
-          // `position: absolute` steht INLINE, nicht nur als Utility-Klasse:
-          // `.corner-ticks` in globals.css setzt `position: relative` als
-          // ungeschichtetes CSS und schlägt damit Tailwinds `@layer
-          // utilities` — im 1:1-Composer hat genau das die Palette schon
-          // einmal mitten in den Bildschirm gerissen.
+          // `position: absolute` is set INLINE, not just as a utility class:
+          // `.corner-ticks` in globals.css sets `position: relative` as
+          // unlayered CSS and thereby beats Tailwind's `@layer
+          // utilities` — in the 1:1 composer exactly that once tore the palette
+          // into the middle of the screen.
           className="absolute bottom-full left-3 right-3 z-20 mb-2 min-w-[220px] overflow-hidden rounded-xl"
           style={{
             position: "absolute",
@@ -238,8 +238,8 @@ export function GroupComposer({
         >
           <div className="max-h-56 overflow-y-auto p-1.5">
             {matches.map((entry, i) => {
-              // Der Name steht nur dann daneben, wenn er mehr sagt als der
-              // Handle — „@alpha Alpha" ist Lärm, „@alle all" nicht.
+              // The name is only shown next to it if it says more than the
+              // handle — "@alpha Alpha" is noise, "@alle all" is not.
               const showLabel = fold(entry.label) !== fold(entry.handle);
               return (
                 <button
@@ -249,8 +249,8 @@ export function GroupComposer({
                   aria-selected={i === highlighted}
                   data-testid={`mention-item-${entry.handle}`}
                   onMouseEnter={() => setPaletteIndex(i)}
-                  // Verhindert, dass das Textfeld den Fokus verliert, bevor
-                  // der Klick den Text ersetzt.
+                  // Prevents the text field from losing focus before
+                  // the click replaces the text.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => applyMention(entry)}
                   className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left"
@@ -278,8 +278,8 @@ export function GroupComposer({
         </div>
       )}
 
-      {/* Ein Behälter für Feld und Knopf, damit das Ganze als ein Element
-          gelesen wird statt als Werkzeugleiste unter einer Textbox. */}
+      {/* One container for field and button so that the whole thing is read as one element
+          instead of as a toolbar under a textbox. */}
       <div
         className="flex items-end gap-2 rounded-xl transition-colors"
         style={{
@@ -299,15 +299,15 @@ export function GroupComposer({
           disabled={disabled}
           placeholder={t("composerPlaceholder")}
           aria-label={t("composerPlaceholder")}
-          // 16px auf dem Handy ist keine Geschmacksfrage: alles darunter lässt
-          // iOS Safari beim Fokus in die Seite zoomen.
+          // 16px on the phone is not a matter of taste: anything smaller makes
+          // iOS Safari zoom into the page on focus.
           className="min-w-0 flex-1 resize-none bg-transparent px-3.5 py-3 text-[16px] leading-[1.5] outline-none placeholder:text-[var(--color-text-muted)] md:text-[14px]"
           style={{
             color: C.textPrimary,
             caretColor: C.accent,
-            // Inline, nicht als Klasse: die `:focus-visible`-Regel in
-            // globals.css ist ungeschichtetes CSS und schlägt jede
-            // Tailwind-Utility — sonst sitzt ein heller Halo im Feld.
+            // Inline, not as a class: the `:focus-visible` rule in
+            // globals.css is unlayered CSS and beats every
+            // Tailwind utility — otherwise a bright halo sits in the field.
             outline: "none",
             maxHeight: MAX_ROWS * LINE_HEIGHT_PX,
           }}
@@ -330,8 +330,8 @@ export function GroupComposer({
       </div>
 
       {roundRunning && (
-        // Ruhig und ehrlich: die Nachricht geht raus, sie kommt nur nicht
-        // mitten in die laufende Runde. Kein Warnton, das ist kein Fehler.
+        // Calm and honest: the message goes out, it just does not arrive
+        // in the middle of the running round. No warning tone, this is not an error.
         <div className="px-1.5 pt-1.5 text-[11px]" style={{ color: C.textMuted }} aria-live="polite">
           {t("composerQueuedNote")}
         </div>

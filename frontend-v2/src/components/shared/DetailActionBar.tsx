@@ -20,7 +20,7 @@ export const BAR_SLOT =
 
 /**
  * DetailActionBar — the phone's action bar at the bottom of a detail screen
- * (mobile nav V2, "Baustein für alle drei"):
+ * (mobile nav V2, "building block for all three"):
  *
  *   ‹ Back · [ main action ] · Reply · ⋯ More
  *

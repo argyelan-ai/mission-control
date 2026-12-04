@@ -1,28 +1,28 @@
 "use client";
 
 /**
- * SshProcessDeployDialog — eine Host-Engine per Klick installieren und starten (PR 6).
+ * SshProcessDeployDialog — install and start a host engine with one click (PR 6).
  *
- * Der Rezept-Start im LocalModelBrowser braucht eine Box, auf der der
- * Startbefehl schon läuft. Eine ssh_process-Engine hat noch gar keine Runtime-Zeile
- * und liegt beim ersten Mal auch noch nicht auf der Box — deshalb zwei
- * Schritte statt einem:
+ * The recipe start in the LocalModelBrowser needs a box on which the
+ * start command already runs. An ssh_process engine has no runtime row yet
+ * and, the first time, is not on the box yet either — hence two
+ * steps instead of one:
  *
- *   1 Installieren   — Hintergrund-Job auf der Box (Klonen, Bauen, ~110 GiB
- *                      Gewichte). Läuft Stunden, deshalb Live-Log mit Cursor
- *                      statt Spinner. Idempotent: ein zweiter Lauf holt nur
- *                      Fehlendes nach.
- *   2 Anlegen+Starten — legt die Runtime-Zeile an (POST /runtimes) und startet
- *                      sie über den BESTEHENDEN Start-Endpoint. Kein zweiter
- *                      Lifecycle-Pfad, exakt wie im BoxWizard.
+ *   1 Install        — background job on the box (clone, build, ~110 GiB
+ *                      weights). Runs for hours, hence a live log with a cursor
+ *                      instead of a spinner. Idempotent: a second run only fetches
+ *                      what is missing.
+ *   2 Create+Start   — creates the runtime row (POST /runtimes) and starts
+ *                      it via the EXISTING start endpoint. No second
+ *                      lifecycle path, exactly as in the BoxWizard.
  *
- * Das Kommando rendert das Backend (services/launch_template) — hier wird kein
- * Shell-String zusammengebaut. Zwei Renderer, die auseinanderlaufen, hätten
- * den Befehl auf Marks Box als Verlierer.
+ * The backend renders the command (services/launch_template) — no
+ * shell string is assembled here. Two renderers that drift apart would
+ * leave the command on the operator's box as the loser.
  *
- * Die Exklusivitäts-Warnung ist kein Schmuck: das Backend stoppt beim Start
- * jede andere exklusive Runtime derselben Box. Wer hier klickt, soll vorher
- * lesen, was dabei ausgeht.
+ * The exclusivity warning is not decoration: on start, the backend stops
+ * every other exclusive runtime on the same box. Whoever clicks here should read
+ * beforehand what goes out.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -53,29 +53,29 @@ import { Unfold } from "@/components/ui/Unfold";
 export { pausedRuntimeDetail };
 
 /**
- * Welche Boxen MC per SSH starten kann — dieselbe Regel wie im Backend
- * (`_ssh_run`, Rezept-Umschalter P2): kind=ssh ODER eine gepaarte Box
- * (kind=agent), die zusätzlich eine SSH-Adresse hat. Ohne Adresse meldet
- * eine agent-Box nur — sie darf hier nicht als Ziel erscheinen.
+ * Which boxes MC can start via SSH — the same rule as in the backend
+ * (`_ssh_run`, recipe switcher P2): kind=ssh OR a paired box
+ * (kind=agent) that additionally has an SSH address. Without an address an
+ * agent box only reports — it must not appear here as a target.
  */
 export function sshCapable(h: Host): boolean {
   return (h.kind === "ssh" || h.kind === "agent") && !!h.ssh_host;
 }
 
-/** ds4 und Verwandte hören auf 8888; abweichende Ports trägt der Operator ein. */
+/** ds4 and relatives listen on 8888; the operator enters deviating ports. */
 const DEFAULT_PORT = 8888;
 
 /**
- * Container-Engines, die MC über `container_name` wiederfindet. Ohne diesen
- * Namen liest `get_runtime_state` für eine Docker-Runtime dauerhaft "unknown" —
- * für ssh_process gibt es dagegen gar keinen Container zu benennen.
+ * Container engines that MC finds again via `container_name`. Without this
+ * name `get_runtime_state` permanently reads "unknown" for a Docker runtime —
+ * for ssh_process there is no container to name at all.
  */
 const DOCKER_ENGINES = new Set(["vllm_docker", "llamacpp_docker"]);
 
 /**
- * Der Port, mit dem der Dialog aufmacht. vLLM-kompatible Stacks bedienen per
- * Konvention 8000 (der sparkinfer-Stack kann wegen `network_mode: host` sogar
- * nur 8000), Host-Engines wie ds4 hören auf 8888.
+ * The port the dialog opens with. vLLM-compatible stacks serve on
+ * convention 8000 (the sparkinfer stack can even only do 8000 because of `network_mode: host`),
+ * host engines like ds4 listen on 8888.
  */
 export function defaultPortFor(recipe: LocalRecipe): number {
   // A two-box recipe starts through the recipe switcher, which serves on the
@@ -114,24 +114,24 @@ export function slugify(value: string): string {
 }
 
 /**
- * Ob eine Runtime-Zeile gerade tatsächlich läuft (nicht nur aktiviert ist).
- * Dieselben drei Zustände, die auch der Status-Punkt im RuntimeDetailPanel
- * als "an" zeigt (dotColor): ready/starting/warming. stopped/failed/unknown
- * sind alte oder tote Zeilen — der Start-Pfad stoppt dort nichts.
+ * Whether a runtime row is actually running right now (not merely enabled).
+ * The same three states that the status dot in the RuntimeDetailPanel
+ * shows as "on" (dotColor): ready/starting/warming. stopped/failed/unknown
+ * are old or dead rows — the start path stops nothing there.
  */
 function isRuntimeActive(rt: Runtime): boolean {
   return rt.state === "ready" || rt.state === "starting" || rt.state === "warming";
 }
 
 /**
- * Was beim Start dieser Runtime gestoppt würde: jede andere aktivierte
- * Runtime mit exclusive_memory auf derselben Box, die auch wirklich läuft.
- * Genau die Regel, die runtime_manager.ensure_exclusive_host durchsetzt
- * (es stoppt nur, was sein eigener Live-Check noch antworten sieht) — hier
- * nur vorgelesen. Eine Slot-Zeile (is_slot) ist nie Verdrängungsopfer
- * (ADR-078, derselbe Riegel wie im Backend) und eine alte, nicht mehr
- * laufende Zeile gehört nicht in diese Warnung, auch wenn sie noch
- * `enabled` ist.
+ * What would be stopped when this runtime starts: every other enabled
+ * runtime with exclusive_memory on the same box that is also actually running.
+ * Exactly the rule that runtime_manager.ensure_exclusive_host enforces
+ * (it only stops what its own live check still sees answering) — here
+ * merely read out. A slot row (is_slot) is never a displacement victim
+ * (ADR-078, the same latch as in the backend) and an old row that is no longer
+ * running does not belong in this warning, even if it is still
+ * `enabled`.
  */
 export function exclusiveNeighbours(runtimes: Runtime[], hostId: string | null): Runtime[] {
   if (!hostId) return [];
@@ -146,12 +146,12 @@ export function exclusiveNeighbours(runtimes: Runtime[], hostId: string | null):
 }
 
 /**
- * Eine informelle Rezept-Beschreibung (Katalog-Englisch, nie übersetzt) in
- * Absätze zerlegen statt als eine Textwand zu zeigen. Diese Notes-Texte
- * folgen durchgehend derselben Konvention: GROSSBUCHSTABEN-Label + ":" markiert
- * einen neuen Abschnitt (z.B. "PREREQUISITES:", "INSTALL (hours, once):").
- * Ohne so ein Label bleibt der Text ein einziger Absatz — strikt besser als
- * vorher (er steckt jetzt hinter "Details"), nie schlechter.
+ * Split an informal recipe description (catalogue English, never translated) into
+ * paragraphs instead of showing a wall of text. These notes texts
+ * consistently follow the same convention: UPPERCASE LABEL + ":" marks
+ * a new section (e.g. "PREREQUISITES:", "INSTALL (hours, once):").
+ * Without such a label the text stays a single paragraph — strictly better than
+ * before (it now sits behind "Details"), never worse.
  */
 export function splitRecipeNotes(notes: string): string[] {
   const trimmed = notes.trim();
@@ -165,11 +165,11 @@ export function splitRecipeNotes(notes: string): string[] {
 }
 
 /**
- * Welcher Text oben im Dialog steht (UI-Sprache nie mischen):
- * `summary[locale]` — der Kurztext des Katalogs in der Sprache der
- * Oberfläche. Fehlt er, steht die englische `description` nur in einer
- * englischen Oberfläche oben; sonst wandert sie hinter "Details", wo ohnehin
- * der englische Katalogtext steht.
+ * Which text is at the top of the dialog (never mix UI languages):
+ * `summary[locale]` — the catalogue's short text in the language of the
+ * UI. If it is missing, the English `description` is only at the top in an
+ * English UI; otherwise it moves behind "Details", where the
+ * English catalogue text is anyway.
  */
 export function recipeIntro(
   recipe: Pick<LocalRecipe, "summary" | "description">,
@@ -184,12 +184,12 @@ export function recipeIntro(
 }
 
 /**
- * Die Katalog-Beschreibung im Deploy-Dialog: oben der Kurztext in der
- * Sprache der Oberfläche (`recipeIntro`); die lange englische
- * `description` und die `notes` — bei TensorFold eine ~2500-Zeichen-Wand
- * aus Lizenz/Voraussetzungen/Install/Start — liegen geschlossen hinter
- * "Details" und werden erst beim Aufklappen gemountet (Unfold, wie im
- * Insights-Details-Muster).
+ * The catalogue description in the deploy dialog: at the top the short text in the
+ * language of the UI (`recipeIntro`); the long English
+ * `description` and the `notes` — for TensorFold a ~2500-character wall
+ * of licence/prerequisites/install/start — sit closed behind
+ * "Details" and are only mounted on expanding (unfold, as in the
+ * insights-details pattern).
  */
 function RecipeDescription({ recipe }: { recipe: LocalRecipe }) {
   const t = useTranslations("runtimes.localRegistry");
@@ -288,8 +288,8 @@ export function SshProcessDeployDialog({
     if (!hostId && sshHosts.length > 0) setHostId(sshHosts[0].id);
   }, [hostId, sshHosts]);
 
-  // Beim Öffnen einmal den Stand abholen: eine Installation, die in einer
-  // früheren Sitzung lief, ist hier sonst unsichtbar.
+  // On opening, fetch the state once: an installation that ran in an
+  // earlier session is otherwise invisible here.
   useEffect(() => {
     if (!hostId) return;
     let cancelled = false;
@@ -325,8 +325,8 @@ export function SshProcessDeployDialog({
         if (!cancelled) setError(extractApiError(err));
       }
     };
-    // Sofort einmal, dann im Takt: sonst starrt man nach dem Klick drei
-    // Sekunden auf ein leeres Log und weiss nicht, ob etwas passiert.
+    // Immediately once, then on a beat: otherwise after the click you stare for three
+    // seconds at an empty log and don't know whether anything is happening.
     poll();
     const timer = setInterval(poll, 3000);
     return () => {
@@ -342,8 +342,8 @@ export function SshProcessDeployDialog({
   }, [log.length]);
 
   const neighbours = exclusiveNeighbours(runtimesQuery.data?.runtimes ?? [], hostId || null);
-  // Sortiert, damit die Vorschau in derselben Reihenfolge steht wie der Block,
-  // den das Backend spaeter in die compose.override.yaml schreibt.
+  // Sorted so that the preview is in the same order as the block
+  // that the backend later writes into compose.override.yaml.
   const envEntries = Object.entries(recipe.env ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
   async function startInstall() {
@@ -404,9 +404,9 @@ export function SshProcessDeployDialog({
         launch_template: recipe.launch_template,
         stop_template: recipe.stop_template,
         ctx: recipe.context_len,
-        // Das Tuning gehoert zum Rezept. Es hier mitzugeben ist der Unterschied
-        // zwischen „die Werte stehen in der DB" und „die Werte stehen in der
-        // compose.override.yaml auf der Box".
+        // The tuning belongs to the recipe. Passing it along here is the difference
+        // between "the values are in the DB" and "the values are in the
+        // compose.override.yaml on the box".
         env: recipe.env,
       });
       const runtime = await api.runtimes.create({
@@ -419,12 +419,12 @@ export function SshProcessDeployDialog({
         launch_command: rendered.launch_command,
         stop_command: rendered.stop_command,
         process_name: recipe.process_name,
-        // Docker-Engines werden per Namen inspiziert und gestartet; die
-        // compose-Rezepte setzen exakt diesen Namen im Override.
+        // Docker engines are inspected and started by name; the
+        // compose recipes set exactly this name in the override.
         container_name: DOCKER_ENGINES.has(recipe.engine)
           ? `mc-${runtimeSlug}`
           : undefined,
-        // Eine 110-GB-Engine teilt sich die Box mit niemandem.
+        // A 110 GB engine shares the box with nobody.
         exclusive_memory: true,
         host_id: host.id,
       });

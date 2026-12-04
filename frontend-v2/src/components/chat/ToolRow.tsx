@@ -126,7 +126,7 @@ export const ToolRow = memo(function ToolRow({
   /** Body fetched on open; until then a one-line loading text, never `{}`. */
   lazyDetail?: LazyToolDetail;
   /** false (task sections): no live output and no opening by itself — not
-   *  on Ausführlich, not while running (S9). */
+   *  on Verbose, not while running (S9). */
   liveOutput?: boolean;
   /** Was the colour of the "running" pulse (info blue in a chat turn,
    *  neutral in a section, S10). The pulse is gone: a running row shimmers
@@ -149,7 +149,7 @@ export const ToolRow = memo(function ToolRow({
     anchored,
   );
   // useState's initial value is read once, so a mounted row never reacted to
-  // detailLevel changing under it (e.g. Normal -> Ausführlich never expanded
+  // detailLevel changing under it (e.g. Normal -> Verbose never expanded
   // an already-rendered row). Re-sync on every detailLevel change; manual
   // clicks in between are untouched since this effect doesn't depend on
   // `expanded` (review finding I-3). A section row never opens by itself.

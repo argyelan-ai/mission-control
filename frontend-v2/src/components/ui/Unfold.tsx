@@ -2,25 +2,25 @@
 
 import { useEffect, useRef, useState, type ReactNode, type TransitionEvent } from "react";
 
-/** Dauer des Auf-/Zuklappens (design-dna: Transitions 200-300 ms). Muss zur
- *  CSS-Klasse `.unfold` in globals.css passen — der Timer unten ist nur der
- *  Fallback, falls `transitionend` nie kommt (Tab im Hintergrund, Element
- *  mitten im Übergang aus dem Layout genommen). */
+/** Duration of expanding/collapsing (design-dna: transitions 200-300 ms). Must match
+ *  the CSS class `.unfold` in globals.css — the timer below is only the
+ *  fallback in case `transitionend` never comes (tab in the background, element
+ *  removed from layout mid-transition). */
 export const UNFOLD_MS = 240;
 
 function motionAllowed(): boolean {
-  // Kein matchMedia (jsdom, alte Engines) = keine Bewegung. So bleiben Tests
-  // deterministisch, und ein Browser ohne Media-Queries klappt einfach sofort.
+  // No matchMedia (jsdom, old engines) = no motion. That keeps tests
+  // deterministic, and a browser without media queries simply collapses immediately.
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Faltet Inhalt auf und zu — per CSS-Grid `0fr → 1fr` (die einzige
- *  Höhen-Animation, die ohne Messen auskommt) plus opacity/transform am
- *  Inhalt. Geschlossen ist NICHTS gemountet (Screenreader, Suchen-im-Text,
- *  Tests sehen keinen versteckten Körper). Beim Schliessen bleibt der Inhalt
- *  für die Dauer des Übergangs stehen (`data-state="closing"`) und wird nach
- *  `transitionend` — spätestens nach dem Fallback-Timer — entfernt. */
+/** Folds content open and closed — via CSS grid `0fr → 1fr` (the only
+ *  height animation that needs no measuring) plus opacity/transform on the
+ *  content. When closed NOTHING is mounted (screen readers, find-in-page,
+ *  tests see no hidden body). On closing, the content stays
+ *  for the duration of the transition (`data-state="closing"`) and is removed after
+ *  `transitionend` — at the latest after the fallback timer. */
 export function Unfold({
   open,
   children,
@@ -30,11 +30,11 @@ export function Unfold({
   children: ReactNode;
   className?: string;
 }) {
-  // `mounted` hinkt `open` beim Schliessen hinterher; beim Öffnen ist es sofort
-  // wahr, damit der Inhalt für den 0fr→1fr-Übergang schon im DOM steht.
+  // `mounted` lags behind `open` when closing; when opening it is immediately
+  // true, so the content is already in the DOM for the 0fr→1fr transition.
   const [mounted, setMounted] = useState(open);
-  // Erster Frame nach dem Mount noch bei 0fr, damit ein Übergang überhaupt
-  // stattfindet (sonst springt der Browser direkt auf 1fr).
+  // First frame after mount still at 0fr, so that a transition happens
+  // at all (otherwise the browser jumps straight to 1fr).
   const [expanded, setExpanded] = useState(open);
   const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
 

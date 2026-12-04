@@ -13,7 +13,7 @@
  *   the voice passed on appears in the chat itself as the operator's message
  *   with a "by voice" label (ChatMessage); here the line gets a quiet tick.
  *   While the voice tells the agent's progress on its own (voice PR 3) the
- *   state word says so ("Erzählt Fortschritt") — nothing else changes.
+ *   state word says so ("Reporting progress") — nothing else changes.
  *   Mute (voice PR 4) is a symbol toggle next to hang-up: mic track off,
  *   call open, the state word says "Stumm" and the dot goes grey. The
  *   agent's own Stop stays the composer's button (one meaning per button).

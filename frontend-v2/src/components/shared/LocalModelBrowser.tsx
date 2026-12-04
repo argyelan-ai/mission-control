@@ -1,26 +1,26 @@
 "use client";
 
 /**
- * LocalModelBrowser — kuratierte Modelle für EIGENE Hardware auf /runtimes.
+ * LocalModelBrowser — curated models for OWN hardware on /runtimes.
  *
- * Schwester-Sektion der ModelCatalogSection: dort steht, was es beim Anbieter
- * gibt, hier steht, was auf der eigenen Box läuft. Derselbe Vertrag gilt in
- * beide Richtungen — ein Eintrag sagt nur „dieses Rezept EXISTIERT". Die
- * laufende Wahrheit bleibt runtime.model_identifier; `running` ist der vom
- * Backend abgeleitete Hinweis, absichtlich konservativ.
+ * Sister section of the ModelCatalogSection: there is what the provider
+ * offers, here is what runs on your own box. The same contract applies in
+ * both directions — an entry only says "this recipe EXISTS". The
+ * running truth stays runtime.model_identifier; `running` is the hint
+ * derived by the backend, deliberately conservative.
  *
- * Der Deploy legt hier KEINEN zweiten Start-Pfad an: er ruft denselben
- * Rezept-Start je Box wie der Umschalter in der Gerätekachel
- * (api.hosts.startRecipe, Vertrag 02.09.2026). Einträge ohne Startbefehl
- * bleiben deshalb bewusst deaktiviert statt einen Weg anzubieten, der scheitert.
+ * The deploy creates NO second start path here: it calls the same
+ * per-box recipe start as the switcher in the device tile
+ * (api.hosts.startRecipe, contract 02.09.2026). Entries without a start command
+ * therefore stay deliberately disabled instead of offering a path that fails.
  *
- * ssh_process-Einträge (PR 6) haben noch gar keine Runtime-Zeile und liegen
- * beim ersten Mal auch noch nicht auf der Box — die gehen in den
- * SshProcessDeployDialog (installieren, dann anlegen + über den bestehenden
- * Start-Endpoint starten).
+ * ssh_process entries (PR 6) have no runtime row yet and, the first time,
+ * are not on the box yet either — they go into the
+ * SshProcessDeployDialog (install, then create + start via the existing
+ * start endpoint).
  *
- * Styling: ausschliesslich semantische Klassen aus globals.css — wie in der
- * ModelCatalogSection, kein zweites Designsystem, keine colors.ts-Konstanten.
+ * Styling: exclusively semantic classes from globals.css — as in the
+ * ModelCatalogSection, no second design system, no colors.ts constants.
  */
 
 import { useMemo, useState } from "react";
@@ -57,17 +57,17 @@ import { SshProcessDeployDialog } from "@/components/shared/SshProcessDeployDial
 import { pausedRuntimeDetail } from "@/lib/recipeStart";
 
 /**
- * Grober Passt-Check gegen eine Box der Spark-Klasse (GB10, 128 GB Unified
- * Memory, davon realistisch ~121 GB für Gewichte + KV-Cache nutzbar).
+ * Rough fit check against a box of the Spark class (GB10, 128 GB unified
+ * memory, of which realistically ~121 GB usable for weights + KV cache).
  *
- * Bewusst eine Konstante und bewusst nur eine WARNUNG: das echte Host-Inventar
- * (welche Box hat wie viel Speicher) kommt erst mit PR 4 — bis dahin wäre ein
- * harter Block schlimmer als ein Hinweis, weil er korrekte Deploys verhindern
- * würde, sobald jemand eine grössere Kiste anschliesst.
+ * Deliberately a constant and deliberately only a WARNING: the real host inventory
+ * (which box has how much memory) only arrives with PR 4 — until then a
+ * hard block would be worse than a hint, because it would prevent correct
+ * deploys as soon as someone connects a bigger machine.
  */
 const SPARK_CLASS_USABLE_GB = 121;
 
-/** Ab wann ein Eintrag nicht mehr „neu" ist — clientseitig aus first_seen_at. */
+/** From when an entry is no longer "new" — client-side from first_seen_at. */
 const NEW_WINDOW_DAYS = 7;
 
 function isNew(recipe: LocalRecipe, now: number): boolean {
@@ -78,16 +78,16 @@ function isNew(recipe: LocalRecipe, now: number): boolean {
 }
 
 /**
- * Deploybar sind zwei Sorten, auf zwei verschiedenen Wegen:
- *   mit Startbefehl   → Rezept-Start auf einer Box (Instanz entsteht dabei)
- *   selbst-installend → eigener Dialog: installieren, Runtime anlegen, starten
+ * Two kinds are deployable, via two different paths:
+ *   with start command → recipe start on a box (an instance is created in the process)
+ *   self-installing    → own dialog: install, create runtime, start
  *
- * Die zweite Sorte hängt bewusst an der FÄHIGKEIT, nicht an der Engine: ein
- * Eintrag, der sowohl sagt, wie er sich installiert, als auch, wie er startet,
- * kann über den Install-Dialog gehen — ob dahinter ein Host-Prozess (ds4) oder
- * ein docker-compose-Stack (sparkinfer) steckt, ändert am Ablauf nichts.
- * Einträge ohne diese Templates laufen weiter über den BoxWizard und bleiben
- * hier deaktiviert, statt einen Weg anzubieten, der scheitert.
+ * The second kind deliberately hangs on the CAPABILITY, not the engine: an
+ * entry that says both how it installs itself and how it starts
+ * can go through the install dialog — whether a host process (ds4) or
+ * a docker-compose stack (sparkinfer) is behind it changes nothing about the flow.
+ * Entries without these templates continue to go through the BoxWizard and stay
+ * disabled here instead of offering a path that fails.
  */
 export function isSelfInstalling(recipe: LocalRecipe): boolean {
   return !!recipe.install_template && !!recipe.launch_template;
@@ -95,7 +95,7 @@ export function isSelfInstalling(recipe: LocalRecipe): boolean {
 
 function isDeployable(recipe: LocalRecipe): boolean {
   if (isSelfInstalling(recipe)) return true;
-  // Ohne Startbefehl kann keine Box das Rezept starten — egal welche Engine.
+  // Without a start command no box can start the recipe — whatever the engine.
   return !!recipe.launch_template;
 }
 
@@ -326,16 +326,16 @@ export function LocalModelBrowser({ embedded = false }: { embedded?: boolean } =
   const [refreshResult, setRefreshResult] =
     useState<LocalRegistryRefreshResult | null>(null);
 
-  // Nur `enabled` geht ans Backend: es entscheidet, ob ausgeblendete Einträge
-  // überhaupt geladen werden. Suche und Engine-Filter bleiben clientseitig —
-  // bei <50 Einträgen ist das sofort statt ein Request pro Tastendruck.
+  // Only `enabled` goes to the backend: it decides whether hidden entries
+  // are loaded at all. Search and engine filter stay client-side —
+  // with <50 entries that is instant instead of a request per keystroke.
   const { data, isLoading, error } = useQuery({
     queryKey: ["local-registry", showHidden],
     queryFn: () =>
       api.localRegistry.list(showHidden ? undefined : { enabled: true }),
   });
 
-  // Die /runtimes-Seite hält diese Query bereits — hier ist es ein Cache-Treffer.
+  // The /runtimes page already holds this query — here it is a cache hit.
   const hostsQuery = useQuery({
     queryKey: ["hosts"],
     queryFn: () => api.hosts.list(),
@@ -370,8 +370,8 @@ export function LocalModelBrowser({ embedded = false }: { embedded?: boolean } =
       }),
   });
 
-  // Exakt der Pfad des Rezept-Umschalters in der Gerätekachel — ein Deploy
-  // ist ein Rezept-Start auf einer Box, kein eigener Lifecycle.
+  // Exactly the path of the recipe switcher in the device tile — a deploy
+  // is a recipe start on a box, not its own lifecycle.
   const deployMutation = useMutation({
     mutationFn: ({ hostId, slug }: { hostId: string; slug: string }) =>
       api.hosts.startRecipe(hostId, slug),
@@ -424,8 +424,8 @@ export function LocalModelBrowser({ embedded = false }: { embedded?: boolean } =
     });
   }, [recipes, search, engineFilter]);
 
-  // Ein Zeitstempel pro Render statt Date.now() je Karte — sonst könnte die
-  // 7-Tage-Grenze innerhalb einer Liste unterschiedlich ausfallen.
+  // One timestamp per render instead of Date.now() per card — otherwise the
+  // 7-day boundary could come out differently within one list.
   const now = Date.now();
   const newCount = useMemo(
     () => visible.filter((r) => isNew(r, now)).length,
@@ -441,8 +441,8 @@ export function LocalModelBrowser({ embedded = false }: { embedded?: boolean } =
     [recipes],
   );
 
-  // Ziel ist eine Box, keine Runtime: der Start-Endpunkt legt die Instanz
-  // selbst an, falls es noch keine gibt.
+  // The target is a box, not a runtime: the start endpoint creates the
+  // instance itself if none exists yet.
   const targetHosts: Host[] = useMemo(
     () => (hostsQuery.data ?? []).filter((h) => h.enabled),
     [hostsQuery.data],
@@ -493,8 +493,8 @@ export function LocalModelBrowser({ embedded = false }: { embedded?: boolean } =
       }
     >
 
-      {/* Filterleiste — nur wenn es überhaupt etwas zu filtern gibt.
-          Filter über einer leeren Registry sind reines Rauschen. */}
+      {/* Filter bar — only if there is anything to filter at all.
+          Filters over an empty registry are pure noise. */}
       {recipes.length > 0 && (
       <>
       {/* Filterleiste */}

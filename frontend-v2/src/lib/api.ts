@@ -1114,10 +1114,10 @@ export const api = {
   // chatTypes.ts) — callers check `err instanceof Error` + message parsing,
   // same as every other `request()` 404 in this file (no typed error class).
   chat: {
-    /** Der Verlauf eines Subagenten-Laufs dieser Sitzung.
-     *  `runId` wird kodiert, obwohl der Endpunkt ohnehin nur bekannte Werte
-     *  akzeptiert — ein Wert, der als Pfad-Teil in eine URL wandert, wird
-     *  kodiert, ohne dass man vorher darueber nachdenken muss. */
+    /** The history of a subagent run of this session.
+     *  `runId` is encoded even though the endpoint only accepts known values
+     *  anyway — a value that ends up as a path segment in a URL is
+     *  encoded without having to think about it first. */
     subagentHistory: (
       agentId: string,
       runId: string,
@@ -1239,8 +1239,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ level }),
       }),
-    /** Antwort auf eine Rueckfrage-Karte (P3). `content` nur bei `accept`.
-     *  409 `elicitation_not_pending` = die Karte ist nicht mehr offen. */
+    /** Answer to a follow-up question card (P3). `content` only on `accept`.
+     *  409 `elicitation_not_pending` = the card is no longer open. */
     answerElicitation: (
       agentId: string,
       elicitationId: string,
@@ -1254,19 +1254,19 @@ export const api = {
           body: JSON.stringify(action === "accept" ? { action, content } : { action }),
         },
       ),
-    /** Plan-Modus ein/aus (P3) — nur Werte aus `capabilities.modeOptions`. */
+    /** Plan mode on/off (P3) — only values from `capabilities.modeOptions`. */
     setMode: (agentId: string, mode: string) =>
       request<void>(`/api/v1/agents/${agentId}/chat/mode`, {
         method: "POST",
         body: JSON.stringify({ mode }),
       }),
-    /** Laedt eine Datei hoch und liefert den Pfad, unter dem der Agent sie
-     *  lesen kann. FormData setzt seine eigene multipart-Grenze, darum an
-     *  `request` vorbei (gleiches Muster wie references.upload).
+    /** Uploads a file and returns the path under which the agent can
+     *  read it. FormData sets its own multipart boundary, so it bypasses
+     *  `request` (same pattern as references.upload).
      *
-     *  Der Fehlertext wird durchgereicht statt geschluckt: "zu gross" ist
-     *  die eine Ablehnung, die der Nutzer beim Auswaehlen nicht sehen
-     *  konnte, und stilles Verschlucken war ausdruecklich nicht gewollt. */
+     *  The error text is passed through instead of swallowed: "too large" is
+     *  the one rejection the user could not see when picking the file,
+     *  and silent swallowing was explicitly not wanted. */
     uploadAttachment: async (
       agentId: string,
       file: File,
@@ -1284,7 +1284,7 @@ export const api = {
           const body = await res.json();
           detail = body?.detail ?? body?.reason ?? detail;
         } catch {
-          /* kein JSON — der Statustext bleibt die beste Auskunft */
+          /* not JSON — the status text remains the best information */
         }
         throw new Error(String(detail));
       }
@@ -1908,14 +1908,14 @@ export const api = {
     remove: (id: string) => request<void>(`/api/v1/loops/${id}`, { method: "DELETE" }),
   },
 
-  // ── Gruppen (Multi-Agent-Gruppenchat, ADR-075) ────────────────────────────
-  // Eine Gruppe ist ein comm_v2-Thread mit mehreren Agenten und einem Ziel.
-  // `eligibleMembers` entscheidet das Backend (comm_v2-Fähigkeit) — die UI
-  // re-implementiert diese Regel bewusst nicht.
+  // ── Groups (multi-agent group chat, ADR-075) ────────────────────────────
+  // A group is a comm_v2 thread with several agents and a goal.
+  // `eligibleMembers` is decided by the backend (comm_v2 capability) — the UI
+  // deliberately does not re-implement this rule.
   groups: {
-    // include_archived: Archiviertes kommt mit `archived_at` gesetzt in
-    // DERSELBEN Liste zurück — ein Request für aktive UND Archiv-Sektion,
-    // statt zwei Listen gegeneinander zu diffen.
+    // include_archived: archived items come back with `archived_at` set in
+    // the SAME list — one request for the active AND archive section,
+    // instead of diffing two lists against each other.
     list: (opts?: { includeArchived?: boolean }) =>
       request<import("./groupTypes").GroupSummary[]>(
         `/api/v1/groups${opts?.includeArchived ? "?include_archived=true" : ""}`,
@@ -1951,8 +1951,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    // `scope=chat` laesst das Ergebnis-Dokument stehen und gibt die Gruppe
-    // zurueck; `scope=all` loescht sie und antwortet 204 (kein Rumpf).
+    // `scope=chat` leaves the result document in place and returns the group;
+    // `scope=all` deletes it and answers 204 (no body).
     remove: (id: string, scope: "all" | "chat") =>
       request<import("./groupTypes").GroupDetail>(
         `/api/v1/groups/${id}?scope=${scope}`,
@@ -2336,10 +2336,10 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ context_length: contextLength ?? null }),
       }),
-    // Runtimes-Bühne v2 (Spec §5, Stop↔Autostart-PR): ein beschäftigter,
-    // gebundener Agent (current_task_id gesetzt) lässt den Stop ohne
-    // force=true mit 409 scheitern — die Bühne zeigt dann eine inline
-    // Bestätigung statt window.confirm (ActionBar.tsx).
+    // Runtimes stage v2 (spec §5, stop<->autostart PR): a busy,
+    // bound agent (current_task_id set) makes the stop fail with 409 without
+    // force=true — the stage then shows an inline
+    // confirmation instead of window.confirm (ActionBar.tsx).
     stop: (id: string, opts?: { force?: boolean }): Promise<RuntimeActionResult> =>
       request(
         `/api/v1/runtimes/${id}/stop${opts?.force ? "?force=true" : ""}`,
@@ -2427,9 +2427,9 @@ export const api = {
     update: (tool: string): Promise<{ status: string }> =>
       request(`/api/v1/cli-tools/${tool}/update`, { method: "POST" }),
   },
-  // Modell-Katalog — /api/v1/models/catalog. Sagt nur, welche Modelle es beim
-  // Anbieter GIBT. bind() legt daraus eine Runtime-Zeile an; der Agent-Switch
-  // bleibt unverändert (die neue Zeile erscheint im bestehenden Switch-Modal).
+  // Model catalog — /api/v1/models/catalog. Only says which models the
+  // provider HAS. bind() creates a runtime row from it; the agent switch
+  // stays unchanged (the new row appears in the existing switch modal).
   modelCatalog: {
     list: (): Promise<import("@/lib/types").ModelCatalogResponse> =>
       request("/api/v1/models/catalog"),
@@ -2444,10 +2444,10 @@ export const api = {
         body: JSON.stringify({ provider_key: providerKey, model_id: modelId }),
       }),
   },
-  // Lokale Modell-Registry — /api/v1/local-registry. Kuratierte Rezepte für
-  // eigene Hardware. Der Deploy läuft NICHT über diesen Router, sondern über
-  // den Rezept-Start je Box (api.hosts.startRecipe) — hier gibt es bewusst
-  // keinen zweiten Start-Pfad.
+  // Local model registry — /api/v1/local-registry. Curated recipes for
+  // own hardware. The deploy does NOT go through this router, but through
+  // the recipe start per box (api.hosts.startRecipe) — there is deliberately
+  // no second start path here.
   localRegistry: {
     list: (params?: {
       engine?: string;
@@ -2472,8 +2472,8 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify({ enabled }),
       }),
-    // One-Click-Installation der Engine auf einer Box. Antwortet sofort;
-    // 409 solange für dieselbe (Box, Recipe) noch eine Installation läuft.
+    // One-click installation of the engine on a box. Answers immediately;
+    // 409 while an installation for the same (box, recipe) is still running.
     install: (
       slug: string,
       data: {
@@ -2482,14 +2482,14 @@ export const api = {
         ctx?: number;
         src_dir?: string | null;
         gguf_dir?: string | null;
-        /** Zweibox-Rezepte: die zweite Box. Fehlt sie, wählt das Backend. */
+        /** Two-box recipes: the second box. If missing, the backend chooses. */
         worker_host_id?: string;
       },
     ): Promise<{
       status: string;
       host_id: string;
       slug: string;
-      /** Zweibox-Rezepte: die Box, die das Backend als zweite gewählt hat. */
+      /** Two-box recipes: the box the backend chose as second. */
       worker_host_id?: string | null;
       worker_slug?: string | null;
       env_written?: string[];
@@ -2779,15 +2779,15 @@ export const api = {
     // 400 with a sentence when the box is not power-managed or has no MAC.
     wake: (id: string): Promise<{ ok: boolean; message: string }> =>
       request(`/api/v1/hosts/${id}/wake`, { method: "POST" }),
-    // Telemetrie-Verlauf 1h (Bühne v2 §6/§7 PR 3) — Ring gefüllt vom obigen
-    // metrics()-Poll, kein eigener Sammler. Leerer Host (noch kein Poll) →
-    // {points: []}, nie ein Fehler.
+    // Telemetry history 1h (stage v2 §6/§7 PR 3) — ring filled by the above
+    // metrics() poll, no separate collector. Empty host (no poll yet) →
+    // {points: []}, never an error.
     metricsHistory: (id: string, window?: number): Promise<HostMetricsHistory> =>
       request(`/api/v1/hosts/${id}/metrics/history${window ? `?window=${window}` : ""}`),
-    // Runtimes-Bühne v2 (PR 1 Puls, Spec §6): tok/s-Ring der Head-Box. Der
-    // Endpoint kann noch fehlen (Backend-PR nicht deployt) — 404/jeder Fehler
-    // wird hier zu einer leeren, "not available" Antwort statt einem Reject,
-    // damit die Bühne nie einen Fehlerbanner für eine fehlende Metrik zeigt.
+    // Runtimes stage v2 (PR 1 pulse, spec §6): tok/s ring of the head box. The
+    // endpoint may still be missing (backend PR not deployed) — 404/any error
+    // becomes an empty "not available" answer here instead of a reject,
+    // so the stage never shows an error banner for a missing metric.
     pulse: async (id: string): Promise<import("@/lib/types").HostPulse> => {
       try {
         return await request(`/api/v1/hosts/${id}/pulse`);
@@ -2817,38 +2817,38 @@ export const api = {
       launch_template?: string | null;
       container_name?: string | null;
       image?: string | null;
-      // ssh_process: kein Image, dafür Checkout, Gewichts-Ordner, Kontext —
-      // und ein eigenes Stop-Skript, das derselbe Renderer ausfüllt.
+      // ssh_process: no image, but checkout, weights folder, context —
+      // and its own stop script, which the same renderer fills in.
       stop_template?: string | null;
       src_dir?: string | null;
       gguf_dir?: string | null;
       ctx?: number | null;
-      // Rezept-Tuning: nur die compose-Templates lesen es (via {env_yaml}),
-      // fuer jedes andere Template ist es wirkungslos.
+      // Recipe tuning: only the compose templates read it (via {env_yaml}),
+      // for any other template it has no effect.
       env?: Record<string, string> | null;
     }): Promise<{ launch_command: string; stop_command: string | null }> =>
       request("/api/v1/hosts/launch-command", { method: "POST", body: JSON.stringify(data) }),
-    // Auto-Onboarding (Fleet & Rezepte v2, Phase 2): IP+User+Passwort rein,
-    // MC macht den Rest (Key, Vault, optional Bootstrap + node-agent) als
-    // Hintergrund-Job — siehe onboardLog für den Live-Log-Stream (Muster
+    // Auto-onboarding (fleet & recipes v2, phase 2): enter IP + user + password,
+    // MC does the rest (key, vault, optional bootstrap + node-agent) as a
+    // background job — see onboardLog for the live log stream (pattern
     // bootstrapLog/RecipeInstallLog).
     onboard: (data: HostOnboardRequest): Promise<HostOnboardResponse> =>
       request("/api/v1/hosts/onboard", { method: "POST", body: JSON.stringify(data) }),
     onboardLog: (jobId: string, cursor = 0): Promise<HostOnboardLog> =>
       request(`/api/v1/hosts/onboard/${jobId}/log?cursor=${cursor}`),
-    // Rezept-Umschalter (Vertrag 02.09.2026): die EINE Quelle für beide
-    // Umschalter (Gerätekachel + Detail-Panel). Alle Rezepte der Box, fertig
-    // bewertet — laufend zuerst, dann startbar, dann grau mit Grund.
-    // Die frühere Sonderbehandlung für sparkrun (eigene Liste per SSH, eigener
-    // switch-recipe-Endpunkt) ist weg: ein sparkrun-Rezept ist nur noch ein
-    // gewöhnlicher Startbefehl.
+    // Recipe switcher (contract 02.09.2026): the ONE source for both
+    // switchers (device tile + detail panel). All recipes of the box, fully
+    // evaluated — running first, then startable, then grey with a reason.
+    // The former special handling for sparkrun (own list via SSH, own
+    // switch-recipe endpoint) is gone: a sparkrun recipe is now just an
+    // ordinary start command.
     recipes: (hostId: string): Promise<import("@/lib/types").HostRecipe[]> =>
       request(`/api/v1/hosts/${hostId}/recipes`),
-    // Solo: Instanz anlegen falls nötig, dann der normale start_runtime-Pfad.
-    // P3: Zweibox-Rezepte bekommen die gewählte Worker-Box als Körper mit
-    // ({"worker_host_id"}); ohne Körper wählt das Backend den ersten
-    // Kandidaten. Fehler (409/422) kommen als Satz — der Aufrufer zeigt ihn
-    // an, statt ihn zu schlucken.
+    // Solo: create the instance if needed, then the normal start_runtime path.
+    // P3: two-box recipes get the chosen worker box as a body
+    // ({"worker_host_id"}); without a body the backend picks the first
+    // candidate. Errors (409/422) come as a sentence — the caller shows it
+    // instead of swallowing it.
     startRecipe: (
       hostId: string,
       slug: string,
@@ -2860,9 +2860,9 @@ export const api = {
         method: "POST",
         ...(body ? { body: JSON.stringify(body) } : {}),
       }),
-    // Autostart je Box (P3): Marks Ein/Aus-Schalter. GET liest den Zustand,
-    // PUT setzt ihn (nur Admin) und antwortet mit demselben Objekt — darum
-    // kein Optimistic-Update im Frontend nötig.
+    // Autostart per box (P3): the operator's on/off switch. GET reads the state,
+    // PUT sets it (admin only) and answers with the same object — so
+    // no optimistic update is needed in the frontend.
     autostart: (hostId: string): Promise<import("@/lib/types").HostAutostartStatus> =>
       request(`/api/v1/hosts/${hostId}/autostart`),
     setAutostart: (
@@ -2874,18 +2874,18 @@ export const api = {
 
   // ── mc-node-agent pairing (Fleet & Rezepte v2, Phase 1) ──────────────────────
   nodes: {
-    // "Gerät meldet sich selbst" — Alternative zu SSH-Onboarding für Boxen,
-    // die MC nicht per SSH erreicht. Liefert den fertigen Install-Einzeiler.
+    // "Device reports itself" — alternative to SSH onboarding for boxes
+    // that MC cannot reach via SSH. Returns the ready-made install one-liner.
     createPairingCode: (data: NodePairingCodeRequest): Promise<NodePairingCodeResponse> =>
       request("/api/v1/nodes/pairing-codes", { method: "POST", body: JSON.stringify(data) }),
 
-    // ── Geräte-Steuerung ───────────────────────────────────────────────────
-    // Ist + Soll + fertige Ampel je Gerät. Kein Fernbefehl: setDesiredState
-    // legt nur den Soll ab, das Gerät holt ihn beim nächsten Heartbeat.
+    // ── Device control ───────────────────────────────────────────────────
+    // Actual + target + ready-made traffic light per device. No remote command: setDesiredState
+    // only stores the target, the device fetches it on the next heartbeat.
     devices: (): Promise<Device[]> => request("/api/v1/nodes/devices"),
-    // PUT, nicht PATCH: der Körper ERSETZT den Soll-Zustand vollständig.
-    // Wer nur den GPU-Modus ändert, muss die übrigen Felder mitschicken —
-    // sonst löscht er sie (`{}` = "MC steuert dieses Gerät nicht mehr").
+    // PUT, not PATCH: the body REPLACES the target state completely.
+    // Whoever changes only the GPU mode must send the other fields along —
+    // otherwise it deletes them (`{}` = "MC no longer controls this device").
     setDesiredState: (hostId: string, desired: DesiredState): Promise<Device> =>
       request(`/api/v1/nodes/${hostId}/device-state`, {
         method: "PUT",

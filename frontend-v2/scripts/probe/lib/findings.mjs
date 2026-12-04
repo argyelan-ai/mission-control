@@ -58,8 +58,8 @@ export function isEmptyPage(mainTextLength, mainInteractive, min = 20) {
 
 /**
  * A short visible text that says "still loading" (EN/DE), e.g. "Loading
- * runtimes...", "Timeline wird geladen…", "lädt…". Sentences that merely
- * mention loading do not count: the text must be short and end in an ellipsis.
+ * runtimes...", "Timeline wird geladen…", "lädt…". lang-de-ok
+ * Sentences that merely mention loading do not count: the text must be short and end in an ellipsis.
  * The source is shared with the browser side (browser.mjs pageBusy).
  */
 export const LOADING_TEXT_RE = /^(?:(?:loading|lade|lädt|laden)\b.{0,40}|.{0,40}\b(?:wird geladen|lädt|loading))\s*(?:…|\.\.\.)$/iu;

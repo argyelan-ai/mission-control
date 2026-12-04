@@ -1,37 +1,37 @@
 "use client";
 
 /**
- * ChatErrorCard — eine Stoerung des Chat-Daemons als sichtbares Ereignis.
+ * ChatErrorCard — a fault of the chat daemon as a visible event.
  *
- * Bei einem ACP-Agenten ist der Chat die einzige Oberflaeche (Spec
- * docs/specs/chat-over-acp.md): es gibt kein Terminal, in dem man den Grund
- * nachsehen koennte. Ein abgebrochener Zug muss darum IM Verlauf stehen und
- * dort anders aussehen als alles andere — sonst liest er sich als eine
- * weitere ruhige Zeile „von aussen".
+ * For an ACP agent the chat is the only surface (spec
+ * docs/specs/chat-over-acp.md): there is no terminal in which one could look up
+ * the reason. An aborted turn must therefore appear IN the history and
+ * look different there from everything else — otherwise it reads as one more
+ * calm line "from outside".
  *
- * Signal-Doktrin: Rot ist hier Zustand, nicht Schmuck. Seit dem Umbau der
- * Chat-Elemente (Operator 01.12.2026: die Kasten-Fassung ist „AI slop") ist
- * die Stoerung eine ruhige Zeile ohne Kasten und Rahmen: ein kleiner roter
- * Punkt, der Satz in Sekundaertext, „Nochmal senden" als gedaempfte,
- * unterstrichene Aktion in derselben Zeile; das rohe Detail hinter einer
- * kleinen Aufklappung.
+ * Signal doctrine: red here is state, not decoration. Since the rework of the
+ * chat elements (operator 2026-12-01: the boxed version is "AI slop")
+ * the fault is a calm line without box and frame: a small red
+ * dot, the sentence in secondary text, "Send again" as a muted,
+ * underlined action in the same line; the raw detail behind a
+ * small disclosure.
  *
- * S1-Rest (bauplan §9): Fuer die Codes, deren `detail` eine Maschinen-Zeile
- * ist („turn 4", omps ECONNREFUSED-Zeile), steht ein uebersetzter Satz als
- * Haupttext da und das rohe `detail` nur klein darunter — sonst saehe der
- * Operator nach einem Neustart eine rote Karte mit „turn 4" bzw. englischen
- * Text unter einem deutschen Etikett. Traegt die Karte den eigenen Text des
- * Operators (`retryText`), bietet sie EINEN Tipp „Nochmal senden" an — nur
- * wenn ChatView sie dafuer freigibt (`chatResend.tsx`), nie von selbst — und
- * zeigt genau diesen Text als Zitat darueber: nach einem Modellwechsel landet
- * die Karte in einem NEUEN Gespraech, in dem die Blase des Operators fehlt.
+ * S1 remainder (bauplan §9): for the codes whose `detail` is a machine line
+ * ("turn 4", omp's ECONNREFUSED line), a translated sentence appears as the
+ * main text and the raw `detail` only small below it — otherwise the
+ * operator would see, after a restart, a red card with "turn 4" or English
+ * text under a German label. If the card carries the operator's own text
+ * (`retryText`), it offers ONE tap "Send again" — only
+ * when ChatView enables it for that (`chatResend.tsx`), never on its own — and
+ * shows exactly this text as a quote above it: after a model switch the
+ * card lands in a NEW conversation in which the operator's bubble is missing.
  *
- * Ausnahme `busy` (Usertest Runde 1, 22.10.2026): „der Agent antwortete noch"
- * ist laut DESIGN.md ein Info-Zustand, kein Fehler (K6). Die Karte steht
- * darum ruhig da — neutraler Rahmen und Chip, das Info-Blau nur am Symbol —
- * mit einem Satz in der Sprache der Oberflaeche statt omps englischer Zeile
- * „a turn is already running" (K10). Alte Karten bleiben im Verlauf stehen,
- * deshalb sitzt das hier und nicht nur beim Erzeuger.
+ * Exception `busy` (user test round 1, 2026-10-22): "the agent was still answering"
+ * is, according to DESIGN.md, an info state, not an error (K6). The card therefore
+ * sits calmly — neutral frame and chip, the info blue only on the symbol —
+ * with a sentence in the language of the UI instead of omp's English line
+ * "a turn is already running" (K10). Old cards remain in the history,
+ * which is why this sits here and not only at the producer.
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -112,8 +112,8 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
   const t = useTranslations("chat");
   const { resend, canResend } = useChatResend();
   const code = ev.error?.code ?? "generic";
-  // Ein Code, fuer den wir keinen Text haben, darf nicht als roher Punkt-Pfad
-  // im Chat landen — der Sammelbegriff ist die ehrlichere Aussage.
+  // A code for which we have no text must not land in the chat as a raw
+  // dotted path — the catch-all term is the more honest statement.
   const labelKey = `error.${code}`;
   const label = t.has(labelKey) ? t(labelKey) : t("error.generic");
   const detail = ev.error?.detail?.trim() || ev.text;

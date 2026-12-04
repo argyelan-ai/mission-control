@@ -83,7 +83,7 @@ export const benchApi = {
   /** Builds the URL for a rendered entry's index.html — a real interactive
    *  page, works on mobile. `<a href>` can't carry a Bearer header, so auth
    *  rides in the query string, but NEVER the operator's session JWT: this
-   *  link is copyable/shareable by design (mobile "Öffnen"), and a full
+   *  link is copyable/shareable by design (mobile "Open"), and a full
    *  session token in a shared/history'd URL would be a standing admin
    *  credential leak. Pass the short-lived token from entries.viewToken()
    *  instead — backend additionally sandboxes the response (CSP `sandbox`,

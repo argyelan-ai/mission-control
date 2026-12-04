@@ -48,21 +48,21 @@ export default function AppShell({
    *  cap their own reading widths (Benchmark: list · result · rail). Every
    *  other page keeps the column, so their left edges stay where they are. */
   wide?: boolean;
-  /** Auf dem Handy die App-Leiste zurücktreten lassen, weil der Bildschirm
-   *  seine eigene Kopfzeile mitbringt (Aufgaben-Detail). (Eine untere
-   *  Tab-Leiste gibt es seit 04.12.2026 nicht mehr, Operator-Entscheid.)
+  /** On the phone, let the app bar step back because the screen
+   *  brings its own header (task detail). (A bottom
+   *  tab bar no longer exists since 04.12.2026, operator decision.)
    *
-   *  Vorher stapelten sich dort drei Leisten übereinander plus eine
-   *  88-px-Polsterung, die nur die App-Leiste freihalten sollte — zusammen
-   *  rund 140 px, auf einem Handy über ein Sechstel des Bildes. Die
-   *  Claude-App macht es mit EINER Leiste, und der Chat-Kopf kann genau das
-   *  sein: er trägt Zurück-Pfeil, Namen und Optionen bereits.
+   *  Before, three bars stacked up there plus an
+   *  88-px padding that was only meant to keep the app bar clear — together
+   *  around 140 px, on a phone over a sixth of the picture. The
+   *  Claude app does it with ONE bar, and the chat header can be exactly
+   *  that: it already carries the back arrow, name and options.
    *
-   *  Der Preis ist bewusst in Kauf genommen (Operator-Entscheid 19.08.2026):
-   *  Aus dem Chat kommt man nur über den Zurück-Pfeil in einen anderen
-   *  Bereich — genauso wie in jeder Handy-App mit einer geschobenen Ansicht.
-   *  Auf dem Desktop ändert sich nichts: dort trägt keine der beiden Leisten
-   *  überhaupt etwas bei (`md:hidden`). */
+   *  The price is accepted deliberately (operator decision 19.08.2026):
+   *  From the chat you only get to another area via the back arrow —
+   *  just like in any phone app with a pushed view.
+   *  On desktop nothing changes: there neither of the two bars
+   *  contributes anything at all (`md:hidden`). */
   mobileChromeless?: boolean;
   /** Phone: only the top app bar steps aside — the screen brings its own
    *  head that carries the drawer's sidebar icon or a back link (chat
@@ -195,12 +195,12 @@ export default function AppShell({
               // reservation would leave a gap under it).
               mobileChromeless || mobileHideAppBar ? "" : "main-content-pb-safe"
             } px-4 md:px-6 lg:px-8 ${
-              // Die Polsterung MUSS mitverschwinden: sie hält nur die fixe
-              // App-Leiste frei. Bliebe sie stehen, wäre statt der Leiste ein
-              // gleich grosses Loch da — die Seite wäre kürzer statt höher.
-              // `md:pt-6` hält den Desktop-Abstand, den main-content-pt dort
-              // beisteuert (1.5rem), unverändert. Ein "pt-0" davor braucht es
-              // nicht — Tailwinds Preflight setzt padding ohnehin auf 0.
+              // The padding MUST disappear too: it only keeps the fixed
+              // app bar clear. If it stayed, there would be a hole of the same
+              // size instead of the bar — the page would be shorter instead of taller.
+              // `md:pt-6` keeps the desktop spacing that main-content-pt contributes
+              // there (1.5rem), unchanged. A "pt-0" before it is not needed
+              // — Tailwind's preflight sets padding to 0 anyway.
               mobileChromeless || mobileHideAppBar ? "md:pt-6" : "main-content-pt"
             }`}
           >

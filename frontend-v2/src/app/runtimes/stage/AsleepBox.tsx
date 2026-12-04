@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * AsleepBox — die Blaupause: Box aus/schläft (Spec §3). Gestrichelter Rahmen,
- * Instrumente „–", Balken leer, Modus gesperrt (Opacity .5), Zone 4 = "Wake"
- * + Zahnrad.
+ * AsleepBox — the blueprint: box off/asleep (spec §3). Dashed frame,
+ * instruments "–", bars empty, mode locked (opacity .5), zone 4 = "Wake"
+ * + gear.
  */
 
 import { useTranslations } from "next-intl";

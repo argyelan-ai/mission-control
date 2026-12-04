@@ -79,7 +79,7 @@
 }
 
 /* ── Display font for P2 „PHOSPHOR+" (ui-redesign-v3) — Space Mono (SIL OFL),
-   latin subset, ~10 KB je Schnitt. Titel/Legenden/Sektions-Köpfe. */
+   latin subset, ~10 KB per weight. Titles/legends/section headers. */
 @font-face {
   font-family: "Space Mono";
   src: url("/fonts/SpaceMono-Regular.woff2") format("woff2");
@@ -105,13 +105,13 @@
 
 /* ============================================================
    Mission Control — v5 warm neutral palette (operator decision 28.11.2026)
-   Dunkel ist Standard. Ein heller Modus existiert als Option pro Browser
-   (ADR-087): :root[data-theme="light"] überschreibt dieselben Tokens.
-   Warme, leicht gelbliche Neutraltöne statt reiner Grautöne — ruhig für die
-   Augen, Text gut lesbar. EIN Akzent: Clay (Terrakotta) für Primäraktionen,
-   Fokus und Auswahl; sonst bedeutet Farbe Status.
-   Die Farbwerte leben NUR hier (:root = dunkel, [data-theme="light"]
-   = hell); src/lib/colors.ts hält nur die var()-Namen.
+   Dark is the default. A light mode exists as a per-browser option
+   (ADR-087): :root[data-theme="light"] overrides the same tokens.
+   Warm, slightly yellowish neutrals instead of pure greys — calm on the
+   eyes, text easy to read. ONE accent: clay (terracotta) for primary actions,
+   focus and selection; otherwise colour means status.
+   The colour values live ONLY here (:root = dark, [data-theme="light"]
+   = light); src/lib/colors.ts only holds the var() names.
    ============================================================ */
 
 @theme {
@@ -157,21 +157,21 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* ---- Radien ------------------------------------------------------------
-     Rund für alles, was man anfässt oder was schwebt — eckig nur noch für
-     dichte Daten. Bewusste Kehrtwende gegenüber der ursprünglich eckigen
-     Formensprache (Operator-Entscheid 23.08.2026, ADR-076).
+  /* ---- Radii ------------------------------------------------------------
+     Round for everything you touch or that floats — square only for
+     dense data. A deliberate reversal of the originally square
+     visual language (operator decision 23.08.2026, ADR-076).
 
-     Der Grund für die Regel statt eines pauschalen „alles rund": ein Radius
-     kämpft im Raster gegen die Kante. In einer Tabelle, im Terminal und in
-     Code-Blöcken kostet er Platz, den dichte Daten brauchen, und macht weich,
-     wo man Präzision liest. Überall sonst signalisiert er das Gegenteil —
-     anfassbar, beweglich, eigenständig.
+     The reason for the rule instead of a blanket "everything round": a radius
+     fights the grid against the edge. In a table, in the terminal and in
+     code blocks it costs space that dense data needs, and makes things soft
+     where you read precision. Everywhere else it signals the opposite —
+     touchable, movable, self-contained.
 
-     Vorher 2/4/6/10px. Die Klassennamen bleiben, nur die Werte wandern: rund
-     wird die ganze App über diese sechs Zeilen, nicht über tausend
-     Einzelstellen. Wer eine neue Fläche baut, wählt die ROLLE unten, nicht
-     eine Zahl. */
+     Before: 2/4/6/10px. The class names stay, only the values move: the whole
+     app becomes round through these six lines, not through a thousand
+     individual spots. Whoever builds a new surface picks the ROLE below, not
+     a number. */
   --radius-dense: 4px;  /* Tabellenzelle, Terminal, Code, Log-Zeile */
   --radius-sm: 6px;     /* Marker, Punkt, Mini-Chip */
   --radius-md: 10px;    /* Knopf, Eingabefeld */
@@ -180,9 +180,9 @@
   --radius-2xl: 28px;   /* Dialog, Sheet — vorher undefiniert (Tailwind-Standard 16px) */
   --radius-full: 9999px;
 
-  /* Rollen-Aliasse. Für neue Arbeit gedacht: die Frage lautet „was ist das?",
-     nicht „welche Zahl?". Zeigen auf die Stufen darüber, damit eine
-     Nachkalibrierung an EINER Stelle passiert. */
+  /* Role aliases. Meant for new work: the question is "what is this?",
+     not "which number?". They point at the steps above, so a
+     recalibration happens in ONE place. */
   --radius-control: var(--radius-md);
   --radius-card: var(--radius-lg);
   --radius-surface: var(--radius-xl);
@@ -212,42 +212,42 @@
    ============================================================ */
 
 :root {
-  /* ---- Sticky-Maskierung ---------------------------------------------------
-     Eine klebende Leiste braucht einen Grund, damit Inhalt beim Scrollen
-     darunter verschwindet. Sie darf ihn aber NICHT deckend malen: der
-     Seitengrund trägt den Ambient-Schleier (Helligkeitsverlauf + Korn), und
-     jede opake Füllung stanzt dort ein flaches Rechteck heraus — sichtbar als
-     dunkle Platte (Operator-Befund 23.08.2026).
+  /* ---- Sticky masking ------------------------------------------------------
+     A sticky bar needs a background so content disappears beneath it while
+     scrolling. But it must NOT paint it opaque: the page ground carries the
+     ambient veil (brightness gradient + grain), and every opaque fill punches
+     a flat rectangle out of it — visible as a dark plate (operator finding
+     23.08.2026).
 
-     Warum ein Token und keine Zahl: dieselbe Mischung stand hartcodiert an
-     drei Stellen als `rgba(10,10,10,0.55)` — also der Wert von `bg-deep` als
-     Zahl abgeschrieben. Sobald jemand die Palette ändert (aktuell läuft genau
-     das auf einem Teststand: #1C1C1C statt #0A0A0A), bricht die Mischung —
-     und zwar UNSICHTBAR: sie sieht dann wieder aus wie der Fehler, den sie
-     beheben sollte. Über `color-mix` folgt sie jedem Grundton von selbst.
+     Why a token and not a number: the same mix was hard-coded in three
+     places as `rgba(10,10,10,0.55)` — i.e. the value of `bg-deep` copied as a
+     number. As soon as someone changes the palette (right now exactly that
+     is running on a test build: #1C1C1C instead of #0A0A0A), the mix breaks —
+     and INVISIBLY: it then looks like the very bug it was meant to
+     fix. Via `color-mix` it follows any base tone on its own.
 
-     Gemischt wird `--color-p2-bg` und NICHT `--color-bg-deep`: den Seitengrund
-     malt die AppShell (AppShell.tsx:66) mit p2-bg. Heute tragen beide denselben
-     Wert — bindet man aber an den falschen, driftet die Mischung, sobald eine
-     Palette nur einen der beiden verschiebt. Genau diese Falle war der Anlass. */
+     What is mixed is `--color-p2-bg` and NOT `--color-bg-deep`: the AppShell
+     paints the page ground (AppShell.tsx:66) with p2-bg. Today both carry the same
+     value — but bind to the wrong one and the mix drifts as soon as a
+     palette shifts only one of the two. Exactly this trap was the trigger. */
   --surface-sticky: color-mix(in srgb, var(--color-p2-bg) 55%, transparent);
 
-  /* Gerenderte Höhe der mobilen App-Kopfleiste (MobileNav <header>):
-     pt-island (safe + 0.75rem) + Link h-11 (2.75rem) + 0.5rem padding-bottom
-     = safe + 4rem. Ihre min-height (safe + 3.5rem) liegt darunter, greift also
-     nie. Overlays INNERHALB der Content-Spalte brauchen diesen Wert: die
-     Spalte ist ein Stacking-Context (z-10), die Kopfleiste ein Geschwister mit
-     z-40 — kein z-index im Inneren kommt darüber. Ein Overlay setzt daher
-     seine Oberkante hierauf statt vergeblich `inset-0` zu versuchen.
-     Das +1px ist die border-bottom der Kopfleiste — ohne sie bleibt eine
-     1px-Lichtkante zwischen Leiste und Overlay stehen (live nachgemessen). */
+  /* Rendered height of the mobile app header bar (MobileNav <header>):
+     pt-island (safe + 0.75rem) + link h-11 (2.75rem) + 0.5rem padding-bottom
+     = safe + 4rem. Its min-height (safe + 3.5rem) is below that, so it never
+     applies. Overlays INSIDE the content column need this value: the
+     column is a stacking context (z-10), the header a sibling with
+     z-40 — no z-index inside can get above it. An overlay therefore sets
+     its top edge to this instead of trying `inset-0` in vain.
+     The +1px is the header's border-bottom — without it a
+     1px light edge remains between bar and overlay (measured live). */
   --mobile-appbar-h: calc(env(safe-area-inset-top) + 4rem + 1px);
-  /* Hoehe des CHAT-Kopfes (Safe-Area + 16px + 36px Knopf + 6px + 1px Linie).
-     Die Handy-Blaetter im Chat (Optionen, Kontext) richten sich hieran aus und
-     NICHT mehr an --mobile-appbar-h: auf dem Chat-Bildschirm gibt es die
-     App-Leiste nicht mehr (AppShell `mobileChromeless`), dort ist der Chat-Kopf
-     die einzige Leiste. Mit dem alten Wert blieb ueber dem Blatt ein Streifen
-     Gespraech sichtbar, der zu nichts gehoerte. */
+  /* Height of the CHAT header (safe area + 16px + 36px button + 6px + 1px line).
+     The phone sheets in chat (options, context) align to this and
+     NO LONGER to --mobile-appbar-h: on the chat screen the
+     app bar no longer exists (AppShell `mobileChromeless`), there the chat header is
+     the only bar. With the old value a strip of conversation stayed visible
+     above the sheet that belonged to nothing. */
   --mobile-chat-topbar-h: calc(env(safe-area-inset-top) + 3.6875rem);
 
   /* ==== Colour tokens — DARK (default) ====================================
@@ -271,10 +271,10 @@
   --color-bg-hover: #383838;    /* hover / pressed / chip fill — one step above the composer */
   --color-bg-dark: var(--color-bg-deep);
 
-  /* ---- Text (alle ≥4.5:1 auf ALLEN fünf Flächen inkl. bg-hover) ----
-     text-dim war als Deko gedacht, trägt im Code aber viele kleine Meta-Texte
-     (Zähler, Etiketten, IDs — UI-Probe: häufigster Kontrast-Befund). Darum
-     ist auch text-dim ein AA-Textton; die Stufung primary → dim bleibt. */
+  /* ---- Text (all ≥4.5:1 on ALL five surfaces incl. bg-hover) ----
+     text-dim was meant as decoration, but in code it carries many small meta texts
+     (counters, labels, IDs — UI probe: most frequent contrast finding). So
+     text-dim is an AA text tone too; the gradation primary → dim stays. */
   --color-text-primary: #efefef;   /* reference body text */
   --color-text-secondary: #c4c4c4; /*  8.31 on page */
   --color-text-muted: #b0b0b0;     /*  6.82 on page — midpoint, keeps the secondary → muted → dim step */
@@ -298,12 +298,12 @@
      neutral; clay stays for actions). Name kept for the existing consumers. */
   --color-accent-subtle: color-mix(in srgb, var(--color-overlay) 8%, transparent);
   --color-on-accent: #141413; /* ink on clay — white would be 3.1:1 */
-  --color-on-status: #161616; /* Text auf voller Status-Fläche (Gefahr-Knopf) — ≥7:1 auf jedem Status-Ton; Hell auf dem gelifteten Rot wäre 2.1:1 */
+  --color-on-status: #161616; /* Text on a full status surface (danger button) — ≥7:1 on every status tone; light on the lifted red would be 2.1:1 */
 
-  /* ---- Status — die EINZIGEN bunten Tokens ----
-     Gleicher Farbton wie vorher, nur in OKLCH aufgehellt (Chroma bleibt):
-     ≥4.5:1 als Text auf allen fünf Flächen UND auf der eigenen 12-%-Tönung
-     über surface/elevated (Chips). Vorher 3.1–4.5 (UI-Probe). */
+  /* ---- Status — the ONLY coloured tokens ----
+     Same hue as before, only lightened in OKLCH (chroma stays):
+     ≥4.5:1 as text on all five surfaces AND on its own 12 % tint
+     over surface/elevated (chips). Before: 3.1–4.5 (UI probe). */
   --color-status-online: #66bd31;  /* success #65bb30, +0.3 % L for AA on its chip tint */
   --color-status-warning: #cca463; /* warm ochre (no warning tone in the reference palette) */
   --color-status-error: #fe8484;   /* danger #fe8181, +0.4 % L for AA on its chip tint */
@@ -314,27 +314,27 @@
   --color-error: var(--color-status-error);
   --color-info: var(--color-status-info);
 
-  /* Status-Text — AA-sichere Stufen für Fliesstext (STATUS_TEXT) */
+  /* Status text — AA-safe steps for running text (STATUS_TEXT) */
   --color-status-error-text: var(--color-status-error);
   --color-status-online-text: var(--color-status-online);
   --color-status-info-text: var(--color-status-info);
-  --color-status-warning-text: var(--color-status-warning); /* der Ton selbst ist jetzt AA */
+  --color-status-warning-text: var(--color-status-warning); /* the tone itself is AA now */
 
-  /* Status-Flächen/Ränder — folgen dem Status-Ton (12 % / 38 % Deckkraft) */
+  /* Status surfaces/borders — follow the status tone (12 % / 38 % opacity) */
   --color-warning-subtle: color-mix(in srgb, var(--color-status-warning) 12%, transparent);
   --color-error-subtle: color-mix(in srgb, var(--color-status-error) 12%, transparent);
   --color-border-warning: color-mix(in srgb, var(--color-status-warning) 38%, transparent);
   --color-border-error: color-mix(in srgb, var(--color-status-error) 38%, transparent);
 
-  /* ---- Charts: Ressourcen-Serien tragen über Helligkeit, nicht Farbton ---- */
+  /* ---- Charts: resource series differ by lightness, not hue ---- */
   --color-chart-cpu: var(--color-accent);
   --color-chart-ram: var(--color-text-muted);
   --color-chart-disk: var(--color-text-dim);
 
   /* ---- Overlays ----
-     overlay = die „Tinte" für halbtransparente Schleier/Haarlinien (dunkel:
-     Weiss, hell: Tinte) → alpha(C.overlay, 0.06). scrim = Abdunklung hinter
-     Dialogen → alpha(C.scrim, 0.6). */
+     overlay = the "ink" for semi-transparent veils/hairlines (dark:
+     white, light: ink) → alpha(C.overlay, 0.06). scrim = darkening behind
+     dialogs → alpha(C.scrim, 0.6). */
   --color-overlay: #ffffff;
   --color-scrim: #000000;
   --color-shadow: #000000; /* Schattenfarbe — hell deutlich weicher */
@@ -343,19 +343,19 @@
   --color-graph-edge-filtered: rgba(255, 255, 255, 0.025);
   --color-graph-edge-faded: rgba(255, 255, 255, 0.04);
 
-  /* Deckender Ersatz für eine borderSubtle-Zeile über dem Seitengrund —
-     für klebende Zellen, die nichts durchscheinen lassen dürfen (JobRow).
-     Dunkel = bg-surface (wie bisher), hell = Papier mit 5 % Tinte. */
+  /* Opaque replacement for a borderSubtle row over the page ground —
+     for sticky cells that must not let anything show through (JobRow).
+     Dark = bg-surface (as before), light = paper with 5 % ink. */
   --color-row-opaque: var(--color-bg-surface);
 
-  /* Agenten-Identität (vault/agentColors.ts): hsl(Farbton, 55%, L) */
-  --agent-lightness: 75%; /* vorher 55 % — ≥4.5:1 für alle Farbtöne auf surface/elevated + 12-%-Tönung */
+  /* Agent identity (vault/agentColors.ts): hsl(hue, 55%, L) */
+  --agent-lightness: 75%; /* before 55 % — ≥4.5:1 for all hues on surface/elevated + 12 % tint */
 
   /* ---- Terminal + Code — bleiben in BEIDEN Modi dunkel (Inhalt, kein Chrome) ---- */
   --color-term: #0e0e0e;
   --color-term-fg: #f2f2f2;
-  /* Syntax-gefärbter Code (FilePreview, atomOneDark): dunkel in BEIDEN Modi,
-     weil die Syntax-Palette für dunklen Grund gebaut ist. Dunkel = wie bisher. */
+  /* Syntax-coloured code (FilePreview, atomOneDark): dark in BOTH modes,
+     because the syntax palette is built for a dark ground. Dark = as before. */
   --color-code-bg: var(--color-bg-base);
   --color-code-dim: var(--color-text-dim);
 
@@ -386,13 +386,13 @@
 
 /* ============================================================
    Light mode — OPTION, not default (ADR-087)
-   Dunkel bleibt Standard. Hell = warmer Papiergrund, weisse Karten,
-   Clay (abgedunkelt) als der eine Akzent; Status-Töne
-   abgedunkelt, damit sie auf JEDER Fläche AA (≥4.5:1) schaffen
-   (theme.contrast.test rechnet das aus diesen Werten nach).
-   Nur Basis-Tokens stehen hier — Aliase (P2, Status-Kurznamen,
-   Charts, subtle/border-Mischungen) folgen über var() von selbst.
-   Terminal + Code (--color-term*) bleiben bewusst dunkel.
+   Dark stays the default. Light = warm paper ground, white cards,
+   clay (darkened) as the one accent; status tones
+   darkened so they reach AA (≥4.5:1) on EVERY surface
+   (theme.contrast.test recomputes this from these values).
+   Only base tokens are here — aliases (P2, status short names,
+   charts, subtle/border mixes) follow via var() on their own.
+   Terminal + code (--color-term*) deliberately stay dark.
    ============================================================ */
 
 :root[data-theme="light"] {
@@ -406,14 +406,14 @@
   --color-bg-hover: #e8e6dc;
   --color-bg-bubble: #f0eee6;   /* own message: a soft fill, no line */
 
-  /* ---- Text (min. Kontrast über alle 5 Flächen) ---- */
+  /* ---- Text (min. contrast across all 5 surfaces) ---- */
   --color-text-primary: #141413;   /* 17.50 on page */
   --color-text-secondary: #3d3d3a; /* 10.34 on page */
   --color-text-muted: #55544f;     /*  7.20 on page — midpoint between secondary and dim */
-  /* text-dim: gedacht für Deko/inaktive Icons, wird im Code aber auch für
-     kleine Meta-Texte genutzt (Zähler, Etiketten — axe-Befund). Hell daher
-     als AA-Textton auf allen fünf Flächen inkl. Hover (min. 4.85; UI-Probe
-     fand Zähler auf gehoverten Zeilen). */
+  /* text-dim: meant for decoration/inactive icons, but in code also used for
+     small meta texts (counters, labels — axe finding). Light therefore
+     as an AA text tone on all five surfaces incl. hover (min. 4.85; UI probe
+     found counters on hovered rows). */
   /* #73726c would be 3.86 on hover — darkened in the same hue to clear 4.5 */
   --color-text-dim: #686762;
 
@@ -429,15 +429,15 @@
   --color-accent-deep: #7f3a24;  /* the deeper step stays deeper than the accent; 8.29 on white */
   --color-accent-subtle: color-mix(in srgb, var(--color-overlay) 6%, transparent);
   --color-on-accent: #ffffff;
-  --color-on-status: #ffffff; /* Tinte auf dunklem Rot wäre 2.2:1 */
+  --color-on-status: #ffffff; /* ink on dark red would be 2.2:1 */
 
-  /* ---- Status (min. Kontrast über alle 5 Flächen) ---- */
+  /* ---- Status (min. contrast across all 5 surfaces) ---- */
   --color-status-online: #2a6911;  /* success #2f7613, darkened for AA on its chip tint over hover */
   --color-status-warning: #6f5119;
   --color-status-error: #a82f2f;   /* danger #b53333, darkened likewise */
   --color-status-info: #185da1;    /* info #1b67b2, darkened likewise */
   --color-status-offline: #d1cfc5;
-  /* Text-Stufen: auch auf der 12-%-Status-Tönung (Chips) ≥4.5:1 */
+  /* Text steps: also ≥4.5:1 on the 12 % status tint (chips) */
   --color-status-warning-text: #6f5119;
   --color-status-error-text: #a82f2f;
   --color-status-online-text: #2a6911;
@@ -454,7 +454,7 @@
   --color-code-bg: var(--color-term);
   --color-code-dim: #8a8a8a;
   --color-row-opaque: color-mix(in srgb, var(--color-bg-deep) 95%, #141413);
-  --agent-lightness: 25%; /* ≥4.5:1 für alle Farbtöne auf allen hellen Flächen */
+  --agent-lightness: 25%; /* ≥4.5:1 for all hues on all light surfaces */
 
   /* ---- P2-Werte ohne Alias ---- */
   --color-p2-line2: rgba(31, 30, 29, 0.1);
@@ -481,13 +481,13 @@ html {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   scroll-behavior: smooth;
-  /* iOS: kein Text-Upscaling bei Rotation (MOBILE-SPEC M2) */
+  /* iOS: no text upscaling on rotation (MOBILE-SPEC M2) */
   -webkit-text-size-adjust: 100%;
 }
 
-/* ── Touch-Grundregeln (MOBILE-SPEC M6) ───────────────────────────────────────
-   Kein grauer Tap-Blitz; Doppeltipp-Zoom auf Interaktivem aus (kein 300ms-
-   Restverhalten); Pinch-Zoom der Seite bleibt erlaubt (WCAG 1.4.4). */
+/* ── Touch base rules (MOBILE-SPEC M6) ───────────────────────────────────────
+   No grey tap flash; double-tap zoom off on interactive elements (no 300ms
+   remnant behaviour); page pinch-zoom stays allowed (WCAG 1.4.4). */
 * {
   -webkit-tap-highlight-color: transparent;
 }
@@ -589,12 +589,12 @@ body {
 
 .border-subtle { border-color: var(--color-border-subtle); }
 
-/* ---- Semantische Flächen/Text/Rahmen (v3) ---------------------------------
-   Kurznamen für die Token-Welt. Neue Komponenten nutzen ausschliesslich diese
-   Klassen statt lib/colors.ts-Konstanten oder inline style={{}} — dann zieht
-   eine Nachkalibrierung der Werte in :root/@theme automatisch durch.
-   (Tailwind v4 generiert aus --color-bg-surface nur `bg-bg-surface`; diese
-   Aliase sind die lesbaren Namen, auf die die v3-Konvention verweist.) */
+/* ---- Semantic surfaces/text/borders (v3) ---------------------------------
+   Short names for the token world. New components use exclusively these
+   classes instead of lib/colors.ts constants or inline style={{}} — then
+   a recalibration of the values in :root/@theme carries through automatically.
+   (Tailwind v4 only generates `bg-bg-surface` from --color-bg-surface; these
+   aliases are the readable names the v3 convention refers to.) */
 .bg-base     { background-color: var(--color-bg-base); }
 .bg-surface  { background-color: var(--color-bg-surface); }
 .bg-elevated { background-color: var(--color-bg-elevated); }
@@ -609,7 +609,7 @@ body {
 .border-strong  { border-color: var(--color-border-strong); }
 .border-accent  { border-color: var(--color-border-accent); }
 
-/* Status-Flächen/Text — AA-sichere Stufen, gleiche Quelle wie STATUS_TEXT */
+/* Status surfaces/text — AA-safe steps, same source as STATUS_TEXT */
 .text-ok   { color: var(--color-online); }
 .text-warn { color: var(--color-warning); }
 .text-err  { color: var(--color-status-error-text); }
@@ -624,8 +624,8 @@ body {
    v3 Signatur-Utilities — „Leitstand · argyelan Edition"
    ============================================================ */
 
-/* ── Mono-Micro-Label: die „Instrumenten"-Stimme. Uppercase, weit getrackt,
-   JetBrains Mono. Für Sektions-Header, Karten-Labels, Meta-Zeilen. */
+/* ── Mono micro label: the "instrument" voice. Uppercase, wide tracking,
+   JetBrains Mono. For section headers, card labels, meta lines. */
 .label-sys {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -650,10 +650,10 @@ body {
   pointer-events: none;
   z-index: 1;
 }
-/* Die Ticks folgen der Rundung ihres Trägers (ADR-076). Vorher zeichneten sie
-   einen scharfen 90°-Winkel bei -1px — auf einer runden Fläche schwebte der
-   frei neben der Kante. `inherit` holt sich den Radius der jeweiligen Ecke vom
-   Element selbst, damit die Marke bei jeder Nachkalibrierung mitwandert. */
+/* The ticks follow the rounding of their carrier (ADR-076). Before, they drew
+   a sharp 90° angle at -1px — on a round surface it floated
+   free beside the edge. `inherit` takes the radius of the respective corner from
+   the element itself, so the mark follows any recalibration. */
 .corner-ticks::before {
   top: -1px;
   left: -1px;
@@ -675,9 +675,9 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* ── Unfold: Auf-/Zuklappen per Grid 0fr→1fr (Unfold.tsx). 240 ms, Ease-out
-   beim Öffnen (kommt schnell, landet weich). Der Inhalt fährt 4 px hoch und
-   blendet ein — nur transform/opacity. Zahl = UNFOLD_MS in Unfold.tsx. */
+/* ── Unfold: expand/collapse via grid 0fr→1fr (Unfold.tsx). 240 ms, ease-out
+   on opening (arrives fast, lands soft). The content moves up 4 px and
+   fades in — only transform/opacity. Number = UNFOLD_MS in Unfold.tsx. */
 .unfold {
   display: grid;
   grid-template-rows: 0fr;
@@ -697,15 +697,15 @@ body {
   transition-delay: 40ms;
 }
 
-/* ── Chevron als Griff: EIN Icon, das dreht (Micro-Feedback 140 ms) */
+/* ── Chevron as a handle: ONE icon that rotates (micro feedback 140 ms) */
 .chevron-turn {
   transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 .chevron-turn[data-open="true"] { transform: rotate(90deg); }
 
-/* ── Effort-Säule: atmet, solange der Wechsel läuft (omp dreht bis zu 8×
-   Shift+Tab, das dauert Sekunden — die Bewegung sagt „ich bin dran"); ein
-   kurzer Settle-Puls, sobald die CLI bestätigt hat. */
+/* ── Effort bar: breathes while the switch is running (omp presses up to 8×
+   Shift+Tab, which takes seconds — the motion says "I'm on it"); a
+   short settle pulse as soon as the CLI has confirmed. */
 @keyframes effort-breathe {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
@@ -718,10 +718,10 @@ body {
 .effort-fill[data-pending="true"] { animation: effort-breathe 900ms ease-in-out infinite; }
 .effort-fill[data-settled="true"] { animation: effort-settle 320ms cubic-bezier(0.2, 0, 0, 1); }
 
-/* ── Status-Zeile als Livefeed (Operator-Wunsch 04.09.2026): Leucht-Punkt mit
-   auslaufendem Ring, das Arbeits-Wort buchstabenweise mit Lichtlauf. Alles
-   nur transform/opacity/background-position; Farbe kommt aus --status-dot,
-   damit Warn- und Ruhezustaende ihre eigene Farbe behalten. */
+/* ── Status line as a live feed (operator request 04.09.2026): glowing dot with
+   a fading ring, the working word letter by letter with a light sweep. All
+   only transform/opacity/background-position; colour comes from --status-dot,
+   so warning and idle states keep their own colour. */
 .status-dot[data-live="true"] {
   box-shadow: 0 0 10px 2px color-mix(in srgb, var(--status-dot) 55%, transparent);
   animation: status-dotpulse 1.6s ease-in-out infinite;
@@ -758,9 +758,9 @@ body {
   animation-iteration-count: infinite, infinite, 1;
   animation-fill-mode: none, none, backwards;
 }
-/* Hell (ADR-087): der helle Lichtlauf verschwände auf Papier — dort läuft er
-   vom dunklen Info-Blau zum Marken-Blau und zurück, lesbar zu jedem Zeitpunkt
-   ausser im kurzen Scheitel. */
+/* Light (ADR-087): the bright light sweep would vanish on paper — there it runs
+   from the dark info blue to the brand blue and back, readable at every moment
+   except the short peak. */
 :root[data-theme="light"] .status-letter {
   background-image: linear-gradient(90deg, var(--color-status-info) 0%, #5890ca 50%, var(--color-status-info) 100%);
 }
@@ -777,8 +777,8 @@ body {
   100% { opacity: 1; transform: translateY(0); }
 }
 
-/* ── Sprung zu einem Suchtreffer (messageJump.ts): die gefundene Nachricht
-   leuchtet kurz in der Akzent-Flaeche auf und blendet aus (1,5 s). */
+/* ── Jump to a search hit (messageJump.ts): the found message
+   briefly lights up in the accent surface and fades out (1.5 s). */
 .chat-jump-target { border-radius: var(--radius-md); }
 .chat-jump-target[data-jump-flash="true"] { animation: chat-jump-flash 1.5s ease-out; }
 @keyframes chat-jump-flash {
@@ -786,19 +786,19 @@ body {
   100% { background-color: transparent; }
 }
 
-/* ── Weiche Oberkante des Chat-Verlaufs (Kopf-Variante A, 02.12.2026): der
-   Kopf hat keine Leiste mehr; Text, der darunter hochläuft, löst sich über
-   28 px auf statt hart abgeschnitten zu werden. Maske statt Farbband: der
-   Grund dahinter ist nicht flach. Nimmt keine Klicks weg. */
+/* ── Soft top edge of the chat history (header variant A, 02.12.2026): the
+   header has no bar any more; text running up beneath it dissolves over
+   28 px instead of being cut off hard. Mask instead of colour band: the
+   ground behind it is not flat. Does not take away any clicks. */
 .chat-scroll-fade {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
 }
 
-/* ── Text-Schimmer (Chat-Elemente 01.12.2026): was gerade läuft — eine
-   Werkzeug-Gruppe, eine Werkzeug-Zeile — trägt einen Lichtlauf über den
-   Text, wie die Claude-App. Neutral (Texttöne, keine Statusfarbe); nur
-   background-position animiert. Reduced motion: stehender, lesbarer Text. */
+/* ── Text shimmer (chat elements 01.12.2026): whatever is running right now — a
+   tool group, a tool row — carries a light sweep over the
+   text, like the Claude app. Neutral (text tones, no status colour); only
+   background-position animates. Reduced motion: static, readable text. */
 .text-shimmer {
   background-image: linear-gradient(
     90deg,
@@ -820,15 +820,15 @@ body {
   100% { background-position: 0% 0; }
 }
 
-/* ── Reduced Motion: alle Deko-Loops aus, Interaktion bleibt instant */
+/* ── Reduced motion: all decorative loops off, interaction stays instant */
 @media (prefers-reduced-motion: reduce) {
   /* Ohne Bewegung: die Markierung steht still, solange sie gilt. */
   .chat-jump-target[data-jump-flash="true"] { animation: none; background-color: var(--color-accent-subtle); }
   .status-dot[data-live="true"], .status-dot[data-live="true"]::after, .status-letter { animation: none; }
   .text-shimmer { animation: none; background: none; color: var(--color-text-secondary); }
   .status-dot[data-live="true"]::after { display: none; }
-  /* Ohne Lichtlauf bleibt der Verlauf stehen — hell genug, dass das Wort
-     lesbar ist, statt halb dunkelblau auf dunkelgrau. */
+  /* Without the light sweep the gradient stays put — bright enough that the word is
+     readable, instead of half dark blue on dark grey. */
   .status-letter { background: none; color: #8fc1ff; }
   :root[data-theme="light"] .status-letter { background: none; color: var(--color-status-info); }
   .unfold, .unfold-inner, .chevron-turn { transition: none; }
@@ -1008,8 +1008,8 @@ body {
    Mobile / Safe-Area Utilities (iPhone 14 Pro+ / Dynamic Island)
    ============================================================ */
 
-/* safe-area-inset-top deckt das Dynamic Island automatisch ab (~59pt).
-   pt-island gibt zusätzliche 12px Abstand damit Buttons nicht an der Insel kleben. */
+/* safe-area-inset-top covers the Dynamic Island automatically (~59pt).
+   pt-island adds an extra 12px of spacing so buttons do not stick to the island. */
 .pt-safe   { padding-top: max(env(safe-area-inset-top), 0.5rem); }
 .pt-island { padding-top: calc(env(safe-area-inset-top) + 0.75rem); }
 .pb-safe   { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
@@ -1156,38 +1156,38 @@ option {
   padding-bottom: 1rem;
 }
 
-/* Handy: den Home-Balken freihalten. Bis 04.12.2026 tat das die untere
-   Tab-Leiste (sie trug env(safe-area-inset-bottom)); die ist weg
-   (Operator-Entscheid: das Menü ist nur noch die Schublade oben links).
-   AppShell setzt die Klasse auf jede Seite ausser Bildschirmen mit eigenem
-   Boden (Chat: der Composer traegt `pb-safe-bottom` selbst). Desktop: kein
-   Home-Balken, env() ist dort 0 — die Regel gilt trotzdem nur unter md. */
+/* Phone: keep the home indicator free. Until 04.12.2026 the bottom
+   tab bar did that (it carried env(safe-area-inset-bottom)); it is gone
+   (operator decision: the menu is now only the drawer at the top left).
+   AppShell sets the class on every page except screens with their own
+   floor (chat: the composer carries `pb-safe-bottom` itself). Desktop: no
+   home indicator, env() is 0 there — the rule still only applies below md. */
 @media (max-width: 767px) {
   .main-content-pb-safe {
     padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
   }
 }
 
-/* ── Safe-Area-Helfer fuer den Chat-Bildschirm ───────────────────────────
-   Auf dem Chat-Bildschirm blendet AppShell die App-Leiste aus (siehe
-   `mobileHideAppBar`); eine untere Tab-Leiste gibt es seit 04.12.2026 gar
-   nicht mehr. Beide Systemstreifen — Notch oben, Home-Balken unten —
-   gehoeren damit niemandem mehr; diese zwei Helfer geben sie den Elementen,
-   die dort jetzt anliegen.
+/* ── Safe-area helpers for the chat screen ───────────────────────────────
+   On the chat screen AppShell hides the app bar (see
+   `mobileHideAppBar`); a bottom tab bar no longer exists since 04.12.2026.
+   Both system strips — notch at the top, home indicator at the bottom —
+   therefore belong to nobody any more; these two helpers hand them to the elements
+   that now sit there.
 
-   `pt-safe-top`  — der Chat-Kopf haelt den Notch selbst frei.
-   `pb-safe-bottom` — Composer bzw. Terminal halten den Home-Balken frei. Beim
-   Composer laeuft die Pille bewusst IN den Streifen hinein (Operator-Wunsch
-   19.08.2026, iPhone 15), darum sitzt der Zuschlag am Container und nicht an
-   der Pille; das Terminal bekommt ihn ueber einen eigenen Rahmen.
+   `pt-safe-top`  — the chat header keeps the notch free itself.
+   `pb-safe-bottom` — composer or terminal keep the home indicator free. With the
+   composer the pill deliberately runs INTO the strip (operator request
+   19.08.2026, iPhone 15), so the allowance sits on the container and not on
+   the pill; the terminal gets it via its own frame.
 
-   ACHTUNG Kaskade: Diese Regeln sind UNGESCHICHTETES CSS und schlagen damit
-   jede Tailwind-Utility aus `@layer utilities` — auch `md:pt-2.5`, egal wie
-   spezifisch die aussieht (dieselbe Falle, an der `focus-visible:outline-none`
-   im Composer schon einmal wirkungslos blieb). Ein `md:`-Gegenstueck in der
-   Klassenliste wuerde hier also NICHT greifen. Darum ist der Geltungsbereich
-   direkt in die Regel gebaut: unterhalb von md, sonst gar nicht — ueber md
-   gibt es weder Notch noch Home-Balken. */
+   NOTE on the cascade: these rules are UNLAYERED CSS and thus beat
+   any Tailwind utility from `@layer utilities` — even `md:pt-2.5`, however
+   specific it looks (the same trap that once left `focus-visible:outline-none`
+   ineffective in the composer). An `md:` counterpart in the
+   class list would therefore NOT apply here. So the scope is
+   built straight into the rule: below md, otherwise not at all — above md
+   there is neither notch nor home indicator. */
 @media (max-width: 767px) {
   /* +1rem, not +0.375rem (operator finding 02.11.2026, iPhone screenshot:
      "header zu weit oben, halb durchsichtig"): iOS fades whatever sits right
@@ -1202,14 +1202,14 @@ option {
   }
 }
 
-/* ── Tab-Strip — horizontaler Scroller für Tab-Leisten (MOBILE-SPEC M17)
-   Problem: Tab-Leisten scrollen auf Mobile nicht und schneiden Tabs rechts ab.
-   Lösung: overflow-x-auto + scrollbar-none + overscroll-x-contain + snap.
-   Kinder erhalten scroll-snap-align: start via .tab-strip > * oder direkt.
+/* ── Tab strip — horizontal scroller for tab bars (MOBILE-SPEC M17)
+   Problem: tab bars do not scroll on mobile and cut off tabs on the right.
+   Solution: overflow-x-auto + scrollbar-none + overscroll-x-contain + snap.
+   Children get scroll-snap-align: start via .tab-strip > * or directly.
 
-   Edge-Fade rechts als Scroll-Hinweis (statisch — stört nicht am Scroll-Ende,
-   verschwindet wenn kein overflow vorhanden ist weil mask außerhalb greift).
-   Nur auf Mobile aktiv (<768px), Desktop bleibt unverändert. */
+   Edge fade on the right as a scroll hint (static — does not bother at the scroll end,
+   disappears when there is no overflow because the mask applies outside).
+   Only active on mobile (<768px), desktop stays unchanged. */
 .tab-strip {
   /* Mobile: horizontal scroll */
   overflow-x: auto;
@@ -1241,7 +1241,7 @@ option {
   flex-shrink: 0;
 }
 
-/* Desktop: keine Maske, kein erzwungenes nowrap */
+/* Desktop: no mask, no forced nowrap */
 @media (min-width: 768px) {
   .tab-strip {
     overflow-x: visible;
@@ -1256,56 +1256,56 @@ option {
   }
 }
 
-/* ── Mobile Wave 3 — Touch-Sichtbarkeit (MOBILE-SPEC M5) ─────────────────────
-   Hover-only-Controls (opacity-0/hidden group-hover:) sind auf Touch unsichtbar.
-   .touch-visible macht sie immer sichtbar auf Geräten mit grobem Zeiger (Finger).
-   Sekundäre Aktionen erhalten opacity-60 statt 100 um Reihen nicht zu überladen.
-   Desktop-Verhalten bleibt UNVERÄNDERT — nur pointer:coarse betroffen.
+/* ── Mobile Wave 3 — touch visibility (MOBILE-SPEC M5) ─────────────────────
+   Hover-only controls (opacity-0/hidden group-hover:) are invisible on touch.
+   .touch-visible always makes them visible on devices with a coarse pointer (finger).
+   Secondary actions get opacity-60 instead of 100 so rows are not overloaded.
+   Desktop behaviour stays UNCHANGED — only pointer:coarse is affected.
 
-   Verwendung: Klasse touch-visible ZUSÄTZLICH zu den bestehenden Hover-Klassen.
-   Die bestehenden Klassen bleiben für Desktop-Hover-Verhalten erhalten.
+   Usage: add class touch-visible IN ADDITION to the existing hover classes.
+   The existing classes stay for desktop hover behaviour.
    ─────────────────────────────────────────────────────────────────────────── */
 @media (pointer: coarse) {
   .touch-visible {
     opacity: 1 !important;
     display: flex !important;
   }
-  /* Sekundäre Aktionen: sichtbar aber gedämpft (nicht überladen) */
+  /* Secondary actions: visible but muted (not overloaded) */
   .touch-visible-secondary {
     opacity: 0.6 !important;
     display: flex !important;
   }
 }
 
-/* ── Touch :active-Feedback (MOBILE-SPEC M6) ────────────────────────────────
-   Generisches Tap-Feedback auf Touch-Geräten — kein grauer Blitz (schon via
-   -webkit-tap-highlight-color: transparent oben), aber visueller Press-State.
-   Kein Konflikt mit bestehenden :active-Definitionen (es gibt keine app-weit). */
+/* ── Touch :active feedback (MOBILE-SPEC M6) ────────────────────────────────
+   Generic tap feedback on touch devices — no grey flash (already via
+   -webkit-tap-highlight-color: transparent above), but a visual press state.
+   No conflict with existing :active definitions (there are none app-wide). */
 @media (pointer: coarse) {
   :where(button, [role="button"]):active {
     opacity: 0.7;
   }
 }
 
-/* ── App-Shell-Höhe: iOS-PWA misst dvh falsch ──────────────────────────────
-   Auf dem iPhone (PWA vom Home-Screen) gemessen, 27.07.2026:
+/* ── App shell height: iOS PWA measures dvh wrong ──────────────────────────
+   Measured on the iPhone (PWA from the home screen), 27.07.2026:
 
      innerHeight 793 · visualViewport 793 · dvh 793 · svh 793
      lvh 852 · vh 852 · screen.height 852 · safe-area-inset-bottom 34
 
-   Das Fenster ist also 59px kürzer als der Bildschirm, und dieser Fehlbetrag
-   erscheint UNTEN: die Shell endet über dem Bildschirmrand, die Tab-Leiste
-   steht in der Luft. Der gemessene Abstand zwischen Leiste und Fensterunterkante
-   war dabei 0 — die Leiste sass korrekt, nur war das Fenster zu klein.
+   So the window is 59px shorter than the screen, and this shortfall
+   shows up at the BOTTOM: the shell ends above the screen edge, the tab bar
+   floats in the air. The measured gap between bar and window bottom edge
+   was 0 — the bar sat correctly, only the window was too small.
 
-   `lvh` ist der einzige Wert, der die Wahrheit sagt (852 = screen.height).
-   Er gilt aber NUR in der installierten App: im normalen Safari-Tab meint
-   `lvh` die Höhe OHNE Browserleisten, dort würde die Tab-Leiste hinter der
-   Adressleiste verschwinden. Deshalb die Fallunterscheidung über display-mode
-   statt eines pauschalen Austauschs.
+   `lvh` is the only value that tells the truth (852 = screen.height).
+   It only applies in the installed app, though: in a normal Safari tab `lvh`
+   means the height WITHOUT browser bars, where the tab bar would disappear behind the
+   address bar. Hence the case distinction via display-mode
+   instead of a blanket replacement.
 
-   Kein JavaScript: window.innerHeight liefert auf iOS exakt den falschen Wert
-   (793), eine JS-Messung würde den Fehler nur getreu übernehmen. */
+   No JavaScript: window.innerHeight returns exactly the wrong value on iOS
+   (793), a JS measurement would only faithfully adopt the error. */
 .app-shell-height {
   height: 100dvh;
 }
@@ -1316,31 +1316,31 @@ option {
   }
 }
 
-/* ── Tastatur zieht die Shell zusammen (MOBILE-SPEC M9, Defekt 15.09.2026) ──
-   `useKeyboardInset` setzt seit jeher `--keyboard-inset`, gelesen hat die
-   Variable niemand: die Shell hing an `100dvh` und blieb auf voller Hoehe
-   stehen, waehrend das visuelle Viewport um die Tastatur schrumpfte. Die
-   Eingabezeile des Threads lag danach unter der Tastatur — in Chromium bei
-   390x844 mit 300px Tastatur 222px, bei 430x932 noch 134px unterhalb der
-   sichtbaren Kante (nachgemessen, siehe Deliverable).
+/* ── Keyboard shrinks the shell (MOBILE-SPEC M9, defect 15.09.2026) ──
+   `useKeyboardInset` has always set `--keyboard-inset`, but nobody read the
+   variable: the shell hung on `100dvh` and stayed at full height
+   while the visual viewport shrank around the keyboard. The
+   thread's input row then lay under the keyboard — in Chromium at
+   390x844 with a 300px keyboard 222px, at 430x932 still 134px below the
+   visible edge (re-measured, see deliverable).
 
-   `100dvh` ist auch nach dem Tastatur-Aufklappen unveraendert; nur das
-   visuelle Viewport schrumpft. Deshalb wird der Inset hier abgezogen: die
-   Shell endet dann genau an der sichtbaren Kante, die Flex-Kette fliesst nach
-   und der fokussierte Composer bleibt erreichbar.
+   `100dvh` is unchanged even after the keyboard opens; only the
+   visual viewport shrinks. So the inset is subtracted here: the
+   shell then ends exactly at the visible edge, the flex chain follows
+   and the focused composer stays reachable.
 
-   Nur unterhalb von md — auf dem Desktop gibt es keine Bildschirmtastatur,
-   und `100dvh` soll dort unangetastet bleiben. Der `0px`-Fallback ist
-   tragend: ohne ihn waere die Hoehe bei fehlender Variable ungueltig und die
-   Shell kollabierte im Normalzustand. */
+   Only below md — on the desktop there is no on-screen keyboard,
+   and `100dvh` should stay untouched there. The `0px` fallback is
+   load-bearing: without it the height would be invalid if the variable is missing and the
+   shell would collapse in the normal state. */
 @media (max-width: 767px) {
   .app-shell-height {
     height: calc(100dvh - var(--keyboard-inset, 0px));
   }
 }
 
-/* Dieselbe Rechnung fuer die installierte PWA: dort traegt die Shell `lvh`
-   (siehe Begruendung oben), der Inset muss davon ebenso abgezogen werden. */
+/* The same calculation for the installed PWA: there the shell carries `lvh`
+   (see the reasoning above), the inset must be subtracted from it likewise. */
 @media (max-width: 767px) and (display-mode: standalone) {
   .app-shell-height {
     height: calc(100lvh - var(--keyboard-inset, 0px));
@@ -1354,7 +1354,7 @@ option {
   background-color: var(--action-hover);
 }
 
-/* ── Runtimes-Bühne v2 (feat/runtimes-stage-v2) ─────────────────────────────
+/* ── Runtimes stage v2 (feat/runtimes-stage-v2) ─────────────────────────────
    Container queries for the Stage/FreeBox/AsleepBox card (Spec §2): the card
    itself is `container-type: inline-size` (set inline by the component), so
    these breakpoints respond to the CARD's own width — a narrow sidebar and a
@@ -1404,13 +1404,13 @@ option {
   }
 }
 
-/* Zone 4 Aktionen (Spec §2, Review #438 Fund 6, 06.09.2026): unter 600px
-   Kartenbreite fehlte das Mockup-Layout ("primär volle Breite, Zahnrad
-   daneben, Stop volle Breite darunter") komplett — ActionBar.tsx trug keine
-   einzige Breakpoint-Regel. `HostRecipeSwitcher`'s Wurzel ist
-   `display:contents`, ihr Auslöser-Button wird darum SELBST zum Grid-/
-   Flex-Kind von `.stage-actions` bzw. `.stage-actions-row2` — kein Wrapper-Div
-   dazwischen nötig. */
+/* Zone 4 actions (Spec §2, review #438 finding 6, 06.09.2026): below 600px
+   card width the mockup layout ("primary full width, gear
+   beside it, stop full width below") was missing entirely — ActionBar.tsx carried not a
+   single breakpoint rule. `HostRecipeSwitcher`'s root is
+   `display:contents`, so its trigger button itself becomes the grid/
+   flex child of `.stage-actions` or `.stage-actions-row2` — no wrapper div
+   needed in between. */
 .stage-actions {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1435,21 +1435,21 @@ option {
     justify-content: flex-end;
     gap: 8px;
   }
-  /* Touch-Ziel bleibt 44px nur solange die Karte schmal (Handy) ist — ab
-     600px Kartenbreite darf das Zahnrad wieder die kompakte 36px-Grösse der
-     übrigen Icon-Knöpfe auf dieser Seite tragen (Review #438 Fund 5). */
+  /* Touch target stays 44px only while the card is narrow (phone) — from
+     600px card width the gear may take the compact 36px size of the
+     other icon buttons on this page again (review #438 finding 5). */
   .stage-actions-gear {
     width: 36px;
     height: 36px;
   }
 }
 
-/* ── Runtimes-Bühne v2 — Cockpit (PR 5, Spec §4) ─────────────────────────────
-   Jede Gruppe folgt der Anatomie [Label (Mono, 92px) | Inhalt] — Container-
-   Query wie im Mockup (`.dw2 .grp`, `@container (min-width:480px)`), damit
-   die Zeile auf dem schmaleren 420px-Drawer gestapelt bleibt, aber im
-   breiteren Bottom-Sheet nebeneinander steht. Der Wurzelknoten trägt
-   `container-type: inline-size` inline (Komponente), gleiche Konvention wie
+/* ── Runtimes stage v2 — cockpit (PR 5, Spec §4) ─────────────────────────────
+   Each group follows the anatomy [label (mono, 92px) | content] — container
+   query as in the mockup (`.dw2 .grp`, `@container (min-width:480px)`), so that
+   the row stays stacked on the narrower 420px drawer but sits side by side in the
+   wider bottom sheet. The root node carries
+   `container-type: inline-size` inline (component), same convention as
    `.stage-kpi`. */
 .cockpit-grp {
   display: grid;
@@ -1463,8 +1463,8 @@ option {
   }
 }
 
-/* Fusszeile (bg-deep): Re-probe · Restart nebeneinander, Stop auf dem
-   schmalen Drawer volle Breite darunter (wie `.dw2 .ft` im Mockup). */
+/* Footer (bg-deep): re-probe · restart side by side, stop on the
+   narrow drawer full width below (like `.dw2 .ft` in the mockup). */
 .cockpit-ft {
   display: grid;
   grid-template-columns: 1fr 1fr;

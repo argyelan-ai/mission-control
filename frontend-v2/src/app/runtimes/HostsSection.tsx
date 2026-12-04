@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * Host Registry UI (ADR-048) — generische Multi-Host Control-Plane.
+ * Host Registry UI (ADR-048) — generic multi-host control plane.
  *
- * HostsSection: Cards (Name, Kind-Badge, Status, gebundene Runtimes) +
- * Add/Edit-Modal (admin-only) + Delete mit 409-Guard-Feedback.
+ * HostsSection: cards (name, kind badge, status, bound runtimes) +
+ * add/edit modal (admin-only) + delete with 409-guard feedback.
  *
- * Neu anlegen läuft über EINEN Knopf „Gerät hinzufügen" (AddDeviceDialog):
- * der fragt nach der Situation des Operators und öffnet dann den passenden
- * der vier bestehenden Wege (Onboarding / Pairing / BoxWizard / Formular).
+ * Creating a new one goes through ONE button "Add device" (AddDeviceDialog):
+ * it asks about the operator's situation and then opens the matching one
+ * of the four existing paths (onboarding / pairing / BoxWizard / form).
  *
  * Metrics-bar-free (slot-stage redesign): live GPU/RAM/temp bars live on the
- * Fleet-tab's Bühne (v2 `MemberRow`/`HeatStrip`, formerly v1 `SlotStage`'s
+ * Fleet tab's stage (v2 `MemberRow`/`HeatStrip`, formerly v1 `SlotStage`'s
  * TelemetryColumn), not here — see docs/plans/2026-08-13
  * -runtimes-slot-stage-design.md.
  */
@@ -62,11 +62,11 @@ const KIND_LABEL_KEY: Record<HostKind, string> = {
 };
 
 /**
- * Typen, die man im Formular von Hand wählen darf. `agent` fehlt bewusst:
- * ein manuell angelegter kind=agent-Host hat keinen agent_token_hash
- * (den vergibt nur routers/nodes.py beim Einlösen eines Pairing-Codes),
- * kann sich also nie melden und bleibt für immer grau — eine Falle.
- * Bestehende agent-Zeilen bleiben unangetastet (Edit zeigt den Typ gesperrt).
+ * Types that may be chosen by hand in the form. `agent` is deliberately missing:
+ * a manually created kind=agent host has no agent_token_hash
+ * (only routers/nodes.py assigns that when a pairing code is redeemed),
+ * so it can never report in and stays gray forever — a trap.
+ * Existing agent rows remain untouched (edit shows the type locked).
  */
 const SELECTABLE_KINDS: readonly HostKind[] = ["ssh", "flask_wol", "local"];
 
@@ -143,7 +143,7 @@ function Field({
   onChange: (v: string) => void;
   placeholder?: string;
   mono?: boolean;
-  /** Ein Satz unter dem Feld — was es tut, wann man es leer lässt. */
+  /** One sentence under the field — what it does, when to leave it empty. */
   hint?: string;
   testId?: string;
 }) {
@@ -186,16 +186,16 @@ function HostFormModal({
   /** null = create, Host = edit */
   host: Host | null;
   onClose: () => void;
-  /** Sprung zum Pairing-Weg aus dem Typ-Hinweis (nur beim Anlegen sinnvoll). */
+  /** Jump to the pairing path from the type hint (only useful when creating). */
   onOpenPairing?: () => void;
-  /** Für die Rollen-Vorbelegung beim Anlegen: erste Box Head, weitere Worker.
-   *  undefined = Bestand unbekannt → keine Vorbelegung (role bleibt null). */
+  /** For the role pre-fill on creation: first box head, further ones worker.
+   *  undefined = inventory unknown → no pre-fill (role stays null). */
   existingHostCount?: number;
 }) {
   const t = useTranslations("runtimes.hosts");
   const queryClient = useQueryClient();
-  // Beim Anlegen ist die Rolle vorbelegt (Vorschlag), beim Bearbeiten kommt
-  // sie aus der Zeile — und darf dort auch wieder auf „Keine" zurück.
+  // On creation the role is pre-filled (suggestion), on editing it comes
+  // from the row — and may also go back to "None" there.
   const [form, setForm] = useState<HostCreate>(
     host
       ? hostToForm(host)
@@ -275,8 +275,8 @@ function HostFormModal({
             <Field label={t("fieldSlug")} value={form.slug} onChange={(v) => set("slug", v)} placeholder={t("slugPlaceholder")} mono />
             <Field label={t("fieldDisplayName")} value={form.display_name} onChange={(v) => set("display_name", v)} placeholder={t("displayNamePlaceholder")} />
 
-            {/* Kind pills — `agent` ist nicht wählbar (siehe SELECTABLE_KINDS).
-                Eine bestehende agent-Zeile zeigt ihren Typ gesperrt an. */}
+            {/* Kind pills — `agent` is not selectable (see SELECTABLE_KINDS).
+                An existing agent row shows its type locked. */}
             <div className="flex flex-col gap-1">
               <span className="text-xs" style={{ color: C.textMuted }}>{t("fieldType")}</span>
               {form.kind === "agent" ? (
@@ -332,8 +332,8 @@ function HostFormModal({
               )}
             </div>
 
-            {/* Rolle (P2): Vorschlag beim Anlegen, frei beim Bearbeiten — auch
-                „Keine", damit ein gesetzter Wert wieder gelöscht werden kann. */}
+            {/* Role (P2): suggestion on creation, free on editing — also
+                "None", so a set value can be cleared again. */}
             <RoleField
               value={form.role ?? null}
               onChange={(role: HostRole | null) => set("role", role)}
@@ -350,9 +350,9 @@ function HostFormModal({
               </>
             )}
 
-            {/* Pairing-Boxen (kind=agent) legen sich ohne SSH an. Hier darf die
-                Adresse nachgetragen werden — sonst kann MC die Box nur sehen,
-                nicht starten (Vertrag P2). */}
+            {/* Pairing boxes (kind=agent) register themselves without SSH. The
+                address may be added here — otherwise MC can only see the box,
+                not start it (contract P2). */}
             {form.kind === "agent" && (
               <Field
                 label={t("fieldSshHostOptional")}
@@ -606,10 +606,10 @@ export function HostsSection({
   const [pairingOpen, setPairingOpen] = useState(false);
 
   /**
-   * Routing „Situation → Weg". Der Chooser kennt keine Dialoge, nur Routen —
-   * hier wird entschieden, was aufgeht. Spätere Verkettung (Onboarding →
-   * Modell-Schritte des Wizards) hängt sich an den `onboard`-Zweig bzw. an
-   * ein Fertig-Signal des HostOnboardDialog, ohne den Chooser anzufassen.
+   * Routing "situation → path". The chooser knows no dialogs, only routes —
+   * what opens is decided here. Later chaining (onboarding →
+   * the wizard's model steps) hooks into the `onboard` branch or into
+   * a done signal of the HostOnboardDialog, without touching the chooser.
    */
   useEffect(() => {
     if (!addDeviceRequested) return;
@@ -661,8 +661,8 @@ export function HostsSection({
       count={(hosts ?? []).length}
       actions={
         isAdmin ? (
-          /* Ein Einstieg für alle vier Wege — die Wahl (Onboarding / Pairing /
-             Wizard / Formular) trifft der AddDeviceDialog nach Situation. */
+          /* One entry point for all four paths — the choice (onboarding / pairing /
+             wizard / form) is made by the AddDeviceDialog according to the situation. */
           <button
             data-testid="hosts-add-device"
             onClick={() => setChooserOpen(true)}

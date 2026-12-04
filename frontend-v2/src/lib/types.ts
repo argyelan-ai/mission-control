@@ -1903,25 +1903,25 @@ export interface Runtime {
    *  and other agents cannot switch into it. Backend enforces; frontend
    *  uses this purely as a UX hint (disabled state + lock icon). */
   single_instance?: boolean;
-  /** "Braucht die ganze Box" — vor dem Start wird jede andere exklusive
-   *  Runtime auf demselben Host gestoppt. NICHT dasselbe wie single_instance
-   *  (das begrenzt Agent-Bindungen, nicht den Speicher). */
+  /** "Needs the whole box" — before starting, every other exclusive
+   *  runtime on the same host is stopped. NOT the same as single_instance
+   *  (which limits agent bindings, not memory). */
   exclusive_memory?: boolean;
-  /** Slot-Runtime (ADR-078): die feste „Box-URL"-Zeile einer Head-Box, an der
-   *  die Agenten hängen. Sie wird nie gestartet, gestoppt oder umgeschaltet —
-   *  sie zeigt nur, was auf der Box gerade antwortet. `display_name` kommt
-   *  FERTIG vom Server („BOX-A :8000 (aktuell: <Modell>)") und wird bei jedem
-   *  Modellwechsel nachgezogen; nie clientseitig zusammenbauen.
-   *  Sie behält ihre `host` (Head-Box) — daran hängt die Gruppierung. */
+  /** Slot runtime (ADR-078): the fixed "box URL" row of a head box that the
+   *  agents attach to. It is never started, stopped or switched —
+   *  it only shows what is currently answering on the box. `display_name` comes
+   *  READY-MADE from the server ("BOX-A :8000 (current: <model>)") and is updated on every
+   *  model change; never assemble it client-side.
+   *  It keeps its `host` (head box) — the grouping depends on it. */
   is_slot?: boolean;
-  /** Laufzeit-Anzeige der Bühne (W3): seit wann der Wächter diese Zeile
-   *  ununterbrochen erreichbar sieht (ISO-String), oder null solange sie
-   *  nicht erreichbar ist / seit dem letzten Ausfall noch keine erfolgreiche
-   *  Probe kam. Nie clientseitig aus anderen Feldern ableiten — der Server
-   *  setzt/löscht das bei jedem Probenwechsel und beim bestätigten
-   *  Rezept-Start neu. */
+  /** Runtime display of the stage (W3): since when the watchdog has seen this row
+   *  continuously reachable (ISO string), or null while it is
+   *  unreachable / no successful probe has come in since the last outage.
+   *  Never derive it client-side from other fields — the server
+   *  sets/clears it on every probe change and on a confirmed
+   *  recipe start. */
   serving_since?: string | null;
-  /** ssh_process: Prozessname für pgrep/pkill — das Gegenstück zu container_name. */
+  /** ssh_process: process name for pgrep/pkill — the counterpart to container_name. */
   process_name?: string | null;
   stop_command?: string | null;
   provider: string;
@@ -1954,11 +1954,11 @@ export interface Runtime {
   supports_tools: boolean;
   supports_reasoning: boolean;
   supports_streaming: boolean;
-  /** Vision-Fähigkeit (W3, 06.09.2026): kann der servierte Motor Bilder lesen?
-   *  Getragen an omp via OMP_MODEL_INPUT (models.yml `input:` +
-   *  `modelRoles.vision` / `images.blockImages`). Optional wie
-   *  `serving_since` — bestehende Test-Fixtures/Fetches ohne das Feld
-   *  bleiben gültig; Verbraucher lesen `?? false`. */
+  /** Vision capability (W3, 06.09.2026): can the served engine read images?
+   *  Carried on omp via OMP_MODEL_INPUT (models.yml `input:` +
+   *  `modelRoles.vision` / `images.blockImages`). Optional like
+   *  `serving_since` — existing test fixtures/fetches without the field
+   *  stay valid; consumers read `?? false`. */
   supports_vision?: boolean;
   preferred_context_len: number;
   max_context_len: number;
@@ -2052,10 +2052,10 @@ export interface CliToolAgentRef {
 
 export interface CliToolStatus {
   tool: string; // "openclaude" | "claude" | "omp" | "kimi" | "grok"
-  // null für Host-Tools (grok) — die haben kein Docker-Image.
+  // null for host tools (grok) — they have no Docker image.
   image: string | null;
-  // true = Host-CLI (brew auf dem Mac) statt Docker-Image; Update-Lauf hat
-  // keine Recreate-Phase.
+  // true = host CLI (brew on the Mac) instead of a Docker image; the update run has
+  // no recreate phase.
   host?: boolean;
   installed: string | null;
   target: string | null;
@@ -2082,24 +2082,24 @@ export interface CliUpdateProgress {
 }
 
 // ── Modell-Katalog (/api/v1/models/catalog) ─────────────────────────────────
-// Der Katalog beantwortet NUR „welche Modelle gibt es beim Anbieter" — nie
-// „welches Modell läuft". Laufende Wahrheit bleibt runtime.model_identifier.
-// Ein Katalog-Eintrag wird per bind() zu einer Runtime-Zeile; erst dann taucht
-// er im bestehenden RuntimeSwitchModal auf.
+// The catalog answers ONLY "which models does the provider offer" — never
+// "which model is running". The running truth stays runtime.model_identifier.
+// A catalog entry becomes a runtime row via bind(); only then does it show up
+// in the existing RuntimeSwitchModal.
 
 /**
  * Probe-Ergebnis pro Anbieter.
  *  - ok                  Live-Abfrage erfolgreich
  *  - credential_missing  Backend kommt an die Zugangsdaten nicht heran
  *                        (z.B. auth.json nicht in den Container gemountet)
- *  - unreachable         Endpoint antwortet nicht (typisch: lokale Runtime aus)
- *  - manifest_fallback   Live-Abfrage scheiterte → bekannte Liste aus Manifest
- *  - cli_config          Live-Abfrage scheiterte, aber die Liste stammt aus der
- *                        CLI-eigenen Config auf Platte (kimi: config.toml) —
- *                        also weder „live bestätigt" noch „unser Handmanifest".
- *  - asleep              Der Laufzeit-Wächter sieht die Box seit ≥ 3 Proben
- *                        dunkel (schläft/aus) — nicht abgefragt, nicht
- *                        gecacht; „Neu abfragen" fragt trotzdem.
+ *  - unreachable         Endpoint does not answer (typical: local runtime off)
+ *  - manifest_fallback   Live query failed → known list from the manifest
+ *  - cli_config          Live query failed, but the list comes from the
+ *                        CLI's own config on disk (kimi: config.toml) —
+ *                        so neither "live confirmed" nor "our hand manifest".
+ *  - asleep              The runtime watchdog has seen the box for ≥ 3 probes
+ *                        dark (asleep/off) — not queried, not
+ *                        cached; "re-query" queries anyway.
  */
 export type ModelCatalogStatus =
   | "ok"
@@ -2118,11 +2118,11 @@ export interface ModelCatalogModel {
   /** Kontextfenster in Tokens, wenn die Quelle es kennt. */
   context_window?: number | null;
   /**
-   * Modell existiert nur im CLI selbst; der HTTP-Endpoint des Providers lehnt
-   * es ab. Wird angezeigt, ist aber nicht bindbar (Backend antwortet 422).
+   * Model exists only in the CLI itself; the provider's HTTP endpoint rejects
+   * it. Shown, but not bindable (backend answers 422).
    */
   cli_only?: boolean;
-  /** Warum das Modell so eingestuft ist — Tooltip-Text aus dem Manifest. */
+  /** Why the model is classified this way — tooltip text from the manifest. */
   note?: string | null;
 }
 
@@ -2154,17 +2154,17 @@ export interface ModelCatalogBindResult {
   message?: string | null;
 }
 
-// ── Lokale Modell-Registry (/api/v1/local-registry) ──────────────────────────
-// Schwester des Anbieter-Katalogs, aber für eigene Hardware: kuratierte Rezepte,
-// die auf Spark/GB10 & Co. laufen. Gleicher Vertrag wie dort — der Eintrag sagt
-// nur, dass es das Rezept GIBT. `running` ist ein serverseitig abgeleiteter
-// Hinweis aus den Runtime-Zeilen, nie ein gespeicherter Zustand.
+// ── Local model registry (/api/v1/local-registry) ──────────────────────────
+// Sibling of the provider catalog, but for own hardware: curated recipes
+// that run on Spark/GB10 & co. Same contract as there — the entry only says
+// that the recipe EXISTS. `running` is a server-side derived
+// hint from the runtime rows, never a stored state.
 export interface LocalRecipe {
   slug: string;
   display_name: string;
   description: string | null;
-  /** z.B. "vllm_docker" | "llamacpp_docker" | "ssh_process" — die Engine
-   *  ist nur ein Etikett; gestartet wird immer der hinterlegte Startbefehl. */
+  /** e.g. "vllm_docker" | "llamacpp_docker" | "ssh_process" — the engine
+   *  is just a label; the stored start command is always what gets started. */
   engine: string;
   model_identifier: string;
   quant: string | null;
@@ -2175,11 +2175,11 @@ export interface LocalRecipe {
   /** "arm64" | "x86_64" | "any" */
   arch: string;
   gb10_validated: boolean;
-  /** Rezeptname in der Quell-Registry (historisch). Kein eigener Startweg
-   *  mehr — gestartet wird über den Startbefehl, siehe HostRecipe. */
+  /** Recipe name in the source registry (historical). No separate start path
+   *  any more — starting goes through the start command, see HostRecipe. */
   recipe_ref: string | null;
   launch_template: string | null;
-  /** Nur ssh_process: Befehl, der die Engine auf die Box bringt (One-Click). */
+  /** ssh_process only: command that brings the engine onto the box (one-click). */
   install_template: string | null;
   stop_template: string | null;
   process_name: string | null;
@@ -2189,25 +2189,25 @@ export interface LocalRecipe {
   source_registry: string;
   source_url: string | null;
   /**
-   * Engine-Tuning als Daten. Die compose-Rezepte rendern diese Werte in den
-   * `environment:`-Block ihrer compose.override.yaml — damit ueberlebt das
-   * Tuning einen Re-Deploy, statt als handgeschriebene Datei auf der Box zu
-   * liegen. null = kein Tuning.
+   * Engine tuning as data. The compose recipes render these values into the
+   * `environment:` block of their compose.override.yaml — so the
+   * tuning survives a re-deploy instead of being a hand-written file on
+   * the box. null = no tuning.
    */
   env: Record<string, string> | null;
-  /** Anzahl Boxen (Rezept-Umschalter). `nodes >= 2` = Zweibox-Rezept: es
-   *  installiert und startet über den Head und holt sich die zweite Box selbst. */
+  /** Number of boxes (recipe switcher). `nodes >= 2` = two-box recipe: it
+   *  installs and starts via the head and fetches the second box itself. */
   topology?: { nodes: number };
-  /** Standard-Port des Rezepts (null = das Rezept sagt nichts). */
+  /** Default port of the recipe (null = the recipe says nothing). */
   port?: number | null;
   /** Zweibox-Rezepte: kann MC die Adressen in die .env des Rezepts schreiben? */
   env_ready?: boolean;
-  /** false = MC leert beim Start dieses Rezepts den Page-Cache nicht. */
+  /** false = MC does not drop the page cache when starting this recipe. */
   drop_page_cache?: boolean;
   tags: string[];
   notes: string | null;
-  /** Kurztext je UI-Sprache ({ en, de }), ein bis zwei Sätze — nur für
-   *  mitgelieferte Rezepte, direkt aus dem Katalog. Fehlt bei älteren MCs. */
+  /** Short text per UI language ({ en, de }), one to two sentences — only for
+   *  bundled recipes, straight from the catalog. Missing on older MCs. */
   summary?: Record<string, string> | null;
   enabled: boolean;
   first_seen_at: string | null; // ISO
@@ -2218,7 +2218,7 @@ export interface LocalRecipe {
 export interface LocalRegistryResponse {
   recipes: LocalRecipe[];
   total: number;
-  /** Konfigurierte Quell-URLs (leer = nur der mitgelieferte Seed). */
+  /** Configured source URLs (empty = only the bundled seed). */
   sources: string[];
 }
 
@@ -2227,7 +2227,7 @@ export interface LocalRegistryRefreshResult {
   fetched: number;
   added: number;
   updated: number;
-  /** Quellen, die gar nicht nutzbar waren — `reasons` nennt welche und warum. */
+  /** Sources that were not usable at all — `reasons` says which and why. */
   failed: number;
   reasons: string[];
   notified: string[];
@@ -2286,9 +2286,9 @@ export interface RuntimeLiveStatus {
   status?: string;
   phase?: "evicting" | "launching" | "loading" | string | null;
   switch_source?: string | null;
-  /** Laufzeit-Anzeige der Bühne (W3): siehe Runtime.serving_since — hier aus
-   *  der DB-Zeile in jeden Live-Status-Eintrag gespiegelt, damit die Karte es
-   *  ohne einen zweiten Request hat. */
+  /** Runtime display of the stage (W3): see Runtime.serving_since — mirrored here from
+   *  the DB row into every live-status entry so the card has it
+   *  without a second request. */
   serving_since?: string | null;
   /** ADR-096 §11 engine death — in the watcher's EXISTING fields: `status`
    *  is "failed" and `reason` carries the German sentence (as the crash-loop
@@ -2401,9 +2401,9 @@ export interface RuntimeActionResult {
   host_slug?: string | null;
 }
 
-/** 409-Antwortkörper des Dispatch-Gates beim Stop (Spec §5): ein an diese
- *  Runtime gebundener Agent arbeitet gerade. Form verifiziert gegen den PR-2-
- *  Review-Vorlauf (06.09.2026): `detail: {code:"agent_busy", agents:[...]}`. */
+/** 409 response body of the dispatch gate on stop (spec §5): an agent bound to this
+ *  runtime is currently working. Shape verified against the PR-2
+ *  review run-up (06.09.2026): `detail: {code:"agent_busy", agents:[...]}`. */
 export interface RuntimeStopConflictAgent {
   name: string;
   slug: string;
@@ -2416,12 +2416,12 @@ export interface RuntimeStopConflict {
 }
 
 // ── Rezept-Umschalter (GET /hosts/{host_id}/recipes) ────────────────────────
-// Vertrag vom 02.09.2026 (docs/plans/2026-09-02-rezept-umschalter-vertrag.md).
-// Das Backend liefert JEDE Aussage fertig — running, startable, fit, reason.
-// Das Frontend rechnet nichts nach: es zeigt nur an und ruft start auf.
-// Warum: ein Rezept ist Engine · Startbefehl · Port · Anzahl Boxen. Ob es auf
-// dieser Box gerade laufen kann (Port frei? zweite Box frei? Befehl da?),
-// weiss nur der Server — jede Client-Herleitung wäre geraten.
+// Contract of 02.09.2026 (docs/plans/2026-09-02-rezept-umschalter-vertrag.md).
+// The backend delivers EVERY statement ready-made — running, startable, fit, reason.
+// The frontend recomputes nothing: it only displays and calls start.
+// Why: a recipe is engine · start command · port · number of boxes. Whether it can
+// run on this box right now (port free? second box free? command present?)
+// only the server knows — any client-side derivation would be a guess.
 export interface HostRecipeCandidateWorker {
   host_id: string;
   slug: string;
@@ -2432,35 +2432,35 @@ export interface HostRecipe {
   slug: string;
   display_name: string;
   engine: string;
-  /** nodes=1: nur diese Box · nodes=2: Verbund aus zwei Boxen. */
+  /** nodes=1: this box only · nodes=2: cluster of two boxes. */
   topology: { nodes: 1 | 2 };
   port: number | null;
-  /** Gibt es schon eine Instanz dieses Rezepts mit dieser Box als Kopf? */
+  /** Is there already an instance of this recipe with this box as head? */
   instance_runtime_id: string | null;
   /** Instanz gesund (Health am Kopf) — nie geraten. */
   running: boolean;
   /** Startbefehl vorhanden UND fit != "none". */
   startable: boolean;
   fit: "solo" | "duo" | "none";
-  /** Ganzer Satz in einfacher Sprache, wenn nicht startbar — sonst null. */
+  /** Full sentence in plain language when not startable — otherwise null. */
   reason: string | null;
   /** Boxen (Slugs), die dieses Rezept gerade belegen. */
   busy_hosts: string[];
-  /** Freie Boxen für einen Zweibox-Start — Phase 3 nutzt sie. */
+  /** Free boxes for a two-box start — phase 3 uses them. */
   candidate_workers: HostRecipeCandidateWorker[];
   /**
-   * P3: Hat das Rezept eine Umgebungs-Zuordnung (env_file + env_map), damit MC
-   * die .env auf dem Kopf schreiben kann? Nur für Zweibox-Rezepte gefüllt;
-   * false = nicht startbar, das Backend liefert den Grund in `reason`.
-   * Optional, solange ältere Backends das Feld nicht schicken.
+   * P3: Does the recipe have an environment mapping (env_file + env_map) so MC
+   * can write the .env on the head? Only filled for two-box recipes;
+   * false = not startable, the backend gives the reason in `reason`.
+   * Optional as long as older backends do not send the field.
    */
   env_ready?: boolean;
   /**
-   * P4 „Vorflug": passt das Rezept auf die Ziel-Boxen? Das Backend liest die
-   * Zahlen aus der Node-Agent-Telemetrie und rechnet fertig — die Oberfläche
-   * zeigt nur. Harte Verstösse (Box kleiner als das Rezept) laufen wie alles
-   * andere über `startable:false` + `reason`; `warnings` sind Sätze, die
-   * nichts sperren. Optional, solange ältere Backends das Feld nicht schicken.
+   * P4 "preflight": does the recipe fit the target boxes? The backend reads the
+   * numbers from the node-agent telemetry and computes the result — the UI
+   * only displays it. Hard violations (box smaller than the recipe) go like everything
+   * else through `startable:false` + `reason`; `warnings` are sentences that
+   * block nothing. Optional as long as older backends do not send the field.
    */
   capacity?: HostRecipeCapacity;
 }
@@ -2468,7 +2468,7 @@ export interface HostRecipe {
 export interface HostRecipeCapacity {
   /** false = harter Verstoss; der Satz dazu steht in `reason`. */
   ok: boolean;
-  /** Ganze Sätze in einfacher Sprache — Hinweis, kein Riegel. */
+  /** Full sentences in plain language — a hint, not a lock. */
   warnings: string[];
   /** Die gelesenen Zahlen je Ziel-Box (Kopf zuerst); null = nicht gemeldet. */
   boxes: {
@@ -2479,22 +2479,22 @@ export interface HostRecipeCapacity {
   }[];
 }
 
-/** Antwort von POST /hosts/{host_id}/recipes/{slug}/start. Der Vertrag legt
- *  nur den Erfolgsfall + 409/422 fest; `message` ist optional, weil der
- *  Umschalter nach dem Klick ohnehin nur die Rezeptliste als Wahrheit nimmt. */
+/** Response of POST /hosts/{host_id}/recipes/{slug}/start. The contract only
+ *  fixes the success case + 409/422; `message` is optional because the
+ *  switcher after the click takes only the recipe list as truth anyway. */
 export interface HostRecipeStartResult {
   ok?: boolean;
   message?: string | null;
   runtime_id?: string | null;
   runtime_slug?: string | null;
   created?: boolean;
-  /** P3, nur Zweibox-Start: die Box, die als Worker mitgestartet wurde. */
+  /** P3, two-box start only: the box that was started along as worker. */
   worker_host_id?: string | null;
   worker_slug?: string | null;
-  /** Schlüssel, die MC in die Rezept-.env auf dem Kopf geschrieben hat. */
+  /** Keys that MC wrote into the recipe .env on the head. */
   env_written?: string[] | null;
-  /** Das Rezept lief schon — nichts wurde angefasst (keine Verdrängung,
-   *  keine Speicher-Prep, keine .env). */
+  /** The recipe was already running — nothing was touched (no displacement,
+   *  no memory prep, no .env). */
   already_running?: boolean;
   /** The instance was paused (`enabled = false`) and this start, asked with
    *  `resume_paused`, switched it back on — instead of creating a second row. */
@@ -2503,16 +2503,16 @@ export interface HostRecipeStartResult {
 
 // ── Autostart je Box (Rezept-Umschalter P3) ──────────────────────────────────
 
-/** Diese Box ist Worker einer Instanz — der Kopf entscheidet den Autostart. */
+/** This box is the worker of an instance — the head decides the autostart. */
 export interface HostAutostartViaHead {
   host_id: string;
   slug: string;
 }
 
 /**
- * GET/PUT /api/v1/hosts/{host_id}/autostart — Marks Ein/Aus-Schalter je Box.
- * `enabled` ist der Schalter, `recipe_slug` das zuletzt über den Umschalter
- * gestartete Rezept (das MC nach Ausfall/Neustart wieder hochzieht).
+ * GET/PUT /api/v1/hosts/{host_id}/autostart — the operator's on/off switch per box.
+ * `enabled` is the switch, `recipe_slug` the recipe last started via the switcher
+ * (which MC brings back up after an outage/restart).
  */
 export interface HostAutostartStatus {
   host_id: string;
@@ -2745,9 +2745,9 @@ export interface GithubConfigUpdate {
 export type HostKind = "ssh" | "flask_wol" | "local" | "agent";
 
 /**
- * Geräterolle (Rezept-Umschalter P2): nur eine Standardvorgabe für den
- * Zweibox-Fall (welche Box im Duo per Default Head ist). Ein-Box-Rezepte
- * ignorieren sie; null = nicht gesetzt.
+ * Device role (recipe switcher P2): only a default for the
+ * two-box case (which box is head by default in the duo). One-box recipes
+ * ignore it; null = not set.
  */
 export type HostRole = "head" | "worker";
 
@@ -2758,8 +2758,8 @@ export interface Host {
   kind: HostKind;
   /** P2 — siehe HostRole. Vertrag: Out/Create/Update, nullable. */
   role: HostRole | null;
-  /** P2 — Adresse, unter der die Boxen sich UNTEREINANDER erreichen (bei
-   *  Direktverbindung das Kabelnetz, nicht das LAN). Backend-Default = ssh_host. */
+  /** P2 — Address under which the boxes reach EACH OTHER (with a
+   *  direct connection the cable network, not the LAN). Backend default = ssh_host. */
   fabric_ip: string | null;
   ssh_host: string | null;
   ssh_user: string | null;
@@ -2775,9 +2775,9 @@ export interface Host {
   enabled: boolean;
   ui_order: number;
   /**
-   * P3 — Autostart je Box. Der Wächter belebt nur wieder, wenn der Schalter an
-   * ist UND die Runtime zu `autostart_recipe_slug` passt. Optional, solange
-   * ältere Backends die Felder nicht schicken; Details liefert
+   * P3 — Autostart per box. The watchdog only revives if the switch is on
+   * AND the runtime matches `autostart_recipe_slug`. Optional as long as
+   * older backends do not send the fields; details come from
    * GET /hosts/{id}/autostart (HostAutostartStatus).
    */
   autostart_enabled?: boolean;
@@ -2828,9 +2828,9 @@ export interface HostMetrics {
   status?: string | null;
 }
 
-// ── Telemetrie-Verlauf 1h (Bühne v2 §6/§7 PR 3) ──────────────────────────────
-// Gefüllt vom bestehenden 5s-Poll von GET /hosts/{id}/metrics, kein eigener
-// Sammler. `fan` ist derzeit immer null — keine Metrikquelle liefert es.
+// ── Telemetry history 1h (stage v2 §6/§7 PR 3) ──────────────────────────────
+// Filled by the existing 5s poll of GET /hosts/{id}/metrics, no separate
+// collector. `fan` is currently always null — no metric source delivers it.
 
 export interface HostMetricsHistoryPoint {
   t: number; // unix seconds
@@ -2847,10 +2847,10 @@ export interface HostMetricsHistory {
   sample_seconds: number; // min. interval between recorded points
 }
 
-// ── Puls (GET /hosts/{id}/pulse, Runtimes-Bühne v2 §6) ──────────────────────
-// Poller-Ring von tok/s-Punkten der Head-Box. Ohne Metrik antwortet das
-// Backend mit leeren points + available:false statt 5xx — der Client zeigt
-// dann leere Zellen, nie eine Fehlermeldung (Spec §2 Zone 0/1).
+// ── Pulse (GET /hosts/{id}/pulse, runtimes stage v2 §6) ──────────────────────
+// Poller ring of tok/s points of the head box. Without a metric, the
+// backend answers with empty points + available:false instead of 5xx — the client shows
+// empty cells then, never an error message (spec §2 zone 0/1).
 
 export interface HostPulsePoint {
   t: number;
@@ -2861,8 +2861,8 @@ export interface HostPulse {
   points: HostPulsePoint[];
   now_tps: number | null;
   idle_seconds: number | null;
-  /** false = keine Metrik-Quelle (Engine ohne /metrics, Box nicht erreichbar,
-   *  oder Endpoint noch nicht deployt/404) — nie ein Fehlerzustand für die UI. */
+  /** false = no metric source (engine without /metrics, box unreachable,
+   *  or endpoint not yet deployed/404) — never an error state for the UI. */
   available: boolean;
 }
 
@@ -2934,7 +2934,7 @@ export interface HostBootstrapLog {
   cursor: number;
 }
 
-/** Live-Log einer Recipe-Installation — gleiche Form wie HostBootstrapLog. */
+/** Live log of a recipe installation — same shape as HostBootstrapLog. */
 export interface RecipeInstallLog {
   host_id: string;
   slug: string;
@@ -2964,7 +2964,7 @@ export interface HostOnboardRequest {
   display_name?: string | null;
   bootstrap: boolean;
   install_agent: boolean;
-  /** P2 — Geräterolle (Vorschlag aus dem Bestand, änderbar). */
+  /** P2 — Device role (suggestion from the inventory, changeable). */
   role?: HostRole | null;
 }
 
@@ -2984,7 +2984,7 @@ export type HostOnboardStatus =
   | "unreachable"
   | "needs_sudo";
 
-/** Live-Log eines Onboarding-Laufs — gleiche Form wie HostBootstrapLog. */
+/** Live log of an onboarding run — same shape as HostBootstrapLog. */
 export interface HostOnboardLog {
   job_id: string;
   status: HostOnboardStatus;
@@ -3002,17 +3002,17 @@ export interface HostOnboardLog {
 export interface NodePairingCodeRequest {
   host_id?: string | null;
   display_name_hint?: string | null;
-  /** P2 — optional: Adresse, unter der MC die Box per SSH erreicht. Ohne
-   *  sie meldet die Box nur — starten kann MC sie dann nicht. */
+  /** P2 — optional: address under which MC reaches the box via SSH. Without
+   *  it the box only reports — MC cannot start it then. */
   ssh_host?: string | null;
-  /** P2 — Geräterolle (Vorschlag aus dem Bestand, änderbar). */
+  /** P2 — Device role (suggestion from the inventory, changeable). */
   role?: HostRole | null;
 }
 
 /** P2 — ein Install-Einzeiler je erreichbarer Adresse des MC-Hosts. */
 export interface NodeInstallCommand {
-  /** Vom Backend gesetzt (z. B. "Tailscale" / "LAN"); die UI übersetzt
-   *  bekannte Werte und zeigt unbekannte unverändert. */
+  /** Set by the backend (e.g. "Tailscale" / "LAN"); the UI translates
+   *  known values and shows unknown ones unchanged. */
   label: string;
   url: string;
   cmd: string;
@@ -3024,7 +3024,7 @@ export interface NodePairingCodeResponse {
   host_id: string | null;
   /** Bleibt = erste Zeile aus install_commands (altes Backend: einzige). */
   install_command: string;
-  /** P2 — fehlt bei altem Backend → UI fällt auf install_command zurück. */
+  /** P2 — missing on an old backend → UI falls back to install_command. */
   install_commands?: NodeInstallCommand[];
 }
 
@@ -3260,17 +3260,17 @@ export interface XPostApprovalPayload {
   content_pipeline_id?: string | null;
 }
 
-// ── Geräte-Steuerung (docs/plans/2026-09-01-geraete-steuerung-vertrag.md) ────
-// Soll-Zustand statt Fernbefehl: MC legt den Soll ab, der node-agent holt ihn
-// bei seinem Heartbeat (alle 15 s) ab und meldet den Ist im nächsten Takt.
-// Darum trägt jedes Gerät BEIDE Zustände — die Differenz ist der Grund für
-// die "wird übernommen"-Anzeige und für die gelbe Ampel.
+// ── Device control (docs/plans/2026-09-01-geraete-steuerung-vertrag.md) ────
+// Desired state instead of remote command: MC stores the target, the node-agent fetches it
+// on its heartbeat (every 15 s) and reports the actual state on the next beat.
+// So every device carries BOTH states — the difference is the reason for
+// the "being applied" display and for the yellow traffic light.
 
 export const GPU_MODES = ["eco+", "eco", "normal", "boost"] as const;
-/** Reihenfolge = die Skala der Oberfläche: sparsam/kühl → schnell/heiss. */
+/** Order = the scale of the UI: economical/cool → fast/hot. */
 export type GpuMode = (typeof GPU_MODES)[number];
 
-/** Ist-Zustand, wie ihn der Agent im Heartbeat meldet. */
+/** Actual state as the agent reports it in the heartbeat. */
 export interface DeviceState {
   gpu_mode: GpuMode | "unknown";
   gpu_clock_mhz: number | null;
@@ -3281,7 +3281,7 @@ export interface DeviceState {
   latency_tune: boolean | null;
   mtu: { iface: string; value: number } | null;
   applied_at: string | null;
-  /** Text, wenn das Setzen auf dem Gerät scheiterte. */
+  /** Text if setting it on the device failed. */
   last_error: string | null;
 }
 
@@ -3294,11 +3294,11 @@ export interface DesiredState {
   mtu?: number;
 }
 
-/** Ampel — kommt fertig gerechnet vom Backend, die Oberfläche rechnet NICHT nach.
+/** Traffic light — comes fully computed from the backend, the UI does NOT recompute.
  *  Werte 1:1 aus backend/app/services/device_state.py. */
 export type DeviceStatus = "green" | "yellow" | "red" | "grey";
 
-/** Warum die Ampel so steht — je Wert ein eigener Satz in der Oberfläche. */
+/** Why the traffic light stands that way — one separate sentence per value in the UI. */
 export type DeviceStatusReason =
   | "no_agent"
   | "last_error"
@@ -3307,14 +3307,14 @@ export type DeviceStatusReason =
   | "stale"
   | "in_sync";
 
-/** Eine Zeile aus GET /api/v1/nodes/devices (DeviceStateResponse). */
+/** A row from GET /api/v1/nodes/devices (DeviceStateResponse). */
 export interface Device {
   host_id: string;
   slug: string;
-  /** Vom Backend mitgeliefert — nicht selbst gegen die Host-Liste verknüpfen,
-   *  zwei Quellen für dieselbe Überschrift laufen auseinander. */
+  /** Provided by the backend — do not link against the host list yourself,
+   *  two sources for the same heading drift apart. */
   display_name: string;
-  /** false = nie gepaart. Der Soll darf trotzdem schon gesetzt werden. */
+  /** false = never paired. The target may still be set. */
   has_agent: boolean;
   desired_state: DesiredState | null;
   device_state: DeviceState | null;
@@ -3322,7 +3322,7 @@ export interface Device {
   agent_last_seen_at: string | null;
   status: DeviceStatus;
   reason: DeviceStatusReason;
-  /** Felder, in denen Soll und Ist auseinanderlaufen (z. B. ["gpu_mode"]). */
+  /** Fields in which target and actual state diverge (e.g. ["gpu_mode"]). */
   diff: string[];
   last_error: string | null;
   /** Alter der letzten Meldung in Sekunden. */

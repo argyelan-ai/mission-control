@@ -10,11 +10,11 @@
  * backend. This builds the real `ChatView` from source and serves it on a
  * throwaway port, so it runs anywhere `npm ci` has run.
  *
- * Aufruf (aus frontend-v2/):  node playwright/chat-transcript-width.mjs
+ * Usage (from frontend-v2/):  node playwright/chat-transcript-width.mjs
  *
  * Exit code 0 = contract holds; 1 = a leak, with the offending boxes named.
- * Operator 18.09.2026: "scrollen geht manchmal nicht und manchmal kann man
- * horizontal scrollen" — the sideways part is this contract.
+ * Operator 2026-09-18: "scrolling sometimes does not work and sometimes you can
+ * scroll horizontally" — the sideways part is this contract.
  */
 import { chromium, devices } from "playwright";
 import { build } from "vite";

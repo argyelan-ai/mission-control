@@ -470,9 +470,9 @@ function VoiceDrawer({
   const isThinking = state === "thinking";
 
   // Style — mobile stays centered at the top, desktop uses the anchor position
-  // Wichtig: kein transform-Centering — Framer Motion animiert transform
-  // (scale/y) und überschreibt ein translateX(-50%), das Panel ragt dann
-  // rechts aus dem Viewport (iPhone-Befund Operator). Stattdessen
+  // Important: no transform centering — Framer Motion animates transform
+  // (scale/y) and overwrites a translateX(-50%), so the panel then sticks out
+  // of the viewport on the right (iPhone finding by the operator). Instead
   // left+right+margin auto.
   const panelStyle: React.CSSProperties = mobile || !position
     ? {

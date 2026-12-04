@@ -4,7 +4,7 @@
  * JobCard — one scheduled job on the phone (round-3 user test t4 S8).
  *
  * The table needs ~640 px: at 390 px it was squeezed ("Morning Bri…",
- * "Täglich u…") and the status column was cut off on the right. On the
+ * "Daily at…") and the status column was cut off on the right. On the
  * phone a job is a card instead: the whole name, the trigger and the next
  * run in one line, the last run in a second, every action behind ⋯. Tap
  * opens the job. Selecting several jobs at once stays on the desktop table.
