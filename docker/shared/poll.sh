@@ -632,7 +632,7 @@ paste_and_submit() {
                 local dialog_kind=""
                 if pane_in_survey_dialog "${SESSION_NAME}:0"; then
                     dialog_kind="Umfrage-Dialog"
-                    log "WARNING: paste_and_submit Versuch ${attempt}: Feedback-Umfrage-Dialog verdeckt das Eingabefeld — sende '0' (Dismiss), dritter Versuch."
+                    log "WARNING: paste_and_submit attempt ${attempt}: feedback survey dialog covers the input field — sending '0' (dismiss), third attempt."
                     tmux send-keys -t "${SESSION_NAME}:0" "0" 2>/dev/null || true
                 elif pane_in_model_picker "${SESSION_NAME}:0"; then
                     dialog_kind="Modell-Picker"
@@ -1784,7 +1784,7 @@ except Exception:
                     break
                     ;;
                 idle|crashed)
-                    log "Startup-Recovery: turn_state=${STARTUP_TURN_STATE} nach ${STARTUP_WAIT}s → re-dispatch"
+                    log "Startup recovery: turn_state=${STARTUP_TURN_STATE} after ${STARTUP_WAIT}s → re-dispatch"
                     recover_task
                     STARTUP_RESOLVED=true
                     break
@@ -1794,7 +1794,7 @@ except Exception:
         done
 
         if ! $STARTUP_RESOLVED; then
-            log "Startup-Recovery: timeout nach ${STARTUP_MAX_WAIT}s (turn_state=unknown) → re-dispatch"
+            log "Startup recovery: timeout after ${STARTUP_MAX_WAIT}s (turn_state=unknown) → re-dispatch"
             recover_task
         fi
 
