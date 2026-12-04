@@ -117,9 +117,9 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 | Extension point | Registry | PR |
 |---|---|---|
-| `nav.page` — A page with a menu entry | hardwired today | PR C1 |
+| `nav.page` — A page with a menu entry | [`frontend-v2/src/extensionPoints/navPages.ts`](../frontend-v2/src/extensionPoints/navPages.ts) | PR C1 (built) |
 | `nav.main` — Rows of the main navigation (desktop column and phone drawer) | hardwired today | PR C2 |
-| `palette.command` — A command in Cmd-K | hardwired today | PR C1 |
+| `palette.command` — A command in Cmd-K | [`frontend-v2/src/extensionPoints/paletteCommands.ts`](../frontend-v2/src/extensionPoints/paletteCommands.ts) | PR C1 (built) |
 | `settings.section` — A section in Settings | hardwired today | PR C2 |
 | `chat.panel` — A side panel next to the chat, with its header button and phone sheet row | [`frontend-v2/src/extensionPoints/chatPanels.tsx`](../frontend-v2/src/extensionPoints/chatPanels.tsx) | PR B (built) |
 | `chat.event` — How a chat event is drawn | hardwired today | PR E1 |
@@ -127,7 +127,7 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 ## Catalog
 
-101 extension points: 24 registry · 11 hook · 54 hardwired · 7 missing · 5 locked.
+101 extension points: 26 registry · 11 hook · 52 hardwired · 7 missing · 5 locked.
 
 **Status words**
 
@@ -143,11 +143,11 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 | Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
-| `nav.page` | A page with a menu entry | **hardwired** → registry in PR C1 | P1 | yes, via More or the main navigation | [`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_ITEMS`<br>[`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_TREE` | A device status page with temperature and fans | Pages become entries of the `nav.page` registry; `NAV_ITEMS` is derived from it. |
-| `nav.more` | An entry on the More page | **registry** | P1 | yes | [`frontend-v2/src/lib/mobileNav.ts`](../frontend-v2/src/lib/mobileNav.ts) `sheetPages`<br>[`frontend-v2/src/app/more/page.tsx`](../frontend-v2/src/app/more/page.tsx) `MorePagesSection` | Pages outside the main navigation land here | Derived from `NAV_ITEMS` today; derived from `nav.page` from PR C1 on. |
-| `nav.main` | Rows of the main navigation (desktop column and phone drawer) | **hardwired** → registry in PR C2 | P1 | yes, the drawer is the phone's only menu | [`frontend-v2/src/lib/mobileNav.ts`](../frontend-v2/src/lib/mobileNav.ts) `TAB_ORDER`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `MainNavRows` | Default Chat · Models · Knowledge; the user composes their own | Replaces the old `nav.tabs` row: the bottom dock is gone, one list feeds column and drawer. No longer locked (ADR-107). |
-| `palette.command` | A command in Cmd-K | **hardwired** → registry in PR C1 | P1 | yes, via search | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `type Cmd` | A status check over all devices | The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2). |
-| `palette.page` | Pages in Cmd-K | **registry** | P1 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `NAV_TREE` | Comes from `nav.page` by itself | Read from `NAV_TREE` today; from `nav.page` from PR C1 on. |
+| `nav.page` | A page with a menu entry | **registry** | P1 | yes, via More or the main navigation | [`frontend-v2/src/extensionPoints/navPages.ts`](../frontend-v2/src/extensionPoints/navPages.ts) `navPages`<br>[`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `resolveLayout`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `resolveLayout`<br>[`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_ITEMS` | A device status page with temperature and fans | Built in PR C1: one registry feeds the main rows (desktop column and phone drawer, through `resolveLayout`), the More page (`morePages`), the pages group in Cmd-K and the derived `NAV_ITEMS`. Settings stays a chrome item, the frozen pages stay `FROZEN_ITEMS`. `NAV_TREE` remains a hand-written grouping read only by the unmounted legacy sidebar; a test keeps every page in exactly one group. |
+| `nav.more` | An entry on the More page | **registry** | P1 | yes | [`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `morePages`<br>[`frontend-v2/src/app/more/page.tsx`](../frontend-v2/src/app/more/page.tsx) `MorePagesSection` | Pages outside the main navigation land here | Derived from `nav.page` since PR C1 (`morePages`): every page placed in More, minus those linked on the landing of a main row. |
+| `nav.main` | Rows of the main navigation (desktop column and phone drawer) | **hardwired** → registry in PR C2 | P1 | yes, the drawer is the phone's only menu | [`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `resolveLayout`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `MainNavRows` | Default Chat · Models · Knowledge; the user composes their own | Replaces the old `nav.tabs` row: the bottom dock is gone, one list feeds column and drawer. Since PR C1 the rows are the `nav.page` entries placed in main by `resolveLayout` (default Chat · Models · Knowledge); PR C2 adds the user's stored layout. No longer locked (ADR-107). |
+| `palette.command` | A command in Cmd-K | **registry** | P1 | yes, via search | [`frontend-v2/src/extensionPoints/paletteCommands.ts`](../frontend-v2/src/extensionPoints/paletteCommands.ts) `paletteCommands`<br>[`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `paletteCommands` | A status check over all devices | Built in PR C1: New chat and All chats are entries; an entry gets `navigate` and `close` in `run(ctx)`. The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2). |
+| `palette.page` | Pages in Cmd-K | **registry** | P1 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `navPages` | Comes from `nav.page` by itself | Read from `nav.page` since PR C1: every registered page, ranked by its name, its English name and its `keywords`. |
 | `palette.group` | A result group in Cmd-K | **hardwired** | P3 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `rankByName` | A group of notes with its own search source |  |
 | `home.tile` | A tile or section on Home | **hardwired** | P3 | yes | [`frontend-v2/src/app/home/page.tsx`](../frontend-v2/src/app/home/page.tsx) `LastNightCard` | Today: runs and cost |  |
 | `insights.card` | A card on Insights | **hardwired** | P3 | yes, via More | [`frontend-v2/src/app/insights/page.tsx`](../frontend-v2/src/app/insights/page.tsx) `export default` | Power cost per device |  |
@@ -218,7 +218,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | `files.root` | Roots in the file browser | **hardwired** | P3 | yes, via More | [`backend/app/services/fs_roots.py`](../backend/app/services/fs_roots.py) `_ROOTS`<br>[`frontend-v2/src/app/files/page.tsx`](../frontend-v2/src/app/files/page.tsx) `roots` | An own photo folder as a root | The `sensitive` flag is a security boundary (ADR-040). |
 | `files.preview` | Preview per file type | **hardwired** | P3 | yes | [`frontend-v2/src/components/task/FilePreview.tsx`](../frontend-v2/src/components/task/FilePreview.tsx) `PreviewKind` | A table preview for .csv | HTML only inside the sandbox frame. |
 | `files.icon` | Icon and colour per file type | **hardwired** | P3 | yes | [`frontend-v2/src/components/files/fileUtils.ts`](../frontend-v2/src/components/files/fileUtils.ts) `EXT_GROUPS` | - | A second extension list next to `FilePreview.tsx`. |
-| `bench.page` | The benchmark page (vertical) | **hardwired** | P3 | yes | [`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `VERTICALS.benchStudio`<br>[`frontend-v2/src/lib/verticals.ts`](../frontend-v2/src/lib/verticals.ts) `benchStudio` | - | Becomes a `nav.page` entry of the building block `bench-studio` in PR C1. |
+| `bench.page` | The benchmark page (vertical) | **hardwired** | P3 | yes | [`frontend-v2/src/extensionPoints/navPages.ts`](../frontend-v2/src/extensionPoints/navPages.ts) `bench-studio`<br>[`frontend-v2/src/extensionPoints/buildingBlocks.ts`](../frontend-v2/src/extensionPoints/buildingBlocks.ts) `VERTICALS.benchStudio` | - | Since PR C1 its menu entry is a `nav.page` entry of the building block `bench-studio` (skipped when the vertical is stripped). The route itself is still a file under `frontend-v2/src/app/bench/`. |
 
 ### Backend hooks (`backend/app/verticals/hooks.py`)
 

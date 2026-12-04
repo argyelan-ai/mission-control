@@ -1659,6 +1659,8 @@ All ADRs in `docs/decisions/`:
 | Files-API / `/files` page | `backend/app/routers/files.py` + `frontend-v2/src/app/files/page.tsx` | `api.files` Namespace + `file_index` (Accelerator) |
 | Design-Token | `frontend-v2/src/styles/globals.css` (`@theme`) | — |
 | Side panel next to the chat (`chat.panel`) | One `chatPanels.register()` entry in `frontend-v2/src/extensionPoints/chatPanels.tsx` (`chatKinds`, `trigger`, `render(ctx)`) | Header buttons, phone ⋯ sheet, panel title and body read the registry; the body sits in `BuildingBlockBoundary` |
+| Page with a menu entry (`nav.page`) | One `navPages.register()` entry in `frontend-v2/src/extensionPoints/navPages.ts` (`href`, `defaultPlacement`, optional `menu`, `landing`, `phoneRank`, `keywords`) | Main rows (column + drawer), the More page and Cmd-K's pages derive from it via `lib/navLayout.ts`; `NAV_ITEMS` is derived; `NAV_TREE` only groups for the unmounted legacy sidebar |
+| Command in Cmd-K (`palette.command`) | One `paletteCommands.register()` entry in `frontend-v2/src/extensionPoints/paletteCommands.ts` (`keywords`, `run({navigate, close})`) | `CommandPalette.tsx` lists and ranks the registry; the voice assistant item stays hand-wired (ROADMAP stage 2) |
 | New panel, page, command or card (an entry at an extension point) | One `register()` entry in the registry of the extension point (`frontend-v2/src/extensionPoints/…`) + label keys in `en.json` and `de.json` | ADR-107 — a row in `docs/extension-points.json` + `python3 tools/render-extension-points.py`; never a second list or an `if` over ids |
 
 **Before larger changes:** `python3 tools/generate-code-map.py` + read `docs/code-map.md` (dependency graph).
@@ -1677,6 +1679,11 @@ All ADRs in `docs/decisions/`:
 
 ## Change history (high-level)
 
+- **2026-12-04** — **`nav.page` and `palette.command` registries (ADR-107, PR C1).** Pages with
+  a menu entry are entries of `frontend-v2/src/extensionPoints/navPages.ts`, Cmd-K commands of
+  `paletteCommands.ts`; `lib/navLayout.ts` derives the main rows, the More page and the lit row
+  (default Chat · Models · Knowledge). `NAV_ITEMS` is derived; the hand-written `TAB_*` lists, the
+  palette's command list and its `NAV_TREE` read are gone. No visible change.
 - **2026-12-04** — **`chat.panel` registry (ADR-107, PR B).** Registry core in
   `frontend-v2/src/extensionPoints/` (`types.ts`, `registry.ts`, `buildingBlocks.ts`, `index.ts`);
   the chat side panels (Changes, Browser, Group result) are entries of `chatPanels.tsx`; the
