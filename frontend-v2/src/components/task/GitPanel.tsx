@@ -6,7 +6,7 @@
  * Extracted from TaskDetailPanel (07/2026 redesign). Reads live git state
  * from the task workspace via /git-info + /git-diff; renders the actual
  * diff through the shared <GitDiffView>. Active states use surface tint
- * instead of side-stripe borders (Flach-Regel).
+ * instead of side-stripe borders (Flat rule).
  */
 
 import { useState } from "react";

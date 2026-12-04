@@ -1,27 +1,27 @@
-# Mission Control — Architektur
+# Mission Control — Architecture
 
-> **Lebende Dokumentation.** Bei jeder Architektur-Änderung (neue Services, Runtime-Wechsel, Dispatch-Flow, Schema-Migration) muss dieses Dokument angepasst werden. Bei Design-Entscheidungen zusätzlich neues ADR in `docs/decisions/` anlegen.
+> **Living documentation.** Whenever the architecture changes (new services, runtime switch, dispatch flow, schema migration), this document must be updated. For design decisions, also create a new ADR in `docs/decisions/`.
 
-**Letztes Update:** 2026-09-10
-**Stand:** v0.9+ Sessions-Chat-View (ADR-073); Benchmark Studio Vertical + Kern-Bausteine (ADR-070); OpenClaw Gateway Sunset complete (Phases 28-31, ADR-039 Accepted)
-
----
-
-## Übersicht
-
-Mission Control (MC) ist ein selbst-gehostetes AI Agent Command Center. Es orchestriert AI-Agents (Claude Code, openclaude/omp, custom), verteilt Tasks via strukturierte Dispatch-Messages, überwacht deren Ausführung und aggregiert Learnings. Ziel: der Operator kann Ideen beschreiben, Agents setzen sie um. **Seit ADR-085/089/090 (22.09.2026) ist die Dauer-Flotte pausiert** — aktiv sind nur der Lead-Agent (koordiniert, hat Hände) und ein lokaler omp-Agent; der MC-Chat ist die Fernbedienung des Betreibers, kurzlebige „Heads" pro Auftrag sind die Opt-in-Preview für neue Arbeit. Details: [PRINCIPLES.md](PRINCIPLES.md), [ROADMAP.md](ROADMAP.md).
-
-**Zentrale Eigenschaften:**
-- **Selbst-gehostet**: Läuft vollständig lokal auf Mac Mini M4 (Docker Compose)
-- **Multi-Runtime**: 2 parallele Agent-Runtimes (Host launchd + Docker cli-bridge) — OpenClaw Gateway entfernt (v0.9, ADR-039)
-- **Strukturierte Dispatch-Messages**: Agents bekommen vollständigen Task-Kontext inkl. Curl-Callbacks
-- **Dispatch ACK Handshake**: Task bleibt `inbox` bis Agent explizit bestätigt
-- **Watchdog-getriebene Recovery**: Phase-Completion, ACK-Timeout, Stale-Progress, Silent-Abort-Auto-Block (ADR-046)
-- **Single Source of Truth**: DB → Jinja2-Templates → gerenderte Dateien (settings.json, SOUL.md, worker.sh)
+**Last update:** 2026-09-10
+**Status:** v0.9+ Sessions-Chat-View (ADR-073); Benchmark Studio Vertical + core building blocks (ADR-070); OpenClaw Gateway Sunset complete (Phases 28-31, ADR-039 Accepted)
 
 ---
 
-## Stack-Übersicht
+## Overview
+
+Mission Control (MC) is a self-hosted AI Agent Command Center. It orchestrates AI agents (Claude Code, openclaude/omp, custom), distributes tasks via structured dispatch messages, monitors their execution and aggregates learnings. Goal: the operator can describe ideas, and agents implement them. **Since ADR-085/089/090 (2026-09-22) the permanent fleet is paused** — only the lead agent (coordinates, has hands) and one local omp agent are active; the MC chat is the operator's remote control, and short-lived "heads" per job are the opt-in preview for new work. Details: [PRINCIPLES.md](PRINCIPLES.md), [ROADMAP.md](ROADMAP.md).
+
+**Key properties:**
+- **Self-hosted**: Runs entirely locally on a Mac Mini M4 (Docker Compose)
+- **Multi-Runtime**: 2 parallel agent runtimes (host launchd + Docker cli-bridge) — OpenClaw Gateway removed (v0.9, ADR-039)
+- **Structured dispatch messages**: Agents receive the full task context incl. curl callbacks
+- **Dispatch ACK handshake**: The task stays in `inbox` until the agent explicitly confirms
+- **Watchdog-driven recovery**: phase completion, ACK timeout, stale progress, silent-abort auto-block (ADR-046)
+- **Single Source of Truth**: DB → Jinja2 templates → rendered files (settings.json, SOUL.md, worker.sh)
+
+---
+
+## Stack Overview
 
 ```mermaid
 flowchart TB
@@ -43,161 +43,161 @@ way round); see [Runtimes](handbook/concepts/runtimes.md). "Heads per job" is
 an opt-in preview, macOS host only — see
 [Heads and remote control](handbook/concepts/heads-and-remote-control.md).
 
-**Backend-Volumes (kritisch):**
-- `${HOME}/.openclaw` — Agent-Workspaces, settings.json, Tokens
-- `/var/run/docker.sock` — Docker-Zugriff für Agent-Container Lifecycle
+**Backend volumes (critical):**
+- `${HOME}/.openclaw` — Agent workspaces, settings.json, tokens
+- `/var/run/docker.sock` — Docker access for the agent container lifecycle
 
-**Docker-Aufrufe des Backends:** Jeder Aufruf, der einen Container anlegt,
-ersetzt, startet, neu startet, stoppt oder entfernt, läuft über
-`backend/app/services/docker_gateway.py` (`run` / `create_subprocess`). Das
-Gateway liest den Update-Drain (10-s-Cache, ADR-094 §7) und antwortet in
-einem Drain „deferred“ statt zu starten; lesende Aufrufe (`ps`, `inspect`,
-`logs`) und `docker exec` bleiben frei. `backend/tests/test_docker_gateway_lint.py`
-wird rot, sobald irgendwo sonst ein verändernder `docker`-Aufruf entsteht.
+**Docker calls of the backend:** Every call that creates,
+replaces, starts, restarts, stops or removes a container runs through
+`backend/app/services/docker_gateway.py` (`run` / `create_subprocess`). The
+gateway reads the update drain (10 s cache, ADR-094 §7) and answers in
+a drain "deferred" instead of starting; read-only calls (`ps`, `inspect`,
+`logs`) and `docker exec` stay free. `backend/tests/test_docker_gateway_lint.py`
+turns red as soon as a state-changing `docker` call appears anywhere else.
 
-**Update-Drain (ADR-094 §7):** Der Drain ist eine Zeile in Postgres
-(`system_state`, `key='update_drain'`, mit Ablaufdatum), die der Update-Motor
-per `psql` setzt. `backend/app/services/update_drain.py` liest sie: frisch über
-die Session für Dispatch (`operations.check_dispatch_allowed`, hält auch
-Review-Übergaben an), den Poll-Claim neuer Inbox-Karten, den Watchdog-Redispatch,
-neue Gruppenchat- und Loop-Runden und fällige Zeitpläne; aus einem Cache (alle
-5 s im Watcher aufgefrischt, in API und Worker) fürs Docker-Gateway. Was der
-Drain zurückhält (Dispatch, Zeitplan-Jobs), steht als `deferred:<art>:<id>` in
-`system_state` und wird nachgeholt, sobald er weg ist — auch über den
-Neustart hinweg. „Laufende Arbeit“, auf die der Motor wartet und die die UI
-zeigt, hat eine Definition: die SQL-Funktion `update_running_work()`
+**Update drain (ADR-094 §7):** The drain is a row in Postgres
+(`system_state`, `key='update_drain'`, with an expiry date) that the update engine
+sets via `psql`. `backend/app/services/update_drain.py` reads it: fresh via
+the session for dispatch (`operations.check_dispatch_allowed`, also holds
+review handovers), the poll claim of new inbox cards, the watchdog redispatch,
+new group chat and loop rounds and due schedules; from a cache (refreshed every
+5 s in the watcher, in API and worker) for the Docker gateway. What the
+drain holds back (dispatch, schedule jobs) is stored as `deferred:<kind>:<id>` in
+`system_state` and is caught up as soon as it is gone — even across a
+restart. "Running work" that the engine waits for and that the UI
+shows has one definition: the SQL function `update_running_work()`
 (Migration 0219).
 
 ---
 
-## Bausteine
+## Building blocks
 
 ### 1. Backend (FastAPI)
 
-**Pfad:** `backend/app/`
+**Path:** `backend/app/`
 
-**Routers (22)**, gruppiert nach Domäne:
+**Routers (22)**, grouped by domain:
 
-| Gruppe | Router | Zweck |
+| Group | Router | Purpose |
 |---|---|---|
 | Auth | `auth.py` | User JWT, Agent PBKDF2, Legacy Token |
-| Agents | `agents.py`, `agent_scoped.py`, `agent_templates.py` | Agent CRUD, Provisioning, Agent-seitige Callbacks (Status-Updates). Wizard-Endpoints (ADR-063): `POST /agents/preview-soul` (seiteneffektfreier SOUL.md-Live-Render), `POST /agents/{id}/health-check` (runtime-bewusster Readiness-Check) |
-| Tasks | `tasks.py`, `consensus.py`, `run_record.py` (Lauf 5) | Task CRUD, Multi-Agent Konsens. `run_record.py`: Laufakte — kuratierte Zusammenfassung der Task-Historie über sechs Quellen (`GET /tasks/{id}/run-record[.md]` viewer+, `POST .../to-vault` operator+) |
-| Boards & Projects | `boards.py`, `projects.py`, `project_git.py` | Board/Project CRUD, GitHub-Sync |
+| Agents | `agents.py`, `agent_scoped.py`, `agent_templates.py` | Agent CRUD, Provisioning, agent-side callbacks (status updates). Wizard-Endpoints (ADR-063): `POST /agents/preview-soul` (side-effect-free SOUL.md live render), `POST /agents/{id}/health-check` (runtime-aware readiness check) |
+| Tasks | `tasks.py`, `consensus.py`, `run_record.py` (Run 5) | Task CRUD, multi-agent consensus. `run_record.py`: run record — curated summary of the task history across six sources (`GET /tasks/{id}/run-record[.md]` viewer+, `POST .../to-vault` operator+) |
+| Boards & Projects | `boards.py`, `projects.py`, `project_git.py` | Board/Project CRUD, GitHub sync |
 | Memory & Intelligence | `memory.py`, `system.py` | Knowledge Base, 3-Layer Memory (Qdrant), Insights |
 | Realtime | `activity.py`, `cli_terminal.py` | SSE Streams, PTY WebSocket |
-| Ops | `approvals.py`, `runtimes.py`, `scheduler` | Approvals, Runtime-Mgmt, Cron |
+| Ops | `approvals.py`, `runtimes.py`, `scheduler` | Approvals, runtime mgmt, cron |
 | Admin | `credentials.py`, `secrets.py`, `cli_plugins.py`, `skills.py` | Credentials Vault, Plugins, Tags |
 
-**Services (30)** — Singletons, alle async:
+**Services (30)** — Singletons, all async:
 
-| Service | Zweck | Interval |
+| Service | Purpose | Interval |
 |---|---|---|
-| `run_record.py` (Lauf 5) | Laufakte: `build_run_record()` zieht acht kuratierte Kästen (Auftrag+Kinder, Zeiten, Plan, Schritte, Beweise, Kosten, Entscheidungen, Reibung) aus TaskEvent/TaskComment/ActivityEvent/TaskDeliverable/Approval/ModelUsageEvent; `render_run_record_markdown()` rendert davon eine ≤120-Zeilen-Markdown-Fassung. Text-Kürzung immer in Python, nie SQL `substr`/`left` (Pruefbericht Runde 3: der urspruenglich behauptete SQL-Crash war nicht reproduzierbar — Python-Kuerzung ist trotzdem die sichere, zeichengenaue Wahl) | on-demand |
-| `dispatch.py` | Task → Agent zuweisen, Structured Message bauen, RPC-Send | on-demand |
+| `run_record.py` (Run 5) | Run record: `build_run_record()` pulls eight curated boxes (job+children, times, plan, steps, evidence, costs, decisions, friction) from TaskEvent/TaskComment/ActivityEvent/TaskDeliverable/Approval/ModelUsageEvent; `render_run_record_markdown()` renders a ≤120-line Markdown version of it. Text truncation always in Python, never SQL `substr`/`left` (review report round 3: the originally claimed SQL crash was not reproducible — Python truncation is still the safe, character-exact choice) | on-demand |
+| `dispatch.py` | Assign task → agent, build structured message, RPC send | on-demand |
 | `task_runner.py` | Dispatch-ACK-Timeout, Stale Progress, Circuit Breaker, Silent-Abort-Auto-Block (ADR-046, cli-bridge v1) | 60s |
 | `watchdog/` (core + mixins) | Phase-Completion, Session-Recovery, Health-Checks | 30s |
-| `intelligence.py` | Task-Duration-Analyse, Failure Patterns, LLM-Destillation (Ollama) | 300s |
-| `daily_metrics_digest.py` (Lauf 3) | Vier Messzahlen (stale cards >4h, Reviews zum Lead, Doppel-Dispatch/Healer-Wiederholungen, Hand-Statuswechsel nach Grund) als Report, einmal taeglich ab `daily_metrics_hour` (UTC), Redis-Dedup `mc:daily_metrics_digest:<YYYY-MM-DD>` (20h TTL) | 600s Tick |
-| `heads/night_shift.py` (ROADMAP E2) | Nachtschicht: startet als „run tonight“ markierte Aufgaben im Zeitfenster (`night_shift_*` in app_settings, Standard 22:00–06:00, aus) nacheinander über den Head-Starter (`heads/start.py`), ein Head pro GPU-Box, Cloud-Anteil nur bei Cloud-Paaren; blockierte Heads (Frage oder 15 min ohne Lebenszeichen) und der Morgenbericht erscheinen in MC (Startseite, Karte „Letzte Nacht“, `GET /api/v1/night-shift/last-night`); an Slack/Telegram (`operator_reports.send_report`) nur mit `night_shift_send_to_channels` (Standard aus). Marken als Dateien unter `heads_root/night/` (keine Migration, kein FK) | 60s |
-| `git_service.py` | GitHub Repo+PR Management für Agents | on-demand |
-| `provisioning.py` | Agent-Create Background-Task (cli-bridge only — `host` excluded seit ADR-063, provisioniert nur explizit via `POST /agents/{id}/provision`), Template-Render | on-demand |
-| `host_provisioning.py` (NEU 2026-07-10, ADR-063) | Generisches Staging (`.plist`+`run.sh`+`agent.env`) für beliebige Host-Runtime-Agenten in `~/.mc/agents/<slug>/`; `launchctl`-Load hinter `host_agent_autoload_enabled` gegated | on-demand |
-| `template_renderer.py` | Jinja2-Render: SOUL.md, TOOLS.md, HEARTBEAT.md, settings.json | on-demand |
+| `intelligence.py` | Task duration analysis, failure patterns, LLM distillation (Ollama) | 300s |
+| `daily_metrics_digest.py` (Run 3) | Four metrics (stale cards >4h, reviews to the lead, double dispatch/healer repeats, manual status changes by reason) as a report, once a day from `daily_metrics_hour` (UTC), Redis dedup `mc:daily_metrics_digest:<YYYY-MM-DD>` (20h TTL) | 600s tick |
+| `heads/night_shift.py` (ROADMAP E2) | Night shift: starts tasks marked "run tonight" within the time window (`night_shift_*` in app_settings, default 22:00–06:00, off) one after another via the head starter (`heads/start.py`), one head per GPU box, cloud share only for cloud pairs; blocked heads (question or 15 min without a sign of life) and the morning report appear in MC (home page, "Last night" card, `GET /api/v1/night-shift/last-night`); to Slack/Telegram (`operator_reports.send_report`) only with `night_shift_send_to_channels` (default off). Markers as files under `heads_root/night/` (no migration, no FK) | 60s |
+| `git_service.py` | GitHub repo + PR management for agents | on-demand |
+| `provisioning.py` | Agent-Create Background-Task (cli-bridge only — `host` excluded since ADR-063, provisions only explicitly via `POST /agents/{id}/provision`), template render | on-demand |
+| `host_provisioning.py` (NEW 2026-07-10, ADR-063) | Generic staging (`.plist`+`run.sh`+`agent.env`) for arbitrary host-runtime agents in `~/.mc/agents/<slug>/`; `launchctl` load gated behind `host_agent_autoload_enabled` | on-demand |
+| `template_renderer.py` | Jinja2 render: SOUL.md, TOOLS.md, HEARTBEAT.md, settings.json | on-demand |
 | `activity.py` + `sse.py` | ActivityEvent Emit + Redis pub/sub Fan-Out | streaming |
 | `dispatch_delivery.py` | Task → Agent Delivery (cli-bridge filesystem-queue, host tmux-paste) — Single Path post-v0.9 | on-demand |
 | `plugin_manager.py` | CLI-Plugin Shared-Cache, per-Agent Allowlist | on-demand |
-| `memory_indexing.py` | Auto-Embedding + Qdrant-Upsert bei Memory-Create | on-demand |
-| `memory_query.py` | Hybrid Vector/Keyword Search ueber 3 Qdrant-Collections | on-demand |
+| `memory_indexing.py` | Auto-Embedding + Qdrant upsert on memory create | on-demand |
+| `memory_query.py` | Hybrid Vector/Keyword Search over 3 Qdrant collections | on-demand |
 | `embedding_service.py` | nomic-embed-text-v1.5 via Spark (LM Studio, 768-dim) | on-demand |
 | `qdrant_service.py` | 3 Collections (semantic/agent/episodic), Recency-Boost | on-demand |
-| `auto_memory.py` | Auto-Journal bei Task-Done, Auto-Lesson bei Failure, Weekly Digest | event-driven |
-| `install_executor.py` | Skills-/Plugin-Install & -Uninstall nach Operator-Approval (ADR-015). Service-Layer-direct, Audit-Trail in `install_log`, Auto-Rollback | on-demand |
-| `mcp_registry.py` | Filesystem-basierte Registry für installierbare MCP-Server unter `~/.openclaw/mcp-servers/<name>/manifest.json`. CRUD + npm/git-install + JSON-RPC Smoke-Test. Siehe ADR-016 | on-demand |
-| `mcp_sync.py` | Rendert `.mcp.json` pro Agent aus Registry + `Agent.mcp_servers` Allowlist. Schreibt nach `~/.openclaw/agents/<slug>/claude-config/.mcp.json`. Wird von `sync-config`-Flow und `InstallExecutor` aufgerufen | on-demand |
+| `auto_memory.py` | Auto-journal on task done, auto-lesson on failure, Weekly Digest | event-driven |
+| `install_executor.py` | Skills/plugin install & uninstall after operator approval (ADR-015). Service-layer direct, audit trail in `install_log`, Auto-Rollback | on-demand |
+| `mcp_registry.py` | Filesystem-based registry for installable MCP servers under `~/.openclaw/mcp-servers/<name>/manifest.json`. CRUD + npm/git install + JSON-RPC smoke test. See ADR-016 | on-demand |
+| `mcp_sync.py` | Renders `.mcp.json` per agent from the registry + `Agent.mcp_servers` allowlist. Writes to `~/.openclaw/agents/<slug>/claude-config/.mcp.json`. Called by the `sync-config` flow and `InstallExecutor` | on-demand |
 
 **DB (29 SQLModel Tables)** — Highlights:
 
-- **Agent** — 29 Felder, inkl. `agent_runtime` (`cli-bridge` / `host` — `openclaw`-Value entfernt in v0.9 Migration 0123), `provision_status`, `current_task_id` (FK mit `use_alter=True` für Zyklus-Break), `scopes` (16 Permissions), `cli_plugins`, `skill_filter`. **`workspace_path`** bleibt — Phase 14 / ADR-022 Repurpose auf `~/.mc/workspaces/<slug>`, NICHT Gateway-VPS-Path.
-- **Task** — 100+ Felder, inkl. `parent_task_id` (Phasen), `callback_agent_id` (Done-Notification), `dispatched_at` + `ack_at` (ACK-Handshake), `workspace_path`, `dispatch_attempt_id`
-- **Board** — Workflow-Rules (`require_review_before_done`, `require_approval_for_done`), `default_project_id`, `stats_cache` (1h TTL)
-- **Project** — `github_repo_url`, `phases` (ProjectPhase), Status-Flow
-- **BoardMemory** — Triple-Scoping: `board_id` set = Board Memory, `agent_id` set = Agent Knowledge, beide null = Global Knowledge. Typen: knowledge/decision/lesson/reference/journal/concept/weekly_review/research/insight. Auto-indexiert in Qdrant (3 Layer: semantic/agent/episodic)
+- **Agent** — 29 fields, incl. `agent_runtime` (`cli-bridge` / `host` — `openclaw` value removed in v0.9 migration 0123), `provision_status`, `current_task_id` (FK with `use_alter=True` to break the cycle), `scopes` (16 permissions), `cli_plugins`, `skill_filter`. **`workspace_path`** stays — Phase 14 / ADR-022 repurposed it to `~/.mc/workspaces/<slug>`, NOT the gateway VPS path.
+- **Task** — 100+ fields, incl. `parent_task_id` (phases), `callback_agent_id` (done notification), `dispatched_at` + `ack_at` (ACK-Handshake), `workspace_path`, `dispatch_attempt_id`
+- **Board** — Workflow rules (`require_review_before_done`, `require_approval_for_done`), `default_project_id`, `stats_cache` (1h TTL)
+- **Project** — `github_repo_url`, `phases` (ProjectPhase), status flow
+- **BoardMemory** — Triple-Scoping: `board_id` set = Board Memory, `agent_id` set = Agent Knowledge, both null = Global Knowledge. Types: knowledge/decision/lesson/reference/journal/concept/weekly_review/research/insight. Auto-indexed in Qdrant (3 Layer: semantic/agent/episodic)
 - **Approval** — Circuit Breaker Events, Expiry
-- **Credential** — Fernet-verschlüsselt
+- **Credential** — Fernet-encrypted
 
 **Migrations:** 75 total (0001 → 0075). Neueste: 0073 host runtime, 0074 install_requests table, 0075 install_log + approval failure_reason.
 
 **Auth-System (3-Tier):**
-1. **User JWT (HS256)** — Login via `auth/login` (gültig 7 Tage, `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`), localStorage-Storage, `token_version` für Logout-Invalidierung (auch Passwortwechsel: alle anderen Sitzungen abgemeldet, die eigene bekommt einen neuen Token)
-2. **Agent PBKDF2 (200k iter)** — `POST /agents` erzeugt Token einmalig, Redis-Cache `SHA256(token) → agent_id` + Fingerabdruck des gespeicherten Hashes (5min TTL) verhindert N×200ms Hash pro Request; ein ersetzter Token (Reset) wird sofort abgelehnt
-3. **Legacy LOCAL_AUTH_TOKEN** — nur falls explizit gesetzt, Fallback
+1. **User JWT (HS256)** — Login via `auth/login` (valid 7 days, `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`), localStorage storage, `token_version` for logout invalidation (also on password change: all other sessions are signed out, the current one gets a new token)
+2. **Agent PBKDF2 (200k iter)** — `POST /agents` creates the token only once, Redis cache `SHA256(token) → agent_id` + fingerprint of the stored hash (5min TTL) prevents N×200ms hash per request; a replaced token (reset) is rejected immediately
+3. **Legacy LOCAL_AUTH_TOKEN** — only if explicitly set, fallback
 
-**Step-up (erneute Passwort-Bestätigung, ADR-094 §9):** gefährliche Admin-Aktionen hängen `Depends(require_recent_auth())` aus `services/step_up.py` an. `POST /api/v1/auth/step-up` prüft das Passwort (gleiche Bremse wie Login, plus pro Konto) und gibt einen Einmal-Token, 5 Min gültig, an Benutzer + `token_version` gebunden; der Client schickt ihn im Header `X-MC-Step-Up`. Abgelehnt: `LOCAL_AUTH_TOKEN` und der MCP-Dienst-Token, Konten ohne Passwort, Cookie/`?token=`. Fehlt der Token → **403** `step_up_required` (nie 401 — das würde die UI abmelden). `GET /api/v1/auth/step-up` sagt der UI, ob der Knopf möglich ist. Welche Anmeldung eine Anfrage trug, steht in `request.state.mc_auth_method` (`app/auth.py`).
+**Step-up (re-entering the password, ADR-094 §9):** dangerous admin actions attach `Depends(require_recent_auth())` from `services/step_up.py`. `POST /api/v1/auth/step-up` checks the password (same rate limit as login, plus per account) and issues a one-time token, valid 5 min, bound to the user + `token_version`; the client sends it in the header `X-MC-Step-Up`. Rejected: `LOCAL_AUTH_TOKEN` and the MCP service token, accounts without a password, cookie/`?token=`. If the token is missing → **403** `step_up_required` (never 401 — that would sign the UI out). `GET /api/v1/auth/step-up` tells the UI whether the button is possible. Which login a request carried is in `request.state.mc_auth_method` (`app/auth.py`).
 
-**16 Scopes**, default-gefiltert pro Agent-Typ (Lead/Developer/Planner/Reviewer/Deployer/Researcher/Writer). `require_scope()` Dependency erzwingt Scopes backend-seitig, zusätzlich werden TOOLS.md-Sektionen gefiltert (weniger Tokens, weniger Angriffsfläche).
+**16 scopes**, filtered by default per agent type (Lead/Developer/Planner/Reviewer/Deployer/Researcher/Writer). The `require_scope()` dependency enforces scopes on the backend; in addition, TOOLS.md sections are filtered (fewer tokens, smaller attack surface).
 
 ### 2. Frontend (Next.js 15)
 
-**Pfad:** `frontend-v2/src/`
+**Path:** `frontend-v2/src/`
 
 **Pages (App Router):**
 
-| Seite | Zweck |
+| Page | Purpose |
 |---|---|
-| `/` Home | Horizontale Pipeline (Inbox/In Progress/Review/Done), Aktivitäts-Feed |
-| `/tasks` | Projects-View (Linear-Style), Phasen-Hierarchie, Ad-hoc |
+| `/` Home | Horizontal pipeline (Inbox/In Progress/Review/Done), activity feed |
+| `/tasks` | Projects view (Linear style), phase hierarchy, ad hoc |
 | `/inbox` | Approval/Review Queue, Task-Acceptance |
-| `/agents` + `/agents/[id]` | Agent-Grid, Detail mit 4 Tabs (overview/skills/config/memory) |
-| `/sessions` | Projects→Sessions-Sidebar + Chat-View (Standard-Ansicht für Agenten mit Claude-Code-Transkript, ADR-073) mit Composer, Approval-Karten, Terminal/Diff/Browser als Toggle-Panels; PTY-Terminal + Lifecycle-Buttons (Start/Stop/Restart) bleiben ein Panel-Toggle entfernt |
-| `/chat` | Gateway Chat, direkte Agent-Kommunikation |
-| `/memory` | 3-Layer Memory (Episodic/Semantic/Agent Tabs), Qdrant-Suche, Scope-Dropdown |
+| `/agents` + `/agents/[id]` | Agent grid, detail with 4 tabs (overview/skills/config/memory) |
+| `/sessions` | Projects→Sessions sidebar + chat view (default view for agents with a Claude Code transcript, ADR-073) with composer, approval cards, terminal/diff/browser as toggle panels; PTY terminal + lifecycle buttons (Start/Stop/Restart) remain one panel toggle away |
+| `/chat` | Gateway chat, direct agent communication |
+| `/memory` | 3-Layer Memory (Episodic/Semantic/Agent Tabs), Qdrant search, scope dropdown |
 | `/insights` | Intelligence Dashboard: KPIs, Agent-Performance, Failure Patterns, LLM Reports |
-| `/runtimes` | Fleet-Tab „Die Bühne" (v2, ADR-079, Standard seit 06.09.2026): ein laufendes Modell = eine Karte (`FleetStage`/`Stage`), Boxen als Mitglieder statt eine Kachel je Box; freie Boxen als `FreeBox`, schlafende als `AsleepBox` (ob eine Box schläft, sagt nur ihre eigene Prüfung `GET /hosts/{id}/metrics` — ein dunkler Modell-Port allein heisst „prüft", nie „schläft"; der Modelle-Tab nutzt dieselbe Regel über `services/host_liveness.py`: wach + Port dunkel = `no_model`), Box-Details im Zahnrad-Cockpit (`BoxCockpit`). Tabs Cloud/Models/Infrastructure unverändert |
+| `/runtimes` | Fleet tab "The Stage" (v2, ADR-079, default since 2026-09-06): one running model = one card (`FleetStage`/`Stage`), boxes as members instead of one tile per box; free boxes as `FreeBox`, sleeping ones as `AsleepBox` (whether a box is asleep is told only by its own check `GET /hosts/{id}/metrics` — a dark model port alone means "checking", never "asleep"; the Models tab uses the same rule via `services/host_liveness.py`: awake + port dark = `no_model`), box details in the gear cockpit (`BoxCockpit`). Tabs Cloud/Models/Infrastructure unchanged |
 | `/schedule` | Cron Jobs + Runs |
 | `/settings` | Profile, Autonomy, Intelligence, Secrets, Admin Users, CLI Plugins (7 Tabs) |
-| `/skills` | Skill-Marketplace, Team-Zuweisungen (Matrix), Plugin Audit Trail |
+| `/skills` | Skill marketplace, team assignments (matrix), Plugin Audit Trail |
 | `/content` | Content-Pipeline (Research → Review → Publish) |
 
 **State:**
-- **TanStack Query v5** für Server-State. Polling-Intervalle: Inbox/Tasks 15s, Chat 5-10s, Insights 30-120s, Memory 60s. `staleTime: 5s`, `gcTime: 5min`, `refetchOnWindowFocus: true`
-- **Zustand** (`lib/store.ts`) für UI-State (activeBoardId, sidebarCollapsed, commandPaletteOpen) — persistiert in localStorage
-- **SSE Streams** (`lib/sse.ts`) für Realtime-Events (`useAgentStream`, `useActivityStream`, `useApprovalStream`). Token-Auth via Query-Param (EventSource kann keine Header)
+- **TanStack Query v5** for server state. Polling intervals: Inbox/Tasks 15s, Chat 5-10s, Insights 30-120s, Memory 60s. `staleTime: 5s`, `gcTime: 5min`, `refetchOnWindowFocus: true`
+- **Zustand** (`lib/store.ts`) for UI state (activeBoardId, sidebarCollapsed, commandPaletteOpen) — persisted in localStorage
+- **SSE streams** (`lib/sse.ts`) for realtime events (`useAgentStream`, `useActivityStream`, `useApprovalStream`). Token auth via query param (EventSource cannot send headers)
 
-**API Client** (`lib/api.ts`): typed, mit `request<T>()` Wrapper, Auto-401 → /login, JWT aus localStorage.
+**API client** (`lib/api.ts`): typed, with a `request<T>()` wrapper, auto-401 → /login, JWT from localStorage.
 
 **Design System:**
-- **Dunkel = Standard, Hell = Option pro Browser** (ADR-087): Farb-Tokens als CSS-Variablen im einfachen `:root` von `globals.css` (hell: `:root[data-theme="light"]`), `lib/colors.ts` hält die `var()`-Namen, `lib/theme.ts` schaltet
-- **Glasmorphism** (GlassCard): `backdrop-blur-[16px]`, `bg-[rgba(255,255,255,0.03)]`, Top-Edge-Highlight
+- **Dark = default, Light = per-browser option** (ADR-087): color tokens as CSS variables in the plain `:root` of `globals.css` (light: `:root[data-theme="light"]`), `lib/colors.ts` holds the `var()` names, `lib/theme.ts` switches
+- **Glassmorphism** (GlassCard): `backdrop-blur-[16px]`, `bg-[rgba(255,255,255,0.03)]`, top-edge highlight
 - **Geist Sans/Mono** via `next/font`
-- **Farben:** bg-base #0A0A0A → bg-elevated #1A1A1A; online #00CC88, warning #F59E0B, error #EF4444, accent #8B5CF6
-- **Framer Motion** für Animationen, **Ambient Static Blobs** statt Animated Backgrounds (Performance)
+- **Colors:** bg-base #0A0A0A → bg-elevated #1A1A1A; online #00CC88, warning #F59E0B, error #EF4444, accent #8B5CF6
+- **Framer Motion** for animations, **ambient static blobs** instead of animated backgrounds (performance)
 
-**Component-Organisation nach Ownership:**
+**Component organization by ownership:**
 - `components/layout/` — AppShell, Sidebar, StatusBar
 - `components/shared/` — GlassCard, KPICard, StatusDot, CommandPalette
 - `components/task/` — TaskDetailPanel, TaskHeader, TaskActions, TaskComments, TaskHistory
 - `components/agent/` — AgentCard, AgentGrid, CliTerminalTab
 - `components/memory/` — MemoryLayerTabs, EpisodicTimeline, SemanticCardGrid, AgentLessonMatrix, MemoryQueryBar
 
-**xterm.js Terminal** (`app/sessions/page.tsx`): WebSocket → `/api/v1/agents/{id}/terminal?ticket=...` (single-use stream ticket, `POST /api/v1/auth/stream-ticket`) → PTY-Proxy im Backend → `docker exec -itu agent tmux attach`. Scrollback 5000, copy-on-select, Cmd+V paste, Auto-Reconnect nach 3s. Lifecycle-Buttons: Start/Stop/Restart.
+**xterm.js Terminal** (`app/sessions/page.tsx`): WebSocket → `/api/v1/agents/{id}/terminal?ticket=...` (single-use stream ticket, `POST /api/v1/auth/stream-ticket`) → PTY proxy in the backend → `docker exec -itu agent tmux attach`. Scrollback 5000, copy-on-select, Cmd+V paste, auto-reconnect after 3s. Lifecycle buttons: Start/Stop/Restart.
 
 ### 3. Docker Stack
 
 **Main Stack** (`docker-compose.yml`):
 
-| Service | Image | Volumes | Zweck |
+| Service | Image | Volumes | Purpose |
 |---|---|---|---|
-| db | postgres:16-alpine | `mc_postgres_data` | Haupt-DB |
+| db | postgres:16-alpine | `mc_postgres_data` | Main DB |
 | redis | redis:7-alpine | `mc_redis_data` | Cache, Pub/Sub, Queues |
 | backend | Custom (./backend) | `${HOME}/.openclaw`, `/var/run/docker.sock` | FastAPI |
 | frontend | Custom (./frontend-v2) | — | Next.js |
 | qdrant | qdrant/qdrant | `mc_qdrant_data` | Vector DB (KB/RAG) |
 | caddy | caddy:2-alpine | caddy_data | Reverse Proxy :80/:443 |
 
-**Netzwerk:** `mission-control_default` (intern, wird von Agent-Containern als `external: true` mit verwendet).
+**Network:** `mission-control_default` (internal, also used by agent containers as `external: true`).
 
-**Agent Stack** (`docker/docker-compose.agents.yml`) — 10 Container basierend auf `mc-agent-base` Image:
+**Agent Stack** (`docker/docker-compose.agents.yml`) — 10 containers based on the `mc-agent-base` image:
 
 - boss, planner, researcher, shakespeare, rex, davinci (base tools)
 - freecode, sparky, tester (+ `gh` CLI)
@@ -206,505 +206,505 @@ zeigt, hat eine Definition: die SQL-Funktion `update_running_work()`
 **`mc-agent-base` Image** (`docker/mc-agent-base/Dockerfile`):
 - `node:22.23.4-alpine` (Node security floor: `backend/tests/test_image_security_floor.py`)
 - Tools: git, curl, python3, bash, openssh-client, tmux
-- `openclaude@0.1.8` global installiert
-- Non-root `agent` user, `/bin/sh` login shell (wichtig: nicht `/sbin/nologin`, sonst tmux-Zombie)
+- `openclaude@0.1.8` installed globally
+- Non-root `agent` user, `/bin/sh` login shell (important: not `/sbin/nologin`, otherwise tmux zombie)
 - `CLAUDE_CONFIG_DIR=/home/agent/.claude/`
 - Default: `OPENAI_BASE_URL=https://ollama.com/v1`, `OPENAI_MODEL=glm-5.1:cloud`
-- Sparky-Ausnahme: `http://192.0.2.10:1234/v1` (DGX Spark lokal)
+- Sparky exception: `http://192.0.2.10:1234/v1` (DGX Spark local)
 
 **Entrypoint** (`entrypoint.sh`, PID 1):
-1. Schreibt `.tmux.conf` (mouse off, history-limit 50000, aggressive-resize)
+1. Writes `.tmux.conf` (mouse off, history-limit 50000, aggressive-resize)
 2. Window 0: `tmux new-session -d -s $AGENT_NAME "openclaude --dangerously-skip-permissions"`
-3. Window 1: `poll.sh` im Hintergrund
-4. `exec sleep infinity` (PID 1 Keep-Alive, kein CPU-Spin)
+3. Window 1: `poll.sh` in the background
+4. `exec sleep infinity` (PID 1 keep-alive, no CPU spin)
 
-**poll.sh**: HTTP-Poll-Loop alle 5s zu `$MC_API_URL/api/v1/agent/me/next-task`, Heartbeat alle 30s. Bei Task: `tmux load-buffer` + `paste-buffer -t {agent}:0` + `Enter` — sendet Prompt an interaktives openclaude in Window 0. Completion-Detection via Output-Stability (6×5s ohne Änderung = fertig).
+**poll.sh**: HTTP poll loop every 5s to `$MC_API_URL/api/v1/agent/me/next-task`, heartbeat every 30s. On a task: `tmux load-buffer` + `paste-buffer -t {agent}:0` + `Enter` — sends the prompt to the interactive openclaude in window 0. Completion detection via output stability (6×5s without change = done).
 
-**Runtime-Adapter-Kontrakt (W2.1, ADR-071):** poll.sh spricht jedes CLI (claude/openclaude/…) über vier Funktionen an — `detect_turn_state` / `paste_and_submit` / `verify_paste` / `detect_pane_ui`, byte-identisch handgepflegt in `docker/mc-agent-base/lib/` + `docker/mc-claude-agent/lib/`. Turn-Erkennung folgt einer Signal-Hierarchie: 1. natives Signal/Hook (claude-code `UserPromptSubmit`/`Stop` → `~/.turn-signal`, `TURN_SIGNAL_MODE=auto`) → 2. strukturierter Output → 3. Pane-Scraping (fragil, PFLICHT-Fallback). Golden-Fixture-TCK `backend/tests/test_adapter_tck.py` (Fixtures unter `backend/tests/fixtures/panes/<cli>/`, Recorder `tools/record-pane-fixtures.sh`) pinnt die Scraping-Schicht pro CLI, damit ein CLI-Update ein roter Test statt eine kaputte Flotte wird. Vollständiger Kontrakt + Onboarding-Checkliste: **[`docs/adapters.md`](adapters.md)**.
+**Runtime adapter contract (W2.1, ADR-071):** poll.sh talks to every CLI (claude/openclaude/…) through four functions — `detect_turn_state` / `paste_and_submit` / `verify_paste` / `detect_pane_ui`, maintained by hand byte-identically in `docker/mc-agent-base/lib/` + `docker/mc-claude-agent/lib/`. Turn detection follows a signal hierarchy: 1. native signal/hook (claude-code `UserPromptSubmit`/`Stop` → `~/.turn-signal`, `TURN_SIGNAL_MODE=auto`) → 2. structured output → 3. pane scraping (fragile, REQUIRED fallback). The golden-fixture TCK `backend/tests/test_adapter_tck.py` (fixtures under `backend/tests/fixtures/panes/<cli>/`, recorder `tools/record-pane-fixtures.sh`) pins the scraping layer per CLI, so that a CLI update causes a red test instead of a broken fleet. Full contract + onboarding checklist: **[`docs/adapters.md`](adapters.md)**.
 
-**Volume-Mount pro Agent:** `${HOME}/.openclaw/agents/{slug}/claude-config:/home/agent/.claude`. `OPENAI_API_KEY=${OLLAMA_API_KEY}` (aus `docker/.env.agents`, gitignored, aus `~/.openclaw/plugin-store/batcode-plugins.env`).
+**Volume mount per agent:** `${HOME}/.openclaw/agents/{slug}/claude-config:/home/agent/.claude`. `OPENAI_API_KEY=${OLLAMA_API_KEY}` (from `docker/.env.agents`, gitignored, from `~/.openclaw/plugin-store/batcode-plugins.env`).
 
-### 4. Host-Side: CLI-Bridge (post-v0.9 Sunset)
+### 4. Host side: CLI-Bridge (post-v0.9 Sunset)
 
-**Hinweis:** Der OpenClaw Gateway (WebSocket-Daemon auf Port `18789`) wurde mit v0.9 (ADR-039) komplett entfernt — als Runtime, Code-Pfad, DB-Schema, Frontend-Konzept und Host-Service. Verbleibende Host-Komponenten:
+**Note:** The OpenClaw Gateway (WebSocket daemon on port `18789`) was removed completely with v0.9 (ADR-039) — as a runtime, code path, DB schema, frontend concept and host service. Remaining host components:
 
-**CLI-Bridge** (`scripts/cli-bridge.py`) — Host-HTTP-Server auf Port `18792` (+ WebSocket-PTY `18793`):
-- **Auth:** jede Anfrage ausser `GET /ping` und jeder PTY-Attach braucht den Header `X-MC-Bridge-Token` (HTTP 401, auch schon im WS-Handshake). Token-Datei `~/.mc/secrets/cli-bridge.token` (0600, beim ersten Start erzeugt); Backend + Worker lesen sie über den `~/.mc`-Mount oder `CLI_BRIDGE_TOKEN`. Einzige Header-Quelle im Backend: `services/cli_bridge_auth.py`. Der Browser spricht nie direkt mit der Bridge — Terminal und Plugin-Shell laufen über den Backend-WS-Proxy (Stream-Ticket + Admin). Bind `CLI_BRIDGE_BIND`, Default `127.0.0.1` (Linux: Gateway des Netzes `mission-control_default`, gesetzt von `./install.sh --bridge`, Backend liest `FREE_CODE_BRIDGE_URL`). Details + Rollout: `docs/setup/cli-bridge-auth.md`.
-- **Update-Tür (ADR-094):** `/mc-update/{preflight,start,status,rollback,resume}` mit eigenem Token `X-MC-Update-Token` (`scripts/mc_update_door.py`); startet `scripts/mc_update.py` losgelöst und setzt beim Bridge-Start einen unterbrochenen Lauf fort.
-- Rendert Agent-Konfig aus Jinja2-Templates (`backend/templates/*.j2`):
-  - `cli_agent_settings.json.j2` → `settings.json` + `claude-config/settings.json` (Kopie, **kein Symlink** — Docker-Kompatibilität)
+**CLI-Bridge** (`scripts/cli-bridge.py`) — host HTTP server on port `18792` (+ WebSocket-PTY `18793`):
+- **Auth:** every request except `GET /ping` and every PTY attach needs the header `X-MC-Bridge-Token` (HTTP 401, even in the WS handshake). Token file `~/.mc/secrets/cli-bridge.token` (0600, created on first start); backend + worker read it via the `~/.mc` mount or `CLI_BRIDGE_TOKEN`. Only header source in the backend: `services/cli_bridge_auth.py`. The browser never talks directly to the bridge — terminal and plugin shell run through the backend WS proxy (stream ticket + admin). Bind `CLI_BRIDGE_BIND`, default `127.0.0.1` (Linux: gateway of the network `mission-control_default`, set by `./install.sh --bridge`, backend reads `FREE_CODE_BRIDGE_URL`). Details + rollout: `docs/setup/cli-bridge-auth.md`.
+- **Update door (ADR-094):** `/mc-update/{preflight,start,status,rollback,resume}` with its own token `X-MC-Update-Token` (`scripts/mc_update_door.py`); starts `scripts/mc_update.py` detached and resumes an interrupted run at bridge start.
+- Renders agent config from Jinja2 templates (`backend/templates/*.j2`):
+  - `cli_agent_settings.json.j2` → `settings.json` + `claude-config/settings.json` (copy, **no symlink** — Docker compatibility)
   - `cli_agent.env.j2` → `agent.env` (MC_AGENT_TOKEN)
-  - `cli_agent_worker.sh.j2` → `worker.sh` (Host-Worker, Legacy)
+  - `cli_agent_worker.sh.j2` → `worker.sh` (host worker, legacy)
   - `SOUL.md.j2`, `HEARTBEAT.md.j2`, `TOOLS.md`, `MEMORY.md.j2`
-- Plugin-Settings aus `cli_plugins` DB-Feld (Allowlist, null = alle, [] = keine)
-- `enabledPlugins` immer als **dict** gerendert `{k: True for k in plugins}` — Array-Format schlägt openclaude Schema-Validation fehl
-- Agent-Verzeichnis-Struktur: `~/.openclaw/agents/{slug}/{settings.json, agent.env, worker.sh, queue/, claude-config/}`
+- Plugin settings from the `cli_plugins` DB field (allowlist, null = all, [] = none)
+- `enabledPlugins` always rendered as a **dict** `{k: True for k in plugins}` — array format fails openclaude schema validation
+- Agent directory structure: `~/.openclaw/agents/{slug}/{settings.json, agent.env, worker.sh, queue/, claude-config/}`
 
-### 5. Agent-Runtime-Typen
+### 5. Agent runtime types
 
-Mission Control unterstützt **3 parallele Runtime-Typen** post-v0.9 Sunset (siehe ADR-003 + ADR-014 + ADR-039):
+Mission Control supports **3 parallel runtime types** after the v0.9 sunset (see ADR-003 + ADR-014 + ADR-039):
 
-| Runtime | Wo läuft | Dispatch | Terminal | Status |
+| Runtime | Where it runs | Dispatch | Terminal | Status |
 |---|---|---|---|---|
 | **cli-bridge** (Host) | Host tmux via worker.sh | File-Queue `queue/pending/{id}.json` | Host tmux attach | Legacy, deprecated |
-| **cli-bridge** (Docker V2) | Docker-Container mc-agent-{slug} | HTTP-Poll `/agent/me/next-task` + `tmux send-keys` | PTY-Proxy WS → docker exec tmux attach | Produktiv seit 2026-04-08 |
-| **host** (Boss) | macOS launchd-Job auf dem Host | HTTP-Poll `/agent/me/poll` + `tmux paste-buffer` | ttyd → WS-Proxy → Browser xterm.js | Produktiv seit 2026-04-17 |
-| **host** (Hermes) | macOS launchd-Job + eigene `hermes-bridge.py` | tmux-Session `hermes-worker`, vLLM (Qwen/Qwen3.6-35B-A3B-FP8) | xterm.js via `cli_terminal.py` | Pilot v0.8 (2026-04-30, ADR-029) |
-| **host** (Grok) | macOS launchd-Job + eigene `grok-bridge.py` | persistente `grok`-TUI in tmux-Session `grok`, Bridge **pastet** Dispatches (poll→paste), xAI-Cloud (grok-4.5) | tmux-Session `grok` via `cli_terminal.py` (xterm.js) | Adapter+Bridge gebaut, Provisioning = Marks Gate (v2 TUI-Modell 2026-07-11, ADR-068; Basis ADR-066) |
+| **cli-bridge** (Docker V2) | Docker container mc-agent-{slug} | HTTP poll `/agent/me/next-task` + `tmux send-keys` | PTY proxy WS → docker exec tmux attach | Productive since 2026-04-08 |
+| **host** (Boss) | macOS launchd job on the host | HTTP poll `/agent/me/poll` + `tmux paste-buffer` | ttyd → WS proxy → browser xterm.js | Productive since 2026-04-17 |
+| **host** (Hermes) | macOS launchd job + own `hermes-bridge.py` | tmux session `hermes-worker`, vLLM (Qwen/Qwen3.6-35B-A3B-FP8) | xterm.js via `cli_terminal.py` | Pilot v0.8 (2026-04-30, ADR-029) |
+| **host** (Grok) | macOS launchd job + own `grok-bridge.py` | persistent `grok` TUI in tmux session `grok`, bridge **pastes** dispatches (poll→paste), xAI cloud (grok-4.5) | tmux session `grok` via `cli_terminal.py` (xterm.js) | Adapter+bridge built, provisioning = the operator's gate (v2 TUI model 2026-07-11, ADR-068; basis ADR-066) |
 
-Beide Docker-V2 und Host-cli-bridge setzen `agent_runtime = 'cli-bridge'` in der DB — unterschieden werden sie dadurch ob ein Docker-Container `mc-agent-{slug}` läuft (Check via `docker ps` im `/docker-sessions/agents` Endpoint). Der `"openclaw"`-Enum-Value ist mit Migration 0123 (Phase 30, v0.9) entfernt.
+Both Docker V2 and host cli-bridge set `agent_runtime = 'cli-bridge'` in the DB — they are told apart by whether a Docker container `mc-agent-{slug}` is running (check via `docker ps` in the `/docker-sessions/agents` endpoint). The `"openclaw"` enum value was removed with migration 0123 (Phase 30, v0.9).
 
-**Alle Runtimes sind poll-based** post-v0.9 — sie pollen aktiv `/agent/me/poll` statt eine Gateway-Session zu halten. Single Source of Truth: `dispatch.find_dispatch_target()` + `dispatch_delivery.deliver()`. Henry (einziger Gateway-Agent) wurde in Phase 28 aus der DB gelöscht, Boss übernimmt die Board-Lead-Rolle via `is_board_lead`-Flag.
+**All runtimes are poll-based** after v0.9 — they actively poll `/agent/me/poll` instead of holding a gateway session. Single source of truth: `dispatch.find_dispatch_target()` + `dispatch_delivery.deliver()`. Henry (the only gateway agent) was deleted from the DB in Phase 28; Boss takes over the board lead role via the `is_board_lead` flag.
 
-#### Runtime: `host` (NEU 2026-04-17)
+#### Runtime: `host` (NEW 2026-04-17)
 
-Boss läuft seit 2026-04-17 als macOS launchd-Job direkt auf dem Host (nicht im
-Docker-Container) — siehe ADR-014.
-- **Binary:** offizielles Anthropic `claude` (Opus 4.7) mit OAuth-Login (Claude Max Subscription, kein API-Key)
-- **Lifecycle:** launchd `com.openclaw.boss` → `~/.openclaw/agents/boss-host/entrypoint.sh` → tmux-Session `boss-host` mit Window 0 (claude) + Window 1 (poll.sh)
-- **Terminal-Visibility:** `com.openclaw.boss-ttyd` (ttyd → tmux) auf 127.0.0.1:7681. Backend proxied via `/api/v1/host-agents/{id}/terminal` (WS) zur Sessions-Page
+Boss has run since 2026-04-17 as a macOS launchd job directly on the host (not in the
+Docker container) — see ADR-014.
+- **Binary:** official Anthropic `claude` (Opus 4.7) with OAuth login (Claude Max subscription, no API key)
+- **Lifecycle:** launchd `com.openclaw.boss` → `~/.openclaw/agents/boss-host/entrypoint.sh` → tmux session `boss-host` with window 0 (claude) + window 1 (poll.sh)
+- **Terminal visibility:** `com.openclaw.boss-ttyd` (ttyd → tmux) on 127.0.0.1:7681. The backend proxies via `/api/v1/host-agents/{id}/terminal` (WS) to the Sessions page
 - **DB:** `agents.agent_runtime = 'host'` (Migration 0073)
-- **Sync:** `docker_agent_sync.py` skippt `host`-Agents (kein Container-Lifecycle)
-- **Setup-Doku:** [`docker/boss-host/README.md`](../docker/boss-host/README.md)
+- **Sync:** `docker_agent_sync.py` skips `host` agents (no container lifecycle)
+- **Setup doc:** [`docker/boss-host/README.md`](../docker/boss-host/README.md)
 
-#### Runtime: `host` — Hermes (NEU 2026-04-30)
+#### Runtime: `host` — Hermes (NEW 2026-04-30)
 
-Hermes ergänzt das `host`-Runtime-Bucket als 12. Agent (Pilot, v0.8) — siehe ADR-029.
-- **Binary:** `~/.local/bin/hermes` (eigene Hermes Agent CLI, nicht claude)
-- **LLM-Backend:** vLLM via `OPENAI_BASE_URL=http://192.0.2.10:8000/v1` mit `Qwen/Qwen3.6-35B-A3B-FP8` — selber Provider wie Sparky, geteilt
-- **Bridge:** eigene `scripts/hermes-bridge.py` (NICHT `cli-bridge.py`, NICHT `free-code-bridge.py`) — Hermes-Binary unterscheidet sich grundlegend von claude
-- **Lifecycle:** launchd `com.mc.hermes-bridge` → `hermes-bridge.py` → tmux-Session `hermes-worker`
-- **DB:** `agents.agent_runtime = 'host'` + `runtimes.single_instance = true` auf der Hermes-Runtime → Switch-Service raised `AgentNotSwitchableError` (HTTP 422), generisches Pattern für künftige host-side Worker
-- **NICHT in `docker/docker-compose.agents.yml`** — host-side, das File ist generator-managed via `compose_renderer.py`
-- **Deliverable-Pfade:** Host-Worker wie Hermes können Deliverables mit Host-Pfaden registrieren (`~/.mc/deliverables/{task_id}/` oder `${HOME_HOST}/.mc/deliverables/{task_id}/`). Das ist dieselbe physische Datei via Volume-Mount (`~/.mc/deliverables:/deliverables` im Backend-Container). Der Backend-Validator akzeptiert beide Formen; der FileResponse-Resolver mappt Host-Form → Docker-interne Form vor der Slug-Expansion. Path-Traversal-Schutz gilt für alle Formen. Siehe ADR-031.
-- **Setup-Doku:** ADR-029 + (folgende Phasen) `docs/agent-state.md`
+Hermes adds to the `host` runtime bucket as the 12th agent (pilot, v0.8) — see ADR-029.
+- **Binary:** `~/.local/bin/hermes` (its own Hermes Agent CLI, not claude)
+- **LLM backend:** vLLM via `OPENAI_BASE_URL=http://192.0.2.10:8000/v1` with `Qwen/Qwen3.6-35B-A3B-FP8` — same provider as Sparky, shared
+- **Bridge:** its own `scripts/hermes-bridge.py` (NOT `cli-bridge.py`, NOT `free-code-bridge.py`) — the Hermes binary differs fundamentally from claude
+- **Lifecycle:** launchd `com.mc.hermes-bridge` → `hermes-bridge.py` → tmux session `hermes-worker`
+- **DB:** `agents.agent_runtime = 'host'` + `runtimes.single_instance = true` on the Hermes runtime → the switch service raises `AgentNotSwitchableError` (HTTP 422), a generic pattern for future host-side workers
+- **NOT in `docker/docker-compose.agents.yml`** — host-side, the file is generator-managed via `compose_renderer.py`
+- **Deliverable paths:** Host workers like Hermes can register deliverables with host paths (`~/.mc/deliverables/{task_id}/` or `${HOME_HOST}/.mc/deliverables/{task_id}/`). This is the same physical file via a volume mount (`~/.mc/deliverables:/deliverables` in the backend container). The backend validator accepts both forms; the FileResponse resolver maps the host form → the Docker-internal form before the slug expansion. Path traversal protection applies to all forms. See ADR-031.
+- **Setup doc:** ADR-029 + (following phases) `docs/agent-state.md`
 
-#### `HostHarnessAdapter` — generischer Host-Agent-Runtime-Layer (NEU 2026-07-07, ADR-064)
+#### `HostHarnessAdapter` — generic host-agent runtime layer (NEW 2026-07-07, ADR-064)
 
-Vorher war Hermes' Runtime-Bindung **kosmetisch**: `agent.env` bekam `OPENAI_BASE_URL`/`OPENAI_MODEL`
-korrekt geschrieben, aber das Hermes-Binary liest nur `~/.hermes/config.yaml` — nie die Env-Vars.
-Ergebnis: Hermes lief dauerhaft auf `ollama-cloud/kimi-k2.6`, unabhängig von der gebundenen Runtime.
-`backend/app/services/host_harness_adapter.py` (neu) kapselt die einzige Variabilität zwischen
-Host-CLIs in einem `HostHarnessAdapter`-Protocol (`build_agent_env`, `bootstrap`, `reload`) + Registry
-`HOST_ADAPTERS` (`get_adapter(harness)`); geteilte Bausteine (launchctl, `agent.env`-Write,
-Workspace-Layout) bleiben unverändert.
+Before, Hermes' runtime binding was **cosmetic**: `agent.env` had `OPENAI_BASE_URL`/`OPENAI_MODEL`
+written correctly, but the Hermes binary only reads `~/.hermes/config.yaml` — never the env vars.
+Result: Hermes ran permanently on `ollama-cloud/kimi-k2.6`, regardless of the bound runtime.
+`backend/app/services/host_harness_adapter.py` (new) encapsulates the only variability between
+host CLIs in one `HostHarnessAdapter` protocol (`build_agent_env`, `bootstrap`, `reload`) + Registry
+`HOST_ADAPTERS` (`get_adapter(harness)`); shared building blocks (launchctl, `agent.env` write,
+workspace layout) remain unchanged.
 
-- **`HermesAdapter`** (voll implementiert, `harness="hermes"`, `protocol="openai"`) delegiert
-  `build_agent_env`/`bootstrap` an die bestehenden `build_hermes_agent_env`/`bootstrap_hermes_agent`
-  und `reload` an den bereits vorhandenen `_host_agent_lifecycle(agent, "restart")`-Pfad
-  (`routers/cli_terminal.py`, SSH → `hermes-bridge` `/restart`). `sync_host_agent_model()` schreibt
-  bei einem Modell-Sync **nur** die `OPENAI_*`-Keys in `agent.env` neu — `MC_AGENT_TOKEN` bleibt
-  erhalten.
-- **Native Config-Render:** `scripts/hermes-config-patch.py` patcht `model.provider=custom` +
-  `model.base_url` + `model.default` aus `OPENAI_BASE_URL`/`OPENAI_MODEL` in
-  `~/.hermes/config.yaml` (Hermes' eingebauter `custom`-Provider liest `base_url` direkt, kein
-  `providers`-Eintrag nötig). Guard: fehlt eine der beiden Env-Vars, bleibt der `model:`-Block
-  unangetastet (keine Regression gegen eine bewusste Handkonfig). `docker/hermes/entrypoint.sh` ruft
-  den Patcher nach `source agent.env` und vor dem Hermes-Start auf, bei **jedem** (Re-)Start —
-  der Reload-Pfad wird dadurch trivial: `agent.env` neu + Session-Neustart = neues Modell live.
-- **Provisioning-Dispatch** (`routers/agents.py`): der harte `if runtime.runtime_type == "hermes"`
-  Branch ist ersetzt durch `get_adapter(harness)` (400 bei unbekanntem Harness) +
-  `harness_compat.is_compatible(harness, runtime)` (422 bei Protokoll-Mismatch, ADR-056) — läuft
-  jetzt auch am Host-Provisioning-Einstieg.
-- **Auto-Forward auch für Host-Agents:** `runtime_propagation.mark_agents_for_sync()` (ADR-054)
-  überspringt Host-Agents nicht mehr hart, sondern flaggt sie mit, wenn ein Adapter registriert ist.
-  Idle Agents bekommen `sync_host_agent_model()` + `adapter.reload()` statt
-  `sync_docker_agent_files()` + `docker restart`; busy Agents bleiben `pending_runtime_sync` bis zum
-  nächsten Watcher-Tick (kein Task-Abbruch mitten drin, gleiches Pattern wie cli-bridge). Ein
-  manueller „Host-Agent neu laden"-Button im Frontend triggert denselben Pfad sofort.
-- **In-Place-Runtime-Switch + `single_instance`-Präzisierung (Amendment zu ADR-029):** ADR-029s
-  `single_instance` sollte „keine **parallele** Instanz" bedeuten, wurde aber als pauschaler
-  Switch-Block implementiert. `agent_runtime_switch._is_host_inplace(agent)` erkennt Host-Agents mit
-  Adapter und routet sie auf einen sequenziellen In-Place-Switch (Runtime-ID committen →
-  `sync_host_agent_model()` → `adapter.reload()` → Rollback bei Fehler) statt auf den harten 422 —
-  es existiert dabei zu keinem Zeitpunkt ein zweiter Hermes-Prozess gegen dieselbe State-DB. Der
-  `single_instance`-Check greift jetzt nur noch, wenn `not is_host_inplace` — das eigentliche
-  Schutzziel (kein **zweiter/adapterloser** Agent auf einer `single_instance`-Runtime) bleibt hart
-  gesperrt. `ollama-cloud` ist als reguläre `runtime_type: cloud`-Runtime registriert (openai-kompatibel)
-  und damit ein normales Switch-Ziel — Hermes kann zwischen Spark und ollama-cloud hin- und
-  herschalten.
-- **Kein LiteLLM/Protokoll-Shim.** Der Adapter übersetzt nichts zwischen Protokollen — ein Harness
-  bekommt nur protokoll-kompatible Runtimes angeboten (`harness_compat`, ADR-056). `protocol="anthropic"`
-  für einen künftigen Claude-Code-Host-Adapter würde weiterhin nur anthropic-kompatible Runtimes
-  zulassen.
-- **`ClaudeCodeHostAdapter` — designed, nicht implementiert.** `get_adapter("claude")` liefert
-  bewusst `None`. Boss (`docker/boss-host/start-claude.sh`, hartcodiertes Modell, reine OAuth) bleibt
-  in dieser Runde vollständig unangetastet.
-- **Setup-Doku:** ADR-064.
+- **`HermesAdapter`** (fully implemented, `harness="hermes"`, `protocol="openai"`) delegates
+  `build_agent_env`/`bootstrap` to the existing `build_hermes_agent_env`/`bootstrap_hermes_agent`
+  and `reload` to the already existing `_host_agent_lifecycle(agent, "restart")` path
+  (`routers/cli_terminal.py`, SSH → `hermes-bridge` `/restart`). `sync_host_agent_model()` writes
+  on a model sync **only** the `OPENAI_*` keys in `agent.env` anew — `MC_AGENT_TOKEN` stays
+  preserved.
+- **Native config render:** `scripts/hermes-config-patch.py` patches `model.provider=custom` +
+  `model.base_url` + `model.default` from `OPENAI_BASE_URL`/`OPENAI_MODEL` in
+  `~/.hermes/config.yaml` (Hermes' built-in `custom` provider reads `base_url` directly, no
+  `providers` entry needed). Guard: if one of the two env vars is missing, the `model:` block stays
+  untouched (no regression against a deliberate manual config). `docker/hermes/entrypoint.sh` calls
+  the patcher after `source agent.env` and before the Hermes start, on **every** (re)start —
+  which makes the reload path trivial: new `agent.env` + session restart = new model live.
+- **Provisioning dispatch** (`routers/agents.py`): the hard-coded `if runtime.runtime_type == "hermes"`
+  branch is replaced by `get_adapter(harness)` (400 on an unknown harness) +
+  `harness_compat.is_compatible(harness, runtime)` (422 on protocol mismatch, ADR-056) — now also runs
+  at the host provisioning entry point.
+- **Auto-forward also for host agents:** `runtime_propagation.mark_agents_for_sync()` (ADR-054)
+  no longer skips host agents outright, but flags them too if an adapter is registered.
+  Idle agents get `sync_host_agent_model()` + `adapter.reload()` instead of
+  `sync_docker_agent_files()` + `docker restart`; busy agents stay `pending_runtime_sync` until the
+  next watcher tick (no task abort in the middle, same pattern as cli-bridge). A
+  manual "Reload host agent" button in the frontend triggers the same path immediately.
+- **In-place runtime switch + `single_instance` clarification (amendment to ADR-029):** ADR-029's
+  `single_instance` was meant to mean "no **parallel** instance", but was applied as a blanket
+  switch block. `agent_runtime_switch._is_host_inplace(agent)` detects host agents with
+  adapter and routes them to a sequential in-place switch (commit runtime ID →
+  `sync_host_agent_model()` → `adapter.reload()` → rollback on error) instead of the hard 422 —
+  there is at no point a second Hermes process against the same state DB. The
+  `single_instance` check now only applies if `not is_host_inplace` — the actual
+  protection goal (no **second/adapterless** agent on a `single_instance` runtime) remains hard
+  blocked. `ollama-cloud` is registered as a regular `runtime_type: cloud` runtime (OpenAI-compatible)
+  and is thus a normal switch target — Hermes can switch back and forth between Spark and ollama-cloud
+  at will.
+- **No LiteLLM/protocol shim.** The adapter translates nothing between protocols — a harness
+  only gets protocol-compatible runtimes offered (`harness_compat`, ADR-056). `protocol="anthropic"`
+  for a future Claude Code host adapter would still only accept Anthropic-compatible runtimes
+  allow.
+- **`ClaudeCodeHostAdapter` — designed, not implemented.** `get_adapter("claude")` returns
+  deliberately `None`. Boss (`docker/boss-host/start-claude.sh`, hard-coded model, pure OAuth) remains
+  in this round completely untouched.
+- **Setup docs:** ADR-064.
 
-#### Host-Harness: `grok` — Grok Build CLI (NEU 2026-07-10, ADR-066; v2 TUI-Modell 2026-07-11, ADR-068)
+#### Host harness: `grok` — Grok Build CLI (NEW 2026-07-10, ADR-066; v2 TUI model 2026-07-11, ADR-068)
 
-Grok ist der **zweite** Host-Harness über den ADR-064-Adapter: der offizielle xAI `grok build` CLI
-(`brew install --cask grok-build`, `/opt/homebrew/bin/grok`) läuft auf dem Host, per OAuth mit Marks
-X-Premium+-Abo eingeloggt (`~/.grok/auth.json`, Auto-Refresh, kein API-Key, Grenzkosten 0). Er
-spricht ausschliesslich mit der xAI-Cloud (`cli-chat-proxy.grok.com`) — kein MC-gebundenes Modell,
-keine Provider-Env.
+Grok is the **second** host harness via the ADR-064 adapter: the official xAI `grok build` CLI
+(`brew install --cask grok-build`, `/opt/homebrew/bin/grok`) runs on the host, via OAuth with the operator's
+X-Premium+ subscription logged in (`~/.grok/auth.json`, auto-refresh, no API key, marginal cost 0). It
+talks exclusively to the xAI cloud (`cli-chat-proxy.grok.com`) — no MC-bound model,
+no provider env.
 
-- **Delivery (ADR-068, paste model):** eine **persistente interaktive `grok`-TUI** läuft in
-  tmux-Session `grok` (`grok --no-alt-screen --permission-mode acceptEdits`, cwd
-  `~/.mc/workspaces/grok`) — **wie Hermes**, nicht mehr headless. Der fleet-weite `-p`-Print-Mode
-  ist verboten (Extrakosten + Uneinheitlichkeit, Marks Regel). **Kein `-p`, kein `--prompt-file`,
-  kein streaming-json** irgendwo.
-- **Bridge:** eigene `scripts/grok-bridge.py` (Port 18795, 127.0.0.1) — Poll-Loop + Heartbeat +
-  SIGTERM/Crash-Contract nach `hermes-bridge.py`; **Paste-Delivery** (`load-buffer`/`paste-buffer`/
-  bracketed-paste-end/Enter, poll.sh-Mechanik) + Session-Autostart via Prompt-Glyph `❯` + Pane-
-  Capture-No-Progress-Watchdog nach `docker/omp-bridge/bridge.py`.
-- **Lifecycle agent-getrieben:** der grok-Agent ruft **selbst** `mc ack` (sofort), `mc comment
-  progress`, `mc deliverable` und schliesst **selbst** via `mc finish --review` / `mc blocked` —
-  exakt wie jeder claude/hermes Host-Agent. Die **Bridge schliesst keine Tasks**. Kontext kommt
-  über `/tmp/mc-context.env` (3-Key-Contract, vor jedem Paste geschrieben) + `tmux set-environment`.
-  Ein stiller Hang wird durch einen gedeckelten **No-Progress-Nudge** (Pane-Capture-Vergleich)
-  un-sticked, nicht durch Bridge-Zwang.
-- **Adapter/Protokoll (unverändert aus ADR-066):** `GrokAdapter` (`harness="grok"`,
-  `protocol="grok"`), `build_agent_env` rendert **nur** MC_*-Env (kein `OPENAI_*`/`ANTHROPIC_*`).
-  `HARNESS_PROTOCOLS["grok"]={"grok"}` — protokoll-fix; die Seed-Runtime `grok-cloud`
-  (`runtime_type:"grok"`, `single_instance:true`) ist ein Display-Anker, `is_compatible()` lehnt
-  jede openai/anthropic-Runtime für grok mit 422 ab. `sync_host_agent_model()` ist für grok ein
-  No-Op. `reload` = launchctl kickstart des `com.mc.grok-bridge.plist`.
-- **Sessions-Seite:** `bootstrap_grok_agent` gibt `tmux_session="grok"` zurück,
-  `cli_terminal._HOST_AGENT_TMUX_TARGETS["grok"]` mountet die TUI über denselben host-pty-Pfad wie
+- **Delivery (ADR-068, paste model):** a **persistent interactive `grok` TUI** runs in
+  tmux session `grok` (`grok --no-alt-screen --permission-mode acceptEdits`, cwd
+  `~/.mc/workspaces/grok`) — **like Hermes**, no longer headless. The fleet-wide `-p` print mode
+  is forbidden (extra cost + inconsistency, the operator's rule). **No `-p`, no `--prompt-file`,
+  no streaming-json** anywhere.
+- **Bridge:** own `scripts/grok-bridge.py` (port 18795, 127.0.0.1) — poll loop + heartbeat +
+  SIGTERM/crash contract modeled on `hermes-bridge.py`; **paste delivery** (`load-buffer`/`paste-buffer`/
+  bracketed-paste-end/Enter, poll.sh mechanics) + session autostart via prompt glyph `❯` + pane-
+  capture no-progress watchdog modeled on `docker/omp-bridge/bridge.py`.
+- **Lifecycle agent-driven:** the grok agent calls `mc ack` **itself** (immediately), `mc comment
+  progress`, `mc deliverable` and closes **itself** via `mc finish --review` / `mc blocked` —
+  exactly like any claude/hermes host agent. The **bridge does not close tasks**. Context comes
+  via `/tmp/mc-context.env` (3-key contract, written before every paste) + `tmux set-environment`.
+  A silent hang is handled by a capped **no-progress nudge** (pane capture comparison)
+  un-stuck, not by bridge force.
+- **Adapter/protocol (unchanged from ADR-066):** `GrokAdapter` (`harness="grok"`,
+  `protocol="grok"`), `build_agent_env` renders **only** MC_* env (no `OPENAI_*`/`ANTHROPIC_*`).
+  `HARNESS_PROTOCOLS["grok"]={"grok"}` — protocol-fixed; the seed runtime `grok-cloud`
+  (`runtime_type:"grok"`, `single_instance:true`) is a display anchor, `is_compatible()` rejects
+  every openai/anthropic runtime for grok with 422. `sync_host_agent_model()` is a
+  no-op for grok. `reload` = launchctl kickstart of `com.mc.grok-bridge.plist`.
+- **Sessions page:** `bootstrap_grok_agent` returns `tmux_session="grok"`,
+  `cli_terminal._HOST_AGENT_TMUX_TARGETS["grok"]` mounts the TUI via the same host-pty path as
   Hermes (xterm.js).
-- **NICHT in `HARNESSES`** (cli-bridge-Switch-Matrix) — host-only, wie hermes.
-- **Setup-Doku:** ADR-066 (Adapter/Protokoll) + ADR-068 (Delivery). Live-Provisioning (launchctl,
-  echter grok-Lauf) bleibt Marks Gate.
+- **NOT in `HARNESSES`** (cli-bridge switch matrix) — host-only, like hermes.
+- **Setup docs:** ADR-066 (adapter/protocol) + ADR-068 (delivery). Live provisioning (launchctl,
+  real grok run) remains the operator's gate.
 
-### 6. LLM Runtime Registry (NEU 2026-04-19)
+### 6. LLM Runtime Registry (NEW 2026-04-19)
 
-Neben den **Agent-Runtime-Typen** (cli-bridge / host — Wo läuft der Agent? — `openclaw` entfernt in v0.9) gibt es die **LLM-Runtime-Registry** (Welches Modell / welcher OpenAI-kompatible Server beantwortet Agent-Requests?).
+Besides the **agent runtime types** (cli-bridge / host — where does the agent run? — `openclaw` removed in v0.9) there is the **LLM runtime registry** (which model / which OpenAI-compatible server answers agent requests?).
 
-Seit 2026-04-19 ist diese Registry DB-backed (`runtimes` Tabelle) statt JSON-hardcoded — siehe ADR-017. Seit Phase 16 (2026-04-29, ADR-028) ist die DB **alleinige Wahrheit** auch für `GET /runtimes` + `GET /runtimes/{id}` — `runtime_manager.list_db_runtimes(session)` liest direkt aus der Tabelle, `load_registry()` (JSON) wird nur noch beim Lifespan-Bootstrap verwendet. Agents haben eine optionale FK `agents.runtime_id` die bei jedem `sync-config` und im `/internal/bootstrap` gerendert wird: das Backend schreibt `OPENAI_BASE_URL` + `OPENAI_MODEL` in die agent-`.env` (Routing-Helper: `routers/internal.py::build_runtime_env(rt, session)` — claude-Image → `ANTHROPIC_AUTH_TOKEN`, openclaude-Image → `OPENAI_API_KEY` + `OPENAI_BASE_URL`); der entrypoint exportiert die gleichen Werte aus der Bootstrap-Response.
+Since 2026-04-19 this registry is DB-backed (`runtimes` table) instead of hardcoded JSON — see ADR-017. Since Phase 16 (2026-04-29, ADR-028) the DB is the **sole source of truth** also for `GET /runtimes` + `GET /runtimes/{id}` — `runtime_manager.list_db_runtimes(session)` reads directly from the table, `load_registry()` (JSON) is only used at the lifespan bootstrap. Agents have an optional FK `agents.runtime_id` that is rendered on every `sync-config` and in `/internal/bootstrap`: the backend writes `OPENAI_BASE_URL` + `OPENAI_MODEL` into the agent `.env` (routing helper: `routers/internal.py::build_runtime_env(rt, session)` — claude image → `ANTHROPIC_AUTH_TOKEN`, openclaude image → `OPENAI_API_KEY` + `OPENAI_BASE_URL`); the entrypoint exports the same values from the bootstrap response.
 
-| Runtime-Type | Lifecycle | Wo | UI-Verwaltung |
+| Runtime type | Lifecycle | Where | UI management |
 |---|---|---|---|
-| `lmstudio` | `lms load/unload` via SSH | Host der Runtime (Host-Registry) | Start/Stop pro Modell |
-| `vllm_docker` | `docker start/stop/restart` via SSH | Host der Runtime (Host-Registry) | Start/Stop Container |
-| `llamacpp_docker` | `docker start/stop/restart` via SSH (wie `vllm_docker`) | Host der Runtime (Host-Registry) | Start/Stop Container |
-| `ssh_process` | `nohup`-Start / `stop_command` bzw. `pkill -x` via SSH, Zustand per `pgrep -x` | Host der Runtime (Host-Registry) | Installieren + Start/Stop |
-| `unsloth` | tmux `new-session` / `kill-session` via SSH | Host der Runtime (Host-Registry) | Start/Stop Studio |
-| `openai_compatible` | Nur Health-Probe (remote Lifecycle) | Extern | Enable/Disable |
-| `cloud` | Nur Health-Probe (z. B. Ollama Cloud) | Extern | Enable/Disable |
-| `unsloth_porsche` | Start/Stop via Flask `:5555` (PowerShell) + Wake-on-LAN | Host der Runtime (Host-Registry, kind `flask_wol`) | Wecken/Start/Stop, power-managed |
-| `hermes` | Host-side Hermes-Worker (launchd) | Mac | Enable/Disable |
-| `omp` | Native omp-**TUI** (tmux Window 0) + `bridge.py`-Poll-Treiber (Window 1) im `mc-omp-agent` Container (ADR-049; ersetzt das Headless-`bridge.py --serve`-Modell von ADR-045) | Host der Runtime (Host-Registry, Qwen vLLM) | Enable/Disable + Switch |
+| `lmstudio` | `lms load/unload` via SSH | Host of the runtime (host registry) | Start/stop per model |
+| `vllm_docker` | `docker start/stop/restart` via SSH | Host of the runtime (host registry) | Start/stop container |
+| `llamacpp_docker` | `docker start/stop/restart` via SSH (like `vllm_docker`) | Host of the runtime (host registry) | Start/stop container |
+| `ssh_process` | `nohup` start / `stop_command` or `pkill -x` via SSH, state via `pgrep -x` | Host of the runtime (host registry) | Install + start/stop |
+| `unsloth` | tmux `new-session` / `kill-session` via SSH | Host of the runtime (host registry) | Start/stop Studio |
+| `openai_compatible` | Health probe only (remote lifecycle) | External | Enable/Disable |
+| `cloud` | Health probe only (e.g. Ollama Cloud) | External | Enable/Disable |
+| `unsloth_porsche` | Start/stop via Flask `:5555` (PowerShell) + Wake-on-LAN | Host of the runtime (host registry, kind `flask_wol`) | Wake/start/stop, power-managed |
+| `hermes` | Host-side Hermes worker (launchd) | Mac | Enable/Disable |
+| `omp` | Native omp **TUI** (tmux window 0) + `bridge.py` poll driver (window 1) in the `mc-omp-agent` container (ADR-049; replaces the headless `bridge.py --serve` model of ADR-045) | Host of the runtime (host registry, Qwen vLLM) | Enable/Disable + Switch |
 
-##### `llamacpp_docker` — GGUF-Zweitmotor neben vLLM
+##### `llamacpp_docker` — GGUF second engine alongside vLLM
 
-`llamacpp_docker` fährt `llama-server` aus dem offiziellen Image
-`ghcr.io/ggml-org/llama.cpp:server` (CPU) bzw. `:server-cuda` (GPU). Das Image
-ist multi-arch — derselbe Tag läuft auf dem ARM64-DGX-Spark und auf x86, es gibt
-also keinen zweiten Build-Pfad. Der Typ teilt sich **alle vier Lifecycle-Ketten**
-mit `vllm_docker` (`runtime_manager.DOCKER_ENGINE_TYPES`): SSH + Docker auf dem
-aufgeloesten Host, OpenAI-kompatibler Endpoint, HTTP-Health-Probe. Er zaehlt zu
-`_OPENAI_TYPES`, `_PROBEABLE_RUNTIME_TYPES` und `runtime_protocol() == "openai"`,
-Agents binden ihn also wie jede andere OpenAI-Runtime (openclaude-Image).
+`llamacpp_docker` runs `llama-server` from the official image
+`ghcr.io/ggml-org/llama.cpp:server` (CPU) or `:server-cuda` (GPU). The image
+is multi-arch — the same tag runs on the ARM64 DGX Spark and on x86, so
+there is no second build path. The type shares **all four lifecycle chains**
+with `vllm_docker` (`runtime_manager.DOCKER_ENGINE_TYPES`): SSH + Docker on the
+resolved host, OpenAI-compatible endpoint, HTTP health probe. It counts toward
+`_OPENAI_TYPES`, `_PROBEABLE_RUNTIME_TYPES` and `runtime_protocol() == "openai"`,
+Agents therefore bind it like any other OpenAI runtime (openclaude image).
 
-Drei bewusste Unterschiede:
+Three deliberate differences:
 
-1. **Health-Pfad `/health` statt `/v1/models`** (Default, nur wenn die Row
-   `healthcheck_path` leer laesst). `llama-server` antwortet dort 503
-   `"Loading model"` waehrend des Ladens und 200 erst wenn das Modell wirklich
-   steht — das trennt `warming` von `ready` schaerfer als `/v1/models`.
-2. **Eigene Start-Verifikation** `verify_llamacpp_process_started()`: die
-   vLLM-Variante matcht auf `vllm serve` und greift hier nie. Bewusst per SSH /
-   `docker top` und **nicht** per HTTP-Poll — gemessen am 05.08.2026 bindet
-   `llama-server` den Port erst *nach* dem GGUF-Download (bei 400 MB ~9 s
-   Connection-Refused, dann 503, dann 200). Ein Download ist unbegrenzt lang,
-   ein HTTP-Poll koennte "laedt noch" nicht von "abgestuerzt" unterscheiden und
-   wuerde jeden langsamen Start faelschlich als Fehler melden.
-3. **Stop/Restart nur label-scoped** (`stop_llamacpp_containers_by_label`,
-   `_labelled_containers`) statt ueber `evict_spark_runtime_containers`: die
-   Eviction raeumt zusaetzlich alle `sparkrun_*_solo`- und `vllm_node`-Container
-   ab, weil ein vLLM-Recipe-Switch die ganze GPU braucht. llama.cpp ist der
-   umgekehrte Fall — kleine Modelle, die *neben* dem grossen laufen sollen.
-   Wiederverwendung der Eviction wuerde "stoppe den kleinen Helfer" still zum
-   Abschuss des vLLM daneben machen.
+1. **Health path `/health` instead of `/v1/models`** (default, only if the row
+   `healthcheck_path` is left empty). `llama-server` answers 503 there
+   `"Loading model"` while loading and 200 only once the model is really
+   up — this separates `warming` from `ready` more sharply than `/v1/models`.
+2. **Own start verification** `verify_llamacpp_process_started()`: the
+   vLLM variant matches on `vllm serve` and never applies here. Deliberately via SSH /
+   `docker top` and **not** via HTTP poll — measured on 2026-08-05, `llama-server`
+   binds the port only *after* the GGUF download (at 400 MB ~9 s
+   connection refused, then 503, then 200). A download takes unbounded time,
+   an HTTP poll could not tell "still loading" from "crashed"
+   and would wrongly report every slow start as a failure.
+3. **Stop/restart only label-scoped** (`stop_llamacpp_containers_by_label`,
+   `_labelled_containers`) instead of via `evict_spark_runtime_containers`: the
+   eviction additionally clears all `sparkrun_*_solo` and `vllm_node` containers,
+   because a vLLM recipe switch needs the whole GPU. llama.cpp is the
+   opposite case — small models that are meant to run *next to* the big one.
+   reuse of the eviction would silently turn "stop the small helper" into
+   killing the vLLM next to it.
 
-**Kein Recipe-Switch** *(historisch — `switch-recipe` ist seit ADR-077 entfernt; Rezeptwechsel laufen über `POST /hosts/{id}/recipes/{slug}/start`)*: `POST /runtimes/{id}/switch-recipe` blieb hart auf
-`vllm_docker`. "Recipe" heisst dort sparkrun-Recipe, das es nur fuer vLLM auf
-dem Spark gibt. Modellwechsel bei llama.cpp = anderer Container bzw. anderes
-`launch_command`; hot-swapping hinter einem Port waere ein spaeterer
-llama-swap-PR. Vorlage (seit 2026-10 nicht mehr im Seed — frische Installationen
-bekommen keine Beispiel-Hardware; anlegen ueber `POST /api/v1/runtimes/db`):
+**No recipe switch** *(historical — `switch-recipe` was removed in ADR-077; recipe changes run via `POST /hosts/{id}/recipes/{slug}/start`)*: `POST /runtimes/{id}/switch-recipe` remained strictly on
+`vllm_docker`. "Recipe" there means a sparkrun recipe, which exists only for vLLM on
+the Spark. Changing the model with llama.cpp = a different container or a different
+`launch_command`; hot-swapping behind one port would be a later
+llama-swap PR. Template (no longer in the seed since 2026-10 — fresh installations
+get no example hardware; create via `POST /api/v1/runtimes/db`):
 `runtime_type: "llamacpp_docker"`, `endpoint: "http://<box>:8080/v1"`,
 `healthcheck_path: "/health"`, `container_name: "mc-llamacpp-<slug>"`,
 `launch_command: "docker run -d --rm --name mc-llamacpp-<slug> --label mc.runtime.slug=<slug> -p 8080:8080 ghcr.io/ggml-org/llama.cpp:server-cuda -hf Qwen/Qwen3-8B-GGUF:Q4_K_M --host 0.0.0.0 --port 8080 -c 32768 --jinja"`.
-Das Label `mc.runtime.slug=<slug>` ist Pflicht: Stop, Restart und die
-Start-Pruefung finden den Container darueber. Auf einer reinen CPU-Box `:server`
-statt `:server-cuda`.
+The label `mc.runtime.slug=<slug>` is mandatory: stop, restart and the
+start check find the container through it. On a pure CPU box `:server`
+instead of `:server-cuda`.
 
-##### `ssh_process` — Host-Engine statt Container (NEU 2026-08-06)
+##### `ssh_process` — host engine instead of container (NEW 2026-08-06)
 
-Nicht jede lokale Engine ist ein Container. `ds4-server` (DwarfStar 4, C/CUDA,
-von Salvatore Sanfilippo) wird per `start.sh`/`stop.sh` als **Host-Prozess**
-gefahren und liest ein *asymmetrisches* GGUF, das vLLM gar nicht laden kann —
-deshalb bringt das Repo seinen eigenen Server mit. `ssh_process` ist die
-generische Antwort darauf: gleicher OpenAI-`/v1`-Vertrag, nur ohne Docker.
+Not every local engine is a container. `ds4-server` (DwarfStar 4, C/CUDA,
+by Salvatore Sanfilippo) is run via `start.sh`/`stop.sh` as a **host process**
+and reads an *asymmetric* GGUF that vLLM cannot load at all —
+that is why the repo brings its own server. `ssh_process` is the
+generic answer to that: same OpenAI `/v1` contract, just without Docker.
 
-Das Handle ist `runtimes.process_name` — exakt die Rolle, die `container_name`
-bei den Docker-Typen spielt. Ohne ihn koennte MC einen Prozess starten, ihn
-danach aber weder sehen noch stoppen; die Runtime meldet deshalb `unknown`
-statt `stopped`.
+The handle is `runtimes.process_name` — exactly the role that `container_name`
+plays for the Docker types. Without it, MC could start a process but
+then neither see nor stop it; the runtime therefore reports `unknown`
+instead of `stopped`.
 
-| Beobachtung | Zustand | Warum |
+| Observation | State | Why |
 |---|---|---|
-| Prozess + HTTP 200 | `ready` | bedient Anfragen |
-| Prozess, kein HTTP | `warming` | laedt Gewichte (110 GiB dauern Minuten) |
-| kein Prozess | `stopped` | — |
-| SSH kaputt / `pgrep` exit >1 | `unknown` | „wir wissen es nicht" ist nicht „nichts laeuft" |
+| Process + HTTP 200 | `ready` | serves requests |
+| Process, no HTTP | `warming` | loading weights (110 GiB takes minutes) |
+| no process | `stopped` | — |
+| SSH broken / `pgrep` exit >1 | `unknown` | "we don't know" is not "nothing is running" |
 
-* **Start** ist idempotent (laeuft es schon, passiert nichts) und wird gegen die
-  Prozesstabelle verifiziert: `nohup … &` liefert Exit 0 in dem Moment, in dem
-  die Shell forkt — ob die Engine ueberlebt hat, sagt das nicht. Dieselbe
-  Klasse Luege wie ADR-059, eine Ebene tiefer.
-* **Stop** nimmt das Skript der Engine (`stop_command`), sonst `pkill -x`, und
-  prueft anschliessend, dass wirklich nichts mehr laeuft. `pgrep -x`/`pkill -x`
-  matchen exakt auf den Namen — ein Pattern wuerde den `bash -lc`-Wrapper und
-  fremde Shells mittreffen.
-* **Auto-Recovery bleibt Docker-only** (`runtime_watcher`): ein Docker-Start ist
-  gegen ein Label pruefbar, das der Daemon fuehrt; ein Prozess, der eine Stunde
-  110 GiB laedt, koennte durch einen Neustart auf Probe-Timeout schlimmer
-  dastehen als vorher. Manueller Start bleibt ein Klick entfernt.
+* **Start** is idempotent (if it is already running, nothing happens) and is checked against the
+  process table: `nohup … &` returns exit 0 the moment
+  the shell forks — whether the engine survived is not told by that. The same
+  class of lie as ADR-059, one level deeper.
+* **Stop** takes the engine's script (`stop_command`), otherwise `pkill -x`, and
+  then checks that really nothing is running anymore. `pgrep -x`/`pkill -x`
+  match exactly on the name — a pattern would hit the `bash -lc` wrapper and
+  also hit other people's shells.
+* **Auto-recovery stays Docker-only** (`runtime_watcher`): a Docker start is
+  checkable against a label that the daemon carries; a process that loads
+  110 GiB for an hour could be made worse by a restart on probe timeout
+  than before. Manual start remains one click away.
 
-##### Compose-Stacks ohne neuen Runtime-Typ (NEU 2026-08-07)
+##### Compose stacks without a new runtime type (NEW 2026-08-07)
 
-Manche Rezepte sind kein `docker run`, sondern ein gepinnter
-`docker-compose`-Stack (z. B. DeepSeek V4 Flash via SparkInfer). Sie bekommen
-**keinen** eigenen Runtime-Typ: Install- und Launch-Template schreiben neben die
-`compose.yaml` des Projekts eine `compose.override.yaml`, die dem serving-Service
-`container_name: mc-<slug>` und das Label `mc.runtime.slug=<slug>` verpasst.
-Damit greifen Stop, Restart, `verify_spark_container_started`, die
-Exklusivitaets-Sweeps und die Auto-Recovery unveraendert — sie filtern auf genau
-dieses Label bzw. adressieren genau diesen Namen. Der Override wird bei **jedem**
-Launch neu geschrieben, damit ein Re-Clone die Runtime nicht verwaist
-zuruecklaesst; gestoppt wird mit `docker compose stop` (nicht `down`), weil
-`docker stop` das manuelle-Stop-Flag setzt und `restart: unless-stopped` den
-Container dann nicht wiederbelebt.
+Some recipes are not a `docker run`, but a pinned
+`docker-compose` stack (e.g. DeepSeek V4 Flash via SparkInfer). They get
+**no** runtime type of their own: install and launch templates write, next to the
+project's `compose.yaml`, a `compose.override.yaml` that gives the serving service
+`container_name: mc-<slug>` and the label `mc.runtime.slug=<slug>`.
+That way stop, restart, `verify_spark_container_started`, the
+exclusivity sweeps and auto-recovery unchanged — they filter on exactly
+this label or address exactly this name. The override is rewritten on **every**
+launch so that a re-clone does not leave the runtime orphaned;
+it is stopped with `docker compose stop` (not `down`), because
+`docker stop` sets the manual-stop flag and `restart: unless-stopped` then does not
+revive the container.
 
-##### Speicher-Exklusivitaet (`exclusive_memory`)
+##### Memory exclusivity (`exclusive_memory`)
 
-Eine GB10-Box haelt **ein** ~110-GB-Modell. Zwei koexistieren nicht, und der
-Fehlerfall ist kein sauberer Fehler, sondern ein OOM minutenlang nach dem
-Start, waehrend das erste Modell weiter bedient. `runtime_manager.ensure_exclusive_host()`
-stoppt deshalb vor dem Start jeder `exclusive_memory`-Runtime **jede andere**
-aktivierte exklusive Runtime auf **demselben** Host — Docker-Typen ueber
-`evict_spark_runtime_containers`, `ssh_process` ueber deren Stop-Pfad. Scheitert
-das Stoppen, wird der Start abgebrochen.
+A GB10 box holds **one** ~110 GB model. Two do not coexist, and the
+failure case is not a clean error, but an OOM minutes after the
+start, while the first model keeps serving. `runtime_manager.ensure_exclusive_host()`
+therefore stops, before the start of every `exclusive_memory` runtime, **every other**
+activated exclusive runtime on the **same** host — Docker types via
+`evict_spark_runtime_containers`, `ssh_process` via its stop path. If
+stopping, the start is aborted.
 
-Das ist bewusst **nicht** `single_instance`: das Flag begrenzt seit Phase 24
-(HERM-04/D-08) die *Agent-Bindungen* einer Runtime und sperrt den Switch-Dialog.
-Ein 110-GB-Modell, auf das kein Agent umschalten darf, waere das Gegenteil des
-Ziels. Bestehende Runtimes sind unberuehrt: das Feld ist per Default `false`,
-und ohne Flag ist der Hook ein No-op.
+This is deliberately **not** `single_instance`: since Phase 24 (HERM-04/D-08) that flag limits
+the *agent bindings* of a runtime and locks the switch dialog.
+A 110 GB model that no agent may switch to would be the opposite of the
+goal. Existing runtimes are untouched: the field defaults to `false`,
+and without the flag the hook is a no-op.
 
-##### Speicher-Vorbereitung vor dem Start (NEU 2026-08-08)
+##### Memory preparation before the start (NEW 2026-08-08)
 
-Die Box freizuraeumen reicht auf einem GB10 nicht — sie muss auch *messbar*
-frei sein. vLLM bestimmt beim Start die KV-Cache-Groesse aus MemFree in
-CUDA-Sicht, und davon gehen ab: der Page-Cache (nach einem ~100-GB-Download
-randvoll), `vm.min_free_kbytes` (auf der Spark ein 5-GiB-Watermark aus dem Juli)
-und die Desktop-Baseline. Zurueckgefordert wird davon nichts; die Engine liest
-die Zahl, findet zu wenig und stirbt. Genau daran scheiterte DeepSeek V4 Flash
-bis zum 08.08.2026.
+Freeing up the box is not enough on a GB10 — it must also be *measurably*
+free. vLLM determines the KV cache size at start from MemFree in
+CUDA's view, and the following are deducted from it: the page cache (after a ~100 GB download
+completely full), `vm.min_free_kbytes` (on the Spark a 5 GiB watermark from July)
+and the desktop baseline. None of it is reclaimed; the engine reads
+the number, finds too little and dies. This is exactly why DeepSeek V4 Flash failed
+until 2026-08-08.
 
-`services/host_memory_prep.py` macht daraus fuenf Befehle, die MC selbst
-ausfuehrt — ueber wegwerfbare `--privileged`-Container, denn der SSH-User ist in
-der `docker`-Gruppe, ein `sudo` ist aber nicht vorausgesetzt:
+`services/host_memory_prep.py` turns this into five commands that MC itself
+runs — via disposable `--privileged` containers, because the SSH user is in
+the `docker` group, but `sudo` is not required:
 
-1. aktuellen Watermark-Wert **lesen** und den Handle nach Redis schreiben,
-   *bevor* irgendetwas veraendert wird,
-2. Watermark auf `runtimes.prestart_watermark_kb` senken (NULL = gar nicht
-   anfassen, der Default fuer jede bestehende Zeile),
-3. Page-Cache einmal leeren,
-4. einen Dauer-Dropper-Container (`mc-cache-dropper`) fuer die Ladephase
-   starten — die Coalesce-Phase fuellt den Cache waehrend des Ladens nach,
-5. nach **Ready** beides zurueck: Dropper entfernt, Watermark auf **exakt den
-   vorgefundenen Wert** (nie auf einen hartkodierten Default).
+1. **read** the current watermark value and write the handle to Redis,
+   *before* anything is changed,
+2. lower the watermark to `runtimes.prestart_watermark_kb` (NULL = do not touch
+   it at all, the default for every existing row),
+3. empty the page cache once,
+4. a long-running dropper container (`mc-cache-dropper`) for the loading phase
+   start — the coalesce phase refills the cache during loading,
+5. after **Ready** both are reverted: dropper removed, watermark set to **exactly the
+   value that was found** (never to a hard-coded default).
 
-„Ready" ist der Watcher-Probe, der die Engine erstmals antworten sieht — nicht
-die Rueckkehr von `docker compose up`, die nach Sekunden erfolgt, waehrend die
-Messung Minuten spaeter stattfindet. `start_runtime` raeumt nur auf, wenn der
-Start gar nicht erst zustande kam (Fehler oder Exception). Stirbt das Backend
-mitten im Start, bliebe ein gesenktes Watermark ohne Wissen um den Originalwert
-zurueck — deshalb liegt der Handle in Redis (`mc:host-memprep:{host}`) und der
-Watcher repariert alles, was aelter als 30 Minuten ist.
+"Ready" is the watcher probe that sees the engine answer for the first time — not
+the return of `docker compose up`, which happens after seconds, while the
+measurement takes place minutes later. `start_runtime` only cleans up if the
+start never happened in the first place (error or exception). If the backend dies
+in the middle of the start, a lowered watermark with no knowledge of the original value would be left
+back — that is why the handle lives in Redis (`mc:host-memprep:{host}`) and the
+watcher repairs everything older than 30 minutes.
 
-Der Eingriff gilt nur fuer `exclusive_memory` auf einem SSH-Host mit aarch64
-(uname-Probe, pro Host einen Tag gecached): auf einer x86-Box mit dedizierter
-VRAM misst die Engine nicht gegen Host-MemFree.
+The intervention applies only to `exclusive_memory` on an SSH host with aarch64
+(uname probe, cached per host for one day): on an x86 box with dedicated
+VRAM, the engine does not measure against host MemFree.
 
-##### Crash-Loop-Erkennung (NEU 2026-08-08)
+##### Crash-loop detection (NEW 2026-08-08)
 
-Ein Compose-Stack mit `restart: unless-stopped`, dessen Engine bei jedem Boot
-stirbt, sieht von aussen **identisch** aus wie ein langsamer Cold Load: der
-Endpunkt ist beide Male unten, und die Switch-Grace (PR5) unterdrueckt jeden
-Alarm. Docker kennt den Unterschied, also fragt der Watcher ihn: `RestartCount`
-gegen den Stand beim *ersten* unerreichbaren Probe dieses Ausfalls (ein
-absoluter Zaehler sagt nichts — ein wochenlang laufender Container hat legitim
-ein paar Restarts). Drei Restarts im Grace-Fenster **oder** „Engine core
-initialization failed" in den letzten 200 Log-Zeilen = Schleife.
+A compose stack with `restart: unless-stopped` whose engine dies on every boot
+looks **identical** from the outside to a slow cold load: the
+endpoint is down both times, and the switch grace (PR5) suppresses every
+alarm. Docker knows the difference, so the watcher asks it: `RestartCount`
+against the state at the *first* unreachable probe of this outage (a
+absolute counter says nothing — a container running for weeks legitimately has
+a few restarts). Three restarts in the grace window **or** "Engine core
+initialization failed" in the last 200 log lines = loop.
 
-Dann wird die Schleife **zuerst angehalten** (`docker update --restart=no` +
-`docker stop`) und danach gemeldet (`runtime.crash_loop_stopped`, severity
-`warning`, mit der letzten `ValueError`-Zeile als Grund). Nur melden hiesse, die
-Box bootet weiter eine Engine pro paar Sekunden, bis jemand den Feed liest.
-Eine lange Ladephase ohne Restarts wird nicht angefasst — nicht einmal ihre Logs
-werden gelesen.
+Then the loop is **stopped first** (`docker update --restart=no` +
+`docker stop`) and reported afterwards (`runtime.crash_loop_stopped`, severity
+`warning`, with the last `ValueError` line as the reason). Merely reporting would mean the
+Box would keep booting one engine every few seconds until someone reads the feed.
+A long loading phase without restarts is left alone — not even its logs
+are read.
 
-##### Engine-Tuning im Rezept (`local_recipes.env`, NEU 2026-08-08)
+##### Engine tuning in the recipe (`local_recipes.env`, NEW 2026-08-08)
 
-Die Werte, mit denen ein Stack auf eine Box passt, gehoeren ins Rezept, nicht in
-eine handgeschriebene Datei auf der Box (dort ueberlebt sie kein `git clone` und
-sieht sie niemand ohne SSH). `env` ist eine flache `{"KEY": "value"}`-Map, die
-die Compose-Templates ueber den optionalen Platzhalter `{env_yaml}` in den
-`environment:`-Block **derselben** `compose.override.yaml` rendern, die schon
-`container_name` und das `mc.runtime.slug`-Label traegt.
+The values that make a stack fit on a box belong in the recipe, not in
+a hand-written file on the box (there it does not survive a `git clone` and
+nobody sees it without SSH). `env` is a flat `{"KEY": "value"}` map that
+the compose templates render via the optional placeholder `{env_yaml}` into the
+`environment:` block of the **same** `compose.override.yaml` that already carries
+`container_name` and the `mc.runtime.slug` label.
 
-Werte werden **validiert statt escaped**: die Datei entsteht per `printf`
-innerhalb eines Shell-Kommandos, und ein Anfuehrungszeichen, ein Prozent oder
-ein Backslash faellt sonst erst Stunden spaeter als kaputtes YAML auf der Box
-auf. Eine bereits vorhandene `compose.tuning.yaml` wird weiterhin geladen —
-**vor** dem Override, damit MCs Name/Label/env gewinnen und alles andere
-erhalten bleibt.
+Values are **validated instead of escaped**: the file is created via `printf`
+inside a shell command, and a quotation mark, a percent sign or
+a backslash would otherwise only show up hours later as broken YAML on the box.
+An already existing `compose.tuning.yaml` is still loaded —
+**before** the override, so that MC's name/label/env win and everything else
+is preserved.
 
-##### One-Click-Installation von Recipes
+##### One-click installation of recipes
 
 `local_recipes.install_template` + `POST /api/v1/local-registry/{slug}/install`
-(admin) bringen eine Engine per Klick auf die Box. Der Job laeuft **detached**
-auf der Box (`nohup`, Log in eine Datei dort) und wird byte-offset-weise in ein
-Redis-Log getailt, das die UI cursorbasiert pollt — eine offene SSH-Sitzung
-ueber Stunden waere beim ersten Netz-Hicksser tot, und mit ihr der halbe
-110-GiB-Download. Den Exit-Code transportiert ein `MC_EXIT:<code>`-Marker, den
-der Wrapper anhaengt; in-band ist das der einzige Weg aus einem `nohup`-Job.
+(admin) bring an engine onto the box with one click. The job runs **detached**
+on the box (`nohup`, log to a file there) and is tailed by byte offset into a
+Redis log that the UI polls cursor-based — an SSH session left open
+for hours would be dead at the first network hiccup, and with it half the
+110 GiB download. The exit code is carried by an `MC_EXIT:<code>` marker that
+the wrapper appends; in-band, this is the only way out of a `nohup` job.
 
-Der Job-Runner selbst (`services/job_log.JobLog`) ist aus `host_bootstrap`
-herausgezogen und wird von beiden benutzt — die Redis-Keys blieben dabei
-unveraendert. Vor dem Start wird `df` gegen `est_weights_gb` geprueft und
-**gewarnt, nicht blockiert**: die Groessenangabe ist eine Schaetzung, und der
-Operator kennt evtl. einen Mount, den wir nicht sehen. Idempotenz ist Sache des
-`install_template` (clone nur wenn fehlend, vorhandene Gewichte ueberspringen).
+The job runner itself (`services/job_log.JobLog`) was pulled out of `host_bootstrap`
+and is used by both — the Redis keys stayed
+unchanged. Before the start, `df` is checked against `est_weights_gb` and the result is
+**warned about, not blocked**: the size figure is an estimate, and the
+operator may know a mount that we cannot see. Idempotency is the job of
+`install_template` (clone only if missing, skip existing weights).
 
-Zweibox-Rezepte (`topology.nodes >= 2`, Nachtrag ADR-077 vom 01.10.2026): die
-Installation waehlt die zweite Box (Body `worker_host_id`, sonst `role=worker`
-zuerst), schreibt die `.env` des Rezepts auf dem Head **vor** dem Job (gleiche
-Upsert-Funktion wie der Start, darf den Ordner anlegen) und rendert das
-`install_template` mit den Adress-Platzhaltern (`{worker_ssh}` & Co.); `df`
-laeuft auf beiden Boxen. Der Install-Dialog startet ein Zweibox-Rezept danach
-ueber `POST /hosts/{id}/recipes/{slug}/start` (Rezept-Umschalter), nicht ueber
-`POST /runtimes`. Rezepte mit `drop_page_cache: false` bekommen beim Start
-keinen Page-Cache-Drop, keinen `mc-cache-dropper` und kein gesenktes
-Watermark (`services/host_memory_prep`), nur das MemAvailable-Warten.
+Two-box recipes (`topology.nodes >= 2`, addendum to ADR-077 of 2026-10-01): the
+install picks the second box (body `worker_host_id`, otherwise `role=worker`
+first), writes the recipe's `.env` on the head **before** the job (same
+upsert function as the start, may create the folder) and renders the
+`install_template` with the address placeholders (`{worker_ssh}` & co.); `df`
+runs on both boxes. The install dialog then starts a two-box recipe
+via `POST /hosts/{id}/recipes/{slug}/start` (recipe switcher), not via
+`POST /runtimes`. Recipes with `drop_page_cache: false` get no page-cache drop at start,
+no `mc-cache-dropper` and no lowered
+watermark (`services/host_memory_prep`), only the MemAvailable wait.
 
-Credits: `local_recipes.author` / `author_url` stehen auf jeder Karte im
-Modell-Browser („von {author} ↗"). Fuer die mitgelieferten Rezepte traegt die
-Migration 0177 sie nach — der Seeder ist insert-only und haette bestehende
-Zeilen nie wieder angefasst. Seit 18.10.2026 fuehrt `sync_builtin_recipes`
-unveraenderte `builtin`-Zeilen beim Start auf den Katalogstand nach
-(Fingerabdruecke in `config/local-recipes.shipped.json`, nach jeder
-Katalog-Aenderung `backend/scripts/record_shipped_recipes.py` laufen lassen);
-lokal geaenderte Zeilen bleiben (ADR-077, Nachtrag 18.10.2026).
+Credits: `local_recipes.author` / `author_url` appear on every card in the
+model browser ("by {author} ↗"). For the shipped recipes, the
+migration 0177 backfills them — the seeder is insert-only and would have
+never touched rows again. Since 2026-10-18 `sync_builtin_recipes` brings
+unchanged `builtin` rows to the catalog state at startup
+(fingerprints in `config/local-recipes.shipped.json`, after every
+catalog change run `backend/scripts/record_shipped_recipes.py`);
+locally changed rows stay (ADR-077, addendum of 2026-10-18).
 
-##### Box-Wizard — eine GPU-Box per Klick anbinden
+##### Box wizard — connect a GPU box with one click
 
-`frontend-v2/src/app/runtimes/BoxWizard.tsx` (Button „Box hinzufügen" im
-Hosts-Kopf) fuehrt in fuenf Schritten von SSH-Zugangsdaten zur laufenden
-Runtime: Verbindung testen → Basis-Check/Bootstrap → Engine+Modell →
-Uebersicht → Ergebnis. Er **ersetzt nichts** — er ruft der Reihe nach
-`POST /hosts`, `POST /runtimes` und den bestehenden Start-Endpoint. Einen
-eigenen Deploy- oder Lifecycle-Pfad gibt es bewusst nicht.
+`frontend-v2/src/app/runtimes/BoxWizard.tsx` (button "Add box" in
+the hosts header) leads in five steps from SSH credentials to the running
+Runtime: test connection → basic check/bootstrap → engine+model →
+overview → result. It **replaces nothing** — it calls, in order,
+`POST /hosts`, `POST /runtimes` and the existing start endpoint. There is deliberately no
+separate deploy or lifecycle path.
 
-Drei Backend-Bausteine, alle in `routers/hosts.py`:
+Three backend building blocks, all in `routers/hosts.py`:
 
-1. **`POST /hosts/probe`** (`services/host_probe.py`) — Inventar der Box in
-   **einem** SSH-Kommando: arch/os, GPUs samt VRAM, Docker + NVIDIA-Runtime,
-   freier Platz, RAM, `sudo -n`. Rein lesend. Eine unerreichbare Box ist ein
-   **200 mit `reachable: false`** plus Grund, kein 500 — genau diesen Zustand
-   soll Schritt 1 anzeigen koennen. Body akzeptiert Ad-hoc-Zugangsdaten
-   (Box hat noch keine Row) oder eine `host_id`.
+1. **`POST /hosts/probe`** (`services/host_probe.py`) — inventory of the box in
+   **one** SSH command: arch/os, GPUs including VRAM, Docker + NVIDIA runtime,
+   free space, RAM, `sudo -n`. Read-only. An unreachable box is a
+   **200 with `reachable: false`** plus a reason, not a 500 — exactly this state
+   is what step 1 must be able to show. The body accepts ad-hoc credentials
+   (box has no row yet) or a `host_id`.
 2. **`POST /hosts/{id}/bootstrap`** + **`GET /hosts/{id}/bootstrap/log?cursor=N`**
-   (`services/host_bootstrap.py`) — schliesst idempotent genau drei Luecken:
-   Docker fehlt, NVIDIA-Container-Toolkit fehlt (nur wenn eine GPU da ist),
-   Benutzer nicht in der docker-Gruppe. Laeuft als asyncio-Background-Task,
-   Fortschritt in Redis (`mc:host:bootstrap:{id}:log` als Liste +
-   `:status` als Dokument, beide TTL 1h). Der Poll-Vertrag ist cursorbasiert:
-   der Client schickt zurueck, was er bekam, und erhaelt nur neue Zeilen —
-   Status und Zeilen kommen aus **einem** Read, damit die UI nie „fertig"
-   zeigt und dabei die letzten Zeilen fehlen.
-3. **`POST /hosts/launch-command`** (`services/launch_template.py`) — rendert
-   einen Registry-Eintrag zum `launch_command` (`{port}`/`{model}`/`{slug}`/
-   `{container_name}`/`{image}`). Reine Funktion hinter einem Endpoint, damit
-   es genau **einen** Renderer gibt; der Wizard zeigt den String und schickt
-   denselben an `POST /runtimes`. `--label mc.runtime.slug=<slug>` ist Pflicht
-   — ohne das Label findet MC den Container spaeter nicht wieder.
+   (`services/host_bootstrap.py`) — idempotently closes exactly three gaps:
+   Docker missing, NVIDIA container toolkit missing (only if a GPU is present),
+   user not in the docker group. Runs as an asyncio background task,
+   progress in Redis (`mc:host:bootstrap:{id}:log` as a list +
+   `:status` as a document, both TTL 1h). The poll contract is cursor-based:
+   the client sends back what it received and gets only new lines —
+   status and lines come from **one** read, so the UI never shows "done"
+   shows "done" while the last lines are still missing.
+3. **`POST /hosts/launch-command`** (`services/launch_template.py`) — renders
+   a registry entry for the `launch_command` (`{port}`/`{model}`/`{slug}`/
+   `{container_name}`/`{image}`). Pure function behind an endpoint, so that
+   there is exactly **one** renderer; the wizard shows the string and sends
+   the same to `POST /runtimes`. `--label mc.runtime.slug=<slug>` is mandatory
+   — without the label MC cannot find the container again later.
 
-Harte Grenzen des Bootstraps: **keine Treiber-, Kernel- oder Reboot-Aktionen**
-(ein fehlendes `nvidia-smi` wird nur gemeldet), jede Aktion wird **vor** der
-Ausfuehrung geloggt, jeder privilegierte Schritt laeuft ueber `sudo -n` — ohne
-passwortloses sudo endet der Lauf mit Status `needs_sudo` und einem
-kopierbaren Befehl statt in einem unsichtbaren Passwort-Prompt. Der
-Docker-Installer wird geladen, **gehasht und geloggt**, dann ausgefuehrt —
-nie `curl | sh`. Saemtliche Remote-Arbeit geht durch
-`runtime_manager._ssh_run`; eine zweite SSH-Implementierung gibt es nicht.
+Hard limits of the bootstrap: **no driver, kernel or reboot actions**
+(a missing `nvidia-smi` is only reported), every action is logged **before**
+execution, every privileged step runs via `sudo -n` — without
+passwordless sudo the run ends with status `needs_sudo` and a
+copyable command instead of an invisible password prompt. The
+Docker installer is downloaded, **hashed and logged**, then executed —
+never `curl | sh`. All remote work goes through
+`runtime_manager._ssh_run`; there is no second SSH implementation.
 
-Der Passt-Check in Schritt 3 misst gegen das **geprobte** Inventar (Summe des
-GPU-VRAM, ersatzweise RAM) und loest damit die 121-GB-Konstante des
-Modell-Browsers ab. *(Historisch: `sparkrun`-Rezepte erschienen im Wizard nicht und
-liefen ueber `switch-recipe`. Seit ADR-077 sind sie gewoehnliche Katalogzeilen mit
-Startbefehl und erscheinen wie jedes andere Rezept.)*
+The fit check in step 3 measures against the **probed** inventory (sum of
+GPU VRAM, otherwise RAM) and thereby replaces the 121 GB constant of the
+model browser. *(Historically: `sparkrun` recipes did not appear in the wizard and
+ran via `switch-recipe`. Since ADR-077 they are ordinary catalog rows with a
+start command and appear like any other recipe.)*
 
 #### Host-Registry (NEU 2026-07-02, ADR-048)
 
-Seit ADR-048 sind die **Hosts** der LLM-Runtimes selbst DB-Rows: Tabelle `hosts` (Migration `0133_host_registry`, Model `backend/app/models/host.py`) mit `kind` = `ssh` | `flask_wol` | `local` plus Verbindungsdaten (`ssh_host`/`ssh_user`/`ssh_key_path`, `control_url`, `wol_mac_address`, `power_managed`). `runtimes.host_id` (FK, nullable, `ondelete=SET NULL`) bindet eine Runtime an ihren Host — damit ist das alte Muster „neue Box = neuer runtime_type + Copy-Paste-Control-Code" abgelöst (ADR-042 bleibt für die `flask_wol`-Mechanik gültig).
+Since ADR-048, the **hosts** of the LLM runtimes are themselves DB rows: table `hosts` (migration `0133_host_registry`, model `backend/app/models/host.py`) with `kind` = `ssh` | `flask_wol` | `local` plus connection data (`ssh_host`/`ssh_user`/`ssh_key_path`, `control_url`, `wol_mac_address`, `power_managed`). `runtimes.host_id` (FK, nullable, `ondelete=SET NULL`) binds a runtime to its host — this supersedes the old pattern "new box = new runtime_type + copy-paste control code" (ADR-042 remains valid for the `flask_wol` mechanics).
 
-Auflösung via `services/host_resolver.py::resolve_host_for_runtime()` — Back-Compat-Kette: 1. `runtime.host_id` → Host-Row, 2. Legacy-Feld `runtime.host`, 3. `settings.dgx_ssh_host` (heutiges Verhalten), 4. `None` (Lifecycle-Ops liefern klaren Fehler, HTTP-only-Probes laufen weiter). `runtime_manager` arbeitet nur noch mit dem aufgelösten `ResolvedHost` (nie direkt mit `settings.dgx_ssh_*`); `get_host_metrics(host)` ersetzt `get_spark_metrics()`, Eviction ist host-scoped. Legacy-Runtime-Felder (`host`, `control_url`, `wol_mac_address`, `power_managed`) bleiben als **deprecated Fallback** erhalten. Bootstrap-Seed im Lifespan (idempotent, analog Runtime-Seed ADR-028) — **Fresh-Install ohne GPU-Host: 0 Hosts, 0 Fehler**, Cloud-Runtimes brauchen keinen Host. API: `routers/hosts.py` (CRUD admin-only, `/hosts/{id}/metrics`, Delete-Guard bei gebundenen Runtimes) + Back-Compat-Alias `GET /runtimes/spark/metrics` → Host-Slug `dgx-spark`.
+Resolution via `services/host_resolver.py::resolve_host_for_runtime()` — backward-compatibility chain: 1. `runtime.host_id` → host row, 2. legacy field `runtime.host`, 3. `settings.dgx_ssh_host` (today's behavior), 4. `None` (lifecycle ops return a clear error, HTTP-only probes keep running). `runtime_manager` now works only with the resolved `ResolvedHost` (never directly with `settings.dgx_ssh_*`); `get_host_metrics(host)` replaces `get_spark_metrics()`, eviction is host-scoped. Legacy runtime fields (`host`, `control_url`, `wol_mac_address`, `power_managed`) are kept as a **deprecated fallback**. Bootstrap seed in the lifespan (idempotent, analogous to the runtime seed ADR-028) — **fresh install without a GPU host: 0 hosts, 0 errors**, cloud runtimes need no host. API: `routers/hosts.py` (CRUD admin-only, `/hosts/{id}/metrics`, delete guard for bound runtimes) + backward-compat alias `GET /runtimes/spark/metrics` → host slug `dgx-spark`.
 
-**Telemetrie-Verlauf 1h (Bühne v2 §6/§7 PR 3, `services/host_metrics_history.py`):** kein zweiter Sammler — jeder erfolgreiche `GET /hosts/{id}/metrics`-Aufruf mit `kind` in (`ssh`, `agent`) und `reachable=true` schreibt einen Punkt in den Redis-Ring `mc:host:{host_id}:metrics:history` (dedupliziert auf max. 1 Punkt/4s, `LTRIM` auf 720 Punkte = 1h @ 5s-Poll). Gelesen über `GET /hosts/{id}/metrics/history?window=` → `{points, window, sample_seconds}`, leerer Ring → `points: []`, nie 5xx. Der optionale Hintergrund-Sampler aus der Spec (`HOST_METRICS_HISTORY_SAMPLER`) wurde bewusst nicht gebaut: für `kind=ssh` wäre er eine SSH-Verbindung pro Host alle 5s unabhängig von offenen Browsern — teurer als der bestehende Frontend-Poll rechtfertigt (siehe PR-Beschreibung).
+**Telemetry history 1h (Stage v2 §6/§7 PR 3, `services/host_metrics_history.py`):** no second collector — every successful `GET /hosts/{id}/metrics` call with `kind` in (`ssh`, `agent`) and `reachable=true` writes one point into the Redis ring `mc:host:{host_id}:metrics:history` (deduplicated to at most 1 point/4s, `LTRIM` to 720 points = 1h @ 5s poll). Read via `GET /hosts/{id}/metrics/history?window=` → `{points, window, sample_seconds}`, empty ring → `points: []`, never 5xx. The optional background sampler from the spec (`HOST_METRICS_HISTORY_SAMPLER`) was deliberately not built: for `kind=ssh` it would be one SSH connection per host every 5s regardless of open browsers — more expensive than the existing frontend poll justifies (see PR description).
 
 #### Power-managed Runtime: PORSCHE (`unsloth_porsche`, NEU 2026-06-24, ADR-042)
 
-PORSCHE ist eine **Windows-Box** mit lokalem **unsloth-OpenAI-Server**, die im Leerlauf **schläft**. Anders als der DGX (`unsloth`, SSH/tmux, läuft durch) hat sie einen eigenen Control-Plane und einen Power-Lebenszyklus — darum ein **eigener `runtime_type` statt DGX-Branch-Erweiterung** (null DGX-Regressionsrisiko).
+PORSCHE is a **Windows box** with a local **unsloth OpenAI server** that **sleeps** when idle. Unlike the DGX (`unsloth`, SSH/tmux, runs continuously) it has its own control plane and a power lifecycle — hence a **separate `runtime_type` instead of extending the DGX branch** (zero DGX regression risk).
 
-- **Control-Plane:** Flask-Server auf `:5555` (`POST /powershell`, `GET /health`) statt SSH/tmux. Helper in `runtime_manager.py`: `_porsche_reachable()` (Box wach?) + `_porsche_powershell()` (analog `_ssh_run`). Start nutzt `runtime.launch_command` (PowerShell), Stop killt den Prozess am OpenAI-Port (gibt VRAM frei). Health via OpenAI `/v1/models`.
-- **Neue Runtime-Felder** (Migration 0130, alle nullable/default-off → bestehende Runtimes unberührt): `control_url` (`:5555`-URL), `wol_mac_address`, `power_managed` (bool). Seed in `runtimes.json` als `enabled=false` bis echte Werte (Port/Modell/`launch_command`) gesetzt sind.
-- **State-Mapping** (`get_runtime_state`, Feld `state` + Debug-Feld `container_status`): `:5555` aus → `stopped`/`asleep`; `:5555` da, `/v1` ≠ 200 → `stopped`/`booted_no_model`; `/v1/models` = 200 → `ready`/`serving`.
-- **Bedarfsgesteuert:** WoL weckt nur die Box (billig); das Modell lädt erst on demand via Start (Warmup ~1–3 Min) — GPU/VRAM/Strom laufen nur bei Nutzung, kein Autostart.
-- **Wake-Flow (Backend kann kein L2-Broadcast aus Docker):** `POST /api/v1/runtimes/{id}/wake` → `runtime_manager.wake_runtime()` schreibt eine Trigger-Datei nach `~/.mc/wake-requests/<slug>.request.json` (unter dem bestehenden `~/.mc`-Bind-Mount; Shape `{slug, mac, ip, broadcast, requested_at}`). Ein host-seitiger launchd-Watcher liest sie und ruft `~/.claude/skills/wake-porsche/wake_porsche.py` auf, das das Magic-Packet sendet. Endpoint ist hart auf `power_managed` gegated (400 sonst, 404 wenn Runtime fehlt). **Am Host (Runde-5-Nachprüfung L1):** `POST /api/v1/hosts/{id}/wake` → `runtime_manager.wake_host()` nimmt denselben Trigger-Weg (gemeinsamer `_write_wake_request`), gegated auf `hosts.power_managed` (keine Runtime-Zeile braucht das Flag), Operator/Admin; vergisst danach die gemerkte Host-Prüfung (`host_liveness.forget`) und die Readiness der Runtimes auf der Box. **Weck-Helfer fehlt (PR #976 Review, Lebenszeichen seit Runde-7 L5):** Der Watcher (`scripts/porsche-wake-watcher.py`, launchd `com.mc.porsche-wake-watcher`, WatchPaths + alle 30 s) aktualisiert bei **jedem** Lauf `~/.mc/wake-requests/watcher.alive` (in place per `utime` — ein neuer Ordner-Eintrag würde WatchPaths erneut auslösen) und räumt jede Anfrage sofort weg. `_write_wake_request` prüft zwei Zeichen: (1) **Lebenszeichen** fehlt oder ist älter als `WAKE_HELPER_HEARTBEAT_S` (90 s = drei verpasste Läufe), (2) eine `*.request.json` wartet länger als `WAKE_HELPER_STALE_S` (120 s, Watcher läuft, kann den Ordner aber nicht abarbeiten). Trifft eines zu, wird nichts Neues geschrieben, Antwort `ok:false, helper_down:true, reason: no_heartbeat|heartbeat_stale|request_waiting` mit deutscher Meldung; beide Wake-Endpoints geben 503 mit `detail: {message, reason}` (gemeinsam in `services/box_wake.py`: `raise_unless_sent` + `forget_box_after_wake`, damit die zwei Wege nicht wieder auseinanderlaufen), Karte **und** Runtime-Detail sagen „Nicht geweckt: Der Weck-Helfer auf dem Mac läuft nicht.“ statt „Wird geweckt…“. Vorher hing die ehrliche 503 nur an einer liegen gebliebenen Datei — ein leerer Ordner zeigte 2 Min „Wird geweckt…“. Eine noch frische Anfrage derselben Box bleibt unverändert (sonst würde ihr Alter verdeckt). Der Watcher weckt keine Anfrage, die älter als 5 min ist (`MAX_REQUEST_AGE_S`, Status `expired`) — eine alte Datei weckt die Box beim ersten Start nicht. **Stabiler Pfad:** Das plist ruft das Skript aus `~/.mc/checkouts/mission-control` (von `docker/shared/ensure-checkout.sh` auf `main` gepinnt), nie aus einem Worktree oder dem Arbeits-Checkout; Installation siehe `scripts/launchd/README.md`. `POST /runtimes/{id}/wake` folgt seit L5 denselben Regeln wie der Host-Weg: Operator/Admin, `host_liveness.forget` + Readiness aller Runtimes der Box. `GET /hosts/{id}/metrics` beantwortet ein frisch gemerktes „schläft“ (≤ `AWAKE_TTL_S`) aus dem Speicher statt jedes Mal ~3 s zu prüfen. Die Runtimes-Seite zeigt jede power-managed Box ohne laufendes Modell als Schlaf-Karte; „Wecken“ (`WakeBoxButton`) geht an den Host, bei „schläft“/„prüft“ gibt es kein „Modell starten“.
-- **Runtime-Readiness Dispatch-Gate** (`services/runtime_readiness.py`): ein Agent, dessen LLM-Hirn auf einer schlafenden PORSCHE sitzt, soll keinen Task in die Session injiziert bekommen. Konsultiert an beiden Dispatch-Einstiegen — `operations.check_dispatch_allowed` (Schritt 3.5, neuer optionaler `session`-Param; alle 6 Push-Aufrufstellen über 5 Dateien — `task_lifecycle.py` mit zweien — übergeben ihn) + `routers/agents.py::agent_poll` (nur der frische Inbox-Claim, Recovery/phase_approval unberührt). **Greift ausschliesslich für `power_managed`-gebundene Agenten:** `runtime_id` NULL, nicht-power-managed Runtime oder Kill-Switch `enable_runtime_readiness_gate=false` → sofortiger früher Return, jeder andere Agent (24/7 cli-bridge, host, DGX, cloud) läuft den unveränderten Pfad. Readiness wird ~15 s in Redis gecacht (kein `:5555`-Hämmern), und **jeder Fehler fällt OPEN** — ein Gate-Bug kann die Fleet nie stalled lassen. Ist die Box schlafend, bleibt der Task geparkt (inbox, `dispatched_at` ungesetzt) bis `ready`. **Seit ADR-097 (19.10.2026)** hält der Poll-Claim (`include_local=True`) auch für jede **lokale** Runtime (`heads.pairs.is_local`), deren Models-Endpunkt nicht antwortet (ein gecachter GET, Antwort < 500 = da) — der Task bleibt in der Inbox, die Timeline bekommt eine Zeile `task.dispatch_held_runtime_down`; Push-Stellen bleiben für lokale Runtimes ungegated. Die omp-bridge (ACP) setzt `in_progress` erst bei der ersten Arbeit des Modells (`FirstActivityAck`), nicht bei der Zustellung.
-- **Default manuelles Wecken** (Auto-Wake-on-dispatch deferred als spätere Opt-in-Stufe).
+- **Control plane:** Flask server on `:5555` (`POST /powershell`, `GET /health`) instead of SSH/tmux. Helpers in `runtime_manager.py`: `_porsche_reachable()` (box awake?) + `_porsche_powershell()` (analogous to `_ssh_run`). Start uses `runtime.launch_command` (PowerShell), stop kills the process on the OpenAI port (frees VRAM). Health via OpenAI `/v1/models`.
+- **New runtime fields** (migration 0130, all nullable/default-off → existing runtimes untouched): `control_url` (`:5555` URL), `wol_mac_address`, `power_managed` (bool). Seed in `runtimes.json` as `enabled=false` until real values (port/model/`launch_command`) are set.
+- **State mapping** (`get_runtime_state`, field `state` + debug field `container_status`): `:5555` off → `stopped`/`asleep`; `:5555` up, `/v1` ≠ 200 → `stopped`/`booted_no_model`; `/v1/models` = 200 → `ready`/`serving`.
+- **On-demand:** WoL only wakes the box (cheap); the model loads only on demand via start (warmup ~1–3 min) — GPU/VRAM/power run only during use, no autostart.
+- **Wake flow (the backend cannot send L2 broadcast from Docker):** `POST /api/v1/runtimes/{id}/wake` → `runtime_manager.wake_runtime()` writes a trigger file to `~/.mc/wake-requests/<slug>.request.json` (under the existing `~/.mc` bind mount; shape `{slug, mac, ip, broadcast, requested_at}`). A host-side launchd watcher reads it and calls `~/.claude/skills/wake-porsche/wake_porsche.py`, which sends the magic packet. The endpoint is hard-gated on `power_managed` (400 otherwise, 404 if the runtime is missing). **On the host (round 5 follow-up check L1):** `POST /api/v1/hosts/{id}/wake` → `runtime_manager.wake_host()` takes the same trigger path (shared `_write_wake_request`), gated on `hosts.power_managed` (no runtime row needs the flag), operator/admin; afterwards it forgets the remembered host check (`host_liveness.forget`) and the readiness of the runtimes on the box. **Wake helper missing (PR #976 review, sign of life since round 7 L5):** The watcher (`scripts/porsche-wake-watcher.py`, launchd `com.mc.porsche-wake-watcher`, WatchPaths + every 30 s) updates `~/.mc/wake-requests/watcher.alive` on **every** run (in place via `utime` — a new folder entry would trigger WatchPaths again) and clears away every request immediately. `_write_wake_request` checks two signs: (1) the **sign of life** is missing or older than `WAKE_HELPER_HEARTBEAT_S` (90 s = three missed runs), (2) a `*.request.json` has been waiting longer than `WAKE_HELPER_STALE_S` (120 s, watcher is running but cannot work through the folder). If either applies, nothing new is written, and the answer is `ok:false, helper_down:true, reason: no_heartbeat|heartbeat_stale|request_waiting` with a message; both wake endpoints return 503 with `detail: {message, reason}` (shared in `services/box_wake.py`: `raise_unless_sent` + `forget_box_after_wake`, so the two paths do not drift apart again), card **and** runtime detail say "Not woken: The wake helper on the Mac is not running." instead of "Waking…". Before, the honest 503 depended only on a leftover file — an empty folder showed "Waking…" for 2 min. A still-fresh request for the same box stays unchanged (otherwise its age would be hidden). The watcher does not wake for a request older than 5 min (`MAX_REQUEST_AGE_S`, status `expired`) — an old file does not wake the box on first start. **Stable path:** The plist calls the script from `~/.mc/checkouts/mission-control` (pinned to `main` by `docker/shared/ensure-checkout.sh`), never from a worktree or the working checkout; for installation see `scripts/launchd/README.md`. Since L5, `POST /runtimes/{id}/wake` follows the same rules as the host path: operator/admin, `host_liveness.forget` + readiness of all runtimes on the box. `GET /hosts/{id}/metrics` answers a freshly remembered "asleep" (≤ `AWAKE_TTL_S`) from memory instead of checking for ~3 s every time. The Runtimes page shows every power-managed box without a running model as a sleep card; "Wake" (`WakeBoxButton`) goes to the host, and for "asleep"/"checking" there is no "Start model".
+- **Runtime readiness dispatch gate** (`services/runtime_readiness.py`): an agent whose LLM brain sits on a sleeping PORSCHE should not get a task injected into the session. Consulted at both dispatch entry points — `operations.check_dispatch_allowed` (step 3.5, new optional `session` param; all 6 push call sites across 5 files — `task_lifecycle.py` with two — pass it) + `routers/agents.py::agent_poll` (only the fresh inbox claim, recovery/phase_approval untouched). **Applies exclusively to `power_managed`-bound agents:** `runtime_id` NULL, a non-power-managed runtime or kill switch `enable_runtime_readiness_gate=false` → immediate early return, every other agent (24/7 cli-bridge, host, DGX, cloud) runs the unchanged path. Readiness is cached in Redis for ~15 s (no hammering of `:5555`), and **every error fails OPEN** — a gate bug can never leave the fleet stalled. If the box is asleep, the task stays parked (inbox, `dispatched_at` unset) until `ready`. **Since ADR-097 (2026-10-19)** the poll claim (`include_local=True`) also holds for every **local** runtime (`heads.pairs.is_local`) whose models endpoint does not answer (one cached GET, answer < 500 = present) — the task stays in the inbox, the timeline gets a line `task.dispatch_held_runtime_down`; push sites stay ungated for local runtimes. The omp bridge (ACP) sets `in_progress` only at the model's first work (`FirstActivityAck`), not at delivery.
+- **Default is manual waking** (auto-wake-on-dispatch deferred as a later opt-in stage).
 
-**omp Runtime (NEU 2026-07-01, ADR-045):** Dritter Harness-Image-Typ neben `mc-claude-agent` (native claude) und `mc-agent-base` (openclaude). Statt einer interaktiven CLI-Pane in tmux Window 0 läuft `docker/omp-bridge/bridge.py --serve` als persistenter Poll→omp→Lifecycle-Treiber; `omp -p --mode json` ist ein kurzlebiger Subprozess, dessen strukturierter NDJSON-Stream deterministisch auf `mc ack` / `mc finish` / `mc blocked` gemappt wird (schliesst die Silent-Abort-Lücke — jeder Lauf endet terminal). omp spricht OpenAI-completions nativ und treibt Qwen auf der DGX Spark direkt (kein openclaude-Shim). Drei Routing-Branch-Points lernen `omp` **ohne Token-Routing-Duplikat**:
-- **Image-Auswahl** — `compose_renderer.pick_image_for_runtime` → `mc-omp-agent:latest` (`runtime_type == "omp"`, vor der openclaude-Allowlist geprüft).
-- **`.env`-Tokens** — `internal.build_runtime_env` hat einen expliziten `omp`-Branch (spiegelt `hermes`): `OPENAI_BASE_URL` + `OPENAI_MODEL`, **keine** anthropic-Tokens. Der Container-Entrypoint rendert daraus omp's native `models.yml` (`qwen-spark`-Provider, `auth: none`).
-- **`docker_agent_sync`** — **kein neuer Branch**: der non-anthropic Slug `omp-qwen` nimmt den bestehenden OpenAI-Zweig (`OPENAI_BASE_URL`/`OPENAI_MODEL`/`OPENAI_API_KEY`).
+**omp runtime (NEW 2026-07-01, ADR-045):** Third harness image type next to `mc-claude-agent` (native claude) and `mc-agent-base` (openclaude). Instead of an interactive CLI pane in tmux window 0, `docker/omp-bridge/bridge.py --serve` runs as a persistent poll→omp→lifecycle driver; `omp -p --mode json` is a short-lived subprocess whose structured NDJSON stream is deterministically mapped to `mc ack` / `mc finish` / `mc blocked` (closes the silent-abort gap — every run ends terminally). omp speaks OpenAI completions natively and drives Qwen on the DGX Spark directly (no openclaude shim). Three routing branch points learn `omp` **without a token-routing duplicate**:
+- **Image selection** — `compose_renderer.pick_image_for_runtime` → `mc-omp-agent:latest` (`runtime_type == "omp"`, checked before the openclaude allowlist).
+- **`.env` tokens** — `internal.build_runtime_env` has an explicit `omp` branch (mirrors `hermes`): `OPENAI_BASE_URL` + `OPENAI_MODEL`, **no** anthropic tokens. The container entrypoint renders omp's native `models.yml` from them (`qwen-spark` provider, `auth: none`).
+- **`docker_agent_sync`** — **no new branch**: the non-anthropic slug `omp-qwen` takes the existing OpenAI branch (`OPENAI_BASE_URL`/`OPENAI_MODEL`/`OPENAI_API_KEY`).
 
-Readiness re-ankert auf das `OMP_BRIDGE_READY`-Sentinel (headless omp emittiert keine Glyphe): `wait_for_agent_healthy(ready_signals=("OMP_BRIDGE_READY",))` scrapt die Window-0-Pane **auf beiden** Switch-Pfaden (auch cross-image, wo `respawn_mode=False` sonst nur `docker inspect …==running` prüfen würde → false-positive bei crash-loopender Bridge). Registrierung: idempotenter Seed-Eintrag `omp-qwen` in `backend/config/runtimes.json` (oder `docker/omp-bridge/register-omp-runtime.sh`). Alle Produktionsaktionen (Image-Build, Registrierung, Switch) sind GATED.
+Readiness re-anchors on the `OMP_BRIDGE_READY` sentinel (headless omp emits no glyph): `wait_for_agent_healthy(ready_signals=("OMP_BRIDGE_READY",))` scrapes the window-0 pane **on both** switch paths (also cross-image, where `respawn_mode=False` would otherwise only check `docker inspect …==running` → false positive with a crash-looping bridge). Registration: idempotent seed entry `omp-qwen` in `backend/config/runtimes.json` (or `docker/omp-bridge/register-omp-runtime.sh`). All production actions (image build, registration, switch) are GATED.
 
-**omp Native-TUI Rework (NEU 2026-07-04, ADR-049 — ersetzt das Drive-Modell von ADR-045):** Damit die Sessions-Seite die **echte, scrollbare native omp-CLI** zeigt (Parität zu claude/openclaude) statt `bridge.py`-JSON-Logs, läuft jetzt **Window 0 = die native omp-TUI** (`launch-omp.sh` → `omp --hook turn-end-hook.mjs --model qwen-spark/<model> --cwd <task-cwd> --approval-mode yolo`), **Window 1 = `bridge.py --serve`** (Poll-Treiber), **Window 2 = Recycler** (trackt jetzt TUI **und** Bridge). Ablauf pro Task (alles in-container gegen echtes Qwen verifiziert):
-- **Wizard-Skip:** Entrypoint setzt `omp config set startup.setupWizard false` + `setupVersion 1` (roh-geschriebenes `config.yml` wird von omp nicht geehrt) → TUI bootet direkt zum Chat-Prompt.
-- **Completion via Hook, kein Scraping:** `turn-end-hook.mjs` (`api.on('turn_end', …)`) schreibt je Turn eine JSON-Zeile in ein Signal-File, das die Bridge tailt. Ein **Nicht-`toolUse`-Turn** ist terminal: `stop` → Completion-Contract (finish|silent-abort), `error`/`aborted` → Error-Familie, `toolUse`/`length` → weiter warten. Der reduzierte `RunOutcome` läuft durch das **unveränderte** `classify()`/`decide_lifecycle()`/`drive_live_run()` (gleiche Taxonomie, gleiches ack/finish/blocked + finish→blocked-Fallback).
-- **Task-Injektion via `@file`:** Dispatch-Body → `$OMP_HOME/tasks/task-<id>.md`, injiziert als `@/abs/path`-Mention per `tmux send-keys` (kein Paste). Sequenz: `@path` → `Escape` (Autocomplete-Popup schliessen, Text behalten) → `Enter` (submit → omp `Read`t das File).
-- **Per-Task-Isolation:** zwischen Tasks `tmux respawn-window -k` auf Window 0 mit dem neuen `--cwd` (Isolation + cwd-Rebind + frischer Kontext in einem; `/new` kann cwd nicht wechseln).
-- **Silent-Abort-Watchdog (unverhandelbar):** kein terminaler Turn bis zur Per-Task-Deadline, No-Progress-Idle-Timeout, **oder** TUI-Child tot → **SIGKILL + Relaunch** der TUI + Task → `blocked` (`ABORT_HANG`), nie `in_progress`.
-- **Readiness-Anker verschiebt sich** von `OMP_BRIDGE_READY` (jetzt in Window 1) auf die **TUI-Chat-Glyphe** (`╭─`/`❯`/`> `) in Window 0 — impliziert eine **einzeilige Backend-Folgeänderung** (für `runtime_type=="omp"` die Default-Glyphen statt des Sentinels an `wait_for_agent_healthy` übergeben; `agent_runtime_switch.py`).
+**omp native TUI rework (NEW 2026-07-04, ADR-049 — replaces the drive model of ADR-045):** So that the Sessions page shows the **real, scrollable native omp CLI** (parity with claude/openclaude) instead of `bridge.py` JSON logs, **window 0 = the native omp TUI** now runs (`launch-omp.sh` → `omp --hook turn-end-hook.mjs --model qwen-spark/<model> --cwd <task-cwd> --approval-mode yolo`), **window 1 = `bridge.py --serve`** (poll driver), **window 2 = recycler** (now tracks TUI **and** bridge). Flow per task (everything verified in-container against real Qwen):
+- **Wizard skip:** The entrypoint sets `omp config set startup.setupWizard false` + `setupVersion 1` (a raw-written `config.yml` is not honored by omp) → the TUI boots straight to the chat prompt.
+- **Completion via hook, no scraping:** `turn-end-hook.mjs` (`api.on('turn_end', …)`) writes one JSON line per turn into a signal file that the bridge tails. A **non-`toolUse` turn** is terminal: `stop` → completion contract (finish|silent-abort), `error`/`aborted` → error family, `toolUse`/`length` → keep waiting. The reduced `RunOutcome` runs through the **unchanged** `classify()`/`decide_lifecycle()`/`drive_live_run()` (same taxonomy, same ack/finish/blocked + finish→blocked fallback).
+- **Task injection via `@file`:** dispatch body → `$OMP_HOME/tasks/task-<id>.md`, injected as an `@/abs/path` mention via `tmux send-keys` (no paste). Sequence: `@path` → `Escape` (close the autocomplete popup, keep the text) → `Enter` (submit → omp `Read`s the file).
+- **Per-task isolation:** between tasks `tmux respawn-window -k` on window 0 with the new `--cwd` (isolation + cwd rebind + fresh context in one; `/new` cannot change the cwd).
+- **Silent-abort watchdog (non-negotiable):** no terminal turn by the per-task deadline, no-progress idle timeout, **or** TUI child dead → **SIGKILL + relaunch** of the TUI + task → `blocked` (`ABORT_HANG`), never `in_progress`.
+- **Readiness anchor shifts** from `OMP_BRIDGE_READY` (now in window 1) to the **TUI chat glyph** (`╭─`/`❯`/`> `) in window 0 — implies a **one-line backend follow-up change** (for `runtime_type=="omp"` pass the default glyphs instead of the sentinel to `wait_for_agent_healthy`; `agent_runtime_switch.py`).
 
-**Switch-Semantik (Phase 15, 2026-04-28):** Runtime-Wechsel eines cli-bridge Agents läuft atomar durch `services/agent_runtime_switch.switch_agent_runtime` (ADR-027 erweitert ADR-018):
+**Switch semantics (phase 15, 2026-04-28):** A runtime switch of a cli-bridge agent runs atomically through `services/agent_runtime_switch.switch_agent_runtime` (ADR-027 extends ADR-018):
 
-1. Validate (runtime exists, enabled, agent ist cli-bridge, soft-warnings für tools/state-mismatch).
-2. In-progress Block (`current_task_id`) — Force-Toggle in der UI.
-3. Redis-Lock `mc:agent:{id}:runtime-switch` (TTL 120s) gegen Concurrency.
-4. Bei Image-Wechsel (claude ↔ openclaude): `compose_renderer.write_compose_agents()` rendert `docker/docker-compose.agents.yml` aus dem DB-State BEVOR der Container angefasst wird. Atomic write + `.bak`-Backup.
-5. DB-Commit `agent.runtime_id` → `sync_docker_agent_files()` (`.env` + `settings.json`) → `restart_docker_agent_container(...)`. Drei Modi seit Phase 16 (ADR-028): **`respawn_window_only=True`** für Same-Image-Switches — nur `tmux respawn-window -k -t {slug}:0`, poll.sh + Recycler überleben (<5s). **`force_recreate=True`** für Cross-Image-Switches (claude ↔ openclaude) — `docker compose up -d --force-recreate <service>` (~30–90s). **Default** — `docker restart -t 5` für Env-Refresh ohne Image-Wechsel.
-6. `wait_for_agent_healthy` mit Mode-Awareness: `respawn_mode=True` → pollt `tmux capture-pane` auf Ready-Signale (`╭─` / `❯` / `> ` / `$ `) und dismissed Modell-Picker einmalig per Enter; sonst → `docker inspect` auf Container-State. On fail: full rollback (DB + Files + Compose + Container) + `agent.runtime_switch_failed` Event.
-7. On success: Redis-Publish auf `mc:agent:{id}:terminal:remount` (Sessions-Seite re-mountet WebSocket automatisch) + `agent.runtime_switched` Activity-Event.
+1. Validate (runtime exists, enabled, agent is cli-bridge, soft warnings for tools/state mismatch).
+2. In-progress block (`current_task_id`) — force toggle in the UI.
+3. Redis lock `mc:agent:{id}:runtime-switch` (TTL 120s) against concurrency.
+4. On image change (claude ↔ openclaude): `compose_renderer.write_compose_agents()` renders `docker/docker-compose.agents.yml` from the DB state BEFORE the container is touched. Atomic write + `.bak` backup.
+5. DB commit `agent.runtime_id` → `sync_docker_agent_files()` (`.env` + `settings.json`) → `restart_docker_agent_container(...)`. Three modes since phase 16 (ADR-028): **`respawn_window_only=True`** for same-image switches — only `tmux respawn-window -k -t {slug}:0`, poll.sh + recycler survive (<5s). **`force_recreate=True`** for cross-image switches (claude ↔ openclaude) — `docker compose up -d --force-recreate <service>` (~30–90s). **Default** — `docker restart -t 5` for an env refresh without an image change.
+6. `wait_for_agent_healthy` with mode awareness: `respawn_mode=True` → polls `tmux capture-pane` for ready signals (`╭─` / `❯` / `> ` / `$ `) and dismisses the model picker once with Enter; otherwise → `docker inspect` on container state. On fail: full rollback (DB + files + compose + container) + `agent.runtime_switch_failed` event.
+7. On success: Redis publish to `mc:agent:{id}:terminal:remount` (the Sessions page re-mounts the WebSocket automatically) + `agent.runtime_switched` activity event.
 
-UI: Dropdown im Config-Tab + RuntimeSwitchModal (dry-run preview, Image-Banner, Compat-Warnings, Force-Toggle). Bound-Agents Footer auf RuntimeCards (`/runtimes`) zeigt aktive Bindings + BindAgentModal für direktes Binden ohne AgentDetailPage. AgentCard Mini-Grid zeigt RuntimePill (compact). Validation: nur `agent_runtime = cli-bridge` kann `runtime_id` setzen; Boss + Hermes (host, single-instance) zeigen einen Locked-Badge.
+UI: dropdown in the Config tab + RuntimeSwitchModal (dry-run preview, image banner, compat warnings, force toggle). The Bound Agents footer on RuntimeCards (`/runtimes`) shows active bindings + BindAgentModal for binding directly without AgentDetailPage. The AgentCard mini grid shows RuntimePill (compact). Validation: only `agent_runtime = cli-bridge` can set `runtime_id`; Boss + Hermes (host, single instance) show a locked badge.
 
-**Migration Pfad:** JSON (`backend/config/runtimes.json`) ist nur noch Seed-Source. Beim Startup seeded der Lifespan-Hook `_seed_runtimes` alle fehlenden Einträge nach Slug in die DB (idempotent). UI/API CRUD-Endpoints: `POST/PATCH/DELETE /api/v1/runtimes/db`.
+**Migration path:** JSON (`backend/config/runtimes.json`) is now only a seed source. At startup the lifespan hook `_seed_runtimes` seeds all missing entries by slug into the DB (idempotent). UI/API CRUD endpoints: `POST/PATCH/DELETE /api/v1/runtimes/db`.
 
-#### Harness/Provider-Decoupling (NEU 2026-07-05, ADR-056)
+#### Harness/Provider-Decoupling (NEW 2026-07-05, ADR-056)
 
-Vor ADR-056 steckte der **Harness** (welches CLI-Binary treibt den Container — Claude Code / OpenClaude / omp) implizit in der gebundenen Runtime (`runtime_type`/Slug-Präfix), gestreut über drei Dateien. Seit ADR-056 sind das **zwei unabhängige Achsen**: `agents.harness` (Migration `0143`, nullable — `claude`|`openclaude`|`omp`) und die Runtime als reiner Provider. `backend/app/services/harness_compat.py` ist die zentrale Matrix: `runtime_protocol(runtime)` klassifiziert `"anthropic"`|`"openai"`|`None`, `HARNESS_PROTOCOLS` definiert die v1-Kompatibilität (`claude`→anthropic, `openclaude`/`omp`→openai), `derive_harness(runtime)` ist der Legacy-Fallback für Agents mit `harness IS NULL` (Backfill via Migration `0143`). **Image folgt Harness, nicht Runtime:** `compose_renderer.pick_image_for_harness(harness, runtime)` schlägt zuerst `HARNESS_IMAGES[harness]` nach, fällt nur bei `harness=None` auf die alte `pick_image_for_runtime`-Kopplung zurück. `agent_runtime_switch.switch_agent_runtime` hat eine zweite Switch-Achse (`new_harness`); inkompatible Kombinationen (z. B. `claude` gegen einen OpenAI-Protokoll-Runtime) werden vor jeder Mutation mit `incompat_reason` abgelehnt. **Provider-Key-Auflösung** (`resolve_provider_credentials`, gemeinsame Quelle für `/internal/bootstrap` und `.env`-Render): `agent.secret_id` > `runtimes.api_key_secret_id` (neue Spalte, schreibbar über `routers/runtimes.py`). Kein globaler Fallback mehr (Amendment 2026-07-05, ADR-056 Finding 5) — ein früherer globaler `ollama_api_key`-Fallback liess jeden OpenAI-Protokoll-Runtime, auch lokale schlüssellose vLLM/LM-Studio-Instanzen, unbemerkt den bezahlten Cloud-Key erben; resolviert keine der beiden Stufen, wird schlicht kein `OPENAI_API_KEY` gesetzt. `GET /runtimes/compat-matrix` liefert `compatible_harnesses`/`incompat_reason` pro Runtime für den Frontend-Harness-Selector (RuntimeSwitchModal, Add-Runtime-Wizard). **Nicht im Scope (v2):** `claude`×OpenAI und `omp`/`openclaude`×Anthropic brauchen einen LiteLLM-Proxy-Shim zur Protokoll-Übersetzung — bewusst geparkt, kein Hot-Swap ohne Restart.
+Before ADR-056, the **harness** (which CLI binary drives the container — Claude Code / OpenClaude / omp) was implicitly embedded in the bound runtime (`runtime_type`/slug prefix), scattered across three files. Since ADR-056 these are **two independent axes**: `agents.harness` (migration `0143`, nullable — `claude`|`openclaude`|`omp`) and the runtime as a pure provider. `backend/app/services/harness_compat.py` is the central matrix: `runtime_protocol(runtime)` classifies `"anthropic"`|`"openai"`|`None`, `HARNESS_PROTOCOLS` defines the v1 compatibility (`claude`→anthropic, `openclaude`/`omp`→openai), `derive_harness(runtime)` is the legacy fallback for agents with `harness IS NULL` (backfill via migration `0143`). **Image follows harness, not runtime:** `compose_renderer.pick_image_for_harness(harness, runtime)` first looks up `HARNESS_IMAGES[harness]` and falls back to the old `pick_image_for_runtime` coupling only when `harness=None`. `agent_runtime_switch.switch_agent_runtime` has a second switch axis (`new_harness`); incompatible combinations (e.g. `claude` against an OpenAI-protocol runtime) are rejected with `incompat_reason` before any mutation. **Provider key resolution** (`resolve_provider_credentials`, shared source for `/internal/bootstrap` and `.env` render): `agent.secret_id` > `runtimes.api_key_secret_id` (new column, writable via `routers/runtimes.py`). No global fallback any more (amendment 2026-07-05, ADR-056 finding 5) — an earlier global `ollama_api_key` fallback let every OpenAI-protocol runtime, including local keyless vLLM/LM Studio instances, silently inherit the paid cloud key; if neither level resolves, simply no `OPENAI_API_KEY` is set. `GET /runtimes/compat-matrix` delivers `compatible_harnesses`/`incompat_reason` per runtime for the frontend harness selector (RuntimeSwitchModal, add-runtime wizard). **Out of scope (v2):** `claude`×OpenAI and `omp`/`openclaude`×Anthropic need a LiteLLM proxy shim for protocol translation — deliberately parked, no hot swap without restart.
 
-#### Runtime Watcher — model-drift auto-detection (NEU 2026-07-05, ADR-054)
+#### Runtime Watcher — model-drift auto-detection (NEW 2026-07-05, ADR-054)
 
 "Engine leads, MC follows": `services/runtime_watcher.py` is a singleton
 background loop (same pattern as `intelligence.py` — asyncio task, Redis
@@ -756,11 +756,11 @@ restart-loop); a failed attempt waits at least 90 s for the next one
 (`SYNC_RETRY_SPACING`), so the 30 s tick does not burn the three attempts in a minute. Force path for operators who don't want to wait:
 `POST /runtimes/db/{slug}/sync-agents`.
 
-#### Runtime Pulse — tok/s heat strip poller (NEU 2026-09-06, Runtimes-Bühne v2 PR 1)
+#### Runtime Pulse — tok/s heat strip poller (NEW 2026-09-06, Runtimes Stage v2 PR 1)
 
 `services/runtime_pulse.py` is a second singleton loop (same pattern as the
 watcher above, `settings.runtime_pulse_interval` default 5s, 0 = off) that
-feeds the Bühne card's "Lebenszeichen" heat strip with live tokens/second.
+feeds the Stage card's "Heartbeat" heat strip with live tokens/second.
 Every tick it walks every **slot runtime** (`runtimes.is_slot=True` with a
 bound `host_id` — the fixed box endpoint, e.g. a Duo's Head box), skips any
 host the watcher's own liveness cache (`mc:runtime-live:{slug}`) already
@@ -776,7 +776,7 @@ raise, never negative). Samples land in a capped Redis ring
 `GET /api/v1/hosts/{host_id}/pulse` (`routers/hosts.py`) reads both and
 never 5xx's; no data is `available: false, points: []`.
 
-#### Switch-Grace + Auto-Recovery (NEU 2026-08-05)
+#### Switch-Grace + Auto-Recovery (NEW 2026-08-05)
 
 Two operational gaps around the same fact: a Spark recipe switch takes
 2.5–8.5 min and a cold first load 10–15 min, during which the engine is
@@ -823,206 +823,206 @@ Spark model defaults removed from the seeds (`runtimes.json`,
 `register-omp-runtime.sh` now ship `model_identifier: null`) — the first
 probe fills it in, closing the last "MC leads" hole in the omp boot path.
 
-**Runtime-Switch-Progress (NEU, ADR-054):** `RuntimeSwitchModal` polls
+**Runtime-Switch-Progress (NEW, ADR-054):** `RuntimeSwitchModal` polls
 `GET /api/v1/agents/{id}/runtime-switch-progress` (published by
 `agent_runtime_switch.publish_switch_progress`) for an explicit stepper —
 `rendering → restarting → waiting_healthy → done | rolled_back` — instead
 of a fire-and-forget confirm dialog.
 
-#### CLI-Tool-Updates — Manifest + Host-Bridge-Build + Rolling Recreate (NEU 2026-07-05, ADR-058)
+#### CLI Tool Updates — Manifest + Host-Bridge-Build + Rolling Recreate (NEW 2026-07-05, ADR-058)
 
-Die drei Agent-CLI-Tools (`openclaude`, `claude`, `omp`) waren bisher
-uneinheitlich in den Dockerfiles gepinnt (`openclaude` als Literal, `claude`
-ungepinnt/`latest`, nur `omp` bereits versioniert per `ARG`+sha256). Ein
-Update verlangte Dockerfile-Edit + manuellen Rebuild + manuelles Recreate.
-Seit ADR-058 ist `docker/cli-versions.json` die **Single Source of Truth**
-für Soll-Versionen (+ `omp`-sha256): `scripts/build-agent-images.sh` liest
-sie für die Build-Args, jedes Image trägt zusätzlich die OCI-Labels
-`mc.cli.name`/`mc.cli.version`/`mc.image.built-at` für den Ist-Stand
-(`docker image inspect`, kein separates Tracking).
+The three agent CLI tools (`openclaude`, `claude`, `omp`) used to be
+pinned inconsistently in the Dockerfiles (`openclaude` as a literal, `claude`
+unpinned/`latest`, only `omp` already versioned via `ARG`+sha256). An
+update required a Dockerfile edit + a manual rebuild + a manual recreate.
+Since ADR-058, `docker/cli-versions.json` is the **single source of truth**
+for target versions (+ `omp` sha256): `scripts/build-agent-images.sh` reads
+them for the build args, every image additionally carries the OCI labels
+`mc.cli.name`/`mc.cli.version`/`mc.image.built-at` for the actual state
+(`docker image inspect`, no separate tracking).
 
-`services/cli_update_check.py` läuft als Singleton-Loop (Muster wie
-`runtime_watcher.py`, `settings.cli_update_check_interval` Default 6h,
-`0` = aus) und cached `{installed, target, latest, update_available}` je Tool
-in Redis (`mc:cli:versions`) — Quellen sind die npm-Registry
-(`openclaude`/`claude`) und GitHub Releases (`omp`, `can1357/oh-my-pi`).
-`target=None` zählt bewusst nicht als Update-Signal, und ein Fund löst nur
-das dedupte Event `cli.update_available` aus — kein Auto-Update.
+`services/cli_update_check.py` runs as a singleton loop (pattern like
+`runtime_watcher.py`, `settings.cli_update_check_interval` default 6h,
+`0` = off) and caches `{installed, target, latest, update_available}` per tool
+in Redis (`mc:cli:versions`) — sources are the npm registry
+(`openclaude`/`claude`) and GitHub Releases (`omp`, `can1357/oh-my-pi`).
+`target=None` deliberately does not count as an update signal, and a finding only triggers
+the deduplicated event `cli.update_available` — no auto-update.
 
-**Build läuft auf dem Host, nie im Backend-Container** — der
-Docker-Socket-Proxy hat `BUILD: 0` (ADR-047). `scripts/cli-bridge.py`
-(dieselbe Bridge, über die auch Plugin-Installs laufen, Port 18792) bekommt
-dafür `POST /agent-images/build` (Hintergrund-Subprozess, Log-Datei, 409 bei
-laufendem Build), `GET /agent-images/build/status` (Polling) und
-`POST /agent-images/omp-sha256` (TOFU-Digest, falls die GitHub-Release keinen
-Asset-Digest liefert).
+**The build runs on the host, never in the backend container** — the
+Docker socket proxy has `BUILD: 0` (ADR-047). `scripts/cli-bridge.py`
+(the same bridge through which plugin installs also run, port 18792) gets
+`POST /agent-images/build` for this (background subprocess, log file, 409 on
+a running build), `GET /agent-images/build/status` (polling) and
+`POST /agent-images/omp-sha256` (TOFU digest, in case the GitHub release provides no
+asset digest).
 
-`services/cli_update_runner.py` orchestriert den Klick-Ablauf hinter einem
-Redis-Lock (`mc:cli:update-lock`, TTL 1800s): Manifest bumpen → Bridge-Build
-triggern + Fortschritt nach `mc:cli:update-progress` pollen → bei
-Build-Fehlschlag Manifest-Rollback (alter Image-Tag bleibt unberührt, Event
-`cli.update_failed`) → bei Erfolg Rolling Recreate der betroffenen
-Harness-Agents (`agents.harness`, ADR-056): idle sofort `force_recreate`,
-busy → `agents.pending_recreate = true` (Migration `0146`,
+`services/cli_update_runner.py` orchestrates the click flow behind a
+Redis lock (`mc:cli:update-lock`, TTL 1800s): bump manifest → bridge build
+trigger + poll progress to `mc:cli:update-progress` → on
+build failure manifest rollback (old image tag stays untouched, event
+`cli.update_failed`) → on success rolling recreate of the affected
+harness agents (`agents.harness`, ADR-056): idle ones get `force_recreate` immediately,
+busy ones → `agents.pending_recreate = true` (Migration `0146`,
 `services/runtime_propagation.mark_agents_for_recreate`/
-`recreate_pending_agents`, läuft im selben Watcher-Tick nach
-`sync_pending_agents` — dieselbe ADR-054-Propagationsmechanik, aber
-`force_recreate` statt `docker restart`, weil sich das Image geändert hat).
-Circuit-Breaker nach 3 Fehlversuchen wie ADR-054. Erfolg emittiert
-`cli.updated`; die Manifest-Änderung bleibt bewusst uncommitted im Repo —
-Commit ist Sache des Users.
+`recreate_pending_agents`, runs in the same watcher tick after
+`sync_pending_agents` — the same ADR-054 propagation mechanism, but
+`force_recreate` instead of `docker restart`, because the image has changed).
+Circuit breaker after 3 failed attempts like ADR-054. Success emits
+`cli.updated`; the manifest change deliberately stays uncommitted in the repo —
+committing is up to the user.
 
-API `routers/cli_tools.py` unter `/api/v1/cli-tools`: `GET ""` (Liste,
-`require_user`), `POST /check`, `GET /update-status` (Polling), `POST
-/{tool}/update` (202, nur `operator`-Rolle, 409 bei laufendem Update).
-Frontend: neue Sektion "CLI-Tools" auf `/runtimes`
-(`CliToolsSection.tsx`) — Ist/Latest/Update-Badge je Tool, Bestätigungsdialog,
-Fortschrittsanzeige (Phasen: Manifest → Build (Log-Tail) → Recreate).
-**Nicht in v1:** GHCR-Publish der Agent-Images, Auto-Update-Policy,
-Changelog-Anzeige im Dialog.
+API `routers/cli_tools.py` under `/api/v1/cli-tools`: `GET ""` (list,
+`require_user`), `POST /check`, `GET /update-status` (polling), `POST
+/{tool}/update` (202, `operator` role only, 409 on a running update).
+Frontend: new section "CLI Tools" on `/runtimes`
+(`CliToolsSection.tsx`) — actual/latest/update badge per tool, confirmation dialog,
+progress display (phases: manifest → build (log tail) → recreate).
+**Not in v1:** GHCR publish of the agent images, auto-update policy,
+changelog display in the dialog.
 
 #### Sparkrun Recipe-Switching — Solo-Capability-Guard (2026-07-06, ADR-059 — **superseded by ADR-077**)
 
-> **Stand 2026-09-02:** `sparkrun_manager.list_recipes`/`switch_recipe`, `solo_capable`,
-> TP-Override und `SparkRecipeSwitcher` sind entfernt (ADR-077). Was bleibt: der
-> Post-Launch-Prozess-Check `verify_spark_vllm_process_started` in `start_runtime`.
-> Der Rest dieses Abschnitts ist Historie.
+> **Status 2026-09-02:** `sparkrun_manager.list_recipes`/`switch_recipe`, `solo_capable`,
+> The TP override and `SparkRecipeSwitcher` are removed (ADR-077). What remains: the
+> post-launch process check `verify_spark_vllm_process_started` in `start_runtime`.
+> The rest of this section is history.
 
-Der DGX Spark hat **1 GPU**. `sparkrun` (die Recipe-CLI, die vLLM-Container auf
-dem Spark steuert) bietet für dasselbe Modell teils mehrere Registry-Varianten
-an — eine `@official`-Variante mit `tp=1`/`nodes=1` (solo-fähig) und
-`@eugr`/`@community`-Varianten mit `tp=2`/`tp=4` + `vllm-ray`-Backend für
-Multi-GPU-Cluster. `services/sparkrun_manager.list_recipes()` parste bisher
-nur `name`/`model`/`registry` aus `sparkrun list` und **verwarf die TP/Nodes-
-Spalten** — genau das Signal, das solo- von cluster-Recipes unterscheidet.
-`build_launch_command()` setzte nie `--tensor-parallel` (`--solo` steuert nur
-den Ray-Node-Bootstrap, nicht den tp-Wert) — ein Recipe-Switch auf eine
-tp=2-Variante schlug auf dem 1-GPU-Host still fehl ("engine unreachable").
+The DGX Spark has **1 GPU**. `sparkrun` (the recipe CLI that controls vLLM containers on
+the Spark) sometimes offers several registry variants for the same model
+— an `@official` variant with `tp=1`/`nodes=1` (solo-capable) and
+`@eugr`/`@community` variants with `tp=2`/`tp=4` + `vllm-ray` backend for
+Multi-GPU-Cluster. `services/sparkrun_manager.list_recipes()` previously parsed
+only `name`/`model`/`registry` from `sparkrun list` and **discarded the TP/nodes
+columns** — exactly the signal that distinguishes solo recipes from cluster recipes.
+`build_launch_command()` never set `--tensor-parallel` (`--solo` only controls
+the Ray node bootstrap, not the tp value) — a recipe switch to a
+tp=2 variant failed silently on the 1-GPU host ("engine unreachable").
 
-**Fix:** `list_recipes()` parst `tp`/`nodes` (Spalten 2/3, `-` → `None`) und
-berechnet `solo_capable` gegen die **tatsächliche** GPU-Zahl des Ziel-Hosts
-(`get_host_gpu_count()`, `nvidia-smi -L | wc -l`, host-scoped über den ADR-048
-`ResolvedHost`-Chain, Fallback `1` bei SSH-Fehler — nie hartkodiert).
-`switch_recipe()` konsultiert das VOR jedem Evict:
+**Fix:** `list_recipes()` parses `tp`/`nodes` (columns 2/3, `-` → `None`) and
+computes `solo_capable` against the **actual** GPU count of the target host
+(`get_host_gpu_count()`, `nvidia-smi -L | wc -l`, host-scoped via the ADR-048
+`ResolvedHost` chain, fallback `1` on SSH error — never hardcoded).
+`switch_recipe()` consults this BEFORE every evict:
 
-- **`nodes > 1`** → Switch abgebrochen (Activity-Event
-  `runtime.recipe_switch_rejected`) **bevor** der aktuell laufende Container
-  evicted wird — ein Multi-Node-Recipe kann dieser Single-Host-Deployment nie
-  gelingen, ein unwinnbarer Switch darf nicht erst das gesunde Modell killen.
+- **`nodes > 1`** → switch aborted (activity event
+  `runtime.recipe_switch_rejected`) **before** the currently running container
+  is evicted — a multi-node recipe can never succeed on this single-host deployment,
+  so an unwinnable switch must not kill the healthy model first.
 - **`tp > host_gpu_count`, `nodes <= 1`** → `build_launch_command(...,
-  tp_override=host_gpu_count)` injiziert `--tensor-parallel <N>` und der
-  Switch läuft weiter (best-effort — ob das Modell bei weniger VRAM/GPU passt,
-  entscheidet nur vLLM selbst, siehe unten).
-- Recipe unbekannt (nicht in `sparkrun list`) oder der Guard selbst nicht
-  erreichbar (SSH-Fehler) → Switch läuft ohne Guard weiter statt auf
-  fehlender Information zu blockieren.
+  tp_override=host_gpu_count)` injects `--tensor-parallel <N>` and the
+  switch continues (best-effort — whether the model fits with less VRAM/GPU
+  is decided by vLLM itself, see below).
+- Recipe unknown (not in `sparkrun list`) or the guard itself not
+  reachable (SSH error) → the switch continues without the guard instead of
+  blocking on missing information.
 
-**Zweiter Fix (derselbe Vorfall):** `runtime_manager.start_runtime()` prüfte
-bisher nur, ob ein Container mit dem `mc.runtime.slug`-Label erscheint
-(`verify_spark_container_started`) — nicht, ob vLLM darin wirklich läuft.
-Manche Launches (sparkrun-Solo-Wrapper, manuelle Container) halten PID1 als
-`sleep infinity`, während vLLM als separater, out-of-band gestarteter Prozess
-läuft — der kann sterben (falsches tp, OOM, Crash), während der Container
-"running" bleibt. Neuer zweiter Check `verify_spark_vllm_process_started`
-pollt `docker top` auf einen echten `vllm serve`-Prozess (gleicher Scan wie
-`_container_runs_vllm_server` für Discovery) bevor `start_runtime` Erfolg
-meldet — schliesst genau die Silent-Failure-Lücke aus dem Vorfall (sparkrun
-meldet `exit 0` fire-and-forget, nichts serviert tatsächlich).
+**Second fix (same incident):** `runtime_manager.start_runtime()` previously only checked
+whether a container with the `mc.runtime.slug` label appears
+(`verify_spark_container_started`) — not whether vLLM is actually running inside it.
+Some launches (sparkrun solo wrapper, manual containers) keep PID1 as
+`sleep infinity`, while vLLM runs as a separate, out-of-band started process
+— which can die (wrong tp, OOM, crash) while the container
+"running". New second check `verify_spark_vllm_process_started`
+polls `docker top` for a real `vllm serve` process (same scan as
+`_container_runs_vllm_server` for discovery) before `start_runtime` reports
+success — closes exactly the silent-failure gap from the incident (sparkrun
+reports `exit 0` fire-and-forget, nothing is actually served).
 
-Frontend: `SparkRecipeSwitcher` zeigt `tp`/`nodes` als Badge und deaktiviert
-nicht-solo-fähige Recipes (Tooltip + Hinweistext), statt sie gleichwertig
-anklickbar zu lassen.
+Frontend: `SparkRecipeSwitcher` shows `tp`/`nodes` as a badge and disables
+non-solo-capable recipes (tooltip + hint text) instead of leaving them equally
+clickable.
 
-Als Nebenbefund verifiziert (kein Code-Fix nötig): der Agent-Restart-
-Propagationspfad (`services/runtime_propagation.py` → `docker_agent_sync.
-restart_docker_agent_container`) kann strukturell nie einen sparkrun-Modell-
-Container treffen — der Container-Name kommt ausschliesslich vom Agent-Slug
-(`mc-agent-<slug>`), nie von einem Runtime-/Modell-Identifier. Eine
-Assertion + Regressionstest (`test_agent_restart_never_targets_runtime_
-container.py`) machen das als Tripwire fest. Der `docker restart`, der beim
-Vorfall den sparkrun-Container zurücksetzte, kam stattdessen vom manuellen
-Restart-Button (`runtime_manager.restart_runtime()`, `/runtimes/{id}/restart`)
-— erwartetes Verhalten für einen bewussten Restart-Klick, aber ein Hinweis,
-dass ein Restart auf einem sparkrun-Solo-Container den injizierten vLLM-
-Prozess killt, ohne ihn neu zu starten (v2-Kandidat, nicht in diesem Fix).
+Verified as a side finding (no code fix needed): the agent restart
+propagation path (`services/runtime_propagation.py` → `docker_agent_sync.
+restart_docker_agent_container`) can structurally never hit a sparkrun model
+container — the container name comes exclusively from the agent slug
+(`mc-agent-<slug>`), never from a runtime/model identifier. An
+assertion + regression test (`test_agent_restart_never_targets_runtime_
+container.py`) pin this down as a tripwire. The `docker restart` that reset the sparkrun container
+during the incident instead came from the manual
+restart button (`runtime_manager.restart_runtime()`, `/runtimes/{id}/restart`)
+— expected behavior for a deliberate restart click, but a hint
+that a restart on a sparkrun solo container kills the injected vLLM
+process without restarting it (v2 candidate, not part of this fix).
 
 ---
 
-### 7. Vertical-Module + Content-Bausteine (NEU 2026-07-11, ADR-044/069)
+### 7. Vertical Modules + Content Building Blocks (NEW 2026-07-11, ADR-044/069)
 
-#### Vertical-Architektur (ADR-044)
+#### Vertical Architecture (ADR-044)
 
-`backend/app/verticals/` ist das strippbare Feature-Paket. pkgutil-Discovery
-(`register_all()` im Lifespan) laedt alle Verticals; eine Installation ohne das
-Verzeichnis bootet unveraendert. Kopplung nur ueber die **Hook-Registry** in
-`backend/app/verticals/hooks.py` (Kern, nie gestrippt) — Kern importiert Verticals nie.
+`backend/app/verticals/` is the strippable feature package. pkgutil discovery
+(`register_all()` in the lifespan) loads all verticals; an installation without the
+directory boots unchanged. Coupling only via the **hook registry** in
+`backend/app/verticals/hooks.py` (core, never stripped) — the core never imports verticals.
 
-**Verfuegbare Verticals:**
+**Available verticals:**
 
-| Vertical | Pfad | Flag in `verticals.ts` | Zweck |
+| Vertical | Path | Flag in `verticals.ts` | Purpose |
 |---|---|---|---|
-| `bench_studio` | `backend/app/verticals/bench_studio/` | `benchStudio` (Default an) | LLM-Capability-Demos als Video auf X |
+| `bench_studio` | `backend/app/verticals/bench_studio/` | `benchStudio` (default on) | LLM capability demos as video on X |
 
 **Hook-Registries (`verticals/hooks.py`):**
 
-| Registry | Aufgerufen aus | Einsatz |
+| Registry | Called from | Use |
 |---|---|---|
-| `background_loops` | `main.py::lifespan()` via `start_background_loops()` / `stop_background_loops()` | Dauer-Schleifen eines Verticals im API-Prozess (nicht im Worker): einmal beim Start gestartet, beim Stopp abgebrochen. Fabrik ohne Argumente → Coroutine bis `cancel`; Fehler faengt die Schleife selbst, eine werfende Fabrik wird geloggt und uebersprungen (bench_studio: Waisen-Durchlauf alle 60 s, W0.8) |
-| `task_done_hooks` | `routers/tasks.py`, `routers/agent_task_status.py` | Callback wenn Agent-Task `done` wird (bench_studio: Artefakt einsammeln) |
-| `tools_md_sections` | Template-Renderer | Zusaetzliche TOOLS.md-Sektionen fuer Agents |
-| `x_post_resolved_hooks` (NEU) | `routers/approvals.py::_handle_x_post_resolution()` | Callback bei Approve/Reject eines `x_post`-Approvals (bench_studio: Challenge → `published`) |
-| `completion_callback_skip_hooks` | `services/task_lifecycle.py::_notify_lead_on_completion()` | Vertical uebernimmt die Nacharbeit eigener Tasks selbst → kein Completion-Callback an den Board Lead (bench_studio: Bench-Tasks wecken den Lead nicht mehr, W0.11). Werfendes Hook = Callback wie bisher |
+| `background_loops` | `main.py::lifespan()` via `start_background_loops()` / `stop_background_loops()` | Long-running loops of a vertical in the API process (not in the worker): started once at startup, cancelled at shutdown. Factory without arguments → coroutine until `cancel`; the loop catches errors itself, a throwing factory is logged and skipped (bench_studio: orphan sweep every 60 s, W0.8) |
+| `task_done_hooks` | `routers/tasks.py`, `routers/agent_task_status.py` | Callback when an agent task becomes `done` (bench_studio: collect artifact) |
+| `tools_md_sections` | Template renderer | Additional TOOLS.md sections for agents |
+| `x_post_resolved_hooks` (NEW) | `routers/approvals.py::_handle_x_post_resolution()` | Callback on approve/reject of an `x_post` approval (bench_studio: challenge → `published`) |
+| `completion_callback_skip_hooks` | `services/task_lifecycle.py::_notify_lead_on_completion()` | The vertical handles the follow-up work of its own tasks itself → no completion callback to the board lead (bench_studio: bench tasks no longer wake the lead, W0.11). A throwing hook = callback as before |
 
-#### Kern-Bausteine fuer Publishing (ADR-065, ADR-070)
+#### Core Building Blocks for Publishing (ADR-065, ADR-070)
 
-| Baustein | Datei | Beschreibung |
+| Building block | File | Description |
 |---|---|---|
-| Text-Post | `services/x_publisher.post_text()` | Tweepy OAuth 1.0a, 4 System-Secrets, Rate-Limit/Duplicate-Klassifikation |
-| Media-Post | `services/x_publisher.post_media()` | Tweepy Media-Upload, `media_paths[]`, Tweet mit `media_ids` |
-| Draft-API | `routers/x_posts.py` | `POST /api/v1/agent/x-posts` (Scope `content:submit`), Idempotenz-Guard |
-| Approve/Post-Hook | `routers/approvals.py` | `_handle_x_post_resolution()` bei `action_type="x_post"` |
+| Text-Post | `services/x_publisher.post_text()` | Tweepy OAuth 1.0a, 4 system secrets, rate-limit/duplicate classification |
+| Media-Post | `services/x_publisher.post_media()` | Tweepy media upload, `media_paths[]`, tweet with `media_ids` |
+| Draft-API | `routers/x_posts.py` | `POST /api/v1/agent/x-posts` (Scope `content:submit`), idempotency guard |
+| Approve/post hook | `routers/approvals.py` | `_handle_x_post_resolution()` on `action_type="x_post"` |
 
-#### mc-playwright — Record + Compose (NEU 2026-07-11, ADR-070)
+#### mc-playwright — Record + Compose (NEW 2026-07-11, ADR-070)
 
-`docker/mc-playwright/` (Playwright-Headless-Service, Profil `browser`) bekommt zwei
-neue Endpunkte fuer den Benchmark-Studio-Workflow:
+`docker/mc-playwright/` (Playwright headless service, profile `browser`) gets two
+new endpoints for the Benchmark Studio workflow:
 
-- `POST /record` — rendert eine lokale HTML-Datei oder URL headless (Playwright), nimmt
-  ein Video auf (webm); gibt `video_path` zurueck.
-- `POST /compose` — nimmt N Video-Pfade + Labels, komponiert via ffmpeg ein Grid-Video
-  mit Beschriftung.
+- `POST /record` — renders a local HTML file or URL headless (Playwright), records
+  a video (webm); returns `video_path`.
+- `POST /compose` — takes N video paths + labels, composes a grid video via ffmpeg
+  with captions.
 
-**Volume-Aenderung:** `mc_shared_deliverables` von `ro` auf `rw` in `docker-compose.yml`
-— der Bench-Orchestrator schreibt `/shared-deliverables/bench-<id>/<label>/index.html`,
-mc-playwright liest und schreibt in dasselbe Volume (Praezedenz: mcp-screenshots ro→rw).
+**Volume change:** `mc_shared_deliverables` from `ro` to `rw` in `docker-compose.yml`
+— the bench orchestrator writes `/shared-deliverables/bench-<id>/<label>/index.html`,
+mc-playwright reads and writes in the same volume (precedent: mcp-screenshots ro→rw).
 
 **Browser (since 2026-10-22):** Playwright 1.64 / Chrome for Testing 156, always started via
 `_launch_chromium` (`channel="chromium"`, new headless mode) so the managed eMudhra distrust
 policy applies; the driver runs on a pinned patched Node, not Playwright's bundled one.
 
-#### bench_studio Vertical (NEU 2026-07-11, ADR-070)
+#### bench_studio Vertical (NEW 2026-07-11, ADR-070)
 
-Orchestriert die komplette Benchmark-Studio-Kette.
+Orchestrates the complete Benchmark Studio chain.
 
 **Backend:** `backend/app/verticals/bench_studio/`
-- `orchestrator.py` — Zustands-Maschine + zwei Generierungs-Pfade (Spark-Direkt vs.
-  Fleet-Dispatch), schreibt bei jedem Schritt Status + Fehler in die DB
-- `drafts.py` — Draft-Idempotenz (409-Guard), Pipeline-Reuse, Edited-Text-wins
-- `routers.py` — `/api/v1/bench/*` (5 Endpunkte, operator-JWT)
+- `orchestrator.py` — state machine + two generation paths (Spark direct vs.
+  fleet dispatch), writes status + errors to the DB at every step
+- `drafts.py` — draft idempotency (409 guard), pipeline reuse, edited-text-wins
+- `routers.py` — `/api/v1/bench/*` (5 endpoints, operator JWT)
 
-**DB-Tabellen (Kern, Migration 0153):**
-- `bench_challenges` — ein Lauf; Status `generating → rendering → composing → review →
-  drafted → published | failed`; `prompt_text` eingefrorene Kopie (Template editierbar)
-- `bench_entries` — ein Modell im Lauf; `task_id` `ondelete=SET NULL` (mc-task-delete-guard);
-  `metrics` JSON (`duration_ms`, `tokens_in`, `tokens_out`, `tok_per_s` bei Spark)
+**DB tables (core, migration 0153):**
+- `bench_challenges` — one run; status `generating → rendering → composing → review →
+  drafted → published | failed`; `prompt_text` frozen copy (template is editable)
+- `bench_entries` — one model in the run; `task_id` `ondelete=SET NULL` (mc-task-delete-guard);
+  `metrics` JSON (`duration_ms`, `tokens_in`, `tokens_out`, `tok_per_s` for Spark)
 
 **Frontend:** `frontend-v2/src/verticals/bench_studio/`
-- Studio-Seite `/bench` (Tab *Challenges* + Tab *Prompt Library*)
-- 5-s-Polling fuer Challenge-Fortschritt, DraftDialog mit Zeichenzaehler, Metriken-Toggle
+- Studio page `/bench` (tab *Challenges* + tab *Prompt Library*)
+- 5-s polling for challenge progress, DraftDialog with character counter, metrics toggle
 
-**Prompt Library (Kern, Migration 0152):**
-- Tabelle `prompt_templates` (`id`/`title`/`body`/`tags`/`created_at`/`updated_at`)
-- Generisch — nicht an Challenges gebunden; CRUD unter `/api/v1/prompt-templates`
+**Prompt Library (core, migration 0152):**
+- Table `prompt_templates` (`id`/`title`/`body`/`tags`/`created_at`/`updated_at`)
+- Generic — not tied to challenges; CRUD under `/api/v1/prompt-templates`
 
 ---
 
@@ -1050,9 +1050,9 @@ one or more extension points; built-in features are building blocks too.
 
 ---
 
-## Zentrale Flows
+## Core flows
 
-### Task-Lifecycle
+### Task lifecycle
 
 ```
 inbox → in_progress → review → done
@@ -1062,260 +1062,260 @@ blocked  failed      (re-open: → in_progress)
 failed (re-open: → inbox)
 ```
 
-**Auto-gesetzte Felder:**
-- `started_at` bei → `in_progress`
-- `completed_at` bei → `done`
-- `dispatched_at` wenn `chat_send()` erfolgreich ODER beim ersten `/agent/me/poll` (Task bleibt `inbox`)
-- `ack_at` wenn Agent PATCH `status: in_progress` (= ACK-Handshake)
+**Automatically set fields:**
+- `started_at` on → `in_progress`
+- `completed_at` on → `done`
+- `dispatched_at` when `chat_send()` succeeds OR on the first `/agent/me/poll` (task stays `inbox`)
+- `ack_at` when the agent PATCHes `status: in_progress` (= ACK handshake)
 
-**Poll-vs-PATCH-Split (Plan 26-02, HERM-10/F1+F3):** Der Endpoint `GET /agent/me/poll`
-liefert nur den Prompt aus + setzt `dispatched_at` (Status bleibt `inbox`, `ack_at` bleibt
-NULL). Status flippt erst durch den expliziten Agent-PATCH `status:in_progress` — dort
-werden `started_at` UND `ack_at` gemeinsam gesetzt. Damit ist `dispatched_at < ack_at`
-mit messbarer Spanne garantiert (kein gemeinsames `now`-Literal mehr).
+**Poll-vs-PATCH split (Plan 26-02, HERM-10/F1+F3):** The endpoint `GET /agent/me/poll`
+only delivers the prompt + sets `dispatched_at` (status stays `inbox`, `ack_at` stays
+NULL). Status only flips through the explicit agent PATCH `status:in_progress` — there
+`started_at` AND `ack_at` are set together. This guarantees `dispatched_at < ack_at`
+with a measurable gap (no shared `now` literal anymore).
 
-**Auf MC Dev Board**: Tasks müssen durch `review` bevor sie `done` werden können. `failed` kann nur zu `inbox` re-opened werden.
+**On MC Dev Board**: tasks must pass through `review` before they can become `done`. `failed` can only be re-opened to `inbox`.
 
-### Dispatch-Flow (Docker V2 aktiv)
+### Dispatch flow (Docker V2 active)
 
-1. **Task Creation** — `POST /boards/{id}/tasks` oder Planner-Phase-Instanziierung
+1. **Task Creation** — `POST /boards/{id}/tasks` or planner phase instantiation
 2. **Auto-Dispatch** — `dispatch.auto_dispatch_task()`:
-   - `find_dispatch_target()` wählt nach Priorität: explizit assigned → Orchestrator → Board Lead → erster Online-Agent
-   - `_load_dispatch_context()` lädt parallel (asyncio.gather): Board Memory, Agent Lessons, Intelligence, Projekt-Kontext, Git-Info
-   - `_build_dispatch_message()` erzeugt Structured Message mit Task-Details + Curl-Callbacks + Projekt-Kontext + ACK-Instruktion
-   - `rpc.chat_send()` (Board Lead, Haupt-Session) oder `rpc.chat_send_isolated()` (Worker, eigene Task-Session)
-   - `dispatched_at = now()`, Task bleibt **inbox**
-3. **Agent ACK** — Agent sendet `PATCH /agent/boards/{board_id}/tasks/{task_id}` mit `{"status": "in_progress"}`
-   - Backend validiert Scopes + Board Rules + `dispatch_attempt_id` Header
-   - Setzt `started_at`, `ack_at`
+   - `find_dispatch_target()` chooses by priority: explicitly assigned → orchestrator → board lead → first online agent
+   - `_load_dispatch_context()` loads in parallel (asyncio.gather): board memory, agent lessons, intelligence, project context, git info
+   - `_build_dispatch_message()` produces a structured message with task details + curl callbacks + project context + ACK instruction
+   - `rpc.chat_send()` (board lead, main session) or `rpc.chat_send_isolated()` (worker, own task session)
+   - `dispatched_at = now()`, task stays **inbox**
+3. **Agent ACK** — Agent sends `PATCH /agent/boards/{board_id}/tasks/{task_id}` with `{"status": "in_progress"}`
+   - Backend validates scopes + board rules + `dispatch_attempt_id` header
+   - Sets `started_at`, `ack_at`
    - Emit `task.ack_received`
-4. **Work** — Agent postet Progress-Kommentare (`comment_type: progress/evidence/next`)
-   - Task Runner (60s): ACK-Timeout > 10min → Approval an den Operator (nicht Auto-Reassign!)
-   - Stale Progress > 60min → Discord-Warning, nach 3x → Circuit Breaker
-   - **Silent-Abort-Auto-Block (ADR-046, cli-bridge v1):** acked Task, aber Agent verstummt (`last_task_activity_at` stale > `stuck_block_minutes`, default 25min/45min-slow) bei lebendem Wrapper (`last_seen_at` frisch) → tick 1 nudge, tick 2+ → `blocked` via `apply_terminal_unassign` + `blocker_decision`-Approval (Telegram). Nur cli-bridge (host/manual hard-skip, Prime Directive). `task_runner._check_stuck_in_progress`
-   - Auto-Promote: letzter Kommentar `comment_type: resolution` → Task automatisch zu `review`
-5. **Review** — Subtask → `done`, Root-Task → `review`
-   - Bei Git-Projekt: `GitService.create_pr()` (squash-merge)
-   - Reviewer (Rex) bekommt isolierte Review-Session
-   - Bei Ablehnung: `review` → `in_progress` (Kontext bleibt), bei Genehmigung: `review` → `done` + PR merge
-6. **Phase-Completion** (Watchdog 30s): Alle Subtasks `done` → Parent auto `review`
-7. **Callback** — `callback_agent_id` bekommt Done-Notification (Fallback: Board Lead)
+4. **Work** — Agent posts progress comments (`comment_type: progress/evidence/next`)
+   - Task Runner (60s): ACK timeout > 10min → approval to the operator (not auto-reassign!)
+   - Stale progress > 60min → Discord warning, after 3x → circuit breaker
+   - **Silent-abort auto-block (ADR-046, cli-bridge v1):** acked task, but the agent goes silent (`last_task_activity_at` stale > `stuck_block_minutes`, default 25min/45min-slow) while the wrapper is alive (`last_seen_at` fresh) → tick 1 nudge, tick 2+ → `blocked` via `apply_terminal_unassign` + `blocker_decision` approval (Telegram). cli-bridge only (host/manual hard-skip, Prime Directive). `task_runner._check_stuck_in_progress`
+   - Auto-promote: last comment `comment_type: resolution` → task automatically to `review`
+5. **Review** — subtask → `done`, root task → `review`
+   - For a git project: `GitService.create_pr()` (squash-merge)
+   - Reviewer (Rex) gets an isolated review session
+   - On rejection: `review` → `in_progress` (context stays), on approval: `review` → `done` + PR merge
+6. **Phase completion** (watchdog 30s): all subtasks `done` → parent auto `review`
+7. **Callback** — `callback_agent_id` gets a done notification (fallback: board lead)
 
-### Agent-Docker-Task-Loop
+### Agent Docker task loop
 
 ```
 poll.sh (Window 1)
-  ↓ HTTP GET /api/v1/agent/me/next-task (alle 5s)
-  ↓ Task-JSON mit prompt
+  ↓ HTTP GET /api/v1/agent/me/next-task (every 5s)
+  ↓ Task JSON with prompt
   ↓ tmux load-buffer /tmp/prompt.txt
   ↓ tmux paste-buffer -t {agent}:0
   ↓ tmux send-keys Enter
-    ↓ openclaude in Window 0 verarbeitet
+    ↓ openclaude in window 0 processes
     ↓ Output via PTY → docker exec → WebSocket → Browser
-  ← poll.sh prüft Output-Stability (6×5s unchanged = fertig)
-  ← Heartbeat POST /api/v1/agent/me/heartbeat (alle 30s)
+  ← poll.sh checks output stability (6×5s unchanged = done)
+  ← Heartbeat POST /api/v1/agent/me/heartbeat (every 30s)
 ```
 
-### Sessions-Chat-Flow (NEU 2026-08-16, ADR-073)
+### Sessions chat flow (NEW 2026-08-16, ADR-073)
 
-Codex/Claude-Code-Web-artige Chat-Ansicht auf `/sessions` als **zweite, unabhängige
-Surface über der unveränderten interaktiven CLI** — die tmux-TUI läuft weiter exakt wie
-vorher, der Chat liest/schreibt daneben mit.
+Codex/Claude-Code-Web-style chat view on `/sessions` as a **second, independent
+surface on top of the unchanged interactive CLI** — the tmux TUI keeps running exactly as
+before, the chat reads/writes alongside it.
 
 ```
-tmux (unverändert)          Backend
+tmux (unchanged)           Backend
 claude-TUI ──JSONL live──▶  transcript_chat.ChatTailerManager (1s-Poll, refcounted)
      ▲                        → parse → Redis mc:agent:{id}:chat → SSE /chat/stream
-     │ send-keys              → pane_state-Sonde (~2s) → state-Events
-     └── docker exec /      GET  /agents/{id}/chat/history   (Datei von vorn parsen)
-         host-pty-bridge ◀──POST /agents/{id}/chat/input     (Text, separater Enter-Frame)
-                             POST /agents/{id}/chat/keys      (Escape/Ziffern/Enter)
+     │ send-keys              → pane_state probe (~2s) → state events
+     └── docker exec /      GET  /agents/{id}/chat/history   (parse file from the start)
+         host-pty-bridge ◀──POST /agents/{id}/chat/input     (text, separate Enter frame)
+                             POST /agents/{id}/chat/keys      (Escape/digits/Enter)
                              POST /agents/{id}/chat/effort    (low|medium|high, 204;
-                                                               409 input_not_supported bei
-                                                               host-Agents, 409 agent_busy
-                                                               mitten im Zug/offener Prompt,
-                                                               409 effort_switch_failed wenn
-                                                               nicht verifizierbar)
-                             GET  /agents/{id}/chat/diff      (git diff im Agent-Workspace)
+                                                               409 input_not_supported for
+                                                               host agents, 409 agent_busy
+                                                               mid-turn/open prompt,
+                                                               409 effort_switch_failed if
+                                                               not verifiable)
+                             GET  /agents/{id}/chat/diff      (git diff in the agent workspace)
 ```
 
-- **Transkript-Quelle:** Claude Code schreibt jede Session live als JSONL nach
-  `$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/<sessionId>.jsonl` — bei Docker-Agenten
-  unter dem ohnehin gemounteten `~/.mc/agents/{slug}/claude-config/…`, bei Boss unter
-  seinem persönlichen `~/.claude/projects/…` (opt-in ro-Mount). `transcript_chat.py`
-  parst diese Zeilen zu normalisierten Events (`message`/`tool`/`thinking`/`command`/
-  `usage`/`state`/`session_changed`), merged `tool_use`+`tool_result` über die
-  `toolu_*`-ID und dedupliziert auf dem Top-Level-`uuid` — dieselbe Regel, die
-  `token_harvester.py` für Kosten-Attribution schon verwendet.
-- **`ChatTailerManager`** (ein asyncio-Task pro Agent, refcounted über alle offenen
-  Browser-Tabs) seedet seinen Lese-Offset synchron bei `acquire()` auf die aktuelle
-  Dateigrösse (nicht 0) und liest danach nur neue Bytes binär+offset-basiert — sonst
-  würde ein Erstverbinden das gesamte Transkript nochmal als „live" Events replayen.
-- **Boss-Privacy-Filter (fail-closed):** Boss' `~/.claude` teilt sich mit den privaten
-  Sessions des Operators. `transcript_allowed()` lässt cli-bridge-Agenten (eigene isolierte
-  Container-Workspaces) immer durch, gated Boss aber hart auf die
-  `token_harvester._should_attribute_boss_path`-Heuristik (MC-Workspace-CWD oder
-  `task/`-Branch) — jeder Lesefehler fällt auf **verweigert**.
-- **Eingabe** (`services/agent_chat_input.py`) läuft über dieselben Kanäle wie das
-  bestehende Live-Terminal: Docker-Agenten via `docker exec … tmux send-keys`,
-  Boss via Kurzverbindung zur host-pty-bridge. Text und der submittierende `Enter`
-  gehen **immer als getrennte Frames** raus (Docker: zwei `docker exec`-Aufrufe;
-  Boss-WS: zwei Frames mit 150 ms Pause) — in einem Frame verschmolzen liest die
-  Claude-TUI das als Paste und schluckt den Enter (live gefunden: Nachricht sass
-  stundenlang unversendet in der Eingabebox).
-- **Anhänge** (`services/reference_ingest.py`, ADR-074): Bilder und Dateien
-  erreichen die CLI ohne neues Protokoll — der Upload landet als
+- **Transcript source:** Claude Code writes every session live as JSONL to
+  `$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/<sessionId>.jsonl` — for Docker agents
+  under the `~/.mc/agents/{slug}/claude-config/…` that is mounted anyway, for Boss under
+  its personal `~/.claude/projects/…` (opt-in ro mount). `transcript_chat.py`
+  parses these lines into normalized events (`message`/`tool`/`thinking`/`command`/
+  `usage`/`state`/`session_changed`), merges `tool_use`+`tool_result` via the
+  `toolu_*` ID and deduplicates on the top-level `uuid` — the same rule that
+  `token_harvester.py` already uses for cost attribution.
+- **`ChatTailerManager`** (one asyncio task per agent, refcounted across all open
+  browser tabs) seeds its read offset synchronously on `acquire()` to the current
+  file size (not 0) and afterwards reads only new bytes, binary + offset-based — otherwise
+  a first connect would replay the entire transcript again as "live" events.
+- **Boss privacy filter (fail-closed):** Boss' `~/.claude` is shared with the operator's private
+  sessions. `transcript_allowed()` always lets cli-bridge agents (own isolated
+  container workspaces) through, but gates Boss hard on the
+`token_harvester._should_attribute_boss_path` heuristic (MC workspace CWD or
+  `task/` branch) — every read error falls back to **denied**.
+- **Input** (`services/agent_chat_input.py`) runs over the same channels as the
+  existing live terminal: Docker agents via `docker exec … tmux send-keys`,
+  Boss via a short-lived connection to the host pty bridge. Text and the submitting `Enter`
+  **always go out as separate frames** (Docker: two `docker exec` calls;
+  Boss WS: two frames with a 150 ms pause) — merged into one frame, the
+  Claude TUI reads it as a paste and swallows the Enter (found live: the message sat
+  sat unsent in the input box for hours).
+- **Attachments** (`services/reference_ingest.py`, ADR-074): images and files
+  reach the CLI without a new protocol — the upload lands as
   **Agenten-Referenz** unter
-  `~/.mc/references/agent/<agent-id>/<prüfsumme>-<name>` und sein
-  **absoluter Pfad** wird der Nachricht als eigene Zeile `[Anhang: /pfad]`
-  angehängt; die CLI liest die Datei selbst. Es ist dieselbe Ablage wie beim
-  Slack-Datei-Ingest — die Besitz-Art `reference_files.agent_id` gibt es genau
-  dafür, und sie räumt beim Löschen des Agenten mit auf. Der Ordner ist in jeden Container
-  unter *demselben* absoluten Pfad gemountet, Host-Agenten lesen ihn direkt —
-  darum gilt ein Pfad überall, ohne Übersetzung pro Agent. Der Verlauf gewinnt
-  die Kacheln aus dem Text zurück (`frontend-v2/…/chat/attachments.ts`), damit
-  das Transkript die einzige Quelle bleibt. **Keine MIME-Allowlist und kein
-  20-Dateien-Deckel** für diesen einen Aufrufer (`allowed_mimes=None`,
-  `max_files=None`; bewusst, ADR-074) — References-Upload und Slack-Ingest
-  behalten beides. Dafür liefert `fs_service.read_stream` aktive Inhalte
-  (HTML/SVG/XML/JS) repo-weit **immer** als Download aus, nie inline.
-- **Pane-State-Sonde** (`services/pane_state.py`, alle ~2 Ticks auf den Tailer
-  huckepack) liefert per `tmux capture-pane`-Heuristik, was das Transkript nicht
-  enthält: Permission-Prompts, Modell-Picker, Ready/Working/Idle. Kein Treffer →
-  `unknown`, nie eine geratene Antwort — Freigaben bleiben in der CLI.
-- **Statusline-State als Context-Wahrheit:** `docker/shared/statusline-mc.sh`
-  (claude-harness-Agenten) spiegelt Claude Codes eigene Context-Window-Buchführung nach
-  `<claude-config>/statusline-state/<session_id>.json`; `read_statusline_state()` bevorzugt
-  diese CLI-eigene Zahl (Source `"cli"`) vor der statischen `resolve_context_window()`
-  Modell→Grösse-Schätzung (Source `"estimate"`) — der Context-Meter im Composer zeigt
-  damit die reale CLI-Wahrheit, sobald ein Turn gelaufen ist.
-- **Recycler-Kopplung:** Der Agent-Recycler killt idle Claude-Sessions nach
-  `~/.claude/last-task.marker`-Alter. Chat-Aktivität war dafür ursprünglich unsichtbar
-  (laufende Chat-Konversationen wurden mitten im Gespräch recycelt) — `send_text()`
-  touched den Marker deshalb bei jeder Chat-Eingabe mit.
-- **Diff-Panel:** `GET /agents/{id}/chat/diff?scope=worktree|last-commit` läuft
-  `git diff`/`git show` im Agent-Workspace und liefert dieselbe `CommitDiff`-Form, die
-  `GitDiffView` schon aus dem Git-Workflow (oben) kennt — read-only (Schreiben: siehe Aktionen unten).
-  Welches Repo: `workspace_diff.choose_repo` — laufende Task → Ordner der Chat-Sitzung
-  (`TranscriptAdapter.session_cwd`, je Harness aus dem eigenen Transkript; nach oben bis
-  zur Workspace-Grenze) → nur wenn die Sitzung gar keinen Ordner kennt: der Agent-Workspace
-  selbst. **Nie geraten:** unterhalb eines Ordners wird nicht gesucht; ist der Chat-Ordner
-  kein Repo, antwortet der Endpunkt 404 `no_workspace` und das Panel sagt das ehrlich.
-  Die Antwort trägt `source{kind,repo,branch,path,ahead,behind}`, `scope` und
-  `committed_at` (ISO) — Codes statt Sätze; das Panel benennt damit Repo, Branch, Stand
-  zum Upstream und Grund und lädt am Ende jedes Zugs neu. „Arbeitsstand" zeigt auch neue,
-  ungetrackte Dateien (ohne Symlink-Ziele); MCs eigene Hilfsdateien
-  (`workspace_diff.MC_HELPER_FILES`, z. B. `.mc-expected-remote`) erscheinen nie und
-  stehen seit 12.10.2026 auch in `info/exclude` des Checkouts.
-  Vor 04.10.2026 gewann immer die zuletzt aktualisierte Task-Zeile; bis 12.10.2026 riet
-  eine dritte Stufe („zuletzt benutzt") — ein Chat in `/workspace` (kein Repo) sah dann
-  einen fremden, alten Benchmark-Worktree.
-- **Panel „Änderungen" / Reiter „Dieser Chat" (Standard):** `GET /agents/{id}/chat/changes`
-  faltet die Diffs pro Werkzeug-Aufruf aus dem Transkript (P1, `chat_diff.py`) je Datei
-  zusammen (`chat_changes.aggregate_changes`: +/−, Anzahl Bearbeitungen, neueste zuerst,
-  kombinierter Diff; fehlgeschlagene Aufrufe und MC-Hilfsdateien zählen nicht) — für jede
-  Harness und ohne Git. Die Antwort trägt `repo` (derselbe `source`-Block wie oben, oder
-  `null`); nur mit Repo zeigt das Panel die Reiter „Arbeitsstand"/„Letzter Commit".
-- **Panel „Änderungen" / Aktionen (Teil 3, Operator-Entscheid 12.10.2026):** drei schreibende
-  Aktionen, jede hinter genau einer Bestätigung (Sheet; der Server verlangt `confirm: true`,
-  nur `require_user`, also nie ein Agent-Token), jede als Activity-Event mit `actor:
-  "operator"` protokolliert — Ablehnungen eingeschlossen (`chat.action_refused`).
-  Ausgeführt im Backend auf demselben Host-Pfad, den das Panel liest (kein zweiter Kanal).
-  Logik: `services/chat_actions.py`, Endpunkte in `routers/agent_chat.py`.
-  - `POST /chat/revert {path}` — eine Datei, die DIESER Chat geändert hat, zurück auf den
-    Stand vor dem Chat. Quelle ist das Transkript selbst (`chat_diff.capture_texts`: rohe
-    Vorher/Nachher-Texte, nur in diesem Kontext, nie in einem Chat-Frame): rückwärts von der
-    Datei auf der Platte — ein Ganzdatei-Edit muss exakt passen, ein Snippet-Edit noch da
-    sein, sonst `changed_externally` (nie überschreiben). Vom Chat angelegte Datei → gelöscht.
-    Im Repo: ist der Ursprung genau der letzte Commit → `git checkout HEAD -- <datei>`.
-    Nur innerhalb des Chat-Ordners (bzw. Repo einer laufenden Task), aufgelöst ohne `..`/
-    Symlink-Ausweg; `.git/` nie. Wiederholung → `already` (über das Activity-Event).
-  - `GET /chat/commit/draft` + `POST /chat/commit {message}` — alles Offene committen
-    (MC-Hilfsdateien ausgenommen), Nachricht deterministisch vorgeschlagen und editierbar,
-    Hooks laufen (nie `--no-verify`); nicht auf dem Default-Branch eines Repos mit Remote.
-  - `GET /chat/pr/draft` + `POST /chat/pr {title}` — normaler Push des Branches und PR über
-    `GitService.push_branch`/`create_pr` (derselbe Weg wie der Task-Flow); nie `--force`,
-    nie `main`/`master`/Default-Branch; ein offener PR des Branches wird zurückgegeben statt
-    eines zweiten. `GET /chat/changes` trägt mit Repo `actions{commit,pr}` (ok + Grund), damit
-    das Panel nur Knöpfe zeigt, die laufen können. Einordnung nach ADR-089: vom Operator
-    ausgelöst, sein Tipp ist die Freigabe; einen eigenen PR-Gate gibt es noch nicht.
-- **Adapter-Kontrakt:** die vier Bausteine (Session-Resolution+Parser, Tailer,
-  Eingabe-Kanal, Pane-Sonde) sind bewusst austauschbar pro CLI gehalten (Muster wie
-  `HOST_ADAPTERS`/ADR-064 und der Turn-Signal-Kontrakt/ADR-071) — v1 liefert nur den
-  Claude-Code-Adapter (8 Docker-Agenten + Boss), Hermes/Jarvis/Sparky zeigen ehrlich
-  „kein Transkript verfügbar" statt eines vorgetäuschten Chats. Onboarding-Anleitung:
+  **agent reference** under
+  **absolute path** is appended to the message as its own line `[Attachment: /path]`;
+  the CLI reads the file itself. It is the same storage as in the
+  Slack file ingest — the ownership kind `reference_files.agent_id` exists precisely
+  for that, and it cleans up when the agent is deleted. The folder is mounted into every container
+  under the *same* absolute path, host agents read it directly —
+  so a path is valid everywhere, without per-agent translation. The history recovers
+  the tiles from the text (`frontend-v2/…/chat/attachments.ts`), so that
+  the transcript remains the only source. **No MIME allowlist and no
+  20-file cap** for this one caller (`allowed_mimes=None`,
+  `max_files=None`; deliberate, ADR-074) — references upload and Slack ingest
+  keep both. In exchange, `fs_service.read_stream` **always** delivers active content
+  (HTML/SVG/XML/JS) repo-wide as a download, never inline.
+- **Pane-state probe** (`services/pane_state.py`, every ~2 ticks piggybacked on the tailer)
+  delivers via a `tmux capture-pane` heuristic what the transcript does not
+  contain: permission prompts, model picker, ready/working/idle. No match →
+  `unknown`, never a guessed answer — approvals stay in the CLI.
+- **Statusline state as context truth:** `docker/shared/statusline-mc.sh`
+  (claude-harness agents) mirrors Claude Code's own context-window bookkeeping to
+  `<claude-config>/statusline-state/<session_id>.json`; `read_statusline_state()` prefers
+  this CLI-own number (source `"cli"`) ahead of the static `resolve_context_window()`
+  model→size estimate (source `"estimate"`) — the context meter in the composer
+  thus shows the real CLI truth as soon as a turn has run.
+- **Recycler coupling:** The agent recycler kills idle Claude sessions by
+  `~/.claude/last-task.marker` age. Chat activity was originally invisible to it
+  (running chat conversations were recycled mid-conversation) — `send_text()`
+  therefore touches the marker on every chat input.
+- **Diff panel:** `GET /agents/{id}/chat/diff?scope=worktree|last-commit` runs
+  `git diff`/`git show` in the agent workspace and returns the same `CommitDiff` shape that
+  `GitDiffView` already knows from the git workflow (above) — read-only (writing: see actions below).
+  Which repo: `workspace_diff.choose_repo` — running task → folder of the chat session
+  (`TranscriptAdapter.session_cwd`, per harness from its own transcript; upward to
+  the workspace boundary) → only if the session knows no folder at all: the agent workspace
+  itself. **Never guessed:** nothing is searched below a folder; if the chat folder
+  is not a repo, the endpoint answers 404 `no_workspace` and the panel says so honestly.
+  The response carries `source{kind,repo,branch,path,ahead,behind}`, `scope` and
+  `committed_at` (ISO) — codes instead of sentences; the panel uses them to name repo, branch, state
+  relative to upstream and reason, and reloads at the end of every turn. "Working state" also shows new,
+  untracked files (without symlink targets); MC's own helper files
+  (`workspace_diff.MC_HELPER_FILES`, e.g. `.mc-expected-remote`) never appear and
+  have also been in the checkout's `info/exclude` since 2026-10-12.
+  Before 2026-10-04 the most recently updated task row always won; until 2026-10-12 a
+  third level ("recently used") guessed — a chat in `/workspace` (not a repo) then saw
+  a foreign, old benchmark worktree.
+- **Panel "Changes" / tab "This chat" (default):** `GET /agents/{id}/chat/changes`
+  folds the diffs per tool call from the transcript (P1, `chat_diff.py`) per file
+  merges per file (`chat_changes.aggregate_changes`: +/−, number of edits, newest first,
+  combined diff; failed calls and MC helper files do not count) — for every
+  harness and without git. The response carries `repo` (the same `source` block as above, or
+  `null`); only with a repo does the panel show the tabs "Working state"/"Last commit".
+- **Panel "Changes" / actions (part 3, operator decision 2026-10-12):** three writing
+  actions, each behind exactly one confirmation (sheet; the server requires `confirm: true`,
+  only `require_user`, so never an agent token), each as an activity event with `actor:
+  "operator"` — refusals included (`chat.action_refused`).
+  Executed in the backend on the same host path the panel reads (no second channel).
+  Logic: `services/chat_actions.py`, endpoints in `routers/agent_chat.py`.
+  - `POST /chat/revert {path}` — a file that THIS chat changed, back to the
+    state before the chat. The source is the transcript itself (`chat_diff.capture_texts`: raw
+    before/after texts, only in this context, never in a chat frame): backwards from the
+    file on disk — a whole-file edit must match exactly, a snippet edit must still be
+    there, otherwise `changed_externally` (never overwrite). File created by the chat → deleted.
+    In a repo: if the origin is exactly the last commit → `git checkout HEAD -- <file>`.
+    Only inside the chat folder (or the repo of a running task), resolved without a `..`/
+    symlink escape; never `.git/`. Repeat → `already` (via the activity event).
+  - `GET /chat/commit/draft` + `POST /chat/commit {message}` — commit everything open
+    (MC helper files excluded), message proposed deterministically and editable,
+    hooks run (never `--no-verify`); not on the default branch of a repo with a remote.
+  - `GET /chat/pr/draft` + `POST /chat/pr {title}` — normal push of the branch and PR via
+    `GitService.push_branch`/`create_pr` (the same path as the task flow); never `--force`,
+    never `main`/`master`/default branch; an open PR of the branch is returned instead of
+    a second one. `GET /chat/changes` carries `actions{commit,pr}` with a repo (ok + reason), so that
+    the panel only shows buttons that can run. Classification per ADR-089: triggered by the
+    operator, their tap is the approval; there is no dedicated PR gate yet.
+- **Adapter contract:** the four building blocks (session resolution + parser, tailer,
+  input channel, pane probe) are deliberately kept swappable per CLI (pattern like
+  `HOST_ADAPTERS`/ADR-064 and the turn-signal contract/ADR-071) — v1 only delivers
+  Claude Code adapter (8 Docker agents + Boss), Hermes/Jarvis/Sparky honestly show
+  "no transcript available" instead of a faked chat. Onboarding guide:
   `~/.claude/skills/mc-chat-cli-adapter/SKILL.md`.
-- **Auth:** alle Endpoints laufen über `require_user` (User-JWT), keine Agent-Scopes —
-  der Chat-Input ist Operator-Eingabe, äquivalent zum bestehenden Terminal-WS.
+- **Auth:** all endpoints go through `require_user` (user JWT), no agent scopes —
+  the chat input is operator input, equivalent to the existing terminal WS.
 
-### Knowledge Base Scoping
+### Knowledge base scoping
 
-Ein `board_memory` Table speichert drei Scopes über `board_id`/`agent_id` null-checks:
-- **board_id set, agent_id null** → Board Memory (alle Board-Agents sehen)
-- **board_id set, agent_id set** → Agent-private Knowledge
-- **beide null** → Global Knowledge (team-weit)
+A `board_memory` table stores three scopes via `board_id`/`agent_id` null checks:
+- **board_id set, agent_id null** → Board Memory (all board agents see it)
+- **board_id set, agent_id set** → agent-private knowledge
+- **both null** → Global Knowledge (team-wide)
 
-Memory-Typen: `knowledge | decision | lesson | reference | journal | concept | weekly_review | insight | research`.
+Memory types: `knowledge | decision | lesson | reference | journal | concept | weekly_review | insight | research`.
 
-### 3-Layer Memory System (Qdrant, seit 2026-04-11)
+### 3-layer memory system (Qdrant, since 2026-04-11)
 
-Jeder Memory-Eintrag wird automatisch in eine von 3 Qdrant-Collections indexiert:
+Every memory entry is automatically indexed into one of 3 Qdrant collections:
 
-| Layer | Collection | Memory-Types | Zweck |
+| Layer | Collection | Memory types | Purpose |
 |---|---|---|---|
-| **Semantic** | `memory_semantic` | knowledge, decision, concept, reference, research | Wiederverwendbares Wissen, team-weit |
-| **Agent** | `memory_agent` | lesson (mit agent_id) | Agent-private Lessons, lernbar |
-| **Episodic** | `memory_episodic` | journal, weekly_review, insight | Zeitgebundene Events, Recency-Boost |
+| **Semantic** | `memory_semantic` | knowledge, decision, concept, reference, research | Reusable knowledge, team-wide |
+| **Agent** | `memory_agent` | lesson (with agent_id) | Agent-private lessons, learnable |
+| **Episodic** | `memory_episodic` | journal, weekly_review, insight | Time-bound events, recency boost |
 
-**Embedding:** nomic-embed-text-v1.5 (768-dim) via Spark/LM Studio auf 192.0.2.10:1234.
+**Embedding:** nomic-embed-text-v1.5 (768-dim) via Spark/LM Studio at 192.0.2.10:1234.
 
-**Dispatch-Context:** Jeder Task-Dispatch bringt Top-3 Semantic + Top-3 Agent-Treffer via Qdrant-Query mit (Score-Threshold 0.3). Verifiziert mit Score 0.85.
+**Dispatch context:** Every task dispatch brings along the top 3 semantic + top 3 agent hits via Qdrant query (score threshold 0.3). Verified with score 0.85.
 
-**Reflection-Pipeline (Closed Loop):**
-1. Agent schreibt `comment_type: reflection` mit 4 Pflichtfeldern (Was gemacht / Was funktioniert / Was unklar / Lesson)
-2. `enforce_reflection=True` blockiert Status-Uebergang ohne Reflection (min. 80 Zeichen)
-3. Lesson aus Reflection wird als `BoardMemory(memory_type=lesson, agent_id=...)` extrahiert
-4. Auto-Index in Qdrant agent-layer → naechster Dispatch bringt die Lesson mit
+**Reflection pipeline (closed loop):**
+1. Agent writes `comment_type: reflection` with 4 required fields (what was done / what works / what is unclear / lesson)
+2. `enforce_reflection=True` blocks the status transition without a reflection (min. 80 characters)
+3. A lesson from reflection is extracted as `BoardMemory(memory_type=lesson, agent_id=...)`
+4. Auto-index into the Qdrant agent layer → the next dispatch brings the lesson along
 
-**Recency-Boost (episodic):** 30-Tage linear Decay, max 25% Score-Boost. Events < 1 Tag bekommen vollen Boost.
+**Recency boost (episodic):** 30-day linear decay, max 25% score boost. Events < 1 day get the full boost.
 
-**Fail-Soft:** Wenn Spark/Qdrant down → Memory wird trotzdem in DB gespeichert, Backfill-Script nachtraeglich ausfuehrbar. Frontend zeigt "keyword fallback" Badge.
+**Fail-soft:** If Spark/Qdrant is down → the memory is still saved in the DB, backfill script can be run afterwards. Frontend shows a "keyword fallback" badge.
 
-**Frontend `/memory`:** 3-Layer-Tabs (Episodic Timeline / Semantic Card-Grid / Agent Lesson Matrix) + Scope-Dropdown (Global/Board/Agent) + MemoryQueryBar (Vektor-Suche ueber alle 3 Layer).
+**Frontend `/memory`:** 3-layer tabs (Episodic Timeline / Semantic Card Grid / Agent Lesson Matrix) + scope dropdown (Global/Board/Agent) + MemoryQueryBar (vector search across all 3 layers).
 
-### Boss-Autonomy (seit 2026-04-11)
+### Boss autonomy (since 2026-04-11)
 
-Boss (Henry) ist der zentrale Orchestrator mit neuem SOUL:
-- **Memory-First:** Vor jeder Entscheidung semantische Memory-Query, dann handeln
-- **Callback-Wait:** Bei delegierten Tasks `waiting_on_callback` Kommentar posten, nicht weiterarbeiten bis Watchdog reaktiviert
-- **Spawn-Approval:** Neue Docker-Agents nur mit Genehmigung des Operators (via Question-Funktion)
-- **Reflection-Pflicht:** Vor Task-Abschluss 4-Feld-Reflection, min. 80 Zeichen
-- **Plugin-Self-Service:** Boss kann `PATCH /agents/{id}/plugins` fuer sich und Worker setzen
+Boss (Henry) is the central orchestrator with a new SOUL:
+- **Memory first:** Before every decision run a semantic memory query, then act
+- **Callback wait:** For delegated tasks, post a `waiting_on_callback` comment, do not keep working until the watchdog reactivates
+- **Spawn approval:** New Docker agents only with the operator's approval (via the question function)
+- **Reflection duty:** Before task completion a 4-field reflection, min. 80 characters
+- **Plugin self-service:** Boss can set `PATCH /agents/{id}/plugins` for itself and workers
 
-**Planner entfernt** (Phase 6 + D): `planner.py` Router, `planner_mode` DB-Feld (Migration 0071), Delegation-Guards, Dispatch-Gating — alles rausgerissen. Henry uebernimmt Planung direkt.
+**Planner removed** (phase 6 + D): `planner.py` router, `planner_mode` DB field (migration 0071), delegation guards, dispatch gating — all ripped out. Henry takes over planning directly.
 
-### Multi-Agent Konsens-Helper (seit 2026-04-12)
+### Multi-agent consensus helper (since 2026-04-12)
 
-`POST /api/v1/agent/consensus` — Boss dispatcht dieselbe Frage an N Agents (2-6), wartet parallel:
-1. Root-Task als Container (`task_type: consensus`, `status: in_progress`)
-2. N Subtasks (`task_type: consensus_subtask`, je einer pro Agent, auto-dispatch)
-3. Watchdog erkennt Phase-Completion → Parent → review
-4. `GET /api/v1/agent/consensus/{id}` liefert Status (pending/partial/complete) + alle Antworten
+`POST /api/v1/agent/consensus` — Boss dispatches the same question to N agents (2-6), waits in parallel:
+1. Root task as a container (`task_type: consensus`, `status: in_progress`)
+2. N subtasks (`task_type: consensus_subtask`, one per agent, auto-dispatch)
+3. Watchdog detects phase completion → parent → review
+4. `GET /api/v1/agent/consensus/{id}` returns status (pending/partial/complete) + all answers
 
-### Git Workflow für Coder-Agents
+### Git workflow for coder agents
 
-1. Planner finalisiert Plan → `GitService.create_repo()` (private GitHub) → `github_repo_url` in `Project`
-2. Dispatch: `GitService.ensure_workspace()` (Clone) + `create_task_branch()` (`task/{slug}`)
-3. Agent status `review` → `GitService.create_pr()` (squash-merge PR auf main)
+1. Planner finalizes plan → `GitService.create_repo()` (private GitHub) → `github_repo_url` in `Project`
+2. Dispatch: `GitService.ensure_workspace()` (clone) + `create_task_branch()` (`task/{slug}`)
+3. Agent status `review` → `GitService.create_pr()` (squash-merge PR to main)
 4. Reviewer status `done` → `GitService.merge_pr()` (squash-merge + branch delete)
 
-Ad-hoc Tasks ohne Projekt nutzen ein `<GITHUB_OWNER>/mc-workspace` Shared-Repo.
+Ad-hoc tasks without a project use a `<GITHUB_OWNER>/mc-workspace` shared repo.
 
-### Install-Flow (Phase 1)
+### Install flow (Phase 1)
 
 ```
 Agent/Boss (curl POST /api/v1/agent/install-requests)
-  → Allowlist-Check + Scope-Check + Already-Installed-Check + Duplicate-Check
+  → Allowlist check + scope check + already-installed check + duplicate check
   → Approval(action_type=install_skill|..., status=pending, expires_at=now+7d)
   → SSE: approvals_events fires
   → Operator sees InstallRequestCard in Inbox
@@ -1327,33 +1327,33 @@ Agent/Boss (curl POST /api/v1/agent/install-requests)
   → Agent picks up change on next sync or restart
 ```
 
-Siehe ADR-015.
+See ADR-015.
 
-### MCP-Sync-Flow (Phase 2)
+### MCP sync flow (Phase 2)
 
 ```
-Admin setzt Agent.mcp_servers (Frontend Matrix oder PATCH /agents/{id}/mcp-servers)
+Admin sets Agent.mcp_servers (frontend matrix or PATCH /agents/{id}/mcp-servers)
   → sync_agent_mcp_to_disk(agent)
-  → liest ~/.openclaw/mcp-servers/*/manifest.json
-  → filtert via Allowlist (null=alle, []=keine, [...]=Liste)
-  → schreibt ~/.openclaw/agents/<slug>/claude-config/.mcp.json
-  → stdio-MCPs verfügbar unter /mc-servers/<name>/... im Container via Shared-Mount
-  → Claude Code im Container liest .mcp.json beim nächsten Session-Start
+  → reads ~/.openclaw/mcp-servers/*/manifest.json
+  → filters via allowlist (null=all, []=none, [...]=list)
+  → writes ~/.openclaw/agents/<slug>/claude-config/.mcp.json
+  → stdio MCPs available under /mc-servers/<name>/... in the container via shared mount
+  → Claude Code in the container reads .mcp.json at the next session start
 ```
 
-Siehe ADR-016.
+See ADR-016.
 
-### Intelligence-System
+### Intelligence system
 
-Singleton-Loop alle 5min (konfigurierbar). Rule-based Analyse parallel via `asyncio.gather()`:
-- Task Durations (7d), Agent Performance, Failure Patterns (Keyword-Matching), Anomalies
-- Stündliche AgentMetrics-Snapshots
-- Optional täglich: LLM-Destillation via Ollama `qwen2.5-coder:14b` → BoardMemory (`memory_type: insight`, `auto_generated=True`)
+Singleton loop every 5min (configurable). Rule-based analysis in parallel via `asyncio.gather()`:
+- Task durations (7d), agent performance, failure patterns (keyword matching), anomalies
+- Hourly AgentMetrics snapshots
+- Optional daily: LLM distillation via Ollama `qwen2.5-coder:14b` → BoardMemory (`memory_type: insight`, `auto_generated=True`)
 - Redis-Cache `mc:intelligence:insights` (10min TTL)
 
-Frontend `/insights`: 7 Sektionen (KPIs, Agent-Performance BarChart, Task-Duration-Balken, Error-Pattern PieChart, Anomalies Cards, Daily LLM Reports).
+Frontend `/insights`: 7 sections (KPIs, agent performance bar chart, task duration bars, error pattern pie chart, anomalies cards, daily LLM reports).
 
-### Runtime-Drift & Propagation (NEU 2026-07-05, ADR-054)
+### Runtime drift & propagation (NEW 2026-07-05, ADR-054)
 
 ```
 vLLM / LM Studio: model changed at the engine
@@ -1371,183 +1371,183 @@ Down-detection is separate: an unreachable endpoint only updates the live
 status (`mc:runtime-live:{slug}`); `runtime.unreachable` fires after 3
 consecutive failed probes, and the `runtimes` row is left untouched (no
 false "drift to nothing"). Host agents (Boss/Hermes/Jarvis) are excluded
-from auto-sync — launchd-managed, they only get the activity event. Siehe
+from auto-sync — launchd-managed, they only get the activity event. See
 ADR-054 (supersedes D-22, ADR-028).
 
-### Rezept → Instanz → Start (NEU 2026-09-02, ADR-077)
+### Recipe → instance → start (NEW 2026-09-02, ADR-077)
 
-Ein **Rezept** ist eine Katalogzeile (`local_recipes`): Engine · Startbefehl
-(Vorlage `launch_template`, Pflicht) · Port · Topologie `{"nodes": 1|2}` —
-nur die **Anzahl** Boxen, nie die Geräte. Eine **Instanz** ist eine Runtime
-auf konkreten Boxen: `runtimes.host_id` = Head (die Box, die MC anspricht),
-`runtime_hosts` = weitere Mitglieder. Der **Zustand** („läuft?") kommt nur
-aus der Health-Probe am Head, nie aus einer Statusspalte.
+A **recipe** is a catalog row (`local_recipes`): engine · start command
+(template `launch_template`, required) · port · topology `{"nodes": 1|2}` —
+only the **number** of boxes, never the devices. An **instance** is a runtime
+on concrete boxes: `runtimes.host_id` = head (the box MC talks to),
+`runtime_hosts` = further members. The **state** ("running?") comes only
+from the health probe at the head, never from a status column.
 
 ```
-Box-Wizard / Runtimes-Seite / Detail-Panel
+Box wizard / Runtimes page / detail panel
   → GET /api/v1/hosts/{host_id}/recipes            (routers/host_recipes.py)
       recipe_switcher.list_host_recipes:
-        Katalog (enabled) + Runtimes (enabled, host-gebunden) + runtime_hosts
-        + parallele Health-Probe je Instanz (probe_running)
-        → je Rezept: fit solo|duo|none · startable · running · reason (Satz)
+        catalog (enabled) + runtimes (enabled, host-bound) + runtime_hosts
+        + parallel health probe per instance (probe_running)
+        → per recipe: fit solo|duo|none · startable · running · reason (sentence)
                      · busy_hosts · candidate_workers
-        → Reihenfolge: laufend → startbar → grau
-      Frontend (HostRecipeSwitcher.tsx) zeigt, rechnet NICHTS nach
-  → Klick „starten" (2 Klicks: wählen → bestätigen)
+        → order: running → startable → grey
+      Frontend (HostRecipeSwitcher.tsx) shows, computes NOTHING itself
+  → click "Start" (2 clicks: choose → confirm)
   → POST /api/v1/hosts/{host_id}/recipes/{slug}/start   (admin-only)
       recipe_switcher.start_recipe_on_host:
-        nodes ≥ 2   → 409 „Zweibox-Start kommt in Phase 3"   (P3 offen)
-        kein SSH    → 409 „Box hat keinen SSH-Zugang …"
-        keine Instanz für diese Box → build_runtime_from_recipe
-            (Felder wie Box-Wizard; topology aus Katalog kopiert + recipe_slug;
-             exclusive_memory = min_vram_gb gesetzt; Startbefehl aus Vorlage)
-        kein Startbefehl → 422 „Startbefehl fehlt"
+        nodes ≥ 2   → 409 "Zweibox-Start kommt in Phase 3" (German reason text, as the backend sends it today)   (P3 open)
+        no SSH    → 409 "Box hat keinen SSH-Zugang …" (German reason text)
+        no instance for this box → build_runtime_from_recipe
+            (fields like the box wizard; topology copied from the catalog + recipe_slug;
+             exclusive_memory = min_vram_gb set; start command from template)
+        no start command → 422 "Startbefehl fehlt" (German reason text)
         → runtime_manager.start_runtime(instance, host=Head)
-            ensure_exclusive_host (Verdrängung) → SSH nohup bash -lc <launch_command>
-            → Verifikation Label mc.runtime.slug + vLLM-Prozess-Check (ADR-059)
-  → Liste pollt, bis running umschlägt („startet …" nie länger als die Frist)
+            ensure_exclusive_host (displacement) → SSH nohup bash -lc <launch_command>
+            → verification: label mc.runtime.slug + vLLM process check (ADR-059)
+  → list polls until running flips ("starting …" never longer than the deadline)
 ```
 
-**Zweibox-Rezepte (Duo):** MC spricht **nur mit dem Head**. Das Rezept zieht
-seinen Worker selbst dazu (sein `start.sh` per SSH, gesteuert über
-`HEAD_IP`/`WORKER_IP`). Es gibt keinen MC-eigenen Multi-Host-Startpfad;
-`runtime_hosts` dient Anzeige und Konfliktprüfung. P3 schreibt die zwei
-Werte aus der Worker-Wahl in die `.env` des Rezepts (die `.env` gewinnt dort
-über die Umgebung — geprüft 02.09.). P2 bringt `hosts.role` (head/worker) als
-Vorbelegung; Solo ignoriert die Rolle.
+**Two-box recipes (Duo):** MC talks **only to the head**. The recipe pulls in
+its worker itself (its `start.sh` via SSH, controlled via
+`HEAD_IP`/`WORKER_IP`). There is no MC-owned multi-host start path;
+`runtime_hosts` serves display and conflict checking. P3 writes the two
+values from the worker choice into the recipe's `.env` (the `.env` wins there
+over the environment — verified 2026-09-02). P2 brings `hosts.role` (head/worker) as
+default; solo ignores the role.
 
-**sparkrun** ist kein Konzept mehr: ein sparkrun-Rezept ist ein gewöhnlicher
-Startbefehl (`uvx sparkrun run …`, Engine `vllm_docker`, Label-Verifikation).
-Alte `engine=sparkrun`-Zeilen wandelt der Startup um
-(`local_registry.repair_legacy_sparkrun_rows`), nie löschen. Die früheren
-Abschnitte zu `switch-recipe`, `sparkrun_manager` und `SparkRecipeSwitcher`
-in diesem Dokument sind Historie.
+**sparkrun** is no longer a concept: a sparkrun recipe is an ordinary
+start command (`uvx sparkrun run …`, engine `vllm_docker`, label verification).
+Old `engine=sparkrun` rows are converted by the startup
+(`local_registry.repair_legacy_sparkrun_rows`), never delete. The earlier
+sections on `switch-recipe`, `sparkrun_manager` and `SparkRecipeSwitcher`
+in this document are history.
 
-### Slot-Runtime je Head-Box (NEU 2026-09-05, ADR-078)
+### Slot runtime per head box (NEW 2026-09-05, ADR-078)
 
-Alle Rezepte einer GPU-Box hören auf **derselben URL** (Konvention: Port 8000).
-Ein Agent, der an der Runtime-Zeile eines bestimmten *Rezepts* hängt, fragt nach
-dem nächsten Wechsel ein Modell an, das niemand mehr serviert. Darum hängt er
-seit ADR-078 an einer **Slot-Zeile der Box** (`runtimes.is_slot = true`).
+All recipes of a GPU box listen on the **same URL** (convention: port 8000).
+An agent attached to the runtime row of a specific *recipe* asks, after
+the next switch, for a model that nobody serves anymore. That is why, since ADR-078, it attaches
+to a **slot row of the box** (`runtimes.is_slot = true`).
 
 ```
-runtimes (is_slot = true)          ein Zeiger, kein Motor
-  runtime_type  openai_compatible  (der einzige Typ, dem der Waechter ankerlos folgt)
-  host_id       <Head-Box>         (bleibt gesetzt: sonst kurze omp-Zeitgeber, internal.py)
-  container_name/process_name      NULL   → kein Anker → "drift IS the feature"
-  launch_command/stop_command      NULL   → wird nie gestartet oder gestoppt
-  exclusive_memory                 false  → nie Verdraengungsopfer
+runtimes (is_slot = true)          a pointer, not an engine
+  runtime_type  openai_compatible  (the only type the watcher follows without an anchor)
+  host_id       <head box>         (stays set: otherwise short omp timers, internal.py)
+  container_name/process_name      NULL   → no anchor → "drift IS the feature"
+  launch_command/stop_command      NULL   → is never started or stopped
+  exclusive_memory                 false  → never a displacement victim
 
-Wer schreibt hinein
-  recipe_switcher.start_recipe_on_host  Modell + Fenster SOFORT nach dem Start
-  runtime_watcher._handle_drift         danach fuehrt die Engine (2-Proben-Regel)
-  runtime_watcher._handle_context_drift dito fuer das Kontextfenster
+Who writes into it
+  recipe_switcher.start_recipe_on_host  model + window IMMEDIATELY after the start
+  runtime_watcher._handle_drift         after that the engine leads (2-probe rule)
+  runtime_watcher._handle_context_drift likewise for the context window
 
-Wer sie ueberall ausschliesst (immer an is_slot, nie am Typ)
-  recipe_switcher.recipe_matches_runtime   nie Instanz eines Rezepts
-  recipe_switcher._load_fleet              nie Belegung einer Box
-  runtime_manager._ensure_exclusive_host   nie Verdraengungsopfer
-  runtime_watcher._autostart_target        nie Autostart-Ziel
-  runtime_watcher._maybe_auto_recover      nie Wiederbelebung
+Who excludes it everywhere (always on is_slot, never on the type)
+  recipe_switcher.recipe_matches_runtime   never an instance of a recipe
+  recipe_switcher._load_fleet              never occupancy of a box
+  runtime_manager._ensure_exclusive_host   never a displacement victim
+  runtime_watcher._autostart_target        never an autostart target
+  runtime_watcher._maybe_auto_recover      never a revival
 
-Laufzeit-Anzeige der Buehne (W3, 2026-09-06): `runtimes.serving_since`
-(Migration 0195, nullable) — gesetzt/geloescht in `runtime_watcher._probe_one`
-beim Uebergang nicht erreichbar/unbekannt ↔ erreichbar (setzen nur wenn leer,
-loeschen bei derselben Schwelle wie `runtime.unreachable`), zusaetzlich neu
-gesetzt in `slot_runtimes.write_slot_state` beim bestaetigten Rezept-Start —
-sonst zeigte die Slot-Zeile waehrend der Schalt-Gnadenfrist die Uptime des
-VORHERIGEN Modells weiter. `GET /runtimes/live-status` liefert den Wert als
-ISO-String je Zeile. Frontend (#443-Nachlese, `stage/Stage.tsx` +
-`stage/uptimeFormat.ts`): die Ecke rechts oben zeigt "up 2 h 41"/"up 34 min"
-statt nur "serving", sobald `live.serving_since` (Fallback `runtime.
-serving_since`) vorliegt — Minuten-Aufloesung, kein eigener Ticker (die
-5s-Puls-Abfrage der Karte erzwingt ohnehin genug Re-Renders). Fehlt der Wert
-oder ist die Runtime nicht im Zustand "serving", bleibt es beim Wort.
+Uptime display of the stage (W3, 2026-09-06): `runtimes.serving_since`
+(migration 0195, nullable) — set/cleared in `runtime_watcher._probe_one`
+on the transition not reachable/unknown ↔ reachable (set only if empty,
+delete at the same threshold as `runtime.unreachable`), additionally anew
+set in `slot_runtimes.write_slot_state` on a confirmed recipe start —
+otherwise the slot row showed the uptime during the switch grace period
+of the PREVIOUS model. `GET /runtimes/live-status` delivers the value as an
+ISO string per row. Frontend (#443 follow-up, `stage/Stage.tsx` +
+`stage/uptimeFormat.ts`): the top-right corner shows "up 2 h 41"/"up 34 min"
+instead of just "serving" as soon as `live.serving_since` (fallback `runtime.
+serving_since`) is present — minute resolution, no own ticker (the card's
+5s pulse query forces enough re-renders anyway). If the value is missing
+or the runtime is not in the "serving" state, it stays with the word.
 
-Uebergangszeit (8-30 min Ladezeit)
-  runtime_grace.mark_switching(slot)          Wechsel ist kein Ausfall
-  runtime_watcher._refresh_slot_grace         Marker erneuern, solange die
-                                              Instanz laedt (TTL sonst 20 min)
-  dispatch_delivery._check_runtime_readiness  Aufgabe wartet statt zu scheitern
+Transition period (8-30 min load time)
+  runtime_grace.mark_switching(slot)          a switch is not an outage
+  runtime_watcher._refresh_slot_grace         renew marker while the
+                                              instance is loading (TTL otherwise 20 min)
+  dispatch_delivery._check_runtime_readiness  task waits instead of failing
                                               (dispatch.deferred_runtime_loading,
-                                               max. 1 Ereignis / 5 min je Aufgabe,
-                                               Warnung nach 45 min)
-  mc:dispatch:defer:<task_id>                 eigener Wartezaehler je Aufgabe —
-                                              die Quelle fuer die 45-min-Warnung
+                                               max. 1 event / 5 min per task,
+                                               warning after 45 min)
+  mc:dispatch:defer:<task_id>                 own wait counter per task —
+                                              the source for the 45-min warning
 
-Anlegen / Rueckweg
-  main lifespan → slot_runtimes.ensure_slot_runtimes()   idempotent, keine Migration-Daten
-  SLOT_RUNTIMES_ENABLED=false                            Schalter: nichts anlegen, nichts umhaengen
-  backend/scripts/slot_rollback.py                       Agenten zurueck + Zeilen weg (alles oder nichts)
+Create / Rollback
+  main lifespan → slot_runtimes.ensure_slot_runtimes()   idempotent, no migration data
+  SLOT_RUNTIMES_ENABLED=false                            switch: create nothing, re-point nothing
+  backend/scripts/slot_rollback.py                       agents back + rows gone (all or nothing)
 ```
 
-**Reload statt Neustart:** ein Modellwechsel erreicht omp-Agenten über
-`docker exec <container> render-omp-config.sh` (schreibt `models.yml` +
-`omp.env`), nicht mehr über `docker restart`. `launch-omp.sh` liest `omp.env`
-bei jedem Window-Respawn neu ein und die Bridge respawnt Window 0 für jede
-Aufgabe — die nächste Aufgabe fährt also auf dem neuen Modell, ohne Neustart,
-ohne Health-Frist, ohne verlorene Sitzung. Nötig, weil an einer Slot-Zeile
-ALLE Agenten einer Box hängen. `docker restart` bleibt der Rückfall
-(`runtime_propagation._sync_one`; das Ereignis `agent.model_synced` nennt den
-genommenen Weg im Feld `mode`). Die Agenten-Entrypoints brechen ausserdem nicht
-mehr sofort ab, wenn noch kein Modell da ist, sondern fragen bis zu 30 Minuten
-lang nach — „kein Modell" heisst hier meist „die Box lädt gerade".
+**Reload instead of restart:** a model change reaches omp agents via
+`docker exec <container> render-omp-config.sh` (writes `models.yml` +
+`omp.env`), no longer via `docker restart`. `launch-omp.sh` re-reads `omp.env`
+on every window respawn and the bridge respawns window 0 for every
+task — so the next task runs on the new model, without a restart,
+without a health deadline, without a lost session. Necessary because ALL agents of a box
+attach to a slot row. `docker restart` remains the fallback
+(`runtime_propagation._sync_one`; the event `agent.model_synced` names the
+path taken in the field `mode`). The agent entrypoints also
+no longer give up immediately when there is no model yet, but keep asking for up to 30 minutes
+— "no model" here usually means "the box is just loading".
 
-**Vision-Weitergabe (W3, 06.09.2026, ADR-078 Nachtrag):** `runtimes.
+**Vision pass-through (W3, 2026-09-06, ADR-078 addendum):** `runtimes.
 supports_vision` / `local_recipes.supports_vision` (Migration 0196) laufen
-über denselben Reload-Kanal wie Modellname/Fenster — `build_runtime_env` setzt
-`OMP_MODEL_INPUT` (`text`|`text,image`), `render-omp-config.sh` rendert daraus
-`input:` in models.yml plus die Rolle `vision` im `modelRoles`-Satz (nur wenn
-vision-fähig, siehe nächster Absatz) bzw. `images.blockImages: true` (sonst) —
-Letzteres verhindert, dass omp bei fehlender Vision-Rolle auf einen
-ungeprüften externen Standard-Provider ausweicht (live am omp-Binary geprüft,
-siehe ADR-078). Der frühere Aufruf `omp config set modelRoles.vision …` setzte
-nie etwas: omp 18.10.1 antwortet darauf mit „Unknown setting".
+via the same reload channel as model name/window — `build_runtime_env` sets
+`OMP_MODEL_INPUT` (`text`|`text,image`), `render-omp-config.sh` renders from it
+`input:` in models.yml plus the role `vision` in the `modelRoles` set (only if
+vision-capable, see next paragraph) or `images.blockImages: true` (otherwise) —
+the latter prevents omp, when the vision role is missing, from falling back to an
+unchecked external default provider (verified live against the omp binary,
+see ADR-078). The earlier call `omp config set modelRoles.vision …` never set
+anything: omp 18.10.1 answers it with "Unknown setting".
 
-**Modell-Rollen + Provider-Sperre (20.10.2026, ADR-086):** omps Subagenten
-wählen ihr Modell über Rollen (`task` → `@task`, `scout` → `@smol`,
+**Model roles + provider lock (2026-10-20, ADR-086):** omps Subagenten
+choose their model via roles (`task` → `@task`, `scout` → `@smol`,
 `reviewer` → `@slow`, Effort-Richter `judge`). `render-omp-config.sh`
-schreibt bei JEDEM Lauf (Start, Reload, Runtime-Wechsel) drei Einstellungen,
-jede für sich mit eigener WARN-Zeile: `disabledProviders` (omps eingebaute
-Modell-Provider; offen bleiben `web`, `local`, `cursor` und als einziger
-Discovery-Provider `lm-studio` — ohne ihn liest ein laufendes omp nach einem
-Reload models.yml nie neu ein), `modelRoles` als ganzer Satz (alle
-Chat-Rollen + `judge` → das gebundene Modell) und
-`task.agentModelOverrides: {}`. Grenze: das ist omps Profil-Ebene.
-Projekt-Einstellungen im Arbeitsverzeichnis (`.omp/config.yml`,
-`.claude/settings.json`) ersetzen die Sperre; solange `OPENAI_API_KEY` in
-omps Umgebung steht, erreicht omp dann wieder den eingebauten `openai`-
-Provider. Die Liste stammt aus omp 18.10.1 (`_OMP_LOCK_CHECKED`; ein Test
-bindet sie an `docker/cli-versions.json`, ein anderes omp loggt WARN) —
-bei einem omp-Update `MC_OMP_IMAGE=… pytest
-docker/omp-bridge/tests/test_render_omp_model_roles.py` laufen lassen.
+writes three settings on EVERY run (start, reload, runtime switch),
+each on its own with its own WARN line: `disabledProviders` (omp's built-in
+model providers; `web`, `local`, `cursor` stay open and, as the only
+discovery provider, `lm-studio` — without it a running omp never re-reads models.yml after a
+reload), `modelRoles` as a whole set (all
+chat roles + `judge` → the bound model) and
+`task.agentModelOverrides: {}`. Limit: this is omp's profile level.
+Project settings in the working directory (`.omp/config.yml`,
+`.claude/settings.json`) override the lock; as long as `OPENAI_API_KEY` is in
+omp's environment, omp then reaches the built-in `openai`
+provider. The list comes from omp 18.10.1 (`_OMP_LOCK_CHECKED`; a test
+ties it to `docker/cli-versions.json`, a different omp logs WARN) —
+on an omp update, run `MC_OMP_IMAGE=… pytest
+docker/omp-bridge/tests/test_render_omp_model_roles.py`.
 
 ### Vault (Karpathy-Wiki Memory) — live (M.1-M.5 + Boss/Jarvis on main 2026-05-15)
 
-- **Pfad:** `~/.mc/vault/`
-- **Source of Truth** für Lessons, Decisions, Knowledge, Concepts. BoardMemory deprecated.
+- **Path:** `~/.mc/vault/`
+- **Source of truth** for lessons, decisions, knowledge, concepts. BoardMemory deprecated.
 - **Services:** `vault_watcher`, `vault_compactor`, `vault_index`, `vault_embeddings`, `vault_activity`, `vault_git`, `vault_similarity_edges`, `vault_wikilink_backfill`, `vault_cleanup`
-- **Schreiben:** Agents direkt FS (`agents/{slug}/`) ODER via Inbox (`_inbox/`, cross-agent)
-- **Lesen:** Backend, Frontend `/memory` (Liste + Graph Tabs), Jarvis (OpenAI Realtime via voice-worker, xAI-Fallback siehe ADR-060), Obsidian-App
-- **Index:** SQLite FTS5 (`.mc_index.db`), auto-rebuild bei Schema-Migration (Commit `81101319`)
+- **Write:** agents write straight to the FS (`agents/{slug}/`) OR via inbox (`_inbox/`, cross-agent)
+- **Read:** Backend, Frontend `/memory` (list + graph tabs), Jarvis (OpenAI Realtime via voice-worker, xAI fallback see ADR-060), Obsidian-App
+- **Index:** SQLite FTS5 (`.mc_index.db`), auto-rebuild on schema migration (commit `81101319`)
 - **Embeddings:** Spark DGX (Qwen3.6 + nomic-embed) → Qdrant `memory_vault`
 - **Spec:** `docs/superpowers/specs/2026-05-14-mc-memory-vault-as-source-design.md`
 - **ADR:** [ADR-034](decisions/034-vault-as-source-of-truth.md) — **Status Accepted**
-- **Migration auf main:** `0b35ed83` (Merge feature/vault-memory-foundation, 102 commits)
+- **Migration to main:** `0b35ed83` (Merge feature/vault-memory-foundation, 102 commits)
 
 **Agent Coverage:**
-- 8 docker cli-bridge Agents (Sparky, Davinci, Rex, FreeCode, Researcher, Tester, Deployer, Shakespeare) — `/vault:rw` Mount + Vault-Section in TOOLS.md
-- Boss (host-runtime, native claude CLI) — host-path agent.env + regenerated TOOLS.md mit `runtime="host"` Phrasierung
-- Jarvis (host-runtime, OpenAI/xAI Realtime worker im voice-worker Container; früher "Voice", siehe ADR-038; Provider-Switch siehe ADR-060; kanal-agnostisch + Telegram-Inbound siehe ADR-061) — `jarvis_core/mc_client.py:vault_*` Function-Tools (per `git mv` aus `voice_worker/`), kein TOOLS.md nötig
-- Henry (openclaw gateway) — bewusst draussen
+- 8 docker cli-bridge Agents (Sparky, Davinci, Rex, FreeCode, Researcher, Tester, Deployer, Shakespeare) — `/vault:rw` Mount + vault section in TOOLS.md
+- Boss (host-runtime, native claude CLI) — host-path agent.env + regenerated TOOLS.md with `runtime="host"` phrasing
+- Jarvis (host runtime, OpenAI/xAI Realtime worker in the voice-worker container; formerly "Voice", see ADR-038; provider switch see ADR-060; channel-agnostic + Telegram inbound see ADR-061) — `jarvis_core/mc_client.py:vault_*` function tools (moved from `voice_worker/` via `git mv`), no TOOLS.md needed
+- Henry (openclaw gateway) — deliberately left out
 
 **Frontend `/memory` (M.4 — Obsidian-style 2D Graph):**
-- `VaultMemoryPage.tsx` mit Liste + Graph Tabs
+- `VaultMemoryPage.tsx` with list + graph tabs
 - `MemoryGraph2D.tsx` — react-force-graph-2d (Canvas), library defaults + d3-force overrides
   - `nodeRadiusFromLinkCount` 2-18px sqrt scaling (hub hierarchy)
-  - charge=-300, linkDistance=25, forceX/Y(0).strength(0.12) für sphärische Form
-  - filter-aware edge dimming, kein Auto-zoomToFit (Operator-feedback iteration)
-  - 1-2s settle animation, dann statisch
+  - charge=-300, linkDistance=25, forceX/Y(0).strength(0.12) for a spherical shape
+  - filter-aware edge dimming, no auto-zoomToFit (operator feedback iteration)
+  - 1-2s settle animation, then static
 - Hooks: `useVaultGraph`, `useVaultStream`, `useVoiceHighlight`, `useVaultSearch`, `useVaultList`, `useVaultNote`
 
 **Backend Routes:**
@@ -1555,140 +1555,140 @@ docker/omp-bridge/tests/test_render_omp_model_roles.py` laufen lassen.
 - `POST /agent/vault/note` (write, agent-token, related_notes optional)
 - `GET /vault/graph` (k-means Clustering + Wikilinks + Qdrant similarity edges + Heatmap)
 - `GET /agent/vault/briefing` (Jarvis pre-session context)
-- `WS /vault/stream` (Live-Updates), `WS /vault/voice-highlight` (Jarvis → Redis Pub/Sub)
-- `POST /voice/graph-highlight` (Jarvis → Redis publish für Frontend-Filter-Commands)
-- Admin: `POST /vault/_admin/rebuild` (FTS5 re-index aus Filesystem)
+- `WS /vault/stream` (live updates), `WS /vault/voice-highlight` (Jarvis → Redis Pub/Sub)
+- `POST /voice/graph-highlight` (Jarvis → Redis publish for frontend filter commands)
+- Admin: `POST /vault/_admin/rebuild` (FTS5 re-index from the filesystem)
 
 **Migrations:**
-- Alembic 0112 — `board_memory → vault` Cutover (881 rows, id-Backfill, 884 Phase-7-Legacy archiviert)
-- Alembic 0114 — Boss + Voice vault-scope grants (idempotent; historischer Name, Voice → Jarvis via ADR-038/0120)
+- Alembic 0112 — `board_memory → vault` cutover (881 rows, id backfill, 884 Phase-7 legacy archived)
+- Alembic 0114 — Boss + Voice vault-scope grants (idempotent; historical name, Voice → Jarvis via ADR-038/0120)
 - Alembic 0120 — Voice → Jarvis Rename (agents.name + activity_events.title)
 
-**Lessons gespeichert in:**
-- `~/.claude/projects/<project-slug>/memory/feedback_d3_force_center_strength_noop.md` (operator-lokales Claude-Memory)
+**Lessons saved in:**
+- `~/.claude/projects/<project-slug>/memory/feedback_d3_force_center_strength_noop.md` (operator-local Claude memory)
 
 ---
 
-## Kritische Design-Entscheidungen (Übersicht)
+## Critical design decisions (overview)
 
-Alle ADRs in `docs/decisions/`:
+All ADRs in `docs/decisions/`:
 
-- **ADR-001** — Dispatch ACK Handshake (Task bleibt inbox bis Agent explizit bestätigt)
-- **ADR-002** — Subagent Dispatch mit Kill-Switch (`chat_send_isolated` für Worker, `chat_send` für Board Lead)
-- **ADR-003** — Triple-Runtime-Architektur (openclaw + cli-bridge Host + Docker-V2 parallel) — *openclaw-Branch entfernt in v0.9 (ADR-039)*
-- **ADR-004** — BoardMemory unified (single Table mit Triple-Scoping statt 3 separate Tabellen)
-- **ADR-005** — Board-Lead-First Dispatch (Henry orchestriert alle Tasks, explizite Delegation)
-- **ADR-006** — Jinja2-Template als Single Source of Truth (Agent-Config in Git, nicht DB)
-- **ADR-007** — Structured Dispatch Messages (Curl-Callbacks self-contained statt TOOLS.md-Lookup)
-- **ADR-008** — Phase-Completion via Watchdog (zentral orchestriert, nicht Agent-getriggert)
-- **ADR-009** — Agent-Scoped Router separat (`agent_scoped.py` vs `agents.py`, Scopes statt User-Rollen)
-- **ADR-010** — Redis-Cache für PBKDF2 (`SHA256(token) → agent_id` + Hash-Fingerabdruck, 5min TTL; Nachtrag 2026-11-13: ersetzter Token sofort ungültig)
-- **ADR-011** — HTTP-Polling für Docker-Agents (statt Push/Webhooks)
-- **ADR-012** — `use_alter=True` ForeignKeys für Agent↔Task / Board↔Project Zyklus-Break
-- **ADR-013** — Settings.json als echte Kopie (kein Symlink) im Docker-Mount
+- **ADR-001** — Dispatch ACK handshake (task stays inbox until the agent explicitly confirms)
+- **ADR-002** — Subagent dispatch with kill switch (`chat_send_isolated` for workers, `chat_send` for board lead)
+- **ADR-003** — Triple-runtime architecture (openclaw + cli-bridge host + Docker-V2 in parallel) — *openclaw branch removed in v0.9 (ADR-039)*
+- **ADR-004** — BoardMemory unified (single table with triple scoping instead of 3 separate tables)
+- **ADR-005** — Board-Lead-First Dispatch (Henry orchestrates all tasks, explicit delegation)
+- **ADR-006** — Jinja2 template as single source of truth (agent config in git, not DB)
+- **ADR-007** — Structured Dispatch Messages (curl callbacks self-contained instead of TOOLS.md lookup)
+- **ADR-008** — Phase-Completion via Watchdog (orchestrated centrally, not agent-triggered)
+- **ADR-009** — Agent-Scoped Router separate (`agent_scoped.py` vs `agents.py`, scopes instead of user roles)
+- **ADR-010** — Redis cache for PBKDF2 (`SHA256(token) → agent_id` + hash fingerprint, 5min TTL; addendum 2026-11-13: a replaced token is invalid immediately)
+- **ADR-011** — HTTP polling for Docker agents (instead of push/webhooks)
+- **ADR-012** — `use_alter=True` foreign keys to break the Agent↔Task / Board↔Project cycle
+- **ADR-013** — Settings.json as a real copy (no symlink) in the Docker mount
 - **ADR-014** — Boss runs as macOS host process (claude binary, OAuth-Login, launchd + ttyd)
 - **ADR-015** — Install-Approval Flow for Boss (agent-scoped install-requests, InstallExecutor, Allowlist, 7d TTL)
-- **ADR-016** — MCP-Registry + Sync (Filesystem-basierte Registry unter `~/.openclaw/mcp-servers/`, per-Agent Allowlist)
-- **ADR-017** — Runtime Registry in DB (JSON als Seed, per-Agent Runtime-Switching)
-- **ADR-018** — Runtime-Wechsel via Container-Restart (kein Hot-Reload, `docker restart`)
-- **ADR-019** — Claude Fleet Hybrid (9 Docker-Agents auf claude-code, Sparky + Boss unverändert)
-- **ADR-020** — Harness Phase 2 (`mc` CLI + Dispatch Split + TaskChecklistItem als Progress SSoT)
+- **ADR-016** — MCP-Registry + Sync (filesystem-based registry under `~/.openclaw/mcp-servers/`, per-agent allowlist)
+- **ADR-017** — Runtime Registry in DB (JSON as seed, per-agent runtime switching)
+- **ADR-018** — Runtime switch via container restart (no hot reload, `docker restart`)
+- **ADR-019** — Claude Fleet Hybrid (9 Docker agents on claude-code, Sparky + Boss unchanged)
+- **ADR-020** — Harness Phase 2 (`mc` CLI + Dispatch Split + TaskChecklistItem as progress SSoT)
 - **ADR-021** — Agent Personas (Grounded Identities + Shared Reflection Charter in `app/constants.py`)
 - **ADR-022** — `~/.mc/` Home + Standardized Workspace Layout
 - **ADR-023** — Review-Policy: Trust-by-Default + Reflection-Decoupling
-- **ADR-024** — Claude-Process Recycling im Docker-Agent-Container
+- **ADR-024** — Claude process recycling in the Docker agent container
 - **ADR-025** — Dispatch & Agent-Scoped Split (Phase 4)
 - **ADR-026** — Context Management & Auto-Recovery (Draft)
-- **ADR-027** — Universal Agent ↔ Runtime Binding (atomic switch + image-aware lifecycle, supersedes ADR-018-Pfad)
-- **ADR-033** — Secrets vs Credentials: Boundary kodifizieren statt unifizieren
+- **ADR-027** — Universal Agent ↔ Runtime Binding (atomic switch + image-aware lifecycle, supersedes ADR-018 path)
+- **ADR-033** — Secrets vs Credentials: codify the boundary instead of unifying
 - **ADR-034** — Vault as Source of Truth (Karpathy-Wiki Memory, M.1 Read Foundation)
-- **ADR-039** — OpenClaw Gateway Sunset (Runtime + Code-Pfad + DB-Schema + Frontend + Host-Service entfernt, v0.9)
-- **ADR-042** — unsloth_porsche power-managed Runtime (PORSCHE Windows-Box, Flask `:5555`/PowerShell statt DGX-SSH, Wake-on-LAN via Host-Helper, bedarfsgesteuerter Lebenszyklus, fail-open Runtime-Readiness-Dispatch-Gate nur für power-managed Agenten)
-- **ADR-046** — Lifecycle Safety Watchdog (Silent-Abort Auto-Block; acked+verstummt → `blocked`; cli-bridge v1, host deferred; Prime-Directive-safe: runtime-gate + konservativer geflooter Threshold + Korroboration + staged nudge)
-- **ADR-077** — Ein Rezept-Modell (Engine · Startbefehl (Pflicht) · Port · Topologie = Anzahl Boxen, nie Geräte); sparkrun kein Konzept mehr; eine Schnittstelle `GET /hosts/{id}/recipes` für beide Umschalter, Backend rechnet, Frontend zeigt; kein neuer Multi-Host-Startcode (MC spricht nur mit dem Head). Supersedes ADR-059
+- **ADR-039** — OpenClaw Gateway Sunset (runtime + code path + DB schema + frontend + host service removed, v0.9)
+- **ADR-042** — unsloth_porsche power-managed runtime (PORSCHE Windows box, Flask `:5555`/PowerShell instead of DGX SSH, Wake-on-LAN via host helper, demand-driven lifecycle, fail-open runtime-readiness dispatch gate only for power-managed agents)
+- **ADR-046** — Lifecycle Safety Watchdog (Silent-Abort Auto-Block; acked+went silent → `blocked`; cli-bridge v1, host deferred; Prime-Directive-safe: runtime gate + conservative floored threshold + corroboration + staged nudge)
+- **ADR-077** — One recipe model (engine · start command (required) · port · topology = number of boxes, never devices); sparkrun is no longer a concept; one interface `GET /hosts/{id}/recipes` for both switchers, backend computes, frontend displays; no new multi-host start code (MC talks only to the head). Supersedes ADR-059
 - **ADR-107** — Extension points and building blocks, stage 1: one registry per extension point, built-in features are entries; each user composes the main navigation; foreign code needs its own ADR (§8, `docs/extension-points.md`)
 
 ---
 
-## Wo ändere ich was?
+## Where do I change what?
 
-| Änderung | Datei(en) | Zusätzlich |
+| Change | File(s) | Additionally |
 |---|---|---|
-| Neuer API-Endpoint (User-auth) | `backend/app/routers/{domain}.py` | Frontend `lib/api.ts` + `lib/types.ts` |
-| Neuer Agent-Endpoint (agent-auth) | `backend/app/routers/agent_scoped.py` | TOOLS.md Template anpassen |
-| Agent-Config-Feld | `backend/app/models/agent.py` + Alembic-Migration | `cli-bridge.py` Template-Context |
-| Agent-Config-Content | `backend/templates/*.j2` | Reprovision der Agents nötig |
-| Host-Agent-Staging (`.plist`/`run.sh`/`agent.env`) | `backend/app/services/host_provisioning.py` | ADR-063 — nur für generische Host-Agenten (nicht Hermes, das bleibt `bootstrap_hermes_agent`); `launchctl`-Load hinter `settings.host_agent_autoload_enabled` |
-| Dispatch-Verhalten | `backend/app/services/dispatch.py` | Watchdog + Task Runner ggf. anpassen |
+| New API endpoint (user auth) | `backend/app/routers/{domain}.py` | Frontend `lib/api.ts` + `lib/types.ts` |
+| New agent endpoint (agent auth) | `backend/app/routers/agent_scoped.py` | Adapt the TOOLS.md template |
+| Agent config field | `backend/app/models/agent.py` + Alembic migration | `cli-bridge.py` template context |
+| Agent config content | `backend/templates/*.j2` | Agents need to be reprovisioned |
+| Host agent staging (`.plist`/`run.sh`/`agent.env`) | `backend/app/services/host_provisioning.py` | ADR-063 — only for generic host agents (not Hermes, which stays `bootstrap_hermes_agent`); `launchctl` load behind `settings.host_agent_autoload_enabled` |
+| Dispatch behavior | `backend/app/services/dispatch.py` | Adapt watchdog + task runner if needed |
 | MCP tools for agents (worker flow, vault, comms) | `scripts/mc-mcp.py` | ADR-085 §4, ADR-100 §2, ADR-101 — thin layer over the `/agent/...` routes; finishing reuses `scripts/mc-cli` (`_cmd_finish`); tool sets per mode are pinned in `backend/tests/test_mc_mcp_worker_flow.py`; matrix row `mc-mcp` in `docs/harness-matrix.json` |
-| Neue Task-Status / Workflow | `backend/app/models/task.py` + Routers + Frontend types | Watchdog + Task Lifecycle |
-| Runtime-Wechsel pro Agent | `backend/app/services/agent_runtime_switch.py` (atomic) | Tests + UI-Modal in `RuntimeSwitchModal.tsx` |
-| Runtime-Drift-Probing / -Intervall | `backend/app/services/runtime_watcher.py` (`settings.runtime_watcher_interval`/`_enabled`) | ADR-054 — 2-Probe-Confirm, `/runtimes/live-status` |
-| Tok/s-Puls je Box (Heat-Strip-Daten) | `backend/app/services/runtime_pulse.py` (`settings.runtime_pulse_interval`, 0=aus) + `routers/hosts.py::host_pulse` | Runtimes-Bühne v2 PR 1 — Prometheus-Scrape nur bei `runtime_live` reachable, Redis-Ring `mc:host:{id}:pulse` |
-| Runtime-Auto-Recovery (ein Startversuch nach bestätigtem Ausfall) | `backend/app/services/runtime_watcher.py` (`settings.runtime_auto_recovery_enabled`) | Kill-Switch `RUNTIME_AUTO_RECOVERY_ENABLED=false`; Cooldown 15 min, Aufgabe nach 2 Fehlversuchen. Switch-Grace bleibt aktiv |
-| Agent-Model-Sync nach Drift | `backend/app/services/runtime_propagation.py` (`docker restart`, kein respawn) | ADR-054 — Circuit-Breaker 3 Fehlversuche, Force-Route `POST /runtimes/db/{slug}/sync-agents` |
-| Engine-Control (Autostart-Flag) | `backend/app/services/runtime_autostart.py` (SSH via `runtime_manager._ssh_run`) | ADR-057 — `runtimes.autostart_supported`/`autostart_flag_path`, `GET/POST /runtimes/db/{slug}/autostart`, `AutostartToggle.tsx` |
-| Docker-Compose Image-Mapping | `backend/app/services/compose_renderer.py` (DB-driven) | `docker/docker-compose.agents.yml` ist generator-managed |
-| Hermes Worker (host-side) | `scripts/hermes-bridge.py` + `~/.openclaw/agents/hermes/` | ADR-029 — eigene Bridge, NICHT cli-bridge.py |
-| Per-Agent Timeout-Overrides | `agents.dispatch_config` JSON-Keys (`ack_timeout_minutes`, `idle_timeout_minutes`) + neue Alembic-Migration | Idempotente Migration analog zu 0096/0097; `task_runner._idle_threshold_for(agent)` liest 4-stufige Prio. Siehe ADR-031. |
-| Silent-Abort-Block-Threshold | `agents.dispatch_config["stuck_block_minutes"]` (per-Agent) + `config.lifecycle_watchdog_enabled` (Kill-Switch) | `task_runner._stuck_block_threshold_for(agent, runtime)`: Override ist GEFLOORT (`max(role_idle, 20)` — Prime Directive, nie unter Recovery-Threshold). Nur cli-bridge (guard 0). Siehe ADR-046. |
-| Docker-Agent-Image | `docker/mc-agent-base/{Dockerfile, entrypoint.sh, poll.sh}` | Rebuild mit `--no-cache`, Container recreate |
-| omp-Harness-Image | `docker/omp-bridge/{Dockerfile, entrypoint.sh, bridge.py, omp-recycler.sh}` (`mc-omp-agent:latest`) | ADR-045 — `bridge.py --serve` Poll→omp→Lifecycle. Routing: `compose_renderer.pick_image_for_runtime` + `internal.build_runtime_env` (`omp`-Branch) + `agent_runtime_switch` (ready_signals). GATED build |
-| tmux-Verhalten | `docker/mc-agent-base/entrypoint.sh` (`.tmux.conf` Write) | Rebuild |
-| Neuer Chat-Kanal (Slack, …) | `backend/app/services/chat_<kanal>.py` (implementiert `ChatAdapter`) + Eintrag in `chat_adapter._registry()` + Harness in `backend/tests/chat_harnesses.py` | ADR-072 — KEINE kanal-neutrale Datei anfassen; der TCK `tests/test_chat_adapter_tck.py` läuft automatisch mit und ist rot ohne Harness |
-| Neue Prüfung „Test + Alter“ (API-Key, Kanal, Box, Endpunkt) | `backend/app/services/config_checks/kinds.py`: ein `register(CheckKind(...))` je Prüfart bzw. ein `SECRET_TESTERS`-Eintrag je API-Key (Prozedur + Kosten-Hinweis `free`/`rate_limited`/`quota`; jede Prozedur setzt einen Grund-Code aus `REASON_CODES` + Parameter, die UI übersetzt ihn per i18n — `message` ist nur englischer Freitext fürs Detail) | ADR-093 §2/§4 — Ergebnis + Zeitpunkt in `config_checks` (eine Zeile je Gegenstand, `value_fingerprint` macht einen ersetzten Wert wieder „never tested“); API `GET /config-checks`, `POST /config-checks/{kind}/{subject_id}/run`. Alte Test-Knöpfe rufen `config_checks.run_check` statt eigener Logik |
-| Claude-Konto (Token-Status, Neu verbinden, Agenten mit altem Token) | `backend/app/services/claude_account.py` + Router `routers/claude_account.py` (`/api/v1/claude-account`), UI `frontend-v2/src/components/settings/ClaudeAccountTab.tsx` (Settings → Claude) | ADR-093 — Status liest die Prüfung `secret`/`claude_code_oauth_token` (kein Aufruf beim Lesen, E8a); „Neu verbinden“ = `claude setup-token` in einem Wegwerf-Container aus dem Claude-Agent-Image, Token per `secrets_helper.upsert_secret_by_key`; Neustart über `POST /agents/{id}/restart`. Host-Agenten lesen den Token weiter aus `.env` |
-| Chat-Regel (was wird gespiegelt, wie laut, Nachtruhe, Routing) | `backend/app/services/chat_outbound.py` bzw. `chat_inbound.py` | ADR-072 — nie in einem Adapter nachbauen; gilt sofort für alle Kanäle |
-| Chat-Kanal an-/abschalten | `.env` `CHAT_CHANNELS=` (Komma-Liste, mehrere erlaubt; leer = keine explizite Auswahl) + kanal-eigener Schalter (Telegram: `TELEGRAM_TEAM_CHAT_ENABLED`, Setup: `docs/setup/telegram.md`; Slack: `SLACK_TEAM_CHAT_ENABLED` + `SLACK_DEFAULT_CHANNEL`, Setup: `docs/setup/slack.md`) | ADR-072 — kein aktiver Kanal ist ein stiller No-op, kein Code wird entfernt |
-| Sessions-Chat: neuer CLI-Harness anbinden | `backend/app/services/transcript_chat.py` (Parser+Tailer), `pane_state.py` (Sonde), `agent_chat_input.py` (Eingabe) | ADR-073 — Pflicht-Discovery zuerst: `~/.claude/skills/mc-chat-cli-adapter/SKILL.md`; SSE-Kern/Frontend-Reducer nie CLI-spezifisch anfassen |
-| Sessions-Chat: Event-Schema / Parsing-Regel | `backend/app/services/transcript_chat.py::parse_transcript_line` | Frontend `lib/chatTypes.ts` synchron halten (Event-Shapes gespiegelt) |
-| Sessions-Chat: Eingabe-Kanal / Recycler-Marker | `backend/app/services/agent_chat_input.py` | Separater Enter-Frame pro Transport ist Pflicht (ADR-073) — nie Text+Enter in einem Frame |
-| Gruppenchat: Gruppe/Mitglieder/Config | `backend/app/models/group.py` + `services/group_service.py` + `routers/groups.py` (Migration 0181) | ADR-075 — Verlauf liegt als Messages auf `Thread(kind="group")`, KEIN eigenes Nachrichtensystem; goal ist Pflicht, Mitglieder nur comm_v2 |
-| Gruppenchat: Zustellung/Sichtbarkeit | `services/thread_scope.py` (Group-Join) + `routers/agents.py::_group_message_visible_to` (Mention-Filter) | ADR-075 — eine Scope-Regel für Zustellung UND Antwort-Recht; Agenten-Posts ohne Mention wecken strukturell NIEMANDEN (Sturm-Schutz) — nie aufweichen |
-| Gruppenchat: Runden-Ablauf/Deckel/Verdikt | `services/group_runner.py` (Brief, Sammeln, Lead-Turn, Kaskade) | ADR-075 — Engine ruft NIE ein LLM; Verdikt-Marker + Kaskaden-Reihenfolge nur mit Test ändern; Timeout-Notizen tragen keine mentions |
-| Gruppenchat: UI (Raum, Sidebar, Ergebnis-Panel) | `frontend-v2/src/components/groupchat/*` + `hooks/useGroupStream.ts` | ADR-075 — lebt IN der Sessions-Seite; Texte nur über `sessions.groups`-i18n (de+en); Sprecher bleiben achromatisch; nie einen Zustand behaupten, wenn der SSE-Strom weg ist |
-| Rezepte & Umschalter: neues Rezept aufnehmen | `backend/config/local-recipes.json` (Seed) bzw. Katalogzeile `local_recipes` mit `engine`, `launch_template` (Pflicht: daraus wird der Startbefehl), `port`, `topology` `{"nodes":1\|2}` | ADR-077 — NUR die Anzahl Boxen ins Rezept, nie Geräte; keine Gerätedaten/Modellnamen des Betreibers im Repo (Leak-Gate). Skill `mc-recipe-integration` |
-| Rezepte & Umschalter: Regel „passt / startbar / Grund" | `backend/app/services/recipe_switcher.py::list_host_recipes` (Gründe als Sätze: `REASON_*`, `reason_port_busy`) | ADR-077 — das Backend rechnet, `HostRecipeSwitcher.tsx` zeigt nur; nie eine zweite Regel im Frontend nachbauen |
-| Rezepte & Umschalter: Start aus dem Katalog | `backend/app/services/recipe_switcher.py::start_recipe_on_host` → `build_runtime_from_recipe` + `runtime_manager.start_runtime` | ADR-077 — kein zweiter Lebenszyklus; Duo (`nodes=2`) bis P3 = 409 mit Satz; MC spricht nur mit dem Head |
-| Rezepte & Umschalter: Startbefehl-Pflicht | `backend/app/routers/runtimes.py::_require_launch_command` (`COMMAND_DRIVEN_RUNTIME_TYPES` in `recipe_switcher.py`) | ADR-077 — Router-Regel, KEIN DB-NOT-NULL (Cloud/LM Studio haben legitim keinen Befehl) |
-| Rezepte & Umschalter: alte sparkrun-Zeilen | `backend/app/services/local_registry.py::normalise_legacy_engine` / `repair_legacy_sparkrun_rows` (Startup) | ADR-077 — umwandeln, nie löschen: mit Befehl → `vllm_docker`, ohne → `ssh_process` + „Startbefehl fehlt" |
-| Frontend-Page | `frontend-v2/src/app/{page}/page.tsx` | Ggf. `lib/api.ts` + types |
-| Browsebare Datei-Wurzel hinzufügen/ändern | `backend/app/services/fs_roots.py` (Registry, SSoT) | Nie `secrets`/Token-Config browsebar machen (ADR-040) |
-| Datei-Zugriff (list/stat/stream) | `backend/app/services/fs_service.py` (einziger Containment-Guard) | Nie an `fs_service` vorbei os.listdir/open |
-| Deliverable-Pfad-Auflösung | `backend/app/services/fs_service.py::resolve_deliverable` (runtime-aware) | `deliverable_fs_resolver` + `tasks.py` delegieren nur |
-| Files-API / `/files`-Seite | `backend/app/routers/files.py` + `frontend-v2/src/app/files/page.tsx` | `api.files` Namespace + `file_index` (Accelerator) |
+| New task status / workflow | `backend/app/models/task.py` + Routers + Frontend types | Watchdog + Task Lifecycle |
+| Runtime switch per agent | `backend/app/services/agent_runtime_switch.py` (atomic) | Tests + UI modal in `RuntimeSwitchModal.tsx` |
+| Runtime drift probing / interval | `backend/app/services/runtime_watcher.py` (`settings.runtime_watcher_interval`/`_enabled`) | ADR-054 — 2-Probe-Confirm, `/runtimes/live-status` |
+| Tok/s pulse per box (heat strip data) | `backend/app/services/runtime_pulse.py` (`settings.runtime_pulse_interval`, 0=off) + `routers/hosts.py::host_pulse` | Runtimes stage v2 PR 1 — Prometheus scrape only when `runtime_live` is reachable, Redis ring `mc:host:{id}:pulse` |
+| Runtime auto-recovery (one start attempt after a confirmed outage) | `backend/app/services/runtime_watcher.py` (`settings.runtime_auto_recovery_enabled`) | Kill switch `RUNTIME_AUTO_RECOVERY_ENABLED=false`; cooldown 15 min, give up after 2 failed attempts. Switch grace stays active |
+| Agent model sync after drift | `backend/app/services/runtime_propagation.py` (`docker restart`, no respawn) | ADR-054 — circuit breaker 3 failed attempts, force route `POST /runtimes/db/{slug}/sync-agents` |
+| Engine control (autostart flag) | `backend/app/services/runtime_autostart.py` (SSH via `runtime_manager._ssh_run`) | ADR-057 — `runtimes.autostart_supported`/`autostart_flag_path`, `GET/POST /runtimes/db/{slug}/autostart`, `AutostartToggle.tsx` |
+| Docker Compose image mapping | `backend/app/services/compose_renderer.py` (DB-driven) | `docker/docker-compose.agents.yml` is generator-managed |
+| Hermes Worker (host-side) | `scripts/hermes-bridge.py` + `~/.openclaw/agents/hermes/` | ADR-029 — its own bridge, NOT cli-bridge.py |
+| Per-agent timeout overrides | `agents.dispatch_config` JSON keys (`ack_timeout_minutes`, `idle_timeout_minutes`) + new Alembic migration | Idempotent migration analogous to 0096/0097; `task_runner._idle_threshold_for(agent)` reads a 4-level priority. See ADR-031. |
+| Silent-abort block threshold | `agents.dispatch_config["stuck_block_minutes"]` (per agent) + `config.lifecycle_watchdog_enabled` (kill switch) | `task_runner._stuck_block_threshold_for(agent, runtime)`: the override is FLOORED (`max(role_idle, 20)` — Prime Directive, never below the recovery threshold). cli-bridge only (guard 0). See ADR-046. |
+| Docker agent image | `docker/mc-agent-base/{Dockerfile, entrypoint.sh, poll.sh}` | Rebuild with `--no-cache`, recreate container |
+| omp harness image | `docker/omp-bridge/{Dockerfile, entrypoint.sh, bridge.py, omp-recycler.sh}` (`mc-omp-agent:latest`) | ADR-045 — `bridge.py --serve` Poll→omp→Lifecycle. Routing: `compose_renderer.pick_image_for_runtime` + `internal.build_runtime_env` (`omp`-Branch) + `agent_runtime_switch` (ready_signals). GATED build |
+| tmux behavior | `docker/mc-agent-base/entrypoint.sh` (`.tmux.conf` write) | Rebuild |
+| New chat channel (Slack, …) | `backend/app/services/chat_<channel>.py` (implements `ChatAdapter`) + entry in `chat_adapter._registry()` + harness in `backend/tests/chat_harnesses.py` | ADR-072 — do NOT touch any channel-neutral file; the TCK `tests/test_chat_adapter_tck.py` runs automatically and is red without a harness |
+| New check "test + age" (API key, channel, box, endpoint) | `backend/app/services/config_checks/kinds.py`: one `register(CheckKind(...))` per check type or one `SECRET_TESTERS` entry per API key (procedure + cost hint `free`/`rate_limited`/`quota`; each procedure sets a reason code from `REASON_CODES` + parameters, the UI translates it via i18n — `message` is only English free text for the detail) | ADR-093 §2/§4 — result + timestamp in `config_checks` (one row per subject, `value_fingerprint` makes a replaced value "never tested" again); API `GET /config-checks`, `POST /config-checks/{kind}/{subject_id}/run`. Old test buttons call `config_checks.run_check` instead of their own logic |
+| Claude account (token status, reconnect, agents with an old token) | `backend/app/services/claude_account.py` + router `routers/claude_account.py` (`/api/v1/claude-account`), UI `frontend-v2/src/components/settings/ClaudeAccountTab.tsx` (Settings → Claude) | ADR-093 — status reads the check `secret`/`claude_code_oauth_token` (no call on read, E8a); "Reconnect" = `claude setup-token` in a throwaway container from the Claude agent image, token via `secrets_helper.upsert_secret_by_key`; restart via `POST /agents/{id}/restart`. Host agents keep reading the token from `.env` |
+| Chat rule (what is mirrored, how loud, quiet hours, routing) | `backend/app/services/chat_outbound.py` or `chat_inbound.py` | ADR-072 — never rebuild it in an adapter; applies immediately to all channels |
+| Turn a chat channel on/off | `.env` `CHAT_CHANNELS=` (comma list, several allowed; empty = no explicit selection) + channel-specific switch (Telegram: `TELEGRAM_TEAM_CHAT_ENABLED`, setup: `docs/setup/telegram.md`; Slack: `SLACK_TEAM_CHAT_ENABLED` + `SLACK_DEFAULT_CHANNEL`, setup: `docs/setup/slack.md`) | ADR-072 — no active channel is a silent no-op, no code is removed |
+| Sessions chat: connect a new CLI harness | `backend/app/services/transcript_chat.py` (parser + tailer), `pane_state.py` (probe), `agent_chat_input.py` (input) | ADR-073 — Mandatory discovery first: `~/.claude/skills/mc-chat-cli-adapter/SKILL.md`; never make the SSE core / frontend reducer CLI-specific |
+| Sessions chat: event schema / parsing rule | `backend/app/services/transcript_chat.py::parse_transcript_line` | Frontend `lib/chatTypes.ts` keep in sync (event shapes mirrored) |
+| Sessions chat: input channel / recycler marker | `backend/app/services/agent_chat_input.py` | A separate Enter frame per transport is mandatory (ADR-073) — never text+Enter in one frame |
+| Group chat: group/members/config | `backend/app/models/group.py` + `services/group_service.py` + `routers/groups.py` (migration 0181) | ADR-075 — the history lives as messages on `Thread(kind="group")`, NO separate message system; goal is required, members only comm_v2 |
+| Group chat: delivery/visibility | `services/thread_scope.py` (group join) + `routers/agents.py::_group_message_visible_to` (mention filter) | ADR-075 — one scope rule for delivery AND the right to reply; agent posts without a mention structurally wake NOBODY (storm protection) — never weaken |
+| Group chat: round flow/cap/verdict | `services/group_runner.py` (brief, collect, lead turn, cascade) | ADR-075 — the engine NEVER calls an LLM; change the verdict marker + cascade order only with a test; timeout notes carry no mentions |
+| Group chat: UI (room, sidebar, result panel) | `frontend-v2/src/components/groupchat/*` + `hooks/useGroupStream.ts` | ADR-075 — lives INSIDE the Sessions page; texts only via the `sessions.groups` i18n (de+en); speakers stay achromatic; never claim a state when the SSE stream is gone |
+| Recipes & switcher: add a new recipe | `backend/config/local-recipes.json` (seed) or catalog row `local_recipes` with `engine`, `launch_template` (required: the launch command is built from it), `port`, `topology` `{"nodes":1\|2}` | ADR-077 — ONLY the number of boxes goes into the recipe, never devices; no device data/model names of the operator in the repo (leak gate). Skill `mc-recipe-integration` |
+| Recipes & switcher: rule "fits / startable / reason" | `backend/app/services/recipe_switcher.py::list_host_recipes` (reasons as sentences: `REASON_*`, `reason_port_busy`) | ADR-077 — the backend computes, `HostRecipeSwitcher.tsx` only displays; never rebuild a second rule in the frontend |
+| Recipes & switcher: start from the catalog | `backend/app/services/recipe_switcher.py::start_recipe_on_host` → `build_runtime_from_recipe` + `runtime_manager.start_runtime` | ADR-077 — no second lifecycle; duo (`nodes=2`) until P3 = 409 with a sentence; MC talks only to the head |
+| Recipes & switcher: launch command required | `backend/app/routers/runtimes.py::_require_launch_command` (`COMMAND_DRIVEN_RUNTIME_TYPES` in `recipe_switcher.py`) | ADR-077 — router rule, NOT a DB NOT NULL (cloud/LM Studio legitimately have no command) |
+| Recipes & switcher: old sparkrun rows | `backend/app/services/local_registry.py::normalise_legacy_engine` / `repair_legacy_sparkrun_rows` (startup) | ADR-077 — convert, never delete: with a command → `vllm_docker`, without → `ssh_process` + "launch command missing" |
+| Frontend page | `frontend-v2/src/app/{page}/page.tsx` | `lib/api.ts` + types if needed |
+| Add/change a browsable file root | `backend/app/services/fs_roots.py` (registry, SSoT) | Never make `secrets`/token config browsable (ADR-040) |
+| File access (list/stat/stream) | `backend/app/services/fs_service.py` (the only containment guard) | Never use os.listdir/open around `fs_service` |
+| Deliverable path resolution | `backend/app/services/fs_service.py::resolve_deliverable` (runtime-aware) | `deliverable_fs_resolver` + `tasks.py` only delegate |
+| Files-API / `/files` page | `backend/app/routers/files.py` + `frontend-v2/src/app/files/page.tsx` | `api.files` Namespace + `file_index` (Accelerator) |
 | Design-Token | `frontend-v2/src/styles/globals.css` (`@theme`) | — |
 | New panel, page, command or card (an entry at an extension point) | One `register()` entry in the registry of the extension point (`frontend-v2/src/extensionPoints/…`) + label keys in `en.json` and `de.json` | ADR-107 — a row in `docs/extension-points.json` + `python3 tools/render-extension-points.py`; never a second list or an `if` over ids |
 
-**Vor grösseren Änderungen:** `python3 tools/generate-code-map.py` + `docs/code-map.md` lesen (Dependency-Graph).
+**Before larger changes:** `python3 tools/generate-code-map.py` + read `docs/code-map.md` (dependency graph).
 
 ---
 
-## Referenzen
+## References
 
-- **Projekt-Regeln:** [`CLAUDE.md`](../CLAUDE.md) (Root)
-- **Code Map (Dependencies):** `docs/code-map.md` — generiert lokal via `python3 tools/generate-code-map.py`, gitignored, kein Checked-in-Dokument
-- **Agent State:** `docs/agent-state.md` — generiert lokal via `python3 tools/generate-agent-map.py`, gitignored, kein Checked-in-Dokument
+- **Project rules:** [`CLAUDE.md`](../CLAUDE.md) (root)
+- **Code Map (Dependencies):** `docs/code-map.md` — generated locally via `python3 tools/generate-code-map.py`, gitignored, not a checked-in document
+- **Agent State:** `docs/agent-state.md` — generated locally via `python3 tools/generate-agent-map.py`, gitignored, not a checked-in document
 - **Releases:** [`CHANGELOG.md`](../CHANGELOG.md)
 - **Design Decisions:** [`docs/decisions/`](decisions/)
 
 ---
 
-## Änderungshistorie (high-level)
+## Change history (high-level)
 
 - **2026-12-04** — **Extension points and building blocks (ADR-107), docs only.** New §8;
   catalog `docs/extension-points.json` → `docs/extension-points.md` (101 places: 34 registry or
   hook, 55 hardwired, 7 missing, 5 locked on purpose), renderer `tools/render-extension-points.py`,
   guard `backend/tests/test_extension_points_catalog.py`, rule `R-extension-points-catalog-current`.
   No runtime code; the stage-1 registries follow PR by PR.
-- **2026-11-13** — **Pause holds the poll too (ADR-089 Nachtrag 2026-11-13).** `agent_poll`
+- **2026-11-13** — **Pause holds the poll too (ADR-089 addendum 2026-11-13).** `agent_poll`
   (`_paused_hold` in `backend/app/routers/agents.py`) hands a paused agent no card — fresh,
   phase approval or undelivered — and answers `idle` + `agent_paused`; a card in flight keeps
   its answer and running work is still reported. The undispatched-card watcher skips a paused
   agent's card. Before, a paused agent's poll still claimed any card assigned to it, so *Pause*
   could not stop an MCP worker (ADR-101). Rule `R-paused-holds-poll` replaces
   `R-paused-poll-takes-assigned`; guard `backend/tests/test_paused_agent_poll_hold.py`.
-- **2026-11-13** — **A replaced agent token is refused at once (ADR-010 Nachtrag).**
+- **2026-11-13** — **A replaced agent token is refused at once (ADR-010 addendum).**
   The Redis token cache (`mc:agent-auth:{SHA256(token)}`) now stores the agent id plus a
   fingerprint of the stored token hash; `_resolve_agent_from_token` (`backend/app/auth.py`)
   accepts a hit only while the agent still has that hash. Before, an old token kept working
@@ -1890,229 +1890,229 @@ Alle ADRs in `docs/decisions/`:
   (`PUT/GET/DELETE /mc/sessions`) and the address `/s/<token>/` **next to** `/a/<slug>/`; everything created
   over the address belongs to the session; ending cuts its connections, closes its tabs and contexts. No
   caller in operation yet (harness wiring follows); invisible to the operator.
-- **2026-09-10** — **Jarvis' Sprachmodell wird Runtime-Bindung (ADR-082):** `JarvisVoiceAdapter`
-  in `HOST_ADAPTERS` (ADR-064-Muster) macht Jarvis im MC-Runtime-Picker umschaltbar wie jeden
-  anderen Agenten — bisher las `voice_worker/main.py` den Provider nur aus der Container-Env
-  (`VOICE_PROVIDER`/`VOICE_MODEL`, ADR-060). Neues Wire-Protokoll `"voice"` in
-  `harness_compat.py` (`VOICE_RUNTIME_TYPES`, klassifiziert VOR `_OPENAI_TYPES` — sonst würde
-  `voice_openai` als generischer OpenAI-Provider durchrutschen und jeder openai-sprechende
-  CLI-Harness erschiene kompatibel). Neue Route `GET /api/v1/agent/voice/config` (nur Harness
-  `jarvis`, sonst 403; nie Schlüsselmaterial, fail-soft `{provider:"openai", model:null, …}`
-  ohne Bindung). `voice_worker/main.py::entrypoint()` pullt die Bindung vor jedem Anruf (LiveKit
-  gibt pro Anruf einen frischen Room → Wechsel wirkt ohne Container-Neustart). Entscheidungslogik
-  (`jarvis_core/voice_provider.py::resolve_voice_choice`) bewusst ohne `livekit`-Import, damit sie
-  im normalen Backend-Testlauf läuft (Lehre 2026-08-21: zehn Worker-Tests skippten vorher still,
-  weil `livekit` in der Backend-venv fehlt). Modellwechsel läuft über die bereits vorhandene
-  `PATCH /api/v1/runtimes/db/{slug}` + `mark_agents_for_sync`-Propagation (ADR-054/078) — kein
-  neuer Code nötig, sobald der Adapter registriert ist. Kein Migrations-Bedarf (`agents.harness =
-  'jarvis'` stand bereits in der DB). Ersetzt den nie gemergten ADR-074-Entwurf (PR #339).
-  **Follow-up gleicher Tag:** OpenAIs neue Live API (`v1/live/sessions`) ist ein disjunktes
-  Wire-Protokoll von Realtime (`gpt-live-*`-Modelle) — die Bindung trägt jetzt zusätzlich
-  `api: "realtime"|"live"` (`jarvis_core.voice_provider.classify_voice_api`, EINE Regel für
-  Backend + Worker). `voice_worker/main.py` bekommt eine `_API_TRANSPORTS`-Registry (heute
-  nur `realtime`); bindet der Picker Jarvis an `gpt-live-*`, refused `entrypoint()` das LAUT
+- **2026-09-10** — **Jarvis' voice model becomes a runtime binding (ADR-082):** `JarvisVoiceAdapter`
+  in `HOST_ADAPTERS` (ADR-064-Muster) makes Jarvis switchable in the MC runtime picker like any
+  other agents — until now `voice_worker/main.py` read the provider only from the container env
+  (`VOICE_PROVIDER`/`VOICE_MODEL`, ADR-060). New wire protocol `"voice"` in
+  `harness_compat.py` (`VOICE_RUNTIME_TYPES`, classified BEFORE `_OPENAI_TYPES` — otherwise
+  `voice_openai` would slip through as a generic OpenAI provider and every OpenAI-speaking
+  CLI harness would appear compatible). New route `GET /api/v1/agent/voice/config` (only harness
+  `jarvis`, otherwise 403; never key material, fail-soft `{provider:"openai", model:null, …}`
+  without a binding). `voice_worker/main.py::entrypoint()` pulls the binding before every call (LiveKit
+  gives a fresh room per call → the switch takes effect without a container restart). Decision logic
+  (`jarvis_core/voice_provider.py::resolve_voice_choice`) deliberately without a `livekit` import, so it runs
+  in the normal backend test run (lesson 2026-08-21: ten worker tests were silently skipped before,
+  because `livekit` is missing in the backend venv). Model switching runs via the already existing
+  `PATCH /api/v1/runtimes/db/{slug}` + `mark_agents_for_sync` propagation (ADR-054/078) — no
+  no new code needed once the adapter is registered. No migration needed (`agents.harness =
+  'jarvis'` was already in the DB). Replaces the never-merged ADR-074 draft (PR #339).
+  **Same-day follow-up:** OpenAI's new Live API (`v1/live/sessions`) is a disjoint
+  wire protocol from Realtime (`gpt-live-*` models) — the binding now additionally carries
+  `api: "realtime"|"live"` (`jarvis_core.voice_provider.classify_voice_api`, ONE rule for
+  Backend + Worker). `voice_worker/main.py` gets an `_API_TRANSPORTS` registry (today
+  only `realtime`); if the picker binds Jarvis to `gpt-live-*`, `entrypoint()` refuses that LOUDLY
   (Log + `POST /api/v1/agent/voice/unsupported-model` → Activity-Event
-  `agent.voice_unsupported_model`) statt mit falschem Endpoint zu scheitern, und fällt auf
-  die Env-Defaults zurück. Kein Live-Transport in diesem PR — der nächste ist ein Builder +
-  ein Registry-Eintrag.
+  `agent.voice_unsupported_model`) instead of failing with the wrong endpoint, and falls back to
+  the env defaults. No live transport in this PR — the next one is a builder +
+  a registry entry.
 
-- **2026-09-10** — **GPT-Live-Transport, `_API_TRANSPORTS["live"]` implementiert (ADR-083):**
-  füllt den von ADR-082 bewusst offengelassenen Platz — `_build_live_transport()` baut
-  `GPTLiveModel` (OpenAI Live API, LiveKit-PR #7212, vorab per PR-SHA im konsolidierten
-  `voice_worker/Dockerfile` installiert, kein separates Test-Image). `delegation="responses"`:
-  ein Backend-Modell (Default `gpt-5.6-luna`, eigene Env `JARVIS_LIVE_BACKEND_MODEL`, getrennt
-  von `JARVIS_FRONTIER_MODEL`) ruft die `@function_tool`-Methoden wie gehabt — kein Umbau der
-  ~20 Tool-Handler. Instructions-Split: kurze Voice-Layer-Persona (Stil/Tempo/Lachen/
-  Tonlagen-Regie, kein Selbstvorstellungs-Verbot) als Top-Level-Agent-`instructions`, volle
-  Verfahrens-/Honesty-/`CONFIRMATION ECHO`-Regeln im Backend-`responses_options.instructions`.
-  Situative Begrüssung (`jarvis_core/voice_greeting.py`, livekit-frei) statt Zahlen-Report,
-  echte Tageszeit-Wortwahl. Latenz-Tuning nach Marks erstem Anruf: 16s → ~3s
+- **2026-09-10** — **GPT-Live-Transport, `_API_TRANSPORTS["live"]` implemented (ADR-083):**
+  fills the slot ADR-082 deliberately left open — `_build_live_transport()` builds
+  `GPTLiveModel` (OpenAI Live API, LiveKit-PR #7212, pre-installed by PR SHA in the consolidated
+  `voice_worker/Dockerfile` (no separate test image). `delegation="responses"`:
+  a backend model (default `gpt-5.6-luna`, its own env `JARVIS_LIVE_BACKEND_MODEL`, separate
+  of `JARVIS_FRONTIER_MODEL`) calls the `@function_tool` methods as before — no rework of the
+  ~20 tool handlers. Instructions split: short voice-layer persona (style/pace/laughter/
+  tone-of-voice direction, no self-introduction ban) as top-level agent `instructions`, full
+  procedure/honesty/`CONFIRMATION ECHO` rules in the backend `responses_options.instructions`.
+  Situational greeting (`jarvis_core/voice_greeting.py`, livekit-free) instead of a numbers report,
+  real time-of-day wording. Latency tuning after the operator's first call: 16s → ~3s
   (`reasoning=low`/`text-verbosity=low`/`service_tier=priority`/`max_output_tokens=400`,
-  `delegation_latency_s`-Log). Typisierte `openai.types.beta.realtime.session.TurnDetection`
-  behebt einen unabhängigen Regressions-Fund im Realtime-Fallback
-  (livekit-plugins-openai≥~1.7 lehnt ein dict ab). **Review-Fix (rev-490):** neue Seed-Runtime
-  `voice-openai-live` (`gpt-live-1`) in `backend/config/runtimes.json` — ohne manuelle Bindung
-  im Runtime-Picker bleibt Jarvis auf Realtime, auch mit diesem PR gemergt.
-  `entrypoint()`s Guard erzwingt jetzt einen Realtime-Fallback (nicht nur ein Env-Re-Resolve)
-  wenn `api="live"` gebunden ist aber `GPTLiveModel` auf dem Image fehlt.
+  `delegation_latency_s` log). Typed `openai.types.beta.realtime.session.TurnDetection`
+  fixes an independent regression finding in the realtime fallback
+  (livekit-plugins-openai≥~1.7 rejects a dict). **Review fix (rev-490):** new seed runtime
+  `voice-openai-live` (`gpt-live-1`) in `backend/config/runtimes.json` — without a manual binding
+  in the runtime picker Jarvis stays on Realtime, even with this PR merged.
+  `entrypoint()`'s guard now enforces a realtime fallback (not just an env re-resolve)
+  when `api="live"` is bound but `GPTLiveModel` is missing on the image.
 
-- **2026-09-02** — **Ein Rezept-Modell + Rezept-Umschalter (ADR-077, #388 Backend, #389
-  Frontend):** Rezept = Engine · Startbefehl (Pflicht) · Port · Topologie (Anzahl Boxen).
+- **2026-09-02** — **One recipe model + recipe switcher (ADR-077, #388 Backend, #389
+  Frontend):** Recipe = engine · start command (required) · port · topology (number of boxes).
   `local_recipes.topology` `{"nodes":1|2}` + `port` (Migration 0191, additiv). sparkrun ist
-  kein Konzept mehr: `services/sparkrun_manager.py`, `POST /runtimes/{id}/switch-recipe`,
-  das `sparkrun_managed`-Gate und `SparkRecipeSwitcher.tsx` entfernt; alte Katalogzeilen
-  werden beim Start umgewandelt (`repair_legacy_sparkrun_rows` → `vllm_docker`), nie
-  gelöscht. Eine Schnittstelle für beide Umschalter: `GET/POST /api/v1/hosts/{id}/recipes`
+  no longer a concept: `services/sparkrun_manager.py`, `POST /runtimes/{id}/switch-recipe`,
+  the `sparkrun_managed` gate and `SparkRecipeSwitcher.tsx` removed; old catalog rows
+  are converted at startup (`repair_legacy_sparkrun_rows` → `vllm_docker`), never
+  deleted. One interface for both switchers: `GET/POST /api/v1/hosts/{id}/recipes`
   (`routers/host_recipes.py` + `services/recipe_switcher.py`) — `fit`/`startable`/`running`/
-  `reason` backend-seitig, Gründe als Sätze, `HostRecipeSwitcher.tsx` zeigt nur.
-  `launch_command` Pflicht im Router (`_require_launch_command`), nicht als DB-NOT-NULL.
-  Kein neuer Multi-Host-Startcode: MC spricht nur mit dem Head; Duo-Start bis P3 = 409.
-  Auslöser: Umschalter stumm (`sparkrun_managed`), `runtime_hosts` leer/ohne Schreibpfad,
-  Zweibox-Rezept ohne Startbefehl. Supersedes ADR-059 (Prozess-Check bleibt).
-- **2026-08-20** — **Multi-Agent-Gruppenchat V1, Sessions-UI (ADR-075, PR C):** Gruppen leben
-  in der bestehenden `/sessions`-Seite, nicht auf einer eigenen Insel (Lehre aus der
-  ungenutzten Loops-Seite). Neu unter `frontend-v2/src/components/groupchat/`: GroupRow +
-  AvatarStack (Sidebar-Sektion GRUPPEN zuoberst, ein Zustands-Chip, wartende Gruppen oben),
-  GroupChatView (Kopf mit Ziel + ▶⏸⏹, Runden-Trenner über `brief_seq`, Gate-Karte),
-  GroupMessage/RoundDivider (streng achromatisch — Sprecher tragen keine Farbe),
-  GroupStatusLine (wahrhaftige Zustände inkl. „Status unklar" bei totem Strom),
-  GroupComposer (@-Mention-Palette), GroupGateCard, ResultDocPanel (Versions-Blätterer je
-  Runde), CreateGroupModal (nur 2 Pflichtfelder). Datenhaken `hooks/useGroupStream.ts`
-  (SSE + Polling-Netz + seq-Merge), Typen `lib/groupTypes.ts`, `api.groups.*`.
-  `MarkdownContent` aus ChatMessage extrahiert (ein Renderer für beide Chats). i18n
-  vollständig zweisprachig unter `sessions.groups` (de + en, 76 Schlüssel).
-- **2026-08-20** — **Multi-Agent-Gruppenchat V1, Runden-Engine (ADR-075, PR B):**
-  `services/group_runner.py` — GroupRunnerService (15s-Tick, Redis-Lock): parallele
-  Runden (Runde 1 blind), Timeout-Skip mit ehrlicher Notiz, Lead-Synthese-Turn mit
-  Zwangsformat (`ZIEL ERREICHT | WEITER | FRAGE AN OPERATOR`), Dokument-Snapshot je Runde
-  (+Unverändert-Notiz), Deckel-Kaskade (Circuit-Breaker → Gate → Ziel →
-  Fortschritts-Bremse → max_rounds → max_duration → Budget → Human-Gate).
-  `group_gate`-Approvals (Migration 0182: `approvals.board_id` nullable — Gruppen sind
-  board-frei), Resolve-Zwilling in `routers/approvals.py`. Anti-Ping-Pong-Deckel für
-  Agent-Mention-Ketten in `agent_scoped` (live_max_turns_per_impulse). Endpoints
-  start/pause/stop + rounds + document?version=n. Meetings offiziell DEPRECATED.
-- **2026-08-20** — **Multi-Agent-Gruppenchat V1, Fundament (ADR-075, PR A):** Eine Gruppe =
-  `Thread(kind="group")` + `agent_groups` + `group_members` (Migration 0181). Scope über
-  `thread_scope` (Mitglied hört UND antwortet, eine Regel), Zustellung mention-gefiltert
-  (Sturm-Schutz strukturell), Agenten-@-Mentions werden im Antwort-Pfad gegen die
-  Mitglieder aufgelöst, SSE-Kanal `mc:events:group:{id}`. Neu: `services/group_service.py`,
-  `routers/groups.py` (CRUD, Nachrichten, Ergebnis-Dokument, eligible-members).
-  Ergebnis-Dokument-Skelett unter `references/groups/<slug>/result.md` (ReferenceFile beim
-  Lead). Runden-Engine folgt als PR B (`group_runner`), UI als PR C.
-- **2026-08-16** — **Sessions-Chat-View: read-only Transkript-Tailing + tmux-Eingabe als
-  zweite Surface (ADR-073):** `/sessions` bekommt eine Codex/Claude-Code-Web-artige
-  Chat-Ansicht **neben** der unveränderten interaktiven TUI, statt sie zu ersetzen. Neu:
-  `services/transcript_chat.py` (Parser für Claude Codes live geschriebenes
-  JSONL-Transkript + `ChatTailerManager` — 1s-Poll, refcounted über alle offenen Tabs,
-  Offset synchron bei `acquire()` geseedet damit ein Erstverbinden nicht das gesamte
-  Transkript als „live" repliziert, binäre Byte-Reads gegen UTF-8-Split, Dedup auf
-  Top-Level-`uuid` wie in `token_harvester`), `services/pane_state.py` (Heuristik-Sonde
-  für Permission-Prompts/Menüs, die das Transkript nicht enthält — kein Treffer =
-  `unknown`, nie geraten), `services/agent_chat_input.py` (Eingabe über dieselben
-  Docker-exec-tmux-send-keys/host-pty-bridge-Kanäle wie das bestehende Live-Terminal,
-  Text und submittierender `Enter` **immer als getrennte Frames**, sonst schluckt die
-  Claude-TUI den Enter als Teil eines Pastes), `routers/agent_chat.py` (`GET
+  `reason` on the backend side, reasons as sentences, `HostRecipeSwitcher.tsx` only displays.
+  `launch_command` required in the router (`_require_launch_command`), not as a DB NOT NULL.
+  No new multi-host start code: MC talks only to the head; duo start until P3 = 409.
+  Trigger: switcher silent (`sparkrun_managed`), `runtime_hosts` empty/without a write path,
+  two-box recipe without a start command. Supersedes ADR-059 (process check stays).
+- **2026-08-20** — **Multi-agent group chat V1, Sessions-UI (ADR-075, PR C):** Groups live
+  in the existing `/sessions` page, not on its own island (lesson from the
+  unused loops page). New under `frontend-v2/src/components/groupchat/`: GroupRow +
+  AvatarStack (sidebar section GROUPS at the top, one state chip, waiting groups on top),
+  GroupChatView (header with goal + ▶⏸⏹, round dividers via `brief_seq`, gate card),
+  GroupMessage/RoundDivider (strictly achromatic — speakers carry no color),
+  GroupStatusLine (truthful states including "Status unclear" when the stream is dead),
+  GroupComposer (@-mention palette), GroupGateCard, ResultDocPanel (version pager per
+  round), CreateGroupModal (only 2 required fields). Data hook `hooks/useGroupStream.ts`
+  (SSE + polling safety net + seq merge), types `lib/groupTypes.ts`, `api.groups.*`.
+  `MarkdownContent` extracted from ChatMessage (one renderer for both chats). i18n
+  fully bilingual under `sessions.groups` (de + en, 76 keys).
+- **2026-08-20** — **Multi-agent group chat V1, Round engine (ADR-075, PR B):**
+  `services/group_runner.py` — GroupRunnerService (15s tick, Redis lock): parallel
+  rounds (round 1 blind), timeout skip with an honest note, lead synthesis turn with
+  forced format (the German keywords `ZIEL ERREICHT | WEITER | FRAGE AN OPERATOR`, parsed by `group_runner.py`), document snapshot per round
+  (+unchanged note), cap cascade (circuit breaker → gate → goal →
+  progress brake → max_rounds → max_duration → budget → human gate).
+  `group_gate` approvals (Migration 0182: `approvals.board_id` nullable — groups are
+  board-free), resolve twin in `routers/approvals.py`. Anti-ping-pong cap for
+  agent mention chains in `agent_scoped` (live_max_turns_per_impulse). Endpoints
+  start/pause/stop + rounds + document?version=n. Meetings officially DEPRECATED.
+- **2026-08-20** — **Multi-agent group chat V1, Foundation (ADR-075, PR A):** A group =
+  `Thread(kind="group")` + `agent_groups` + `group_members` (migration 0181). Scope via
+  `thread_scope` (member hears AND replies, one rule), delivery mention-filtered
+  (storm protection, structural), agent @-mentions are, in the reply path, resolved against the
+  members, SSE channel `mc:events:group:{id}`. New: `services/group_service.py`,
+  `routers/groups.py` (CRUD, messages, result document, eligible members).
+  Result document skeleton under `references/groups/<slug>/result.md` (ReferenceFile on the
+  lead). Round engine follows as PR B (`group_runner`), UI as PR C.
+- **2026-08-16** — **Sessions-Chat-View: read-only transcript tailing + tmux input as
+  zweite Surface (ADR-073):** `/sessions` gets a Codex/Claude-Code-web-style
+  chat view **next to** the unchanged interactive TUI, instead of replacing it. New:
+  `services/transcript_chat.py` (parser for Claude Code's live-written
+  JSONL transcript + `ChatTailerManager` — 1s poll, refcounted across all open tabs,
+  offset seeded synchronously at `acquire()` so that a first connect does not replicate the entire
+  transcript as "live", binary byte reads against UTF-8 splits, dedup on
+  top-level `uuid` as in `token_harvester`), `services/pane_state.py` (heuristic probe
+  for permission prompts/menus that the transcript does not contain — no match =
+  `unknown`, never guessed), `services/agent_chat_input.py` (input via the same
+  Docker-exec-tmux-send-keys/host-pty-bridge channels as the existing live terminal,
+  text and submitting `Enter` **always as separate frames**, otherwise the
+  Claude TUI swallows the Enter as part of a paste), `routers/agent_chat.py` (`GET
   /agents/{id}/chat/history`, `GET .../chat/stream` SSE, `POST .../chat/input`,
   `POST .../chat/keys`, `POST .../chat/effort`, `GET .../chat/diff`), Frontend
   `components/chat/*` (ChatView, Composer, ApprovalCard, ToolRow, ThinkingRow,
   ToolGroup, SubagentGroup, StatusLine, ContextPanel, ChatOptionsSheet, PanelRail,
   DiffPanel, TerminalPanel, SessionSidebar) +
   `lib/chatTypes.ts`/`hooks/useChatStream.ts`.
-  **`usage.components`** (`{input, cacheRead, cacheCreation, output}`) liegt neben
-  dem summierten `inputTokens` und traegt die Aufschluesselung fuer `ContextPanel`
-  (das Popover hinter dem Kontext-Ring). Frische CLI-Statuszeilen-Daten gewinnen
-  ueber die Transkriptzeile: die beschreibt einen einzelnen Zug, die Statuszeile das
-  ganze lebende Fenster. Fehlt `components`, zeigt das Panel nur belegt/frei statt
-  Segmente zu erfinden.
-  **`capabilities`** (`{effortLevels, canSwitchEffort}`, aus
-  `agent_chat_input.effort_capabilities`) liegt auf der History-Antwort und baut den
-  Effort-Chip: gerendert wird ausschliesslich die gemeldete Liste, damit eine neue
-  CLI-Version eine Backend-Konstante aendert und nicht die UI. Host-Agents (Boss
-  eingeschlossen) melden eine leere Liste + `canSwitchEffort: false` — der Chip zeigt
-  die Stufe dann nur an, statt einen Picker anzubieten, der nicht funktionieren kann.
-  Die Persistenz-Semantik unterscheidet sich pro Stufe (low/medium/high/xhigh werden
-  zum Standard, max/ultracode gelten nur fuer die Session) — siehe ADR-073. **Boss-Privacy-Filter fail-closed**
-  wiederverwendet `token_harvester._should_attribute_boss_path` (Boss' `~/.claude` teilt
-  sich mit den privaten Sessions des Operators — jeder Lesefehler fällt auf verweigert). **Recycler-
-  Kopplung:** Chat-Eingabe touched jetzt den Agent-Recycler-Idle-Marker mit, sonst
-  killte der Recycler laufende Chat-Gespräche mit sonst idle Agenten mitten im Turn
-  (Live-Gate-Befund). **Context-Meter** bevorzugt die CLI-eigene Statusline-State-Datei
-  (`docker/shared/statusline-mc.sh`) vor der statischen Modell→Fenstergrösse-Schätzung.
-  Adapter-Kontrakt (Session-Resolution+Parser / Tailer / Eingabe / Pane-Sonde) hält die
-  Tür für weitere CLI-Harnesses offen (Muster wie ADR-064/ADR-071); v1 nur Claude-Code
-  (8 Docker-Agenten + Boss), Hermes/Jarvis/Sparky zeigen ehrlich „kein Transkript
-  verfügbar". Additiv, kein bestehender Dispatch-/Terminal-Pfad geändert — Rollback =
+  **`usage.components`** (`{input, cacheRead, cacheCreation, output}`) sits next to
+  the summed `inputTokens` and carries the breakdown for `ContextPanel`
+  (the popover behind the context ring). Fresh CLI status-line data wins
+  over the transcript line: it describes a single turn, the status line the
+  whole live window. If `components` is missing, the panel shows only used/free instead of
+  inventing segments.
+  **`capabilities`** (`{effortLevels, canSwitchEffort}`, from
+  `agent_chat_input.effort_capabilities`) sits on the history response and builds the
+  effort chip: only the reported list is rendered, so that a new
+  CLI version changes a backend constant and not the UI. Host agents (Boss
+  included) report an empty list + `canSwitchEffort: false` — the chip then only shows
+  the level, instead of offering a picker that cannot work.
+  The persistence semantics differ per level (low/medium/high/xhigh become
+  the default, max/ultracode apply only to the session) — see ADR-073. **Boss privacy filter fail-closed**
+  reuses `token_harvester._should_attribute_boss_path` (Boss' `~/.claude` shares
+  with the operator's private sessions — every read error falls back to denied). **Recycler
+  coupling:** chat input now also touches the agent recycler idle marker, otherwise
+  the recycler killed running chat conversations with otherwise idle agents mid-turn
+  (live-gate finding). **Context meter** prefers the CLI's own statusline state file
+  (`docker/shared/statusline-mc.sh`) before the static model→window-size estimate.
+  Adapter contract (session resolution+parser / tailer / input / pane probe) keeps the
+  door open for further CLI harnesses (pattern like ADR-064/ADR-071); v1 only Claude Code
+  (8 Docker agents + Boss), Hermes/Jarvis/Sparky honestly show "no transcript
+  available". Additive, no existing dispatch/terminal path changed — rollback =
   PR revert. Onboarding: `~/.claude/skills/mc-chat-cli-adapter/SKILL.md`. ADR-073.
 
-- **2026-07-28** — **ChatAdapter-Kontrakt für den Team-Chat (ADR-072):** Der Team-Chat wird kanal-neutral, damit ein zweiter Kanal (Slack) danebengesetzt werden kann, ohne die geteilte Logik anzufassen. Neu: `services/chat_adapter.py` (Protocol + Registry + Schalter `CHAT_CHANNELS` + Katalog — dasselbe Muster wie `HOST_ADAPTERS`/ADR-064), `chat_outbound.py` (Skip-Regeln inkl. Schleifenschutz, Absender-Auflösung, Ping-Regel, Nachtruhe, Fan-out über alle aktiven Kanäle), `chat_inbound.py` (Routing-Entscheidung: bekannter Raum → sein Thread, unbekannter Raum → nachfragen statt raten, kein Raum → DM mit Boss; `INBOUND_MESSAGE_KWARGS` trägt den Schleifenschutz), `chat_rooms.py` (Fan-out für task-done + 30-Tage-Purge), `chat_telegram.py` (`TelegramChatAdapter`). **Absender-Identität ist ein eigenes Konzept** — die neutrale Pipeline reicht `ChatSender(kind, display_name, agent_id)` durch; ein Kanal ohne `capabilities.sender_identity` (Telegram: ein einziger Bot) degradiert sie sichtbar zum Präfix, verliert sie nie. Umgehängt (kein Verhaltenswechsel): `messaging.post_message` spiegelt über `chat_outbound.mirror_message_to_all`, `task_lifecycle`/`routers/tasks`/`routers/agent_task_status` rufen `chat_rooms.handle_task_done`, `main._telegram_topic_purge_loop` ruft `chat_rooms.purge_rooms_tick`. Neuer TCK `backend/tests/test_chat_adapter_tck.py` parametrisiert über die registrierten Adapter, mit Pflicht-Harness je Kanal (`tests/chat_harnesses.py`) — ein registrierter Kanal ohne Harness macht die Suite rot. Telegram-Verhalten unverändert, alle bestehenden Telegram-Tests unangetastet grün. ADR-072.
+- **2026-07-28** — **ChatAdapter contract for the team chat (ADR-072):** The team chat becomes channel-neutral, so that a second channel (Slack) can be placed next to it without touching the shared logic. New: `services/chat_adapter.py` (protocol + registry + switch `CHAT_CHANNELS` + catalog — same pattern as `HOST_ADAPTERS`/ADR-064), `chat_outbound.py` (skip rules including loop protection, sender resolution, ping rule, quiet hours, fan-out across all active channels), `chat_inbound.py` (routing decision: known room → its thread, unknown room → ask instead of guess, no room → DM with Boss; `INBOUND_MESSAGE_KWARGS` carries the loop protection), `chat_rooms.py` (fan-out for task-done + 30-day purge), `chat_telegram.py` (`TelegramChatAdapter`). **Sender identity is a concept of its own** — the neutral pipeline passes `ChatSender(kind, display_name, agent_id)` through; a channel without `capabilities.sender_identity` (Telegram: a single bot) visibly degrades it to a prefix, never loses it. Rewired (no behavior change): `messaging.post_message` mirrors via `chat_outbound.mirror_message_to_all`, `task_lifecycle`/`routers/tasks`/`routers/agent_task_status` call `chat_rooms.handle_task_done`, `main._telegram_topic_purge_loop` calls `chat_rooms.purge_rooms_tick`. New TCK `backend/tests/test_chat_adapter_tck.py` parametrized over the registered adapters, with a mandatory harness per channel (`tests/chat_harnesses.py`) — a registered channel without a harness turns the suite red. Telegram behavior unchanged, all existing Telegram tests untouched and green. ADR-072.
 
-- **2026-07-22** — **W2.1 Delivery Foundation — native Turn-Signale, pull-basierte Zustellung, Adapter-TCK (ADR-071):** Dreistufiges Fundament für sichere Zustellung, byte-identische Flotte. (A) claude-code-Hooks (`UserPromptSubmit`/`Stop`) schreiben `<epoch> submit|stop` in `~/.turn-signal`; `detect_turn_state` liest sie zuerst (`TURN_SIGNAL_MODE=auto`), Pane-Scraping bleibt PFLICHT-Fallback (`Stop` feuert nicht bei Interrupt/Crash → `crashed` scrape-autoritativ). (B) `mc inbox`-Nudge + Pull-Delivery. (C) 4-Funktionen-Adapter-Kontrakt (`detect_turn_state`/`paste_and_submit`/`verify_paste`/`detect_pane_ui`) mit Signal-Hierarchie (natives Signal → strukturierter Output → Pane-Scraping+Fixtures), neuer Golden-Fixture-TCK `backend/tests/test_adapter_tck.py` (parametrisiert über `backend/tests/fixtures/panes/<cli>/` — neues CLI anbinden = Fixtures aufnehmen, Suite läuft automatisch mit), Fixture-Recorder `tools/record-pane-fixtures.sh` (nimmt Panes live aus Containern auf), Byte-Identitäts-Guard der zwei handgepflegten Lib-Kopien (`docker/mc-agent-base/lib/` + `docker/mc-claude-agent/lib/`). Die TCK deckte sofort eine reale Scraping-Lücke auf: claude-cli 2.1.x rendert die Eingabebox mit bare `❯` auch mitten im Turn, sodass der Idle-Check im Scrape-Modus einen aktiven Turn als `idle` klassifiziert (in Prod vom Phase-A-Signal maskiert) — als `xfail(strict)` kodiert, Fix gehört in `turn-state.sh`. Kontrakt + Onboarding-Checkliste: `docs/adapters.md`. ADR-071.
+- **2026-07-22** — **W2.1 Delivery Foundation — native turn signals, pull-based delivery, adapter TCK (ADR-071):** Three-stage foundation for safe delivery, byte-identical fleet. (A) claude-code hooks (`UserPromptSubmit`/`Stop`) write `<epoch> submit|stop` into `~/.turn-signal`; `detect_turn_state` reads them first (`TURN_SIGNAL_MODE=auto`), pane scraping remains the REQUIRED fallback (`Stop` does not fire on interrupt/crash → `crashed` is scrape-authoritative). (B) `mc inbox` nudge + pull delivery. (C) 4-function adapter contract (`detect_turn_state`/`paste_and_submit`/`verify_paste`/`detect_pane_ui`) with a signal hierarchy (native signal → structured output → pane scraping+fixtures), new golden-fixture TCK `backend/tests/test_adapter_tck.py` (parametrized over `backend/tests/fixtures/panes/<cli>/` — connecting a new CLI = adding fixtures, the suite runs along automatically), fixture recorder `tools/record-pane-fixtures.sh` (records panes live from containers), byte-identity guard for the two hand-maintained lib copies (`docker/mc-agent-base/lib/` + `docker/mc-claude-agent/lib/`). The TCK immediately uncovered a real scraping gap: claude-cli 2.1.x renders the input box with a bare `❯` even mid-turn, so the idle check in scrape mode classifies an active turn as `idle` (masked in prod by the phase-A signal) — encoded as `xfail(strict)`, the fix belongs in `turn-state.sh`. Contract + onboarding checklist: `docs/adapters.md`. ADR-071.
 
-- **2026-07-11** — **Benchmark Studio Vertical + Kern-Bausteine (ADR-070, PRs #97/#101/#105):** Komplette LLM-Capability-Demo-Kette in MC. (1) `x_publisher.post_media()` (tweepy Media-Upload, `media_paths[]`, Kern). (2) mc-playwright `/record` (HTML/URL→webm via Playwright) + `/compose` (N Videos→Grid via ffmpeg), ffmpeg ins Image, `mc_shared_deliverables`-Mount ro→rw. (3) Kern-Tabelle `prompt_templates` (Migration 0153, generische Prompt Library, CRUD `/api/v1/prompt-templates`). (4) Vertical `bench_studio`: Kern-Tabellen `bench_challenges`+`bench_entries` (Migration 0154, `task_id ondelete=SET NULL`), Orchestrator-Zustands-Maschine (`generating→rendering→composing→review→drafted→published`), Router `/api/v1/bench/*` (5 Endpunkte, operator-JWT), Studio-Seite `/bench` (Challenges + Prompt Library, 5-s-Polling), DraftDialog, Flag `benchStudio` (strippbar). (5) `x_post_resolved_hooks` (neue Registry in `verticals/hooks.py`) damit das Vertical den Challenge-Status flippen kann ohne dass der Kern das Vertical importiert (ADR-044-Kopplungsrichtung). `task_done_hooks` von `pipeline_id`-Gate entgated (Bench-Agent-Tasks haben keine Pipeline; Hooks self-filtern). Zwei Generierungspfade: Spark-Direkt (vLLM `/chat/completions`, Usage-Metriken) + Fleet-Dispatch (normaler Agent-Task via `auto_dispatch_task`, Artefakt-Einsammlung via task_done-Hook). Draft-Idempotenz 409-Guard + Pipeline-Reuse. Inbox-ApprovalCard: x_post-Preview mit Media. Publish-Teil unveraendert Approval + ContentPipeline (ADR-065, kein zweiter Lifecycle). Bekannte Design-Luecken: Crash-Recovery-Gap in rendering/composing (Operator-Reset via rerender), theoretisches Race-Window 409-Guard, expired-pending blockiert Re-Draft. ADR-070.
+- **2026-07-11** — **Benchmark Studio vertical + core building blocks (ADR-070, PRs #97/#101/#105):** Complete LLM capability demo chain in MC. (1) `x_publisher.post_media()` (tweepy media upload, `media_paths[]`, core). (2) mc-playwright `/record` (HTML/URL→webm via Playwright) + `/compose` (N videos→grid via ffmpeg), ffmpeg into the image, `mc_shared_deliverables` mount ro→rw. (3) Core table `prompt_templates` (migration 0153, generic prompt library, CRUD `/api/v1/prompt-templates`). (4) Vertical `bench_studio`: core tables `bench_challenges`+`bench_entries` (migration 0154, `task_id ondelete=SET NULL`), orchestrator state machine (`generating→rendering→composing→review→drafted→published`), router `/api/v1/bench/*` (5 endpoints, operator JWT), studio page `/bench` (challenges + prompt library, 5-s polling), DraftDialog, flag `benchStudio` (strippable). (5) `x_post_resolved_hooks` (new registry in `verticals/hooks.py`) so that the vertical can flip the challenge status without the core importing the vertical (ADR-044 coupling direction). `task_done_hooks` ungated from the `pipeline_id` gate (bench agent tasks have no pipeline; hooks self-filter). Two generation paths: Spark direct (vLLM `/chat/completions`, usage metrics) + fleet dispatch (normal agent task via `auto_dispatch_task`, artifact collection via task_done hook). Draft idempotency 409 guard + pipeline reuse. Inbox ApprovalCard: x_post preview with media. Publish part unchanged approval + ContentPipeline (ADR-065, no second lifecycle). Known design gaps: crash-recovery gap in rendering/composing (operator reset via rerender), theoretical race window in the 409 guard, expired-pending blocks re-draft. ADR-070.
 
-- **2026-07-10** — **Agent Onboarding Wizard + Generic Host-Agent Provisioning (ADR-063):** Ersetzt die drei alten Create-Modals (cli-bridge Quick-Create, Legacy-Gateway-Dialog, Ad-hoc-Host-Flow) durch einen einzigen `frontend-v2/src/app/agents/wizard/`-Wizard, der jede Runtime über `POST /agents` mit Create-Time `harness`/`scopes`/`soul_md`/`skill_filter` erstellt. Neue seiteneffektfreie Live-Vorschau `POST /agents/preview-soul` rendert SOUL.md.j2 gegen ein transientes, nicht-persistiertes `Agent`-Objekt (kein DB-Write beim Tippen). Neuer generischer Staging-Service `services/host_provisioning.py` rendert `.plist`+`run.sh`+`agent.env` nach `~/.mc/agents/<slug>/` für beliebige Host-Runtime-Agenten (Hermes' dedizierter `bootstrap_hermes_agent`-Pfad bleibt für `runtime_type=="hermes"` unverändert — der neue Service ist der Fallback für alles andere); `launchctl`-Load bleibt hinter `settings.host_agent_autoload_enabled` gegated (Default aus) — Staging und Laden sind bewusst zwei getrennte, einzeln zustimmbare Schritte. **Race-Fix:** `create_agent` schloss `host` bisher nicht von `_provision_agent_background` aus — der No-op-Host-Branch in `provisioning.py` flippte `provision_status` fälschlich auf `"provisioned"` bevor der Wizard seinen expliziten `POST /provision`-Call überhaupt abgesetzt hatte; `host` steht jetzt in der Exclusion-Liste neben `free-code-bridge`/`manual`. Verifiziert: der Boss-eigene Agent-Create-Pfad (`agent_scoped.py`) kann `agent_runtime` nie setzen (Schema-Default bleibt `cli-bridge`) — der Fix betrifft ihn nicht. Neuer runtime-bewusster Readiness-Endpoint `POST /agents/{id}/health-check` (cli-bridge: Helper-Reachability + Heartbeat; host: `last_seen_at`-Frische) ersetzt den mit dem Gateway (ADR-039) entfallenen synchronen Trigger-Dry-Run. **Frontend-Fix:** `ReviewStep` verwarf bisher die von `provision()` zurückgegebene, rotierte Token-Antwort und zeigte weiter den toten Create-Time-Token — der frische Token wird jetzt in den Wizard-State übernommen. ADR-063.
-- **2026-07-10** — **jarvis_core + Jarvis Telegram-Inbound (ADR-061):** Jarvis wird kanal-agnostisch und mobil. Neues Repo-Root-Package `jarvis_core/` bündelt die bisher im `voice_worker` verdrahtete Persona (`persona.py`: `PERSONA_CORE` + `VOICE_ADDENDUM`/`TELEGRAM_ADDENDUM`, `build_instructions(channel, briefing_ctx)`), Kanal-Capabilities (`channels.py`: `VOICE`/`TELEGRAM` mit `supports_cards`/`supports_graph_highlight`), provider-neutrale Tool-Specs mit Kanal-Degradation (`tools.py`: `ToolSpec` + Handler `(client, channel, **kwargs)`, `openai_tool_schemas`, `dispatch`; `show_*` pusht am Desk eine Card, auf Telegram Text/Link; `highlight_graph` voice-only → `desk_only`), den per `git mv` verschobenen HTTP-Tool-Client (`mc_client.py`) und ein Text-Gehirn (`brain.py`: `JarvisBrain` mit OpenAI Function-Calling-Loop über `httpx` — keine neue Dependency — plus `transcribe_audio` für ogg/opus direkt, kein ffmpeg). `voice_worker/main.py` ist jetzt ein dünner Wrapper (12 `@function_tool`-Methoden delegieren an die geteilten Handler mit `channel=VOICE`; Verhalten identisch, alle Voice-Tests grün). **Telegram-Inbound:** `services/telegram_bot.py` abonniert `message`-Updates (getUpdates-Polling nur gestartet wenn gegatet) + `get_file_bytes()`; `services/jarvis_telegram.py::JarvisTelegramHandler` mit **hartem chat_id-Gate** (nur `settings.telegram_chat_id`, sonst geloggt+ignoriert, nie Reply an Fremde), Text- und Voice-Flow (Sprachnotiz → Download → OpenAI-Transcribe → Brain; Transkript wird der Antwort vorangestellt), Konversations-History pro Chat in Redis (20 Messages, TTL 24h). Tool-Calls laufen über den agent-scoped API-Pfad mit dem Jarvis-Token (kein Auth-Bypass, keine Direkt-DB). **Feature-Gate** `JARVIS_TELEGRAM_ENABLED` (Default false) + `OPENAI_API_KEY` + `JARVIS_AGENT_TOKEN` — sonst Verhalten exakt wie zuvor (nur Approval-URL-Buttons). **Deploy:** voice-worker Build-Kontext auf Repo-Root gehoben (Dockerfile kopiert `jarvis_core/` ins Image); backend behält Kontext `./backend` (GHCR-Pfad) und bekommt `jarvis_core` als Live-Mount `./jarvis_core:/app/jarvis_core:ro` (wie templates/docker), Import lazy+gated. Neue Settings `jarvis_telegram_enabled`/`openai_api_key`/`jarvis_text_model`/`jarvis_stt_model`/`jarvis_agent_token`/`mc_backend_url`. Tests: `test_jarvis_core_tools.py`, `test_jarvis_brain.py`, `test_jarvis_telegram_handler.py`. ADR-061.
-- **2026-07-10** — **Voice-Provider-Switch zu OpenAI Realtime, xAI-Fallback (ADR-060):** `voice_worker/main.py::_build_realtime_model()` wählt das Realtime-LLM per `VOICE_PROVIDER` env var (Default `openai`, statt fest verdrahtetem xAI): OpenAI-Pfad via `livekit.plugins.openai.realtime.RealtimeModel` mit `VOICE_MODEL` (Default `gpt-realtime-2.1`) + Voice `marin`; xAI-Pfad unverändert erhalten (`VOICE_PROVIDER=xai`, Voice `ara`) als Fallback bei OpenAI-Ausfall. `turn_detection` bleibt eine provider-übergreifende Modul-Konstante (`_TURN_DETECTION`) — beide Plugins akzeptieren dieselbe `server_vad`-dict-Struktur. Fail-fast `RuntimeError` mit klarer Anleitung, wenn `OPENAI_API_KEY`/`XAI_API_KEY` fürs gewählte Provider fehlt (statt kryptischem Fehler tief im LiveKit-Connect). `requirements.txt` installiert beide Extras (`livekit-agents[openai,xai]~=1.5`); `docker-compose.yml` voice-worker bekommt `OPENAI_API_KEY`, `VOICE_PROVIDER`, `VOICE_MODEL` env-passthrough, `VOICE_VOICE_ID`-Default auf leer (Provider bestimmt jetzt den Default). ADR-060.
-- **2026-07-07** — **HostHarnessAdapter — generischer Host-Agent-Runtime-Layer (ADR-064, als 060 entstanden):** Behebt,
-  dass Hermes' Runtime-Bindung rein kosmetisch war — `agent.env` bekam `OPENAI_BASE_URL`/`OPENAI_MODEL`
-  korrekt, aber das Hermes-Binary liest nur `~/.hermes/config.yaml`, nie Env-Vars, lief also dauerhaft
-  auf `ollama-cloud` statt der gebundenen Spark-Runtime. Neuer `backend/app/services/host_harness_adapter.py`:
-  `HostHarnessAdapter`-Protocol + `HOST_ADAPTERS`-Registry + voll implementierter `HermesAdapter`
-  (`build_agent_env`/`bootstrap` delegieren an bestehende Hermes-Bootstrap-Funktionen, `reload` an den
-  vorhandenen `_host_agent_lifecycle`-SSH-Pfad, `sync_host_agent_model()` schreibt nur `OPENAI_*` neu,
-  `MC_AGENT_TOKEN` bleibt erhalten). `scripts/hermes-config-patch.py` patcht `model.provider=custom` +
-  `base_url`/`default` aus den `OPENAI_*`-Env-Vars in `~/.hermes/config.yaml` (Guard bei fehlenden Vars,
-  idempotent); `docker/hermes/entrypoint.sh` ruft den Patcher bei jedem (Re-)Start nach `source agent.env`
-  auf. Provisioning-Dispatch (`routers/agents.py`) ersetzt den harten `runtime_type == "hermes"`-Branch
-  durch `get_adapter(harness)` + `is_compatible()`-Gate (400/422). `runtime_propagation.mark_agents_for_sync`
-  (ADR-054) überspringt Host-Agents mit Adapter nicht mehr — idle Agents werden per
-  `sync_host_agent_model()` + `adapter.reload()` mitgezogen, busy Agents bleiben bis zum nächsten
-  Watcher-Tick `pending_runtime_sync`. **Amendment zu ADR-029:** `single_instance` bedeutet „keine
-  parallele Instanz", nicht „kein Umbinden" — `agent_runtime_switch._is_host_inplace()` routet
-  Host-Agents mit Adapter auf einen sequenziellen In-Place-Switch (kill → agent.env neu → reload,
-  nie zwei Prozesse gleichzeitig) statt auf den harten 422; der Block bleibt nur für einen
-  zweiten/adapterlosen Agent auf derselben `single_instance`-Runtime bestehen. `ollama-cloud` als
-  reguläre `cloud`-Runtime registriert (normales Switch-Ziel). Bewusst nicht Teil dieser Runde: kein
-  LiteLLM/Protokoll-Shim (Harness wählt Protokoll, übersetzt nicht), `ClaudeCodeHostAdapter` nur
-  designed (`get_adapter("claude")` → `None`), Boss vollständig unangetastet. ADR-064.
-- **2026-07-06** — **Solo-Capability-aware Recipe Switching (ADR-059):** Behebt den "engine unreachable"-Vorfall beim Recipe-Switch auf `@eugr/qwen3.6-35b-a3b-fp8` (tp=2 auf dem 1-GPU-Spark). `sparkrun_manager.list_recipes()` parst jetzt `tp`/`nodes` aus `sparkrun list` und berechnet `solo_capable` gegen die per `get_host_gpu_count()` (`nvidia-smi -L | wc -l`, host-scoped ADR-048) ermittelte reale GPU-Zahl. `switch_recipe()` bricht Multi-Node-Recipes VOR dem Evict ab (`runtime.recipe_switch_rejected`-Event) und injiziert `--tensor-parallel <host_gpu_count>` bei reinen TP-Overages (`build_launch_command(..., tp_override=...)`) statt sich auf `--solo` zu verlassen (das nur den Ray-Bootstrap steuert, nie den tp-Wert). Zweiter, unabhängiger Fix am selben Vorfall: `runtime_manager.start_runtime()` bekommt einen zweiten Post-Launch-Check `verify_spark_vllm_process_started` (`docker top`-Scan auf einen echten `vllm serve`-Prozess) — schliesst die Lücke, dass ein Container "running" sein kann (PID1 `sleep infinity`), während der injizierte vLLM-Prozess längst gecrasht ist, und sparkrun das per `--no-follow` nie meldet. Frontend `SparkRecipeSwitcher` zeigt tp/nodes-Badges und deaktiviert nicht-solo-fähige Recipes. Als Nebenbefund verifiziert: der Agent-Restart-Propagationspfad (`runtime_propagation.py`) kann strukturell nie einen sparkrun-Container treffen (Container-Name kommt nur vom Agent-Slug) — Assertion + Regressionstest als Tripwire; der `docker restart`, der beim Vorfall den sparkrun-Container zurücksetzte, kam vom manuellen `/runtimes/{id}/restart`-Button, nicht aus der Propagation. ADR-059.
-- **2026-07-05** — **Engine Control v0: Autostart-Flag via SSH (ADR-057):** Erster Baustein von Cockpit v2 ("MC folgt der Engine" → "MC steuert die Engine"). Neue Spalten `runtimes.autostart_supported`/`autostart_flag_path` (Migration 0146, additive, Default aus) — Operator setzt sie zur Laufzeit via `PATCH /runtimes/db/{slug}` oder UI, nie geseeded. `services/runtime_autostart.py` führt `test -f`/`touch`/`rm -f` über den bestehenden `runtime_manager._ssh_run()` + Host-Registry-Resolver (`host_id` → `hosts`, ADR-048) aus — keine zweite SSH-Implementierung, kein separates Host/User-Feld pro Runtime. `GET/POST /runtimes/db/{slug}/autostart` (on-demand, nicht Teil des 90s-Watcher-Takts, ADR-054-Präzedenzfall): POST touched/entfernt die Flag-Datei und liest sie zur Verifikation zurück, emittiert `runtime.autostart_changed`; ein unerreichbarer Host liefert `enabled: null, reachable: false` bzw. bei POST einen 502 mit klarer Meldung statt Stacktrace. Frontend `AutostartToggle.tsx` auf der `/runtimes`-Karte (nur wenn `autostart_supported=true`): 3 Zustände an/aus/unbekannt, disabled bei unbekanntem Host, kein optimistisches UI. ADR-057.
-- **2026-07-05** — **CLI-Tool-Updates aus User-Sicht (ADR-058, Migration 0147):** `docker/cli-versions.json` wird Single Source of Truth für die Soll-Versionen der drei Agent-CLIs (`openclaude`/`claude`/`omp`), gelesen von `build-agent-images.sh` (Build-Args) und `services/cli_versions.py` (Ist-Stand via OCI-Labels `mc.cli.name`/`mc.cli.version`). `services/cli_update_check.py` prüft periodisch (6h, npm/GitHub-Releases) auf neue Versionen, kein Auto-Update. Ein UI-Klick auf `/runtimes` → CLI-Tools löst `services/cli_update_runner.py` aus: Manifest bumpen → Build via `cli-bridge.py` `POST /agent-images/build` auf dem Host (Docker-Socket-Proxy-Regel `BUILD: 0`, ADR-047) → bei Fehlschlag Manifest-Rollback, bei Erfolg Rolling Recreate der betroffenen Harness-Agents (idle sofort, busy → `agents.pending_recreate`, abgearbeitet vom nächsten Runtime-Watcher-Tick — ADR-054-Propagationsmechanik wiederverwendet). Neue API `/api/v1/cli-tools`, neue Frontend-Sektion `CliToolsSection` auf `/runtimes`. Bewusst nicht v1: GHCR-Publish, Auto-Update-Policy, Changelog-Anzeige.
-- **2026-07-05** — **Human-simulating E2E-Toggle (Migration 0142):** Auftragsmaske bekommt die Toggle-Pill »E2E test« (`tasks.e2e_test_required`) — nach Review-Approve geht der Task durchs bestehende `user_test`-Gate auch OHNE Subtasks/needs_browser; der Tester-Agent fährt echte User-Flows über den Playwright-MCP (`browser_navigate/click/type/snapshot`, Screenshots inline). Dabei zwei Altlasten gefixt: (1) **`handle_test_handoff` übergab den String `tester` an `find_agent_by_role`, das `role.value` aufruft → JEDER Test-Handoff crashte seit jeher still** (try/except-Warning), user_test-Tasks bekamen nie einen Tester — jetzt `AgentRole.TESTER` + Regression-Test; (2) die Tester-Directive (`_build_test_message`) hardcodierte den toten `dev-browser`-CLI-Heredoc — jetzt Playwright-MCP-Flow, konsistent mit SOUL.md. Fail-loud: explizit angefordertes E2E ohne verfügbaren Tester-Agent → `blocked` + Operator-Blocker-Kommentar statt stillem Skip (implizites Gate behält Legacy-Verhalten).
-- **2026-07-05** — **GitHub-Verbindung als First-Class-Anschluss (ADR-055):** Neuer zentraler Resolver `services/github_config.py` löst Owner + Token auf (Vault-Keys `github_owner`/`github_token` > Env `GITHUB_OWNER`/`GH_TOKEN`, 30s-TTL-Cache, Invalidierung bei Vault-Writes) — die beim Import eingefrorene Modul-Konstante `git_service.GITHUB_OWNER` und das Einmal-Auth-Flag sind weg: `_ensure_git_auth` schreibt `~/.git-credentials` bei Token-Wechsel neu und injiziert den aufgelösten Token in jede `gh`/`git`-Subprozess-Env (UI-Rotation gilt sofort, ohne Neustart). Sichtbarkeit: `GET /repos/github-status[?probe=true]` (Quellen + Live-Check login/owner/rate-limit), `PUT /repos/github-config` (admin, Vault-Upsert; `""` löscht → Env-Fallback), Settings-Sektion **GitHub** (Statuskarte + Test connection), optionaler Connect-GitHub-Step im Setup-Wizard, Onboarding-Banner auf `/repos`, interaktive Owner/Token-Abfrage in `install.sh` (Token no-echo). Startup-Seed erweitert (`GITHUB_OWNER` → Vault, Cache-Priming für sync-Renderkontexte); `github_visibility_monitor` loopt jetzt statt beim Boot aufzugeben und aktiviert sich live, sobald ein Owner konfiguriert wird. Secrets-API invalidiert den Resolver-Cache bei `github_*`-Writes; Provider-Templates um `github` ergänzt. Doku: `docs/setup/github.md`. ADR-055.
+- **2026-07-10** — **Agent Onboarding Wizard + Generic Host-Agent Provisioning (ADR-063):** Replaces the three old create modals (cli-bridge quick create, legacy gateway dialog, ad-hoc host flow) with a single `frontend-v2/src/app/agents/wizard/` wizard that creates every runtime via `POST /agents` with create-time `harness`/`scopes`/`soul_md`/`skill_filter`. New side-effect-free live preview `POST /agents/preview-soul` renders SOUL.md.j2 against a transient, non-persisted `Agent` object (no DB write while typing). New generic staging service `services/host_provisioning.py` renders `.plist`+`run.sh`+`agent.env` to `~/.mc/agents/<slug>/` for arbitrary host-runtime agents (Hermes' dedicated `bootstrap_hermes_agent` path stays unchanged for `runtime_type=="hermes"` — the new service is the fallback for everything else); the `launchctl` load stays gated behind `settings.host_agent_autoload_enabled` (default off) — staging and loading are deliberately two separate, individually approvable steps. **Race fix:** `create_agent` previously did not exclude `host` from `_provision_agent_background` — the no-op host branch in `provisioning.py` wrongly flipped `provision_status` to `"provisioned"` before the wizard had even issued its explicit `POST /provision` call; `host` is now in the exclusion list next to `free-code-bridge`/`manual`. Verified: the Boss's own agent-create path (`agent_scoped.py`) can never set `agent_runtime` (schema default stays `cli-bridge`) — the fix does not affect it. New runtime-aware readiness endpoint `POST /agents/{id}/health-check` (cli-bridge: helper reachability + heartbeat; host: `last_seen_at` freshness) replaces the synchronous trigger dry run that was dropped with the gateway (ADR-039). **Frontend fix:** `ReviewStep` previously discarded the rotated token response returned by `provision()` and kept showing the dead create-time token — the fresh token is now adopted into the wizard state. ADR-063.
+- **2026-07-10** — **jarvis_core + Jarvis Telegram inbound (ADR-061):** Jarvis becomes channel-agnostic and mobile. New repo-root package `jarvis_core/` bundles the persona previously wired into the `voice_worker` (`persona.py`: `PERSONA_CORE` + `VOICE_ADDENDUM`/`TELEGRAM_ADDENDUM`, `build_instructions(channel, briefing_ctx)`), channel capabilities (`channels.py`: `VOICE`/`TELEGRAM` with `supports_cards`/`supports_graph_highlight`), provider-neutral tool specs with channel degradation (`tools.py`: `ToolSpec` + handler `(client, channel, **kwargs)`, `openai_tool_schemas`, `dispatch`; `show_*` pushes a card on the desk, text/link on Telegram; `highlight_graph` voice-only → `desk_only`), the HTTP tool client moved via `git mv` (`mc_client.py`) and a text brain (`brain.py`: `JarvisBrain` with an OpenAI function-calling loop over `httpx` — no new dependency — plus `transcribe_audio` for ogg/opus directly, no ffmpeg). `voice_worker/main.py` is now a thin wrapper (12 `@function_tool` methods delegate to the shared handlers with `channel=VOICE`; behavior identical, all voice tests green). **Telegram inbound:** `services/telegram_bot.py` subscribes to `message` updates (getUpdates polling only started when gated) + `get_file_bytes()`; `services/jarvis_telegram.py::JarvisTelegramHandler` with a **hard chat_id gate** (only `settings.telegram_chat_id`, otherwise logged+ignored, never a reply to strangers), text and voice flow (voice note → download → OpenAI transcribe → brain; the transcript is prepended to the reply), conversation history per chat in Redis (20 messages, TTL 24h). Tool calls run via the agent-scoped API path with the Jarvis token (no auth bypass, no direct DB). **Feature gate** `JARVIS_TELEGRAM_ENABLED` (default false) + `OPENAI_API_KEY` + `JARVIS_AGENT_TOKEN` — otherwise behavior exactly as before (only approval URL buttons). **Deploy:** voice-worker build context raised to the repo root (Dockerfile copies `jarvis_core/` into the image); backend keeps context `./backend` (GHCR path) and gets `jarvis_core` as a live mount `./jarvis_core:/app/jarvis_core:ro` (like templates/docker), import lazy+gated. New settings `jarvis_telegram_enabled`/`openai_api_key`/`jarvis_text_model`/`jarvis_stt_model`/`jarvis_agent_token`/`mc_backend_url`. Tests: `test_jarvis_core_tools.py`, `test_jarvis_brain.py`, `test_jarvis_telegram_handler.py`. ADR-061.
+- **2026-07-10** — **Voice provider switch to OpenAI Realtime, xAI fallback (ADR-060):** `voice_worker/main.py::_build_realtime_model()` picks the realtime LLM via the `VOICE_PROVIDER` env var (default `openai`, instead of hard-wired xAI): OpenAI path via `livekit.plugins.openai.realtime.RealtimeModel` with `VOICE_MODEL` (default `gpt-realtime-2.1`) + voice `marin`; xAI path kept unchanged (`VOICE_PROVIDER=xai`, voice `ara`) as a fallback for an OpenAI outage. `turn_detection` stays a provider-independent module constant (`_TURN_DETECTION`) — both plugins accept the same `server_vad` dict structure. Fail-fast `RuntimeError` with clear instructions when `OPENAI_API_KEY`/`XAI_API_KEY` is missing for the chosen provider (instead of a cryptic error deep in the LiveKit connect). `requirements.txt` installs both extras (`livekit-agents[openai,xai]~=1.5`); `docker-compose.yml` voice-worker gets `OPENAI_API_KEY`, `VOICE_PROVIDER`, `VOICE_MODEL` env passthrough, `VOICE_VOICE_ID` default set to empty (the provider now determines the default). ADR-060.
+- **2026-07-07** — **HostHarnessAdapter — generic host-agent runtime layer (ADR-064, originally created as 060):** Fixes the problem
+  that Hermes' runtime binding was purely cosmetic — `agent.env` received `OPENAI_BASE_URL`/`OPENAI_MODEL`
+  correct, but the Hermes binary reads only `~/.hermes/config.yaml`, never env vars, so it ran permanently
+  on `ollama-cloud` instead of the bound Spark runtime. New `backend/app/services/host_harness_adapter.py`:
+  `HostHarnessAdapter` protocol + `HOST_ADAPTERS` registry + fully implemented `HermesAdapter`
+  (`build_agent_env`/`bootstrap` delegate to existing Hermes bootstrap functions, `reload` to the
+  existing `_host_agent_lifecycle` SSH path, `sync_host_agent_model()` rewrites only `OPENAI_*`,
+  `MC_AGENT_TOKEN` is preserved). `scripts/hermes-config-patch.py` patcht `model.provider=custom` +
+  `base_url`/`default` from the `OPENAI_*` env vars into `~/.hermes/config.yaml` (guard on missing vars,
+  idempotent); `docker/hermes/entrypoint.sh` calls the patcher on every (re)start after `source agent.env`.
+  Provisioning dispatch (`routers/agents.py`) replaces the hard `runtime_type == "hermes"` branch
+  with `get_adapter(harness)` + an `is_compatible()` gate (400/422). `runtime_propagation.mark_agents_for_sync`
+  (ADR-054) no longer skips host agents with an adapter — idle agents are pulled along via
+  `sync_host_agent_model()` + `adapter.reload()`, busy agents stay until the next
+  watcher tick `pending_runtime_sync`. **Amendment to ADR-029:** `single_instance` means "no
+  parallel instance", not "no rebinding" — `agent_runtime_switch._is_host_inplace()` routes
+  host agents with an adapter to a sequential in-place switch (kill → agent.env anew → reload,
+  never two processes at once) instead of the hard 422; the block remains only for a
+  second/adapterless agent on the same `single_instance` runtime. `ollama-cloud` registered as a
+  regular `cloud` runtime (normal switch target). Deliberately not part of this round: no
+  LiteLLM/protocol shim (the harness chooses the protocol, does not translate), `ClaudeCodeHostAdapter` only
+  designed (`get_adapter("claude")` → `None`), Boss completely untouched. ADR-064.
+- **2026-07-06** — **Solo-capability-aware recipe switching (ADR-059):** Fixes the "engine unreachable" incident when switching recipes to `@eugr/qwen3.6-35b-a3b-fp8` (tp=2 on the 1-GPU Spark). `sparkrun_manager.list_recipes()` now parses `tp`/`nodes` from `sparkrun list` and computes `solo_capable` against the real GPU count determined via `get_host_gpu_count()` (`nvidia-smi -L | wc -l`, host-scoped ADR-048). `switch_recipe()` aborts multi-node recipes BEFORE the evict (`runtime.recipe_switch_rejected` event) and injects `--tensor-parallel <host_gpu_count>` for pure TP overages (`build_launch_command(..., tp_override=...)`) instead of relying on `--solo` (which only controls the Ray bootstrap, never the tp value). Second, independent fix for the same incident: `runtime_manager.start_runtime()` gets a second post-launch check `verify_spark_vllm_process_started` (`docker top` scan for a real `vllm serve` process) — closes the gap where a container can be "running" (PID1 `sleep infinity`) while the injected vLLM process crashed long ago, and sparkrun never reports it because of `--no-follow`. Frontend `SparkRecipeSwitcher` shows tp/nodes badges and disables non-solo-capable recipes. Verified as a side finding: the agent restart propagation path (`runtime_propagation.py`) can structurally never hit a sparkrun container (the container name comes only from the agent slug) — assertion + regression test as a tripwire; the `docker restart` that reset the sparkrun container during the incident came from the manual `/runtimes/{id}/restart` button, not from the propagation. ADR-059.
+- **2026-07-05** — **Engine Control v0: autostart flag via SSH (ADR-057):** First building block of Cockpit v2 ("MC follows the engine" → "MC controls the engine"). New columns `runtimes.autostart_supported`/`autostart_flag_path` (migration 0146, additive, default off) — the operator sets them at runtime via `PATCH /runtimes/db/{slug}` or the UI, never seeded. `services/runtime_autostart.py` runs `test -f`/`touch`/`rm -f` via the existing `runtime_manager._ssh_run()` + host registry resolver (`host_id` → `hosts`, ADR-048) — no second SSH implementation, no separate host/user field per runtime. `GET/POST /runtimes/db/{slug}/autostart` (on-demand, not part of the 90s watcher cycle, ADR-054 precedent): POST touches/removes the flag file and reads it back for verification, emits `runtime.autostart_changed`; an unreachable host returns `enabled: null, reachable: false` or, on POST, a 502 with a clear message instead of a stack trace. Frontend `AutostartToggle.tsx` on the `/runtimes` card (only if `autostart_supported=true`): 3 states on/off/unknown, disabled for an unknown host, no optimistic UI. ADR-057.
+- **2026-07-05** — **CLI tool updates from the user's perspective (ADR-058, migration 0147):** `docker/cli-versions.json` becomes the single source of truth for the target versions of the three agent CLIs (`openclaude`/`claude`/`omp`), read by `build-agent-images.sh` (build args) and `services/cli_versions.py` (actual state via OCI labels `mc.cli.name`/`mc.cli.version`). `services/cli_update_check.py` periodically checks (6h, npm/GitHub releases) for new versions, no auto-update. A UI click on `/runtimes` → CLI tools triggers `services/cli_update_runner.py`: bump manifest → build via `cli-bridge.py` `POST /agent-images/build` on the host (Docker socket proxy rule `BUILD: 0`, ADR-047) → on failure manifest rollback, on success rolling recreate of the affected harness agents (idle immediately, busy → `agents.pending_recreate`, handled by the next runtime watcher tick — ADR-054 propagation mechanism reused). New API `/api/v1/cli-tools`, new frontend section `CliToolsSection` on `/runtimes`. Deliberately not v1: GHCR publish, auto-update policy, changelog display.
+- **2026-07-05** — **Human-simulating E2E toggle (migration 0142):** The task form gets the toggle pill »E2E test« (`tasks.e2e_test_required`) — after review approval the task goes through the existing `user_test` gate even WITHOUT subtasks/needs_browser; the tester agent drives real user flows via the Playwright MCP (`browser_navigate/click/type/snapshot`, screenshots inline). Two legacy bugs were fixed along the way: (1) **`handle_test_handoff` passed the string `tester` to `find_agent_by_role`, which calls `role.value` → EVERY test handoff had always crashed silently** (try/except warning), so user_test tasks never got a tester — now `AgentRole.TESTER` + regression test; (2) the tester directive (`_build_test_message`) hardcoded the dead `dev-browser` CLI heredoc — now the Playwright MCP flow, consistent with SOUL.md. Fail-loud: an explicitly requested E2E without an available tester agent → `blocked` + operator blocker comment instead of a silent skip (the implicit gate keeps the legacy behavior).
+- **2026-07-05** — **GitHub connection as a first-class connector (ADR-055):** New central resolver `services/github_config.py` resolves owner + token (vault keys `github_owner`/`github_token` > env `GITHUB_OWNER`/`GH_TOKEN`, 30s TTL cache, invalidation on vault writes) — the module constant `git_service.GITHUB_OWNER`, which was frozen at import, and the one-time auth flag are gone: `_ensure_git_auth` rewrites `~/.git-credentials` when the token changes and injects the resolved token into every `gh`/`git` subprocess env (a UI rotation takes effect immediately, without a restart). Visibility: `GET /repos/github-status[?probe=true]` (sources + live check of login/owner/rate-limit), `PUT /repos/github-config` (admin, vault upsert; `""` deletes → env fallback), settings section **GitHub** (status card + Test connection), optional Connect-GitHub step in the setup wizard, onboarding banner on `/repos`, interactive owner/token prompt in `install.sh` (token no-echo). Startup seed extended (`GITHUB_OWNER` → vault, cache priming for sync render contexts); `github_visibility_monitor` now loops instead of giving up at boot and activates live as soon as an owner is configured. The secrets API invalidates the resolver cache on `github_*` writes; provider templates extended with `github`. Docs: `docs/setup/github.md`. ADR-055.
 - **2026-07-05** — **Runtime Watcher & Model-Propagation (ADR-054, supersedes D-22):** `services/runtime_watcher.py` singleton loop (90s default) probes enabled probeable runtimes (`vllm_docker`/`lmstudio`/`openai_compatible`/`unsloth`) via `/v1/models`, publishes live status to Redis (`mc:runtime-live:{slug}`), and confirms model drift with two consecutive identical probes before persisting `model_identifier` + invalidating the resolver cache + emitting `runtime.model_changed`. `services/runtime_propagation.py` syncs bound cli-bridge agents: idle agents get `sync_docker_agent_files()` + a plain `docker restart` (re-bootstrap, **not** `respawn_window_only` — that would keep the stale tmux env); busy agents stay `pending_runtime_sync` until the next watcher tick (Migration `0141`). Circuit breaker after 3 failed syncs (`agent.model_sync_failed`). New routes: `GET /runtimes/live-status`, `POST /runtimes/probe-endpoint` (wizard backend), `POST /runtimes/db/{slug}/sync-agents` (force), `GET /agents/{id}/runtime-switch-progress` (stepper: `rendering → restarting → waiting_healthy → done|rolled_back`). `/runtimes` cockpit: live-dot, "Engine serves" model, drift/pending badges, force sync, guided Add-Runtime wizard. omp provider renamed `qwen-spark` → `mc-openai`; seeds ship `model_identifier: null`. ADR-054.
-- **2026-07-04** — **Einheitliche Repo-Auswahl in der Task-Maske (ADR-052):** `tasks.repo_id` (Migration 0139) — Ad-hoc-Aufträge wählen ihr Repo aus der Registry (Vorrang Task > Projekt > mc-workspace für Clone UND Regel-Injektion; Clone-Fehler blockt wie beim Projekt-Repo). `POST /repos/new` als einziger Neu-Anlage-Pfad (privat + Initial-Commit + registriert). `use_separate_repo` deprecated: registriert sein Repo jetzt mit (keine Schatten-Repos). `git-info` liefert `repo_id`+`has_rules` → Regeln-Badge in der Maske; Projekt ohne Repo kann bestehendes Registry-Repo verknüpfen. Scheduler reicht `project_id`/`repo_id` aus Job-Templates durch (verwarf sie vorher still). ADR-052.
-- **2026-07-04** — **Loops L1 (ADR-051):** Ergebnisgesteuerte Task-Schleifen als **Meta-Controller über normale Tasks** — pro Runde erzeugt `services/loop_runner.py` (Singleton, 30s-Tick, Per-Cycle-Redis-Lock) einen normalen Parent-Task (Board-Lead-first via `create_task_internal`) und wertet dessen Ausgang aus: Circuit-Breaker (Default 2 Fehlrunden → paused + `loop_gate`-Approval mit Telegram-Quick-Resolve), Stop-Bedingungen (max_rounds, max_duration, »BACKLOG LEER«-Reflexion), optionales Human-Gate (`human_every_n_rounds`, Default 0 — Marks Entscheid: Gates nur bei Problemen/Merges), sonst nächste Runde mit Report-Kontinuität (letzte 3 Runden-Reports im Brief). Tabellen `loops`+`loop_rounds` (Migration 0138), API `/api/v1/loops` (CRUD + start/pause/stop, 1 aktiver Loop pro Board), Frontend `/loops`. Task-Delete-Endpoints lösen die neuen nullable Loop-FKs. L2 (Telegram-Reports, Schedule-Trigger, project/tag-Backlogs), L3 (Token-Budget via cost_collector-Revival), L4 (Lessons) folgen. ADR-051.
-- **2026-07-04** — **Repos Registry (ADR-050):** GitHub-Repos werden first-class: neue Tabelle `repos` (Migration 0137, `full_name` kanonisch `owner/name`, `rules_md`, `source`, `is_active`) + `projects.repo_id` FK mit Backfill aus den Legacy-Strings. **Per-Repo-Arbeitsregeln** fliessen automatisch in jede Worker-Directive (`task_context_builder` löst Repo via `repo_id`/Legacy-Name auf → `dispatch_message_builder` hängt „Repository-Arbeitsregeln — BINDEND" an die Git-Sektion). Legacy-Sync-Kontrakt: `services/repo_registry.apply_repo_link` hält `github_repo_url/_name` konsistent — alle Clone-/PR-/Merge-Flows unverändert. API `/api/v1/repos` (CRUD, `gh repo list`-Import, Sync, Link/Unlink; Delete löscht NIE auf GitHub), Frontend-Seite `/repos` (Liste, Regeln-Editor, Import-Dialog). Bugfix nebenbei: `init-repo` schrieb `github_repo_name` ohne Owner-Präfix → brach `gh --repo`-Aufrufe. ADR-050.
-- **2026-07-02** — **Host-Registry (ADR-048):** Generische Multi-Host Control-Plane statt neuer runtime_type pro Box. Neue Tabelle `hosts` (Migration 0133, kind `ssh`/`flask_wol`/`local`) + `runtimes.host_id` FK; `services/host_resolver.py` mit 4-stufiger Back-Compat-Kette (host_id → Legacy `runtime.host` → `settings.dgx_ssh_host` → None); `runtime_manager` arbeitet nur noch mit `ResolvedHost` (`_ssh_run` host-parametrisiert, `get_spark_metrics()` → `get_host_metrics(host)`, Eviction host-scoped); idempotenter Bootstrap-Seed (dgx-spark/porsche), Fresh-Install ohne GPU-Host = 0 Hosts, 0 Fehler; `routers/hosts.py` CRUD+Metrics + Spark-Metrics-Alias; Frontend `/runtimes` mit Hosts-Sektion + `HostMetricsBar`. Legacy-Runtime-Felder deprecated, Welle 3 (Placement/Scheduler) bewusst geparkt. ADR-048.
-- **2026-07-02** — **Docker-Socket-Proxy (ADR-047):** Backend spricht Docker nur noch via `DOCKER_HOST=tcp://docker-socket-proxy:2375` (tecnativa/docker-socket-proxy, API-Whitelist: containers/images/networks/volumes/exec/info+POST; build/swarm/system geblockt). Socket-Mount + `group_add: "0"` am Backend entfernt. Ausserdem: Compose-Profiles `voice` (livekit, voice-worker) + `browser` (mc-playwright, playwright-mcp) — Default-Boot ist der Lean-Core (6 Services); omp-Bridge heartbeatet (Daemon-Thread, working/idle aus Task-Lock); `approvals.agent_id` nullable + Board-Archivierung gibt Slug frei (Migration 0132); `scripts/demo-seed.py`.
+- **2026-07-04** — **Unified repo selection in the task form (ADR-052):** `tasks.repo_id` (migration 0139) — ad-hoc tasks pick their repo from the registry (precedence task > project > mc-workspace for clone AND rule injection; a clone failure blocks, as with the project repo). `POST /repos/new` as the single creation path (private + initial commit + registered). `use_separate_repo` deprecated: it now registers its repo as well (no shadow repos). `git-info` returns `repo_id`+`has_rules` → rules badge in the form; a project without a repo can link an existing registry repo. The scheduler passes `project_id`/`repo_id` from job templates through (it previously dropped them silently). ADR-052.
+- **2026-07-04** — **Loops L1 (ADR-051):** Result-driven task loops as a **meta-controller over normal tasks** — in each round `services/loop_runner.py` (singleton, 30s tick, per-cycle Redis lock) creates a normal parent task (board-lead-first via `create_task_internal`) and evaluates its outcome: circuit breaker (default 2 failed rounds → paused + `loop_gate` approval with Telegram quick-resolve), stop conditions (max_rounds, max_duration, »BACKLOG EMPTY« reflection), optional human gate (`human_every_n_rounds`, default 0 — the operator's decision: gates only on problems/merges), otherwise the next round with report continuity (last 3 round reports in the brief). Tables `loops`+`loop_rounds` (migration 0138), API `/api/v1/loops` (CRUD + start/pause/stop, 1 active loop per board), frontend `/loops`. The task delete endpoints release the new nullable loop FKs. L2 (Telegram reports, schedule trigger, project/tag backlogs), L3 (token budget via cost_collector revival), L4 (lessons) follow. ADR-051.
+- **2026-07-04** — **Repos Registry (ADR-050):** GitHub repos become first-class: new table `repos` (migration 0137, `full_name` canonical `owner/name`, `rules_md`, `source`, `is_active`) + `projects.repo_id` FK with backfill from the legacy strings. **Per-repo working rules** flow automatically into every worker directive (`task_context_builder` resolves the repo via `repo_id`/legacy name → `dispatch_message_builder` appends "Repository working rules — BINDING" to the git section). Legacy sync contract: `services/repo_registry.apply_repo_link` keeps `github_repo_url/_name` consistent — all clone/PR/merge flows unchanged. API `/api/v1/repos` (CRUD, `gh repo list` import, sync, link/unlink; delete NEVER deletes on GitHub), frontend page `/repos` (list, rules editor, import dialog). Bugfix along the way: `init-repo` wrote `github_repo_name` without the owner prefix → broke `gh --repo` calls. ADR-050.
+- **2026-07-02** — **Host registry (ADR-048):** Generic multi-host control plane instead of a new runtime_type per box. New table `hosts` (migration 0133, kind `ssh`/`flask_wol`/`local`) + `runtimes.host_id` FK; `services/host_resolver.py` with a 4-step back-compat chain (host_id → legacy `runtime.host` → `settings.dgx_ssh_host` → None); `runtime_manager` now works only with `ResolvedHost` (`_ssh_run` host-parameterized, `get_spark_metrics()` → `get_host_metrics(host)`, eviction host-scoped); idempotent bootstrap seed (dgx-spark/porsche), fresh install without a GPU host = 0 hosts, 0 errors; `routers/hosts.py` CRUD+metrics + Spark metrics alias; frontend `/runtimes` with a hosts section + `HostMetricsBar`. Legacy runtime fields deprecated, wave 3 (placement/scheduler) deliberately parked. ADR-048.
+- **2026-07-02** — **Docker socket proxy (ADR-047):** The backend now talks to Docker only via `DOCKER_HOST=tcp://docker-socket-proxy:2375` (tecnativa/docker-socket-proxy, API whitelist: containers/images/networks/volumes/exec/info+POST; build/swarm/system blocked). Socket mount + `group_add: "0"` removed from the backend. Also: compose profiles `voice` (livekit, voice-worker) + `browser` (mc-playwright, playwright-mcp) — the default boot is the lean core (6 services); the omp bridge sends heartbeats (daemon thread, working/idle from the task lock); `approvals.agent_id` nullable + board archiving frees the slug (migration 0132); `scripts/demo-seed.py`.
 
-- **2026-07-02** — **Vertical-Module (ADR-044)**. Neues `app/verticals/`-Paket mit pkgutil-Discovery (`register_all`) + Hook-Registry (`app/verticals/hooks.py`) als einziger Vertical→Core-Kopplung. Erstes Vertical `news_studio` extrahiert (7 Router + content_agent-Callback + 10 Services; frontend `src/verticals/news-studio/` mit eigenen types/api, Sidebar-Gating via `src/lib/verticals.ts`). Models+Migrationen bleiben im Core. Public-Release strippt das Vertical (release/internal-paths.txt + Flag-Flip). Verifiziert: Boot mit/ohne Paket (416/349 Pfade), Export-Backend bootet, Next-Build des Exports grün, Backend 2518 + Frontend 93 grün. ADR-044.
-- **2026-07-02** — **Open-Source-Release-Vorbereitung (ADR-043)**. Fresh-History-Release-Prozess via `scripts/release-public.sh` (Interna-Strip + Zero-Grep-Gate + Gitleaks-Gate). Identitäts-/Pfad-Vertrag über Env: `OPERATOR_NAME` (Templates rendern `{{ operator_name }}`), `GITHUB_OWNER`, `TELEGRAM_CHAT_ID`, `NEWSLETTER_BRAND`, `NEWS_REPO_PATH`, `HOST_SSH_USER`, `MC_OWNED_REPO_PREFIXES`, `MC_REPO_PATH`, `HOST_UID`, `LIVEKIT_NODE_IP`; Host-Pfade via `HOME_HOST` (`settings.home_host`), Repo-Pfad via `settings.mc_repo_path` (Force-Recreate/Runtime-Switch/Compose-Renderer). Maschinen-Mounts → `docker-compose.override.yml` (Beispieldatei), Caddy shipped nur `:80` (TLS via `caddy/Caddyfile.tls.example`), `pg_hba.conf` auf scram-sha-256, setup.sh GNU/BSD-portabel (schreibt + backfillt HOST_UID/MC_REPO_PATH), echtes `DB_PASSWORD` aus `tools/generate-agent-map.py` entfernt. LICENSE (Apache-2.0) + CONTRIBUTING + SECURITY + englisches README. Migration 0095 seedet Hermes-Workspace via `_home()`. Zeitbomben-Fix test_model_prices. Backend 2467 grün, Frontend 93 grün. ADR-043.
-- **2026-07-01** — **omp Runtime-Typ — Clean-Stream Headless Agent (ADR-045)**. Dritter Harness-Image-Typ `mc-omp-agent:latest` neben `mc-claude-agent` (native claude) und `mc-agent-base` (openclaude). Ein Agent (zuerst Sparky) kann auf `runtime_type = "omp"` geswitcht werden: erscheint in `/runtimes`, ist über den Standard-`switch_agent_runtime`-Pfad switchbar und läuft headless über `docker/omp-bridge/bridge.py --serve` (persistenter Poll→omp→Lifecycle-Treiber, `omp -p --mode json` als kurzlebiger Subprozess). Schliesst die Silent-Abort-Lücke: der deterministische NDJSON-Klassifikator (`classify`/`decide_lifecycle`) mappt jeden Lauf terminal auf `mc ack` / `mc finish` / `mc blocked` — kein Task bleibt `in_progress`. **Routing (kein Token-Duplikat):** `compose_renderer.pick_image_for_runtime` → `mc-omp-agent:latest`; `internal.build_runtime_env` `omp`-Branch → `OPENAI_BASE_URL`+`OPENAI_MODEL` (keine anthropic-Tokens); `docker_agent_sync` unverändert (non-anthropic Slug `omp-qwen` nimmt den OpenAI-Zweig). **Readiness:** `wait_for_agent_healthy(ready_signals=("OMP_BRIDGE_READY",))` scrapt die Window-0-Pane auf beiden Switch-Pfaden (auch cross-image, wo `respawn_mode=False` sonst false-positiv `docker inspect …==running` liefern würde). **Config:** Entrypoint rendert omp's `models.yml` (`qwen-spark`-Provider, `auth: none`) aus `OPENAI_BASE_URL`/`OPENAI_MODEL`. Registrierung: idempotenter Seed `omp-qwen` in `backend/config/runtimes.json` + `docker/omp-bridge/register-omp-runtime.sh`. Alle Produktions-Aktionen (Image-Build, Registrierung, Switch) GATED. Tests: `backend/tests/test_omp_runtime.py` (12) + `docker/omp-bridge/tests/test_serve_loop.py` (7) + `test_bridge.py` Golden (17). Design: `docs/plans/omp-runtime-design.md`.
-- **2026-07-01** — **Lifecycle Safety Watchdog — Silent-Abort Auto-Block (ADR-046)**. Schliesst den Silent-Abort-Bug: ein Agent ackt eine Task (`in_progress`, `ack_at` gesetzt) und verstummt dann, ohne je einen terminalen `PATCH` (review/blocked/failed) zu senden → Task hängt für immer `in_progress`. **Neuer Check** `task_runner._check_stuck_in_progress` (peer von `_check_stale_in_progress`, läuft im 60s-Tick DANACH, damit Tiered-Recovery zuerst greift). **Prime-Directive-safe by design:** (guard 0) nur `agent_runtime=='cli-bridge'` — die einzige Runtime, die `last_task_activity_at` *während* der Arbeit stempelt (poll.sh Bug-13); host/manual/claude-code hard-skip. Liveness-Delta: `last_seen_at` frisch (Wrapper lebt) UND `last_task_activity_at` stale über `stuck_block_minutes` (runtime-aware Default 25min claude / 45min slow-local, per-Agent-Override GEFLOORT auf `max(role_idle, 20)`). Korroboration (kein Agent-TaskComment im Fenster) + staged (tick 1 nudge, tick 2+ block über `≥2`-Tick-Redis-Counter). **Block-Aktion:** `apply_terminal_unassign(…, "blocked")` (assignment bleibt → resumable, Lock frei, `run_state='blocked'`) + `blocker_decision`-Approval (Telegram-Push) + `emit_event(task.status_changed, severity=warning)`. Idempotent via `RedisKeys.task_runner_stuck_block*` (24h) + DB-Fallback (pending-Approval-Recheck). Kill-Switch `config.lifecycle_watchdog_enabled`. host-Abdeckung ist bewusst deferred (braucht erst den Bug-13-Working-Heartbeat in `boss-host/poll.sh`). Files: `services/task_runner.py`, `redis_client.py`, `config.py`, `tests/test_stuck_in_progress_watchdog.py` (24 Tests, inkl. FP-Regression host/slow/healthy/dead-process). ADR-046.
-- **2026-06-24** — **`unsloth_porsche` — power-managed Runtime (PORSCHE) + Wake-on-LAN + Runtime-Readiness-Dispatch-Gate (ADR-042)**. PORSCHE (Windows-Box, lokaler unsloth-OpenAI-Server) wird eine vollwertige LLM-Runtime, an die Agenten sich per `runtime_id` binden — wie an den DGX, nur dass die Box im Leerlauf **schläft**. **Eigener `runtime_type` statt DGX-`unsloth`-Branch-Erweiterung** (null DGX-Regressionsrisiko). **Control-Plane:** Flask `:5555` (`POST /powershell`, `GET /health`) + OpenAI-Health `/v1/models` statt SSH/tmux — neue Helper `_porsche_reachable`/`_porsche_powershell`/`_porsche_default_stop_command` + je ein `unsloth_porsche`-Branch in `get_runtime_state`/`start_runtime`/`stop_runtime`/`restart_runtime` (`services/runtime_manager.py`). **Power-Lifecycle bedarfsgesteuert:** WoL weckt nur die Box (billig), das Modell lädt erst on demand via Start (Warmup ~1–3 Min) → GPU/VRAM/Strom nur bei Nutzung. State-Mapping: `:5555` aus → `stopped`/`asleep`, da-aber-`/v1`≠200 → `stopped`/`booted_no_model`, `/v1/models`=200 → `ready`/`serving`. **Neue Runtime-Felder** (Migration 0130, alle nullable/default-off): `control_url`, `wol_mac_address`, `power_managed` — auf `Runtime`-Model + `RuntimeCreate`/`RuntimeUpdate` + `to_registry_dict`; Seed in `runtimes.json` als `enabled=false` (TODO-Platzhalter für Port/Modell/`launch_command`). **Wake-Flow** (Backend kann kein L2-Broadcast aus Docker): `POST /api/v1/runtimes/{id}/wake` → `runtime_manager.wake_runtime()` schreibt Trigger-Datei `~/.mc/wake-requests/<slug>.request.json` (`{slug, mac, ip, broadcast, requested_at}`), host-seitiger launchd-Watcher ruft `~/.claude/skills/wake-porsche/wake_porsche.py` auf; Endpoint hart auf `power_managed` gegated (400/404). **Runtime-Readiness-Gate** (`services/runtime_readiness.py`): konsultiert in `operations.check_dispatch_allowed` (Schritt 3.5, neuer optionaler `session`-Param; alle 6 Push-Aufrufstellen/5 Dateien liefern ihn) + `routers/agents.py::agent_poll` (nur frischer Inbox-Claim). **Greift ausschliesslich für `power_managed`-gebundene Agenten** — `runtime_id` NULL / nicht-power-managed / Kill-Switch `enable_runtime_readiness_gate=false` → sofortiger früher Return; jeder andere Agent (24/7 cli-bridge, host, DGX, cloud) läuft den unveränderten Pfad. Readiness ~15 s Redis-gecacht (kein `:5555`-Hämmern), **jeder Fehler fällt OPEN** (Gate-Bug kann die Fleet nie stallen). Schlafende Box → Task bleibt geparkt (inbox, `dispatched_at` ungesetzt) bis `ready`. **Default manuelles Wecken**; Auto-Wake-on-dispatch + periodisches Background-Probing bewusst verworfen/deferred. **Security:** Runtime-DB-Writes (`launch_command`/`control_url` → PowerShell/POST) sind admin-only (`require_role(Role.ADMIN)`, vorher `require_user`) + `control_url` auf `http(s)://` validiert → RCE/SSRF-Vektor geschlossen; `:5555`-Auth bleibt offener PORSCHE-seitiger Betriebspunkt (Firewall/Shared-Secret empfohlen). **Config:** `porsche_lan_ip`/`porsche_mac`/`porsche_broadcast`/`porsche_control_url`/`wake_request_dir`/`enable_runtime_readiness_gate`/`runtime_readiness_cache_ttl`. **Migration:** 0130 (3 Runtime-Spalten). **Tests:** `test_runtime_manager_porsche.py`, `test_runtime_readiness_gate.py`. Design-Doc: `docs/plans/2026-06-24-porsche-unsloth-runtime-design.md`.
-- **2026-06-18** — **MC Files System — portabler, runtime-aware Datei-Zugriff (ADR-040)**. Neue globale `/files`-Seite + portable Filesystem-Schicht, die den Mobile-Bug behebt (Ordner-Icon öffnete `open -R` auf dem Mac Mini, nie auf dem Handy) und MC reusable macht. **Backend:** `services/fs_roots.py` (SSoT der browsebaren `~/.mc`-Wurzeln; `secrets`/Token-Config/`browser-profiles`/`logs`/`backups` hart ausgeschlossen), `services/fs_service.py` (EIN sandboxed Zugriff mit einem Containment-Guard `safe_join` gegen `..`/Symlink-Escape/NUL + runtime-aware `resolve_deliverable`, der die zwei Resolver-Kopien aus `deliverable_fs_resolver`+`tasks.py` konsolidiert und die `.mc-deliverables`-Hyphen-Landmine droppt), `models/file_index.py` + `services/file_indexer.py` (capture-at-write + Background-Walk; nur Listing/Such-Accelerator, Bytes streamen immer live), stabile `agents.slug`-Spalte (before_insert, rename-fest), `routers/files.py` (`/api/v1/files/roots|list|search|content|meta|open|reindex`; native open capability-detected via TCP-Probe `:8765`). **Portabilität:** `HOME_HOST→settings.home_host` (Default `Path.home()`, fail-loud-Warnung), `PUBLIC_HOST`/`EXTRA_CORS_ORIGINS` statt hartkodierter Tailscale-IP `<tailscale-ip>` (CORS + 2 Telegram-Phone-Links). **Frontend:** `/files`-Seite (Root-Selektor + Browser-Tabelle + Preview-Panel), `api.files` Namespace, `FilePreview` rendert Markdown rich + Download überall, `isHostPath()`-Rätselraten raus → Backend-Flags `reachable`/`native_open_available` (Finder-Button versteckt sich auf Mobile). **Bewusst aufgeschoben:** physische Deliverable-Layout-Normalisierung (Host-Worker nach `<slug>/<task_id>/`) — berührt High-Risk-Dispatch + `mc` CLI + Datei-Migration; der Resolver behandelt beide Layouts bereits uniform. Spec: `docs/superpowers/specs/2026-06-18-mc-files-system-design.md`. Migration 0129 (file_index + agents.slug).
-- **2026-05-17** — **OpenClaw Gateway Sunset (v0.9, ADR-039)**. Sechs-Wochen-Kriechmigration plus Vier-Phasen-Final-Sweep entfernen den OpenClaw Gateway als Runtime-Komponente, Code-Pfad, DB-Schema, Frontend-Konzept und Host-Service. **Scope:** Phase 28 (Henry-Agent gelöscht, Boss übernimmt Board-Lead via `is_board_lead`-Flag; Active-Task-Migration via `mc_henry_sunset.py` Skript; Migrations 0121 FK-swap + 0122 reassign+delete), Phase 29 (~2700 LOC Backend-Code raus — `services/openclaw_rpc.py`, `services/gateway_sync.py`, `services/gateway_secrets_sync.py`, `services/telegram.py` Gateway-Pfad, `services/gateway_client.py`, `routers/gateway.py`; Discord-Bot-Endpoints leben in eigenem `routers/discord.py` (Plan 29-01); ~200 Call-Sites refactored in `dispatch.py`, `dispatch_delivery.py`, `task_lifecycle.py`, `task_runner.py`, `watchdog/*`, `routers/agents.py`, `agent_scoped.py`, `tasks.py`, `skills.py`, `models.py`, `research.py`, `content.py`, `chat.py`, `approvals.py`, `system.py`, `operations.py`, `cost_collector.py`, `meeting_service.py`, `telegram_bot.py`, `workflow_service.py`, `provisioning.py`; `OPENCLAW_WS_URL` + `OPENCLAW_TOKEN` aus `config.py` raus; `watchdog/task_runner` nutzt DB+Redis statt `sessions_list()` für Stale-Detection), Phase 30 (Alembic 0123 droppt `gateways` Table + `agents.gateway_id`/`agents.gateway_agent_id`/`boards.gateway_id`; neue `discord_config` Tabelle (single-row, guild_id/category_id/bot_configured) mit CHECK-Constraint + Daten-Migration aus `gateways.discord_*`; `agent_runtime`-Enum verliert `"openclaw"`. **`agents.workspace_path` BLEIBT** — Phase 14 / ADR-022 Repurpose auf agent-home-path (`~/.mc/workspaces/<slug>`), NICHT Gateway-VPS-Path wie SQLModel-Docstring fälschlicherweise behauptete), Phase 31 (`/skills` Page neu mit 3 lokalen Tabs — Local Skills + CLI Plugins + MCP Servers; `/settings` OpenClaw-Provider-Block + Sync-to-Gateway-Button raus; `/agents/[id]` Provision/Reset/Sync-Buttons strikt auf `agent_runtime === 'cli-bridge'` gegated; `lib/types.ts` + `lib/api.ts` Gateway-Interfaces (`Gateway`, `OpenClawHealth`, `OpenClawModel`, `OpenClawSyncResult`, `GatewaySession`) + `api.gateways.*` / `api.openclaw.*` / `api.secrets.syncToGateway()` raus; Workflows migriert auf `api.discord.*`; Host-Filesystem-Cleanup `~/.openclaw/{identity,logs,cron,credentials,extensions,plugin-store,delivery-queue,exec-approvals.json,restart-sentinel.json}` archiviert als `~/.openclaw-archive-2026-05-17.tar.gz` + gelöscht, Symlinks `~/.openclaw/{agents,skills,plugins,mcp-servers}` zu `~/.mc/` BLEIBEN — aktiv genutzt von cli-bridge Agents). **Erhalten geblieben:** `GatewayMessage` / `GatewayMessagePart` Types in `types.ts` (Anthropic chat-history shapes, historisch fehlbenannt — Rename in Follow-up), `agents.workspace_path` Spalte + Field. **Multi-Agent-Stack läuft jetzt direkt:** Host-Boss (native `claude` Binary + Anthropic OAuth), 9 Docker-Agents (`mc-claude-agent:latest` Image), Sparky (`openclaude` mit LM Studio / Ollama Cloud), Hermes (host tmux mit vLLM Qwen3.6-35B), Jarvis (LiveKit / xAI Grok Voice). Kein WebSocket-RPC, kein Port :18789, keine `~/.openclaw/identity` Keys mehr im aktiven Pfad. ADR-039 von Proposed → Accepted. Plan-Trace: 28-01..03, 29-01..10, 30-01..03, 31-01..06.
-- **2026-05-16** — **Voice-Agent → Jarvis Rename (ADR-038)**. Der xAI-Grok-betriebene Concierge-Agent hiess seit seiner Erstellung "Voice" — derselbe Begriff wie die LiveKit-voice-Infrastruktur darunter. Jeder Code-Treffer für "Voice" war ambig: Persona, Agent-Row, oder Infra-Schicht? Rename räumt das auf. **Scope:** Persona "Voice" → "Jarvis" überall wo die Identität gemeint ist; LiveKit/Worker/Routes (`voice-worker`, `/voice/*`, `VoiceWidget`, Redis-Channel `voice:graph-highlight`) bleiben "voice" weil sie die Infra beschreiben. **Migration 0120** macht atomar `UPDATE agents SET name='Jarvis' WHERE id='156b915b-…' AND name='Voice'` + rewrite von 5 historischen `activity_events.title`-Einträgen (vom Operator explizit gewünscht, historische Genauigkeit weicht Operator-Klarheit). **Env-var rename** `VOICE_AGENT_TOKEN` → `JARVIS_AGENT_TOKEN` mit `os.environ.get("JARVIS_AGENT_TOKEN") or os.environ.get("VOICE_AGENT_TOKEN")` Fallback in `voice_worker/mc_client.py` für Bootstrap-Phasen. **System-Prompt** in `voice_worker/main.py:JARVIS_INSTRUCTIONS` lehrt Grok seinen neuen Namen + Anti-Confusion-Note ("wenn jemand 'Voice' sagt: alte Bezeichnung, du heisst jetzt Jarvis"). **Test-Fixtures** in 4 Files (~14 Replacements) + 1 Assertion (`requested_by` slug von "voice" → "jarvis"). 47/47 Tests grün nach Update. **Live-Verify:** voice-worker rebuild + force-recreate, `GET /api/v1/agent/me` → `name='Jarvis'`. **Migrations:** 0120 (rename agent + activity_events). **Touch-Points dokumentiert:** Backend-Migration, voice_worker code, Test-Fixtures, .env + compose, Docs (ARCHITECTURE.md, agent-state.md). LiveKit room-naming + Frontend VoiceProvider/-Widget bewusst unberührt.
-- **2026-05-16** — Drei strukturelle Fixes nach DNA-PDF + qwen-runtime + dispatch-Race Vorfällen (ADR-035 + ADR-036 + ADR-037). **ADR-035 `dispatch_attempt_id` Audit-Trail** — Migration 0116 legt `task_attempt_audit` Tabelle an; `dispatch_attempt_audit.set_/clear_dispatch_attempt_id()` Helper sind ab sofort die einzige Schreibstelle für `tasks.dispatch_attempt_id` (12 Caller in 5 Services + 7 Routern migriert). `set_(only_if_null=True)` macht ein konditionales `UPDATE … WHERE dispatch_attempt_id IS NULL` — first-writer-wins, schliesst die `auto_dispatch_task` ↔ `/agent/me/poll` Race im git-clone-Fenster. Forensik ist jetzt eine SQL-Query statt 30 min Code-Walkthrough. Auslöser: 2026-05-15 Researcher-/Wetter-Staufen-Vorfall mit silent attempt_id-Rotation. **ADR-036 Runtime `launch_command`** — Erweitert ADR-028: neue nullable Spalte `runtimes.launch_command` (Migration 0117) + Path-A/B/C Logik in `start_runtime()`: existiert der Container → `docker start`, sonst SSH `bash -lc <launch_command>` (detached via nohup, `shlex.quote` für Shell-Injection-Schutz). Migration 0118 seedt `qwen-general` mit dem live-verifizierten `uvx sparkrun run @official/qwen3.6-35b-a3b-fp8-vllm --solo --no-rm --ensure --no-follow --label mc.runtime.slug=qwen-general` Aufruf (idempotent `WHERE launch_command IS NULL`). Schliesst den `--rm`-induzierten Cleanup-Bug, in dem `/runtimes` Start auf einen längst entfernten Container 404'te. **Live-Verify:** sparkrun_1299888bb0f6_solo Up nach 5 min Build + 3 min Warmup, /v1/models HTTP 200, Researcher-Wetter-Task in 82 s mit qwen3.6 (44× schneller als Nemotron). **Vault-Watcher Trash-Exclusion** — `_trash/` zu `vault_constants.EXCLUDED_PREFIXES` hinzugefügt. Vorher: nach soft-delete indexierte der watcher die Datei unter ihrem neuen `_trash/<ts>-foo.md` Pfad → die "gelöschte" Note tauchte sofort wieder in der List-View auf, Klick darauf 404'te (GET endpoint refused `_trash/`-Pfade). 4 leaked Index-Einträge im Live-System per SQL-DELETE bereinigt. **ADR-037 `mc finish` Preflight + Idempotency** — CLI-Wrapper macht jetzt explizite GET-Pre-Checks (Status / Checklist / recent self-reflection / literal `\n` shell-escape) BEVOR der Reflexions-POST raus geht. Idempotenter No-op wenn Task schon im Ziel-Status; 5-min Dedup-Window für recent self-reflections; Recovery-Hint bei post-POST-PATCH-Fail (`# Reflexion gepostet, retry mit mc done`). Schliesst den DNA-PDF-Vorfall in dem Researcher 3 Reflektionen in 53 s postete weil `mc finish` POST-then-pray war und jeder PATCH-422 (offene Checklist) zu einem retry mit weiterem Comment führte. **Live-Verify:** "LLM Modelle für DGX Spark"-Task lief in 358 s mit **1** Reflection (statt 3 wie beim DNA-PDF-Vorfall ohne Fix). Image-Rebuild + force-recreate aller 8 cli-bridge Agents deployed. **Migrations:** 0116 (task_attempt_audit), 0117 (runtimes.launch_command), 0118 (qwen-general seed). **Tests-Delta:** +6 Backend (`test_dispatch_attempt_audit.py`) + +14 Backend (`test_runtimes_endpoints.py` für die DB-aware /start/stop/restart/health Endpoints, follow-up zu ADR-028) + +8 Backend (`test_runtime_launch_command.py`) + +1 Backend (`test_vault_watcher.py::test_trash_paths_not_reindexed`) + +19 mc-CLI (`tests/test_finish_preflight.py`).
-- **2026-05-15** — Vault as Source of Truth live auf main (Merge `0b35ed83`, 102 Commits aus `feature/vault-memory-foundation`). **M.1-M.5 + M.4 Graph + Boss/Voice Rollout** — Markdown-Vault unter `~/.mc/vault/` ist jetzt Source of Truth für Lessons/Decisions/Knowledge/Concepts; BoardMemory-Schreibpfad deprecated. **Agent-Coverage:** 8 docker cli-bridge Agents (Sparky/Davinci/Rex/FreeCode/Researcher/Tester/Deployer/Shakespeare) bekommen `/vault:rw` Mount + AGENT_VAULT_PATH env + Vault-Section in TOOLS.md + vault:read/write Scopes (M.3 SQL UPDATE). Boss (host-runtime, native claude CLI) bekommt host-path agent.env + regenerated TOOLS.md mit `runtime="host"` Phrasierung. Voice (host-runtime, xAI Grok worker) nutzt `voice_worker/mc_client.py:vault_*` Function-Tools. Henry bewusst draussen (OpenClaw Council Gateway, nicht MC-orchestrierter Worker). **Alembic 0114** codifiziert Boss + Voice Scope-Grants idempotent. **Backend-Services:** `vault_index` (SQLite FTS5 mit auto-rebuild on schema migration), `vault_compactor`, `vault_watcher`, `vault_embeddings` (Spark DGX Qwen3.6 → Qdrant), `vault_activity` (Redis heatmap), `vault_git`, `vault_similarity_edges` (W3-A), `vault_wikilink_backfill` (W3-B LLM via Spark), `vault_cleanup`. **Frontend `/memory`:** VaultMemoryPage mit Liste + Graph Tabs. `MemoryGraph2D` (react-force-graph-2d) als Obsidian-style Konstellation mit `nodeRadiusFromLinkCount` 2-18px Hub-Hierarchie + charge=-300/linkDistance=25/forceX(0).strength(0.12) + forceY(0).strength(0.12) für sphärische Form. **W3-C `related_notes min_length=2 → 0` relaxed** — die erste Note in einem neuen Vault-Bereich hat legitimerweise keine Nachbarn, der Wikilink-Backfill-Job verknüpft Orphans retroaktiv. **W4** redirected `auto_memory.record_task_completion()` von BoardMemory zu TaskComments (audit-trail separation). **Lessons learned (in ADR-034 dokumentiert):** (1) `d3-force.forceCenter.strength()` ist ein silent no-op — sphärische Layouts brauchen `forceX(0)/forceY(0).strength(...)` explizit. (2) `tools_md_builder.py` braucht runtime-Awareness damit host-Agents nicht "im Container" Doku bekommen. **Migrations:** Alembic 0112 (board_memory → vault cutover, 881 rows, id-Backfill, 884 Phase-7-Legacy archiviert in `~/.mc/vault.phase7-pre-m2-20260515-000723`) + Alembic 0114 (Boss + Voice scope grants). **ADR-034 Status:** Proposed → Accepted (2026-05-15). **Tests:** 1899+ grün, 7 stale wegen Live-Activation (compose_renderer_vault x4, vault_e2e_m1 x3).
-- **2026-05-13** — Bug 14 + Bug 15 fix: openclaude end-marker skip + recover_task paste-Pfad. **Bug 14:** `paste_and_submit` in `docker/shared/poll.sh` schickte den Bracketed-Paste-End-Marker `\e[201~` pauschal nach jedem `tmux paste-buffer`. claude-cli braucht den Marker (sonst bleibt der pty im paste-mode haengen), openclaude bricht daran (zeigt ihn als Literal-Text + verschluckt das Submit). Live-Symptom: Sparky stand stundenlang am `❯` prompt obwohl poll.sh "success" loggte. Neue Lib `docker/{mc-agent-base,mc-claude-agent}/lib/ui-detect.sh` mit `detect_pane_ui()` Heuristik (claude-cli `╭─` vs openclaude `❯`/`bypass permissions` footer) — gecached in globaler `PANE_UI_DETECTED`. `wait_for_clean_prompt` setzt die Variable bei jedem positiven Match. `paste_and_submit` skipt den End-Marker wenn `PANE_UI_DETECTED=openclaude`. Fail-open path probt zusaetzlich nochmal direkt vor dem paste. Default bei unbekannt: senden (safe fuer claude-cli-Mehrheit). 7-case bash smoke + pytest wrapper (`backend/tests/test_ui_detect.{sh,py}`). **Bug 15 (live entdeckt):** `recover_task` ruft `run_task` mit der Recovery-Response, aber Commit `35dc7b16` (2026-05-03, "session restart fix") hatte einen frueh-`return` bei `task.status=in_progress` eingebaut — der gesamte paste-Step wurde uebersprungen. Effekt: bei jedem Container-Recreate sah Sparky/FreeCode den prompt nie. Fix: `recover_task` setzt jetzt `IS_RECOVERY_DISPATCH=true`; `run_task` skipped bei dieser env-var nur den `/clear` aber faellt durch zum paste-Pfad. Beide Bugs zusammen Live-verifiziert: nach `bash scripts/build-agent-images.sh openclaude` + force-recreate ist Sparky innerhalb 20s an Voice-Foundation Task am Cooken (`status=working`, `current_task_id=c9fbe9cb...`, Window 0 zeigt Code-Reading Output). Follow-Up Bug 16 (low prio): `verify_paste_landed` capture-pane `-S -100` ist fuer >80-Zeilen-Dispatch-Prompts zu klein → false-negative WARN-Logs, paste-Workflow laeuft trotzdem.
-- **2026-05-13** — Bug 2 refined + Bug 13 (NEU) + wait_for_clean_prompt openclaude-tolerance (Bug 14 prep). **Bug 2 refined:** ursprünglicher Fix (heartbeat setzt pauschal status=working bei active task) maskierte echte Inaktivitaet — Sparky stand am ❯ prompt aber DB zeigte working+last_task_activity_at=now. Jetzt: `agent.current_task_id` wird self-healed aus Task-Tabelle (Drift-Fix bleibt), aber `status`/`run_state`/`last_task_activity_at` folgen dem Payload — `status=working` nur wenn poll.sh wirklich "working" sendet. Der Operator sieht damit Wahrheit: `status=idle + current_task_id=xxx` = "Task assigned aber Agent nicht aktiv". **Bug 13 (NEU):** poll.sh main-loop heartbeat sendete bisher pauschal "idle", auch wenn claude im Cook ist. Jetzt: heartbeat verwendet `detect_turn_state` aus lib/turn-state.sh — sendet "working" nur wenn pane working-glyphs zeigt. Bug 2 + Bug 13 zusammen ergeben akkurate Live-Sicht ohne Maskierung. **`wait_for_clean_prompt` openclaude-tolerance:** akzeptiert jetzt auch `❯`-prompt + `bypass permissions` footer (openclaude pattern), nicht nur claude-cli's `╭─` box-glyphs. Bereitet Bug 14 fix vor (end-marker skip fuer openclaude). 8 heartbeat-Tests gruen.
-- **2026-05-13** — Bug 12 fix (follow-up zu Bug 10): post-Image-Rebuild zeigte sich, dass `paste_and_submit` return 1 (Bug 10 fix) das poll.sh komplett killte weil `set -euo pipefail` jeden non-zero exit propagiert. Sparky's poll.sh crashed → entrypoint restartete den Loop → race-condition ob paste in der Zwischenzeit doch landete. Plus: verify-Heuristik gab false-negatives wenn openclaude den Paste 2-3s verzoegert rendert. Fix in 3 Teilen: (a) `paste_and_submit` callers in `run_task` + `deliver_comments` handlen jetzt explizit den return-code (`if ! paste_and_submit ...; then log WARNING; fi`) statt set-e-kill; (b) `verify_paste_landed` macht jetzt internal probe-loop mit `PASTE_PROBE_ATTEMPTS` (default 3) × `PASTE_PROBE_INTERVAL_SEC` (default 1s) capture-pane probes — reduziert false-negatives bei verzoegertem Rendering; (c) progressive fingerprint-Verkuerzung — wenn full 40-char fingerprint missed, probiert die Heuristik 50% + 25% prefix (faengt claude's text-wrap und box-border-injection ab). 2 neue bash test cases (9 von 9 gruen). Greift bei naechstem Image-Rebuild. Live-verifiziert nach Container-Recreate: Sparky cookt sauber an Voice-Foundation ohne paste-failures.
-- **2026-05-13** — Bug 3 fix: recycler.sh PID-Sanity + Log-Akkurasie. Vorher: `pgrep -x claude` + `head -1` lieferte gelegentlich eine PID die zwischen pgrep und ps verschwand oder ein Zombie war → `ps -o rss= -p PID` returnte 0 → recycler loggte `recycled claude (rss_mb=0, ...)` und versuchte tmux respawn-pane, obwohl die PID gar nicht den eigentlichen claude-Prozess matchte. Sparky lief munter weiter, das Log war misleading. Fix in beiden `docker/mc-agent-base/recycler.sh` + `docker/mc-claude-agent/recycler.sh` (kein shared/recycler.sh — der Drift wird mit copy-paste-Pattern bestehen lassen, siehe Bug-Memo): (1) nach pgrep ein `kill -0 PID` Check als Existenz-Probe, (2) `RSS_KB=0` oder leer → skip mit WARN-Log statt fake-recycle, (3) `do_recycle` loggt "recycled claude" jetzt NACH erfolgreichem `tmux respawn-pane`, nicht davor — so spiegelt das Log die Realitaet. Greift bei naechstem Image-Rebuild. Kein Unit-Test (integration-heavy, identisch zu Bug 6 Begruendung).
-- **2026-05-13** — Bug 4 fix: user-side `POST /api/v1/boards/{board_id}/tasks/{task_id}/comments` respektiert jetzt `comment_type`. Vorher: `CommentCreate` in `tasks.py:188` deklarierte das Feld nicht → Pydantic droppte es silent, DB-Default `message` griff. Der Operator sandte `{"comment_type":"feedback",...}` und bekam `comment_type:"message"` zurueck. Fix: `comment_type: str = "message"` + `field_validator` gegen `ALL_COMMENT_TYPES` (gleiche SoT wie agent-scoped POST). 4 neue Tests in `test_user_comment_type.py` (feedback durchgereicht, handoff durchgereicht, default message bei Omission, 422 bei unbekanntem type). Greift bei naechstem Backend-Rebuild.
-- **2026-05-13** — Bug 6 fix: poll.sh false-positive Stagnation-Blocker. `STAGNATION_THRESHOLD` in `docker/shared/poll.sh` von 12 (60s) auf 36 (180s) angehoben + ENV-tunable (`STAGNATION_THRESHOLD` env-var). Vorher: lange LLM-Reasonings (Cogitated/Crunched Phasen ohne Tool-Output) loesten nach 60s einen automatischen `blocker`-Comment aus — Sparky bekam waehrend eines 12-Min-Cooks einen false-positive Blocker. Zusaetzlich: **final re-check** vor Blocker-Post — `sleep 2` + `detect_turn_state` + `turn_activity_hash` nochmal pruefen; bei working ODER Hash-Aenderung reset statt blocker. **Idempotency** via neuem `LAST_BLOCKED_TASK_ID` Marker: max 1 Blocker pro Task (reset wenn `run_task` einen neuen Task startet). Greift erst nach mc-agent-base + mc-claude-agent Image-Rebuild. Unit-Test entfaellt (integration-heavy tmux-Loop); Verifikation via Container-Smoke beim naechsten Rebuild.
-- **2026-05-13** — Bug 2 fix: `agent_heartbeat` Self-Heal vs. drift zwischen `agents`-Row und `tasks`-Tabelle. Vorher: poll.sh sendet `status: idle` weil er keinen NEUEN Task hat → der Handler ueberschrieb agent.status pauschal auf "idle", auch wenn dem Agent ein `in_progress`-Task assigned war (live-Bug 2026-05-13: Sparky war 12 Min im Cook auf Voice-Foundation, in DB stand `status=idle, current_task_id=None, last_task_activity_at` eingefroren auf ACK-Zeit). Jetzt: Heartbeat liest die `tasks`-Tabelle. Wenn ein `in_progress`-Task an den Agent gepinned ist → `status="working"`, `run_state="running"`, `current_task_id=task.id`, `last_task_activity_at=now()` — egal was der Payload sagt. `blocked`/`review`/`done`/`failed` werden bewusst nicht als "aktiv" gewertet. Damit konvergiert der Agent-Row spaetestens beim naechsten Heartbeat (~30s) zur Wahrheit; Operator/Boss koennen keine zweite Task fahrlaessig zudispatchen weil current_task_id-Lock self-heals. 4 neue Tests in `test_heartbeat_status_sync.py` (active task ueberschreibt idle-Payload, blocked Task laesst idle durch, kein Task laesst idle durch, working-Payload ohne Task bleibt working) → 10/10 in `test_heartbeat_status_sync.py` + 3/3 in `test_heartbeat_context_pct.py` gruen, 65 Tests gesamt regression-clean. Backend-only fix.
-- **2026-05-13** — Bug 10 fix: `paste_and_submit` in `docker/mc-agent-base/poll.sh` ist nicht mehr silent-fail. Neue Lib `docker/mc-agent-base/lib/paste-verify.sh` mit `verify_paste_landed FILE` — extrahiert die erste nicht-leere Zeile (auf `PASTE_FINGERPRINT_LEN` Zeichen gekuerzt, default 40) und prueft via `tmux capture-pane -S -100` ob diese Zeichenkette nach dem Paste im Pane sichtbar ist. `paste_and_submit` wickelt den paste-buffer+Enter-Block jetzt in eine Retry-Schleife (`PASTE_MAX_ATTEMPTS` default 2) mit Verify nach jedem Versuch. Bei finalem Fehlschlag: LOUD ERROR-Log + Return-Code 1 (Caller `run_task` kann es kuenftig propagieren). Default-Tunables: `PASTE_VERIFY_DELAY_SEC=2`, `PASTE_RETRY_DELAY_SEC=1`. Trigger: live-Bug 2026-05-13 — Re-Dispatch nach blocked->in_progress flip loggte `paste trotzdem (fail-open)`, Eingabe landete aber nicht im Pane, claude blieb idle. Tests: 7-case bash smoke + pytest wrapper (`backend/tests/test_paste_verify.{sh,py}`) — empty/blank-Files (optimistic 0), fingerprint match/miss, leading-blank-Zeilen, clipped 40-char Fingerprint, `PASTE_FINGERPRINT_LEN`-Override. Greift erst nach Container-Rebuild von `mc-agent-base` (poll.sh + neue lib werden via `COPY --chown=agent:agent lib /home/agent/lib` ins Image gebacken).
-- **2026-05-13** — Bug 9 fix: Comment-Handoff zwischen Agents. `handoff` zu `DELIVERABLE_SYSTEM_TYPES` in `backend/app/comment_types.py` hinzugefuegt — Board Leads koennen jetzt via `mc comment handoff "<text>"` einen Worker auf einem existing assigned Task wachruetteln. `agent_comments.agent_add_comment` antwortet mit `delivery_hint` wenn ein default `message`-Comment auf einen fremden assigned Task gepostet wurde (kein Fail — nur Warnung; `mc` CLI rendert die Hint auf stderr). SOUL.md.j2 (orchestrator + is_board_lead) lehrt die Delegation/Briefing/Notiz-Unterscheidung mit Tabelle. mc CLI: `handoff` in `COMMENT_TYPES`, Help-Text annotiert delivered vs silent. Trigger: live-Bug Voice-Foundation 2026-05-13 — Boss postete `mc comment message "Briefing..."` an Sparky, Sparky pollte normal aber sah nichts. **Bewusst nicht runtime-spezifisch:** alle Runtimes nutzen `/me/poll` → der Fix wirkt fuer cli-bridge (Sparky), Host (Boss kuenftig), nicht-zementiert auf OpenClaw. Follow-Up Bug 10 (hermes-bridge.py liest `new_comments` aus `/me/poll` nicht aus — separat zu fixen wenn Host-Worker dazukommt). 4 neue Tests + 14 bestehende → 19/19 in `test_comment_delivery_via_poll.py`. Drift-Check in `test_comment_types_sot.py` (9/9) gruen.
-- **2026-05-13** — ADR-033 (Proposed): Secrets vs Credentials Boundary kodifiziert. Keine DB- oder API-Aenderung. Klargestellt: `secrets` = System Token Wallet (1 pro Provider, Admin-only, keine agent-scoped Endpoints — fuer `openai_api_key`, `anthropic_api_key`, `github_token`, `openclaw_token`, `discord_bot_token`). `credentials` = Agent Task Vault (N pro Use-Case, typed login/token/custom, jeder User darf schreiben, Agents lesen via Scope `credentials:read`). Trigger: Voice-Foundation Inzident 2026-05-13 (Boss POST auf `/api/v1/secrets` → 401, weil System-Tokens admin-only sind und Voice-Foundation Secrets eigentlich Task-Credentials waren). Follow-Up-Commits: SOUL.md.j2 / TOOLS.md.j2 / dispatch.py-Templates / UI-Labels werden klargestellt — separat von diesem ADR. Siehe `docs/decisions/033-secrets-vs-credentials-boundary.md`.
-- **2026-05-13** — Bug 5 permanent fix: `docker_agent_sync.py` re-rendert settings.json bei jedem Sync ueber `plugin_manager.sync_agent_plugins_to_disk()` aus dem `cli_agent_settings.json.j2` Template, statt nur das `model`-Feld zu mergen. systemPrompt-Drift zwischen DB-`agent.soul_md` und Disk-File ist damit geschlossen (war die Wurzel fuer Sparky+FreeCode Identity-Loss). Self-Check `len(soul_md) < 1000 → skip+warn` schuetzt vor Stub-State-Overwrites. Backward-kompatibel: `settings_path.exists()` bleibt Guard (Initial-Provisioning erstellt das File). 4 neue Tests + 23 bestehende → 27/27 gruen in `test_docker_agent_sync_runtime.py`. ADR-006 (Template→DB→File) wird explizit befolgt — kein neues ADR noetig.
-- **2026-05-01** — Phase 26 Hermes Hardening vollständig (Plans 26-02..26-08, ADR-031). Drei strukturelle Fixes: (1) **Poll-Claim-Split** (HERM-10): `GET /agent/me/poll` setzt nicht mehr `status=in_progress + ack_at` atomar — Status bleibt `inbox` bis Agent explizit PATCH schickt, `dispatched_at < ack_at` Spanne garantiert (Migration 0018 ACK-Handshake wiederhergestellt). (2) **Per-Agent `idle_timeout_minutes`** (FND-06, Migration 0097): Deployer=30min, FreeCode/Davinci=20min, fallback chain via `dispatch_config` JSON-key — Watchdog killt keine langen Deploy-Tasks mehr mitten in der Arbeit. (3) **Deliverable Dual-Path** (HERM-14, HERM-11): Validator + FileResponse-Resolver akzeptieren Host-Form (`~/.mc/deliverables/{task_id}/`) UND Docker-Form (`/deliverables/{task_id}/`) — gleiche physische Datei via Volume-Mount; Path-Traversal-Schutz für beide Formen; `mc_register_deliverable` MCP-Tool liefert jetzt 201 via Admin-POST-Route (kein curl-Fallback mehr). Bonus: Bridge-Resilience (HERM-12): `KeepAlive: true` + crash-safe try/except + `SystemExit(1)` bei Crash → launchd startet Bridge innerhalb 5s neu (kill -9 verifiziert). Siehe ADR-031.
-- **2026-05-01** — Phase 26 hardening Plan 26-02 (HERM-10 F1+F3): Poll-Claim split. `GET /agent/me/poll` setzt nicht mehr `status=in_progress` + `ack_at` atomar beim Inbox-Claim. Stattdessen: poll setzt nur `dispatched_at` (wenn None) + liefert Prompt + setzt `current_task_id`-Lock; Status bleibt `inbox`. Erst der Agent-eigene PATCH `status:in_progress` (tasks.py:1239-1241) flippt Status + setzt `started_at` + `ack_at`. Damit (a) sieht der UI-Status keinen "in_progress"-Sprung mehr bevor die LLM-Session den Prompt überhaupt gesehen hat (F1), (b) ist `dispatched_at < ack_at` mit messbarer Spanne garantiert (F3), (c) wird `started_at` deterministisch via PATCH-Pfad gesetzt (F2 als Side-Effect grün). Bridge bleibt timestamp-passive (poll.sh / hermes-bridge.py dedupten via `LAST_DISPATCHED_TASK_ID` / `_last_dispatched_task_id` cache → kein Re-Paste in tmux trotz wiederholtem `state=new_task` während pending ACK). Response-Payload erweitert um `task.status`, `task.dispatched_at`, `task.ack_at` für Beobachtbarkeit.
-- **2026-04-30** — Phase 24: Hermes als 12. Agent integriert (host-side tmux Worker, single-instance Runtime, eigene `scripts/hermes-bridge.py`). Neuer DB-Feld `runtimes.single_instance: bool` als generisches Non-Switchable-Pattern; vLLM-Provider Reuse mit Sparky (Qwen/Qwen3.6-35B-A3B-FP8 @ 192.0.2.10:8000); KEIN Eintrag in `docker/docker-compose.agents.yml` (host-side, generator-managed). Siehe ADR-029.
-- **2026-04-29** — Phase 16 Runtime Registry Konsolidierung + Session-Env-Propagation (ADR-028, erweitert ADR-027). **DB-only Registry:** `GET /runtimes` + `GET /runtimes/{id}` lesen via neuem `runtime_manager.list_db_runtimes(session)` aus der `runtimes`-Tabelle; `load_registry()` (JSON) bleibt nur noch als Lifespan-Bootstrap-Seed. Migration 0094 idempotent (INSERT-only für fehlende Slugs, niemals UPDATE/DROP). **`build_runtime_env(rt)` Helper** in `runtime_manager.py` extrahiert + 5 Unit-Tests — claude-Image → `ANTHROPIC_AUTH_TOKEN`, openclaude-Image → `OPENAI_API_KEY` + `OPENAI_BASE_URL`. **Same-Image Switch via `respawn_window_only`:** `restart_docker_agent_container(respawn_window_only=True)` ruft `_respawn_agent_window` (`docker exec mc-agent-{slug} tmux respawn-window -k -t {slug}:0`) — poll.sh + Recycler überleben, <5s. `wait_for_agent_healthy(respawn_mode=True)` pollt `tmux capture-pane` mit Ready-Signalen (`╭─` / `❯` / `> ` / `$ `) und dismissed Modell-Picker einmalig per Enter. `agent_runtime_switch.switch_agent_runtime` dispatcht `respawn_window_only` (same-image) vs `force_recreate` (cross-image) per `detect_image_change()`. **POST `/api/v1/runtimes/{id}/probe-model`** (re-uses Phase-15 `probe_runtime_model`, persistiert Ergebnis, 422 bei `cloud`-Type, `data[0].id` als kanonisch). **Frontend Cache-Coherence:** `staleTime: 0` für `runtime-switch-preview`, `["runtimes"]` + `["agents"]` + `["agent", id]` + `["runtime-switch-preview", id]` Invalidate nach Mutationen. Re-probe-Button im `/runtimes`-Card-Footer (vLLM-Reload-Use-Case). **Docker-Compose-Plumbing für Cross-Image-Switch:** Backend-Image bekommt `docker-compose-plugin` zusätzlich zu `docker-ce-cli`; `docker-compose.yml`, `docker/`, `.env` werden unter dem absoluten Host-Pfad ins Backend gemountet; `force_recreate`-Subprocess setzt `HOME=$HOME_HOST` damit `${HOME}`-Substitutionen in den Compose-Files den Host-Pfad treffen statt `/home/mcuser`. **Live-Verify (D-13, 2026-04-29):** Cross-CLI-Switch an Tester (claude → openclaude) + Same-Image-Switch an Sparky (vLLM Qwen → Ollama Cloud) durchgespielt. Zusätzlich: Pitfall-3 aus RESEARCH.md korrigiert — tmux-Session-Name = `slug` (lowercase, aus `AGENT_NAME` env in `docker-compose.agents.yml`), nicht `agent.name`. **Test-Delta:** +9 backend (`test_runtimes_db_list`, `test_build_runtime_env`, `test_runtimes_probe`) + erweitert (`test_docker_agent_sync_runtime`, `test_agent_runtime_switch`). **D-22 deferred** (kein periodisches Background-Probing — Re-probe-Button reicht). **Rollback:** `respawn_window_only`-Branch in `restart_docker_agent_container` entfernen + Switch-Service immer `force_recreate=image_change` aufrufen wie pre-Phase-16; DB-Reads in GET-Handlern auf `load_registry()` zurückfallen lassen.
-- **2026-04-28** — Phase 15 Universal Agent ↔ Runtime Binding (ADR-027). NEUER Service `backend/app/services/agent_runtime_switch.py` orchestriert atomare Runtime-Wechsel mit DB→Files→Compose-Render→Container-Restart→Health-Check + vollem Rollback bei jedem Fehler. NEUER Service `backend/app/services/compose_renderer.py` rendert `docker/docker-compose.agents.yml` aus dem DB-State (DB ist Single Source of Truth für Image-Tags pro Agent — Cross-Image Switches `cloud ↔ vllm/lmstudio` funktionieren jetzt; vorher silent broken). Redis-Lock `mc:agent:{id}:runtime-switch` (TTL 120s) gegen Concurrency. 6 typed Exceptions (`RuntimeNotFoundError 404 / RuntimeIncompatibleError 422 / AgentNotSwitchableError 422 / AgentBusyError 409 / RuntimeSwitchLockTimeout 409 / SwitchHealthCheckFailed 503`). PATCH `/agents/{id}` delegiert an Switch-Service. NEUER Endpoint `POST /agents/{id}/preview-runtime-switch` (dry-run). NEUER SSE-Endpoint `GET /agents/{id}/terminal-events/stream` und Redis-Channel `mc:agent:{id}:terminal:remount` damit die Sessions-Seite den WebSocket nach externem Switch automatisch re-mountet. Frontend: `RuntimeSwitchModal` (dry-run preview + Image-Banner + Compat-Warnings + Force-Toggle bei in-progress) ersetzt `window.confirm`; `BindAgentModal` + Bound-Agents Footer auf `/runtimes` RuntimeCards; `RuntimePill` extrahiert nach `components/shared/` (default + compact); `useTerminalRemountSignal` Hook. `agent.runtime_switched` und `agent.runtime_switch_failed` Activity-Events. Test-Delta: +14 backend (`tests/test_agent_runtime_switch.py`), +1 backend (`tests/test_agent_runtime_patch.py` erweitert), +8 frontend vitest (`RuntimeSwitchModal`, `RuntimePill`, `useTerminalRemountSignal`). Backend-Suite **1414 passed / 1 skipped** nach Wave 2. ADR-018 als "Erweitert durch ADR-027" markiert. **Rollback:** `agent_runtime_switch.py` löschen + PATCH-Pfad in `agents.py` zurück auf inline DB+sync+restart wie pre-Phase-15. compose_renderer kann standalone bleiben (idempotent, nur dann aktiv wenn Switch-Service ihn aufruft).
-- **2026-04-27** — Phase 7 Obsidian View-Only Export (OBS-01..04, v0.5). **Kein neues ADR (D-28-analog):** Phase 7 ist ein unidirektionaler Read-Only-Mirror auf bestehende Boundaries (BoardMemory + MSY-03 Attachments) — keine neue strukturelle Entscheidung. **OBS-01 Vault-Layout (Plan 07-01):** NEUE Service-Datei `backend/app/services/obsidian_export.py` (698 Zeilen) — `ObsidianExportService` Singleton (mirror von `EmbeddingRetryLoop` Plan 05-02 Pattern, jetzt 4× im Code). 5 Vault-Subdirs auf `${HOME_HOST}/.mc/vault/{memory/{agents,projects,global},attachments/{tasks,deliverables}}/` werden beim ersten `.start()` idempotent angelegt. `_vault_root()` Resolver-Kette `HOME_HOST` → `HOME` → `expanduser('~')` (gleicher Pattern wie `_attachments_root()` Plan 05-06 — `feedback_home_host_pattern.md` strikt eingehalten, niemals `expanduser` standalone). `_safe_join()` Path-Traversal-Guard via `os.path.realpath` + `startswith` raises `RuntimeError` bei Escape (Service-Context — nicht `HTTPException` wie in Routern). 4 NEUE Settings: `obsidian_export_interval: int = 300` + `obsidian_export_enabled: bool = True` (Kill-Switch). NEUER `RedisKeys.obsidian_export_lock()` → `mc:obsidian_export:lock` (cross-Worker-Dedup, `ex=interval` TTL). **OBS-02 Export-Pipeline (Plan 07-02):** 5 Helper-Funktionen + `trigger_cycle()` Body. `_render_frontmatter(entry, agent_slug, project_slug)` rendert deterministische 7-Key YAML in literal insertion order (`title, type, tags, date, agent, project, status` — Pitfall 1 closure: `yaml.safe_dump(sort_keys=False)` + Python-3.7+-dict-order Garantie). `_render_body(entry)` rendert `# {title}\n\n{content}\n\n---\n<footer>` mit IMMER vorhandenem Footer (auch bei leerem source/linked — deterministische Output-Shape required für SHA-256-Idempotency). `_atomic_write(target, content)` via `tempfile.mkstemp(dir=parent)` + `os.replace` (POSIX-Atomic-Garantie, kein Partial-Write-Risiko). `_write_if_changed(target, content)` → False bei SHA-256-Identität (mtime preserved — Idempotency-Invariante). `_resolve_agent_slug` + `_resolve_project_slug` (Routing via `agent.name` bzw. `board.default_project_id` → `project.name`; Fallback `_unprojected/{board-short}/`). Lifespan-Registrierung in `main.py:127/156` (start nach `embedding_retry.start()`, stop in matching reverse order). Per-Row Exception-Isolation in `trigger_cycle()` mirrors `intelligence.py:_analyze` Pattern — eine korrupte BoardMemory-Zeile abort den Cycle nicht. Live Smoke gegen Dev-PostgreSQL: 457 Rows → 457 .md Files in einem Cycle, zweiter Cycle 0 writes / 457 skipped (Idempotency live verifiziert). **OBS-03 Attachment-Mirror + Wiki-Links (Plan 07-03):** 3 NEUE Helper. `_resolve_collision_safe_attachments(attachments)` weist `display_name` mit sha16-Prefix-Segment zu wenn `original_name` 2+ mal innerhalb derselben memory_id auftritt (Pitfall 5 closure: zwei gleichnamige Attachments unter derselben Entry resolven zu distinkten Bildern). `_mirror_attachment(src, dst)` via `shutil.copy2` (preserved mtime → idempotenter zweit-Cycle-skip on size+mtime match). Defensive: missing source → WARN log + return False statt raise (mirror per-row Pattern). `_rewrite_wikilinks(body, attachments, memory_id)` mit BOUNDED regex `r"!\[[^\]]*\]\(" + re.escape(needle) + r"\)"` per known attachment URL → `![[display_name]]` Obsidian Wiki-Link (Pitfall 6 closure: nur EXAKTE bekannte Attachment-URLs werden umgeschrieben — User-authored unrelated `![cat](https://example.com/cat.jpg)` bleibt verbatim). T-7-03-01 Source-Path-Traversal-Guard (`os.path.realpath(src).startswith(_attachments_root + os.sep)`) in `trigger_cycle` BEVOR `_mirror_attachment` aufgerufen wird. T-7-03-02 Destination-Side via `_safe_join` (Plan 07-01). Konsumiert MSY-03 Storage-Layout `${HOME_HOST}/.mc/attachments/{board|_global}/{memory_id}/{sha16}-{original_name}` direkt. Per-Attachment Exception-Isolation. **OBS-04 MCP-Passthrough Spike (Plan 07-04):** `.planning/spikes/obsidian-mcp-passthrough.md` (121 Zeilen). **Verdict: INVALIDATED** für Headline-Frage "Kann MC MCP-Traffic durch OpenClaw-Gateway passen?" basiert auf 791-line Audit von `openclaw_rpc.py` (27 `request("...")` Call-Sites enumeriert, ZERO `mcp.*` Methoden — `grep -E 'request\("mcp' = 0`). PARTIAL-Nuance dokumentiert als Finding 4: Gateway transportiert MCP-Server-*Liste* via `config.patch` + `sessions_reset`, aber MCP-Traffic selbst (Tool-Call-Request/Response) crosst Gateway nie. **Recommendation:** v0.6+ Obsidian-MCP-Integration als standalone stdio-Server in `~/.openclaw/mcp-servers/obsidian/` via existing MCP Registry (ADR-016) + per-Agent Allowlist — keine Gateway-Changes, keine Schema-Changes, keine Phase-7-Follow-up-Plan. **Verkettung mit Phase 5:** OBS-03 Attachment-Mirror konsumiert Plan 05-06 (MSY-03) Storage-Layout 1:1 — Phase 7 fügte keine neuen Schema-Changes hinzu, nur einen Read-Sink. **Test-Count-Delta:** Phase 6 Close 1348 passed → Plan 07-00 Wave-0 1348 + 11 xfailed (4 OBS-Stub-Files + 1 Spike-Gate) → Phase 7 Close **1366 passed / 1 skipped / 0 xfailed / 0 failed** (+18 net über Plans 07-01..04; jeder Wave-0-Stub geflippt; +5 Bonus-Tests gegen Plan-Soll). Frontend-v2 vitest unverändert **14 passed / 0 failed** (Phase 7 ist backend-only — kein Frontend-Touch). Phase 1 Race-Tests `test_dispatch_race.py` **3/3 grün** durchgehend (REF-03 Contract gehalten). **Module-Diffs (gemessen via git diff --stat):** obsidian_export.py NEW +698 + main.py +8 (lifespan import + start + stop) + config.py +12 (2 Settings) + redis_client.py +5 (1 RedisKeys helper) + 5 NEUE Test-Dateien + 1 NEUE Spike-Datei = ~+730 insertions across 9 production files (ohne Tests). **Manual Smoke (Plan 07-05 Task 3 — DEFERRED to Operator via checkpoint:human-verify):** Der Operator öffnet `~/.mc/vault/` in Obsidian, prüft Frontmatter rendert als Properties UI + Wiki-Link `![[name]]` rendert inline Image-Preview. **Rollback:** `OBSIDIAN_EXPORT_ENABLED=false` in `.env` + `docker compose restart backend` → Loop überspringt Cycles silently, keine FS-Writes. View-only by design — keine Reverse-Sync, keine BoardMemory-Mutationen, MC bleibt Single Source of Truth.
-- **2026-04-27** — Phase 6 Context Management & Auto-Recovery (CTX-01..03 + REC-01..03, v0.5). **ADR-026 Accepted.** **CTX-01 (Plan 06-02 + 06-03):** Docker claude-binary Agents self-reporten Context-Window-Usage via `poll.sh` tmux-statusline-Scrape (zwei-Strategie: `tmux display-message -p '#{pane_title}'` primär, `tmux capture-pane | tail -10 | grep -oE 'ctx[: ]+[0-9]+%?'` Fallback, Shell-Injection-Mitigation via env-var Passing in `python3 -c` + bash-Regex-Sanitize `^[0-9]+$` und `>100` Guard). Backend `AgentHeartbeatPayload` extended mit `context_pct: float | None = Field(default=None, ge=0, le=100)` (Pydantic 422 auf garbage). Handler write path inverts display-Formel: `agent.context_tokens = round(payload.context_pct / 100 * agent.context_max)`. `/internal/bootstrap` exposed `tokens["CONTEXT_MAX"] = str(agent.context_max or 200_000)` als Fallback-Denominator + Container-Side `entrypoint.sh` exportiert es mit `${CONTEXT_MAX:-200000}` Chain (bootstrap > existing env > 200000 default). Backward-compatible: scrape-failure omittet context_pct, backend preserved prior `context_tokens`. **CTX-02 (Plan 06-04):** `_compact_overflowed_sessions` (in `services/watchdog/session_monitor.py`, +167 lines, 1 neue Methode) ersetzt buggy `_reset_overflowed_sessions`. Threshold 80% → 85% (`COMPACTION_THRESHOLD = 0.85` Klassen-Konstante). Flow: `agent.compaction` event → checkpoint-Instruktion via `rpc.chat_send` (Deutsch, Format: `Task / Status / Naechste Schritte / Offene Fragen`, max 500 Wörter) → `asyncio.sleep(60)` → session reset via `runtime_context.get_session_context_for_runtime` (CLAUDE.md "Absolute Verbote" enforcement: niemals direkter `rpc.sessions_reset()` Call). Per-(agent) Redis-Dedup-Lock `RedisKeys.compaction_lock(agent_id)` mit `ex=90` (covers 60s Wait + Margin). Kill-Switch: `settings.context_compaction_enabled: bool = True` (default-on, ADR-026 Rollback). Deprecated `_reset_overflowed_sessions` body bleibt im Code mit `# DEPRECATED Plan 06-04` Marker als Kill-Switch-Fallback (lint-grepable). Watchdog tick loop call site (`watchdog/core.py:141`) flipped auf neue Methode. **CTX-03 (Plan 06-04 + 06-06):** Neuer `agent.compaction` Event mit strukturiertem detail-Dict (`context_pct`, `total_tokens`, `context_limit`, `checkpoint_summary_received`, `task_active`); severity=info. `total_compactions` counter auf Agent-Modell wird inkrementiert. Frontend `ActivityFeed.tsx` `eventTypeToStatus` Map extended um 4 Phase-6 Einträge — keine JSX-Änderungen, keine StatusType-Union-Erweiterung. **REC-01..03 (Plan 06-01 + 06-05):** `_run_tiered_recovery` (in `services/task_runner.py`, +176 lines, 1 neue Methode) ersetzt direkte Stale-Eskalation in `_check_stale_in_progress`. Tier 1: heartbeat probe `asyncio.timeout(10)` — short-circuit bei OK (Agent alive but quiet); Tier 2: per-Runtime restart (docker → `asyncio.to_thread(restart_docker_agent_container, agent)`; host → `await _host_agent_lifecycle(agent, "restart")`; cli-bridge / openclaw → skip mit debug-log) + 30s Wait nach Restart; Tier 3: task resume mit Structured Recovery Recap composed aus `_ctx.recovery_recap` (Absolute Verbote Intro) + `build_recovery_context` extras (checklist + last 5 lifecycle comments) via `rpc.chat_send(..., reset_session=True)`; Tier 4: `emit_event(severity='error')` für Auto-Discord-Fan-out via existing `activity.py:73-80` Webhook-Pfad — der Operator wird nur gepaged wenn ALLE drei Auto-Tiers fehlschlagen. Per-(agent, task) Redis-Dedup-Lock `RedisKeys.recovery_inprogress(agent_id, task_id)` mit `ex=600` (10min TTL covers Tier 1+2+3 Budget). Task-Status bleibt `in_progress` durch alle Tiers — nur Tier 4 ändert effektiv etwas am Lifecycle. **REC-03 als Audit-Log:** Activity Events serve as Audit-Trail (D-23/24 — kein neues DB-Table). 4 neue event_types: `agent.compaction`, `agent.recovery_started`, `agent.recovery_tier_complete` (3× — once per Tier 1/2/3), `agent.recovery_failed`. severity='error' triggert Discord-Webhook automatisch via existing infrastructure. **Neue Redis-Namespaces (Plan 06-01):** `RedisKeys.compaction_lock(agent_id)` → `mc:compaction:{agent_id}` + `RedisKeys.recovery_inprogress(agent_id, task_id)` → `mc:recovery:inprogress:{agent_id}:{task_id}`. Kollisionsfrei — `grep -r "mc:compaction\|mc:recovery:inprogress" backend/` returned zero Pre-Existing-Matches. **Test-Count-Delta:** Backend Plan 05-07 Baseline 1330 passed → Phase 6 Close **1348 passed / 1 skipped / 0 xfailed / 0 failed** (+18 net; jeder Wave-0-Stub geflippt durch named follow-up Plan + Plan 06-02 lieferte 2 Bootstrap-Extras + Plan 06-04 lieferte 2 Compaction-Extras — counter increment + kill-switch Pfad). Frontend-v2 vitest 10 → **14 passed / 0 failed / 5 files** (+4 / +1 file via Plan 06-06). Phase 1 Race-Tests `test_dispatch_race.py` **3/3 grün** durchgehend (REF-03 Contract gehalten). **Module-Diffs (gemessen via `git diff --stat`):** task_runner.py +216/-33 + session_monitor.py +167 + redis_client.py +14 + agents.py +10 + internal.py +5 + config.py +7 + ActivityFeed.tsx +7 = **+393 insertions / -33 deletions across 7 files** (Phase-6 Implementation, ohne Tests). **Live Chaos-Smoke:** Plan 06-07 Task 3 Schritt 6 — kill claude-PID inside `mc-agent-tester` Container while task in_progress → MC restartet Container + resumed Task via Tier-3-Recap → no Tier-4-Page. Verification deferred to the operator's manual smoke (autonomous: false sign-off, `checkpoint:human-verify`). **Rollback:** `settings.context_compaction_enabled = False` + `docker compose restart backend` → CTX-02 fallback auf Bug-kompatibles `_reset_overflowed_sessions`. REC kein Kill-Switch (Stale-Pfad bleibt rückwärtskompatibel zur Approval-Eskalation als Tier-4-Fallback). **Phase 7 (Obsidian View-Only Export) UNBLOCKED** — Phase 6 hat keine MSY-/MEM-Dependencies eingeführt, OBS-* kann nun starten.
-- **2026-04-27** — Phase 5 (MSY-01..05) Memory System Hardening. **Kein neues ADR (D-28):** Phase 5 verfeinert bestehende Boundaries (BoardMemory-Schreibpfad + /memory-API + dispatch-Resilienz) ohne neue strukturelle Entscheidung. **MSY-01 Reflection-Fold:** `record_task_completion` (in `services/auto_memory.py`) liest jetzt `comment_type='reflection'`-Comments und schreibt pro Reflektion eine `BoardMemory(memory_type='journal', tags=['auto','reflection_fold',...])`-Zeile. Per-Reflection-Dedup via `mc:auto_memory:reflection_fold:{task_id}:{sha256(text)[:16]}` Redis-Key (30-Tage-TTL). Lazy-Backfill für Legacy-Reflections (Fold läuft AUSSERHALB des `auto_memory_task_done`-Short-Circuits). Bestehende `agent_comments.py:395-422` Reflection→Lesson-Pipeline bleibt byte-identisch (Pitfall 1 — zwei Schreibpfade by design: `lesson` agent-scoped bei Comment-Post + `journal` board-scoped bei Task-Completion). **MSY-02 Dedup + MERGE-Badge:** Hash-Dedup mit `_normalize_content_for_hash` + `_content_hash` in `routers/memory.py` (gleiche Formel wie Migration 0091 Backfill — Single Source of Truth). Cosine-Flag via NEUEM `services/memory_indexing._find_merge_candidate(layer, vector, board_id, agent_id, threshold)` mit Qdrant top_k=1, setzt `merge_candidate_id` bei score ≥ `settings.memory_merge_threshold` (default 0.9). 3 NEUE Endpoints (`POST /knowledge/{id}/merge_into/{target_id}` + `keep_both` + `unrelated`). 2 NEUE Frontend-Komponenten (`MergeCandidateBadge.tsx` violet pill + `MergeResolutionPanel.tsx` inline expansion mit 3 Action-Buttons), gewired in 3 Card-Grids + MemoryModal. **MSY-03 Attachments:** 3 NEUE Endpoints (`POST/GET/DELETE /knowledge/{id}/attachments[/{filename}]`) mit MIME-Allowlist (5 types) + 10 MB Size-Cap + 5-Files-pro-Entry-Cap + 3-Schicht Path-Traversal-Guard (literal `..`/`/`/`\\` Check auf raw filename VOR `os.path.basename`, dann `os.path.realpath` + `startswith` Check). HOME_HOST-Resolver-Chain in `_attachments_root()` (`HOME_HOST` → `HOME` → `expanduser('~')` — niemals `expanduser` standalone, per `feedback_home_host_pattern.md`). Cascade `shutil.rmtree` bei `DELETE /knowledge/{id}`. SVG bewusst nicht erlaubt (XSS-Risiko via embedded `<script>`). 3 NEUE Frontend-Komponenten (`AttachmentPanel` + `AttachmentThumb` 120×80 Bild / 80×80 PDF-Icon-Card + `AttachmentLightbox` Radix-Dialog Full-Screen-Viewer). **v0.5 Scope-Decision (W7):** In-App-Upload-UI deferred — `AttachmentPanel editMode={false}` hardcoded in `/memory/page.tsx`; Backend-Endpoints voll funktional + getestet. **MSY-04 Embedding-Resilience:** NEUER Singleton `services/embedding_retry.py` (293 Zeilen, mirror von `intelligence.py` — Pattern jetzt 4× im Code). `EmbeddingRetryLoop` mit `start/stop/_run_loop/_drain_once/_process_one` + module-level `enqueue()` + `get_dropped_total()`. `RETRY_BACKOFFS_SEC = (60, 300, 900, 3600, 21600, 21600, 21600, 21600)` — 8 Versuche über ~24h. `MAX_QUEUE_LEN = 1000`, `DRAIN_BATCH_SIZE = 50`. `embedding_service.health_check` umbenannt → `is_available()` mit `asyncio.wait_for(timeout=2.0)`. `memory_indexing.index_memory` except-Branch wired mit `_enqueue_embedding_retry` — fail-soft to fail-soft (BoardMemory landet trotzdem; Retry-Tracking ist best-effort). Lifespan-Registrierung in `main.py` (start nach `intelligence.start()`, stop vor `runtime_schedule_service.stop()`). `Settings.embedding_retry_interval = 60` default. **Roadmap Success Criterion 4 empirisch bewiesen:** `test_dispatch_unaffected_by_outage` läuft `asyncio.wait_for(index_memory, timeout=1.0)` und schliesst in 0.49s ab wenn `embed()` ConnectionError raisst — Dispatch ist nie länger als 1s blockiert. **MSY-05 Scope-Filter:** Backend `GET /api/v1/knowledge?scope=global|board|agent|all` Query-Param via FastAPI `Literal[...] | None`. Frontend `MemoryPage.tsx` 3-branch `as const` Ternary ersetzt silent `{}`-Fallback. `api.knowledge.list` + `listByLayer` extended mit `scope?:` Type. **Migration 0091 (additiv, alle Spalten nullable):** `board_memory.content_hash TEXT NULL` indexiert + `merge_candidate_id UUID NULL FK self-ref ON DELETE SET NULL` indexiert + `attachments JSON NULL`. Python-loop content_hash-Backfill (pgcrypto-Extension-frei, gleiche Formel wie Plan 05-05 Runtime-Helper). Phase 3 Plan 03-03 Lesson honouriert: KEIN `server_default` — null = "not set" verschieden von explizitem Wert. Pitfall 5: `attachments` nutzt `default=None` (NICHT `default_factory=list` — SQLAlchemy mutable-default-arg-Trap). Frontend `BoardMemoryAttachment` Interface + 3 optional `?`-Fields auf `BoardMemory` Interface (backward-compatible für die 27+ `lib/types.ts`-Dependants). **Behaviour-preserving:** Alle neuen Spalten nullable + kein DB-DEFAULT → kein Datenrisiko bei Rollback; Pitfall 5 strikt eingehalten. **Neue Dateien:** `backend/app/services/embedding_retry.py`, `backend/alembic/versions/0091_memory_dedup_attachments.py`, 5 Frontend-Komponenten (`MergeCandidateBadge.tsx`, `MergeResolutionPanel.tsx`, `AttachmentPanel.tsx`, `AttachmentThumb.tsx`, `AttachmentLightbox.tsx`), 6 Test-Dateien (`test_auto_memory_reflections.py`, `test_memory_dedup.py`, `test_memory_attachments.py`, `test_embedding_retry_queue.py`, `test_knowledge_scope_filter.py`, `test_migration_0091.py`). **Test-Count-Delta:** Phase 4 Baseline 1310 passed → Plan 05-00 Baseline 1310 + 20 xfailed → Phase 5 Close **1330 passed / 1 skipped / 0 xfailed / 0 failed** (+22 net relative zur Roadmap-Schätzung; +20 Tests landed über Plans 05-01..06; jeder Wave-0-Stub geflippt). Frontend-v2 vitest **10 passed / 0 failed**. Phase 1 Race-Tests 3/3 grün durchgehend (REF-03 Contract gehalten). **Phase 6 (Context Management & Auto-Recovery) + Phase 7 (Obsidian View-Only Export) UNBLOCKED** — Phase 7 OBS-03 Attachment-Mirroring konsumiert Plan 05-06's `{HOME_HOST}/.mc/attachments/{board|_global}/{memory_id}/sha-prefix-name` Directory-Layout direkt.
-- **2026-04-26** — Phase 3 (MEM-01) Memory Leak Root-Cause Fix. **Recycler-System (ADR-024):** Bash watchdog `recycler.sh` als tmux Window 2 in beiden Docker-Agent-Image-Targets (mc-agent-base + mc-claude-agent). Pollt alle 60s, recyclt `claude` bei idle ≥15min ODER RSS >1500MB via `tmux respawn-pane -t <session>:0 -k` (Container bleibt up, claude-PID wechselt sauber). Two-tier kill-switch: env-var `AGENT_RECYCLER_ENABLED` (global default-on, `${AGENT_RECYCLER_ENABLED:-true}` in compose) + `agents.recycler_enabled BOOL NULL` per-agent override (Migration 0090). **Tmux-Layout (Docker-Agents) erweitert:** Window 0 (claude) + Window 1 (poll.sh) + **Window 2 (recycler.sh) NEU**. PID-1 watchdog hat dritte case-block für Window 2. Backend env-render in `docker_agent_sync` schreibt `AGENT_RECYCLER_ENABLED` in `claude-config/.env` bei sync-config; `/internal/bootstrap` liefert den Key fürs Live-Refetch. **Sparky out of scope by design:** `pgrep -x claude` (exact match) trifft auf Sparkys `openclaude`-Binary nicht → silent no-op ohne Code-Path-Branch. **Soak-Validation:** 7-Tage-Soak-Window läuft seit 2026-04-26T11:50:04Z. Sign-off in Plan 03-07 (T+7d ≥ 2026-05-03) befüllt ADR-024 mit before/after numbers. **Rollback:** `AGENT_RECYCLER_ENABLED=false` in `docker/.env.agents` + `docker compose ... up -d --force-recreate` → recycler.sh self-disabled via `exec sleep infinity`; claude akkumuliert wieder wie vor Phase 3.
-- **2026-04-20** — Review-Policy Trust-by-Default (ADR-023). `boards.require_review_before_done` auf `mc-dev` von `True` auf `False` geflippt (Migration 0088). Reflexion entkoppelt von Board-Flag: Guard in `agent_scoped.py` checkt jetzt `enforce_reflection` + Closing-Transition (review/done), unabhaengig vom Board. `SOUL.md.j2` hat neuen `Review-Policy`-Block im `role != "orchestrator"` shared Bereich der klar sagt wann `mc review` Pflicht ist und wann direkt `mc done` OK ist. Guard-Check prueft jetzt "existiert eine Reflection" statt "ist letzter Kommentar" — Progress-Updates nach Reflexion sind jetzt unproblematisch. 1020 Tests gruen (test_predone_validation, test_task_events, test_workflow_scenarios mit expliziten Reflection-Posts ergaenzt).
-- **2026-04-21** — `~/.mc/` Home + Workspace-Layout-Standardisierung. Migration 0087 setzt `agents.workspace_path` konsistent auf `~/.mc/workspaces/<slug>`. Docker-Mount-Konvention: `/workspace` (rw, per-Agent) + `/workspace-ref` (ro, die `~/Workspace/Projects/` des Operators — nur Rex/FreeCode/Sparky/Tester/Deployer/Researcher) + `/deliverables`. Shakespeare + Davinci bekommen KEIN `/workspace-ref` (Security-Reduktion). Backend bekommt `HOME/.mc` zusätzlich gemountet (via docker-compose.yml). `_container_workspace_path()` Helper in `dispatch.py` übersetzt Host-Pfade zu Container-Pfaden im Prompt. Symlink-basierte Backward-Compat: `~/.openclaw/{agents,mcp-servers,plugins,skills} → ~/.mc/<same>`. Alte Workspaces archiviert als `~/.openclaw/*.pre-mc-migration/`. ADR-022.
-- **2026-04-20** — Harness Phase 2 + Agent Personas. `mc` CLI (`scripts/mc-cli/`) ersetzt ~2000 Zeichen curl-Boilerplate in der Dispatch-Message durch Commands (`mc ack / done / review / blocked / failed / comment / checklist / question / help / deliverable / memory search`). Dispatch-Budget 2000 / 2500 / 4000 Zeichen mit `_assemble_with_budget` helper. Memory on-demand via neuem `GET /me/memory/search`. Progress konsolidiert auf TaskChecklistItem (Migration 0082 migriert checkpoint-Comments zu progress; `POST /checkpoint` → 410 Gone). Per-Agent Persona in DB (`agents.soul_persona_md`, Migration 0084 + Seed 0085). Team Reflection Charter + REFLECTION_REQUIRED_FIELDS in `backend/app/constants.py` als Single Source of Truth. Henry auf Messenger-Scope reduziert (Migration 0083). Neo + Planner entfernt (Migration 0086). Workspace-Konvention: `.mc-scratch/` (gitignored) + `.mc-deliverables/{task_id}/` (committed). ADR-020 + ADR-021.
-- **2026-04-19** — LLM Runtime Registry in DB + per-Agent Runtime-Switching für cli-bridge Docker-Agents. Migration 0077 (runtimes table + agents.runtime_id FK), Migration 0078 (qwen-coder-lms seed + Sparky-Link). `docker_agent_sync` + `/internal/bootstrap` injizieren OPENAI_BASE_URL + OPENAI_MODEL aus der DB; entrypoint.sh exportiert beide. Docker-compose Sparky-Hardcode entfernt. Neue runtime_types: `unsloth` (tmux-lifecycle) + `openai_compatible` / `cloud` (probe-only). Frontend: Runtime-Dropdown in Agent-Detail mit farbigem Left-Border je Runtime-Typ, Locked-Badge für Boss/Henry. ADR-017 + ADR-018.
-- **2026-04-18** — Boss Install System Phase 2 (MCP): Neues Feld `agents.mcp_servers` + `agent_templates.mcp_servers` (JSONB Allowlist). Neue Services: MCPRegistry (`mcp_registry.py`) + MCPSync (`mcp_sync.py`). Neue Approval-Types: `install_mcp` + `uninstall_mcp`. Install-Executor: `_install_mcp` / `_uninstall_mcp` Handler mit Smoke-Test-Rollback. Admin-Endpoints: `/api/v1/mcp-servers/*` + `PATCH /agents/{id}/mcp-servers`. Frontend: Settings → MCP Section + Agent-Detail → MCP Tab mit MCPServerMatrix. **Pending**: Docker-Mount `~/.openclaw/mcp-servers:/mc-servers:ro` (benötigt Agent-Restart). Siehe ADR-016.
-- **2026-04-18** — Boss Install System Phase 1: Neuer Endpoint `POST /api/v1/agent/install-requests` (agent-scoped, 5 Guards). Neue Approval-Types: install_skill, uninstall_skill, install_plugin, uninstall_plugin. Neuer Service: InstallExecutor (Service-Layer-direct). Neues Table: install_log (Audit-Trail + Rollback-Pointer). Frontend: InstallRequestCard im Inbox. Phase 2 (MCP) + Phase 3 (Gateway) als separate Releases. Siehe ADR-015.
-- **2026-04-18** — Dispatch-Fix für `host` Runtime: `NON_GATEWAY_RUNTIMES` konstante in `dispatch.py` (zentrale Quelle). `find_dispatch_target()` erkennt `host` jetzt als "always online", `auto_dispatch_task()` akzeptiert pre-assigned Host-Agents, `_extract_auth_token()` liefert `$MC_AGENT_TOKEN` auch für Host. Dedizierter `host_poll` Dispatch-Branch (kein RPC, Task bleibt inbox → poll.sh claimt)
-- **2026-04-17** — Boss-Host-Migration: Boss läuft als macOS launchd-Job (`com.openclaw.boss`) mit echtem `claude`-Binary (Opus 4.7, OAuth) statt im Container. Neuer Runtime-Typ `host` (Migration 0073). ttyd + WS-Proxy für Browser-Terminal. Container-Boss in `docker/docker-compose.agents.yml` auskommentiert. Authoritative Scripts in `docker/boss-host/`. ADR-014
-- **2026-04-12** — Phase F (Memory 3-Layer-Rewrite), Phase G (ReflectionForm), Phase H (Plugin-Audit-Tab), Phase I (Consensus-Helper). ARCHITECTURE.md komplett aktualisiert
-- **2026-04-11/12** — Boss-Autonomy + 3-stufiges Memory-System (Qdrant). 6 Phasen + Follow-Ups A-E, G. Planner entfernt (Migration 0071). enforce_reflection=True. 68+ Memories in Qdrant indexiert. 819 Backend-Tests gruen
-- **2026-04-08** — MC V2 Docker-Agents live deployed. 8 Deployment-Bugs gefixt (Docker socket permissions, Network-Isolation, tmux nologin Zombie, PID 1 CPU-Spin, Keystroke-Forwarding, Endpoint-Konflikt, Settings-Symlink im Docker-Mount, enabledPlugins Array→dict)
-- **2026-04-07** — MC V2 Spec + Plan finalisiert. 6 Feature-Trains implementiert (Backend-Patches, Frontend-Cleanup, Docker Image, HTTP-Poll Queue, PTY Terminal, Worker.sh PID-Lock)
-- **2026-05-15** — M.4 3D Jarvis-Graph + Voice Tools (feature/vault-memory-foundation). `/memory/graph` Route (T10) assembliert MemoryGraph3D (Three.js, react-force-graph-3d, forwardRef), ClusterOverlay (SVG RAF), GraphFilterSidebar, NoteSidePanel, VoiceHighlightBridge, TraversalAnimation. Neue Hooks: `useVaultGraph` (TanStack Query, 60s staleTime), `useVaultStream` (WS live-invalidate), `useVoiceHighlight` (30s auto-clear). api.ts: `vault.graph()` ergaenzt. Sidebar: Network-Icon-Link `/memory/graph` nach Brain-Icon. ARCHITECTURE.md Vault-Sektion mit M.2/M.3/M.4 Status-Eintraegen aktualisiert. Kein Schema-Change, kein neues ADR (frontend-only Assembly-Task).
-- **2026-05-14** — M.1 Read Foundation fuer Vault-as-Source landed (Spec `8226e8ba`, Plan `bbf03fe1`, 13 Tasks auf `feature/vault-memory-foundation` Branch). Neue Services: VaultIndex (SQLite FTS5), VaultActivity (Redis Heatmap), VaultGit (Stub), VaultEmbeddings (No-op Stub), VaultWatcher (watchfiles FS-Watcher + Quarantaene). Neue Routen: `GET /api/v1/vault/notes`, `/search`, `/note/{path}`. Neue Scopes: `vault:read`, `vault:write`. ADR-034 (Proposed).
-- **2026-03-xx** — Subagent-Dispatch (isolated Sessions) als Default. Kill-Switch `USE_SUBAGENT_DISPATCH=false` für Rollback
-- **2026-02-xx** — Dispatch ACK Handshake (Migration 0018). Verhindert Task-Verlust nach Agent-Restart
-- **2026-02-xx** — Agent Help Requests + Clarification + Structured Blockers
-- **2026-01-xx** — Credentials Vault (Fernet-verschlüsselt, Migration 0067)
-- **2026-01-xx** — Unified Plugin Management (Shared Cache, DB-Zuweisung, Skills UI)
+- **2026-07-02** — **Vertical modules (ADR-044)**. New `app/verticals/` package with pkgutil discovery (`register_all`) + hook registry (`app/verticals/hooks.py`) as the only vertical→core coupling. First vertical `news_studio` extracted (7 routers + content_agent callback + 10 services; frontend `src/verticals/news-studio/` with its own types/api, sidebar gating via `src/lib/verticals.ts`). Models + migrations stay in the core. The public release strips the vertical (release/internal-paths.txt + flag flip). Verified: boot with/without the package (416/349 paths), export backend boots, Next build of the export green, backend 2518 + frontend 93 green. ADR-044.
+- **2026-07-02** — **Open-source release preparation (ADR-043)**. Fresh-history release process via `scripts/release-public.sh` (internals strip + zero-grep gate + Gitleaks gate). Identity/path contract via env: `OPERATOR_NAME` (templates render `{{ operator_name }}`), `GITHUB_OWNER`, `TELEGRAM_CHAT_ID`, `NEWSLETTER_BRAND`, `NEWS_REPO_PATH`, `HOST_SSH_USER`, `MC_OWNED_REPO_PREFIXES`, `MC_REPO_PATH`, `HOST_UID`, `LIVEKIT_NODE_IP`; host paths via `HOME_HOST` (`settings.home_host`), repo path via `settings.mc_repo_path` (force-recreate/runtime switch/compose renderer). Machine mounts → `docker-compose.override.yml` (example file), Caddy ships only `:80` (TLS via `caddy/Caddyfile.tls.example`), `pg_hba.conf` set to scram-sha-256, setup.sh GNU/BSD-portable (writes + backfills HOST_UID/MC_REPO_PATH), real `DB_PASSWORD` removed from `tools/generate-agent-map.py`. LICENSE (Apache-2.0) + CONTRIBUTING + SECURITY + English README. Migration 0095 seeds the Hermes workspace via `_home()`. Time-bomb fix test_model_prices. Backend 2467 green, frontend 93 green. ADR-043.
+- **2026-07-01** — **omp runtime type — clean-stream headless agent (ADR-045)**. Third harness image type `mc-omp-agent:latest` next to `mc-claude-agent` (native claude) and `mc-agent-base` (openclaude). An agent (Sparky first) can be switched to `runtime_type = "omp"`: it appears in `/runtimes`, is switchable via the standard `switch_agent_runtime` path, and runs headless via `docker/omp-bridge/bridge.py --serve` (persistent poll→omp→lifecycle driver, `omp -p --mode json` as a short-lived subprocess). Closes the silent-abort gap: the deterministic NDJSON classifier (`classify`/`decide_lifecycle`) maps every run terminally to `mc ack` / `mc finish` / `mc blocked` — no task stays `in_progress`. **Routing (no token duplicate):** `compose_renderer.pick_image_for_runtime` → `mc-omp-agent:latest`; `internal.build_runtime_env` `omp` branch → `OPENAI_BASE_URL`+`OPENAI_MODEL` (no anthropic tokens); `docker_agent_sync` unchanged (the non-anthropic slug `omp-qwen` takes the OpenAI branch). **Readiness:** `wait_for_agent_healthy(ready_signals=("OMP_BRIDGE_READY",))` scrapes the window-0 pane on both switch paths (also cross-image, where `respawn_mode=False` would otherwise falsely return `docker inspect …==running`). **Config:** the entrypoint renders omp's `models.yml` (`qwen-spark` provider, `auth: none`) from `OPENAI_BASE_URL`/`OPENAI_MODEL`. Registration: idempotent seed `omp-qwen` in `backend/config/runtimes.json` + `docker/omp-bridge/register-omp-runtime.sh`. All production actions (image build, registration, switch) GATED. Tests: `backend/tests/test_omp_runtime.py` (12) + `docker/omp-bridge/tests/test_serve_loop.py` (7) + `test_bridge.py` golden (17). Design: `docs/plans/omp-runtime-design.md`.
+- **2026-07-01** — **Lifecycle safety watchdog — silent-abort auto-block (ADR-046)**. Closes the silent-abort bug: an agent acks a task (`in_progress`, `ack_at` set) and then goes silent without ever sending a terminal `PATCH` (review/blocked/failed) → the task hangs `in_progress` forever. **New check** `task_runner._check_stuck_in_progress` (peer of `_check_stale_in_progress`, runs in the 60s tick AFTER it so that tiered recovery acts first). **Prime-directive-safe by design:** (guard 0) only `agent_runtime=='cli-bridge'` — the only runtime that stamps `last_task_activity_at` *during* work (poll.sh bug 13); host/manual/claude-code are hard-skipped. Liveness delta: `last_seen_at` fresh (wrapper alive) AND `last_task_activity_at` stale beyond `stuck_block_minutes` (runtime-aware default 25min claude / 45min slow-local, per-agent override FLOORED at `max(role_idle, 20)`). Corroboration (no agent TaskComment in the window) + staged (tick 1 nudge, tick 2+ block via a `≥2`-tick Redis counter). **Block action:** `apply_terminal_unassign(…, "blocked")` (assignment stays → resumable, lock free, `run_state='blocked'`) + `blocker_decision` approval (Telegram push) + `emit_event(task.status_changed, severity=warning)`. Idempotent via `RedisKeys.task_runner_stuck_block*` (24h) + DB fallback (pending-approval recheck). Kill switch `config.lifecycle_watchdog_enabled`. Host coverage is deliberately deferred (it first needs the bug 13 working heartbeat in `boss-host/poll.sh`). Files: `services/task_runner.py`, `redis_client.py`, `config.py`, `tests/test_stuck_in_progress_watchdog.py` (24 tests, incl. FP regression host/slow/healthy/dead-process). ADR-046.
+- **2026-06-24** — **`unsloth_porsche` — power-managed runtime (PORSCHE) + Wake-on-LAN + runtime readiness dispatch gate (ADR-042)**. PORSCHE (Windows box, local unsloth OpenAI server) becomes a full LLM runtime to which agents bind via `runtime_id` — like the DGX, except that the box **sleeps** when idle. **Own `runtime_type` instead of extending the DGX `unsloth` branch** (zero DGX regression risk). **Control plane:** Flask `:5555` (`POST /powershell`, `GET /health`) + OpenAI health `/v1/models` instead of SSH/tmux — new helpers `_porsche_reachable`/`_porsche_powershell`/`_porsche_default_stop_command` + one `unsloth_porsche` branch each in `get_runtime_state`/`start_runtime`/`stop_runtime`/`restart_runtime` (`services/runtime_manager.py`). **Demand-driven power lifecycle:** WoL only wakes the box (cheap), the model loads on demand via start (warmup ~1–3 min) → GPU/VRAM/power only when in use. State mapping: `:5555` off → `stopped`/`asleep`, up but `/v1`≠200 → `stopped`/`booted_no_model`, `/v1/models`=200 → `ready`/`serving`. **New runtime fields** (migration 0130, all nullable/default-off): `control_url`, `wol_mac_address`, `power_managed` — on the `Runtime` model + `RuntimeCreate`/`RuntimeUpdate` + `to_registry_dict`; seed in `runtimes.json` as `enabled=false` (TODO placeholders for port/model/`launch_command`). **Wake flow** (the backend cannot send L2 broadcasts from Docker): `POST /api/v1/runtimes/{id}/wake` → `runtime_manager.wake_runtime()` writes the trigger file `~/.mc/wake-requests/<slug>.request.json` (`{slug, mac, ip, broadcast, requested_at}`), a host-side launchd watcher calls `~/.claude/skills/wake-porsche/wake_porsche.py`; the endpoint is hard-gated on `power_managed` (400/404). **Runtime readiness gate** (`services/runtime_readiness.py`): consulted in `operations.check_dispatch_allowed` (step 3.5, new optional `session` param; all 6 push call sites/5 files supply it) + `routers/agents.py::agent_poll` (only a fresh inbox claim). **Applies exclusively to `power_managed`-bound agents** — `runtime_id` NULL / not power-managed / kill switch `enable_runtime_readiness_gate=false` → immediate early return; every other agent (24/7 cli-bridge, host, DGX, cloud) runs the unchanged path. Readiness is Redis-cached for ~15 s (no hammering of `:5555`), **every error fails OPEN** (a gate bug can never stall the fleet). A sleeping box → the task stays parked (inbox, `dispatched_at` unset) until `ready`. **Default is manual waking**; auto-wake-on-dispatch + periodic background probing deliberately rejected/deferred. **Security:** runtime DB writes (`launch_command`/`control_url` → PowerShell/POST) are admin-only (`require_role(Role.ADMIN)`, previously `require_user`) + `control_url` validated to `http(s)://` → RCE/SSRF vector closed; `:5555` auth remains an open PORSCHE-side operational item (firewall/shared secret recommended). **Config:** `porsche_lan_ip`/`porsche_mac`/`porsche_broadcast`/`porsche_control_url`/`wake_request_dir`/`enable_runtime_readiness_gate`/`runtime_readiness_cache_ttl`. **Migration:** 0130 (3 runtime columns). **Tests:** `test_runtime_manager_porsche.py`, `test_runtime_readiness_gate.py`. Design doc: `docs/plans/2026-06-24-porsche-unsloth-runtime-design.md`.
+- **2026-06-18** — **MC Files System — portable, runtime-aware file access (ADR-040)**. New global `/files` page + portable filesystem layer that fixes the mobile bug (the folder icon ran `open -R` on the Mac Mini, never on the phone) and makes MC reusable. **Backend:** `services/fs_roots.py` (SSoT of the browsable `~/.mc` roots; `secrets`/token config/`browser-profiles`/`logs`/`backups` hard-excluded), `services/fs_service.py` (ONE sandboxed access with one containment guard `safe_join` against `..`/symlink escape/NUL + runtime-aware `resolve_deliverable`, which consolidates the two resolver copies from `deliverable_fs_resolver`+`tasks.py` and drops the `.mc-deliverables` hyphen landmine), `models/file_index.py` + `services/file_indexer.py` (capture-at-write + background walk; only a listing/search accelerator, bytes are always streamed live), stable `agents.slug` column (before_insert, rename-proof), `routers/files.py` (`/api/v1/files/roots|list|search|content|meta|open|reindex`; native open capability-detected via TCP probe `:8765`). **Portability:** `HOME_HOST→settings.home_host` (default `Path.home()`, fail-loud warning), `PUBLIC_HOST`/`EXTRA_CORS_ORIGINS` instead of the hardcoded Tailscale IP `<tailscale-ip>` (CORS + 2 Telegram phone links). **Frontend:** `/files` page (root selector + browser table + preview panel), `api.files` namespace, `FilePreview` renders Markdown rich + download everywhere, `isHostPath()` guessing removed → backend flags `reachable`/`native_open_available` (the Finder button hides itself on mobile). **Deliberately deferred:** physical deliverable layout normalization (host workers to `<slug>/<task_id>/`) — touches high-risk dispatch + the `mc` CLI + file migration; the resolver already handles both layouts uniformly. Spec: `docs/superpowers/specs/2026-06-18-mc-files-system-design.md`. Migration 0129 (file_index + agents.slug).
+- **2026-05-17** — **OpenClaw Gateway sunset (v0.9, ADR-039)**. A six-week creeping migration plus a four-phase final sweep remove the OpenClaw Gateway as a runtime component, code path, DB schema, frontend concept and host service. **Scope:** Phase 28 (Henry agent deleted, Boss takes over board lead via the `is_board_lead` flag; active-task migration via the `mc_henry_sunset.py` script; migrations 0121 FK swap + 0122 reassign+delete), Phase 29 (~2700 LOC of backend code removed — `services/openclaw_rpc.py`, `services/gateway_sync.py`, `services/gateway_secrets_sync.py`, `services/telegram.py` gateway path, `services/gateway_client.py`, `routers/gateway.py`; Discord bot endpoints live in their own `routers/discord.py` (plan 29-01); ~200 call sites refactored in `dispatch.py`, `dispatch_delivery.py`, `task_lifecycle.py`, `task_runner.py`, `watchdog/*`, `routers/agents.py`, `agent_scoped.py`, `tasks.py`, `skills.py`, `models.py`, `research.py`, `content.py`, `chat.py`, `approvals.py`, `system.py`, `operations.py`, `cost_collector.py`, `meeting_service.py`, `telegram_bot.py`, `workflow_service.py`, `provisioning.py`; `OPENCLAW_WS_URL` + `OPENCLAW_TOKEN` removed from `config.py`; `watchdog/task_runner` uses DB+Redis instead of `sessions_list()` for stale detection), Phase 30 (Alembic 0123 drops the `gateways` table + `agents.gateway_id`/`agents.gateway_agent_id`/`boards.gateway_id`; new `discord_config` table (single row, guild_id/category_id/bot_configured) with a CHECK constraint + data migration from `gateways.discord_*`; the `agent_runtime` enum loses `"openclaw"`. **`agents.workspace_path` STAYS** — Phase 14 / ADR-022 repurposed it as the agent home path (`~/.mc/workspaces/<slug>`), NOT the gateway VPS path as the SQLModel docstring wrongly claimed), Phase 31 (`/skills` page rebuilt with 3 local tabs — Local Skills + CLI Plugins + MCP Servers; `/settings` OpenClaw provider block + Sync-to-Gateway button removed; `/agents/[id]` provision/reset/sync buttons strictly gated on `agent_runtime === 'cli-bridge'`; `lib/types.ts` + `lib/api.ts` gateway interfaces (`Gateway`, `OpenClawHealth`, `OpenClawModel`, `OpenClawSyncResult`, `GatewaySession`) + `api.gateways.*` / `api.openclaw.*` / `api.secrets.syncToGateway()` removed; workflows migrated to `api.discord.*`; host filesystem cleanup `~/.openclaw/{identity,logs,cron,credentials,extensions,plugin-store,delivery-queue,exec-approvals.json,restart-sentinel.json}` archived as `~/.openclaw-archive-2026-05-17.tar.gz` + deleted, symlinks `~/.openclaw/{agents,skills,plugins,mcp-servers}` to `~/.mc/` STAY — actively used by cli-bridge agents). **Preserved:** `GatewayMessage` / `GatewayMessagePart` types in `types.ts` (Anthropic chat-history shapes, historically misnamed — rename in a follow-up), `agents.workspace_path` column + field. **The multi-agent stack now runs directly:** host Boss (native `claude` binary + Anthropic OAuth), 9 Docker agents (`mc-claude-agent:latest` image), Sparky (`openclaude` with LM Studio / Ollama Cloud), Hermes (host tmux with vLLM Qwen3.6-35B), Jarvis (LiveKit / xAI Grok Voice). No WebSocket RPC, no port :18789, no `~/.openclaw/identity` keys in the active path any more. ADR-039 from Proposed → Accepted. Plan trace: 28-01..03, 29-01..10, 30-01..03, 31-01..06.
+- **2026-05-16** — **Voice agent → Jarvis rename (ADR-038)**. The xAI Grok-powered concierge agent had been called "Voice" since its creation — the same term as the LiveKit voice infrastructure beneath it. Every code hit for "Voice" was ambiguous: persona, agent row, or infrastructure layer? The rename cleans this up. **Scope:** persona "Voice" → "Jarvis" everywhere the identity is meant; LiveKit/worker/routes (`voice-worker`, `/voice/*`, `VoiceWidget`, Redis channel `voice:graph-highlight`) stay "voice" because they describe the infrastructure. **Migration 0120** atomically does `UPDATE agents SET name='Jarvis' WHERE id='156b915b-…' AND name='Voice'` + a rewrite of 5 historical `activity_events.title` entries (explicitly requested by the operator, historical accuracy yields to operator clarity). **Env var rename** `VOICE_AGENT_TOKEN` → `JARVIS_AGENT_TOKEN` with an `os.environ.get("JARVIS_AGENT_TOKEN") or os.environ.get("VOICE_AGENT_TOKEN")` fallback in `voice_worker/mc_client.py` for bootstrap phases. **System prompt** in `voice_worker/main.py:JARVIS_INSTRUCTIONS` teaches Grok its new name + an anti-confusion note ("if someone says 'Voice': old name, you are now called Jarvis"). **Test fixtures** in 4 files (~14 replacements) + 1 assertion (`requested_by` slug from "voice" → "jarvis"). 47/47 tests green after the update. **Live verify:** voice-worker rebuild + force-recreate, `GET /api/v1/agent/me` → `name='Jarvis'`. **Migrations:** 0120 (rename agent + activity_events). **Touch points documented:** backend migration, voice_worker code, test fixtures, .env + compose, docs (ARCHITECTURE.md, agent-state.md). LiveKit room naming + frontend VoiceProvider/widget deliberately untouched.
+- **2026-05-16** — Three structural fixes after the DNA PDF + qwen runtime + dispatch race incidents (ADR-035 + ADR-036 + ADR-037). **ADR-035 `dispatch_attempt_id` audit trail** — migration 0116 creates the `task_attempt_audit` table; the `dispatch_attempt_audit.set_/clear_dispatch_attempt_id()` helpers are from now on the only write point for `tasks.dispatch_attempt_id` (12 callers in 5 services + 7 routers migrated). `set_(only_if_null=True)` does a conditional `UPDATE … WHERE dispatch_attempt_id IS NULL` — first writer wins, closing the `auto_dispatch_task` ↔ `/agent/me/poll` race in the git clone window. Forensics is now an SQL query instead of a 30 min code walkthrough. Trigger: the 2026-05-15 researcher/weather pile-up incident with a silent attempt_id rotation. **ADR-036 runtime `launch_command`** — extends ADR-028: new nullable column `runtimes.launch_command` (migration 0117) + path A/B/C logic in `start_runtime()`: if the container exists → `docker start`, otherwise SSH `bash -lc <launch_command>` (detached via nohup, `shlex.quote` for shell injection protection). Migration 0118 seeds `qwen-general` with the live-verified call `uvx sparkrun run @official/qwen3.6-35b-a3b-fp8-vllm --solo --no-rm --ensure --no-follow --label mc.runtime.slug=qwen-general` (idempotent `WHERE launch_command IS NULL`). Closes the `--rm`-induced cleanup bug in which `/runtimes` start returned a 404 for a long-removed container. **Live verify:** sparkrun_1299888bb0f6_solo up after 5 min build + 3 min warmup, /v1/models HTTP 200, researcher weather task in 82 s with qwen3.6 (44× faster than Nemotron). **Vault watcher trash exclusion** — added `_trash/` to `vault_constants.EXCLUDED_PREFIXES`. Before: after a soft delete the watcher indexed the file under its new `_trash/<ts>-foo.md` path → the "deleted" note immediately reappeared in the list view, and clicking it returned a 404 (the GET endpoint refused `_trash/` paths). 4 leaked index entries in the live system cleaned up via SQL DELETE. **ADR-037 `mc finish` preflight + idempotency** — the CLI wrapper now makes explicit GET pre-checks (status / checklist / recent self-reflection / literal `\n` shell escape) BEFORE the reflection POST goes out. Idempotent no-op if the task is already in the target status; 5-min dedup window for recent self-reflections; recovery hint on a post-POST PATCH failure (`# reflection posted, retry with mc done`). Closes the DNA PDF incident in which the researcher posted 3 reflections in 53 s because `mc finish` was POST-then-pray and every PATCH 422 (open checklist) led to a retry with another comment. **Live verify:** the "LLM models for DGX Spark" task ran in 358 s with **1** reflection (instead of 3 as in the DNA PDF incident without the fix). Image rebuild + force-recreate of all 8 cli-bridge agents deployed. **Migrations:** 0116 (task_attempt_audit), 0117 (runtimes.launch_command), 0118 (qwen-general seed). **Test delta:** +6 backend (`test_dispatch_attempt_audit.py`) + +14 backend (`test_runtimes_endpoints.py` for the DB-aware /start/stop/restart/health endpoints, follow-up to ADR-028) + +8 backend (`test_runtime_launch_command.py`) + +1 backend (`test_vault_watcher.py::test_trash_paths_not_reindexed`) + +19 mc CLI (`tests/test_finish_preflight.py`).
+- **2026-05-15** — Vault as Source of Truth live on main (merge `0b35ed83`, 102 commits from `feature/vault-memory-foundation`). **M.1-M.5 + M.4 Graph + Boss/Voice Rollout** — the Markdown vault under `~/.mc/vault/` is now the source of truth for lessons/decisions/knowledge/concepts; the BoardMemory write path is deprecated. **Agent coverage:** 8 docker cli-bridge agents (Sparky/Davinci/Rex/FreeCode/Researcher/Tester/Deployer/Shakespeare) get a `/vault:rw` mount + AGENT_VAULT_PATH env + a vault section in TOOLS.md + vault:read/write scopes (M.3 SQL UPDATE). Boss (host runtime, native claude CLI) gets a host-path agent.env + regenerated TOOLS.md with `runtime="host"` phrasing. Voice (host runtime, xAI Grok worker) uses the `voice_worker/mc_client.py:vault_*` function tools. Henry is deliberately left out (OpenClaw Council Gateway, not an MC-orchestrated worker). **Alembic 0114** codifies the Boss + Voice scope grants idempotently. **Backend services:** `vault_index` (SQLite FTS5 with auto-rebuild on schema migration), `vault_compactor`, `vault_watcher`, `vault_embeddings` (Spark DGX Qwen3.6 → Qdrant), `vault_activity` (Redis heatmap), `vault_git`, `vault_similarity_edges` (W3-A), `vault_wikilink_backfill` (W3-B LLM via Spark), `vault_cleanup`. **Frontend `/memory`:** VaultMemoryPage with list + graph tabs. `MemoryGraph2D` (react-force-graph-2d) as an Obsidian-style constellation with `nodeRadiusFromLinkCount` 2-18px hub hierarchy + charge=-300/linkDistance=25/forceX(0).strength(0.12) + forceY(0).strength(0.12) for a spherical shape. **W3-C `related_notes min_length=2 → 0` relaxed** — the first note in a new vault area legitimately has no neighbors; the wikilink backfill job links orphans retroactively. **W4** redirected `auto_memory.record_task_completion()` from BoardMemory to TaskComments (audit-trail separation). **Lessons learned (documented in ADR-034):** (1) `d3-force.forceCenter.strength()` is a silent no-op — spherical layouts need `forceX(0)/forceY(0).strength(...)` explicitly. (2) `tools_md_builder.py` needs runtime awareness so host agents do not get docs written "inside the container". **Migrations:** Alembic 0112 (board_memory → vault cutover, 881 rows, id backfill, 884 Phase-7 legacy rows archived in `~/.mc/vault.phase7-pre-m2-20260515-000723`) + Alembic 0114 (Boss + Voice scope grants). **ADR-034 status:** Proposed → Accepted (2026-05-15). **Tests:** 1899+ green, 7 stale because of live activation (compose_renderer_vault x4, vault_e2e_m1 x3).
+- **2026-05-13** — Bug 14 + Bug 15 fix: openclaude end-marker skip + recover_task paste path. **Bug 14:** `paste_and_submit` in `docker/shared/poll.sh` sent the bracketed-paste end marker `\e[201~` blanket after every `tmux paste-buffer`. claude-cli needs the marker (otherwise the pty gets stuck in paste mode); openclaude breaks on it (shows it as literal text and swallows the submit). Live symptom: Sparky sat at the `❯` prompt for hours although poll.sh logged "success". New lib `docker/{mc-agent-base,mc-claude-agent}/lib/ui-detect.sh` with a `detect_pane_ui()` heuristic (claude-cli `╭─` vs openclaude `❯`/`bypass permissions` footer) — cached in the global `PANE_UI_DETECTED`. `wait_for_clean_prompt` sets the variable on every positive match. `paste_and_submit` skips the end marker when `PANE_UI_DETECTED=openclaude`. The fail-open path additionally probes once more right before the paste. Default when unknown: send (safe for the claude-cli majority). 7-case bash smoke test + pytest wrapper (`backend/tests/test_ui_detect.{sh,py}`). **Bug 15 (discovered live):** `recover_task` calls `run_task` with the recovery response, but commit `35dc7b16` (2026-05-03, "session restart fix") had added an early `return` for `task.status=in_progress` — the whole paste step was skipped. Effect: on every container recreate, Sparky/FreeCode never saw the prompt. Fix: `recover_task` now sets `IS_RECOVERY_DISPATCH=true`; with this env var `run_task` skips only the `/clear` but falls through to the paste path. Both bugs verified live together: after `bash scripts/build-agent-images.sh openclaude` + force-recreate, Sparky was cooking on the Voice-Foundation task within 20s (`status=working`, `current_task_id=c9fbe9cb...`, window 0 shows code-reading output). Follow-up Bug 16 (low priority): `verify_paste_landed` capture-pane `-S -100` is too small for dispatch prompts of >80 lines → false-negative WARN logs, the paste workflow still runs.
+- **2026-05-13** — Bug 2 refined + Bug 13 (NEW) + wait_for_clean_prompt openclaude tolerance (Bug 14 prep). **Bug 2 refined:** the original fix (heartbeat blanket-sets status=working when there is an active task) masked real inactivity — Sparky stood at the ❯ prompt but the DB showed working+last_task_activity_at=now. Now: `agent.current_task_id` is self-healed from the task table (the drift fix stays), but `status`/`run_state`/`last_task_activity_at` follow the payload — `status=working` only when poll.sh really sends "working". The operator thus sees the truth: `status=idle + current_task_id=xxx` = "task assigned but agent not active". **Bug 13 (NEW):** the poll.sh main-loop heartbeat used to send "idle" across the board, even when claude is cooking. Now: the heartbeat uses `detect_turn_state` from lib/turn-state.sh — it sends "working" only when the pane shows working glyphs. Bug 2 + Bug 13 together give an accurate live view without masking. **`wait_for_clean_prompt` openclaude tolerance:** now also accepts the `❯` prompt + `bypass permissions` footer (openclaude pattern), not only claude-cli's `╭─` box glyphs. Prepares the Bug 14 fix (end-marker skip for openclaude). 8 heartbeat tests green.
+- **2026-05-13** — Bug 12 fix (follow-up to Bug 10): after the image rebuild it turned out that `paste_and_submit` return 1 (Bug 10 fix) killed poll.sh completely because `set -euo pipefail` propagates every non-zero exit. Sparky's poll.sh crashed → the entrypoint restarted the loop → race condition whether the paste landed in the meantime after all. Plus: the verify heuristic gave false negatives when openclaude rendered the paste 2-3s late. Fix in 3 parts: (a) `paste_and_submit` callers in `run_task` + `deliver_comments` now handle the return code explicitly (`if ! paste_and_submit ...; then log WARNING; fi`) instead of a set-e kill; (b) `verify_paste_landed` now has an internal probe loop with `PASTE_PROBE_ATTEMPTS` (default 3) × `PASTE_PROBE_INTERVAL_SEC` (default 1s) capture-pane probes — reduces false negatives with delayed rendering; (c) progressive fingerprint shortening — if the full 40-char fingerprint misses, the heuristic tries 50% + 25% prefix (catches claude's text wrap and box-border injection). 2 new bash test cases (9 of 9 green). Takes effect at the next image rebuild. Verified live after container recreate: Sparky cooks cleanly on Voice-Foundation without paste failures.
+- **2026-05-13** — Bug 3 fix: recycler.sh PID sanity + log accuracy. Before: `pgrep -x claude` + `head -1` occasionally returned a PID that vanished between pgrep and ps or was a zombie → `ps -o rss= -p PID` returned 0 → the recycler logged `recycled claude (rss_mb=0, ...)` and tried a tmux respawn-pane, although the PID did not match the actual claude process at all. Sparky kept running happily, the log was misleading. Fix in both `docker/mc-agent-base/recycler.sh` + `docker/mc-claude-agent/recycler.sh` (no shared/recycler.sh — the drift is left in place with the copy-paste pattern, see bug memo): (1) after pgrep a `kill -0 PID` check as an existence probe, (2) `RSS_KB=0` or empty → skip with a WARN log instead of a fake recycle, (3) `do_recycle` now logs "recycled claude" AFTER a successful `tmux respawn-pane`, not before — so the log reflects reality. Takes effect at the next image rebuild. No unit test (integration-heavy, same reasoning as Bug 6).
+- **2026-05-13** — Bug 4 fix: the user-side `POST /api/v1/boards/{board_id}/tasks/{task_id}/comments` now respects `comment_type`. Before: `CommentCreate` in `tasks.py:188` did not declare the field → Pydantic silently dropped it, the DB default `message` applied. The operator sent `{"comment_type":"feedback",...}` and got `comment_type:"message"` back. Fix: `comment_type: str = "message"` + `field_validator` against `ALL_COMMENT_TYPES` (same SoT as the agent-scoped POST). 4 new tests in `test_user_comment_type.py` (feedback passed through, handoff passed through, default message when omitted, 422 for unknown type). Takes effect at the next backend rebuild.
+- **2026-05-13** — Bug 6 fix: poll.sh false-positive stagnation blocker. `STAGNATION_THRESHOLD` in `docker/shared/poll.sh` raised from 12 (60s) to 36 (180s) + ENV-tunable (`STAGNATION_THRESHOLD` env var). Before: long LLM reasonings (Cogitated/Crunched phases without tool output) triggered an automatic `blocker` comment after 60s — Sparky got a false-positive blocker during a 12-minute cook. In addition: **final re-check** before the blocker post — `sleep 2` + `detect_turn_state` + `turn_activity_hash` checked once more; if working OR the hash changed, reset instead of blocker. **Idempotency** via a new `LAST_BLOCKED_TASK_ID` marker: max 1 blocker per task (reset when `run_task` starts a new task). Only takes effect after the mc-agent-base + mc-claude-agent image rebuild. No unit test (integration-heavy tmux loop); verification via container smoke test at the next rebuild.
+- **2026-05-13** — Bug 2 fix: `agent_heartbeat` self-heal vs. drift between the `agents` row and the `tasks` table. Before: poll.sh sends `status: idle` because it has no NEW task → the handler blanket-overwrote agent.status with "idle", even when an `in_progress` task was assigned to the agent (live bug 2026-05-13: Sparky was cooking on Voice-Foundation for 12 minutes, the DB showed `status=idle, current_task_id=None, last_task_activity_at` frozen at ACK time). Now: the heartbeat reads the `tasks` table. If an `in_progress` task is pinned to the agent → `status="working"`, `run_state="running"`, `current_task_id=task.id`, `last_task_activity_at=now()` — regardless of what the payload says. `blocked`/`review`/`done`/`failed` are deliberately not counted as "active". The agent row thus converges to the truth at the next heartbeat at the latest (~30s); operator/Boss cannot carelessly dispatch a second task because the current_task_id lock self-heals. 4 new tests in `test_heartbeat_status_sync.py` (active task overrides idle payload, blocked task lets idle through, no task lets idle through, working payload without task stays working) → 10/10 in `test_heartbeat_status_sync.py` + 3/3 in `test_heartbeat_context_pct.py` green, 65 tests total regression-clean. Backend-only fix.
+- **2026-05-13** — Bug 10 fix: `paste_and_submit` in `docker/mc-agent-base/poll.sh` no longer fails silently. New lib `docker/mc-agent-base/lib/paste-verify.sh` with `verify_paste_landed FILE` — extracts the first non-empty line (shortened to `PASTE_FINGERPRINT_LEN` characters, default 40) and checks via `tmux capture-pane -S -100` whether this string is visible in the pane after the paste. `paste_and_submit` now wraps the paste-buffer+Enter block in a retry loop (`PASTE_MAX_ATTEMPTS` default 2) with verify after each attempt. On final failure: LOUD ERROR log + return code 1 (the caller `run_task` can propagate it in future). Default tunables: `PASTE_VERIFY_DELAY_SEC=2`, `PASTE_RETRY_DELAY_SEC=1`. Trigger: live bug 2026-05-13 — a re-dispatch after the blocked->in_progress flip logged `paste anyway (fail-open)`, but the input did not land in the pane, claude stayed idle. Tests: 7-case bash smoke test + pytest wrapper (`backend/tests/test_paste_verify.{sh,py}`) — empty/blank files (optimistic 0), fingerprint match/miss, leading blank lines, clipped 40-char fingerprint, `PASTE_FINGERPRINT_LEN` override. Only takes effect after the container rebuild of `mc-agent-base` (poll.sh + new lib are baked into the image via `COPY --chown=agent:agent lib /home/agent/lib`).
+- **2026-05-13** — Bug 9 fix: comment handoff between agents. Added `handoff` to `DELIVERABLE_SYSTEM_TYPES` in `backend/app/comment_types.py` — board leads can now wake a worker on an existing assigned task via `mc comment handoff "<text>"`. `agent_comments.agent_add_comment` replies with `delivery_hint` when a default `message` comment was posted on a foreign assigned task (not a failure — only a warning; the `mc` CLI renders the hint on stderr). SOUL.md.j2 (orchestrator + is_board_lead) teaches the delegation/briefing/note distinction with a table. mc CLI: `handoff` in `COMMENT_TYPES`, help text annotated delivered vs silent. Trigger: live bug Voice-Foundation 2026-05-13 — Boss posted `mc comment message "Briefing..."` to Sparky, Sparky polled normally but saw nothing. **Deliberately not runtime-specific:** all runtimes use `/me/poll` → the fix works for cli-bridge (Sparky), host (Boss in future), not cemented to OpenClaw. Follow-up Bug 10 (hermes-bridge.py does not read `new_comments` from `/me/poll` — to be fixed separately when a host worker is added). 4 new tests + 14 existing → 19/19 in `test_comment_delivery_via_poll.py`. Drift check in `test_comment_types_sot.py` (9/9) green.
+- **2026-05-13** — ADR-033 (Proposed): Secrets vs Credentials boundary codified. No DB or API change. Clarified: `secrets` = system token wallet (1 per provider, admin-only, no agent-scoped endpoints — for `openai_api_key`, `anthropic_api_key`, `github_token`, `openclaw_token`, `discord_bot_token`). `credentials` = agent task vault (N per use case, typed login/token/custom, any user may write, agents read via scope `credentials:read`). Trigger: Voice-Foundation incident 2026-05-13 (Boss POST to `/api/v1/secrets` → 401, because system tokens are admin-only and the Voice-Foundation secrets were actually task credentials). Follow-up commits: SOUL.md.j2 / TOOLS.md.j2 / dispatch.py templates / UI labels will be clarified — separately from this ADR. See `docs/decisions/033-secrets-vs-credentials-boundary.md`.
+- **2026-05-13** — Bug 5 permanent fix: `docker_agent_sync.py` re-renders settings.json on every sync via `plugin_manager.sync_agent_plugins_to_disk()` from the `cli_agent_settings.json.j2` template, instead of only merging the `model` field. systemPrompt drift between the DB `agent.soul_md` and the on-disk file is thereby closed (it was the root of the Sparky+FreeCode identity loss). Self-check `len(soul_md) < 1000 → skip+warn` protects against stub-state overwrites. Backward-compatible: `settings_path.exists()` stays as a guard (initial provisioning creates the file). 4 new tests + 23 existing → 27/27 green in `test_docker_agent_sync_runtime.py`. ADR-006 (template→DB→file) is explicitly followed — no new ADR needed.
+- **2026-05-01** — Phase 26 Hermes hardening complete (plans 26-02..26-08, ADR-031). Three structural fixes: (1) **Poll-claim split** (HERM-10): `GET /agent/me/poll` no longer sets `status=in_progress + ack_at` atomically — status stays `inbox` until the agent explicitly sends a PATCH, a `dispatched_at < ack_at` span is guaranteed (migration 0018 ACK handshake restored). (2) **Per-agent `idle_timeout_minutes`** (FND-06, migration 0097): Deployer=30min, FreeCode/Davinci=20min, fallback chain via the `dispatch_config` JSON key — the watchdog no longer kills long deploy tasks mid-work. (3) **Deliverable dual path** (HERM-14, HERM-11): validator + FileResponse resolver accept the host form (`~/.mc/deliverables/{task_id}/`) AND the Docker form (`/deliverables/{task_id}/`) — same physical file via volume mount; path-traversal protection for both forms; the `mc_register_deliverable` MCP tool now returns 201 via the admin POST route (no curl fallback any more). Bonus: bridge resilience (HERM-12): `KeepAlive: true` + crash-safe try/except + `SystemExit(1)` on crash → launchd restarts the bridge within 5s (kill -9 verified). See ADR-031.
+- **2026-05-01** — Phase 26 hardening plan 26-02 (HERM-10 F1+F3): poll-claim split. `GET /agent/me/poll` no longer sets `status=in_progress` + `ack_at` atomically on the inbox claim. Instead: poll only sets `dispatched_at` (if None) + delivers the prompt + sets the `current_task_id` lock; status stays `inbox`. Only the agent's own PATCH `status:in_progress` (tasks.py:1239-1241) flips the status + sets `started_at` + `ack_at`. This means (a) the UI status no longer sees an "in_progress" jump before the LLM session has even seen the prompt (F1), (b) `dispatched_at < ack_at` with a measurable span is guaranteed (F3), (c) `started_at` is set deterministically via the PATCH path (F2 turns green as a side effect). The bridge stays timestamp-passive (poll.sh / hermes-bridge.py dedupe via the `LAST_DISPATCHED_TASK_ID` / `_last_dispatched_task_id` cache → no re-paste in tmux despite repeated `state=new_task` while the ACK is pending). Response payload extended by `task.status`, `task.dispatched_at`, `task.ack_at` for observability.
+- **2026-04-30** — Phase 24: Hermes integrated as the 12th agent (host-side tmux worker, single-instance runtime, own `scripts/hermes-bridge.py`). New DB field `runtimes.single_instance: bool` as a generic non-switchable pattern; vLLM provider reuse with Sparky (Qwen/Qwen3.6-35B-A3B-FP8 @ 192.0.2.10:8000); NO entry in `docker/docker-compose.agents.yml` (host-side, generator-managed). See ADR-029.
+- **2026-04-29** — Phase 16 runtime registry consolidation + session env propagation (ADR-028, extends ADR-027). **DB-only registry:** `GET /runtimes` + `GET /runtimes/{id}` read via the new `runtime_manager.list_db_runtimes(session)` from the `runtimes` table; `load_registry()` (JSON) remains only as a lifespan bootstrap seed. Migration 0094 idempotent (INSERT-only for missing slugs, never UPDATE/DROP). **`build_runtime_env(rt)` helper** extracted in `runtime_manager.py` + 5 unit tests — claude image → `ANTHROPIC_AUTH_TOKEN`, openclaude image → `OPENAI_API_KEY` + `OPENAI_BASE_URL`. **Same-image switch via `respawn_window_only`:** `restart_docker_agent_container(respawn_window_only=True)` calls `_respawn_agent_window` (`docker exec mc-agent-{slug} tmux respawn-window -k -t {slug}:0`) — poll.sh + recycler survive, <5s. `wait_for_agent_healthy(respawn_mode=True)` polls `tmux capture-pane` with ready signals (`╭─` / `❯` / `> ` / `$ `) and dismisses the model picker once via Enter. `agent_runtime_switch.switch_agent_runtime` dispatches `respawn_window_only` (same-image) vs `force_recreate` (cross-image) via `detect_image_change()`. **POST `/api/v1/runtimes/{id}/probe-model`** (re-uses Phase-15 `probe_runtime_model`, persists the result, 422 for `cloud` type, `data[0].id` as canonical). **Frontend cache coherence:** `staleTime: 0` for `runtime-switch-preview`, `["runtimes"]` + `["agents"]` + `["agent", id]` + `["runtime-switch-preview", id]` invalidated after mutations. Re-probe button in the `/runtimes` card footer (vLLM reload use case). **Docker Compose plumbing for cross-image switch:** the backend image gets `docker-compose-plugin` in addition to `docker-ce-cli`; `docker-compose.yml`, `docker/`, `.env` are mounted into the backend under the absolute host path; the `force_recreate` subprocess sets `HOME=$HOME_HOST` so that `${HOME}` substitutions in the compose files hit the host path instead of `/home/mcuser`. **Live verify (D-13, 2026-04-29):** cross-CLI switch on Tester (claude → openclaude) + same-image switch on Sparky (vLLM Qwen → Ollama Cloud) played through. Additionally: Pitfall 3 from RESEARCH.md corrected — tmux session name = `slug` (lowercase, from the `AGENT_NAME` env in `docker-compose.agents.yml`), not `agent.name`. **Test delta:** +9 backend (`test_runtimes_db_list`, `test_build_runtime_env`, `test_runtimes_probe`) + extended (`test_docker_agent_sync_runtime`, `test_agent_runtime_switch`). **D-22 deferred** (no periodic background probing — the re-probe button is enough). **Rollback:** remove the `respawn_window_only` branch in `restart_docker_agent_container` + always call the switch service with `force_recreate=image_change` as before Phase 16; let the DB reads in the GET handlers fall back to `load_registry()`.
+- **2026-04-28** — Phase 15 Universal Agent ↔ Runtime Binding (ADR-027). NEW service `backend/app/services/agent_runtime_switch.py` orchestrates atomic runtime switches with DB→files→compose render→container restart→health check + full rollback on any error. NEW service `backend/app/services/compose_renderer.py` renders `docker/docker-compose.agents.yml` from the DB state (the DB is the single source of truth for image tags per agent — cross-image switches `cloud ↔ vllm/lmstudio` now work; before, silently broken). Redis lock `mc:agent:{id}:runtime-switch` (TTL 120s) against concurrency. 6 typed exceptions (`RuntimeNotFoundError 404 / RuntimeIncompatibleError 422 / AgentNotSwitchableError 422 / AgentBusyError 409 / RuntimeSwitchLockTimeout 409 / SwitchHealthCheckFailed 503`). PATCH `/agents/{id}` delegates to the switch service. NEW endpoint `POST /agents/{id}/preview-runtime-switch` (dry run). NEW SSE endpoint `GET /agents/{id}/terminal-events/stream` and Redis channel `mc:agent:{id}:terminal:remount` so the Sessions page automatically re-mounts the WebSocket after an external switch. Frontend: `RuntimeSwitchModal` (dry-run preview + image banner + compat warnings + force toggle for in-progress) replaces `window.confirm`; `BindAgentModal` + bound-agents footer on `/runtimes` RuntimeCards; `RuntimePill` extracted to `components/shared/` (default + compact); `useTerminalRemountSignal` hook. `agent.runtime_switched` and `agent.runtime_switch_failed` activity events. Test delta: +14 backend (`tests/test_agent_runtime_switch.py`), +1 backend (`tests/test_agent_runtime_patch.py` extended), +8 frontend vitest (`RuntimeSwitchModal`, `RuntimePill`, `useTerminalRemountSignal`). Backend suite **1414 passed / 1 skipped** after wave 2. ADR-018 marked as "Extended by ADR-027". **Rollback:** delete `agent_runtime_switch.py` + put the PATCH path in `agents.py` back to inline DB+sync+restart as before Phase 15. compose_renderer can stay standalone (idempotent, only active when the switch service calls it).
+- **2026-04-27** — Phase 7 Obsidian view-only export (OBS-01..04, v0.5). **No new ADR (D-28 analog):** Phase 7 is a unidirectional read-only mirror onto existing boundaries (BoardMemory + MSY-03 attachments) — no new structural decision. **OBS-01 vault layout (plan 07-01):** NEW service file `backend/app/services/obsidian_export.py` (698 lines) — `ObsidianExportService` singleton (mirror of the `EmbeddingRetryLoop` plan 05-02 pattern, now 4× in the code). 5 vault subdirs under `${HOME_HOST}/.mc/vault/{memory/{agents,projects,global},attachments/{tasks,deliverables}}/` are created idempotently on the first `.start()`. `_vault_root()` resolver chain `HOME_HOST` → `HOME` → `expanduser('~')` (same pattern as `_attachments_root()` plan 05-06 — `feedback_home_host_pattern.md` strictly followed, never `expanduser` standalone). `_safe_join()` path-traversal guard via `os.path.realpath` + `startswith` raises `RuntimeError` on escape (service context — not `HTTPException` as in routers). 4 NEW settings: `obsidian_export_interval: int = 300` + `obsidian_export_enabled: bool = True` (kill switch). NEW `RedisKeys.obsidian_export_lock()` → `mc:obsidian_export:lock` (cross-worker dedup, `ex=interval` TTL). **OBS-02 export pipeline (plan 07-02):** 5 helper functions + `trigger_cycle()` body. `_render_frontmatter(entry, agent_slug, project_slug)` renders deterministic 7-key YAML in literal insertion order (`title, type, tags, date, agent, project, status` — Pitfall 1 closure: `yaml.safe_dump(sort_keys=False)` + the Python 3.7+ dict-order guarantee). `_render_body(entry)` renders `# {title}\n\n{content}\n\n---\n<footer>` with the footer ALWAYS present (even with empty source/linked — deterministic output shape required for SHA-256 idempotency). `_atomic_write(target, content)` via `tempfile.mkstemp(dir=parent)` + `os.replace` (POSIX atomic guarantee, no partial-write risk). `_write_if_changed(target, content)` → False on SHA-256 identity (mtime preserved — idempotency invariant). `_resolve_agent_slug` + `_resolve_project_slug` (routing via `agent.name` and `board.default_project_id` → `project.name` respectively; fallback `_unprojected/{board-short}/`). Lifespan registration in `main.py:127/156` (start after `embedding_retry.start()`, stop in matching reverse order). Per-row exception isolation in `trigger_cycle()` mirrors the `intelligence.py:_analyze` pattern — one corrupt BoardMemory row does not abort the cycle. Live smoke test against dev PostgreSQL: 457 rows → 457 .md files in one cycle, second cycle 0 writes / 457 skipped (idempotency verified live). **OBS-03 attachment mirror + wiki links (plan 07-03):** 3 NEW helpers. `_resolve_collision_safe_attachments(attachments)` assigns a `display_name` with an sha16 prefix segment when `original_name` occurs 2+ times within the same memory_id (Pitfall 5 closure: two same-named attachments under the same entry resolve to distinct images). `_mirror_attachment(src, dst)` via `shutil.copy2` (preserved mtime → idempotent second-cycle skip on size+mtime match). Defensive: missing source → WARN log + return False instead of raise (mirror per-row pattern). `_rewrite_wikilinks(body, attachments, memory_id)` with BOUNDED regex `r"!\[[^\]]*\]\(" + re.escape(needle) + r"\)"` per known attachment URL → `![[display_name]]` Obsidian wiki link (Pitfall 6 closure: only EXACT known attachment URLs are rewritten — a user-authored unrelated `![cat](https://example.com/cat.jpg)` stays verbatim). T-7-03-01 source-path-traversal guard (`os.path.realpath(src).startswith(_attachments_root + os.sep)`) in `trigger_cycle` BEFORE `_mirror_attachment` is called. T-7-03-02 destination side via `_safe_join` (plan 07-01). Directly consumes the MSY-03 storage layout `${HOME_HOST}/.mc/attachments/{board|_global}/{memory_id}/{sha16}-{original_name}`. Per-attachment exception isolation. **OBS-04 MCP passthrough spike (plan 07-04):** `.planning/spikes/obsidian-mcp-passthrough.md` (121 lines). **Verdict: INVALIDATED** for the headline question "Can MC pass MCP traffic through the OpenClaw gateway?" based on a 791-line audit of `openclaw_rpc.py` (27 `request("...")` call sites enumerated, ZERO `mcp.*` methods — `grep -E 'request\("mcp' = 0`). PARTIAL nuance documented as finding 4: the gateway transports the MCP server *list* via `config.patch` + `sessions_reset`, but the MCP traffic itself (tool-call request/response) never crosses the gateway. **Recommendation:** v0.6+ Obsidian MCP integration as a standalone stdio server in `~/.openclaw/mcp-servers/obsidian/` via the existing MCP registry (ADR-016) + per-agent allowlist — no gateway changes, no schema changes, no Phase-7 follow-up plan. **Link to Phase 5:** the OBS-03 attachment mirror consumes the plan 05-06 (MSY-03) storage layout 1:1 — Phase 7 added no new schema changes, only a read sink. **Test-count delta:** Phase 6 close 1348 passed → plan 07-00 wave 0 1348 + 11 xfailed (4 OBS stub files + 1 spike gate) → Phase 7 close **1366 passed / 1 skipped / 0 xfailed / 0 failed** (+18 net across plans 07-01..04; every wave-0 stub flipped; +5 bonus tests beyond the plan target). Frontend-v2 vitest unchanged at **14 passed / 0 failed** (Phase 7 is backend-only — no frontend touch). Phase 1 race tests `test_dispatch_race.py` **3/3 green** throughout (REF-03 contract held). **Module diffs (measured via git diff --stat):** obsidian_export.py NEW +698 + main.py +8 (lifespan import + start + stop) + config.py +12 (2 settings) + redis_client.py +5 (1 RedisKeys helper) + 5 NEW test files + 1 NEW spike file = ~+730 insertions across 9 production files (excluding tests). **Manual smoke test (plan 07-05 task 3 — DEFERRED to the operator via checkpoint:human-verify):** the operator opens `~/.mc/vault/` in Obsidian and checks that the frontmatter renders as a Properties UI + the wiki link `![[name]]` renders an inline image preview. **Rollback:** `OBSIDIAN_EXPORT_ENABLED=false` in `.env` + `docker compose restart backend` → the loop skips cycles silently, no FS writes. View-only by design — no reverse sync, no BoardMemory mutations, MC stays the single source of truth.
+- **2026-04-27** — Phase 6 Context Management & Auto-Recovery (CTX-01..03 + REC-01..03, v0.5). **ADR-026 Accepted.** **CTX-01 (Plan 06-02 + 06-03):** Docker claude-binary agents self-report context-window usage via a `poll.sh` tmux statusline scrape (two strategies: `tmux display-message -p '#{pane_title}'` primary, `tmux capture-pane | tail -10 | grep -oE 'ctx[: ]+[0-9]+%?'` fallback, shell-injection mitigation via env-var passing in `python3 -c` + bash regex sanitize `^[0-9]+$` and a `>100` guard). Backend `AgentHeartbeatPayload` extended with `context_pct: float | None = Field(default=None, ge=0, le=100)` (Pydantic 422 on garbage). The handler write path inverts the display formula: `agent.context_tokens = round(payload.context_pct / 100 * agent.context_max)`. `/internal/bootstrap` exposes `tokens["CONTEXT_MAX"] = str(agent.context_max or 200_000)` as the fallback denominator + the container-side `entrypoint.sh` exports it with a `${CONTEXT_MAX:-200000}` chain (bootstrap > existing env > 200000 default). Backward-compatible: on scrape failure `context_pct` is omitted, and the backend preserves the prior `context_tokens`. **CTX-02 (Plan 06-04):** `_compact_overflowed_sessions` (in `services/watchdog/session_monitor.py`, +167 lines, 1 new method) replaces the buggy `_reset_overflowed_sessions`. Threshold 80% → 85% (`COMPACTION_THRESHOLD = 0.85` class constant). Flow: `agent.compaction` event → checkpoint instruction via `rpc.chat_send` (German, format: `Task / Status / Next steps / Open questions`, max 500 words) → `asyncio.sleep(60)` → session reset via `runtime_context.get_session_context_for_runtime` (CLAUDE.md "Absolute Prohibitions" enforcement: never a direct `rpc.sessions_reset()` call). Per-(agent) Redis dedup lock `RedisKeys.compaction_lock(agent_id)` with `ex=90` (covers the 60s wait + margin). Kill switch: `settings.context_compaction_enabled: bool = True` (default-on, ADR-026 rollback). The deprecated `_reset_overflowed_sessions` body stays in the code with a `# DEPRECATED Plan 06-04` marker as the kill-switch fallback (lint-greppable). The watchdog tick loop call site (`watchdog/core.py:141`) was flipped to the new method. **CTX-03 (Plan 06-04 + 06-06):** New `agent.compaction` event with a structured detail dict (`context_pct`, `total_tokens`, `context_limit`, `checkpoint_summary_received`, `task_active`); severity=info. The `total_compactions` counter on the Agent model is incremented. Frontend `ActivityFeed.tsx` `eventTypeToStatus` map extended by 4 Phase 6 entries — no JSX changes, no StatusType union extension. **REC-01..03 (Plan 06-01 + 06-05):** `_run_tiered_recovery` (in `services/task_runner.py`, +176 lines, 1 new method) replaces the direct stale escalation in `_check_stale_in_progress`. Tier 1: heartbeat probe `asyncio.timeout(10)` — short-circuit on OK (agent alive but quiet); Tier 2: per-runtime restart (docker → `asyncio.to_thread(restart_docker_agent_container, agent)`; host → `await _host_agent_lifecycle(agent, "restart")`; cli-bridge / openclaw → skip with debug log) + 30s wait after restart; Tier 3: task resume with a structured recovery recap composed of `_ctx.recovery_recap` (Absolute Prohibitions intro) + `build_recovery_context` extras (checklist + last 5 lifecycle comments) via `rpc.chat_send(..., reset_session=True)`; Tier 4: `emit_event(severity='error')` for auto Discord fan-out via the existing `activity.py:73-80` webhook path — the operator is only paged if ALL three auto tiers fail. Per-(agent, task) Redis dedup lock `RedisKeys.recovery_inprogress(agent_id, task_id)` with `ex=600` (10 min TTL covers the Tier 1+2+3 budget). Task status stays `in_progress` through all tiers — only Tier 4 effectively changes anything in the lifecycle. **REC-03 as audit log:** Activity events serve as the audit trail (D-23/24 — no new DB table). 4 new event_types: `agent.compaction`, `agent.recovery_started`, `agent.recovery_tier_complete` (3× — once per Tier 1/2/3), `agent.recovery_failed`. severity='error' triggers the Discord webhook automatically via existing infrastructure. **New Redis namespaces (Plan 06-01):** `RedisKeys.compaction_lock(agent_id)` → `mc:compaction:{agent_id}` + `RedisKeys.recovery_inprogress(agent_id, task_id)` → `mc:recovery:inprogress:{agent_id}:{task_id}`. Collision-free — `grep -r "mc:compaction\|mc:recovery:inprogress" backend/` returned zero pre-existing matches. **Test-count delta:** Backend Plan 05-07 baseline 1330 passed → Phase 6 close **1348 passed / 1 skipped / 0 xfailed / 0 failed** (+18 net; every Wave-0 stub flipped by a named follow-up plan + Plan 06-02 delivered 2 bootstrap extras + Plan 06-04 delivered 2 compaction extras — counter increment + kill-switch path). Frontend-v2 vitest 10 → **14 passed / 0 failed / 5 files** (+4 / +1 file via Plan 06-06). Phase 1 race tests `test_dispatch_race.py` **3/3 green** throughout (REF-03 contract held). **Module diffs (measured via `git diff --stat`):** task_runner.py +216/-33 + session_monitor.py +167 + redis_client.py +14 + agents.py +10 + internal.py +5 + config.py +7 + ActivityFeed.tsx +7 = **+393 insertions / -33 deletions across 7 files** (Phase 6 implementation, without tests). **Live chaos smoke:** Plan 06-07 Task 3 step 6 — kill the claude PID inside the `mc-agent-tester` container while a task is in_progress → MC restarts the container + resumes the task via the Tier 3 recap → no Tier 4 page. Verification deferred to the operator's manual smoke (autonomous: false sign-off, `checkpoint:human-verify`). **Rollback:** `settings.context_compaction_enabled = False` + `docker compose restart backend` → CTX-02 falls back to the bug-compatible `_reset_overflowed_sessions`. REC has no kill switch (the stale path stays backward-compatible with the approval escalation as the Tier 4 fallback). **Phase 7 (Obsidian View-Only Export) UNBLOCKED** — Phase 6 introduced no MSY/MEM dependencies, so OBS-* can now start.
+- **2026-04-27** — Phase 5 (MSY-01..05) Memory System Hardening. **No new ADR (D-28):** Phase 5 refines existing boundaries (BoardMemory write path + /memory API + dispatch resilience) without a new structural decision. **MSY-01 Reflection fold:** `record_task_completion` (in `services/auto_memory.py`) now reads `comment_type='reflection'` comments and writes one `BoardMemory(memory_type='journal', tags=['auto','reflection_fold',...])` row per reflection. Per-reflection dedup via the Redis key `mc:auto_memory:reflection_fold:{task_id}:{sha256(text)[:16]}` (30-day TTL). Lazy backfill for legacy reflections (the fold runs OUTSIDE the `auto_memory_task_done` short-circuit). The existing `agent_comments.py:395-422` reflection→lesson pipeline stays byte-identical (Pitfall 1 — two write paths by design: `lesson` agent-scoped at comment post + `journal` board-scoped at task completion). **MSY-02 Dedup + MERGE badge:** Hash dedup with `_normalize_content_for_hash` + `_content_hash` in `routers/memory.py` (same formula as the Migration 0091 backfill — single source of truth). Cosine flag via the NEW `services/memory_indexing._find_merge_candidate(layer, vector, board_id, agent_id, threshold)` with Qdrant top_k=1, sets `merge_candidate_id` when score ≥ `settings.memory_merge_threshold` (default 0.9). 3 NEW endpoints (`POST /knowledge/{id}/merge_into/{target_id}` + `keep_both` + `unrelated`). 2 NEW frontend components (`MergeCandidateBadge.tsx` violet pill + `MergeResolutionPanel.tsx` inline expansion with 3 action buttons), wired into 3 card grids + MemoryModal. **MSY-03 Attachments:** 3 NEW endpoints (`POST/GET/DELETE /knowledge/{id}/attachments[/{filename}]`) with a MIME allowlist (5 types) + 10 MB size cap + 5-files-per-entry cap + 3-layer path-traversal guard (literal `..`/`/`/`\\` check on the raw filename BEFORE `os.path.basename`, then `os.path.realpath` + `startswith` check). HOME_HOST resolver chain in `_attachments_root()` (`HOME_HOST` → `HOME` → `expanduser('~')` — never `expanduser` standalone, per `feedback_home_host_pattern.md`). Cascade `shutil.rmtree` on `DELETE /knowledge/{id}`. SVG deliberately not allowed (XSS risk via embedded `<script>`). 3 NEW frontend components (`AttachmentPanel` + `AttachmentThumb` 120×80 image / 80×80 PDF icon card + `AttachmentLightbox` Radix dialog full-screen viewer). **v0.5 scope decision (W7):** In-app upload UI deferred — `AttachmentPanel editMode={false}` hardcoded in `/memory/page.tsx`; backend endpoints fully functional + tested. **MSY-04 Embedding resilience:** NEW singleton `services/embedding_retry.py` (293 lines, mirrors `intelligence.py` — pattern now 4× in the code). `EmbeddingRetryLoop` with `start/stop/_run_loop/_drain_once/_process_one` + module-level `enqueue()` + `get_dropped_total()`. `RETRY_BACKOFFS_SEC = (60, 300, 900, 3600, 21600, 21600, 21600, 21600)` — 8 attempts over ~24h. `MAX_QUEUE_LEN = 1000`, `DRAIN_BATCH_SIZE = 50`. `embedding_service.health_check` renamed → `is_available()` with `asyncio.wait_for(timeout=2.0)`. The `memory_indexing.index_memory` except branch is wired with `_enqueue_embedding_retry` — fail-soft to fail-soft (the BoardMemory lands anyway; retry tracking is best-effort). Lifespan registration in `main.py` (start after `intelligence.start()`, stop before `runtime_schedule_service.stop()`). `Settings.embedding_retry_interval = 60` default. **Roadmap success criterion 4 empirically proven:** `test_dispatch_unaffected_by_outage` runs `asyncio.wait_for(index_memory, timeout=1.0)` and finishes in 0.49s when `embed()` raises ConnectionError — dispatch is never blocked longer than 1s. **MSY-05 Scope filter:** Backend `GET /api/v1/knowledge?scope=global|board|agent|all` query param via FastAPI `Literal[...] | None`. Frontend `MemoryPage.tsx` 3-branch `as const` ternary replaces the silent `{}` fallback. `api.knowledge.list` + `listByLayer` extended with a `scope?:` type. **Migration 0091 (additive, all columns nullable):** `board_memory.content_hash TEXT NULL` indexed + `merge_candidate_id UUID NULL FK self-ref ON DELETE SET NULL` indexed + `attachments JSON NULL`. Python-loop content_hash backfill (pgcrypto-extension-free, same formula as the Plan 05-05 runtime helper). Phase 3 Plan 03-03 lesson honoured: NO `server_default` — null = "not set" is distinct from an explicit value. Pitfall 5: `attachments` uses `default=None` (NOT `default_factory=list` — SQLAlchemy mutable-default-arg trap). Frontend `BoardMemoryAttachment` interface + 3 optional `?` fields on the `BoardMemory` interface (backward-compatible for the 27+ `lib/types.ts` dependants). **Behaviour-preserving:** All new columns nullable + no DB DEFAULT → no data risk on rollback; Pitfall 5 strictly observed. **New files:** `backend/app/services/embedding_retry.py`, `backend/alembic/versions/0091_memory_dedup_attachments.py`, 5 frontend components (`MergeCandidateBadge.tsx`, `MergeResolutionPanel.tsx`, `AttachmentPanel.tsx`, `AttachmentThumb.tsx`, `AttachmentLightbox.tsx`), 6 test files (`test_auto_memory_reflections.py`, `test_memory_dedup.py`, `test_memory_attachments.py`, `test_embedding_retry_queue.py`, `test_knowledge_scope_filter.py`, `test_migration_0091.py`). **Test-count delta:** Phase 4 baseline 1310 passed → Plan 05-00 baseline 1310 + 20 xfailed → Phase 5 close **1330 passed / 1 skipped / 0 xfailed / 0 failed** (+22 net relative to the roadmap estimate; +20 tests landed across Plans 05-01..06; every Wave-0 stub flipped). Frontend-v2 vitest **10 passed / 0 failed**. Phase 1 race tests 3/3 green throughout (REF-03 contract held). **Phase 6 (Context Management & Auto-Recovery) + Phase 7 (Obsidian View-Only Export) UNBLOCKED** — Phase 7 OBS-03 attachment mirroring consumes Plan 05-06's `{HOME_HOST}/.mc/attachments/{board|_global}/{memory_id}/sha-prefix-name` directory layout directly.
+- **2026-04-26** — Phase 3 (MEM-01) Memory Leak Root-Cause Fix. **Recycler system (ADR-024):** Bash watchdog `recycler.sh` as tmux window 2 in both Docker agent image targets (mc-agent-base + mc-claude-agent). Polls every 60s, recycles `claude` at idle ≥15min OR RSS >1500MB via `tmux respawn-pane -t <session>:0 -k` (container stays up, claude PID changes cleanly). Two-tier kill switch: env var `AGENT_RECYCLER_ENABLED` (global default-on, `${AGENT_RECYCLER_ENABLED:-true}` in compose) + `agents.recycler_enabled BOOL NULL` per-agent override (Migration 0090). **Tmux layout (Docker agents) extended:** Window 0 (claude) + Window 1 (poll.sh) + **Window 2 (recycler.sh) NEW**. The PID-1 watchdog has a third case block for window 2. Backend env render in `docker_agent_sync` writes `AGENT_RECYCLER_ENABLED` into `claude-config/.env` on sync-config; `/internal/bootstrap` delivers the key for live refetch. **Sparky out of scope by design:** `pgrep -x claude` (exact match) does not hit Sparky's `openclaude` binary → silent no-op without a code-path branch. **Soak validation:** 7-day soak window running since 2026-04-26T11:50:04Z. Sign-off in Plan 03-07 (T+7d ≥ 2026-05-03) fills ADR-024 with before/after numbers. **Rollback:** `AGENT_RECYCLER_ENABLED=false` in `docker/.env.agents` + `docker compose ... up -d --force-recreate` → recycler.sh disables itself via `exec sleep infinity`; claude accumulates again as before Phase 3.
+- **2026-04-20** — Review policy trust-by-default (ADR-023). `boards.require_review_before_done` on `mc-dev` flipped from `True` to `False` (Migration 0088). Reflection decoupled from the board flag: the guard in `agent_scoped.py` now checks `enforce_reflection` + closing transition (review/done), independent of the board. `SOUL.md.j2` has a new `Review-Policy` block in the shared `role != "orchestrator"` area that states clearly when `mc review` is mandatory and when going straight to `mc done` is OK. The guard check now tests "does a reflection exist" instead of "is it the last comment" — progress updates after a reflection are now unproblematic. 1020 tests green (test_predone_validation, test_task_events, test_workflow_scenarios extended with explicit reflection posts).
+- **2026-04-21** — `~/.mc/` home + workspace layout standardization. Migration 0087 sets `agents.workspace_path` consistently to `~/.mc/workspaces/<slug>`. Docker mount convention: `/workspace` (rw, per agent) + `/workspace-ref` (ro, the operator's `~/Workspace/Projects/` — only Rex/FreeCode/Sparky/Tester/Deployer/Researcher) + `/deliverables`. Shakespeare + Davinci get NO `/workspace-ref` (security reduction). The backend additionally gets `HOME/.mc` mounted (via docker-compose.yml). The `_container_workspace_path()` helper in `dispatch.py` translates host paths to container paths in the prompt. Symlink-based backward compat: `~/.openclaw/{agents,mcp-servers,plugins,skills} → ~/.mc/<same>`. Old workspaces archived as `~/.openclaw/*.pre-mc-migration/`. ADR-022.
+- **2026-04-20** — Harness Phase 2 + Agent Personas. The `mc` CLI (`scripts/mc-cli/`) replaces ~2000 characters of curl boilerplate in the dispatch message with commands (`mc ack / done / review / blocked / failed / comment / checklist / question / help / deliverable / memory search`). Dispatch budget 2000 / 2500 / 4000 characters with the `_assemble_with_budget` helper. Memory on demand via the new `GET /me/memory/search`. Progress consolidated onto TaskChecklistItem (Migration 0082 migrates checkpoint comments to progress; `POST /checkpoint` → 410 Gone). Per-agent persona in the DB (`agents.soul_persona_md`, Migration 0084 + seed 0085). Team Reflection Charter + REFLECTION_REQUIRED_FIELDS in `backend/app/constants.py` as the single source of truth. Henry reduced to messenger scope (Migration 0083). Neo + Planner removed (Migration 0086). Workspace convention: `.mc-scratch/` (gitignored) + `.mc-deliverables/{task_id}/` (committed). ADR-020 + ADR-021.
+- **2026-04-19** — LLM runtime registry in the DB + per-agent runtime switching for cli-bridge Docker agents. Migration 0077 (runtimes table + agents.runtime_id FK), Migration 0078 (qwen-coder-lms seed + Sparky link). `docker_agent_sync` + `/internal/bootstrap` inject OPENAI_BASE_URL + OPENAI_MODEL from the DB; entrypoint.sh exports both. Docker-compose Sparky hardcode removed. New runtime_types: `unsloth` (tmux lifecycle) + `openai_compatible` / `cloud` (probe-only). Frontend: runtime dropdown in agent detail with a colored left border per runtime type, locked badge for Boss/Henry. ADR-017 + ADR-018.
+- **2026-04-18** — Boss Install System Phase 2 (MCP): New field `agents.mcp_servers` + `agent_templates.mcp_servers` (JSONB allowlist). New services: MCPRegistry (`mcp_registry.py`) + MCPSync (`mcp_sync.py`). New approval types: `install_mcp` + `uninstall_mcp`. Install executor: `_install_mcp` / `_uninstall_mcp` handlers with smoke-test rollback. Admin endpoints: `/api/v1/mcp-servers/*` + `PATCH /agents/{id}/mcp-servers`. Frontend: Settings → MCP section + Agent detail → MCP tab with MCPServerMatrix. **Pending**: Docker mount `~/.openclaw/mcp-servers:/mc-servers:ro` (requires agent restart). See ADR-016.
+- **2026-04-18** — Boss Install System Phase 1: New endpoint `POST /api/v1/agent/install-requests` (agent-scoped, 5 guards). New approval types: install_skill, uninstall_skill, install_plugin, uninstall_plugin. New service: InstallExecutor (service-layer-direct). New table: install_log (audit trail + rollback pointer). Frontend: InstallRequestCard in the inbox. Phase 2 (MCP) + Phase 3 (Gateway) as separate releases. See ADR-015.
+- **2026-04-18** — Dispatch fix for the `host` runtime: `NON_GATEWAY_RUNTIMES` constant in `dispatch.py` (central source). `find_dispatch_target()` now recognizes `host` as "always online", `auto_dispatch_task()` accepts pre-assigned host agents, `_extract_auth_token()` delivers `$MC_AGENT_TOKEN` for host as well. Dedicated `host_poll` dispatch branch (no RPC, task stays inbox → poll.sh claims it)
+- **2026-04-17** — Boss host migration: Boss runs as a macOS launchd job (`com.openclaw.boss`) with the real `claude` binary (Opus 4.7, OAuth) instead of in the container. New runtime type `host` (Migration 0073). ttyd + WS proxy for the browser terminal. Container Boss commented out in `docker/docker-compose.agents.yml`. Authoritative scripts in `docker/boss-host/`. ADR-014
+- **2026-04-12** — Phase F (Memory 3-layer rewrite), Phase G (ReflectionForm), Phase H (Plugin audit tab), Phase I (Consensus helper). ARCHITECTURE.md fully updated
+- **2026-04-11/12** — Boss autonomy + 3-tier memory system (Qdrant). 6 phases + follow-ups A-E, G. Planner removed (Migration 0071). enforce_reflection=True. 68+ memories indexed in Qdrant. 819 backend tests green
+- **2026-04-08** — MC V2 Docker agents deployed live. 8 deployment bugs fixed (Docker socket permissions, network isolation, tmux nologin zombie, PID 1 CPU spin, keystroke forwarding, endpoint conflict, settings symlink in the Docker mount, enabledPlugins array→dict)
+- **2026-04-07** — MC V2 spec + plan finalized. 6 feature trains implemented (backend patches, frontend cleanup, Docker image, HTTP-poll queue, PTY terminal, Worker.sh PID lock)
+- **2026-05-15** — M.4 3D Jarvis graph + voice tools (feature/vault-memory-foundation). The `/memory/graph` route (T10) assembles MemoryGraph3D (Three.js, react-force-graph-3d, forwardRef), ClusterOverlay (SVG RAF), GraphFilterSidebar, NoteSidePanel, VoiceHighlightBridge, TraversalAnimation. New hooks: `useVaultGraph` (TanStack Query, 60s staleTime), `useVaultStream` (WS live-invalidate), `useVoiceHighlight` (30s auto-clear). api.ts: `vault.graph()` added. Sidebar: Network icon link `/memory/graph` after the Brain icon. ARCHITECTURE.md vault section updated with M.2/M.3/M.4 status entries. No schema change, no new ADR (frontend-only assembly task).
+- **2026-05-14** — M.1 read foundation for Vault-as-Source landed (spec `8226e8ba`, plan `bbf03fe1`, 13 tasks on the `feature/vault-memory-foundation` branch). New services: VaultIndex (SQLite FTS5), VaultActivity (Redis heatmap), VaultGit (stub), VaultEmbeddings (no-op stub), VaultWatcher (watchfiles FS watcher + quarantine). New routes: `GET /api/v1/vault/notes`, `/search`, `/note/{path}`. New scopes: `vault:read`, `vault:write`. ADR-034 (Proposed).
+- **2026-03-xx** — Subagent dispatch (isolated sessions) as default. Kill switch `USE_SUBAGENT_DISPATCH=false` for rollback
+- **2026-02-xx** — Dispatch ACK handshake (Migration 0018). Prevents task loss after an agent restart
+- **2026-02-xx** — Agent help requests + clarification + structured blockers
+- **2026-01-xx** — Credentials vault (Fernet-encrypted, Migration 0067)
+- **2026-01-xx** — Unified Plugin Management (shared cache, DB assignment, skills UI)

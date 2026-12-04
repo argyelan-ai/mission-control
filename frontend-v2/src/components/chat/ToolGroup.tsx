@@ -244,7 +244,7 @@ export function ToolGroup({
 
       {(expanded || streaming.size > 0) && (
         // 1px hairline rail instead of a card: the rows stay in the timeline's
-        // own rhythm (Flach-Regel — no nested card), the line just says
+        // own rhythm (Flat rule — no nested card), the line just says
         // "these belong to the row above".
         <div
           className="mt-1 ml-3.5 pl-1"

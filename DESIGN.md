@@ -1,6 +1,6 @@
 ---
 name: Mission Control
-description: Ruhige, dunkle Operations-Konsole für eine AI-Agent-Flotte — warme Neutraltöne (leicht gelblich statt grau), ein einziger, sparsam eingesetzter Akzent in Clay (Terrakotta) für Primäraktionen, Marke und Fokus; Auswahl bleibt neutral; sonst bedeutet Farbe Status. Runde Flächen bei eckigem Raster, Mono-Instrumentenstimme.
+description: Calm, dark operations console for an AI agent fleet — warm neutral tones (slightly yellowish instead of gray), a single, sparingly used accent in Clay (terracotta) for primary actions, brand and focus; selection stays neutral; otherwise color means status. Round surfaces on an angular grid, mono instrument voice.
 colors:
   accent: "#DF8B70"
   accent-hover: "#E59A82"
@@ -33,7 +33,7 @@ typography:
   display:
     fontFamily: "Clash Display, General Sans, sans-serif"
     letterSpacing: "-0.02em"
-    note: "Seitentitel, Wordmark, KPI-Werte — weight 500–600"
+    note: "Page titles, wordmark, KPI values — weight 500–600"
   title:
     fontFamily: "General Sans, ui-sans-serif, sans-serif"
     fontSize: "16px"
@@ -48,7 +48,7 @@ typography:
     fontSize: "10px"
     fontWeight: 500
     letterSpacing: "+0.14em"
-    note: "label-sys — uppercase Micro-Labels, die Instrumentenstimme"
+    note: "label-sys — uppercase micro-labels, the instrument voice"
   mono:
     fontFamily: "JetBrains Mono, ui-monospace, monospace"
     fontSize: "12px"
@@ -102,229 +102,228 @@ components:
     thumbColor: "{colors.on-accent}"
 ---
 
-# Design System: Mission Control v5 „Signal · warm"
+# Design System: Mission Control v5 "Signal · warm"
 
 ## Overview
 
-**Creative North Star: „Der Leitstand — Signal"**
+**Creative North Star: "The Control Room — Signal"**
 
-Mission Control ist der ruhige, dunkle Instrumentenraum, von dem aus der Operator seine AI-Agent-Flotte überwacht und steuert. **v5 (Operator-Entscheid 28.11.2026): warme Neutralpalette.** Flächen und Text sind leicht gelblich-warm statt reingrau — ruhiger für die Augen, Text gut lesbar. Es gibt **einen** Akzent: Clay (Terrakotta, #DF8B70 dunkel / #A44E31 hell), sparsam: Primäraktionen, Marke, Fokus und Messmarken; Auswahl bleibt neutral. Alles andere, was bunt ist, bedeutet Status. Grundtöne sind nie blaustichig, die Formensprache ist rund für alles Anfassbare und eckig nur noch für dichte Daten, und eine Mono-Instrumentenstimme (JetBrains Mono) kennzeichnet jede Ansicht als Präzisionsgerät. Referenzen: Bloomberg Terminal (Dichte + Ernsthaftigkeit), Linear.app (Präzision + Reduktion), Stripe Dashboard (Klarheit). Die alte Doktrin „Achromatic" im Kopf von `colors.ts` ist mit v5 abgelöst: ein Akzent (Clay), sonst Farbe = Status.
+Mission Control is the calm, dark instrument room from which the operator monitors and steers their AI agent fleet. **v5 (operator decision 2026-11-28): warm neutral palette.** Surfaces and text are slightly yellowish-warm instead of pure gray — calmer for the eyes, text easy to read. There is **one** accent: Clay (terracotta, #DF8B70 dark / #A44E31 light), used sparingly: primary actions, brand, focus and measurement marks; selection stays neutral. Everything else that is colorful means status. Base tones are never bluish, the shape language is round for everything you touch and angular only for dense data, and a mono instrument voice (JetBrains Mono) marks every view as a precision device. References: Bloomberg Terminal (density + seriousness), Linear.app (precision + reduction), Stripe Dashboard (clarity). The old "Achromatic" doctrine in the header of `colors.ts` is replaced by v5: one accent (Clay), otherwise color = status.
 
-**Dunkel = Standard, Hell = Option (ADR-087).** Dunkel bleibt der Standard und der Charakter. Ein heller Modus existiert als Option pro Browser (Einstellungen → Darstellung, Umschalter im Nutzer-Menü, dunkel · hell · System) und folgt denselben Regeln: warmer Papiergrund (#FAF9F5) mit weissen Karten statt dunkler Flächen, Clay abgedunkelt (#A44E31) als der eine Akzent, Status-Töne abgedunkelt auf AA. Terminal und syntax-gefärbter Code bleiben in beiden Modi dunkel. Die Farbwerte beider Modi stehen nur in `styles/globals.css` (`:root` = dunkel, `:root[data-theme="light"]` = hell); `colors.ts` hält die `var()`-Namen.
+**Dark = default, light = option (ADR-087).** Dark stays the default and the character. A light mode exists as a per-browser option (Settings → Appearance, switch in the user menu, dark · light · system) and follows the same rules: warm paper background (#FAF9F5) with white cards instead of dark surfaces, Clay darkened (#A44E31) as the one accent, status tones darkened to AA. Terminal and syntax-colored code stay dark in both modes. The color values of both modes live only in `styles/globals.css` (`:root` = dark, `:root[data-theme="light"]` = light); `colors.ts` holds the `var()` names.
 
-Dieses System lehnt explizit ab: das generische AI-Tool-Lila, Farb-Gradients, Neon-Glow, Glassmorphism/`backdrop-blur` als Deko, farbige Schatten und SaaS-Marketing-Ästhetik.
+This system explicitly rejects: the generic AI-tool purple, color gradients, neon glow, glassmorphism/`backdrop-blur` as decoration, colored shadows and SaaS marketing aesthetics.
 
-**v3 ist zurückgezogen.** Bis Juli 2026 war der Akzent ein elektrisches argyelan-Cyan (#00E5FF) auf blau-getönten Off-Blacks (System „argyelan Edition"). Dieser Look ist vollständig abgelöst: **jeder verbleibende Cyan-, Teal- oder Lila-Wert im Code ist eine Regression** (Ausnahmen sind explizit dokumentiert — siehe „Do's and Don'ts"). Einzige Farbquelle ist `frontend-v2/src/lib/colors.ts`; `styles/globals.css` spiegelt dieselben Werte als CSS-Custom-Properties.
+**v3 is withdrawn.** Until July 2026 the accent was an electric argyelan cyan (#00E5FF) on blue-tinted off-blacks (the "argyelan Edition" system). That look is fully replaced: **every remaining cyan, teal or purple value in the code is a regression** (exceptions are documented explicitly — see "Do's and Don'ts"). The only color source is `frontend-v2/src/lib/colors.ts`; `styles/globals.css` mirrors the same values as CSS custom properties.
 
 **Key Characteristics:**
-- Warme Schichtung: Seite #262624, Seitenleiste/Einlass #1F1E1D, Karte #30302E; Zustände (gewählt, Hover) sinken Richtung #141413/#000 — Tiefe durch Flächenton, nie durch Schatten
-- Ein Akzent, Clay (#DF8B70): ≤10% jeder Fläche; Text darauf dunkel (#141413), hell weiss auf #A44E31
-- Sonst Farbe = Status: vier Statustöne (Grün/Ocker/Rot/Blau); Fehler schlägt Warnung über Buntheit, nicht Helligkeit
-- Ein normaler Ablauf ist kein Warnfall: „Wartet auf das Modell“ steht beim Start neutral (grau) und wird erst Ocker, wenn es länger als die Frist dauert (`WAITING_MODEL_GRACE_MS`, 20 s ab Zustellung).
-- Runde Radien (6–28px) für Anfassbares, 4px im Raster; 1px-Linien, Corner-Ticks als Positionsmarken
-- JetBrains Mono als Signatur: Micro-Labels (`.label-sys`), IDs, Stats, Datastream — Clash Display für Titel/Wordmark, General Sans für UI-Text
-- Ruhige Motion: kurze Fades/Slides mit ease-out, kein Bounce, kein Glow
+- Warm layering: page #262624, sidebar/inlet #1F1E1D, card #30302E; states (selected, hover) sink toward #141413/#000 — depth through surface tone, never through shadows
+- One accent, Clay (#DF8B70): ≤10% of any surface; text on it dark (#141413), light white on #A44E31
+- Otherwise color = status: four status tones (green/ochre/red/blue); error beats warning through chroma, not lightness
+- A normal flow is not a warning case: "Waiting for the model" shows neutral (gray) at the start and turns ochre only when it takes longer than the grace period (`WAITING_MODEL_GRACE_MS`, 20 s from delivery).
+- Round radii (6–28px) for things you touch, 4px in the grid; 1px lines, corner ticks as position marks
+- JetBrains Mono as signature: micro-labels (`.label-sys`), IDs, stats, data stream — Clash Display for titles/wordmark, General Sans for UI text
+- Calm motion: short fades/slides with ease-out, no bounce, no glow
 
 ## Colors
 
-Eine ruhige, warm-dunkle Architektur: vier Text-Stufen auf drei Flächen-Tönen, ein Clay-Akzent, vier Statustöne. Werte stehen nur in `styles/globals.css`; die Verhältnisse unten rechnen `theme.contrast.test` und `palette.warm.test` nach.
+A calm, warm-dark architecture: four text levels on three surface tones, one Clay accent, four status tones. Values live only in `styles/globals.css`; the ratios below are recomputed by `theme.contrast.test` and `palette.warm.test`.
 
 ### Primary (Clay)
-- **Clay-Akzent** (dunkel #DF8B70, hell #A44E31): der einzige Akzent, **sparsam**: Primär-/Senden-Aktion, Marke (Wordmark), Fokus-Rahmen, Messmarken. Ausgangston ist Clay #D97757; dunkel im selben Farbton auf L 65,6 % angehoben, damit er als Text auf jeder Fläche inkl. dem gehobenen Hover AA schafft (4.52, tiefster Wert), hell abgedunkelt (gleicher Farbton). Hover-Stufe #E59A82 (dunkel, heller) / #8F4329 (hell, dunkler). Tiefe = immer die dunklere Stufe: dunkel #C6613F, hell #7F3A24 (8.29 auf Weiss). `border-accent` (40 % Clay) für betonte Rahmen.
-- **Auswahl ist neutral:** `accent-subtle` ist trotz des Namens **keine** Clay-Tönung, sondern ein neutraler Schleier aus `overlay` (dunkel 8 %, hell 6 %) — gewählte Zeile, aktiver Tab, aktiver Chip. So bleibt Clay selten und die Fläche ruhig; die Auswahl trägt über Schleier + Text/Balken.
-- **Lesetext bleibt neutral:** Code in Chat-Nachrichten (Inline-Code und Code-Blöcke, `MarkdownContent`) steht in `text-primary`, Inline-Code auf dem neutralen `accent-subtle`-Schleier. Code ist Inhalt, kein Signal; in einer code-lastigen Antwort würde Clay die Fläche dominieren. Im Lesetext tragen nur Links und die h1-Stufe Clay.
-- **On-Accent** (dunkel #141413, 7.08:1; hell #FFFFFF, 5.66:1): Text/Icons auf Clay-Flächen. Dunkel nie Weiss auf Clay.
+- **Clay accent** (dark #DF8B70, light #A44E31): the only accent, **used sparingly**: primary/send action, brand (wordmark), focus ring, measurement marks. The starting tone is Clay #D97757; dark is raised in the same hue to L 65.6% so that it reaches AA as text on every surface including the raised hover (4.52, lowest value), light is darkened (same hue). Hover step #E59A82 (dark, lighter) / #8F4329 (light, darker). Depth = always the darker step: dark #C6613F, light #7F3A24 (8.29 on white). `border-accent` (40% Clay) for emphasized borders.
+- **Selection is neutral:** despite its name, `accent-subtle` is **not** a Clay tint but a neutral veil made of `overlay` (dark 8%, light 6%) — selected row, active tab, active chip. This keeps Clay rare and the surface calm; selection is carried by veil + text/bar.
+- **Reading text stays neutral:** code in chat messages (inline code and code blocks, `MarkdownContent`) is set in `text-primary`, inline code on the neutral `accent-subtle` veil. Code is content, not a signal; in a code-heavy answer Clay would dominate the surface. In reading text only links and the h1 level carry Clay.
+- **On-Accent** (dark #141413, 7.08:1; light #FFFFFF, 5.66:1): text/icons on Clay surfaces. In dark never white on Clay.
 
 ### Neutral
-- **Warme Schichtung, dunkel:** bg-base #1F1E1D (Seitenleiste, Chat-Schublade = `p2-pan`, Einlass, Code) · bg-deep #262624 (Seite) · bg-surface = bg-elevated #30302E (Karten, Eingabe-Insel, Dialoge, Blasen) · bg-hover #383835 (Hover/gedrückt/Chip-Fläche). Jede Stufe hebt an, keine sinkt: viele Bedienelemente nutzen bg-hover als **Ruhe-Fläche**, und eine fast schwarze Fläche unter der Seite las sich als Loch. Nie blaustichig.
-- **Warme Schichtung, hell:** #FAF9F5 (Seite) · #F5F4ED (Seitenleiste/Einlass) · #FFFFFF (Karten, elevated) · #E8E6DC (Hover).
-- **Text-Treppe** (dunkel #FAF9F5 / #C2C0B6 / #B0AEA5 / #A3A199; hell #141413 / #3D3D3A / #55544F / #686762): primary für Inhalte, secondary für Beschreibungen, muted für Meta/Platzhalter (eigene Mittelstufe zwischen secondary und dim — die Referenz hat drei Töne, MC braucht die vierte Stufe für `p2-dim`, Inbox-Lane und Labels), dim für Deko und inaktive Icons. Kontrast auf der Seite: dunkel 14.39 / 8.31 / 6.82 / 5.86, hell 17.50 / 10.34 / 7.20 / 5.38. dim ist gegenüber der Referenz (#9C9A92 / #73726C) im selben Farbton verschoben, damit er auch auf Hover AA bleibt — **alle ≥4.5:1 auf allen fünf Flächen inkl. bg-hover** (`theme.contrast.test`). text-dim ist trotzdem kein Fliesstext-Ton (K6); er ist nur AA, weil er in der Praxis kleine Meta-Texte trägt. **Kein Text über `opacity` dimmen** — dafür gibt es muted/dim (halbe Deckkraft fiel in beiden Modi unter AA).
-- **Warme Rahmen** (dunkel Basis #DEDCD1, hell #1F1E1D, je mit Alpha 0.08 / 0.15 / 0.22): subtle → default → active; 0.15 ist die normale Linie. Rahmen strukturieren, sie schmücken nicht.
+- **Warm layering, dark:** bg-base #1F1E1D (sidebar, chat drawer = `p2-pan`, inlet, code) · bg-deep #262624 (page) · bg-surface = bg-elevated #30302E (cards, input island, dialogs, bubbles) · bg-hover #383835 (hover/pressed/chip surface). Every step lifts, none sinks: many controls use bg-hover as their **resting surface**, and a near-black surface under the page read as a hole. Never bluish.
+- **Warm layering, light:** #FAF9F5 (page) · #F5F4ED (sidebar/inlet) · #FFFFFF (cards, elevated) · #E8E6DC (hover).
+- **Text ladder** (dark #FAF9F5 / #C2C0B6 / #B0AEA5 / #A3A199; light #141413 / #3D3D3A / #55544F / #686762): primary for content, secondary for descriptions, muted for meta/placeholders (its own middle step between secondary and dim — the reference has three tones, MC needs the fourth step for `p2-dim`, the inbox lane and labels), dim for decoration and inactive icons. Contrast on the page: dark 14.39 / 8.31 / 6.82 / 5.86, light 17.50 / 10.34 / 7.20 / 5.38. Compared with the reference (#9C9A92 / #73726C), dim is shifted in the same hue so that it stays AA on hover too — **all ≥4.5:1 on all five surfaces including bg-hover** (`theme.contrast.test`). text-dim is still not a body-text tone (K6); it is only AA because in practice it carries small meta texts. **Never dim text through `opacity`** — that is what muted/dim are for (half opacity fell below AA in both modes).
+- **Warm borders** (dark base #DEDCD1, light #1F1E1D, each with alpha 0.08 / 0.15 / 0.22): subtle → default → active; 0.15 is the normal line. Borders structure, they do not decorate.
 
 ### Status & Lanes
-- **Online-Grün** (#66BD31 / hell #2A6911), **Warn-Ocker** (#CCA463 / hell #6F5119), **Fehler-Rot** (#FE8484 / hell #A82F2F), **Info-Blau** (#77ADE3 / hell #185DA1), **Offline-Grau** (#4A4944 / hell #D1CFC5): kein Glow. Aus der warmen Referenzpalette (success/danger/info) minimal in der Helligkeit verschoben, sodass jeder Ton als Text ≥4.5:1 auf allen fünf Flächen und auf der eigenen 12-%-Tönung über surface/elevated (Chips) schafft. Status-Tönungen hinter Status-Text höchstens ~10–12 %. „busy"/„in Arbeit" ist ein Info-Zustand (Blau), kein Akzent. Der wartende-auf-Operator-Zustand (`user_test`) trägt den hellsten Neutralton (text-primary), **nicht** Clay. Clay und Fehler-Rot liegen nah (15° vs. 0°, dE ≈ 18): in Kategorie-Karten (Lanes, Runtime-Typen, Vault-Knoten, Kontext-Segmente) kommt der Akzent höchstens einmal vor und nie auf einem Zustand, der sich von „blockiert/fehlgeschlagen" abheben muss (`palette.categories.test`). Fehler nie nur über Farbe zeigen, immer mit Icon/Text. Lane-Zuordnung ausschliesslich über die `LANE`-Map in `colors.ts`.
-- **Fehler vor Warnung über Chroma:** Rot (Chroma .215) schlägt Ocker (.095) durch Sättigung, nicht durch Helligkeit — beide bleiben gleich hell.
-- **Status-Text-Stufe:** für Fliesstext auf Karten gilt die `STATUS_TEXT`-Map. Im Dunkeln sind alle vier Töne selbst AA (`status-warning-text` = `status-warning`); hell liegen die Text-Stufen eine Spur tiefer.
-- **On-Status** (#161616 dunkel, #FFFFFF hell): Text auf voller Status-Fläche (Gefahr-Knopf) — ≥4.5:1 auf jedem Status-Ton.
-- **Chart-Töne**: CPU = accent (Clay), RAM = text-muted, Disk = text-dim.
+- **Online green** (#66BD31 / light #2A6911), **warning ochre** (#CCA463 / light #6F5119), **error red** (#FE8484 / light #A82F2F), **info blue** (#77ADE3 / light #185DA1), **offline gray** (#4A4944 / light #D1CFC5): no glow. Shifted minimally in lightness from the warm reference palette (success/danger/info) so that every tone reaches ≥4.5:1 as text on all five surfaces and on its own 12% tint over surface/elevated (chips). Status tints behind status text at most ~10–12%. "busy"/"in progress" is an info state (blue), not an accent. The waiting-for-operator state (`user_test`) carries the lightest neutral tone (text-primary), **not** Clay. Clay and error red are close (15° vs. 0°, dE ≈ 18): in category cards (lanes, runtime types, vault nodes, context segments) the accent appears at most once and never on a state that has to stand out from "blocked/failed" (`palette.categories.test`). Never show an error through color alone, always with icon/text. Lane assignment only through the `LANE` map in `colors.ts`.
+- **Error before warning through chroma:** red (chroma .215) beats ochre (.095) through saturation, not lightness — both stay equally light.
+- **Status text step:** for body text on cards the `STATUS_TEXT` map applies. In dark all four tones are AA themselves (`status-warning-text` = `status-warning`); in light the text steps are a touch deeper.
+- **On-Status** (#161616 dark, #FFFFFF light): text on a full status surface (danger button) — ≥4.5:1 on every status tone.
+- **Chart tones**: CPU = accent (Clay), RAM = text-muted, Disk = text-dim.
 
 ### Named Rules
-**Die Eine-Stimme-Regel.** Es gibt genau einen Akzent: Clay. Er belegt ≤10% jeder Fläche. Einen zweiten Akzent einzuführen ist verboten.
-**Die Farbe-heisst-Status-Regel.** Ausser dem Clay-Akzent muss alles Bunte etwas bedeuten (die vier Statustöne) — keine dekorative Farbe, kein „nur für die Optik".
-**Die Vokabular-Regel.** Farben kommen ausschliesslich aus `colors.ts` (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`). Lokale Paletten und Inline-Hex in Komponenten sind Regressionen und werden entfernt.
-**Die Lila-Null-Regel.** Kein Purple/Violett in irgendeiner Form — auch nicht „nur für diese eine Karte".
-**Die Alpha-Regel (ADR-087).** Durchscheinende Farbe nur über `alpha(C.x, 0.13)` — nie `${C.x}22` oder `C.x + "22"`: mit CSS-Variablen ergibt das stillschweigend ungültiges CSS. Der Test `no-hex-alpha-concat` wacht darüber, `no-raw-colors` gegen Roh-Hex/rgba/Tailwind-Palettenklassen.
+**The One-Voice rule.** There is exactly one accent: Clay. It covers ≤10% of any surface. Introducing a second accent is forbidden.
+**The Color-Means-Status rule.** Apart from the Clay accent, everything colorful must mean something (the four status tones) — no decorative color, no "just for the look".
+**The Vocabulary rule.** Colors come exclusively from `colors.ts` (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`). Local palettes and inline hex in components are regressions and get removed.
+**The Zero-Purple rule.** No purple/violet in any form — not even "just for this one card".
+**The Alpha rule (ADR-087).** Translucent color only through `alpha(C.x, 0.13)` — never `${C.x}22` or `C.x + "22"`: with CSS variables that silently yields invalid CSS. The test `no-hex-alpha-concat` guards this, `no-raw-colors` guards against raw hex/rgba/Tailwind palette classes.
 
 ## Typography
 
-**Display Font:** Clash Display (Seitentitel, Wordmark, KPI-Werte) — self-hosted (`public/fonts/`, Schnitte 400/500/600/700), via `.display` und `--font-display`.
-**Body Font:** General Sans (UI-Text) — self-hosted (400/500/600), `--font-sans`, app-weiter Default auf `<body>`.
-**Mono Font:** JetBrains Mono (Micro-Labels, IDs, Terminals, Logs, Zahlenkolonnen) — self-hosted (400/700), `--font-mono`, die Signatur-Stimme. Symbols Nerd Font Mono ergänzt Terminal-Glyphen.
+**Display Font:** Clash Display (page titles, wordmark, KPI values) — self-hosted (`public/fonts/`, weights 400/500/600/700), via `.display` and `--font-display`.
+**Body Font:** General Sans (UI text) — self-hosted (400/500/600), `--font-sans`, app-wide default on `<body>`.
+**Mono Font:** JetBrains Mono (micro-labels, IDs, terminals, logs, number columns) — self-hosted (400/700), `--font-mono`, the signature voice. Symbols Nerd Font Mono adds terminal glyphs.
 
-**Character:** Eine Ingenieur-Stimme: markante Display-Schrift für Momente, neutrales Sans für Arbeit, Mono für alles, was ein Instrument ansagen würde. Hierarchie entsteht über Grösse + Gewicht (400/500/600), nicht über Farbwechsel.
+**Character:** An engineer's voice: a distinctive display face for moments, neutral sans for work, mono for everything an instrument would announce. Hierarchy comes from size + weight (400/500/600), not from color changes.
 
 ### Hierarchy
-- **Display** (Clash Display, 500–600, -0.02em): Seitentitel (eine pro Seite), grosse KPI-Werte (30px, `.display`), Wordmark.
-- **Title** (General Sans, 600, 16px): Sektions- und Modal-/Kartentitel (`h2`).
-- **Body** (General Sans, 400, 14px, lh 1.6): Inhalte, Beschreibungen, Kommentare. UI-Detailtext oft 11–13px (neue Schrift nie unter 11 px, siehe K5).
-- **Label-sys** (JetBrains Mono, 500, 10px, uppercase, +0.14em, text-muted): Sektions-Marken, Formular-Labels, Meta-Zeilen. Utility `.label-sys` (+ Varianten `--accent`, `--dim`). *Nie im Kopfbereich (K7), höchstens eine pro Bereich (K13); Zurückstufung ausserhalb des Kopfes ist offen.*
-- **Mono** (JetBrains Mono, 400, 12px): Task-IDs, Branch-Namen, Terminal-Inhalte, Einheiten-Suffixe an Zahlenfeldern, Metriken.
+- **Display** (Clash Display, 500–600, -0.02em): page titles (one per page), large KPI values (30px, `.display`), wordmark.
+- **Title** (General Sans, 600, 16px): section and modal/card titles (`h2`).
+- **Body** (General Sans, 400, 14px, lh 1.6): content, descriptions, comments. UI detail text is often 11–13px (new text never below 11 px, see K5).
+- **Label-sys** (JetBrains Mono, 500, 10px, uppercase, +0.14em, text-muted): section marks, form labels, meta lines. Utility `.label-sys` (+ variants `--accent`, `--dim`). *Never in the header area (K7), at most one per region (K13); demoting it outside the header is still open.*
+- **Mono** (JetBrains Mono, 400, 12px): task IDs, branch names, terminal content, unit suffixes on number fields, metrics.
 
 ### Named Rules
-**Die Dichte-Regel.** Leitstand-Dichte ist gewollt: 11–14px UI-Text ist Standard, aber jede Stufe unter 13px braucht hohen Kontrast und 500er-Gewicht oder besser. *Dichte heisst viel Inhalt pro Bildschirm, nicht viele Stile: sie gilt für Tabellen und Listen, nicht für Kopfbereiche (K4–K7).*
-**Die Verbotene-Fonts-Regel.** Kein Inter/Roboto/Arial/system-ui als UI-Font; die drei self-hosted Familien sind gesetzt. `system-ui` steht nur als Fallback in der Font-Stack.
+**The Density rule.** Control-room density is intended: 11–14px UI text is standard, but every step below 13px needs high contrast and weight 500 or better. *Density means a lot of content per screen, not many styles: it applies to tables and lists, not to header areas (K4–K7).*
+**The Forbidden-Fonts rule.** No Inter/Roboto/Arial/system-ui as UI font; the three self-hosted families are set. `system-ui` appears only as a fallback in the font stack.
 
 ## Layout
 
-- **App-Shell:** feste Spalte (Desktop) bzw. App-Leiste mit Schubladen-Knopf (Mobile, keine untere Leiste). Die Shell nutzt ausschliesslich das `P2`-Token-Set aus `colors.ts` (auf dieselben System-A-Werte wie `C` gezogen), die Seiten nutzen `C` — beide sind seit v4 ein System.
-- **Dichte statt Weite:** kompakte Paddings (Karten 16px, kompakt 12px), enge Zeilenabstände, 1px-Trenner. Sektionen im Formular werden durch eine Mono-Micro-Label-Zeile + 1px-Hairline (`border-subtle`) eröffnet, nicht durch grosse Überschriften.
-- **Progressive Disclosure:** selten genutzte Optionen leben hinter einer „Erweitert"-Klappe (Chevron + `Settings2`-Icon, Mono-Uppercase-Label), animiert über Höhe+Opacity (0.15–0.2s).
-- **Spacing-Rhythmus:** 4 / 8 / 12 / 16 / 24 / 32 / 64px (`--space-*`). Formularfelder-Abstand 16–20px, Rail-Abstand 20px.
-- **Breakpoints:** md 768px (Mobile→Desktop-Wechsel: Bottom-Nav→Sidebar, Modal-slide-up→zentriert), lg 1024px (zweispaltige Layouts wie die Task-Maske hero+rail).
-- **Mobile-Disziplin:** Touch-Targets ≥44px, Safe-Areas (`pt-safe`/`pb-safe`, Dynamic Island), Pinch-Zoom nie blockiert, iOS-Input-Font ≥16px gegen Auto-Zoom.
+- **App shell:** fixed column (desktop) or app bar with a drawer button (mobile, no bottom bar). The shell uses only the `P2` token set from `colors.ts` (pulled to the same System-A values as `C`), the pages use `C` — both have been one system since v4.
+- **Density instead of width:** compact paddings (cards 16px, compact 12px), tight line spacing, 1px dividers. Sections in a form are opened by a mono micro-label line + 1px hairline (`border-subtle`), not by large headings.
+- **Progressive disclosure:** rarely used options live behind an "Advanced" fold (chevron + `Settings2` icon, mono uppercase label), animated through height+opacity (0.15–0.2s).
+- **Spacing rhythm:** 4 / 8 / 12 / 16 / 24 / 32 / 64px (`--space-*`). Form field spacing 16–20px, rail spacing 20px.
+- **Breakpoints:** md 768px (mobile→desktop switch: bottom nav→sidebar, modal slide-up→centered), lg 1024px (two-column layouts such as the task form hero+rail).
+- **Mobile discipline:** touch targets ≥44px, safe areas (`pt-safe`/`pb-safe`, Dynamic Island), pinch zoom never blocked, iOS input font ≥16px against auto-zoom.
 
-## Komposition (verbindlich)
+## Composition (binding)
 
-Farbe und Form regelt der Rest dieser Datei. Dieser Abschnitt regelt, **wie viel** auf einer Fläche steht, **was zuerst** kommt und **woran es sich ausrichtet** — dort entsteht Unruhe. Er gilt für jede sichtbare Änderung in `frontend-v2/`. Wo er älteren Zeilen dieser Datei widerspricht, gilt dieser Abschnitt; die älteren Zeilen sind markiert.
+Color and shape are governed by the rest of this file. This section governs **how much** stands on a surface, **what comes first** and **what it aligns to** — that is where unrest arises. It applies to every visible change in `frontend-v2/`. Where it contradicts older lines of this file, this section wins; the older lines are marked.
 
-„Bereich" = ein zusammenhängender Block (Kopfbereich, Karte, Tab-Inhalt); im Code künftig `data-region="…"`. „Kopfbereich" = alles vom Seitenkontext bis zur Reiterleiste. Die Messung (`npm run design:budget`) zählt K3–K9 für einen Bereich; K1, K2 und K10–K14 prüft der Blick.
+"Region" = a coherent block (header area, card, tab content); in code in future `data-region="…"`. "Header area" = everything from the page context to the tab bar. The measurement (`npm run design:budget`) counts K3–K9 for a region; K1, K2 and K10–K14 are checked by eye.
 
-| ID | Regel |
+| ID | Rule |
 |---|---|
-| **K1** | **Eine laute Sache pro Bereich.** Der Titel ist die grösste Schrift der Ansicht und wird am Handy frühestens nach 3 Zeilen gekürzt. Kein Steuerelement ist lauter als der Titel. Probe: im 10-px-Unschärfe-Bild bleibt pro Bereich genau ein Schwerpunkt. |
-| **K2** | **Wegnehmen vor Hinzufügen.** Wer einem Kopfbereich etwas hinzufügt, nimmt etwas weg oder zeigt, dass K4 trotzdem hält. Wer etwas lauter macht, sagt, was dafür leiser wurde. |
-| **K3** | **Jede Angabe genau einmal, nichts Leeres, nichts Abgeschnittenes.** Werte ohne Inhalt („PR —", „nicht erfasst") werden weggelassen, nicht angezeigt. `…` nur beim Titel. |
-| **K4** | **Informations-Budget.** Kopfbereich ≤ 5 Angaben. Erster Handybildschirm (390 × 844) ≤ 7 Angaben und genau 1 hervorgehobene Aktion. In der Titelzeile am Handy höchstens 1 Aktion neben ⋯; alles Weitere (auch Schalter mit Erklärtext) gehört ins ⋯-Menü. |
-| **K5** | **Wenige Schriftgrössen und -stärken.** Kopfbereich ≤ 3 Grössen, Ansicht ≤ 4; ≤ 2 Stärken pro Bereich. Nur Werte aus der Schriftskala (`@theme`), keine neuen `text-[Npx]`, `fontSize` inline oder `tracking-[…]` (die Ratsche `design:ratchet` zählt sie). Keine neue Schrift unter 11 px. Buchstabensperrung nur für Grossbuchstaben-Marken, nie für Zahlen oder Dauern. Fliesstext am Desktop höchstens ~72 Zeichen breit. |
-| **K6** | **Farbe sparsam.** Pro Bereich ≤ 3 Texttöne (primary/secondary/muted) plus ≤ 1 Statusfarbe. Dasselbe Signal nie doppelt (rote Fläche **und** roter Knopf **und** rotes Wort). `textDim` nie für lesbaren Text. |
-| **K7** | **Grossbuchstaben und Mono selten.** Im Kopfbereich steht keine Grossbuchstaben-Marke, auch keine Kennzeile über dem Titel (`AUFGABE · ID · PROJEKT`). Mono nur für Maschinenwerte (ID, Branch, Pfad, Befehl, Zahlen in Spalten), nie für Feldnamen, Dauern oder Fliesstext. |
-| **K8** | **Abstand statt Kasten.** Höchstens 2 Ebenen verschachtelter Flächen; im Kopfbereich höchstens 1 Fläche, und nur wenn der Operator handeln muss („braucht dich", „fehlgeschlagen"). Am Handy liegt eine Detailseite nicht in einer Seitenkarte: der Inhalt läuft mit 16 px Rand bis zum Bildschirmrand. Zwischen Gruppen mindestens doppelt so viel Abstand wie innerhalb. |
-| **K9** | **Eine linke Kante.** Pro Bereich höchstens 2 Kanten: die Hauptkante und eine Einrückung. Keine Kanten, die nur 3–6 px auseinanderliegen. |
-| **K10** | **Ein Begriff pro Sache.** Ein Zustand hat in einer Sprache genau ein Wort, und es kommt aus i18n (kein „Blocked" neben „Blockiert"). Pro Ansicht eine Sprache. Zeiten in festen Formen: „vor 42 min", „seit 5 Tagen". Pro Kopfbereich genau eine Zeitangabe — die, die zum Zustand gehört; das Alter des Objekts steht in den Eigenschaften. Kein interner Fachjargon im Zustandssatz. |
-| **K11** | **Rangordnung der Knöpfe.** Drei Stufen: *Haupt* = Akzent-Fläche, höchstens 1× pro Bildschirm · *Neben* = Text ohne Rahmen · *Link*. Zurück und ⋯ sind Symbol-Knöpfe ohne Kasten. Fingerziele ≥ 44 px. Ein Statuspunkt zeigt nur an; ändern geht über ⋯ oder die Eigenschaften. |
-| **K12** | **Feste Reihenfolge auf Detailseiten.** Kontext → Titel → Zustandssatz → nächster Schritt → Inhalt → Eigenschaften → Aktivität. Die Kontextleiste (‹ Liste · ⋯) ersetzt auf Detailseiten die Wortmarke der App-Leiste; eine mitlaufende Leiste beim Scrollen *ersetzt* sie, sie kommt nie als dritte Leiste dazu (ohne Springen, `prefers-reduced-motion` beachtet). Der Zustandssatz ist 1 Zeile mit höchstens 1 Trenner `·`. Eigenschaften: am Handy ruhige Liste (Feldname links in `meta`, Wert rechts), ab 1024 px rechte Spalte. Reiter sind eine Reiterleiste in Satzschreibung, kein Select in Grossbuchstaben. |
-| **K13** | **Signatur bleibt.** Ruhe heisst nicht beliebig: Clay ist der einzige Akzent; Mono steht nur bei Maschinenwerten, dort aber sorgfältig (Tabellenziffern, Kopier-Symbol); Clash Display nur für Seitentitel; unterhalb des Kopfes darf pro Bereich eine Abschnittsmarke (`label-sys`) stehen. Ein Entwurf, der wie eine beliebige SaaS-Seite aussieht, ist durchgefallen. |
-| **K14** | **Zahlen sind ein Boden, kein Ziel — Aufbau braucht den Blick des Operators.** Grüne Messwerte heissen nur „nicht durchgefallen". Wer alles auf eine Grösse setzt, um K5 zu erfüllen, hat die Regel verletzt. Änderungen am **Aufbau** (neuer Block, neue Seite, Umbau eines Kopfbereichs) werden erst gemergt, wenn der Operator das Handy-Bild (390 px, vorher/nachher) gesehen hat. Kein Agent ändert diesen Abschnitt still; neue Regeln werden mit ID vorgeschlagen. |
+| **K1** | **One loud thing per region.** The title is the largest type of the view and is truncated on the phone after 3 lines at the earliest. No control is louder than the title. Test: in the 10-px blur image exactly one focal point remains per region. |
+| **K2** | **Remove before adding.** Whoever adds something to a header area removes something or shows that K4 still holds. Whoever makes something louder says what became quieter for it. |
+| **K3** | **Every piece of information exactly once, nothing empty, nothing cut off.** Values without content ("PR —", "not recorded") are left out, not shown. `…` only on the title. |
+| **K4** | **Information budget.** Header area ≤ 5 items. First phone screen (390 × 844) ≤ 7 items and exactly 1 highlighted action. In the title row on the phone at most 1 action next to ⋯; everything else (also switches with explanatory text) belongs in the ⋯ menu. |
+| **K5** | **Few type sizes and weights.** Header area ≤ 3 sizes, view ≤ 4; ≤ 2 weights per region. Only values from the type scale (`@theme`), no new `text-[Npx]`, inline `fontSize` or `tracking-[…]` (the ratchet `design:ratchet` counts them). No new type below 11 px. Letter spacing only for uppercase marks, never for numbers or durations. Body text on desktop at most ~72 characters wide. |
+| **K6** | **Color sparingly.** Per region ≤ 3 text tones (primary/secondary/muted) plus ≤ 1 status color. Never the same signal twice (red surface **and** red button **and** red word). `textDim` never for readable text. |
+| **K7** | **Uppercase and mono rarely.** The header area has no uppercase mark, also no kicker line above the title (`TASK · ID · PROJECT`). Mono only for machine values (ID, branch, path, command, numbers in columns), never for field names, durations or body text. |
+| **K8** | **Space instead of boxes.** At most 2 levels of nested surfaces; in the header area at most 1 surface, and only when the operator has to act ("needs you", "failed"). On the phone a detail page does not sit inside a side card: the content runs with a 16 px margin to the screen edge. Between groups at least twice as much space as within them. |
+| **K9** | **One left edge.** At most 2 edges per region: the main edge and one indent. No edges that are only 3–6 px apart. |
+| **K10** | **One term per thing.** A state has exactly one word in a language, and it comes from i18n (no "Blocked" next to "Blockiert"). One language per view. Times in fixed forms: "42 min ago", "for 5 days". Per header area exactly one time value — the one that belongs to the state; the age of the object goes into the properties. No internal jargon in the state sentence. |
+| **K11** | **Button ranking.** Three levels: *Primary* = accent surface, at most 1× per screen · *Secondary* = text without a border · *Link*. Back and ⋯ are icon buttons without a box. Finger targets ≥ 44 px. A status dot only indicates; changing goes through ⋯ or the properties. |
+| **K12** | **Fixed order on detail pages.** Context → title → state sentence → next step → content → properties → activity. On detail pages the context bar (‹ list · ⋯) replaces the wordmark of the app bar; a bar that follows while scrolling *replaces* it, it never comes as a third bar (without jumping, `prefers-reduced-motion` respected). The state sentence is 1 line with at most 1 separator `·`. Properties: on the phone a calm list (field name left in `meta`, value right), from 1024 px a right column. Tabs are a tab bar in sentence case, not a select in capitals. |
+| **K13** | **The signature stays.** Calm does not mean arbitrary: Clay is the only accent; mono appears only for machine values, but there carefully (tabular figures, copy icon); Clash Display only for page titles; below the header one section mark (`label-sys`) per region is allowed. A draft that looks like any random SaaS page has failed. |
+| **K14** | **Numbers are a floor, not a goal — structure needs the operator's eye.** Green measurements only mean "not failed". Whoever sets everything to one size to satisfy K5 has violated the rule. Changes to **structure** (new block, new page, rebuilding a header area) are merged only after the operator has seen the phone picture (390 px, before/after). No agent changes this section silently; new rules are proposed with an ID. |
 
-**Vorgeschlagen (Spec A „Aufgaben-Schritte im Chat", gelten erst, wenn der Operator die Bilder gesehen hat — bis dahin Vorschlag, K14):**
+**Proposed (Spec A "Task steps in the chat"; they apply only once the operator has seen the pictures — until then a proposal, K14):**
 
-| ID | Regel |
+| ID | Rule |
 |---|---|
-| **K15** | **Arbeitsschritte dürfen kürzen.** In Arbeitsschritt-Zeilen (Kapitel-Satz, Werkzeug-Titel, Zusammenfassung) ist `…` erlaubt, wenn der volle Text einen Tipp entfernt ist. Ausnahme zu K3 „`…` nur beim Titel". |
-| **K16** | **Kapitel statt Symbol-Teppich.** Eine Denkphase ist eine Kapitel-Zeile: erster sinnvoller Satz, ohne Symbol, nicht kursiv, auf der Textkante; darunter die ersten 1–2 Werkzeuge + „+N". Symbole nur bei Werkzeug- und Systemzeilen. Agenten-Inhalt bleibt in seiner Sprache (K10 gilt für die Oberfläche), `dir="auto"`. |
-| **K17** | **Abgeschlossene Dauern in der Dauer-Form.** Dauern erst ab 1 min, immer mit `formatDuration` („15 min", „1 h 4 min"); Spannen „seit/vor" mit `formatSpan`. Nie `m:ss` für eine abgeschlossene Dauer. Die laufende Denk-Uhr bleibt eine Stoppuhr. |
-| **K18** | **Lange Arbeit hat Marken.** Innerhalb einer Aufgabe steht eine leise Uhrzeit nach ≥ 15 min ohne Zeitangabe; jeder weitere Versuch beginnt mit „Versuch n · hh:mm". |
-| **K19** | **Eine Zeitleiste, nichts wächst über dem Neuesten.** Aufgaben-Schritte stehen zu ihrer Zeit im Chat; was nach einer Nachricht des Operators entsteht, steht unter ihr (Band und Kapitel werden nur dort geteilt — Werkzeug-, Denk- und Antwortzeilen der Chat-Sitzung stehen unter dem offenen Band, sie teilen es nicht). Ein Folge-Band sagt „läuft weiter“ nur, solange die Aufgabe arbeitet; sonst nur den Titel. Senden springt ans Ende. Aufklappen lässt die angetippte Zeile stehen. Die Form einer Aufgabe (Karte oder Abschnitt) wechselt nie, solange die Ansicht offen ist. Eine Aufgabe, die vor der nächsten Nachricht des Operators endete, endet in ihrem letzten Band — eine neue Frage holt sie nie als weiteres Band nach unten. Der haftende Kopf ist einzeilig. Das Eingabefeld sagt, wohin eine Nachricht geht. |
-| **K20** | **Fehlschritt ist kein Fehler** *(Operator-Bild nötig)*. Ein fehlgeschlagener Zwischenschritt zeigt nur einen Warn-Punkt (Ocker), Titel bleibt sekundär, kein roter Rahmen; Rot bleibt dem Scheitern der Aufgabe / des Zugs. Ein Aufgaben-Abschnitt hat zwei Bereiche (`chat-task-head`, `chat-task-steps`) mit je ≤ 1 Statusfarbe: im Schritt-Bereich sind „läuft" neutral und Diff-Zahlen gedämpft. Umschalter: `STEP_FAILED_TONE` in `colors.ts` (eine Zeile). |
+| **K15** | **Work steps may truncate.** In work-step lines (chapter sentence, tool title, summary) `…` is allowed when the full text is one tap away. Exception to K3 "`…` only on the title". |
+| **K16** | **Chapters instead of a carpet of icons.** A thinking phase is a chapter line: first meaningful sentence, without icon, not italic, on the text edge; below it the first 1–2 tools + "+N". Icons only on tool and system lines. Agent content stays in its language (K10 applies to the interface), `dir="auto"`. |
+| **K17** | **Completed durations in duration form.** Durations only from 1 min, always with `formatDuration` ("15 min", "1 h 4 min"); spans "since/ago" with `formatSpan`. Never `m:ss` for a completed duration. The running thinking clock stays a stopwatch. |
+| **K18** | **Long work has marks.** Within a task a quiet time of day appears after ≥ 15 min without a time value; every further attempt begins with "Attempt n · hh:mm". |
+| **K19** | **One timeline, nothing grows above the newest.** Task steps stand at their time in the chat; what arises after an operator message stands below it (band and chapter are shared only there — tool, thinking and answer lines of the chat session stand under the open band, they do not share it). A follow-up band says "continues" only while the task is working; otherwise only the title. Sending jumps to the end. Expanding leaves the tapped line in place. The form of a task (card or section) never changes while the view is open. A task that ended before the operator's next message ends in its last band — a new question never fetches it down as a further band. The sticky header is one line. The input field says where a message goes. |
+| **K20** | **A failed step is not an error** *(operator picture needed)*. A failed intermediate step shows only a warning dot (ochre), the title stays secondary, no red border; red stays reserved for the failure of the task / of the turn. A task section has two regions (`chat-task-head`, `chat-task-steps`) with ≤ 1 status color each: in the steps region "running" is neutral and diff numbers are muted. Switch: `STEP_FAILED_TONE` in `colors.ts` (one line). |
 
-Ablauf, Rubrik und Anti-Slop-Liste: [`docs/design/ui-craft.md`](docs/design/ui-craft.md).
+Procedure, rubric and anti-slop list: [`docs/design/ui-craft.md`](docs/design/ui-craft.md).
 
-**Noch offen (Operator entscheidet, bis dahin gilt der alte Stand):** Schriftstärken-Fix #326 · `label-sys` ausserhalb des Kopfbereichs zurückstufen · Schriftskala und ob 2/6/20 px zur Abstandsskala gehören · die Variante für den Kopf der Task-Detailseite.
+**Still open (operator decides, until then the old state applies):** type-weight fix #326 · demote `label-sys` outside the header area · type scale and whether 2/6/20 px belong to the spacing scale · the variant for the header of the task detail page.
 
 ## Elevation & Depth
 
-Flach per Doktrin. Tiefe entsteht durch tonale Schichtung (bg-deep → bg-hover), nicht durch Schatten. Schatten existieren nur an Overlays, die physisch über der Seite liegen (Modals, Dropdowns, Drawer) — dunkel und diffus, nie farbig, nie glühend. `backdrop-blur` ist kein Gestaltungsmittel. Kein Glow: ein weisser Halo wäre auf Schwarz das lauteste Element der Seite; Selektion trägt deshalb über Fläche + Rahmen, nicht über Schein.
+Flat by doctrine. Depth arises through tonal layering (bg-deep → bg-hover), not through shadows. Shadows exist only on overlays that physically lie above the page (modals, dropdowns, drawers) — dark and diffuse, never colored, never glowing. `backdrop-blur` is not a design tool. No glow: a white halo would be the loudest element of the page on black; selection is therefore carried by surface + border, not by glow.
 
 ### Shadow Vocabulary
-- **card** (`0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.2)`): definierter Token für leicht abhebende Flächen — sparsam; Flächen im Seitenfluss bleiben schattenlos.
-- **elevated** (`0 4px 24px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.3)`): Modals/Dropdowns/Drawer. Der ResponsiveModal-Panel nutzt exakt diesen Schatten.
+- **card** (`0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.2)`): defined token for slightly lifted surfaces — sparingly; surfaces in the page flow stay shadowless.
+- **elevated** (`0 4px 24px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.3)`): modals/dropdowns/drawers. The ResponsiveModal panel uses exactly this shadow.
 
 ### Named Rules
-**Die Flach-Regel.** Karten und Sektionen im Seitenfluss tragen keinen Schatten — Rahmen + Flächenton genügen. Wer einen Schatten setzen will, baut in Wahrheit ein Overlay.
-**Die Kein-Halo-Regel (v4).** Aktive/selektierte Elemente heben sich über `accent-subtle`-Fläche + Akzent-Rahmen; ein Glow/`box-shadow` in Akzentfarbe ist verboten.
-**Die Portal-Regel.** Was über der Seite liegt (Dialog, Menü, Sheet, Popover), wird nach `document.body` gerendert (`createPortal`, Vorbild `components/shared/ConfirmDialog.tsx`, oder ein Radix-`Portal`) — nie im Baum des Aufrufers. Ein Elternteil mit `overflow`, `transform` oder `mask-image` schneidet es sonst unsichtbar ab (Vorfall: Bestätigungsdialog in der Chat-Liste). Ein jsdom-Test sieht das nicht; der Beweis ist der Klick bei 1440 und 390 px.
+**The Flat rule.** Cards and sections in the page flow carry no shadow — border + surface tone are enough. Whoever wants to set a shadow is really building an overlay.
+**The No-Halo rule (v4).** Active/selected elements stand out through an `accent-subtle` surface + accent border; a glow/`box-shadow` in the accent color is forbidden.
+**The Portal rule.** Whatever lies above the page (dialog, menu, sheet, popover) is rendered into `document.body` (`createPortal`, model `components/shared/ConfirmDialog.tsx`, or a Radix `Portal`) — never in the caller's tree. A parent with `overflow`, `transform` or `mask-image` otherwise clips it invisibly (incident: confirmation dialog in the chat list). A jsdom test does not see this; the proof is the click at 1440 and 390 px.
 
 ## Shapes
 
-Runde Formensprache für alles Anfassbare, eckig nur im Raster — plus die
-wiedererkennbaren Instrumenten-Marken.
+Round shape language for everything you touch, angular only in the grid — plus the
+recognizable instrument marks.
 
-**Die Regel (ADR-076, Operator-Entscheid 23.08.2026):** Rund bekommt, was man
-anfässt oder was schwebt. Eckig bleibt, was dicht im Raster liegt — dort kämpft
-ein Radius gegen die Kante, kostet Platz, den Daten brauchen, und macht weich,
-wo man Präzision liest.
+**The rule (ADR-076, operator decision 2026-08-23):** What you touch or what floats
+gets round. What lies dense in the grid stays angular — there a radius fights
+the edge, costs space the data needs, and softens where you read precision.
 
-Gewählt wird die **Rolle**, nicht die Zahl. Die Werte hängen an den Tokens in
-`globals.css`; eine Nachkalibrierung passiert dort und nirgends sonst.
+The **role** is chosen, not the number. The values hang on the tokens in
+`globals.css`; recalibration happens there and nowhere else.
 
-| Rolle | Klasse | Wert | Wofür |
+| Role | Class | Value | For |
 |---|---|---|---|
-| Dicht / Raster | `rounded-dense` | 4px | Tabellenzelle, Terminal, Code-Block, Log-Zeile |
-| Marker | `rounded-sm` | 6px | Punkt, Mini-Chip, Badge |
-| Bedienelement | `rounded-md` | 10px | Knopf, Eingabefeld |
-| Karte | `rounded-lg` | 14px | Listenzeile, Kachel |
-| Fläche | `rounded-xl` | 20px | Insel, Panel |
-| Schwebend | `rounded-2xl` | 28px | Dialog, Sheet |
-| Pill | `rounded-full` | ∞ | Chip, Avatar, Switch-Track |
+| Dense / grid | `rounded-dense` | 4px | table cell, terminal, code block, log line |
+| Marker | `rounded-sm` | 6px | dot, mini chip, badge |
+| Control | `rounded-md` | 10px | button, input field |
+| Card | `rounded-lg` | 14px | list row, tile |
+| Surface | `rounded-xl` | 20px | island, panel |
+| Floating | `rounded-2xl` | 28px | dialog, sheet |
+| Pill | `rounded-full` | ∞ | chip, avatar, switch track |
 
-**Nie eine freie Zahl** (`rounded-[13px]`) und **nie das nackte `rounded`** —
-beides umgeht die Skala. Genau das war der Grund für den Bruch: 166 nackte
-`rounded` und ein undefiniertes `rounded-2xl` liefen an den Tokens vorbei,
-während die Doku „eckig" vorschrieb und die Praxis längst rundete.
-- **1px-Linien:** Rahmen, Hairline-Trenner (`border-subtle`), Sektions-Unterkanten. Struktur zeigt sich in Linien, nicht in Flächenschmuck.
-- **Corner-Ticks** (`.corner-ticks`): 10px-Eckmarken (oben-links + unten-rechts) in `border-accent` auf hero-artigen/aktiven Panels. Sie folgen dem Radius ihres Trägers (`border-radius: inherit` je Ecke) — sonst schwebte der scharfe Winkel neben der runden Kante. Signatur-Detail — sparsam, max 1–2 pro View.
-- **Akzent-Kante:** 2px `accent`-Streifen oben auf Modals/Sheets — die „Gehäuse-Markierung" von Overlays.
-- **Status-Dot:** kleiner Punkt (rund; im dichten Raster `dense`) in STATUS-Farbe, immer mit Textlabel — Farbe trägt nie allein.
-- **Mono-Datastream:** StatusBar als Instrumentenzeile in JetBrains Mono uppercase.
+**Never a free number** (`rounded-[13px]`) and **never the bare `rounded`** —
+both bypass the scale. That was exactly the reason for the break: 166 bare
+`rounded` and an undefined `rounded-2xl` bypassed the tokens,
+while the docs prescribed "angular" and practice had long been rounding.
+- **1px lines:** borders, hairline dividers (`border-subtle`), section bottom edges. Structure shows in lines, not in surface decoration.
+- **Corner ticks** (`.corner-ticks`): 10px corner marks (top-left + bottom-right) in `border-accent` on hero-like/active panels. They follow the radius of their carrier (`border-radius: inherit` per corner) — otherwise the sharp angle would float next to the round edge. Signature detail — sparingly, max 1–2 per view.
+- **Accent edge:** 2px `accent` stripe at the top of modals/sheets — the "housing mark" of overlays.
+- **Status dot:** small dot (round; in the dense grid `dense`) in STATUS color, always with a text label — color never carries alone.
+- **Mono data stream:** StatusBar as an instrument line in JetBrains Mono uppercase.
 
 ## Components
 
-Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im aktiven Zustand.
+Tools, not jewelry: restrained at rest, unambiguous when active.
 
 ### Buttons
-- **Shape:** `rounded-md` (10px); echte Pills `rounded-full`
-- **Primary:** Clay-Fläche (`accent`) mit `on-accent`-Text (dunkel #141413, hell weiss); Hover = `accent-hover`. Kein Gradient.
-- **Ghost / Sekundär:** Transparent, 1px Rahmen (`border-active`), Text secondary; Hover → bg-hover + Text primary.
-- **Focus:** global 2px Akzent-Ring mit 2px Offset (`:focus-visible`).
-- **Destruktiv:** Fehler-Rot (status-error) nur für endgültige Aktionen, sonst Ghost mit rotem Text.
+- **Shape:** `rounded-md` (10px); true pills `rounded-full`
+- **Primary:** Clay surface (`accent`) with `on-accent` text (dark #141413, light white); hover = `accent-hover`. No gradient.
+- **Ghost / secondary:** transparent, 1px border (`border-active`), text secondary; hover → bg-hover + text primary.
+- **Focus:** global 2px accent ring with 2px offset (`:focus-visible`).
+- **Destructive:** error red (status-error) only for final actions, otherwise ghost with red text.
 
 ### Chips / Pills
-- **Aktiv-Muster:** `alpha(farbe, 0.13)` Hintergrund + `alpha(farbe, 0.33)` Rahmen + Farbtext (loopMeta/Task-Maske); die `Pill`-Komponente nutzt `alpha(farbe, 0.12)` / `alpha(farbe, 0.15)`. `rounded-sm` (6px) für Badges, `rounded-full` für echte Pills; kein text-shadow.
-- **State:** Aktiv-Zustand immer über Fläche UND Rahmen, nie nur über Text. Auswahl-Chips ohne Statusbedeutung nutzen den Akzent als Farbe.
+- **Active pattern:** `alpha(color, 0.13)` background + `alpha(color, 0.33)` border + colored text (loopMeta/task form); the `Pill` component uses `alpha(color, 0.12)` / `alpha(color, 0.15)`. `rounded-sm` (6px) for badges, `rounded-full` for true pills; no text-shadow.
+- **State:** the active state always through surface AND border, never through text alone. Selection chips without status meaning use the accent as color.
 
 ### Cards / Panels
-- **Corner:** `rounded-lg` (14px); ganze Inseln/Panels `rounded-xl` (20px)
-- **Background:** bg-surface (#30302E dunkel, #FFFFFF hell), eine Stufe über dem Seitengrund
-- **Border:** 1px `border` (Alpha 0.15); Hover → bg-elevated + `border-active`
-- **Shadow:** keine (Flach-Regel)
-- **Padding:** 16px (kompakt 12px)
+- **Corner:** `rounded-lg` (14px); whole islands/panels `rounded-xl` (20px)
+- **Background:** bg-surface (#30302E dark, #FFFFFF light), one step above the page ground
+- **Border:** 1px `border` (alpha 0.15); hover → bg-elevated + `border-active`
+- **Shadow:** none (Flat rule)
+- **Padding:** 16px (compact 12px)
 
 ### Inputs / Fields
-- **Style:** bg-deep (Seitenton) Fläche, 1px `border`, md/xl-Radius, Text primary, Platzhalter text-muted
-- **Focus:** Rahmen → `${accent}66` + weicher Ring `box-shadow: 0 0 0 3px` in `accent-subtle` (neutraler Schleier, kein Glow). Einfache Felder setzen den Rahmen auf `border-accent`.
-- **Label:** `.label-sys` (mono uppercase) oder text-muted, oberhalb des Felds, immer mit `htmlFor`/`id` oder `aria-label`. Zahlenfelder tragen Mono-Einheiten-Suffixe.
-- **Auswahlfeld:** `NativeSelect` (`components/shared/NativeSelect.tsx`) statt eines nackten `<select>`: `appearance: none`, eigener Pfeil (lucide `ChevronDown`, text-muted), gleiche Höhe wie die Textfelder daneben (≥ 44 px). WebKit (jedes iPhone) ignoriert sonst `min-height` und zeichnet 27 px. Die native Auswahl (Rad am iPhone) bleibt. Der Rahmen um Auswahl und Pfeil ist genau so hoch wie die Auswahl (`h-fit`): steht im Raster daneben ein Feld mit Meldung, bleibt der Pfeil mittig.
-- **Grenzen und Fehler:** Hat das Backend eine Längengrenze, trägt das Feld `maxLength`; ab 90 % zeigt ein Zähler `181/200` (text-muted, rechts unter dem Feld). Lehnt der Server ein Feld ab (422), steht der Grund in der UI-Sprache **unter diesem Feld** (`STATUS_TEXT.error`, Rahmen in derselben Farbe, `aria-invalid` + `aria-describedby`), und der Fokus springt dorthin. Ein Toast nur für das, wofür es kein Feld gibt. Tippen ins Feld nimmt die Meldung weg. Eigene Ablehnungen des Servers kommen in derselben Form (`[{loc, type, msg, ctx}]`) mit einem festen `type`; die Oberfläche formuliert den Text aus dem `type`, das englische `msg` wird nie gezeigt.
+- **Style:** bg-deep (page tone) surface, 1px `border`, md/xl radius, text primary, placeholder text-muted
+- **Focus:** border → `${accent}66` + soft ring `box-shadow: 0 0 0 3px` in `accent-subtle` (neutral veil, no glow). Simple fields set the border to `border-accent`.
+- **Label:** `.label-sys` (mono uppercase) or text-muted, above the field, always with `htmlFor`/`id` or `aria-label`. Number fields carry mono unit suffixes.
+- **Select field:** `NativeSelect` (`components/shared/NativeSelect.tsx`) instead of a bare `<select>`: `appearance: none`, own arrow (lucide `ChevronDown`, text-muted), same height as the text fields next to it (≥ 44 px). WebKit (every iPhone) otherwise ignores `min-height` and draws 27 px. The native picker (wheel on iPhone) stays. The border around select and arrow is exactly as tall as the select (`h-fit`): if a field with a message stands next to it in the grid, the arrow stays centered.
+- **Limits and errors:** If the backend has a length limit, the field carries `maxLength`; from 90% a counter `181/200` is shown (text-muted, right below the field). If the server rejects a field (422), the reason stands in the UI language **below that field** (`STATUS_TEXT.error`, border in the same color, `aria-invalid` + `aria-describedby`), and focus jumps there. A toast only for what has no field. Typing into the field removes the message. Own rejections of the server come in the same form (`[{loc, type, msg, ctx}]`) with a fixed `type`; the interface words the text from the `type`, the English `msg` is never shown.
 
 ### Switch / Toggle
-- Track 36×20px, `full`-Radius. An = `accent`-Fläche + `accent`-Rahmen, Thumb 14×14 in `on-accent`. Aus = bg-elevated + `border`, Thumb in text-muted. `role="switch"` + `aria-checked` + `aria-label`.
+- Track 36×20px, `full` radius. On = `accent` surface + `accent` border, thumb 14×14 in `on-accent`. Off = bg-elevated + `border`, thumb in text-muted. `role="switch"` + `aria-checked` + `aria-label`.
 
-### Status-Anzeigen (Signature)
-- **StatusDot:** Punkt in STATUS-Farbe + Textlabel; Farbe allein trägt nie die Information.
-- **Lane-Header & Priority-Marker:** Farben ausschliesslich aus `LANE`; Priorität critical=Rot, high=Ocker, medium=neutral/Akzent, low=text-muted.
+### Status displays (signature)
+- **StatusDot:** dot in STATUS color + text label; color alone never carries the information.
+- **Lane header & priority marker:** colors only from `LANE`; priority critical=red, high=ochre, medium=neutral/accent, low=text-muted.
 
 ### Navigation
-- **Sidebar (Desktop):** P2-bg, Einträge ~13px, Gruppen-Marken via `.label-sys`; aktiv = accent-subtle Fläche + heller Akzent-Text/Balken; inaktiv text-secondary, Hover bg-hover. Wordmark in Clash Display.
-- **Mobile:** keine untere Leiste (Operator-Entscheid 04.12.2026). Das einzige Menü ist die Schublade hinter dem Seitenleisten-Symbol oben links (App-Leiste und Chat-Kopf): Neuer Chat · Suche, Chat · Modelle · Wissen · Mehr (dieselben Zeilen wie die Desktop-Spalte, `MainNavRows`) · Einstellungen, darunter die Chats. Was auf dich wartet, steht als Zahl an der Chat-Zeile und als Punkt am Schubladen-Knopf. Den Home-Balken hält die Seite selbst frei (`main-content-pb-safe`, im Chat der Composer). Die App-Leiste trägt Schubladen-Knopf + Wortmarke/Titel + Voice — auf Detailseiten wird sie zur Kontextleiste (K12).
+- **Sidebar (desktop):** P2-bg, entries ~13px, group marks via `.label-sys`; active = accent-subtle surface + light accent text/bar; inactive text-secondary, hover bg-hover. Wordmark in Clash Display.
+- **Mobile:** no bottom bar (operator decision 2026-12-04). The only menu is the drawer behind the sidebar icon at the top left (app bar and chat header): New chat · Search, Chat · Models · Knowledge · More (the same rows as the desktop column, `MainNavRows`) · Settings, below them the chats. What waits for you shows as a number on the chat row and as a dot on the drawer button. The page itself keeps the home bar clear (`main-content-pb-safe`, in the chat the composer). The app bar carries drawer button + wordmark/title + voice — on detail pages it becomes the context bar (K12).
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** jede Farbe aus `colors.ts` beziehen (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`) — neue Bedeutung ⇒ neues Token, erst dann verwenden.
-- **Do** Buntheit ausser dem Clay-Akzent ausschliesslich für Status einsetzen; Struktur trägt über Fläche.
-- **Do** Tiefe über Flächenton lösen (Karte = eine Stufe heller als die Seite; Hover/Auswahl sinken ab).
-- **Do** Kontraste prüfen: Body/Labels ≥4.5:1; auf Akzent-Flächen immer `on-accent`-Text, auf vollen Status-Flächen `on-status`; text-dim nur für Deko/Meta.
-- **Do** jeden interaktiven Zustand über Fläche+Rahmen sichtbar machen: Hover, Fokus-Ring, aktive Chips — nie über einen Glow.
-- **Do** `prefers-reduced-motion` respektieren; Motion = kurzes Fade/Slide mit ease-out (`cubic-bezier(0.16,1,0.3,1)`, 100–300ms), nur transform+opacity.
-- **Do** Touch-Targets ≥44px und Safe-Areas auf iPhone einhalten.
+- **Do** take every color from `colors.ts` (`C`, `STATUS`, `LANE`, `STATUS_TEXT`, `P2`) — new meaning ⇒ new token, only then use it.
+- **Do** use color other than the Clay accent exclusively for status; structure is carried by surface.
+- **Do** solve depth through surface tone (card = one step lighter than the page; hover/selection sink).
+- **Do** check contrast: body/labels ≥4.5:1; on accent surfaces always `on-accent` text, on full status surfaces `on-status`; text-dim only for decoration/meta.
+- **Do** make every interactive state visible through surface+border: hover, focus ring, active chips — never through a glow.
+- **Do** respect `prefers-reduced-motion`; motion = short fade/slide with ease-out (`cubic-bezier(0.16,1,0.3,1)`, 100–300ms), only transform+opacity.
+- **Do** keep touch targets ≥44px and safe areas on iPhone.
 
 ### Don't:
-- **Don't** einen zweiten Akzent einführen — der eine Akzent ist Clay. Cyan/Teal (#00E5FF, #0FA3A3) sind v3-Regressionen.
-- **Don't** Lila/Violett in irgendeiner Form — die zentrale Anti-Referenz.
-- **Don't** Neon-Glow, farbige Schatten, Akzent-`box-shadow`-Halos, `backdrop-blur` als Deko.
-- **Don't** Gradient-Text (`background-clip: text`) oder Farb-Verläufe als Akzent.
-- **Don't** lokale Farbpaletten oder Inline-Hex in Komponenten anlegen — auch nicht „nur temporär".
-- **Don't** Statusfarben für Deko nutzen oder pro Seite umdeuten.
-- **Don't** identische Karten-Grids ohne Varianz, Hero-Metrik-Schablonen, Stock-/Marketing-Metaphern — Arbeitskonsole mit Signatur, keine Landing Page.
+- **Don't** introduce a second accent — the one accent is Clay. Cyan/teal (#00E5FF, #0FA3A3) are v3 regressions.
+- **Don't** use purple/violet in any form — the central anti-reference.
+- **Don't** use neon glow, colored shadows, accent `box-shadow` halos, `backdrop-blur` as decoration.
+- **Don't** use gradient text (`background-clip: text`) or color gradients as an accent.
+- **Don't** create local color palettes or inline hex in components — not even "just temporarily".
+- **Don't** use status colors for decoration or reinterpret them per page.
+- **Don't** build identical card grids without variance, hero-metric templates, stock/marketing metaphors — a working console with a signature, not a landing page.
 
-> **Dokumentierte Ausnahmen von der Farbe-heisst-Status-Regel** (kein Regressions-Verstoss): externe Marken-Identitäten (`BRAND` — LinkedIn, Sprach-Badges etc.), die Terminal-ANSI-Palette (`XTERM_THEME`, inkl. cyan/magenta — Terminal-Content-Treue) und die frei wählbaren Board-Identitätsfarben (`WORKSPACE_COLORS`, mit bewussten Extras pink/orange/blau — nicht strukturell, kein Purple). Diese sind in `colors.ts` benannt und zentralisiert.
+> **Documented exceptions to the Color-Means-Status rule** (not a regression violation): external brand identities (`BRAND` — LinkedIn, language badges etc.), the terminal ANSI palette (`XTERM_THEME`, incl. cyan/magenta — terminal content fidelity) and the freely selectable board identity colors (`WORKSPACE_COLORS`, with deliberate extras pink/orange/blue — not structural, no purple). These are named and centralized in `colors.ts`.
