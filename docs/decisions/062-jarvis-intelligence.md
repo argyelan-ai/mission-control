@@ -100,7 +100,7 @@ New background loop `app.services.jarvis_briefing.jarvis_briefing_loop`,
 started in the FastAPI lifespan following the same pattern as `_vault_lint_loop`/
 `_vault_decay_loop` (`create_tracked_task`, cancel on shutdown).
 
-- Daily at the time `JARVIS_BRIEFING_HOUR` (default `06:30` Europe/Zurich), gated
+- Daily at the time `JARVIS_BRIEFING_HOUR` (default `06:30` in the usage timezone `USAGE_TIMEZONE`), gated
   on `JARVIS_BRIEFING_ENABLED` (default false) + `OPENAI_API_KEY`.
 - Aggregates the `/agent/vault/briefing` data (fresh V1.5 path: age_days,
   staleness, dedup) via the shared `mc_client` (self-call with Jarvis token),
