@@ -88,7 +88,7 @@ function InboxTabs({
           >
             {label}
             {/* Only "For you" carries the badge look — the one tab that
-                waits on the operator, the same number as the tab bar's
+                waits on the operator, the same number as the Chat row's
                 badge (ADR-100 §4). The other count is plain text:
                 something to read, not to answer. */}
             {key === "you" && forYou > 0 && (

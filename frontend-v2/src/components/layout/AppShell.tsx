@@ -10,7 +10,6 @@ import { api, getToken, getStoredUser, setStoredUser } from "@/lib/api";
 import { SETUP_PATH, shouldRedirectToSetup } from "@/lib/firstRun";
 import { AmbientBackground } from "./AmbientBackground";
 import MobileNav, { MobileNavProvider } from "./MobileNav";
-import { MobileTabBar } from "./MobileTabBar";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatSidebar } from "./ChatSidebar";
 import CommandPalette from "@/components/shared/CommandPalette";
@@ -49,8 +48,9 @@ export default function AppShell({
    *  cap their own reading widths (Benchmark: list · result · rail). Every
    *  other page keeps the column, so their left edges stay where they are. */
   wide?: boolean;
-  /** Auf dem Handy die App-Leiste UND die Tab-Leiste zurücktreten lassen,
-   *  weil der Bildschirm seine eigene Kopfzeile mitbringt (Sessions-Chat).
+  /** Auf dem Handy die App-Leiste zurücktreten lassen, weil der Bildschirm
+   *  seine eigene Kopfzeile mitbringt (Aufgaben-Detail). (Eine untere
+   *  Tab-Leiste gibt es seit 04.12.2026 nicht mehr, Operator-Entscheid.)
    *
    *  Vorher stapelten sich dort drei Leisten übereinander plus eine
    *  88-px-Polsterung, die nur die App-Leiste freihalten sollte — zusammen
@@ -64,11 +64,12 @@ export default function AppShell({
    *  Auf dem Desktop ändert sich nichts: dort trägt keine der beiden Leisten
    *  überhaupt etwas bei (`md:hidden`). */
   mobileChromeless?: boolean;
-  /** Auf dem Handy NUR die obere App-Leiste zurücktreten lassen, die
-   *  Tab-Leiste bleibt (Task-Detail): die Kontextleiste des Bildschirms
-   *  (‹ Aufgaben · ⋯) ersetzt dort die Wortmarke — DESIGN.md K12, eine
-   *  mitlaufende Leiste kommt nie als dritte Leiste dazu. Nur mit `fullHeight`
-   *  sinnvoll. Der Menü-Drawer bleibt erreichbar (Tab „Index"). */
+  /** Phone: only the top app bar steps aside — the screen brings its own
+   *  head that carries the drawer's sidebar icon or a back link (chat
+   *  header, benchmark result; DESIGN.md K12, a sticky bar never comes as a
+   *  third bar). Only with `fullHeight`. Such a screen also owns its floor:
+   *  the shell reserves no home-indicator strip below it (the chat's
+   *  composer keeps `env(safe-area-inset-bottom)` itself). */
   mobileHideAppBar?: boolean;
 }) {
   const router = useRouter();
@@ -187,7 +188,13 @@ export default function AppShell({
           // (scrolling) layout. The wrap also gives flex-col + flex-1 so
           // the graph canvas can partition the remaining vertical space.
           <main
-            className={`flex-1 overflow-hidden flex flex-col main-content-pb px-4 md:px-6 lg:px-8 ${
+            className={`flex-1 overflow-hidden flex flex-col main-content-pb ${
+              // Phone: keep the home-indicator strip free (the bottom dock
+              // did that until 04.12.2026) — unless the screen owns its floor
+              // (chat: the composer pads the strip itself; a second
+              // reservation would leave a gap under it).
+              mobileChromeless || mobileHideAppBar ? "" : "main-content-pb-safe"
+            } px-4 md:px-6 lg:px-8 ${
               // Die Polsterung MUSS mitverschwinden: sie hält nur die fixe
               // App-Leiste frei. Bliebe sie stehen, wäre statt der Leiste ein
               // gleich grosses Loch da — die Seite wäre kürzer statt höher.
@@ -202,24 +209,23 @@ export default function AppShell({
             </div>
           </main>
         ) : (
+          // Phone: the page keeps the home-indicator strip free itself
+          // (`main-content-pb-safe`) — the bottom dock that did it is gone
+          // (operator decision 04.12.2026).
           <main
-            className="flex-1 overflow-y-auto overflow-x-hidden main-content-pt main-content-pb px-4 md:px-6 lg:px-8"
+            className="flex-1 overflow-y-auto overflow-x-hidden main-content-pt main-content-pb main-content-pb-safe px-4 md:px-6 lg:px-8"
           >
             <div className={`mx-auto w-full ${wide ? "" : "max-w-[1600px]"}`}>
               {children}
             </div>
           </main>
         )}
-        {/* Mobile-Tab-Leiste: bewusst KEIN position:fixed. Als Flex-Kind der
-            h-dvh-Box sitzt sie zuverlässig am unteren Rand — auch auf iOS,
-            wo der Viewport-Bezug von `fixed` unzuverlässig ist. Auf Desktop
-            ausgeblendet (md:hidden); dort trägt die Sidebar-Fusszeile den
-            Systemzustand. */}
         {/* A live voice call whose chat is not on screen: compact bar —
-            phone: in the flow right above the tab bar (covers nothing);
-            desktop: a small card bottom-right over the page. */}
+            phone: in the flow at the bottom edge (covers nothing);
+            desktop: a small card bottom-right over the page. No bottom dock
+            below it any more: the phone's one menu is the drawer behind the
+            sidebar icon (operator decision 04.12.2026). */}
         <FloatingVoiceCall />
-        {!mobileChromeless && <MobileTabBar />}
       </div>
 
       {/* Global Command Palette */}

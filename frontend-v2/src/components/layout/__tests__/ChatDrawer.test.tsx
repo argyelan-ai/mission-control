@@ -35,6 +35,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+const pathOnly = (href: string | null) => (href ?? "").split("?")[0];
 const iso = (dayOffset: number, h: number) => {
   const d = new Date();
   d.setDate(d.getDate() + dayOffset);
@@ -164,14 +165,19 @@ describe("chat drawer (phone)", () => {
 
   // Operator request 29.11.2026, like a desktop chat app: New chat + search,
   // then the menu, then the chats (scrolling on their own).
-  it("puts New chat + search, then Models · Knowledge · Settings ABOVE the chat list", async () => {
+  it("puts New chat + search, then Chat · Models · Knowledge · More · Settings ABOVE the chat list", async () => {
+    // Since 04.12.2026 the drawer is the phone's only menu (no bottom dock):
+    // it carries the same rows as the desktop column (MainNavRows).
     const drawer = await openDrawer();
     const newChat = within(drawer).getByTestId("chat-list-new");
     const menu = within(drawer).getByRole("navigation", { name: "Main navigation" });
     const list = within(drawer).getByTestId("chat-list");
-    expect(within(menu).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    const rows = within(menu).getAllByRole("link").map((a) => [a.textContent, pathOnly(a.getAttribute("href"))]);
+    expect(rows).toEqual([
+      ["Chat", "/sessions"],
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
+      ["More", "/more"],
       ["Settings", "/settings"],
     ]);
     const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -288,15 +294,24 @@ describe("chat drawer (phone)", () => {
   });
 
   // Menu on top since 29.11.2026 (was: at the foot of the drawer).
-  it("starts with New chat, then Models · Knowledge · Settings", async () => {
+  it("starts with New chat, then Chat · Models · Knowledge · More · Settings", async () => {
     const drawer = await openDrawer();
     const links = within(drawer).getAllByRole("link");
-    expect(links.slice(0, 4).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["New chat", "/sessions?new=1"],
+    expect(links.slice(0, 6).map((a) => [a.textContent, pathOnly(a.getAttribute("href"))])).toEqual([
+      ["New chat", "/sessions"],
+      ["Chat", "/sessions"],
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
+      ["More", "/more"],
       ["Settings", "/settings"],
     ]);
+    expect(links[0]).toHaveAttribute("href", "/sessions?new=1");
+  });
+
+  it("closes when a menu row is picked", async () => {
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByText("Models"));
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
   });
 
   it("closes when a chat is picked", async () => {
@@ -449,7 +464,7 @@ describe("chat column (desktop)", () => {
       failed: ["J-usage", "J-setup"], known_gaps: 0, reason: null,
     };
     wrap(<ChatSidebar />);
-    await waitFor(() => expect(screen.getByTestId("chat-sidebar-badge")).toHaveTextContent("3"));
+    await waitFor(() => expect(screen.getByTestId("main-nav-badge")).toHaveTextContent("3"));
     data.journeys = null;
     user.current = null;
   });
@@ -457,7 +472,7 @@ describe("chat column (desktop)", () => {
   it("carries the waiting count next to Chat", async () => {
     data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
     wrap(<ChatSidebar />);
-    await waitFor(() => expect(screen.getByTestId("chat-sidebar-badge")).toHaveTextContent("1"));
+    await waitFor(() => expect(screen.getByTestId("main-nav-badge")).toHaveTextContent("1"));
   });
 
   // Operator pictures 18.11.2026: search (⌘K) was missing in the column.

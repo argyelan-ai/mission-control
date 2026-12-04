@@ -273,9 +273,6 @@ interface ComposerProps {
   /** A reply the operator quoted (`chatQuote`): appended to the draft as a
    *  Markdown blockquote, never sent. `at` makes the same text re-applicable. */
   quote?: { text: string; at: number } | null;
-  /** Phone: the detail action bar sits below and owns the home-indicator
-   *  strip, so the composer drops its own safe-area padding. */
-  barBelow?: boolean;
   /** Live-voice mic (voice PR 1), rendered left of send/stop. `null` when
    *  the feature is off — then nothing is shown (K3). */
   voiceSlot?: ReactNode;
@@ -338,7 +335,7 @@ const HIT_44 =
 const SLOT_HIT_44 =
   "contents [&>button]:relative [&>button]:before:absolute [&>button]:before:left-1/2 [&>button]:before:top-1/2 [&>button]:before:-translate-x-1/2 [&>button]:before:-translate-y-1/2 [&>button]:before:w-full [&>button]:before:h-full [&>button]:before:min-w-11 [&>button]:before:min-h-11 [&>button]:before:content-['']";
 
-export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, barBelow = false, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false }: ComposerProps) {
+export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false }: ComposerProps) {
   const t = useTranslations("sessions");
   // One word per effort level, the same as the bench (round-2 Q2):
   // "High" / "Hoch" instead of the raw "high" the harness reports.
@@ -954,8 +951,8 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
       //
       // (Hier stand frueher "No safe-area padding here — the app's bottom tab
       // bar already owns env(safe-area-inset-bottom)". Das gilt nicht mehr:
-      // auf dem Chat-Schirm blendet AppShell die Tab-Leiste aus, es gibt also
-      // nichts mehr, was den Streifen besitzt.)
+      // die untere Tab-Leiste gibt es seit 04.12.2026 nicht mehr, es gibt
+      // also nichts mehr, was den Streifen besitzt.)
       //
       // pb-safe-bottom (nur Handy): iOS reserviert unten ~34 px fuer den
       // Home-Balken. Bisher endete der Composer DARUEBER und der Streifen
@@ -964,7 +961,7 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
       // zu schweben (Operator-Wunsch 19.08.2026, iPhone 15). Der Zuschlag
       // sitzt bewusst am Container und nicht an der Pille — sonst wuerde die
       // Pille selbst hoeher, statt naeher an den Rand zu ruecken.
-      className={`relative px-3 pt-2 ${barBelow ? "pb-2" : "pb-safe-bottom"} md:pb-4 md:px-4`}
+      className="relative px-3 pt-2 pb-safe-bottom md:pb-4 md:px-4"
     >
       {paletteVisible && (
         <PopoverPortal>

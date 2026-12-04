@@ -136,7 +136,7 @@ Eine ruhige, warm-dunkle Architektur: vier Text-Stufen auf drei Flächen-Tönen,
 - **On-Accent** (dunkel #141413, 7.08:1; hell #FFFFFF, 5.66:1): Text/Icons auf Clay-Flächen. Dunkel nie Weiss auf Clay.
 
 ### Neutral
-- **Warme Schichtung, dunkel:** bg-base #1F1E1D (Seitenleiste, Chat-Schublade, Tab-Leiste = `p2-pan`, Einlass, Code) · bg-deep #262624 (Seite) · bg-surface = bg-elevated #30302E (Karten, Eingabe-Insel, Dialoge, Blasen) · bg-hover #383835 (Hover/gedrückt/Chip-Fläche). Jede Stufe hebt an, keine sinkt: viele Bedienelemente nutzen bg-hover als **Ruhe-Fläche**, und eine fast schwarze Fläche unter der Seite las sich als Loch. Nie blaustichig.
+- **Warme Schichtung, dunkel:** bg-base #1F1E1D (Seitenleiste, Chat-Schublade = `p2-pan`, Einlass, Code) · bg-deep #262624 (Seite) · bg-surface = bg-elevated #30302E (Karten, Eingabe-Insel, Dialoge, Blasen) · bg-hover #383835 (Hover/gedrückt/Chip-Fläche). Jede Stufe hebt an, keine sinkt: viele Bedienelemente nutzen bg-hover als **Ruhe-Fläche**, und eine fast schwarze Fläche unter der Seite las sich als Loch. Nie blaustichig.
 - **Warme Schichtung, hell:** #FAF9F5 (Seite) · #F5F4ED (Seitenleiste/Einlass) · #FFFFFF (Karten, elevated) · #E8E6DC (Hover).
 - **Text-Treppe** (dunkel #FAF9F5 / #C2C0B6 / #B0AEA5 / #A3A199; hell #141413 / #3D3D3A / #55544F / #686762): primary für Inhalte, secondary für Beschreibungen, muted für Meta/Platzhalter (eigene Mittelstufe zwischen secondary und dim — die Referenz hat drei Töne, MC braucht die vierte Stufe für `p2-dim`, Inbox-Lane und Labels), dim für Deko und inaktive Icons. Kontrast auf der Seite: dunkel 14.39 / 8.31 / 6.82 / 5.86, hell 17.50 / 10.34 / 7.20 / 5.38. dim ist gegenüber der Referenz (#9C9A92 / #73726C) im selben Farbton verschoben, damit er auch auf Hover AA bleibt — **alle ≥4.5:1 auf allen fünf Flächen inkl. bg-hover** (`theme.contrast.test`). text-dim ist trotzdem kein Fliesstext-Ton (K6); er ist nur AA, weil er in der Praxis kleine Meta-Texte trägt. **Kein Text über `opacity` dimmen** — dafür gibt es muted/dim (halbe Deckkraft fiel in beiden Modi unter AA).
 - **Warme Rahmen** (dunkel Basis #DEDCD1, hell #1F1E1D, je mit Alpha 0.08 / 0.15 / 0.22): subtle → default → active; 0.15 ist die normale Linie. Rahmen strukturieren, sie schmücken nicht.
@@ -176,7 +176,7 @@ Eine ruhige, warm-dunkle Architektur: vier Text-Stufen auf drei Flächen-Tönen,
 
 ## Layout
 
-- **App-Shell:** feste Sidebar (Desktop) bzw. Bottom-Tab-Bar (Mobile) + TopBar + StatusBar. Die Shell nutzt ausschliesslich das `P2`-Token-Set aus `colors.ts` (auf dieselben System-A-Werte wie `C` gezogen), die Seiten nutzen `C` — beide sind seit v4 ein System.
+- **App-Shell:** feste Spalte (Desktop) bzw. App-Leiste mit Schubladen-Knopf (Mobile, keine untere Leiste). Die Shell nutzt ausschliesslich das `P2`-Token-Set aus `colors.ts` (auf dieselben System-A-Werte wie `C` gezogen), die Seiten nutzen `C` — beide sind seit v4 ein System.
 - **Dichte statt Weite:** kompakte Paddings (Karten 16px, kompakt 12px), enge Zeilenabstände, 1px-Trenner. Sektionen im Formular werden durch eine Mono-Micro-Label-Zeile + 1px-Hairline (`border-subtle`) eröffnet, nicht durch grosse Überschriften.
 - **Progressive Disclosure:** selten genutzte Optionen leben hinter einer „Erweitert"-Klappe (Chevron + `Settings2`-Icon, Mono-Uppercase-Label), animiert über Höhe+Opacity (0.15–0.2s).
 - **Spacing-Rhythmus:** 4 / 8 / 12 / 16 / 24 / 32 / 64px (`--space-*`). Formularfelder-Abstand 16–20px, Rail-Abstand 20px.
@@ -305,7 +305,7 @@ Werkzeuge, keine Schmuckstücke: zurückhaltend im Ruhezustand, eindeutig im akt
 
 ### Navigation
 - **Sidebar (Desktop):** P2-bg, Einträge ~13px, Gruppen-Marken via `.label-sys`; aktiv = accent-subtle Fläche + heller Akzent-Text/Balken; inaktiv text-secondary, Hover bg-hover. Wordmark in Clash Display.
-- **Mobile:** Bottom-Tab-Bar in der Daumen-Zone, safe-area-aware; voller Nav-Tree als Drawer. Top-Bar trägt nur Wordmark + Voice — auf Detailseiten wird sie zur Kontextleiste (K12).
+- **Mobile:** keine untere Leiste (Operator-Entscheid 04.12.2026). Das einzige Menü ist die Schublade hinter dem Seitenleisten-Symbol oben links (App-Leiste und Chat-Kopf): Neuer Chat · Suche, Chat · Modelle · Wissen · Mehr (dieselben Zeilen wie die Desktop-Spalte, `MainNavRows`) · Einstellungen, darunter die Chats. Was auf dich wartet, steht als Zahl an der Chat-Zeile und als Punkt am Schubladen-Knopf. Den Home-Balken hält die Seite selbst frei (`main-content-pb-safe`, im Chat der Composer). Die App-Leiste trägt Schubladen-Knopf + Wortmarke/Titel + Voice — auf Detailseiten wird sie zur Kontextleiste (K12).
 
 ## Do's and Don'ts
 

@@ -902,15 +902,14 @@ function SessionsPageContent() {
     : null;
 
   return (
-    // On the chat screen the chat header replaces the app bar; the tab bar
-    // stays under the composer (variant C, operator decision 2026-11-18).
+    // On the chat screen the chat header replaces the app bar; there is no
+    // bottom dock (operator decision 04.12.2026) — the composer is the floor.
     <AppShell fullHeight mobileHideAppBar={onChatScreen} skipToComposer>
       {/* Full-bleed on mobile: AppShell's <main> pads the content column so
           ordinary pages breathe (px-4, 1rem bottom, and a top inset of
           safe-area + 5.5rem against a fixed header that is only safe-area +
           4rem tall). A chat must not — phone width and height are the scarce
-          resources, and the composer belongs on the floor directly above the
-          app's bottom tab bar. These negative margins reclaim that padding
+          resources, and the composer belongs on the floor at the bottom edge. These negative margins reclaim that padding
           below md (leaving 0.5rem above the header) and nothing above it. */}
       {/* Kein eigener Seiten-Grund mehr (Operator-Befund 18.08.2026): ein
           deckendes bgDeep hier malte den App-Hintergrund zu — inklusive des

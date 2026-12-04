@@ -12,6 +12,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+// The drawer button carries the waiting dot (no bottom dock since
+// 04.12.2026); its count is not under test here.
+vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => 0 }));
+
 import { MobileNavProvider } from "@/components/layout/MobileNav";
 import { HeadChatHeader } from "../HeadChatHeader";
 import type { HeadRun } from "@/lib/heads";

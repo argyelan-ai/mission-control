@@ -4,9 +4,11 @@
  *
  *   Chat · Models · Knowledge
  *
- * Three places, always icon + word. Chat lands in the last chat (the sessions
- * page restores it); every chat is one tap away in the drawer behind the
- * sidebar icon of the chat header (components/layout/ChatDrawer.tsx). Every
+ * Three places, always icon + word — the one list behind the main navigation
+ * (components/layout/MainNavRows.tsx), rendered in the desktop column and in
+ * the phone drawer behind the sidebar icon (ChatDrawer.tsx). The phone's
+ * bottom dock that showed them too is gone (operator decision 04.12.2026).
+ * Chat lands in the last chat (the sessions page restores it). Every
  * other page left the main navigation and sits on the More page (/more), generated
  * by `sheetPages` below — nothing was deleted, every route still works.
  * Frozen pages (nav.ts `FROZEN_ITEMS`, Etappe 2) are not offered there at all.
