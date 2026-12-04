@@ -1,507 +1,507 @@
-# ADR-077 — Ein Rezept-Modell: Engine · Startbefehl · Port · Topologie
+# ADR-077 — One recipe model: engine · launch command · port · topology
 
 **Status:** Accepted
-**Datum:** 2026-09-02
+**Date:** 2026-09-02
 **Scope:** Backend/Runtime · Backend/DB · Backend/API · Frontend/Runtimes
-**Supersedes:** ADR-059 (Solo-Capability über `sparkrun list`; der Prozess-Check aus ADR-059 bleibt gültig)
-**Baut auf:** ADR-036 (`runtimes.launch_command`), ADR-048 (Host-Registry)
+**Supersedes:** ADR-059 (solo capability via `sparkrun list`; the process check from ADR-059 remains valid)
+**Builds on:** ADR-036 (`runtimes.launch_command`), ADR-048 (host registry)
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Mission Control kann lokale Modelle auf GPU-Boxen starten. Dazu gibt es einen
-Rezept-Umschalter (Dropdown auf der Gerätekachel und im Detail-Panel der
-Seite `/runtimes`). Ein *Rezept* beschreibt, wie ein Modell gefahren wird.
+## Context
 
-Der Betreiber meldete: **„Ich sehe meine Rezepte nicht."** Die Karte des Codes
-(Stand vor #388) ergab drei belegte Ursachen:
+Mission Control can start local models on GPU boxes. For this there is a
+recipe switcher (a dropdown on the device tile and in the detail panel of the
+`/runtimes` page). A *recipe* describes how a model is run.
 
-1. **Der Umschalter war stumm, nicht weg.** Beide Umschalter zeigten Rezepte
-   nur, wenn die Runtime „sparkrun-verwaltet" war (`routers/runtimes.py`,
-   Gate `sparkrun_managed` = Startbefehl enthält `sparkrun run`). sparkrun
-   ist ein Kommandozeilen-Wrapper (ein Hilfsprogramm, das vLLM-Container
-   startet). Rezepte, die über ein eigenes `start.sh` laufen, galten damit
-   als „kein Rezept" und bekamen kein Dropdown. Dazu kam ein zweites Gate:
-   `GET /runtimes` überspringt deaktivierte Zeilen, und die Kachel braucht
-   mindestens eine „bereite" Runtime, bevor sie überhaupt ein Dropdown zeigt.
-2. **Verbund-Tabelle leer und ohne Schreibpfad.** `runtime_hosts` (welche
-   Boxen gehören zu einer Runtime) wurde nur gelesen, nie geschrieben.
-   `runtimes.topology` wurde durchgereicht, aber nirgends ausgewertet. Eine
-   zweite Box hing an keiner Runtime und zeigte „kein eigenes Modell".
-3. **Ein Zweibox-Rezept ohne Startbefehl.** Die Runtime des Verbund-Rezepts
-   hatte einen leeren `launch_command`. MC konnte sie also nie starten, und
-   niemand sagte das.
+The operator reported: **"I can't see my recipes."** The map of the code
+(state before #388) showed three documented causes:
 
-Dahinter steckte ein Modell-Problem: Rezepte existierten an **drei Stellen**
-mit drei Bedeutungen — sparkrun-Registry (per SSH abgefragt), Katalog
-`local_recipes`, und Vorlagen in `services/launch_template.py`. Der
-sparkrun-Weg hing an einem einzigen Werkzeug und einer einzigen Gerätefamilie.
-Für andere MC-Nutzer war er wertlos, und für den Betreiber selbst blockierte er
-alles, was nicht sparkrun war.
+1. **The switcher was mute, not gone.** Both switchers showed recipes
+   only if the runtime was "sparkrun-managed" (`routers/runtimes.py`,
+   gate `sparkrun_managed` = launch command contains `sparkrun run`). sparkrun
+   is a command-line wrapper (a helper program that starts vLLM containers).
+   Recipes that run through their own `start.sh` therefore counted
+   as "no recipe" and got no dropdown. On top of that there was a second gate:
+   `GET /runtimes` skips disabled rows, and the tile needs
+   at least one "ready" runtime before it shows a dropdown at all.
+2. **Cluster table empty and with no write path.** `runtime_hosts` (which
+   boxes belong to a runtime) was only read, never written.
+   `runtimes.topology` was passed through but never evaluated anywhere. A
+   second box was attached to no runtime and showed "no model of its own".
+3. **A two-box recipe without a launch command.** The runtime of the cluster
+   recipe had an empty `launch_command`. So MC could never start it,
+   and nobody said so.
 
-**Vorgabe des Betreibers (Spezifikation v2, 02.09.2026):** Alle freigegebenen
-Rezepte anzeigen und startbar machen, auch Zweibox-Verbünde, als **generische
-Kernfunktion** von MC. Keine Hardcodierung auf Geräte oder Modelle. Jeder
-MC-Nutzer muss Verbund-Rezepte mit eigenen Boxen nutzen können.
+Behind this was a model problem: recipes existed in **three places**
+with three meanings — the sparkrun registry (queried over SSH), the catalog
+`local_recipes`, and templates in `services/launch_template.py`. The
+sparkrun path depended on a single tool and a single device family.
+For other MC users it was worthless, and for the operator it blocked
+everything that was not sparkrun.
 
-Vertrag: `docs/plans/2026-09-02-rezept-umschalter-vertrag.md` (P0 + P1).
+**Operator requirement (specification v2, 2026-09-02):** Show all approved
+recipes and make them startable, including two-box clusters, as a
+**generic core function** of MC. No hardcoding to devices or models. Every
+MC user must be able to use cluster recipes with their own boxes.
 
-## Entscheidung
+Contract: `docs/plans/2026-09-02-rezept-umschalter-vertrag.md` (P0 + P1).
 
-Es gibt **ein** Rezept-Modell. Ein Rezept = **Engine · Startbefehl (Pflicht) ·
-Port · Topologie (Anzahl Boxen)**.
+## Decision
 
-1. **sparkrun ist kein Konzept mehr.** Kein Gate `sparkrun_managed`, kein
-   eigener Umschalter, keine Registry-Abfrage per `uvx sparkrun list`, kein
-   `switch_recipe`. Ein sparkrun-Rezept ist ein gewöhnlicher Startbefehl
-   (`uvx sparkrun run …`). `services/sparkrun_manager.py` und
-   `POST /runtimes/{id}/switch-recipe` sind entfernt. Alte Katalogzeilen mit
-   `engine=sparkrun` werden beim Start **umgewandelt, nie gelöscht**
-   (`services/local_registry.repair_legacy_sparkrun_rows`, aufgerufen im
-   Lifespan `main.py`). Runtime-Zeilen mit `uvx sparkrun run` im Startbefehl
-   bleiben unverändert: sie waren schon immer gewöhnliche Docker-Starts.
-2. **Topologie am Rezept, nicht Geräte.** `local_recipes.topology` =
-   `{"nodes": 1|2}` und `local_recipes.port` (Migration `0191`, beide nullable,
-   NULL = 1 Box, wie bisher). Das Rezept sagt nur **wie viele** Boxen es
-   braucht. **Welche** Boxen es sind, steht an der Instanz: `runtimes.host_id`
-   = Head (die Box, die MC anspricht), `runtime_hosts` = Mitglieder. Beim
-   Anlegen einer Instanz wird `topology` aus dem Katalog kopiert und um
-   `recipe_slug` als Rückverweis ergänzt.
-3. **Startbefehl ist Pflicht** — im Router, nicht als DB-`NOT NULL`
-   (`routers/runtimes.py::_require_launch_command`). Die Regel greift für
-   aktivierte, host-gebundene Runtimes der befehlsgetriebenen Engines
-   (`vllm_docker`, `llamacpp_docker`, `ssh_process`). Cloud-Runtimes und
-   LM Studio (startet über `lms load`) bleiben unberührt. Bestehende Zeilen
-   ohne Befehl bleiben lesbar, sind aber nicht startbar und sagen das:
-   „Startbefehl fehlt".
-4. **Eine Schnittstelle für beide Umschalter:**
+There is **one** recipe model. A recipe = **engine · launch command (required) ·
+port · topology (number of boxes)**.
+
+1. **sparkrun is no longer a concept.** No `sparkrun_managed` gate, no
+   separate switcher, no registry query via `uvx sparkrun list`, no
+   `switch_recipe`. A sparkrun recipe is an ordinary launch command
+   (`uvx sparkrun run …`). `services/sparkrun_manager.py` and
+   `POST /runtimes/{id}/switch-recipe` are removed. Old catalog rows with
+   `engine=sparkrun` are **converted at startup, never deleted**
+   (`services/local_registry.repair_legacy_sparkrun_rows`, called in the
+   lifespan of `main.py`). Runtime rows with `uvx sparkrun run` in the launch
+   command stay unchanged: they were always ordinary Docker starts.
+2. **Topology on the recipe, not devices.** `local_recipes.topology` =
+   `{"nodes": 1|2}` and `local_recipes.port` (migration `0191`, both nullable,
+   NULL = 1 box, as before). The recipe only says **how many** boxes it
+   needs. **Which** boxes they are is stated on the instance: `runtimes.host_id`
+   = head (the box MC talks to), `runtime_hosts` = members. When an instance
+   is created, `topology` is copied from the catalog and extended with
+   `recipe_slug` as a back reference.
+3. **The launch command is required** — in the router, not as a DB `NOT NULL`
+   (`routers/runtimes.py::_require_launch_command`). The rule applies to
+   enabled, host-bound runtimes of the command-driven engines
+   (`vllm_docker`, `llamacpp_docker`, `ssh_process`). Cloud runtimes and
+   LM Studio (starts via `lms load`) are untouched. Existing rows
+   without a command stay readable, but are not startable and say so:
+   "Startbefehl fehlt" (launch command missing).
+4. **One interface for both switchers:**
    `GET /api/v1/hosts/{host_id}/recipes` (`routers/host_recipes.py`,
-   Logik in `services/recipe_switcher.py`). Das Backend rechnet **fertig**:
-   `fit` (`solo`/`duo`/`none`), `startable`, `running` (Live-Health-Probe am
-   Head, nie geraten), `reason` als **Satz** in einfacher Sprache,
-   `busy_hosts`, `candidate_workers`. Reihenfolge: laufend, dann startbar,
-   dann grau. **Die Oberfläche rechnet nichts nach** — Gerätekachel und
-   Detail-Panel zeigen dieselbe Liste aus derselben Quelle
-   (`HostRecipeSwitcher.tsx`, ersetzt `SparkRecipeSwitcher.tsx`).
-5. **Kein neuer Multi-Host-Startcode.** MC spricht nur mit dem Head.
-   `POST /api/v1/hosts/{host_id}/recipes/{slug}/start` komponiert nur
-   Bestehendes: Instanz anlegen (dieselben Felder wie der Box-Wizard), dann
+   logic in `services/recipe_switcher.py`). The backend computes everything
+   **ready to use**: `fit` (`solo`/`duo`/`none`), `startable`, `running` (live
+   health probe on the head, never guessed), `reason` as a **sentence** in
+   plain language, `busy_hosts`, `candidate_workers`. Order: running, then
+   startable, then grey. **The UI computes nothing itself** — device tile and
+   detail panel show the same list from the same source
+   (`HostRecipeSwitcher.tsx`, replaces `SparkRecipeSwitcher.tsx`).
+5. **No new multi-host start code.** MC only talks to the head.
+   `POST /api/v1/hosts/{host_id}/recipes/{slug}/start` only composes what
+   exists: create the instance (same fields as the box wizard), then
    `runtime_manager.start_runtime` (SSH, `nohup bash -lc <launch_command>`,
-   Verifikation über das Container-Label `mc.runtime.slug`, Verdrängung über
-   `exclusive_memory`). Zweibox-Rezepte orchestrieren ihren Worker **selbst**
-   (ihr `start.sh` zieht die zweite Box per SSH dazu, gesteuert über
-   `HEAD_IP`/`WORKER_IP`). `runtime_hosts` dient Anzeige und Konfliktprüfung,
-   nicht dem Start. In P1 antwortet ein Duo-Start ehrlich mit 409
-   „Zweibox-Start kommt in Phase 3".
-6. **Geräterolle head/worker** (P2, `hosts.role`) ist nur eine Vorbelegung
-   für den Zweibox-Fall. Solo-Rezepte ignorieren sie: ein Ein-Box-Rezept läuft
-   auf jeder freien Box.
-7. **Generisch.** Keine Gerätedaten im Repo. Die Migration legt keine
-   Datenzeilen an; welche Rezepte und Boxen ein Betreiber hat, lebt in seiner
-   Datenbank. Testdaten heissen `box-a`/`box-b`/`recipe-x`.
+   verification via the container label `mc.runtime.slug`, displacement via
+   `exclusive_memory`). Two-box recipes orchestrate their worker **themselves**
+   (their `start.sh` pulls in the second box via SSH, controlled via
+   `HEAD_IP`/`WORKER_IP`). `runtime_hosts` serves display and conflict checks,
+   not the start. In P1 a duo start answers honestly with 409
+   "Zweibox-Start kommt in Phase 3" (two-box start comes in phase 3).
+6. **Device role head/worker** (P2, `hosts.role`) is only a preselection
+   for the two-box case. Solo recipes ignore it: a one-box recipe runs
+   on any free box.
+7. **Generic.** No device data in the repo. The migration creates no data
+   rows; which recipes and boxes an operator has lives in their
+   database. Test data is called `box-a`/`box-b`/`recipe-x`.
 
-**Bewusste Abweichung vom Vertrag (Regel 6):** Umgewandelte sparkrun-Zeilen
-bekommen Engine `vllm_docker`, nicht `ssh_process` — sofern ein Startbefehl
-entsteht (eigenes `launch_template` oder aus `recipe_ref` gebaut). Grund:
-der Wrapper erzeugt einen Docker-Container mit dem Label `mc.runtime.slug`,
-also genau das, was der `vllm_docker`-Lebenszyklus startet, verifiziert und
-verdrängt. `ssh_process` hätte keinen Engine-Standard für den Start und keine
-Label-Verifikation. Nur eine sparkrun-Zeile **ohne** jeden Befehl wird
-`ssh_process`: lesbar, ehrlich „Startbefehl fehlt", nichts Erfundenes.
+**Deliberate deviation from the contract (rule 6):** Converted sparkrun rows
+get engine `vllm_docker`, not `ssh_process` — provided a launch command
+results (own `launch_template` or built from `recipe_ref`). Reason:
+the wrapper creates a Docker container with the label `mc.runtime.slug`,
+which is exactly what the `vllm_docker` lifecycle starts, verifies, and
+displaces. `ssh_process` would have no engine default for the start and no
+label verification. Only a sparkrun row **without** any command becomes
+`ssh_process`: readable, honestly "Startbefehl fehlt" (launch command missing), nothing invented.
 
-## Alternativen
+## Alternatives
 
-- **sparkrun als dritte Quelle behalten** (Katalog + Geschwister-Runtimes +
-  `sparkrun list`): Beschreibung — der Umschalter hätte den Katalog nur
-  *zusätzlich* gelesen. → Verworfen weil damit zwei Rezept-Begriffe
-  nebeneinander blieben, die Oberfläche weiter zwei Datenwege gemischt hätte,
-  und ein Gerät ohne sparkrun weiter „kein Rezept" gezeigt hätte. Der
-  Betreiber hat sparkrun als Konzept ausdrücklich gestrichen.
-- **Eigener MC-Orchestrator für Zweibox-Starts** (MC startet Head und Worker
-  selbst, per SSH auf beide Boxen): Beschreibung — neuer Startpfad über
-  `runtime_hosts`, Reihenfolge Worker → Head in MC. → Verworfen weil die
-  Rezepte das schon selbst können (`start.sh` orchestriert den Worker) und MC
-  damit nur nachbauen würde, was jedes Rezept anders macht. Neuer
-  Multi-Host-Code ist der riskanteste Teil; wir brauchen ihn nicht.
-- **Rezept bindet feste Geräte** (`topology` = Liste konkreter Host-Slugs):
-  Beschreibung — ein Rezept wüsste, auf welchen Boxen es läuft. → Verworfen
-  weil das Gerätedaten in den Katalog trägt, der als Seed im Repo liegt, und
-  weil derselbe Katalogeintrag bei jedem MC-Nutzer andere Boxen meint. Anzahl
-  ins Rezept, Geräte an die Instanz.
-- **Pflichtfeld als DB-`NOT NULL`** auf `runtimes.launch_command`:
-  Beschreibung — die Datenbank erzwingt den Befehl. → Verworfen weil
-  Cloud-Runtimes und LM Studio legitim keinen Befehl haben und die Migration
-  bestehende Zeilen hätte zerbrechen oder mit Platzhaltern füllen müssen.
-  Die Regel gehört dorthin, wo sie erklärt werden kann: in den Router, mit
-  einem Satz als Antwort.
-- **Startbarkeit im Frontend rechnen** (wie bisher `solo_capable`,
-  `sparkrun_managed`): → Verworfen weil Frontend und Backend beim
-  Runtime-Wechsel wiederholt uneinig waren. Ein Ort rechnet, einer zeigt.
+- **Keep sparkrun as a third source** (catalog + sibling runtimes +
+  `sparkrun list`): Description — the switcher would have read the catalog only
+  *additionally*. → Rejected because two recipe concepts would have
+  remained side by side, the UI would still have mixed two data paths,
+  and a device without sparkrun would still have shown "no recipe". The
+  operator explicitly dropped sparkrun as a concept.
+- **Own MC orchestrator for two-box starts** (MC starts head and worker
+  itself, via SSH on both boxes): Description — new start path via
+  `runtime_hosts`, order worker → head in MC. → Rejected because the
+  recipes can already do this themselves (`start.sh` orchestrates the worker) and MC
+  would only rebuild what every recipe does differently. New
+  multi-host code is the riskiest part; we do not need it.
+- **Recipe binds fixed devices** (`topology` = list of concrete host slugs):
+  Description — a recipe would know which boxes it runs on. → Rejected
+  because it carries device data into the catalog, which lives in the repo as a seed, and
+  because the same catalog entry means different boxes for every MC user. Put the number
+  in the recipe, the devices on the instance.
+- **Required field as DB `NOT NULL`** on `runtimes.launch_command`:
+  Description — the database enforces the command. → Rejected because
+  cloud runtimes and LM Studio legitimately have no command and the migration
+  would have had to break existing rows or fill them with placeholders.
+  The rule belongs where it can be explained: in the router, with
+  a sentence as the answer.
+- **Compute startability in the frontend** (as before with `solo_capable`,
+  `sparkrun_managed`): → Rejected because frontend and backend repeatedly
+  disagreed on runtime switching. One place computes, one shows.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **Die Beschwerde ist gelöst:** jede freigegebene Katalogzeile erscheint im
-  Umschalter, unabhängig davon, wie sie startet. Grau hat immer einen Satz.
-- **Ein Rezept-Begriff** statt drei. Neue Rezepte sind eine Katalogzeile mit
-  Startbefehl, Port und Anzahl Boxen; kein Wrapper-Wissen nötig.
-- **Generisch und Open-Source-tauglich:** kein Gerät, kein Modell, kein
-  Werkzeug ist hart verdrahtet. Ein Nutzer mit zwei beliebigen Boxen kann
-  Zweibox-Rezepte hinterlegen.
-- **Kein zweiter Lebenszyklus:** der Rezept-Start ruft denselben
-  `start_runtime` wie Box-Wizard und Runtimes-Seite. Verdrängung, Label-
-  Verifikation und der Prozess-Check aus ADR-059 gelten weiter.
-- **Ehrlicher Zustand:** „läuft" nur bei bestandener Health-Probe; ein
-  Duo-Start in P1 wird abgelehnt statt still zu scheitern; eine Box ohne SSH
-  sagt „MC kann hier nichts starten".
-- Weniger Code: Registry-Abfrage per SSH, GPU-Zählung, TP-Override und der
-  zweite Umschalter sind weg.
+### Positive
+- **The complaint is resolved:** every approved catalog row appears in the
+  switcher, regardless of how it starts. Grey always has a sentence.
+- **One recipe concept** instead of three. New recipes are a catalog row with
+  launch command, port, and number of boxes; no wrapper knowledge needed.
+- **Generic and open-source ready:** no device, no model, no tool
+  is hard-wired. A user with any two boxes can store
+  two-box recipes.
+- **No second lifecycle:** the recipe start calls the same
+  `start_runtime` as the box wizard and the runtimes page. Displacement, label
+  verification and the process check from ADR-059 remain in force.
+- **Honest state:** "running" only on a passed health probe; a
+  duo start in P1 is rejected instead of failing silently; a box without SSH
+  says "MC can't start anything here".
+- Less code: SSH registry query, GPU counting, TP override and the
+  second switcher are gone.
 
-### Negativ
-- **Zweibox-Start ist noch nicht da** (P3). Bis dahin ist `fit: "duo"` eine
-  Ankündigung: die Liste zeigt es, der Start-Knopf antwortet 409.
-- **`hosts.role` fehlt noch** (P2). `candidate_workers[].role` ist heute
-  immer `null`; das Feld steht nur schon im Schema, damit die Oberfläche
-  später nichts nachrüsten muss.
-- **Exklusiv-Heuristik über `min_vram_gb`:** eine aus dem Katalog angelegte
-  Instanz bekommt `exclusive_memory = (min_vram_gb is not None)`. Ein Rezept
-  ohne VRAM-Angabe verdrängt also nichts und wird nicht verdrängt. Das ist
-  eine Annahme, kein Wissen; ein explizites Katalogfeld wäre sauberer.
-- **Umwandlung statt Löschung** heisst: alte sparkrun-Zeilen tragen jetzt
-  `vllm_docker` mit einem generierten Startbefehl. Wer den Wrapper deinstalliert,
-  hat Katalogzeilen, die auf `uvx` zeigen — sie melden dann beim Start einen
-  Fehler, nicht vorher.
-- **Port-Kollision wird nur auf dem Head geprüft** und nur gegen laufende
-  Instanzen. Zwei Rezepte mit gleichem Port auf der Worker-Box sieht P1 nicht.
-- **Startbefehl-Pflicht per Router** heisst: eine alte Zeile ohne Befehl kann
-  nicht mehr aktiviert oder an eine Box gebunden werden, bis jemand den Befehl
-  nachträgt. Das ist gewollt, aber es überrascht beim ersten PATCH.
-- Der Startup-Reparaturlauf ist ein weiterer Lifespan-Schritt, der bei jedem
-  Backend-Start läuft (idempotent, ein SELECT bei leerem Ergebnis).
+### Negative
+- **Two-box start is not there yet** (P3). Until then `fit: "duo"` is an
+  announcement: the list shows it, the start button answers 409.
+- **`hosts.role` is still missing** (P2). `candidate_workers[].role` is
+  always `null` today; the field is already in the schema so that the UI
+  does not have to be retrofitted later.
+- **Exclusivity heuristic via `min_vram_gb`:** an instance created from the catalog
+  gets `exclusive_memory = (min_vram_gb is not None)`. A recipe
+  without a VRAM value therefore displaces nothing and is not displaced. That is
+  an assumption, not knowledge; an explicit catalog field would be cleaner.
+- **Conversion instead of deletion** means: old sparkrun rows now carry
+  `vllm_docker` with a generated launch command. Whoever uninstalls the wrapper
+  has catalog rows pointing to `uvx` — they then report an error at start,
+  not before.
+- **Port collision is only checked on the head** and only against running
+  instances. P1 does not see two recipes with the same port on the worker box.
+- **Launch-command requirement via router** means: an old row without a command
+  can no longer be enabled or bound to a box until someone adds the command.
+  That is intended, but it surprises on the first PATCH.
+- The startup repair run is another lifespan step that runs on every
+  backend start (idempotent, one SELECT on an empty result).
 
-### Offen (Phasenplan v2, Konzept 02.09.2026)
-| Phase | Inhalt | Stand |
+### Open (phase plan v2, concept 2026-09-02)
+| Phase | Content | Status |
 |---|---|---|
-| P0 Daten | `topology` + `port` am Katalog (Migration 0191), Katalog nachtragen | ✅ #388 |
-| P1 Sichtbar + sparkrun raus | eine Schnittstelle, beide Umschalter, Pflicht-Startbefehl, Umwandlung | ✅ Backend #388 · Frontend #381 |
-| P2 Rolle + SSH | `hosts.role` (head/worker), Box-Wizard erfasst Rolle + SSH für jede Box | ✅ |
-| P3 Duo-Start + Autostart je Box | Worker-Wahl beim Start, MC schreibt die Adressen in die `.env` des Rezepts (`env_file`/`env_map`, Migration 0193), Schreibpfad `runtime_hosts`, Verdrängung über alle Mitglieder, Autostart-Schalter je Box statt blinder Wiederbelebung | ✅ |
-| P4 Vorflug | RAM/Disk-Prüfung über alle Ziel-Boxen aus der Telemetrie | ✅ |
+| P0 Data | `topology` + `port` on the catalog (migration 0191), fill in the catalog | ✅ #388 |
+| P1 Visible + sparkrun out | one interface, both switchers, required launch command, conversion | ✅ Backend #388 · Frontend #381 |
+| P2 Role + SSH | `hosts.role` (head/worker), box wizard captures role + SSH for each box | ✅ |
+| P3 Duo start + autostart per box | Worker choice at start, MC writes the addresses into the recipe's `.env` (`env_file`/`env_map`, migration 0193), write path `runtime_hosts`, displacement across all members, autostart switch per box instead of blind revival | ✅ |
+| P4 Preflight | RAM/disk check across all target boxes from telemetry | ✅ |
 
-## P3-Umsetzung (04.09.2026)
+## P3 implementation (2026-09-04)
 
-Der Zweibox-Start ist da, und mit ihm ein zweiter Beschluss, den der Betrieb
-erzwungen hat: **Autostart ist eine Eigenschaft der Box, keine der Runtime.**
+The two-box start is here, and with it a second decision that operations
+forced: **autostart is a property of the box, not of the runtime.**
 
-### Was MC beim Duo-Start tut — und was nicht
+### What MC does on a duo start — and what it does not
 
-MC spricht weiter nur mit dem Head (Regel 5 bleibt). Dazu kommen genau drei
-Schritte, alle in `services/recipe_switcher.start_recipe_on_host`:
+MC still only talks to the head (rule 5 remains). Exactly three
+steps are added, all in `services/recipe_switcher.start_recipe_on_host`:
 
-1. **Worker wählen.** Der Betreiber nennt eine Box (`POST …/start` mit
-   `{"worker_host_id"}`) oder MC nimmt den ersten Kandidaten aus
-   `candidate_workers` (Worker-Rolle zuerst, P2). Keine freie Box → 409 mit
-   Satz, kein halber Start.
-2. **`.env` schreiben.** `services/recipe_env` rendert die Zuordnung aus dem
-   Katalog und schreibt sie über die eine SSH-Primitive auf den Head.
-3. **Mitgliedschaft festhalten.** `runtime_hosts` bekommt endlich seinen
-   Schreibpfad: Head rank 0, Worker rank 1, idempotent (löschen, dann neu).
+1. **Choose worker.** The operator names a box (`POST …/start` with
+   `{"worker_host_id"}`) or MC takes the first candidate from
+   `candidate_workers` (worker role first, P2). No free box → 409 with
+   a sentence, no half start.
+2. **Write `.env`.** `services/recipe_env` renders the mapping from the
+   catalog and writes it to the head via the one SSH primitive.
+3. **Record membership.** `runtime_hosts` finally gets its write path:
+   head rank 0, worker rank 1, idempotent (delete, then recreate).
 
-Gestartet wird danach wie immer über `runtime_manager.start_runtime`. Kein
-neuer Multi-Host-Startcode, kein zweiter Lebenszyklus.
+After that the start goes through `runtime_manager.start_runtime` as always. No
+new multi-host start code, no second lifecycle.
 
-### Entscheid 1: Platzhalter statt fester Schlüsselnamen
+### Decision 1: placeholders instead of fixed key names
 
-`local_recipes.env_map` ist eine flache Zuordnung `{"ENV_KEY": "{platzhalter}"}`
-statt zweier fest verdrahteter Namen `HEAD_IP`/`WORKER_IP`. Erlaubt sind
-`{head_ip}` `{worker_ip}` (die SSH-Adresse), `{head_fabric_ip}`
-`{worker_fabric_ip}` (das Verbund-Kabel, NULL fällt auf die SSH-Adresse
-zurück) und `{head_ssh}` `{worker_ssh}` (`user@host`).
+`local_recipes.env_map` is a flat mapping `{"ENV_KEY": "{placeholder}"}`
+instead of two hard-wired names `HEAD_IP`/`WORKER_IP`. Allowed are
+`{head_ip}` `{worker_ip}` (the SSH address), `{head_fabric_ip}`
+`{worker_fabric_ip}` (the cluster cable, NULL falls back to the SSH address)
+and `{head_ssh}` `{worker_ssh}` (`user@host`).
 
-Grund: jedes Rezept nennt seine Variablen anders, und die Adresse, die das
-Rezept braucht, ist nicht immer dieselbe — über das Verbund-Kabel reden die
-Boxen unter anderen Adressen als MC mit ihnen. Zwei feste Namen hätten genau
-ein Rezept bedient. **Kein Gerätename im Katalog:** die Zuordnung sagt nur,
-welche ROLLE in welchen Schlüssel gehört; welche Box das ist, entscheidet erst
-der Start. Ein unbekannter Platzhalter ist ein 422 mit Satz, kein stiller
-Fallback — ein Verbund, der die falsche Box anfasst, wäre schlimmer als einer,
-der gar nicht startet.
+Reason: every recipe names its variables differently, and the address the
+recipe needs is not always the same — over the cluster cable the
+boxes talk to each other under different addresses than MC uses to talk to them. Two fixed names would have served exactly
+one recipe. **No device name in the catalog:** the mapping only says
+which ROLE goes into which key; which box that is is decided only
+at start. An unknown placeholder is a 422 with a sentence, no silent
+fallback — a cluster that touches the wrong box would be worse than one
+that does not start at all.
 
-Fehlt einem Zweibox-Rezept `env_file` oder `env_map`, ist es in der Liste grau
-(`env_ready: false`) und beim Start ein 422. Das steht ohne Netzzugriff fest,
-also wird es geprüft, bevor irgendetwas angefasst wird.
+If a two-box recipe lacks `env_file` or `env_map`, it is grey in the list
+(`env_ready: false`) and a 422 at start. This is known without network access,
+so it is checked before anything is touched.
 
-### Entscheid 2: Autostart je Box ersetzt die blinde Wiederbelebung
+### Decision 2: autostart per box replaces blind revival
 
-`runtime_watcher._maybe_auto_recover` entschied bisher an der Engine-Art
-(Docker ja, alles andere nie) und startete alles, was auf einer Box ausfiel.
-Wer das verhindern wollte — etwa für einen Handtest auf der Box — musste
-`runtimes.enabled` umlegen; ein Trick mit Nebenwirkungen, und einer, der beim
-Rezept-Vergleich am 04.09. mitten in eine Messung hineingestartet hat.
+`runtime_watcher._maybe_auto_recover` previously decided by engine type
+(Docker yes, everything else never) and restarted everything that failed on a box.
+Whoever wanted to prevent that — for example for a manual test on the box — had to
+flip `runtimes.enabled`; a trick with side effects, and one that, during the
+recipe comparison on 2026-09-04, started something in the middle of a measurement.
 
-Jetzt entscheidet die Box: `hosts.autostart_enabled` (Standard **aus**) plus
-`hosts.autostart_recipe_slug` (wird bei jedem Rezept-Start gesetzt, auch bei
-Solo). Aus heisst: MC startet auf dieser Box von sich aus gar nichts. An
-heisst: MC startet genau dieses eine Rezept wieder — keine andere Runtime auf
-derselben Box, auch wenn sie gleichzeitig ausfällt. Die Zuordnung Runtime ↔
-Rezept macht `recipe_matches_runtime`, dieselbe wie überall sonst.
+Now the box decides: `hosts.autostart_enabled` (default **off**) plus
+`hosts.autostart_recipe_slug` (set on every recipe start, also on
+solo). Off means: MC starts nothing at all on this box by itself. On
+means: MC restarts exactly this one recipe — no other runtime on
+the same box, even if it fails at the same time. The runtime ↔
+recipe mapping is done by `recipe_matches_runtime`, the same one as everywhere else.
 
-Es bleibt **ein** Mechanismus, kein zweiter daneben: alle Schwellen (3 Proben,
-2 Versuche, 15-Minuten-Cooldown, Redis-Claim, Geschwister-Prüfung) gelten
-unverändert, und `settings.runtime_auto_recovery_enabled` bleibt der Not-Aus
-über allem. Neu ist nur, wer gefragt wird. Zwei Folgen:
+It remains **one** mechanism, no second one beside it: all thresholds (3 probes,
+2 attempts, 15-minute cooldown, Redis claim, sibling check) apply
+unchanged, and `settings.runtime_auto_recovery_enabled` remains the emergency off
+above everything. What is new is only who is asked. Two consequences:
 
-* Die Docker-Sperre fällt, aber nur bis zu den Engines, die MC über einen
-  Befehl startet (`vllm_docker`, `llamacpp_docker`, `ssh_process` — genau die
-  Rezept-Engines). LM Studio und Cloud bleiben aussen vor: dort gäbe es nichts
-  zu starten.
-* Eine Verbund-Instanz wird über `recipe_switcher.start_recipe_on_host`
-  wiederbelebt, nicht über `start_runtime` — sonst stünde in ihrer `.env` noch
-  die Adresse von gestern. Die Worker-Box kommt aus
+* The Docker lock falls, but only down to the engines that MC starts via a
+  command (`vllm_docker`, `llamacpp_docker`, `ssh_process` — exactly the
+  recipe engines). LM Studio and cloud stay out: there would be nothing
+  to start there.
+* A cluster instance is revived via `recipe_switcher.start_recipe_on_host`,
+  not via `start_runtime` — otherwise its `.env` would still contain
+  yesterday's address. The worker box comes from
   `runtimes.topology.worker_host_id`.
 
-Nach jedem Versuch stehen `autostart_last_attempt_at` und
-`autostart_last_result` an der Box (ein Satz für die Kachel), dazu ein
-Ereignis `host.autostart_attempt`. Der Schalter selbst wird über
-`GET/PUT /api/v1/hosts/{host_id}/autostart` bedient (Lesen: jeder, Schalten:
-Admin). Einschalten ohne je ein Rezept gestartet zu haben ist ein 422 mit
-Satz statt ein Schalter, der nie etwas tut.
+After every attempt, `autostart_last_attempt_at` and
+`autostart_last_result` are stored on the box (a sentence for the tile), plus an
+event `host.autostart_attempt`. The switch itself is operated via
+`GET/PUT /api/v1/hosts/{host_id}/autostart` (read: anyone, switch: admin).
+Turning it on without ever having started a recipe is a 422 with a
+sentence instead of a switch that never does anything.
 
-### Entscheid 3: Verdrängung über die Mitglieder, Worker zuerst
+### Decision 3: displacement across the members, worker first
 
-Eine Box wird auch von einem Verbund belegt, dessen Head woanders steht. Seit
-`runtime_hosts` gefüllt wird, muss die Verdrängung das sehen, sonst zieht der
-nächste Solo-Start einem laufenden Verbund die zweite Box unter den Füssen
-weg. `runtime_manager.ensure_exclusive_host` bekommt darum zwei Ergänzungen:
-ein optionales `host_id` (räume DIESE Box frei, nicht die der Runtime) und den
-Blick in `runtime_hosts`. Für eine Box ohne Mitgliedschaften — heute die
-grosse Mehrheit — ändert sich nichts.
+A box is also occupied by a cluster whose head stands elsewhere. Since
+`runtime_hosts` is filled, the displacement has to see that, otherwise
+the next solo start pulls the second box out from under a running cluster.
+`runtime_manager.ensure_exclusive_host` therefore gets two additions:
+an optional `host_id` (free THIS box, not the runtime's one) and a
+look into `runtime_hosts`. For a box without memberships — today the
+vast majority — nothing changes.
 
-Reihenfolge: **erst die Worker-Box, dann der Head** (den räumt `start_runtime`
-selbst). Andersherum stünde der Head kurz leer, während die Worker-Box noch
-das alte Modell hält. Und beides erst, nachdem beide Boxen per SSH geantwortet
-haben — eine Box freizuräumen und danach zu merken, dass die zweite gar nicht
-erreichbar ist, wäre der Vorfall vom 03.09. in gross.
+Order: **first the worker box, then the head** (which `start_runtime`
+clears itself). The other way round, the head would briefly stand empty while the worker box still
+holds the old model. And both only after both boxes have answered
+via SSH — freeing one box and then noticing that the second is not
+reachable at all would be the incident of 2026-09-03 writ large.
 
-### Bewusste Abweichungen
+### Deliberate deviations
 
-* **Der Reihenfolge-Vorschlag „`.env` vor der Instanz" wurde getauscht.** Die
-  Instanz (eine DB-Zeile) entsteht vor dem ersten Eingriff auf einer Box; sie
-  wird gebraucht, um die Verdrängung von der eigenen Instanz zu unterscheiden.
-  Angefasst wird auf den Boxen weiterhin erst nach allen Prüfungen.
-* **`candidate_workers` zeigt nur Boxen mit SSH-Zugang.** Eine Box, die im
-  Dialog wählbar wäre und beim Klick abgelehnt würde, ist genau die
-  Unehrlichkeit, die dieses ADR abgeschafft hat.
+* **The order suggestion ".env before the instance" was swapped.** The
+  instance (a DB row) is created before the first intervention on a box;
+  it is needed to distinguish displacement from the own instance.
+  The boxes are still only touched after all checks.
+* **`candidate_workers` shows only boxes with SSH access.** A box that would be
+  selectable in the dialog and rejected on click is exactly the
+  dishonesty this ADR abolished.
 
-### Was P3 nicht tut
+### What P3 does not do
 
-Kein Boot-Signal vom node-agent (die Proben reichen, ≈4,5 min), kein
-RAM/Disk-Vorflug über beide Boxen (P4), kein Umschalter auf der Worker-Kachel.
+No boot signal from the node-agent (the probes suffice, ≈4.5 min), no
+RAM/disk preflight across both boxes (P4), no switcher on the worker tile.
 
-Zu P3, geprüft am 02.09.: Das Start-Skript des Zweibox-Rezepts lädt seine
-`.env` **vor** den Standardwerten (`set -a`, dann `HEAD_IP="${HEAD_IP:-…}"`).
-Steht der Wert in der `.env`, gewinnt die `.env` über die Umgebung. MC muss
-die zwei Schlüssel deshalb **in die `.env` des Rezepts schreiben** (nur diese
-zwei, idempotent), nicht als Umgebungsvariable mitgeben.
+On P3, checked on 2026-09-02: The start script of the two-box recipe loads its
+`.env` **before** the defaults (`set -a`, then `HEAD_IP="${HEAD_IP:-…}"`).
+If the value is in the `.env`, the `.env` wins over the environment.
+MC must therefore **write the two keys into the recipe's `.env`** (only these
+two, idempotent), not pass them as environment variables.
 
-## P4-Umsetzung (05.09.2026) — der „Vorflug"
+## P4 implementation (2026-09-05) — the "preflight"
 
-Bis P3 sagte der Umschalter nichts über die GRÖSSE einer Box. Ein
-Zweibox-Rezept braucht ~100 GiB je Box; auf einer zu kleinen oder vollen Box
-scheiterte der Start erst Minuten später mit einer vLLM-Meldung — nachdem MC
-das laufende Modell längst verdrängt hatte. P4 liest die Zahlen aus der
-letzten Node-Agent-Telemetrie (`hosts.agent_telemetry`, Vertrag
-`routers/nodes.NodeTelemetry`) und urteilt VORHER: in der Liste
-(`list_host_recipes`) und im Start (`start_recipe_on_host`, vor jeder
-Verdrängung). Eine Funktion, ein Satz — `evaluate_capacity` beantwortet beide
-Fragen, damit niemand zwei Erklärungen für dieselbe Sache bekommt.
+Up to P3 the switcher said nothing about the SIZE of a box. A
+two-box recipe needs ~100 GiB per box; on a box that was too small or full, the start
+failed only minutes later with a vLLM message — after MC
+had long since displaced the running model. P4 reads the numbers from the
+latest node-agent telemetry (`hosts.agent_telemetry`, contract
+`routers/nodes.NodeTelemetry`) and judges BEFOREHAND: in the list
+(`list_host_recipes`) and at start (`start_recipe_on_host`, before any
+displacement). One function, one sentence — `evaluate_capacity` answers both
+questions, so nobody gets two explanations for the same thing.
 
-Auf einer GB10-Box ist Arbeitsspeicher = GPU-Speicher (unified memory); darum
-ist `mem_total` die richtige Grösse für `min_vram_gb` (die `vram_*`-Felder
-sind dort null). Gerechnet wird in GiB und beschriftet mit „GB" — wie im
-Katalog und im Rest der Oberfläche.
+On a GB10 box, working memory = GPU memory (unified memory); therefore
+`mem_total` is the right quantity for `min_vram_gb` (the `vram_*` fields
+are null there). Calculation is in GiB and labelled "GB" — as in the
+catalog and in the rest of the UI.
 
-### Die drei Regeln
+### The three rules
 
-1. **Kapazität — hart.** `mem_total` jeder Ziel-Box (Head, beim Duo plus die
-   gewählte bzw. erste Worker-Box) muss `min_vram_gb` erreichen. Sonst grau
-   mit Satz und 409 beim Start: „Box 'box-a' hat 60 GB, Rezept braucht 100 GB."
-2. **Belegung — weich.** Ist weniger frei als das Rezept braucht UND macht der
-   Start dort nichts frei (keine exklusive Instanz zum Verdrängen), gibt es
-   eine Warnung: „Box 'box-a': nur 20 GB frei, Start kann am Speicher
-   scheitern." Startbar bleibt es. Verdrängt der Start ein exklusives Modell,
-   räumt er den Speicher selbst — dann wäre die Warnung falsch und entfällt.
-3. **Platte — weich, nur am Kopf.** Weniger frei als `est_weights_gb` gibt
-   einen Hinweis, keinen Riegel.
+1. **Capacity — hard.** `mem_total` of every target box (head, for duo plus the
+   chosen or first worker box) must reach `min_vram_gb`. Otherwise grey
+   with a sentence and 409 at start: "Box 'box-a' hat 60 GB, Rezept braucht 100 GB." (box 'box-a' has 60 GB, recipe needs 100 GB.)
+2. **Occupancy — soft.** If less is free than the recipe needs AND the
+   start frees nothing there (no exclusive instance to displace), there is
+   a warning (German literal `"Box 'box-a': nur 20 GB frei, Start kann am Speicher scheitern."` <!-- lang-de-ok -->, meaning: only 20 GB free, the start may fail on memory). It stays startable. If the start displaces an exclusive model, it
+   frees the memory itself — then the warning would be wrong and is omitted.
+3. **Disk — soft, only at the head.** Less free than `est_weights_gb` gives
+   a notice, not a bar.
 
-### Was der Vorflug bewusst NICHT tut
+### What the preflight deliberately does NOT do
 
-* **Ohne Telemetrie wird nichts gesperrt.** Eine Box ohne Heartbeat bekommt
-  den Hinweis „Kapazität unbekannt (keine Telemetrie)" und bleibt startbar.
-  Ein Riegel ohne Beleg wäre schlimmer als ein später Fehler — und er würde
-  jede SSH-Box ohne node-agent stilllegen.
-* **Die Platte sperrt nie.** Der Auftrag sah einen harten Riegel vor, falls
-  die Gewichte noch nicht auf der Box liegen. MC kann das heute nicht
-  feststellen: es gibt kein „installiert"-Feld am Katalog, und
-  `hosts.agent_inventory` ist ein Verzeichnis-Scan ohne Rezept-Bezug
-  (`recipe_install.py` prüft die Platte selbst per `df` und warnt ebenfalls
-  nur). Ein Riegel wäre geraten — also bleibt es ein Hinweis. Sobald es ein
-  belastbares „liegt schon da" gibt, kann daraus ein Riegel werden.
-* **Er misst nichts selbst.** Kein SSH, kein `free`/`df` zur Laufzeit — nur
-  der letzte Heartbeat. Das hält die Liste schnell und den Start ehrlich:
-  veraltete Zahlen führen höchstens zu einer Warnung, nie zu einem falschen
-  Riegel.
+* **Without telemetry nothing is blocked.** A box without a heartbeat gets
+  the notice `"Kapazität unbekannt (keine Telemetrie)"` (capacity unknown, no telemetry) <!-- lang-de-ok --> and stays startable.
+  A bar without evidence would be worse than a late error — and it would
+  disable every SSH box without a node-agent.
+* **The disk never blocks.** The assignment foresaw a hard bar in case
+  the weights are not yet on the box. MC cannot determine that today:
+  there is no "installed" field on the catalog, and
+  `hosts.agent_inventory` is a directory scan without recipe reference
+  (`recipe_install.py` checks the disk itself via `df` and also only
+  warns). A bar would be a guess — so it stays a notice. As soon as there is
+  a reliable "is already there", this can become a bar.
+* **It measures nothing itself.** No SSH, no `free`/`df` at runtime — only
+  the latest heartbeat. That keeps the list fast and the start honest:
+  stale numbers lead at most to a warning, never to a false bar.
 
-### Antwortfeld
+### Response field
 
-Jeder Eintrag der Liste trägt zusätzlich `capacity`:
+Every entry of the list additionally carries `capacity`:
 
 ```json
 {"ok": true,
- "warnings": ["Box 'box-b': nur 30 GB frei, Start kann am Speicher scheitern."],
+ "warnings": ["Box 'box-b': nur 30 GB frei, Start kann am Speicher scheitern."], <!-- lang-de-ok -->
  "boxes": [{"slug": "box-a", "mem_total_gb": 120.0, "mem_available_gb": 116.0, "disk_free_gb": 3200.0},
            {"slug": "box-b", "mem_total_gb": 120.0, "mem_available_gb": 30.0, "disk_free_gb": 3200.0}]}
 ```
 
-`ok:false` heisst harter Verstoss; der Satz dazu steht wie jeder andere Grund
-in `reason` (die Oberfläche hat genau einen Ort für Riegel). Die Warnungen
-zeigt `HostRecipeSwitcher` als Hinweistext unter dem Eintrag und noch einmal
-in der Bestätigungszeile — dort, wo geklickt wird.
+`ok:false` means a hard violation; the sentence for it is in `reason` like any
+other reason (the UI has exactly one place for bars). `HostRecipeSwitcher`
+shows the warnings as hint text under the entry and once more
+in the confirmation line — where the click happens.
 
-## Nachtrag (01.10.2026) — Zweibox-Installation und Page-Cache je Rezept
+## Addendum (2026-10-01) — Two-box installation and page cache per recipe
 
-Anlass: ein Zweibox-Rezept, dessen **Installer** selbst die zweite Box
-anfasst (Image und Gewichte auf beide Boxen), musste bisher per Hand
-vorbereitet werden — `POST /local-registry/{slug}/install` kannte nur eine
-Box, und die `.env` des Rezepts schrieb erst der Start. Für jeden anderen
-MC-Nutzer hiess das: das Rezept steht im Katalog, ist aber nicht
-installierbar. Regel des Betreibers: jedes Modell, das MC anbietet, muss sich
-auf die Boxen installieren lassen, die ein Nutzer in MC eingetragen hat.
+Occasion: a two-box recipe whose **installer** itself touches the second box
+(image and weights onto both boxes) previously had to be prepared
+by hand — `POST /local-registry/{slug}/install` knew only one
+box, and the recipe's `.env` was only written by the start. For every other
+MC user that meant: the recipe is in the catalog, but is not
+installable. Operator rule: every model MC offers must be installable
+on the boxes a user has entered in MC.
 
-**Was die Installation jetzt für `topology.nodes >= 2` tut** (generisch,
+**What the installation now does for `topology.nodes >= 2`** (generic,
 `recipe_switcher.plan_duo_install` + `routers/local_registry.install_recipe`):
 
-1. **Zweite Box wählen** — die genannte (`worker_host_id` im Body) oder die
-   erste andere Box mit SSH-Zugang, `role=worker` zuerst. Anders als beim
-   Start zählt Belegung nicht: eine Installation verdrängt nichts.
-2. **`.env` schreiben, BEVOR der Job startet** — dieselbe Zuordnung
-   (`env_map`), dieselbe Upsert-Funktion mit Backup und Rücklesen wie beim
-   Start. Einzige Abweichung: die Installation darf den Ordner anlegen
-   (`create_dir`), denn der Klon existiert noch nicht. Ein Start legt nie
-   einen Ordner an.
-3. **Platzhalter im `install_template`** — `{worker_ssh}` & Co. (dieselben
-   sechs Adress-Platzhalter wie in `env_map`). Nur das Install-Template kennt
-   sie; ein `launch_template` bleibt boxneutral (Regel 5).
-4. **Platte auf beiden Boxen** prüfen (Warnung, kein Riegel — wie bisher).
+1. **Choose the second box** — the named one (`worker_host_id` in the body) or the
+   first other box with SSH access, `role=worker` first. Unlike at
+   start, occupancy does not count: an installation displaces nothing.
+2. **Write `.env` BEFORE the job starts** — same mapping
+   (`env_map`), same upsert function with backup and read-back as at
+   start. Only deviation: the installation may create the folder
+   (`create_dir`), because the clone does not exist yet. A start never
+   creates a folder.
+3. **Placeholders in the `install_template`** — `{worker_ssh}` & co. (the same
+   six address placeholders as in `env_map`). Only the install template knows
+   them; a `launch_template` stays box-neutral (rule 5).
+4. **Check disk on both boxes** (warning, no bar — as before).
 
-Neu in `env_map`: der Platzhalter **`{port}`** (Port der Instanz bzw. des
-Rezepts), weil manche Verbund-Skripte ihren Port nur aus der `.env` lesen.
-`src_dir` lässt sich bei Zweibox-Rezepten nicht umbiegen (422): `env_file`
-ist ein fester Pfad im Katalog.
+New in `env_map`: the placeholder **`{port}`** (port of the instance or of the
+recipe), because some cluster scripts read their port only from the `.env`.
+`src_dir` cannot be redirected for two-box recipes (422): `env_file`
+is a fixed path in the catalog.
 
-Einzelbox-Installationen bleiben unverändert (kein `.env`-Schreiben, gleicher
-Befehl — Test `test_a_single_box_install_is_unchanged`).
+Single-box installations remain unchanged (no `.env` writing, same
+command — test `test_a_single_box_install_is_unchanged`).
 
-**Page-Cache je Rezept** (`local_recipes.drop_page_cache` →
-`runtimes.drop_page_cache`, Migration 0210, Standard `true`): die
-Speicher-Vorbereitung vor dem Start (Page-Cache leeren, `mc-cache-dropper`,
-Watermark senken) passt zu vLLM, das seinen KV-Cache aus MemFree bemisst. Eine
-Engine, die freigebbaren Cache selbst als verfügbar zählt (TensorFold),
-gewinnt dadurch nichts. Ein Rezept mit `drop_page_cache: false` bekommt
-darum weder Drop noch Dropper noch Watermark — nur das Warten auf
-MemAvailable bleibt (das liest nur). Die Instanz erbt das Feld beim Anlegen.
+**Page cache per recipe** (`local_recipes.drop_page_cache` →
+`runtimes.drop_page_cache`, migration 0210, default `true`): the
+memory preparation before the start (empty the page cache, `mc-cache-dropper`,
+lower the watermark) suits vLLM, which sizes its KV cache from MemFree. An
+engine that itself counts freeable cache as available (TensorFold)
+gains nothing from it. A recipe with `drop_page_cache: false` therefore gets
+neither drop nor dropper nor watermark — only the wait for
+MemAvailable remains (it only reads). The instance inherits the field on creation.
 
-Erstes Rezept auf diesem Weg: `glm53-flash-exl3-tensorfold` (Seed).
+First recipe on this path: `glm53-flash-exl3-tensorfold` (seed).
 
-*Korrektur (18.10.2026):* Beim echten Deploy von null zeigte sich zweimal das
-Gegenteil — direkt nach dem Download (~176 GB) fand `start.sh` zu wenig
-MemAvailable und startete mit ~224k statt 1M Kontext; erst ein Cache-Drop half.
-Das TensorFold-Rezept steht darum auf `drop_page_cache: true`. Der Schalter
-bleibt für Engines, die den Cache wirklich selbst als frei zählen. Gleicher
-Tag: Rezept auf 2× GB10 gemessen → `gb10_validated: true`. Die Installation
-gibt ausserdem Dateien des Rezepts im HF-Cache, die root gehören (Reste eines
-Container-Downloads als root), vor `prepare.sh` an den Box-Nutzer zurück
-(veraltete Locks löschen, Rest per Einmal-Container, ohne sudo). Bestehende
-Rezept-Zeilen ändert das nicht (der Seed fügt nur ein).
+*Correction (2026-10-18):* On the real deploy from scratch, the opposite showed up twice —
+right after the download (~176 GB) `start.sh` found too little
+MemAvailable and started with ~224k instead of 1M context; only a cache drop helped.
+The TensorFold recipe is therefore set to `drop_page_cache: true`. The switch
+remains for engines that really count the cache as free themselves. Same
+day: recipe measured on 2× GB10 → `gb10_validated: true`. The installation
+also hands files of the recipe in the HF cache that belong to root (leftovers of a
+container download as root) back to the box user before `prepare.sh` (delete
+stale locks, the rest via a one-off container, without sudo). This does not change existing
+recipe rows (the seed only inserts).
 
-## Referenzen
+## References
 
-- Betroffene Dateien:
+- Affected files:
   `backend/app/models/local_recipe.py` (`ENGINES`, `LEGACY_ENGINE_SPARKRUN`, `topology`, `port`),
   `backend/alembic/versions/0191_recipe_topology_port.py`,
-  `backend/app/services/recipe_switcher.py` (`list_host_recipes`, `start_recipe_on_host`, `build_runtime_from_recipe`, Gründe als Sätze),
+  `backend/app/services/recipe_switcher.py` (`list_host_recipes`, `start_recipe_on_host`, `build_runtime_from_recipe`, reasons as sentences),
   `backend/app/services/local_registry.py` (`normalise_legacy_engine`, `repair_legacy_sparkrun_rows`, `RecipeSpec.normalised`),
   `backend/app/routers/host_recipes.py`,
   `backend/app/routers/runtimes.py` (`_require_launch_command`, `LAUNCH_COMMAND_REQUIRED`),
-  `backend/app/main.py` (Router-Registrierung, Startup-Reparatur),
+  `backend/app/main.py` (router registration, startup repair),
   `frontend-v2/src/components/shared/HostRecipeSwitcher.tsx`, `frontend-v2/src/lib/api.ts` (`hosts/{id}/recipes`)
-- Entfernt: `backend/app/services/sparkrun_manager.py`, `POST /runtimes/{id}/switch-recipe`,
-  `sparkrun_managed`-Gate, `frontend-v2/src/components/shared/SparkRecipeSwitcher.tsx`
-- Commits: `3c839843` — feat(rezepte): ein Rezept-Modell — Katalog mit Topologie/Port, Umschalter-API, sparkrun-Rückbau (P0/P1 Backend) (#388); Frontend #381
-- Vertrag: `docs/plans/2026-09-02-rezept-umschalter-vertrag.md`
-- Verwandte ADRs: ADR-036 (`launch_command`, wird hier zur Pflicht), ADR-048 (Host-Registry, `resolved_host_from_row`),
-  ADR-054 („Engine leads, MC follows" — `running` nur aus der Probe), ADR-059 (superseded; Prozess-Check `verify_spark_vllm_process_started` bleibt), ADR-057 (Engine Control)
-- P3 (04.09.2026): `backend/alembic/versions/0193_p3_duo_autostart.py`,
+- Removed: `backend/app/services/sparkrun_manager.py`, `POST /runtimes/{id}/switch-recipe`,
+  `sparkrun_managed` gate, `frontend-v2/src/components/shared/SparkRecipeSwitcher.tsx`
+- Commits: `3c839843` — feat(rezepte): ein Rezept-Modell — Katalog mit Topologie/Port, Umschalter-API, sparkrun-Rückbau (P0/P1 Backend) (#388); Frontend #381 <!-- lang-de-ok -->
+- Contract: `docs/plans/2026-09-02-rezept-umschalter-vertrag.md`
+- Related ADRs: ADR-036 (`launch_command`, becomes required here), ADR-048 (host registry, `resolved_host_from_row`),
+  ADR-054 ("Engine leads, MC follows" — `running` only from the probe), ADR-059 (superseded; process check `verify_spark_vllm_process_started` remains), ADR-057 (Engine Control)
+- P3 (2026-09-04): `backend/alembic/versions/0193_p3_duo_autostart.py`,
   `backend/app/services/recipe_env.py` (`render_env_map`, `upsert_env_file`),
-  `backend/app/services/recipe_switcher.py` (`start_recipe_on_host` mit `worker_host_id`,
+  `backend/app/services/recipe_switcher.py` (`start_recipe_on_host` with `worker_host_id`,
   `set_runtime_members`, `duo_worker_candidates`, `recipe_env_ready`, `FleetState`),
   `backend/app/services/runtime_manager.py` (`ensure_exclusive_host(host_id=…)` + `runtime_hosts`),
   `backend/app/services/runtime_watcher.py` (`_autostart_target`, `_autostart_start`,
   `_record_autostart_attempt`), `backend/app/routers/hosts.py` (`GET/PUT /{host_id}/autostart`),
-  `backend/app/routers/host_recipes.py` (Body `{"worker_host_id"}`),
+  `backend/app/routers/host_recipes.py` (body `{"worker_host_id"}`),
   `backend/app/models/host.py` + `backend/app/models/local_recipe.py`,
-  Tests: `backend/tests/test_recipe_switcher_p3.py`
-- P4 (05.09.2026): `backend/app/services/recipe_switcher.py` (`box_capacity`, `evaluate_capacity`,
-  `boxes_freed_by_start`, `_capacity_targets`, Sätze `reason_box_too_small` / `warn_*`),
+  tests: `backend/tests/test_recipe_switcher_p3.py`
+- P4 (2026-09-05): `backend/app/services/recipe_switcher.py` (`box_capacity`, `evaluate_capacity`,
+  `boxes_freed_by_start`, `_capacity_targets`, sentences `reason_box_too_small` / `warn_*`),
   `frontend-v2/src/components/shared/HostRecipeSwitcher.tsx` (`capacityWarnings`),
   `frontend-v2/src/lib/types.ts` (`HostRecipeCapacity`),
-  Tests: `backend/tests/test_recipe_switcher_p4.py`,
+  tests: `backend/tests/test_recipe_switcher_p4.py`,
   `frontend-v2/src/components/shared/__tests__/HostRecipeSwitcher.capacity.test.tsx`
-- Skill für neue Rezepte: `~/.claude/skills/mc-recipe-integration/SKILL.md`
+- Skill for new recipes: the `mc-recipe-integration` skill (`SKILL.md` in the operator's skills directory)
 
-## Nachtrag (18.10.2026) — Mitgelieferte Rezepte folgen dem Katalog
+## Addendum (2026-10-18) — Shipped recipes follow the catalog
 
-**Lücke:** `seed_local_recipes` fügt nur ein. Ein Fix an einem mitgelieferten
-Rezept (neues `install_template`, `drop_page_cache`, `gb10_validated`) kam
-darum nie bei einer bestehenden Installation an — wer MC aktualisierte,
-behielt die alte Install- und Startvorlage.
+**Gap:** `seed_local_recipes` only inserts. A fix to a shipped
+recipe (new `install_template`, `drop_page_cache`, `gb10_validated`) therefore
+never reached an existing installation — whoever updated MC
+kept the old install and start template.
 
-**Entscheid (ohne Schema-Änderung):**
+**Decision (without schema change):**
 
-1. **Nachführen beim Start** (`local_registry.sync_builtin_recipes`, direkt
-   nach Seed und Legacy-Reparatur): eine Zeile mit `source_registry='builtin'`
-   wird auf den Katalogstand gebracht, wenn ihr Inhalt einer Version
-   entspricht, die der Katalog schon einmal ausgeliefert hat.
-2. **„Ausgeliefert" ist eine Liste im Repo**, nicht eine Spalte:
-   `backend/config/local-recipes.shipped.json` hält je Rezept die
-   Fingerabdrücke (SHA-256 der Katalogfelder) aller ausgelieferten Versionen,
-   rückwirkend aus der Git-Geschichte erzeugt (`backend/scripts/record_shipped_recipes.py`).
-   Ein Test schlägt fehl, wenn die aktuelle Katalogversion fehlt. Felder auf
-   ihrem Standardwert zählen nicht mit — ein neues optionales Feld ändert
-   keinen alten Fingerabdruck. `enabled` zählt nie mit.
-   Warum keine Spalte „zuletzt gesät": sie hätte für die schon vorhandenen
-   Zeilen keinen Wert — genau die, um die es geht.
-3. **Lokal geändert = jeder andere Inhalt.** Diese Zeile bleibt unverändert;
-   MC meldet es im Log und einmal je Katalogversion als Aktivität
-   (`local_model.catalog_update_kept_local`, „catalog has a newer version,
-   local edits kept"). Zeilen, die eine Registry übernommen hat
-   (`source_registry` ≠ `builtin`), fasst der Abgleich nicht an.
-4. **Nie löschen:** ein Rezept, das den Katalog verlassen hat, behält seine Zeile.
-5. **Instanzen folgen `drop_page_cache`:** eine Runtime mit Rückverweis
-   `topology.recipe_slug`, die noch den alten Rezeptwert trägt, bekommt den
-   neuen (gilt auch für einen Registry-Refresh). In MC lässt sich das Feld an
-   der Instanz nicht setzen; ein abweichender Wert gilt als von Hand gesetzt
-   und bleibt. Slot-Zeilen bleiben unberührt. Andere kopierte Felder
-   (Startbefehl, Vision) folgen bewusst noch nicht.
-6. **Kurztext je UI-Sprache:** optionales Katalogfeld `summary`
-   (`{"en": …, "de": …}`, ein bis zwei Sätze). Der Deploy-Dialog zeigt die
-   Sprache der Oberfläche; die lange englische `description` bleibt unter
-   „Details". Ohne Spalte: der Text kommt direkt aus dem mitgelieferten
-   Katalog, nur für `builtin`-Zeilen. Ältere MCs ignorieren das Feld
+1. **Catch-up at start** (`local_registry.sync_builtin_recipes`, directly
+   after seed and legacy repair): a row with `source_registry='builtin'`
+   is brought to the catalog state if its content matches a version
+   that the catalog has shipped before.
+2. **"Shipped" is a list in the repo**, not a column:
+   `backend/config/local-recipes.shipped.json` holds per recipe the
+   fingerprints (SHA-256 of the catalog fields) of all shipped versions,
+   generated retroactively from the Git history (`backend/scripts/record_shipped_recipes.py`).
+   A test fails if the current catalog version is missing. Fields at
+   their default value do not count — a new optional field does not change
+   an old fingerprint. `enabled` never counts.
+   Why no "last seeded" column: it would have had no value for the already existing
+   rows — exactly the ones this is about.
+3. **Locally changed = any other content.** This row stays unchanged;
+   MC reports it in the log and once per catalog version as an activity
+   (`local_model.catalog_update_kept_local`, "catalog has a newer version,
+   local edits kept"). Rows that a registry has taken over
+   (`source_registry` ≠ `builtin`) are not touched by the sync.
+4. **Never delete:** a recipe that has left the catalog keeps its row.
+5. **Instances follow `drop_page_cache`:** a runtime with the back reference
+   `topology.recipe_slug` that still carries the old recipe value gets
+   the new one (also applies to a registry refresh). In MC the field cannot be set
+   on the instance; a differing value counts as set by hand
+   and stays. Slot rows remain untouched. Other copied fields
+   (launch command, vision) deliberately do not follow yet.
+6. **Short text per UI language:** optional catalog field `summary`
+   (`{"en": …, "de": …}`, one to two sentences). The deploy dialog shows the
+   language of the UI; the long English `description` stays under
+   "Details". Without a column: the text comes directly from the shipped
+   catalog, only for `builtin` rows. Older MCs ignore the field
    (`RecipeSpec`, `extra="ignore"`).
 
-**Wie ändert der Nutzer das später (ADR-093)?** Noch nicht in der
-Oberfläche: eine lokal geänderte Zeile auf den Katalogstand zurücksetzen
-geht heute nur über die Datenbank. Ein Knopf „Katalogstand übernehmen" ist
-die offene Lücke.
+**How does the user change this later (ADR-093)?** Not yet in the
+UI: resetting a locally changed row to the catalog state
+is only possible via the database today. A "Take catalog state" button is
+the open gap.
 
 Tests: `backend/tests/test_local_registry_catalog_sync.py`.

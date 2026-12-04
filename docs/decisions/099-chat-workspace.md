@@ -97,7 +97,7 @@ phone (K4); the panels open from the ⋯ sheet as before.
 - `app/sessions/page.tsx` and `ChatView.tsx` are large files touched in
   series; the PRs land one after the other.
 
-### Rückweg
+### Way back
 
 Each PR is reverted on its own; no data, no migration, no backend. The
 remembered width lives in the browser and is ignored after a revert.

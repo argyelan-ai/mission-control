@@ -152,7 +152,7 @@ replaces the earlier idea of "only one lead chat active at a time".
   already has an "Inbox" page for threads and approvals (DESIGN K10: one word
   per thing). "Inbox" is used in this ADR as the concept only.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 The chat mode is not a setting: it follows from the harness registry, so a new
 harness that can hold several chats becomes `many` by its registry entry, not
@@ -180,7 +180,7 @@ name, and deletes a further chat from the list as today.
 - A notebook line only reaches the **next** new chat, not running ones.
 - "Clear history" on the lead's main chat also hides its earlier sessions.
 
-### Rückweg
+### Way back
 
 A new ADR. The slices that follow ship one by one; the capability API and the
 session view are read-only and can be reverted without data changes.

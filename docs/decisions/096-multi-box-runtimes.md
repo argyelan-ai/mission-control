@@ -678,7 +678,7 @@ wrapper; recipe editor UI on top of the folder source.
 - **Always restart a dead engine** → rejected: an engine killed by its memory guard or the OOM killer dies again on the same load; a bounded, cause-aware restart plus a clear report is safer.
 - **Full N-box support now** → rejected: no recipe, selection or UI uses more than 2 boxes; half support misleads.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 - **Members:** Runtimes → card → "Members": view, pick or replace the worker,
   per-box status. Same call and validation as the API.

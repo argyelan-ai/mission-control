@@ -69,7 +69,7 @@ Round-3 user tests (package R1) found two holes in the credentials Vault
   the length leak applies to every value, and a short "API key" is
   password-sized.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 Roles are changed per user in Settings → Users; an admin sees and manages
 the Vault in Settings → Credentials as before. The mask rule is code

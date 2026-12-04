@@ -1,197 +1,200 @@
-# ADR-072 — ChatAdapter: ein Kontrakt für den Team-Chat, Absender-Identität als erstklassiges Konzept
+# ADR-072 — ChatAdapter: one contract for the team chat, sender identity as a first-class concept
 
 **Status:** Accepted · Inbound routing partially superseded by [ADR-085](085-head-per-job.md) (2026-09-22) — channels become output-only; the outbound contract stays · partially superseded by [ADR-102](102-cockpit-direction.md) (2026-11-17) — Slack / Telegram are no longer an output channel; the code stays until stage 2 removes it
-**Datum:** 2026-07-28
+**Date:** 2026-07-28
 **Scope:** Backend/Services · Backend/Config · Backend/Tests
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Der Team-Chat (Interaktionsmodell 2.0, P2.3/P2.4/P3.1) ist auf Telegram
-entstanden, und seine Regeln sind dort auch gewachsen — *in* den
-Telegram-Modulen:
+## Context
 
-- `telegram_outbound.py` (182 Zeilen) enthielt fast ausschliesslich
-  **kanal-neutrale** Politik: Schleifenschutz, Skip-Gründe (internes
-  Dispatch-Briefing, Migrations-Seed), die Ping-Regel (@Mark / Frage / Approval
-  / Review = laut), die Nachtruhe 23–07 in Operator-Zeitzone. Kanal-spezifisch
-  waren genau zwei Zeilen: das Absender-Präfix und der `send_message`-Aufruf.
-- `telegram_inbound.py` enthielt die Routing-Entscheidung (bekannter Raum → sein
-  Thread, unbekannter Raum → **nicht raten**, sondern nachfragen, kein Raum →
-  Allgemein-Chat = DM mit Boss) plus den Schleifenschutz beim Schreiben.
+The team chat (interaction model 2.0, P2.3/P2.4/P3.1) originated on Telegram,
+and its rules also grew there — *inside* the Telegram modules:
+
+- `telegram_outbound.py` (182 lines) consisted almost entirely of
+  **channel-neutral** policy: loop protection, skip reasons (internal dispatch
+  briefing, migration seed), the ping rule (@operator / question / approval /
+  review = loud), the quiet hours 23–07 in the operator's time zone.
+  Exactly two lines were channel-specific: the sender prefix and the
+  `send_message` call.
+- `telegram_inbound.py` contained the routing decision (known room → its
+  thread, unknown room → **do not guess**, ask instead, no room → general
+  chat = DM with the boss) plus the loop protection when writing.
 - `messaging.post_message`, `task_lifecycle`, `routers/tasks`,
-  `routers/agent_task_status` und der Purge-Loop in `main.py` riefen Telegram
-  **namentlich** auf.
+  `routers/agent_task_status` and the purge loop in `main.py` called Telegram
+  **by name**.
 
-Der Operator führt Slack als zweiten Kanal ein — perspektivisch als Hauptkanal,
-Telegram soll per Schalter ruhiggestellt liegenbleiben. Ohne Schnitt hätte der
-Slack-Adapter diese Regeln kopieren müssen: sechs Fan-out-Stellen im neutralen
-Code, zwei Sätze Schleifenschutz, zwei Implementierungen der Nachtruhe. Jede
-Regeländerung wäre danach an zwei Orten fällig gewesen — und beim ersten
-Vergessen driftet der Chat auseinander (der Kanal, dessen einziger Zweck es ist,
-dass Mark *nichts verpasst*).
+The operator is introducing Slack as a second channel — in the long run as the
+main channel, with Telegram to be left muted via a switch. Without a cut, the
+Slack adapter would have had to copy these rules: six fan-out points in the
+neutral code, two sets of loop protection, two implementations of the quiet
+hours. Every rule change would then be due in two places — and the first time
+one is forgotten, the chat drifts apart (the channel whose only purpose is that
+the operator *misses nothing*).
 
-Anforderungen: (a) ein zweiter Kanal darf **keine** kanal-neutrale Datei
-anfassen müssen; (b) Telegram-Verhalten bleibt exakt gleich (Refactoring, kein
-Funktionsumbau); (c) mehrere Kanäle gleichzeitig, einzeln abschaltbar,
-sauberer Aus-Zustand; (d) ein Netz, das einen falsch gebauten Kanal *vor* dem
-Rollout rot macht.
+Requirements: (a) a second channel must **not** have to touch any
+channel-neutral file; (b) Telegram behaviour stays exactly the same
+(refactoring, no functional rebuild); (c) several channels at the same time,
+individually switchable off, clean off state; (d) a net that turns a wrongly
+built channel red *before* the rollout.
 
-## Entscheidung
+## Decision
 
-Ein **`ChatAdapter`**-Kontrakt nach exakt dem Muster der bestehenden
-Host-Harness-Registry (ADR-064): `Protocol` + Registry-Dict + Lookup/Catalog —
-plus ein parametrisierter TCK nach dem Muster von ADR-071. Bewusst dieselbe
-Mechanik, keine zweite.
+A **`ChatAdapter`** contract following exactly the pattern of the existing
+host-harness registry (ADR-064): `Protocol` + registry dict + lookup/catalog —
+plus a parametrized TCK following the pattern of ADR-071. Deliberately the same
+mechanics, not a second one.
 
-### 1. Der Kontrakt (`services/chat_adapter.py`)
+### 1. The contract (`services/chat_adapter.py`)
 
-Aufgenommen wurde nur, was Telegram heute leistet oder Slack absehbar braucht:
+Only what Telegram does today or Slack will foreseeably need was included:
 
-| Operation | Warum sie im Kontrakt ist |
+| Operation | Why it is in the contract |
 |---|---|
-| `is_enabled()` / `is_configured()` | Zwei Schalter, weil der Bestand zwei hatte: die Raum-Pflege lief am Feature-Flag allein, der Versand zusätzlich an Token+Chat-ID. Ein einziges Flag hätte eines der beiden Verhalten geändert. |
-| `ensure_room(session, thread)` | Ein Gesprächsraum je Thread/Projekt (Telegram-Thema, künftig Slack-Channel). Idempotent, `None` = Kanal nicht bereit (degradieren, nie werfen). |
-| `resolve_thread_for_room(session, room)` | Die Gegenrichtung. Kanal-spezifisch, weil die Raum-ID an einer kanal-eigenen Spalte hängt (`threads.telegram_topic_id`). |
-| `handle_task_done(session, task)` | „Erledigt“ am Raum sichtbar machen (Telegram: `✓ …` + Thread schliessen). |
-| `purge_rooms(older_than_days)` | Marks 30-Tage-Regel, pro Kanal ausgeführt. |
-| `send(room, OutboundChatMessage)` | Der einzige wirklich kanal-spezifische Schritt der Ausgabe. |
-| `mirror_message(session, message)` | Kanal-Einstieg in die neutrale Pipeline; `BaseChatAdapter` implementiert ihn fertig, ein Kanal muss ihn nicht anfassen. |
-| `capabilities` | `sender_identity` + `rooms` — **nur** Fähigkeiten, auf die heute eine Kontrakt-Operation verzweigt. Knöpfe und Dateien wurden bewusst **nicht** aufgenommen: keine Chat-Operation nutzt sie (Approval-Buttons laufen ausserhalb, über `telegram_bot.send_approval_telegram`). Kein Kontrakt auf Vorrat. |
+| `is_enabled()` / `is_configured()` | Two switches, because the existing code had two: room maintenance ran on the feature flag alone, sending additionally on token+chat ID. A single flag would have changed one of the two behaviours. |
+| `ensure_room(session, thread)` | One conversation room per thread/project (Telegram topic, in future a Slack channel). Idempotent, `None` = channel not ready (degrade, never throw). |
+| `resolve_thread_for_room(session, room)` | The reverse direction. Channel-specific, because the room ID hangs on a channel-owned column (`threads.telegram_topic_id`). |
+| `handle_task_done(session, task)` | Make "done" visible on the room (Telegram: `✓ …` + close the thread). |
+| `purge_rooms(older_than_days)` | The operator's 30-day rule, executed per channel. |
+| `send(room, OutboundChatMessage)` | The only truly channel-specific step of the output. |
+| `mirror_message(session, message)` | Channel entry into the neutral pipeline; `BaseChatAdapter` implements it ready-made, a channel does not have to touch it. |
+| `capabilities` | `sender_identity` + `rooms` — **only** capabilities on which a contract operation branches today. Buttons and files were deliberately **not** included: no chat operation uses them (approval buttons run outside, via `telegram_bot.send_approval_telegram`). No contract in advance. |
 
-Nicht im Kontrakt: das Auspacken eingehender Payloads (Telegram-Voice/STT,
-chat_id-Gate, künftig Slack-Signaturprüfung). Das ist pro Kanal so verschieden,
-dass eine gemeinsame Signatur nur ein `dict` durchreichen würde — der Kanal ruft
-stattdessen die neutrale Routing-Entscheidung `chat_inbound.route_inbound()`
-auf, sobald er Raum + Text hat.
+Not in the contract: unpacking incoming payloads (Telegram voice/STT, chat_id
+gate, in future Slack signature verification). That differs so much per channel
+that a common signature would merely pass a `dict` through — instead the channel
+calls the neutral routing decision `chat_inbound.route_inbound()` as soon as it
+has room + text.
 
-### 2. Absender-Identität ist ein eigenes Konzept, kein Formatierungsdetail
+### 2. Sender identity is a concept of its own, not a formatting detail
 
-Der Kern der alten Schwäche stand in einer Zeile:
-`text = f"{prefix}: {message.body}"`. Telegram sendet alles vom **selben Bot**,
-also *konnte* der Agentenname dort nur Text sein. Slack kann pro Nachricht
-Absendername und Avatar setzen.
+The core of the old weakness was in one line:
+`text = f"{prefix}: {message.body}"`. Telegram sends everything from the
+**same bot**, so the agent name *could* only be text there. Slack can set the
+sender name and avatar per message.
 
-Hätte der Kontrakt den fertigen String transportiert, wäre Telegrams technische
-Grenze zur Gewohnheit aller Kanäle geworden — Slack hätte „Rex: fertig“ vom
-MC-Bot gezeigt, statt eine Nachricht *von Rex*. Der Kontrakt führt Identität
-deshalb als Wert (`ChatSender(kind, display_name, agent_id)`); die neutrale
-Pipeline löst sie **einmal** auf, der Kanal rendert sie. Ein Kanal ohne
-Identitäts-Fähigkeit **degradiert sie sichtbar** (Telegram: Präfix) statt sie zu
-verlieren — dieses Gesetz prüft der TCK für jeden Adapter. Der Unterschied ist
-operativ, nicht ästhetisch: Mark muss immer wissen, *wer* etwas gesagt hat.
+Had the contract transported the finished string, Telegram's technical limit
+would have become the habit of all channels — Slack would have shown "agent-name: done"
+from the MC bot instead of a message *from the agent*. The contract therefore carries
+identity as a value (`ChatSender(kind, display_name, agent_id)`); the neutral
+pipeline resolves it **once**, the channel renders it. A channel without the
+identity capability **degrades it visibly** (Telegram: prefix) instead of
+losing it — the TCK checks this law for every adapter. The difference is
+operational, not aesthetic: the operator must always know *who* said something.
 
-Ein `ChatSender is None` heisst „der Kanal-Bot spricht selbst“ (Rückfrage bei
-unbekanntem Raum) — genau das Verhalten, das der alte `_reply`-Pfad hatte.
+A `ChatSender is None` means "the channel bot speaks itself" (follow-up question
+on an unknown room) — exactly the behaviour the old `_reply` path had.
 
-### 3. Kanal-Schalter (`CHAT_CHANNELS`)
+### 3. Channel switch (`CHAT_CHANNELS`)
 
-`settings.chat_channels` ist eine Komma-Liste (`"telegram"`, `"slack"`,
-`"telegram,slack"`). Leer = keine explizite Auswahl → jeder registrierte Kanal
-darf laufen. Darüber liegen die zwei Adapter-Flags. Zwei Selektoren:
-`enabled_chat_adapters()` (Raum-Pflege) und `sendable_chat_adapters()`
-(Versand). Damit ist der heutige Default **byte-gleich zum Bestand**: Telegram
-hängt weiter an `TELEGRAM_TEAM_CHAT_ENABLED`. Telegram ruhigstellen =
-`CHAT_CHANNELS=slack`; kein Code verschwindet. Kein aktiver Kanal ist ein
-first-class Zustand: alle neutralen Einstiegspunkte werden zu No-ops — kein
-Wurf, kein Fehler-Log (im TCK gegen `caplog` asserted).
+`settings.chat_channels` is a comma list (`"telegram"`, `"slack"`,
+`"telegram,slack"`). Empty = no explicit selection → every registered channel
+may run. On top of that sit the two adapter flags. Two selectors:
+`enabled_chat_adapters()` (room maintenance) and `sendable_chat_adapters()`
+(sending). The current default is thereby **byte-identical to the existing
+behaviour**: Telegram still hangs on `TELEGRAM_TEAM_CHAT_ENABLED`. Muting
+Telegram = `CHAT_CHANNELS=slack`; no code disappears. No active channel is a
+first-class state: all neutral entry points become no-ops — no throw, no error
+log (asserted against `caplog` in the TCK).
 
-### 4. Wo was jetzt wohnt
+### 4. Where what lives now
 
 ```
-chat_adapter.py   Kontrakt + Registry + Schalter + Katalog
-chat_outbound.py  neutral: Skip-Regeln, Identität, Ping-Regel, Nachtruhe, Fan-out
-chat_inbound.py   neutral: Routing-Entscheidung, Allgemein-Chat, Schleifenschutz-Kwargs
-chat_rooms.py     neutral: Fan-out für task-done + Purge-Tick
-chat_telegram.py  Telegram: Schalter, Transporte, Präfix-Degradation, Raum-Mapping
-telegram_*.py     unverändert in ihrer Aufgabe — jetzt hinter dem Adapter
+chat_adapter.py   contract + registry + switch + catalog
+chat_outbound.py  neutral: skip rules, identity, ping rule, quiet hours, fan-out
+chat_inbound.py   neutral: routing decision, general chat, loop-protection kwargs
+chat_rooms.py     neutral: fan-out for task-done + purge tick
+chat_telegram.py  Telegram: switch, transports, prefix degradation, room mapping
+telegram_*.py     unchanged in their task — now behind the adapter
 ```
 
-Die Telegram-Module behalten ihre öffentlichen Funktionen:
-`mirror_message_to_telegram` bleibt der dokumentierte Injektionspunkt (Fakes
-ohne Netz), `telegram_topics.handle_task_done` bleibt der einzige Ort von Marks
-Regel, welcher Themen-Besitzer ein `✓` bekommt.
+The Telegram modules keep their public functions:
+`mirror_message_to_telegram` stays the documented injection point (fakes
+without network), `telegram_topics.handle_task_done` stays the only place of the
+operator's rule on which topic owner gets a `✓`.
 
 ### 5. TCK (`tests/test_chat_adapter_tck.py` + `tests/chat_harnesses.py`)
 
-Parametrisiert über die **registrierten** Adapter. Jeder Adapter braucht eine
-Harness (Fake-Transport, Raum-Bindung, „Transport kaputtmachen“) — ein
-registrierter Adapter ohne Harness lässt den TCK **rot** werden, damit ein
-Kanal nicht ungeprüft mitlaufen kann. Geprüfte Gesetze: Identität wird getragen
-oder sichtbar degradiert · die neutralen Regeln werden benutzt statt nachgebaut
-(Schleifenschutz + Ping/Nachtruhe werden *durch* `adapter.mirror_message`
-geprüft) · nichts wirft bei totem Transport · unbekannter Raum wird nie geraten
-· der Schalter trägt mehrere Kanäle und einen sauberen Aus-Zustand.
+Parametrized over the **registered** adapters. Every adapter needs a harness
+(fake transport, room binding, "break the transport") — a registered adapter
+without a harness turns the TCK **red**, so that a channel cannot run along
+unchecked. Laws checked: identity is carried or visibly degraded · the neutral
+rules are used instead of rebuilt (loop protection + ping/quiet hours are
+checked *through* `adapter.mirror_message`) · nothing throws with a dead
+transport · an unknown room is never guessed · the switch supports several
+channels and a clean off state.
 
-## Alternativen
+## Alternatives
 
-- **Pro Kanal duplizieren** (Slack-Modul neben Telegram-Modul, beide von
-  `post_message` aufgerufen): billigster erster Schritt, aber die Regeln lägen
-  doppelt — Nachtruhe, Ping-Regel und Schleifenschutz sind genau die Stellen,
-  an denen Drift nicht auffällt (ein stummer Ping meldet sich nicht). Zusätzlich
-  hätte jede der sechs neutralen Fan-out-Stellen einen zweiten `if`-Zweig
-  bekommen. Verworfen.
-- **Telegram ersetzen statt abstrahieren** (Slack rein, Telegram raus): der
-  Operator will Telegram ausdrücklich als ruhiggestellten Zweitkanal behalten
-  (Mobil-Fallback, Sprachnachrichten-Ingest). Ausserdem hätte der Umbau die
-  laufende Zustellung angefasst statt sie nur umzuhängen — Risiko ohne Not.
-  Verworfen.
-- **Nur den Sende-Aufruf abstrahieren** (ein `send_chat_message(text)`-Helfer):
-  hätte den Präfix-String im Kontrakt zementiert und damit genau die Schwäche
-  konserviert, die diese ADR beseitigt. Verworfen.
-- **Ein einziges Aktiv-Flag statt `is_enabled`/`is_configured`**: hätte eines
-  der beiden bestehenden Gates geändert (Raum-Pflege lief ohne Credential-Check)
-  — also eine Verhaltensänderung im Refactoring. Verworfen.
-- **Inbound-Payload-Parsing in den Kontrakt** (`ingest(payload)`): Telegram
-  bringt Voice+STT und ein chat_id-Gate mit, Slack Signaturprüfung und Events —
-  eine gemeinsame Signatur wäre ein durchgereichtes `dict` ohne Aussage.
-  Verworfen zugunsten „Kanal parst, neutral routet“.
+- **Duplicate per channel** (Slack module next to Telegram module, both called
+  by `post_message`): cheapest first step, but the rules would exist twice —
+  quiet hours, ping rule and loop protection are exactly the places where drift
+  goes unnoticed (a silent ping does not report itself). In addition, each of
+  the six neutral fan-out points would have gained a second `if` branch.
+  Rejected.
+- **Replace Telegram instead of abstracting** (Slack in, Telegram out): the
+  operator explicitly wants to keep Telegram as a muted second channel (mobile
+  fallback, voice-message ingest). Also, the rebuild would have touched the
+  running delivery instead of merely rehooking it — risk without need.
+  Rejected.
+- **Abstract only the send call** (a `send_chat_message(text)` helper): would
+  have cemented the prefix string in the contract and thus preserved exactly the
+  weakness this ADR removes. Rejected.
+- **A single active flag instead of `is_enabled`/`is_configured`**: would have
+  changed one of the two existing gates (room maintenance ran without a
+  credential check) — i.e. a behaviour change inside a refactoring. Rejected.
+- **Inbound payload parsing in the contract** (`ingest(payload)`): Telegram
+  brings voice+STT and a chat_id gate, Slack signature verification and events —
+  a common signature would be a passed-through `dict` with no meaning.
+  Rejected in favour of "channel parses, neutral routes".
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Ein zweiter Kanal = eine Adapter-Datei + ein Registry-Eintrag + eine
-  Test-Harness. Keine neutrale Datei wird angefasst.
-- Absender-Identität ist Daten; ein Kanal, der mehr kann als Telegram, darf mehr
-  zeigen, ohne dass irgendwo ein String umgebaut wird.
-- Mehrere Kanäle gleichzeitig sind der Normalfall des Fan-outs, nicht ein
-  Sonderfall (ein ausfallender Kanal reisst die anderen nicht mit — getestet).
-- Die Regeln (Schleifenschutz, Ping, Nachtruhe, „nie raten“) existieren genau
-  einmal und werden für jeden Kanal *durch den TCK* eingefordert.
-- Telegram-Verhalten unverändert: alle bestehenden Telegram-Tests bleiben grün,
-  **ohne** dass eine davon angefasst wurde.
+### Positive
+- A second channel = one adapter file + one registry entry + one test harness.
+  No neutral file is touched.
+- Sender identity is data; a channel that can do more than Telegram may show
+  more, without a string being rebuilt anywhere.
+- Several channels at the same time are the normal case of the fan-out, not a
+  special case (a failing channel does not drag the others down — tested).
+- The rules (loop protection, ping, quiet hours, "never guess") exist exactly
+  once and are enforced for every channel *by the TCK*.
+- Telegram behaviour unchanged: all existing Telegram tests stay green,
+  **without** any of them being touched.
 
-### Negativ
-- Fünf neue Module statt zwei — mehr Dateien, mehr Sprünge beim Lesen. Der
-  Modulkopf jeder Datei sagt darum explizit, was neutral und was kanal-eigen ist.
-- `post_message(..., mirror_to_telegram=...)` heisst weiter so, obwohl der
-  Parameter kanal-neutral gemeint ist. Umbenennen hätte Tests und Aufrufer
-  angefasst — bewusste Kompatibilitätsschuld, im Docstring markiert. Gleiches
-  gilt für `main._telegram_topic_purge_loop` und seine Konstanten.
-- `TelegramChatAdapter.mirror_message` überschreibt die neutrale Default-
-  Implementierung, nur um durch `telegram_outbound.mirror_message_to_telegram`
-  zu laufen (Injektionspunkt der Bestandstests). Ein neuer Kanal soll das
-  **nicht** nachahmen — die Basisklasse ist der Normalfall.
-- Der TCK hängt an handgeschriebenen Fake-Transporten, nicht an aufgezeichneten
-  Live-Antworten wie der Pane-TCK (ADR-071). Eine Slack-API-Änderung fängt er
-  nicht; er fängt Kontraktbruch. Bewusster Unterschied: eine HTTP-API bricht
-  anders als ein TUI-Pane.
+### Negative
+- Five new modules instead of two — more files, more jumps when reading. The
+  module header of each file therefore states explicitly what is neutral and
+  what is channel-owned.
+- `post_message(..., mirror_to_telegram=...)` is still called that although the
+  parameter is meant channel-neutrally. Renaming would have touched tests and
+  callers — deliberate compatibility debt, marked in the docstring. The same
+  applies to `main._telegram_topic_purge_loop` and its constants.
+- `TelegramChatAdapter.mirror_message` overrides the neutral default
+  implementation, only to go through `telegram_outbound.mirror_message_to_telegram`
+  (injection point of the existing tests). A new channel should **not** imitate
+  this — the base class is the normal case.
+- The TCK relies on hand-written fake transports, not on recorded live
+  responses like the pane TCK (ADR-071). It does not catch a Slack API change;
+  it catches contract breaks. Deliberate difference: an HTTP API breaks
+  differently from a TUI pane.
 
-### Wo künftig aufpassen
-- Wer eine neutrale Regel ändert, ändert sie in `chat_outbound`/`chat_inbound` —
-  **nicht** in einem Adapter. Ein Adapter, der Regeln nachbaut, fällt im TCK auf
-  (die Sabotage-Probe hat genau das verifiziert).
-- Wer einen Kanal registriert, muss ihm eine Harness geben, sonst ist der TCK rot.
+### Where to watch out in future
+- Whoever changes a neutral rule changes it in `chat_outbound`/`chat_inbound` —
+  **not** in an adapter. An adapter that rebuilds rules is caught by the TCK
+  (the sabotage probe verified exactly that).
+- Whoever registers a channel must give it a harness, otherwise the TCK is red.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `backend/app/services/chat_adapter.py`,
+- Affected files: `backend/app/services/chat_adapter.py`,
   `chat_outbound.py`, `chat_inbound.py`, `chat_rooms.py`, `chat_telegram.py`,
   `telegram_outbound.py`, `telegram_inbound.py`, `messaging.py`,
   `task_lifecycle.py`, `routers/tasks.py`, `routers/agent_task_status.py`,
   `main.py`, `config.py`, `backend/tests/test_chat_adapter_tck.py`,
   `backend/tests/chat_harnesses.py`
-- Verwandte ADRs: ADR-064 (HostHarnessAdapter — dasselbe Registry-Muster),
-  ADR-071 (Adapter-Kontrakt + TCK — dasselbe Test-Muster), ADR-061
-  (Jarvis-Telegram-Inbound — teilt sich den einen getUpdates-Poller)
-- Kontext: Interaktionsmodell 2.0 (P2.3 Outbound-Spiegel, P2.4 Inbound-Ingest,
-  P3.1 Themen-Lebenszyklus)
+- Related ADRs: ADR-064 (HostHarnessAdapter — the same registry pattern),
+  ADR-071 (adapter contract + TCK — the same test pattern), ADR-061
+  (Jarvis Telegram inbound — shares the one getUpdates poller)
+- Context: interaction model 2.0 (P2.3 outbound mirror, P2.4 inbound ingest,
+  P3.1 topic lifecycle)

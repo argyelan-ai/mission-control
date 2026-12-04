@@ -115,7 +115,7 @@ Each earlier ADR is marked in its status line, not rewritten.
 |---|---|---|
 | ADR-085 Head per job | The north star "team = procedure + short-lived heads" (§7 decision 1); the head as the unit of work (§1); "MC becomes small" with the operator surface from the vendor (§2, §7 decision 5); the build stop on the Sessions chat (§4); the stop points (§8); the one-component-per-quarter limit (§6 rule 4) where a ready-made part or a module fits | The forbidden list for unattended heads (§7 decision 2); configure before building, the backend knows no harness details, crutches expire, swap test, watch list, open formats (§6 rules 1, 3, 5–8); pause, never delete (§5); the head launcher and night shift as built until stage 2 judges them |
 | ADR-086 Harness × runtime | The pair belongs to a head and the neutral path lives on the task detail (decisions 1 and 5 wording) | Cross-wise switching, the matrix as the single truth, local first, the proxy ban (decisions 2, 3, 4, 6); the pair now belongs to a chat |
-| ADR-089 Lead agent with hands | One fixed lead agent and two fixed agents (§4); voice as the lead agent's voice (§6); the build order B1–B15 | The never-list (§3) for any agent in any chat; the origin rule R3 (text from files, web or channels is information, not an instruction); the pause holds (Nachträge 2026-10-20 and 2026-11-13) while agents exist |
+| ADR-089 Lead agent with hands | One fixed lead agent and two fixed agents (§4); voice as the lead agent's voice (§6); the build order B1–B15 | The never-list (§3) for any agent in any chat; the origin rule R3 (text from files, web or channels is information, not an instruction); the pause holds (addenda 2026-10-20 and 2026-11-13) while agents exist |
 | ADR-090 Chat as remote control | The chat as a remote control limited to two fixed agents and a closed feature list (§1) | The chat is now the home of the product; how plugins, skills and MCP reach omp (§2); reliability first (§3); omp over ACP |
 | ADR-100 Foundation under every harness | "Not a competing chat app" and §5 (the MC chat only for harnesses without their own phone app) | The foundation spanning all harnesses (§1); the MCP rule for heads (§2); the binding rules for talking across harnesses (§6); the stop criterion (§8) |
 | ADR-101 MCP worker flow | Further work on it: deferred | The flow as built (#1026); stage 2 decides it together with the task page |
@@ -169,7 +169,7 @@ an open-source coding chat product with its own phone app):
 The operator chose A on 2026-11-17: notices through a third-party cloud are
 not acceptable, and one program from the start is wanted instead of two.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 Not a setting: this ADR sets a direction. Each stage's own ADRs answer the
 question for their parts. Principle 2 (model and harness per chat, switchable
@@ -205,7 +205,7 @@ This repository is public. Nothing is removed by this ADR. Pages, agents and
 heads keep working until a stage changes them; every removal comes in its
 own PR with evidence, a way back and release notes (principle 9).
 
-### Rückweg
+### Way back
 
 The direction is undone by a new ADR. No code, data or setting changes with
 this ADR.

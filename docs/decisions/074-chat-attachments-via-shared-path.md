@@ -1,127 +1,128 @@
-# ADR-074 — Chat-Anhänge über einen gemeinsamen Pfad statt über ein neues Protokoll
+# ADR-074 — Chat attachments via a shared path instead of a new protocol
 
 **Status:** Accepted
-**Datum:** 2026-08-19
+**Date:** 2026-08-19
 **Scope:** Backend/Services · Backend/API · Frontend/Pages · Security
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Die Sessions-Chat-Ansicht (ADR-073) konnte ausschliesslich Text zustellen: Die
-Eingabe tippt in die laufende TUI (tmux `send-keys`, bei Host-Agenten die
-WS-Brücke). Der Operator wollte Bilder und Dateien senden können — sein realer
-Arbeitsweg ist ein Screenshot mit `Cmd+Shift+4`, dann `Cmd+V`, und auf dem Handy
-ein Foto aus der Galerie oder frisch aus der Kamera.
+## Context
 
-Ein Anhang muss also bei einer CLI ankommen, die nur eine Zeile Text
-entgegennimmt. Naheliegend wäre ein Nebenkanal gewesen — ein eigener Endpunkt,
-der Bilddaten an den Agenten schiebt. Den kennt aber keine der vier Harnesses:
-Wir treiben interaktive CLIs fern, wir ersetzen sie nicht (ADR-072).
+The sessions chat view (ADR-073) could only deliver text: the input types into
+the running TUI (tmux `send-keys`, or the WS bridge for host agents). The
+operator wanted to be able to send images and files — his real workflow is a
+screenshot with `Cmd+Shift+4`, then `Cmd+V`, and on the phone a photo from the
+gallery or fresh from the camera.
 
-Die entscheidende Beobachtung: Alle Harnesses **lesen Dateien über Pfade**. Es
-braucht also keinen neuen Transportweg, sondern nur einen Pfad, der auf beiden
-Seiten derselbe ist.
+So an attachment has to reach a CLI that only accepts a single line of text.
+The obvious option would have been a side channel — a dedicated endpoint that
+pushes image data to the agent. But none of the four harnesses has one: we
+remote-control interactive CLIs, we do not replace them (ADR-072).
 
-Zwei weitere Anforderungen kamen vom Operator und sind bindend:
+The decisive observation: all harnesses **read files via paths**. So no new
+transport is needed, only a path that is the same on both sides.
 
-1. **Alle Agenten, alle Dateitypen.** Ob ein Agent eine Datei versteht, ist nicht
-   die Zusage des UI. Keine Harness-Gates, keine MIME-Liste.
-2. Der Weg muss auf **Desktop und Handy** funktionieren.
+Two further requirements came from the operator and are binding:
 
-## Entscheidung
+1. **All agents, all file types.** Whether an agent understands a file is not
+   the UI's promise. No harness gates, no MIME list.
+2. The route must work on **desktop and phone**.
 
-Ein Anhang wird als **Agenten-Referenz** unter
-`~/.mc/references/agent/<agent-id>/<prüfsumme>-<name>` abgelegt, und sein
-**absoluter Pfad** wird der Nachricht als eigene Zeile angehängt
-(`[Anhang: /pfad]`). Die CLI liest die Datei selbst.
+## Decision
 
-Abgelegt wird über `services/reference_ingest.py` — dieselbe Ablage, die der
-References-Upload und der Slack-Datei-Ingest benutzen. Die Besitz-Art
-`reference_files.agent_id` (Migration 0172) beschreibt exakt diesen Fall: eine
-Datei, die der Operator top-level im Chat schickt, gehört dem AGENTEN und
-keiner Aufgabe. Die zwei Regeln, die für einen laufenden Chat nicht passen,
-sind dort Parameter geworden statt ein Grund für eine zweite Ablage:
-`allowed_mimes=None` (alle Dateitypen) und `max_files=None` (kein 20er-Deckel).
-Die Voreinstellung bleibt streng — References-Upload und Slack-Ingest
-verhalten sich unverändert.
+An attachment is stored as an **agent reference** under
+`~/.mc/references/agent/<agent-id>/<checksum>-<name>`, and its
+**absolute path** is appended to the message as its own line
+(`[Anhang: /pfad]`, i.e. "[Attachment: /path]"). The CLI reads the file itself.
 
-Dieser Ordner wurde gewählt, weil er in **jeden** Agenten-Container unter *exakt
-demselben absoluten Pfad* gemountet ist (`${HOME}/.mc/references:${HOME}/.mc/references:ro`)
-und Host-Agenten ihn ohnehin direkt lesen. Ein Pfad gilt damit überall — es gibt
-keine Übersetzung pro Agent und keine Kopie.
+Storage goes through `services/reference_ingest.py` — the same store that the
+References upload and the Slack file ingest use. The ownership kind
+`reference_files.agent_id` (migration 0172) describes exactly this case: a
+file the operator sends top-level in the chat belongs to the AGENT and not to a
+task. The two rules that do not fit a running chat have become parameters there
+instead of a reason for a second store: `allowed_mimes=None` (all file types)
+and `max_files=None` (no cap of 20). The default stays strict — the References
+upload and the Slack ingest behave unchanged.
 
-Der Verlauf gewinnt die Kacheln aus dem Text zurück (`attachments.ts`). Das
-Transkript der CLI bleibt die einzige Quelle: Ein Nebenkanal wäre eine Quelle,
-die der Chat nach einem Neuladen nicht mehr anzeigen könnte.
+This folder was chosen because it is mounted into **every** agent container at
+*exactly the same absolute path* (`${HOME}/.mc/references:${HOME}/.mc/references:ro`)
+and host agents read it directly anyway. One path therefore applies everywhere —
+there is no per-agent translation and no copy.
 
-## Alternativen
+The history recovers the tiles from the text (`attachments.ts`). The CLI's
+transcript remains the only source: a side channel would be a source that the
+chat could no longer display after a reload.
 
-- **Eigener Anhang-Kanal zur CLI** (Bilddaten direkt an den Agenten) → Verworfen:
-  Keine der vier Harnesses hat einen solchen Eingang. Es hätte bedeutet, die CLI
-  zu ersetzen statt sie fernzusteuern — die Grenze, die ADR-072 zieht.
-- **Ablage unter `~/.mc/workspaces/<slug>/uploads/`** (der erste Entwurf) →
-  Verworfen: Der Workspace-Mount heisst im Container `/workspace`, auf dem Host
-  aber anders. Das hätte eine Pfad-Übersetzung pro Agent gebraucht — und für
-  Host-Agenten wie Boss, die keinen solchen Mount haben, gar nicht funktioniert.
-- **Ablage unter dem registrierten `attachments`-Root** → Verworfen: Der Root ist
-  in `fs_roots` eingetragen, existiert auf der Platte aber nicht und ist nirgends
-  gemountet. Nutzbar erst nach einer Compose-Änderung und einem Neubau aller
-  Container — Aufwand ohne Gegenwert, da `references` bereits überall liegt.
-- **Eine zweite Ablage neben `reference_ingest`** (`services/chat_attachments.py`,
-  der erste Entwurf dieser ADR) → Verworfen und zurückgebaut: Begründet war sie
-  mit dem 20-Dateien-Limit und der MIME-Allowlist — beides Hindernisse, die
-  Parameter sein mussten und keine Rechtfertigung für einen parallelen
-  Speicherpfad. Der Preis war real: Anhänge blieben beim Löschen ihres Agenten
-  verwaist liegen (`delete_references_for(agent_id=…)` räumt nur Referenzen ab),
-  es gab keine DB-Zeile, und der Traversal-Guard, das Prüfsummen-Präfix und die
-  realpath-Gegenprobe existierten doppelt. Umgekehrt hat der Rückbau dem
-  gemeinsamen Speicher etwas gebracht, das er noch nicht hatte: **atomares
-  Schreiben** (`.part` → `os.replace`) — vorher konnte ein Abbruch mitten im
-  Schreiben eine halbe Datei unter dem Zielnamen hinterlassen, die der Agent
-  ohne Fehlermeldung liest. Das gilt jetzt für alle drei Wege.
+## Alternatives
 
-## Konsequenzen
+- **Dedicated attachment channel to the CLI** (image data directly to the agent)
+  → Rejected: none of the four harnesses has such an input. It would have meant
+  replacing the CLI instead of remote-controlling it — the boundary ADR-072 draws.
+- **Storage under `~/.mc/workspaces/<slug>/uploads/`** (the first draft) →
+  Rejected: the workspace mount is called `/workspace` in the container, but
+  something else on the host. That would have needed a per-agent path
+  translation — and would not have worked at all for host agents,
+  which have no such mount.
+- **Storage under the registered `attachments` root** → Rejected: the root is
+  registered in `fs_roots`, but does not exist on disk and is not mounted
+  anywhere. Usable only after a compose change and a rebuild of all
+  containers — effort with no payoff, since `references` is already everywhere.
+- **A second store next to `reference_ingest`** (`services/chat_attachments.py`,
+  the first draft of this ADR) → Rejected and rolled back: it was justified by
+  the 20-file limit and the MIME allowlist — both obstacles that had to become
+  parameters and were no justification for a parallel storage path. The price
+  was real: attachments stayed behind orphaned when their agent was deleted
+  (`delete_references_for(agent_id=…)` only cleans up references), there was no
+  DB row, and the traversal guard, the checksum prefix and the realpath
+  counter-check existed twice. Conversely, the rollback gave the shared store
+  something it did not have yet: **atomic writing** (`.part` → `os.replace`) —
+  before, an abort in the middle of writing could leave a half file under the
+  target name, which the agent reads without any error message. This now
+  applies to all three routes.
 
-### Positiv
+## Consequences
 
-- Kein neues Protokoll, kein Nebenkanal, keine Änderung an den CLIs.
-- Ein Pfad für alle Harnesses **und** für Host-Agenten.
-- Der Verlauf bleibt vollständig aus dem Transkript rekonstruierbar.
-- Live bewiesen vor dem Bau: Testbild abgelegt, der Agent hat den Bildinhalt
-  korrekt wiedergegeben.
+### Positive
 
-### Negativ
+- No new protocol, no side channel, no change to the CLIs.
+- One path for all harnesses **and** for host agents.
+- The history stays fully reconstructible from the transcript.
+- Proven live before the build: a test image was stored, the agent reproduced
+  the image content correctly.
 
-- **Die Freigabe aller Dateitypen zog eine Sicherheitsänderung nach sich.** Der
-  Files-Browser lieferte bisher jede Datei inline mit Endungs-MIME aus; geschützt
-  war das allein durch die MIME-Allowlist der References-Uploads (Review-Fund M1,
-  Stored XSS im App-Origin). Mit freien Uploads trägt diese Annahme nicht mehr.
-  `fs_service.read_stream` liefert aktive Inhalte (HTML/SVG/XML/JS) darum ab
-  jetzt **immer** als Download mit neutralem Content-Type aus — für **alle**
-  Files-Roots, nicht nur für den Chat. Das ist eine repo-weite
-  Verhaltensänderung: Wer bisher eine SVG-Vorschau im Datei-Browser erwartet hat,
-  bekommt nun einen Download.
-- Der Ordner wächst. Es gibt **kein Alters-Fenster**: Anhänge verschwinden mit
-  ihrem Agenten (`delete_references_for(agent_id=…)` beim Löschen des Agenten),
-  so wie jede andere Referenz auch. Ein zusätzlicher 30-Tage-Lauf über denselben
-  Baum wäre eine zweite Aufräum-Regel für dieselben Dateien gewesen — und er
-  hätte Anhänge unter noch existierenden Nachrichten weggeräumt, deren Pfad im
-  Transkript stehenbleibt. Bewusst in Kauf genommen: Wer nie einen Agenten
-  löscht, sammelt Anhänge an; das ist im Files-Browser sichtbar und von Hand
-  löschbar.
-- Die Erkennung „ist das ein Bild?" existiert doppelt (Backend für die Antwort,
-  Frontend für die Rückgewinnung aus dem Transkripttext). Beide Listen müssen
-  zusammen gepflegt werden.
-- Ob ein Agent den Anhang wirklich lesen kann, verspricht das UI bewusst nicht.
+### Negative
 
-## Referenzen
+- **Allowing all file types brought a security change with it.** Until now the
+  Files browser served every file inline with an extension-based MIME; the only
+  protection was the MIME allowlist of the References uploads (review finding
+  M1, stored XSS in the app origin). With free uploads this assumption no longer
+  holds. `fs_service.read_stream` therefore now **always** serves active content
+  (HTML/SVG/XML/JS) as a download with a neutral content type — for **all**
+  Files roots, not only for the chat. This is a repo-wide behaviour change:
+  anyone who used to expect an SVG preview in the file browser now gets a
+  download.
+- The folder grows. There is **no age window**: attachments disappear with
+  their agent (`delete_references_for(agent_id=…)` when the agent is deleted),
+  like any other reference. An additional 30-day run over the same tree would
+  have been a second cleanup rule for the same files — and it would have
+  removed attachments under still-existing messages whose path remains in the
+  transcript. Knowingly accepted: whoever never deletes an agent accumulates
+  attachments; this is visible in the Files browser and can be deleted by hand.
+- The detection "is this an image?" exists twice (backend for the response,
+  frontend for the recovery from the transcript text). Both lists have to be
+  maintained together.
+- Whether an agent can really read the attachment is deliberately not promised
+  by the UI.
 
-- Betroffene Dateien: `backend/app/services/reference_ingest.py`
-  (`allowed_mimes` / `max_files` / atomares Schreiben / `is_image_reference`),
+## References
+
+- Affected files: `backend/app/services/reference_ingest.py`
+  (`allowed_mimes` / `max_files` / atomic writing / `is_image_reference`),
   `backend/app/routers/agent_chat.py` (`POST /agents/{id}/chat/attachment`),
-  `backend/app/services/fs_service.py` (`read_stream`, aktive Inhalte),
+  `backend/app/services/fs_service.py` (`read_stream`, active content),
   `frontend-v2/src/components/chat/Composer.tsx`,
   `frontend-v2/src/components/chat/attachments.ts`,
   `frontend-v2/src/components/chat/ChatAttachmentTile.tsx`,
   `frontend-v2/src/hooks/useAuthBlob.ts`
-- Verwandte ADRs: ADR-072 (Adapter-Kontrakt), ADR-073 (Transkript-Tailing),
-  ADR-053 (Referenz-Dateien), ADR-022 (`~/.mc`-Layout)
+- Related ADRs: ADR-072 (adapter contract), ADR-073 (transcript tailing),
+  ADR-053 (reference files), ADR-022 (`~/.mc` layout)

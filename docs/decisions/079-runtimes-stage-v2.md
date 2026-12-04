@@ -1,130 +1,131 @@
-# ADR-079 — Runtimes-Seite v2 „Die Bühne" (Fleet-Tab hinter Schalter)
+# ADR-079 — Runtimes page v2 "The Stage" (Fleet tab behind a switch)
 
-**Status:** Accepted — v2 ist Standard seit 06.09.2026, v1 (`SlotStage`,
-`NEXT_PUBLIC_RUNTIMES_STAGE`-Schalter) in PR 6 „Schliff" entfernt. `FleetStage`
-ist jetzt der einzige Fleet-Tab, kein Rebuild-Flag mehr nötig.
-**Datum:** 2026-09-06
+**Status:** Accepted — v2 has been the default since 06.09.2026, v1 (`SlotStage`,
+`NEXT_PUBLIC_RUNTIMES_STAGE` switch) was removed in PR 6 "polish". `FleetStage`
+is now the only Fleet tab, no rebuild flag needed any more.
+**Date:** 2026-09-06
 **Scope:** Frontend/State
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Die heutige Fleet-Ansicht (`SlotStage.tsx`) zeigt eine Kachel je **Box** (Host-Slot).
-Läuft ein Modell als Duo über zwei Boxen, sieht der Operator zwei fast identische
-Kacheln (Head zeigt das volle Modell, Worker eine abgespeckte Kopie) statt EINES
-zusammenhängenden Bildes „ein Modell läuft über zwei Boxen". Mark hat dazu am
-06.09.2026 die Spezifikation `docs/specs/runtimes-buehne-v2.md` abgenommen (Mockup:
-`runtimes-a.tpl.html`/`build-a.py`): ein laufendes Modell wird zu **einer Karte**
-(„Bühne") mit den beteiligten Boxen als **Mitgliedern**, statt einer Kachel je Box.
+## Context
 
-Der Umbau ist gross genug (neue Gruppierungslogik auf Modell- statt Box-Ebene, neues
-Lauflicht/Wärmestreifen-Vokabular, neue Datenquelle Puls/`GET /hosts/{id}/pulse`) um
-ihn hinter einem Schalter zu bauen, statt `SlotStage` in-place zu ersetzen — Mark
-braucht eine Klick-Abnahme (Desktop + Handy), bevor v2 zum Standard wird, und drei
-Backend-PRs (Puls, Stop↔Autostart, Telemetrie-Verlauf) laufen parallel zu diesem
-Frontend-PR.
+The current Fleet view (`SlotStage.tsx`) shows one tile per **box** (host slot).
+If a model runs as a duo across two boxes, the operator sees two almost identical
+tiles (the head shows the full model, the worker a stripped-down copy) instead of ONE
+coherent picture "one model runs across two boxes". On 06.09.2026 the operator approved the specification
+`docs/specs/runtimes-buehne-v2.md` for this (mockup:
+`runtimes-a.tpl.html`/`build-a.py`): a running model becomes **one card**
+("stage") with the participating boxes as **members**, instead of one tile per box.
 
-## Entscheidung
+The rebuild is large enough (new grouping logic at model level instead of box level, new
+flow-light/heat-strip vocabulary, new data source pulse/`GET /hosts/{id}/pulse`) to
+build it behind a switch instead of replacing `SlotStage` in place — the operator
+needs a click acceptance (desktop + phone) before v2 becomes the default, and three
+backend PRs (pulse, stop↔autostart, telemetry history) run in parallel to this
+frontend PR.
 
-Neue Fleet-Ansicht (`frontend-v2/src/app/runtimes/stage/`) hinter
-`NEXT_PUBLIC_RUNTIMES_STAGE` — `v1` (Standard, `SlotStage`) oder `v2` (`FleetStage`).
-`page.tsx`'s Fleet-Tab verzweigt auf den Flag; kein anderer Tab ändert sich.
+## Decision
 
-- **`FleetStage.tsx`** gruppiert `stageGroups` auf Modell-Ebene: `buildStages()`
-  (reine Funktion, kein Hook) nimmt pro Host-Gruppe die von `pickServing()`
-  gewählte laufende Runtime und fasst ihren Host plus `member_hosts` zu EINER
-  Bühne zusammen. Boxen ohne laufendes Modell werden `FreeBox`, boxen aus
-  `sleepingGroups` werden `AsleepBox`. Läuft nichts und ist mindestens eine Box
-  frei (keine schlafende dabei), zeigt die Seite den Leer-Zustand.
-- **`Stage.tsx`** rendert die vier Zonen aus der Spec (Lauflicht `FlowEdge`,
-  Lebenszeichen + Wärmestreifen `HeatStrip`, Instrumente `KpiRow`, Mitglieder
-  `MemberRowContainer`, Aktionen `ActionBar`/`PhaseBar` je nach Zustand).
-- **Puls** (`GET /hosts/{id}/pulse`, PR 1, Backend parallel in Arbeit): der
-  API-Client (`api.hosts.pulse`) fängt jeden Fehler (inkl. 404, solange der
-  Endpoint nicht deployt ist) ab und liefert `available:false` statt eines
-  Rejects — die Bühne zeigt dann leere Zellen, nie ein Fehlerbanner.
-- **Stop↔Autostart-Dispatch-Gate** (PR 2, Backend parallel in Arbeit): `ActionBar`
-  ruft `api.runtimes.stop(id, {force})`; ein 409 mit `{agent, task}` im Body zeigt
-  eine inline Bestätigungszeile („Stop anyway") statt `window.confirm`, ein Klick
-  wiederholt mit `force:true`. Die genaue Form des 409-Bodys ist eine Annahme aus
-  der Spec, solange der Backend-PR nicht gemergt ist.
-- **HONESTY RULE** (aus `SlotStage.tsx` übernommen): `Runtime` trägt keine
-  Startzeit — die Karte zeigt darum keine erfundene Laufzeit („up 2 h 41" bleibt
-  Mockup-Referenz, keine Feld-Vorgabe).
-- Bestehende Bauteile bleiben unverändert nutzbar: `Meter`-Ersatz mit
-  `transform: scaleX` (neu in `MemberRow.tsx`, keine Layout-Eigenschaft
-  animiert), `HostRecipeSwitcher` (Switch-model-Auslöser), `PhaseIndicator`
-  (jetzt aus `SlotStage.tsx` exportiert, von `PhaseBar.tsx` wiederverwendet),
-  `DeviceModeStrip` (kompakter Modus-Vierer, unverändert wiederverwendet),
-  `grouping.ts` (`pickServing`/`pickSlot`, unverändert).
+New Fleet view (`frontend-v2/src/app/runtimes/stage/`) behind
+`NEXT_PUBLIC_RUNTIMES_STAGE` — `v1` (default, `SlotStage`) or `v2` (`FleetStage`).
+`page.tsx`'s Fleet tab branches on the flag; no other tab changes.
+
+- **`FleetStage.tsx`** groups `stageGroups` at model level: `buildStages()`
+  (pure function, no hook) takes, per host group, the running runtime chosen by `pickServing()`
+  and combines its host plus `member_hosts` into ONE
+  stage. Boxes without a running model become `FreeBox`, boxes from
+  `sleepingGroups` become `AsleepBox`. If nothing is running and at least one box is
+  free (no sleeping one among them), the page shows the empty state.
+- **`Stage.tsx`** renders the four zones from the spec (flow light `FlowEdge`,
+  sign of life + heat strip `HeatStrip`, instruments `KpiRow`, members
+  `MemberRowContainer`, actions `ActionBar`/`PhaseBar` depending on state).
+- **Pulse** (`GET /hosts/{id}/pulse`, PR 1, backend in progress in parallel): the
+  API client (`api.hosts.pulse`) catches every error (incl. 404, as long as the
+  endpoint is not deployed) and returns `available:false` instead of a
+  reject — the stage then shows empty cells, never an error banner.
+- **Stop↔autostart dispatch gate** (PR 2, backend in progress in parallel): `ActionBar`
+  calls `api.runtimes.stop(id, {force})`; a 409 with `{agent, task}` in the body shows
+  an inline confirmation row ("Stop anyway") instead of `window.confirm`, a click
+  retries with `force:true`. The exact shape of the 409 body is an assumption from
+  the spec as long as the backend PR is not merged.
+- **HONESTY RULE** (taken over from `SlotStage.tsx`): `Runtime` carries no
+  start time — the card therefore shows no invented uptime ("up 2 h 41" remains a
+  mockup reference, not a field requirement).
+- Existing building blocks remain usable unchanged: `Meter` replacement with
+  `transform: scaleX` (new in `MemberRow.tsx`, no layout property
+  animated), `HostRecipeSwitcher` (switch-model trigger), `PhaseIndicator`
+  (now exported from `SlotStage.tsx`, reused by `PhaseBar.tsx`),
+  `DeviceModeStrip` (compact mode quad, reused unchanged),
+  `grouping.ts` (`pickServing`/`pickSlot`, unchanged).
 
 ### Cockpit (PR 5, `stage/cockpit/`)
 
-Das Zahnrad auf `ActionBar`/`FreeBox`/`AsleepBox` öffnet seit PR 5 `BoxCockpit`
-statt des alten `RuntimeDetailPanel` (das bleibt nur noch für Cloud/Unassigned-
-Runtimes in `page.tsx`'s Register-Tab). `FleetStage.tsx` hält den Cockpit-
-Zustand selbst (`{members, runtime, activeHostId}`) statt ihn nach `page.tsx`
-zu heben — die Bühne kennt bereits alle Mitglieder einer Karte, ein zweiter
-Lookup dort wäre doppelte Arbeit.
+Since PR 5, the gear icon on `ActionBar`/`FreeBox`/`AsleepBox` opens `BoxCockpit`
+instead of the old `RuntimeDetailPanel` (which remains only for cloud/unassigned
+runtimes in `page.tsx`'s Register tab). `FleetStage.tsx` holds the cockpit
+state itself (`{members, runtime, activeHostId}`) instead of lifting it to `page.tsx` —
+the stage already knows all members of a card, a second lookup there would be duplicated work.
 
-- **Drawer/Sheet-Mechanik**: `SlideOverPanel` bekam einen neuen `hideHeader`-
-  Schalter (backward-kompatibel, Default `false`) — das Cockpit braucht einen
-  eigenen Kopf (Boxname + Mono-Fakten + Box-Umschalter bei Duo) statt des
-  generischen Panel-Titels, aber will Backdrop/Bottom-Sheet/Esc/Motion nicht
-  zweimal bauen.
-- **Fünf Gruppen** (`TelemetryChart`, `ModeList`, `AutostartGroup`,
-  `ConnectionGroup`, `RecipeGroup`) in der Anatomie [Label 92px | Inhalt]
-  (`.cockpit-grp`, Container-Query wie `.stage-kpi`).
-- **`ModeList`** teilt sich `useDeviceModeControl` (jetzt aus
-  `DeviceControl.tsx` exportiert) mit dem Vierer auf der Karte — ein
-  Mutations-Pfad, damit Karte und Cockpit nie auseinanderlaufen können.
-- **Telemetrie-Verlauf** (`GET /hosts/{id}/metrics/history`, PR 3): der
-  Backend-PR ist zum Zeitpunkt von PR 5 noch nicht gemergt.
-  `api.hosts.metricsHistory()` fängt jeden Fehler (inkl. 404) ab und liefert
-  `{points:[]}` — derselbe Honesty-Fallback wie `api.hosts.pulse()`; das
-  Diagramm zeigt dann "collecting…" statt eines Fehlers.
-- **HONESTY-Lücken, bewusst offen gelassen** statt erfundener Felder:
-  Autostart zeigt die letzten Start-**Ereignisse** nicht als Zeitleiste
-  (`ActivityEvent` trägt kein `host_id` — keine Korrelation ohne Raten
-  möglich), sondern fällt auf `HostAutostartStatus.last_attempt_at`/
-  `last_result` zurück (eine Zeile). Der Log-Pfad aus dem Mockup entfällt
-  ganz (kein Backend-Feld trägt ihn). Die Fan-Prozentzahl in Mode/Telemetry
-  entfällt ebenso (`DeviceState` trägt keine).
+- **Drawer/sheet mechanics**: `SlideOverPanel` got a new `hideHeader`
+  switch (backward-compatible, default `false`) — the cockpit needs its
+  own header (box name + mono facts + box switcher for duo) instead of the
+  generic panel title, but does not want to build backdrop/bottom sheet/Esc/motion
+  twice.
+- **Five groups** (`TelemetryChart`, `ModeList`, `AutostartGroup`,
+  `ConnectionGroup`, `RecipeGroup`) in the anatomy [label 92px | content]
+  (`.cockpit-grp`, container query like `.stage-kpi`).
+- **`ModeList`** shares `useDeviceModeControl` (now exported from
+  `DeviceControl.tsx`) with the quad on the card — one
+  mutation path, so card and cockpit can never drift apart.
+- **Telemetry history** (`GET /hosts/{id}/metrics/history`, PR 3): the
+  backend PR is not yet merged at the time of PR 5.
+  `api.hosts.metricsHistory()` catches every error (incl. 404) and returns
+  `{points:[]}` — the same honesty fallback as `api.hosts.pulse()`; the
+  chart then shows "collecting…" instead of an error.
+- **HONESTY gaps, deliberately left open** instead of invented fields:
+  Autostart does not show the latest start **events** as a timeline
+  (`ActivityEvent` carries no `host_id` — no correlation possible without
+  guessing), but falls back to `HostAutostartStatus.last_attempt_at`/
+  `last_result` (one line). The log path from the mockup is dropped
+  entirely (no backend field carries it). The fan percentage in mode/telemetry
+  is likewise dropped (`DeviceState` carries none).
 
-## Alternativen
+## Alternatives
 
-- **`SlotStage.tsx` in-place umbauen:** verworfen — kein Rückweg ohne Redeploy,
-  und drei Backend-Verträge (Puls/Stop-Gate/Telemetrie-Verlauf) sind zum
-  Zeitpunkt dieses PRs noch nicht gemergt. Ein Schalter erlaubt, das Frontend
-  vor den Backend-PRs zu liefern und erst nach Marks Klick-Abnahme umzuschalten.
-- **Grouping auf Box-Ebene belassen, nur die Optik ändern:** verworfen — die
-  Spec verlangt explizit „ein Modell = eine Karte", das ist eine
-  Daten-/Gruppierungs-Änderung, keine reine CSS-Änderung.
+- **Rebuild `SlotStage.tsx` in place:** rejected — no way back without a redeploy,
+  and three backend contracts (pulse/stop gate/telemetry history) are not yet merged
+  at the time of this PR. A switch allows delivering the frontend
+  before the backend PRs and only switching over after the operator's click acceptance.
+- **Keep grouping at box level, only change the look:** rejected — the
+  spec explicitly demands "one model = one card"; that is a
+  data/grouping change, not a pure CSS change.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Ein Duo-Modell ist als EIN zusammenhängendes Bild lesbar statt zwei Kacheln.
-- Rückweg ist ein Flag-Flip (Rebuild), kein Rollback von Datenmodell-Änderungen —
-  `FleetStage`/`Stage`/… fassen nichts an, was `SlotStage` liest oder schreibt.
-- Puls-Endpoint-Abwesenheit (Backend-PR 1 noch nicht deployt) bricht die Seite
-  nicht — geprüft über `api.hosts.pulse`'s eigenen Catch-all.
+### Positive
+- A duo model is readable as ONE coherent picture instead of two tiles.
+- The way back is a flag flip (rebuild), not a rollback of data-model changes —
+  `FleetStage`/`Stage`/… touch nothing that `SlotStage` reads or writes.
+- The absence of the pulse endpoint (backend PR 1 not yet deployed) does not break the page
+  — verified via `api.hosts.pulse`'s own catch-all.
 
-### Negativ
-- Zwei parallele Fleet-Implementierungen (`SlotStage` + `stage/`) bis Welle 6
-  (Schliff) `SlotStage` entfernt — doppelte Wartung für die Übergangszeit.
-- Der Stop-Dispatch-Gate-409-Vertrag ist eine Annahme; ändert der gemergte
-  Backend-PR die Form (z.B. `detail` als String statt `{agent,task}`-Objekt),
-  muss `ActionBar.tsx`'s `parseStopConflict()` nachgezogen werden.
-- „Speed solo" (Zone 2) hat noch keine Datenquelle (Katalog-/Bench-Feld fehlt im
-  Frontend-Vertrag) — die Karte zeigt „–", bis das nachkommt.
+### Negative
+- Two parallel Fleet implementations (`SlotStage` + `stage/`) until wave 6
+  (polish) removes `SlotStage` — double maintenance for the transition period.
+- The stop dispatch gate 409 contract is an assumption; if the merged
+  backend PR changes the shape (e.g. `detail` as a string instead of an `{agent,task}` object),
+  `ActionBar.tsx`'s `parseStopConflict()` must be updated.
+- "Speed solo" (zone 2) has no data source yet (catalog/bench field is missing in the
+  frontend contract) — the card shows "–" until that follows.
 
-## Referenzen
+## References
 
-- Spec: `docs/specs/runtimes-buehne-v2.md` (Worktree `buehne-spec`)
-- Betroffene Dateien: `frontend-v2/src/app/runtimes/stage/*`,
-  `frontend-v2/src/app/runtimes/page.tsx` (Schalter + Fleet-Tab-Zweig),
-  `frontend-v2/src/app/runtimes/SlotStage.tsx` (nur `PhaseIndicator` exportiert),
+- Spec: `docs/specs/runtimes-buehne-v2.md` (worktree `buehne-spec`)
+- Affected files: `frontend-v2/src/app/runtimes/stage/*`,
+  `frontend-v2/src/app/runtimes/page.tsx` (switch + Fleet tab branch),
+  `frontend-v2/src/app/runtimes/SlotStage.tsx` (only `PhaseIndicator` exported),
   `frontend-v2/src/lib/api.ts` (`hosts.pulse`, `runtimes.stop({force})`),
   `frontend-v2/src/lib/types.ts` (`HostPulse`, `RuntimeStopConflict`,
   `RuntimeActionResult.autostart_disabled`)
-- Verwandte ADRs: ADR-076 (Round-Shape-Sprache), ADR-078 (Slot-Runtime/Box-URL)
+- Related ADRs: ADR-076 (round-shape language), ADR-078 (slot runtime/box URL)

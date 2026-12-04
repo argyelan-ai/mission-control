@@ -1,233 +1,234 @@
-# ADR-075 — Multi-Agent-Gruppenchat auf comm_v2-Threads
+# ADR-075 — Multi-agent group chat on comm_v2 threads
 
 **Status:** Accepted
-**Datum:** 2026-08-20
+**Date:** 2026-08-20
 **Scope:** Backend/DB + Backend/Delivery + Frontend/Sessions
 
-> Nummer 075 (nicht 074): ADR-074 ist von PR #330 (Chat-Anhänge) belegt —
-> gleiche Kollisionsvermeidung wie bei Migration 0180 (offener PR zuerst).
+_Translated from German 2026-12; content unchanged._
 
-## Kontext
+> Number 075 (not 074): ADR-074 is taken by PR #330 (chat attachments) —
+> same collision avoidance as with migration 0180 (open PR first).
 
-Mark will Gruppen aus beliebigen Agenten mit einem Pflicht-Ziel: autonome
-Research-/Diskussions-Runden UND Live-Mitchatten, Ergebnis als Verlauf plus
-lebendes Dokument. Drei Systeme boten sich als Unterbau an: der Sessions-Chat
-(ADR-073), die Meetings-Altlast (`agent_meetings`, Phase-31-Torso) und das
-comm_v2-Thread-System (Interaction Model 2.0).
+## Context
 
-Live-Befunde (2026-08-20): Der Sessions-Chat ist ein read-only Spiegel EINES
-CLI-Transkripts — strukturell nicht gruppenfähig. Die Meetings-Tabellen haben
-0 Zeilen, keinen funktionierenden Zustellweg (`_send_and_wait` ist ein
-Platzhalter) und keine UI. comm_v2 trägt dagegen N Leser pro Thread schon
-heute (AgentThreadCursor mit Composite-PK), inklusive Nudge+Pull, Mentions
-und Antwort-Pfad.
+The operator wants groups of arbitrary agents with one mandatory goal: autonomous
+research/discussion rounds AND live chatting along, with the result as a history plus a
+living document. Three systems were candidates as a foundation: the sessions chat
+(ADR-073), the meetings legacy (`agent_meetings`, a Phase-31 stub) and the
+comm_v2 thread system (Interaction Model 2.0).
 
-## Entscheidung
+Live findings (2026-08-20): The sessions chat is a read-only mirror of ONE
+CLI transcript — structurally not group-capable. The meetings tables have
+0 rows, no working delivery path (`_send_and_wait` is a
+placeholder) and no UI. comm_v2, by contrast, already carries N readers per thread
+today (AgentThreadCursor with a composite PK), including nudge+pull, mentions
+and the reply path.
 
-**Eine Gruppe = ein `Thread(kind="group")` + `agent_groups`-Config +
-`group_members` — kein neues Nachrichtensystem.** Teilnahme-Scope läuft über
-`thread_scope.message_threads_for_agent` (eine Regel, Zustellung UND
-Antwort-Recht). Zustellung ist **mention-gefiltert**: Auf Gruppen-Threads
-erhält ein Agent nur Nachrichten, die ihn erwähnen; alles andere schiebt den
-Cursor still weiter. Das Wort erteilen ausschliesslich die Runden-Engine
-(`group_runner`, PR B), Marks @-Mentions und explizite Agenten-@-Mentions —
-**Agenten-Posts ohne Mention wecken strukturell niemanden** (Sturm-Schutz als
-Struktur, nicht als Drossel). Die Meetings-Altlast wird beerdigt (Konzepte
-Agenda/Runden/Facilitator wandern auf Threads); die Loop-Konzepte
-(max_rounds, Budget, Circuit-Breaker, Gates, Runden-Reports) leben mit
-identischen Feldnamen in `agent_groups` weiter — Gruppen absorbieren Loops
-langfristig (V3), die Loops-Seite bleibt vorerst unangetastet.
+## Decision
+
+**One group = one `Thread(kind="group")` + `agent_groups` config +
+`group_members` — no new messaging system.** Participation scope runs through
+`thread_scope.message_threads_for_agent` (one rule, delivery AND
+right to reply). Delivery is **mention-filtered**: on group threads
+an agent only receives messages that mention it; everything else silently advances
+the cursor. Only the round engine
+(`group_runner`, PR B), the operator's @-mentions and explicit agent @-mentions give the floor —
+**agent posts without a mention structurally wake nobody** (storm protection as
+structure, not as a throttle). The meetings legacy is buried (the concepts
+agenda/rounds/facilitator move to threads); the loop concepts
+(max_rounds, budget, circuit breaker, gates, round reports) live on with
+identical field names in `agent_groups` — groups absorb loops
+in the long run (V3), the loops page stays untouched for now.
 
 > **Removed in E5 (#714):** the meetings legacy (router, service,
 > `agent_meetings` / `agent_meeting_messages`) is gone (migration
 > `0208_drop_webhooks_meetings`).
 
-Weitere Festlegungen (Mark, 2026-08-20): kein Modus-Schalter (Verhalten folgt
-aus `status`: idle = Live, running = Runden), Runden laufen **parallel**
-(alle Sprecher gleichzeitig, Lead urteilt zuletzt), das lebende
-Ergebnis-Dokument ist V1 (nur der Lead schreibt, Datei unter
-`~/.mc/references/groups/<slug>/result.md`, Snapshot je Runde in
+Further stipulations (operator, 2026-08-20): no mode switch (behaviour follows
+from `status`: idle = live, running = rounds), rounds run **in parallel**
+(all speakers at the same time, the lead judges last), the living
+result document is V1 (only the lead writes, file under
+`~/.mc/references/groups/<slug>/result.md`, snapshot per round in
 `group_rounds.doc_snapshot`).
 
-## Alternativen
+## Alternatives
 
-- **Meetings wiederbeleben:** Drittes Nachrichten-Schema neben
-  `messages`/`task_comments`, toter Kern, keine UI → verworfen
+- **Revive meetings:** A third message schema next to
+  `messages`/`task_comments`, dead core, no UI → rejected
   (no_second_lifecycle).
-- **Sessions-Chat erweitern:** Transkript-Tailing ist 1:1-gebunden; ein Raum
-  bräuchte einen gemeinsamen Speicher, den das Modell nicht hat → verworfen;
-  die Sessions-*Seite* bleibt nur der Verpackungsort.
-- **Zustellung ungefiltert (jeder sieht alles):** N Agenten, die einander
-  antworten, eskalieren zu Nachrichten-Stürmen (vgl. Port-Vergiftung
-  18.08.) → verworfen zugunsten des Mention-Filters.
-- **LLM-Facilitator als eigener Callpfad:** neuer API-Kostenpfad,
-  Modell-Management, kann hängen → verworfen; Moderations-LOGIK ist Code,
-  das URTEIL liefert der Lead als normaler Teilnehmer-Turn.
+- **Extend the sessions chat:** Transcript tailing is bound 1:1; a room
+  would need a shared store, which the model does not have → rejected;
+  the sessions *page* remains only the place where it is packaged.
+- **Unfiltered delivery (everyone sees everything):** N agents answering each
+  other escalate into message storms (cf. port poisoning
+  18.08.) → rejected in favour of the mention filter.
+- **LLM facilitator as its own call path:** new API cost path,
+  model management, can hang → rejected; the moderation LOGIC is code,
+  the JUDGEMENT is delivered by the lead as a normal participant turn.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Poll/Inbox/Antwort-Pfad und poll.sh bleiben unverändert; ein Scope-Join +
-  ein Payload-Filter tragen die ganze Gruppen-Zustellung.
-- Sturm-Sicherheit ist beweisbar (Test: Post ohne Mention → niemand geweckt).
-- Budget/Gates/Runden sind mit den Loops-Feldern deckungsgleich → spätere
-  Absorption ist Umzug, kein Umbau.
+### Positive
+- Poll/inbox/reply path and poll.sh stay unchanged; one scope join +
+  one payload filter carry the whole group delivery.
+- Storm safety is provable (test: post without a mention → nobody woken).
+- Budget/gates/rounds coincide with the loops fields → later
+  absorption is a move, not a rebuild.
 
-### Negativ
-- Gruppen sind gemächlich: 5s-Poll + Turn-Grenzen-Gate — „sofort" gibt es
-  nicht (Systemeigenschaft, in der UI ehrlich anzeigen).
-- Budget bremst nachlaufend (Token-Harvester) — der harte Deckel ist
-  max_rounds, nie das Budget.
-- Ein später hinzugefügtes Mitglied bekommt alte Erwähnungen seines Namens
-  beim ersten Poll nachgeliefert (kein Cursor-Fast-Forward für Gruppen —
-  bewusst: sonst verlöre ein frisches Mitglied Marks ersten Auftrag im
-  5s-Fenster nach Gruppenerstellung).
+### Negative
+- Groups are unhurried: 5s poll + turn-boundary gate — "instant" does not
+  exist (system property, to be shown honestly in the UI).
+- The budget brakes with a lag (token harvester) — the hard cap
+  is max_rounds, never the budget.
+- A member added later gets old mentions of their name delivered
+  on the first poll (no cursor fast-forward for groups —
+  deliberate: otherwise a fresh member would lose the operator's first assignment in the
+  5s window after group creation).
 
-## Nachtrag PR B (gleicher Tag)
+## Addendum PR B (same day)
 
-- **Live-Verhalten vereinfacht (Abweichung vom Plan-Detail):** V1 legt KEINE
-  `GroupRound(kind="live_impulse")`-Zeilen an. Live-Mitchatten ist reine
-  mention-gefilterte Zustellung; Agent-zu-Agent-Ketten deckelt ein
-  Anti-Ping-Pong-Zähler im Antwort-Pfad (`live_max_turns_per_impulse`,
-  gezählt seit der letzten User-/System-Nachricht — ab dem Deckel werden die
-  Mentions gestrichen, der Post bleibt im Protokoll). Budget erfasst damit
-  nur autonome Runden; Live-Plauderei läuft über die globale
-  Nutzungs-Telemetrie. Das `kind`-Feld bleibt für eine spätere echte
-  Live-Runden-Erfassung bestehen.
-- **`approvals.board_id` nullable (Migration 0182):** group_gate-Approvals
-  gehören zu einer Gruppe, nicht zu einem Board. Die globale Pending-Liste
-  zeigt sie weiterhin; board-gescopte Listen filtern sie schlicht nicht ein.
-- **max_rounds zählt PRO LAUF:** `current_round_no` wird bei jedem frischen
-  Start genullt (Resume einer offenen Runde behält die Zähler);
-  `rounds_completed` bleibt Lebenszeit-Statistik.
+- **Live behaviour simplified (deviation from the plan detail):** V1 creates NO
+  `GroupRound(kind="live_impulse")` rows. Live chatting along is pure
+  mention-filtered delivery; agent-to-agent chains are capped by an
+  anti-ping-pong counter in the reply path (`live_max_turns_per_impulse`,
+  counted since the last user/system message — beyond the cap the
+  mentions are stripped, the post stays in the log). The budget thus covers
+  only autonomous rounds; live chatter runs through the global
+  usage telemetry. The `kind` field remains for a later real
+  live-round capture.
+- **`approvals.board_id` nullable (migration 0182):** group_gate approvals
+  belong to a group, not to a board. The global pending list
+  still shows them; board-scoped lists simply do not include them.
+- **max_rounds counts PER RUN:** `current_round_no` is zeroed on every fresh
+  start (resuming an open round keeps the counters);
+  `rounds_completed` remains a lifetime statistic.
 
-## Nachtrag PR C — UI (gleicher Tag)
+## Addendum PR C — UI (same day)
 
-- **Kein Modus-Schalter in der Oberfläche.** Der Kopf zeigt ▶/⏸/⏹ und den
-  Rundenstand; ob die Gruppe gerade „live" oder „autonom" ist, liest man am
-  Status, nicht an einem Umschalter (Nutzerentscheid).
-- **Streng achromatische Sprecher** (Nutzerentscheid): Unterscheidung nur über
-  Avatar + Name. Farbe bleibt Zuständen vorbehalten.
-- **Runden-Trenner über `brief_seq`** statt Text-Parsing des Briefs — dafür
-  trägt die Runden-Antwort dieses Feld.
-- **Wahrhaftige Statuszeile:** Ist der SSE-Strom weg, sagt die Zeile das —
-  sie rät nie einen Zustand. `failed` bekam einen eigenen Zweig, weil es sonst
-  in den Else-Fall „Bereit" gefallen wäre (im Review gefunden).
-- **Zweisprachig:** alle Texte unter `sessions.groups` in `messages/de.json`
-  UND `messages/en.json` (76 Schlüssel, Parität geprüft) — MC ist
-  deutsch *und* englisch, hartcodierte Strings wären ein Rückschritt.
-- **Ein Markdown-Renderer:** `MarkdownContent` wurde aus `ChatMessage.tsx` in
-  ein eigenes Modul gezogen, damit Gruppenraum und 1:1-Chat nicht
-  auseinanderdriften (Verhalten unverändert, bestehende Tests grün).
+- **No mode switch in the interface.** The header shows ▶/⏸/⏹ and the round
+  status; whether the group is currently "live" or "autonomous" is read from the
+  status, not from a toggle (user decision).
+- **Strictly achromatic speakers** (user decision): distinction only via
+  avatar + name. Colour is reserved for states.
+- **Round dividers via `brief_seq`** instead of text-parsing the brief — the round
+  response carries this field for that purpose.
+- **Truthful status line:** If the SSE stream is gone, the line says so —
+  it never guesses a state. `failed` got its own branch because it would otherwise
+  have fallen into the else case `"Bereit"` (Ready) (found in review).
+- **Bilingual:** all texts under `sessions.groups` in `messages/de.json`
+  AND `messages/en.json` (76 keys, parity checked) — MC is
+  German *and* English, hardcoded strings would be a step backwards.
+- **One Markdown renderer:** `MarkdownContent` was pulled out of `ChatMessage.tsx` into
+  its own module so that the group room and the 1:1 chat do not drift
+  apart (behaviour unchanged, existing tests green).
 
-## Nachtrag Live-Betrieb — was erst der Echtbetrieb gezeigt hat (2026-08-22)
+## Addendum live operation — what only real operation showed (2026-08-22)
 
-Vier Fehler überlebten die gesamte Testabdeckung und fielen erst im ersten
-echten Lauf auf. Sie stehen hier, weil sie ein Muster bilden: **grüne Tests
-prüfen die Mechanik, nicht die Umwelt.**
+Four bugs survived the entire test coverage and were only noticed in the first
+real run. They are recorded here because they form a pattern: **green tests
+check the mechanics, not the environment.**
 
-1. **Der Lead konnte das Ergebnis-Dokument gar nicht schreiben.** Der Plan
-   ging davon aus, er editiere es „mit normalen Datei-Tools, kein neuer
-   Schreib-Endpoint nötig" — der References-Mount ist in den
-   Agenten-Containern aber **read-only**. Lesen ja, schreiben nie. Der
-   tragende Teil des Entwurfs war unmöglich. Korrektur:
-   `PUT /agent/groups/{id}/document` (nur der Lead, sonst 403) plus das Verb
-   `mc group-doc <id> --file <datei>`.
-2. **Kein `mc group-doc`.** Der Lead lief live in `mc help | grep group`. Ein
-   Backend-Endpunkt allein erreicht die Container nie — das `mc`-CLI ist in
-   die Agent-Images eingebacken.
-3. **Der Lead war nicht wechselbar.** Ein hängender Lead legte die Gruppe
-   dauerhaft still. Korrektur: `lead_agent_id` per `PATCH` umsetzbar.
-4. **Falsche Reihenfolge der Lead-Pflichten:** erst Dokument, dann Verdikt.
-   Scheiterte Schritt 1, kam nie ein Verdikt — drei Runden verbrannt.
+1. **The lead could not write the result document at all.** The plan
+   assumed it would edit it "with normal file tools, no new
+   write endpoint needed" — but the references mount in the
+   agent containers is **read-only**. Read yes, write never. The
+   load-bearing part of the design was impossible. Fix:
+   `PUT /agent/groups/{id}/document` (lead only, otherwise 403) plus the verb
+   `mc group-doc <id> --file <file>`.
+2. **No `mc group-doc`.** The lead ran live into `mc help | grep group`. A
+   backend endpoint alone never reaches the containers — the `mc` CLI is baked
+   into the agent images.
+3. **The lead was not switchable.** A hanging lead shut the group down
+   permanently. Fix: `lead_agent_id` can be changed via `PATCH`.
+4. **Wrong order of the lead duties:** first document, then verdict.
+   If step 1 failed, no verdict ever came — three rounds burned.
 
-## Nachtrag Kursänderung — der Chat ist das Protokoll, nicht das Produkt (2026-08-22)
+## Addendum change of course — the chat is the log, not the product (2026-08-22)
 
-Operator-Befund nach dem ersten vollständigen Lauf: „die Agenten schreiben
-extrem viel, das überlädt den ganzen Chat." Gemessen: 1600–4900 Zeichen je
-Beitrag, 30 000–41 800 Token je Runde.
+Operator finding after the first complete run: "the agents write
+an extreme amount, that overloads the whole chat." Measured: 1600–4900 characters per
+post, 30,000–41,800 tokens per round.
 
-Es war **kein Agenten-Problem**. Der Runden-Brief verlangte Quellen-Pflicht,
-Dissens-Ausweis und Zwangsformat — und sagte kein Wort über Länge. Ein so
-beauftragter Agent schreibt einen Aufsatz; er tut genau, was dasteht. Dahinter
-lag eine unausgesprochene Vermischung: Hermes' Bot Mode baut ein *Gespräch*,
-wir bauen einen *Auftrag mit Ergebnis* — hatten die Tiefe aber im
-Gesprächskanal abgeladen.
+It was **not an agent problem**. The round brief demanded source duty, dissent
+reporting and a forced format — and said not a word about length. An agent
+instructed like that writes an essay; it does exactly what is written. Behind that
+lay an unspoken conflation: Hermes' Bot Mode builds a *conversation*,
+we build an *assignment with a result* — but had dumped the depth
+into the conversation channel.
 
-**Leitsatz:** Der Chat trägt die Meinungsbildung, das Ergebnis-Dokument trägt
-die Substanz.
+**Guiding principle:** The chat carries the opinion-forming, the result document carries
+the substance.
 
-- Längenbudget im Brief (2–4 Sätze); der Lead postet kurz und schreibt lang
-  ins Dokument.
-- `PASS` wird eine vollwertige Antwort (Hermes-Muster) statt des kleinlauten
-  „NICHTS NEUES"; die deutsche Altform bleibt gültig, damit laufende Gruppen
-  mit älteren Briefen im Thread nicht brechen.
-- Passen **alle** Sprecher, endet der Lauf regulär (`all_passed` →
-  `room_settled`), ohne den teuersten Turn zu wecken. Das **ergänzt** die
-  Fortschritts-Bremse, ersetzt sie nicht: den Teil-Fall (halbe Runde passt,
-  Lead urteilt trotzdem WEITER) deckt weiterhin nur `continue_stale` ab. Wer
-  per Timeout übersprungen wurde, zählt nicht als Passer — er ist nicht
-  einverstanden, sondern unbekannt.
-- Kontext als Delta (Beiträge 2000 → 400 Zeichen).
-- Turn-Timeout 600 → **900 s**, bewusst gegen die Hermes-Vorlage (180 s):
-  lokale Motoren brauchen bei langem Kontext lange bis zum ersten Token, und
-  unsere Turns schliessen Recherche und Werkzeug-Aufrufe ein. Ein zu knapper
-  Deckel kostet die Runde einen ganzen Beitrag; Warten kostet nur Zeit.
-- UI: lange Beiträge klappen im Raum zu — das Netz für den Fall, dass ein
-  Agent die Längenvorgabe ignoriert.
+- Length budget in the brief (2–4 sentences); the lead posts short and writes long
+  into the document.
+- `PASS` becomes a full-fledged reply (Hermes pattern) instead of the timid
+  `"NICHTS NEUES"` (nothing new); the old German form remains valid so that running groups
+  with older briefs in the thread do not break.
+- If **all** speakers pass, the run ends regularly (`all_passed` →
+  `room_settled`) without waking the most expensive turn. This **complements**
+  the progress brake, it does not replace it: the partial case (half the round passes,
+  the lead nevertheless judges CONTINUE) is still covered only by `continue_stale`. Whoever
+  was skipped via timeout does not count as a passer — they are not
+  in agreement but unknown.
+- Context as a delta (posts 2000 → 400 characters).
+- Turn timeout 600 → **900 s**, deliberately against the Hermes template (180 s):
+  local engines take long to the first token with long context, and
+  our turns include research and tool calls. A cap that is too tight
+  costs the round a whole post; waiting only costs time.
+- UI: long posts collapse in the room — the safety net for the case that an
+  agent ignores the length guideline.
 
-Bewusst **nicht** von Hermes übernommen: „alle antworten, wenn niemand
-erwähnt wird" (bricht den Sturm-Schutz) und das reine Gesprächsmodell ohne
-Ziel (unser Pflicht-Ziel ist der Grund, warum eine Runde überhaupt endet).
+Deliberately **not** taken over from Hermes: "everyone answers when nobody is
+mentioned" (breaks the storm protection) and the pure conversation model without a
+goal (our mandatory goal is the reason a round ends at all).
 
-## Nachtrag Abschluss — merken, archivieren, löschen (2026-08-22)
+## Addendum conclusion — remember, archive, delete (2026-08-22)
 
-Operator-Befund: „ich habe keine Möglichkeit die Gruppen zu löschen … wenn ich
-am Schluss die Ergebnisse abnehme sollte ich in der Lage sein selber zu
-bestimmen ob ich es mit den Daten oder ohne Daten löschen/archivieren möchte,
-nur den Chat. Diese Ergebnisse sollten auch in unserem Memorysystem
-aufgenommen werden, embedded, wie die Tasks."
+Operator finding: "I have no way to delete the groups … when I
+accept the results at the end I should be able to decide myself whether I want to delete/archive it with the data or without the data,
+only the chat. These results should also be taken into our memory system,
+embedded, like the tasks."
 
-Nachgesehen und bestätigt: es gab nur `DELETE /groups/{id}/members/{agent_id}`.
-Eine Gruppe blieb für immer in der Liste, und das Ergebnis-Dokument lag
-ausschliesslich als Datei unter `~/.mc/references/groups/…` — im Gedächtnis
-tauchte es nie auf.
+Checked and confirmed: there was only `DELETE /groups/{id}/members/{agent_id}`.
+A group stayed in the list forever, and the result document existed
+solely as a file under `~/.mc/references/groups/…` — it never
+showed up in the memory.
 
-**Entscheidung: zwei getrennte Fragen beim Abschluss, in dieser Reihenfolge.**
+**Decision: two separate questions at the conclusion, in this order.**
 
-1. **Kommt das Ergebnis ins Gedächtnis?** Als `BoardMemory` (`source="group"`,
-   `memory_type` wählbar) plus `index_memory()` — dieselbe Ablage und dieselbe
-   Einbettung, die Tasks nutzen. Das *Ziel* wandert in den Inhalt mit: ohne die
-   Frage ist die Antwort in einem halben Jahr nicht mehr einzuordnen, und die
-   Einbettung findet sie schlechter.
-2. **Was passiert mit dem Arbeitsmaterial?**
-   - `archivieren` → nur aus der Liste; vollständig lesbar, umkehrbar. Vorauswahl.
-   - `nur den Chat` → Verlauf und Lese-Zeiger weg, Ergebnis-Dokument bleibt.
-   - `alles` → Gruppe, Mitglieder, Runden, Thread und Datei weg.
+1. **Does the result go into memory?** As a `BoardMemory` (`source="group"`,
+   `memory_type` selectable) plus `index_memory()` — the same storage and the same
+   embedding that tasks use. The *goal* moves into the content as well: without it,
+   the answer cannot be placed in half a year, and the
+   embedding finds it less well.
+2. **What happens to the working material?**
+   - `archive` → only out of the list; fully readable, reversible. Default.
+   - `chat only` → history and read pointer gone, result document stays.
+   - `everything` → group, members, rounds, thread and file gone.
 
-**Der Kern ist die Trennung.** Eine Erkenntnis darf ihr Arbeitsmaterial
-überleben. Wäre das Merken an „archivieren" gekoppelt, müsste man Müll
-aufheben, um Wissen zu behalten. Gemerkt wird deshalb VOR dem Räumen — bricht
-das Merken ab, wird nichts gelöscht; sonst verlöre man beides: die Notiz und
-das Material, aus dem man sie neu schreiben könnte.
+**The core is the separation.** An insight may outlive its working material.
+If remembering were coupled to "archive", you would have to keep junk
+to keep knowledge. Remembering therefore happens BEFORE clearing — if
+remembering aborts, nothing is deleted; otherwise you would lose both: the note and
+the material from which you could rewrite it.
 
-**`archived_at` ist bewusst ein eigenes Feld und kein weiterer `status`-Wert.**
-`status` beschreibt, was die Engine tut (läuft, wartet, fertig); das Archiv
-beschreibt, was der Operator noch sehen will. In einer Spalte vermischt hätte
-eine archivierte Gruppe ihren Ausgang vergessen.
+**`archived_at` is deliberately its own field and not another `status` value.**
+`status` describes what the engine does (running, waiting, done); the archive
+describes what the operator still wants to see. Mixed in one column,
+an archived group would have forgotten its outcome.
 
-Eine laufende Gruppe wird nicht gelöscht (409): das zöge Agenten mitten im Turn
-den Thread unter den Füssen weg — sie antworteten in einen 404.
+A running group is not deleted (409): that would pull the thread out from under agents
+mid-turn — they would answer into a 404.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `app/models/group.py`, `alembic/versions/0181_agent_groups.py`,
+- Affected files: `app/models/group.py`, `alembic/versions/0181_agent_groups.py`,
   `app/services/thread_scope.py`, `app/services/group_service.py`,
   `app/routers/groups.py`, `app/routers/agents.py` (`_group_message_visible_to`),
-  `app/routers/agent_scoped.py` (Mention-Auflösung + SSE-Hook),
+  `app/routers/agent_scoped.py` (mention resolution + SSE hook),
   `app/comm_constants.py` (THREAD_KINDS+group), `app/redis_client.py`
   (group_events)
-- Verwandte ADRs: ADR-051 (Loops), ADR-071 (Nudge+Pull), ADR-072
-  (Chat-Adapter), ADR-073 (Sessions-Chat)
-- Plan: `~/.claude/plans/wir-haben-ja-vor-enchanted-codd.md` (Design-Runde
-  mit 2 Explorern + 3 Planern, 2026-08-20)
+- Related ADRs: ADR-051 (loops), ADR-071 (nudge+pull), ADR-072
+  (chat adapter), ADR-073 (sessions chat)
+- Plan: `~/.claude/plans/wir-haben-ja-vor-enchanted-codd.md` (design round
+  with 2 explorers + 3 planners, 2026-08-20)
