@@ -1658,6 +1658,7 @@ Alle ADRs in `docs/decisions/`:
 | Deliverable-Pfad-Auflösung | `backend/app/services/fs_service.py::resolve_deliverable` (runtime-aware) | `deliverable_fs_resolver` + `tasks.py` delegieren nur |
 | Files-API / `/files`-Seite | `backend/app/routers/files.py` + `frontend-v2/src/app/files/page.tsx` | `api.files` Namespace + `file_index` (Accelerator) |
 | Design-Token | `frontend-v2/src/styles/globals.css` (`@theme`) | — |
+| Side panel next to the chat (`chat.panel`) | One `chatPanels.register()` entry in `frontend-v2/src/extensionPoints/chatPanels.tsx` (`chatKinds`, `trigger`, `render(ctx)`) | Header buttons, phone ⋯ sheet, panel title and body read the registry; the body sits in `BuildingBlockBoundary` |
 | New panel, page, command or card (an entry at an extension point) | One `register()` entry in the registry of the extension point (`frontend-v2/src/extensionPoints/…`) + label keys in `en.json` and `de.json` | ADR-107 — a row in `docs/extension-points.json` + `python3 tools/render-extension-points.py`; never a second list or an `if` over ids |
 
 **Vor grösseren Änderungen:** `python3 tools/generate-code-map.py` + `docs/code-map.md` lesen (Dependency-Graph).
@@ -1676,6 +1677,11 @@ Alle ADRs in `docs/decisions/`:
 
 ## Änderungshistorie (high-level)
 
+- **2026-12-04** — **`chat.panel` registry (ADR-107, PR B).** Registry core in
+  `frontend-v2/src/extensionPoints/` (`types.ts`, `registry.ts`, `buildingBlocks.ts`, `index.ts`);
+  the chat side panels (Changes, Browser, Group result) are entries of `chatPanels.tsx`; the
+  closed `PanelKind` union and the four copies of the panel list are gone; panel content
+  renders inside `components/shared/BuildingBlockBoundary.tsx`. No visible change.
 - **2026-12-04** — **Extension points and building blocks (ADR-107), docs only.** New §8;
   catalog `docs/extension-points.json` → `docs/extension-points.md` (101 places: 34 registry or
   hook, 55 hardwired, 7 missing, 5 locked on purpose), renderer `tools/render-extension-points.py`,

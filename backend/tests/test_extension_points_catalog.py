@@ -10,7 +10,8 @@ This guard fails when
   (c) a cited path does not exist, or its symbol no longer occurs in that file
       (code is cited by path + symbol, never by line number — line numbers rot);
   (d) a registry/hook row names no registry file, or one that does not exist;
-  (e) a row with a registry also says "planned in PR …" (it is built already).
+  (e) a row with a registry also says "planned in PR …" (it is built already);
+  (f) a row says "built in PR …" but has no registry (it is not built).
 """
 from __future__ import annotations
 
@@ -91,3 +92,8 @@ def test_registry_rows_name_an_existing_registry_file():
 def test_planned_in_only_on_rows_without_a_registry():
     wrong = [r["id"] for r in ROWS if r.get("planned_in") and r.get("registry")]
     assert not wrong, f"rows with a registry cannot be 'planned in' a later PR: {wrong}"
+
+
+def test_built_in_only_on_rows_with_a_registry():
+    wrong = [r["id"] for r in ROWS if r.get("built_in") and (r["status"] != "registry" or not r.get("registry"))]
+    assert not wrong, f"rows 'built in' a PR must have status registry and a registry file: {wrong}"

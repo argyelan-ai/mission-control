@@ -55,11 +55,11 @@ describe("createRegistry", () => {
   it("skips an entry of a disabled building block silently — it appears nowhere", () => {
     const r = createRegistry<EntryBase>("test.point", lookup);
     const off = r.register(entry("ghost", { buildingBlock: "off" }));
-    expect(typeof off).toBe("function");
-    expect(() => off()).not.toThrow();
     expect(r.has("ghost")).toBe(false);
     expect(r.get("ghost")).toBeUndefined();
     expect(r.all()).toHaveLength(0);
+    expect(typeof off).toBe("function");
+    expect(() => off()).not.toThrow();
   });
 
   it("sorts by order, ties keep registration order, no order = last", () => {
