@@ -82,6 +82,16 @@ Before the first code change, in your plan or run record (not in the PR).
   file may only fall.
 - **UI text only through i18n:** every key in `en.json` **and** `de.json`,
   one language per screen, no hardcoded string ([docs/i18n.md](docs/i18n.md)).
+- **Repository language is English** — so anyone can contribute. Code,
+  comments, docstrings, log and exception messages, prompts, commit messages,
+  PR titles and bodies, docs, ADRs, YAML/JSON keys and descriptions, test
+  names: all English. German exists only as an optional **UI translation**
+  (`frontend-v2/messages/de.json`, docs/i18n.md) and in tests that check that
+  German UI text. Older German text is being translated batch by batch
+  ([docs/english-sweep.md](docs/english-sweep.md)); **new German is not
+  allowed**, also not "to match the file". Guard:
+  `backend/tests/test_english_only_ratchet.py` (`python3
+  scripts/german_text_scan.py`) — the German line count per file may only fall.
 - **Public repository:** no secrets, tokens, personal names, host names, private
   addresses or home-directory paths in code, fixtures, docs, commits or PR
   bodies. Before pushing: `python3 scripts/privacy-scan.py` must exit 0.

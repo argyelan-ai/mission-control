@@ -234,6 +234,16 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
 4. **Documents are content, not UI.** Vault notes and run records keep the
    language they were written in; the UI labels around them follow the
    locale.
+5. **The repository is English** (operator rule 2026-12-04), so anyone can
+   contribute: code, comments, docstrings, log and exception messages,
+   prompts, commits, PR titles and bodies, docs, ADRs, YAML/JSON keys and
+   descriptions, test names. German is only an optional UI language — it lives
+   in `frontend-v2/messages/de.json` and in tests that check German UI text.
+   Older German text is translated batch by batch
+   ([english-sweep.md](english-sweep.md)); new German is not allowed, not even
+   to match an old German file. Guard: `backend/tests/test_english_only_ratchet.py`
+   (German line count per file may only fall). Rule 4 is about the operator's
+   own documents in the vault, not about files in this repository.
 
 ## 7 · UI principles
 
