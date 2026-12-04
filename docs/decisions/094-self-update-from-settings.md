@@ -245,7 +245,7 @@ architecture review; the operator approved its recommendations on
 - **Auto-update / Watchtower** → Rejected: an update is always a click (or a
   command) by a person.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 Settings → System is the one place: the user sees the installed and the
 available version, runs the preflight, starts the update, follows its phases,

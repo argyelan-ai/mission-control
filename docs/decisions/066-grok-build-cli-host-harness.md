@@ -1,179 +1,181 @@
-# ADR-066 — Grok Build CLI als host-side Harness
+# ADR-066 — Grok Build CLI as a host-side harness
 
 **Status:** Accepted
-**Datum:** 2026-07-10
+**Date:** 2026-07-10
 **Scope:** Backend/Provisioning, Infra/Host-Bridge, Backend/Runtime
 
-> **Nummerierung:** Dieses ADR entstand parallel zu mehreren Branches am selben Tag
-> und wurde nach dem Base-Merge final einsortiert: ADR-063 (Agent-Onboarding-Wizard,
-> `origin/main`), **ADR-064 (HostHarnessAdapter** — der Adapter-Layer, den dieses ADR
-> anwendet; früher als 060 getippt, beim Merge auf 064 umnummeriert, weil 060 der
-> Voice-Provider-Switch von `main` ist) und ADR-065 (X-Publisher). Dieses ADR ist
-> daher **066** (ursprünglich als 063 getippt).
+_Translated from German 2026-12; content unchanged._
 
-## Kontext
+> **Numbering:** This ADR was created in parallel with several branches on the same day
+> and was slotted in finally after the base merge: ADR-063 (agent onboarding wizard,
+> `origin/main`), **ADR-064 (HostHarnessAdapter** — the adapter layer this ADR
+> applies; earlier typed as 060, renumbered to 064 on merge because 060 is the
+> voice provider switch from `main`) and ADR-065 (X publisher). This ADR is
+> therefore **066** (originally typed as 063).
 
-xAI liefert mit `grok build` einen offiziellen CLI-Coding-Agenten (`brew install --cask
-grok-build`, Binary `/opt/homebrew/bin/grok`, v0.2.93). Er läuft auf dem Host-Mac und ist per
-OAuth mit Marks X-Premium+-Abo eingeloggt (`~/.grok/auth.json`, Auto-Refresh, **kein API-Key**,
-Grenzkosten 0). Verifizierter Spike (2026-07-10):
+## Context
 
-- Headless: `grok -p "<prompt>"` bzw. `--prompt-file <path>`, single-turn, stdout, exit.
-- `--output-format streaming-json` → NDJSON-Events: `{"type":"thought","data":…}`,
+xAI ships an official CLI coding agent with `grok build` (`brew install --cask
+grok-build`, binary `/opt/homebrew/bin/grok`, v0.2.93). It runs on the host Mac and is logged in via
+OAuth with the operator's X Premium+ subscription (`~/.grok/auth.json`, auto-refresh, **no API key**,
+marginal cost 0). Verified spike (2026-07-10):
+
+- Headless: `grok -p "<prompt>"` or `--prompt-file <path>`, single-turn, stdout, exit.
+- `--output-format streaming-json` → NDJSON events: `{"type":"thought","data":…}`,
   `{"type":"text","data":…}`, terminal `{"type":"end","stopReason":"EndTurn","sessionId":"<uuid>",
   "requestId":"…"}`.
-- Session-Kontinuität: `-s <uuid>` benennt eine **neue** Session, `-r <SESSION_ID>` resumt.
+- Session continuity: `-s <uuid>` names a **new** session, `-r <SESSION_ID>` resumes.
 - `--permission-mode default|acceptEdits|auto|dontAsk|bypassPermissions|plan`, `--cwd`, `--max-turns`.
-- Der CLI spricht **ausschliesslich** mit der xAI-Cloud (`cli-chat-proxy.grok.com`) über seine
-  eigene OAuth-Session — keine `OPENAI_*`/`ANTHROPIC_*`-Env-Konfiguration möglich oder nötig.
+- The CLI talks **exclusively** to the xAI cloud (`cli-chat-proxy.grok.com`) via its
+  own OAuth session — no `OPENAI_*`/`ANTHROPIC_*` env configuration possible or needed.
 
-ADR-064 hat mit dem `HostHarnessAdapter`-Layer bereits das generische Muster gelegt, einen zweiten
-Host-Harness ohne Hardcode-Branches anzudocken. Grok ist der erste Test dieses Musters — und
-strukturell **anders als Hermes**: Hermes ist eine persistente tmux-TUI, an eine vLLM-Runtime
-gebunden, in die Dispatches als Prompt gepastet werden. Grok ist ein **headless per-Dispatch
-Subprocess** mit NDJSON-Stream und eigener Cloud — es gibt keine tmux-Session und kein
-MC-gebundenes Modell.
+With the `HostHarnessAdapter` layer, ADR-064 has already laid down the generic pattern for docking a second
+host harness without hardcoded branches. Grok is the first test of this pattern — and
+structurally **different from Hermes**: Hermes is a persistent tmux TUI, bound to a vLLM runtime,
+into which dispatches are pasted as prompts. Grok is a **headless per-dispatch
+subprocess** with an NDJSON stream and its own cloud — there is no tmux session and no
+MC-bound model.
 
-## Entscheidung
+## Decision
 
-Grok wird als host-side Harness `grok` integriert — nach dem Hermes-/ADR-064-Vorbild bei den
-geteilten Bausteinen (launchd, `agent.env`, Workspace-Layout, Provisioning-Dispatch), aber mit
-einem headless Subprocess-Delivery-Modell nach dem Vorbild der omp-Bridge.
+Grok is integrated as the host-side harness `grok` — following the Hermes/ADR-064 model for the
+shared building blocks (launchd, `agent.env`, workspace layout, provisioning dispatch), but with
+a headless subprocess delivery model following the omp bridge.
 
-### 1. `scripts/grok-bridge.py` — headless Poll→Dispatch→Reduce→Lifecycle
+### 1. `scripts/grok-bridge.py` — headless poll→dispatch→reduce→lifecycle
 
-Pattern-Quelle: `scripts/hermes-bridge.py` (Poll-Loop, stetiger Heartbeat, SIGTERM-Handling,
-localhost-only HTTP-Control-Server) + `docker/omp-bridge/bridge.py` (headless Subprocess,
-streaming-NDJSON-Reducer, out-of-band Wall-Clock/Idle-Watchdog, mc-cli-Lifecycle).
+Pattern source: `scripts/hermes-bridge.py` (poll loop, steady heartbeat, SIGTERM handling,
+localhost-only HTTP control server) + `docker/omp-bridge/bridge.py` (headless subprocess,
+streaming NDJSON reducer, out-of-band wall-clock/idle watchdog, mc-cli lifecycle).
 
-Ablauf pro Dispatch:
+Flow per dispatch:
 
 ```
-GET /api/v1/agent/me/poll  (CLAIM: setzt dispatched_at/ack_at + in_progress)
+GET /api/v1/agent/me/poll  (CLAIM: sets dispatched_at/ack_at + in_progress)
   state=new_task →
     write /tmp/mc-context.env   (TASK_ID / BOARD_ID / X_DISPATCH_ATTEMPT_ID)
-    mc ack <task>               (schützt vor 10-Min-ACK-Timeout-Redispatch)
-    session_id = uuid4()        (Runde 1: neue benannte grok-Session)
+    mc ack <task>               (protects against 10-min ACK-timeout redispatch)
+    session_id = uuid4()        (round 1: new named grok session)
     grok --prompt-file <p> --output-format streaming-json --cwd <workspace>
          --permission-mode acceptEdits --session-id <uuid>
     reduce NDJSON:
-      thought → zählen; text → final_text; end → stopReason + sessionId
-      (jede Zeile refresht Liveness — Watchdog killt bei Wall-Clock/Idle-Timeout)
+      thought → count; text → final_text; end → stopReason + sessionId
+      (every line refreshes liveness — watchdog kills on wall-clock/idle timeout)
     map_lifecycle(outcome):
-      EndTurn + exit 0 + kein Fehler → mc finish --review
-      sonst (watchdog / kein end / error / non-EndTurn / exit≠0) → mc blocked
-    sessionId aus end-Event merken (Follow-up-Kommentare → grok -r <sessionId>)
+      EndTurn + exit 0 + no error → mc finish --review
+      otherwise (watchdog / no end / error / non-EndTurn / exit≠0) → mc blocked
+    remember sessionId from the end event (follow-up comments → grok -r <sessionId>)
 ```
 
-**Bridge-getriebener Lifecycle (nicht LLM-getrieben):** Weil grok headless ist, kann ihm nicht
-zugetraut werden, jeden Lauf verlässlich in einen Terminalzustand zu bringen. Die Bridge besitzt
-`ack`/`finish`/`blocked` deterministisch (omp-Modell: **immer terminal, nie still in_progress**).
-Der grok-Agent selbst registriert Deliverables/Kommentare via die kopierte `mc`-CLI (mc-context.env-
-Contract) — der Dispatch-Prompt weist ihn explizit an, **nicht** selbst `mc done`/`finish` zu rufen.
+**Bridge-driven lifecycle (not LLM-driven):** Because grok is headless, it cannot be trusted
+to reliably bring every run into a terminal state. The bridge owns
+`ack`/`finish`/`blocked` deterministically (omp model: **always terminal, never silently in_progress**).
+The grok agent itself registers deliverables/comments via the copied `mc` CLI (mc-context.env
+contract) — the dispatch prompt explicitly instructs it **not** to call `mc done`/`finish` itself.
 
-**Session-Kontinuität pro Task:** `_task_sessions[task_id]` merkt die grok-`sessionId`.
-Folge-Kommentare auf einem bereits dispatchten Task resumen dieselbe Konversation via `grok -r`.
+**Session continuity per task:** `_task_sessions[task_id]` remembers the grok `sessionId`.
+Follow-up comments on an already dispatched task resume the same conversation via `grok -r`.
 
-**Robustheit:** out-of-band Reader-Thread + Wall-Clock- (`GROK_TASK_DEADLINE`, 1800s) und
-No-Progress-Watchdog (`GROK_IDLE_TIMEOUT`, 300s); SIGTERM → sauberer Exit 0 (launchd `KeepAlive`
-restartet nicht bei absichtlichem Stop); Crash → `[fatal]` + `SystemExit(1)`; `POST /stop` setzt
-ein Cancel-Event, `POST /restart` leert den Session-Cache. Port **18795** (hermes 18794,
-free-code 18792/18793), Bind **127.0.0.1** only.
+**Robustness:** out-of-band reader thread + wall-clock (`GROK_TASK_DEADLINE`, 1800s) and
+no-progress watchdog (`GROK_IDLE_TIMEOUT`, 300s); SIGTERM → clean exit 0 (launchd `KeepAlive`
+does not restart on an intentional stop); crash → `[fatal]` + `SystemExit(1)`; `POST /stop` sets
+a cancel event, `POST /restart` clears the session cache. Port **18795** (hermes 18794,
+free-code 18792/18793), bind **127.0.0.1** only.
 
 ### 2. `GrokAdapter` (`host_harness_adapter.py`)
 
-`harness="grok"`, `protocol="grok"`. `build_agent_env` rendert **keine** Provider-Env — nur
+`harness="grok"`, `protocol="grok"`. `build_agent_env` renders **no** provider env — only
 `MC_AGENT_TOKEN`/`MC_BASE_URL`/`HOME`/`PATH` (via `build_grok_agent_env` in `agent_bootstrap.py`).
-`bootstrap` delegiert an `bootstrap_grok_agent`. `reload` nutzt den generischen
-`_host_agent_lifecycle(agent,"restart")`-Pfad (launchctl kickstart des grok-bridge-plist) — nicht
-den Hermes-Bridge-HTTP-Sonderfall, weil grok keine persistente Session hat: Bridge-Restart
-re-sourct `agent.env` für den nächsten Dispatch, das **ist** der Reload.
+`bootstrap` delegates to `bootstrap_grok_agent`. `reload` uses the generic
+`_host_agent_lifecycle(agent,"restart")` path (launchctl kickstart of the grok-bridge plist) — not
+the Hermes bridge HTTP special case, because grok has no persistent session: a bridge restart
+re-sources `agent.env` for the next dispatch, which **is** the reload.
 
-`sync_host_agent_model` wird protokoll-bewusst: für protokoll-fixe Harnesses (grok) ist es ein
-No-Op — es gibt keine `OPENAI_*` zu syncen, und `build_runtime_env` würde für einen `grok`-Runtime
-sonst fälschlich `OPENAI_BASE_URL`/`OPENAI_MODEL` aus dem Display-Anker ableiten.
+`sync_host_agent_model` becomes protocol-aware: for protocol-fixed harnesses (grok) it is a
+no-op — there are no `OPENAI_*` to sync, and `build_runtime_env` would otherwise wrongly derive
+`OPENAI_BASE_URL`/`OPENAI_MODEL` from the display anchor for a `grok` runtime.
 
-### 3. Protokoll-Einordnung (`harness_compat.py`) — die minimalste konsistente Lösung
+### 3. Protocol classification (`harness_compat.py`) — the minimal consistent solution
 
-Grok ist **protokoll-fix**: der CLI kann nicht auf einen OpenAI/Anthropic-Endpoint gezeigt werden.
-Statt einen Runtime-losen Sonderpfad zu bauen, bekommt grok sein eigenes Wire-Protokoll:
+Grok is **protocol-fixed**: the CLI cannot be pointed at an OpenAI/Anthropic endpoint.
+Instead of building a runtime-less special path, grok gets its own wire protocol:
 
-- `HARNESS_PROTOCOLS["grok"] = {"grok"}` (host-only, wie hermes — **nicht** in `HARNESSES`, also
-  nicht in der cli-bridge-Switch-Matrix).
-- `runtime_protocol()` klassifiziert `runtime_type=="grok"` als `"grok"`.
-- Seed-Runtime `grok-cloud` (`runtime_type:"grok"`, Endpoint `cli-chat-proxy.grok.com`,
+- `HARNESS_PROTOCOLS["grok"] = {"grok"}` (host-only, like hermes — **not** in `HARNESSES`, so
+  not in the cli-bridge switch matrix).
+- `runtime_protocol()` classifies `runtime_type=="grok"` as `"grok"`.
+- Seed runtime `grok-cloud` (`runtime_type:"grok"`, endpoint `cli-chat-proxy.grok.com`,
   `model:"grok-4.5"`, `single_instance:true`) in `backend/config/runtimes.json`.
 
-Damit läuft grok durch **dasselbe** `is_compatible()`-Gate wie jeder andere Host-Harness: ein
-grok-Agent bindet nur `grok-cloud`, jede openai/anthropic-Runtime ist ein sauberes 422. Der
-Runtime-Endpoint/Modell sind reiner Display-Anker (analog zur kosmetischen ollama-cloud-Bindung
-aus ADR-064) — grok liest sein Modell aus seiner eigenen Cloud-Session.
+This way grok goes through the **same** `is_compatible()` gate as every other host harness: a
+grok agent only binds `grok-cloud`, any openai/anthropic runtime is a clean 422. The
+runtime endpoint/model are a pure display anchor (analogous to the cosmetic ollama-cloud binding
+from ADR-064) — grok reads its model from its own cloud session.
 
 ### 4. Provisioning
 
-Der ADR-064-Dispatch (`routers/agents.py`) bleibt unangetastet: `get_adapter("grok")` +
-`is_compatible()` reichen. `bootstrap_grok_agent` spiegelt `bootstrap_hermes_agent` (Token,
-`agent.env` mode 600, Config-/Workspace-/Logs-Dirs, launchctl `com.mc.grok-bridge.plist`,
-MC-Dev-Board-Auto-Assign, Vault-Token-Rotation, `agent.grok_provisioned`-Event) — Rückgabe-Shape
-identisch, `tmux_session=None` (headless). `_HOST_AGENT_PLISTS["grok"]` verweist auf das plist.
+The ADR-064 dispatch (`routers/agents.py`) stays untouched: `get_adapter("grok")` +
+`is_compatible()` suffice. `bootstrap_grok_agent` mirrors `bootstrap_hermes_agent` (token,
+`agent.env` mode 600, config/workspace/logs dirs, launchctl `com.mc.grok-bridge.plist`,
+MC dev board auto-assign, vault token rotation, `agent.grok_provisioned` event) — return shape
+identical, `tmux_session=None` (headless). `_HOST_AGENT_PLISTS["grok"]` points to the plist.
 
-## Alternativen
+## Alternatives
 
-- **grok als weiteres Hermes-artiges tmux-TUI-Modell.** Verworfen — grok build ist kein
-  persistenter TUI-Worker, den man mit `send-keys` füttert; der headless `-p`/`streaming-json`-Pfad
-  ist der native, robustere Weg (deterministischer Lifecycle, Watchdog greift).
-- **Runtime-loser Sonderpfad (grok braucht keine Runtime-Bindung).** Verworfen — würde den
-  ADR-064-Dispatch (`agent.runtime_id` Pflicht, `is_compatible()`-Gate) aufweichen. Ein eigenes
-  `"grok"`-Protokoll + Display-Anker-Runtime hält grok im **selben** generischen Gate, ohne
-  Sonderfälle im Provisioning.
-- **LLM-getriebener Lifecycle (grok ruft `mc done` selbst, wie Hermes).** Verworfen als
-  Terminal-Garantie — ein headless one-shot Lauf, der abstürzt/getimeoutet wird, hinterliesse
-  einen still hängenden `in_progress`-Task. Die Bridge besitzt den Endzustand (omp-Prinzip); grok
-  registriert nur Deliverables/Kommentare.
-- **Provider-Env injizieren (`OPENAI_*`/`ANTHROPIC_*`).** Unmöglich/sinnlos — grok konfiguriert
-  seinen Provider nicht über Env, sondern über die eigene OAuth-Session.
+- **grok as another Hermes-style tmux TUI model.** Rejected — grok build is not a
+  persistent TUI worker that you feed with `send-keys`; the headless `-p`/`streaming-json` path
+  is the native, more robust way (deterministic lifecycle, watchdog works).
+- **Runtime-less special path (grok needs no runtime binding).** Rejected — it would weaken the
+  ADR-064 dispatch (`agent.runtime_id` mandatory, `is_compatible()` gate). Its own
+  `"grok"` protocol + display-anchor runtime keeps grok in the **same** generic gate, without
+  special cases in provisioning.
+- **LLM-driven lifecycle (grok calls `mc done` itself, like Hermes).** Rejected as a
+  terminal guarantee — a headless one-shot run that crashes/times out would leave behind
+  a silently hanging `in_progress` task. The bridge owns the end state (omp principle); grok
+  only registers deliverables/comments.
+- **Inject provider env (`OPENAI_*`/`ANTHROPIC_*`).** Impossible/pointless — grok configures
+  its provider not via env but via its own OAuth session.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- **Zweiter Host-Harness ohne Hardcode-Branch** — ADR-064 hält, der Adapter-Registry-Eintrag +
-  Bootstrap + ein Protokoll-Tag genügen; `routers/agents.py`/`runtime_propagation`/`switch` bleiben
-  unangetastet.
-- **Grenzkosten 0** — läuft auf Marks X-Premium+-Abo, kein API-Key, kein lokales GPU.
-- **Deterministischer, hang-sicherer Lifecycle** — Wall-Clock/Idle-Watchdog + bridge-getriebenes
-  finish/blocked; ein Lauf erreicht immer einen Terminalzustand.
-- **Das generische Muster ist an einem strukturell anderen Harness verifiziert** (headless statt
-  TUI, eigene Cloud statt vLLM) — der offene Punkt aus ADR-064 §Negativ ist damit adressiert.
+- **Second host harness without a hardcoded branch** — ADR-064 holds, the adapter registry entry +
+  bootstrap + a protocol tag suffice; `routers/agents.py`/`runtime_propagation`/`switch` stay
+  untouched.
+- **Marginal cost 0** — runs on the operator's X Premium+ subscription, no API key, no local GPU.
+- **Deterministic, hang-safe lifecycle** — wall-clock/idle watchdog + bridge-driven
+  finish/blocked; a run always reaches a terminal state.
+- **The generic pattern is verified on a structurally different harness** (headless instead of
+  TUI, own cloud instead of vLLM) — the open point from ADR-064 §Negative is thereby addressed.
 
-### Negativ
+### Negative
 
-- **Neues Protokoll-Tag `"grok"`** in der Compat-Matrix — ausschliesslich mit sich selbst
-  kompatibel. Sauber, aber die Matrix wächst pro proprietärer Cloud-CLI um einen Eintrag.
-- **Display-Anker-Runtime bleibt kosmetisch** — `grok-cloud` Endpoint/Modell werden nicht gelesen;
-  dieselbe „zwei Wahrheiten"-Fussnote wie bei hermes/ollama-cloud (ADR-064 §Negativ).
-- **Kein Live-Provisioning in dieser Runde** — Adapter/Bridge/Tests sind gebaut und grün, aber das
-  tatsächliche `POST /provision` gegen den Host (launchctl, echter grok-Lauf, Abo-Rate-Limits)
-  bleibt Marks Gate. Der grok-Binary wurde nur read-only smoke-gecheckt (`grok --help`).
-- **Session-Cache ist prozess-lokal** — ein Bridge-Restart verliert die `-r`-Resume-Fähigkeit für
-  laufende Tasks (Folge-Kommentare starten dann kalt via nächstem Full-Dispatch). Akzeptabel;
-  Persistenz wäre Overkill für v1.
+- **New protocol tag `"grok"`** in the compat matrix — compatible exclusively with itself.
+  Clean, but the matrix grows by one entry per proprietary cloud CLI.
+- **Display-anchor runtime remains cosmetic** — `grok-cloud` endpoint/model are not read;
+  the same "two truths" footnote as with hermes/ollama-cloud (ADR-064 §Negative).
+- **No live provisioning in this round** — adapter/bridge/tests are built and green, but the
+  actual `POST /provision` against the host (launchctl, real grok run, subscription rate limits)
+  remains the operator's gate. The grok binary was only smoke-checked read-only (`grok --help`).
+- **Session cache is process-local** — a bridge restart loses the `-r` resume capability for
+  running tasks (follow-up comments then start cold via the next full dispatch). Acceptable;
+  persistence would be overkill for v1.
 
-## Referenzen
+## References
 
-- Betroffene Dateien:
-  - `scripts/grok-bridge.py` (neu)
-  - `backend/app/services/host_harness_adapter.py` (`GrokAdapter`, `sync_host_agent_model`-Guard)
+- Affected files:
+  - `scripts/grok-bridge.py` (new)
+  - `backend/app/services/host_harness_adapter.py` (`GrokAdapter`, `sync_host_agent_model` guard)
   - `backend/app/services/agent_bootstrap.py` (`build_grok_agent_env`, `bootstrap_grok_agent`,
     `GROK_PLIST_PATH_REL`)
   - `backend/app/services/harness_compat.py` (`HARNESS_PROTOCOLS["grok"]`, `runtime_protocol`)
   - `backend/app/routers/cli_terminal.py` (`_HOST_AGENT_PLISTS["grok"]`)
-  - `backend/config/runtimes.json` (`grok-cloud`-Seed)
-  - `docker/grok/com.mc.grok-bridge.plist` (neu)
+  - `backend/config/runtimes.json` (`grok-cloud` seed)
+  - `docker/grok/com.mc.grok-bridge.plist` (new)
   - Tests: `backend/tests/test_grok_bridge.py`, `test_grok_provisioning.py`,
-    `test_host_harness_adapter.py` (grok-Fälle)
-- Verwandte ADRs: **ADR-064** (HostHarnessAdapter — das Muster, das grok anwendet),
-  **ADR-056** (Harness/Provider-Decoupling — `is_compatible()`/`protocol`), **ADR-049/045**
-  (omp headless/native — Vorbild für streaming-NDJSON-Reduce + mc-cli-Lifecycle),
-  **ADR-029** (Hermes host-side Worker — Bootstrap-/launchd-Vorbild).
-- Externe Quellen: xAI Grok Build CLI v0.2.93 (`brew install --cask grok-build`).
+    `test_host_harness_adapter.py` (grok cases)
+- Related ADRs: **ADR-064** (HostHarnessAdapter — the pattern grok applies),
+  **ADR-056** (harness/provider decoupling — `is_compatible()`/`protocol`), **ADR-049/045**
+  (omp headless/native — model for streaming-NDJSON reduce + mc-cli lifecycle),
+  **ADR-029** (Hermes host-side worker — bootstrap/launchd model).
+- External sources: xAI Grok Build CLI v0.2.93 (`brew install --cask grok-build`).

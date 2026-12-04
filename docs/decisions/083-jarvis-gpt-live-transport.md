@@ -1,422 +1,439 @@
-# ADR-083 — Jarvis GPT-Live-Transport (vorab, LiveKit-PR #7212)
+# ADR-083 — Jarvis GPT-Live transport (preliminary, LiveKit PR #7212)
 
-**Status:** Accepted. `_API_TRANSPORTS["live"]` ist seit diesem PR implementiert und im
-konsolidierten `voice_worker/Dockerfile` gebaut. Seit dem Merge mit ADR-082 (#491, "Jarvis'
-Sprachmodell wird Runtime-Bindung") entscheidet NICHT mehr eine `VOICE_API`-Env-Var, welchen
-Transport Jarvis spricht, sondern `classify_voice_api()` anhand des gebundenen/konfigurierten
-Modellnamens (`gpt-live-*` → live) — siehe Nachschliff 6. **Deploy-Schritt PFLICHT:** Jarvis muss
-im MC-Runtime-Picker explizit auf die Seed-Zeile `voice-openai-live` (`gpt-live-1`) gebunden
-werden — ohne diese Bindung bleibt Jarvis auf Realtime, auch mit diesem PR gemergt (Review-Fund,
-siehe Nachschliff 7). Weiterhin "vorab", weil LiveKit-PR #7212 noch offen ist (siehe Aufräumen
-unten).
+**Status:** Accepted. `_API_TRANSPORTS["live"]` is implemented with this PR and
+built into the consolidated `voice_worker/Dockerfile`. Since the merge with ADR-082
+(#491, "Jarvis' voice model becomes a runtime binding"), a `VOICE_API` env var no
+longer decides which transport Jarvis speaks; `classify_voice_api()` does, based on
+the bound/configured model name (`gpt-live-*` → live) — see Polish 6. **Deploy step
+MANDATORY:** Jarvis must be explicitly bound to the seed row `voice-openai-live`
+(`gpt-live-1`) in the MC runtime picker — without this binding Jarvis stays on
+Realtime, even with this PR merged (review finding, see Polish 7). Still
+"preliminary", because LiveKit PR #7212 is still open (see cleanup below).
 
-> **Statusnotiz 13.09.2026:** Der "vorab"-Zustand ist erledigt. LiveKit-PR #7212 wurde am
-> 10.09.2026 gemerged und mit `livekit-agents` / `livekit-plugins-openai` **1.8.1** regulär auf
-> PyPI veröffentlicht. `voice_worker/requirements.txt` pinnt jetzt schlicht `==1.8.1`; der
-> `--force-reinstall --no-deps`-Block per PR-SHA im `voice_worker/Dockerfile` ist entfallen
-> (der Build-Zeit-Import-Check auf `GPTLiveModel` bleibt als Regressionsschutz). Der Rest dieses
-> ADR beschreibt weiterhin den Stand vom 10.09.2026 und wird nicht umgeschrieben.
+> **Status note 2026-09-13:** The "preliminary" state is done. LiveKit PR #7212 was
+> merged on 2026-09-10 and released regularly on PyPI with `livekit-agents` /
+> `livekit-plugins-openai` **1.8.1**. `voice_worker/requirements.txt` now simply pins
+> `==1.8.1`; the `--force-reinstall --no-deps` block by PR SHA in
+> `voice_worker/Dockerfile` is gone (the build-time import check on `GPTLiveModel`
+> stays as regression protection). The rest of this ADR still describes the state of
+> 2026-09-10 and is not rewritten.
 >
-> Noch offen (nicht von diesem Aufräumen gelöst, wartet auf 1.8.2): zwei Fixes, die nur in
-> LiveKits `main` stecken — (a) der Audio-Puffer wird nach einem Verbindungsabbruch nicht
-> geleert (verzerrter Ton), (b) die Abbruch-Codes kennen `account_deactivated` und
-> `billing_hard_limit_reached` nicht, der Worker verbindet bei hartem Guthaben-Limit endlos neu
-> statt klar abzubrechen.
+> Still open (not solved by this cleanup, waiting for 1.8.2): two fixes that exist
+> only in LiveKit's `main` — (a) the audio buffer is not flushed after a connection
+> drop (distorted sound), (b) the abort codes do not know `account_deactivated` and
+> `billing_hard_limit_reached`, so the worker reconnects endlessly at a hard credit
+> limit instead of aborting clearly.
 
-**Datum:** 2026-09-10
+**Date:** 2026-09-10
 **Scope:** Infra/Runtime (voice_worker) | Backend/Voice
 
-## Rückweg (falls gpt-live-1/das Vorab-Plugin Probleme macht)
+_Translated from German 2026-12; content unchanged._
 
-1. **Runtime-Bindung zurücksetzen (der eigentliche Schalter seit ADR-082):** Jarvis im
-   MC-Runtime-Picker zurück auf `voice-openai` (`gpt-realtime-2.1`) binden. Wirkt ab dem
-   nächsten Anruf, kein Container-Neustart nötig (die Bindung wird pro Anruf frisch gezogen,
+## Way back (if gpt-live-1 / the preliminary plugin causes problems)
+
+1. **Reset the runtime binding (the actual switch since ADR-082):** bind Jarvis in the
+   MC runtime picker back to `voice-openai` (`gpt-realtime-2.1`). Takes effect from the
+   next call, no container restart needed (the binding is fetched fresh per call,
    `voice_worker/main.py::entrypoint()`).
-2. Falls MC selbst nicht erreichbar ist (Bindung kann nicht gelesen werden): `.env` (Symlink
-   `~/.mc/secrets/mission-control/.env`) — `VOICE_MODEL` auf `gpt-realtime-2.1` setzen (NICHT
-   `gpt-live-1, sonst klassifiziert der Env-Fallback erneut `api="live"`),
-   `VOICE_PROVIDER=openai` (unverändert). Es gibt seit Nachschliff 6 keine `VOICE_API`-Var mehr
-   zu setzen/entfernen.
-3. Bei einem Image-Rollback zusätzlich: `entrypoint()`s Guard (Nachschliff 7, Review Finding 2)
-   fängt genau diesen Fall selbstständig ab — läuft ein älteres Image ohne den Vorab-Plugin-Block
-   und die Bindung zeigt trotzdem auf `api="live"`, erzwingt der Guard einen Realtime-Fallback,
-   unabhängig davon was `VOICE_MODEL`/MC sagen. Trotzdem sauberer: Image zurück auf
-   `mission-control-voice-worker:realtime-backup-20260910` (getaggter Snapshot des vorherigen,
-   unveränderten `voice_worker/Dockerfile`-Builds, livekit-agents `1.6.7`),
-   `docker compose -p mission-control --env-file .env up -d --force-recreate voice-worker` aus
-   `.claude/worktrees/deploy-main`.
-4. Wirk-Beweis wie beim Rollout: Worker-Log zeigt `voice config: ... api=realtime`, ein Anruf
-   funktioniert wieder über OpenAI Realtime.
+2. If MC itself is unreachable (the binding cannot be read): in `.env` (the symlinked
+   secrets `.env` of the mission-control deployment) set `VOICE_MODEL` to
+   `gpt-realtime-2.1` (NOT `gpt-live-1`, otherwise the env fallback classifies
+   `api="live"` again), `VOICE_PROVIDER=openai` (unchanged). Since Polish 6 there is no
+   `VOICE_API` var to set/remove any more.
+3. For an image rollback additionally: `entrypoint()`'s guard (Polish 7, review finding 2)
+   catches exactly this case on its own — if an older image without the preliminary
+   plugin block is running and the binding still points to `api="live"`, the guard
+   forces a Realtime fallback, regardless of what `VOICE_MODEL`/MC say. Cleaner still:
+   image back to `mission-control-voice-worker:realtime-backup-20260910` (tagged
+   snapshot of the previous, unchanged `voice_worker/Dockerfile` build, livekit-agents
+   `1.6.7`),
+   `docker compose -p mission-control --env-file .env up -d --force-recreate voice-worker`
+   from `.claude/worktrees/deploy-main`.
+4. Proof of effect as in the rollout: the worker log shows `voice config: ... api=realtime`,
+   a call works again over OpenAI Realtime.
 
-## Kontext
+## Context
 
-Mark will Jarvis (den Voice-Worker, LiveKit Agent) auf OpenAIs neues Full-Duplex-Voice-Modell
-`gpt-live-1` umstellen ("Live API", getrennt von OpenAIs bisheriger "Realtime API"). Live API läuft
-ueber `wss://api.openai.com/v1/live/sessions` mit einem eigenen Event-Protokoll
-(`session.start`/`session.started`/`session.input_audio.append`/`session.output_audio.delta`, PCM16
-24kHz mono). Anders als bei Realtime ist das Voice-Modell strikt getrennt vom Denk-/Tool-Backend —
-Reasoning + Tool-Calls muessen irgendwo anders passieren ("Delegation").
+The operator wants to switch Jarvis (the voice worker, a LiveKit agent) to OpenAI's new
+full-duplex voice model `gpt-live-1` ("Live API", separate from OpenAI's previous
+"Realtime API"). The Live API runs over `wss://api.openai.com/v1/live/sessions` with its
+own event protocol (`session.start`/`session.started`/`session.input_audio.append`/
+`session.output_audio.delta`, PCM16 24kHz mono). Unlike Realtime, the voice model is
+strictly separated from the thinking/tool backend — reasoning + tool calls have to
+happen somewhere else ("delegation").
 
-LiveKit (unser Agent-Framework, `livekit-agents`) hat den Adapter noch nicht released: PR #7212
-("feat: add openai gpt-live duplex support", Repo `livekit/agents`) ist am 10.09.2026 offen, aufgesetzt
-auf PR #6677 (Duplex-Adapter-Core). Weder `livekit-agents` core noch `livekit-plugins-openai` haben
-`GPTLiveModel`/`llm.DuplexModel` auf PyPI — die Klasse existiert nur im PR-Branch (Head-SHA
-`de3c5ce66058c6ab437ad41f963cbaeb39046c6d`, geprueft via `gh pr view 7212 -R livekit/agents --json
-headRefOid`).
+LiveKit (our agent framework, `livekit-agents`) has not released the adapter yet: PR #7212
+("feat: add openai gpt-live duplex support", repo `livekit/agents`) is open as of
+2026-09-10, built on PR #6677 (duplex adapter core). Neither `livekit-agents` core nor
+`livekit-plugins-openai` has `GPTLiveModel`/`llm.DuplexModel` on PyPI — the class exists
+only in the PR branch (head SHA `de3c5ce66058c6ab437ad41f963cbaeb39046c6d`, checked via
+`gh pr view 7212 -R livekit/agents --json headRefOid`).
 
-Jarvis' Denken/Tools (create_task, dispatch_to_agent, query_memory, …, ~20 `@function_tool`-Methoden)
-leben in `jarvis_core/` und sind mit dem Telegram-Kanal geteilt (ADR-061). Das PR bietet zwei
-Delegations-Modi an:
+Jarvis' thinking/tools (create_task, dispatch_to_agent, query_memory, …, ~20
+`@function_tool` methods) live in `jarvis_core/` and are shared with the Telegram
+channel (ADR-061). The PR offers two delegation modes:
 
-- **`delegation="responses"`** — ein Backend-Responses-Modell ruft die `@function_tool`-Methoden
-  GENAU wie heute bei `RealtimeModel`. Kein Umbau der Tools noetig.
-- **`delegation="client"`** — die Anwendung bekommt die Arbeit als `delegation_created`-Event und muss
-  sie SELBST treiben (eigene `llm.LLM`-Instanz, eigener Tool-Loop, `append_commentary()` fuer die
-  Antwort). Die Agent-Instanz darf dabei GAR KEINE `@function_tool` tragen — das Passieren eines Tools
-  wirft `RealtimeError` beim Session-Start (siehe PR-Beispiel `client_delegation.py`).
+- **`delegation="responses"`** — a backend Responses model calls the `@function_tool`
+  methods EXACTLY as today with `RealtimeModel`. No rebuild of the tools needed.
+- **`delegation="client"`** — the application receives the work as a `delegation_created`
+  event and must drive it ITSELF (own `llm.LLM` instance, own tool loop,
+  `append_commentary()` for the answer). The agent instance must carry NO
+  `@function_tool` at all — passing a tool raises `RealtimeError` at session start (see
+  the PR example `client_delegation.py`).
 
-## Entscheidung
+## Decision
 
-1. **Transport-Wahl per `VOICE_API` env var** (`voice_worker/main.py`): `"realtime"` (Default,
-   unveraendertes Verhalten) oder `"live"` (`_build_live_model()` → `GPTLiveModel(delegation="responses",
-   ...)`). Import von `GPTLiveModel` ist in einen `try/except ImportError` gewrappt — fehlt das
-   Plugin (Produktions-Image), faellt `VOICE_API=live` mit einer lauten Warnung auf `realtime`
-   zurueck statt den Worker abstuerzen zu lassen.
-2. **Delegation = `"responses"`**, NICHT `"client"`. Client-Delegation haette einen kompletten Umbau
-   aller ~20 Tool-Handler erfordert (eigene `llm.LLM`, eigener Call-Loop, kein `@function_tool` mehr
-   auf der `Agent`-Instanz) — fuer eine Vorab-Integration auf einem noch offenen, ungetesteten PR zu
-   riskant und zu gross fuer den Rahmen dieser Aufgabe. Mit `responses` bleiben
-   `voice_worker/main.py`s `@function_tool`-Methoden (create_task, dispatch_to_agent, query_memory, …)
-   unveraendert funktionsfaehig — live bewiesen (siehe unten).
-3. **Backend-Modell = `jarvis_core.frontier.resolve_model()`** (aktueller Frontier-Default `gpt-5.5`,
-   ueberschreibbar per `JARVIS_FRONTIER_MODEL`), NICHT `GPTLiveModel`s eigener Default
-   `"gpt-5.6-luna"` — ein Codename-Snapshot ohne dokumentierte allgemeine Verfuegbarkeit (siehe
-   `jarvis_core/frontier.py`-Docstring, Stand 10.07.2026). Eine Quelle der Wahrheit fuer "welches
-   Modell denkt fuer Jarvis", ob per Voice-Tool (`ask_frontier`) oder als GPT-Live-Backend.
-4. **Separates Test-Image + Test-Worker, Produktions-Worker unberuehrt.** Neues
-   `voice_worker/Dockerfile.gpt-live` installiert `livekit-agents` + `livekit-plugins-openai` aus dem
-   PR-SHA per `pip install --force-reinstall --no-deps git+...` ZUSAETZLICH zu den normalen
-   `requirements.txt` (PyPI hat bereits ein `livekit-plugins-openai==1.8.0` OHNE `GPTLiveModel` — ohne
-   `--force-reinstall` haelt pip die Versionsnummer fuer "already satisfied" und installiert die
-   PR-Variante NIE; live reproduziert). Der Test-Container laeuft unter eigenem `AGENT_NAME` (LiveKit
-   `WorkerOptions.agent_name`) — NUR explizites Dispatch (`CreateAgentDispatchRequest`) erreicht ihn;
-   automatisches Dispatch (wie es der Produktions-Worker ohne `agent_name` nutzt) sieht ihn nicht. So
-   kann der Test-Worker neben dem Produktions-Worker laufen, ohne ihm je einen Anruf wegzuschnappen.
+1. **Transport choice via the `VOICE_API` env var** (`voice_worker/main.py`): `"realtime"`
+   (default, unchanged behaviour) or `"live"` (`_build_live_model()` →
+   `GPTLiveModel(delegation="responses", ...)`). The import of `GPTLiveModel` is wrapped in
+   a `try/except ImportError` — if the plugin is missing (production image),
+   `VOICE_API=live` falls back to `realtime` with a loud warning instead of crashing the
+   worker.
+2. **Delegation = `"responses"`**, NOT `"client"`. Client delegation would have required a
+   complete rebuild of all ~20 tool handlers (own `llm.LLM`, own call loop, no
+   `@function_tool` on the `Agent` instance any more) — too risky for a preliminary
+   integration on a still-open, untested PR, and too large for the scope of this task.
+   With `responses`, `voice_worker/main.py`'s `@function_tool` methods (create_task,
+   dispatch_to_agent, query_memory, …) stay functional unchanged — proven live (see below).
+3. **Backend model = `jarvis_core.frontier.resolve_model()`** (current frontier default
+   `gpt-5.5`, overridable via `JARVIS_FRONTIER_MODEL`), NOT `GPTLiveModel`'s own default
+   `"gpt-5.6-luna"` — a codename snapshot without documented general availability (see the
+   `jarvis_core/frontier.py` docstring, as of 2026-07-10). One source of truth for "which
+   model thinks for Jarvis", whether via voice tool (`ask_frontier`) or as the GPT-Live
+   backend.
+4. **Separate test image + test worker, production worker untouched.** The new
+   `voice_worker/Dockerfile.gpt-live` installs `livekit-agents` + `livekit-plugins-openai`
+   from the PR SHA via `pip install --force-reinstall --no-deps git+...` IN ADDITION to
+   the normal `requirements.txt` (PyPI already has a `livekit-plugins-openai==1.8.0`
+   WITHOUT `GPTLiveModel` — without `--force-reinstall` pip considers the version number
+   "already satisfied" and NEVER installs the PR variant; reproduced live). The test
+   container runs under its own `AGENT_NAME` (LiveKit `WorkerOptions.agent_name`) — ONLY
+   explicit dispatch (`CreateAgentDispatchRequest`) reaches it; automatic dispatch (as the
+   production worker without `agent_name` uses it) does not see it. This way the test
+   worker can run next to the production worker without ever taking a call away from it.
 
-## Alternativen
+## Alternatives
 
-- **Client-Delegation von Anfang an:** sauberer langfristig (volle Kontrolle ueber den Tool-Loop,
-  Streaming-Antworten via `append_commentary`), aber verlangt einen kompletten Umbau der
-  Tool-Architektur auf einem PR-Stand, der sich noch aendern kann. Verworfen fuer diese
-  Vorab-Integration — Kandidat fuer eine spaetere Migration, sobald #7212 released ist und die
-  Delegation-Semantik stabil ist (siehe "Rueckweg/Aufraeumen" unten).
-- **Auf das Release von PR #7212 warten:** sauberer, aber Mark will `gpt-live-1` JETZT ausprobieren.
-  Verworfen — das separate Test-Image isoliert das Risiko vollstaendig vom Produktions-Pfad.
-- **Denselben Produktions-Worker umbauen** (Dockerfile aendern, Container neu bauen): verboten fuer
-  diese Aufgabe (Live-Stack darf nicht angefasst werden) und riskant — ein fehlgeschlagener
-  Vorab-Plugin-Build haette Jarvis' bestehende Sprachfunktion gekillt.
+- **Client delegation from the start:** cleaner long term (full control over the tool loop,
+  streaming answers via `append_commentary`), but requires a complete rebuild of the tool
+  architecture on a PR state that can still change. Rejected for this preliminary
+  integration — candidate for a later migration once #7212 is released and the delegation
+  semantics are stable (see "Way back/cleanup" above).
+- **Wait for the release of PR #7212:** cleaner, but the operator wants to try `gpt-live-1`
+  NOW. Rejected — the separate test image isolates the risk completely from the production
+  path.
+- **Rebuild the same production worker** (change the Dockerfile, rebuild the container):
+  forbidden for this task (the live stack must not be touched) and risky — a failed
+  preliminary-plugin build would have killed Jarvis' existing voice function.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Mark kann `gpt-live-1` sofort testen, ohne den produktiven Jarvis-Voice-Pfad zu riskieren.
-- Alle bestehenden Tools/Persona/Briefing-Logik funktionieren unveraendert unter `delegation="responses"`
-  — live bewiesen: die GPT-Live-Session hat via Responses-Backend das echte MC-Briefing abgerufen und
-  korrekt "10 offen" (offene Tasks) gesprochen (identischer Pfad wie bei Realtime).
-- Sauberer Rueckweg: `VOICE_API=realtime` (oder gar nicht setzen) auf dem Produktions-Image — betrifft
-  nur den echten Worker nicht, weil der das Plugin gar nicht installiert hat.
+### Positive
+- The operator can test `gpt-live-1` immediately, without risking the productive Jarvis
+  voice path.
+- All existing tools/persona/briefing logic work unchanged under `delegation="responses"` —
+  proven live: the GPT-Live session fetched the real MC briefing via the Responses backend
+  and correctly said "10 open" (open tasks) (identical path as with Realtime).
+- Clean way back: `VOICE_API=realtime` (or not setting it at all) on the production image —
+  does not affect the real worker, because it does not have the plugin installed at all.
 
-### Negativ
-- **Kein Release-Datum fuer PR #7212** — dieses Setup ist explizit ein Wegwerf-/Vorab-Zustand.
-  Aufraeumen (Dockerfile.gpt-live entfernen, auf released `livekit-agents`/`livekit-plugins-openai`
-  wechseln) sobald das PR gemerged + released ist.
-- **Client-Delegation nicht umgesetzt.** Sollte GPT-Live's "responses"-Modus in der finalen Version
-  entfernt/eingeschraenkt werden, muss der Tool-Loop doch noch umgebaut werden.
-- **`_build_realtime_model()` ist in `Dockerfile.gpt-live` gebrochen** (live verifiziert): das Plugin-
-  Bump auf `livekit-plugins-openai==1.8.0` aendert die `turn_detection`-API von einem rohen `dict` auf
-  ein typisiertes Objekt (`AttributeError: 'dict' object has no attribute 'create_response'`) — betrifft
-  NUR das GPT-Live-Test-Image (`VOICE_API=realtime`/`VOICE_PROVIDER=xai` sind dort ungetestet/kaputt),
-  NICHT das Produktions-Image (dort weiterhin `~=1.5` gepinnt, live laeuft `1.6.7`).
-- ✅ **Requirements-Pin behoben (Stand Nachschliff 5, siehe unten):** `voice_worker/requirements.txt`
-  pinnt jetzt `livekit-agents[openai,xai]==1.8.0` — exakt was der Produktions-Build heute tatsaechlich
-  installiert (`pip freeze` gegen `mission-control-voice-worker-1`). Der urspruengliche separate
-  Mini-PR #494 (`~=1.6.7`) wurde NICHT gemergt — er haette mit dem konsolidierten Dockerfile
-  (Basis-Install → force-reinstall aus PR-SHA fuer agents+openai, unveraendert fuer xai) eine
-  ungetestete Versions-Mischung ergeben. Aufgeloest direkt in diesem PR/ADR (Nachschliff 5).
+### Negative
+- **No release date for PR #7212** — this setup is explicitly a throwaway/preliminary state.
+  Clean up (remove Dockerfile.gpt-live, switch to the released
+  `livekit-agents`/`livekit-plugins-openai`) as soon as the PR is merged + released.
+- **Client delegation not implemented.** Should GPT-Live's "responses" mode be
+  removed/restricted in the final version, the tool loop will have to be rebuilt after all.
+- **`_build_realtime_model()` is broken in `Dockerfile.gpt-live`** (verified live): the
+  plugin bump to `livekit-plugins-openai==1.8.0` changes the `turn_detection` API from a
+  raw `dict` to a typed object (`AttributeError: 'dict' object has no attribute
+  'create_response'`) — affects ONLY the GPT-Live test image
+  (`VOICE_API=realtime`/`VOICE_PROVIDER=xai` are untested/broken there), NOT the production
+  image (which stays pinned at `~=1.5`, `1.6.7` runs live).
+- ✅ **Requirements pin fixed (as of Polish 5, see below):** `voice_worker/requirements.txt`
+  now pins `livekit-agents[openai,xai]==1.8.0` — exactly what the production build actually
+  installs today (`pip freeze` against `mission-control-voice-worker-1`). The originally
+  separate mini-PR #494 (`~=1.6.7`) was NOT merged — together with the consolidated
+  Dockerfile (base install → force-reinstall from PR SHA for agents+openai, unchanged for
+  xai) it would have produced an untested version mix. Resolved directly in this PR/ADR
+  (Polish 5).
 
-## Nachschliff (10.09.2026, nach Marks Cutover-Entscheid)
+## Polish (2026-09-10, after the operator's cutover decision)
 
-Mark hat noch waehrend der ersten Beweisrunde entschieden: GPT-Live ist der **Ersatz** fuer
-Jarvis' Voice-Transport, kein Nebenlaeufer. Der Produktions-Worker wurde direkt umgestellt
-(kein dauerhafter Test-Container mehr — alle weiteren Beweise laufen seither ueber
-kurzlebige `docker run --rm`-Container mit eigenem `agent_name`, die nach dem Test wieder
-verschwinden). Aus dem Review dieses Cutovers (Team-Lead + zweiter Agent) kamen vier
-Nachschaerfungen, alle in diesem PR:
+Still during the first proof round the operator decided: GPT-Live is the **replacement**
+for Jarvis' voice transport, not a side runner. The production worker was switched directly
+(no permanent test container any more — all further proofs run since then over short-lived
+`docker run --rm` containers with their own `agent_name` that disappear after the test).
+The review of this cutover (team lead + a second agent) produced four sharpenings, all in
+this PR:
 
-1. **Instructions-Split** (Fund: die volle Persona inkl. Tool-Trigger-Tabelle ging
-   unveraendert als `session.instructions` (Voice-Layer) raus, das Backend-Responses-Modell
-   bekam nur 4 generische Saetze — dort werden die Tools aber tatsaechlich aufgerufen).
-   Jetzt: `jarvis_core/persona.py::build_live_voice_instructions()` (kurz, nur Sprechstil,
-   ~150 Woerter, KEINE Tool-Regeln) fuer die Top-Level-Agent-`instructions`, und
-   `build_live_delegation_instructions()` (volle Tool-/Honesty-/Team-Regeln) fuer
-   `delegation.responses.instructions`. Beide bleiben im selben Modul, gespeist aus denselben
-   Parametern wie `build_instructions()` (ADR-061 bleibt gueltig, kein Fork).
-2. **Stimmen-Pruefung**: `marin` (bisheriger Default) ist tatsaechlich eine GUELTIGE
-   gpt-live-1-Stimme — `GPTLiveVoices`-Literal + `DEFAULT_VOICE = "marin"` direkt im
-   PR-Code (`gpt_live_model.py`), nicht bloss Doku-Vermutung. `_resolve_live_voice()`
-   validiert `VOICE_VOICE_ID` gegen die sechs bekannten Namen (aster, beacon, cinder, marin,
-   stone, vesper) und faellt bei Unbekanntem laut auf `marin` zurueck statt eine vermutlich
-   falsche Stimme durchzureichen.
-3. **Compose-Fix + Auto-Erkennung**: `docker-compose.yml` reichte `VOICE_API` NIE an den
-   Container durch (nur `VOICE_MODEL`/`VOICE_PROVIDER` standen in der `environment:`-Liste)
-   — genau das ist beim Cutover passiert: Container hatte `VOICE_MODEL=gpt-live-1` aber kein
-   `VOICE_API`. Jetzt behoben (`VOICE_API: ${VOICE_API:-realtime}` ergaenzt) UND als
-   Sicherheitsnetz im Code: `_resolve_voice_api()` erkennt `VOICE_MODEL`-Praefix `gpt-live`
-   automatisch, falls `VOICE_API` trotzdem mal fehlt (mit Log), statt still `gpt-live-1` als
-   ungueltiges Realtime-Modell an die falsche API zu schicken.
-4. **ADR-Nummer**: dieses Dokument hiess zunaechst 082, wurde aber von PR #491 (Runtime-
-   Bindung, w-voice-runtime) belegt (auf main gemergt als #476/082). Umbenannt auf **083**.
-   Nach Merge von #491 folgt ein Rebase auf `VoiceChoice`/das dortige `api`-Feld aus der
-   Runtime-Bindung statt der reinen Env-Variable — Env bleibt dann nur noch Fallback.
+1. **Instructions split** (finding: the full persona including the tool-trigger table went
+   out unchanged as `session.instructions` (voice layer), while the backend Responses model
+   got only 4 generic sentences — yet that is where the tools are actually called). Now:
+   `jarvis_core/persona.py::build_live_voice_instructions()` (short, speaking style only,
+   ~150 words, NO tool rules) for the top-level agent `instructions`, and
+   `build_live_delegation_instructions()` (full tool/honesty/team rules) for
+   `delegation.responses.instructions`. Both stay in the same module, fed from the same
+   parameters as `build_instructions()` (ADR-061 stays valid, no fork).
+2. **Voice check**: `marin` (previous default) is indeed a VALID gpt-live-1 voice —
+   `GPTLiveVoices` literal + `DEFAULT_VOICE = "marin"` directly in the PR code
+   (`gpt_live_model.py`), not merely a documentation guess. `_resolve_live_voice()`
+   validates `VOICE_VOICE_ID` against the six known names (aster, beacon, cinder, marin,
+   stone, vesper) and falls back loudly to `marin` for anything unknown instead of passing
+   on a probably wrong voice.
+3. **Compose fix + auto-detection**: `docker-compose.yml` NEVER passed `VOICE_API` through
+   to the container (only `VOICE_MODEL`/`VOICE_PROVIDER` were in the `environment:` list)
+   — exactly that happened at the cutover: the container had `VOICE_MODEL=gpt-live-1` but
+   no `VOICE_API`. Now fixed (`VOICE_API: ${VOICE_API:-realtime}` added) AND as a safety
+   net in code: `_resolve_voice_api()` detects the `VOICE_MODEL` prefix `gpt-live`
+   automatically if `VOICE_API` is missing after all (with a log), instead of silently
+   sending `gpt-live-1` as an invalid Realtime model to the wrong API.
+4. **ADR number**: this document was first called 082, but that number was taken by PR #491
+   (runtime binding, w-voice-runtime) (merged to main as #476/082). Renamed to **083**.
+   After the merge of #491 a rebase follows onto `VoiceChoice`/the `api` field from the
+   runtime binding instead of the plain env variable — env then remains only a fallback.
 
-## Nachschliff 2 (10.09.2026, nach Marks erstem echten Anruf)
+## Polish 2 (2026-09-10, after the operator's first real call)
 
-Marks erster Anruf lief nachweislich ueber GPT-Live (Duplex-Session, gpt-live-Events), zeigte
-aber zwei echte Probleme: **16s** zwischen letztem User-Item und erster Assistant-Antwort,
-und die Antwort klang "AI-like wie vorher" inkl. unerwuenschter Selbstvorstellung ("ich bin
-Jarvis"). Ausserdem: "Er berichtet direkt beim Einstieg (10 Tasks offen, Mark…), das ist
-nicht natuerlich." Vier weitere Fixes, alle in PR #490:
+The operator's first call demonstrably ran over GPT-Live (duplex session, gpt-live events),
+but showed two real problems: **16s** between the last user item and the first assistant
+answer, and the answer sounded "AI-like as before" including an unwanted self-introduction
+("I am Jarvis"). Also: "It reports right at the start (10 tasks open, operator…), that is
+not natural." Four more fixes, all in PR #490:
 
-5. **Dockerfile konsolidiert.** `voice_worker/Dockerfile.gpt-live` existiert nicht mehr —
-   der PR-SHA-Install-Block ist jetzt Teil des regulaeren `voice_worker/Dockerfile`
-   (Marks Cutover-Entscheid: kein Nebenlaeufer, also auch kein separates Image mehr). Der
-   Build-Time-Import-Check (`RUN python -c "from livekit.plugins.openai.realtime import
-   GPTLiveModel..."`) bleibt als harter Fail — ein Build ohne das Plugin geht nie durch.
-6. **`_build_realtime_model()`-Fix (unabhaengiger Fund, w-voice bestaetigt real/unmocked
-   reproduziert):** das durch die PR-SHA-Installation gebumpte `livekit-plugins-openai`
-   (1.8.0) verlangt fuer `turn_detection` jetzt ein typisiertes Objekt
-   (`openai.types.beta.realtime.session.TurnDetection`) statt eines rohen dicts — sonst
-   `AttributeError: 'dict' object has no attribute 'create_response'`. Betraf sowohl OpenAI-
-   als auch xAI-Realtime (beide importieren dieselbe Klasse). Behoben mit Import-Fallback
-   (typisiert wenn verfuegbar, sonst dict fuer aeltere Plugin-Versionen) — damit funktioniert
-   der dokumentierte Rueckweg `VOICE_API=realtime` jetzt auch auf DIESEM (konsolidierten)
-   Image, nicht nur auf dem alten `1.6.7`-Backup-Image. Live verifiziert: unmocked
-   `RealtimeModel(...)`-Konstruktion fuer OpenAI UND xAI erfolgreich auf dem
-   konsolidierten Image, danach ein voller LiveKit-Ende-zu-Ende-Lauf ueber
-   `VOICE_API=realtime` (Antwort: "Ja, startklar. Ich bin bereit...", keine Fehler).
-7. **Latenz-Tuning:** Backend-Modell fuer die Responses-Delegation ist jetzt
-   `_resolve_live_backend_model()` (Env `JARVIS_LIVE_BACKEND_MODEL`, Default
-   **`gpt-5.6-luna`** — GPTLiveModel's EIGENER "Fast mode"-Default, nicht mehr
-   `jarvis_core.frontier.resolve_model()`/`gpt-5.5`, ein Reasoning-Modell ohne
-   Effort-Limit). Zusaetzlich `reasoning={"effort":"low"}`, `text={"verbosity":"low"}`,
-   `service_tier="priority"`, `max_output_tokens=400`. `JARVIS_LIVE_BACKEND_MODEL` ist eine
-   EIGENE Env-Var, getrennt von `JARVIS_FRONTIER_MODEL` (ask_frontier) — Full-Duplex
-   braucht Tempo, `ask_frontier` darf langsam gruendlich sein. Latenz-Log
-   (`delegation_latency_s=…`, transport-unabhaengig via
-   `session.on("conversation_item_added")`) live gemessen:
-   **16s → 3.32s** (GPT-Live) bzw. 5.68s (Realtime-Rollback) im selben Testlauf.
-8. **Instructions weiter geschaerft** (`jarvis_core/persona.py`): Voice-Layer bekommt jetzt
-   explizit "never introduce yourself", "stop talking immediately on interruption", und
-   versteht Schweizerdeutsch-Input explizit (Antwort bleibt Schweizer-Hochdeutsch).
-   Backend-Layer bekommt eine neue "CONFIRMATION ECHO"-Regel: vor jeder
-   stop/deploy/delete-artigen Aktion wird zuerst in einem Satz zurueckgemeldet, was passiert,
-   bevor das Tool aufgerufen wird.
-9. **Begruessung neu entworfen** (situatives Oeffnen, Variante b aus drei erwogenen
-   Alternativen — siehe PR-Beschreibung fuer alle drei): Gruss + Vokativ, tageszeit-
-   unabhaengig aber KEINE Zahlen mehr. Nur bei echtem Anlass (Approval offen ODER ein Task
-   mit `status="blocked"` — "failed" Tasks stehen nicht in der Briefing-API) EIN kurzer
-   Zusatz-Satz. Verworfen: (a) Briefing nie erwaehnen (Approvals wuerden untergehen), (c)
-   Jarvis wartet erst 1-2s auf Mark (wirkt wie eine tote Leitung bei GPT-Live). Live
-   verifiziert: "Hi, Mark – was steht an? Alles klar, sag mir einfach, womit ich dir helfen
-   soll." — keine Zahl, keine Selbstvorstellung.
+5. **Dockerfile consolidated.** `voice_worker/Dockerfile.gpt-live` no longer exists — the
+   PR-SHA install block is now part of the regular `voice_worker/Dockerfile` (the
+   operator's cutover decision: no side runner, so no separate image any more). The
+   build-time import check (`RUN python -c "from livekit.plugins.openai.realtime import
+   GPTLiveModel..."`) stays as a hard fail — a build without the plugin never goes through.
+6. **`_build_realtime_model()` fix (independent finding, w-voice confirmed reproduced
+   real/unmocked):** the `livekit-plugins-openai` (1.8.0) bumped by the PR-SHA installation
+   now requires a typed object (`openai.types.beta.realtime.session.TurnDetection`) for
+   `turn_detection` instead of a raw dict — otherwise `AttributeError: 'dict' object has no
+   attribute 'create_response'`. Affected both OpenAI and xAI Realtime (both import the same
+   class). Fixed with an import fallback (typed if available, otherwise dict for older
+   plugin versions) — so the documented way back `VOICE_API=realtime` now also works on
+   THIS (consolidated) image, not only on the old `1.6.7` backup image. Verified live:
+   unmocked `RealtimeModel(...)` construction for OpenAI AND xAI succeeded on the
+   consolidated image, followed by a full LiveKit end-to-end run over
+   `VOICE_API=realtime` (answer: "Yes, ready to go. I'm ready...", no errors).
+7. **Latency tuning:** the backend model for the Responses delegation is now
+   `_resolve_live_backend_model()` (env `JARVIS_LIVE_BACKEND_MODEL`, default
+   **`gpt-5.6-luna`** — GPTLiveModel's OWN "fast mode" default, no longer
+   `jarvis_core.frontier.resolve_model()`/`gpt-5.5`, a reasoning model without an effort
+   limit). Additionally `reasoning={"effort":"low"}`, `text={"verbosity":"low"}`,
+   `service_tier="priority"`, `max_output_tokens=400`. `JARVIS_LIVE_BACKEND_MODEL` is its
+   OWN env var, separate from `JARVIS_FRONTIER_MODEL` (ask_frontier) — full duplex needs
+   speed, `ask_frontier` may be slow and thorough. Latency log (`delegation_latency_s=…`,
+   transport-independent via `session.on("conversation_item_added")`) measured live:
+   **16s → 3.32s** (GPT-Live) vs. 5.68s (Realtime rollback) in the same test run.
+8. **Instructions sharpened further** (`jarvis_core/persona.py`): the voice layer now
+   explicitly gets "never introduce yourself", "stop talking immediately on interruption",
+   and explicitly understands Swiss German input (the answer stays Swiss-standard German).
+   The backend layer gets a new "CONFIRMATION ECHO" rule: before any stop/deploy/delete-like
+   action, one sentence first reports back what is going to happen, before the tool is
+   called.
+9. **Greeting redesigned** (situational opening, variant b of three considered alternatives
+   — see the PR description for all three): greeting + vocative, independent of the time of
+   day but NO numbers any more. Only for a real reason (an approval open OR a task with
+   `status="blocked"` — "failed" tasks are not in the briefing API) ONE short extra
+   sentence. Rejected: (a) never mention the briefing (approvals would get lost), (c)
+   Jarvis first waits 1-2s for the operator (feels like a dead line with GPT-Live). Verified
+   live: "Hi, <name> – what's on? Alright, just tell me what I can help you with." (spoken in
+   German) — no number, no self-introduction.
 
-## Nachschliff 3 (10.09.2026, Mark: "soll auch lachen, natürlich wirken wie ChatGPT")
+## Polish 3 (2026-09-10, operator: "should also laugh, seem natural like ChatGPT")
 
-10. **Natuerlichkeit/Ausdruck.** Geprueft im PR-Code (`gpt_live_types.py`/`gpt_live_model.py`):
-    es gibt KEIN dediziertes Protokoll-/Session-Feld fuer Emotion/Ausdruckskraft/Tempo —
-    `AudioOutput`/`AudioConfig` kennen nur `voice` (Name oder Custom-Voice-Objekt). Der einzige
-    Hebel ist Prompt-Text, wie bei OpenAIs bisheriger Realtime-API auch. `LIVE_VOICE_INSTRUCTIONS`
-    entsprechend erweitert: explizite Anweisung zu Lachen/"haha" bei etwas Lustigem,
-    Zwischenlauten ("hm", "ah okay"), kurzem Zoegern, Tonhoehen-/Tempo-Variation je nach Inhalt
-    (schneller/leichter bei Small Talk, langsamer/ruhiger bei Zahlen/Warnungen) — "talk like a
-    colleague on a call, not like an assistant reading a screen". Live-Testdialog (Scherz-Prompt,
-    ephemeral Worker): Antwort enthielt das angewiesene Backchannel-Token woertlich
-    ("Hmm.") und eine natuerliche Rueckfrage statt einer Statusreport-Formulierung — Beleg im
-    PR. **Einschraenkung:** ob gpt-live-1 das auch HOERBAR umsetzt (Lachen in der Stimme, echte
-    Tonhoehen-Variation), laesst sich aus dem Transkript/PCM-Bytes nicht zuverlaessig pruefen —
-    das braucht Marks Ohr am naechsten echten Anruf.
+10. **Naturalness/expression.** Checked in the PR code (`gpt_live_types.py`/
+    `gpt_live_model.py`): there is NO dedicated protocol/session field for
+    emotion/expressiveness/tempo — `AudioOutput`/`AudioConfig` only know `voice` (name or
+    custom voice object). The only lever is prompt text, as with OpenAI's previous Realtime
+    API. `LIVE_VOICE_INSTRUCTIONS` extended accordingly: an explicit instruction to laugh/
+    "haha" at something funny, filler sounds ("hm", "ah okay"), brief hesitation, pitch/tempo
+    variation depending on content (faster/lighter for small talk, slower/calmer for
+    numbers/warnings) — "talk like a colleague on a call, not like an assistant reading a
+    screen". Live test dialog (joke prompt, ephemeral worker): the answer contained the
+    instructed backchannel token verbatim ("Hmm.") and a natural follow-up question instead
+    of a status-report phrasing — evidence in the PR. **Limitation:** whether gpt-live-1 also
+    implements this AUDIBLY (laughter in the voice, real pitch variation) cannot be checked
+    reliably from the transcript/PCM bytes — that needs the operator's ear on the next real
+    call.
 
-## Nachschliff 4 (10.09.2026) — doppelter Begruessungssatz + 6-Stimmen-Vergleich
+## Polish 4 (2026-09-10) — duplicated greeting sentence + 6-voice comparison
 
-11. **Begruessung war doppelt.** Team-Lead-Fund: "Hi, Mark – was steht an? Alles klar, sag mir
-    einfach, womit ich dir helfen soll." — der zweite Satz war reiner Fuellstoff, den das
-    Voice-Modell trotz der festen Begruessungszeile spontan dranhaengte (vermutlich verstaerkt
-    durch die neuen Natuerlichkeits-Instructions aus Nachschliff 3, die zu mehr Gespraechigkeit
-    ermutigen). `_build_greeting()`s Anweisung verschaerft: "WORTWOERTLICH und NICHTS SONST —
-    kein Zusatz-Satz... auch wenn dir spontan noch etwas Freundliches einfaellt". Live
-    verifiziert mit 3 unabhaengigen Ephemeral-Laeufen NACH dem Fix: alle drei Begruessungen
-    genau EIN Satz ("Hey, servus, Mark, was machst du?" / "Hallo, hey Marc, was liegt an?" /
-    "Hey, Mark. Was liegt an?" — der dritte Lauf hatte zusaetzlichen Text, aber das war eine
-    ECHTE Reaktion auf real mitgesendetes Test-Audio, das zeitlich mit der Begruessung
-    kollidierte, kein Begruessungs-Fuellstoff mehr).
-12. **6-Stimmen-Vergleich** (Protokoll-Smoke, derselbe deutsche Scherz-Prompt gegen jede der
-    sechs bekannten `GPT_LIVE_KNOWN_VOICES`): alle sechs (aster, beacon, cinder, marin, stone,
-    vesper) antworten funktional identisch — akzeptieren dasselbe Protokoll, liefern
-    vergleichbare Latenz, beginnen alle denselben Programmierer-Witz sinnvoll. **Ehrlich:**
-    Ausdruckskraft/Timbre/Prosodie lassen sich aus Transkript-Text oder rohen PCM-Bytes nicht
-    objektiv vergleichen — das ist eine Hoer-Entscheidung, keine Mess-Entscheidung, ohne
-    Audio-Analyse-Tooling (das hier nicht gebaut wurde). **Empfehlung:** `marin` als Default
-    beibehalten — es ist der Plugin-eigene Default, in allen bisherigen Tests bewaehrt, und der
-    bisherige Realtime-Default (Kontinuitaet). Will Mark eine andere Stimme hoeren, ist das ein
-    reiner `VOICE_VOICE_ID`-Env-Change, kein Code-Umbau — am besten per echtem Anruf A/B-testen,
-    nicht per Transkript-Vergleich.
+11. **The greeting was doubled.** Team-lead finding: "Hi, <name> – what's on? Alright, just
+    tell me what I can help you with." (spoken in German) — the second sentence was pure
+    filler that the voice model spontaneously appended despite the fixed greeting line
+    (probably reinforced by the new naturalness instructions from Polish 3, which encourage
+    more chattiness). `_build_greeting()`'s instruction sharpened: "VERBATIM and NOTHING
+    ELSE — no extra sentence... even if something friendly spontaneously occurs to you".
+    Verified live with 3 independent ephemeral runs AFTER the fix: all three greetings are
+    exactly ONE sentence ("Hey, hello, <name>, what are you up to?" / "Hello, hey <name>,
+    what's up?" / "Hey, <name>. What's up?" (all spoken in German) — the third run had
+    additional text, but that was a REAL reaction to test audio actually sent along that
+    collided in time with the greeting, no greeting filler any more).
+12. **6-voice comparison** (protocol smoke, the same German joke prompt against each of the
+    six known `GPT_LIVE_KNOWN_VOICES`): all six (aster, beacon, cinder, marin, stone, vesper)
+    answer functionally identically — they accept the same protocol, deliver comparable
+    latency, and all start the same programmer joke sensibly. **Honestly:**
+    expressiveness/timbre/prosody cannot be compared objectively from transcript text or raw
+    PCM bytes — that is a listening decision, not a measuring decision, without audio
+    analysis tooling (which was not built here). **Recommendation:** keep `marin` as the
+    default — it is the plugin's own default, proven in all tests so far, and the previous
+    Realtime default (continuity). If the operator wants to hear another voice, that is a
+    pure `VOICE_VOICE_ID` env change, no code rebuild — best A/B-tested on a real call, not
+    by transcript comparison.
 
-## Nachschliff 5 (10.09.2026) — Test-Isolation, hörbare Stimmproben, Pin-Aufräumen
+## Polish 5 (2026-09-10) — test isolation, audible voice samples, pin cleanup
 
-13. **Test-Skript hat den Prod-Worker doch erreicht.** Team-Lead-Fund: ein Ephemeral-Test-Room
-    wurde vom Produktions-Worker bedient (`agent_name=""`, automatisches Dispatch), obwohl
-    `scripts/gpt_live_livekit_smoke.py` `CreateAgentDispatchRequest` fuer einen eigenen
-    `agent_name` nutzte. Ursache: das FUEGT einen Dispatch-Job hinzu, verhindert aber NICHT, dass
-    LiveKits automatisches Dispatch zusaetzlich jeden Worker mit leerem `agent_name` in denselben
-    Room schickt. Fix: der Room wird jetzt VORHER explizit mit
-    `room.create_room(CreateRoomRequest(agents=[RoomAgentDispatch(...)]))` angelegt — das ersetzt
-    automatisches Dispatch fuer den Room komplett. Live verifiziert: ohne registrierten Test-Worker
-    kommt jetzt `"agent_never_joined"` (der Prod-Worker joint nicht mehr automatisch); mit
-    registriertem Test-Worker joint genau EIN Teilnehmer (vorher immer zwei).
-14. **Hörbare Stimmproben statt nur Transkript.** `gpt_live_protocol_smoke.py` kann jetzt optional
-    eine WAV-Datei schreiben (zweites CLI-Argument). Alle sechs `GPT_LIVE_KNOWN_VOICES` mit
-    demselben Scherz-Prompt aufgenommen, `scratchpad/voices/<name>.wav` (nicht im Repo — lokale
-    Datei fuer Mark zum Reinhoeren), alle valide (5,2s, nicht-stille Amplituden 8k-17k von 32k
-    ueberprueft). Ausdruckskraft/Emotion bleibt eine Hoer-Entscheidung, siehe Punkt 12.
-15. **Requirements-Pin final geloest** (Team-Lead-Fund: #494s `==1.6.7` haette mit dem
-    konsolidierten Dockerfile eine ungetestete Versions-Mischung ergeben — agents/openai werden
-    per PR-SHA ueberschrieben, xai nicht). `voice_worker/requirements.txt` jetzt
-    `livekit-agents[openai,xai]==1.8.0` — exakt das, was `pip freeze` im laufenden
-    Produktions-Container zeigt. Frischer, ungecachter Build verifiziert (Dockerfile-eigener
-    GPTLiveModel-Importcheck bestanden), beide Realtime-Pfade (OpenAI + xAI) unmocked
-    konstruiert. #494 kann geschlossen werden ("in #490 aufgegangen").
+13. **The test script did reach the prod worker after all.** Team-lead finding: an ephemeral
+    test room was served by the production worker (`agent_name=""`, automatic dispatch),
+    although `scripts/gpt_live_livekit_smoke.py` used `CreateAgentDispatchRequest` for its
+    own `agent_name`. Cause: that ADDS a dispatch job, but does NOT prevent LiveKit's
+    automatic dispatch from additionally sending every worker with an empty `agent_name`
+    into the same room. Fix: the room is now created EXPLICITLY BEFOREHAND with
+    `room.create_room(CreateRoomRequest(agents=[RoomAgentDispatch(...)]))` — that replaces
+    automatic dispatch for the room completely. Verified live: without a registered test
+    worker, `"agent_never_joined"` now comes back (the prod worker no longer joins
+    automatically); with a registered test worker exactly ONE participant joins (before,
+    always two).
+14. **Audible voice samples instead of transcript only.** `gpt_live_protocol_smoke.py` can
+    now optionally write a WAV file (second CLI argument). All six `GPT_LIVE_KNOWN_VOICES`
+    recorded with the same joke prompt, `scratchpad/voices/<name>.wav` (not in the repo —
+    a local file for the operator to listen to), all valid (5.2s, non-silent amplitudes
+    8k-17k out of 32k checked). Expressiveness/emotion remains a listening decision, see
+    point 12.
+15. **Requirements pin finally solved** (team-lead finding: #494's `==1.6.7` would have
+    produced an untested version mix with the consolidated Dockerfile — agents/openai are
+    overwritten by PR SHA, xai is not). `voice_worker/requirements.txt` is now
+    `livekit-agents[openai,xai]==1.8.0` — exactly what `pip freeze` shows in the running
+    production container. Fresh, uncached build verified (the Dockerfile's own GPTLiveModel
+    import check passed), both Realtime paths (OpenAI + xAI) constructed unmocked. #494 can
+    be closed ("merged into #490").
 
-## Nachschliff 6 (10.09.2026) — Merge mit ADR-082 (#491), Registry-Umbau
+## Polish 6 (2026-09-10) — merge with ADR-082 (#491), registry rebuild
 
-PR #491 (ADR-082, "Jarvis' Sprachmodell aus der Runtime-Bindung") wurde auf `main` gemergt und
-führte parallel dieselbe Grundidee ein wie dieser PR — Provider/Modell/Stimme aus der MC-Runtime-
-Bindung statt Env, ein `_API_TRANSPORTS`-Registry-Muster (dort mit einem bewussten Platzhalter
-für `"live"`, den ADR-082 selbst als "kommt spaeter" beschreibt) und ``jarvis_core/voice_provider.py``
-(``VoiceChoice``, ``classify_voice_api``, ``resolve_voice_choice``, ohne ``livekit``-Import — testbar
-im normalen Backend-Job). Nach dem Merge (16.):
+PR #491 (ADR-082, "Jarvis' voice model from the runtime binding") was merged to `main` and
+in parallel introduced the same basic idea as this PR — provider/model/voice from the MC
+runtime binding instead of env, an `_API_TRANSPORTS` registry pattern (there with a
+deliberate placeholder for `"live"`, which ADR-082 itself describes as "comes later") and
+``jarvis_core/voice_provider.py`` (``VoiceChoice``, ``classify_voice_api``,
+``resolve_voice_choice``, without a ``livekit`` import — testable in the normal backend
+job). After the merge (16.):
 
-16. **Alte Env-basierte Selektion entfernt.** ``_resolve_voice_api()``, ``_build_llm_model()`` und
-    die eigenstaendige ``VOICE_API``-Env-Var sind komplett verschwunden — ``classify_voice_api()``
-    (ADR-082) leitet die api schon aus dem Modellnamen ab (MC-Bindung ODER ``VOICE_MODEL``-Env-
-    Fallback, ``gpt-live-*`` → ``live``), das war objektiv redundant mit meiner eigenen
-    ``VOICE_API``-Erkennung. ``docker-compose.yml``/``.env.example`` entsprechend bereinigt statt
-    eine tote Config-Zeile stehen zu lassen.
-17. **``_API_TRANSPORTS["live"]`` eingehaengt** (der von ADR-082 bewusst offengelassene Platz):
-    ``_build_live_transport(choice, *, briefing_ctx, frontier_enabled, operator_name)`` — jeder
-    Transport-Builder gibt jetzt ``(llm, agent_instructions)`` zurueck statt nur ``llm``, weil die
-    Top-Level-Agent-Instructions transport-abhaengig sind (Instructions-Split, Nachschliff 1).
-    ``_build_realtime_transport`` ebenso angepasst (gibt weiterhin die volle Persona zurueck).
-    Der zentrale Dispatcher heisst jetzt ``_build_transport`` (vorher zwei kollidierende
-    Funktionen namens ``_build_realtime_model`` — eine aus diesem PR ohne Argument, eine aus
-    ADR-082 mit ``VoiceChoice``-Argument; ein textueller Merge haette beide unbemerkt
-    ueberschrieben, siehe Punkt 18).
-18. **Stimmen-Validierung umgestellt:** ``_resolve_live_voice()`` (las ``VOICE_VOICE_ID`` direkt
-    aus der Env) → ``_validate_live_voice(voice: str)`` (validiert die von ``VoiceChoice.voice``
-    bereits aufgeloeste Stimme — MC-Bindung oder ``VOICE_OPENAI_VOICE_ID``-Env-Fallback, ADR-082).
-    Gleiche Logik (bekannte 6 Namen, laute Warnung + Fallback auf ``marin`` bei Unbekanntem), nur
-    an die neue Aufloesungs-Kette angeschlossen.
-19. **`git merge origin/main` statt Rebase** (weniger Konfliktflaechen bei zwei komplett
-    umgebauten Versionen derselben Datei — ein Konfliktdurchlauf statt einer pro Commit). Git
-    meldete nur 2 Textkonflikte in ``voice_worker/main.py``, aber die umliegenden "automatisch
-    gemergten" Abschnitte waren SEMANTISCH gebrochen (zwei ``_build_realtime_model``-Definitionen,
-    fehlender ``import os``, ein Aufruf ohne Pflichtargument) — das ganze Modul wurde deshalb
-    manuell aus beiden Versionen neu zusammengesetzt statt dem Text-Merge zu vertrauen.
-    Test-Dateien (``test_voice_worker_realtime_provider.py``,
-    ``test_voice_worker_gpt_live_transport.py``) entsprechend auf die neuen Funktionsnamen
-    umgeschrieben; die vorherige "live api hat keinen Transport, wirft absichtlich" (ADR-082) ist
-    jetzt "live api hat einen Transport, baut ein echtes GPTLiveModel".
-20. **Testlauf-Einschraenkung (Team-Lead-Anweisung, 10.09.2026):** waehrend Mark aktiv testet,
-    KEINE Laeufe gegen den lokalen LiveKit-Server (ein frueherer Ephemeral-Test-Room wurde vom
-    Produktions-Worker bedient, siehe Nachschliff 5, Punkt 13 — dasselbe Risiko besteht bei jedem
-    lokalen LiveKit-Kontakt, unabhaengig vom Isolation-Fix). Dieser Merge/Umbau ist daher NUR mit
-    Unit-Tests (pytest im gebauten Image) + Protokoll-Smoke (direkt gegen die OpenAI-API, kein
-    LiveKit-Kontakt) verifiziert — kein LiveKit-Ende-zu-Ende-Lauf fuer diesen Punkt.
+16. **Old env-based selection removed.** ``_resolve_voice_api()``, ``_build_llm_model()`` and
+    the standalone ``VOICE_API`` env var are completely gone — ``classify_voice_api()``
+    (ADR-082) already derives the api from the model name (MC binding OR ``VOICE_MODEL`` env
+    fallback, ``gpt-live-*`` → ``live``), which was objectively redundant with my own
+    ``VOICE_API`` detection. ``docker-compose.yml``/``.env.example`` cleaned up accordingly
+    instead of leaving a dead config line.
+17. **``_API_TRANSPORTS["live"]`` hooked in** (the slot ADR-082 deliberately left open):
+    ``_build_live_transport(choice, *, briefing_ctx, frontier_enabled, operator_name)`` —
+    every transport builder now returns ``(llm, agent_instructions)`` instead of just
+    ``llm``, because the top-level agent instructions are transport-dependent (instructions
+    split, Polish 1). ``_build_realtime_transport`` adapted likewise (still returns the full
+    persona). The central dispatcher is now called ``_build_transport`` (before, two
+    colliding functions named ``_build_realtime_model`` — one from this PR without an
+    argument, one from ADR-082 with a ``VoiceChoice`` argument; a textual merge would have
+    silently overwritten both, see point 18).
+18. **Voice validation switched:** ``_resolve_live_voice()`` (read ``VOICE_VOICE_ID`` directly
+    from env) → ``_validate_live_voice(voice: str)`` (validates the voice already resolved by
+    ``VoiceChoice.voice`` — MC binding or ``VOICE_OPENAI_VOICE_ID`` env fallback, ADR-082).
+    Same logic (known 6 names, loud warning + fallback to ``marin`` for anything unknown),
+    just connected to the new resolution chain.
+19. **`git merge origin/main` instead of rebase** (fewer conflict surfaces with two completely
+    rebuilt versions of the same file — one conflict pass instead of one per commit). Git
+    reported only 2 text conflicts in ``voice_worker/main.py``, but the surrounding
+    "automatically merged" sections were SEMANTICALLY broken (two ``_build_realtime_model``
+    definitions, a missing ``import os``, a call without a required argument) — the whole
+    module was therefore reassembled manually from both versions instead of trusting the
+    text merge. Test files (``test_voice_worker_realtime_provider.py``,
+    ``test_voice_worker_gpt_live_transport.py``) rewritten accordingly to the new function
+    names; the previous "live api has no transport, raises on purpose" (ADR-082) is now
+    "live api has a transport, builds a real GPTLiveModel".
+20. **Test-run restriction (team-lead instruction, 2026-09-10):** while the operator is
+    actively testing, NO runs against the local LiveKit server (an earlier ephemeral test
+    room was served by the production worker, see Polish 5, point 13 — the same risk exists
+    with any local LiveKit contact, regardless of the isolation fix). This merge/rebuild is
+    therefore verified ONLY with unit tests (pytest in the built image) + protocol smoke
+    (directly against the OpenAI API, no LiveKit contact) — no LiveKit end-to-end run for
+    this point.
 
-## Nachschliff 7 (10.09.2026) — Adversariales Review (rev-490), 7 Punkte
+## Polish 7 (2026-09-10) — adversarial review (rev-490), 7 points
 
-Review-Verdikt: MERGEBAR NACH FIX, 🟡 gelb, mit einem 🔴-Vorbehalt (Befund 1). Live verifiziert per
-DB-Query + Code-Lesen + zwei pytest-Laeufen (Backend-venv vs. mit livekit-Stub) + drei
-Sabotage-Proben. Volle Fundliste in `scratchpad/review-490.md`; hier nur die Fixes:
+Review verdict: MERGEABLE AFTER FIX, 🟡 yellow, with a 🔴 reservation (finding 1). Verified
+live via DB query + code reading + two pytest runs (backend venv vs. with a livekit stub) +
+three sabotage probes. Full findings list in `scratchpad/review-490.md`; only the fixes here:
 
-21. **🔴 Befund 1 — GPT-Live war nach Deploy AUS.** Seit #491 schlaegt die MC-Bindung die Env; die
-    Live-DB hatte (und hat ohne diesen Fix weiterhin) KEINE `gpt-live-*`-Runtime-Zeile, Jarvis war
-    an `voice-openai`/`gpt-realtime-2.1` gebunden. Genau invertiert zur Absicht: MC gebunden →
-    Realtime, MC down → GPT-Live (Env-Fallback). Fix: neue Seed-Zeile `voice-openai-live`
+21. **🔴 Finding 1 — GPT-Live was OFF after deploy.** Since #491 the MC binding beats env;
+    the live DB had (and without this fix still has) NO `gpt-live-*` runtime row, Jarvis was
+    bound to `voice-openai`/`gpt-realtime-2.1`. Exactly inverted from the intent: MC bound →
+    Realtime, MC down → GPT-Live (env fallback). Fix: new seed row `voice-openai-live`
     (`backend/config/runtimes.json`, `provider=openai`, `model_identifier=gpt-live-1`,
-    idempotent per Slug ueber `runtime_seeder.py` — wird beim naechsten Backend-Start eingefuegt,
-    bindet aber NICHTS automatisch). **Deploy-Schritt PFLICHT** (siehe Status oben): Jarvis manuell
-    im Runtime-Picker auf diese Zeile binden, danach Log-Beweis `api=live source=mc` (aus
-    `VoiceChoice.as_log()`) beim naechsten Anruf. Das Binden macht der Team-Lead beim Deploy.
-22. **🟡 Befund 2 — Rueckweg-Image war eine tote Leitung.** `entrypoint()`s alter Guard
-    (`api not in _API_TRANSPORTS`) kann nie mehr feuern, weil `"live"` jetzt registriert ist — der
-    Fall, fuer den er gebaut wurde (Image ohne Vorab-Plugin), landete stattdessen in
-    `_build_live_transport()`s `RuntimeError` → Session bricht ab. Guard erweitert um
-    `choice.api == "live" and not _GPT_LIVE_AVAILABLE` → `report_voice_unsupported` + ein
-    ERZWUNGENER Realtime-`VoiceChoice` (fest `openai`/`gpt-realtime-2.1`), NICHT ein blosser
-    `resolve_voice_choice(None)`-Aufruf — der haette bei `VOICE_MODEL=gpt-live-1` (Prod-.env)
-    denselben Fehler reproduziert. Modul-Docstring korrigiert.
-23. **🟡 Befund 3 — 36 von 45 Tests uebersprangen in CI.** `voice_worker/main.py` importiert
-    `livekit` auf Modulebene; jeder Test ueber `_import_main()` skippte still im Backend-venv (=
-    CI). Sabotage-Probe des Reviewers fing nur 1 von 3 gebrochenen Asserts. Fix: Begruessung,
-    `urgent_note`, GPT-Live-Stimmen-Validierung und die Latenz-Arithmetik sind nach
-    `jarvis_core/voice_greeting.py` gewandert (kein `livekit`-Import, genau die Trennung, die
-    `voice_provider.py` schon vormacht) — neue `backend/tests/test_jarvis_voice_greeting.py` deckt
-    sie OHNE Skip-Bedingung im gewoehnlichen Backend-Testjob ab. `voice_worker/main.py` re-exportet
-    die alten Namen (`_build_greeting`, `_urgent_note`, `_validate_live_voice`,
-    `GPT_LIVE_KNOWN_VOICES`) fuer Rueckwaertskompatibilitaet.
-24. **🟡 Befund 4 — xai + gpt-live-Modellname war eine stille Leitung.** `classify_voice_api`
-    liefert fuer Provider `xai` immer `"realtime"`; ein an `voice-xai` gebundenes
-    `gpt-live-*`-Modell ging unveraendert ans xAI-Plugin und wurde erst beim Connect abgelehnt.
-    Kein harter Stop (das Modell koennte theoretisch existieren), aber ein lauter Log-Warn im
-    xai-Zweig von `_build_realtime_transport`, wenn `choice.model` mit `gpt-live` beginnt.
-25. **🟢 Befund 5 — Begruessung sagte "Abend" auch morgens.** Der Kommentar behauptete
-    "tageszeit-abhaengig", war es aber nur kosmetisch (reiner `random.choice` ueber alle
-    Varianten). `build_greeting()` nutzt jetzt echt `briefing["current_time_of_day_de"]`
-    (`backend/app/routers/vault.py::_time_of_day_de`, Buckets morgens/mittags/nachmittags/
-    abends/nachts) — zeitpassende Gruss-Varianten werden nur bei passender Tageszeit in den
-    Auswahl-Pool gemischt, "Abend" kann nicht mehr morgens fallen. Test dafuer in
-    `test_jarvis_voice_greeting.py` (positiv UND negativ pro Tageszeit).
-26. **🟢 Befund 6 — Voice-Block hatte keine eigene Ehrlichkeits-Regel.** Ergaenzt in
+    idempotent by slug via `runtime_seeder.py` — inserted at the next backend start, but
+    binds NOTHING automatically). **Deploy step MANDATORY** (see status above): bind Jarvis
+    manually in the runtime picker to this row, then log proof `api=live source=mc` (from
+    `VoiceChoice.as_log()`) on the next call. The team lead does the binding at deploy.
+22. **🟡 Finding 2 — rollback image was a dead line.** `entrypoint()`'s old guard
+    (`api not in _API_TRANSPORTS`) can never fire any more because `"live"` is now
+    registered — the case it was built for (image without the preliminary plugin) landed
+    instead in `_build_live_transport()`'s `RuntimeError` → session aborts. Guard extended by
+    `choice.api == "live" and not _GPT_LIVE_AVAILABLE` → `report_voice_unsupported` + a
+    FORCED Realtime `VoiceChoice` (hard-coded `openai`/`gpt-realtime-2.1`), NOT a mere
+    `resolve_voice_choice(None)` call — that would have reproduced the same error with
+    `VOICE_MODEL=gpt-live-1` (prod `.env`). Module docstring corrected.
+23. **🟡 Finding 3 — 36 of 45 tests skipped in CI.** `voice_worker/main.py` imports
+    `livekit` at module level; every test via `_import_main()` skipped silently in the backend
+    venv (= CI). The reviewer's sabotage probe caught only 1 of 3 broken asserts. Fix:
+    greeting, `urgent_note`, GPT-Live voice validation and the latency arithmetic moved to
+    `jarvis_core/voice_greeting.py` (no `livekit` import, exactly the separation
+    `voice_provider.py` already does) — the new `backend/tests/test_jarvis_voice_greeting.py`
+    covers them WITHOUT a skip condition in the ordinary backend test job.
+    `voice_worker/main.py` re-exports the old names (`_build_greeting`, `_urgent_note`,
+    `_validate_live_voice`, `GPT_LIVE_KNOWN_VOICES`) for backward compatibility.
+24. **🟡 Finding 4 — xai + gpt-live model name was a silent line.** `classify_voice_api`
+    returns `"realtime"` for provider `xai` always; a `gpt-live-*` model bound to `voice-xai`
+    went unchanged to the xAI plugin and was only rejected at connect. No hard stop (the
+    model could theoretically exist), but a loud log warning in the xai branch of
+    `_build_realtime_transport` when `choice.model` starts with `gpt-live`.
+25. **🟢 Finding 5 — greeting said "evening" in the morning too.** The comment claimed
+    "time-of-day dependent", but it was only cosmetic (a pure `random.choice` over all
+    variants). `build_greeting()` now really uses `briefing["current_time_of_day_de"]`
+    (`backend/app/routers/vault.py::_time_of_day_de`, buckets morning/noon/afternoon/
+    evening/night) — time-appropriate greeting variants are mixed into the selection pool
+    only at the matching time of day, "evening" can no longer fall in the morning. Test for
+    it in `test_jarvis_voice_greeting.py` (positive AND negative per time of day).
+26. **🟢 Finding 6 — the voice block had no honesty rule of its own.** Added to
     `LIVE_VOICE_INSTRUCTIONS`: "Never state a task/agent fact yourself — only what the backend
-    actually delivered. Don't invent a status, a number, or an outcome while waiting; say 'schau
-    ich nach' and wait for the real answer instead."
-27. **🟢 Befund 9 — Doku nannte die geloeschte `VOICE_API`-Variable.** `README.md:361` (Zeile
-    gestrichen, `JARVIS_LIVE_BACKEND_MODEL` bleibt), ADR-Kopf/Rueckweg oben umgeschrieben auf die
-    Runtime-Bindung als eigentlichen Schalter, `voice_worker/Dockerfile`-Kommentar korrigiert,
-    ADR-083-Eintrag in `docs/ARCHITECTURE.md` nachgetragen. `xai`-Preload-Check
-    (`python -c "from livekit.plugins import openai, xai"`) im Dockerfile wieder ergaenzt — war im
-    konsolidierten Build ersatzlos weggefallen, der neue Check prueft nur `openai`/`GPTLiveModel`.
-    Befund 7 (Dockerfile-Vorbehalte) und Befund 10 (Test ohne Aussagekraft, `AGENT_NAME`) sind
-    bewusst dokumentierte Restrisiken bzw. wurden beim Test-Umzug (Befund 3) entfernt statt
-    "gefixt" — Befund 8 (Secrets/Privacy) war schon gruen.
+    actually delivered. Don't invent a status, a number, or an outcome while waiting; say
+    'schau ich nach' (German: "I'll check") and wait for the real answer instead."
+27. **🟢 Finding 9 — docs named the deleted `VOICE_API` variable.** `README.md:361` (line
+    deleted, `JARVIS_LIVE_BACKEND_MODEL` stays), ADR header/way back above rewritten to the
+    runtime binding as the actual switch, `voice_worker/Dockerfile` comment corrected,
+    ADR-083 entry added to `docs/ARCHITECTURE.md`. The `xai` preload check
+    (`python -c "from livekit.plugins import openai, xai"`) added to the Dockerfile again —
+    it had been dropped without replacement in the consolidated build, the new check only
+    tests `openai`/`GPTLiveModel`. Finding 7 (Dockerfile reservations) and finding 10 (test
+    without explanatory power, `AGENT_NAME`) are deliberately documented residual risks or
+    were removed during the test move (finding 3) instead of "fixed" — finding 8
+    (secrets/privacy) was already green.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `voice_worker/main.py` (VOICE_API-Selector, `_build_live_model`,
+- Affected files: `voice_worker/main.py` (VOICE_API selector, `_build_live_model`,
   `_build_llm_model`, `_resolve_live_backend_model`, `_attach_latency_logging`,
-  `_build_greeting`/`_urgent_note`, typisierte `TurnDetection`, `AGENT_NAME`),
-  `voice_worker/Dockerfile` (PR-SHA-Install jetzt der reguläre Build-Pfad —
-  `Dockerfile.gpt-live` geloescht), `jarvis_core/persona.py`
+  `_build_greeting`/`_urgent_note`, typed `TurnDetection`, `AGENT_NAME`),
+  `voice_worker/Dockerfile` (PR-SHA install now the regular build path —
+  `Dockerfile.gpt-live` deleted), `jarvis_core/persona.py`
   (`build_live_voice_instructions`, `build_live_delegation_instructions`),
   `backend/tests/test_voice_worker_gpt_live_transport.py`, `scripts/gpt_live_protocol_smoke.py`,
   `scripts/gpt_live_livekit_smoke.py`
-- Externe Quellen:
+- External sources:
   - https://developers.openai.com/api/docs/guides/live
   - https://developers.openai.com/api/docs/guides/voice-websockets?api=live
   - https://developers.openai.com/api/docs/guides/live-delegation
   - https://developers.openai.com/api/docs/guides/live-migration
-  - https://github.com/livekit/agents/pull/7212 (Head-SHA `de3c5ce66058c6ab437ad41f963cbaeb39046c6d`,
-    geprueft 10.09.2026)
-  - https://github.com/livekit/agents/pull/6677 (Duplex-Adapter-Core, Grundlage von #7212)
-- Verwandte ADRs: ADR-060 (VOICE_PROVIDER openai/xai), ADR-061 (jarvis_core shared package),
-  ADR-062 (ask_frontier / Frontier-Modell-Wahl), ADR-038 (Rename Voice-Agent → Jarvis)
+  - https://github.com/livekit/agents/pull/7212 (head SHA `de3c5ce66058c6ab437ad41f963cbaeb39046c6d`,
+    checked 2026-09-10)
+  - https://github.com/livekit/agents/pull/6677 (duplex adapter core, basis of #7212)
+- Related ADRs: ADR-060 (VOICE_PROVIDER openai/xai), ADR-061 (jarvis_core shared package),
+  ADR-062 (ask_frontier / frontier model choice), ADR-038 (rename voice agent → Jarvis)

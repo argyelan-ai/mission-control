@@ -294,7 +294,6 @@ docs/decisions/047-docker-socket-proxy.md: sparky
 docs/decisions/049-omp-native-tui-session.md: sparky
 docs/decisions/056-harness-provider-decoupling.md: sparky
 docs/decisions/073-sessions-chat-transcript-tailing.md: sparky
-docs/decisions/084-omp-acp-harness-property.md: freecode, sparky
 docs/decisions/README.md: sparky
 docs/setup/slack.md: freecode
 frontend-v2/src/app/runtimes/__tests__/cloud-usage.test.tsx: davinci, freecode, shakespeare, sparky

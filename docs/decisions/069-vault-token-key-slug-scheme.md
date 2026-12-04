@@ -1,97 +1,99 @@
-# ADR-069 — Vault-Token-Keys auf stabiles Slug-Schema (`mc_token_{slug}`)
+# ADR-069 — Vault token keys on a stable slug scheme (`mc_token_{slug}`)
 
 **Status:** Accepted
-**Datum:** 2026-07-11
+**Date:** 2026-07-11
 **Scope:** Backend/DB · Backend/Auth · Infra/Provisioning
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Der MC_AGENT_TOKEN eines Agenten liegt im `secrets`-Vault unter einem Etikett,
-das bisher aus dem **Namen** abgeleitet wurde: `mc_token_{agent.name.lower()}`
-(Leerzeichen bleiben erhalten). Das ist fragil:
+## Context
 
-- **Rename verwaist den Key.** Ein einfacher PATCH-Rename rotiert den Token
-  nicht und rendert Compose nicht neu — das Etikett zeigt weiter auf den alten
-  Namen. `delete_agent` musste in PR #99 deshalb um zwei Key-Varianten
-  (Bindestrich + Leerzeichen) herumbauen, um Orphans zu treffen.
-- **Leerzeichen brechen Parsing.** Ein mehrwortiger Agent („Host Testpilot")
-  erzeugte `mc_token_host testpilot`. `start-all.sh` generierte daraus eine
-  Env-Zeile `MC_TOKEN_HOST TESTPILOT=…`, die `docker/.env.agents` zerbrach
-  (Vorfall 2026-07-11).
-- **Vier Stellen** leiteten das Etikett je eigen ab (Writer, Reader, Cleanup,
-  Consumer) — Drift-Gefahr.
+An agent's MC_AGENT_TOKEN lives in the `secrets` vault under a label that
+was previously derived from the **name**: `mc_token_{agent.name.lower()}`
+(spaces are kept). This is fragile:
 
-`Agent.slug` (gesetzt beim Insert via `_agent_fill_slug`, **nie** bei Rename,
-nur `[a-z0-9-]`, Leerzeichen→Bindestrich) ist bereits die stabile Identität für
-Workspace-/Deliverable-Pfade und den Compose-Envkey. Der Token-Vault war das
-letzte namensbasierte Stück.
+- **A rename orphans the key.** A plain PATCH rename does not rotate the token
+  and does not re-render Compose — the label keeps pointing at the old
+  name. In PR #99, `delete_agent` therefore had to work around two key variants
+  (hyphen + space) to catch orphans.
+- **Spaces break parsing.** A multi-word agent ("Host Testpilot")
+  produced `mc_token_host testpilot`. `start-all.sh` generated an
+  env line `MC_TOKEN_HOST TESTPILOT=…` from it, which broke `docker/.env.agents`
+  (incident 2026-07-11).
+- **Four places** each derived the label on their own (writer, reader, cleanup,
+  consumer) — risk of drift.
 
-## Entscheidung
+`Agent.slug` (set on insert via `_agent_fill_slug`, **never** on rename,
+only `[a-z0-9-]`, spaces become hyphens) is already the stable identity for
+workspace/deliverable paths and the Compose env key. The token vault was the
+last name-based piece.
 
-Der Token-Vault-Key wird aus dem **stabilen Slug** abgeleitet:
-`mc_token_{agent.slug}`. Writer und Reader gehen beide über den kanonischen
-Resolver `fs_service.agent_slug(agent)` (persistierter Slug + Fallback
-`name.lower().replace(" ", "-")` für Alt-Rows). Bestehende namensbasierte Keys
-in der DB werden per Alembic-Migration **0152** im Gleichschritt umbenannt.
+## Decision
 
-Single-Word-Agents sind unter beiden Schemata byte-identisch
-(`"rex".lower()` == Slug `"rex"`) — nur mehrwortige Agents ändern sich.
+The token vault key is derived from the **stable slug**:
+`mc_token_{agent.slug}`. Writer and reader both go through the canonical
+resolver `fs_service.agent_slug(agent)` (persisted slug + fallback
+`name.lower().replace(" ", "-")` for legacy rows). Existing name-based keys
+in the DB are renamed in lockstep by Alembic migration **0152**.
 
-## Alternativen
+Single-word agents are byte-identical under both schemes
+(`"rex".lower()` == slug `"rex"`) — only multi-word agents change.
 
-- **Status quo lassen + Delete-Dual-Key behalten:** → Verworfen. Behandelt nur
-  das Symptom bei Delete, nicht bei Rename/Bootstrap/Consumer; die
-  Leerzeichen-Parsing-Falle bliebe.
-- **Auf UUID (`mc_token_{agent.id}`) keyen:** → Verworfen. Maximal stabil, aber
-  Keys werden für Menschen/Debug unlesbar, und der Compose-Envkey +
-  `start-all.sh`-Konsument müssten ebenfalls auf UUID umziehen (grössere
-  Blast-Radius). Slug ist stabil genug (ändert sich nie) und bleibt lesbar.
-- **Nur Code ändern, keine Migration:** → Verworfen. Live-Agents hätten weiter
-  Namens-Etiketten; der Reader suchte `mc_token_{slug}`, fände das echte Secret
-  `mc_token_{name}` nicht → Token weg → `poll.sh` Crash-Loop.
+## Alternatives
 
-## Konsequenzen
+- **Leave the status quo + keep the delete dual key:** → Rejected. It only treats
+  the symptom on delete, not on rename/bootstrap/consumer; the
+  space-parsing trap would remain.
+- **Key on UUID (`mc_token_{agent.id}`):** → Rejected. Maximally stable, but
+  keys become unreadable for humans/debugging, and the Compose env key +
+  the `start-all.sh` consumer would have to move to UUID as well (larger
+  blast radius). The slug is stable enough (never changes) and stays readable.
+- **Change only code, no migration:** → Rejected. Live agents would still have
+  name labels; the reader would look for `mc_token_{slug}`, not find the real secret
+  `mc_token_{name}` → token gone → `poll.sh` crash loop.
 
-### Positiv
-- Ein Etikett-Schema für den **Token-Vault**, überall gleich
-  (Writer/Reader/Cleanup/Consumer/Compose-Envkey).
-- Rename-sicher: Slug ändert sich nie, Writer und Delete stimmen immer überein.
-- Keine Leerzeichen mehr in Keys → `.env.agents`-Parsing kann nicht mehr brechen.
-- `delete_agent_token_secret` von Dual-Key auf Single-Key vereinfacht.
-- `upsert_agent_token_secret`-Signatur nimmt jetzt das `agent`-Objekt statt des
-  losen Namens → Aufrufer können den Namen nicht mehr falsch übergeben.
+## Consequences
 
-### Negativ
-- **Migration fasst Live-Auth an.** Deploy nur mit Backup (`./backup.sh`) und
-  `in_progress == 0` (Hard-Rule: kein Fleet-Eingriff während Agenten arbeiten).
-- **Downgrade ist verlustbehaftet:** eine auf Upgrade zusammengeführte Kollision
-  lässt sich nicht wieder auftrennen; Orphan-Keys bleiben unangetastet.
-- Kollisions-Tiebreak (beide Key-Formen vorhanden aus Rename+Reset-Historie
-  **desselben** Agenten) wählt das neuere `updated_at` — im theoretischen
-  Gleichstand gewinnt die kanonische Slug-Form. Bewusst simpel gehalten.
-- **Echte Cross-Agent-Kollision** (zwei verschiedene Agents leiten denselben
-  Slug ab — `slug` ist DB-seitig nicht unique) wird von `find_slug_collisions`
-  erkannt und **unangetastet gelassen + geloggt** (statt still einen fremden
-  Live-Token zu überschreiben). In der Praxis fast unmöglich, weil der
-  cli-bridge-Container-Name `mc-agent-{slug}` bereits Docker-eindeutig ist —
-  zwei laufende Agents mit gleichem Slug können nicht koexistieren.
-- **Nicht abgedeckt (vorbestehend):** Container-/tmux-/Bridge-Naming in
-  `routers/cli_terminal.py` leitet den Slug weiterhin aus dem *aktuellen Namen*
-  ab (`name.lower().replace(" ","-")`, ~11 Stellen), nicht aus `agent.slug`.
-  Rename-fragil, aber ausserhalb des Vault-Scopes — eigener Follow-up
-  (auf `fs_service.agent_slug` vereinheitlichen).
+### Positive
+- One label scheme for the **token vault**, the same everywhere
+  (writer/reader/cleanup/consumer/Compose env key).
+- Rename-safe: the slug never changes, writer and delete always agree.
+- No more spaces in keys → `.env.agents` parsing can no longer break.
+- `delete_agent_token_secret` simplified from dual key to single key.
+- The `upsert_agent_token_secret` signature now takes the `agent` object instead of the
+  loose name → callers can no longer pass the name wrongly.
 
-## Referenzen
+### Negative
+- **The migration touches live auth.** Deploy only with a backup (`./backup.sh`) and
+  `in_progress == 0` (hard rule: no fleet intervention while agents are working).
+- **Downgrade is lossy:** a collision merged on upgrade
+  cannot be split apart again; orphan keys are left untouched.
+- The collision tiebreak (both key forms present from the rename + reset history
+  of the **same** agent) picks the newer `updated_at` — in a theoretical
+  tie the canonical slug form wins. Deliberately kept simple.
+- A **true cross-agent collision** (two different agents derive the same
+  slug — `slug` is not unique on the DB side) is detected by `find_slug_collisions`
+  and **left untouched + logged** (instead of silently overwriting another agent's
+  live token). In practice almost impossible, because the
+  cli-bridge container name `mc-agent-{slug}` is already unique in Docker —
+  two running agents with the same slug cannot coexist.
+- **Not covered (pre-existing):** container/tmux/bridge naming in
+  `routers/cli_terminal.py` still derives the slug from the *current name*
+  (`name.lower().replace(" ","-")`, ~11 places), not from `agent.slug`.
+  Rename-fragile, but outside the vault scope — a separate follow-up
+  (unify on `fs_service.agent_slug`).
 
-- Betroffene Dateien:
-  - `backend/app/services/vault_key_migration.py` — Pure Planner + Connection-Executor
-  - `backend/alembic/versions/0152_vault_token_keys_to_slug.py` — Migration
-  - `backend/app/services/secrets_helper.py:113` (Writer), `:146` (Delete)
-  - `backend/app/routers/internal.py:160` (Reader/Bootstrap)
-  - 10 Writer-Aufrufer (agents.py, agent_scoped.py, approvals.py,
+## References
+
+- Affected files:
+  - `backend/app/services/vault_key_migration.py` — pure planner + connection executor
+  - `backend/alembic/versions/0152_vault_token_keys_to_slug.py` — migration
+  - `backend/app/services/secrets_helper.py:113` (writer), `:146` (delete)
+  - `backend/app/routers/internal.py:160` (reader/bootstrap)
+  - 10 writer callers (agents.py, agent_scoped.py, approvals.py,
     agent_templates.py, cli_terminal.py, agent_bootstrap.py)
-  - `scripts/start-all.sh` — Consumer-Kommentar aktualisiert (funktional identisch)
-- Tests: `backend/tests/test_vault_key_migration.py` (Planner + Integration),
-  `backend/tests/test_agent_token_vault.py` (Writer/Reader/Delete-Slug)
-- Verwandte ADRs: ADR-063 (Onboarding-Wizard/Host-Provisioning), ADR-033
-  (Secrets vs Credentials), PR #99 (Delete-Kaskade, baute um genau dieses Problem)
+  - `scripts/start-all.sh` — consumer comment updated (functionally identical)
+- Tests: `backend/tests/test_vault_key_migration.py` (planner + integration),
+  `backend/tests/test_agent_token_vault.py` (writer/reader/delete slug)
+- Related ADRs: ADR-063 (onboarding wizard/host provisioning), ADR-033
+  (secrets vs credentials), PR #99 (delete cascade, built around exactly this problem)

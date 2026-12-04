@@ -1,44 +1,46 @@
 # ADR-068 — Grok bridge v2: TUI paste model (fleet-uniform, no `-p`)
 
 **Status:** Accepted
-**Datum:** 2026-07-11
+**Date:** 2026-07-11
 **Scope:** Infra/Host-Bridge, Backend/Provisioning, Backend/Runtime
-**Supersedes (nur Delivery-Modell):** ADR-066 §1 (headless Subprocess-Delivery)
+**Supersedes (delivery model only):** ADR-066 §1 (headless subprocess delivery)
 
-> **067** ist von der Wizard-Session für den launchctl-Host-Helper reserviert; dieses
-> ADR ist **068**.
+_Translated from German 2026-12; content unchanged._
 
-## Kontext
+> **067** is reserved by the wizard session for the launchctl host helper; this
+> ADR is **068**.
 
-ADR-066 hat grok als host-side Harness integriert und dabei ein **headless**
-Delivery-Modell gewählt: pro Dispatch ein one-shot `grok -p --output-format
-streaming-json`-Subprozess, dessen NDJSON-Stream die Bridge reduziert, wobei die
-**Bridge** den Lifecycle (`ack`/`finish`/`blocked`) besitzt.
+## Context
 
-Mark hat danach eine **harte, fleet-weite Regel** gesetzt: der CLI-Print-Mode `-p`
-(headless single-turn) ist **verboten**. Zwei Gründe:
+ADR-066 integrated grok as a host-side harness and chose a **headless**
+delivery model: per dispatch a one-shot `grok -p --output-format
+streaming-json` subprocess, whose NDJSON stream the bridge reduces, with the
+**bridge** owning the lifecycle (`ack`/`finish`/`blocked`).
 
-1. **Kosten** — bei Claude Code erzeugt der Print-Mode Extrakosten; Mark will diese
-   Klasse von Aufrufen nirgends in der Fleet.
-2. **Einheitlichkeit** — jeder andere Agent (claude-cli via poll.sh, Hermes via
-   hermes-bridge) läuft als **persistente interaktive TUI**, in die Dispatches
-   gepastet werden und die ihren MC-Lifecycle **selbst** treibt. Ein Sonder-Delivery
-   nur für grok bricht dieses Muster.
+The operator then set a **hard, fleet-wide rule**: the CLI print mode `-p`
+(headless single-turn) is **forbidden**. Two reasons:
 
-Die gestern gebaute headless grok-bridge v1 wurde deshalb stillgelegt.
+1. **Cost** — with Claude Code, print mode causes extra costs; the operator does not want
+   this class of calls anywhere in the fleet.
+2. **Uniformity** — every other agent (claude-cli via poll.sh, Hermes via
+   hermes-bridge) runs as a **persistent interactive TUI** into which dispatches
+   are pasted and which drives its MC lifecycle **itself**. A special delivery
+   only for grok breaks this pattern.
 
-## Entscheidung
+The headless grok-bridge v1 built yesterday was therefore shut down.
 
-Das grok-Delivery-Modell wird auf das **Hermes-/poll.sh-Muster** umgestellt (paste
-model). ADR-066 bleibt im Übrigen gültig — **nur §1 (Delivery)** wird ersetzt;
-Adapter (`GrokAdapter`), Protokoll-Einordnung (`HARNESS_PROTOCOLS["grok"]`), die
-Display-Anker-Runtime `grok-cloud` und der Provisioning-Dispatch bleiben unverändert.
+## Decision
 
-### 1. `scripts/grok-bridge.py` — persistente TUI + Poll→Paste
+The grok delivery model is switched to the **Hermes/poll.sh pattern** (paste
+model). ADR-066 otherwise remains valid — **only §1 (delivery)** is replaced;
+the adapter (`GrokAdapter`), the protocol classification (`HARNESS_PROTOCOLS["grok"]`), the
+display-anchor runtime `grok-cloud` and the provisioning dispatch stay unchanged.
 
-Eine **einzelne** `grok`-TUI läuft in einer tmux-Session (`grok`, Slug-Konvention),
-gestartet als `grok --no-alt-screen --permission-mode acceptEdits` im Task-Workspace
-(`~/.mc/workspaces/grok`). Die Bridge:
+### 1. `scripts/grok-bridge.py` — persistent TUI + poll→paste
+
+A **single** `grok` TUI runs in a tmux session (`grok`, slug convention),
+started as `grok --no-alt-screen --permission-mode acceptEdits` in the task workspace
+(`~/.mc/workspaces/grok`). The bridge:
 
 ```
 GET /api/v1/agent/me/poll  (CLAIM)
@@ -48,166 +50,165 @@ GET /api/v1/agent/me/poll  (CLAIM)
     paste_and_submit(build_dispatch_prompt(task))   # load-buffer → paste-buffer
                                                      # → bracketed-paste-end → Enter
     _mark_active(task)  # arm the no-progress watchdog
-  idle/cancelled/stopped → dedup-cache + active-task tracking leeren
+  idle/cancelled/stopped → clear dedup cache + active-task tracking
 ```
 
-- **Kein `-p`, kein `--prompt-file`, kein streaming-json** — nirgends. `grok` läuft
-  ausschliesslich als interaktive TUI.
-- **Agent-getriebener Lifecycle** (Kehrtwende gegen ADR-066): der grok-Agent ruft
-  **selbst** `mc ack` (sofort), `mc comment progress`, `mc deliverable` und schliesst
-  **selbst** via `mc finish --review` / `mc blocked` — exakt wie jeder claude/hermes
-  Host-Agent. Die **Bridge schliesst keine Tasks mehr**. Der `mc`-CLI liest seinen
-  Kontext aus `/tmp/mc-context.env` (`from_env`, Datei gewinnt), das die Bridge
-  **vor** jedem Paste schreibt.
-- **Session-Autostart** — fehlt die tmux-Session, startet die Bridge sie selbst
-  (`tmux new-session -d -s grok -c <workspace> 'grok --no-alt-screen …'`) und wartet
-  per Pane-Capture auf den Prompt-Glyph `❯` (`wait_for_agent_healthy`).
-- **No-Progress-Watchdog** (Pflicht statt eines Lifecycle-Timeouts, weil der Agent
-  den Endzustand besitzt): ein Thread vergleicht periodisch das Pane-Capture; ändert
-  es sich über `GROK_NUDGE_IDLE_TIMEOUT` (300s) nicht, während ein Task aktiv ist,
-  pastet die Bridge einen **Nudge** (Erinnerung an `mc finish`/`mc blocked`),
-  gedeckelt auf `GROK_NUDGE_MAX` (2). Der Watchdog **blockiert/finished nie** selbst —
-  er un-sticked nur einen still hängenden Turn, damit nichts unsichtbar in_progress
-  bleibt.
-- **Dedup** via `(task_id, attempt_id)` — `/me/poll` liefert `state=new_task` bis der
-  Agent `mc ack` ruft, also wird nur bei neuem Task **oder** neuer Attempt-ID
-  neu-gepastet (poll.sh-Muster).
-- **Heartbeat** nur bei laufender tmux-Session (die Session **ist** die Liveness-
-  Quelle → eine tote Session wird nach 90s korrekt stale). SIGTERM → sauberer Exit 0
-  (launchd `KeepAlive` restartet nicht bei absichtlichem Stop); Crash → `[fatal]` +
-  `SystemExit(1)`. Port **18795**, Bind **127.0.0.1** only.
-- **HTTP-Control:** `GET /health` (+`session`/`tmux_running`), `POST /start`
-  (Session hochziehen), `POST /restart` (kill+restart → re-sourct `agent.env`),
-  `POST /stop` (Escape in die TUI, kill**t** die Session nicht).
+- **No `-p`, no `--prompt-file`, no streaming-json** — anywhere. `grok` runs
+  exclusively as an interactive TUI.
+- **Agent-driven lifecycle** (reversal of ADR-066): the grok agent calls
+  `mc ack` (immediately), `mc comment progress`, `mc deliverable` **itself** and closes
+  **itself** via `mc finish --review` / `mc blocked` — exactly like every claude/hermes
+  host agent. The **bridge no longer closes tasks**. The `mc` CLI reads its
+  context from `/tmp/mc-context.env` (`from_env`, file wins), which the bridge writes
+  **before** every paste.
+- **Session autostart** — if the tmux session is missing, the bridge starts it itself
+  (`tmux new-session -d -s grok -c <workspace> 'grok --no-alt-screen …'`) and waits
+  via pane capture for the prompt glyph `❯` (`wait_for_agent_healthy`).
+- **No-progress watchdog** (mandatory instead of a lifecycle timeout, because the agent
+  owns the final state): a thread periodically compares the pane capture; if it does
+  not change for `GROK_NUDGE_IDLE_TIMEOUT` (300s) while a task is active,
+  the bridge pastes a **nudge** (reminder of `mc finish`/`mc blocked`),
+  capped at `GROK_NUDGE_MAX` (2). The watchdog **never blocks/finishes** by itself —
+  it only un-sticks a silently hanging turn, so nothing stays invisibly in_progress.
+- **Dedup** via `(task_id, attempt_id)` — `/me/poll` returns `state=new_task` until the
+  agent calls `mc ack`, so it re-pastes only on a new task **or** a new attempt ID
+  (poll.sh pattern).
+- **Heartbeat** only while the tmux session is running (the session **is** the liveness
+  source → a dead session correctly goes stale after 90s). SIGTERM → clean exit 0
+  (launchd `KeepAlive` does not restart on an intentional stop); crash → `[fatal]` +
+  `SystemExit(1)`. Port **18795**, bind **127.0.0.1** only.
+- **HTTP control:** `GET /health` (+`session`/`tmux_running`), `POST /start`
+  (bring the session up), `POST /restart` (kill+restart → re-sources `agent.env`),
+  `POST /stop` (Escape into the TUI, does not kill the session).
 
-### 2. Sessions-Seite mountet das grok-Terminal
+### 2. The sessions page mounts the grok terminal
 
-`bootstrap_grok_agent` gibt jetzt `tmux_session="grok"` zurück (nicht mehr `None`),
-und `cli_terminal._HOST_AGENT_TMUX_TARGETS["grok"] = {session:"grok", socket:<user-
-default>}` — so mountet die Sessions-Seite das grok-Terminal über denselben
-host-pty-Pfad wie Hermes. (Vorher war grok headless und hatte keine mountbare
-Session.)
+`bootstrap_grok_agent` now returns `tmux_session="grok"` (no longer `None`),
+and `cli_terminal._HOST_AGENT_TMUX_TARGETS["grok"] = {session:"grok", socket:<user-
+default>}` — so the sessions page mounts the grok terminal via the same
+host-pty path as Hermes. (Before, grok was headless and had no mountable
+session.)
 
-### 3. Was aus ADR-066 gültig bleibt
+### 3. What stays valid from ADR-066
 
-Adapter/Protokoll/Runtime/Provisioning-Dispatch sind **unverändert**: `GrokAdapter`
-(`harness="grok"`, `protocol="grok"`, nur MC_*-Env), `HARNESS_PROTOCOLS["grok"]={"grok"}`,
-Seed-Runtime `grok-cloud` als Display-Anker, `is_compatible()`-Gate, `reload` =
-launchctl kickstart des `com.mc.grok-bridge.plist`. Es ändert sich **nur**, wie ein
-Dispatch geliefert wird und wer den Lifecycle besitzt.
+Adapter/protocol/runtime/provisioning dispatch are **unchanged**: `GrokAdapter`
+(`harness="grok"`, `protocol="grok"`, MC_* env only), `HARNESS_PROTOCOLS["grok"]={"grok"}`,
+seed runtime `grok-cloud` as display anchor, the `is_compatible()` gate, `reload` =
+launchctl kickstart of `com.mc.grok-bridge.plist`. **Only** how a
+dispatch is delivered and who owns the lifecycle changes.
 
-## Alternativen
+## Alternatives
 
-- **v1 headless behalten.** Verworfen — verstösst gegen Marks fleet-weites `-p`-Verbot
-  (Kosten + Einheitlichkeit).
-- **Bridge behält den Lifecycle auch im TUI-Modell** (Turn-End-Erkennung per Hook wie
-  omp-native). Verworfen für v1 — grok build hat (Stand v0.2.93) keinen stabilen
-  Turn-End-Hook, den wir wie omp anzapfen; das poll.sh-Muster (Agent ruft `mc`
-  selbst + Watchdog-Nudge) ist bewährt und fleet-uniform. Falls grok später einen
-  Turn-End-Hook bietet, ist eine deterministische Lifecycle-Erkennung ein additives
-  Upgrade.
+- **Keep v1 headless.** Rejected — violates the operator's fleet-wide `-p` ban
+  (cost + uniformity).
+- **The bridge keeps the lifecycle in the TUI model too** (turn-end detection via hook like
+  omp-native). Rejected for v1 — grok build has (as of v0.2.93) no stable
+  turn-end hook that we could tap like omp; the poll.sh pattern (agent calls `mc`
+  itself + watchdog nudge) is proven and fleet-uniform. If grok later offers a
+  turn-end hook, deterministic lifecycle detection is an additive
+  upgrade.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- **Fleet-uniform** — grok liefert/lebt exakt wie claude/hermes; kein Sonder-Delivery,
-  kein verbotener `-p`.
-- **Mountbares Terminal** — die grok-TUI ist auf der Sessions-Seite sicht- und
-  bedienbar (vorher headless/blind).
-- **Hang-sicher ohne Bridge-Lifecycle** — der No-Progress-Nudge un-sticked stille
-  Turns; der Agent besitzt den sauberen Endzustand wie überall sonst.
+- **Fleet-uniform** — grok delivers/lives exactly like claude/hermes; no special delivery,
+  no forbidden `-p`.
+- **Mountable terminal** — the grok TUI is visible and operable on the sessions page
+  (before: headless/blind).
+- **Hang-safe without a bridge lifecycle** — the no-progress nudge un-sticks silent
+  turns; the agent owns the clean final state as everywhere else.
 
-### Negativ
+### Negative
 
-- **Lifecycle-Garantie ist jetzt agent-getrieben** — ein Agent, der weder `mc finish`
-  noch `mc blocked` ruft und trotzdem Pane-Aktivität zeigt, kann prinzipiell länger
-  in_progress bleiben als im deterministischen v1-Modell. Mitigation: der
-  Dispatch-Prompt ist explizit + der Watchdog-Nudge; dasselbe Restrisiko trägt die
-  gesamte poll.sh-Fleet.
-- **Kein Live-Provisioning in dieser Runde** — Bridge/Tests sind gebaut und grün, der
-  echte `POST /provision` + ein voller grok-Lauf gegen das Abo bleiben Marks Gate
-  (Rate-Limit-Schonung; nur ein einziger manueller Smoke).
+- **The lifecycle guarantee is now agent-driven** — an agent that calls neither `mc finish`
+  nor `mc blocked` and yet shows pane activity can in principle stay
+  in_progress longer than in the deterministic v1 model. Mitigation: the
+  dispatch prompt is explicit + the watchdog nudge; the whole poll.sh fleet
+  carries the same residual risk.
+- **No live provisioning in this round** — bridge/tests are built and green, the
+  real `POST /provision` + a full grok run against the subscription remain the operator's gate
+  (sparing the rate limit; just a single manual smoke).
 
-## Referenzen
+## References
 
-- Betroffene Dateien:
-  - `scripts/grok-bridge.py` (v2, TUI paste model — Subprocess-/Reducer-Pfade entfernt)
+- Affected files:
+  - `scripts/grok-bridge.py` (v2, TUI paste model — subprocess/reducer paths removed)
   - `backend/app/services/agent_bootstrap.py` (`GROK_TMUX_SESSION`, `tmux_session="grok"`)
   - `backend/app/routers/cli_terminal.py` (`_HOST_AGENT_TMUX_TARGETS["grok"]`)
-  - `docker/grok/com.mc.grok-bridge.plist` (Kommentar: TUI-Modell)
-  - Tests: `backend/tests/test_grok_bridge.py` (paste-Mechanik, Autostart, Watchdog),
+  - `docker/grok/com.mc.grok-bridge.plist` (comment: TUI model)
+  - Tests: `backend/tests/test_grok_bridge.py` (paste mechanics, autostart, watchdog),
     `test_grok_provisioning.py` (`tmux_session=="grok"`)
-- Verwandte ADRs: **ADR-066** (grok host harness — supersedet nur das Delivery-Modell),
-  **ADR-029** (Hermes host-side tmux-Worker — Delivery-Vorbild), **ADR-049** (omp
-  native TUI — Pane-Capture/Ready-Muster), **ADR-064** (HostHarnessAdapter — bleibt).
-- Externe Quellen: xAI Grok Build CLI v0.2.93 (`grok --help`: `--no-alt-screen`,
+- Related ADRs: **ADR-066** (grok host harness — supersedes only the delivery model),
+  **ADR-029** (Hermes host-side tmux worker — delivery model), **ADR-049** (omp
+  native TUI — pane capture/ready pattern), **ADR-064** (HostHarnessAdapter — stays).
+- External sources: xAI Grok Build CLI v0.2.93 (`grok --help`: `--no-alt-screen`,
   `--permission-mode`, `--minimal`).
 
-## Nachtrag (2026-07-11) — Host-Agent DX: Deliverables-Root + Reflection-Contract
+## Addendum (2026-07-11) — Host-agent DX: deliverables root + reflection contract
 
-Grok hat als erster Agent im v2-TUI-Paste-Modell live gearbeitet (siehe oben) und dabei
-zwei Lücken aufgedeckt, die alle Host-Runtime-Agents (Hermes, Grok — launchd, kein
-Docker) betreffen, weil sie kein SOUL.md/Operating Card injiziert bekommen wie
-cli-bridge-Agents:
+Grok was the first agent to work live in the v2 TUI paste model (see above) and in doing so uncovered
+two gaps that affect all host-runtime agents (Hermes, Grok — launchd, no
+Docker), because they are not injected with a SOUL.md/Operating Card like
+cli-bridge agents:
 
-1. **`/deliverables/<task_id>/` ist auf dem Host unbeschreibbar** (Root-Filesystem
+1. **`/deliverables/<task_id>/` is not writable on the host** (root filesystem
    read-only). `mc deliverable` (`scripts/mc-cli/mc_cli/commands.py::_cmd_deliverable`)
-   erkennt jetzt zur Laufzeit, ob `/deliverables` als Verzeichnis existiert (Container)
-   oder nicht (Host) und biegt die Root in letzterem Fall auf
-   `~/.mc/deliverables/<task_id>/` um — das Backend akzeptiert dieses Prefix bereits
-   (`backend/app/services/deliverable_paths.py::accepted_path_prefixes`), und
-   docker-compose mountet `${HOME}/.mc` 1:1 in den Backend-Container, damit Host-Pfad-
-   Deliverables servierbar bleiben.
-2. **Reflection-Contract unbekannt bis zum 400.** `mc finish --review`/`mc done`
-   verlangt vorher einen `comment_type=reflection` mit den 4 exakten Headern
-   (`app/constants.py::REFLECTION_REQUIRED_FIELDS`, durchgesetzt in
-   `work_context.enforce_reflection_before_close`). cli-bridge-Agents lernen das aus
-   SOUL.md/Operating Card; Host-Agents bekommen keines von beidem und stolperten bisher
-   erst über den 400-Fehler. `backend/app/services/dispatch_message_builder.py`
-   (`worker_approach`-Sektion) hängt jetzt für `agent.agent_runtime == "host"` einen
-   kurzen Reflection-Contract-Block an (Felder/Threshold importiert, nie hardcoded) —
-   cli-bridge-Agents bekommen ihn NICHT (Dispatch-Char-Budget ist eng, SOUL.md deckt
-   sie bereits ab).
+   now detects at runtime whether `/deliverables` exists as a directory (container)
+   or not (host) and, in the latter case, redirects the root to
+   `~/.mc/deliverables/<task_id>/` — the backend already accepts this prefix
+   (`backend/app/services/deliverable_paths.py::accepted_path_prefixes`), and
+   docker-compose mounts `${HOME}/.mc` 1:1 into the backend container so that host-path
+   deliverables remain servable.
+2. **Reflection contract unknown until the 400.** `mc finish --review`/`mc done`
+   first requires a `comment_type=reflection` with the 4 exact headers
+   (`app/constants.py::REFLECTION_REQUIRED_FIELDS`, enforced in
+   `work_context.enforce_reflection_before_close`). cli-bridge agents learn this from
+   SOUL.md/Operating Card; host agents get neither and so far only
+   stumbled over the 400 error. `backend/app/services/dispatch_message_builder.py`
+   (`worker_approach` section) now appends a short reflection-contract block for
+   `agent.agent_runtime == "host"` (fields/threshold imported, never hardcoded) —
+   cli-bridge agents do NOT get it (the dispatch char budget is tight, SOUL.md already covers
+   them).
 
-Betroffene Dateien (Fix): `scripts/mc-cli/mc_cli/commands.py`,
+Affected files (fix): `scripts/mc-cli/mc_cli/commands.py`,
 `backend/app/services/dispatch_message_builder.py`. Tests:
 `scripts/mc-cli/tests/test_deliverable_paths.py`,
 `backend/tests/test_dispatch_message_slim.py`.
 
-## Nachtrag (2026-07-12) — Session-Reset bei echtem Task-Wechsel
+## Addendum (2026-07-12) — Session reset on a real task switch
 
-**Lücke:** Der v2-Umbau auf persistente TUIs übernahm vom poll.sh-Muster nur das
-*Paste*-Modell, nicht das `/clear`-on-task-switch. Damit verletzten grok- und
-hermes-bridge die zentral dokumentierte Dispatch-Semantik (`dispatch.py:8-18`:
-dispatch = neuer Task ⇒ frischer Kontext) — jeder neue Task landete in der
-akkumulierten Konversation des vorherigen (live beobachtet: Hermes 30% Kontext-Füllung
-über Tasks hinweg; v1-headless hatte frischen Kontext implizit gratis, v2 verlor die
-Eigenschaft unbemerkt).
+**Gap:** The v2 rebuild to persistent TUIs took over only the *paste* model from the
+poll.sh pattern, not the `/clear`-on-task-switch. As a result the grok and
+hermes bridges violated the centrally documented dispatch semantics (`dispatch.py:8-18`:
+dispatch = new task ⇒ fresh context) — every new task landed in the
+accumulated conversation of the previous one (observed live: Hermes at 30% context fill
+across tasks; v1 headless got fresh context implicitly for free, v2 lost the
+property unnoticed).
 
-**Entscheidung (Mark, 2026-07-12):** Reset **nur bei echtem Task-Wechsel** —
-`neue task_id ≠ zuletzt dispatchte task_id`. Ausdrücklich **kein** Reset bei
-Revision/`request_changes`/Re-Dispatch **desselben** Tasks (neue `dispatch_attempt_id`,
-gleiche `task_id`): der Agent behält dort seinen Arbeitskontext. Kein Reset ohne
-bekannten Vorgänger-Task (fail-safe nach Erstinstallation).
+**Decision (operator, 2026-07-12):** Reset **only on a real task switch** —
+`new task_id ≠ last dispatched task_id`. Explicitly **no** reset on
+revision/`request_changes`/re-dispatch of the **same** task (new `dispatch_attempt_id`,
+same `task_id`): the agent keeps its working context there. No reset without a
+known predecessor task (fail-safe after a first install).
 
-**Mechanik:**
+**Mechanics:**
 
-- **grok:** `/new` als Literal-Keys + raw CR (`send-keys -H 0d`, poll.sh Bug
-  2026-05-15: LF wird von raw-mode ptys geschluckt), danach Ready-Glyph-Poll vor dem
-  Task-Paste. Live verifiziert: sofortiger Session-Rotate, kein Worktree-Picker
-  (Workspace ist kein Git-Repo). Override: `GROK_RESET_COMMAND`.
-- **hermes:** `/new now` via `_send_to_tmux` — das Inline-Skip-Token `now`
-  (hermes-agent `cli.py::_split_destructive_skip`) umgeht das Confirm-Modal für
-  destruktive Slash-Commands nicht-interaktiv. Settle-Sleep vor dem Paste.
+- **grok:** `/new` as literal keys + raw CR (`send-keys -H 0d`, poll.sh bug
+  2026-05-15: LF is swallowed by raw-mode ptys), then a ready-glyph poll before the
+  task paste. Verified live: immediate session rotate, no worktree picker
+  (workspace is not a git repo). Override: `GROK_RESET_COMMAND`.
+- **hermes:** `/new now` via `_send_to_tmux` — the inline skip token `now`
+  (hermes-agent `cli.py::_split_destructive_skip`) bypasses the confirm modal for
+  destructive slash commands non-interactively. Settle sleep before the paste.
   Overrides: `HERMES_RESET_COMMAND`, `HERMES_RESET_SETTLE_SECONDS`.
-- **Persistenz:** Die zuletzt dispatchte task_id liegt als Datei
-  (`…/logs/last-task-id`) auf Disk — ein Bridge-Restart löscht die
-  Wechsel-Erkennung nicht (der In-Memory-Dedup-Cache schon). Same-task-Redelivery
-  nach Restart pastet daher ohne Reset erneut (bestehendes Verhalten, jetzt
-  explizit kontextschonend).
+- **Persistence:** The last dispatched task_id lives as a file
+  (`…/logs/last-task-id`) on disk — a bridge restart does not wipe the
+  switch detection (the in-memory dedup cache does). Same-task redelivery
+  after a restart therefore pastes again without a reset (existing behaviour, now
+  explicitly context-preserving).
 
-Betroffene Dateien: `scripts/grok-bridge.py`, `scripts/hermes-bridge.py`. Tests:
+Affected files: `scripts/grok-bridge.py`, `scripts/hermes-bridge.py`. Tests:
 `backend/tests/test_grok_bridge.py`, `backend/tests/test_hermes_bridge.py`
-(Decision-Table, Persistenz, Submit-Mechanik, Ordnung reset→context→paste,
-Same-Task-No-Reset).
+(decision table, persistence, submit mechanics, order reset→context→paste,
+same-task no-reset).

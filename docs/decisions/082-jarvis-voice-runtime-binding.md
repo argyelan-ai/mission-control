@@ -1,181 +1,182 @@
-# ADR-082 — Jarvis' Sprachmodell wird Runtime-Bindung statt Env-Variable
+# ADR-082 — Jarvis' voice model becomes a runtime binding instead of an env variable
 
 **Status:** Accepted
-**Datum:** 2026-09-10
+**Date:** 2026-09-10
 **Scope:** Backend/Runtime · Backend/API · Infra/Runtime (voice-worker) · Backend/Config
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Jarvis war der einzige Agent, dessen Sprach-Anbieter/Modell NICHT über die
-Runtime-Registry lief (ADR-027/028/048): `voice_worker/main.py::_build_realtime_model()`
-las `VOICE_PROVIDER`/`VOICE_MODEL` direkt aus der Container-Env
-(`docker-compose.yml`, gesetzt durch `.env`). Ein Modellwechsel
-(`gpt-realtime-2.1` → `gpt-live-1`) bedeutete `.env` editieren + `docker
-compose up -d voice-worker` — jeder andere Agent switcht sein Modell im
-MC-Runtime-Picker ohne Deploy.
+## Context
 
-Das ist genau das Problem, das ADR-064 (HostHarnessAdapter-Registry) für
-host-launchd-Agenten (Hermes, Grok, Kimi, Boss) bereits gelöst hat: eine
-Registry entscheidet zentral, welche Host-Harnesses eine Runtime-Bindung
-tragen dürfen und wie ein Switch in-place wirkt, ohne die generische
-cli-bridge-Container-Maschinerie (Compose-Rewrite, Restart) anzufassen.
-Jarvis ist kein CLI-Harness — er läuft als eigener docker-compose-Service
-(Profil `voice`, LiveKit-Room-Join, Realtime-Speech-Socket, kein tmux, kein
-`agent.env`) — passt aber strukturell in dieselbe Registry: „darf MC diesen
-Agenten switchen, und wie wirkt der Switch" ist exakt dieselbe Frage.
+Jarvis was the only agent whose voice provider/model did NOT go through the
+runtime registry (ADR-027/028/048): `voice_worker/main.py::_build_realtime_model()`
+read `VOICE_PROVIDER`/`VOICE_MODEL` directly from the container env
+(`docker-compose.yml`, set via `.env`). A model change
+(`gpt-realtime-2.1` → `gpt-live-1`) meant editing `.env` + `docker
+compose up -d voice-worker` — every other agent switches its model in the
+MC runtime picker without a deploy.
 
-Ein früherer Anlauf (PR #339, ADR-074, August 2026) hatte dasselbe Ziel und
-denselben Kern-Entwurf, wurde aber nie gemerged und ist seither 194 Commits
-hinter `main` zurückgefallen (Slot-Runtimes ADR-078, `supports_vision`,
-`serving_since`, mehrere Router-Refactors). Dieses ADR ersetzt ADR-074 mit
-demselben Entwurf, portiert auf den aktuellen Stand.
+This is exactly the problem ADR-064 (HostHarnessAdapter registry) already solved for
+host-launchd agents (Hermes, Grok, Kimi, Boss): a registry decides centrally which host harnesses
+may carry a runtime binding and how a switch takes effect in place, without touching the generic
+cli-bridge container machinery (compose rewrite, restart).
+Jarvis is not a CLI harness — it runs as its own docker-compose service
+(profile `voice`, LiveKit room join, realtime speech socket, no tmux, no
+`agent.env`) — but it fits structurally into the same registry: "may MC switch this
+agent, and how does the switch take effect" is exactly the same question.
 
-## Entscheidung
+An earlier attempt (PR #339, ADR-074, August 2026) had the same goal and
+the same core design, but was never merged and has since fallen 194 commits
+behind `main` (slot runtimes ADR-078, `supports_vision`,
+`serving_since`, several router refactors). This ADR replaces ADR-074 with
+the same design, ported to the current state.
 
-**Jarvis bekommt eine echte Runtime-Bindung** (`agents.runtime_id`), genau
-wie jeder andere Agent. Zwei Seed-Anker-Zeilen (bereits in der Live-DB:
+## Decision
+
+**Jarvis gets a real runtime binding** (`agents.runtime_id`), exactly
+like every other agent. Two seed anchor rows (already in the live DB:
 `voice-openai` / `voice_openai` / `gpt-realtime-2.1`, `voice-xai` /
-`voice_xai` / `grok-voice-think-fast-1.0`) sagen WELCHER Anbieter — nie ein
-Schlüssel.
+`voice_xai` / `grok-voice-think-fast-1.0`) say WHICH provider — never a
+key.
 
-1. **Neues Wire-Protokoll `"voice"`** in `harness_compat.py`
+1. **New wire protocol `"voice"`** in `harness_compat.py`
    (`VOICE_RUNTIME_TYPES = {"voice_openai": "openai", "voice_xai": "xai"}`,
-   klassifiziert in `runtime_protocol()` VOR dem `_OPENAI_TYPES`-Check — sonst
-   würde `voice_openai` als `"openai"` durchrutschen und jeder
-   openai-sprechende CLI-Harness (openclaude/omp/hermes) erschiene
-   kompatibel). `HARNESS_PROTOCOLS["jarvis"] = {"voice"}`.
+   classified in `runtime_protocol()` BEFORE the `_OPENAI_TYPES` check — otherwise
+   `voice_openai` would slip through as `"openai"` and every
+   OpenAI-speaking CLI harness (openclaude/omp/hermes) would appear
+   compatible). `HARNESS_PROTOCOLS["jarvis"] = {"voice"}`.
 
 2. **`JarvisVoiceAdapter`** in `HOST_ADAPTERS` (`host_harness_adapter.py`) —
-   bewusst inert: `build_agent_env` liefert `{}` (kein `agent.env` existiert
-   für Jarvis), `bootstrap()` weist mit 422 ab (MC provisioniert nicht,
-   docker-compose tut das), `reload()` ist ein No-op mit Log-Zeile (Neustart
-   würde einen laufenden Anruf kappen — unnötig, weil der Worker pro Anruf neu
-   pullt). `sync_host_agent_model()` bricht für Protokoll `"voice"` früh ab
-   (bereits vorhandener Codepfad, keine Änderung nötig) — ein Switch schreibt
-   also nie eine Datei.
+   deliberately inert: `build_agent_env` returns `{}` (no `agent.env` exists
+   for Jarvis), `bootstrap()` rejects with 422 (MC does not provision,
+   docker-compose does), `reload()` is a no-op with a log line (a restart
+   would cut off a running call — unnecessary, because the worker re-pulls on every
+   call). `sync_host_agent_model()` aborts early for protocol `"voice"`
+   (existing code path, no change needed) — so a switch never writes
+   a file.
 
-3. **`GET /api/v1/agent/voice/config`** (`agent_scoped.py`, nur Harness
-   `jarvis`, sonst 403) — liefert `{provider, model, voice_id, runtime_slug,
-   updated_at}`, nie Schlüsselmaterial. `services/voice_runtime.py::
-   resolve_voice_config()` löst die Bindung auf, fail-soft: keine/ungültige
-   Bindung → `{provider:"openai", model:null, ...}` + Warnung im Log, nie ein
-   Fehler — der Worker darf nie verstummen.
+3. **`GET /api/v1/agent/voice/config`** (`agent_scoped.py`, harness
+   `jarvis` only, otherwise 403) — returns `{provider, model, voice_id, runtime_slug,
+   updated_at}`, never key material. `services/voice_runtime.py::
+   resolve_voice_config()` resolves the binding, fail-soft: no/invalid
+   binding → `{provider:"openai", model:null, ...}` + a warning in the log, never an
+   error — the worker must never go silent.
 
-4. **Wirkmechanismus: Pull pro Anruf.** `voice_worker/main.py::entrypoint()`
-   ruft `jarvis_core.mc_client.voice_config()` (3s Timeout, fail-soft `None`)
-   VOR dem Aufbau des Realtime-Modells. LiveKit gibt pro Anruf einen frischen
-   Room — ein Wechsel im Runtime-Picker wirkt also ohne Container-Neustart ab
-   dem nächsten Anruf.
+4. **Mechanism of effect: pull per call.** `voice_worker/main.py::entrypoint()`
+   calls `jarvis_core.mc_client.voice_config()` (3s timeout, fail-soft `None`)
+   BEFORE building the realtime model. LiveKit gives a fresh room per call —
+   so a change in the runtime picker takes effect from the next call
+   on, without a container restart.
 
-5. **Entscheidungslogik getrennt vom livekit-Import.** `jarvis_core/
-   voice_provider.py::resolve_voice_choice()` trägt die ganze Regel (MC
-   schlägt Env, Env schlägt Hardcoded-Default, fehlender Key auf dem
-   gewählten Arm schaltet auf den anderen um, kein Key auf beiden Armen
-   raist) OHNE ein einziges `livekit`-Import — das lief 2026-08-21 bereits
-   einmal schief: zehn Worker-Tests lebten in einem Modul, das `livekit`
-   brauchte, fehlte das Paket in der Backend-venv wurden sie still
-   übersprungen und als grün gemeldet. `voice_worker/main.py::
-   _build_realtime_model()` bleibt der einzige Ort mit `livekit`-Import und
-   ist entsprechend dünn (nimmt eine fertige `VoiceChoice`, baut nur noch das
-   Plugin-Objekt).
+5. **Decision logic separated from the livekit import.** `jarvis_core/
+   voice_provider.py::resolve_voice_choice()` carries the whole rule (MC
+   beats env, env beats hardcoded default, a missing key on the
+   chosen arm switches to the other one, no key on either arm
+   raises) WITHOUT a single `livekit` import — this already went wrong
+   once on 2026-08-21: ten worker tests lived in a module that
+   needed `livekit`; when the package was missing from the backend venv they were silently
+   skipped and reported as green. `voice_worker/main.py::
+   _build_realtime_model()` remains the only place with a `livekit` import and
+   is correspondingly thin (takes a finished `VoiceChoice`, only builds the
+   plugin object).
 
-6. **Modellwechsel-Weg für den Operator:** die bereits existierende
-   `PATCH /api/v1/runtimes/db/{slug}` (generisch, nicht auf probe-bare
-   Runtime-Typen beschränkt — sie ist bereits der einzige Weg für
-   nicht-probebare Cloud-Runtimes wie Anthropic) reicht unverändert: sie
-   emittiert `runtime.model_changed` + ruft `mark_agents_for_sync()`, das für
-   Host-Agenten mit Adapter bereits `sync_host_agent_model()` +
-   `adapter.reload()` aufruft und `agent.model` nachzieht — **kein neuer
-   Code nötig**, der bestehende Propagationspfad (ADR-054, erweitert
-   ADR-064/078) trägt Jarvis einfach mit, sobald der Adapter registriert ist.
+6. **Model-change path for the operator:** the already existing
+   `PATCH /api/v1/runtimes/db/{slug}` (generic, not restricted to probeable
+   runtime types — it is already the only path for
+   non-probeable cloud runtimes such as Anthropic) suffices unchanged: it
+   emits `runtime.model_changed` + calls `mark_agents_for_sync()`, which for
+   host agents with an adapter already calls `sync_host_agent_model()` +
+   `adapter.reload()` and updates `agent.model` — **no new
+   code needed**, the existing propagation path (ADR-054, extended by
+   ADR-064/078) simply carries Jarvis along as soon as the adapter is registered.
 
-7. **Stimme pro Arm** (`VOICE_OPENAI_VOICE_ID`/`VOICE_XAI_VOICE_ID`, Backend-
-   UND voice-worker-Env) — die Stimmnamen sind disjunkt zwischen Anbietern
-   ("marin" bei OpenAI, "ara" bei xAI), eine geteilte Variable zerlegte den
-   jeweils inaktiven Arm.
+7. **Voice per arm** (`VOICE_OPENAI_VOICE_ID`/`VOICE_XAI_VOICE_ID`, backend
+   AND voice-worker env) — the voice names are disjoint between providers
+   ("marin" for OpenAI, "ara" for xAI); a shared variable would break
+   whichever arm is inactive.
 
-8. **Kein Migrations-Bedarf.** `agents.harness = 'jarvis'` steht bereits in
-   der Live-DB (aus einem früheren, unabhängigen Schritt) — das Feld existiert
-   und ist gesetzt, nur die Compat-Matrix + der Adapter fehlten.
+8. **No migration needed.** `agents.harness = 'jarvis'` is already in
+   the live DB (from an earlier, independent step) — the field exists
+   and is set, only the compat matrix + the adapter were missing.
 
-9. **Seed-Zeilen für Fresh-Installs.** Die beiden Anker-Zeilen lebten bisher
-   nur in dieser (Mark's) Live-DB, nicht im `config/runtimes.json`-Seed, den
-   `runtime_seeder.py` bei jedem Erststart einliest (OSS-Self-Host-Pfad,
-   idempotent pro Slug). Ohne Seed-Zeile hätte ein frischer Self-Host-Deploy
-   Jarvis ohne jede bindbare Runtime dagestellt. Beide Typen zusätzlich in
-   `runtime_naming.CURATED_RUNTIME_TYPES` — sonst leitet die Namens-Regel aus
-   `model_identifier` + bekanntem Provider-Host (`api.openai.com`/`api.x.ai`)
-   einen chat-modell-artigen Namen ab und überschreibt den kuratierten
-   "Jarvis Voice — …"-Titel beim ersten Start.
+9. **Seed rows for fresh installs.** The two anchor rows previously lived
+   only in this (the operator's) live DB, not in the `config/runtimes.json` seed that
+   `runtime_seeder.py` reads on every first start (OSS self-host path,
+   idempotent per slug). Without a seed row, a fresh self-host deploy would have
+   left Jarvis with no bindable runtime at all. Both types are also added to
+   `runtime_naming.CURATED_RUNTIME_TYPES` — otherwise the naming rule derives
+   a chat-model-style name from `model_identifier` + the known provider host (`api.openai.com`/`api.x.ai`)
+   and overwrites the curated
+   "Jarvis Voice — …" title on first start.
 
-10. **`api`-Feld: Realtime vs. Live (Follow-up, gleicher Tag).** OpenAI's
-    Live API (`v1/live/sessions`, WebSocket/WebRTC/SIP, Voice-Modell entkoppelt
-    vom Backend-Modell via Client-/Responses-Delegation) ist ein ANDERES
-    Wire-Protokoll als die Realtime API, die dieses Workers livekit-Plugin
-    spricht — gleicher Anbieter, disjunktes Format (live an OpenAIs Doku
-    geprüft, 2026-09-10). `gpt-live-*`-Modellnamen sind das einzige Signal,
-    welche der beiden APIs eine gebundene Zeile meint. Die Antwort trägt
-    deshalb zusätzlich `api: "realtime" | "live"`
-    (`jarvis_core.voice_provider.classify_voice_api`, EINE Regel, backend-
-    und worker-seitig geteilt — der Worker klassifiziert das FINAL gewählte
-    (Provider, Modell) unabhängig neu, weil ein Key-Fallback den Arm nach
-    MCs Antwort noch wechseln kann).
+10. **`api` field: Realtime vs. Live (follow-up, same day).** OpenAI's
+    Live API (`v1/live/sessions`, WebSocket/WebRTC/SIP, voice model decoupled
+    from the backend model via client/responses delegation) is a DIFFERENT
+    wire protocol from the Realtime API that this worker's livekit plugin
+    speaks — same provider, disjoint format (checked against OpenAI's docs,
+    2026-09-10). `gpt-live-*` model names are the only signal
+    for which of the two APIs a bound row means. The response therefore additionally
+    carries `api: "realtime" | "live"`
+    (`jarvis_core.voice_provider.classify_voice_api`, ONE rule, shared by backend
+    and worker — the worker re-classifies the FINALLY chosen
+    (provider, model) independently, because a key fallback can still switch the arm
+    after MC's answer).
 
-    **Kein Live-Transport in diesem PR** — nur die Erkennung + eine saubere
-    Ablehnung: `voice_worker/main.py::entrypoint()` prüft `voice_choice.api`
-    gegen `_API_TRANSPORTS` (heute nur `{"realtime": ...}`) BEVOR das Modell
-    gebaut wird; fehlt ein Builder, loggt der Worker laut, meldet es via
-    neuer Route `POST /api/v1/agent/voice/unsupported-model` (Activity-Event
-    `agent.voice_unsupported_model`, damit die Drift im Feed sichtbar wird
-    statt erst beim nächsten Anruf aufzufallen) und fällt auf die reinen
-    Env-Defaults zurück (Jarvis bleibt sprechfähig — nie ein stiller
-    Fehlschlag mit falschem Endpoint). `_build_realtime_model()` selbst
-    dispatcht über dieselbe `_API_TRANSPORTS`-Registry und raist nur noch
-    defensiv (letzte Verteidigungslinie, kein normaler Pfad). Ein Live-
-    Transport ist später EIN Builder + EIN Registry-Eintrag, keine
-    Restrukturierung.
+    **No Live transport in this PR** — only the detection + a clean
+    rejection: `voice_worker/main.py::entrypoint()` checks `voice_choice.api`
+    against `_API_TRANSPORTS` (today only `{"realtime": ...}`) BEFORE the model is
+    built; if a builder is missing, the worker logs loudly, reports it via the
+    new route `POST /api/v1/agent/voice/unsupported-model` (activity event
+    `agent.voice_unsupported_model`, so the drift becomes visible in the feed
+    instead of only being noticed at the next call) and falls back to the plain
+    env defaults (Jarvis stays able to speak — never a silent
+    failure with the wrong endpoint). `_build_realtime_model()` itself
+    dispatches via the same `_API_TRANSPORTS` registry and now only raises
+    defensively (last line of defence, not a normal path). A Live
+    transport later is ONE builder + ONE registry entry, no
+    restructuring.
 
-## Alternativen
+## Alternatives
 
-- **LiteLLM-Proxy als Schnittstelle (wie ADR-064 für Hermes verworfen):**
-  hätte einen dritten Netzwerk-Hop pro Sprach-Turn eingeführt — bei Realtime-
-  Speech (niedrige Latenz kritisch) inakzeptabel. Verworfen.
-- **Runtime-Bindung nur als Anzeige, Switch weiter über Env:** hätte die
-  Picker-UI gelogen (zeigt einen Wert, den ein Switch nicht ändert) — exakt
-  das ADR-056-Finding-5-Muster (Anzeige ≠ Wirkung). Verworfen.
-- **Polling statt Pull-pro-Anruf:** ein Hintergrund-Job, der den Worker bei
-  Bindungsänderung neu startet, hätte einen laufenden Anruf gekappt und eine
-  weitere bewegliche Komponente (Watcher, Redis-Pub/Sub) für einen Fall
-  eingeführt, den "beim nächsten Anruf neu lesen" bereits kostenlos löst.
-  Verworfen.
+- **LiteLLM proxy as the interface (rejected for Hermes in ADR-064 as well):**
+  would have introduced a third network hop per voice turn — unacceptable for realtime
+  speech (low latency is critical). Rejected.
+- **Runtime binding only as a display, switch still via env:** the
+  picker UI would have lied (shows a value that a switch does not change) — exactly
+  the ADR-056 finding 5 pattern (display ≠ effect). Rejected.
+- **Polling instead of pull-per-call:** a background job that restarts the worker
+  on a binding change would have cut off a running call and introduced one
+  more moving part (watcher, Redis pub/sub) for a case
+  that "re-read on the next call" already solves for free.
+  Rejected.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Jarvis' Sprachmodell ist im selben Picker umschaltbar wie jeder andere
-  Agent — kein `.env`-Edit, kein Deploy für einen Modellwechsel.
-- Der bestehende Propagationspfad (`mark_agents_for_sync`/`_sync_one`) trägt
-  Jarvis ohne neuen Code — ein Beleg dafür, dass die Adapter-Abstraktion aus
-  ADR-064 wie vorgesehen trägt.
-- Die Entscheidungslogik ist ohne `livekit` testbar (gewöhnlicher Backend-
-  Testlauf), die livekit-abhängigen Tests laufen gezielt gegen das echte
-  voice-worker-Image statt still zu skippen.
+### Positive
+- Jarvis' voice model can be switched in the same picker as every other
+  agent — no `.env` edit, no deploy for a model change.
+- The existing propagation path (`mark_agents_for_sync`/`_sync_one`) carries
+  Jarvis without new code — evidence that the adapter abstraction from
+  ADR-064 holds as intended.
+- The decision logic is testable without `livekit` (ordinary backend
+  test run); the livekit-dependent tests run specifically against the real
+  voice-worker image instead of silently skipping.
 
-### Negativ
-- Ein zweiter API-Call pro Anruf (Backend-Roundtrip vor Session-Start) — bei
-  3s-Timeout und Fail-Soft-Fallback ein vertretbarer Overhead gegenüber dem
-  bisherigen sofortigen Container-Start.
-- Die Grenze muss in jeder Erklärung mitgesagt werden: der Schalter stellt
-  NUR den Sprach-Kanal um. Text-Kanal (`jarvis_core/brain.py`, Telegram) und
-  `ask_frontier` bleiben fest auf ihrer eigenen Konfiguration.
-- Ein `gpt-live-*`-Bind läuft NICHT — der Picker lässt es zu (die Runtime-Zeile
-  ist gültig, `is_compatible()` prüft nur Provider/Harness, nicht die
-  API-Sub-Klassifikation), aber der Worker refused loud statt zu sprechen,
-  bis ein Live-Transport nachgerüstet ist (offener Folge-PR).
+### Negative
+- A second API call per call (backend round trip before session start) — with a
+  3s timeout and fail-soft fallback a tolerable overhead compared to the
+  previous immediate container start.
+- The boundary must be stated in every explanation: the switch changes
+  ONLY the voice channel. The text channel (`jarvis_core/brain.py`, Telegram) and
+  `ask_frontier` stay fixed on their own configuration.
+- A `gpt-live-*` bind does NOT run — the picker allows it (the runtime row
+  is valid, `is_compatible()` only checks provider/harness, not the
+  API sub-classification), but the worker refuses loudly instead of speaking,
+  until a Live transport is added (open follow-up PR).
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `backend/app/services/harness_compat.py`,
+- Affected files: `backend/app/services/harness_compat.py`,
   `backend/app/services/voice_runtime.py`,
   `backend/app/services/host_harness_adapter.py`,
   `backend/app/services/agent_runtime_switch.py`,
@@ -183,10 +184,10 @@ Schlüssel.
   `backend/app/routers/agent_scoped.py`, `backend/config/runtimes.json`,
   `jarvis_core/voice_provider.py`, `jarvis_core/mc_client.py`,
   `voice_worker/main.py`, `docker-compose.yml`, `.env.example`
-- Verwandte ADRs: ADR-027, ADR-028, ADR-038 (Rename Voice-Agent → Jarvis),
-  ADR-048, ADR-054 (Runtime→Agent-Modell-Propagation), ADR-056 (Finding 5,
-  keine Schlüssel im Response), ADR-060 (env-basierter Provider-Switch — vom
-  Runtime-Picker abgelöst), ADR-061 (`jarvis_core` geteiltes Package),
-  ADR-062 (Jarvis Intelligence/`ask_frontier`), ADR-064 (HostHarnessAdapter-
-  Registry, Muster für diesen Adapter), ADR-074 (früherer, nie gemergter
-  Entwurf desselben Ziels — ersetzt durch dieses ADR)
+- Related ADRs: ADR-027, ADR-028, ADR-038 (rename voice agent → Jarvis),
+  ADR-048, ADR-054 (runtime→agent model propagation), ADR-056 (finding 5,
+  no keys in the response), ADR-060 (env-based provider switch — superseded by the
+  runtime picker), ADR-061 (`jarvis_core` shared package),
+  ADR-062 (Jarvis Intelligence/`ask_frontier`), ADR-064 (HostHarnessAdapter
+  registry, pattern for this adapter), ADR-074 (earlier, never-merged
+  draft of the same goal — replaced by this ADR)

@@ -1,270 +1,272 @@
-# ADR-070 — Benchmark Studio als Vertical + Kern-Bausteine
+# ADR-070 — Benchmark Studio as a vertical + core building blocks
 
 **Status:** Accepted
-**Datum:** 2026-07-11
+**Date:** 2026-07-11
 **Scope:** Backend/Verticals · Backend/DB · Backend/Content · Frontend/Verticals
 
-**Numbering note:** hoechstes ADR bei Branch-Zeit war 065. ADR-066 (grok harness) und
-ADR-068 (grok bridge v2) wurden zwischenzeitlich auf Main gemergt; ADR-067 blieb frei
-(Luecke). Diese Entscheidung traegt daher 069 statt der im Plan urspruenglich
-geschaetzten 066. Bei Merge-Kollision mit einem weiteren parallelen Branch umnummerieren
-— Vorbild ADR-064/065.
+_Translated from German 2026-12; content unchanged._
 
-## Kontext
+**Numbering note:** the highest ADR at branch time was 065. ADR-066 (grok harness) and
+ADR-068 (grok bridge v2) were merged to main in the meantime; ADR-067 stayed free
+(gap). This decision therefore carries 069 instead of the 066 originally estimated in
+the plan. On a merge collision with another parallel branch, renumber
+— precedent ADR-064/065.
 
-Mark will auf X visuelle One-Shot-Capability-Demos posten: lokale Spark-Modelle gegen
-Frontier-Modelle (Claude, Grok), gleicher Prompt, Video-Grid. Der einzigartige Winkel:
-kein Speed-Benchmark, sondern aesthetische Qualitaets-Demos — HTML-Animationen, 3D,
-Mini-Games, Websites. MC orchestriert die gesamte Kette:
+## Context
+
+The operator wants to post visual one-shot capability demos on X: local Spark models against
+frontier models (Claude, Grok), same prompt, video grid. The unique angle:
+not a speed benchmark, but aesthetic quality demos — HTML animations, 3D,
+mini-games, websites. MC orchestrates the whole chain:
 
 ```
-Prompt → Modelle generieren index.html
-       → mc-playwright /record (HTML → Video)
-       → mc-playwright /compose (N Videos → Grid mit Labels)
-       → Studio-Review (Operator begutachtet das Grid)
-       → Draft → Inbox-Freigabe (Approval)
+Prompt → models generate index.html
+       → mc-playwright /record (HTML → video)
+       → mc-playwright /compose (N videos → grid with labels)
+       → Studio review (operator inspects the grid)
+       → Draft → inbox approval (Approval)
        → Post via x_publisher.post_media (X API v2)
 ```
 
-Design-Dokument: `docs/superpowers/specs/2026-07-11-benchmark-studio-design.md`
-(von Mark abgesegnet, Interview 11.07.2026).
+Design document: `docs/superpowers/specs/2026-07-11-benchmark-studio-design.md`
+(approved by the operator, interview 11.07.2026).
 
-Drei Architektur-Spannungen mussten aufgeloest werden:
+Three architectural tensions had to be resolved:
 
-1. **Wohin mit der Orchestrierung?** Challenge-Produktion ist Marks Content-Business,
-   nicht generische Infrastruktur. Praezedenz: `news_studio` Vertical (ADR-044).
-2. **Wie erfaehrt das Vertical vom Post-Ausgang?** Der Publish-Teil laeuft bewusst ueber
-   Approval + ContentPipeline (ADR-065, "kein zweiter Lifecycle") — aber der Kern darf
-   ein Vertical nie importieren (ADR-044, Kopplungsrichtung).
-3. **Zwei Generierungspfade (Spark-Direkt vs. Fleet-Dispatch) ohne neuen Dispatch-Typ
-   einzufuehren.**
+1. **Where does the orchestration belong?** Challenge production is the operator's content business,
+   not generic infrastructure. Precedent: the `news_studio` vertical (ADR-044).
+2. **How does the vertical learn the outcome of the post?** The publish part deliberately runs via
+   Approval + ContentPipeline (ADR-065, "no second lifecycle") — but the core must never import
+   a vertical (ADR-044, coupling direction).
+3. **Two generation paths (Spark direct vs. fleet dispatch) without introducing a new
+   dispatch type.**
 
-## Entscheidung
+## Decision
 
-**5 Bausteine ueber 3 PRs (feat/x-publisher-v2 → feat/prompt-library-inbox →
+**5 building blocks across 3 PRs (feat/x-publisher-v2 → feat/prompt-library-inbox →
 feat/bench-studio):**
 
-### Baustein 1 — Publisher-Media (Kern, PR 1)
+### Building block 1 — Publisher media (core, PR 1)
 
-`services/x_publisher.post_media()` (tweepy Media-Upload, erweitert `post_text()`) nimmt
-`media_paths: list[str]`; Upload via `tweepy.MediaUpload`, `tweet()` mit `media_ids`.
-Laeuft ueber dieselbe Approval-Kette wie ADR-065 — Payload waechst um `media_paths[]`,
-kein Schema-Umbau.
+`services/x_publisher.post_media()` (tweepy media upload, extends `post_text()`) takes
+`media_paths: list[str]`; upload via `tweepy.MediaUpload`, `tweet()` with `media_ids`.
+Runs through the same approval chain as ADR-065 — the payload grows by `media_paths[]`,
+no schema rebuild.
 
-### Baustein 2 — Record + Compose (Kern, PR 1, mc-playwright)
+### Building block 2 — Record + compose (core, PR 1, mc-playwright)
 
-Zwei neue Endpunkte im `docker/mc-playwright`-Service:
-- `POST /record` — nimmt eine lokale HTML-Datei oder URL, rendert sie headless,
-  nimmt ein Video auf (webm); gibt `video_path` zurueck.
-- `POST /compose` — nimmt N Video-Pfade + Labels, komponiert ein Grid-Video via ffmpeg.
+Two new endpoints in the `docker/mc-playwright` service:
+- `POST /record` — takes a local HTML file or URL, renders it headless,
+  records a video (webm); returns `video_path`.
+- `POST /compose` — takes N video paths + labels, composes a grid video via ffmpeg.
 
-ffmpeg wird ins mc-playwright-Image installiert. Mount `mc_shared_deliverables` wurde
-von `ro` auf `rw` geaendert — der Orchestrator schreibt
-`/shared-deliverables/bench-<id>/<label>/index.html`, mc-playwright liest und schreibt
-in dasselbe Volume. Praezedenz: mcp-screenshots-Mount ro→rw (05.07.).
+ffmpeg is installed into the mc-playwright image. The mount `mc_shared_deliverables` was
+changed from `ro` to `rw` — the orchestrator writes
+`/shared-deliverables/bench-<id>/<label>/index.html`, mc-playwright reads and writes
+in the same volume. Precedent: mcp-screenshots mount ro→rw (05.07.).
 
-### Baustein 3 — Prompt Library (Kern, PR 2)
+### Building block 3 — Prompt Library (core, PR 2)
 
-Tabelle `prompt_templates` (Migration 0153): `id`/`title`/`body`/`tags`/`created_at`/
-`updated_at`. Generisch — nicht an Challenges gebunden. CRUD-API unter
-`/api/v1/prompt-templates` + Inbox-Preview-Anreicherung fuer `x_post`-Approvals
-(Challenge-Info + Media-Preview).
+Table `prompt_templates` (migration 0153): `id`/`title`/`body`/`tags`/`created_at`/
+`updated_at`. Generic — not tied to challenges. CRUD API under
+`/api/v1/prompt-templates` + inbox preview enrichment for `x_post` approvals
+(challenge info + media preview).
 
-### Baustein 4 — Vertical `bench_studio` (PR 3)
+### Building block 4 — Vertical `bench_studio` (PR 3)
 
 `backend/app/verticals/bench_studio/` + `frontend-v2/src/verticals/bench_studio/` +
-Flag `benchStudio` in `frontend-v2/src/lib/verticals.ts` (Default `true`). Strippbar:
-Verzeichnisse loeschen + Flag aus = App bootet und baut unveraendert.
+flag `benchStudio` in `frontend-v2/src/lib/verticals.ts` (default `true`). Strippable:
+delete the directories + flag off = app boots and builds unchanged.
 
-**Tabellen im Kern** (ADR-044 §3): `bench_challenges` + `bench_entries` (Migration 0154,
-eine Kette). `bench_entries.task_id` mit `ondelete=SET NULL` — Bench-Historie ueberlebt
-Task-Loeschung (mc-task-delete-guard). `prompt_text` ist eine **eingefrorene Kopie** —
-Template bleibt editierbar, ohne Historie zu verfaelschen; `prompt_template_id` bleibt
-als Provenienz (Verwendungs-Historie im Studio).
+**Tables in the core** (ADR-044 §3): `bench_challenges` + `bench_entries` (migration 0154,
+one chain). `bench_entries.task_id` with `ondelete=SET NULL` — bench history survives
+task deletion (mc-task-delete-guard). `prompt_text` is a **frozen copy** —
+the template stays editable without falsifying history; `prompt_template_id` stays
+as provenance (usage history in the studio).
 
-**Zustands-Maschine** (`bench_challenges.status`):
+**State machine** (`bench_challenges.status`):
 ```
 generating → rendering → composing → review → drafted → published
                                         ↓         ↓
-                                      failed    (re-draft moeglich)
+                                      failed    (re-draft possible)
 ```
-Entry-Status: `pending → generating → generated → rendered | failed`.
+Entry status: `pending → generating → generated → rendered | failed`.
 
-**Orchestrator** (`orchestrator.py`): steuert die Kette, schreibt bei jedem Schritt
-Status + Fehler in die DB. Teilfehler blockieren nicht: Entry `failed` → Grid aus den
-Ueberlebenden; alles `failed` → Challenge `failed`.
+**Orchestrator** (`orchestrator.py`): drives the chain, writes status + error
+to the DB at every step. Partial failures do not block: entry `failed` → grid from the
+survivors; everything `failed` → challenge `failed`.
 
-**Zwei Generierungspfade, kein neuer Dispatch-Typ:**
-- **Spark:** Direkt-Call `spark_client` (OpenAI-kompatibel, `/chat/completions`),
-  HTML-Antwort nach `/shared-deliverables/bench-<id>/<label>/index.html`, Usage-Metriken
-  (`duration_ms`, `tokens_in`, `tokens_out`, `tok_per_s`) nach `bench_entries.metrics`.
-- **Claude/Grok:** normaler Fleet-Task via `auto_dispatch_task` mit striktem One-Shot-
-  Brief ("liefere genau eine `index.html` als Deliverable"), Artefakt-Einsammlung ueber
-  den `task_done`-Hook.
+**Two generation paths, no new dispatch type:**
+- **Spark:** direct call `spark_client` (OpenAI-compatible, `/chat/completions`),
+  HTML response to `/shared-deliverables/bench-<id>/<label>/index.html`, usage metrics
+  (`duration_ms`, `tokens_in`, `tokens_out`, `tok_per_s`) to `bench_entries.metrics`.
+- **Claude/Grok:** normal fleet task via `auto_dispatch_task` with a strict one-shot
+  brief ("deliver exactly one `index.html` as the deliverable"), artifact collection via
+  the `task_done` hook.
 
-**Router** `/api/v1/bench/*` (operator-JWT): sechs Endpunkte (create, list, get, draft,
+**Router** `/api/v1/bench/*` (operator JWT): six endpoints (create, list, get, draft,
 rerender, retry).
 
-**Frontend Studio-Seite** `/bench` mit zwei Tabs:
-- *Challenges* — Gallery (Status-Chips, Progress-Polling alle 5 s), Challenge-Detail
-  (Entry-Videos/Screenshots, Metriken-Toggle, Draft-Dialog mit Zeichenzaehler).
-- *Prompt Library* — Suche/Tags, Editor, Start-Challenge-Button, Verwendungs-Badge.
+**Frontend studio page** `/bench` with two tabs:
+- *Challenges* — gallery (status chips, progress polling every 5 s), challenge detail
+  (entry videos/screenshots, metrics toggle, draft dialog with character counter).
+- *Prompt Library* — search/tags, editor, start-challenge button, usage badge.
 
-### Baustein 5 — Inbox-Preview (Kern, PR 2 + PR 3)
+### Building block 5 — Inbox preview (core, PR 2 + PR 3)
 
-`ApprovalCard.tsx` erkennt `action_type="x_post"` und zeigt Tweet-Text, Zeichenzaehler,
-abspielbare Videos/Bilder — kein separates Freigabe-UI noetig.
+`ApprovalCard.tsx` recognizes `action_type="x_post"` and shows tweet text, character counter,
+playable videos/images — no separate approval UI needed.
 
-### Architektur-Entscheidung: Hook-Registry statt Kern→Vertical-Import
+### Architecture decision: hook registry instead of core→vertical import
 
-Damit der Kern den Challenge-Status flippen kann, ohne das Vertical zu importieren
-(ADR-044-Kopplungsrichtung), einfuehren wir **`x_post_resolved_hooks`** in
-`backend/app/verticals/hooks.py` (Kern, wird nie gestrippt). Das Vertical registriert
-beim App-Boot einen Callback; `_handle_x_post_resolution()` in `routers/approvals.py`
-ruft die Registry nach jedem Approve/Reject auf und reicht `result_dict | None`
-durch. Vorher gab es nur `task_done_hooks` + `tools_md_sections`.
+So that the core can flip the challenge status without importing the vertical
+(ADR-044 coupling direction), we introduce **`x_post_resolved_hooks`** in
+`backend/app/verticals/hooks.py` (core, never stripped). The vertical registers
+a callback at app boot; `_handle_x_post_resolution()` in `routers/approvals.py`
+calls the registry after every approve/reject and passes `result_dict | None`
+through. Before that there were only `task_done_hooks` + `tools_md_sections`.
 
-### Architektur-Entscheidung: `task_done_hooks` entgated
+### Architecture decision: `task_done_hooks` ungated
 
-Beide Call-Sites (`routers/tasks.py`, `routers/agent_task_status.py`) liefen nur wenn
-`task.pipeline_id` gesetzt war — Bench-Agent-Tasks haben keine Pipeline. Gate entfernt;
-Hooks self-filtern (Registry loggt + schluckt Fehler).
+Both call sites (`routers/tasks.py`, `routers/agent_task_status.py`) only ran if
+`task.pipeline_id` was set — bench agent tasks have no pipeline. Gate removed;
+hooks self-filter (the registry logs + swallows errors).
 
-### Architektur-Entscheidung: Draft-Idempotenz + Pipeline-Reuse
+### Architecture decision: draft idempotency + pipeline reuse
 
-`POST /bench/{id}/draft` ist idempotent: identischer pending Draft liefert dieselbe
-`approval_id` (409-Guard). Existiert eine abgelaufene/abgelehnte Approval, wird eine
-neue ContentPipeline angelegt und referenziert; ist eine aktive Pipeline vorhanden,
-wird sie wiederverwendet.
+`POST /bench/{id}/draft` is idempotent: an identical pending draft returns the same
+`approval_id` (409 guard). If an expired/rejected approval exists, a
+new ContentPipeline is created and referenced; if an active pipeline exists,
+it is reused.
 
-### Architektur-Entscheidung: Edited-Text-wins bei Templates
+### Architecture decision: edited text wins for templates
 
-Beim Draft: kommt ein `text`-Parameter mit, gewinnt er gegenueber dem
-Template-generierten Text (`text` aus dem Template ist der Default, Operator-Korrektur
-hat Vorrang). Der `prompt_text` in `bench_challenges` bleibt immer die eingefrorene
-Kopie des Generations-Prompts, nie der Tweet-Text.
+At draft time: if a `text` parameter is passed, it wins over the
+template-generated text (`text` from the template is the default, operator correction
+takes precedence). The `prompt_text` in `bench_challenges` always stays the frozen
+copy of the generation prompt, never the tweet text.
 
-## Alternativen
+## Alternatives
 
-- **Bench-Logik in den Kern** (wie `x_publisher`): verworfen — Challenge-Orchestrierung
-  ist Marks Content-Business, nicht generische Infrastruktur; ADR-044 existiert genau
-  dafuer. Der Kern soll auf jeder MC-Installation funktionieren.
-- **Eigene Publish-Tabelle/Status im Vertical** (z. B. `bench_published`-Row): verworfen
-  — verletzt "kein zweiter Lifecycle" (ADR-065); Approval + ContentPipeline decken
-  Freigabe + Publish-Tracking vollstaendig ab.
-- **Kern schreibt Challenge-Status direkt** (Import des Verticals in `approvals.py`):
-  verworfen — bricht die ADR-044-Kopplungsrichtung und jede gestrippte Installation.
-- **Polling statt Resolved-Hook** (Vertical prueft beim GET, ob die Approval resolved
-  ist): verworfen als Primaermechanismus — ohne offenen Studio-Tab bleiebe `drafted`
-  ewig stehen; nur der Failed-Task-Reconcile bleibt GET-seitig als Sicherheitsnetz.
-- **SSE-Stream fuer Challenge-Fortschritt:** verworfen fuer v1 — es gibt keinen
-  generischen SSE-Hook im Frontend; 5-s-Polling reicht fuer einen Ein-Operator-
-  Studio-Tab (spaeter nachruestbar ohne Schema-Umbau).
-- **Alles im Kern** / **alles privat ohne Vertical-Muster:** beide Extreme verworfen —
-  ersteres blaest den OSS-Kern auf, letzteres erzwingt eine dritte parallele Codebasis.
+- **Bench logic in the core** (like `x_publisher`): rejected — challenge orchestration
+  is the operator's content business, not generic infrastructure; ADR-044 exists exactly
+  for this. The core should work on every MC installation.
+- **Own publish table/status in the vertical** (e.g. a `bench_published` row): rejected
+  — violates "no second lifecycle" (ADR-065); Approval + ContentPipeline fully cover
+  approval + publish tracking.
+- **Core writes challenge status directly** (import of the vertical in `approvals.py`):
+  rejected — breaks the ADR-044 coupling direction and every stripped installation.
+- **Polling instead of resolved hook** (the vertical checks on GET whether the approval
+  is resolved): rejected as the primary mechanism — without an open studio tab `drafted`
+  would stay forever; only the failed-task reconcile remains on the GET side as a safety net.
+- **SSE stream for challenge progress:** rejected for v1 — there is no
+  generic SSE hook in the frontend; 5-s polling is enough for a single-operator
+  studio tab (can be retrofitted later without a schema rebuild).
+- **Everything in the core** / **everything private without the vertical pattern:** both extremes rejected —
+  the former bloats the OSS core, the latter forces a third parallel codebase.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- Komplette Kette (Prompt → Video-Grid → X-Post) in MC, Freigabe wie immer in der Inbox.
-  Studio-Review (Operator begutachtet Grid) und Post-Freigabe (Approval) sind bewusst
-  getrennte Gates — ein Lauf darf nie ohne Review gepostet werden.
-- Metriken historisiert (`bench_entries.metrics` JSON) — Speed-Charts ohne Schema-Umbau
-  (Spec §8, "wir duerfen uns nicht verbauen").
-- `x_post_resolved_hooks` ist generisch: der naechste Konsument (z. B. ein LinkedIn-
-  Publisher-Vertical) haengt sich identisch ein, ohne einen neuen Hook-Typ einzufuehren.
-- `task_done_hooks` entgated → auch Agent-Tasks ohne Pipeline koennen Hooks ausloesen;
-  aeltere Hooks (die nur bei `pipeline_id` relevant sind) self-filtern.
+- Complete chain (prompt → video grid → X post) in MC, approval as always in the inbox.
+  Studio review (operator inspects the grid) and post approval (Approval) are deliberately
+  separate gates — a run must never be posted without review.
+- Metrics are historized (`bench_entries.metrics` JSON) — speed charts without a schema rebuild
+  (spec §8, "we must not paint ourselves into a corner").
+- `x_post_resolved_hooks` is generic: the next consumer (e.g. a LinkedIn
+  publisher vertical) hooks in identically, without introducing a new hook type.
+- `task_done_hooks` ungated → agent tasks without a pipeline can also trigger hooks;
+  older hooks (which are only relevant with `pipeline_id`) self-filter.
 
-### Negativ (bekannte Schwaechen)
+### Negative (known weaknesses)
 
-- **Crash-Recovery-Gap (Design-Gap, dokumentiert):** Ein Backend-Crash waehrend
-  `rendering` oder `composing` laesst die Challenge in diesem Zustand haengen — es gibt
-  keinen automatischen Re-Entry. Operator-Reset via `POST /bench/{id}/rerender` moeglich:
-  das Gate erlaubt `status in (review, drafted, failed, rendering, composing)`, sodass
-  auch im laufenden/haengenden Zustand ein manueller Neustart greift.
-- **Theoretisches Race-Window beim 409-Guard:** der Draft-Idempotenz-Check laeuft
-  nicht unter Datenbank-Unique-Constraint — zwei gleichzeitige Requests koennen in einer
-  kurzen Zeitspanne zwei Approvals anlegen. Fuer ein Ein-Operator-System akzeptiert
-  (Frequenz vernachlaessigbar); loesbar mit DB-Unique-Constraint in v2.
-- **Expired-pending-Approval blockiert Re-Draft:** `x_post`-Approvals sind nicht
-  renewable (nur `blocker_decision`/`clarification_question` werden erneuert —
-  `health_checks.py::_check_expired_approvals`). Der Approval-Watchdog setzt eine
-  abgelaufene, noch offene `x_post`-Approval automatisch auf `status="expired"` beim
-  naechsten Sweep; dadurch loest sich der 409-Guard auf. Block-Fenster = TTL bis zum
-  naechsten Watchdog-Sweep. Erklaerte Einschraenkung fuer v1.
-- **X-Video-Limit-Konstanten noch nicht hinterlegt:** maximale Video-Groesse/-Laenge/-
-  Aufloesung fuer die X API sind im Code noch nicht als benannte Konstanten definiert —
-  Fehler bei Ueberschreitung kommt erst vom tweepy-Upload. Follow-up-Task.
-- **`sharedSubpath`-Duplikation:** das Vertical definiert einen eigenen schmalen Helper
-  statt den Core-Helper `mediaPathToFilesLocation` zu verwenden — eine geringe Doppelung,
-  die in einem Cleanup-PR adressiert werden kann.
-- Gestrippte Installationen tragen zwei brachliegende Kern-Tabellen (`bench_challenges`,
-  `bench_entries`) — bewusst, ADR-044.
-- Hook-Indirektion: Debugging braucht das Wissen, dass `register()` beim App-Boot laeuft
-  und `_handle_x_post_resolution` die Registry ruft.
-- 5-s-Polling im Studio-Tab erzeugt Grundlast (ein Operator — akzeptiert).
+- **Crash-recovery gap (design gap, documented):** a backend crash during
+  `rendering` or `composing` leaves the challenge stuck in that state — there is
+  no automatic re-entry. Operator reset via `POST /bench/{id}/rerender` is possible:
+  the gate allows `status in (review, drafted, failed, rendering, composing)`, so
+  a manual restart works even in the running/stuck state.
+- **Theoretical race window in the 409 guard:** the draft idempotency check does not
+  run under a database unique constraint — two simultaneous requests can create two
+  approvals within a short time window. Accepted for a single-operator system (frequency
+  negligible); solvable with a DB unique constraint in v2.
+- **Expired pending approval blocks re-draft:** `x_post` approvals are not
+  renewable (only `blocker_decision`/`clarification_question` are renewed —
+  `health_checks.py::_check_expired_approvals`). The approval watchdog automatically sets an
+  expired, still open `x_post` approval to `status="expired"` on the
+  next sweep; this dissolves the 409 guard. Block window = TTL until the
+  next watchdog sweep. Declared limitation for v1.
+- **X video limit constants not yet defined:** maximum video size/length/
+  resolution for the X API are not yet defined as named constants in the code —
+  the error on exceeding comes only from the tweepy upload. Follow-up task.
+- **`sharedSubpath` duplication:** the vertical defines its own narrow helper
+  instead of using the core helper `mediaPathToFilesLocation` — a minor duplication
+  that can be addressed in a cleanup PR.
+- Stripped installations carry two idle core tables (`bench_challenges`,
+  `bench_entries`) — deliberate, ADR-044.
+- Hook indirection: debugging requires knowing that `register()` runs at app boot
+  and `_handle_x_post_resolution` calls the registry.
+- 5-s polling in the studio tab creates baseline load (one operator — accepted).
 
-## Nachtrag 24.10.2026 — Bench = Testmotor fuer B10 ("Testen in 2 Taps", W1)
+## Addendum 24.10.2026 — Bench = test engine for B10 ("Test in 2 taps", W1)
 
-**Status:** Accepted (Operator-Entscheide D1–D5 vom 22.10.2026, alle wie empfohlen;
-Ergaenzungen 24.10.2026). Konzept: `concept 30` rev. 2 (privat), Vertrag
+**Status:** Accepted (operator decisions D1–D5 of 22.10.2026, all as recommended;
+additions 24.10.2026). Concept: `concept 30` rev. 2 (private), contract
 `backend/app/verticals/bench_studio/CONTRACT.md`.
 
-**Entscheidung.** Das Vertical wird fuer Welle 0 + Welle 1 aufgetaut (D1) und ist ab
-jetzt der Testmotor der Roadmap B10 ("Equal-quality test … the standard bench
-method"). Drei Klassen, nie in einer Tabelle gemischt:
+**Decision.** The vertical is thawed for wave 0 + wave 1 (D1) and from now on is
+the test engine of roadmap B10 ("Equal-quality test … the standard bench
+method"). Three classes, never mixed in one table:
 
-- **Klasse A · Modell pur** (jetzt): derselbe Prompt (sha), Temperatur 0.7, Direkt-API
-  gegen **jede** OpenAI-kompatible Runtime (nicht mehr nur `settings.spark_llm_url`),
-  Streaming mit `include_usage` → TTFT, Decode tok/s (Plausi: ≥ Wand-Durchschnitt),
-  `finish_reason`, Reasoning-Token; n = 3, Video = Lauf 1 (vorher festgelegt, einzige
-  Aufnahme). Effort aus der Probe pro (Runtime, Modell, serving_since).
-- **Klasse B · Agent baut** (gekennzeichnet): bestehender Flotten-Weg (omp, Grok Build),
-  ein Lauf mit Zeitlimit, Effort nur angezeigt (D5); laeuft immer **nach** Klasse A,
-  nie gleichzeitig auf derselben Box.
-- **Klasse C · Tempo**: spaeter (W2, `spark-bench-standard`).
+- **Class A · Model pure** (now): same prompt (sha), temperature 0.7, direct API
+  against **any** OpenAI-compatible runtime (no longer only `settings.spark_llm_url`),
+  streaming with `include_usage` → TTFT, decode tok/s (plausibility: ≥ wall-clock average),
+  `finish_reason`, reasoning tokens; n = 3, video = run 1 (fixed beforehand, only
+  recording). Effort from the probe per (runtime, model, serving_since).
+- **Class B · Agent builds** (labelled): existing fleet path (omp, Grok Build),
+  one run with a time limit, effort only displayed (D5); always runs **after** class A,
+  never simultaneously on the same box.
+- **Class C · Speed**: later (W2, `spark-bench-standard`).
 
-**Was das Vertical jetzt tut.** Plan aus dem, was MC weiss (`GET /bench/plan`: Runtime,
-serviertes Modell = Name auf jedem Artefakt, Geraet, Rezept, GPU-Modus, Probe-Stufen,
-Harness aus der Bindung, Preis-Art, Blocker, Zeit-Spanne aus der Historie) → ein Test
-pro Start (`POST /bench/tests`), seriell im Hintergrund-Loop des Verticals
-(`hooks.background_loops`), ruhige Box (≥ 15 min nach serving_since, Engine frei, keine
-Flotten-Nutzung in 2 min; "belegt" wartet max. 10 min, dann gelb) → Quittung write-once
-(`bench_receipts`, neue Version statt Update) → Ampel (5 rote Regeln R1–R5, Rest gelb)
-→ X-Kit (Video 16:9 + Karte 1080×1350 aus **einer** Vorlage, englische Texte,
-Fusszeile aus `MC_BENCH_FOOTER`) → Eingang-Eintrag `Approval(action_type="bench_result")`.
-Auto-Test nach einem Rezeptwechsel (`POST /bench/auto-tests`). Geld: lokal/Abo nie mit
-`$`, echte API-Kosten nur nach Bestaetigung (ueber $1 zweimal, D4).
+**What the vertical does now.** Plan from what MC knows (`GET /bench/plan`: runtime,
+served model = name on every artifact, device, recipe, GPU mode, probe levels,
+harness from the binding, price type, blockers, time span from history) → one test
+per start (`POST /bench/tests`), serial in the vertical's background loop
+(`hooks.background_loops`), quiet box (≥ 15 min after serving_since, engine free, no
+fleet use in 2 min; "busy" waits max. 10 min, then yellow) → receipt write-once
+(`bench_receipts`, new version instead of update) → traffic light (5 red rules R1–R5, rest yellow)
+→ X kit (video 16:9 + card 1080×1350 from **one** template, English texts,
+footer from `MC_BENCH_FOOTER`) → inbox entry `Approval(action_type="bench_result")`.
+Auto-test after a recipe switch (`POST /bench/auto-tests`). Money: local/subscription never with
+`$`, real API costs only after confirmation (over $1 twice, D4).
 
-**Ersetzt (W1-Kill-List).** Der X-Entwurfs-Weg dieses ADR (`drafts.py`, `POST
+**Replaces (W1 kill list).** The X draft path of this ADR (`drafts.py`, `POST
 /challenges/{id}/draft` → `Approval(x_post)` → `x_publisher`, `x_post_resolved_hook`,
-`grid-speeds.mp4`) ist entfernt: Mark postet selbst, MC liefert nur das Kit. Ebenso der
-alte Anlege-Dialog (`POST /challenges` mit 1–6 Zeilen, unbeschriftetes 3–6-Raster),
-`GET /spark-models` und die Spark-only `/effort-levels`. Bestehende Challenges bleiben
-lesbar (als Protokoll v0, Unbekanntes ausgeschrieben).
+`grid-speeds.mp4`) is removed: the operator posts themselves, MC only delivers the kit. Likewise the
+old create dialog (`POST /challenges` with 1–6 lines, unlabelled 3–6 grid),
+`GET /spark-models` and the Spark-only `/effort-levels`. Existing challenges stay
+readable (as protocol v0, unknowns spelled out).
 
-**Unveraendert.** Strippbares Vertical (ADR-044), kein Task-Kern-Feld (ADR-085 §4: kein
-`tasks.effort`), ein Renderer (mc-playwright, neue Vorlagen + `RENDERER_FEATURES`
-`bench_card_v1`, `seeded_random`, `page_check`), keine X-API.
+**Unchanged.** Strippable vertical (ADR-044), no task core field (ADR-085 §4: no
+`tasks.effort`), one renderer (mc-playwright, new templates + `RENDERER_FEATURES`
+`bench_card_v1`, `seeded_random`, `page_check`), no X API.
 
-## Referenzen
+## References
 
 - `backend/app/models/bench.py` — `BenchChallenge`, `BenchEntry` (SQLModel)
-- `backend/alembic/versions/0154_bench_studio_tables.py` — Migration
-- `backend/app/verticals/hooks.py` — `x_post_resolved_hooks` (neue Registry)
-- `backend/app/verticals/bench_studio/orchestrator.py` — Zustands-Maschine + Generierungs-Pfade
-- `backend/app/verticals/bench_studio/w1_*.py` — W1: Plan, Tests, Runner, Quittung/Ampel, X-Kit (Nachtrag 24.10.2026; `drafts.py` entfernt)
+- `backend/alembic/versions/0154_bench_studio_tables.py` — migration
+- `backend/app/verticals/hooks.py` — `x_post_resolved_hooks` (new registry)
+- `backend/app/verticals/bench_studio/orchestrator.py` — state machine + generation paths
+- `backend/app/verticals/bench_studio/w1_*.py` — W1: plan, tests, runner, receipt/traffic light, X kit (addendum 24.10.2026; `drafts.py` removed)
 - `backend/app/verticals/bench_studio/routers.py` — `/api/v1/bench/*`
 - `frontend-v2/src/verticals/bench_studio/` — BenchStudioPage, ChallengesTab, PromptLibraryTab,
   DraftDialog, NewChallengeDialog, ChallengeDetail, api.ts, types.ts
-- `frontend-v2/src/app/bench/page.tsx` — Route-Entry
-- `docker/mc-playwright/media.py` — `/record` + `/compose` Endpunkte
-- `docker/mc-playwright/service.py` — ffmpeg-Aufruf Grid-Komposition
-- `backend/app/services/x_publisher.py` — `post_media()` (Baustein 1, PR 1)
-- `backend/alembic/versions/0153_prompt_templates.py` — Prompt Library Migration
+- `frontend-v2/src/app/bench/page.tsx` — route entry
+- `docker/mc-playwright/media.py` — `/record` + `/compose` endpoints
+- `docker/mc-playwright/service.py` — ffmpeg call for grid composition
+- `backend/app/services/x_publisher.py` — `post_media()` (building block 1, PR 1)
+- `backend/alembic/versions/0153_prompt_templates.py` — Prompt Library migration
 - Spec: `docs/superpowers/specs/2026-07-11-benchmark-studio-design.md`
-- [ADR-044](044-vertical-modules.md) — Vertical-Module (Praezedenz + Kopplungsrichtung)
-- [ADR-065](065-x-post-publisher.md) — X-Publisher ("kein zweiter Lifecycle", Approval-Flow)
-- [ADR-033](033-secrets-vs-credentials-boundary.md) — Secrets vs Credentials Boundary
+- [ADR-044](044-vertical-modules.md) — vertical modules (precedent + coupling direction)
+- [ADR-065](065-x-post-publisher.md) — X publisher ("no second lifecycle", approval flow)
+- [ADR-033](033-secrets-vs-credentials-boundary.md) — Secrets vs credentials boundary
