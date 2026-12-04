@@ -14,9 +14,9 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("threads", sa.Column("telegram_topic_id", sa.BigInteger(), nullable=True))
-    # 1:1 — ein Telegram-Thema haengt an genau einem Thread. NULL bleibt frei
-    # (Postgres wie SQLite behandeln NULL unter UNIQUE als distinct), damit
-    # themenlose Threads (still gelaufen / Allgemein) unberuehrt bleiben.
+    # 1:1 — a Telegram topic hangs off exactly one thread. NULL stays free
+    # (Postgres and SQLite both treat NULL under UNIQUE as distinct), so
+    # threads without a topic (ran silently / General) are left untouched.
     op.create_unique_constraint(
         "uq_threads_telegram_topic_id", "threads", ["telegram_topic_id"]
     )

@@ -147,8 +147,8 @@ CANONICAL_VERB_SCOPES: dict[str, str | None] = {
     "comment": "tasks:write",
     "ask": "chat:write",
     "msg": "chat:write",
-    # Der Endpoint prueft zusaetzlich, dass der Aufrufer der LEAD der
-    # Gruppe ist — der Scope allein oeffnet also nichts Fremdes.
+    # The endpoint also checks that the caller is the LEAD of the
+    # group — so the scope alone opens nothing that belongs to others.
     "group-doc": "chat:write",
     "inbox": None,  # GET /agent/me/inbox — require_agent only (Nudge+Pull)
     "thread": "tasks:read",  # GET /agent/me/thread — require_scope(TASKS_READ)

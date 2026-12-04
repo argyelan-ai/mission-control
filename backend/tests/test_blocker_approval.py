@@ -169,7 +169,7 @@ async def test_guard_blocks_unblock_with_pending_approval(client, fake_redis):
             headers={"Authorization": f"Bearer {data['dev_token']}"},
         )
         assert resp.status_code == 403
-        assert "Blocker-Approval" in resp.json()["detail"]
+        assert "blocker approval" in resp.json()["detail"]
 
         resp = await client.patch(
             f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",

@@ -11,17 +11,17 @@ class Approval(SQLModel, table=True):
     __tablename__ = "approvals"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    # Nullable seit Migration 0182: group_gate-Approvals (ADR-075) gehören zu
-    # einer Gruppe, nicht zu einem Board — Gruppen sind bewusst board-frei.
-    # Die globale Pending-Liste (GET /approvals) zeigt sie weiterhin.
+    # Nullable since migration 0182: group_gate approvals (ADR-075) belong to
+    # a group, not a board — groups are board-free on purpose.
+    # The global pending list (GET /approvals) still shows them.
     board_id: uuid.UUID | None = Field(
         default=None, foreign_key="boards.id", nullable=True, index=True
     )
     task_id: uuid.UUID | None = Field(
         default=None, foreign_key="tasks.id", nullable=True
     )
-    # Nullable: Watchdog-Approvals (z.B. review_stuck) betreffen auch Tasks
-    # ohne zugewiesenen Agent — NOT NULL liess jeden Watchdog-Tick crashen.
+    # Nullable: watchdog approvals (e.g. review_stuck) also concern tasks
+    # without an assigned agent — NOT NULL made every watchdog tick crash.
     agent_id: uuid.UUID | None = Field(
         default=None, foreign_key="agents.id", nullable=True
     )

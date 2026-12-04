@@ -120,14 +120,14 @@ class TelegramChatAdapter(BaseChatAdapter):
     ) -> bool:
         from app.services.telegram_topics import GENERAL_TOPIC_ID
 
-        # GENERAL_TOPIC_ID (0) -> ohne message_thread_id (Chat-Stamm). send_message
-        # laesst den falsy Wert ohnehin weg; wir sind hier explizit.
+        # GENERAL_TOPIC_ID (0) -> without message_thread_id (chat root). send_message
+        # drops the falsy value anyway; we are explicit here.
         thread_arg = None if room in (None, GENERAL_TOPIC_ID) else room
         try:
             if message.attachment is not None:
-                # Datei + Text in EINEM sendDocument: der (prefix-degradierte)
-                # Body wird zur Caption. Die Pipeline reicht ein Attachment nur
-                # herein, weil capabilities.files True ist.
+                # File + text in ONE sendDocument: the (prefix-degraded)
+                # body becomes the caption. The pipeline only passes an attachment
+                # in because capabilities.files is True.
                 sent = await self._bot().send_document(
                     message.attachment.path,
                     caption=self.render_sender_prefix(message),
@@ -141,7 +141,7 @@ class TelegramChatAdapter(BaseChatAdapter):
                 disable_notification=message.silent,
             )
             return True
-        except Exception as e:  # noqa: BLE001 — ein Sendefehler darf nie werfen
+        except Exception as e:  # noqa: BLE001 — a send error must never raise
             logger.warning("telegram send failed: %s", e)
             return False
 

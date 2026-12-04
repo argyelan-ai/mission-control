@@ -11,7 +11,7 @@ Same shape as the host-harness registry (ADR-064,
 ``services/host_harness_adapter.py``): a ``Protocol`` + a dict registry +
 lookup/catalog helpers. Deliberately the same mechanics, not a second one.
 
-── Absender-Identität ist ein eigenes Konzept ────────────────────────────
+── Sender identity is a concept of its own ───────────────────────────────
 Telegram sends everything from ONE bot, so an agent's name could only ever be
 a text prefix (``"Rex: fertig"``). Slack can set username + icon per message.
 If the contract carried the prefix, Slack would inherit Telegram's limitation
@@ -22,7 +22,7 @@ render it. A channel that cannot carry identity *degrades it visibly*
 that law is asserted for every adapter by the TCK
 (``tests/test_chat_adapter_tck.py``).
 
-── Kanal-Schalter ────────────────────────────────────────────────────────
+── Channel switch ────────────────────────────────────────────────────────
 ``settings.chat_channels`` (comma list, e.g. ``"slack"`` or
 ``"telegram,slack"``) selects which registered adapters may run; empty (the
 default) means "no explicit selection — every registered adapter may run".

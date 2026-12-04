@@ -1,6 +1,6 @@
 """HostPairingCode — one-shot pairing code for self-registering node agents.
 
-Fleet & Rezepte v2, Phase 1 (see docs/plans/2026-08-30-node-agent-telemetry-phase1.md).
+fleet & recipes v2, phase 1 (see docs/plans/2026-08-30-node-agent-telemetry-phase1.md).
 An operator mints a code via POST /api/v1/nodes/pairing-codes (auth required),
 then runs the printed install one-liner on the target box. The unauthenticated
 POST /api/v1/nodes/pair endpoint trades the code for a node_token — the code
@@ -27,12 +27,12 @@ class HostPairingCode(SQLModel, table=True):
     code: str = Field(index=True, unique=True, max_length=12)
     host_id: uuid.UUID | None = Field(default=None, foreign_key="hosts.id")
     display_name_hint: str | None = Field(default=None, max_length=128)
-    # P2 (Vertrag 02.09.2026): Rolle und SSH-Adresse, die der Betreiber beim
-    # Minten mitgibt — beim Einlösen wandern sie auf den Host. Am Code
-    # gespeichert (nicht am Host), weil der Host beim Minten oft noch nicht
-    # existiert: er entsteht erst, wenn das Gerät den Code einlöst.
-    # TEXT wie hosts.role/fabric_ip (Migration 0192) — Modell und Migration
-    # dürfen nicht auseinanderlaufen (Review 03.09.2026).
+    # P2 (contract 02.09.2026): role and SSH address that the operator passes
+    # when minting — on redemption they move to the host. Stored on the code
+    # (not on the host), because the host often does not exist yet at mint
+    # time: it is only created when the device redeems the code.
+    # TEXT like hosts.role/fabric_ip (migration 0192) — model and migration
+    # must not drift apart (review 03.09.2026).
     role: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     ssh_host: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

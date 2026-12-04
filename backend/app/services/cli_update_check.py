@@ -117,8 +117,8 @@ async def run_check_once(session: AsyncSession) -> dict:
 
     for tool in TOOLS:
         if TOOLS[tool].get("host"):
-            # Host tool (z.B. grok): kein Docker-Image — Version kommt über
-            # die Host-Bridge (`<binary> --version`). None = Bridge down.
+            # Host tool (e.g. grok): no Docker image — the version comes via
+            # the host bridge (`<binary> --version`). None = bridge down.
             installed = await installed_version_host(tool)
         else:
             installed = installed_version(tool)

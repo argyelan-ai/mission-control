@@ -47,10 +47,10 @@ else:
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
 
-# Secrets aus Log-Zeilen entfernen, BEVOR ein Handler sie schreibt (httpx
-# loggt ausgehende URLs inkl. Telegram-Bot-Token, uvicorn.access die
-# `?token=<JWT>`-Query von SSE/WebSocket-Verbindungen). Direkt nach
-# basicConfig, damit die Root-Handler existieren.
+# Remove secrets from log lines BEFORE a handler writes them (httpx logs
+# outgoing URLs incl. the Telegram bot token, uvicorn.access the
+# `?token=<JWT>` query of SSE/WebSocket connections). Right after
+# basicConfig, so the root handlers exist.
 install_log_redaction()
 from app.routers import (
     activity,
@@ -136,9 +136,9 @@ from app.routers import chat_record as chat_record_router_module
 from app.routers import knowledge_root as knowledge_root_router_module
 from app.routers import extensions as extensions_router_module
 from app.routers import search as search_router_module
-# Architektur E Teil 2 (Rex-Review PR #500, B1): die Seed-Helfer leben
-# in app.seeds (geteilt mit app.background.prepare_process) — app.main
-# importiert sie von dort, damit der Worker app.main nicht mehr anziehen muss.
+# Architecture E part 2 (Rex review PR #500, B1): the seed helpers live
+# in app.seeds (shared with app.background.prepare_process) — app.main
+# imports them from there so the worker no longer has to pull in app.main.
 from app.seeds import (
     _seed_templates,
     _seed_scheduled_jobs,
@@ -156,10 +156,10 @@ logger = logging.getLogger("mc.startup")
 async def lifespan(app: FastAPI):
     # Startup — check templates + seed builtin templates + start background services.
     # Phase 29 (ADR-039): OpenClaw RPC connect removed. Backend no longer dials a Gateway.
-    # Zweiter Durchlauf: uvicorn legt `uvicorn.access` & Co. erst beim
-    # Server-Start an (eigener Handler, propagate=False) — beim Import oben
-    # existierten sie noch nicht. Ohne diesen Aufruf leaken Access-Zeilen
-    # weiter den `?token=<JWT>` (Live-Befund 26.07.2026). Idempotent.
+    # Second pass: uvicorn creates `uvicorn.access` & co. only at server
+    # start (own handler, propagate=False) — at the import above they did
+    # not exist yet. Without this call access lines keep leaking the
+    # `?token=<JWT>` (live finding 26.07.2026). Idempotent.
     install_log_redaction()
     _verify_jinja_templates()
     # validate_boot_secrets() + DB-Seeds + Channel-/AI-Provider-Overrides +
@@ -169,9 +169,9 @@ async def lifespan(app: FastAPI):
     # Portability fail-loud for the MC home mount (absent, not writable, wrong
     # owner): prepare_process() above runs app.services.mc_home_preflight —
     # one clear log line + a /health detail, never a crash.
-    # ENABLE_BACKGROUND_SERVICES (Architektur E, Teil 1): Default True, damit
-    # sich am heutigen Verhalten nichts aendert, solange kein Worker-Container
-    # existiert (Teil 2). Siehe backend/app/worker.py + Inventar-Tabelle im PR.
+    # ENABLE_BACKGROUND_SERVICES (architecture E, part 1): default True, so
+    # today's behaviour does not change as long as no worker container exists
+    # (part 2). See backend/app/worker.py + the inventory table in the PR.
     if settings.enable_background_services:
         await start_background_services(app)
     else:
@@ -179,11 +179,11 @@ async def lifespan(app: FastAPI):
             "ENABLE_BACKGROUND_SERVICES=false — background services stay off in this process"
         )
     # ── Vault Memory (M.1/M.2/M.3) ────────────────────────────────────────
-    # Vollstaendig delegiert an app.background.start_vault_services() —
-    # dasselbe Wiring wie im Worker-Prozess, KEINE zweite Kopie des Inventars.
-    # Return-Contract: Dict der Laufzeit-Objekte (vault_index/activity/git/
-    # embeddings/watcher/compactor/lint_task) — hier an app.state haengen,
-    # die Vault-Read-Routen lesen sie von dort.
+    # Fully delegated to app.background.start_vault_services() — the same
+    # wiring as in the worker process, NO second copy of the inventory.
+    # Return contract: dict of the runtime objects (vault_index/activity/git/
+    # embeddings/watcher/compactor/lint_task) — attached to app.state here,
+    # the vault read routes read them from there.
     _vault_runtime = await start_vault_services(app)
     # Self-update history (ADR-094): compare with the journal on the machine
     # once at start — records how an update ended across the restart it
@@ -200,8 +200,8 @@ async def lifespan(app: FastAPI):
     # Weekly asyncio loop: soft-decay unread notes (90d->confidence drop,
     # 180d+low->archive). Grace period: no decay fires for 90 days after
     # migration 0126 (earliest Aug 2026). Configurable via settings.
-    # NICHT Teil des ENABLE_BACKGROUND_SERVICES-Inventars (siehe vault_lint
-    # oben) — laeuft unconditional weiter.
+    # NOT part of the ENABLE_BACKGROUND_SERVICES inventory (see vault_lint
+    # above) — keeps running unconditionally.
     _vault_decay_task = None
     try:
         _vault_decay_task = _create_background_task(
@@ -216,7 +216,7 @@ async def lifespan(app: FastAPI):
     # Daily LLM-generated briefing as a vault note. Feature-gated: the loop
     # returns immediately unless JARVIS_BRIEFING_ENABLED is set; the OpenAI key
     # (vault first, env fallback) is checked per run in run_briefing_once.
-    # NICHT Teil des ENABLE_BACKGROUND_SERVICES-Inventars — laeuft unconditional.
+    # NOT part of the ENABLE_BACKGROUND_SERVICES inventory — runs unconditionally.
     app.state.jarvis_briefing_task = None
     try:
         from app.services.jarvis_briefing import jarvis_briefing_loop
@@ -227,12 +227,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("Jarvis briefing loop failed to schedule: %s", e, exc_info=True)
 
-    # ── Telegram-Themen-Purge (P3.1) ──────────────────────────────────
-    # Taeglicher asyncio-Loop: loescht Telegram-Themen, die seit 30 Tagen
-    # erledigt sind (Task-Threads mit closed_at, abgeschlossene Projekte).
-    # Feature-gated ueber TELEGRAM_TEAM_CHAT_ENABLED — der Tick kehrt sonst
-    # sofort zurueck. Das Allgemein-Thema wird nie angefasst.
-    # NICHT Teil des ENABLE_BACKGROUND_SERVICES-Inventars — laeuft unconditional.
+    # ── Telegram topic purge (P3.1) ───────────────────────────────────
+    # Daily asyncio loop: deletes Telegram topics that have been done for 30
+    # days (task threads with closed_at, finished projects).
+    # Feature-gated via TELEGRAM_TEAM_CHAT_ENABLED — otherwise the tick
+    # returns right away. The general topic is never touched.
+    # NOT part of the ENABLE_BACKGROUND_SERVICES inventory — runs unconditionally.
     app.state.telegram_topic_purge_task = None
     try:
         app.state.telegram_topic_purge_task = _create_background_task(
@@ -291,10 +291,10 @@ async def lifespan(app: FastAPI):
             pass
         except Exception:
             pass
-    # Vault Memory shutdown — delegiert an app.background.stop_vault_services
-    # (gleiche Reihenfolge wie im Worker: lint cron -> compactor -> watcher
-    # -> index close). `_vault_runtime` oben gecached, damit der Shutdown
-    # nicht von app.state-Hygiene abhaengt.
+    # Vault memory shutdown — delegated to app.background.stop_vault_services
+    # (same order as in the worker: lint cron -> compactor -> watcher
+    # -> index close). `_vault_runtime` is cached above so the shutdown
+    # does not depend on app.state hygiene.
     try:
         await stop_vault_services(_vault_runtime)
     except Exception as e:
@@ -345,7 +345,7 @@ def _verify_jinja_templates() -> None:
         from app.services.template_renderer import TEMPLATES_DIR, _get_env
 
         if not TEMPLATES_DIR.exists():
-            logger.warning("Template-Verify: %s nicht gefunden — skip", TEMPLATES_DIR)
+            logger.warning("Template-Verify: %s not found — skip", TEMPLATES_DIR)
             return
 
         env = _get_env()
@@ -362,7 +362,7 @@ def _verify_jinja_templates() -> None:
 
         if broken:
             logger.warning(
-                "Template-Verify: %d/%d Templates haben Syntax-Fehler:",
+                "Template-Verify: %d/%d templates have syntax errors:",
                 len(broken),
                 len(j2_files),
             )
@@ -428,10 +428,10 @@ from app.rate_limit import PathExemptSlowAPIMiddleware
 
 limiter = Limiter(
     key_func=get_remote_address,
-    # 600/minute, not 120: the key is the client IP, and Marks Browser is ONE
-    # IP for the entire UI (TanStack-Polling ueber viele Endpunkte + SSE-
-    # Reconnects). Bei 120 sieht ein 429 in der UI aus wie ein Backend-Ausfall.
-    # Maschinen-Verkehr, /health und SSE zaehlen gar nicht mehr mit — siehe
+    # 600/minute, not 120: the key is the client IP, and the operator's browser
+    # is ONE IP for the entire UI (TanStack polling over many endpoints + SSE
+    # reconnects). At 120 a 429 in the UI looks like a backend outage.
+    # Machine traffic, /health and SSE no longer count at all — see
     # app/rate_limit.py (PR #404 Review, MITTEL-1).
     default_limits=["600/minute"],
     # Every test-client request shares one fake client address (slowapi's
@@ -459,7 +459,7 @@ app.include_router(system.router)
 app.include_router(system_update.router)  # /api/v1/system/update/* — self-update (ADR-094), behind MC_SELF_UPDATE_ENABLED
 app.include_router(boards.router)
 app.include_router(tasks.router)
-app.include_router(run_record.router)  # /api/v1/tasks/{id}/run-record — Laufakte (Lauf 5, kein Board im Pfad)
+app.include_router(run_record.router)  # /api/v1/tasks/{id}/run-record — run record (run 5, no board in the path)
 app.include_router(heads.router)  # /api/v1/heads — Head launcher (docs/specs/head-launcher.md), behind heads_enabled
 app.include_router(night_shift.router)  # /api/v1/night-shift — run marked tasks as heads tonight (ROADMAP E2), behind heads_enabled
 app.include_router(files.router)  # /api/v1/files — global Files browser (portable, sandboxed)
@@ -471,7 +471,7 @@ app.include_router(agent_comms.router)  # ADR-100 — talking across harnesses
 app.include_router(comms.router)  # ADR-100 — guest cards (admin)
 app.include_router(agent_comments.router)  # REF-02 step 3 — extracted from agent_scoped (Plan 04-08 finalizes)
 app.include_router(agent_task_status.router)  # REF-02 step 4 — extracted from agent_scoped (Plan 04-08 finalizes)
-app.include_router(agent_thread_attachments.router)  # /api/v1/agent/threads/{id}/attachment — Agenten-Anhänge (Gruppenchat, 07.09.2026)
+app.include_router(agent_thread_attachments.router)  # /api/v1/agent/threads/{id}/attachment — agent attachments (group chat, 07.09.2026)
 app.include_router(install_requests.router)
 app.include_router(x_posts.router)
 app.include_router(approvals.router)
@@ -491,7 +491,7 @@ app.include_router(nodes.router)  # /api/v1/nodes — mc-node-agent pairing + pu
 app.include_router(repos.router)  # /api/v1/repos — repo registry + per-repo rules (ADR-050)
 app.include_router(loops.router)  # /api/v1/loops — ergebnisgesteuerte Task-Schleifen (ADR-051)
 app.include_router(groups.router)  # /api/v1/groups — Multi-Agent-Gruppenchat (V1)
-app.include_router(references.router)  # /api/v1/references — Referenz-Uploads für Tasks/Projekte (ADR-054)
+app.include_router(references.router)  # /api/v1/references — reference uploads for tasks/projects (ADR-054)
 app.include_router(prompt_templates.router)  # /api/v1/prompt-templates — Prompt Library (Benchmark Studio core, PR 2)
 app.include_router(runtime_schedules.router)
 app.include_router(tags.router)

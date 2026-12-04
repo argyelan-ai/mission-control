@@ -129,7 +129,7 @@ async def test_probe_root_path_is_refused_without_creating_anything(client, fake
             )
 
     assert resp.status_code == 409, resp.text
-    assert "keine stillschweigende Waisenkarte" in resp.json()["detail"]
+    assert "no silent orphan card" in resp.json()["detail"]
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         t_after = (await s.exec(select(func.count()).select_from(Task))).one()

@@ -109,13 +109,13 @@ _STATUS_WORDS: dict[str, dict[str, str]] = {
         "aborted": "aborted",
     },
     "de": {
-        "inbox": "zugestellt, noch nicht begonnen",
+        "inbox": "zugestellt, noch nicht begonnen",  # lang-de-ok
         "in_progress": "in Arbeit",
         "waiting": "wartet auf den Operator",
         "blocked": "wartet auf den Operator",
         "user_test": "wartet auf den Test des Operators",
-        "review": "wartet auf Prüfung",
-        "reviewing": "dein Prüflauf prüft sie gerade",
+        "review": "wartet auf Prüfung",  # lang-de-ok
+        "reviewing": "dein Prüflauf prüft sie gerade",  # lang-de-ok
         "done": "erledigt",
         "failed": "fehlgeschlagen",
         "aborted": "abgebrochen",

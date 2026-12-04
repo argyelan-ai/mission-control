@@ -1,7 +1,7 @@
-"""0145 — loops.budget_usd/budget_tokens (Loops L3: Kosten-Budget).
+"""0145 — loops.budget_usd/budget_tokens (Loops L3: cost budget).
 
-Geprüft an Rundengrenzen gegen die Summe der task-attribuierten
-model_usage_events aller Runden-Tasks des Loops.
+Checked at round boundaries against the sum of the task-attributed
+model_usage_events of all of the loop's round tasks.
 
 Revision ID: 0145
 Revises: 0144

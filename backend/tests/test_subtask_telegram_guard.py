@@ -113,7 +113,7 @@ async def test_subtask_send_telegram_blocked_by_default(client, fake_redis):
 
     assert r.status_code == 422, r.text
     body = r.json()
-    assert "Subtask sendet kein Telegram" in body["detail"]
+    assert "A subtask sends no Telegram" in body["detail"]
     assert "autonomous_report=true" in body["detail"]
 
 

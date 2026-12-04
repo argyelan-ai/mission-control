@@ -1,10 +1,10 @@
-"""agents.context_tokens nullable — NULL = Kontextwert unbekannt (10.09.2026).
+"""agents.context_tokens nullable — NULL = context value unknown (10.09.2026).
 
-Vorfall: der Kontext-Scraper erkannte die neuen Statuszeilen nicht, der
-Heartbeat liess ``context_pct`` weg und der Backend-Handler behielt den
-letzten Wert — die Startseite zeigte stundenlang "100 % Kontext erreicht".
-Ab jetzt setzt der Heartbeat den Wert nach drei Meldungen ohne Kontext auf
-NULL ("unbekannt"); das Frontend zeigt dann "—" statt einer alten Zahl.
+Incident: the context scraper did not recognise the new status lines, the
+heartbeat left out ``context_pct`` and the backend handler kept the last
+value — the home page showed "100 % context reached" for hours.
+From now on the heartbeat sets the value to NULL ("unknown") after three
+reports without context; the frontend then shows "—" instead of a stale number.
 
 Revision ID: 0199_context_tokens_nullable
 Revises: 0198_heartbeat_signalled_cursor

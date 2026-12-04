@@ -13,14 +13,14 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # 1. project_config auf projects
+    # 1. project_config on projects
     op.add_column("projects", sa.Column("project_config", sa.JSON(), nullable=True))
 
-    # 2. checklist-Zähler auf tasks (denormalisiert)
+    # 2. checklist counters on tasks (denormalised)
     op.add_column("tasks", sa.Column("checklist_total", sa.SmallInteger(), nullable=False, server_default="0"))
     op.add_column("tasks", sa.Column("checklist_done", sa.SmallInteger(), nullable=False, server_default="0"))
 
-    # 3. task_checklist_items (neue Tabelle)
+    # 3. task_checklist_items (new table)
     op.create_table(
         "task_checklist_items",
         sa.Column("id", sa.Uuid(), primary_key=True),

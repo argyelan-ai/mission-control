@@ -1,26 +1,26 @@
-"""Daily Metrics Digest — "Vier Messzahlen, taeglich" (Lauf 3; heute M1–M6).
+"""Daily metrics digest — "four metrics, daily" (run 3; today M1–M6).
 
-Einmal pro Tag (ab settings.daily_metrics_hour, UTC-Stunde — kein
-Zeitzonen-Setting im System, Container laufen auf UTC) vier Messzahlen als
-Report verschicken:
+Once a day (from settings.daily_metrics_hour, a UTC hour — no time-zone
+setting in the system, containers run on UTC) send the metrics as a
+report:
 
-  M1 stale_cards               — offene Karten ohne Bewegung > 4h
-  M2 reviews_to_lead / total   — task.review_handoff-Events letzte 24h,
-                                  wie viele gingen an einen Board-Lead
-  M3 double_dispatch/healer    — Dispatch-Events (< 15 min Abstand) je Task:
-                                  beide auto_dispatched -> double_dispatch,
-                                  sonst -> healer_repeat
-  M4 hand_status_changes       — task_events mit changed_by='user' letzte
-                                  24h, gruppiert nach reason
-  M5 usage_week                — Tokens der laufenden ISO-Woche, lokaler
-                                  Anteil, Listenpreis (E0-Baseline,
+  M1 stale_cards               — open cards without movement > 4h
+  M2 reviews_to_lead / total   — task.review_handoff events of the last 24h,
+                                  how many went to a board lead
+  M3 double_dispatch/healer    — dispatch events (< 15 min apart) per task:
+                                  both auto_dispatched -> double_dispatch,
+                                  otherwise -> healer_repeat
+  M4 hand_status_changes       — task_events with changed_by='user' of the
+                                  last 24h, grouped by reason
+  M5 usage_week                — tokens of the current ISO week, local
+                                  share, list price (E0 baseline,
                                   app/services/usage_baseline.py)
-  M6 operator_minutes_7d       — Bedienminuten je fertigem Auftrag, Median
-                                  der letzten 7 Tage (Schaetzung, Regeln:
+  M6 operator_minutes_7d       — operator minutes per finished job, median
+                                  of the last 7 days (estimate, rules:
                                   app/services/operator_minutes.py)
 
-Muster: app/services/intelligence.py (Singleton, asyncio-Loop, Redis-Dedup
-fuer "einmal pro Tag").
+Pattern: app/services/intelligence.py (singleton, asyncio loop, Redis dedup
+for "once a day").
 """
 
 import asyncio
@@ -55,13 +55,13 @@ _DISPATCH_PAIR_WINDOW = timedelta(minutes=15)
 
 
 async def compute_daily_metrics(session: AsyncSession | None, *, now=None) -> dict:
-    """Berechnet die vier Messzahlen.
+    """Compute the metrics.
 
-    ``session`` wird verwendet, wenn vorhanden (Aufrufer verwaltet die
-    Lebensdauer selbst); ist keine Session gegeben, wird eine eigene ueber
-    ``async_session_maker()`` geoeffnet und danach geschlossen. Reine
-    SQLModel-``select()`` + Python-Nachbearbeitung — laeuft unveraendert auf
-    SQLite (Tests) und Postgres.
+    ``session`` is used when given (the caller manages its lifetime
+    itself); without a session, an own one is opened via
+    ``async_session_maker()`` and closed afterwards. Plain
+    SQLModel ``select()`` + Python post-processing — runs unchanged on
+    SQLite (tests) and Postgres.
     """
     now = ensure_aware(now) if now is not None else utcnow()
     if session is not None:
@@ -101,12 +101,12 @@ async def _compute(session: AsyncSession, now) -> dict:
 
 
 async def _stale_cards(session: AsyncSession, now) -> list[dict]:
-    """M1: offene Karten, deren letzte Bewegung (updated_at, letztes
-    TaskEvent, letzter TaskComment) laenger als 4h zurueckliegt.
+    """M1: open cards whose last movement (updated_at, last TaskEvent,
+    last TaskComment) is more than 4h ago.
 
-    Die Antwort einer Chat-Sitzung (``chat_reply``) ist keine Bewegung der
-    Karte (Runde 5, r1 S1): „wie weit bist du?" darf eine haengende Karte
-    nicht 4h aus der Liste nehmen."""
+    A chat session's answer (``chat_reply``) is not a movement of the card
+    (round 5, r1 S1): "how far along are you?" must not take a hanging card
+    off the list for 4h."""
     from app.comment_types import activity_comment_filter
 
     result = await session.exec(select(Task).where(Task.status.in_(_OPEN_STATUSES)))
@@ -154,11 +154,11 @@ async def _stale_cards(session: AsyncSession, now) -> list[dict]:
 
 
 async def _reviews_to_lead(session: AsyncSession, now) -> tuple[int, int]:
-    """M2: task.review_handoff-Events letzte 24h, Anteil an einen Board-Lead.
+    """M2: task.review_handoff events of the last 24h, share sent to a board lead.
 
-    N4 (Pruefbericht): Cutoff laeuft direkt in der SQL-WHERE-Klausel, nicht
-    mehr erst nach dem Laden der kompletten Event-Historie in Python — die
-    Tabelle waechst unbegrenzt weiter (Live: 18k+ activity_events)."""
+    N4 (review report): the cutoff runs directly in the SQL WHERE clause, no
+    longer only after loading the complete event history into Python — the
+    table keeps growing without limit (live: 18k+ activity_events)."""
     cutoff = now - _LOOKBACK_24H
     result = await session.exec(
         select(ActivityEvent).where(
@@ -177,9 +177,9 @@ async def _reviews_to_lead(session: AsyncSession, now) -> tuple[int, int]:
 
 
 async def _dispatch_pairs(session: AsyncSession, now) -> tuple[int, int]:
-    """M3: Dispatch-Events letzte 24h je Task chronologisch; aufeinander-
-    folgende Paare <= 15 min: beide auto_dispatched -> double_dispatch,
-    sonst -> healer_repeat."""
+    """M3: dispatch events of the last 24h per task in order; consecutive
+    pairs <= 15 min: both auto_dispatched -> double_dispatch,
+    otherwise -> healer_repeat."""
     cutoff = now - _LOOKBACK_24H
     result = await session.exec(
         select(ActivityEvent).where(
@@ -211,8 +211,8 @@ async def _dispatch_pairs(session: AsyncSession, now) -> tuple[int, int]:
 
 
 async def _hand_status_changes(session: AsyncSession, now) -> tuple[int, dict[str, int]]:
-    """M4: task_events mit changed_by='user' letzte 24h, gruppiert nach reason
-    (kein Grund -> "ohne_grund")."""
+    """M4: task_events with changed_by='user' of the last 24h, grouped by reason
+    (no reason -> "ohne_grund")."""
     cutoff = now - _LOOKBACK_24H
     result = await session.exec(
         select(TaskEvent).where(
@@ -230,8 +230,8 @@ async def _hand_status_changes(session: AsyncSession, now) -> tuple[int, dict[st
 
 
 async def _usage_week(session: AsyncSession, now) -> dict | None:
-    """M5: Summen der laufenden ISO-Woche aus der E0-Baseline (bis jetzt).
-    None, wenn diese Woche noch keine Nutzung geerntet wurde."""
+    """M5: totals of the current ISO week from the E0 baseline (up to now).
+    None when no usage has been harvested this week yet."""
     from app.services.usage_baseline import compute_weekly_baseline
 
     week = (await compute_weekly_baseline(session, weeks=1, now=now))["weeks"][-1]
@@ -249,9 +249,8 @@ async def _usage_week(session: AsyncSession, now) -> dict | None:
 
 
 async def _operator_minutes_7d(session: AsyncSession, now) -> dict:
-    """M6: Bedienminuten-Schaetzung ueber die in den letzten 7 Tagen fertig
-    gewordenen Auftraege (7 statt 24 h: pro Tag werden es zu wenige fuer
-    einen Median)."""
+    """M6: operator-minutes estimate over the jobs finished in the last 7
+    days (7 instead of 24 h: per day there are too few for a median)."""
     from app.services.operator_minutes import operator_minutes_window
 
     return await operator_minutes_window(session, days=7, now=now)
@@ -259,28 +258,28 @@ async def _operator_minutes_7d(session: AsyncSession, now) -> dict:
 
 _UMLAUT_MAP = str.maketrans(
     {
-        "ä": "ae", "ö": "oe", "ü": "ue",
-        "Ä": "Ae", "Ö": "Oe", "Ü": "Ue",
-        "ß": "ss",
+        "ä": "ae", "ö": "oe", "ü": "ue",  # lang-de-ok — transliteration table
+        "Ä": "Ae", "Ö": "Oe", "Ü": "Ue",  # lang-de-ok
+        "ß": "ss",  # lang-de-ok
     }
 )
 
 
 def _to_ascii(text: str) -> str:
-    """Schreibt einen String nach ASCII um statt daran zu scheitern.
+    """Rewrite a string to ASCII instead of failing on it.
 
-    Pruefbericht B1: Kartentitel kommen aus der Live-DB und enthalten oft
-    Umlaute (live 482/1134 Titel) — ein `assert text.isascii()` liess den
-    Bericht in der Praxis nie zustande kommen. Erst Umlaute gezielt
-    ersetzen (aeoeue/ss bleibt lesbar statt zu verschwinden), dann den Rest
-    (z.B. Emoji) per NFKD-Normalisierung best-effort wegfalten."""
+    Review report B1: card titles come from the live DB and often contain
+    umlauts (live 482/1134 titles) — an `assert text.isascii()` meant the
+    report never came about in practice. First replace umlauts on purpose
+    (ae/oe/ue/ss stays readable instead of vanishing), then fold away the
+    rest (e.g. emoji) best-effort via NFKD normalisation."""
     text = text.translate(_UMLAUT_MAP)
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
 
 
 def format_digest(metrics: dict, *, now=None) -> str:
-    """Formatiert die Messzahlen als kurzen, deutschen ASCII-Report
-    (<= 14 Zeilen — Telegram/Slack-tauglich, keine Umlaute)."""
+    """Format the metrics as a short German ASCII report
+    (<= 14 lines — fit for Telegram/Slack, no umlauts)."""
     now = ensure_aware(now) if now is not None else utcnow()
     today = now.strftime("%Y-%m-%d")
     lines: list[str] = [f"Taeglicher Messzahlen-Digest ({today})"]
@@ -347,17 +346,17 @@ def format_digest(metrics: dict, *, now=None) -> str:
     elif om is not None:
         lines.append("M6: Bedienminuten je fertigem Auftrag: keine fertigen Auftraege (7 T)")
 
-    # Belt-and-braces: alles, was noch nicht durch _to_ascii lief (z.B. ein
-    # kuenftiges Feld), faellt hier still auf ASCII zurueck statt den
-    # gesamten Versand zu verschlucken (frueher: assert -> AssertionError,
-    # die in _maybe_send abgefangen wurde und den ganzen Tag stumm blieb).
+    # Belt-and-braces: anything that has not gone through _to_ascii yet (e.g.
+    # a future field) silently falls back to ASCII here instead of
+    # swallowing the whole send (before: assert -> AssertionError, caught in
+    # _maybe_send, and the whole day stayed silent).
     return _to_ascii("\n".join(lines))
 
 
 class DailyMetricsDigest:
-    """Singleton: einmal taeglich (ab settings.daily_metrics_hour, UTC) den
-    Messzahlen-Digest berechnen und verschicken. Redis-Dedup pro Kalendertag
-    (Muster: intelligence._maybe_daily_destillation)."""
+    """Singleton: once a day (from settings.daily_metrics_hour, UTC) compute
+    and send the metrics digest. Redis dedup per calendar day
+    (pattern: intelligence._maybe_daily_destillation)."""
 
     def __init__(self) -> None:
         self._running = False
@@ -390,14 +389,14 @@ class DailyMetricsDigest:
                     return
                 except Exception as e:
                     logger.warning("DailyMetricsDigest tick failed (non-critical): %s", e)
-                await asyncio.sleep(600)  # alle 10 Minuten pruefen
+                await asyncio.sleep(600)  # check every 10 minutes
         except asyncio.CancelledError:
             pass
 
     async def _maybe_send(self, now) -> None:
-        """now.hour wird gegen settings.daily_metrics_hour geprueft — beides
-        UTC (kein TZ-Setting im System, Container laufen auf UTC; siehe
-        Feld-Kommentar in config.py)."""
+        """now.hour is checked against settings.daily_metrics_hour — both
+        UTC (no TZ setting in the system, containers run on UTC; see the
+        field comment in config.py)."""
         try:
             if not settings.daily_metrics_enabled:
                 return
@@ -407,11 +406,11 @@ class DailyMetricsDigest:
             redis = await get_redis()
             dedup_key = f"mc:daily_metrics_digest:{now.strftime('%Y-%m-%d')}"
 
-            # N1 (Pruefbericht): Schluessel VOR dem Berechnen/Senden atomar
-            # reservieren (SET NX). Vorher wurde erst NACH dem Senden
-            # gesetzt — fiel nur das `set` aus (z.B. Redis-Blip zwischen GET
-            # und SET), ging der Bericht bei jedem 10-Minuten-Tick erneut
-            # raus. NX macht das Reservieren selbst schon die Dedup-Grenze.
+            # N1 (review report): reserve the key atomically BEFORE computing/
+            # sending (SET NX). Before, it was set only AFTER sending — if
+            # just the `set` failed (e.g. a Redis blip between GET and SET),
+            # the report went out again on every 10-minute tick. With NX the
+            # reservation itself is the dedup boundary.
             acquired = await redis.set(dedup_key, "1", nx=True, ex=20 * 3600)
             if not acquired:
                 return
@@ -419,19 +418,19 @@ class DailyMetricsDigest:
             try:
                 metrics = await compute_daily_metrics(None, now=now)
                 delivered, results = await send_report(format_digest(metrics, now=now))
-                # N2 (Pruefbericht): Rueckgabe von send_report auswerten.
-                # Ohne konfigurierten Kanal liefert send_report (False, [])
-                # OHNE eigenes Log — der Tag zaehlt trotzdem als "erledigt"
-                # (kein Kanal = kein Spam morgen frueh), aber sichtbar bleibt
-                # es nur, wenn wir selbst warnen.
+                # N2 (review report): evaluate send_report's return value.
+                # Without a configured channel send_report returns (False, [])
+                # WITHOUT its own log — the day still counts as "done"
+                # (no channel = no spam tomorrow morning), but it only stays
+                # visible if we warn ourselves.
                 if not delivered:
                     logger.warning(
-                        "DailyMetricsDigest: send_report hat nichts zugestellt (results=%s)",
+                        "DailyMetricsDigest: send_report delivered nothing (results=%s)",
                         results,
                     )
             except Exception:
-                # Reservierung zuruecknehmen, damit der naechste Tick (in
-                # <=10 min) es erneut versucht statt bis morgen zu warten.
+                # Take the reservation back so the next tick (in <=10 min)
+                # tries again instead of waiting until tomorrow.
                 try:
                     await redis.delete(dedup_key)
                 except Exception as cleanup_err:

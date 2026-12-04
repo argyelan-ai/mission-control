@@ -102,9 +102,9 @@ _INPUT_NOT_SUPPORTED = {"reason": "input_not_supported"}
 _EFFORT_SWITCH_FAILED = {"reason": "effort_switch_failed"}
 _AGENT_BUSY = {"reason": "agent_busy"}
 _AGENT_STARTING = {"reason": "agent_starting"}
-# 502: die host-pty-bridge hat einen Boss-Tastendruck nicht bestaetigt
-# (nicht erreichbar, kein Ack, tmux-Fehler). Das Echo im Chat wird
-# zurueckgenommen — nie 204 fuer etwas, das nirgends ankam (05.09.2026).
+# 502: the host-pty-bridge did not confirm a Boss keystroke
+# (unreachable, no ack, tmux error). The echo in the chat is
+# taken back — never 204 for something that arrived nowhere (05.09.2026).
 _BOSS_DELIVERY_FAILED = "boss_delivery_failed"
 
 
@@ -115,10 +115,10 @@ def _boss_delivery_failed(e: BossDeliveryError) -> JSONResponse:
     )
 
 
-# 502: der ACP-Chat-Daemon eines kopflosen Agenten hat nicht geantwortet
-# (Container weg, Socket tot, hermes-bridge aus). Bewusst NICHT dieselbe 409
-# wie eine inhaltliche Absage: "der Agent lehnt ab" und "da ist gerade
-# niemand" sind fuer den Operator zwei verschiedene Lagen.
+# 502: the ACP chat daemon of a headless agent did not answer
+# (container gone, socket dead, hermes-bridge off). Deliberately NOT the same 409
+# as a refusal on content: "the agent refuses" and "nobody is
+# there right now" are two different situations for the operator.
 _ACP_UNREACHABLE = "acp_unreachable"
 
 
@@ -195,12 +195,12 @@ async def _resolve_transcript_path(
     raises a plain 404 instead — that's a routing error, not a "no session
     yet" state the frontend renders specially.
 
-    Welcher Adapter das beantwortet, entscheidet der Harness des Agenten
-    (``transcript_adapters.adapter_for``) — Claude Code liest flach aus
-    ``~/.mc/agents/<slug>/claude-config/projects/…``, omp eine Ebene tief
-    aus ``~/.mc/agents/<slug>/omp-sessions/<cwd>/…``. Der Adapter wird
-    mitgegeben, damit History-Seite und Tailer garantiert denselben
-    benutzen.
+    Which adapter answers this is decided by the agent's harness
+    (``transcript_adapters.adapter_for``) — Claude Code reads flat from
+    ``~/.mc/agents/<slug>/claude-config/projects/…``, omp one level deeper
+    from ``~/.mc/agents/<slug>/omp-sessions/<cwd>/…``. The adapter is
+    passed along so the history side and the tailer are guaranteed to use
+    the same one.
     """
     agent = await session.get(Agent, agent_id)
     if agent is None:
@@ -217,9 +217,9 @@ async def _resolve_transcript_path(
     if tdir is None:
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
 
-    # to_thread: find_active_session liest jetzt Datei-Enden (Inhalts-Rangfolge)
-    # — das darf den Event-Loop nicht blockieren. Alle anderen Aufrufer machen
-    # es bereits so.
+    # to_thread: find_active_session now reads file ends (content ranking)
+    # — that must not block the event loop. All other callers already
+    # do it this way.
     active = await asyncio.to_thread(adapter.find_active_session, tdir)
     if active is None:
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
@@ -267,11 +267,11 @@ async def get_chat_history(
         **await mode_capabilities(agent),
     }
 
-    # Frische Sitzung ohne Datei (omp ``/new``, siehe ``fresh_session``):
-    # die neueste Datei ist noch die ALTE. Sie hier auszuliefern brachte den
-    # alten Verlauf direkt nach ``session_changed`` zurueck — genau der
-    # gemeldete Fehler. Leer antworten, mit einer Kennung, die nicht die
-    # alte ist, damit das Frontend die Seite als neue Sitzung einspeist.
+    # Fresh session without a file (omp ``/new``, see ``fresh_session``):
+    # the newest file is still the OLD one. Serving it here brought the
+    # old history back right after ``session_changed`` — exactly the
+    # reported bug. Answer empty, with an id that is not the
+    # old one, so the frontend feeds the page in as a new session.
     marked_at = fresh_session.marked_at(str(agent_id))
     if marked_at is not None and await asyncio.to_thread(
         fresh_session.is_stale, str(agent_id), path
@@ -464,12 +464,12 @@ async def get_chat_task_step(
     return _cached_json(answer)
 
 
-#: Erlaubte Gestalt einer ``runId``. Der Wert wird SYNTAKTISCH geprueft, bevor
-#: er irgendwo hinkommt — obwohl er gleich danach ohnehin gegen die gescannte
-#: Lauf-Liste geprueft wird. Zwei Schranken, weil dieser Endpunkt als erster
-#: ueberhaupt in die Unterordner einer Sitzung greift: ``find_active_session``
-#: steigt bewusst nie dorthin ab, es gibt hier also keine Vorgaenger-
-#: Absicherung, die einen Fehler auffangen wuerde.
+#: Allowed shape of a ``runId``. The value is checked SYNTACTICALLY before
+#: it goes anywhere — even though right after it is checked against the scanned
+#: run list anyway. Two barriers, because this endpoint is the first one
+#: at all to reach into a session's subfolders: ``find_active_session``
+#: deliberately never descends there, so there is no earlier
+#: safeguard here that would catch a mistake.
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
 
 
@@ -482,38 +482,38 @@ async def get_subagent_history(
     current_user=Depends(require_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """Der Verlauf EINES Subagenten dieser Sitzung.
+    """The history of ONE subagent of this session.
 
-    Claude Code legt je Subagent eine eigene Transkript-Datei unter
-    ``<sitzung>/subagents/`` an; im Hauptstrom steht davon nichts (live
-    gemessen: 0 Zeilen mit ``isSidechain: true``). Ohne diesen Endpunkt ist
-    ein delegierter Auftrag im Chat nur ein Werkzeugaufruf ohne Inhalt.
+    Claude Code creates a transcript file of its own per subagent under
+    ``<session>/subagents/``; the main stream says nothing about it (live
+    measured: 0 lines with ``isSidechain: true``). Without this endpoint
+    a delegated job in the chat is only a tool call without content.
 
-    Gelesen wird mit DEMSELBEN Parser wie alles andere — die Dateien haben
-    dasselbe Format (679 Stueck fehlerfrei gegengelesen).
+    It is read with THE SAME parser as everything else — the files have
+    the same format (679 files cross-read without errors).
 
-    ── Warum hier vier Schranken stehen ──────────────────────────────────
-    Der Baum, in den dieser Endpunkt greift, enthaelt bei einem Host-Agenten
-    AUCH die persoenlichen Sitzungen des Operators, und
-    ``transcript_allowed`` gibt fuer cli-bridge-Agenten blind ``True``
-    zurueck. Ein Pfad, der aus der URL zusammengebaut wuerde, waere damit ein
-    Leseschluessel auf fremde Gespraeche. Darum:
+    ── Why there are four barriers here ──────────────────────────────────
+    The tree this endpoint reaches into contains, for a host agent,
+    ALSO the operator's personal sessions, and
+    ``transcript_allowed`` blindly returns ``True`` for cli-bridge agents.
+    A path built from the URL would therefore be a
+    read key to other people's conversations. Hence:
 
-    1. ``run_id`` syntaktisch, auf dem ROHEN Wert (kein ``/``, kein ``..``);
-    2. Aufloesung ausschliesslich per Nachschlag in der Liste, die
-       ``subagent_runs`` selbst gescannt hat — der Pfad entsteht nie aus
-       Nutzereingabe;
-    3. Eindaemmung auf dem UNAUFGELOESTEN Pfad, plus ausdrueckliche
-       Abweisung von Symlinks auf das Sitzungsverzeichnis, den
-       ``subagents``-Ordner und die Zieldatei. Die Grenze zu ``resolve()``
-       verschob sie bei einem Ordner-Symlink mit — genau das war die Luecke;
-    4. ``transcript_allowed`` ZUSAETZLICH auf der Kind-Datei: Eltern- und
-       Kindurteil koennen auseinandergehen, weil ein Subagent das
-       Arbeitsverzeichnis wechseln kann.
+    1. ``run_id`` syntactically, on the RAW value (no ``/``, no ``..``);
+    2. resolution only by lookup in the list that
+       ``subagent_runs`` scanned itself — the path never comes from
+       user input;
+    3. containment on the UNRESOLVED path, plus explicit
+       rejection of symlinks on the session directory, the
+       ``subagents`` folder and the target file. The boundary for ``resolve()``
+       moved along with a folder symlink — exactly that was the gap;
+    4. ``transcript_allowed`` ADDITIONALLY on the child file: the parent and
+       child verdicts can differ, because a subagent can change its
+       working directory.
 
-    Jede Ablehnung liefert denselben Koerper wie ueberall
-    (``{"reason": "no_transcript"}``) — nie 403, nie eine Meldung, die einen
-    Pfad verraet.
+    Every rejection returns the same body as everywhere
+    (``{"reason": "no_transcript"}``) — never 403, never a message that reveals a
+    path.
     """
     resolved = await _resolve_transcript_path(agent_id, session)
     if isinstance(resolved, JSONResponse):
@@ -531,15 +531,15 @@ async def get_subagent_history(
     session_dir = path.parent / path.stem
     subroot = session_dir / "subagents"
 
-    # Die Grenze wird auf dem UNAUFGELOESTEN Pfad gebildet. Die Vorfassung
-    # rechnete ``(… / "subagents").resolve()`` — das loeste den Ordner SELBST
-    # mit auf, und ein Symlink darauf verschob die Grenze einfach mit: der
-    # Vergleich weiter unten war danach trivial wahr, und keine der anderen
-    # Schranken sah es (die Gestalt-Pruefung schaut nur auf Zeichen, der
-    # Nachschlag folgte demselben Symlink, ``transcript_allowed`` sagt fuer
-    # cli-bridge blind Ja). Der Endpunkt war damit ein Leseschluessel auf die
-    # Subagenten-Protokolle FREMDER Agenten. Reproduziert und behoben am
-    # 22.08.2026 (Review-Befund).
+    # The boundary is formed on the UNRESOLVED path. The previous version
+    # computed ``(… / "subagents").resolve()`` — that resolved the folder ITSELF
+    # too, and a symlink on it simply moved the boundary along: the
+    # comparison further down was then trivially true, and none of the other
+    # barriers saw it (the shape check only looks at characters, the
+    # lookup followed the same symlink, ``transcript_allowed`` says a blind yes
+    # for cli-bridge). The endpoint was thus a read key to the
+    # subagent logs of OTHER agents. Reproduced and fixed on
+    # 22.08.2026 (review finding).
     if session_dir.is_symlink() or subroot.is_symlink():
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
 
@@ -547,8 +547,8 @@ async def get_subagent_history(
     if target.is_symlink():
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
     try:
-        # Zusaetzlich zur Symlink-Abweisung: die aufgeloesten Pfade muessen
-        # ineinander liegen. Faengt, was oben durchrutschen koennte.
+        # In addition to the symlink rejection: the resolved paths must
+        # lie inside each other. Catches what could slip through above.
         if not target.resolve().is_relative_to(subroot.resolve()):
             return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
     except OSError:
@@ -559,12 +559,12 @@ async def get_subagent_history(
     if not adapter.transcript_allowed(agent, target):
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
 
-    # ``stamp_usage`` stillgelegt: es leitet die Config-Wurzel ueber
-    # ``parent.parent.parent`` aus dem Pfad ab und unterstellt das Layout
-    # ``<root>/projects/<cwd>/<sitzung>.jsonl``. Eine Subagenten-Datei liegt
-    # zwei Ebenen tiefer — der Zeiger landete in einem FREMDEN Verzeichnis.
-    # Preis, ehrlich benannt: das Kontextfenster eines Subagenten bleibt eine
-    # Schaetzung. Lieber geschaetzt als aus der falschen Datei behauptet.
+    # ``stamp_usage`` disabled: it derives the config root via
+    # ``parent.parent.parent`` from the path and assumes the layout
+    # ``<root>/projects/<cwd>/<session>.jsonl``. A subagent file lies
+    # two levels deeper — the pointer landed in a FOREIGN directory.
+    # The price, named honestly: a subagent's context window stays an
+    # estimate. Better estimated than claimed from the wrong file.
     quiet = dataclasses.replace(adapter, stamp_usage=lambda ev, p: None)
 
     try:
@@ -578,9 +578,9 @@ async def get_subagent_history(
     except OSError:
         return JSONResponse(status_code=404, content=_NO_TRANSCRIPT)
 
-    # Kein ``capabilities``-Block und kein ``aliveness``: die beschreiben einen
-    # steuerbaren Live-Agenten. Ein Subagenten-Lauf ist ein abgeschlossenes
-    # Protokoll, in das niemand hineintippen kann.
+    # No ``capabilities`` block and no ``aliveness``: those describe a
+    # controllable live agent. A subagent run is a finished
+    # log nobody can type into.
     data.pop("subagentRuns", None)
     data["subagent"] = run
     return data
@@ -651,10 +651,10 @@ async def stream_agent_chat(
     async def _generator():
         await tailer_manager.acquire(str(agent_id), path, agent)
         try:
-            # ``state`` geht nur bei Aenderung ueber den Kanal. Laeuft der
-            # Tailer schon (ein anderer Client sieht zu), bekaeme dieser
-            # Client bis zur naechsten Aenderung keinen Zustand — „Status
-            # unklar" waehrend der Agent sichtbar arbeitet (04.09.2026).
+            # ``state`` only goes over the channel on a change. If the
+            # tailer is already running (another client is watching), this
+            # client would get no state until the next change — "status
+            # unclear" while the agent is visibly working (04.09.2026).
             cached = tailer_manager.last_state(str(agent_id))
             if cached is not None:
                 yield {"event": "chat_event", "data": json.dumps({"kind": "state", **cached})}
@@ -1405,14 +1405,14 @@ async def post_chat_input(
     except AgentStartingError:
         return JSONResponse(status_code=409, content=_AGENT_STARTING)
     except AgentBusyError:
-        # Kopflose Agenten (ACP): der Chat reiht eine Nachricht waehrend eines
-        # laufenden Zugs ein (``mode=queue``). ``busy`` kommt nur noch von
-        # einem Daemon, der die Warteschlange nicht kennt (altes Image) —
-        # eine Absage, keine 500.
+        # Headless agents (ACP): the chat queues a message during a
+        # running turn (``mode=queue``). ``busy`` only comes from
+        # a daemon that does not know the queue (old image) —
+        # a refusal, not a 500.
         return JSONResponse(status_code=409, content=_AGENT_BUSY)
     except AcpChatRefusedError as e:
-        # Eine Absage des Chat-Daemons, die er NICHT selbst als Karte zeigt —
-        # der Composer muss sie melden, sonst ginge die Nachricht spurlos weg.
+        # A refusal from the chat daemon that it does NOT show as a card itself —
+        # the composer must report it, otherwise the message would vanish without a trace.
         return JSONResponse(
             status_code=409, content={"reason": "acp_refused", "error": e.code}
         )
@@ -1457,28 +1457,28 @@ async def post_chat_attachment(
     current_user=Depends(require_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """Nimmt eine Datei entgegen und gibt den absoluten Pfad zurueck, unter
-    dem der Agent sie lesen kann.
+    """Accepts a file and returns the absolute path under which
+    the agent can read it.
 
-    Abgelegt wird sie als Agenten-Referenz — dieselbe Ablage, die der
-    Slack-Datei-Ingest schon benutzt (``reference_files.agent_id``, Migration
-    0172). Das ist keine Bequemlichkeit, sondern der Grund, aus dem es die
-    Besitz-Art ueberhaupt gibt: eine Datei, die der Operator top-level im
-    Chat schickt, gehoert dem AGENTEN und keiner Aufgabe. Sie wird damit
-    automatisch mit ihm geloescht (``delete_references_for(agent_id=…)`` in
-    routers/agents.py) statt verwaist liegen zu bleiben.
+    It is stored as an agent reference — the same store the
+    Slack file ingest already uses (``reference_files.agent_id``, migration
+    0172). That is not convenience but the reason the
+    ownership kind exists at all: a file the operator sends top-level in the
+    chat belongs to the AGENT and to no task. So it is
+    deleted automatically with the agent (``delete_references_for(agent_id=…)`` in
+    routers/agents.py) instead of lying around orphaned.
 
-    Der Composer haengt den Pfad danach an die Nachricht — die CLI liest die
-    Datei selbst. Es gibt bewusst KEINE Typen-Beschraenkung und keinen
-    20er-Deckel (Operator-Entscheid 19.08.2026): ob ein Agent eine Datei
-    versteht, ist seine Sache, das UI legt nur ab. Gefaehrlich ist das nicht
-    — aktive Inhalte liefert ``fs_service.read_stream`` grundsaetzlich als
-    Download aus, nie inline.
+    The composer then appends the path to the message — the CLI reads the
+    file itself. There is deliberately NO type restriction and no
+    cap of 20 (operator decision 19.08.2026): whether an agent understands a file
+    is its business, the UI only stores it. That is not dangerous
+    — ``fs_service.read_stream`` always serves active content as a
+    download, never inline.
 
-    409 ``{"reason":"input_not_supported"}`` fuer Agenten, die ueberhaupt
-    keinen Chat-Text annehmen (Host-Agenten ausser Boss): dort waere die
-    Datei nur Platte ohne Empfaenger. 413 wenn zu gross, 422 bei einem
-    unbrauchbaren oder leeren Upload."""
+    409 ``{"reason":"input_not_supported"}`` for agents that accept no
+    chat text at all (host agents except Boss): there the
+    file would only be disk space without a recipient. 413 if too large, 422 for an
+    unusable or empty upload."""
     agent = await _load_agent_or_404(agent_id, session)
 
     if not can_receive_input(agent):
@@ -1486,9 +1486,9 @@ async def post_chat_attachment(
 
     contents = await file.read()
     if not contents:
-        # Frueh und eigenstaendig: eine leere Datei ist kein Ingest-Problem,
-        # sondern eine Auswahl, die niemandem nuetzt — der Agent bekaeme
-        # einen Pfad auf 0 Bytes.
+        # Early and on its own: an empty file is not an ingest problem,
+        # but a selection that helps nobody — the agent would get
+        # a path to 0 bytes.
         raise HTTPException(status_code=422, detail="Die Datei ist leer.")
 
     try:
@@ -1499,16 +1499,16 @@ async def post_chat_attachment(
             mime=file.content_type,
             agent_id=agent.id,
             uploaded_by="chat",
-            # Die zwei Huerden, die fuer einen laufenden Chat nicht passen.
+            # The two hurdles that do not fit a running chat.
             allowed_mimes=None,
             max_files=None,
         )
     except ReferenceTooLargeError as exc:
-        # Zu gross ist die einzige Ablehnung, die der Nutzer beim Auswaehlen
-        # nicht sehen konnte — sie bekommt darum ihren eigenen Status, damit
-        # das UI sie als Hinweis statt als Fehler zeigen kann. Eigene
-        # Fehlerklasse statt Textsuche: ein Umformulieren der Meldung darf
-        # den Status nie kippen.
+        # Too large is the only rejection the user could not see when
+        # choosing — so it gets its own status, so
+        # the UI can show it as a hint instead of an error. Own
+        # error class instead of a text search: rewording the message must
+        # never flip the status.
         raise HTTPException(status_code=413, detail=str(exc))
     except ReferenceIngestError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -1518,9 +1518,9 @@ async def post_chat_attachment(
         "name": ref.original_name,
         "bytes": ref.size,
         "isImage": is_image_reference(ref.original_name),
-        # Root + Unterpfad direkt aus der Ablage: das Frontend holt die Bytes
-        # ueber den Files-Endpunkt und muss sie sonst aus dem absoluten Pfad
-        # zurueckrechnen (siehe ChatAttachmentTile.toFilesRef).
+        # Root + subpath straight from the store: the frontend fetches the bytes
+        # via the files endpoint and would otherwise have to compute them back from the absolute path
+        # (see ChatAttachmentTile.toFilesRef).
         "root": "references",
         "subpath": ref.rel_path,
     }

@@ -1,12 +1,12 @@
-"""Reference files API (ADR-053) — Beispiel-/Asset-Uploads für Tasks & Projekte.
+"""Reference files API (ADR-053) — example/asset uploads for tasks & projects.
 
-Ablage: ~/.mc/references/{task|project}/{id}/{sha16}-{name} (Files-Root
-"references", browsable, NICHT im Files-Browser löschbar — Delete läuft nur
-hier, Row + Datei zusammen). Agenten lesen die Dateien direkt über den
-1:1-gemounteten ~/.mc-Pfad; die Dispatch-Directive listet sie auf.
+Storage: ~/.mc/references/{task|project}/{id}/{sha16}-{name} (files root
+"references", browsable, NOT deletable in the files browser — delete runs
+only here, row + file together). Agents read the files directly via the
+1:1-mounted ~/.mc path; the dispatch directive lists them.
 
-Upload-Muster nach routers/memory.upload_attachment (Path-Traversal-Guard
-auf dem ROHEN Multipart-Namen, MIME-Allowlist, Grössen-/Anzahl-Caps).
+Upload pattern after routers/memory.upload_attachment (path traversal guard
+on the RAW multipart name, MIME allowlist, size/count caps).
 """
 
 import logging
@@ -24,10 +24,10 @@ from app.models.board import Project
 from app.models.reference_file import ReferenceFile
 from app.models.task import Task
 
-# Der Storage-Kern (Allowlist, Caps, Traversal-Guard, Row + Index) ist mit dem
-# Slack-Datei-Ingest geteilt — services/reference_ingest.py ist die eine
-# Implementierung, hier bleibt nur HTTP. Die Re-Exports halten bestehende
-# Importe (Tests, slack_inbound-Doku) am Leben.
+# The storage core (allowlist, caps, traversal guard, row + index) is shared
+# with the Slack file ingest — services/reference_ingest.py is the one
+# implementation, only HTTP stays here. The re-exports keep existing imports
+# (tests, slack_inbound docs) alive.
 from app.services.reference_ingest import (  # noqa: F401  (re-export)
     ALLOWED_MIMES,
     MAX_BYTES,
@@ -71,8 +71,8 @@ async def upload_reference(
 ):
     board_id, kind, entity_id = await _resolve_target(session, task_id, project_id)
 
-    # MIME zuerst und als 415 (der Storage-Kern würde denselben Fehler als
-    # generische Reason liefern — der HTTP-Kontrakt hier ist älter und bleibt).
+    # MIME first and as 415 (the storage core would return the same error as
+    # a generic reason — the HTTP contract here is older and stays).
     if file.content_type not in ALLOWED_MIMES:
         raise HTTPException(415, f"MIME {file.content_type} not allowed")
 
@@ -105,8 +105,8 @@ async def list_references(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Referenzen eines Tasks (optional inkl. der geerbten Projekt-Referenzen)
-    oder eines Projekts."""
+    """References of a task (optionally including the inherited project
+    references) or of a project."""
     if bool(task_id) == bool(project_id):
         raise HTTPException(400, "Genau eines von task_id/project_id angeben")
     if project_id:
@@ -164,7 +164,7 @@ async def delete_reference(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Löscht Row + Datei zusammen (einziger Lösch-Pfad für Referenzen)."""
+    """Delete row + file together (the only delete path for references)."""
     ref = await session.get(ReferenceFile, reference_id)
     if not ref:
         raise HTTPException(404, "Reference not found")

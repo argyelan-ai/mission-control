@@ -53,7 +53,7 @@ $function$
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
-        return  # plpgsql-Trigger — MC laeuft produktiv nur auf Postgres
+        return  # plpgsql trigger — MC runs in production only on Postgres
     op.execute(_FUNCTION_SQL)
 
 

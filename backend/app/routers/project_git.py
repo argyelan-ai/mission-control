@@ -19,7 +19,7 @@ class ProjectGitInfoResponse(BaseModel):
     repo_name: str | None
     repo_url: str | None
     branches: list[str]
-    # ADR-052: Registry-Anbindung für die Task-Maske (Regeln-Badge + Link)
+    # ADR-052: registry link for the task form (rules badge + link)
     repo_id: str | None = None
     has_rules: bool = False
 

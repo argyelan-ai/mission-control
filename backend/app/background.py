@@ -1,28 +1,28 @@
 """Background services — the shared boot/start/shutdown path, extracted from app.main.
 
-Architektur E, Teil 2 (eigener ``mc-worker``-Container): dieses Modul traegt
-ALLES, was der Worker-Prozess braucht, OHNE ``app.main`` zu importieren —
-weder auf Modul-Ebene noch im Boot-Pfad von ``prepare_process()``. Der
-komplette FastAPI-Rumpf (``app = FastAPI(...)`` + 61 ``include_router()``
-+ CORS/Rate-Limit-Middleware + Verticals-Discovery) bleibt ausschliesslich
-im API-Prozess — ein Importfehler in irgendeinem Router legt den Worker
-nicht mehr lahm. (Rex-Review PR #500, B1: die Vorversion importierte die
-Seed-Helfer aus ``app.main`` und zog so doch den ganzen Rumpf in den
-Worker; sie leben jetzt in ``app.seeds``.)
+Architecture E, part 2 (separate ``mc-worker`` container): this module carries
+EVERYTHING the worker process needs WITHOUT importing ``app.main`` —
+neither at module level nor in the boot path of ``prepare_process()``. The
+complete FastAPI body (``app = FastAPI(...)`` + 61 ``include_router()``
++ CORS/rate-limit middleware + verticals discovery) stays exclusively in
+the API process — an import error in any router no longer takes the
+worker down. (Rex review PR #500, B1: the previous version imported the
+seed helpers from ``app.main`` and so pulled the whole body into the
+worker after all; they now live in ``app.seeds``.)
 
-Inhalt (alle symmetric moves aus ``app.main``):
-- ``prepare_process()``          — Boot-Secret-Guard + DB-Seeds + Channel-/AI-Provider-Overrides
-- ``start_background_services()``/``stop_background_services()`` — die 17 ENABLE_BACKGROUND_SERVICES-gated
-  Singleton-Dienste (+ gh-Visibility-Monitor-Task)
-- ``start_vault_services()``     — Vault-Wiring (Index/Activity/Git/Embeddings/Watcher/Compactor
-  + Lint-Cron), vorher inline in ``app.main.lifespan``. Returnt ein Dict der
-  Laufzeit-Objekte, damit der Aufrufer sie an ``app.state`` haengen kann.
-  Watcher/Compactor/Lint-Cron laufen hinter ``ENABLE_BACKGROUND_SERVICES``
-  (B3: der Lint-Cron war vorher unconditional — Doppelstart in beiden
-  Prozessen); Index/Activity/Git/Embeddings immer (Read-Pfad).
+Contents (all symmetric moves from ``app.main``):
+- ``prepare_process()``          — boot secret guard + DB seeds + channel/AI provider overrides
+- ``start_background_services()``/``stop_background_services()`` — the 17 ENABLE_BACKGROUND_SERVICES-gated
+  singleton services (+ gh visibility monitor task)
+- ``start_vault_services()``     — vault wiring (index/activity/git/embeddings/watcher/compactor
+  + lint cron), previously inline in ``app.main.lifespan``. Returns a dict of the
+  runtime objects so the caller can attach them to ``app.state``.
+  Watcher/compactor/lint cron run behind ``ENABLE_BACKGROUND_SERVICES``
+  (B3: the lint cron used to be unconditional — double start in both
+  processes); index/activity/git/embeddings always (read path).
 
-Request-gebundene Dinge (HTTP-Router, Terminal-/Browser-WebSockets) sind bewusst
-NICHT hier — die bleiben immer im API-Prozess.
+Request-bound things (HTTP routers, terminal/browser WebSockets) are deliberately
+NOT here — they always stay in the API process.
 """
 
 import asyncio
@@ -69,14 +69,15 @@ else:
         logger_factory=structlog.stdlib.LoggerFactory(),
     )
 
-# Standalone-Logging fuer den Worker-Prozess (Rex-Review PR #500, Blocker B5):
-# basicConfig + Redaction duerfen nicht vom app.main-Import abhaengen. Vor
-# B1 kam beides als Nebenwirkung des app.main-Imports in prepare_process()
-# mit; ohne diese Zeilen haette der Worker nach dem B1-Fix still in
-# unredigiertes Logging gefallen (kein Root-Handler -> lastResort nur ab
-# WARNING; kein Redaction-Filter -> httpx leakt Telegram-Tokens, der
-# Live-Befund vom 26.07.2026). install_log_redaction() ist laut eigenem
-# Docstring idempotent — der Doppelaufruf aus app.main schadet nicht.
+# Standalone logging for the worker process (Rex review PR #500, blocker B5):
+# basicConfig + redaction must not depend on the app.main import. Before
+# B1 both came along as a side effect of the app.main import in
+# prepare_process(); without these lines the worker would have silently
+# fallen into unredacted logging after the B1 fix (no root handler ->
+# lastResort only from WARNING; no redaction filter -> httpx leaks Telegram
+# tokens, the live finding of 26.07.2026). install_log_redaction() is
+# idempotent according to its own docstring — the double call from
+# app.main does no harm.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
 
 from app.log_redaction import install_log_redaction
@@ -87,14 +88,14 @@ logger = logging.getLogger("mc.startup")
 
 async def _timed_stop(name: str, coro) -> None:
     """Shared shutdown-step timer for stop_background_services() and
-    stop_vault_services() (W4, 11.09.2026 — Karte 70d6b417, Rex-Review PR
-    #509 DoD: "schuldiger Shutdown-Schritt namentlich aus dem Log"). Vorher
-    lebte diese Funktion nur lokal in stop_background_services() (Incident
-    Deploy #504) — stop_vault_services() hatte GAR KEIN Timing, obwohl
-    genau dort (VaultCompactor/-Watcher/-Index) der im PR-Text gemessene
-    30s-Shutdown-Haenger sass. Ohne diese Zeile war "welcher der ~21
-    sequenziellen .stop()-Schritte frisst die Zeit" nur zu erraten, nie zu
-    belegen.
+    stop_vault_services() (W4, 11.09.2026 — card 70d6b417, Rex review PR
+    #509 DoD: "the guilty shutdown step named in the log"). Before, this
+    function only lived locally in stop_background_services() (incident
+    deploy #504) — stop_vault_services() had NO timing AT ALL, although
+    exactly there (VaultCompactor/watcher/index) sat the 30 s shutdown hang
+    measured in the PR text. Without this line "which of the ~21
+    sequential .stop() steps eats the time" could only be guessed, never
+    proven.
     """
     started = time.monotonic()
     try:
@@ -147,16 +148,16 @@ from app.services import vault_decay as vault_decay_module
 async def start_background_services(app: Any) -> None:
     """Start the ENABLE_BACKGROUND_SERVICES-gated singleton services.
 
-    Architektur E, Teil 1 (Vorbereitung Worker-Container — siehe
-    backend/app/worker.py): extrahiert, damit die API-lifespan und der
-    eigenstaendige Worker-Einstiegspunkt genau denselben Startpfad teilen.
-    Request-gebundene Dinge (HTTP-Router, Terminal-/Browser-WebSockets)
-    sind bewusst NICHT enthalten — die bleiben immer in der API.
+    Architecture E, part 1 (preparing the worker container — see
+    backend/app/worker.py): extracted so the API lifespan and the
+    standalone worker entry point share exactly the same start path.
+    Request-bound things (HTTP routers, terminal/browser WebSockets)
+    are deliberately NOT included — they always stay in the API.
 
-    vault_watcher/vault_compactor sind NICHT hier drin — sie haengen am
-    Vault-Wiring in lifespan() (brauchen vault_index/_activity/_git/
-    _embeddings aus demselben Scope) und werden dort separat gegated.
-    Siehe Inventar-Tabelle im PR-Text (Streitfall).
+    vault_watcher/vault_compactor are NOT in here — they hang off the
+    vault wiring in lifespan() (they need vault_index/_activity/_git/
+    _embeddings from the same scope) and are gated separately there.
+    See the inventory table in the PR text (disputed case).
     """
     await scheduler.start()
     # Fix "tote Dispatch-Warteschlange": on boot, drop queue entries whose
@@ -324,27 +325,27 @@ async def stop_background_services(app: Any) -> None:
 async def prepare_process() -> None:
     """Shared boot preparation for the API process and the worker process.
 
-    Architektur E, Teil 1 (siehe backend/app/worker.py): muss VOR
-    ``start_background_services()`` laufen, in JEDEM Prozess der sie
-    aufruft — nicht nur einmal API-seitig (Rex-Review PR #479, Blocker B2).
+    Architecture E, part 1 (see backend/app/worker.py): must run BEFORE
+    ``start_background_services()``, in EVERY process that calls it — not
+    just once on the API side (Rex review PR #479, blocker B2).
 
-    - ``validate_boot_secrets()`` ist ein Fail-Fast-Check pro Prozess:
-      ein Worker mit leerem ``SECRETS_ENCRYPTION_KEY``/Platzhalter-JWT soll
-      beim Boot krachen, nicht erst beim ersten Secrets-Zugriff zur Laufzeit.
-    - ``apply_channel_overrides()``/``apply_ai_provider_overrides()`` patchen
-      den SETTINGS-SINGLETON DES AUFRUFENDEN PROZESSES aus DB/Secrets-Store.
-      API und Worker sind getrennte Python-Prozesse mit je einer eigenen
-      ``settings``-Instanz — ``telegram_bot.start()`` (laeuft im Worker)
-      liest ``settings.telegram_team_chat_enabled`` von GENAU dieser
-      Instanz. Nur weil die API ihre eigene Kopie schon gepatcht hat, ist
-      die des Workers noch nicht gepatcht.
-    - Die Seed-Schritte sind idempotent und laufen hier zusaetzlich, damit
-      der Worker nicht von der Boot-Reihenfolge zum API-Container abhaengt
-      (``_seed_scheduled_jobs`` fuettert genau den Scheduler, den
-      ``start_background_services()`` gleich startet).
+    - ``validate_boot_secrets()`` is a fail-fast check per process:
+      a worker with an empty ``SECRETS_ENCRYPTION_KEY``/placeholder JWT
+      should crash at boot, not only at the first secrets access at runtime.
+    - ``apply_channel_overrides()``/``apply_ai_provider_overrides()`` patch
+      the SETTINGS SINGLETON OF THE CALLING PROCESS from the DB/secrets store.
+      API and worker are separate Python processes, each with its own
+      ``settings`` instance — ``telegram_bot.start()`` (runs in the worker)
+      reads ``settings.telegram_team_chat_enabled`` from EXACTLY this
+      instance. Just because the API has patched its own copy, the
+      worker's is not patched yet.
+    - The seed steps are idempotent and also run here so the worker does
+      not depend on the boot order relative to the API container
+      (``_seed_scheduled_jobs`` feeds exactly the scheduler that
+      ``start_background_services()`` starts right after).
 
-    Reihenfolge identisch zur vorherigen lifespan()-Reihenfolge (keine
-    zusaetzliche Verhaltensaenderung durch diese Extraktion).
+    Order identical to the previous lifespan() order (no additional
+    behaviour change from this extraction).
     """
     from app.config import validate_boot_secrets
 
@@ -362,11 +363,11 @@ async def prepare_process() -> None:
         ensure_mc_home()
     except Exception as e:  # pragma: no cover — the check itself must never block boot
         logger.warning("MC home check failed (non-fatal): %s", e)
-    # Seed helpers + Slot-Runtime-Abgleich leben in app.seeds (Rex-Review
-    # PR #500, Blocker B1: vorher wurden sie aus app.main importiert, was
-    # den kompletten FastAPI-Rumpf samt aller Router in den Worker zog).
-    # Sie seeden via app.database.engine und app.models — beide importieren
-    # app.main nicht. app.seeds ist bewusst main-frei gehalten.
+    # Seed helpers + slot runtime reconciliation live in app.seeds (Rex review
+    # PR #500, blocker B1: before, they were imported from app.main, which
+    # pulled the complete FastAPI body with all routers into the worker).
+    # They seed via app.database.engine and app.models — neither imports
+    # app.main. app.seeds is deliberately kept free of main.
     from app.seeds import (
         _seed_templates,
         _seed_scheduled_jobs,
@@ -381,7 +382,7 @@ async def prepare_process() -> None:
     await _seed_runtimes()
     await _seed_local_recipes()
     await _seed_hosts()
-    # NACH _seed_hosts: die Slot-Zeilen leiten sich aus den Boxen ab.
+    # AFTER _seed_hosts: the slot rows are derived from the boxes.
     await _ensure_slot_runtimes()
     await _seed_github_token()
     # PR 2-5 (Welle 2, Z3): probe once whether SECRETS_ENCRYPTION_KEY can
@@ -411,8 +412,8 @@ async def prepare_process() -> None:
     # Channels settings (DB overrides + secrets-stored Telegram tokens) MUST
     # be applied before the chat loops start — telegram_bot.start() decides
     # "configured?" from the settings singleton this call patches. Applied
-    # unconditionally: routers send via diese Singletons unabhaengig von
-    # ENABLE_BACKGROUND_SERVICES (nur die Inbound-Poll-Loops sind gegated).
+    # unconditionally: routers send via these singletons regardless of
+    # ENABLE_BACKGROUND_SERVICES (only the inbound poll loops are gated).
     try:
         from app.database import async_session_maker
         from app.services.channel_config import apply_channel_overrides
@@ -560,14 +561,14 @@ TELEGRAM_TOPIC_RETENTION_DAYS = 30
 
 
 async def _telegram_topic_purge_loop() -> None:
-    """Taeglicher Purge alter Chat-Raeume (Marks Regel: nach 30 Tagen weg).
+    """Daily purge of old chat rooms (the operator's rule: gone after 30 days).
 
-    Sleep-first wie die Vault-Loops: nach einem Neustart laeuft nicht sofort ein
-    Purge (Restart-Sturm). Die eigentliche Arbeit steckt in
-    ``chat_rooms.purge_rooms_tick`` — es faechert ueber alle aktiven Kanaele auf
-    (ADR-072); pro Kanal sitzen Feature-Flag, eigene Session und das
-    Fehler-Schlucken, damit dieser Loop nie stirbt. (Name + Konstanten bleiben
-    aus Kompatibilitaet telegram-benannt.)
+    Sleep-first like the vault loops: after a restart no purge runs right
+    away (restart storm). The actual work is in
+    ``chat_rooms.purge_rooms_tick`` — it fans out over all active channels
+    (ADR-072); each channel carries its feature flag, its own session and
+    the error swallowing, so this loop never dies. (Name + constants stay
+    telegram-named for compatibility.)
     """
     from app.services.chat_rooms import purge_rooms_tick as purge_topics_tick
 
@@ -582,21 +583,21 @@ async def _telegram_topic_purge_loop() -> None:
         except asyncio.CancelledError:
             logger.info("telegram_topic_purge_loop cancelled")
             break
-        except Exception as e:  # pragma: no cover — Tick schluckt bereits alles
+        except Exception as e:  # pragma: no cover — the tick already swallows everything
             logger.error("telegram_topic_purge_loop iteration error: %s", e, exc_info=True)
 
 async def start_vault_services(app) -> dict:
     """Wire the Vault stack (M.1/M.2) — moved verbatim out of app.main.lifespan.
 
-    Attach-Contract mit dem Aufrufer: die zurueckgegebenen Objekte haengt der
-    Aufrufer an ``app.state`` (API: fuer die Vault-Read-Routen; Worker:
-    nur der Ordnung halber). Startet watcher + compactor + lint-cron hinter
-    ``ENABLE_BACKGROUND_SERVICES``; index/activity/git/embeddings laufen
-    IMMER (Read-Pfad, siehe Kommentar im Original).
+    Attach contract with the caller: the caller attaches the returned
+    objects to ``app.state`` (API: for the vault read routes; worker:
+    just for tidiness). Starts watcher + compactor + lint cron behind
+    ``ENABLE_BACKGROUND_SERVICES``; index/activity/git/embeddings ALWAYS
+    run (read path, see the comment in the original).
 
     Failure semantics unchanged: any failure here is non-fatal — the caller
-    logs and the backend boots with vault routes 500ing (API) bzw. ohne
-    Vault-Pipeline (Worker).
+    logs and the backend boots with vault routes 500ing (API) or without
+    the vault pipeline (worker).
     """
     runtime: dict = {
         "vault_index": None,
@@ -618,27 +619,27 @@ async def start_vault_services(app) -> dict:
         index_db = vault_path / ".mc_index.db"
         first_boot = not index_db.exists()
 
-        # W4 (11.09.2026 — Restposten aus #506, Karte 70d6b417): VaultIndex(...)
-        # und rebuild_from_vault() sind plain-sync (kein await, kein
-        # Yield-Punkt). Inline aufgerufen blockieren sie den Event-Loop fuer
-        # ihre gesamte Laufzeit. Das allein war NICHT die volle Ursache des
-        # gemessenen 30s-Shutdown-Haengers (Rex-Review PR #509, Blocker B1):
-        # der Worker registriert seinen SIGTERM-Handler erst NACH diesem
-        # Aufruf (siehe backend/app/worker.py, run() — der Handler-Block
-        # steht dort inzwischen bewusst VOR start_vault_services()). Ohne
-        # Handler traf ein SIGTERM hier auf gar keinen Callback, den ein
-        # blockierter Loop haette verzoegern koennen — der eigentliche
-        # Mechanismus ist, dass mc-worker als PID 1 laeuft und ein Signal
-        # ohne Handler dort vom Kernel verworfen statt per Default-Aktion
-        # verarbeitet wird (Details im worker.py-Kommentar). `asyncio.to_thread`
-        # bleibt trotzdem richtig und noetig: es ist die Voraussetzung dafuer,
-        # dass der jetzt FRUEH registrierte Handler waehrend eines laufenden
-        # Reindex ueberhaupt feuern kann, statt selbst vom blockierten Loop
-        # verzoegert zu werden (siehe test_vault_reindex_does_not_block_sigterm_handling
+        # W4 (11.09.2026 — leftover from #506, card 70d6b417): VaultIndex(...)
+        # and rebuild_from_vault() are plain sync (no await, no yield
+        # point). Called inline they block the event loop for their whole
+        # run time. That alone was NOT the full cause of the measured 30 s
+        # shutdown hang (Rex review PR #509, blocker B1): the worker
+        # registered its SIGTERM handler only AFTER this call (see
+        # backend/app/worker.py, run() — the handler block now deliberately
+        # sits BEFORE start_vault_services() there). Without a handler a
+        # SIGTERM here hit no callback at all that a blocked loop could
+        # have delayed — the real mechanism is that mc-worker runs as PID 1
+        # and a signal without a handler is dropped by the kernel there
+        # instead of being handled by the default action (details in the
+        # worker.py comment). `asyncio.to_thread` is still right and
+        # needed: it is the precondition for the handler, now registered
+        # EARLY, to fire at all during a running reindex instead of being
+        # delayed by the blocked loop itself (see
+        # test_vault_reindex_does_not_block_sigterm_handling
         # + test_worker_run_survives_sigterm_during_vault_reindex in
-        # backend/tests/test_background_services_flag.py). VaultIndex ist
-        # dafuer bereits ausgelegt (check_same_thread=False + eigener
-        # threading.Lock, siehe vault_index.py) — kein Rewrite noetig.
+        # backend/tests/test_background_services_flag.py). VaultIndex is
+        # already built for this (check_same_thread=False + its own
+        # threading.Lock, see vault_index.py) — no rewrite needed.
         vault_index = await asyncio.to_thread(VaultIndex, db_path=index_db, vault_path=vault_path)
         if first_boot or settings.vault_index_rebuild_on_boot:
             _rebuild_started = time.monotonic()
@@ -718,12 +719,12 @@ async def start_vault_services(app) -> dict:
         # via VAULT_LINT_INTERVAL_HOURS. Tests set this to 99999 so the
         # loop never fires (conftest Pitfall 4 mirror).
         #
-        # Teil 2 (Architektur E) geklaert: der Cron GEHOERT zum
-        # ENABLE_BACKGROUND_SERVICES-Inventar. start_vault_services() laeuft
-        # jetzt in BEIDEN Prozessen (API-lifespan + worker.run()) —
-        # unconditional hiesse zwei Schreiber auf _lint/YYYY-MM-DD.md und
-        # zwei Operator-Pings (Rex-Review PR #500, Blocker B3). Analog zum
-        # vault_compactor direkt darueber gegatet.
+        # Settled in part 2 (architecture E): the cron BELONGS to the
+        # ENABLE_BACKGROUND_SERVICES inventory. start_vault_services() now
+        # runs in BOTH processes (API lifespan + worker.run()) —
+        # unconditional would mean two writers on _lint/YYYY-MM-DD.md and
+        # two operator pings (Rex review PR #500, blocker B3). Gated like
+        # the vault_compactor right above.
         if settings.enable_background_services:
             try:
                 runtime["vault_lint_task"] = _create_background_task(
@@ -751,11 +752,11 @@ async def stop_vault_services(runtime: dict) -> None:
     the SQLite index connection.
 
     Every step timed via the shared ``_timed_stop()`` (W4, 11.09.2026 —
-    Karte 70d6b417, Rex-Review PR #509 DoD): vorher hatte diese Funktion
-    KEIN Timing, obwohl genau hier (VaultCompactor/-Watcher, beide mit
-    einem synchronen ``Thread.join()`` im Unterbau) der im PR-Text
-    gemessene Shutdown-Haenger sass — siehe
-    test_stop_vault_services_names_the_slow_step fuer den Beweis-Log-Lauf.
+    card 70d6b417, Rex review PR #509 DoD): before, this function had NO
+    timing, although exactly here (VaultCompactor/watcher, both with a
+    synchronous ``Thread.join()`` underneath) sat the shutdown hang
+    measured in the PR text — see
+    test_stop_vault_services_names_the_slow_step for the proof log run.
     """
     _lint_task = runtime.get("vault_lint_task")
     if _lint_task is not None:

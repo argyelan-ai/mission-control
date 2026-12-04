@@ -125,7 +125,7 @@ async def test_spawn_request_dedupe_by_name(client):
         json={"name": "DupedName", "role": "developer", "reason": "zweite"},
     )
     assert r2.status_code == 409
-    assert "race-lock" in r2.json()["detail"].lower() or "bereits" in r2.json()["detail"].lower()
+    assert "race lock" in r2.json()["detail"].lower() or "already" in r2.json()["detail"].lower()
 
 
 @pytest.mark.asyncio

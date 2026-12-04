@@ -984,7 +984,7 @@ async def test_msg_without_active_task_points_at_mc_send(client):
     )
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert detail.startswith("Kein aktiver Task")
+    assert detail.startswith("No active task")
     assert 'mc send <name> "…"' in detail
     assert "mc who" in detail
 

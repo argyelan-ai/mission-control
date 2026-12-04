@@ -7,7 +7,7 @@ Create Date: 2026-05-09
 Multi-Format Content-Plan pivot.
 
 A "storyboard" is now a content-plan with up to 4 outputs:
-- linkedin_post_md   — LinkedIn-Post Text (deutsch, 3-4 Sätze, mit Image)
+- linkedin_post_md   — LinkedIn post text (German, 3-4 sentences, with image)
 - twitter_thread_md  — X / Twitter Thread (1-3 Tweets, JSON-newline-delimited)
 - newsletter_block_md — Newsletter-Block (Markdown, aggregiert sonntags)
 - video              — existing 22s short (only when topic is pillar-worthy)

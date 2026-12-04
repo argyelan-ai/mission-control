@@ -1,22 +1,22 @@
 """Redact secrets from log records before they reach any handler.
 
-Live-Befund 26.07.2026: die Backend-Logs enthielten in 6 Stunden 2723 Zeilen
-mit dem vollen Telegram-Bot-Token, weil `httpx` jede ausgehende Request-URL
-auf INFO loggt (`api.telegram.org/bot<TOKEN>/getUpdates`). Dazu JWTs aus
-`?token=…`-Query-Params, die `uvicorn.access` mitschreibt — SSE/EventSource
-und WebSocket koennen keine Authorization-Header setzen, der Token MUSS also
-in die URL.
+Live finding 26.07.2026: in 6 hours the backend logs held 2723 lines with
+the full Telegram bot token, because `httpx` logs every outgoing request URL
+at INFO (`api.telegram.org/bot<TOKEN>/getUpdates`). Plus JWTs from
+`?token=…` query params that `uvicorn.access` writes along — SSE/EventSource
+and WebSocket cannot set Authorization headers, so the token MUST go into
+the URL.
 
-Beide Logger sind fachlich wertvoll (Request-Tracing) und bleiben an; nur die
-Geheimnisse werden ersetzt. Der Filter haengt an Root UND an jedem Logger mit
-eigenem Handler bzw. abgeschalteter Propagation (siehe
-``install_log_redaction``) — Root allein reicht nachweislich nicht: uvicorn
-gibt ``uvicorn.access`` einen eigenen Handler mit ``propagate=False``, dessen
-Records die Root-Handler nie erreichen.
+Both loggers are valuable (request tracing) and stay on; only the secrets
+are replaced. The filter hangs on root AND on every logger with its own
+handler or disabled propagation (see ``install_log_redaction``) — root
+alone is proven not to be enough: uvicorn gives ``uvicorn.access`` its own
+handler with ``propagate=False``, whose records never reach the root
+handlers.
 
-Wichtig: Der Filter arbeitet auf der GERENDERTEN Message (`getMessage()`),
-nicht auf `record.msg` — uvicorn formatiert seine Access-Zeilen ueber
-%-Args, deren Secrets sonst am Filter vorbeilaufen.
+Important: the filter works on the RENDERED message (`getMessage()`), not
+on `record.msg` — uvicorn formats its access lines via %-args, whose
+secrets would otherwise slip past the filter.
 """
 from __future__ import annotations
 
@@ -25,21 +25,20 @@ import re
 
 REDACTED = "<REDACTED>"
 
-# Billiger Vorab-Check: nur Zeilen mit einem dieser Marker werden ueberhaupt
-# durch die Regex-Kette geschickt. Access-Logs sind hochfrequent — die
-# ueberwaeltigende Mehrheit trifft keinen Marker und kostet dann nur einen
-# Substring-Scan.
+# Cheap pre-check: only lines with one of these markers are sent through
+# the regex chain at all. Access logs are high-frequency — the vast
+# majority hits no marker and then costs only a substring scan.
 _MARKERS = (
     "/bot", "token", "ticket", "Bearer", "key=", "apikey", "secret", "/mc/sessions/", "/s/",
     "/deliverable-view/", "dv1.", "search?",
 )
 
 _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # Telegram-Bot-Token im Pfad: /bot<id>:<secret>/method — ID mitredigieren,
-    # sie identifiziert den Bot eindeutig.
+    # Telegram bot token in the path: /bot<id>:<secret>/method — redact the ID
+    # too, it identifies the bot uniquely.
     (re.compile(r"/bot\d+:[A-Za-z0-9_-]+"), f"/bot{REDACTED}"),
-    # Credential-Query-Parameter. Wert endet am naechsten &, Whitespace oder
-    # Anfuehrungszeichen — andere Parameter bleiben lesbar.
+    # Credential query parameters. The value ends at the next &, whitespace or
+    # quote — other parameters stay readable.
     (
         re.compile(
             r"\b(token|ticket|access_token|refresh_token|api_key|apikey|key|secret|password)"
@@ -48,7 +47,7 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         rf"\1={REDACTED}",
     ),
-    # Authorization-Header, falls eine Library ihre Headers loggt.
+    # Authorization header, in case a library logs its headers.
     (re.compile(r"\bBearer\s+[A-Za-z0-9._\-]+"), f"Bearer {REDACTED}"),
     # Browser-session tokens (ADR-088): a session's credential sits in the
     # gateway URL MC calls (`/mc/sessions/<token>`, logged by httpx) and in
@@ -74,8 +73,8 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 def redact_secrets(text: str) -> str:
-    """Ersetze bekannte Secret-Muster in `text`. Idempotent: der Platzhalter
-    enthaelt `<`/`>` und wird von keinem Muster erneut erfasst."""
+    """Replace known secret patterns in `text`. Idempotent: the placeholder
+    contains `<`/`>` and is not matched again by any pattern."""
     if not any(marker in text for marker in _MARKERS):
         return text
     for pattern, replacement in _PATTERNS:
@@ -84,48 +83,48 @@ def redact_secrets(text: str) -> str:
 
 
 def _redact_arg(value):
-    """Ein einzelnes Log-Argument saeubern — typ-erhaltend, wo es geht.
+    """Clean a single log argument — type-preserving where possible.
 
-    Strings direkt. Nicht-Strings ueber ihre Textform, denn genau da versteckt
-    sich der haeufigste Fall: httpx loggt ``request.url`` als ``httpx.URL``-
-    OBJEKT, nicht als str (`'HTTP Request: %s %s ...', method, request.url`).
-    Ein reiner ``isinstance(str)``-Test liess den Telegram-Token dort ungefiltert
-    durch (Live-Befund 26.07.2026, dritter Anlauf).
+    Strings directly. Non-strings via their text form, because that is where
+    the most common case hides: httpx logs ``request.url`` as an
+    ``httpx.URL`` OBJECT, not as str (`'HTTP Request: %s %s ...', method,
+    request.url`). A plain ``isinstance(str)`` test let the Telegram token
+    through unfiltered there (live finding 26.07.2026, third attempt).
 
-    Objekte ohne Secret werden UNVERAENDERT durchgereicht — Zahlen bleiben
-    Zahlen (``%d``!), fremde Typen behalten ihre Identitaet.
+    Objects without a secret are passed through UNCHANGED — numbers stay
+    numbers (``%d``!), foreign types keep their identity.
     """
     if isinstance(value, str):
         return redact_secrets(value)
     try:
         text = str(value)
-    except Exception:  # noqa: BLE001 — kaputtes __str__ nie eskalieren lassen
+    except Exception:  # noqa: BLE001 — never let a broken __str__ escalate
         return value
     cleaned = redact_secrets(text)
     return cleaned if cleaned != text else value
 
 
 class SecretRedactingFilter(logging.Filter):
-    """Logging-Filter, der Secrets aus der Message entfernt.
+    """Logging filter that removes secrets from the message.
 
-    Gibt IMMER True zurueck — ein Filter, der False liefert, verschluckt die
-    Log-Zeile komplett; wir wollen die Zeile behalten, nur ohne Geheimnis.
+    ALWAYS returns True — a filter that returns False swallows the log line
+    completely; we want to keep the line, just without the secret.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
         try:
             original = record.getMessage()
-        except Exception:  # noqa: BLE001 — kaputte %-Args nie zum Crash fuehren lassen
+        except Exception:  # noqa: BLE001 — never let broken %-args cause a crash
             return True
 
         if redact_secrets(original) == original:
-            return True  # nichts zu tun — haeufigster Fall, kein Anfassen
+            return True  # nothing to do — most common case, no touching
 
-        # An Ort und Stelle redigieren: msg UND jedes Arg einzeln. Die
-        # %-Struktur muss erhalten bleiben — uvicorns AccessFormatter entpackt
-        # record.args in genau fuenf Felder, ein geleertes Tupel liesse ihn
-        # werfen ("--- Logging error ---" statt Access-Zeile, Live-Befund
-        # 26.07.2026). Nicht-Strings bleiben unangetastet, sonst bricht %d.
+        # Redact in place: msg AND every arg individually. The %-structure
+        # must be kept — uvicorn's AccessFormatter unpacks record.args into
+        # exactly five fields, an emptied tuple would make it throw
+        # ("--- Logging error ---" instead of the access line, live finding
+        # 26.07.2026). Non-strings stay untouched, otherwise %d breaks.
         if isinstance(record.msg, str):
             record.msg = redact_secrets(record.msg)
 
@@ -137,42 +136,42 @@ class SecretRedactingFilter(logging.Filter):
 
 
 def _attach(target) -> None:
-    """Filter an einen Logger ODER Handler haengen (idempotent)."""
+    """Attach the filter to a logger OR handler (idempotent)."""
     if not any(isinstance(f, SecretRedactingFilter) for f in target.filters):
         target.addFilter(SecretRedactingFilter())
 
 
 def install_log_redaction() -> None:
-    """Haenge den Filter flotten-weit an (idempotent, mehrfach aufrufbar).
+    """Attach the filter fleet-wide (idempotent, callable several times).
 
-    Zwei Ebenen, weil eine allein nachweislich nicht reicht (Live-Befund
-    26.07.2026, direkt nach dem ersten Deploy: httpx-Zeilen waren sauber,
-    uvicorn-Access-Zeilen leakten weiter den JWT):
+    Two levels, because one alone is proven not to be enough (live finding
+    26.07.2026, right after the first deploy: httpx lines were clean,
+    uvicorn access lines kept leaking the JWT):
 
-    * **Handler-Filter** fangen alles, was bei einem Handler ankommt — auch
-      Records, die von Child-Loggern hochpropagiert wurden (httpx & Co.).
-    * **Logger-Filter** braucht es fuer Logger mit EIGENEM Handler und
-      ``propagate=False`` — genau so konfiguriert uvicorn ``uvicorn.access``.
-      Deren Records erreichen die Root-Handler nie. Ein Filter am Logger
-      selbst greift dagegen fuer jeden Record, der dort entsteht.
+    * **Handler filters** catch everything that arrives at a handler — also
+      records propagated up from child loggers (httpx & co.).
+    * **Logger filters** are needed for loggers with their OWN handler and
+      ``propagate=False`` — exactly how uvicorn configures ``uvicorn.access``.
+      Their records never reach the root handlers. A filter on the logger
+      itself, by contrast, applies to every record created there.
 
-    Der Aufruf ist idempotent und soll BEIDE Male laufen: einmal beim Import
-    (fuer alles, was bereits konfiguriert ist) und einmal im lifespan-Startup
-    (fuer Logger, die uvicorn erst beim Server-Start anlegt).
+    The call is idempotent and should run BOTH times: once at import
+    (for everything already configured) and once in the lifespan startup
+    (for loggers uvicorn creates only at server start).
     """
     root = logging.getLogger()
     _attach(root)
     for handler in root.handlers:
         _attach(handler)
 
-    # Alle bereits existierenden Logger — Snapshot ueber list(), weil das
-    # Anlegen eines Loggers waehrend der Iteration das Dict veraendern kann.
+    # All already existing loggers — snapshot via list(), because creating a
+    # logger during the iteration can change the dict.
     for name in list(logging.Logger.manager.loggerDict):
         logger = logging.getLogger(name)
-        if not isinstance(logger, logging.Logger):  # PlaceHolder-Eintraege
+        if not isinstance(logger, logging.Logger):  # PlaceHolder entries
             continue
-        # Nur wo es noetig ist: eigener Handler (Records enden dort) oder
-        # abgeschaltete Propagation (Records erreichen Root nie).
+        # Only where needed: own handler (records end there) or disabled
+        # propagation (records never reach root).
         if logger.handlers or not logger.propagate:
             _attach(logger)
             for handler in logger.handlers:

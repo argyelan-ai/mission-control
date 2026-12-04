@@ -390,7 +390,7 @@ async def test_single_oversized_message_is_truncated_not_dropped(
     body = (await _thread(client, token)).json()
     assert len(body["messages"]) == 1
     assert len(body["messages"][0]["body"]) <= 4100  # budget + marker
-    assert "gekuerzt" in body["messages"][0]["body"]
+    assert "truncated" in body["messages"][0]["body"]
     assert body["budget_truncated"] is True
 
 

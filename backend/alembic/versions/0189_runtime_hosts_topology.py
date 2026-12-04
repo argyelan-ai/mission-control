@@ -1,25 +1,25 @@
-"""Verbund-UI Phase 1b — runtime_hosts (multi-node membership) + runtimes.topology.
+"""Cluster UI phase 1b — runtime_hosts (multi-node membership) + runtimes.topology.
 
-Beschluss (Mark, 30.08.2026): MC kennt "ein Modell über mehrere Geräte"
-bisher nicht — runtimes.host_id ist eine EINZELNE UUID. Marks GLM-Verbund
-(alpha=head/rank0 mit API, Beta=worker/rank1 headless, TP=2) zeigt das
-konkret: Beta hat 0 gebundene Runtimes und wirkt auf der Runtimes-Seite wie
-ein leeres Gerät, obwohl es die Hälfte eines laufenden Modells trägt.
+Decision (operator, 30.08.2026): so far MC does not know "one model across
+several devices" — runtimes.host_id is a SINGLE UUID. The operator's GLM
+cluster (alpha=head/rank0 with API, Beta=worker/rank1 headless, TP=2) shows
+this concretely: Beta has 0 bound runtimes and looks like an empty device on
+the Runtimes page, although it carries half of a running model.
 
-`runtimes.host_id` BLEIBT der Head — host_resolver bleibt unveraendert,
-Solo-Runtimes (die ganz ueberwiegende Mehrheit) haben 0 Zeilen in der neuen
-Tabelle. Nullbreaking Change: nichts an bestehendem Verhalten aendert sich,
-bevor jemand tatsaechlich eine Zeile in runtime_hosts anlegt.
+`runtimes.host_id` STAYS the head — host_resolver stays unchanged, solo
+runtimes (the vast majority) have 0 rows in the new table. Non-breaking
+change: nothing in existing behaviour changes before someone actually
+creates a row in runtime_hosts.
 
-`runtime_hosts` ist rein deklarativ (Phase 1b) — keine Multi-Host-
-Orchestrierung, die kommt bewusst spaeter. `runtimes.topology` (nullable
-JSON) ist die SOLL-Seite (z.B. {"nodes": 2, "tp_total": 2, "roles": [...]}),
-`runtime_hosts` ist die IST-Seite (welche Hosts tatsaechlich Mitglied sind).
+`runtime_hosts` is purely declarative (phase 1b) — no multi-host
+orchestration, that deliberately comes later. `runtimes.topology` (nullable
+JSON) is the TARGET side (e.g. {"nodes": 2, "tp_total": 2, "roles": [...]}),
+`runtime_hosts` is the ACTUAL side (which hosts really are members).
 
-Constraints stehen identisch im Modell (app/models/runtime_host.py) UND
-hier — Konvention aus models/group.py: Tests bauen die Tabellen aus dem
-Modell, Produktion aus der Migration; nur wenn beide dieselben Constraints
-tragen, prueft der Test das Produktionsverhalten.
+Constraints are identical in the model (app/models/runtime_host.py) AND
+here — convention from models/group.py: tests build the tables from the
+model, production from the migration; only when both carry the same
+constraints does the test check production behaviour.
 
 Revision ID: 0189_runtime_hosts_topology
 Revises: 0188_host_ssh_credential

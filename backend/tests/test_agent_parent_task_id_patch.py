@@ -224,7 +224,7 @@ async def test_non_lead_cannot_graft_onto_a_foreign_card(client, fake_redis):
     assert resp.status_code == 409, resp.text
     parent, _ = await _read_parent(task_id)
     assert parent is None
-    assert "Board-Lead" in resp.json()["detail"], (
+    assert "board lead" in resp.json()["detail"], (
         "die Ablehnung muss die Ausnahme benennen, sonst ist 'nicht deine Arbeit' "
         "von 'grundsaetzlich verboten' nicht zu unterscheiden"
     )
@@ -316,7 +316,7 @@ async def test_ancestor_cycle_refused(client, fake_redis):
         )
 
     assert resp.status_code == 409, resp.text
-    assert "Zyklus" in resp.json()["detail"]
+    assert "cycle" in resp.json()["detail"]
     parent, _ = await _read_parent(a)
     assert parent is None, "der Zyklus darf nicht geschrieben worden sein"
 
@@ -354,7 +354,7 @@ async def test_deep_ancestor_chain_refused_no_depth_bound(client, fake_redis):
         f"70er-Kette muss abgelehnt werden (Status {resp.status_code}) — "
         f"ein Depth-Cap laesst sie durch und schreibt den Zyklus"
     )
-    assert "Vorfahre" in resp.json()["detail"]
+    assert "ancestor" in resp.json()["detail"]
     parent, _ = await _read_parent(root)
     assert parent is None, "der Zyklus darf nicht geschrieben worden sein"
 
@@ -392,8 +392,8 @@ async def test_preexisting_cycle_in_chain_refused_with_repair_hint(client, fake_
 
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert "Zyklus" in detail, "der Befund muss den Zyklus benennen"
-    assert "repariert" in detail, "die Meldung muss die Reparatur nennen"
+    assert "cycle" in detail, "der Befund muss den Zyklus benennen"
+    assert "repaired" in detail, "die Meldung muss die Reparatur nennen"
     parent, _ = await _read_parent(t)
     assert parent is None, "in kaputte Daten darf nicht hineingeschrieben werden"
 

@@ -40,17 +40,17 @@ router = APIRouter(prefix="/api/v1/hosts", tags=["hosts"])
 
 _ALLOWED_KINDS = ("ssh", "flask_wol", "local", "agent")
 
-# Rezept-Umschalter P2: Geräterolle — nur head/worker oder leer. Die Rolle ist
-# eine Vorbelegung für den Duo-Dialog, keine Regel: sie sperrt nirgends etwas,
-# darum wird sie nur auf Tippfehler geprüft (models/host.normalise_role, dieselbe
-# Regel im Pairing-Code und im Passwort-Onboarding).
+# Recipe switcher P2: device role — only head/worker or empty. The role is a
+# preset for the duo dialog, not a rule: it locks nothing anywhere, so it is
+# only checked for typos (models/host.normalise_role, the same rule in the
+# pairing code and in password onboarding).
 _validate_role = normalise_role
 
 
 def _validate_fabric_ip(v: str | None) -> str | None:
-    """Trimmen, leer → None. P3 schreibt das Feld unverändert als
-    HEAD_IP/WORKER_IP in die .env des Rezepts — ein Leerzeichen dort wäre
-    eine tote Adresse (Review 03.09.2026)."""
+    """Trim, empty → None. P3 writes the field unchanged as HEAD_IP/WORKER_IP
+    into the recipe's .env — a space there would be a dead address
+    (review 03.09.2026)."""
     if v is None:
         return None
     v = v.strip()
@@ -110,8 +110,8 @@ class HostCreate(BaseModel):
     notes: str | None = None
     enabled: bool = True
     ui_order: int = 0
-    # Rezept-Umschalter P2: Geräterolle (head | worker | null) und die
-    # Verbund-Adresse, unter der sich die Boxen gegenseitig erreichen.
+    # Recipe switcher P2: device role (head | worker | null) and the cluster
+    # address under which the boxes reach each other.
     role: str | None = Field(default=None, max_length=16)
     fabric_ip: str | None = Field(default=None, max_length=128)
 
@@ -349,7 +349,7 @@ class HostOnboardBody(BaseModel):
     display_name: str | None = Field(default=None, max_length=128)
     bootstrap: bool = True
     install_agent: bool = True
-    # P2: Geräterolle darf auf jedem Weg mitkommen, der eine Box anlegt.
+    # P2: the device role may come along on every path that creates a box.
     role: str | None = Field(default=None, max_length=16)
 
     @field_validator("role")
@@ -364,7 +364,7 @@ async def onboard_host(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.ADMIN)),
 ):
-    """Starts the auto-onboarding job (Fleet & Rezepte v2, Phase 2) and
+    """Starts the auto-onboarding job (fleet & recipes v2, phase 2) and
     returns immediately — poll GET /onboard/{job_id}/log for progress.
     Admin-only + rate-limited: this endpoint points MC's own network
     position at an address the operator supplies, which is exactly the
@@ -669,7 +669,7 @@ async def host_metrics(
     - flask_wol → awake/health of the control server (mirrors flask_wol state)
     - local     → empty object with kind field (the MC host doesn't measure itself)
 
-    Side effect (Bühne v2 §6 PR 3): a reachable ssh/agent reading also feeds
+    Side effect (stage v2 §6 PR 3): a reachable ssh/agent reading also feeds
     the 1h Redis history ring (services/host_metrics_history), deduped to at
     most one point every HISTORY_DEDUPE_SECONDS — see
     GET /{host_id}/metrics/history below.
@@ -710,13 +710,13 @@ async def host_metrics(
 
     metrics = await runtime_manager.get_host_metrics(resolved)
     if host.kind in ("ssh", "agent") and metrics.get("reachable"):
-        # Bühne v2 §6 PR 3: dieser Endpoint wird vom Frontend alle 5s
-        # gepollt (SlotStage) — statt eines zweiten SSH-Wegs hängt sich der
-        # 1h-Verlaufsring hier mit an (dedupliziert, siehe host_metrics_history).
-        # Der ganze Block ist bewusst try/except-umschlossen (Review-Fund
-        # rev-437): ein Redis-Ausfall oder Serializer-Fehler beim Ring-Schreiben
-        # darf den eigentlichen Metrics-Poll der Seite nie mitreissen — die
-        # Telemetrie-Antwort geht in jedem Fall unverändert raus.
+        # Stage v2 §6 PR 3: the frontend polls this endpoint every 5 s
+        # (SlotStage) — instead of a second SSH path, the 1h history ring
+        # piggybacks here (deduplicated, see host_metrics_history).
+        # The whole block is deliberately wrapped in try/except (review finding
+        # rev-437): a Redis outage or serializer error while writing the ring
+        # must never take the page's actual metrics poll down with it — the
+        # telemetry answer always goes out unchanged.
         try:
             redis = await get_redis()
             await host_metrics_history.record_metrics_point_safe(redis, str(host.id), metrics)
@@ -806,14 +806,14 @@ async def host_metrics_history_endpoint(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """1h-Telemetrie-Verlauf je Host (Bühne v2 §6/§7 PR 3).
+    """1h telemetry history per host (stage v2 §6/§7 PR 3).
 
-    Punkte kommen ausschliesslich aus dem Schreibweg in host_metrics() oben —
-    kein eigener Sammler. Leerer Ring (z.B. frisch angelegter Host, oder noch
-    kein Poll seit Neustart) → ``points: []`` mit HTTP 200, nie ein Fehler.
-    Ein Redis-Ausfall beim Lesen selbst ist ebenfalls kein 5xx (Review-Fund
-    rev-437) — try/except um den ganzen Zugriff inkl. ``get_redis()``, wie
-    beim Schreibweg oben, mit derselben gedrosselten Log-Warnung."""
+    Points come exclusively from the write path in host_metrics() above —
+    no collector of its own. An empty ring (e.g. a freshly created host, or
+    no poll since restart yet) → ``points: []`` with HTTP 200, never an error.
+    A Redis outage while reading is not a 5xx either (review finding
+    rev-437) — try/except around the whole access incl. ``get_redis()``, as
+    in the write path above, with the same throttled log warning."""
     host = await _get_host(session, host_id)
     if not host:
         raise HTTPException(status_code=404, detail=f"Host '{host_id}' not found")
@@ -831,31 +831,31 @@ async def host_metrics_history_endpoint(
     }
 
 
-# ── Autostart je Box (Rezept-Umschalter P3, 04.09.2026) ──────────────────────
+# ── Autostart per box (recipe switcher P3, 04.09.2026) ───────────────────────
 #
-# Der EINE Schalter dafür, ob MC auf dieser Box von sich aus etwas startet.
-# Vorher gab es dafür nur einen Umweg: ``runtimes.enabled = false`` setzen,
-# damit der Wächter das Modell nicht mitten in einen Handtest hinein wieder
-# hochfährt. Das war ein Trick mit Nebenwirkungen (eine deaktivierte Runtime
-# verschwindet aus Listen). Jetzt sagt die Box selbst, ob sie automatisch
-# bedient werden will — und welches Rezept dann startet.
+# The ONE switch for whether MC starts anything on this box on its own.
+# Before, there was only a detour: set ``runtimes.enabled = false`` so that
+# the watcher would not bring the model back up in the middle of a hand test.
+# That was a trick with side effects (a disabled runtime disappears from
+# lists). Now the box itself says whether it wants to be served
+# automatically — and which recipe then starts.
 
 
 class HostAutostartBody(BaseModel):
-    """``enabled`` ist Pflicht (es ist ein Schalter), ``recipe_slug`` optional:
-    ohne Angabe bleibt das Rezept, das zuletzt über den Umschalter startete."""
+    """``enabled`` is required (it is a switch), ``recipe_slug`` optional:
+    without it, the recipe last started through the switcher stays."""
 
     enabled: bool
     recipe_slug: str | None = Field(default=None, max_length=64)
 
 
 async def _autostart_view(session: AsyncSession, host: Host) -> dict:
-    """Der Zustand des Schalters, fertig gerechnet — die Oberfläche zeigt nur.
+    """The switch's state, fully computed — the UI only displays it.
 
-    ``via_head`` beantwortet die Frage, die eine Worker-Box sonst falsch
-    beantworten würde: „warum habe ich keinen eigenen Schalter?". Sie ist
-    Mitglied eines Verbunds; gestartet wird er über den Head, und der Schalter
-    steht dort.
+    ``via_head`` answers the question a worker box would otherwise answer
+    wrongly: "why do I have no switch of my own?". It is a member of a
+    cluster; the cluster is started through the head, and the switch lives
+    there.
     """
     from app.models.local_recipe import LocalRecipe
     from app.models.runtime_host import RuntimeHost
@@ -907,7 +907,7 @@ async def get_host_autostart(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Steht der Autostart dieser Box an oder aus — und für welches Rezept?"""
+    """Is this box's autostart on or off — and for which recipe?"""
     host = await _get_host(session, host_id)
     if not host:
         raise HTTPException(status_code=404, detail=f"Host '{host_id}' not found")
@@ -921,8 +921,8 @@ async def set_host_autostart(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.ADMIN)),
 ):
-    """Schalter umlegen. Admin-only aus demselben Grund wie der Rezept-Start:
-    hier wird entschieden, ob eine Box von sich aus Befehle bekommt."""
+    """Flip the switch. Admin-only for the same reason as the recipe start:
+    this decides whether a box gets commands on its own."""
     from app.models.local_recipe import LocalRecipe
     from app.services.activity import emit_event
 
@@ -939,9 +939,9 @@ async def set_host_autostart(
                 detail=f"Recipe '{slug}' is not in the catalog — create it first, then enable.",
             )
         host.autostart_recipe_slug = slug
-    # Einschalten, ohne je ein Rezept gestartet zu haben, wäre ein Schalter ins
-    # Leere: MC wüsste nicht, was es starten soll. Lieber ein Satz als ein
-    # stiller Schalter, der nie etwas tut.
+    # Switching on without ever having started a recipe would be a switch into
+    # the void: MC would not know what to start. Better a sentence than a
+    # silent switch that never does anything.
     if body.enabled and not host.autostart_recipe_slug:
         raise HTTPException(
             status_code=422,

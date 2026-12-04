@@ -432,8 +432,8 @@ async def _authenticate_user(
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=(
-                    f"Agent-Token darf User-Routes nicht nutzen. "
-                    f"Verwende {suggestion} statt {path} (agent-scoped endpoint)."
+                    f"An agent token may not use user routes. "
+                    f"Use {suggestion} instead of {path} (agent-scoped endpoint)."
                 ),
             )
         if match == "prefix":
@@ -443,17 +443,17 @@ async def _authenticate_user(
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=(
-                    f"Agent-Token darf User-Routes nicht nutzen. "
-                    f"Agent-scoped endpoints für {path} liegen unter "
+                    f"An agent token may not use user routes. "
+                    f"Agent-scoped endpoints for {path} live under "
                     f"{suggestion}/... (agent-scoped endpoint)."
                 ),
             )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=(
-                f"Agent-Token darf User-Routes nicht nutzen. "
-                f"Für {path} gibt es keinen agent-scoped Endpoint — "
-                f"das macht der Operator-Login."
+                f"An agent token may not use user routes. "
+                f"There is no agent-scoped endpoint for {path} — "
+                f"that is done by the operator login."
             ),
         )
 

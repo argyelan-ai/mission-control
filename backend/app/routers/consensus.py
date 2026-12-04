@@ -45,9 +45,9 @@ class ConsensusRequest(BaseModel):
     @classmethod
     def validate_agent_count(cls, v: list[uuid.UUID]) -> list[uuid.UUID]:
         if len(v) < 2:
-            raise ValueError("Mindestens 2 Agents fuer Konsens noetig")
+            raise ValueError("Consensus needs at least 2 agents")
         if len(v) > 6:
-            raise ValueError("Maximal 6 Agents fuer Konsens")
+            raise ValueError("Consensus allows at most 6 agents")
         return v
 
 
@@ -83,19 +83,19 @@ async def create_consensus(
     if not board_id and agent.board_id:
         board_id = agent.board_id
     if not board_id:
-        raise HTTPException(400, "board_id muss angegeben werden oder Agent muss einem Board zugewiesen sein")
+        raise HTTPException(400, "board_id must be given, or the agent must be assigned to a board")
 
     # Verify board exists
     board = await session.get(Board, board_id)
     if not board:
-        raise HTTPException(404, f"Board {board_id} nicht gefunden")
+        raise HTTPException(404, f"Board {board_id} not found")
 
     # Verify all agents exist
     target_agents: list[Agent] = []
     for aid in body.agent_ids:
         ag = await session.get(Agent, aid)
         if not ag:
-            raise HTTPException(404, f"Agent {aid} nicht gefunden")
+            raise HTTPException(404, f"Agent {aid} not found")
         target_agents.append(ag)
 
     agent_names = [a.name for a in target_agents]
@@ -193,7 +193,7 @@ async def get_consensus_status(
     """Fetch status and results of a consensus request."""
     root_task = await session.get(Task, consensus_id)
     if not root_task:
-        raise HTTPException(404, "Konsens-Task nicht gefunden")
+        raise HTTPException(404, "Consensus task not found")
 
     # Load subtasks
     result = await session.exec(

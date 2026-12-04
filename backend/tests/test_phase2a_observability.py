@@ -126,7 +126,7 @@ async def test_review_blocked_without_evidence(client):
         )
 
     assert resp.status_code == 409, f"Expected 409, got {resp.status_code}: {resp.text}"
-    assert "Evidence erforderlich" in resp.json()["detail"]
+    assert "Evidence required" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio

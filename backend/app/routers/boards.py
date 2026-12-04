@@ -319,7 +319,7 @@ async def delete_project(
         delete(PlannerMessage).where(PlannerMessage.project_id == project_id)
     )
 
-    # Referenz-Dateien (ADR-053): Projekt-Referenzen (Rows + Dateien) mitlöschen.
+    # Reference files (ADR-053): delete the project references (rows + files) too.
     from app.services.reference_cleanup import delete_references_for
     await delete_references_for(session, project_id=project_id)
 
@@ -329,8 +329,8 @@ async def delete_project(
     )
     task_ids = list(task_ids_result.all())
 
-    # Task-Referenzen der Projekt-Tasks (ADR-053) — die Tasks selbst werden
-    # unten per Bulk-SQL gelöscht, ohne den Task-Delete-Endpoint zu passieren.
+    # Task references of the project's tasks (ADR-053) — the tasks themselves
+    # are deleted below via bulk SQL, without passing the task delete endpoint.
     from app.services.reference_cleanup import delete_references_for_tasks
     await delete_references_for_tasks(session, task_ids)
 

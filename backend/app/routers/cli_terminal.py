@@ -958,7 +958,7 @@ def _hermes_ws_send_keys(message: str) -> dict:
             capture_output=True,
         )
         pane_mode = probe.stdout.decode(errors="replace").strip() if probe.returncode == 0 else ""
-    except Exception:  # noqa: BLE001 — Probe unmoeglich: send-keys entscheidet selbst
+    except Exception:  # noqa: BLE001 — probe impossible: send-keys decides itself
         pane_mode = ""
     if pane_mode:
         logger.warning(
@@ -1319,7 +1319,7 @@ async def _host_agent_lifecycle(agent: Agent, action: str) -> dict:
 # ── Host Agent Process Restart + Orphan Sweep (Task #19, 2026-08-08) ────────
 #
 # Different from _host_agent_lifecycle("restart") above (a plain `launchctl
-# kickstart`): this is the "Prozess neu starten" button for the agent-detail
+# kickstart`): this is the "Restart process" button for the agent-detail
 # UI. It exists because a plain plist reload was found to leave the OLD
 # process tree running — 13 orphaned host processes were found live on
 # 2026-08-08 (oldest since 20.07), one of which kept serving real dispatches
@@ -1459,7 +1459,7 @@ async def _restart_hermes_worker_session() -> str:
     reaches entrypoint.sh — and therefore never reruns
     scripts/hermes-config-patch.py, which is what syncs ~/.hermes/config.yaml
     (model.default/base_url) from the current agent.env (ADR-064). Live bug
-    2026-08-08/09 (Task #25): "Prozess neu starten" reported success while
+    2026-08-08/09 (Task #25): "Restart process" reported success while
     the Hermes TUI kept running the stale model.
 
     The bridge process was just kickstarted by the caller, so its HTTP
@@ -1747,7 +1747,7 @@ async def restart_host_agent_process(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """"Prozess neu starten" — orphan sweep + full launchd process restart.
+    """"Restart process" — orphan sweep + full launchd process restart.
 
     See _host_agent_process_restart docstring: this is stronger than
     /restart above (plain kickstart). Denies the retired ai.hermes.gateway
@@ -1832,13 +1832,13 @@ async def restart_agent_container(
 
 
 async def _create_agent_container(agent: Agent) -> dict[str, str]:
-    """Erzeugt den Container eines Agenten aus der compose-Datei.
+    """Create an agent's container from the compose file.
 
-    Fuer einen frisch angelegten Agenten existiert noch kein Container:
-    ``POST /agents`` schreibt die DB-Zeile, ``POST /provision`` die Dateien und
-    den compose-Service — der Container selbst entstand bisher erst beim
-    naechsten ``start-all.sh``. Wir gehen denselben Weg wie force-recreate
-    (``docker compose up -d``), der einen fehlenden Container mit anlegt.
+    A freshly created agent has no container yet: ``POST /agents`` writes
+    the DB row, ``POST /provision`` the files and the compose service — the
+    container itself used to appear only at the next ``start-all.sh``. We
+    take the same path as force-recreate (``docker compose up -d``), which
+    creates a missing container along the way.
     """
     from app.services.docker_agent_sync import restart_docker_agent_container
 
@@ -1966,13 +1966,13 @@ async def force_recreate_agent_container(
     if preflight:
         raise HTTPException(status_code=503, detail=preflight)
 
-    # Plattenplatz-Preflight — dieselbe Pruefung wie im Runtime-Switch-Weg
-    # (docker_agent_sync.restart_docker_agent_container). Ein Recreate baut
-    # nichts, belegt aber ein beschreibbares Layer; auf einer vollen Platte
-    # scheitert er mit dem rohen "no space left on device", das den Vorfall
-    # vom 2026-09-16 undiagnostizierbar machte. 507 (Insufficient Storage) ist
-    # hier die genaue Antwort: 503 waere "voruebergehend nicht verfuegbar",
-    # aber der Platz wird nicht von allein wiederkommen.
+    # Disk space preflight — the same check as in the runtime switch path
+    # (docker_agent_sync.restart_docker_agent_container). A recreate builds
+    # nothing but takes a writable layer; on a full disk it fails with the
+    # raw "no space left on device" that made the 2026-09-16 incident
+    # undiagnosable. 507 (Insufficient Storage) is the exact answer here:
+    # 503 would be "temporarily unavailable", but the space will not come
+    # back by itself.
     from app.services.disk_preflight import build_preflight_error as disk_build_preflight_error
 
     disk_error = disk_build_preflight_error()

@@ -620,7 +620,7 @@ async def test_visual_verify_login_failed_returns_422(client, fake_redis):
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["error"] == "form_login_failed"
-    assert "Login-URL" in detail["message"]
+    assert "login URL" in detail["message"]
     # NO Telegram send if login failed
     mock_send_report.assert_not_called()
 

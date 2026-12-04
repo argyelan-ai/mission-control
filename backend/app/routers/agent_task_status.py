@@ -150,7 +150,7 @@ async def _handle_callback_resume(session: AsyncSession, subtask):
     if subtask.status not in ("done", "failed"):
         return
 
-    # Primaerpfad: Parent ueber blocked_by_task_id finden
+    # Primary path: find the parent via blocked_by_task_id
     parent_result = await session.exec(
         select(Task).where(Task.blocked_by_task_id == subtask.id)
     )
@@ -339,12 +339,12 @@ async def _deliver_root_callback(session: AsyncSession, subtask) -> None:
                 )
             except Exception as e:
                 logger.warning(
-                    "Root-Callback: DM-Zustellung an %s fehlgeschlagen: %s",
+                    "Root callback: DM delivery to %s failed: %s",
                     subtask.callback_agent_id, e,
                 )
         else:
             logger.warning(
-                "Root-Callback: callback_agent_id %s existiert nicht mehr (task %s)",
+                "Root callback: callback_agent_id %s no longer exists (task %s)",
                 subtask.callback_agent_id, subtask.id,
             )
 
@@ -363,7 +363,7 @@ async def _deliver_root_callback(session: AsyncSession, subtask) -> None:
         },
     )
     logger.info(
-        "Root-Callback: task %s (kein Parent) → DM-Thread + Event fuer callback_agent_id %s",
+        "Root callback: task %s (no parent) → DM thread + event for callback_agent_id %s",
         subtask.id, subtask.callback_agent_id,
     )
 
@@ -423,7 +423,7 @@ async def _handle_phase_completion_push(session: AsyncSession, completed_subtask
     board_lead = bl_result.first()
     if board_lead is None:
         logger.warning(
-            "Phase-completion push: no Board Lead on board %s — watchdog fallback übernimmt",
+            "Phase-completion push: no Board Lead on board %s — the watchdog fallback takes over",
             parent.board_id,
         )
         return
@@ -433,12 +433,12 @@ async def _handle_phase_completion_push(session: AsyncSession, completed_subtask
         approval = await create_phase_approval_task(session, parent, board_lead)
         if approval is not None:
             logger.info(
-                "Phase-completion push: '%s' → approval %s für %s erstellt",
+                "Phase-completion push: '%s' → approval %s created for %s",
                 parent.title[:50], approval.id, board_lead.name,
             )
     except Exception as e:
         logger.warning(
-            "Phase-completion push failed for parent %s: %s — watchdog fallback übernimmt",
+            "Phase-completion push failed for parent %s: %s — the watchdog fallback takes over",
             parent.id, e,
         )
 
@@ -464,11 +464,11 @@ async def dispatch_callback_to_parent(parent_task_id, subtask_id):
 
         target_agent_id = parent.callback_agent_id or parent.assigned_agent_id
         if not target_agent_id:
-            logger.info("Callback: Parent %s hat keinen Ziel-Agent, skip message", parent.id)
+            logger.info("Callback: parent %s has no target agent, skip message", parent.id)
             return
         target_agent = await session.get(Agent, target_agent_id)
         if not target_agent:
-            logger.info("Callback: Ziel-Agent %s nicht gefunden, skip message", target_agent_id)
+            logger.info("Callback: target agent %s not found, skip message", target_agent_id)
             return
 
         last_comment = (
@@ -500,7 +500,7 @@ async def dispatch_callback_to_parent(parent_task_id, subtask_id):
         ))
         await session.commit()
         logger.info(
-            "Callback-Resume: TaskComment fuer %s (parent %s) geschrieben",
+            "Callback resume: TaskComment for %s (parent %s) written",
             target_agent.name, parent.id,
         )
 
@@ -564,7 +564,7 @@ async def dispatch_resume_to_agent(subtask):
             comment_type="help_request_resume",
         ))
         await session.commit()
-        logger.info("Resume TaskComment fuer %s (task %s) geschrieben", waiting_agent.name, parent.id)
+        logger.info("Resume TaskComment for %s (task %s) written", waiting_agent.name, parent.id)
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -582,15 +582,15 @@ class AgentTaskCreate(BaseModel):
     parent_task_id: uuid.UUID | None = None
     assigned_agent_id: uuid.UUID | None = None  # Explicit agent assignment (for orchestrator)
     depends_on: list[uuid.UUID] = []  # Task IDs this task waits on
-    # Registry-Repo-Bindung (ADR-052) am agenten-seitigen Create — bisher
-    # konnte ein Board Lead das nur ueber die Operator-Route setzen. UUID
-    # oder Name-Slug ("owner/name" bzw. nur "name"); Aufloesung + Aktiv-Check
-    # server-seitig, siehe app.services.repo_registry.resolve_repo_ref.
+    # Registry repo binding (ADR-052) on the agent-side create — so far a
+    # board lead could only set it via the operator route. UUID or name slug
+    # ("owner/name" or just "name"); resolution + active check server-side,
+    # see app.services.repo_registry.resolve_repo_ref.
     repo_id: str | None = None
-    # Bewusster Ausweg aus dem Repo-Bindungs-Waechter (app/services/repo_binding.py)
-    # — dieselbe Regel wie bei `mc delegate --no-repo-reason`: eine Karte, die
-    # konkrete Datei-Fundstellen nennt, aber kein Repo/Projekt bindet, wird
-    # abgelehnt. Der Grund dokumentiert die Ausnahme an der Karte.
+    # Deliberate way out of the repo-binding guard (app/services/repo_binding.py)
+    # — the same rule as `mc delegate --no-repo-reason`: a card that names
+    # concrete file references but binds no repo/project is rejected. The
+    # reason records the exception on the card.
     no_repo_reason: str | None = None
     is_auto_created: bool = True
     auto_reason: str | None = None
@@ -608,8 +608,8 @@ class AgentTaskCreate(BaseModel):
     target_url: str | None = None
     acceptance_criteria: str | None = None
     requires_auth: bool = False
-    source_task_id: uuid.UUID | None = None  # Fuer review: Referenz zum reviewten Task
-    expected_content: str | None = None  # Fuer visual_proof: erwarteter sichtbarer Inhalt
+    source_task_id: uuid.UUID | None = None  # for review: reference to the reviewed task
+    expected_content: str | None = None  # for visual_proof: expected visible content
     # Completion Contract
     report_back_required: bool = False
     report_back_channel: str | None = None       # "telegram" | "discord"
@@ -619,7 +619,7 @@ class AgentTaskCreate(BaseModel):
     credentials: str | None = None
     # Requester / Origin Tracking
     requester_channel: str | None = None  # "telegram" | "discord" | "web" | "agent"
-    requester_id: str | None = None       # Chat-ID, User-ID, oder Agent-UUID
+    requester_id: str | None = None       # chat ID, user ID, or agent UUID
     # The conversation the order came from (thread-anchor fix 2026-08-05).
     # The final report is mirrored into it server-side; delegated subtasks
     # inherit it. Must be a thread the creating agent takes part in.
@@ -651,7 +651,7 @@ class AgentTaskUpdate(BaseModel):
     # Structured blocker (optional — only relevant for status: blocked)
     blocker_type: str | None = None       # missing_info | technical_problem | decision_needed | permission_needed | dependency_blocked | other
     blocker_description: str | None = None  # What is the problem?
-    blocker_question: str | None = None     # Konkrete Frage an den Operator
+    blocker_question: str | None = None     # concrete question to the operator
     # Callback wait (Boss pattern): points to the subtask being waited on
     blocked_by_task_id: uuid.UUID | None = None
     # Explicit PR reference (Task dd4bf92c, 2026-09-13): agents on the
@@ -705,7 +705,7 @@ class ReportBackUpdate(BaseModel):
 
 class CheckpointCreate(BaseModel):
     """Agent writes a checkpoint — brief work status + optional structured data."""
-    state_summary: str  # max ~500 Zeichen Freitext
+    state_summary: str  # max ~500 characters of free text
     checkpoint_type: Literal["auto", "manual"] = "manual"
     context_data: dict | None = None  # erledigte_schritte, naechste_schritte, artefakte
 
@@ -714,9 +714,9 @@ class CheckpointCreate(BaseModel):
     def summary_not_empty(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("state_summary darf nicht leer sein")
+            raise ValueError("state_summary must not be empty")
         if len(v) > 2000:
-            raise ValueError("state_summary max 2000 Zeichen")
+            raise ValueError("state_summary max 2000 characters")
         return v
 
     @field_validator("context_data")
@@ -732,7 +732,7 @@ class CheckpointCreate(BaseModel):
             if keyword in dump and any(
                 c in dump for c in ["=", ":", "bearer"]
             ):
-                raise ValueError(f"context_data darf keine Secrets enthalten (gefunden: {keyword})")
+                raise ValueError(f"context_data must not contain secrets (found: {keyword})")
         return v
 
 
@@ -804,7 +804,7 @@ async def get_next_task(
     if active:
         return Response(status_code=204)
 
-    # 2. Zugewiesene inbox-Tasks laden
+    # 2. Load assigned inbox tasks
     # dispatch_phase guard: tasks with "planning" are NOT available (must be promoted first)
     # C2 (PR #533 Nacharbeit): same guard as the poll-claim path (agents.py
     # candidates query) — a lead-held card (run_control=manual_hold) or an
@@ -840,7 +840,7 @@ async def get_next_task(
         if task.parent_task_id is None and not agent.is_board_lead:
             continue
 
-        # Task aktivieren
+        # Activate the task
         # M6 (PR #478 review): a lost lock_and_set() race here means another
         # poller grabbed this exact candidate between our SELECT and the
         # locked re-read — precisely the race this endpoint exists to
@@ -865,7 +865,7 @@ async def get_next_task(
         # have a prior started_at that must not be reset.
         if task.started_at is None:
             task.started_at = utcnow()
-        task.ack_at = utcnow()  # Pull = impliziter ACK
+        task.ack_at = utcnow()  # pull = implicit ACK
         task.dispatch_phase = None  # reset the gate (like push dispatch)
         task.updated_at = utcnow()
         # Set the active-task lock. Workers in subagent-dispatch mode
@@ -895,7 +895,7 @@ async def get_next_task(
             board_id=board_id, task_id=task.id, agent_id=agent.id,
         )
 
-        # Kontext aufbauen
+        # Build the context
         from app.services.dispatch import _build_dispatch_message
         context = await _build_dispatch_message(task, agent, session)
 
@@ -937,7 +937,7 @@ async def agent_list_tasks(
     result = await session.exec(query)
     tasks = result.all()
 
-    # Agent-Namen aufloesen
+    # Resolve agent names
     agent_ids = {t.assigned_agent_id for t in tasks if t.assigned_agent_id}
     agent_map: dict[str, str] = {}
     if agent_ids:
@@ -980,7 +980,7 @@ async def agent_get_task_detail(
     if not task or task.board_id != board_id:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    # Agent-Name aufloesen
+    # Resolve the agent name
     assigned_name = None
     if task.assigned_agent_id:
         assigned = await session.get(Agent, task.assigned_agent_id)
@@ -1023,7 +1023,7 @@ async def agent_delete_task(
 
     title = task.title
 
-    # Subtasks: parent_task_id loesen
+    # Subtasks: clear parent_task_id
     for sub in (await session.exec(select(Task).where(Task.parent_task_id == task_id))).all():
         sub.parent_task_id = None
         session.add(sub)
@@ -1048,28 +1048,28 @@ async def agent_delete_task(
     )).all():
         await session.delete(dep)
 
-    # Agent current_task_id loesen
+    # Clear agent current_task_id
     for ag in (await session.exec(select(Agent).where(Agent.current_task_id == task_id))).all():
         ag.current_task_id = None
         session.add(ag)
 
-    # Loops (ADR-051): geloeschter Runden-Task = Fehlrunde (volle Wertung
-    # inkl. Circuit-Breaker) + FK-Referenzen loesen.
+    # Loops (ADR-051): a deleted round task = failed round (full scoring
+    # incl. circuit breaker) + clear FK references.
     from app.services.loop_runner import handle_round_task_deleted
     await handle_round_task_deleted(session, task_id)
 
-    # Referenz-Dateien (ADR-053): Rows + Dateien mitloeschen.
+    # Reference files (ADR-053): delete rows + files too.
     from app.services.reference_cleanup import delete_references_for
     await delete_references_for(session, task_id=task_id)
-    # E2E-Medien (Playwright-MCP-Videos/Screenshots) des Tasks miträumen —
-    # best-effort, blockiert den Delete nie (Fund 05.07.).
+    # Clean up the task's E2E media (Playwright MCP videos/screenshots) too —
+    # best-effort, never blocks the delete (finding 05.07.).
     from app.services.mcp_media_cleanup import delete_mcp_media_for_task
     try:
         delete_mcp_media_for_task(task_id)
     except Exception:
         pass
 
-    # file_index: task_id-Provenance loesen (FK wuerde den Delete blocken).
+    # file_index: clear the task_id provenance (the FK would block the delete).
     from app.models.file_index import FileIndexEntry
     for fi in (await session.exec(
         select(FileIndexEntry).where(FileIndexEntry.task_id == task_id)
@@ -1169,7 +1169,7 @@ async def agent_create_task(
         raise HTTPException(status_code=403, detail="Agent not assigned to this board")
 
     # ── Duplicate Root Guard (Idempotency) ────────────────────────
-    # Verhindert doppelte Root-Tasks durch Retry/Unsicherheit.
+    # Prevents duplicate root tasks from retries/uncertainty.
     # Only roots (no parent_task_id), only within a 60s window, only same channel+sender.
     if not payload.parent_task_id:
         import re as _re
@@ -1196,15 +1196,15 @@ async def agent_create_task(
             for _existing in _dup_result.all():
                 if _normalize_title(_existing.title) != _new_title:
                     continue
-                # inbox → immer dedupen
+                # inbox → always dedupe
                 if _existing.status == "inbox":
                     raise HTTPException(
                         status_code=409,
                         detail={
                             "error": "duplicate_root",
                             "existing_task_id": str(_existing.id),
-                            "message": f"Aehnlicher Root-Task existiert bereits (erstellt vor "
-                                       f"{int((utcnow() - _existing.created_at).total_seconds())}s)",
+                            "message": f"A similar root task already exists (created "
+                                       f"{int((utcnow() - _existing.created_at).total_seconds())}s ago)",
                         },
                     )
                 # in_progress → only if very fresh AND no children
@@ -1218,8 +1218,8 @@ async def agent_create_task(
                             detail={
                                 "error": "duplicate_root",
                                 "existing_task_id": str(_existing.id),
-                                "message": f"Aehnlicher Root-Task in Bearbeitung (erstellt vor "
-                                           f"{int((utcnow() - _existing.created_at).total_seconds())}s, noch keine Children)",
+                                "message": f"A similar root task is in progress (created "
+                                           f"{int((utcnow() - _existing.created_at).total_seconds())}s ago, no children yet)",
                             },
                         )
 
@@ -1229,9 +1229,9 @@ async def agent_create_task(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "Delegation braucht eine ausfuehrliche Beschreibung (mind. 50 Zeichen). "
-                    "Pflichtpunkte: Ziel, Kontext, Guardrails, erwarteter Output, Definition of Done. "
-                    "Wenn Credentials noetig sind: im credentials-Feld setzen oder den Operator fragen."
+                    "Delegation needs a detailed description (at least 50 characters). "
+                    "Required points: goal, context, guardrails, expected output, definition of done. "
+                    "If credentials are needed: set them in the credentials field or ask the operator."
                 ),
             )
 
@@ -1245,9 +1245,9 @@ async def agent_create_task(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Board Lead darf keine self-assigned Child-Tasks anlegen. "
-                "Nicht-codierende Eigenarbeit (pruefen, bewerten, zusammenfassen) "
-                "direkt auf dem Root-Task als Kommentar dokumentieren."
+                "A board lead may not create self-assigned child tasks. "
+                "Document non-coding own work (checking, assessing, summarising) "
+                "directly on the root task as a comment."
             ),
         )
 
@@ -1287,7 +1287,7 @@ async def agent_create_task(
     if hard_errors:
         raise HTTPException(
             status_code=422,
-            detail=f"Delegation Contract '{payload.delegation_type}' nicht erfuellt: "
+            detail=f"Delegation contract '{payload.delegation_type}' not met: "
                    + "; ".join(hard_errors),
         )
 
@@ -1303,14 +1303,14 @@ async def agent_create_task(
     effective_assignee = payload.assigned_agent_id or agent.id
 
     # Archived-agent guard: archived agents may not receive new tasks.
-    # Offline ist erlaubt (Pending-Queue / Re-Dispatch greift spaeter).
+    # Offline is allowed (pending queue / re-dispatch kicks in later).
     if payload.assigned_agent_id and payload.assigned_agent_id != agent.id:
         from app.models.agent import Agent as AgentModel
         target_agent = await session.get(AgentModel, payload.assigned_agent_id)
         if target_agent and target_agent.status == "archived":
             raise HTTPException(
                 422,
-                f"Agent '{target_agent.name}' ist archiviert und kann keine neuen Tasks erhalten.",
+                f"Agent '{target_agent.name}' is archived and cannot receive new tasks.",
             )
 
     # Closed-parent guard: no new children under a done/failed root.
@@ -1320,8 +1320,8 @@ async def agent_create_task(
         if parent_for_guard and parent_for_guard.status in ("done", "failed"):
             raise HTTPException(
                 422,
-                f"Parent-Task '{parent_for_guard.title[:50]}' ist bereits {parent_for_guard.status}. "
-                "Neue Arbeit muss als eigener Root-Task geplant werden.",
+                f"Parent task '{parent_for_guard.title[:50]}' is already {parent_for_guard.status}. "
+                "New work must be planned as its own root task.",
             )
         # Parent reopen: phase approval sets the parent to review as soon as all previous
         # subtasks are done. A subtask created afterward (e.g. Boss delegates a
@@ -1344,14 +1344,14 @@ async def agent_create_task(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "origin_thread_id verweist auf kein Gespraech, an dem du "
-                    "teilnimmst — Herkunft muss ein eigener Thread sein."
+                    "origin_thread_id does not point to a conversation you "
+                    "take part in — the origin must be your own thread."
                 ),
             )
 
-    # Registry-Repo-Bindung (ADR-052): gleiche Haerte wie die Operator-Route
-    # (routers/tasks.py create_task) — ein unbekanntes oder deaktiviertes
-    # Repo lehnt ab, statt das Feld still zu ignorieren.
+    # Registry repo binding (ADR-052): same strictness as the operator route
+    # (routers/tasks.py create_task) — an unknown or deactivated repo is
+    # rejected instead of silently ignoring the field.
     resolved_repo_id: uuid.UUID | None = None
     if payload.repo_id:
         from app.services.repo_registry import resolve_repo_ref
@@ -1359,7 +1359,7 @@ async def agent_create_task(
         if not chosen_repo or not chosen_repo.is_active:
             raise HTTPException(
                 status_code=400,
-                detail="repo_id verweist auf kein aktives Registry-Repo",
+                detail="repo_id does not point to an active registry repo",
             )
         resolved_repo_id = chosen_repo.id
 
@@ -1387,14 +1387,14 @@ async def agent_create_task(
             if board_for_default and board_for_default.default_project_id:
                 task_data["project_id"] = board_for_default.default_project_id
 
-    # Repo-Bindungs-Waechter — dieselbe Regel wie `mc delegate`
-    # (app/services/repo_binding.py). NACH der Projekt-Vererbung, weil erst
-    # hier feststeht, ob die Karte ein Projekt traegt; vorher schluege der
-    # Waechter auf jeder Karte mit Board-Default falsch an.
+    # Repo-binding guard — the same rule as `mc delegate`
+    # (app/services/repo_binding.py). AFTER the project inheritance, because
+    # only here is it settled whether the card carries a project; earlier the
+    # guard would fire wrongly on every card with a board default.
     from app.services.repo_binding import enforce_repo_binding, project_binds_repo
 
-    # Wie bei `mc delegate`: die geerbte `project_id` zaehlt nur, wenn das
-    # Projekt auch ein GitHub-Repo traegt — sonst bindet sie nichts.
+    # As with `mc delegate`: the inherited `project_id` only counts if the
+    # project also carries a GitHub repo — otherwise it binds nothing.
     inherited_project_id = task_data.get("project_id")
     inherited_project = (
         await session.get(Project, inherited_project_id)
@@ -1411,7 +1411,7 @@ async def agent_create_task(
 
     # ── Duplicate Child Guard (PRE-COMMIT) ─────────────────
     # Prevents an agent from getting two active subtasks under the same parent.
-    # Kriterien: gleicher Parent + gleicher zugewiesener Agent + aktiver Status.
+    # Criteria: same parent + same assigned agent + active status.
     if payload.parent_task_id and effective_assignee:
         existing_children = await session.exec(
             select(Task).where(
@@ -1427,11 +1427,11 @@ async def agent_create_task(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    f"Duplicate Child blockiert: {agent_name} hat bereits einen aktiven "
-                    f"Subtask unter diesem Parent: \"{active_sibling.title}\" "
+                    f"Duplicate child blocked: {agent_name} already has an active "
+                    f"subtask under this parent: \"{active_sibling.title}\" "
                     f"(status: {active_sibling.status}). "
-                    f"Bitte den bestehenden Task abschliessen, abbrechen oder neu zuweisen "
-                    f"bevor ein neuer erstellt wird."
+                    f"Please finish, cancel or reassign the existing task "
+                    f"before a new one is created."
                 ),
             )
 
@@ -1476,12 +1476,12 @@ async def agent_create_task(
     # bypasses both — the owner-fallback stays unreached there. Not fixed
     # here; #312 only closes the explicit-callback gap.
 
-    # Pre-Dispatch Gating: Agent-Bypass schliessen
-    # Ausfuehrbare Work Items → erzwungen "planning", sonst kein Gating (null).
-    # Executable = Fremd-Zuweisung UND (Subtask ODER Ersteller ist nicht Board Lead).
-    # Die zweite Bedingung (ADR-062) schliesst den dispatch_to_agent-Bypass: ein
-    # Nicht-Board-Lead (Jarvis) kann sonst einen parentlosen Root-Task an einen
-    # Worker haengen und ohne Risk-/Autonomy-Bewertung dispatchen.
+    # Pre-dispatch gating: close the agent bypass
+    # Executable work items → forced "planning", otherwise no gating (null).
+    # Executable = assigned to someone else AND (subtask OR creator is not board lead).
+    # The second condition (ADR-062) closes the dispatch_to_agent bypass: a
+    # non-board-lead (Jarvis) could otherwise hang a parentless root task on a
+    # worker and dispatch it without risk/autonomy assessment.
     from app.config import settings as _settings
     if _settings.enable_dispatch_gating:
         from app.services.dispatch_gating import is_executable_work_item
@@ -1529,7 +1529,7 @@ async def agent_create_task(
             evaluate_promote_decision, promote_task_to_ready, AUTO_PROMOTE, HIGH_RISK_TAGS,
         )
         try:
-            # Board-Lead-delegierte Tasks: autonomy_level inline setzen (wie Watchdog es tut)
+            # Tasks delegated by the board lead: set autonomy_level inline (as the watchdog does)
             if task.owner_agent_id and not task.autonomy_level:
                 _owner = await session.get(Agent, task.owner_agent_id)
                 # Phase 30: gateway_agent_id slug-match dropped (was a legacy
@@ -1565,7 +1565,7 @@ async def agent_create_task(
                 logger.info(
                     "Inline auto-promote: '%s' → ready (%s)", task.title[:50], _promote_reason
                 )
-                # Dispatch laeuft unten normal weiter
+                # Dispatch continues normally below
             else:
                 _skip_dispatch = True
                 dispatch_info = {"status": "planning", "reason": _promote_reason}
@@ -1675,7 +1675,7 @@ async def agent_create_task(
             await session.commit()
             logger.info("Implicit ACK: parent task '%s' by %s (subtask created)", parent.title, agent.name)
 
-    # Response mit Dispatch-Feedback enrichen
+    # Enrich the response with dispatch feedback
     result = task.model_dump()
     result["assigned_agent_name"] = target_agent.name if target_agent else None
     if dispatch_info:
@@ -1691,7 +1691,7 @@ async def agent_create_task(
 # (approvals.py, resets status to inbox but never touches run_control).
 # Hold uses the pre-existing Task.run_control="manual_hold" value, which
 # is already wired into check_dispatch_allowed() and 10+ other dispatch
-# guards — a beantwortete Blocker-Eskalation only flips status back to
+# guards — an answered blocker escalation only flips status back to
 # inbox, it never clears run_control, so a hold survives it (see the
 # run_control filter added to the /me/poll inbox-candidates query above).
 # ─────────────────────────────────────────────────────────────────────
@@ -1711,7 +1711,7 @@ def _require_board_lead(agent: Agent, board_id: uuid.UUID) -> None:
     if not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur Board Leads duerfen die Queue steuern (hold/release/reassign)",
+            detail="Only board leads may steer the queue (hold/release/reassign)",
         )
 
 
@@ -1741,16 +1741,16 @@ async def agent_hold_task(
     if task.status != "inbox":
         raise HTTPException(
             status_code=409,
-            detail=f"Nur noch nicht dispatchte Karten (status=inbox) koennen gehalten werden, "
-                   f"aktueller Status: {task.status}",
+            detail=f"Only cards not yet dispatched (status=inbox) can be held, "
+                   f"current status: {task.status}",
         )
     if task.run_control == "stopped":
         raise HTTPException(
             status_code=409,
-            detail="Task ist admin-gestoppt (run_control=stopped) — Resume laeuft ueber /stop /resume, nicht mc hold",
+            detail="Task is admin-stopped (run_control=stopped) — resume goes via /stop /resume, not mc hold",
         )
     if not payload.reason or not payload.reason.strip():
-        raise HTTPException(status_code=422, detail="reason ist Pflicht und darf nicht leer sein")
+        raise HTTPException(status_code=422, detail="reason is required and must not be empty")
 
     task.run_control = "manual_hold"
     task.hold_reason = payload.reason.strip()
@@ -1782,7 +1782,7 @@ async def agent_release_task(
     if task.run_control != "manual_hold":
         raise HTTPException(
             status_code=409,
-            detail=f"Task ist nicht im Hold-Zustand (run_control={task.run_control})",
+            detail=f"Task is not on hold (run_control={task.run_control})",
         )
 
     task.run_control = None
@@ -1828,7 +1828,7 @@ async def agent_reassign_task(
     if task.status in ("done", "failed"):
         raise HTTPException(
             status_code=409,
-            detail=f"Task ist bereits abgeschlossen (status={task.status}) — kein Reassign moeglich",
+            detail=f"Task is already closed (status={task.status}) — no reassign possible",
         )
 
     target: Agent | None = None
@@ -1856,7 +1856,7 @@ async def agent_reassign_task(
         target = result.first()
 
     if target is None:
-        raise HTTPException(status_code=404, detail=f"Ziel-Agent '{payload.to}' nicht auf diesem Board gefunden")
+        raise HTTPException(status_code=404, detail=f"Target agent '{payload.to}' not found on this board")
 
     old_agent_id = task.assigned_agent_id
     old_agent_name = None
@@ -1979,9 +1979,9 @@ async def agent_update_task(
     # Phase A: warn only. Phase B (ENFORCE_DISPATCH_ATTEMPT_ID=true): hard 409.
     #
     # Two error classes are distinguished:
-    # 1. Header fehlt komplett (received=None) → "missing_dispatch_attempt_id"
-    # 2. Header mit altem Wert (received != expected) → "stale_dispatch_attempt_id"
-    # Agent braucht beide Unterscheidung um korrekt zu reagieren.
+    # 1. Header missing entirely (received=None) → "missing_dispatch_attempt_id"
+    # 2. Header with an old value (received != expected) → "stale_dispatch_attempt_id"
+    # The agent needs this distinction to react correctly.
     _req_attempt_id = request.headers.get("X-Dispatch-Attempt-Id")
     if task.dispatch_attempt_id and _req_attempt_id != task.dispatch_attempt_id:
         from app.config import settings as _settings
@@ -2011,9 +2011,9 @@ async def agent_update_task(
             _log_args = (agent.name, task.dispatch_attempt_id, task.title)
         else:
             _error_detail = (
-                f"Stale dispatch_attempt_id — dein Run ist veraltet. "
-                f"Erwartet: {task.dispatch_attempt_id}, gesendet: {_req_attempt_id}. "
-                f"Der Task wurde neu dispatcht — dein Update stammt von einem alten Run."
+                f"Stale dispatch_attempt_id — your run is outdated. "
+                f"Expected: {task.dispatch_attempt_id}, sent: {_req_attempt_id}. "
+                f"The task was dispatched again — your update comes from an old run."
             )
             _event_type = "task.stale_update_rejected"
             _event_msg = f"Stale Update von {agent.name} auf '{task.title}' abgelehnt (falsche dispatch_attempt_id)"
@@ -2022,15 +2022,15 @@ async def agent_update_task(
 
         if _settings.enforce_dispatch_attempt_id:
             logger.warning(_log_msg, *_log_args)
-            # Differenzierte Event-Emission (2026-05-18):
+            # Differentiated event emission (2026-05-18):
             # - missing_header = Agent-Briefing/Tool-Wahl-Problem (z.B. raw curl
             #   instead of `mc done`). The 409 HTTP response nudges the agent
             #   toward the fix and produces the self-recovery we see in the
             #   logs. Discord noise on every dispatch has zero added value.
             #   Just log.warning, no emit_event.
             # - stale_value = a REAL run conflict (an old run writes after
-            #   Stop/Requeue). Bleibt Event mit severity=warning, weil es
-            #   Aufschluss ueber kaputte Run-Lifecycles gibt.
+            #   Stop/Requeue). Stays an event with severity=warning, because it
+            #   reveals broken run lifecycles.
             if not _header_missing:
                 await emit_event(
                     session, _event_type, _event_msg,
@@ -2040,7 +2040,7 @@ async def agent_update_task(
                 )
             raise HTTPException(status_code=409, detail=_error_detail)
         elif _req_attempt_id is not None:
-            # Header gesendet aber falsch → immer warnen (auch in Phase A)
+            # Header sent but wrong → always warn (also in phase A)
             logger.warning(_log_msg, *_log_args)
             await emit_event(
                 session, "task.stale_update_warning",
@@ -2068,7 +2068,7 @@ async def agent_update_task(
         if not allowed:
             raise HTTPException(
                 status_code=403,
-                detail="Agent darf nur eigene Tasks aendern",
+                detail="An agent may only change its own tasks",
             )
 
     updates = payload.model_dump(exclude_none=True)
@@ -2140,8 +2140,8 @@ async def agent_update_task(
             raise HTTPException(
                 status_code=403,
                 detail=(
-                    "assigned_agent_id aendern duerfen nur Board-Leads. "
-                    "Wende dich an den Operator / Board-Lead."
+                    "Only board leads may change assigned_agent_id. "
+                    "Ask the operator / board lead."
                 ),
             )
         _new_assignee = updates["assigned_agent_id"]
@@ -2150,7 +2150,7 @@ async def agent_update_task(
             if _assignee is None or _assignee.board_id != board_id:
                 raise HTTPException(
                     status_code=422,
-                    detail="assigned_agent_id: Agent existiert nicht oder gehoert nicht zu diesem Board.",
+                    detail="assigned_agent_id: agent does not exist or does not belong to this board.",
                 )
         _old_assigned = task.assigned_agent_id
         if _new_assignee != _old_assigned:
@@ -2211,26 +2211,26 @@ async def agent_update_task(
         if _new_parent_id == task.id:
             raise HTTPException(
                 status_code=409,
-                detail=f"parent_task_id: Task {task.id} kann nicht sein eigener Parent sein.",
+                detail=f"parent_task_id: task {task.id} cannot be its own parent.",
             )
         _new_parent = await session.get(Task, _new_parent_id)
         if _new_parent is None:
             raise HTTPException(
                 status_code=404,
-                detail=f"parent_task_id: Parent-Task {_new_parent_id} existiert nicht.",
+                detail=f"parent_task_id: parent task {_new_parent_id} does not exist.",
             )
         if _new_parent.board_id != board_id:
             raise HTTPException(
                 status_code=403,
-                detail="parent_task_id: Parent-Task gehoert nicht zu diesem Board.",
+                detail="parent_task_id: parent task does not belong to this board.",
             )
         if _new_parent.status in ("done", "archived", "failed"):
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"parent_task_id: Parent-Task {_new_parent.id} hat Status "
-                    f"'{_new_parent.status}' — eine abgeschlossene Karte kann "
-                    f"keine neuen Kinder mehr aufnehmen."
+                    f"parent_task_id: parent task {_new_parent.id} has status "
+                    f"'{_new_parent.status}' — a closed card cannot take "
+                    f"new children any more."
                 ),
             )
         # Only a Board Lead may graft onto an arbitrary card; everyone else
@@ -2240,10 +2240,10 @@ async def agent_update_task(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"parent_task_id: Parent-Task {_new_parent.id} ist nicht deine "
-                    f"eigene Arbeit (assigned_agent_id stimmt nicht mit dir "
-                    f"ueberein). Nur Board-Leads duerfen beliebige Karten als "
-                    f"Parent setzen."
+                    f"parent_task_id: parent task {_new_parent.id} is not your "
+                    f"own work (assigned_agent_id does not match you). "
+                    f"Only board leads may set any card as "
+                    f"parent."
                 ),
             )
         # Ancestor-cycle guard: walk the proposed parent's chain upward and
@@ -2272,21 +2272,20 @@ async def agent_update_task(
                 raise HTTPException(
                     status_code=409,
                     detail=(
-                        f"parent_task_id: Task {task.id} ist bereits Vorfahre von "
-                        f"{_new_parent.id} — dieser Parent wuerde einen Zyklus "
-                        f"erzeugen."
+                        f"parent_task_id: task {task.id} is already an ancestor of "
+                        f"{_new_parent.id} — this parent would create a cycle."
                     ),
                 )
             if _cursor_id in _seen:
                 raise HTTPException(
                     status_code=409,
                     detail=(
-                        f"parent_task_id: Die Parent-Kette von {_new_parent.id} "
-                        f"enthaelt bereits einen Zyklus — Task {_cursor_id} taucht "
-                        f"darin zweimal auf. Dieser Datenstand muss erst repariert "
-                        f"werden (parent_task_id der beteiligten Karte loesen, "
-                        f"z.B. per PATCH {{\"parent_task_id\": null}}); vorher kann "
-                        f"keine neue Verbindung gesetzt werden."
+                        f"parent_task_id: the parent chain of {_new_parent.id} "
+                        f"already contains a cycle — task {_cursor_id} appears "
+                        f"in it twice. This data must be repaired first "
+                        f"(clear parent_task_id of the card involved, "
+                        f"e.g. via PATCH {{\"parent_task_id\": null}}); until then "
+                        f"no new link can be set."
                     ),
                 )
             _seen.add(_cursor_id)
@@ -2327,7 +2326,7 @@ async def agent_update_task(
                 approval_signals = ["approved", "bestanden", "approve", "lgtm"]
                 if any(signal in content_lower for signal in approval_signals):
                     logger.warning(
-                        "Review-Safeguard: %s schrieb '%s' aber setzte in_progress — korrigiere zu done",
+                        "Review safeguard: %s wrote '%s' but set in_progress — correcting to done",
                         agent.name, recent_cmt.content[:80],
                     )
                     updates["status"] = "done"
@@ -2355,10 +2354,10 @@ async def agent_update_task(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"Self-review not allowed: Agent '{agent.name}' war als Bearbeiter "
-                    f"beteiligt und darf den eigenen Task nicht per PATCH auf 'done' "
-                    f"self-approven. Nutze den Review-Flow — `mc approve` durch einen "
-                    f"anderen Reviewer-Agent, oder POST "
+                    f"Self-review not allowed: agent '{agent.name}' worked on this "
+                    f"task and may not self-approve its own task via PATCH to 'done'. "
+                    f"Use the review flow — `mc approve` by another "
+                    f"reviewer agent, or POST "
                     f"/api/v1/agent/boards/{board_id}/tasks/{task.id}/review."
                 ),
             )
@@ -2395,7 +2394,7 @@ async def agent_update_task(
             cmt_lower = recent_cmt.content.lower()
             if updates["status"] == "done" and "not ship-ready" in cmt_lower:
                 logger.warning(
-                    "Review-Konsistenz: %s setzte done aber Kommentar enthaelt 'not ship-ready' — korrigiere zu in_progress",
+                    "Review consistency: %s set done but the comment contains 'not ship-ready' — correcting to in_progress",
                     agent.name,
                 )
                 updates["status"] = "in_progress"
@@ -2413,7 +2412,7 @@ async def agent_update_task(
                 and not agent.is_board_lead):
             updates["status"] = "done"
             logger.info(
-                "Subtask auto-correct: review → done fuer '%s' (Worker soll done setzen)",
+                "Subtask auto-correct: review → done for '%s' (the worker should set done)",
                 task.title[:40],
             )
 
@@ -2427,14 +2426,14 @@ async def agent_update_task(
         # scheduled job, assigned to Grok, kept landing at Boss). Rewrite the
         # review transition to done so the whole done-path runs naturally.
         # human_review_required stays a HARD GATE — skip_review must never
-        # route around Mark (mirrors work_context.py's done-gate ordering).
+        # route around the operator (mirrors work_context.py's done-gate ordering).
         elif (updates["status"] == "review"
                 and getattr(task, "skip_review", False)
                 and not getattr(task, "human_review_required", None)
                 and not agent.is_board_lead):
             updates["status"] = "done"
             logger.info(
-                "skip_review auto-correct: review → done fuer '%s' (Automation, kein Reviewer)",
+                "skip_review auto-correct: review → done for '%s' (automation, no reviewer)",
                 task.title[:40],
             )
 
@@ -2464,13 +2463,13 @@ async def agent_update_task(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "Review-Uebergang ohne PR-Nummer abgelehnt: Auf einer "
-                    "Registry-Repo-Karte (task.repo_id gesetzt) erstellt das "
-                    "Backend keinen PR automatisch. Push + PR selbst erstellen "
-                    "und den Uebergang mit pr_number wiederholen: "
-                    "`mc review --pr <nummer>` oder "
-                    "`mc patch --status review --pr <nummer>` — sonst strandet "
-                    "die Karte beim Reviewer-Dispatch ohne auscheckbaren PR."
+                    "Review transition without a PR number refused: on a "
+                    "registry-repo card (task.repo_id set) the backend does "
+                    "not create a PR automatically. Push + create the PR yourself "
+                    "and repeat the transition with pr_number: "
+                    "`mc review --pr <number>` or "
+                    "`mc patch --status review --pr <number>` — otherwise the "
+                    "card strands at reviewer dispatch without a PR to check out."
                 ),
             )
 
@@ -2479,11 +2478,11 @@ async def agent_update_task(
         # ── Blocker-approval guard (PRE-COMMIT) ─────────────────
         # Must come BEFORE setattr/commit, otherwise the DB state drifts
         # from the API response.
-        # Gilt fuer JEDEN Weg aus `blocked` heraus (in_progress UND inbox —
-        # die inbox-Luecke war ein bekannter Gate-Bypass). Ausnahme: der
-        # Board-Lead darf entblocken; sein Unblock supersedet das Approval
-        # (Lead-first-Triage, Fix A) — der Operator sieht die Aufloesung als
-        # Event im Feed statt eines offenen Approvals.
+        # Applies to EVERY way out of `blocked` (in_progress AND inbox —
+        # the inbox gap was a known gate bypass). Exception: the board lead
+        # may unblock; its unblock supersedes the approval (lead-first
+        # triage, fix A) — the operator sees the resolution as an event in
+        # the feed instead of an open approval.
         if updates["status"] == "inbox" and task.status != "inbox":
             # Park / Requeue (`mc park`, 08.09.2026): back to inbox = reset the
             # dispatch cycle, exactly like the operator PATCH in tasks.py does.
@@ -2534,8 +2533,8 @@ async def agent_update_task(
                     raise HTTPException(
                         status_code=403,
                         detail=(
-                            "Task hat ein offenes Blocker-Approval. Nur Board-Lead "
-                            "oder Operator koennen entblocken."
+                            "Task has an open blocker approval. Only the board lead "
+                            "or the operator can unblock it."
                         ),
                     )
 
@@ -2549,11 +2548,11 @@ async def agent_update_task(
                 agent.id, task_id, len(_desc_update),
             )
 
-    # ── Blocked-by-Task-ID Validierung (Approval-Bypass-Schutz) ───────
+    # ── Blocked-by-task-ID validation (approval bypass protection) ───────
     # Without this guard, any agent with tasks:write could set an arbitrary
     # UUID in blocked_by_task_id and thereby bypass the operator-approval path.
     # The reference is accepted only if:
-    #   - Subtask existiert
+    #   - the subtask exists
     #   - is on the same board
     #   - either parent_task_id == self.id (real hierarchy)
     #   - or callback_agent_id == agent.id (the agent delegated itself)
@@ -2563,12 +2562,12 @@ async def agent_update_task(
         if _sub is None:
             raise HTTPException(
                 status_code=422,
-                detail="blocked_by_task_id: referenzierter Subtask existiert nicht.",
+                detail="blocked_by_task_id: the referenced subtask does not exist.",
             )
         if _sub.board_id != board_id:
             raise HTTPException(
                 status_code=422,
-                detail="blocked_by_task_id: Subtask gehoert nicht zu diesem Board.",
+                detail="blocked_by_task_id: the subtask does not belong to this board.",
             )
         _is_own_subtask = (
             _sub.parent_task_id == task.id
@@ -2578,12 +2577,12 @@ async def agent_update_task(
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "blocked_by_task_id: kein passender Subtask — "
-                    "nutze `mc delegate` fuer atomare Delegation mit Callback."
+                    "blocked_by_task_id: no matching subtask — "
+                    "use `mc delegate` for atomic delegation with callback."
                 ),
             )
 
-    # ── Blocker-Pflichtfeld-Validierung ───────────────────────────────
+    # ── Blocker required-field validation ─────────────────────────────
     _BLOCKER_ONLY_FIELDS = {"blocker_type", "blocker_description", "blocker_question"}
     if updates.get("status") == "blocked":
         # Callback-wait case: if blocked_by_task_id is set (already validated
@@ -2595,14 +2594,14 @@ async def agent_update_task(
         )
         if not _is_callback_wait:
             if not updates.get("blocker_type"):
-                raise HTTPException(status_code=422, detail="blocker_type ist Pflichtfeld bei status=blocked")
+                raise HTTPException(status_code=422, detail="blocker_type is required for status=blocked")
             if updates["blocker_type"] not in VALID_BLOCKER_TYPES:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"blocker_type ungueltig. Erlaubt: {', '.join(sorted(VALID_BLOCKER_TYPES))}",
+                    detail=f"blocker_type invalid. Allowed: {', '.join(sorted(VALID_BLOCKER_TYPES))}",
                 )
             if not updates.get("blocker_question"):
-                raise HTTPException(status_code=422, detail="blocker_question ist Pflichtfeld bei status=blocked")
+                raise HTTPException(status_code=422, detail="blocker_question is required for status=blocked")
             # Trim fields to max length
             if updates.get("blocker_description"):
                 updates["blocker_description"] = updates["blocker_description"][:300]
@@ -2625,10 +2624,10 @@ async def agent_update_task(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Task hat report_back_required=true aber es wurde noch kein "
-                "Report via `mc report` gesendet. Schicke zuerst eine Zusammenfassung "
-                "an den Operator, dann `mc done`. "
-                "(Format-Template siehe deine SOUL.md unter 'Reports an den Operator'.)"
+                "Task has report_back_required=true but no report has been "
+                "sent via `mc report` yet. First send a summary "
+                "to the operator, then `mc done`. "
+                "(Format template: see the 'Reports to the operator' section of your SOUL.md.)"
             ),
         )
 
@@ -2643,7 +2642,7 @@ async def agent_update_task(
         and not task.report_sent_to_operator
     ):
         from sqlalchemy import update as _sa_update
-        # Atomic Claim: nur ein Request bekommt rowcount=1, andere sehen Flag=true
+        # Atomic claim: only one request gets rowcount=1, the others see flag=true
         _claim = await session.exec(
             _sa_update(Task)
             .where(Task.id == task.id, Task.report_sent_to_operator == False)  # noqa: E712
@@ -2658,7 +2657,7 @@ async def agent_update_task(
                 sent = await render_and_send_failure_draft(session, task, agent)
                 if sent:
                     logger.info(
-                        "Auto-Draft-Report gesendet fuer failed Task '%s' (Agent %s)",
+                        "Auto-draft report sent for failed task '%s' (agent %s)",
                         task.title, agent.name,
                     )
                 else:
@@ -2673,7 +2672,7 @@ async def agent_update_task(
             except Exception as e:
                 # Auto-draft must not block the status change.
                 logger.warning(
-                    "Auto-Draft-Send fehlgeschlagen fuer Task %s: %s — failed-Transition trotzdem zugelassen",
+                    "Auto-draft send failed for task %s: %s — failed transition allowed anyway",
                     task.id, e,
                 )
                 # On exception: roll back the flag
@@ -2778,7 +2777,7 @@ async def agent_update_task(
             task.ack_at = utcnow()
         elif new_status in ("review", "done") and task.ack_at is None:
             # Retroactive ACK: agent worked on the task without explicitly ACKing.
-            # Besser spaet als nie — Analytics brauchen den Timestamp.
+            # Better late than never — analytics need the timestamp.
             task.ack_at = utcnow()
             if task.started_at is None:
                 task.started_at = task.ack_at
@@ -2909,8 +2908,8 @@ async def agent_update_task(
     if "status" in updates:
         from app.services.approval_cleanup import cleanup_obsolete_approvals
         await cleanup_obsolete_approvals(session, task.id, updates["status"], board_id)
-        # Lead-Triage-Payload aufraeumen, sobald der Task `blocked` verlaesst —
-        # sonst wuerde ein spaeterer erneuter Blocker das alte Payload eskalieren.
+        # Clean up the lead triage payload as soon as the task leaves `blocked` —
+        # otherwise a later new blocker would escalate the old payload.
         if old_status == "blocked" and updates["status"] != "blocked":
             from app.services.blocker_triage import clear_triage_payload
             await clear_triage_payload(task.id)
@@ -2922,8 +2921,8 @@ async def agent_update_task(
         from app.verticals import hooks as vertical_hooks
         await vertical_hooks.run_task_done_hooks(session, task)
         await session.commit()
-        # Chat-Raum als erledigt markieren (kanal-neutral, ADR-072; Telegram:
-        # `✓ …` nur am eigenen Ad-hoc-Thema, nie Projekt/Eltern).
+        # Mark the chat room as done (channel-neutral, ADR-072; Telegram:
+        # `✓ …` only on the own ad-hoc topic, never project/parents).
         from app.services.chat_rooms import handle_task_done
         await handle_task_done(session, task)
 
@@ -2936,7 +2935,7 @@ async def agent_update_task(
         for dep in dep_result.all():
             dependent_task = await session.get(Task, dep.task_id)
             # in_progress + dispatched_at=NULL = reopened Rewrite-Dependent
-            # (Fix C — done→inbox verbietet der Prod-Transition-Trigger).
+            # (fix C — the prod transition trigger forbids done→inbox).
             if (dependent_task
                     and dependent_task.status in ("inbox", "in_progress")
                     and not dependent_task.dispatched_at
@@ -2992,7 +2991,7 @@ async def agent_update_task(
     # ── Phase-Completion Push ───────────────────────────────
     # As soon as a subtask is done/failed and all siblings are also done,
     # the phase-approval task is created immediately (instead of only 30s later
-    # via Watchdog-Sweep). Der Watchdog bleibt als Safety-Net aktiv.
+    # via the watchdog sweep). The watchdog stays active as a safety net.
     if updates.get("status") in ("done", "failed") and task.parent_task_id:
         await _handle_phase_completion_push(session, task)
 
@@ -3025,12 +3024,12 @@ async def agent_update_task(
                     )
                 )
                 if open_tasks.first():
-                    logger.info("Ephemeral cleanup skipped fuer %s — noch offene Tasks", a.name)
+                    logger.info("Ephemeral cleanup skipped for %s — tasks still open", a.name)
                     return
                 _name = a.name
                 await _s.delete(a)
                 await _s.commit()
-                logger.info("Ephemeral agent %s (%s) nach Task-Done geloescht", _name, agent_id_to_delete)
+                logger.info("Ephemeral agent %s (%s) deleted after task done", _name, agent_id_to_delete)
                 await emit_event(
                     _s,
                     event_type="agent.ephemeral_deleted",
@@ -3046,7 +3045,7 @@ async def agent_update_task(
 
     # ── Phase auto-advance on done (after review + test gate) ────
     # If a root task (phase) goes done AND has a project,
-    # naechste Phase automatisch starten.
+    # start the next phase automatically.
     if (updates.get("status") == "done"
             and task.parent_task_id is None
             and task.project_id):
@@ -3112,11 +3111,11 @@ async def agent_update_task(
             if not evidence_comments:
                 raise HTTPException(
                     status_code=409,
-                    detail="Evidence erforderlich vor Review: Mindestens 1 progress/resolution/reflection Kommentar noetig. "
-                           "Bitte dokumentiere was getan wurde bevor du auf Review setzt.",
+                    detail="Evidence required before review: at least 1 progress/resolution/reflection comment needed. "
+                           "Please document what was done before you set review.",
                 )
 
-            # ── Visual-Proof Evidence-Haertung (Phase 5B) ──
+            # ── Visual-proof evidence hardening (phase 5B) ──
             if task.delegation_type == "visual_proof":
                 from app.services.visual_proof import validate_visual_proof_evidence
                 vp_valid, vp_issues = validate_visual_proof_evidence(
@@ -3127,9 +3126,9 @@ async def agent_update_task(
                 if not vp_valid:
                     raise HTTPException(
                         status_code=409,
-                        detail="Visual-Proof Evidence unzureichend: "
+                        detail="Visual-proof evidence insufficient: "
                                + "; ".join(vp_issues[:3])
-                               + " — Bitte Screenshot mit MEDIA:-Pfad als Kommentar posten.",
+                               + " — please post a screenshot with a MEDIA: path as a comment.",
                     )
 
         # Developer → review: git push + create PR (REF-02: agent_git.py)
@@ -3154,7 +3153,7 @@ async def agent_update_task(
             await handle_done_pr_merge(session, task, agent)
 
         # Reviewer rejects → back to the original developer (via TaskLifecycleService)
-        # Auch done→in_progress abfangen (Rex setzt manchmal versehentlich done statt in_progress)
+        # Also catch done→in_progress (Rex sometimes sets done instead of in_progress by mistake)
         # NOT when the assigned reviewer itself ACKs (review → in_progress = "I'm starting the review")
         if new_status == "in_progress" and old_status in ("review", "done", "user_test"):
             is_reviewer_ack = (
@@ -3166,7 +3165,7 @@ async def agent_update_task(
                 from app.services.task_lifecycle import handle_review_rejection
                 await handle_review_rejection(session, task, board_id, rejecting_agent=agent)
 
-        # User Test: den Operator via Telegram benachrichtigen (Phase 29: direct HTTPS path)
+        # User test: notify the operator via Telegram (Phase 29: direct HTTPS path)
         if new_status == "user_test":
             from app.services.telegram_bot import telegram_bot
             from app.config import phone_test_url
@@ -3198,7 +3197,7 @@ async def agent_update_task(
             # Guard 1 (primary): blocked_by_task_id set (via mc delegate --callback)
             #   → callback wait, no operator decision, NO approval.
             # Guard 2 (fallback): agent has at least one child subtask (parent_task_id=task.id)
-            #   mit callback_agent_id=agent.id in non-terminal Status (inbox/in_progress/review/blocked).
+            #   with callback_agent_id=agent.id in a non-terminal status (inbox/in_progress/review/blocked).
             #   This happens when an agent does NOT use `mc delegate` but raw curl instead — blocked_by_task_id
             #   stays NULL but it's still an orchestration wait, not an operator-decision wait.
             #   Incident context 2026-04-23: Boss without the mc CLI on the host did a manual curl POST
@@ -3225,7 +3224,7 @@ async def agent_update_task(
             if _is_orchestration_wait:
                 blocked_by = task.blocked_by_task_id or (active_child.id if _fallback_reason else None)
                 logger.info(
-                    "Blocked-on-subtask ohne Approval: task %s wartet auf %s (%s)",
+                    "Blocked on subtask without approval: task %s waits for %s (%s)",
                     task.id, blocked_by,
                     "blocked_by_task_id" if task.blocked_by_task_id else _fallback_reason,
                 )
@@ -3245,7 +3244,7 @@ async def agent_update_task(
                 # Skip approval creation + lead notification — pure orchestration.
                 # Callback auto-resume kicks in when the subtask goes done (see _handle_callback_resume).
             else:
-                blocker_type = payload.blocker_type  # bereits validiert oben
+                blocker_type = payload.blocker_type  # already validated above
                 blocker_description = (payload.blocker_description or "")[:1000]
                 blocker_question = payload.blocker_question[:1000]
 
@@ -3264,14 +3263,14 @@ async def agent_update_task(
                     "blocker_type": blocker_type,
                     "description": blocker_description,
                     "question": blocker_question,
-                    "blocker_comment": blocker_text,  # Freitext-Fallback
+                    "blocker_comment": blocker_text,  # free-text fallback
                 }
 
-                # ── Lead-first-Triage (Fix A) ──────────────────────
-                # Eskalations-Leiter: technische Blocker gehen zuerst an den
-                # Board-Lead (Triage-Fenster), nur echte Operator-Entscheide
-                # (decision_needed/permission_needed) sofort an den Operator.
-                # Der Watchdog eskaliert nach Fristablauf automatisch.
+                # ── Lead-first triage (fix A) ──────────────────────
+                # Escalation ladder: technical blockers go to the board lead
+                # first (triage window), only real operator decisions
+                # (decision_needed/permission_needed) go to the operator at once.
+                # The watchdog escalates automatically after the deadline.
                 from app.services.blocker_triage import (
                     OPERATOR_ONLY_BLOCKER_TYPES,
                     escalate_blocker_to_operator,
@@ -3311,8 +3310,8 @@ async def agent_update_task(
                         blocker_payload=blocker_payload,
                         lead_context=False,
                     )
-                    # Lead-FYI wie bisher — er darf Infos beisteuern, auch
-                    # wenn der Entscheid beim Operator liegt.
+                    # Lead FYI as before — it may contribute information even
+                    # when the decision lies with the operator.
                     if lead and lead.id != agent.id:
                         msg = (
                             f"BLOCKER: {agent.name} bei \"{task.title}\"\n\n"
@@ -3331,10 +3330,10 @@ async def agent_update_task(
                         ))
                         await session.commit()
 
-        # Agent entblockt Task → assigned Agent benachrichtigen (TaskComment)
-        # oder — B2 (W2-B, audit G3) — liveness-aware redispatch, wenn der
-        # zugewiesene Agent inzwischen offline ist (sonst liest ihn niemand).
-        # Seit 09.09.2026 auch waiting→in_progress (Park-Ende durch den Lead).
+        # Agent unblocks a task → notify the assigned agent (TaskComment)
+        # or — B2 (W2-B, audit G3) — liveness-aware redispatch when the
+        # assigned agent has gone offline in the meantime (otherwise nobody reads it).
+        # Since 09.09.2026 also waiting→in_progress (end of a park by the lead).
         if new_status == "in_progress" and old_status in ("blocked", "waiting"):
             if task.assigned_agent_id and task.assigned_agent_id != agent.id:
                 from app.services.task_lifecycle import (
@@ -3355,14 +3354,14 @@ async def agent_update_task(
                 else:
                     target = await session.get(Agent, task.assigned_agent_id)
                 if target:
-                    # W1/W2 (Rex' review of #570): identischer Zwilling zum
-                    # Operator-Pfad (routers/tasks.py) — das gemeinsame
-                    # Kriterium fuer alle drei resolve_unblock_action-Zweige
-                    # lebt jetzt in task_lifecycle.apply_unblock_notify_reset
-                    # (siehe dessen Docstring fuer die volle Begruendung und
-                    # die W1-Korrektur). Der Lock-Snapshot stammt bewusst von
-                    # VOR update_agent_active_task's Repoint oben in dieser
-                    # Funktion, nicht von `target.current_task_id` jetzt.
+                    # W1/W2 (Rex' review of #570): identical twin of the
+                    # operator path (routers/tasks.py) — the shared criterion
+                    # for all three resolve_unblock_action branches now lives
+                    # in task_lifecycle.apply_unblock_notify_reset (see its
+                    # docstring for the full reasoning and the W1 correction).
+                    # The lock snapshot deliberately comes from BEFORE
+                    # update_agent_active_task's repoint above in this
+                    # function, not from `target.current_task_id` now.
                     from app.services.task_lifecycle import apply_unblock_notify_reset
                     await apply_unblock_notify_reset(
                         session, task, old_status,
@@ -3486,7 +3485,7 @@ async def agent_report_back(
 
     # Only Board Leads or the owner may set report_back
     if not agent.is_board_lead and task.owner_agent_id != agent.id:
-        raise HTTPException(status_code=403, detail="Nur Board Lead oder Task-Owner darf report_back setzen")
+        raise HTTPException(status_code=403, detail="Only the board lead or the task owner may set report_back")
 
     valid_transitions = {
         "pending": {"sent", "failed"},
@@ -3511,7 +3510,7 @@ async def agent_report_back(
         board_id=board_id, task_id=task.id, agent_id=agent.id,
     )
 
-    logger.info("Report-back %s → %s für Task '%s' von %s", current, payload.status, task.title, agent.name)
+    logger.info("Report-back %s → %s for task '%s' by %s", current, payload.status, task.title, agent.name)
     return {"status": payload.status, "task_id": str(task.id)}
 
 
@@ -3649,7 +3648,7 @@ async def agent_get_latest_checkpoint(
     )
     checkpoint = result.first()
     if not checkpoint:
-        raise HTTPException(status_code=404, detail="Kein Checkpoint fuer diesen Task")
+        raise HTTPException(status_code=404, detail="No checkpoint for this task")
 
     return {
         "id": str(checkpoint.id),

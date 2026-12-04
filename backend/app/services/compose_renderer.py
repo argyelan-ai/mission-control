@@ -346,9 +346,9 @@ _ANCHOR_RE = re.compile(r"^\s*<<:\s*\*(?P<anchor>[a-z0-9_-]+)\s*$")
 # environment:/volumes: keys, and 6 spaces ("      - ...") for list items.
 _VAULT_VOLUME_TEMPLATE = "      - ${HOME}/.mc/vault:/vault:rw"
 
-# Referenz-Dateien (ADR-053): Source UND Target = Host-Pfad, damit die
-# absoluten Pfade aus der Dispatch-Directive im Container identisch
-# auflösen (compose-up läuft mit HOME=HOME_HOST, docker_agent_sync.py).
+# Reference files (ADR-053): source AND target = host path, so the
+# absolute paths from the dispatch directive resolve identically in the
+# container (compose up runs with HOME=HOME_HOST, docker_agent_sync.py).
 _REFERENCES_VOLUME_TEMPLATE = "      - ${HOME}/.mc/references:${HOME}/.mc/references:ro"
 
 # ADR-022 standard mounts. Incident 2026-09-12: the append path
@@ -506,9 +506,9 @@ def _ensure_vault_entries(body_lines: list[str], slug: str) -> list[str]:
 
 
 def _ensure_references_volume(body_lines: list[str]) -> list[str]:
-    """Referenz-Dateien-Mount (ADR-053) für JEDEN Agent-Service — sonst sind
-    die absoluten Pfade aus der Dispatch-Directive im Container unlesbar.
-    Idempotent via Substring-Marker."""
+    """Reference files mount (ADR-053) for EVERY agent service — otherwise
+    the absolute paths from the dispatch directive are unreadable in the
+    container. Idempotent via a substring marker."""
     body = list(body_lines)
     if "/.mc/references:" not in "\n".join(body):
         vol_range = _find_block_range(body, "volumes")
@@ -1050,7 +1050,7 @@ def _rewrite_compose(
         if _image_is(final_image, "mc-kimi-agent"):
             body_lines = _ensure_kimi_config_volume(body_lines, slug)
 
-        # Referenz-Dateien-Mount für ALLE Agent-Services (ADR-053).
+        # Reference files mount for ALL agent services (ADR-053).
         body_lines = _ensure_references_volume(body_lines)
 
         # Token isolation: drop docker/.env.agents from any service-level

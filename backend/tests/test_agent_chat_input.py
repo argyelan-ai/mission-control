@@ -1521,7 +1521,7 @@ async def test_effort_capabilities_matching_version_does_not_log(monkeypatch, fa
     with caplog.at_level("WARNING", logger="mc.agent_chat_input"):
         await agent_chat_input.effort_capabilities(agent)
 
-    assert "Phase-0-Nachlauf" not in caplog.text
+    assert "phase-0 follow-up" not in caplog.text
 
 
 async def test_effort_capabilities_version_drift_logs_once_per_version(monkeypatch, fake_redis, caplog):
@@ -1538,10 +1538,10 @@ async def test_effort_capabilities_version_drift_logs_once_per_version(monkeypat
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
     with caplog.at_level("WARNING", logger="mc.agent_chat_input"):
         await agent_chat_input.effort_capabilities(agent)
-        first_count = caplog.text.count("Phase-0-Nachlauf")
+        first_count = caplog.text.count("phase-0 follow-up")
         caplog.clear()
         await agent_chat_input.effort_capabilities(agent)  # same version again
-        second_count = caplog.text.count("Phase-0-Nachlauf")
+        second_count = caplog.text.count("phase-0 follow-up")
 
     assert first_count == 1
     assert second_count == 0  # deduped via the Redis SET NX
@@ -1564,7 +1564,7 @@ async def test_effort_capabilities_no_version_does_not_log(monkeypatch, fake_red
     with caplog.at_level("WARNING", logger="mc.agent_chat_input"):
         caps = await agent_chat_input.effort_capabilities(agent)
 
-    assert "Phase-0-Nachlauf" not in caplog.text
+    assert "phase-0 follow-up" not in caplog.text
     # Still returns the normal capability payload — the drift check is
     # purely observability, never affects the response.
     assert caps["canSwitchEffort"] is True

@@ -226,7 +226,7 @@ class RuntimeCreate(BaseModel):
     supports_tools: bool = False
     supports_reasoning: bool = False
     supports_streaming: bool = True
-    # Vision-Fähigkeit (W3, 06.09.2026) — siehe models/runtime.py.
+    # Vision capability (W3, 06.09.2026) — see models/runtime.py.
     supports_vision: bool = False
     preferred_context_len: int | None = None
     max_context_len: int | None = None
@@ -237,8 +237,8 @@ class RuntimeCreate(BaseModel):
     enabled: bool = True
     autostart_supported: bool = False  # ADR-057: Engine Control v0
     autostart_flag_path: str | None = None
-    # Rezept-Umschalter (02.09.2026): {"nodes": 1|2, …} — vom Katalog kopiert,
-    # wenn die Instanz über /hosts/{id}/recipes/{slug}/start entsteht.
+    # Recipe switcher (02.09.2026): {"nodes": 1|2, …} — copied from the
+    # catalog when the instance is created via /hosts/{id}/recipes/{slug}/start.
     topology: dict | None = None
 
     @field_validator(*_TRIMMED_FIELDS, mode="before")
@@ -289,7 +289,7 @@ class RuntimeUpdate(BaseModel):
     supports_tools: bool | None = None
     supports_reasoning: bool | None = None
     supports_streaming: bool | None = None
-    # Vision-Fähigkeit (W3, 06.09.2026) — siehe models/runtime.py.
+    # Vision capability (W3, 06.09.2026) — see models/runtime.py.
     supports_vision: bool | None = None
     preferred_context_len: int | None = None
     max_context_len: int | None = None
@@ -669,9 +669,9 @@ async def list_runtimes(
         ).all()
         runtime_head_ids = {rt.id: rt.host_id for rt in runtimes}
         for rh, member_host in membership_rows:
-            # Defensiv: der Head steht in runtimes.host_id und darf NIE zusätzlich
-            # als member_host auftauchen (Zusage in Doku + Model). Unbekannte Rollen
-            # ebenfalls überspringen — die Frontend-Types deklarieren head|worker hart.
+            # Defensive: the head lives in runtimes.host_id and must NEVER also
+            # appear as a member_host (promise in docs + model). Skip unknown
+            # roles too — the frontend types hard-declare head|worker.
             if runtime_head_ids.get(rh.runtime_id) == rh.host_id:
                 continue
             if rh.role not in RUNTIME_HOST_ROLES:
@@ -749,17 +749,17 @@ async def list_runtimes(
             # for host-inplace agents, which can only ever run something
             # physically on their own box.
             "locality": _runtime_locality(rt, host),
-            # Verbund-UI Phase 1b (30.08.2026): additional hosts this runtime
-            # spans (a multi-node verbund's workers) — [] for every solo
+            # Cluster UI phase 1b (30.08.2026): additional hosts this runtime
+            # spans (a multi-node cluster's workers) — [] for every solo
             # runtime, which today is all of them. The runtime's OWN host_id
             # (the head) is NOT duplicated in here, it stays in "host" above.
             "member_hosts": member_hosts_by_runtime.get(rt.id, []),
-            # Slot-Runtime (ADR-078): eine Zeile ohne Startbefehl und ohne
-            # Anker kann nicht per Flag auf einer Box hochfahren. Der Wert wird
-            # hier HART überschrieben statt nur beim Anlegen gesetzt, damit ein
-            # versehentlich gesetztes Flag in der DB der Oberfläche nie einen
-            # Knopf zeigt, der ins Leere greift. `is_slot` selbst kommt aus
-            # rt_dict (model_dump) — daran hängt die Gruppierung im Picker.
+            # Slot runtime (ADR-078): a row without a start command and without
+            # an anchor cannot boot on a box via the flag. The value is HARD
+            # overwritten here instead of only being set at creation, so that a
+            # flag set by mistake in the DB never shows the UI a button that
+            # reaches into the void. `is_slot` itself comes from rt_dict
+            # (model_dump) — the picker's grouping hangs off it.
             "autostart_supported": False if rt.is_slot else rt.autostart_supported,
         })
     result.sort(key=_grouped_sort_key)
@@ -790,9 +790,9 @@ async def runtimes_live_status(
         # the cockpit can show a pending change the DB does not know about yet.
         served_ctx = data.get("served_context_len")
         data["context_drift"] = bool(served_ctx) and served_ctx != rt.max_context_len
-        # Laufzeit-Anzeige der Bühne (W3, 06.09.2026): serving_since lebt in
-        # der DB-Zeile (runtime_watcher/slot_runtimes setzen es), nicht im
-        # Redis-Snapshot — hier frisch angehängt statt im Wächter dupliziert.
+        # Uptime display on the stage (W3, 06.09.2026): serving_since lives in
+        # the DB row (runtime_watcher/slot_runtimes set it), not in the Redis
+        # snapshot — attached fresh here instead of duplicated in the watcher.
         data["serving_since"] = rt.serving_since.isoformat() if rt.serving_since else None
         live[rt.slug] = data
     return {
@@ -947,22 +947,21 @@ async def stop_runtime(
 ):
     """Stops a runtime (docker engines: vllm_docker / llamacpp_docker).
 
-    Buehne v2 §5/§7 PR 2:
-    - Dispatch-Gate: ein Agent, der gerade auf dieser Runtime (oder ihrer
-      Slot-Zeile auf derselben Box, Duo) dispatcht, blockt den Stop mit 409 —
-      ausser ``force=true``.
-    - Autostart-Kopplung: nach einem erfolgreichen Stop geht
-      ``hosts.autostart_enabled`` aus, wenn es an war (sonst holt der
-      Waechter das Modell zurueck). Antwort traegt ``autostart_disabled`` +
-      ``host_slug``.
+    Stage v2 §5/§7 PR 2:
+    - Dispatch gate: an agent currently dispatching on this runtime (or its
+      slot row on the same box, duo) blocks the stop with 409 — unless
+      ``force=true``.
+    - Autostart coupling: after a successful stop ``hosts.autostart_enabled``
+      goes off if it was on (otherwise the watcher brings the model back).
+      The response carries ``autostart_disabled`` + ``host_slug``.
     """
     rt, host = await _resolve_runtime_and_host(session, runtime_id)
     if not rt:
         raise HTTPException(status_code=404, detail=f"Runtime '{runtime_id}' nicht gefunden")
     if rt.get("is_slot"):
-        # ADR-078: die Slot-Zeile ist nur eine Adresse (kein Startbefehl, kein
-        # Anker) — sie zu "stoppen" hiesse nichts. Stoppen laeuft ueber die
-        # Rezept-Zeile, die auf derselben Box laeuft.
+        # ADR-078: the slot row is only an address (no start command, no
+        # anchor) — "stopping" it would mean nothing. Stopping goes through
+        # the recipe row running on the same box.
         raise HTTPException(
             status_code=400,
             detail={"code": "slot_not_stoppable"},
@@ -1013,10 +1012,10 @@ async def restart_runtime(
     rt, host = await _resolve_runtime_and_host(session, runtime_id)
     if not rt:
         raise HTTPException(status_code=404, detail=f"Runtime '{runtime_id}' nicht gefunden")
-    # Verbund: der Neustart laeuft im runtime_manager ueber Stop+Launch statt
-    # `docker restart` am Head. Die Entscheidung faellt an topology.nodes, mit
-    # runtime_hosts als Sicherheitsnetz — und wird hier als Ereignis
-    # festgehalten, samt der Boxen, die mitgehen.
+    # Cluster: the restart runs in runtime_manager via stop + launch instead
+    # of `docker restart` on the head. The decision falls on topology.nodes,
+    # with runtime_hosts as the safety net — and is recorded here as an
+    # event, together with the boxes that go along.
     runtime_uuid = rt["id"] if isinstance(rt["id"], uuid.UUID) else uuid.UUID(str(rt["id"]))
     # Head launcher (spec §6.7): no restart under a working head while the
     # engine answers; restarting a dead engine (recovery) stays allowed.
@@ -1025,25 +1024,25 @@ async def restart_runtime(
     result = await runtime_manager.restart_runtime(rt, host=host)
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=result["message"])
-    # Laufzeit-Anzeige (W3, Review-Fund #443): ein ausgeloester Restart ist
-    # kein Ausfall im Sinne des Waechters (Schalt-Gnadenfrist unterdrueckt die
-    # Fehlerzaehlung) — also setzen wir serving_since hier von Hand zurueck,
-    # auf der Zeile selbst UND ihrer Slot-Zeile (falls vorhanden).
+    # Uptime display (W3, review finding #443): a triggered restart is not an
+    # outage in the watcher's sense (the switch grace period suppresses the
+    # failure count) — so we reset serving_since by hand here, on the row
+    # itself AND its slot row (if there is one).
     runtime_row = await session.get(Runtime, runtime_uuid)
     if runtime_row is not None and is_multi_node:
         try:
             nodes = await runtime_multinode.describe_nodes(session, runtime_row)
             await runtime_multinode.emit_restart_multinode(session, runtime_row, nodes)
-        except Exception:  # noqa: BLE001 — ein erfolgreicher Restart bleibt erfolgreich
+        except Exception:  # noqa: BLE001 — a successful restart stays successful
             logger.exception(
-                "runtime.restart_multinode-Ereignis fehlgeschlagen für %s", runtime_row.slug
+                "runtime.restart_multinode event failed for %s", runtime_row.slug
             )
     if runtime_row is not None:
         try:
             await slot_runtimes.reset_serving_since_for_restart(session, runtime_row)
-        except Exception:  # noqa: BLE001 — ein erfolgreicher Restart bleibt erfolgreich
+        except Exception:  # noqa: BLE001 — a successful restart stays successful
             logger.exception(
-                "serving_since-Reset nach Restart fehlgeschlagen für %s", runtime_row.slug
+                "serving_since reset after restart failed for %s", runtime_row.slug
             )
         # A restart after a window edit: the slot serving this instance must
         # carry the instance's window (the instance row is the truth while
@@ -1166,9 +1165,9 @@ async def _validate_host_id(session: AsyncSession, host_id: uuid.UUID) -> None:
         )
 
 
-#: Felder, deren Änderung die Startbefehl-Pflicht neu bewerten muss. Ein
-#: PATCH an ui_order o.ä. lässt eine alte Zeile ohne Befehl in Ruhe — sie
-#: bleibt lesbar (Vertrag), nur aktivieren/binden/umtypen geht nicht.
+#: Fields whose change must re-evaluate the start-command requirement. A
+#: PATCH to ui_order or similar leaves an old row without a command alone —
+#: it stays readable (contract), only enabling/binding/retyping is refused.
 _LAUNCH_COMMAND_RULE_FIELDS = frozenset({"launch_command", "enabled", "host_id", "runtime_type"})
 
 LAUNCH_COMMAND_REQUIRED = (
@@ -1178,11 +1177,11 @@ LAUNCH_COMMAND_REQUIRED = (
 
 
 def _require_launch_command(rt: Runtime) -> None:
-    """Rezept-Umschalter (Vertrag 02.09.2026): launch_command ist Pflicht für
-    enabled + host-gebunden — im Router, nicht als DB-NOT-NULL, damit Cloud-
-    Runtimes ohne Box unberührt bleiben. Nur Engines, die MC über einen Befehl
-    startet (recipe_switcher.COMMAND_DRIVEN_RUNTIME_TYPES): LM Studio lädt
-    per ``lms load``, ein Pflichtfeld wäre dort eine Lüge."""
+    """Recipe switcher (contract 02.09.2026): launch_command is required for
+    enabled + host-bound — in the router, not as a DB NOT NULL, so cloud
+    runtimes without a box stay untouched. Only engines that MC starts via a
+    command (recipe_switcher.COMMAND_DRIVEN_RUNTIME_TYPES): LM Studio loads
+    via ``lms load``, a required field would be a lie there."""
     if (
         rt.enabled
         and rt.host_id is not None

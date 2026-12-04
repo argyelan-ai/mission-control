@@ -1,13 +1,13 @@
-"""Gruppen-Turn-Timeout 600 → 900 Sekunden (Kursänderung Gruppenchat, ADR-075).
+"""Group turn timeout 600 → 900 seconds (group chat course change, ADR-075).
 
-Operator-Befund 22.08.2026: lokale Motoren brauchen bei langem Kontext lange
-bis zum ersten Token, und ein Gruppen-Turn schliesst Recherche und
-Werkzeug-Aufrufe ein. Ein zu knapper Deckel überspringt Agenten, die noch am
-Denken sind — das kostet die Runde einen ganzen Beitrag, Warten kostet nur Zeit.
+Operator finding 22.08.2026: local engines take a long time to the first
+token with long context, and a group turn includes research and tool calls.
+A cap that is too tight skips agents that are still thinking — that costs
+the round a whole contribution, waiting only costs time.
 
-Bestehende Gruppen werden mitgezogen, ABER nur die, die exakt auf dem alten
-Default 600 stehen. Ein Operator, der bewusst einen eigenen Wert gesetzt hat
-(z.B. 300 oder 1200), behält ihn — seine Konfiguration wird nicht überschrieben.
+Existing groups are moved along, BUT only those that sit exactly on the old
+default 600. An operator who deliberately set their own value
+(e.g. 300 or 1200) keeps it — their configuration is not overwritten.
 
 Revision ID: 0183_group_speaker_timeout_900
 Revises: 0182_approval_board_nullable

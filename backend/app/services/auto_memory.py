@@ -105,7 +105,7 @@ async def _dedup_check(key: str, ttl: int = 3600) -> bool:
 # Phase 5 MSY-01 used to fold every reflection comment of a completed task
 # straight into a BoardMemory(memory_type='journal') row, unconditionally,
 # on every `record_task_completion` call — no Lead judgement involved. That
-# is exactly the automatic-landing path Mark's 11.09.2026 decision closes:
+# is exactly the automatic-landing path the operator's 11.09.2026 decision closes:
 # reflections may only reach board_memory/Vault after the Lead posts a
 # `reflection_verdict` comment with verdict "uebernehmen" (see
 # `app.routers.agent_comments._handle_reflection_verdict`, which now owns
