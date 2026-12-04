@@ -294,6 +294,15 @@ need the full install.
 
 Full map and "where do I change what": [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Extending MC
+
+MC is a slim core that grows through registries. Side panels, pages, Cmd-K
+commands, settings sections and cards each have one registry, and the
+built-in features are entries in it. Code from outside this repository is
+not loaded yet. Where something can dock, and how far each place is:
+[docs/extension-points.md](docs/extension-points.md) · the rules:
+[ADR-107](docs/decisions/107-extension-points-and-building-blocks.md).
+
 ## Docs
 
 | You want to… | Read |
@@ -304,6 +313,7 @@ Full map and "where do I change what": [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | Look things up | [Handbook](docs/handbook/index.md) · [FAQ](docs/handbook/faq.md) |
 | Connect GitHub | [docs/setup/github.md](docs/setup/github.md) |
 | Update or back up | [Updating](docs/setup/updating.md) · [Backup & restore](docs/handbook/operations/backup-restore.md) |
+| Add a panel, page, command or card | [Extension points](docs/extension-points.md) |
 | Know why things are built this way | [PRINCIPLES](docs/PRINCIPLES.md) · [90 decision records](docs/decisions/) |
 
 ## Where it's going

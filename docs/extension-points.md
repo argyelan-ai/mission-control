@@ -1,0 +1,293 @@
+<!-- GENERATED FILE — DO NOT EDIT BY HAND. -->
+<!-- Source: docs/extension-points.json · regenerate: python3 tools/render-extension-points.py -->
+<!-- Guard: backend/tests/test_extension_points_catalog.py fails when this file and the source drift. -->
+
+# Extension points and building blocks
+
+MC is a slim core that grows through **registries**. This page lists every
+place where something can dock, and how far each place is today. The rules
+are decided in [ADR-107](decisions/107-extension-points-and-building-blocks.md).
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| **Extension point** | A fixed, named place in MC where entries register. Id in dotted English, e.g. `chat.panel`. |
+| **Building block** | A named set of entries in one or more extension points, e.g. "Changes" = the `diff` entry in `chat.panel`. Built-in features are building blocks too. |
+
+Not used for this, because the words are taken: *plugin* (coding-CLI plugins
+per agent), *extension* (the `.mcext` bundle), *module* (a backend vertical,
+ADR-044). A module in the sense of ADR-102 principle 4 is a package of one or
+more building blocks.
+
+## Rules (stage 1: built-in building blocks only)
+
+1. **One registry per extension point.** Consumers read only through the
+   registry (`all()` / `get()`); no consumer keeps its own list of ids, no
+   `switch` / `if` over ids.
+2. **Built-ins are entries.** They register at module load through the same
+   `register()` a later source would use.
+3. **Duplicate ids throw; an unknown building-block id throws; an entry of a
+   disabled building block is skipped silently** (a stripped vertical leaves
+   no dead button).
+4. **Labels** are i18n keys present in `en.json` **and** `de.json`.
+   **Icons** are lucide components; no colour per building block.
+5. **Gates are data:** the building block's build flag (`enabled`),
+   `adminOnly` where the extension point defines it, `chatKinds` for panels.
+   Nothing else in stage 1 — no `when` callback, no permissions.
+6. **Stored ids are checked on read** against the registry; unknown ids are
+   dropped, missing ids get their default.
+7. **Crash isolation:** content drawn from a registry entry sits inside an
+   error boundary; one broken entry shows a quiet card, the page keeps working.
+8. **Where registries live:** `frontend-v2/src/extensionPoints/<name>.ts(x)`,
+   each listed in `extensionPoints/index.ts`. Declared exception:
+   `settings.section` stays the data list in
+   `components/settings/sections.ts` until its legacy body chain is gone.
+9. **Two real users.** A new extension point needs two real users in the repo
+   (built-in entries count) and a row in `docs/extension-points.json` in the
+   same PR.
+10. **Foreign code is not part of stage 1.** Stage 2 needs its own ADR and a
+    second operator yes; until then ADR-093's "rejected for now" holds.
+
+## A building block in five steps
+
+1. **Entry:** one `register()` call in the registry file of the extension
+   point (`frontend-v2/src/extensionPoints/…`), or one `append` in
+   `register(app)` of a backend vertical.
+2. **Labels:** the label key in `frontend-v2/messages/en.json` and `de.json`.
+3. **Phone:** open the surface at 390 px and check the entry is reachable.
+4. **Test:** a dummy-entry test — the entry appears on every surface of the
+   extension point and nowhere else.
+5. **Picture:** 390 px and 1440 px pictures in the run record (never in the
+   public PR); update `docs/extension-points.json` and run
+   `python3 tools/render-extension-points.py`.
+
+## Contract (frontend, stage 1)
+
+```ts
+// frontend-v2/src/extensionPoints/types.ts
+export type Label = { key: string; fallback: string };   // full next-intl path + English fallback
+export type BuildingBlockSource = "builtin";              // stage 2 may add another source — not now
+
+export interface BuildingBlockMeta {
+  id: string;            // "core", "changes", "browser", "group-result", "bench-studio"
+  name: Label;
+  source: BuildingBlockSource;
+  enabled: boolean;      // build-time switch; entries of a disabled building block are not registered
+}
+
+export interface EntryBase {
+  id: string;            // unique inside its extension point, /^[a-z0-9][a-z0-9.-]*$/
+  buildingBlock: string; // BuildingBlockMeta.id
+  label: Label;
+  icon: LucideIcon;
+  order?: number;        // default position; ties keep registration order
+}
+
+// frontend-v2/src/extensionPoints/registry.ts
+export interface Registry<T extends EntryBase> {
+  readonly id: string;                 // the extension point id, e.g. "chat.panel"
+  all(): readonly T[];                 // sorted by (order ?? 1000, registration index)
+  get(id: string): T | undefined;
+  has(id: string): boolean;
+  register(entry: T): () => void;      // returns "unregister"
+}
+export function createRegistry<T extends EntryBase>(extensionPointId: string): Registry<T>;
+```
+
+Each extension point extends `EntryBase` with its own fields (for example
+`chatKinds` and `render(ctx)` for `chat.panel`, `href` and
+`defaultPlacement` for `nav.page`).
+
+## Contract (backend)
+
+The backend extension points exist already: module-level lists in
+`backend/app/verticals/hooks.py`, each with one runner that logs and swallows
+errors. A vertical appends in `register(app)`; core never imports a vertical
+(ADR-044).
+
+```python
+some_hooks: list[Callable[..., Awaitable[T]]] = []      # the registry
+async def run_some_hooks(session, ...): ...              # the only caller; errors are logged, never raised
+# a vertical, in register(app):
+#   if fn not in hooks.some_hooks: hooks.some_hooks.append(fn)
+```
+
+## Built in stage 1
+
+| Extension point | Registry | PR |
+|---|---|---|
+| `nav.page` — A page with a menu entry | hardwired today | PR C1 |
+| `nav.main` — Rows of the main navigation (desktop column and phone drawer) | hardwired today | PR C2 |
+| `palette.command` — A command in Cmd-K | hardwired today | PR C1 |
+| `settings.section` — A section in Settings | hardwired today | PR C2 |
+| `chat.panel` — A side panel next to the chat, with its header button and phone sheet row | hardwired today | PR B |
+| `chat.event` — How a chat event is drawn | hardwired today | PR E1 |
+| `inbox.card` — A card per approval type | hardwired today | PR E2 |
+
+## Catalog
+
+101 extension points: 23 registry · 11 hook · 55 hardwired · 7 missing · 5 locked.
+
+**Status words**
+
+- `registry` — a registry, list or table that works today — adding one more is an entry
+- `hook` — a backend hook list in backend/app/verticals/hooks.py — a vertical appends in register(app)
+- `hardwired` — the place exists, but fixed in code — extending it touches two or more places
+- `missing` — the place does not exist (checked by grep)
+- `locked` — closed on purpose; the note says why
+
+Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` nothing to build. Code is cited by path and symbol, never by line number.
+
+### Shell, navigation, home, settings, cross-cutting UI
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `nav.page` | A page with a menu entry | **hardwired** → registry in PR C1 | P1 | yes, via More or the main navigation | [`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_ITEMS`<br>[`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `NAV_TREE` | A device status page with temperature and fans | Pages become entries of the `nav.page` registry; `NAV_ITEMS` is derived from it. |
+| `nav.more` | An entry on the More page | **registry** | P1 | yes | [`frontend-v2/src/lib/mobileNav.ts`](../frontend-v2/src/lib/mobileNav.ts) `sheetPages`<br>[`frontend-v2/src/app/more/page.tsx`](../frontend-v2/src/app/more/page.tsx) `MorePagesSection` | Pages outside the main navigation land here | Derived from `NAV_ITEMS` today; derived from `nav.page` from PR C1 on. |
+| `nav.main` | Rows of the main navigation (desktop column and phone drawer) | **hardwired** → registry in PR C2 | P1 | yes, the drawer is the phone's only menu | [`frontend-v2/src/lib/mobileNav.ts`](../frontend-v2/src/lib/mobileNav.ts) `TAB_ORDER`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `MainNavRows` | Default Chat · Models · Knowledge; the user composes their own | Replaces the old `nav.tabs` row: the bottom dock is gone, one list feeds column and drawer. No longer locked (ADR-107). |
+| `palette.command` | A command in Cmd-K | **hardwired** → registry in PR C1 | P1 | yes, via search | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `type Cmd` | A status check over all devices | The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2). |
+| `palette.page` | Pages in Cmd-K | **registry** | P1 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `NAV_TREE` | Comes from `nav.page` by itself | Read from `NAV_TREE` today; from `nav.page` from PR C1 on. |
+| `palette.group` | A result group in Cmd-K | **hardwired** | P3 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `rankByName` | A group of notes with its own search source |  |
+| `home.tile` | A tile or section on Home | **hardwired** | P3 | yes | [`frontend-v2/src/app/home/page.tsx`](../frontend-v2/src/app/home/page.tsx) `LastNightCard` | Today: runs and cost |  |
+| `insights.card` | A card on Insights | **hardwired** | P3 | yes, via More | [`frontend-v2/src/app/insights/page.tsx`](../frontend-v2/src/app/insights/page.tsx) `export default` | Power cost per device |  |
+| `knowledge.link` | An entry on the Knowledge page | **hardwired** | P3 | yes | [`frontend-v2/src/app/knowledge/page.tsx`](../frontend-v2/src/app/knowledge/page.tsx) `LinkList` | A document archive as a third knowledge source |  |
+| `settings.section` | A section in Settings | **hardwired** → registry in PR C2 | P2 | yes | [`frontend-v2/src/components/settings/sections.ts`](../frontend-v2/src/components/settings/sections.ts) `SECTIONS`<br>[`frontend-v2/src/app/settings/page.tsx`](../frontend-v2/src/app/settings/page.tsx) `activeSection === "` | Settings of a building block | Declared exception (ADR-107): stays the plain data list in `sections.ts`; new sections get their body from a map, the legacy body chain may only shrink. |
+| `shortcut` | A keyboard shortcut | **hardwired** | P3 | no | [`frontend-v2/src/app/settings/page.tsx`](../frontend-v2/src/app/settings/page.tsx) `SHORTCUTS` | `g s` opens a page | Only the display list was found; the key handler itself was not located. |
+| `pwa.manifest` | App name, icons, start URL | **hardwired** | P3 | yes (install) | [`frontend-v2/src/app/manifest.ts`](../frontend-v2/src/app/manifest.ts) `display` | An own app name per installation |  |
+| `share.target` | The phone's share menu hands files or text to MC | **missing** | P2 | yes | [`frontend-v2/src/app/manifest.ts`](../frontend-v2/src/app/manifest.ts) `display` | Share a photo or link from the browser into a chat attachment | No `share_target` in the manifest and no service worker. Needs a manifest entry plus a POST route. |
+| `theme.mode` | Dark / light / system | **hardwired** | P3 | yes | [`frontend-v2/src/lib/theme.ts`](../frontend-v2/src/lib/theme.ts) `THEME_CHOICES` | A high-contrast theme |  |
+| `theme.tokens` | Colours and accent | **locked** | - | - | [`frontend-v2/src/lib/colors.ts`](../frontend-v2/src/lib/colors.ts) `var(` | An own accent colour per building block — no, on purpose | DESIGN.md: one accent. |
+| `i18n.locale` | UI language | **hardwired** | P3 | yes | [`frontend-v2/src/i18n/locales.ts`](../frontend-v2/src/i18n/locales.ts) `LOCALES` | A third UI language |  |
+| `i18n.pack` | A language pack at runtime | **missing** | P3 | yes | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `PERSONA_ACTION` | A language pack without a rebuild | `.mcext` knows only skill and persona; catalogs are bundled at build time. |
+| `notify.toast` | A toast in the UI | **hardwired** | P3 | yes | [`frontend-v2/src/lib/notify.ts`](../frontend-v2/src/lib/notify.ts) `notify` | A building block reports "measurement done" |  |
+| `notify.chat_channel` | A notification / chat channel | **registry** | P3 | - | [`backend/app/services/chat_adapter.py`](../backend/app/services/chat_adapter.py) `all_chat_adapters` | Push to the phone as a third channel | Conformance test `backend/tests/test_chat_adapter_tck.py`. |
+| `activity.filter` | Which events Home shows | **hardwired** | P3 | yes | [`frontend-v2/src/lib/operatorEvents.ts`](../frontend-v2/src/lib/operatorEvents.ts) `TECHNICAL_EVENT_TYPES` | Hide a nightly heartbeat |  |
+
+### Chat workspace, composer, voice
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `chat.panel` | A side panel next to the chat, with its header button and phone sheet row | **hardwired** → registry in PR B | P1 | yes, full screen from the ⋯ sheet | [`frontend-v2/src/components/chat/PanelButtons.tsx`](../frontend-v2/src/components/chat/PanelButtons.tsx) `PANEL_DEFS`<br>[`frontend-v2/src/components/chat/ChatOptionsSheet.tsx`](../frontend-v2/src/components/chat/ChatOptionsSheet.tsx) `PANELS`<br>[`frontend-v2/src/app/sessions/page.tsx`](../frontend-v2/src/app/sessions/page.tsx) `VALID_PANELS` | Changes, Browser, Group result (built in); an agent's notebook later | The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`). |
+| `chat.header` | The chat header | **locked** | - | - | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `HeaderPanelButtons` | Name, panel buttons and ⋯ only | Operator choice 2026-12-01: no state in the head. Replaces the old `chat.header.indicator` row. |
+| `chat.statusline` | The status line above the composer | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/StatusLine.tsx`](../frontend-v2/src/components/chat/StatusLine.tsx) `StatusLine`<br>[`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `ChatHeaderSubline` | A device temperature as a dot | State, speed and "ended" moved here from the header. |
+| `chat.msg.action` | An action under a message | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/QuoteReplyButton.tsx`](../frontend-v2/src/components/chat/QuoteReplyButton.tsx) `QuoteReplyButton` | "Remember as a note", "Create a task" |  |
+| `chat.msg.copy` | Copy a message | **missing** | P3 | yes | [`frontend-v2/src/components/chat/ChatMessage.tsx`](../frontend-v2/src/components/chat/ChatMessage.tsx) `QuoteReplyButton` | Copy an answer | No copy button on chat messages today. |
+| `chat.event` | How a chat event is drawn | **hardwired** → registry in PR E1 | P2 | yes | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `renderTimelineEvent`<br>[`frontend-v2/src/hooks/useChatStream.ts`](../frontend-v2/src/hooks/useChatStream.ts) `default:` | A tool result drawn as a chart card | Unknown kinds never reach the renderer: the stream reducer drops them. |
+| `chat.timeline.group` | Grouping in the chat history | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/buildTimelineItems.ts`](../frontend-v2/src/components/chat/buildTimelineItems.ts) `sidechain` | An own group for measurement steps |  |
+| `chat.tool` | How a tool call is drawn | **hardwired** | P2 | yes | [`frontend-v2/src/components/chat/ToolRow.tsx`](../frontend-v2/src/components/chat/ToolRow.tsx) `ToolDiffView` | A container list as a table |  |
+| `chat.teammate` | Special cards from teammates or MC | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/ChatMessage.tsx`](../frontend-v2/src/components/chat/ChatMessage.tsx) `SwitchCard` | A "runtime switched" card from a building block |  |
+| `chat.mcpapp` | A UI from an MCP tool (MCP Apps) | **missing** | P2 | yes | [`frontend-v2/src/components/task/HtmlPreview.tsx`](../frontend-v2/src/components/task/HtmlPreview.tsx) `sandbox` | An MCP server returns a clickable form | Stage 2 only (its own ADR). The sandbox pattern exists in `HtmlPreview.tsx`. |
+| `chat.empty` | Starter suggestions in an empty chat | **missing** | P3 | yes | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `renderTimelineEvent` | "Ask about last night's run" |  |
+| `chat.model` | Model choice in the composer | **registry** | P3 | yes | [`frontend-v2/src/components/chat/Composer.tsx`](../frontend-v2/src/components/chat/Composer.tsx) `modelOptions`<br>[`backend/app/services/agent_chat_input.py`](../backend/app/services/agent_chat_input.py) `model_options_capabilities` | A new model appears without a frontend change |  |
+| `chat.effort` | Thinking-effort choice | **registry** | P3 | yes | [`frontend-v2/src/components/chat/Composer.tsx`](../frontend-v2/src/components/chat/Composer.tsx) `setEffort`<br>[`backend/app/routers/agent_chat.py`](../backend/app/routers/agent_chat.py) `effort_capabilities` | As above |  |
+| `chat.slot` | Slots in the composer (mode, chip, voice) | **hardwired** | P3 | limited (DESIGN K4) | [`frontend-v2/src/components/chat/Composer.tsx`](../frontend-v2/src/components/chat/Composer.tsx) `voiceSlot` | An own button next to Send — limited on the phone on purpose |  |
+| `composer.slash` | A slash command | **registry** | P2 | yes | [`backend/app/routers/agent_chat.py`](../backend/app/routers/agent_chat.py) `slash_command_capabilities`<br>[`frontend-v2/src/lib/claudeCommands.ts`](../frontend-v2/src/lib/claudeCommands.ts) `export` | `/bench` starts the standard measurement |  |
+| `composer.mention` | An @ source | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/composer/FileMentionPalette.tsx`](../frontend-v2/src/components/chat/composer/FileMentionPalette.tsx) `export` | `@ticket` fetches a document from an archive | Files only; the source list is fixed. |
+| `composer.attach` | An attachment source | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/Composer.tsx`](../frontend-v2/src/components/chat/Composer.tsx) `addFiles`<br>[`backend/app/routers/agent_chat.py`](../backend/app/routers/agent_chat.py) `/chat/attachment` | A photo from a device screen | Generic upload for every file type; sources fixed: dialog, paste, drop. |
+| `composer.action` | A button next to Send | **locked** | - | - | [`frontend-v2/src/components/chat/Composer.tsx`](../frontend-v2/src/components/chat/Composer.tsx) `voiceSlot` | Locked on the phone on purpose | DESIGN K4: one action (microphone). |
+| `voice.tool` | A tool of the voice control | **hardwired** | P3 | - | [`backend/app/services/voice_live_tools.py`](../backend/app/services/voice_live_tools.py) `TOOL_NAMES`<br>[`frontend-v2/src/components/voice/live/tools.ts`](../frontend-v2/src/components/voice/live/tools.ts) `VOICE_TOOL_NAMES` | "How warm is the box?" | Kept three times (backend tools, rate limits, frontend copy). |
+| `voice.card` | A card in the voice display | **hardwired** | P3 | yes | [`frontend-v2/src/components/voice/cards/types.ts`](../frontend-v2/src/components/voice/cards/types.ts) `export`<br>[`backend/app/routers/voice.py`](../backend/app/routers/voice.py) `_VOICE_DISPLAY_KINDS` | A measurement card | Kept twice (frontend and backend). |
+
+### Inbox, approvals, installing
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `inbox.card` | A card per approval type | **hardwired** → registry in PR E2 | P2 | yes | [`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `INSTALL_ACTION_TYPES`<br>[`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `APPROVAL_TYPE_CONFIG` | "New request: approve?" | Unknown types already fall back to a generic card with the raw type as label; that fallback stays. |
+| `inbox.tab` | A tab of the inbox | **hardwired** | P3 | yes | [`frontend-v2/src/app/inbox/page.tsx`](../frontend-v2/src/app/inbox/page.tsx) `InboxTab` | A tab for building blocks |  |
+| `approval.type` | A new approval type with its execution | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `approval_resolved_hooks`<br>[`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `PERSONA_ACTION` | "Install a building block" (stage 2) |  |
+| `install.action` | Execution per install type | **hardwired** | P3 | - | [`backend/app/services/install_executor.py`](../backend/app/services/install_executor.py) `_HANDLERS` | An install type for building blocks |  |
+| `install.source` | Allowed install sources | **locked** | - | - | [`backend/app/services/install_allowlist.py`](../backend/app/services/install_allowlist.py) `_PATTERNS` | Only a code change extends the list | ADR-015. |
+
+### Inside pages
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `agents.template` | Agent page and agent templates | **registry** | P3 | yes | [`frontend-v2/src/app/agents/page.tsx`](../frontend-v2/src/app/agents/page.tsx) `TemplatesTab`<br>[`backend/app/services/template_seeder.py`](../backend/app/services/template_seeder.py) `BUILTIN_TEMPLATES` | An own agent template for night checks | Templates are database rows the operator can create. |
+| `runtimes.tab` | A tab of the runtimes page | **hardwired** | P3 | yes | [`frontend-v2/src/app/runtimes/page.tsx`](../frontend-v2/src/app/runtimes/page.tsx) `infra` | A tab for power and heat |  |
+| `models.tab` | A tab in the models area | **hardwired** | P3 | yes | [`frontend-v2/src/app/runtimes/modelsTab.ts`](../frontend-v2/src/app/runtimes/modelsTab.ts) `ModelsTab` | A model search tab |  |
+| `schedule.tab` | A tab of the schedule page | **hardwired** | P3 | yes, via More | [`frontend-v2/src/app/schedule/page.tsx`](../frontend-v2/src/app/schedule/page.tsx) `health` | A night-shift tab |  |
+| `schedule.action` | What a scheduled job can do | **hardwired** | P2 | yes | [`backend/app/routers/schedule.py`](../backend/app/routers/schedule.py) `start_loop`<br>[`backend/app/services/scheduler.py`](../backend/app/services/scheduler.py) `start_loop` | "Start a benchmark every Sunday" as `create_task` | The schema allows five actions; the scheduler runs only `create_task` and `start_loop`. |
+| `schedule.template` | Job templates | **hardwired** | P3 | yes | [`frontend-v2/src/components/schedule/jobTemplates.ts`](../frontend-v2/src/components/schedule/jobTemplates.ts) `JOB_TEMPLATES` | An hourly device check |  |
+| `loops.page` | The loops page | **hardwired** | P3 | yes, via More | [`frontend-v2/src/app/loops/page.tsx`](../frontend-v2/src/app/loops/page.tsx) `LoopCard`<br>[`backend/app/routers/loops.py`](../backend/app/routers/loops.py) `LoopCreate` | A loop template for a measurement series | Frozen page. |
+| `tasks.tab` | A tab in the task detail | **hardwired** | P3 | yes | [`frontend-v2/src/lib/taskDetail/tabs.ts`](../frontend-v2/src/lib/taskDetail/tabs.ts) `TASK_TAB_KEYS` | A measurements tab |  |
+| `memory.layer` | Layers of the memory page | **hardwired** | P3 | yes | [`frontend-v2/src/components/memory/MemoryLayerTabs.tsx`](../frontend-v2/src/components/memory/MemoryLayerTabs.tsx) `episodic` | A documents layer |  |
+| `office.view` | The office / org chart page | **hardwired** | P3 | no | [`frontend-v2/src/components/pages/OfficeView/index.tsx`](../frontend-v2/src/components/pages/OfficeView/index.tsx) `OrgChart` | - | Frozen page. |
+| `repos.page` | The repos page | **hardwired** | P3 | yes, via More | [`frontend-v2/src/app/repos/page.tsx`](../frontend-v2/src/app/repos/page.tsx) `RepoDetailPanel`<br>[`backend/app/routers/repos.py`](../backend/app/routers/repos.py) `github` | Another git host as source | Source is fixed to GitHub. |
+| `skills.tab` | A tab of the skills page | **hardwired** | P2 | yes | [`frontend-v2/src/app/skills/page.tsx`](../frontend-v2/src/app/skills/page.tsx) `installer` | A building-blocks tab |  |
+| `files.root` | Roots in the file browser | **hardwired** | P3 | yes, via More | [`backend/app/services/fs_roots.py`](../backend/app/services/fs_roots.py) `_ROOTS`<br>[`frontend-v2/src/app/files/page.tsx`](../frontend-v2/src/app/files/page.tsx) `roots` | An own photo folder as a root | The `sensitive` flag is a security boundary (ADR-040). |
+| `files.preview` | Preview per file type | **hardwired** | P3 | yes | [`frontend-v2/src/components/task/FilePreview.tsx`](../frontend-v2/src/components/task/FilePreview.tsx) `PreviewKind` | A table preview for .csv | HTML only inside the sandbox frame. |
+| `files.icon` | Icon and colour per file type | **hardwired** | P3 | yes | [`frontend-v2/src/components/files/fileUtils.ts`](../frontend-v2/src/components/files/fileUtils.ts) `EXT_GROUPS` | - | A second extension list next to `FilePreview.tsx`. |
+| `bench.page` | The benchmark page (vertical) | **hardwired** | P3 | yes | [`frontend-v2/src/lib/nav.ts`](../frontend-v2/src/lib/nav.ts) `VERTICALS.benchStudio`<br>[`frontend-v2/src/lib/verticals.ts`](../frontend-v2/src/lib/verticals.ts) `benchStudio` | - | Becomes a `nav.page` entry of the building block `bench-studio` in PR C1. |
+
+### Backend hooks (`backend/app/verticals/hooks.py`)
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `hook.task_done` | A task becomes `done` | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `task_done_hooks` | Store a result picture when a task is done | 1 user in the repo (bench_studio). |
+| `hook.tools_md_sections` | Extra sections in TOOLS.md | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `tools_md_sections` | A building block explains its agent command | 0 users in the repo: use it or remove it. |
+| `hook.completion_callback_skip` | Wake the lead after completion? | **hook** | P3 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `completion_callback_skip_hooks` | Own follow-up instead of the standard callback | 1 user in the repo (bench_studio). |
+| `hook.task_workspace` | An own work folder per task | **hook** | P3 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `task_workspace_providers` | An own folder per benchmark run | 1 user in the repo (bench_studio). |
+| `hook.task_review` | A task lands in `review` | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `task_review_hooks` | An own review rule | 1 user in the repo (bench_studio). |
+| `hook.x_post_resolved` | An X-post approval is decided | **hook** | P3 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `x_post_resolved_hooks` | Record the decision | 0 users in the repo (tests only). |
+| `hook.challenge_actions` | Buttons in the benchmark challenge view | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `challenge_actions_providers` | "Measure again" | 0 users in the repo. The only "data → UI button" pattern (id, label, style, method, endpoint, confirm). |
+| `hook.approval_resolved` | An approval is decided or expires | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `approval_resolved_hooks` | A new approval type | 1 user, outside a vertical (`services/extension_bundle.py`). |
+| `hook.home_alert` | A warning strip on Home | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `home_alert_providers` | "Storage disk over 90 % full" | 0 users in the repo (tests only). |
+| `hook.background_loop` | A background loop in the API process | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `background_loops` | Fetch a device value every 5 minutes | 1 user in the repo (bench_studio). |
+| `event.bus` | A general event bus | **missing** | P3 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `background_loops` | "An agent went quiet" → a notice | `hooks.py` holds ten single lists, no bus. |
+
+### Backend registries (ADR-093 §4)
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `reg.recipe` | The recipe catalog | **registry** | P2 | yes | [`backend/app/services/local_registry.py`](../backend/app/services/local_registry.py) `RecipeSpec` | An own recipe for a new model |  |
+| `reg.recipe.feed` | A foreign recipe source (feed) | **registry** | P2 | - | [`backend/app/services/local_registry.py`](../backend/app/services/local_registry.py) `registry_sources` | An own feed with checked recipes | Empty setting = never an HTTP call. |
+| `reg.recipe.engine` | Start template per engine | **hardwired** | P3 | - | [`backend/app/services/launch_template.py`](../backend/app/services/launch_template.py) `DEFAULT_TEMPLATES` | A new engine with its own start command |  |
+| `reg.model.manifest` | Model catalog per protocol | **registry** | P3 | yes | [`backend/app/services/model_catalog.py`](../backend/app/services/model_catalog.py) `read_manifest` | A new cloud model is selectable at once |  |
+| `reg.provider.protocol` | Provider protocol adapter | **hardwired** | P3 | yes | [`backend/app/services/model_catalog.py`](../backend/app/services/model_catalog.py) `ADAPTERS`<br>[`backend/app/services/harness_compat.py`](../backend/app/services/harness_compat.py) `HARNESS_PROTOCOLS` | A new OpenAI-compatible provider | Four places; a new provider touches all of them. |
+| `reg.provider.secret` | Key templates per provider | **hardwired** | P3 | yes | [`backend/app/routers/secrets.py`](../backend/app/routers/secrets.py) `PROVIDER_TEMPLATES` | A key field for a new provider | Mirrored by hand in three frontend files. |
+| `reg.provider.embedding` | Embedding / insights provider | **registry** | P3 | yes | [`backend/app/services/embedding_provider.py`](../backend/app/services/embedding_provider.py) `_registry`<br>[`backend/app/services/ai_provider_config.py`](../backend/app/services/ai_provider_config.py) `EMBEDDING_PROVIDERS` | Embeddings from a third device |  |
+| `reg.runtime.kind` | Runtime kind (lifecycle) | **hardwired** | P3 | yes | [`backend/app/services/runtime_manager.py`](../backend/app/services/runtime_manager.py) `DOCKER_ENGINE_TYPES`<br>[`frontend-v2/src/lib/types.ts`](../frontend-v2/src/lib/types.ts) `RuntimeType` | A new engine kind | Escape hatch without code: `ssh_process`. |
+| `reg.runtime.row` | Runtime rows (database) | **registry** | - | yes | [`backend/app/routers/runtimes.py`](../backend/app/routers/runtimes.py) `/runtimes/db` | Connect a new runtime by address | ADR-017, ADR-028. |
+| `reg.host.row` | Hosts / devices (database) | **registry** | - | yes | [`backend/app/routers/hosts.py`](../backend/app/routers/hosts.py) `_ALLOWED_KINDS` | A new device (SSH or wake-on-LAN) | ADR-048. |
+| `reg.host.kind` | Host kind | **hardwired** | P3 | yes | [`backend/app/routers/hosts.py`](../backend/app/routers/hosts.py) `_ALLOWED_KINDS` | A home automation hub as host kind |  |
+| `reg.repo` | Repo register (database) | **registry** | - | yes, via More | [`backend/app/services/repo_registry.py`](../backend/app/services/repo_registry.py) `upsert_repo` | Add a new repo | ADR-050. |
+| `reg.check.kind` | Config checks | **registry** | P2 | yes (Settings) | [`backend/app/services/config_checks/registry.py`](../backend/app/services/config_checks/registry.py) `def register` | "Storage reachable", "archive token valid" | The best model for a registry: duplicate keys and unknown cost hints are refused. |
+| `reg.check.secret_tester` | A test per key provider | **registry** | P3 | - | [`backend/app/services/config_checks/kinds.py`](../backend/app/services/config_checks/kinds.py) `SECRET_TESTERS` | A test for a new provider key |  |
+| `reg.harness.compat` | Harness list, labels, capabilities | **hardwired** | P3 | - | [`backend/app/services/harness_compat.py`](../backend/app/services/harness_compat.py) `HARNESS_CAPABILITIES` | A new coding CLI | Stays repo code; the source of truth per PRINCIPLES §3.4 and `docs/harness-matrix.json`. |
+| `reg.harness.host_adapter` | Host harness adapter | **registry** | P3 | yes (agent wizard) | [`backend/app/services/host_harness_adapter.py`](../backend/app/services/host_harness_adapter.py) `HOST_ADAPTERS` | A new host harness with its label in the wizard |  |
+| `reg.harness.image` | Container image and CLI version per harness | **hardwired** | P3 | - | [`backend/app/services/compose_renderer.py`](../backend/app/services/compose_renderer.py) `HARNESS_IMAGES`<br>[`backend/app/services/cli_versions.py`](../backend/app/services/cli_versions.py) `TOOLS` | A new CLI as a container |  |
+| `reg.harness.catalog` | Model and slash discovery per harness | **hardwired** | P3 | - | [`backend/app/services/harness_catalog.py`](../backend/app/services/harness_catalog.py) `discover_harness_capabilities` | - |  |
+| `reg.harness.icon` | Logo per harness | **hardwired** | P3 | yes | [`frontend-v2/src/components/shared/HarnessIcon.tsx`](../frontend-v2/src/components/shared/HarnessIcon.tsx) `HarnessIcon` | The logo of a new CLI |  |
+| `reg.omp.mechanism` | omp bridge mechanisms | **registry** | P3 | - | [`docker/omp-bridge/registry/mechanisms.py`](../docker/omp-bridge/registry/mechanisms.py) `def` | - | File content not reviewed for this catalog. |
+| `reg.mcp` | MCP server register | **registry** | - | yes (skills page) | [`backend/app/services/mcp_registry.py`](../backend/app/services/mcp_registry.py) `manifest.json` | An MCP server for a home automation hub | ADR-016. |
+| `reg.skill` | Skills | **registry** | - | yes | [`backend/app/routers/skills.py`](../backend/app/routers/skills.py) `router` | A maintenance skill |  |
+| `reg.cliplugin` | Coding-CLI plugin per agent | **registry** | - | yes | [`backend/app/routers/cli_plugins.py`](../backend/app/routers/cli_plugins.py) `router`<br>[`backend/app/services/plugin_manager.py`](../backend/app/services/plugin_manager.py) `def` | - | These are the "plugins" of the UI — not building blocks. |
+| `reg.bundle` | `.mcext` package (text only) | **registry** | P2 | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `PERSONA_ACTION`<br>[`backend/app/routers/extensions.py`](../backend/app/routers/extensions.py) `import` | Hand on a skill or persona package | Import creates pending approvals only. No UI yet. |
+| `reg.bundle.code` | Code inside a package | **locked** | - | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `contains_code` | Locked until a stage-2 ADR | `contains_code` refuses scripts, hooks, allowed-tools and inline shell. |
+| `reg.vertical.backend` | Load a backend vertical | **registry** | P3 | - | [`backend/app/verticals/__init__.py`](../backend/app/verticals/__init__.py) `register_all` | An own feature as a folder with `register(app)` | ADR-044. An import error skips only that vertical. |
+| `reg.vertical.frontend` | A vertical in the frontend | **hardwired** | P3 | - | [`frontend-v2/src/lib/verticals.ts`](../frontend-v2/src/lib/verticals.ts) `benchStudio` | - | A new vertical needs edits in `nav.ts` and a new route. |
+
+### Cross-cutting
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `x.route_beacon` | Page view counter | **hardwired** | P2 | - | [`frontend-v2/src/lib/pageBeacon.ts`](../frontend-v2/src/lib/pageBeacon.ts) `export` | "Keep or remove" with numbers | Whether pages of building blocks are counted was not checked. |
+| `x.kv_store` | Key/value storage per building block | **missing** | P3 | - | [`backend/app/models/user.py`](../backend/app/models/user.py) `UserSettings` | Settings of a building block | Per-user values live in `user_settings` today; a store per building block is stage 2. |
+
+## Locked on purpose
+
+These places stay closed. Opening one needs a decision (ADR), not a
+registry entry.
+
+- `theme.tokens` — Colours and accent: DESIGN.md: one accent.
+- `chat.header` — The chat header: Operator choice 2026-12-01: no state in the head. Replaces the old `chat.header.indicator` row.
+- `composer.action` — A button next to Send: DESIGN K4: one action (microphone).
+- `install.source` — Allowed install sources: ADR-015.
+- `reg.bundle.code` — Code inside a package: `contains_code` refuses scripts, hooks, allowed-tools and inline shell.
+
+## Stage 2 (not decided)
+
+Foreign building blocks — code that does not come from this repository — are not
+possible. Allowing them needs its own ADR and a second operator yes
+(ADR-107 §7). Until then ADR-093's "rejected for now" holds unchanged.

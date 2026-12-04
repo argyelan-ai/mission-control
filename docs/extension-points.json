@@ -1,0 +1,1873 @@
+{
+  "schema": 1,
+  "statuses": {
+    "registry": "a registry, list or table that works today — adding one more is an entry",
+    "hook": "a backend hook list in backend/app/verticals/hooks.py — a vertical appends in register(app)",
+    "hardwired": "the place exists, but fixed in code — extending it touches two or more places",
+    "missing": "the place does not exist (checked by grep)",
+    "locked": "closed on purpose; the note says why"
+  },
+  "groups": [
+    {
+      "id": "shell",
+      "title": "Shell, navigation, home, settings, cross-cutting UI"
+    },
+    {
+      "id": "chat",
+      "title": "Chat workspace, composer, voice"
+    },
+    {
+      "id": "inbox",
+      "title": "Inbox, approvals, installing"
+    },
+    {
+      "id": "pages",
+      "title": "Inside pages"
+    },
+    {
+      "id": "hooks",
+      "title": "Backend hooks (`backend/app/verticals/hooks.py`)"
+    },
+    {
+      "id": "registries",
+      "title": "Backend registries (ADR-093 §4)"
+    },
+    {
+      "id": "cross",
+      "title": "Cross-cutting"
+    }
+  ],
+  "extension_points": [
+    {
+      "id": "nav.page",
+      "group": "shell",
+      "title": "A page with a menu entry",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P1",
+      "phone": "yes, via More or the main navigation",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/nav.ts",
+          "symbol": "NAV_ITEMS"
+        },
+        {
+          "path": "frontend-v2/src/lib/nav.ts",
+          "symbol": "NAV_TREE"
+        }
+      ],
+      "example": "A device status page with temperature and fans",
+      "planned_in": "PR C1",
+      "note": "Pages become entries of the `nav.page` registry; `NAV_ITEMS` is derived from it."
+    },
+    {
+      "id": "nav.more",
+      "group": "shell",
+      "title": "An entry on the More page",
+      "kind": "ui",
+      "status": "registry",
+      "prio": "P1",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/mobileNav.ts",
+          "symbol": "sheetPages"
+        },
+        {
+          "path": "frontend-v2/src/app/more/page.tsx",
+          "symbol": "MorePagesSection"
+        }
+      ],
+      "example": "Pages outside the main navigation land here",
+      "registry": "frontend-v2/src/lib/mobileNav.ts",
+      "note": "Derived from `NAV_ITEMS` today; derived from `nav.page` from PR C1 on."
+    },
+    {
+      "id": "nav.main",
+      "group": "shell",
+      "title": "Rows of the main navigation (desktop column and phone drawer)",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P1",
+      "phone": "yes, the drawer is the phone's only menu",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/mobileNav.ts",
+          "symbol": "TAB_ORDER"
+        },
+        {
+          "path": "frontend-v2/src/components/layout/MainNavRows.tsx",
+          "symbol": "MainNavRows"
+        }
+      ],
+      "example": "Default Chat · Models · Knowledge; the user composes their own",
+      "planned_in": "PR C2",
+      "note": "Replaces the old `nav.tabs` row: the bottom dock is gone, one list feeds column and drawer. No longer locked (ADR-107)."
+    },
+    {
+      "id": "palette.command",
+      "group": "shell",
+      "title": "A command in Cmd-K",
+      "kind": "command",
+      "status": "hardwired",
+      "prio": "P1",
+      "phone": "yes, via search",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/shared/CommandPalette.tsx",
+          "symbol": "type Cmd"
+        }
+      ],
+      "example": "A status check over all devices",
+      "planned_in": "PR C1",
+      "note": "The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2)."
+    },
+    {
+      "id": "palette.page",
+      "group": "shell",
+      "title": "Pages in Cmd-K",
+      "kind": "command",
+      "status": "registry",
+      "prio": "P1",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/shared/CommandPalette.tsx",
+          "symbol": "NAV_TREE"
+        }
+      ],
+      "example": "Comes from `nav.page` by itself",
+      "registry": "frontend-v2/src/lib/nav.ts",
+      "note": "Read from `NAV_TREE` today; from `nav.page` from PR C1 on."
+    },
+    {
+      "id": "palette.group",
+      "group": "shell",
+      "title": "A result group in Cmd-K",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/shared/CommandPalette.tsx",
+          "symbol": "rankByName"
+        }
+      ],
+      "example": "A group of notes with its own search source"
+    },
+    {
+      "id": "home.tile",
+      "group": "shell",
+      "title": "A tile or section on Home",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/home/page.tsx",
+          "symbol": "LastNightCard"
+        }
+      ],
+      "example": "Today: runs and cost"
+    },
+    {
+      "id": "insights.card",
+      "group": "shell",
+      "title": "A card on Insights",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes, via More",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/insights/page.tsx",
+          "symbol": "export default"
+        }
+      ],
+      "example": "Power cost per device"
+    },
+    {
+      "id": "knowledge.link",
+      "group": "shell",
+      "title": "An entry on the Knowledge page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/knowledge/page.tsx",
+          "symbol": "LinkList"
+        }
+      ],
+      "example": "A document archive as a third knowledge source"
+    },
+    {
+      "id": "settings.section",
+      "group": "shell",
+      "title": "A section in Settings",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/settings/sections.ts",
+          "symbol": "SECTIONS"
+        },
+        {
+          "path": "frontend-v2/src/app/settings/page.tsx",
+          "symbol": "activeSection === \""
+        }
+      ],
+      "example": "Settings of a building block",
+      "planned_in": "PR C2",
+      "note": "Declared exception (ADR-107): stays the plain data list in `sections.ts`; new sections get their body from a map, the legacy body chain may only shrink."
+    },
+    {
+      "id": "shortcut",
+      "group": "shell",
+      "title": "A keyboard shortcut",
+      "kind": "command",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "no",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/settings/page.tsx",
+          "symbol": "SHORTCUTS"
+        }
+      ],
+      "example": "`g s` opens a page",
+      "note": "Only the display list was found; the key handler itself was not located."
+    },
+    {
+      "id": "pwa.manifest",
+      "group": "shell",
+      "title": "App name, icons, start URL",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes (install)",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/manifest.ts",
+          "symbol": "display"
+        }
+      ],
+      "example": "An own app name per installation"
+    },
+    {
+      "id": "share.target",
+      "group": "shell",
+      "title": "The phone's share menu hands files or text to MC",
+      "kind": "data",
+      "status": "missing",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/manifest.ts",
+          "symbol": "display"
+        }
+      ],
+      "example": "Share a photo or link from the browser into a chat attachment",
+      "note": "No `share_target` in the manifest and no service worker. Needs a manifest entry plus a POST route."
+    },
+    {
+      "id": "theme.mode",
+      "group": "shell",
+      "title": "Dark / light / system",
+      "kind": "theme",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/theme.ts",
+          "symbol": "THEME_CHOICES"
+        }
+      ],
+      "example": "A high-contrast theme"
+    },
+    {
+      "id": "theme.tokens",
+      "group": "shell",
+      "title": "Colours and accent",
+      "kind": "theme",
+      "status": "locked",
+      "prio": "-",
+      "phone": "-",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/colors.ts",
+          "symbol": "var("
+        }
+      ],
+      "example": "An own accent colour per building block — no, on purpose",
+      "note": "DESIGN.md: one accent."
+    },
+    {
+      "id": "i18n.locale",
+      "group": "shell",
+      "title": "UI language",
+      "kind": "theme",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/i18n/locales.ts",
+          "symbol": "LOCALES"
+        }
+      ],
+      "example": "A third UI language"
+    },
+    {
+      "id": "i18n.pack",
+      "group": "shell",
+      "title": "A language pack at runtime",
+      "kind": "package",
+      "status": "missing",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/extension_bundle.py",
+          "symbol": "PERSONA_ACTION"
+        }
+      ],
+      "example": "A language pack without a rebuild",
+      "note": "`.mcext` knows only skill and persona; catalogs are bundled at build time."
+    },
+    {
+      "id": "notify.toast",
+      "group": "shell",
+      "title": "A toast in the UI",
+      "kind": "command",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/notify.ts",
+          "symbol": "notify"
+        }
+      ],
+      "example": "A building block reports \"measurement done\""
+    },
+    {
+      "id": "notify.chat_channel",
+      "group": "shell",
+      "title": "A notification / chat channel",
+      "kind": "adapter",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/chat_adapter.py",
+          "symbol": "all_chat_adapters"
+        }
+      ],
+      "example": "Push to the phone as a third channel",
+      "registry": "backend/app/services/chat_adapter.py",
+      "note": "Conformance test `backend/tests/test_chat_adapter_tck.py`."
+    },
+    {
+      "id": "activity.filter",
+      "group": "shell",
+      "title": "Which events Home shows",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/operatorEvents.ts",
+          "symbol": "TECHNICAL_EVENT_TYPES"
+        }
+      ],
+      "example": "Hide a nightly heartbeat"
+    },
+    {
+      "id": "chat.panel",
+      "group": "chat",
+      "title": "A side panel next to the chat, with its header button and phone sheet row",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P1",
+      "phone": "yes, full screen from the ⋯ sheet",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/PanelButtons.tsx",
+          "symbol": "PANEL_DEFS"
+        },
+        {
+          "path": "frontend-v2/src/components/chat/ChatOptionsSheet.tsx",
+          "symbol": "PANELS"
+        },
+        {
+          "path": "frontend-v2/src/app/sessions/page.tsx",
+          "symbol": "VALID_PANELS"
+        }
+      ],
+      "example": "Changes, Browser, Group result (built in); an agent's notebook later",
+      "planned_in": "PR B",
+      "note": "The panel list exists four times today and the phone copy already drifted (no group result). The phone ⋯ sheet is a surface of this extension point, not an own one (was `chat.sheet`)."
+    },
+    {
+      "id": "chat.header",
+      "group": "chat",
+      "title": "The chat header",
+      "kind": "ui",
+      "status": "locked",
+      "prio": "-",
+      "phone": "-",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/ChatView.tsx",
+          "symbol": "HeaderPanelButtons"
+        }
+      ],
+      "example": "Name, panel buttons and ⋯ only",
+      "note": "Operator choice 2026-12-01: no state in the head. Replaces the old `chat.header.indicator` row."
+    },
+    {
+      "id": "chat.statusline",
+      "group": "chat",
+      "title": "The status line above the composer",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/StatusLine.tsx",
+          "symbol": "StatusLine"
+        },
+        {
+          "path": "frontend-v2/src/components/chat/ChatView.tsx",
+          "symbol": "ChatHeaderSubline"
+        }
+      ],
+      "example": "A device temperature as a dot",
+      "note": "State, speed and \"ended\" moved here from the header."
+    },
+    {
+      "id": "chat.msg.action",
+      "group": "chat",
+      "title": "An action under a message",
+      "kind": "command",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/QuoteReplyButton.tsx",
+          "symbol": "QuoteReplyButton"
+        }
+      ],
+      "example": "\"Remember as a note\", \"Create a task\""
+    },
+    {
+      "id": "chat.msg.copy",
+      "group": "chat",
+      "title": "Copy a message",
+      "kind": "command",
+      "status": "missing",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/ChatMessage.tsx",
+          "symbol": "QuoteReplyButton"
+        }
+      ],
+      "example": "Copy an answer",
+      "note": "No copy button on chat messages today."
+    },
+    {
+      "id": "chat.event",
+      "group": "chat",
+      "title": "How a chat event is drawn",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/ChatView.tsx",
+          "symbol": "renderTimelineEvent"
+        },
+        {
+          "path": "frontend-v2/src/hooks/useChatStream.ts",
+          "symbol": "default:"
+        }
+      ],
+      "example": "A tool result drawn as a chart card",
+      "planned_in": "PR E1",
+      "note": "Unknown kinds never reach the renderer: the stream reducer drops them."
+    },
+    {
+      "id": "chat.timeline.group",
+      "group": "chat",
+      "title": "Grouping in the chat history",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/buildTimelineItems.ts",
+          "symbol": "sidechain"
+        }
+      ],
+      "example": "An own group for measurement steps"
+    },
+    {
+      "id": "chat.tool",
+      "group": "chat",
+      "title": "How a tool call is drawn",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/ToolRow.tsx",
+          "symbol": "ToolDiffView"
+        }
+      ],
+      "example": "A container list as a table"
+    },
+    {
+      "id": "chat.teammate",
+      "group": "chat",
+      "title": "Special cards from teammates or MC",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/ChatMessage.tsx",
+          "symbol": "SwitchCard"
+        }
+      ],
+      "example": "A \"runtime switched\" card from a building block"
+    },
+    {
+      "id": "chat.mcpapp",
+      "group": "chat",
+      "title": "A UI from an MCP tool (MCP Apps)",
+      "kind": "card",
+      "status": "missing",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/task/HtmlPreview.tsx",
+          "symbol": "sandbox"
+        }
+      ],
+      "example": "An MCP server returns a clickable form",
+      "note": "Stage 2 only (its own ADR). The sandbox pattern exists in `HtmlPreview.tsx`."
+    },
+    {
+      "id": "chat.empty",
+      "group": "chat",
+      "title": "Starter suggestions in an empty chat",
+      "kind": "ui",
+      "status": "missing",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/ChatView.tsx",
+          "symbol": "renderTimelineEvent"
+        }
+      ],
+      "example": "\"Ask about last night's run\""
+    },
+    {
+      "id": "chat.model",
+      "group": "chat",
+      "title": "Model choice in the composer",
+      "kind": "data",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/Composer.tsx",
+          "symbol": "modelOptions"
+        },
+        {
+          "path": "backend/app/services/agent_chat_input.py",
+          "symbol": "model_options_capabilities"
+        }
+      ],
+      "example": "A new model appears without a frontend change",
+      "registry": "backend/app/services/agent_chat_input.py"
+    },
+    {
+      "id": "chat.effort",
+      "group": "chat",
+      "title": "Thinking-effort choice",
+      "kind": "data",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/Composer.tsx",
+          "symbol": "setEffort"
+        },
+        {
+          "path": "backend/app/routers/agent_chat.py",
+          "symbol": "effort_capabilities"
+        }
+      ],
+      "example": "As above",
+      "registry": "backend/app/routers/agent_chat.py"
+    },
+    {
+      "id": "chat.slot",
+      "group": "chat",
+      "title": "Slots in the composer (mode, chip, voice)",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "limited (DESIGN K4)",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/Composer.tsx",
+          "symbol": "voiceSlot"
+        }
+      ],
+      "example": "An own button next to Send — limited on the phone on purpose"
+    },
+    {
+      "id": "composer.slash",
+      "group": "chat",
+      "title": "A slash command",
+      "kind": "command",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/agent_chat.py",
+          "symbol": "slash_command_capabilities"
+        },
+        {
+          "path": "frontend-v2/src/lib/claudeCommands.ts",
+          "symbol": "export"
+        }
+      ],
+      "example": "`/bench` starts the standard measurement",
+      "registry": "backend/app/routers/agent_chat.py"
+    },
+    {
+      "id": "composer.mention",
+      "group": "chat",
+      "title": "An @ source",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/composer/FileMentionPalette.tsx",
+          "symbol": "export"
+        }
+      ],
+      "example": "`@ticket` fetches a document from an archive",
+      "note": "Files only; the source list is fixed."
+    },
+    {
+      "id": "composer.attach",
+      "group": "chat",
+      "title": "An attachment source",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/Composer.tsx",
+          "symbol": "addFiles"
+        },
+        {
+          "path": "backend/app/routers/agent_chat.py",
+          "symbol": "/chat/attachment"
+        }
+      ],
+      "example": "A photo from a device screen",
+      "note": "Generic upload for every file type; sources fixed: dialog, paste, drop."
+    },
+    {
+      "id": "composer.action",
+      "group": "chat",
+      "title": "A button next to Send",
+      "kind": "ui",
+      "status": "locked",
+      "prio": "-",
+      "phone": "-",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/chat/Composer.tsx",
+          "symbol": "voiceSlot"
+        }
+      ],
+      "example": "Locked on the phone on purpose",
+      "note": "DESIGN K4: one action (microphone)."
+    },
+    {
+      "id": "voice.tool",
+      "group": "chat",
+      "title": "A tool of the voice control",
+      "kind": "tool",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/voice_live_tools.py",
+          "symbol": "TOOL_NAMES"
+        },
+        {
+          "path": "frontend-v2/src/components/voice/live/tools.ts",
+          "symbol": "VOICE_TOOL_NAMES"
+        }
+      ],
+      "example": "\"How warm is the box?\"",
+      "note": "Kept three times (backend tools, rate limits, frontend copy)."
+    },
+    {
+      "id": "voice.card",
+      "group": "chat",
+      "title": "A card in the voice display",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/voice/cards/types.ts",
+          "symbol": "export"
+        },
+        {
+          "path": "backend/app/routers/voice.py",
+          "symbol": "_VOICE_DISPLAY_KINDS"
+        }
+      ],
+      "example": "A measurement card",
+      "note": "Kept twice (frontend and backend)."
+    },
+    {
+      "id": "inbox.card",
+      "group": "inbox",
+      "title": "A card per approval type",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/inbox/ApprovalCard.tsx",
+          "symbol": "INSTALL_ACTION_TYPES"
+        },
+        {
+          "path": "frontend-v2/src/components/inbox/ApprovalCard.tsx",
+          "symbol": "APPROVAL_TYPE_CONFIG"
+        }
+      ],
+      "example": "\"New request: approve?\"",
+      "planned_in": "PR E2",
+      "note": "Unknown types already fall back to a generic card with the raw type as label; that fallback stays."
+    },
+    {
+      "id": "inbox.tab",
+      "group": "inbox",
+      "title": "A tab of the inbox",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/inbox/page.tsx",
+          "symbol": "InboxTab"
+        }
+      ],
+      "example": "A tab for building blocks"
+    },
+    {
+      "id": "approval.type",
+      "group": "inbox",
+      "title": "A new approval type with its execution",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "approval_resolved_hooks"
+        },
+        {
+          "path": "backend/app/services/extension_bundle.py",
+          "symbol": "PERSONA_ACTION"
+        }
+      ],
+      "example": "\"Install a building block\" (stage 2)",
+      "registry": "backend/app/verticals/hooks.py"
+    },
+    {
+      "id": "install.action",
+      "group": "inbox",
+      "title": "Execution per install type",
+      "kind": "hook",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/install_executor.py",
+          "symbol": "_HANDLERS"
+        }
+      ],
+      "example": "An install type for building blocks"
+    },
+    {
+      "id": "install.source",
+      "group": "inbox",
+      "title": "Allowed install sources",
+      "kind": "data",
+      "status": "locked",
+      "prio": "-",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/install_allowlist.py",
+          "symbol": "_PATTERNS"
+        }
+      ],
+      "example": "Only a code change extends the list",
+      "note": "ADR-015."
+    },
+    {
+      "id": "agents.template",
+      "group": "pages",
+      "title": "Agent page and agent templates",
+      "kind": "data",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/agents/page.tsx",
+          "symbol": "TemplatesTab"
+        },
+        {
+          "path": "backend/app/services/template_seeder.py",
+          "symbol": "BUILTIN_TEMPLATES"
+        }
+      ],
+      "example": "An own agent template for night checks",
+      "registry": "backend/app/routers/agent_templates.py",
+      "note": "Templates are database rows the operator can create."
+    },
+    {
+      "id": "runtimes.tab",
+      "group": "pages",
+      "title": "A tab of the runtimes page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/runtimes/page.tsx",
+          "symbol": "infra"
+        }
+      ],
+      "example": "A tab for power and heat"
+    },
+    {
+      "id": "models.tab",
+      "group": "pages",
+      "title": "A tab in the models area",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/runtimes/modelsTab.ts",
+          "symbol": "ModelsTab"
+        }
+      ],
+      "example": "A model search tab"
+    },
+    {
+      "id": "schedule.tab",
+      "group": "pages",
+      "title": "A tab of the schedule page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes, via More",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/schedule/page.tsx",
+          "symbol": "health"
+        }
+      ],
+      "example": "A night-shift tab"
+    },
+    {
+      "id": "schedule.action",
+      "group": "pages",
+      "title": "What a scheduled job can do",
+      "kind": "hook",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/schedule.py",
+          "symbol": "start_loop"
+        },
+        {
+          "path": "backend/app/services/scheduler.py",
+          "symbol": "start_loop"
+        }
+      ],
+      "example": "\"Start a benchmark every Sunday\" as `create_task`",
+      "note": "The schema allows five actions; the scheduler runs only `create_task` and `start_loop`."
+    },
+    {
+      "id": "schedule.template",
+      "group": "pages",
+      "title": "Job templates",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/schedule/jobTemplates.ts",
+          "symbol": "JOB_TEMPLATES"
+        }
+      ],
+      "example": "An hourly device check"
+    },
+    {
+      "id": "loops.page",
+      "group": "pages",
+      "title": "The loops page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes, via More",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/loops/page.tsx",
+          "symbol": "LoopCard"
+        },
+        {
+          "path": "backend/app/routers/loops.py",
+          "symbol": "LoopCreate"
+        }
+      ],
+      "example": "A loop template for a measurement series",
+      "note": "Frozen page."
+    },
+    {
+      "id": "tasks.tab",
+      "group": "pages",
+      "title": "A tab in the task detail",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/taskDetail/tabs.ts",
+          "symbol": "TASK_TAB_KEYS"
+        }
+      ],
+      "example": "A measurements tab"
+    },
+    {
+      "id": "memory.layer",
+      "group": "pages",
+      "title": "Layers of the memory page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/memory/MemoryLayerTabs.tsx",
+          "symbol": "episodic"
+        }
+      ],
+      "example": "A documents layer"
+    },
+    {
+      "id": "office.view",
+      "group": "pages",
+      "title": "The office / org chart page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "no",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/pages/OfficeView/index.tsx",
+          "symbol": "OrgChart"
+        }
+      ],
+      "example": "-",
+      "note": "Frozen page."
+    },
+    {
+      "id": "repos.page",
+      "group": "pages",
+      "title": "The repos page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes, via More",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/repos/page.tsx",
+          "symbol": "RepoDetailPanel"
+        },
+        {
+          "path": "backend/app/routers/repos.py",
+          "symbol": "github"
+        }
+      ],
+      "example": "Another git host as source",
+      "note": "Source is fixed to GitHub."
+    },
+    {
+      "id": "skills.tab",
+      "group": "pages",
+      "title": "A tab of the skills page",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/app/skills/page.tsx",
+          "symbol": "installer"
+        }
+      ],
+      "example": "A building-blocks tab"
+    },
+    {
+      "id": "files.root",
+      "group": "pages",
+      "title": "Roots in the file browser",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes, via More",
+      "where": [
+        {
+          "path": "backend/app/services/fs_roots.py",
+          "symbol": "_ROOTS"
+        },
+        {
+          "path": "frontend-v2/src/app/files/page.tsx",
+          "symbol": "roots"
+        }
+      ],
+      "example": "An own photo folder as a root",
+      "note": "The `sensitive` flag is a security boundary (ADR-040)."
+    },
+    {
+      "id": "files.preview",
+      "group": "pages",
+      "title": "Preview per file type",
+      "kind": "card",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/task/FilePreview.tsx",
+          "symbol": "PreviewKind"
+        }
+      ],
+      "example": "A table preview for .csv",
+      "note": "HTML only inside the sandbox frame."
+    },
+    {
+      "id": "files.icon",
+      "group": "pages",
+      "title": "Icon and colour per file type",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/files/fileUtils.ts",
+          "symbol": "EXT_GROUPS"
+        }
+      ],
+      "example": "-",
+      "note": "A second extension list next to `FilePreview.tsx`."
+    },
+    {
+      "id": "bench.page",
+      "group": "pages",
+      "title": "The benchmark page (vertical)",
+      "kind": "ui",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/nav.ts",
+          "symbol": "VERTICALS.benchStudio"
+        },
+        {
+          "path": "frontend-v2/src/lib/verticals.ts",
+          "symbol": "benchStudio"
+        }
+      ],
+      "example": "-",
+      "note": "Becomes a `nav.page` entry of the building block `bench-studio` in PR C1."
+    },
+    {
+      "id": "hook.task_done",
+      "group": "hooks",
+      "title": "A task becomes `done`",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "task_done_hooks"
+        }
+      ],
+      "example": "Store a result picture when a task is done",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "1 user in the repo (bench_studio)."
+    },
+    {
+      "id": "hook.tools_md_sections",
+      "group": "hooks",
+      "title": "Extra sections in TOOLS.md",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "tools_md_sections"
+        }
+      ],
+      "example": "A building block explains its agent command",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "0 users in the repo: use it or remove it."
+    },
+    {
+      "id": "hook.completion_callback_skip",
+      "group": "hooks",
+      "title": "Wake the lead after completion?",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "completion_callback_skip_hooks"
+        }
+      ],
+      "example": "Own follow-up instead of the standard callback",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "1 user in the repo (bench_studio)."
+    },
+    {
+      "id": "hook.task_workspace",
+      "group": "hooks",
+      "title": "An own work folder per task",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "task_workspace_providers"
+        }
+      ],
+      "example": "An own folder per benchmark run",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "1 user in the repo (bench_studio)."
+    },
+    {
+      "id": "hook.task_review",
+      "group": "hooks",
+      "title": "A task lands in `review`",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "task_review_hooks"
+        }
+      ],
+      "example": "An own review rule",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "1 user in the repo (bench_studio)."
+    },
+    {
+      "id": "hook.x_post_resolved",
+      "group": "hooks",
+      "title": "An X-post approval is decided",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "x_post_resolved_hooks"
+        }
+      ],
+      "example": "Record the decision",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "0 users in the repo (tests only)."
+    },
+    {
+      "id": "hook.challenge_actions",
+      "group": "hooks",
+      "title": "Buttons in the benchmark challenge view",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "challenge_actions_providers"
+        }
+      ],
+      "example": "\"Measure again\"",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "0 users in the repo. The only \"data → UI button\" pattern (id, label, style, method, endpoint, confirm)."
+    },
+    {
+      "id": "hook.approval_resolved",
+      "group": "hooks",
+      "title": "An approval is decided or expires",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "approval_resolved_hooks"
+        }
+      ],
+      "example": "A new approval type",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "1 user, outside a vertical (`services/extension_bundle.py`)."
+    },
+    {
+      "id": "hook.home_alert",
+      "group": "hooks",
+      "title": "A warning strip on Home",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "home_alert_providers"
+        }
+      ],
+      "example": "\"Storage disk over 90 % full\"",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "0 users in the repo (tests only)."
+    },
+    {
+      "id": "hook.background_loop",
+      "group": "hooks",
+      "title": "A background loop in the API process",
+      "kind": "hook",
+      "status": "hook",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "background_loops"
+        }
+      ],
+      "example": "Fetch a device value every 5 minutes",
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "1 user in the repo (bench_studio)."
+    },
+    {
+      "id": "event.bus",
+      "group": "hooks",
+      "title": "A general event bus",
+      "kind": "hook",
+      "status": "missing",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/hooks.py",
+          "symbol": "background_loops"
+        }
+      ],
+      "example": "\"An agent went quiet\" → a notice",
+      "note": "`hooks.py` holds ten single lists, no bus."
+    },
+    {
+      "id": "reg.recipe",
+      "group": "registries",
+      "title": "The recipe catalog",
+      "kind": "data",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/local_registry.py",
+          "symbol": "RecipeSpec"
+        }
+      ],
+      "example": "An own recipe for a new model",
+      "registry": "backend/app/services/local_registry.py"
+    },
+    {
+      "id": "reg.recipe.feed",
+      "group": "registries",
+      "title": "A foreign recipe source (feed)",
+      "kind": "package",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/local_registry.py",
+          "symbol": "registry_sources"
+        }
+      ],
+      "example": "An own feed with checked recipes",
+      "registry": "backend/app/services/local_registry.py",
+      "note": "Empty setting = never an HTTP call."
+    },
+    {
+      "id": "reg.recipe.engine",
+      "group": "registries",
+      "title": "Start template per engine",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/launch_template.py",
+          "symbol": "DEFAULT_TEMPLATES"
+        }
+      ],
+      "example": "A new engine with its own start command"
+    },
+    {
+      "id": "reg.model.manifest",
+      "group": "registries",
+      "title": "Model catalog per protocol",
+      "kind": "data",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/model_catalog.py",
+          "symbol": "read_manifest"
+        }
+      ],
+      "example": "A new cloud model is selectable at once",
+      "registry": "backend/app/services/model_catalog.py"
+    },
+    {
+      "id": "reg.provider.protocol",
+      "group": "registries",
+      "title": "Provider protocol adapter",
+      "kind": "adapter",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/model_catalog.py",
+          "symbol": "ADAPTERS"
+        },
+        {
+          "path": "backend/app/services/harness_compat.py",
+          "symbol": "HARNESS_PROTOCOLS"
+        }
+      ],
+      "example": "A new OpenAI-compatible provider",
+      "note": "Four places; a new provider touches all of them."
+    },
+    {
+      "id": "reg.provider.secret",
+      "group": "registries",
+      "title": "Key templates per provider",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/secrets.py",
+          "symbol": "PROVIDER_TEMPLATES"
+        }
+      ],
+      "example": "A key field for a new provider",
+      "note": "Mirrored by hand in three frontend files."
+    },
+    {
+      "id": "reg.provider.embedding",
+      "group": "registries",
+      "title": "Embedding / insights provider",
+      "kind": "adapter",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/embedding_provider.py",
+          "symbol": "_registry"
+        },
+        {
+          "path": "backend/app/services/ai_provider_config.py",
+          "symbol": "EMBEDDING_PROVIDERS"
+        }
+      ],
+      "example": "Embeddings from a third device",
+      "registry": "backend/app/services/embedding_provider.py"
+    },
+    {
+      "id": "reg.runtime.kind",
+      "group": "registries",
+      "title": "Runtime kind (lifecycle)",
+      "kind": "adapter",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/services/runtime_manager.py",
+          "symbol": "DOCKER_ENGINE_TYPES"
+        },
+        {
+          "path": "frontend-v2/src/lib/types.ts",
+          "symbol": "RuntimeType"
+        }
+      ],
+      "example": "A new engine kind",
+      "note": "Escape hatch without code: `ssh_process`."
+    },
+    {
+      "id": "reg.runtime.row",
+      "group": "registries",
+      "title": "Runtime rows (database)",
+      "kind": "data",
+      "status": "registry",
+      "prio": "-",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/runtimes.py",
+          "symbol": "/runtimes/db"
+        }
+      ],
+      "example": "Connect a new runtime by address",
+      "registry": "backend/app/routers/runtimes.py",
+      "note": "ADR-017, ADR-028."
+    },
+    {
+      "id": "reg.host.row",
+      "group": "registries",
+      "title": "Hosts / devices (database)",
+      "kind": "data",
+      "status": "registry",
+      "prio": "-",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/hosts.py",
+          "symbol": "_ALLOWED_KINDS"
+        }
+      ],
+      "example": "A new device (SSH or wake-on-LAN)",
+      "registry": "backend/app/routers/hosts.py",
+      "note": "ADR-048."
+    },
+    {
+      "id": "reg.host.kind",
+      "group": "registries",
+      "title": "Host kind",
+      "kind": "adapter",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/hosts.py",
+          "symbol": "_ALLOWED_KINDS"
+        }
+      ],
+      "example": "A home automation hub as host kind"
+    },
+    {
+      "id": "reg.repo",
+      "group": "registries",
+      "title": "Repo register (database)",
+      "kind": "data",
+      "status": "registry",
+      "prio": "-",
+      "phone": "yes, via More",
+      "where": [
+        {
+          "path": "backend/app/services/repo_registry.py",
+          "symbol": "upsert_repo"
+        }
+      ],
+      "example": "Add a new repo",
+      "registry": "backend/app/services/repo_registry.py",
+      "note": "ADR-050."
+    },
+    {
+      "id": "reg.check.kind",
+      "group": "registries",
+      "title": "Config checks",
+      "kind": "hook",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "yes (Settings)",
+      "where": [
+        {
+          "path": "backend/app/services/config_checks/registry.py",
+          "symbol": "def register"
+        }
+      ],
+      "example": "\"Storage reachable\", \"archive token valid\"",
+      "registry": "backend/app/services/config_checks/registry.py",
+      "note": "The best model for a registry: duplicate keys and unknown cost hints are refused."
+    },
+    {
+      "id": "reg.check.secret_tester",
+      "group": "registries",
+      "title": "A test per key provider",
+      "kind": "hook",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/config_checks/kinds.py",
+          "symbol": "SECRET_TESTERS"
+        }
+      ],
+      "example": "A test for a new provider key",
+      "registry": "backend/app/services/config_checks/kinds.py"
+    },
+    {
+      "id": "reg.harness.compat",
+      "group": "registries",
+      "title": "Harness list, labels, capabilities",
+      "kind": "adapter",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/harness_compat.py",
+          "symbol": "HARNESS_CAPABILITIES"
+        }
+      ],
+      "example": "A new coding CLI",
+      "note": "Stays repo code; the source of truth per PRINCIPLES §3.4 and `docs/harness-matrix.json`."
+    },
+    {
+      "id": "reg.harness.host_adapter",
+      "group": "registries",
+      "title": "Host harness adapter",
+      "kind": "adapter",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "yes (agent wizard)",
+      "where": [
+        {
+          "path": "backend/app/services/host_harness_adapter.py",
+          "symbol": "HOST_ADAPTERS"
+        }
+      ],
+      "example": "A new host harness with its label in the wizard",
+      "registry": "backend/app/services/host_harness_adapter.py"
+    },
+    {
+      "id": "reg.harness.image",
+      "group": "registries",
+      "title": "Container image and CLI version per harness",
+      "kind": "adapter",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/compose_renderer.py",
+          "symbol": "HARNESS_IMAGES"
+        },
+        {
+          "path": "backend/app/services/cli_versions.py",
+          "symbol": "TOOLS"
+        }
+      ],
+      "example": "A new CLI as a container"
+    },
+    {
+      "id": "reg.harness.catalog",
+      "group": "registries",
+      "title": "Model and slash discovery per harness",
+      "kind": "adapter",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/harness_catalog.py",
+          "symbol": "discover_harness_capabilities"
+        }
+      ],
+      "example": "-"
+    },
+    {
+      "id": "reg.harness.icon",
+      "group": "registries",
+      "title": "Logo per harness",
+      "kind": "theme",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "frontend-v2/src/components/shared/HarnessIcon.tsx",
+          "symbol": "HarnessIcon"
+        }
+      ],
+      "example": "The logo of a new CLI"
+    },
+    {
+      "id": "reg.omp.mechanism",
+      "group": "registries",
+      "title": "omp bridge mechanisms",
+      "kind": "adapter",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "docker/omp-bridge/registry/mechanisms.py",
+          "symbol": "def"
+        }
+      ],
+      "example": "-",
+      "registry": "docker/omp-bridge/registry/mechanisms.py",
+      "note": "File content not reviewed for this catalog."
+    },
+    {
+      "id": "reg.mcp",
+      "group": "registries",
+      "title": "MCP server register",
+      "kind": "tool",
+      "status": "registry",
+      "prio": "-",
+      "phone": "yes (skills page)",
+      "where": [
+        {
+          "path": "backend/app/services/mcp_registry.py",
+          "symbol": "manifest.json"
+        }
+      ],
+      "example": "An MCP server for a home automation hub",
+      "registry": "backend/app/services/mcp_registry.py",
+      "note": "ADR-016."
+    },
+    {
+      "id": "reg.skill",
+      "group": "registries",
+      "title": "Skills",
+      "kind": "tool",
+      "status": "registry",
+      "prio": "-",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/skills.py",
+          "symbol": "router"
+        }
+      ],
+      "example": "A maintenance skill",
+      "registry": "backend/app/routers/skills.py"
+    },
+    {
+      "id": "reg.cliplugin",
+      "group": "registries",
+      "title": "Coding-CLI plugin per agent",
+      "kind": "tool",
+      "status": "registry",
+      "prio": "-",
+      "phone": "yes",
+      "where": [
+        {
+          "path": "backend/app/routers/cli_plugins.py",
+          "symbol": "router"
+        },
+        {
+          "path": "backend/app/services/plugin_manager.py",
+          "symbol": "def"
+        }
+      ],
+      "example": "-",
+      "registry": "backend/app/services/plugin_manager.py",
+      "note": "These are the \"plugins\" of the UI — not building blocks."
+    },
+    {
+      "id": "reg.bundle",
+      "group": "registries",
+      "title": "`.mcext` package (text only)",
+      "kind": "package",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/extension_bundle.py",
+          "symbol": "PERSONA_ACTION"
+        },
+        {
+          "path": "backend/app/routers/extensions.py",
+          "symbol": "import"
+        }
+      ],
+      "example": "Hand on a skill or persona package",
+      "registry": "backend/app/services/extension_bundle.py",
+      "note": "Import creates pending approvals only. No UI yet."
+    },
+    {
+      "id": "reg.bundle.code",
+      "group": "registries",
+      "title": "Code inside a package",
+      "kind": "package",
+      "status": "locked",
+      "prio": "-",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/extension_bundle.py",
+          "symbol": "contains_code"
+        }
+      ],
+      "example": "Locked until a stage-2 ADR",
+      "note": "`contains_code` refuses scripts, hooks, allowed-tools and inline shell."
+    },
+    {
+      "id": "reg.vertical.backend",
+      "group": "registries",
+      "title": "Load a backend vertical",
+      "kind": "package",
+      "status": "registry",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/verticals/__init__.py",
+          "symbol": "register_all"
+        }
+      ],
+      "example": "An own feature as a folder with `register(app)`",
+      "registry": "backend/app/verticals/__init__.py",
+      "note": "ADR-044. An import error skips only that vertical."
+    },
+    {
+      "id": "reg.vertical.frontend",
+      "group": "registries",
+      "title": "A vertical in the frontend",
+      "kind": "package",
+      "status": "hardwired",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/verticals.ts",
+          "symbol": "benchStudio"
+        }
+      ],
+      "example": "-",
+      "note": "A new vertical needs edits in `nav.ts` and a new route."
+    },
+    {
+      "id": "x.route_beacon",
+      "group": "cross",
+      "title": "Page view counter",
+      "kind": "data",
+      "status": "hardwired",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "frontend-v2/src/lib/pageBeacon.ts",
+          "symbol": "export"
+        }
+      ],
+      "example": "\"Keep or remove\" with numbers",
+      "note": "Whether pages of building blocks are counted was not checked."
+    },
+    {
+      "id": "x.kv_store",
+      "group": "cross",
+      "title": "Key/value storage per building block",
+      "kind": "data",
+      "status": "missing",
+      "prio": "P3",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/models/user.py",
+          "symbol": "UserSettings"
+        }
+      ],
+      "example": "Settings of a building block",
+      "note": "Per-user values live in `user_settings` today; a store per building block is stage 2."
+    }
+  ]
+}

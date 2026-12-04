@@ -11,7 +11,10 @@ with principle 2 amended by
 [ADR-106 — Everything is a chat](decisions/106-everything-is-a-chat.md).
 Still in force from earlier decisions:
 [ADR-086 — Harness and runtime freely switchable, local first](decisions/086-harness-runtime-cross-switch.md)
-and [ADR-093 — Everything the user may change is changeable in MC](decisions/093-user-configurable-and-extensible.md).
+and [ADR-093 — Everything the user may change is changeable in MC](decisions/093-user-configurable-and-extensible.md),
+carried into the UI by
+[ADR-107 — Extension points and building blocks](decisions/107-extension-points-and-building-blocks.md)
+(it also amends principle 1).
 Rule numbers stay stable because code and ADRs cite them; a rule that ADR-102
 overturned is marked in place, not deleted or renumbered.
 
@@ -28,7 +31,8 @@ The ten principles (ADR-102 §1). Parts not built yet name the ROADMAP stage
 that builds them.
 
 1. **Chat first, as simple as Claude.** MC opens in the last chat. Few
-   menus: chat, models, knowledge (stages 1–2).
+   menus: chat, models, knowledge (stages 1–2) by default; the user composes
+   the menu in Settings (ADR-107).
 2. **Chats instead of fixed agents.** No named, long-running agents. Every
    chat picks its model and harness and can switch both at any time
    (stage 1). An agent stays only as the starting point of a chat: who it
@@ -38,7 +42,8 @@ that builds them.
    operator's devices (GPU boxes, Windows PCs, later others); the speed is
    visible in the chat. Local first, the cloud as fallback (stage 3).
 4. **A slim core; everything else is a module** with a fixed interface,
-   from a marketplace (stage 4).
+   from a marketplace (stage 4). The interface for built-in parts is the
+   extension-point registry of ADR-107; foreign code needs its own ADR first.
 5. **A real product, not tinkered software.** Every feature works after a
    fresh install: one-step install (Mac, Windows, NAS), update by button
    with backup and way back, several users, and an automatic test of every
@@ -150,7 +155,10 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
     the installer with an explicit yes. Providers, harnesses and recipes are
     registry entries with an icon, a test and an install procedure — adding
     one is an entry plus an adapter, not a new page or special case
-    (ADR-093, operator decision 2026-10-17).
+    (ADR-093, operator decision 2026-10-17). The same holds for the UI's
+    extension points — side panels, pages, commands, settings sections,
+    cards: one registry each, built-in parts are entries in it (ADR-107;
+    catalog `docs/extension-points.md`).
 
 ## 4 · Evidence rules
 
@@ -270,8 +278,9 @@ the rules every UI change is checked against. Visual rules:
 
 1. **No own control room — superseded by ADR-102.** MC gets its own, simple
    surface: the cockpit, with few menus (chat, models, knowledge). What
-   holds: no extra page or menu entry beyond them unless a ROADMAP stage
-   decides it; sheets and panels inside the chat come first.
+   holds: the default menu is these three and no default entry is added
+   unless a ROADMAP stage decides it; a user may compose their own menu from
+   registered pages (ADR-107); sheets and panels inside the chat come first.
 2. **No persistent heads; exactly one lead agent — superseded in part by
    ADR-102.** There are no fixed, named agents in the new direction; chats
    take their place (stage 1). What holds: no persistent heads. The lead
