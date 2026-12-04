@@ -337,9 +337,11 @@ cd frontend-v2 && npm install && npm run test:run      # frontend
 `make help` lists the common entry points. Rules for contributors and coding
 agents: [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md).
 
-**Language note:** the project grew in a German-speaking home lab. Many ADRs
-and some code comments are German; the UI, README and setup are English
-(the UI also ships in German).
+**Language note:** the repository language is English — code, comments,
+docs and ADRs; the UI ships in English and, optionally, German. The project
+grew in a German-speaking home lab, so some older ADRs and code comments are
+still German; they are being translated ([docs/english-sweep.md](docs/english-sweep.md)).
+New contributions are English only.
 
 ## Community
 

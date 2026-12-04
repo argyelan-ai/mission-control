@@ -1,45 +1,47 @@
-# ADR-XXX — {Titel}
+# ADR-XXX — {Title}
 
-**Status:** Accepted | Deprecated | Superseded by ADR-YYY
-**Datum:** YYYY-MM-DD
+**Status:** Proposed | Accepted | Deprecated | Superseded by ADR-YYY
+**Date:** YYYY-MM-DD
 **Scope:** Backend/Dispatch | Frontend/State | Infra/Runtime | Backend/DB | etc.
 
-## Kontext
+<!-- Write ADRs in English (AGENTS.md: repository language). -->
 
-Was war das Problem? Welche Einschränkungen/Anforderungen haben die Entscheidung getrieben? Welche Alternativen waren überhaupt denkbar?
+## Context
 
-## Entscheidung
+What was the problem? Which constraints and requirements drove the decision? Which alternatives were conceivable at all?
 
-Was wurde beschlossen? Konkret, eine Sache.
+## Decision
 
-## Alternativen
+What was decided? Concrete, one thing.
 
-Welche anderen Wege gab es? Warum wurden sie verworfen?
+## Alternatives
 
-- **Alternative A:** Beschreibung → Verworfen weil …
-- **Alternative B:** Beschreibung → Verworfen weil …
+Which other ways were there? Why were they rejected?
 
-## Später ändern (ADR-093)
+- **Alternative A:** description → rejected because …
+- **Alternative B:** description → rejected because …
 
-Wie sieht, testet, ersetzt oder entfernt der Nutzer das später in MC — ohne
-`.env` oder Terminal? Wo ist die Stelle in der UI, und wie kommt ein neuer
-Eintrag (Provider, Harness, Rezept) dazu, ohne Sonderfall? „Nicht nötig"
-ist erlaubt, braucht aber einen Satz Begründung.
+## Changing it later (ADR-093)
 
-## Konsequenzen
+How does the user later view, test, replace or remove this in MC — without
+`.env` or a terminal? Where is the place in the UI, and how is a new entry
+(provider, harness, recipe) added without a special case? "Not needed" is
+allowed, but needs one sentence of reasoning.
 
-### Positiv
-- Was wird einfacher/besser?
-- Welche Eigenschaften gewinnen wir?
+## Consequences
 
-### Negativ
-- Welche Komplexität nehmen wir in Kauf?
-- Welche Risiken entstehen?
-- Wo müssen wir künftig aufpassen?
+### Positive
+- What becomes simpler or better?
+- Which properties do we gain?
 
-## Referenzen
+### Negative
+- Which complexity do we accept?
+- Which risks arise?
+- Where do we have to be careful from now on?
 
-- Betroffene Dateien: `path/to/file.py:line`, `path/to/other.ts`
+## References
+
+- Affected files: `path/to/file.py:line`, `path/to/other.ts`
 - Commits: `{sha}` — {subject}
-- Verwandte ADRs: ADR-XXX, ADR-YYY
-- Externe Quellen: {link}
+- Related ADRs: ADR-XXX, ADR-YYY
+- External sources: {link}

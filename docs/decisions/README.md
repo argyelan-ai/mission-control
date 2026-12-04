@@ -1,24 +1,27 @@
 # Architecture Decision Records (ADRs)
 
-> **Zweck:** Entscheidungshistorie der wichtigsten Architektur- und Design-Entscheidungen in Mission Control. Jedes ADR beantwortet: **Was wurde entschieden? Warum? Welche Alternativen gab es? Was sind die Konsequenzen?**
+> **Purpose:** the decision history of the most important architecture and design decisions in Mission Control. Every ADR answers: **What was decided? Why? Which alternatives were there? What are the consequences?**
 >
-> **Lebende Dokumentation.** Bei jeder signifikanten Architektur-Änderung neues ADR anlegen. Bestehende ADRs nicht umschreiben — stattdessen neues ADR das das alte "supersedes".
+> **Living documentation.** Every significant architecture change gets a new ADR. Existing ADRs are not rewritten — a new ADR "supersedes" the old one instead.
 >
-> **Überblick:** Die aktuelle Richtung (seit [ADR-102](102-cockpit-direction.md), Grundsatz 2 ergänzt durch [ADR-106](106-everything-is-a-chat.md); aus der vorherigen Richtung gelten weiter [ADR-086](086-harness-runtime-cross-switch.md) und [ADR-093](093-user-configurable-and-extensible.md)) und die daraus folgenden Bau-, Beweis- und Entscheidungsregeln stehen in [`../PRINCIPLES.md`](../PRINCIPLES.md); der Stand der Etappen in [`../ROADMAP.md`](../ROADMAP.md).
+> **Overview:** the current direction (since [ADR-102](102-cockpit-direction.md), principle 2 amended by [ADR-106](106-everything-is-a-chat.md); from the previous direction [ADR-086](086-harness-runtime-cross-switch.md) and [ADR-093](093-user-configurable-and-extensible.md) still apply) and the build, evidence and decision rules that follow from it are in [`../PRINCIPLES.md`](../PRINCIPLES.md); the state of the stages in [`../ROADMAP.md`](../ROADMAP.md).
+>
+> **Language:** ADRs are written in **English** (AGENTS.md, repository language). Many older ADRs are still German; they are translated in place as a non-semantic change — content, number, status and file name stay, and the ADR gets the line `_Translated from German 2026-12; content unchanged._` under its header ([english-sweep.md](../english-sweep.md)). A translation never changes what was decided; a changed decision is a new ADR.
 
 ## Format
 
-Jedes ADR hat folgende Sektionen:
-1. **Status** — Accepted | Deprecated | Superseded by ADR-XXX
-2. **Kontext** — Was war das Problem?
-3. **Entscheidung** — Was wurde beschlossen?
-4. **Alternativen** — Was wurde abgelehnt und warum?
-5. **Konsequenzen** — Positive + negative Folgen
-6. **Referenzen** — Betroffene Dateien, Commits, verwandte ADRs
+Every ADR has these sections:
+1. **Status** — Proposed | Accepted | Deprecated | Superseded by ADR-XXX
+2. **Context** — what was the problem?
+3. **Decision** — what was decided?
+4. **Alternatives** — what was rejected, and why?
+5. **Changing it later (ADR-093)** — how the user views, replaces or removes it in MC
+6. **Consequences** — positive and negative effects
+7. **References** — affected files, commits, related ADRs
 
 ## Index
 
-| # | Titel | Status | Datum | Scope |
+| # | Title | Status | Date | Scope |
 |---|---|---|---|---|
 | [001](001-dispatch-ack-handshake.md) | Dispatch ACK Handshake | Accepted | 2026-02 | Backend/Dispatch |
 | [002](002-subagent-dispatch.md) | Subagent Dispatch mit Kill-Switch | Accepted | 2026-03 | Backend/Dispatch |
@@ -124,13 +127,13 @@ Jedes ADR hat folgende Sektionen:
 | [105](105-chat-switch-handoff.md) | Switching a chat's pair (S3 core): model only = no restart, pair written when the next `usage` shows the new model; other runtime or harness = restart with a deterministic handoff package from MC's record (header, recap, verbatim tail; budget min(32k, max(4k, 25 % of the new window)), constants until measurement M1); switch back resumes the earlier session natively. One `chat_events` row `kind=switch` committed before any process is touched, pair and session end only on success, orphans failed after 10 min; no hot switch (409 `turn_running`, `stop_and_switch`), `harness_compat` and box lock checked; processes via a driver per harness (Claude runner and omp daemon side register theirs), harness reports back via an agent-token route. No migration, behind `CHAT_RECORD_ENABLED` | Proposed | 2026-11-19 | Backend/Services · Backend/API |
 | [106](106-everything-is-a-chat.md) | Everything is a chat (operator decision 2026-11-29): an agent is the starting point of a chat with an inbox (its main chat — tasks land there; for host agents the running session) and a notebook (one file per agent in the ADR-104 knowledge root, operator-only writes, loaded by new chats); "+ New" always starts a fresh conversation, per-agent mode `many` / `fresh` / `one` from the harness registry; the lead's earlier sessions are a read-only view over `chat_sessions` (ADR-103 import rule stays, no migration); the lead may start fresh while working (turn ended cleanly); several parallel lead chats planned (max 3 working, optional worktree per chat); chat names set at creation, renamed by click, known to the agent, addressable via comms later. Amends ADR-102 principle 2 | Accepted | 2026-11-29 | Architecture/Direction · Backend/API · Frontend/Chat · Docs |
 
-## Neue ADRs schreiben
+## Writing a new ADR
 
-1. Nächste Nummer wählen (chronologisch, keine Lücken)
-2. Aus `_template.md` kopieren (oder ein bestehendes ADR)
-3. In dieser README zur Tabelle hinzufügen
-4. Wenn ein altes ADR ersetzt wird: dessen Status auf `Superseded by ADR-XXX` setzen
-5. Im Commit: `docs(adr): add ADR-XXX — {kurzer Titel}`
+1. Take the next number (chronological, no gaps).
+2. Copy `_template.md` (or an existing ADR). Write it in English.
+3. Add it to the table in this README.
+4. If it replaces an older ADR: set that ADR's status to `Superseded by ADR-XXX`.
+5. Commit: `docs(adr): add ADR-XXX — {short title}`
 - [ADR-041](041-compose-renderer-emits-new-agent-services.md) — Compose-Renderer emittiert Service-Blöcke für neue cli-bridge-Agenten
 - [ADR-045](045-omp-runtime.md) — `omp` Runtime-Typ — Clean-Stream Headless Agent (omp + Qwen, `mc-omp-agent` Image, `bridge.py --serve`)
 - [ADR-049](049-omp-native-tui-session.md) — omp Native-TUI Session (echte scrollbare omp-CLI auf Sessions, turn-end-Hook + `@file`-Inject + Watchdog; ersetzt das ADR-045-Headless-Drive-Modell)
