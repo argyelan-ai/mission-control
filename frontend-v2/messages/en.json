@@ -1469,7 +1469,9 @@
       "browser": "Browser",
       "close": "Close panel",
       "resize": "Resize panel",
-      "resizeHint": "Drag to resize · double-click resets"
+      "resizeHint": "Drag to resize · double-click resets",
+      "crashed": "This panel hit an error",
+      "reload": "Reload"
     },
     "queueTakeBackFailed": "Couldn't take the queued messages back",
     "todo": {
@@ -5995,6 +5997,18 @@
       "medium": "M",
       "high": "H",
       "critical": "!"
+    }
+  },
+  "buildingBlocks": {
+    "names": {
+      "core": "MC core",
+      "changes": "Changes",
+      "browser": "Browser",
+      "groupResult": "Group result",
+      "benchStudio": "Benchmark Studio"
+    },
+    "points": {
+      "chatPanel": "Side panels next to the chat"
     }
   }
 }

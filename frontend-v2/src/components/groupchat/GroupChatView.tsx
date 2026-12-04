@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { CheckCircle2, ChevronLeft, ChevronsDownUp, ChevronsUpDown, FileText, Pause, Play, Square, Users } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Pause, Play, Square, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { notify } from "@/lib/notify";
@@ -33,6 +33,8 @@ import { FinishGroupDialog } from "@/components/groupchat/FinishGroupDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DrawerButton } from "@/components/layout/ChatDrawer";
 import { useMobileNavOptional } from "@/components/layout/MobileNav";
+import { chatPanels, GROUP_RESULT_PANEL } from "@/extensionPoints/chatPanels";
+import { useLabel } from "@/extensionPoints/useLabel";
 
 interface GroupChatViewProps {
   group: GroupDetail;
@@ -52,6 +54,10 @@ export function GroupChatView({
   onGroupGone,
 }: GroupChatViewProps) {
   const t = useTranslations("sessions.groups");
+  // The result document is the `chat.panel` entry this header hosts
+  // (trigger "host", ADR-099 §1): its label and icon come from the registry.
+  const labelOf = useLabel();
+  const resultPanel = chatPanels.get(GROUP_RESULT_PANEL);
   // Inside the shell the drawer icon replaces the back chevron on the phone,
   // the same as in an agent chat (shell review A3). On its own (tests, no
   // shell) the chevron stays.
@@ -324,16 +330,16 @@ export function GroupChatView({
               {foldAll.open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
             </button>
           )}
-          {onOpenResult && (
+          {onOpenResult && resultPanel && (
             <button
               type="button"
               onClick={onOpenResult}
-              aria-label={t("resultPanel")}
-              title={t("resultPanel")}
+              aria-label={labelOf(resultPanel.label)}
+              title={labelOf(resultPanel.label)}
               className="relative flex items-center justify-center w-9 h-9 rounded-lg cursor-pointer"
               style={{ color: C.textMuted }}
             >
-              <FileText size={16} />
+              <resultPanel.icon size={16} />
               {stream.docVersion != null && (
                 <span
                   className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"

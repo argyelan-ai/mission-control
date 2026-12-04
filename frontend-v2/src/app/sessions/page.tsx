@@ -8,10 +8,8 @@ import { X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
-import { BrowserLiveView } from "@/components/shared/BrowserLiveView";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
-import { DiffPanel } from "@/components/chat/DiffPanel";
 import { furtherChatHref, sendToChat } from "@/components/chat/useRecordChat";
 import { carryJumpParams, withoutJumpParams } from "@/components/chat/messageJump";
 import { AgentChip } from "@/components/chat/AgentChip";
@@ -19,11 +17,12 @@ import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib
 import { isAgentStartingError } from "@/lib/chatTypes";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
-import type { PanelKind } from "@/components/chat/PanelButtons";
+import { chatPanels, GROUP_RESULT_PANEL, panelFits, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
+import { useLabel } from "@/extensionPoints/useLabel";
+import { BuildingBlockBoundary } from "@/components/shared/BuildingBlockBoundary";
 import { agentIsRunning, type AgentWithState } from "@/components/chat/TerminalPanel";
 import { GroupChatView } from "@/components/groupchat/GroupChatView";
 import { CreateGroupModal } from "@/components/groupchat/CreateGroupModal";
-import { ResultDocPanel } from "@/components/groupchat/ResultDocPanel";
 import type { GroupDetail } from "@/lib/groupTypes";
 import type { StateEvent } from "@/lib/chatTypes";
 import AppShell from "@/components/layout/AppShell";
@@ -62,10 +61,6 @@ function saveLastAgentId(id: string) {
 const PANEL_STORAGE_KEY = "mc.chat.panel";
 const DETAIL_STORAGE_KEY = "mc.chat.detail";
 const VIEW_STORAGE_KEY = "mc.chat.view";
-// Diff + Browser only — Terminal moved from the side panel to ChatView's own
-// center-view toggle (mc.chat.view). A stale "terminal" value from before
-// that change simply falls back to `null` here (not in this allow-list).
-const VALID_PANELS: PanelKind[] = ["diff", "browser", "doc"];
 // Gruppen merken sich wie Agenten, was zuletzt offen war (ADR-075).
 const LAST_GROUP_STORAGE_KEY = "mc-sessions-last-group";
 
@@ -84,14 +79,16 @@ function saveLastGroupId(id: string | null) {
 const VALID_DETAIL_LEVELS = DETAIL_LEVELS.map((d) => d.key);
 const VALID_CENTER_VIEWS = CENTER_VIEWS.map((v) => v.key);
 
-function loadActivePanel(): PanelKind | null {
+// Any registered `chat.panel` entry (ADR-107). A stale or unknown value (for
+// example "terminal" from before the center-view toggle) falls back to null.
+function loadActivePanel(): PanelId | null {
   try {
     const v = localStorage.getItem(PANEL_STORAGE_KEY);
-    return (VALID_PANELS as string[]).includes(v ?? "") ? (v as PanelKind) : null;
+    return v && chatPanels.has(v) ? v : null;
   } catch { return null; }
 }
 
-function saveActivePanel(panel: PanelKind | null) {
+function saveActivePanel(panel: PanelId | null) {
   try {
     if (panel) localStorage.setItem(PANEL_STORAGE_KEY, panel);
     else localStorage.removeItem(PANEL_STORAGE_KEY);
@@ -205,6 +202,7 @@ async function sendRetryingStart(send: () => Promise<unknown>): Promise<void> {
 
 function SessionsPageContent() {
   const t = useTranslations("sessions");
+  const labelOf = useLabel();
   const tCockpit = useTranslations("cockpit");
   const qc = useQueryClient();
   const searchParams = useSearchParams();
@@ -260,7 +258,7 @@ function SessionsPageContent() {
   // return-to-list action doesn't null `selected` (which would immediately
   // re-trigger the auto-select effect below and snap back).
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
-  const [activePanel, setActivePanelState] = useState<PanelKind | null>(null);
+  const [activePanel, setActivePanelState] = useState<PanelId | null>(null);
   // Chat stream status, mirrored up from ChatView's own useChatStream
   // subscription (ChatView.onStatusChange) — drives DiffPanel's refreshHot
   // without opening a second SSE connection just to read one field.
@@ -277,7 +275,15 @@ function SessionsPageContent() {
   const panelWidth = clampPanelWidth(panelWidthChoice ?? defaultPanelWidth(islandWidth), islandWidth);
   const panelOverlay = panelOverlays(islandWidth);
   // Overlay mode: panel and veil stop above the composer (send stays free).
-  const composerInset = useComposerInset(panelOverlay && activePanel !== null, selected?.id);
+  // Which kind of chat is on screen — the same order the chat column renders
+  // in (a head wins over a group, a group over the agent).
+  const chatKind: ChatPanelChatKind = selectedHeadId ? "head" : selectedGroupId ? "group" : "agent";
+  // The panel actually shown: the stored choice only while it belongs to this
+  // kind of chat. Every reader below uses this one value (render, composer
+  // inset, header state, sidebar memory) — a stored group panel next to an
+  // agent chat draws nothing and reserves nothing.
+  const panel: PanelId | null = panelFits(activePanel, chatKind) ? activePanel : null;
+  const composerInset = useComposerInset(panelOverlay && panel !== null, selected?.id);
 
   // Persisted state is read from localStorage after mount (SSR has no
   // window) — same pattern as loadLastAgentId's restore effect below.
@@ -300,16 +306,23 @@ function SessionsPageContent() {
   // sie übernimmt nicht.
   const sidebarBeforePanel = useRef<boolean | null>(null);
 
-  function setActivePanel(panel: PanelKind | null) {
-    if (panel && !activePanel) {
+  function setActivePanel(next: PanelId | null) {
+    if (next && !panel) {
       sidebarBeforePanel.current = sidebarCollapsed;
       if (!sidebarCollapsed) setSidebarCollapsed(true);
-    } else if (!panel && activePanel) {
+    } else if (!next && panel) {
       if (sidebarBeforePanel.current === false) setSidebarCollapsed(false);
       sidebarBeforePanel.current = null;
     }
-    setActivePanelState(panel);
-    saveActivePanel(panel);
+    setActivePanelState(next);
+    saveActivePanel(next);
+  }
+
+  /** One rule for every chat switch: a panel that does not belong to the
+   *  next chat's kind closes (a group's result next to an agent, changes
+   *  next to a group, any panel next to a head). */
+  function closePanelUnlessFits(nextKind: ChatPanelChatKind) {
+    if (activePanel && !panelFits(activePanel, nextKind)) setActivePanel(null);
   }
 
   function setDetailLevel(level: DetailLevel) {
@@ -709,9 +722,8 @@ function SessionsPageContent() {
     setMobileView("chat");
     rememberChat({ kind: "agent", id: agent.id });
     putChatInHistory("agent", agent.id);
-    // Das Ergebnis-Panel gehört zur Gruppe; beim Wechsel auf einen Agenten
-    // stünde es sonst leer daneben.
-    if (activePanel === "doc") setActivePanel(null);
+    // A group's result panel would otherwise stand empty next to the agent.
+    closePanelUnlessFits("agent");
   }
 
   // ── The draft's agent chip (P4) ──
@@ -815,7 +827,7 @@ function SessionsPageContent() {
     setMobileView("chat");
     rememberChat({ kind: "group", id: groupId });
     putChatInHistory("group", groupId);
-    if (activePanel === "diff" || activePanel === "browser") setActivePanel(null);
+    closePanelUnlessFits("group");
   }
 
   // Heads in Chats (heads-sichtbar PR 2) — `selected`/`selectedGroupId`
@@ -828,7 +840,7 @@ function SessionsPageContent() {
     setSelectedHeadId(runId);
     setMobileView("chat");
     putChatInHistory("head", runId, replace);
-    if (activePanel) setActivePanel(null);
+    closePanelUnlessFits("head");
   }
 
   // Gruppen-Deep-Link (?group=<id>) und zuletzt geöffnete Gruppe. Der
@@ -876,14 +888,8 @@ function SessionsPageContent() {
     }
   }
 
-  const panelTitle =
-    activePanel === "diff"
-      ? t("panels.diff")
-      : activePanel === "browser"
-        ? t("panels.browser")
-        : activePanel === "doc"
-          ? t("groups.resultPanel")
-          : "";
+  const panelEntry = panel ? chatPanels.get(panel) ?? null : null;
+  const panelTitle = panelEntry ? labelOf(panelEntry.label) : "";
 
   // Mobile stack navigation. Desktop (≥md) ignores all three: it always shows
   // list + chat side by side, so every branch below resolves via `md:` classes.
@@ -1000,7 +1006,7 @@ function SessionsPageContent() {
               Inner lines still separate rail and panel. */}
           <div
             ref={islandRef}
-            className={`${onChatScreen || activePanel ? "flex" : "hidden"} ${allChats ? "md:hidden" : "md:flex"} flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex-row md:relative`}
+            className={`${onChatScreen || panel ? "flex" : "hidden"} ${allChats ? "md:hidden" : "md:flex"} flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex-row md:relative`}
             data-testid="chat-island"
           >
           <div
@@ -1071,7 +1077,7 @@ function SessionsPageContent() {
                 group={selectedGroup}
                 onBack={backToList}
                 onGroupChanged={handleGroupChanged}
-                onOpenResult={() => setActivePanel(activePanel === "doc" ? null : "doc")}
+                onOpenResult={() => setActivePanel(panel === GROUP_RESULT_PANEL ? null : GROUP_RESULT_PANEL)}
                 onGroupGone={() => {
                   // Erst die Auswahl raeumen, dann neu laden: sonst rendert die
                   // Seite fuer einen Frame den Raum einer geloeschten Gruppe.
@@ -1100,7 +1106,7 @@ function SessionsPageContent() {
                 onBack={backToList}
                 workingOn={selectedWorkingOn}
                 onOpenPanel={setActivePanel}
-                activePanel={activePanel}
+                activePanel={panel}
                 onTogglePanel={setActivePanel}
                 onOpenChat={openFurtherChat}
                 onChatMissing={dropMissingChat}
@@ -1126,7 +1132,7 @@ function SessionsPageContent() {
           {/* Overlay mode (desktop, chat + panel do not fit): a veil dims the
               chat — a click on it closes the panel — and ends above the
               composer like the panel itself. */}
-          {activePanel && panelOverlay && (
+          {panel && panelOverlay && (
             <div
               data-testid="side-panel-backdrop"
               aria-hidden="true"
@@ -1135,7 +1141,7 @@ function SessionsPageContent() {
               style={{ background: alpha(C.scrim, 0.4), ["--panel-bottom" as string]: `${composerInset}px` }}
             />
           )}
-          {activePanel && (
+          {panelEntry && (
             <div
               // Mobile: a sheet filling everything below whichever bar is
               // actually up there. Auf dem Chat-Bildschirm ist das der
@@ -1205,19 +1211,25 @@ function SessionsPageContent() {
                 </button>
               </div>
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {activePanel === "diff" && selectedLive && (
-                  <DiffPanel agentId={selectedLive.id} refreshHot={chatStatus === "working"} compact={panelOverlay} />
-                )}
-                {activePanel === "browser" && (
-                  <BrowserLiveView agentId={selectedLive?.id} agentName={selectedLive?.name} />
-                )}
-                {activePanel === "doc" && selectedGroup && (
-                  <ResultDocPanel
-                    groupId={selectedGroup.id}
-                    latestVersion={selectedGroup.rounds_completed || null}
-                    updating={selectedGroup.status === "running"}
-                  />
-                )}
+                {/* The entry draws itself (ADR-107); a crash stays inside
+                    this column. Keyed by panel and chat, so a fast chat
+                    switch rebuilds the panel instead of reusing the last one. */}
+                <BuildingBlockBoundary
+                  key={`${panelEntry.id}:${selectedHeadId ?? selectedGroupId ?? selectedLive?.id ?? "none"}`}
+                  entryId={panelEntry.id}
+                  message={t("panels.crashed")}
+                  retryLabel={t("panels.reload")}
+                >
+                  {panelEntry.render({
+                    chatKind,
+                    agent: selectedLive ? { id: selectedLive.id, name: selectedLive.name } : null,
+                    group: selectedGroup
+                      ? { id: selectedGroup.id, roundsCompleted: selectedGroup.rounds_completed, status: selectedGroup.status }
+                      : null,
+                    working: chatStatus === "working",
+                    compact: panelOverlay,
+                  })}
+                </BuildingBlockBoundary>
               </div>
             </div>
           )}

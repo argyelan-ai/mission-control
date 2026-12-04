@@ -84,7 +84,8 @@ import { useCommsDirectory } from "@/hooks/useCommsDirectory";
 import { VoiceLiveDock } from "@/components/voice/live/VoiceLive";
 import { useVoiceLiveActive } from "@/components/voice/live/voiceLiveActivity";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
-import { HeaderPanelButtons, type PanelKind } from "./PanelButtons";
+import { HeaderPanelButtons } from "./PanelButtons";
+import { CHANGES_PANEL, type PanelId } from "@/extensionPoints/chatPanels";
 import { RunningToolContext, toolKey } from "./runningTool";
 import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anchoredPopover";
 import { useChatTasks } from "@/hooks/useChatTasks";
@@ -342,12 +343,12 @@ interface ChatViewProps {
   workingOn?: WorkingOn | null;
   /** Lets the mobile options sheet open the side panels. Omitted = no Panels
    *  section in the sheet. */
-  onOpenPanel?: (panel: PanelKind) => void;
+  onOpenPanel?: (panel: PanelId) => void;
   /** The side panel open next to the chat (desktop header buttons, ADR-099). */
-  activePanel?: PanelKind | null;
+  activePanel?: PanelId | null;
   /** Present = the desktop header shows the changes / browser buttons; the
    *  page passes it only where a panel column exists (agent chats). */
-  onTogglePanel?: (panel: PanelKind | null) => void;
+  onTogglePanel?: (panel: PanelId | null) => void;
   /** The run that superseded `head`'s own `needs_you` question (a later run
    *  on the same task, `lib/heads.ts::newerHeadRunIdFor`) — when set,
    *  `HeadChatFooter` shows a link to it instead of the answer field
@@ -1583,7 +1584,7 @@ export function ChatView({
                     <ChatChangesInline
                       agentId={agent.id}
                       working={stream.state?.status === "working"}
-                      onOpen={() => onOpenPanel("diff")}
+                      onOpen={() => onOpenPanel(CHANGES_PANEL)}
                     />
                   </Fragment>
                 );
