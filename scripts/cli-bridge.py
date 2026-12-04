@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Generic CLI Agent Bridge — startet claude-code CLI Agents via tmux.
-Laeuft als Service ausserhalb Docker, empfaengt Requests vom MC Backend.
+Runs as a service outside Docker and receives requests from the MC backend.
 
-Jeder Agent hat eine eigene settings.json:
+Each agent has its own settings.json:
   ~/.mc/agents/{agent_name}/settings.json
 
 POST   /start               Body: {"agent_name": "freecode", "task_id": "...", "workspace": "...", "prompt": "..."}
@@ -146,13 +146,13 @@ LOG_DIR = Path(os.environ.get("CLI_BRIDGE_LOG_DIR", HOME / "Workspace/Sandboxes/
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG_FILE = LOG_DIR / "cli-bridge.log"
 
-# Standard CLI-Binary für cli-bridge Host-Agents — openclaude direkt
-# (bis 2026-04-20 lief das via ~/.local/bin/batcode Wrapper-Script, das ist
-# mit der Claude-Fleet-Migration obsolet; batcode war nur ein dünner Shell-
-# Wrapper um dasselbe openclaude-Binary).
+# Default CLI binary for cli-bridge host agents — openclaude directly
+# (until 2026-04-20 this went through the ~/.local/bin/batcode wrapper script,
+# which is obsolete since the Claude fleet migration; batcode was only a thin
+# shell wrapper around the same openclaude binary).
 CLI_BIN = os.environ.get("CLI_BRIDGE_CLI_BIN", str(HOME / ".npm-global/bin/openclaude"))
-# Shared env-File — wird vom Template nur für openclaude-Agents gesourced
-# (nicht für claude-Binary-Agents wie Boss).
+# Shared env file — sourced by the template only for openclaude agents
+# (not for claude-binary agents such as Boss).
 CLI_ENV = os.environ.get("CLI_BRIDGE_CLI_ENV", str(HOME / "Workspace/Sandboxes/openclaude-local/openclaude.local.env"))
 MODEL_PROFILES = os.environ.get("CLI_BRIDGE_MODEL_PROFILES", str(HOME / "Workspace/Sandboxes/openclaude-local/model-profiles.json"))
 AGENTS_DIR = HOME / ".mc" / "agents"
@@ -194,11 +194,11 @@ def _ensure_queue(agent_name: str):
 
 
 def _enqueue_task(agent_name: str, task_id: str, workspace: str, prompt: str) -> str:
-    """Schreibt Task-JSON in pending Queue. Gibt Fehlermeldung zurück bei OS-Fehler."""
+    """Write task JSON into the pending queue. Returns an error message on OS errors."""
     import base64
     _ensure_queue(agent_name)
     task_file = _queue_dir(agent_name) / "pending" / f"{task_id}.json"
-    # Kein Überschreiben bei doppelter task_id
+    # Do not overwrite on duplicate task_id
     if task_file.exists():
         log(f"WARN: Task bereits in Queue: {task_file}")
         return f"already_queued: {task_file}"
@@ -220,7 +220,7 @@ def _enqueue_task(agent_name: str, task_id: str, workspace: str, prompt: str) ->
 
 
 def _queue_status(agent_name: str, task_id: str) -> str:
-    """Gibt Status eines Tasks zurück: pending|running|done|failed|unknown."""
+    """Return the status of a task: pending|running|done|failed|unknown."""
     q = _queue_dir(agent_name)
     for status in ("running", "pending", "done", "failed"):
         if (q / status / f"{task_id}.json").exists():
@@ -241,16 +241,16 @@ def _known_agent_names() -> set:
 def _start_plugins_shell() -> bool:
     """Startet eine interaktive Installer-Agent-Session.
 
-    Hostet einen claude-cli mit Installer-Persona im Workspace
-    ~/.mc/agents/installer/. Persona+Tools werden als
-    --append-system-prompt geladen, MC-API-Token aus agent.env injiziert.
-    Tab heisst weiterhin "plugins-shell" damit Frontend-Code unverändert bleibt.
+    Hosts a claude-cli with the installer persona in the workspace
+    ~/.mc/agents/installer/. Persona+tools are loaded as
+    --append-system-prompt, the MC API token is injected from agent.env.
+    The tab is still called "plugins-shell" so frontend code stays unchanged.
 
-    Modell: ueber MC_PLUGINS_SHELL_MODEL konfigurierbar (env-Var auf dem
-    Host). Ist sie nicht gesetzt, wird ANTHROPIC_MODEL gar nicht erst gesetzt
-    — der claude-CLI faellt dann auf seinen Account-Default zurueck, der
-    neuen Releases automatisch folgt statt an einem gepinnten Modellnamen
-    (frueher: fest "claude-sonnet-4-6") zu veralten.
+    Model: configurable via MC_PLUGINS_SHELL_MODEL (env var on the host).
+    If it is not set, ANTHROPIC_MODEL is not set at all — the claude CLI then
+    falls back to its account default, which follows new releases
+    automatically instead of going stale on a pinned model name
+    (previously hard-coded "claude-sonnet-4-6").
     """
     session = "plugins-shell"
 
@@ -271,7 +271,7 @@ def _start_plugins_shell() -> bool:
         log(f"ERROR: Installer setup incomplete — missing {claude_md} or {agent_env}")
         return False
 
-    # OAuth token aus root .env (gleicher Token wie Boss + Docker-Agents)
+    # OAuth token from root .env (same token as Boss + Docker agents)
     repo_env = Path(__file__).parent.parent / ".env"
     oauth_token = ""
     if repo_env.exists():
@@ -283,8 +283,8 @@ def _start_plugins_shell() -> bool:
         log("ERROR: CLAUDE_CODE_OAUTH_TOKEN not found in .env")
         return False
 
-    # Tokens aus agent.env. MC_AGENT_TOKEN für agent/* Endpoints (mc me etc),
-    # MC_USER_JWT für admin-Endpoints (POST /mcp-servers, /plugins, PATCH
+    # Tokens from agent.env. MC_AGENT_TOKEN for agent/* endpoints (mc me etc),
+    # MC_USER_JWT for admin endpoints (POST /mcp-servers, /plugins, PATCH
     # /agents/{id}/{mcp-servers,skills}, /credentials).
     mc_url = "http://localhost:8000"
     mc_token = ""
@@ -297,17 +297,17 @@ def _start_plugins_shell() -> bool:
         elif line.startswith("MC_API_URL="):
             mc_url = line.split("=", 1)[1].strip()
 
-    # CLAUDE.md ist Single Source of Truth für die Installer-Persona +
-    # Tool-Reference. claude-CLI lädt sie automatisch als Project-Memory aus
-    # cwd. Wir generieren NICHT — der Operator pflegt sie direkt damit Updates beim
-    # Restart nicht verlorengehen.
+    # CLAUDE.md is the single source of truth for the installer persona +
+    # tool reference. The claude CLI loads it automatically as project memory
+    # from cwd. We do NOT generate it — the operator maintains it directly so
+    # updates are not lost on restart.
     config_dir.mkdir(parents=True, exist_ok=True)
 
     claude_bin = str(HOME / ".local/bin/claude")
-    # MC_PLUGINS_SHELL_MODEL ist ein bewusster Opt-in-Pin (Host-env, nicht
-    # runtime.model_identifier — diese Shell ist kein MC-Agent/Runtime).
-    # Unset -> kein ANTHROPIC_MODEL im Kommando -> claude-CLI nimmt seinen
-    # Account-Default statt eines veraltenden Hardcodes.
+    # MC_PLUGINS_SHELL_MODEL is a deliberate opt-in pin (host env, not
+    # runtime.model_identifier — this shell is not an MC agent/runtime).
+    # Unset -> no ANTHROPIC_MODEL in the command -> claude CLI uses its
+    # account default instead of a hard-code that goes stale.
     plugins_shell_model = os.environ.get("MC_PLUGINS_SHELL_MODEL", "").strip()
     model_env = f"ANTHROPIC_MODEL={shlex.quote(plugins_shell_model)} " if plugins_shell_model else ""
     cmd = (
@@ -339,9 +339,9 @@ def _start_plugins_shell() -> bool:
             check=True, capture_output=True,
         )
 
-        # Window 1: installer-poll.sh — pollt /api/v1/agent/me/poll und leitet
-        # neue Task-Prompts an Window 0 weiter. Der Operator kann damit Tasks via
-        # `mc delegate --to Installer ...` aus jedem Agent zuweisen.
+        # Window 1: installer-poll.sh — polls /api/v1/agent/me/poll and forwards
+        # new task prompts to window 0. This lets the operator assign tasks via
+        # `mc delegate --to Installer ...` from any agent.
         poll_script = Path(__file__).parent / "installer-poll.sh"
         if poll_script.exists():
             poll_cmd = (
@@ -360,7 +360,7 @@ def _start_plugins_shell() -> bool:
                 [TMUX_BIN, "send-keys", "-t", f"{session}:1", poll_cmd, "Enter"],
                 capture_output=True,
             )
-            # Auf Window 0 zurückspringen damit der User claude direkt sieht
+            # Jump back to window 0 so the user sees claude directly
             _sp.run(
                 [TMUX_BIN, "select-window", "-t", f"{session}:0"],
                 capture_output=True,
@@ -374,7 +374,7 @@ def _start_plugins_shell() -> bool:
 
 
 def _start_worker_session(agent_name: str) -> bool:
-    """Startet permanente Worker-Session falls sie nicht läuft."""
+    """Start the permanent worker session if it is not running."""
     session = agent_name  # Permanent session heisst einfach agent_name, z.B. "freecode"
     worker_script = str(AGENTS_DIR / agent_name / "worker.sh")
 
@@ -382,26 +382,26 @@ def _start_worker_session(agent_name: str) -> bool:
         log(f"WARN: worker.sh nicht gefunden: {worker_script}")
         return False
 
-    # Prüfen ob Session bereits läuft (= erzwingt exakten Match, kein Prefix-Matching)
+    # Check whether the session is already running (= forces exact match, no prefix matching)
     result = _sp.run(
         [TMUX_BIN, "has-session", "-t", f"={session}"],
         capture_output=True,
     )
     if result.returncode == 0:
-        # Session läuft — neu starten damit neues worker.sh aktiv wird
+        # Session is running — restart so the new worker.sh takes effect
         _sp.run([TMUX_BIN, "kill-session", "-t", f"={session}"], capture_output=True)
         log(f"Worker session gestoppt fuer Neustart: {session}")
 
-    # Stale Queue-Lock aufräumen (kann nach Kill einer laufenden Session übrig bleiben)
+    # Clean up stale queue lock (can be left over after killing a running session)
     lock_dir = AGENTS_DIR / agent_name / "queue.lock.d"
     if lock_dir.exists():
         try:
             lock_dir.rmdir()
             log(f"Stale Queue-Lock entfernt: {agent_name}")
         except OSError:
-            pass  # Nicht leer — Worker läuft noch parallel, kein Problem
+            pass  # Not empty — worker still running in parallel, no problem
 
-    # Neue permanente Session starten — direkt mit bash, kein .zshrc sourcen
+    # Start a new permanent session — directly with bash, do not source .zshrc
     try:
         _sp.run(
             [TMUX_BIN, "new-session", "-d", "-s", session, "-x", "220", "-y", "50",
@@ -433,7 +433,7 @@ def _resolve_enabled_plugins(cli_plugins=None) -> list:
 
 
 def _resolve_extra_marketplaces(cli_plugins=None) -> dict:
-    """Liest known_marketplaces.json und filtert auf benoetigte."""
+    """Read known_marketplaces.json and filter to the ones needed."""
     km_file = PLUGINS_DIR / "known_marketplaces.json"
     if not km_file.exists():
         return {}
@@ -454,7 +454,7 @@ def _resolve_extra_marketplaces(cli_plugins=None) -> dict:
 
 def _provision_agent(agent_name: str, mc_agent_token: str, model: str,
                      system_prompt: str, extra_plugins: list, **kwargs) -> dict:
-    """Provisioniert einen neuen CLI-Bridge Agent komplett auf dem Filesystem."""
+    """Fully provision a new CLI-bridge agent on the filesystem."""
     import shutil as _shutil
     from jinja2 import Environment, FileSystemLoader
 
@@ -508,11 +508,11 @@ def _provision_agent(agent_name: str, mc_agent_token: str, model: str,
         settings_file = agent_dir / "settings.json"
         cli_plugins = kwargs.get("cli_plugins")
         enabled_plugins_list = _resolve_enabled_plugins(cli_plugins)
-        # enabledPlugins muss IMMER ein Record/Object sein — sowohl claude-Binary
-        # als auch openclaude (= identisches Schema, openclaude ist Fork von Claude Code).
-        # Zuvor war das für openclaude als Array — das ist falsch, schlägt Schema-Validation
-        # fehl und openclaude verwirft dann die komplette settings.json (inkl.
-        # skipDangerousModePermissionPrompt → Bypass-Dialog erscheint bei jedem Start).
+        # enabledPlugins must ALWAYS be a record/object — for the claude binary
+        # as well as openclaude (= identical schema, openclaude is a fork of Claude Code).
+        # It used to be an array for openclaude — that is wrong, fails schema validation,
+        # and openclaude then discards the whole settings.json (incl.
+        # skipDangerousModePermissionPrompt → bypass dialog appears on every start).
         enabled_plugins_val = {k: True for k in enabled_plugins_list}
         settings_ctx = {
             **ctx,
@@ -523,11 +523,11 @@ def _provision_agent(agent_name: str, mc_agent_token: str, model: str,
         settings_file.write_text(rendered)
         created.append("settings.json")
 
-        # claude-config/settings.json — echte Kopie (KEIN Symlink).
-        # Früher Symlink auf ../settings.json, aber das bricht im Docker-Mount
-        # (claude-config/ wird nach /home/agent/.claude/ gemountet — das Parent
-        # liegt ausserhalb des Mounts). Jetzt schreiben wir an beide Stellen;
-        # bleibt synchron weil beide aus demselben Template rendern.
+        # claude-config/settings.json — real copy (NOT a symlink).
+        # It used to be a symlink to ../settings.json, but that breaks in the Docker mount
+        # (claude-config/ is mounted to /home/agent/.claude/ — the parent
+        # lies outside the mount). Now we write to both places;
+        # they stay in sync because both render from the same template.
         claude_config_settings = claude_config_dst / "settings.json"
         if claude_config_settings.is_symlink():
             claude_config_settings.unlink()
@@ -541,7 +541,7 @@ def _provision_agent(agent_name: str, mc_agent_token: str, model: str,
         agent_env_file.chmod(0o600)
         created.append("agent.env")
 
-        # worker.sh — immer neu erstellen (cli_bin kann sich aendern)
+        # worker.sh — always recreate (cli_bin can change)
         worker_file = agent_dir / "worker.sh"
         rendered = env.get_template("cli_agent_worker.sh.j2").render(ctx)
         worker_file.write_text(rendered)
@@ -562,14 +562,14 @@ def _deprovision_agent(agent_name: str) -> dict:
     if not agent_dir.exists():
         return {"ok": False, "error": "Agent-Verzeichnis nicht gefunden"}
     if agent_name == "_template":
-        return {"ok": False, "error": "Kann _template nicht loeschen"}
+        return {"ok": False, "error": "Cannot delete _template"}
     _shutil.rmtree(str(agent_dir))
     log(f"Agent deprovisioned: {agent_name}")
     return {"ok": True}
 
 
 def _provision_status(agent_name: str) -> dict:
-    """Gibt Provisioning-Status eines Agents zurueck."""
+    """Return the provisioning status of an agent."""
     agent_dir = AGENTS_DIR / agent_name
     has_settings = (agent_dir / "settings.json").exists()
     has_worker = (agent_dir / "worker.sh").exists()
@@ -779,10 +779,10 @@ def list_sessions() -> list[dict]:
 
 # --- Agent-Image Build Endpoints (Task 4, CLI-Tool-Updates) -----------------
 #
-# Baut mc-claude-agent / mc-agent-base / mc-omp-agent Images via
-# scripts/build-agent-images.sh im Hintergrund-Thread. Version wird als
-# env-Override gesetzt (Task-1-Kontrakt: OPENCLAUDE_VERSION / CLAUDE_VERSION /
-# OMP_VERSION / OMP_SHA256 gewinnen über docker/cli-versions.json).
+# Builds the mc-claude-agent / mc-agent-base / mc-omp-agent images via
+# scripts/build-agent-images.sh in a background thread. The version is set as
+# an env override (task-1 contract: OPENCLAUDE_VERSION / CLAUDE_VERSION /
+# OMP_VERSION / OMP_SHA256 win over docker/cli-versions.json).
 BUILD_LOG_FILE = HOME / ".mc" / "logs" / "agent-image-build.log"
 BUILD_SCRIPT = Path(__file__).parent / "build-agent-images.sh"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -791,7 +791,7 @@ _HARNESS_ARG = {"openclaude": "openclaude", "claude": "claude", "omp": "omp", "k
 
 # --- Host-CLI Endpoints (Update-Sektion: Host-Tools wie grok) ---------------
 #
-# Host-Tools haben kein Docker-Image — Binary + Update laufen auf dem Mac:
+# Host tools have no Docker image — binary + update run on the Mac:
 #   GET  /host-cli/<binary>/version  → `<binary> --version` (Allowlist!)
 #   POST /host-cli/update {tool}     → `brew upgrade --cask <cask>` im Thread
 #   GET  /host-cli/update/status     → state/log_tail wie /agent-images/build/status
@@ -852,8 +852,8 @@ def _run_host_cli_update(tool: str, cask: str):
                 timeout=_HOST_CLI_TIMEOUT_S,
             )
         returncode = proc.returncode
-        # `brew upgrade` auf bereits aktueller Version returned != 0 mit
-        # "not installed"/"already ..." — das Log klärt den Fall.
+        # `brew upgrade` on an already-current version returns != 0 with
+        # "not installed"/"already ..." — the log clarifies the case.
     except _sp.TimeoutExpired:
         log(f"ERROR host-cli update timed out after {_HOST_CLI_TIMEOUT_S}s (tool={tool})")
         with open(HOST_CLI_LOG_FILE, "a") as logf:
@@ -876,7 +876,7 @@ def _start_host_cli_update(tool: str) -> Optional[str]:
     with _host_cli_lock:
         thread = _host_cli_state.get("thread")
         if thread is not None and thread.is_alive():
-            return "update läuft bereits"
+            return "update already running"
         HOST_CLI_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         HOST_CLI_LOG_FILE.write_text("")
         _host_cli_state["state"] = "running"
@@ -889,13 +889,13 @@ def _start_host_cli_update(tool: str) -> Optional[str]:
         new_thread.start()
     return None
 
-# Versions-Strings fliessen in env-Overrides und (omp-sha256) in eine
-# GitHub-Download-URL — striktes Charset verhindert Pfad-Tricks (`../`)
-# innerhalb der URL. Defense-in-Depth, kein Ersatz für die Allowlist oben.
+# Version strings flow into env overrides and (omp sha256) into a
+# GitHub download URL — a strict charset prevents path tricks (`../`)
+# inside the URL. Defense in depth, not a replacement for the allowlist above.
 _VERSION_RE = re.compile(r"^[0-9A-Za-z._-]{1,64}$")
 
-# Hängender `docker build` würde sonst state=running + Thread für immer
-# halten und jeden Folge-Build bis zum Bridge-Neustart blockieren.
+# A hanging `docker build` would otherwise hold state=running + thread forever
+# and block every follow-up build until the bridge restarts.
 _BUILD_TIMEOUT_S = 1800
 
 _build_lock = threading.Lock()
@@ -915,11 +915,11 @@ def _build_log_tail(n=80) -> str:
 
 
 def _run_agent_image_build(tool: str, version: str, sha256: Optional[str]):
-    """Läuft im Hintergrund-Thread — führt build-agent-images.sh aus, schreibt Log."""
+    """Runs in a background thread — executes build-agent-images.sh, writes the log."""
     env = os.environ.copy()
-    # launchd startet die Bridge mit minimalem PATH (kein /usr/local/bin) —
-    # ohne diese Ergänzung endet der Build mit "docker: command not found"
-    # (returncode 127, live gesehen beim ersten E2E 2026-07-05).
+    # launchd starts the bridge with a minimal PATH (no /usr/local/bin) —
+    # without this addition the build ends with "docker: command not found"
+    # (returncode 127, seen live during the first E2E 2026-07-05).
     extra_paths = ("/usr/local/bin", "/opt/homebrew/bin")
     path_parts = env.get("PATH", "").split(":")
     env["PATH"] = ":".join(path_parts + [p for p in extra_paths if p not in path_parts])
@@ -961,13 +961,13 @@ def _run_agent_image_build(tool: str, version: str, sha256: Optional[str]):
 
 
 def _start_agent_image_build(tool: str, version: str, sha256: Optional[str]) -> Optional[str]:
-    """Startet Build-Thread. Gibt Fehlermeldung zurück wenn bereits ein Build läuft."""
+    """Start the build thread. Returns an error message if a build is already running."""
     with _build_lock:
         thread = _build_state.get("thread")
         if thread is not None and thread.is_alive():
-            return "build läuft bereits"
+            return "build already running"
         BUILD_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        BUILD_LOG_FILE.write_text("")  # truncate pro Lauf
+        BUILD_LOG_FILE.write_text("")  # truncate per run
         _build_state["state"] = "running"
         _build_state["tool"] = tool
         _build_state["returncode"] = None
@@ -980,7 +980,7 @@ def _start_agent_image_build(tool: str, version: str, sha256: Optional[str]) -> 
 
 
 def _fetch_omp_sha256(version: str) -> dict:
-    """Lädt das omp-Release-Binary temporär, berechnet sha256, löscht es wieder (TOFU)."""
+    """Download the omp release binary temporarily, compute sha256, delete it again (TOFU)."""
     import hashlib
     import tempfile
     import urllib.request
@@ -1234,23 +1234,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(400, str(e))
                 return
             mc_agent_token = data.get("mc_agent_token", "")
-            # Kein stiller Modell-Default mehr (2026-07-25): runtime.model_identifier
-            # ist die einzige Wahrheit, der Aufrufer muss das Modell explizit
-            # mitschicken statt uns raten zu lassen.
+            # No silent model default anymore (2026-07-25): runtime.model_identifier
+            # is the only source of truth, the caller must send the model
+            # explicitly instead of letting us guess.
             model = data.get("model", "")
             if not model:
                 self.send_error(400, "model is required — refusing to provision with a silent default")
                 return
             system_prompt = data.get("system_prompt",
-                f"Du bist {agent_name}, ein autonomer Developer Agent in Mission Control. "
-                f"Bearbeite zugewiesene Tasks selbststaendig.\n\n"
-                f"Verhaltens-Grundsaetze:\n"
-                f"- ACK sofort am Anfang (PATCH status: in_progress)\n"
-                f"- Bei Blockierung sofort blocked setzen + Kommentar\n"
-                f"- Kein Task gilt als fertig ohne status: review gesetzt\n"
-                f"- Nach max. 5 Minuten ohne Fortschritt → blocked\n\n"
-                f"Progress-Kommentar Format:\n"
-                f"**Update** — Was getan\n**Evidence** — Dateipfade, Test-Output\n**Next** — Naechste Schritte"
+                f"You are {agent_name}, an autonomous developer agent in Mission Control. "
+                f"Work on assigned tasks independently.\n\n"
+                f"Behavior principles:\n"
+                f"- ACK immediately at the start (PATCH status: in_progress)\n"
+                f"- If blocked, set blocked immediately + comment\n"
+                f"- No task counts as done unless status: review is set\n"
+                f"- After max. 5 minutes without progress → blocked\n\n"
+                f"Progress comment format:\n"
+                f"**Update** — What was done\n**Evidence** — File paths, test output\n**Next** — Next steps"
             )
             extra_plugins = data.get("extra_plugins", [])
             cli_plugins = data.get("cli_plugins")
@@ -1262,7 +1262,7 @@ class Handler(BaseHTTPRequestHandler):
                 result["worker_started"] = worker_ok
                 if not worker_ok:
                     result["ok"] = False
-                    result["error"] = "Worker-Session konnte nicht gestartet werden (worker.sh fehlt?)"
+                    result["error"] = "Worker session could not be started (worker.sh missing?)"
             self._json(result)
 
         elif self.path.startswith("/worker/") and self.path.endswith("/restart"):
@@ -1337,7 +1337,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "version required (charset [0-9A-Za-z._-], max 64)"}, status=400)
                 return
             if sha256 is not None and not _VERSION_RE.match(str(sha256)):
-                self._json({"error": "sha256 hat ungültiges Format"}, status=400)
+                self._json({"error": "sha256 has an invalid format"}, status=400)
                 return
             error = _start_agent_image_build(tool, version, sha256)
             if error:
@@ -1474,9 +1474,9 @@ async def _pty_ws_handler(websocket):
 
     log(f"WS PTY attach: task_id={task_id} session={session}")
 
-    # tmux Mouse-Mode aktivieren damit der Browser-Client scrollen kann.
-    # Ohne mouse on: tmux sendet kein ?1000h an xterm → kein Mouse-Tracking
-    # → Scroll-Events werden als Cursor-Keys gesendet (^[[A/^[[B im Terminal).
+    # Enable tmux mouse mode so the browser client can scroll.
+    # Without mouse on: tmux sends no ?1000h to xterm → no mouse tracking
+    # → scroll events are sent as cursor keys (^[[A/^[[B in the terminal).
     _sp.run(
         [TMUX_BIN, "set-option", "-t", session, "mouse", "on"],
         capture_output=True,
@@ -1642,7 +1642,7 @@ if __name__ == "__main__":
     ws_thread = threading.Thread(target=_start_ws_server, daemon=True)
     ws_thread.start()
     log(f"WS PTY server started on port {WS_PORT}")
-    # Worker-Sessions für alle konfigurierten Agents starten
+    # Start worker sessions for all configured agents
     # A fresh install has no ~/.mc/agents yet — that is not a crash.
     for agent_dir in (AGENTS_DIR.iterdir() if AGENTS_DIR.is_dir() else []):
         if agent_dir.is_dir() and (agent_dir / "settings.json").exists() and (agent_dir / "worker.sh").exists():

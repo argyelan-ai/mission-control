@@ -56,19 +56,19 @@ services:
       timeout: 5s
       retries: 5
 
-  # Docker-API-Filter (Hardening): das Backend spricht NIE direkt mit
-  # /var/run/docker.sock, sondern via DOCKER_HOST mit diesem Proxy. Der
-  # Proxy whitelistet nur die API-Pfade, die MC braucht (Container-
-  # Lifecycle, exec fuer tmux-respawn, images/networks/volumes fuer
-  # compose up). Swarm/Secrets/Build/System bleiben geblockt — ein
-  # kompromittiertes Backend kann den Host nicht via Docker uebernehmen.
+  # Docker API filter (hardening): the backend NEVER talks directly to
+  # /var/run/docker.sock, but via DOCKER_HOST through this proxy. The
+  # proxy whitelists only the API paths MC needs (container
+  # lifecycle, exec for tmux respawn, images/networks/volumes for
+  # compose up). Swarm/secrets/build/system stay blocked — a
+  # compromised backend cannot take over the host via Docker.
   docker-socket-proxy:
     image: tecnativa/docker-socket-proxy:v0.4.2
     restart: unless-stopped
     logging: *default-logging
     environment:
-      CONTAINERS: 1   # inspect/list + lifecycle (mit POST)
-      IMAGES: 1       # compose up prueft Images
+      CONTAINERS: 1   # inspect/list + lifecycle (with POST)
+      IMAGES: 1       # compose up checks images
       NETWORKS: 1     # compose verbindet Agent-Container
       VOLUMES: 1      # compose inspiziert benannte Volumes
       EXEC: 1         # tmux respawn-window / Sessions-Terminal
@@ -77,18 +77,18 @@ services:
       ALLOW_START: 1
       ALLOW_STOP: 1
       ALLOW_RESTARTS: 1
-      BUILD: 0        # Image-Builds laufen auf dem Host, nie im Backend
+      BUILD: 0        # image builds run on the host, never in the backend
       SWARM: 0
       SYSTEM: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # Bewusst KEIN ports:-Eintrag — nur intern erreichbar.
+    # Deliberately NO ports: entry — reachable internally only.
 
   backend:
-    # Offizielles Image (GHCR) — `docker compose pull` holt es; wenn es lokal
-    # fehlt UND nicht pullbar ist, greift der build:-Fallback (pull_policy
-    # default 'build' bei vorhandener build:-Sektion). MC_IMAGE_TAG pinnt
-    # Versionen (default latest).
+    # Official image (GHCR) — `docker compose pull` fetches it; if it is missing
+    # locally AND cannot be pulled, the build: fallback kicks in (pull_policy
+    # defaults to 'build' when a build: section exists). MC_IMAGE_TAG pins
+    # versions (default latest).
     image: ghcr.io/argyelan-ai/mc-backend:${MC_IMAGE_TAG:-latest}
     build: ./backend
     restart: unless-stopped
@@ -113,11 +113,11 @@ services:
       docker-socket-proxy:
         condition: service_started
     environment:
-      # Architektur E Teil 2: Hintergrund-Dienste (Scheduler/Watchdog/Task-
-      # Runner/Telegram-/Slack-Inbound/Vault-Watcher) laufen IM mc-worker-
-      # Container unten — die API bleibt schlank und beantwortet nur Requests.
-      # Genau EIN Prozess traegt den Flag true (Worker); config.py-Default
-      # bleibt True (Rueckweg fuer compose-freie Installs).
+      # Architecture E part 2: background services (scheduler/watchdog/task
+      # runner/Telegram/Slack inbound/vault watcher) run IN the mc-worker
+      # container below — the API stays lean and only answers requests.
+      # Exactly ONE process carries the flag true (worker); the config.py default
+      # stays True (way back for compose-free installs).
       ENABLE_BACKGROUND_SERVICES: "false"
       # Operator's IANA time zone for day-counting (bench video date, Insights
       # default, engine-death report) — config.usage_timezone. Default UTC;
@@ -152,15 +152,15 @@ services:
       PROOF_GATE_MODE: ${PROOF_GATE_MODE:-warn}
       PROOF_GATE_ENFORCE_AFTER: ${PROOF_GATE_ENFORCE_AFTER:-}
       PROOF_GATE_ENFORCE_MIN_CHECKS: ${PROOF_GATE_ENFORCE_MIN_CHECKS:-15}
-      # Konsument ist backend/app/routers/browser_live.py — ein Router, also
-      # der API-Prozess. War auf main gesetzt und wurde beim Teil-2-Umbau
-      # still ersetzt statt ergaenzt (Rex-Review PR #500, Blocker B4):
-      # wiederhergestellt, Flag-Zeile darueber ergaenzt, nicht ersetzt.
+      # The consumer is backend/app/routers/browser_live.py — a router, so
+      # the API process. It was set on main and was silently replaced instead of
+      # extended in the part-2 rework (review of PR #500, blocker B4):
+      # restored, flag line above extended, not replaced.
       CDP_BROWSER_URL: http://172.30.99.10:9223
-      # Plattenplatz: Bau-Preflight und Waechter. Wie bei Telegram muss JEDE
-      # Variable hier einzeln stehen — es gibt keine env_file-Direktive, die
-      # .env allein erreicht den Container nicht. Der Waechter laeuft im
-      # Worker, die Preflight-Pfade im API-Prozess: beide brauchen die Werte.
+      # Disk space: build preflight and watchdog. As with Telegram, EVERY
+      # variable must be listed here individually — there is no env_file directive, so
+      # .env alone does not reach the container. The watchdog runs in the
+      # worker, the preflight paths in the API process: both need the values.
       BUILD_MIN_FREE_GB: ${BUILD_MIN_FREE_GB:-15}
       BUILD_CACHE_KEEP_GB: ${BUILD_CACHE_KEEP_GB:-20}
       DISK_WATCHDOG_PERCENT: ${DISK_WATCHDOG_PERCENT:-95}
@@ -185,25 +185,25 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_REPORTS_BOT_TOKEN: ${TELEGRAM_REPORTS_BOT_TOKEN:-}
       TELEGRAM_REPORTS_CHAT_ID: ${TELEGRAM_REPORTS_CHAT_ID:-}
-      # Jarvis Telegram-Inbound (ADR-061): mobiler Jarvis via Telegram Text/Voice.
-      # Default aus → Verhalten unveraendert (nur Approval-URL-Buttons).
-      # Team-Chat: Telegram-Themen <-> MC-Threads (P2.2-P2.4). Ohne diese
-      # Zeile erreicht das Flag den Container nie — die .env allein reicht
-      # nicht, weil hier jede Telegram-Variable einzeln durchgereicht wird.
+      # Jarvis Telegram inbound (ADR-061): mobile Jarvis via Telegram text/voice.
+      # Off by default → behavior unchanged (only approval URL buttons).
+      # Team chat: Telegram topics <-> MC threads (P2.2-P2.4). Without this
+      # line the flag never reaches the container — .env alone is not
+      # enough, because every Telegram variable is passed through individually here.
       TELEGRAM_TEAM_CHAT_ENABLED: ${TELEGRAM_TEAM_CHAT_ENABLED:-false}
-      # Kanal-Schalter des Team-Chats (ADR-072): Komma-Liste der aktiven
-      # Kanaele, z.B. "telegram", "slack" oder "telegram,slack". Leer =
-      # keine explizite Auswahl → jeder registrierte Kanal darf laufen,
-      # sofern sein eigener Schalter an ist (heutiges Verhalten).
+      # Channel switch of the team chat (ADR-072): comma list of the active
+      # channels, e.g. "telegram", "slack" or "telegram,slack". Empty =
+      # no explicit selection → every registered channel may run,
+      # provided its own switch is on (current behavior).
       CHAT_CHANNELS: ${CHAT_CHANNELS:-}
-      # Slack-Team-Chat (ADR-072). Wie bei Telegram muss JEDE Variable hier
-      # einzeln stehen — die .env allein erreicht den Container nicht. Die
-      # beiden Slack-TOKEN gehoeren bewusst NICHT hierher: sie liegen
-      # verschluesselt in der secrets-Tabelle (ADR-033).
+      # Slack team chat (ADR-072). As with Telegram, EVERY variable must be
+      # listed here individually — .env alone does not reach the container. The
+      # two Slack TOKENs deliberately do NOT belong here: they are stored
+      # encrypted in the secrets table (ADR-033).
       SLACK_TEAM_CHAT_ENABLED: ${SLACK_TEAM_CHAT_ENABLED:-false}
       SLACK_DEFAULT_CHANNEL: ${SLACK_DEFAULT_CHANNEL:-}
-      # Reports-Kanal (#mc-reports) fuer den OperatorReports-Adapter — leer =
-      # Slack-Reports aus, Telegram-Bot bleibt alleiniger Report-Weg.
+      # Reports channel (#mc-reports) for the OperatorReports adapter — empty =
+      # Slack reports off, the Telegram bot stays the only report path.
       SLACK_REPORTS_CHANNEL: ${SLACK_REPORTS_CHANNEL:-}
       # Cap fuer Dateien, die der Operator ueber Slack an MC schickt
       # (Datei-Ingest -> References). Default 25 MB.
@@ -238,20 +238,20 @@ services:
       JARVIS_FRONTIER_ENABLED: ${JARVIS_FRONTIER_ENABLED:-false}
       JARVIS_BRIEFING_ENABLED: ${JARVIS_BRIEFING_ENABLED:-false}
       JARVIS_BRIEFING_HOUR: ${JARVIS_BRIEFING_HOUR:-06:30}
-      # Jarvis-Agent-Token: der Brain fuehrt Tool-Calls ueber den agent-scoped
-      # API-Pfad aus (kein Auth-Bypass), derselbe Token wie der voice_worker.
+      # Jarvis agent token: the brain executes tool calls via the agent-scoped
+      # API path (no auth bypass), same token as the voice_worker.
       JARVIS_AGENT_TOKEN: ${JARVIS_AGENT_TOKEN:-}
-      # Wer "der Operator" ist: liefert den Anzeigenamen fuer die Anrede
-      # (users.preferred_name) und ist der zweite, vom Scope unabhaengige
-      # Schalter fuer die Operator-Proxy-Endpoints. Leer => Jarvis bleibt bei
-      # der neutralen Anrede, Proxy-Endpoints antworten 503.
+      # Who "the operator" is: provides the display name for the form of address
+      # (users.preferred_name) and is the second switch, independent of the scope,
+      # for the operator proxy endpoints. Empty => Jarvis stays with
+      # the neutral form of address, proxy endpoints answer 503.
       JARVIS_OPERATOR_USER_ID: ${JARVIS_OPERATOR_USER_ID:-}
-      # Sprach-Stimme je Anbieter (ADR-082): resolve_voice_config() liest diese
-      # zwei Variablen aus der Backend-Env, NICHT aus der voice-worker-Env — die
-      # Bindung entscheidet WELCHER Anbieter aktiv ist, die Stimme ist dessen
-      # eigene Einstellung. Getrennt weil die Stimmnamen pro Anbieter disjunkt
-      # sind ("marin" bei OpenAI, "ara" bei xAI) — eine geteilte Variable
-      # zerlegte den jeweils inaktiven Arm.
+      # Voice per provider (ADR-082): resolve_voice_config() reads these
+      # two variables from the backend env, NOT from the voice-worker env — the
+      # binding decides WHICH provider is active, the voice is its
+      # own setting. Kept separate because voice names are disjoint per provider
+      # ("marin" for OpenAI, "ara" for xAI) — a shared variable
+      # broke whichever arm was inactive.
       VOICE_OPENAI_VOICE_ID: ${VOICE_OPENAI_VOICE_ID:-}
       VOICE_XAI_VOICE_ID: ${VOICE_XAI_VOICE_ID:-}
       # Live voice in the chat (ADR-091 draft): off unless set; needs
@@ -272,9 +272,9 @@ services:
       # Self-Call-Basis fuer den geteilten mc_client (Brain laeuft IM Backend).
       MC_BACKEND_URL: http://localhost:8000
       MC_BASE_URL: ${MC_BASE_URL:-http://localhost}
-      # Adresse(n) fuer den node-agent-Install-Einzeiler (Geraete -> "Geraet
-      # hinzufuegen"); kommagetrennt = eine Zeile je Netz (Tailscale + LAN).
-      # Ohne Passthrough las das Backend die Variable nie (Live-Fund 03.09.2026).
+      # Address(es) for the node-agent install one-liner (Devices -> "Add
+      # device"); comma-separated = one line per network (Tailscale + LAN).
+      # Without passthrough the backend never read the variable (live finding 2026-09-03).
       MC_NODE_AGENT_BASE_URL: ${MC_NODE_AGENT_BASE_URL:-}
       # Operator identity (see .env.example)
       OPERATOR_NAME: ${OPERATOR_NAME:-Operator}
@@ -290,9 +290,9 @@ services:
       # STT_BASE_URL above).
       OMP_DRIVER_DEFAULT: ${OMP_DRIVER_DEFAULT:-acp}
       RECOVERY_TIER2_SKIP_AGENT_SLUGS: ${RECOVERY_TIER2_SKIP_AGENT_SLUGS:-}
-      # Treiber der hermes-bridge auf dem Host (native | acp). Gleiche Falle:
-      # ohne Passthrough kaeme der .env-Schluessel nie im Container an, und
-      # Hermes' Chat bliebe stumm (docs/specs/chat-over-acp.md).
+      # Driver of the hermes-bridge on the host (native | acp). Same trap:
+      # without passthrough the .env key would never reach the container, and
+      # Hermes' chat would stay silent (docs/specs/chat-over-acp.md).
       HERMES_DRIVER: ${HERMES_DRIVER:-native}
       GH_TOKEN: ${GH_TOKEN:-}
       # Kill-switch: false = legacy single-session dispatch (see ADR-002).
@@ -302,15 +302,15 @@ services:
       GITHUB_OWNER: ${GITHUB_OWNER:-}
       # Repo-name prefixes the visibility monitor keeps private.
       MC_OWNED_REPO_PREFIXES: ${MC_OWNED_REPO_PREFIXES:-mc-,mc-task-,t2-}
-      # Voice-Agent: LiveKit-Token-Signing braucht api_key + secret separat.
-      # PUBLIC_URL = was der Browser-Client erreicht (vs internal ws://livekit:7880).
+      # Voice agent: LiveKit token signing needs api_key + secret separately.
+      # PUBLIC_URL = what the browser client reaches (vs internal ws://livekit:7880).
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
-      # LIVEKIT_PUBLIC_URL leer = dynamic derivation aus Request-Origin
-      # (siehe routers/voice.py:_derive_ws_url). Caddy proxiert /livekit-signal.
+      # LIVEKIT_PUBLIC_URL empty = dynamic derivation from request origin
+      # (see routers/voice.py:_derive_ws_url). Caddy proxies /livekit-signal.
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
-      # ADR-023 ultrareview / ADR-006 SSoT: nur `.env`-Vars mit Defaults,
-      # keine Hardcodes in compose. `.env.example` dokumentiert die Keys.
+      # ADR-023 ultrareview / ADR-006 SSoT: only `.env` vars with defaults,
+      # no hardcodes in compose. `.env.example` documents the keys.
       SPARK_EMBEDDING_URL: ${SPARK_EMBEDDING_URL:-}
       SPARK_EMBEDDING_MODEL: ${SPARK_EMBEDDING_MODEL:-text-embedding-nomic-embed-text-v1.5}
       # MC's own AI functions (docs/setup/ai-providers.md) — without this
@@ -331,9 +331,9 @@ services:
       STRUCTURED_INTAKE_ENABLED: ${STRUCTURED_INTAKE_ENABLED:-false}
       ENABLE_PROMOTE_ORCHESTRATOR: ${ENABLE_PROMOTE_ORCHESTRATOR:-false}
       ENVIRONMENT: production
-      # Docker-Zugriff ausschliesslich ueber den gefilterten Socket-Proxy
-      # (Service oben). Der docker-CLI + compose respektieren DOCKER_HOST;
-      # alle Backend-Subprozesse erben os.environ.
+      # Docker access exclusively via the filtered socket proxy
+      # (service above). The docker CLI + compose respect DOCKER_HOST;
+      # all backend subprocesses inherit os.environ.
       DOCKER_HOST: tcp://docker-socket-proxy:2375
       HOME_HOST: ${HOME}
       # Absolute host path of this repo checkout — the Python side
@@ -376,9 +376,9 @@ services:
       MC_UPDATE_MANAGED: ${MC_UPDATE_MANAGED:-}
       MC_UPDATE_TOKEN_FILE: ${MC_UPDATE_TOKEN_FILE:-}
       MC_UPDATE_DRAIN: ${MC_UPDATE_DRAIN:-false}
-      # ADR-022: MC-Home unter ~/.mc/. Stage-2-Entkopplung (2026-06-01): aller
-      # Backend-Code referenziert jetzt direkt ~/.mc/...; der Legacy ~/.openclaw
-      # Mount wurde entfernt (Host-Symlinks bleiben bis Stage 3 bestehen).
+      # ADR-022: MC home under ~/.mc/. Stage-2 decoupling (2026-06-01): all
+      # backend code now references ~/.mc/... directly; the legacy ~/.openclaw
+      # mount was removed (host symlinks remain until stage 3).
       MC_MCP_REGISTRY_DIR: ${HOME}/.mc/mcp-servers
       MC_AGENTS_ROOT: ${HOME}/.mc/agents
     volumes:
@@ -386,20 +386,20 @@ services:
       # Host-specific extras (SSH keys for remote runtimes, free-code sandbox
       # mounts, custom Caddyfile) belong in docker-compose.override.yml —
       # see docker-compose.override.example.yml. Do NOT hardcode them here.
-      # Deliverables-Mount: Agents schreiben unter /deliverables/<task_id>/
-      # (im Agent-Container) — der Host-Pfad ist ~/.mc/deliverables/<slug>/.
-      # Backend mountet alle Agent-Slugs zusammengefasst unter /deliverables/
-      # damit FileResponse den path-Wert aus der DB direkt aufloesen kann.
+      # Deliverables mount: agents write under /deliverables/<task_id>/
+      # (inside the agent container) — the host path is ~/.mc/deliverables/<slug>/.
+      # The backend mounts all agent slugs combined under /deliverables/
+      # so FileResponse can resolve the path value from the DB directly.
       - ${HOME}/.mc/deliverables:/deliverables:ro
-      # Shared Deliverables fuer mc-playwright Screenshots. rw seit PR3
-      # (Benchmark Studio): der Orchestrator schreibt bench-<id>/<label>/
-      # index.html hierher, damit mc-playwright /record es laden kann
-      # (Praezedenz: mcp-screenshots-Mount wurde am 05.07. ro->rw geflippt).
+      # Shared deliverables for mc-playwright screenshots. rw since PR3
+      # (Benchmark Studio): the orchestrator writes bench-<id>/<label>/
+      # index.html here so mc-playwright /record can load it
+      # (precedent: the mcp-screenshots mount was flipped ro->rw on 05.07.).
       - mc_shared_deliverables:/shared-deliverables
-      # MCP Screenshots (Microsoft Playwright MCP Sidecar) — read-only fuer
-      # Backend's `mc deliverable from-mcp` Validierung + FileResponse.
-      # rw seit 05.07.: Task-Delete räumt /shared-mcp/<task_id>/ mit
-      # (E2E-Videos/Screenshots, services/mcp_media_cleanup.py) — vorher ro.
+      # MCP screenshots (Microsoft Playwright MCP sidecar) — read-only for
+      # the backend's `mc deliverable from-mcp` validation + FileResponse.
+      # rw since 05.07.: task delete also cleans up /shared-mcp/<task_id>/
+      # (E2E videos/screenshots, services/mcp_media_cleanup.py) — previously ro.
       - ${HOME}/.mc/mcp-screenshots:/shared-mcp
       # Host-agent integration sources (Boss ~/.claude transcripts, Grok
       # ~/.grok, Hermes ~/.hermes/state.db for the token harvester / model
@@ -408,17 +408,17 @@ services:
       # directories in $HOME. If you run host agents, copy the block from
       # docker-compose.override.example.yml (it documents the sharp edges:
       # Grok auth.json inode rotation, Hermes -wal/-shm corruption risk).
-      # Templates als Live-Mount — Aenderungen an *.j2 werden vom
-      # template_renderer.py (FileSystemLoader mit auto_reload) sofort
-      # aufgenommen. Kein Backend-Rebuild mehr bei Template-Aenderungen.
+      # Templates as a live mount — changes to *.j2 are picked up immediately
+      # by template_renderer.py (FileSystemLoader with auto_reload).
+      # No more backend rebuild on template changes.
       - ./backend/templates:/app/templates:ro
-      # docker/ Live-Mount fuer compose_renderer.py — der Renderer liest +
-      # schreibt docker-compose.agents.yml beim Cross-Image Runtime-Switch.
-      # Mount unter dem absoluten Host-Pfad, weil der Code via HOME_HOST den
-      # gleichen Pfad in-container erwartet (ADR-027 / Phase 15).
+      # docker/ live mount for compose_renderer.py — the renderer reads +
+      # writes docker-compose.agents.yml during a cross-image runtime switch.
+      # Mounted under the absolute host path, because the code expects the
+      # same path in-container via HOME_HOST (ADR-027 / phase 15).
       # MC_REPO_PATH = absolute host path of this repo checkout (set by setup.sh).
       - ./docker:${MC_REPO_PATH:-${HOME}/Workspace/Projects/mission-control}/docker:rw
-      # docker-compose.yml + .env fuer `docker compose -f ... up -d
+      # docker-compose.yml + .env for `docker compose -f ... up -d
       # --force-recreate` Cross-Image Switches (ADR-027 / Phase 15).
       - ./docker-compose.yml:${MC_REPO_PATH:-${HOME}/Workspace/Projects/mission-control}/docker-compose.yml:ro
       - ./.env:${MC_REPO_PATH:-${HOME}/Workspace/Projects/mission-control}/.env:ro
@@ -429,15 +429,15 @@ services:
       # Telegram-inbound import of jarvis_core is lazy + feature-gated, so a
       # pure image run without this mount is unaffected (feature stays off).
       - ./jarvis_core:/app/jarvis_core:ro
-      # mc-node-agent Quelle (Fleet & Rezepte v2, Phase 1) — wie jarvis_core
-      # oben: GET /api/v1/nodes/agent-script (routers/nodes.py) liefert die
-      # Kopie DIESER laufenden Instanz, damit der Agent einer gepaarten Box
-      # immer zur API passt, mit der er redet. Fehlt der Mount → 404,
-      # feature-gated wie jarvis_core.
-      # VERZEICHNIS statt Einzeldatei (P2, 02.09.2026): ein Einzeldatei-
-      # Bind-Mount hängt am Inode; `git checkout` im Deploy-Worktree schreibt
-      # die Datei neu und der Mount zeigte danach ins Leere (404, belegt
-      # 01.09.2026). Ein Verzeichnis löst den Namen bei jedem Zugriff neu auf.
+      # mc-node-agent source (Fleet & Recipes v2, phase 1) — like jarvis_core
+      # above: GET /api/v1/nodes/agent-script (routers/nodes.py) serves the
+      # copy of THIS running instance, so that the agent of a paired box
+      # always matches the API it talks to. If the mount is missing → 404,
+      # feature-gated like jarvis_core.
+      # DIRECTORY instead of a single file (P2, 2026-09-02): a single-file
+      # bind mount is tied to the inode; `git checkout` in the deploy worktree rewrites
+      # the file and the mount then pointed into the void (404, proven
+      # 2026-09-01). A directory re-resolves the name on every access.
       - ./scripts/node-agent:/app/scripts/node-agent:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -454,18 +454,18 @@ services:
       # backend healthy at once — fast machines are not slowed down.
       start_period: 300s
 
-  # Architektur E Teil 2: eigener Hintergrund-Dienst-Container. Gleiches
-  # Image wie die API (backend), aber Einstiegspunkt `python -m app.worker`
-  # statt uvicorn — kein HTTP-Port, dafuer Scheduler/Watchdog/Task-Runner/
-  # Telegram-/Slack-Inbound/Vault-Watcher/-Compactor/Lint-Cron.
-  # Genau EIN Prozess mit ENABLE_BACKGROUND_SERVICES=true (hier); die API
-  # oben laeuft mit false. Siehe ~/.claude/skills/mc-deploy/SKILL.md.
+  # Architecture E part 2: dedicated background-service container. Same
+  # image as the API (backend), but entry point `python -m app.worker`
+  # instead of uvicorn — no HTTP port, instead scheduler/watchdog/task runner/
+  # Telegram/Slack inbound/vault watcher/compactor/lint cron.
+  # Exactly ONE process with ENABLE_BACKGROUND_SERVICES=true (here); the API
+  # above runs with false. See ~/.claude/skills/mc-deploy/SKILL.md.
   mc-worker:
     image: ghcr.io/argyelan-ai/mc-backend:${MC_IMAGE_TAG:-latest}
     build: ./backend
-    # Worker haengt an der API: Seeds/Migrationen (docker-entrypoint.sh) und
-    # der Settings-Patchlauf (channel/ai-provider overrides) sollen zuerst
-    # gelaufen sein, bevor der Worker dieselben idempotenten Seeds anstoesst.
+    # Worker depends on the API: seeds/migrations (docker-entrypoint.sh) and
+    # the settings patch run (channel/ai-provider overrides) should have run
+    # first, before the worker triggers the same idempotent seeds.
     entrypoint: ["/docker-entrypoint.sh"]
     command: ["python", "-m", "app.worker"]
     restart: unless-stopped
@@ -519,18 +519,18 @@ services:
       # W1 runner, a vertical background loop); the worker carries the same
       # value so both containers stay alike.
       MC_BENCH_FOOTER: ${MC_BENCH_FOOTER:-}
-      # W2 (Rex-Review PR #500): Migrationen macht der backend-Container
-      # (depends_on: backend: service_healthy stellt die Reihenfolge sicher).
-      # Ein zweiter alembic-Lauf hier waere ein Migrations-Wettlauf gegen
-      # genau die Invariante, die der entrypoint-Kommentar behauptet
-      # ("genau ein Backend-Container").
+      # W2 (review of PR #500): migrations are done by the backend container
+      # (depends_on: backend: service_healthy ensures the order).
+      # A second alembic run here would be a migration race against
+      # exactly the invariant the entrypoint comment claims
+      # ("exactly one backend container").
       MC_SKIP_MIGRATIONS: "1"
-      # Identische Env wie backend (dieselbe settings-Factory, dieselben
-      # Overrides) — jede Abweichung driftet API- und Worker-Sicht auseinander.
-      # AUSNAHME CDP_BROWSER_URL (Rex-Review PR #500, Blocker B4): der einzige
-      # Konsument (routers/browser_live.py) laeuft im API-Prozess; der Worker
-      # haengt nur am default-Netz (kein cdpnet), die fixe cdpnet-IP
-      # 172.30.99.10 waere hier unerreichbar. Bewusst nicht kopiert.
+      # Identical env to backend (same settings factory, same
+      # overrides) — any deviation makes the API and worker views drift apart.
+      # EXCEPTION CDP_BROWSER_URL (review of PR #500, blocker B4): its only
+      # consumer (routers/browser_live.py) runs in the API process; the worker
+      # is only on the default network (no cdpnet), the fixed cdpnet IP
+      # 172.30.99.10 would be unreachable here. Deliberately not copied.
       DATABASE_URL: postgresql+asyncpg://mc:${DB_PASSWORD}@db:5432/mission_control
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       AUTH_MODE: local
@@ -538,11 +538,11 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
-      # Plattenplatz: der Waechter laeuft hier (ENABLE_BACKGROUND_SERVICES),
-      # also muss mindestens DISK_WATCHDOG_PERCENT hier stehen — sonst laeuft
-      # er mit dem falschen Wert. Die beiden Bau-Schwellen stehen mit, weil
-      # der Regelkommentar oben "identische Env" verlangt und der
-      # Cache-Cleanup auch aus Worker-Kontext erreichbar ist.
+      # Disk space: the watchdog runs here (ENABLE_BACKGROUND_SERVICES),
+      # so at least DISK_WATCHDOG_PERCENT must be set here — otherwise it runs
+      # with the wrong value. The two build thresholds are included because
+      # the rule comment above demands "identical env" and the
+      # cache cleanup is also reachable from the worker context.
       BUILD_MIN_FREE_GB: ${BUILD_MIN_FREE_GB:-15}
       BUILD_CACHE_KEEP_GB: ${BUILD_CACHE_KEEP_GB:-20}
       DISK_WATCHDOG_PERCENT: ${DISK_WATCHDOG_PERCENT:-95}
@@ -598,9 +598,9 @@ services:
       EXTRA_CORS_ORIGINS: ${EXTRA_CORS_ORIGINS:-}
       OMP_DRIVER_DEFAULT: ${OMP_DRIVER_DEFAULT:-acp}
       RECOVERY_TIER2_SKIP_AGENT_SLUGS: ${RECOVERY_TIER2_SKIP_AGENT_SLUGS:-}
-      # Treiber der hermes-bridge auf dem Host (native | acp). Gleiche Falle:
-      # ohne Passthrough kaeme der .env-Schluessel nie im Container an, und
-      # Hermes' Chat bliebe stumm (docs/specs/chat-over-acp.md).
+      # Driver of the hermes-bridge on the host (native | acp). Same trap:
+      # without passthrough the .env key would never reach the container, and
+      # Hermes' chat would stay silent (docs/specs/chat-over-acp.md).
       HERMES_DRIVER: ${HERMES_DRIVER:-native}
       GH_TOKEN: ${GH_TOKEN:-}
       USE_SUBAGENT_DISPATCH: ${USE_SUBAGENT_DISPATCH:-true}
@@ -666,11 +666,11 @@ services:
       - ./scripts/node-agent:/app/scripts/node-agent:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Kein HTTP-Port: Lifeness via Herzschlag-Datei (siehe mc-deploy SKILL.md
-    # + app/worker.py _heartbeat_loop). Der alte os.kill(1, 0)-Check war eine
-    # Tautologie (PID 1 = der Worker selbst, konnte nie fehlschlagen) — der
-    # Check meldet jetzt unhealthy, wenn der Ereignis-Loop haengt/stirbt und
-    # /tmp/mc-worker.alive aelter als 90 s wird.
+    # No HTTP port: liveness via heartbeat file (see mc-deploy SKILL.md
+    # + app/worker.py _heartbeat_loop). The old os.kill(1, 0) check was a
+    # tautology (PID 1 = the worker itself, could never fail) — the
+    # check now reports unhealthy when the event loop hangs/dies and
+    # /tmp/mc-worker.alive becomes older than 90 s.
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import os, time; os.path.exists('/tmp/mc-worker.alive') and time.time() - os.path.getmtime('/tmp/mc-worker.alive') < 90 or exit(1)\""]
       interval: 30s
@@ -679,8 +679,8 @@ services:
       start_period: 60s
 
   frontend:
-    # Prebuilt-Image nutzt die Default-Brand ("Mission.Control"); eigene
-    # NEXT_PUBLIC_BRAND braucht einen lokalen Build (Build-Arg wird gebacken).
+    # Prebuilt image uses the default brand ("Mission.Control"); a custom
+    # NEXT_PUBLIC_BRAND needs a local build (build arg gets baked in).
     image: ghcr.io/argyelan-ai/mc-frontend:${MC_IMAGE_TAG:-latest}
     build:
       context: ./frontend-v2
@@ -726,8 +726,8 @@ services:
     volumes:
       - mc_qdrant_data:/qdrant/storage
     healthcheck:
-      # qdrant image enthaelt kein curl — TCP check via bash /dev/tcp fallback,
-      # alternativ via 'exec 3<>/dev/tcp/localhost/6333' oder 'timeout 2 bash -c'.
+      # qdrant image contains no curl — TCP check via bash /dev/tcp fallback,
+      # alternatively via 'exec 3<>/dev/tcp/localhost/6333' or 'timeout 2 bash -c'.
       # Einfachste portable Loesung: node via shell file-descriptor trick.
       test: ["CMD-SHELL", "bash -c ': > /dev/tcp/localhost/6333' 2>/dev/null || exit 1"]
       interval: 10s
@@ -759,10 +759,10 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 
-  # Visual-Verifier Service — zentrales Playwright-Setup damit Agents keine
-  # eigene Browser-Installation brauchen (Bug 3 vom 2026-04-22). Ruft Backend
-  # ueber `mc verify` CLI oder direkt POST /verify hier auf, schreibt
-  # Screenshots in gemeinsames Volume das Backend als Deliverables registriert.
+  # Visual-verifier service — central Playwright setup so agents need no
+  # own browser installation (bug 3 of 2026-04-22). Calls the backend
+  # via the `mc verify` CLI or directly POST /verify here, writes
+  # screenshots to a shared volume that the backend registers as deliverables.
   mc-playwright:
     build:
       context: ./docker/mc-playwright
@@ -773,7 +773,7 @@ services:
         # BENCH_FONTS_OPTIONAL=1 in .env — the visual verifier still builds,
         # bench videos then use system fonts.
         BENCH_FONTS_OPTIONAL: ${BENCH_FONTS_OPTIONAL:-0}
-    # Optional: nur mit COMPOSE_PROFILES=browser (Visual-Verify fuer Agents).
+    # Optional: only with COMPOSE_PROFILES=browser (visual verify for agents).
     profiles: ["browser"]
     restart: unless-stopped
     logging: *default-logging
@@ -787,18 +787,18 @@ services:
       timeout: 10s
       retries: 3
 
-  # LiveKit Voice-Server — Grundlage fuer den Voice-Agent (Voice-Worker Runtime).
-  # LIVEKIT_KEYS Format: "<api_key>: <api_secret>" (YAML-Mapping mit Colon+Space).
-  # Beide Werte liegen im credentials-Store (ADR-033, Settings → Credentials),
-  # NICHT im secrets-Store. Format-Doku: server logged "needs to be exactly,
-  # 'key: secret', including the space" wenn der Space fehlt. --dev = self-
-  # signed TLS, kein Cert-Needed.
+  # LiveKit voice server — foundation for the voice agent (voice-worker runtime).
+  # LIVEKIT_KEYS format: "<api_key>: <api_secret>" (YAML mapping with colon+space).
+  # Both values live in the credentials store (ADR-033, Settings → Credentials),
+  # NOT in the secrets store. Format doc: the server logs "needs to be exactly,
+  # 'key: secret', including the space" if the space is missing. --dev = self-
+  # signed TLS, no cert needed.
   livekit:
     # Pinned (not :latest) — avoids an unexpected server swap on recreate.
     # Verified current as of 2026-10-17 (matched :latest's digest via
     # `docker buildx imagetools inspect`).
     image: livekit/livekit-server:v1.13.10
-    # Optional: nur mit COMPOSE_PROFILES=voice (oder --profile voice) aktiv.
+    # Optional: only active with COMPOSE_PROFILES=voice (or --profile voice).
     profiles: ["voice"]
     restart: unless-stopped
     logging: *default-logging
@@ -809,28 +809,28 @@ services:
     environment:
       LIVEKIT_KEYS: ${LIVEKIT_KEYS}
     ports:
-      # Signaling-Port (WS): nur localhost + Caddy-Proxy braucht's. Andere
-      # Verbindungen kommen ueber Caddy /livekit-signal mit TLS.
+      # Signaling port (WS): only localhost + Caddy proxy need it. Other
+      # connections come via Caddy /livekit-signal with TLS.
       - "127.0.0.1:7880:7880"
-      # WebRTC TCP-Fallback fuer Browser ohne UDP-Erreichbarkeit (z.B. iPhone
-      # ohne Tailscale-UDP). 0.0.0.0 damit Tailscale-Verkehr durchkommt.
+      # WebRTC TCP fallback for browsers without UDP reachability (e.g. iPhone
+      # without Tailscale UDP). 0.0.0.0 so Tailscale traffic gets through.
       - "7881:7881"
-      # WebRTC UDP (primary media path). 0.0.0.0 fuer Tailscale-Zugriff.
+      # WebRTC UDP (primary media path). 0.0.0.0 for Tailscale access.
       - "7882:7882/udp"
     healthcheck:
-      # livekit/livekit-server ist busybox-basiert (kein bash, kein curl) —
-      # nc (BusyBox netcat) prueft TCP-Connect auf :7880 ohne externe deps.
+      # livekit/livekit-server is busybox-based (no bash, no curl) —
+      # nc (BusyBox netcat) checks the TCP connect on :7880 without external deps.
       test: ["CMD-SHELL", "nc -z localhost 7880 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # voice-worker — persoenlicher Sprachassistent des Operators.
-  # Hosted-Persona: Jarvis (ADR-038). Service-Name + LiveKit-Infra bleiben
-  # "voice" — der Agent dahinter heisst seit dem Rename Jarvis.
-  # Joint einen LiveKit-Room als Agent und spricht mit dem Operator via xAI
-  # Grok Realtime API. Tool-Calls gehen ans MC-Backend mit dem Jarvis-Agent
-  # PBKDF2-Token (Boss-equivalente Scopes — siehe agents.scopes in DB).
+  # voice-worker — the operator's personal voice assistant.
+  # Hosted persona: Jarvis (ADR-038). Service name + LiveKit infra stay
+  # "voice" — the agent behind it has been called Jarvis since the rename.
+  # Joins a LiveKit room as an agent and talks to the operator via the xAI
+  # Grok Realtime API. Tool calls go to the MC backend with the Jarvis agent
+  # PBKDF2 token (boss-equivalent scopes — see agents.scopes in DB).
   voice-worker:
     # Build context raised to the repo root (ADR-061) so the shared jarvis_core
     # package (sibling of voice_worker/) can be COPYied into the image. This
@@ -878,13 +878,13 @@ services:
       JARVIS_FRONTIER_MODEL: ${JARVIS_FRONTIER_MODEL:-}
       JARVIS_FRONTIER_ENABLED: ${JARVIS_FRONTIER_ENABLED:-false}
       JARVIS_AGENT_TOKEN: ${JARVIS_AGENT_TOKEN:-}
-      # Siehe Backend-Service: Anzeigename des Operators + Proxy-Schalter.
+      # See backend service: operator display name + proxy switch.
       JARVIS_OPERATOR_USER_ID: ${JARVIS_OPERATOR_USER_ID:-}
       MC_BACKEND_URL: http://backend:8000
-      # Env-Fallback, wenn MC keine Runtime-Bindung liefert (Backend down,
-      # Agent unbounden) — jarvis_core.voice_provider faellt dann hierauf
-      # zurueck statt zu verstummen (ADR-082). VOICE_VOICE_ID bleibt der
-      # legacy provider-agnostische Fallback (galt frueher fuer beide Arme).
+      # Env fallback when MC provides no runtime binding (backend down,
+      # agent unbound) — jarvis_core.voice_provider then falls back to this
+      # instead of going silent (ADR-082). VOICE_VOICE_ID stays the
+      # legacy provider-agnostic fallback (used to apply to both arms).
       VOICE_VOICE_ID: ${VOICE_VOICE_ID:-}
       VOICE_OPENAI_VOICE_ID: ${VOICE_OPENAI_VOICE_ID:-}
       VOICE_XAI_VOICE_ID: ${VOICE_XAI_VOICE_ID:-}
@@ -1019,10 +1019,10 @@ services:
       "--isolated",
       # Same size as the live panel shows it (Playwright's own default is 1280x720).
       "--viewport-size", "1280x800",
-      # Output-Dir auf shared bind-mount damit Backend + Agents die Screenshots
-      # als Files sehen koennen (und der Operator im UI). Convention: Agent ruft
-      # browser_take_screenshot(filename="<task_id>/<descriptive>.png") auf,
-      # Backend's mc deliverable from-mcp endpoint validiert + registriert.
+      # Output dir on a shared bind mount so backend + agents can see the screenshots
+      # as files (and the operator in the UI). Convention: the agent calls
+      # browser_take_screenshot(filename="<task_id>/<descriptive>.png"),
+      # the backend's mc deliverable from-mcp endpoint validates + registers.
       "--output-dir", "/output",
       # Allow agent containers to reach this server. We use '*' (no DNS-rebinding
       # protection) because the service is only on the internal docker network
@@ -1031,10 +1031,10 @@ services:
       "--allowed-hosts", "*"
     ]
     volumes:
-      # Bind-mount nach ~/.mc/mcp-screenshots/ — folgt dem mc-Layout der
-      # anderen Services (~/.mc/...). Backend mountet denselben Pfad als
-      # /shared-mcp:ro damit `mc deliverable from-mcp` File-Existenz und
-      # Inhalt verifizieren kann ohne Container-Boundary-Tricks.
+      # Bind mount to ~/.mc/mcp-screenshots/ — follows the mc layout of the
+      # other services (~/.mc/...). The backend mounts the same path as
+      # /shared-mcp:ro so `mc deliverable from-mcp` can verify file existence and
+      # content without container-boundary tricks.
       - ${HOME}/.mc/mcp-screenshots:/output
     healthcheck:
       # The router's own health (starts no playwright-mcp child).
@@ -1093,11 +1093,11 @@ volumes:
   caddy_data:
   caddy_config:
 
-# ADR-023 ultrareview: explizit den Default-Network-Namen fixieren damit
-# docker-compose.agents.yml ihn via `external: true` als
-# `mission-control_default` auflösen kann, unabhängig vom COMPOSE_PROJECT_NAME.
-# Ohne das bricht der Agent-Stack wenn jemand das Repo umbenennt oder mit
-# einem anderen Projekt-Namen startet (z.B. in CI).
+# ADR-023 ultrareview: explicitly pin the default network name so
+# docker-compose.agents.yml can resolve it via `external: true` as
+# `mission-control_default`, independent of COMPOSE_PROJECT_NAME.
+# Without it the agent stack breaks if someone renames the repo or starts it with
+# a different project name (e.g. in CI).
 networks:
   default:
     name: mission-control_default

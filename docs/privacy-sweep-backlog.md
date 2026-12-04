@@ -247,18 +247,13 @@ backend/tests/test_workspace_no_silent_fallback.py: davinci, freecode
 backend/tests/test_workspace_path_validation.py: freecode
 docker-compose.override.example.yml: freecode
 docker/mc-agent-base/Dockerfile: freecode
-docker/mc-agent-base/lib/context-detect.sh: davinci, shakespeare, sparky
 docker/mc-agent-base/lib/mc-pre-push.sh: freecode
 docker/mc-agent-base/lib/paste-verify.sh: sparky
 docker/mc-agent-base/lib/ui-detect.sh: sparky
-docker/mc-agent-base/recycler.sh: sparky
-docker/mc-claude-agent/Dockerfile: davinci, sparky
-docker/mc-claude-agent/lib/context-detect.sh: davinci, shakespeare, sparky
 docker/mc-claude-agent/lib/mc-pre-push.sh: freecode
 docker/mc-claude-agent/lib/paste-verify.sh: sparky
 docker/mc-claude-agent/lib/ui-detect.sh: sparky
 docker/mc-claude-agent/recycler.sh: sparky
-docker/mc-kimi-agent/lib/context-detect.sh: davinci, shakespeare, sparky
 docker/mc-kimi-agent/lib/mc-pre-push.sh: freecode
 docker/mc-kimi-agent/lib/paste-verify.sh: sparky
 docker/mc-kimi-agent/lib/ui-detect.sh: sparky

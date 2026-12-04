@@ -1,16 +1,16 @@
 # docker/mc-claude-agent/Dockerfile
 #
-# Docker-Image für Mission Control Agents auf Anthropic Claude Code CLI
-# (claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5). Native Binary via
-# Anthropic's install.sh — kein npm-Dep für das CLI selbst. Node bleibt als
-# Plugin-Runtime (claude-mem worker-service, playwright mcp, etc.).
+# Docker image for Mission Control agents on the Anthropic Claude Code CLI
+# (claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5). Native binary via
+# Anthropic's install.sh — no npm dependency for the CLI itself. Node stays as
+# plugin runtime (claude-mem worker-service, playwright mcp, etc.).
 #
-# Siehe mc-openclaude-agent/ (ehemals mc-agent-base) für Sparky (qwen via
-# Ollama / LM Studio mit fixierter openclaude-Version).
+# See mc-openclaude-agent/ (formerly mc-agent-base) for the openclaude agent (qwen via
+# Ollama / LM Studio with a pinned openclaude version).
 #
-# Auth: CLAUDE_CODE_OAUTH_TOKEN env-Var (1-Jahres-OAuth-Token, via 'claude
-# setup-token' auf Host generiert). Kein Credential-File-Mount — bekannter
-# Bug anthropics/claude-code#22066.
+# Auth: CLAUDE_CODE_OAUTH_TOKEN env var (1-year OAuth token, generated via 'claude
+# setup-token' on the host). No credential file mount — known
+# bug anthropics/claude-code#22066.
 
 # Node pin: >= the Node.js 2026-10-21 security release (see the note in
 # docker/mc-agent-base/Dockerfile); guarded by
@@ -23,7 +23,7 @@ FROM node:22.23.4-bookworm-slim
 # cached layer only exists if it passed. backend/tests/test_image_security_floor.py
 # guards the value per distro.
 ARG CA_CERTIFICATES_MIN=20250419~deb12u2
-# Basis-Tools (gleiche Set wie mc-agent-base, aber Debian statt Alpine)
+# Base tools (same set as mc-agent-base, but Debian instead of Alpine)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     curl \
@@ -36,28 +36,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
     python3-pip \
     pandoc \
-    # poppler-utils: das `Read`-Werkzeug der CLIs rendert PDF-Seiten mit
-    # `pdftoppm`. Ohne das Paket bricht jedes mehrseitige PDF mit
-    # "pdftoppm is not installed" ab — und der naheliegende Ausweg (macOS
-    # `sips`) rendert nur Seite 1, ein mehrseitiges Dokument bleibt also
-    # unlesbar. Aufgefallen 19.08.2026, als der erste Datei-Anhang im
-    # Sessions-Chat ein PDF war: Bilder las der Agent sofort, PDFs gar nicht.
+    # poppler-utils: the CLIs' `Read` tool renders PDF pages with
+    # `pdftoppm`. Without the package every multi-page PDF fails with
+    # "pdftoppm is not installed" — and the obvious workaround (macOS
+    # `sips`) only renders page 1, so a multi-page document stays
+    # unreadable. Noticed 2026-08-19 with the first file attachment in the
+    # sessions chat being a PDF: the agent read images immediately, PDFs not at all.
     poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && v="$(dpkg-query -W -f='${Version}' ca-certificates)" \
     && echo "ca-certificates $v (floor ${CA_CERTIFICATES_MIN})" \
     && dpkg --compare-versions "$v" ge "${CA_CERTIFICATES_MIN}"
 
-# Python-Libraries fuer Office-Formate (Word/Excel/PowerPoint). Pure Python,
-# ARM-neutral. Anthropic document-skills (pdf/docx/xlsx/pptx) sind bereits
-# als Plugin installiert und dokumentieren die Usage-Patterns.
-# pandoc zusaetzlich fuer Markdown↔DOCX Konvertierungen.
+# Python libraries for Office formats (Word/Excel/PowerPoint). Pure Python,
+# ARM-neutral. Anthropic document-skills (pdf/docx/xlsx/pptx) are already
+# installed as a plugin and document the usage patterns.
+# pandoc additionally for Markdown↔DOCX conversions.
 RUN pip install --break-system-packages --no-cache-dir \
     python-docx==1.1.2 \
     openpyxl==3.1.5 \
     python-pptx==1.0.2
 
-# GitHub CLI (für Agent Git-Workflow — gh auth via GH_TOKEN env)
+# GitHub CLI (for the agent git workflow — gh auth via GH_TOKEN env)
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       | gpg --dearmor -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
@@ -65,17 +65,17 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     && apt-get update && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
 
-# Vercel CLI (nur deployer — via build arg)
+# Vercel CLI (deployer only — via build arg)
 ARG INSTALL_VERCEL=false
 RUN if [ "$INSTALL_VERCEL" = "true" ]; then \
       npm install -g vercel@latest; \
     fi
 
-# Higgsfield CLI (nur Davinci — via build arg). Credentials werden via
-# Read-Only Volume Mount aus dem Host-Pfad `~/.config/higgsfield/credentials.json`
-# durchgereicht (siehe docker-compose.agents.yml). Damit teilt Davinci den
-# OAuth-Token mit dem Operator auf dem Host — keine doppelten Logins, automatischer
-# Refresh wenn der Operator sich auf dem Host neu einloggt.
+# Higgsfield CLI (media agent only — via build arg). Credentials are passed through
+# via a read-only volume mount from the host path `~/.config/higgsfield/credentials.json`
+# (see docker-compose.agents.yml). That way the agent shares the
+# OAuth token with the operator on the host — no duplicate logins, automatic
+# refresh when the operator logs in again on the host.
 ARG INSTALL_HIGGSFIELD=false
 RUN if [ "$INSTALL_HIGGSFIELD" = "true" ]; then \
       ARCH="$(dpkg --print-architecture)"; \
@@ -93,9 +93,9 @@ RUN if [ "$INSTALL_HIGGSFIELD" = "true" ]; then \
       && rm -f /tmp/hf.tar.gz; \
     fi
 
-# Remotion headless render deps (nur Davinci — via build arg). ffmpeg für
-# Encoding, chromium für Headless-Render. Template-`npm install` läuft beim
-# ersten Render lazy (siehe ~/.openclaw/skills/argyelan-viral-shorts/remotion-template).
+# Remotion headless render deps (media agent only — via build arg). ffmpeg for
+# encoding, chromium for headless rendering. The template `npm install` runs lazily on the
+# first render (see ~/.openclaw/skills/argyelan-viral-shorts/remotion-template).
 ARG INSTALL_REMOTION=false
 RUN if [ "$INSTALL_REMOTION" = "true" ]; then \
       apt-get update && apt-get install -y --no-install-recommends \
@@ -106,26 +106,26 @@ RUN if [ "$INSTALL_REMOTION" = "true" ]; then \
     fi
 ENV REMOTION_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 
-# Non-root user mit Login-Shell (bash, nicht sh — Debian hat dash als default)
+# Non-root user with login shell (bash, not sh — Debian has dash as default)
 RUN groupadd -r agent && useradd -r -g agent -s /bin/bash -m agent
 USER agent
 WORKDIR /home/agent
 
-# Claude Code CLI — Anthropic's native installer. Lädt Linux-arm64 oder
-# Linux-amd64 Binary nach ~/.local/bin/claude, keine Node-Dep für das CLI
-# selbst. Version aus docker/cli-versions.json (Single Source of Truth);
-# scripts/build-agent-images.sh setzt den build-arg, das Default hier ist nur
-# der Fallback fuer manuelle `docker build`-Aufrufe. install.sh akzeptiert
-# [stable|latest|VERSION] als $1.
+# Claude Code CLI — Anthropic's native installer. Downloads the Linux arm64 or
+# Linux amd64 binary to ~/.local/bin/claude, no Node dependency for the CLI
+# itself. Version from docker/cli-versions.json (single source of truth);
+# scripts/build-agent-images.sh sets the build arg, the default here is only
+# the fallback for manual `docker build` calls. install.sh accepts
+# [stable|latest|VERSION] as $1.
 ARG CLAUDE_VERSION=2.1.308
 RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_VERSION}"
 ENV PATH="/home/agent/.local/bin:${PATH}"
 LABEL mc.cli.name="claude" mc.cli.version="${CLAUDE_VERSION}"
 
-# Config-Dir für claude-code. WICHTIG: getrennt vom Default ~/.claude, damit
-# MC-Templates (SOUL.md, TOOLS.md, HEARTBEAT.md) nicht mit OAuth-Credentials
-# kollidieren. OAuth wird via env-var (CLAUDE_CODE_OAUTH_TOKEN) durchgereicht,
-# nicht via File.
+# Config dir for claude-code. IMPORTANT: separate from the default ~/.claude, so that
+# MC templates (SOUL.md, TOOLS.md, HEARTBEAT.md) do not collide with OAuth credentials.
+# OAuth is passed through via env var (CLAUDE_CODE_OAUTH_TOKEN),
+# not via file.
 ENV CLAUDE_CONFIG_DIR=/home/agent/.claude/
 # claude-cli 2.1.x UI is indistinguishable from openclaude by pane heuristic
 # (ui-detect.sh) — the image declares its runtime so paste_and_submit routes
@@ -133,7 +133,7 @@ ENV CLAUDE_CONFIG_DIR=/home/agent/.claude/
 ENV PANE_UI_OVERRIDE=claude
 RUN mkdir -p /home/agent/.claude
 
-# SSH: known_hosts pre-populaten für die üblichen Git-Hoster + accept-new
+# SSH: pre-populate known_hosts for the usual Git hosts + accept-new
 RUN mkdir -p /home/agent/.ssh \
     && ssh-keyscan -H github.com gitlab.com bitbucket.org 2>/dev/null \
       >> /home/agent/.ssh/known_hosts \
@@ -142,11 +142,11 @@ RUN mkdir -p /home/agent/.ssh \
     && chmod 700 /home/agent/.ssh \
     && chmod 600 /home/agent/.ssh/config /home/agent/.ssh/known_hosts
 
-# KEIN CLAUDE_CODE_USE_OPENAI, KEIN OPENAI_BASE_URL, KEIN OPENAI_MODEL —
-# claude-code talkt direkt zur Anthropic API. Kein Ollama-Plugin — claude-code
-# hat eingebaute web_search + web_fetch über die native Tools.
+# NO CLAUDE_CODE_USE_OPENAI, NO OPENAI_BASE_URL, NO OPENAI_MODEL —
+# claude-code talks directly to the Anthropic API. No Ollama plugin — claude-code
+# has built-in web_search + web_fetch via the native tools.
 
-# Poll-Loop + Entrypoint + sigforward + Claude-Launcher + Recycler + recycler-lib + lib/
+# Poll loop + entrypoint + sigforward + Claude launcher + recycler + recycler-lib + lib/
 COPY --chown=agent:agent poll.sh /home/agent/poll.sh
 COPY --chown=agent:agent entrypoint.sh /home/agent/entrypoint.sh
 COPY --chown=agent:agent sigforward.sh /home/agent/sigforward.sh
@@ -166,10 +166,10 @@ RUN chmod +x /home/agent/.mc-cli/mc \
     && mkdir -p /home/agent/.local/bin \
     && ln -sf /home/agent/.mc-cli/mc /home/agent/.local/bin/mc
 
-# Global git hooks — pre-push guard (gleich wie mc-agent-base, verhindert
-# "push auf fremdes Repo", siehe PR #41 und Incident 2026-04-19)
+# Global git hooks — pre-push guard (same as mc-agent-base, prevents
+# "push to a foreign repo", see PR #41 and incident 2026-04-19)
 RUN mkdir -p /home/agent/.git-hooks \
     && ln -s /home/agent/lib/mc-pre-push.sh /home/agent/.git-hooks/pre-push
 
-# entrypoint.sh als PID 1 — tmux Window 0 = claude interaktiv, Window 1 = poll.sh
+# entrypoint.sh as PID 1 — tmux window 0 = claude interactive, window 1 = poll.sh
 CMD ["/home/agent/entrypoint.sh"]

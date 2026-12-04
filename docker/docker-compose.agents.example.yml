@@ -1,51 +1,51 @@
 # docker/docker-compose.agents.example.yml
 #
-# VORLAGE für die eigene Agenten-Flotte — enthält bewusst KEINE Agenten.
+# TEMPLATE for your own agent fleet — deliberately contains NO agents.
 #
-# `./setup.sh` kopiert diese Datei nach `docker/docker-compose.agents.yml`,
-# falls die dort noch nicht existiert (`scripts/start-all.sh` springt bei
-# jedem Start nochmal ein, falls sie doch fehlt).
-# Ab dann gehört die Kopie DIR: Mission Control trägt jeden Agenten, den du
-# in der Oberfläche anlegst, selbst dort ein (siehe
-# `backend/app/services/compose_renderer.py`). Die Kopie ist deshalb aus der
-# Versionsverwaltung ausgenommen (`.gitignore`) — sie beschreibt deine
-# Maschine, nicht das Projekt.
+# `./setup.sh` copies this file to `docker/docker-compose.agents.yml`
+# if that does not exist yet (`scripts/start-all.sh` steps in again on
+# every start if it is missing anyway).
+# From then on the copy belongs to YOU: Mission Control itself writes every agent you
+# create in the UI into it (see
+# `backend/app/services/compose_renderer.py`). The copy is therefore excluded
+# from version control (`.gitignore`) — it describes your
+# machine, not the project.
 #
-# Warum das getrennt ist: Diese Datei wird zur Laufzeit fortgeschrieben. Läge
-# sie in der Versionsverwaltung, würde jeder Commit die Flotte ihres Autors
-# mitveröffentlichen — Agentennamen, Kunden-/Projektbezüge, Mount-Pfade.
+# Why this is separate: this file is rewritten at runtime. If it
+# lived in version control, every commit would publish its author's fleet —
+# agent names, customer/project references, mount paths.
 #
-# Du musst hier nichts von Hand eintragen. Lege Agenten in der Oberfläche an.
+# You do not have to enter anything here by hand. Create agents in the UI.
 #
-# ── Was ein Agent bekommt (Mount-Layout, ADR-022) ────────────────────────
-#   /workspace          rw  → ~/.mc/workspaces/<slug>/      Arbeitszone
-#   /deliverables       rw  → ~/.mc/deliverables/<slug>/     Ergebnis-Ablage
-#   /home/agent/.claude rw  → ~/.mc/agents/<slug>/claude-config/   CLI-Config
-#   /mc-servers         ro  → ~/.mc/mcp-servers/             MCP-Server
-#   /vault              rw  → ~/.mc/vault/                   gemeinsames Wissen
+# ── What an agent gets (mount layout, ADR-022) ───────────────────────────
+#   /workspace          rw  → ~/.mc/workspaces/<slug>/      work zone
+#   /deliverables       rw  → ~/.mc/deliverables/<slug>/     results store
+#   /home/agent/.claude rw  → ~/.mc/agents/<slug>/claude-config/   CLI config
+#   /mc-servers         ro  → ~/.mc/mcp-servers/             MCP servers
+#   /vault              rw  → ~/.mc/vault/                   shared knowledge
 #
-# Zusaetzlich fuer claude UND openclaude (nicht omp/kimi):
-#   /workspace-ref        ro  → ~/Workspace/Projects/            Code des Operators als Referenz
-# Nur fuer den claude-Harness (nicht omp/kimi/openclaude):
+# Additionally for claude AND openclaude (not omp/kimi):
+#   /workspace-ref        ro  → ~/Workspace/Projects/            operator's code as reference
+# Only for the claude harness (not omp/kimi/openclaude):
 #   /shared-deliverables  ro  → Named Volume mc_shared_deliverables
-#   /shared-mcp           ro  → ~/.mc/mcp-screenshots/           Playwright-MCP-Sidecar-Output
+#   /shared-mcp           ro  → ~/.mc/mcp-screenshots/           Playwright MCP sidecar output
 #
-# ── Zugangsdaten ─────────────────────────────────────────────────────────
+# ── Credentials ──────────────────────────────────────────────────────────
 #   CLAUDE_CODE_OAUTH_TOKEN  Anthropic-OAuth (`claude setup-token`) → root .env
-#   MC_TOKEN_<SLUG>          pro Agent, aus dem Vault → docker/.env.agents
+#   MC_TOKEN_<SLUG>          per agent, from the vault → docker/.env.agents
 #   GH_TOKEN                 GitHub, optional → root .env
-#   Beide .env-Dateien erzeugt `scripts/start-all.sh`.
+#   `scripts/start-all.sh` generates both .env files.
 
-# ── Vier Vorlagen, eine je Harness ───────────────────────────────────────
-# Jeder Agenten-Block erbt eine davon (`<<: *claude-agent-base`). Welche,
-# entscheidet Mission Control anhand des Harness, das du dem Agenten gibst.
+# ── Four templates, one per harness ──────────────────────────────────────
+# Every agent block inherits one of them (`<<: *claude-agent-base`). Which one,
+# is decided by Mission Control based on the harness you give the agent.
 
-# Die beiden veroeffentlichten Images kommen per Default aus der Registry —
-# genau wie `compose_renderer._agent_image()` sie schreibt. Ein Agent, der hier
-# kein eigenes `image:` bekommt, erbt seinen Namen ueber `<<: *anchor`; stuende
-# hier ein nackter Name, suchte docker einen Tag, den es in keiner Registry
-# gibt (`pull access denied`). Entwicklermodus: `MC_AGENT_IMAGE_PREFIX=` (leer)
-# in der `.env` → nackte lokale Namen. Siehe `.env.example`.
+# The two published images come from the registry by default —
+# exactly as `compose_renderer._agent_image()` writes them. An agent that gets
+# no own `image:` here inherits its name via `<<: *anchor`; if a
+# bare name stood here, docker would look for a tag that exists in no registry
+# (`pull access denied`). Developer mode: `MC_AGENT_IMAGE_PREFIX=` (empty)
+# in `.env` → bare local names. See `.env.example`.
 
 # Claude Code (Anthropic-Protokoll, OAuth)
 x-claude-agent-base: &claude-agent-base
@@ -63,12 +63,12 @@ x-claude-agent-base: &claude-agent-base
   stop_grace_period: 20s
   networks:
     - mission-control_default
-  # env_file laedt docker/.env.shared IMMER — auch bei ad-hoc `docker compose
-  # up` ohne --env-file flags. Verhindert silent CLAUDE_CODE_OAUTH_TOKEN=
-  # <EMPTY> Container-Erstellung. .env.shared wird von start-all.sh aus root
-  # .env generiert (nur Agent-relevante globale Tokens, keine DB-/Backend-
-  # Secrets). PFAD ist relativ zum project-directory (= cwd des compose
-  # call). Siehe SKILL mc-container-lifecycle.
+  # env_file ALWAYS loads docker/.env.shared — also on ad-hoc `docker compose
+  # up` without --env-file flags. Prevents silent CLAUDE_CODE_OAUTH_TOKEN=
+  # <EMPTY> container creation. .env.shared is generated by start-all.sh from root
+  # .env (only agent-relevant global tokens, no DB/backend
+  # secrets). The PATH is relative to the project directory (= cwd of the compose
+  # call). See SKILL mc-container-lifecycle.
   env_file:
     - docker/.env.shared
 
@@ -85,18 +85,18 @@ x-openclaude-agent-base: &openclaude-agent-base
     - docker/.env.shared
   environment:
     - CLAUDE_CODE_USE_OPENAI=1
-    # Nur fuer Ollama Cloud als Anbieter (mc-agent-base aktiviert den Zweig,
-    # wenn die Variable gesetzt ist — docker/mc-agent-base/Dockerfile). Der
-    # leere Default ist wichtig: ohne ihn warnt JEDER compose-Aufruf auf einer
-    # frischen Installation. Wer Ollama Cloud nutzt, traegt den Schluessel in
-    # der `.env` ein (siehe `.env.example`).
+    # Only for Ollama Cloud as provider (mc-agent-base enables the branch
+    # when the variable is set — docker/mc-agent-base/Dockerfile). The
+    # empty default matters: without it EVERY compose call warns on a
+    # fresh install. Whoever uses Ollama Cloud puts the key in
+    # `.env` (see `.env.example`).
     - OLLAMA_API_KEY=${OLLAMA_API_KEY:-}
 
-# omp (ADR-045) — headless. Fenster 0 fährt `bridge.py --serve`, keine
-# interaktive Oberflaeche. Spricht OpenAI-Completions direkt.
-# Nackter Name mit Absicht: omp und kimi sind arm64-gepinnt und werden nie
-# veroeffentlicht — ein Registry-Prefix schickte compose auf einen Pull, der
-# nur scheitern kann.
+# omp (ADR-045) — headless. Window 0 runs `bridge.py --serve`, no
+# interactive UI. Talks OpenAI completions directly.
+# Bare name on purpose: omp and kimi are arm64-pinned and are never
+# published — a registry prefix would send compose to a pull that
+# can only fail.
 x-omp-agent-base: &omp-agent-base
   image: mc-omp-agent:latest
   restart: unless-stopped
@@ -106,8 +106,8 @@ x-omp-agent-base: &omp-agent-base
   env_file:
     - docker/.env.shared
 
-# Kimi Code — tmux+poll.sh wie claude, Binary `kimi`, Moonshot-OAuth als
-# Datei-Grant im per-Agent kimi-config-Mount (kein Env-Token, siehe
+# Kimi Code — tmux+poll.sh like claude, binary `kimi`, Moonshot OAuth as
+# file grant in the per-agent kimi-config mount (no env token, see
 # docker/mc-kimi-agent/Dockerfile).
 x-kimi-agent-base: &kimi-agent-base
   image: mc-kimi-agent:latest
@@ -130,8 +130,8 @@ networks:
     external: true  # Created by main docker-compose.yml — start main stack first: docker compose up -d
 
 volumes:
-  # Shared volume mit mc-playwright Screenshots (rw vom mc-playwright,
-  # ro fuer Worker-Agents). Wird vom main docker-compose.yml erstellt.
+  # Shared volume with mc-playwright screenshots (rw for mc-playwright,
+  # ro for worker agents). Created by the main docker-compose.yml.
   mc_shared_deliverables:
     external: true
     name: mission-control_mc_shared_deliverables

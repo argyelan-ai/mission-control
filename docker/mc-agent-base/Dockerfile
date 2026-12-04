@@ -10,12 +10,12 @@
 # them in step) — bump both together.
 FROM node:22.23.4-alpine
 
-# Basis-Tools (alle Agents)
-# github-cli immer mitinstallieren — Agents die keine Git-Ops machen
-# bekommen es trotzdem, kostet ~15MB und vermeidet build-arg Divergenz
-# zwischen agent-type. Token-Injection laeuft zentral via bootstrap +
-# entrypoint (gh auth login --with-token), ungenutzte Agents halten den
-# Token einfach nie aktiv.
+# Base tools (all agents)
+# Always install github-cli — agents that do no git ops
+# get it anyway, costs ~15MB and avoids build-arg divergence
+# between agent types. Token injection runs centrally via bootstrap +
+# entrypoint (gh auth login --with-token); unused agents simply never
+# activate the token.
 RUN apk add --no-cache \
     git \
     curl \
@@ -26,48 +26,48 @@ RUN apk add --no-cache \
     tmux \
     github-cli \
     pandoc \
-    # poppler-utils: das `Read`-Werkzeug der CLIs rendert PDF-Seiten mit
-    # `pdftoppm`. Ohne das Paket bricht jedes mehrseitige PDF mit
-    # "pdftoppm is not installed" ab — und der naheliegende Ausweg (macOS
-    # `sips`) rendert nur Seite 1, ein mehrseitiges Dokument bleibt also
-    # unlesbar. Aufgefallen 19.08.2026 am ersten PDF-Anhang im Sessions-Chat.
+    # poppler-utils: the CLIs' `Read` tool renders PDF pages with
+    # `pdftoppm`. Without the package every multi-page PDF fails with
+    # "pdftoppm is not installed" — and the obvious workaround (macOS
+    # `sips`) only renders page 1, so a multi-page document stays
+    # unreadable. Noticed 2026-08-19 with the first PDF attachment in the sessions chat.
     poppler-utils \
-    # font-liberation + fontconfig: NUR im Alpine-Image noetig und die
-    # eigentliche Falle. poppler-utils allein rendert hier zwar ohne Abbruch,
-    # meldet aber "Couldn't find a font for 'Helvetica'" und liefert LEERE
-    # Seiten — beide Seiten kamen byte-gleich mit 4342 B heraus. Der Agent
-    # sagte daraufhin voellig korrekt "Seite 2 ist leer": ein stiller
-    # Fehlschlag, der wie ein inhaltliches Ergebnis aussieht. Mit den
-    # Basis-Schriften: 9195 B und 10453 B, also echter Text.
-    # Die Debian-Images bringen diese Schriften bereits mit.
+    # font-liberation + fontconfig: ONLY needed in the Alpine image and the
+    # real trap. poppler-utils alone renders here without aborting,
+    # but reports "Couldn't find a font for 'Helvetica'" and delivers EMPTY
+    # pages — both pages came out byte-identical at 4342 B. The agent
+    # then said, entirely correctly, "page 2 is empty": a silent
+    # failure that looks like a content result. With the
+    # base fonts: 9195 B and 10453 B, i.e. real text.
+    # The Debian images already ship these fonts.
     font-liberation \
     fontconfig
 
-# Python-Libraries fuer Office-Formate (Word/Excel/PowerPoint). Pure Python,
-# ARM-neutral. Anthropic document-skills (pdf/docx/xlsx/pptx) sind bereits
-# als Plugin installiert und dokumentieren die Usage-Patterns.
+# Python libraries for Office formats (Word/Excel/PowerPoint). Pure Python,
+# ARM-neutral. Anthropic document-skills (pdf/docx/xlsx/pptx) are already
+# installed as a plugin and document the usage patterns.
 RUN pip install --break-system-packages --no-cache-dir \
     python-docx==1.1.2 \
     openpyxl==3.1.5 \
     python-pptx==1.0.2
 
-# Vercel CLI (nur deployer — via build arg)
+# Vercel CLI (deployer only — via build arg)
 ARG INSTALL_VERCEL=false
 RUN if [ "$INSTALL_VERCEL" = "true" ]; then \
     npm install -g vercel@latest; \
     fi
 
-# openclaude — exakte Version, kein auto-update. Version aus docker/cli-versions.json
-# (Single Source of Truth); scripts/build-agent-images.sh setzt den build-arg, das
-# Default hier ist nur der Fallback fuer manuelle `docker build`-Aufrufe.
+# openclaude — exact version, no auto-update. Version from docker/cli-versions.json
+# (single source of truth); scripts/build-agent-images.sh sets the build arg, the
+# default here is only the fallback for manual `docker build` calls.
 ARG OPENCLAUDE_VERSION=0.7.0
 RUN npm install -g @gitlawb/openclaude@${OPENCLAUDE_VERSION}
 LABEL mc.cli.name="openclaude" mc.cli.version="${OPENCLAUDE_VERSION}"
 
-# Ollama Web Search Plugin — offizielles openclaude-Plugin von Ollama.
-# Registriert die Tools `web_search` und `web_fetch` gegen Ollama Cloud.
-# Aktiviert, wenn OLLAMA_API_KEY env-var gesetzt ist (aus Secrets-Vault,
-# propagiert via docker-compose.agents.yml → agent container).
+# Ollama web search plugin — official openclaude plugin from Ollama.
+# Registers the tools `web_search` and `web_fetch` against Ollama Cloud.
+# Active when the OLLAMA_API_KEY env var is set (from the secrets vault,
+# propagated via docker-compose.agents.yml → agent container).
 RUN npm install -g @ollama/openclaw-web-search@0.2.2
 
 # Non-root User
@@ -75,43 +75,43 @@ RUN addgroup -S agent && adduser -S -s /bin/sh agent -G agent
 USER agent
 WORKDIR /home/agent
 
-# Config-Dir für openclaude (isoliert — kein persönliches Claude OAuth)
+# Config dir for openclaude (isolated — no personal Claude OAuth)
 ENV CLAUDE_CONFIG_DIR=/home/agent/.claude/
 RUN mkdir -p /home/agent/.claude
 
-# SSH: known_hosts fuer die ueblichen Git-Hoster pre-populaten + accept-new
-# Verhindert interaktiven "fingerprint" Prompt beim ersten git clone / ssh.
-# accept-new: neue, unbekannte Hosts automatisch akzeptieren (aber NICHT
-# stillschweigend akzeptieren wenn sich ein bekannter Key aendert — das bleibt
-# ein Fehler, damit MITM-Angriffe erkennbar bleiben).
+# SSH: pre-populate known_hosts for the usual Git hosts + accept-new
+# Prevents the interactive "fingerprint" prompt on the first git clone / ssh.
+# accept-new: automatically accept new, unknown hosts (but do NOT
+# silently accept when a known key changes — that stays
+# an error so that MITM attacks remain detectable).
 RUN mkdir -p /home/agent/.ssh \
     && ssh-keyscan -H github.com gitlab.com bitbucket.org 2>/dev/null >> /home/agent/.ssh/known_hosts \
     && printf 'Host *\n    StrictHostKeyChecking accept-new\n    UserKnownHostsFile /home/agent/.ssh/known_hosts\n' > /home/agent/.ssh/config \
     && chmod 700 /home/agent/.ssh \
     && chmod 600 /home/agent/.ssh/config /home/agent/.ssh/known_hosts
 
-# OpenAI-Routing: bewusst WEDER ein image-gebackener Modell-Default
-# (OPENAI_MODEL) NOCH ein Endpoint-Default (OPENAI_BASE_URL). Beides driftet
-# still gegen den tatsaechlichen Runtime-Endpoint (siehe
-# agent_runtime_switch.py, beobachtet: Image stand auf glm-5.1:cloud waehrend
-# die Runtime laengst umgeswitcht war). Modell UND Endpoint kommen
-# ausschliesslich aus dem Bootstrap (runtime.model_identifier /
-# runtime.endpoint, ueber /api/v1/internal/bootstrap) bzw. aus der von
-# docker_agent_sync gerenderten .claude/.env; entrypoint.sh faellt fail-fast,
-# wenn eines von beiden fehlt.
+# OpenAI routing: deliberately NEITHER an image-baked model default
+# (OPENAI_MODEL) NOR an endpoint default (OPENAI_BASE_URL). Both drift
+# silently against the actual runtime endpoint (see
+# agent_runtime_switch.py, observed: the image stood on glm-5.1:cloud while
+# the runtime had long been switched over). Model AND endpoint come
+# exclusively from the bootstrap (runtime.model_identifier /
+# runtime.endpoint, via /api/v1/internal/bootstrap) or from the
+# .claude/.env rendered by docker_agent_sync; entrypoint.sh fails fast
+# if either is missing.
 #
-# Der frueher hier stehende `ENV OPENAI_BASE_URL=https://ollama.com/v1` war
-# der Rest der Modell-Sanierung, die nur OPENAI_MODEL entfernt hat. Er war
-# zweifach schaedlich: er hat jedes `docker exec <agent> env` mit einem
-# ollama.com-Wert beantwortet, obwohl der laufende claude-Prozess laengst
-# korrekt gegen die Spark zeigte (Fehldiagnose 08.08.), und er waere im
-# Fehlerfall ein STILLER Fallback auf einen fremden Anbieter gewesen statt
-# eines lauten Starts-Verweigerns.
+# The `ENV OPENAI_BASE_URL=https://ollama.com/v1` that used to stand here was
+# a leftover of the model cleanup, which only removed OPENAI_MODEL. It was
+# harmful twice over: it answered every `docker exec <agent> env` with an
+# ollama.com value although the running claude process had long
+# pointed correctly at the Spark (misdiagnosis 08.08.), and in the
+# failure case it would have been a SILENT fallback to a foreign provider instead
+# of a loud refusal to start.
 # Runtime declaration for ui-detect.sh (see mc-claude-agent Dockerfile note).
 ENV PANE_UI_OVERRIDE=openclaude
 ENV CLAUDE_CODE_USE_OPENAI=1
 
-# poll.sh + entrypoint.sh + sigforward.sh + start-claude.sh + recycler.sh + recycler-lib.sh + lib/ kopieren
+# Copy poll.sh + entrypoint.sh + sigforward.sh + start-claude.sh + recycler.sh + recycler-lib.sh + lib/
 COPY --chown=agent:agent poll.sh /home/agent/poll.sh
 COPY --chown=agent:agent entrypoint.sh /home/agent/entrypoint.sh
 COPY --chown=agent:agent sigforward.sh /home/agent/sigforward.sh
@@ -137,5 +137,5 @@ ENV PATH="/home/agent/.local/bin:${PATH}"
 RUN mkdir -p /home/agent/.git-hooks \
     && ln -s /home/agent/lib/mc-pre-push.sh /home/agent/.git-hooks/pre-push
 
-# entrypoint.sh als PID 1 — startet poll.sh im tmux-Window (sichtbar im Browser-Terminal)
+# entrypoint.sh as PID 1 — starts poll.sh in the tmux window (visible in the browser terminal)
 CMD ["/home/agent/entrypoint.sh"]

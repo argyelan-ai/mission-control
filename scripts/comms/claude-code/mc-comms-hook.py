@@ -81,7 +81,7 @@ def _read(path: str) -> dict:
 def _inbox(session_file: str, *, peek: bool = False) -> str:
     code, out = _mc(["inbox", "--peek"] if peek else ["inbox"], session_file)
     out = (out or "").strip()
-    if code != 0 or not out or out == "Keine neuen Nachrichten.":
+    if code != 0 or not out or out == "Keine neuen Nachrichten.":  # lang-de-ok: matches mc inbox output
         return ""
     return out
 

@@ -79,9 +79,9 @@ class RecordRequest(BaseModel):
     @model_validator(mode="after")
     def _check(self) -> "RecordRequest":
         if bool(self.html_path) == bool(self.url):
-            raise ValueError("Entweder 'html_path' ODER 'url' angeben (genau eines).")
+            raise ValueError("Provide either 'html_path' OR 'url' (exactly one).")
         if self.viewport not in VIEWPORTS:
-            raise ValueError(f"viewport muss einer von {list(VIEWPORTS)} sein")
+            raise ValueError(f"viewport must be one of {list(VIEWPORTS)}")
         return self
 
     @property
@@ -187,7 +187,7 @@ class BrandingSpec(BaseModel):
     def _check(self) -> "BrandingSpec":
         if len(self.models) not in (1, 2):
             raise ValueError(
-                "branding.models muss 1 (solo) oder 2 (side-by-side) Eintraege haben"
+                "branding.models must have 1 (solo) or 2 (side-by-side) entries"
             )
         return self
 
@@ -214,15 +214,15 @@ class ComposeRequest(BaseModel):
     @model_validator(mode="after")
     def _check(self) -> "ComposeRequest":
         if len(self.labels) != len(self.inputs):
-            raise ValueError("labels muss gleich viele Eintraege haben wie inputs")
+            raise ValueError("labels must have the same number of entries as inputs")
         if self.speed_labels is not None and len(self.speed_labels) != len(self.inputs):
-            raise ValueError("speed_labels muss gleich viele Eintraege haben wie inputs")
+            raise ValueError("speed_labels must have the same number of entries as inputs")
         if self.branding is not None and len(self.inputs) != len(self.branding.models):
             raise ValueError(
-                "branding.models muss gleich viele Eintraege haben wie inputs (1 oder 2)"
+                "branding.models must have the same number of entries as inputs (1 or 2)"
             )
         if self.w1 is not None and len(self.inputs) != len(self.w1.frame.panes):
-            raise ValueError("w1.frame.panes muss gleich viele Eintraege haben wie inputs (1 oder 2)")
+            raise ValueError("w1.frame.panes must have the same number of entries as inputs (1 or 2)")
         return self
 
 
@@ -611,7 +611,7 @@ def build_branded_compose_cmd(
     (2026-07-13 regression contract).
     """
     if len(inputs) not in (1, 2):
-        raise ValueError("build_branded_compose_cmd erwartet 1 oder 2 inputs")
+        raise ValueError("build_branded_compose_cmd expects 1 or 2 inputs")
 
     if len(inputs) == 2:
         (ax, ay) = SLOT_A_XY
@@ -677,7 +677,7 @@ class LoginSpec(BaseModel):
     """Form-basierter Login.
 
     Flow: navigate(url) → fill(user_selector, username) → fill(pass_selector, password)
-          → click(submit_selector) → wait for URL oder Selector.
+          → click(submit_selector) → wait for URL or selector.
 
     Default selectors are read from the real MC login form
     (frontend-v2/src/app/login/page.tsx): `<input id="email" type="email">`,
@@ -692,15 +692,15 @@ class LoginSpec(BaseModel):
     password: str
     username_selector: str = Field(
         default='input[type="email"], input[name="email"], input[name="username"]',
-        description="CSS-Selector fuer Username/Email-Feld",
+        description="CSS selector for the username/email field",
     )
     password_selector: str = Field(
         default='input[type="password"]',
-        description="CSS-Selector fuer Password-Feld",
+        description="CSS selector for the password field",
     )
     submit_selector: str = Field(
         default='button[type="submit"]',
-        description="CSS-Selector fuer Submit-Button",
+        description="CSS selector for the submit button",
     )
     wait_for_url: str | None = Field(
         default=None,
@@ -708,17 +708,17 @@ class LoginSpec(BaseModel):
     )
     wait_for_selector: str | None = Field(
         default=None,
-        description="CSS-Selector — wartet bis sichtbar. Alternative zu wait_for_url.",
+        description="CSS selector — waits until visible. Alternative to wait_for_url.",
     )
 
 
 def build_storage_state(target_url: str, auth_token: str | None) -> dict | None:
-    """Baut storage_state dict fuer new_context — setzt localStorage[key]=token
-    fuer den Origin von target_url.
+    """Builds a storage_state dict for new_context — sets localStorage[key]=token
+    for the origin of target_url.
 
-    Wichtig: storage_state muss BEIM Context-Create uebergeben werden — das ist
-    race-frei (anders als `page.add_init_script` das bei navigation-timing
-    klemmen kann wenn Client-JS beim Hydrate localStorage schon liest).
+    Important: storage_state must be passed AT context creation — this is
+    race-free (unlike `page.add_init_script`, which can get stuck on
+    navigation timing when client JS already reads localStorage during hydrate).
 
     Pure function (no Browser/Page argument) — unit-tested directly in
     test_login.py without needing playwright installed.
@@ -934,7 +934,7 @@ def build_w1_compose_cmd(
     the pane rectangle(s) (letterboxed, never cropped), then the receipt card
     for ``card_s`` seconds — a clean cut, so X loops back to frame 0."""
     if len(inputs) not in (1, 2):
-        raise ValueError("build_w1_compose_cmd erwartet 1 oder 2 inputs")
+        raise ValueError("build_w1_compose_cmd expects 1 or 2 inputs")
     w, h = W1_VIDEO_SIZE
     panes = W1_PANES[len(inputs)]
     chains: List[str] = []

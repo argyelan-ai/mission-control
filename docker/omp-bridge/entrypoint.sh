@@ -56,11 +56,11 @@ OMP_DEFAULT_CWD="${OMP_DEFAULT_CWD:-/workspace}"
 # re-export was wrong for Qwen routing and is DROPPED).
 BOOTSTRAP_URL="${MC_API_URL:-http://backend:8000}/api/v1/internal/bootstrap?agent_name=${AGENT_NAME}"
 BOOTSTRAP_RESPONSE=""
-# Wir lesen den HTTP-Code mit (statt nur curl -sf), weil "leere Antwort" zwei
-# voellig verschiedene Dinge bedeuten kann: Backend noch nicht da (retry) oder
-# Secret falsch (kein Retry heilt das). Frueher lief der Container in BEIDEN
-# Faellen stumm ohne Tokens weiter — online aussehend, ohne zu arbeiten
-# (PR #404 Review, MITTEL-2).
+# We read the HTTP code too (instead of just curl -sf), because "empty response"
+# can mean two completely different things: backend not there yet (retry) or
+# wrong secret (no retry fixes that). Previously the container carried on
+# silently without tokens in BOTH cases — looking online, without working
+# (PR #404 review, MEDIUM-2).
 _BOOTSTRAP_BODY="/tmp/.mc-bootstrap-$$.json"
 BOOTSTRAP_HTTP=""
 for _attempt in 1 2 3 4 5 6; do
@@ -71,20 +71,20 @@ for _attempt in 1 2 3 4 5 6; do
         break
     fi
     if [ "$BOOTSTRAP_HTTP" = "401" ] || [ "$BOOTSTRAP_HTTP" = "403" ]; then
-        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — INTERNAL_BOOTSTRAP_SECRET fehlt oder passt nicht zum Backend (Quelle: docker/.env.shared). Agent-Images nach einem Backend-Deploy neu bauen und Container neu erzeugen." >&2
+        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — INTERNAL_BOOTSTRAP_SECRET is missing or does not match the backend (source: docker/.env.shared). Rebuild the agent images after a backend deploy and recreate the containers." >&2
         rm -f "$_BOOTSTRAP_BODY"
         exit 1
     fi
-    echo "[entrypoint] Bootstrap Versuch $_attempt fehlgeschlagen (HTTP $BOOTSTRAP_HTTP), retry in 3s..."
+    echo "[entrypoint] Bootstrap attempt $_attempt failed (HTTP $BOOTSTRAP_HTTP), retry in 3s..."
     sleep 3
 done
 rm -f "$_BOOTSTRAP_BODY"
 
-# 5xx kann beim Kaltstart voruebergehen, darum erst nach allen Versuchen
-# abbrechen — aber dann laut statt stumm.
+# 5xx can pass during a cold start, so only abort after all attempts —
+# but then loudly instead of silently.
 case "$BOOTSTRAP_HTTP" in
     5??)
-        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — Backend antwortet mit Serverfehler; ohne Tokens startet der Agent nicht." >&2
+        echo "[entrypoint] FATAL: bootstrap $BOOTSTRAP_HTTP — backend answers with a server error; the agent does not start without tokens." >&2
         exit 1
         ;;
 esac
@@ -135,8 +135,8 @@ except Exception:
         # Empty from MC = no cap for this runtime (cloud / non-reasoning).
         _NEW_THINKING_BUDGET=$(echo "$_EXPORTS" | grep '^OMP_THINKING_BUDGET=' | cut -d= -f2-)
         [ -n "$_NEW_THINKING_BUDGET" ] && export OMP_THINKING_BUDGET="$_NEW_THINKING_BUDGET"
-        # Vision-Fähigkeit (W3, 06.09.2026): "text" oder "text,image" — siehe
-        # render-omp-config.sh für die models.yml/config.yml-Wirkung.
+        # Vision capability (W3, 2026-09-06): "text" or "text,image" — see
+        # render-omp-config.sh for the effect on models.yml/config.yml.
         _NEW_MODEL_INPUT=$(echo "$_EXPORTS" | grep '^OMP_MODEL_INPUT=' | cut -d= -f2-)
         [ -n "$_NEW_MODEL_INPUT" ] && export OMP_MODEL_INPUT="$_NEW_MODEL_INPUT"
         if [ -n "$_NEW_GH_TOKEN" ]; then
@@ -180,16 +180,16 @@ else
     export MC_AGENT_TOKEN="${MC_TOKEN:-}"
 fi
 
-# ── 2. omp-Konfiguration rendern (ausgelagert, ADR-078) ─────────────────────
-# models.yml + omp.env entstehen seit 05.09.2026 in render-omp-config.sh und
-# NICHT mehr hier. Grund: MC muss dieselben Dateien im LAUFENDEN Container neu
-# schreiben können (`docker exec <container> render-omp-config.sh`), wenn hinter
-# der Box-URL ein anderes Modell startet. Zwei Kopien derselben Vorlage wären
-# genau die Drift, die ADR-054 abgeschafft hat — also gibt es nur noch eine, und
-# der Entrypoint ist ihr erster Aufrufer.
+# ── 2. Render the omp configuration (extracted, ADR-078) ────────────────────
+# Since 2026-09-05 models.yml + omp.env are produced in render-omp-config.sh
+# and NO LONGER here. Reason: MC must be able to rewrite the same files in the
+# RUNNING container (`docker exec <container> render-omp-config.sh`) when a
+# different model starts behind the box URL. Two copies of the same template
+# would be exactly the drift ADR-054 abolished — so there is only one now, and
+# the entrypoint is its first caller.
 #
-# Die Voraussetzungen (Profil, Signal-Datei, Pfade) stehen VOR dem Aufruf, weil
-# das Skript sie in omp.env schreibt.
+# The prerequisites (profile, signal file, paths) come BEFORE the call, because
+# the script writes them into omp.env.
 export OMP_PROFILE="${OMP_PROFILE:-mc-agent}"
 export OMP_HOME="${OMP_HOME:-${HOME}/.omp}"
 export OMP_HOOK_FILE="$HOOK_FILE"
@@ -199,24 +199,24 @@ export OMP_ENV_FILE="${OMP_HOME}/omp.env"
 mkdir -p "$(dirname "$OMP_TURN_SIGNAL_FILE")" "${OMP_HOME}/tasks"
 : > "$OMP_TURN_SIGNAL_FILE"   # fresh signal on boot
 
-# KEIN sofortiger Abbruch mehr, wenn das Modell fehlt (ADR-078, Auflage 5).
-# Bis 05.09.2026 stand hier `exit 1`. Das war richtig, solange „kein Modell"
-# nur „Bootstrap kaputt" hiess. Seit alle Agenten einer Box an EINER Slot-Zeile
-# hängen, heisst es meistens: die Box lädt gerade ein anderes Rezept. Ein Exit
-# schickte den Container dann in einen Neustart-Kreisel, statt einfach zu
-# warten. Also: bis zu 30 Minuten alle 20 Sekunden erneut fragen — und erst
-# DANN ehrlich aufgeben (Docker startet neu, der nächste Versuch wartet wieder).
-# Ein stiller Rückfall auf ein altes Modell bleibt ausgeschlossen (ADR-054).
+# NO immediate abort any more when the model is missing (ADR-078, condition 5).
+# Until 2026-09-05 there was an `exit 1` here. That was right as long as "no
+# model" only meant "bootstrap broken". Since all agents of a box hang off ONE
+# slot row, it mostly means: the box is currently loading a different recipe.
+# An exit then sent the container into a restart loop instead of simply
+# waiting. So: ask again every 20 seconds for up to 30 minutes — and only
+# THEN give up honestly (Docker restarts, the next attempt waits again).
+# A silent fallback to an old model stays ruled out (ADR-054).
 if ! /opt/omp-bridge/render-omp-config.sh --no-bootstrap 2>/dev/null; then
-    echo "[entrypoint] Noch kein Modell — warte auf MC (bis 30 min, alle 20 s)"
+    echo "[entrypoint] No model yet — waiting for MC (up to 30 min, every 20 s)"
     if ! /opt/omp-bridge/render-omp-config.sh --wait 1800; then
-        echo "[entrypoint] FATAL: nach 30 Minuten immer noch kein Modell von MC — Abbruch" >&2
+        echo "[entrypoint] FATAL: still no model from MC after 30 minutes — aborting" >&2
         exit 1
     fi
 fi
 
-# Die gerenderten Werte zurück in diese Shell holen: start_native reicht sie
-# gleich per `tmux set-environment -g` an die Fenster weiter.
+# Pull the rendered values back into this shell: start_native passes them on
+# to the windows right away via `tmux set-environment -g`.
 set -a
 # shellcheck disable=SC1090
 . "$OMP_ENV_FILE"
@@ -275,8 +275,8 @@ start_native() {
     # page attaches to. Under OMP_DRIVER=acp there is no TUI — tasks run
     # through `omp acp` (bridge.py run_acp_once) and chat through Window 3's
     # daemon (acp_chat.py) — so a live native TUI here would be a "ghost"
-    # session that never gets any work (Mark, live 13.09.2026: sah eine leere
-    # Zweit-Session in der Terminal-Ansicht und will keine Ghost-Sessions).
+    # session that never gets any work (operator, live 2026-09-13: saw an empty
+    # second session in the terminal view and does not want ghost sessions).
     # Window 0 itself stays (Boss: Terminal view reachable until the live
     # proof, docs/specs/chat-over-acp.md) — it just shows a quiet banner +
     # shell instead of launching omp. OMP_ACP_READY is the health-gate

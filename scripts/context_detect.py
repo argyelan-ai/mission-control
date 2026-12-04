@@ -1,45 +1,45 @@
 #!/usr/bin/env python3
-"""context_detect.py — harness-aware context%-Scraper (Python-Zwilling von
+"""context_detect.py — harness-aware context%-scraper (Python twin of
 docker/mc-agent-base/lib/context-detect.sh).
 
-CTX-01 Nachzug Teil 2 (2026-08-10): der Bash-Fix in poll.sh deckt nur die
-containerisierten/Host-Agenten ab, die docker/shared/poll.sh fahren (Claude,
-Kimi, openclaude/Shakespeare). Hermes (scripts/hermes-bridge.py), Grok
-(scripts/grok-bridge.py) und omp/Sparky (docker/omp-bridge/bridge.py) haben
-JEDER einen eigenen Python-Heartbeat-Loop, der bisher ueberhaupt keinen
-Kontext-Prozentwert scrapt (nur `{"status": ...}` bzw. leerer Body) — nicht
-falsches Muster, sondern GAR KEIN Scraping.
+CTX-01 follow-up part 2 (2026-08-10): the bash fix in poll.sh only covers the
+containerized/host agents that run docker/shared/poll.sh (Claude, Kimi,
+openclaude/Shakespeare). Hermes (scripts/hermes-bridge.py), Grok
+(scripts/grok-bridge.py) and omp/Sparky (docker/omp-bridge/bridge.py) each
+have their own Python heartbeat loop, which so far did not scrape any
+context percentage at all (only `{"status": ...}` or an empty body) — not
+a wrong pattern, but NO scraping AT ALL.
 
-Dieses Modul spiegelt EXAKT dieselben Regex-Muster wie die Bash-Lib (siehe
-dort fuer die vollstaendige Format-Dokumentation und die Live-Belege). Die
-Gleichwertigkeit ist ueber backend/tests/test_context_detect_equivalence.py
-bewiesen: dieselben Fixtures laufen durch BEIDE Implementierungen und muessen
-identische Ergebnisse liefern — sonst laufen sie mit der Zeit auseinander.
+This module mirrors EXACTLY the same regex patterns as the bash lib (see
+there for the full format documentation and the live evidence). The
+equivalence is proven by backend/tests/test_context_detect_equivalence.py:
+the same fixtures run through BOTH implementations and must yield
+identical results — otherwise they drift apart over time.
 
-Diese Datei ist wie die lib/*.sh-Dateien ein HAND-GEPFLEGTES Duplikat:
-scripts/context_detect.py (fuer hermes-bridge.py + grok-bridge.py, die direkt
-aus dem Checkout laufen) und docker/omp-bridge/context_detect.py (fuer die
-Docker-Image-Build von omp-bridge, die nur einzelne Dateien kopiert, nicht
-den ganzen scripts/-Ordner) MUESSEN byte-identisch bleiben — geprueft von
-backend/tests/test_adapter_tck.py::test_lib_copies_byte_identical Analogon
+Like the lib/*.sh files, this file is a HAND-MAINTAINED duplicate:
+scripts/context_detect.py (for hermes-bridge.py + grok-bridge.py, which run
+straight from the checkout) and docker/omp-bridge/context_detect.py (for the
+omp-bridge Docker image build, which copies only individual files, not
+the whole scripts/ folder) MUST stay byte-identical — checked by the
+analogue of backend/tests/test_adapter_tck.py::test_lib_copies_byte_identical
 in test_context_detect_equivalence.py.
 
 scrape_context_pct(text, harness=None) -> Optional[int]
-    Gibt den Kontext-Prozentwert 0-100 zurueck, oder None wenn kein Muster
-    matcht ODER der Wert ausserhalb 0-100 liegt. NIE 0 raten wenn nur die
-    Erkennung scheitert (z.B. `ctx --` = frisch gestartete Session ohne
-    Wert) — None heisst fuer den Aufrufer "context_pct-Feld weglassen",
-    genau wie bei der Bash-Variante.
+    Returns the context percentage 0-100, or None if no pattern
+    matches OR the value is outside 0-100. NEVER guess 0 if only the
+    detection fails (e.g. `ctx --` = freshly started session without a
+    value) — None means "omit the context_pct field" to the caller,
+    just like in the bash variant.
 
-Unterstuetzte Formate (Spiegel der Bash-Lib, Stand 10.09.2026):
+Supported formats (mirror of the bash lib, as of 2026-09-10):
     claude  `ctx: NN` / `ctx NN` / `ctx:███░░░ NN%` (Balken, claude-cli >= 2.1.2xx)
     kimi    `context: NN%`
     omp     `◫ 8.3%/262K` (openclaude, Prozent vor `/`) oder `▶────NN%────┃──500K─` (TUI 18.x)
     hermes  `[█░░░░░░░░░] NN%`
-    fraction `21.3K/262.1K` — Nenner MUSS K/M-Suffix tragen (nacktes `5/5` ist Chat-Text)
-Alle Aufrufer scrapen `tmux capture-pane -p` OHNE `-e`: ANSI-Sequenzen
-enthalten Ziffern und wuerden jedes Balken-Muster brechen — ein `-e` an einer
-Aufrufstelle schaltet den Kontextwert flottenweit still ab.
+    fraction `21.3K/262.1K` — denominator MUST carry a K/M suffix (a bare `5/5` is chat text)
+All callers scrape `tmux capture-pane -p` WITHOUT `-e`: ANSI sequences
+contain digits and would break every bar pattern — a `-e` at a single
+call site silently turns off the context value fleet-wide.
 """
 from __future__ import annotations
 
@@ -108,17 +108,17 @@ def _ctx_openclaude(text: str) -> Optional[str]:
 
 
 def _ctx_hermes_bar(text: str) -> Optional[str]:
-    """Prozent direkt nach `]` (Hermes-Balken: `[█░░░░░░░░░] 8%`).
+    """Percentage directly after `]` (Hermes bar: `[█░░░░░░░░░] 8%`).
 
-    `[░░░░░░░░░░] --` (kein Wert) matcht bewusst nicht — die Regex
-    verlangt Ziffern vor dem `%`.
+    `[░░░░░░░░░░] --` (no value) deliberately does not match — the regex
+    requires digits before the `%`.
     """
     m = _HERMES_BAR_RE.search(text)
     return m.group(1) if m else None
 
 
 def _ctx_fraction(text: str) -> Optional[str]:
-    """Bruchform `USED/TOTAL` mit optionalem K/M-Suffix, Prozent BERECHNET."""
+    """Fraction form `USED/TOTAL` with optional K/M suffix, percentage COMPUTED."""
     m = _FRACTION_RE.search(text)
     if not m:
         return None
@@ -131,9 +131,9 @@ def _ctx_fraction(text: str) -> Optional[str]:
 
 
 def scrape_context_pct(text: Optional[str], harness: Optional[str] = None) -> Optional[int]:
-    """Siehe Datei-Kopf. `harness` ist einer von "claude"/"kimi"/"openclaude"
-    oder None (unbekannt/nicht gebacken) — dann wird sofort der volle
-    Fallback ueber alle Muster probiert."""
+    """See the file header. `harness` is one of "claude"/"kimi"/"openclaude"
+    or None (unknown/not baked in) — then the full fallback over all
+    patterns is tried right away."""
     if not text:
         return None
 

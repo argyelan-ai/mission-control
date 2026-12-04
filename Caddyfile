@@ -46,8 +46,8 @@
         -Server
     }
 
-    # WebSocket-Proxy fuer LiveKit-Signaling (vom Browser zum LK-Server).
-    # LiveKit's Web-SDK upgrades auf WS — Caddy handles upgrade transparent.
+    # WebSocket proxy for LiveKit signaling (from the browser to the LK server).
+    # LiveKit's web SDK upgrades to WS — Caddy handles the upgrade transparently.
     handle /livekit-signal/* {
         uri strip_prefix /livekit-signal
         reverse_proxy livekit:7880

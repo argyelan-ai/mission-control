@@ -41,17 +41,17 @@
 verify_paste_landed() {
     local file="$1"
     local full
-    # Markdown-Syntax strippen (live pilot 2026-07-20): claude rendert die
-    # submittete Message — aus "# Neue Nachricht" wird "Neue Nachricht",
-    # ein Fingerprint MIT '#' kann im Pane nie erscheinen.
+    # Strip markdown syntax (live pilot 2026-07-20): claude renders the
+    # submitted message — "# New message" becomes "New message", so a
+    # fingerprint WITH '#' can never appear in the pane.
     full=$(grep -v '^$' "$file" 2>/dev/null | head -n 1 | sed 's/^[#>*[:space:]]*//' | cut -c1-"${PASTE_FINGERPRINT_LEN:-40}")
     if [ -z "$full" ]; then
         return 0
     fi
-    # Zweiter Anker: die LETZTE nicht-leere Zeile. Bei Queue-Messages ist das
-    # der eindeutige Footer "[thread <uuid> · seq <n> · …]" — er ueberlebt
-    # das Rendering woertlich und identifiziert genau DIESE Message (der
-    # Erstzeilen-Fingerprint ist fuer alle Queue-Messages identisch).
+    # Second anchor: the LAST non-empty line. For queue messages that is
+    # the unique footer "[thread <uuid> · seq <n> · …]" — it survives
+    # rendering verbatim and identifies exactly THIS message (the
+    # first-line fingerprint is identical for all queue messages).
     local last_line
     last_line=$(grep -v '^$' "$file" 2>/dev/null | tail -n 1 | sed 's/^[#>*[:space:]]*//' | cut -c1-"${PASTE_FINGERPRINT_LEN:-40}")
     # Progressive fingerprints: full, then 50%, then 25%. Three lengths total.
@@ -113,37 +113,38 @@ verify_paste_landed() {
     return 1
 }
 
-# _input_field_tail_lines PANE — wie viele Zeilen am Pane-Ende gehoeren zum
-# Eingabefeld (Composer-Box), nicht zum Verlauf?
+# _input_field_tail_lines PANE — how many lines at the end of the pane belong
+# to the input field (composer box) rather than the history?
 #
-# Bug B1 (2026-09-12): das Feld-Fenster war eine feste Zahl (12 Zeilen). Die
-# claude-TUI laeuft im Alternate Screen — `capture-pane -S -2000` liefert
-# genau die sichtbaren ~24 Zeilen, KEIN Scrollback. Ein frisch abgesendeter
-# Nudge rendert seinen Echo-Abdruck in der unteren Bildschirmhaelfte, also
-# INNERHALB der letzten 12 Zeilen, waehrend der Verlauf darueber ihn nicht
-# mehr enthaelt. classify_paste_outcome sah "Fingerprint nur im Tail" und
-# meldete "2 = haengengeblieben" fuer einen Nudge, der laengst lief. Folge:
-# ein zweites Enter mitten in den laufenden Zug plus eine laute Fehlmeldung
-# auf einem gesunden Pfad — also genau der Fehler, den der Fix abstellen soll,
-# nur mit umgekehrtem Vorzeichen.
+# Bug B1 (2026-09-12): the field window was a fixed number (12 lines). The
+# claude TUI runs in the alternate screen — `capture-pane -S -2000` returns
+# exactly the visible ~24 lines, NO scrollback. A freshly submitted nudge
+# renders its echo in the lower half of the screen, i.e. INSIDE the last
+# 12 lines, while the history above no longer contains it.
+# classify_paste_outcome saw "fingerprint only in the tail" and reported
+# "2 = stuck" for a nudge that had long been running. Result: a second
+# Enter in the middle of the running turn plus a loud false alarm on a
+# healthy path — exactly the error the fix is meant to remove, just with
+# the opposite sign.
 #
-# Das Eingabefeld ist strukturell erkennbar und steht IMMER am Pane-Ende:
-#   `❯`  — claude-cli >= 2.1 und openclaude (Prompt-Zeile)
-#   `╭`  — kimi-code und claude-cli <= 2.0 (obere Box-Kante)
-# Der UNTERSTE Treffer ist die Composer-Box; jeder `❯` weiter oben ist der
-# Echo-Abdruck einer bereits abgesendeten Nachricht und gehoert zum Verlauf.
+# The input field is structurally recognisable and ALWAYS sits at the end
+# of the pane:
+#   `❯`  — claude-cli >= 2.1 and openclaude (prompt line)
+#   `╭`  — kimi-code and claude-cli <= 2.0 (top box edge)
+# The LOWEST match is the composer box; every `❯` further up is the echo
+# of an already submitted message and belongs to the history.
 #
-# Ohne Anker (fremde CLI, Box aus dem sichtbaren Bereich geschoben) faellt die
-# Funktion auf PASTE_INPUT_TAIL_LINES (Default 12) zurueck — das alte
-# Verhalten. Ein explizit gesetztes PASTE_INPUT_TAIL_LINES gewinnt immer.
-# _cpo_field_anchored PANE — steht im Pane ueberhaupt eine erkennbare
-# Composer-Box? rc 0 = ja (Anker gefunden), rc 1 = nein (Fallback-Fenster).
+# Without an anchor (foreign CLI, box scrolled out of the visible area) the
+# function falls back to PASTE_INPUT_TAIL_LINES (default 12) — the old
+# behaviour. An explicitly set PASTE_INPUT_TAIL_LINES always wins.
+# _cpo_field_anchored PANE — is there a recognisable composer box in the
+# pane at all? rc 0 = yes (anchor found), rc 1 = no (fallback window).
 #
-# Gebraucht vom Collapse-Marker-Pfad: ohne Anker ist die Grenze zwischen
-# Verlauf und Eingabefeld geraten, und ein Marker laesst sich keiner Seite
-# zuordnen. Bewusst eine eigene Funktion statt eines Rueckgabewerts von
-# _input_field_tail_lines: deren Aufrufer steht in einer Kommandosubstitution,
-# und eine dort gesetzte Variable erreicht die aufrufende Shell nie.
+# Needed by the collapse-marker path: without an anchor the boundary
+# between history and input field is a guess, and a marker cannot be
+# assigned to either side. Deliberately a separate function rather than a
+# return value of _input_field_tail_lines: its caller sits in a command
+# substitution, and a variable set there never reaches the calling shell.
 _cpo_field_anchored() {
     printf '%s\n' "$1" | grep -q -E '^[[:space:]]*(❯|╭)' 2>/dev/null
 }
@@ -157,10 +158,10 @@ _input_field_tail_lines() {
     fi
     local total anchor
     total=$(printf '%s\n' "$pane" | grep -c '' 2>/dev/null || echo 0)
-    # `|| true` ist Pflicht, nicht Kosmetik: poll.sh laeuft mit
-    # `set -euo pipefail`, und grep gibt ohne Treffer 1 zurueck. Ungeschuetzt
-    # wuerde ausgerechnet der Fallback-Pfad (Pane ohne erkennbare Box) den
-    # gesamten poll-Loop abbrechen.
+    # `|| true` is mandatory, not cosmetic: poll.sh runs with
+    # `set -euo pipefail`, and grep returns 1 when nothing matches. Unguarded,
+    # the fallback path (pane without a recognisable box) would abort the
+    # entire poll loop.
     anchor=$(printf '%s\n' "$pane" | grep -n -E '^[[:space:]]*(❯|╭)' 2>/dev/null | tail -n 1 | cut -d: -f1 || true)
     if [ -z "$anchor" ] || [ "$total" -le 0 ] 2>/dev/null; then
         echo "$fallback"
@@ -169,45 +170,45 @@ _input_field_tail_lines() {
     echo $(( total - anchor + 1 ))
 }
 
-# classify_paste_outcome FILE — drei-Wege-Klassifikation des Post-Paste-
-# Zustands (Interrupt-Gate fix 2026-09-12). verify_paste_landed antwortete
-# nur binär und verschwieg den wichtigsten Live-Fall: das Enter ging in den
-# Interrupted-Dialog, der Text stand sichtbar IM EINGABEFELD — der
-# Fingerprint matchte dort trotzdem (das Feld ist Teil des Captures), und
-# die Meldung "Fingerprint nicht sichtbar" beschrieb nicht, was wirklich
-# passiert war.
+# classify_paste_outcome FILE — three-way classification of the post-paste
+# state (interrupt-gate fix 2026-09-12). verify_paste_landed only answered
+# in binary and hid the most important live case: the Enter went into the
+# Interrupted dialog and the text was visibly IN THE INPUT FIELD — the
+# fingerprint still matched there (the field is part of the capture), and
+# the message "fingerprint not visible" did not describe what had really
+# happened.
 #
-# Gibt zurueck (auf stdout):
-#   "0" — abgesendet: Fingerprint im Verlauf oberhalb des Eingabefelds
-#         sichtbar, oder Collapse-Marker gewachsen.
-#   "2" — im Eingabefeld stehengeblieben: Fingerprint NUR im Eingabefeld
-#         sichtbar, nicht im Verlauf darueber.
-#   "1" — gar nicht angekommen: Fingerprint nirgends sichtbar.
+# Returns (on stdout):
+#   "0" — submitted: fingerprint visible in the history above the input
+#         field, or collapse marker grew.
+#   "2" — stuck in the input field: fingerprint visible ONLY in the input
+#         field, not in the history above it.
+#   "1" — never arrived: fingerprint visible nowhere.
 #
-# Dasselbe progressive Shrinking (full/50%/25%) + der last_line-Anker wie
-# verify_paste_landed. Kein Probe-Loop: der Aufrufer (paste_and_submit) steuert
-# Timing und Retries.
+# Same progressive shrinking (full/50%/25%) + the last_line anchor as
+# verify_paste_landed. No probe loop: the caller (paste_and_submit) controls
+# timing and retries.
 #
-# _cpo_drop_last_lines N — stdin kopieren, ohne die letzten N Zeilen.
+# _cpo_drop_last_lines N — copy stdin without the last N lines.
 #
-# Ersetzt das fruehere `head` mit NEGATIVER Zaehlung: GNU-head versteht sie
-# ("alles bis auf die letzten N"), BSD/macOS-head kennt sie nicht — er bricht
-# mit "illegal line count" auf stderr und rc 1 ab und gibt NICHTS aus. Das
-# trifft beide Aufrufstellen hier (body und body_markers) und damit die
-# Verlauf/Feld-Trennung. Gemessen mit BSD-Stub (backend/tests/
-# test_paste_classify.sh, Faelle C12/C12b): `body` und `body_markers` kamen
-# leer zurueck, der Verlauf-Match fiel aus und ein laengst ABGESENDETER Paste
-# meldete "1 = gar nicht angekommen" — sowohl beim Fingerprint im Verlauf als
-# auch beim Collapse-Marker im Verlauf. Der Aufrufer wiederholte darauf den
-# kompletten Paste gegen ein Pane, das den Text schon hatte (Doppel-
-# Zustellung). Kein CI-Rot: alle Lanes liefen auf GNU-head.
+# Replaces the earlier `head` with a NEGATIVE count: GNU head understands it
+# ("all but the last N"), BSD/macOS head does not — it aborts with "illegal
+# line count" on stderr and rc 1 and prints NOTHING. That hits both call
+# sites here (body and body_markers) and with them the history/field
+# separation. Measured with a BSD stub (backend/tests/
+# test_paste_classify.sh, cases C12/C12b): `body` and `body_markers` came
+# back empty, the history match failed and a long since SUBMITTED paste
+# reported "1 = never arrived" — both for the fingerprint in the history and
+# for the collapse marker in the history. The caller then repeated the
+# complete paste against a pane that already had the text (double
+# delivery). No CI red: all lanes ran on GNU head.
 #
-# Ein Durchlauf, EIN Leser: stdin ist hier eine Pipe und laesst sich nicht
-# zweimal lesen — ein vorangestelltes `wc -l` saugt sie leer und die Ausgabe
-# waere immer leer. awk haelt die Zeilen bis zur Entscheidung (Pane-Captures
-# sind durch PASTE_SCROLLBACK_LINES begrenzt) und beendet auch bei leerer
-# Eingabe mit rc 0; unter `set -euo pipefail` wuerde ein rc ungleich 0
-# ausgerechnet die Klassifikation abbrechen.
+# One pass, ONE reader: stdin is a pipe here and cannot be read twice — a
+# leading `wc -l` drains it and the output would always be empty. awk holds
+# the lines until the decision (pane captures are bounded by
+# PASTE_SCROLLBACK_LINES) and also exits with rc 0 on empty input; under
+# `set -euo pipefail` a non-zero rc would abort the classification of all
+# things.
 _cpo_drop_last_lines() {
     awk -v drop="$1" '
         { lines[NR] = $0 }
@@ -245,10 +246,10 @@ classify_paste_outcome() {
     fi
 
     _cpo_matches_fp() {
-        # $1 = pane text; matcht full/half/quarter + last_line-Anker.
-        # Der last_line-Anker nur wenn er nicht leer und nicht mit dem
-        # Erstzeilen-Fingerprint identisch ist: `grep -qF ""` matcht sonst
-        # JEDEN Text und die Klassifikation faellt immer auf "abgesendet".
+        # $1 = pane text; matches full/half/quarter + last_line anchor.
+        # The last_line anchor only if it is non-empty and not identical to
+        # the first-line fingerprint: otherwise `grep -qF ""` matches ANY text
+        # and the classification always falls to "submitted".
         echo "$1" | grep -qF "$full" 2>/dev/null \
             || echo "$1" | grep -qF "$fp_half" 2>/dev/null \
             || echo "$1" | grep -qF "$fp_quarter" 2>/dev/null \
@@ -263,31 +264,30 @@ classify_paste_outcome() {
     if _cpo_matches_fp "$tail_pane"; then
         tail_fingerprint="1"
     fi
-    # Alles OBERHALB des Eingabefelds ist Verlauf. Steht der Fingerprint hier,
-    # hat die TUI die Nachricht gerendert — sie ist also abgesendet.
+    # Everything ABOVE the input field is history. If the fingerprint is here,
+    # the TUI has rendered the message — so it was submitted.
     body=$(echo "$pane" | _cpo_drop_last_lines "$input_tail_lines")
 
     # ── Collapse-Marker-Pfad ────────────────────────────────────────────
-    # claude-cli >= 2.x faltet mehrzeilige Pastes zu `[Pasted text #N +M lines]`
-    # zusammen — der Inhalt rendert NIE im Pane, nur der Marker. Deshalb zaehlt
-    # hier ein ZUWACHS gegen das Pre-Paste-Snapshot (PASTE_PRE_COLLAPSE_COUNT,
-    # gesetzt in poll.sh) als Beleg statt des Fingerprints.
+    # claude-cli >= 2.x folds multi-line pastes into `[Pasted text #N +M lines]`
+    # — the content NEVER renders in the pane, only the marker. So here an
+    # INCREASE against the pre-paste snapshot (PASTE_PRE_COLLAPSE_COUNT,
+    # set in poll.sh) counts as evidence instead of the fingerprint.
     #
-    # Bug B1/Runde 2 (Review PR #529, 2026-09-13): die Zaehlung lief ueber das
-    # GESAMTE 40-Zeilen-Fenster und kehrte VOR der Verlauf/Feld-Trennung
-    # zurueck. Die Composer-Box liegt in diesem Fenster — ein Marker, der
-    # unabgeschickt IN der Box steht, zaehlte also wie einer im Verlauf, und
-    # der Klassifikator meldete "0 = abgesendet". Das trifft den Normalfall,
-    # nicht den Randfall: Dispatch-Prompts und Queue-Messages sind mehrzeilig
-    # und falten immer zusammen. Genau fuer sie gab es dann kein zweites Enter,
-    # keine Eskalation, keinen Blocker — der stille Stall ueberlebte den Fix
-    # an der haeufigsten Stelle.
+    # Bug B1/round 2 (review PR #529, 2026-09-13): the count ran over the
+    # WHOLE 40-line window and returned BEFORE the history/field separation.
+    # The composer box lies inside this window — a marker sitting unsent IN
+    # the box therefore counted like one in the history, and the classifier
+    # reported "0 = submitted". That hits the normal case, not the edge
+    # case: dispatch prompts and queue messages are multi-line and always
+    # fold. For exactly them there was then no second Enter, no escalation,
+    # no blocker — the silent stall survived the fix at the most common spot.
     #
-    # Das Fenster wird gebildet wie beim Pre-Snapshot (letzte $collapse_tail
-    # Zeilen des Panes) und ERST DANN an der Ankergrenze geteilt. Wuerde man
-    # stattdessen ueber den ganzen `body` zaehlen, reichte das Fenster bei
-    # vorhandenem Scrollback weiter nach oben als beim Pre-Snapshot und alte
-    # Marker saehen wie Zuwachs aus.
+    # The window is built like the pre-snapshot (last $collapse_tail lines of
+    # the pane) and ONLY THEN split at the anchor boundary. If one counted
+    # over the whole `body` instead, the window would reach further up than
+    # the pre-snapshot whenever scrollback exists, and old markers would
+    # look like growth.
     local collapse_tail=${PASTE_COLLAPSE_TAIL_LINES:-40}
     local window body_markers tail_markers
     window=$(printf '%s\n' "$pane" | tail -n "$collapse_tail")
@@ -295,29 +295,29 @@ classify_paste_outcome() {
         body_markers=$(printf '%s\n' "$window" | _cpo_drop_last_lines "$input_tail_lines" | grep -cF '[Pasted text' 2>/dev/null || true)
         tail_markers=$(printf '%s\n' "$tail_pane" | grep -cF '[Pasted text' 2>/dev/null || true)
     else
-        # Keine erkennbare Box: die Grenze waere geraten, ein Marker liesse sich
-        # keiner Seite zuordnen. Dann bleibt es beim alten Verhalten ueber das
-        # ganze Fenster. Bewusst in diese Richtung: ein falsches "2" schickt ein
-        # zweites Enter in einen moeglicherweise laufenden Zug und eskaliert
-        # laut auf einem gesunden Pfad — derselbe Fehler mit umgekehrtem
-        # Vorzeichen, den die Vorrunde schon gefunden hat.
+        # No recognisable box: the boundary would be a guess, a marker could
+        # not be assigned to either side. So the old behaviour over the whole
+        # window stays. Deliberately in this direction: a false "2" sends a
+        # second Enter into a possibly running turn and escalates loudly on
+        # a healthy path — the same error with the opposite sign that the
+        # previous round already found.
         body_markers=$(printf '%s\n' "$window" | grep -cF '[Pasted text' 2>/dev/null || true)
         tail_markers=0
     fi
     [ -n "$body_markers" ] || body_markers=0
     [ -n "$tail_markers" ] || tail_markers=0
 
-    # Reihenfolge: Verlauf schlaegt Eingabefeld. Fingerprint ODER Marker-Zuwachs
-    # oberhalb der Box heisst, die TUI hat die Nachricht gerendert.
+    # Order: history beats input field. Fingerprint OR marker growth above
+    # the box means the TUI has rendered the message.
     if _cpo_matches_fp "$body" || [ "$body_markers" -gt "${PASTE_PRE_COLLAPSE_COUNT:-0}" ]; then
         echo "0"
         return 0
     fi
     if [ "$tail_fingerprint" = "1" ] || [ "$tail_markers" -gt 0 ]; then
-        # Fingerprint oder Collapse-Marker NUR im Eingabefeld → haengengeblieben,
-        # das Submit-Enter ist woanders gelandet (klassisch: in den
-        # Interrupted-Dialog). Beim Marker genuegt jedes Vorkommen: die Box ist
-        # vor dem Paste leer, alles was dort steht ist der neue Paste.
+        # Fingerprint or collapse marker ONLY in the input field → stuck, the
+        # submit Enter landed elsewhere (classic: in the Interrupted
+        # dialog). For the marker any occurrence suffices: the box is empty
+        # before the paste, anything standing there is the new paste.
         echo "2"
         return 0
     fi

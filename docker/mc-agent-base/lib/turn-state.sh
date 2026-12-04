@@ -1,34 +1,34 @@
 #!/bin/bash
-# turn-state.sh — Klassifikation des claude/openclaude Turn-States.
-# Wird von poll.sh gesourced. Exportiert: detect_turn_state(), extract_turn_error(),
+# turn-state.sh — classification of the claude/openclaude turn state.
+# Sourced by poll.sh. Exports: detect_turn_state(), extract_turn_error(),
 # turn_activity_hash().
 #
-# KANONISCHE QUELLE: dieses File existiert byte-identisch als
+# CANONICAL SOURCE: this file exists byte-identically as
 #   docker/mc-claude-agent/lib/turn-state.sh
 #   docker/mc-agent-base/lib/turn-state.sh
-# Beide Kopien MUESSEN identisch bleiben (test_turn_state.py laeuft gegen beide).
-# build-agent-images.sh synct nur shared/poll.sh, NICHT lib/ — daher Handpflege.
+# Both copies MUST stay identical (test_turn_state.py runs against both).
+# build-agent-images.sh only syncs shared/poll.sh, NOT lib/ — so maintain by hand.
 #
-# Hintergrund (Plan 2026-04-17-agent-turn-state-observability.md):
-# openclaude behandelt transient API-Errors (fetch failed, Connection error, 5xx)
-# als Turn-Abort und kehrt zum interaktiven `❯`-Prompt zurueck. Der claude-Prozess
-# lebt weiter, aber niemand meldet den Fehler ans Backend — Task bleibt fuer immer
-# in_progress. Dieser Helper schliesst die Feedback-Loop: poll.sh klassifiziert
-# den Turn-State und meldet crashed/stagnated runs als Blocker.
+# Background (plan 2026-04-17-agent-turn-state-observability.md):
+# openclaude treats transient API errors (fetch failed, Connection error, 5xx)
+# as a turn abort and returns to the interactive `❯` prompt. The claude process
+# stays alive, but nobody reports the error to the backend — the task stays
+# in_progress forever. This helper closes the feedback loop: poll.sh classifies
+# the turn state and reports crashed/stagnated runs as blockers.
 #
-# W2.1 Turn-Signal (Phase A, 2026-07-22): native Claude-Code-Hooks
-# (UserPromptSubmit/Stop) appenden `<epoch> submit` bzw. `<epoch> stop` an
-# eine Signal-Datei (Default /home/agent/.turn-signal). detect_turn_state liest
-# sie zuerst und faellt nur bei fehlender/veralteter Datei auf das (fragile)
-# Pane-Scraping zurueck. Stop feuert NICHT bei User-Interrupt (Esc) und
-# API-Fehler — deshalb ist der Scraping-Fallback PFLICHT, kein Nice-to-have.
+# W2.1 turn signal (phase A, 2026-07-22): native Claude Code hooks
+# (UserPromptSubmit/Stop) append `<epoch> submit` or `<epoch> stop` to a
+# signal file (default /home/agent/.turn-signal). detect_turn_state reads it
+# first and only falls back to the (fragile) pane scraping when the file is
+# missing or stale. Stop does NOT fire on user interrupt (Esc) or API
+# error — so the scraping fallback is MANDATORY, not a nice-to-have.
 
-# _turn_signal_truncate_if_large FILE — kappt eine davongelaufene Signal-Datei
-# auf ihre letzte Zeile (der aktuelle State). Ein Dauerlaeufer-Agent wuerde die
-# Datei sonst unbegrenzt wachsen lassen (ein Append pro Submit/Stop). Guenstiger
-# stat-Check pro Poll-Zyklus, seltenes Rewrite. Default-Cap 1 MB, ENV-tunable.
-# stat ist plattformabhaengig: BSD/macOS `-f%z` vs GNU/Linux `-c%s` — beide
-# probieren (Tests laufen auf dem Mac, Prod im Debian-Container).
+# _turn_signal_truncate_if_large FILE — trims a runaway signal file down to
+# its last line (the current state). A long-running agent would otherwise let
+# the file grow without bound (one append per submit/stop). Cheap stat check
+# per poll cycle, rare rewrite. Default cap 1 MB, tunable via ENV.
+# stat is platform-dependent: BSD/macOS `-f%z` vs GNU/Linux `-c%s` — try
+# both (tests run on the Mac, prod in the Debian container).
 _turn_signal_truncate_if_large() {
     local file="$1"
     local max="${TURN_SIGNAL_MAX_BYTES:-1048576}"
@@ -46,9 +46,9 @@ _turn_signal_truncate_if_large() {
     fi
 }
 
-# _turn_signal_probe FILE — echot "<kind> <age>" wobei kind = stop|submit und
-# age = Sekunden seit dem Epoch der letzten Signal-Zeile. Echot "none" wenn die
-# Datei fehlt / leer / unlesbar / unparsebar ist. bash-3.2-safe, nur date+tail.
+# _turn_signal_probe FILE — echoes "<kind> <age>" where kind = stop|submit and
+# age = seconds since the epoch of the last signal line. Echoes "none" if the
+# file is missing / empty / unreadable / unparseable. bash-3.2-safe, only date+tail.
 _turn_signal_probe() {
     local file="$1"
     [ -f "$file" ] && [ -r "$file" ] || { echo "none"; return; }
@@ -56,7 +56,7 @@ _turn_signal_probe() {
     local last
     last=$(tail -n 1 "$file" 2>/dev/null || echo "")
     [ -n "$last" ] || { echo "none"; return; }
-    # Zeilenformat: "<epoch> <kind>" — erstes Feld Epoch, letztes Feld kind.
+    # Line format: "<epoch> <kind>" — first field epoch, last field kind.
     local epoch kind
     epoch=${last%% *}
     kind=${last##* }
@@ -73,12 +73,12 @@ _turn_signal_probe() {
     echo "$kind $age"
 }
 
-# _pane_is_crashed SESSION — 0 (true) wenn das Pane einen echten Turn-Crash-
-# Marker zeigt (API/Network-Error der den Turn abbricht). Wird aus dem Turn-
-# Signal-Schnellpfad gerufen: ein frischer `submit` faerbt working, aber ein
-# Crash mitten im Turn feuert KEIN Stop-Hook — daher bleibt die Crash-Erkennung
-# scrape-autoritativ. Muster bewusst identisch zum Crashed-Check im Scrape-Pfad
-# von detect_turn_state (eine Aenderung dort hier mitziehen).
+# _pane_is_crashed SESSION — 0 (true) if the pane shows a real turn-crash
+# marker (an API/network error that aborts the turn). Called from the turn-
+# signal fast path: a fresh `submit` paints working, but a crash in the
+# middle of a turn fires NO Stop hook — so crash detection stays
+# scrape-authoritative. Pattern deliberately identical to the crashed check in
+# the scrape path of detect_turn_state (keep a change there in sync here).
 _pane_is_crashed() {
     local session="$1" cap
     cap=$(tmux capture-pane -t "${session}:0" -p -S -50 2>/dev/null || echo "")
@@ -86,16 +86,16 @@ _pane_is_crashed() {
     echo "$cap" | grep -qE 'API Error: fetch failed|API Error: Connection error|API Error: 5[0-9]{2}|Error: OAuth login expired|rejected OAuth credentials'
 }
 
-# Gibt einen von: working | crashed | idle | unknown
+# Prints one of: working | crashed | idle | unknown
 detect_turn_state() {
     local session="${1:?session name required}"
 
     # ── W2.1 Turn-Signal (Phase A) ────────────────────────────────────────
     # TURN_SIGNAL_MODE: auto (default) | hooks | scrape.
-    #   scrape → Signal ignorieren, sofort Alt-Pfad (byte-identisch).
-    #   hooks  → NUR Signal (fuer Tests): kein Scrape-Fallback.
-    #   auto   → Signal wenn vorhanden+frisch, sonst Scrape-Fallback.
-    # Ohne Signal-Datei ist auto byte-identisch zum alten Verhalten (Flotte live).
+    #   scrape → ignore the signal, go straight to the old path (byte-identical).
+    #   hooks  → signal ONLY (for tests): no scrape fallback.
+    #   auto   → signal if present+fresh, otherwise scrape fallback.
+    # Without a signal file auto is byte-identical to the old behaviour (fleet live).
     local sig_mode="${TURN_SIGNAL_MODE:-auto}"
     if [ "$sig_mode" != "scrape" ]; then
         local sig_file="${TURN_SIGNAL_FILE:-/home/agent/.turn-signal}"
@@ -109,36 +109,36 @@ detect_turn_state() {
                 return
             elif [ "$kind" = "submit" ]; then
                 if [ "$sig_mode" = "hooks" ]; then
-                    # hooks-only (Test-Modus): reines Signal, kein Crash-Scrape.
+                    # hooks-only (test mode): pure signal, no crash scrape.
                     echo "working"
                     return
                 fi
-                # auto: ein `submit` heisst claude ist IN einem Turn — aber ein
-                # API/Network-Crash mitten im Turn feuert KEIN Stop-Hook. Der
-                # Crash-Marker muss daher scrape-autoritativ bleiben: billiges
-                # crashed-Scraping laufen lassen, crashed gewinnt ueber working.
-                # Sonst versteckt sich ein Crash bis zur Staleness-Grenze (~900s)
-                # hinter dem frischen submit statt in ~15s als Blocker zu feuern.
+                # auto: a `submit` means claude is IN a turn — but an
+                # API/network crash in the middle of a turn fires NO Stop hook. The
+                # crash marker must therefore stay scrape-authoritative: let the cheap
+                # crashed scraping run, crashed wins over working.
+                # Otherwise a crash hides behind the fresh submit until the staleness
+                # limit (~900s) instead of firing as a blocker within ~15s.
                 if _pane_is_crashed "$session"; then
                     echo "crashed"
                     return
                 fi
-                # Staleness-Schutz: Stop feuert nicht bei Interrupt (Esc). Ein
-                # `submit` aelter als STALE_SECONDS ist verdaechtig → auf volles
-                # Scraping zurueckfallen (idle/crashed werden dort erkannt).
+                # Staleness guard: Stop does not fire on interrupt (Esc). A
+                # `submit` older than STALE_SECONDS is suspicious → fall back to
+                # full scraping (idle/crashed are detected there).
                 local stale="${TURN_SIGNAL_STALE_SECONDS:-900}"
                 if [ "$age" -lt "$stale" ]; then
                     echo "working"
                     return
                 fi
-                # auto + stale submit → Fall-through zum Scraping.
+                # auto + stale submit → fall through to scraping.
             fi
         elif [ "$sig_mode" = "hooks" ]; then
-            # hooks-only: keine (verwertbare) Datei → nichts zu melden.
+            # hooks-only: no (usable) file → nothing to report.
             echo "unknown"
             return
         fi
-        # auto + (none | stale submit) → weiter zum Scraping unten.
+        # auto + (none | stale submit) → continue to the scraping below.
     fi
 
     local capture
@@ -154,45 +154,45 @@ detect_turn_state() {
     # idle pane classified as working forever and the comm_v2 message gate
     # never opened (live pilot finding 2026-07-20). Normalize NBSP to plain
     # space before any pattern runs.
-    # (printf-octal statt $'\\u00a0' — bash 3.2 auf macOS kennt \\uHHHH nicht,
-    # die Tests laufen auch auf dem Host.)
+    # (printf-octal instead of $'\\u00a0' — bash 3.2 on macOS does not know \\uHHHH,
+    # the tests also run on the host.)
     local _nbsp
     _nbsp=$(printf '\302\240')
     capture=${capture//${_nbsp}/ }
 
-    # Crashed-Markers: NUR echte LLM/Network-Errors die den Turn abbrechen.
-    # `Error: Exit code [^0]` war vorher hier — entfernt, weil das ein
-    # normaler Bash-Tool-Fehler ist (mc deliverable 422, mkdir permission,
-    # etc). Claude bekommt den Exit-Code als Tool-Output zurueck und
-    # reagiert self-correcting; das ist KEIN Session-Crash. Vorher hat
-    # poll.sh Agents mitten im Self-Correct-Flow ge-killed.
-    # kimi-code Auth-Crash (Spike 2026-07-24): abgelaufene/rotierte OAuth-
-    # Credentials rendern `Error: OAuth login expired. Send /login to login.`
-    # bzw. `... rejected OAuth credentials`. Netzwerk-Abrisse rendern bei kimi
-    # dagegen GAR KEINEN Fehler (endloser stiller Retry-Spinner) — die faengt
-    # nicht dieses Muster, sondern die Stagnations-Watchdog.
+    # Crashed markers: ONLY real LLM/network errors that abort the turn.
+    # `Error: Exit code [^0]` used to be here — removed because that is a
+    # normal Bash tool failure (mc deliverable 422, mkdir permission,
+    # etc). Claude gets the exit code back as tool output and
+    # reacts self-correcting; that is NOT a session crash. It used to make
+    # poll.sh kill agents in the middle of a self-correct flow.
+    # kimi-code auth crash (spike 2026-07-24): expired/rotated OAuth
+    # credentials render `Error: OAuth login expired. Send /login to login.`
+    # or `... rejected OAuth credentials`. Network drops, on the other hand,
+    # render NO error at all in kimi (endless silent retry spinner) — those
+    # are caught not by this pattern but by the stagnation watchdog.
     if echo "$capture" | grep -qE 'API Error: fetch failed|API Error: Connection error|API Error: 5[0-9]{2}|Error: OAuth login expired|rejected OAuth credentials'; then
         echo "crashed"
         return
     fi
 
-    # Idle-Marker: ❯-Prompt in den letzten 5 Zeilen zeigt an dass Claude wartet.
-    # Vor dem Working-Check geprueft — gescrollte Tool-Outputs (● Write, ✻ Churned)
-    # in der Pane-History erzeugen sonst false-positives im Working-Check.
+    # Idle marker: a ❯ prompt in the last 5 lines shows that Claude is waiting.
+    # Checked before the working check — scrolled tool outputs (● Write, ✻ Churned)
+    # in the pane history would otherwise cause false positives in the working check.
     if echo "$capture" | tail -5 | grep -qE '^❯ *$'; then
         echo "idle"
         return
     fi
 
-    # Working-Markers — nur letzte 20 Zeilen (nicht volle History).
-    # NUR Live-Signale zaehlen (live pilot finding 2026-07-20): claude-cli
-    # laesst die ABGESCHLOSSENE Turn-Summary ("✻ Cogitated for 21s") und
-    # Transcript-Zeilen im Pane stehen — Vergangenheitsverben wie
-    # Cogitated/Crunched/Spelunking als Working-Marker klassifizierten jede
-    # idle Pane dauerhaft als working und das comm_v2-Message-Gate oeffnete
-    # nie. Live heisst: "esc to interrupt" in der Statuszeile oder ein
-    # aktiver Spinner mit Ellipsis ("✻ Verbing… (12s"). ✻ Churned bleibt
-    # ausgenommen (Timeout/Stagnation, kein aktiver Turn).
+    # Working markers — only the last 20 lines (not the full history).
+    # ONLY live signals count (live pilot finding 2026-07-20): claude-cli
+    # leaves the COMPLETED turn summary ("✻ Cogitated for 21s") and
+    # transcript lines in the pane — past-tense verbs like
+    # Cogitated/Crunched/Spelunking as working markers classified every
+    # idle pane as working permanently and the comm_v2 message gate never
+    # opened. Live means: "esc to interrupt" in the status line or an
+    # active spinner with ellipsis ("✻ Verbing… (12s"). ✻ Churned stays
+    # excluded (timeout/stagnation, not an active turn).
     local recent
     recent=$(echo "$capture" | tail -20)
     if echo "$recent" | grep -qE 'esc to interrupt|● Bash\(|● Read\(|● Write\(|● Edit\('; then
@@ -204,43 +204,43 @@ detect_turn_state() {
         return
     fi
 
-    # kimi-code working: waehrend eines Turns rendert kimi eine Spinner-Zeile,
-    # die am Turn-Ende vollstaendig verschwindet (kein Vergangenheits-Artefakt
-    # im Transcript). ZWEI belegte Auspraegungen — beide muessen greifen, sonst
-    # klassifiziert der Statuszeilen-Idle-Check unten einen aktiven Turn als
-    # idle (Live-Fund 2026-07-25, K2.7-Prod-Agent):
-    #   a) Mondphasen-Emoji + Mitteldot: ` 🌓 · Tip: …`   (Spike 24.07., K3)
-    #   b) Braille-Spinner + Literal:    ` ⠸ working... · Tip: …` (Prod 25.07.)
-    # Der Literal `working...` allein reicht als Anker fuer (b) — er erscheint
-    # nur in dieser Zeile. Alternation statt Bracket-Klasse: multibyte-sicher
-    # unabhaengig von der grep-Locale.
+    # kimi-code working: during a turn kimi renders a spinner line
+    # that disappears completely at the end of the turn (no past-tense artifact
+    # in the transcript). TWO documented forms — both must match, otherwise
+    # the status-line idle check below classifies an active turn as
+    # idle (live finding 2026-07-25, K2.7 prod agent):
+    #   a) moon-phase emoji + middle dot: ` 🌓 · Tip: …`   (spike 24.07., K3)
+    #   b) braille spinner + literal:     ` ⠸ working... · Tip: …` (prod 25.07.)
+    # The literal `working...` alone suffices as an anchor for (b) — it appears
+    # only on this line. Alternation instead of a bracket class: multibyte-safe
+    # regardless of the grep locale.
     if echo "$recent" | grep -qE '(🌑|🌒|🌓|🌔|🌕|🌖|🌗|🌘) ·|working\.\.\.'; then
         echo "working"
         return
     fi
 
-    # kimi-code idle: die Statuszeile `context: N% (x/256k)` ist immer sichtbar
-    # (idle UND working) — idle ist sie OHNE die Spinner-Zeile (working greift
-    # oben schon). Einheiten klein UND gross zulassen: das Modell bestimmt das
-    # Fenster (`1M` bei K3, `256k` bei K2.7 — Live-Fund 2026-07-25). Kein
-    # claude/openclaude-Pane rendert dieses Format, der Check ist kimi-eindeutig.
+    # kimi-code idle: the status line `context: N% (x/256k)` is always visible
+    # (idle AND working) — idle is it WITHOUT the spinner line (working is
+    # already caught above). Allow lower- AND upper-case units: the model determines the
+    # window (`1M` on K3, `256k` on K2.7 — live finding 2026-07-25). No
+    # claude/openclaude pane renders this format, so the check is kimi-unique.
     if echo "$capture" | tail -8 | grep -qE 'context: [0-9]+%( \([0-9.]+[kKmM]?/[0-9.]+[kKmM]?\))?'; then
         echo "idle"
         return
     fi
 
-    # claude-cli 2.1.x idle: die Inputbox traegt oft Ghost-Text
-    # (Prompt-Suggestions / pending Wakeup-Anzeige) — `^❯ *$` matcht dann
-    # nie. Wenn die Statuszeile OHNE "esc to interrupt" sichtbar ist, ist
-    # der Turn beendet: idle. (Bewusst NACH den Working-Checks — waehrend
-    # eines Turns zeigt die Statuszeile "… · esc to interrupt · …" und
-    # greift oben schon als working.)
+    # claude-cli 2.1.x idle: the input box often carries ghost text
+    # (prompt suggestions / pending wakeup display) — `^❯ *$` then never
+    # matches. If the status line is visible WITHOUT "esc to interrupt", the
+    # turn is over: idle. (Deliberately AFTER the working checks — during
+    # a turn the status line shows "… · esc to interrupt · …" and is
+    # already caught above as working.)
     if echo "$capture" | tail -10 | grep -qE '⏵⏵ bypass permissions|bypass permissions on'; then
         echo "idle"
         return
     fi
 
-    # Fallback Idle: bypass permissions sichtbar (Claude-TUI Statusleiste).
+    # Fallback idle: bypass permissions visible (Claude TUI status bar).
     if echo "$capture" | tail -5 | grep -qE 'bypass permissions'; then
         echo "idle"
         return
@@ -249,7 +249,7 @@ detect_turn_state() {
     echo "unknown"
 }
 
-# Extrahiert die letzte Error-Zeile aus dem Pane (max 200 chars). Fallback: leer.
+# Extracts the last error line from the pane (max 200 chars). Fallback: empty.
 extract_turn_error() {
     local session="${1:?session name required}"
     tmux capture-pane -t "${session}:0" -p -S -100 2>/dev/null \
@@ -258,12 +258,12 @@ extract_turn_error() {
         | cut -c1-200
 }
 
-# Hash der letzten 20 sichtbaren Zeilen (fuer activity-stagnation detection).
-# Portabel ueber beide Welten: Debian-Container haben nur `sha1sum`, macOS-Hosts
-# (Boss/kimi-host) nur `shasum`. Ein fehlendes Kommando hier ist KEIN
-# Schoenheitsfehler: unter `set -e` beendet es poll.sh, der Entrypoint startet
-# neu, und der frische State re-dispatcht den aktiven Task mit /clear — alle
-# ~14s (Vorfall 2026-07-30, Boss' /clear-Spam). Gleicher Output ($hash  -).
+# Hash of the last 20 visible lines (for activity-stagnation detection).
+# Portable across both worlds: Debian containers only have `sha1sum`, macOS hosts
+# (boss/kimi-host) only `shasum`. A missing command here is NOT a
+# cosmetic flaw: under `set -e` it terminates poll.sh, the entrypoint restarts,
+# and the fresh state re-dispatches the active task with /clear — every
+# ~14s (incident 2026-07-30, the boss agent's /clear spam). Same output ($hash  -).
 _turn_sha1() {
     if command -v sha1sum >/dev/null 2>&1; then sha1sum; else shasum -a 1; fi
 }

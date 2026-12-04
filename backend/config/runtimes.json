@@ -15,8 +15,8 @@
     "preferred_context_len": 32768,
     "max_context_len": 131072,
     "gpu_profile": null,
-    "memory_notes": "Remote-hosted Ollama Cloud — authentifiziert via OLLAMA_API_KEY. Fallback für Agents ohne lokale Runtime.",
-    "startup_notes": "Kein Lifecycle — Ollama betreibt den Endpoint.",
+    "memory_notes": "Remote-hosted Ollama Cloud — authenticates via OLLAMA_API_KEY. Fallback for agents without a local runtime.",
+    "startup_notes": "No lifecycle — Ollama operates the endpoint.",
     "ui_order": 6,
     "enabled": true
   },
@@ -36,8 +36,8 @@
     "preferred_context_len": 262144,
     "max_context_len": 500000,
     "gpu_profile": null,
-    "memory_notes": "ADR-066: Display-Anker für den host-side Grok Build CLI Harness. Der `grok`-Binary spricht ausschliesslich mit der xAI-Cloud über die eigene OAuth-Session (~/.grok/auth.json, Auto-Refresh) — MC injiziert KEINE Provider-Env (kein OPENAI_*/ANTHROPIC_*), Endpoint/Modell hier sind rein informativ. Protokoll 'grok' (harness_compat): nur der grok-Harness bindet diese Runtime.",
-    "startup_notes": "Kein MC-Lifecycle für das Modell — xAI betreibt den Endpoint. Der host-side grok-bridge.py (launchd com.mc.grok-bridge) pollt MC und startet pro Dispatch einen headless `grok --output-format streaming-json`. Login headless via 'grok login --device-auth'.",
+    "memory_notes": "ADR-066: display anchor for the host-side Grok Build CLI harness. The `grok` binary talks exclusively to the xAI cloud through its own OAuth session (~/.grok/auth.json, auto-refresh) — MC injects NO provider env (no OPENAI_*/ANTHROPIC_*), endpoint/model here are purely informational. Protocol 'grok' (harness_compat): only the grok harness binds this runtime.",
+    "startup_notes": "No MC lifecycle for the model — xAI operates the endpoint. The host-side grok-bridge.py (launchd com.mc.grok-bridge) polls MC and starts a headless `grok --output-format streaming-json` per dispatch. Headless login via 'grok login --device-auth'.",
     "ui_order": 11,
     "enabled": true,
     "single_instance": true
@@ -58,8 +58,8 @@
     "preferred_context_len": null,
     "max_context_len": null,
     "gpu_profile": null,
-    "memory_notes": "ADR-082: Display-Anker fuer Jarvis' Sprach-Kanal. Der voice-worker (docker-compose Profil 'voice') spricht Realtime-Speech mit OpenAI und liest Provider/Modell pro Anruf aus der Bindung (GET /api/v1/agent/voice/config) — MC injiziert kein OPENAI_API_KEY, der bleibt in der Container-Env. Protokoll 'voice' (harness_compat): nur der jarvis-Harness bindet diese Runtime.",
-    "startup_notes": "Kein MC-Lifecycle — OpenAI betreibt den Endpoint. Wechsel wirkt ab dem naechsten Anruf, kein Container-Neustart.",
+    "memory_notes": "ADR-082: display anchor for Jarvis' voice channel. The voice-worker (docker-compose profile 'voice') speaks realtime speech with OpenAI and reads provider/model per call from the binding (GET /api/v1/agent/voice/config) — MC does not inject OPENAI_API_KEY, it stays in the container env. Protocol 'voice' (harness_compat): only the jarvis harness binds this runtime.",
+    "startup_notes": "No MC lifecycle — OpenAI operates the endpoint. A switch takes effect from the next call, no container restart.",
     "ui_order": 13,
     "enabled": true,
     "single_instance": true
@@ -80,8 +80,8 @@
     "preferred_context_len": null,
     "max_context_len": null,
     "gpu_profile": null,
-    "memory_notes": "ADR-082: Display-Anker fuer Jarvis' Sprach-Kanal, xAI-Arm (Fallback bei OpenAI-Ausfall, ehem. ADR-060 Default vor dem Runtime-Picker). MC injiziert kein XAI_API_KEY, der bleibt in der Container-Env. Protokoll 'voice' (harness_compat): nur der jarvis-Harness bindet diese Runtime.",
-    "startup_notes": "Kein MC-Lifecycle — xAI betreibt den Endpoint. Wechsel wirkt ab dem naechsten Anruf, kein Container-Neustart.",
+    "memory_notes": "ADR-082: display anchor for Jarvis' voice channel, xAI arm (fallback when OpenAI is down, formerly the ADR-060 default before the runtime picker). MC does not inject XAI_API_KEY, it stays in the container env. Protocol 'voice' (harness_compat): only the jarvis harness binds this runtime.",
+    "startup_notes": "No MC lifecycle — xAI operates the endpoint. A switch takes effect from the next call, no container restart.",
     "ui_order": 14,
     "enabled": true,
     "single_instance": true
@@ -102,8 +102,8 @@
     "preferred_context_len": null,
     "max_context_len": null,
     "gpu_profile": null,
-    "memory_notes": "ADR-083: Display-Anker fuer Jarvis' GPT-Live-Arm (Full-Duplex OpenAI Live API, v1/live/sessions, disjunktes Wire-Protokoll von Realtime — classify_voice_api leitet api='live' aus model_identifier 'gpt-live-1' ab, ADR-082). Gleicher runtime_type wie 'voice-openai' (beide Protokoll 'voice', Provider 'openai' — classify_voice_api unterscheidet nach Modellname, nicht runtime_type). Separate Zeile statt model_identifier auf 'voice-openai' zu aendern, damit Realtime jederzeit ohne Datenverlust im Runtime-Picker waehlbar bleibt. MC injiziert kein OPENAI_API_KEY, der bleibt in der Container-Env. Braucht das GPT-Live-Plugin im Image (livekit-plugins-openai >= 1.8.1, gepinnt in voice_worker/requirements.txt) — ohne das faellt der Worker laut auf Realtime zurueck (siehe entrypoint()-Guard).",
-    "startup_notes": "Kein MC-Lifecycle — OpenAI betreibt den Endpoint. Wechsel wirkt ab dem naechsten Anruf, kein Container-Neustart. Nach dem Seed im Runtime-Picker manuell an Jarvis binden (Seed bindet nichts automatisch).",
+    "memory_notes": "ADR-083: display anchor for Jarvis' GPT-Live arm (full-duplex OpenAI Live API, v1/live/sessions, wire protocol disjoint from Realtime — classify_voice_api derives api='live' from model_identifier 'gpt-live-1', ADR-082). Same runtime_type as 'voice-openai' (both protocol 'voice', provider 'openai' — classify_voice_api distinguishes by model name, not runtime_type). Separate row instead of changing model_identifier on 'voice-openai', so Realtime stays selectable in the runtime picker at any time without data loss. MC does not inject OPENAI_API_KEY, it stays in the container env. Needs the GPT-Live plugin in the image (livekit-plugins-openai >= 1.8.1, pinned in voice_worker/requirements.txt) — without it the worker loudly falls back to Realtime (see entrypoint() guard).",
+    "startup_notes": "No MC lifecycle — OpenAI operates the endpoint. A switch takes effect from the next call, no container restart. After seeding, bind it to Jarvis manually in the runtime picker (the seed binds nothing automatically).",
     "ui_order": 15,
     "enabled": true,
     "single_instance": true
@@ -124,8 +124,8 @@
     "preferred_context_len": 200000,
     "max_context_len": 1000000,
     "gpu_profile": null,
-    "memory_notes": "Anthropic Pro/Max Subscription via CLAUDE_CODE_OAUTH_TOKEN (env) oder macOS Keychain (host). 1M Context-Window. Rate-Limit pro Account pooled.",
-    "startup_notes": "Kein Lifecycle — Anthropic betreibt den Endpoint. Auth via 'claude setup-token' (1-Jahres-OAuth-Token) oder Keychain.",
+    "memory_notes": "Anthropic Pro/Max Subscription via CLAUDE_CODE_OAUTH_TOKEN (env) or macOS keychain (host). 1M context window. Rate limit pooled per account.",
+    "startup_notes": "No lifecycle — Anthropic operates the endpoint. Auth via 'claude setup-token' (1-year OAuth token) or keychain.",
     "ui_order": 7,
     "enabled": true
   },
@@ -145,8 +145,8 @@
     "preferred_context_len": 200000,
     "max_context_len": 1000000,
     "gpu_profile": null,
-    "memory_notes": "Anthropic Pro/Max Subscription via CLAUDE_CODE_OAUTH_TOKEN (env) oder macOS Keychain (host). 1M Context-Window. Rate-Limit pro Account pooled.",
-    "startup_notes": "Kein Lifecycle — Anthropic betreibt den Endpoint. Auth via 'claude setup-token' (1-Jahres-OAuth-Token) oder Keychain.",
+    "memory_notes": "Anthropic Pro/Max Subscription via CLAUDE_CODE_OAUTH_TOKEN (env) or macOS keychain (host). 1M context window. Rate limit pooled per account.",
+    "startup_notes": "No lifecycle — Anthropic operates the endpoint. Auth via 'claude setup-token' (1-year OAuth token) or keychain.",
     "ui_order": 8,
     "enabled": true
   }

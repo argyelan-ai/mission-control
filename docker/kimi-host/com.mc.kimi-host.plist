@@ -3,12 +3,12 @@
 <!--
   com.mc.kimi-host — Kimi Code CLI als Host-Agent (launchd).
 
-  Beispiel-Plist: YOUR_USER durch den macOS-Usernamen ersetzen und nach
-  ~/Library/LaunchAgents/com.mc.kimi-host.plist kopieren. bootstrap_kimi_agent
-  lädt sie via `launchctl bootstrap gui/<uid>`.
+  Example plist: replace YOUR_USER with the macOS username and copy it to
+  ~/Library/LaunchAgents/com.mc.kimi-host.plist. bootstrap_kimi_agent
+  loads it via `launchctl bootstrap gui/<uid>`.
 
-  WICHTIG (Lesson Grok-Bridge 23.07.): `launchctl kickstart -k` lädt geänderte
-  EnvironmentVariables NICHT neu — nach Plist-Env-Änderung immer
+  IMPORTANT (lesson Grok bridge 23.07.): `launchctl kickstart -k` does NOT reload changed
+  EnvironmentVariables — after a plist env change always use
   `launchctl bootout gui/<uid>/com.mc.kimi-host` + `launchctl bootstrap`.
 -->
 <plist version="1.0">

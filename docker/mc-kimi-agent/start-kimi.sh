@@ -1,21 +1,21 @@
 #!/bin/bash
-# start-kimi.sh — Kimi-Code-Launcher mit SOUL.md/CARD.md als Agenten-Identität.
+# start-kimi.sh — Kimi Code launcher with SOUL.md/CARD.md as the agent identity.
 #
-# Wird von entrypoint.sh via tmux aufgerufen. Drei Aufgaben:
+# Called by entrypoint.sh via tmux. Three tasks:
 #
-#   1. /home/agent/.claude/.env sourcen wenn vorhanden (MC-Render-Konvention —
-#      der Ordner heisst historisch claude-config, ist aber der harness-
-#      neutrale MC-Config-Mount der ganzen Flotte).
+#   1. Source /home/agent/.claude/.env if present (MC render convention —
+#      the folder is historically called claude-config, but is the harness-
+#      neutral MC config mount of the whole fleet).
 #
-#   2. SOUL-Brücke: Kimi kennt kein --append-system-prompt, lädt aber
-#      AGENTS.md aus dem Startverzeichnis automatisch als Projekt-Identität
-#      (Spike 2026-07-24: AGENTS.md-Instruktion gewinnt gegen die Default-
-#      Identität; --agent-file ist experimental-only und daher ungeeignet).
-#      CARD.md (Context-Economy Opt-in) > SOUL.md, gleiches Fallback wie
+#   2. SOUL bridge: Kimi has no --append-system-prompt, but loads
+#      AGENTS.md from the start directory automatically as project identity
+#      (spike 2026-07-24: the AGENTS.md instruction wins against the default
+#      identity; --agent-file is experimental-only and therefore unsuitable).
+#      CARD.md (context-economy opt-in) > SOUL.md, same fallback as
 #      start-claude.sh.
 #
-#   3. kimi starten — --auto (voll autonom, kein Permission-Prompt) ist das
-#      Flotten-Äquivalent zu claude --dangerously-skip-permissions.
+#   3. Start kimi — --auto (fully autonomous, no permission prompt) is the
+#      fleet equivalent of claude --dangerously-skip-permissions.
 
 set -eu
 
@@ -31,9 +31,9 @@ if [ -f "$ENV_FILE" ]; then
     set +a
 fi
 
-# SOUL → AGENTS.md Brücke. Kopie statt Symlink: der Mount-Ordner und $HOME
-# sind verschiedene Filesysteme, und eine Kopie friert den Stand pro
-# Session-Start ein (Sync-Config + Window-Respawn liefert den frischen Stand).
+# SOUL → AGENTS.md bridge. Copy instead of symlink: the mount folder and $HOME
+# are different filesystems, and a copy freezes the state per
+# session start (sync-config + window respawn delivers the fresh state).
 if [ -s "$CARD_FILE" ]; then
     cp "$CARD_FILE" /home/agent/AGENTS.md
 fi

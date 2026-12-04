@@ -1,18 +1,18 @@
 """Backfill existing TaskDeliverables into BoardMemory.
 
-Vor dem Fix (commit 29b5fc9) haben Agents Deliverables registriert ohne dass
-ein BoardMemory-Eintrag erzeugt wurde. Dieses Script erstellt retroaktiv je
-einen Memory-Eintrag pro existierendem Deliverable, getaggt mit
-"backfilled" damit er von normalen Eintraegen unterscheidbar ist.
+Before the fix (commit 29b5fc9) agents registered deliverables without a
+BoardMemory entry being created. This script retroactively creates one
+memory entry per existing deliverable, tagged with
+"backfilled" so it can be told apart from normal entries.
 
-Idempotent: ein Deliverable das bereits einen Memory-Eintrag mit Tag
-"deliverable:<id>" hat, wird uebersprungen.
+Idempotent: a deliverable that already has a memory entry with tag
+"deliverable:<id>" is skipped.
 
-Aufruf (im Backend-Container):
+Usage (inside the backend container):
     docker compose exec -T -u mcuser -e PYTHONPATH=/app backend \\
         python3 /app/scripts/backfill-deliverables-to-memory.py
 
-Oder vom Host mit Bind-Mount des scripts-Ordners:
+Or from the host with a bind mount of the scripts folder:
     docker cp scripts/backfill-deliverables-to-memory.py \\
         mission-control-backend-1:/tmp/backfill.py
     docker compose exec -T -u mcuser -e PYTHONPATH=/app backend python3 /tmp/backfill.py
@@ -50,8 +50,8 @@ async def main() -> int:
         deliverables = list(result.all())
         print(f"scanning {len(deliverables)} deliverables...")
 
-        # Set aller existierenden deliverable:<id> Tags (in Python filtern — JSONB-LIKE
-        # funktioniert nicht portabel via ORM, und N Deliverables sind typisch klein).
+        # Set of all existing deliverable:<id> tags (filter in Python — JSONB LIKE
+        # does not work portably via the ORM, and N deliverables are typically small).
         mem_res = await db.exec(select(BoardMemory))
         linked_ids: set[str] = set()
         for m in mem_res.all():
