@@ -4479,6 +4479,12 @@
       "resultFailed": "failed",
       "restartHint": "Restarts the model running on this box.",
       "restartMultiNodeHint": "Multi-node runtime: both boxes are stopped and started together."
+    },
+    "typeWords": {
+      "flask_wol": "Wake-on-LAN box",
+      "openai_compatible": "OpenAI-compatible",
+      "cloud": "Cloud API",
+      "ssh_process": "SSH process"
     }
   },
   "bench": {

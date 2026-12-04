@@ -36,17 +36,8 @@ import { useHeadConflictText } from "@/components/heads/HeadOccupancy";
 import { fmtCtx } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { isWakeHelperDown } from "./wakeHelper";
+import { useTypeLabel } from "./runtimeTypeLabel";
 
-// typeLabel inlined from RuntimeListCard.tsx (that component doesn't exist on
-// this branch yet — Task 1/5 own its reintroduction). Copied verbatim from
-// the runtimes-redesign reference so the label text doesn't drift.
-const TYPE_LABELS: Record<string, string> = {
-  vllm_docker: "vLLM Docker", lmstudio: "LM Studio", unsloth: "Unsloth",
-  flask_wol: "Wake-on-LAN box", openai_compatible: "OpenAI-compatible",
-  cloud: "Cloud API", hermes: "Hermes", grok: "Grok", kimi: "Kimi",
-  omp: "OMP", llamacpp_docker: "llama.cpp",
-};
-const typeLabel = (t: string) => TYPE_LABELS[t] ?? t;
 
 // ── Section divider ────────────────────────────────────────────────────────
 
@@ -390,6 +381,7 @@ export function RuntimeDetailPanel({
 function RuntimeDetailBody({ runtime, live }: { runtime: Runtime; live?: RuntimeLiveStatus }) {
   const t = useTranslations("runtimes");
   const tSlot = useTranslations("runtimes.slot");
+  const typeLabel = useTypeLabel();
   const queryClient = useQueryClient();
   // A failed action reads as an error (error colour, role="alert") — the
   // same look as the box card's Wake (round-7 L5 re-check).
