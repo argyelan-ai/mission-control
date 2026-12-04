@@ -151,7 +151,8 @@ function MainRow({
             onMove(e.key === "ArrowUp" ? -1 : 1);
           }
         }}
-        className="hidden md:flex items-center justify-center w-6 h-11 -ml-1 rounded-md cursor-grab active:cursor-grabbing touch-none"
+        // Glyph flush left, so the grip's dots stand on the group heading's edge (K9).
+        className="hidden md:flex items-center justify-start w-6 h-11 -ml-1 rounded-md cursor-grab active:cursor-grabbing touch-none"
         style={{ color: C.textMuted }}
       >
         <GripVertical size={16} aria-hidden />
@@ -290,7 +291,9 @@ export function NavigationSection(_: SectionBodyProps) {
   const mainById = new Map(layout.main.map((p) => [p.id, p]));
 
   return (
-    <div data-region="settings-navigation" data-testid="settings-navigation">
+    // A list, not a form: kept narrow on the desktop so ⋯ stands near the
+    // names and the lead stays under ~72 characters (K5).
+    <div data-region="settings-navigation" data-testid="settings-navigation" className="max-w-xl">
       <div className="mb-6">
         <h2 className="text-base font-semibold" style={{ color: C.textPrimary }}>
           {t("title")}
@@ -347,7 +350,7 @@ export function NavigationSection(_: SectionBodyProps) {
         </Group>
       )}
 
-      <div className="pt-6">
+      <div className="pt-6 pb-6">
         <button
           type="button"
           data-testid="nav-reset"
