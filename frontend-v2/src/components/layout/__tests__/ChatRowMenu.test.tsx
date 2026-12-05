@@ -194,6 +194,24 @@ describe("chat list row menu", () => {
     await userEvent.keyboard("{Escape}");
   });
 
+  it("touch devices: every row shows its tappable '…' and keeps its time visible, not only the open chat", async () => {
+    setPhone(true);
+    wrap();
+    await waitFor(() => expect(screen.getAllByTestId("chat-list-row")).toHaveLength(4));
+    // No row is open here (pathname /models) — the "…" used to be hidden and
+    // untappable on all of them on a phone, which has no hover.
+    for (const key of ["chat:c-2", "agent:a1", "group:g1"]) {
+      expect(row(key).getAttribute("aria-current")).toBeNull();
+      const cls = more(key)!.className.split(/\s+/);
+      expect(cls).toContain("[@media(hover:none)]:opacity-100");
+      expect(cls).toContain("[@media(hover:none)]:pointer-events-auto");
+      // A 48px wide button over the full 44px row height: tap target >= 44px.
+      expect(cls).toContain("w-12");
+      // The row leaves room so the time sits left of the "…", not under it.
+      expect(row(key).className.split(/\s+/)).toContain("[@media(hover:none)]:pr-12");
+    }
+  });
+
   it("a viewer who is no admin gets no record menus (the writes are admin-only)", async () => {
     user.current = { id: "u2", role: "operator" };
     wrap();
