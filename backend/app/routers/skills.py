@@ -297,6 +297,7 @@ async def update_agent_skills(
 
     # CLI plugins update
     cli_synced = False
+    cli_note: str | None = None
     worker_restarted = False
     if body.update_cli_plugins:
         # Everything the on-disk render needs is resolved BEFORE the DB write,
@@ -352,11 +353,26 @@ async def update_agent_skills(
 
         # Render settings.json + installed_plugins.json to disk
         if is_cli_bridge:
-            written = sync_agent_plugins_to_disk(
-                agent_slug, current_prompt, current_model, body.cli_plugins,
-                turn_signal_hooks=settings_extras_for(getattr(agent, "harness", None), _rt),
-            )
+            try:
+                written = sync_agent_plugins_to_disk(
+                    agent_slug, current_prompt, current_model, body.cli_plugins,
+                    turn_signal_hooks=settings_extras_for(getattr(agent, "harness", None), _rt),
+                )
+            except OSError as e:  # e.g. PluginSyncRefused: symlinked folder
+                logger.error("Plugin sync for %s refused/failed: %s", agent.name, e)
+                written = {"refused": False}
+                cli_note = f"error: {e}"
             cli_synced = all(written.values())
+            if getattr(written, "refused", None):
+                # settings.json (soul/model) was written; the plugin part was
+                # refused (e.g. symlinked plugins folder) → not synced.
+                cli_synced = False
+                cli_note = f"plugin folders not synced: {written.refused}"
+            if getattr(written, "library_missing", False):
+                # Plugin folders unchanged → not synced, and no restart.
+                from app.services.plugin_manager import PLUGIN_LIBRARY_MISSING_NOTE
+                cli_synced = False
+                cli_note = PLUGIN_LIBRARY_MISSING_NOTE
 
             # Restart worker/container so new plugin files take effect
             worker_restarted = False
@@ -459,6 +475,7 @@ async def update_agent_skills(
         "changed": changed or body.update_cli_plugins or body.update_cli_skills,
         "gateway_synced": False,  # Phase 29: gateway sync removed
         "cli_synced": cli_synced,
+        "cli_note": cli_note,
         "skills_synced": skills_synced,
         "skills_note": skills_note,
         "worker_restarted": worker_restarted,
