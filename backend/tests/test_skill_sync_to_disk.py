@@ -803,3 +803,20 @@ def test_manifest_is_world_readable(tmp_path, monkeypatch):
         os.umask(old)
     m = _agent_skills_dir(tmp_path, "ag") / MANAGED_SKILLS_MANIFEST
     assert stat.S_IMODE(m.stat().st_mode) & 0o044 == 0o044
+
+
+def test_files_written_under_umask_022_are_exactly_0644(tmp_path, monkeypatch):
+    """Like the old write_text under the usual umask 022: new files MC
+    writes are exactly 0644 (mkstemp alone would leave 0600)."""
+    from app.services.plugin_manager import _atomic_write_text
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    old = os.umask(0o022)
+    try:
+        _atomic_write_text(tmp_path / "new.json", "{}")
+        sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE((tmp_path / "new.json").stat().st_mode) == 0o644
+    manifest = _agent_skills_dir(tmp_path, "ag") / MANAGED_SKILLS_MANIFEST
+    assert stat.S_IMODE(manifest.stat().st_mode) == 0o644
