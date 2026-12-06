@@ -402,8 +402,21 @@ async def update_agent_skills(
         if agent.agent_runtime == "cli-bridge":
             agent_slug = agent.name.lower().replace(" ", "-")
             from app.services.plugin_manager import sync_agent_skills_to_disk
-            result = sync_agent_skills_to_disk(agent_slug, body.cli_skills)
-            skills_synced = all(result.values()) if result else True
+            try:
+                result = sync_agent_skills_to_disk(agent_slug, body.cli_skills)
+            except OSError as e:  # e.g. SkillSyncRefused: symlinked folder
+                logger.error("Skills sync for %s refused/failed: %s", agent.name, e)
+                result = None
+                skills_note = f"error: {e}"
+            skills_synced = result is not None and (all(result.values()) if result else True)
+            kept = getattr(result, "collisions", None)
+            if kept:
+                skills_note = f"agent's own version kept: {', '.join(kept)}"
+            if getattr(result, "library_missing", False):
+                # Nothing changed on disk → not synced, and no restart.
+                from app.services.docker_agent_sync import SKILLS_LIBRARY_MISSING_STATUS
+                skills_synced = False
+                skills_note = SKILLS_LIBRARY_MISSING_STATUS
 
             # Restart container if skills have changed
             if skills_synced and not worker_restarted:

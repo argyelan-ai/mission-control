@@ -606,7 +606,13 @@ async def sync_docker_agent_files(
     try:
         from app.services.plugin_manager import sync_agent_skills_to_disk
         skill_sync = sync_agent_skills_to_disk(slug, agent.cli_skills)
-        results["skills"] = f"synced ({sum(1 for v in skill_sync.values() if v is True)} ok)"
+        if getattr(skill_sync, "library_missing", False):
+            results["skills"] = SKILLS_LIBRARY_MISSING_STATUS
+        else:
+            results["skills"] = f"synced ({sum(1 for v in skill_sync.values() if v is True)} ok)"
+        kept = getattr(skill_sync, "collisions", [])
+        if kept:
+            results["skills"] += f"; agent's own version kept: {', '.join(kept)}"
     except Exception as e:
         logger.error("Skills sync for %s failed: %s", agent.name, e)
         results["skills"] = f"error: {e}"
@@ -617,6 +623,10 @@ async def sync_docker_agent_files(
 
     logger.info("sync_docker_agent_files(%s) -> %s", agent.name, results)
     return results
+
+
+#: Status when the skills library is missing/empty: the sync changed nothing.
+SKILLS_LIBRARY_MISSING_STATUS = "skipped: skills library missing or empty, nothing changed"
 
 
 def host_skills_dir(agent: Agent) -> Path:
@@ -635,11 +645,14 @@ def sync_host_agent_skills(agent: Agent) -> str:
     with the native host launcher (capability matrix:
     ``host_native_launcher``). Never raises. Returns a status string:
 
-    * ``synced (N ok)`` — every assigned skill is on disk;
+    * ``synced (N ok)`` — every assigned skill is on disk (suffix
+      ``; agent's own version kept: x`` when the agent has its own folder
+      of an assigned name, which MC leaves in place);
     * ``partial: ...`` — assigned names that are not in the skills library
       (``sync_agent_skills_to_disk`` skips those silently);
     * ``error: ...`` — the copy failed;
-    * ``skipped (...)`` — harness without an MC skills folder, nothing written.
+    * ``skipped (...)`` — harness without an MC skills folder, nothing written;
+    * ``skipped: skills library missing or empty, nothing changed``.
     """
     from app.services.harness_compat import capabilities_for
     from app.services.plugin_manager import sync_agent_skills_to_disk
@@ -657,6 +670,8 @@ def sync_host_agent_skills(agent: Agent) -> str:
     except Exception as e:
         logger.error("sync_host_agent_skills(%s): %s", agent.name, e)
         return f"error: {e}"
+    if getattr(skill_sync, "library_missing", False):
+        return SKILLS_LIBRARY_MISSING_STATUS
     failed = sorted(k for k, v in skill_sync.items() if v is not True)
     if failed:
         return f"error: copy failed for {', '.join(failed)}"
@@ -666,7 +681,11 @@ def sync_host_agent_skills(agent: Agent) -> str:
     )
     if missing:
         return f"partial: not in the skills library: {', '.join(missing)}"
-    return f"synced ({len(skill_sync)} ok)"
+    status = f"synced ({len(skill_sync)} ok)"
+    kept = getattr(skill_sync, "collisions", [])
+    if kept:
+        status += f"; agent's own version kept: {', '.join(kept)}"
+    return status
 
 
 def host_launcher_skills_gap(agent: Agent) -> str | None:
