@@ -516,6 +516,33 @@ def _inside_real_dirs(plugin_out: Path, rel: str) -> bool:
     return True
 
 
+def _refusal_reason(e: OSError) -> str:
+    """Status text for a refused plugin part."""
+    return str(e) if isinstance(e, PluginSyncRefused) else f"{type(e).__name__}: {e}"
+
+
+def _own_non_library_settings(agent_dir: Path, cfg: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The agent's own ``enabledPlugins`` / ``extraKnownMarketplaces`` entries
+    for names outside the MC library, read from the existing settings.json.
+    Used when the plugin part is refused (no manifest/plan available):
+    library names are always MC's, so only non-library ones are carried."""
+    try:
+        _refuse_unless_real_dir_under(agent_dir, cfg, PluginSyncRefused)
+        old = _read_agent_dict(cfg / "settings.json")
+        mc_keys = {p.key for p in list_available_plugins()}
+        mc_markets = set(get_known_marketplaces())
+    except OSError:
+        return {}, {}
+
+    def _outside(d: object, library: set[str]) -> dict[str, Any]:
+        if not isinstance(d, dict):
+            return {}
+        return {k: v for k, v in d.items() if isinstance(k, str) and k not in library}
+
+    return (_outside(old.get("enabledPlugins"), mc_keys),
+            _outside(old.get("extraKnownMarketplaces"), mc_markets))
+
+
 def _plan_plugin_part(
     agent_slug: str, agent_dir: Path, plugin_out: Path,
     cli_plugins: list[str] | None, written: "PluginSyncResult", recheck: Any,
@@ -783,16 +810,22 @@ def sync_agent_plugins_to_disk(
 
     # ── 1. Plan the plugin part. A refusal here never blocks settings.json
     #       (soul prompt, model): it is written below without carry-over.
+    #       Any OSError counts as a refusal here (cache/ planted as a file or
+    #       FIFO, chmod 000, ...): the agent's folder is not usable.
     plan: dict[str, Any] | None = None
     try:
         plan = _plan_plugin_part(agent_slug, agent_dir, plugin_out, cli_plugins,
                                  written, _recheck)
-    except PluginSyncRefused as e:
-        written.refused = str(e)
-        logger.error("Plugin part for %s refused: %s", agent_slug, e)
+    except OSError as e:  # PluginSyncRefused is an OSError too
+        written.refused = _refusal_reason(e)
+        logger.error("Plugin part for %s refused: %s", agent_slug, written.refused)
 
-    agent_enabled = plan["agent_enabled"] if plan else {}
-    agent_extra = plan["agent_extra"] if plan else {}
+    if plan:
+        agent_enabled, agent_extra = plan["agent_enabled"], plan["agent_extra"]
+    else:
+        # Refused: still keep the agent's own non-library entries, so a
+        # temporary refusal does not cost the agent its own plugins.
+        agent_enabled, agent_extra = _own_non_library_settings(agent_dir, cfg)
 
     # ── 2. settings.json — canonical (parent) + claude-config mirror.
     # Docker mounts claude-config/ as /home/agent/.claude/, and openclaude reads
@@ -858,11 +891,11 @@ def sync_agent_plugins_to_disk(
         return written
     try:
         _apply_plugin_part(agent_slug, plugin_out, cli_plugins, plan, written, _recheck)
-    except PluginSyncRefused as e:
-        written.refused = str(e)
+    except OSError as e:  # late refusal or I/O error: settings.json is written
+        written.refused = _refusal_reason(e)
         written["cache"] = False
         written["marketplaces"] = False
-        logger.error("Plugin part for %s refused: %s", agent_slug, e)
+        logger.error("Plugin part for %s refused: %s", agent_slug, written.refused)
     return written
 
 

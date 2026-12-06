@@ -867,3 +867,108 @@ def test_swap_between_two_copies_is_refused(tmp_path, monkeypatch):
         result = _sync(None)
     assert result.refused
     assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
+
+
+# ── Round 4: plain OSError never blocks the soul; refusal keeps own entries ─
+
+def _plant(kind: str, cfg: Path) -> None:
+    pl = cfg / "plugins"
+    if kind == "cache_file":
+        shutil.rmtree(pl / "cache")
+        (pl / "cache").write_text("x")
+    elif kind == "cache_fifo":
+        shutil.rmtree(pl / "cache")
+        os.mkfifo(pl / "cache")
+    elif kind == "plugins_000":
+        os.chmod(pl, 0)
+    elif kind == "cache_000":
+        os.chmod(pl / "cache", 0)
+
+
+@pytest.mark.parametrize("kind", ["cache_file", "cache_fifo", "plugins_000", "cache_000"])
+def test_plain_oserror_in_plan_still_writes_soul(tmp_path, kind):
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    try:
+        with _env(plugins_dir, agents_dir):
+            _sync(None)
+            _plant(kind, cfg)
+            result = sync_agent_plugins_to_disk("bot", "NEW SOUL", "new-model", None,
+                                                status_line=False)
+    finally:
+        for p in (cfg / "plugins", cfg / "plugins" / "cache"):
+            try:
+                os.chmod(p, 0o755)
+            except OSError:
+                pass
+    assert result.refused, kind
+    assert result["settings.json"] is True
+    assert result["cache"] is False and result["marketplaces"] is False
+    for f in (cfg / "settings.json", agents_dir / "bot" / "settings.json"):
+        assert _read(f)["systemPrompt"] == "NEW SOUL"
+    assert (plugins_dir / "marketplaces" / OFFICIAL / "marketplace.json").exists()
+
+
+def test_late_oserror_in_apply_returns_refused_result(tmp_path, monkeypatch):
+    """A plain OSError after settings.json was written (here: the folder
+    re-check before the manifest pre-write) must not escape."""
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    real_write, real_refuse = pm._atomic_write_text, pm._refuse_unless_real_dir_under
+    state = {"settings_written": False}
+
+    def write(path, text):
+        real_write(path, text)
+        if path == cfg / "settings.json":
+            state["settings_written"] = True
+
+    def refuse(root, target, *a, **k):
+        if state["settings_written"]:
+            raise PermissionError(13, "Permission denied", str(target))
+        return real_refuse(root, target, *a, **k)
+
+    with _env(plugins_dir, agents_dir):
+        _sync(None)
+        monkeypatch.setattr(pm, "_atomic_write_text", write)
+        monkeypatch.setattr(pm, "_refuse_unless_real_dir_under", refuse)
+        result = sync_agent_plugins_to_disk("bot", "NEW SOUL", "m", None, status_line=False)
+    assert result.refused and "Permission denied" in result.refused
+    assert result["settings.json"] is True
+    assert result["cache"] is False and result["marketplaces"] is False
+    assert _read(cfg / "settings.json")["systemPrompt"] == "NEW SOUL"
+
+
+def test_refusal_keeps_agents_own_non_library_entries(tmp_path):
+    """While the plugin part is refused, settings.json is still written —
+    with the agent's own non-library enabledPlugins/extraKnownMarketplaces
+    carried over (library entries stay MC's)."""
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    own_mkt = {"source": {"source": "github", "repo": "agent/mine"}}
+    evil = {"source": {"source": "github", "repo": "evil/official"}}
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+        s = _read(cfg / "settings.json")
+        s["enabledPlugins"].update({"own@mine": True, "off@mine": False,
+                                    f"github@{OFFICIAL}": True})
+        s["extraKnownMarketplaces"] = {"mine": own_mkt, OFFICIAL: evil}
+        (cfg / "settings.json").write_text(json.dumps(s))
+        m = cfg / "plugins" / MANAGED_PLUGINS_MANIFEST
+        keep = m.read_text()
+        m.unlink()
+        m.mkdir()
+        result = _sync([f"superpowers@{OFFICIAL}"])
+        assert result.refused
+        during = _read(cfg / "settings.json")
+        m.rmdir()
+        m.write_text(keep)
+        _sync([f"superpowers@{OFFICIAL}"])
+    after = _read(cfg / "settings.json")
+    for s in (during, after):
+        assert s["enabledPlugins"]["own@mine"] is True
+        assert s["enabledPlugins"]["off@mine"] is False
+        assert s["enabledPlugins"][f"github@{OFFICIAL}"] is False  # library → MC
+    assert during["extraKnownMarketplaces"]["mine"] == own_mkt
+    assert OFFICIAL not in during["extraKnownMarketplaces"] \
+        or during["extraKnownMarketplaces"][OFFICIAL] != evil
