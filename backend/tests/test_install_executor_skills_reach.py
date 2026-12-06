@@ -232,7 +232,7 @@ async def test_host_writer_syncs_skills_for_claude_only(
     r_hermes = await sync_host_agent_files(async_session, hermes)
 
     claude_skills = claude_ws / "claude-config" / ".claude" / "skills"
-    assert sorted(p.name for p in claude_skills.iterdir()) == ["alpha-skill", "beta-skill"]
+    assert sorted(p.name for p in claude_skills.iterdir() if p.is_dir()) == ["alpha-skill", "beta-skill"]
     assert r_claude["skills"].startswith("synced")
     assert not (hermes_ws / "claude-config" / ".claude").exists()
     assert "skills" not in r_hermes or r_hermes["skills"].startswith("skipped")
@@ -254,7 +254,7 @@ async def test_host_writer_drops_unassigned_skill(
     await sync_host_agent_files(async_session, agent)
 
     skills = ws / "claude-config" / ".claude" / "skills"
-    assert sorted(p.name for p in skills.iterdir()) == ["beta-skill"]
+    assert sorted(p.name for p in skills.iterdir() if p.is_dir()) == ["beta-skill"]
 
 
 def test_host_launcher_loads_the_config_dir_skills():
