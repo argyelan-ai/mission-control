@@ -315,3 +315,211 @@ def test_symlinked_marketplace_cache_folder_is_never_traversed(tmp_path):
         _sync(["mem@thedotmack"])    # copy path
     assert (outside / "mem" / "keep.txt").exists()
     assert not (outside / "mem" / "1.0.0").exists()
+
+
+# ── Hardening (same review findings as the skills sync) ───────────────────
+
+import os
+import shutil
+
+import pytest
+
+from app.services.plugin_manager import PluginSyncRefused
+
+
+def test_symlinked_plugins_folder_is_refused(tmp_path):
+    """claude-config/plugins → the shared library: never migrate/remove there."""
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    shutil.rmtree(cfg / "plugins")
+    os.symlink(plugins_dir, cfg / "plugins")
+    before = sorted(str(p.relative_to(plugins_dir)) for p in plugins_dir.rglob("*"))
+    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
+        _sync([])
+    assert sorted(str(p.relative_to(plugins_dir)) for p in plugins_dir.rglob("*")) == before
+
+
+def test_symlinked_claude_config_is_refused(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    shutil.move(str(_out(agents_dir)), str(elsewhere))
+    os.symlink(elsewhere, _out(agents_dir))
+    (elsewhere / "settings.json").write_text("KEEP")
+    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
+        _sync([])
+    assert (elsewhere / "settings.json").read_text() == "KEEP"
+
+
+def test_legacy_cache_symlink_is_unlinked_not_followed(tmp_path):
+    """Old installs symlinked cache/ to the shared cache. That link is
+    removed (never followed) and replaced by a real folder."""
+    plugins_dir, agents_dir = _library(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    os.symlink(plugins_dir / "cache", p / "cache")
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert not (p / "cache").is_symlink() and (p / "cache").is_dir()
+    assert (plugins_dir / "cache" / "thedotmack" / "mem" / "1.0.0" / "VERSION").exists()
+
+
+def test_crash_between_copy_and_final_write_does_not_strand_plugin(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    real_copytree = shutil.copytree
+
+    def copy_then_die(src, dst, *a, **k):
+        real_copytree(src, dst, *a, **k)
+        if Path(dst).name == "mem":
+            raise SystemExit("killed")
+
+    with _env(plugins_dir, agents_dir):
+        _sync([])
+        monkeypatch.setattr(pm.shutil, "copytree", copy_then_die)
+        with pytest.raises(SystemExit):
+            _sync(["mem@thedotmack"])
+        monkeypatch.setattr(pm.shutil, "copytree", real_copytree)
+        assert (p / "cache" / "thedotmack" / "mem").exists()
+        _sync([])
+    assert not (p / "cache" / "thedotmack" / "mem").exists(), "copied plugin stranded as agent's"
+
+
+def test_manifest_write_failure_before_changes_aborts(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([])
+        settings_before = (cfg / "settings.json").read_text()
+
+        def boom(*a, **k):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(pm, "_write_plugin_manifest", boom)
+        with pytest.raises(OSError):
+            _sync(["mem@thedotmack"])
+    assert not (cfg / "plugins" / "cache" / "thedotmack" / "mem").exists()
+    assert (cfg / "settings.json").read_text() == settings_before
+
+
+def _hide(plugins_dir: Path) -> Path:
+    hidden = plugins_dir.with_name("plugins.hidden")
+    plugins_dir.rename(hidden)
+    return hidden
+
+
+def test_library_missing_on_first_sync_freezes_nothing(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    p = cfg / "plugins"
+    d = p / "cache" / "thedotmack" / "mem" / "1.0.0"   # old MC copy, no manifest
+    d.mkdir(parents=True)
+    (p / "installed_plugins.json").write_text(json.dumps(
+        {"version": 2, "plugins": {"mem@thedotmack": [{"version": "1.0.0"}]}}))
+    hidden = _hide(plugins_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([])
+        assert not (p / MANAGED_PLUGINS_MANIFEST).exists()
+        assert (p / "cache" / "thedotmack" / "mem").exists()
+        hidden.rename(plugins_dir)
+        _sync([])
+    assert not (p / "cache" / "thedotmack" / "mem").exists()
+    assert "mem@thedotmack" not in _read(p / "installed_plugins.json")["plugins"]
+
+
+def test_library_missing_with_manifest_removes_nothing(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    p = cfg / "plugins"
+    with _env(plugins_dir, agents_dir):
+        _sync(["mem@thedotmack"])
+        manifest_before = _read(p / MANAGED_PLUGINS_MANIFEST)
+        _hide(plugins_dir)
+        _sync(["mem@thedotmack"])
+    assert (p / "cache" / "thedotmack" / "mem" / "1.0.0" / "VERSION").exists()
+    assert "mem@thedotmack" in _read(p / "installed_plugins.json")["plugins"]
+    assert _read(cfg / "settings.json")["enabledPlugins"]["mem@thedotmack"] is True
+    assert _read(p / MANAGED_PLUGINS_MANIFEST) == manifest_before
+
+
+@pytest.mark.parametrize("rel", [
+    "plugins/installed_plugins.json",
+    "plugins/known_marketplaces.json",
+    "settings.json",
+    f"plugins/{MANAGED_PLUGINS_MANIFEST}",
+])
+def test_symlinked_agent_file_is_replaced_not_written_through(tmp_path, rel):
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    victim = tmp_path / "victim.json"
+    victim.write_text('{"VICTIM": true}')
+    os.symlink(victim, cfg / rel)
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert victim.read_text() == '{"VICTIM": true}'
+    assert not (cfg / rel).is_symlink() and (cfg / rel).is_file()
+
+
+def test_planted_tmp_symlinks_are_not_followed(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("VICTIM")
+    for name in (MANAGED_PLUGINS_MANIFEST, "installed_plugins.json", "known_marketplaces.json"):
+        os.symlink(victim, cfg / "plugins" / f"{name}.tmp")
+    os.symlink(victim, cfg / "settings.json.tmp")
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert victim.read_text() == "VICTIM"
+
+
+@pytest.mark.parametrize("rel", [
+    "settings.json", "plugins/installed_plugins.json",
+    "plugins/known_marketplaces.json", f"plugins/{MANAGED_PLUGINS_MANIFEST}",
+])
+def test_deeply_nested_agent_json_does_not_crash(tmp_path, rel):
+    plugins_dir, agents_dir = _library(tmp_path)
+    (_out(agents_dir) / rel).write_text("[" * 50000)
+    with _env(plugins_dir, agents_dir):
+        result = _sync([f"superpowers@{OFFICIAL}"])
+    assert result["settings.json"] is True and result["cache"] is True
+
+
+def test_oversized_agent_files_are_ignored(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    _agent_installs(cfg, "myplug@agent-mkt", "agent-mkt", own_marketplace=True)
+    ipj = _read(cfg / "plugins" / "installed_plugins.json")
+    ipj["pad"] = "x" * (1024 * 1024 + 1)
+    (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps(ipj))
+    (cfg / "plugins" / MANAGED_PLUGINS_MANIFEST).write_text(json.dumps({
+        "version": 1, "plugins": [], "marketplaces": [],
+        "paths": ["cache/agent-mkt/myplug"], "pad": "x" * 70_000,
+    }))
+    with _env(plugins_dir, agents_dir):
+        _sync([])
+    # Oversized manifest ignored → migration → agent's folder kept.
+    assert (cfg / "plugins" / "cache" / "agent-mkt" / "myplug").exists()
+
+
+def test_real_world_settings_size_is_still_read(tmp_path):
+    """Agent settings.json files carry the whole soul prompt (~77 KB seen
+    live), so the cap for them must be well above that."""
+    plugins_dir, agents_dir = _library(tmp_path)
+    cfg = _out(agents_dir)
+    _agent_installs(cfg, "myplug@agent-mkt", "agent-mkt", own_marketplace=True)
+    s = _read(cfg / "settings.json")
+    s["systemPrompt"] = "x" * 200_000
+    (cfg / "settings.json").write_text(json.dumps(s))
+    with _env(plugins_dir, agents_dir):
+        _sync([])
+    assert _read(cfg / "settings.json")["enabledPlugins"]["myplug@agent-mkt"] is True
+
+
+def test_manifest_path_is_a_directory_is_refused_cleanly(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    (p / MANAGED_PLUGINS_MANIFEST / "x").mkdir(parents=True)
+    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused, match="reserved"):
+        _sync([])
+    assert (p / MANAGED_PLUGINS_MANIFEST / "x").is_dir()

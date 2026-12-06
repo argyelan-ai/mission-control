@@ -352,10 +352,14 @@ async def update_agent_skills(
 
         # Render settings.json + installed_plugins.json to disk
         if is_cli_bridge:
-            written = sync_agent_plugins_to_disk(
-                agent_slug, current_prompt, current_model, body.cli_plugins,
-                turn_signal_hooks=settings_extras_for(getattr(agent, "harness", None), _rt),
-            )
+            try:
+                written = sync_agent_plugins_to_disk(
+                    agent_slug, current_prompt, current_model, body.cli_plugins,
+                    turn_signal_hooks=settings_extras_for(getattr(agent, "harness", None), _rt),
+                )
+            except OSError as e:  # e.g. PluginSyncRefused: symlinked folder
+                logger.error("Plugin sync for %s refused/failed: %s", agent.name, e)
+                written = {"refused": False}
             cli_synced = all(written.values())
 
             # Restart worker/container so new plugin files take effect
