@@ -519,10 +519,14 @@ def _refuse_unless_real_dir_under(
 
 def _read_agent_json(path: Path, max_bytes: int = AGENT_JSON_MAX_BYTES) -> Any:
     """Parse an agent-writable JSON file. ``None`` when it is missing, a
-    symlink (``O_NOFOLLOW``), not a regular file, larger than ``max_bytes``,
+    symlink (``O_NOFOLLOW``), not a regular file (FIFOs open non-blocking), larger than ``max_bytes``,
     not valid JSON or nested too deeply to parse."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        # O_NONBLOCK: opening a FIFO (agent-planted) must not block — the
+        # sync runs inside async request handlers. fstat below then rejects
+        # anything that is not a regular file.
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
     except OSError:
         return None
     try:
@@ -585,12 +589,15 @@ class SkillSyncRefused(AgentConfigSyncRefused):
 
 
 class SkillSyncResult(dict):
-    """``{skill name: copied ok}`` plus ``collisions``: allowed library skills
-    not installed because the agent has its own folder of that name."""
+    """``{skill name: copied ok}`` plus ``collisions`` (allowed library skills
+    not installed because the agent has its own folder of that name) and
+    ``library_missing`` (library missing/empty → nothing was changed)."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.collisions: list[str] = []
+        #: True when the skills library was missing/empty and nothing changed.
+        self.library_missing: bool = False
 
 
 def _read_managed_skills(target: Path, available: list[str]) -> set[str]:
@@ -704,7 +711,9 @@ def sync_agent_skills_to_disk(
     if not available:
         logger.warning("Skills library %s missing or empty — %s left as is",
                        central, agent_slug)
-        return SkillSyncResult()
+        empty = SkillSyncResult()
+        empty.library_missing = True
+        return empty
 
     # Filter
     if cli_skills is None:
@@ -729,17 +738,28 @@ def sync_agent_skills_to_disk(
         )
     allowed = [n for n in allowed if n not in collisions]
 
+    # Re-check the folder right before every write/removal phase (and before
+    # each copy below): narrows the window in which an agent could swap the
+    # folder for a symlink after the entry check. A residual race remains
+    # between a check and the following syscall; closing it fully needs
+    # dir_fd-relative operations (openat/unlinkat) — tracked as follow-up.
+    _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
+
     # Record BEFORE touching anything (previous ∪ allowed): a crash or a
     # failed final write can then never strand a copied MC skill as
     # "agent-made". If even this write fails, copy nothing (raises).
     _write_managed_skills(target, previously_managed | set(allowed))
 
-    # Remove only what MC put here before and is no longer allowed.
+    # Remove only what MC put here before and is no longer allowed. A folder
+    # whose removal fails stays recorded, so the next sync retries it.
+    _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
+    failed_removals: set[str] = set()
     for name in sorted(previously_managed - set(allowed)):
         try:
             _remove_entry_no_follow(target / name)
         except OSError as e:
             logger.error("Skill removal failed %s → %s: %s", name, agent_slug, e)
+            failed_removals.add(name)
 
     # Copy (132 KB total — cheap). symlinks=False + src.resolve() resolves
     # symlink chains so the container ends up with real files.
@@ -757,6 +777,7 @@ def sync_agent_skills_to_disk(
         "*.pyc", ".DS_Store",
     )
     for skill_name in sorted(allowed):
+        _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
         try:
             src = (central / skill_name).resolve()
             dst = target / skill_name
@@ -772,7 +793,7 @@ def sync_agent_skills_to_disk(
     # partial folder the next sync must be allowed to clean up). If this
     # write fails, the pre-copy record (a superset) stays — still safe.
     try:
-        _write_managed_skills(target, set(allowed))
+        _write_managed_skills(target, set(allowed) | failed_removals)
     except OSError as e:
         logger.error("Writing %s for %s failed: %s",
                      MANAGED_SKILLS_MANIFEST, agent_slug, e)

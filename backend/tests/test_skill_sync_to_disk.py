@@ -597,3 +597,134 @@ def test_host_status_reports_refusal(tmp_path, monkeypatch):
                             workspace_path=str(ws), cli_skills=["a"])
     assert sync_host_agent_skills(agent).startswith("error:")
     assert (shared / "a" / "SKILL.md").exists()
+
+
+# ── Re-review hardening ───────────────────────────────────────────────────
+
+import threading
+
+
+def _run_with_timeout(fn, seconds: float = 3.0):
+    """Run fn in a daemon thread; returns (finished, result_or_exc)."""
+    box: list = []
+
+    def target():
+        try:
+            box.append(fn())
+        except BaseException as e:  # noqa: BLE001 — surfaced to the test
+            box.append(e)
+
+    th = threading.Thread(target=target, daemon=True)
+    th.start()
+    th.join(seconds)
+    return (not th.is_alive()), (box[0] if box else None)
+
+
+def test_fifo_manifest_does_not_block(tmp_path, monkeypatch):
+    """A FIFO named like the manifest must not block the sync forever (it
+    runs inside async request handlers — a hang freezes the event loop)."""
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    target.mkdir(parents=True)
+    fifo = target / MANAGED_SKILLS_MANIFEST
+    os.mkfifo(fifo)
+
+    finished, _ = _run_with_timeout(lambda: sync_agent_skills_to_disk("ag", cli_skills=["a"]))
+    if not finished:  # unblock the stuck reader so the test process can exit
+        fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        os.close(fd)
+    assert finished, "sync blocked on a FIFO manifest"
+
+
+def test_target_swapped_to_symlink_after_first_check_is_refused(tmp_path, monkeypatch):
+    """TOCTOU: the folder is swapped for a symlink to the library after the
+    entry check. The re-check before any write/removal must refuse."""
+    import app.services.plugin_manager as pm
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b", "c"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    target.mkdir(parents=True)
+    real_read = pm._read_managed_skills
+
+    def swap(t, available):
+        t.rmdir()
+        os.symlink("../../../skills", t)
+        return real_read(t, available)
+
+    monkeypatch.setattr(pm, "_read_managed_skills", swap)
+    with pytest.raises(SkillSyncRefused):
+        sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert sorted(p.name for p in shared.iterdir()) == ["a", "b", "c"], \
+        "nothing (not even a manifest) may be written into the library"
+
+
+def test_target_swapped_before_copy_is_refused(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    real_remove = pm._remove_entry_no_follow
+    elsewhere = tmp_path / "elsewhere"
+
+    def remove_then_swap(p):
+        real_remove(p)
+        # After the removal loop: swap the folder for a symlink.
+        import shutil as _sh
+        _sh.move(str(target), str(elsewhere))
+        os.symlink(shared, target)
+
+    monkeypatch.setattr(pm, "_remove_entry_no_follow", remove_then_swap)
+    with pytest.raises(SkillSyncRefused):
+        sync_agent_skills_to_disk("ag", cli_skills=["b"])
+    assert sorted(p.name for p in shared.iterdir()) == ["a", "b"]
+    assert (shared / "b" / "SKILL.md").read_text().startswith("---\nname: b")
+
+
+def test_failed_removal_stays_recorded_and_is_retried(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a", "b"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a", "b"])
+    real_remove = pm._remove_entry_no_follow
+
+    def flaky(p):
+        if p.name == "b":
+            raise OSError("busy")
+        return real_remove(p)
+
+    monkeypatch.setattr(pm, "_remove_entry_no_follow", flaky)
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert "b" in _manifest(target), "a folder MC failed to remove is still MC's"
+    monkeypatch.setattr(pm, "_remove_entry_no_follow", real_remove)
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert not (target / "b").exists()
+    assert _manifest(target) == ["a"]
+
+
+def test_empty_library_result_is_flagged(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    import shutil as _sh
+    _sh.rmtree(shared / "a")
+
+    result = sync_agent_skills_to_disk("ag", cli_skills=[])
+    assert result.library_missing is True
+    assert (target / "a").exists()
+
+
+
+def test_host_status_says_library_missing(tmp_path, monkeypatch):
+    from app.services.docker_agent_sync import sync_host_agent_skills
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    ws = tmp_path / "ws"
+    agent = SimpleNamespace(name="Host Lead", harness="claude",
+                            workspace_path=str(ws), cli_skills=["a"])
+    status = sync_host_agent_skills(agent)
+    assert status.startswith("skipped")
+    assert "library missing or empty" in status

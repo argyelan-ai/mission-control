@@ -412,6 +412,11 @@ async def update_agent_skills(
             kept = getattr(result, "collisions", None)
             if kept:
                 skills_note = f"agent's own version kept: {', '.join(kept)}"
+            if getattr(result, "library_missing", False):
+                # Nothing changed on disk → not synced, and no restart.
+                from app.services.docker_agent_sync import SKILLS_LIBRARY_MISSING_STATUS
+                skills_synced = False
+                skills_note = SKILLS_LIBRARY_MISSING_STATUS
 
             # Restart container if skills have changed
             if skills_synced and not worker_restarted:

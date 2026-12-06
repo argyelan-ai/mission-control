@@ -504,3 +504,27 @@ def test_wizard_launcher_add_dir_survives_a_space_in_the_workspace(tmp_path: Pat
     printed = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                              check=True).stdout
     assert "[/x/my ws/claude-config]" in printed.splitlines()
+
+
+@pytest.mark.asyncio
+async def test_skills_matrix_cli_bridge_empty_library_says_so_and_skips_restart(
+    auth_client, async_session: AsyncSession, tmp_path: Path, monkeypatch,
+):
+    empty = tmp_path / "empty-library"
+    empty.mkdir()
+    monkeypatch.setattr("app.services.plugin_manager._custom_skills_dir", lambda: empty)
+    monkeypatch.setattr("app.services.plugin_manager._agents_dir", lambda: tmp_path / "mc-agents")
+    restarts: list = []
+    monkeypatch.setattr(
+        "app.services.docker_agent_sync.restart_docker_agent_container",
+        lambda agent: restarts.append(agent.name) or {"status": "restarted"},
+    )
+    agent = await _agent(async_session, name="BridgeEmpty", agent_runtime="cli-bridge",
+                         cli_skills=[])
+    resp = await auth_client.patch(f"/api/v1/agents/{agent.id}/skills",
+                                   json={"update_cli_skills": True, "cli_skills": ["beta-skill"]})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["skills_synced"] is False
+    assert "library missing or empty" in body["skills_note"]
+    assert restarts == [], "no container restart when nothing changed"
