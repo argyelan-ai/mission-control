@@ -213,6 +213,112 @@ def _statusline_script_source() -> Path:
     return Path(_settings.mc_repo_path) / "docker" / "shared" / "statusline-mc.sh"
 
 
+#: File in an agent's ``claude-config/plugins/`` that records what MC itself
+#: wrote there: plugin keys (installed_plugins.json + enabledPlugins),
+#: marketplace names (known_marketplaces.json + extraKnownMarketplaces) and
+#: folder paths (``marketplaces/<m>``, ``cache/<m>/<plugin>``). The sync only
+#: removes or replaces those, so plugins/marketplaces the agent installed
+#: itself during a chat survive every sync and stay enabled.
+MANAGED_PLUGINS_MANIFEST = ".mc-managed.json"
+
+
+def _is_plain_name(name: object) -> bool:
+    """True for a single ordinary folder name (no separator, not ``.``/``..``)."""
+    return (
+        isinstance(name, str)
+        and name not in ("", ".", "..")
+        and "/" not in name
+        and "\\" not in name
+        and "\0" not in name
+    )
+
+
+def _is_managed_plugin_path(rel: object) -> bool:
+    """Only ``marketplaces/<m>`` or ``cache/<m>/<entry>`` with plain names.
+    The manifest sits in an agent-writable folder, so anything else is
+    ignored and can never make the sync delete outside these folders."""
+    if not isinstance(rel, str):
+        return False
+    parts = rel.split("/")
+    if len(parts) == 2 and parts[0] == "marketplaces":
+        return _is_plain_name(parts[1])
+    if len(parts) == 3 and parts[0] == "cache":
+        return _is_plain_name(parts[1]) and _is_plain_name(parts[2])
+    return False
+
+
+def _read_json_dict(path: Path) -> dict[str, Any]:
+    """A JSON object from ``path``; ``{}`` if missing/unreadable/not a dict."""
+    try:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _shared_plugin_paths() -> set[str]:
+    """Every folder path the MC library could put into an agent's plugins dir."""
+    paths: set[str] = set()
+    shared = _plugins_dir()
+    try:
+        mp = shared / "marketplaces"
+        if mp.is_dir():
+            paths |= {f"marketplaces/{d.name}" for d in mp.iterdir() if d.is_dir()}
+        cache = shared / "cache"
+        if cache.is_dir():
+            for m in cache.iterdir():
+                if m.is_dir():
+                    paths |= {f"cache/{m.name}/{c.name}" for c in m.iterdir()}
+    except OSError:
+        pass
+    return paths
+
+
+def _read_plugin_manifest(plugin_out: Path) -> tuple[set[str], set[str], set[str]]:
+    """(plugin keys, marketplace names, folder paths) MC wrote on the last sync.
+
+    No/unreadable manifest = written by the old wipe-everything sync: what
+    matches the MC library counts as managed, everything else is the agent's.
+    """
+    manifest = plugin_out / MANAGED_PLUGINS_MANIFEST
+    if manifest.is_file():
+        data = _read_json_dict(manifest)
+        lists = [data.get(k) for k in ("plugins", "marketplaces", "paths")]
+        if all(isinstance(v, list) for v in lists):
+            keys = {k for k in lists[0] if isinstance(k, str)}
+            markets = {m for m in lists[1] if isinstance(m, str)}
+            paths = {r for r in lists[2] if _is_managed_plugin_path(r)}
+            return keys, markets, paths
+        logger.warning("Unreadable %s, migrating", manifest)
+    keys = {p.key for p in list_available_plugins()}
+    markets = set(get_known_marketplaces().keys())
+    paths = {r for r in _shared_plugin_paths() if (plugin_out / r).exists()
+             or (plugin_out / r).is_symlink()}
+    return keys, markets, paths
+
+
+def _inside_real_dirs(plugin_out: Path, rel: str) -> bool:
+    """True when no folder between ``plugin_out`` and ``plugin_out/rel`` is a
+    symlink — so removing or copying that entry can never act outside."""
+    cur = plugin_out
+    for part in rel.split("/")[:-1]:
+        cur = cur / part
+        if cur.is_symlink():
+            return False
+    return True
+
+
+def _remove_plugin_entry(path: Path) -> None:
+    """Remove one MC-managed folder/file; a symlink is unlinked, never followed."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
 def sync_agent_plugins_to_disk(
     agent_slug: str,
     system_prompt: str,
@@ -235,6 +341,27 @@ def sync_agent_plugins_to_disk(
     agent_dir = _agents_dir() / agent_slug
     written = {}
 
+    # What the agent added itself (``/plugin install``, ``/plugin marketplace
+    # add``) — read BEFORE anything is rewritten. Everything MC did not write
+    # on the last sync is the agent's and is carried over below.
+    plugin_out = agent_dir / "claude-config" / "plugins"
+    prev_keys, prev_markets, prev_paths = _read_plugin_manifest(plugin_out)
+    old_settings = _read_json_dict(agent_dir / "claude-config" / "settings.json")
+    old_ipj = _read_json_dict(plugin_out / "installed_plugins.json").get("plugins")
+    old_enabled = old_settings.get("enabledPlugins")
+    old_extra = old_settings.get("extraKnownMarketplaces")
+    old_km = _read_json_dict(plugin_out / "known_marketplaces.json")
+    old_km = old_km.get("marketplaces", old_km)
+    agent_ipj = {k: v for k, v in (old_ipj if isinstance(old_ipj, dict) else {}).items()
+                 if k not in prev_keys}
+    agent_enabled = {k: v for k, v in (old_enabled if isinstance(old_enabled, dict) else {}).items()
+                     if k not in prev_keys}
+    agent_km = {k: v for k, v in (old_km if isinstance(old_km, dict) else {}).items()
+                if k not in prev_markets}
+    agent_extra = {k: v for k, v in (old_extra if isinstance(old_extra, dict) else {}).items()
+                   if k not in prev_markets}
+    agent_keys = set(agent_ipj) | set(agent_enabled)
+
     # settings.json — canonical (parent) + claude-config mirror.
     # Docker mounts claude-config/ as /home/agent/.claude/, and openclaude reads
     # settings.json from CLAUDE_CONFIG_DIR. The parent copy is the source of
@@ -249,6 +376,12 @@ def sync_agent_plugins_to_disk(
             turn_signal_hooks=turn_signal_hooks,
             status_line=status_line,
         )
+        if agent_enabled or agent_extra:
+            merged = json.loads(content)
+            merged.setdefault("enabledPlugins", {}).update(agent_enabled)
+            if agent_extra:
+                merged.setdefault("extraKnownMarketplaces", {}).update(agent_extra)
+            content = json.dumps(merged, indent=2) + "\n"
         settings_file.write_text(content)
         if mirror_file.is_symlink():
             mirror_file.unlink()
@@ -281,6 +414,11 @@ def sync_agent_plugins_to_disk(
     ipj_file = agent_dir / "claude-config" / "plugins" / "installed_plugins.json"
     try:
         content = render_agent_installed_plugins(cli_plugins)
+        if agent_ipj:
+            data = json.loads(content)
+            data["plugins"].update(agent_ipj)  # agent's entry wins
+            content = json.dumps(data, indent=2)
+        ipj_file.parent.mkdir(parents=True, exist_ok=True)
         ipj_file.write_text(content)
         written["installed_plugins.json"] = True
     except Exception as e:
@@ -292,6 +430,7 @@ def sync_agent_plugins_to_disk(
     try:
         shared_km = get_known_marketplaces()
         rewritten = _rewrite_marketplace_paths(shared_km)
+        rewritten.update(agent_km)  # agent's own marketplaces, agent wins
         # Replace symlink if present
         if km_out.is_symlink():
             km_out.unlink()
@@ -301,9 +440,17 @@ def sync_agent_plugins_to_disk(
         logger.error("Error writing known_marketplaces.json for %s: %s", agent_slug, e)
         written["known_marketplaces.json"] = False
 
-    # cache/ and marketplaces/ — only copy needed marketplace dirs
-    needed = _needed_marketplace_sources(cli_plugins)
-    plugin_out = agent_dir / "claude-config" / "plugins"
+    # cache/ and marketplaces/ — only copy needed marketplace dirs. Managed
+    # per marketplace folder and per cache/<marketplace>/<plugin> entry: an
+    # agent's plugin from an MC marketplace lands in that same cache folder.
+    needed_cache = _needed_marketplace_sources(cli_plugins)
+    # Keep the marketplace folders the agent's own plugins come from (their
+    # cache entries are the agent's, MC does not add library cache for them).
+    needed_markets = needed_cache if needed_cache is None else (
+        needed_cache | {k.split("@", 1)[1] for k in agent_keys if "@" in k}
+    )
+    wanted: dict[str, Path] = {}
+    managed_paths: set[str] = set()
 
     for dirname in ("cache", "marketplaces"):
         shared_dir = _plugins_dir() / dirname
@@ -312,37 +459,84 @@ def sync_agent_plugins_to_disk(
             # Replace symlink if present
             if out_dir.is_symlink():
                 out_dir.unlink()
-
-            if not shared_dir.exists():
-                out_dir.mkdir(parents=True, exist_ok=True)
-                written[dirname] = True
-                continue
-
             out_dir.mkdir(parents=True, exist_ok=True)
-
-            # Determine which subdirs to copy
-            if needed is None:
-                dirs_to_copy = [d for d in shared_dir.iterdir() if d.is_dir()]
-            else:
-                dirs_to_copy = [d for d in shared_dir.iterdir() if d.is_dir() and d.name in needed]
-
-            # Clean up not-needed dirs in the target
-            wanted_names = {d.name for d in dirs_to_copy}
-            for existing in out_dir.iterdir():
-                if existing.is_dir() and existing.name not in wanted_names:
-                    shutil.rmtree(existing)
-
-            # Copy
-            for src in dirs_to_copy:
-                dst = out_dir / src.name
-                if dst.exists():
-                    shutil.rmtree(dst)
-                shutil.copytree(src, dst)
-
+            needed = needed_markets if dirname == "marketplaces" else needed_cache
+            if shared_dir.is_dir():
+                for d in shared_dir.iterdir():
+                    if not d.is_dir() or (needed is not None and d.name not in needed):
+                        continue
+                    if dirname == "marketplaces":
+                        wanted[f"marketplaces/{d.name}"] = d
+                    else:
+                        for c in d.iterdir():
+                            wanted[f"cache/{d.name}/{c.name}"] = c
             written[dirname] = True
         except Exception as e:
             logger.error("Error syncing %s for %s: %s", dirname, agent_slug, e)
             written[dirname] = False
+
+    # Remove only what MC wrote before and no longer wants.
+    for rel in sorted(prev_paths - set(wanted)):
+        dst = plugin_out / rel
+        if not _inside_real_dirs(plugin_out, rel):
+            logger.warning("Plugin path %s for %s goes through a symlink, "
+                           "not touched", rel, agent_slug)
+            continue
+        try:
+            _remove_plugin_entry(dst)
+            parent = dst.parent
+            if rel.startswith("cache/") and parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir()
+        except OSError as e:
+            logger.error("Plugin removal failed %s → %s: %s", rel, agent_slug, e)
+            written[rel.split("/", 1)[0]] = False
+
+    collided_keys: set[str] = set()
+    for rel, src in sorted(wanted.items()):
+        dst = plugin_out / rel
+        if not _inside_real_dirs(plugin_out, rel):
+            logger.warning("Plugin path %s for %s goes through a symlink, "
+                           "not touched", rel, agent_slug)
+            written[rel.split("/", 1)[0]] = False
+            continue
+        if rel not in prev_paths and (dst.exists() or dst.is_symlink()):
+            logger.warning(
+                "Plugin folder %s for %s: agent's own copy kept, MC library "
+                "copy not installed", rel, agent_slug,
+            )
+            if rel.startswith("cache/"):
+                _, mkt, plugin = rel.split("/")
+                collided_keys.add(f"{plugin}@{mkt}")
+            continue
+        try:
+            if dst.exists() or dst.is_symlink():
+                _remove_plugin_entry(dst)  # previously managed → refresh
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_dir():
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+            managed_paths.add(rel)
+        except Exception as e:
+            logger.error("Plugin copy failed %s → %s: %s", rel, agent_slug, e)
+            managed_paths.add(rel)  # partial copy is MC's to clean up
+            written[rel.split("/", 1)[0]] = False
+
+    try:
+        mc_keys = {p.key for p in list_available_plugins()}
+        mc_markets = set(get_known_marketplaces().keys())
+        manifest = {
+            "version": 1,
+            "plugins": sorted(mc_keys - agent_keys - collided_keys),
+            "marketplaces": sorted(mc_markets - set(agent_km) - set(agent_extra)),
+            "paths": sorted(managed_paths),
+        }
+        tmp = plugin_out / (MANAGED_PLUGINS_MANIFEST + ".tmp")
+        tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, plugin_out / MANAGED_PLUGINS_MANIFEST)
+    except OSError as e:
+        logger.error("Writing %s for %s failed: %s",
+                     MANAGED_PLUGINS_MANIFEST, agent_slug, e)
 
     return written
 
