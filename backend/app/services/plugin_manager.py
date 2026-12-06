@@ -358,6 +358,20 @@ class PluginSyncRefused(AgentConfigSyncRefused):
     """Plugins folder unsafe to sync (see AgentConfigSyncRefused)."""
 
 
+#: Status text when the plugin library is missing/empty (plugin folders and
+#: manifest left unchanged; settings.json is still rendered).
+PLUGIN_LIBRARY_MISSING_NOTE = "plugin library missing or empty, plugin folders unchanged"
+
+
+class PluginSyncResult(dict):
+    """``{file/folder: written ok}`` plus ``library_missing`` (library
+    missing/empty → plugin folders and manifest were left unchanged)."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.library_missing: bool = False
+
+
 def _is_managed_plugin_path(rel: object) -> bool:
     """Only ``marketplaces/<m>`` or ``cache/<m>/<entry>`` with plain names.
     The manifest sits in an agent-writable folder, so anything else is
@@ -451,7 +465,7 @@ def sync_agent_plugins_to_disk(
     *,
     turn_signal_hooks: bool = True,
     status_line: bool = True,
-) -> dict[str, bool]:
+) -> PluginSyncResult:
     """Writes settings.json + installed_plugins.json for an agent to disk.
 
     turn_signal_hooks: forwarded to render_agent_settings — False for
@@ -465,7 +479,16 @@ def sync_agent_plugins_to_disk(
     agent_dir = _agents_dir() / agent_slug
     cfg = agent_dir / "claude-config"
     plugin_out = cfg / "plugins"
-    written: dict[str, bool] = {}
+    written = PluginSyncResult()
+
+    def _recheck() -> None:
+        # Re-checked right before every write/removal phase and each copy:
+        # narrows the window in which an agent could swap a folder for a
+        # symlink after the entry check. A residual race remains between a
+        # check and the following syscall; closing it fully needs
+        # dir_fd-relative operations (openat/unlinkat) — tracked as follow-up.
+        for sub in ("cache", "marketplaces"):
+            _refuse_unless_real_dir_under(agent_dir, plugin_out / sub, PluginSyncRefused)
 
     # claude-config/ and plugins/ must be real folders inside the agent dir —
     # a symlink could point at the shared library or another agent.
@@ -484,8 +507,7 @@ def sync_agent_plugins_to_disk(
             # link itself (never followed) and use a real folder.
             out_dir.unlink()
         out_dir.mkdir(exist_ok=True)
-    _refuse_unless_real_dir_under(agent_dir, plugin_out / "cache", PluginSyncRefused)
-    _refuse_unless_real_dir_under(agent_dir, plugin_out / "marketplaces", PluginSyncRefused)
+    _recheck()
 
     # The MC library. Missing/empty (unmounted, mid-reseed) → hands off:
     # carry every existing entry over, change no folder, write no manifest —
@@ -496,6 +518,7 @@ def sync_agent_plugins_to_disk(
     shared_paths = _shared_plugin_paths()
     hands_off = not (mc_keys or mc_markets or shared_paths)
     if hands_off:
+        written.library_missing = True
         logger.warning("Plugin library %s missing or empty — %s's plugin "
                        "folders left as is", _plugins_dir(), agent_slug)
         prev_keys, prev_markets, prev_paths = set(), set(), set()
@@ -578,6 +601,7 @@ def sync_agent_plugins_to_disk(
     # Record BEFORE changing anything (previous ∪ new): a crash or a failed
     # final write can then never strand an MC entry as "agent-made". If even
     # this write fails, change nothing (raises).
+    _recheck()
     if not hands_off:
         _write_plugin_manifest(plugin_out, prev_keys | final_keys,
                                prev_markets | final_markets, prev_paths | final_paths)
@@ -656,7 +680,10 @@ def sync_agent_plugins_to_disk(
     if hands_off:
         return written
 
-    # Remove only what MC wrote before and no longer wants.
+    # Remove only what MC wrote before and no longer wants. An entry whose
+    # removal fails stays recorded, so the next sync retries it.
+    _recheck()
+    failed_removals: set[str] = set()
     for rel in sorted(prev_paths - set(wanted)):
         dst = plugin_out / rel
         if not _inside_real_dirs(plugin_out, rel):
@@ -671,9 +698,13 @@ def sync_agent_plugins_to_disk(
         except OSError as e:
             logger.error("Plugin removal failed %s → %s: %s", rel, agent_slug, e)
             written[rel.split("/", 1)[0]] = False
+            failed_removals.add(rel)
 
     for rel, src in to_copy.items():
         dst = plugin_out / rel
+        _recheck()
+        if not _inside_real_dirs(plugin_out, rel):
+            raise PluginSyncRefused(f"{dst.parent} became a symlink, refusing to sync")
         try:
             if dst.exists() or dst.is_symlink():
                 _remove_entry_no_follow(dst)  # previously managed → refresh
@@ -689,7 +720,8 @@ def sync_agent_plugins_to_disk(
     # Final record. If this write fails, the pre-change record (a superset)
     # stays — still safe.
     try:
-        _write_plugin_manifest(plugin_out, final_keys, final_markets, final_paths)
+        _write_plugin_manifest(plugin_out, final_keys, final_markets,
+                               final_paths | failed_removals)
     except OSError as e:
         logger.error("Writing %s for %s failed: %s",
                      MANAGED_PLUGINS_MANIFEST, agent_slug, e)

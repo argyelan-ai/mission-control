@@ -523,3 +523,111 @@ def test_manifest_path_is_a_directory_is_refused_cleanly(tmp_path):
     with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused, match="reserved"):
         _sync([])
     assert (p / MANAGED_PLUGINS_MANIFEST / "x").is_dir()
+
+
+# ── Re-review hardening (carried over from the skills sync) ───────────────
+
+import threading
+
+
+def _finishes(fn, seconds: float = 3.0) -> bool:
+    th = threading.Thread(target=lambda: _swallow(fn), daemon=True)
+    th.start()
+    th.join(seconds)
+    return not th.is_alive()
+
+
+def _swallow(fn):
+    try:
+        fn()
+    except BaseException:  # noqa: BLE001 — only blocking matters here
+        pass
+
+
+@pytest.mark.parametrize("rel", [
+    "settings.json", "plugins/installed_plugins.json",
+    "plugins/known_marketplaces.json", f"plugins/{MANAGED_PLUGINS_MANIFEST}",
+])
+def test_fifo_agent_file_does_not_block(tmp_path, rel):
+    plugins_dir, agents_dir = _library(tmp_path)
+    fifo = _out(agents_dir) / rel
+    os.mkfifo(fifo)
+    with _env(plugins_dir, agents_dir):
+        finished = _finishes(lambda: _sync([f"superpowers@{OFFICIAL}"]))
+    if not finished:  # unblock the stuck reader so the test process can exit
+        fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        os.close(fd)
+    assert finished, f"sync blocked on a FIFO at {rel}"
+
+
+def test_cache_swapped_to_symlink_after_entry_check_is_refused(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    before = sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*"))
+    real_read = pm._read_plugin_manifest
+
+    def swap(plugin_out, *a):
+        shutil.rmtree(plugin_out / "cache")
+        os.symlink(plugins_dir / "cache", plugin_out / "cache")
+        return real_read(plugin_out, *a)
+
+    monkeypatch.setattr(pm, "_read_plugin_manifest", swap)
+    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
+    assert (p / "cache").is_symlink()  # refused, not "repaired" through the link
+
+
+def test_cache_swapped_before_copy_is_refused(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    with _env(plugins_dir, agents_dir):
+        _sync(["mem@thedotmack"])
+    before = sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*"))
+    real_remove = pm._remove_entry_no_follow
+
+    def remove_then_swap(path):
+        real_remove(path)
+        if not (p / "cache").is_symlink():
+            shutil.move(str(p / "cache"), str(tmp_path / "old-cache"))
+            os.symlink(plugins_dir / "cache", p / "cache")
+
+    monkeypatch.setattr(pm, "_remove_entry_no_follow", remove_then_swap)
+    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
+
+
+def test_failed_removal_stays_recorded_and_is_retried(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    real_remove = pm._remove_entry_no_follow
+
+    def flaky(path):
+        if path.name == "mem":
+            raise OSError("busy")
+        return real_remove(path)
+
+    with _env(plugins_dir, agents_dir):
+        _sync(["mem@thedotmack"])
+        monkeypatch.setattr(pm, "_remove_entry_no_follow", flaky)
+        result = _sync([])
+        assert result["cache"] is False
+        assert "cache/thedotmack/mem" in _read(p / MANAGED_PLUGINS_MANIFEST)["paths"]
+        monkeypatch.setattr(pm, "_remove_entry_no_follow", real_remove)
+        _sync([])
+    assert not (p / "cache" / "thedotmack" / "mem").exists()
+    assert "cache/thedotmack/mem" not in _read(p / MANAGED_PLUGINS_MANIFEST)["paths"]
+
+
+def test_missing_library_result_is_flagged(tmp_path):
+    plugins_dir, agents_dir = _library(tmp_path)
+    with _env(plugins_dir, agents_dir):
+        assert _sync([]).library_missing is False
+        _hide(plugins_dir)
+        result = _sync([])
+    assert result.library_missing is True
+    assert result["settings.json"] is True  # prompt/model still rendered

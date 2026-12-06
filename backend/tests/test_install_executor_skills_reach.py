@@ -560,3 +560,38 @@ async def test_plugin_matrix_refused_sync_reports_not_synced_instead_of_500(
     assert resp.status_code == 200, resp.text
     assert resp.json()["cli_synced"] is False
     assert (library / "installed_plugins.json").read_text() == '{"version": 2, "plugins": {}}'
+
+
+@pytest.mark.asyncio
+async def test_plugin_matrix_missing_library_says_so_and_skips_restart(
+    auth_client, async_session: AsyncSession, tmp_path: Path, monkeypatch,
+):
+    """Plugin library missing/empty: plugin folders were left as they are,
+    so the matrix must not claim a sync and must not restart the worker."""
+    from app.models.runtime import Runtime
+
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    calls: list = []
+    monkeypatch.setattr("app.routers.cli_terminal._bridge_post",
+                        lambda path, body: calls.append(path) or {"ok": True})
+    monkeypatch.setattr(
+        "app.services.docker_agent_sync.restart_docker_agent_container",
+        lambda agent: calls.append("container") or {"status": "restarted"},
+    )
+    rt = Runtime(slug="empty-rt", display_name="empty-rt", runtime_type="vllm_docker",
+                 endpoint="http://127.0.0.1:1", model_identifier="model-a", enabled=True)
+    async_session.add(rt)
+    await async_session.commit()
+    await async_session.refresh(rt)
+    agent = await _agent(async_session, name="PluginEmpty", agent_runtime="cli-bridge",
+                         runtime_id=rt.id, cli_plugins=[])
+
+    resp = await auth_client.patch(
+        f"/api/v1/agents/{agent.id}/skills",
+        json={"update_cli_plugins": True, "cli_plugins": []},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["cli_synced"] is False
+    assert "plugin library missing or empty" in body["cli_note"]
+    assert calls == []

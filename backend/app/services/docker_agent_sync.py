@@ -501,6 +501,9 @@ async def sync_docker_agent_files(
                 results["settings.json"] = (
                     f"written (full render from template, model={runtime.model_identifier})"
                 )
+                if getattr(written, "library_missing", False):
+                    from app.services.plugin_manager import PLUGIN_LIBRARY_MISSING_NOTE
+                    results["settings.json"] += f"; {PLUGIN_LIBRARY_MISSING_NOTE}"
             else:
                 results["settings.json"] = (
                     "error: sync_agent_plugins_to_disk reported failure"
