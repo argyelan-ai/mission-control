@@ -508,6 +508,8 @@ async def sync_docker_agent_files(
                 results["settings.json"] = (
                     "error: sync_agent_plugins_to_disk reported failure"
                 )
+            if getattr(written, "refused", None):
+                results["plugins"] = f"error: plugin folders not synced: {written.refused}"
         except Exception as e:
             logger.error(
                 "sync_docker_agent_files(%s) settings.json: %s", agent.name, e

@@ -363,6 +363,11 @@ async def update_agent_skills(
                 written = {"refused": False}
                 cli_note = f"error: {e}"
             cli_synced = all(written.values())
+            if getattr(written, "refused", None):
+                # settings.json (soul/model) was written; the plugin part was
+                # refused (e.g. symlinked plugins folder) → not synced.
+                cli_synced = False
+                cli_note = f"plugin folders not synced: {written.refused}"
             if getattr(written, "library_missing", False):
                 # Plugin folders unchanged → not synced, and no restart.
                 from app.services.plugin_manager import PLUGIN_LIBRARY_MISSING_NOTE

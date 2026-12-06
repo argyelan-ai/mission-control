@@ -558,8 +558,12 @@ async def test_plugin_matrix_refused_sync_reports_not_synced_instead_of_500(
         json={"update_cli_plugins": True, "cli_plugins": []},
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["cli_synced"] is False
+    body = resp.json()
+    assert body["cli_synced"] is False
+    assert "plugin folders not synced" in body["cli_note"] and "symlink" in body["cli_note"]
     assert (library / "installed_plugins.json").read_text() == '{"version": 2, "plugins": {}}'
+    # soul/model still rendered for the host-side copy
+    assert (tmp_path / ".mc" / "agents" / "pluginlink" / "settings.json").is_file()
 
 
 @pytest.mark.asyncio

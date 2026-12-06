@@ -346,11 +346,15 @@ def _remove_entry_no_follow(path: Path) -> None:
 # ── Plugins ────────────────────────────────────────────────────────────────
 
 #: File in an agent's ``claude-config/plugins/`` that records what MC itself
-#: wrote there: plugin keys (installed_plugins.json + enabledPlugins),
-#: marketplace names (known_marketplaces.json + extraKnownMarketplaces) and
-#: folder paths (``marketplaces/<m>``, ``cache/<m>/<plugin>``). The sync only
-#: removes or replaces those, so plugins/marketplaces the agent installed
-#: itself during a chat survive every sync and stay enabled.
+#: wrote there: ``plugins`` (keys MC installed = the assigned ones),
+#: ``marketplaces`` (names MC wrote to known_marketplaces.json) and ``paths``
+#: (``marketplaces/<m>``, ``cache/<m>/<plugin>``). The sync only removes or
+#: replaces those folders, so plugins/marketplaces the agent installed itself
+#: survive every sync and stay enabled.
+#:
+#: The manifest sits in an agent-writable folder: it may only ever make an
+#: entry *MC's* (stricter), never the agent's. Library plugins follow MC's
+#: DB — see ``_split_agent_plugins``.
 MANAGED_PLUGINS_MANIFEST = ".mc-managed.json"
 
 
@@ -365,11 +369,15 @@ PLUGIN_LIBRARY_MISSING_NOTE = "plugin library missing or empty, plugin folders u
 
 class PluginSyncResult(dict):
     """``{file/folder: written ok}`` plus ``library_missing`` (library
-    missing/empty → plugin folders and manifest were left unchanged)."""
+    missing/empty → plugin folders and manifest were left unchanged) and
+    ``refused`` (reason the plugin part was refused, else ``None``)."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.library_missing: bool = False
+        #: Why the plugin part (folders, plugin JSON files, manifest) was
+        #: refused; settings.json is still rendered. ``None`` = not refused.
+        self.refused: str | None = None
 
 
 def _is_managed_plugin_path(rel: object) -> bool:
@@ -434,6 +442,57 @@ def _read_plugin_manifest(
     return set(mc_keys), set(mc_markets), paths
 
 
+def _master_plugin_entries() -> dict[str, Any]:
+    """``plugins`` of the shared library's installed_plugins.json (MC-owned)."""
+    try:
+        data = json.loads((_plugins_dir() / "installed_plugins.json").read_text())
+        plugins = data.get("plugins", {}) if isinstance(data, dict) else {}
+        return plugins if isinstance(plugins, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _split_agent_plugins(
+    old_ipj: object, old_enabled: object, *,
+    mc_keys: set[str], assigned: set[str], prev_keys: set[str],
+    master: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The agent's own ``installed_plugins.json`` entries and
+    ``enabledPlugins`` values to carry over. Source of truth for library
+    plugins is MC's DB (``cli_plugins``), never the agent-writable files:
+
+    (a) library plugin assigned to this agent → MC decides (on); nothing
+        of the agent's is carried, whatever the manifest says;
+    (b) library plugin NOT assigned → the agent's own only with its own
+        install record (an installed_plugins.json entry that differs from
+        the library entry MC would write, and not one MC installed on the
+        last sync); a flipped enabledPlugins switch alone is not enough;
+    (c) plugin outside the library → the agent's own, unless MC wrote it
+        while it was still in the library (stale MC entry)."""
+    ipj = old_ipj if isinstance(old_ipj, dict) else {}
+    enabled = old_enabled if isinstance(old_enabled, dict) else {}
+    agent_ipj: dict[str, Any] = {}
+    agent_enabled: dict[str, Any] = {}
+    for key in set(ipj) | set(enabled):
+        if not isinstance(key, str):
+            continue
+        if key in mc_keys:
+            if key in assigned or key in prev_keys:
+                continue  # (a), or MC's own install from the last sync
+            entry = ipj.get(key)
+            if entry is None or entry == master.get(key):
+                continue  # no install record of its own → MC decides (off)
+            agent_ipj[key] = entry
+            value = enabled.get(key, True)
+            agent_enabled[key] = value if isinstance(value, bool) else True
+        elif key not in prev_keys:  # (c)
+            if key in ipj:
+                agent_ipj[key] = ipj[key]
+            if key in enabled:
+                agent_enabled[key] = enabled[key]
+    return agent_ipj, agent_enabled
+
+
 def _write_plugin_manifest(
     plugin_out: Path, keys: set[str], markets: set[str], paths: set[str],
 ) -> None:
@@ -457,39 +516,12 @@ def _inside_real_dirs(plugin_out: Path, rel: str) -> bool:
     return True
 
 
-def sync_agent_plugins_to_disk(
-    agent_slug: str,
-    system_prompt: str,
-    model: str,
-    cli_plugins: list[str] | None,
-    *,
-    turn_signal_hooks: bool = True,
-    status_line: bool = True,
-) -> PluginSyncResult:
-    """Writes settings.json + installed_plugins.json for an agent to disk.
-
-    turn_signal_hooks: forwarded to render_agent_settings — False for
-    openclaude agents so no `hooks` key is emitted (see render_agent_settings).
-
-    status_line: forwarded to render_agent_settings (no `statusLine` key for
-    openclaude agents) and additionally gates whether statusline-mc.sh itself
-    gets copied into claude-config/ below — no point shipping the script to
-    a container whose settings.json never references it.
-    """
-    agent_dir = _agents_dir() / agent_slug
-    cfg = agent_dir / "claude-config"
-    plugin_out = cfg / "plugins"
-    written = PluginSyncResult()
-
-    def _recheck() -> None:
-        # Re-checked right before every write/removal phase and each copy:
-        # narrows the window in which an agent could swap a folder for a
-        # symlink after the entry check. A residual race remains between a
-        # check and the following syscall; closing it fully needs
-        # dir_fd-relative operations (openat/unlinkat) — tracked as follow-up.
-        for sub in ("cache", "marketplaces"):
-            _refuse_unless_real_dir_under(agent_dir, plugin_out / sub, PluginSyncRefused)
-
+def _plan_plugin_part(
+    agent_slug: str, agent_dir: Path, plugin_out: Path,
+    cli_plugins: list[str] | None, written: "PluginSyncResult", recheck: Any,
+) -> dict[str, Any]:
+    """Decide everything for the plugin part before any write. Raises
+    :class:`PluginSyncRefused` when the plugins folder is unsafe."""
     # claude-config/ and plugins/ must be real folders inside the agent dir —
     # a symlink could point at the shared library or another agent.
     _refuse_unless_real_dir_under(agent_dir, plugin_out, PluginSyncRefused)
@@ -507,7 +539,7 @@ def sync_agent_plugins_to_disk(
             # link itself (never followed) and use a real folder.
             out_dir.unlink()
         out_dir.mkdir(exist_ok=True)
-    _recheck()
+    recheck()
 
     # The MC library. Missing/empty (unmounted, mid-reseed) → hands off:
     # carry every existing entry over, change no folder, write no manifest —
@@ -525,24 +557,37 @@ def sync_agent_plugins_to_disk(
     else:
         prev_keys, prev_markets, prev_paths = _read_plugin_manifest(
             plugin_out, mc_keys, mc_markets, shared_paths)
+    assigned = set(mc_keys) if cli_plugins is None else (set(cli_plugins) & mc_keys)
 
     # What the agent added itself (``/plugin install``, ``/plugin marketplace
-    # add``) — read BEFORE anything is rewritten. Everything MC did not write
-    # on the last sync is the agent's and is carried over below.
+    # add``) — read BEFORE anything is rewritten.
+    cfg = plugin_out.parent
     old_settings = _read_agent_dict(cfg / "settings.json")
     old_ipj = _read_agent_dict(plugin_out / "installed_plugins.json").get("plugins")
-    old_enabled = old_settings.get("enabledPlugins")
-    old_extra = old_settings.get("extraKnownMarketplaces")
     old_km = _read_agent_dict(plugin_out / "known_marketplaces.json")
     old_km = old_km.get("marketplaces", old_km)
+    if hands_off:
+        # Nothing to compare against: keep every existing entry as it is.
+        agent_ipj = dict(old_ipj) if isinstance(old_ipj, dict) else {}
+        old_enabled = old_settings.get("enabledPlugins")
+        agent_enabled = dict(old_enabled) if isinstance(old_enabled, dict) else {}
+    else:
+        agent_ipj, agent_enabled = _split_agent_plugins(
+            old_ipj, old_settings.get("enabledPlugins"),
+            mc_keys=mc_keys, assigned=assigned, prev_keys=prev_keys,
+            master=_master_plugin_entries(),
+        )
 
-    def _theirs(d: object, managed: set[str]) -> dict[str, Any]:
-        return {k: v for k, v in d.items() if k not in managed} if isinstance(d, dict) else {}
+    def _their_markets(d: object) -> dict[str, Any]:
+        # Library marketplace names are always MC's; others are the agent's
+        # unless MC wrote them while they were in the library.
+        if not isinstance(d, dict):
+            return {}
+        return {k: v for k, v in d.items() if isinstance(k, str)
+                and k not in mc_markets and k not in prev_markets}
 
-    agent_ipj = _theirs(old_ipj, prev_keys)
-    agent_enabled = _theirs(old_enabled, prev_keys)
-    agent_km = _theirs(old_km, prev_markets)
-    agent_extra = _theirs(old_extra, prev_markets)
+    agent_km = _their_markets(old_km)
+    agent_extra = _their_markets(old_settings.get("extraKnownMarketplaces"))
     agent_keys = set(agent_ipj) | set(agent_enabled)
 
     # cache/ and marketplaces/ — only copy needed marketplace dirs. Managed
@@ -576,87 +621,66 @@ def sync_agent_plugins_to_disk(
 
     # Decide every folder before writing anything.
     to_copy: dict[str, Path] = {}
-    collided_keys: set[str] = set()
     for rel, src in sorted(wanted.items()):
         dst = plugin_out / rel
         if not _inside_real_dirs(plugin_out, rel):
-            logger.warning("Plugin path %s for %s goes through a symlink, "
-                           "not touched", rel, agent_slug)
-            written[rel.split("/", 1)[0]] = False
-            continue
+            raise PluginSyncRefused(f"{dst} goes through a symlink, refusing")
         if rel not in prev_paths and (dst.exists() or dst.is_symlink()):
             logger.warning(
                 "Plugin folder %s for %s: agent's own copy kept, MC library "
                 "copy not installed", rel, agent_slug,
             )
-            if rel.startswith("cache/"):
-                _, mkt, plugin = rel.split("/")
-                collided_keys.add(f"{plugin}@{mkt}")
             continue
         to_copy[rel] = src
-    final_keys = mc_keys - agent_keys - collided_keys
-    final_markets = mc_markets - set(agent_km) - set(agent_extra)
+
+    return {
+        "hands_off": hands_off,
+        "shared_km": shared_km,
+        "agent_ipj": agent_ipj,
+        "agent_enabled": agent_enabled,
+        "agent_km": agent_km,
+        "agent_extra": agent_extra,
+        "prev_keys": prev_keys,
+        "prev_markets": prev_markets,
+        "prev_paths": prev_paths,
+        "wanted": wanted,
+        "to_copy": to_copy,
+        "final_keys": assigned - set(agent_ipj),
+        "final_markets": mc_markets - set(agent_km),
+    }
+
+
+def _apply_plugin_part(
+    agent_slug: str, plugin_out: Path, cli_plugins: list[str] | None,
+    plan: dict[str, Any], written: "PluginSyncResult", recheck: Any,
+) -> None:
+    """Write installed_plugins.json, known_marketplaces.json, the folders and
+    the manifest from ``plan``. Raises :class:`PluginSyncRefused` when a
+    folder turns out to be (or became) a symlink."""
+    hands_off = plan["hands_off"]
+    prev_keys, prev_markets, prev_paths = plan["prev_keys"], plan["prev_markets"], plan["prev_paths"]
+    final_keys, final_markets = plan["final_keys"], plan["final_markets"]
+    to_copy, wanted = plan["to_copy"], plan["wanted"]
     final_paths = set(to_copy)
 
     # Record BEFORE changing anything (previous ∪ new): a crash or a failed
-    # final write can then never strand an MC entry as "agent-made". If even
-    # this write fails, change nothing (raises).
-    _recheck()
+    # final write can then never strand an MC folder as "agent-made". If
+    # even this write fails, change nothing (raises).
+    recheck()
     if not hands_off:
-        _write_plugin_manifest(plugin_out, prev_keys | final_keys,
-                               prev_markets | final_markets, prev_paths | final_paths)
-
-    # settings.json — canonical (parent) + claude-config mirror.
-    # Docker mounts claude-config/ as /home/agent/.claude/, and openclaude reads
-    # settings.json from CLAUDE_CONFIG_DIR. The parent copy is the source of
-    # truth the host sees; the mirror is what the container sees. A symlink
-    # would be cleaner but breaks across the Docker mount boundary (parent
-    # lies outside the mount), so we write both — identical content each time.
-    # Atomic writes replace a symlink at the path, never write through it.
-    settings_file = agent_dir / "settings.json"
-    mirror_file = cfg / "settings.json"
-    try:
-        content = render_agent_settings(
-            agent_slug, system_prompt, model, cli_plugins,
-            turn_signal_hooks=turn_signal_hooks,
-            status_line=status_line,
-        )
-        if agent_enabled or agent_extra:
-            merged = json.loads(content)
-            merged.setdefault("enabledPlugins", {}).update(agent_enabled)
-            if agent_extra:
-                merged.setdefault("extraKnownMarketplaces", {}).update(agent_extra)
-            content = json.dumps(merged, indent=2) + "\n"
-        _atomic_write_text(settings_file, content)
-        _atomic_write_text(mirror_file, content)
-        written["settings.json"] = True
-    except Exception as e:
-        logger.error("Error writing settings.json for %s: %s", agent_slug, e)
-        written["settings.json"] = False
-
-    # statusline-mc.sh — the script settings.json's `statusLine.command`
-    # invokes above. Lives directly in claude-config/ (mounted 1:1 to
-    # /home/agent/.claude/), matching the literal path in that command:
-    # "bash /home/agent/.claude/statusline-mc.sh".
-    if status_line:
-        script_dst = cfg / "statusline-mc.sh"
         try:
-            script_src = _statusline_script_source()
-            _atomic_write_text(script_dst, script_src.read_text(encoding="utf-8"))
-            script_dst.chmod(0o755)
-            written["statusline-mc.sh"] = True
-        except Exception as e:
-            logger.error(
-                "Error copying statusline-mc.sh for %s: %s", agent_slug, e
-            )
-            written["statusline-mc.sh"] = False
+            _write_plugin_manifest(plugin_out, prev_keys | final_keys,
+                                   prev_markets | final_markets, prev_paths | final_paths)
+        except OSError as e:
+            # No record → change no plugin file or folder at all.
+            raise PluginSyncRefused(f"manifest write failed, plugin part skipped: {e}") from e
 
     # Agent-specific installed_plugins.json
     try:
         content = render_agent_installed_plugins(cli_plugins)
-        if agent_ipj:
+        if plan["agent_ipj"]:
             data = json.loads(content)
-            data["plugins"].update(agent_ipj)  # agent's entry wins
+            data["plugins"].update(plan["agent_ipj"])
             content = json.dumps(data, indent=2)
         _atomic_write_text(plugin_out / "installed_plugins.json", content)
         written["installed_plugins.json"] = True
@@ -666,8 +690,8 @@ def sync_agent_plugins_to_disk(
 
     # known_marketplaces.json — copy with container paths
     try:
-        rewritten = _rewrite_marketplace_paths(shared_km)
-        rewritten.update(agent_km)  # agent's own marketplaces, agent wins
+        rewritten = _rewrite_marketplace_paths(plan["shared_km"])
+        rewritten.update(plan["agent_km"])  # only names outside the library
         _atomic_write_text(plugin_out / "known_marketplaces.json",
                            json.dumps(rewritten, indent=2))
         written["known_marketplaces.json"] = True
@@ -678,18 +702,14 @@ def sync_agent_plugins_to_disk(
     written.setdefault("cache", True)
     written.setdefault("marketplaces", True)
     if hands_off:
-        return written
+        return
 
     # Remove only what MC wrote before and no longer wants. An entry whose
     # removal fails stays recorded, so the next sync retries it.
-    _recheck()
     failed_removals: set[str] = set()
     for rel in sorted(prev_paths - set(wanted)):
+        recheck(rel)
         dst = plugin_out / rel
-        if not _inside_real_dirs(plugin_out, rel):
-            logger.warning("Plugin path %s for %s goes through a symlink, "
-                           "not touched", rel, agent_slug)
-            continue
         try:
             _remove_entry_no_follow(dst)
             parent = dst.parent
@@ -701,10 +721,8 @@ def sync_agent_plugins_to_disk(
             failed_removals.add(rel)
 
     for rel, src in to_copy.items():
+        recheck(rel)
         dst = plugin_out / rel
-        _recheck()
-        if not _inside_real_dirs(plugin_out, rel):
-            raise PluginSyncRefused(f"{dst.parent} became a symlink, refusing to sync")
         try:
             if dst.exists() or dst.is_symlink():
                 _remove_entry_no_follow(dst)  # previously managed → refresh
@@ -726,6 +744,125 @@ def sync_agent_plugins_to_disk(
         logger.error("Writing %s for %s failed: %s",
                      MANAGED_PLUGINS_MANIFEST, agent_slug, e)
 
+
+def sync_agent_plugins_to_disk(
+    agent_slug: str,
+    system_prompt: str,
+    model: str,
+    cli_plugins: list[str] | None,
+    *,
+    turn_signal_hooks: bool = True,
+    status_line: bool = True,
+) -> PluginSyncResult:
+    """Writes settings.json + installed_plugins.json for an agent to disk.
+
+    turn_signal_hooks: forwarded to render_agent_settings — False for
+    openclaude agents so no `hooks` key is emitted (see render_agent_settings).
+
+    status_line: forwarded to render_agent_settings (no `statusLine` key for
+    openclaude agents) and additionally gates whether statusline-mc.sh itself
+    gets copied into claude-config/ below — no point shipping the script to
+    a container whose settings.json never references it.
+    """
+    agent_dir = _agents_dir() / agent_slug
+    cfg = agent_dir / "claude-config"
+    plugin_out = cfg / "plugins"
+    written = PluginSyncResult()
+
+    def _recheck(rel: str | None = None) -> None:
+        # Re-checked right before every write/removal phase and immediately
+        # before EACH removal and copy: narrows the window in which an agent
+        # could swap a folder for a symlink after the plan. A residual race
+        # remains between a check and the following syscall; closing it
+        # fully needs dir_fd-relative operations (openat/unlinkat) — tracked
+        # as follow-up.
+        for sub in ("cache", "marketplaces"):
+            _refuse_unless_real_dir_under(agent_dir, plugin_out / sub, PluginSyncRefused)
+        if rel is not None and not _inside_real_dirs(plugin_out, rel):
+            raise PluginSyncRefused(f"{plugin_out / rel} goes through a symlink, refusing")
+
+    # ── 1. Plan the plugin part. A refusal here never blocks settings.json
+    #       (soul prompt, model): it is written below without carry-over.
+    plan: dict[str, Any] | None = None
+    try:
+        plan = _plan_plugin_part(agent_slug, agent_dir, plugin_out, cli_plugins,
+                                 written, _recheck)
+    except PluginSyncRefused as e:
+        written.refused = str(e)
+        logger.error("Plugin part for %s refused: %s", agent_slug, e)
+
+    agent_enabled = plan["agent_enabled"] if plan else {}
+    agent_extra = plan["agent_extra"] if plan else {}
+
+    # ── 2. settings.json — canonical (parent) + claude-config mirror.
+    # Docker mounts claude-config/ as /home/agent/.claude/, and openclaude reads
+    # settings.json from CLAUDE_CONFIG_DIR. The parent copy is the source of
+    # truth the host sees; the mirror is what the container sees. A symlink
+    # would be cleaner but breaks across the Docker mount boundary (parent
+    # lies outside the mount), so we write both — identical content each time.
+    # Atomic writes replace a symlink at the path, never write through it.
+    settings_file = agent_dir / "settings.json"
+    mirror_file = cfg / "settings.json"
+    try:
+        cfg_ok = True
+        try:
+            _refuse_unless_real_dir_under(agent_dir, cfg, PluginSyncRefused)
+        except PluginSyncRefused as e:
+            cfg_ok = False
+            written.refused = written.refused or str(e)
+        content = render_agent_settings(
+            agent_slug, system_prompt, model, cli_plugins,
+            turn_signal_hooks=turn_signal_hooks,
+            status_line=status_line,
+        )
+        if agent_enabled or agent_extra:
+            merged = json.loads(content)
+            merged.setdefault("enabledPlugins", {}).update(agent_enabled)
+            if agent_extra:
+                merged.setdefault("extraKnownMarketplaces", {}).update(agent_extra)
+            content = json.dumps(merged, indent=2) + "\n"
+        settings_file.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_text(settings_file, content)
+        if cfg_ok:
+            cfg.mkdir(parents=True, exist_ok=True)
+            _atomic_write_text(mirror_file, content)
+        written["settings.json"] = cfg_ok
+    except Exception as e:
+        logger.error("Error writing settings.json for %s: %s", agent_slug, e)
+        written["settings.json"] = False
+        cfg_ok = False
+
+    # statusline-mc.sh — the script settings.json's `statusLine.command`
+    # invokes above. Lives directly in claude-config/ (mounted 1:1 to
+    # /home/agent/.claude/), matching the literal path in that command:
+    # "bash /home/agent/.claude/statusline-mc.sh".
+    if status_line:
+        script_dst = cfg / "statusline-mc.sh"
+        try:
+            if not cfg_ok:
+                raise PluginSyncRefused(f"{cfg} is not a real folder of the agent")
+            script_src = _statusline_script_source()
+            _atomic_write_text(script_dst, script_src.read_text(encoding="utf-8"))
+            script_dst.chmod(0o755)
+            written["statusline-mc.sh"] = True
+        except Exception as e:
+            logger.error(
+                "Error copying statusline-mc.sh for %s: %s", agent_slug, e
+            )
+            written["statusline-mc.sh"] = False
+
+    # ── 3. Plugin part: files, folders, manifest.
+    if plan is None:
+        written["cache"] = False
+        written["marketplaces"] = False
+        return written
+    try:
+        _apply_plugin_part(agent_slug, plugin_out, cli_plugins, plan, written, _recheck)
+    except PluginSyncRefused as e:
+        written.refused = str(e)
+        written["cache"] = False
+        written["marketplaces"] = False
+        logger.error("Plugin part for %s refused: %s", agent_slug, e)
     return written
 
 

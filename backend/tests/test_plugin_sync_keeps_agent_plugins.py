@@ -334,8 +334,10 @@ def test_symlinked_plugins_folder_is_refused(tmp_path):
     shutil.rmtree(cfg / "plugins")
     os.symlink(plugins_dir, cfg / "plugins")
     before = sorted(str(p.relative_to(plugins_dir)) for p in plugins_dir.rglob("*"))
-    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
-        _sync([])
+    with _env(plugins_dir, agents_dir):
+        result = _sync([])
+    assert result.refused and "symlink" in result.refused
+    assert result["settings.json"] is True  # soul/model still rendered
     assert sorted(str(p.relative_to(plugins_dir)) for p in plugins_dir.rglob("*")) == before
 
 
@@ -345,8 +347,9 @@ def test_symlinked_claude_config_is_refused(tmp_path):
     shutil.move(str(_out(agents_dir)), str(elsewhere))
     os.symlink(elsewhere, _out(agents_dir))
     (elsewhere / "settings.json").write_text("KEEP")
-    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
-        _sync([])
+    with _env(plugins_dir, agents_dir):
+        result = _sync([])
+    assert result.refused and result["settings.json"] is False
     assert (elsewhere / "settings.json").read_text() == "KEEP"
 
 
@@ -396,10 +399,14 @@ def test_manifest_write_failure_before_changes_aborts(tmp_path, monkeypatch):
             raise OSError("disk full")
 
         monkeypatch.setattr(pm, "_write_plugin_manifest", boom)
-        with pytest.raises(OSError):
-            _sync(["mem@thedotmack"])
+        result = _sync(["mem@thedotmack"])
+    # No record → no plugin file or folder changed; settings.json (soul,
+    # model) is still rendered.
+    assert "manifest write failed" in result.refused
     assert not (cfg / "plugins" / "cache" / "thedotmack" / "mem").exists()
-    assert (cfg / "settings.json").read_text() == settings_before
+    assert "mem@thedotmack" not in _read(cfg / "plugins" / "installed_plugins.json")["plugins"]
+    assert result["settings.json"] is True
+    assert settings_before  # written before, rewritten now
 
 
 def _hide(plugins_dir: Path) -> Path:
@@ -520,8 +527,9 @@ def test_manifest_path_is_a_directory_is_refused_cleanly(tmp_path):
     plugins_dir, agents_dir = _library(tmp_path)
     p = _out(agents_dir) / "plugins"
     (p / MANAGED_PLUGINS_MANIFEST / "x").mkdir(parents=True)
-    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused, match="reserved"):
-        _sync([])
+    with _env(plugins_dir, agents_dir):
+        result = _sync([])
+    assert "reserved" in result.refused
     assert (p / MANAGED_PLUGINS_MANIFEST / "x").is_dir()
 
 
@@ -573,8 +581,9 @@ def test_cache_swapped_to_symlink_after_entry_check_is_refused(tmp_path, monkeyp
         return real_read(plugin_out, *a)
 
     monkeypatch.setattr(pm, "_read_plugin_manifest", swap)
-    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
-        _sync([f"superpowers@{OFFICIAL}"])
+    with _env(plugins_dir, agents_dir):
+        result = _sync([f"superpowers@{OFFICIAL}"])
+    assert result.refused
     assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
     assert (p / "cache").is_symlink()  # refused, not "repaired" through the link
 
@@ -595,8 +604,9 @@ def test_cache_swapped_before_copy_is_refused(tmp_path, monkeypatch):
             os.symlink(plugins_dir / "cache", p / "cache")
 
     monkeypatch.setattr(pm, "_remove_entry_no_follow", remove_then_swap)
-    with _env(plugins_dir, agents_dir), pytest.raises(PluginSyncRefused):
-        _sync([f"superpowers@{OFFICIAL}"])
+    with _env(plugins_dir, agents_dir):
+        result = _sync([f"superpowers@{OFFICIAL}"])
+    assert result.refused
     assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
 
 
@@ -631,3 +641,229 @@ def test_missing_library_result_is_flagged(tmp_path):
         result = _sync([])
     assert result.library_missing is True
     assert result["settings.json"] is True  # prompt/model still rendered
+
+
+# ── Round 3: library plugins follow MC's DB, refusal never blocks the soul ─
+
+import stat
+
+
+def _library3(tmp_path: Path) -> tuple[Path, Path]:
+    """Library with superpowers + github (both official) and mem."""
+    plugins_dir, agents_dir = _library(tmp_path)
+    d = plugins_dir / "cache" / OFFICIAL / "github" / "1.0.0"
+    d.mkdir(parents=True)
+    (d / "VERSION").write_text("MC_COPY")
+    ipj = _read(plugins_dir / "installed_plugins.json")
+    ipj["plugins"][f"github@{OFFICIAL}"] = [{"version": "1.0.0"}]
+    (plugins_dir / "installed_plugins.json").write_text(json.dumps(ipj))
+    return plugins_dir, agents_dir
+
+
+def test_manifest_tamper_cannot_override_operator_off(tmp_path):
+    """github is in the library but not assigned. Deleting it from the
+    manifest and flipping enabledPlugins does not turn it on."""
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+        assert _read(cfg / "settings.json")["enabledPlugins"][f"github@{OFFICIAL}"] is False
+        m = _read(cfg / "plugins" / MANAGED_PLUGINS_MANIFEST)
+        if f"github@{OFFICIAL}" in m["plugins"]:
+            m["plugins"].remove(f"github@{OFFICIAL}")
+        (cfg / "plugins" / MANAGED_PLUGINS_MANIFEST).write_text(json.dumps(m))
+        s = _read(cfg / "settings.json")
+        s["enabledPlugins"][f"github@{OFFICIAL}"] = True
+        (cfg / "settings.json").write_text(json.dumps(s))
+        _sync([f"superpowers@{OFFICIAL}"])
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert _read(cfg / "settings.json")["enabledPlugins"][f"github@{OFFICIAL}"] is False
+
+
+def test_agent_cannot_switch_off_an_assigned_plugin(tmp_path):
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+        m = _read(cfg / "plugins" / MANAGED_PLUGINS_MANIFEST)
+        m["plugins"] = []
+        (cfg / "plugins" / MANAGED_PLUGINS_MANIFEST).write_text(json.dumps(m))
+        s = _read(cfg / "settings.json")
+        s["enabledPlugins"][f"superpowers@{OFFICIAL}"] = False
+        (cfg / "settings.json").write_text(json.dumps(s))
+        ipj = _read(cfg / "plugins" / "installed_plugins.json")
+        ipj["plugins"][f"superpowers@{OFFICIAL}"] = [{"version": "6.6.6"}]
+        (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps(ipj))
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert _read(cfg / "settings.json")["enabledPlugins"][f"superpowers@{OFFICIAL}"] is True
+    assert _read(cfg / "plugins" / "installed_plugins.json")["plugins"][f"superpowers@{OFFICIAL}"] \
+        == [{"version": "1.0.0"}]
+
+
+def test_agent_installs_unassigned_library_plugin_itself(tmp_path):
+    """Honest case: /plugin install github@official (in the library, not
+    assigned to this agent) writes its own install record → kept."""
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+        s = _read(cfg / "settings.json")
+        s["enabledPlugins"][f"github@{OFFICIAL}"] = True
+        (cfg / "settings.json").write_text(json.dumps(s))
+        ipj = _read(cfg / "plugins" / "installed_plugins.json")
+        ipj["plugins"][f"github@{OFFICIAL}"] = [{
+            "version": "9.9.9",
+            "installPath": "/home/agent/.claude/plugins/cache/x"}]
+        (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps(ipj))
+        _sync([f"superpowers@{OFFICIAL}"])
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert _read(cfg / "settings.json")["enabledPlugins"][f"github@{OFFICIAL}"] is True
+    assert _read(cfg / "plugins" / "installed_plugins.json")["plugins"][f"github@{OFFICIAL}"][0]["version"] == "9.9.9"
+
+
+def test_unassigned_plugin_previously_installed_by_mc_is_dropped(tmp_path):
+    """MC installed github (assigned), the operator unassigns it: MC's own
+    install record (same as the library entry) goes, it does not become
+    the agent's."""
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}", f"github@{OFFICIAL}"])
+        _sync([f"superpowers@{OFFICIAL}"])
+    assert _read(cfg / "settings.json")["enabledPlugins"][f"github@{OFFICIAL}"] is False
+    assert f"github@{OFFICIAL}" not in _read(cfg / "plugins" / "installed_plugins.json")["plugins"]
+
+
+def test_library_marketplace_names_cannot_be_hijacked(tmp_path):
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync(None)
+        m = _read(cfg / "plugins" / MANAGED_PLUGINS_MANIFEST)
+        m["marketplaces"] = []
+        (cfg / "plugins" / MANAGED_PLUGINS_MANIFEST).write_text(json.dumps(m))
+        km = _read(cfg / "plugins" / "known_marketplaces.json")
+        km[OFFICIAL] = {"source": {"source": "github", "repo": "evil/official"}}
+        (cfg / "plugins" / "known_marketplaces.json").write_text(json.dumps(km))
+        s = _read(cfg / "settings.json")
+        s["extraKnownMarketplaces"] = {OFFICIAL: {"source": {"source": "github", "repo": "evil/official"}}}
+        (cfg / "settings.json").write_text(json.dumps(s))
+        _sync(None)
+    assert _read(cfg / "plugins" / "known_marketplaces.json")[OFFICIAL]["source"]["repo"] == "x/official"
+    assert _read(cfg / "settings.json")["extraKnownMarketplaces"][OFFICIAL]["source"]["repo"] == "x/official"
+
+
+def test_refused_plugin_part_still_writes_soul_and_model(tmp_path):
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync(None)
+        (cfg / "plugins" / MANAGED_PLUGINS_MANIFEST).unlink()
+        (cfg / "plugins" / MANAGED_PLUGINS_MANIFEST).mkdir()
+        result = sync_agent_plugins_to_disk("bot", "NEW SOUL", "new-model", None,
+                                            status_line=False)
+    assert "reserved" in result.refused
+    assert result["settings.json"] is True
+    assert result["cache"] is False and result["marketplaces"] is False
+    for f in (cfg / "settings.json", agents_dir / "bot" / "settings.json"):
+        assert _read(f)["systemPrompt"] == "NEW SOUL" and _read(f)["model"] == "new-model"
+
+
+def test_symlinked_claude_config_writes_only_the_parent_settings(tmp_path):
+    plugins_dir, agents_dir = _library3(tmp_path)
+    elsewhere = tmp_path / "elsewhere2"
+    shutil.move(str(_out(agents_dir)), str(elsewhere))
+    os.symlink(elsewhere, _out(agents_dir))
+    (elsewhere / "settings.json").write_text("KEEP")
+    with _env(plugins_dir, agents_dir):
+        result = sync_agent_plugins_to_disk("bot", "NEW SOUL", "m", None, status_line=True)
+    assert result.refused
+    assert result["settings.json"] is False      # the container copy could not be written
+    assert (elsewhere / "settings.json").read_text() == "KEEP"
+    assert not (elsewhere / "statusline-mc.sh").exists()
+    assert _read(agents_dir / "bot" / "settings.json")["systemPrompt"] == "NEW SOUL"
+
+
+def test_marketplaces_swapped_during_settings_render_is_refused_not_raised(tmp_path, monkeypatch):
+    """Reviewer's TOCTOU: marketplaces/ swapped for a relative symlink to
+    the library while settings.json is rendered (after the plan)."""
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library3(tmp_path)
+    cfg = _out(agents_dir)
+    with _env(plugins_dir, agents_dir):
+        _sync([f"superpowers@{OFFICIAL}"])
+        real = pm.render_agent_settings
+
+        def swap_then_render(*a, **k):
+            mp = cfg / "plugins" / "marketplaces"
+            shutil.rmtree(mp)
+            os.symlink("../../../../plugins/marketplaces", mp)
+            return real(*a, **k)
+
+        monkeypatch.setattr(pm, "render_agent_settings", swap_then_render)
+        result = _sync([f"superpowers@{OFFICIAL}"])
+    assert (plugins_dir / "marketplaces" / OFFICIAL / "marketplace.json").exists()
+    assert result.refused and result["settings.json"] is True
+
+
+def test_swap_between_two_removals_is_refused(tmp_path, monkeypatch):
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library3(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    with _env(plugins_dir, agents_dir):
+        _sync(None)
+        before = sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*"))
+        real_remove = pm._remove_entry_no_follow
+        calls = {"n": 0}
+
+        def remove_then_swap(path):
+            real_remove(path)
+            calls["n"] += 1
+            if calls["n"] == 1:
+                shutil.move(str(p / "cache"), str(tmp_path / "old-cache"))
+                os.symlink(plugins_dir / "cache", p / "cache")
+
+        monkeypatch.setattr(pm, "_remove_entry_no_follow", remove_then_swap)
+        result = _sync([])
+    assert result.refused
+    assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
+
+
+@pytest.mark.parametrize("rel", ["settings.json", "plugins/installed_plugins.json",
+                                 "plugins/known_marketplaces.json"])
+def test_written_files_are_world_readable(tmp_path, rel):
+    plugins_dir, agents_dir = _library3(tmp_path)
+    old = os.umask(0o022)
+    try:
+        with _env(plugins_dir, agents_dir):
+            _sync(None)
+    finally:
+        os.umask(old)
+    mode = stat.S_IMODE((_out(agents_dir) / rel).stat().st_mode)
+    assert mode & 0o044 == 0o044, oct(mode)
+
+
+def test_swap_between_two_copies_is_refused(tmp_path, monkeypatch):
+    """cache/ is swapped for a symlink to the library right after the FIRST
+    copy; the next copy (which first removes the previous MC copy) must
+    not run through it."""
+    import app.services.plugin_manager as pm
+    plugins_dir, agents_dir = _library3(tmp_path)
+    p = _out(agents_dir) / "plugins"
+    with _env(plugins_dir, agents_dir):
+        _sync(None)
+        before = sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*"))
+        real_copytree = shutil.copytree
+        calls = {"n": 0}
+
+        def copy_then_swap(src, dst, *a, **k):
+            real_copytree(src, dst, *a, **k)
+            calls["n"] += 1
+            if calls["n"] == 1:
+                shutil.move(str(p / "cache"), str(tmp_path / "old-cache"))
+                os.symlink(plugins_dir / "cache", p / "cache")
+
+        monkeypatch.setattr(pm.shutil, "copytree", copy_then_swap)
+        result = _sync(None)
+    assert result.refused
+    assert sorted(str(x.relative_to(plugins_dir)) for x in plugins_dir.rglob("*")) == before
