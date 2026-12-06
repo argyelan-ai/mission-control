@@ -2,7 +2,10 @@
 
 Data sources:
   - ~/.mc/agents/{slug}/claude-config/projects/**/*.jsonl (cli-bridge + hermes,
-    Claude Code JSONL schema — type=="assistant")
+    Claude Code JSONL schema — type=="assistant") and
+    ~/.mc/agents/{slug}/claude-config/chats/<chat id>/projects/**/*.jsonl (the
+    agent's further chats: each runs with its own CLAUDE_CONFIG_DIR, see
+    claude_chat_runner.transcript_path)
   - ~/.mc/agents/{slug}/omp-sessions/**/*.jsonl (omp headless harness, ADR-045 —
     e.g. Sparky on Qwen/Spark. Distinct schema — type=="message", see
     parse_transcript_line)
@@ -27,9 +30,12 @@ Dedup key: top-level `uuid` (UNIQUE) for Claude Code lines. message.id has
 1042+ collisions — NEVER dedupe on that! omp lines carry no top-level uuid at
 all (only a collision-prone top-level 8-hex `id`) — their dedup key is
 synthesized as ``{session_id}:{message.responseId or id}`` where session_id
-comes from the JSONL filename (omp writes one file per session, no sessionId
-field in the line itself) and responseId (a chatcmpl-* id from the backing
-API) is preferred over the collision-prone short id when present.
+comes from the JSONL filename stem ``<ts>_<uuid>`` (omp writes one file per
+session, no sessionId field in the line itself) and responseId (a chatcmpl-* id from the backing
+API) is preferred over the collision-prone short id when present. The stored
+``session_id`` column of an omp row, in contrast, is the bare session uuid
+(omp_chat.session_id_for) — the value the chat side keeps as
+native_session_id, so usage joins usage -> session -> chat for every harness.
 Idempotent: can run over the same files any number of times.
 Offset resume: harvest_state stores processed_lines → only reads new lines.
 """
@@ -298,6 +304,13 @@ def harvest_file(path: str, processed_lines: int = 0) -> list[dict[str, Any]]:
     """
     records: list[dict[str, Any]] = []
     session_id = _derive_omp_session_id(path)
+    # The dedup key above keeps the full stem (existing rows and
+    # backfill_omp_token_deltas match on it); the stored session_id is the
+    # bare uuid the chat side uses as native_session_id. Lazy: omp_chat
+    # imports this module.
+    from app.services.omp_chat import session_id_for
+
+    chat_session_id = session_id_for(Path(path))
     # The task this session works on, as the transcript itself names it
     # (dispatch prompt ``**Task ID:** <uuid>`` in a user turn, or the omp
     # bridge's ``taskId`` header) — stamped onto every record as
@@ -354,6 +367,7 @@ def harvest_file(path: str, processed_lines: int = 0) -> list[dict[str, Any]]:
                     rec["input_tokens"] = fresh
                     rec["cache_read_tokens"] = cached
                     omp_prev_input = raw_input
+                    rec["session_id"] = chat_session_id
                 if i < processed_lines:
                     continue
                 if not rec.get("cwd"):
@@ -1055,6 +1069,9 @@ async def run_harvest(
     # ── Claude Code + omp scan: ~/.mc/agents/{slug}/claude-config/projects/**/*.jsonl
     #    AND ~/.mc/agents/{slug}/omp-sessions/**/*.jsonl (ADR-045 omp harness,
     #    e.g. Sparky) + ~/.claude/projects/**/*.jsonl (boss-host) ───────────
+    # Lazy: claude_chat_runner imports this module.
+    from app.services.claude_chat_runner import CHATS_DIRNAME
+
     try:
         for base_str in agent_base_paths:
             base = Path(base_str)
@@ -1062,6 +1079,11 @@ async def run_harvest(
                 continue
             for pattern in (
                 "*/claude-config/projects/**/*.jsonl",
+                # Further chats: own CLAUDE_CONFIG_DIR per chat, own projects/
+                # (start-claude.sh --chat links skills/plugins/... but never
+                # projects/). A line reachable via two paths still lands once:
+                # the line uuid is the dedup key (message_uuid UNIQUE).
+                f"*/claude-config/{CHATS_DIRNAME}/*/projects/**/*.jsonl",
                 "*/omp-sessions/**/*.jsonl",
             ):
                 for jsonl_path in sorted(base.glob(pattern)):

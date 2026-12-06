@@ -523,8 +523,13 @@ class TestHarvestFile:
 
         records = harvest_file(str(jsonl), processed_lines=0)
         assert len(records) == 1
+        # The dedup key keeps the full stem (unchanged since launch — existing
+        # rows and backfill_omp_token_deltas match on it) ...
         assert records[0]["uuid"] == "2026-07-15T16-29-31-091Z_019f669c-aa50:idA"
-        assert records[0]["session_id"] == "2026-07-15T16-29-31-091Z_019f669c-aa50"
+        # ... but session_id is the bare session uuid, the same value the chat
+        # side stores as native_session_id (omp_chat.session_id_for), so a
+        # usage row joins usage -> session -> chat.
+        assert records[0]["session_id"] == "019f669c-aa50"
 
     def test_skip_lines_are_not_returned(self, tmp_path):
         """(d,e) synthetic + user → not in records."""
@@ -791,6 +796,97 @@ class TestRunHarvestIntegration:
         assert ev.output_tokens == 135
         # Top-level `provider` wins over the "/"-in-model-name lmstudio heuristic.
         assert ev.provider == "mc-openai"
+
+    async def test_harvest_further_claude_chat_transcripts(self, tmp_path, async_db_session):
+        """A further Claude chat runs with CLAUDE_CONFIG_DIR =
+        <claude-config>/chats/<chat id>/ (claude_chat_runner.transcript_path),
+        so its session file lives under chats/<chat id>/projects/. Root-cause
+        regression test: only claude-config/projects was globbed, so the
+        usage of every further chat was never harvested."""
+        from app.services.token_harvester import run_harvest
+
+        agents_dir = tmp_path / "agents"
+        chat_id = str(uuid.uuid4())
+        native = str(uuid.uuid4())
+        chat_projects = agents_dir / "rex" / "claude-config" / "chats" / chat_id / "projects" / "-workspace"
+        chat_projects.mkdir(parents=True)
+        (chat_projects / f"{native}.jsonl").write_text(
+            _make_line(uuid_="further-chat-evt", session_id=native) + "\n"
+        )
+
+        rex_id = uuid.uuid4()
+        stats = await run_harvest(
+            async_db_session,
+            agent_base_paths=[str(agents_dir)],
+            boss_base_paths=[],
+            agent_slug_map={"rex": rex_id},
+        )
+
+        assert stats["new_events"] == 1
+        events = (await async_db_session.exec(select(ModelUsageEvent))).all()
+        assert len(events) == 1
+        assert events[0].message_uuid == "further-chat-evt"
+        assert events[0].agent_id == rex_id
+        # Joinable: the chat pins exactly this id as native_session_id.
+        assert events[0].session_id == native
+
+    async def test_further_chat_reachable_twice_is_counted_once(self, tmp_path, async_db_session):
+        """A chat folder shares skills/plugins/... with the agent through
+        symlinks (start-claude.sh --chat). Even if a transcript were reachable
+        through two paths (a symlinked projects/ dir, a forked session that
+        copied its parent's lines), the line uuid is the dedup key: one row,
+        also across repeated harvest runs."""
+        from app.services.token_harvester import run_harvest
+
+        agents_dir = tmp_path / "agents"
+        home = agents_dir / "rex" / "claude-config"
+        main_projects = home / "projects" / "-workspace"
+        main_projects.mkdir(parents=True)
+        (home / "skills").mkdir()
+        native = str(uuid.uuid4())
+        (main_projects / f"{native}.jsonl").write_text(
+            _make_line(uuid_="shared-evt", session_id=native) + "\n"
+        )
+        chat_dir = home / "chats" / str(uuid.uuid4())
+        chat_dir.mkdir(parents=True)
+        (chat_dir / "skills").symlink_to("../../skills")
+        (chat_dir / "projects").symlink_to("../../projects")
+
+        for _ in range(2):
+            await run_harvest(
+                async_db_session,
+                agent_base_paths=[str(agents_dir)],
+                boss_base_paths=[],
+                agent_slug_map={},
+            )
+
+        events = (await async_db_session.exec(select(ModelUsageEvent))).all()
+        assert [e.message_uuid for e in events] == ["shared-evt"]
+
+    async def test_omp_usage_session_id_joins_chat_native_session_id(self, tmp_path, async_db_session):
+        """omp names its file <ts>_<uuid>; the chat side keys the session by
+        the bare uuid (omp_chat.session_id_for). The stored usage session_id
+        must be that uuid, else usage -> chat never joins."""
+        from app.services.omp_chat import session_id_for
+        from app.services.token_harvester import run_harvest
+
+        agents_dir = tmp_path / "agents"
+        folder = agents_dir / "sparky" / "omp-sessions" / "--workspace--"
+        folder.mkdir(parents=True)
+        native = str(uuid.uuid4())
+        session_file = folder / f"2026-12-06T10-00-00-000Z_{native}.jsonl"
+        session_file.write_text(_make_omp_line(short_id="j1") + "\n")
+
+        await run_harvest(
+            async_db_session,
+            agent_base_paths=[str(agents_dir)],
+            boss_base_paths=[],
+            agent_slug_map={},
+        )
+
+        ev = (await async_db_session.exec(select(ModelUsageEvent))).one()
+        assert ev.session_id == native == session_id_for(session_file)
+        assert ev.message_uuid == f"{session_file.stem}:chatcmpl-915e3d69480ffb2c"
 
     async def test_harvest_both_claude_config_and_omp_sessions_for_same_agent(
         self, tmp_path, async_db_session
