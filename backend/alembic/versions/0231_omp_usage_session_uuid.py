@@ -50,7 +50,6 @@ def downgrade() -> None:
         "UPDATE model_usage_events "
         f"SET session_id = {stem} "
         f"WHERE {pos}(message_uuid, ':') > 0 "
-        f"AND {pos}(session_id, '_') = 0 "
         f"AND length({stem}) > length(session_id) "
         f"AND substr({stem}, length({stem}) - length(session_id)) = '_' || session_id"
     )

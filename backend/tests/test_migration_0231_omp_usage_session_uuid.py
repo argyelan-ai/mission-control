@@ -16,6 +16,9 @@ ROWS = {
     "omp-resp": (STEM, f"{STEM}:chatcmpl-915e3d69480ffb2c"),
     "omp-short": (STEM, f"{STEM}:74f7a91e"),
     "omp-no-ts": ("plainstem", "plainstem:abc"),
+    # A stem with a second underscore: the uuid part keeps it (same split as
+    # omp_chat.session_id_for), and the downgrade must still restore it.
+    "omp-two-us": (f"{STEM}_x1", f"{STEM}_x1:chatcmpl-two"),
     "claude": (CLAUDE_SID, "a1b2c3d4-0000-4000-8000-00000000beef"),
     "grok": ("g_sid", "grok:g_sid:2026-07-15T10:00:00:0"),
     "hermes": ("h_1", "hermes:h_1"),
@@ -42,6 +45,7 @@ def test_upgrade_normalises_only_omp_rows_and_downgrade_restores():
         after = _sessions(conn)
         assert after["omp-resp"] == UUID
         assert after["omp-short"] == UUID
+        assert after["omp-two-us"] == f"{UUID}_x1"
         for rid in ("omp-no-ts", "claude", "grok", "hermes"):
             assert after[rid] == ROWS[rid][0], rid
         # The dedup key is never rewritten.
