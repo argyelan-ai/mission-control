@@ -607,6 +607,9 @@ async def sync_docker_agent_files(
         from app.services.plugin_manager import sync_agent_skills_to_disk
         skill_sync = sync_agent_skills_to_disk(slug, agent.cli_skills)
         results["skills"] = f"synced ({sum(1 for v in skill_sync.values() if v is True)} ok)"
+        kept = getattr(skill_sync, "collisions", [])
+        if kept:
+            results["skills"] += f"; agent's own version kept: {', '.join(kept)}"
     except Exception as e:
         logger.error("Skills sync for %s failed: %s", agent.name, e)
         results["skills"] = f"error: {e}"
@@ -635,7 +638,9 @@ def sync_host_agent_skills(agent: Agent) -> str:
     with the native host launcher (capability matrix:
     ``host_native_launcher``). Never raises. Returns a status string:
 
-    * ``synced (N ok)`` — every assigned skill is on disk;
+    * ``synced (N ok)`` — every assigned skill is on disk (suffix
+      ``; agent's own version kept: x`` when the agent has its own folder
+      of an assigned name, which MC leaves in place);
     * ``partial: ...`` — assigned names that are not in the skills library
       (``sync_agent_skills_to_disk`` skips those silently);
     * ``error: ...`` — the copy failed;
@@ -666,7 +671,11 @@ def sync_host_agent_skills(agent: Agent) -> str:
     )
     if missing:
         return f"partial: not in the skills library: {', '.join(missing)}"
-    return f"synced ({len(skill_sync)} ok)"
+    status = f"synced ({len(skill_sync)} ok)"
+    kept = getattr(skill_sync, "collisions", [])
+    if kept:
+        status += f"; agent's own version kept: {', '.join(kept)}"
+    return status
 
 
 def host_launcher_skills_gap(agent: Agent) -> str | None:

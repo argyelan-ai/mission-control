@@ -463,17 +463,25 @@ def list_custom_skills() -> list[CustomSkill]:
     return list_skills_in_dir(_custom_skills_dir())
 
 
-#: File inside an agent's skills folder that lists the skill folders MC
-#: itself put there. The sync only ever removes/replaces folders named in
-#: it, so skills the agent installs or writes itself survive every sync.
-MANAGED_SKILLS_MANIFEST = ".mc-managed.json"
+# ── Agent-writable config folders: shared, hardened helpers ───────────────
+# An agent can write into its own claude-config/ (skills, plugins). Every
+# file or folder MC reads from there is untrusted: no symlink is followed,
+# reads are size-capped, and MC never acts outside the agent's folder.
+
+#: Upper bound for any agent-writable JSON file MC parses (manifests,
+#: installed_plugins.json, known_marketplaces.json, settings.json).
+AGENT_JSON_MAX_BYTES = 64 * 1024
 
 
-def _is_plain_skill_name(name: object) -> bool:
-    """True for a single, ordinary folder name. The manifest lives in an
-    agent-writable folder, so its entries are untrusted: anything with a
-    path separator, ``.``/``..`` or an absolute path is rejected and can
-    never make the sync delete outside the skills folder."""
+class AgentConfigSyncRefused(OSError):
+    """The target folder is not a real folder inside the agent's own
+    directory (symlinked, or resolves elsewhere) — MC refuses to sync."""
+
+
+def _is_plain_name(name: object) -> bool:
+    """True for a single, ordinary folder name — no path separator, not
+    ``.``/``..``, not absolute. Entries from agent-writable files must pass
+    this before they are ever joined to a path."""
     return (
         isinstance(name, str)
         and name not in ("", ".", "..")
@@ -483,23 +491,122 @@ def _is_plain_skill_name(name: object) -> bool:
     )
 
 
+def _refuse_unless_real_dir_under(
+    root: Path, target: Path,
+    error: type[AgentConfigSyncRefused] = AgentConfigSyncRefused,
+) -> None:
+    """Raise :class:`AgentConfigSyncRefused` unless every existing folder from
+    below ``root`` down to ``target`` is a real folder (no symlink) and
+    ``target`` resolves inside ``root``. ``root`` itself is not checked (it
+    is MC's own path, e.g. ~/.mc/agents/<slug> or the host workspace)."""
+    try:
+        rel = target.relative_to(root)
+    except ValueError:
+        raise error(f"{target} is not inside {root}")
+    cur = root
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise error(f"{cur} is a symlink, refusing to sync")
+        if cur.exists() and not cur.is_dir():
+            raise error(f"{cur} is not a folder, refusing to sync")
+    if target.exists():
+        try:
+            target.resolve().relative_to(root.resolve())
+        except ValueError:
+            raise error(f"{target} resolves outside {root}")
+
+
+def _read_agent_json(path: Path, max_bytes: int = AGENT_JSON_MAX_BYTES) -> Any:
+    """Parse an agent-writable JSON file. ``None`` when it is missing, a
+    symlink (``O_NOFOLLOW``), not a regular file, larger than ``max_bytes``,
+    not valid JSON or nested too deeply to parse."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        import stat as _stat
+        st = os.fstat(fd)
+        if not _stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+            logger.warning("Ignoring %s (not a regular file or > %d bytes)", path, max_bytes)
+            return None
+        raw = os.read(fd, max_bytes + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(raw) > max_bytes:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as e:
+        logger.warning("Unreadable %s: %s", path, type(e).__name__)
+        return None
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write via a fresh ``mkstemp`` file in the same folder (``O_EXCL``, so
+    a planted symlink is never followed) and ``os.replace`` it into place
+    (replaces a symlink at ``path`` itself, never its target)."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _remove_entry_no_follow(path: Path) -> None:
+    """Remove one MC-managed file/folder. A symlink is unlinked, never
+    followed (``shutil.rmtree`` also unlinks inner symlinks, see its docs)."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+# ── Skills ─────────────────────────────────────────────────────────────────
+
+#: File inside an agent's skills folder that lists the skill folders MC
+#: itself put there. The sync only ever removes/replaces folders named in
+#: it, so skills the agent installs or writes itself survive every sync.
+MANAGED_SKILLS_MANIFEST = ".mc-managed.json"
+
+
+class SkillSyncRefused(AgentConfigSyncRefused):
+    """Skills folder unsafe to sync (see AgentConfigSyncRefused)."""
+
+
+class SkillSyncResult(dict):
+    """``{skill name: copied ok}`` plus ``collisions``: allowed library skills
+    not installed because the agent has its own folder of that name."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.collisions: list[str] = []
+
+
 def _read_managed_skills(target: Path, available: list[str]) -> set[str]:
     """Skill folder names MC managed in ``target`` on the previous sync.
 
     No (or an unreadable) manifest = a folder written by the old
     wipe-everything sync: every existing folder whose name is in the MC
-    library counts as managed, everything else is left alone."""
+    library counts as managed, everything else is left alone. Callers
+    only get here with a non-empty library."""
     manifest = target / MANAGED_SKILLS_MANIFEST
-    if manifest.is_file():
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-            names = data.get("skills", []) if isinstance(data, dict) else []
-            if isinstance(names, list):
-                return {n for n in names if _is_plain_skill_name(n)}
-        except (OSError, ValueError) as e:
-            logger.warning("Unreadable %s, migrating: %s", manifest, e)
-        else:
-            logger.warning("Malformed %s, migrating", manifest)
+    if manifest.exists() or manifest.is_symlink():
+        data = _read_agent_json(manifest)
+        names = data.get("skills") if isinstance(data, dict) else None
+        if isinstance(names, list):
+            return {n for n in names if _is_plain_name(n)}
+        logger.warning("Unusable %s, migrating", manifest)
     library = set(available)
     try:
         return {
@@ -511,23 +618,11 @@ def _read_managed_skills(target: Path, available: list[str]) -> set[str]:
 
 
 def _write_managed_skills(target: Path, names: set[str]) -> None:
-    """Atomically (tmp file + rename) record the folders MC manages."""
-    manifest = target / MANAGED_SKILLS_MANIFEST
-    tmp = target / (MANAGED_SKILLS_MANIFEST + ".tmp")
-    tmp.write_text(
+    """Atomically record the folders MC manages."""
+    _atomic_write_text(
+        target / MANAGED_SKILLS_MANIFEST,
         json.dumps({"version": 1, "skills": sorted(names)}, indent=2) + "\n",
-        encoding="utf-8",
     )
-    os.replace(tmp, manifest)
-
-
-def _remove_skill_folder(path: Path) -> None:
-    """Remove one MC-managed skill folder (a symlink is unlinked, never
-    followed)."""
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path)
 
 
 def sync_agent_skills_to_disk(
@@ -568,11 +663,27 @@ def sync_agent_skills_to_disk(
         Dict with skill name → True/False (copied/failed)
     """
     central = _custom_skills_dir()
-    target = target_dir if target_dir is not None else (
-        _agents_dir() / agent_slug / "claude-config" / "skills"
-    )
+    if target_dir is None:
+        root = _agents_dir() / agent_slug
+        target = root / "claude-config" / "skills"
+    else:
+        target = target_dir
+        # Host agents: <workspace>/claude-config/.claude/skills → root is
+        # the workspace (claude-config and below must be real folders).
+        anchor = next((p for p in target.parents if p.name == "claude-config"), None)
+        root = anchor.parent if anchor is not None else target.parent
 
+    # A symlinked skills folder (or claude-config) could point at the
+    # central library or anywhere else — never migrate/remove there.
+    _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
     target.mkdir(parents=True, exist_ok=True)
+    _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
+    manifest_path = target / MANAGED_SKILLS_MANIFEST
+    if manifest_path.is_dir() and not manifest_path.is_symlink():
+        raise SkillSyncRefused(
+            f"{manifest_path} is a folder; the name is reserved for MC's "
+            "manifest — rename or remove it"
+        )
 
     # List central skills. Accept both real directories and symlinks,
     # as long as the resolved target has a SKILL.md —
@@ -587,6 +698,14 @@ def sync_agent_skills_to_disk(
             except OSError:
                 continue
 
+    # Library missing or empty (unmounted, mid-reseed): change nothing.
+    # Migrating or writing a manifest now would freeze old MC copies as
+    # "agent-made" or remove every MC skill from the agent.
+    if not available:
+        logger.warning("Skills library %s missing or empty — %s left as is",
+                       central, agent_slug)
+        return SkillSyncResult()
+
     # Filter
     if cli_skills is None:
         allowed = available  # null = all
@@ -595,14 +714,7 @@ def sync_agent_skills_to_disk(
     else:
         allowed = [s for s in cli_skills if s in available]
 
-    # Remove only what MC put here before and is no longer allowed.
     previously_managed = _read_managed_skills(target, available)
-    for name in sorted(previously_managed - set(allowed)):
-        try:
-            _remove_skill_folder(target / name)
-        except OSError as e:
-            logger.error("Skill removal failed %s → %s: %s", name, agent_slug, e)
-
     # Collision: an allowed name whose folder MC did not manage → the
     # agent's own skill, keep it untouched.
     collisions = sorted(
@@ -617,9 +729,22 @@ def sync_agent_skills_to_disk(
         )
     allowed = [n for n in allowed if n not in collisions]
 
+    # Record BEFORE touching anything (previous ∪ allowed): a crash or a
+    # failed final write can then never strand a copied MC skill as
+    # "agent-made". If even this write fails, copy nothing (raises).
+    _write_managed_skills(target, previously_managed | set(allowed))
+
+    # Remove only what MC put here before and is no longer allowed.
+    for name in sorted(previously_managed - set(allowed)):
+        try:
+            _remove_entry_no_follow(target / name)
+        except OSError as e:
+            logger.error("Skill removal failed %s → %s: %s", name, agent_slug, e)
+
     # Copy (132 KB total — cheap). symlinks=False + src.resolve() resolves
     # symlink chains so the container ends up with real files.
-    result: dict[str, bool] = {}
+    result = SkillSyncResult()
+    result.collisions = collisions
     # NEVER duplicate build artifacts and VCS state per agent — that
     # blows the sync up to hundreds of MB per skill and includes platform-
     # specific native binaries (e.g. macOS-arm64 node_modules, useless
@@ -636,15 +761,16 @@ def sync_agent_skills_to_disk(
             src = (central / skill_name).resolve()
             dst = target / skill_name
             if dst.exists() or dst.is_symlink():
-                _remove_skill_folder(dst)  # previously managed → refresh
+                _remove_entry_no_follow(dst)  # previously managed → refresh
             shutil.copytree(src, dst, symlinks=False, ignore=skill_ignore)
             result[skill_name] = True
         except (OSError, shutil.Error) as e:
             logger.error("Skill copy failed %s → %s: %s", skill_name, agent_slug, e)
             result[skill_name] = False
 
-    # Every attempted name is MC's (a failed copy may leave a partial
-    # folder the next sync must be allowed to clean up).
+    # Final record: every attempted name is MC's (a failed copy may leave a
+    # partial folder the next sync must be allowed to clean up). If this
+    # write fails, the pre-copy record (a superset) stays — still safe.
     try:
         _write_managed_skills(target, set(allowed))
     except OSError as e:

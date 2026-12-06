@@ -302,3 +302,298 @@ def test_manifest_cannot_point_outside_the_skills_folder(tmp_path, monkeypatch):
 
     assert (victim / "keep.txt").exists()
     assert target.exists()
+
+
+# ── Hardening after independent review ────────────────────────────────────
+
+import os
+from types import SimpleNamespace
+
+from app.services.plugin_manager import SkillSyncRefused
+
+
+def test_target_symlinked_to_library_is_refused(tmp_path, monkeypatch):
+    """claude-config/skills replaced by a symlink to the central library:
+    migration + refresh must never run on the library itself."""
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b", "c"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    target.parent.mkdir(parents=True)
+    os.symlink("../../../skills", target)  # relative → ~/.mc/skills
+    assert target.resolve() == shared.resolve()
+
+    with pytest.raises(SkillSyncRefused):
+        sync_agent_skills_to_disk("ag", cli_skills=["a"])
+
+    assert sorted(p.name for p in shared.iterdir() if p.is_dir()) == ["a", "b", "c"]
+    assert not (shared / MANAGED_SKILLS_MANIFEST).exists()
+
+
+def test_symlinked_claude_config_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a"])
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "skills" / "keep").mkdir(parents=True)
+    agent = tmp_path / ".mc" / "agents" / "ag"
+    agent.mkdir(parents=True)
+    os.symlink(elsewhere, agent / "claude-config")
+
+    with pytest.raises(SkillSyncRefused):
+        sync_agent_skills_to_disk("ag", cli_skills=[])
+    assert (elsewhere / "skills" / "keep").is_dir()
+    assert (shared / "a").is_dir()
+
+
+def test_host_target_symlink_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b"])
+    host_target = tmp_path / "ws" / "claude-config" / ".claude" / "skills"
+    host_target.parent.mkdir(parents=True)
+    os.symlink(shared, host_target)
+
+    with pytest.raises(SkillSyncRefused):
+        sync_agent_skills_to_disk("ag", cli_skills=["a"], target_dir=host_target)
+    assert sorted(p.name for p in shared.iterdir() if p.is_dir()) == ["a", "b"]
+
+
+def _fail_on_call(monkeypatch, n: int):
+    """Make the n-th (1-based) manifest write raise, the others pass."""
+    import app.services.plugin_manager as pm
+    real = pm._write_managed_skills
+    calls = {"n": 0}
+
+    def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == n:
+            raise OSError("disk full")
+        return real(*a, **k)
+
+    monkeypatch.setattr(pm, "_write_managed_skills", flaky)
+
+
+def _assert_b_is_managed(tmp_path, monkeypatch, shared, target):
+    """b must still be MC's: refreshed on change, removed on deselect."""
+    import app.services.plugin_manager as pm
+    monkeypatch.setattr(pm, "_write_managed_skills", pm.__dict__["_write_managed_skills"])
+    (shared / "b" / "SKILL.md").write_text("# MC b V2\n")
+    sync_agent_skills_to_disk("ag", cli_skills=["a", "b"])
+    assert "V2" in (target / "b" / "SKILL.md").read_text()
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert not (target / "b").exists()
+
+
+def test_crash_between_copy_and_final_write_does_not_strand_skill(tmp_path, monkeypatch):
+    """The process dies right after copying ``b`` (before the final
+    manifest write): ``b`` was recorded before copying, so it stays MC's."""
+    import shutil as _shutil
+    import app.services.plugin_manager as pm
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+
+    real_copytree = _shutil.copytree
+
+    def copy_then_die(src, dst, *a, **k):
+        real_copytree(src, dst, *a, **k)
+        if Path(dst).name == "b":
+            raise SystemExit("killed")
+
+    monkeypatch.setattr(pm.shutil, "copytree", copy_then_die)
+    with pytest.raises(SystemExit):
+        sync_agent_skills_to_disk("ag", cli_skills=["a", "b"])
+    monkeypatch.setattr(pm.shutil, "copytree", real_copytree)
+    assert (target / "b" / "SKILL.md").exists()
+
+    _assert_b_is_managed(tmp_path, monkeypatch, shared, target)
+
+
+def test_final_manifest_write_failure_does_not_strand_skill(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+
+    _fail_on_call(monkeypatch, 2)  # pre-copy write ok, final write fails
+    sync_agent_skills_to_disk("ag", cli_skills=["a", "b"])
+    assert (target / "b" / "SKILL.md").exists()
+    monkeypatch.undo()
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+
+    _assert_b_is_managed(tmp_path, monkeypatch, shared, target)
+
+
+def test_manifest_write_failure_before_copy_aborts(tmp_path, monkeypatch):
+    """If MC cannot record what it is about to copy, it copies nothing."""
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+
+    _fail_on_call(monkeypatch, 1)
+    with pytest.raises(OSError):
+        sync_agent_skills_to_disk("ag", cli_skills=["a", "b"])
+    assert not (target / "b").exists(), "nothing copied without a record"
+    monkeypatch.undo()
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+
+    _assert_b_is_managed(tmp_path, monkeypatch, shared, target)
+
+
+def test_library_missing_on_first_sync_freezes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    _write_agent_skill(target, "a", "OLD")  # old MC copy, no manifest
+    hidden = shared.with_name("skills.hidden")
+    shared.rename(hidden)
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert not (target / MANAGED_SKILLS_MANIFEST).exists()
+
+    hidden.rename(shared)
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert "OLD" not in (target / "a" / "SKILL.md").read_text()
+
+
+def test_library_empty_with_manifest_removes_nothing(tmp_path, monkeypatch):
+    """A briefly missing/empty library must not wipe MC skills either."""
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    shutil_rm = __import__("shutil").rmtree
+    shutil_rm(shared / "a")
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert (target / "a" / "SKILL.md").exists()
+    assert _manifest(target) == ["a"]
+
+
+def test_tmp_symlink_is_not_followed(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    victim = tmp_path / ".mc" / "agents" / "other" / "claude-config" / "settings.json"
+    victim.parent.mkdir(parents=True)
+    victim.write_text("VICTIM")
+    os.symlink("../../../other/claude-config/settings.json",
+               target / (MANAGED_SKILLS_MANIFEST + ".tmp"))
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+
+    assert victim.read_text() == "VICTIM"
+    assert not (target / MANAGED_SKILLS_MANIFEST).is_symlink()
+    assert _manifest(target) == ["a"]
+
+
+def test_manifest_symlink_is_not_read_or_followed(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    _write_agent_skill(target, "agent-skill")
+    fake = tmp_path / "fake.json"
+    fake.write_text(json.dumps({"version": 1, "skills": ["agent-skill"]}))
+    os.symlink(fake, target / MANAGED_SKILLS_MANIFEST)
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+
+    assert (target / "agent-skill" / "SKILL.md").exists()
+    assert json.loads(fake.read_text())["skills"] == ["agent-skill"]
+    assert not (target / MANAGED_SKILLS_MANIFEST).is_symlink()
+
+
+def test_deeply_nested_manifest_does_not_crash(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    target.mkdir(parents=True)
+    (target / MANAGED_SKILLS_MANIFEST).write_text("[" * 50000)
+
+    assert sync_agent_skills_to_disk("ag", cli_skills=["a"]) == {"a": True}
+
+
+def test_oversized_manifest_is_ignored(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    _write_agent_skill(target, "agent-skill")
+    (target / MANAGED_SKILLS_MANIFEST).write_text(json.dumps(
+        {"version": 1, "skills": ["agent-skill"], "pad": "x" * 70_000}
+    ))
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert (target / "agent-skill" / "SKILL.md").exists()
+
+
+def test_manifest_path_is_a_directory_is_refused_cleanly(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    (target / MANAGED_SKILLS_MANIFEST / "x").mkdir(parents=True)
+
+    with pytest.raises(SkillSyncRefused, match="reserved"):
+        sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert (target / MANAGED_SKILLS_MANIFEST / "x").is_dir()
+
+
+def test_symlinked_skill_folder_and_inner_symlink_not_followed(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    victim = tmp_path / "victimdir"
+    victim.mkdir()
+    (victim / "keep").write_text("x")
+    import shutil
+    shutil.rmtree(target / "a")
+    os.symlink(victim, target / "a")
+
+    sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    assert (victim / "keep").exists() and not (target / "a").is_symlink()
+
+    os.symlink(victim, target / "a" / "inner")
+    sync_agent_skills_to_disk("ag", cli_skills=[])
+    assert (victim / "keep").exists()
+
+
+def test_collision_is_reported_in_result(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["brand", "other"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["other"])
+    _write_agent_skill(target, "brand", "AGENT_VERSION")
+
+    result = sync_agent_skills_to_disk("ag", cli_skills=["brand", "other"])
+    assert result.collisions == ["brand"]
+    assert result == {"other": True}
+
+
+def test_host_status_reports_kept_agent_copy(tmp_path, monkeypatch):
+    from app.services.docker_agent_sync import sync_host_agent_skills
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["brand"])
+    ws = tmp_path / "ws"
+    agent = SimpleNamespace(name="Host Lead", harness="claude",
+                            workspace_path=str(ws), cli_skills=[])
+    assert sync_host_agent_skills(agent).startswith("synced")
+    _write_agent_skill(ws / "claude-config" / ".claude" / "skills", "brand", "AGENT")
+    agent.cli_skills = ["brand"]
+
+    status = sync_host_agent_skills(agent)
+    assert status.startswith("synced")
+    assert "agent's own version kept: brand" in status
+
+
+def test_host_status_reports_refusal(tmp_path, monkeypatch):
+    from app.services.docker_agent_sync import sync_host_agent_skills
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a"])
+    ws = tmp_path / "ws"
+    (ws / "claude-config" / ".claude").mkdir(parents=True)
+    os.symlink(shared, ws / "claude-config" / ".claude" / "skills")
+    agent = SimpleNamespace(name="Host Lead", harness="claude",
+                            workspace_path=str(ws), cli_skills=["a"])
+    assert sync_host_agent_skills(agent).startswith("error:")
+    assert (shared / "a" / "SKILL.md").exists()

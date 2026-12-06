@@ -398,6 +398,56 @@ async def test_skills_matrix_non_claude_host_writes_nothing(
     assert not (ws / "claude-config").exists()
 
 
+@pytest.mark.asyncio
+async def test_skills_matrix_cli_bridge_reports_kept_agent_copy(
+    auth_client, async_session: AsyncSession, tmp_path: Path,
+    skill_library: Path, monkeypatch,
+):
+    """The agent has its own ``beta-skill`` folder: MC keeps it and the
+    response says so instead of silently claiming the library copy."""
+    monkeypatch.setattr("app.services.plugin_manager._agents_dir", lambda: tmp_path / "mc-agents")
+    monkeypatch.setattr(
+        "app.services.docker_agent_sync.restart_docker_agent_container",
+        lambda agent: {"status": "skipped"},
+    )
+    agent = await _agent(async_session, name="BridgeKeep", agent_runtime="cli-bridge",
+                         cli_skills=[])
+    skills = tmp_path / "mc-agents" / "bridgekeep" / "claude-config" / "skills"
+    resp = await auth_client.patch(f"/api/v1/agents/{agent.id}/skills",
+                                   json={"update_cli_skills": True, "cli_skills": []})
+    assert resp.status_code == 200, resp.text
+    (skills / "beta-skill").mkdir(parents=True)
+    (skills / "beta-skill" / "SKILL.md").write_text("AGENT", encoding="utf-8")
+
+    resp = await auth_client.patch(f"/api/v1/agents/{agent.id}/skills",
+                                   json={"update_cli_skills": True, "cli_skills": ["beta-skill"]})
+    assert resp.status_code == 200, resp.text
+    assert "agent's own version kept: beta-skill" in resp.json()["skills_note"]
+    assert (skills / "beta-skill" / "SKILL.md").read_text(encoding="utf-8") == "AGENT"
+
+
+@pytest.mark.asyncio
+async def test_skills_matrix_cli_bridge_symlinked_folder_is_refused_not_500(
+    auth_client, async_session: AsyncSession, tmp_path: Path,
+    skill_library: Path, monkeypatch,
+):
+    import os
+    monkeypatch.setattr("app.services.plugin_manager._agents_dir", lambda: tmp_path / "mc-agents")
+    agent = await _agent(async_session, name="BridgeLink", agent_runtime="cli-bridge",
+                         cli_skills=[])
+    cfg = tmp_path / "mc-agents" / "bridgelink" / "claude-config"
+    cfg.mkdir(parents=True)
+    os.symlink(skill_library, cfg / "skills")
+
+    resp = await auth_client.patch(f"/api/v1/agents/{agent.id}/skills",
+                                   json={"update_cli_skills": True, "cli_skills": ["beta-skill"]})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["skills_synced"] is False
+    assert "symlink" in body["skills_note"]
+    assert (skill_library / "alpha-skill" / "SKILL.md").is_file()
+
+
 # ─────────────── install reports needs_restart only when it really lands ───────────────
 
 
