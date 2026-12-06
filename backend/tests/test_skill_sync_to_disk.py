@@ -728,3 +728,78 @@ def test_host_status_says_library_missing(tmp_path, monkeypatch):
     status = sync_host_agent_skills(agent)
     assert status.startswith("skipped")
     assert "library missing or empty" in status
+
+
+# ── Round 3: per-item re-check, file modes ────────────────────────────────
+
+import stat
+
+
+def test_target_swapped_between_two_removals_is_refused(tmp_path, monkeypatch):
+    """The folder is swapped for a symlink to the library after the FIRST
+    removal; the second removal must not run through it."""
+    import app.services.plugin_manager as pm
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    shared = _setup_shared_skills(tmp_path, ["a", "b", "c"])
+    target = _agent_skills_dir(tmp_path, "ag")
+    sync_agent_skills_to_disk("ag", cli_skills=["a", "b", "c"])
+    real_remove = pm._remove_entry_no_follow
+    calls = {"n": 0}
+
+    def remove_then_swap(p):
+        real_remove(p)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            import shutil as _sh
+            _sh.move(str(target), str(tmp_path / "moved"))
+            os.symlink(shared, target)
+
+    monkeypatch.setattr(pm, "_remove_entry_no_follow", remove_then_swap)
+    with pytest.raises(SkillSyncRefused):
+        sync_agent_skills_to_disk("ag", cli_skills=[])
+    assert sorted(p.name for p in shared.iterdir()) == ["a", "b", "c"]
+
+
+def test_atomic_write_new_file_is_0644_regardless_of_umask(tmp_path):
+    from app.services.plugin_manager import _atomic_write_text
+    old = os.umask(0o077)
+    try:
+        _atomic_write_text(tmp_path / "f.json", "{}")
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE((tmp_path / "f.json").stat().st_mode) == 0o644
+
+
+def test_atomic_write_keeps_existing_file_mode(tmp_path):
+    from app.services.plugin_manager import _atomic_write_text
+    f = tmp_path / "f.json"
+    f.write_text("old")
+    f.chmod(0o640)
+    _atomic_write_text(f, "new")
+    assert f.read_text() == "new"
+    assert stat.S_IMODE(f.stat().st_mode) == 0o640
+
+
+def test_atomic_write_over_symlink_does_not_copy_target_mode(tmp_path):
+    from app.services.plugin_manager import _atomic_write_text
+    victim = tmp_path / "victim"
+    victim.write_text("V")
+    victim.chmod(0o600)
+    link = tmp_path / "f.json"
+    os.symlink(victim, link)
+    _atomic_write_text(link, "new")
+    assert victim.read_text() == "V" and stat.S_IMODE(victim.stat().st_mode) == 0o600
+    assert not link.is_symlink()
+    assert stat.S_IMODE(link.stat().st_mode) == 0o644
+
+
+def test_manifest_is_world_readable(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME_HOST", str(tmp_path))
+    _setup_shared_skills(tmp_path, ["a"])
+    old = os.umask(0o022)
+    try:
+        sync_agent_skills_to_disk("ag", cli_skills=["a"])
+    finally:
+        os.umask(old)
+    m = _agent_skills_dir(tmp_path, "ag") / MANAGED_SKILLS_MANIFEST
+    assert stat.S_IMODE(m.stat().st_mode) & 0o044 == 0o044

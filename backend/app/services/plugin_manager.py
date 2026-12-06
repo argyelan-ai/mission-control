@@ -552,12 +552,24 @@ def _read_agent_json(path: Path, max_bytes: int = AGENT_JSON_MAX_BYTES) -> Any:
 def _atomic_write_text(path: Path, text: str) -> None:
     """Write via a fresh ``mkstemp`` file in the same folder (``O_EXCL``, so
     a planted symlink is never followed) and ``os.replace`` it into place
-    (replaces a symlink at ``path`` itself, never its target)."""
+    (replaces a symlink at ``path`` itself, never its target).
+
+    Mode: ``mkstemp`` creates 0600, but the agent may run under another uid
+    and must still read what MC writes (settings.json, plugin files). Keep
+    the mode of an existing regular file at ``path`` (``lstat`` — a symlink's
+    target never lends its mode), else 0644 like the old ``write_text``."""
+    import stat as _stat
     import tempfile
+    try:
+        st = os.lstat(path)
+        mode = _stat.S_IMODE(st.st_mode) if _stat.S_ISREG(st.st_mode) else 0o644
+    except OSError:
+        mode = 0o644
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+            os.fchmod(f.fileno(), mode)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -738,8 +750,8 @@ def sync_agent_skills_to_disk(
         )
     allowed = [n for n in allowed if n not in collisions]
 
-    # Re-check the folder right before every write/removal phase (and before
-    # each copy below): narrows the window in which an agent could swap the
+    # Re-check the folder right before every write/removal phase and before
+    # EACH removal and copy below: narrows the window in which an agent could swap the
     # folder for a symlink after the entry check. A residual race remains
     # between a check and the following syscall; closing it fully needs
     # dir_fd-relative operations (openat/unlinkat) — tracked as follow-up.
@@ -755,6 +767,7 @@ def sync_agent_skills_to_disk(
     _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
     failed_removals: set[str] = set()
     for name in sorted(previously_managed - set(allowed)):
+        _refuse_unless_real_dir_under(root, target, SkillSyncRefused)
         try:
             _remove_entry_no_follow(target / name)
         except OSError as e:
