@@ -111,8 +111,10 @@ class Settings(BaseSettings):
     # waiting-timeout night pause, the briefing day and hour, the live-voice
     # budget day (unless voice_live_budget_tz is set), and the Insights days
     # when the browser sends no zone. Read through app.services.operator_time.
-    # Env USAGE_TIMEZONE, else TZ, else UTC. An unknown name logs a warning at
-    # startup and falls back to UTC.
+    # Env USAGE_TIMEZONE. docker-compose always passes it (default "UTC"), so
+    # under compose only USAGE_TIMEZONE counts. Outside compose, TZ is used
+    # only when USAGE_TIMEZONE is unset — set but empty means UTC, not TZ.
+    # An unknown or empty name logs a warning at startup and becomes UTC.
     usage_timezone: str = Field(default_factory=lambda: os.environ.get("TZ") or "UTC")
     # Pilot #386 item 1: deliver status changes made from outside to the
     # working agent as a system comment. Default OFF.
