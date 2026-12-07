@@ -1,9 +1,9 @@
-"""`mc delegate --repo` — Registry-Repo-Bindung (ADR-052) fuer den CLI-Pfad.
+"""`mc delegate --repo` — registry repo binding (ADR-052) for the CLI path.
 
-Ein Board Lead konnte eine Karte bisher nicht mit einem Registry-Repo
-verbinden ohne die Operator-Route — `mc delegate` hatte kein passendes
-Flag. Deckt nur die CLI-Weiterleitung ab (Flag → `repo_id` im Body);
-Aufloesung + Aktiv-Check passiert server-seitig (siehe Backend-Tests
+A board lead could not previously bind a card to a registry repo
+without the operator route — `mc delegate` had no matching
+flag. Covers only the CLI forwarding (flag → `repo_id` in the body);
+resolution + active check happen server-side (see backend tests
 test_agent_repo_binding.py).
 """
 import os
@@ -75,8 +75,8 @@ def test_delegate_without_repo_omits_the_field():
 
 
 def test_delegate_forwards_no_repo_reason():
-    """Bewusster Ausweg aus dem Repo-Bindungs-Waechter: der Grund muss im Body
-    landen, sonst lehnt der Server die Delegation ab."""
+    """Deliberate escape hatch from the repo-binding guard: the reason must land
+    in the body, otherwise the server rejects the delegation."""
     client = _Client()
     args = _Args(no_repo_reason="Reine Recherche, kein Code")
     rc = _cmd_delegate(args, client, _Cfg())
@@ -86,8 +86,8 @@ def test_delegate_forwards_no_repo_reason():
 
 
 def test_delegate_without_waiver_omits_the_field():
-    """Der Ausweg darf NICHT stillschweigend mitgeschickt werden — sonst waere
-    der Waechter wirkungslos."""
+    """The escape hatch must NOT be sent silently — otherwise
+    the guard would be ineffective."""
     client = _Client()
     args = _Args()
     _cmd_delegate(args, client, _Cfg())

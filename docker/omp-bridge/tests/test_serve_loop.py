@@ -28,10 +28,10 @@ def _finish_outcome() -> "bridge.RunOutcome":
     o.saw_agent_end = True
     o.final_stop_reason = "stop"
     o.final_text = (
-        "## Was wurde gemacht\nDatei erstellt und getestet, alles laeuft.\n"
+        "## Was wurde gemacht\nDatei erstellt und getestet, alles laeuft.\n"  # lang-de-ok: German wire format / production text / test data
         "## Was hat funktioniert\nDer deterministische Fix, zweiter Lauf gruen.\n"
         "## Was war unklar\nNichts Wesentliches, Aufgabe war eindeutig.\n"
-        "## Lesson fuer Agent-Memory\nImmer erst reproduzieren, dann fixen.\n"
+        "## Lesson fuer Agent-Memory\nImmer erst reproduzieren, dann fixen.\n"  # lang-de-ok: German wire format / production text / test data
         "TASK_COMPLETE"
     )
     return o

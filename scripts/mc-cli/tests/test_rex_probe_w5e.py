@@ -1,30 +1,30 @@
-"""REX-Review-Proben zu PR #511 (W5-E), 11.09.2026.
+"""Review probes for PR #511 (W5-E), 2026-09-11.
 
-Kernfrage des Auftrags: hebelt die Header-Adoption in `_cmd_ack` die
-serverseitige Stale-Pruefung aus?
+Core question of the assignment: does the header adoption in `_cmd_ack` defeat the
+server-side stale check?
 
-Der Fix holt per Detail-GET die AKTUELLE dispatch_attempt_id des Ziels und
-sendet genau die als Header. Der Serverguard lautet:
+The fix fetches the CURRENT dispatch_attempt_id of the target via a detail GET and
+sends exactly that as the header. The server guard reads:
 
     if task.dispatch_attempt_id and _req_attempt_id != task.dispatch_attempt_id:
         -> 409
 
-Wer den erwarteten Wert unmittelbar vorher liest, kann per Konstruktion nie
-mehr danebenliegen. Entscheidend ist deshalb nicht OB adoptiert wird,
-sondern WANN: der Client hat die Information, um die zwei Faelle zu trennen.
+Whoever reads the expected value immediately beforehand can by construction never
+be off any more. What matters is therefore not WHETHER we adopt,
+but WHEN: the client has the information to tell the two cases apart.
 
-  Fall (a) HEILEN  — ctx.task_id != ziel.task_id
-      Mein Kontext gehoert zu einer ANDEREN Karte. Meine Attempt-ID war nie
-      eine Aussage ueber das Ziel. Adoptieren ist richtig (der Live-Bug).
+  Case (a) HEAL  — ctx.task_id != target.task_id
+      My context belongs to ANOTHER card. My attempt ID was never
+      a statement about the target. Adopting is right (the live bug).
 
-  Fall (b) ABLEHNEN — ctx.task_id == ziel.task_id, aber Attempt differiert
-      Ich hielt DIESE Karte und sie wurde seither neu dispatcht. Genau der
-      Zustand, den der Guard meldet: "Der Task wurde neu dispatcht — dein
-      Update stammt von einem alten Run." Adoptieren heisst: der alte Run
-      uebernimmt die Identitaet des neuen.
+  Case (b) REJECT — ctx.task_id == target.task_id, but the attempt differs
+      I held THIS card and it has been re-dispatched since. Exactly the
+      state the guard reports: "The task was re-dispatched — your
+      update comes from an old run." Adopting means: the old run
+      takes over the identity of the new one.
 
-Der Fix unterscheidet nicht — er vergleicht nur die Attempt-IDs, nie die
-Task-IDs.
+The fix does not distinguish — it only compares the attempt IDs, never the
+task IDs.
 """
 from __future__ import annotations
 
@@ -88,12 +88,12 @@ def _cfg(task_id, attempt):
                   task_id=task_id, board_id=BOARD_1, dispatch_attempt_id=attempt)
 
 
-# ── Fall (a): heilen — das ist der Live-Bug, hier ist Adoption richtig ──
+# ── Case (a): heal — this is the live bug, adoption is right here ──
 
 def test_probe_case_a_context_points_at_other_card_adoption_is_correct():
-    """ctx zeigt auf A, geackt wird B. Die Attempt-ID von A sagt nichts ueber
-    B aus -> Adoption der B-ID ist die richtige Heilung. Diese Probe muss
-    GRUEN sein; sie dokumentiert, was der Fix richtig macht."""
+    """ctx points at A, B is acked. The attempt ID of A says nothing about
+    B -> adopting the B ID is the right healing. This probe must be
+    GREEN; it documents what the fix gets right."""
     _ctx(TASK_A, "attempt-A")
     _Client.shared = calls = []
     client = _Client(_cfg(TASK_A, "attempt-A"),
@@ -106,13 +106,13 @@ def test_probe_case_a_context_points_at_other_card_adoption_is_correct():
 # ── Fall (b): ablehnen — DIESE Karte wurde unter mir neu dispatcht ──
 
 def test_probe_case_b_same_card_redispatched_under_me_must_not_adopt():
-    """BEFUND. Szenario poll_orphan_run (agents.py:_maybe_redispatch_orphaned_run):
-    Karte galt als verwaist, bekam eine FRISCHE dispatch_attempt_id, blieb
-    in_progress und beim SELBEN Agenten. Der alte Run lebt noch und ruft
-    `mc ack` auf seine eigene Karte.
+    """FINDING. Scenario poll_orphan_run (agents.py:_maybe_redispatch_orphaned_run):
+    the card was considered orphaned, got a FRESH dispatch_attempt_id, stayed
+    in_progress and with the SAME agent. The old run is still alive and calls
+    `mc ack` on its own card.
 
-    ctx.task_id == ziel.task_id, aber die Attempt-ID hat sich geaendert ->
-    der Guard wuerde 409 melden. Der Fix adoptiert stattdessen die neue ID.
+    ctx.task_id == target.task_id, but the attempt ID has changed ->
+    the guard would report 409. The fix adopts the new ID instead.
     """
     _ctx(TASK_A, "attempt-OLD-RUN")
     _Client.shared = calls = []
@@ -123,17 +123,17 @@ def test_probe_case_b_same_card_redispatched_under_me_must_not_adopt():
     patch = [c for c in calls if c[0] == "PATCH"][0]
     assert patch[3] == "attempt-OLD-RUN", (
         "Der alte Run hat die Attempt-ID des NEUEN Runs adoptiert "
-        f"(gesendet: {patch[3]!r}). Auf der eigenen, unter einem neu "
-        "dispatcht — hier muss die CLI ablehnen statt zu adoptieren, "
-        "sonst laeuft die serverseitige Pruefung fuer diesen Pfad leer."
+        f"(sent: {patch[3]!r}). On the own card, re-dispatched under "
+        "it — here the CLI must reject instead of adopting, "
+        "otherwise the server-side check runs empty for this path."
     )
 
 
 def test_probe_case_b_poisons_context_for_all_following_calls():
-    """BEFUND, Folgeschaden. Nach dem adoptierenden ACK steht die NEUE
-    Attempt-ID in /tmp/mc-context.env — der alte Run ist damit nicht nur
-    fuer einen Call, sondern fuer seine gesamte Restlaufzeit wieder
-    schreibberechtigt (`mc comment`, `mc patch`, `mc done`)."""
+    """FINDING, consequential damage. After the adopting ACK the NEW
+    attempt ID sits in /tmp/mc-context.env — the old run is thereby allowed to write again
+    not just for one call but for its entire remaining lifetime
+    (`mc comment`, `mc patch`, `mc done`)."""
     _ctx(TASK_A, "attempt-OLD-RUN")
     cfg = _cfg(TASK_A, "attempt-OLD-RUN")
     _Client.shared = []
@@ -143,14 +143,14 @@ def test_probe_case_b_poisons_context_for_all_following_calls():
     with open(CTX_PATH, encoding="utf-8") as f:
         ctx = dict(l.strip().partition("=")[::2] for l in f if "=" in l)
     assert ctx["X_DISPATCH_ATTEMPT_ID"] == "attempt-OLD-RUN", (
-        f"Context-File traegt jetzt {ctx['X_DISPATCH_ATTEMPT_ID']!r} — der "
-        "alte Run schreibt ab hier mit gueltigem Header weiter."
+        f"Context file now carries {ctx['X_DISPATCH_ATTEMPT_ID']!r} — the "
+        "old run keeps writing from here on with a valid header."
     )
 
 
 def test_probe_write_failure_is_loud_against_real_filesystem():
-    """Kontrollprobe zur Lautstaerke OHNE monkeypatch von builtins.open:
-    echter OSError aus dem Dateisystem (Pfad ist ein Verzeichnis)."""
+    """Control probe on loudness WITHOUT monkeypatching builtins.open:
+    a real OSError from the file system (path is a directory)."""
     from mc_cli.errors import UsageError
     if os.path.exists(CTX_PATH):
         os.remove(CTX_PATH)

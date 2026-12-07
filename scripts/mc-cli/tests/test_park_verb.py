@@ -40,8 +40,8 @@ class _Client:
 
 
 class _Args:
-    # Parser-Defaults: _add_patch_args haengt --pr/--pr-url an, argparse setzt
-    # sie daher immer (None ohne Flag) — der Stub modelliert das mit.
+    # Parser defaults: _add_patch_args appends --pr/--pr-url, so argparse always
+    # sets them (None without the flag) — the stub models that too.
     pr = None
     pr_url = None
 
@@ -59,12 +59,12 @@ def test_park_is_registered_with_both_endpoints():
 
 def test_park_reads_target_attempt_then_notes_then_requeues():
     CALLS.clear()
-    rc = _cmd_park(_Args(note="erst Fix 3b, dann das hier"), _Client(), _Cfg())
+    rc = _cmd_park(_Args(note="fix 3b first, then this one"), _Client(), _Cfg())
     assert rc == 0
     methods = [c[0] for c in CALLS]
     assert methods == ["GET", "POST", "PATCH"]
     assert CALLS[0][1].endswith("/tasks/t1/detail")
-    assert CALLS[1][2]["comment_type"] == "handoff" and "erst Fix 3b" in CALLS[1][2]["content"]
+    assert CALLS[1][2]["comment_type"] == "handoff" and "fix 3b first" in CALLS[1][2]["content"]
     assert CALLS[2][1] == "/api/v1/agent/boards/b1/tasks/t1" and CALLS[2][2] == {"status": "inbox"}
     # POST + PATCH go out with the TARGET task's attempt id, not the lead's own
     assert CALLS[1][3] == "worker-attempt" and CALLS[2][3] == "worker-attempt"
@@ -127,11 +127,11 @@ def test_park_patch_inbox_to_inbox_error_is_success():
             if method == "PATCH":
                 raise ClientError(
                     "HTTP 400 PATCH /api/v1/agent/boards/b1/tasks/t1: "
-                    '{"detail":"Ungültiger Status-Übergang: Inbox -> Inbox"}'
+                    '{"detail":"Ungültiger Status-Übergang: Inbox -> Inbox"}'  # lang-de-ok: German backend error as data
                 )
             return {"ok": True}
 
-    rc = _cmd_park(_Args(note="race mit queue-drain"), _RaceInbox(), _Cfg())
+    rc = _cmd_park(_Args(note="race with queue drain"), _RaceInbox(), _Cfg())
     assert rc == 0
     methods = [c[0] for c in CALLS]
     assert methods == ["GET", "POST", "PATCH"]

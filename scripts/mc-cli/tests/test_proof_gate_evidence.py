@@ -18,10 +18,10 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from mc_cli import commands  # noqa: E402
 
 GOOD_REFLECTION = (
-    "## Was wurde gemacht\nFeature gebaut, Tests geschrieben und den PR geoeffnet.\n\n"
-    "## Was hat funktioniert\nTest zuerst, dann der Fix; CI lief gruen durch.\n\n"
+    "## Was wurde gemacht\nFeature gebaut, Tests geschrieben und den PR geoeffnet.\n\n"  # lang-de-ok: German wire format / production text / test data
+    "## Was hat funktioniert\nTest zuerst, dann der Fix; CI lief gruen durch.\n\n"  # lang-de-ok: German wire format / production text / test data
     "## Was war unklar\nNichts Wesentliches, der Auftrag war eindeutig.\n\n"
-    "## Lesson fuer Agent-Memory\nVor dem Abschluss immer pushen und CI abwarten.\n"
+    "## Lesson fuer Agent-Memory\nVor dem Abschluss immer pushen und CI abwarten.\n"  # lang-de-ok: German wire format / production text / test data
 )
 
 

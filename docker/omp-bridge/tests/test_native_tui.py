@@ -40,10 +40,10 @@ import bridge  # noqa: E402
 from bridge import Kind  # noqa: E402
 
 REFLECTION = (
-    "## Was wurde gemacht\nDatei erstellt und getestet, alles laeuft sauber.\n"
+    "## Was wurde gemacht\nDatei erstellt und getestet, alles laeuft sauber.\n"  # lang-de-ok: reflection heading (wire format)
     "## Was hat funktioniert\nDer deterministische Fix, zweiter Lauf war gruen.\n"
     "## Was war unklar\nNichts Wesentliches, die Aufgabe war eindeutig genug.\n"
-    "## Lesson fuer Agent-Memory\nErst reproduzieren, dann fixen, dann verifizieren.\n"
+    "## Lesson fuer Agent-Memory\nErst reproduzieren, dann fixen, dann verifizieren.\n"  # lang-de-ok: reflection heading (wire format)
     "TASK_COMPLETE"
 )
 
@@ -410,7 +410,7 @@ def test_native_hang_retries_then_blocks_terminally():
     assert action.action == "blocker"
     assert attempts["n"] == 2  # initial + one retry
     kinds = [c[0] for c in lc.calls]
-    # one retry note + the Blocker-Qualität classification comment (Fix B §):
+    # one retry note + the blocker quality classification comment (Fix B §):
     # the bridge posts its OWN cause before blocking.
     assert kinds.count("comment") == 2
     classifications = [c[2] for c in lc.calls if c[0] == "comment"]
@@ -804,7 +804,7 @@ def test_retry_resets_nudge_escalation_history():
 def _malformed_partial_outcome() -> "bridge.RunOutcome":
     # 3 of 4 canonical headers ("Lesson fuer Agent-Memory" missing) + >=80 chars.
     text = (
-        "## Was wurde gemacht\nDatei erstellt und ausfuehrlich getestet, lief sauber.\n"
+        "## Was wurde gemacht\nDatei erstellt und ausfuehrlich getestet, lief sauber.\n"  # lang-de-ok: reflection heading (wire format)
         "## Was hat funktioniert\nDer deterministische Fix, zweiter Lauf war komplett gruen.\n"
         "## Was war unklar\nNichts Wesentliches, die Aufgabe war eindeutig genug beschrieben.\n"
         "TASK_COMPLETE"
@@ -814,7 +814,7 @@ def _malformed_partial_outcome() -> "bridge.RunOutcome":
 
 def _malformed_garbage_outcome() -> "bridge.RunOutcome":
     # Sentinel present, but 0 recognised headers.
-    return _stop_outcome("Fertig, denke ich. Kein Format befolgt.\nTASK_COMPLETE")
+    return _stop_outcome("Fertig, denke ich. Kein Format befolgt.\nTASK_COMPLETE")  # lang-de-ok: German test input
 
 
 class _SalvageFailsRecording(_Recording):

@@ -1,22 +1,22 @@
-"""Tests fuer `mc finish --needs-decision "<Frage>"` (Vorfall 11.09.2026).
+"""Tests for `mc finish --needs-decision "<question>"` (incident 2026-09-11).
 
-Der Vorfall: eine Karte war um 05:40 fertig — CI gruen, Beweislauf bestanden,
-Reflexion geschrieben. Um 08:30 stand sie immer noch auf `in_progress`, weil
-der Worker statt `mc finish` einen Kommentar "Zurueckgestellt, wartet auf
-Rollout-Entscheid" gepostet hatte. Ueber `blocked_by_task_id` hing die
-Elternkarte dadurch auf `blocked`. Der Worker hat sich nicht falsch verhalten —
-"fertig, aber jemand muss entscheiden" war kein Zustand, den die CLI
-ausdruecken konnte.
+The incident: a card was done at 05:40 — CI green, proof run passed,
+reflection written. At 08:30 it was still `in_progress`, because
+the worker had posted a comment "Parked, waiting for the
+rollout decision" instead of `mc finish`. Via `blocked_by_task_id` the
+parent card hung in `blocked` because of it. The worker did not misbehave —
+"done, but someone has to decide" was not a state the CLI
+could express.
 
-`--needs-decision` schliesst die Karte regulaer UND legt die Frage auf den
-Weg an den Operator (offene Thread-Frage, #496) und an die Karte selbst
-(Kommentar `needs_decision`). KEIN neuer Status.
+`--needs-decision` closes the card normally AND puts the question on the
+way to the operator (open thread question, #496) and on the card itself
+(comment `needs_decision`). NO new status.
 
-Reihenfolge ist Teil des Vertrags und wird hier festgenagelt:
-  Preflight → ask → Karten-Kommentar → Reflexion → Status-PATCH
-Der ask-Endpunkt loest den Task ueber `agent.current_task_id` auf — nach dem
-PATCH auf `done` ist das fuer einen gewoehnlichen Worker ein 409. Die Frage
-MUSS also vor dem Statuswechsel raus, sonst verpufft sie.
+The order is part of the contract and is pinned down here:
+  preflight → ask → card comment → reflection → status PATCH
+The ask endpoint resolves the task via `agent.current_task_id` — after the
+PATCH to `done` that is a 409 for an ordinary worker. So the question
+MUST go out before the status change, otherwise it fizzles.
 """
 import datetime as _dt
 import os
@@ -35,10 +35,10 @@ from mc_cli.errors import UsageError  # noqa: E402
 GOOD_REFLECTION = (
     "## Was wurde gemacht\nRollout-Skript gebaut, CI 6/6 gruen.\n\n"
     "## Was hat funktioniert\nBeweislauf gegen die echte Stack-Instanz.\n\n"
-    "## Was war unklar\nOb der Rollout heute oder nach dem Release faehrt.\n\n"
-    "## Lesson fuer Agent-Memory\nFertige Arbeit wird geschlossen, nicht geparkt.\n"
+    "## Was war unklar\nOb der Rollout heute oder nach dem Release faehrt.\n\n"  # lang-de-ok: reflection heading (wire format)
+    "## Lesson fuer Agent-Memory\nFertige Arbeit wird geschlossen, nicht geparkt.\n"  # lang-de-ok: reflection heading (wire format)
 )
-QUESTION = "Rollout heute abend oder erst nach dem Release am Montag?"
+QUESTION = "Roll out tonight or only after the release on Monday?"
 
 BOARD_ID = "11111111-1111-1111-1111-111111111111"
 TASK_ID = "22222222-2222-2222-2222-222222222222"
@@ -103,7 +103,7 @@ def _posts(client):
     return [c for c in client.calls if c["method"] == "POST"]
 
 
-# ── Eine leere Frage ist schlimmer als keine ───────────────────────────────
+# ── An empty question is worse than none ───────────────────────────────────
 
 
 @pytest.mark.parametrize("empty", ["", "   ", "\n", "\t  \n"])
@@ -113,13 +113,13 @@ def test_empty_question_rejected_before_any_http(empty):
     with pytest.raises(UsageError) as exc:
         commands._cmd_finish(_Args(needs_decision=empty), client, cfg)
     assert "--needs-decision" in str(exc.value)
-    # Kein einziger HTTP-Call — weder Frage noch Reflexion noch Status.
+    # Not a single HTTP call — neither question nor reflection nor status.
     client.request.assert_not_called()
 
 
 def test_empty_question_rejected_even_with_broken_reflection():
-    """Die Frage-Pruefung darf die Reflexionspflicht nicht ersetzen — aber
-    eine leere Frage bleibt in jedem Fall ein Abbruch."""
+    """The question check must not replace the reflection duty — but
+    an empty question is an abort in every case."""
     cfg = _mock_cfg()
     client = MagicMock()
     with pytest.raises(UsageError):
@@ -128,7 +128,7 @@ def test_empty_question_rejected_even_with_broken_reflection():
 
 
 def test_reflection_still_mandatory_with_needs_decision():
-    """`--needs-decision` ist keine Abkuerzung an der Reflexionspflicht vorbei."""
+    """`--needs-decision` is no shortcut around the reflection duty."""
     cfg = _mock_cfg()
     client = MagicMock()
     with pytest.raises(UsageError) as exc:
@@ -156,10 +156,10 @@ def test_question_reaches_operator_and_card_then_status_closes():
     ask = posts[0]
     assert ask["path"].endswith("/tasks/current/ask")
     assert ask["body"]["question"] == QUESTION
-    assert ask["body"]["blocking"] is False, "eine schliessende Karte darf nicht parken"
+    assert ask["body"]["blocking"] is False, "a closing card must not park"
     assert ask["body"]["to"] == "mark"
 
-    # 2. Auffindbar AN der Karte, nicht nur als Meldung.
+    # 2. Findable ON the card, not only as a message.
     card = posts[1]
     assert card["path"].endswith("/comments")
     assert card["body"]["comment_type"] == "needs_decision"
@@ -169,8 +169,8 @@ def test_question_reaches_operator_and_card_then_status_closes():
     refl = posts[2]
     assert refl["body"]["comment_type"] == "reflection"
 
-    # 4. Status-Wechsel zuletzt — sonst kann der ask-Endpunkt den Task nicht
-    #    mehr ueber current_task_id aufloesen.
+    # 4. Status change last — otherwise the ask endpoint can no longer
+    #    resolve the task via current_task_id.
     assert client.calls[-1]["method"] == "PATCH"
     assert client.calls[-1]["body"]["status"] == "done"
 
@@ -191,11 +191,11 @@ def test_question_is_stripped_not_trimmed_away():
     assert _posts(client)[0]["body"]["question"] == QUESTION
 
 
-# ── Ohne das Flag bleibt alles wie vorher ──────────────────────────────────
+# ── Without the flag everything stays as before ────────────────────────────
 
 
 def test_without_flag_no_ask_call():
-    """Regressionsschutz: der normale Abschluss darf keine Frage erzeugen."""
+    """Regression guard: the normal close must not produce a question."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task()),
@@ -214,9 +214,9 @@ def test_without_flag_no_ask_call():
 
 
 def test_failing_ask_aborts_before_reflection():
-    """Wenn der Weg an den Operator nicht funktioniert, wird die Karte NICHT
-    geschlossen — eine stumme Frage ist genau der Fehlermodus, den das Flag
-    verhindern soll. Und es bleibt kein halber Audit-Trail zurueck."""
+    """If the way to the operator does not work, the card is NOT
+    closed — a silent question is exactly the failure mode the flag is
+    meant to prevent. And no half audit trail is left behind."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task()),
@@ -232,11 +232,11 @@ def test_failing_ask_aborts_before_reflection():
 
 
 def test_retry_after_reflection_does_not_duplicate_the_question():
-    """Ehrlicher Retry-Pfad: eine vorherige `--needs-decision`-Runde ist bis
-    zur Reflexion gekommen (also haengt bereits ein passender
-    `needs_decision`-Kommentar AN der Karte — der belastbare Marker, nicht
-    nur die frische Reflexion) und dann am PATCH gescheitert. Der zweite
-    `mc finish --needs-decision` darf nur noch den Status setzen."""
+    """Honest retry path: a previous `--needs-decision` round got as far as
+    the reflection (so a matching
+    `needs_decision` comment already hangs ON the card — the reliable marker, not
+    just the fresh reflection) and then failed at the PATCH. The second
+    `mc finish --needs-decision` may only set the status."""
     recent = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(seconds=30)).isoformat()
     cfg = _mock_cfg()
     client = _mock_client([
@@ -265,12 +265,12 @@ def test_retry_after_reflection_does_not_duplicate_the_question():
 
 
 def test_recent_reflection_from_other_source_still_sends_the_question():
-    """Gegenfall zum ehrlichen Retry (Review-Befund PR #528, erster Zweig):
-    die letzte Reflexion im Dedup-Fenster kam NICHT aus einem vorherigen
-    `--needs-decision`-Lauf (z.B. separates `mc comment reflection` oder ein
-    `mc finish`-Versuch ohne die Flagge) — es haengt noch KEIN
-    `needs_decision`-Kommentar mit dieser Frage an der Karte. Die Frage muss
-    trotzdem raus; nur die zweite Reflexion bleibt weiterhin aus."""
+    """Counter-case to the honest retry (review finding PR #528, first branch):
+    the last reflection in the dedup window did NOT come from a previous
+    `--needs-decision` run (e.g. a separate `mc comment reflection` or an
+    `mc finish` attempt without the flag) — NO
+    `needs_decision` comment with this question hangs on the card yet. The question must
+    go out anyway; only the second reflection is still skipped."""
     recent = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(seconds=30)).isoformat()
     cfg = _mock_cfg()
     client = _mock_client([
@@ -290,7 +290,7 @@ def test_recent_reflection_from_other_source_still_sends_the_question():
     assert rc == 0
 
     posts = _posts(client)
-    assert len(posts) == 2, "Frage geht raus, aber keine zweite Reflexion (Dedup haelt weiter)"
+    assert len(posts) == 2, "question goes out, but no second reflection (dedup still holds)"
     assert posts[0]["path"].endswith("/tasks/current/ask")
     assert posts[1]["path"].endswith("/comments")
     assert posts[1]["body"]["comment_type"] == "needs_decision"
@@ -301,8 +301,8 @@ def test_recent_reflection_from_other_source_still_sends_the_question():
 
 
 def test_already_closed_card_with_question_already_posted_is_noop():
-    """Genuiner Idempotenz-Fall: Karte ist schon fertig UND die Frage haengt
-    bereits an ihr (needs_decision-Kommentar existiert) — reiner No-Op."""
+    """Genuine idempotency case: the card is already done AND the question hangs
+    on it already (needs_decision comment exists) — a pure no-op."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task(status="done")),
@@ -317,12 +317,12 @@ def test_already_closed_card_with_question_already_posted_is_noop():
 
 
 def test_already_closed_card_without_question_surfaces_delivery_failure():
-    """Zweiter Zweig aus dem Review-Befund: die Karte ist schon im
-    Zielstatus, aber die Frage wurde NIE gestellt (kein needs_decision-
-    Kommentar vorhanden). Das darf nicht lautlos bleiben — die Karte laesst
-    sich nicht nochmal schliessen, aber der Versand-Versuch UND ein
-    Fehlschlag (typischerweise 409, weil `agent.current_task_id` nach dem
-    Abschluss schon geraeumt ist) muessen sichtbar sein statt rc=0 vorzutaeuschen."""
+    """Second branch from the review finding: the card is already in the
+    target status, but the question was NEVER asked (no needs_decision
+    comment present). That must not stay silent — the card cannot
+    be closed again, but the send attempt AND a
+    failure (typically 409, because `agent.current_task_id` is already cleared after the
+    close) must be visible instead of faking rc=0."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task(status="done")),
@@ -335,9 +335,9 @@ def test_already_closed_card_without_question_surfaces_delivery_failure():
 
 
 def test_already_closed_card_without_question_delivers_when_ask_still_resolves():
-    """Gleicher Ausgangspunkt wie oben, aber der ask-Call gelingt trotzdem
-    (z.B. `agent.current_task_id` zeigt noch auf die Karte) — die Frage geht
-    sauber raus, kein PATCH mehr noetig."""
+    """Same starting point as above, but the ask call succeeds anyway
+    (e.g. `agent.current_task_id` still points at the card) — the question goes
+    out cleanly, no PATCH needed anymore."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task(status="done")),
@@ -354,9 +354,9 @@ def test_already_closed_card_without_question_delivers_when_ask_still_resolves()
 
 
 def test_already_closed_card_without_flag_still_pure_noop():
-    """Regressionsschutz: OHNE --needs-decision bleibt der skip_patch-Pfad
-    exakt wie vorher — ein einziges GET, sonst nichts. Der zusaetzliche
-    Comments-Read passiert NUR, wenn tatsaechlich eine Frage im Spiel ist."""
+    """Regression guard: WITHOUT --needs-decision the skip_patch path stays
+    exactly as before — a single GET, nothing else. The additional
+    comments read happens ONLY if a question is actually in play."""
     cfg = _mock_cfg()
     client = _mock_client([("GET", "/detail", _task(status="done"))])
     rc = commands._cmd_finish(_Args(), client, cfg)
@@ -385,8 +385,8 @@ def test_flag_is_wired_and_requires_a_value():
     commands._add_finish_args(p)
     parsed = p.parse_args([GOOD_REFLECTION, "--needs-decision", QUESTION])
     assert parsed.needs_decision == QUESTION
-    # Ohne Flag: None — der normale Abschluss.
+    # Without the flag: None — the normal close.
     assert p.parse_args([GOOD_REFLECTION]).needs_decision is None
-    # Flag ohne Wert ist ein argparse-Fehler, kein stilles "irgendeine Frage".
+    # A flag without a value is an argparse error, not a silent "some question".
     with pytest.raises(SystemExit):
         p.parse_args([GOOD_REFLECTION, "--needs-decision"])

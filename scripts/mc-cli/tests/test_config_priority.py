@@ -1,11 +1,11 @@
-"""Test: file-context überschreibt stale env-vars in mc CLI config.
+"""Test: file context overrides stale env vars in the mc CLI config.
 
-Szenario das Davinci 2026-05-10 erwischt hat (cf319ff1):
-- Tmux-Window hat TASK_ID/BOARD_ID aus dem letzten Dispatch im Env
-- poll.sh schreibt /tmp/mc-context.env mit der NEUEN task_id beim neuen
-  Dispatch, aber die alte Env-Var bleibt im Window-Scope gesetzt
-- Vorheriger Code: env wins → mc CLI nutzt stale TASK_ID → 404/400
-- Fix: file wins → CLI nutzt immer die per-dispatch frische ID
+Scenario that caught an agent on 2026-05-10 (cf319ff1):
+- the tmux window has TASK_ID/BOARD_ID from the last dispatch in its env
+- poll.sh writes /tmp/mc-context.env with the NEW task_id on the new
+  dispatch, but the old env var stays set in the window scope
+- previous code: env wins → mc CLI uses the stale TASK_ID → 404/400
+- fix: file wins → the CLI always uses the fresh per-dispatch ID
 """
 import os
 import sys
@@ -14,7 +14,7 @@ import textwrap
 
 import pytest
 
-# Skript-Pfad zum sys.path hinzufügen
+# add the script path to sys.path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
@@ -38,7 +38,7 @@ def _cleanup():
 
 
 def test_file_context_overrides_stale_env(monkeypatch):
-    """Stale env TASK_ID darf nicht über frisches /tmp/mc-context.env gewinnen."""
+    """A stale env TASK_ID must not win over a fresh /tmp/mc-context.env."""
     _write_ctx_file(
         CTX_PATH,
         {
@@ -61,7 +61,7 @@ def test_file_context_overrides_stale_env(monkeypatch):
 
 
 def test_env_used_when_no_file(monkeypatch):
-    """Wenn /tmp/mc-context.env nicht existiert: env ist Fallback."""
+    """If /tmp/mc-context.env does not exist: env is the fallback."""
     _cleanup()
     monkeypatch.setenv("TASK_ID", "env-only-task")
     monkeypatch.setenv("BOARD_ID", "env-only-board")

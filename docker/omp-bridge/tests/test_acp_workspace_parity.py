@@ -315,7 +315,7 @@ def test_acp_workspace_missing_raises_loud_blocker():
     """Durchstich: a task whose translated workspace path does not exist on
     disk must BLOCK the card with a comprehensible reason, never silently
     run the model somewhere else (DoD: "Fehlschlag erzeugt einen sichtbaren
-    Hinweis in der Karte, keinen stillen leeren Ordner")."""
+    visible notice in the card, no silent empty folder")."""
     acp_client.ACPClient._fire_event_cbs = tat._enrich_final_chunk
     orig_task = tat._SERVE_TASK
     try:

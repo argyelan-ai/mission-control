@@ -27,10 +27,10 @@ import bridge  # noqa: E402
 from bridge import Kind  # noqa: E402
 
 REFLECTION = (
-    "## Was wurde gemacht\nDatei erstellt und getestet.\n"
+    "## Was wurde gemacht\nDatei erstellt und getestet.\n"  # lang-de-ok: German wire format / production text / test data
     "## Was hat funktioniert\nAlles lief sauber.\n"
     "## Was war unklar\nNichts.\n"
-    "## Lesson fuer Agent-Memory\nImmer das Signal-File pruefen.\n"
+    "## Lesson fuer Agent-Memory\nImmer das Signal-File pruefen.\n"  # lang-de-ok: German wire format / production text / test data
     "TASK_COMPLETE"
 )
 

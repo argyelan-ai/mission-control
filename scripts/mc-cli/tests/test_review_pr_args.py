@@ -1,11 +1,11 @@
 """Task 27ab2ef9: `--pr`/`--pr-url` on `mc review` and `mc patch --status review`.
 
-Registry-Repo-Karten (task.repo_id) muessen die PR-Nummer beim Uebergang auf
-review mitschicken — das Backend legt dort keinen PR automatisch an und lehnt
-den Review-Handoff sonst mit 400 ab. Die CLI-Verben sind der user-facing half:
-diese Tests pruefen die echte argparse-Oberflaeche (build_parser) und den
-PATCH-Body, den die Verben senden — nicht nur den Backend-Route-Handler
-(siehe backend/tests/test_review_pr_number_gate.py).
+Registry repo cards (task.repo_id) must send the PR number along on the transition to
+review — the backend does not create a PR there automatically and otherwise rejects
+the review handoff with 400. The CLI verbs are the user-facing half:
+these tests check the real argparse surface (build_parser) and the
+PATCH body the verbs send — not just the backend route handler
+(see backend/tests/test_review_pr_number_gate.py).
 """
 import os
 import sys
@@ -87,7 +87,7 @@ def test_patch_pr_outside_review_rejected():
 # ── helpers ────────────────────────────────────────────────────────────────
 
 def _ns(**kw):
-    """argparse-Namespace-Stub mit den Defaults aus _add_pr_args."""
+    """argparse namespace stub with the defaults from _add_pr_args."""
 
     class _Args:
         pr = None

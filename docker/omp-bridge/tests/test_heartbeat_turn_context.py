@@ -8,8 +8,8 @@ window into WHAT is actually running — the precondition for the control
 channel to see a stopped/blocked run (control=hard). After the turn the
 context is cleared: the bridge reports NO ids again (legacy shape).
 
-The Karte's acceptance criterion: "Payload enthaelt task_id waehrend
-run_once, danach nicht mehr."
+The card's acceptance criterion: "Payload contains task_id during
+run_once, not afterwards."
 
 Run:  python3 test_heartbeat_turn_context.py   (standalone)   OR   pytest -v
 """
