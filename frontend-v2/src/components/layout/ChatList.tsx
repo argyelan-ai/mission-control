@@ -181,8 +181,14 @@ function Row({
         {...(menu ? longPress : {})}
         className={`flex items-center gap-2.5 min-h-11 px-3 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)] select-none [-webkit-touch-callout:none] ${
           // The "…" sits over the time; a row without a time makes room
-          // for it while it shows.
-          menu && !time ? (active || open ? "pr-12" : "md:group-hover:pr-12 md:group-focus-within:pr-12") : ""
+          // for it while it shows. On touch devices (no hover) the "…" shows
+          // on every row, so the row always makes room and the time stays
+          // visible left of it.
+          menu
+            ? `[@media(hover:none)]:pr-12 ${
+                !time ? (active || open ? "pr-12" : "md:group-hover:pr-12 md:group-focus-within:pr-12") : ""
+              }`
+            : ""
         }`}
         style={active ? { background: C.accentSubtle } : undefined}
       >
@@ -199,7 +205,7 @@ function Row({
         {time && (
           <span
             className={`shrink-0 text-xs tabular-nums ${menu ? "md:group-hover:invisible md:group-focus-within:invisible" : ""} ${
-              menu && (active || open) ? "invisible" : ""
+              menu && (active || open) ? "invisible [@media(hover:none)]:visible" : ""
             }`}
             style={{ color: C.textMuted }}
           >
@@ -209,8 +215,11 @@ function Row({
       </Link>
       {menu && (
         <>
-          {/* "…": on hover / focus on the desktop; always on the open row
-              (the phone's visible way in, besides the long press). */}
+          {/* "…": on hover / focus on the desktop; always on the open row.
+              On touch devices (no hover) always on every row: without hover
+              there is no other visible way to rename, pin, archive or delete
+              a chat without opening it first (the long press still works,
+              but nobody can see it). */}
           <button
             ref={moreRef}
             type="button"
@@ -223,8 +232,10 @@ function Row({
               active || open
                 ? "opacity-100"
                 : // Hidden = not tappable either: on the phone a tap on the
-                  // right end of a row must open the chat, not a menu.
-                  "opacity-0 pointer-events-none md:group-hover:opacity-100 md:group-hover:pointer-events-auto md:group-focus-within:opacity-100 md:group-focus-within:pointer-events-auto"
+                  // right end of a row must open the chat, not a menu —
+                  // except on touch devices, where the "…" is always shown
+                  // and the row leaves room for it.
+                  "opacity-0 pointer-events-none [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto md:group-hover:opacity-100 md:group-hover:pointer-events-auto md:group-focus-within:opacity-100 md:group-focus-within:pointer-events-auto"
             }`}
             style={{ color: open ? C.textPrimary : C.textMuted }}
           >
