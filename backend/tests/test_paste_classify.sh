@@ -25,9 +25,12 @@
 
 set -euo pipefail
 
-# Ohne diese Definition endet JEDE fehlgeschlagene Assertion mit
-# "fail: command not found" (exit 127) statt mit der Meldung, die sagt was
-# schiefging — dieselbe Klasse Fehler, die diese Karte behebt.
+CARD_TAIL='Weiter mit der Karte'  # lang-de-ok: recorded pane text in the fixtures
+WATCHDOG_LINE='Ich habe den Watchdog-Pfad'  # lang-de-ok: recorded pane text in the fixtures
+
+# Without this definition EVERY failed assertion ends with
+# "fail: command not found" (exit 127) instead of the message that says what
+# went wrong — the same class of error this card fixes.
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -87,10 +90,10 @@ chmod +x "$TMUX_STUB_DIR/tmux"
 export PATH="$TMUX_STUB_DIR:$PATH"
 
 export SESSION_NAME="testsession"
-# Sabotage-Probe (nicht entfernen): mit dem ALTEN festen 12-Zeilen-Fenster ist
-# der abgesendete Nudge im 24-Zeilen-Pane von einem haengengebliebenen nicht zu
-# unterscheiden. Schlaegt dieser Block fehl, ist die Anker-Logik tot und C5
-# wuerde nur noch zufaellig gruen sein.
+# Sabotage probe (do not remove): with the OLD fixed 12-line window the
+# submitted nudge in the 24-line pane cannot be told apart from a stuck one.
+# If this block fails, the anchor logic is dead and C5 would only be green
+# by accident.
 export PASTE_FINGERPRINT_LEN=40
 
 # ── classify_paste_outcome ──────────────────────────────────────────────────
@@ -137,13 +140,13 @@ printf 'Uniquely different first line entirely unrelated to pane\n' > "$msg_c4"
 out=$(classify_paste_outcome "$msg_c4")
 [ "$out" = "0" ] || fail "case C4: collapse-marker growth must classify 0, got '$out'"
 
-# ── Bug B1: echtes 24-Zeilen-Pane aus dem Alternate Screen ─────────────────
-# Die claude-TUI laeuft im Alternate Screen: `capture-pane -S -2000` liefert
-# nur die sichtbaren ~24 Zeilen, KEIN Scrollback. Ein frisch abgesendeter
-# Nudge rendert seinen Echo-Abdruck in der unteren Bildschirmhaelfte — mit
-# einem festen 12-Zeilen-Feldfenster lag er im "Eingabefeld" und der
-# abgesendete Nudge war vom haengengebliebenen nicht zu unterscheiden (beide
-# "2"). Fixtures sind echte Panes, nicht synthetische Fuellzeilen.
+# ── Bug B1: real 24-line pane from the alternate screen ────────────────────
+# The claude TUI runs in the alternate screen: `capture-pane -S -2000` returns
+# only the visible ~24 lines, NO scrollback. A freshly submitted nudge renders
+# its echo in the lower half of the screen — with a fixed 12-line field window
+# it sat in the "input field" and the submitted nudge could not be told apart
+# from the stuck one (both "2"). Fixtures are real panes, not synthetic
+# filler lines.
 FIX_DIR="$REPO_ROOT/backend/tests/fixtures/paste"
 msg_b1="$FIX_DIR/nudge-message.txt"
 
@@ -152,14 +155,14 @@ export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 out=$(classify_paste_outcome "$msg_b1")
 [ "$out" = "0" ] || fail "case C5: abgesendeter Nudge im 24-Zeilen-Pane muss 0 sein, war '$out'"
 
-# Case C6: haengengeblieben — nichts im Verlauf, Text steht IN der Box.
+# Case C6: stuck — nothing in the history, the text sits IN the box.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-unsubmitted.txt"
 out=$(classify_paste_outcome "$msg_b1")
 [ "$out" = "2" ] || fail "case C6: unabgesendeter Nudge im 24-Zeilen-Pane muss 2 sein, war '$out'"
 
-# Case C7: der Anker haengt am UNTERSTEN `❯`, nicht am ersten. Sonst wuerde
-# der Echo-Abdruck im Verlauf die Box-Erkennung nach oben ziehen und C5
-# wieder als "2" kippen.
+# Case C7: the anchor hangs on the LOWEST `❯`, not the first. Otherwise the
+# echo in the history would pull the box detection upwards and tip C5
+# back to "2".
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 pane_c7=$(cat "$FIX_DIR/claude-24-submitted.txt")
 win=$(_input_field_tail_lines "$pane_c7")
@@ -169,129 +172,128 @@ win=$(_input_field_tail_lines "$pane_c7")
 win=$(PASTE_INPUT_TAIL_LINES=9 _input_field_tail_lines "$pane_c7")
 [ "$win" = "9" ] || fail "case C8: gesetztes PASTE_INPUT_TAIL_LINES muss gewinnen, war '$win'"
 
-# Case C8b: Pane ohne erkennbare Box darf den poll-Loop nicht killen. poll.sh
-# laeuft mit `set -euo pipefail`; grep ohne Treffer gibt 1 zurueck. Der Test
-# laeuft in einer eigenen Shell MIT diesen Flags, weil das Smoke-Skript sie
-# selbst gesetzt hat und ein Abbruch hier sonst als "Test kaputt" durchginge.
+# Case C8b: a pane without a recognisable box must not kill the poll loop.
+# poll.sh runs with `set -euo pipefail`; grep without a match returns 1. The
+# test runs in its own shell WITH these flags, because the smoke script set
+# them itself and an abort here would otherwise pass as "test broken".
 win=$(bash -c 'set -euo pipefail; source "$1"; _input_field_tail_lines "$(printf "a\nb\nc\n")"' _ "$LIB") \
-    || fail "case C8b: _input_field_tail_lines bricht unter set -euo pipefail ab, wenn kein Anker im Pane ist"
-[ "$win" = "12" ] || fail "case C8b: ohne Anker muss der Default 12 greifen, war '$win'"
+    || fail "case C8b: _input_field_tail_lines aborts under set -euo pipefail when there is no anchor in the pane"
+[ "$win" = "12" ] || fail "case C8b: without an anchor the default 12 must apply, was '$win'"
 
-# Case C10: der Anker muss auf ECHTEN Panes aller vier Runtimes greifen, nicht
-# nur auf den zwei Fixtures oben. Findet er die Composer-Box nicht, faellt er
-# stillschweigend auf 12 zurueck — und genau dann ist B1 wieder da, ohne dass
-# ein Test rot wird. Erwartung: jedes aufgezeichnete Pane liefert ein Fenster
-# kleiner als der Default.
+# Case C10: the anchor must work on REAL panes of all four runtimes, not
+# only on the two fixtures above. If it does not find the composer box, it
+# silently falls back to 12 — and then B1 is back without any test turning
+# red. Expectation: every recorded pane yields a window smaller than the
+# default.
 pane_dir="$REPO_ROOT/backend/tests/fixtures/panes"
 checked=0
 for real in "$pane_dir"/*/idle.txt "$pane_dir"/*/working.txt; do
     [ -f "$real" ] || continue
     win=$(_input_field_tail_lines "$(cat "$real")")
     [ "$win" -gt 0 ] && [ "$win" -lt 12 ] \
-        || fail "case C10: ${real#$pane_dir/} ergab Feldfenster '$win' — Composer-Anker nicht gefunden (Fallback auf 12)"
+        || fail "case C10: ${real#$pane_dir/} gave field window '$win' — composer anchor not found (fallback to 12)"
     checked=$((checked + 1))
 done
-[ "$checked" -ge 6 ] || fail "case C10: nur $checked echte Panes geprueft — Fixtures fehlen, der Test deckt nichts ab"
+[ "$checked" -ge 6 ] || fail "case C10: only $checked real panes checked — fixtures missing, the test covers nothing"
 
-# Case C9 (Sabotage-Probe): mit dem ALTEN festen 12-Zeilen-Fenster kollabieren
-# C5 und C6 auf denselben Wert — genau die Blindheit, die B1 beschreibt. Die
-# Probe haelt fest, dass die Anker-Logik der einzige Grund fuer C5 ist.
+# Case C9 (sabotage probe): with the OLD fixed 12-line window C5 and C6
+# collapse to the same value — exactly the blindness B1 describes. The
+# probe establishes that the anchor logic is the only reason for C5.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 out_sub=$(PASTE_INPUT_TAIL_LINES=12 classify_paste_outcome "$msg_b1")
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-unsubmitted.txt"
 out_uns=$(PASTE_INPUT_TAIL_LINES=12 classify_paste_outcome "$msg_b1")
-[ "$out_sub" = "2" ] && [ "$out_uns" = "2" ] || fail "case C9: Sabotage-Probe erwartet 2/2 mit festem Fenster, war '$out_sub'/'$out_uns' — Fixture oder Logik hat sich verschoben"
+[ "$out_sub" = "2" ] && [ "$out_uns" = "2" ] || fail "case C9: sabotage probe expects 2/2 with a fixed window, was '$out_sub'/'$out_uns' — fixture or logic has shifted"
 
-# ── Bug B1/Runde 2: der Collapse-Marker-Pfad kannte die Ankergrenze nicht ──
-# claude-cli >= 2.x faltet mehrzeilige Pastes zu `[Pasted text #N +M lines]`
-# zusammen — der Inhalt rendert nie im Pane. Die Marker-Zaehlung lief ueber das
-# GESAMTE 40-Zeilen-Fenster und kehrte vor der Verlauf/Feld-Trennung zurueck,
-# also zaehlte ein Marker IN der Composer-Box wie einer im Verlauf: der
-# haengengebliebene Paste meldete "0 = abgesendet". Das ist der Normalfall,
-# nicht der Randfall — Dispatch-Prompts und Queue-Messages falten immer
-# zusammen.
+# ── Bug B1/round 2: the collapse-marker path did not know the anchor boundary ──
+# claude-cli >= 2.x folds multi-line pastes into `[Pasted text #N +M lines]`
+# — the content never renders in the pane. The marker count ran over the
+# WHOLE 40-line window and returned before the history/field split, so a
+# marker IN the composer box counted like one in the history: the stuck
+# paste reported "0 = submitted". That is the normal case, not the edge
+# case — dispatch prompts and queue messages always fold.
 #
-# Beide Faelle sind aus dem ECHTEN 24-Zeilen-Pane gebaut (nicht aus
-# Fuellzeilen): nur der Text an der jeweiligen Stelle ist durch den Marker
-# ersetzt, den die TUI dort tatsaechlich rendert. Der Klartext-Fingerprint
-# kommt in keinem der beiden Panes vor — sonst wuerde der Fingerprint-Pfad
-# antworten und der Marker-Pfad bliebe ungetestet.
+# Both cases are built from the REAL 24-line pane (not from filler lines):
+# only the text at the relevant place is replaced by the marker the TUI
+# actually renders there. The plain-text fingerprint appears in neither
+# pane — otherwise the fingerprint path would answer and the marker path
+# would stay untested.
 #
-# Achtung beim Aendern: hinter dem `❯` der Fixture steht ein NBSP (U+00A0),
-# kein normales Leerzeichen. Ein sed-Muster `^❯ ` matcht dort nicht.
+# Careful when editing: behind the `❯` of the fixture there is an NBSP (U+00A0),
+# not a normal space. A sed pattern `^❯ ` does not match there.
 pane_c11=$(mktemp)
-sed 's|Weiter mit der Karte.*|[Pasted text #1 +6 lines]|' \
+sed "s|${CARD_TAIL}.*|[Pasted text #1 +6 lines]|" \
     "$FIX_DIR/claude-24-unsubmitted.txt" > "$pane_c11"
 grep -qF '[Pasted text' "$pane_c11" \
-    || fail "case C11: Fixture-Aufbau kaputt — Marker nicht in der Box gelandet"
-grep -qF 'Weiter mit der Karte' "$pane_c11" \
-    && fail "case C11: Klartext noch im Pane — der Test wuerde den Fingerprint-Pfad messen, nicht den Marker-Pfad"
+    || fail "case C11: fixture setup broken — marker did not land in the box"
+grep -qF "$CARD_TAIL" "$pane_c11" \
+    && fail "case C11: plain text still in the pane — the test would measure the fingerprint path, not the marker path"
 export TMUX_STUB_PANE_FILE="$pane_c11"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(classify_paste_outcome "$msg_b1")
-[ "$out" = "2" ] || fail "case C11: Collapse-Marker IN der Box muss 2 sein (haengengeblieben), war '$out'"
+[ "$out" = "2" ] || fail "case C11: collapse marker IN the box must be 2 (stuck), was '$out'"
 
-# Case C11b: Gegenprobe — derselbe Paste, aber abgesendet: der Marker steht im
-# Verlauf, die Box ist leer. Muss 0 bleiben, sonst haette der Fix nur das
-# Vorzeichen gedreht statt zu unterscheiden.
+# Case C11b: control — the same paste, but submitted: the marker is in the
+# history, the box is empty. Must stay 0, otherwise the fix would only have
+# flipped the sign instead of telling the cases apart.
 pane_c11b=$(mktemp)
-sed 's|^● Ich habe den Watchdog-Pfad.*|> [Pasted text #1 +6 lines]|; s|Weiter mit der Karte.*||' \
+sed "s|^● ${WATCHDOG_LINE}.*|> [Pasted text #1 +6 lines]|; s|${CARD_TAIL}.*||" \
     "$FIX_DIR/claude-24-unsubmitted.txt" > "$pane_c11b"
 grep -qF '[Pasted text' "$pane_c11b" \
-    || fail "case C11b: Fixture-Aufbau kaputt — Marker nicht im Verlauf gelandet"
+    || fail "case C11b: fixture setup broken — marker did not land in the history"
 export TMUX_STUB_PANE_FILE="$pane_c11b"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(classify_paste_outcome "$msg_b1")
 [ "$out" = "0" ] || fail "case C11b: Collapse-Marker im Verlauf muss 0 bleiben (abgesendet), war '$out'"
 
-# Case C11c (Sabotage-Probe zu C11): mit der ALTEN Zaehlung ueber das ganze
-# Fenster kollabieren C11 und C11b auf denselben Wert — genau die Blindheit,
-# die der Review beschreibt. Nachgestellt ueber das Fallback-Fenster: ohne
-# Composer-Anker kann die Zuordnung nicht stattfinden, beide ergeben 0. Faellt
-# dieser Block, ist die Ankergrenze im Marker-Pfad tot und C11 waere nur noch
-# zufaellig gruen.
+# Case C11c (sabotage probe for C11): with the OLD count over the whole
+# window C11 and C11b collapse to the same value — exactly the blindness
+# the review describes. Reproduced via the fallback window: without a
+# composer anchor the assignment cannot happen, both give 0. If this block
+# fails, the anchor boundary in the marker path is dead and C11 would only
+# be green by accident.
 pane_c11_noanchor=$(mktemp)
 sed 's|^[[:space:]]*❯|>|' "$pane_c11" > "$pane_c11_noanchor"
 _cpo_field_anchored "$(cat "$pane_c11_noanchor")" \
-    && fail "case C11c: Sabotage-Pane hat noch einen Anker — die Probe misst nichts"
+    && fail "case C11c: sabotage pane still has an anchor — the probe measures nothing"
 export TMUX_STUB_PANE_FILE="$pane_c11_noanchor"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(classify_paste_outcome "$msg_b1")
-[ "$out" = "0" ] || fail "case C11c: ohne Anker ist die alte Ganzfenster-Zaehlung erwartet (0), war '$out'"
+[ "$out" = "0" ] || fail "case C11c: without an anchor the old whole-window count is expected (0), was '$out'"
 
-# ── BSD-head: keine negative Zaehlung (Incident 2026-09-18) ────────────────
-# Der Verlauf/Box-Schnitt lief ueber `head -n -N` — GNU-only. BSD/macOS-head
-# kennt die negative Zaehlung nicht: "illegal line count" auf stderr, rc 1 und
-# NICHTS auf stdout. `body` wurde damit leer, der Verlauf-Match fiel aus —
-# GEMESSEN (beide Schnittstellen, BSD-Stub):
-#     C5  Fingerprint im Verlauf  soll 0 -> alt 1
-#     C6  Fingerprint in der Box  soll 2 -> alt 2   (unveraendert)
-#     C11 Marker in der Box       soll 2 -> alt 2   (unveraendert)
-#     C11b Marker im Verlauf      soll 0 -> alt 1
-# Auf macOS meldete der Klassifikator also jeden ABGESENDETEN Paste als
-# "1 = gar nicht angekommen". Der Aufrufer (paste_and_submit) wiederholt den
-# kompletten Paste (load-buffer + paste-buffer + Enter) gegen ein Pane, das
-# den Text schon hat: Doppel-Zustellung, und der Fingerprint des zweiten
-# Pastes landet im Verlauf, waehrend ein dritter Retry auf demselben Pane
-# laeuft. Kein CI-Lane lief auf BSD-head, deshalb blieb es von c74acc2
-# (13.09.) bis zum Incident still.
+# ── BSD head: no negative count (incident 2026-09-18) ──────────────────────
+# The history/box cut ran through `head -n -N` — GNU-only. BSD/macOS head
+# does not know the negative count: "illegal line count" on stderr, rc 1 and
+# NOTHING on stdout. `body` became empty, the history match dropped out —
+# MEASURED (both interfaces, BSD stub):
+#     C5  fingerprint in the history  should 0 -> old 1
+#     C6  fingerprint in the box      should 2 -> old 2   (unchanged)
+#     C11 marker in the box           should 2 -> old 2   (unchanged)
+#     C11b marker in the history      should 0 -> old 1
+# On macOS the classifier therefore reported every SUBMITTED paste as
+# "1 = did not arrive at all". The caller (paste_and_submit) repeats the
+# complete paste (load-buffer + paste-buffer + Enter) against a pane that
+# already has the text: double delivery, and the fingerprint of the second
+# paste lands in the history while a third retry runs on the same pane.
+# No CI lane ran on BSD head, so it stayed silent from c74acc2
+# (13.09.) until the incident.
 #
-# Der Stub unten bildet genau dieses BSD-Verhalten nach (negative Zaehlung →
-# Fehler + leere Ausgabe, alles andere ans echte head). Auf dem ALTEN Code
-# fallen die beiden Faelle unten rot aus; auf dem neuen Code schneidet awk,
-# head wird im Schnittpfad gar nicht mehr aufgerufen — nachgewiesen durch die
-# Zusatzprobe auf der Kopfzeile des capture-Aufrufs (C13).
+# The stub below reproduces exactly this BSD behaviour (negative count →
+# error + empty output, everything else goes to the real head). On the OLD
+# code the two cases below turn red; on the new code awk does the cut,
+# head is no longer called in the cut path at all — proven by the
+# extra probe on the head line of the capture call (C13).
 BSD_STUB_DIR="$TMUX_STUB_DIR/bsd-bin"
 mkdir -p "$BSD_STUB_DIR"
 BSD_HEAD_LOG="$TMUX_STUB_DIR/bsd-head.log"
 : > "$BSD_HEAD_LOG"
-REAL_HEAD=$(command -v head) || fail "case BSD-HEAD: kein echtes head im PATH gefunden"
+REAL_HEAD=$(command -v head) || fail "case BSD-HEAD: no real head found in PATH"
 cat > "$BSD_STUB_DIR/head" <<BSDHEAD
 #!/usr/bin/env bash
-# BSD/macOS-head: negative Zaehlung ist unbekannt → stderr + rc 1, keine
-# Ausgabe. Positive Zaehlungen/Optionen gehen unveraendert ans echte head.
-# Jeder Aufruf wird protokolliert, damit der Test belegen kann, dass der
-# Schnittpfad gar nicht mehr beim negativen head ankommt (C13).
+# BSD/macOS head: the negative count is unknown → stderr + rc 1, no
+# output. Positive counts/options go unchanged to the real head.
+# Every call is logged, so the test can prove that the cut path no
+# longer reaches the negative head at all (C13).
 i=1
 while [ "\$i" -le "\$#" ]; do
     a="\${!i}"
@@ -314,51 +316,51 @@ exec "$REAL_HEAD" "\$@"
 BSDHEAD
 chmod +x "$BSD_STUB_DIR/head"
 
-# Guard: greift der Stub ueberhaupt? Sonst waeren die Faelle unten wertlos.
+# Guard: does the stub take effect at all? Otherwise the cases below would be worthless.
 if printf 'a\nb\nc\n' | PATH="$BSD_STUB_DIR:$PATH" head -n -1 >/dev/null 2>&1; then
-    fail "case BSD-HEAD: der BSD-Stub greift nicht — eine negative Zaehlung lief durch, der Test misst nichts"
+    fail "case BSD-HEAD: the BSD stub has no effect — a negative count went through, the test measures nothing"
 fi
-# Die Guard-Probe oben hat sich selbst ins Log geschrieben. Ab hier zaehlt nur
-# noch, was der Schnittpfad anfasst.
+# The guard probe above wrote itself into the log. From here on only what
+# the cut path touches counts.
 : > "$BSD_HEAD_LOG"
 
-# Der Schnittpfad selbst laeuft ohne head und liefert rc 0 — auch bei leerer
-# Eingabe (poll.sh laeuft unter set -euo pipefail). Genau hier brach das alte
-# `head -n -N` mit rc 1 ab.
+# The cut path itself runs without head and returns rc 0 — even on empty
+# input (poll.sh runs under set -euo pipefail). This is exactly where the
+# old `head -n -N` aborted with rc 1.
 if ! empty_out=$(printf '' | PATH="$BSD_STUB_DIR:$PATH" _cpo_drop_last_lines 5); then
-    fail "case BSD-HEAD: _cpo_drop_last_lines bricht bei leerer Eingabe unter set -euo pipefail ab"
+    fail "case BSD-HEAD: _cpo_drop_last_lines aborts on empty input under set -euo pipefail"
 fi
 [ -z "$empty_out" ] || fail "case BSD-HEAD: leere Eingabe muss leere Ausgabe liefern, war '$empty_out'"
 
-# C12: abgesendeter Nudge (Echo im Verlauf, Box leer). Muss unter BSD-head "0"
-# bleiben — der Verlauf-Match darf nicht am negativen head sterben.
+# C12: submitted nudge (echo in the history, box empty). Must stay "0" under
+# BSD head — the history match must not die on the negative head.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(PATH="$BSD_STUB_DIR:$PATH" classify_paste_outcome "$msg_b1")
-[ "$out" = "0" ] || fail "case BSD-HEAD: abgesendeter Nudge (Fingerprint im Verlauf) muss unter BSD-head 0 sein, war '$out' — der alte Code meldete hier 1 und hat den Paste neu zugestellt"
+[ "$out" = "0" ] || fail "case BSD-HEAD: submitted nudge (fingerprint in the history) must be 0 under BSD head, was '$out' — the old code reported 1 here and re-delivered the paste"
 
-# C12b: derselbe Paste in der Collapse-Marker-Form (Marker im Verlauf, Box
-# leer) — die zweite Schnittstelle im Marker-Pfad. Ohne sie bliebe der
-# `body_markers`-Aufruf ungeprueft; er lief im alten Code genauso in den
-# negativen head und lieferte dort "1" statt "0".
+# C12b: the same paste in the collapse-marker form (marker in the history,
+# box empty) — the second interface in the marker path. Without it the
+# `body_markers` call would stay unchecked; in the old code it ran into the
+# negative head just the same and returned "1" instead of "0".
 pane_bsd_marker=$(mktemp)
-sed 's|^● Ich habe den Watchdog-Pfad.*|> [Pasted text #1 +6 lines]|; s|Weiter mit der Karte.*||' \
+sed "s|^● ${WATCHDOG_LINE}.*|> [Pasted text #1 +6 lines]|; s|${CARD_TAIL}.*||" \
     "$FIX_DIR/claude-24-unsubmitted.txt" > "$pane_bsd_marker"
 grep -qF '[Pasted text' "$pane_bsd_marker" \
-    || fail "case BSD-HEAD: Fixture-Aufbau kaputt — Marker nicht im Verlauf gelandet"
+    || fail "case BSD-HEAD: fixture setup broken — marker did not land in the history"
 export TMUX_STUB_PANE_FILE="$pane_bsd_marker"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(PATH="$BSD_STUB_DIR:$PATH" classify_paste_outcome "$msg_b1")
 [ "$out" = "0" ] || fail "case BSD-HEAD: Collapse-Marker im Verlauf muss unter BSD-head 0 sein, war '$out' (alter Code: 1)"
 
-# C13: kein einziger negativer head-Aufruf darf den Schnittpfad erreicht
-# haben. Das unterscheidet "zufaellig gruen" von "head ist dort weg": das
-# alte `head -n -N` landete zweimal pro Klassifikation im Stub (body und
-# body_markers) und steht dann als NEG-Zeile im Log.
+# C13: not a single negative head call may have reached the cut path.
+# This distinguishes "accidentally green" from "head is gone there": the
+# old `head -n -N` landed in the stub twice per classification (body and
+# body_markers) and then shows up as a NEG line in the log.
 neg_hits=$(grep -c '^NEG ' "$BSD_HEAD_LOG" 2>/dev/null || true)
 [ -n "$neg_hits" ] || neg_hits=0
 [ "$neg_hits" = "0" ] \
-    || fail "case BSD-HEAD: $neg_hits negative head-Aufrufe im Schnittpfad — die GNU-only Zaehlung ist zurueck: $(cat "$BSD_HEAD_LOG")"
+    || fail "case BSD-HEAD: $neg_hits negative head calls in the cut path — the GNU-only count is back: $(cat "$BSD_HEAD_LOG")"
 
 # ── pane_in_interrupted_dialog (sourced from poll.sh, functions only) ──────
 # poll.sh sources $POLL_LIB_DIR/{turn-state,ui-detect,context-detect}.sh even in
@@ -399,12 +401,12 @@ if pane_in_interrupted_dialog "${SESSION_NAME}:0"; then
     fail "case P3: normal idle pane must not be flagged as interrupted dialog"
 fi
 
-# Case P4 (W2, Review PR #529, Runde 3 — Regressionsprobe): zitierter Dialogtext
-# WEIT oben im sichtbaren Verlauf (nicht unmittelbar ueber der Composer-Box),
-# Box selbst zeigt einen normalen idle-Prompt. Mit dem alten ungeankerten
-# 15-Zeilen-Fenster matcht das Zitat trotzdem und das Gate haelt faelschlich —
-# genau der Fall aus dem Review (ein Kartentext, der den Dialogsatz zitiert,
-# wie dieser hier). 15 Zeilen gesamt, damit -S -15 das ganze Fixture liefert.
+# Case P4 (W2, review PR #529, round 3 — regression probe): quoted dialog text
+# FAR up in the visible history (not directly above the composer box),
+# the box itself shows a normal idle prompt. With the old unanchored
+# 15-line window the quote matches anyway and the gate wrongly holds —
+# exactly the case from the review (a card text that quotes the dialog
+# sentence, like this one). 15 lines in total, so that -S -15 returns the whole fixture.
 pane_p4=$(mktemp)
 {
     echo "Aeltere Zeile im sichtbaren Verlauf"
@@ -417,34 +419,34 @@ pane_p4=$(mktemp)
 [ "$(wc -l < "$pane_p4")" -eq 15 ] || fail "case P4: Fixture-Aufbau kaputt — erwartet 15 Zeilen, war $(wc -l < "$pane_p4")"
 export TMUX_STUB_PANE_FILE="$pane_p4"
 if pane_in_interrupted_dialog "${SESSION_NAME}:0"; then
-    fail "case P4: zitierter Dialogtext weit ueber der Composer-Box darf das Gate nicht halten — Anker fehlt oder greift nicht"
+    fail "case P4: quoted dialog text far above the composer box must not hold the gate — anchor missing or not effective"
 fi
 
-# ── Fall 4 (14.09.2026, live bei Rex): pane_in_survey_dialog / pane_in_model_picker ──
-# Feedback-Umfrage ("1: Bad  2: Fine  3: Good  0: Dismiss") und Modell-Picker
-# ("Enter to confirm") verdecken das Eingabefeld genauso wie der Interrupted-
-# Dialog, brauchen aber eine ANDERE, sichere Reaktion (siehe paste_and_submit
-# unten) statt eines blinden Enters. Fixtures sind aus derselben 24-Zeilen-
-# Skelettform wie claude-24-{submitted,unsubmitted}.txt gebaut (echte Box-
-# Struktur, kein Fuelltext) — eine ECHTE Aufzeichnung des Umfrage-Dialogs lag
-# beim Bau dieses Fixes nicht vor (kein Zugriff auf Rex' Container), der
-# Wortlaut stammt 1:1 aus der Karten-Beobachtung vom 14.09.2026.
+# ── Case 4 (14.09.2026, live): pane_in_survey_dialog / pane_in_model_picker ──
+# Feedback survey ("1: Bad  2: Fine  3: Good  0: Dismiss") and model picker
+# ("Enter to confirm") cover the input field just like the interrupted
+# dialog, but need a DIFFERENT, safe reaction (see paste_and_submit
+# below) instead of a blind Enter. Fixtures are built from the same 24-line
+# skeleton as claude-24-{submitted,unsubmitted}.txt (real box
+# structure, no filler text) — a REAL recording of the survey dialog was not
+# available when this fix was built (no access to the container), the
+# wording comes 1:1 from the card observation of 14.09.2026.
 
 # Case S1: Umfrage-Dialog im Composer-Fenster wird erkannt.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-survey.txt"
 if ! pane_in_survey_dialog "${SESSION_NAME}:0"; then
-    fail "case S1: Umfrage-Dialog (1: Bad .. 0: Dismiss) muss erkannt werden"
+    fail "case S1: survey dialog (1: Bad .. 0: Dismiss) must be recognised"
 fi
 
-# Case S2: normales, abgesendetes Pane (kein Dialog) darf nicht matchen.
+# Case S2: normal, submitted pane (no dialog) must not match.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 if pane_in_survey_dialog "${SESSION_NAME}:0"; then
-    fail "case S2: abgesendetes Pane ohne Dialog darf pane_in_survey_dialog nicht triggern"
+    fail "case S2: submitted pane without a dialog must not trigger pane_in_survey_dialog"
 fi
 
-# Case S3 (Regressionsprobe wie P4): Umfrage-Text WEIT oben im Verlauf zitiert,
-# Box zeigt normalen idle-Prompt — darf nicht matchen, sonst haelt ein
-# Kartentext, der diesen Satz zitiert (z.B. dieser hier), das Gate faelschlich.
+# Case S3 (regression probe like P4): survey text quoted FAR up in the history,
+# box shows a normal idle prompt — must not match, otherwise a card
+# text that quotes this sentence (e.g. this one) wrongly holds the gate.
 pane_s3=$(mktemp)
 {
     echo "Kartentext-Zitat: \"1: Bad   2: Fine   3: Good   0: Dismiss\" beschreibt den Dialog"
@@ -456,60 +458,60 @@ pane_s3=$(mktemp)
 [ "$(wc -l < "$pane_s3")" -eq 15 ] || fail "case S3: Fixture-Aufbau kaputt — erwartet 15 Zeilen, war $(wc -l < "$pane_s3")"
 export TMUX_STUB_PANE_FILE="$pane_s3"
 if pane_in_survey_dialog "${SESSION_NAME}:0"; then
-    fail "case S3: zitierter Umfrage-Text weit ueber der Composer-Box darf nicht matchen"
+    fail "case S3: quoted survey text far above the composer box must not match"
 fi
 
-# Case S4 (Sabotage-Probe): nur EINER der beiden Anker ("0: Dismiss") ohne den
-# anderen ("N: Bad/Fine/Good") darf NICHT genuegen — sonst wuerde jede
-# unrelated "0: irgendwas"-Zeile (z.B. ein Menue-Eintrag) faelschlich als
-# Umfrage gelten. Haelt diese Probe nicht, misst S1 nur einen einzelnen losen
-# String statt der Dialogform.
+# Case S4 (sabotage probe): only ONE of the two anchors ("0: Dismiss") without the
+# other ("N: Bad/Fine/Good") must NOT suffice — otherwise every
+# unrelated "0: something" line (e.g. a menu entry) would wrongly count as a
+# survey. If this probe does not hold, S1 only measures a single loose
+# string instead of the dialog shape.
 pane_s4=$(mktemp)
 {
     for i in 1 2 3 4 5 6 7 8 9 10; do echo "filler $i"; done
-    echo "0: Dismiss dieses Panels (unrelated Menue, keine Umfrage)"
+    echo "0: Dismiss this panel (unrelated menu, not a survey)"
     echo "────"
     echo "❯ "
     echo "────"
 } > "$pane_s4"
 export TMUX_STUB_PANE_FILE="$pane_s4"
 if pane_in_survey_dialog "${SESSION_NAME}:0"; then
-    fail "case S4: '0: Dismiss' allein (ohne 1:/2:/3:-Optionszeile) darf nicht als Umfrage gelten"
+    fail "case S4: '0: Dismiss' alone (without a 1:/2:/3: option line) must not count as a survey"
 fi
 
 # Case M1: Modell-Picker ("Enter to confirm") im Composer-Fenster erkannt.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-model-picker.txt"
 if ! pane_in_model_picker "${SESSION_NAME}:0"; then
-    fail "case M1: Modell-Picker (Enter to confirm) muss erkannt werden"
+    fail "case M1: model picker (Enter to confirm) must be recognised"
 fi
 
-# Case M2: normales Pane ohne Picker darf nicht matchen.
+# Case M2: normal pane without a picker must not match.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 if pane_in_model_picker "${SESSION_NAME}:0"; then
-    fail "case M2: abgesendetes Pane ohne Picker darf pane_in_model_picker nicht triggern"
+    fail "case M2: submitted pane without a picker must not trigger pane_in_model_picker"
 fi
 
-# ── Fall 5 (15.09.2026, ueber Nacht): pane_in_effort_dialog ────────────────
-# "Change effort level?"-Dialog verdeckt das Eingabefeld; die markierte
-# Option ist "1. Yes, switch to medium" = die teure Umstellung, darum muss
-# die Entladetaste "2" (No, go back) sein, nie Enter. Fixture-Wortlaut 1:1
-# aus der Karten-Beobachtung vom 15.09.2026.
+# ── Case 5 (15.09.2026, overnight): pane_in_effort_dialog ───────────────────
+# The "Change effort level?" dialog covers the input field; the highlighted
+# option is "1. Yes, switch to medium" = the expensive switch, so the
+# dismiss key must be "2" (No, go back), never Enter. Fixture wording 1:1
+# from the card observation of 15.09.2026.
 
 # Case E1: Effort-Dialog im Composer-Fenster wird erkannt.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-effort-dialog.txt"
 if ! pane_in_effort_dialog "${SESSION_NAME}:0"; then
-    fail "case E1: Effort-Dialog (Change effort level? .. No, go back) muss erkannt werden"
+    fail "case E1: effort dialog (Change effort level? .. No, go back) must be recognised"
 fi
 
 # Case E2: normales, abgesendetes Pane darf nicht matchen.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 if pane_in_effort_dialog "${SESSION_NAME}:0"; then
-    fail "case E2: abgesendetes Pane ohne Dialog darf pane_in_effort_dialog nicht triggern"
+    fail "case E2: submitted pane without a dialog must not trigger pane_in_effort_dialog"
 fi
 
-# Case E3 (Sabotage-Probe): NUR der Titel ohne Optionszeile darf nicht
-# genuegen — sonst gilt jeder Kartentext, der "Change effort level" zitiert,
-# als offener Dialog (dieselbe Falle wie P4/S3).
+# Case E3 (sabotage probe): ONLY the title without an option line must not
+# suffice — otherwise every card text that quotes "Change effort level"
+# counts as an open dialog (the same trap as P4/S3).
 pane_e3=$(mktemp)
 {
     for i in 1 2 3 4 5 6 7 8 9 10; do echo "filler $i"; done
@@ -520,62 +522,62 @@ pane_e3=$(mktemp)
 } > "$pane_e3"
 export TMUX_STUB_PANE_FILE="$pane_e3"
 if pane_in_effort_dialog "${SESSION_NAME}:0"; then
-    fail "case E3: 'Change effort level' allein (ohne 'No, go back') darf nicht als Effort-Dialog gelten"
+    fail "case E3: 'Change effort level' alone (without 'No, go back') must not count as an effort dialog"
 fi
 
-# Case E4 (Sabotage-Probe, Gegenrichtung): NUR die Optionszeile ohne Titel
-# darf nicht genuegen — "No, go back" ist zu generisch fuer einen alleinigen
-# Anker.
+# Case E4 (sabotage probe, opposite direction): ONLY the option line without a title
+# must not suffice — "No, go back" is too generic for a sole
+# anchor.
 pane_e4=$(mktemp)
 {
     for i in 1 2 3 4 5 6 7 8 9 10; do echo "filler $i"; done
-    echo "  2. No, go back and revisit the earlier step (unrelated, kein Dialog)"
+    echo "  2. No, go back and revisit the earlier step (unrelated, not a dialog)"
     echo "────"
     echo "❯ "
     echo "────"
 } > "$pane_e4"
 export TMUX_STUB_PANE_FILE="$pane_e4"
 if pane_in_effort_dialog "${SESSION_NAME}:0"; then
-    fail "case E4: 'No, go back' allein (ohne 'Change effort level') darf nicht als Effort-Dialog gelten"
+    fail "case E4: 'No, go back' alone (without 'Change effort level') must not count as an effort dialog"
 fi
 
-# ── B2-1 (Review PR #529, Runde 3): wait_for_clean_prompt muss das Gate aus
-# pane_in_interrupted_dialog auch VERWENDEN (poll.sh:296) — P1-P3 oben pruefen
-# nur die isolierte Funktion, nicht die Verdrahtung. Faellt der Aufruf bei
-# einem spaeteren Refactor raus, matcht detect_pane_ui trotzdem im Dialog (Box-
-# Glyphs/❯ sind sichtbar) und wait_for_clean_prompt gibt faelschlich frei —
-# genau der Live-Fall vom 12.09. detect_pane_ui() ist in diesem Testfile aus
-# der (leer gestubbten) ui-detect.sh nicht verfuegbar, darum hier lokal nach.
+# ── B2-1 (review PR #529, round 3): wait_for_clean_prompt must also USE the
+# gate from pane_in_interrupted_dialog (poll.sh:296) — P1-P3 above only test
+# the isolated function, not the wiring. If the call drops out in a
+# later refactor, detect_pane_ui still matches inside the dialog (box
+# glyphs/❯ are visible) and wait_for_clean_prompt wrongly releases —
+# exactly the live case of 12.09. detect_pane_ui() is not available in this test file from
+# the (stubbed-empty) ui-detect.sh, so it is re-defined locally here.
 detect_pane_ui() { echo claude; }
 READY_TIMEOUT_SEC=1
 READY_POLL_INTERVAL_SEC=0
 
-# Case G1 (Sabotage-Probe): Pane zeigt den Interrupted-Dialog bei JEDEM Poll
-# (Stub liefert konstant denselben Inhalt) — wait_for_clean_prompt darf nicht
-# freigeben, muss nach READY_TIMEOUT_SEC mit rc 1 aufgeben. Wird die
-# Gate-Bedingung (poll.sh:296-299) entfernt, geht die Funktion sofort auf
-# detect_pane_ui durch und liefert faelschlich 0.
+# Case G1 (sabotage probe): the pane shows the interrupted dialog on EVERY poll
+# (the stub returns the same content constantly) — wait_for_clean_prompt must not
+# release, it must give up with rc 1 after READY_TIMEOUT_SEC. If the
+# gate condition (poll.sh:296-299) is removed, the function goes straight on to
+# detect_pane_ui and wrongly returns 0.
 export TMUX_STUB_PANE_FILE="$pane_p1"
 rc=0
 wait_for_clean_prompt || rc=$?
-[ "$rc" = "1" ] || fail "case G1: wait_for_clean_prompt muss im Interrupted-Dialog rc 1 liefern (Gate haelt), war '$rc' — pane_in_interrupted_dialog wird nicht verwendet"
+[ "$rc" = "1" ] || fail "case G1: wait_for_clean_prompt must return rc 1 in the interrupted dialog (gate holds), was '$rc' — pane_in_interrupted_dialog is not used"
 
-# Case G2: idle-Pane ohne Dialog gibt sofort frei, PANE_UI_DETECTED wird gesetzt.
+# Case G2: idle pane without a dialog releases immediately, PANE_UI_DETECTED is set.
 PANE_UI_DETECTED=""
 export TMUX_STUB_PANE_FILE="$pane_p3"
 rc=0
 wait_for_clean_prompt || rc=$?
-[ "$rc" = "0" ] || fail "case G2: wait_for_clean_prompt muss auf idle-Pane rc 0 liefern, war '$rc'"
-[ "$PANE_UI_DETECTED" = "claude" ] || fail "case G2: PANE_UI_DETECTED muss beim Freigeben gesetzt werden, war '$PANE_UI_DETECTED'"
+[ "$rc" = "0" ] || fail "case G2: wait_for_clean_prompt must return rc 0 on an idle pane, was '$rc'"
+[ "$PANE_UI_DETECTED" = "claude" ] || fail "case G2: PANE_UI_DETECTED must be set on release, was '$PANE_UI_DETECTED'"
 
-# ── Fall 4: wait_for_clean_prompt drueckt bekannte Dialoge weg, statt nur zu
-# warten oder blind fail-open zu pasten. Beweis am ECHTEN Pane-Zustand
-# vorher/nachher (nicht nur am Rueckgabewert): vor dem Dismiss zeigt
-# capture-pane den Dialog, danach den geraeumten idle-Prompt — siehe
-# TMUX_STUB_DISMISS_KEY/_MARKER/_AFTER_FILE im Stub oben.
+# ── Case 4: wait_for_clean_prompt dismisses known dialogs instead of just
+# waiting or blindly pasting fail-open. Proof on the REAL pane state
+# before/after (not only on the return value): before the dismiss
+# capture-pane shows the dialog, afterwards the cleared idle prompt — see
+# TMUX_STUB_DISMISS_KEY/_MARKER/_AFTER_FILE in the stub above.
 
-# Case G3: Umfrage-Dialog — Gate wartet NICHT nur, sondern sendet '0'
-# (Dismiss), dann setzt sich frei sobald das Pane danach idle zeigt.
+# Case G3: survey dialog — the gate does not just wait but sends '0'
+# (dismiss), then releases as soon as the pane shows idle afterwards.
 TMUX_STUB_DISMISS_MARKER=$(mktemp -u)
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-survey.txt"
 export TMUX_STUB_PANE_FILE_AFTER="$FIX_DIR/claude-24-idle-after-dismiss.txt"
@@ -585,18 +587,18 @@ export TMUX_KEYS_LOG=$(mktemp)
 : > "$TMUX_KEYS_LOG"
 READY_TIMEOUT_SEC=3
 PANE_UI_DETECTED=""
-# Vorher: der Stub muss wirklich den Dialog zeigen (Testaufbau pruefen, nicht
-# nur das Verhalten der Funktion).
+# Before: the stub must really show the dialog (check the test setup, not
+# only the behaviour of the function).
 pane_before=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_before" | grep -q '0: Dismiss' \
-    || fail "case G3: Testaufbau kaputt — Stub zeigt den Umfrage-Dialog nicht als 'vorher'"
+    || fail "case G3: test setup broken — stub does not show the survey dialog as 'before'"
 rc=0
 wait_for_clean_prompt || rc=$?
-[ "$rc" = "0" ] || fail "case G3: wait_for_clean_prompt muss nach dem Dismiss freigeben, war rc='$rc'"
+[ "$rc" = "0" ] || fail "case G3: wait_for_clean_prompt must release after the dismiss, was rc='$rc'"
 grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG" \
-    || fail "case G3: '0' (Dismiss) wurde nicht gesendet: $(cat "$TMUX_KEYS_LOG")"
-# Nachher: das Pane, das die Funktion zuletzt gesehen hat, zeigt keinen
-# Dialog mehr — der eigentliche Vorher/Nachher-Beweis.
+    || fail "case G3: '0' (dismiss) was not sent: $(cat "$TMUX_KEYS_LOG")"
+# After: the pane the function saw last no longer shows a
+# dialog — the actual before/after proof.
 pane_after=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_after" | grep -q '0: Dismiss' \
     && fail "case G3: Pane zeigt den Umfrage-Dialog IMMER NOCH, obwohl wait_for_clean_prompt rc=0 meldet — vorher/nachher widersprechen sich"
@@ -614,20 +616,20 @@ READY_TIMEOUT_SEC=3
 PANE_UI_DETECTED=""
 rc=0
 wait_for_clean_prompt || rc=$?
-[ "$rc" = "0" ] || fail "case G4: wait_for_clean_prompt muss nach dem Modell-Picker-Dismiss freigeben, war rc='$rc'"
+[ "$rc" = "0" ] || fail "case G4: wait_for_clean_prompt must release after the model-picker dismiss, was rc='$rc'"
 grep -q -- '-H 0d$' "$TMUX_KEYS_LOG" \
-    || fail "case G4: Enter (Standard bestaetigen) wurde nicht gesendet: $(cat "$TMUX_KEYS_LOG")"
+    || fail "case G4: Enter (confirm default) was not sent: $(cat "$TMUX_KEYS_LOG")"
 pane_after_m=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_after_m" | grep -q 'Enter to confirm' \
     && fail "case G4: Pane zeigt den Modell-Picker IMMER NOCH, obwohl wait_for_clean_prompt rc=0 meldet"
 unset TMUX_KEYS_LOG TMUX_STUB_DISMISS_KEY TMUX_STUB_DISMISS_MARKER TMUX_STUB_PANE_FILE_AFTER
 READY_TIMEOUT_SEC=1
-# Case E5 (Verdrahtung): wait_for_clean_prompt muss im Effort-Dialog '2'
-# senden — NICHT Enter — und sich danach freigeben, sobald das Pane den
-# Dialog nicht mehr zeigt. Beweis am Keys-Log und am vorher/nachher-Capture,
-# wie bei G3/G4. Entfaellt die Verdrahtung, gibt die Funktion im Dialog
-# entweder gar nicht frei oder (schlimmer) via fail-open-Paste mit Enter in
-# den Dialog.
+# Case E5 (wiring): wait_for_clean_prompt must send '2' in the effort dialog
+# — NOT Enter — and release afterwards as soon as the pane no longer shows the
+# dialog. Proof on the keys log and the before/after capture,
+# as with G3/G4. If the wiring is gone, the function either does not release in the dialog at all
+# or (worse) pastes fail-open with Enter into
+# the dialog.
 TMUX_STUB_DISMISS_MARKER=$(mktemp -u)
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-effort-dialog.txt"
 export TMUX_STUB_PANE_FILE_AFTER="$FIX_DIR/claude-24-idle-after-dismiss.txt"
@@ -639,14 +641,14 @@ READY_TIMEOUT_SEC=3
 PANE_UI_DETECTED=""
 pane_before_e=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_before_e" | grep -q 'Change effort level' \
-    || fail "case E5: Testaufbau kaputt — Stub zeigt den Effort-Dialog nicht als 'vorher'"
+    || fail "case E5: test setup broken — stub does not show the effort dialog as 'before'"
 rc=0
 wait_for_clean_prompt || rc=$?
-[ "$rc" = "0" ] || fail "case E5: wait_for_clean_prompt muss nach dem Effort-Dismiss freigeben, war rc='$rc'"
+[ "$rc" = "0" ] || fail "case E5: wait_for_clean_prompt must release after the effort dismiss, was rc='$rc'"
 grep -qE '^send-keys .* 2$' "$TMUX_KEYS_LOG" \
-    || fail "case E5: '2' (No, go back) wurde nicht gesendet: $(cat "$TMUX_KEYS_LOG")"
+    || fail "case E5: '2' (No, go back) was not sent: $(cat "$TMUX_KEYS_LOG")"
 grep -q -- '-H 0d' "$TMUX_KEYS_LOG" \
-    && fail "case E5: Enter wurde in den Effort-Dialog gesendet — markierte Option '1. Yes, switch to medium' haette die teure Umstellung ausgeloest: $(cat "$TMUX_KEYS_LOG")"
+    && fail "case E5: Enter was sent into the effort dialog — the highlighted option '1. Yes, switch to medium' would have triggered the expensive switch: $(cat "$TMUX_KEYS_LOG")"
 pane_after_e=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_after_e" | grep -q 'Change effort level' \
     && fail "case E5: Pane zeigt den Effort-Dialog IMMER NOCH, obwohl wait_for_clean_prompt rc=0 meldet"
@@ -655,12 +657,12 @@ READY_TIMEOUT_SEC=1
 
 unset -f detect_pane_ui
 
-# ── Bug B3: der laute Pfad ─────────────────────────────────────────────────
-# Bleibt der Text auch nach dem zweiten Enter im Feld, darf poll.sh NICHT
-# still weitergehen. Verlangt sind zwei Dinge: Kommentar auf die Karte UND
-# Statusflanke auf blocked (erst die startet die Lead-Triage). Hier wird
-# report_blocker gestubbt und geprueft, dass paste_and_submit es mit der
-# richtigen Karte aufruft und 2 zurueckgibt.
+# ── Bug B3: the loud path ───────────────────────────────────────────────────
+# If the text is still in the field after the second Enter, poll.sh must NOT
+# carry on silently. Two things are required: a comment on the card AND a
+# status edge to blocked (only that starts the lead triage). Here
+# report_blocker is stubbed and it is checked that paste_and_submit calls it with the
+# right card and returns 2.
 export MC_API_URL="http://stub" MC_TOKEN="stub"
 PASTE_VERIFY_DELAY_SEC=0
 PASTE_RETRY_DELAY_SEC=0
@@ -675,24 +677,24 @@ wait_for_clean_prompt() { PANE_UI_DETECTED="claude"; return 0; }
 log() { :; }
 
 msg_e1=$(mktemp)
-printf 'Weiter mit der Karte\n' > "$msg_e1"
+printf '%s\n' "$CARD_TAIL" > "$msg_e1"
 
-# ── B2-2 (Review PR #529, Runde 3): das zweite Enter (poll.sh:456, im
-# outcome=2-Zweig) ist der Selbstheilpfad, der den Menschen ueberfluessig
-# macht. E1/E2/E3 unten stubben classify_paste_outcome auf konstant "2" —
-# das pinnt nur die Eskalation, weder dass ueberhaupt ein zweites Enter
-# rausgeht noch der haeufigere gute Ausgang (Rettung durch das zweite Enter).
+# ── B2-2 (review PR #529, round 3): the second Enter (poll.sh:456, in the
+# outcome=2 branch) is the self-healing path that makes the human superfluous.
+# E1/E2/E3 below stub classify_paste_outcome to a constant "2" —
+# that pins only the escalation, neither that a second Enter is sent
+# at all nor the more frequent good outcome (rescue by the second Enter).
 #
-# Case E0: classify_paste_outcome liefert beim ERSTEN Aufruf "2" (im Feld,
-# nicht abgesendet), beim ZWEITEN (nach dem Rettungs-Enter) "0" — der typische
-# Rettungsfall aus poll.sh:458-461. rc muss 0 sein, report_blocker darf NICHT
-# laufen, und im Keys-Log muessen ZWEI Submits (`-H 0d`) stehen — der rc allein
-# faengt eine geloeschte Zeile 456 nicht (der zweite classify-Aufruf liefert
-# "0" unabhaengig davon, ob wirklich submitted wurde), die Submit-Anzahl schon.
-# classify_paste_outcome wird ueber `outcome=$(classify_paste_outcome ...)`
-# aufgerufen — jede Command-Substitution forkt eine Subshell, ein simpler
-# Zaehler-Var wuerde also bei jedem Aufruf wieder bei 0 starten. Zaehler
-# deshalb in einer Datei, wie BLOCKER_LOG/TMUX_KEYS_LOG es schon vormachen.
+# Case E0: classify_paste_outcome returns "2" on the FIRST call (in the field,
+# not submitted), "0" on the SECOND (after the rescue Enter) — the typical
+# rescue case from poll.sh:458-461. rc must be 0, report_blocker must NOT
+# run, and the keys log must contain TWO submits (`-H 0d`) — the rc alone
+# does not catch a deleted line 456 (the second classify call returns
+# "0" regardless of whether it was really submitted), the submit count does.
+# classify_paste_outcome is called via `outcome=$(classify_paste_outcome ...)`
+# — every command substitution forks a subshell, so a simple
+# counter variable would restart at 0 on every call. The counter
+# therefore lives in a file, as BLOCKER_LOG/TMUX_KEYS_LOG already show.
 e0_count_file=$(mktemp)
 echo 0 > "$e0_count_file"
 classify_paste_outcome() {
@@ -706,28 +708,28 @@ export TMUX_KEYS_LOG=$(mktemp)
 : > "$BLOCKER_LOG"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
-[ "$rc" = "0" ] || fail "case E0: paste_and_submit muss nach dem rettenden zweiten Enter 0 zurueckgeben, war '$rc'"
-[ ! -s "$BLOCKER_LOG" ] || fail "case E0: der rettende Fall darf report_blocker nicht ausloesen: $(cat "$BLOCKER_LOG")"
+[ "$rc" = "0" ] || fail "case E0: paste_and_submit must return 0 after the rescuing second Enter, was '$rc'"
+[ ! -s "$BLOCKER_LOG" ] || fail "case E0: the rescue case must not trigger report_blocker: $(cat "$BLOCKER_LOG")"
 e0_submits=$(grep -c -- '-H 0d$' "$TMUX_KEYS_LOG" 2>/dev/null || true)
 [ "$e0_submits" = "2" ] || fail "case E0: erwartet zwei Submits (normales + rettendes zweites Enter) im Keys-Log, waren '$e0_submits': $(cat "$TMUX_KEYS_LOG")"
 unset TMUX_KEYS_LOG
 classify_paste_outcome() { echo "2"; }
 
-# Case E1: Dispatch-Pfad — die Eskalation muss die GERADE gepastete Karte
-# treffen, nicht die noch in CURRENT_TASK_ID stehende vorherige.
+# Case E1: dispatch path — the escalation must hit the card JUST pasted,
+# not the previous one still in CURRENT_TASK_ID.
 PASTE_ESCALATION_TASK_ID="fresh-task"
 PASTE_ESCALATION_BOARD_ID="fresh-board"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
 [ "$rc" = "2" ] || fail "case E1: paste_and_submit muss 2 zurueckgeben (Karte blockiert), war '$rc'"
-grep -q "task=fresh-task" "$BLOCKER_LOG" || fail "case E1: Eskalation traf die falsche Karte: $(cat "$BLOCKER_LOG")"
+grep -q "task=fresh-task" "$BLOCKER_LOG" || fail "case E1: escalation hit the wrong card: $(cat "$BLOCKER_LOG")"
 grep -q "source=poll.sh paste_and_submit" "$BLOCKER_LOG" || fail "case E1: Quellenkennung fehlt: $(cat "$BLOCKER_LOG")"
 
-# Case U1 (Gegenrichtung, Schutzwirkung von #581): ein UNBEKANNTER Dialog im
-# Pane darf NICHT weggeklickt werden — kein '0', kein '2', kein Extr-enter —
-# sondern muss laut eskalieren (report_blocker, rc 2). Der Pane zeigt einen
-# fremden Zwei-Optionen-Dialog ("Trust this folder?"), auf den KEIN
-# pane_in_*_Erkenner passt: die Erkennungsliste schliesst nur Bekanntes.
+# Case U1 (opposite direction, protective effect of #581): an UNKNOWN dialog in the
+# pane must NOT be clicked away — no '0', no '2', no extra enter —
+# but must escalate loudly (report_blocker, rc 2). The pane shows a
+# foreign two-option dialog ("Trust this folder?") that NO
+# pane_in_* detector matches: the detection list only closes over what is known.
 pane_u1=$(mktemp)
 {
     for i in 1 2 3 4 5 6 7 8; do echo "filler $i"; done
@@ -735,7 +737,7 @@ pane_u1=$(mktemp)
     echo "\xe2\x9d\xaf 1. Yes, proceed"
     echo "  2. No, exit"
     echo "────"
-    echo "❯ Weiter mit der Karte"
+    echo "❯ ${CARD_TAIL}"
     echo "────"
     echo "  ⏵⏵ bypass permissions on"
 } > "$pane_u1"
@@ -749,15 +751,15 @@ paste_and_submit "$msg_e1" || rc=$?
 [ "$rc" = "2" ] || fail "case U1: unbekannter Dialog muss eskalieren (rc 2), war '$rc'"
 grep -q "task=fresh-task" "$BLOCKER_LOG" || fail "case U1: Eskalation fehlt: $(cat "$BLOCKER_LOG")"
 grep -qE '^send-keys .* 2$' "$TMUX_KEYS_LOG_U1" \
-    && fail "case U1: '2' wurde bei UNBEKANNNTEM Dialog gesendet — Wegdruecken darf nur bei erkannten Dialogen laufen: $(cat "$TMUX_KEYS_LOG_U1")"
+    && fail "case U1: '2' was sent for an UNKNOWN dialog — dismissing may only run for recognised dialogs: $(cat "$TMUX_KEYS_LOG_U1")"
 grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG_U1" \
-    && fail "case U1: '0' wurde bei UNBEKANNNTEM Dialog gesendet: $(cat "$TMUX_KEYS_LOG_U1")"
+    && fail "case U1: '0' was sent for an UNKNOWN dialog: $(cat "$TMUX_KEYS_LOG_U1")"
 u1_submits=$(grep -c -- '-H 0d$' "$TMUX_KEYS_LOG_U1" 2>/dev/null || true)
 [ "$u1_submits" = "2" ] || fail "case U1: erwartet genau zwei Submit-Enters, waren '$u1_submits': $(cat "$TMUX_KEYS_LOG_U1")"
 unset TMUX_STUB_PANE_FILE TMUX_KEYS_LOG
 unset TMUX_KEYS_LOG_U1
 
-# Case E2: ohne Escalation-Override faellt es auf die laufende Karte zurueck.
+# Case E2: without an escalation override it falls back to the running card.
 : > "$BLOCKER_LOG"
 PASTE_ESCALATION_TASK_ID=""
 PASTE_ESCALATION_BOARD_ID=""
@@ -766,18 +768,18 @@ CURRENT_BOARD_ID="running-board"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
 [ "$rc" = "2" ] || fail "case E2: paste_and_submit muss 2 zurueckgeben, war '$rc'"
-grep -q "task=running-task" "$BLOCKER_LOG" || fail "case E2: Fallback auf CURRENT_TASK_ID fehlt: $(cat "$BLOCKER_LOG")"
+grep -q "task=running-task" "$BLOCKER_LOG" || fail "case E2: fallback to CURRENT_TASK_ID missing: $(cat "$BLOCKER_LOG")"
 
-# Case E3: ohne bekannte Karte gibt es nichts zu blockieren — aber still
-# weitergegangen wird trotzdem nicht.
+# Case E3: without a known card there is nothing to block — but it still
+# does not carry on silently.
 #
-# W2 (Review PR #529): der Fall gab frueher ebenfalls 2 zurueck. Der
-# Dispatch-Aufrufer (poll.sh, Zweig `paste_rc = 2`) loggt darauf "Karte wurde
-# blockiert und an den Lead gemeldet" — eine Aussage, die hier nachweislich
-# falsch war: ohne Karte laeuft weder Kommentar noch Statusflanke, und das
-# Escape steckt in report_blocker, lief also auch nicht. Der Test pinnt jetzt
-# den ehrlichen Vertrag: rc 1 (= nicht zugestellt, NICHTS eskaliert), kein
-# report_blocker, aber das Feld wird trotzdem geraeumt.
+# W2 (review PR #529): this case used to return 2 as well. The
+# dispatch caller (poll.sh, branch `paste_rc = 2`) then logs "card was
+# blocked and reported to the lead" — a statement that was demonstrably
+# false here: without a card neither the comment nor the status edge runs, and the
+# escape lives in report_blocker, so it did not run either. The test now pins
+# the honest contract: rc 1 (= not delivered, NOTHING escalated), no
+# report_blocker, but the field is still cleared.
 : > "$BLOCKER_LOG"
 CURRENT_TASK_ID=""
 CURRENT_BOARD_ID=""
@@ -787,17 +789,17 @@ export TMUX_KEYS_LOG=$(mktemp)
 : > "$TMUX_KEYS_LOG"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
-[ "$rc" = "1" ] || fail "case E3: ohne Karte muss paste_and_submit 1 zurueckgeben (nichts eskaliert), war '$rc' — bei 2 behauptet der Aufrufer eine Blockade, die nie stattfand"
-[ ! -s "$BLOCKER_LOG" ] || fail "case E3: ohne Karte darf report_blocker nicht laufen: $(cat "$BLOCKER_LOG")"
+[ "$rc" = "1" ] || fail "case E3: without a card paste_and_submit must return 1 (nothing escalated), was '$rc' — with 2 the caller claims a blockade that never happened"
+[ ! -s "$BLOCKER_LOG" ] || fail "case E3: without a card report_blocker must not run: $(cat "$BLOCKER_LOG")"
 grep -q 'Escape' "$TMUX_KEYS_LOG" \
-    || fail "case E3: ohne Karte muss das Feld trotzdem per Escape geraeumt werden — sonst haengt sich der naechste Paste an den stehengebliebenen Text: $(cat "$TMUX_KEYS_LOG")"
+    || fail "case E3: without a card the field must still be cleared via Escape — otherwise the next paste attaches to the leftover text: $(cat "$TMUX_KEYS_LOG")"
 unset TMUX_KEYS_LOG
 
-# ── Fall 4: paste_and_submit "dritter Versuch" — bekannten Dialog wegdruecken
-# statt eskalieren (bzw. bei UNBEKANNTEM Zustand weiterhin eskalieren). Alle
-# drei Faelle teilen sich denselben stateful classify_paste_outcome-Mock wie
-# E0 oben: 1./2. Aufruf "2" (im Feld haengengeblieben), 3. Aufruf (nur erreicht
-# wenn ein Dialog erkannt wurde) "0".
+# ── Case 4: paste_and_submit "third attempt" — dismiss a known dialog
+# instead of escalating (and keep escalating for an UNKNOWN state). All
+# three cases share the same stateful classify_paste_outcome mock as
+# E0 above: 1st/2nd call "2" (stuck in the field), 3rd call (only reached
+# when a dialog was recognised) "0".
 
 # Case D1: Umfrage-Dialog — Dismiss ist '0', KEIN drittes Enter.
 d1_count=$(mktemp); echo 0 > "$d1_count"
@@ -813,11 +815,11 @@ PASTE_ESCALATION_TASK_ID=""; PASTE_ESCALATION_BOARD_ID=""
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
 [ "$rc" = "0" ] || fail "case D1: Umfrage-Dismiss haette den Nudge absenden muessen, rc='$rc'"
-[ ! -s "$BLOCKER_LOG" ] || fail "case D1: der rettende Umfrage-Fall darf report_blocker nicht ausloesen: $(cat "$BLOCKER_LOG")"
+[ ! -s "$BLOCKER_LOG" ] || fail "case D1: the rescuing survey case must not trigger report_blocker: $(cat "$BLOCKER_LOG")"
 grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG" \
-    || fail "case D1: '0' (Dismiss) wurde beim dritten Versuch nicht gesendet: $(cat "$TMUX_KEYS_LOG")"
+    || fail "case D1: '0' (dismiss) was not sent on the third attempt: $(cat "$TMUX_KEYS_LOG")"
 d1_enters=$(grep -c -- '-H 0d$' "$TMUX_KEYS_LOG" 2>/dev/null || true)
-[ "$d1_enters" = "2" ] || fail "case D1: erwartet genau zwei Enter (Original + rettendes zweites) — der Dismiss selbst ist KEIN Enter, waren '$d1_enters': $(cat "$TMUX_KEYS_LOG")"
+[ "$d1_enters" = "2" ] || fail "case D1: expected exactly two Enters (original + rescuing second) — the dismiss itself is NOT an Enter, were '$d1_enters': $(cat "$TMUX_KEYS_LOG")"
 unset TMUX_KEYS_LOG
 
 # Case D2: Modell-Picker — Dismiss ist Enter (Standard bestaetigen), also ein
@@ -834,45 +836,45 @@ CURRENT_TASK_ID="task-d2"; CURRENT_BOARD_ID="board-d2"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
 [ "$rc" = "0" ] || fail "case D2: Modell-Picker-Dismiss haette den Nudge absenden muessen, rc='$rc'"
-[ ! -s "$BLOCKER_LOG" ] || fail "case D2: der rettende Modell-Picker-Fall darf report_blocker nicht ausloesen: $(cat "$BLOCKER_LOG")"
+[ ! -s "$BLOCKER_LOG" ] || fail "case D2: the rescuing model-picker case must not trigger report_blocker: $(cat "$BLOCKER_LOG")"
 d2_enters=$(grep -c -- '-H 0d$' "$TMUX_KEYS_LOG" 2>/dev/null || true)
 [ "$d2_enters" = "3" ] || fail "case D2: erwartet drei Submits (Original + rettendes zweites + Modell-Picker-Bestaetigung), waren '$d2_enters': $(cat "$TMUX_KEYS_LOG")"
 unset TMUX_KEYS_LOG
 
-# Case D3 (Sabotage-/Regressionsprobe): OHNE erkennbaren Dialog darf der neue
-# Code NICHT eingreifen — die bestehende Eskalation (Kommentar + blocked) muss
-# unveraendert feuern, kein '0' und kein drittes Enter. classify_paste_outcome
-# bricht selbst ab, wenn es ein drittes Mal aufgerufen wird — das waere nur
-# der Fall, wenn der neue Code faelschlich einen Dialog "erkannt" haette.
+# Case D3 (sabotage/regression probe): WITHOUT a recognisable dialog the new
+# code must NOT intervene — the existing escalation (comment + blocked) must
+# fire unchanged, no '0' and no third Enter. classify_paste_outcome
+# aborts itself if it is called a third time — that would only be
+# the case if the new code wrongly "recognised" a dialog.
 d3_count=$(mktemp); echo 0 > "$d3_count"
 classify_paste_outcome() {
     local n; n=$(($(cat "$d3_count") + 1)); echo "$n" > "$d3_count"
-    [ "$n" -le 2 ] || fail "case D3: classify_paste_outcome ein drittes Mal aufgerufen — der neue Code hat faelschlich einen Dialog erkannt, obwohl das Pane keinen zeigt"
+    [ "$n" -le 2 ] || fail "case D3: classify_paste_outcome called a third time — the new code wrongly recognised a dialog although the pane shows none"
     echo 2
 }
-export TMUX_STUB_PANE_FILE="$pane_c3"  # "totally unrelated pane content" (Case C3) — kein Dialog, kein Composer-Anker
+export TMUX_STUB_PANE_FILE="$pane_c3"  # "totally unrelated pane content" (Case C3) — no dialog, no composer anchor
 export TMUX_KEYS_LOG=$(mktemp); : > "$TMUX_KEYS_LOG"
 : > "$BLOCKER_LOG"
 PASTE_ESCALATION_TASK_ID="task-d3"; PASTE_ESCALATION_BOARD_ID="board-d3"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
-[ "$rc" = "2" ] || fail "case D3: ohne erkennbaren Dialog muss weiterhin eskaliert werden (rc 2), war '$rc'"
+[ "$rc" = "2" ] || fail "case D3: without a recognisable dialog it must still escalate (rc 2), was '$rc'"
 grep -q "task=task-d3" "$BLOCKER_LOG" || fail "case D3: Eskalation ist ausgeblieben: $(cat "$BLOCKER_LOG")"
 grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG" \
     && fail "case D3: faelschlich ein '0' (Dismiss) gesendet, obwohl kein Umfrage-Dialog im Pane steht: $(cat "$TMUX_KEYS_LOG")"
 d3_enters=$(grep -c -- '-H 0d$' "$TMUX_KEYS_LOG" 2>/dev/null || true)
-[ "$d3_enters" = "2" ] || fail "case D3: erwartet weiterhin genau zwei Enter (kein zusaetzlicher Modell-Picker-Enter), waren '$d3_enters': $(cat "$TMUX_KEYS_LOG")"
+[ "$d3_enters" = "2" ] || fail "case D3: still exactly two Enters expected (no additional model-picker Enter), were '$d3_enters': $(cat "$TMUX_KEYS_LOG")"
 unset TMUX_KEYS_LOG
 
-# ── W1: die Quellenkennung muss die Lead-Triage erreichen ──────────────────
-# Der Kommentar trug das Label schon, der Status-PATCH aber nicht — dort stand
-# fest verdrahtet "poll.sh turn-state auto-detection". Genau die
-# blocker_question liest die Triage, und bei einem Nudge-Blocker sagte sie
-# damit das Gegenteil von dem, wofuer das Label gebaut wurde.
+# ── W1: the source label must reach the lead triage ─────────────────────────
+# The comment already carried the label, but the status PATCH did not — there
+# "poll.sh turn-state auto-detection" was hard-wired. The triage reads exactly the
+# blocker_question, and for a nudge blocker it therefore said
+# the opposite of what the label was built for.
 #
-# Kein Source-Grep, sondern der echte Pfad: report_blocker laeuft unveraendert
-# gegen einen lokalen HTTP-Server, der Kommentar-POST und Status-PATCH
-# mitschreibt. Wir pruefen den WIRKLICH gesendeten Body.
+# No source grep, but the real path: report_blocker runs unchanged
+# against a local HTTP server that records the comment POST and the status PATCH.
+# We check the body that was ACTUALLY sent.
 w1_dir=$(mktemp -d)
 w1_port=$(python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1]); s.close()")
 python3 - "$w1_dir" "$w1_port" <<'W1SRV' &
@@ -891,8 +893,8 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(('127.0.0.1', port), H).serve_forever()
 W1SRV
 w1_srv_pid=$!
-# Auf den Port warten statt blind zu schlafen — ein fester sleep macht den Test
-# auf langsamer CI flaky.
+# Wait for the port instead of sleeping blindly — a fixed sleep makes the test
+# flaky on slow CI.
 for _ in $(seq 1 50); do
     python3 -c "import socket,sys; s=socket.socket();
 sys.exit(0) if s.connect_ex(('127.0.0.1', $w1_port)) == 0 else sys.exit(1)" 2>/dev/null && break
@@ -900,8 +902,8 @@ sys.exit(0) if s.connect_ex(('127.0.0.1', $w1_port)) == 0 else sys.exit(1)" 2>/d
 done
 
 (
-    # Eigene Shell: hier soll das ECHTE report_blocker laufen, nicht der Stub
-    # aus dem B3-Block oben.
+    # Own shell: the REAL report_blocker is meant to run here, not the stub
+    # from the B3 block above.
     set -uo pipefail
     POLL_SH_SOURCE_ONLY=1 source "$POLL"
     MC_API_URL="http://127.0.0.1:$w1_port"
@@ -918,18 +920,18 @@ done
 kill "$w1_srv_pid" 2>/dev/null || true
 wait "$w1_srv_pid" 2>/dev/null || true
 
-[ -s "$w1_dir/patch.json" ] || fail "case W1: kein Status-PATCH angekommen — der Test misst nichts"
+[ -s "$w1_dir/patch.json" ] || fail "case W1: no status PATCH arrived — the test measures nothing"
 w1_q=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['blocker_question'])" "$w1_dir/patch.json")
 case "$w1_q" in
     *"poll.sh paste_and_submit"*) : ;;
-    *) fail "case W1: blocker_question traegt die Quellenkennung nicht — die Triage liest genau dieses Feld. War: '$w1_q'" ;;
+    *) fail "case W1: blocker_question does not carry the source label — the triage reads exactly this field. Was: '$w1_q'" ;;
 esac
 case "$w1_q" in
-    *"turn-state"*) fail "case W1: blocker_question behauptet weiterhin turn-state, obwohl der Nudge-Pfad eskaliert hat: '$w1_q'" ;;
+    *"turn-state"*) fail "case W1: blocker_question still claims turn-state although the nudge path escalated: '$w1_q'" ;;
     *) : ;;
 esac
-[ -s "$w1_dir/comment.json" ] || fail "case W1: kein Blocker-Kommentar angekommen"
+[ -s "$w1_dir/comment.json" ] || fail "case W1: no blocker comment arrived"
 grep -qF 'poll.sh paste_and_submit' "$w1_dir/comment.json" \
-    || fail "case W1: Kommentar traegt die Quellenkennung nicht: $(cat "$w1_dir/comment.json")"
+    || fail "case W1: comment does not carry the source label: $(cat "$w1_dir/comment.json")"
 
 echo "PASS: all paste-classify smoke tests"

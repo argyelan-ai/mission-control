@@ -62,7 +62,7 @@ async def test_post_message_assigns_incrementing_seq(session, thread: Thread):
     assert m1.thread_id == thread.id == m2.thread_id == m3.thread_id
 
 
-# (b) message_type="question" ohne question_meta -> ValueError
+# (b) message_type="question" without question_meta -> ValueError
 @pytest.mark.asyncio
 async def test_question_without_question_meta_raises(session, thread: Thread):
     with pytest.raises(ValueError):
@@ -87,7 +87,7 @@ async def test_invalid_message_type_raises(session, thread: Thread):
         )
 
 
-# (c) Antwort mit reply_to auf offene question -> awaiting wird False
+# (c) answer with reply_to to an open question -> awaiting becomes False
 @pytest.mark.asyncio
 async def test_answer_clears_awaiting(session, thread: Thread):
     question = await post_message(
@@ -95,7 +95,7 @@ async def test_answer_clears_awaiting(session, thread: Thread):
         thread_id=thread.id,
         sender_type="agent",
         message_type="question",
-        body="Soll ich X tun?",
+        body="Should I do X?",
         question_meta={"awaiting": True, "to": "mark", "priority": "medium"},
     )
     assert question.question_meta["awaiting"] is True

@@ -1,7 +1,7 @@
-"""Hintergrund-Meldungen der CLI werden gedeutet, nicht abgedruckt.
+"""Background notifications of the CLI are interpreted, not printed.
 
-Die CLI schiebt dem Agenten eine Nachricht in die Sitzung, sobald ein
-Hintergrund-Vorgang endet — ein Subagent ODER ein Hintergrund-Befehl:
+The CLI pushes a message into the agent's session as soon as a
+background operation ends — a subagent OR a background command:
 
     <task-notification>
     <task-id>ae172f74…</task-id>
@@ -11,12 +11,12 @@ Hintergrund-Vorgang endet — ein Subagent ODER ein Hintergrund-Befehl:
     <summary>Agent "pruef-demo OS check" finished</summary>
     </task-notification>
 
-Die Zeile traegt die Rolle ``user``. Ungedeutet stand sie darum als
-NACHRICHT DES OPERATORS im Chat — eine Wand aus Kennungen und Host-Pfaden,
-die Mark nie getippt hat (Befund am Live-Bild, 22.08.2026).
+The line carries the role ``user``. Uninterpreted it therefore appeared as a
+MESSAGE OF THE OPERATOR in the chat — a wall of identifiers and host paths
+that the operator never typed (finding on the live screen, 2026-08-22).
 
-Gemessen ueber 400 Transkripte: 77 solcher Zeilen, immer dieselbe Form;
-``tool-use-id`` in 66 von 77, ``status``/``summary`` durchgaengig.
+Measured over 400 transcripts: 77 such lines, always the same form;
+``tool-use-id`` in 66 of 77, ``status``/``summary`` throughout.
 """
 
 import json
@@ -56,9 +56,9 @@ def test_a_notification_becomes_a_notification_not_a_user_message():
 
 
 def test_the_host_path_never_leaves_the_backend():
-    """``output-file`` ist ein Pfad auf der Maschine des Operators. Er hilft
-    in der Oberflaeche niemandem und gehoert nicht ueber die Leitung — das
-    Repo ist oeffentlich, Bildschirmfotos landen in Issues."""
+    """``output-file`` is a path on the operator's machine. It helps nobody
+    in the UI and does not belong on the wire — the
+    repo is public, screenshots end up in issues."""
     ev = parse_transcript_line(_user(NOTIFICATION))[0]
 
     assert "output-file" not in json.dumps(ev)
@@ -67,8 +67,8 @@ def test_the_host_path_never_leaves_the_backend():
 
 
 def test_a_failed_background_command_keeps_its_verdict():
-    """Dieselbe Form entsteht auch fuer Hintergrund-BEFEHLE, nicht nur fuer
-    Subagenten — und ein Fehlschlag muss als solcher erkennbar bleiben."""
+    """The same form also arises for background COMMANDS, not only for
+    subagents — and a failure must remain recognisable as such."""
     text = (
         "<task-notification>\n<task-id>bj4bkuyb5</task-id>\n"
         "<status>failed</status>\n"
@@ -84,18 +84,18 @@ def test_a_failed_background_command_keeps_its_verdict():
 
 
 def test_normal_user_text_is_untouched():
-    """Gegenprobe — die Erkennung darf nicht auf echte Nachrichten anspringen,
-    auch nicht auf solche, die ueber Hintergrund-Meldungen SPRECHEN."""
-    evs = parse_transcript_line(_user("was macht eigentlich <task-notification> im chat?"))
+    """Counter-check — the detection must not fire on real messages,
+    not even on those that TALK ABOUT background notifications."""
+    evs = parse_transcript_line(_user("what does <task-notification> actually do in the chat?"))
 
     assert [e["kind"] for e in evs] == ["message"]
     assert evs[0]["role"] == "user"
 
 
 def test_a_truncated_notification_is_not_swallowed():
-    """Wer nur den Anfang hat, ist keine gueltige Meldung. Sie als solche zu
-    deuten hiesse, Text des Operators verschwinden zu lassen — der teurere
-    Fehler von beiden."""
+    """Whoever has only the beginning is not a valid notification. Interpreting it as one
+    would mean making operator text disappear — the more expensive
+    of the two errors."""
     evs = parse_transcript_line(_user("<task-notification>\n<task-id>x</task-id>"))
 
     assert [e["kind"] for e in evs] == ["message"]

@@ -343,9 +343,9 @@ class TestInventoryHash:
 
 
 def _neutralise_device_state(agent, monkeypatch):
-    """Hält die Geräte-Steuerung aus den älteren run_loop-Tests heraus: der
-    Test-Mac hat weder /proc noch nvidia-smi noch systemctl, und diese Tests
-    prüfen ausschliesslich das Inventar-Verhalten."""
+    """Keeps device control out of the older run_loop tests: the
+    test Mac has no /proc, nvidia-smi or systemctl, and these tests
+    only check the inventory behaviour."""
     monkeypatch.setattr(agent, "_run_nvidia_smi", lambda: "")
     monkeypatch.setattr(agent, "read_oom_guard", lambda: "missing")
     monkeypatch.setattr(agent, "collect_device_state", lambda **_kwargs: {"gpu_mode": "eco"})
@@ -473,7 +473,7 @@ class TestInstallSystemdUnitTokenMigration:
         assert system_token.read_text(encoding="utf-8").strip() == "already-there"
 
 
-# ── _http_post_json — raw-socket HTTP client (Speicher-Diät round, 30.08.2026,
+# ── _http_post_json — raw-socket HTTP client (memory-diet round, 2026-08-30,
 #    replaces urllib.request/http.client — see the module docstring). This is
 #    the one item the task explicitly called out as needing thorough testing,
 #    so every response shape it has to handle gets its own real TCP server. ──
@@ -650,7 +650,7 @@ class TestHttpPostJson:
         assert b"Authorization: Bearer secret-tok\r\n" in received["headers"]
 
     def test_https_url_imports_ssl_only_lazily_not_for_http(self, agent, tmp_path):
-        """Speicher-Diät requirement: an http:// deployment must never pay
+        """Memory-diet requirement: an http:// deployment must never pay
         for `ssl` (~4 MB). Run in a FRESH subprocess (this test file's own
         process may already have ssl imported transitively via other
         libraries) so `'ssl' in sys.modules` is a meaningful signal."""
@@ -685,7 +685,7 @@ class TestHttpPostJson:
         assert result.stdout.strip() == "OK"
 
 
-# ── Geräte-Steuerung: Ist-Zustand lesen (Vertrag 01.09.2026, Gewerk A) ──────
+# ── Device control: read the actual state (contract 2026-09-01, workstream A) ──
 
 
 class TestParseNvidiaSmiDevice:
@@ -707,9 +707,9 @@ class TestParseNvidiaSmiDevice:
         }
 
     def test_telemetry_parser_still_reads_the_extended_line(self, agent):
-        """Die zwei neuen Felder hängen hinten dran — der alte Parser muss
-        unverändert weiterlesen (sonst hätte die Erweiterung die Telemetrie
-        still kaputtgemacht)."""
+        """The two new fields hang off the end — the old parser must keep
+        reading unchanged (otherwise the extension would have silently
+        broken the telemetry)."""
         out = agent.parse_nvidia_smi("42, 1024, 2048, 63, 1989, 33.12")
         assert out == {
             "gpu_util_pct": 42, "vram_used_mb": 1024,
@@ -741,8 +741,8 @@ class TestParseOomGuard:
         assert agent.parse_oom_guard("disabled\n", "inactive\n") == "inactive"
 
     def test_unit_not_installed_is_missing_not_inactive(self, agent):
-        """Der teuer bezahlte Unterschied: auf Marks zweiter Box war earlyoom
-        gar nicht installiert — das muss anders aussehen als 'aus'."""
+        """The difference that was paid for dearly: on the second box earlyoom
+        was not installed at all — that must look different from 'off'."""
         assert agent.parse_oom_guard("not-found\n", "inactive\n") == "missing"
 
     def test_empty_output_is_missing(self, agent):
@@ -820,8 +820,8 @@ class TestCollectDeviceState:
         assert state["mtu"] is None
 
     def test_latency_tune_false_when_holder_process_is_gone(self, agent, tmp_path, monkeypatch):
-        """ASPM allein reicht nicht — stirbt der Halte-Prozess, ist die
-        Einstellung faktisch weg (genau der stille Rückfall nach Neustart)."""
+        """ASPM alone is not enough — if the holding process dies, the
+        setting is effectively gone (exactly the silent regression after a reboot)."""
         (tmp_path / "policy").write_text("default [performance] powersave\n")
         monkeypatch.setattr(agent, "ASPM_POLICY_FILE", tmp_path / "policy")
         monkeypatch.setattr(agent, "_holder_process_running", lambda name: False)
@@ -837,7 +837,7 @@ class TestReadOomGuard:
         assert agent.read_oom_guard() == "missing"
 
 
-# ── Geräte-Steuerung: Soll-Zustand anwenden ─────────────────────────────────
+# ── Device control: apply the desired state ─────────────────────────────────
 
 
 class _FakeProc:
@@ -849,12 +849,12 @@ class _FakeProc:
 
 @pytest.fixture
 def cmds(agent, monkeypatch):
-    """Fängt jeden Setz-Befehl ab und merkt sich argv + kwargs, damit die
-    Tests sowohl das WAS (Argumentliste) als auch das WIE (nie shell=True)
-    prüfen können."""
+    """Intercepts every set command and remembers argv + kwargs, so the
+    tests can check both the WHAT (argument list) and the HOW
+    (never shell=True)."""
     class _Calls(list):
-        """Liste der Aufrufe; `.result["proc"]` erlaubt einem Test, den
-        Rückgabewert des nächsten Befehls zu setzen (z.B. Exit 1)."""
+        """List of calls; `.result["proc"]` lets a test set the
+        return value of the next command (e.g. exit 1)."""
         result = {"proc": _FakeProc(0)}
 
     calls = _Calls()
@@ -865,15 +865,15 @@ def cmds(agent, monkeypatch):
         return calls.result["proc"]
 
     monkeypatch.setattr(agent.subprocess, "run", fake_run)
-    # Der Testrechner hat /usr/local/sbin/mc-*.sh nicht — die Existenz-/
-    # Besitzprüfung (Review H3) bekommt hier ihren eigenen Test weiter unten.
+    # The test machine has no /usr/local/sbin/mc-*.sh — the existence/
+    # ownership check (review H3) gets its own test further down.
     monkeypatch.setattr(agent, "control_script_problem", lambda path: None)
     return calls
 
 
 def _expected(agent, argv):
-    """Erwartete Argumentliste inkl. sudo-Schicht — der Testrechner ist nicht
-    root, das Geraet evtl. schon; beides muss derselbe Test abdecken."""
+    """Expected argument list incl. the sudo layer — the test machine is not
+    root, the device possibly is; the same test must cover both."""
     return agent._privileged(argv)
 
 
@@ -896,8 +896,8 @@ class TestApplyDesiredState:
         assert cmds == []
 
     def test_identical_desired_is_idempotent(self, agent, cmds, monkeypatch):
-        """Die wichtigste Eigenschaft: der Abgleich läuft alle 15 s. Wäre er
-        nicht idempotent, liefe alle 15 s ein root-Befehl auf dem Gerät."""
+        """The most important property: the reconciliation runs every 15 s. If it
+        were not idempotent, a root command would run on the device every 15 s."""
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
         desired = {
             "gpu_mode": "eco", "min_free_kbytes": 5242880,
@@ -921,7 +921,7 @@ class TestApplyDesiredState:
     def test_malicious_or_unknown_gpu_mode_is_refused(self, agent, cmds, evil):
         changed, errors = agent.apply_desired_state({"gpu_mode": evil}, CURRENT)
         assert changed is False
-        assert cmds == []  # NICHTS ausgeführt
+        assert cmds == []  # NOTHING executed
         assert errors and "gpu_mode" in errors[0]
 
     def test_min_free_kbytes_change(self, agent, cmds):
@@ -931,8 +931,8 @@ class TestApplyDesiredState:
 
     @pytest.mark.parametrize("bad", [
         "1048576", 0, -5, True, 1024, 99999999999, 1.5, None,
-        67_108_864,  # der alte 64-GB-Deckel — seit Review M5 zu viel
-        16_777_217,  # ein KB über dem neuen 16-GB-Deckel
+        67_108_864,  # the old 64 GB cap — too much since review M5
+        16_777_217,  # one KB above the new 16 GB cap
     ])
     def test_min_free_kbytes_rejects_wrong_type_or_range(self, agent, cmds, bad):
         changed, errors = agent.apply_desired_state({"min_free_kbytes": bad}, CURRENT)
@@ -959,8 +959,8 @@ class TestApplyDesiredState:
         current = dict(CURRENT, latency_tune=False)
         changed, errors = agent.apply_desired_state({"latency_tune": True}, current)
         assert (changed, errors) == (True, [])
-        # Direkt über den Shebang, nie `bash <skript>` — die sudoers-Regel
-        # erlaubt genau diesen Aufruf ohne Argumente.
+        # Directly via the shebang, never `bash <script>` — the sudoers rule
+        # allows exactly this call without arguments.
         assert cmds[0][0] == _expected(agent, [agent.LATENCY_TUNE_SCRIPT])
 
     def test_latency_tune_off_is_reported_not_invented(self, agent, cmds):
@@ -976,7 +976,7 @@ class TestApplyDesiredState:
 
     @pytest.mark.parametrize("bad", [
         99, 576, 9216, 99999, "9000", True, None,
-        1280,  # das alte IPv6-Minimum — seit Review M5 zu tief
+        1280,  # the old IPv6 minimum — too low since review M5
         1499,
     ])
     def test_mtu_rejects_implausible_values(self, agent, cmds, monkeypatch, bad):
@@ -998,8 +998,8 @@ class TestApplyDesiredState:
         assert errors and "permission denied" in errors[0]
 
     def test_missing_script_lands_in_last_error_without_crashing(self, agent, monkeypatch):
-        """Die Existenzprüfung (H3) ist hier abgeschaltet — geprüft wird der
-        Fall, dass das Skript zwischen Prüfung und Aufruf verschwindet."""
+        """The existence check (H3) is switched off here — what is tested is the
+        case where the script disappears between the check and the call."""
         monkeypatch.setattr(agent, "control_script_problem", lambda path: None)
 
         def boom(argv, **kwargs):
@@ -1008,7 +1008,7 @@ class TestApplyDesiredState:
         monkeypatch.setattr(agent.subprocess, "run", boom)
         changed, errors = agent.apply_desired_state({"gpu_mode": "boost"}, CURRENT)
         assert changed is False
-        assert errors and "nicht vorhanden" in errors[0]  # sudo ODER das Skript
+        assert errors and "nicht vorhanden" in errors[0]  # sudo OR the script  # lang-de-ok: matches the agent's German error text
 
     def test_timeout_lands_in_last_error_without_crashing(self, agent, monkeypatch):
         monkeypatch.setattr(agent, "control_script_problem", lambda path: None)
@@ -1035,7 +1035,7 @@ class TestApplyDesiredState:
         assert errors
 
 
-# ── Geräte-Steuerung im Heartbeat-Kreislauf ─────────────────────────────────
+# ── Device control in the heartbeat loop ────────────────────────────────────
 
 
 class TestHeartbeatDeviceState:
@@ -1060,8 +1060,8 @@ class TestHeartbeatDeviceState:
 
 
 class TestRunLoopDesiredState:
-    """run_loop mit echter Antwortverarbeitung — collect_device_state und
-    send_heartbeat sind gefälscht, apply_desired_state ist es NICHT."""
+    """run_loop with real response handling — collect_device_state and
+    send_heartbeat are faked, apply_desired_state is NOT."""
 
     def _drive(self, agent, monkeypatch, responses, current=None, device_state_fn=None):
         monkeypatch.setattr(agent, "_run_nvidia_smi", lambda: "")
@@ -1093,8 +1093,8 @@ class TestRunLoopDesiredState:
 
     def test_response_without_desired_state_changes_nothing(self, agent, monkeypatch, cmds):
         sends = self._drive(agent, monkeypatch, [{"ok": True}])
-        assert sends == [CURRENT]  # Ist-Zustand ging mit raus
-        assert cmds == []  # aber nichts wurde gesetzt
+        assert sends == [CURRENT]  # actual state went out with it
+        assert cmds == []  # but nothing was set
 
     def test_old_backend_empty_response_changes_nothing(self, agent, monkeypatch, cmds):
         self._drive(agent, monkeypatch, [{}])
@@ -1126,51 +1126,51 @@ class TestRunLoopDesiredState:
             device_state_fn=device_state,
         )
         assert len(sends) == 2  # Schleife lebt weiter
-        assert sends[0]["last_error"] is None  # erste Runde: noch kein Versuch
+        assert sends[0]["last_error"] is None  # first round: no attempt yet
         assert "not permitted" in sends[1]["last_error"]
 
 
-# ── Formatvertrag Agent <-> Backend (Präzisierung 01.09.2026) ───────────────
+# ── Format contract agent <-> backend (clarification 2026-09-01) ────────────
 #
-# Zwei bewusste Formatbrüche: `mtu` ist im Soll eine nackte Zahl, im Ist
-# {"iface": …, "value": …}; `oom_guard` ist im Soll bool, im Ist dreiwertig.
-# Passt eine der beiden Seiten nicht zusammen, stünde die Ampel dauerhaft auf
-# gelb, OHNE dass irgendetwas kaputt wäre — genau deshalb hier festgenagelt.
+# Two deliberate format breaks: `mtu` is a bare number in the desired state, but
+# {"iface": …, "value": …} in the actual state; `oom_guard` is a bool in the desired state, three-valued in the actual state.
+# If either side does not fit together, the traffic light would stay on
+# yellow permanently WITHOUT anything being broken — that is exactly why it is pinned down here.
 
 
 class TestFormatContractWithBackend:
     def test_mtu_ist_is_a_dict_soll_is_a_bare_number(self, agent, cmds, monkeypatch):
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
-        # Soll = blanke Zahl, Ist = {"iface", "value"} -> erfüllt, nichts tun
+        # desired = bare number, actual = {"iface", "value"} -> satisfied, do nothing
         changed, errors = agent.apply_desired_state({"mtu": 9000}, CURRENT)
         assert (changed, errors, list(cmds)) == (False, [], [])
 
     def test_mtu_compares_only_the_value_never_the_iface(self, agent, cmds, monkeypatch):
-        """MC kennt den Namen der Netzwerkkarte nicht. Ein anderer iface-Name
-        darf deshalb NIE als Abweichung zählen."""
+        """MC does not know the name of the network card. A different iface name
+        must therefore NEVER count as a deviation."""
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
         current = dict(CURRENT, mtu={"iface": "ganz-anders0", "value": 9000})
         changed, errors = agent.apply_desired_state({"mtu": 9000}, current)
         assert (changed, errors, list(cmds)) == (False, [], [])
 
-    @pytest.mark.parametrize("ist,soll,erfuellt", [
+    @pytest.mark.parametrize("actual,desired,satisfied", [
         ("active", True, True),
         ("inactive", True, False),
         ("missing", True, False),
         ("active", False, False),
         ("inactive", False, True),
-        ("missing", False, True),   # nicht installiert = "aus" ist erfüllt
+        ("missing", False, True),   # not installed = "off" is satisfied
     ])
-    def test_oom_guard_bool_vs_three_state_matrix(self, agent, cmds, ist, soll, erfuellt):
-        current = dict(CURRENT, oom_guard=ist)
-        changed, errors = agent.apply_desired_state({"oom_guard": soll}, current)
+    def test_oom_guard_bool_vs_three_state_matrix(self, agent, cmds, actual, desired, satisfied):
+        current = dict(CURRENT, oom_guard=actual)
+        changed, errors = agent.apply_desired_state({"oom_guard": desired}, current)
         assert errors == []
-        assert changed is not erfuellt
-        assert (cmds == []) is erfuellt
+        assert changed is not satisfied
+        assert (cmds == []) is satisfied
 
     def test_gpu_mode_unknown_is_an_ist_value_never_a_command(self, agent, cmds):
-        """'unknown' heisst "konnte ich nicht feststellen" — als Befehl ist es
-        sinnlos und muss abgelehnt werden, sonst liefe mc-gpu-mode.sh unknown."""
+        """'unknown' means "I could not determine it" — as a command it is
+        meaningless and must be rejected, otherwise mc-gpu-mode.sh unknown would run."""
         assert agent.parse_gpu_mode("") == "unknown"  # im Ist erlaubt
         changed, errors = agent.apply_desired_state(
             {"gpu_mode": "unknown"}, dict(CURRENT, gpu_mode="unknown")
@@ -1179,8 +1179,8 @@ class TestFormatContractWithBackend:
         assert errors and "gpu_mode" in errors[0]
 
     def test_real_backend_response_shape_without_desired_state(self, agent, monkeypatch, cmds):
-        """Exakt die Antwort, die nodes.py heute liefert, wenn kein Soll
-        gesetzt ist (desired_state fällt via exclude_none ganz weg)."""
+        """Exactly the response nodes.py returns today when no desired state
+        is set (desired_state drops out entirely via exclude_none)."""
         sends = TestRunLoopDesiredState()._drive(
             agent, monkeypatch,
             [{"ok": True, "heartbeat_interval_s": 15, "commands": []}],
@@ -1198,17 +1198,17 @@ class TestFormatContractWithBackend:
         assert [c[0] for c in cmds] == [_expected(agent, [agent.GPU_MODE_SCRIPT, "normal"])]  # nur die Abweichung
 
     def test_limits_match_the_backends_limits_exactly(self, agent):
-        """Drift-Wächter: wäre der Agent lockerer als das Backend, gäbe es
-        einen Wertebereich, den nur eine Seite kennt."""
+        """Drift guard: if the agent were looser than the backend, there would be
+        a range of values that only one side knows."""
         svc = pytest.importorskip("app.services.device_state")
         assert (agent.MIN_FREE_KBYTES_MIN, agent.MIN_FREE_KBYTES_MAX) == svc.MIN_FREE_KBYTES_RANGE
         assert (agent.MTU_MIN, agent.MTU_MAX) == svc.MTU_RANGE
         assert agent.GPU_MODES == svc.GPU_MODES
 
     def test_reported_ist_validates_against_the_backends_pydantic_model(self, agent, tmp_path, monkeypatch):
-        """E2E-Absicherung ohne Box: der Ist-Zustand, den der Agent baut, muss
-        durch das DeviceState-Modell des echten Endpunkts gehen — sonst
-        antwortet das Backend im Feldversuch mit 422 statt mit dem Soll."""
+        """E2E safeguard without a box: the actual state the agent builds must
+        pass through the DeviceState model of the real endpoint — otherwise
+        the backend answers 422 in the field instead of with the desired state."""
         nodes = pytest.importorskip("app.routers.nodes")
         (tmp_path / "mc-gpu-mode").write_text("eco\n")
         monkeypatch.setattr(agent, "GPU_MODE_FILE", tmp_path / "mc-gpu-mode")
@@ -1229,7 +1229,7 @@ class TestFormatContractWithBackend:
         assert parsed.oom_guard == "missing"
         assert parsed.mtu.value == 9000
         assert parsed.applied_at is not None
-        # Und der ganze Heartbeat-Body, so wie er über die Leitung geht:
+        # And the whole heartbeat body, as it goes over the wire:
         nodes.HeartbeatRequest.model_validate(
             {"telemetry": {"ts": "2026-09-01T00:12:00+00:00"},
              "agent_version": agent.AGENT_VERSION, "device_state": state}
@@ -1238,9 +1238,9 @@ class TestFormatContractWithBackend:
 
 # ── Rechte: sudo -n + --allow-control (Nachtrag 01.09.2026) ─────────────────
 #
-# Der Live-Test auf einer echten Box zeigte, was kein Testdaten-Lauf zeigen konnte: der
-# Dienst läuft als gpuops, "ip link set" antwortet mit "Operation not
-# permitted". Melden ging, Setzen nicht.
+# The live test on a real box showed what no test-data run could show: the
+# service runs as gpuops, "ip link set" answers with "Operation not
+# permitted". Reporting worked, setting did not.
 
 
 class TestSudoLayer:
@@ -1253,9 +1253,9 @@ class TestSudoLayer:
         assert agent._privileged(["ip", "link"]) == ["ip", "link"]
 
     def test_control_binaries_are_absolute_paths_never_bare_names(self, agent, cmds, monkeypatch):
-        """sudo löst über secure_path auf, nicht über den PATH des Dienstes.
-        Ein nackter Name könnte deshalb auf einen anderen Pfad zeigen als die
-        sudoers-Regel — die Regel griffe dann nie, ohne dass jemand sieht warum."""
+        """sudo resolves via secure_path, not via the PATH of the service.
+        A bare name could therefore point to a different path than the
+        sudoers rule — the rule would then never match, and nobody would see why."""
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
         agent.apply_desired_state(
             {"gpu_mode": "boost", "min_free_kbytes": 1048576,
@@ -1263,7 +1263,7 @@ class TestSudoLayer:
         )
         for argv, _kwargs in cmds:
             binary = argv[2] if argv[0] == "sudo" else argv[0]
-            assert binary.startswith("/"), f"kein absoluter Pfad: {argv}"
+            assert binary.startswith("/"), f"not an absolute path: {argv}"
 
     @pytest.mark.parametrize("stderr", [
         "sudo: a password is required",
@@ -1272,7 +1272,7 @@ class TestSudoLayer:
         "gpuops is not in the sudoers file.  This incident will be reported.",
     ])
     def test_missing_sudoers_rule_becomes_a_readable_message(self, agent, cmds, monkeypatch, stderr):
-        """Nicht der rohe Exit-Code, sondern ein Satz, der sagt was zu tun ist."""
+        """Not the raw exit code, but a sentence that says what to do."""
         monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)
         cmds.result["proc"] = _FakeProc(1, stderr=stderr)
         changed, errors = agent.apply_desired_state({"gpu_mode": "boost"}, CURRENT)
@@ -1282,9 +1282,9 @@ class TestSudoLayer:
         assert "keine Berechtigung" in errors[0]
 
     def test_a_real_command_failure_is_still_reported_verbatim(self, agent, cmds, monkeypatch):
-        """Gegenprobe: scheitert der Befehl SELBST (nicht sudo), darf die
-        sudoers-Meldung nicht darüberbügeln — sonst sucht der Betreiber an
-        der falschen Stelle."""
+        """Control sample: if the command itself fails (not sudo), the
+        sudoers message must not paper over it — otherwise the operator looks in
+        the wrong place."""
         monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)
         cmds.result["proc"] = _FakeProc(2, stderr="RTNETLINK answers: Invalid argument")
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
@@ -1323,30 +1323,30 @@ class TestRenderSudoers:
     @pytest.mark.parametrize("verboten", [
         "tee", " sh ", "/bin/sh", "sed", "ALL\n", "NOPASSWD: ALL",
         "systemctl *", "mc-gpu-mode.sh *",
-        # Review H1: die alten Regeln mit `*` über Wortgrenzen dürfen nie
-        # zurückkommen — und die nackten Binaries auch nicht.
+        # Review H1: the old rules with `*` across word boundaries must never
+        # come back — and neither may the bare binaries.
         "sysctl", "vm.min_free_kbytes", "/ip ", "link set", "bash",
     ])
     def test_never_grants_a_backdoor_to_full_root(self, agent, verboten):
-        """tee/sh/sed oder ein Platzhalter am falschen Ort wären faktisch
-        volles root durch die Hintertür. Geprüft werden NUR die Regelzeilen —
-        im Kopfkommentar dürfen diese Wörter stehen (dort steht ja, dass sie
-        verboten sind)."""
+        """tee/sh/sed or a placeholder in the wrong place would effectively be
+        full root through the back door. Only the rule lines are checked —
+        the header comment may contain these words (it says, after all, that they
+        are forbidden)."""
         rules = "\n".join(
             line for line in self._rule(agent).splitlines() if "NOPASSWD:" in line
         )
         assert verboten not in rules
 
     def test_latency_tune_only_ever_without_arguments(self, agent):
-        """`cmd ""` heisst in sudoers: nur OHNE Argumente. Ohne das leere
-        Muster dürfte der Dienst-Benutzer dem Skript beliebige Argumente
-        mitgeben — heute ignoriert es sie, morgen vielleicht nicht."""
+        """`cmd ""` means in sudoers: only WITHOUT arguments. Without the empty
+        pattern the service user could pass arbitrary arguments to the script
+        — today it ignores them, tomorrow maybe not."""
         for line in self._rule(agent).splitlines():
             if agent.LATENCY_TUNE_SCRIPT in line and line.startswith("gpuops"):
                 assert line.endswith(f'{agent.LATENCY_TUNE_SCRIPT} ""')
 
     def test_paths_come_from_the_same_resolution_as_the_real_calls(self, agent, cmds, monkeypatch):
-        """Drift-Wächter: Regel und Aufruf müssen denselben Pfad meinen."""
+        """Drift guard: rule and call must refer to the same path."""
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
         monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)
         agent.apply_desired_state(
@@ -1358,9 +1358,9 @@ class TestRenderSudoers:
             assert argv[2] in text, f"Pfad {argv[2]} steht in keiner sudoers-Regel"
 
     def test_real_visudo_accepts_the_generated_file(self, agent, tmp_path):
-        """Kein Ersatz-Check: das echte visudo liest die echte Datei."""
+        """Not a substitute check: the real visudo reads the real file."""
         if shutil.which("visudo") is None:
-            pytest.skip("visudo nicht vorhanden")
+            pytest.skip("visudo not available")
         f = tmp_path / "mc-node-agent"
         f.write_text(self._rule(agent), encoding="utf-8")
         proc = subprocess.run(["visudo", "-c", "-f", str(f)],
@@ -1384,22 +1384,22 @@ class TestInstallSudoers:
         assert stat.S_IMODE(target.stat().st_mode) == 0o440
 
     def test_invalid_syntax_leaves_nothing_behind(self, agent, tmp_path, monkeypatch):
-        """Eine kaputte Datei in sudoers.d legt JEDES sudo lahm — der Nutzer
-        könnte sich aussperren. Es darf nichts zurückbleiben."""
+        """A broken file in sudoers.d cripples EVERY sudo — the user
+        could lock themselves out. Nothing may be left behind."""
         target = self._prepare(agent, tmp_path, monkeypatch)
         monkeypatch.setattr(agent, "_visudo_check", lambda path: ">>> syntax error near line 4 <<<")
         with pytest.raises(SystemExit):
             agent.install_sudoers("gpuops")
         assert not target.exists()
-        assert list(target.parent.iterdir()) == []  # auch keine Prüf-Datei
-        assert not (tmp_path / "etc").exists()  # und nichts im User-Verzeichnis
+        assert list(target.parent.iterdir()) == []  # no check file either
+        assert not (tmp_path / "etc").exists()  # and nothing in the user directory
 
     def test_staging_lives_inside_sudoers_d_with_a_dot_in_the_name(self, agent, tmp_path, monkeypatch):
-        """Review H2: der Prüfling liegt IM root-eigenen sudoers.d (nicht im
-        User-Verzeichnis /etc/mc-node-agent, wo ihn der Dienst-Benutzer
-        zwischen Prüfung und Verschieben austauschen könnte) — und heisst
-        `mc-node-agent.tmp`, denn Dateien mit `.` im Namen ignoriert sudo
-        per Definition. Erst nach der Prüfung bekommt er den echten Namen."""
+        """Review H2: the candidate lives INSIDE the root-owned sudoers.d (not in the
+        user directory /etc/mc-node-agent, where the service user
+        could swap it between the check and the move) — and is named
+        `mc-node-agent.tmp`, because sudo ignores files with a `.` in the name
+        by definition. Only after the check does it get the real name."""
         target = self._prepare(agent, tmp_path, monkeypatch)
         checked: list[tuple[Path, bool]] = []
 
@@ -1412,15 +1412,15 @@ class TestInstallSudoers:
         first_path, target_existed_then = checked[0]
         assert first_path == target.parent / "mc-node-agent.tmp"
         assert "." in first_path.name  # sudo ignoriert sie -> nie kurz aktiv
-        assert target_existed_then is False  # geprüft, BEVOR es die echte gibt
-        assert checked[-1] == (target, True)  # und danach am echten Platz noch einmal
-        assert not first_path.exists()  # Prüf-Datei ist umbenannt, nicht kopiert
-        assert not (tmp_path / "etc").exists()  # nichts mehr im User-Verzeichnis
+        assert target_existed_then is False  # checked BEFORE the real one exists
+        assert checked[-1] == (target, True)  # and checked once more at the real place afterwards
+        assert not first_path.exists()  # check file is renamed, not copied
+        assert not (tmp_path / "etc").exists()  # nothing left in the user directory
 
     def test_a_planted_symlink_at_the_staging_path_is_not_followed(self, agent, tmp_path, monkeypatch):
-        """Symlink-Angriff (Review H2): liegt am Prüf-Pfad ein Link auf eine
-        fremde Datei, darf die Regel weder DORT landen noch die fremde Datei
-        überschrieben werden. O_EXCL|O_NOFOLLOW + vorheriges unlink des Links."""
+        """Symlink attack (review H2): if a link to a foreign file sits at the
+        check path, the rule must neither end up THERE nor may the foreign file
+        be overwritten. O_EXCL|O_NOFOLLOW + unlinking the link beforehand."""
         target = self._prepare(agent, tmp_path, monkeypatch)
         target.parent.mkdir(parents=True)
         victim = tmp_path / "victim"
@@ -1442,7 +1442,7 @@ class TestInstallSudoers:
 
         def fake_check(path):
             calls["n"] += 1
-            return None if calls["n"] == 1 else "Kollision mit einer anderen Regel"
+            return None if calls["n"] == 1 else "Collision with another rule"
 
         monkeypatch.setattr(agent, "_visudo_check", fake_check)
         with pytest.raises(SystemExit):
@@ -1478,8 +1478,8 @@ class TestAllowControlFlag:
 
     @staticmethod
     def _neutralise_install(agent, monkeypatch, tmp_path):
-        """main() fasst bei --install vier Dinge an: Unit, Skripte, sudoers,
-        Rückweg. Alle vier werden hier abgefangen und protokolliert."""
+        """main() touches four things on --install: unit, scripts, sudoers,
+        the way back. All four are intercepted and logged here."""
         calls: list = []
         monkeypatch.setattr(
             agent, "install_systemd_unit",
@@ -1492,28 +1492,28 @@ class TestAllowControlFlag:
         return calls
 
     def test_install_without_the_flag_writes_no_sudoers_file(self, agent, monkeypatch, tmp_path):
-        """Standard bleibt: melden ja, setzen nein."""
+        """Default stays: report yes, set no."""
         calls = self._neutralise_install(agent, monkeypatch, tmp_path)
         assert agent.main(["--mc-url", "http://x", "--install"]) == 0
         assert [c[0] for c in calls] == ["unit"]
 
     def test_install_with_the_flag_installs_scripts_then_the_rule(self, agent, monkeypatch, tmp_path):
-        """Reihenfolge: Dienst, dann Skripte (root-eigen), dann die Regel,
-        die sie erlaubt — nie eine Regel auf ein noch fehlendes Skript."""
+        """Order: service, then scripts (root-owned), then the rule
+        that allows them — never a rule for a script that is still missing."""
         calls = self._neutralise_install(agent, monkeypatch, tmp_path)
         assert agent.main(["--mc-url", "http://x", "--install", "--allow-control"]) == 0
         assert calls == [("unit", "gpuops", True), ("scripts",), ("sudoers", "gpuops")]
 
     def test_allow_control_alone_does_not_touch_the_service(self, agent, monkeypatch, tmp_path):
-        """Nachträglich freischalten, ohne den laufenden Dienst anzufassen."""
+        """Enable afterwards without touching the running service."""
         calls = self._neutralise_install(agent, monkeypatch, tmp_path)
         assert agent.main(["--mc-url", "http://x", "--allow-control"]) == 0
         assert "unit" not in [c[0] for c in calls]
 
     def test_install_without_the_flag_removes_an_earlier_rule(self, agent, monkeypatch, tmp_path):
-        """Review M3 — der Rückweg: `--install` ohne Flag nimmt eine frühere
-        Freischaltung zurück. Vorher gab es keinen Weg zurück ausser Hand-
-        arbeit in /etc/sudoers.d."""
+        """Review M3 — the way back: `--install` without the flag takes back an earlier
+        enabling. Previously there was no way back except manual
+        work in /etc/sudoers.d."""
         self._neutralise_install(agent, monkeypatch, tmp_path)
         rule = agent.SUDOERS_PATH
         rule.parent.mkdir(parents=True)
@@ -1524,21 +1524,21 @@ class TestAllowControlFlag:
         assert not (rule.parent / "mc-node-agent.tmp").exists()
 
     def test_allow_control_alone_keeps_the_rule(self, agent, monkeypatch, tmp_path):
-        """Gegenprobe zum Rückweg: OHNE --install wird nichts entfernt —
-        `--allow-control` allein ist Freischalten, nie Zurücknehmen."""
+        """Control sample for the way back: WITHOUT --install nothing is removed —
+        `--allow-control` alone is enabling, never taking back."""
         calls = self._neutralise_install(agent, monkeypatch, tmp_path)
         rule = agent.SUDOERS_PATH
         rule.parent.mkdir(parents=True)
         rule.write_text("alt\n")
         assert agent.main(["--mc-url", "http://x", "--allow-control"]) == 0
-        assert rule.exists()  # install_sudoers ist gefälscht — die Datei bleibt, wie sie war
+        assert rule.exists()  # install_sudoers is faked — the file stays as it was
         assert ("sudoers", "gpuops") in calls
 
     def test_failed_rule_falls_back_to_the_report_only_unit(self, agent, monkeypatch, tmp_path):
-        """Review M3: scheitert install_sudoers, steht die Unit schon auf
-        Steuer-Betrieb (NoNewPrivileges=no, 96 MB) — ohne Regel eine
-        Lockerung ohne Nutzen. Dann zurück auf die strenge Melde-Unit,
-        Regel-Reste weg, und ehrlich Exit 1."""
+        """Review M3: if install_sudoers fails, the unit is already in
+        control mode (NoNewPrivileges=no, 96 MB) — without a rule a
+        loosening with no benefit. Then back to the strict report-only unit,
+        rule leftovers gone, and an honest exit 1."""
         calls = self._neutralise_install(agent, monkeypatch, tmp_path)
 
         def boom(user):
@@ -1552,13 +1552,13 @@ class TestAllowControlFlag:
         assert agent.main(["--mc-url", "http://x", "--install", "--allow-control"]) == 1
         assert calls == [
             ("unit", "gpuops", True), ("scripts",), ("sudoers", "gpuops"),
-            ("unit", "gpuops", False),  # zurück auf Melde-Betrieb
+            ("unit", "gpuops", False),  # back to report-only mode
         ]
         assert list(agent.SUDOERS_PATH.parent.iterdir()) == []
 
     def test_failed_scripts_never_reach_the_rule(self, agent, monkeypatch, tmp_path):
-        """Können die Skripte nicht root-eigen abgelegt werden, darf keine
-        Regel entstehen, die sie erlauben würde."""
+        """If the scripts cannot be placed root-owned, no rule may
+        be created that would allow them."""
         calls = self._neutralise_install(agent, monkeypatch, tmp_path)
 
         def boom():
@@ -1571,11 +1571,11 @@ class TestAllowControlFlag:
         assert calls[-1] == ("unit", "gpuops", False)
 
 
-# ── Unit-Härtung vs. Steuerung (Live-Fund, 01.09.2026) ────────────────
+# ── Unit hardening vs. control (live finding, 2026-09-01) ─────────────
 #
 # "The 'no new privileges' flag is set, which prevents sudo from running as
-# root" — die eigene Härtung blockierte den sudo-Weg. Kein Testdaten-Lauf
-# konnte das zeigen, nur die echte Box.
+# root" — the unit's own hardening blocked the sudo path. No test-data run
+# could have shown that, only the real box.
 
 
 class TestUnitHardening:
@@ -1594,16 +1594,16 @@ class TestUnitHardening:
         assert "NoNewPrivileges=true" not in unit
 
     def test_memory_cap_leaves_room_for_the_sudo_child(self, agent):
-        """sudo und sein Kind laufen im SELBEN cgroup und zählen auf dieselbe
-        Grenze. Bei 64 MB hart würde der erste systemctl-Aufruf den OOM-Killer
-        auslösen — ohne Meldung, also genau der stille Ausfall."""
+        """sudo and its child run in the SAME cgroup and count against the same
+        limit. With a hard 64 MB the first systemctl call would trigger the
+        OOM killer — without a message, i.e. exactly the silent failure."""
         report = self._unit(agent, False)
         control = self._unit(agent, True)
         assert "MemoryMax=64M" in report and "TasksMax=8" in report
         assert "MemoryMax=96M" in control and "TasksMax=16" in control
 
     def test_the_rest_of_the_straightjacket_is_untouched(self, agent):
-        """Gelockert wird NUR, was den Steuer-Weg blockiert — der Rest bleibt."""
+        """Only what blocks the control path is loosened — the rest stays."""
         for allow in (False, True):
             unit = self._unit(agent, allow)
             assert "Nice=10" in unit
@@ -1614,20 +1614,20 @@ class TestUnitHardening:
 
     @pytest.mark.parametrize("blocker", [
         "RestrictSUIDSGID",       # blockiert sudo (setuid)
-        "ProtectKernelTunables",  # /proc/sys nur-lesbar -> sysctl -w scheitert
+        "ProtectKernelTunables",  # /proc/sys read-only -> sysctl -w fails
         "ProtectSystem",          # /etc + /usr dicht
         "PrivateDevices",         # /dev/cpu_dma_latency weg -> latency-tune
-        "CapabilityBoundingSet",  # ohne CAP_NET_ADMIN kein ip link set
+        "CapabilityBoundingSet",  # without CAP_NET_ADMIN no ip link set
     ])
     def test_no_other_flag_of_the_same_class_is_set(self, agent, blocker):
-        """Wächter: jedes dieser Flags würde eine der fünf Aktionen brechen —
-        jeweils mit einer anderen, schwer zuzuordnenden Meldung. Fügt sie
-        jemand später hinzu, wird dieser Test rot statt der Box."""
+        """Guard: each of these flags would break one of the five actions —
+        each with a different message that is hard to attribute. If someone
+        adds them later, this test turns red instead of the box."""
         assert blocker not in self._unit(agent, True)
 
     def test_install_passes_the_flag_through_to_the_unit(self, agent, tmp_path, monkeypatch):
-        """Gegenprobe bis zur Datei auf der Platte — nicht nur die reine
-        Funktion, sondern der Weg, den --install wirklich geht."""
+        """Control sample down to the file on disk — not just the pure
+        function, but the path that --install really takes."""
         system_token = tmp_path / "etc" / "token"
         system_token.parent.mkdir(parents=True)
         system_token.write_text("tok\n")
@@ -1659,23 +1659,23 @@ class TestUnitHardening:
         assert seen["allow_control"] is False
 
 
-# ── Review-Härtung 02.09.2026 ─────────────────────────────────────────────────
+# ── Review hardening 2026-09-02 ───────────────────────────────────────────────
 #
-# H1 sudoers-Platzhalter über Wortgrenzen · H2 TOCTOU beim Einbau · H3 Steuer-
-# Skripte im Repo · M1 Wiederhol-Schleife · M2 klebender last_error ·
-# N3 HTTP-Body-Deckel. Jeder Test ist so gebaut, dass er beim Zurückdrehen
-# des jeweiligen Fixes rot wird (Sabotage-Probe im Bericht).
+# H1 sudoers placeholders across word boundaries · H2 TOCTOU on install · H3 control
+# scripts in the repo · M1 retry loop · M2 sticky last_error ·
+# N3 HTTP body cap. Every test is built so that it turns red when
+# the respective fix is reverted (sabotage probe in the report).
 
 REPO_DEVICE_DIR = REPO_ROOT / "scripts" / "device"
 
 
 def _sudo_would_allow(rules_text: str, user: str, argv: list[str]) -> bool:
-    """Nachbau der sudoers-Argumentprüfung, so weit sie für diese Regeln
-    zählt (`man sudoers`, Abschnitt "Wildcards"): Pfad exakt; ohne Muster
-    sind beliebige Argumente erlaubt; `""` heisst keine Argumente; sonst
-    werden die Argumente mit Leerzeichen verbunden und per fnmatch gegen das
-    Muster geprüft — und `*` passt dabei AUCH über Leerzeichen hinweg. Genau
-    diese Eigenschaft war das Loch aus Review-Befund H1."""
+    """Re-implementation of the sudoers argument check, as far as it
+    matters for these rules (`man sudoers`, section "Wildcards"): exact path; without a
+    pattern any arguments are allowed; `""` means no arguments; otherwise
+    the arguments are joined with spaces and checked against the
+    pattern with fnmatch — and `*` also matches ACROSS spaces. Exactly
+    this property was the hole from review finding H1."""
     import fnmatch
 
     for line in rules_text.splitlines():
@@ -1698,11 +1698,11 @@ def _sudo_would_allow(rules_text: str, user: str, argv: list[str]) -> bool:
 
 
 class TestSudoersWildcardAcrossWordBoundaries:
-    """Review H1: `sysctl -w vm.min_free_kbytes=*` und `ip link set * mtu *`
-    liessen Zusatz-Argumente durch. Erst wird gezeigt, dass der Nachbau das
-    Loch der ALTEN Regel findet (sonst prüfte er nichts), dann, dass die
-    neue Regel die Angriffe nicht mehr erlaubt — und dass das, was sudo bei
-    den Wrappern noch durchlässt, am Wrapper selbst abprallt."""
+    """Review H1: `sysctl -w vm.min_free_kbytes=*` and `ip link set * mtu *`
+    let extra arguments through. First it is shown that the re-implementation finds the
+    hole of the OLD rule (otherwise it would check nothing), then that the
+    new rule no longer allows the attacks — and that what sudo
+    still lets through at the wrappers bounces off the wrapper itself."""
 
     SYSCTL_ATTACK = ["/usr/sbin/sysctl", "-w", "vm.min_free_kbytes=65536", "kernel.core_pattern=|/tmp/x"]
     IP_DOWN_ATTACK = ["/usr/sbin/ip", "link", "set", "eth0", "down", "mtu", "1500"]
@@ -1712,8 +1712,8 @@ class TestSudoersWildcardAcrossWordBoundaries:
         return agent.render_sudoers("gpuops", exists=lambda p: True)
 
     def test_the_matcher_finds_the_hole_in_the_old_rules(self):
-        """Eichung des Nachbaus: die alten Regeln MÜSSEN die Angriffe
-        durchlassen — sonst bewiese der Rest dieser Klasse nichts."""
+        """Calibration of the re-implementation: the old rules MUST let the attacks
+        through — otherwise the rest of this class would prove nothing."""
         old = (
             "gpuops ALL=(root) NOPASSWD: /usr/sbin/sysctl -w vm.min_free_kbytes=*\n"
             "gpuops ALL=(root) NOPASSWD: /usr/sbin/ip link set * mtu *\n"
@@ -1727,8 +1727,8 @@ class TestSudoersWildcardAcrossWordBoundaries:
         assert not _sudo_would_allow(self._rules(agent), "gpuops", attack)
 
     def test_new_rules_allow_exactly_the_real_calls(self, agent, cmds, monkeypatch):
-        """Gegenprobe: was der Agent wirklich aufruft, MUSS die Regel treffen
-        — eine dichte Regel, die auch den echten Aufruf blockt, wäre wertlos."""
+        """Control sample: what the agent really calls MUST match the rule
+        — a tight rule that also blocks the real call would be worthless."""
         monkeypatch.setattr(agent, "_iface_exists", lambda iface: True)
         monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)
         agent.apply_desired_state(
@@ -1744,7 +1744,7 @@ class TestSudoersWildcardAcrossWordBoundaries:
 
     @pytest.mark.parametrize("argv", [
         [f"{REPO_DEVICE_DIR}/../../scripts/device/mc-gpu-mode.sh", "eco"],  # anderer Pfad
-        ["/usr/local/sbin/mc-gpu-mode.sh", "restore"],   # nur systemd/root
+        ["/usr/local/sbin/mc-gpu-mode.sh", "restore"],   # systemd/root only
         ["/usr/local/sbin/mc-gpu-mode.sh", "status"],
         ["/usr/local/sbin/mc-gpu-mode.sh", "eco", "x"],
         ["/usr/local/sbin/latency-tune.sh", "--irgendwas"],
@@ -1758,7 +1758,7 @@ class TestSudoersWildcardAcrossWordBoundaries:
     @pytest.mark.parametrize("script, argv", [
         ("mc-set-min-free.sh", ["65536", "kernel.core_pattern=|/tmp/x"]),
         ("mc-set-min-free.sh", ["65536 kernel.core_pattern=|/tmp/x"]),
-        ("mc-set-min-free.sh", ["67108864"]),      # alter Deckel, jetzt zu viel
+        ("mc-set-min-free.sh", ["67108864"]),      # old cap, too much now
         ("mc-set-min-free.sh", ["-w", "65536"]),
         ("mc-set-min-free.sh", []),
         ("mc-set-mtu.sh", ["eth0", "down", "mtu", "1500"]),
@@ -1766,15 +1766,15 @@ class TestSudoersWildcardAcrossWordBoundaries:
         ("mc-set-mtu.sh", ["eth0", "netns", "1", "mtu", "1500"]),
         ("mc-set-mtu.sh", ["../../dev/null", "1500"]),
         ("mc-set-mtu.sh", ["-h", "1500"]),
-        ("mc-set-mtu.sh", ["eth0", "1280"]),        # altes Minimum, jetzt zu tief
+        ("mc-set-mtu.sh", ["eth0", "1280"]),        # old minimum, too low now
         ("mc-set-mtu.sh", ["eth0", "1500", "up"]),
         ("mc-set-mtu.sh", ["eth0"]),
     ])
     def test_what_sudo_still_lets_through_the_wrapper_refuses(self, agent, script, argv):
-        """Die Wrapper-Regeln enthalten weiterhin ein `*` (eine Zahl lässt
-        sich nicht aufzählen) — also lässt sudo Zusatz-Argumente durch. Die
-        Grenze ist der Wrapper: Exit 2, nichts ausgeführt (kein DRY-RUN-
-        Ausdruck, der erst nach der Prüfung käme)."""
+        """The wrapper rules still contain a `*` (a number cannot
+        be enumerated) — so sudo lets extra arguments through. The
+        boundary is the wrapper: exit 2, nothing executed (no DRY-RUN
+        output, which would only come after the check)."""
         proc = subprocess.run(
             ["bash", str(REPO_DEVICE_DIR / script), *argv],
             capture_output=True, text=True, timeout=10,
@@ -1801,8 +1801,8 @@ class TestSudoersWildcardAcrossWordBoundaries:
         assert expected in proc.stdout
 
     def test_wrapper_limits_match_agent_and_backend(self, agent):
-        """Drei Stellen, eine Wahrheit (Review M5): Agent, Backend und die
-        Wrapper-Skripte müssen dieselben Grenzen kennen."""
+        """Three places, one truth (review M5): agent, backend and the
+        wrapper scripts must know the same limits."""
         sys.path.insert(0, str(REPO_ROOT / "backend"))
         from app.services import device_state as ds
 
@@ -1817,7 +1817,7 @@ class TestSudoersWildcardAcrossWordBoundaries:
 
     def test_real_visudo_accepts_the_new_rules(self, agent, tmp_path):
         if shutil.which("visudo") is None:
-            pytest.skip("visudo nicht vorhanden")
+            pytest.skip("visudo not available")
         f = tmp_path / "mc-node-agent"
         f.write_text(self._rules(agent), encoding="utf-8")
         proc = subprocess.run(["visudo", "-c", "-f", str(f)], capture_output=True, text=True)
@@ -1825,9 +1825,9 @@ class TestSudoersWildcardAcrossWordBoundaries:
 
 
 class TestControlScriptsInRepo:
-    """Review H3: die Steuer-Skripte liegen im Repo (scripts/device/) UND
-    eingebettet im Agenten — beide müssen byteidentisch sein, sonst läuft auf
-    der Box etwas anderes als das, was im Review gelesen wurde."""
+    """Review H3: the control scripts live in the repo (scripts/device/) AND
+    embedded in the agent — both must be byte-identical, otherwise something
+    different runs on the box than what was read in the review."""
 
     def test_embedded_copies_match_the_repo_files_byte_for_byte(self, agent):
         assert set(n for n, _m, _c in agent.CONTROL_FILES.values()) == {
@@ -1837,8 +1837,8 @@ class TestControlScriptsInRepo:
         for target, (name, _mode, content) in agent.CONTROL_FILES.items():
             on_disk = (REPO_DEVICE_DIR / name).read_text(encoding="utf-8")
             assert content == on_disk, (
-                f"{name} weicht zwischen scripts/device/ und dem Agenten ab — "
-                "python3 scripts/device/sync-into-agent.py ausführen"
+                f"{name} differs between scripts/device/ and the agent — "
+                "run python3 scripts/device/sync-into-agent.py"
             )
 
     def test_targets_are_the_paths_the_agent_calls_and_sudoers_allows(self, agent):
@@ -1846,7 +1846,7 @@ class TestControlScriptsInRepo:
         for path in (agent.GPU_MODE_SCRIPT, agent.LATENCY_TUNE_SCRIPT,
                      agent.MIN_FREE_SCRIPT, agent.MTU_SCRIPT):
             assert path in targets
-            assert path.startswith("/usr/local/sbin/")  # root-eigen, nie im Home
+            assert path.startswith("/usr/local/sbin/")  # root-owned, never in home
             assert agent.CONTROL_FILES[path][1] == 0o755
         assert str(agent.CLOCK_CAP_UNIT_PATH) in targets
         assert agent.CONTROL_FILES[str(agent.CLOCK_CAP_UNIT_PATH)][1] == 0o644
@@ -1877,22 +1877,22 @@ class TestControlScriptsInRepo:
 
 
 class TestControlScriptPresence:
-    """Review H3: vor jedem Setzen prüft der Agent, dass das Skript da ist
-    und root gehört — sonst klarer Hinweis statt rohem sudo-Fehler."""
+    """Review H3: before every set the agent checks that the script is there
+    and owned by root — otherwise a clear hint instead of a raw sudo error."""
 
     def test_missing_script_gives_the_reinstall_hint(self, agent, tmp_path):
-        problem = agent.control_script_problem(str(tmp_path / "gibt-es-nicht.sh"))
+        problem = agent.control_script_problem(str(tmp_path / "does-not-exist.sh"))
         assert problem == agent.CONTROL_SCRIPTS_MISSING_HINT
         assert "--install --allow-control" in problem
 
     def test_script_not_owned_by_root_is_refused(self, agent, tmp_path):
         if os.geteuid() == 0:
-            pytest.skip("als root gehört jede Testdatei root")
+            pytest.skip("as root every test file belongs to root")
         script = tmp_path / "mc-x.sh"
         script.write_text("#!/bin/bash\n")
         script.chmod(0o755)
         problem = agent.control_script_problem(str(script))
-        assert problem and "gehört nicht root" in problem
+        assert problem and "gehört nicht root" in problem  # lang-de-ok: matches the agent's German error text
 
     def test_world_writable_root_script_is_refused(self, agent, tmp_path, monkeypatch):
         script = tmp_path / "mc-x.sh"
@@ -1923,13 +1923,13 @@ class TestControlScriptPresence:
             dict(CURRENT, latency_tune=False),
         )
         assert changed is False
-        assert cmds == []  # nichts aufgerufen, auch nicht via sudo
+        assert cmds == []  # nothing called, not even via sudo
         assert len(errors) == 4
         assert all("Steuer-Skripte fehlen" in e and "--install --allow-control" in e for e in errors)
 
     def test_systemctl_needs_no_script_and_still_runs(self, agent, cmds, monkeypatch):
-        """Gegenprobe: earlyoom geht über systemctl, kein Skript — die
-        Skript-Prüfung darf das nicht blockieren."""
+        """Control sample: earlyoom goes through systemctl, no script — the
+        script check must not block that."""
         monkeypatch.setattr(agent, "control_script_problem", lambda p: agent.CONTROL_SCRIPTS_MISSING_HINT)
         changed, errors = agent.apply_desired_state({"oom_guard": False}, CURRENT)
         assert (changed, errors) == (True, [])
@@ -1967,8 +1967,8 @@ class TestInstallControlScripts:
         assert calls == [["systemctl", "daemon-reload"], ["systemctl", "enable", "gb10-clock-cap.service"]]
 
     def test_unit_is_enabled_but_not_started(self, agent, tmp_path, monkeypatch):
-        """Ein Takt-Wechsel ist eine Entscheidung über MC, kein Nebeneffekt
-        einer Installation — deshalb kein `--now`."""
+        """A cadence change is a decision about MC, not a side effect
+        of an installation — hence no `--now`."""
         _sbin, _unit, calls = self._prepare(agent, tmp_path, monkeypatch)
         agent.install_control_scripts()
         for argv in calls:
@@ -1977,7 +1977,7 @@ class TestInstallControlScripts:
     def test_overwrites_an_older_copy_atomically(self, agent, tmp_path, monkeypatch):
         sbin, _unit, _calls = self._prepare(agent, tmp_path, monkeypatch)
         sbin.mkdir()
-        (sbin / "mc-gpu-mode.sh").write_text("alte Fassung\n")
+        (sbin / "mc-gpu-mode.sh").write_text("old version\n")
         (sbin / "mc-gpu-mode.sh.tmp").write_text("Rest eines Abbruchs\n")
         agent.install_control_scripts()
         assert (sbin / "mc-gpu-mode.sh").read_text().startswith("#!/bin/bash")
@@ -2003,8 +2003,8 @@ class TestInstallControlScripts:
 
 class TestInstallRestartsTheService:
     def test_reinstall_restarts_so_the_new_unit_takes_effect(self, agent, tmp_path, monkeypatch):
-        """`enable --now` startet einen LAUFENDEN Dienst nicht neu — die
-        geänderte Unit (NoNewPrivileges, Speichergrenze) bliebe wirkungslos."""
+        """`enable --now` does not restart a RUNNING service — the
+        changed unit (NoNewPrivileges, memory limit) would stay ineffective."""
         system_token = tmp_path / "etc" / "token"
         system_token.parent.mkdir(parents=True)
         system_token.write_text("tok\n")
@@ -2020,9 +2020,9 @@ class TestInstallRestartsTheService:
 
 
 class TestRunLoopIneffectiveSet:
-    """Review M1: ein Setz-Befehl mit Exit 0, dem der Ist-Zustand nicht folgt,
-    darf nicht alle 15 s erneut laufen. Echter run_loop, echtes
-    apply_desired_state, nur Ist-Lesen/Senden/Schlafen sind gefälscht."""
+    """Review M1: a set command with exit 0 that the actual state does not follow
+    must not run again every 15 s. Real run_loop, real
+    apply_desired_state, only reading the actual state/sending/sleeping are faked."""
 
     def _drive(self, agent, monkeypatch, cmds, rounds, desired, current=None):
         monkeypatch.setattr(agent, "_run_nvidia_smi", lambda: "")
@@ -2033,7 +2033,7 @@ class TestRunLoopIneffectiveSet:
         base = dict(current if current is not None else CURRENT)
 
         def device_state(gpu_fields=None, oom_guard=None, apply_status=None):
-            # Der Ist folgt NIE — genau der Fall "Exit 0, aber nichts passiert".
+            # The actual state NEVER follows — exactly the case "exit 0, but nothing happened".
             return dict(base, last_error=(apply_status or {}).get("last_error"),
                         applied_at=(apply_status or {}).get("applied_at"))
 
@@ -2059,28 +2059,28 @@ class TestRunLoopIneffectiveSet:
     def test_set_is_paused_after_n_ineffective_attempts(self, agent, monkeypatch, cmds):
         sends = self._drive(agent, monkeypatch, cmds, rounds=10, desired={"gpu_mode": "boost"})
         assert len(sends) == 10
-        # Genau SET_ATTEMPTS_BEFORE_PAUSE Aufrufe, nicht 10.
+        # Exactly SET_ATTEMPTS_BEFORE_PAUSE calls, not 10.
         assert len(cmds) == agent.SET_ATTEMPTS_BEFORE_PAUSE
         assert all(argv == _expected(agent, [agent.GPU_MODE_SCRIPT, "boost"]) for argv, _k in cmds)
-        # Die Runden davor: kein Fehler (Exit 0 sah ja gut aus) …
+        # The rounds before: no error (exit 0 looked fine after all) …
         assert sends[1]["last_error"] is None
-        # … ab der Pause: ehrlich gemeldet, mit Feldname und Grund.
+        # … from the pause on: honestly reported, with field name and reason.
         assert "gpu_mode" in sends[-1]["last_error"]
-        assert "Ist folgt nicht" in sends[-1]["last_error"]
+        assert "Ist folgt nicht" in sends[-1]["last_error"]  # lang-de-ok: matches the agent's German error text
         assert "Exit 0" in sends[-1]["last_error"]
 
     def test_pause_ends_and_the_field_gets_a_fresh_chance(self, agent, monkeypatch, cmds):
-        """Nach der Pause darf ein neuer Anlauf kommen — vielleicht hat der
-        Betreiber inzwischen etwas repariert."""
+        """After the pause a new attempt may come — maybe the
+        operator has fixed something in the meantime."""
         monkeypatch.setattr(agent, "SET_PAUSE_ROUNDS", 2)
-        # 3 Versuche, Pause 2 Runden, 3 Versuche, Pause 2, … über 12 Runden
+        # 3 attempts, pause 2 rounds, 3 attempts, pause 2, … over 12 rounds
         self._drive(agent, monkeypatch, cmds, rounds=12, desired={"latency_tune": True},
                     current=dict(CURRENT, latency_tune=False))
         assert 2 * agent.SET_ATTEMPTS_BEFORE_PAUSE <= len(cmds) < 12
 
     def test_a_field_that_does_follow_is_never_paused(self, agent, monkeypatch, cmds):
-        """Gegenprobe: folgt der Ist, zählt nichts hoch — der Tracker darf
-        keine funktionierende Steuerung ausbremsen."""
+        """Control sample: if the actual state follows, nothing counts up — the tracker must not
+        slow down working control."""
         monkeypatch.setattr(agent, "_run_nvidia_smi", lambda: "")
         monkeypatch.setattr(agent, "read_oom_guard", lambda: "missing")
         monkeypatch.setattr(agent, "collect_telemetry", lambda **_k: {"ts": "now"})
@@ -2103,7 +2103,7 @@ class TestRunLoopIneffectiveSet:
 
         def fake_run(argv, **kwargs):
             cmds.append((argv, kwargs))
-            state["mode"] = argv[-1]  # der Ist FOLGT
+            state["mode"] = argv[-1]  # the actual state FOLLOWS
             return _FakeProc(0)
 
         monkeypatch.setattr(agent.subprocess, "run", fake_run)
@@ -2116,12 +2116,12 @@ class TestRunLoopIneffectiveSet:
 
         monkeypatch.setattr(agent.time, "sleep", fake_sleep)
         agent.run_loop("http://mc.test", "tok")
-        assert len(cmds) == len(desired_seq)  # jeder Wechsel wurde gesetzt
+        assert len(cmds) == len(desired_seq)  # every change was set
         assert all(s["last_error"] is None for s in sends)
 
     def test_failed_commands_do_not_count_as_attempts(self, agent, monkeypatch, cmds):
-        """Exit != 0 ist ein echter Fehler (steht ohnehin im last_error) und
-        soll weiter jede Runde versucht werden — z.B. bis die sudoers-Regel da ist."""
+        """Exit != 0 is a real error (it is in last_error anyway) and
+        should keep being retried every round — e.g. until the sudoers rule is there."""
         cmds.result["proc"] = _FakeProc(1, stderr="sudo: a password is required")
         sends = self._drive(agent, monkeypatch, cmds, rounds=8, desired={"gpu_mode": "boost"})
         assert len(cmds) == 8
@@ -2129,8 +2129,8 @@ class TestRunLoopIneffectiveSet:
 
 
 class TestRunLoopClearsStaleError:
-    """Review M2: löscht MC den Soll, darf ein alter Fehler nicht als rote
-    Ampel kleben bleiben."""
+    """Review M2: if MC deletes the desired state, an old error must not stay stuck as a red
+    traffic light."""
 
     def _drive(self, agent, monkeypatch, responses):
         monkeypatch.setattr(agent, "_run_nvidia_smi", lambda: "")
@@ -2169,8 +2169,8 @@ class TestRunLoopClearsStaleError:
         assert sends[2]["last_error"] is None
 
     def test_error_stays_while_the_desired_state_stays(self, agent, monkeypatch, cmds):
-        """Gegenprobe: bleibt der Soll, bleibt der Fehler — er wird ja jede
-        Runde neu erzeugt."""
+        """Control sample: if the desired state stays, the error stays — it is regenerated
+        every round anyway."""
         cmds.result["proc"] = _FakeProc(1, stderr="Operation not permitted")
         desired = {"desired_state": {"gpu_mode": "boost"}}
         sends = self._drive(agent, monkeypatch, [desired, desired, desired])
@@ -2178,8 +2178,8 @@ class TestRunLoopClearsStaleError:
 
 
 class TestHttpBodyCap:
-    """Review N3: eine Antwort jenseits von 1 MB ist kein MC — abbrechen,
-    bevor der Speicher der Zwangsjacke (32/96 MB) reisst."""
+    """Review N3: a response beyond 1 MB is not MC — abort
+    before the memory of the straitjacket (32/96 MB) bursts."""
 
     def test_content_length_over_the_cap_is_refused_before_reading(self, agent):
         sent = {"bytes": 0}
@@ -2187,8 +2187,8 @@ class TestHttpBodyCap:
         def handler(conn):
             _read_request_headers(conn)
             conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2000000\r\n\r\n")
-            # Kämen wir bis hierher zum Lesen, würde der Test unten hängen —
-            # der Client muss VOR dem Body aussteigen.
+            # If we got as far as reading here, the test below would hang —
+            # the client must bail out BEFORE the body.
             try:
                 conn.sendall(b"x" * 4096)
                 sent["bytes"] += 4096
@@ -2205,7 +2205,7 @@ class TestHttpBodyCap:
             _read_request_headers(conn)
             conn.sendall(
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
-                + b"200000\r\n"  # 2 MB angekündigt
+                + b"200000\r\n"  # 2 MB announced
             )
             try:
                 conn.sendall(b"y" * 4096)
@@ -2218,8 +2218,8 @@ class TestHttpBodyCap:
         server.join()
 
     def test_a_body_just_under_the_cap_still_works(self, agent):
-        """Gegenprobe: der Deckel darf eine grosse, aber legitime Antwort
-        nicht abschneiden."""
+        """Control sample: the cap must not cut off a large but legitimate
+        response."""
         payload = json.dumps({"pad": "z" * (agent.HTTP_MAX_BODY_BYTES - 100)}).encode()
 
         def handler(conn):
@@ -2237,9 +2237,9 @@ class TestHttpBodyCap:
 
 class TestReportOnlyMemoryCap:
     def test_report_only_cap_is_above_the_measured_peak(self, agent):
-        """Review M6, live gemessen 02.09.2026 (GB10, `systemctl show -p
-        MemoryPeak`): 49,3 MB Spitze durch den nvidia-smi-Fork. Der alte
-        Deckel 32M lag darunter — die Melde-Unit wäre OOM-gekillt worden."""
+        """Review M6, measured live 2026-09-02 (GB10, `systemctl show -p
+        MemoryPeak`): 49.3 MB peak from the nvidia-smi fork. The old
+        cap of 32M was below it — the report-only unit would have been OOM-killed."""
         measured_peak_mb = 49.3
         unit = agent.render_unit("https://mc.test", "gpuops", "/usr/bin/python3", "/opt/a.py")
         max_line = next(l for l in unit.splitlines() if l.startswith("MemoryMax="))
@@ -2247,5 +2247,5 @@ class TestReportOnlyMemoryCap:
         max_mb = int(max_line.split("=")[1].rstrip("M"))
         high_mb = int(high_line.split("=")[1].rstrip("M"))
         assert max_mb >= measured_peak_mb + 10, "Deckel unter/zu nah an der gemessenen Spitze"
-        assert high_mb > measured_peak_mb, "MemoryHigh unter der Spitze -> Dauer-Trimmen"
+        assert high_mb > measured_peak_mb, "MemoryHigh below the peak -> permanent trimming"
         assert high_mb < max_mb

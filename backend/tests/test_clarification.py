@@ -108,7 +108,7 @@ class TestClarification:
             resp = await client.post(
                 f"/api/v1/agent/boards/{board.id}/clarification",
                 json={
-                    "question": "Soll ich Redis oder PostgreSQL fuer den Cache nutzen?",
+                    "question": "Should I use Redis or PostgreSQL for the cache?",
                     "options": ["Redis", "PostgreSQL"],
                 },
             )
@@ -130,7 +130,7 @@ class TestClarification:
             assert approval.status == "pending"
             assert approval.task_id == task.id
             assert approval.agent_id == agent.id
-            assert approval.payload["question"] == "Soll ich Redis oder PostgreSQL fuer den Cache nutzen?"
+            assert approval.payload["question"] == "Should I use Redis or PostgreSQL for the cache?"
             assert approval.payload["options"] == ["Redis", "PostgreSQL"]
             assert approval.payload["task_title"] == "Implement feature"
             assert approval.payload["agent_name"] == "Cody"
@@ -154,7 +154,7 @@ class TestClarification:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/clarification",
             json={
-                "question": "Was soll ich tun?",
+                "question": "What should I do?",
             },
         )
 

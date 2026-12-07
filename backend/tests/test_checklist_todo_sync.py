@@ -397,7 +397,7 @@ def _live_case(tmp_path, task_id, t0, *, tag_header=False):
     _write(
         chat,
         _omp_header("chat-sess", t0 - timedelta(minutes=2)),
-        _omp_user("acp65e444a", t0 - timedelta(minutes=1), f"Wie weit ist Task {task_id}?"),
+        _omp_user("acp65e444a", t0 - timedelta(minutes=1), f"How far along is task {task_id}?"),
         _omp_assistant("acp65e444b", t0 + timedelta(minutes=3), "Laeuft."),
     )
     return root, chat, task_run
@@ -432,7 +432,7 @@ async def test_follow_up_run_tagged_by_the_bridge_header_wins(tmp_path):
     _write(
         root / "--workspace--" / "2026-10-12T13-58-25_retry-sess.jsonl",
         _omp_header("retry-sess", t0 + timedelta(minutes=2, seconds=25), str(task_id)),
-        _omp_user("acp00001", t0 + timedelta(minutes=2, seconds=25), "Pruefe das Ergebnis und schliesse sauber ab."),
+        _omp_user("acp00001", t0 + timedelta(minutes=2, seconds=25), "Check the result and wrap up cleanly."),
         _acp_plan("acp00048", t0 + timedelta(minutes=2, seconds=40), ("Schritt 1 lesen", "completed"), ("Schritt 2 rechnen", "completed")),
     )
     # an UNRELATED run (another task) written later must not win

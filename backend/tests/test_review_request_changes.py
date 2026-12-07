@@ -53,7 +53,7 @@ async def test_request_changes_no_developer_lands_in_inbox_not_ghost_in_progress
             t = await s.get(Task, task.id)
             await execute_review_decision(
                 s, t, board.id, "request_changes",
-                "Bitte den Fehler in der Validierung beheben.",
+                "Please fix the error in the validation.",
                 actor_user_id=uuid.uuid4(),
             )
 
@@ -109,7 +109,7 @@ async def test_request_changes_dispatch_blocked_lands_in_inbox_assigned_to_devel
             t = await s.get(Task, task.id)
             await execute_review_decision(
                 s, t, board.id, "request_changes",
-                "Bitte den Fehler in der Validierung beheben.",
+                "Please fix the error in the validation.",
                 actor_user_id=uuid.uuid4(),
             )
 
@@ -159,7 +159,7 @@ async def test_request_changes_success_path_unchanged(
             t = await s.get(Task, task.id)
             await execute_review_decision(
                 s, t, board.id, "request_changes",
-                "Bitte den Fehler in der Validierung beheben.",
+                "Please fix the error in the validation.",
                 actor_user_id=uuid.uuid4(),
             )
 
@@ -193,7 +193,7 @@ async def test_review_rework_dispatch_message_includes_operator_comment(fake_red
         s.add(TaskComment(
             task_id=task.id, author_type="user",
             comment_type="review",
-            content=f"not ship-ready: {marker} — bitte die Validierung reparieren.",
+            content=f"not ship-ready: {marker} — please fix the validation.",
         ))
         await s.commit()
 
@@ -297,7 +297,7 @@ async def test_dispatch_intent_resets_to_root_on_approve_to_done(
             t = await s.get(Task, task.id)
             await execute_review_decision(
                 s, t, board.id, "request_changes",
-                "Bitte den Fehler in der Validierung beheben.",
+                "Please fix the error in the validation.",
                 actor_user_id=uuid.uuid4(),
             )
 

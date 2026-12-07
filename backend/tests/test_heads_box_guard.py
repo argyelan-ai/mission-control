@@ -87,7 +87,7 @@ async def test_recovery_of_a_dead_engine_under_a_head_is_allowed(auth_client, se
     box_a = await _host(session, "box-a")
     await _recipe(session, "recipe-x")
     make_run(heads_root, status={"phase": "running"}, heartbeat_age=5, box_keys=[str(box_a.id)])
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with _probe(set()), _idle(), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
     assert resp.status_code == 200, resp.text

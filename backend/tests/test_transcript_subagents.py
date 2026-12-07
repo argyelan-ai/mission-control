@@ -1,14 +1,14 @@
-"""Subagenten-Laeufe einer Sitzung auflisten.
+"""List the subagent runs of a session.
 
-Claude Code legt seit ~2.1.2xx je Subagent eine eigene Datei an:
+Claude Code has created a file of its own per subagent since ~2.1.2xx:
 
-    <projekt>/<sitzung>/subagents/agent-<name>-<hash>.jsonl
+    <project>/<session>/subagents/agent-<name>-<hash>.jsonl
                                  agent-<name>-<hash>.meta.json
 
-Im HAUPT-Transkript steht davon nichts mehr — live gemessen am 22.08.2026:
-3444 Zeilen, davon ``isSidechain: true``: 0. Der Spawn erscheint dort nur als
-Werkzeugaufruf ``Agent``. Wer den Verlauf eines Subagenten zeigen will, muss
-also diese Dateien lesen; aus dem Hauptstrom ist er nicht rekonstruierbar.
+The MAIN transcript no longer contains any of it — measured live on 2026-08-22:
+3444 lines, of which ``isSidechain: true``: 0. The spawn appears there only as
+the tool call ``Agent``. Whoever wants to show the history of a subagent has to
+read these files; it cannot be reconstructed from the main stream.
 """
 
 import json
@@ -21,7 +21,7 @@ _HEAD = tc._SUBAGENT_HEAD_LINES
 
 
 def _make_session(tmp_path, name="sess1"):
-    """Legt <tmp>/sess1.jsonl an und gibt (pfad, subagents-ordner) zurueck."""
+    """Creates <tmp>/sess1.jsonl and returns (path, subagents folder)."""
     session = tmp_path / f"{name}.jsonl"
     session.write_text('{"type":"user"}\n', encoding="utf-8")
     subdir = tmp_path / name / "subagents"
@@ -41,8 +41,8 @@ def _write_run(subdir, run_id, meta=None, started="2026-08-22T10:00:00.000Z"):
 
 
 def test_no_subagents_dir_is_simply_empty(tmp_path):
-    """13,7 % der Sitzungen mit Agent-Aufruf haben keinen Ordner (gemessen).
-    Das ist kein Fehler und darf nichts protokollieren."""
+    """13.7 % of the sessions with an Agent call have no folder (measured).
+    That is no error and must not log anything."""
     session = tmp_path / "s.jsonl"
     session.write_text("{}\n", encoding="utf-8")
 
@@ -57,7 +57,7 @@ def test_lists_a_run_with_its_profile(tmp_path):
         {
             "agentType": "final-review",
             "name": "final-review",
-            "description": "Final-Review der ganzen Branch",
+            "description": "Final review of the whole branch",
             "model": "claude-opus-5",
             "color": "green",
             "teamName": "session-964aa71d",
@@ -70,17 +70,17 @@ def test_lists_a_run_with_its_profile(tmp_path):
     assert runs[0]["runId"] == "afinal-review-dc72e94a"
     assert runs[0]["name"] == "final-review"
     assert runs[0]["agentType"] == "final-review"
-    assert runs[0]["description"] == "Final-Review der ganzen Branch"
+    assert runs[0]["description"] == "Final review of the whole branch"
     assert runs[0]["model"] == "claude-opus-5"
     assert runs[0]["color"] == "green"
     assert runs[0]["teamName"] == "session-964aa71d"
 
 
 def test_a_run_without_a_profile_is_still_listed(tmp_path):
-    """Nur ``agentType`` ist in 100 % der Steckbriefe vorhanden, ``name`` in
-    50 %, ``model`` in 57 % (gemessen ueber 754 Steckbriefe). Ein Lauf ohne
-    Steckbrief verschwindet trotzdem nicht — er hat einen Verlauf, den man
-    zeigen kann. Fehlende Felder sind ``None``, nicht erfunden."""
+    """Only ``agentType`` is present in 100 % of the profiles, ``name`` in
+    50 %, ``model`` in 57 % (measured over 754 profiles). A run without a
+    profile does not disappear anyway — it has a history that can be
+    shown. Missing fields are ``None``, not made up."""
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "a46a1b292e22b4f7c", meta=None)
 
@@ -95,7 +95,7 @@ def test_a_run_without_a_profile_is_still_listed(tmp_path):
 def test_a_broken_profile_does_not_lose_the_run(tmp_path):
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "akaputt", {"agentType": "x"})
-    (subdir / "agent-akaputt.meta.json").write_text("{kein json", encoding="utf-8")
+    (subdir / "agent-akaputt.meta.json").write_text("{not json", encoding="utf-8")
 
     runs = tc.subagent_runs(session)
 
@@ -104,9 +104,9 @@ def test_a_broken_profile_does_not_lose_the_run(tmp_path):
 
 
 def test_internal_helpers_and_the_journal_are_not_subagents(tmp_path):
-    """``journal.jsonl`` ist das Protokoll eines Workflows, ``aside_question``
-    und ``acompact`` sind CLI-interne Hilfsagenten. Keiner davon ist ein
-    delegierter Auftrag, den ein Operator sehen will."""
+    """``journal.jsonl`` is the log of a workflow, ``aside_question``
+    and ``acompact`` are CLI-internal helper agents. None of them is a
+    delegated job an operator wants to see."""
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "aechter-lauf", {"agentType": "worker"})
     _write_run(subdir, "aside_question-abc", {"agentType": "aside_question"})
@@ -117,8 +117,8 @@ def test_internal_helpers_and_the_journal_are_not_subagents(tmp_path):
 
 
 def test_runs_come_back_in_start_order(tmp_path):
-    """Die Reihenfolge ist die Startreihenfolge, nicht die alphabetische —
-    sonst zeigte die Oberflaeche eine Abfolge, die es nie gab."""
+    """The order is the start order, not the alphabetical one —
+    otherwise the UI would show a sequence that never existed."""
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "azzz-frueh", {"agentType": "a"}, started="2026-08-22T10:00:00.000Z")
     _write_run(subdir, "aaaa-spaet", {"agentType": "b"}, started="2026-08-22T11:00:00.000Z")
@@ -127,9 +127,9 @@ def test_runs_come_back_in_start_order(tmp_path):
 
 
 def test_the_workflows_subtree_stays_out(tmp_path):
-    """396 von 1245 Subagenten-Dateien liegen unter ``subagents/workflows/``.
-    Deren Steckbriefe tragen ausser ``agentType`` praktisch nichts und sie
-    gehoeren zu einem eigenen Thema. Flach lesen, nicht absteigen."""
+    """396 of 1245 subagent files lie under ``subagents/workflows/``.
+    Their profiles carry practically nothing besides ``agentType`` and they
+    belong to a topic of their own. Read flat, do not descend."""
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "aoben", {"agentType": "a"})
     nested = subdir / "workflows"
@@ -140,8 +140,8 @@ def test_the_workflows_subtree_stays_out(tmp_path):
 
 
 def test_an_unreadable_directory_is_empty_not_an_error(tmp_path):
-    """Gleiche Hausregel wie bei den Nachbarn: nie werfen. Ein Fehler beim
-    Auflisten darf den ganzen Verlauf nicht mitreissen."""
+    """Same house rule as with the neighbours: never raise. An error while
+    listing must not drag the whole history down."""
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "aegal", {"agentType": "a"})
     subdir.chmod(0o000)
@@ -152,14 +152,14 @@ def test_an_unreadable_directory_is_empty_not_an_error(tmp_path):
 
 
 def test_only_the_head_of_a_run_is_read(tmp_path):
-    """Eine gemessene Subagenten-Datei war 13,8 MB gross. Der Startzeitpunkt
-    steht in der ersten Zeile — der Rest wird nicht angefasst.
+    """One measured subagent file was 13.8 MB big. The start time
+    is in the first line — the rest is not touched.
 
-    Geprueft wird das an einer Datei, deren Zeitstempel ABSICHTLICH ausserhalb
-    des Kopfes liegt: wer die ganze Datei liest, findet ihn und faellt hier
-    durch. Die erste Fassung dieses Tests legte den Zeitstempel in Zeile 1 —
-    sie war damit auch ohne Lesegrenze gruen und prueft nichts (Sabotage-Probe
-    22.08.2026).
+    This is checked with a file whose timestamp lies ON PURPOSE outside
+    the head: whoever reads the whole file finds it and fails here.
+    The first version of this test put the timestamp in line 1 —
+    so it was green even without a read limit and checked nothing (sabotage probe
+    2026-08-22).
     """
     session, subdir = _make_session(tmp_path)
     path = subdir / "agent-atief.jsonl"
@@ -171,13 +171,13 @@ def test_only_the_head_of_a_run_is_read(tmp_path):
     runs = tc.subagent_runs(session)
 
     assert len(runs) == 1
-    assert runs[0]["startedAt"] is None, "die ganze Datei wurde gelesen"
+    assert runs[0]["startedAt"] is None, "the whole file was read"
 
 
 def test_the_start_time_comes_from_the_head(tmp_path):
-    """Gegenprobe zum Test darueber: liegt der Zeitstempel IM Kopf, wird er
-    auch gefunden. Ohne diese Haelfte koennte die Lesegrenze auf 0 stehen und
-    der Test oben bliebe gruen."""
+    """Counter-check to the test above: if the timestamp lies IN the head, it is
+    found too. Without this half the read limit could be set to 0 and
+    the test above would stay green."""
     session, subdir = _make_session(tmp_path)
     _write_run(subdir, "aoben", {"agentType": "a"}, started="2026-08-22T09:00:00.000Z")
 

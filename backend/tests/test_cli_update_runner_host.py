@@ -1,8 +1,8 @@
-"""Host-Tool-Update-Pfad (grok) + kimi-sha-Auflösung im cli_update_runner.
+"""Host-tool update path (grok) + kimi sha resolution in the cli_update_runner.
 
-Host-Tools ("host": True in TOOLS) haben kein Docker-Image: der Runner ruft
-`POST /host-cli/update` auf der Bridge (brew upgrade) und pollt
-`/host-cli/update/status` — keine Recreate-Phase, kein Image-Build.
+Host tools ("host": True in TOOLS) have no Docker image: the runner calls
+`POST /host-cli/update` on the bridge (brew upgrade) and polls
+`/host-cli/update/status` — no recreate phase, no image build.
 """
 import json
 from unittest.mock import AsyncMock, patch
@@ -56,15 +56,15 @@ async def test_grok_host_update_happy_path(async_session, fake_redis):
     ) as mocks:
         await runner.run_update("grok", session=async_session)
 
-    # Phasen: manifest → build (brew) → done — KEIN recreate.
+    # Phases: manifest → build (brew) → done — NO recreate.
     assert phases == ["manifest", "build", "build", "done"] or phases[0] == "manifest"
     assert "recreate" not in phases
     assert phases[-1] == "done"
-    # Kein Image-Build-Endpoint berührt, keine Agent-Recreates.
+    # No image-build endpoint touched, no agent recreates.
     assert all(not p.startswith("/agent-images") for p in called_paths)
     mocks["mark"].assert_not_awaited()
     mocks["recreate"].assert_not_awaited()
-    # Manifest wurde auf die brew-Version gebumpt.
+    # Manifest was bumped to the brew version.
     assert manifest.read()["grok"]["version"] == "0.2.111"
 
     progress = await _read_progress(fake_redis)
@@ -100,18 +100,18 @@ async def test_grok_host_update_failure_rolls_manifest_back(async_session, fake_
     ):
         await runner.run_update("grok", session=async_session)
 
-    # brew scheiterte VOR dem Binary-Tausch → Manifest zurückgerollt.
+    # brew failed BEFORE the binary swap → manifest rolled back.
     assert manifest.read()["grok"]["version"] == "0.2.93"
     progress = await _read_progress(fake_redis)
     assert progress["phase"] == "failed"
 
 
 async def test_kimi_sha_refetched_when_cache_has_none(async_session, fake_redis):
-    """Cache-Hit liefert keine sha — der Runner muss sie fürs kimi-Manifest
-    upstream nachladen (offizieller Manifest-Pin, kein TOFU)."""
+    """Cache hit supplies no sha — the runner must fetch it for the kimi manifest
+    from upstream (official manifest pin, no TOFU)."""
     manifest = FakeManifest({"kimi": {"version": "0.29.1"}})
 
-    # Update-Check-Cache mit latest, aber ohne sha (so schreibt ihn der Checker).
+    # Update-check cache with latest but without sha (the way the checker writes it).
     await fake_redis.set(
         RedisKeys.cli_versions_cache(),
         json.dumps({"kimi": {"latest": "0.30.0"}}),

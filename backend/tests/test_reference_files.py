@@ -1,4 +1,4 @@
-"""ADR-053: Referenz-Dateien für Tasks & Projekte (Upload, Vererbung, Dispatch)."""
+"""ADR-053: reference files for tasks & projects (upload, inheritance, dispatch)."""
 import io
 import uuid
 
@@ -16,7 +16,7 @@ from tests.conftest import test_engine
 
 @pytest.fixture
 def refs_root(tmp_path, monkeypatch):
-    """Alle mc_home()-Aufrufe auf ein Temp-Verzeichnis umbiegen."""
+    """Redirect all mc_home() calls to a temp directory."""
     from app.config import settings
     monkeypatch.setattr(settings, "home_host", str(tmp_path))
     return tmp_path / ".mc" / "references"
@@ -53,12 +53,12 @@ async def test_upload_list_download_delete_roundtrip(auth_client: AsyncClient, r
     r = await auth_client.post(
         "/api/v1/references/upload",
         files=_png(),
-        data={"task_id": str(task.id), "note": "So soll das Layout aussehen"},
+        data={"task_id": str(task.id), "note": "This is what the layout should look like"},
     )
     assert r.status_code == 201, r.text
     ref = r.json()
     assert ref["original_name"] == "beispiel.png"
-    assert ref["note"] == "So soll das Layout aussehen"
+    assert ref["note"] == "This is what the layout should look like"
     assert ref["abs_path"].endswith(ref["rel_path"])
     assert (refs_root / ref["rel_path"]).is_file()
 
@@ -79,7 +79,7 @@ async def test_upload_list_download_delete_roundtrip(auth_client: AsyncClient, r
 async def test_upload_validation(auth_client: AsyncClient, refs_root):
     _, _, task = await _mk_entities()
 
-    # MIME nicht erlaubt
+    # MIME not allowed
     r = await auth_client.post(
         "/api/v1/references/upload",
         files={"file": ("x.exe", io.BytesIO(b"MZ"), "application/x-msdownload")},
@@ -95,7 +95,7 @@ async def test_upload_validation(auth_client: AsyncClient, refs_root):
     )
     assert r2.status_code == 400
 
-    # task_id UND project_id → 400
+    # task_id AND project_id → 400
     r3 = await auth_client.post(
         "/api/v1/references/upload",
         files=_png(),
@@ -153,13 +153,13 @@ async def test_dispatch_context_lists_reference_paths(refs_root, fake_redis, aut
     assert "vorlage.png" in ctx.reference_files_context
     assert "brand.png" in ctx.reference_files_context  # vom Projekt geerbt
     assert "Referenz-Layout" in ctx.reference_files_context
-    assert str(refs_root) in ctx.reference_files_context  # absolute Pfade
+    assert str(refs_root) in ctx.reference_files_context  # absolute paths
 
 
 @pytest.mark.asyncio
 async def test_html_and_svg_uploads_rejected(auth_client: AsyncClient, refs_root):
-    """Review M1: aktive Inhalte wären Stored XSS via inline-servierendem
-    Files-Browser — html/svg sind hart verboten."""
+    """Review M1: active content would be stored XSS via the inline-serving
+    files browser — html/svg are strictly forbidden."""
     _, _, task = await _mk_entities()
     for name, mime in (("x.html", "text/html"), ("x.svg", "image/svg+xml")):
         r = await auth_client.post(
@@ -167,7 +167,7 @@ async def test_html_and_svg_uploads_rejected(auth_client: AsyncClient, refs_root
             files={"file": (name, io.BytesIO(b"<svg/>"), mime)},
             data={"task_id": str(task.id)},
         )
-        assert r.status_code == 415, f"{mime} muss abgelehnt werden"
+        assert r.status_code == 415, f"{mime} must be rejected"
 
 
 @pytest.mark.asyncio
@@ -214,7 +214,7 @@ async def test_defer_dispatch_skips_auto_dispatch_then_manual(auth_client: Async
 
 @pytest.mark.asyncio
 async def test_compose_renderer_mounts_references_for_all_agents():
-    """Review C1: ohne den Mount sind die Directive-Pfade im Docker-Fleet tot."""
+    """Review C1: without the mount the directive paths are dead in the Docker fleet."""
     from app.services.compose_renderer import (
         _build_new_agent_block, _ensure_references_volume,
     )
@@ -222,7 +222,7 @@ async def test_compose_renderer_mounts_references_for_all_agents():
     block = _build_new_agent_block("worker", "mc-claude-agent:latest", False)
     assert "${HOME}/.mc/references:${HOME}/.mc/references:ro" in block
 
-    # Bestehender Service-Body ohne references-Mount → wird injiziert (idempotent)
+    # Existing service body without a references mount → is injected (idempotent)
     body = [
         "    environment:",
         "      - AGENT_NAME=worker",
@@ -252,8 +252,8 @@ async def test_task_delete_removes_references(auth_client: AsyncClient, refs_roo
         rows = (await s.exec(
             select(ReferenceFile).where(ReferenceFile.task_id == task.id)
         )).all()
-        # Live-Smoke-Fund: file_index.task_id-FK blockte den Task-Delete auf
-        # Postgres (500) — Index-Provenance muss gelöst/entfernt sein.
+        # Live smoke finding: the file_index.task_id FK blocked the task delete on
+        # Postgres (500) — the index provenance must be detached/removed.
         from app.models.file_index import FileIndexEntry
         idx = (await s.exec(
             select(FileIndexEntry).where(FileIndexEntry.task_id == task.id)

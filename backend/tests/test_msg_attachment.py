@@ -109,9 +109,9 @@ async def test_msg_with_vault_path_mirrors_the_file_and_says_so(
 async def test_msg_on_current_task_route_carries_the_attachment_too(
     client: AsyncClient, vault: Path
 ):
-    """Beide mc-msg-Routen nutzen denselben Aufloeser — ohne aktiven Task
-    faellt /tasks/current/messages auf den DM-Thread zurueck (sofern einer
-    existiert) und muss die Datei genauso mitnehmen."""
+    """Both mc-msg routes use the same resolver — without an active task
+    /tasks/current/messages falls back to the DM thread (if one
+    exists) and must carry the file along just the same."""
     from app.services.messaging import ensure_dm_thread
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
@@ -175,7 +175,7 @@ async def test_msg_without_vault_path_is_byte_for_byte_unchanged(
     ) as mirror:
         resp = await client.post(
             f"/api/v1/agent/threads/{thread.id}/messages",
-            json={"body": "nur Text"},
+            json={"body": "text only"},
             headers=_auth(token),
         )
 
@@ -184,5 +184,5 @@ async def test_msg_without_vault_path_is_byte_for_byte_unchanged(
         msg = (
             await s.exec(select(Message).where(Message.thread_id == thread.id))
         ).one()
-    assert msg.body == "nur Text"
+    assert msg.body == "text only"
     assert mirror.await_args.kwargs["attachment"] is None

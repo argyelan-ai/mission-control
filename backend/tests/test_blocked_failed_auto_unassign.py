@@ -94,7 +94,7 @@ async def test_apply_terminal_unassign_blocked_without_callback_preserves_assign
         await s.refresh(agent)
 
     # Post-PR-#111: assignment stays, only the lock is released
-    assert changed is False, "blocked darf nicht mehr unassignen"
+    assert changed is False, "blocked must no longer unassign"
     assert task.assigned_agent_id == agent_id, "Worker bleibt assigned fuer Resume"
     assert agent.current_task_id is None, "Lock wird trotzdem freigegeben"
     # run_state change only happens if the old state was "running" or None

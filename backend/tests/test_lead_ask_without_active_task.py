@@ -1,14 +1,14 @@
-"""`mc ask` without an active task (W5-C) — a Board Lead between cards has
+"""`mc ask` without an active task (W5-C) — a board lead between cards has
 no `agent.current_task_id`, and `POST /tasks/current/ask` hard-refused that
 with a 409 for everyone alike (see test_mc_ask.py::test_no_current_task_
-returns_409). That left a Lead as mute as a worker with nothing to ask
+returns_409). That left a lead as mute as a worker with nothing to ask
 about — exactly when an orchestrator most needs to escalate.
 
-Scoped to Scope.TASKS_MANAGE (Leads/orchestrators): such an agent without a
-current task now gets its DM thread (kind="dm", agent_id=self) — the Mark
+Scoped to Scope.TASKS_MANAGE (leads/orchestrators): such an agent without a
+current task now gets its DM thread (kind="dm", agent_id=self) — the operator
 <-> agent conversation (see app/models/thread.py's uq_threads_dm_per_agent:
-"Ein Agent hat hoechstens EINEN DM-Thread mit dem Operator") — created on
-demand if needed. Posting there IS reaching Mark, the same way PR #496 used
+"An agent has at most ONE DM thread with the operator") — created on
+demand if needed. Posting there IS reaching the operator, the same way PR #496 used
 thread participation as proof of delivery instead of a fabricated assertion.
 A plain worker without the scope keeps the original 409 (regression-pinned
 in test_mc_ask.py, untouched by this change).
@@ -63,7 +63,7 @@ async def test_lead_without_active_task_ask_lands_on_dm_thread_with_mark(
 
     resp = await client.post(
         "/api/v1/agent/tasks/current/ask",
-        json={"question": "Karte X haengt seit 2h in review — eskalieren?"},
+        json={"question": "Card X has been stuck in review for 2h — escalate?"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 201, resp.text
@@ -83,7 +83,7 @@ async def test_lead_without_active_task_ask_lands_on_dm_thread_with_mark(
         ).one()
         assert message.thread_id == dm.id
         assert message.message_type == "question"
-        assert message.body == "Karte X haengt seit 2h in review — eskalieren?"
+        assert message.body == "Card X has been stuck in review for 2h — escalate?"
         assert message.question_meta["awaiting"] is True
 
 
@@ -95,7 +95,7 @@ async def test_worker_without_tasks_manage_still_gets_409(client: AsyncClient):
 
     resp = await client.post(
         "/api/v1/agent/tasks/current/ask",
-        json={"question": "Darf ich das ohne Task?"},
+        json={"question": "May I do this without a task?"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 409, resp.text

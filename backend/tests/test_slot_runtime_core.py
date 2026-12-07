@@ -1,25 +1,25 @@
-"""Slot-Runtime, Kern (ADR-078) — „der Agent hängt an der Box, nicht am Rezept".
+"""Slot runtime, core (ADR-078) — "the agent hangs on the box, not on the recipe".
 
-Was hier abgesichert wird — und jede Prüfung MIT Sabotage-Probe, also einem
-Gegenfall, der ohne die neue Regel durchgeht:
+What is secured here — and every check WITH a sabotage probe, i.e. a
+counter-case that passes without the new rule:
 
-  * eine Slot-Zeile ist nie die Instanz eines Rezepts (``recipe_matches_runtime``),
-  * eine Slot-Zeile belegt nie eine Box (``load_fleet_state.occupied``),
-  * eine Slot-Zeile ist nie Verdrängungsopfer (``ensure_exclusive_host``),
-  * eine Slot-Zeile wird nie wiederbelebt (``_autostart_target`` /
+  * a slot row is never the instance of a recipe (``recipe_matches_runtime``),
+  * a slot row never occupies a box (``load_fleet_state.occupied``),
+  * a slot row is never a displacement victim (``ensure_exclusive_host``),
+  * a slot row is never revived (``_autostart_target`` /
     ``_maybe_auto_recover``),
-  * der Drift-Wächter folgt ihr IMMER, auch ohne Anker
+  * the drift guard ALWAYS follows it, even without an anchor
     (``_served_answer_is_own``),
-  * der Umschalter setzt den Übergangs-Marker auf die Slot-Zeile und schreibt
-    Modell + Fenster sofort hinein,
-  * das Bereitschafts-Tor verschiebt eine Zustellung, solange der Marker steht,
-  * ``ensure_slot_runtimes`` ist idempotent, hängt cli-bridge-Agenten um (auch
-    von ``enabled = false``-Zeilen) und lässt Cloud-/Kimi-Agenten in Ruhe,
-  * Migration 0194 (Quelltext-Ebene): eine Spalte, Server-Default, Downgrade
-    nimmt sie zurück, keine Datenzeilen.
+  * the switcher puts the transition marker on the slot row and writes
+    model + window into it immediately,
+  * the readiness gate defers a delivery as long as the marker is set,
+  * ``ensure_slot_runtimes`` is idempotent, re-hangs cli-bridge agents (also
+    from ``enabled = false`` rows) and leaves cloud/Kimi agents alone,
+  * migration 0194 (source level): one column, server default, downgrade
+    takes it back, no data rows.
 
-Testdaten heissen box-a / box-b / recipe-x / agent-a. Kein Netz: Health-Probe
-und ``start_runtime`` werden ersetzt.
+Test data are called box-a / box-b / recipe-x / agent-a. No network: health probe
+and ``start_runtime`` are replaced.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ async def _recipe_runtime(
 
 
 async def _slot_runtime(session: AsyncSession, host: Host, **kw) -> Runtime:
-    """Eine Slot-Zeile nach Vertrag (ADR-078) — ohne Anker, ohne Startbefehl."""
+    """A slot row per contract (ADR-078) — no anchor, no start command."""
     fields = dict(
         display_name=f"{host.display_name} :8000",
         runtime_type="openai_compatible",
@@ -129,15 +129,15 @@ async def _agent(session: AsyncSession, rt: Runtime | None, **kw) -> Agent:
     return agent
 
 
-# ── 1. Die Slot-Zeile matcht nie ein Rezept ──────────────────────────────────
+# ── 1. The slot row never matches a recipe ──────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_slot_row_never_matches_a_recipe(session):
-    """Gleicher ``model_identifier`` — und trotzdem kein Match.
+    """Same ``model_identifier`` — and still no match.
 
-    Ohne diesen Riegel hielte der Umschalter die Slot-Zeile für die Instanz des
-    laufenden Rezepts und lehnte den nächsten Start mit „Start command missing" ab.
+    Without this latch the switcher would take the slot row for the instance of the
+    running recipe and reject the next start with "Start command missing".
     """
     host = await _host(session)
     recipe = await _recipe(session)
@@ -145,18 +145,18 @@ async def test_slot_row_never_matches_a_recipe(session):
 
     assert recipe_switcher.recipe_matches_runtime(recipe, slot) is False
 
-    # Sabotage: dieselbe Zeile ohne das Kennzeichen WÜRDE matchen — die Prüfung
-    # hängt also wirklich an is_slot und nicht an einer Nebenbedingung.
+    # Sabotage: the same row without the flag WOULD match — so the check
+    # really hangs on is_slot and not on a side condition.
     slot.is_slot = False
     assert recipe_switcher.recipe_matches_runtime(recipe, slot) is True
 
 
-# ── 2. Die Slot-Zeile ist nie eine Belegung ──────────────────────────────────
+# ── 2. The slot row is never an occupation ───────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_slot_row_is_never_an_occupancy(session):
-    """Eine Box darf sich nicht durch ihre eigene Slot-Zeile belegt halten."""
+    """A box must not keep itself occupied through its own slot row."""
     host = await _host(session)
     await _recipe(session)
     slot = await _slot_runtime(session, host)
@@ -166,7 +166,7 @@ async def test_slot_row_is_never_an_occupancy(session):
     assert state.occupied.get(host.id) is None
     assert [rt.slug for rt in state.runtimes] == []
 
-    # Sabotage: ohne das Kennzeichen taucht genau dieselbe Zeile als Belegung auf.
+    # Sabotage: without the flag exactly the same row shows up as an occupation.
     slot.is_slot = False
     session.add(slot)
     await session.commit()
@@ -175,15 +175,15 @@ async def test_slot_row_is_never_an_occupancy(session):
     assert [rt.slug for rt in state.occupied.get(host.id, [])] == [slot.slug]
 
 
-# ── 3. Die Slot-Zeile ist nie Verdrängungsopfer ──────────────────────────────
+# ── 3. The slot row is never a displacement victim ───────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_slot_row_is_never_evicted(session):
-    """``ensure_exclusive_host`` fasst eine Slot-Zeile nicht an.
+    """``ensure_exclusive_host`` does not touch a slot row.
 
-    Selbst wenn jemand ihr versehentlich ``exclusive_memory`` gesetzt hat: es
-    gäbe nichts zu stoppen, und ein fehlgeschlagener Stopp bräche den Start ab.
+    Even if someone accidentally set ``exclusive_memory`` on it: there
+    would be nothing to stop, and a failed stop would abort the start.
     """
     host = await _host(session)
     slot = await _slot_runtime(session, host, exclusive_memory=True)
@@ -196,9 +196,9 @@ async def test_slot_row_is_never_evicted(session):
         return {"ok": True}
 
     async def _fake_stop(runtime_dict, **_kw):
-        # Die Slot-Zeile ist ``openai_compatible`` — ihr Stopp-Pfad wäre der
-        # allgemeine ``stop_runtime``, nicht die Docker-Räumung. Beide Wege
-        # werden mitgeschrieben, sonst wäre die Sabotage-Probe blind.
+        # The slot row is ``openai_compatible`` — its stop path would be the
+        # general ``stop_runtime``, not the Docker cleanup. Both paths
+        # are recorded, otherwise the sabotage probe would be blind.
         stop_calls.append(runtime_dict.get("id") or runtime_dict.get("slug"))
         return {"ok": True}
 
@@ -220,7 +220,7 @@ async def test_slot_row_is_never_evicted(session):
     assert result["ok"] is True
     assert slot.slug not in stop_calls
 
-    # Sabotage: ohne das Kennzeichen wäre genau diese Zeile gestoppt worden.
+    # Sabotage: without the flag exactly this row would have been stopped.
     slot.is_slot = False
     session.add(slot)
     await session.commit()
@@ -233,12 +233,12 @@ async def test_slot_row_is_never_evicted(session):
     assert slot.slug in stop_calls
 
 
-# ── 4. Die Slot-Zeile wird nie wiederbelebt ──────────────────────────────────
+# ── 4. The slot row is never revived ──────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_slot_row_is_never_auto_recovered(session, isolate_redis_singleton):
-    """Weder Autostart-Ziel noch Auto-Recovery-Start."""
+    """Neither an autostart target nor an auto-recovery start."""
     from app.services.runtime_watcher import RuntimeWatcher
 
     host = await _host(
@@ -255,7 +255,7 @@ async def test_slot_row_is_never_auto_recovered(session, isolate_redis_singleton
         await watcher._maybe_auto_recover(session, isolate_redis_singleton, slot, fails=3)
     assert started.await_count == 0
 
-    # Sabotage: eine gewöhnliche Rezept-Zeile derselben Box IST ein Ziel.
+    # Sabotage: an ordinary recipe row of the same box IS a target.
     normal = await _recipe_runtime(
         session, "recipe-x-box-a", host, model_identifier=recipe.model_identifier
     )
@@ -263,16 +263,16 @@ async def test_slot_row_is_never_auto_recovered(session, isolate_redis_singleton
     assert host_row is not None and matched is not None
 
 
-# ── 5. Drift folgt ohne Anker ────────────────────────────────────────────────
+# ── 5. Drift follows without an anchor ────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_slot_row_follows_drift_without_anchor(session):
-    """``_served_answer_is_own`` sagt für eine Slot-Zeile immer ja.
+    """``_served_answer_is_own`` always says yes for a slot row.
 
-    Der Gegenfall ist der schärfste: eine ankerlose ``ssh_process``-Zeile gilt
-    sonst ausdrücklich als NICHT eigen (sonst schriebe der Wächter ihr das
-    Modell des Nachbarn auf demselben Port zu).
+    The counter-case is the sharpest: an anchorless ``ssh_process`` row otherwise
+    explicitly counts as NOT own (else the guard would attribute the
+    neighbour's model on the same port to it).
     """
     from app.services.runtime_watcher import RuntimeWatcher
 
@@ -284,17 +284,17 @@ async def test_slot_row_follows_drift_without_anchor(session):
 
     assert await watcher._served_answer_is_own(session, slot) is True
 
-    # Sabotage: ohne das Kennzeichen ist dieselbe Zeile nicht „eigen".
+    # Sabotage: without the flag the same row is not "own".
     slot.is_slot = False
     assert await watcher._served_answer_is_own(session, slot) is False
 
 
-# ── 6. Der Umschalter setzt den Marker und schreibt sofort ───────────────────
+# ── 6. The switcher sets the marker and writes immediately ───────────────────
 
 
 @pytest.mark.asyncio
 async def test_recipe_start_marks_and_writes_slot_row(session):
-    """Marker auf der Slot-Zeile + Modell/Fenster sofort in der Zeile."""
+    """Marker on the slot row + model/window immediately in the row."""
     from app.services import runtime_grace
 
     host = await _host(session)
@@ -320,14 +320,14 @@ async def test_recipe_start_marks_and_writes_slot_row(session):
     await session.refresh(slot)
     assert slot.model_identifier == "org/neu"
     assert slot.max_context_len == 262144
-    # Der Name trägt das laufende Modell — sonst zeigt die Oberfläche nach dem
-    # ersten Wechsel etwas Falsches.
+    # The name carries the running model — otherwise the UI shows something wrong after the
+    # first switch.
     assert "org/neu" in slot.display_name
 
 
 @pytest.mark.asyncio
 async def test_failed_recipe_start_clears_the_slot_marker(session):
-    """Sabotage-Probe: kein Start = kein „wechselt gerade" für 20 Minuten."""
+    """Sabotage probe: no start = no "switching right now" for 20 minutes."""
     from app.services import runtime_grace
 
     host = await _host(session)
@@ -350,7 +350,7 @@ async def test_failed_recipe_start_clears_the_slot_marker(session):
     assert cleared == [slot.slug]
 
 
-# ── 7. Das Bereitschafts-Tor ─────────────────────────────────────────────────
+# ── 7. The readiness gate ─────────────────────────────────────────────────
 
 
 async def _task(session: AsyncSession) -> Task:
@@ -385,7 +385,7 @@ async def test_readiness_gate_defers_while_the_marker_stands(session):
     )
     assert allowed is False
 
-    # Marker weg, keine Probe bekannt → wieder frei (kein Warten nach Neustart).
+    # Marker gone, no probe known → free again (no waiting after a restart).
     await runtime_grace.clear_switching(slot.slug)
     allowed = await _check_runtime_readiness(
         task, agent, session, task.board_id, str(agent.id)
@@ -422,9 +422,9 @@ async def test_readiness_gate_defers_when_the_last_probe_saw_nothing(
 
 @pytest.mark.asyncio
 async def test_readiness_gate_leaves_every_other_binding_alone(session):
-    """Sabotage: derselbe Marker, aber der Agent hängt NICHT an einer Slot-Zeile.
+    """Sabotage: the same marker, but the agent does NOT hang on a slot row.
 
-    Ohne diese Probe könnte das Tor unbemerkt die ganze Flotte anhalten.
+    Without this probe the gate could silently halt the whole fleet.
     """
     from app.services import runtime_grace
     from app.services.dispatch_delivery import _check_runtime_readiness
@@ -441,7 +441,7 @@ async def test_readiness_gate_leaves_every_other_binding_alone(session):
         task, agent, session, task.board_id, str(agent.id)
     ) is True
 
-    # Und ein Agent ganz ohne Runtime ebenfalls.
+    # And an agent without any runtime as well.
     free = await _agent(session, None, name="agent-b")
     assert await _check_runtime_readiness(
         task, free, session, task.board_id, str(agent.id)
@@ -457,8 +457,8 @@ async def test_ensure_slot_runtimes_creates_and_rebinds_idempotently(session):
     active = await _recipe_runtime(
         session, "recipe-x-box-a", host, model_identifier="org/recipe-x"
     )
-    # Eine STILLGELEGTE Rezept-Zeile — genau der Fall, der Agenten mit in den
-    # Ruhestand nahm.
+    # A RETIRED recipe row — exactly the case that took agents with it into
+    # retirement.
     retired = await _recipe_runtime(
         session, "recipe-y-box-a", host, enabled=False, model_identifier="org/recipe-y"
     )
@@ -475,7 +475,7 @@ async def test_ensure_slot_runtimes_creates_and_rebinds_idempotently(session):
     assert slot.runtime_type == "openai_compatible"
     assert slot.launch_command is None and slot.container_name is None
     assert slot.exclusive_memory is False and slot.autostart_supported is False
-    assert slot.host_id == host.id  # bleibt gesetzt: die langen omp-Zeitgeber
+    assert slot.host_id == host.id  # stays set: the long omp timers
     assert slot.endpoint == active.endpoint
 
     for agent in (on_active, on_retired):
@@ -483,7 +483,7 @@ async def test_ensure_slot_runtimes_creates_and_rebinds_idempotently(session):
         assert agent.runtime_id == slot.id
         assert agent.pending_runtime_sync is True
 
-    # Zweiter Lauf: nichts Neues, nichts umgehängt.
+    # Second run: nothing new, nothing re-hung.
     again = await slot_runtimes.ensure_slot_runtimes(session)
     assert again == {"created": [], "rebound": [], "skipped_no_endpoint": []}
     rows = (await session.exec(select(Runtime).where(Runtime.is_slot == True))).all()  # noqa: E712
@@ -492,7 +492,7 @@ async def test_ensure_slot_runtimes_creates_and_rebinds_idempotently(session):
 
 @pytest.mark.asyncio
 async def test_ensure_slot_runtimes_leaves_cloud_and_kimi_agents_alone(session):
-    """Nur cli-bridge-Agenten an Rezept-Zeilen DIESER Box werden umgehängt."""
+    """Only cli-bridge agents on recipe rows of THIS box are re-hung."""
     host = await _host(session)
     active = await _recipe_runtime(session, "recipe-x-box-a", host)
     cloud_rt = Runtime(
@@ -519,8 +519,8 @@ async def test_ensure_slot_runtimes_leaves_cloud_and_kimi_agents_alone(session):
     host_agent = await _agent(
         session, active, name="agent-host", agent_runtime="host", harness="omp"
     )
-    # Ein claude-Agent, der (fälschlich) an der Rezept-Zeile der Box hängt,
-    # darf trotzdem nicht auf eine OpenAI-Zeile wandern.
+    # A claude agent that (wrongly) hangs on the recipe row of the box
+    # must still not migrate to an OpenAI row.
     wrong_harness = await _agent(
         session, active, name="agent-claude", harness="claude"
     )
@@ -542,13 +542,13 @@ async def test_ensure_slot_runtimes_leaves_cloud_and_kimi_agents_alone(session):
 
 @pytest.mark.asyncio
 async def test_box_without_command_driven_runtime_gets_no_slot(session):
-    """Sabotage: eine Box, auf der keine Rezepte wechseln, bekommt nichts."""
+    """Sabotage: a box on which no recipes switch gets nothing."""
     host = await _host(session, slug="box-b")
     summary = await slot_runtimes.ensure_slot_runtimes(session)
     assert summary["created"] == []
     assert await slot_runtimes.find_slot_runtime(session, host.id) is None
 
-    # …aber eine Box mit ausdrücklicher Head-Rolle schon.
+    # …but a box with an explicit head role does.
     host.role = "head"
     session.add(host)
     await session.commit()
@@ -556,16 +556,16 @@ async def test_box_without_command_driven_runtime_gets_no_slot(session):
     assert summary["created"] == ["box-b-slot"]
 
 
-# ── 9. Der Nachzügler-Wächter umgeht das Tor nicht ───────────────────────────
+# ── 9. The straggler guard does not bypass the gate ──────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_undispatched_watchdog_respects_the_gate(session):
-    """``_check_undispatched_tasks`` ist der ZWEITE Weg zum Agenten.
+    """``_check_undispatched_tasks`` is the SECOND way to the agent.
 
-    Ohne den Riegel dort würde die Aufgabe, die der Dispatch gerade
-    zurückgehalten hat, 30 Sekunden später doch zugestellt — in ein Modell,
-    das noch lädt.
+    Without the latch there, the task that dispatch just
+    held back would be delivered 30 seconds later after all — into a model
+    that is still loading.
     """
     from datetime import timedelta
 
@@ -605,12 +605,12 @@ async def test_undispatched_watchdog_respects_the_gate(session):
     assert delivered.await_count == 1
 
 
-# ── 10. Die Liste zeigt das Kennzeichen, aber keinen Autostart-Knopf ─────────
+# ── 10. The list shows the flag, but no autostart button ─────────────────────
 
 
 @pytest.mark.asyncio
 async def test_runtime_list_exposes_is_slot_without_autostart(async_session, auth_client):
-    """Das Frontend braucht ``is_slot`` — und darf nie einen Autostart anbieten."""
+    """The frontend needs ``is_slot`` — and must never offer an autostart."""
     host = await _host(async_session)
     slot = await _slot_runtime(async_session, host, autostart_supported=True)
 
@@ -639,14 +639,14 @@ def test_migration_0194_adds_one_column_and_takes_it_back():
     assert 'op.drop_column("runtimes", "is_slot")' in source
     assert 'down_revision = "0193_p3_duo_autostart"' in source
     assert 'revision = "0194_runtime_is_slot"' in source
-    # Keine Datenzeilen: welche Boxen es gibt, ist Instanz-Sache.
+    # No data rows: which boxes exist is up to the instance.
     for verb in ("INSERT", "UPDATE", "op.execute", "op.bulk_insert"):
         assert verb not in source, verb
 
 
 @pytest.mark.asyncio
 async def test_model_defaults_is_slot_to_false(session):
-    """Jede bestehende Zeile bleibt ohne Anpassung gültig."""
+    """Every existing row stays valid without adjustment."""
     rt = Runtime(
         slug="recipe-x-box-a",
         display_name="X",
@@ -660,26 +660,26 @@ async def test_model_defaults_is_slot_to_false(session):
     assert rt.to_registry_dict()["is_slot"] is False
 
 
-# ── 12. Nachbesserungen aus dem adversarialen Review (05.09.2026) ────────────
+# ── 12. Fixes from the adversarial review (2026-09-05) ───────────────────────
 
 
 @pytest.mark.asyncio
 async def test_auto_recovery_riegel_haelt_auch_ohne_den_autostart_riegel(
     session, isolate_redis_singleton
 ):
-    """H/N1: der Riegel in ``_maybe_auto_recover`` war ungetestet.
+    """H/N1: the latch in ``_maybe_auto_recover`` was untested.
 
-    Der frühere Test war grün, weil schon ``_autostart_target`` abwies — der
-    zweite Riegel hätte fehlen können, ohne dass es jemand merkt. Hier wird
-    ``_autostart_target`` bewusst überbrückt (er liefert ein gültiges Ziel),
-    sodass NUR noch die ``is_slot``-Prüfung in ``_maybe_auto_recover`` zwischen
-    der Slot-Zeile und einem echten Startversuch steht.
+    The earlier test was green because ``_autostart_target`` already rejected — the
+    second latch could have been missing without anyone noticing. Here
+    ``_autostart_target`` is deliberately bridged (it returns a valid target),
+    so that ONLY the ``is_slot`` check in ``_maybe_auto_recover`` stands between
+    the slot row and a real start attempt.
 
-    Die Zeile trägt hier absichtlich ``vllm_docker``: mit dem vertragsgemässen
-    ``openai_compatible`` würde schon die Engine-Art abweisen, und der Test
-    bewiese wieder nichts. Genau dieser Fall — jemand hat der Slot-Zeile eine
-    Docker-Art gegeben — ist die Lage, für die der Riegel da ist. (Nachgeprüft:
-    ersetzt man ``if runtime.is_slot`` durch ``if False``, wird dieser Test rot.)
+    The row deliberately carries ``vllm_docker`` here: with the contract-conform
+    ``openai_compatible`` the engine kind would already reject, and the test
+    would prove nothing again. Exactly this case — someone gave the slot row a
+    Docker kind — is the situation the latch is there for. (Verified:
+    if you replace ``if runtime.is_slot`` with ``if False``, this test turns red.)
     """
     from app.services.runtime_watcher import RuntimeWatcher
 
@@ -704,7 +704,7 @@ async def test_auto_recovery_riegel_haelt_auch_ohne_den_autostart_riegel(
         await watcher._maybe_auto_recover(session, isolate_redis_singleton, slot, fails=3)
     assert started.await_count == 0
 
-    # Sabotage: NUR das Kennzeichen fällt weg — sonst ändert sich nichts.
+    # Sabotage: ONLY the flag drops out — nothing else changes.
     slot.is_slot = False
     with patch.object(watcher, "_autostart_target", bypass), \
          patch.object(watcher, "_autostart_start", started), \
@@ -722,11 +722,11 @@ async def test_auto_recovery_riegel_haelt_auch_ohne_den_autostart_riegel(
 async def test_watcher_erneuert_den_slot_marker_solange_die_instanz_laedt(
     session, isolate_redis_singleton
 ):
-    """M1: ein 30-Minuten-Kaltstart darf keinen Fehlalarm auslösen.
+    """M1: a 30-minute cold start must not trigger a false alarm.
 
-    Der Grace-Marker lebt 20 Minuten. Solange die REZEPT-Zeile in Grace ist,
-    bekommt die Slot-Zeile ihren Marker neu — beide sterben damit gleichzeitig,
-    statt dass die Slot-Zeile ab Minute 21 ``runtime.unreachable`` feuert.
+    The grace marker lives 20 minutes. As long as the RECIPE row is in grace,
+    the slot row gets its marker renewed — both die at the same time,
+    instead of the slot row firing ``runtime.unreachable`` from minute 21.
     """
     from app.services import runtime_grace
     from app.services.runtime_watcher import RuntimeWatcher
@@ -740,14 +740,14 @@ async def test_watcher_erneuert_den_slot_marker_solange_die_instanz_laedt(
     await watcher._refresh_slot_grace(session, instance, marker)
     assert await runtime_grace.get_switching(slot.slug) is not None
 
-    # Sabotage 1: eine Zeile ohne Box hat keine Slot-Zeile, die sie mitziehen
-    # könnte — und darf trotzdem nicht stolpern.
+    # Sabotage 1: a row without a box has no slot row it could drag along
+    # — and still must not stumble.
     await runtime_grace.clear_switching(slot.slug)
     boxless = await _recipe_runtime(session, "recipe-y", None)
     await watcher._refresh_slot_grace(session, boxless, marker)
     assert await runtime_grace.get_switching(slot.slug) is None
 
-    # Sabotage 2: die Slot-Zeile markiert sich nicht endlos selbst.
+    # Sabotage 2: the slot row does not mark itself endlessly.
     await watcher._refresh_slot_grace(session, slot, marker)
     assert await runtime_grace.get_switching(slot.slug) is None
 
@@ -756,10 +756,10 @@ async def test_watcher_erneuert_den_slot_marker_solange_die_instanz_laedt(
 async def test_probe_runde_zieht_den_slot_marker_wirklich_mit(
     session, isolate_redis_singleton
 ):
-    """M1, Verdrahtung: die Methode allein nuetzt nichts, wenn sie niemand ruft.
+    """M1, wiring: the method alone is useless if nobody calls it.
 
-    Hier laeuft eine echte Probe-Runde: die Rezept-Zeile antwortet nicht und
-    steht in Grace (= laedt). Danach muss die Slot-Zeile denselben Marker haben.
+    A real probe round runs here: the recipe row does not answer and
+    is in grace (= loading). Afterwards the slot row must have the same marker.
     """
     from app.services import runtime_grace
     from app.services.runtime_watcher import RuntimeWatcher
@@ -787,12 +787,12 @@ async def test_probe_runde_zieht_den_slot_marker_wirklich_mit(
 async def test_warnung_feuert_nach_45_minuten_auch_ohne_marker(
     session, isolate_redis_singleton
 ):
-    """H1: die Warnung hing am Grace-Marker — der stirbt nach 20 Minuten.
+    """H1: the warning hung on the grace marker — it dies after 20 minutes.
 
-    Das Alter kommt jetzt aus einem eigenen Zähler, der beim ERSTEN Aufschub
-    gesetzt wird und lange genug lebt. Hier wird er auf „vor 50 Minuten"
-    zurückdatiert, während gar kein Marker mehr steht (nur eine tote Box) —
-    genau die Lage, in der die Warnung früher nie kam.
+    The age now comes from a separate counter that is set at the FIRST deferral
+    and lives long enough. Here it is backdated to "50 minutes ago"
+    while no marker is left at all (just a dead box) —
+    exactly the situation in which the warning never came before.
     """
     from app.redis_client import RedisKeys
     from app.services import dispatch_delivery as dd
@@ -823,7 +823,7 @@ async def test_warnung_feuert_nach_45_minuten_auch_ohne_marker(
     assert allowed is False
     assert events == [("dispatch.deferred_runtime_loading", "warning")]
 
-    # Sabotage: frisch aufgeschoben → nur „info", keine Warnung.
+    # Sabotage: freshly deferred → only "info", no warning.
     await isolate_redis_singleton.delete(dd._DEFER_KEY.format(task_id=str(task.id)))
     events.clear()
     with patch.object(dd, "emit_event", _emit):
@@ -837,8 +837,8 @@ async def test_warnung_feuert_nach_45_minuten_auch_ohne_marker(
 async def test_wartende_aufgabe_erzeugt_hoechstens_alle_5_minuten_ein_ereignis(
     session, isolate_redis_singleton
 ):
-    """M2: der Nachzügler-Wächter fragt alle 30 s — das darf nicht 60 Ereignisse
-    je Wechsel bedeuten."""
+    """M2: the straggler guard asks every 30 s — that must not mean 60 events
+    per switch."""
     from app.redis_client import RedisKeys
     from app.services import dispatch_delivery as dd
 
@@ -862,7 +862,7 @@ async def test_wartende_aufgabe_erzeugt_hoechstens_alle_5_minuten_ein_ereignis(
             )
     assert len(events) == 1, events
 
-    # Nach Ablauf des Fensters kommt genau EIN weiteres Ereignis.
+    # After the window expires exactly ONE further event comes.
     raw = await isolate_redis_singleton.get(dd._DEFER_KEY.format(task_id=str(task.id)))
     doc = json.loads(raw)
     doc["last_event"] = (
@@ -882,7 +882,7 @@ async def test_wartende_aufgabe_erzeugt_hoechstens_alle_5_minuten_ein_ereignis(
 async def test_wartezaehler_wird_geloescht_sobald_die_box_wieder_antwortet(
     session, isolate_redis_singleton
 ):
-    """Sonst zählte der NÄCHSTE Wechsel ab dem alten Startpunkt und warnte sofort."""
+    """Otherwise the NEXT switch would count from the old starting point and warn immediately."""
     from app.redis_client import RedisKeys
     from app.services import dispatch_delivery as dd
 
@@ -912,7 +912,7 @@ async def test_wartezaehler_wird_geloescht_sobald_die_box_wieder_antwortet(
 
 @pytest.mark.asyncio
 async def test_schalter_haelt_den_rueckbau_ueber_den_neustart(session):
-    """H2: ohne Schalter legte der nächste Backend-Start alles wieder an."""
+    """H2: without a switch the next backend start would create everything again."""
     from app.config import settings
 
     host = await _host(session)
@@ -935,9 +935,9 @@ async def test_schalter_haelt_den_rueckbau_ueber_den_neustart(session):
 
 @pytest.mark.asyncio
 async def test_endpunkt_der_slot_zeile_ist_deterministisch(session):
-    """M4: ohne feste Reihenfolge entschied die DB, welchen Endpunkt eine Box bekommt."""
+    """M4: without a fixed order the DB decided which endpoint a box gets."""
     host = await _host(session)
-    # Absichtlich in „falscher" Reihenfolge angelegt.
+    # Deliberately created in "wrong" order.
     await _recipe_runtime(
         session, "recipe-z-box-a", host, endpoint="http://192.0.2.10:9000/v1", ui_order=5
     )
@@ -948,15 +948,15 @@ async def test_endpunkt_der_slot_zeile_ist_deterministisch(session):
     summary = await slot_runtimes.ensure_slot_runtimes(session)
     assert summary["created"] == ["box-a-slot"]
     slot = await slot_runtimes.find_slot_runtime(session, host.id)
-    assert slot.endpoint == "http://192.0.2.10:8000/v1"  # ui_order 1 gewinnt, nie der Zufall
+    assert slot.endpoint == "http://192.0.2.10:8000/v1"  # ui_order 1 wins, never chance
 
 
 @pytest.mark.asyncio
 async def test_ohne_instanz_gewinnt_die_tailscale_adresse(session):
-    """M4: eine LAN-Adresse kann aus dem Container ins Leere laufen.
+    """M4: a LAN address can lead nowhere from inside the container.
 
-    Eine Tailscale-Route auf dem Host kapert genau diese LAN-Adresse — der
-    Wächter warnt später selbst davor und schlägt die Tailscale-Adresse vor.
+    A Tailscale route on the host hijacks exactly this LAN address — the
+    guard itself warns about it later and suggests the Tailscale address.
     """
     host = await _host(
         session, slug="box-b", role="head", ssh_host="192.0.2.20",
@@ -968,7 +968,7 @@ async def test_ohne_instanz_gewinnt_die_tailscale_adresse(session):
     assert slot.endpoint == "http://box-b.vpn.invalid:8000/v1"
 
 
-# ── 13. Der Rückweg (Skript slot_rollback.py) ────────────────────────────────
+# ── 13. The way back (script slot_rollback.py) ───────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -991,8 +991,8 @@ async def test_rollback_haengt_zurueck_und_loescht_die_zeile(session):
 
 @pytest.mark.asyncio
 async def test_rollback_bricht_ab_und_schreibt_nichts_wenn_ein_ziel_fehlt(session):
-    """H3: vorher wurde Agent für Agent committet und die Zeile trotzdem gelöscht
-    — eine Fremdschlüssel-Verletzung im halb fertigen Rückbau."""
+    """H3: previously agent after agent was committed and the row deleted anyway
+    — a foreign-key violation in a half-finished rollback."""
     from scripts import slot_rollback
 
     host = await _host(session)
@@ -1000,7 +1000,7 @@ async def test_rollback_bricht_ab_und_schreibt_nichts_wenn_ein_ziel_fehlt(sessio
     slot_a = await _slot_runtime(session, host)
     ok_agent = await _agent(session, slot_a, name="agent-a")
 
-    # Zweite Box OHNE Rezept-Zeile: für ihren Agenten gibt es kein Ziel.
+    # Second box WITHOUT a recipe row: there is no target for its agent.
     host_b = await _host(session, slug="box-b", role="head")
     slot_b = await _slot_runtime(session, host_b)
     slot_b.slug = "box-b-slot"
@@ -1012,7 +1012,7 @@ async def test_rollback_bricht_ab_und_schreibt_nichts_wenn_ein_ziel_fehlt(sessio
         result = await slot_rollback.rollback(dry_run=False, keep_rows=False)
     assert result < 0
 
-    # NICHTS wurde geschrieben — auch nicht für den Agenten, der ein Ziel hatte.
+    # NOTHING was written — not even for the agent that had a target.
     await session.refresh(ok_agent)
     await session.refresh(lost_agent)
     assert ok_agent.runtime_id == slot_a.id
@@ -1035,16 +1035,16 @@ async def test_rollback_probelauf_schreibt_nichts(session):
         moved = await slot_rollback.rollback(dry_run=True, keep_rows=False)
     assert moved == 1
     await session.refresh(agent)
-    assert agent.runtime_id == slot.id  # unverändert
+    assert agent.runtime_id == slot.id  # unchanged
     rows = (await session.exec(select(Runtime).where(Runtime.is_slot == True))).all()  # noqa: E712
     assert len(rows) == 1
 
 
 def _session_factory(existing):
-    """Das Skript öffnet seine eigene Sitzung — im Test ist es dieselbe.
+    """The script opens its own session — in the test it is the same one.
 
-    ``AsyncSession(engine, ...)`` als Kontext-Manager nachgebildet, damit das
-    Skript unverändert laufen kann und der Test danach denselben Zustand sieht.
+    ``AsyncSession(engine, ...)`` is re-created as a context manager so that the
+    script can run unchanged and the test afterwards sees the same state.
     """
     class _Factory:
         def __init__(self, *_a, **_kw):

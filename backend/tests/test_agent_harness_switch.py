@@ -169,9 +169,9 @@ async def test_harness_change_forces_image_change(async_session):
 
 @pytest.mark.asyncio
 async def test_switch_to_pluginless_harness_warns_about_plugins(async_session):
-    """ADR-084: der Wechsel muss seine Folgen melden — ein Agent mit
-    zugewiesenen CLI-Plugins bekommt beim Wechsel auf einen Harness ohne
-    Plugin-Unterstuetzung eine SICHTBARE Warnung im SwitchResult."""
+    """ADR-084: the switch must report its consequences — an agent with
+    assigned CLI plugins gets a VISIBLE warning in the SwitchResult when
+    switching to a harness without plugin support."""
     rt_omp = await _mk_runtime(async_session, slug="omp-warn", runtime_type="omp")
     agent = await _mk_agent(async_session, runtime_id=rt_omp.id, cli_plugins=["plug@src"])
     agent.harness = "claude"
@@ -191,8 +191,8 @@ async def test_switch_to_pluginless_harness_warns_about_plugins(async_session):
 
 @pytest.mark.asyncio
 async def test_switch_between_plugin_harnesses_warns_nothing(async_session):
-    """Gegenrichtung: claude -> openclaude unterstuetzt Plugins weiter —
-    keine Capability-Warnung darf erscheinen."""
+    """Opposite direction: claude -> openclaude still supports plugins —
+    no capability warning may appear."""
     rt = await _mk_runtime(async_session, slug="cloud-warn", runtime_type="cloud")
     agent = await _mk_agent(async_session, runtime_id=rt.id, cli_plugins=["plug@src"])
     agent.harness = "claude"

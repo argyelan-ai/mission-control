@@ -62,10 +62,10 @@ class TestParserAcceptsPositionalTaskId:
         parser = build_parser()
         args = parser.parse_args([
             "blocked", "00dd72aa-53f4-4041-9cd0-46b4c3f4ef11",
-            "--question", "Wie soll ich vorgehen?",
+            "--question", "How should I proceed?",
         ])
         assert args.task_id == "00dd72aa-53f4-4041-9cd0-46b4c3f4ef11"
-        assert args.question == "Wie soll ich vorgehen?"
+        assert args.question == "How should I proceed?"
 
     def test_failed_with_positional_task_id_and_reason(self):
         from mc_cli.__main__ import build_parser
@@ -145,7 +145,7 @@ class TestEndToEndDispatch:
         assert rc == 0
         assert captured["task_id_in_args"] == "positional-task"
         assert captured["task_id_in_cfg"] == "positional-task", (
-            f"main() sollte cfg.task_id mit positional arg ueberschreiben. "
+            f"main() should override cfg.task_id with the positional arg. "
             f"Got cfg.task_id={captured['task_id_in_cfg']}"
         )
 

@@ -12,8 +12,8 @@ _REFLECTION_BODY = (
     "## Was wurde gemacht\nPredone-Fixture Test\n\n"
     "## Was hat funktioniert\nChecklist-Flow geprueft\n\n"
     "## Was war unklar\nNichts — reiner Validation-Test\n\n"
-    "## Lesson fuer Agent-Memory\n"
-    "Checklist-Validation laeuft vor Reflection-Guard — beide muessen passieren."
+    "## Lesson fuer Agent-Memory\n"  # lang-de-ok: reflection heading is a wire format
+    "Checklist validation runs before the reflection guard — both must pass."
 )
 
 

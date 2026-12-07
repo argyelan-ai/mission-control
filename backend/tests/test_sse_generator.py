@@ -1,9 +1,9 @@
-"""Der SSE-Generator darf nur alle ``ping_interval`` Sekunden einen Ping
-schicken — nicht in einer heissen Schleife.
+"""The SSE generator may send a ping only every ``ping_interval`` seconds
+— not in a hot loop.
 
-Live-Befund 02.09.2026: 57 000 Pings pro Sekunde und 1,4 MB/s pro offenem
-Tab, seit dem ersten Release. ``get_message`` ohne ``timeout`` kehrt sofort
-mit None zurueck, ``wait_for`` lief darum nie in seinen Timeout.
+Live finding 02.09.2026: 57,000 pings per second and 1.4 MB/s per open
+tab, since the first release. ``get_message`` without ``timeout`` returns
+immediately with None, so ``wait_for`` never ran into its timeout.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from app.services import sse
 
 
 class _FakePubSub:
-    """Verhaelt sich wie redis-py: ``timeout=0`` = sofort None, sonst warten."""
+    """Behaves like redis-py: ``timeout=0`` = None immediately, otherwise wait."""
 
     def __init__(self) -> None:
         self.queue: asyncio.Queue[str] = asyncio.Queue()
@@ -41,8 +41,8 @@ class _FakePubSub:
 
     @staticmethod
     def _frame(item):
-        # redis-py liefert {"channel": ..., "data": ...}; Tests duerfen
-        # einen nackten String (Kanal "c") oder ein (Kanal, Daten)-Paar legen.
+        # redis-py delivers {"channel": ..., "data": ...}; tests may
+        # put in a bare string (channel "c") or a (channel, data) pair.
         if isinstance(item, tuple):
             return {"channel": item[0], "data": item[1]}
         return {"channel": "c", "data": item}
@@ -107,16 +107,16 @@ async def test_a_published_message_is_forwarded_promptly(fake_pubsub):
     await gen.aclose()
     assert first["event"] == "chat_event"
     assert json.loads(first["data"]) == {"kind": "preview"}
-    # Sabotage-Gegenprobe: Nachrichten warten NICHT auf den Ping-Takt.
+    # Sabotage counter probe: messages do NOT wait for the ping tick.
     assert time.monotonic() - started < 1.0
 
 
-# --- Kanal-bewusster Uebersetzer (Gruppen-Vorschau) -------------------------
+# --- Channel-aware translator (group preview) -------------------------
 #
-# Der Gruppenraum haengt sich zusaetzlich an die Chat-Kanaele seiner
-# Mitglieder. Der Generator muss darum wissen, AUS WELCHEM Kanal ein Frame
-# kam, und ihn ueber ``transform(channel, payload)`` umschreiben oder
-# verwerfen koennen.
+# The group room additionally attaches to the chat channels of its
+# members. The generator therefore has to know WHICH channel a frame
+# came from, and be able to rewrite or discard it via
+# ``transform(channel, payload)``.
 
 
 @pytest.mark.asyncio

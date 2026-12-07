@@ -1,7 +1,7 @@
-"""get_task_result liefert das Ergebnis eines Tasks, auch wenn er done ist.
+"""get_task_result returns the result of a task, even when it is done.
 
-Kernpunkt: das eigentliche Arbeitsergebnis liegt in task_deliverables, nicht
-im Task selbst. Ohne dieses Tool sah Jarvis nur Titel und Status.
+Key point: the actual work result lives in task_deliverables, not in
+the task itself. Without this tool Jarvis only saw title and status.
 """
 import importlib.util
 import pathlib
@@ -51,13 +51,13 @@ async def test_finds_done_task_by_title():
     assert result["task"]["status"] == "done"
     assert result["deliverables"][0]["title"] == "Briefing MD"
     assert result["deliverables"][0]["content"] == "Inhalt des Briefings"
-    # Volltext wird angefordert — sonst waere content leer.
+    # Full text is requested — otherwise content would be empty.
     assert ("get_deliverables", "t9", True) in client.calls
 
 
 @pytest.mark.asyncio
 async def test_searches_done_before_giving_up():
-    """Nichts unter offenen Tasks → es wird zusaetzlich unter done gesucht."""
+    """Nothing among open tasks → it is additionally searched among done."""
     client = _Client(tasks=[])
     await jtools._get_task_result(client, VOICE, query="Irgendwas")
     statuses = [c[1] for c in client.calls if c[0] == "list_tasks"]
@@ -66,7 +66,7 @@ async def test_searches_done_before_giving_up():
 
 @pytest.mark.asyncio
 async def test_open_task_wins_over_done():
-    """Offene Tasks werden zuerst durchsucht — 'das Briefing' meint das aktuelle."""
+    """Open tasks are searched first — 'the briefing' means the current one."""
     client = _Client(
         tasks_by_status={
             None: [{"id": "open1", "title": "Briefing heute", "status": "in_progress"}],

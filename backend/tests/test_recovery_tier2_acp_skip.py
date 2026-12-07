@@ -6,11 +6,11 @@ turn (double review, phantom delivery). Until the liveness-based restart
 (option A) lands, ACP agents and explicitly opted-out slugs are REPORTED
 (Tier 3 resume + Tier 4 operator notification) but never restarted.
 
-Vier Proben, jede eine Sabotage der anderen:
-  * docker agent mit Harness omp (ACP-Treiber, ADR-084) -> restart NOT called
+Four probes, each a sabotage of the others:
+  * docker agent with harness omp (ACP-Treiber, ADR-084) -> restart NOT called
   * host agent whose slug is in RECOVERY_TIER2_SKIP_*   -> lifecycle NOT called
   * docker agent (claude harness)                       -> restart called (unchanged)
-  * omp agent unter OMP_DRIVER_DEFAULT=native           -> restart called again
+  * omp agent under OMP_DRIVER_DEFAULT=native           -> restart called again
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ async def _run_recovery(fake_redis, agent, task):
 @pytest.mark.asyncio
 async def test_tier2_skipped_for_acp_agent(fake_redis, make_board, make_agent, make_task, monkeypatch):
     """Harness omp + ACP-Treiber (ADR-084) -> restart_docker_agent_container is never called.
-    Kein Config-Eintrag: der Skip leitet sich aus dem Harness ab, nicht aus einer Namensliste."""
+    No config entry: the skip is derived from the harness, not from a name list."""
     _, agent, task = await _fixtures(make_board, make_agent, make_task, runtime="docker", name="AcpWorker", harness="omp")
     from app.config import settings
     monkeypatch.setattr(settings, "recovery_tier2_skip_agent_slugs", "")

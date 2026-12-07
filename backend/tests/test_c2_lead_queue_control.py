@@ -101,19 +101,19 @@ async def _setup(session: AsyncSession, *, task_status: str = "inbox"):
 
 @pytest.mark.asyncio
 async def test_hold_prevents_poll_claim(client: AsyncClient, async_session):
-    """DoD 1: `mc hold` haelt eine noch nicht dispatchte Karte an; der
-    Dispatcher (hier: /me/poll, der Claim-Pfad fuer HOST_POLL-Agenten)
-    holt sie NICHT ab."""
+    """DoD 1: `mc hold` stops a card that has not been dispatched yet; the
+    dispatcher (here: /me/poll, the claim path for HOST_POLL agents)
+    does NOT pick it up."""
     board, lead, lead_token, worker, worker_token, _o, _ot, task = await _setup(async_session)
 
     hold = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/hold",
-        json={"reason": "Deploy-Fenster morgen — Karte soll warten"},
+        json={"reason": "Deploy window tomorrow — card should wait"},
         headers={"Authorization": f"Bearer {lead_token}"},
     )
     assert hold.status_code == 200, hold.text
     assert hold.json()["run_control"] == "manual_hold"
-    assert hold.json()["hold_reason"] == "Deploy-Fenster morgen — Karte soll warten"
+    assert hold.json()["hold_reason"] == "Deploy window tomorrow — card should wait"
 
     poll = await client.get(
         "/api/v1/agent/me/poll",
@@ -159,7 +159,7 @@ async def test_hold_requires_reason(client: AsyncClient, async_session):
 
 @pytest.mark.asyncio
 async def test_hold_survives_answered_blocker_escalation(client: AsyncClient, async_session, auth_client):
-    """DoD 2: Eine beantwortete Blocker-Eskalation hebt einen Hold NICHT auf.
+    """DoD 2: An answered blocker escalation does NOT lift a hold.
 
     Setup: card is on hold (run_control=manual_hold) AND separately blocked
     with a pending blocker_decision approval (both can coexist — hold is an
@@ -180,7 +180,7 @@ async def test_hold_survives_answered_blocker_escalation(client: AsyncClient, as
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         t = await s.get(Task, task.id)
         t.run_control = "manual_hold"
-        t.hold_reason = "Lead haelt die Karte waehrend des Deploy-Fensters"
+        t.hold_reason = "Lead holds the card during the deploy window"
         # A blocked card was ACKed by its agent before it blocked (ack_at set);
         # with ack_at NULL the poll's "prompt never delivered" branch would
         # treat the blocked card as undelivered work.
@@ -196,7 +196,7 @@ async def test_hold_survives_answered_blocker_escalation(client: AsyncClient, as
             task_id=task.id,
             agent_id=worker.id,
             action_type="blocker_decision",
-            description="Test blocker waehrend Hold",
+            description="Test blocker during hold",
             status="pending",
         )
         s.add(approval)
@@ -215,9 +215,9 @@ async def test_hold_survives_answered_blocker_escalation(client: AsyncClient, as
         assert refreshed.status == "blocked"
         # ...and the hold survives it.
         assert refreshed.run_control == "manual_hold", (
-            "Hold wurde von der Blocker-Eskalation faelschlich aufgehoben"
+            "Hold was wrongly lifted by the blocker escalation"
         )
-        assert refreshed.hold_reason == "Lead haelt die Karte waehrend des Deploy-Fensters"
+        assert refreshed.hold_reason == "Lead holds the card during the deploy window"
 
     # And the practical consequence: poll still must not deliver the card.
     poll = await client.get(
@@ -233,7 +233,7 @@ async def test_hold_survives_answered_blocker_escalation(client: AsyncClient, as
 
 @pytest.mark.asyncio
 async def test_release_reopens_card_for_poll_claim(client: AsyncClient, async_session):
-    """DoD 3: `mc release` gibt die Karte wieder frei."""
+    """DoD 3: `mc release` releases the card again."""
     board, lead, lead_token, worker, worker_token, _o, _ot, task = await _setup(async_session)
 
     hold = await client.post(
@@ -298,9 +298,9 @@ async def test_release_does_not_clear_admin_stop(client: AsyncClient, async_sess
 async def test_reassign_rotates_attempt_id_and_audits_without_caller_needing_it(
     client: AsyncClient, async_session,
 ):
-    """DoD 4: `mc reassign <task> --to <agent>` haengt eine fremde Karte um,
-    ohne dass der Aufrufer eine Attempt-ID beschafft; Attempt-ID rotiert,
-    Audit-Eintrag vorhanden."""
+    """DoD 4: `mc reassign <task> --to <agent>` re-hangs a foreign card,
+    without the caller obtaining an attempt ID; attempt ID rotates,
+    audit entry present."""
     board, lead, lead_token, worker, worker_token, other, other_token, task = await _setup(
         async_session, task_status="review"
     )
@@ -401,7 +401,7 @@ async def test_non_lead_gets_403_on_hold_release_reassign(client: AsyncClient, a
 
     hold = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/hold",
-        json={"reason": "ich bin kein Lead"},
+        json={"reason": "I am not a lead"},
         headers={"Authorization": f"Bearer {worker_token}"},
     )
     assert hold.status_code == 403, hold.text
@@ -472,7 +472,7 @@ async def test_hold_prevents_tasks_next_claim(client: AsyncClient, async_session
 
     hold = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks/{subtask.id}/hold",
-        json={"reason": "Deploy-Fenster — Subtask soll warten"},
+        json={"reason": "Deploy window — subtask should wait"},
         headers={"Authorization": f"Bearer {lead_token}"},
     )
     assert hold.status_code == 200, hold.text
@@ -559,7 +559,7 @@ async def test_inbox_reset_clears_hold_reason(client: AsyncClient, async_session
     assert reset.status_code == 200, reset.text
     assert reset.json()["run_control"] is None
     assert reset.json()["hold_reason"] is None, (
-        "hold_reason ueberlebt den inbox-Reset als Phantom-Begruendung"
+        "hold_reason survives the inbox reset as a phantom reason"
     )
 
 
@@ -615,7 +615,7 @@ async def test_operator_override_of_held_card_clears_run_control(
     # hits the run_control 409 guard before it can do anything else.
     followup = await client.patch(
         f"/api/v1/agent/boards/{board.id}/tasks/{task.id}",
-        json={"description": "Weiterarbeit nach Operator-Override"},
+        json={"description": "Continued work after operator override"},
         headers={"Authorization": f"Bearer {worker_token}"},
     )
     assert followup.status_code == 200, followup.text
@@ -654,7 +654,7 @@ async def test_reassign_clears_old_agents_current_task_lock(client: AsyncClient,
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         refreshed_worker = await s.get(Agent, worker.id)
         assert refreshed_worker.current_task_id is None, (
-            "Alt-Agent behaelt current_task_id auf eine Karte, die ihm nicht mehr gehoert"
+            "Old agent keeps current_task_id on a card that no longer belongs to it"
         )
 
 
@@ -857,7 +857,7 @@ async def test_watchdog_phase_auto_advance_does_not_leapfrog_held_phase(mock_emi
     assert phase2.status == "inbox"
     assert phase2.run_control == "manual_hold"
     assert phase3.status == "inbox", (
-        "Leapfrog: Phase 3 wurde gestartet, obwohl Phase 2 gehalten ist"
+        "Leapfrog: phase 3 was started although phase 2 is held"
     )
 
 
@@ -918,7 +918,7 @@ async def test_router_phase_auto_advance_does_not_leapfrog_held_phase(auth_clien
         assert refreshed2.status == "inbox"
         assert refreshed2.run_control == "manual_hold"
         assert refreshed3.status == "inbox", (
-            "Leapfrog: Phase 3 wurde gestartet, obwohl Phase 2 gehalten ist"
+            "Leapfrog: phase 3 was started although phase 2 is held"
         )
 
 
@@ -954,7 +954,7 @@ async def test_subtask_creation_does_not_ack_a_held_parent(client: AsyncClient, 
 
     hold = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks/{parent.id}/hold",
-        json={"reason": "Lead haelt die eigene Root-Karte"},
+        json={"reason": "Lead holds its own root card"},
         headers={"Authorization": f"Bearer {lead_token}"},
     )
     assert hold.status_code == 200, hold.text
@@ -967,10 +967,10 @@ async def test_subtask_creation_does_not_ack_a_held_parent(client: AsyncClient, 
             json={
                 "title": "Subtask under held parent",
                 "description": (
-                    "Ziel: Testabdeckung fuer den Hold-Bypass pruefen. "
-                    "Kontext: Parent-Task ist gehalten (mc hold). "
-                    "Guardrails: keine echten Seiteneffekte. "
-                    "Erwarteter Output: Subtask wird angelegt. "
+                    "Goal: check test coverage for the hold bypass. "
+                    "Context: parent task is held (mc hold). "
+                    "Guardrails: no real side effects. "
+                    "Expected output: subtask is created. "
                     "Definition of Done: Response 201."
                 ),
                 "parent_task_id": str(parent.id),
@@ -982,13 +982,13 @@ async def test_subtask_creation_does_not_ack_a_held_parent(client: AsyncClient, 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         refreshed_parent = await s.get(Task, parent.id)
         assert refreshed_parent.status == "inbox", (
-            "Held parent wurde ueber die Subtask-Erstellung implizit ge-ACKt"
+            "Held parent was implicitly ACKed via the subtask creation"
         )
         assert refreshed_parent.run_control == "manual_hold"
 
 
-# ── Sechster Claim-Pfad (Runde 3, Rex review B2): impliziter ACK ueber den
-# Kommentar-Kanal umgeht den Hold ───────────────────────────────────────────
+# ── Sixth claim path (round 3, reviewer B2): implicit ACK via the
+# comment channel bypasses the hold ───────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -1004,7 +1004,7 @@ async def test_comment_does_not_implicitly_ack_a_held_dispatched_card(client: As
     was JUST applied gets undone through a channel that carries no lifecycle
     intent at all.
 
-    Rex's Sonde: hold -> 200, Kommentar -> 201, danach status='in_progress'.
+    Reviewer's probe: hold -> 200, comment -> 201, then status='in_progress'.
 
     Sabotage-Probe: removing `and task.run_control is None` from the guard
     in `apply_ack_handshake` (task_lifecycle.py) turns this red — the
@@ -1020,7 +1020,7 @@ async def test_comment_does_not_implicitly_ack_a_held_dispatched_card(client: As
 
     hold = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/hold",
-        json={"reason": "Deploy-Fenster — Karte soll trotz laufendem Dispatch warten"},
+        json={"reason": "Deploy window — card should wait despite running dispatch"},
         headers={"Authorization": f"Bearer {lead_token}"},
     )
     assert hold.status_code == 200, hold.text
@@ -1036,10 +1036,10 @@ async def test_comment_does_not_implicitly_ack_a_held_dispatched_card(client: As
         refreshed = await s.get(Task, task.id)
         refreshed_worker = await s.get(Agent, worker.id)
         assert refreshed.status == "inbox", (
-            "Kommentar hat die gehaltene Karte implizit ge-ACKt (inbox -> in_progress)"
+            "Comment implicitly ACKed the held card (inbox -> in_progress)"
         )
         assert refreshed.run_control == "manual_hold"
         assert refreshed.ack_at is None
         assert refreshed_worker.current_task_id is None, (
-            "Kommentar hat trotz Hold das Aktiv-Task-Lock genommen"
+            "Comment took the active-task lock despite the hold"
         )

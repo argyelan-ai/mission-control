@@ -170,8 +170,8 @@ def test_report_groups_every_outcome_with_links():
 def test_report_still_running_and_german():
     entries = [{"task_id": "t1", "title": "Long job", "started": True, "state": "running"}]
     text = night.format_report("2026-09-24", entries, base_url=BASE, lang="de")
-    assert text.startswith("Nachtschicht 2026-09-24: 0 bestanden · 0 fehlgeschlagen · 0 braucht dich · 0 blockiert · 1 läuft noch")
-    assert "Läuft noch (1)" in text
+    assert text.startswith("Nachtschicht 2026-09-24: 0 bestanden · 0 fehlgeschlagen · 0 braucht dich · 0 blockiert · 1 läuft noch")  # lang-de-ok: German production text
+    assert "Läuft noch (1)" in text  # lang-de-ok: German production text
 
 
 def test_report_empty_night():

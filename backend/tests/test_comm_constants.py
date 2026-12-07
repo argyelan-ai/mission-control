@@ -12,8 +12,8 @@ def test_question_priorities_match_task_priorities():
 def test_thread_kinds():
     # "chat": one anchored conversation per operator channel-root message
     # (thread-anchor fix 2026-08-05).
-    # "group": Multi-Agent-Gruppenchat — Teilnahme über group_members statt
-    # Thread.agent_id, Zustellung mention-gefiltert (ADR-075, 2026-08-20).
+    # "group": multi-agent group chat — participation via group_members instead of
+    # Thread.agent_id, delivery mention-filtered (ADR-075, 2026-08-20).
     # "session": a conversation between two principals across harnesses,
     # written only through POST /agent/comms/send (ADR-100, 2026-11-01).
     assert THREAD_KINDS == ("task", "side", "dm", "chat", "group", "session")

@@ -426,25 +426,25 @@ def test_report_doc_topic_renders_and_telegram_topic_is_gone():
 
 
 def test_comm_v2_agent_learns_how_to_attach_a_file_to_a_thread():
-    """Live 07.09.2026: um Screenshots gebeten, antworteten Agenten in einer
-    Gruppe „technisch nicht möglich" — weil die Doku keinen Weg nannte. Der
-    Weg ist `mc msg --thread <id> ... --attach <datei>`; er muss dort stehen,
-    wo der Agent `mc msg` lernt."""
+    """Live 2026-09-07: asked for screenshots, agents in a
+    group answered "technically not possible" — because the docs named no way. The
+    way is `mc msg --thread <id> ... --attach <file>`; it must be stated
+    where the agent learns `mc msg`."""
     tools_md = generate_tools_md(
         name="TestAgent", emoji="🤖", raw_token="tok", board_id="board-uuid-123",
         is_board_lead=False, comm_v2=True,
     )
     assert "--attach" in tools_md
     assert "mc msg --thread <id>" in tools_md
-    # Der Screenshot-Fall ist der Auslöser — er soll als Beispiel dastehen.
+    # The screenshot case is the trigger — it should appear as an example.
     assert "screenshot" in tools_md.lower()
 
 
 def test_groupchat_doc_topic_teaches_room_contract():
-    """`groupchat` (08.09.2026): Schreibregeln für Gruppenchats leben als L2-Doc,
-    nicht in der SOUL — der Rundenbrief verweist per `mc docs groupchat` darauf.
-    Das Doc muss den Upload-Weg (`mc msg --thread … --attach`), den Lead-Weg
-    (`mc group-doc`) und den Kern (kurz im Raum, Details im Dokument) lehren."""
+    """`groupchat` (2026-09-08): writing rules for group chats live as an L2 doc,
+    not in the SOUL — the round letter points to it via `mc docs groupchat`.
+    The doc must teach the upload way (`mc msg --thread … --attach`), the lead way
+    (`mc group-doc`) and the core (short in the room, details in the document)."""
     docs = generate_reference_docs({"operator_name": "Mark"})
     assert "groupchat" in docs, "DOC_TOPICS must carry the `groupchat` topic"
     doc = docs["groupchat"]
@@ -453,7 +453,7 @@ def test_groupchat_doc_topic_teaches_room_contract():
     assert "mc docs groupchat" not in doc  # kein Selbstverweis
     for word in ("bold", "table", "PASS"):
         assert word in doc, f"docs/groupchat.md must mention {word!r}"
-    # Die SOUL bleibt sauber: kein Gruppenchat-Abschnitt dort.
+    # The SOUL stays clean: no group-chat section there.
     ctx = build_agent_context(_make_agent("Worker"), agents_on_board=[])
     soul = render_agent_file("SOUL.md.j2", ctx)
     assert "--attach" not in soul

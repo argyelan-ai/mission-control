@@ -1,9 +1,9 @@
-"""Tests fuer das Adapter-Register der Sessions-Chat-Ansicht.
+"""Tests for the adapter registry of the sessions chat view.
 
-Das Register beantwortet die Frage „welche CLI lese ich hier eigentlich".
-Vorher war sie fest mit „Claude Code" beantwortet — mit drei Folgen, die alle
-drei still falsch waren (siehe Modul-Docstring von ``transcript_adapters``).
-Diese Tests halten die Weichenstellung fest.
+The registry answers the question "which CLI am I actually reading here".
+Before, it was hard-wired to "Claude Code" — with three consequences that were
+all silently wrong (see the module docstring of ``transcript_adapters``).
+These tests pin the routing.
 """
 import pytest
 
@@ -47,21 +47,21 @@ def test_claude_agent_gets_the_claude_adapter():
     [None, _Agent(harness=None), _Agent(harness="kimi"), object()],
 )
 def test_unknown_harness_falls_back_to_claude(agent):
-    """Kein Privacy-Loch: der Claude-Adapter entscheidet danach selbst, ob
-    dieser Agent ueberhaupt ein Transkript hat. Ein fremder Harness ohne
-    eigenen Adapter landet im selben Zustand wie vor dem Register.
+    """No privacy hole: the Claude adapter then decides itself whether
+    this agent has a transcript at all. A foreign harness without its
+    own adapter ends up in the same state as before the registry.
 
-    ``hermes`` stand hier bis 13.09.2026 mit in der Liste — seit „Chat over
-    ACP" hat es einen eigenen Eintrag (den omp-Adapter, gleiches Format,
-    s. ``test_hermes_shares_the_omp_adapter``)."""
+    ``hermes`` was in this list until 13.09.2026 — since "chat over
+    ACP" it has its own entry (the omp adapter, same format,
+    see ``test_hermes_shares_the_omp_adapter``)."""
     assert adapter_for(agent).name == "claude"
 
 
 def test_hermes_shares_the_omp_adapter():
-    """Der Hermes-Chat-Daemon schreibt dasselbe omp-Transkriptformat
-    (docs/specs/chat-over-acp.md). Ohne diesen Eintrag waere der host+hermes-
-    Zweig in ``omp_chat.resolve_transcript_dir`` toter Code: der
-    History-Endpunkt fragt immer ueber ``adapter_for``."""
+    """The hermes chat daemon writes the same omp transcript format
+    (docs/specs/chat-over-acp.md). Without this entry the host+hermes
+    branch in ``omp_chat.resolve_transcript_dir`` would be dead code: the
+    history endpoint always asks via ``adapter_for``."""
     assert adapter_for(_Agent(slug="hermes", harness="hermes")).name == "omp"
 
 
@@ -71,8 +71,8 @@ def test_claude_parser_factory_is_stateless():
 
 
 def test_omp_parser_factory_returns_a_fresh_instance_each_time():
-    """Der omp-Parser fuehrt Zustand (die Effort-Stufe) — zwei Lesevorgaenge
-    duerfen ihn sich nicht teilen."""
+    """The omp parser keeps state (the effort level) — two reads
+    must not share it."""
     a = adapter_for(_Agent(harness="omp"))
     p1, p2 = a.new_parser(), a.new_parser()
     assert p1 is not p2
@@ -80,14 +80,14 @@ def test_omp_parser_factory_returns_a_fresh_instance_each_time():
 
 
 def test_every_adapter_offers_the_full_contract():
-    """Ein neuer Harness darf kein Feld auslassen — sonst faellt der Kern erst
-    im Betrieb auf die Nase.
+    """A new harness must not leave out a field — otherwise the core only falls
+    on its face in operation.
 
-    Die Feldliste wird aus der Dataclass GELESEN, nicht hier gepflegt. Die
-    Vorfassung zaehlte acht Namen von Hand auf und uebersah dadurch bereits
-    ``name`` und ``session_scan_root``; ein neu ergaenztes Feld waere still
-    ungeprueft geblieben — also genau in dem Moment blind, fuer den der
-    Waechter gedacht ist.
+    The field list is READ from the dataclass, not maintained here. The
+    previous version listed eight names by hand and thereby already overlooked
+    ``name`` and ``session_scan_root``; a newly added field would have stayed
+    silently unchecked — blind at exactly the moment the
+    guard is meant for.
     """
     for harness in ("claude", "openclaude", "omp", "kimi", None):
         a = adapter_for(_Agent(harness=harness))
@@ -96,14 +96,14 @@ def test_every_adapter_offers_the_full_contract():
             if field.name in ("name", "process_name"):
                 assert isinstance(value, str) and value, (harness, field.name)
             elif field.name == "fresh_session_pane_marker":
-                # Optionaler Terminal-Marker: nicht jede CLI braucht ihn
+                # Optional terminal marker: not every CLI needs it
                 # (Claude Code schreibt den Wechsel selbst ins Transkript).
                 assert value is None or (isinstance(value, str) and value), (harness, field.name)
             elif field.name == "preview_channel":
-                # Optionaler Vorschau-Kanal (PR #473): nur ACP-faehige Harnesses
-                # schreiben eine previews/-Datei; ``None`` heisst fuer den Tailer
-                # "kein zweiter Tailer, kein Thread-Hop" — eine Lambda-Attrappe
-                # wuerde das Gate unterlaufen.
+                # Optional preview channel (PR #473): only ACP-capable harnesses
+                # write a previews/ file; ``None`` means for the tailer
+                # "no second tailer, no thread hop" — a lambda dummy
+                # would undermine the gate.
                 assert value is None or callable(value), (harness, field.name)
             elif field.name in ("find_task_session", "find_task_sessions"):
                 # Optional (20.10.2026): only a harness that runs tasks in
@@ -140,32 +140,32 @@ def test_adapter_for_harness_is_strict_never_a_silent_claude_fallback():
 
 
 def test_only_omp_needs_a_pane_marker_for_a_fresh_session():
-    """omp legt bei ``/new`` keine Datei an — nur sein Terminal zeigt den
-    Wechsel, also nur sein Adapter traegt den Marker. Claude Code eroeffnet
-    bei ``/clear`` eine neue Datei; ein Marker dort waere ein zweiter,
-    widerspruechlicher Ausloeser."""
+    """omp creates no file on ``/new`` — only its terminal shows the
+    switch, so only its adapter carries the marker. Claude Code opens
+    a new file on ``/clear``; a marker there would be a second,
+    contradictory trigger."""
     assert adapter_for(_Agent(harness="omp")).fresh_session_pane_marker == "New session started"
     for harness in ("claude", "openclaude", "kimi", None):
         assert adapter_for(_Agent(harness=harness)).fresh_session_pane_marker is None, harness
 
 
 def test_only_claude_shaped_adapters_look_for_subagent_runs():
-    """Subagenten-Dateien schreibt nur Claude Code (und sein Fork openclaude).
-    omp hat nachweislich keine Sidechains — es bekommt den leeren Standard,
-    ohne dass irgendwo ein ``if harness ==`` noetig waere."""
+    """Only Claude Code (and its fork openclaude) writes subagent files.
+    omp demonstrably has no sidechains — it gets the empty default,
+    without an ``if harness ==`` being needed anywhere."""
     for harness in ("claude", "openclaude"):
         a = adapter_for(_Agent(harness=harness))
         assert a.subagent_runs is transcript_chat.subagent_runs, harness
 
     for harness in ("omp",):
         a = adapter_for(_Agent(harness=harness))
-        assert a.subagent_runs(Path("/gibt/es/nicht.jsonl")) == [], harness
+        assert a.subagent_runs(Path("/does/not/exist.jsonl")) == [], harness
 
 
 def test_claude_stamp_usage_still_reaches_the_statusline_reader(tmp_path, monkeypatch):
-    """Der Adapter darf die Claude-Verfeinerung nicht verlieren — sie leitet
-    Wurzel + Session-ID aus dem Pfad ab, wie es ``read_history`` vorher
-    selbst tat."""
+    """The adapter must not lose the Claude refinement — it derives
+    root + session ID from the path, as ``read_history`` did itself
+    before."""
     seen = {}
 
     def fake(ev, root, session_id):
@@ -181,9 +181,9 @@ def test_claude_stamp_usage_still_reaches_the_statusline_reader(tmp_path, monkey
 
 
 def test_omp_and_claude_disagree_about_the_same_pane():
-    """Die Kernbegruendung fuer das Register: dieselbe Pane-Aufnahme heisst
-    fuer die beiden CLIs etwas anderes. Der Claude-Parser sieht in der
-    omp-TUI nichts, was er kennt."""
+    """The core reason for the registry: the same pane capture means
+    something different for the two CLIs. The Claude parser sees nothing it
+    knows in the omp TUI."""
     from tests.test_omp_chat import PANE_WORKING_GENERIC
 
     assert omp_chat.parse_pane_state(PANE_WORKING_GENERIC, False)["status"] == "working"
@@ -191,9 +191,9 @@ def test_omp_and_claude_disagree_about_the_same_pane():
 
 
 def test_only_omp_offers_a_preview_channel():
-    """Der Vorschau-Kanal (PR #473) gehoert zum omp-Adapter; alle anderen
-    Harnesses melden ``None``, damit der Tailer den zweiten Tailer und den
-    ``to_thread``-Hop gar nicht erst startet."""
+    """The preview channel (PR #473) belongs to the omp adapter; all other
+    harnesses report ``None``, so the tailer does not even start the second tailer and the
+    ``to_thread`` hop."""
     assert callable(adapter_for(_Agent(harness="omp")).preview_channel)
     for harness in ("claude", "openclaude", "kimi", None):
         assert adapter_for(_Agent(harness=harness)).preview_channel is None, harness

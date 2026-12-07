@@ -97,7 +97,7 @@ async def test_deployer_resolution_does_not_auto_promote_path_a(client, fake_red
                 resp = await client.post(
                     f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/comments",
                     json={
-                        "content": "Deploy auf staging fertig, starte Verifikation",
+                        "content": "Deploy to staging done, starting verification",
                         "comment_type": "resolution",
                     },
                     headers={"Authorization": f"Bearer {token}"},
@@ -139,7 +139,7 @@ async def test_deployer_resolution_does_not_auto_promote_path_b(fake_redis):
             author_type="agent",
             author_agent_id=agent.id,
             comment_type="resolution",
-            content="Deploy fertig, jetzt Verifikation",
+            content="Deploy done, now verification",
             created_at=utcnow(),
         )
         s.add(comment)

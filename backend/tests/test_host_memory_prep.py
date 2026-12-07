@@ -758,7 +758,7 @@ async def test_a_successful_start_leaves_the_prep_for_the_watcher(box, fake_redi
     would take it away exactly before the measurement it exists for."""
     from app.services.runtime_manager import start_runtime
 
-    impl = AsyncMock(return_value={"ok": True, "message": "läuft"})
+    impl = AsyncMock(return_value={"ok": True, "message": "running"})
     with_ = _start_patches(box, fake_redis, impl)
     with with_[0], with_[1], with_[2], with_[3], with_[4], with_[5]:
         result = await start_runtime(SPARKINFER, host=SPARK)
@@ -776,7 +776,7 @@ async def test_a_failed_start_undoes_the_prep_immediately(box, fake_redis):
     """Nothing is loading, so nothing needs the box held open."""
     from app.services.runtime_manager import start_runtime
 
-    impl = AsyncMock(return_value={"ok": False, "message": "kein Container erschienen"})
+    impl = AsyncMock(return_value={"ok": False, "message": "no container appeared"})
     with_ = _start_patches(box, fake_redis, impl)
     with with_[0], with_[1], with_[2], with_[3], with_[4], with_[5]:
         result = await start_runtime(SPARKINFER, host=SPARK)
@@ -811,7 +811,7 @@ async def test_a_non_exclusive_runtime_start_touches_nothing(box, fake_redis):
     from app.services.runtime_manager import start_runtime
 
     plain = {**SPARKINFER, "exclusive_memory": False, "prestart_watermark_kb": None}
-    impl = AsyncMock(return_value={"ok": True, "message": "läuft"})
+    impl = AsyncMock(return_value={"ok": True, "message": "running"})
     with_ = _start_patches(box, fake_redis, impl)
     with with_[0], with_[1], with_[2], with_[3], with_[4], with_[5]:
         await start_runtime(plain, host=SPARK)
@@ -1101,7 +1101,7 @@ async def test_start_runtime_aborts_without_calling_impl_when_the_wait_times_out
     command — that is the blind retry the reboot test failed on."""
     from app.services.runtime_manager import start_runtime
 
-    impl = AsyncMock(return_value={"ok": True, "message": "läuft"})
+    impl = AsyncMock(return_value={"ok": True, "message": "running"})
     timed_out_handle = memprep.PrepHandle(
         host_key="192.0.2.10",
         original_watermark_kb=CONFIGURED_WATERMARK,
@@ -1148,7 +1148,7 @@ async def test_a_runtime_that_opts_out_never_gets_a_drop_a_dropper_or_a_watermar
     from app.services.runtime_manager import start_runtime
 
     opted_out = {**SPARKINFER, "drop_page_cache": False}
-    impl = AsyncMock(return_value={"ok": True, "message": "läuft"})
+    impl = AsyncMock(return_value={"ok": True, "message": "running"})
     with_ = _start_patches(box, fake_redis, impl)
     with with_[0], with_[1], with_[2], with_[3], with_[4], with_[5]:
         result = await start_runtime(opted_out, host=SPARK)
@@ -1185,7 +1185,7 @@ async def test_a_runtime_without_the_flag_keeps_the_old_behaviour(box, fake_redi
 
     for runtime in (dict(SPARKINFER), {**SPARKINFER, "drop_page_cache": True}):
         box = FakeBox()
-        impl = AsyncMock(return_value={"ok": True, "message": "läuft"})
+        impl = AsyncMock(return_value={"ok": True, "message": "running"})
         with_ = _start_patches(box, fake_redis, impl)
         with with_[0], with_[1], with_[2], with_[3], with_[4], with_[5]:
             await start_runtime(runtime, host=SPARK)

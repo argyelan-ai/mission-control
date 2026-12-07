@@ -1,25 +1,25 @@
-"""Nach dem Rezeptwechsel muss die ``omp.env`` mitziehen (ADR-078, Nachlese).
+"""After the recipe switch the ``omp.env`` must follow (ADR-078, follow-up).
 
-Live-Befund 06.09.2026: der Umschalter schrieb das neue Modell sofort in die
-Slot-Zeile — und genau deshalb sah der Drift-Wächter danach KEINE Drift mehr.
-Der einzige Weg, der bisher ``mark_agents_for_sync`` auslöste, war aber der
-Drift-Pfad. Ergebnis: die Agenten an der Slot-Zeile behielten ihr altes
-``OPENAI_MODEL`` und fragten das verschwundene Modell an (404).
+Live finding 2026-09-06: the switcher wrote the new model into the
+slot row immediately — and exactly because of that the drift guard then saw NO drift any more.
+The only path that so far triggered ``mark_agents_for_sync`` was the
+drift path. Result: the agents on the slot row kept their old
+``OPENAI_MODEL`` and asked for the vanished model (404).
 
-Abgesichert wird hier — jede Prüfung mit Sabotage-Probe (Gegenfall, der ohne
-die neue Regel durchginge):
+Secured here — every check with a sabotage probe (counter-case that would pass without
+the new rule):
 
-  * der Umschalter flaggt die Agenten der Slot-Zeile SELBST, sobald er das
-    neue Modell hineinschreibt · Gegenfall: gleiches Modell = kein Flaggen,
-  * Sicherheitsnetz im Wächter: antwortet die Runtime und trägt ein gebundener
-    cli-bridge-Agent noch den alten Modellnamen, wird einmal (gedrosselt)
-    geflaggt · Gegenfälle: passender Modellname = nichts, und ein zweiter Tick
-    flaggt nicht erneut,
-  * ``ensure_slot_runtimes`` zieht beim Umhängen auch ``agents.model`` nach ·
-    Gegenfall: ein Nicht-cli-bridge-Agent wird nicht angefasst.
+  * the switcher flags the agents of the slot row ITSELF as soon as it writes the
+    new model into it · counter-case: same model = no flagging,
+  * safety net in the guard: if the runtime answers and a bound
+    cli-bridge agent still carries the old model name, it is flagged once (throttled)
+    · counter-cases: matching model name = nothing, and a second tick
+    does not flag again,
+  * ``ensure_slot_runtimes`` also updates ``agents.model`` when re-hanging ·
+    counter-case: a non-cli-bridge agent is not touched.
 
-Testdaten heissen box-a / recipe-x / agent-a. Kein Netz, kein Docker: Probe,
-Start und der Sync-Lauf werden ersetzt.
+Test data are called box-a / recipe-x / agent-a. No network, no Docker: probe,
+start and the sync run are replaced.
 """
 
 from __future__ import annotations
@@ -146,12 +146,12 @@ def _fake_get_redis(fake_redis):
     return _get
 
 
-# ── 1. Der Umschalter flaggt selbst ──────────────────────────────────────────
+# ── 1. The switcher flags by itself ──────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_recipe_start_flags_slot_agents_for_sync(session):
-    """Neues Modell in der Slot-Zeile ⇒ die Agenten daran werden geflaggt."""
+    """New model in the slot row ⇒ the agents on it are flagged."""
     host = await _host(session)
     recipe = await _recipe(session, model_identifier="org/neu", context_len=262144)
     slot = await _slot(session, host, model_identifier="org/alt")
@@ -170,10 +170,10 @@ async def test_recipe_start_flags_slot_agents_for_sync(session):
 
 @pytest.mark.asyncio
 async def test_recipe_start_does_not_flag_when_the_model_is_unchanged(session):
-    """Sabotage-Probe: gleiches Modell = kein Flaggen der ganzen Flotte.
+    """Sabotage probe: same model = no flagging of the whole fleet.
 
-    Ohne diesen Gegenfall würde jeder Neustart desselben Rezepts jeden Agenten
-    der Box unnötig durch den Reload-Pfad schicken.
+    Without this counter-case every restart of the same recipe would send every agent
+    of the box through the reload path needlessly.
     """
     host = await _host(session)
     recipe = await _recipe(session, model_identifier="org/alt", context_len=131072)
@@ -188,12 +188,12 @@ async def test_recipe_start_does_not_flag_when_the_model_is_unchanged(session):
     assert agent.pending_runtime_sync is False
 
 
-# ── 2. Sicherheitsnetz im Wächter ────────────────────────────────────────────
+# ── 2. Safety net in the guard ───────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_watcher_syncs_agents_whose_model_is_stale(async_session, fake_redis):
-    """Runtime antwortet, Agent trägt noch den alten Namen ⇒ einmal flaggen."""
+    """Runtime answers, agent still carries the old name ⇒ flag once."""
     host = await _host(async_session)
     slot = await _slot(async_session, host, model_identifier="org/neu")
     await _agent(async_session, slot, model="org/alt")
@@ -212,8 +212,8 @@ async def test_watcher_syncs_agents_whose_model_is_stale(async_session, fake_red
         assert mock_mark.await_count == 1
         assert mock_mark.await_args.args[1].id == slot.id
 
-        # Zweiter Tick: die Drosselung hält — sonst flaggte der Wächter die
-        # Flotte in jeder Runde neu, solange ein Sync nicht durchkommt.
+        # Second tick: the throttling holds — otherwise the guard would flag the
+        # fleet anew every round as long as a sync does not get through.
         await watcher.tick(session=async_session)
         assert mock_mark.await_count == 1
 
@@ -222,7 +222,7 @@ async def test_watcher_syncs_agents_whose_model_is_stale(async_session, fake_red
 
 @pytest.mark.asyncio
 async def test_watcher_leaves_matching_agents_alone(async_session, fake_redis):
-    """Sabotage-Probe: passender Modellname ⇒ kein Flaggen, keine Drosselung."""
+    """Sabotage probe: matching model name ⇒ no flagging, no throttling."""
     host = await _host(async_session)
     slot = await _slot(async_session, host, model_identifier="org/neu")
     await _agent(async_session, slot, model="org/neu")
@@ -247,11 +247,11 @@ async def test_watcher_leaves_matching_agents_alone(async_session, fake_redis):
 async def test_watcher_leaves_agents_without_a_recorded_model_alone(
     async_session, fake_redis
 ):
-    """Sabotage-Probe: leeres ``agents.model`` ist kein Beleg für „veraltet".
+    """Sabotage probe: empty ``agents.model`` is no evidence of "outdated".
 
-    Sonst würde jeder frisch angelegte Agent — und jede Zeile, deren Drift der
-    Wächter erst noch bestätigen muss — grundlos durch den Reload-Pfad
-    geschickt.
+    Otherwise every freshly created agent — and every row whose drift the
+    guard still has to confirm — would be sent through the reload path
+    for no reason.
     """
     host = await _host(async_session)
     slot = await _slot(async_session, host, model_identifier="org/neu")
@@ -272,7 +272,7 @@ async def test_watcher_leaves_agents_without_a_recorded_model_alone(
     mock_mark.assert_not_awaited()
 
 
-# ── 3. Umhängen zieht agents.model nach ──────────────────────────────────────
+# ── 3. Re-hanging updates agents.model ───────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -293,7 +293,7 @@ async def test_ensure_slot_runtimes_pulls_agent_model_along(session):
     session.add(cloud)
     await session.commit()
     await session.refresh(cloud)
-    # Sabotage-Probe: ein Agent, der nicht cli-bridge ist, wird nie angefasst.
+    # Sabotage probe: an agent that is not cli-bridge is never touched.
     untouched = await _agent(
         session, cloud, name="agent-b", agent_runtime="claude_code", model="cloud-model"
     )

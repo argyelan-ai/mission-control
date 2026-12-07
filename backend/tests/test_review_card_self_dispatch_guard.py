@@ -83,16 +83,16 @@ async def _make_review_handoff_fixture(
             task_id=task_id, author_type="agent", author_agent_id=reviewer_id,
             comment_type="reflection",
             content=(
-                "## Was wurde gemacht\n"
-                "Den kompletten Diff des eingereichten PRs durchgesehen, "
-                "Logik und Tests nachvollzogen.\n\n"
-                "## Was hat funktioniert\n"
-                "Alle Aenderungen waren gut nachvollziehbar und die Tests "
-                "liefen sauber durch.\n\n"
-                "## Was war unklar\n"
-                "Nichts war unklar, die Implementierung war eindeutig.\n\n"
-                "## Lesson für Agent-Memory\n"
-                "Keine neue Lesson aus diesem Review-Durchgang."
+                "## Was wurde gemacht\n"  # lang-de-ok: reflection wire format
+                "Den kompletten Diff des eingereichten PRs durchgesehen, "  # lang-de-ok: reflection wire format
+                "Logik und Tests nachvollzogen.\n\n"  # lang-de-ok: reflection wire format
+                "## Was hat funktioniert\n"  # lang-de-ok: reflection wire format
+                "Alle Aenderungen waren gut nachvollziehbar und die Tests "  # lang-de-ok: reflection wire format
+                "liefen sauber durch.\n\n"  # lang-de-ok: reflection wire format
+                "## Was war unklar\n"  # lang-de-ok: reflection wire format
+                "Nichts war unklar, die Implementierung war eindeutig.\n\n"  # lang-de-ok: reflection wire format
+                "## Lesson für Agent-Memory\n"  # lang-de-ok: reflection wire format
+                "Keine neue Lesson aus diesem Review-Durchgang."  # lang-de-ok: reflection wire format
             ),
         ))
         await s.commit()
@@ -141,7 +141,7 @@ async def test_repro_agent_patch_path_without_guard_dispatches_second_reviewer(c
 
 @pytest.mark.asyncio
 async def test_agent_patch_path_blocks_review_card_self_dispatch(client, fake_redis):
-    """Aufrufer 1 (agent_task_status.py): the reviewer patching their own
+    """Caller 1 (agent_task_status.py): the reviewer patching their own
     review_handoff card back to 'review' gets a 409, not a silent handoff
     to someone else. Card stays exactly where it was."""
     board_id, dev_id, reviewer_id, second_reviewer_id, task_id, token = (
@@ -213,7 +213,7 @@ async def test_repro_auto_promote_path_without_guard_dispatches_second_reviewer(
 
 @pytest.mark.asyncio
 async def test_auto_promote_path_skips_review_card_self_dispatch(client, fake_redis):
-    """Aufrufer 3 (agent_comments.py resolution auto-promote): the reviewer
+    """Caller 3 (agent_comments.py resolution auto-promote): the reviewer
     posting a resolution comment on their own review_handoff card must NOT
     auto-promote (which would spawn a second handoff) — the card stays
     in_progress with an explanatory system comment, not stuck silently."""
@@ -247,15 +247,15 @@ async def test_auto_promote_path_skips_review_card_self_dispatch(client, fake_re
             )
         )).all()
         assert any("Auto-Promote uebersprungen" in c.content for c in notices), (
-            "Kein sichtbarer Hinweis, warum die Karte nicht promoted wurde"
+            "No visible hint why the card was not promoted"
         )
 
 
 @pytest.mark.asyncio
 async def test_board_lead_bypass_stays_open(client, fake_redis):
-    """Lead-Bypass darf nicht eingeschraenkt werden (#6e828ffc DoD): ein
-    Board Lead, der eine review_handoff-Karte selbst auf review zurueck-
-    setzt (z.B. um sie bewusst umzuhaengen), wird NICHT blockiert."""
+    """The lead bypass must not be restricted (#6e828ffc DoD): a board
+    lead who sets a review_handoff card back to review themselves
+    (e.g. to deliberately reassign it) is NOT blocked."""
     board_id = uuid.uuid4()
     lead_id = uuid.uuid4()
     task_id = uuid.uuid4()

@@ -70,7 +70,7 @@ async def test_sync_error_keeps_status_local(monkeypatch, _patched_engine):
 
     reloaded = await _reload(agent.id)
     assert reloaded.provision_status == "local", (
-        "Sync-Fehler darf den Agent nicht als 'provisioned' markieren"
+        "A sync error must not mark the agent as 'provisioned'"
     )
     assert len(events) == 1
     event_type, message, severity = events[0]

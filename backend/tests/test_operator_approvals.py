@@ -53,7 +53,7 @@ class _FakeTransport:
 
 
 def _telegram_configured(monkeypatch, value: bool):
-    """`configured` ist eine Property ohne Setter — auf der Klasse ersetzen."""
+    """`configured` is a property without a setter — replace it on the class."""
     from app.services.telegram_bot import TelegramBotService
 
     monkeypatch.setattr(
@@ -87,10 +87,10 @@ async def test_fanout_shares_one_token_pair_across_channels(monkeypatch):
     monkeypatch.setattr(
         "app.services.telegram_bot.telegram_bot.send_approval_telegram", telegram
     )
-    # Telegram gilt als konfiguriert, damit needs_tokens greift
+    # Telegram counts as configured so that needs_tokens applies
     _telegram_configured(monkeypatch, True)
 
-    await operator_approvals.send_approval(APPROVAL_ID, "Rex", "Deploy prüfen", "brauche Go")
+    await operator_approvals.send_approval(APPROVAL_ID, "Rex", "Check deploy", "need a go")
 
     telegram.assert_awaited_once()
     tokens = telegram.await_args.kwargs["tokens"]
@@ -110,7 +110,7 @@ async def test_fanout_shares_one_token_pair_across_channels(monkeypatch):
     )
     assert all(f"/approvals/{APPROVAL_ID}/quick-resolve" in u for u in urls)
 
-    # ts-Mapping für die spätere ✅-Reply
+    # ts mapping for the later ✅ reply
     stored = redis.store.get(f"mc:slack:approval:{APPROVAL_ID}")
     assert stored == "C-APPR|1754000000.000100"
 
@@ -223,12 +223,12 @@ async def test_resolution_without_mapping_is_silent(monkeypatch):
     assert transport.calls == [], "no stored ts -> nothing to answer, no error"
 
 
-# ── Transport-Ebene: blocks erreichen wirklich den Draht ──────────────────
+# ── Transport level: blocks really reach the wire ──────────────────
 #
-# Der Fake-Transport oben zeichnet `blocks` auf, egal was der echte damit
-# täte — diese Probe hier geht bis auf die httpx-Ebene: chat.postMessage
-# muss die Block-Kit-Buttons im JSON-Body tragen (Sabotage-Probe R4 fand
-# genau diese Testlücke).
+# The fake transport above records `blocks`, no matter what the real one
+# would do with them — this probe goes down to the httpx level: chat.postMessage
+# must carry the Block Kit buttons in the JSON body (sabotage probe R4 found
+# exactly this test gap).
 
 
 @pytest.mark.asyncio

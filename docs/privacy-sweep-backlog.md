@@ -152,7 +152,7 @@ backend/tests/test_bootstrap_auth.py: freecode
 backend/tests/test_bootstrap_gh_token.py: freecode
 backend/tests/test_bootstrap_recovery.py: freecode
 backend/tests/test_boss_orchestrator.py: sparky
-backend/tests/test_card_inbox_reply_rule.py: freecode, shakespeare, sparky
+backend/tests/test_card_inbox_reply_rule.py: sparky
 backend/tests/test_card_verbs_by_scope.py: sparky
 backend/tests/test_chat_adapter_tck.py: sparky
 backend/tests/test_chat_slack.py: freecode, sparky

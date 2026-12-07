@@ -1,4 +1,4 @@
-"""Tests for the 'Typische Abläufe' section in TOOLS.md — role-aware worked examples.
+"""Tests for the 'Typical flows' section in TOOLS.md — role-aware worked examples.
 
 Goal: each flow is a copy-paste-able end-to-end walkthrough with concrete
 tool-call examples and real inputs (not a command list). Role-awareness

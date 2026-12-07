@@ -1,8 +1,8 @@
-"""DM-Threads: Mark <-> ein Agent, ohne Task-Bezug.
+"""DM threads: the operator <-> one agent, without task reference.
 
-Das Thread-Modell kannte kind="dm" seit Welle 1, aber es gab kein Feld, das sagt
-WER der Gespraechspartner ist — und damit keine Moeglichkeit, "der DM-Thread mit
-Boss" wiederzufinden. Ohne das bleibt der Allgemein-Chat in Telegram eine Attrappe.
+The thread model has known kind="dm" since wave 1, but there was no field that says
+WHO the conversation partner is — and so no way to find "the DM thread with
+Boss" again. Without that the general chat in Telegram remains a dummy.
 """
 import uuid
 
@@ -56,7 +56,7 @@ async def test_ensure_dm_thread_is_idempotent(async_session: AsyncSession):
     first = await ensure_dm_thread(async_session, agent)
     second = await ensure_dm_thread(async_session, agent)
 
-    assert first.id == second.id, "zweiter Aufruf darf keinen zweiten Thread anlegen"
+    assert first.id == second.id, "a second call must not create a second thread"
     assert first.kind == "dm"
     assert first.agent_id == agent.id
 
@@ -86,15 +86,15 @@ async def test_dm_thread_accepts_messages(async_session: AsyncSession):
 
 # ── Race-Festigkeit (Review-Fund 27.07.) ──────────────────────────────────
 #
-# ensure_dm_thread macht SELECT-dann-INSERT. Zwei gleichzeitige Aufrufe
-# (Telegram-Nachricht + Poll im selben Moment) legten damit ZWEI DM-Threads an
-# — beide wuerden zugestellt und der Gespraechsverlauf zerfiele in zwei
-# Haelften. Abgesichert durch den partiellen Unique-Index
+# ensure_dm_thread does SELECT-then-INSERT. Two simultaneous calls
+# (Telegram message + poll at the same moment) thereby created TWO DM threads
+# — both would be delivered and the conversation history would fall into two
+# halves. Secured by the partial unique index
 # uq_threads_dm_per_agent + IntegrityError-Fang.
 
 @pytest.mark.asyncio
 async def test_duplicate_dm_thread_is_rejected_by_the_database(async_session: AsyncSession):
-    """Der Index muss greifen — nicht nur der Anwendungscode."""
+    """The index must take effect — not only the application code."""
     from sqlalchemy.exc import IntegrityError
 
     agent = await _agent(async_session)
@@ -108,9 +108,9 @@ async def test_duplicate_dm_thread_is_rejected_by_the_database(async_session: As
 
 @pytest.mark.asyncio
 async def test_ensure_dm_thread_survives_a_lost_race(async_session: AsyncSession):
-    """Verliert ensure_dm_thread das Rennen, nimmt es den Thread des Gewinners
-    statt zu werfen. Simuliert, indem der Konkurrent zwischen SELECT und INSERT
-    einfuegt."""
+    """If ensure_dm_thread loses the race, it takes the winner's thread
+    instead of raising. Simulated by the competitor inserting between SELECT and
+    INSERT."""
     agent = await _agent(async_session)
 
     winner = Thread(kind="dm", agent_id=agent.id, title="vom Konkurrenten")
@@ -118,17 +118,17 @@ async def test_ensure_dm_thread_survives_a_lost_race(async_session: AsyncSession
     await async_session.commit()
     await async_session.refresh(winner)
 
-    # Der Cache muss geleert werden, sonst sieht der Aufruf den Gewinner nicht
-    # als "fremd" an — wir wollen den echten DB-Pfad testen.
+    # The cache has to be emptied, otherwise the call does not see the winner
+    # as "foreign" — we want to test the real DB path.
     got = await ensure_dm_thread(async_session, agent)
-    assert got.id == winner.id, "verlorenes Rennen muss den bestehenden Thread liefern"
+    assert got.id == winner.id, "a lost race must return the existing thread"
 
 
 @pytest.mark.asyncio
 async def test_task_threads_are_not_affected_by_the_unique_index(async_session: AsyncSession):
-    """Der Index ist partiell (WHERE kind='dm') — Task-/Side-Threads duerfen
-    weiterhin beliebig viele mit agent_id NULL sein."""
+    """The index is partial (WHERE kind='dm') — task/side threads may still
+    be any number with agent_id NULL."""
     async_session.add(Thread(kind="task"))
     async_session.add(Thread(kind="task"))
     async_session.add(Thread(kind="side"))
-    await async_session.commit()  # darf nicht werfen
+    await async_session.commit()  # must not raise

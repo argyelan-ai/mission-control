@@ -61,8 +61,8 @@ async def test_history_200_for_agent_with_fixture_transcript(auth_client: AsyncC
     import app.services.agent_chat_input as agent_chat_input_mod
 
     monkeypatch.setattr(transcript_chat_mod, "resolve_transcript_dir", lambda a: tdir)
-    # "rex" existiert wirklich in der Flotte — capabilities.model/effort nie
-    # aus der LIVE settings.json des Hosts lesen (Real-Host-Leak).
+    # "rex" really exists in the fleet — never read capabilities.model/effort
+    # from the host's LIVE settings.json (real-host leak).
     monkeypatch.setattr(agent_chat_input_mod, "_persisted_model", lambda slug: None)
     monkeypatch.setattr(agent_chat_input_mod, "_persisted_effort_level", lambda slug, levels=(): None)
     # This test is about the transcript page + effort capabilities, not skill
@@ -98,9 +98,9 @@ async def test_history_200_for_agent_with_fixture_transcript(auth_client: AsyncC
 
     monkeypatch.setattr(agent_chat_input_mod, "resolve_cli_version", _no_version)
     # Dritter Weg in dieselbe Falle (19.08.2026): effort_capabilities fragt
-    # jetzt den /model-Picker, ob das MODELL des Agenten Effort-Stufen kennt —
-    # das oeffnet ohne Stub ein echtes Wegwerf-Fenster im Container von "rex".
-    # ``supported=None`` = "nicht ermittelt", der bisherige Zustand.
+    # now asks the /model picker whether the agent's MODEL knows effort levels —
+    # without a stub that opens a real throwaway window in the container of "rex".
+    # ``supported=None`` = "not determined", the previous state.
     async def _effort_unknown(agent, model=None):
         return {"supported": None, "model": None, "level": None}
 
@@ -125,11 +125,11 @@ async def test_history_200_for_agent_with_fixture_transcript(auth_client: AsyncC
     assert body["capabilities"] == {
         "effortLevels": ["low", "medium", "high", "xhigh", "max", "ultracode"],
         "canSwitchEffort": True,
-        # Startwerte fuer den Composer, solange die Session noch kein
-        # usage-Ereignis hat. Der Fixture-Agent hat keine settings.json -> None.
+        # Initial values for the composer as long as the session has no
+        # usage event yet. The fixture agent has no settings.json -> None.
         "effort": None,
         "effortShared": False,
-        # Schaltbar -> kein Grund noetig (openclaude-Runde 19.08.2026).
+        # Switchable -> no reason needed (openclaude round 2026-08-19).
         "effortReason": None,
         "model": None,
         "slashCommands": list(agent_chat_input_mod._BUILTIN_SLASH_COMMANDS),
@@ -143,11 +143,11 @@ async def test_history_200_for_agent_with_fixture_transcript(auth_client: AsyncC
 
 
 async def test_history_200_capabilities_boss_cannot_switch_effort(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """Boss (host runtime) has no pane probe — SWITCHING must stay off. Seit
-    18.08.2026 liefert das Backend fuer host+harness=claude trotzdem die
-    Stufenleiter (canSwitchEffort=false = "kennt der Harness, darfst du aber
-    nicht druecken"): das Frontend proportioniert damit die Saeule des
-    read-only Brain-Chips, statt Boss das nackte Alt-Label zu zeigen.
+    """Boss (host runtime) has no pane probe — SWITCHING must stay off. Since
+    2026-08-18 the backend still returns the level ladder for host+harness=claude
+    (canSwitchEffort=false = "the harness knows it, but you may not
+    press it"): the frontend uses it to proportion the column of the
+    read-only brain chip, instead of showing Boss the bare old label.
     slashCommands still shows the builtins (those aren't docker-gated),
     just no skill discovery (host has no claude-config mount to scan)."""
     agent = await make_agent(name="Boss", agent_runtime="host", slug="boss", harness="claude")
@@ -164,8 +164,8 @@ async def test_history_200_capabilities_boss_cannot_switch_effort(auth_client: A
     # Boss privacy heuristic (cwd/branch sniffing) entirely rather than
     # constructing a transcript line that would satisfy it.
     monkeypatch.setattr(transcript_chat_mod, "transcript_allowed", lambda a, p: True)
-    # Echte Fleet-Slugs — der capabilities.model/effort-Zweig darf nie die
-    # settings.json des LAUFENDEN Agenten vom Host lesen (Real-Host-Leak).
+    # Real fleet slugs — the capabilities.model/effort branch must never read the
+    # settings.json of the RUNNING agent from the host (real-host leak).
     monkeypatch.setattr(agent_chat_input_mod, "_persisted_model", lambda slug: None)
     monkeypatch.setattr(agent_chat_input_mod, "_persisted_effort_level", lambda slug, levels=(): None)
     monkeypatch.setattr(agent_chat_input_mod, "_persisted_effort_level_at", lambda path, levels=(): None)
@@ -176,15 +176,15 @@ async def test_history_200_capabilities_boss_cannot_switch_effort(auth_client: A
     assert resp.status_code == 200, resp.text
     assert resp.json()["capabilities"] == {
         "effortLevels": ["low", "medium", "high", "xhigh", "max", "ultracode"],
-        # Seit 19.08.2026 schaltbar: die Bridge tippt, das Transkript
-        # verifiziert. effortShared sagt dem UI, dass eine persistierende
-        # Stufe auch die lokalen Claude-Sessions des Operators umstellt
+        # Switchable since 2026-08-19: the bridge types, the transcript
+        # verified. effortShared tells the UI that a persisting
+        # level also switches the operator's local Claude sessions
         # (geteilte ~/.claude/settings.json).
         "canSwitchEffort": True,
         "effort": None,
         "effortShared": True,
-        # Schaltbar -> kein Grund noetig. Das Feld traegt nur das WARUM,
-        # wenn nichts geht (openclaude-Runde 19.08.2026).
+        # Switchable -> no reason needed. The field only carries the WHY
+        # when nothing works (openclaude round 2026-08-19).
         "effortReason": None,
         "model": None,
         "slashCommands": list(agent_chat_input_mod._BUILTIN_SLASH_COMMANDS),
@@ -271,7 +271,7 @@ def fake_broadcast(monkeypatch):
 
 
 def _async_return(value):
-    """Kleiner Helfer: eine Coroutine, die immer denselben Wert liefert."""
+    """Small helper: a coroutine that always returns the same value."""
     async def _inner(*_args, **_kwargs):
         return value
     return _inner
@@ -283,9 +283,9 @@ def manager():
 
     m = ChatTailerManager()
     m.POLL_INTERVAL = 0.02
-    # Der Sondentakt zaehlt in Sekunden (nicht mehr in Poll-Durchlaeufen), also
-    # muss er hier genauso schrumpfen wie der Poll-Takt — sonst wartet jeder
-    # Test, der eine ZWEITE Zustandsmeldung braucht, volle 2 Sekunden auf sie.
+    # The probe interval counts in seconds (no longer in poll passes), so
+    # it has to shrink here just like the poll interval — otherwise every
+    # test that needs a SECOND state message waits a full 2 seconds for it.
     m.STATE_PROBE_INTERVAL_SECONDS = 0.02
     return m
 
@@ -293,12 +293,12 @@ def manager():
 async def test_tailer_seeds_the_parser_off_the_event_loop(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """``new_parser(initial_path)`` darf nicht auf der Schleife laufen.
+    """``new_parser(initial_path)`` must not run on the event loop.
 
-    Fuer omp ist das ``OmpLineParser.seed_from`` — es liest die GANZE
-    Sitzungsdatei mit ``open()``. Einmal je Agent beim ersten SSE-Verbinden,
-    und solange steht die komplette FastAPI-Schleife. Dieselbe Regel, die
-    ``_run`` weiter unten fuer ``transcript_allowed`` selbst formuliert
+    For omp that is ``OmpLineParser.seed_from`` — it reads the WHOLE
+    session file with ``open()``. Once per agent on the first SSE connect,
+    and for that time the complete FastAPI loop stands still. The same rule that
+    ``_run`` further below formulates for ``transcript_allowed`` itself
     („same rule as every other disk read in this loop")."""
     import dataclasses
     import threading
@@ -502,14 +502,14 @@ def _preview_line(text: str) -> str:
 async def test_tailer_preview_channel_skips_preexisting_snapshots(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Durchrauschen beim Oeffnen (Operator, 16.09.2026): der frische Tailer
-    startete den ACP-Vorschau-Kanal bei Offset 0 und broadcastete die
-    KOMPLETTE previews/-Datei — der ganze letzte Zug lief beim Oeffnen des
-    Chats noch einmal durch. Der Transkript-Tail seedet am Dateiende
-    (``test_tailer_seeds_offset_skips_preexisting_content``); der Vorschau-
-    Kanal braucht dieselbe Regel: Snapshots, die VOR dem Verbinden
-    geschrieben wurden, sind Nachlauf einer beendeten Antwort, nie eine
-    laufende."""
+    """Rush-through on open (operator, 2026-09-16): the fresh tailer
+    started the ACP preview channel at offset 0 and broadcast the
+    COMPLETE previews/ file — the whole last turn ran through once more when
+    the chat was opened. The transcript tail seeds at the end of the file
+    (``test_tailer_seeds_offset_skips_preexisting_content``); the preview
+    channel needs the same rule: snapshots written BEFORE connecting
+    are the tail of a finished answer, never a
+    running one."""
     import app.services.transcript_adapters as transcript_adapters
 
     monkeypatch.setattr(
@@ -521,10 +521,10 @@ async def test_tailer_preview_channel_skips_preexisting_snapshots(
     session_file = sessions_root / "--workspace--" / "sess1.jsonl"
     session_file.parent.mkdir(parents=True)
     session_file.write_text("")
-    # Produktions-Layout: Previews liegen ZWEI Ebenen unter der Sessions-
-    # wurzel (<wurzel>/<cwd>/previews/) — find_active_session ('*/*.jsonl')
-    # darf sie nie als Session-Kandidaten sehen. Genau davor schuetzt das
-    # Unterverzeichnis (omp_chat._PREVIEWS_DIRNAME).
+    # Production layout: previews lie TWO levels below the sessions
+    # root (<root>/<cwd>/previews/) — find_active_session ('*/*.jsonl')
+    # must never see them as session candidates. That is exactly what the
+    # subdirectory protects against (omp_chat._PREVIEWS_DIRNAME).
     pdir = sessions_root / "--workspace--" / "previews"
     pdir.mkdir()
     preview_file = pdir / "t1_sess1_a1b2c9.jsonl"
@@ -539,7 +539,7 @@ async def test_tailer_preview_channel_skips_preexisting_snapshots(
         assert published == []
 
         with preview_file.open("a") as f:
-            f.write(_preview_line("frisch nach dem Verbinden") + "\n")
+            f.write(_preview_line("fresh after connecting") + "\n")
         assert await _wait_until(
             lambda: any(d.get("kind") == "preview" for _c, _e, d in fake_broadcast)
         )
@@ -547,7 +547,7 @@ async def test_tailer_preview_channel_skips_preexisting_snapshots(
         await manager.release("agent-1")
 
     texts = [d["text"] for _c, _e, d in fake_broadcast if d.get("kind") == "preview"]
-    assert texts == ["frisch nach dem Verbinden"]
+    assert texts == ["fresh after connecting"]
 
 
 async def test_tailer_dedups_repeated_uuid(manager, fake_broadcast, tmp_path):
@@ -707,7 +707,7 @@ async def test_tailer_handles_multibyte_utf8_across_polls(manager, fake_broadcas
 
     await manager.acquire("agent-1", session_file)
     try:
-        line1 = _user_line("héllo wörld 🎉", msg_uuid="u1")
+        line1 = _user_line("héllo wörld 🎉", msg_uuid="u1")  # lang-de-ok: unicode round-trip data
         with session_file.open("a", encoding="utf-8") as f:
             f.write(line1 + "\n")
         assert await _wait_until(lambda: len(fake_broadcast) >= 1)
@@ -720,7 +720,7 @@ async def test_tailer_handles_multibyte_utf8_across_polls(manager, fake_broadcas
         await manager.release("agent-1")
 
     texts = [d["text"] for _, _, d in fake_broadcast]
-    assert texts == ["héllo wörld 🎉", "犬も歩けば棒に当たる"]
+    assert texts == ["héllo wörld 🎉", "犬も歩けば棒に当たる"]  # lang-de-ok: unicode round-trip data
 
 
 async def test_tailer_republishes_tool_event_on_result_merge(manager, fake_broadcast, tmp_path):
@@ -907,17 +907,17 @@ async def test_tailer_boss_state_from_mtime_never_permission_prompt(manager, fak
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Router: /agents/{id}/chat/attachment  (Chat-Anhänge, 19.08.2026)
+# Router: /agents/{id}/chat/attachment  (chat attachments, 2026-08-19)
 # ══════════════════════════════════════════════════════════════════════════
 
 
 @pytest.fixture
 def attachment_root(tmp_path, monkeypatch):
-    """Anhang-Root nach tmp_path — nie in den echten ~/.mc schreiben.
+    """Attachment root to tmp_path — never write into the real ~/.mc.
 
-    Es ist derselbe Root, den auch Task-/Projekt-Referenzen benutzen: der
-    Chat legt seine Anhaenge als AGENTEN-Referenzen ab (reference_files.
-    agent_id, Migration 0172), nicht in einer zweiten Ablage daneben."""
+    It is the same root that task/project references use: the
+    chat stores its attachments as AGENT references (reference_files.
+    agent_id, migration 0172), not in a second store next to it."""
     from app.config import settings
     monkeypatch.setattr(settings, "home_host", str(tmp_path))
     return tmp_path / ".mc" / "references"
@@ -938,9 +938,9 @@ async def test_attachment_upload_returns_the_absolute_path(
     assert body["name"] == "foto.png"
     assert body["isImage"] is True
     assert body["bytes"] == len(b"\x89PNG-bytes")
-    # Der zurueckgegebene Pfad ist absolut und zeigt auf eine echte Datei —
-    # genau diesen String haengt der Composer an die Nachricht, und genau ihn
-    # oeffnet die CLI (Host- und Container-Pfad sind identisch, 1:1-Mount).
+    # The returned path is absolute and points at a real file —
+    # exactly this string the composer attaches to the message, and exactly it
+    # is what the CLI opens (host and container path are identical, 1:1 mount).
     assert body["path"].startswith(str(attachment_root))
     assert os.path.isfile(body["path"])
     assert open(body["path"], "rb").read() == b"\x89PNG-bytes"
@@ -949,9 +949,9 @@ async def test_attachment_upload_returns_the_absolute_path(
 async def test_attachment_belongs_to_the_agent(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Besitzer ist der Agent — die Ownership-Art, die es fuer genau diesen
-    Fall schon gibt. Damit raeumt das Loeschen des Agenten die Datei mit ab,
-    statt sie verwaist liegen zu lassen."""
+    """The owner is the agent — the ownership kind that already exists for exactly this
+    case. That way deleting the agent removes the file with it,
+    instead of leaving it orphaned."""
     from app.models.reference_file import ReferenceFile
 
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
@@ -969,8 +969,8 @@ async def test_attachment_belongs_to_the_agent(
     assert len(rows) == 1
     assert rows[0].original_name == "foto.png"
     assert rows[0].uploaded_by == "chat"
-    # Root + Unterpfad kommen aus der Ablage, damit das Frontend sie nicht
-    # aus dem absoluten Pfad zurueckrechnen muss.
+    # Root + subpath come from the store so the frontend does not have to
+    # compute them back from the absolute path.
     assert body["root"] == "references"
     assert body["subpath"] == rows[0].rel_path
     assert body["path"] == os.path.join(str(attachment_root), rows[0].rel_path)
@@ -979,11 +979,11 @@ async def test_attachment_belongs_to_the_agent(
 async def test_deleting_the_agent_removes_his_attachments(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Der eigentliche Grund fuer die Agenten-Ownership: Anhaenge bleiben
-    nicht verwaist liegen. `delete_agent` ruft `delete_references_for(
-    agent_id=…)` — Zeile UND Datei verschwinden mit ihrem Agenten.
+    """The real reason for agent ownership: attachments do not
+    do not stay orphaned. `delete_agent` calls `delete_references_for(
+    agent_id=…)` — row AND file disappear with their agent.
 
-    Vorher lagen Chat-Anhaenge in einer eigenen Ablage ohne DB-Zeile; niemand
+    Before, chat attachments lived in a store of their own without a DB row; nobody
     hat sie je wieder angefasst."""
     from unittest.mock import patch
 
@@ -991,7 +991,7 @@ async def test_deleting_the_agent_removes_his_attachments(
 
     agent = await make_agent(
         name="Rex", agent_runtime="cli-bridge", harness="claude",
-        archived_at=utcnow(),  # der Delete-Gate verlangt archiviert
+        archived_at=utcnow(),  # the delete gate requires archived
     )
     up = await auth_client.post(
         f"/api/v1/agents/{agent.id}/chat/attachment",
@@ -1018,10 +1018,10 @@ async def test_deleting_the_agent_removes_his_attachments(
 async def test_attachment_accepts_any_file_type(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Operator-Entscheid 19.08.2026: keine Typen-Liste. Ob der Agent die
-    Datei lesen kann, ist nicht unsere Zusage. Die strenge Allowlist von
-    reference_ingest bleibt fuer References-Upload und Slack unveraendert —
-    nur dieser Aufrufer schaltet sie ab."""
+    """Operator decision 2026-08-19: no type list. Whether the agent can
+    read the file is not our promise. The strict allowlist of
+    reference_ingest stays unchanged for reference upload and Slack —
+    only this caller switches it off."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
 
     for name, mime in (("a.heic", "image/heic"), ("b.mov", "video/quicktime"),
@@ -1036,8 +1036,8 @@ async def test_attachment_accepts_any_file_type(
 async def test_attachment_has_no_files_per_agent_cap(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Der 20er-Deckel von reference_ingest passt fuer einen laufenden Chat
-    nicht — nach 20 Screenshots waere Schluss."""
+    """The cap of 20 in reference_ingest does not suit a running chat
+    — after 20 screenshots it would be over."""
     from app.services.reference_ingest import MAX_FILES_PER_ENTITY
 
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
@@ -1052,7 +1052,7 @@ async def test_attachment_has_no_files_per_agent_cap(
 async def test_attachment_works_for_every_harness(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Operator-Entscheid 19.08.2026: alle Agenten, nicht nur Claude."""
+    """Operator decision 2026-08-19: all agents, not only Claude."""
     for harness in ("claude", "openclaude", "omp", "kimi"):
         agent = await make_agent(
             name=f"A-{harness}", agent_runtime="cli-bridge", harness=harness
@@ -1076,17 +1076,17 @@ async def test_attachment_413_when_too_large(
     )
 
     assert res.status_code == 413
-    # Die Meldung muss die Grenze nennen — stilles Verschlucken war der
-    # ausdrueckliche Abnahme-Punkt.
+    # The message must name the limit — silent swallowing was the
+    # explicit acceptance point.
     assert "25" in res.json()["detail"]
 
 
 async def test_attachment_409_for_agents_that_cannot_receive_input(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Hermes ist ein Host-Agent ausserhalb der Boss-Allowlist — er nimmt
-    ueberhaupt keinen Chat-Text an. Dann ist auch ein Anhang sinnlos, und das
-    UI erfaehrt den Grund statt einer Datei, die nie jemand liest."""
+    """Hermes is a host agent outside the boss allowlist — it accepts
+    no chat text at all. Then an attachment is pointless too, and the
+    UI learns the reason instead of a file nobody ever reads."""
     agent = await make_agent(name="Hermes", agent_runtime="host", harness="hermes")
 
     res = await auth_client.post(
@@ -1114,8 +1114,8 @@ async def test_attachment_422_on_traversal_name(
 async def test_attachment_422_on_empty_file(
     auth_client: AsyncClient, make_agent, attachment_root
 ):
-    """Eine leere Datei ist keine Datei — der Agent bekaeme einen Pfad auf 0
-    Bytes und keinen Hinweis, warum nichts drinsteht."""
+    """An empty file is not a file — the agent would get a path to 0
+    bytes and no hint why nothing is in it."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
 
     res = await auth_client.post(
@@ -1146,33 +1146,33 @@ async def test_attachment_404_for_unknown_agent(auth_client: AsyncClient, attach
 # ══════════════════════════════════════════════════════════════════════════
 # Router: /agents/{id}/chat/subagent/{run_id}
 #
-# Der Endpunkt greift als ERSTER ueberhaupt in die Unterordner einer Sitzung.
-# ``find_active_session`` steigt dort bewusst nie ab — es gibt hier also keine
-# Vorgaenger-Absicherung, die einen Fehler auffinge. Darum steht unter den
-# Tests fuer den Normalfall eine ganze Reihe fuer den Missbrauchsfall.
+# The endpoint is the FIRST to reach into the subfolders of a session at all.
+# ``find_active_session`` deliberately never descends there — so there is no
+# predecessor safeguard that would catch a mistake. That is why below the
+# tests for the normal case there is a whole series for the abuse case.
 #
-# Angenehme Folge des schmalen Vertrags (kein ``capabilities``-Block): der
-# ganze Mock-Block des History-Tests entfaellt, der sonst per ``docker exec``
-# echte Container anfassen wuerde.
+# Pleasant consequence of the narrow contract (no ``capabilities`` block): the
+# whole mock block of the history test is dropped, which would otherwise touch
+# real containers via ``docker exec``.
 # ══════════════════════════════════════════════════════════════════════════
 
 
 def _subagent_fixture(tmp_path, run_id="apruefer", meta=None, body=None):
-    """Legt eine Sitzung mit genau einem Subagenten-Lauf an."""
+    """Creates a session with exactly one subagent run."""
     tdir = tmp_path / "transcripts"
     tdir.mkdir(exist_ok=True)
     (tdir / "sess1.jsonl").write_text(_user_line("hauptstrom") + "\n")
     subdir = tdir / "sess1" / "subagents"
     subdir.mkdir(parents=True, exist_ok=True)
     (subdir / f"agent-{run_id}.jsonl").write_text(
-        (body if body is not None else _user_line("ich bin der subagent", "s1")) + "\n"
+        (body if body is not None else _user_line("I am the subagent", "s1")) + "\n"
     )
     if meta is not False:
         (subdir / f"agent-{run_id}.meta.json").write_text(
             json.dumps(meta or {
                 "agentType": "reviewer",
                 "name": "pruefer",
-                "description": "Prueft den Zweig",
+                "description": "Checks the branch",
                 "model": "claude-opus-5",
                 "color": "green",
                 "teamName": "session-abc123",
@@ -1198,18 +1198,18 @@ async def test_subagent_200_returns_that_runs_events(auth_client: AsyncClient, m
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert [e["kind"] for e in body["events"]] == ["message"]
-    assert body["events"][0]["text"] == "ich bin der subagent"
-    # Der Steckbrief kommt mit — die Karte braucht ihn ohne zweiten Abruf.
+    assert body["events"][0]["text"] == "I am the subagent"
+    # The profile comes along — the card needs it without a second fetch.
     assert body["subagent"]["runId"] == "apruefer"
     assert body["subagent"]["name"] == "pruefer"
     assert body["subagent"]["model"] == "claude-opus-5"
 
 
 async def test_subagent_response_carries_no_capabilities(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """``capabilities`` beschreibt einen steuerbaren Live-Agenten. Ein
-    Subagenten-Lauf ist ein abgeschlossenes Protokoll — wer dort einen
-    Effort-Regler saehe, saehe eine Luege. (Und der Block zoege echte
-    docker-exec-Aufrufe in diesen Test.)"""
+    """``capabilities`` describes a controllable live agent. A
+    subagent run is a closed log — anyone who saw an
+    effort slider there would see a lie. (And the block would pull real
+    docker-exec calls into this test.)"""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
     tdir, _ = _subagent_fixture(tmp_path)
     import app.services.transcript_chat as tc
@@ -1239,10 +1239,10 @@ async def test_subagent_404_for_unknown_run(auth_client: AsyncClient, make_agent
     ["..%2F..%2Fetc%2Fpasswd", "..", "%2e%2e%2fsess1", "a%00b", "a/b"],
 )
 async def test_subagent_404_on_a_traversal_run_id(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch, evil):
-    """Der Pfad entsteht NIE aus der Eingabe — er wird in der gescannten
-    Lauf-Liste nachgeschlagen. Zusaetzlich faellt die Gestalt schon vorher
-    durch. Beides zusammen, weil dieser Baum bei einem Host-Agenten auch die
-    persoenlichen Sitzungen des Operators enthaelt."""
+    """The path NEVER comes from the input — it is looked up in the scanned
+    run list. In addition the shape already fails beforehand.
+    Both together, because for a host agent this tree also contains the
+    operator's personal sessions."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
     tdir, _ = _subagent_fixture(tmp_path)
     import app.services.transcript_chat as tc
@@ -1255,9 +1255,9 @@ async def test_subagent_404_on_a_traversal_run_id(auth_client: AsyncClient, make
 
 
 async def test_subagent_404_when_a_symlink_escapes_the_folder(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """Ein Symlink IM Ordner zeigt nach draussen. Gestalt-Pruefung und
-    Nachschlag sehen ihn beide nicht — nur die Eindaemmung nach ``resolve()``
-    faengt ihn."""
+    """A symlink IN the folder points outside. The shape check and
+    the lookup both do not see it — only the containment after ``resolve()``
+    catches it."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
     tdir, subdir = _subagent_fixture(tmp_path)
     geheim = tmp_path / "geheim.jsonl"
@@ -1276,11 +1276,11 @@ async def test_subagent_404_when_a_symlink_escapes_the_folder(auth_client: Async
 async def test_subagent_404_when_the_child_file_fails_the_privacy_gate(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
     """DER wichtigste Test hier.
 
-    Boss teilt sein Transkript-Verzeichnis mit den PERSOENLICHEN Sitzungen des
-    Operators; welche dazugehoert, entscheidet ``transcript_allowed`` am
-    Arbeitsverzeichnis. Eltern- und Kindurteil koennen auseinandergehen, weil
-    ein Subagent das Verzeichnis wechseln kann. Die Eltern-Pruefung allein
-    reicht darum NICHT.
+    Boss shares its transcript directory with the PERSONAL sessions of the
+    operator; which one belongs is decided by ``transcript_allowed`` on the
+    working directory. The parent and child verdicts can diverge because
+    a subagent can change directory. The parent check alone
+    is therefore NOT enough.
     """
     agent = await make_agent(name="Boss", agent_runtime="cli-bridge", harness="claude")
     tdir, _ = _subagent_fixture(tmp_path)
@@ -1290,13 +1290,13 @@ async def test_subagent_404_when_the_child_file_fails_the_privacy_gate(auth_clie
 
     base = ta.adapter_for(agent)
 
-    # Eltern erlaubt, Kind verboten — genau die Divergenz.
+    # Parent allowed, child forbidden — exactly the divergence.
     def _gate(a, path):
         return "subagents" not in str(path)
 
     spy = dataclasses.replace(base, transcript_allowed=_gate)
-    # Am VERWENDUNGSORT patchen: der Router hat ``adapter_for`` direkt
-    # importiert, eine Aenderung am Modul erreicht ihn nicht mehr.
+    # Patch at the USAGE SITE: the router imported ``adapter_for`` directly,
+    # imported directly, a change to the module no longer reaches it.
     import app.routers.agent_chat as router_mod
     monkeypatch.setattr(router_mod, "adapter_for", lambda a: spy)
 
@@ -1307,14 +1307,14 @@ async def test_subagent_404_when_the_child_file_fails_the_privacy_gate(auth_clie
 
 
 async def test_subagent_usage_never_reads_a_foreign_statusline(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """``stamp_usage`` leitet die Config-Wurzel ueber ``parent.parent.parent``
-    aus dem Pfad ab. Eine Subagenten-Datei liegt zwei Ebenen tiefer — der
-    Zeiger landete in einem FREMDEN Verzeichnis. Darum ist es fuer diesen
-    Aufruf stillgelegt."""
+    """``stamp_usage`` derives the config root via ``parent.parent.parent``
+    from the path. A subagent file lies two levels deeper — the
+    pointer would land in a FOREIGN directory. That is why it is disabled
+    for this call."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
-    # Ein Zug MIT Verbrauchszahlen — sonst gibt es kein usage-Ereignis, und
-    # der Spy bliebe auch ohne Stilllegung leer (die erste Fassung dieses
-    # Tests war genau so und prueft nichts; Sabotage-Probe 22.08.2026).
+    # A turn WITH usage numbers — otherwise there is no usage event, and
+    # the spy would stay empty even without the shutdown (the first version of this
+    # test was exactly like that and checks nothing; sabotage probe 2026-08-22).
     assistant = json.dumps({
         "type": "assistant",
         "uuid": "a1",
@@ -1343,15 +1343,15 @@ async def test_subagent_usage_never_reads_a_foreign_statusline(auth_client: Asyn
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    # Gegenprobe, dass die Vorbedingung stimmt: es GIBT ein usage-Ereignis,
+    # Counter-check that the precondition holds: there IS a usage event,
     # stamp_usage haette also etwas zu tun gehabt.
     assert any(e["kind"] == "usage" for e in body["events"]), body["events"]
     assert gesehen == [], f"stamp_usage lief doch: {gesehen}"
 
 
 async def test_subagent_without_a_profile_still_works(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """Der Steckbrief fehlt in der Haelfte der Faelle. Der Verlauf ist trotzdem
-    da und wird gezeigt — nur ohne Namen."""
+    """The profile is missing in half of the cases. The history is there anyway
+    and is shown — just without a name."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
     tdir, _ = _subagent_fixture(tmp_path, meta=False)
     import app.services.transcript_chat as tc
@@ -1364,12 +1364,12 @@ async def test_subagent_without_a_profile_still_works(auth_client: AsyncClient, 
 
 
 async def test_a_malformed_run_id_never_reaches_the_directory_scan(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """Die Gestalt-Pruefung ist die AEUSSERE der beiden Schranken und deckt
-    sich in der Wirkung mit dem Nachschlag. Ohne diesen Test waere sie
-    trotzdem ungeprueft — und beim naechsten Umbau still entfernbar.
+    """The shape check is the OUTER of the two barriers and in effect
+    overlaps with the lookup. Without this test it would
+    still be unchecked — and silently removable at the next refactoring.
 
-    Gepinnt wird darum die REIHENFOLGE: ein missgestalteter Wert wird
-    abgewiesen, BEVOR ueberhaupt ein Ordner gelesen wird."""
+    What is pinned is therefore the ORDER: a malformed value is
+    rejected BEFORE any folder is read at all."""
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
     tdir, _ = _subagent_fixture(tmp_path)
     import app.services.transcript_chat as tc
@@ -1391,23 +1391,23 @@ async def test_a_malformed_run_id_never_reaches_the_directory_scan(auth_client: 
     resp = await auth_client.get(f"/api/v1/agents/{agent.id}/chat/subagent/hat%20leerzeichen")
 
     assert resp.status_code == 404
-    assert scans == [], "der Ordner wurde trotz missgestalteter runId gelesen"
+    assert scans == [], "the folder was read despite a malformed runId"
 
 
 async def test_subagent_404_when_the_whole_folder_is_a_symlink(auth_client: AsyncClient, make_agent, tmp_path, monkeypatch):
-    """Der Ordner-Symlink — die Luecke, die das Review gefunden hat.
+    """The folder symlink — the gap the review found.
 
-    Die Eindaemmung bildete ihre Grenze mit ``(… / "subagents").resolve()``,
-    loeste also den ORDNER selbst mit auf. Zeigt ``subagents`` per Symlink
-    woandershin, wandert die Grenze mit und der Vergleich ist danach trivial
-    wahr. Die anderen drei Schranken sehen ihn ebenfalls nicht: die
-    Gestalt-Pruefung schaut nur auf Zeichen, der Nachschlag benutzt
-    ``glob()`` (folgt dem Symlink, findet den fremden Lauf und bestaetigt
-    ihn), und ``transcript_allowed`` gibt fuer cli-bridge blind True zurueck.
+    The containment formed its boundary with ``(… / "subagents").resolve()``,
+    so it resolved the FOLDER itself too. If ``subagents`` points elsewhere via symlink,
+    the boundary moves along and the comparison is then trivially
+    true. The other three barriers do not see it either: the
+    shape check only looks at characters, the lookup uses
+    ``glob()`` (follows the symlink, finds the foreign run and confirms
+    it), and ``transcript_allowed`` blindly returns True for cli-bridge.
 
-    Der frueher einzige Symlink-Test haengte einen Symlink auf eine DATEI ein
-    — genau den Fall, den die Eindaemmung faengt. Der Ordner-Fall war
-    ungeprueft.
+    The formerly only symlink test attached a symlink to a FILE
+    — exactly the case the containment catches. The folder case was
+    unchecked.
     """
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
 
@@ -1415,8 +1415,8 @@ async def test_subagent_404_when_the_whole_folder_is_a_symlink(auth_client: Asyn
     tdir.mkdir()
     (tdir / "sess1.jsonl").write_text(_user_line("hauptstrom") + "\n")
 
-    # Ein fremder Baum — im Betrieb das Config-Verzeichnis eines ANDEREN
-    # Agenten oder der persoenliche ~/.claude-Baum des Operators.
+    # A foreign tree — in operation the config directory of ANOTHER
+    # agent or the operator's personal ~/.claude tree.
     fremd = tmp_path / "fremd" / "subagents"
     fremd.mkdir(parents=True)
     (fremd / "agent-ageheim.jsonl").write_text(_user_line("MEIN PRIVATER INHALT", "g1") + "\n")
@@ -1437,10 +1437,10 @@ async def test_subagent_404_when_the_whole_folder_is_a_symlink(auth_client: Asyn
 
 
 async def test_a_symlinked_folder_contributes_no_runs_at_all(tmp_path):
-    """Zweite Haelfte desselben Fixes: der fremde Lauf darf gar nicht erst in
-    der Liste auftauchen. Sonst zeigte die Oberflaeche eine Karte fuer ein
-    Protokoll, das der Endpunkt danach zu Recht verweigert — eine Karte, die
-    ins Leere fuehrt."""
+    """Second half of the same fix: the foreign run must not even show up in
+    the list. Otherwise the UI would show a card for a
+    log that the endpoint then rightly refuses — a card that
+    leads nowhere."""
     import app.services.transcript_chat as tc
 
     session = tmp_path / "sess.jsonl"
@@ -1457,16 +1457,16 @@ async def test_a_symlinked_folder_contributes_no_runs_at_all(tmp_path):
 async def test_the_endpoint_refuses_a_symlinked_folder_even_if_the_run_list_offers_it(
     auth_client: AsyncClient, make_agent, tmp_path, monkeypatch
 ):
-    """Die Schranke des ENDPUNKTS, unabhaengig von der Lauf-Liste geprueft.
+    """The barrier of the ENDPOINT, checked independently of the run list.
 
-    Sabotage-Probe 22.08.2026: Nimmt man die Symlink-Abweisung aus dem
-    Endpunkt heraus, bleiben alle Tests gruen — weil ``subagent_runs`` den
-    fremden Lauf schon gar nicht mehr liefert und der Nachschlag scheitert.
-    Die zweite Schicht war damit vorhanden, aber ungeprueft, und beim
-    naechsten Umbau spurlos entfernbar.
+    Sabotage probe 2026-08-22: if you take the symlink rejection out of the
+    endpoint, all tests stay green — because ``subagent_runs`` no longer
+    returns the foreign run at all and the lookup fails.
+    So the second layer was there but unchecked, and at the
+    next refactoring removable without a trace.
 
-    Hier liefert die Lauf-Liste den fremden Lauf ABSICHTLICH — und der
-    Endpunkt muss ihn trotzdem verweigern.
+    Here the run list returns the foreign run ON PURPOSE — and the
+    endpoint must still refuse it.
     """
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
 
@@ -1502,13 +1502,13 @@ async def test_the_endpoint_refuses_a_symlinked_folder_even_if_the_run_list_offe
 async def test_the_endpoint_serves_only_real_files_from_that_folder(
     auth_client: AsyncClient, make_agent, tmp_path, monkeypatch
 ):
-    """Auch ein Symlink INNERHALB des Ordners wird nicht bedient.
+    """A symlink INSIDE the folder is not served either.
 
-    Die Eindaemmung allein liesse ihn durch — er zeigt ja nach drinnen. Er ist
-    trotzdem nicht das, was die Lauf-Liste beschreibt, und ein Verweis, dem
-    wir folgen, ist ein Verweis, den jemand umbiegen kann. Ohne diesen Test
-    waere die ``is_symlink``-Pruefung auf die Zieldatei ungeprueft (Sabotage
-    D blieb gruen).
+    The containment alone would let it through — it points inside, after all. It is
+    still not what the run list describes, and a link we
+    follow is a link someone can bend. Without this test
+    the ``is_symlink`` check on the target file would be unchecked (sabotage
+    D stayed green).
     """
     agent = await make_agent(name="Rex", agent_runtime="cli-bridge", harness="claude")
     tdir, subdir = _subagent_fixture(tmp_path, run_id="aecht")
@@ -1518,30 +1518,30 @@ async def test_the_endpoint_serves_only_real_files_from_that_folder(
     import app.services.transcript_chat as tc
     monkeypatch.setattr(tc, "resolve_transcript_dir", lambda a: tdir)
 
-    # Der echte Lauf geht.
+    # The real run works.
     assert (await auth_client.get(f"/api/v1/agents/{agent.id}/chat/subagent/aecht")).status_code == 200
-    # Der Verweis darauf nicht.
+    # The link to it does not.
     assert (await auth_client.get(f"/api/v1/agents/{agent.id}/chat/subagent/averweis")).status_code == 404
 
 
 async def test_first_state_arrives_immediately_not_after_the_probe_interval(
     manager, fake_broadcast, tmp_path
 ):
-    """Wer den Chat oeffnet, sieht den Zustand sofort — nicht erst nach dem
-    Sondentakt.
+    """Whoever opens the chat sees the state at once — not only after the
+    probe interval.
 
-    Der Sondentakt war in POLL-TICKS gezaehlt, nicht in Sekunden: die erste
-    Zustandsmeldung kam damit erst nach ``N × POLL_INTERVAL``, und jede
-    Aenderung am Poll-Takt verschob sie mit (01.09.2026 beim Absenken des
-    Takts auf 0,3 s aufgefallen). Die Sonde ist ein 50-ms-Rundlauf; die erste
-    darf sofort laufen, danach reicht der Zeittakt.
+    The probe interval was counted in POLL TICKS, not in seconds: the first
+    state message therefore came only after ``N × POLL_INTERVAL``, and every
+    change to the poll interval shifted it along (noticed on 2026-09-01 when lowering
+    the interval to 0.3 s). The probe is a 50 ms round trip; the first
+    may run at once, after that the time interval is enough.
     """
     session_file = tmp_path / "sess-first.jsonl"
     session_file.write_text("")
     agent = _StubAgent(agent_runtime="host", slug="boss")
-    # Beide Takte auf Betriebswerte: die Fixture verkleinert sie fuer andere
-    # Tests, hier muessen sie echt sein — sonst kaeme die erste Meldung auch
-    # ohne die Sofort-Sonde rechtzeitig, und der Test prueft nichts.
+    # Both intervals at operating values: the fixture shrinks them for other
+    # tests, here they must be real — otherwise the first message would arrive in time even
+    # without the immediate probe, and the test checks nothing.
     manager.POLL_INTERVAL = 0.1
     manager.STATE_PROBE_INTERVAL_SECONDS = 2.0
 
@@ -1550,23 +1550,23 @@ async def test_first_state_arrives_immediately_not_after_the_probe_interval(
         assert await _wait_until(
             lambda: any(d.get("kind") == "state" for _, _, d in fake_broadcast),
             timeout=0.25,
-        ), "nach einer Viertelsekunde lag noch keine Zustandsmeldung vor"
+        ), "no state message yet after a quarter of a second"
     finally:
         await manager.release("agent-first")
 
 
-# ── Live-Vorschau aus dem Terminal-Strom (P1b) ─────────────────────────────
+# ── Live preview from the terminal stream (P1b) ────────────────────────────
 
 
 async def test_tailer_publishes_a_preview_while_the_answer_is_still_being_written(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Der Kern der Live-Schicht: Text zeigen, bevor das Transkript ihn hat.
+    """The core of the live layer: show text before the transcript has it.
 
-    Gemessen am laufenden Stack schreibt die CLI ihren Assistenten-Block auf
-    einen Schlag — bis dahin steht in der Datei nichts, waehrend im Terminal
-    der Text laeuft. Der Tailer liest deshalb zusaetzlich den Pane-Strom und
-    schickt daraus ein ``preview``-Ereignis.
+    Measured on the running stack the CLI writes its assistant block in
+    one stroke — until then nothing is in the file, while in the terminal
+    the text runs. The tailer therefore additionally reads the pane stream and
+    sends a ``preview`` event from it.
     """
     import app.services.transcript_chat as transcript_chat_mod
     from app.services import pane_stream
@@ -1583,14 +1583,14 @@ async def test_tailer_publishes_a_preview_while_the_answer_is_still_being_writte
     agent = _StubAgent(agent_runtime="cli-bridge", slug="rex")
     await manager.acquire("agent-prev", session_file, agent)
     try:
-        stream_file.write_bytes("● Der Uetliberg ist 869 Meter hoch.\r\n".encode())
+        stream_file.write_bytes("● The Uetliberg is 869 metres high.\r\n".encode())
         assert await _wait_until(
             lambda: any(
-                d.get("kind") == "preview" and "869 Meter" in d.get("text", "")
+                d.get("kind") == "preview" and "869 metres" in d.get("text", "")
                 for _, _, d in fake_broadcast
             ),
             timeout=3.0,
-        ), "keine Vorschau aus dem Terminal-Strom"
+        ), "no preview from the terminal stream"
     finally:
         await manager.release("agent-prev")
 
@@ -1598,11 +1598,11 @@ async def test_tailer_publishes_a_preview_while_the_answer_is_still_being_writte
 async def test_preview_events_carry_no_uuid_and_never_enter_the_history(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Eine Vorschau ist keine Wahrheit.
+    """A preview is not the truth.
 
-    Sie traegt nie eine Dedup-Kennung — sonst konkurrierte sie im Reducer mit
-    dem echten Transkript-Ereignis, und der Verlauf haette am Ende zwei
-    Fassungen derselben Antwort."""
+    It never carries a dedup id — otherwise it would compete in the reducer with
+    the real transcript event, and the history would end up with two
+    versions of the same answer."""
     import app.services.transcript_chat as transcript_chat_mod
     from app.services import pane_stream
 
@@ -1617,7 +1617,7 @@ async def test_preview_events_carry_no_uuid_and_never_enter_the_history(
     agent = _StubAgent(agent_runtime="cli-bridge", slug="rex")
     await manager.acquire("agent-prev2", session_file, agent)
     try:
-        stream_file.write_bytes("● Antwort im Entstehen, lang genug zum Senden.\r\n".encode())
+        stream_file.write_bytes("● Answer in the making, long enough to send.\r\n".encode())
         await _wait_until(
             lambda: any(d.get("kind") == "preview" for _, _, d in fake_broadcast), timeout=3.0
         )
@@ -1625,7 +1625,7 @@ async def test_preview_events_carry_no_uuid_and_never_enter_the_history(
         await manager.release("agent-prev2")
 
     previews = [d for _, _, d in fake_broadcast if d.get("kind") == "preview"]
-    assert previews, "keine Vorschau erzeugt"
+    assert previews, "no preview produced"
     for event in previews:
         assert event.get("uuid") is None
         assert event.get("source") == "pane"
@@ -1634,8 +1634,8 @@ async def test_preview_events_carry_no_uuid_and_never_enter_the_history(
 async def test_releasing_the_last_client_switches_the_stream_off(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Der Strom laeuft nur, solange jemand zusieht — sonst waechst eine Datei
-    im Container, die niemand liest."""
+    """The stream runs only as long as someone is watching — otherwise a file grows
+    in the container that nobody reads."""
     import app.services.transcript_chat as transcript_chat_mod
     from app.services import pane_stream
 
@@ -1654,41 +1654,41 @@ async def test_releasing_the_last_client_switches_the_stream_off(
     await manager.acquire("agent-prev3", session_file, agent)
     await manager.release("agent-prev3")
 
-    assert stopped == ["rex"], "der Strom wurde nicht abgeschaltet"
+    assert stopped == ["rex"], "the stream was not switched off"
 
 
 async def test_preview_is_only_sent_once_two_readings_agree(tmp_path, fake_broadcast, manager):
-    """Flacker-Daempfung: ein einzelner Blick genuegt nicht.
+    """Flicker damping: a single look is not enough.
 
-    Der Poll friert den Terminal-Strom an einer beliebigen Byte-Grenze ein.
-    Trifft er mitten ins Neuzeichnen, steht dort kurz eine halb ueberschriebene
-    Zeile — in der Machbarkeitsprobe live gesehen (ein Textstueck doppelt).
-    Gesendet wird deshalb erst, wenn zwei Durchlaeufe DENSELBEN Text ergeben;
-    das kostet einen Tick (0,3 s) und erspart dem Leser das Zucken.
+    The poll freezes the terminal stream at an arbitrary byte boundary.
+    If it hits in the middle of a redraw, a half-overwritten line is briefly there
+    — seen live in the feasibility probe (a piece of text doubled).
+    So it is only sent when two passes yield the SAME text;
+    that costs one tick (0.3 s) and spares the reader the flicker.
     """
     from app.services.pane_preview import PanePreview
 
     stream = tmp_path / "flicker.log"
-    stream.write_bytes("● Eine Antwort, die lang genug ist.\r\n".encode())
+    stream.write_bytes("● An answer that is long enough.\r\n".encode())
     state = {"path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "", "pending": None}
 
     await manager._pump_preview("chan", state)
     assert not [d for _, _, d in fake_broadcast if d.get("kind") == "preview"], (
-        "schon der erste Blick wurde gesendet — die Daempfung fehlt"
+        "already the first look was sent — the damping is missing"
     )
 
     await manager._pump_preview("chan", state)
     previews = [d for _, _, d in fake_broadcast if d.get("kind") == "preview"]
     assert len(previews) == 1
-    assert "Eine Antwort" in previews[0]["text"]
+    assert "An answer" in previews[0]["text"]
 
-    # Unveraenderter Text wird nicht erneut gesendet.
+    # Unchanged text is not sent again.
     await manager._pump_preview("chan", state)
     assert len([d for _, _, d in fake_broadcast if d.get("kind") == "preview"]) == 1
 
 
 async def test_preview_screen_takes_the_real_pane_size(manager, tmp_path, monkeypatch):
-    """Live-Gate 01.09.2026: Pane 168x45, Emulator 80x24 -> Zeilen bei 80 ab."""
+    """Live-Gate 01.09.2026: Pane 168x45, emulator 80x24 -> lines cut at 80."""
     from app.services import pane_stream
 
     monkeypatch.setattr(pane_stream, "start", _async_return(tmp_path / "p.log"))
@@ -1706,7 +1706,7 @@ async def test_preview_keeps_its_size_when_the_stream_file_is_truncated(
     stream.write_bytes(b"x" * 100)
     state = {"path": stream, "offset": 0, "screen": PanePreview(cols=168, rows=45), "last_sent": "", "pending": None}
     await manager._pump_preview("chan", state)
-    stream.write_bytes(b"neu")          # geleert und kuerzer -> von vorn
+    stream.write_bytes(b"neu")          # emptied and shorter -> from the start
     await manager._pump_preview("chan", state)
     assert (state["screen"].cols, state["screen"].rows) == (168, 45)
 
@@ -1714,10 +1714,10 @@ async def test_preview_keeps_its_size_when_the_stream_file_is_truncated(
 async def test_preview_shows_only_what_follows_the_last_transcript_line(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Live-Gate 01.09.2026: die Vorschau trug den GANZEN Bildschirm — alte
-    Zuege, die eigene Frage, und nach der fertigen Antwort dieselbe Antwort
-    nochmal. Die Vorschau soll nur zeigen, was das Transkript noch nicht hat:
-    alles NACH der letzten Transkript-Zeile."""
+    """Live gate 2026-09-01: the preview carried the WHOLE screen — old
+    turns, the own question, and after the finished answer the same answer
+    again. The preview should only show what the transcript does not have yet:
+    everything AFTER the last transcript line."""
     import json
 
     import app.services.transcript_chat as transcript_chat_mod
@@ -1734,7 +1734,7 @@ async def test_preview_shows_only_what_follows_the_last_transcript_line(
     agent = _StubAgent(agent_runtime="cli-bridge", slug="rex")
     await manager.acquire("agent-anchor", session_file, agent)
     try:
-        question = "Schreib mir bitte in 4-5 Saetzen, was ein Fjord ist."
+        question = "Please write 4-5 sentences on what a fjord is."
         with open(session_file, "a") as fh:
             fh.write(json.dumps({
                 "type": "user", "uuid": "u-1", "timestamp": "2026-09-01T21:00:21Z",
@@ -1744,46 +1744,46 @@ async def test_preview_shows_only_what_follows_the_last_transcript_line(
             lambda: any(d.get("kind") == "message" for _, _, d in fake_broadcast), timeout=3.0
         )
         stream_file.write_bytes(
-            f"● Alte Antwort von vorhin, lang genug fuer die Dedup-Grenze.\r\n> {question}\r\n● Ein Fjord ist ein Meeresarm.\r\n".encode()
+            f"● Old answer from earlier, long enough for the dedup limit.\r\n> {question}\r\n● A fjord is an arm of the sea.\r\n".encode()
         )
         assert await _wait_until(
             lambda: any(
-                d.get("kind") == "preview" and "Meeresarm" in d.get("text", "")
+                d.get("kind") == "preview" and "arm of the sea" in d.get("text", "")
                 for _, _, d in fake_broadcast
             ),
             timeout=3.0,
-        ), "keine Vorschau"
+        ), "no preview"
     finally:
         await manager.release("agent-anchor")
 
     preview = [d for _, _, d in fake_broadcast if d.get("kind") == "preview"][-1]
-    assert "Alte Antwort" not in preview["text"], "alter Zug in der Vorschau"
-    assert "Fjord ist" not in preview["text"] or "Schreib mir" not in preview["text"], (
-        "die eigene Frage steht in der Vorschau"
+    assert "Old answer" not in preview["text"], "old turn in the preview"
+    assert "fjord is" not in preview["text"] or "Please write" not in preview["text"], (
+        "the own question is in the preview"
     )
-    assert preview["text"] == "● Ein Fjord ist ein Meeresarm."
+    assert preview["text"] == "● A fjord is an arm of the sea."
 
 
 async def test_preview_sends_the_stable_prefix_while_the_text_keeps_growing(
     tmp_path, fake_broadcast, manager
 ):
-    """Live 02.09.2026: ein Modell mit 50 t/s aendert den Bildschirm bei JEDEM
-    Poll — zwei gleiche Lesungen gab es in 20 s Antwort kein einziges Mal, die
-    Vorschau blieb stumm. Gesendet wird darum, was zwei Lesungen GEMEINSAM
-    haben (bis zur letzten ganzen Wortgrenze): flackerfrei, aber nie stumm."""
+    """Live 2026-09-02: a model at 50 t/s changes the screen on EVERY
+    poll — two equal readings did not happen even once in 20 s of answer, the
+    preview stayed silent. So what is sent is what two readings have IN COMMON
+    (up to the last whole word boundary): flicker-free, but never silent."""
     from app.services.pane_preview import PanePreview
 
     stream = tmp_path / "grow.log"
-    stream.write_bytes("Erste Zeile der Antwort, lang genug.\r\nZweite".encode())
+    stream.write_bytes("First line of the answer, long enough.\r\nSecond".encode())
     state = {"path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "", "pending": None}
     await manager._pump_preview("chan", state)
     with open(stream, "ab") as fh:
-        fh.write(" Zeile waechst noch weiter.\r\nDritte".encode())
+        fh.write(" line keeps growing.\r\nThird".encode())
     await manager._pump_preview("chan", state)
     previews = [d for _, _, d in fake_broadcast if d.get("kind") == "preview"]
-    assert [p["text"] for p in previews] == ["Erste Zeile der Antwort, lang genug.\nZweite"], (
-        "'Zweite' steht in beiden Lesungen als ganzes Wort — es gehoert dazu; "
-        "'Dritte' ist noch im Entstehen und bleibt draussen"
+    assert [p["text"] for p in previews] == ["First line of the answer, long enough.\nSecond"], (
+        "'Second' is in both readings as a whole word — it belongs; "
+        "'Third' is still in the making and stays out"
     )
 
 
@@ -1793,11 +1793,11 @@ async def test_preview_sends_the_stable_prefix_while_the_text_keeps_growing(
 async def test_tailer_broadcasts_acp_preview_file_lines_as_volatile_events(
     manager, fake_broadcast, tmp_path
 ):
-    """Der omp-bridge ACP-Treiber schreibt die fluechtigen Vorschau-Snapshots
-    in die Schwesterdatei ``previews/<...>.jsonl`` — NICHT in die Transkript-
-    JSONL. Der Tailer muss genau diese Datei mitleiten und jede Zeile als
-    uuid-loses ``preview``-Ereignis (source "acp") broadcasten, OHNE dass
-    der Pane-Strom dafuer laeuft."""
+    """The omp-bridge ACP driver writes the volatile preview snapshots
+    into the sibling file ``previews/<...>.jsonl`` — NOT into the transcript
+    JSONL. The tailer must follow exactly this file and broadcast every line as a
+    uuid-less ``preview`` event (source "acp"), WITHOUT the
+    pane stream running for it."""
     import dataclasses
 
     import app.services.transcript_adapters as ta
@@ -1818,27 +1818,27 @@ async def test_tailer_broadcasts_acp_preview_file_lines_as_volatile_events(
         "agent-acp-prev", session_file,
         _OmpStubAgent(agent_runtime="cli-bridge", slug="omp-agent"),
     )
-    # Der Kanal seedet am Dateiende (Nachlauf-Schutz, siehe
-    # test_tailer_preview_channel_skips_preexisting_snapshots): erst nach
-    # dem ersten Takt anhaengen, sonst ist die Zeile beim Seed schon drin
-    # und wird zu Recht nie gesendet.
+    # The channel seeds at the end of the file (tail protection, see
+    # test_tailer_preview_channel_skips_preexisting_snapshots): only append
+    # after the first tick, otherwise the line is already in at seeding
+    # and is rightly never sent.
     await asyncio.sleep(0.1)
     try:
         with pfile.open("a") as fh:
             fh.write(
                 '{"type":"custom_message","customType":"acp-preview",'
-                '"content":"Ich schaue mir die Datei an","display":true,'
+                '"content":"I am looking at the file","display":true,'
                 '"attribution":"agent","id":"acp0001","parentId":null,'
                 '"timestamp":"2026-09-09T06:00:01.000Z"}\n'
             )
         assert await _wait_until(
             lambda: any(
                 d.get("kind") == "preview" and d.get("source") == "acp"
-                and "Datei an" in d.get("text", "")
+                and "the file" in d.get("text", "")
                 for _, _, d in fake_broadcast
             ),
             timeout=3.0,
-        ), "die ACP-Preview-Datei wurde nicht mitgeleitet"
+        ), "the ACP preview file was not followed"
     finally:
         await manager.release("agent-acp-prev")
 
@@ -1850,8 +1850,8 @@ async def test_tailer_broadcasts_acp_preview_file_lines_as_volatile_events(
 async def test_tailer_without_a_preview_file_broadcasts_nothing_extra(
     manager, fake_broadcast, tmp_path
 ):
-    """Ohne ``previews/``-Ordner (native Session, alter Stand) laeuft der
-    Kanal leer — kein Fehler, keine Ereignisse."""
+    """Without a ``previews/`` folder (native session, old state) the
+    channel runs empty — no error, no events."""
     session_file = tmp_path / "sess-noprev.jsonl"
     session_file.write_text("")
 
@@ -1868,11 +1868,11 @@ async def test_tailer_without_a_preview_file_broadcasts_nothing_extra(
 async def test_tailer_skips_preview_resolution_hop_for_adapter_without_a_channel(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Review #473 N3: der claude-code-Adapter (und jeder ohne eigenen
-    Vorschau-Kanal) hat ``preview_channel = None`` — der Takt darf dafuer
-    NIE einen ``asyncio.to_thread``-Hop auf einen Glob verschwenden. Vorher
-    war der Default eine Attrappen-Lambda (immer „nicht None"), die den Hop
-    bei jedem Takt sinnlos ausloeste."""
+    """Review #473 N3: the claude-code adapter (and every one without its own
+    preview channel) has ``preview_channel = None`` — the tick must
+    NEVER waste an ``asyncio.to_thread`` hop on a glob for it. Before,
+    the default was a dummy lambda (always "not None") that triggered the hop
+    senselessly on every tick."""
     import asyncio as asyncio_mod
 
     session_file = tmp_path / "sess-noprev2.jsonl"
@@ -1901,7 +1901,7 @@ async def test_tailer_skips_preview_resolution_hop_for_adapter_without_a_channel
     )
 
 
-# ── Frische Sitzung ohne Datei (omp ``/new``) ───────────────────────────────
+# ── Fresh session without a file (omp ``/new``) ───────────────────────────────
 
 
 class _OmpStubAgent(_StubAgent):
@@ -1921,10 +1921,10 @@ def _omp_pane(with_marker: bool) -> str:
 async def test_tailer_fresh_session_marker_clears_the_chat(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Taucht ``New session started`` NEU im Terminal auf, gilt die alte Datei
-    als beendet: ``session_changed`` geht raus, die Historie meldet sich
-    leer, und Zeilen, die noch in die alte Datei fallen, erreichen den Chat
-    nicht mehr."""
+    """If ``New session started`` appears NEW in the terminal, the old file counts
+    as ended: ``session_changed`` goes out, the history reports
+    empty, and lines that still fall into the old file no longer reach the
+    chat."""
     import app.services.transcript_chat as transcript_chat
     from app.services import fresh_session
 
@@ -1965,8 +1965,8 @@ async def test_tailer_fresh_session_marker_clears_the_chat(
 async def test_tailer_preexisting_marker_does_not_fire(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Der Marker steht nach einem frueheren ``/new`` noch lange im Terminal.
-    Nur ein ZUWACHS zaehlt — sonst leerte sich der Chat bei jedem Oeffnen."""
+    """The marker stays in the terminal for a long time after an earlier ``/new``.
+    Only an INCREASE counts — otherwise the chat would empty on every open."""
     import app.services.transcript_chat as transcript_chat
     from app.services import fresh_session
 
@@ -1994,10 +1994,10 @@ async def test_tailer_preexisting_marker_does_not_fire(
 async def test_history_is_empty_while_the_fresh_session_has_no_file_yet(
     auth_client: AsyncClient, make_agent, tmp_path, monkeypatch
 ):
-    """Nach ``session_changed`` holt das Frontend die Historie neu. Liefert
-    die Route dann die ALTE Datei, ist der alte Verlauf sofort wieder da —
-    genau der gemeldete Fehler. Solange keine neuere Datei existiert, muss
-    sie leer antworten, mit einer Sitzungs-ID, die nicht die alte ist."""
+    """After ``session_changed`` the frontend re-fetches the history. If
+    the route then returns the OLD file, the old history is immediately back —
+    exactly the reported bug. As long as no newer file exists, it must
+    answer empty, with a session ID that is not the old one."""
     import app.services.transcript_chat as transcript_chat_mod
     from app.services import agent_chat_input as agent_chat_input_mod
     from app.services import fresh_session
@@ -2037,11 +2037,11 @@ async def test_history_is_empty_while_the_fresh_session_has_no_file_yet(
 async def test_preview_starts_after_the_text_the_operator_just_sent(
     tmp_path, fake_broadcast, manager
 ):
-    """Live 03.09.2026 (omp-Agent): Der Anker kommt sonst erst aus dem
-    Transkript — bei omp landet die Nachricht dort erst am ENDE des Zugs.
-    Bis dahin zeigte die Vorschau die ganze alte Historie (2,5 KB der
-    vorigen Aufgabe) samt Echo des Auftrags. Der Auftrag, den der Operator
-    gerade eintippen liess, ist der bessere Anker: alles davor ist alt.
+    """Live 2026-09-03 (omp agent): the anchor otherwise only comes from the
+    transcript — with omp the message lands there only at the END of the turn.
+    Until then the preview showed the whole old history (2.5 KB of the
+    previous task) including the echo of the order. The order the operator
+    just had typed is the better anchor: everything before it is old.
     """
     from app.services import agent_chat_input
     from app.services.pane_preview import PanePreview
@@ -2049,12 +2049,12 @@ async def test_preview_starts_after_the_text_the_operator_just_sent(
     stream = tmp_path / "omp.log"
     stream.write_bytes(
         (
-            "● Alte Antwort aus der vorigen Aufgabe, die keiner mehr sehen will.\r\n"
-            "> Bitte eine Liste, eine Tabelle und einen Codeblock.\r\n"
-            "● Gern, hier die Liste:\r\n"
+            "● Old answer from the previous task that nobody wants to see anymore.\r\n"
+            "> Please a list, a table and a code block.\r\n"
+            "● Sure, here is the list:\r\n"
         ).encode()
     )
-    agent_chat_input.note_sent("agent-1", "Bitte eine Liste, eine Tabelle und einen Codeblock.")
+    agent_chat_input.note_sent("agent-1", "Please a list, a table and a code block.")
     state = {
         "path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "",
         "pending": None, "anchor": "", "agent_id": "agent-1",
@@ -2062,11 +2062,11 @@ async def test_preview_starts_after_the_text_the_operator_just_sent(
     await manager._pump_preview("chan", state)
     await manager._pump_preview("chan", state)
     previews = [d for _, _, d in fake_broadcast if d.get("kind") == "preview"]
-    assert previews, "keine Vorschau"
-    assert "Gern, hier die Liste" in previews[-1]["text"]
-    assert "Alte Antwort" not in previews[-1]["text"]
-    assert "Bitte eine Liste" not in previews[-1]["text"]
-    assert agent_chat_input.pop_last_sent("agent-1") is None, "Anker muss verbraucht sein"
+    assert previews, "no preview"
+    assert "Sure, here is the list" in previews[-1]["text"]
+    assert "Old answer" not in previews[-1]["text"]
+    assert "Please a list" not in previews[-1]["text"]
+    assert agent_chat_input.pop_last_sent("agent-1") is None, "anchor must be consumed"
 
 
 async def test_preview_state_remembers_the_agent_for_the_sent_anchor(manager, tmp_path, monkeypatch):
@@ -2103,22 +2103,22 @@ def _assistant_text_line(text: str, msg_uuid: str = "a1") -> str:
 async def test_preview_on_connect_starts_after_the_last_transcript_message(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Wer den Chat oeffnet (oder das Handy neu verbindet), bekam als Vorschau
-    den GANZEN Bildschirm — also die fertige alte Antwort noch einmal, bei
-    Status idle (SSE-Mitschnitt omp-Agent 04.09.2026, 16:35:30Z). Der Tailer
-    steigt am Dateiende ein und kannte darum keinen Anker. Er muss ihn aus
-    der letzten Nachricht des Transkripts holen."""
+    """Whoever opens the chat (or reconnects the phone) got as a preview
+    the WHOLE screen — i.e. the finished old answer once more, at
+    status idle (SSE capture omp agent 2026-09-04, 16:35:30Z). The tailer
+    joins at the end of the file and therefore knew no anchor. It must fetch it from
+    the last message of the transcript."""
     import app.services.transcript_chat as transcript_chat_mod
     from app.services import pane_stream
 
     session_file = tmp_path / "sess-seed.jsonl"
     session_file.write_text(
-        _user_line("Wie hoch ist der Uetliberg?") + "\n"
-        + _assistant_text_line("Der Uetliberg ist **869 Meter** hoch.") + "\n"
+        _user_line("How high is the Uetliberg?") + "\n"
+        + _assistant_text_line("The Uetliberg is **869 metres** high.") + "\n"
     )
     stream_file = tmp_path / "pane.log"
     stream_file.write_bytes(
-        " Wie hoch ist der Uetliberg?\r\n\r\n Der Uetliberg ist 869 Meter hoch.\r\n\r\n❯ \r\n".encode()
+        " How high is the Uetliberg?\r\n\r\n The Uetliberg is 869 metres high.\r\n\r\n❯ \r\n".encode()
     )
     monkeypatch.setattr(pane_stream, "start", _async_return(stream_file))
     monkeypatch.setattr(pane_stream, "stop", _async_return(None))
@@ -2137,11 +2137,11 @@ async def test_preview_on_connect_starts_after_the_last_transcript_message(
 async def test_manager_remembers_the_last_state_for_late_clients(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """``state`` geht nur bei AENDERUNG ueber den Kanal. Ein zweiter Client
-    (Handy, waehrend der Desktop offen ist) sah darum bis zur naechsten
-    Aenderung „Status unklar" — bei einer langen Tool-Phase minutenlang
-    (Marks Screenshot 04.09.2026). Der Manager merkt sich den letzten Stand,
-    damit der Router ihn dem Neuankoemmling sofort geben kann."""
+    """``state`` only goes over the channel on CHANGE. A second client
+    (phone, while the desktop is open) therefore saw "state unclear" until the next
+    change — for a long tool phase for minutes
+    (operator's screenshot 2026-09-04). The manager remembers the last state
+    so the router can hand it to the newcomer immediately."""
     import app.services.transcript_chat as transcript_chat
 
     session_file = tmp_path / "sess-late.jsonl"
@@ -2158,17 +2158,17 @@ async def test_manager_remembers_the_last_state_for_late_clients(
         )
     finally:
         await manager.release("agent-late")
-    assert manager.last_state("agent-late") is None, "nach dem letzten Client vergessen"
+    assert manager.last_state("agent-late") is None, "forgotten after the last client"
 
 
-# ── Abgerissener Strom nach Container-Neustart (06.09.2026) ────────────────
+# ── Broken stream after a container restart (2026-09-06) ────────────────
 #
-# Ein Runtime-Wechsel startet den Container neu; das ``pipe-pane`` des alten
-# tmux-Servers ist damit weg. Der Tailer schaltete den Strom nur EINMAL beim
-# Start ein — der Emulator blieb auf dem letzten Bild vor dem Neustart
-# stehen. Marks neue Frage stand nie in dem Bild, ``text_after`` fand keinen
-# Anker und zeigte den GANZEN eingefrorenen Verlauf (alte 404-Meldung,
-# „1 %"-Zeile), bis das Transkript die Vorschau abloeste.
+# A runtime switch restarts the container; the ``pipe-pane`` of the old
+# tmux server is thereby gone. The tailer switched the stream on only ONCE at
+# start — the emulator stayed on the last picture before the restart.
+# The operator's new question was never in that picture, ``text_after`` found no
+# anchor and showed the WHOLE frozen history (old 404 message,
+# "1 %" line) until the transcript replaced the preview.
 
 
 async def test_preview_state_remembers_the_agent_for_the_rearm(manager, tmp_path, monkeypatch):
@@ -2185,29 +2185,29 @@ async def test_preview_state_remembers_the_agent_for_the_rearm(manager, tmp_path
 async def test_sending_a_message_rearms_a_torn_stream_and_drops_the_frozen_screen(
     tmp_path, fake_broadcast, manager, monkeypatch
 ):
-    """Der Operator schickt eine Nachricht, der Strom ist tot: die Vorschau
-    darf danach NICHT das eingefrorene alte Bild zeigen, sondern nur, was der
-    neu eingeschaltete Strom liefert."""
+    """The operator sends a message, the stream is dead: the preview
+    must NOT show the frozen old picture afterwards, but only what the
+    newly switched-on stream delivers."""
     from app.services import agent_chat_input, pane_stream
     from app.services.pane_preview import PanePreview
 
     agent = _StubAgent(agent_runtime="cli-bridge", slug="rex")
     agent.id = "agent-1"
     stream = tmp_path / "omp.log"
-    stream.write_bytes("● Alte 404-Meldung von vor dem Neustart\r\nStatus 1 %\r\n".encode())
+    stream.write_bytes("● Old 404 message from before the restart\r\nStatus 1 %\r\n".encode())
     state = {
         "path": stream, "offset": 0, "screen": PanePreview(), "last_sent": "",
         "pending": None, "anchor": "", "agent_id": "agent-1", "agent": agent,
     }
-    # Eingefrorenes Bild in den Emulator laden (Strom war bis dahin lebendig).
+    # Load the frozen picture into the emulator (the stream was alive until then).
     monkeypatch.setattr(pane_stream, "ensure", _async_return(None))
     await manager._pump_preview("chan", state)
     await manager._pump_preview("chan", state)
     assert any("404" in d.get("text", "") for _, _, d in fake_broadcast if d.get("kind") == "preview")
     fake_broadcast.clear()
 
-    # Container-Neustart: Datei wird beim Neu-Einschalten geleert, ``ensure``
-    # meldet den (neuen) Pfad. Danach tippt der Operator.
+    # Container restart: the file is emptied on re-enabling, ``ensure``
+    # reports the (new) path. Then the operator types.
     async def _ensure(a):
         assert a is agent
         stream.write_bytes(b"")
@@ -2216,23 +2216,23 @@ async def test_sending_a_message_rearms_a_torn_stream_and_drops_the_frozen_scree
     monkeypatch.setattr(pane_stream, "ensure", _ensure)
     agent_chat_input.note_sent("agent-1", "hast du vision?")
     await manager._pump_preview("chan", state)
-    assert state["offset"] == 0, "Leseposition zeigt noch in die alte Datei"
-    stream.write_bytes("> hast du vision?\r\n● Ja, ich sehe Bilder.\r\n".encode())
+    assert state["offset"] == 0, "read position still points into the old file"
+    stream.write_bytes("> do you have vision?\r\n● Yes, I can see images.\r\n".encode())
     await manager._pump_preview("chan", state)
     await manager._pump_preview("chan", state)
 
     previews = [d for _, _, d in fake_broadcast if d.get("kind") == "preview"]
-    assert previews, "keine Vorschau nach dem Neu-Einschalten"
-    assert "Ja, ich sehe Bilder" in previews[-1]["text"]
-    assert "404" not in previews[-1]["text"], "das eingefrorene alte Bild ist noch da"
+    assert previews, "no preview after re-enabling"
+    assert "Yes, I can see images" in previews[-1]["text"]
+    assert "404" not in previews[-1]["text"], "the frozen old picture is still there"
     assert "1 %" not in previews[-1]["text"]
 
 
 async def test_tailer_rearms_a_torn_stream_on_the_probe_tick(
     manager, fake_broadcast, tmp_path, monkeypatch
 ):
-    """Auch ohne Sende-Ereignis heilt sich der Strom: die Zustandssonde laeuft
-    ohnehin alle paar Sekunden — dort wird der Strom mitgeprueft."""
+    """The stream heals itself even without a send event: the state probe runs
+    every few seconds anyway — the stream is checked along with it."""
     import app.services.transcript_chat as transcript_chat_mod
     from app.services import pane_stream
 
@@ -2255,7 +2255,7 @@ async def test_tailer_rearms_a_torn_stream_on_the_probe_tick(
     await manager.acquire("agent-rearm", session_file, agent)
     try:
         assert await _wait_until(lambda: len(ensured) >= 2, timeout=3.0), \
-            "die Sonde prueft den Strom nicht"
+            "the probe does not check the stream"
         assert ensured[0] is agent
     finally:
         await manager.release("agent-rearm")

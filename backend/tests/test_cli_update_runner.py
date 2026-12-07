@@ -211,7 +211,7 @@ async def test_build_409_fails_and_rolls_back(async_session, fake_redis):
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/agent-images/build":
-            return httpx.Response(409, json={"error": "build läuft bereits"})
+            return httpx.Response(409, json={"error": "build already running"})
         return httpx.Response(404)
 
     async with _harness(
@@ -244,7 +244,7 @@ async def test_bridge_unreachable_german_message(async_session, fake_redis):
 
     prog = await _read_progress(fake_redis)
     assert prog["phase"] == "failed"
-    assert prog["error"] == "Host-Bridge nicht erreichbar — läuft cli-bridge.py?"
+    assert prog["error"] == "Host-Bridge nicht erreichbar — läuft cli-bridge.py?"  # lang-de-ok: German production text
     # bridge died during build POST → manifest was already bumped → rolled back
     assert manifest.data["claude"]["version"] == "2.0.0"
 

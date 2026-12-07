@@ -1,8 +1,8 @@
-"""Gruppen-Vorschau: Chat-Events eines Mitglieds werden zu ``group.preview``.
+"""Group preview: chat events of a member become ``group.preview``.
 
-Der Gruppenraum zeigt, was ein Mitglied gerade im Terminal tippt, BEVOR
-seine Nachricht gepostet ist. Quelle ist derselbe ``preview``-Strom wie im
-Sessions-Chat (Live-Schicht A); hier wird er nur mit der Agent-ID gestempelt.
+The group room shows what a member is currently typing in the terminal BEFORE
+its message is posted. The source is the same ``preview`` stream as in the
+sessions chat (live layer A); here it is only stamped with the agent ID.
 """
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ def _frame(kind: str, **data) -> dict:
 
 
 def test_preview_is_stamped_with_the_agent_id():
-    out = member_chat_event_to_group_event(AGENT, _frame("preview", text="Ich denke, dass", ts="T"))
+    out = member_chat_event_to_group_event(AGENT, _frame("preview", text="I think that", ts="T"))
     assert out == {
         "id": "f1",
         "event": "group.preview",
-        "data": {"agent_id": AGENT, "text": "Ich denke, dass", "ts": "T"},
+        "data": {"agent_id": AGENT, "text": "I think that", "ts": "T"},
     }
 
 
@@ -43,7 +43,7 @@ def test_other_chat_events_are_dropped():
     assert member_chat_event_to_group_event(AGENT, {"event": "ping", "data": {}}) is None
 
 
-# --- Strom-Helfer: Tailer der Mitglieder mieten und wieder freigeben ---------
+# --- Stream helper: rent the members' tailers and release them again ---------
 
 import asyncio
 import json
@@ -88,7 +88,7 @@ async def test_group_stream_subscribes_members_and_releases_them(fake_pubsub):  
     assert first["event"] == "group.preview"
     assert json.loads(first["data"]) == {"agent_id": AGENT, "text": "Hallo", "ts": "T"}
 
-    # Gruppenkanal + Chat-Kanal jedes Mitglieds mit Transkript
+    # Group channel + chat channel of each member with transcript
     assert set(fake_pubsub.subscribed) == {
         RedisKeys.group_events(GROUP),
         RedisKeys.agent_chat_channel(AGENT),
@@ -96,7 +96,7 @@ async def test_group_stream_subscribes_members_and_releases_them(fake_pubsub):  
     assert manager.acquired == [AGENT]
     assert manager.released == []
     await gen.aclose()
-    # Sabotage-Gegenprobe: ohne release bliebe der Pane-Tailer ewig an.
+    # Sabotage control sample: without release the pane tailer would stay on forever.
     assert manager.released == [AGENT]
 
 

@@ -1,34 +1,34 @@
-"""Der Reload muss das Modell MITBRINGEN (Nachlese zu ADR-078, 06.09.2026).
+"""The reload must BRING the model ALONG (follow-up to ADR-078, 06.09.2026).
 
-Live-Befund (Slot-Runtime, PR #430/#432): nach einem Rezeptwechsel meldete der
-Sync für jeden omp-Agenten
+Live finding (slot runtime, PR #430/#432): after a recipe switch the
+sync reported for every omp agent
 
-    omp reload for <Agent> not possible (error: [render-omp-config] kein Modell
-    bekannt (OPENAI_BASE_URL/OPENAI_MODEL leer)) — falling back to restart
+    omp reload for <Agent> not possible (error: [render-omp-config] no model
+    known (OPENAI_BASE_URL/OPENAI_MODEL empty)) — falling back to restart
 
-und danach ``model sync for <Agent> failed (8/3): health check failed: timeout
-after 60s``. Ursache: ``docker exec <container> render-omp-config.sh`` OHNE
-Werte liess das Skript den Bootstrap rufen — und dessen ``curl`` schickte den
-``Authorization: Bearer <INTERNAL_BOOTSTRAP_SECRET>`` nicht mit, den
-``internal.agent_bootstrap`` verlangt (HTTP 401). Also blieben die Werte leer.
+and afterwards ``model sync for <Agent> failed (8/3): health check failed: timeout
+after 60s``. Cause: ``docker exec <container> render-omp-config.sh`` WITHOUT
+values made the script call the bootstrap — and its ``curl`` did not send the
+``Authorization: Bearer <INTERNAL_BOOTSTRAP_SECRET>`` that
+``internal.agent_bootstrap`` demands (HTTP 401). So the values stayed empty.
 
-Abgesichert wird — jede Prüfung mit Sabotage-Probe (Gegenfall, der ohne die
-neue Regel durchginge):
+Covered — every check with a sabotage probe (a counter case that would pass
+without the new rule):
 
-  * der Exec bringt die Werte aus ``build_runtime_env`` als ``-e`` mit und
-    ruft ``--no-bootstrap`` · Gegenfall: fehlt das Modell, wird gar nicht
-    execed,
-  * die Werte kommen aus DERSELBEN Quelle wie beim Container-Start (keine
-    zweite Wahrheit) · Gegenfall: ein anderes Modell in der Zeile ⇒ anderer
-    ``-e``-Wert,
-  * der Rückfall-Neustart wartet für omp 90 s wie der Umschalter · Gegenfall:
-    ein anderer Harness behält 60 s,
-  * ein aufgegebener Agent wird nicht in jeder Runde neu gestartet ·
-    Gegenfall: ohne Sperrfrist startet dieselbe Runde neu,
-  * das Skript selbst schickt den Bootstrap-Schlüssel mit, nennt den
-    HTTP-Code und behält einen vorhandenen API-Schlüssel.
+  * the exec brings the values from ``build_runtime_env`` as ``-e`` and
+    calls ``--no-bootstrap`` · counter case: if the model is missing, nothing is
+    exec'd at all,
+  * the values come from the SAME source as at container start (no
+    second truth) · counter case: a different model in the row ⇒ different
+    ``-e`` value,
+  * the fallback restart waits 90 s for omp like the switcher · counter case:
+    another harness keeps 60 s,
+  * a given-up agent is not restarted in every round ·
+    counter case: without a cooldown the same round restarts,
+  * the script itself sends the bootstrap key, names the
+    HTTP code and keeps an existing API key.
 
-Testdaten heissen box-a / recipe-x / agent-a. Kein Docker, kein Netz.
+Test data are called box-a / recipe-x / agent-a. No Docker, no network.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ async def _agent(session, rt, *, harness="omp") -> Agent:
         agent_runtime="cli-bridge",
         runtime_id=rt.id,
         harness=harness,
-        model="org/altes-rezept",
+        model="org/old-recipe",
         pending_runtime_sync=True,
     )
     session.add(agent)
@@ -90,7 +90,7 @@ def _lock_patches():
     )
 
 
-# ── 1. Der Exec bringt die Werte mit ─────────────────────────────────────────
+# ── 1. The exec brings the values along ──────────────────────────────────────
 
 
 def test_exec_carries_the_values_and_skips_the_bootstrap():
@@ -112,7 +112,7 @@ def test_exec_carries_the_values_and_skips_the_bootstrap():
     assert result["status"] == "reloaded"
     cmd = captured[0]
     assert cmd[0:2] == ["docker", "exec"]
-    # Der Containername kommt weiterhin NUR aus dem Agenten-Slug (ADR-059).
+    # The container name still comes ONLY from the agent slug (ADR-059).
     assert cmd[cmd.index(rp._OMP_RENDER_SCRIPT) - 1] == "mc-agent-agent-a"
     assert cmd[-1] == "--no-bootstrap"
     for key, value in env.items():
@@ -120,7 +120,7 @@ def test_exec_carries_the_values_and_skips_the_bootstrap():
 
 
 def test_without_a_model_nothing_is_execed():
-    """Sabotage: leere Zeile ⇒ ehrlicher Fehler statt Exec ins Blaue."""
+    """Sabotage: empty row ⇒ honest error instead of an exec into the blue."""
     agent = Agent(name="agent-a", role="developer", agent_runtime="cli-bridge")
     run_mock = MagicMock()
     with patch("subprocess.run", run_mock):
@@ -130,7 +130,7 @@ def test_without_a_model_nothing_is_execed():
     assert run_mock.call_count == 0
 
 
-# ── 2. Eine Quelle: build_runtime_env ────────────────────────────────────────
+# ── 2. One source: build_runtime_env ────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -158,7 +158,7 @@ async def test_sync_passes_the_bootstrap_values_to_the_reload(async_session):
 
 @pytest.mark.asyncio
 async def test_a_different_row_yields_different_values(async_session):
-    """Gegenfall: das Modell kommt aus der Zeile, nicht aus einer Kopie."""
+    """Counter case: the model comes from the row, not from a copy."""
     rt = await _runtime(
         async_session,
         model_identifier="org/recipe-y",
@@ -176,7 +176,7 @@ async def test_a_different_row_yields_different_values(async_session):
     assert passed_env["OPENAI_BASE_URL"] == "http://192.0.2.11:9000/v1"
 
 
-# ── 3. Rückfall-Neustart: Frist wie beim Umschalter ──────────────────────────
+# ── 3. Fallback restart: cooldown as with the switcher ───────────────────────
 
 
 @pytest.mark.asyncio
@@ -202,7 +202,7 @@ async def test_fallback_restart_waits_as_long_as_the_switch(async_session):
 
 @pytest.mark.asyncio
 async def test_other_harnesses_keep_the_short_deadline(async_session):
-    """Gegenfall: nur omp braucht die längere Frist (TUI-Glyphen)."""
+    """Counter case: only omp needs the longer wait (TUI glyphs)."""
     rt = await _runtime(async_session)
     agent = await _agent(async_session, rt, harness="openclaude")
 
@@ -217,7 +217,7 @@ async def test_other_harnesses_keep_the_short_deadline(async_session):
     assert health_mock.await_args.kwargs["timeout"] == 60
 
 
-# ── 4. Kein Neustart-Karussell nach dem Aufgeben ─────────────────────────────
+# ── 4. No restart carousel after giving up ───────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -244,7 +244,7 @@ async def test_giving_up_starts_a_cooldown(async_session):
 
 @pytest.mark.asyncio
 async def test_cooldown_blocks_the_next_round(async_session):
-    """Der Live-Befund „8/3": jede Runde flaggte neu, jede Runde ein Neustart."""
+    """The live finding "8/3": every round flagged anew, every round a restart."""
     rt = await _runtime(async_session)
     agent = await _agent(async_session, rt)
     redis = await get_redis()
@@ -268,7 +268,7 @@ async def test_cooldown_blocks_the_next_round(async_session):
 
 @pytest.mark.asyncio
 async def test_without_the_cooldown_the_round_runs(async_session):
-    """Sabotage-Gegenprobe: ohne Sperrfrist wird sehr wohl neu gestartet."""
+    """Sabotage counter probe: without a cooldown it very much restarts."""
     rt = await _runtime(async_session)
     agent = await _agent(async_session, rt)
 
@@ -287,7 +287,7 @@ async def test_without_the_cooldown_the_round_runs(async_session):
 
 @pytest.mark.asyncio
 async def test_a_forced_sync_lifts_the_cooldown(async_session):
-    """Marks Knopf „Sync erzwingen" muss immer durchkommen."""
+    """The operator's "force sync" button must always get through."""
     rt = await _runtime(async_session)
     agent = await _agent(async_session, rt)
     redis = await get_redis()
@@ -310,29 +310,29 @@ def test_render_script_sends_the_bootstrap_secret_and_names_the_http_code():
         encoding="utf-8"
     )
     assert "Authorization: Bearer ${INTERNAL_BOOTSTRAP_SECRET:-}" in source
-    # Ohne HTTP-Code im Fehlertext hiess ein 401 nur „kein Modell bekannt".
+    # Without the HTTP code in the error text a 401 only said "no model known".
     assert "http_code" in source
     assert "bootstrap HTTP" in source
 
 
 def test_the_test_suite_cannot_touch_real_containers():
-    """Der Vorfall selbst als Prüfung (06.09.2026).
+    """The incident itself as a check (06.09.2026).
 
-    Ein Test, der ``reload_omp_config`` NICHT ersetzt, lief auf dem Dev-Rechner
-    in einen echten, gleichnamigen Agenten-Container und schrieb dessen
-    ``omp.env`` mit Testwerten um. Seitdem blockt ``conftest.block_real_docker``
-    jeden handelnden Docker-Aufruf.
+    A test that did NOT replace ``reload_omp_config`` ran on the dev machine
+    into a real agent container of the same name and rewrote its
+    ``omp.env`` with test values. Since then ``conftest.block_real_docker``
+    blocks every acting Docker call.
     """
     with pytest.raises(AssertionError, match="Docker"):
         subprocess.run(["docker", "exec", "mc-agent-x", "true"], capture_output=True)
-    # Gegenprobe: reines Auflösen von YAML (kein Daemon) bleibt erlaubt, und
-    # Nicht-Docker-Aufrufe sowieso.
+    # Counter probe: plain resolving of YAML (no daemon) stays allowed, and
+    # non-Docker calls anyway.
     assert subprocess.run(["true"]).returncode == 0
 
 
 def test_render_script_keeps_an_existing_api_key():
-    """``docker exec`` sieht den zur Laufzeit gesetzten Schlüssel nicht —
-    ein Reload darf die laufende Anmeldung trotzdem nicht wegwerfen."""
+    """``docker exec`` does not see the key set at runtime —
+    a reload must still not throw away the running login."""
     source = (DOCKER / "omp-bridge" / "render-omp-config.sh").read_text(
         encoding="utf-8"
     )
