@@ -2646,7 +2646,7 @@ class _MsgDelivery:
         # (22.10.2026). Only asked when `acp_prompt` is set.
         self._acp_busy = acp_busy
         # Why gate_open() last said no — the callers' log lines name it.
-        self._gate_closed_why: str = "omp arbeitet / Dispatch in flight"
+        self._gate_closed_why: str = "omp working / dispatch in flight"
         self.signal_file = signal_file
         self.queue_dir = queue_dir
         self.ack_dir = ack_dir
@@ -2711,10 +2711,10 @@ class _MsgDelivery:
         try:
             ok = bool(self._acp_prompt(text))
         except Exception as e:  # noqa: BLE001 — a dead socket must not kill the poll loop
-            self.log(f"{what}: ACP-Zustellung fehlgeschlagen (swallowed): {type(e).__name__}: {e}")
+            self.log(f"{what}: ACP delivery failed (swallowed): {type(e).__name__}: {e}")
             return False
         if not ok:
-            self.log(f"{what}: ACP-Zustellung fehlgeschlagen (busy/unreachable) — Retry beim naechsten Poll.")
+            self.log(f"{what}: ACP delivery failed (busy/unreachable) — retry on the next poll.")
         return ok
 
     def _acquire_msg_lock(self) -> None:
@@ -2786,7 +2786,7 @@ class _MsgDelivery:
                 return False  # model still processing our last message
         # (2) no dispatch / task-run in flight (the recycler's task lock).
         if os.path.exists(self.task_lock_path):
-            self._gate_closed_why = "omp arbeitet / Dispatch in flight"
+            self._gate_closed_why = "omp working / dispatch in flight"
             return False
         # (3) ACP: the chat daemon runs one turn at a time. A wake-up sent
         #     into a running reply is only refused (`busy`) — ask first and
@@ -2797,10 +2797,10 @@ class _MsgDelivery:
             try:
                 busy = self._acp_busy()
             except Exception as e:  # noqa: BLE001 — a probe hiccup never kills the poll loop
-                self.log(f"gate: ACP-Status nicht lesbar (swallowed): {type(e).__name__}: {e}")
+                self.log(f"gate: ACP status not readable (swallowed): {type(e).__name__}: {e}")
                 busy = None
             if busy is True:
-                self._gate_closed_why = "Chat-Daemon antwortet gerade (Zug laeuft)"
+                self._gate_closed_why = "chat daemon is answering (turn running)"
                 return False
         return True
 
@@ -2818,8 +2818,8 @@ class _MsgDelivery:
             return
         if not self.gate_open():
             self.log(
-                f"deliver_messages: Gate zu ({self._gate_closed_why}) — "
-                f"{len(pending)} Message(s) bleiben gequeued, kein Ack."
+                f"deliver_messages: gate closed ({self._gate_closed_why}) — "
+                f"{len(pending)} message(s) stay queued, no ack."
             )
             return
         fname = pending[0]
@@ -2842,15 +2842,15 @@ class _MsgDelivery:
             self._awaiting_offset = offset_before
             remaining = len(pending) - 1
             self.log(
-                f"deliver_messages: 1 Message zugestellt (thread {tid}, seq {seq}), "
-                f"ack bis seq {seq}; {remaining} bleiben gequeued."
+                f"deliver_messages: 1 message delivered (thread {tid}, seq {seq}), "
+                f"ack up to seq {seq}; {remaining} stay queued."
             )
         else:
             # Nothing was submitted → no processing turn → release the lock now.
             self._release_msg_lock()
             self.log(
-                f"deliver_messages: Zustellung fuer seq {seq} (thread {tid}) "
-                f"FEHLGESCHLAGEN (Verify) — Flush gestoppt, bleibt gequeued, kein Ack."
+                f"deliver_messages: delivery for seq {seq} (thread {tid}) "
+                f"FAILED (verify) — flush stopped, stays queued, no ack."
             )
 
     def _safe_remove(self, path: str) -> None:
@@ -2907,7 +2907,7 @@ class _MsgDelivery:
 
     def _nudge_comments(self) -> None:
         if not self.gate_open():
-            self.log(f"comments: Gate zu ({self._gate_closed_why}) — Wecker aufgeschoben.")
+            self.log(f"comments: gate closed ({self._gate_closed_why}) — wake-up deferred.")
             return
         # Under ACP the wake-up goes to the chat session, not a run.
         text = build_comment_nudge_text(
@@ -2921,9 +2921,9 @@ class _MsgDelivery:
                 self._pending_comments.clear()
                 self._withdrawn_notice = None
                 self.log(
-                    "comments: Wecker per ACP zugestellt fuer "
+                    "comments: wake-up delivered via ACP for "
                     + ", ".join(f"{tid[:8]}({n})" for tid, n in delivered.items())
-                    + " — Agent liest via 'mc task-get'."
+                    + " — agent reads via 'mc task-get'."
                 )
             return
         try:
@@ -2933,7 +2933,7 @@ class _MsgDelivery:
             with open(self.nudge_msg_file, "w", encoding="utf-8") as fh:
                 fh.write(text)
         except OSError as e:
-            self.log(f"comments: Schreiben der Nudge-Datei fehlgeschlagen (swallowed): {e}")
+            self.log(f"comments: writing the nudge file failed (swallowed): {e}")
             return
         offset_before = self._signal_size()
         self._acquire_msg_lock()
@@ -2944,13 +2944,13 @@ class _MsgDelivery:
             self._awaiting_offset = offset_before
             self._awaiting_since = time.time()
             self.log(
-                "comments: Wecker injiziert fuer "
+                "comments: wake-up injected for "
                 + ", ".join(f"{tid[:8]}({n})" for tid, n in delivered.items())
-                + " — Agent liest via 'mc task-get'."
+                + " — agent reads via 'mc task-get'."
             )
         else:
             self._release_msg_lock()
-            self.log("comments: Zustellung fehlgeschlagen (Verify) — Retry beim naechsten Poll.")
+            self.log("comments: delivery failed (verify) — retry on the next poll.")
 
     def nudge(self, messages: list) -> None:
         """Never raises — a queue/tmux hiccup on a real message must not
@@ -2995,8 +2995,8 @@ class _MsgDelivery:
         global_max = max(seqs.values())
         if not self.gate_open():
             self.log(
-                f"nudge: Gate zu ({self._gate_closed_why}) — "
-                f"Nudge aufgeschoben (bis seq={global_max})."
+                f"nudge: gate closed ({self._gate_closed_why}) — "
+                f"nudge deferred (up to seq={global_max})."
             )
             return
 
@@ -3014,8 +3014,8 @@ class _MsgDelivery:
                 _nudge_state_write(self.nudge_state_file, seqs, now)
                 self._withdrawn_notice = None
                 self.log(
-                    f"nudge: per ACP zugestellt (bis seq {global_max}) — "
-                    f"Agent holt Inhalt via 'mc inbox'."
+                    f"nudge: delivered via ACP (up to seq {global_max}) — "
+                    f"agent fetches the content via 'mc inbox'."
                 )
             return
         try:
@@ -3025,7 +3025,7 @@ class _MsgDelivery:
             with open(self.nudge_msg_file, "w", encoding="utf-8") as fh:
                 fh.write(text)
         except OSError as e:
-            self.log(f"nudge: Schreiben der Nudge-Datei fehlgeschlagen (swallowed): {e}")
+            self.log(f"nudge: writing the nudge file failed (swallowed): {e}")
             return
 
         offset_before = self._signal_size()
@@ -3040,16 +3040,16 @@ class _MsgDelivery:
             # a real processing turn.
             self._awaiting_offset = offset_before
             self.log(
-                f"nudge: injiziert (bis seq {global_max}) — "
-                f"Agent holt Inhalt via 'mc inbox'."
+                f"nudge: injected (up to seq {global_max}) — "
+                f"agent fetches the content via 'mc inbox'."
             )
         else:
             # Nothing was submitted → no processing turn → release the lock
             # now, and leave the state file untouched so the next poll retries.
             self._release_msg_lock()
             self.log(
-                f"nudge: Zustellung fehlgeschlagen (Verify, bis seq {global_max}) — "
-                f"Retry beim naechsten Poll (State unveraendert)."
+                f"nudge: delivery failed (verify, up to seq {global_max}) — "
+                f"retry on the next poll (state unchanged)."
             )
 
 

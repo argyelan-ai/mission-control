@@ -9,7 +9,7 @@
 # Window 1 (poll.sh) is NOT touched — task polling keeps running.
 # Kill switch: AGENT_RECYCLER_ENABLED=false → no-op via exec sleep infinity.
 #
-# Sparky-Scope: pgrep -x claude (exact basename). openclaude matched NICHT
+# Local-model-agent scope: pgrep -x claude (exact basename). openclaude does NOT match
 # → Sparky no-op silent. The operator can set RECYCLER_PROCESS_NAME if they
 # want to include Sparky (deferred per CONTEXT Open Question 1).
 #

@@ -162,7 +162,7 @@ mc_build_cache_cleanup() {
         if docker builder prune --force --keep-storage "${_mc_cc_keep}g" >/dev/null 2>&1; then
             echo "→ Build-Cache auf ${_mc_cc_keep} GB begrenzt."
         else
-            echo "⚠ Build-Cache-Aufraeumen fehlgeschlagen (Bau selbst war erfolgreich)." >&2
+            echo "⚠ Build cache cleanup failed (the build itself succeeded)." >&2
         fi
     fi
     return 0

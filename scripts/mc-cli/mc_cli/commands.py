@@ -2406,7 +2406,7 @@ def _cmd_delegate(args, client, cfg):
     except ValueError:
         agents_resp = client.request("GET", f"/api/v1/agent/boards/{board_id}/agents")
         if not isinstance(agents_resp, list):
-            raise UsageError(f"Agent-Lookup fehlgeschlagen: {agents_resp}")
+            raise UsageError(f"Agent lookup failed: {agents_resp}")
         wanted = args.to.lower()
         matches = [a for a in agents_resp if a.get("name", "").lower() == wanted]
         if len(matches) > 1:
@@ -3989,7 +3989,7 @@ def _cmd_docs(args, client, cfg):
 
 
 def _add_docs_args(p):
-    p.add_argument("topic", nargs="?", default=None, help="Topic-Slug (z.B. 'telegram'). Ohne Arg: INDEX/Topic-Liste.")
+    p.add_argument("topic", nargs="?", default=None, help="Topic slug (e.g. 'telegram'). Without an argument: INDEX/topic list.")
 
 
 # ── C2: Board Lead queue control (hold / release / reassign) ──────────────

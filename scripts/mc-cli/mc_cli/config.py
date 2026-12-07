@@ -153,5 +153,5 @@ class Config:
     def require_token(self) -> str:
         if not self.agent_token:
             from .errors import UsageError
-            raise UsageError("MC_AGENT_TOKEN fehlt in der Env.")
+            raise UsageError("MC_AGENT_TOKEN is missing in the environment.")
         return self.agent_token

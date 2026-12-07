@@ -139,7 +139,7 @@ def test_recover_same_card_no_held_header_still_adopts():
 
 
 def test_recover_write_failure_is_loud(monkeypatch):
-    """Schreibfehler LAUT (UsageError) statt stiller Warnung — Spiegel zu
+    """Write error LOUD (UsageError) instead of a silent warning — mirror of
     _cmd_ack/_write_context_file."""
     import builtins
     real_open = builtins.open

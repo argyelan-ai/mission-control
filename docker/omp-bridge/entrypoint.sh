@@ -148,9 +148,9 @@ except Exception:
             git config --global user.email "${AGENT_NAME}@mc.local"
             git config --global user.name "${AGENT_NAME}"
         fi
-        echo "[entrypoint] Bootstrap OK — Tokens aus Vault geladen (OpenAI/Qwen routing)"
+        echo "[entrypoint] Bootstrap OK — tokens loaded from vault (OpenAI/Qwen routing)"
     else
-        echo "[entrypoint] Bootstrap JSON-Parse fehlgeschlagen — Fallback auf Env-Vars"
+        echo "[entrypoint] Bootstrap JSON parse failed — falling back to env vars"
         # Defense layer 2: resolve MC_TOKEN from per-agent env var (loaded by
         # env_file: docker/.env.agents) when MC_TOKEN is still blank.
         if [ -z "${MC_TOKEN:-}" ]; then
@@ -165,7 +165,7 @@ except Exception:
         export MC_AGENT_TOKEN="${MC_TOKEN:-}"
     fi
 else
-    echo "[entrypoint] Bootstrap fehlgeschlagen — Fallback auf Env-Vars"
+    echo "[entrypoint] Bootstrap failed — falling back to env vars"
     # Defense layer 2: resolve MC_TOKEN from per-agent env var (loaded by
     # env_file: docker/.env.agents) when MC_TOKEN is still blank.
     if [ -z "${MC_TOKEN:-}" ]; then

@@ -161,7 +161,7 @@ def test_board_lead_context_is_not_cleared(tmp_path):
     assert not _clear_sent(work), (
         "Board-Lead-Gate unwirksam: /clear lief in den Orchestrierungs-Turn"
     )
-    assert "/clear UEBERSPRUNGEN (Board Lead" in res.stdout, res.stdout
+    assert "/clear SKIPPED (Board Lead" in res.stdout, res.stdout
 
 
 def test_working_turn_is_not_cleared(tmp_path):
@@ -172,7 +172,7 @@ def test_working_turn_is_not_cleared(tmp_path):
     assert not _clear_sent(work), (
         "Turn-Gate unwirksam: /clear lief in einen laufenden Turn"
     )
-    assert "Turn laeuft (detect_turn_state=working)" in res.stdout, res.stdout
+    assert "Turn running (detect_turn_state=working)" in res.stdout, res.stdout
 
 
 def test_idle_worker_context_is_still_cleared(tmp_path):
@@ -183,7 +183,7 @@ def test_idle_worker_context_is_still_cleared(tmp_path):
     assert _clear_sent(work), (
         "Gegenrichtung verletzt: ein idler Worker bekommt keinen frischen Context"
     )
-    assert "UEBERSPRUNGEN" not in res.stdout, res.stdout
+    assert "SKIPPED" not in res.stdout, res.stdout
 
 
 def test_missing_role_key_still_clears(tmp_path):
@@ -193,4 +193,4 @@ def test_missing_role_key_still_clears(tmp_path):
     res = _dispatch(work, _task())
     assert res.returncode == 0, res.stderr
     assert _clear_sent(work), "a missing is_board_lead key suppressed the clear"
-    assert "UEBERSPRUNGEN" not in res.stdout, res.stdout
+    assert "SKIPPED" not in res.stdout, res.stdout

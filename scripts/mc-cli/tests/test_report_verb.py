@@ -146,8 +146,8 @@ def test_telegram_is_the_same_handler():
 
 
 def test_telegram_still_delivers_via_the_chain():
-    """Alias-Aufruf durch den gemeinsamen Handler: neues Backend → /me/report
-    beantwortet den Alias genauso (identisches Body-Schema)."""
+    """Alias call through the shared handler: new backend → /me/report
+    answers the alias the same way (identical body schema)."""
 
     class A(_Args):
         command = "telegram"
@@ -215,7 +215,7 @@ def test_report_photo_and_file_are_mutually_exclusive():
         commands._cmd_report(A(), _client([]), _cfg())
 
 
-# ── --vault-path: Ad-hoc-Datei ohne Deliverable (Slack-Umbau R3) ───────────
+# ── --vault-path: ad-hoc file without a deliverable (Slack rework R3) ───────
 
 
 def test_report_vault_path_travels_in_the_body():

@@ -87,14 +87,14 @@ def test_default_target_is_the_gateway_port_when_unset(tmp_path):
     that *some* fallback message appeared."""
     calls, out = _render(tmp_path)
     assert calls == ["omp config reset browser.cdpUrl"]
-    assert "kein gemeinsamer Agenten-Browser erreichbar (cdp-browser:9300)" in out
+    assert "no shared agent browser reachable (cdp-browser:9300)" in out
 
 
 def test_resolvable_target_points_omp_at_the_local_relay(tmp_path):
     # `localhost` resolves everywhere — stands in here for the compose service name.
     calls, out = _render(tmp_path, OMP_BROWSER_CDP_TARGET="localhost:9223")
     assert calls == ["omp config set browser.cdpUrl http://127.0.0.1:9222"]
-    assert "gemeinsamer Agenten-Browser" in out
+    assert "shared agent browser" in out
 
 
 def test_relay_port_is_configurable(tmp_path):
@@ -111,7 +111,7 @@ def test_unresolvable_target_resets_instead_of_pointing_at_a_dead_relay(tmp_path
     resolves per RFC 6761."""
     calls, out = _render(tmp_path, OMP_BROWSER_CDP_TARGET="cdp-browser.invalid:9223")
     assert calls == ["omp config reset browser.cdpUrl"]
-    assert "kein gemeinsamer Agenten-Browser" in out
+    assert "no shared agent browser" in out
 
 
 @pytest.mark.parametrize("value", ["off", ""])
@@ -161,7 +161,7 @@ def test_relay_never_fails_without_socat(tmp_path):
                                  env=env, capture_output=True, text=True).stdout:
         pytest.skip("socat is installed system-wide under /usr/bin — case cannot be reproduced")
     assert r.returncode == 0
-    assert "socat fehlt" in r.stderr
+    assert "socat missing" in r.stderr
 
 
 def test_image_and_entrypoint_wire_the_relay():

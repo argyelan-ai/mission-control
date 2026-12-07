@@ -160,7 +160,7 @@ if [ "$DO_BOOTSTRAP" = "1" ]; then
         if [ "$_waited" -ge "$WAIT_SECONDS" ]; then
             break
         fi
-        echo "[render-omp-config] warte auf ein Modell von MC (${_waited}s/${WAIT_SECONDS}s)…" >&2
+        echo "[render-omp-config] waiting for a model from MC (${_waited}s/${WAIT_SECONDS}s)…" >&2
         sleep "$WAIT_STEP"
         _waited=$((_waited + WAIT_STEP))
     done
@@ -468,7 +468,7 @@ print(json.dumps({r: sys.argv[1] for r in sys.argv[2].split()}))' \
     if [ "$_compaction_order" = "omp-default" ]; then
         omp config reset compaction.methodOrder >/dev/null 2>&1 \
             && echo "[render-omp-config] Verdichtung: omps eigene Reihenfolge (OMP_COMPACTION_METHOD_ORDER=omp-default)" \
-            || echo "[render-omp-config] WARN: omp config reset compaction.methodOrder fehlgeschlagen"
+            || echo "[render-omp-config] WARN: omp config reset compaction.methodOrder failed"
     else
         # One python call: WARN lines first, the JSON order as the last line.
         _compaction_out=$(python3 -c 'import json, sys
@@ -489,7 +489,7 @@ print(json.dumps(order))' "$_compaction_order" "$_COMPACTION_DEFAULT" 2>/dev/nul
             && omp config set compaction.methodOrder "$_COMPACTION_JSON" >/dev/null 2>&1; then
             echo "[render-omp-config] Verdichtung: compaction.methodOrder ${_COMPACTION_JSON}"
         else
-            echo "[render-omp-config] WARN: omp config set compaction.methodOrder fehlgeschlagen — omp verdichtet in seiner eigenen Reihenfolge (Bilder vor Text)"
+            echo "[render-omp-config] WARN: omp config set compaction.methodOrder failed — omp compacts in its own order (images before text)"
         fi
     fi
 
@@ -553,11 +553,11 @@ print(json.dumps(order))' "$_compaction_order" "$_COMPACTION_DEFAULT" 2>/dev/nul
         fi
         _cdp_url="http://127.0.0.1:${_cdp_port}${_cdp_agent_path}"
         omp config set browser.cdpUrl "$_cdp_url" >/dev/null 2>&1 \
-            && echo "[render-omp-config] Browser: gemeinsamer Agenten-Browser (${_cdp_target} via ${_cdp_url})" \
+            && echo "[render-omp-config] Browser: shared agent browser (${_cdp_target} via ${_cdp_url})" \
             || echo "[render-omp-config] WARN: omp config set browser.cdpUrl failed"
     else
         omp config reset browser.cdpUrl >/dev/null 2>&1 || true
-        echo "[render-omp-config] Browser: kein gemeinsamer Agenten-Browser erreichbar (${_cdp_target:-aus}) — omp nutzt sein eigenes Verhalten"
+        echo "[render-omp-config] Browser: no shared agent browser reachable (${_cdp_target:-off}) — omp uses its own behaviour"
     fi
 fi
 

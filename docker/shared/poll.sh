@@ -339,7 +339,7 @@ wait_for_clean_prompt() {
             continue
         fi
         if ! $effort_dismissed && pane_in_effort_dialog "${SESSION_NAME}:0"; then
-            log "wait_for_clean_prompt: Effort-Dialog erkannt — sende '2' (No, go back), NICHT Enter (Enter waehlt die markierte Option '1. Yes, switch to medium' = die teure Umstellung, s. pane_in_effort_dialog)."
+            log "wait_for_clean_prompt: effort dialog detected — sending '2' (No, go back), NOT Enter (Enter would pick the highlighted option '1. Yes, switch to medium' = the expensive switch, see pane_in_effort_dialog)."
             tmux send-keys -t "${SESSION_NAME}:0" "2" 2>/dev/null || true
             effort_dismissed=true
             sleep "$READY_POLL_INTERVAL_SEC"
@@ -525,7 +525,7 @@ escalate_unsubmitted_nudge() {
         # DIFFERENT card was active before, we do not restore it — it would now be
         # wrong; if it was the same one, it must stay cleared.
     if [ -n "$prev_task" ] && [ "$prev_task" != "$task_id" ]; then
-        log "WARNING: escalate_unsubmitted_nudge hat Karte $task_id blockiert, vorher aktiv war $prev_task ($prev_board) — Turn-State-Tracking ist zurueckgesetzt."
+        log "WARNING: escalate_unsubmitted_nudge blocked card $task_id, previously active was $prev_task ($prev_board) — turn-state tracking has been reset."
     fi
     return 0
 }
@@ -600,7 +600,7 @@ paste_and_submit() {
         outcome=$(classify_paste_outcome "$file")
         if [ "$outcome" = "0" ]; then
             if [ "$attempt" -gt 1 ]; then
-                log "paste_and_submit erfolgreich auf Versuch ${attempt}."
+                log "paste_and_submit succeeded on attempt ${attempt}."
             fi
             return 0
         fi
@@ -614,7 +614,7 @@ paste_and_submit() {
             sleep "$PASTE_VERIFY_DELAY_SEC"
             outcome=$(classify_paste_outcome "$file")
             if [ "$outcome" = "0" ]; then
-                log "paste_and_submit: zweites Enter hat den Nudge abgesendet (Versuch ${attempt})."
+                log "paste_and_submit: second Enter submitted the nudge (attempt ${attempt})."
                 return 0
             fi
             if [ "$outcome" = "2" ]; then
@@ -636,18 +636,18 @@ paste_and_submit() {
                     tmux send-keys -t "${SESSION_NAME}:0" "0" 2>/dev/null || true
                 elif pane_in_model_picker "${SESSION_NAME}:0"; then
                     dialog_kind="Modell-Picker"
-                    log "WARNING: paste_and_submit Versuch ${attempt}: Modell-Picker verdeckt das Eingabefeld — sende Enter (Standard bestaetigen), dritter Versuch."
+                    log "WARNING: paste_and_submit attempt ${attempt}: model picker covers the input field — sending Enter (confirm default), third attempt."
                     tmux_submit "${SESSION_NAME}:0"
                 elif pane_in_effort_dialog "${SESSION_NAME}:0"; then
                     dialog_kind="Effort-Dialog"
-                    log "WARNING: paste_and_submit Versuch ${attempt}: Effort-Dialog verdeckt das Eingabefeld — sende '2' (No, go back), NICHT Enter (Enter waehlt die markierte teure Option, s. pane_in_effort_dialog)."
+                    log "WARNING: paste_and_submit attempt ${attempt}: effort dialog covers the input field — sending '2' (No, go back), NOT Enter (Enter would pick the highlighted expensive option, see pane_in_effort_dialog)."
                     tmux send-keys -t "${SESSION_NAME}:0" "2" 2>/dev/null || true
                 fi
                 if [ -n "$dialog_kind" ]; then
                     sleep "$PASTE_VERIFY_DELAY_SEC"
                     outcome=$(classify_paste_outcome "$file")
                     if [ "$outcome" = "0" ]; then
-                        log "paste_and_submit: ${dialog_kind} weggedrueckt — dritter Versuch hat den Nudge abgesendet (Versuch ${attempt})."
+                        log "paste_and_submit: ${dialog_kind} dismissed — third attempt submitted the nudge (attempt ${attempt})."
                         return 0
                     fi
                 fi
@@ -685,7 +685,7 @@ paste_and_submit() {
                         # not in the scrollback — report as not-arrived and retry normally.
             log "WARNING: paste_and_submit attempt ${attempt}: field empty after the second Enter, but fingerprint not in the history — treating as not arrived."
         elif [ "$attempt" -lt "$PASTE_MAX_ATTEMPTS" ]; then
-            log "WARNING: paste_and_submit Versuch ${attempt}: Eingabe ist NICHT im claude-Pane angekommen (Fingerprint nirgends sichtbar) — Retry in ${PASTE_RETRY_DELAY_SEC}s."
+            log "WARNING: paste_and_submit attempt ${attempt}: input did NOT arrive in the claude pane (fingerprint not visible anywhere) — retry in ${PASTE_RETRY_DELAY_SEC}s."
             sleep "$PASTE_RETRY_DELAY_SEC"
         fi
         attempt=$((attempt + 1))
@@ -821,7 +821,7 @@ try:
 except Exception:
     print('')
 " 2>/dev/null || echo "")
-    log "WARNING: Heartbeat-Control meldet HARD-Interrupt (Task ${CURRENT_TASK_ID:-unbekannt}): ${reason:-kein Grund uebermittelt} — sende Escape."
+    log "WARNING: Heartbeat control reports HARD interrupt (task ${CURRENT_TASK_ID:-unknown}): ${reason:-no reason given} — sending Escape."
     tmux send-keys -t "${SESSION_NAME}:0" Escape 2>/dev/null || true
     LAST_HARD_INTERRUPT_TASK_ID="$key"
 }
@@ -1001,7 +1001,7 @@ except Exception:
     if [ "$task_id" != "$LAST_DISPATCHED_TASK_ID" ]; then
         if [ "$current_task_status" = "in_progress" ]; then
                         # Task is already running (session restart or recovery path) — preserve context.
-            log "Task $task_id: bereits in_progress (Session-Restart oder Recovery) — /clear UEBERSPRUNGEN"
+            log "Task $task_id: already in_progress (session restart or recovery) — /clear SKIPPED"
             LAST_DISPATCHED_TASK_ID="$task_id"
                         # Bug 15 (2026-05-13): before this fix there was a hard `return` here
                         # that skipped the paste step on every container recreate / recovery
@@ -1032,7 +1032,7 @@ except Exception:
         if [ "$task_id" = "${LAST_STOPPED_TASK_ID:-}" ] \
            && [ "$LAST_STOPPED_AT_EPOCH" -gt 0 ] \
            && [ "$time_since_stop" -lt "$QUICK_RESTART_WINDOW_SEC" ]; then
-            log "Task $task_id: stop+restart within ${time_since_stop}s — /clear UEBERSPRUNGEN (session already cleared by stop_task_session)"
+            log "Task $task_id: stop+restart within ${time_since_stop}s — /clear SKIPPED (session already cleared by stop_task_session)"
         else
                         # Defense against context loss: if the PREVIOUS task is still in_progress,
                         # /clear would destroy the running work.
@@ -1046,7 +1046,7 @@ except Exception:
             fi
 
             if [ "$prev_status" = "in_progress" ]; then
-                log "WARNING: Task $task_id kam, aber vorheriger Task $LAST_DISPATCHED_TASK_ID ist noch in_progress — /clear UEBERSPRUNGEN (Context-Preservation, siehe dispatch _skip_busy)"  # lang-de-ok
+                log "WARNING: Task $task_id arrived, but previous task $LAST_DISPATCHED_TASK_ID is still in_progress — /clear SKIPPED (context preservation, see dispatch _skip_busy)"
             else
                                 # Two more reasons NOT to throw the context away. Both
                                 # are independent of the card switch: in both cases /clear destroys
@@ -1066,16 +1066,16 @@ except Exception:
                                 #    between deletes the turn before it is finished.
                 local clear_skip_reason=""
                 if [ "$is_board_lead" = "True" ]; then
-                    clear_skip_reason="Board Lead — orchestriert ueber Kartengrenzen hinweg"
+                    clear_skip_reason="Board Lead — orchestrates across card boundaries"
                 else
                     local turn_state
                     turn_state=$(detect_turn_state "$SESSION_NAME" 2>/dev/null || echo "unknown")
                     if [ "$turn_state" = "working" ]; then
-                        clear_skip_reason="Turn laeuft (detect_turn_state=working)"
+                        clear_skip_reason="Turn running (detect_turn_state=working)"
                     fi
                 fi
                 if [ -n "$clear_skip_reason" ]; then
-                    log "Task $task_id: /clear UEBERSPRUNGEN ($clear_skip_reason)"
+                    log "Task $task_id: /clear SKIPPED ($clear_skip_reason)"
                 else
                     tmux send-keys -t "${SESSION_NAME}:0" "/clear"
                     tmux_submit "${SESSION_NAME}:0"
@@ -1096,7 +1096,7 @@ except Exception:
         # New attempt_id = a real re-dispatch (review rejection, unblocking) — send.
         # Fallback: an empty attempt_id disables dedup (safe fallback).
     if [ "$attempt_id" = "$LAST_DISPATCHED_ATTEMPT_ID" ] && [ -n "$attempt_id" ]; then
-        log "Task $task_id: attempt $attempt_id bereits gesendet, warte auf ACK"
+        log "Task $task_id: attempt $attempt_id already sent, waiting for ACK"
         return
     fi
     LAST_DISPATCHED_ATTEMPT_ID="$attempt_id"
@@ -1128,7 +1128,7 @@ except Exception:
     if [ "$paste_rc" != "0" ]; then
         log "WARNING: paste_and_submit returned non-zero for task $task_id — claude may process the prompt with a delay or the task is stuck. No poll.sh exit, task stays in_progress."
     else
-        log "Task $task_id (attempt ${attempt_id:-unbekannt}) an claude gesendet (fire-and-forget)"
+        log "Task $task_id (attempt ${attempt_id:-unknown}) sent to claude (fire-and-forget)"
     fi
 
         # Initialise turn-state tracking for crashed/stagnation detection
@@ -1145,7 +1145,6 @@ except Exception:
     LAST_BLOCKED_TASK_ID=""
         # G6: same principle for the heartbeat-control dedup — a new
         # task dispatch must not be suppressed by the escape dedup of a PREVIOUS card.
-    # unterdrueckt werden.
     LAST_HARD_INTERRUPT_TASK_ID=""
         # No waiting for completion — claude reports in itself via the MC API.
 }
@@ -1158,7 +1157,7 @@ cancel_task() {
     if [ "$task_id" = "${LAST_CANCELLED_TASK_ID:-}" ]; then
         return 0
     fi
-    log "Task $task_id extern auf 'failed' gesetzt — sende ESC an claude"
+    log "Task $task_id set to 'failed' externally — sending ESC to claude"
     tmux send-keys -t "${SESSION_NAME}:0" Escape
     reset_turn_signal   # W2.1: ESC aborts the turn, stop hook does not fire — lone submit otherwise until staleness
     LAST_CANCELLED_TASK_ID="$task_id"
@@ -1179,12 +1178,12 @@ stop_task_session() {
     if [ "$task_id" = "${LAST_STOPPED_TASK_ID:-}" ]; then
         return 0
     fi
-    log "Task $task_id vom Operator gestoppt — ESC + /clear + context reset"
+    log "Task $task_id stopped by the operator — ESC + /clear + context reset"
     tmux send-keys -t "${SESSION_NAME}:0" Escape 2>/dev/null || true
     sleep 0.5
     tmux send-keys -t "${SESSION_NAME}:0" "/clear" 2>/dev/null || true
     tmux_submit "${SESSION_NAME}:0" 2>/dev/null || true
-    reset_turn_signal   # W2.1: Turn-Signal beim Operator-Stop leeren
+    reset_turn_signal   # W2.1: clear the turn signal on operator stop
     : > "$MC_CONTEXT_ENV_PATH"
     tmux set-environment -t "$SESSION_NAME" TASK_ID "" 2>/dev/null || true
     tmux set-environment -t "$SESSION_NAME" BOARD_ID "" 2>/dev/null || true
@@ -1471,11 +1470,11 @@ flush_msg_queue() {
                         # W1 (review PR #529, round 3): since the interrupt-gate
                         # fix rc 2 means two different things — PASTE_LAST_ESCALATED separates them, otherwise
                         # the log for an already escalated/blocked card
-                        # wrongly says "Gate zu" and whoever reads it looks in the wrong place.
+                        # wrongly says "gate closed" and whoever reads it looks in the wrong place.
             if [ "${PASTE_LAST_ESCALATED:-0}" = "1" ]; then
-                log "flush_msg_queue: Paste fuer seq $seq (thread $tid) wurde eskaliert — Nudge blieb im Feld stehen, Karte wurde blockiert und Feld per Escape geraeumt. Flush gestoppt, Rest bleibt gequeued."  # lang-de-ok
+                log "flush_msg_queue: paste for seq $seq (thread $tid) was escalated — nudge stayed in the input field, card was blocked and the field cleared with Escape. Flush stopped, rest stays queued."
             else
-                log "flush_msg_queue: Paste fuer seq $seq (thread $tid) nicht moeglich (Gate zu) — Flush gestoppt, Rest bleibt gequeued."  # lang-de-ok
+                log "flush_msg_queue: paste for seq $seq (thread $tid) not possible (gate closed) — flush stopped, rest stays queued."
             fi
             return 1
         else
@@ -1549,7 +1548,7 @@ deliver_messages_nudge() {
         [ -n "$sseq" ] || sseq=0
         [ -n "$sts" ] || sts=0
         if [ "$mseq" -gt "$sseq" ]; then
-            do_nudge=1   # neue, hoehere seq in DIESEM Thread → sofort stupsen
+            do_nudge=1   # new, higher seq in THIS thread → nudge immediately
         elif [ $(( now - sts )) -ge "$NUDGE_REMIND_SECONDS" ]; then
             do_nudge=1   # remind: this thread has not been acked yet
         fi
@@ -1560,7 +1559,7 @@ EOF
 
         # Only nudge at a real turn boundary (same gate as paste mode).
     if ! msg_gate_open; then
-        log "deliver_messages_nudge: Gate zu (claude arbeitet / Prompt nicht clean) — Nudge aufgeschoben (bis seq=$global_max)."
+        log "deliver_messages_nudge: gate closed (claude working / prompt not clean) — nudge deferred (up to seq=$global_max)."
         return 0
     fi
 
@@ -1585,7 +1584,7 @@ $seqs
 EOF
         log "Nudge gepastet (bis seq $global_max) — Agent holt Inhalt via 'mc inbox'."
     else
-        log "WARNING: Nudge-Paste fehlgeschlagen (bis seq $global_max) — Retry beim naechsten Poll (State unveraendert)."
+        log "WARNING: nudge paste failed (up to seq $global_max) — retry on the next poll (state unchanged)."
     fi
 }
 
@@ -1608,7 +1607,7 @@ deliver_messages() {
     if msg_gate_open; then
         flush_msg_queue || true
     else
-        log "deliver_messages: Gate zu (claude arbeitet / Prompt nicht clean) — $pending Message(s) bleiben gequeued, kein Ack."  # lang-de-ok
+        log "deliver_messages: gate closed (claude working / prompt not clean) — $pending message(s) stay queued, no ack."
     fi
 }
 
@@ -1651,7 +1650,7 @@ reset_turn_signal
 trap 'rm -f "$TASK_LOCK_FILE"' EXIT
 trap 'rm -f "$TASK_LOCK_FILE"; exit 143' TERM INT
 
-log "Gestartet. Polle $MC_API_URL alle ${POLL_INTERVAL}s..."
+log "Started. Polling $MC_API_URL every ${POLL_INTERVAL}s..."
 
 # Startup-recovery flag: set to false after the first poll cycle.
 # If the backend already reports `state=working` on the very first poll, the
@@ -1722,7 +1721,7 @@ while true; do
                 RECHECK_STATE=$(detect_turn_state "$SESSION_NAME")
                 RECHECK_HASH=$(turn_activity_hash "$SESSION_NAME")
                 if [ "$RECHECK_STATE" = "working" ] || [ "$RECHECK_HASH" != "$LAST_ACTIVITY_HASH" ]; then
-                    log "Stagnation re-check zeigt Aktivitaet (state=$RECHECK_STATE, hash-change=$([ "$RECHECK_HASH" != "$LAST_ACTIVITY_HASH" ] && echo yes || echo no)) — skip blocker, reset counter."
+                    log "Stagnation re-check shows activity (state=$RECHECK_STATE, hash-change=$([ "$RECHECK_HASH" != "$LAST_ACTIVITY_HASH" ] && echo yes || echo no)) — skip blocker, reset counter."
                     STAGNATION_COUNT=0
                     LAST_ACTIVITY_HASH="$RECHECK_HASH"
                 elif [ "$LAST_BLOCKED_TASK_ID" = "$CURRENT_TASK_ID" ]; then
@@ -1789,7 +1788,7 @@ except Exception:
                     STARTUP_RESOLVED=true
                     break
                     ;;
-                *) ;;  # unknown → Claude noch am laden, weiter warten
+                *) ;;  # unknown → Claude still loading, keep waiting
             esac
         done
 

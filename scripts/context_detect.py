@@ -34,7 +34,7 @@ scrape_context_pct(text, harness=None) -> Optional[int]
 Supported formats (mirror of the bash lib, as of 2026-09-10):
     claude  `ctx: NN` / `ctx NN` / `ctx:███░░░ NN%` (Balken, claude-cli >= 2.1.2xx)
     kimi    `context: NN%`
-    omp     `◫ 8.3%/262K` (openclaude, Prozent vor `/`) oder `▶────NN%────┃──500K─` (TUI 18.x)
+    omp     `◫ 8.3%/262K` (openclaude, percent before `/`) or `▶────NN%────┃──500K─` (TUI 18.x)
     hermes  `[█░░░░░░░░░] NN%`
     fraction `21.3K/262.1K` — denominator MUST carry a K/M suffix (a bare `5/5` is chat text)
 All callers scrape `tmux capture-pane -p` WITHOUT `-e`: ANSI sequences
@@ -80,8 +80,8 @@ def _resolve_suffix(value: str) -> float:
 
 
 def _ctx_claude(text: str) -> Optional[str]:
-    """`ctx:███░ NN%` (Balken, claude-cli >= 2.1.2xx) oder `ctx: NN` / `ctx NN`
-    — letztes Vorkommen (mirrors bash `tail -1`)."""
+    """`ctx:███░ NN%` (bar, claude-cli >= 2.1.2xx) or `ctx: NN` / `ctx NN`
+    — last occurrence (mirrors bash `tail -1`)."""
     matches = _CLAUDE_BAR_RE.findall(text)
     if matches:
         return matches[-1]
