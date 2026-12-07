@@ -400,10 +400,14 @@ class SchedulerService:
 
         if job.schedule_type == "daily" and job.schedule_time:
             hour, minute = map(int, job.schedule_time.split(":"))
-            return ("cron", {"hour": hour, "minute": minute, **date_kwargs})
+            # Explicit zone: the scheduler's default zone is fixed when the
+            # service is built (at import); the operator zone is read now.
+            return ("cron", {"hour": hour, "minute": minute,
+                             "timezone": operator_tz(), **date_kwargs})
         elif job.schedule_type == "weekdays" and job.schedule_time:
             hour, minute = map(int, job.schedule_time.split(":"))
-            return ("cron", {"hour": hour, "minute": minute, "day_of_week": "mon-fri", **date_kwargs})
+            return ("cron", {"hour": hour, "minute": minute, "day_of_week": "mon-fri",
+                             "timezone": operator_tz(), **date_kwargs})
         elif job.schedule_type == "interval" and job.schedule_interval_hours:
             return ("interval", {"hours": job.schedule_interval_hours, **date_kwargs})
         elif job.schedule_type == "cron" and job.schedule_cron:

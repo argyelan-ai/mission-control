@@ -1,11 +1,19 @@
 """The operator's clock — one place for "the operator's local time".
 
-The zone is ``settings.usage_timezone`` (env ``USAGE_TIMEZONE``, else ``TZ``,
-else UTC; validated at startup in ``app.config``). Scheduler cron triggers,
-chat quiet hours, the waiting-timeout night pause, the vault briefing, the
-runtime schedule loop, the morning briefing and the live-voice budget day all
-read it from here, so an install anywhere in the world gets its own days and
-hours. Read at call time, so a test or a settings reload takes effect.
+The zone is ``settings.usage_timezone``, from env ``USAGE_TIMEZONE``
+(validated at startup in ``app.config``; unknown or empty → UTC).
+docker-compose always passes ``USAGE_TIMEZONE`` (default ``UTC``), so under
+compose it is the only variable that counts. Outside compose, ``TZ`` is used
+only when ``USAGE_TIMEZONE`` is unset (set but empty means UTC, not ``TZ``).
+
+Scheduler triggers, chat quiet hours, the waiting-timeout night pause, the
+vault briefing, the runtime schedule loop, the morning briefing and the
+live-voice budget day all read it from here, so an install anywhere in the
+world gets its own days and hours. The helpers read the setting at call time.
+One exception: the APScheduler instance gets its default zone once, when
+``SchedulerService`` is built at import — so every scheduler trigger
+(cron, daily, weekdays, weekly_custom) passes ``operator_tz()`` explicitly
+and never relies on that default.
 """
 
 from __future__ import annotations

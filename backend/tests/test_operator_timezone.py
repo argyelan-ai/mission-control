@@ -97,6 +97,27 @@ def test_scheduler_default_zone_and_cron_triggers(new_york):
         assert str(kw["__trigger__"].timezone) == NY
 
 
+@pytest.mark.parametrize("schedule_type", ["daily", "weekdays"])
+def test_scheduler_daily_and_weekday_triggers_follow_setting_after_start(
+    monkeypatch, schedule_type
+):
+    """The APScheduler default zone is fixed when the service is built (at
+    import). Daily / weekday jobs must still use the CURRENT operator zone, so
+    they carry it explicitly — like cron and weekly_custom do."""
+    from types import SimpleNamespace
+
+    from app.services.scheduler import SchedulerService
+
+    monkeypatch.setattr(settings, "usage_timezone", "UTC")
+    svc = SchedulerService()  # built while the zone is still UTC
+    monkeypatch.setattr(settings, "usage_timezone", NY)
+    job = SimpleNamespace(schedule_type=schedule_type, schedule_cron=None, start_date=None,
+                          end_date=None, schedule_time="09:00", schedule_weekdays=None)
+    kind, kw = svc._build_trigger(job)
+    assert kind == "cron"
+    assert str(kw["timezone"]) == NY
+
+
 @pytest.mark.asyncio
 async def test_schedule_preview_uses_operator_zone(new_york):
     from app.routers.schedule import preview_firings
