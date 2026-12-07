@@ -1,3 +1,3 @@
 #!/bin/bash
-# Placeholder — Hook-Script (noch nicht implementiert)
+# Placeholder — hook script (not implemented yet)
 exit 0

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Preview-UI: Startet eine isolierte Frontend-Preview auf einem eigenen Port.
-# Nutzt Git-Worktree + npm dev. Backend/DB/Redis werden vom Hauptsystem geteilt.
+# Preview UI: starts an isolated frontend preview on its own port.
+# Uses a git worktree + npm dev. Backend/DB/Redis are shared with the main system.
 #
 # Usage: ./scripts/preview-ui.sh <branch> [port]
 # Example: ./scripts/preview-ui.sh feature/new-dashboard 3001
@@ -12,33 +12,33 @@ PORT="${2:-3001}"
 SLUG=$(echo "$BRANCH" | sed 's|/|-|g' | tr '[:upper:]' '[:lower:]')
 WORKTREE="${MC_PREVIEW_ROOT:-$HOME/.mc/previews}/mc-preview-${SLUG}"  # not /tmp: macOS deletes it
 
-echo "=== MC Preview-UI ==="
+echo "=== MC Preview UI ==="
 echo "Branch:   $BRANCH"
 echo "Port:     $PORT"
 echo "Worktree: $WORKTREE"
 echo ""
 
-# 1. Worktree erstellen
+# 1. Create the worktree
 if [ -d "$WORKTREE" ]; then
-    echo "Worktree existiert bereits: $WORKTREE"
-    echo "Benutze: ./scripts/preview-ui-cleanup.sh $BRANCH"
+    echo "Worktree already exists: $WORKTREE"
+    echo "Use: ./scripts/preview-ui-cleanup.sh $BRANCH"
     exit 1
 fi
 
 git worktree add "$WORKTREE" "$BRANCH"
-echo "Worktree erstellt."
+echo "Worktree created."
 
-# 2. Dependencies installieren
+# 2. Install dependencies
 cd "$WORKTREE/frontend"
 npm install --silent 2>/dev/null
-echo "Dependencies installiert."
+echo "Dependencies installed."
 
-# 3. Dev-Server starten
+# 3. Start the dev server
 echo ""
-echo "Starte Preview auf http://localhost:${PORT}"
-echo "Stoppen: Ctrl+C, dann ./scripts/preview-ui-cleanup.sh $BRANCH"
+echo "Starting preview on http://localhost:${PORT}"
+echo "Stop: Ctrl+C, then ./scripts/preview-ui-cleanup.sh $BRANCH"
 echo ""
 
-# API-URL auf Caddy/Backend zeigen (Preview laeuft auf eigenem Port,
-# braucht absoluten Pfad zum Backend — nicht relative Pfade).
+# Point the API URL at Caddy/backend (the preview runs on its own port,
+# needs an absolute path to the backend — not relative paths).
 NEXT_PUBLIC_API_URL=http://localhost npx next dev -p "$PORT"

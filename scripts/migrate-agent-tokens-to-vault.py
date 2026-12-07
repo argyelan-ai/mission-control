@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Migriert MC_TOKEN_* aus docker/.env.agents in die secrets Tabelle (Fernet-encrypted).
+"""Migrates MC_TOKEN_* from docker/.env.agents into the secrets table (Fernet-encrypted).
 
-Einmalig ausfuehren. Danach generiert start-all.sh die .env.agents aus der DB.
+Run once. After that start-all.sh generates .env.agents from the DB.
 
 Usage:
     docker compose exec -u mcuser backend python3 /app/scripts/migrate-agent-tokens-to-vault.py
 
-Oder vom Host (mit Backend-venv):
+Or from the host (with the backend venv):
     cd backend && source .venv/bin/activate
     python3 ../scripts/migrate-agent-tokens-to-vault.py
 """
@@ -30,7 +30,7 @@ async def migrate():
     # 1. .env.agents lesen
     env_file = Path(__file__).parent.parent / "docker" / ".env.agents"
     if not env_file.exists():
-        print(f"FEHLER: {env_file} nicht gefunden")
+        print(f"ERROR: {env_file} not found")
         return
 
     tokens: dict[str, str] = {}
@@ -64,22 +64,22 @@ async def migrate():
             if existing:
                 existing.encrypted_value = encrypted
                 session.add(existing)
-                print(f"  {agent_name}: aktualisiert")
+                print(f"  {agent_name}: updated")
             else:
                 secret = Secret(
                     key=secret_key,
                     encrypted_value=encrypted,
                     provider="mc-agent",
                     label=f"Agent Token: {agent_name.title()}",
-                    description=f"PBKDF2-Auth Token fuer Docker-Agent {agent_name}",
+                    description=f"PBKDF2 auth token for Docker agent {agent_name}",
                 )
                 session.add(secret)
-                print(f"  {agent_name}: neu angelegt")
+                print(f"  {agent_name}: created")
 
         await session.commit()
 
-    print(f"\nDone — {len(tokens)} Tokens in secrets Tabelle migriert.")
-    print("start-all.sh generiert .env.agents jetzt automatisch aus der DB.")
+    print(f"\nDone — {len(tokens)} tokens migrated into the secrets table.")
+    print("start-all.sh now generates .env.agents from the DB automatically.")
 
 
 if __name__ == "__main__":

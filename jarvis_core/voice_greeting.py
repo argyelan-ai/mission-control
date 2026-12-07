@@ -163,8 +163,8 @@ def build_greeting(briefing: dict | None, operator_name: str | None = None) -> s
     if not briefing:
         line = random.choice(_GREETINGS_FALLBACK).format(vok=vok)
         return (
-            f"Sag GENAU diesen Text auf Deutsch, WORTWOERTLICH und NICHTS "
-            f"SONST — kein Zusatz-Satz, keine Einleitung: '{line}'"
+            f"Say EXACTLY this text in German, VERBATIM and NOTHING "
+            f"ELSE — no extra sentence, no introduction: '{line}'"
         )
 
     time_of_day = (briefing.get("current_time_of_day_de") or "").strip().lower()
@@ -175,12 +175,12 @@ def build_greeting(briefing: dict | None, operator_name: str | None = None) -> s
         line = f"{line} {extra}"
 
     return (
-        f"Sag GENAU diesen Text auf Deutsch, WORTWOERTLICH und NICHTS "
-        f"SONST — kein Zusatz-Satz, keine Einleitung, keine Nachfrage "
-        f"danach, auch wenn dir spontan noch etwas Freundliches einfaellt "
-        f"(Schweizer-Hochdeutsche Aussprache, kein englischer Akzent, "
-        f"klingt wie ein kurzer Gruss unter Kollegen, NICHT wie ein "
-        f"Statusreport): '{line}'"
+        f"Say EXACTLY this text in German, VERBATIM and NOTHING "
+        f"ELSE — no extra sentence, no introduction, no follow-up question "
+        f"afterwards, even if something friendly spontaneously occurs to you "
+        f"(Swiss High German pronunciation, no English accent, "
+        f"sounds like a short greeting between colleagues, NOT like a "
+        f"status report): '{line}'"
     )
 
 

@@ -14,8 +14,8 @@ Phase 3 (memory leak fix).
 
 Re-runnable — every invocation overwrites the report. History lives in CSVs.
 
-Nur stdlib — kein pip install noetig.
-Ausfuehren: python3 tools/per-process-snapshot.py
+stdlib only — no pip install needed.
+Run: python3 tools/per-process-snapshot.py
 """
 from __future__ import annotations
 

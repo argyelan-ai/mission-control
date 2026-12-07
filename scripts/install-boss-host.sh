@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# install-boss-host.sh — Host-Agent (Boss) Runtime-Scripts an Repo anbinden
+# install-boss-host.sh — bind the host agent (boss) runtime scripts to the repo
 #
-# Problem: Boss laeuft Host-native (claude-opus-4-7 via launchd), nicht im
-# Docker-Container. Seine Runtime-Scripts (poll.sh, entrypoint.sh, start-
-# claude.sh) liegen unter ~/.mc/agents/boss-host/. Ohne diesen Installer
-# muesste man nach jedem Git-Pull die Scripts manuell cp'en — Drift-Risiko.
-# Passiert ist das am 2026-04-23: PR #85 fixte Bug C in docker/boss-host/poll.sh,
-# aber die Host-Kopie wurde nicht synchronisiert. Boss lief weiter mit dem
-# kaputten Shell-Escape, Close-Reminder kamen nie an, der Operator bekam
-# Auto-Close-Eskalations-Telegram.
+# Problem: the boss runs host-native (claude-opus-4-7 via launchd), not in a
+# Docker container. Its runtime scripts (poll.sh, entrypoint.sh, start-
+# claude.sh) live under ~/.mc/agents/boss-host/. Without this installer
+# you would have to cp the scripts by hand after every git pull — drift risk.
+# This happened on 2026-04-23: PR #85 fixed bug C in docker/boss-host/poll.sh,
+# but the host copy was not synchronised. The boss kept running with the
+# broken shell escape, close reminders never arrived, the operator got
+# an auto-close escalation Telegram.
 #
-# Loesung: Runtime-Scripts als Symlinks von ~/.mc/agents/boss-host/
-# auf die kanonischen Versionen in <repo>/docker/boss-host/. Git-pull am Repo
-# aktualisiert automatisch die Host-Runtime.
+# Solution: runtime scripts as symlinks from ~/.mc/agents/boss-host/
+# to the canonical versions in <repo>/docker/boss-host/. A git pull on the repo
+# automatically updates the host runtime.
 #
-# WICHTIG: Nicht-Runtime-Files (agent.env, settings.json, claude-config/, logs/)
-# bleiben unberuehrt — die sind agent-/DB-spezifisch und gehoeren in den
-# Host-Pfad, nicht ins Git.
+# IMPORTANT: non-runtime files (agent.env, settings.json, claude-config/, logs/)
+# stay untouched — they are agent/DB specific and belong in the
+# host path, not in git.
 #
 # Usage:
 #   scripts/install-boss-host.sh              # Symlinks + launchd reload
-#   scripts/install-boss-host.sh --no-reload  # Symlinks ohne launchd reload
-#   scripts/install-boss-host.sh --dry-run    # Zeigen was passieren wuerde
+#   scripts/install-boss-host.sh --no-reload  # symlinks without launchd reload
+#   scripts/install-boss-host.sh --dry-run    # show what would happen
 #
 # Exit-Codes:
-#   0  Erfolgreich
-#   1  Fehler (Host-Pfad fehlt, permission denied, etc.)
-#   2  Config-Problem (launchd plist fehlt)
+#   0  Success
+#   1  Error (host path missing, permission denied, etc.)
+#   2  Config problem (launchd plist missing)
 
 set -euo pipefail
 
@@ -36,16 +36,16 @@ HOST_DIR="$HOME/.mc/agents/boss-host"
 LAUNCHD_PLIST="$HOME/Library/LaunchAgents/com.openclaw.boss.plist"
 LAUNCHD_LABEL="com.openclaw.boss"
 
-# Runtime-Files die via Symlink auf Repo gebunden werden (Drift-frei).
-# NICHT in der Liste: agent.env, settings.json, claude-config/, logs/,
-# .tmux.conf, .tmux.sock, com.openclaw.boss*.plist — die sind entweder
-# agent-spezifisch (env/config) oder werden separat installiert (plist).
+# Runtime files that are bound to the repo via symlink (drift-free).
+# NOT in the list: agent.env, settings.json, claude-config/, logs/,
+# .tmux.conf, .tmux.sock, com.openclaw.boss*.plist — they are either
+# agent specific (env/config) or installed separately (plist).
 #
-# poll.sh ist bewusst NICHT mehr hier: seit comm_v2 (2026-07-27) faehrt Boss die
-# GETEILTE docker/shared/poll.sh, die entrypoint.sh direkt aus dem Repo-Checkout
-# startet ($REPO/docker/shared/poll.sh). Es gibt keine boss-eigene poll.sh-Kopie
-# mehr — die alte ~/.mc/agents/boss-host/poll.sh-Symlink wird beim Cutover
-# entfernt (siehe Handoff). Vorbild: kimi-host (auch ohne eigene poll.sh).
+# poll.sh is deliberately NOT here any more: since comm_v2 (2026-07-27) the boss runs the
+# SHARED docker/shared/poll.sh, which entrypoint.sh starts directly from the repo checkout
+# ($REPO/docker/shared/poll.sh). There is no boss-specific poll.sh copy
+# any more — the old ~/.mc/agents/boss-host/poll.sh symlink is removed at the
+# cutover (see handoff). Model: kimi-host (also without its own poll.sh).
 SYMLINK_FILES=(
     "entrypoint.sh"
     "start-claude.sh"
@@ -77,26 +77,26 @@ run() {
 
 # Preflight
 if [ ! -d "$REPO_DIR" ]; then
-    log "ERROR: Repo-Pfad fehlt: $REPO_DIR"
+    log "ERROR: repo path missing: $REPO_DIR"
     exit 1
 fi
 if [ ! -d "$HOST_DIR" ]; then
-    log "Host-Pfad existiert nicht — lege ihn an: $HOST_DIR"
+    log "Host path does not exist — creating it: $HOST_DIR"
     run mkdir -p "$HOST_DIR/logs"
 fi
 
-# Source-Files existieren?
+# Do the source files exist?
 for f in "${SYMLINK_FILES[@]}"; do
     if [ ! -f "$REPO_DIR/$f" ]; then
-        log "ERROR: Source-File fehlt im Repo: $REPO_DIR/$f"
+        log "ERROR: source file missing in the repo: $REPO_DIR/$f"
         exit 1
     fi
 done
 
-# Symlinks setzen. Wenn ein File schon ein Symlink auf das richtige Target ist,
-# idempotent skippen. Wenn ein echtes File existiert: entfernen (das war die
-# manuelle Kopie) und durch Symlink ersetzen.
-log "Setze Symlinks: $HOST_DIR/{${SYMLINK_FILES[*]}} → $REPO_DIR/"
+# Set symlinks. If a file is already a symlink to the right target,
+# skip idempotently. If a real file exists: remove it (that was the
+# manual copy) and replace it with a symlink.
+log "Setting symlinks: $HOST_DIR/{${SYMLINK_FILES[*]}} → $REPO_DIR/"
 for f in "${SYMLINK_FILES[@]}"; do
     src="$REPO_DIR/$f"
     dst="$HOST_DIR/$f"
@@ -104,13 +104,13 @@ for f in "${SYMLINK_FILES[@]}"; do
     if [ -L "$dst" ]; then
         current_target="$(readlink "$dst")"
         if [ "$current_target" = "$src" ]; then
-            log "  $f — Symlink korrekt (idempotent skip)"
+            log "  $f — symlink correct (idempotent skip)"
             continue
         fi
-        log "  $f — Symlink zeigt auf $current_target, aktualisiere..."
+        log "  $f — symlink points to $current_target, updating..."
         run rm "$dst"
     elif [ -f "$dst" ]; then
-        log "  $f — echte Kopie gefunden, ersetze durch Symlink..."
+        log "  $f — real copy found, replacing with symlink..."
         run rm "$dst"
     fi
 
@@ -118,21 +118,21 @@ for f in "${SYMLINK_FILES[@]}"; do
     log "  $f → $src"
 done
 
-# `mc` CLI auf Host installieren. Boss laeuft Host-native, nicht im Docker-
-# Container — er hat keinen /home/agent/.local/bin/mc Symlink. Ohne diesen
-# Schritt muss Boss `mc delegate`/`mc done`/etc. via rohem `curl POST` ersetzen
-# → Anti-Pattern (z.B. mc task-create + mc blocked statt atomic mc delegate).
-# Das war bis 2026-04-23 ein unbemerktes Problem: Boss's SOUL sagte
-# "Nutze IMMER `mc delegate`" — aber `mc` existierte nicht im Host-PATH.
+# Install the `mc` CLI on the host. The boss runs host-native, not in a Docker
+# container — it has no /home/agent/.local/bin/mc symlink. Without this
+# step the boss has to replace `mc delegate`/`mc done`/etc. with raw `curl POST`
+# → anti-pattern (e.g. mc task-create + mc blocked instead of atomic mc delegate).
+# That was an unnoticed problem until 2026-04-23: the boss's SOUL said
+# "ALWAYS use `mc delegate`" — but `mc` did not exist in the host PATH.
 HOST_MC_BIN="$HOME/.local/bin/mc"
 REPO_MC_BIN="$ROOT/scripts/mc-cli/mc"
-log "Setze Symlink: $HOST_MC_BIN → $REPO_MC_BIN"
+log "Setting symlink: $HOST_MC_BIN → $REPO_MC_BIN"
 if [ ! -f "$REPO_MC_BIN" ]; then
-    log "ERROR: mc CLI fehlt im Repo: $REPO_MC_BIN"
+    log "ERROR: mc CLI missing in the repo: $REPO_MC_BIN"
     exit 1
 fi
 if [ -L "$HOST_MC_BIN" ] && [ "$(readlink "$HOST_MC_BIN")" = "$REPO_MC_BIN" ]; then
-    log "  mc — Symlink korrekt (idempotent skip)"
+    log "  mc — symlink correct (idempotent skip)"
 else
     run mkdir -p "$(dirname "$HOST_MC_BIN")"
     if [ -e "$HOST_MC_BIN" ] || [ -L "$HOST_MC_BIN" ]; then
@@ -140,55 +140,55 @@ else
     fi
     run ln -s "$REPO_MC_BIN" "$HOST_MC_BIN"
     log "  mc → $REPO_MC_BIN"
-    log "  (Pruefe: 'command -v mc && mc --help | head -5')"
+    log "  (Check: 'command -v mc && mc --help | head -5')"
 fi
 
-# launchd plist: auch im Repo gepflegt, aber wird in ~/Library/LaunchAgents/
-# erwartet. Wenn Repo-Version abweicht → warnen (nicht auto-kopieren, das
-# ist eine separate Install-Aktion die der User bewusst macht).
+# launchd plist: also maintained in the repo, but expected in
+# ~/Library/LaunchAgents/. If the repo version differs → warn (do not auto-copy, that
+# is a separate install action the user takes consciously).
 if [ -f "$LAUNCHD_PLIST" ] && [ -f "$REPO_DIR/com.openclaw.boss.plist" ]; then
     if ! diff -q "$LAUNCHD_PLIST" "$REPO_DIR/com.openclaw.boss.plist" > /dev/null 2>&1; then
-        log "WARNING: launchd plist weicht vom Repo ab:"
+        log "WARNING: launchd plist differs from the repo:"
         log "  $LAUNCHD_PLIST"
         log "  vs $REPO_DIR/com.openclaw.boss.plist"
-        log "  (nicht automatisch ueberschrieben — manuell pruefen + cp wenn gewuenscht)"
+        log "  (not overwritten automatically — check manually + cp if desired)"
     fi
 fi
 
-# launchd reload — lädt die neuen poll.sh/entrypoint.sh-Inhalte durch Kill+Restart
-# des Boss-Prozesses. Unterbricht aktive Arbeit; mit --no-reload skippable.
+# launchd reload — loads the new poll.sh/entrypoint.sh contents via kill+restart
+# of the boss process. Interrupts active work; skippable with --no-reload.
 if [ "$DO_RELOAD" = true ]; then
     if [ ! -f "$LAUNCHD_PLIST" ]; then
-        log "WARNING: launchd plist nicht gefunden: $LAUNCHD_PLIST — skip reload"
-        log "  (install es mit: cp $REPO_DIR/com.openclaw.boss.plist $LAUNCHD_PLIST && launchctl load $LAUNCHD_PLIST)"
+        log "WARNING: launchd plist not found: $LAUNCHD_PLIST — skip reload"
+        log "  (install it with: cp $REPO_DIR/com.openclaw.boss.plist $LAUNCHD_PLIST && launchctl load $LAUNCHD_PLIST)"
         exit 2
     fi
 
-    log "Reload launchd Agent '$LAUNCHD_LABEL'..."
+    log "Reloading launchd agent '$LAUNCHD_LABEL'..."
     if launchctl list | grep -q "$LAUNCHD_LABEL"; then
         run launchctl unload "$LAUNCHD_PLIST"
         run sleep 2
     fi
     run launchctl load "$LAUNCHD_PLIST"
 
-    # Verify — launchctl list hat manchmal bis zu 5s Lag nach load(),
-    # deswegen retry-Loop statt single-check.
+    # Verify — launchctl list sometimes lags up to 5s after load(),
+    # hence a retry loop instead of a single check.
     if [ "$DRY_RUN" = false ]; then
         for i in 1 2 3 4 5 6; do
             sleep 2
             if launchctl list | grep -q "$LAUNCHD_LABEL"; then
-                log "  ✓ $LAUNCHD_LABEL geladen (nach ${i}x2s)"
+                log "  ✓ $LAUNCHD_LABEL loaded (after ${i}x2s)"
                 break
             fi
             if [ "$i" = "6" ]; then
-                log "  ✗ $LAUNCHD_LABEL NICHT geladen nach 12s — pruefe launchd logs"
+                log "  ✗ $LAUNCHD_LABEL NOT loaded after 12s — check launchd logs"
                 exit 1
             fi
         done
     fi
 else
-    log "Reload uebersprungen (--no-reload). Boss laeuft mit altem poll.sh bis zum manuellen Reload:"
+    log "Reload skipped (--no-reload). The boss runs with the old poll.sh until the manual reload:"
     log "  launchctl unload $LAUNCHD_PLIST && launchctl load $LAUNCHD_PLIST"
 fi
 
-log "Fertig."
+log "Done."
