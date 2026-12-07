@@ -153,12 +153,12 @@ msg_b1="$FIX_DIR/nudge-message.txt"
 # Case C5: abgesendet — Echo im Verlauf (Zeile 14), Composer-Box unten leer.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 out=$(classify_paste_outcome "$msg_b1")
-[ "$out" = "0" ] || fail "case C5: abgesendeter Nudge im 24-Zeilen-Pane muss 0 sein, war '$out'"
+[ "$out" = "0" ] || fail "case C5: submitted nudge in the 24-line pane must be 0, was '$out'"
 
 # Case C6: stuck — nothing in the history, the text sits IN the box.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-unsubmitted.txt"
 out=$(classify_paste_outcome "$msg_b1")
-[ "$out" = "2" ] || fail "case C6: unabgesendeter Nudge im 24-Zeilen-Pane muss 2 sein, war '$out'"
+[ "$out" = "2" ] || fail "case C6: unsubmitted nudge in the 24-line pane must be 2, was '$out'"
 
 # Case C7: the anchor hangs on the LOWEST `❯`, not the first. Otherwise the
 # echo in the history would pull the box detection upwards and tip C5
@@ -166,11 +166,11 @@ out=$(classify_paste_outcome "$msg_b1")
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 pane_c7=$(cat "$FIX_DIR/claude-24-submitted.txt")
 win=$(_input_field_tail_lines "$pane_c7")
-[ "$win" = "3" ] || fail "case C7: Feldfenster im 24-Zeilen-Pane muss 3 sein (Box ab Zeile 22), war '$win'"
+[ "$win" = "3" ] || fail "case C7: input-field window in the 24-line pane must be 3 (box from line 22), was '$win'"
 
 # Case C8: explizit gesetztes PASTE_INPUT_TAIL_LINES gewinnt (Ops-Override).
 win=$(PASTE_INPUT_TAIL_LINES=9 _input_field_tail_lines "$pane_c7")
-[ "$win" = "9" ] || fail "case C8: gesetztes PASTE_INPUT_TAIL_LINES muss gewinnen, war '$win'"
+[ "$win" = "9" ] || fail "case C8: explicit PASTE_INPUT_TAIL_LINES must win, was '$win'"
 
 # Case C8b: a pane without a recognisable box must not kill the poll loop.
 # poll.sh runs with `set -euo pipefail`; grep without a match returns 1. The
@@ -244,7 +244,7 @@ grep -qF '[Pasted text' "$pane_c11b" \
 export TMUX_STUB_PANE_FILE="$pane_c11b"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(classify_paste_outcome "$msg_b1")
-[ "$out" = "0" ] || fail "case C11b: Collapse-Marker im Verlauf muss 0 bleiben (abgesendet), war '$out'"
+[ "$out" = "0" ] || fail "case C11b: collapse marker in the history must stay 0 (submitted), was '$out'"
 
 # Case C11c (sabotage probe for C11): with the OLD count over the whole
 # window C11 and C11b collapse to the same value — exactly the blindness
@@ -330,7 +330,7 @@ fi
 if ! empty_out=$(printf '' | PATH="$BSD_STUB_DIR:$PATH" _cpo_drop_last_lines 5); then
     fail "case BSD-HEAD: _cpo_drop_last_lines aborts on empty input under set -euo pipefail"
 fi
-[ -z "$empty_out" ] || fail "case BSD-HEAD: leere Eingabe muss leere Ausgabe liefern, war '$empty_out'"
+[ -z "$empty_out" ] || fail "case BSD-HEAD: empty input must give empty output, was '$empty_out'"
 
 # C12: submitted nudge (echo in the history, box empty). Must stay "0" under
 # BSD head — the history match must not die on the negative head.
@@ -351,7 +351,7 @@ grep -qF '[Pasted text' "$pane_bsd_marker" \
 export TMUX_STUB_PANE_FILE="$pane_bsd_marker"
 PASTE_PRE_COLLAPSE_COUNT=0
 out=$(PATH="$BSD_STUB_DIR:$PATH" classify_paste_outcome "$msg_b1")
-[ "$out" = "0" ] || fail "case BSD-HEAD: Collapse-Marker im Verlauf muss unter BSD-head 0 sein, war '$out' (alter Code: 1)"
+[ "$out" = "0" ] || fail "case BSD-HEAD: collapse marker in the history must be 0 under BSD head, was '$out' (old code: 1)"
 
 # C13: not a single negative head call may have reached the cut path.
 # This distinguishes "accidentally green" from "head is gone there": the
@@ -432,7 +432,7 @@ fi
 # available when this fix was built (no access to the container), the
 # wording comes 1:1 from the card observation of 14.09.2026.
 
-# Case S1: Umfrage-Dialog im Composer-Fenster wird erkannt.
+# Case S1: survey dialog in the composer window is detected.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-survey.txt"
 if ! pane_in_survey_dialog "${SESSION_NAME}:0"; then
     fail "case S1: survey dialog (1: Bad .. 0: Dismiss) must be recognised"
@@ -497,13 +497,13 @@ fi
 # dismiss key must be "2" (No, go back), never Enter. Fixture wording 1:1
 # from the card observation of 15.09.2026.
 
-# Case E1: Effort-Dialog im Composer-Fenster wird erkannt.
+# Case E1: effort dialog in the composer window is detected.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-effort-dialog.txt"
 if ! pane_in_effort_dialog "${SESSION_NAME}:0"; then
     fail "case E1: effort dialog (Change effort level? .. No, go back) must be recognised"
 fi
 
-# Case E2: normales, abgesendetes Pane darf nicht matchen.
+# Case E2: a normal, submitted pane must not match.
 export TMUX_STUB_PANE_FILE="$FIX_DIR/claude-24-submitted.txt"
 if pane_in_effort_dialog "${SESSION_NAME}:0"; then
     fail "case E2: submitted pane without a dialog must not trigger pane_in_effort_dialog"
@@ -515,7 +515,7 @@ fi
 pane_e3=$(mktemp)
 {
     for i in 1 2 3 4 5 6 7 8 9 10; do echo "filler $i"; done
-    echo "Kartentext: 'Change effort level?' beschreibt den Dialog, Optionszeile fehlt"
+    echo "Card text: 'Change effort level?' describes the dialog, option line missing"
     echo "────"
     echo "❯ "
     echo "────"
@@ -601,7 +601,7 @@ grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG" \
 # dialog — the actual before/after proof.
 pane_after=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_after" | grep -q '0: Dismiss' \
-    && fail "case G3: Pane zeigt den Umfrage-Dialog IMMER NOCH, obwohl wait_for_clean_prompt rc=0 meldet — vorher/nachher widersprechen sich"
+    && fail "case G3: pane STILL shows the survey dialog although wait_for_clean_prompt reports rc=0 — before/after contradict each other"
 unset TMUX_KEYS_LOG TMUX_STUB_DISMISS_KEY TMUX_STUB_DISMISS_MARKER TMUX_STUB_PANE_FILE_AFTER
 
 # Case G4: Modell-Picker — dieselbe Zusicherung, andere Taste (Enter/-H 0d).
@@ -621,7 +621,7 @@ grep -q -- '-H 0d$' "$TMUX_KEYS_LOG" \
     || fail "case G4: Enter (confirm default) was not sent: $(cat "$TMUX_KEYS_LOG")"
 pane_after_m=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_after_m" | grep -q 'Enter to confirm' \
-    && fail "case G4: Pane zeigt den Modell-Picker IMMER NOCH, obwohl wait_for_clean_prompt rc=0 meldet"
+    && fail "case G4: pane STILL shows the model picker although wait_for_clean_prompt reports rc=0"
 unset TMUX_KEYS_LOG TMUX_STUB_DISMISS_KEY TMUX_STUB_DISMISS_MARKER TMUX_STUB_PANE_FILE_AFTER
 READY_TIMEOUT_SEC=1
 # Case E5 (wiring): wait_for_clean_prompt must send '2' in the effort dialog
@@ -651,7 +651,7 @@ grep -q -- '-H 0d' "$TMUX_KEYS_LOG" \
     && fail "case E5: Enter was sent into the effort dialog — the highlighted option '1. Yes, switch to medium' would have triggered the expensive switch: $(cat "$TMUX_KEYS_LOG")"
 pane_after_e=$(tmux capture-pane -t "${SESSION_NAME}:0" -p -S -15)
 echo "$pane_after_e" | grep -q 'Change effort level' \
-    && fail "case E5: Pane zeigt den Effort-Dialog IMMER NOCH, obwohl wait_for_clean_prompt rc=0 meldet"
+    && fail "case E5: pane STILL shows the effort dialog although wait_for_clean_prompt reports rc=0"
 unset TMUX_KEYS_LOG TMUX_STUB_DISMISS_KEY TMUX_STUB_DISMISS_MARKER TMUX_STUB_PANE_FILE_AFTER
 READY_TIMEOUT_SEC=1
 
@@ -721,9 +721,9 @@ PASTE_ESCALATION_TASK_ID="fresh-task"
 PASTE_ESCALATION_BOARD_ID="fresh-board"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
-[ "$rc" = "2" ] || fail "case E1: paste_and_submit muss 2 zurueckgeben (Karte blockiert), war '$rc'"
+[ "$rc" = "2" ] || fail "case E1: paste_and_submit must return 2 (card blocked), was '$rc'"
 grep -q "task=fresh-task" "$BLOCKER_LOG" || fail "case E1: escalation hit the wrong card: $(cat "$BLOCKER_LOG")"
-grep -q "source=poll.sh paste_and_submit" "$BLOCKER_LOG" || fail "case E1: Quellenkennung fehlt: $(cat "$BLOCKER_LOG")"
+grep -q "source=poll.sh paste_and_submit" "$BLOCKER_LOG" || fail "case E1: source identifier missing: $(cat "$BLOCKER_LOG")"
 
 # Case U1 (opposite direction, protective effect of #581): an UNKNOWN dialog in the
 # pane must NOT be clicked away — no '0', no '2', no extra enter —
@@ -748,8 +748,8 @@ export TMUX_KEYS_LOG="$TMUX_KEYS_LOG_U1"
 : > "$BLOCKER_LOG"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
-[ "$rc" = "2" ] || fail "case U1: unbekannter Dialog muss eskalieren (rc 2), war '$rc'"
-grep -q "task=fresh-task" "$BLOCKER_LOG" || fail "case U1: Eskalation fehlt: $(cat "$BLOCKER_LOG")"
+[ "$rc" = "2" ] || fail "case U1: unknown dialog must escalate (rc 2), was '$rc'"
+grep -q "task=fresh-task" "$BLOCKER_LOG" || fail "case U1: escalation missing: $(cat "$BLOCKER_LOG")"
 grep -qE '^send-keys .* 2$' "$TMUX_KEYS_LOG_U1" \
     && fail "case U1: '2' was sent for an UNKNOWN dialog — dismissing may only run for recognised dialogs: $(cat "$TMUX_KEYS_LOG_U1")"
 grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG_U1" \
@@ -767,7 +767,7 @@ CURRENT_TASK_ID="running-task"
 CURRENT_BOARD_ID="running-board"
 rc=0
 paste_and_submit "$msg_e1" || rc=$?
-[ "$rc" = "2" ] || fail "case E2: paste_and_submit muss 2 zurueckgeben, war '$rc'"
+[ "$rc" = "2" ] || fail "case E2: paste_and_submit must return 2, was '$rc'"
 grep -q "task=running-task" "$BLOCKER_LOG" || fail "case E2: fallback to CURRENT_TASK_ID missing: $(cat "$BLOCKER_LOG")"
 
 # Case E3: without a known card there is nothing to block — but it still
@@ -801,7 +801,7 @@ unset TMUX_KEYS_LOG
 # E0 above: 1st/2nd call "2" (stuck in the field), 3rd call (only reached
 # when a dialog was recognised) "0".
 
-# Case D1: Umfrage-Dialog — Dismiss ist '0', KEIN drittes Enter.
+# Case D1: survey dialog — dismiss is '0', NO third Enter.
 d1_count=$(mktemp); echo 0 > "$d1_count"
 classify_paste_outcome() {
     local n; n=$(($(cat "$d1_count") + 1)); echo "$n" > "$d1_count"
@@ -861,7 +861,7 @@ paste_and_submit "$msg_e1" || rc=$?
 [ "$rc" = "2" ] || fail "case D3: without a recognisable dialog it must still escalate (rc 2), was '$rc'"
 grep -q "task=task-d3" "$BLOCKER_LOG" || fail "case D3: Eskalation ist ausgeblieben: $(cat "$BLOCKER_LOG")"
 grep -qE '^send-keys .* 0$' "$TMUX_KEYS_LOG" \
-    && fail "case D3: faelschlich ein '0' (Dismiss) gesendet, obwohl kein Umfrage-Dialog im Pane steht: $(cat "$TMUX_KEYS_LOG")"
+    && fail "case D3: wrongly sent a '0' (dismiss) although no survey dialog is in the pane: $(cat "$TMUX_KEYS_LOG")"
 d3_enters=$(grep -c -- '-H 0d$' "$TMUX_KEYS_LOG" 2>/dev/null || true)
 [ "$d3_enters" = "2" ] || fail "case D3: still exactly two Enters expected (no additional model-picker Enter), were '$d3_enters': $(cat "$TMUX_KEYS_LOG")"
 unset TMUX_KEYS_LOG
@@ -915,7 +915,7 @@ done
     reset_turn_signal() { :; }
     TASK_LOCK_FILE=$(mktemp)
     report_blocker "task-1" "Nudge blieb unabgesendet im Eingabefeld" "detail-text" "poll.sh paste_and_submit"
-) || fail "case W1: report_blocker ist abgebrochen"
+) || fail "case W1: report_blocker aborted"
 
 kill "$w1_srv_pid" 2>/dev/null || true
 wait "$w1_srv_pid" 2>/dev/null || true

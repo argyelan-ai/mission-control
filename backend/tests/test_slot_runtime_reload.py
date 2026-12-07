@@ -206,7 +206,7 @@ def test_render_script_exists_and_is_wired_into_the_image():
 
     dockerfile = (DOCKER / "omp-bridge" / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY render-omp-config.sh /opt/omp-bridge/render-omp-config.sh" in dockerfile
-    # Symlink in PATH: `docker exec` startet keine Login-Shell.
+    # Symlink in PATH: `docker exec` does not start a login shell.
     assert "/usr/local/bin/render-omp-config.sh" in dockerfile
 
 

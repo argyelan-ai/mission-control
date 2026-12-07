@@ -63,7 +63,7 @@ async def test_reports_checklist_progress():
 
 @pytest.mark.asyncio
 async def test_reports_checklist_progress_real_shape():
-    """Reale Form: `title` + `status` statt `text` + `done`."""
+    """Real shape: `title` + `status` instead of `text` + `done`."""
     client = _Client(checklist=[
         {"title": "Tests schreiben", "status": "done"},
         {"title": "Implementieren", "status": "skipped"},
@@ -134,5 +134,5 @@ async def test_unknown_task_is_structured():
 @pytest.mark.asyncio
 async def test_tool_is_registered():
     spec = jtools.BY_NAME.get("task_progress")
-    assert spec is not None, "task_progress fehlt in ALL_TOOLS"
+    assert spec is not None, "task_progress missing from ALL_TOOLS"
     assert spec.parameters["required"] == ["query"]

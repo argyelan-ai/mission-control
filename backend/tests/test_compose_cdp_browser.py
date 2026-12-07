@@ -24,8 +24,8 @@ def _cdp_browser() -> dict:
 
 def test_cdp_browser_runs_under_init():
     assert _cdp_browser().get("init") is True, (
-        "cdp-browser: init: true fehlt -- Chromium als PID 1 raeumt die "
-        "Healthcheck-Waisen nie ab (Zombies fressen den PID-Raum der Docker-VM)"
+        "cdp-browser: init: true is missing -- Chromium as PID 1 never reaps the "
+        "healthcheck orphans (zombies eat the PID space of the Docker VM)"
     )
 
 

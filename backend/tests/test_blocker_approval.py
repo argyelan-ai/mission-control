@@ -176,7 +176,7 @@ async def test_guard_blocks_unblock_with_pending_approval(client, fake_redis):
             json={"status": "inbox"},
             headers={"Authorization": f"Bearer {data['dev_token']}"},
         )
-        assert resp.status_code == 403, "inbox-Loophole muss geschlossen sein"
+        assert resp.status_code == 403, "inbox loophole must be closed"
 
         # Lead may resolve — the approval is superseded in the process (fix A).
         resp = await client.patch(
@@ -389,7 +389,7 @@ async def test_lead_gets_info_rpc_without_options(client, fake_redis):
         )
         notifies = list(result.all())
 
-    assert len(notifies) == 1, f"Erwartet: 1 blocker_lead_notify Kommentar. Gefunden: {len(notifies)}"
+    assert len(notifies) == 1, f"Expected: 1 blocker_lead_notify comment. Found: {len(notifies)}"
     msg = notifies[0].content
 
     # MUST contain: info that an approval was created

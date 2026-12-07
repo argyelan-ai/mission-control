@@ -786,7 +786,7 @@ async def test_delegation_sets_callback_agent_id(client, fake_redis):
             id=lead_id, name="Lead", role="orchestrator",
             board_id=board_id, agent_token_hash=token_hash,
             is_board_lead=True, scopes=["tasks:read", "tasks:write", "tasks:create"],
-            current_task_id=None,   # im Chat, keine aktive Arbeit
+            current_task_id=None,   # in chat, no active work
         ))
         s.add(Agent(
             id=worker_id, name="Worker", role="developer",

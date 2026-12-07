@@ -123,8 +123,8 @@ interface SessionSidebarProps {
   selectedGroupId?: string | null;
   onSelectGroup?: (groupId: string) => void;
   onCreateGroup?: () => void;
-  /** Archivierte Gruppen (ADR-075, Nachtrag) — eigene, zugeklappte Sektion
-   *  UNTER den Agenten. Leer/weggelassen = die Sektion existiert gar nicht. */
+  /** Archived groups (ADR-075, addendum) — own, collapsed section
+    *  BELOW the agents. Empty/omitted = the section does not exist at all. */
   archivedGroups?: GroupSummary[];
   onUnarchiveGroup?: (groupId: string) => void;
   /** Rail = fixed desktop column. List = the mobile stack's first screen (a

@@ -751,7 +751,7 @@ export interface Agent {
    *  (ACP agents only); null without a live run or a record. Unlike
    *  current_task_id it also names a review card. */
   run_task_id?: string | null;
-  /** null = unbekannt (Agent meldet seit >= 3 Heartbeats keinen Kontextwert) */
+  /** null = unknown (agent has reported no context value for >= 3 heartbeats) */
   context_tokens: number | null;
   context_max: number;
   session_message_count: number;
@@ -1734,7 +1734,7 @@ export interface AgentUsageSnapshot {
   model: string | null;
   status: AgentStatus;
   run_state: string;
-  /** null = unbekannt (Agent meldet seit >= 3 Heartbeats keinen Kontextwert) */
+  /** null = unknown (agent has reported no context value for >= 3 heartbeats) */
   context_tokens: number | null;
   context_max: number;
   context_pct: number;
@@ -1997,7 +1997,7 @@ export interface Runtime {
    *  runtime's OWN host binding (the head) stays in `host` above, never
    *  duplicated in here. */
   member_hosts?: RuntimeMemberHost[];
-  /** Verbund-UI Phase 1b (30.08.2026) — declarative SOLL-topology, e.g.
+  /** Verbund-UI Phase 1b (30.08.2026) — declarative target topology, e.g.
    *  {nodes: 2, tp_total: 2, roles: ["head","worker"]}. null for every solo
    *  runtime and for every runtime today (nothing writes it yet — field +
    *  pass-through only, no logic reads it in this phase besides T1's
@@ -2089,9 +2089,9 @@ export interface CliUpdateProgress {
 
 /**
  * Probe-Ergebnis pro Anbieter.
- *  - ok                  Live-Abfrage erfolgreich
- *  - credential_missing  Backend kommt an die Zugangsdaten nicht heran
- *                        (z.B. auth.json nicht in den Container gemountet)
+ *  - ok                  live query succeeded
+ *  - credential_missing  backend cannot reach the credentials
+ *                        (e.g. auth.json not mounted into the container)
  *  - unreachable         Endpoint does not answer (typical: local runtime off)
  *  - manifest_fallback   Live query failed → known list from the manifest
  *  - cli_config          Live query failed, but the list comes from the
@@ -2115,7 +2115,7 @@ export interface ModelCatalogModel {
   id: string;
   display_name?: string | null;
   bound: boolean;
-  /** Kontextfenster in Tokens, wenn die Quelle es kennt. */
+  /** Context window in tokens, when the source knows it. */
   context_window?: number | null;
   /**
    * Model exists only in the CLI itself; the provider's HTTP endpoint rejects
@@ -2200,7 +2200,7 @@ export interface LocalRecipe {
   topology?: { nodes: number };
   /** Default port of the recipe (null = the recipe says nothing). */
   port?: number | null;
-  /** Zweibox-Rezepte: kann MC die Adressen in die .env des Rezepts schreiben? */
+  /** Two-box recipes: can MC write the addresses into the recipe's .env? */
   env_ready?: boolean;
   /** false = MC does not drop the page cache when starting this recipe. */
   drop_page_cache?: boolean;
@@ -2439,12 +2439,12 @@ export interface HostRecipe {
   instance_runtime_id: string | null;
   /** Instanz gesund (Health am Kopf) — nie geraten. */
   running: boolean;
-  /** Startbefehl vorhanden UND fit != "none". */
+  /** Start command present AND fit != "none". */
   startable: boolean;
   fit: "solo" | "duo" | "none";
   /** Full sentence in plain language when not startable — otherwise null. */
   reason: string | null;
-  /** Boxen (Slugs), die dieses Rezept gerade belegen. */
+  /** Boxes (slugs) currently occupied by this recipe. */
   busy_hosts: string[];
   /** Free boxes for a two-box start — phase 3 uses them. */
   candidate_workers: HostRecipeCandidateWorker[];
@@ -2470,7 +2470,7 @@ export interface HostRecipeCapacity {
   ok: boolean;
   /** Full sentences in plain language — a hint, not a lock. */
   warnings: string[];
-  /** Die gelesenen Zahlen je Ziel-Box (Kopf zuerst); null = nicht gemeldet. */
+  /** The numbers read per target box (head first); null = not reported. */
   boxes: {
     slug: string;
     mem_total_gb: number | null;
@@ -2522,7 +2522,7 @@ export interface HostAutostartStatus {
   role: HostRole | null;
   via_head: HostAutostartViaHead | null;
   last_attempt_at: string | null; // ISO
-  /** Ein Satz, z.B. „Gestartet 04.09. 18:02" — nie ein Code. */
+  /** One sentence, e.g. "Started 04.09. 18:02" (German UI text) — never a code. */
   last_result: string | null;
 }
 
@@ -3285,7 +3285,7 @@ export interface DeviceState {
   last_error: string | null;
 }
 
-/** Soll-Zustand. Fehlendes Feld = MC hat dazu keine Meinung (Vertrag). */
+/** Desired state. Missing field = MC has no opinion on it (contract). */
 export interface DesiredState {
   gpu_mode?: GpuMode;
   min_free_kbytes?: number;

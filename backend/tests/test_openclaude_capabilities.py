@@ -478,7 +478,7 @@ async def test_parse_effort_line_reads_the_supported_case():
 
 
 async def test_parse_effort_line_reads_claude_arrow_spelling():
-    """Claude Code schreibt ``←/→``, openclaude ``← →`` — derselbe Parser."""
+    """Claude Code writes ``←/→``, openclaude ``← →`` — same parser."""
     assert hc.parse_effort_line(CLAUDE_EFFORT_LINE) == {
         "supported": True, "model": None, "level": "high",
     }
@@ -559,7 +559,7 @@ async def test_resolve_cli_version_none_for_foreign_harness(monkeypatch):
     """Without a known binary nothing is executed at all — not ``claude``
     on a hunch into a kimi container."""
     def _boom(argv, **kwargs):
-        raise AssertionError(f"kein Aufruf erwartet: {argv}")
+        raise AssertionError(f"no call expected: {argv}")
 
     monkeypatch.setattr(subprocess, "run", _boom)
     assert await hc.resolve_cli_version(_agent(harness="kimi")) is None
@@ -761,10 +761,10 @@ async def test_effort_capabilities_openclaude_model_with_effort_can_switch(monke
 
 
 async def test_effort_capabilities_reads_persisted_level_for_openclaude(monkeypatch, tmp_path):
-    """openclaude nutzt denselben Config-Mount
-    (``~/.mc/agents/<slug>/claude-config`` -> ``/home/agent/.claude``) — live
-    gegengeprueft, indem ``/effort low`` im Container die Datei schrieb
-    (danach zurueckgesetzt)."""
+    """openclaude uses the same config mount
+    (``~/.mc/agents/<slug>/claude-config`` -> ``/home/agent/.claude``) —
+    cross-checked live by ``/effort low`` writing the file inside the container
+    (reset afterwards)."""
     _stub_effort_support(monkeypatch, tmp_path, supported=True, model="gpt-5.2-codex")
 
     cfg = tmp_path / ".mc" / "agents" / "openclaude-agent" / "claude-config"
@@ -859,7 +859,7 @@ async def test_slash_commands_openclaude_has_its_own_builtins():
     names = {c["name"] for c in caps["slashCommands"]}
 
     for own in ("btw", "buddy", "provider", "rewind", "wiki", "insights"):
-        assert own in names, f"/{own} fehlt — openclaude-eigenes Builtin"
+        assert own in names, f"/{own} missing — openclaude-own builtin"
     for shared in ("model", "effort", "clear", "compact", "context", "status", "help", "resume"):
         assert shared in names
     # Installed skills come via skill discovery, not via the

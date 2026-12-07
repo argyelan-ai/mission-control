@@ -47,7 +47,7 @@ export function parseStopConflict(err: Error): RuntimeStopConflict | null {
       return detail as RuntimeStopConflict;
     }
   } catch {
-    // kein JSON-Detail — kein strukturierter Konflikt
+    // no JSON detail — no structured conflict
   }
   return null;
 }

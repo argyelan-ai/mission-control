@@ -314,7 +314,7 @@ def test_repo_path_follows_the_script_location(tmp_path):
     proc = subprocess.run(
         ["bash", str(SCRIPT), "--print-repo"],
         capture_output=True, text=True, env=env, timeout=60,
-        cwd=str(tmp_path),  # bewusst woanders gestartet
+        cwd=str(tmp_path),  # deliberately started elsewhere
     )
     assert proc.returncode == 0, proc.stderr
     assert Path(proc.stdout.strip()) == REPO_ROOT

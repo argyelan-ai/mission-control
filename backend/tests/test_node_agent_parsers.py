@@ -1355,7 +1355,7 @@ class TestRenderSudoers:
         )
         text = agent.render_sudoers("gpuops")
         for argv, _kwargs in cmds:
-            assert argv[2] in text, f"Pfad {argv[2]} steht in keiner sudoers-Regel"
+            assert argv[2] in text, f"Path {argv[2]} is in no sudoers rule"
 
     def test_real_visudo_accepts_the_generated_file(self, agent, tmp_path):
         """Not a substitute check: the real visudo reads the real file."""
@@ -1411,7 +1411,7 @@ class TestInstallSudoers:
         agent.install_sudoers("gpuops")
         first_path, target_existed_then = checked[0]
         assert first_path == target.parent / "mc-node-agent.tmp"
-        assert "." in first_path.name  # sudo ignoriert sie -> nie kurz aktiv
+        assert "." in first_path.name  # sudo ignores it -> never briefly active
         assert target_existed_then is False  # checked BEFORE the real one exists
         assert checked[-1] == (target, True)  # and checked once more at the real place afterwards
         assert not first_path.exists()  # check file is renamed, not copied
@@ -1949,7 +1949,7 @@ class TestInstallControlScripts:
         monkeypatch.setattr(agent, "CONTROL_FILES", files)
         monkeypatch.setattr(agent, "CLOCK_CAP_UNIT_PATH", unit)
         monkeypatch.setattr(agent.os, "geteuid", lambda: 0)
-        monkeypatch.setattr(agent.os, "chown", lambda *a, **k: None)  # kein root im Test
+        monkeypatch.setattr(agent.os, "chown", lambda *a, **k: None)  # no root in the test
         calls = []
         monkeypatch.setattr(agent.subprocess, "run", lambda argv, **k: calls.append(argv) or _FakeProc(0))
         return sbin, unit, calls
@@ -2246,6 +2246,6 @@ class TestReportOnlyMemoryCap:
         high_line = next(l for l in unit.splitlines() if l.startswith("MemoryHigh="))
         max_mb = int(max_line.split("=")[1].rstrip("M"))
         high_mb = int(high_line.split("=")[1].rstrip("M"))
-        assert max_mb >= measured_peak_mb + 10, "Deckel unter/zu nah an der gemessenen Spitze"
+        assert max_mb >= measured_peak_mb + 10, "cap below / too close to the measured peak"
         assert high_mb > measured_peak_mb, "MemoryHigh below the peak -> permanent trimming"
         assert high_mb < max_mb

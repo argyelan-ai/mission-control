@@ -115,7 +115,7 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
    only a code. Before S1-R7 the card translated a sentence only together
    with `previous` + `current`, so these showed the daemon's English text
    under a German label — two languages in one card (K10). */
-describe("Chat-Hinweiskarte — Saetze ohne Werte (S1-R7)", () => {
+describe("Chat notice card — sentences without values (S1-R7)", () => {
   const tDe = () =>
     createTranslator({ locale: "de", messages: de, namespace: "chat" }) as unknown as (key: string) => string;
 

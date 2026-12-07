@@ -204,7 +204,7 @@ async def test_put_config_empty_string_clears_vault(auth_client: AsyncClient, mo
     await _put_vault(OWNER_SECRET_KEY, "vault-owner")
     r = await auth_client.put("/api/v1/repos/github-config", json={"owner": ""})
     body = r.json()
-    # Vault-Row weg → .env-Fallback greift wieder
+    # vault row gone → .env fallback applies again
     assert body["owner"] == "env-owner" and body["owner_source"] == "env"
 
 

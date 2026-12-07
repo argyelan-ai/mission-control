@@ -58,7 +58,7 @@ async def _make_agent(session: AsyncSession, name: str) -> Agent:
 async def _make_running_group(
     session: AsyncSession, *, lifecycle: str = "one_shot", **cfg
 ):
-    """Gruppe alpha(Lead)+beta+gamma, gestartet (status=running)."""
+    """Group alpha(lead)+beta+gamma, started (status=running)."""
     alpha = await _make_agent(session, "Alpha")
     beta = await _make_agent(session, "Beta")
     gamma = await _make_agent(session, "Gamma")
@@ -419,7 +419,7 @@ async def test_pass_counts_as_delivered_not_as_failed_round(
     assert round_row.pending_speakers == []
     assert round_row.lead_prompt_seq is not None   # Lead-Turn kommt trotzdem
     msgs = await _thread_messages(async_session, group.thread_id)
-    assert not any("skipped" in m.body for m in msgs)  # kein Timeout
+    assert not any("skipped" in m.body for m in msgs)  # no timeout
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
     assert "@beta" in lead_prompt.body            # listed as passed
     assert "### @beta" not in lead_prompt.body    # but not as a contribution
@@ -448,7 +448,7 @@ async def test_all_speakers_pass_ends_group_regularly(async_session: AsyncSessio
     assert round_row.finished_at is not None
     assert round_row.lead_prompt_seq is None      # the lead was not woken
     await async_session.refresh(group)
-    assert group.status == "done"                # one_shot: Lauf beendet
+    assert group.status == "done"                # one_shot: run finished
     assert group.consecutive_failed_rounds == 0  # passing is not a failed round
     msgs = await _thread_messages(async_session, group.thread_id)
     settle = next(m for m in msgs if "silent" in m.body.lower())
@@ -755,7 +755,7 @@ async def test_max_rounds_is_hard_cap(async_session: AsyncSession):
         lead_verdict="WEITER: es gäbe noch viel zu tun",  # lang-de-ok
     )
     await async_session.refresh(group)
-    assert group.status == "done"  # one_shot: Deckel beendet den Auftrag
+    assert group.status == "done"  # one_shot: the cap ends the job
     rounds = (
         await async_session.exec(
             select(GroupRound).where(GroupRound.group_id == group.id)
@@ -803,7 +803,7 @@ async def test_budget_pauses_with_gate(async_session: AsyncSession):
     group, alpha, beta, gamma = await _make_running_group(
         async_session, budget_usd=0.01
     )
-    await _tick(async_session)  # Brief → Runde offen, started_at gesetzt
+    await _tick(async_session)  # brief → round open, started_at set
     async_session.add(ModelUsageEvent(
         agent_id=beta.id,
         harness="cli-bridge",
@@ -896,7 +896,7 @@ async def test_late_harvested_usage_lands_in_its_round(async_session: AsyncSessi
         )
     ).one()
     assert round1.tokens_used == 1000
-    assert (round2.tokens_used or 0) == 0  # nicht doppelt gezaehlt
+    assert (round2.tokens_used or 0) == 0  # not counted twice
 
 
 # ── Dokument ───────────────────────────────────────────────────────────────
@@ -962,7 +962,7 @@ async def test_stop_closes_open_round_and_sends_no_more_briefs(
     round_row = await _current_round(async_session, group)
     assert round_row.outcome == "stopped"
 
-    await _tick(async_session)  # Sabotage-Probe: danach kommt NICHTS mehr
+    await _tick(async_session)  # sabotage probe: nothing more comes after this
     assert len(await _thread_messages(async_session, group.thread_id)) == before
 
 

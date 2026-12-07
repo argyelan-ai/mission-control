@@ -198,7 +198,7 @@ backend/tests/test_phase2a_observability.py: sparky
 backend/tests/test_poll_blocked_grace_window.py: sparky
 backend/tests/test_provisioning_workspace_path.py: freecode
 backend/tests/test_recreate_propagation.py: sparky
-backend/tests/test_requires_git_workflow_flag.py: davinci, freecode
+backend/tests/test_requires_git_workflow_flag.py: freecode
 backend/tests/test_review_policy.py: sparky
 backend/tests/test_runtime_context_drift.py: sparky
 backend/tests/test_runtime_env_hermes.py: sparky

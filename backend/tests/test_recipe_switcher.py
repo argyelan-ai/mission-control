@@ -541,7 +541,7 @@ async def test_start_creates_the_instance_and_starts_it(auth_client, session):
     assert start.call_args.args[0]["slug"] == rt.slug
     assert start.call_args.kwargs["host"].slug == "box-a"
 
-    # Zweiter Klick: keine zweite Instanz.
+    # Second click: no second instance.
     with patch("app.services.runtime_manager.start_runtime", start):
         again = (await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")).json()
     assert again["created"] is False
@@ -670,7 +670,7 @@ async def test_patch_keeps_old_rows_readable_but_blocks_re_enabling_without_comm
     resp = await auth_client.patch("/api/v1/runtimes/db/old-a", json={"enabled": True})
     assert resp.status_code == 422
     assert resp.json()["detail"].startswith("Launch command missing")
-    # Befehl nachtragen + aktivieren in einem Schritt: ja.
+    # Add the command + activate in one step: yes.
     resp = await auth_client.patch("/api/v1/runtimes/db/old-a", json={"enabled": True, "launch_command": "docker run img"})
     assert resp.status_code == 200, resp.text
 

@@ -865,7 +865,7 @@ async def test_rewrite_respects_dependency_topology(async_session, board_with_ag
     for t in (code, deploy, verify):
         await async_session.refresh(t)
 
-    # Upstream startet sofort; Dependents warten als in_progress-undispatched
+    # Upstream starts immediately; dependents wait as in_progress-undispatched
     assert code.status == "in_progress"
     assert deploy.status == "in_progress"
     assert deploy.dispatched_at is None, "dependent must NOT be dispatched"

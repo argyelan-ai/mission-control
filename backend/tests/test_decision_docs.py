@@ -72,7 +72,7 @@ EXPECTED_DECISION_DOCS = 107
 
 def _repo_root() -> Path:
     root = Path(__file__).resolve().parents[2]
-    assert (root / DECISION_DOCS_DIR).is_dir(), f"kein {DECISION_DOCS_DIR} in {root}"
+    assert (root / DECISION_DOCS_DIR).is_dir(), f"no {DECISION_DOCS_DIR} in {root}"
     return root
 
 

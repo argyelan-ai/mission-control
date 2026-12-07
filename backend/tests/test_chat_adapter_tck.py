@@ -192,7 +192,7 @@ async def test_bot_notice_carries_no_sender(async_session, harness):
     assert harness.sent[-1].text == "Which task does this belong to?"
 
 
-# ── 1b. Datei-Faehigkeit (Slack-Umbau R3) ─────────────────────────────────
+# ── 1b. File capability (Slack rework R3) ─────────────────────────────────
 
 
 @pytest.mark.asyncio

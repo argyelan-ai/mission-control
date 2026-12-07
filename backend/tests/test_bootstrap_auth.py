@@ -78,7 +78,7 @@ async def test_bootstrap_accepts_correct_secret(
     body = resp.json()
     assert isinstance(body, dict) and body, resp.text
     assert "CONTEXT_MAX" in body, (
-        f"Bootstrap lieferte kein CONTEXT_MAX — Payload: {sorted(body)}"
+        f"Bootstrap returned no CONTEXT_MAX — payload: {sorted(body)}"
     )
 
 

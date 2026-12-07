@@ -129,7 +129,7 @@ async def test_agent_heartbeat_validates_context_pct_is_0_to_100_range(client: A
     assert resp_full.status_code == 200
 
 
-# ── "kein Wert" statt "alter Wert" (10.09.2026) ─────────────────────────────
+# ── "no value" instead of "stale value" (10.09.2026) ─────────────────────────────
 
 @pytest.mark.asyncio
 async def test_heartbeat_without_context_three_times_marks_unknown(client: AsyncClient, fake_redis):

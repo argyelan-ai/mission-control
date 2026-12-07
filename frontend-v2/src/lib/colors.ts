@@ -227,7 +227,7 @@ export const P2 = {
   ambD: v("p2-amb-d"), // dimmed accent (borders, gradient start)
   inv: v("p2-inv"), // text on accent surfaces (reverse video)
 
-  // Status trio — die einzigen bunten Shell-Tokens, kein Glow
+  // Status trio — the only colourful shell tokens, no glow
   ok: v("p2-ok"),
   wrn: v("p2-wrn"),
   err: v("p2-err"),

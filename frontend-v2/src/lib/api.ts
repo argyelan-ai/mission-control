@@ -2306,8 +2306,8 @@ export const api = {
       container_name?: string | null;
       launch_command?: string | null;
       host_id?: string | null;
-      // ssh_process (PR 6): Prozess-Handle + eigenes Stop-Skript, und die
-      // Ansage „diese Runtime braucht die Box allein".
+      // ssh_process (PR 6): process handle + own stop script, and the
+      // statement "this runtime needs the box to itself".
       stop_command?: string | null;
       process_name?: string | null;
       exclusive_memory?: boolean;

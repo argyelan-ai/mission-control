@@ -1,5 +1,5 @@
 /**
- * German everyday words for jargon the live test flagged (pruefteam 21.11):
+ * German everyday words for jargon the live test flagged (review-team 21.11):
  * the German catalog must not fall back to the English term.
  */
 import { describe, it, expect } from "vitest";

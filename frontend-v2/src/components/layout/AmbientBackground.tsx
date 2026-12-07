@@ -19,7 +19,7 @@ export function AmbientBackground() {
       aria-hidden
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
     >
-      {/* Ein einziger, ruhiger Helligkeits-Schleier — Tiefe ohne Farbe, ohne Glow */}
+      {/* A single, calm brightness veil — depth without colour, without glow */}
       <div
         className="absolute inset-0"
         style={{

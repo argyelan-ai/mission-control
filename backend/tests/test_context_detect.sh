@@ -11,7 +11,7 @@
 # Fixtures sind ECHTE, live abgegriffene Statuszeilen (siehe Task-Briefing):
 #   Hermes:  ` ⚕ deepseek-v4-flash-0731-... │ 21.3K/262.1K │ [█░░░░░░░░░] 8% │ ...`
 #   omp:     `╭── π  > ⬢ MC model · ◒ high > 📁 /workspace > ◫ 8.3%/262K ⟲ ▶───`
-#   Claude:  `ctx: NN` / `ctx NN` (pane_title oder Statuszeile)
+#   Claude:  `ctx: NN` / `ctx NN` (pane_title or status line)
 #   Kimi:    `context: N% (x/1M)` (siehe ui-detect.sh)
 #
 # Invoked via tests/test_context_detect.py (pytest wrapper) so it shows up in

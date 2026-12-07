@@ -136,7 +136,7 @@ async def test_inbox_skips_briefing_but_keeps_operator_message(
     )
     await post_message(
         async_session, thread_id=thread.id, sender_type="user",
-        message_type="message", body="Bitte im Thread Bescheid geben.",
+        message_type="message", body="Please reply in the thread.",
     )
 
     resp = await client.get(
@@ -145,7 +145,7 @@ async def test_inbox_skips_briefing_but_keeps_operator_message(
     assert resp.status_code == 200
     data = resp.json()
     bodies = [m["body"] for m in data["messages"]]
-    assert any("Bescheid" in b for b in bodies)
+    assert any("reply in the thread" in b for b in bodies)
     assert not any("mc:briefing" in b for b in bodies)
     # Ack target = highest seq in the thread (2), not just the delivered one (2 here,
     # but the point: the briefing keeps counting for the cursor).
@@ -168,10 +168,10 @@ async def test_poll_delivery_skips_briefing_too(async_session):
     )
     await post_message(
         async_session, thread_id=thread.id, sender_type="user",
-        message_type="message", body="Noch da?",
+        message_type="message", body="Still there?",
     )
 
     delivered = await _collect_new_messages(async_session, agent, acked={})
     bodies = [m["body"] for m in delivered]
-    assert any("Noch da?" in b for b in bodies)
+    assert any("Still there?" in b for b in bodies)
     assert not any("mc:briefing" in b for b in bodies)

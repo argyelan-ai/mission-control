@@ -418,7 +418,7 @@ async def test_heartbeat_blocked_turn_signal_keeps_working_status(client: AsyncC
 @pytest.mark.asyncio
 async def test_heartbeat_hard_when_running_task_requeued_to_inbox(client: AsyncClient):
     """Lead moves the card back to inbox while the bridge still reports the
-    turn (payload.task_id) → hard interrupt with a 'nicht weiterarbeiten'
+    turn (payload.task_id) → hard interrupt with a 'stop working'
     reason. Before the fix nothing fired and the turn ran on for 48 min."""
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         agent, task, token = await _agent_with_task(s)

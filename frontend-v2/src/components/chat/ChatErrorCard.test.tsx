@@ -1,5 +1,5 @@
 /**
- * Fehlerkarte im Chat (Spec docs/specs/chat-over-acp.md, „Errors").
+ * Error card in the chat (spec docs/specs/chat-over-acp.md, „Errors").
  *
  * With an ACP agent the chat is the only surface — an error that
  * only sits in the log is invisible to the operator. The daemon therefore writes it
@@ -45,7 +45,7 @@ function mkError(overrides: Partial<MessageEvent> = {}): MessageEvent {
   };
 }
 
-describe("Chat-Fehlerkarte", () => {
+describe("Chat error card", () => {
   it("renders a distinct error card instead of the neutral event card", () => {
     render(<ChatMessage ev={mkError()} />);
 
@@ -154,7 +154,7 @@ const unreachable = () =>
     },
   });
 
-describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
+describe("Chat error card — resend (S1-R7)", () => {
   it("[1] shows 'Send again' on a card that carries the operator's text (EN + DE)", () => {
     renderCard(interrupted());
 
@@ -400,7 +400,7 @@ const BUTTON_CARDS: Array<[string, () => MessageEvent]> = [
   ["model not answering", unreachable],
 ];
 
-describe("Chat-Fehlerzeile — no box (chat elements redesign 01.12.2026)", () => {
+describe("Chat error line — no box (chat elements redesign 01.12.2026)", () => {
   it("a real error is a line: no border, no fill, one 7 px dot in the error colour", () => {
     renderCard(unreachable());
 
@@ -476,7 +476,7 @@ describe("Chat-Fehlerzeile — no box (chat elements redesign 01.12.2026)", () =
    chip, in a triple red (frame, icon, chip) — for a state DESIGN.md calls
    info, not an error (K6/K10). Old cards stay in the history, so the card
    itself must say it right. */
-describe("Chat-Fehlerkarte — busy is information, not an error", () => {
+describe("Chat error card — busy is information, not an error", () => {
   const busy = (detail: string | null = "a turn is already running") =>
     mkError({ uuid: "e-busy", text: "a turn is already running", error: { code: "busy", detail } });
 

@@ -2049,7 +2049,7 @@ describe("ChatView", () => {
     expect(screen.getByTestId("helper-line-label").textContent).toBe("1 helper · 1 working");
   });
 
-  it('does NOT say "beendet" on a stale mtime alone (old backend)', () => {
+  it('does NOT say "ended" on a stale mtime alone (old backend)', () => {
     // The operator's actual complaint: `live: false` with no server aliveness
     // used to render the finished-session treatment at a running CLI.
     mockUseChatStream.mockReturnValue(
@@ -2525,7 +2525,7 @@ describe("ChatView", () => {
 });
 
 /**
- * Headless-Chat (ACP-Agenten, Spec docs/specs/chat-over-acp.md).
+ * Headless chat (ACP agents, spec docs/specs/chat-over-acp.md).
  *
  * With `headless_chat` the chat is the only surface: the second
  * console tab shows a TUI that does not run the job at all. The switcher
@@ -2692,7 +2692,7 @@ function chatViewEl(
   );
 }
 
-describe("ChatView — Nochmal senden (S1-R7)", () => {
+describe("ChatView — resend (S1-R7)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navMock.params = new URLSearchParams();

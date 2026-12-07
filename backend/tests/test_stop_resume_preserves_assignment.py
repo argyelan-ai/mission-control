@@ -193,7 +193,7 @@ async def test_resume_triggers_auto_dispatch():
             await resume_task_run(s, task.id, "mark")
 
     assert len(dispatch_calls) == 1, (
-        f"Resume muss auto_dispatch_task genau 1× rufen. Got: {dispatch_calls}"
+        f"Resume must call auto_dispatch_task exactly once. Got: {dispatch_calls}"
     )
     assert dispatch_calls[0][0] == task.id
     assert dispatch_calls[0][1] == board_id

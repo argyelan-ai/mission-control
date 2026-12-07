@@ -40,7 +40,7 @@ async def test_self_review_escalates_to_board_lead(make_board, make_agent, make_
         s.add(event)
         await s.commit()
 
-    # Rex versucht approve
+    # reviewer tries to approve
     with (
         patch("app.services.activity.broadcast", new_callable=AsyncMock),
         patch("app.services.operations.get_system_mode", new_callable=AsyncMock, return_value="active"),
@@ -65,10 +65,10 @@ async def test_self_review_escalates_to_board_lead(make_board, make_agent, make_
             task = await s.get(Task, task_obj.id)
             assert task.assigned_agent_id == henry.id, \
                 f"Task should be assigned to the operator, but is {task.assigned_agent_id}"
-            assert task.status == "review", "Task bleibt in review (Board Lead muss entscheiden)"
+            assert task.status == "review", "Task stays in review (board lead must decide)"
 
 
-# ── Test 2: Ohne Board Lead → harter Block (409) ────────────────────
+# ── Test 2: without a board lead → hard block (409) ────────────────────
 
 
 @pytest.mark.asyncio
@@ -76,7 +76,7 @@ async def test_self_review_without_board_lead_raises(make_board, make_agent, mak
     """Without a board lead → hard block (409) as before."""
     board = await make_board(name="No-Lead Board", slug="no-lead-board")
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
-    # KEIN Board Lead erstellt!
+    # NO board lead created!
     task_obj = await make_task(
         board_id=board.id, title="Lonely Review",
         status="review",
@@ -126,7 +126,7 @@ async def test_self_review_without_board_lead_raises(make_board, make_agent, mak
 
 @pytest.mark.asyncio
 async def test_board_lead_can_still_self_review(make_board, make_agent, make_task):
-    """Board Lead darf weiterhin selbst approven (keine Regression)."""
+    """A board lead may still approve on their own (no regression)."""
     board = await make_board(name="Lead Board", slug="lead-board")
     henry = await make_agent(name="Henry", is_board_lead=True, board_id=board.id)
     task_obj = await make_task(
@@ -157,7 +157,7 @@ async def test_board_lead_can_still_self_review(make_board, make_agent, make_tas
             henry_agent = await s.get(Agent, henry.id)
 
             from app.services.task_lifecycle import execute_review_decision
-            # Board Lead darf — sollte KEINE Exception werfen
+            # Board lead may — must raise NO exception
             await execute_review_decision(
                 session=s,
                 task=task,

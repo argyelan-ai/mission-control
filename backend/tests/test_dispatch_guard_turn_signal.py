@@ -248,7 +248,7 @@ async def test_host_turn_signal_switch_off_keeps_legacy_dispatch(
     in-turn must dispatch exactly like today (pre-fix) — the rollback
     path needs no code change, only this flag + a backend restart.
 
-    Runde 2 (Pruefbericht Punkt 4): monkeypatch.setattr instead of a hard
+    Round 2 (review report point 4): monkeypatch.setattr instead of a hard
     `= True` in `finally` — monkeypatch restores whatever value was there
     BEFORE this test ran, not a hardcoded assumption about the default."""
     from app.config import settings

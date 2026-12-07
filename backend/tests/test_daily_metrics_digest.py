@@ -404,7 +404,7 @@ async def test_maybe_send_once_per_day_and_respects_hour(monkeypatch):
     await digest._maybe_send(after_hour)
     mod.send_report.assert_called_once()
 
-    # Zweiter Aufruf am selben Kalendertag -> kein weiterer Versand.
+    # Second call on the same calendar day -> no further send.
     later_same_day = after_hour.replace(hour=20)
     await digest._maybe_send(later_same_day)
     mod.send_report.assert_called_once()
@@ -436,8 +436,8 @@ async def test_disabled_flag_sends_nothing(monkeypatch):
 
 
 def test_background_starts_digest():
-    """app.background wiring: daily_metrics_digest.start() neben intelligence.start()
-    (Muster tests/test_background_services_flag.py — Quelltext-Inspektion statt
+    """app.background wiring: daily_metrics_digest.start() next to intelligence.start()
+    (pattern of tests/test_background_services_flag.py — source inspection instead of
     real start, because no Postgres/Redis service runs in CI)."""
     import inspect
 

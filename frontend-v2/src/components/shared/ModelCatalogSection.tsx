@@ -334,7 +334,7 @@ function ProviderGroup({
         }
       />
 
-      {/* Ehrliches Status-Band — nennt Zustand UND Grund */}
+      {/* Honest status band — names the state AND the reason */}
       {chrome.headlineKey && (
         <div
           data-testid="catalog-status-banner"

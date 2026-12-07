@@ -112,7 +112,7 @@ async def test_nach_ablauf_geht_naechste_mit_plus4_raus(sent, _redis):
     assert result == "sent"
     assert len(sent) == 2
     text = sent[1]["description"]
-    assert "(+4 identical alerts in the last hour)" in text, f"+4 fehlt: {text}"
+    assert "(+4 identical alerts in the last hour)" in text, f"+4 missing: {text}"
 
 
 @pytest.mark.asyncio

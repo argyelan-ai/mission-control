@@ -23,7 +23,7 @@ def test_agent_role_values():
 def test_agent_role_matches_default_scopes_keys():
     """Every AgentRole has an entry in DEFAULT_SCOPES."""
     for role in AgentRole:
-        assert role in DEFAULT_SCOPES, f"AgentRole.{role.name} fehlt in DEFAULT_SCOPES"
+        assert role in DEFAULT_SCOPES, f"AgentRole.{role.name} missing from DEFAULT_SCOPES"
 
 
 def test_worker_roles():
@@ -272,7 +272,7 @@ async def test_handle_review_handoff_never_selects_author(
         assert result is None
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             t = await s.get(type(task), task.id)
-            assert t.assigned_agent_id == developer.id  # unveraendert, kein Self-Review
+            assert t.assigned_agent_id == developer.id  # unchanged, no self-review
             assert t.dispatch_intent != "review_handoff"
 
 

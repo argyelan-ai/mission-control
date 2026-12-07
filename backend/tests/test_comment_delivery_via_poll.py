@@ -146,12 +146,12 @@ async def test_poll_delivers_user_comment_on_done_task(client: AsyncClient):
     """
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         board, agent, task, token = await _setup_agent_with_task(s, status="done")
-        await _add_user_comment(s, task.id, "@Boss bitte alternative version")
+        await _add_user_comment(s, task.id, "@Boss please try an alternative version")
 
     resp = await client.get("/api/v1/agent/me/poll", headers={"Authorization": f"Bearer {token}"})
     new_comments = resp.json()["new_comments"]
     assert len(new_comments) == 1
-    assert new_comments[0]["content"] == "@Boss bitte alternative version"
+    assert new_comments[0]["content"] == "@Boss please try an alternative version"
 
 
 @pytest.mark.asyncio
@@ -272,7 +272,7 @@ async def test_poll_delivers_feedback_comment_from_other_agent(client: AsyncClie
             author_type="agent",
             author_agent_id=uuid.uuid4(),  # Boss/Reviewer, not the poller
             comment_type="feedback",
-            content="Sidecar gefixt, bitte versuche erneut.",
+            content="Sidecar fixed, please retry.",
         )
         s.add(c)
         await s.commit()
@@ -282,7 +282,7 @@ async def test_poll_delivers_feedback_comment_from_other_agent(client: AsyncClie
     assert len(ncs) == 1, f"feedback comment must be delivered, ncs={ncs}"
     assert ncs[0]["comment_type"] == "feedback"
     assert ncs[0]["source"] == "system"
-    assert ncs[0]["content"] == "Sidecar gefixt, bitte versuche erneut."
+    assert ncs[0]["content"] == "Sidecar fixed, please retry."
 
 
 @pytest.mark.asyncio

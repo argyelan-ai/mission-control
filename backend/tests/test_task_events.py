@@ -29,7 +29,7 @@ def test_valid_transitions_complete():
     from app.task_status import TaskStatus, VALID_TRANSITIONS
 
     for status in TaskStatus:
-        assert status in VALID_TRANSITIONS, f"{status} fehlt in VALID_TRANSITIONS"
+        assert status in VALID_TRANSITIONS, f"{status} is missing in VALID_TRANSITIONS"
 
 
 def test_is_valid_transition():

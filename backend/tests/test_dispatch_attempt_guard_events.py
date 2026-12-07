@@ -100,7 +100,7 @@ async def test_missing_header_returns_409_without_event(client, fake_redis):
 
     # NO event in the DB
     n = await _count_guard_events("task.missing_dispatch_attempt_id", data["task_id"])
-    assert n == 0, "missing_header darf kein activity_event emittieren"
+    assert n == 0, "missing_header must not emit an activity_event"
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -128,7 +128,7 @@ async def test_stale_value_returns_409_and_emits_event(client, fake_redis):
 
     # Event emitted
     n = await _count_guard_events("task.stale_update_rejected", data["task_id"])
-    assert n == 1, "stale_value MUSS ein activity_event emittieren"
+    assert n == 1, "stale_value MUST emit an activity_event"
 
 
 # ────────────────────────────────────────────────────────────────────

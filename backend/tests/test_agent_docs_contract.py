@@ -450,7 +450,7 @@ def test_groupchat_doc_topic_teaches_room_contract():
     doc = docs["groupchat"]
     assert "--attach" in doc
     assert "mc group-doc" in doc
-    assert "mc docs groupchat" not in doc  # kein Selbstverweis
+    assert "mc docs groupchat" not in doc  # no self-reference
     for word in ("bold", "table", "PASS"):
         assert word in doc, f"docs/groupchat.md must mention {word!r}"
     # The SOUL stays clean: no group-chat section there.

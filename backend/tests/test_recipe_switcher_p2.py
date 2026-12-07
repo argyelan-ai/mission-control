@@ -18,7 +18,7 @@ What is secured here:
   * Agent script: the read routine reads from a DIRECTORY, sees a
     replaced file (deploy) and returns None without a mount.
 
-Testdaten heissen box-a / box-b / recipe-x. Kein Netz.
+Test data is named box-a / box-b / recipe-x. No network.
 """
 
 from __future__ import annotations

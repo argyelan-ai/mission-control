@@ -19,7 +19,7 @@ async def _mk_board(**kw) -> Board:
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         board = Board(
             id=uuid.uuid4(), name="LoopBoard", slug=f"lb-{uuid.uuid4().hex[:6]}",
-            auto_dispatch_enabled=False,  # Tests: kein echter Dispatch
+            auto_dispatch_enabled=False,  # tests: no real dispatch
             **kw,
         )
         s.add(board)
@@ -391,7 +391,7 @@ async def test_one_active_loop_per_board(auth_client: AsyncClient, monkeypatch):
     assert r.status_code == 409
     assert active.name in r.json()["detail"]
 
-    # Anderes Board → kein Konflikt
+    # other board → no conflict
     board2 = await _mk_board()
     third = await _mk_loop(board2, status="draft", name="Third")
     r2 = await auth_client.post(f"/api/v1/loops/{third.id}/start")
@@ -427,7 +427,7 @@ async def test_stop_and_delete_flow(auth_client: AsyncClient, monkeypatch):
     loop = await _mk_loop(board, status="running", rounds_completed=3)
 
     r0 = await auth_client.delete(f"/api/v1/loops/{loop.id}")
-    assert r0.status_code == 409  # aktiv → erst stoppen
+    assert r0.status_code == 409  # active → stop first
 
     r1 = await auth_client.post(f"/api/v1/loops/{loop.id}/stop")
     assert r1.status_code == 200 and r1.json()["status"] == "done"

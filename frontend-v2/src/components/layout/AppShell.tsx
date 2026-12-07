@@ -231,8 +231,8 @@ export default function AppShell({
       {/* Global Command Palette */}
       <CommandPalette />
 
-      {/* Voice Assistant Overlay (Drawer + Error-Toast). Button selbst ist
-          in MobileNav (mobile) und Sidebar (desktop) integriert. */}
+      {/* Voice assistant overlay (drawer + error toast). The button itself is
+          built into MobileNav (mobile) and the sidebar (desktop). */}
       <VoiceOverlay />
 
       {/* Toast notifications (app-wide, driven by lib/notify.ts) */}

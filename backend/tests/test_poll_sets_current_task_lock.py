@@ -78,7 +78,7 @@ async def test_agent_poll_sets_current_task_id_for_board_lead(
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         agent = await s.get(Agent, agent_id)
         assert agent.current_task_id == task_id, (
-            f"Bug nicht gefixt: agent_poll setzt current_task_id nicht. "
+            f"Bug not fixed: agent_poll does not set current_task_id. "
             f"Got current_task_id={agent.current_task_id}, expected={task_id}. "
             f"Folge: nachfolgende mc delegate / mc help wuerden 409 zurueckgeben."
         )
@@ -106,7 +106,7 @@ async def test_agent_poll_skips_current_task_id_for_worker_subagent_mode(
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         agent = await s.get(Agent, agent_id)
         assert agent.current_task_id is None, (
-            f"Worker im Subagent-Modus sollten KEIN current_task_id Lock bekommen "
+            f"Workers in subagent mode must NOT get a current_task_id lock "
             f"— sie haben parallele Sessions. Got current_task_id={agent.current_task_id}"
         )
 

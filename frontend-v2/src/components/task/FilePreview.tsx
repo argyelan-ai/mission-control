@@ -360,7 +360,7 @@ function PreviewError() {
 // ── Main Component ─────────────────────────────────────────────────────────
 
 interface FilePreviewProps {
-  /** URL zum Backend-Content-Endpoint (Deliverable-File ODER /api/v1/files/content). */
+  /** URL of the backend content endpoint (deliverable file OR /api/v1/files/content). */
   fileUrl: string;
   /** Original path of the file (for extension detection and code language). */
   path: string;

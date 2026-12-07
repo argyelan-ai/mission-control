@@ -337,7 +337,7 @@
      dialogs → alpha(C.scrim, 0.6). */
   --color-overlay: #ffffff;
   --color-scrim: #000000;
-  --color-shadow: #000000; /* Schattenfarbe — hell deutlich weicher */
+  --color-shadow: #000000; /* Shadow colour — much softer in light mode */
   --color-graph-edge: rgba(255, 255, 255, 0.18);
   --color-graph-edge-hover: rgba(255, 255, 255, 0.55);
   --color-graph-edge-filtered: rgba(255, 255, 255, 0.025);
@@ -351,7 +351,7 @@
   /* Agent identity (vault/agentColors.ts): hsl(hue, 55%, L) */
   --agent-lightness: 75%; /* before 55 % — ≥4.5:1 for all hues on surface/elevated + 12 % tint */
 
-  /* ---- Terminal + Code — bleiben in BEIDEN Modi dunkel (Inhalt, kein Chrome) ---- */
+  /* ---- Terminal + code — stay dark in BOTH modes (content, not chrome) ---- */
   --color-term: #0e0e0e;
   --color-term-fg: #f2f2f2;
   /* Syntax-coloured code (FilePreview, atomOneDark): dark in BOTH modes,
@@ -359,7 +359,7 @@
   --color-code-bg: var(--color-bg-base);
   --color-code-dim: var(--color-text-dim);
 
-  /* ---- P2 „SIGNAL" Shell-Set — Aliase auf dieselben System-A-Werte ---- */
+  /* ---- P2 "SIGNAL" shell set — aliases onto the same system-A values ---- */
   --color-p2-bg: var(--color-bg-deep);
   --color-p2-pan: var(--color-bg-base); /* shell: sidebar, chat drawer, tab bar */
   --color-p2-pan2: var(--color-bg-elevated);
@@ -417,7 +417,7 @@
   /* #73726c would be 3.86 on hover — darkened in the same hue to clear 4.5 */
   --color-text-dim: #686762;
 
-  /* ---- Borders: Tinte statt Grau-Weiss ---- */
+  /* ---- Borders: ink instead of grey-white ---- */
   --color-border-subtle: rgba(31, 30, 29, 0.08);
   --color-border: rgba(31, 30, 29, 0.15);
   --color-border-strong: rgba(31, 30, 29, 0.22);
@@ -456,12 +456,12 @@
   --color-row-opaque: color-mix(in srgb, var(--color-bg-deep) 95%, #141413);
   --agent-lightness: 25%; /* ≥4.5:1 for all hues on all light surfaces */
 
-  /* ---- P2-Werte ohne Alias ---- */
+  /* ---- P2 values without an alias ---- */
   --color-p2-line2: rgba(31, 30, 29, 0.1);
   --color-p2-glass: rgba(255, 255, 255, 0.72);
   --color-p2-glass-line: rgba(31, 30, 29, 0.12);
 
-  /* ---- Schatten: weich und warm statt tiefschwarz ---- */
+  /* ---- Shadows: soft and warm instead of deep black ---- */
   --shadow-card: 0 1px 2px rgba(27, 26, 23, 0.04), 0 8px 24px rgba(27, 26, 23, 0.06);
   --shadow-elevated: 0 2px 6px rgba(27, 26, 23, 0.06), 0 16px 40px rgba(27, 26, 23, 0.1);
 }
@@ -637,9 +637,9 @@ body {
 .label-sys--accent { color: var(--color-accent); }
 .label-sys--dim { color: var(--color-text-dim, #8A8A8A); }
 
-/* ── Corner-Ticks: eckige Positions-Markierungen (TL + BR) auf Panels.
-   Signatur-Detail der argyelan-Formensprache — sparsam einsetzen:
-   aktive/hero-artige Panels, nicht jede Karte. */
+/* ── Corner ticks: angular position marks (TL + BR) on panels.
+   Signature detail of the argyelan design language — use sparingly:
+   active/hero-like panels, not every card. */
 .corner-ticks { position: relative; }
 .corner-ticks::before,
 .corner-ticks::after {
@@ -822,7 +822,7 @@ body {
 
 /* ── Reduced motion: all decorative loops off, interaction stays instant */
 @media (prefers-reduced-motion: reduce) {
-  /* Ohne Bewegung: die Markierung steht still, solange sie gilt. */
+  /* Without motion: the highlight stays still for as long as it applies. */
   .chat-jump-target[data-jump-flash="true"] { animation: none; background-color: var(--color-accent-subtle); }
   .status-dot[data-live="true"], .status-dot[data-live="true"]::after, .status-letter { animation: none; }
   .text-shimmer { animation: none; background: none; color: var(--color-text-secondary); }
@@ -1151,7 +1151,7 @@ option {
   }
 }
 
-/* Main content bottom padding — reiner Atem-Abstand (Desktop und Handy). */
+/* Main content bottom padding — pure breathing space (desktop and phone). */
 .main-content-pb {
   padding-bottom: 1rem;
 }
@@ -1215,7 +1215,7 @@ option {
   overflow-x: auto;
   scrollbar-width: none;           /* Firefox */
   -ms-overflow-style: none;        /* IE */
-  overscroll-behavior-x: contain;  /* M17: kein Back-Swipe */
+  overscroll-behavior-x: contain;  /* M17: no back swipe */
   scroll-snap-type: x proximity;
   /* flex-Kinder bleiben in einer Zeile */
   flex-wrap: nowrap !important;

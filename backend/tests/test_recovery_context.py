@@ -501,7 +501,7 @@ async def test_recovery_context_checklist_hint_shows_done_even_without_hidden_op
     assert result is not None
     assert "Offen C" in result
     assert "- ... und 2 erledigte" in result
-    assert "weitere offene" not in result  # keine verdeckten offenen Items
+    assert "weitere offene" not in result  # no hidden open items
 
 
 @pytest.mark.asyncio

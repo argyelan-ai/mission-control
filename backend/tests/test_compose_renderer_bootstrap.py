@@ -95,7 +95,7 @@ def test_default_template_path_points_at_the_shipped_file():
     fallback hits nothing on a real installation."""
     assert DEFAULT_COMPOSE_TEMPLATE_PATH.name == COMPOSE_TEMPLATE_FILENAME
     assert DEFAULT_COMPOSE_TEMPLATE_PATH.parent == DEFAULT_COMPOSE_PATH.parent
-    assert _SHIPPED_TEMPLATE.exists(), f"Vorlage fehlt im Repo: {_SHIPPED_TEMPLATE}"
+    assert _SHIPPED_TEMPLATE.exists(), f"template missing from the repo: {_SHIPPED_TEMPLATE}"
 
 
 # ── Schicht 1: setup.sh ──────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ def test_setup_sh_creates_the_own_agents_file_from_the_template(tmp_path: Path):
     own = tmp_path / "docker" / "docker-compose.agents.yml"
     assert own.exists(), (
         "setup.sh did not create the own agents file — the first "
-        f"Runtime-Wechsel scheitert dann stumm.\n{proc.stdout}"
+        f"runtime switch then fails silently.\n{proc.stdout}"
     )
     data = yaml.safe_load(own.read_text(encoding="utf-8"))
     assert isinstance(data.get("services"), dict)
@@ -160,7 +160,7 @@ def test_setup_sh_never_overwrites_an_existing_fleet(tmp_path: Path):
     assert own.read_text(encoding="utf-8") == meins
 
 
-# ── The shared helper behind setup.sh und start-all.sh ─────────────
+# ── The shared helper behind setup.sh and start-all.sh ─────────────
 
 
 def _run_ensure(workdir: Path) -> subprocess.CompletedProcess:
@@ -265,7 +265,7 @@ def test_ensure_script_creates_the_file_unreadable_for_others(tmp_path: Path):
     assert _run_ensure(tmp_path).returncode == 0
 
     mode = (tmp_path / "docker" / "docker-compose.agents.yml").stat().st_mode & 0o777
-    assert mode == 0o600, f"Modus {oct(mode)} statt 0o600"
+    assert mode == 0o600, f"mode {oct(mode)} instead of 0o600"
 
 
 def test_ensure_script_tightens_a_file_that_is_already_there(tmp_path: Path):

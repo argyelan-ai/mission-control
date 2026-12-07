@@ -78,7 +78,7 @@ async def test_provision_starts_container(monkeypatch, _patched_engine, _happy_s
 
     await provisioning.provision_agent_background(agent.id)
 
-    assert calls == [agent.id], "Container-Autostart muss genau einmal laufen"
+    assert calls == [agent.id], "container autostart must run exactly once"
     reloaded = await _reload(agent.id)
     assert reloaded.provision_status == "provisioned"
     assert reloaded.provisioned_at is not None

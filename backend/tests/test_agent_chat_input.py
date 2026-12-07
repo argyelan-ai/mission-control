@@ -1042,8 +1042,8 @@ async def test_set_effort_ignores_stale_rejection_from_earlier_attempt(monkeypat
         monkeypatch, agent_chat_input, pane_sequence=[stale_pending, stale_pending, answered],
     )
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
-    await agent_chat_input.set_effort(agent, "low")  # darf NICHT ablehnen
-    assert len(calls) == 2  # kein Escape — normaler Erfolg
+    await agent_chat_input.set_effort(agent, "low")  # must NOT reject
+    assert len(calls) == 2  # no Escape — normal success
 
 
 async def test_set_effort_ignores_stale_confirmation_from_earlier_attempt(monkeypatch):
@@ -1211,7 +1211,7 @@ async def test_effort_capabilities_ignores_unusable_settings(monkeypatch, tmp_pa
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
 
-    # 1) Datei fehlt ganz
+    # 1) file missing entirely
     assert (await agent_chat_input.effort_capabilities(agent))["effort"] is None
 
     cfg = tmp_path / ".mc" / "agents" / "rex" / "claude-config"
@@ -1326,7 +1326,7 @@ async def test_set_effort_boss_types_via_bridge_and_verifies_in_transcript(monke
     stale = _json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Set effort level to high (alt)"}]}}) + "\n"
     f.write_text(stale)
     import os, time as _t
-    os.utime(f, (_t.time() - 300, _t.time() - 300))  # alt -> Preflight nicht busy
+    os.utime(f, (_t.time() - 300, _t.time() - 300))  # old -> preflight not busy
 
     sent: list = []
     async def _fake_bridge(keys):

@@ -159,7 +159,7 @@ async def test_identical_upload_lands_on_the_same_path(session, refs_root, agent
     assert a.rel_path == b.rel_path
 
 
-# ── Atomares Schreiben ────────────────────────────────────────────────────
+# ── Atomic writes ────────────────────────────────────────────────────
 
 
 async def test_write_is_atomic_no_half_file_on_abort(

@@ -181,7 +181,7 @@ def test_idle_worker_context_is_still_cleared(tmp_path):
     res = _dispatch(work, _task(), is_board_lead=False)
     assert res.returncode == 0, res.stderr
     assert _clear_sent(work), (
-        "Gegenrichtung verletzt: ein idler Worker bekommt keinen frischen Context"
+        "Opposite direction violated: an idle worker gets no fresh context"
     )
     assert "SKIPPED" not in res.stdout, res.stdout
 

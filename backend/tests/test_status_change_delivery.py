@@ -322,7 +322,7 @@ async def test_system_internal_change_not_delivered(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["telegram_button_resume", "clarification_answered"])
 async def test_actor_tracking_self_delivering_reasons_no_second_comment(monkeypatch, reason):
-    """Pruefbericht N3/N4 follow-up (R3): the Telegram-button resume and the
+    """Review report N3/N4 follow-up (R3): the Telegram-button resume and the
     clarification-answered path both already write their own TaskComment
     right before calling record_task_event() (the "UNBLOCKED" /
     "Antwort auf deine Klaerungsfrage" comment). Both reasons are on the

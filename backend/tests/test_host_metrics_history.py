@@ -102,7 +102,7 @@ async def test_unreachable_metrics_not_recorded(auth_client):
 
 @pytest.mark.asyncio
 async def test_redis_write_failure_does_not_break_metrics_endpoint(auth_client):
-    """Review-Fund rev-437: record_metrics_point_safe schluckt Fehler beim
+    """Review finding rev-437: record_metrics_point_safe swallows errors in the
     ring write (Redis down, serializer broken, whatever) — the
     5s metrics poll of the whole stage must not notice, the metrics
     come through unchanged."""

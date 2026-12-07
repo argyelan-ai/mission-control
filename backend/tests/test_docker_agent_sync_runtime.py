@@ -363,7 +363,7 @@ def test_restart_force_recreate_missing_agents_compose_returns_clear_error(
     from app.config import settings
 
     (tmp_path / "docker-compose.yml").write_text("services: {}\n")
-    (tmp_path / "docker").mkdir(exist_ok=True)  # Verzeichnis da, Datei nicht
+    (tmp_path / "docker").mkdir(exist_ok=True)  # directory exists, file does not
     monkeypatch.setattr(settings, "mc_repo_path", str(tmp_path))
 
     agent = Agent(name="Sparky", agent_runtime="cli-bridge")

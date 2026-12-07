@@ -97,7 +97,7 @@ def test_every_adapter_offers_the_full_contract():
                 assert isinstance(value, str) and value, (harness, field.name)
             elif field.name == "fresh_session_pane_marker":
                 # Optional terminal marker: not every CLI needs it
-                # (Claude Code schreibt den Wechsel selbst ins Transkript).
+                # (Claude Code writes the switch into the transcript itself).
                 assert value is None or (isinstance(value, str) and value), (harness, field.name)
             elif field.name == "preview_channel":
                 # Optional preview channel (PR #473): only ACP-capable harnesses

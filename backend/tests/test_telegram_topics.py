@@ -407,7 +407,7 @@ async def test_purge_leaves_recent_and_open_topics_alone(async_session: AsyncSes
     client = FakeForumClient()
     await ensure_topic_for_thread(async_session, recent, client)
     await ensure_topic_for_thread(async_session, still_open, client)
-    recent.closed_at = datetime.utcnow() - timedelta(days=5)  # geschlossen, aber jung
+    recent.closed_at = datetime.utcnow() - timedelta(days=5)  # closed, but young
     async_session.add(recent)
     await async_session.commit()
 

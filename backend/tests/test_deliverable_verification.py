@@ -73,7 +73,7 @@ async def test_list_deliverables_omits_content_by_default(client, fake_redis):
     data = resp.json()
     assert len(data) == 1
     assert "content" not in data[0], "LIST without include_content must not return content"
-    assert data[0]["content_length"] > 1000, "content_length zeigt aber die echte Groesse"
+    assert data[0]["content_length"] > 1000, "content_length must show the real size"
 
 
 @pytest.mark.asyncio
@@ -210,7 +210,7 @@ async def test_create_deliverable_dedup_returns_existing(client, fake_redis, tmp
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r2.status_code in (200, 201)
-    assert r2.json()["id"] == first_id, "Dedup muss existierende ID returnieren"
+    assert r2.json()["id"] == first_id, "dedup must return the existing ID"
     assert r2.json().get("duplicate") is True
     assert "already exists" in r2.json().get("message", "").lower()
 

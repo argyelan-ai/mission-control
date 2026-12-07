@@ -51,7 +51,7 @@ def test_no_sparkrun_concept_left_in_app(pattern):
         for match in pattern.finditer(text):
             line_no = text[: match.start()].count("\n") + 1
             offenders.append(f"{path.relative_to(APP_ROOT.parent)}:{line_no} — {match.group()}")
-    assert not offenders, f"sparkrun-Konzept {pattern.pattern!r} noch vorhanden:\n  " + "\n  ".join(offenders)
+    assert not offenders, f"sparkrun concept {pattern.pattern!r} still present:\n  " + "\n  ".join(offenders)
 
 
 def test_sparkrun_manager_file_is_gone():

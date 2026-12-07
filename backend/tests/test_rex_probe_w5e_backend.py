@@ -102,14 +102,14 @@ async def test_probe_s3_missing_header_allowed_when_task_has_no_attempt(client, 
             json={"status": "in_progress"},
             headers={"Authorization": f"Bearer {d['token']}"},
         )
-    print(f"\n[S3] task.dispatch_attempt_id=None, PATCH ohne Header -> http={resp.status_code}")
+    print(f"\n[S3] task.dispatch_attempt_id=None, PATCH without header -> http={resp.status_code}")
     print(f"[S3] body={resp.text[:160]}")
     assert resp.status_code < 400
 
     from app.models.task import Task
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         t = await s.get(Task, d["task_id"])
-        print(f"[S3] danach: status={t.status} ack_at={'gesetzt' if t.ack_at else 'None'} "
+        print(f"[S3] afterwards: status={t.status} ack_at={'set' if t.ack_at else 'None'} "
               f"dispatch_attempt_id={t.dispatch_attempt_id}")
 
 

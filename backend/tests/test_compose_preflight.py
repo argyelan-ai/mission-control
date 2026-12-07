@@ -70,4 +70,4 @@ def test_both_call_sites_use_the_preflight():
     root = Path(__file__).resolve().parents[1] / "app"
     for rel in ("services/docker_agent_sync.py", "routers/cli_terminal.py"):
         text = (root / rel).read_text(encoding="utf-8")
-        assert "compose_preflight_error" in text, f"{rel} prueft nicht vorab"
+        assert "compose_preflight_error" in text, f"{rel} does not check up front"

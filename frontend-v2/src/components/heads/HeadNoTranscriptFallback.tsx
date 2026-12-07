@@ -3,8 +3,8 @@
 /**
  * HeadNoTranscriptFallback — what the head chat shows instead of an empty
  * screen when there is no transcript to render (bauplan `heads-sichtbar`
- * PR 2 §7: "Heads ohne Leser (kimi, grok): `source:"none"` → Chat zeigt
- * Schritt + `head.log`-Ende (bestehender `/log`) statt leer"). Covers every
+ * PR 2 §7: "Heads without a reader (kimi, grok): `source:"none"` → chat shows
+ * step + end of `head.log` (existing `/log`) instead of empty"). Covers every
  * `reason` the backend's `services/heads/transcript.py` can return
  * (`no_reader`, `not_yet`, `no_transcript`, `too_large`) with its own
  * one-line heading — review finding on PR #756 round 3: every reason other

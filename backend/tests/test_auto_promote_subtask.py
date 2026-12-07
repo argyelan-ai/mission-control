@@ -104,7 +104,7 @@ async def test_subtask_resolution_promotes_to_done(client, fake_redis):
         from app.models.task import Task
         updated = await s.get(Task, task.id)
         assert updated.status == "done", f"Expected done, got {updated.status}"
-        assert updated.completed_at is not None, "completed_at muss gesetzt sein"
+        assert updated.completed_at is not None, "completed_at must be set"
 
     # Review handoff must NOT have been called
     mock_handoff.assert_not_called()
@@ -164,7 +164,7 @@ async def test_dispatch_attempt_id_reset_on_subtask_promote(client, fake_redis):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         from app.models.task import Task
         updated = await s.get(Task, task.id)
-        assert updated.dispatch_attempt_id is None, "dispatch_attempt_id muss resettet sein"
+        assert updated.dispatch_attempt_id is None, "dispatch_attempt_id must be reset"
         assert updated.status == "done"
 
 
@@ -193,5 +193,5 @@ async def test_dispatch_attempt_id_reset_on_root_promote(client, fake_redis):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         from app.models.task import Task
         updated = await s.get(Task, task.id)
-        assert updated.dispatch_attempt_id is None, "dispatch_attempt_id muss resettet sein"
+        assert updated.dispatch_attempt_id is None, "dispatch_attempt_id must be reset"
         assert updated.status == "review"
