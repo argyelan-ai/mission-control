@@ -1,18 +1,18 @@
-"""Daily Jarvis morning briefing (ADR-062).
+"""Taegliches Jarvis-Morgenbriefing (ADR-062).
 
-A background loop (same convention as ``_vault_lint_loop`` /
-``_vault_decay_loop`` in ``app.main``) generates a compact German morning
-briefing once a day at ``JARVIS_BRIEFING_HOUR`` (Swiss local time):
+Ein Hintergrund-Loop (gleiche Konvention wie ``_vault_lint_loop`` /
+``_vault_decay_loop`` in ``app.main``) generiert einmal taeglich um
+``JARVIS_BRIEFING_HOUR`` (Europe/Zurich) ein kompaktes deutsches Morgenbriefing:
 
-1. Fetch aggregated vault/board data via the shared
-   ``jarvis_core.mc_client`` (self-call against ``/agent/vault/briefing`` with the
-   Jarvis token, exactly the V1.5 briefing path: age_days, staleness, dedup).
-2. The frontier model (C1 code path, ``jarvis_core.frontier``) writes a short
-   briefing text from it (what is open, what is new, what needs the operator's
-   decision).
-3. The text is stored as the vault note ``Morgenbriefing YYYY-MM-DD`` (durable)
-   and additionally cached in Redis (fast, lag-free read path for the
-   ``briefing`` tool + idempotency guard).
+1. Aggregierte Vault-/Board-Daten holen — ueber den geteilten
+   ``jarvis_core.mc_client`` (Self-Call gegen ``/agent/vault/briefing`` mit dem
+   Jarvis-Token, exakt der V1.5-Briefing-Pfad: age_days, staleness, dedup).
+2. Das Frontier-Modell (C1-Codepfad, ``jarvis_core.frontier``) schreibt daraus
+   einen kurzen Briefing-Text (was offen ist, was neu ist, was Marks Entscheidung
+   braucht).
+3. Der Text wird als Vault-Note ``Morgenbriefing YYYY-MM-DD`` abgelegt (durable)
+   und zusaetzlich in Redis gecacht (schneller, lag-freier Read-Path fuer das
+   ``briefing``-Tool + Idempotenz-Guard).
 
 Idempotent per day: the Redis key is set via ``SET NX``; a second run
 on the same day is a no-op. If generation fails, the guard is released again,
@@ -36,11 +36,11 @@ logger = logging.getLogger("mc.jarvis_briefing")
 
 
 def _resolve_zurich():
-    """Swiss time zone, with a defensive UTC fallback.
+    """Europe/Zurich tz, mit defensivem UTC-Fallback.
 
-    If tzdata is missing in the image (ZoneInfoNotFoundError), the briefing loop
-    must NOT crash permanently — it keeps running on a UTC basis (the hour is
-    then UTC instead of local, but the feature stays functional) and warns once.
+    Fehlt tzdata im Image (ZoneInfoNotFoundError), soll der Briefing-Loop NICHT
+    dauerhaft crashen — dann laeuft er auf UTC-Basis weiter (die Uhrzeit ist dann
+    UTC statt lokal, aber das Feature bleibt funktionsfaehig) und warnt einmal.
     """
     try:
         return ZoneInfo("Europe/Zurich")

@@ -35,21 +35,22 @@ logger = logging.getLogger("mc.chat_outbound")
 
 # Night quiet hours: 23:00–06:59 operator local time, no sound (except priority=critical).
 #
-# ⚠️ Do NOT use datetime.now(). This comment used to claim that the Mac Mini
-# runs in Swiss time — true for the HOST, but post_message runs in the backend
-# CONTAINER, which is on UTC (verified live 27.07.: container 19:56 while it
-# was 21:56 in Zurich). With a naive local-time assumption the night boundary
-# would be shifted by 1–2h: a loud approval ping at 08:00 CEST falls into
-# UTC-06:00 and thus below NIGHT_END_HOUR — it would arrive SILENT and sit
-# there. Exactly the damage the rule is meant to prevent.
-# ZoneInfo also takes care of daylight saving time.
+# ⚠️ NICHT datetime.now() verwenden. Der Kommentar hier behauptete frueher, der
+# Mac Mini laufe in CH-Zeit — das stimmt fuer den HOST, aber post_message laeuft
+# im Backend-CONTAINER, und der steht auf UTC (live geprueft 27.07.: Container
+# 19:56 waehrend es in Zuerich 21:56 war). Mit naiver Ortszeit-Annahme waere die
+# Nacht-Grenze um 1–2h verschoben: ein lauter Approval-Ping um 08:00 CEST faellt
+# in UTC-06:00 und damit unter NIGHT_END_HOUR — er kaeme STUMM an und bliebe
+# liegen. Genau der Schaden, den die Regel verhindern soll.
+# ZoneInfo erledigt zugleich die Sommerzeit.
 OPERATOR_TZ = ZoneInfo("Europe/Zurich")
 NIGHT_START_HOUR = 23
 NIGHT_END_HOUR = 7
 
-# question_meta["category"] values whose message is delivered loudly. Approval
-# and review only show up as a thread message once their in-thread wiring is
-# built (not part of P2.3) — this is the documented slot their loudness hangs on.
+# question_meta["category"]-Werte, deren Nachricht laut zugestellt wird. Approval
+# und Review tauchen erst als Thread-Nachricht auf, wenn ihre in-Thread-Wiring
+# gebaut ist (nicht Teil von P2.3) — dies ist der dokumentierte Slot, an dem
+# ihre Lautstaerke haengt.
 _LOUD_CATEGORIES = ("approval", "review")
 
 
