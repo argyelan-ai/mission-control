@@ -592,27 +592,17 @@ Response of both endpoints: {{ "agent": {{...}}, "token": "..." }}
 
 Progress appears in the activity feed.
 
-## Read and change your own SOUL.md
+## Read your own SOUL.md
 
-Read:
 ```
 curl -s "$MC_API_URL/api/v1/agent/config/soul_md" \\
   -H "Authorization: Bearer $MC_AGENT_TOKEN"
 ```
 
-Change (CAUTION — changes your own behavior!):
-```
-curl -s -X PUT "$MC_API_URL/api/v1/agent/config/soul_md" \\
-  -H "Authorization: Bearer $MC_AGENT_TOKEN" \\
-  -H "Content-Type: application/json" \\
-  -d '{{"content": "New SOUL.md content...", "reason": "Short justification for the change"}}'
-```
-
-**Rules:**
-- ALWAYS provide `reason` — the operator sees the change in the activity feed
-- Only fix errors or add missing rules — do not change the basic structure
-- When in doubt, ask the operator before changing your SOUL
-- The change syncs to the gateway/disk automatically
+You cannot change it yourself: SOUL.md is generated from your character and
+the SOUL template and rebuilt on every config sync. To change your character,
+ask the operator in chat (or with `mc ask` inside a task) — say what should
+change and why. The operator makes the change in the agent settings.
 """
 
     # ── Vertical sections (registered by verticals) ───────────────────────

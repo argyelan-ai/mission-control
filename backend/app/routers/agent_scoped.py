@@ -409,85 +409,35 @@ class AgentMemoryUpdate(BaseModel):
 
 class AgentSoulUpdate(BaseModel):
     content: str
-    reason: str | None = None  # Why the change? (for the activity log)
+    reason: str | None = None
 
 
-@router.put("/config/soul_md")
+SOUL_WRITE_CLOSED_DETAIL = (
+    "Your SOUL.md can no longer be changed by an agent. It is generated from "
+    "your character (set by the operator) and the SOUL template, and is "
+    "rebuilt on every config sync, so a direct write would not stick. "
+    "To change your character, ask the operator in chat (or with `mc ask` "
+    "inside a task) and describe the change and why; the operator makes the "
+    "change in the agent settings. Reading still works: "
+    "GET /api/v1/agent/config/soul_md."
+)
+
+
+@router.put("/config/soul_md", deprecated=True)
 async def agent_update_own_soul(
     payload: AgentSoulUpdate,
-    session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.AGENTS_MANAGE)),
 ):
-    """Agent updates its own SOUL.md in the MC DB + gateway/disk.
+    """Closed — an agent may not rewrite its own SOUL.md.
 
-    Only for agents with agents:manage scope (Board Leads).
-    The change is logged as an activity event so the operator sees it.
+    `agents.soul_md` is only the rendered output of `agents.soul_persona_md`
+    + `backend/templates/SOUL.md.j2` and is overwritten on the next sync
+    (`docker_agent_sync`). A write here had no approval, no undo and did not
+    survive a sync. The route stays registered so older agent docs get a
+    clear answer instead of a 404. Operator routes in `routers/agents.py`
+    are unchanged.
     """
-    old_length = len(agent.soul_md or "")
-    agent.soul_md = payload.content
-    agent.updated_at = utcnow()
-    session.add(agent)
-    await session.commit()
-
-    # Gateway sync removed (Phase 29). Disk persistence (cli-bridge / host)
-    # is the sole source of truth; the openclaw runtime is no longer supported.
-    gateway_synced = False
-
-    # Disk sync — depends on runtime:
-    #   cli-bridge: write to ~/.mc/agents/<slug>/claude-config/SOUL.md
-    #               (docker container reads it via volume-mount + start-claude.sh)
-    #   host:       write to agent.workspace_path/claude-config/SOUL.md
-    #               (Boss + Hermes — host process reads it natively)
-    disk_synced = False
-    if agent.agent_runtime == "cli-bridge":
-        try:
-            import os
-            from pathlib import Path
-            home = os.environ.get("HOME_HOST") or os.path.expanduser("~")
-            slug = agent.name.lower().replace(" ", "-")
-            soul_path = Path(home) / ".mc" / "agents" / slug / "claude-config" / "SOUL.md"
-            if soul_path.parent.exists():
-                soul_path.write_text(payload.content, encoding="utf-8")
-                disk_synced = True
-        except Exception as e:
-            logger.warning("SOUL.md disk sync failed for %s: %s", agent.name, e)
-    elif agent.agent_runtime == "host" and agent.workspace_path:
-        try:
-            from pathlib import Path
-            soul_path = Path(agent.workspace_path) / "claude-config" / "SOUL.md"
-            soul_path.parent.mkdir(parents=True, exist_ok=True)
-            soul_path.write_text(payload.content, encoding="utf-8")
-            disk_synced = True
-        except Exception as e:
-            logger.warning("SOUL.md host disk sync failed for %s: %s", agent.name, e)
-
-    # Activity event (the operator sees the change)
-    await emit_event(
-        session,
-        "agent.soul_updated",
-        f"{agent.name} hat eigenes SOUL.md aktualisiert"
-        + (f": {payload.reason}" if payload.reason else ""),
-        agent_id=agent.id,
-        board_id=agent.board_id,
-        detail={
-            "reason": payload.reason,
-            "old_length": old_length,
-            "new_length": len(payload.content),
-            "gateway_synced": gateway_synced,
-            "disk_synced": disk_synced,
-        },
-    )
-
-    logger.info(
-        "SOUL.md self-update: %s (%d→%d chars) reason=%s gw=%s disk=%s",
-        agent.name, old_length, len(payload.content),
-        payload.reason, gateway_synced, disk_synced,
-    )
-    return {
-        "status": "updated",
-        "gateway_synced": gateway_synced,
-        "disk_synced": disk_synced,
-    }
+    raise HTTPException(status_code=410, detail=SOUL_WRITE_CLOSED_DETAIL)
 
 
 @router.get("/config/soul_md")
