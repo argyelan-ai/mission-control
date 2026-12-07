@@ -838,7 +838,7 @@ def mc_register_deliverable(
         content: Text content (for markdown deliverables)
         path: File path (for file/screenshot/artifact). Accepts the Docker form
               (/deliverables/<task_id>/foo.pdf) ODER Host-Form
-              (~/.mc/deliverables/<task_id>/foo.pdf, /Users/YOUR_USER/.mc/deliverables/...).
+              (~/.mc/deliverables/<task_id>/foo.pdf, $HOME/.mc/deliverables/...).
         description: Optional description (e.g. who, what for, why).
         scope: task | phase | project
         tags: comma-separated tags (e.g. 'research,fonts,competitor')
