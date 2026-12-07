@@ -155,5 +155,5 @@ def test_a_single_file_bind_mount_is_written_in_place_with_a_warning(tmp_path):
     )
     assert env_file.stat().st_ino == inode
     assert "OPENAI_MODEL=Model-B" in env_file.read_text(encoding="utf-8")
-    assert "gemountet" in result.stderr
+    assert "mounted individually" in result.stderr
     assert _mode(env_file) == 0o600

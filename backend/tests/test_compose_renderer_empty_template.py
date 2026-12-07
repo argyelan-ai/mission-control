@@ -137,7 +137,7 @@ def test_the_explainer_comment_does_not_outlive_its_own_truth():
     nicht mehr gibt. Er gehoert darum ueber die Zeile — ausserhalb des
     Bereichs, den der Splice anfasst.
     """
-    marker = "Hier stehen nach dem ersten Agenten"
+    marker = "After the first agent your own blocks go here"
     services_line = "services: {}"
     assert EMPTY_TEMPLATE.index(marker) < EMPTY_TEMPLATE.index(services_line), (
         "der Erklaer-Kommentar steht unter `services: {}`"
