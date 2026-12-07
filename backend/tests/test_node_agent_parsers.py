@@ -1781,7 +1781,7 @@ class TestSudoersWildcardAcrossWordBoundaries:
             env={"MC_DEVICE_DRY_RUN": "1", "PATH": os.environ.get("PATH", "")},
         )
         assert proc.returncode == 2, proc.stdout + proc.stderr
-        assert "abgelehnt" in proc.stderr
+        assert "rejected" in proc.stderr
         assert "DRY-RUN" not in proc.stdout
 
     @pytest.mark.parametrize("script, argv, expected", [

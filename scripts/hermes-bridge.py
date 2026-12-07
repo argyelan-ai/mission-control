@@ -31,13 +31,13 @@ import threading
 import time
 from pathlib import Path
 
-# CTX-01 Nachzug Teil 2 (2026-08-10): scripts/context_detect.py liegt im
-# selben Verzeichnis wie dieses Skript. Python haengt das ausfuehrende
-# Skriptverzeichnis nur automatisch an sys.path an, wenn dieses Skript direkt
-# als __main__ laeuft (launchd, siehe docker/hermes/com.mc.hermes-bridge.plist)
-# — NICHT wenn es via importlib.util.spec_from_file_location geladen wird
-# (backend/tests/test_hermes_bridge*.py tun genau das). Explizites Voranstellen
-# macht den Import in BEIDEN Faellen robust.
+# CTX-01 follow-up part 2 (2026-08-10): scripts/context_detect.py lives in the
+# same directory as this script. Python only adds the running
+# script's directory to sys.path automatically if this script runs directly
+# as __main__ (launchd, see docker/hermes/com.mc.hermes-bridge.plist)
+# — NOT if it is loaded via importlib.util.spec_from_file_location
+# (backend/tests/test_hermes_bridge*.py do exactly that). Prepending it explicitly
+# makes the import robust in BOTH cases.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import context_detect  # noqa: E402
 import hermes_acp_chat  # noqa: E402
@@ -51,15 +51,15 @@ WORKSPACE = HOME_DIR / ".mc/agents/hermes"
 ENV_FILE = WORKSPACE / "agent.env"
 SESSION = "hermes-worker"
 ENTRYPOINT = WORKSPACE / "entrypoint.sh"
-# W5 (2026-09-13): per-agent Kontextdatei statt geteilter /tmp/mc-context.env.
-# Hermes schreibt den Context ueber die eigene `mc`-CLI (ack/recover schreiben
-# TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID, mc_cli/commands.py) — ohne eigenen
-# Pfad landeten die in der GETEILTEN /tmp-Datei und "last writer wins" färbte
-# auf fremde Karten ab (Beleg 13.09.2026: Hermes' TASK_ID=4c9bb492 auf
-# fremden Karten). Die CLI liest MC_CONTEXT_ENV_PATH (mc_cli/config.py:
-# context_env_path); ohne die Variable gilt der Legacy-/tmp-Pfad.
-# load_env_from_file injiziert den Default in JEDEN Subprozess-Env
-# (entrypoint-Spawn, tmux-Kommandos), eine explizit gesetzte Variable gewinnt.
+# W5 (2026-09-13): per-agent context file instead of the shared /tmp/mc-context.env.
+# Hermes writes the context via its own `mc` CLI (ack/recover write
+# TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID, mc_cli/commands.py) — without its own
+# path they landed in the SHARED /tmp file and "last writer wins" bled
+# onto foreign cards (evidence 2026-09-13: Hermes' TASK_ID=4c9bb492 on
+# foreign cards). The CLI reads MC_CONTEXT_ENV_PATH (mc_cli/config.py:
+# context_env_path); without the variable the legacy /tmp path applies.
+# load_env_from_file injects the default into EVERY subprocess env
+# (entrypoint spawn, tmux commands), an explicitly set variable wins.
 MC_CONTEXT_ENV_PATH = os.environ.get("MC_CONTEXT_ENV_PATH") or str(WORKSPACE / "mc-context.env")
 
 TMUX_BIN = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
@@ -880,7 +880,7 @@ def flush_msg_queue() -> None:
     for fname in msg_queue_files():
         if not msg_gate_open():
             log.info(
-                "flush_msg_queue: Gate zu (Pane nicht %ss ruhig) — %s bleibt gequeued, kein Ack.",
+                "flush_msg_queue: gate closed (pane not quiet for %ss) — %s stays queued, no ack.",
                 MSG_QUIET_SECONDS, fname,
             )
             return
@@ -1236,7 +1236,7 @@ def dispatch_poll_loop() -> None:
                     should_dispatch = False
                 # Also gates comm_v2 message delivery below: never interleave a
                 # task-dispatch paste with a message-queue flush in the same
-                # iteration ("Turn-Gate ... UND kein Dispatch gerade läuft").
+                # iteration ("turn gate ... AND no dispatch running right now").
                 dispatch_happened_this_tick = False
                 if should_dispatch:
                     if not agent_running():
@@ -1351,34 +1351,34 @@ HEARTBEAT_INTERVAL = int(os.environ.get("HERMES_HEARTBEAT_INTERVAL", "30"))
 
 
 def _heartbeat_body() -> bytes:
-    """CTX-01 Nachzug Teil 2 (2026-08-10): best-effort context_pct-Body fuer
-    den Hermes-Heartbeat, gescrapt aus der Hermes-Statuszeile
-    (`docker/mc-agent-base/lib/context-detect.sh`-Python-Zwilling, siehe
-    scripts/context_detect.py). Eigene Funktion (statt inline im Loop), damit
-    sie OHNE Threading/urllib-Mocking direkt testbar ist — analog zum
-    capture_pane-Monkeypatch-Muster, das die restlichen Tests dieser Datei
-    schon nutzen.
+    """CTX-01 follow-up part 2 (2026-08-10): best-effort context_pct body for
+    the Hermes heartbeat, scraped from the Hermes status line
+    (Python twin of `docker/mc-agent-base/lib/context-detect.sh`, see
+    scripts/context_detect.py). Its own function (instead of inline in the loop) so that
+    it can be tested directly WITHOUT threading/urllib mocking — analogous to the
+    capture_pane monkeypatch pattern that the remaining tests of this file
+    already use.
 
-    Ein Scrape-Fehler darf den Heartbeat NIE reissen — geschluckt, faellt auf
-    den alten leeren Body zurueck. `context_pct` wird WEGGELASSEN (nicht als
-    0 gesendet), wenn scrape_context_pct() keinen Wert findet.
+    A scrape error must NEVER tear down the heartbeat — swallowed, falls back to
+    the old empty body. `context_pct` is OMITTED (not sent as
+    0) if scrape_context_pct() finds no value.
 
-    Bauplan Lauf 2 Teil 1 (21.09.2026): unter ACP traegt der Body zusaetzlich
-    `status` ("working"/"idle"), abgeleitet aus chat_daemon().busy() — das
-    Zug-Signal, das Guard 3 (dispatch.py) fuer Host-Agenten erst sichtbar
-    macht. Auf dem nativen Pfad (M3b, Pruefbericht) gibt es keinen Zug-Begriff
-    und keinen ACP-Daemon — `status` bleibt bewusst weg, damit der
-    Server-Default ("idle") greift; das ist unveraendert gegenueber heute,
-    kein Nacharbeit-Punkt fuer diesen Pfad. Ein busy()-Fehler darf den
-    Heartbeat ebenfalls nie reissen — dann wird `status` weggelassen (nicht
-    geraten), `context_pct` kommt trotzdem, wenn scrapebar.
+    Blueprint run 2 part 1 (2026-09-21): under ACP the body additionally carries
+    `status` ("working"/"idle"), derived from chat_daemon().busy() — the
+    turn signal that makes guard 3 (dispatch.py) visible for host agents in the
+    first place. On the native path (M3b, review report) there is no turn concept
+    and no ACP daemon — `status` is deliberately omitted so that the
+    server default ("idle") applies; that is unchanged compared to today,
+    no follow-up item for this path. A busy() error must likewise never
+    tear down the heartbeat — then `status` is omitted (not
+    guessed), `context_pct` still comes along if scrapable.
 
-    Nacharbeit H2 (21.09.2026, Pruefbericht): `task_id` kommt aus
-    `_turn_task_id` (der Karte des GERADE laufenden Zugs), nicht mehr aus
-    `_last_dispatched_task_id` (das erst nach Zugende gesetzt wird und
-    waehrend `wait=True` blockiert also die VORHERIGE Karte naeme). Sobald
-    busy() False meldet, wird `_turn_task_id` hier selbst geheilt (geleert) —
-    unabhaengig davon, ob der Dispatch-Thread das schon getan hat.
+    Follow-up H2 (2026-09-21, review report): `task_id` comes from
+    `_turn_task_id` (the card of the turn running RIGHT NOW), no longer from
+    `_last_dispatched_task_id` (which is only set after the turn ends and
+    would thus report the PREVIOUS card while `wait=True` blocks). As soon as
+    busy() reports False, `_turn_task_id` is healed (cleared) here itself —
+    regardless of whether the dispatch thread has already done so.
     """
     global _turn_task_id
     body: dict = {}

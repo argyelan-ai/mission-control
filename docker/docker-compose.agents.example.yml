@@ -118,11 +118,11 @@ x-kimi-agent-base: &kimi-agent-base
   env_file:
     - docker/.env.shared
 
-# Hier stehen nach dem ersten Agenten deine eigenen Blöcke — von Mission
-# Control eingetragen, nicht von Hand. Die leere Abbildung darunter hält die
-# Datei bis dahin gültig (ein blankes `services:` ohne Klammern wäre ungültiges
-# Compose). Der Renderer ersetzt sie beim ersten Eintrag und legt sie zurück,
-# sobald der letzte Agent wieder gelöscht ist.
+# After the first agent your own blocks go here — entered by Mission
+# Control, not by hand. The empty mapping below keeps the
+# file valid until then (a bare `services:` without braces would be invalid
+# Compose). The renderer replaces it at the first entry and puts it back
+# as soon as the last agent is deleted again.
 services: {}
 
 networks:

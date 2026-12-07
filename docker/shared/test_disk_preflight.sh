@@ -166,9 +166,9 @@ test_refusal_goes_to_stderr() {
     OUT=$(MC_TEST_DF_OUT="$(df_out_with_free_gb 3)" BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight / 2>/dev/null' sh "$LIB")
     if [ -z "$OUT" ]; then
-        pass "Verweigerung schreibt auf stderr (stdout bleibt leer → grep-Filter verschluckt sie nicht)"
+        pass "refusal writes to stderr (stdout stays empty → the grep filter does not swallow it)"
     else
-        fail "Verweigerung landete auf stdout und wuerde von start-all.shs grep verschluckt: $OUT"
+        fail "refusal ended up on stdout and would be swallowed by start-all.sh's grep: $OUT"
     fi
 }
 
@@ -180,7 +180,7 @@ test_unknown_space_allows_build() {
     MC_TEST_DF_RC=1 BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight /' sh "$LIB" >/dev/null 2>&1
     if [ $? -eq 0 ]; then
-        pass "df nicht lesbar → Bau laeuft weiter (exit 0), nur Warnung"
+        pass "df not readable → build continues (exit 0), warning only"
     else
         fail "unlesbares df blockierte den Bau — Sabotage-Kandidat: 'unknown' in $LIB"
     fi
@@ -191,7 +191,7 @@ test_garbage_df_allows_build() {
     MC_TEST_DF_OUT="__EMPTY__" BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight /' sh "$LIB" >/dev/null 2>&1
     if [ $? -eq 0 ]; then
-        pass "df liefert keine Datenzeile → Bau laeuft weiter (exit 0)"
+        pass "df returns no data row → build continues (exit 0)"
     else
         fail "leere df-Ausgabe blockierte den Bau (Parser meldete 0 GB statt 'unbekannt')"
     fi
@@ -234,7 +234,7 @@ test_env_var_overrides_env_file() {
     if [ $RC -eq 0 ]; then
         pass "BUILD_MIN_FREE_GB=5 schlaegt .env (40): 20 GB frei → Bau laeuft"
     else
-        fail "env-Variable schlug die .env nicht — der explizite Override muss gewinnen"
+        fail "env variable did not beat the .env — the explicit override must win"
     fi
 }
 
@@ -291,7 +291,7 @@ test_cleanup_without_docker_is_noop() {
     OUT=$(PATH="$STUB/empty:/bin:/usr/bin" BUILD_CACHE_KEEP_GB=20 \
         sh -c '. "$1"; mc_build_cache_cleanup; echo "rc=$?"' sh "$LIB" 2>&1)
     case "$OUT" in
-        *"rc=0"*) pass "ohne docker-Binary ist das Aufraeumen ein No-Op (exit 0)" ;;
+        *"rc=0"*) pass "without a docker binary the cleanup is a no-op (exit 0)" ;;
         *) fail "fehlendes docker-Binary liess das Aufraeumen scheitern: $OUT" ;;
     esac
 }
