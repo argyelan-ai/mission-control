@@ -1,17 +1,17 @@
 /**
- * FlowEdge — Geometrie des Lauflichts (Nachlese 09.09.: „komplett buggy").
+ * FlowEdge — geometry of the running light (post-mortem 09.09.: "completely buggy").
  *
- * Vier Fehler, die im Browser sichtbar waren:
- *  1. Grösse aus `getBoundingClientRect()` gelesen → während des
- *     framer-motion-Layout-Übergangs (scaleY 0.965) liefert das die optisch
- *     gestauchte Höhe; der ResizeObserver feuert danach nie mehr → Licht lief
- *     dauerhaft 14 px über dem unteren Kartenrand. Layout-Grösse ist
- *     transform-unabhängig (`contentRect` des Observers).
- *  2. Eckradius fix 8 px, Karte hat 20 px → Licht schnitt die Ecken.
- *  3. Umfang als 2·(b+h) gerechnet, der Pfad mit runden Ecken ist kürzer →
- *     Muster-Periode ≠ Pfadlänge → Aussetzer pro Runde.
- *  4. Alle Lagen starteten am selben Punkt → der blasse Schweif lag VOR dem
- *     hellen Kopf; jetzt enden alle Lagen am Kopf (Schweif hinten).
+ * Four bugs that were visible in the browser:
+ *  1. Size read from `getBoundingClientRect()` → during the
+ *     framer-motion layout transition (scaleY 0.965) that returns the visually
+ *     squashed height; the ResizeObserver never fires again afterwards → the light ran
+ *     permanently 14 px above the lower card edge. Layout size is
+ *     transform-independent (`contentRect` of the observer).
+ *  2. Corner radius fixed at 8 px, the card has 20 px → the light cut the corners.
+ *  3. Perimeter computed as 2·(w+h), the path with rounded corners is shorter →
+ *     pattern period ≠ path length → a glitch every lap.
+ *  4. All layers started at the same point → the pale tail lay IN FRONT OF the
+ *     bright head; now all layers end at the head (tail behind).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -37,7 +37,7 @@ class StubResize {
     this.cb = cb;
   }
   observe(el: Element) {
-    // Layout-Grösse, wie sie der echte Observer liefert — unabhängig von Transforms.
+    // Layout size as the real observer delivers it — independent of transforms.
     this.cb([{ target: el, contentRect: { ...LAYOUT, x: 0, y: 0, top: 0, left: 0 } }]);
   }
   unobserve() {}
@@ -53,7 +53,7 @@ function setup() {
   })) as unknown as typeof window.matchMedia;
   (global as unknown as { IntersectionObserver: unknown }).IntersectionObserver = StubIntersection;
   (global as unknown as { ResizeObserver: unknown }).ResizeObserver = StubResize;
-  // Sabotage: die optisch gestauchte Grösse (scaleY 0.965 mitten im Layout-Übergang).
+  // Sabotage: the visually squashed size (scaleY 0.965 in the middle of the layout transition).
   Element.prototype.getBoundingClientRect = () =>
     ({ width: 300, height: 96.5, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} }) as DOMRect;
 }
@@ -77,7 +77,7 @@ describe("FlowEdge geometry", () => {
     const svg = screen.getByTestId("flow-edge");
     await waitFor(() => expect(svg.querySelectorAll("rect").length).toBe(4));
     const rect = svg.querySelector("rect")!;
-    // 100 Layout-Höhe minus 2 × 0.75 Strich-Inset — NICHT 96.5 − 1.5.
+    // 100 layout height minus 2 × 0.75 stroke inset — NOT 96.5 − 1.5.
     expect(parseFloat(rect.getAttribute("height")!)).toBeCloseTo(98.5, 5);
     expect(parseFloat(rect.getAttribute("width")!)).toBeCloseTo(298.5, 5);
   });
@@ -113,7 +113,7 @@ describe("FlowEdge geometry", () => {
 
 describe("roundedRectPerimeter", () => {
   it("is shorter than 2(w+h) by the four corner cut-offs", () => {
-    // Vier Ecken: je 2r gerade Strecke ersetzt durch einen Viertelkreis (πr/2).
+    // Four corners: each 2r of straight run replaced by a quarter circle (πr/2).
     expect(roundedRectPerimeter(300, 100, 0)).toBeCloseTo(800, 9);
     expect(roundedRectPerimeter(300, 100, 20)).toBeCloseTo(800 - 8 * 20 + 2 * Math.PI * 20, 9);
   });
@@ -125,13 +125,13 @@ describe("roundedRectPerimeter", () => {
 
 describe("layerDashOffsets", () => {
   it("makes every tail layer END at the head's front so the tail trails behind", () => {
-    // Kopf (Lage 0) belegt [o, o+len0]; jede längere Lage soll [o+len0−len_i, o+len0] belegen.
+    // Head (layer 0) occupies [o, o+len0]; every longer layer should occupy [o+len0−len_i, o+len0].
     const head = 10;
     const lens = [10, 25, 40, 60];
     const offsets = layerDashOffsets(head, lens);
-    // Sichtbarer Bereich einer Lage beginnt bei −dashoffset.
+    // Visible area of a layer begins at −dashoffset.
     expect(offsets.map((o) => -o + 0)).toEqual([head, head - 15, head - 30, head - 50]);
-    // Und alle enden am selben Punkt: start + len == head + len0.
+    // And all end at the same point: start + len == head + len0.
     for (let i = 0; i < lens.length; i++) expect(-offsets[i] + lens[i]).toBeCloseTo(head + lens[0], 9);
   });
 });

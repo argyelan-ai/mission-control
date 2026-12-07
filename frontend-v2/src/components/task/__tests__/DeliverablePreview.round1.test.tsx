@@ -337,8 +337,8 @@ describe("deliverableCard i18n", () => {
 
   it("speaks German in the German catalog", () => {
     const ns = (de as unknown as { deliverableCard: Record<string, string | Record<string, string>> }).deliverableCard;
-    expect(ns.openOnMac).toBe("Auf dem Mac öffnen");
-    expect(ns.showInFinder).toBe("Im Finder zeigen");
+    expect(ns.openOnMac).toBe("Auf dem Mac öffnen"); // lang-de-ok
+    expect(ns.showInFinder).toBe("Im Finder zeigen"); // lang-de-ok
     expect((ns.kind as Record<string, string>).folder).toBe("Ordner");
     const html = (de as unknown as { filePreview: { html: Record<string, string> } }).filePreview.html;
     expect(html.pageError).toMatch(/^Die Seite hat einen Fehler gemeldet/);

@@ -28,7 +28,7 @@ function mkMessages(count: number): MessageEvent[] {
     role: i % 2 === 0 ? ("assistant" as const) : ("user" as const),
     // Representative of a real turn: prose plus the markdown a transcript
     // actually carries (bold, inline code, a list) — that parse is the cost.
-    text: `**Schritt ${i}** — ich habe \`datei-${i}.py\` geprüft.\n\n- Punkt eins\n- Punkt zwei\n\nErgebnis steht.`,
+    text: `**Schritt ${i}** — ich habe \`datei-${i}.py\` geprüft.\n\n- Punkt eins\n- Punkt zwei\n\nErgebnis steht.`, // lang-de-ok: German chat sample
     model: "claude-opus-5",
     sidechain: false,
   }));

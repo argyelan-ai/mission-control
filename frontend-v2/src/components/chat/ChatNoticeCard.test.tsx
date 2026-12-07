@@ -1,11 +1,11 @@
 /**
- * Hinweiskarte im Chat (Vorfall 19.10.2026, omp-Agent nach Runtime-Wechsel).
+ * Notice card in the chat (incident 2026-10-19, omp agent after a runtime switch).
  *
- * Der Chat-Daemon pinnte jede neue Sitzung auf das alte, von der Runtime
- * nicht mehr angebotene Modell. Jetzt nimmt er das aktuelle und schreibt eine
- * `chat_notice`-Zeile — die muss als eigene, ruhige Warnkarte erscheinen
- * (nicht als rote Fehlerkarte, nicht als neutrale Rueckmeldung) und den Satz
- * mit beiden Modellnamen in der Sprache des Operators zeigen.
+ * The chat daemon pinned every new session to the old model that the runtime
+ * no longer offers. Now it takes the current one and writes a
+ * `chat_notice` line — it must appear as its own, quiet warning card
+ * (not as a red error card, not as a neutral acknowledgement) and show the sentence
+ * with both model names in the operator's language.
  */
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -88,7 +88,7 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
       values?: Record<string, string>
     ) => string;
     expect(tDe("notice.model_fallback", { previous: "OLD-1", current: "NEW-2" })).toBe(
-      "Das zuvor gewählte Modell OLD-1 ist nicht mehr verfügbar — es wird NEW-2 verwendet."
+      "Das zuvor gewählte Modell OLD-1 ist nicht mehr verfügbar — es wird NEW-2 verwendet." // lang-de-ok: asserts German UI text from de.json
     );
     expect(tDe("notice.model_fallbackLabel")).toBe("Modell gewechselt");
   });
@@ -137,9 +137,9 @@ describe("Chat-Hinweiskarte — Saetze ohne Werte (S1-R7)", () => {
     expect(screen.getByTestId("chat-notice-text")).toHaveTextContent(
       "After the restart it was unclear which conversation was open. Earlier conversations are kept."
     );
-    expect(tDe()("notice.chat_started_freshLabel")).toBe("Neues Gespräch begonnen");
+    expect(tDe()("notice.chat_started_freshLabel")).toBe("Neues Gespräch begonnen"); // lang-de-ok: asserts German UI text from de.json
     expect(tDe()("notice.chat_started_fresh")).toBe(
-      "Nach dem Neustart war nicht klar, welches Gespräch offen war. Frühere Gespräche bleiben gespeichert."
+      "Nach dem Neustart war nicht klar, welches Gespräch offen war. Frühere Gespräche bleiben gespeichert." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -193,7 +193,7 @@ describe("Chat-Hinweiskarte — Saetze ohne Werte (S1-R7)", () => {
    The daemon now writes `chat_notice` `new_conversation` as the first line
    of every conversation that replaces another (`previous`/`current` = the
    two session ids). The card says when: the clock time of the line. */
-describe("Chat-Hinweiskarte — neues Gespräch (Vorfall 21.10.2026)", () => {
+describe("Chat notice card — new conversation (incident 2026-10-21)", () => {
   // A local clock time, so the test reads the same in every time zone.
   const at = new Date(2026, 9, 21, 17, 7, 46);
   const tDe = () =>
@@ -231,8 +231,8 @@ describe("Chat-Hinweiskarte — neues Gespräch (Vorfall 21.10.2026)", () => {
     expect(card).not.toHaveTextContent("01a2-new");
     expect(screen.queryByTestId("chat-error-card")).not.toBeInTheDocument();
 
-    expect(tDe()("notice.new_conversationLabel")).toBe("Neues Gespräch begonnen");
-    expect(tDe()("notice.new_conversation")).toBe("Das vorherige Gespräch ist gespeichert.");
+    expect(tDe()("notice.new_conversationLabel")).toBe("Neues Gespräch begonnen"); // lang-de-ok: asserts German UI text from de.json
+    expect(tDe()("notice.new_conversation")).toBe("Das vorherige Gespräch ist gespeichert."); // lang-de-ok: asserts German UI text from de.json
   });
 
   it("names the day too when the conversation began on another day — in the app's one clock format", () => {

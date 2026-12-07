@@ -1,9 +1,9 @@
 /**
- * RoleField / RoleChip / suggestRole — Rezept-Umschalter P2.
+ * RoleField / RoleChip / suggestRole — recipe switcher P2.
  *
- * Sabotage-Probe (manuell, 02.09.2026): `suggestRole` auf `return "head"`
- * gesetzt → „1 existing → worker" rot; `RoleChip` ohne `if (!role) return
- * null` → „renders nothing without a role" rot. Beide Tests prüfen also etwas.
+ * Sabotage probe (manual, 02.09.2026): `suggestRole` set to `return "head"`
+ * → "1 existing → worker" red; `RoleChip` without `if (!role) return
+ * null` → "renders nothing without a role" red. So both tests check something.
  */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -71,7 +71,7 @@ describe("RoleField — keyboard (ARIA radiogroup)", () => {
   });
 
   it("arrow keys move the choice and the focus, wrapping around", async () => {
-    // Gesteuert wie im echten Formular: der Wert folgt onChange.
+    // Controlled as in the real form: the value follows onChange.
     const seen: Array<HostRole | null> = [];
     function Harness() {
       const [v, setV] = useState<HostRole | null>("head");
@@ -86,11 +86,11 @@ describe("RoleField — keyboard (ARIA radiogroup)", () => {
     await userEvent.keyboard("{ArrowLeft}");
     expect(seen.at(-1)).toBe("head");
     expect(screen.getByRole("radio", { name: "Head" })).toHaveFocus();
-    // Wrap: von Head nach links/oben landet auf „None" (letzte Option) …
+    // Wrap: from Head to the left/up lands on "None" (last option) …
     await userEvent.keyboard("{ArrowUp}");
     expect(seen.at(-1)).toBe(null);
     expect(screen.getByRole("radio", { name: "None" })).toHaveFocus();
-    // … und von „None" nach rechts wieder auf Head.
+    // … and from "None" to the right back on Head.
     await userEvent.keyboard("{ArrowDown}");
     expect(seen.at(-1)).toBe("head");
   });

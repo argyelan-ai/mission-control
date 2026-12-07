@@ -3,7 +3,7 @@ import { isOperatorEvent } from "../operatorEvents";
 
 describe("isOperatorEvent — Home leaves plumbing out", () => {
   it.each([
-    ["task.dispatch_attempt_rotated", "Silent retry: dispatch_attempt_id rotiert für 'X' nach 6min ohne ACK"],
+    ["task.dispatch_attempt_rotated", "Silent retry: dispatch_attempt_id rotiert für 'X' nach 6min ohne ACK"], // lang-de-ok: German backend event text as data
     ["task.stale_update_rejected", "Stale Update von A auf 'X' abgelehnt (falsche dispatch_attempt_id)"],
     ["task.stale_update_warning", "Stale Update …"],
     ["task.missing_dispatch_attempt_id", "…"],

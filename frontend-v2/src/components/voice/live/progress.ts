@@ -386,7 +386,7 @@ const SUCCESS =
 // Negations and conditionals: "noch nicht fertig", "sobald er fertig ist", lang-de-ok
 // "not done yet", "when he's done" are honest, not claims.
 const HEDGE =
-  /\b(nicht|nichts|kein|keine|noch|sobald|wenn|falls|bis|not|no|never|yet|when|once|if|until|after|soon)\b|n't\b|n’t\b/i;
+  /\b(nicht|nichts|kein|keine|noch|sobald|wenn|falls|bis|not|no|never|yet|when|once|if|until|after|soon)\b|n't\b|n’t\b/i; // lang-de-ok
 
 /** Does this spoken text claim the work is done? Checked clause by clause. */
 export function claimsSuccess(text: string): boolean {

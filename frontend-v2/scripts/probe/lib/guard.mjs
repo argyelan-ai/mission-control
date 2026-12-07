@@ -41,16 +41,16 @@ export const DANGER_STEMS = [
   "test connection", "test", "analyze", "analyse", "re-probe", "reprobe", "refetch",
   "download", "re-render", "rerender", "recreate", "recompose",
   // German
-  "löschen", "loeschen", "entfernen", "stoppen", "anhalten", "abbrechen", "verwerfen",
+  "löschen", "loeschen", "entfernen", "stoppen", "anhalten", "abbrechen", "verwerfen", // lang-de-ok
   "senden", "absenden", "speichern", "freigeben", "genehmigen", "ablehnen",
   "zuweisen", "bereitstellen", "neustart", "neu starten", "wechseln", "umschalten",
-  "übernehmen", "uebernehmen", "starten", "zurücksetzen", "zuruecksetzen",
+  "übernehmen", "uebernehmen", "starten", "zurücksetzen", "zuruecksetzen", // lang-de-ok
   "archivieren", "wiederherstellen", "abmelden", "trennen", "beenden",
-  "deaktivieren", "aktivieren", "installieren", "ausführen", "ausfuehren",
-  "hochladen", "bestätigen", "bestaetigen", "erledigt", "fertig", "pausieren",
-  "fortsetzen", "wecken", "leeren", "verschieben", "anheften", "loslösen",
+  "deaktivieren", "aktivieren", "installieren", "ausführen", "ausfuehren", // lang-de-ok
+  "hochladen", "bestätigen", "bestaetigen", "erledigt", "fertig", "pausieren", // lang-de-ok
+  "fortsetzen", "wecken", "leeren", "verschieben", "anheften", "loslösen", // lang-de-ok
   "herunterladen", "aufnehmen", "anrufen", "testen", "analysieren",
-  "veröffentlichen", "veroeffentlichen", "aktualisieren",
+  "veröffentlichen", "veroeffentlichen", "aktualisieren", // lang-de-ok
 ];
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -126,7 +126,7 @@ export function redactSecrets(text, secrets = []) {
  * them on the second level would tear down the parent for nothing.
  */
 export function isCloser(label) {
-  return /^(close|close dialog|close panel|schliessen|schließen|back|zurück|zurueck|×|✕|x)$/iu.test(String(label || "").trim());
+  return /^(close|close dialog|close panel|schliessen|schließen|back|zurück|zurueck|×|✕|x)$/iu.test(String(label || "").trim()); // lang-de-ok
 }
 
 /**

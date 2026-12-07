@@ -36,11 +36,11 @@ describe("StreamingAnswer", () => {
 
   it("renders through the assistant markdown path: no label, no <pre>, real bold", () => {
     setReducedMotion(true);
-    const { container } = render(wrap(<StreamingAnswer text={"Das ist **wichtig** und gut."} />));
+    const { container } = render(wrap(<StreamingAnswer text={"This is **important** and good."} />));
     const row = screen.getByTestId("streaming-answer");
     expect(row).not.toHaveTextContent(/live preview/i);
     expect(container.querySelector("pre")).toBeNull();
-    expect(row.querySelector("strong")).toHaveTextContent("wichtig");
+    expect(row.querySelector("strong")).toHaveTextContent("important");
     expect(row).not.toHaveTextContent("**");
   });
 
@@ -63,20 +63,20 @@ describe("StreamingAnswer", () => {
 
   it("neutralises a dangling bold marker mid-stream", () => {
     setReducedMotion(true);
-    render(wrap(<StreamingAnswer text={"Das ist **wichtig"} />));
+    render(wrap(<StreamingAnswer text={"This is **important"} />));
     const row = screen.getByTestId("streaming-answer");
     expect(row).not.toHaveTextContent("**");
-    expect(row.querySelector("strong")).toHaveTextContent("wichtig");
+    expect(row.querySelector("strong")).toHaveTextContent("important");
   });
 
   it("reveals new text progressively, word by word, and reaches the full text", () => {
     vi.useFakeTimers(RAF_TIMERS);
-    const first = "Eins zwei drei vier fünf sechs sieben acht neun zehn.";
+    const first = "One two three four five six seven eight nine ten.";
     const { rerender } = render(wrap(<StreamingAnswer text={first} />));
     act(() => { vi.advanceTimersByTime(400); });
     expect(shownText()).toBe(first);
 
-    const second = `${first} Elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn.`;
+    const second = `${first} Eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen.`;
     rerender(wrap(<StreamingAnswer text={second} />));
     act(() => { vi.advanceTimersByTime(100); });
     const mid = shownText();
@@ -122,8 +122,8 @@ describe("StreamingAnswer", () => {
     vi.useFakeTimers(RAF_TIMERS);
     const { rerender } = render(wrap(<StreamingAnswer text="Eins zwei" />));
     expect(shownText()).toBe("Eins zwei");
-    rerender(wrap(<StreamingAnswer text="Eins zwei drei vier fünf sechs" />));
-    expect(shownText()).toBe("Eins zwei drei vier fünf sechs");
+    rerender(wrap(<StreamingAnswer text="One two three four five six" />));
+    expect(shownText()).toBe("One two three four five six");
   });
 
   it("reserves the quote button's space so the hand-off does not jump", () => {

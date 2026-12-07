@@ -1,9 +1,9 @@
 /**
  * GroupRow — vitest.
  *
- * Abgedeckt: Name + Vorschau (letzte Nachricht bzw. Ziel als Rückfall), genau
- * EIN Zustands-Chip je Status samt englischem Katalog-Text, der pulsierende
- * Punkt nur beim Gate, Auswahl-Zustand und Klick-Rückmeldung.
+ * Covered: name + preview (last message or goal as fallback), exactly
+ * ONE status chip per status including the English catalog text, the pulsing
+ * dot only at the gate, selection state and click feedback.
  */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
@@ -53,8 +53,8 @@ describe("GroupRow", () => {
   });
 
   it("previews an attached message without the [Anhang: …] path line", () => {
-    // Live 08.09.2026: die Rail zeigte den rohen Ablagepfad, der Raum daneben
-    // schon die Kachel. Die Vorschau spricht dieselbe Sprache wie der Raum.
+    // Live 08.09.2026: the rail showed the raw storage path, the room next to it
+    // already the tile. The preview speaks the same language as the room.
     const shot = "/Users/x/.mc/references/agent/a1/0123456789abcdef-mockup.png";
     render(
       <GroupRow

@@ -20,7 +20,7 @@ const { default: PipelineView } = await import("../PipelineView");
 
 const EXPECTED = {
   en: { inbox: "Inbox", in_progress: "In Progress", review: "Review", user_test: "User Test", waiting: "Waiting", done: "Done", blocked: "Blocked", failed: "Failed", aborted: "Aborted" },
-  de: { inbox: "Neu", in_progress: "In Arbeit", review: "Zur Prüfung", user_test: "Nutzertest", waiting: "Wartet", done: "Erledigt", blocked: "Blockiert", failed: "Fehlgeschlagen", aborted: "Abgebrochen" },
+  de: { inbox: "Neu", in_progress: "In Arbeit", review: "Zur Prüfung", user_test: "Nutzertest", waiting: "Wartet", done: "Erledigt", blocked: "Blockiert", failed: "Fehlgeschlagen", aborted: "Abgebrochen" }, // lang-de-ok: German UI text from de.json
 } satisfies Record<"en" | "de", Record<TaskStatus, string>>;
 
 const card = (id: string): PipelineTask => ({ id, title: `Task ${id}`, priority: "medium", parent_task_id: null, agent: null, has_blocked_deps: false });
@@ -60,7 +60,7 @@ describe("status words follow the UI language", () => {
 
   it("German UI → German lane headers", async () => {
     renderPipeline("de");
-    for (const word of ["Neu", "In Arbeit", "Zur Prüfung", "Nutzertest", "Wartet", "Blockiert", "Fehlgeschlagen", "Abgebrochen"]) {
+    for (const word of ["Neu", "In Arbeit", "Zur Prüfung", "Nutzertest", "Wartet", "Blockiert", "Fehlgeschlagen", "Abgebrochen"]) { // lang-de-ok: German UI text from de.json
       expect(await screen.findByText(word)).toBeInTheDocument();
     }
     expect(screen.queryByText("Blocked")).toBeNull();

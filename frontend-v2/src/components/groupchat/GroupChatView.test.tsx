@@ -1,10 +1,10 @@
 /**
  * GroupChatView — vitest der Integrationsschicht (ADR-075).
  *
- * Geprüft wird, was der Raum ZUSAMMENSETZT: Kopf mit Ziel, Steuerknöpfe je
- * Status, Runden-Trenner an der richtigen Nachricht, Gate-Karte nur beim
- * Warten, und dass Senden am Strom-Haken landet. Die Bausteine selbst haben
- * ihre eigenen Tests.
+ * What gets checked is what the room COMPOSES: header with goal, control buttons per
+ * status, round divider at the right message, gate card only while
+ * waiting, and that sending ends up at the stream hook. The building blocks themselves have
+ * their own tests.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -113,7 +113,7 @@ describe("GroupChatView", () => {
   });
 
   it("paints its own opaque surface under the notch strip (Operator-Befund 01.10.2026)", () => {
-    // Same bug as ChatView #636 ("header ist noch halb transparent"), here
+    // Same bug as ChatView #636 ("header is still half transparent"), here
     // never fixed: `pt-safe-top` reserves the notch strip, but without a
     // background on the SAME element the platform backdrop paints the scrolled
     // history through the header during iOS rubber-band overscroll — the top
@@ -187,9 +187,9 @@ describe("GroupChatView", () => {
   it("hands a typed message to the stream", async () => {
     render(<GroupChatView group={mkGroup()} onGroupChanged={vi.fn()} />);
     const box = screen.getByRole("textbox");
-    fireEvent.change(box, { target: { value: "@beta was meinst du?" } });
+    fireEvent.change(box, { target: { value: "@beta what do you think?" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    await waitFor(() => expect(send).toHaveBeenCalledWith("@beta was meinst du?"));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("@beta what do you think?"));
   });
 
   it("stays truthful when the stream is gone", () => {
@@ -200,12 +200,12 @@ describe("GroupChatView", () => {
 
   it("shows what a member is typing live, under the messages, with its name", () => {
     streamState.messages = [mkMessage({ seq: 1 })];
-    streamState.previews = { a1: { text: "Ich schlage DFlash2 vor, weil", ts: "T" } };
+    streamState.previews = { a1: { text: "I suggest DFlash2, because", ts: "T" } };
     render(<GroupChatView group={mkGroup({ status: "running" })} onGroupChanged={vi.fn()} />);
     const row = screen.getByTestId("group-preview-row");
     expect(row).toHaveTextContent("Alpha");
-    expect(row).toHaveTextContent("Ich schlage DFlash2 vor, weil");
-    // Die Vorschau steht HINTER dem Verlauf — dort, wo der Beitrag gleich landet.
+    expect(row).toHaveTextContent("I suggest DFlash2, because");
+    // The preview sits BEHIND the history — where the contribution will land next.
     const log = screen.getByTestId("group-messages");
     expect(log.lastElementChild).toContainElement(row);
   });
@@ -216,9 +216,9 @@ describe("GroupChatView", () => {
   });
 
   it("opens every contribution by default — the room reads like a chat", () => {
-    // Marks Wunsch 08.09.2026: nichts mehr zuklappen, die Beiträge sauber
-    // formatiert lesen. Der frühere Ruhe-Modus (nur Lead-Urteil offen) ist
-    // damit Geschichte; wer Ruhe will, klappt per Knopf alles zu.
+    // Operator request 2026-09-08: no more collapsing, read the contributions cleanly
+    // formatted. The earlier quiet mode (only the lead verdict open) is
+    // history now; whoever wants quiet collapses everything via the button.
     streamState.messages = [
       mkMessage({ seq: 1, sender_id: "a2", body: "Beta: DFlash2 ist schneller." }),
       mkMessage({ seq: 2, sender_id: "a1", body: "Alpha als Mitglied: einverstanden." }),
@@ -246,8 +246,8 @@ describe("GroupChatView", () => {
     expect(screen.queryAllByTestId("group-contribution-body")).toHaveLength(0);
     expect(button).toHaveAccessibleName("Expand all");
 
-    // Ein einzelner Beitrag darf danach wieder von Hand auf — und der
-    // nächste Sammelbefehl greift trotzdem für alle.
+    // A single contribution may then be opened by hand again — and the
+    // next bulk command still applies to all.
     await user.click(screen.getAllByTestId("group-contribution-toggle")[0]);
     expect(screen.getAllByTestId("group-contribution-body")).toHaveLength(1);
     await user.click(button);

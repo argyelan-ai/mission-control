@@ -32,7 +32,7 @@ describe("Home event stream", () => {
     vi.restoreAllMocks();
     vi.spyOn(api.system, "metricsHistory").mockResolvedValue({ points: [] } as never);
     vi.spyOn(api.activity, "list").mockResolvedValue([
-      ev("1", "task.dispatch_attempt_rotated", "Silent retry: dispatch_attempt_id rotiert für 'Docs' nach 6min ohne ACK"),
+      ev("1", "task.dispatch_attempt_rotated", "Silent retry: dispatch_attempt_id rotiert für 'Docs' nach 6min ohne ACK"), // lang-de-ok: German backend event text as data
       ev("2", "task.done", "Docs finished"),
       ev("3", "task.stale_update_warning", "Stale Update von A auf 'Docs' (falsche dispatch_attempt_id, Phase A: durchgelassen)"),
     ]);

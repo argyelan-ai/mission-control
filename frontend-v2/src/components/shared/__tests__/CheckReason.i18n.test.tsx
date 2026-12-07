@@ -61,7 +61,7 @@ describe("check reason in the UI language", () => {
     const box = screen.getByTestId("check-status");
     expect(box).toHaveTextContent("Fehlgeschlagen");
     expect(screen.getByTestId("check-message")).toHaveTextContent(
-      "Abgelehnt (HTTP 401) — der Schlüssel ist abgelaufen, widerrufen oder falsch eingegeben.",
+      "Abgelehnt (HTTP 401) — der Schlüssel ist abgelaufen, widerrufen oder falsch eingegeben.", // lang-de-ok: German reason text
     );
     expect(box.textContent).not.toContain(ENGLISH_SERVER_TEXT);
     expect(box.textContent ?? "").not.toMatch(ENGLISH_WORDS);
@@ -80,7 +80,7 @@ describe("check reason in the UI language", () => {
       withLocale("de", <CheckStatus item={failed({ reason: "unknown", reason_params: {}, message: "gh: weird" })} />),
     );
     const line = screen.getByTestId("check-message");
-    expect(line).toHaveTextContent("Die Prüfung ist fehlgeschlagen. Den Grund kennt MC nicht.");
+    expect(line).toHaveTextContent("Die Prüfung ist fehlgeschlagen. Den Grund kennt MC nicht."); // lang-de-ok: German reason text
     const fold = screen.getByTestId("check-detail");
     expect(fold.tagName).toBe("DETAILS");
     expect(fold).not.toHaveAttribute("open");

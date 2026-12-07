@@ -1,9 +1,9 @@
 /**
- * AutostartGroup — Team-Lead-Fund 06.09.2026: die Fusszeile darf NIE den
- * vollen `last_result`-Meldungssatz zeigen (das ist genau der Meldungstext,
- * den die Spec für die Karte verbietet, und im Cockpit zu lang ist). Sie
- * zeigt nur Zeit + ein erkanntes Ergebnis-Wort (ok/failed), sonst nur die
- * Zeit.
+ * AutostartGroup — team-lead finding 2026-09-06: the footer must NEVER show the
+ * full `last_result` message sentence (that is exactly the message text
+ * the spec forbids for the card, and it is too long in the cockpit). It
+ * shows only time + a recognised result word (ok/failed), otherwise only the
+ * time.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";

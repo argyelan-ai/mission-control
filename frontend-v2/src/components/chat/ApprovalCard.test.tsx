@@ -15,7 +15,7 @@ import type { ChatPrompt } from "@/lib/chatTypes";
 import { C } from "@/lib/colors";
 
 const PROMPT: ChatPrompt = {
-  question: "Datei löschen erlauben?",
+  question: "Datei löschen erlauben?", // lang-de-ok
   options: [
     { key: "y", label: "Ja" },
     { key: "n", label: "Nein" },
@@ -27,7 +27,7 @@ describe("ApprovalCard", () => {
     render(
       <ApprovalCard prompt={PROMPT} onAnswer={vi.fn()} onShowTerminal={vi.fn()} />,
     );
-    expect(screen.getByText("Datei löschen erlauben?")).toBeInTheDocument();
+    expect(screen.getByText("Datei löschen erlauben?")).toBeInTheDocument(); // lang-de-ok
     expect(screen.getByRole("button", { name: "Ja" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nein" })).toBeInTheDocument();
   });
@@ -52,7 +52,7 @@ describe("ApprovalCard", () => {
     expect(screen.queryByRole("button", { name: "Nein" })).toBeNull();
     const line = screen.getByTestId("approval-answered");
     expect(line).toHaveTextContent("Ja");
-    expect(line).toHaveTextContent("Datei löschen erlauben?");
+    expect(line).toHaveTextContent("Datei löschen erlauben?"); // lang-de-ok
     expect(line.style.borderLeft).toBe("");
     expect(onAnswer).toHaveBeenCalledTimes(1);
   });
@@ -65,7 +65,7 @@ describe("ApprovalCard", () => {
     expect(screen.queryByRole("button", { name: "Ja" })).toBeNull();
 
     const NEXT_PROMPT: ChatPrompt = {
-      question: "Noch eine Datei löschen?",
+      question: "Noch eine Datei löschen?", // lang-de-ok
       options: [
         { key: "y", label: "Ja" },
         { key: "n", label: "Nein" },

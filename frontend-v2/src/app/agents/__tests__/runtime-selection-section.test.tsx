@@ -1,12 +1,12 @@
 /**
- * RuntimeSelectionSection — der Runtime-Picker der Agenten-Detailseite.
+ * RuntimeSelectionSection — the runtime picker of the agent detail page.
  *
- * Prüft die Bindungsregeln aus ADR-078 (Slot-Runtime), so wie sie ein
- * Bediener sieht:
- *   - Slot-Zeilen („Box-Adressen") stehen oben, mit dem Namen vom SERVER
- *   - für omp gibt es keinen „ohne Runtime"-Fallback (Bindung ist Pflicht,
- *     das Backend lehnt das Lösen mit 422 ab)
- *   - für claude bleibt der Fallback stehen
+ * Checks the binding rules from ADR-078 (slot runtime), as an
+ * operator sees them:
+ *   - slot rows ("box addresses") come first, with the name from the SERVER
+ *   - for omp there is no "no runtime" fallback (binding is mandatory,
+ *     the backend rejects unbinding with 422)
+ *   - for claude the fallback stays
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -78,7 +78,7 @@ describe("RuntimeSelectionSection", () => {
     vi.spyOn(api.runtimes, "list").mockResolvedValue({ runtimes: [recipeX, slotA] });
   });
 
-  it("zeigt die Slot-Zeile ganz oben, mit dem Namen vom Server", async () => {
+  it("shows the slot row at the very top, with the name from the server", async () => {
     renderWithQuery(<RuntimeSelectionSection agent={mkAgent()} agentId="agent-1" />);
     const select = await screen.findByRole("combobox");
     await waitFor(() =>
@@ -86,18 +86,18 @@ describe("RuntimeSelectionSection", () => {
         within(select).getByRole("option", { name: "BOX-A :8000 (aktuell: recipe-x)" }),
       ).toBeInTheDocument(),
     );
-    // Nichts angehängt — das Modell steht schon im Servernamen.
+    // Nothing appended — the model is already in the server name.
     const names = within(select)
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(names).toContain("BOX-A :8000 (aktuell: recipe-x)");
-    // Reihenfolge: Fallback, dann Slot, dann der Rest.
+    // Order: fallback, then slot, then the rest.
     expect(names.indexOf("BOX-A :8000 (aktuell: recipe-x)")).toBeLessThan(
       names.findIndex((n) => n?.startsWith("Recipe X")),
     );
   });
 
-  it("blendet den Fallback für einen omp-Agenten aus (Bindung ist dort Pflicht)", async () => {
+  it("hides the fallback for an omp agent (binding is mandatory there)", async () => {
     renderWithQuery(
       <RuntimeSelectionSection agent={mkAgent({ harness: "omp" })} agentId="agent-1" />,
     );
@@ -112,7 +112,7 @@ describe("RuntimeSelectionSection", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("lässt den Fallback für einen claude-Agenten stehen", async () => {
+  it("keeps the fallback for a claude agent", async () => {
     renderWithQuery(
       <RuntimeSelectionSection agent={mkAgent({ harness: "claude" })} agentId="agent-1" />,
     );

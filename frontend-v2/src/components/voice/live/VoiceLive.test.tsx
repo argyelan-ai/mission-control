@@ -197,16 +197,16 @@ describe("a call", () => {
     const pc = await startCall(h);
     act(() => pc.dc.open());
     act(() =>
-      pc.dc.emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "Hallo, hörst du mich?" }),
+      pc.dc.emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "Hallo, hörst du mich?" }), // lang-de-ok: German voice sample
     );
-    act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Ja, ich höre dich." }));
+    act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Ja, ich höre dich." })); // lang-de-ok: German voice sample
 
     const you = screen.getByTestId("voice-line-you");
     expect(you).toHaveTextContent("by voice");
-    expect(you).toHaveTextContent("Hallo, hörst du mich?");
+    expect(you).toHaveTextContent("Hallo, hörst du mich?"); // lang-de-ok: German voice sample
     const voice = screen.getByTestId("voice-line-voice");
     expect(voice).toHaveTextContent("Boss's voice");
-    expect(voice).toHaveTextContent("Ja, ich höre dich.");
+    expect(voice).toHaveTextContent("Ja, ich höre dich."); // lang-de-ok: German voice sample
     expect(screen.queryByTestId("voice-not-sent")).toBeNull();
     expect(you).toHaveAttribute("data-forwarded", "false");
   });
@@ -396,7 +396,7 @@ describe("tools", () => {
     const onForwarded = vi.fn();
     const pc = await startCall(h, onForwarded);
     act(() => pc.dc.open());
-    sayAndCall(pc, "und schreib noch Y in die Notiz", { text: "Schreib Y in die Notiz" });
+    sayAndCall(pc, "und schreib noch Y in die Notiz", { text: "Schreib Y in die Notiz" }); // lang-de-ok: German voice sample
 
     await waitFor(() => expect(h.runTool).toHaveBeenCalledTimes(1));
     expect(h.runTool).toHaveBeenCalledWith({
@@ -404,7 +404,7 @@ describe("tools", () => {
       agent_id: "agent-1",
       name: "send_to_agent",
       arguments: { text: "Schreib Y in die Notiz" },
-      transcript: "und schreib noch Y in die Notiz",
+      transcript: "und schreib noch Y in die Notiz", // lang-de-ok: German voice sample
     });
     await waitFor(() => expect(onForwarded).toHaveBeenCalledWith("[per Stimme] x", false));
     await waitFor(() => expect(sentTypes(pc).map((e) => e.type)).toContain("response.create"));
@@ -613,7 +613,7 @@ const contextItems = (pc: FakePC) =>
   sentTypes(pc).filter((e) => e.type === "conversation.item.create" && e.item?.role === "system");
 
 async function forward(h: Harness, pc: FakePC) {
-  sayAndCall(pc, "lass die Schleife laufen", { text: "Lass die Schleife laufen" });
+  sayAndCall(pc, "lass die Schleife laufen", { text: "Lass die Schleife laufen" }); // lang-de-ok: German voice sample
   await waitFor(() => expect(sentTypes(pc).map((e) => e.type)).toContain("response.create"));
   finishResponse(pc);
   h.clock.t += 5_000;
@@ -681,7 +681,7 @@ describe("listening along (voice PR 3)", () => {
     await forward(h, pc);
     update(snapOf("working"));
     await waitFor(() => expect(h.progress).toHaveBeenCalledTimes(1));
-    update(snapOf("idle", [reply("Die Schleife ist durch, 30 von 30. Sonst nichts.")]));
+    update(snapOf("idle", [reply("Die Schleife ist durch, 30 von 30. Sonst nichts.")])); // lang-de-ok: German voice sample
     runTick(h);
     expect(h.progress).toHaveBeenCalledTimes(1); // not settled yet
     h.clock.t += FINAL_SETTLE_MS;
@@ -689,7 +689,7 @@ describe("listening along (voice PR 3)", () => {
     await waitFor(() => expect(h.progress).toHaveBeenCalledTimes(2));
     expect(h.progress.mock.calls[1][0]).toMatchObject({
       kind: "final",
-      text: "Die Schleife ist durch, 30 von 30. Sonst nichts.",
+      text: "Die Schleife ist durch, 30 von 30. Sonst nichts.", // lang-de-ok: German voice sample
     });
   });
 
@@ -697,13 +697,13 @@ describe("listening along (voice PR 3)", () => {
     const h = harness();
     const { pc } = await listen(h, snapOf("idle"));
     await forward(h, pc);
-    act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Erledigt, er ist fertig." }));
+    act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Erledigt, er ist fertig." })); // lang-de-ok: German voice sample
     await waitFor(() => expect(h.progress).toHaveBeenCalledWith(expect.objectContaining({ kind: "premature_success" })));
     await waitFor(() => expect(sentTypes(pc).map((e) => e.type)).toContain("response.create"));
     // the same item again is not corrected twice; an honest line never
     act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Erledigt." }));
     act(() =>
-      pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v2", transcript: "Noch nicht fertig, er arbeitet." }),
+      pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v2", transcript: "Noch nicht fertig, er arbeitet." }), // lang-de-ok: German voice sample
     );
     await act(async () => undefined);
     expect(h.progress.mock.calls.filter((c) => c[0].kind === "premature_success")).toHaveLength(1);
@@ -718,7 +718,7 @@ describe("listening along (voice PR 3)", () => {
     h.clock.t += FINAL_SETTLE_MS;
     runTick(h);
     await waitFor(() => expect(h.progress).toHaveBeenCalledWith(expect.objectContaining({ kind: "final" })));
-    act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v9", transcript: "Er ist fertig." }));
+    act(() => pc.dc.emit({ type: "response.output_audio_transcript.done", item_id: "v9", transcript: "Er ist fertig." })); // lang-de-ok: German voice sample
     await act(async () => undefined);
     expect(h.progress.mock.calls.some((c) => c[0].kind === "premature_success")).toBe(false);
   });
@@ -822,7 +822,7 @@ describe("stop by voice (voice PR 4)", () => {
     });
     const onStopped = vi.fn();
     const pc = await startStopCall(h, onStopped);
-    utter(pc, "u1", "Ich glaube das dauert zu lange.");
+    utter(pc, "u1", "Ich glaube das dauert zu lange."); // lang-de-ok: German voice sample
     utter(pc, "u2", "Stopp!");
     modelCalls(pc, "stop_agent", "c-stop");
 
@@ -855,10 +855,10 @@ describe("stop by voice (voice PR 4)", () => {
     utter(pc, "u1", "Stopp");
     modelCalls(pc, "stop_agent", "c1");
     await waitFor(() => expect(h.runTool).toHaveBeenCalledTimes(1));
-    utter(pc, "u2", "Mach jetzt die Tests");
+    utter(pc, "u2", "Mach jetzt die Tests"); // lang-de-ok: German voice sample
     modelCalls(pc, "send_to_agent", "c2", { text: "Mach die Tests" });
     await waitFor(() => expect(h.runTool).toHaveBeenCalledTimes(2));
-    expect(h.runTool.mock.calls[1][0]).toMatchObject({ name: "send_to_agent", transcript: "Mach jetzt die Tests" });
+    expect(h.runTool.mock.calls[1][0]).toMatchObject({ name: "send_to_agent", transcript: "Mach jetzt die Tests" }); // lang-de-ok: German voice sample
   });
 
   it("MC refused the stop: the chat keeps its queue, the voice hears why", async () => {

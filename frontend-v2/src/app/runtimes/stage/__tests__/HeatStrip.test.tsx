@@ -1,5 +1,5 @@
 /**
- * HeatStrip — 60-Zellen-Bucketing aus dem Puls-Ring (Spec §2 Zone 1, §6).
+ * HeatStrip — 60-cell bucketing from the pulse ring (spec §2 zone 1, §6).
  */
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -23,10 +23,10 @@ describe("bucketPulse", () => {
     expect(bucketPulse([])).toEqual(new Array(60).fill(0));
   });
 
-  // Live-Fund 06.09.2026 (Puls-Deploy): die Zeitachse läuft nach rechts — der
-  // JÜNGSTE Punkt gehört immer in die letzte Zelle (Index 59 = "jetzt"),
-  // fehlende Vorgeschichte bleibt links leer. Ein frisch gefüllter Ring
-  // (wenige Punkte, noch nicht 180) zeigte die Aktivität vorher ganz links.
+  // Live finding 2026-09-06 (pulse deploy): the time axis runs to the right — the
+  // NEWEST point always belongs in the last cell (index 59 = "now"),
+  // missing history stays empty on the left. A freshly filled ring
+  // (few points, not yet 180) used to show the activity all the way left.
   it("right-aligns: a sparse ring's activity sits at the RIGHT end, not the left", () => {
     // 6 points, two clean 15s buckets (no fractional-bucket ambiguity):
     // oldest 3 quiet, newest 3 loud.
@@ -39,9 +39,9 @@ describe("bucketPulse", () => {
     expect(buckets[59]).toBe(60); // newest bucket (points 3-5, all loud) = "now"
   });
 
-  // Zweiter Live-Fund 06.09.2026 (nach dem Rechtsbündigkeits-Fix): Bucket-
-  // Wert = MAX statt Mittel der 3 Punkte — ein kurzer Burst bleibt sichtbar,
-  // statt in seinem 15s-Fenster mit ruhigeren Nachbarn verwässert zu werden.
+  // Second live finding 2026-09-06 (after the right-alignment fix): bucket
+  // value = MAX instead of the mean of the 3 points — a short burst stays visible
+  // instead of being diluted with calmer neighbours in its 15 s window.
   it("4 points (not a clean multiple of 3): a single loud sample survives undiluted via MAX, not averaged away by quiet neighbours", () => {
     const pts = points(4, (i) => (i === 3 ? 53.8 : 0));
     const buckets = bucketPulse(pts);
@@ -81,10 +81,10 @@ describe("cellOpacity", () => {
     expect(cellOpacity(500, false)).toBe(1);
   });
 
-  // Live-Fund 06.09.2026: Helligkeit skaliert auf max(50, beobachtetes
-  // Maximum) statt einer festen 50-tok/s-Decke — sonst klemmt ein Rezept,
-  // das dauerhaft über 50 tok/s läuft, JEDE Zelle auf volle Helligkeit und
-  // verliert die Unterscheidung zwischen z.B. 60 und 90 tok/s.
+  // Live finding 2026-09-06: brightness scales to max(50, observed
+  // maximum) instead of a fixed 50 tok/s ceiling — otherwise a recipe
+  // that permanently runs above 50 tok/s clamps EVERY cell to full brightness and
+  // loses the distinction between e.g. 60 and 90 tok/s.
   it("accepts a custom ceiling — a value at the ceiling is always full, below it scales down", () => {
     expect(cellOpacity(90, false, 90)).toBe(1);
     expect(cellOpacity(45, false, 90)).toBeCloseTo(0.08 + 0.92 * Math.sqrt(0.5));
@@ -94,10 +94,10 @@ describe("cellOpacity", () => {
     expect(cellOpacity(25, false)).toBeCloseTo(0.08 + 0.92 * Math.sqrt(0.5));
   });
 
-  // Zweiter Live-Fund 06.09.2026: 32 tok/s auf einer 50er-Decke (64% Last)
-  // wirkte "mittelgrau, halb tot" mit der linearen Kurve (0,08+0,92·0,64 =
-  // 0,67). Die Wurzelkurve hebt mittlere Lasten sichtbar an: 64% Last →
-  // ~92% Helligkeit statt 67%.
+  // Second live finding 2026-09-06: 32 tok/s on a 50 ceiling (64% load)
+  // looked "medium grey, half dead" with the linear curve (0.08+0.92·0.64 =
+  // 0.67). The root curve lifts medium loads visibly: 64% load →
+  // ~92% brightness instead of 67%.
   it("root curve lifts medium load noticeably brighter than the old linear formula would", () => {
     const ceiling = 50;
     const load64 = cellOpacity(32, false, ceiling);
@@ -123,7 +123,7 @@ describe("HeatStrip (render)", () => {
     expect(screen.getByTestId("heat-strip").children).toHaveLength(60);
   });
 
-  it("dead (Störung) renders 60 cells with the dim opacity applied", () => {
+  it("dead (fault) renders 60 cells with the dim opacity applied", () => {
     const pulse: HostPulse = { points: points(180, () => 40), now_tps: 40, idle_seconds: 0, available: true };
     render(<HeatStrip pulse={pulse} dead />);
     const strip = screen.getByTestId("heat-strip");

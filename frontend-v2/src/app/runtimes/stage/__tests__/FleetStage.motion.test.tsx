@@ -1,6 +1,6 @@
 /**
- * FleetStage — Duo→Solo-Übergang OHNE `prefers-reduced-motion` (PR 6
- * "Schliff"): jede Karte (Stage/FreeBox) trägt einen `motion.div`-Wrapper
+ * FleetStage — duo→solo transition WITHOUT `prefers-reduced-motion` (PR 6
+ * "polish"): every card (stage/free box) carries a `motion.div` wrapper
  * mit `layout` + fade/translate. Split from the reduced-motion case into
  * its own file — see `FleetStage.reducedMotion.test.tsx`'s header comment
  * for why (Framer Motion's reduced-motion module-level singleton bleeds

@@ -1,10 +1,10 @@
 /**
- * Motif — das gezeichnete Herkunfts-Zeichen einer Ereignis-Karte.
+ * Motif — the drawn origin mark of an event card.
  *
- * jsdom hat keinen Canvas-Kontext (`getContext` liefert null). Getestet wird
- * darum nicht das Bild, sondern der Vertrag drumherum: welches Motiv zu
- * welcher Herkunft gehoert, und WANN ueberhaupt animiert wird — nur lebendig,
- * nie bei reduzierter Bewegung, nie im Ruhezustand.
+ * jsdom has no canvas context (`getContext` returns null). So what is tested
+ * is not the picture but the contract around it: which motif belongs to
+ * which origin, and WHEN animation happens at all — only when alive,
+ * never with reduced motion, never when idle.
  */
 import React from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
@@ -38,8 +38,8 @@ describe("motifForSource", () => {
   });
 });
 
-/** jsdom kennt keinen 2D-Kontext. Diese Attrappe nimmt jeden Zeichenbefehl
- *  entgegen und wirft ihn weg — so laeuft der echte Pfad bis zur Schleife. */
+/** jsdom knows no 2D context. This dummy accepts every draw command
+ *  and throws it away — so the real path runs up to the loop. */
 function stubCanvasContext() {
   const gradient = { addColorStop: () => undefined };
   const ctx = new Proxy(

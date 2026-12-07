@@ -67,7 +67,7 @@ beforeEach(() => {
   Object.values(apiMock).forEach((m) => m.mockReset());
   apiMock.approvals.mockResolvedValue([]);
   // assignee has commented → old filter would have shown buttons
-  apiMock.comments.mockResolvedValue([{ id: "c1", author_agent_id: "agent-argus", content: "review läuft" }]);
+  apiMock.comments.mockResolvedValue([{ id: "c1", author_agent_id: "agent-argus", content: "review running" }]);
 });
 
 describe("PROBE E — inbox list", () => {

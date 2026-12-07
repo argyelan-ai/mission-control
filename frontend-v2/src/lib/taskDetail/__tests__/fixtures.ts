@@ -147,7 +147,7 @@ export function runRecordFixture(overrides: Partial<RunRecord> = {}): RunRecord 
       gesamt_usd: 0.05,
       je_anbieter: { "local-openai": { usd: 0.05, input_tokens: 1000, output_tokens: 200 } },
       kinder_anteil_usd: 0,
-      hinweis: "Claude-Kosten nicht zugeordnet (keine session-Verknuepfung).",
+      hinweis: "Claude-Kosten nicht zugeordnet (keine session-Verknuepfung).", // lang-de-ok
     },
     entscheidungen: [
       { ts: "2026-09-20T08:00:00", typ: "blocker_decision", status: "offen", description: "Flip to review?", resolver_note: null },

@@ -25,8 +25,8 @@ describe("NodePairingDialog", () => {
 
     expect(await screen.findByTestId("pairing-code")).toHaveTextContent("ABCD1234");
     expect(screen.getByTestId("pairing-install-command")).toHaveTextContent("--pair ABCD1234 --install");
-    // P2: ohne Eingabe geht die SSH-Adresse als null mit (nicht als "").
-    // hosts.list nicht gemockt → Bestand unbekannt → KEIN stiller Vorschlag, role null.
+    // P2: without input the SSH address goes along as null (not as "").
+    // hosts.list not mocked → inventory unknown → NO silent suggestion, role null.
     expect(api.nodes.createPairingCode).toHaveBeenCalledWith({ display_name_hint: "box-c", ssh_host: null, role: null });
   });
 
@@ -131,13 +131,13 @@ describe("NodePairingDialog", () => {
     expect(screen.getByTestId("pairing-install-command")).toHaveTextContent("mc.tailnet-name.ts.net");
     expect(screen.getByTestId("pairing-install-command-1")).toHaveTextContent("192.0.2.5:8000");
 
-    // Zweite Zeile kopieren → genau deren Befehl landet in der Zwischenablage.
+    // Copy the second row → exactly its command lands in the clipboard.
     await userEvent.click(screen.getByTestId("pairing-copy-1"));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
       "curl http://192.0.2.5:8000/agent | sh -s -- --pair BBBB2222",
     );
     expect(await screen.findByText("Copied!")).toBeInTheDocument();
-    // Die erste Zeile zeigt weiterhin „Copy" — der Zustand ist je Zeile.
+    // The first row still shows "Copy" — the state is per row.
     expect(screen.getByTestId("pairing-copy")).toHaveTextContent("Copy");
   });
 
@@ -159,7 +159,7 @@ describe("NodePairingDialog", () => {
     expect(installLabelParts("Tailscale")).toEqual({ key: "pairingInstallLabelTailscale", suffix: "" });
     expect(installLabelParts("LAN 2")).toEqual({ key: "pairingInstallLabelLan", suffix: " 2" });
     expect(installLabelParts("Adresse")).toEqual({ key: "pairingInstallLabelAddress", suffix: "" });
-    expect(installLabelParts("Öffentlich")).toEqual({ key: "pairingInstallLabelPublic", suffix: "" });
+    expect(installLabelParts("Öffentlich")).toEqual({ key: "pairingInstallLabelPublic", suffix: "" }); // lang-de-ok
     expect(installLabelParts("Kabelnetz")).toEqual({ key: null, suffix: "" });
   });
 

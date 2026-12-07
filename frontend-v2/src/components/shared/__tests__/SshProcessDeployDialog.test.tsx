@@ -1,17 +1,17 @@
 /**
- * ssh_process-Deploy (PR 6) — vitest.
+ * ssh_process deploy (PR 6) — vitest.
  *
  * Coverage:
- *   1. Credits: „by {author}" mit Link auf jeder Karte, auch ohne Link-URL
- *   2. ssh_process-Karte ist deploybar und öffnet den Installations-Dialog
- *      statt des Rezept-Starts auf einer Box
- *   3. Exklusivitäts-Warnung nennt genau die Runtimes, die der Start stoppt —
- *      und nur die auf DERSELBEN Box
- *   4. „Installieren" ruft den Install-Endpoint und pollt das Live-Log
- *   5. „Runtime anlegen & starten" rendert das Kommando im Backend, legt die
- *      Runtime mit process_name/stop_command/exclusive_memory an und startet
- *      sie über den BESTEHENDEN Start-Endpoint
- *   6. Ohne SSH-Box ist der Weg gesperrt statt scheiternd
+ *   1. Credits: "by {author}" with a link on every card, even without a link URL
+ *   2. ssh_process card is deployable and opens the installation dialog
+ *      instead of the recipe start on a box
+ *   3. Exclusivity warning names exactly the runtimes the start stops —
+ *      and only those on the SAME box
+ *   4. "Install" calls the install endpoint and polls the live log
+ *   5. "Create & start runtime" renders the command in the backend, creates the
+ *      runtime with process_name/stop_command/exclusive_memory and starts
+ *      it via the EXISTING start endpoint
+ *   6. Without an SSH box the path is locked instead of failing
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -259,7 +259,7 @@ describe("ssh_process deploy", () => {
     expect(screen.queryByTestId("local-registry-author")).toBeNull();
   });
 
-  // ── Routing zum richtigen Dialog ──────────────────────────────────────────
+  // ── Routing to the right dialog ──────────────────────────────────────────
 
   it("opens the install dialog instead of the box recipe start", async () => {
     vi.spyOn(api.localRegistry, "list").mockResolvedValue(mkList([mkRecipe()]));
@@ -318,8 +318,8 @@ describe("ssh_process deploy", () => {
     const install = vi
       .spyOn(api.localRegistry, "install")
       .mockResolvedValue({ status: "started", host_id: "host-1", slug: "deepseek-v4-flash-ds4" });
-    // Erst „idle" (nichts lief bisher), ab dem Klick der laufende Job — sonst
-    // wäre der Knopf schon beim Öffnen als „läuft" gesperrt.
+    // First "idle" (nothing ran so far), from the click on the running job — otherwise
+    // the button would be locked as "running" right when opened.
     vi.spyOn(api.localRegistry, "installLog")
       .mockResolvedValueOnce(mkLog())
       .mockResolvedValue(
@@ -332,8 +332,8 @@ describe("ssh_process deploy", () => {
       );
     renderDialog();
 
-    // Erst wenn die Box-Liste da ist, ist der Knopf aktiv — vorher klickt der
-    // Test ins Leere und die Zusicherung wäre wertlos.
+    // Only once the box list is there is the button active — before that the
+    // test clicks into the void and the assertion would be worthless.
     const button = await screen.findByTestId("ssh-deploy-install");
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
@@ -354,7 +354,7 @@ describe("ssh_process deploy", () => {
     vi.spyOn(api.runtimes, "list").mockResolvedValue(mkRuntimes([]));
     vi.spyOn(api.localRegistry, "installLog").mockResolvedValue(mkLog());
     vi.spyOn(api.localRegistry, "install").mockRejectedValue(
-      new Error('409 {"detail":"Für \'ds4\' läuft bereits eine Installation."}'),
+      new Error('409 {"detail":"An installation is already running for \'ds4\'."}'),
     );
     renderDialog();
 
@@ -363,7 +363,7 @@ describe("ssh_process deploy", () => {
     await userEvent.click(button);
 
     const error = await screen.findByTestId("ssh-deploy-error");
-    expect(error.textContent).toContain("läuft bereits eine Installation");
+    expect(error.textContent).toContain("is already running");
   });
 
   it("creates the runtime from the backend-rendered command and starts it", async () => {
@@ -387,7 +387,7 @@ describe("ssh_process deploy", () => {
     await userEvent.click(button);
 
     await waitFor(() => expect(create).toHaveBeenCalled());
-    // Das Kommando kommt vom Renderer im Backend, nie aus dem Browser.
+    // The command comes from the renderer in the backend, never from the browser.
     expect(render_).toHaveBeenCalledWith(
       expect.objectContaining({ engine: "ssh_process", port: 8888, ctx: 262144 }),
     );
@@ -401,7 +401,7 @@ describe("ssh_process deploy", () => {
         host_id: "host-1",
       }),
     );
-    // Bestehender Start-Endpoint — kein zweiter Lifecycle-Pfad.
+    // Existing start endpoint — no second lifecycle path.
     expect(start).toHaveBeenCalledWith("rt-new");
     await screen.findByTestId("ssh-deploy-created");
   });
@@ -431,7 +431,7 @@ describe("ssh_process deploy", () => {
 
   const tensorfoldSummary = {
     en: "GLM-5.3 Flash on two DGX Sparks. Non-commercial use only with the default drafter (CC BY-NC-ND 4.0).",
-    de: "GLM-5.3 Flash auf zwei DGX Sparks. Mit dem Standard-Drafter nur nicht-kommerziell nutzbar (CC BY-NC-ND 4.0).",
+    de: "GLM-5.3 Flash auf zwei DGX Sparks. Mit dem Standard-Drafter nur nicht-kommerziell nutzbar (CC BY-NC-ND 4.0).", // lang-de-ok
   };
 
   const mockDialogApis = () => {
@@ -446,7 +446,7 @@ describe("ssh_process deploy", () => {
     renderDialog(mkRecipe({ summary: tensorfoldSummary, notes: "LICENCE - see upstream." }));
 
     expect(await screen.findByTestId("ssh-deploy-lead")).toHaveTextContent(
-      "nur nicht-kommerziell nutzbar",
+      "nur nicht-kommerziell nutzbar", // lang-de-ok
     );
     // No English paragraph in the German dialog until the user asks for it.
     expect(screen.queryByText(/DwarfStar 4 engine/)).not.toBeInTheDocument();
@@ -582,7 +582,7 @@ describe("ssh_process deploy", () => {
     );
 
     const block = await screen.findByTestId("ssh-deploy-env");
-    // Genau die Werte, die auf der Box landen — sortiert wie im Override.
+    // Exactly the values that end up on the box — sorted as in the override.
     expect(block.textContent).toContain("GPU_MEMORY_UTILIZATION=0.895");
     expect(block.textContent).toContain("MAX_NUM_SEQS=2");
   });
@@ -614,7 +614,7 @@ describe("ssh_process deploy", () => {
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
 
-    // Ohne diese Zeile stünde das Tuning in der DB und nicht auf der Box.
+    // Without this line the tuning would sit in the DB and not on the box.
     await waitFor(() =>
       expect(render_).toHaveBeenCalledWith(expect.objectContaining({ env })),
     );
@@ -630,7 +630,7 @@ describe("ssh_process deploy", () => {
     });
     vi.spyOn(api.runtimes, "create").mockResolvedValue({ id: "rt-new" } as Runtime);
     vi.spyOn(api.runtimes, "start").mockRejectedValue(
-      new Error('400 {"detail":"Qwen General läuft noch und konnte nicht gestoppt werden."}'),
+      new Error('400 {"detail":"Qwen General is still running and could not be stopped."}'),
     );
 
     renderDialog();
@@ -639,12 +639,12 @@ describe("ssh_process deploy", () => {
     await userEvent.click(button);
 
     const error = await screen.findByTestId("ssh-deploy-error");
-    expect(error.textContent).toContain("konnte nicht gestoppt werden");
+    expect(error.textContent).toContain("could not be stopped");
     expect(screen.queryByTestId("ssh-deploy-created")).toBeNull();
   });
 
-  // P2: gepaarte Boxen (kind=agent) mit SSH-Adresse sind Startziele —
-  // dieselbe Regel wie im Backend. Ohne Adresse melden sie nur.
+  // P2: paired boxes (kind=agent) with an SSH address are start targets —
+  // same rule as in the backend. Without an address they only report.
   it("sshCapable — ssh or agent WITH an ssh_host; everything else is no start target", () => {
     expect(sshCapable(mkHost({ kind: "ssh", ssh_host: "192.0.2.10" }))).toBe(true);
     expect(sshCapable(mkHost({ kind: "agent", ssh_host: "192.0.2.22" }))).toBe(true);
@@ -678,18 +678,18 @@ describe("ssh_process deploy", () => {
 });
 
 /**
- * Compose-basierte Rezepte (PR 7) — derselbe Dialog, andere Engine.
+ * Compose-based recipes (PR 7) — the same dialog, another engine.
  *
- * Der sparkinfer-Stack ist `vllm_docker`, kommt aber wie ds4 über den
- * Install-Dialog: er bringt install_template UND launch_template mit. Was hier
- * abgesichert wird, ist genau das, was auf einer echten Box schiefgehen würde:
- *   1. die Karte ist überhaupt deploybar und landet im richtigen Dialog
- *   2. der Port steht auf 8000 — der Stack kann wegen `network_mode: host`
- *      nirgendwo anders hören, und ein falscher Port ergibt einen Endpoint,
- *      der nie antwortet
- *   3. die Runtime bekommt container_name UND exclusive_memory — ohne den
- *      Namen liest get_runtime_state dauerhaft „unknown", ohne das Flag
- *      startet der 107-GB-Stack neben einem anderen Modell
+ * The sparkinfer stack is `vllm_docker`, but like ds4 it comes through the
+ * install dialog: it brings install_template AND launch_template. What is
+ * secured here is exactly what would go wrong on a real box:
+ *   1. the card is deployable at all and lands in the right dialog
+ *   2. the port is 8000 — the stack cannot listen anywhere else because of
+ *      `network_mode: host`, and a wrong port gives an endpoint
+ *      that never answers
+ *   3. the runtime gets container_name AND exclusive_memory — without the
+ *      name get_runtime_state reads "unknown" permanently, without the flag
+ *      the 107 GB stack starts next to another model
  */
 const mkComposeRecipe = (overrides: Partial<LocalRecipe> = {}): LocalRecipe =>
   mkRecipe({
@@ -782,7 +782,7 @@ describe("compose-based deploy", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         runtime_type: "vllm_docker",
-        // Muss exakt dem container_name im compose.override.yaml entsprechen.
+        // Must match the container_name in compose.override.yaml exactly.
         container_name: "mc-deepseek-v4-flash-sparkinfer",
         exclusive_memory: true,
         stop_command: "cd ~/code/mc-engines/repo && docker compose stop",
@@ -790,7 +790,7 @@ describe("compose-based deploy", () => {
         host_id: "host-1",
       }),
     );
-    // Ein Host-Prozess-Feld hat hier nichts verloren.
+    // A host-process field has no business here.
     expect(create.mock.calls[0][0].process_name).toBeNull();
     expect(start).toHaveBeenCalledWith("rt-new");
   });

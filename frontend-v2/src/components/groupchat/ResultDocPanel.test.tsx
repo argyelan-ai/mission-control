@@ -1,12 +1,12 @@
 /**
  * ResultDocPanel — vitest (ADR-075).
  *
- * Deckt ab: Inhalt rendern, Leerzustand (auch als stiller Fehlerfall),
- * Stepper lädt den Runden-Snapshot, Band + Rücksprung auf den Live-Stand,
- * Puls-Hinweis beim Umschreiben und das Kopieren in die Zwischenablage.
+ * Covers: rendering content, empty state (also as a silent error case),
+ * stepper loads the round snapshot, band + jump back to the live state,
+ * pulse hint on rewrite and copying to the clipboard.
  *
- * `src/test-setup.ts` mockt next-intl gegen messages/en.json — geprüft werden
- * daher die englischen Labels.
+ * `src/test-setup.ts` mocks next-intl against messages/en.json — so the
+ * English labels are checked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
@@ -59,9 +59,9 @@ afterEach(() => {
 
 describe("ResultDocPanel", () => {
   it("puts the verdict in the header instead of burying it under the goal", async () => {
-    // Der ganze Zweck des Umbaus (22.08.2026): wer das Panel öffnet, will EINE
-    // Sache wissen. Vorher stand ganz oben der Vorspann für den Lead-Agenten,
-    // dann das selbst getippte Ziel — die Antwort kam erst an dritter Stelle.
+    // The whole point of the rework (2026-08-22): whoever opens the panel wants to know ONE
+    // thing. Before, the preamble for the lead agent stood at the very top,
+    // then the self-typed goal — the answer only came in third place.
     documentMock.mockResolvedValue(
       mkDoc(
         "# Spark\n\n> Engine note for the lead.\n\n## Goal\n\nDecide the engine.\n\n" +
@@ -83,8 +83,8 @@ describe("ResultDocPanel", () => {
     render(<ResultDocPanel groupId="g1" latestVersion={null} />);
 
     await screen.findByTestId("result-verdict");
-    // Zugeklappt heisst: kein Rumpf im Dokument. Die Vorschauzeile bleibt
-    // sichtbar — sie ist der Grund, warum man weiss, was sich zu öffnen lohnt.
+    // Collapsed means: no body in the document. The preview line stays
+    // visible — it is the reason one knows what is worth opening.
     expect(screen.queryByTestId("result-section-body")).not.toBeInTheDocument();
 
     const evidence = screen.getAllByTestId("result-section-toggle")[1];
@@ -92,7 +92,7 @@ describe("ResultDocPanel", () => {
 
     const body = await screen.findByTestId("result-section-body");
     expect(body).toHaveTextContent("The long proof.");
-    // Nur DER angeklickte Abschnitt geht auf, nicht alle.
+    // Only THE clicked section opens, not all.
     expect(screen.getAllByTestId("result-section-body")).toHaveLength(1);
   });
 
@@ -115,8 +115,8 @@ describe("ResultDocPanel", () => {
     render(<ResultDocPanel groupId="g1" latestVersion={null} />);
 
     await screen.findByTestId("result-verdict");
-    // Sichtbar ist nur der Knopf — der Text erst auf Wunsch. Weggeworfen wird
-    // er nicht: er erklärt dem Lead seine Pflichten und gehört zum Dokument.
+    // Only the button is visible — the text only on request. It is not
+    // thrown away: it explains the lead its duties and belongs to the document.
     expect(screen.queryByTestId("result-note-body")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("result-note-toggle"));
     expect(await screen.findByTestId("result-note-body")).toHaveTextContent("lead agent");
@@ -152,8 +152,8 @@ describe("ResultDocPanel", () => {
   });
 
   it("loads a round's snapshot when its point on the timeline is tapped", async () => {
-    // Zeitleiste statt `‹ 2 von 3 ›`: auf dem Handy passt eine Reihe
-    // antippbarer Punkte in eine Zeile, und man sieht, WIE VIELE Runden es gab.
+    // Timeline instead of `‹ 2 of 3 ›`: on the phone a row
+    // of tappable dots fits on one line, and one sees HOW MANY rounds there were.
     roundsMock.mockResolvedValue({ rounds: [mkRound(1), mkRound(2)] });
     documentMock.mockImplementation(async (_id: string, version?: number) =>
       version === 1 ? mkDoc("snapshot of round one", 1) : mkDoc("newest text"),
@@ -205,7 +205,7 @@ describe("ResultDocPanel", () => {
     documentMock.mockClear();
     rerender(<ResultDocPanel groupId="g2" latestVersion={2} />);
 
-    // Kein einziger Frame mit dem Dokument der alten Gruppe unter dem neuen Kopf.
+    // Not a single frame with the document of the old group under the new head.
     expect(screen.queryByTestId("result-verdict")).not.toBeInTheDocument();
 
     await waitFor(() => expect(documentMock).toHaveBeenCalledWith("g2"));

@@ -31,10 +31,10 @@ const entry = (key: string, title: string, at: string | null, extra: Partial<Cha
 describe("matchScore — exact > word start > inside > fuzzy", () => {
   it("scores the four levels", () => {
     expect(matchScore("alpha", "Alpha")).toBe(SCORE_EXACT);
-    expect(matchScore("kühl", "Der Kühlstand")).toBe(SCORE_WORD_START);
-    expect(matchScore("stand", "Der Kühlstand")).toBe(SCORE_INSIDE);
-    expect(matchScore("kst", "Kühlstand")).toBe(SCORE_FUZZY);
-    expect(matchScore("xyz", "Kühlstand")).toBeNull();
+    expect(matchScore("kühl", "Der Kühlstand")).toBe(SCORE_WORD_START); // lang-de-ok
+    expect(matchScore("stand", "Der Kühlstand")).toBe(SCORE_INSIDE); // lang-de-ok
+    expect(matchScore("kst", "Kühlstand")).toBe(SCORE_FUZZY); // lang-de-ok
+    expect(matchScore("xyz", "Kühlstand")).toBeNull(); // lang-de-ok
   });
 
   it("one letter plus punctuation ('c++', 'c#') is not the letter alone", () => {
@@ -47,11 +47,11 @@ describe("matchScore — exact > word start > inside > fuzzy", () => {
   });
 
   it("folds umlauts and case", () => {
-    expect(matchScore("kuhl", "Kühlstand")).toBe(SCORE_WORD_START);
+    expect(matchScore("kuhl", "Kühlstand")).toBe(SCORE_WORD_START); // lang-de-ok
   });
 
   it("no fuzzy letter soup under three letters", () => {
-    expect(matchScore("ks", "Kühlstand")).toBeNull();
+    expect(matchScore("ks", "Kühlstand")).toBeNull(); // lang-de-ok
   });
 
   it("every query word must match", () => {
@@ -141,7 +141,7 @@ describe("messageHitTarget", () => {
 
 describe("splitHighlight", () => {
   it("cuts at UTF-16 indices", () => {
-    expect(splitHighlight("…the 🚀 Kühlstand is", [8, 17])).toEqual({ before: "…the 🚀 ", match: "Kühlstand", after: " is" });
+    expect(splitHighlight("…the 🚀 Kühlstand is", [8, 17])).toEqual({ before: "…the 🚀 ", match: "Kühlstand", after: " is" }); // lang-de-ok
   });
   it("a bad range highlights nothing", () => {
     expect(splitHighlight("abc", [2, 9]).match).toBe("");
@@ -156,12 +156,12 @@ it("server search from three characters on", () => {
 
 describe("splitHighlight — plain text snippets", () => {
   it("drops markdown markers around and inside the hit, keeps the highlight", () => {
-    // "**Server** | läuft auf `port` 80"  — hit on "Server" (2..8)
-    const s = "**Server** | läuft auf `port` 80";
+    // "**Server** | läuft auf `port` 80"  — hit on "Server" (2..8) // lang-de-ok
+    const s = "**Server** | läuft auf `port` 80"; // lang-de-ok
     const r = splitHighlight(s, [2, 8]);
     expect(r.match).toBe("Server");
     expect(r.before).toBe("");
-    expect(r.after).toBe(" läuft auf port 80");
+    expect(r.after).toBe(" läuft auf port 80"); // lang-de-ok
   });
 
   it("strips heading hashes, quote marks and table pipes from an unhighlighted snippet", () => {

@@ -1,14 +1,14 @@
 /**
  * Fehlerkarte im Chat (Spec docs/specs/chat-over-acp.md, „Errors").
  *
- * Bei einem ACP-Agenten ist der Chat die einzige Oberflaeche — ein Fehler, der
- * nur im Log steht, ist fuer den Operator unsichtbar. Der Daemon schreibt ihn
- * darum als Transkript-Zeile mit `source.kind === "error"`, und die muss sich
- * vom ruhigen Ereignis-Streifen klar abheben: roter Rahmen, Code-Chip, Text.
+ * With an ACP agent the chat is the only surface — an error that
+ * only sits in the log is invisible to the operator. The daemon therefore writes it
+ * as a transcript line with `source.kind === "error"`, and it must stand out clearly
+ * from the quiet event strip: red frame, code chip, text.
  *
- * Geprueft wird ueber `ChatMessage`, weil genau die Weiche dort sitzt: ohne
- * sie liefe die Zeile in die neutrale `EventCard` und saehe aus wie eine
- * gewoehnliche Rueckmeldung.
+ * The check goes through `ChatMessage`, because that is exactly where the switch sits: without
+ * it the line would run into the neutral `EventCard` and look like an
+ * ordinary acknowledgement.
  */
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -56,8 +56,8 @@ describe("Chat-Fehlerkarte", () => {
   it("carries the danger colour from the Signal palette — on its dot only", () => {
     render(<ChatMessage ev={mkError()} />);
 
-    // Die Farbe muss aus der Signal-Palette kommen, nicht aus einem
-    // handgemalten Rot — und sie sitzt nur am Punkt (kein Rahmen mehr).
+    // The colour must come from the signal palette, not from a
+    // hand-painted red — and it only sits on the dot (no frame any more).
     expect(screen.getByTestId("chat-error-dot").style.background).toBe(C.error);
     expect(screen.getByTestId("chat-error-card").style.border).toBe("");
   });
@@ -91,8 +91,8 @@ describe("Chat-Fehlerkarte", () => {
   });
 
   it("labels every code the daemon can emit", () => {
-    // Kein Code darf auf den Sammelbegriff zurueckfallen — sonst stuenden zwei
-    // verschiedene Stoerungen wortgleich im Verlauf.
+    // No code may fall back to the catch-all term — otherwise two
+    // different faults would read identically in the history.
     const CODES = [
       "rpc_error",
       "provider_error",
@@ -229,7 +229,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.getByTestId("chat-error-resend")).toBeInTheDocument();
     expect(tDe("error.model_unreachable")).toBe("Modell antwortet nicht");
     expect(tDe("error.modelUnreachableHint")).toBe(
-      "Prüfe die Seite Modelle. Deine Nachricht ist nicht verloren."
+      "Prüfe die Seite Modelle. Deine Nachricht ist nicht verloren." // lang-de-ok: asserts German UI text from de.json
     );
     expect(tDe("error.runtimesLink")).toBe("Zur Seite Modelle");
   });
@@ -269,7 +269,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     );
     expect(screen.queryByTestId("chat-error-detail")).not.toBeInTheDocument();
     expect(tDe("error.process_exitBody")).toBe(
-      "Der Agent-Prozess wurde unerwartet beendet. Der Chat verbindet sich neu."
+      "Der Agent-Prozess wurde unerwartet beendet. Der Chat verbindet sich neu." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -292,7 +292,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.getByTestId("chat-error-detail")).toHaveTextContent("FileNotFoundError: omp not found");
     expect(screen.getByTestId("chat-error-detail")).not.toHaveTextContent("restart failed");
     expect(tDe("error.process_exit_restart_failedBody")).toBe(
-      "Der Agent-Prozess wurde beendet und liess sich nicht neu starten."
+      "Der Agent-Prozess wurde beendet und liess sich nicht neu starten." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -349,7 +349,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.queryByTestId("chat-error-detail")).not.toBeInTheDocument();
     expect(screen.queryByTestId("chat-error-resend")).not.toBeInTheDocument();
     expect(tDe("error.session_reset_model_missingBody")).toBe(
-      "Das vorherige Gespräch lief auf einem Modell, das gerade nicht eingetragen ist."
+      "Das vorherige Gespräch lief auf einem Modell, das gerade nicht eingetragen ist." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -361,7 +361,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     renderCard(mkError({ error: { code: "session_reset", detail: "model_missing" } }));
 
     expect(screen.getByTestId("chat-error-code")).toHaveTextContent("Conversation not resumed");
-    expect(tDe("error.session_reset")).toBe("Gespräch nicht fortgesetzt");
+    expect(tDe("error.session_reset")).toBe("Gespräch nicht fortgesetzt"); // lang-de-ok: asserts German UI text from de.json
     for (const key of [
       "error.session_resetBody",
       "error.session_reset_model_missingBody",
@@ -489,7 +489,7 @@ describe("Chat-Fehlerkarte — busy is information, not an error", () => {
     expect(screen.getByTestId("chat-error-card")).not.toHaveTextContent("a turn is already running");
     expect(tDe("error.busy")).toBe("Arbeitet noch");
     expect(tDe("error.busyBody")).toBe(
-      "Der Agent war noch mit einer Antwort beschäftigt und hat diese Nachricht nicht angenommen."
+      "Der Agent war noch mit einer Antwort beschäftigt und hat diese Nachricht nicht angenommen." // lang-de-ok: asserts German UI text from de.json
     );
   });
 

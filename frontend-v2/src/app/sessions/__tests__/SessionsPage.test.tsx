@@ -221,8 +221,8 @@ vi.mock("@/components/chat/ChatView", () => ({
         ))}
     </div>
   ),
-  // Gleiche Form wie chatOptions.ts: Katalog-Schluessel, keine fertigen
-  // Beschriftungen — die Seite liest ohnehin nur `.key`.
+  // Same shape as chatOptions.ts: catalogue keys, no finished
+  // labels — the page only reads `.key` anyway.
   DETAIL_LEVELS: [
     { key: "compact", labelKey: "detailCompact" },
     { key: "normal", labelKey: "detailNormal" },
@@ -896,10 +896,10 @@ describe("SessionsPage — center view (Chat/Terminal) wiring and hasTranscript 
     );
   });
 
-  // Ein Agent mit `headless_chat` faehrt ueber ACP und schreibt in dieselbe
-  // omp-Transkript-Ablage (Spec docs/specs/chat-over-acp.md) — der Chat ist
-  // dort die EINZIGE Oberflaeche. Faengt ihn die Host-Regel als
-  // „kein Transkript" ab, steht er stumm im Terminal, das nichts faehrt.
+  // An agent with `headless_chat` runs via ACP and writes into the same
+  // omp transcript store (spec docs/specs/chat-over-acp.md) — there the chat is
+  // the ONLY surface. If the host rule catches it as
+  // "no transcript", it sits silently in the terminal, which runs nothing.
   it("passes hasTranscript=true for a headless (ACP) host agent", async () => {
     vi.spyOn(api.agents, "listDockerSessions").mockResolvedValue([]);
     vi.spyOn(api.agents, "listHostSessions").mockResolvedValue([
@@ -1158,10 +1158,10 @@ describe("SessionsPage — islands sit a step above the page ground", () => {
     expect(chat.className).toContain("md:bg-transparent");
     expect(screen.getByTestId("chat-island").className).not.toMatch(/md:border|md:rounded/);
 
-    // Operator-Befund 18.08.2026: der Seiten-Grund darf keine eigene deckende
-    // Flaeche malen. Tat er es (bgDeep), uebermalte er den App-Hintergrund samt
-    // AmbientBackground-Verlauf und stand als hartes Schwarz rund um die Inseln.
-    // Der Grund bleibt transparent, die Insel behaelt ihren Tonschritt.
+    // Operator finding 2026-08-18: the page background must not paint an opaque
+    // surface of its own. When it did (bgDeep), it painted over the app background including the
+    // AmbientBackground gradient and stood as hard black around the islands.
+    // The background stays transparent, the island keeps its tone step.
     const ground = chat.parentElement?.parentElement as HTMLElement;
     expect(ground.style.background).toBe("");
     expect(ground.style.backgroundColor).toBe("");

@@ -1,5 +1,5 @@
 /**
- * FleetStage — Duo→Solo-Übergang unter `prefers-reduced-motion: reduce`
+ * FleetStage — Duo→Solo transition under `prefers-reduced-motion: reduce`
  * (PR 6 "Schliff"): `cardMotionProps` in `FleetStage.tsx`/`Stage.tsx` passes
  * `{}` when `useReducedMotion()` is true, so the `motion.div` card wrapper
  * gets no `initial`/`animate`/`exit`/`layout` at all — no animation runs.

@@ -1,17 +1,17 @@
 /**
- * HostRecipeSwitcher — Vorflug-Hinweise (Rezept-Umschalter P4).
+ * HostRecipeSwitcher — pre-flight hints (recipe switcher P4).
  *
- * Das Backend rechnet die Kapazität fertig aus (`capacity.warnings`); die
- * Oberfläche zeigt die Sätze, sie rechnet NICHTS nach. Abgedeckt:
- *   1. Warnungen stehen als Hinweistext unter dem Eintrag in der Liste
- *   2. ohne Warnungen gibt es keinen Hinweistext
- *   3. die Warnungen stehen auch in der Bestätigungszeile — dort, wo geklickt wird
- *   4. ein harter Verstoss läuft über `startable:false` + `reason` (wie bisher),
- *      die Warnungen daneben verschwinden dadurch nicht
- *   5. ein altes Backend ohne `capacity` bricht nichts
+ * The backend computes the capacity completely (`capacity.warnings`); the
+ * UI shows the sentences, it recalculates NOTHING. Covered:
+ *   1. warnings appear as hint text under the entry in the list
+ *   2. without warnings there is no hint text
+ *   3. the warnings also appear in the confirm row — where the click happens
+ *   4. a hard violation goes via `startable:false` + `reason` (as before),
+ *      the warnings next to it do not disappear because of that
+ *   5. an old backend without `capacity` breaks nothing
  *
- * Sabotage-Probe (gefahren 05.09.): `capacityWarnings` auf `[]` gesetzt →
- * 4 von 7 Tests fallen (Helfer, Liste, harter Verstoss, Bestätigungszeile).
+ * Sabotage probe (run 05.09.): `capacityWarnings` set to `[]` →
+ * 4 of 7 tests fail (helper, list, hard violation, confirm row).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
@@ -29,9 +29,9 @@ function makeRecipe(over: Partial<HostRecipe> & { slug: string }): HostRecipe {
   };
 }
 
-const TIGHT = "Box 'box-a': nur 20 GB frei, Start kann am Speicher scheitern.";
-const UNKNOWN = "Box 'box-b': Kapazität unbekannt (keine Telemetrie).";
-const TOO_SMALL = "Box 'box-a' hat 60 GB, Rezept braucht 100 GB.";
+const TIGHT = "Box 'box-a': only 20 GB free, start may fail on memory.";
+const UNKNOWN = "Box 'box-b': capacity unknown (no telemetry).";
+const TOO_SMALL = "Box 'box-a' has 60 GB, recipe needs 100 GB.";
 
 const WARNED = makeRecipe({
   slug: "recipe-warned", display_name: "Recipe Warned",
@@ -67,11 +67,11 @@ async function openList() {
 }
 
 describe("capacityWarnings", () => {
-  it("liefert die Sätze des Backends unverändert", () => {
+  it("passes the backend's sentences through unchanged", () => {
     expect(capacityWarnings(WARNED)).toEqual([TIGHT, UNKNOWN]);
   });
 
-  it("ist leer, wenn das Backend das Feld nicht schickt", () => {
+  it("is empty when the backend does not send the field", () => {
     expect(capacityWarnings(LEGACY)).toEqual([]);
   });
 });
@@ -82,7 +82,7 @@ describe("HostRecipeSwitcher — Vorflug-Hinweise", () => {
     vi.spyOn(api.hosts, "recipes").mockResolvedValue(FIXTURE as never);
   });
 
-  it("zeigt die Warnungen unter dem Eintrag", async () => {
+  it("shows the warnings under the entry", async () => {
     renderWithQuery(<HostRecipeSwitcher hostId="id-box-a" />);
     await openList();
 
@@ -91,7 +91,7 @@ describe("HostRecipeSwitcher — Vorflug-Hinweise", () => {
     expect(hint.textContent).toContain(UNKNOWN);
   });
 
-  it("zeigt keinen Hinweis ohne Warnungen — und keinen bei altem Backend", async () => {
+  it("shows no hint without warnings — and none with an old backend", async () => {
     renderWithQuery(<HostRecipeSwitcher hostId="id-box-a" />);
     await openList();
 
@@ -99,7 +99,7 @@ describe("HostRecipeSwitcher — Vorflug-Hinweise", () => {
     expect(screen.queryByTestId("recipe-capacity-recipe-legacy")).toBeNull();
   });
 
-  it("zeigt beim harten Verstoss den Grund UND die Warnung", async () => {
+  it("shows both the reason AND the warning on a hard violation", async () => {
     renderWithQuery(<HostRecipeSwitcher hostId="id-box-a" />);
     await openList();
 
@@ -108,7 +108,7 @@ describe("HostRecipeSwitcher — Vorflug-Hinweise", () => {
     expect(screen.getByTestId("recipe-option-recipe-blocked")).toBeDisabled();
   });
 
-  it("wiederholt die Warnungen in der Bestätigungszeile", async () => {
+  it("repeats the warnings in the confirm row", async () => {
     renderWithQuery(<HostRecipeSwitcher hostId="id-box-a" />);
     await openList();
     await act(async () => { screen.getByTestId("recipe-option-recipe-warned").click(); });
@@ -116,11 +116,11 @@ describe("HostRecipeSwitcher — Vorflug-Hinweise", () => {
     const hint = await screen.findByTestId("recipe-confirm-capacity");
     expect(hint.textContent).toContain(TIGHT);
     expect(hint.textContent).toContain(UNKNOWN);
-    // Gewarnt ist nicht gesperrt — der Knopf bleibt klickbar.
+    // Warned is not locked — the button stays clickable.
     expect(screen.getByTestId("recipe-confirm-start")).not.toBeDisabled();
   });
 
-  it("zeigt in der Bestätigungszeile nichts, wenn es nichts zu warnen gibt", async () => {
+  it("shows nothing in the confirm row when there is nothing to warn about", async () => {
     renderWithQuery(<HostRecipeSwitcher hostId="id-box-a" />);
     await openList();
     await act(async () => { screen.getByTestId("recipe-option-recipe-clean").click(); });

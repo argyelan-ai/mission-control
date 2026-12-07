@@ -188,7 +188,7 @@ describe("ProgressTracker — final (never success before the agent said so)", (
     t.forwarded(false, 0);
     t.observe(snap(state("working")), 1000);
     expect(t.guardArmed()).toBe(true);
-    const reply = msg("Die Schleife ist durch. Alles grün.");
+    const reply = msg("Die Schleife ist durch. Alles grün."); // lang-de-ok
     expect(kinds(t.observe(snap(state("idle"), [reply]), 40_000))).toEqual([]);
     // A flicker back to working cancels the pending final.
     t.observe(snap(state("working"), [reply]), 40_500);
@@ -197,7 +197,7 @@ describe("ProgressTracker — final (never success before the agent said so)", (
     expect(t.tick(41_000 + FINAL_SETTLE_MS - 1)).toEqual([]);
     const out = t.tick(41_000 + FINAL_SETTLE_MS);
     expect(kinds(out)).toEqual(["final"]);
-    expect(out[0].req.text).toBe("Die Schleife ist durch. Alles grün.");
+    expect(out[0].req.text).toBe("Die Schleife ist durch. Alles grün."); // lang-de-ok
     expect(out[0].speak).toBe("always");
     expect(t.guardArmed()).toBe(false);
     expect(t.tick(60_000)).toEqual([]); // once only
@@ -291,13 +291,13 @@ describe("ProgressTracker — final reads the turn's answer from its end", () =>
     t.observe(snap(state("working")), 1000);
     const opening = msg("Ich schaue mir zuerst die Logs an. Danach pruefe ich die Konfiguration.");
     const toolCall = tool({ result: "ok" });
-    const result = msg("Der Fehler lag im Zeitstempel-Vergleich. Ich habe ihn behoben.");
+    const result = msg("Der Fehler lag im Zeitstempel-Vergleich. Ich habe ihn behoben."); // lang-de-ok
     t.observe(snap(state("working"), [opening]), 2000);
     t.observe(snap(state("working"), [opening, toolCall]), 3000);
     t.observe(snap(state("idle"), [opening, toolCall, result]), 4000);
     const out = t.tick(4000 + FINAL_SETTLE_MS);
     expect(kinds(out)).toEqual(["final"]);
-    expect(out[0].req.text).toBe("Der Fehler lag im Zeitstempel-Vergleich. Ich habe ihn behoben.");
+    expect(out[0].req.text).toBe("Der Fehler lag im Zeitstempel-Vergleich. Ich habe ihn behoben."); // lang-de-ok
   });
 
   it(`stops putting lines in front once the text reaches ${SHORT_REPLY_CHARS} characters`, () => {
@@ -305,7 +305,7 @@ describe("ProgressTracker — final reads the turn's answer from its end", () =>
     t.observe(snap(state("idle")), 0);
     t.forwarded(false, 0);
     t.observe(snap(state("working")), 1000);
-    const first = msg("Erste Zeile, die nicht mehr gesprochen wird.");
+    const first = msg("Erste Zeile, die nicht mehr gesprochen wird."); // lang-de-ok
     const answer = msg("x".repeat(SHORT_REPLY_CHARS - 12));
     const ack = msg("Gespeichert.");
     t.observe(snap(state("idle"), [first, answer, ack]), 2000);
@@ -374,22 +374,22 @@ describe("speakDecision — never interrupt the operator", () => {
 describe("claimsSuccess — the no-success guard", () => {
   it.each([
     "Erledigt, ich hab's weitergegeben.",
-    "Er ist fertig.",
+    "Er ist fertig.", // lang-de-ok
     "Done!",
     "The tests are finished and everything passed.",
-    "Geschafft, alles grün.",
-    "Das ist abgeschlossen.",
+    "Geschafft, alles grün.", // lang-de-ok
+    "Das ist abgeschlossen.", // lang-de-ok
   ])("flags %s", (s) => expect(claimsSuccess(s)).toBe(true));
 
   it.each([
-    "Noch nicht fertig, er arbeitet noch.",
+    "Noch nicht fertig, er arbeitet noch.", // lang-de-ok
     "Not done yet, he is still working.",
-    "Sobald er fertig ist, sag ich Bescheid.",
+    "Sobald er fertig ist, sag ich Bescheid.", // lang-de-ok
     "I'll tell you when he's done.",
-    "Er ist nicht fertig.",
+    "Er ist nicht fertig.", // lang-de-ok
     "Passed on, he is working on it.",
     "It isn't finished.",
-    "Korrektur: noch nicht erledigt.",
+    "Korrektur: noch nicht erledigt.", // lang-de-ok
   ])("does not flag %s", (s) => expect(claimsSuccess(s)).toBe(false));
 });
 

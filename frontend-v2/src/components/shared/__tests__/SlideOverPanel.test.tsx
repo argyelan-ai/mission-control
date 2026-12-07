@@ -1,10 +1,10 @@
 /**
- * SlideOverPanel — Body-Scroll-Lock (Review #440 Fund 4, 06.09.2026): keiner
- * der fünf Nutzer (BoxCockpit, RuntimeDetailPanel, LoopDetailPanel,
- * RepoDetailPanel, FilePreviewPanel) rief den bestehenden Hook
- * `useBodyScrollLock` auf — der Hintergrund konnte auf iOS unter einem
- * offenen Bottom-Sheet weiterscrollen. Der Hook sitzt jetzt zentral in
- * `SlideOverPanel` selbst, behebt es für alle fünf auf einen Schlag.
+ * SlideOverPanel — body scroll lock (review #440 finding 4, 06.09.2026): none
+ * of the five users (BoxCockpit, RuntimeDetailPanel, LoopDetailPanel,
+ * RepoDetailPanel, FilePreviewPanel) called the existing hook
+ * `useBodyScrollLock` — the background could keep scrolling on iOS under an
+ * open bottom sheet. The hook now sits centrally in
+ * `SlideOverPanel` itself and fixes it for all five in one go.
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { render, cleanup } from "@testing-library/react";
@@ -12,8 +12,8 @@ import { SlideOverPanel } from "../SlideOverPanel";
 
 afterEach(() => {
   cleanup();
-  // Falls ein Test fehlschlägt, bevor unlock() lief — nicht in den nächsten
-  // Test durchsickern lassen.
+  // If a test fails before unlock() ran — do not let it leak into the next
+  // test.
   document.body.style.position = "";
   document.body.style.overflow = "";
 });

@@ -34,7 +34,7 @@ const mkCompatMatrix = (overrides: Partial<CompatMatrix> = {}): CompatMatrix => 
       display_name: "Qwen 3.6",
       protocol: "openai",
       compatible_harnesses: ["openclaude", "omp"],
-      reasons: { claude: "Claude Code unterstützt nur Anthropic-Protokoll-Runtimes" },
+      reasons: { claude: "Claude Code unterstützt nur Anthropic-Protokoll-Runtimes" }, // lang-de-ok: German reason text as the backend sends it
     },
   ],
   ...overrides,
@@ -162,10 +162,10 @@ describe("RuntimeSwitchModal", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  // Slot-Runtime (ADR-078): das Backend lehnt z.B. das Lösen der Bindung
-  // eines omp-Agenten mit 422 ab und schickt den Grund als ganzen Satz.
-  // Der Operator muss den Satz lesen, nicht `API 422: {"detail":…}`.
-  it("zeigt einen 422-Fehler als Satz statt als rohes JSON", async () => {
+  // Slot runtime (ADR-078): the backend rejects e.g. unbinding
+  // an omp agent with 422 and sends the reason as a whole sentence.
+  // The operator must read the sentence, not `API 422: {"detail":…}`.
+  it("shows a 422 error as a sentence instead of raw JSON", async () => {
     vi.spyOn(api.agents, "previewRuntimeSwitch").mockResolvedValue(mkPreview());
     vi.spyOn(api.agents, "runtimeSwitchProgress").mockResolvedValue({ step: null });
     const onConfirm = vi
@@ -200,7 +200,7 @@ describe("RuntimeSwitchModal", () => {
       mkPreview({
         dry_run: false,
         restart_skipped: true,
-        restart_skip_reason: "Task abc123 läuft noch — Neustart übersprungen.",
+        restart_skip_reason: "Task abc123 läuft noch — Neustart übersprungen.", // lang-de-ok: German reason text as the backend sends it
       }),
     );
     renderWithQuery(
@@ -215,7 +215,7 @@ describe("RuntimeSwitchModal", () => {
     await waitFor(() => expect(screen.getByText("Qwen 3.6")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: /switch/i }));
     await waitFor(() => expect(screen.getByTestId("restart-skipped-note")).toBeInTheDocument());
-    expect(screen.getByText(/Neustart übersprungen/)).toBeInTheDocument();
+    expect(screen.getByText(/Neustart übersprungen/)).toBeInTheDocument(); // lang-de-ok: German reason text as the backend sends it
     expect(screen.queryByTestId("restart-done-note")).not.toBeInTheDocument();
   });
 
@@ -680,7 +680,7 @@ describe("RuntimeSwitchModal", () => {
       expect(claudeOption).toBeDisabled();
       expect(claudeOption).toHaveAttribute(
         "title",
-        "Claude Code unterstützt nur Anthropic-Protokoll-Runtimes",
+        "Claude Code unterstützt nur Anthropic-Protokoll-Runtimes", // lang-de-ok: German reason text as the backend sends it
       );
     });
 
@@ -730,7 +730,7 @@ describe("RuntimeSwitchModal", () => {
       const submit = screen.getByRole("button", { name: /switch/i });
       await waitFor(() => expect(submit).toBeDisabled());
       expect(
-        screen.getByText("Claude Code unterstützt nur Anthropic-Protokoll-Runtimes"),
+        screen.getByText("Claude Code unterstützt nur Anthropic-Protokoll-Runtimes"), // lang-de-ok: German reason text as the backend sends it
       ).toBeInTheDocument();
 
       await userEvent.click(submit);

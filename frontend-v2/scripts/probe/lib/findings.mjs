@@ -62,7 +62,7 @@ export function isEmptyPage(mainTextLength, mainInteractive, min = 20) {
  * Sentences that merely mention loading do not count: the text must be short and end in an ellipsis.
  * The source is shared with the browser side (browser.mjs pageBusy).
  */
-export const LOADING_TEXT_RE = /^(?:(?:loading|lade|lädt|laden)\b.{0,40}|.{0,40}\b(?:wird geladen|lädt|loading))\s*(?:…|\.\.\.)$/iu;
+export const LOADING_TEXT_RE = /^(?:(?:loading|lade|lädt|laden)\b.{0,40}|.{0,40}\b(?:wird geladen|lädt|loading))\s*(?:…|\.\.\.)$/iu; // lang-de-ok: bilingual regex
 export function isLoadingText(s) {
   const t = String(s || "").trim().replace(/\s+/g, " ");
   return t.length <= 60 && LOADING_TEXT_RE.test(t);

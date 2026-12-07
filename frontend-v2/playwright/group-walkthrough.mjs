@@ -22,7 +22,7 @@ const OUT = process.env.MC_SHOTS ?? "/tmp/ui-walkthrough";
 const TOKEN = process.env.MC_JWT ?? "";
 
 if (!TOKEN) {
-  console.error("MC_JWT fehlt — ohne Token zeigt die Seite nur den Login.");
+  console.error("MC_JWT missing — without a token the page only shows the login.");
   process.exit(2);
 }
 
@@ -57,11 +57,11 @@ async function durchgang(browser, label, deviceOpts) {
 
   const groups = await api(page, "/api/v1/groups");
   if (!groups?.length) {
-    fehler(`${label}: Gruppen vorhanden`, "Die API liefert keine Gruppe — Durchgang nicht möglich");
+    fehler(`${label}: Groups present`, "The API returns no group — walkthrough not possible");
     await ctx.close();
     return;
   }
-  ok(`${label}: Gruppen vorhanden`, `${groups.length} Gruppen`);
+  ok(`${label}: Groups present`, `${groups.length} Gruppen`);
 
   const sektion = await page.evaluate(() => {
     const box = document.querySelector('[role="listbox"][aria-label="Sessions"]');
@@ -70,8 +70,8 @@ async function durchgang(browser, label, deviceOpts) {
     return { gefunden: i >= 0, position: i, anfang: text.slice(0, 60) };
   });
   sektion.gefunden
-    ? ok(`${label}: Sektion GRUPPEN sichtbar`, `an Position ${sektion.position} der Liste`)
-    : fehler(`${label}: Sektion GRUPPEN sichtbar`, `nicht gefunden, Liste beginnt mit: ${sektion.anfang}`);
+    ? ok(`${label}: GROUPS section visible`, `at position ${sektion.position} of the list`)
+    : fehler(`${label}: GROUPS section visible`, `not found, list starts with: ${sektion.anfang}`);
 
   // 2. Open a group — like a human: click it, do not jump via URL
   // `:visible` is not cosmetic here: the sidebar renders several variants
@@ -85,7 +85,7 @@ async function durchgang(browser, label, deviceOpts) {
   } else {
     await page.goto(`http://localhost/sessions?group=${groups[0].id}`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(3000);
-    fehler(`${label}: Gruppe per Klick öffnen`, "Keine anklickbare Zeile gefunden — per URL geöffnet");
+    fehler(`${label}: Open group by click`, "No clickable row found — opened via URL");
   }
   await shot(page, `${label}-2-raum`);
 
@@ -101,13 +101,13 @@ async function durchgang(browser, label, deviceOpts) {
       zielSichtbar: /Ziel|Goal/i.test(header?.textContent ?? ""),
     };
   });
-  raum.raumDa ? ok(`${label}: Raum geöffnet`, "") : fehler(`${label}: Raum geöffnet`, "kein group-chat-view");
+  raum.raumDa ? ok(`${label}: Room opened`, "") : fehler(`${label}: Room opened`, "no group-chat-view");
   raum.zielSichtbar
-    ? ok(`${label}: Ziel im Kopf sichtbar`, "")
-    : fehler(`${label}: Ziel im Kopf sichtbar`, "keine Ziel-Zeile gefunden");
+    ? ok(`${label}: Goal visible in the header`, "")
+    : fehler(`${label}: Goal visible in the header`, "no goal line found");
   raum.seiteScrollt
-    ? fehler(`${label}: nur der Verlauf scrollt`, "die ganze Seite scrollt — Kopf wandert weg")
-    : ok(`${label}: nur der Verlauf scrollt`, `Verlauf scrollbar: ${raum.verlaufScrollt}`);
+    ? fehler(`${label}: only the history scrolls`, "the whole page scrolls — header moves away")
+    : ok(`${label}: only the history scrolls`, `History scrollable: ${raum.verlaufScrollt}`);
   if (label === "mobil") {
     // On the phone the page runs chromeless; the header row MUST absorb
     // the status bar itself (pt-safe-top).
@@ -120,34 +120,34 @@ async function durchgang(browser, label, deviceOpts) {
   const sysZu = await page.locator('[data-testid="group-system-toggle"]').count();
   const sysOffen = await page.locator('[data-testid="group-system-body"]').count();
   if (sysZu > 0) {
-    ok(`${label}: Runden-Briefe zugeklappt`, `${sysZu} Aufklapper, ${sysOffen} offen`);
+    ok(`${label}: Round briefs collapsed`, `${sysZu} Aufklapper, ${sysOffen} offen`);
     await page.locator('[data-testid="group-system-toggle"]').first().click();
     await page.waitForTimeout(600);
     const jetztOffen = await page.locator('[data-testid="group-system-body"]').count();
     jetztOffen > sysOffen
-      ? ok(`${label}: Auftrag lässt sich aufklappen`, "")
-      : fehler(`${label}: Auftrag lässt sich aufklappen`, "Klick zeigte nichts");
+      ? ok(`${label}: Task can be expanded`, "")
+      : fehler(`${label}: Task can be expanded`, "Click showed nothing");
     await shot(page, `${label}-3-auftrag-offen`);
     await page.locator('[data-testid="group-system-toggle"]').first().click();
     await page.waitForTimeout(400);
   } else {
-    fehler(`${label}: Runden-Briefe zugeklappt`, "kein einziger Aufklapper im Raum");
+    fehler(`${label}: Round briefs collapsed`, "not a single expander in the room");
   }
 
   // 4. Long posts: clamped? expandable?
   const beitragZu = await page.locator('[data-testid="group-contribution-toggle"]').count();
   if (beitragZu > 0) {
-    ok(`${label}: lange Beiträge geklemmt`, `${beitragZu} Aufklapper`);
+    ok(`${label}: long contributions clamped`, `${beitragZu} expanders`);
     const vorher = await page.locator('[data-clamped="true"]').count();
     await page.locator('[data-testid="group-contribution-toggle"]').first().click();
     await page.waitForTimeout(600);
     const nachher = await page.locator('[data-clamped="true"]').count();
     nachher < vorher
-      ? ok(`${label}: Beitrag lässt sich aufklappen`, `${vorher} → ${nachher} geklemmt`)
-      : fehler(`${label}: Beitrag lässt sich aufklappen`, "Klemme blieb bestehen");
+      ? ok(`${label}: Contribution can be expanded`, `${vorher} → ${nachher} clamped`)
+      : fehler(`${label}: Contribution can be expanded`, "Clamp stayed in place");
     await shot(page, `${label}-4-beitrag-offen`);
   } else {
-    ok(`${label}: lange Beiträge geklemmt`, "kein Beitrag über der Schwelle (nach der Kursänderung erwartbar)");
+    ok(`${label}: long contributions clamped`, "no contribution above the threshold (expected after the course change)");
   }
 
   // 5. Ergebnis-Dokument erreichbar?
@@ -156,16 +156,16 @@ async function durchgang(browser, label, deviceOpts) {
     await ergebnisKnopf.first().click();
     await page.waitForTimeout(1800);
     const inhalt = await page.evaluate(() => document.body.innerText.length);
-    ok(`${label}: Ergebnis-Panel öffnet`, `${inhalt} Zeichen auf der Seite`);
+    ok(`${label}: Result panel opens`, `${inhalt} characters on the page`);
     await shot(page, `${label}-5-ergebnis`);
   } else {
-    fehler(`${label}: Ergebnis-Panel öffnet`, "kein Ergebnis-Knopf gefunden");
+    fehler(`${label}: Result panel opens`, "no result button found");
   }
 
   // 6. Composer da und benutzbar?
   const feld = page.locator('textarea').first();
   if (await feld.count()) {
-    await feld.fill("@alle Testeingabe (wird nicht gesendet)");
+    await feld.fill("@alle test input (will not be sent)");
     await page.waitForTimeout(400);
     const wert = await feld.inputValue();
     wert.includes("Testeingabe")
@@ -189,6 +189,6 @@ for (const f of findings) {
   console.log(`${f.ergebnis === "OK" ? "✓" : "✗"} ${f.schritt}${f.detail ? " — " + f.detail : ""}`);
 }
 const fehlerAnzahl = findings.filter((f) => f.ergebnis === "FEHLER").length;
-console.log(`\n${findings.length - fehlerAnzahl} von ${findings.length} Prüfungen bestanden.`);
+console.log(`\n${findings.length - fehlerAnzahl} of ${findings.length} checks passed.`);
 console.log(`Screenshots: ${OUT}`);
 process.exit(fehlerAnzahl > 0 ? 1 : 0);

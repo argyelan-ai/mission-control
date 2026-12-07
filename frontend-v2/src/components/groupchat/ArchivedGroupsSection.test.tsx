@@ -1,10 +1,10 @@
 /**
  * ArchivedGroupsSection — vitest.
  *
- * Abgedeckt: kein leerer Kasten (nichts archiviert → gar nichts), zugeklappt
- * als Grundzustand, Aufklappen zeigt die Zeilen, Zeile öffnet den Raum,
- * „Aus dem Archiv holen" holt zurück OHNE den Raum zu öffnen, Touch-Höhen
- * der Mobil-Variante.
+ * Covered: no empty box (nothing archived → nothing at all), collapsed
+ * as the default state, expanding shows the rows, a row opens the room,
+ * "Restore from archive" brings it back WITHOUT opening the room, touch heights
+ * of the mobile variant.
  */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";

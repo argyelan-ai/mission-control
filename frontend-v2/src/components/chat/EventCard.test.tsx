@@ -1,10 +1,10 @@
 /**
- * EventCard — eine Zeile „von aussen" (Auftrag, Hinweis, Nachricht,
- * Rueckmeldung, System) als zugeklappte Karte mit Motiv.
+ * EventCard — a row "from outside" (job, hint, message,
+ * reply, system) as a collapsed card with a motif.
  *
- * Bis 04.09.2026 sah jede dieser Zeilen gleich aus: Personen-Icon, Dateiname,
- * bis zu zehn Zeilen Rohtext. Die Karte sagt zugeklappt, WAS es ist und
- * WORUM es geht, und zeigt den Text erst auf Wunsch.
+ * Until 04.09.2026 every one of these rows looked the same: person icon, file name,
+ * up to ten lines of raw text. Collapsed, the card says WHAT it is and
+ * WHAT it is about, and shows the text only on request.
  */
 import React from "react";
 import { describe, it, expect } from "vitest";
@@ -21,7 +21,7 @@ function mk(source: MessageSource, overrides: Partial<MessageEvent> = {}): { ev:
     role: "teammate",
     teammate: "task-8a8d2f0e.md",
     source,
-    text: "# Operating Card\nlots of rules\n# New Task: Beweis #414",
+    text: "# Operating Card\nlots of rules\n# New Task: Proof #414",
     model: null,
     sidechain: false,
     ...overrides,
@@ -30,19 +30,19 @@ function mk(source: MessageSource, overrides: Partial<MessageEvent> = {}): { ev:
 
 describe("EventCard", () => {
   it("names the kind, the origin and the title while collapsed", () => {
-    render(<EventCard {...mk({ kind: "task", title: "Beweis #414: Chat-Vorschau" })} live={false} />);
+    render(<EventCard {...mk({ kind: "task", title: "Proof #414: chat preview" })} live={false} />);
     const btn = screen.getByRole("button", { name: /Task/ });
     expect(btn).toHaveAttribute("aria-expanded", "false");
     expect(btn).toHaveTextContent("Mission Control");
-    expect(btn).toHaveTextContent("Beweis #414: Chat-Vorschau");
+    expect(btn).toHaveTextContent("Proof #414: chat preview");
     expect(screen.queryByTestId("teammate-text")).toBeNull();
     expect(screen.getByTestId("motif")).toHaveAttribute("data-kind", "woge");
   });
 
   it("calls a correction re-dispatch a correction, with its task title", () => {
-    render(<EventCard {...mk({ kind: "task", title: "Beweis #414", redispatch: true })} live={false} />);
+    render(<EventCard {...mk({ kind: "task", title: "Proof #414", redispatch: true })} live={false} />);
     const btn = screen.getByRole("button", { name: /Correction/ });
-    expect(btn).toHaveTextContent("Beweis #414");
+    expect(btn).toHaveTextContent("Proof #414");
     expect(btn).not.toHaveTextContent(/^Task/);
     expect(screen.getByTestId("motif")).toHaveAttribute("data-kind", "woge");
   });

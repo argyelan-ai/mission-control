@@ -63,7 +63,7 @@ function scene(name) {
     deliveredAt: ago(1820), startedAt: ago(1800), startKey: ago(1800), endedAt: null, assignee: null,
     outcome: null, deliverables: 0,
   };
-  const events = [msg("m1", 1900, "user", "Kannst du den Bench-Lauf im Auge behalten?"), msg("m2", 1890, "assistant", "Ja — ich melde mich, sobald er fertig ist.")];
+  const events = [msg("m1", 1900, "user", "Can you keep an eye on the bench run?"), msg("m2", 1890, "assistant", "Yes — I will report back as soon as it is done.")];
   let rows = workRows(1700, 220, 6);
   let liveRow = null;
   let engine = null;
@@ -76,12 +76,12 @@ function scene(name) {
     // A finished task seen on (re)load: a card, then the chat goes on.
     Object.assign(stub, { status: "done", live: false, endedAt: ago(300), outcome: "Game page delivered, 1 file.", deliverables: 1 });
     events.push(msg("m3", 200, "user", "Danke — sieht gut aus."));
-    events.push(msg("m4", 190, "assistant", "Gern. Die Seite liegt bei den Ergebnissen."));
+    events.push(msg("m4", 190, "assistant", "Sure. The page is with the results."));
   } else {
     // dividers / header: chat question in the middle of the task, an answer from the chat, more task work
     rows = [...workRows(1700, 700, 12), ...workRows(500, 260, 3)];
     events.push(msg("m3", 600, "user", "Wie weit bist du?"));
-    events.push(msg("m4", 590, "assistant", "Die Aufgabe läuft in ihrer eigenen Session — Szene steht, jetzt die Steuerung."));
+    events.push(msg("m4", 590, "assistant", "The task runs in its own session — scene is set, now the controls."));
   }
   const steps = {
     applies: true, taskId: TASK_ID, status: stub.status, live: stub.live, hasSession: true,

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import en from "../../../../messages/en.json";
 
-// The search box (concept "Neuer Chat und Suche", P5): empty = recent chats,
+// The search box (concept "New chat and search", P5): empty = recent chats,
 // typing = Chats → In messages → Commands → Pages; an agent opens its chat.
 //
 // History kept: the palette used to carry "Approve all approvals" — one
@@ -261,29 +261,29 @@ describe("CommandPalette — 'In messages' (server search)", () => {
   it("asks only from three characters and after the 250 ms pause", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     renderPalette();
-    fireEvent.change(input(), { target: { value: "kü" } });
+    fireEvent.change(input(), { target: { value: "kü" } }); // lang-de-ok: umlaut search term
     await act(async () => { vi.advanceTimersByTime(400); });
     expect(apiMock.chatRecord.search).not.toHaveBeenCalled();
-    fireEvent.change(input(), { target: { value: "küh" } });
-    fireEvent.change(input(), { target: { value: "kühl" } });
+    fireEvent.change(input(), { target: { value: "küh" } }); // lang-de-ok: umlaut search term
+    fireEvent.change(input(), { target: { value: "kühl" } }); // lang-de-ok: umlaut search term
     await act(async () => { vi.advanceTimersByTime(240); });
     expect(apiMock.chatRecord.search).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(20); });
     expect(apiMock.chatRecord.search).toHaveBeenCalledTimes(1);
-    expect(apiMock.chatRecord.search.mock.calls[0][0]).toBe("kühl");
+    expect(apiMock.chatRecord.search.mock.calls[0][0]).toBe("kühl"); // lang-de-ok: umlaut search term
   });
 
   it("shows one hit per chat with the word highlighted; a tap opens the chat", async () => {
     rec.chats = [{ id: "c2", agentDefault: false, legacyAgentId: "a1", pinned: false }];
     rec.search = {
       enabled: true,
-      hits: [{ chatId: "c2", agentId: "a1", snippet: "…print the Kühlstand base", highlight: [11, 20] }],
+      hits: [{ chatId: "c2", agentId: "a1", snippet: "…print the Kühlstand base", highlight: [11, 20] }], // lang-de-ok: umlaut search term
     };
     renderPalette();
-    fireEvent.change(input(), { target: { value: "kühl" } });
+    fireEvent.change(input(), { target: { value: "kühl" } }); // lang-de-ok: umlaut search term
     const hit = await screen.findByTestId("palette-message-hit");
     expect(within(group("palette-group-messages")!).getAllByTestId("palette-message-hit")).toHaveLength(1);
-    expect(hit.querySelector("mark")).toHaveTextContent("Kühlstand");
+    expect(hit.querySelector("mark")).toHaveTextContent("Kühlstand"); // lang-de-ok: umlaut search term
     expect(hit).toHaveTextContent("Cooling stand");
     fireEvent.click(hit);
     expect(nav.push).toHaveBeenCalledWith("/sessions?agent=a1&from=link&chat=c2");
@@ -293,10 +293,10 @@ describe("CommandPalette — 'In messages' (server search)", () => {
     rec.chats = [{ id: "c1", agentDefault: true, legacyAgentId: "a1", pinned: false }];
     rec.search = {
       enabled: true,
-      hits: [{ chatId: "c1", agentId: "a1", eventId: "ev-9", sessionId: "s-old", snippet: "the Kühlstand", highlight: [4, 13] }],
+      hits: [{ chatId: "c1", agentId: "a1", eventId: "ev-9", sessionId: "s-old", snippet: "the Kühlstand", highlight: [4, 13] }], // lang-de-ok: umlaut search term
     };
     renderPalette();
-    fireEvent.change(input(), { target: { value: "kühl" } });
+    fireEvent.change(input(), { target: { value: "kühl" } }); // lang-de-ok: umlaut search term
     fireEvent.click(await screen.findByTestId("palette-message-hit"));
     expect(nav.push).toHaveBeenCalledWith("/sessions?agent=a1&from=link&msg=ev-9&msgChat=c1&msgSession=s-old");
   });

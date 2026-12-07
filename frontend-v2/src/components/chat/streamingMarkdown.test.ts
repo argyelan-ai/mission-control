@@ -3,44 +3,44 @@ import { closeDanglingMarkdown, splitStableMarkdown } from "./streamingMarkdown"
 
 describe("closeDanglingMarkdown", () => {
   it("leaves complete markdown untouched", () => {
-    const md = "Das ist **fett**, *kursiv*, `code` und ~~weg~~.\n\n- eins\n- zwei";
+    const md = "This is **bold**, *italic*, `code` and ~~gone~~.\n\n- one\n- two";
     expect(closeDanglingMarkdown(md)).toBe(md);
   });
 
   it("closes an open bold run so it renders bold, not as asterisks", () => {
-    expect(closeDanglingMarkdown("Das ist **wichtig")).toBe("Das ist **wichtig**");
+    expect(closeDanglingMarkdown("This is **important")).toBe("This is **important**");
   });
 
   it("closes before trailing whitespace (a closer after a space would not close)", () => {
-    expect(closeDanglingMarkdown("Das ist **sehr wichtig ")).toBe("Das ist **sehr wichtig**");
+    expect(closeDanglingMarkdown("This is **very important ")).toBe("This is **very important**");
   });
 
   it("drops an opener with nothing after it yet", () => {
-    expect(closeDanglingMarkdown("Das ist **")).toBe("Das ist ");
-    expect(closeDanglingMarkdown("Das ist *")).toBe("Das ist ");
+    expect(closeDanglingMarkdown("This is **")).toBe("This is ");
+    expect(closeDanglingMarkdown("This is *")).toBe("This is ");
   });
 
   it("closes nested emphasis in the right order", () => {
-    expect(closeDanglingMarkdown("**fett und *kursiv")).toBe("**fett und *kursiv***");
+    expect(closeDanglingMarkdown("**bold and *italic")).toBe("**bold and *italic***");
   });
 
   it("closes an open italic and strikethrough", () => {
-    expect(closeDanglingMarkdown("ein *Wort")).toBe("ein *Wort*");
-    expect(closeDanglingMarkdown("ein ~~Wort")).toBe("ein ~~Wort~~");
+    expect(closeDanglingMarkdown("a *word")).toBe("a *word*");
+    expect(closeDanglingMarkdown("a ~~word")).toBe("a ~~word~~");
   });
 
   it("closes an open inline code span", () => {
-    expect(closeDanglingMarkdown("starte `npm run")).toBe("starte `npm run`");
-    expect(closeDanglingMarkdown("starte `")).toBe("starte ");
+    expect(closeDanglingMarkdown("start `npm run")).toBe("start `npm run`");
+    expect(closeDanglingMarkdown("start `")).toBe("start ");
   });
 
   it("does not treat list bullets, lone stars or snake_case as emphasis", () => {
-    const md = "* eins\n* zwei mit snake_case_name und 2 * 3";
+    const md = "* one\n* two with snake_case_name and 2 * 3";
     expect(closeDanglingMarkdown(md)).toBe(md);
   });
 
   it("ignores markers inside a closed code span", () => {
-    expect(closeDanglingMarkdown("nutze `a**b` hier")).toBe("nutze `a**b` hier");
+    expect(closeDanglingMarkdown("use `a**b` here")).toBe("use `a**b` here");
   });
 
   it("closes an open code fence and leaves its content alone", () => {
@@ -48,11 +48,11 @@ describe("closeDanglingMarkdown", () => {
   });
 
   it("keeps a closed code fence and only fixes text after it", () => {
-    expect(closeDanglingMarkdown("```\nx * y\n```\n\nund **das")).toBe("```\nx * y\n```\n\nund **das**");
+    expect(closeDanglingMarkdown("```\nx * y\n```\n\nand **that")).toBe("```\nx * y\n```\n\nand **that**");
   });
 
   it("only touches the last block — earlier paragraphs are complete", () => {
-    expect(closeDanglingMarkdown("Absatz mit 2 * 3\n\nneu **fett")).toBe("Absatz mit 2 * 3\n\nneu **fett**");
+    expect(closeDanglingMarkdown("Paragraph with 2 * 3\n\nnew **bold")).toBe("Paragraph with 2 * 3\n\nnew **bold**");
   });
 
   it("handles empty text", () => {
@@ -62,19 +62,19 @@ describe("closeDanglingMarkdown", () => {
 
 describe("splitStableMarkdown", () => {
   it("splits at the last blank line: finished blocks vs the block being written", () => {
-    expect(splitStableMarkdown("Eins.\n\nZwei.\n\nDrei wird gera")).toEqual({
-      stable: "Eins.\n\nZwei.\n\n",
-      tail: "Drei wird gera",
+    expect(splitStableMarkdown("One.\n\nTwo.\n\nThree is being wri")).toEqual({
+      stable: "One.\n\nTwo.\n\n",
+      tail: "Three is being wri",
     });
   });
 
   it("has no stable part while the first block is still being written", () => {
-    expect(splitStableMarkdown("Erster Satz")).toEqual({ stable: "", tail: "Erster Satz" });
+    expect(splitStableMarkdown("First sentence")).toEqual({ stable: "", tail: "First sentence" });
   });
 
   it("never splits inside a code fence", () => {
-    const md = "Vorher\n\n```\na\n\nb";
-    expect(splitStableMarkdown(md)).toEqual({ stable: "Vorher\n\n", tail: "```\na\n\nb" });
+    const md = "Before\n\n```\na\n\nb";
+    expect(splitStableMarkdown(md)).toEqual({ stable: "Before\n\n", tail: "```\na\n\nb" });
   });
 
   it("never splits a list (a loose list renders differently when cut in two)", () => {
@@ -83,8 +83,8 @@ describe("splitStableMarkdown", () => {
   });
 
   it("never splits before an indented continuation", () => {
-    const md = "Intro\n\n- a\n\n  weiter";
-    expect(splitStableMarkdown(md)).toEqual({ stable: "Intro\n\n", tail: "- a\n\n  weiter" });
+    const md = "Intro\n\n- a\n\n  further";
+    expect(splitStableMarkdown(md)).toEqual({ stable: "Intro\n\n", tail: "- a\n\n  further" });
   });
 
   it("stable + tail is always the whole text", () => {

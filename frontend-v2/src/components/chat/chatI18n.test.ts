@@ -1,27 +1,27 @@
 /**
- * Zaun gegen fest verdrahtete Bedienoberflächen-Texte im Chat-Bereich.
+ * Fence against hard-wired UI texts in the chat area.
  *
- * `docs/i18n.md` verlangt `t()` für neue UI-Texte. Der Befund aus dem Review
- * zu PR #331 war genau das: `aria-label="Detailgrad"` stand deutsch in der
- * englischen Standard-Oberfläche. Ein Test, der nur die Labels selbst prüft,
- * fängt den nächsten Rückfall nicht — dieser hier prüft die REGEL.
+ * `docs/i18n.md` requires `t()` for new UI texts. The finding from the review
+ * of PR #331 was exactly that: `aria-label="Detailgrad"` was German in the
+ * English default UI. A test that only checks the labels themselves
+ * does not catch the next regression — this one checks the RULE.
  *
- * Zwei Zusicherungen pro Datei:
- *  1. keine Zeichenketten-Literale in `aria-label` / `title` / `placeholder`
- *     / `alt` — dort gehört `{t("…")}` hin;
- *  2. kein Umlaut ausserhalb von Kommentaren — die Kommentare dieses
- *     Bereichs schreiben ohnehin `ae/oe/ue`, deutscher Text im Code fällt
- *     damit sofort auf.
+ * Two assertions per file:
+ *  1. no string literals in `aria-label` / `title` / `placeholder`
+ *     / `alt` — `{t("…")}` belongs there;
+ *  2. no umlaut outside of comments — the comments of this
+ *     area write `ae/oe/ue` anyway, so German text in code stands
+ *     out immediately.
  *
- * Lücke gefunden bei der ContextPanel-i18n-Migration (Okt 2026): die Mehrzahl
- * der dort fest verdrahteten Wörter ("Eingabe", "Kontext", "Schliessen",
- * "Quelle", "Frei", "Belegt", "Fenster gesamt", "unbekannt" — und in
- * claudeCommands.ts "Modell wechseln", "Kontext komprimieren" etc.) hat GAR
- * KEINEN Umlaut, die Sabotage-Probe mit "Schliessen" lief durch Zusicherung 2
- * also unbemerkt durch. Zusicherung 3 unten schliesst diese Lücke gezielt für
- * genau die Woerter, die in diesem Fund zurueckfielen — kein allgemeiner
- * Woerterbuch-Scan (zu viele False-Positives in TSX mit Generics), sondern
- * die konkreten Strings dieses Rueckfalls, dauerhaft verboten.
+ * Gap found in the ContextPanel i18n migration (Oct 2026): most
+ * of the hard-wired words there ("Eingabe", "Kontext", "Schliessen",
+ * "Quelle", "Frei", "Belegt", "Fenster gesamt", "unbekannt" — and in
+ * claudeCommands.ts "Modell wechseln", "Kontext komprimieren" etc.) have NO
+ * umlaut at all, so the sabotage probe with "Schliessen" slipped through assertion 2
+ * unnoticed. Assertion 3 below closes this gap specifically for
+ * exactly the words that regressed in this finding — not a general
+ * dictionary scan (too many false positives in TSX with generics), but
+ * the concrete strings of this regression, permanently forbidden.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -31,14 +31,14 @@ import { SLASH_COMMANDS } from "../../lib/claudeCommands";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-// Die vier Bedienflächen, die PR #331 angefasst hat, plus die gemeinsame
-// Label-Quelle beider Detailgrad-Schalter.
+// The four UI surfaces that PR #331 touched, plus the shared
+// label source of both detail-level switches.
 const FILES = [
   "ChatView.tsx",
   "Composer.tsx",
   "ChatOptionsSheet.tsx",
-  // Die Fehlerkarte der ACP-Agenten: sie zeigt ihren Text ausschliesslich
-  // ueber `chat.error.*` (Spec docs/specs/chat-over-acp.md).
+  // The error card of the ACP agents: it shows its text exclusively
+  // via `chat.error.*` (spec docs/specs/chat-over-acp.md).
   "ChatErrorCard.tsx",
   // "Send again" (S1-R7): the contract between ChatView and the card, and
   // the notice card, whose sentences without values are translated now.
@@ -59,41 +59,41 @@ const FILES = [
   // hardcoded German ("5 Tools verwendet, 2× nachgedacht") inside every
   // transcript, agent and head alike, in the otherwise-English UI.
   "ToolGroup.tsx",
-  // Die Diff-Ansicht im Chat (Operator-Befund 04.10.2026: „Arbeitsstand",
-  // „Letzter Commit", „Kein Workspace" standen deutsch in der englischen
-  // Oberflaeche — die Datei stand nie auf dieser Liste) samt Panel-Schiene,
-  // Sessions-Seite und der geteilten Diff-Darstellung.
+  // The diff view in the chat (operator finding 2026-10-04: "Arbeitsstand",
+  // "Letzter Commit", "Kein Workspace" were German in the English
+  // UI — the file was never on this list), plus the panel rail,
+  // sessions page and the shared diff rendering.
   "DiffPanel.tsx",
   "PanelButtons.tsx",
   "../git/GitDiffView.tsx",
   "../../app/sessions/page.tsx",
-  // Das Kontext-Panel hinter dem Ring im Composer: stand bis zum Fund fest
-  // deutsch ("Eingabe", "Frei", "Schliessen", ...) in der sonst zweisprachigen
-  // Oberflaeche.
+  // The context panel behind the ring in the composer: until the finding it was hard-wired
+  // German ("Eingabe", "Frei", "Schliessen", ...) in the otherwise bilingual
+  // UI.
   "ContextPanel.tsx",
-  // claudeCommands.ts (die statische Slash-Kommando-Liste und das
-  // CLAUDE_MODELS-Array, die der Composer fuer "/"-Palette + Modell-Switcher
-  // einbindet) steht bewusst NICHT in dieser Liste: CLAUDE_MODELS trägt
-  // `label: "Opus"/"Sonnet"/"Haiku"/"Default"` — Markennamen, in beiden
-  // Sprachen identisch (wie "CLI"), kein Rueckfall. Die generische
-  // `label:`-Zusicherung oben kann Markennamen nicht von echten
-  // deutschen Labels unterscheiden; claudeCommands.ts bekommt dafuer die
-  // praeziseren, dediziert gebauten Zusicherungen weiter unten
-  // (Rueckfall-Strings + descriptionKey/description-Form).
+  // claudeCommands.ts (the static slash-command list and the
+  // CLAUDE_MODELS array that the composer uses for the "/" palette + model switcher)
+  // is deliberately NOT on this list: CLAUDE_MODELS carries
+  // `label: "Opus"/"Sonnet"/"Haiku"/"Default"` — brand names, identical in both
+  // languages (like "CLI"), no regression. The generic
+  // `label:` assertion above cannot tell brand names from real
+  // German labels; claudeCommands.ts gets the more precise, dedicated
+  // assertions further down for that
+  // (regression strings + descriptionKey/description shape).
 ];
 
 function read(rel: string): string {
   return readFileSync(join(HERE, rel), "utf-8");
 }
 
-/** Blockkommentare und ganze Kommentarzeilen raus — der Rest ist Code. */
+/** Strip block comments and whole comment lines — the rest is code. */
 function stripComments(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^[ \t]*\/\/.*$/gm, "");
 }
 
-describe("Chat-Oberfläche — keine fest verdrahteten Texte", () => {
+describe("Chat UI — no hard-wired texts", () => {
   for (const rel of FILES) {
     it(`${rel}: aria-label/title/placeholder kommen aus t()`, () => {
       const code = stripComments(read(rel));
@@ -102,25 +102,25 @@ describe("Chat-Oberfläche — keine fest verdrahteten Texte", () => {
       expect(literals).toEqual([]);
     });
 
-    // Der Umlaut-Test allein liess „Arbeitsstand" und „Kein Workspace"
-    // durch. Diese zwei Muster fangen Text, der als JSX-Knoten oder als
-    // `label: "…"` im Code steht. Erlaubt bleiben Maschinen-Kuerzel ohne
-    // Kleinbuchstaben (Git-Status „A"/„M", Datei-Marke „IMG").
-    it(`${rel}: kein Wort als JSX-Text oder label-Literal`, () => {
+    // The umlaut test alone let "Arbeitsstand" and "Kein Workspace"
+    // through. These two patterns catch text that sits in the code as a JSX node or as
+    // `label: "…"`. Machine abbreviations without
+    // lowercase letters stay allowed (git status "A"/"M", file mark "IMG").
+    it(`${rel}: no word as JSX text or label literal`, () => {
       const code = stripComments(read(rel));
-      const jsxText = [...code.matchAll(/>\s*([A-Za-zÄÖÜäöüß][^<>{}=;()&|]*?)\s*<\//g)]
+      const jsxText = [...code.matchAll(/>\s*([A-Za-zÄÖÜäöüß][^<>{}=;()&|]*?)\s*<\//g)] // lang-de-ok: umlaut detector
         .map((m) => m[1])
-        .filter((txt) => /[a-zäöüß]/.test(txt));
-      const labels = [...code.matchAll(/\blabel:\s*"([^"]*[a-zäöüß][^"]*)"/g)].map((m) => m[1]);
+        .filter((txt) => /[a-zäöüß]/.test(txt)); // lang-de-ok: umlaut detector
+      const labels = [...code.matchAll(/\blabel:\s*"([^"]*[a-zäöüß][^"]*)"/g)].map((m) => m[1]); // lang-de-ok: umlaut detector
       expect([...jsxText, ...labels]).toEqual([]);
     });
 
-    it(`${rel}: kein deutscher Text im Code`, () => {
+    it(`${rel}: no German text in the code`, () => {
       const code = stripComments(read(rel));
       const german = code
         .split("\n")
         .map((line, i) => ({ line, no: i + 1 }))
-        .filter(({ line }) => /[äöüÄÖÜß]/.test(line))
+        .filter(({ line }) => /[äöüÄÖÜß]/.test(line)) // lang-de-ok: umlaut detector
         .map(({ line, no }) => `${no}: ${line.trim()}`);
       expect(german).toEqual([]);
     });
@@ -128,9 +128,9 @@ describe("Chat-Oberfläche — keine fest verdrahteten Texte", () => {
 });
 
 /**
- * Konkrete Rückfall-Woerter des ContextPanel-/claudeCommands-Funds (Okt
- * 2026) — siehe Datei-Kopfkommentar. Umlaut-frei, darum eine eigene Liste
- * statt sich auf Zusicherung 2 oben zu verlassen.
+ * Concrete regression words of the ContextPanel/claudeCommands finding (Oct
+ * 2026) — see the file header comment. Umlaut-free, hence a separate list
+ * instead of relying on assertion 2 above.
  */
 const REGRESSION_STRINGS: Record<string, string[]> = {
   "ContextPanel.tsx": [
@@ -149,7 +149,7 @@ const REGRESSION_STRINGS: Record<string, string[]> = {
   ],
   "../../lib/claudeCommands.ts": [
     "Modell wechseln",
-    "Verlauf löschen",
+    "Verlauf löschen", // lang-de-ok: forbidden German regression string
     "Kontext komprimieren",
     "Kontext-Nutzung anzeigen",
     "Session-Status anzeigen",
@@ -157,9 +157,9 @@ const REGRESSION_STRINGS: Record<string, string[]> = {
   ],
 };
 
-describe("ContextPanel / claudeCommands — Rückfall-Strings bleiben draussen", () => {
+describe("ContextPanel / claudeCommands — regression strings stay out", () => {
   for (const [rel, strings] of Object.entries(REGRESSION_STRINGS)) {
-    it(`${rel}: keines der frueher fest verdrahteten Woerter ist zurueck`, () => {
+    it(`${rel}: none of the formerly hard-wired words is back`, () => {
       const code = stripComments(read(rel));
       const found = strings.filter((s) => code.includes(s));
       expect(found).toEqual([]);
@@ -168,29 +168,29 @@ describe("ContextPanel / claudeCommands — Rückfall-Strings bleiben draussen",
 });
 
 /**
- * claudeCommands.ts — die statische Slash-Liste traegt einen i18n-Schluessel,
- * nie einen rohen Text. Der Fund war genau das: `description: "Modell
- * wechseln"` statt `descriptionKey: "model"`. Diese Zusicherung prueft die
- * FORM (Schluessel vorhanden, kein roher Text), unabhaengig von der Sprache —
- * ein englischer Rueckfall ("description: 'Switch model'") faellt genauso
- * durch wie ein deutscher.
+ * claudeCommands.ts — the static slash list carries an i18n key,
+ * never raw text. The finding was exactly that: `description: "Modell
+ * wechseln"` instead of `descriptionKey: "model"`. This assertion checks the
+ * SHAPE (key present, no raw text), independent of the language —
+ * an English regression ("description: 'Switch model'") fails just like
+ * a German one.
  */
-describe("claudeCommands — statische Slash-Liste trägt descriptionKey, nie Text", () => {
-  it("jeder statische Eintrag hat descriptionKey und keine literale description", () => {
+describe("claudeCommands — static slash list carries descriptionKey, never text", () => {
+  it("every static entry has a descriptionKey and no literal description", () => {
     for (const cmd of SLASH_COMMANDS) {
-      expect(cmd.descriptionKey, `${cmd.command} hat keinen descriptionKey`).toBeTruthy();
-      expect(cmd.description, `${cmd.command} darf keine literale description tragen`).toBeUndefined();
+      expect(cmd.descriptionKey, `${cmd.command} has no descriptionKey`).toBeTruthy();
+      expect(cmd.description, `${cmd.command} must not carry a literal description`).toBeUndefined();
     }
   });
 });
 
 /**
- * `chat.error.*` — EN/DE-Schluesselgleichheit.
+ * `chat.error.*` — EN/DE key parity.
  *
- * Die Fehlerkarte schlaegt `chat.error.<code>` nach und faellt auf
- * `chat.error.generic` zurueck. Fehlt ein Schluessel in nur EINEM Baum, steht
- * auf Deutsch der rohe Punkt-Pfad im Chat (next-intl-Rueckfall) — das liest
- * sich als kaputte Oberflaeche, nicht als englischer Rest.
+ * The error card looks up `chat.error.<code>` and falls back to
+ * `chat.error.generic`. If a key is missing in only ONE tree, the raw dot path
+ * shows up in the chat in German (next-intl fallback) — that reads
+ * as a broken UI, not as an English leftover.
  */
 import en from "../../../messages/en.json";
 import de from "../../../messages/de.json";
@@ -257,8 +257,8 @@ describe("chat.error — EN/DE", () => {
 });
 
 /**
- * Diff-Ansicht, Panel-Schiene, geteilte Diff-Darstellung — EN/DE gleich.
- * Ein Schluessel nur in EN zeigte auf Deutsch den rohen Punkt-Pfad.
+ * Diff view, panel rail, shared diff rendering — EN/DE equal.
+ * A key only in EN showed the raw dot path in German.
  */
 function flatten(tree: unknown, prefix = ""): Record<string, unknown> {
   if (typeof tree !== "object" || tree === null) return { [prefix]: tree };

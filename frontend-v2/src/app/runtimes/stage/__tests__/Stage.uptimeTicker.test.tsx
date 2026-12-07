@@ -1,21 +1,21 @@
 /**
- * Stage — 60s-Ticker für die Laufzeit-Ecke (Review-Nachtrag zu #446).
+ * Stage — 60s ticker for the runtime corner (review follow-up to #446).
  *
- * TanStack Query's `structuralSharing` hält die Objekt-Referenz eines Polls
- * stabil, solange sich sein Inhalt nicht ändert — die Karten-eigene
- * Puls-Abfrage (`refetchInterval: 5_000`) refetcht zwar ständig, liefert im
- * Leerlauf aber denselben Inhalt und löst darum KEIN Re-Render aus. Ohne
- * einen eigenen Ticker bliebe "up X" stehen, bis zufällig eine andere Query
- * einen echten Wertwechsel bringt. Dieser Test hält ALLE anderen Queries
- * absichtlich exakt gleich über die Zeit (keine neuen Werte), damit ein
- * grün laufender Test wirklich den `useEffect`/`setInterval`-Ticker beweist
- * und nicht zufällig einen anderen Re-Render-Pfad trifft.
+ * TanStack Query's `structuralSharing` keeps the object reference of a poll
+ * stable as long as its content does not change — the card's own
+ * pulse query (`refetchInterval: 5_000`) refetches constantly, but when idle
+ * returns the same content and therefore triggers NO re-render. Without
+ * a ticker of its own, "up X" would stay put until some other query
+ * happens to bring a real value change. This test deliberately keeps ALL other
+ * queries exactly the same over time (no new values), so that a
+ * green test really proves the `useEffect`/`setInterval` ticker
+ * and does not accidentally hit another re-render path.
  *
- * Eigene Datei statt ein Fall in Stage.test.tsx: Fake-Timer + Framer
- * Motion's AnimatePresence/rAF vertragen sich schlecht (gleiches Problem wie
- * ToastRenderer.test.tsx) — der lokale framer-motion-Mock hier (Props weg,
- * kein Exit) soll nicht die anderen 11 echten-Timer-Fälle in Stage.test.tsx
- * mitbetreffen, darum ein separates Modul.
+ * Own file instead of a case in Stage.test.tsx: fake timers + Framer
+ * Motion's AnimatePresence/rAF get along badly (same problem as
+ * ToastRenderer.test.tsx) — the local framer-motion mock here (props dropped,
+ * no exit) should not affect the other 11 real-timer cases in Stage.test.tsx,
+ * hence a separate module.
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

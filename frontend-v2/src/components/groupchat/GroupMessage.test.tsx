@@ -4,8 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { GroupMessage, contributionExcerpt } from "./GroupMessage";
 import type { GroupMessage as GroupMessageData } from "@/lib/groupTypes";
 
-// Die Kachel holt Bild-Bytes mit Bearer-Header; im Test gibt es keinen
-// Server — der Hook liefert direkt eine fertige Blob-URL.
+// The tile fetches image bytes with a bearer header; in the test there is no
+// server — the hook directly returns a ready blob URL.
 vi.mock("@/hooks/useAuthBlob", () => ({
   useAuthBlob: (url: string | null) => ({ blobUrl: url ? "blob:test" : null, loading: false, error: false }),
 }));
@@ -50,18 +50,18 @@ describe("GroupMessage — agent register", () => {
   });
 
   it("renders the body as markdown, not as literal asterisks", async () => {
-    renderMessage(mkMessage({ body: "Das ist **wichtig**." }));
-    const strong = screen.getByText("wichtig");
+    renderMessage(mkMessage({ body: "This is **important**." }));
+    const strong = screen.getByText("important");
     expect(strong.tagName).toBe("STRONG");
-    expect(screen.queryByText(/\*\*wichtig\*\*/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\*\*important\*\*/)).not.toBeInTheDocument();
   });
 
   it("keeps the header row even after the same speaker — it is the handle to open", () => {
-    // Die Kopfzeile ist der Griff zum Zuklappen. Ohne sie gäbe es nichts zum
-    // Anklicken und der zweite Beitrag desselben Sprechers hätte keinen Absender.
-    renderMessage(mkMessage({ body: "…und weiter." }), { groupWithPrevious: true });
+    // The header line is the handle for collapsing. Without it there would be nothing to
+    // click and the second contribution of the same speaker would have no sender.
+    renderMessage(mkMessage({ body: "…and on." }), { groupWithPrevious: true });
     expect(screen.getByText("Alpha")).toBeInTheDocument();
-    expect(screen.getByTestId("group-contribution-body")).toHaveTextContent("…und weiter.");
+    expect(screen.getByTestId("group-contribution-body")).toHaveTextContent("…and on.");
   });
 
   it("shows the send time as 24h HH:MM in the header", () => {
@@ -83,12 +83,12 @@ describe("GroupMessage — agent register", () => {
   });
 
   it("does not repeat mentions outside the body text", async () => {
-    // Absendername bewusst verschieden vom Erwähnten, sonst zählt die Kopfzeile mit.
+    // Sender name deliberately different from the mentioned one, otherwise the header line counts too.
     renderMessage(mkMessage({ body: "@alpha bitte messen.", mentions: ["alpha"] }), {
       senderName: "Mia",
     });
     await userEvent.setup({ delay: null }).click(screen.getByTestId("group-contribution-toggle"));
-    // Offen weicht der Auszug dem Text — die Erwähnung steht genau einmal da.
+    // When open, the excerpt gives way to the text — the mention appears exactly once.
     expect(screen.getAllByText(/alpha/i)).toHaveLength(1);
     expect(screen.getByText("@alpha bitte messen.")).toBeInTheDocument();
   });
@@ -117,35 +117,35 @@ describe("GroupMessage — own message register", () => {
 
 describe("GroupMessage — system register", () => {
   it("centers the round letter in quiet mono type and keeps it whole", () => {
-    const brief = "Runde 2 abgeschlossen.\nErgebnis aktualisiert.";
+    const brief = "Round 2 finished.\nResult updated.";
     renderMessage(mkMessage({ sender_type: "system", sender_id: null, body: brief }));
     const el = screen.getByTestId("group-message-system");
     expect(el.className).toContain("text-center");
     expect(el.className).toContain("font-mono");
     expect(el.className).toContain("whitespace-pre-wrap");
-    expect(el).toHaveTextContent("Ergebnis aktualisiert.");
+    expect(el).toHaveTextContent("Result updated.");
   });
 
   it("folds a long system letter away instead of walling the transcript", () => {
-    // Verhalten bewusst geaendert (Operator-Wunsch 21.08.2026): frueher lief
-    // der Rundenbrief in voller Laenge zwischen den Beitraegen — auf dem
-    // Handy mehrere Bildschirme Maschinen-Text. Nichts geht verloren: der
-    // Knopf traegt die erste Zeile, ein Klick zeigt alles.
-    const long = `Runde 3\n\n${"Sehr ausführlicher Rundenbrief. ".repeat(40)}ENDE`;
+    // Behaviour deliberately changed (operator request 2026-08-21): it used to be that
+    // the round brief ran in full length between the contributions — on a
+    // phone several screens of machine text. Nothing is lost: the
+    // button carries the first line, a click shows everything.
+    const long = `Round 3\n\n${"Very detailed round brief. ".repeat(40)}END`;
     renderMessage(mkMessage({ sender_type: "system", sender_id: null, body: long }));
-    expect(screen.getByTestId("group-system-toggle")).toHaveTextContent("Runde 3");
-    expect(screen.getByTestId("group-message-system")).not.toHaveTextContent(/ENDE$/);
+    expect(screen.getByTestId("group-system-toggle")).toHaveTextContent("Round 3");
+    expect(screen.getByTestId("group-message-system")).not.toHaveTextContent(/END$/);
   });
 
   it("shows no speaker name for a system line", () => {
-    renderMessage(mkMessage({ sender_type: "system", sender_id: null, body: "Gate geöffnet." }));
+    renderMessage(mkMessage({ sender_type: "system", sender_id: null, body: "Gate opened." }));
     expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
   });
 });
 
 describe("GroupMessage — pending", () => {
   it("dims an unconfirmed message and says what it is waiting for", () => {
-    renderMessage(mkMessage({ sender_type: "user", body: "Noch unbestätigt", pending: true }), {
+    renderMessage(mkMessage({ sender_type: "user", body: "Not yet confirmed", pending: true }), {
       isOwn: true,
     });
     const bubble = screen.getByTestId("group-message-user");
@@ -154,7 +154,7 @@ describe("GroupMessage — pending", () => {
   });
 
   it("leaves a confirmed message at full opacity and without a title", () => {
-    renderMessage(mkMessage({ sender_type: "user", body: "Bestätigt" }), { isOwn: true });
+    renderMessage(mkMessage({ sender_type: "user", body: "Confirmed" }), { isOwn: true });
     const bubble = screen.getByTestId("group-message-user");
     expect(bubble.style.opacity).toBe("");
     expect(bubble).not.toHaveAttribute("title");
@@ -163,7 +163,7 @@ describe("GroupMessage — pending", () => {
 
 describe("GroupMessage — lange System-Nachrichten", () => {
   const longBody = [
-    "# Gruppe: Spark-Standard — Runde 2/3",
+    "# Group: Spark-Standard — Round 2/3",
     "",
     "## Ziel",
     "Entscheide, ob DFlash2 Standard wird.",
@@ -182,7 +182,7 @@ describe("GroupMessage — lange System-Nachrichten", () => {
       />,
     );
     expect(screen.getByTestId("group-system-toggle")).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText("Gruppe: Spark-Standard — Runde 2/3")).toBeInTheDocument();
+    expect(screen.getByText("Group: Spark-Standard — Round 2/3")).toBeInTheDocument();
     expect(screen.queryByTestId("group-system-body")).not.toBeInTheDocument();
   });
 
@@ -207,9 +207,9 @@ describe("GroupMessage — lange System-Nachrichten", () => {
   it("renders an opened synthesis order as markdown, not as raw text (03.09.2026)", async () => {
     const user = userEvent.setup({ delay: null });
     const body = [
-      "@rex — Synthese-Turn Runde 2/2",
+      "@rex — synthesis turn round 2/2",
       "",
-      "## Beiträge dieser Runde",
+      "## Contributions of this round",
       "",
       "### @beta",
       "Mein Beitrag.",
@@ -232,12 +232,12 @@ describe("GroupMessage — lange System-Nachrichten", () => {
     );
     await user.click(screen.getByTestId("group-system-toggle"));
     const opened = screen.getByTestId("group-system-body");
-    expect(within(opened).getByRole("heading", { name: "Beiträge dieser Runde" })).toBeInTheDocument();
+    expect(within(opened).getByRole("heading", { name: "Contributions of this round" })).toBeInTheDocument();
     expect(within(opened).getByRole("heading", { name: "@beta" })).toBeInTheDocument();
     expect(within(opened).getByRole("table")).toBeInTheDocument();
     expect(within(opened).getByRole("cell", { name: "423" })).toBeInTheDocument();
-    // Die Markdown-Zeichen selbst duerfen nicht mehr sichtbar sein.
-    expect(opened).not.toHaveTextContent("## Beiträge");
+    // The markdown characters themselves must no longer be visible.
+    expect(opened).not.toHaveTextContent("## Contributions");
     expect(opened).not.toHaveTextContent("**Format");
   });
 
@@ -247,7 +247,7 @@ describe("GroupMessage — lange System-Nachrichten", () => {
         message={mkMessage({
           sender_type: "system",
           sender_id: null,
-          body: "⏳ Timeout — übersprungen: @rex (keine Antwort nach 600s).",
+          body: "⏳ Timeout — skipped: @rex (no answer after 600s).",
         })}
         senderName={null}
         senderEmoji={null}
@@ -255,23 +255,23 @@ describe("GroupMessage — lange System-Nachrichten", () => {
       />,
     );
     expect(screen.queryByTestId("group-system-toggle")).not.toBeInTheDocument();
-    expect(screen.getByTestId("group-message-system")).toHaveTextContent("übersprungen: @rex");
+    expect(screen.getByTestId("group-message-system")).toHaveTextContent("skipped: @rex");
   });
 });
 
-describe("GroupMessage — offene Agenten-Beiträge", () => {
-  // Marks Wunsch 08.09.2026: Beiträge stehen von sich aus OFFEN, sauber als
-  // Markdown gesetzt — man liest den Raum wie einen Chat, nicht wie eine
-  // Inbox mit Betreffzeilen. Der Chevron bleibt als Griff zum Zuklappen; die
-  // Kopfzeile zeigt den Auszug dann NUR im zugeklappten Zustand.
+describe("GroupMessage — open agent contributions", () => {
+  // Operator request 2026-09-08: contributions are OPEN by default, rendered cleanly as
+  // markdown — the room reads like a chat, not like an
+  // inbox with subject lines. The chevron stays as the handle for collapsing; the
+  // header line then shows the excerpt ONLY in the collapsed state.
   it("starts open: name, clock and the full markdown body, no excerpt", () => {
-    renderMessage(mkMessage({ body: "Meine Position zuerst.\n\nDas ist **wichtig**." }));
+    renderMessage(mkMessage({ body: "My position first.\n\nThis is **important**." }));
     const toggle = screen.getByTestId("group-contribution-toggle");
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(toggle).toHaveTextContent("Alpha");
-    expect(toggle).not.toHaveTextContent("Meine Position zuerst.");
-    expect(screen.getByTestId("group-contribution-body")).toHaveTextContent("Meine Position zuerst.");
-    expect(screen.getByText("wichtig").tagName).toBe("STRONG");
+    expect(toggle).not.toHaveTextContent("My position first.");
+    expect(screen.getByTestId("group-contribution-body")).toHaveTextContent("My position first.");
+    expect(screen.getByText("important").tagName).toBe("STRONG");
   });
 
   it("folds on click to header + first line and opens again", async () => {
@@ -343,31 +343,31 @@ describe("GroupMessage — offene Agenten-Beiträge", () => {
   });
 
   it("leaves system messages on their own mechanism (regression)", () => {
-    const long = `# Gruppe: Spark — Runde 2/3\n\n${"Auftragstext. ".repeat(60)}`;
+    const long = `# Group: Spark — Round 2/3\n\n${"Task text. ".repeat(60)}`;
     renderMessage(mkMessage({ sender_type: "system", sender_id: null, body: long }));
-    expect(screen.getByTestId("group-system-toggle")).toHaveTextContent("Gruppe: Spark — Runde 2/3");
+    expect(screen.getByTestId("group-system-toggle")).toHaveTextContent("Group: Spark — Round 2/3");
     expect(screen.queryByTestId("group-contribution-toggle")).not.toBeInTheDocument();
   });
 
-  it("führt mehrere Maschinen-Aufträge einer Runde als EINE Zeile", async () => {
+  it("folds several machine tasks of a round into ONE line", async () => {
     const user = userEvent.setup();
     renderMessage(
       mkMessage({
         sender_type: "system",
-        body: "# Gruppe: Test — Runde 1/2\n" + "x".repeat(400),
+        body: "# Group: Test — Round 1/2\n" + "x".repeat(400),
       }),
-      { alsoContains: ["@lead — Synthese-Turn Runde 1/2.\n" + "y".repeat(400)] },
+      { alsoContains: ["@lead — synthesis turn round 1/2.\n" + "y".repeat(400)] },
     );
     expect(screen.getAllByTestId("group-system-toggle")).toHaveLength(1);
     expect(screen.getByTestId("group-system-toggle")).toHaveTextContent("+1");
     await user.click(screen.getByTestId("group-system-toggle"));
     const body = screen.getByTestId("group-system-body");
-    expect(body).toHaveTextContent("Gruppe: Test");
-    expect(body).toHaveTextContent("Synthese-Turn");
+    expect(body).toHaveTextContent("Group: Test");
+    expect(body).toHaveTextContent("synthesis turn");
   });
 });
 
-describe("contributionExcerpt — die eine Zeile auf dem Aufklapper", () => {
+describe("contributionExcerpt — the one line on the expander", () => {
   it("takes the first non-empty line and strips markdown decoration", () => {
     expect(contributionExcerpt("\n\n## **Fazit**: DFlash2 gewinnt\n\nMehr…")).toBe("Fazit: DFlash2 gewinnt");
   });
@@ -387,10 +387,10 @@ describe("contributionExcerpt — die eine Zeile auf dem Aufklapper", () => {
 });
 
 describe("GroupMessage — Bewegung", () => {
-  // design-dna: Micro-Feedback 100-150 ms, Transitions 200-300 ms, nur
-  // transform/opacity, reduced-motion respektieren. Der Chevron DREHT sich
-  // (ein Icon, das rotiert) statt zwischen zwei Icons zu springen; der Körper
-  // faltet sich auf (Unfold) statt zu erscheinen.
+  // design-dna: micro-feedback 100-150 ms, transitions 200-300 ms, only
+  // transform/opacity, respect reduced-motion. The chevron ROTATES
+  // (one icon that rotates) instead of jumping between two icons; the body
+  // unfolds (unfold) instead of appearing.
   it("uses one chevron that rotates closed instead of swapping icons", async () => {
     const user = userEvent.setup({ delay: null });
     renderMessage(mkMessage({ body: "Erste Zeile.\n\nMehr." }));
@@ -408,7 +408,7 @@ describe("GroupMessage — Bewegung", () => {
 
   it("folds the system letter through the same Unfold", async () => {
     const user = userEvent.setup({ delay: null });
-    const long = "# Gruppe: X — Runde 1/2\n\n" + "Zeile.\n".repeat(40);
+    const long = "# Group: X — Round 1/2\n\n" + "Zeile.\n".repeat(40);
     render(
       <GroupMessage
         message={mkMessage({ sender_type: "system", sender_id: null, body: long })}
@@ -424,23 +424,23 @@ describe("GroupMessage — Bewegung", () => {
 });
 
 describe("GroupMessage — attachments from an agent (mc msg --attach)", () => {
-  // Der Agent hängt die Datei per `[Anhang: <pfad>]`-Zeile an — dasselbe
-  // Format wie der Operator-Composer im 1:1-Chat. Im Gruppenraum muss daraus
-  // eine Kachel werden, keine sichtbare Pfadzeile (Live-Befund 07.09.2026:
-  // „Screenshots technisch nicht möglich").
+  // The agent attaches the file via an `[Anhang: <pfad>]` line — the same
+  // format as the operator composer in the 1:1 chat. In the group room this must become
+  // a tile, not a visible path line (live finding 2026-09-07:
+  // "screenshots technically not possible").
   const shot = "/Users/x/.mc/references/agent/a1/0123456789abcdef-mockup.png";
 
   it("renders an image tile for the attachment and hides the path line", async () => {
-    renderMessage(mkMessage({ body: `Mockup 3, Hybrid.\n[Anhang: ${shot}]` }));
+    renderMessage(mkMessage({ body: `Mockup 3, hybrid.\n[Anhang: ${shot}]` }));
     expect(screen.getByTestId("attachment-image")).toBeInTheDocument();
-    expect(screen.getByText("Mockup 3, Hybrid.")).toBeInTheDocument();
+    expect(screen.getByText("Mockup 3, hybrid.")).toBeInTheDocument();
     expect(screen.queryByText(/\[Anhang:/)).not.toBeInTheDocument();
   });
 
   it("keeps the path line out of the collapsed excerpt", () => {
-    renderMessage(mkMessage({ body: `[Anhang: ${shot}]\nNur ein Bild.` }), { defaultOpen: false });
+    renderMessage(mkMessage({ body: `[Anhang: ${shot}]\nJust one image.` }), { defaultOpen: false });
     const toggle = screen.getByTestId("group-contribution-toggle");
-    expect(toggle).toHaveTextContent("Nur ein Bild.");
+    expect(toggle).toHaveTextContent("Just one image.");
     expect(toggle).not.toHaveTextContent("Anhang:");
   });
 
