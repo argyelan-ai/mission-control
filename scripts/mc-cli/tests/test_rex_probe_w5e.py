@@ -103,7 +103,7 @@ def test_probe_case_a_context_points_at_other_card_adoption_is_correct():
     assert patch[3] == "attempt-B"
 
 
-# ── Fall (b): ablehnen — DIESE Karte wurde unter mir neu dispatcht ──
+# ── Case (b): reject — THIS card was re-dispatched under me ──
 
 def test_probe_case_b_same_card_redispatched_under_me_must_not_adopt():
     """FINDING. Scenario poll_orphan_run (agents.py:_maybe_redispatch_orphaned_run):

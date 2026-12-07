@@ -74,7 +74,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     do_PATCH = do_POST
 
-    def log_message(self, *args):  # Testlauf nicht zumuellen
+    def log_message(self, *args):  # do not clutter the test run
         pass
 
 

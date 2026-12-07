@@ -210,7 +210,7 @@ def test_without_flag_no_ask_call():
     assert all(c["body"]["comment_type"] == "reflection" for c in _posts(client))
 
 
-# ── Fehlschlaege hinterlassen keinen Muell ─────────────────────────────────
+# ── Failures leave no mess ─────────────────────────────────────────────────
 
 
 def test_failing_ask_aborts_before_reflection():
@@ -261,7 +261,7 @@ def test_retry_after_reflection_does_not_duplicate_the_question():
     ])
     rc = commands._cmd_finish(_Args(needs_decision=QUESTION), client, cfg)
     assert rc == 0
-    assert not _posts(client), "kein zweiter ask, kein zweiter Kommentar"
+    assert not _posts(client), "no second ask, no second comment"
 
 
 def test_recent_reflection_from_other_source_still_sends_the_question():
@@ -297,7 +297,7 @@ def test_recent_reflection_from_other_source_still_sends_the_question():
     assert client.calls[-1]["method"] == "PATCH"
 
 
-# ── Zweiter Zweig: Karte steht bereits im Zielstatus (skip_patch) ──────────
+# ── Second branch: card is already in the target status (skip_patch) ───────
 
 
 def test_already_closed_card_with_question_already_posted_is_noop():

@@ -270,8 +270,8 @@ def test_flush_log_distinguishes_escalated_from_gate_closed(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert "FLUSH_RC=1" in res.stdout
-    assert "wurde eskaliert" in res.stdout, res.stdout
-    assert "Gate zu" not in res.stdout, res.stdout
+    assert "was escalated" in res.stdout, res.stdout
+    assert "gate closed" not in res.stdout, res.stdout
 
 
 # Sabotage probe for W1: the same flow, but the gate was actually closed
@@ -289,8 +289,8 @@ def test_flush_log_still_says_gate_closed_when_nothing_was_pasted(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert "FLUSH_RC=1" in res.stdout
-    assert "Gate zu" in res.stdout, res.stdout
-    assert "wurde eskaliert" not in res.stdout, res.stdout
+    assert "gate closed" in res.stdout, res.stdout
+    assert "was escalated" not in res.stdout, res.stdout
 
 
 # ── Sanity: non-pilot response (no new_messages key) is ignored ────────────

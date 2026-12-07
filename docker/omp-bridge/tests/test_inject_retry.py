@@ -359,7 +359,7 @@ def test_inject_file_does_not_claim_submitted_when_typing_the_mention_failed():
         if args[0] == "send-keys" and args[-1] == f"@{tf}":
             return 1, ""  # TimeoutExpired swallowed in _default_run
         if args[0] == "capture-pane":
-            return 0, _pane_submitted(tf)  # composer leer — weil nie getippt
+            return 0, _pane_submitted(tf)  # composer empty — because nothing was ever typed
         return 0, ""
 
     sleeps = []

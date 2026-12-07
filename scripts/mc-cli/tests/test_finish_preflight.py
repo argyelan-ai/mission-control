@@ -681,7 +681,7 @@ def test_finish_warns_when_report_gate_unmet(capsys):
     assert "report required" in err
     assert "mc report" in err
     assert "422" in err
-    # Nicht-blockierend: PATCH wurde trotzdem versucht.
+    # Non-blocking: the PATCH was attempted anyway.
     assert any(c["method"] == "PATCH" for c in client.calls)
 
 
@@ -700,8 +700,8 @@ def test_finish_no_warning_when_report_already_sent(capsys):
 
 
 def test_finish_no_warning_when_field_missing(capsys):
-    """Aelteres Backend ohne report_sent_to_telegram im /detail → schweigen
-    statt falsch warnen (Feld fehlt → kein `is False`-Match)."""
+    """Older backend without report_sent_to_telegram in /detail → stay silent
+    instead of warning wrongly (field missing → no `is False` match)."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task()),

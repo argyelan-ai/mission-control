@@ -86,7 +86,7 @@ if [ -n "$AGENT_PATH" ]; then
 fi
 
 if ! command -v socat >/dev/null 2>&1; then
-    echo "[cdp-relay] WARN: socat fehlt im Image — kein Browser-Relay" >&2
+    echo "[cdp-relay] WARN: socat missing in the image — no browser relay" >&2
     exit 0
 fi
 
