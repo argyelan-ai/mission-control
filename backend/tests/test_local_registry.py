@@ -183,7 +183,7 @@ def test_seed_file_is_public_safe_and_valid():
     # Same for the two-box placeholders (ADR-077 P3): ``{worker_ssh}`` is a
     # ROLE the start/install fills in per operator, never a target in the seed.
     scanned = scanned.replace("{worker_ssh}", "<role>").replace("{head_ssh}", "<role>")
-    for forbidden in ("192" ".168.", "100" ".", "/Users" "/", "tail", "ssh"):  # split literals: der Leak-Scanner soll den Seed treffen, nicht diesen Test
+    for forbidden in ("192" ".168.", "100" ".", "/Users" "/", "tail", "ssh"):  # split literals: the leak scanner should hit the seed, not this test
         assert forbidden not in scanned, f"seed leaks {forbidden!r}"
     slugs = [e["slug"] for e in entries]
     assert len(slugs) == len(set(slugs)), "duplicate slug in seed"
@@ -202,8 +202,8 @@ async def test_seed_inserts_the_builtin_catalogue(session):
     assert len(rows) == inserted
     laguna = await get_recipe(session, "laguna-s21-nvfp4")
     assert laguna is not None
-    # Seit dem Rezept-Umschalter (02.09.2026) ein gewöhnlicher Docker-Start
-    # mit dem Wrapper-Befehl als launch_template — kein eigener Engine-Wert.
+    # Since the recipe switcher (02.09.2026) an ordinary Docker start
+    # with the wrapper command as launch_template — no engine value of its own.
     assert laguna.engine == "vllm_docker"
     assert laguna.launch_template.startswith("uvx sparkrun run @mark/laguna-s21-nvfp4-vllm")
     assert "mc.runtime.slug={slug}" in laguna.launch_template

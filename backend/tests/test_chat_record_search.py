@@ -226,9 +226,9 @@ async def test_route_returns_grouped_hits_and_takes_agent_id(flag_on, auth_clien
 
 @pytest.mark.postgres
 async def test_pg_prefix_uses_the_word_index():
-    await _chat("Pg", [("message", "user", "Deployment of the Übersicht page", 1)])
+    await _chat("Pg", [("message", "user", "Deployment of the Übersicht page", 1)])  # lang-de-ok: umlaut search data
     assert [h["chatTitle"] for h in await _search("deplo")] == ["Pg"]
-    assert [h["chatTitle"] for h in await _search("übers")] == ["Pg"]
+    assert [h["chatTitle"] for h in await _search("übers")] == ["Pg"]  # lang-de-ok: umlaut search data
     assert [h["chatTitle"] for h in await _search("deplo page")] == ["Pg"]
     assert await _search("eploy") == []  # inside a word: not a word start
     # tsquery syntax in the input is plain text, never an error

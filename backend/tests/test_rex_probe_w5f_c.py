@@ -1,4 +1,4 @@
-"""REX-Probe C: Nebenwirkungen von --parent auf fremde/geschlossene Karten."""
+"""REX probe C: side effects of --parent on foreign/closed cards."""
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -44,7 +44,7 @@ async def _mk_task(board_id, title, status, assigned_agent_id=None):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("parent_status", ["done", "archived", "failed"])
 async def test_probe_parent_may_be_a_closed_card(client, fake_redis, parent_status):
-    """--parent auf eine bereits abgeschlossene Karte: erlaubt?"""
+    """--parent onto an already closed card: allowed?"""
     from app.models.task import Task
     board = await _mk_board("Closed")
     boss_id, boss_token = await _mk_agent(board, "Boss", lead=True)
@@ -55,27 +55,27 @@ async def test_probe_parent_may_be_a_closed_card(client, fake_redis, parent_stat
         with patch("app.services.dispatch.auto_dispatch_task", new_callable=AsyncMock):
             resp = await client.post(
                 f"/api/v1/agent/boards/{board}/delegate",
-                json={"title": "Sub unter toter Karte", "description": "x",
+                json={"title": "Sub under dead card", "description": "x",
                       "assigned_agent_id": str(worker_id),
                       "parent_task_id": str(closed)},
                 headers={"Authorization": f"Bearer {boss_token}"},
             )
     print(f"\n[CLOSED {parent_status}] http={resp.status_code} warning={resp.json().get('warning')}")
     assert resp.status_code != 201, (
-        f"Kind wurde unter einer '{parent_status}'-Karte angelegt — die Arbeit "
-        f"haengt damit unter einer geschlossenen Karte, ohne Warnung."
+        f"Child was created under a '{parent_status}' card — the work "
+        f"thereby hangs under a closed card, without a warning."
     )
 
 
 @pytest.mark.asyncio
 async def test_probe_comment_written_into_foreign_card(client, fake_redis):
-    """Schreibt --parent einen Kommentar in eine fremde Karte?"""
+    """Does --parent write a comment into a foreign card?"""
     from app.models.task import TaskComment
     board = await _mk_board("Foreign")
     boss_id, boss_token = await _mk_agent(board, "Boss", lead=True)
     victim_id, _ = await _mk_agent(board, "Victim", lead=False)
     worker_id, _ = await _mk_agent(board, "W", lead=False)
-    foreign = await _mk_task(board, "Karte von Victim", "in_progress", assigned_agent_id=victim_id)
+    foreign = await _mk_task(board, "Card of Victim", "in_progress", assigned_agent_id=victim_id)
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
         with patch("app.services.dispatch.auto_dispatch_task", new_callable=AsyncMock):
@@ -92,4 +92,4 @@ async def test_probe_comment_written_into_foreign_card(client, fake_redis):
     print(f"\n[FOREIGN] Kommentare in fremder Karte: {len(rows)}")
     for r in rows:
         print(f"[FOREIGN] content={r.content[:150]!r}")
-    assert len(rows) == 0, "Delegation schreibt in eine Karte, die dem Agenten nicht gehoert"
+    assert len(rows) == 0, "Delegation writes into a card that does not belong to the agent"

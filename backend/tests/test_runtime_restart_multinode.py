@@ -1,26 +1,26 @@
-"""Neustart einer Multi-Node-Runtime (Verbund) — Vorfall 12.09.2026.
+"""Restart of a multi-node runtime (cluster) — incident 12.09.2026.
 
-Was passiert war: der Restart-Knopf einer Runtime, die als vLLM TP=2 über ZWEI
-Boxen lief (Head-Container auf der Head-Box, Worker-Container auf der zweiten
-Box, NCCL dazwischen), führte im Backend nur ``docker restart <head>`` aus.
-Der Worker behielt seine alte NCCL-Gruppe, der frische Head hing im Rendezvous
-und starb 12 Minuten später am NCCL-Timeout. Zurück kam das Modell erst, als
-der Autostart-Wächter das Startskript des Rezepts fuhr — das erzeugt BEIDE
-Container neu.
+What happened: the restart button of a runtime that ran as vLLM TP=2 across TWO
+boxes (head container on the head box, worker container on the second
+box, NCCL in between) ran only ``docker restart <head>`` in the backend.
+The worker kept its old NCCL group, the fresh head hung in the rendezvous
+and died 12 minutes later of the NCCL timeout. The model only came back when
+the autostart watchdog ran the recipe's start script — which recreates BOTH
+containers.
 
-Abgesichert wird darum:
+What is secured therefore:
 
-  * Solo bleibt Solo — ``docker restart <container>``, unverändert.
-  * Verbund geht über Stop (eigener ``stop_command``, nimmt den Worker mit)
-    und Start (``launch_command`` — derselbe Weg wie der Autostart), und
-    fasst NIE ``docker restart`` an. Das ist die Sabotage-Probe: sobald
-    jemand den alten Head-Restart zurückbaut, wird dieser Test rot.
-  * Fehlt MC das Wissen über den Verbund (kein stop_command/launch_command),
-    gibt es einen klaren Fehler statt eines halben Neustarts.
-  * Der Endpunkt schreibt das Ereignis ``runtime.restart_multinode`` mit Head
-    und Worker namentlich.
+  * Solo stays solo — ``docker restart <container>``, unchanged.
+  * Cluster goes via stop (own ``stop_command``, takes the worker along)
+    and start (``launch_command`` — the same way as the autostart), and
+    NEVER touches ``docker restart``. That is the sabotage probe: as soon as
+    someone rebuilds the old head restart, this test turns red.
+  * If MC lacks the knowledge about the cluster (no stop_command/launch_command),
+    there is a clear error instead of a half restart.
+  * The endpoint writes the event ``runtime.restart_multinode`` with head
+    and worker by name.
 
-Kein Netz: SSH und Lebenszyklus-Aufrufe sind ersetzt.
+No network: SSH and lifecycle calls are replaced.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def test_is_multi_node_false_for_solo_shapes(topology):
     assert runtime_manager.is_multi_node({**_SOLO, "topology": topology}) is False
 
 
-# ── Solo: unverändert ────────────────────────────────────────────────────────
+# ── Solo: unchanged ────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -84,7 +84,7 @@ async def test_solo_restart_still_uses_docker_restart():
     assert commands == ["docker restart engine_solo_abc"]
 
 
-# ── Verbund: Stop + Launch statt docker restart ──────────────────────────────
+# ── Cluster: stop + launch instead of docker restart ──────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -102,21 +102,21 @@ async def test_duo_restart_goes_through_stop_and_launch():
     assert result["ok"] is True
     assert stop.await_count == 1
     assert start.await_count == 1
-    # Sabotage-Probe: ein zurückgebauter Head-Restart würde hier auftauchen.
+    # Sabotage probe: a rebuilt head restart would show up here.
     assert ssh.await_count == 0
 
 
 @pytest.mark.asyncio
 async def test_duo_restart_never_runs_docker_restart_on_the_head():
-    """Wie oben, aber ohne Ersatz für stop/start: der echte Verbund-Pfad läuft
-    über den eigenen stop_command und den launch_command des Rezepts —
-    ``docker restart`` darf in keinem abgesetzten Befehl vorkommen."""
+    """As above, but without a replacement for stop/start: the real cluster path runs
+    via the own stop_command and the recipe's launch_command —
+    ``docker restart`` must not appear in any issued command."""
     calls: list[str] = []
 
     async def _ssh(command, *_a, **_kw):
         calls.append(command)
-        # Stop-Befehl ok; der Anker-Check danach meldet "kein Container mehr";
-        # der Start meldet ebenfalls Erfolg.
+        # Stop command ok; the anchor check after it reports "no container left";
+        # the start also reports success.
         return ("", "", 0)
 
     with (
@@ -139,7 +139,7 @@ async def test_duo_restart_never_runs_docker_restart_on_the_head():
 
 @pytest.mark.asyncio
 async def test_duo_restart_aborts_when_stop_fails():
-    stop = AsyncMock(return_value={"ok": False, "message": "Worker hängt"})
+    stop = AsyncMock(return_value={"ok": False, "message": "worker hangs"})
     start = AsyncMock()
     with (
         patch.object(runtime_manager, "stop_runtime", stop),
@@ -148,7 +148,7 @@ async def test_duo_restart_aborts_when_stop_fails():
         result = await runtime_manager.restart_runtime(_DUO)
 
     assert result["ok"] is False
-    assert result["message"] == "Worker hängt"
+    assert result["message"] == "worker hangs"
     assert start.await_count == 0
 
 
@@ -282,9 +282,9 @@ async def test_restart_endpoint_stays_quiet_for_solo(async_session, auth_client)
 async def test_restart_endpoint_treats_member_rows_as_verbund_without_topology(
     async_session, auth_client
 ):
-    """Sicherheitsnetz: eine Zeile MIT Worker-Box, aber OHNE topology (von Hand
-    angelegt) darf nicht als Solo durchrutschen — sonst wäre es wieder der
-    halbe Neustart nur am Head."""
+    """Safety net: a row WITH a worker box but WITHOUT topology (created by hand)
+    must not slip through as solo — otherwise it would again be the
+    half restart on the head only."""
     rt, head, worker = await _mk_duo_rows(async_session)
     rt.topology = None
     async_session.add(rt)

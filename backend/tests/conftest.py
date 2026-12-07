@@ -469,11 +469,11 @@ def block_real_docker(request):
         yield
         return
 
-    # ``Popen`` bleibt bewusst unangetastet: es ist eine KLASSE, und Bibliotheken
-    # annotieren damit (``subprocess.Popen[bytes]``) — als Funktion ersetzt,
-    # bricht schon deren Import. MC ruft Docker ausschliesslich ueber
-    # ``subprocess.run`` (geprueft), die anderen Namen sind Guertel und
-    # Hosentraeger.
+    # ``Popen`` is deliberately left untouched: it is a CLASS, and libraries
+    # annotate with it (``subprocess.Popen[bytes]``) — replaced by a function,
+    # even their import breaks. MC calls Docker exclusively via
+    # ``subprocess.run`` (checked), the other names are belt and
+    # braces.
     originals = {
         name: getattr(subprocess, name)
         for name in ("run", "call", "check_call", "check_output")
@@ -509,11 +509,11 @@ def block_real_docker(request):
 
         return _wrapped
 
-    # Bewusst OHNE die monkeypatch-Fixture: eine autouse-Fixture, die
-    # monkeypatch anfordert, zieht deren Aufbau vor die DB-Session — und damit
-    # ihr Zuruecksetzen HINTER den Session-Abbau. Tests, die (wie
-    # test_bench_orchestrator_flow) asyncio.create_task patchen, raeumen dann
-    # in die falsche Reihenfolge hinein auf. Also selbst setzen und
+    # Deliberately WITHOUT the monkeypatch fixture: an autouse fixture that
+    # requests monkeypatch pulls its setup before the DB session — and thus
+    # its teardown BEHIND the session teardown. Tests that (like
+    # test_bench_orchestrator_flow) patch asyncio.create_task then clean up
+    # in the wrong order. So set and reset it ourselves.
     # zuruecksetzen.
     for name, original in originals.items():
         setattr(subprocess, name, _guard(name, original))

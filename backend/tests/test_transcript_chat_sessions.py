@@ -96,10 +96,10 @@ def _touch(path, mtime_offset_seconds):
     os.utime(path, (ts, ts))
 
 
-# Echte Zeilenformen, abgelesen an den Dateien der Flotte (19./20.08.2026).
-# Die Proben-Sitzung entstand, weil die /model-Katalog-Erkennung ihr
-# Wegwerf-Fenster im Heimatverzeichnis des Agenten oeffnete — 41 solcher
-# Dateien lagen bei 8 Agenten, jede als NEUESTE im Ordner.
+# Real line shapes, read off the fleet's files (2026-08-19/20).
+# The probe session came about because the /model catalog detection opened its
+# throwaway window in the agent's home directory — 41 such
+# files lay with 8 agents, each as the NEWEST in the folder.
 _PROBE_SESSION_LINES = [
     '{"type":"last-prompt"}',
     '{"type":"mode"}',
@@ -117,9 +117,9 @@ _PROBE_SESSION_LINES = [
     '</local-command-stdout>"}}',
 ]
 
-# Eine FRISCHE, noch leere Sitzung: dieselben Kopfzeilen, aber keine einzige
-# Kommando-Huelle. Sie darf NICHT verschwinden — sonst zeigt der Chat beim
-# Start einer neuen Sitzung die alte.
+# A FRESH, still empty session: the same header lines, but not a single
+# command shell. It must NOT disappear — otherwise the chat shows the old one
+# when a new session starts.
 _FRESH_SESSION_LINES = [
     '{"type":"mode"}',
     '{"type":"file-history-snapshot"}',
@@ -129,8 +129,8 @@ _FRESH_SESSION_LINES = [
     ' while running local commands.</local-command-caveat>"}}',
 ]
 
-# Ein echtes Gespraech faengt genauso mit /clear an — und traegt danach eine
-# richtige Nutzer-Zeile. Genau daran haengt die Unterscheidung.
+# A real conversation starts with /clear in exactly the same way — and afterwards carries a
+# proper user line. The distinction hangs on exactly that.
 _REAL_SESSION_LINES = _PROBE_SESSION_LINES[:7] + [
     '{"type":"user","message":{"content":"# New Task: Morning Briefing"}}',
     '{"type":"assistant","message":{"content":[{"type":"text","text":"ok"}]}}',
@@ -144,16 +144,16 @@ def _write_session(path, lines, mtime_offset_seconds):
 
 
 def test_probe_session_never_hides_the_real_conversation(tmp_path):
-    """Der Operator-Befund vom 19.08.2026: researcher zeigte im Chat 10
-    Zeilen / 0 Antworten statt seines echten Gespraechs mit 218 Zeilen / 65
-    Antworten — die Proben-Sitzung der Katalog-Erkennung war schlicht die
-    neueste Datei im Ordner.
+    """The operator finding of 2026-08-19: researcher showed 10
+    lines / 0 answers in the chat instead of its real conversation with 218 lines / 65
+    answers — the probe session of the catalog detection was simply the
+    newest file in the folder.
 
-    Der Ordner heisst seit dem 22.08.2026 bewusst `-home-agent`: Genau dort
-    (und nur dort) hat die Erkennung je geschrieben, und nur dort greift der
-    Schutz noch. Vorher lief dieser Test gegen ein beliebiges Verzeichnis und
-    beschrieb damit eine Regel, die auch Host-Agenten traf — bei denen es nie
-    eine Sonde gab und die dadurch ihre frischen Sitzungen verloren."""
+    The folder has deliberately been called `-home-agent` since 2026-08-22: exactly there
+    (and only there) the detection ever wrote, and only there does the
+    protection still apply. Before that this test ran against an arbitrary directory and
+    thereby described a rule that also hit host agents — for which there was never
+    a probe and which thereby lost their fresh sessions."""
     tdir = tmp_path / "-home-agent"
     tdir.mkdir()
     real = tdir / "real.jsonl"
@@ -163,14 +163,14 @@ def test_probe_session_never_hides_the_real_conversation(tmp_path):
 
     path, meta = tc.find_active_session(tdir)
 
-    assert path == real, "die inhaltsleere Probe darf das Gespraech nicht verdecken"
+    assert path == real, "the contentless probe must not hide the conversation"
     assert meta["sessionId"] == "real"
 
 
 def test_a_fresh_empty_session_stays_visible(tmp_path):
-    """Die Gegenprobe, an der ein zu grobes Kriterium scheitern wuerde: eine
-    gerade gestartete Sitzung hat ebenfalls keinen Inhalt. Ihr fehlt aber die
-    Kommando-Huelle — und genau daran wird unterschieden."""
+    """The counter-check on which a criterion that is too coarse would fail: a
+    just-started session also has no content. But it lacks the
+    command shell — and that is exactly what is distinguished."""
     older = tmp_path / "older.jsonl"
     fresh = tmp_path / "fresh.jsonl"
     _write_session(older, _REAL_SESSION_LINES, mtime_offset_seconds=600)
@@ -178,13 +178,13 @@ def test_a_fresh_empty_session_stays_visible(tmp_path):
 
     path, _ = tc.find_active_session(tmp_path)
 
-    assert path == fresh, "eine frische Sitzung darf nicht als Probe gelten"
+    assert path == fresh, "a fresh session must not count as a probe"
 
 
 def test_probe_session_is_shown_when_it_is_all_there_is(tmp_path):
-    """Bleibt nach dem Ueberspringen nichts uebrig, gewinnt doch die neueste
-    Datei: eine magere Sitzung zeigen ist besser als zu behaupten, es gebe
-    gar keine."""
+    """If nothing is left after skipping, the newest file wins after all:
+    showing a meagre session is better than claiming there is
+    none at all."""
     probe = tmp_path / "probe.jsonl"
     _write_session(probe, _PROBE_SESSION_LINES, mtime_offset_seconds=5)
 
@@ -204,17 +204,17 @@ def test_is_command_only_session_classifies_the_three_shapes(tmp_path):
     assert tc.is_command_only_session(probe) is True
     assert tc.is_command_only_session(fresh) is False
     assert tc.is_command_only_session(real) is False
-    # Unlesbar/kaputt -> im Zweifel echt. Eine faelschlich versteckte Sitzung
-    # waere schlimmer als eine faelschlich gezeigte.
-    assert tc.is_command_only_session(tmp_path / "gibt-es-nicht.jsonl") is False
+    # Unreadable/broken -> real in case of doubt. A wrongly hidden session
+    # would be worse than a wrongly shown one.
+    assert tc.is_command_only_session(tmp_path / "does-not-exist.jsonl") is False
 
 
 def test_a_very_long_file_is_never_called_a_probe(tmp_path, monkeypatch):
-    """Wer bis zur Lesegrenze kommt, ist keine Sonde — eine echte
-    Proben-Sitzung hat rund zehn Zeilen. Ohne diese Regel koennte eine lange
-    Datei, deren Inhalt erst spaet beginnt, still verschwinden."""
+    """Whoever reaches the read limit is no probe — a real
+    probe session has about ten lines. Without this rule a long
+    file whose content only begins late could silently disappear."""
     monkeypatch.setattr(tc, "_PROBE_SCAN_MAX_LINES", 3)
-    long_probe = tmp_path / "lang.jsonl"
+    long_probe = tmp_path / "long.jsonl"
     _write_session(long_probe, _PROBE_SESSION_LINES, mtime_offset_seconds=1)
 
     assert tc.is_command_only_session(long_probe) is False
@@ -222,35 +222,35 @@ def test_a_very_long_file_is_never_called_a_probe(tmp_path, monkeypatch):
 
 
 def test_a_host_agent_keeps_its_fresh_command_only_session(tmp_path):
-    """Der Sonden-Schutz darf NUR dort greifen, wo je eine Sonde geschrieben hat.
+    """The probe protection may ONLY apply where a probe has ever been written.
 
-    Operator-Befund 22.08.2026 (Boss): frischer Chat, erster Zug ein
-    Modellwechsel. Die Datei enthielt dann genau `/clear` und `/model` und
-    sonst nichts — also die Form, die der Schutz fuer eine Wegwerf-Sitzung
-    haelt. Der Chat sprang auf die VORIGE Sitzung zurueck. Sichtbare Folgen,
-    beide aus derselben Wurzel: der Befehl erreichte die Oberflaeche nie
-    (das Echo blieb als "Nicht bestaetigt" stehen) und der Modell-Chip las
-    seinen Wert aus der alten Sitzung, zeigte also weiter das alte Modell.
+    Operator finding 2026-08-22 (Boss): fresh chat, first turn a
+    model switch. The file then contained exactly `/clear` and `/model` and
+    nothing else — i.e. the shape the protection takes for a throwaway session.
+    The chat jumped back to the PREVIOUS session. Visible consequences,
+    both from the same root: the command never reached the UI
+    (the echo stayed as "Not confirmed") and the model chip read
+    its value from the old session, so it kept showing the old model.
 
-    Die Katalog-Erkennung laeuft ausschliesslich per `docker exec` gegen
-    cli-bridge-Agenten (harness_catalog._tmux) und schreibt seit dem
-    19.08.2026 in den Projektordner von `/workspace`. In den Ordner eines
-    HOST-Agenten hat sie nie geschrieben und kann es nicht. Dort ist eine
-    reine Kommando-Sitzung darum immer die des Operators.
+    The catalog detection runs exclusively via `docker exec` against
+    cli-bridge agents (harness_catalog._tmux) and since
+    2026-08-19 writes into the project folder of `/workspace`. Into the folder of a
+    HOST agent it never wrote and cannot. There a
+    pure command session is therefore always the operator's.
     """
     probe_shaped = tmp_path / "frisch.jsonl"
-    older = tmp_path / "alt.jsonl"
+    older = tmp_path / "old.jsonl"
     _write_session(older, _REAL_SESSION_LINES, mtime_offset_seconds=60)
     _write_session(probe_shaped, _PROBE_SESSION_LINES, mtime_offset_seconds=1)
 
-    # Ordner eines Host-Agenten (Boss): kein `-home-agent` im Pfad.
+    # Folder of a host agent (Boss): no `-home-agent` in the path.
     path, _ = tc.find_active_session(tmp_path)
-    assert path == probe_shaped, "die frische Sitzung des Operators wurde versteckt"
+    assert path == probe_shaped, "the operator's fresh session was hidden"
 
 
-# Ein Rollover nach `/clear`: dieselbe Huellen-Form wie eine Sonde, aber vom
-# Operator selbst ausgeloest. Solange er danach nichts schreibt, bleibt die
-# Datei genau so.
+# A rollover after `/clear`: the same shell shape as a probe, but triggered
+# by the operator himself. As long as he writes nothing afterwards, the
+# file stays exactly like this.
 _CLEAR_ROLLOVER_LINES = [
     '{"type":"mode"}',
     '{"type":"file-history-snapshot"}',
@@ -266,28 +266,28 @@ _CLEAR_ROLLOVER_LINES = [
 
 
 def test_a_clear_rollover_is_not_a_probe(tmp_path):
-    """`/clear` ist ein Befehl des Operators, keine Sonde der Katalog-Erkennung.
+    """`/clear` is a command of the operator, not a probe of the catalog detection.
 
-    Operator-Befund 31.08.2026: nach `/clear` blieb die Nachricht im Chat als
-    "Nicht bestaetigt — Terminal pruefen" stehen, obwohl das Terminal danach
-    nachweislich leer war. Der einzige Beleg fuer ein gelungenes `/clear` ist
-    der Sitzungswechsel; wird die frische Datei als Sonde uebersprungen,
-    feuert `session_changed` nie und die Bestaetigung kann nicht ankommen.
+    Operator finding 2026-08-31: after `/clear` the message stayed in the chat as
+    "Not confirmed — check terminal", although the terminal was
+    demonstrably empty afterwards. The only evidence for a successful `/clear` is
+    the session change; if the fresh file is skipped as a probe,
+    `session_changed` never fires and the confirmation cannot arrive.
     """
     assert tc.is_command_only_session(_written(tmp_path / "clear.jsonl", _CLEAR_ROLLOVER_LINES)) is False
 
 
 def test_a_clear_rollover_wins_in_a_container_folder(tmp_path):
-    """Der Sonden-Schutz im Container-Ordner darf ein `/clear` nicht schlucken."""
+    """The probe protection in the container folder must not swallow a `/clear`."""
     tdir = tmp_path / "-home-agent"
     tdir.mkdir()
     real = tdir / "echt.jsonl"
-    rollover = tdir / "nach-clear.jsonl"
+    rollover = tdir / "after-clear.jsonl"
     _write_session(real, _REAL_SESSION_LINES, mtime_offset_seconds=60)
     _write_session(rollover, _CLEAR_ROLLOVER_LINES, mtime_offset_seconds=1)
 
     path, _ = tc.find_active_session(tdir)
-    assert path == rollover, "der Rollover nach /clear wurde als Sonde versteckt"
+    assert path == rollover, "the rollover after /clear was hidden as a probe"
 
 
 def _written(path, lines):
@@ -296,12 +296,12 @@ def _written(path, lines):
 
 
 def test_a_container_agent_still_skips_the_discovery_shell(tmp_path):
-    """Gegenprobe — der Schutz bleibt, wo er gebraucht wird.
+    """Counter-check — the protection stays where it is needed.
 
-    Im Projektordner eines Containers (`-home-agent`) liegen die rund 41
-    Wegwerf-Dateien von vor dem 19.08.2026. Als jeweils neueste Datei
-    verdeckten sie das echte Gespraech (researcher: 10 Zeilen / 0 Antworten
-    statt 218 / 65). Geloescht wird nichts, sie werden weiterhin uebersprungen.
+    In the project folder of a container (`-home-agent`) lie the roughly 41
+    throwaway files from before 2026-08-19. As the newest file each, they
+    hid the real conversation (researcher: 10 lines / 0 answers
+    instead of 218 / 65). Nothing is deleted, they are still skipped.
     """
     tdir = tmp_path / "-home-agent"
     tdir.mkdir()
@@ -311,12 +311,12 @@ def test_a_container_agent_still_skips_the_discovery_shell(tmp_path):
     _write_session(probe, _PROBE_SESSION_LINES, mtime_offset_seconds=1)
 
     path, _ = tc.find_active_session(tdir)
-    assert path == real, "die Wegwerf-Sitzung verdeckt wieder das echte Gespraech"
+    assert path == real, "the throwaway session hides the real conversation again"
 
 
 def test_a_container_agent_with_nothing_but_shells_still_shows_one(tmp_path):
-    """Bleibt nach dem Ueberspringen nichts uebrig, gewinnt doch die neueste
-    Datei — lieber eine magere Sitzung zeigen als gar keine."""
+    """If nothing is left after skipping, the newest file wins after all
+    — better to show a meagre session than none at all."""
     tdir = tmp_path / "-home-agent"
     tdir.mkdir()
     older = tdir / "a.jsonl"
@@ -512,9 +512,9 @@ async def test_resolve_aliveness_idle_fallback_when_docker_process_check_unknown
 
 
 async def test_resolve_aliveness_asks_for_the_harness_process(tmp_path, monkeypatch):
-    """Der Prozessname kommt aus dem Adapter, nicht aus einem Standardwert.
-    Bei omp ist ``pgrep -x claude`` immer leer, und rc=1 heisst
-    „nachweislich weg" — eine laufende Sitzung galte als beendet."""
+    """The process name comes from the adapter, not from a default value.
+    For omp ``pgrep -x claude`` is always empty, and rc=1 means
+    "demonstrably gone" — a running session would count as ended."""
     f = tmp_path / "session.jsonl"
     _touch(f, mtime_offset_seconds=300)
     agent = SimpleNamespace(slug="omp-agent", agent_runtime="cli-bridge", harness="omp")
@@ -621,30 +621,30 @@ def test_transcript_allowed_non_boss_host_agent_fails_closed(tmp_path):
 
 
 # ── Turn-Ende-Erkennung (Operator-Befund 18.08.2026: Arbeits-Verben drehten
-#    nach Turn-Ende ~20s weiter, weil nur die mtime zaehlte) ─────────────────
+#    after turn end for ~20s, because only the mtime counted) ─────────────────
 
 def _mk_line(entry: dict) -> str:
     import json as _json
     return _json.dumps(entry) + "\n"
 
 
-# ── Fixture-Bausteine im ECHTEN Transkript-Format ─────────────────────────────
-# Gemessen an zwei echten Claude-Code-Transkripten (20.08.2026, je ~110/200
-# assistant-Zeilen): die CLI schreibt JEDEN Content-Block als EIGENE Zeile —
-# die Blocktyp-Mengen waren ausschliesslich ('tool_use',), ('thinking',) und
-# ('text',), NIE gemischt. Eine Zeile mit text UND tool_use in einer Liste
-# (die alte Fixture-Form) kommt in echten Dateien nicht vor; genau darum hielt
-# die erste Fassung des Helpers jede thinking- und jede text-Zwischenzeile fuer
-# "Zug beendet" (245 Urteile ueber beide Dateien, davon 182 falsch).
-# Der Zug-Schluss steht stattdessen in ``message.stop_reason``: "tool_use"
-# solange es weitergeht, "end_turn" bei der Abschluss-Antwort.
+# ── Fixture building blocks in the REAL transcript format ─────────────────────────────
+# Measured on two real Claude Code transcripts (2026-08-20, each ~110/200
+# assistant lines): the CLI writes EVERY content block as its OWN line —
+# the block-type sets were exclusively ('tool_use',), ('thinking',) and
+# ('text',), NEVER mixed. A line with text AND tool_use in one list
+# (the old fixture shape) does not occur in real files; exactly because of that
+# the first version of the helper took every thinking and every text intermediate line for
+# "turn ended" (245 verdicts over both files, 182 of them wrong).
+# The turn end instead sits in ``message.stop_reason``: "tool_use"
+# while it continues, "end_turn" for the final answer.
 
 def _assistant_line(block_type: str, stop_reason: str, *, sidechain: bool = False) -> str:
     block: dict = {"type": block_type}
     if block_type == "text":
         block["text"] = "Fertig."
     elif block_type == "thinking":
-        block["thinking"] = "Ich ueberlege."
+        block["thinking"] = "I am thinking."
     else:
         block.update({"id": "t1", "name": "Bash", "input": {}})
     return _mk_line({
@@ -660,14 +660,14 @@ def _assistant_line(block_type: str, stop_reason: str, *, sidechain: bool = Fals
 
 
 def test_turn_ended_on_plain_assistant_answer(tmp_path):
-    """Exakt die live gesehene Datei-Gestalt: NACH der Antwort schreibt die
-    CLI noch system-Zeilen (Stop-Hook, Zug-Dauer) — die erste Fassung des
-    Fixes las nur die letzte Zeile und scheiterte genau daran (Messlauf
-    18.08.2026: status blieb die vollen 20s working)."""
+    """Exactly the file shape seen live: AFTER the answer the
+    CLI still writes system lines (stop hook, turn duration) — the first version of the
+    fix read only the last line and failed exactly on that (measurement run
+    2026-08-18: status stayed working for the full 20s)."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(
-        _mk_line({"type": "user", "message": {"content": "mach was"}})
+        _mk_line({"type": "user", "message": {"content": "do something"}})
         + _assistant_line("text", "end_turn")
         + _mk_line({"type": "system", "hookCount": 2, "hookErrors": []})
         + _mk_line({"type": "system", "durationMs": 2300, "messageCount": 4})
@@ -676,23 +676,23 @@ def test_turn_ended_on_plain_assistant_answer(tmp_path):
 
 
 def test_turn_not_ended_on_thinking_line_mid_turn(tmp_path):
-    """Echtes Format: thinking steht ALLEIN in seiner Zeile, ohne tool_use —
-    fuer die alte Regel sah das aus wie eine Abschluss-Antwort. Live war das
-    der Haupttreiber der 182 Fehlurteile (Statuszeile sprang zwischen
-    "Bereit" und "Arbeitet")."""
+    """Real format: thinking stands ALONE in its line, without tool_use —
+    to the old rule that looked like a final answer. Live this was
+    the main driver of the 182 wrong verdicts (status line jumped between
+    "Ready" and "Working")."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(
-        _mk_line({"type": "user", "message": {"content": "mach was"}})
+        _mk_line({"type": "user", "message": {"content": "do something"}})
         + _assistant_line("thinking", "tool_use")
     )
     assert ChatTailerManager._transcript_suggests_turn_ended(f) is False
 
 
 def test_turn_not_ended_on_text_line_before_a_tool_call(tmp_path):
-    """"Ich schaue nach." — Text, dann greift der Agent zum Werkzeug. Im
-    echten Format sind das ZWEI Zeilen; die Text-Zeile traegt bereits
-    stop_reason "tool_use" und ist kein Zug-Ende."""
+    """"I will have a look." — text, then the agent reaches for the tool. In the
+    real format these are TWO lines; the text line already carries
+    stop_reason "tool_use" and is not a turn end."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(_assistant_line("text", "tool_use"))
@@ -700,10 +700,10 @@ def test_turn_not_ended_on_text_line_before_a_tool_call(tmp_path):
 
 
 def test_turn_not_ended_on_thinking_line_of_the_final_response(tmp_path):
-    """Alle Zeilen EINER API-Antwort tragen dasselbe stop_reason. Die
-    thinking-Zeile der Abschluss-Antwort hat darum schon "end_turn", obwohl
-    der Antworttext erst danach geschrieben wird — nur die Zeile MIT
-    Text-Block darf den Zug beenden."""
+    """All lines of ONE API response carry the same stop_reason. The
+    thinking line of the final answer therefore already has "end_turn", although
+    the answer text is only written afterwards — only the line WITH a
+    text block may end the turn."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(_assistant_line("thinking", "end_turn"))
@@ -711,7 +711,7 @@ def test_turn_not_ended_on_thinking_line_of_the_final_response(tmp_path):
 
 
 def test_turn_not_ended_while_tool_use_pending(tmp_path):
-    """tool_use-Zeile: der Werkzeug-Aufruf laeuft noch."""
+    """tool_use line: the tool call is still running."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(_assistant_line("tool_use", "tool_use"))
@@ -719,9 +719,9 @@ def test_turn_not_ended_while_tool_use_pending(tmp_path):
 
 
 def test_turn_not_ended_on_sidechain_answer(tmp_path):
-    """Ein Subagent (Task-Tool) beendet nur SEINEN Zug. Endet die Datei auf
-    einer isSidechain-Zeile, ist ueber den Hauptzug nichts bewiesen —
-    konservativ False, das mtime-Verhalten gilt weiter."""
+    """A subagent (Task tool) ends only ITS turn. If the file ends on
+    an isSidechain line, nothing is proven about the main turn —
+    conservatively False, the mtime behaviour continues to apply."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(
@@ -732,8 +732,8 @@ def test_turn_not_ended_on_sidechain_answer(tmp_path):
 
 
 def test_turn_end_needs_stop_reason(tmp_path):
-    """Fehlt stop_reason (fremde CLI, Alt-Format), wird nichts behauptet —
-    zurueck auf das konservative mtime-Verhalten."""
+    """If stop_reason is missing (foreign CLI, old format), nothing is claimed —
+    back to the conservative mtime behaviour."""
     from app.services.transcript_chat import ChatTailerManager
     f = tmp_path / "s.jsonl"
     f.write_text(_mk_line({
@@ -754,23 +754,23 @@ def test_turn_not_ended_on_user_or_tool_result_line(tmp_path):
 
 def test_turn_end_detection_fails_silent(tmp_path):
     from app.services.transcript_chat import ChatTailerManager
-    missing = tmp_path / "nicht-da.jsonl"
+    missing = tmp_path / "not-there.jsonl"
     assert ChatTailerManager._transcript_suggests_turn_ended(missing) is False
     broken = tmp_path / "kaputt.jsonl"
-    broken.write_text("{ kein json")
+    broken.write_text("{ no json")
     assert ChatTailerManager._transcript_suggests_turn_ended(broken) is False
 
 
 async def test_state_probe_reports_idle_right_after_final_answer(tmp_path, monkeypatch):
-    """End-to-End der Bug-Form: Datei ist SEKUNDENFRISCH (mtime-Fenster offen),
-    Pane zeigt den nackten Prompt — vor dem Fix hiess das bis zu 20s
-    "working" (drehende Arbeits-Verben nach Turn-Ende), jetzt entscheidet
-    die Abschluss-Antwort im Transkript."""
+    """End to end of the bug shape: the file is SECONDS FRESH (mtime window open),
+    the pane shows the bare prompt — before the fix that meant up to 20s of
+    "working" (spinning work verbs after turn end), now
+    the final answer in the transcript decides."""
     from app.services import transcript_chat as tc
 
     f = tmp_path / "s.jsonl"
     f.write_text(
-        _mk_line({"type": "user", "message": {"content": "mach was"}})
+        _mk_line({"type": "user", "message": {"content": "do something"}})
         + _assistant_line("text", "end_turn")
         + _mk_line({"type": "system", "durationMs": 2300, "messageCount": 4})
     )
@@ -792,30 +792,30 @@ async def test_state_probe_reports_idle_right_after_final_answer(tmp_path, monke
     state = await mgr._compute_pane_state(_A(), f)
     assert state["status"] == "idle"
 
-    # Gegenprobe: haengt der Zug noch an einem Werkzeug, bleibt es working.
+    # Counter-check: if the turn still hangs on a tool, it stays working.
     f.write_text(_assistant_line("tool_use", "tool_use"))
     state = await mgr._compute_pane_state(_A(), f)
     assert state["status"] == "working"
 
-    # Und die Bug-Form aus dem echten Format: mitten im Zug steht eine reine
-    # thinking-Zeile — vor dem Fix sprang die Statuszeile hier auf "Bereit".
+    # And the bug shape from the real format: in the middle of the turn there is a pure
+    # thinking line — before the fix the status line jumped to "Ready" here.
     f.write_text(_assistant_line("thinking", "tool_use"))
     state = await mgr._compute_pane_state(_A(), f)
     assert state["status"] == "working"
 
 
 async def test_state_probe_uses_acp_daemon_state_for_headless_agent(tmp_path, monkeypatch):
-    """Operator-Befund 02.10.2026: ein omp-Agent (OMP_DRIVER=acp) beantwortete
-    Nachrichten normal, aber die Statuszeile zeigte dauerhaft "Status
-    unknown — check the terminal". Root cause: unter ACP gibt es kein
-    TUI-Pane mehr zu sondieren (Fenster 0 ist nur noch eine statische
-    Banner-Zeile), gegen die der omp-Pane-Parser immer "unknown" liefert.
-    Fix: fuer einen kopflosen ACP-Agenten entscheidet die Zustandsdatei des
-    Chat-Daemons (``busy``), nicht das Pane."""
+    """Operator finding 2026-10-02: an omp agent (OMP_DRIVER=acp) answered
+    messages normally, but the status line permanently showed "Status
+    unknown — check the terminal". Root cause: under ACP there is no
+    TUI pane to probe any more (window 0 is only a static
+    banner line), against which the omp pane parser always returns "unknown".
+    Fix: for a headless ACP agent the state file of the
+    chat daemon (``busy``) decides, not the pane."""
     from app.services import acp_chat_transport, omp_chat, transcript_chat as tc
 
     f = tmp_path / "s.jsonl"
-    f.write_text(_mk_line({"type": "user", "message": {"content": "mach was"}}))
+    f.write_text(_mk_line({"type": "user", "message": {"content": "do something"}}))
 
     async def _fail_capture_pane(agent):
         raise AssertionError("ACP agents must not probe a TUI pane for status")
@@ -862,7 +862,7 @@ async def test_state_probe_acp_falls_back_to_mtime_when_daemon_state_missing(tmp
     from app.services import acp_chat_transport, transcript_chat as tc
 
     f = tmp_path / "s.jsonl"
-    f.write_text(_mk_line({"type": "user", "message": {"content": "mach was"}}))
+    f.write_text(_mk_line({"type": "user", "message": {"content": "do something"}}))
 
     async def _fail_capture_pane(agent):
         raise AssertionError("ACP agents must not probe a TUI pane for status")

@@ -181,8 +181,8 @@ async def test_status_is_a_word_in_the_operators_language():
     await _running_task(agent)
     await _handed_off_task(agent, left_at=NOW - timedelta(minutes=5))
     text = await _context(agent)
-    assert "status: in Arbeit" in text
-    assert "status: wartet auf Prüfung" in text
+    assert "status: in Arbeit" in text  # lang-de-ok
+    assert "status: wartet auf Prüfung" in text  # lang-de-ok
     assert "in_progress" not in text and "status review" not in text
 
 
@@ -396,7 +396,7 @@ async def test_a_human_review_card_names_the_operator_and_the_button():
         await s.commit()
     text = await _context(agent)
     assert "the operator decides it in the task view" in text
-    assert '"Annehmen" / "Änderungen anfordern"' in text
+    assert '"Annehmen" / "Änderungen anfordern"' in text  # lang-de-ok
     assert "review run" not in text
 
 

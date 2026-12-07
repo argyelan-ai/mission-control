@@ -1,8 +1,8 @@
-"""GET /api/v1/agent/operator — liefert den Anzeigenamen des Operators.
+"""GET /api/v1/agent/operator — returns the display name of the operator.
 
-Jarvis spricht den Operator sonst generisch an ("Operator"), weil der Name
-nirgends im System-Prompt steht. Der Endpoint ist bewusst winzig: er gibt
-NUR Anzeigename + Zeitzone heraus, keine Mail, keine Rolle, keine ID.
+Otherwise Jarvis addresses the operator generically ("Operator") because the name
+appears nowhere in the system prompt. The endpoint is deliberately tiny: it returns
+ONLY display name + timezone, no mail, no role, no ID.
 """
 import os
 import uuid
@@ -15,10 +15,10 @@ from tests.conftest import test_engine
 
 
 async def _make_agent_headers(scopes: list[str] | None = None) -> dict[str, str]:
-    """Agent mit tasks:read anlegen und den Bearer-Header dafuer bauen.
+    """Create an agent with tasks:read and build the bearer header for it.
 
-    Es gibt keine `agent_headers`-Fixture in conftest.py — agent-scoped Tests
-    legen ihren Agenten selbst an (Muster aus test_x_posts_endpoint.py).
+    There is no `agent_headers` fixture in conftest.py — agent-scoped tests
+    create their agent themselves (pattern from test_x_posts_endpoint.py).
     """
     from app.auth import generate_agent_token
     from app.models.agent import Agent
@@ -77,7 +77,7 @@ async def test_operator_endpoint_returns_preferred_name(client: AsyncClient, ses
 
 @pytest.mark.asyncio
 async def test_operator_endpoint_falls_back_to_name(client: AsyncClient, session: AsyncSession):
-    """Ohne preferred_name gewinnt name — nie ein leerer String."""
+    """Without preferred_name, name wins — never an empty string."""
     from app.models.user import User
 
     headers = await _make_agent_headers()
@@ -103,10 +103,10 @@ async def test_operator_endpoint_falls_back_to_name(client: AsyncClient, session
 
 @pytest.mark.asyncio
 async def test_operator_endpoint_not_configured(client: AsyncClient):
-    """Ohne JARVIS_OPERATOR_USER_ID: 200 + ok=False, kein 500.
+    """Without JARVIS_OPERATOR_USER_ID: 200 + ok=False, no 500.
 
-    Fail-soft ist Absicht — Jarvis muss auch ohne Konfiguration starten und
-    faellt dann auf die neutrale Anrede zurueck.
+    Fail-soft is intentional — Jarvis must also start without configuration and
+    then falls back to the neutral form of address.
     """
     headers = await _make_agent_headers()
 

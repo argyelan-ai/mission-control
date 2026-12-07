@@ -290,10 +290,10 @@ def test_worktree_diff_truncates_file_count_at_cap(repo, monkeypatch):
 
 
 # ── find_repo_root ────────────────────────────────────────────────────────────
-# Vorfall 11.09.2026: Diff-Panel zeigte „Kein Workspace", obwohl der Agent
-# längst Änderungen hatte — agent.workspace_path ist der Agenten-STAMM
-# (~/.mc/workspaces/<slug>), das Repo lag unter <task-dir>/repo/. Das Repo
-# muss also eine Ebene tiefer gesucht werden.
+# Incident 11.09.2026: the diff panel showed "No workspace" although the agent
+# already had changes — agent.workspace_path is the agent ROOT
+# (~/.mc/workspaces/<slug>), the repo lay under <task-dir>/repo/. So the repo
+# has to be searched one level deeper.
 
 
 def test_find_repo_root_returns_repo_itself(repo):
@@ -301,7 +301,7 @@ def test_find_repo_root_returns_repo_itself(repo):
 
 
 def test_find_repo_root_descends_one_level_into_single_child_repo(tmp_path, repo):
-    # tmp_path/repo ist das Repo; tmp_path selbst ist keins
+    # tmp_path/repo is the repo; tmp_path itself is not one
     assert find_repo_root(tmp_path) == repo
 
 
@@ -618,8 +618,8 @@ async def test_diff_router_404_workspace_not_a_git_repo(auth_client: AsyncClient
 async def test_diff_router_prefers_current_task_workspace_over_agent_root(
     auth_client: AsyncClient, make_agent, make_board, make_task, tmp_path, repo
 ):
-    """agent.workspace_path = Stamm ohne Git; die laufende Task arbeitet in
-    <stamm>/<task-slug>/repo/ — genau das Live-Bild vom 11.09.2026."""
+    """agent.workspace_path = root without git; the running task works in
+    <root>/<task-slug>/repo/ — exactly the live picture of 11.09.2026."""
     root = tmp_path / "agent-root"
     task_dir = root / "w4-restposten-abc123"
     task_dir.mkdir(parents=True)

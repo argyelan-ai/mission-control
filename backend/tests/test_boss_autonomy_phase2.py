@@ -444,7 +444,7 @@ async def test_memory_query_keyword_fallback_on_embedding_fail():
         mem = BoardMemory(
             id=mem_id,
             title="Vercel Rollback Guide",
-            content="Wenn ein Vercel Deploy broken ist, nutze gh cli vercel rollback.",
+            content="If a Vercel deploy is broken, use gh cli vercel rollback.",
             memory_type="knowledge",  # → semantic layer
             source="test",
         )

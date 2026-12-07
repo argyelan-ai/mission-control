@@ -69,11 +69,11 @@ async def test_bootstrap_accepts_correct_secret(
         f"/api/v1/internal/bootstrap?agent_name={agent.name}",
         headers={"Authorization": f"Bearer {with_bootstrap_secret}"},
     )
-    # PR #404 Review, NIEDRIG-2: das war frueher "200 oder 404" und bewies
-    # damit nur, dass der Auth-Check nicht 401 warf — nicht, dass ueberhaupt
-    # etwas ausgeliefert wird. Der Endpunkt setzt AGENT_RECYCLER_ENABLED und
-    # CONTEXT_MAX immer, ein existierender Agent muss also 200 mit Inhalt
-    # liefern (404 hiesse: Agent nicht gefunden oder gar keine Tokens).
+    # PR #404 review, LOW-2: this used to be "200 or 404" and thereby only proved
+    # that the auth check did not throw 401 — not that anything is delivered
+    # at all. The endpoint always sets AGENT_RECYCLER_ENABLED and
+    # CONTEXT_MAX, so an existing agent must return 200 with content
+    # (404 would mean: agent not found or no tokens at all).
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert isinstance(body, dict) and body, resp.text

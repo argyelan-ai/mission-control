@@ -100,8 +100,8 @@ async def test_harness_for_docker_agent():
 
 
 async def test_harness_for_foreign_cli_returns_none():
-    """Kimi und der omp-Agent sind cli-bridge, aber kein Claude — der Katalog darf ihre
-    TUI nie mit einem /model-Picker-Probe anfassen (Gate 18.08.2026)."""
+    """Kimi and the omp agent are cli-bridge, but not Claude — the catalog must never touch their
+    TUI with a /model picker probe (gate 2026-08-18)."""
     for harness in ("kimi", "omp", None):
         agent = SimpleNamespace(slug="kimi", agent_runtime="cli-bridge", harness=harness)
         assert hc.harness_for(agent) is None
@@ -249,8 +249,8 @@ async def test_discover_model_catalog_populates_cache_after_fresh_discovery(monk
     result = await hc.discover_model_catalog(agent)
     assert result == [{"command": "opus", "label": "Opus"}]
 
-    # Seit 19.08.2026 liegt ein Objekt im Cache (Modelle UND Effort-Aussage
-    # aus demselben Wegwerf-Lauf), nicht mehr die blanke Liste.
+    # Since 2026-08-19 an object lies in the cache (models AND effort statement
+    # from the same throwaway run), no longer the bare list.
     cached = json.loads(await redis_env.get(hc.RedisKeys.model_catalog("claude", "2.1.234", "rex")))
     assert cached["models"] == [{"command": "opus", "label": "Opus"}]
 
@@ -412,11 +412,11 @@ async def test_resolve_context_window_static_floor_may_be_raised_by_observed():
 
 
 async def test_catalog_cache_is_per_agent_not_fleet_wide(redis_env, monkeypatch):
-    """Operator-Befund 19.08.2026: FreeCodes lokal erkanntes Qwen stand bei
-    JEDEM Claude-Agenten im Modell-Dropdown. Ursache: der Katalog-Cache war
-    nur nach (harness, cli_version) geschluesselt — der /model-Picker ist
-    aber PRO AGENT verschieden (lokal erkannte OpenAI-kompatible Modelle des
-    jeweiligen Containers). Zwei Agenten duerfen sich keinen Eintrag teilen."""
+    """Operator finding 2026-08-19: FreeCode's locally detected Qwen appeared with
+    EVERY Claude agent in the model dropdown. Cause: the catalog cache was
+    keyed only by (harness, cli_version) — but the /model picker
+    differs PER AGENT (locally detected OpenAI-compatible models of the
+    respective container). Two agents must not share an entry."""
     import json
     from types import SimpleNamespace
 
@@ -433,10 +433,10 @@ async def test_catalog_cache_is_per_agent_not_fleet_wide(redis_env, monkeypatch)
     freecode = SimpleNamespace(slug="freecode", agent_runtime="cli-bridge", harness="claude")
     assert await hc.discover_model_catalog(freecode) == freecode_rows
 
-    # ein Container-Agent hat KEINEN Cache-Eintrag — er darf FreeCodes Qwen nicht erben.
-    # (Discovery selbst schlaegt hier kontrolliert fehl -> [].)
+    # a container agent has NO cache entry — it must not inherit FreeCode's Qwen.
+    # (Discovery itself fails in a controlled way here -> [].)
     async def _no_discovery(*a, **k):
-        raise RuntimeError("kein Fenster im Test")
+        raise RuntimeError("no window in the test")
     monkeypatch.setattr(hc, "_discover_via_throwaway_window", _no_discovery)
     alpha = SimpleNamespace(slug="alpha", agent_runtime="cli-bridge", harness="claude")
     result = await hc.discover_model_catalog(alpha)

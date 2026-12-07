@@ -16,24 +16,24 @@ from fastapi import HTTPException
 
 
 @pytest.fixture(autouse=True)
-def _kein_compose_preflight():
-    """Der Compose-Preflight des force-recreate-Endpunkts wird fuer dieses
-    Modul stillgelegt.
+def _no_compose_preflight():
+    """The compose preflight of the force-recreate endpoint is disabled for this
+    module.
 
-    Er verlangt ``docker/docker-compose.agents.yml`` unter
-    ``settings.mc_repo_path``. Seit diese Datei nicht mehr eingecheckt ist —
-    sie beschreibt die Flotte des Betreibers, nicht das Projekt; nur die
-    ``.example`` bleibt getrackt — fehlt sie in einem frischen Checkout, und
-    der Endpunkt antwortet zu RECHT mit 503.
+    It requires ``docker/docker-compose.agents.yml`` under
+    ``settings.mc_repo_path``. Since this file is no longer checked in —
+    it describes the operator's fleet, not the project; only the
+    ``.example`` stays tracked — it is missing in a fresh checkout, and
+    the endpoint rightly answers with 503.
 
-    Lokal faellt das nicht auf, weil dort eine ungetrackte Kopie herumliegt.
-    Auf CI fiel deshalb erst ein Test um, nach dessen Behebung der naechste
-    (pytest haelt nach dem ersten Fehler an) — darum die Vorrichtung fuer das
-    ganze Modul statt einer Stilllegung je Test.
+    Locally this goes unnoticed because an untracked copy lies around.
+    On CI therefore first one test failed, and after fixing it the next
+    (pytest stops after the first failure) — hence the fixture for the
+    whole module instead of a shutdown per test.
 
-    Was diese Tests pruefen, ist der Endpunkt selbst: Beschaeftigt-Sperre,
-    Home-Verzeichnis, Namenspruefung. Nicht die Vollstaendigkeit des
-    Checkouts — dafuer gibt es den Fresh-boot-E2E-Lauf.
+    What these tests check is the endpoint itself: busy lock,
+    home directory, name check. Not the completeness of the
+    checkout — there is the fresh-boot E2E run for that.
     """
     with patch(
         "app.services.docker_agent_sync.compose_preflight_error",
@@ -327,6 +327,6 @@ async def test_force_recreate_uses_host_home(auth_client: AsyncClient, session, 
     assert resp.status_code == 200
     assert captured_env.get("HOME") == "/Users/otheruser", (
         f"HOME must be HOME_HOST ('/Users/otheruser'), got: {captured_env.get('HOME')!r}. "
-        "Bug 2026-05-12 hatte hier '/Users/testuser/Workspace' — mountete Container "
-        "auf ${HOME}/.mc/... an einem anderen Pfad als start-all.sh."
+        "The bug of 2026-05-12 had 'a /Users path' here — it mounted the container "
+        "on ${HOME}/.mc/... at a different path than start-all.sh."
     )

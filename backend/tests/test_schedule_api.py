@@ -43,7 +43,7 @@ class TestCreateJob:
         with patch("app.routers.schedule.scheduler") as mock_svc:
             mock_svc.add_job = AsyncMock()
             resp = await auth_client.post("/api/v1/schedule/jobs", json={
-                "name": "Stündlicher Check",
+                "name": "Hourly check",
                 "schedule_type": "interval",
                 "schedule_interval_hours": 4,
                 "action_type": "chat_send",

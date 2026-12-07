@@ -256,8 +256,8 @@ async def test_blocks_silent_abort_409_rolls_back_agent_mutation(
     wrong reason. Task B's genuine block + commit is what would flush task
     A's still-dirty agent mutation along with it if the reorder were
     missing (same session, same unit of work) — reproducing exactly what
-    Rex's review describes: "wird beim naechsten session.commit() derselben
-    Schleife mitgeschrieben.\""""
+    the reviewer's review describes: "gets written along with the next session.commit() of the same
+    loop.\""""
     from fastapi import HTTPException
     from app.services.task_state import lock_and_set as real_lock_and_set
 
@@ -463,10 +463,10 @@ async def test_never_blocks_slow_runtime_under_45min(fake_redis, make_board, mak
 
 @pytest.mark.asyncio
 async def test_blocks_zombie_despite_run_state_running(fake_redis, make_board, make_agent, make_task):
-    """Regression (Incident 2026-07-02, omp): run_state='running' ist nur ein
-    Dispatch-Latch. Task 40min stumm + Latch haengt → tick 1 nudged,
-    tick 2 blockt. Der fruehere opportunistic skip liess genau diesen
-    Zombie ewig laufen."""
+    """Regression (incident 2026-07-02, omp): run_state='running' is only a
+    dispatch latch. Task silent for 40min + latch stuck → tick 1 nudges,
+    tick 2 blocks. The earlier opportunistic skip let exactly this
+    zombie run forever."""
     _b, agent, task = await _make_stuck_setup(
         make_board, make_agent, make_task,
         run_state="running", activity_age_minutes=40,

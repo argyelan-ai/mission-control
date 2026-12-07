@@ -1,15 +1,15 @@
-"""Live-Befund 05.09.2026 — der Drift-Waechter erkannte den Anker einer
-``ssh_process``-Runtime nicht, wenn dahinter ein Docker-Container steckt.
+"""Live finding 05.09.2026 — the drift watcher did not recognise the anchor of an
+``ssh_process`` runtime when a Docker container stands behind it.
 
-Seit #396 darf ``process_name`` auch ein CONTAINERNAME sein: viele
-Rezept-Startskripte starten in Wahrheit einen Container und legen sich
-schlafen. Der Waechter fragte aber nur ``pgrep -x`` — fuer einen Container
-blind. Folge: die Antwort der eigenen Engine galt als „fremd", ``model_identifier``
-blieb auf dem HuggingFace-Pfad statt dem Servier-Namen stehen, und ein Agent
-bekam darauf 404.
+Since #396 ``process_name`` may also be a CONTAINER NAME: many
+recipe start scripts really start a container and go
+to sleep. The watcher, however, only asked ``pgrep -x`` — blind for a
+container. Consequence: the answer of its own engine counted as "foreign", ``model_identifier``
+stayed on the HuggingFace path instead of the serving name, and an agent
+got a 404 on it.
 
-``runtime_manager.anchor_running`` kennt beide Faelle bereits (pgrep ODER
-docker inspect). Der Waechter benutzt jetzt dieselbe Regel.
+``runtime_manager.anchor_running`` already knows both cases (pgrep OR
+docker inspect). The watcher now uses the same rule.
 """
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -33,12 +33,12 @@ def _ssh_host():
 
 
 def _shell_like_ssh(calls: list[str]):
-    """Ein Fake, der sich wie die Box verhaelt: KEIN Prozess dieses Namens,
-    aber ein LAUFENDER Container dieses Namens."""
+    """A fake that behaves like the box: NO process of this name,
+    but a RUNNING container of this name."""
     async def _run(cmd, *a, **kw):
         calls.append(cmd)
         if "docker inspect" in cmd:
-            # pgrep faellt durch, der docker-Teil des Befehls trifft.
+            # pgrep falls through, the docker part of the command hits.
             return ("", "", 0)
         return ("", "", 1)
     return AsyncMock(side_effect=_run)
@@ -81,7 +81,7 @@ async def _tick_twice(watcher, session, fake_redis, served, ssh):
 
 @pytest.mark.asyncio
 async def test_ssh_process_anchor_accepts_container_handle(async_session, fake_redis):
-    """``process_name`` ist ein Containername → der Anker laeuft, Drift greift."""
+    """``process_name`` is a container name → the anchor is running, drift applies."""
     rt = await _mk_rt(async_session, slug="recipe-x-container", process_name="box-engine")
     calls: list[str] = []
 
@@ -93,7 +93,7 @@ async def test_ssh_process_anchor_accepts_container_handle(async_session, fake_r
     await async_session.refresh(rt)
     assert rt.model_identifier == "served-name"
     assert any("docker inspect" in c for c in calls), (
-        "Der Anker-Check muss auch die Container-Art pruefen, nicht nur pgrep"
+        "The anchor check must also check the container kind, not only pgrep"
     )
 
 
@@ -101,7 +101,7 @@ async def test_ssh_process_anchor_accepts_container_handle(async_session, fake_r
 async def test_ssh_process_anchor_blocked_when_neither_process_nor_container(
     async_session, fake_redis,
 ):
-    """Gegenprobe: weder Prozess noch Container → fremde Antwort, kein Write."""
+    """Counter-check: neither process nor container → foreign answer, no write."""
     rt = await _mk_rt(async_session, slug="recipe-x-down", process_name="box-engine")
     ssh = AsyncMock(return_value=("", "", 1))
 
@@ -115,7 +115,7 @@ async def test_ssh_process_anchor_blocked_when_neither_process_nor_container(
 
 @pytest.mark.asyncio
 async def test_ssh_process_without_handle_stays_not_own(async_session, fake_redis):
-    """Unveraendert (#415): ohne Handle gibt es keinen Beleg — kein Write."""
+    """Unchanged (#415): without a handle there is no proof — no write."""
     rt = await _mk_rt(async_session, slug="recipe-x-nohandle")
     ssh = AsyncMock(return_value=("", "", 0))
 
@@ -129,8 +129,8 @@ async def test_ssh_process_without_handle_stays_not_own(async_session, fake_redi
 
 @pytest.mark.asyncio
 async def test_docker_engine_anchor_behaviour_unchanged(async_session, fake_redis):
-    """Docker-Engines pruefen weiter ihren Containernamen — laeuft er nicht,
-    bleibt die Identitaet stehen."""
+    """Docker engines keep checking their container name — if it is not running,
+    the identity stays as it is."""
     rt = await _mk_rt(
         async_session, slug="docker-down", runtime_type="vllm_docker",
         container_name="box-engine", process_name=None,

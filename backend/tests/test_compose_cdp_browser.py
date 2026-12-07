@@ -32,8 +32,8 @@ def test_cdp_browser_runs_under_init():
 def test_cdp_browser_survives_gpu_process_crashes():
     flags = _cdp_browser()["command"]
     assert "--disable-gpu-process-crash-limit" in flags, (
-        "ohne --disable-gpu-process-crash-limit ist WebGL nach 3 GPU-Abstuerzen "
-        "bis zum Browser-Neustart weg"
+        "without --disable-gpu-process-crash-limit WebGL is gone after 3 GPU crashes "
+        "until the browser restarts"
     )
 
 

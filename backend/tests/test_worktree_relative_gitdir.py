@@ -7,7 +7,7 @@ Worktrees — gepraegt vom Mount-Pfad des Erstellers. Backend-Container
 Wurzel-Pfaden; ein absoluter Zeiger loest daher nie in beiden Sichten auf
 (`fatal: not a git repository` bei jedem git-Kommando im Worktree).
 
-Alle Tests laufen am echten Git-CLI (kein Mock-Nachbau).
+All tests run against the real git CLI (no mock reimplementation).
 """
 import os
 import subprocess

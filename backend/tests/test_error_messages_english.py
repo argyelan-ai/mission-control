@@ -22,7 +22,7 @@ BACKEND_ROOT = Path(__file__).resolve().parent.parent / "app"
 # Known-open gap: auth.py has its own in-flight PR touching these strings.
 EXCLUDED_FILES = {"auth.py"}
 
-GERMAN_CHARS = re.compile(r"[äöüÄÖÜß]")
+GERMAN_CHARS = re.compile(r"[äöüÄÖÜß]")  # lang-de-ok: detector data
 
 # Matches `detail="..."`, `detail=f"..."`, `detail='...'`, across the
 # assignment and the raise/call form, string literal only (not computed

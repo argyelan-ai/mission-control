@@ -96,9 +96,9 @@ async def test_lead_can_attach_parent_to_orphan_card(client, fake_redis):
 
     assert resp.status_code == 200, resp.text
     parent, status = await _read_parent(orphan_id)
-    assert parent == parent_id, "parent_task_id muss in der DB stehen"
+    assert parent == parent_id, "parent_task_id must be in the DB"
     assert status == "inbox", (
-        "das Anhaengen eines Parents darf den Status der Karte nicht anfassen"
+        "attaching a parent must not touch the status of the card"
     )
 
 
@@ -121,7 +121,7 @@ async def test_extra_forbidden_is_gone_for_parent_task_id(client, fake_redis):
         detail = resp.json().get("detail")
         types = {d.get("type") for d in detail} if isinstance(detail, list) else set()
         assert "extra_forbidden" not in types, (
-            f"parent_task_id ist wieder aus AgentTaskUpdate verschwunden: {detail}"
+            f"parent_task_id has disappeared from AgentTaskUpdate again: {detail}"
         )
 
 
@@ -225,8 +225,8 @@ async def test_non_lead_cannot_graft_onto_a_foreign_card(client, fake_redis):
     parent, _ = await _read_parent(task_id)
     assert parent is None
     assert "board lead" in resp.json()["detail"], (
-        "die Ablehnung muss die Ausnahme benennen, sonst ist 'nicht deine Arbeit' "
-        "von 'grundsaetzlich verboten' nicht zu unterscheiden"
+        "the rejection must name the exception, otherwise 'not your work' "
+        "cannot be told apart from 'forbidden in general'"
     )
 
 
@@ -253,8 +253,8 @@ async def test_lead_may_graft_onto_a_foreign_card(client, fake_redis):
     assert resp.status_code == 200, resp.text
     parent, _ = await _read_parent(task_id)
     assert parent == foreign_parent, (
-        "ein Board Lead muss auf eine fremde Karte pfropfen duerfen — genau das "
-        "ist der Reparaturweg fuer die Waisenkarten dieser Task"
+        "a board lead must be allowed to graft onto a foreign card — that is exactly "
+        "the repair path for the orphan cards of this task"
     )
 
 
@@ -294,7 +294,7 @@ async def test_self_parent_refused(client, fake_redis):
 
     assert resp.status_code == 409, resp.text
     parent, _ = await _read_parent(task_id)
-    assert parent is None, "eine Karte darf nicht ihr eigener Parent sein"
+    assert parent is None, "a card must not be its own parent"
 
 
 @pytest.mark.asyncio
@@ -318,7 +318,7 @@ async def test_ancestor_cycle_refused(client, fake_redis):
     assert resp.status_code == 409, resp.text
     assert "cycle" in resp.json()["detail"]
     parent, _ = await _read_parent(a)
-    assert parent is None, "der Zyklus darf nicht geschrieben worden sein"
+    assert parent is None, "the cycle must not have been written"
 
 
 @pytest.mark.asyncio
@@ -351,12 +351,12 @@ async def test_deep_ancestor_chain_refused_no_depth_bound(client, fake_redis):
         )
 
     assert resp.status_code == 409, (
-        f"70er-Kette muss abgelehnt werden (Status {resp.status_code}) — "
-        f"ein Depth-Cap laesst sie durch und schreibt den Zyklus"
+        f"70-link chain must be rejected (status {resp.status_code}) — "
+        f"a depth cap lets it through and writes the cycle"
     )
     assert "ancestor" in resp.json()["detail"]
     parent, _ = await _read_parent(root)
-    assert parent is None, "der Zyklus darf nicht geschrieben worden sein"
+    assert parent is None, "the cycle must not have been written"
 
 
 @pytest.mark.asyncio
@@ -392,10 +392,10 @@ async def test_preexisting_cycle_in_chain_refused_with_repair_hint(client, fake_
 
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert "cycle" in detail, "der Befund muss den Zyklus benennen"
-    assert "repaired" in detail, "die Meldung muss die Reparatur nennen"
+    assert "cycle" in detail, "the finding must name the cycle"
+    assert "repaired" in detail, "the message must name the repair"
     parent, _ = await _read_parent(t)
-    assert parent is None, "in kaputte Daten darf nicht hineingeschrieben werden"
+    assert parent is None, "broken data must not be written into"
 
 
 @pytest.mark.asyncio
@@ -420,7 +420,7 @@ async def test_detach_via_explicit_null_makes_the_card_a_root_again(client, fake
 
     assert resp.status_code == 200, resp.text
     parent, _ = await _read_parent(child_id)
-    assert parent is None, "explicit null muss den Parent loesen"
+    assert parent is None, "explicit null must clear the parent"
 
 
 @pytest.mark.asyncio
@@ -447,5 +447,5 @@ async def test_rejected_attach_leaves_other_fields_unapplied(client, fake_redis)
     from app.models.task import Task
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         task = await s.get(Task, task_id)
-        assert task.title == "Original title", "abgelehnter PATCH darf nichts schreiben"
+        assert task.title == "Original title", "a rejected PATCH must not write anything"
         assert task.parent_task_id is None

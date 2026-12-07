@@ -1,22 +1,22 @@
-"""Rezept-Umschalter P2 (Vertrag 02.09.2026) — Rolle, SSH für jede Box,
-exklusiv-Flag, Install-Adressen, Agent-Skript-Verzeichnis.
+"""Recipe switcher P2 (contract 2026-09-02) — role, SSH for every box,
+exclusive flag, install addresses, agent script directory.
 
-Was hier abgesichert wird:
-  * Migration 0192 (Quelltext-Ebene wie 0191) + Modell-Ebene: die drei
-    Spalten schreiben und lesen sich, NULL bleibt NULL.
-  * ``hosts.role``: Create/Update/Out, 422 mit Satz bei Tippfehler, PATCH
-    jederzeit — und KEINE Sperre: eine Worker-Box startet Solo-Rezepte.
-  * ``candidate_workers[].role`` + Reihenfolge (worker zuerst, dann übrige,
-    stabil nach ui_order/slug).
-  * SSH für ``kind=agent``: mit ssh_host startbar (Start läuft durch den
-    bestehenden start_runtime), ohne → der Grau-Satz. Pairing nimmt ssh_host
-    an; der Eintrag des Betreibers gewinnt gegen den vom Gerät.
-  * ``local_recipes.exclusive``: Feld schlägt Heuristik, Heuristik als
-    Fallback — beim Anlegen der Instanz UND in der Port-Kollisions-Regel.
-  * ``install_commands``: eine Zeile je Adresse, Beschriftung über die
-    Adressklasse, ``install_command`` = erste Zeile.
-  * Agent-Skript: Leseroutine liest aus einem VERZEICHNIS, sieht eine
-    ausgetauschte Datei (Deploy) und liefert None ohne Mount.
+What is secured here:
+  * Migration 0192 (source-text level like 0191) + model level: the three
+    columns are written and read, NULL stays NULL.
+  * ``hosts.role``: create/update/out, 422 with a sentence on a typo, PATCH
+    any time — and NO lock: a worker box starts solo recipes.
+  * ``candidate_workers[].role`` + order (worker first, then the rest,
+    stable by ui_order/slug).
+  * SSH for ``kind=agent``: startable with ssh_host (the start runs through the
+    existing start_runtime), without → the grey sentence. Pairing accepts ssh_host;
+    the operator's entry wins over the one from the device.
+  * ``local_recipes.exclusive``: field beats heuristic, heuristic as
+    fallback — when creating the instance AND in the port-collision rule.
+  * ``install_commands``: one line per address, label by the
+    address class, ``install_command`` = first line.
+  * Agent script: the read routine reads from a DIRECTORY, sees a
+    replaced file (deploy) and returns None without a mount.
 
 Testdaten heissen box-a / box-b / recipe-x. Kein Netz.
 """
@@ -100,7 +100,7 @@ def test_migration_0192_adds_three_nullable_columns_and_takes_them_back():
     assert 'op.drop_column("hosts", "fabric_ip")' in source
     assert 'op.drop_column("hosts", "role")' in source
     assert 'down_revision = "0191_recipe_topology_port"' in source
-    assert "server_default" not in source  # NULL = „keine Meinung", wie jede alte Zeile
+    assert "server_default" not in source  # NULL = "no opinion", like every old row
     for verb in ("INSERT", "UPDATE", "op.execute", "op.bulk_insert"):
         assert verb not in source, verb
 
@@ -140,12 +140,12 @@ async def test_host_role_typo_is_422_with_a_sentence(auth_client, session):
         "slug": "box-a", "display_name": "A", "kind": "agent", "role": "master",
     })
     assert resp.status_code == 422
-    assert "'head' oder 'worker'" in resp.text
+    assert "'head' oder 'worker'" in resp.text  # lang-de-ok: backend message
 
     box_b = await _host(session, "box-b", kind="agent", ssh_host=None)
     resp = await auth_client.patch(f"/api/v1/hosts/{box_b.id}", json={"role": "slave"})
     assert resp.status_code == 422
-    assert "'head' oder 'worker'" in resp.text
+    assert "'head' oder 'worker'" in resp.text  # lang-de-ok: backend message
 
 
 @pytest.mark.asyncio
@@ -153,14 +153,14 @@ async def test_host_role_can_be_changed_and_cleared_any_time(auth_client, sessio
     box_a = await _host(session, "box-a", role="head")
     r = await auth_client.patch(f"/api/v1/hosts/{box_a.id}", json={"role": "worker"})
     assert r.status_code == 200 and r.json()["role"] == "worker"
-    # Gross-/Kleinschreibung wird vergeben, leerer String heisst „keine Rolle".
+    # Case is forgiven, an empty string means "no role".
     r = await auth_client.patch(f"/api/v1/hosts/{box_a.id}", json={"role": "HEAD"})
     assert r.json()["role"] == "head"
     r = await auth_client.patch(f"/api/v1/hosts/{box_a.id}", json={"role": ""})
     assert r.json()["role"] is None
     r = await auth_client.patch(f"/api/v1/hosts/{box_a.id}", json={"role": None, "fabric_ip": "192.0.2.71"})
     assert r.json()["role"] is None and r.json()["fabric_ip"] == "192.0.2.71"
-    # fabric_ip wird getrimmt, leer → None (P3 schreibt es 1:1 in die .env).
+    # fabric_ip is trimmed, empty → None (P3 writes it 1:1 into the .env).
     r = await auth_client.patch(f"/api/v1/hosts/{box_a.id}", json={"fabric_ip": "  192.0.2.72 "})
     assert r.json()["fabric_ip"] == "192.0.2.72"
     r = await auth_client.patch(f"/api/v1/hosts/{box_a.id}", json={"fabric_ip": "   "})
@@ -171,14 +171,14 @@ async def test_host_role_can_be_changed_and_cleared_any_time(auth_client, sessio
 
 @pytest.mark.asyncio
 async def test_role_never_blocks_a_solo_start(auth_client, session):
-    """Rolle = Vorbelegung, keine Regel: eine Worker-Box startet Solo-Rezepte."""
+    """Role = default, not a rule: a worker box starts solo recipes."""
     worker = await _host(session, "box-a", role="worker")
     await _recipe(session, "recipe-x")
     with _probe(set()):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{worker.id}/recipes")).json())["recipe-x"]
     assert entry["startable"] is True and entry["reason"] is None
 
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{worker.id}/recipes/recipe-x/start")
     assert resp.status_code == 200, resp.text
@@ -191,7 +191,7 @@ async def test_role_never_blocks_a_solo_start(auth_client, session):
 @pytest.mark.asyncio
 async def test_candidate_workers_carry_role_and_put_workers_first(auth_client, session):
     head = await _host(session, "box-a", role="head", ui_order=0)
-    # ui_order würde box-b VOR box-c und box-d stellen — die Rolle gewinnt.
+    # ui_order would put box-b BEFORE box-c and box-d — the role wins.
     await _host(session, "box-b", ui_order=1)
     await _host(session, "box-c", ui_order=2, role="head")
     await _host(session, "box-d", ui_order=3, role="worker")
@@ -218,12 +218,12 @@ def test_worker_candidates_is_stable_within_a_role_group():
     ]
     out = recipe_switcher.worker_candidates(hosts, head, set())
     assert [w["slug"] for w in out] == ["box-b", "box-c", "box-d"]
-    # Eine belegte Box fällt weg, egal welche Rolle sie hat.
+    # A busy box drops out, whatever role it has.
     out = recipe_switcher.worker_candidates(hosts, head, {hosts[2].id})
     assert [w["slug"] for w in out] == ["box-c", "box-d"]
 
 
-# ── 4. SSH für kind=agent ────────────────────────────────────────────────────
+# ── 4. SSH for kind=agent ────────────────────────────────────────────────────
 
 
 def test_ssh_capable_is_the_one_rule():
@@ -235,7 +235,7 @@ def test_ssh_capable_is_the_one_rule():
     assert not host_resolver.ssh_capable(Host(slug="box-a", display_name="A", kind="flask_wol", ssh_host="192.0.2.10"))
     assert not host_resolver.ssh_capable(Host(slug="box-a", display_name="A", kind="local", ssh_host="192.0.2.10"))
     assert not host_resolver.ssh_capable(None)
-    # Gilt auch für den session-freien ResolvedHost (Wächter, Lebenszyklus).
+    # Also applies to the session-free ResolvedHost (watchdog, lifecycle).
     assert host_resolver.ssh_capable(host_resolver.ResolvedHost(kind="agent", ssh_host="192.0.2.10"))
     assert not host_resolver.ssh_capable(host_resolver.ResolvedHost(kind="agent"))
 
@@ -248,11 +248,11 @@ async def test_agent_host_with_ssh_host_is_startable_and_starts(auth_client, ses
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
     assert entry["startable"] is True and entry["reason"] is None
 
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
     assert resp.status_code == 200, resp.text
-    # Der Start ging an die Box unter ihrer SSH-Adresse — wie bei kind=ssh.
+    # The start went to the box at its SSH address — like with kind=ssh.
     resolved = start.await_args.kwargs["host"]
     assert resolved.kind == "agent" and resolved.ssh_host == "192.0.2.10"
 
@@ -305,12 +305,12 @@ async def test_probe_and_bootstrap_accept_agent_host_with_ssh_and_refuse_without
 
 @pytest.mark.asyncio
 async def test_pair_never_takes_the_ssh_host_the_device_reports(client, auth_client, session):
-    """Review 03.09.2026: /pair ist unauthentifiziert. Das Gerät darf nicht
-    bestimmen, wohin MC später per SSH verbindet — die Geräte-Adresse landet
-    NIE, auch wenn Host und Code keine tragen. Feld bleibt aus Kompatibilität."""
+    """Review 2026-09-03: /pair is unauthenticated. The device must not
+    decide where MC later connects via SSH — the device address lands
+    NEVER, even if host and code carry none. The field stays for compatibility."""
     import uuid
 
-    # Leerer Host, leerer Code → trotzdem keine Adresse vom Gerät.
+    # Empty host, empty code → still no address from the device.
     minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={})).json()
     resp = await client.post("/api/v1/nodes/pair", json={
         "code": minted["code"], "hostname": "box-a", "ssh_host": "192.0.2.99",
@@ -320,7 +320,7 @@ async def test_pair_never_takes_the_ssh_host_the_device_reports(client, auth_cli
     assert host.kind == "agent" and host.ssh_host is None
     assert not host_resolver.ssh_capable(host)
 
-    # Vorhandener Host mit Betreiber-Eintrag: bleibt unverändert.
+    # Existing host with an operator entry: stays unchanged.
     box_b = await _host(session, "box-b", kind="agent", ssh_host="192.0.2.20")
     minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={"host_id": str(box_b.id)})).json()
     resp = await client.post("/api/v1/nodes/pair", json={
@@ -330,7 +330,7 @@ async def test_pair_never_takes_the_ssh_host_the_device_reports(client, auth_cli
     await session.refresh(box_b)
     assert box_b.ssh_host == "192.0.2.20"
 
-    # Ohne ssh_host im Pairing: wie vorher.
+    # Without ssh_host in the pairing: as before.
     minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={})).json()
     resp = await client.post("/api/v1/nodes/pair", json={"code": minted["code"], "hostname": "box-c"})
     assert resp.status_code == 200
@@ -338,16 +338,16 @@ async def test_pair_never_takes_the_ssh_host_the_device_reports(client, auth_cli
     assert host.ssh_host is None
 
 
-# ── 5. exclusive: Feld schlägt Heuristik ─────────────────────────────────────
+# ── 5. exclusive: field beats heuristic ─────────────────────────────────────
 
 
 def test_recipe_is_exclusive_field_beats_heuristic_and_heuristic_is_fallback():
     base = dict(display_name="X", engine="vllm_docker", model_identifier="m")
-    # Feld gesetzt → Feld gewinnt, egal was min_vram_gb sagt.
+    # Field set → field wins, whatever min_vram_gb says.
     assert recipe_switcher.recipe_is_exclusive(LocalRecipe(slug="recipe-x", exclusive=True, **base)) is True
     assert recipe_switcher.recipe_is_exclusive(LocalRecipe(slug="recipe-x", exclusive=False, min_vram_gb=90.0, **base)) is False
     assert recipe_switcher.recipe_is_exclusive(LocalRecipe(slug="recipe-x", exclusive=True, min_vram_gb=None, **base)) is True
-    # Feld leer → Heuristik: min_vram_gb gesetzt heisst exklusiv.
+    # Field empty → heuristic: min_vram_gb set means exclusive.
     assert recipe_switcher.recipe_is_exclusive(LocalRecipe(slug="recipe-x", min_vram_gb=90.0, **base)) is True
     assert recipe_switcher.recipe_is_exclusive(LocalRecipe(slug="recipe-x", **base)) is False
 
@@ -356,8 +356,8 @@ def test_recipe_is_exclusive_field_beats_heuristic_and_heuristic_is_fallback():
 @pytest.mark.parametrize(
     "exclusive, min_vram_gb, expected",
     [
-        (False, 90.0, False),  # Feld schlägt Heuristik
-        (True, None, True),    # Feld schlägt Heuristik
+        (False, 90.0, False),  # field beats heuristic
+        (True, None, True),    # field beats heuristic
         (None, 90.0, True),    # Heuristik als Fallback
         (None, None, False),   # Heuristik als Fallback
     ],
@@ -374,8 +374,8 @@ async def test_instance_exclusive_memory_comes_from_field_then_heuristic(auth_cl
 
 @pytest.mark.asyncio
 async def test_exclusive_field_drives_the_port_collision_rule(auth_client, session):
-    """Ein Rezept mit exclusive=False verdrängt nichts — der Port bleibt belegt.
-    Vor P2 hätte min_vram_gb allein „verdrängt statt Kollision" ergeben."""
+    """A recipe with exclusive=False displaces nothing — the port stays occupied.
+    Before P2, min_vram_gb alone would have meant "displace instead of collision"."""
     box_a = await _host(session, "box-a")
     await _runtime(session, "blocker", box_a, display_name="Blocker", exclusive_memory=True)
     await _recipe(session, "recipe-x", exclusive=False, min_vram_gb=90.0, port=8000)
@@ -401,16 +401,16 @@ def test_recipe_spec_round_trips_exclusive_and_update_moves_it():
                                      model_identifier="m", exclusive=False)
     row = local_registry._row_from_spec(spec)  # noqa: SLF001
     assert row.exclusive is False
-    # Fehlendes Feld bleibt NULL (Heuristik-Fallback), wird nicht zu False.
+    # A missing field stays NULL (heuristic fallback), does not become False.
     row2 = local_registry._row_from_spec(local_registry.RecipeSpec(  # noqa: SLF001
         slug="recipe-y", display_name="Y", engine="vllm_docker", model_identifier="m"))
     assert row2.exclusive is None
-    # Ein Refresh trägt eine Änderung nach.
+    # A refresh carries a change over.
     changed = local_registry._apply_update(row, spec.model_copy(update={"exclusive": True}))  # noqa: SLF001
     assert changed is True and row.exclusive is True
 
 
-# ── 6. Install-Befehle mit Adress-Wahl ───────────────────────────────────────
+# ── 6. Install commands with address choice ───────────────────────────────────
 
 
 def _no_interfaces():
@@ -442,13 +442,13 @@ def test_install_base_urls_drops_localhost_and_duplicates_but_never_ends_empty()
     with patch.object(settings, "mc_node_agent_base_url", ""), \
          patch.object(settings, "mc_base_url", "http://localhost"), \
          patch.object(settings, "public_host", ""), _no_interfaces():
-        # Nichts Brauchbares konfiguriert → die bisherige eine Adresse, nie leer.
+        # Nothing usable configured → the previous single address, never empty.
         assert nodes_router.install_base_urls() == [{"label": "Adresse", "url": "http://localhost"}]
 
 
 def test_install_base_urls_never_downgrades_a_configured_https_address_via_public_host():
-    """Marks Fall: https-only über Tailscale-Cert, PUBLIC_HOST = derselbe Name.
-    Eine zweite Zeile mit http:// wäre auf so einer Instanz tot."""
+    """The operator's case: https-only via Tailscale cert, PUBLIC_HOST = the same name.
+    A second line with http:// would be dead on such an instance."""
     from app.config import settings
 
     with patch.object(settings, "mc_node_agent_base_url", "https://mc.tailnet-name.ts.net"), \
@@ -506,7 +506,7 @@ def test_node_agent_base_urls_single_value_behaves_as_before():
     with patch.object(settings, "mc_node_agent_base_url", ""), patch.object(settings, "mc_base_url", "http://fallback"):
         assert node_agent_base_urls() == []
         assert node_agent_base_url() == "http://fallback"
-    # Review 03.09.: gesetzt, aber leer ("  " / ",") → kein IndexError, Fallback.
+    # Review 09-03: set but empty ("  " / ",") → no IndexError, fallback.
     for raw in ("  ", ",", " , "):
         with patch.object(settings, "mc_node_agent_base_url", raw), patch.object(settings, "mc_base_url", "http://fallback"), \
              patch.object(settings, "public_host", ""), _no_interfaces():
@@ -515,7 +515,7 @@ def test_node_agent_base_urls_single_value_behaves_as_before():
             assert nodes_router.install_base_urls() == [{"label": "Adresse", "url": "http://fallback"}]
 
 
-# ── 7. Agent-Skript aus dem Verzeichnis ──────────────────────────────────────
+# ── 7. Agent script from the directory ──────────────────────────────────────
 
 
 def test_read_agent_script_reads_from_a_directory_and_sees_a_replaced_file(tmp_path):
@@ -525,13 +525,13 @@ def test_read_agent_script_reads_from_a_directory_and_sees_a_replaced_file(tmp_p
     target.write_text("print('v1')\n", encoding="utf-8")
     assert nodes_router.read_agent_script_or_none(script_dir) == "print('v1')\n"
 
-    # Deploy-Fall: `git checkout` ersetzt die Datei (neuer Inode) — der
-    # Verzeichnis-Mount sieht die neue Datei, der Einzeldatei-Mount sah 404.
+    # Deploy case: `git checkout` replaces the file (new inode) — the
+    # directory mount sees the new file, the single-file mount saw 404.
     target.unlink()
     target.write_text("print('v2')\n", encoding="utf-8")
     assert nodes_router.read_agent_script_or_none(script_dir) == "print('v2')\n"
 
-    # Ohne Mount (Verzeichnis fehlt / Datei fehlt) → None, keine Exception.
+    # Without a mount (directory missing / file missing) → None, no exception.
     assert nodes_router.read_agent_script_or_none(tmp_path / "missing") is None
     target.unlink()
     assert nodes_router.read_agent_script_or_none(script_dir) is None
@@ -545,12 +545,12 @@ def test_default_script_dir_matches_compose_mount_and_file_exists_in_repo():
     assert nodes_router._AGENT_SCRIPT_DIR == Path("/app/scripts/node-agent")  # noqa: SLF001
     assert (repo / "scripts" / "node-agent" / nodes_router._AGENT_SCRIPT_NAME).is_file()  # noqa: SLF001
     assert not (repo / "scripts" / "mc-node-agent.py").exists()
-    # Das Sync-Skript der Steuer-Dateien zeigt auf den neuen Ort.
+    # The sync script of the control files points to the new location.
     sync = (repo / "scripts" / "device" / "sync-into-agent.py").read_text(encoding="utf-8")
     assert '"node-agent" / "mc-node-agent.py"' in sync
 
 
-# ── Ergänzung (Chef-Entscheid 02.09.): Rolle auf jedem Anlege-Weg ────────────
+# ── Addendum (boss decision 2026-09-02): role on every create path ────────────
 
 
 @pytest.mark.asyncio
@@ -565,7 +565,7 @@ async def test_pairing_code_carries_role_and_ssh_host_onto_the_new_host(client, 
     host = await session.get(Host, uuid.UUID(resp.json()["host_id"]))
     assert host.role == "worker" and host.ssh_host == "192.0.2.30"
 
-    # Nur der Code (Betreiber) liefert die Adresse; die Geräte-Meldung zählt nicht.
+    # Only the code (operator) supplies the address; the device report does not count.
     minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={"ssh_host": "192.0.2.31"})).json()
     resp = await client.post("/api/v1/nodes/pair", json={
         "code": minted["code"], "hostname": "box-b", "ssh_host": "192.0.2.99",
@@ -573,7 +573,7 @@ async def test_pairing_code_carries_role_and_ssh_host_onto_the_new_host(client, 
     host = await session.get(Host, uuid.UUID(resp.json()["host_id"]))
     assert host.ssh_host == "192.0.2.31" and host.role is None
 
-    # Vorhandener Host mit eigener Rolle: der Code überschreibt sie NICHT.
+    # Existing host with its own role: the code does NOT overwrite it.
     box_c = await _host(session, "box-c", kind="agent", ssh_host=None, role="head")
     minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={
         "host_id": str(box_c.id), "role": "worker", "ssh_host": "192.0.2.32",
@@ -587,9 +587,9 @@ async def test_pairing_code_carries_role_and_ssh_host_onto_the_new_host(client, 
 @pytest.mark.asyncio
 async def test_pairing_code_rejects_a_bad_role_and_ignores_unknown_fields(auth_client):
     resp = await auth_client.post("/api/v1/nodes/pairing-codes", json={"role": "master"})
-    assert resp.status_code == 422 and "'head' oder 'worker'" in resp.text
-    # Unbekannte Schlüssel sind kein Fehler (kein extra="forbid") — ein
-    # älteres/neueres Frontend darf mehr schicken, als das Backend kennt.
+    assert resp.status_code == 422 and "'head' oder 'worker'" in resp.text  # lang-de-ok: backend message
+    # Unknown keys are no error (no extra="forbid") — an
+    # older/newer frontend may send more than the backend knows.
     resp = await auth_client.post("/api/v1/nodes/pairing-codes", json={"role": "HEAD", "future_field": 1})
     assert resp.status_code == 200, resp.text
     assert resp.json()["install_commands"]
@@ -602,7 +602,7 @@ async def test_host_create_and_patch_ignore_unknown_fields_and_patch_keeps_role(
     })
     assert resp.status_code == 200, resp.text
     host_id = resp.json()["id"]
-    # PATCH ohne role/fabric_ip lässt beide unangetastet (exclude_unset).
+    # PATCH without role/fabric_ip leaves both untouched (exclude_unset).
     resp = await auth_client.patch(f"/api/v1/hosts/{host_id}", json={"display_name": "A2", "future_field": 1})
     assert resp.status_code == 200, resp.text
     assert resp.json()["role"] == "head" and resp.json()["display_name"] == "A2"
@@ -619,12 +619,12 @@ async def test_onboard_endpoint_accepts_role_and_rejects_a_bad_one(auth_client):
     resp = await auth_client.post("/api/v1/hosts/onboard", json={
         "address": "192.0.2.50", "username": "u", "auth": {"password": "p"}, "role": "boss",
     })
-    assert resp.status_code == 422 and "'head' oder 'worker'" in resp.text
+    assert resp.status_code == 422 and "'head' oder 'worker'" in resp.text  # lang-de-ok: backend message
 
 
 @pytest.mark.asyncio
 async def test_recipe_install_accepts_agent_box_with_ssh_and_refuses_without(auth_client, session):
-    """Rezept-Install (routers/local_registry) — dieselbe ssh_capable-Regel."""
+    """Recipe install (routers/local_registry) — the same ssh_capable rule."""
     from app.services import recipe_install
 
     with_ssh = await _host(session, "box-a", kind="agent", ssh_host="192.0.2.10")

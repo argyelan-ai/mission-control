@@ -733,7 +733,7 @@ async def test_a_duo_start_writes_the_port_into_the_env(auth_client, session):
     await _host(session, "box-b", ssh_host="192.0.2.11", role="worker")
     await _duo_recipe(session)
     box = _Box()
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     async def _not_running(runtime, **kw):
         return False

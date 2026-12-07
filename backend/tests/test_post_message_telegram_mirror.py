@@ -1,9 +1,9 @@
-"""post_message feuert den Telegram-Spiegel (P2.3) — best-effort, hinter Flag.
+"""post_message fires the Telegram mirror (P2.3) — best effort, behind a flag.
 
-Der Spiegel ist inert, solange telegram_team_chat_enabled aus ist (Default) →
-die ~3900 bestehenden Tests bleiben unberuehrt. Ist er an, wird jede Nachricht
-gespiegelt, ausser der Aufrufer setzt mirror_to_telegram=False (Schleifenschutz,
-den P2.4 beim Telegram-Ingest nutzt).
+The mirror is inert as long as telegram_team_chat_enabled is off (default) →
+the ~3900 existing tests stay untouched. When it is on, every message is
+mirrored, unless the caller sets mirror_to_telegram=False (loop protection,
+that P2.4 uses on the Telegram ingest).
 """
 import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -67,7 +67,7 @@ async def test_no_mirror_when_disabled(async_session: AsyncSession, monkeypatch,
 
 @pytest.mark.asyncio
 async def test_mirror_to_telegram_false_suppresses_mirror(async_session: AsyncSession, monkeypatch, mirror_spy):
-    """Der Schleifenschutz-Schalter, den P2.4 beim Telegram-Ingest setzt."""
+    """The loop-protection switch that P2.4 sets on the Telegram ingest."""
     _enable(monkeypatch)
     thread = await _thread(async_session)
 
@@ -81,7 +81,7 @@ async def test_mirror_to_telegram_false_suppresses_mirror(async_session: AsyncSe
 
 @pytest.mark.asyncio
 async def test_mirror_error_never_breaks_post_message(async_session: AsyncSession, monkeypatch):
-    """Ein Fehler im Spiegel-Pfad darf post_message nie zum Scheitern bringen."""
+    """An error in the mirror path must never make post_message fail."""
     _enable(monkeypatch)
 
     async def boom(*a, **k):

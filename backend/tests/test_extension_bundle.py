@@ -26,7 +26,7 @@ NEEDS_RESTART = {
 }
 
 SKILL_MD = b"---\nname: note-taker\ndescription: Takes tidy notes.\n---\n\n# Note taker\n\nWrite short notes.\n"
-REF_MD = "# Reference\n\nUmlaute stay intact: äöü — ok.\n".encode()
+REF_MD = "# Reference\n\nUmlaute stay intact: äöü — ok.\n".encode()  # lang-de-ok: umlaut round-trip data
 
 
 # ── helpers ────────────────────────────────────────────────────────────────

@@ -30,7 +30,7 @@ async def _mk_board(**kw) -> Board:
 async def _mk_loop(board: Board, **kw) -> Loop:
     defaults = dict(
         board_id=board.id, name="Polish loop",
-        goal="Verbessere die Qualität Runde für Runde.",
+        goal="Verbessere die Qualität Runde für Runde.",  # lang-de-ok
         backlog_source="markdown", backlog_md="- [ ] Item A\n- [ ] Item B",
         status="running", max_rounds=5,
     )
@@ -114,7 +114,7 @@ async def test_running_round_is_left_alone(fake_redis):
     loop = await _mk_loop(board)
     await _tick(fake_redis)  # startet Runde 1
 
-    await _tick(fake_redis)  # Runde läuft (inbox) → nichts passiert
+    await _tick(fake_redis)  # round running (inbox) → nothing happens
     fresh = await _get_loop(loop.id)
     assert fresh.current_round_no == 1
     assert fresh.rounds_completed == 0
@@ -150,9 +150,9 @@ async def test_done_round_starts_next_with_report_continuity(fake_redis):
         )).first()
         task2 = await s.get(Task, fresh.current_task_id)
     assert round1.outcome == "done"
-    assert "Item A erledigt" in round1.report
-    # Kontinuität: Report der Runde 1 steht im Brief von Runde 2
-    assert "Reports der letzten 1 Runden" in task2.description
+    assert "Item A erledigt" in round1.report  # lang-de-ok
+    # Continuity: the report of round 1 is in the brief of round 2
+    assert "Reports der letzten 1 Runden" in task2.description  # lang-de-ok
     assert "Item A erledigt" in task2.description
 
 
@@ -177,7 +177,7 @@ async def test_circuit_breaker_pauses_and_creates_gate(fake_redis):
     assert len(gates) == 1
     assert gates[0].payload["reason"] == "circuit_breaker"
 
-    # Pausierter Loop startet ohne Operator-Go keine neue Runde
+    # A paused loop does not start a new round without an operator go
     await _tick(fake_redis)
     assert (await _get_loop(loop.id)).current_round_no == fresh.current_round_no
 
@@ -235,8 +235,8 @@ async def test_scheduled_human_gate(fake_redis):
 async def test_deleted_round_task_counts_as_failed_via_endpoint(
     auth_client: AsyncClient, fake_redis,
 ):
-    """Review-Fund M1: Der ECHTE Delete-Endpoint muss die Fehlrunden-Wertung
-    auslösen — blosses FK-Nullen würde den Circuit-Breaker umgehen."""
+    """Review finding M1: the REAL delete endpoint must trigger the failed-round
+    scoring — merely nulling the FK would bypass the circuit breaker."""
     board = await _mk_board()
     loop = await _mk_loop(board, pause_on_failed_rounds=99)
     await _tick(fake_redis)
@@ -252,20 +252,20 @@ async def test_deleted_round_task_counts_as_failed_via_endpoint(
     fresh = await _get_loop(loop.id)
     assert fresh.consecutive_failed_rounds == 1
     assert fresh.rounds_completed == 1
-    assert fresh.current_round_no == 2  # nächste Runde direkt gestartet
+    assert fresh.current_round_no == 2  # next round started directly
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         round1 = (await s.exec(
             select(LoopRound).where(
                 LoopRound.loop_id == loop.id, LoopRound.round_no == 1)
         )).first()
     assert round1.outcome == "failed"
-    assert round1.task_id is None  # FK gelöst
+    assert round1.task_id is None  # FK cleared
 
 
 @pytest.mark.asyncio
 async def test_deleted_task_direct_db_still_counts_as_failed(fake_redis):
-    """Safety-Net: Task verschwindet am Endpoint vorbei (direktes DB-Delete)
-    → der Runner-Tick wertet die Runde trotzdem als Fehlrunde."""
+    """Safety net: the task disappears past the endpoint (direct DB delete)
+    → the runner tick still scores the round as a failed round."""
     board = await _mk_board()
     loop = await _mk_loop(board, pause_on_failed_rounds=99)
     await _tick(fake_redis)
@@ -330,8 +330,8 @@ async def test_gate_reject_keeps_paused(auth_client: AsyncClient, fake_redis):
 
 @pytest.mark.asyncio
 async def test_gate_approve_via_telegram_quick_resolve(auth_client: AsyncClient, fake_redis, monkeypatch):
-    """Telegram-Quick-Resolve hat einen EIGENEN Resolve-Pfad — der muss den
-    Loop genauso weiterschalten wie resolve_approval (Review-Fund)."""
+    """Telegram quick resolve has its OWN resolve path — it must advance the
+    loop just like resolve_approval (review finding)."""
     # Loops are frozen (Etappe 2); the behaviour stays for the way back.
     from app.services import loop_runner as _loop_runner_mod
     monkeypatch.setattr(_loop_runner_mod, "FROZEN", False)

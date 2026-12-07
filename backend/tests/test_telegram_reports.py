@@ -429,7 +429,7 @@ async def test_telegram_photo_and_file_mutex(client, fake_redis):
         )
 
     assert resp.status_code == 422
-    assert "schliessen sich aus" in resp.json()["detail"].lower() or "mutex" in resp.json()["detail"].lower() or "schließen" in resp.json()["detail"].lower()
+    assert "schliessen sich aus" in resp.json()["detail"].lower() or "mutex" in resp.json()["detail"].lower() or "schließen" in resp.json()["detail"].lower()  # lang-de-ok: German detail text emitted by the backend
     mock_service.send_photo.assert_not_called()
     mock_service.send_document.assert_not_called()
     mock_service.send.assert_not_called()

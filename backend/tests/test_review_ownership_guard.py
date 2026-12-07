@@ -119,18 +119,18 @@ async def test_reject_on_own_card_is_blocked(client, fake_redis, make_board, mak
     with b, m:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review",
-            json={"decision": "request_changes", "comment": "Blocker in der Migration."},
+            json={"decision": "request_changes", "comment": "Blocker in the migration."},
             headers=_headers(token),
         )
 
     assert resp.status_code == 409, resp.text[:400]
     detail = resp.json().get("detail", "")
     assert "own card" in detail.lower()
-    assert "review-note" in detail.lower(), "Der 409 muss den Ausweg fuer Fall D nennen"
+    assert "review-note" in detail.lower(), "The 409 must name the way out for case D"
 
     refreshed = await _refresh(task.id)
-    assert refreshed.status == "review", "Die Karte darf nicht nach inbox/in_progress rutschen"
-    assert refreshed.review_decision is None, "changes_requested darf nicht gesetzt werden"
+    assert refreshed.status == "review", "The card must not slip to inbox/in_progress"
+    assert refreshed.review_decision is None, "changes_requested must not be set"
 
 
 @pytest.mark.asyncio
@@ -147,7 +147,7 @@ async def test_hold_on_own_card_is_blocked(client, fake_redis, make_board, make_
     with b, m:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review",
-            json={"decision": "hold", "comment": "Warte auf Entscheidung."},
+            json={"decision": "hold", "comment": "Waiting for a decision."},
             headers=_headers(token),
         )
     assert resp.status_code == 409, resp.text[:400]
@@ -181,7 +181,7 @@ async def test_reject_on_own_card_is_blocked_with_user_attributed_events(
     with b, m:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review",
-            json={"decision": "request_changes", "comment": "Blocker in der Migration."},
+            json={"decision": "request_changes", "comment": "Blocker in the migration."},
             headers=_headers(token),
         )
 
@@ -190,8 +190,8 @@ async def test_reject_on_own_card_is_blocked_with_user_attributed_events(
     assert "own card" in detail.lower()
 
     refreshed = await _refresh(task.id)
-    assert refreshed.status == "review", "Die Karte darf nicht nach inbox/in_progress rutschen"
-    assert refreshed.review_decision is None, "changes_requested darf nicht gesetzt werden"
+    assert refreshed.status == "review", "The card must not slip to inbox/in_progress"
+    assert refreshed.review_decision is None, "changes_requested must not be set"
 
 
 # ── Gegenprobe: the everyday case must be untouched ───────────────────────
@@ -222,10 +222,10 @@ async def test_reviewer_can_still_reject_a_foreign_card(
     with b, m:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review",
-            json={"decision": "request_changes", "comment": "Tests fehlen, bitte nachziehen."},
+            json={"decision": "request_changes", "comment": "Tests are missing, please add them."},
             headers=_headers(reviewer_token),
         )
-    assert resp.status_code == 200, f"Normalfall muss unveraendert laufen: {resp.text[:400]}"
+    assert resp.status_code == 200, f"Normal case must run unchanged: {resp.text[:400]}"
     assert (await _refresh(task.id)).review_decision == "changes_requested"
 
 
@@ -247,7 +247,7 @@ async def test_board_lead_may_still_reject_a_card_it_worked_on(
     with b, m:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review",
-            json={"decision": "request_changes", "comment": "Noch nicht rund."},
+            json={"decision": "request_changes", "comment": "Not polished yet."},
             headers=_headers(lead_token),
         )
     assert resp.status_code == 200, resp.text[:400]
@@ -284,7 +284,7 @@ async def test_late_review_note_records_verdict_without_moving_the_card(
     assert body["status_changed"] is False
 
     refreshed = await _refresh(task.id)
-    assert refreshed.status == "done", "Eine Notiz darf die Karte nicht wieder aufreissen"
+    assert refreshed.status == "done", "A note must not reopen the card"
     assert refreshed.review_decision == "changes_requested"
     assert refreshed.review_decided_at is not None
 
@@ -344,7 +344,7 @@ async def test_late_review_note_on_own_card_is_blocked(
     with b, m:
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review-note",
-            json={"decision": "approve", "comment": "Von mir aus passt das."},
+            json={"decision": "approve", "comment": "Fine with me."},
             headers=_headers(token),
         )
     assert resp.status_code == 409, resp.text[:400]
@@ -379,7 +379,7 @@ async def test_late_review_note_opens_for_a_blocked_worker_still_in_review(
         # The route the 409 above actually names must itself work.
         blocked = await client.post(
             f"/api/v1/agent/boards/{board.id}/tasks/{task.id}/review",
-            json={"decision": "request_changes", "comment": "Sollte blockiert werden."},
+            json={"decision": "request_changes", "comment": "Should be blocked."},
             headers=_headers(token),
         )
         assert blocked.status_code == 409, blocked.text[:400]
@@ -396,7 +396,7 @@ async def test_late_review_note_opens_for_a_blocked_worker_still_in_review(
     assert body["status_changed"] is False
 
     refreshed = await _refresh(task.id)
-    assert refreshed.status == "review", "Die Notiz darf die Karte nicht bewegen"
+    assert refreshed.status == "review", "The note must not move the card"
     assert refreshed.review_decision == "changes_requested"
 
 

@@ -34,7 +34,7 @@ async def _mk_board(**kw) -> Board:
 async def _mk_loop(board: Board, **kw) -> Loop:
     defaults = dict(
         board_id=board.id, name="Polish loop",
-        goal="Verbessere die Qualität Runde für Runde.",
+        goal="Improve the quality round by round.",
         backlog_source="markdown", backlog_md="- [ ] Item A",
         status="running", max_rounds=5,
     )
@@ -113,9 +113,9 @@ async def test_round_completion_sends_telegram_report(fake_redis):
 
 @pytest.mark.asyncio
 async def test_round_report_fans_out_to_telegram_and_slack(fake_redis, monkeypatch):
-    """PR 2 (Slack-Umbau): der Runden-Report läuft über den OperatorReports-
-    Adapter — mit konfiguriertem Slack-Reports-Kanal landet er in BEIDEN
-    Backends (Fan-out wie in test_operator_reports.py vorgemacht)."""
+    """PR 2 (Slack rework): the round report runs through the OperatorReports
+    adapter — with a configured Slack reports channel it lands in BOTH
+    backends (fan-out as demonstrated in test_operator_reports.py)."""
     from app.config import settings as cfg
     from app.services.slack_client import SlackPostResult, SlackTransport
 
@@ -315,8 +315,8 @@ async def test_tag_backlog_empty_tells_agent_to_check(fake_redis):
     fresh = await _get_loop(loop.id)
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         round_task = await s.get(Task, fresh.current_task_id)
-    assert "Kein offener Task mit Tag" in round_task.description
-    assert "BACKLOG LEER" in round_task.description
+    assert "Kein offener Task mit Tag" in round_task.description  # lang-de-ok: backend text
+    assert "BACKLOG LEER" in round_task.description  # lang-de-ok: backend text
 
 
 @pytest.mark.asyncio
@@ -339,7 +339,7 @@ async def test_tag_backlog_excludes_dispatched_tasks(fake_redis):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         round_task = await s.get(Task, fresh.current_task_id)
     assert task.title not in round_task.description
-    assert "Kein offener Task mit Tag" in round_task.description
+    assert "Kein offener Task mit Tag" in round_task.description  # lang-de-ok: backend text
 
 
 @pytest.mark.asyncio
@@ -377,25 +377,25 @@ async def test_router_accepts_tag_source_with_backlog_tag(auth_client: AsyncClie
 
 @pytest.mark.asyncio
 async def test_create_tag_loop_rejects_unknown_tag(auth_client, make_board, monkeypatch):
-    """Review-Fund: unbekannter Tag-Slug → 400 statt still-leerem Backlog."""
+    """Review finding: unknown tag slug → 400 instead of a silently empty backlog."""
     # Loops are frozen (Etappe 2); the validation stays for the way back.
     from app.services import loop_runner as _loop_runner_mod
     monkeypatch.setattr(_loop_runner_mod, "FROZEN", False)
     board = await make_board()
     r = await auth_client.post("/api/v1/loops", json={
         "board_id": str(board.id), "name": "L", "goal": "g",
-        "backlog_source": "tag", "backlog_tag": "gibt-es-nicht",
+        "backlog_source": "tag", "backlog_tag": "does-not-exist",
     })
     assert r.status_code == 400
     assert "does not exist" in r.json()["detail"]
 
 
-# ── L3: Budget-Stop an der Rundengrenze ───────────────────────────────
+# ── L3: budget stop at the round boundary ───────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_budget_usd_stops_loop(make_board, make_task, fake_redis):
-    """Runden-Tasks haben attribuierte Kosten über Budget → budget_exceeded."""
+    """Round tasks have attributed costs above budget → budget_exceeded."""
     from unittest.mock import AsyncMock, patch
 
     from app.models.loop import Loop, LoopRound
@@ -432,7 +432,7 @@ async def test_budget_usd_stops_loop(make_board, make_task, fake_redis):
 
 @pytest.mark.asyncio
 async def test_no_budget_no_stop(make_board, make_task, fake_redis):
-    """Ohne Budget-Felder ändert sich das Rundenverhalten nicht (nächste Runde)."""
+    """Without budget fields the round behaviour does not change (next round)."""
     from unittest.mock import AsyncMock, patch
 
     from app.models.loop import Loop, LoopRound

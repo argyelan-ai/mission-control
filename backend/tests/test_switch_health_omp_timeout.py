@@ -1,13 +1,13 @@
-"""Live-Befund 05.09.2026 — der Runtime-Wechsel eines omp-Agenten scheiterte
-zweimal am Health-Check („timeout after 30s — window not ready"), obwohl der
-Container gesund war.
+"""Live finding 05.09.2026 — the runtime switch of an omp agent failed
+twice at the health check ("timeout after 30s — window not ready") although the
+container was healthy.
 
-Grund: der omp-TUI braucht nach einem Neustart laenger als 30 s, bis die
-Prompt-Glyphen in Fenster 0 stehen. Die kurze Neustart-Frist galt aber fuer
-alle Harnesses gleich. Fuer omp gilt darum jetzt dieselbe lange Frist wie beim
-Neuerstellen (HEALTH_TIMEOUT_RECREATE, seit 14.09.2026 180 s). Die Pruefung
-endet ohnehin, sobald die Glyphen da sind — die Frist ist nur die Obergrenze,
-kein Warten auf Vorrat.
+Cause: after a restart the omp TUI needs longer than 30 s until the
+prompt glyphs stand in window 0. The short restart deadline, however, applied equally to
+all harnesses. For omp the same long deadline now applies as for
+recreating (HEALTH_TIMEOUT_RECREATE, 180 s since 14.09.2026). The check
+ends anyway as soon as the glyphs are there — the deadline is only the upper limit,
+not waiting in advance.
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ async def _switch_and_capture(session, agent, new_id):
 
 @pytest.mark.asyncio
 async def test_omp_same_image_switch_gets_long_health_timeout(async_session):
-    """omp -> omp ist ein Neustart im gleichen Image — trotzdem die lange Frist."""
+    """omp -> omp is a restart in the same image — still the long deadline."""
     _old, new, agent = await _mk_pair(async_session, "omp", "omp-a", "omp-b")
 
     result, kwargs = await _switch_and_capture(async_session, agent, new.id)
@@ -95,7 +95,7 @@ async def test_omp_same_image_switch_gets_long_health_timeout(async_session):
 
 @pytest.mark.asyncio
 async def test_non_omp_same_image_switch_keeps_short_timeout(async_session):
-    """Gegenprobe: alle anderen Harnesses behalten die kurze Neustart-Frist."""
+    """Control test: all other harnesses keep the short restart deadline."""
     _old, new, agent = await _mk_pair(async_session, "lmstudio", "lms-a", "lms-b")
 
     result, kwargs = await _switch_and_capture(async_session, agent, new.id)

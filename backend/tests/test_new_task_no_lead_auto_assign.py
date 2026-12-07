@@ -126,7 +126,7 @@ async def test_unassigned_ui_task_is_not_dispatched_to_lead(auth_client: AsyncCl
 
     with patch("app.routers.tasks.auto_dispatch_task", new=AsyncMock()) as adt:
         r = await auth_client.post(f"/api/v1/boards/{board_id}/tasks",
-                                   json={"title": "Neue Aufgabe ohne Agent"})
+                                   json={"title": "New task without agent"})
     assert r.status_code == 201, r.text
     adt.assert_not_called()
 

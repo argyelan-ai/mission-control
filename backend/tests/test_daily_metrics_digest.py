@@ -1,24 +1,24 @@
-"""Tests for app.services.daily_metrics_digest — "Vier Messzahlen, taeglich".
+"""Tests for app.services.daily_metrics_digest — "four metrics, daily".
 
-RED-Phase (Lauf 3, Arbeiter "Tests"): das Modul existiert noch nicht.
-Alle Tests hier muessen mit ModuleNotFoundError/ImportError/AttributeError
-fehlschlagen, bis der Umsetzer app/services/daily_metrics_digest.py baut.
+RED phase (run 3, worker "Tests"): the module does not exist yet.
+All tests here must fail with ModuleNotFoundError/ImportError/AttributeError
+until the implementer builds app/services/daily_metrics_digest.py.
 
-Fixture-Hinweise fuer den Umsetzer:
-- Events/Tasks werden direkt ueber SQLModel-Instanzen + AsyncSession(test_engine)
-  angelegt (Muster tests/test_task_events.py), nicht ueber die Factories aus
-  conftest.py (die decken activity_events/task_events nicht ab).
-- Agenten mit is_board_lead=True ueber make_agent(is_board_lead=True) erzeugt.
-- Redis wird NICHT ueber die echte get_redis()/fakeredis-Fixture verwendet,
-  sondern direkt gemockt: `monkeypatch.setattr(daily_metrics_digest_module,
-  "get_redis", AsyncMock(return_value=fake_redis))` mit einem simplen
-  In-Memory-Fake-Objekt (get/set als AsyncMock mit Dict-Backing) — schneller
-  und expliziter als fakeredis fuer die Dedup-Assertions.
-- send_report wird als AsyncMock gepatcht: `monkeypatch.setattr(
+Fixture notes for the implementer:
+- Events/tasks are created directly via SQLModel instances + AsyncSession(test_engine)
+    (pattern of tests/test_task_events.py), not via the factories from
+    conftest.py (they do not cover activity_events/task_events).
+- Agents with is_board_lead=True are created via make_agent(is_board_lead=True).
+- Redis is NOT used via the real get_redis()/fakeredis fixture,
+    but mocked directly: `monkeypatch.setattr(daily_metrics_digest_module,
+    "get_redis", AsyncMock(return_value=fake_redis))` with a simple
+    in-memory fake object (get/set as AsyncMock with dict backing) — faster
+    and more explicit than fakeredis for the dedup assertions.
+- send_report is patched as AsyncMock: `monkeypatch.setattr(
   "app.services.daily_metrics_digest.send_report", AsyncMock())`.
-- test_background_starts_digest folgt dem Quelltext-Inspektions-Muster aus
-  tests/test_background_services_flag.py (kein echtes .start() ausfuehren,
-  nur pruefen dass app.background den Singleton kennt + aufruft).
+- test_background_starts_digest follows the source-inspection pattern from
+    tests/test_background_services_flag.py (do not run a real .start(),
+    only check that app.background knows the singleton + calls it).
 """
 
 import uuid
@@ -92,10 +92,10 @@ async def _add_activity_event(event_type, *, task_id=None, agent_id=None, create
 
 
 class _FakeRedis:
-    """Minimal In-Memory-Fake fuer get/set/delete mit ex=/nx= (TTL wird
-    ignoriert). nx=True mimt echtes SET...NX: liefert None statt zu
-    ueberschreiben, wenn der Key schon existiert (Nacharbeit Punkt 2: der
-    Dedup-Key wird jetzt VOR dem Senden atomar reserviert)."""
+    """Minimal in-memory fake for get/set/delete with ex=/nx= (TTL is
+    ignored). nx=True mimics real SET...NX: returns None instead of
+    overwriting if the key already exists (rework item 2: the
+    dedup key is now reserved atomically BEFORE sending)."""
 
     def __init__(self):
         self.store: dict[str, str] = {}
@@ -230,11 +230,11 @@ async def test_hand_status_changes_grouped_by_reason(make_board, make_task, monk
     }
 
 
-# ── 24h-Fenster respektiert (Nacharbeit Punkt 4 / Pruefbericht T2) ────────
-# Die urspruenglichen M2/M3/M4-Tests legten alle Events auf "jetzt" — der
-# Cutoff war ungetestet (strich man ihn, blieben alle 8 Tests gruen). Diese
-# drei Tests legen je ein Event ausserhalb (>24h) und eins innerhalb
-# (<24h) des Fensters an und sind vor dem N4-Fix am Cutoff sabotierbar.
+# ── 24h window respected (rework item 4 / review report T2) ────────
+# The original M2/M3/M4 tests put all events at "now" — the
+# cutoff was untested (if you removed it, all 8 tests stayed green). These
+# three tests each create one event outside (>24h) and one inside
+# (<24h) the window and can be sabotaged at the cutoff before the N4 fix.
 
 @pytest.mark.asyncio
 async def test_hand_status_changes_respects_24h_window(make_board, make_task, monkeypatch):
@@ -295,8 +295,8 @@ async def test_dispatch_pairs_respects_24h_window(make_board, make_task, monkeyp
     task = await make_task(board.id, title="Flaky Card")
     now = utcnow()
 
-    # Beide Events und damit auch das Paar liegen komplett ausserhalb des
-    # 24h-Fensters -> darf weder als double_dispatch noch healer_repeat zaehlen.
+    # Both events and therefore the pair lie completely outside the
+    # 24h window -> must count neither as double_dispatch nor healer_repeat.
     await _add_activity_event(
         "task.auto_dispatched", task_id=task.id,
         created_at=now - timedelta(hours=25, minutes=10),
@@ -315,10 +315,10 @@ async def test_dispatch_pairs_respects_24h_window(make_board, make_task, monkeyp
 # ── format_digest ──────────────────────────────────────────────────────
 
 def test_format_digest_is_short_ascii():
-    """Nacharbeit Punkt 5 (Pruefbericht T1): die Nullwerte "3"/"2"/"1"/"4"
-    aus der urspruenglichen Probe standen schon trivial im Digest-Geruest
-    (Datum, "M3:", "4 h still") — jetzt eindeutige, nicht ueberlappende
-    Zahlen je Messzahl, gegen die konkrete Zeile geprueft, nicht nur "in
+    """Rework item 5 (review report T1): the zero values "3"/"2"/"1"/"4"
+    from the original probe were already trivially in the digest skeleton
+    (date, "M3:", "4 h still") — now unambiguous, non-overlapping
+    numbers per metric, checked against the concrete line, not just "in
     text"."""
     from app.services.daily_metrics_digest import format_digest
 
@@ -340,22 +340,22 @@ def test_format_digest_is_short_ascii():
     assert len(lines) <= 14
     assert text.isascii()
     assert "5.2" in text or "5,2" in text  # stale hours
-    assert "M2: 9 von 13 Reviews beim Lead" in text
+    assert "M2: 9 von 13 Reviews beim Lead" in text  # lang-de-ok
     assert "M3: 6 Doppel-Dispatch, 8 Healer-Wiederholungen" in text
     assert "M4: 11 Hand-Statuswechsel" in text
 
 
 def test_format_digest_umlaut_title_becomes_ascii():
-    """Nacharbeit Punkt 1 (Blocker B1): ein Kartentitel mit Umlauten darf
-    format_digest nicht scheitern lassen (das alte `assert text.isascii()`
-    warf live bei 482/1134 Kartentiteln)."""
+    """Rework item 1 (blocker B1): a card title with umlauts must not
+    make format_digest fail (the old `assert text.isascii()`
+    threw live on 482/1134 card titles)."""
     from app.services.daily_metrics_digest import format_digest
 
     metrics = {
         "stale_cards": [
             {
                 "id": "x",
-                "title": "seitwärts groß",
+                "title": "seitwärts groß",  # lang-de-ok
                 "status": "in_progress",
                 "hours_still": 29.0,
             },
@@ -438,7 +438,7 @@ async def test_disabled_flag_sends_nothing(monkeypatch):
 def test_background_starts_digest():
     """app.background wiring: daily_metrics_digest.start() neben intelligence.start()
     (Muster tests/test_background_services_flag.py — Quelltext-Inspektion statt
-    echtem Start, weil kein Postgres/Redis-Service in CI laeuft)."""
+    real start, because no Postgres/Redis service runs in CI)."""
     import inspect
 
     import app.background as bg_mod
@@ -476,7 +476,7 @@ def test_format_digest_shows_token_week():
 def test_format_digest_token_week_without_data():
     from app.services.daily_metrics_digest import format_digest
 
-    assert "M5: Tokens diese Woche: keine Daten" in format_digest({"usage_week": None}).splitlines()
+    assert "M5: Tokens diese Woche: keine Daten" in format_digest({"usage_week": None}).splitlines()  # lang-de-ok
 
 
 @pytest.mark.asyncio
@@ -517,7 +517,7 @@ async def test_token_week_failure_keeps_the_other_metrics(session, monkeypatch):
 
     assert metrics["usage_week"] == {"error": True}
     assert "stale_cards" in metrics
-    assert "M5: Tokens diese Woche: nicht verfuegbar" in dmd.format_digest(metrics).splitlines()
+    assert "M5: Tokens diese Woche: nicht verfuegbar" in dmd.format_digest(metrics).splitlines()  # lang-de-ok
 
 
 # ── MC first: the same numbers on Home ────────────────────────────────

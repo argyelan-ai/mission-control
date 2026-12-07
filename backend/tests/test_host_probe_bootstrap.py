@@ -511,7 +511,7 @@ async def test_read_log_cursor_returns_only_new_lines(fake_redis):
 async def test_start_bootstrap_clears_the_previous_run_log(fake_redis):
     host_id = str(uuid.uuid4())
     run = host_bootstrap._Run(host_id, _resolved())
-    await run.log("Zeile aus dem alten Lauf")
+    await run.log("Line from the old run")
 
     fake = FakeSsh([("MC_PROBE_BEGIN", (_FULL_PROBE_STDOUT, "", 0))])
     with _patch_ssh(fake):

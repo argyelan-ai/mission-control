@@ -111,7 +111,7 @@ FIXTURES: list[tuple[str, str | None, str, int | None]] = [
     (
         "review #487: prose below the omp bar must not beat the statusline (last-match)",
         "openclaude",
-        "📁 /workspace ▶────10%──────┃─────500K─\nKollege: das ctx-Muster ist zu 99% fertig",
+        "📁 /workspace ▶────10%──────┃─────500K─\nKollege: das ctx-Muster ist zu 99% fertig",  # lang-de-ok
         10,
     ),
     (
@@ -129,7 +129,7 @@ FIXTURES: list[tuple[str, str | None, str, int | None]] = [
     (
         "review #487 r2: percent on the NEXT line after `ctx` must NOT scrape (no \\s across lines)",
         "openclaude",
-        "▶────10%──┃──500K─\nKollege: schau dir nochmal an den ctx\n42% der Faelle laufen falsch",
+        "▶────10%──┃──500K─\nKollege: schau dir nochmal an den ctx\n42% der Faelle laufen falsch",  # lang-de-ok
         10,
     ),
 ]

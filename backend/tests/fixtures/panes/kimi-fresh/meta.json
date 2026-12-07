@@ -5,5 +5,5 @@
   "states": ["idle"],
   "true_runtime": "kimi",
   "expected_ui": "kimi",
-  "notes": "FRISCH gestartete TUI (vor dem ersten Turn): die Statuszeile zeigt nur 'context: 0%' OHNE die (x/y)-Klammer. Dritte belegte Auspraegung neben kimi/ (K3, 0/1M) und kimi-prod/ (K2.7, 32.2k/256k) — der Klammerteil muss im Regex optional sein, sonst ist ein frisch gestarteter Agent weder als kimi erkennbar noch scrape-idle."
+  "notes": "FRESHLY started TUI (before the first turn): the status line shows only 'context: 0%' WITHOUT the (x/y) bracket. Third recorded variant next to kimi/ (K3, 0/1M) and kimi-prod/ (K2.7, 32.2k/256k) — the bracket part must be optional in the regex, otherwise a freshly started agent is neither recognisable as kimi nor scrape-idle."
 }

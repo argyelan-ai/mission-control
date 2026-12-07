@@ -119,11 +119,11 @@ async def test_phase_approved_trust_by_default_keeps_parent_in_progress():
 
         assert result["decision"] == "approved"
         assert result["parent_promoted"] is False, \
-            "Parent darf auf Trust-by-Default NICHT auf review promoted werden"
+            "Parent must NOT be promoted to review on trust-by-default"
 
         await s.refresh(parent)
         assert parent.status == "in_progress", \
-            f"Parent muss in_progress bleiben, ist aber '{parent.status}'"
+            f"Parent must stay in_progress, but is '{parent.status}'"
 
 
 @pytest.mark.asyncio
@@ -207,7 +207,7 @@ async def test_send_orchestrator_close_nudge_host_runtime_posts_system_comment()
             s, parent, lead, reason="phase_approved",
         )
 
-        assert sent is True, "Host-Runtime-Pfad muss einen Nudge zustellen"
+        assert sent is True, "The host-runtime path must deliver a nudge"
 
         # System comment created on parent with marker + hard-gate sequence
         comments = (await s.exec(
@@ -247,7 +247,7 @@ async def test_send_orchestrator_close_nudge_host_runtime_idempotent_within_wind
         sent2 = await send_orchestrator_close_nudge(s, parent, lead, reason="stuck_safety_net")
 
         assert sent1 is True
-        assert sent2 is False, "Zweiter Aufruf im Dedup-Window darf NICHT erneut posten"
+        assert sent2 is False, "A second call inside the dedup window must NOT post again"
 
         comments = (await s.exec(
             select(TaskComment).where(TaskComment.task_id == parent.id)
@@ -284,7 +284,7 @@ async def test_send_orchestrator_close_nudge_host_runtime_discord_skips_telegram
         assert c is not None
         assert "mc done" in c.content
         assert "mc telegram" not in c.content, \
-            "Discord-routed Tasks duerfen den telegram-Hinweis nicht enthalten"
+            "Discord-routed tasks must not contain the telegram hint"
 
 
 
@@ -422,7 +422,7 @@ async def test_check_phase_completions_creates_new_approval_after_rewrite():
             f"Erwarte 2 Approvals (alter done + neuer inbox), bekam {len(approvals)}"
         assert approvals[0].status == "done"
         assert approvals[1].status == "inbox", \
-            f"Neuer Approval sollte in inbox sein, ist {approvals[1].status}"
+            f"New approval should be in inbox, is {approvals[1].status}"
 
 
 @pytest.mark.asyncio

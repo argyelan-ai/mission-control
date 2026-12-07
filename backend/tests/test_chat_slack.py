@@ -306,7 +306,7 @@ async def test_a_task_thread_opens_its_own_slack_thread(async_session, adapter, 
     headline = transport.calls[0]["text"]
     assert str(task.id)[:8] in headline and "Slack anbinden" in headline
 
-    await adapter.send(room, OutboundChatMessage(body="läuft"))
+    await adapter.send(room, OutboundChatMessage(body="running"))
     assert transport.calls[-1]["thread_ts"] == room
 
     # Idempotent, and it does not open a second thread.
@@ -346,8 +346,8 @@ async def test_a_loud_message_is_broadcast_out_of_its_thread(async_session, adap
     """Slack has no `disable_notification`. The equivalent of "make this one
     loud" is lifting the threaded reply back into the channel."""
     room = "1753699200.000200"
-    await adapter.send(room, OutboundChatMessage(body="@Mark?", silent=False))
-    await adapter.send(room, OutboundChatMessage(body="läuft", silent=True))
+    await adapter.send(room, OutboundChatMessage(body="@operator?", silent=False))
+    await adapter.send(room, OutboundChatMessage(body="running", silent=True))
 
     assert transport.calls[0]["silent"] is False
     assert transport.calls[1]["silent"] is True

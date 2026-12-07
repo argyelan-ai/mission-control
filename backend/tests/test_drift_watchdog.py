@@ -232,30 +232,30 @@ echo OK
     )
 
 
-# ── Keine Flotte im Skript: die Agenten kommen zur Laufzeit ─────────────────
+# ── No fleet in the script: the agents come at runtime ─────────────────
 #
-# Vorher trug `ALL_AGENTS` acht Containernamen und Zeile 22 den Pfad
-# `${HOME}/Workspace/Projects/mission-control`. Fuer jeden anderen Nutzer
-# machte das Skript still gar nichts — eine Wache, die niemand laufen sieht
-# und deren Ausfall niemandem auffaellt.
+# Before, `ALL_AGENTS` carried eight container names and line 22 the path
+# `${HOME}/Workspace/Projects/mission-control`. For every other user
+# the script silently did nothing at all — a guard that nobody sees running
+# and whose failure nobody notices.
 
 
 def test_no_agent_names_are_baked_into_the_script():
-    """Keine Namensliste — die naechste Flotte sieht anders aus als diese."""
+    """No list of names — the next fleet looks different from this one."""
     text = SCRIPT.read_text(encoding="utf-8")
     names = re.findall(r"mc-agent-(?!base\b)[a-z][a-z0-9_-]*", text)
-    assert not names, f"fest verdrahtete Agentennamen: {sorted(set(names))}"
+    assert not names, f"hard-wired agent names: {sorted(set(names))}"
 
 
 def test_repo_path_is_not_hardcoded_to_one_machine():
     text = SCRIPT.read_text(encoding="utf-8")
     assert "Workspace/Projects/mission-control" not in text, (
-        "der Pfad einer bestimmten Maschine steht im Skript"
+        "the path of a particular machine is in the script"
     )
 
 
 def _fake_docker(tmp_path: Path, ps_output: str) -> dict[str, str]:
-    """Ein `docker` im PATH, das nur `ps` und `info` beantwortet."""
+    """A `docker` on the PATH that only answers `ps` and `info`."""
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     (bindir / "docker").write_text(
@@ -272,8 +272,8 @@ def _fake_docker(tmp_path: Path, ps_output: str) -> dict[str, str]:
 
 
 def test_agents_are_discovered_from_running_containers(tmp_path):
-    """`--list` zeigt, was der Waechter beobachten wuerde — ermittelt aus den
-    laufenden Containern und deren Image, nicht aus einer Liste."""
+    """`--list` shows what the watchdog would observe — determined from the
+    running containers and their image, not from a list."""
     env = _fake_docker(
         tmp_path,
         "mc-agent-alpha\tghcr.io/example/mc-claude-agent:latest\n"
@@ -290,8 +290,8 @@ def test_agents_are_discovered_from_running_containers(tmp_path):
 
     assert "mc-agent-alpha:claude" in lines, proc.stdout
     assert "mc-agent-beta:base" in lines, proc.stdout
-    # omp/kimi bringen eigene Startskripte mit — es gibt nichts zu vergleichen,
-    # also darf der Waechter sie nicht anfassen.
+    # omp/kimi bring their own start scripts — there is nothing to compare,
+    # so the watchdog must not touch them.
     assert not any(l.startswith("mc-agent-gamma") for l in lines), proc.stdout
 
 
@@ -307,8 +307,8 @@ def test_no_running_agents_is_a_clean_no_op(tmp_path):
 
 
 def test_repo_path_follows_the_script_location(tmp_path):
-    """Ohne MC_REPO_PATH leitet sich das Repo aus dem Skript-Ort ab — der
-    Waechter findet also SEIN Checkout, egal wie das Verzeichnis heisst."""
+    """Without MC_REPO_PATH the repo is derived from the script location — the
+    watchdog finds ITS checkout, whatever the directory is called."""
     env = _fake_docker(tmp_path, "")
     env.pop("MC_REPO_PATH", None)
     proc = subprocess.run(
@@ -334,8 +334,8 @@ def test_repo_path_is_overridable(tmp_path):
 
 @pytest.mark.parametrize("doc", ["docs/agent-configuration-standard.md"])
 def test_role_doc_does_not_list_someones_fleet(doc):
-    """Dieselbe Liste stand auch in der Doku — Rollen sind das Produkt, die
-    Flotte ist Privatsache des Betreibers."""
+    """The same list was also in the docs — roles are the product, the
+    fleet is the operator's private matter."""
     text = (REPO_ROOT / doc).read_text(encoding="utf-8")
     names = re.findall(r"mc-agent-(?!base\b|\{slug\}|<slug>)[a-z][a-z0-9_-]*", text)
     assert not names, f"Agentennamen in {doc}: {sorted(set(names))}"

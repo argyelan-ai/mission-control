@@ -171,8 +171,8 @@ async def test_done_blocked_when_reflection_too_short(
         f"Got: {response.status_code} {response.text[:300]}"
     )
     detail = response.json().get("detail", "")
-    # German message variants — accept either "zu kurz" or fields-list message
-    assert ("zu kurz" in detail) or ("Pflicht-Reflexion fehlt" in detail), (
+    # German message variants — accept either "zu kurz" or fields-list message  # lang-de-ok: backend text
+    assert ("zu kurz" in detail) or ("Pflicht-Reflexion fehlt" in detail), (  # lang-de-ok: backend text
         f"Expected German short-or-missing reflection message. Got: {detail[:200]}"
     )
 
@@ -247,8 +247,8 @@ async def test_done_blocked_when_reflection_missing_headers(
 
     # 80+ chars, no headers at all — degenerate blob.
     structureless = (
-        "Ich habe die Aufgabe erledigt und alles funktioniert einwandfrei, "
-        "es gibt keine offenen Punkte mehr und die Tests laufen durch fein."
+        "I have completed the task and everything works flawlessly, "
+        "there are no open points left and the tests pass just fine."
     )
     assert len(structureless) >= REFLECTION_MIN_CHARS
 
@@ -332,7 +332,7 @@ async def test_done_blocked_when_headers_present_but_body_empty(
         f"Got: {response.status_code} {response.text[:300]}"
     )
     detail = response.json().get("detail", "")
-    assert "ohne Inhalt" in detail, (
+    assert "ohne Inhalt" in detail, (  # lang-de-ok: backend text
         f"Expected a 'headers present but empty' message. Got: {detail[:300]}"
     )
     assert "fehlende Pflichtfelder" not in detail, (
@@ -346,7 +346,7 @@ async def test_done_passes_with_tolerant_header_variants(
     client, fake_redis, make_board, make_task,
 ):
     """Structural gate must be tolerant, not byte-brittle: '###' level, missing
-    colon variance, case-insensitivity, and ü/ue are all accepted."""
+    colon variance, case-insensitivity, and umlaut spellings (ue) are all accepted."""
     from app.models.task import TaskComment
 
     board = await make_board(slug="ideas", require_review_before_done=False)
@@ -403,10 +403,10 @@ async def test_reflection_alone_creates_no_lesson(
     """Reflexions-Triage (2026-09-11): a bare reflection comment creates NO
     BoardMemory(lesson) anymore.
 
-    Vorher (Phase B, 2026-04-11) landete jede Reflexion ungefiltert im Vault —
-    81 Lessons in 2 Tagen, unbelegt/doppelt (Mark, 11.09.2026). Jetzt braucht
-    es zwingend ein Lead-Urteil (`reflection_verdict`, siehe
-    test_reflection_verdict_uebernehmen_creates_lesson_with_quelle unten).
+    Before (phase B, 2026-04-11) every reflection landed unfiltered in the vault —
+    81 lessons in 2 days, unsupported/duplicated (operator, 2026-09-11). Now
+    a lead verdict is mandatory (`reflection_verdict`, see
+    test_reflection_verdict_uebernehmen_creates_lesson_with_quelle below).
     """
     board = await make_board()
     cody, cody_token = await _make_agent_with_token(
@@ -440,8 +440,8 @@ async def test_reflection_alone_creates_no_lesson(
         )
         lessons = result.all()
     assert len(lessons) == 0, (
-        f"Ein reiner reflection-Kommentar darf KEIN BoardMemory(lesson) mehr "
-        f"anlegen — Mutationsprobe fuer die Reflexions-Triage. Got {len(lessons)}."
+        f"A plain reflection comment must NOT create a BoardMemory(lesson) any more "
+        f"— mutation probe for the reflection triage. Got {len(lessons)}."
     )
 
 
@@ -449,9 +449,9 @@ async def test_reflection_alone_creates_no_lesson(
 async def test_reflection_verdict_uebernehmen_creates_lesson_with_quelle(
     client, fake_redis, make_board, make_task,
 ):
-    """Lead-Urteil 'uebernehmen' (mit Quelle) → genau ein BoardMemory(lesson)
-    entsteht, die Quelle steht im Inhalt, source ist der triagierende Lead,
-    auto_generated ist False (mensch-ausgeloest, nicht blind-automatisch)."""
+    """Lead verdict 'uebernehmen' (with source) → exactly one BoardMemory(lesson)
+    is created, the source is in the content, source is the triaging lead,
+    auto_generated is False (human-triggered, not blindly automatic)."""
     board = await make_board()
     cody, cody_token = await _make_agent_with_token(
         name="Cody", board_id=board.id, is_board_lead=False,
@@ -498,11 +498,11 @@ async def test_reflection_verdict_uebernehmen_creates_lesson_with_quelle(
         lessons = result.all()
     assert len(lessons) == 1, f"Expected exactly 1 lesson, got {len(lessons)}"
     lesson = lessons[0]
-    assert lesson.agent_id == cody.id, "Lesson bleibt agent-scoped auf den Reflektierenden"
-    assert lesson.source == "Boss", "source ist der triagierende Lead"
-    assert f"Karte {task.id}" in lesson.content, "Quelle muss im Inhalt stehen"
+    assert lesson.agent_id == cody.id, "Lesson stays agent-scoped to the reflecting agent"
+    assert lesson.source == "Boss", "source is the triaging lead"
+    assert f"Karte {task.id}" in lesson.content, "Source must be in the content"  # lang-de-ok: backend text
     assert lesson.auto_generated is False, (
-        "Ein Lead-Urteil ist keine blinde Automatik — auto_generated=False"
+        "A lead verdict is not blind automation — auto_generated=False"
     )
     assert "triaged" in (lesson.tags or []) and "uebernehmen" in (lesson.tags or [])
 
@@ -562,8 +562,8 @@ async def test_reflection_verdict_ignores_system_telemetry_comment(
                     content=(
                         "**Task erledigt:** Test task\n**Agent:** Cody\n"
                         "**Dauer:** 1h\n**Prioritaet:** medium\n\n"
-                        "**Letzte Kommentare:**\n- irgendein Kommentarauszug "
-                        "ohne Erkenntniswert"
+                        "**Letzte Kommentare:**\n- some comment excerpt "
+                        "without insight value"
                     ),
                 )
             )
@@ -587,14 +587,14 @@ async def test_reflection_verdict_ignores_system_telemetry_comment(
     assert len(lessons) == 1, f"Expected exactly 1 lesson, got {len(lessons)}"
     lesson = lessons[0]
     assert lesson.agent_id == cody.id, (
-        "agent_id muss der Reflektierende bleiben, nicht None (System-Kommentar "
-        "hat keinen author_agent_id)"
+        "agent_id must stay the reflecting agent, not None (system comment "
+        "has no author_agent_id)"
     )
     assert "Letzte Kommentare" not in lesson.content, (
-        "Die Lesson darf nicht die System-Telemetrie enthalten"
+        "The lesson must not contain the system telemetry"
     )
     assert "Test content for field" in lesson.content, (
-        "Die Lesson muss die Reflexion des Agenten enthalten"
+        "The lesson must contain the agent's reflection"
     )
 
 
@@ -602,8 +602,8 @@ async def test_reflection_verdict_ignores_system_telemetry_comment(
 async def test_reflection_verdict_ablehnen_creates_no_lesson(
     client, fake_redis, make_board, make_task,
 ):
-    """Lead-Urteil 'ablehnen' (mit Begruendung) → KEIN BoardMemory-Eintrag,
-    aber der Urteils-Kommentar selbst bleibt sichtbar (Audit-Trail)."""
+    """Lead verdict 'ablehnen' (with reason) → NO BoardMemory entry,
+    but the verdict comment itself stays visible (audit trail)."""
     board = await make_board()
     cody, cody_token = await _make_agent_with_token(
         name="Cody", board_id=board.id, is_board_lead=False,
@@ -634,8 +634,8 @@ async def test_reflection_verdict_ablehnen_creates_no_lesson(
                 "comment_type": "reflection_verdict",
                 "content": (
                     "Urteil: ablehnen\n"
-                    "Begruendung: der 409 hat den echten Fehler sichtbar gemacht, "
-                    "ein nachgiebiger Endpoint haette ihn zugedeckt."
+                    "Begruendung: the 409 made the real error visible, "  # lang-de-ok: verdict keyword
+                    "a lenient endpoint would have covered it up."
                 ),
             },
             headers=_agent_headers(lead_token),
@@ -647,7 +647,7 @@ async def test_reflection_verdict_ablehnen_creates_no_lesson(
             select(BoardMemory).where(BoardMemory.memory_type == "lesson")
         )
         lessons = result.all()
-    assert len(lessons) == 0, "ablehnen darf keine Lesson anlegen"
+    assert len(lessons) == 0, "ablehnen must not create a lesson"
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         from app.models.task import TaskComment
@@ -658,7 +658,7 @@ async def test_reflection_verdict_ablehnen_creates_no_lesson(
             )
         )
         verdict_comments = result.all()
-    assert len(verdict_comments) == 1, "Der Ablehn-Kommentar muss sichtbar erhalten bleiben"
+    assert len(verdict_comments) == 1, "The rejection comment must stay visible"
     assert "Begruendung" in verdict_comments[0].content
 
 
@@ -666,7 +666,7 @@ async def test_reflection_verdict_ablehnen_creates_no_lesson(
 async def test_reflection_verdict_uebernehmen_without_quelle_rejected(
     client, fake_redis, make_board, make_task,
 ):
-    """'uebernehmen' ohne 'Quelle:'-Zeile → 400, nichts wird geschrieben."""
+    """'uebernehmen' without a 'Quelle:' line → 400, nothing is written."""
     board = await make_board()
     lead, lead_token = await _make_agent_with_token(
         name="Boss", board_id=board.id, is_board_lead=True,
@@ -687,7 +687,7 @@ async def test_reflection_verdict_uebernehmen_without_quelle_rejected(
 async def test_reflection_verdict_requires_lead(
     client, fake_redis, make_board, make_task,
 ):
-    """Nur der Board Lead darf triagieren — ein normaler Worker bekommt 403."""
+    """Only the board lead may triage — a normal worker gets 403."""
     board = await make_board()
     cody, cody_token = await _make_agent_with_token(
         name="Cody", board_id=board.id, is_board_lead=False,

@@ -1,18 +1,18 @@
-"""Ein neuer Agent darf kein Image erben, das es nicht gibt.
+"""A new agent must not inherit an image that does not exist.
 
-`_build_new_agent_block` setzte `image` und `anchor_default_image` BEIDE aus
-derselben Modulkonstante — sie waren also immer gleich, und die explizite
-``image:``-Zeile wurde fuer claude/openclaude **nie** geschrieben. Was der Anker
-auf der Platte tatsaechlich deklariert, hat der Code nie angeschaut.
+`_build_new_agent_block` set `image` and `anchor_default_image` BOTH from
+the same module constant — so they were always equal, and the explicit
+``image:`` line was **never** written for claude/openclaude. What the anchor
+on disk actually declares, the code never looked at.
 
-Auf einer Installation, deren `docker-compose.agents.yml` noch aus der Zeit vor
-dem Registry-Prefix stammt, steht dort der nackte Name `mc-claude-agent:latest`,
-waehrend der Renderer per Default `ghcr.io/argyelan-ai/` davorsetzt. Der neue
-Agent erbt dann einen Tag, den es in keiner Registry gibt: `pull access denied`
-— und das Gegenteil dessen, was die README verspricht.
+On an installation whose `docker-compose.agents.yml` still dates from the time before
+the registry prefix, the bare name `mc-claude-agent:latest` stands there,
+while the renderer prepends `ghcr.io/argyelan-ai/` by default. The new
+agent then inherits a tag that exists in no registry: `pull access denied`
+— and the opposite of what the README promises.
 
-Der richtige Weg stand direkt daneben in `_rewrite_compose`: den Anker aus der
-echten Datei lesen und damit vergleichen.
+The right way was right next to it in `_rewrite_compose`: read the anchor from the
+real file and compare against it.
 """
 from __future__ import annotations
 
@@ -66,14 +66,14 @@ _LEGACY_FILE = textwrap.dedent("""\
 
 
 def test_legacy_bare_anchor_forces_an_explicit_image():
-    """Der Anker sagt `mc-claude-agent:latest`, der Renderer loest
-    `ghcr.io/...` auf — dann MUSS die Zeile geschrieben werden."""
+    """The anchor says `mc-claude-agent:latest`, the renderer resolves to
+    `ghcr.io/...` — then the line MUST be written."""
     out = _insert_new_agent_blocks(
         _LEGACY_FILE, [("alpha", CLAUDE_IMAGE)], vault_writers=set()
     )
     assert _explicit_image(_block(out, "alpha")) == CLAUDE_IMAGE, (
-        "der neue Agent erbt den nackten Namen aus dem alten Anker — "
-        "docker sucht dann einen Tag, den es in keiner Registry gibt"
+        "the new agent inherits the bare name from the old anchor — "
+        "docker then looks for a tag that exists in no registry"
     )
 
 
@@ -85,8 +85,8 @@ def test_legacy_bare_anchor_forces_it_for_openclaude_too():
 
 
 def test_local_only_images_stay_inherited():
-    """omp/kimi sind arm64-gepinnt und tragen nie ein Prefix — Anker und
-    aufgeloester Wert sind gleich, die Zeile waere nur Rauschen."""
+    """omp/kimi are arm64-pinned and never carry a prefix — anchor and
+    resolved value are the same, the line would be just noise."""
     out = _insert_new_agent_blocks(
         _LEGACY_FILE, [("gamma", OMP_IMAGE)], vault_writers=set()
     )
@@ -96,15 +96,15 @@ def test_local_only_images_stay_inherited():
 
 
 def test_missing_anchor_is_spelled_out_rather_than_guessed():
-    """Der kimi-Anker fehlt in dieser alten Datei ganz. Dann gibt es nichts zu
-    erben — das Image gehoert hingeschrieben."""
+    """The kimi anchor is missing entirely in this old file. Then there is nothing to
+    inherit — the image has to be written out."""
     out = _insert_new_agent_blocks(
         _LEGACY_FILE, [("delta", KIMI_IMAGE)], vault_writers=set()
     )
     assert _explicit_image(_block(out, "delta")) == KIMI_IMAGE
 
 
-# ── Neue Vorlage: der Anker rechnet selbst ──────────────────────────────────
+# ── New template: the anchor computes itself ──────────────────────────────────
 
 _CURRENT_FILE = _LEGACY_FILE.replace(
     "  image: mc-claude-agent:latest",
@@ -116,9 +116,9 @@ _CURRENT_FILE = _LEGACY_FILE.replace(
 
 
 def test_variable_anchor_is_left_to_do_its_job():
-    """Rechnet der Anker das Image selbst aus denselben zwei Variablen aus,
-    waere eine feste Zeile ein Rueckschritt: sie friert den Wert des
-    Render-Zeitpunkts ein und nimmt dem Betreiber den Entwicklermodus
+    """If the anchor computes the image itself from the same two variables,
+    a fixed line would be a step backwards: it freezes the value at
+    render time and takes the developer mode away from the operator
     (`MC_AGENT_IMAGE_PREFIX=`)."""
     out = _insert_new_agent_blocks(
         _CURRENT_FILE, [("alpha", CLAUDE_IMAGE)], vault_writers=set()
@@ -126,14 +126,14 @@ def test_variable_anchor_is_left_to_do_its_job():
     block = _block(out, "alpha")
     assert "<<: *claude-agent-base" in block
     assert _explicit_image(block) is None, (
-        "die feste Zeile ueberschreibt den variablen Anker und bricht "
+        "the fixed line overrides the variable anchor and breaks "
         "MC_AGENT_IMAGE_PREFIX="
     )
 
 
 def test_a_real_override_still_wins_over_a_variable_anchor():
-    """Ein Agent, dessen Runtime ein ANDERES Image verlangt, bekommt es
-    natuerlich trotzdem hingeschrieben."""
+    """An agent whose runtime demands a DIFFERENT image of course still gets it
+    written out."""
     out = _insert_new_agent_blocks(
         _CURRENT_FILE, [("epsilon", OMP_IMAGE)], vault_writers=set()
     )
