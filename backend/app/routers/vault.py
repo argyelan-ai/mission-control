@@ -17,7 +17,6 @@ import json
 import logging
 import shutil
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Any, Optional
@@ -1571,26 +1570,23 @@ async def agent_file_answer(
 
 # ── Briefing (M.4 T3) ────────────────────────────────────────────────────────
 
-# Time-of-day labels for the Europe/Zurich timezone. CH is currently +01:00 (CET)
-# or +02:00 (CEST). We use +01:00 as fallback — voice greeting precision is OK
-# at hour granularity, DST drift is at worst one bucket off near boundaries.
-# Acceptable trade-off: zero dependencies, no zoneinfo lookup.
-_TZ_OFFSET_HOURS = 1  # Europe/Zurich (CET, ignoring DST; ~1h drift near boundary)
-
-
 def _time_of_day_de(now: datetime) -> str:
-    """Return a German time-of-day label for the given UTC datetime.
+    """Return a German time-of-day label for the given datetime.
 
-    Buckets (Europe/Zurich local time, approximated):
+    The labels are spoken data for the voice greeting, not UI text. Buckets
+    are in the operator's local time (``app.services.operator_time``; real
+    zone conversion, so daylight saving time is handled):
       05-10 → morgens
       11-12 → mittags
       13-16 → nachmittags
       17-21 → abends
       22-04 → nachts
     """
+    from app.services.operator_time import operator_tz
+
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    local_hour = (now.astimezone(timezone.utc).hour + _TZ_OFFSET_HOURS) % 24
+    local_hour = now.astimezone(operator_tz()).hour
     if 5 <= local_hour <= 10:
         return "morgens"
     if 11 <= local_hour <= 12:
@@ -1916,7 +1912,9 @@ async def agent_vault_briefing(
     try:
         from app.redis_client import RedisKeys, get_redis
 
-        date_iso = now.astimezone(ZoneInfo("Europe/Zurich")).strftime("%Y-%m-%d")
+        from app.services.operator_time import operator_tz
+
+        date_iso = now.astimezone(operator_tz()).strftime("%Y-%m-%d")
         redis = await get_redis()
         raw = await redis.get(RedisKeys.jarvis_daily_briefing(date_iso))
         if raw:

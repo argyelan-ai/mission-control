@@ -8,7 +8,6 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -19,7 +18,15 @@ from app.services import runtime_grace, runtime_manager
 
 logger = logging.getLogger("mc.runtime_scheduler")
 
-_ZURICH = ZoneInfo("Europe/Zurich")
+
+def _operator_now() -> datetime:
+    """Now on the operator's clock — schedules fire at the operator's local
+    ``time_of_day`` (app.services.operator_time)."""
+    from app.services.operator_time import operator_now
+
+    return operator_now()
+
+
 _running_tasks: set[asyncio.Task] = set()
 
 
@@ -211,7 +218,7 @@ async def _scheduler_loop() -> None:
     while True:
         await asyncio.sleep(60)
         try:
-            now = datetime.now(_ZURICH)
+            now = _operator_now()
             current_time = now.strftime("%H:%M")
             current_weekday = now.weekday()
 

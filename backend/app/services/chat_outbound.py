@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -30,27 +29,24 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.models.agent import Agent
 from app.models.thread import Message, Thread
 from app.services.chat_adapter import ChatAdapter, ChatSender, OutboundChatMessage
+from app.services.operator_time import operator_tz
 
 logger = logging.getLogger("mc.chat_outbound")
 
 # Night quiet hours: 23:00–06:59 operator local time, no sound (except priority=critical).
 #
-# ⚠️ NICHT datetime.now() verwenden. Der Kommentar hier behauptete frueher, der
-# Mac Mini laufe in CH-Zeit — das stimmt fuer den HOST, aber post_message laeuft
-# im Backend-CONTAINER, und der steht auf UTC (live geprueft 27.07.: Container
-# 19:56 waehrend es in Zuerich 21:56 war). Mit naiver Ortszeit-Annahme waere die
-# Nacht-Grenze um 1–2h verschoben: ein lauter Approval-Ping um 08:00 CEST faellt
-# in UTC-06:00 und damit unter NIGHT_END_HOUR — er kaeme STUMM an und bliebe
-# liegen. Genau der Schaden, den die Regel verhindern soll.
-# ZoneInfo erledigt zugleich die Sommerzeit.
-OPERATOR_TZ = ZoneInfo("Europe/Zurich")
+# ⚠️ Do NOT use naive datetime.now(). post_message runs in the backend
+# CONTAINER, which runs on UTC, not on the host's clock. With a naive local-time
+# assumption the night boundary would shift by the zone offset: a loud approval
+# ping at 08:00 local could fall before NIGHT_END_HOUR in UTC and arrive SILENT.
+# The zone is the operator's (app.services.operator_time, read per call);
+# ZoneInfo also handles daylight saving time.
 NIGHT_START_HOUR = 23
 NIGHT_END_HOUR = 7
 
-# question_meta["category"]-Werte, deren Nachricht laut zugestellt wird. Approval
-# und Review tauchen erst als Thread-Nachricht auf, wenn ihre in-Thread-Wiring
-# gebaut ist (nicht Teil von P2.3) — dies ist der dokumentierte Slot, an dem
-# ihre Lautstaerke haengt.
+# question_meta["category"] values whose message is delivered loud. Approval
+# and review only show up as thread messages once their in-thread wiring is
+# built (not part of P2.3) — this is the documented slot their loudness hangs on.
 _LOUD_CATEGORIES = ("approval", "review")
 
 
@@ -60,7 +56,7 @@ def _is_night(now: datetime) -> bool:
     A timezone-aware ``now`` is converted; a naive one is treated as
     already local (that is how the tests pass it).
     """
-    local = now.astimezone(OPERATOR_TZ) if now.tzinfo is not None else now
+    local = now.astimezone(operator_tz()) if now.tzinfo is not None else now
     return local.hour >= NIGHT_START_HOUR or local.hour < NIGHT_END_HOUR
 
 
@@ -175,7 +171,7 @@ async def mirror_message(
 
         sender = await resolve_sender(session, message)
         silent = _should_disable_notification(
-            message, now or datetime.now(tz=OPERATOR_TZ)
+            message, now or datetime.now(tz=operator_tz())
         )
         carried = attachment if getattr(adapter.capabilities, "files", False) else None
         return await adapter.send(

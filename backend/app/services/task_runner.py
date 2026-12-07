@@ -88,15 +88,14 @@ MAX_STALE_CHECKS = 3       # Max status checks per task
 # release the agent so it can make progress elsewhere; the task resumes via
 # the dispatch path once the answer arrives (build_waiting_resume_recap).
 #
-# The wait timer PAUSES during Nachtruhe (23:00–07:00 Europe/Zurich) — a task
-# that waits overnight must not be parked in the middle of the night when
-# nobody is answering anyway.
+# The wait timer PAUSES during the night quiet hours (23:00–07:00 in the
+# operator's local time, app.services.operator_time) — a task that waits
+# overnight must not be parked in the middle of the night when nobody is
+# answering anyway.
 #
-# W1: window + timezone are hardcoded constants. TODO W2 (Settings task):
-# read the quiet window + tz from the operator Settings instead.
-WAITING_QUIET_START_HOUR = 23   # 23:00 Europe/Zurich
-WAITING_QUIET_END_HOUR = 7      # 07:00 Europe/Zurich
-WAITING_QUIET_TZ = "Europe/Zurich"
+# The window is a constant; the zone follows the operator's time-zone setting.
+WAITING_QUIET_START_HOUR = 23   # 23:00 operator's local time
+WAITING_QUIET_END_HOUR = 7      # 07:00 operator's local time
 
 
 def _quiet_overlap_seconds(
@@ -128,19 +127,25 @@ def active_waiting_seconds(
     now: datetime,
     quiet_start: int = WAITING_QUIET_START_HOUR,
     quiet_end: int = WAITING_QUIET_END_HOUR,
-    tz: str = WAITING_QUIET_TZ,
+    tz: str | None = None,
 ) -> int:
     """Elapsed ACTIVE waiting seconds between waiting_since and now.
 
     Time inside the daily quiet window [quiet_start, quiet_end) (local `tz`
     wall-clock) does NOT count. Pure function — tests pass fixed datetimes, no
     freezegun needed. Aware datetimes are converted to `tz`; naive datetimes
-    are interpreted as already being in `tz` wall time.
+    are interpreted as already being in `tz` wall time. ``tz`` None = the
+    operator's zone (``app.services.operator_time``).
 
     Example: waiting since 22:00 with a 2h timeout — 22:00–23:00 counts (1h),
     23:00–07:00 pauses, 07:00–08:00 counts (2h total) → 7200 at 08:00.
     """
-    zone = ZoneInfo(tz)
+    if tz is None:
+        from app.services.operator_time import operator_tz
+
+        zone = operator_tz()
+    else:
+        zone = ZoneInfo(tz)
 
     def _local(dt: datetime) -> datetime:
         return dt.replace(tzinfo=zone) if dt.tzinfo is None else dt.astimezone(zone)

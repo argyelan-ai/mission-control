@@ -7,8 +7,8 @@ posts the call's running totals (``POST /voice/live/usage``). MC computes the
 cost from them with the prices in settings (``voice_live_price_*``) — never
 the browser.
 
-What the row is for: the daily budget (sum of today's cost, Europe/Zurich
-midnight), the Insights "Voice" row, and the measured $/min the ADR asks for.
+What the row is for: the daily budget (sum of today's cost, midnight in the
+operator's local time), the Insights "Voice" row, and the measured $/min the ADR asks for.
 
 ``ref_hash`` is the SHA-256 of the call's ``call_ref`` (the browser's handle
 for this call): MC finds the row from the handle without storing the handle

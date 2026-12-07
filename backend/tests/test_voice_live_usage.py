@@ -4,7 +4,7 @@ Pins: the cost is computed by MC from token counts with the prices in
 settings (never sent by the browser); cached tokens are billed once at the
 cached price; totals only grow (a repeated or stale post changes nothing);
 the daily budget refuses a new call before OpenAI is asked and tells a
-running call to hang up; it resets at local midnight (Europe/Zurich); the
+running call to hang up; it resets at local midnight (operator's zone); the
 max length refuses tools afterwards and hangs up at OpenAI when the call id
 is known; the Insights summary counts today and the last 7 days.
 """
@@ -108,8 +108,11 @@ def test_cost_never_negative_when_cached_exceeds_input():
 # ── local day ────────────────────────────────────────────────────────────
 
 
-def test_day_starts_at_zurich_midnight_summer_and_winter():
-    # 13.10. 01:30 Zurich (CEST, UTC+2) = 12.10. 23:30 UTC → day began 12.10. 22:00 UTC.
+def test_day_starts_at_local_midnight_summer_and_winter(monkeypatch):
+    # The budget day follows the operator's zone (VOICE_LIVE_BUDGET_TZ unset).
+    monkeypatch.setattr(settings, "usage_timezone", "Europe/Berlin")
+    monkeypatch.setattr(settings, "voice_live_budget_tz", "")
+    # 13.10. 01:30 local (CEST, UTC+2) = 12.10. 23:30 UTC → day began 12.10. 22:00 UTC.
     now = datetime(2026, 10, 12, 23, 30, tzinfo=timezone.utc)
     assert voice_live_usage.day_start(now) == datetime(2026, 10, 12, 22, 0, tzinfo=timezone.utc)
     # Winter (CET, UTC+1).

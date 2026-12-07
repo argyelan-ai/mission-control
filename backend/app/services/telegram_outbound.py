@@ -40,7 +40,6 @@ from app.models.thread import Message
 from app.services.chat_outbound import (  # noqa: F401
     NIGHT_END_HOUR,
     NIGHT_START_HOUR,
-    OPERATOR_TZ,
     _is_night,
     _mentions_mark,
     _ping_is_loud,

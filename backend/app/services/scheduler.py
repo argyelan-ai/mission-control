@@ -21,6 +21,7 @@ from app.config import settings
 from app.database import engine
 from app.models.scheduled_job import ScheduledJob
 from app.services.activity import emit_event
+from app.services.operator_time import operator_tz
 
 logger = logging.getLogger("mc.scheduler")
 
@@ -90,7 +91,7 @@ LOCK_HEARTBEAT_INTERVAL_SECONDS = 5
 class SchedulerService:
     def __init__(self):
         self._scheduler = AsyncIOScheduler(
-            timezone="Europe/Zurich",
+            timezone=operator_tz(),
             job_defaults={
                 "misfire_grace_time": 3600,  # 1h catch-up window after a missed trigger
                 "coalesce": True,            # multiple missed runs → catch up only once
@@ -409,14 +410,14 @@ class SchedulerService:
             from apscheduler.triggers.cron import CronTrigger
             trigger = CronTrigger.from_crontab(
                 job.schedule_cron,
-                timezone="Europe/Zurich",
+                timezone=operator_tz(),
             )
             # start_date / end_date are not easily injectable into a pre-built CronTrigger,
             # so we pass them as constructor kwargs instead by building directly.
             if date_kwargs:
                 trigger = CronTrigger.from_crontab(
                     job.schedule_cron,
-                    timezone="Europe/Zurich",
+                    timezone=operator_tz(),
                     **date_kwargs,
                 )
             # Return sentinel so _register_job knows to use the trigger object directly
@@ -430,7 +431,7 @@ class SchedulerService:
                 day_of_week=days,
                 hour=int(h),
                 minute=int(m),
-                timezone="Europe/Zurich",
+                timezone=operator_tz(),
                 **date_kwargs,
             )
             return ("__trigger_object__", {"__trigger__": trigger})

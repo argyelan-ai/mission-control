@@ -106,9 +106,13 @@ class Settings(BaseSettings):
     # UTC (review report N3). Hour 7 = 09:00 in the operator timezone in summer (UTC+2),
     # 08:00 in winter (UTC+1).
     daily_metrics_hour: int = 7
-    # IANA zone the Insights days and weeks are counted in when the browser
-    # sends none (it normally sends its own). Containers run on UTC; a deployer
-    # may set TZ or USAGE_TIMEZONE.
+    # The operator's time zone (IANA name) — THE one setting for "the
+    # operator's local time": scheduler cron triggers, chat quiet hours, the
+    # waiting-timeout night pause, the briefing day and hour, the live-voice
+    # budget day (unless voice_live_budget_tz is set), and the Insights days
+    # when the browser sends no zone. Read through app.services.operator_time.
+    # Env USAGE_TIMEZONE, else TZ, else UTC. An unknown name logs a warning at
+    # startup and falls back to UTC.
     usage_timezone: str = Field(default_factory=lambda: os.environ.get("TZ") or "UTC")
     # Pilot #386 item 1: deliver status changes made from outside to the
     # working agent as a system comment. Default OFF.
@@ -197,10 +201,12 @@ class Settings(BaseSettings):
     # and a running call hangs up. Resets at local midnight in
     # voice_live_budget_tz. 0 = no budget.
     voice_live_daily_budget_usd: float = 5.0
-    voice_live_budget_tz: str = "Europe/Zurich"
-    # Chat-Modell fuer den Text-Brain (konservativer Default, existiert sicher).
+    # Empty = the operator's zone (usage_timezone). Set only to count the
+    # voice budget day in a different zone.
+    voice_live_budget_tz: str = ""
+    # Chat model for the text brain (conservative default, surely exists).
     jarvis_text_model: str = "gpt-4o-mini"
-    # Transcription-Modell fuer Telegram-Sprachnotizen (ogg/opus direkt).
+    # Transcription model for Telegram voice notes (ogg/opus directly).
     jarvis_stt_model: str = "gpt-4o-mini-transcribe"
     # Local/own STT endpoint (OpenAI-compatible, e.g. Parakeet v3 via
     # scripts/stt-server on the host). Set -> voice messages are transcribed
@@ -226,10 +232,10 @@ class Settings(BaseSettings):
     # per request). Off → the tool is offered in no channel schema. The
     # morning briefing (jarvis_briefing_enabled) is independent of it.
     jarvis_frontier_enabled: bool = False
-    # Taegliches, LLM-generiertes Morgenbriefing als Vault-Note. Default off;
-    # aktiv nur bei JARVIS_BRIEFING_ENABLED=true UND OPENAI_API_KEY gesetzt.
+    # Daily LLM-generated morning briefing as a vault note. Default off;
+    # active only with JARVIS_BRIEFING_ENABLED=true AND OPENAI_API_KEY set.
     jarvis_briefing_enabled: bool = False
-    # Uhrzeit (Europe/Zurich, "HH:MM") zu der das Briefing generiert wird.
+    # Time ("HH:MM", operator's local time) the briefing is generated at.
     jarvis_briefing_hour: str = "06:30"
 
     # MC Base URL (externally reachable, for Telegram URL buttons)
@@ -423,6 +429,27 @@ class Settings(BaseSettings):
     # (lead delegation, voice agent), scheduler and loop tasks are not
     # affected. Read it through lead_auto_assign_effective().
     lead_auto_assign_new_tasks: bool | None = None
+
+    @field_validator("usage_timezone", mode="after")
+    @classmethod
+    def _valid_operator_zone(cls, v: str) -> str:
+        """An unknown or empty zone name becomes UTC, with a warning — a typo
+        in the env must not stop the backend or shift schedules silently."""
+        from zoneinfo import ZoneInfo
+
+        name = (v or "").strip()
+        if not name:
+            return "UTC"
+        try:
+            ZoneInfo(name)
+        except Exception:  # noqa: BLE001
+            import logging
+
+            logging.getLogger("mc.config").warning(
+                "USAGE_TIMEZONE %r is not a known IANA zone — using UTC", name
+            )
+            return "UTC"
+        return name
 
     @field_validator("lead_auto_assign_new_tasks", mode="before")
     @classmethod
