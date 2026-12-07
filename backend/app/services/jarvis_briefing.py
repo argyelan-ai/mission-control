@@ -99,16 +99,19 @@ def seconds_until_next(hour: int, minute: int, now: datetime) -> float:
 def _briefing_prompt(context_md: str, date_iso: str) -> tuple[str, str]:
     """System + user prompt for the frontier model."""
     system = (
-        "Du schreibst das taegliche Morgenbriefing fuer Mark, den Operator eines "
-        "AI-Agent-Command-Centers (Mission Control). Fasse die gelieferten Board-/"
-        "Vault-Daten zu einem KURZEN, klaren deutschen Briefing zusammen. Struktur: "
-        "1) was gerade offen/in Arbeit ist, 2) was neu ist, 3) was Marks Entscheidung "
-        "braucht. Sei ehrlich zur Aktualitaet: die Daten tragen Altersangaben (z.B. "
-        "'(vor 3 Tagen)') — uebernimm diese, praesentiere Altes nie als frisch. Wenn "
-        "wenig los ist, sag das knapp statt zu fuellen. Keine Anrede-Floskeln, kein "
-        "Meta-Kommentar. Maximal ~150 Woerter."
+        "You write the daily morning briefing for the operator of an AI-agent "
+        "command center (Mission Control). Condense the supplied board/vault data "
+        "into a SHORT, clear briefing, written in German. Structure: "
+        "1) what is currently open/in progress, 2) what is new, 3) what needs the "
+        "operator's decision. Be honest about freshness: the data carries age "
+        "labels (e.g. '(vor 3 Tagen)') - carry them over, never present old "
+        "items as fresh. If little is going on, say so briefly instead of padding. "
+        "No salutation phrases, no meta commentary. At most ~150 words."
     )
-    user = f"Datum: {date_iso}\n\nAggregierte Daten:\n{context_md or '(keine Daten)'}"
+    user = (
+        f"Date: {date_iso}\n\nAggregated data:\n"
+        f"{context_md or '(no data)'}"
+    )
     return system, user
 
 
