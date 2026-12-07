@@ -1,13 +1,13 @@
-"""E2E-Replay des Incidents vom 2026-07-04 (Autonomy Hardening, Regressionstest).
+"""E2E replay of the incident of 2026-07-04 (autonomy hardening, regression test).
 
-Original-Ablauf (Minecraft-Kette): Phase-Rewrite oeffnete alle 3 Subtasks
-parallel → Verifier lief vor dem Fix (falscher Blocker → Approval #1) →
-Coder-Turn endete ohne Sentinel (Blocker → Approval #2 + Telegram) →
-dependency_zombie 60s spaeter (Approval #3) → Lead loeste korrekt, wurde aber
-vom 403-Gate ausgesperrt → Kette stand ~45min bis zum Operator-Klick.
+Original flow (Minecraft chain): phase rewrite opened all 3 subtasks
+in parallel → verifier ran before the fix (wrong blocker → approval #1) →
+coder turn ended without sentinel (blocker → approval #2 + Telegram) →
+dependency_zombie 60s later (approval #3) → lead resolved correctly, but was
+locked out by the 403 gate → chain stood still ~45min until the operator click.
 
-Ziel-Assertion nach den Fixes A+C+D: derselbe Ablauf erzeugt
-**0 Operator-Approvals** — der Lead loest alles selbst, die Kette laeuft.
+Target assertion after fixes A+C+D: the same flow produces
+**0 operator approvals** — the lead resolves everything itself, the chain runs.
 """
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
     async def _capture_dispatch(task_id, *_args, **_kw):
         dispatched.append(task_id)
 
-    # ── Akt 1: Reviewer fand einen Bug → Lead löst Phase-Rewrite aus ────
+    # ── Act 1: reviewer found a bug → lead triggers phase rewrite ────
     with triage_redis, telegram as tg, \
          patch("app.services.dispatch.auto_dispatch_task", new=_capture_dispatch):
         r = await client.post(
@@ -127,9 +127,9 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
             headers={"Authorization": f"Bearer {tokens['Lead']}"},
             json={
                 "content": (
-                    f"subtask: {code.id}, grund: Bug in Kernmechanik\n"
-                    f"subtask: {deploy.id}, grund: Nach Fix re-deployen\n"
-                    f"subtask: {verify.id}, grund: Nach Re-Deploy verifizieren\n"
+                    f"subtask: {code.id}, grund: Bug in core mechanics\n"
+                    f"subtask: {deploy.id}, grund: Re-deploy after the fix\n"
+                    f"subtask: {verify.id}, grund: Verify after the re-deploy\n"
                 ),
                 "comment_type": "phase_rewrite_request",
             },
@@ -142,8 +142,8 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
         code_f = await s.get(Task, code.id)
         deploy_f = await s.get(Task, deploy.id)
         verify_f = await s.get(Task, verify.id)
-    # Fix C: Nur der Upstream startet — kein Verifier-Race mehr. Dependents
-    # bleiben in_progress-undispatched (done→inbox verbietet der Prod-
+    # Fix C: only the upstream starts — no verifier race any more. Dependents
+    # stay in_progress-undispatched (done→inbox is forbidden by the prod
     # Transition-Trigger).
     assert code_f.status == "in_progress"
     assert deploy_f.status == "in_progress"
@@ -153,9 +153,9 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
     assert dispatched == [code.id]
     assert await _pending_approvals(board_id) == []
 
-    # ── Akt 2: Coder-Runtime bricht ab (im Original: Turn ohne Sentinel;
-    # die Bridge nudged jetzt 2x — hier der Restfall: Budget erschoepft,
-    # Blocker technical_problem wird gemeldet) ──────────────────────────
+    # ── Act 2: coder runtime aborts (in the original: turn without sentinel;
+    # the bridge now nudges 2x — here the remaining case: budget exhausted,
+    # blocker technical_problem is reported) ──────────────────────────
     with triage_redis, telegram as tg:
         r = await client.patch(
             f"/api/v1/agent/boards/{board_id}/tasks/{code.id}",
@@ -163,13 +163,13 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
             json={
                 "status": "blocked",
                 "blocker_type": "technical_problem",
-                "blocker_question": "omp-Turn endete ohne Sentinel — fortsetzen?",
+                "blocker_question": "omp turn ended without sentinel — continue?",
             },
         )
         assert r.status_code == 200, r.text
         tg.assert_not_awaited()
 
-    # Fix A Stufe 1: kein Operator-Approval, Lead wurde actionable informiert.
+    # Fix A stage 1: no operator approval, the lead was informed actionably.
     assert await _pending_approvals(board_id) == []
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         notes = (await s.exec(
@@ -180,7 +180,7 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
         )).all()
     assert len(notes) == 1
 
-    # ── Akt 3: dependency_zombie-Watchdog laeuft WAEHREND des Blockers ──
+    # ── Act 3: dependency_zombie watchdog runs WHILE the blocker is open ──
     from app.services.watchdog.core import WatchdogService
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         with patch("app.services.watchdog.task_monitor.get_redis",
@@ -189,16 +189,16 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
              patch("app.services.watchdog.task_monitor.emit_event",
                    new_callable=AsyncMock):
             await WatchdogService()._check_dependency_zombies(s)
-    # Fix D: kein zweites Approval fuer denselben Vorfall.
+    # Fix D: no second approval for the same incident.
     assert await _pending_approvals(board_id) == []
 
-    # ── Akt 4: Lead triagiert und loest den Blocker selbst ──────────────
+    # ── Act 4: lead triages and resolves the blocker itself ──────────────
     with triage_redis, telegram:
         r = await client.post(
             f"/api/v1/agent/boards/{board_id}/tasks/{code.id}/comments",
             headers={"Authorization": f"Bearer {tokens['Lead']}"},
             json={
-                "content": "Runtime-Abbruch, kein echtes Problem — weiter mit dem Fix.",
+                "content": "Runtime abort, no real problem — continue with the fix.",
                 "comment_type": "resolution",
             },
         )
@@ -208,14 +208,14 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
             headers={"Authorization": f"Bearer {tokens['Lead']}"},
             json={"status": "in_progress"},
         )
-        # Der Incident-Kern: KEIN 403 mehr fuer den Lead.
-        assert r.status_code == 200, f"Lead-Unblock darf nicht 403en: {r.text}"
+        # The incident core: NO 403 any more for the lead.
+        assert r.status_code == 200, f"Lead unblock must not 403: {r.text}"
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         code_f = await s.get(Task, code.id)
     assert code_f.status == "in_progress"
 
-    # ── Akt 5: Coder liefert den Fix → Done-Kaskade weckt den wartenden
+    # ── Act 5: coder delivers the fix → done cascade wakes the waiting
     # Dependent (in_progress-undispatched) ──────────────────────────────
     dispatched.clear()
     with triage_redis, telegram, \
@@ -225,11 +225,11 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
             headers={"Authorization": f"Bearer {tokens['Coder']}"},
             json={
                 "content": (
-                    "## Was wurde gemacht\nintersectBoxes durch intersectObjects "
-                    "ersetzt und gepusht.\n\n## Was hat funktioniert\nFix + "
-                    "lokale Verifikation via grep.\n\n## Was war unklar\n"
-                    "Nichts.\n\n## Lesson fuer Agent-Memory\nAPI-Existenz vor "
-                    "Nutzung gegen die Docs pruefen."
+                    "## Was wurde gemacht\nReplaced intersectBoxes with intersectObjects "  # lang-de-ok: reflection heading
+                    "and pushed.\n\n## Was hat funktioniert\nFix + "  # lang-de-ok: reflection heading
+                    "local verification via grep.\n\n## Was war unklar\n"  # lang-de-ok: reflection heading
+                    "Nothing.\n\n## Lesson fuer Agent-Memory\nCheck API existence "  # lang-de-ok: reflection heading
+                    "against the docs before use."
                 ),
                 "comment_type": "reflection",
             },
@@ -237,13 +237,13 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
         assert r.status_code in (200, 201), r.text
         # Akt 4's Lead-Unblock (blocked -> in_progress) rotiert seither
         # dispatch_attempt_id unbedingt (task_lifecycle.apply_unblock_notify_reset
-        # / dieser PR) — vorher blieb das Feld fuer diese Karte die ganze
-        # Kette durch None, das PATCH unten lief also ohne Header. Jetzt
-        # steht ein echter Wert auf der Zeile, und der Guard verlangt ihn
-        # zurecht: ein realer Coder (via mc-CLI) haette exakt diesen Wert
-        # aus /tmp/mc-context.env geschickt. Der Ablauf bleibt derselbe —
-        # nur der simulierte Aufrufer liest jetzt den aktuellen Stand,
-        # statt ihn zu ignorieren.
+        # / this PR) — before that the field stayed None for this card throughout the
+        # whole chain, so the PATCH below ran without a header. Now
+        # a real value stands on the row, and the guard rightly demands it:
+        # a real coder (via mc CLI) would have sent exactly this value
+        # from /tmp/mc-context.env. The flow stays the same —
+        # only the simulated caller now reads the current state
+        # instead of ignoring it.
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             code_before_done = await s.get(Task, code.id)
         r = await client.patch(
@@ -262,18 +262,18 @@ async def test_incident_replay_zero_operator_approvals(client: AsyncClient, fake
         import asyncio as _aio2
         await _aio2.sleep(0)
     assert deploy.id in dispatched, (
-        "Done-Kaskade muss den wartenden Rewrite-Dependent dispatchen"
+        "Done cascade must dispatch the waiting rewrite dependent"
     )
     assert verify.id not in dispatched, (
-        "Verify wartet weiter auf Deploy (Topologie-Ordnung)"
+        "Verify keeps waiting for deploy (topology order)"
     )
 
-    # ── Finale Assertion: der gesamte Vorfall lief OHNE Operator ────────
+    # ── Final assertion: the whole incident ran WITHOUT operator ────────
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         all_approvals = (await s.exec(
             select(Approval).where(Approval.board_id == board_id)
         )).all()
     assert all_approvals == [], (
-        f"Der Incident-Replay darf KEIN Operator-Approval erzeugen, "
-        f"fand aber: {[(a.action_type, a.status) for a in all_approvals]}"
+        f"The incident replay must NOT produce an operator approval, "
+        f"but found: {[(a.action_type, a.status) for a in all_approvals]}"
     )

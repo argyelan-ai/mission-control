@@ -111,8 +111,8 @@ async def test_record_task_completion_creates_no_board_memory_from_reflection(fa
     'journal' fold. Only a Lead's `reflection_verdict` (verdict=uebernehmen)
     may write to board_memory (see test_reflection_enforcement.py)."""
     reflection = (
-        "## Was wurde gemacht\n- x\n## Was hat funktioniert\n- x\n"
-        "## Was war unklar\n- x\n## Lesson für Agent-Memory\nSollte NICHT automatisch landen."
+        "## Was wurde gemacht\n- x\n## Was hat funktioniert\n- x\n"  # lang-de-ok: reflection headings are wire format
+        "## Was war unklar\n- x\n## Lesson für Agent-Memory\nSollte NICHT automatisch landen."  # lang-de-ok: reflection headings are wire format
     )
     bid, aid, tid = await _seed_task_with_reflection(reflection)
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
@@ -131,8 +131,8 @@ async def test_record_task_completion_creates_no_board_memory_from_reflection(fa
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         after = await _count_memory(s, bid)
     assert after == before == 0, (
-        f"record_task_completion darf keine BoardMemory mehr aus Reflexionen "
-        f"anlegen (Reflexions-Triage, 2026-09-11). before={before} after={after}"
+        f"record_task_completion must no longer create a BoardMemory from reflections "
+        f"(reflection triage, 2026-09-11). before={before} after={after}"
     )
 
 
@@ -140,7 +140,7 @@ async def test_record_task_completion_creates_no_board_memory_from_reflection(fa
 async def test_record_task_completion_still_writes_audit_comment(fake_redis):
     """The task-done audit trail (W4.2 TaskComment redirect) is unaffected
     by the reflection-fold removal — it's a separate write path."""
-    reflection = "## Lesson für Agent-Memory\nAudit-Trail bleibt bestehen."
+    reflection = "## Lesson für Agent-Memory\nAudit-Trail bleibt bestehen."  # lang-de-ok: reflection headings are wire format
     bid, aid, tid = await _seed_task_with_reflection(reflection)
 
     with patch("app.services.auto_memory.engine", test_engine), \

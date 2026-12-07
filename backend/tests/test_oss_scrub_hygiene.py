@@ -1,16 +1,16 @@
-"""Wachen fuer das Saeubern vor der Veroeffentlichung.
+"""Guards for scrubbing before publication.
 
-Zwei Lektionen, beide teuer bezahlt:
+Two lessons, both paid for dearly:
 
-1. **Blinde Ersetzung zerstoert Woerter.** Ein `estrich`→`blueprint` ueber den
-   ganzen Baum hat aus "Bindestrich" ein "Bindblueprint" gemacht —
-   ausgerechnet in der Zeile, die die Bindestrich-Zerlegung von `_smart_query`
-   erklaert. Kein Test hat das gemerkt, weil niemand nach kaputten Woertern
-   sucht, nur nach dem entfernten Begriff.
-2. **Der Leak-Scanner muss die Formen kennen, die hier wirklich leaken.**
-   Nicht Passwoerter — Adressen und Pfade: der Tailscale-Bereich, `*.ts.net`
-   und absolute `/Users/<name>`-Pfade. Die CI-Pruefung greppt sonst nur nach
-   Dateinamen und laesst genau das durch, was schon durchgerutscht ist.
+1. **Blind replacement destroys words.** An `estrich`→`blueprint` over the
+      whole tree turned "Bindestrich" into "Bindblueprint" —
+      of all places in the line that explains the hyphen splitting of `_smart_query`.
+      No test noticed, because nobody searches for broken words,
+      only for the removed term.
+2. **The leak scanner must know the forms that really leak here.**
+      Not passwords — addresses and paths: the Tailscale range, `*.ts.net`
+      and absolute macOS home-directory paths. The CI check otherwise only greps for
+      file names and lets through exactly what has already slipped through.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _tracked_text_files() -> list[Path]:
-    """Alle versionierten Dateien, die sich als Text lesen lassen."""
+    """All versioned files that can be read as text."""
     out = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=_REPO_ROOT, capture_output=True, text=True, timeout=60,
@@ -39,17 +39,17 @@ def _tracked_text_files() -> list[Path]:
     return files
 
 
-# ── 1. Kaputte Woerter aus einer blinden Ersetzung ──────────────────────────
+# ── 1. Broken words from a blind replacement ──────────────────────────
 
-# Was eine Massen-Ersetzung aus einem harmlosen Wort machen kann. Waechst,
-# sobald wieder eine Ersetzung ueber den Baum laeuft.
+# What a bulk replacement can make of a harmless word. Grows
+# as soon as another replacement runs over the tree.
 BROKEN_WORDS = ("Bindblueprint", "bindblueprint")
 
 
 def test_no_word_was_destroyed_by_a_bulk_replacement():
-    # Diese Datei traegt die kaputten Woerter selbst — sie muss, um nach ihnen
-    # suchen zu koennen. Genau die Falle aus Befund 5, nur eine Ebene hoeher:
-    # ein Wach-Test, der sich selbst meldet, wird abgeschaltet statt beachtet.
+    # This file carries the broken words itself — it has to, to be able to search
+    # for them. Exactly the trap from finding 5, just one level up:
+    # a guard test that reports itself gets switched off instead of heeded.
     myself = Path(__file__).resolve()
     hits: list[str] = []
     for path in _tracked_text_files():
@@ -67,7 +67,7 @@ def test_no_word_was_destroyed_by_a_bulk_replacement():
     )
 
 
-# ── 2. Der Leak-Scanner kennt die Formen, die hier leaken ───────────────────
+# ── 2. The leak scanner knows the forms that leak here ───────────────────
 
 _GITLEAKS = shutil.which("gitleaks")
 _needs_gitleaks = pytest.mark.skipif(
@@ -77,7 +77,7 @@ _needs_gitleaks = pytest.mark.skipif(
 
 
 def _scan(tmp_path: Path, filename: str, content: str) -> subprocess.CompletedProcess:
-    """gitleaks mit DER Konfiguration des Repos ueber eine einzelne Datei."""
+    """gitleaks with THE repo configuration over a single file."""
     (tmp_path / filename).write_text(content, encoding="utf-8")
     return subprocess.run(
         [
@@ -102,12 +102,12 @@ def _scan(tmp_path: Path, filename: str, content: str) -> subprocess.CompletedPr
     ],
 )
 def test_scanner_catches_the_addresses_that_actually_leak(tmp_path, name, leak):
-    """Sabotage-Probe als Test: genau die Formen, die aus diesem Repo
-    schon herausgerutscht sind, muessen anschlagen."""
+    """Sabotage probe as a test: exactly the forms that have already slipped
+    out of this repo must trigger."""
     result = _scan(tmp_path, f"{name}.py", leak + "\n")
     assert result.returncode != 0, (
-        f"gitleaks laesst '{leak}' durch — die naechste private Adresse "
-        f"rutscht genauso durch.\n{result.stdout}"
+        f"gitleaks lets '{leak}' through — the next private address "
+        f"slips through the same way.\n{result.stdout}"
     )
 
 
@@ -115,38 +115,38 @@ def test_scanner_catches_the_addresses_that_actually_leak(tmp_path, name, leak):
 @pytest.mark.parametrize(
     "name, harmless",
     [
-        # Platzhalter, die im Repo bereits stehen und stehen bleiben duerfen.
+        # Placeholders that are already in the repo and may stay.
         ("doc-ip", 'SPARK_URL = "http://198.51.100.7:8000/v1"'),
         ("doc-host", 'PUBLIC_HOST=your-machine.tailnet-name.ts.net'),
         ("test-home", 'HOME = "/Users/testuser"'),
         ("placeholder-home", 'path = "/Users/YOUR_USER/.mc"'),
         ("dash-test-home", 'boss_dir = "boss_projects/-Users-testuser-Workspace-Projects-mc"'),
         ("dash-placeholder", 'MEMORY = "~/.claude/projects/-Users-<user>-Workspace/memory"'),
-        # Bewusst aus dem 10er-Bereich: Die lokale Muster-Liste des Betreibers
-        # wertet das gaengigste Heimnetz-Praefix pauschal als persoenlich (ein
-        # Geraet von ihm stand dort einmal), und ein solcher Testwert blockiert
-        # seinen eigenen Push. Die Aussage bleibt dieselbe: ein generischer
-        # Adressbereich aus einem privaten Netz ist ein Platzhalter und darf
-        # die Wache nicht ausloesen.
+        # Deliberately from the 10.x range: the operator's local pattern list
+        # rates the most common home-network prefix as personal across the board (a
+        # device of theirs once stood there), and such a test value blocks
+        # their own push. The point stays the same: a generic
+        # address range from a private network is a placeholder and must not
+        # trigger the guard.
         ("private-range", 'LM_STUDIO = "http://10.0.0.50:1234"'),
     ],
 )
 def test_scanner_leaves_the_placeholders_alone(tmp_path, name, harmless):
-    """Die Regeln duerfen die dokumentierten Platzhalter nicht anschreien —
-    sonst schaltet sie beim ersten roten CI-Lauf jemand wieder ab."""
+    """The rules must not shout at the documented placeholders —
+    otherwise somebody switches them off again at the first red CI run."""
     result = _scan(tmp_path, f"{name}.py", harmless + "\n")
     assert result.returncode == 0, (
-        f"gitleaks schlaegt auf den Platzhalter '{harmless}' an.\n{result.stdout}"
+        f"gitleaks flags the placeholder '{harmless}'.\n{result.stdout}"
     )
 
 
 @_needs_gitleaks
 def test_the_repo_itself_is_clean_under_the_new_rules(tmp_path):
-    """Die schaerferen Regeln duerfen den bestehenden Baum nicht rot faerben —
-    sonst schaltet sie beim ersten roten CI-Lauf jemand wieder ab.
+    """The sharper rules must not turn the existing tree red —
+    otherwise somebody switches them off again at the first red CI run.
 
-    Geprueft wird der VERSIONIERTE Stand, nicht das Arbeitsverzeichnis: die CI
-    checkt aus und scannt, sieht also weder __pycache__ noch lokale Notizen.
+    What is checked is the VERSIONED state, not the working directory: CI
+    checks out and scans, so it sees neither __pycache__ nor local notes.
     """
     export = tmp_path / "tree"
     export.mkdir()

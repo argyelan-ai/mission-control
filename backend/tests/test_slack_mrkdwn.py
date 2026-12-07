@@ -20,7 +20,7 @@ from app.services.chat_slack import markdown_to_mrkdwn
 
 
 def test_bold_double_asterisks_become_single():
-    assert markdown_to_mrkdwn("**Update** — alles grün") == "*Update* — alles grün"
+    assert markdown_to_mrkdwn("**Update** — alles grün") == "*Update* — alles grün"  # lang-de-ok: German text as data
 
 
 def test_bold_double_underscores_become_single_asterisk():
@@ -51,12 +51,12 @@ def test_italic_stays_italic():
 
 
 def test_inline_code_is_never_transformed():
-    text = "nutze `mc msg \"**text**\"` dafür"
+    text = "nutze `mc msg \"**text**\"` dafür"  # lang-de-ok: German text as data
     assert markdown_to_mrkdwn(text) == text
 
 
 def test_fenced_code_is_never_transformed():
-    text = "```python\n# **kein** mrkdwn hier\nx = [a](b)\n```"
+    text = "```python\n# **kein** mrkdwn hier\nx = [a](b)\n```"  # lang-de-ok: German text as data
     assert markdown_to_mrkdwn(text) == text
 
 
@@ -69,7 +69,7 @@ def test_prose_around_a_fence_is_still_transformed():
 
 
 def test_plain_text_is_untouched():
-    text = "Alles klar, ja. Kein laufender Task bei mir — sag an."
+    text = "Alles klar, ja. Kein laufender Task bei mir — sag an."  # lang-de-ok: German text as data
     assert markdown_to_mrkdwn(text) == text
 
 

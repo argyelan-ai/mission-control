@@ -14,8 +14,8 @@ def test_rewrite_ws_url_replaces_host():
 
 
 def test_resolve_cdp_netloc_falls_back_to_name(monkeypatch):
-    """Nicht auflösbarer Hostname → Name behalten (Fehler kommt dann laut
-    vom eigentlichen Call, nicht leise vom Resolver)."""
+    """Unresolvable hostname → keep the name (the error then comes loudly
+    from the actual call, not quietly from the resolver)."""
     from app.routers.browser_live import _resolve_cdp_netloc
     assert _resolve_cdp_netloc("http://definitely-not-resolvable-xyz:9223").endswith(":9223")
 
@@ -29,7 +29,7 @@ def test_resolve_cdp_netloc_resolves_ip(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_targets_endpoint_lists_pages(auth_client: AsyncClient):
-    # _list_page_targets liefert bereits page-gefiltert + neueste zuerst
+    # _list_page_targets already returns page-filtered + newest first
     pages = [
         {"id": "new", "type": "page", "title": "New", "url": "http://b", "webSocketDebuggerUrl": "ws://x/2"},
         {"id": "old", "type": "page", "title": "Old", "url": "http://a", "webSocketDebuggerUrl": "ws://x/1"},
@@ -46,12 +46,12 @@ async def test_targets_endpoint_lists_pages(auth_client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_list_page_targets_keeps_chromium_newest_first_order(monkeypatch):
-    """Ruft die ECHTE _list_page_targets auf (HTTP gemockt). Chromium liefert
-    /json/list neueste-zuerst (live geprueft 03.10.: frisch per /json/new
-    geoeffneter Tab stand VOR dem alten about:blank). Die Liste darf weder
-    umgedreht werden (Bug bis 03.10.: Panel oeffnete immer den aeltesten Tab)
-    noch Nicht-Seiten enthalten. Der alte Test baute die Logik nur nach und
-    pruefte damit nichts."""
+    """Calls the REAL _list_page_targets (HTTP mocked). Chromium returns
+    /json/list newest-first (checked live 03.10.: a tab freshly opened via /json/new
+    stood BEFORE the old about:blank). The list must neither be
+    reversed (bug until 03.10.: the panel always opened the oldest tab)
+    nor contain non-pages. The old test only rebuilt the logic and
+    thus checked nothing."""
     from app.routers import browser_live as bl
 
     raw = [

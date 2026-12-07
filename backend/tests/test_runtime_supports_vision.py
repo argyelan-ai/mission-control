@@ -1,41 +1,41 @@
-"""Vision-Fähigkeit je Runtime, an omp-Agenten weitergegeben (W3, 06.09.2026).
+"""Vision capability per runtime, passed on to omp agents (W3, 06.09.2026).
 
-Verifizierter Befund (live, 06.09.2026): der Motor (GLM-5.3-Flash EXL3, vLLM)
-beantwortet Bilder korrekt über die API. omp im Agenten-Container bekam von MC
-bislang eine ``models.yml`` OHNE ``input:``-Liste — das MC-Modell galt für omp
-als text-only, und sein Auflösungspfad (``s.find(u => u.input.includes
-("image"))``, im omp-Binary ``/usr/local/bin/omp`` v18.1.10 per ``grep``
-nachgelesen, in v18.10.1 unveraendert) fiel auf ein eingebautes, nie konfiguriertes Standard-Vision-
-Modell zurück — Ergebnis: ``401 Incorrect API key provided: sk-noauth`` gegen
-api.openai.com statt gegen unsere eigene Box.
+Verified finding (live, 06.09.2026): the engine (GLM-5.3-Flash EXL3, vLLM)
+answers images correctly via the API. omp in the agent container so far got from MC
+a ``models.yml`` WITHOUT an ``input:`` list — the MC model counted as text-only for omp,
+and its resolution path (``s.find(u => u.input.includes
+("image"))``, read up with ``grep`` in the omp binary ``/usr/local/bin/omp`` v18.1.10,
+unchanged in v18.10.1) fell back to a built-in, never configured default vision
+model — result: ``401 Incorrect API key provided: sk-noauth`` against
+api.openai.com instead of against our own box.
 
-Was hier abgesichert wird — jede Prüfung MIT Sabotage-Probe (Gegenfall, der
-ohne die neue Regel durchginge):
+What is secured here — every check WITH a sabotage probe (a counter case that
+would pass without the new rule):
 
-  * Migration 0196 (Quelltext-Ebene): zwei additive NOT-NULL-Spalten mit
-    Server-Default false, Downgrade nimmt beide zurück, der Seed ist ein
-    Namens-/Slug-Muster (KEINE Gerätedaten, ADR-077 Regel 7).
-  * ``runtimes.supports_vision`` / ``local_recipes.supports_vision`` sind auf
-    den Modellen vorhanden und defaulten auf false (der sichere Startzustand:
-    eine unbekannte Runtime blockt Bilder statt sie ungefragt extern zu
-    verschicken).
-  * ``build_runtime_env`` (omp-Zweig) setzt ``OMP_MODEL_INPUT`` aus
-    ``runtime.supports_vision`` — Gegenfall: ohne das Feld bliebe der alte,
-    kaputte Zustand (kein ``input:`` in models.yml).
-  * ``render-omp-config.sh`` rendert ``input: [text, image]`` bzw. ``[text]``
-    in models.yml aus ``OMP_MODEL_INPUT`` — Gegenfall: „text" ohne "image"
-    ergibt ``[text]``.
-  * ``recipe_switcher.build_runtime_from_recipe`` kopiert das Katalogfeld in
-    die Instanz; ``slot_runtimes.write_slot_state`` zieht es in die Slot-Zeile
-    mit — Gegenfall: ein Aufruf ohne das Argument (``None``) lässt den
-    bestehenden Wert unangetastet, überschreibt ihn NICHT mit false.
-  * ``GET /runtimes`` / ``PATCH /runtimes/db/{slug}`` tragen das Feld — beide
-    hängen an ``model_dump()``, keine Sonderbehandlung nötig, aber ein
-    Regressionstest hält das fest.
+  * Migration 0196 (source level): two additive NOT NULL columns with
+    server default false, the downgrade takes both back, the seed is a
+    name/slug pattern (NO device data, ADR-077 rule 7).
+  * ``runtimes.supports_vision`` / ``local_recipes.supports_vision`` exist on
+    the models and default to false (the safe start state:
+    an unknown runtime blocks images instead of sending them
+    externally unasked).
+  * ``build_runtime_env`` (omp branch) sets ``OMP_MODEL_INPUT`` from
+    ``runtime.supports_vision`` — counter case: without the field the old,
+    broken state would remain (no ``input:`` in models.yml).
+  * ``render-omp-config.sh`` renders ``input: [text, image]`` or ``[text]``
+    in models.yml from ``OMP_MODEL_INPUT`` — counter case: "text" without "image"
+    yields ``[text]``.
+  * ``recipe_switcher.build_runtime_from_recipe`` copies the catalog field into
+    the instance; ``slot_runtimes.write_slot_state`` carries it into the slot row
+    as well — counter case: a call without the argument (``None``) leaves the
+    existing value untouched, does NOT overwrite it with false.
+  * ``GET /runtimes`` / ``PATCH /runtimes/db/{slug}`` carry the field — both
+    hang on ``model_dump()``, no special handling needed, but a
+    regression test pins that down.
 
-Testdaten heissen box-a / recipe-x / rt-a. Kein Netz, kein Docker: die
-Render-Skript-Prüfung läuft direkt gegen ``docker/omp-bridge/render-omp-
-config.sh`` mit einem Temp-``HOME`` und ohne Bootstrap.
+Test data are called box-a / recipe-x / rt-a. No network, no Docker: the
+render script check runs directly against ``docker/omp-bridge/render-omp-
+config.sh`` with a temp ``HOME`` and without bootstrap.
 """
 from __future__ import annotations
 
@@ -116,19 +116,19 @@ def test_migration_upgrade_adds_both_columns_not_null_default_false():
         # every existing row.
         assert col.server_default is not None
 
-    # Der Seed ist ein Namens-/Slug-Muster — keine Gerätedaten (ADR-077 Regel 7).
+    # The seed is a name/slug pattern — no device data (ADR-077 rule 7).
     seed_sql = "\n".join(a[0] for a, _k in calls["execute"])
     assert "runtimes" in seed_sql and "local_recipes" in seed_sql
     assert "glm53-exl3" in seed_sql
     assert "glm-5.3-flash-exl3" in seed_sql.lower()
     assert "vision" in seed_sql.lower()
-    # Sabotage-Probe (Review-Fund 06.09.2026): kein bare "glm53%" mehr — das
-    # hätte auch glm53-dflash-sparks (nicht live bewiesen) mitgerissen.
+    # Sabotage probe (review finding 06.09.2026): no bare "glm53%" any more — that
+    # would also have swept along glm53-dflash-sparks (not proven live).
     assert "'glm53%'" not in seed_sql
-    # Sabotage-Probe: kein Hostname/keine IP im Seed-Muster.
+    # Sabotage probe: no hostname/no IP in the seed pattern.
     assert "192." not in seed_sql
     assert "ssh" not in seed_sql.lower()
-    # Die Slot-Zeile folgt der Vision-Fähigkeit ihrer Box (Review-Fund).
+    # The slot row follows the vision capability of its box (review finding).
     assert "is_slot" in seed_sql
 
 
@@ -141,13 +141,13 @@ def test_migration_downgrade_drops_both_columns():
     assert dropped == {("runtimes", "supports_vision"), ("local_recipes", "supports_vision")}
 
 
-# ── 1b. Seed-Logik, funktional (Review-Fund 06.09.2026) ──────────────────────
+# ── 1b. Seed logic, functional (review finding 06.09.2026) ──────────────────────
 #
-# Läuft die ECHTE WHERE-Klausel aus der Migrationsdatei gegen eine echte
-# SQLite-Tabelle — nicht nur eine String-Prüfung. Einzige Übersetzung:
-# ``ILIKE`` → ``LIKE`` (SQLite ist für ASCII per Default schon case-insensitiv
-# bei LIKE — identisches Verhalten für unsere reinen ASCII-Muster). Die
-# Boolean-Logik der Klausel selbst bleibt unverändert die aus der Migration.
+# Does the REAL WHERE clause from the migration file run against a real
+# SQLite table — not just a string check. Only translation:
+# ``ILIKE`` → ``LIKE`` (SQLite is case-insensitive for ASCII by default
+# with LIKE — identical behaviour for our pure ASCII patterns). The
+# boolean logic of the clause itself stays unchanged from the migration.
 
 
 def _sqlite_where(pg_where: str) -> str:
@@ -193,9 +193,9 @@ def _vision(conn, slug: str) -> bool:
 
 
 def test_seed_matches_the_reported_slot_row_directly():
-    """Der gemeldete Fall: die Slot-Zeile trägt den Modellnamen selbst schon
-    im eigenen model_identifier (Bindestrich-Schreibweise) — die erweiterte
-    Namens-Regel muss sie OHNE den Join-Schritt treffen."""
+    """The reported case: the slot row itself already carries the model name
+    in its own model_identifier (hyphen spelling) — the extended
+    name rule must hit it WITHOUT the join step."""
     module, _ = _load_migration()
     conn = _seed_test_db([
         dict(id="1", host_id="h1", slug="dgx-spark-slot", is_slot=True,
@@ -206,8 +206,8 @@ def test_seed_matches_the_reported_slot_row_directly():
 
 
 def test_seed_leaves_dflash_variant_false():
-    """Sabotage-Probe: glm53-dflash-sparks ist NICHT live bewiesen und darf
-    nicht über ein zu breites 'glm53%'-Muster mitgerissen werden."""
+    """Sabotage probe: glm53-dflash-sparks is NOT proven live and must
+    not be swept along by an over-broad 'glm53%' pattern."""
     module, _ = _load_migration()
     conn = _seed_test_db([
         dict(id="1", slug="glm53-dflash-sparks", display_name="GLM-5.3-Flash DFlash Sparks",
@@ -218,25 +218,25 @@ def test_seed_leaves_dflash_variant_false():
 
 
 def test_seed_slot_sync_inherits_vision_from_sibling_on_same_host():
-    """Eine Slot-Zeile deren EIGENER Name/Slug auf kein Muster passt, muss
-    trotzdem vision-fähig werden, wenn eine andere Zeile DERSELBEN Box exakt
-    denselben model_identifier bereits als vision-fähig trägt — die Slot-
-    Zeile serviert ja genau das, was diese Zeile beschreibt.
+    """A slot row whose OWN name/slug matches no pattern must
+    still become vision-capable if another row of the SAME box already carries exactly
+    the same model_identifier as vision-capable — the slot
+    row serves exactly what that row describes.
 
-    Sabotage-Probe: eine gleichnamige Zeile auf einer ANDEREN Box darf NICHT
-    anstecken (host_id-Bedingung)."""
+    Sabotage probe: a row of the same name on ANOTHER box must NOT
+    infect (host_id condition)."""
     module, _ = _load_migration()
     conn = _seed_test_db([
-        # Bereits vision-fähig (durch eine frühere, hier nicht nachgebildete
-        # Regel) — Name/Slug matchen absichtlich KEIN Namensmuster.
+        # Already vision-capable (through an earlier rule not reproduced here)
+        # — name/slug deliberately match NO name pattern.
         dict(id="1", host_id="box-a", slug="recipe-x-box-a",
              display_name="Recipe X (Box A)", model_identifier="org/custom-engine-9000",
              supports_vision=True),
-        # Slot-Zeile derselben Box, gleicher model_identifier, eigener Name
-        # trifft kein Muster — muss über den Join true werden.
+        # Slot row of the same box, same model_identifier, own name
+        # matches no pattern — must become true via the join.
         dict(id="2", host_id="box-a", slug="box-a-slot", is_slot=True,
              display_name="BOX-A :8000", model_identifier="org/custom-engine-9000"),
-        # Gegenfall: gleicher model_identifier, aber ANDERE Box — bleibt false.
+        # Counter case: same model_identifier, but a DIFFERENT box — stays false.
         dict(id="3", host_id="box-b", slug="box-b-slot", is_slot=True,
              display_name="BOX-B :8000", model_identifier="org/custom-engine-9000"),
     ])
@@ -297,7 +297,7 @@ async def test_build_runtime_env_sets_text_image_when_vision_true(async_session)
 
 @pytest.mark.asyncio
 async def test_build_runtime_env_sets_text_only_when_vision_false(async_session):
-    """Sabotage-Probe: der sichere Default — ohne Vision-Flag kein 'image'."""
+    """Sabotage probe: the safe default — without the vision flag no 'image'."""
     from app.routers.internal import build_runtime_env
 
     env = await build_runtime_env(_omp_runtime(supports_vision=False), async_session)
@@ -344,7 +344,7 @@ async def test_build_runtime_from_recipe_copies_supports_vision(async_session):
 
 @pytest.mark.asyncio
 async def test_build_runtime_from_recipe_defaults_false_for_non_vision_recipe(async_session):
-    """Gegenfall: Qwen3.8 Flash Next — kein Vision-Flag im Katalog."""
+    """Counter case: Qwen3.8 Flash Next — no vision flag in the catalog."""
     host = await _host(async_session, slug="box-b")
     recipe = LocalRecipe(
         slug="qwen38-flash-next", display_name="Qwen3.8 Flash Next", engine="vllm_docker",
@@ -383,8 +383,8 @@ async def test_write_slot_state_applies_supports_vision(async_session):
 
 @pytest.mark.asyncio
 async def test_write_slot_state_leaves_supports_vision_when_not_given(async_session):
-    """Sabotage-Probe: ein Aufruf ohne das Argument darf einen gesetzten Wert
-    NICHT stumm auf false zurücksetzen."""
+    """Sabotage probe: a call without the argument must NOT silently reset a set value
+    to false."""
     host = await _host(async_session, slug="box-slot-2")
     slot = Runtime(
         slug="box-slot-2-slot", host_id=host.id, display_name="BOX-SLOT-2 :8000",
@@ -479,8 +479,8 @@ def test_render_script_writes_input_text_image_when_vision_flag_set(tmp_path):
 
 
 def test_render_script_writes_input_text_only_by_default(tmp_path):
-    """Sabotage-Probe: ohne OMP_MODEL_INPUT (alte/unbekannte Runtime) bleibt
-    der sichere Standard [text] — kein stillschweigendes 'image'."""
+    """Sabotage probe: without OMP_MODEL_INPUT (old/unknown runtime) the
+    safe default [text] stays — no silent 'image'."""
     models_yml = _run_render_script(tmp_path, model_input=None)
     content = models_yml.read_text()
     assert "input: [text]" in content
@@ -536,9 +536,9 @@ def test_render_script_falls_back_to_200_for_a_budget_omp_would_reject(tmp_path,
 
 
 def test_render_script_never_touches_inherited_omp_env_file(tmp_path, monkeypatch):
-    """Sabotage-Probe (Vorfall 07.09.2026): laeuft die Suite in einem omp-Agenten-
-    Container, steht OMP_ENV_FILE auf dessen ECHTER omp.env. Der Helfer darf
-    diesen Wert nie erben — die Datei muss unangetastet bleiben."""
+    """Sabotage probe (incident 07.09.2026): if the suite runs inside an omp agent
+    container, OMP_ENV_FILE points at its REAL omp.env. The helper must
+    never inherit this value — the file must stay untouched."""
     live_env = tmp_path / "live-agent" / ".omp" / "omp.env"
     live_env.parent.mkdir(parents=True)
     live_env.write_text("OPENAI_MODEL=GLM-5.3-Flash-EXL3\nHOME=/home/agent\n")

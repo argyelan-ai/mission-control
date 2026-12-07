@@ -1,22 +1,22 @@
-"""Rezept-Umschalter P0+P1 (Vertrag 02.09.2026) — Liste, Start, Pflichtfeld.
+"""Recipe switcher P0+P1 (contract 02.09.2026) — list, start, required field.
 
-Was hier abgesichert wird:
-  * ``GET /api/v1/hosts/{id}/recipes``: solo/duo/none, die Grau-Sätze, die
-    Reihenfolge (laufend → startbar → grau), Belegung über ``runtime_hosts``,
-    Port-Kollision auf derselben Box, Box ohne SSH.
-  * ``POST …/recipes/{slug}/start``: legt die Instanz an und startet über den
-    bestehenden ``start_runtime`` (gemockt), 409 bei zwei Boxen, 422 ohne
-    Startbefehl, 409 ohne SSH, admin-only.
-  * Startbefehl-Pflicht in ``POST/PATCH /runtimes/db`` (422 mit Satz).
-  * Rückwärtskompatibilität: Katalog ohne ``topology`` = solo, Cloud-Runtimes
-    ohne Box werden nicht angefasst.
-  * Umwandlung alter sparkrun-Katalogzeilen (Startbefehl bleibt, Engine wird
-    ein gewöhnlicher Docker-Start).
-  * Migration 0191 (Quelltext-Ebene, wie 0178): beide Spalten, nullable,
-    Downgrade nimmt sie zurück, keine Datenzeilen.
+What is covered here:
+  * ``GET /api/v1/hosts/{id}/recipes``: solo/duo/none, the grey sentences, the
+    order (running → startable → grey), occupancy via ``runtime_hosts``,
+    port collision on the same box, box without SSH.
+  * ``POST …/recipes/{slug}/start``: creates the instance and starts via the
+    existing ``start_runtime`` (mocked), 409 for two boxes, 422 without a
+    start command, 409 without SSH, admin-only.
+  * Start-command requirement in ``POST/PATCH /runtimes/db`` (422 with a sentence).
+  * Backward compatibility: catalog without ``topology`` = solo, cloud runtimes
+    without a box are not touched.
+  * Conversion of old sparkrun catalog rows (start command stays, engine becomes
+    an ordinary Docker start).
+  * Migration 0191 (source-text level, like 0178): both columns, nullable,
+    downgrade removes them, no data rows.
 
-Testdaten heissen box-a / box-b / recipe-x. Kein Netz: die Health-Probe
-(``recipe_switcher.probe_running``) und ``start_runtime`` werden ersetzt.
+Test data are called box-a / box-b / recipe-x. No network: the health probe
+(``recipe_switcher.probe_running``) and ``start_runtime`` are replaced.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from tests.conftest import test_engine
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
 
-# Ein Startbefehl mit dem Pflicht-Label — mehr braucht ein Rezept nicht.
+# A start command with the mandatory label — a recipe needs nothing more.
 TEMPLATE = "docker run -d --name {container_name} --label mc.runtime.slug={slug} -p {port}:8000 img"
 
 
@@ -86,7 +86,7 @@ async def _runtime(session: AsyncSession, slug: str, host: Host | None, **kw) ->
 
 
 def _probe(running_slugs: set[str]):
-    """Health-Probe-Ersatz: nur die genannten Runtime-Slugs gelten als gesund."""
+    """Health-probe replacement: only the named runtime slugs count as healthy."""
 
     async def _fake(runtime: Runtime, **kw) -> bool:
         return runtime.slug in running_slugs
@@ -162,8 +162,8 @@ async def test_host_lookup_accepts_slug_and_unknown_is_404(auth_client, session)
 async def test_duo_needs_a_free_second_box(auth_client, session):
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
-    # P3: ein Duo-Rezept ist nur startbar, wenn der Katalog sagt, wohin die
-    # Adressen gehören — sonst ist der Eintrag grau (env_ready=False).
+    # P3: a duo recipe is only startable if the catalog says where the
+    # addresses belong — otherwise the entry is grey (env_ready=False).
     await _recipe(session, "recipe-duo", topology={"nodes": 2},
                   env_file="~/rezept/.env", env_map={"WORKER_IP": "{worker_ip}"})
 
@@ -173,15 +173,15 @@ async def test_duo_needs_a_free_second_box(auth_client, session):
     assert entry["startable"] is True
     assert entry["candidate_workers"] == [{"host_id": str(box_b.id), "slug": "box-b", "role": None}]
 
-    # Ein laufendes Solo auf box-b verdrängt der Duo-Start (Solo<->Duo,
-    # Kritik 19.10.) — box-b bleibt Kandidat.
+    # A running solo on box-b is displaced by the duo start (solo<->duo,
+    # critique 19.10.) — box-b stays a candidate.
     await _runtime(session, "other-on-b", box_b, endpoint="http://192.0.2.11:8000/v1")
     with _probe({"other-on-b"}):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-duo"]
     assert entry["fit"] == "duo"
     assert [c["slug"] for c in entry["candidate_workers"]] == ["box-b"]
 
-    # box-b arbeitet als Worker eines laufenden Verbunds mit ANDEREM Head
+    # box-b works as a worker of a running cluster with a DIFFERENT head
     # → no free second box.
     from app.services import runtime_membership
 
@@ -203,9 +203,9 @@ async def test_duo_needs_a_free_second_box(auth_client, session):
 @pytest.mark.asyncio
 async def test_missing_command_is_reported_as_a_sentence(auth_client, session):
     box_a = await _host(session, "box-a")
-    # ssh_process hat keinen Engine-Standard → ohne Template kein Startbefehl.
+    # ssh_process has no engine default → no start command without a template.
     await _recipe(session, "recipe-nocmd", engine="ssh_process", launch_template=None)
-    # Eine vorhandene Instanz ohne Befehl bleibt lesbar, ist aber nicht startbar.
+    # An existing instance without a command stays readable but is not startable.
     with_instance = await _recipe(session, "recipe-inst")
     await _runtime(session, "inst-a", box_a, launch_command=None,
                    topology={"nodes": 1, "recipe_slug": with_instance.slug})
@@ -224,8 +224,8 @@ async def test_missing_command_is_reported_as_a_sentence(auth_client, session):
 async def test_running_instance_is_first_then_startable_then_grey(auth_client, session):
     box_a = await _host(session, "box-a")
     await _recipe(session, "recipe-a-grey", engine="ssh_process", launch_template=None)
-    # min_vram_gb: ein exklusives Rezept verdrängt die laufende exklusive
-    # Instanz auf demselben Port — der normale Wechsel, keine Kollision.
+    # min_vram_gb: an exclusive recipe displaces the running exclusive
+    # instance on the same port — the normal switch, no collision.
     await _recipe(session, "recipe-b-start", min_vram_gb=90.0)
     running = await _recipe(session, "recipe-z-run")
     inst = await _runtime(session, "run-a", box_a, topology={"nodes": 1, "recipe_slug": running.slug})
@@ -242,8 +242,8 @@ async def test_running_instance_is_first_then_startable_then_grey(auth_client, s
 
 @pytest.mark.asyncio
 async def test_instance_is_recognised_by_recipe_ref_in_launch_command(auth_client, session):
-    """Vorhandene Runtimes mit ``uvx sparkrun run <ref>`` bleiben unverändert
-    und werden trotzdem als Instanz erkannt (Vertrag, Regel 6)."""
+    """Existing runtimes with ``uvx sparkrun run <ref>`` stay unchanged
+    and are still recognised as an instance (contract, rule 6)."""
     box_a = await _host(session, "box-a")
     await _recipe(session, "recipe-x", recipe_ref="@reg/recipe-x", launch_template=None)
     legacy = await _runtime(
@@ -254,7 +254,7 @@ async def test_instance_is_recognised_by_recipe_ref_in_launch_command(auth_clien
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
     assert entry["instance_runtime_id"] == str(legacy.id)
     assert entry["running"] is True
-    assert entry["startable"] is False  # läuft → nicht doppelt startbar
+    assert entry["startable"] is False  # running → not startable twice
     assert entry["reason"] == "already running on this box"
 
 
@@ -273,20 +273,20 @@ async def test_busy_hosts_include_members_from_runtime_hosts(auth_client, sessio
     entry = _by_slug(body)["recipe-duo"]
 
     assert entry["busy_hosts"] == ["box-a", "box-b"]
-    # box-b ist Mitglied eines laufenden exklusiven Verbunds → kein Kandidat mehr.
-    # box-b ist nur vom EIGENEN Verbund (Head box-a) belegt — ein Start von
-    # box-a verdrängt ihn ohnehin, darum bleibt box-b wählbar (04.09.2026).
+    # box-b is a member of a running exclusive cluster → no longer a candidate.
+    # box-b is only occupied by its OWN cluster (head box-a) — a start from
+    # box-a displaces it anyway, so box-b stays selectable (04.09.2026).
     assert [w["slug"] for w in entry["candidate_workers"]] == ["box-b", "box-c"]
 
 
 @pytest.mark.asyncio
 async def test_port_collision_on_the_same_box(auth_client, session):
     box_a = await _host(session, "box-a")
-    # Ein kleiner Dienst (nicht exklusiv) belegt 8080 — den räumt ein Start nicht weg.
+    # A small service (not exclusive) occupies 8080 — a start does not clear it away.
     await _runtime(session, "embed-a", box_a, display_name="Embeddings",
                    endpoint="http://192.0.2.10:8080/v1", exclusive_memory=False)
     await _recipe(session, "recipe-port", port=8080)
-    # Exklusiv gegen exklusiv auf demselben Port ist der normale Wechsel, keine Kollision.
+    # Exclusive against exclusive on the same port is the normal switch, not a collision.
     await _runtime(session, "big-a", box_a, display_name="Big", endpoint="http://192.0.2.10:8000/v1")
     await _recipe(session, "recipe-x", port=8000, min_vram_gb=90.0)
 
@@ -311,7 +311,7 @@ async def test_host_without_ssh_reports_it_honestly(auth_client, session):
 
 @pytest.mark.asyncio
 async def test_cloud_runtimes_without_host_are_left_alone(auth_client, session):
-    """Eine Runtime ohne Box (Cloud) ist nie eine Instanz und wird nicht geprobt."""
+    """A runtime without a box (cloud) is never an instance and is not probed."""
     box_a = await _host(session, "box-a")
     recipe = await _recipe(session, "recipe-x")
     await _runtime(session, "cloud", None, runtime_type="cloud", model_identifier=recipe.model_identifier,
@@ -334,12 +334,12 @@ async def test_hidden_recipes_are_not_listed(auth_client, session):
         assert _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json()) == {}
 
 
-# ── Handle-Pflicht für Host-Engines (Vorfall 03.09.2026) ─────────────────────
+# ── Handle requirement for host engines (incident 03.09.2026) ──────────────────
 #
-# Eine Host-Engine startet MC über SSH und findet sie danach nur an einem Namen
-# wieder. Fehlt der, ist der Start ein Einbahnweg — und die Verdrängung, die
-# ihm vorausginge, hätte das laufende Modell umsonst getötet. Darum grau in der
-# Liste und 422 beim Start, bevor irgendetwas angefasst wird.
+# MC starts a host engine over SSH and afterwards only finds it by a name.
+# If that is missing, the start is a one-way street — and the displacement that
+# would precede it would have killed the running model for nothing. Hence grey in the
+# list and 422 on start, before anything is touched.
 
 HOST_ENGINE_TEMPLATE = "cd ~/engines/{slug} && PORT={port} ./start.sh"
 
@@ -368,8 +368,8 @@ async def test_host_engine_recipe_with_a_handle_is_startable(auth_client, sessio
 
 @pytest.mark.asyncio
 async def test_docker_recipes_stay_startable_without_a_handle(auth_client, session):
-    """Docker-Engines vergeben ihren Containernamen im Template bzw. werden
-    über das Label gefunden — für sie wäre die Pflicht eine Lüge."""
+    """Docker engines assign their container name in the template or are
+    found via the label — for them the requirement would be a lie."""
     box_a = await _host(session, "box-a")
     await _recipe(session, "recipe-x", process_name=None)
     with _probe(set()):
@@ -389,11 +389,11 @@ async def test_start_of_a_handleless_host_engine_is_422_and_creates_nothing(auth
     assert resp.status_code == 422
     assert resp.json()["detail"] == recipe_switcher.REASON_NO_HANDLE
     start.assert_not_awaited()
-    # Keine halbfertige Instanz zurückgelassen.
+    # No half-finished instance left behind.
     assert (await session.exec(select(Runtime))).all() == []
 
 
-# ── „läuft" braucht das Handle, nicht nur den Port (Live-Befund 03.09.2026) ──
+# ── "running" needs the handle, not just the port (live finding 03.09.2026) ──
 
 
 async def _host_engine_pair(session, *, process_name: str | None):
@@ -409,21 +409,21 @@ async def _host_engine_pair(session, *, process_name: str | None):
 
 @pytest.mark.asyncio
 async def test_instance_without_a_handle_is_not_running_even_if_the_port_answers(auth_client, session):
-    """DER LIVE-BEFUND: eine nie gestartete Instanz galt als „läuft bereits",
-    weil eine FREMDE Engine auf demselben Port antwortete."""
+    """THE LIVE FINDING: a never-started instance counted as "already running"
+    because a FOREIGN engine answered on the same port."""
     box_a = await _host_engine_pair(session, process_name=None)
     port_answers = AsyncMock(return_value=True)
     with patch("app.services.runtime_manager._probe_http", port_answers):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-host"]
     assert entry["running"] is False
     assert entry["reason"] == recipe_switcher.REASON_NO_HANDLE
-    # Der Port wird für eine Runtime ohne Handle gar nicht erst gefragt.
+    # The port is not even asked for a runtime without a handle.
     port_answers.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_instance_with_a_handle_that_is_not_alive_is_not_running(auth_client, session):
-    """Port antwortet, Handle läuft nicht → das antwortet jemand anderes."""
+    """Port answers, handle is not running → somebody else is answering."""
     box_a = await _host_engine_pair(session, process_name="engine-server")
     with patch("app.services.runtime_manager._probe_http", AsyncMock(return_value=True)), \
             patch("app.services.runtime_manager.anchor_running", AsyncMock(return_value=False)):
@@ -444,8 +444,8 @@ async def test_instance_counts_as_running_only_with_handle_and_port(auth_client,
 
 @pytest.mark.asyncio
 async def test_an_unreachable_box_is_no_proof_of_running(auth_client, session):
-    """SSH kaputt heisst „wir wissen es nicht" — und ein unbelegtes „läuft"
-    ist genau die Behauptung, die den Umschalter blockiert hat."""
+    """SSH broken means "we do not know" — and an unproven "running"
+    is exactly the claim that blocked the switcher."""
     box_a = await _host_engine_pair(session, process_name="engine-server")
     with patch("app.services.runtime_manager._probe_http", AsyncMock(return_value=True)), \
             patch("app.services.runtime_manager.anchor_running",
@@ -456,8 +456,8 @@ async def test_an_unreachable_box_is_no_proof_of_running(auth_client, session):
 
 @pytest.mark.asyncio
 async def test_instances_without_an_anchor_keep_the_plain_port_probe(auth_client, session):
-    """Ohne Containernamen gibt es nichts Besseres zu fragen — Cloud- und
-    lokale Docker-Runtimes behalten die reine HTTP-Probe."""
+    """Without a container name there is nothing better to ask — cloud and
+    local Docker runtimes keep the plain HTTP probe."""
     box_a = await _host(session, "box-a")
     recipe = await _recipe(session, "recipe-x")
     await _runtime(session, "recipe-x-box-a", box_a, model_identifier=recipe.model_identifier)
@@ -471,9 +471,9 @@ async def test_instances_without_an_anchor_keep_the_plain_port_probe(auth_client
 
 @pytest.mark.asyncio
 async def test_docker_instance_with_a_dead_container_is_not_running(auth_client, session):
-    """DER ZWEITE LIVE-BEFUND: nach der Verdrängung war der Container dieses
-    Rezepts beendet, aber der Nachfolger antwortete auf demselben Port — die
-    Liste zeigte das verdrängte Rezept weiter als „läuft bereits"."""
+    """THE SECOND LIVE FINDING: after the displacement the container of this
+    recipe had ended, but the successor answered on the same port — the
+    list kept showing the displaced recipe as "already running"."""
     box_a = await _host(session, "box-a")
     recipe = await _recipe(session, "recipe-x")
     await _runtime(session, "recipe-x-box-a", box_a, model_identifier=recipe.model_identifier,
@@ -518,7 +518,7 @@ async def test_an_unreachable_box_is_no_proof_for_a_docker_instance_either(auth_
 async def test_start_creates_the_instance_and_starts_it(auth_client, session):
     box_a = await _host(session, "box-a")
     await _recipe(session, "recipe-x", context_len=4096, min_vram_gb=90.0)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
@@ -536,7 +536,7 @@ async def test_start_creates_the_instance_and_starts_it(auth_client, session):
     assert rt.endpoint == "http://192.0.2.10:8000/v1"
     assert rt.exclusive_memory is True
     assert rt.max_context_len == 4096
-    # Der bestehende Startpfad wurde mit der Instanz und ihrer Box aufgerufen.
+    # The existing start path was called with the instance and its box.
     start.assert_awaited_once()
     assert start.call_args.args[0]["slug"] == rt.slug
     assert start.call_args.kwargs["host"].slug == "box-a"
@@ -551,10 +551,10 @@ async def test_start_creates_the_instance_and_starts_it(auth_client, session):
 
 @pytest.mark.asyncio
 async def test_start_of_a_two_box_recipe_without_env_map_is_422(auth_client, session):
-    """Bis P3 antwortete jeder Duo-Start mit „kommt in Phase 3". Seit P3 läuft
-    er — aber nur, wenn der Katalog sagt, wohin die Adresse der zweiten Box
-    gehört. Ohne das steht der Fehler von Anfang an fest, also 422 und keine
-    halbfertige Instanz (der Rest des Duo-Starts: test_recipe_switcher_p3.py)."""
+    """Until P3 every duo start answered with "comes in phase 3". Since P3 it
+    runs — but only if the catalog says where the address of the second box
+    belongs. Without that the failure is certain from the start, so 422 and no
+    half-finished instance (the rest of the duo start: test_recipe_switcher_p3.py)."""
     box_a = await _host(session, "box-a")
     await _host(session, "box-b", ssh_host="192.0.2.11")
     await _recipe(session, "recipe-duo", topology={"nodes": 2})
@@ -664,9 +664,9 @@ async def test_patch_keeps_old_rows_readable_but_blocks_re_enabling_without_comm
     box_a = await _host(session, "box-a")
     await _runtime(session, "old-a", box_a, launch_command=None, enabled=False)
 
-    # Ein Feld, das mit dem Start nichts zu tun hat, bleibt änderbar.
+    # A field that has nothing to do with the start stays changeable.
     assert (await auth_client.patch("/api/v1/runtimes/db/old-a", json={"ui_order": 3})).status_code == 200
-    # Aktivieren ohne Befehl: nein, mit Satz.
+    # Activate without a command: no, with a sentence.
     resp = await auth_client.patch("/api/v1/runtimes/db/old-a", json={"enabled": True})
     assert resp.status_code == 422
     assert resp.json()["detail"].startswith("Launch command missing")
@@ -714,19 +714,19 @@ async def test_legacy_sparkrun_catalog_rows_keep_their_command_and_become_plain_
     assert rows["recipe-own"].engine == "vllm_docker"
     assert rows["recipe-own"].launch_template.startswith("uvx sparkrun run @reg/recipe-own")
     assert rows["recipe-own"].topology == {"nodes": 2}
-    # Andere Engines und die Runtime-Zeilen werden nicht angefasst.
+    # Other engines and the runtime rows are not touched.
     assert rows["recipe-plain"].engine == "llamacpp_docker"
     await session.refresh(legacy_rt)
     assert legacy_rt.launch_command.startswith("uvx sparkrun run @reg/recipe-x")
     assert legacy_rt.runtime_type == "vllm_docker"
 
-    # Zweiter Lauf: nichts mehr zu tun.
+    # Second run: nothing left to do.
     assert await local_registry.repair_legacy_sparkrun_rows(session) == 0
 
 
 def test_registry_spec_with_engine_sparkrun_is_normalised_on_import():
-    """Eine fremde Registry darf weiterhin ``engine: sparkrun`` liefern — der
-    Eintrag wird beim Import zum gewöhnlichen Startbefehl, nicht abgelehnt."""
+    """A foreign registry may still deliver ``engine: sparkrun`` — the
+    entry becomes an ordinary start command on import, it is not rejected."""
     spec = local_registry.RecipeSpec(
         slug="recipe-x", display_name="X", engine="sparkrun",
         model_identifier="served-x", recipe_ref="@reg/recipe-x",
@@ -737,8 +737,8 @@ def test_registry_spec_with_engine_sparkrun_is_normalised_on_import():
     assert row.launch_template.startswith("uvx sparkrun run @reg/recipe-x")
     assert row.topology == {"nodes": 1}
 
-    # Ohne recipe_ref gibt es nichts, woraus ein Befehl entstehen könnte:
-    # der Eintrag bleibt lesbar, aber ohne Startweg (→ „Start command missing").
+    # Without recipe_ref there is nothing a command could be built from:
+    # the entry stays readable but without a start path (→ "Start command missing").
     bare = local_registry.RecipeSpec(slug="recipe-y", display_name="Y", engine="sparkrun", model_identifier="m")
     assert bare.validate_vocabulary() is None
     bare_row = local_registry._row_from_spec(bare)  # noqa: SLF001
@@ -767,14 +767,14 @@ def test_migration_0191_adds_both_columns_nullable_and_takes_them_back():
     assert 'op.drop_column("local_recipes", "topology")' in source
     assert "server_default" not in source  # NULL = Solo, wie heute
     assert 'down_revision = "0190_host_device_state"' in source
-    # Keine Datenzeilen: Gerätedaten sind Instanz-Sache, nicht Repo-Sache.
+    # No data rows: device data is instance business, not repo business.
     for verb in ("INSERT", "UPDATE", "op.execute", "op.bulk_insert"):
         assert verb not in source, verb
 
 
 @pytest.mark.asyncio
 async def test_model_round_trips_topology_and_port(session):
-    """Modell-Ebene: die neuen Spalten schreiben und lesen sich; NULL bleibt NULL."""
+    """Model level: the new columns write and read; NULL stays NULL."""
     session.add(LocalRecipe(slug="recipe-x", display_name="X", engine="vllm_docker",
                             model_identifier="m", topology={"nodes": 2}, port=8888))
     session.add(LocalRecipe(slug="recipe-y", display_name="Y", engine="vllm_docker", model_identifier="m2"))
@@ -786,8 +786,8 @@ async def test_model_round_trips_topology_and_port(session):
 
 @pytest.mark.asyncio
 async def test_running_duo_is_fitted_not_reported_as_no_free_box(auth_client, session):
-    """Live-Befund 02.09.: Ein laufendes Zweibox-Rezept belegt seine eigene
-    zweite Box — das darf nicht als „no free second box" gelten."""
+    """Live finding 02.09.: a running two-box recipe occupies its own
+    second box — that must not count as "no free second box"."""
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     recipe = await _recipe(session, "recipe-duo", topology={"nodes": 2})
@@ -804,7 +804,7 @@ async def test_running_duo_is_fitted_not_reported_as_no_free_box(auth_client, se
     assert entry["startable"] is False
     assert entry["reason"] == "already running on this box"
     assert entry["busy_hosts"] == ["box-a", "box-b"]
-    # Für einen NEUEN Start ist box-b nicht frei — Kandidatenliste bleibt leer.
-    # Der eigene Worker bleibt wählbar — ein Neustart verdrängt den Vorgänger (04.09.2026).
+    # For a NEW start box-b is not free — the candidate list stays empty.
+    # The own worker stays selectable — a restart displaces the predecessor (04.09.2026).
     assert [w["slug"] for w in entry["candidate_workers"]] == ["box-b"]
 

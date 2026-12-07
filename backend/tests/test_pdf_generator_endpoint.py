@@ -90,7 +90,7 @@ async def test_pdf_endpoint_rejects_both_markdown_and_html(client, fake_redis):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 422
-    assert "schliessen sich aus" in resp.json()["detail"].lower()
+    assert "schliessen sich aus" in resp.json()["detail"].lower()  # lang-de-ok
 
 
 @pytest.mark.asyncio

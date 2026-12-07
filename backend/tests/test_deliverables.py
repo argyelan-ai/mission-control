@@ -49,7 +49,7 @@ class TestDeliverableValidation:
             deliverable_type="screenshot",
             title="Login Page Screenshot",
             path="/screenshots/login.png",
-            description="Screenshot nach dem Login-Redesign",
+            description="Screenshot after the login redesign",
         )
         assert d.title == "Login Page Screenshot"
         assert d.deliverable_type == "screenshot"
@@ -72,7 +72,7 @@ class TestDeliverableModel:
             deliverable_type="screenshot",
             title="Login Page Screenshot",
             path="/screenshots/login.png",
-            description="Nach dem Redesign",
+            description="After the redesign",
         )
         session.add(deliverable)
         await session.commit()

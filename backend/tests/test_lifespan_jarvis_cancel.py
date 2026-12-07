@@ -41,11 +41,11 @@ async def _run_lifespan_shutdown(monkeypatch) -> asyncio.Task:
     """Run lifespan() startup + shutdown with external effects stubbed."""
     monkeypatch.setattr(main, "prepare_process", AsyncMock())
     monkeypatch.setattr("app.services.fs_roots.mc_home", lambda: Path("/tmp"))
-    # W2 (Rex-Review PR #500): auf bg_mod patchen greift NICHT — app.main
-    # haelt eigene Bindungen (from app.background import start_/stop_…,
-    # main.py:116-127), und lifespan() loest die Namen in seinem eigenen
-    # Modul-Namespace auf. Gemessen: 'start/stop_vault_services mock
-    # called: False' bei bg_mod-Patch. Deshalb: auf app.main patchen.
+    # W2 (review of PR #500): patching on bg_mod does NOT work — app.main
+    # holds its own bindings (from app.background import start_/stop_…,
+    # main.py:116-127), and lifespan() resolves the names in its own
+    # module namespace. Measured: 'start/stop_vault_services mock
+    # called: False' with a bg_mod patch. Hence: patch on app.main.
     monkeypatch.setattr(main, "start_vault_services", AsyncMock(return_value={}))
     monkeypatch.setattr(main, "stop_vault_services", AsyncMock())
 

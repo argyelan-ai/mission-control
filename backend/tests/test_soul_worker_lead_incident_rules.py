@@ -1,18 +1,18 @@
-"""Regeln aus den Vorfaellen vom 07./08.09.2026 — SOUL/Delegations-Doku.
+"""Rules from the incidents of 2026-09-07/08 — SOUL/delegation docs.
 
-Fuenf belegte Vorfaelle, fuenf Regeln. Die Tests nageln sie fest, damit ein
-kuenftiger Umbau der Templates sie nicht still wieder verliert:
+Five documented incidents, five rules. The tests pin them down so that a
+future rework of the templates does not silently lose them again:
 
-1. Ein Worker fuhr nach `mc finish` noch 40-min-Test-Suiten im Hintergrund und
-   hielt seine Session ueber eine Stunde — das Deploy-Fenster war blockiert.
-2. Ein Worker stellte seine Rueckfrage als Terminal-Dialog der eigenen CLI und
-   stand eine Stunde still; der Watchdog hielt ihn fuer lebendig, weil der
-   Tool-Heartbeat weiterlief.
-3. `tmux kill-server` in einer Probe toetete die eigene Session des Workers.
-4. Der Lead setzte den Worker-Subtask selbst auf `done` und dispatchte sofort
-   die naechste Karte — sie landete im laufenden Zug (70-min-Stall).
-5. Delegations-Karten mit 4 885-7 136 Zeichen wurden beschnitten; der
-   Prompt-Builder kappt bei DISPATCH_HARD_CHARS = 4 000.
+1. A worker kept running 40-minute test suites in the background after `mc finish` and
+   held its session for over an hour — the deploy window was blocked.
+2. A worker asked its question as a terminal dialog of its own CLI and
+   stood still for an hour; the watchdog considered it alive because the
+   tool heartbeat kept running.
+3. `tmux kill-server` in a probe killed the worker's own session.
+4. The lead set the worker subtask to `done` itself and immediately dispatched
+   the next card — it landed in the running turn (70-minute stall).
+5. Delegation cards with 4,885-7,136 characters were truncated; the
+   prompt builder cuts at DISPATCH_HARD_CHARS = 4,000.
 """
 import re
 import uuid
@@ -35,7 +35,7 @@ def _soul(role: str = "developer", comm_v2: bool = True, name: str = "TestAgent"
     return render_agent_file("SOUL.md.j2", ctx)
 
 
-# --- 1. Nach `mc finish` ist Schluss --------------------------------------
+# --- 1. After `mc finish` it is over --------------------------------------
 
 def test_worker_soul_ends_the_session_after_finish():
     soul = _soul()
@@ -44,7 +44,7 @@ def test_worker_soul_ends_the_session_after_finish():
     window = soul[idx : idx + 900].lower()
     assert "background" in window
     assert "start nothing new" in window
-    # Das WARUM: die Session haelt den Slot und blockiert das Deploy-Fenster.
+    # The WHY: the session holds the slot and blocks the deploy window.
     assert "blocks the deploy" in window
 
 
@@ -56,13 +56,13 @@ def test_finish_rule_demands_killing_background_jobs_first():
 
 
 def test_finish_rule_is_worker_only():
-    """Der Lead schliesst keine Worker-Karten — die Worker-Truth-Sektion ist
-    fuer ihn ausgeblendet, die Regel darf ihn also nicht erreichen."""
+    """The lead does not close worker cards — the worker-truth section is
+    hidden for it, so the rule must not reach it."""
     lead = _soul(role="Orchestrator", name="Lead")
     assert "### After `mc finish` you are done" not in lead
 
 
-# --- 2. Fragen nur ueber `mc ask` -----------------------------------------
+# --- 2. Questions only via `mc ask` -----------------------------------------
 
 HEADING = "### Questions go through MC, never through your CLI's own dialog"
 
@@ -77,14 +77,14 @@ def test_worker_asks_via_mc_ask_not_a_terminal_dialog():
     assert "mc blocked" in window
     lowered = window.lower()
     assert "interactive prompt" in lowered
-    # Das WARUM: niemand sieht den Dialog, der Watchdog haelt den Agenten
-    # trotzdem fuer lebendig.
+    # The WHY: nobody sees the dialog, the watchdog still considers the agent
+    # alive.
     assert "heartbeat" in lowered
 
 
 def test_ask_rule_survives_without_comm_v2_but_without_pilot_verbs():
-    """Ohne comm_v2 gibt es kein `mc ask` (Kontrakt in
-    test_agent_docs_contract) — die Regel bleibt, der Kanal wird `mc question`
+    """Without comm_v2 there is no `mc ask` (contract in
+    test_agent_docs_contract) — the rule stays, the channel becomes `mc question`
     / `mc blocked`."""
     soul = _soul(comm_v2=False)
     assert HEADING in soul
@@ -95,7 +95,7 @@ def test_ask_rule_survives_without_comm_v2_but_without_pilot_verbs():
     assert "mc blocked" in window
 
 
-# --- 3. Proben nie gegen die eigene Session -------------------------------
+# --- 3. Probes never against the own session -------------------------------
 
 def test_worker_soul_forbids_tmux_kill_server():
     soul = _soul()
@@ -116,7 +116,7 @@ def test_probe_rule_demands_a_fresh_checkout_for_test_suites():
     assert "fresh checkout" in window
 
 
-# --- 4. Lead schliesst Worker-Subtasks nicht selbst ------------------------
+# --- 4. The lead does not close worker subtasks itself ------------------------
 
 def _lead_soul() -> str:
     return _soul(role="Orchestrator", name="Lead")
@@ -160,8 +160,8 @@ def test_lead_soul_caps_the_description_at_3000_chars():
 
 
 def test_soul_quotes_the_real_cap_value_from_the_code():
-    """Der Cap darf nicht geraten sein — die Zahl im Template muss der
-    Konstante im Prompt-Builder entsprechen."""
+    """The cap must not be guessed — the number in the template must match the
+    constant in the prompt builder."""
     from app.services.dispatch_message_builder import DISPATCH_HARD_CHARS
 
     soul = _lead_soul()
@@ -174,7 +174,7 @@ def test_size_rule_teaches_anchors_instead_of_prose():
     soul = _lead_soul()
     idx = soul.index("### Size limit: 3 000 characters per description")
     window = soul[idx : idx + 1200]
-    assert ":142" in window  # Datei:Zeile-Anker als Muster
+    assert ":142" in window  # file:line anchor as a pattern
     assert "mc docs" in window
     assert "Definition of Done" in window
 
@@ -186,7 +186,7 @@ def test_delegation_doc_teaches_the_same_size_rule():
     assert "under 3 000" in content
 
 
-# --- 6. Eine Karte kommt nie im laufenden Zug an --------------------------
+# --- 6. A card never arrives in the running turn --------------------------
 
 IN_TURN = "### A task never arrives inside your turn"
 
@@ -202,7 +202,7 @@ def test_worker_soul_says_a_card_never_arrives_in_turn():
     lowered = window.lower()
     assert "turn boundary" in lowered
     assert "deadlock" in lowered
-    # Das WARUM: die Karte bleibt unzugestellt, bis der Dispatch eskaliert.
+    # The WHY: the card stays undelivered until the dispatch escalates.
     assert "escalates the dispatch" in lowered
 
 
@@ -214,8 +214,8 @@ def test_in_turn_rule_forbids_the_sleep_inbox_loop():
 
 
 def test_in_turn_rule_survives_without_comm_v2():
-    """Ohne comm_v2 gibt es kein `mc inbox` (Doku-Kontrakt) — die Regel
-    bleibt, der Kanal wird neutral benannt."""
+    """Without comm_v2 there is no `mc inbox` (docs contract) — the rule
+    stays, the channel is named neutrally."""
     soul = _soul(comm_v2=False)
     assert IN_TURN in soul
     assert "mc inbox" not in soul
@@ -253,15 +253,15 @@ def test_delegation_doc_teaches_the_in_turn_rule():
     assert "wait in-turn for a card" in content
 
 
-# --- 7. Leeres/fremdes Workspace ist ein Blocker, kein Selbst-Klon --------
+# --- 7. Empty/foreign workspace is a blocker, not a self-clone --------
 #
-# PR #584 Review (B1): der Hunk, der diese Regel einfuehrt, ersetzte die
-# H2-Ueberschrift "## Startup Check" durch die neue H3 und liess den
-# Startup-Check-Regeltext als Anhaengsel ohne eigene Ueberschrift zuruck.
-# `docs/context-reconstruction-design.md:270` verweist namentlich auf die
-# H2 — ein blosser Text-Vorkommen-Test haette den Ebenen-Verlust nicht
-# gefangen (der Text blieb ja erhalten). Die Assertion unten prueft deshalb
-# die Ueberschriften-EBENE, nicht nur das Vorkommen.
+# PR #584 review (B1): the hunk that introduces this rule replaced the
+# H2 heading "## Startup Check" with the new H3 and left the
+# startup-check rule text behind as an appendage without its own heading.
+# `docs/context-reconstruction-design.md:270` refers to the
+# H2 by name — a mere text-occurrence test would not have caught the level loss
+# (the text was preserved after all). The assertion below therefore checks
+# the heading LEVEL, not only the occurrence.
 
 SELF_CLONE_HEADING = (
     "### An empty or unfamiliar workspace is a blocker, not an invitation "
@@ -284,38 +284,38 @@ def test_soul_teaches_the_self_clone_hard_rule():
 
 
 def test_startup_check_survives_as_its_own_top_level_heading():
-    """Muss als eigenstaendige H2-Zeile stehen — nicht als Fliesstext unter
-    der Selbst-Klon-Regel. Eine Herabstufung auf `### ` (wie im urspruenglichen
-    PR-Hunk) darf diesen Test nicht gruen lassen, deshalb wird die
-    Ueberschriften-EBENE gepinnt (`^## ` mit Zeilenende), nicht nur das
-    Vorkommen des Texts."""
+    """Must stand as a standalone H2 line — not as prose under
+    the self-clone rule. A demotion to `### ` (as in the original
+    PR hunk) must not leave this test green, which is why the
+    heading LEVEL is pinned (`^## ` with line end), not only the
+    occurrence of the text."""
     soul = _soul()
     assert STARTUP_CHECK_H2_PATTERN.search(soul), (
-        "`## Startup Check — `mc recover` first (ADR-024)` fehlt als "
-        "eigenstaendige Top-Level-Ueberschrift (H2)"
+        "`## Startup Check — `mc recover` first (ADR-024)` is missing as a "
+        "standalone top-level heading (H2)"
     )
 
 
 def test_startup_check_heading_pin_actually_catches_the_demotion():
-    """Gegenprobe zur vorigen Assertion: haengt der Test nur am Text statt an
-    der Ebene, muesste er auch bei einer H3 noch gruen bleiben. Simuliert hier
-    exakt den PR-Hunk (H2 -> H3) auf Textebene, ohne den Renderer/Cache
-    anzufassen."""
+    """Counter-check to the previous assertion: if the test hangs on the text instead of
+    the level, it would also have to stay green on an H3. Simulates here
+    exactly the PR hunk (H2 -> H3) at text level, without touching
+    the renderer/cache."""
     soul = _soul()
     demoted = soul.replace(
         "## Startup Check — `mc recover` first (ADR-024)",
         "### Startup Check — `mc recover` first (ADR-024)",
     )
     assert not STARTUP_CHECK_H2_PATTERN.search(demoted), (
-        "Pin haelt die Herabstufung auf H3 nicht fest — Test ist wertlos"
+        "Pin does not hold the demotion to H3 — test is worthless"
     )
-    # Sanity: die Originalfassung (Fix) besteht dieselbe Probe.
+    # Sanity: the original version (fix) passes the same probe.
     assert STARTUP_CHECK_H2_PATTERN.search(soul)
 
 
 def test_self_clone_rule_precedes_the_startup_check_heading():
-    """Reihenfolge wie im Fix: die neue Regel steht vor der wiederhergestellten
-    H2, nicht umgekehrt und nicht dazwischengemischt."""
+    """Order as in the fix: the new rule stands before the restored
+    H2, not the other way round and not mixed in between."""
     soul = _soul()
     assert soul.index(SELF_CLONE_HEADING) < soul.index(
         "## Startup Check — `mc recover` first (ADR-024)"

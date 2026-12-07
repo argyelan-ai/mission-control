@@ -23,8 +23,8 @@ def test_backend_and_worker_run_under_init():
     services = _services()
     for name in ("backend", "mc-worker"):
         assert services[name].get("init") is True, (
-            f"{name}: init: true fehlt -- ohne Init-Prozess ist die App PID 1 "
-            "und ein SIGTERM vor dem Python-Handler wird verworfen (SIGKILL nach "
+            f"{name}: init: true is missing -- without an init process the app is PID 1 "
+            "and a SIGTERM before the Python handler is dropped (SIGKILL after "
             "stop_grace_period)"
         )
 

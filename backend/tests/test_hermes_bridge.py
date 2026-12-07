@@ -701,7 +701,7 @@ def test_build_comments_prompt_formats_user_and_system(bridge):
             "task_id": "task-aaa",
             "task_title": "Fix login",
             "created_at": "2026-05-14T10:00:00Z",
-            "content": "Bitte teste auch Firefox.",
+            "content": "Please test Firefox too.",
         },
         {
             "source": "system",
@@ -752,7 +752,7 @@ def test_dispatch_loop_delivers_new_comments_to_tmux(bridge, monkeypatch, tmp_pa
                 "task_id": "task-xxx",
                 "task_title": "Onboarding",
                 "created_at": "2026-05-14T11:00:00Z",
-                "content": "Eine Frage zum Schritt 3.",
+                "content": "A question about step 3.",
             },
         ],
     }
@@ -786,7 +786,7 @@ def test_dispatch_loop_delivers_new_comments_to_tmux(bridge, monkeypatch, tmp_pa
     assert len(sent) == 1, f"expected exactly one tmux paste, got {len(sent)}"
     assert "Onboarding" in sent[0]
     assert "task-xxx" in sent[0]
-    assert "Schritt 3" in sent[0]
+    assert "step 3" in sent[0]
 
 
 # ── session reset on task switch (ADR-068 addendum, hermes twin) ─────────────────

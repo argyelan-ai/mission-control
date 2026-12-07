@@ -1,11 +1,11 @@
-"""HTML-Parse-Fallback fuer send_message (P2.3-Nachbesserung).
+"""HTML parse fallback for send_message (P2.3 follow-up).
 
-Agenten schreiben staendig Code/Vergleiche mit rohem `<`, `<div>`, `a < b`.
-Telegram lehnt das im HTML-Parse-Modus mit 400 "can't parse entities" ab — die
-Nachricht ginge sonst still verloren (geloggt, nie zugestellt). Der Fallback
-sendet denselben Text bei einer Parse-400 OHNE parse_mode erneut: Formatierung
-bleibt wo sie funktioniert, Zustellung ist garantiert. Kein Netz — httpx
-gefaelscht.
+Agents constantly write code/comparisons with a raw `<`, `<div>`, `a < b`.
+In HTML parse mode Telegram rejects that with 400 "can't parse entities" — the
+message would otherwise be lost silently (logged, never delivered). On a parse 400 the fallback
+sends the same text again WITHOUT parse_mode: formatting
+stays where it works, delivery is guaranteed. No network — httpx
+faked.
 """
 import pytest
 
@@ -22,7 +22,7 @@ class _Resp:
 
 
 class _ParseFailThenOk:
-    """Erster Aufruf (mit parse_mode) → 400 Parse-Fehler; zweiter (ohne) → ok."""
+    """First call (with parse_mode) → 400 parse error; second (without) → ok."""
 
     def __init__(self):
         self.calls: list[dict] = []
@@ -42,7 +42,7 @@ class _ParseFailThenOk:
 
 
 class _Non400Fail:
-    """400-fremder Fehler (z.B. Thema geschlossen) → KEIN Fallback, ein Aufruf."""
+    """A non-parse 400 error (e.g. topic closed) → NO fallback, one call."""
 
     def __init__(self):
         self.calls: list[dict] = []
@@ -72,16 +72,16 @@ async def test_raw_angle_bracket_delivered_via_plaintext_retry(monkeypatch):
     body = "Rex: if a < b then <div> gilt"
     mid = await telegram_bot.send_message(body)
 
-    assert mid == 77, "Nachricht muss ankommen, nicht still verloren gehen"
-    assert len(client.calls) == 2, "genau ein Fallback-Retry"
+    assert mid == 77, "message must arrive, not get lost silently"
+    assert len(client.calls) == 2, "exactly one fallback retry"
     assert "parse_mode" in client.calls[0]
-    assert "parse_mode" not in client.calls[1], "Retry ohne parse_mode"
-    assert client.calls[1]["text"] == body, "identischer Text, nur ohne Formatierung"
+    assert "parse_mode" not in client.calls[1], "retry without parse_mode"
+    assert client.calls[1]["text"] == body, "identical text, only without formatting"
 
 
 @pytest.mark.asyncio
 async def test_thread_id_and_silence_survive_the_retry(monkeypatch):
-    """Der Fallback darf Routing (Thema) und Stille nicht verlieren."""
+    """The fallback must not lose routing (topic) and silence."""
     client = _ParseFailThenOk()
     _patch(monkeypatch, client)
 
@@ -94,11 +94,11 @@ async def test_thread_id_and_silence_survive_the_retry(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_non_parse_400_does_not_retry(monkeypatch):
-    """Ein 400, das nichts mit Parsing zu tun hat, wird NICHT ohne parse_mode
-    wiederholt — der Retry wuerde ebenso scheitern und nur doppelt loggen."""
+    """A 400 that has nothing to do with parsing is NOT repeated without parse_mode
+    — the retry would fail just the same and only log twice."""
     client = _Non400Fail()
     _patch(monkeypatch, client)
 
-    mid = await telegram_bot.send_message("hallo")
+    mid = await telegram_bot.send_message("hello")
     assert mid is None
-    assert len(client.calls) == 1, "kein Fallback bei Nicht-Parse-Fehler"
+    assert len(client.calls) == 1, "no fallback on a non-parse error"

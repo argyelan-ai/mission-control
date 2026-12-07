@@ -3,7 +3,7 @@ import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
 from app.services.git_service import GitService
 
-GITHUB_OWNER = "acme"  # nur fuer Mock-URLs — echter Owner kommt aus github_config (ADR-055)
+GITHUB_OWNER = "acme"  # only for mock URLs — the real owner comes from github_config (ADR-055)
 
 
 @pytest.fixture

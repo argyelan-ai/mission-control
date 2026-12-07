@@ -38,11 +38,11 @@ SHA = "a" * 40
 OTHER_SHA = "b" * 40
 _REFLECTION = (
     "## Was wurde gemacht\nFeature implementiert inklusive Unit-Tests "
-    "und Doku-Update im README.\n\n"
-    "## Was hat funktioniert\nTDD-Zyklus lief sauber durch, alle Tests "
-    "auf Anhieb gruen.\n\n"
-    "## Was war unklar\nNichts Nennenswertes.\n\n"
-    "## Lesson fuer Agent-Memory\nKeine neue Lesson."
+    "und Doku-Update im README.\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Was hat funktioniert\nTDD-Zyklus lief sauber durch, alle Tests "  # lang-de-ok: reflection text, headings are wire format
+    "auf Anhieb gruen.\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Was war unklar\nNichts Nennenswertes.\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Lesson fuer Agent-Memory\nKeine neue Lesson."  # lang-de-ok: reflection text, headings are wire format
 )
 
 
@@ -269,7 +269,7 @@ async def test_sabotage_enforce_refuses_with_422(client, fake_redis, gate_mode, 
     assert resp.status_code == 422, resp.text
     assert code in _codes(resp)
     task, comments = await _state(data["task"].id)
-    assert task.status == "in_progress", "422 darf den Status nicht gesetzt haben"
+    assert task.status == "in_progress", "422 must not have set the status"
     assert len(comments) == 1 and "rejected" in comments[0].content
     assert events and events[0].kwargs["detail"]["blocked"] is True
 
@@ -396,7 +396,7 @@ async def test_missing_token_fails_open_with_visible_warning(client, fake_redis,
     gh = _gh(_pr(ci="FAILURE"))
     resp, events = await _patch(client, data, {"status": "review"}, gh=gh, token_value="")
     assert resp.status_code == 200, resp.text
-    assert gh.calls == [], "ohne Token darf gh nicht gerufen werden"
+    assert gh.calls == [], "gh must not be called without a token"
     task, comments = await _state(data["task"].id)
     assert task.status == "review"
     assert len(comments) == 1 and "no_github_token" in comments[0].content
@@ -519,7 +519,7 @@ async def test_review_rejection_records_who_caught_it(client, fake_redis, gate_m
             patch("app.services.dispatch.auto_dispatch_task", new=AsyncMock()):
         resp = await client.post(
             f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}/review",
-            json={"decision": "request_changes", "comment": "CI ist rot, bitte fixen"},
+            json={"decision": "request_changes", "comment": "CI is red, please fix"},
             headers={"Authorization": f"Bearer {data['rev_tok']}"},
         )
     assert resp.status_code == 200, resp.text
@@ -701,7 +701,7 @@ async def test_stale_reviewer_checkout_is_no_sha_mismatch(client, fake_redis, ga
 
 @pytest.mark.asyncio
 async def test_reflection_is_not_a_reviewers_verdict(client, fake_redis, gate_mode):
-    """Befund 3: `mc finish` writes a reflection right before its PATCH."""
+    """Finding 3: `mc finish` writes a reflection right before its PATCH."""
     gate_mode("enforce")
     data = await _seed(status="review", assignee="rev")
     await _add_comment(data["task"].id, data["rev"].id, _REFLECTION, "reflection")
@@ -815,7 +815,7 @@ def test_auto_flip_waits_for_enough_checks(gate_mode):
 
 @pytest.mark.asyncio
 async def test_repeated_refusals_do_not_flood_the_card(client, fake_redis, gate_mode):
-    """Befund 11: a looping agent gets one comment, not one per attempt."""
+    """Finding 11: a looping agent gets one comment, not one per attempt."""
     gate_mode("enforce")
     data = await _seed()
     for _ in range(3):

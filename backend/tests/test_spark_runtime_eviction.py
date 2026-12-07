@@ -433,14 +433,14 @@ async def test_start_runtime_no_verify_without_slug():
     assert result["ok"] is True
 
 
-# ── 04.09.2026: ein Zeitüberlauf beim docker stop ist kein Scheitern ─────────
+# ── 2026-09-04: a timeout on docker stop is not a failure ─────────
 
 
 @pytest.mark.asyncio
 async def test_evict_stop_timeout_is_verified_not_declared_failed():
-    """Live-Befund: GLM-Head brauchte ~60 s, die SSH-Frist lief ab, MC meldete
-    „fehlgeschlagen" — der Container starb trotzdem. Entscheidend ist die
-    Kontrolle danach, nicht die Ausnahme des Stop-Befehls."""
+    """Live finding: the GLM head needed ~60 s, the SSH deadline expired, MC reported
+    "failed" — the container died anyway. What matters is
+    the check afterwards, not the exception of the stop command."""
     def _side_effect(cmd: str, **kwargs):
         pre = _happy_discovery_and_ownership(cmd, "sparkrun_slow_solo")
         if pre is not None:
@@ -504,8 +504,8 @@ _DUO_RUNTIME = {
 
 @pytest.mark.asyncio
 async def test_multi_box_start_never_wakes_the_old_head_container():
-    """`docker start` des alten Heads liesse den Worker zurück — der Verbund
-    startet immer über seinen Startbefehl."""
+    """`docker start` of the old head would leave the worker behind — the cluster
+    always starts via its start command."""
     commands: list[str] = []
 
     async def _ssh(cmd: str, **kwargs):
@@ -516,8 +516,8 @@ async def test_multi_box_start_never_wakes_the_old_head_container():
          patch.object(runtime_manager, "verify_spark_container_started", AsyncMock(return_value=True)) as verify, \
          patch.object(runtime_manager, "verify_spark_vllm_process_started", AsyncMock(return_value="absent")) as proc:
         result = await runtime_manager._start_runtime_impl(dict(_DUO_RUNTIME))
-    # Verbund: der Container ist der Beweis, die Prozess-Suche wird nicht befragt
-    # (sie würde bei Rezept-Containern minutenlang „absent" melden).
+    # Cluster: the container is the proof, the process search is not consulted
+    # (for recipe containers it would report "absent" for minutes).
     assert proc.await_count == 0
 
     assert result["ok"] is True, result

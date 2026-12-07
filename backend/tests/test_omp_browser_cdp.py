@@ -1,20 +1,20 @@
-"""omp-Agenten nutzen den gemeinsamen Agenten-Browser (cdp-browser).
+"""omp agents use the shared agent browser (cdp-browser).
 
-omps eigener Chrome-Start scheitert auf arm64 ("Chrome for Testing does not
-provide linux/arm64"). Darum haengt omp sich ueber ein lokales socat-Relay
-(docker/omp-bridge/cdp-relay.sh, 127.0.0.1:9222) an den gemeinsamen Chromium —
-Chromium lehnt Dienstnamen im Host-Header ab, eine IP (127.0.0.1) nimmt es an.
+omp's own Chrome start fails on arm64 ("Chrome for Testing does not
+provide linux/arm64"). Therefore omp attaches to the shared Chromium through a local socat relay
+(docker/omp-bridge/cdp-relay.sh, 127.0.0.1:9222) —
+Chromium rejects service names in the host header, an IP (127.0.0.1) it accepts.
 
-Geprueft wird hier:
-  * render-omp-config.sh setzt ``browser.cdpUrl`` auf das Relay, wenn der
-    Dienstname aufloest — und setzt es zurueck, wenn nicht (fremde Installation
-    ohne Browser-Profil) oder wenn das Relay abgeschaltet ist (``off``).
-  * cdp-relay.sh startet nichts, wenn abgeschaltet, und bricht nie ab.
-  * Entrypoint + Dockerfile verdrahten beides wirklich (socat im Image,
-    Skript kopiert, Aufruf beim Start und im Watchdog).
+What is checked here:
+  * render-omp-config.sh sets ``browser.cdpUrl`` to the relay if the
+    service name resolves — and resets it if not (foreign installation
+    without a browser profile) or if the relay is switched off (``off``).
+  * cdp-relay.sh starts nothing when switched off, and never aborts.
+  * Entrypoint + Dockerfile really wire up both (socat in the image,
+    script copied, call at start and in the watchdog).
 
-``omp`` gibt es auf dem Test-Rechner nicht: ein Fake-``omp`` auf PATH
-protokolliert jeden Aufruf in eine Datei.
+``omp`` does not exist on the test machine: a fake ``omp`` on PATH
+logs every call into a file.
 """
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ def _fake_bin(tmp_path: Path, name: str, log: Path) -> Path:
 
 
 def _scrubbed_env(tmp_path: Path) -> dict:
-    # Nie Laufzeit-Variablen erben (Vorfall 07.09.: in einem omp-Container zeigt
-    # OMP_ENV_FILE auf die ECHTE omp.env des Agenten).
+    # Never inherit runtime variables (incident 07.09.: in an omp container
+    # OMP_ENV_FILE points at the agent's REAL omp.env).
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     env = {
@@ -91,7 +91,7 @@ def test_default_target_is_the_gateway_port_when_unset(tmp_path):
 
 
 def test_resolvable_target_points_omp_at_the_local_relay(tmp_path):
-    # `localhost` loest ueberall auf — steht hier fuer den Compose-Dienstnamen.
+    # `localhost` resolves everywhere — stands in here for the compose service name.
     calls, out = _render(tmp_path, OMP_BROWSER_CDP_TARGET="localhost:9223")
     assert calls == ["omp config set browser.cdpUrl http://127.0.0.1:9222"]
     assert "gemeinsamer Agenten-Browser" in out
@@ -105,10 +105,10 @@ def test_relay_port_is_configurable(tmp_path):
 
 
 def test_unresolvable_target_resets_instead_of_pointing_at_a_dead_relay(tmp_path):
-    """Sabotage-Probe: ohne laufenden cdp-browser (Browser-Profil aus) darf omp
-    NICHT auf das Relay zeigen — sonst scheitert jeder Browser-Aufruf, auch auf
-    Maschinen, wo omps eigener Chrome funktionieren wuerde. `.invalid` loest
-    per RFC 6761 nie auf."""
+    """Sabotage probe: without a running cdp-browser (browser profile off) omp
+    must NOT point at the relay — otherwise every browser call fails, even on
+    machines where omp's own Chrome would work. `.invalid` never
+    resolves per RFC 6761."""
     calls, out = _render(tmp_path, OMP_BROWSER_CDP_TARGET="cdp-browser.invalid:9223")
     assert calls == ["omp config reset browser.cdpUrl"]
     assert "kein gemeinsamer Agenten-Browser" in out
@@ -137,29 +137,29 @@ def test_relay_starts_socat_on_loopback_with_fork(tmp_path):
     env = _scrubbed_env(tmp_path)
     env["PATH"] = f"{bindir}:{env.get('PATH', '/usr/bin:/bin')}"
     env["OMP_BROWSER_CDP_TARGET"] = "cdp-browser:9223"
-    env["OMP_BROWSER_CDP_PORT"] = "9555"  # nichts auf dem Testrechner kollidiert
+    env["OMP_BROWSER_CDP_PORT"] = "9555"  # nothing on the test machine collides
     r = subprocess.run([str(RELAY_SCRIPT)], env=env, capture_output=True, text=True, timeout=10)
     assert r.returncode == 0, r.stderr
-    # der Fake laeuft im Hintergrund — kurz auf seinen Eintrag warten
+    # the fake runs in the background — wait briefly for its entry
     for _ in range(50):
         if log.exists() and log.read_text().strip():
             break
         subprocess.run(["sleep", "0.1"])
     line = log.read_text().strip()
-    # bind=127.0.0.1: das Relay ist nur im Container erreichbar, nie im Netz.
-    # fork: jede Verbindung loest den Dienstnamen frisch auf.
+    # bind=127.0.0.1: the relay is reachable only inside the container, never on the network.
+    # fork: every connection resolves the service name afresh.
     assert line == "socat TCP-LISTEN:9555,bind=127.0.0.1,fork,reuseaddr TCP:cdp-browser:9223"
 
 
 def test_relay_never_fails_without_socat(tmp_path):
     env = _scrubbed_env(tmp_path)
-    env["PATH"] = "/usr/bin:/bin"  # kein socat (macOS/CI ohne Paket)
+    env["PATH"] = "/usr/bin:/bin"  # no socat (macOS/CI without the package)
     env["OMP_BROWSER_CDP_TARGET"] = "cdp-browser:9223"
     env["OMP_BROWSER_CDP_PORT"] = "9556"
     r = subprocess.run([str(RELAY_SCRIPT)], env=env, capture_output=True, text=True, timeout=10)
     if "socat" in subprocess.run(["bash", "-c", "command -v socat || true"],
                                  env=env, capture_output=True, text=True).stdout:
-        pytest.skip("socat liegt systemweit unter /usr/bin — Fall nicht nachstellbar")
+        pytest.skip("socat is installed system-wide under /usr/bin — case cannot be reproduced")
     assert r.returncode == 0
     assert "socat fehlt" in r.stderr
 
@@ -170,19 +170,19 @@ def test_image_and_entrypoint_wire_the_relay():
     assert "        socat \\" in dockerfile
     assert "COPY cdp-relay.sh         /opt/omp-bridge/cdp-relay.sh" in dockerfile
     assert "/opt/omp-bridge/cdp-relay.sh \\" in dockerfile  # chmod +x
-    # einmal beim Start (vor den Fenstern), einmal im Watchdog
+    # once at start (before the windows), once in the watchdog
     assert entrypoint.count("/opt/omp-bridge/cdp-relay.sh") == 2
     assert entrypoint.index("/opt/omp-bridge/cdp-relay.sh || true") < entrypoint.index("\nstart_native\n")
     assert os.access(RELAY_SCRIPT, os.X_OK)
 
 
-# ── Agent-Zuordnung (Live-Befund 04.10.2026) ─────────────────────────────
+# ── Agent attribution (live finding 04.10.2026) ─────────────────────────────
 #
-# Hinter `cdp-browser:9300` sitzt cdp-gateway; es erkennt den Agenten am
-# Pfad-Praefix `/a/<slug>`. Puppeteer (omp) wirft einen Pfad in der cdpUrl
-# fuer /json/version weg, Reverse-DNS scheiterte im echten Netz — darum
-# startet cdp-relay.sh dann cdp_relay.py, das JEDE Anfrage praefixiert, und
-# render-omp-config.sh zeigt die Zuordnung in der cdpUrl.
+# Behind `cdp-browser:9300` sits cdp-gateway; it recognises the agent by the
+# path prefix `/a/<slug>`. Puppeteer (omp) drops a path in the cdpUrl
+# for /json/version, reverse DNS failed in the real network — therefore
+# cdp-relay.sh then starts cdp_relay.py, which prefixes EVERY request, and
+# render-omp-config.sh shows the attribution in the cdpUrl.
 
 def test_gateway_target_gives_omp_a_prefixed_cdp_url(tmp_path):
     calls, out = _render(tmp_path, OMP_BROWSER_CDP_TARGET="localhost:9300", AGENT_SLUG="alpha")
@@ -191,8 +191,8 @@ def test_gateway_target_gives_omp_a_prefixed_cdp_url(tmp_path):
 
 
 def test_plain_chromium_target_keeps_the_bare_cdp_url(tmp_path):
-    """`:9223` ist der dokumentierte Rueckweg am Gateway vorbei — Chromium
-    selbst kennt `/a/<slug>/json/version` nicht (404)."""
+    """`:9223` is the documented way back past the gateway — Chromium
+    itself does not know `/a/<slug>/json/version` (404)."""
     calls, _ = _render(tmp_path, OMP_BROWSER_CDP_TARGET="localhost:9223", AGENT_SLUG="alpha")
     assert calls == ["omp config set browser.cdpUrl http://127.0.0.1:9222"]
 
@@ -207,8 +207,8 @@ def test_no_prefix_without_a_valid_slug_or_with_attribution_off(tmp_path, extra)
 
 
 def test_relay_with_attribution_prefixes_every_request_end_to_end(tmp_path):
-    """cdp-relay.sh wirklich starten (echtes python3, keine Fakes), eine
-    Anfrage durchschicken und am Ziel nachsehen, was ankommt."""
+    """Really start cdp-relay.sh (real python3, no fakes), send a
+    request through and look at the target to see what arrives."""
     import socket
     import threading
 

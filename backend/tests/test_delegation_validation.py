@@ -81,7 +81,7 @@ async def test_board_lead_delegation_rejects_short_description(client):
         headers={"Authorization": f"Bearer {lead_token}"},
         json={
             "title": "UI Review machen",
-            "description": "Mach das bitte.",
+            "description": "Mach das bitte.",  # lang-de-ok
             "assigned_agent_id": str(dev_id),
         },
     )
@@ -104,7 +104,7 @@ async def test_board_lead_delegation_accepts_detailed_description(client):
             json={
                 "title": "UI Review aller MC Seiten",
                 "description": (
-                    "## Ziel\nAlle MC Seiten auf Desktop und Mobile pruefen.\n\n"
+                    "## Ziel\nAlle MC Seiten auf Desktop und Mobile pruefen.\n\n"  # lang-de-ok
                     "## Kontext\n- URL: http://localhost\n- Stack: Next.js 15\n\n"
                     "## Zugangsdaten\nE-Mail: admin@mc.local / Passwort: test123\n\n"
                     "## Definition of Done\n- Screenshots vorher/nachher\n- PR erstellt"

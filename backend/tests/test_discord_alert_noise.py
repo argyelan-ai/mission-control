@@ -1,18 +1,18 @@
-"""Discord-Alarme: Wiederholungssperre + Sammelmeldung fuer Warnungen.
+"""Discord alerts: repetition lock + collective message for warnings.
 
-Gemessener Anlass (Live-DB, 7 Tage): 164 Alarm-Events, davon 156 Warnungen.
-Dieselbe Meldung kam bis zu 13x wortgleich an ("endpoint unreachable"), und
-jede Warnung ging sofort einzeln raus. Mark hat abgeschaltet hingeschaut.
+Measured occasion (live DB, 7 days): 164 alert events, of which 156 warnings.
+The same message arrived up to 13x verbatim ("endpoint unreachable"), and
+every warning went out at once, one by one. The operator had switched off and stopped looking.
 
-Zwei Regeln, hier festgenagelt:
-  1. Wiederholungssperre: dasselbe Thema innerhalb des Zeitfensters geht nur
-     EINMAL raus. Zahlen im Titel (Millisekunden, Zaehler) machen kein neues
-     Thema — sonst greift die Sperre nie.
-  2. Dringlichkeit entscheidet den Weg: error/critical sofort, Warnungen
-     gesammelt als eine Nachricht.
+Two rules, pinned here:
+  1. Repetition lock: the same topic within the time window goes out only
+     ONCE. Numbers in the title (milliseconds, counters) do not make a new
+     topic — otherwise the lock never applies.
+  2. Urgency decides the route: error/critical immediately, warnings
+     collected as one message.
 
-Das ActivityEvent selbst bleibt davon unberuehrt — die Historie in der UI
-darf keine Luecken bekommen, nur Discord wird leiser.
+The ActivityEvent itself remains untouched — the history in the UI
+must not get gaps, only Discord gets quieter.
 """
 
 import json
@@ -24,7 +24,7 @@ from app.services import discord_notify
 
 @pytest.fixture(autouse=True)
 def _redis(fake_redis, monkeypatch):
-    """discord_notify holt Redis ueber get_redis() — auf fakeredis zeigen."""
+    """discord_notify fetches Redis via get_redis() — point it at fakeredis."""
     async def _get():
         return fake_redis
     monkeypatch.setattr(discord_notify, "get_redis", _get)
@@ -33,7 +33,7 @@ def _redis(fake_redis, monkeypatch):
 
 @pytest.fixture
 def sent(monkeypatch):
-    """Faengt ab, was tatsaechlich an Discord rausginge."""
+    """Intercepts what would actually go out to Discord."""
     calls = []
 
     async def _fake_send(title, description, severity="warning"):
@@ -48,7 +48,7 @@ def sent(monkeypatch):
 @pytest.mark.asyncio
 async def test_error_geht_sofort_raus(sent):
     result = await discord_notify.notify_event(
-        "agent.recreate_failed", "Rex: Container-Neuerstellung fehlgeschlagen", "error",
+        "agent.recreate_failed", "Agent: container recreation failed", "error",
     )
     assert result == "sent"
     assert len(sent) == 1
@@ -58,7 +58,7 @@ async def test_error_geht_sofort_raus(sent):
 @pytest.mark.asyncio
 async def test_critical_geht_sofort_raus(sent):
     result = await discord_notify.notify_event(
-        "system.component_down", "Datenbank nicht erreichbar", "critical",
+        "system.component_down", "Database unreachable", "critical",
     )
     assert result == "sent"
     assert len(sent) == 1
@@ -67,16 +67,16 @@ async def test_critical_geht_sofort_raus(sent):
 @pytest.mark.asyncio
 async def test_warnung_wird_gesammelt_statt_sofort_gesendet(sent):
     result = await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar", "warning",
+        "runtime.unreachable", "qwen-general: unreachable", "warning",
     )
     assert result == "queued"
-    assert sent == [], "Eine einzelne Warnung darf Mark nicht sofort stoeren"
+    assert sent == [], "A single warning must not disturb the operator immediately"
 
 
 @pytest.mark.asyncio
 async def test_info_geht_gar_nicht_nach_discord(sent):
     result = await discord_notify.notify_event(
-        "task.created", "Neue Aufgabe angelegt", "info",
+        "task.created", "New task created", "info",
     )
     assert result == "skipped"
     assert sent == []
@@ -87,28 +87,28 @@ async def test_info_geht_gar_nicht_nach_discord(sent):
 @pytest.mark.asyncio
 async def test_gleiche_meldung_zweimal_geht_nur_einmal_raus(sent):
     first = await discord_notify.notify_event(
-        "agent.recreate_failed", "Rex: Container-Neuerstellung fehlgeschlagen", "error",
+        "agent.recreate_failed", "Agent: container recreation failed", "error",
     )
     second = await discord_notify.notify_event(
-        "agent.recreate_failed", "Rex: Container-Neuerstellung fehlgeschlagen", "error",
+        "agent.recreate_failed", "Agent: container recreation failed", "error",
     )
     assert first == "sent"
     assert second == "suppressed"
-    assert len(sent) == 1, "Die Wiederholung darf Mark nicht ein zweites Mal erreichen"
+    assert len(sent) == 1, "The repetition must not reach the operator a second time"
 
 
 @pytest.mark.asyncio
 async def test_zahlen_im_titel_machen_kein_neues_thema(sent):
-    """'antwortet langsam (342ms)' und '(501ms)' sind dasselbe Problem.
+    """'responds slowly (342ms)' and '(501ms)' are the same problem.
 
-    Ohne diese Normalisierung greift die Sperre nie: der Watchdog misst alle
-    30s einen anderen Wert und jede Messung waere ein neues Thema.
+    Without this normalisation the lock never applies: the watchdog measures a
+    different value every 30s and every measurement would be a new topic.
     """
     a = await discord_notify.notify_event(
-        "system.slow_response", "Datenbank antwortet langsam (342ms)", "error",
+        "system.slow_response", "Database responds slowly (342ms)", "error",
     )
     b = await discord_notify.notify_event(
-        "system.slow_response", "Datenbank antwortet langsam (501ms)", "error",
+        "system.slow_response", "Database responds slowly (501ms)", "error",
     )
     assert a == "sent"
     assert b == "suppressed"
@@ -118,29 +118,29 @@ async def test_zahlen_im_titel_machen_kein_neues_thema(sent):
 @pytest.mark.asyncio
 async def test_verschiedene_themen_werden_nicht_verschluckt(sent):
     a = await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar", "error",
+        "runtime.unreachable", "qwen-general: unreachable", "error",
     )
     b = await discord_notify.notify_event(
-        "runtime.unreachable", "deepseek-v4: nicht erreichbar", "error",
+        "runtime.unreachable", "deepseek-v4: unreachable", "error",
     )
     assert a == "sent" and b == "sent"
-    assert len(sent) == 2, "Zwei verschiedene Runtimes sind zwei echte Meldungen"
+    assert len(sent) == 2, "Two different runtimes are two real messages"
 
 
 @pytest.mark.asyncio
 async def test_nach_ablauf_der_sperre_meldet_es_sich_wieder(sent, _redis):
-    """Ein dauerhaftes Problem darf nicht fuer immer verstummen."""
+    """A permanent problem must not stay silent forever."""
     await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar", "error",
+        "runtime.unreachable", "qwen-general: unreachable", "error",
     )
-    # Sperrschluessel ablaufen lassen, statt echte Zeit zu vergehen
+    # Let the lock key expire instead of letting real time pass
     keys = [k async for k in _redis.scan_iter("mc:alert:dedup:*")]
-    assert keys, "Die Sperre muss ueberhaupt einen Schluessel setzen"
+    assert keys, "The lock must set a key at all"
     for k in keys:
         await _redis.delete(k)
 
     again = await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar", "error",
+        "runtime.unreachable", "qwen-general: unreachable", "error",
     )
     assert again == "sent"
     assert len(sent) == 2
@@ -158,10 +158,10 @@ async def test_leere_sammlung_sendet_nichts(sent):
 @pytest.mark.asyncio
 async def test_sammlung_wartet_solange_fenster_und_menge_klein_sind(sent):
     await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar", "warning",
+        "runtime.unreachable", "qwen-general: unreachable", "warning",
     )
     flushed = await discord_notify.flush_digest()
-    assert flushed == 0, "Eine frische, einzelne Warnung wird noch gesammelt"
+    assert flushed == 0, "A fresh, single warning is still being collected"
     assert sent == []
 
 
@@ -169,19 +169,19 @@ async def test_sammlung_wartet_solange_fenster_und_menge_klein_sind(sent):
 async def test_sammlung_geht_raus_wenn_zu_viele_warten(sent):
     for i in range(discord_notify.DIGEST_MAX_ITEMS):
         await discord_notify.notify_event(
-            "runtime.unreachable", f"runtime-{i}: nicht erreichbar", "warning",
+            "runtime.unreachable", f"runtime-{i}: unreachable", "warning",
         )
     flushed = await discord_notify.flush_digest()
     assert flushed == discord_notify.DIGEST_MAX_ITEMS
-    assert len(sent) == 1, "Viele Warnungen ergeben EINE Nachricht"
+    assert len(sent) == 1, "Many warnings result in ONE message"
 
 
 @pytest.mark.asyncio
 async def test_sammlung_geht_raus_wenn_das_fenster_abgelaufen_ist(sent, _redis):
     await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar", "warning",
+        "runtime.unreachable", "qwen-general: unreachable", "warning",
     )
-    # Aeltesten Eintrag kuenstlich altern lassen
+    # Artificially age the oldest entry
     raw = await _redis.lindex(discord_notify.DIGEST_KEY, 0)
     item = json.loads(raw)
     item["ts"] = item["ts"] - discord_notify.DIGEST_WINDOW_SECONDS - 1
@@ -196,40 +196,40 @@ async def test_sammlung_geht_raus_wenn_das_fenster_abgelaufen_ist(sent, _redis):
 async def test_sammlung_ist_danach_leer(sent):
     for i in range(discord_notify.DIGEST_MAX_ITEMS):
         await discord_notify.notify_event(
-            "runtime.unreachable", f"runtime-{i}: nicht erreichbar", "warning",
+            "runtime.unreachable", f"runtime-{i}: unreachable", "warning",
         )
     await discord_notify.flush_digest()
-    zweiter = await discord_notify.flush_digest()
-    assert zweiter == 0, "Was einmal gemeldet wurde, darf nicht erneut kommen"
+    second = await discord_notify.flush_digest()
+    assert second == 0, "What has been reported once must not come again"
     assert len(sent) == 1
 
 
 @pytest.mark.asyncio
 async def test_sammelmeldung_zaehlt_wiederholungen_zusammen(sent, _redis):
-    """13x dieselbe Zeile soll als '13x ...' erscheinen, nicht 13 Zeilen."""
+    """13x the same line should appear as '13x ...', not 13 lines."""
     for _ in range(3):
         await discord_notify.notify_event(
-            "runtime.unreachable", "qwen-general: nicht erreichbar", "warning",
+            "runtime.unreachable", "qwen-general: unreachable", "warning",
         )
-        # Sperre loeschen, damit alle drei in der Sammlung landen
+        # Delete the lock so that all three land in the collection
         async for k in _redis.scan_iter("mc:alert:dedup:*"):
             await _redis.delete(k)
     for i in range(discord_notify.DIGEST_MAX_ITEMS - 3):
         await discord_notify.notify_event(
-            "runtime.unreachable", f"anderes-{i}: nicht erreichbar", "warning",
+            "runtime.unreachable", f"other-{i}: unreachable", "warning",
         )
 
     await discord_notify.flush_digest()
     assert len(sent) == 1
     text = sent[0]["description"]
-    assert "3x" in text or "3×" in text, f"Wiederholungen muessen gebuendelt sein: {text}"
+    assert "3x" in text or "3×" in text, f"repetitions must be bundled: {text}"
 
 
 @pytest.mark.asyncio
 async def test_sammelmeldung_nennt_die_anzahl_im_titel(sent):
     for i in range(discord_notify.DIGEST_MAX_ITEMS):
         await discord_notify.notify_event(
-            "runtime.unreachable", f"runtime-{i}: nicht erreichbar", "warning",
+            "runtime.unreachable", f"runtime-{i}: unreachable", "warning",
         )
     await discord_notify.flush_digest()
     assert str(discord_notify.DIGEST_MAX_ITEMS) in sent[0]["title"]
@@ -237,18 +237,18 @@ async def test_sammelmeldung_nennt_die_anzahl_im_titel(sent):
 
 @pytest.mark.asyncio
 async def test_aehnliche_namen_mit_ziffer_bleiben_getrennt(sent):
-    """Nur eingeklammerte Messwerte sind Rauschen — Ziffern im Namen nicht.
+    """Only bracketed measured values are noise — digits in the name are not.
 
-    Beim Bauen fiel diese Falle auf: eine pauschale Zahlen-Normalisierung
-    machte aus 'deepseek-v4' und 'deepseek-v5' ein Thema und haette die
-    zweite Runtime stumm geschaltet. Zwei verschiedene Anlagen sind zwei
-    verschiedene Meldungen.
+    This trap showed up during the build: a blanket number normalisation
+    turned 'deepseek-v4' and 'deepseek-v5' into one topic and would have silenced the
+    second runtime. Two different deployments are two
+    different messages.
     """
     a = await discord_notify.notify_event(
-        "runtime.unreachable", "deepseek-v4-flash: nicht erreichbar", "error",
+        "runtime.unreachable", "deepseek-v4-flash: unreachable", "error",
     )
     b = await discord_notify.notify_event(
-        "runtime.unreachable", "deepseek-v5-flash: nicht erreichbar", "error",
+        "runtime.unreachable", "deepseek-v5-flash: unreachable", "error",
     )
     assert a == "sent" and b == "sent"
     assert len(sent) == 2
@@ -257,10 +257,10 @@ async def test_aehnliche_namen_mit_ziffer_bleiben_getrennt(sent):
 @pytest.mark.asyncio
 async def test_eingeklammerter_messwert_ist_rauschen(sent):
     a = await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar (3 Versuche)", "error",
+        "runtime.unreachable", "qwen-general: unreachable (3 attempts)", "error",
     )
     b = await discord_notify.notify_event(
-        "runtime.unreachable", "qwen-general: nicht erreichbar (7 Versuche)", "error",
+        "runtime.unreachable", "qwen-general: unreachable (7 attempts)", "error",
     )
     assert a == "sent"
     assert b == "suppressed"

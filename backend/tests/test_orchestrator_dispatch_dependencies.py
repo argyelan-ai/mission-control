@@ -87,7 +87,7 @@ async def test_orchestrator_subtask_waits_for_unfinished_dependency(client: Asyn
             json={
                 "title": "Phase 2b — Copy",
                 "description": (
-                    "Ziel: Copy fuer alle 7 Sektionen.\n"
+                    "Ziel: Copy fuer alle 7 Sektionen.\n"  # lang-de-ok
                     "Kontext: Phase 1a produziert die Sektions-Liste.\n"
                     "Guardrails: kein Deploy.\n"
                     "Erwarteter Output: 7 Markdown-Abschnitte.\n"
@@ -150,7 +150,7 @@ async def test_orchestrator_subtask_dispatches_when_dependency_done(client: Asyn
                 "title": "Phase 2b — Copy",
                 "description": (
                     "Ziel: Copy fuer 7 Sektionen.\n"
-                    "Kontext: Phase 1a ist done, Dispatch darf laufen.\n"
+                    "Kontext: Phase 1a ist done, Dispatch darf laufen.\n"  # lang-de-ok
                     "Guardrails: keine.\n"
                     "Erwarteter Output: Markdown.\n"
                     "Definition of Done: Review."
@@ -199,7 +199,7 @@ async def test_orchestrator_subtask_without_deps_still_dispatches(client: AsyncC
                 "title": "Standalone Task",
                 "description": (
                     "Ziel: Standalone-Task ohne Abhaengigkeit.\n"
-                    "Kontext: Guardrail-Test fuer neuen Gate.\n"
+                    "Kontext: Guardrail-Test fuer neuen Gate.\n"  # lang-de-ok
                     "Guardrails: darf normal dispatchen.\n"
                     "Erwarteter Output: dispatched.\n"
                     "Definition of Done: Task ist dispatched."

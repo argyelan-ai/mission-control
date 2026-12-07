@@ -80,7 +80,7 @@ async def _create_workflow_data(*, human_review_required=None):
                 "## Was hat funktioniert\nTDD-Zyklus lief sauber durch, alle Tests "
                 "auf Anhieb gruen.\n\n"
                 "## Was war unklar\nNichts Nennenswertes.\n\n"
-                "## Lesson fuer Agent-Memory\nKeine neue Lesson."
+                "## Lesson fuer Agent-Memory\nKeine neue Lesson."  # lang-de-ok
             ),
         ))
         await s.commit()

@@ -1,10 +1,10 @@
 """Telegram forum topic <-> MC thread mapping + lifecycle service.
 
-Ein Telegram-Thema (message_thread_id) bildet 1:1 auf einen MC-Thread ab. Diese
-Tests fahren ohne Netz: der Telegram-Client wird injiziert und gefaelscht. Die
-Live-Fakten (27.07., am Produktiv-Bot gemessen) sind hier festgeschrieben:
-createForumTopic/editForumTopic/deleteForumTopic funktionieren im Privatchat,
-closeForumTopic NICHT, und `not a forum` muss sauber degradieren statt zu werfen.
+A Telegram topic (message_thread_id) maps 1:1 to an MC thread. These
+tests run without network: the Telegram client is injected and faked. The
+live facts (27.07., measured on the production bot) are pinned down here:
+createForumTopic/editForumTopic/deleteForumTopic work in a private chat,
+closeForumTopic does NOT, and `not a forum` must degrade cleanly instead of raising.
 """
 import uuid
 
@@ -18,7 +18,7 @@ from app.models.thread import Thread
 
 
 async def _task_thread(async_session: AsyncSession, title: str = "Recherche") -> Thread:
-    """Ein Task-Thread wie ihn ensure_task_thread anlegt (Task + kind='task')."""
+    """A task thread as ensure_task_thread creates it (task + kind='task')."""
     task = Task(board_id=uuid.uuid4(), title=title)
     async_session.add(task)
     await async_session.commit()
@@ -31,12 +31,12 @@ async def _task_thread(async_session: AsyncSession, title: str = "Recherche") ->
     return thread
 
 
-# ── DB-Fundament: die 1:1-Zuordnung ist unique ────────────────────────────
+# ── DB foundation: the 1:1 mapping is unique ────────────────────────────
 #
-# Der Constraint steht im SQLModel-Modell UND in der Migration. Steht er nur in
-# der Migration, baut der Test seine Tabelle aus dem Modell ohne ihn und beweist
-# nichts (genau dieser Fehler passierte in PR #171). Darum: der Test muss den
-# Constraint an der modell-gebauten Tabelle treffen.
+# The constraint is in the SQLModel model AND in the migration. If it is only in
+# the migration, the test builds its table from the model without it and proves
+# nothing (exactly this error happened in PR #171). Hence: the test must hit the
+# constraint on the model-built table.
 
 @pytest.mark.asyncio
 async def test_double_topic_assignment_is_rejected_by_the_database(async_session: AsyncSession):
@@ -56,7 +56,7 @@ async def test_double_topic_assignment_is_rejected_by_the_database(async_session
 
 @pytest.mark.asyncio
 async def test_many_threads_may_have_no_topic(async_session: AsyncSession):
-    """NULL ist kein Wert im Sinne von UNIQUE — beliebig viele Threads ohne Thema."""
+    """NULL is not a value in the sense of UNIQUE — any number of threads without a topic."""
     await _task_thread(async_session, "A")
     await _task_thread(async_session, "B")
     await _task_thread(async_session, "C")
@@ -65,7 +65,7 @@ async def test_many_threads_may_have_no_topic(async_session: AsyncSession):
     assert sum(1 for t in rows if t.telegram_topic_id is None) == 3
 
 
-# ── Gefaelschter Telegram-Client (kein Netz) ──────────────────────────────
+# ── Faked Telegram client (no network) ──────────────────────────────
 
 from app.services.telegram_topics import (  # noqa: E402
     GENERAL_TOPIC_ID,
@@ -80,7 +80,7 @@ from app.services.telegram_topics import (  # noqa: E402
 
 
 class FakeForumClient:
-    """Zeichnet Aufrufe auf und kann gezielt Fehler werfen — ersetzt das Netz."""
+    """Records calls and can raise errors on demand — replaces the network."""
 
     def __init__(self, *, next_id: int = 100, create_raises: Exception | None = None,
                  edit_raises: Exception | None = None, delete_raises: Exception | None = None):
@@ -136,23 +136,23 @@ async def test_ensure_topic_creates_and_persists(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_ensure_topic_handles_unique_collision(async_session: AsyncSession):
-    """Notnagel (P2.2-Review): scheitert unser Commit am Unique-Constraint
-    (uq_threads_telegram_topic_id), weil ein anderer Thread dieses Thema schon
-    haelt, degradiert ensure sauber statt den IntegrityError durchzureichen.
+    """Last resort (P2.2 review): if our commit fails on the unique constraint
+    (uq_threads_telegram_topic_id) because another thread already holds this topic,
+    ensure degrades cleanly instead of passing the IntegrityError through.
 
-    In der Praxis vergibt Telegram global eindeutige IDs — hier wird die
-    Kollision erzwungen, indem der gefaelschte Client zweimal dieselbe ID
+    In practice Telegram assigns globally unique IDs — here the
+    collision is forced by the faked client handing out the same ID twice
     ausgibt: A belegt 500, B bekommt 500 -> Kollision an der DB."""
     a = await _task_thread(async_session, "A")
     b = await _task_thread(async_session, "B")
 
     assert await ensure_topic_for_thread(async_session, a, FakeForumClient(next_id=500)) == 500
 
-    # B bekommt vom (gefaelschten) Telegram dieselbe ID 500.
+    # B gets the same ID 500 from (faked) Telegram.
     colliding = FakeForumClient(next_id=500)
     result = await ensure_topic_for_thread(async_session, b, colliding)
 
-    assert result is None, "kein Crash, B bleibt ungemappt"
+    assert result is None, "no crash, B stays unmapped"
     await async_session.refresh(b)
     assert b.telegram_topic_id is None
 
@@ -166,13 +166,13 @@ async def test_ensure_topic_is_idempotent(async_session: AsyncSession):
     second = await ensure_topic_for_thread(async_session, thread, client)
 
     assert first == second
-    assert len(client.created) == 1, "zweiter Aufruf darf kein zweites Thema anlegen"
+    assert len(client.created) == 1, "second call must not create a second topic"
 
 
 @pytest.mark.asyncio
 async def test_ensure_topic_degrades_when_chat_not_a_forum(async_session: AsyncSession):
-    """Der Chat wird erst zum Forum, wenn der Nutzer das erste Thema anlegt.
-    Vorher liefert Telegram `not a forum` — das muss None ergeben, nicht werfen."""
+    """The chat only becomes a forum once the user creates the first topic.
+    Before that Telegram returns `not a forum` — that must yield None, not raise."""
     thread = await _task_thread(async_session, "Recherche")
     client = FakeForumClient(create_raises=TelegramNotAForumError("the chat is not a forum"))
 
@@ -180,12 +180,12 @@ async def test_ensure_topic_degrades_when_chat_not_a_forum(async_session: AsyncS
 
     assert topic_id is None
     await async_session.refresh(thread)
-    assert thread.telegram_topic_id is None, "kein halber Zustand bei Degradation"
+    assert thread.telegram_topic_id is None, "no half state on degradation"
 
 
 @pytest.mark.asyncio
 async def test_ensure_topic_survives_rate_limit(async_session: AsyncSession):
-    """HTTP 429 darf keinen Crash ausloesen — der Thread bleibt einfach ungemappt."""
+    """HTTP 429 must not cause a crash — the thread simply stays unmapped."""
     thread = await _task_thread(async_session, "Recherche")
     client = FakeForumClient(create_raises=TelegramRateLimitError("Too Many Requests"))
 
@@ -206,17 +206,17 @@ async def test_ensure_topic_survives_generic_error(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_general_topic_is_never_created(async_session: AsyncSession):
-    """Das Allgemein-Thema (DM-Thread) hat keine eigene ID (reserviert: 0) und
-    wird nie via API angelegt — seine Nachrichten gehen ohne message_thread_id."""
+    """The General topic (DM thread) has no ID of its own (reserved: 0) and
+    is never created via the API — its messages go without message_thread_id."""
     thread = await _dm_thread(async_session)
     client = FakeForumClient()
 
     topic_id = await ensure_topic_for_thread(async_session, thread, client)
 
     assert topic_id == GENERAL_TOPIC_ID == 0
-    assert client.created == [], "fuer das Allgemein-Thema darf kein createForumTopic laufen"
+    assert client.created == [], "no createForumTopic may run for the General topic"
     await async_session.refresh(thread)
-    assert thread.telegram_topic_id is None, "0 wird nicht persistiert — der Thread hat kein eigenes Thema"
+    assert thread.telegram_topic_id is None, "0 is not persisted — the thread has no topic of its own"
 
 
 @pytest.mark.asyncio
@@ -245,20 +245,20 @@ async def test_mark_done_prefixes_check_once(async_session: AsyncSession):
     assert len(client.edited) == 2
     for _tid, name in client.edited:
         assert name.startswith("✓ ")
-        assert not name.startswith("✓ ✓"), "das Haekchen darf nie doppelt gesetzt werden"
+        assert not name.startswith("✓ ✓"), "the checkmark must never be set twice"
 
 
 @pytest.mark.asyncio
 async def test_mark_done_does_not_double_prefix_an_already_checked_title(async_session: AsyncSession):
-    """Trifft die Strip-Zeile in telegram_topics.py (`base = title[len(PREFIX):]
-    ...`) tatsaechlich: traegt der Titel-Ursprung schon ein `✓ ` (z.B. ein
-    operator-gesetzter Thread-Titel oder ein erneuter Lauf), darf mark_done kein
-    zweites Haekchen davorsetzen.
+    """Hits the strip line in telegram_topics.py (`base = title[len(PREFIX):]
+    ...`) for real: if the title origin already carries a `✓ ` (e.g. an
+    operator-set thread title or a repeated run), mark_done must not put a
+    second checkmark in front.
 
-    Der bestehende Idempotenz-Test verfehlt diese Zeile, weil er den Titel frisch
-    aus dem Task rechnet (`#<id> Recherche` beginnt nie mit `✓ `) — der
-    Reviewer konnte die Zeile sabotieren, ohne dass ein Test rot wurde. Dieser
-    Thread hat keinen Task/kein Projekt, sein Titel IST bereits `✓ …`."""
+    The existing idempotency test misses this line because it computes the title fresh
+    from the task (`#<id> Recherche` never starts with `✓ `) — the
+    reviewer could sabotage the line without any test turning red. This
+    thread has no task/no project, its title IS already `✓ …`."""
     thread = Thread(kind="task", title="✓ Erledigt", telegram_topic_id=777)
     async_session.add(thread)
     await async_session.commit()
@@ -269,13 +269,13 @@ async def test_mark_done_does_not_double_prefix_an_already_checked_title(async_s
 
     assert len(client.edited) == 1
     _tid, name = client.edited[0]
-    assert name == "✓ Erledigt", "genau ein Haekchen — die Strip-Zeile muss greifen"
+    assert name == "✓ Erledigt", "exactly one checkmark — the strip line must take effect"
 
 
 @pytest.mark.asyncio
 async def test_mark_done_skips_threads_without_own_topic(async_session: AsyncSession):
-    """Still gelaufene Aufgaben (kein Thema) und das Allgemein-Thema haben nichts
-    umzubenennen."""
+    """Tasks that ran silently (no topic) and the General topic have nothing
+    to rename."""
     silent = await _task_thread(async_session, "Still")
     general = await _dm_thread(async_session)
     client = FakeForumClient()
@@ -288,19 +288,19 @@ async def test_mark_done_skips_threads_without_own_topic(async_session: AsyncSes
 
 # ── Parent-Kette: Tiefe vs. Zyklus (Task b410d705) ────────────────────────
 #
-# Dieselbe Regel wie in agent_task_status' Zykluspruefung: die Schranke ist die
-# Menge der besuchten Tasks, nicht eine Tiefenzahl. Diese beiden Faelle sind die
-# Gegenprobe zur alten `_MAX_PARENT_DEPTH = 10`.
+# The same rule as in agent_task_status' cycle check: the limit is the
+# set of visited tasks, not a depth number. These two cases are the
+# control test for the old `_MAX_PARENT_DEPTH = 10`.
 
 @pytest.mark.asyncio
 async def test_topic_owner_walks_a_chain_deeper_than_the_old_cap(async_session: AsyncSession):
-    """Der Besitzer liegt 14 Schritte hoch — jenseits des alten Caps von 10.
+    """The owner is 14 steps up — beyond the old cap of 10.
 
-    Der alte Deckel brach nach 10 Schritten ab und lieferte still das eigene
-    Thread-Thema; mit dem Set laeuft der Aufstieg bis zum Projekt durch. Der
-    Rueckgabewert unterscheidet die beiden: Projekt statt Thread. Genau dieser
-    Unterschied ist der Zweck der Aenderung — ohne ihn waere das falsche Thema
-    jahrelang unbemerkt geblieben.
+    The old cap aborted after 10 steps and silently returned the own
+    thread topic; with the set the climb runs through to the project. The
+    return value tells the two apart: project instead of thread. Exactly this
+    difference is the purpose of the change — without it the wrong topic would
+    have gone unnoticed for years.
     """
     from app.models.board import Project
     from app.models.task import Task
@@ -332,20 +332,20 @@ async def test_topic_owner_walks_a_chain_deeper_than_the_old_cap(async_session: 
     owner = await _resolve_topic_owner(async_session, thread)
 
     assert owner is not thread, (
-        "der Aufstieg muss 14 Schritte weit bis zum Projekt laufen — "
-        "ein Depth-Cap liefert hier das eigene Thread-Thema"
+        "the climb must run 14 steps up to the project — "
+        "a depth cap returns the own thread topic here"
     )
     assert owner.id == project.id
 
 
 @pytest.mark.asyncio
 async def test_topic_owner_terminates_on_a_preexisting_cycle(async_session: AsyncSession):
-    """Eine bereits schleifende Kette darf nicht endlos laufen und nicht werfen.
+    """An already looping chain must not run endlessly and must not raise.
 
-    `_seen` ist hier die einzige Schranke — ohne sie liefe der while-Lauf
-    zwischen den beiden Knoten ewig. Der Aufstieg ordnet nur eine Anzeige zu
-    (er schreibt keine Kante), darum ist die richtige Reaktion der Rueckfall auf
-    das Thread-Thema statt einer Ablehnung.
+    `_seen` is the only barrier here — without it the while loop would run
+    forever between the two nodes. The climb only assigns a display
+    (it writes no edge), so the right reaction is the fallback to
+    the thread topic instead of a rejection.
     """
     import asyncio
 
@@ -360,7 +360,7 @@ async def test_topic_owner_terminates_on_a_preexisting_cycle(async_session: Asyn
     async_session.add(b)
     await async_session.commit()
     await async_session.refresh(b)
-    # Geschaedigter Stand, den kein Endpunkt erzeugt: A -> B -> A.
+    # Damaged state that no endpoint produces: A -> B -> A.
     a.parent_task_id = b.id
     async_session.add(a)
     await async_session.commit()

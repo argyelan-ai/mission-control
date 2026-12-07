@@ -186,7 +186,7 @@ async def _add_reflection(task_id, agent_id):
                 "## Was wurde gemacht\nThe change was built and tested end to end.\n\n"
                 "## Was hat funktioniert\nThe red test first, then the fix.\n\n"
                 "## Was war unklar\nNothing was unclear in this synthetic run.\n\n"
-                "## Lesson für Agent-Memory\nKeep the pointer in step with the status."
+                "## Lesson für Agent-Memory\nKeep the pointer in step with the status."  # lang-de-ok: reflection heading
             ),
         ))
         await s.commit()
@@ -544,7 +544,7 @@ async def test_patch_done_clears_current_task_id(client: AsyncClient):
         from app.models.agent import Agent
         fresh = await s.get(Agent, agent.id)
         assert fresh.current_task_id is None, (
-            f"Lock muss bei done freigegeben werden — "
+            f"Lock must be released on done — "
             f"current_task_id={fresh.current_task_id}"
         )
 
@@ -581,7 +581,7 @@ async def test_auto_ack_via_comment_sets_current_task_id(client: AsyncClient):
         from app.models.agent import Agent
         fresh = await s.get(Agent, agent.id)
         assert fresh.current_task_id == task.id, (
-            f"Auto-ACK muss current_task_id setzen — sonst scheitert mc delegate. "
+            f"Auto-ACK must set current_task_id — otherwise mc delegate fails. "
             f"Got current_task_id={fresh.current_task_id}"
         )
 

@@ -1,11 +1,11 @@
-"""Regression: sparkrun ist kein Konzept mehr (Vertrag Rezept-Umschalter, 02.09.2026).
+"""Regression: sparkrun is no longer a concept (recipe switcher contract, 02.09.2026).
 
-Nach dem Rückbau darf unter ``backend/app/`` nichts mehr ``sparkrun_manager``
-importieren, es darf keinen ``switch-recipe``-Endpunkt und kein
-``sparkrun_managed``-Feld mehr geben. Ein sparkrun-Rezept ist ein gewöhnlicher
-Startbefehl (``uvx sparkrun run …``) — der darf natürlich weiter in
-Startbefehlen und im Container-Namensmuster ``sparkrun_*_solo`` der
-Verdrängung vorkommen. Muster wie ``tests/test_no_gateway_imports.py``.
+After the teardown nothing under ``backend/app/`` may import ``sparkrun_manager`` any more,
+there must be no ``switch-recipe`` endpoint and no
+``sparkrun_managed`` field any more. A sparkrun recipe is an ordinary
+start command (``uvx sparkrun run …``) — which of course may keep appearing in
+start commands and in the container name pattern ``sparkrun_*_solo`` of the
+displacement. Pattern like ``tests/test_no_gateway_imports.py``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ def _find_app_root() -> pathlib.Path:
     for ancestor in here.parents:
         if (ancestor / "app" / "main.py").is_file():
             return ancestor / "app"
-    raise RuntimeError(f"app/main.py nicht gefunden oberhalb von {here}")
+    raise RuntimeError(f"app/main.py not found above {here}")
 
 
 APP_ROOT = _find_app_root()
@@ -30,7 +30,7 @@ EXCLUDED_PARTS = ("__pycache__", "alembic", "versions")
 FORBIDDEN = (
     re.compile(r"\bsparkrun_manager\b"),
     re.compile(r"switch-recipe"),
-    re.compile(r"\bswitch_recipe\("),  # der alte Aufruf; der Grace-Quellwert "switch_recipe" in Redis bleibt
+    re.compile(r"\bswitch_recipe\("),  # the old call; the grace source value "switch_recipe" in Redis stays
     re.compile(r"\bsparkrun_managed\b"),
     re.compile(r"uvx sparkrun list"),
 )

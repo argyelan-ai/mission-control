@@ -1,20 +1,20 @@
-"""Runtime-Switch: der Rollback darf die Runtime-Bindung nie verlieren.
+"""Runtime switch: the rollback must never lose the runtime binding.
 
-Vorfall 2026-09-05 (Agent auf omp/cli-bridge, zwei gescheiterte Switches im
-Abstand von 4 Minuten):
+Incident 2026-09-05 (agent on omp/cli-bridge, two failed switches
+4 minutes apart):
 
-  1. Switch A → B, Health-Check scheitert, Rollback stellt A wieder her. ✅
-  2. Dazwischen setzt ein PATCH mit ``{"runtime_id": null}`` die Bindung
-     still auf NULL (kein Event, kein Log — routers/agents.py "explicit unset").
-  3. Zweiter Switch startet also ohne Bindung, scheitert wieder am
-     Health-Check, und der Rollback schreibt getreu NULL zurueck.
-  4. Force-Recreate danach → Bootstrap ohne Runtime → der omp-Entrypoint
-     bricht mit FATAL ab (docker/omp-bridge/entrypoint.sh) → Crash-Loop.
+  1. Switch A → B, health check fails, rollback restores A. ✅
+  2. In between, a PATCH with ``{"runtime_id": null}`` sets the binding
+     silently to NULL (no event, no log — routers/agents.py "explicit unset").
+  3. The second switch therefore starts without a binding, fails at the
+     health check again, and the rollback faithfully writes NULL back.
+  4. Force-recreate afterwards → bootstrap without a runtime → the omp entrypoint
+     aborts with FATAL (docker/omp-bridge/entrypoint.sh) → crash loop.
 
-Diese Tests halten drei Invarianten fest:
-  * zwei gescheiterte Switches hintereinander lassen die Bindung auf A,
-  * ein Rollback macht einen omp-Agenten nie bindungslos,
-  * ein explizites Unset ist fuer omp-Agenten verboten und sonst sichtbar.
+These tests pin down three invariants:
+  * two failed switches in a row leave the binding on A,
+  * a rollback never leaves an omp agent without a binding,
+  * an explicit unset is forbidden for omp agents and otherwise visible.
 """
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def _failing_health_patches():
 
 @pytest.mark.asyncio
 async def test_two_failed_switches_keep_binding_on_a(async_session):
-    """Zweimal derselbe gescheiterte Switch — die Bindung bleibt auf A."""
+    """The same failed switch twice — the binding stays on A."""
     rt_a = await _mk_runtime(async_session, slug="recipe-x-a")
     rt_b = await _mk_runtime(async_session, slug="recipe-x-b")
     agent = await _mk_agent(async_session, runtime_id=rt_a.id)
@@ -130,11 +130,11 @@ async def test_two_failed_switches_keep_binding_on_a(async_session):
 
 @pytest.mark.asyncio
 async def test_rollback_does_not_unbind_omp_agent(async_session):
-    """Startet der Switch ohne Bindung, darf der Rollback sie nicht zementieren.
+    """If the switch starts without a binding, the rollback must not cement that.
 
-    Ein omp-Agent ohne Runtime kann nicht booten (Entrypoint FATAL). Die
-    zuletzt versuchte Bindung ist die einzige, mit der der Container ueberhaupt
-    startet — der Rollback behaelt sie und meldet das laut.
+    An omp agent without a runtime cannot boot (entrypoint FATAL). The
+    last attempted binding is the only one with which the container starts at all
+    — the rollback keeps it and reports that loudly.
     """
     rt_b = await _mk_runtime(async_session, slug="recipe-x-b")
     agent = await _mk_agent(async_session, runtime_id=None)
@@ -150,7 +150,7 @@ async def test_rollback_does_not_unbind_omp_agent(async_session):
             p.stop()
 
     await async_session.refresh(agent)
-    assert agent.runtime_id == rt_b.id, "omp-Agent darf nach Rollback nicht bindungslos sein"
+    assert agent.runtime_id == rt_b.id, "omp agent must not be left without a binding after rollback"
 
     events = (await async_session.exec(select(ActivityEvent))).all()
     assert any(e.event_type == "agent.runtime_rollback_kept_binding" for e in events)
@@ -158,7 +158,7 @@ async def test_rollback_does_not_unbind_omp_agent(async_session):
 
 @pytest.mark.asyncio
 async def test_rollback_still_restores_none_for_claude_agent(async_session):
-    """Fuer Harnesses mit Compose-Fallback bleibt das alte Verhalten."""
+    """For harnesses with a compose fallback the old behaviour stays."""
     rt_b = await _mk_runtime(async_session, slug="recipe-x-b", runtime_type="lmstudio")
     agent = await _mk_agent(async_session, runtime_id=None, harness="openclaude")
 
@@ -178,7 +178,7 @@ async def test_rollback_still_restores_none_for_claude_agent(async_session):
 
 @pytest.mark.asyncio
 async def test_patch_unset_runtime_refused_for_omp_agent(auth_client, async_session):
-    """PATCH {"runtime_id": null} auf einem omp-Agenten → 422, Bindung bleibt."""
+    """PATCH {"runtime_id": null} on an omp agent → 422, binding stays."""
     rt_a = await _mk_runtime(async_session, slug="recipe-x-a")
     agent = await _mk_agent(async_session, runtime_id=rt_a.id)
 
@@ -194,7 +194,7 @@ async def test_patch_unset_runtime_refused_for_omp_agent(auth_client, async_sess
 
 @pytest.mark.asyncio
 async def test_patch_unset_runtime_emits_event_for_claude_agent(auth_client, async_session):
-    """Erlaubtes Unset bleibt erlaubt — aber nicht mehr still."""
+    """An allowed unset stays allowed — but no longer silent."""
     rt_a = await _mk_runtime(async_session, slug="recipe-x-a")
     agent = await _mk_agent(async_session, runtime_id=rt_a.id, harness="claude")
 
@@ -212,7 +212,7 @@ async def test_patch_unset_runtime_emits_event_for_claude_agent(auth_client, asy
 
 @pytest.mark.asyncio
 async def test_bootstrap_warns_when_omp_agent_has_no_runtime(client, caplog):
-    """Bootstrap ohne Bindung: der Grund steht im Log, statt still zu bleiben."""
+    """Bootstrap without a binding: the reason is in the log instead of staying silent."""
     import logging
 
     from app.models.secret import Secret
@@ -231,7 +231,7 @@ async def test_bootstrap_warns_when_omp_agent_has_no_runtime(client, caplog):
                 runtime_id=None,
             )
         )
-        # Mindestens ein Token, sonst antwortet der Endpunkt mit 404.
+        # At least one token, otherwise the endpoint answers with 404.
         s.add(
             Secret(
                 key="github_token",

@@ -103,7 +103,7 @@ async def test_list_returns_cached_versions_and_agents_affected(
     data = resp.json()
     tools = {t["tool"]: t for t in data["tools"]}
     assert set(tools) == {"openclaude", "claude", "omp", "kimi", "grok"}
-    # grok ist ein Host-Tool: kein Image, host-Flag gesetzt.
+    # grok is a host tool: no image, host flag set.
     assert tools["grok"]["host"] is True
     assert tools["grok"]["image"] is None
     assert tools["kimi"]["host"] is False

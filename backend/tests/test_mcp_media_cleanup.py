@@ -1,4 +1,4 @@
-"""Task-Delete räumt Playwright-MCP-Medien (E2E-Videos) mit."""
+"""Task delete also cleans up Playwright MCP media (E2E videos)."""
 import uuid
 
 from app.services import mcp_media_cleanup
@@ -15,7 +15,7 @@ def test_deletes_task_dir_only(tmp_path, monkeypatch):
 
     assert mcp_media_cleanup.delete_mcp_media_for_task(tid) == 1
     assert not (root / str(tid)).exists()
-    assert (root / str(keep)).exists()  # fremde Tasks unberührt
+    assert (root / str(keep)).exists()  # foreign tasks untouched
 
 
 def test_missing_dir_is_noop(tmp_path, monkeypatch):

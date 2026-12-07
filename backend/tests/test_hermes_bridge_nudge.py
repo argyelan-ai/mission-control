@@ -173,8 +173,8 @@ def test_token_still_in_input_line_is_not_delivery(bridge):
     is whether the token has scrolled OFF the trailing non-blank line (see
     _anchor_was_submitted). Still sitting un-sent, it IS the last line."""
     token = "(bis seq 2, 1234)"
-    pane_stuck = f"transcript\n📬 Neue Nachrichten {token} — lies sie jetzt mit dem Tool mc_inbox"
-    pane_submitted = f"📬 Neue Nachrichten {token} — lies sie jetzt mit dem Tool mc_inbox\n> "
+    pane_stuck = f"transcript\n📬 Neue Nachrichten {token} — lies sie jetzt mit dem Tool mc_inbox"  # lang-de-ok: German wake-up text emitted by poll.sh
+    pane_submitted = f"📬 Neue Nachrichten {token} — lies sie jetzt mit dem Tool mc_inbox\n> "  # lang-de-ok: German wake-up text emitted by poll.sh
     assert bridge._nudge_token_visible(pane_stuck, token) is False
     assert bridge._nudge_token_visible(pane_submitted, token) is True
 

@@ -1,14 +1,14 @@
-"""Tests fuer den omp-Chat-Adapter (Harness ``omp``, Agent der omp-Agent).
+"""Tests for the omp chat adapter (harness ``omp``, the omp agent).
 
-Die Fixture-Zeilen sind gekuerzte, REDIGIERTE Kopien echter Transkript-Zeilen
-aus ``~/.mc/agents/omp-agent/omp-sessions`` (aufgezeichnet am 19.08.2026):
-Struktur unveraendert, Inhalte neutralisiert — keine personenbezogenen Daten,
-keine Tokens, keine Pfade mit echten Namen. Das Repo ist oeffentlich.
+The fixture lines are shortened, REDACTED copies of real transcript lines
+from ``~/.mc/agents/omp-agent/omp-sessions`` (recorded 2026-08-19):
+structure unchanged, content neutralised — no personal data,
+no tokens, no paths with real names. The repo is public.
 
-Die Pane-Fixtures sind woertliche ``tmux capture-pane``-Ausgaben aus
-``mc-agent-<slug>`` (Fenster 0, omp-TUI) — Arbeitszustand einmal mit dem
-Standardtext („Working…") und einmal mit einem werkzeugspezifischen Text, weil
-genau dieser Text wechselt und deshalb NICHT der Anker sein darf.
+The pane fixtures are verbatim ``tmux capture-pane`` outputs from
+``mc-agent-<slug>`` (window 0, omp TUI) — working state once with the
+default text („Working…") and once with a tool-specific text, because
+exactly this text changes and therefore must NOT be the anchor.
 """
 import json
 from pathlib import Path
@@ -46,13 +46,13 @@ THINKING_LEVEL_LINE = '{"type":"thinking_level_change","id":"49534cbb","parentId
 
 USER_LINE = '{"type":"message","id":"98935dc3","parentId":"49534cbb","timestamp":"2026-08-19T12:30:24.601Z","message":{"role":"user","content":[{"type":"text","text":"hey"}],"attribution":"user","timestamp":1787142624579}}'
 
-ASSISTANT_LINE = '{"type":"message","id":"a051fce3","parentId":"98935dc3","timestamp":"2026-08-19T12:30:49.620Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"kurz nachgedacht","thinkingSignature":"reasoning"},{"type":"text","text":"Hallo."}],"api":"openai-completions","provider":"mc-openai","model":"qwen38-27b-unsloth-nvfp4","usage":{"input":23908,"output":59,"cacheRead":7,"cacheWrite":3,"totalTokens":23967,"cost":{"input":0,"output":0,"total":0}},"stopReason":"stop","timestamp":1787142624640,"duration":24956.6,"contextSnapshot":{"promptTokens":23908,"nonMessageTokens":18696}}}'
+ASSISTANT_LINE = '{"type":"message","id":"a051fce3","parentId":"98935dc3","timestamp":"2026-08-19T12:30:49.620Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"thought briefly","thinkingSignature":"reasoning"},{"type":"text","text":"Hallo."}],"api":"openai-completions","provider":"mc-openai","model":"qwen38-27b-unsloth-nvfp4","usage":{"input":23908,"output":59,"cacheRead":7,"cacheWrite":3,"totalTokens":23967,"cost":{"input":0,"output":0,"total":0}},"stopReason":"stop","timestamp":1787142624640,"duration":24956.6,"contextSnapshot":{"promptTokens":23908,"nonMessageTokens":18696}}}'
 
-# Ein Zug mit ZWEI Werkzeugaufrufen (streamIndex 0/1) — real so beobachtet.
-MULTI_TOOL_LINE = '{"type":"message","id":"7f378196","parentId":"64318e03","timestamp":"2026-08-19T12:32:22.704Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"zwei Sachen pruefen","thinkingSignature":"reasoning"},{"type":"toolCall","id":"tool-aaa","name":"read","arguments":{"path":"_tasks/beispiel","i":"Ordner pruefen"},"streamIndex":0},{"type":"toolCall","id":"tool-bbb","name":"bash","arguments":{"command":"ls -t | head -3","i":"Neueste Dateien"},"streamIndex":1}],"api":"openai-completions","provider":"mc-openai","model":"qwen38-27b-unsloth-nvfp4","usage":{"input":27592,"output":588,"cacheRead":0,"cacheWrite":0,"totalTokens":28180},"stopReason":"toolUse","timestamp":1787142693637}}'
+# A turn with TWO tool calls (streamIndex 0/1) — observed like this for real.
+MULTI_TOOL_LINE = '{"type":"message","id":"7f378196","parentId":"64318e03","timestamp":"2026-08-19T12:32:22.704Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"check two things","thinkingSignature":"reasoning"},{"type":"toolCall","id":"tool-aaa","name":"read","arguments":{"path":"_tasks/beispiel","i":"check folder"},"streamIndex":0},{"type":"toolCall","id":"tool-bbb","name":"bash","arguments":{"command":"ls -t | head -3","i":"Neueste Dateien"},"streamIndex":1}],"api":"openai-completions","provider":"mc-openai","model":"qwen38-27b-unsloth-nvfp4","usage":{"input":27592,"output":588,"cacheRead":0,"cacheWrite":0,"totalTokens":28180},"stopReason":"toolUse","timestamp":1787142693637}}'
 
-# Die beiden Ergebnisse trafen in UMGEKEHRTER Reihenfolge ein — genau dafuer
-# ist die Verknuepfung ueber toolCallId da.
+# The two results arrived in REVERSED order — that is exactly what
+# the linking via toolCallId is for.
 TOOL_RESULT_B_LINE = '{"type":"message","id":"3b014323","parentId":"ad496d92","timestamp":"2026-08-19T12:32:22.802Z","message":{"role":"toolResult","toolCallId":"tool-bbb","toolName":"bash","content":[{"type":"text","text":"beispiel.html\\nnotizen.md"}],"details":{"timeoutSeconds":300,"wallTimeMs":82.6},"isError":false,"timestamp":1787142742801}}'
 
 TOOL_RESULT_A_LINE = '{"type":"message","id":"ad496d92","parentId":"2a8d8ebf","timestamp":"2026-08-19T12:32:22.717Z","message":{"role":"toolResult","toolCallId":"tool-aaa","toolName":"read","content":[{"type":"text","text":".\\n  - output/"}],"details":{"meta":{"source":{"type":"path","value":"/workspace/_tasks/beispiel"}}},"isError":false,"timestamp":1787142742717}}'
@@ -61,24 +61,24 @@ TOOL_RESULT_ERROR_LINE = '{"type":"message","id":"dd010723","parentId":"291c668b
 
 TOOL_RESULT_IMAGE_LINE = '{"type":"message","id":"9c5fd7f4","parentId":"ebc21d4c","timestamp":"2026-08-09T16:12:04.066Z","message":{"role":"toolResult","toolCallId":"tool-ddd","toolName":"read","content":[{"type":"text","text":"Read image file [image/webp]"},{"type":"image","data":"blob:sha256:0000","mimeType":"image/webp"}],"details":{},"isError":false,"timestamp":1786291924064}}'
 
-FILE_MENTION_LINE = '{"type":"message","id":"bd07f655","parentId":"0241fc9e","timestamp":"2026-07-23T17:29:01.349Z","message":{"role":"fileMention","files":[{"path":"/home/agent/.msg-nudge.msg","content":"[/home/agent/.msg-nudge.msg#2306]\\n1: Neue Nachrichten — lies sie jetzt mit: mc inbox","lineCount":1}],"timestamp":1784827741325}}'
+FILE_MENTION_LINE = '{"type":"message","id":"bd07f655","parentId":"0241fc9e","timestamp":"2026-07-23T17:29:01.349Z","message":{"role":"fileMention","files":[{"path":"/home/agent/.msg-nudge.msg","content":"[/home/agent/.msg-nudge.msg#2306]\\n1: Neue Nachrichten — lies sie jetzt mit: mc inbox","lineCount":1}],"timestamp":1784827741325}}'  # lang-de-ok: poll.sh nudge text
 
-CUSTOM_TOOL_START_LINE = '{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"tool-aaa","toolName":"read","startedAt":"2026-08-19T12:31:33.423Z","args":{"path":"."},"intent":"Ordner pruefen"},"id":"0a072d79","parentId":"c95f0cad","timestamp":"2026-08-19T12:31:33.424Z"}'
+CUSTOM_TOOL_START_LINE = '{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"tool-aaa","toolName":"read","startedAt":"2026-08-19T12:31:33.423Z","args":{"path":"."},"intent":"check folder"},"id":"0a072d79","parentId":"c95f0cad","timestamp":"2026-08-19T12:31:33.424Z"}'
 
 CUSTOM_SESSION_EXIT_LINE = '{"type":"custom","customType":"session_exit","data":{"reason":"exit","kind":"process_exit","recordedAt":"2026-07-23T17:30:02.570Z"},"id":"a382260c","parentId":"167ff326","timestamp":"2026-07-23T17:30:02.570Z"}'
 
-CHAT_ERROR_LINE = '{"type":"custom_message","customType":"chat_error","content":"Das Modell wurde abgelehnt.","display":true,"data":{"code":"rpc_error","detail":"unknown model"},"id":"e1e1e1e1","timestamp":"2026-09-13T08:49:44.991Z"}'
+CHAT_ERROR_LINE = '{"type":"custom_message","customType":"chat_error","content":"The model was rejected.","display":true,"data":{"code":"rpc_error","detail":"unknown model"},"id":"e1e1e1e1","timestamp":"2026-09-13T08:49:44.991Z"}'
 CHAT_ERROR_NO_DATA_LINE = '{"type":"custom_message","customType":"chat_error","content":"Etwas ging schief.","display":true,"id":"e2e2e2e2","timestamp":"2026-09-13T08:50:44.991Z"}'
-CUSTOM_MESSAGE_LINE = '{"type":"custom_message","customType":"async-result","content":"<system-notice>\\nHintergrund-Job bg_1 ist fertig.\\n</system-notice>","display":true,"details":{"jobs":[{"jobId":"bg_1","type":"bash"}]},"attribution":"agent","id":"b0e6c25b","parentId":"97948230","timestamp":"2026-07-23T08:49:44.991Z"}'
+CUSTOM_MESSAGE_LINE = '{"type":"custom_message","customType":"async-result","content":"<system-notice>\\nBackground job bg_1 is done.\\n</system-notice>","display":true,"details":{"jobs":[{"jobId":"bg_1","type":"bash"}]},"attribution":"agent","id":"b0e6c25b","parentId":"97948230","timestamp":"2026-07-23T08:49:44.991Z"}'
 
 CUSTOM_MESSAGE_HIDDEN_LINE = CUSTOM_MESSAGE_LINE.replace('"display":true', '"display":false')
 
-# Dieselbe Zeile OHNE das Feld ``display`` — „fehlt" ist nicht „ausgeblendet".
+# The same line WITHOUT the ``display`` field — "missing" is not "hidden".
 CUSTOM_MESSAGE_NO_DISPLAY_LINE = CUSTOM_MESSAGE_LINE.replace('"display":true,', "")
 
-# Der Auftrag, den MC ueber ``bridge.py:inject_file`` einspielt: eine
-# Operating Card von 2069 Zeichen. Live in der omp-Agents Transkripten (33 solche
-# Zeilen) — sie war NIE etwas, das der Operator getippt hat.
+# The task that MC injects via ``bridge.py:inject_file``: an
+# Operating Card of 2069 characters. Live in the omp agent's transcripts (33 such
+# lines) — it was NEVER something the operator typed.
 TASK_MENTION_LINE = json.dumps(
     {
         "type": "message",
@@ -99,7 +99,7 @@ TASK_MENTION_LINE = json.dumps(
     }
 )
 
-# Zwei Dateien in EINER Erwaehnung — dann gibt es keinen einzelnen Absender.
+# Two files in ONE mention — then there is no single sender.
 TWO_FILE_MENTION_LINE = json.dumps(
     {
         "type": "message",
@@ -109,28 +109,28 @@ TWO_FILE_MENTION_LINE = json.dumps(
             "role": "fileMention",
             "files": [
                 {"path": "/home/agent/a.md", "content": "eins"},
-                {"path": "/home/agent/b.md", "content": "zwei"},
+                {"path": "/home/agent/b.md", "content": "two"},
             ],
         },
     }
 )
 
-# Ein Typ, den es heute nicht gibt — Transkript-Formate aendern sich ohne
-# Ankuendigung, der Parser muss ihn still ueberspringen statt zu sterben.
-UNKNOWN_TYPE_LINE = '{"type":"telepathy_change","id":"zz","timestamp":"2026-08-19T12:00:00.000Z","vibes":"gut"}'
+# A type that does not exist today — transcript formats change without
+# notice, the parser must skip it silently instead of dying.
+UNKNOWN_TYPE_LINE = '{"type":"telepathy_change","id":"zz","timestamp":"2026-08-19T12:00:00.000Z","vibes":"good"}'
 
-# Live 14.09.2026 (PR-492-Session, 500k-Fenster): neuere omp-Builds schreiben
-# neben dem SITZUNGSKUMULATIVEN ``input`` (11.795.309!) den echten Fuellstand
-# als ``usedTokens``/``contextWindow``. Zahlen echt, Text neutralisiert.
-FILL_TRUTH_LINE = '{"type":"message","id":"01a0a0fa","parentId":"01a0a0f9","timestamp":"2026-09-14T18:59:20.963Z","message":{"role":"assistant","content":[{"type":"text","text":"Fertig."}],"api":"openai-completions","provider":"mc-openai","model":"GLM-5.3-Flash-EXL3","usage":{"input":11795309,"cacheRead":0,"cacheWrite":0,"output":30289,"contextWindow":500000,"usedTokens":92799},"stopReason":"stop"}}'
+# Live 2026-09-14 (PR-492 session, 500k window): newer omp builds write
+# next to the SESSION-CUMULATIVE ``input`` (11,795,309!) the real fill level
+# as ``usedTokens``/``contextWindow``. Numbers real, text neutralised.
+FILL_TRUTH_LINE = '{"type":"message","id":"01a0a0fa","parentId":"01a0a0f9","timestamp":"2026-09-14T18:59:20.963Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}],"api":"openai-completions","provider":"mc-openai","model":"GLM-5.3-Flash-EXL3","usage":{"input":11795309,"cacheRead":0,"cacheWrite":0,"output":30289,"contextWindow":500000,"usedTokens":92799},"stopReason":"stop"}}'
 
-BROKEN_LINE = '{"type":"message","id":"kaputt",'
+BROKEN_LINE = '{"type":"message","id":"broken",'
 
-NOT_AN_OBJECT_LINE = '["das ist eine Liste"]'
+NOT_AN_OBJECT_LINE = '["this is a list"]'
 
 
 def parse(line, effort_seed=None, observed=None):
-    """Eine einzelne Zeile durch einen frischen Parser."""
+    """A single line through a fresh parser."""
     p = OmpLineParser()
     if effort_seed is not None:
         p(THINKING_LEVEL_LINE.replace('"high"', f'"{effort_seed}"'))
@@ -159,9 +159,9 @@ def test_metadata_lines_emit_nothing(line):
 
 
 def test_tool_execution_start_does_not_duplicate_the_tool_card():
-    """``custom/tool_execution_start`` spiegelt nur den toolCall-Block, den der
-    Assistant-Eintrag schon getragen hat. Zwei Karten fuer einen Aufruf waeren
-    ein sichtbarer Fehler."""
+    """``custom/tool_execution_start`` only mirrors the toolCall block that the
+    assistant entry already carried. Two cards for one call would be
+    a visible error."""
     p = OmpLineParser()
     events = p(MULTI_TOOL_LINE) + p(CUSTOM_TOOL_START_LINE)
     assert [e["toolUseId"] for e in events if e["kind"] == "tool"] == ["tool-aaa", "tool-bbb"]
@@ -170,7 +170,7 @@ def test_tool_execution_start_does_not_duplicate_the_tool_card():
 # ── Parser: Robustheit ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("line", [BROKEN_LINE, NOT_AN_OBJECT_LINE, "", "   ", "nicht json"])
+@pytest.mark.parametrize("line", [BROKEN_LINE, NOT_AN_OBJECT_LINE, "", "   ", "not json"])
 def test_broken_lines_never_raise(line):
     assert parse(line) == []
 
@@ -189,7 +189,7 @@ def test_message_without_id_or_timestamp_is_skipped():
     assert parse(USER_LINE.replace('"timestamp":"2026-08-19T12:30:24.601Z",', "", 1)) == []
 
 
-# ── Parser: Nutzer- und Assistenten-Zuege ───────────────────────────────────
+# ── Parser: user and assistant turns ───────────────────────────────────
 
 
 def test_user_turn():
@@ -206,9 +206,9 @@ def test_user_turn():
 
 
 def test_user_content_as_plain_string_is_tolerated():
-    """Bei omp bisher nie gesehen (657/657 Zeilen sind Listen) — aber genau
-    diese Annahme ist beim Claude-Adapter live gebrochen und hat still jede
-    getippte Nachricht verschluckt."""
+    """Never seen with omp so far (657/657 lines are lists) — but exactly
+    this assumption broke live with the Claude adapter and silently swallowed every
+    typed message."""
     line = USER_LINE.replace('[{"type":"text","text":"hey"}]', '"hey"')
     (ev,) = parse(line)
     assert ev["text"] == "hey"
@@ -218,17 +218,17 @@ def test_assistant_turn_yields_thinking_message_and_usage():
     events = parse(ASSISTANT_LINE, effort_seed="high")
     assert [e["kind"] for e in events] == ["thinking", "message", "usage"]
     thinking, message, usage = events
-    assert thinking["text"] == "kurz nachgedacht"
+    assert thinking["text"] == "thought briefly"
     assert message["role"] == "assistant"
     assert message["model"] == "qwen38-27b-unsloth-nvfp4"
     assert usage["outputTokens"] == 59
-    # inputTokens ist die SUMME der Eingabe-Seite (Vertrag mit dem Frontend),
-    # components haelt sie getrennt.
+    # inputTokens is the SUM of the input side (contract with the frontend),
+    # components keeps them separate.
     assert usage["inputTokens"] == 23908 + 7 + 3
     assert usage["components"] == {
         "input": 23908,
         "cacheRead": 7,
-        # omp nennt es cacheWrite, das Schema cacheCreation.
+        # omp calls it cacheWrite, the schema cacheCreation.
         "cacheCreation": 3,
         "output": 59,
     }
@@ -240,8 +240,8 @@ def test_all_events_of_one_entry_share_the_entry_id():
 
 
 def test_effort_comes_from_the_preceding_thinking_level_line():
-    """omp schreibt die Stufe in eine EIGENE Zeile, nicht an den Zug — ein
-    zustandsloser Pro-Zeile-Parser koennte sie nie liefern."""
+    """omp writes the level into its OWN line, not onto the turn — a
+    stateless per-line parser could never deliver it."""
     p = OmpLineParser()
     assert p(ASSISTANT_LINE)[-1]["effort"] is None
     p(THINKING_LEVEL_LINE)
@@ -266,37 +266,37 @@ def test_unknown_model_gets_no_invented_context_window():
     assert parse(ASSISTANT_LINE)[-1]["contextWindow"] is None
 
 
-# ── Parser: omp-eigener Fuellstand (usedTokens/contextWindow) ───────────────
+# ── Parser: omp's own fill level (usedTokens/contextWindow) ───────────────
 
 
 def test_fill_truth_stamps_used_pct_instead_of_the_cumulative_lie():
-    """``input`` ist sitzungskumulativ (11.8M gegen ein 500k-Fenster!) — der
-    alte Weg inputTokens/window lies den Kontextring fuer immer bei 100%
-    klemmen (Task 156f57c7). omp's eigener usedTokens/contextWindow ist der
-    Fuellstand und gewinnt: 92799/500000 = 18.6%, Quelle CLI."""
+    """``input`` is session-cumulative (11.8M against a 500k window!) — the
+    old way inputTokens/window let the context ring stick at 100%
+    forever (task 156f57c7). omp's own usedTokens/contextWindow is the
+    fill level and wins: 92799/500000 = 18.6%, source CLI."""
     usage = parse(FILL_TRUTH_LINE)[-1]
     assert usage["usedPct"] == 18.6
     assert usage["source"] == "cli"
-    # Der Fuellstand selbst, nicht die kumulative Summe — Ring und Panel
-    # koennen nicht auseinanderlaufen.
+    # The fill level itself, not the cumulative sum — ring and panel
+    # cannot drift apart.
     assert usage["inputTokens"] == 92_799
     assert usage["contextWindow"] == 500_000
-    # Aus kumulativen Buckets ist keine Breakdown ableitbar — ehrlich keine
-    # statt einer falschen (Panel zeigt dann eine einzige Belegt-Zeile).
+    # No breakdown can be derived from cumulative buckets — honestly none
+    # instead of a wrong one (the panel then shows a single "used" line).
     assert usage["components"] is None
 
 
 def test_fill_window_outranks_the_model_name_guess():
-    """Auch wenn die observed-Map das Modell kennt: das Fenster aus omp's
-    eigener Buchhaltung ist ground truth und gewinnt."""
+    """Even if the observed map knows the model: the window from omp's
+    own bookkeeping is ground truth and wins."""
     usage = parse(FILL_TRUTH_LINE, observed={"GLM-5.3-Flash-EXL3": 1_000_000})[-1]
     assert usage["contextWindow"] == 500_000
     assert usage["usedPct"] == 18.6
 
 
 def test_old_build_without_fill_fields_keeps_the_estimate_path():
-    """Aeltere omp-Builds schreiben kein usedTokens/contextWindow — das
-    Event bleibt wie bisher (Schaetzungsweg des Frontends), nur ohne
+    """Older omp builds do not write usedTokens/contextWindow — the
+    event stays as before (the frontend's estimation path), only without
     gebrauchte usedPct/source-Schluessel."""
     usage = parse(ASSISTANT_LINE)[-1]
     assert "usedPct" not in usage
@@ -386,14 +386,14 @@ def test_tool_call_arguments_are_truncated_into_detail():
     "name,args,expected",
     [
         ("read", {"path": "/workspace/a/b.py"}, "Read b.py"),
-        ("write", {"path": "/workspace/neu.txt"}, "Write neu.txt"),
+        ("write", {"path": "/workspace/new.txt"}, "Write new.txt"),
         ("edit", {"path": "index.html"}, "Edit index.html"),
         ("bash", {"command": "ls -la"}, "$ ls -la"),
         ("grep", {"pattern": "TODO"}, 'Search "TODO"'),
         ("todo", {"op": "add"}, "Todo add"),
-        # Kein sprechendes Argument -> omps eigene Kurzabsicht als Titel.
-        ("eval", {"i": "Zahl pruefen", "code": "1+1"}, "eval: Zahl pruefen"),
-        # Auch die fehlt -> der nackte Werkzeugname, nie ein leerer Titel.
+        # No meaningful argument -> omp's own short intent as the title.
+        ("eval", {"i": "check number", "code": "1+1"}, "eval: check number"),
+        # That one missing too -> the bare tool name, never an empty title.
         ("irc", {}, "irc"),
     ],
 )
@@ -429,11 +429,11 @@ def test_tool_title_falls_back_to_intent_when_specific_key_missing(name, args, e
 
 
 def test_file_mention_is_not_a_message_of_the_operator():
-    """So spielt ``bridge.py`` jeden Auftrag und jeden Nudge ein — MC redet
-    hier mit dem Agenten, nicht Mark. Auf der Nutzer-Seite saehe es aus, als
-    haette er 2000 Zeichen Briefing selbst getippt (Befund 19.08.2026, exakt
-    die Fehlerklasse aus 0fd8542c). Also eigene Rolle, mit der Datei als
-    Absender."""
+    """That is how ``bridge.py`` injects every task and every nudge — MC talks
+    to the agent here, not the operator. On the user side it would look as if
+    he had typed 2000 characters of briefing himself (finding 2026-08-19, exactly
+    the error class from 0fd8542c). So its own role, with the file as
+    sender."""
     (ev,) = parse(FILE_MENTION_LINE)
     assert ev["kind"] == "message"
     assert ev["role"] == "teammate"
@@ -443,7 +443,7 @@ def test_file_mention_is_not_a_message_of_the_operator():
 
 
 def test_task_briefing_is_not_a_message_of_the_operator():
-    """Der Fall, der live am haesslichsten aussah: die Operating Card."""
+    """The case that looked ugliest live: the Operating Card."""
     (ev,) = parse(TASK_MENTION_LINE)
     assert ev["role"] == "teammate"
     assert ev["teammate"] == "task-0000.md"
@@ -451,7 +451,7 @@ def test_task_briefing_is_not_a_message_of_the_operator():
 
 
 def test_file_mention_with_several_files_claims_no_sender():
-    """Kein einzelner Absender -> keiner wird behauptet."""
+    """No single sender -> none is claimed."""
     (ev,) = parse(TWO_FILE_MENTION_LINE)
     assert ev["role"] == "teammate"
     assert ev["teammate"] is None
@@ -462,40 +462,40 @@ def test_file_mention_without_files_is_dropped():
     line = json.dumps(
         {
             "type": "message",
-            "id": "leer1234",
+            "id": "empty1234",
             "timestamp": "2026-07-23T17:29:01.349Z",
             "message": {"role": "fileMention", "files": []},
         }
     )
-    assert json.loads(line)["message"]["files"] == []  # gueltiges JSON, leere Liste
+    assert json.loads(line)["message"]["files"] == []  # valid JSON, empty list
     assert parse(line) == []
 
 
 def test_custom_message_shown_by_omp_is_not_a_message_of_the_operator():
-    """``<system-notice>`` kommt von omp selbst, nicht vom Operator."""
+    """``<system-notice>`` comes from omp itself, not from the operator."""
     (ev,) = parse(CUSTOM_MESSAGE_LINE)
     assert ev["kind"] == "message"
     assert ev["role"] == "teammate"
     assert ev["teammate"] == "async-result"
-    assert "Hintergrund-Job bg_1" in ev["text"]
+    assert "Background job bg_1" in ev["text"]
 
 
 def test_custom_message_chat_error_becomes_an_error_event():
-    """Chat over ACP: der Chat-Daemon schreibt seine Fehler als
-    ``customType: "chat_error"`` ins Transkript — sie muessen als EIGENE
-    Ereignissorte ankommen (rote Karte mit Code), nicht als weiterer
-    Systemhinweis unter vielen."""
+    """Chat over ACP: the chat daemon writes its errors as
+    ``customType: "chat_error"`` into the transcript — they must arrive as their OWN
+    kind of event (red card with code), not as yet another
+    system notice among many."""
     (ev,) = parse(CHAT_ERROR_LINE)
     assert ev["kind"] == "message"
     assert ev["role"] == "teammate"
     assert ev["source"] == {"kind": "error", "title": "chat_error"}
     assert ev["error"] == {"code": "rpc_error", "detail": "unknown model"}
-    assert "Modell" in ev["text"]
+    assert "model" in ev["text"]
 
 
 def test_custom_message_chat_error_without_data_still_carries_a_code():
-    """Fehlende ``data``: lieber ein leerer Code als eine verschluckte
-    Fehlermeldung — die Karte muss trotzdem erscheinen."""
+    """Missing ``data``: better an empty code than a swallowed
+    error message — the card must appear anyway."""
     (ev,) = parse(CHAT_ERROR_NO_DATA_LINE)
     assert ev["source"]["kind"] == "error"
     assert ev["error"] == {"code": None, "detail": None}
@@ -507,7 +507,7 @@ def _chat_error_line(retry) -> str:
         data["retryText"] = retry
     return json.dumps({
         "type": "custom_message", "customType": "chat_error",
-        "content": "Die Antwort wurde unterbrochen.", "display": True, "data": data,
+        "content": "The answer was interrupted.", "display": True, "data": data,
         "id": "e3e3e3e3", "timestamp": "2026-10-20T08:49:44.991Z",
     })
 
@@ -515,7 +515,7 @@ def _chat_error_line(retry) -> str:
 _NO_RETRY = object()
 
 
-@pytest.mark.parametrize("retry", ["Bitte fasse die Datei zusammen.", "x" * 8000],
+@pytest.mark.parametrize("retry", ["Please summarize the file.", "x" * 8000],
                          ids=["short", "8000-chars"])
 def test_chat_error_passes_retry_text_through(retry):
     """Chat reliability S1 (R1): a card the daemon can offer "Send again"
@@ -527,7 +527,7 @@ def test_chat_error_passes_retry_text_through(retry):
 
 @pytest.mark.parametrize(
     "retry",
-    ["x" * 8001, 42, ["Bitte"], {"text": "Bitte"}, None, True, "", "   "],
+    ["x" * 8001, 42, ["Please"], {"text": "Please"}, None, True, "", "   "],
     ids=["8001-chars", "number", "list", "object", "null", "bool", "empty", "blank"],
 )
 def test_chat_error_drops_a_retry_text_it_cannot_send_as_written(retry):
@@ -545,12 +545,12 @@ def test_chat_error_without_retry_text_has_no_retry_field():
 
 
 def test_custom_message_without_a_display_field_is_still_shown():
-    """``display`` FEHLT ist nicht ``display: false``. Das Format ist
-    versioniert und aendert sich ohne Ankuendigung — ein weggeworfener
-    Systemhinweis liesse die folgende Antwort grundlos dastehen."""
+    """``display`` MISSING is not ``display: false``. The format is
+    versioned and changes without notice — a discarded
+    system notice would leave the following answer standing there for no reason."""
     (ev,) = parse(CUSTOM_MESSAGE_NO_DISPLAY_LINE)
     assert ev["kind"] == "message"
-    assert "Hintergrund-Job bg_1" in ev["text"]
+    assert "Background job bg_1" in ev["text"]
 
 
 # ── Dedup-Schluessel ────────────────────────────────────────────────────────
@@ -567,9 +567,9 @@ def test_peek_entry_id_never_raises():
 
 
 def test_duplicate_line_is_caught_by_the_entry_id():
-    """Der Dedup laeuft auf der stabilen Eintrags-ID. Zweimal dieselbe Zeile
-    ergibt zwar zweimal dieselben Ereignisse — aber dieselbe ID, also wirft
-    der Aufrufer die zweite Runde weg."""
+    """The dedup works on the stable entry ID. The same line twice
+    yields the same events twice — but with the same ID, so the caller
+    drops the second round."""
     p = OmpLineParser()
     first = p(ASSISTANT_LINE)
     second = p(ASSISTANT_LINE)
@@ -598,9 +598,9 @@ def test_resolve_transcript_dir(omp_home):
 
 
 def test_resolve_transcript_dir_for_hermes_host_agent(omp_home):
-    """Chat over ACP: der Hermes-Daemon auf dem Host schreibt dasselbe
-    omp-Transkriptformat — damit liest die ganze Leser-/Vorschau-Kette
-    unveraendert weiter, statt ein zweites Format zu lernen."""
+    """Chat over ACP: the Hermes daemon on the host writes the same
+    omp transcript format — so the whole reader/preview chain keeps reading
+    unchanged instead of learning a second format."""
     agent = _Agent(slug="hermes", agent_runtime="host", harness="hermes")
     assert resolve_transcript_dir(agent) == omp_home / ".mc/agents/hermes/omp-sessions"
 
@@ -613,7 +613,7 @@ def test_resolve_transcript_dir_for_hermes_host_agent(omp_home):
     ],
 )
 def test_resolve_transcript_dir_hermes_stays_fail_closed(agent, omp_home):
-    """Der Hermes-Zweig gilt fuer host+hermes — und nur dafuer."""
+    """The Hermes branch applies to host+hermes — and only to that."""
     assert resolve_transcript_dir(agent) is None
 
 
@@ -630,8 +630,8 @@ def test_resolve_transcript_dir_hermes_stays_fail_closed(agent, omp_home):
     ],
 )
 def test_resolve_transcript_dir_is_fail_closed(agent, omp_home):
-    """„Nicht Claude" ist KEIN ausreichendes Kriterium — Kimi laeuft ebenfalls
-    als cli-bridge und hat ein voellig anderes Format."""
+    """"Not Claude" is NOT a sufficient criterion — Kimi also runs
+    as cli-bridge and has a completely different format."""
     assert resolve_transcript_dir(agent) is None
 
 
@@ -647,8 +647,8 @@ def _make_session(root: Path, cwd_dir: str, name: str, mtime: float) -> Path:
 
 
 def test_find_active_session_looks_one_level_deep(tmp_path):
-    """omp legt je Arbeitsverzeichnis einen eigenen Unterordner an — flach zu
-    suchen (wie beim Claude-Adapter) faende gar nichts."""
+    """omp creates its own subfolder per working directory — searching flat
+    (as with the Claude adapter) would find nothing."""
     old = _make_session(tmp_path, "--workspace--", "a.jsonl", 1_000_000)
     new = _make_session(tmp_path, "--workspace-bench--", "b.jsonl", 2_000_000)
     found, meta = find_active_session(tmp_path)
@@ -673,27 +673,27 @@ def test_session_scan_root_of_a_nested_file_is_the_sessions_root(tmp_path):
 
 
 def test_session_scan_root_of_a_flat_file_is_the_sessions_root(tmp_path):
-    """``find_active_session`` unterstuetzt flache Dateien (eigener Test) —
-    dann darf die Wurzel NICHT eine Ebene ueber ``omp-sessions`` landen.
-    Dort liegt ``claude-config/history.jsonl`` (real bei omp-agent, kimi und 11
-    weiteren Agenten): der Rollover-Scan haette die als „neuere Session"
-    gesehen und eine LEBENDE Sitzung als beendet gemeldet."""
+    """``find_active_session`` supports flat files (own test) —
+    then the root must NOT land one level above ``omp-sessions``.
+    There lies ``claude-config/history.jsonl`` (real for omp-agent, kimi and 11
+    more agents): the rollover scan would have seen that as a "newer session"
+    and reported a LIVE session as ended."""
     root = tmp_path / "agents" / "omp-agent" / "omp-sessions"
     p = _make_session(root, ".", "flach.jsonl", 1_000_000)
     assert session_scan_root(p) == root
 
 
 def test_session_scan_root_never_escapes_above_the_file_directory(tmp_path):
-    """Pfad ohne ``omp-sessions``-Anteil (heute nur in Tests): dann lieber
-    den eigenen Ordner scannen als eine geratene Ebene hoeher."""
+    """Path without an ``omp-sessions`` part (today only in tests): then better
+    scan the own folder than a guessed level higher."""
     p = _make_session(tmp_path, "irgendwo", "a.jsonl", 1_000_000)
     assert session_scan_root(p) == tmp_path / "irgendwo"
 
 
 def test_flat_session_next_to_a_foreign_transcript_stays_the_active_one(tmp_path):
-    """Die Wirkung des Fehlers, End-to-End nachgestellt: neben der
-    Sessions-Wurzel liegt ein fremdes, NEUERES ``history.jsonl``. Ueber der
-    falschen Wurzel gescannt gilt das als Rollover."""
+    """The effect of the bug, replayed end to end: next to the
+    sessions root lies a foreign, NEWER ``history.jsonl``. Scanned over the
+    wrong root it counts as a rollover."""
     root = tmp_path / "agents" / "omp-agent" / "omp-sessions"
     p = _make_session(root, ".", "flach.jsonl", 1_000_000)
     _make_session(root.parent, "claude-config", "history.jsonl", 9_000_000)
@@ -740,14 +740,14 @@ def test_transcript_allowed_rejects_the_root_itself(omp_home):
 
 
 def test_transcript_allowed_fails_closed_for_a_foreign_harness(omp_home):
-    """Ohne Verzeichnis kein Zugriff — auch nicht auf einen Pfad, der zufaellig
+    """Without a directory no access — not even to a path that happens to
     passend aussieht."""
     agent = _Agent(harness="kimi")
     path = omp_home / ".mc/agents/omp-agent/omp-sessions/--workspace--/x.jsonl"
     assert transcript_allowed(agent, path) is False
 
 
-# ── Zug-Ende aus dem Transkript ─────────────────────────────────────────────
+# ── Turn end from the transcript ─────────────────────────────────────────────
 
 
 def _write_transcript(tmp_path: Path, *lines: str) -> Path:
@@ -762,8 +762,8 @@ def test_turn_ended_on_a_stop_reason(tmp_path):
 
 
 def test_turn_not_ended_while_tools_are_still_running(tmp_path):
-    """``stopReason: toolUse`` heisst „der Agent macht weiter" — dieselbe
-    Zuordnung, die ``bridge.py`` gegen omp v16.2.13 verifiziert benutzt."""
+    """``stopReason: toolUse`` means "the agent continues" — the same
+    mapping that ``bridge.py`` uses, verified against omp v16.2.13."""
     p = _write_transcript(tmp_path, SESSION_LINE, USER_LINE, MULTI_TOOL_LINE)
     assert transcript_suggests_turn_ended(p) is False
 
@@ -779,8 +779,8 @@ def test_turn_not_ended_while_a_tool_result_is_the_last_line(tmp_path):
 
 
 def test_turn_end_probe_skips_trailing_metadata(tmp_path):
-    """Nach der Antwort schreibt omp noch ``title_change`` — das darf die
-    Zug-Semantik nicht verdecken."""
+    """After the answer omp still writes ``title_change`` — that must not hide
+    the turn semantics."""
     p = _write_transcript(tmp_path, USER_LINE, ASSISTANT_LINE, TITLE_CHANGE_LINE)
     assert transcript_suggests_turn_ended(p) is True
 
@@ -798,16 +798,16 @@ def test_turn_end_probe_fails_silent(tmp_path):
 
 # ── Pane-Sonde ──────────────────────────────────────────────────────────────
 
-# Woertliche capture-pane-Ausgaben aus mc-agent-<slug> (19.08.2026).
+# Verbatim capture-pane outputs from mc-agent-<slug> (2026-08-19).
 PANE_IDLE = """\
- Die Datei enthält den Hostnamen c83837ef127c.
+ The file contains the hostname c83837ef127c.
 
 ╭── π  > ⬢ MC model · ◒ high > 📁 /workspace > ◫ 2.8%/1M ⟲ ▶───────────────────╮
 ╰─                                                                            ─╯
 """
 
 PANE_WORKING_GENERIC = """\
- Lies bitte die Datei /etc/hostname.
+ Please read the file /etc/hostname.
 
  ⠋ Working… ⟦esc⟧
 
@@ -815,15 +815,15 @@ PANE_WORKING_GENERIC = """\
 ╰─                                                                            ─╯
 """
 
-# Derselbe Zustand, anderer Text — genau deshalb ist der Text NICHT der Anker.
+# The same state, different text — exactly why the text is NOT the anchor.
 PANE_WORKING_TOOL = PANE_WORKING_GENERIC.replace("Working…", "Reading hostname file")
 
 PANE_DRAFT = PANE_IDLE.replace(
     "╰─                                                                            ─╯",
-    "╰─ noch nicht abgeschickt                                                     ─╯",
+    "╰─ not yet submitted                                                          ─╯",
 )
 
-# Bootende TUI / respawntes tmux-Fenster / abgestuerzte CLI sehen alle so aus.
+# A booting TUI / respawned tmux window / crashed CLI all look like this.
 PANE_BOOTING = "agent@c83837ef127c:/workspace$ \n"
 
 
@@ -841,16 +841,16 @@ def test_pane_with_a_growing_transcript_reads_as_working():
 
 
 def test_pane_with_draft_text_reads_as_working():
-    """Eingereihte Nachricht: der Operator hat getippt, waehrend der Agent
-    arbeitete. Das Eingabefeld traegt den Entwurf."""
+    """Queued message: the operator typed while the agent was
+    working. The input field carries the draft."""
     assert parse_pane_state(PANE_DRAFT, False)["status"] == "working"
 
 
 def test_pane_draft_made_of_border_glyphs_still_reads_as_working():
-    """Der Entwurf wird aus der Rahmenzeile geschaelt. Wird dabei eine
-    ZEICHENMENGE gestrippt statt Praefix/Suffix, verschwindet ein Entwurf,
-    der selbst aus solchen Zeichen besteht — ein eingereihter, nicht
-    abgeschickter Text gaelte dann als ruhender Agent."""
+    """The draft is peeled out of the frame line. If a
+    CHARACTER SET is stripped instead of prefix/suffix, a draft that itself
+    consists of such characters disappears — a queued, unsent
+    text would then count as an idle agent."""
     for draft in ("│", "╭╮", "── │ ──"):
         pane = PANE_IDLE.replace(
             "╰─                                                                            ─╯",
@@ -878,7 +878,7 @@ PANE_IDLE_18101_AGENTS_HINT = PANE_IDLE_18101_HINT.replace(
     "⇧⇥ to change thinking effort", "←← to see 2 running agents"
 )
 PANE_IDLE_18101 = f" Done.\n{_STATUS_18101}\n╰─\n"
-PANE_DRAFT_18101 = f"{_STATUS_18101}\n╰─ noch nicht abgeschickt\n"
+PANE_DRAFT_18101 = f"{_STATUS_18101}\n╰─ not yet submitted\n"
 
 
 @pytest.mark.parametrize(
@@ -915,15 +915,15 @@ def test_omp_ready_signals_match_the_18101_tui():
 
 @pytest.mark.parametrize("pane", [PANE_BOOTING, "", "   \n  "])
 def test_pane_without_a_composer_is_unknown(pane):
-    """``unknown`` ist ein vollwertiger Status — „Status unklar" ist ehrlicher
-    als eine geratene Anzeige."""
+    """``unknown`` is a full status — "status unclear" is more honest
+    than a guessed display."""
     assert parse_pane_state(pane, False) == {"status": "unknown", "prompt": None}
 
 
 def test_pane_never_claims_a_permission_prompt():
-    """Die Flotte faehrt omp mit ``--approval-mode yolo``; es gibt keinen
-    beobachteten Genehmigungsdialog. Eine erfundene Prompt-Karte waere
-    schlimmer als keine."""
+    """The fleet runs omp with ``--approval-mode yolo``; there is no
+    observed approval dialog. An invented prompt card would be
+    worse than none."""
     for pane in (PANE_IDLE, PANE_WORKING_GENERIC, PANE_DRAFT, PANE_BOOTING):
         for active in (True, False):
             state = parse_pane_state(pane, active)
@@ -932,14 +932,14 @@ def test_pane_never_claims_a_permission_prompt():
 
 
 def test_pane_working_beats_the_composer():
-    """Das Eingabefeld ist WAEHREND eines Zuges sichtbar (live so
-    aufgezeichnet) — die Arbeitszeile muss deshalb zuerst gepruefte werden."""
+    """The input field is visible DURING a turn (recorded live like this) —
+    so the working line must be checked first."""
     assert "╰─" in PANE_WORKING_GENERIC
     assert parse_pane_state(PANE_WORKING_GENERIC, False)["status"] == "working"
 
 
 def test_pane_only_the_tail_is_considered():
-    """Eine alte Arbeitszeile weit oben im Scrollback darf keinen laufenden
+    """An old working line far up in the scrollback must not mark a running
     Zug vortaeuschen."""
     pane = "⠋ Working… ⟦esc⟧\n" + ("Ausgabe\n" * 60) + PANE_IDLE
     assert parse_pane_state(pane, False)["status"] == "idle"
@@ -949,19 +949,19 @@ def test_pane_only_the_tail_is_considered():
 
 
 def test_stamp_usage_is_a_no_op(tmp_path):
-    """omp schreibt keine Statuszeilen-Datei. Statt eine Zahl zu erfinden,
-    bleibt ``usedPct``/``source`` leer."""
+    """omp writes no status-line file. Instead of inventing a number,
+    ``usedPct``/``source`` stay empty."""
     ev = {"kind": "usage", "inputTokens": 1, "outputTokens": 2}
     omp_chat.stamp_usage(ev, tmp_path / "s.jsonl")
     assert ev == {"kind": "usage", "inputTokens": 1, "outputTokens": 2}
 
 
-# ── History-Seite ueber den Adapter ─────────────────────────────────────────
+# ── History page via the adapter ─────────────────────────────────────────
 
 
 def test_read_history_with_the_omp_adapter_surfaces_the_omp_turns(tmp_path):
-    """Die Gegenprobe zu ``test_read_history_demands_an_adapter``: mit dem
-    RICHTIGEN Adapter liefert dieselbe Datei die Zuege, die drinstehen."""
+    """The counter-check to ``test_read_history_demands_an_adapter``: with the
+    RIGHT adapter the same file delivers the turns that are in it."""
     from app.services.transcript_adapters import adapter_for
     from app.services.transcript_chat import read_history
 
@@ -976,7 +976,7 @@ def test_read_history_with_the_omp_adapter_surfaces_the_omp_turns(tmp_path):
     assert texts == ["hey", "Hallo."]
 
 
-# ── Vertrag: jedes Ereignis passt ins ChatEvent-Schema ──────────────────────
+# ── Contract: every event fits the ChatEvent schema ──────────────────────
 
 _ALLOWED_KEYS = {
     "message": {"kind", "uuid", "ts", "role", "text", "model", "sidechain"},
@@ -994,9 +994,9 @@ _ALLOWED_KEYS = {
 
 
 def test_no_event_invents_a_field_outside_the_frontend_contract():
-    """Der ChatEvent-Vertrag (``frontend-v2/src/lib/chatTypes.ts``) ist stabil.
-    Was omp mehr hat (``cost``, ``duration``, ``ttft``, ``contextSnapshot``),
-    wird weggelassen statt das Schema zu verbiegen."""
+    """The ChatEvent contract (``frontend-v2/src/lib/chatTypes.ts``) is stable.
+    What omp has more (``cost``, ``duration``, ``ttft``, ``contextSnapshot``)
+    is left out instead of bending the schema."""
     p = OmpLineParser()
     events = []
     for line in (
@@ -1008,9 +1008,9 @@ def test_no_event_invents_a_field_outside_the_frontend_contract():
     assert events
     for ev in events:
         expected = set(_ALLOWED_KEYS[ev["kind"]])
-        # ``teammate`` gehoert zum Vertrag (``MessageEvent.teammate``), aber
-        # NUR zur dritten Rolle — eine Nutzer- oder Assistenz-Nachricht darf
-        # das Feld nicht mitschleppen.
+        # ``teammate`` belongs to the contract (``MessageEvent.teammate``), but
+        # ONLY for the third role — a user or assistant message must not
+        # carry the field along.
         if ev["kind"] == "message" and ev["role"] == "teammate":
             expected.add("teammate")
             expected.add("source")
@@ -1018,15 +1018,15 @@ def test_no_event_invents_a_field_outside_the_frontend_contract():
         assert json.dumps(ev)  # JSON-serialisierbar, sonst bricht SSE
 
 
-# ── Vorgeladener Parser (Live-Tailer steigt am Dateiende ein) ───────────────
+# ── Preloaded parser (live tailer joins at the end of the file) ───────────────
 
 
 def test_new_parser_seeds_the_effort_level_from_an_existing_file(tmp_path):
-    """Der Tailer setzt seinen Offset ans DATEIENDE und saehe die
-    ``thinking_level_change``-Zeile vom Session-Anfang nie. Ohne Vorgabe
-    truege jedes Live-``usage`` ``effort: null``, waehrend die History-Seite
-    fuer dieselbe Session ``"high"`` liefert — der Effort-Chip kippt dann
-    mitten im Gespraech auf „auto"."""
+    """The tailer sets its offset to the END OF FILE and would never see the
+    ``thinking_level_change`` line from the session start. Without the preset
+    every live ``usage`` would carry ``effort: null`` while the history page
+    delivers ``"high"`` for the same session — the effort chip then flips
+    mid-conversation to "auto"."""
     p = _write_transcript(
         tmp_path, SESSION_LINE, THINKING_LEVEL_LINE, USER_LINE, ASSISTANT_LINE
     )
@@ -1049,20 +1049,20 @@ def test_new_parser_seed_fails_silent(tmp_path):
 
 
 def test_new_parser_seed_ignores_everything_but_the_level_lines(tmp_path):
-    """Die Vorgabe darf KEINE Ereignisse erzeugen — sonst erschiene die halbe
-    Historie noch einmal als Live-Strom."""
+    """The preset must produce NO events — otherwise half the
+    history would appear once more as a live stream."""
     p = _write_transcript(tmp_path, THINKING_LEVEL_LINE, USER_LINE, ASSISTANT_LINE)
     parser = omp_chat.new_parser(p)
     assert parser(TITLE_LINE) == []
     assert parser(ASSISTANT_LINE)[-1]["effort"] == "high"
 
 
-# ── Denk-Stufe aus der Statuszeile (Effort-Pendant, s. agent_chat_input) ────
+# ── Thinking level from the status line (effort counterpart, see agent_chat_input) ────
 
 def _omp_pane(level_suffix: str | None) -> str:
     suffix = f" · {level_suffix}" if level_suffix else ""
     return (
-        " - Keine neuen Nachrichten — Inbox leer, nichts zu tun.\n"
+        " - No new messages — inbox empty, nothing to do.\n"
         f"╭── π  > ⬢ MC model{suffix} > 📁 /workspace > ◫ 5.9%/500K ⟲ ▶──────◀ ──╮\n"
         "╰─                                                                ─╯\n"
     )
@@ -1076,7 +1076,7 @@ def test_omp_status_line_thinking_level_reads_every_observed_form():
     assert omp_chat.status_line_thinking_level(_omp_pane("◑ med")) == "medium"
     assert omp_chat.status_line_thinking_level(_omp_pane("⟳ auto")) == "auto"
     assert omp_chat.status_line_thinking_level(_omp_pane(None)) == "off"
-    # Keine Statuszeile (bootende TUI) -> None, nicht "off".
+    # No status line (booting TUI) -> None, not "off".
     assert omp_chat.status_line_thinking_level("nothing here\n") is None
 
 
@@ -1086,10 +1086,10 @@ def test_status_line_thinking_level_takes_the_last_status_line():
 
 
 def test_file_mention_body_drops_omps_line_numbers_and_header():
-    """omp speichert den Dateiinhalt in seinem internen Leseformat:
-    ``[pfad#HASH]`` als Kopfzeile, dann jede Zeile mit ``N:`` davor. Im Chat
-    stand darum ``1:# Operating Card — Alpha`` … als „Beitrag" (Marks
-    Screenshot 04.09.2026). Der Beitrag ist der Auftrag, nicht omps Zeilenzaehler."""
+    """omp stores the file content in its internal read format:
+    ``[path#HASH]`` as header line, then every line with ``N:`` in front. In the chat
+    ``1:# Operating Card — Alpha`` … therefore appeared as the "post" (operator's
+    screenshot 2026-09-04). The post is the task, not omp's line counter."""
     line = json.dumps(
         {
             "type": "message",
@@ -1114,12 +1114,12 @@ def test_file_mention_body_drops_omps_line_numbers_and_header():
     )
 
 
-# ── Herkunft (``source``) fuer Zeilen „von aussen" ─────────────────────────
+# ── Origin (``source``) for lines "from outside" ─────────────────────────
 #
-# Marks Wunsch 04.09.2026: MC-Ereignisse im Chat sollen auf einen Blick als
-# „von aussen" erkennbar sein — zugeklappt, mit eigenem Motiv je Herkunft.
-# Dafuer traegt jede ``teammate``-Zeile eine maschinenlesbare Herkunft: das
-# Frontend soll nicht raten muessen, ob ``task-….md`` ein Auftrag ist.
+# Operator's wish 2026-09-04: MC events in the chat should be recognisable at a glance as
+# "from outside" — collapsed, with an own motif per origin.
+# For that every ``teammate`` line carries a machine-readable origin: the
+# frontend should not have to guess whether ``task-….md`` is a task.
 
 
 def _mention_line(path: str, content: str) -> str:
@@ -1134,10 +1134,10 @@ def _mention_line(path: str, content: str) -> str:
 
 
 def test_task_mention_carries_its_title_even_beyond_the_truncation():
-    """Der Titel steht in der Auftragsdatei erst NACH der Operating Card —
-    live in Zeile 81, weit hinter den 2000 Zeichen, die im Chat mitgezeigt
-    werden. Er muss also VOR dem Kuerzen gelesen werden, sonst hiesse jede
-    Karte nur ``task-….md``."""
+    """In the task file the title comes only AFTER the Operating Card —
+    live at line 81, far behind the 2000 characters that are shown in the
+    chat. So it must be read BEFORE truncating, otherwise every
+    card would just be called ``task-….md``."""
     content = "# Operating Card — Alpha\n" + ("- Regel\n" * 400) + "\n# New Task: Beweis #414: Chat-Vorschau\n\n## Description\nBitte…"
     assert content.index("# New Task") > 2000
     (ev,) = parse(_mention_line("/home/agent/.omp/tasks/task-fad09b4d-3d7d.md", content))
@@ -1156,7 +1156,7 @@ def test_nudge_mention_is_a_nudge():
 
 
 def test_delivered_message_file_is_inbox():
-    """``0000000N__….msg`` = eine ueber MC zugestellte Nachricht."""
+    """``0000000N__….msg`` = a message delivered via MC."""
     (ev,) = parse(_mention_line("/home/agent/.omp/inbox/00000003__a1b2.msg", "Hallo Agent"))
     assert ev["source"] == {"kind": "inbox", "title": None}
 
@@ -1171,7 +1171,7 @@ def test_custom_message_is_a_system_notice():
     assert ev["source"] == {"kind": "system", "title": "async-result"}
 
 
-# ── Vorschau-Kanal (ACP, Folge-PR zu #471) ──────────────────────────────────
+# ── Preview channel (ACP, follow-up PR to #471) ──────────────────────────────────
 
 
 def test_preview_channel_resolves_the_newest_preview_file(tmp_path):
@@ -1192,11 +1192,11 @@ def test_preview_channel_resolves_the_newest_preview_file(tmp_path):
 
 
 def test_preview_channel_binds_to_the_sessions_own_file(tmp_path):
-    """Juengste Datei GEWINNT nur unter den eigenen: der Preview-Dateiname
-    traegt die Session-ID (``<ts>_<sessionId>_<uniq>.jsonl``,
-    ``acp_chat_events.PreviewEventSink``) — dieselbe ID, die auch den
-    Transkript-Dateinamen traegt (``ChatEventSink``). Eine fremde, juengere
-    Datei einer ANDEREN Session darf nie zum Kanal werden."""
+    """Newest file WINS only among the own ones: the preview file name
+    carries the session ID (``<ts>_<sessionId>_<uniq>.jsonl``,
+    ``acp_chat_events.PreviewEventSink``) — the same ID that also carries the
+    transcript file name (``ChatEventSink``). A foreign, younger
+    file of ANOTHER session must never become the channel."""
     import os
     import time
 
@@ -1216,13 +1216,13 @@ def test_preview_channel_binds_to_the_sessions_own_file(tmp_path):
 
 
 def test_preview_channel_never_resolves_a_foreign_sessions_file(tmp_path):
-    """Der Widerspruch im Sessions-Chat (Operator-Befund, 16.09.2026): der
-    Container-Neustart legte eine NEUE, leere Session an — der Verlauf zeigte
-    „No messages yet", waehrend LIVE PREVIEW den letzten Zug VOR dem
-    Neustart nachspielte. ``preview_channel`` waehlte die juengste Datei in
-    ``previews/``, ohne sie an die Session zu binden. Ohne Treffer fuer die
-    eigene Session gibt es keinen Kanal — fail-closed, eine Waise ohne
-    zugehoerige Antwort ist eine Luege."""
+    """The contradiction in the sessions chat (operator finding, 2026-09-16): the
+    container restart created a NEW, empty session — the history showed
+    "No messages yet" while LIVE PREVIEW replayed the last turn BEFORE the
+    restart. ``preview_channel`` chose the newest file in
+    ``previews/`` without binding it to the session. Without a match for the
+    own session there is no channel — fail-closed, an orphan without
+    matching answer is a lie."""
     import os
     import time
 
@@ -1239,7 +1239,7 @@ def test_preview_channel_never_resolves_a_foreign_sessions_file(tmp_path):
 
 
 def test_preview_channel_is_fail_closed_without_a_previews_dir(tmp_path):
-    """Native Session, alter Stand, leerer Ordner — kein Kanal, kein Fehler."""
+    """Native session, old state, empty folder — no channel, no error."""
     session = tmp_path / "--workspace--" / "s1.jsonl"
     session.parent.mkdir()
     session.write_text("{}\n")
@@ -1247,10 +1247,10 @@ def test_preview_channel_is_fail_closed_without_a_previews_dir(tmp_path):
 
 
 def test_omp_adapter_carries_the_preview_channel():
-    """Der omp-Adapter ist an omp_chat.preview_channel gebunden; der
-    Claude-Adapter hat den Default (echtes ``None``, kein Aufruf noetig —
-    Review #473 N3: eine Attrappen-Lambda waere immer „nicht None" und
-    liesse den Tailer bei jedem Takt sinnlos in den Thread-Pool springen)."""
+    """The omp adapter is bound to omp_chat.preview_channel; the
+    Claude adapter has the default (a real ``None``, no call needed —
+    review #473 N3: a dummy lambda would always be "not None" and
+    would make the tailer jump into the thread pool senselessly on every tick)."""
     from app.services.transcript_adapters import _claude_adapter, _omp_adapter
 
     session = Path("/nonexistent/s1.jsonl")
@@ -1260,7 +1260,7 @@ def test_omp_adapter_carries_the_preview_channel():
 
 
 # ── Chat-Paket P1: Live-Ausgabe, Diff pro Edit, Datei-Orte, Kosten ──────────
-# Zeilenformen exakt wie die Bridge sie aus dem echten omp-18.10.1-Lauf
+# Line shapes exactly as the bridge writes them from the real omp-18.10.1 run
 # schreibt (docker/omp-bridge/rpc/acp-tool-live-diff-cost-18.10.1.ndjson).
 
 ACP_EDIT_SEED_LINE = json.dumps({

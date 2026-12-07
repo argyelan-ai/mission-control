@@ -164,7 +164,7 @@ PASTE_PROBE_ATTEMPTS=1 PASTE_PROBE_INTERVAL_SEC=0 verify_paste_landed "$prompt_c
 # claude renders "# Neue Nachricht" as "Neue Nachricht" (no '#'). The
 # fingerprint must strip markdown so the rendered form still matches.
 prompt_md=$(mktemp)
-printf '# Neue Nachricht (Interaction 2.0)\n\nInhalt hier\n' > "$prompt_md"
+printf '# Neue Nachricht (Interaction 2.0)\n\nInhalt hier\n' > "$prompt_md"  # lang-de-ok: wire header
 pane_md=$(mktemp)
 printf 'transcript\nNeue Nachricht (Interaction 2.0)\nInhalt hier\n' > "$pane_md"
 export TMUX_STUB_PANE_FILE="$pane_md"

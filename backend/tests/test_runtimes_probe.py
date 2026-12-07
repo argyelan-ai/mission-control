@@ -118,7 +118,7 @@ async def test_probe_model_rejects_non_probeable_type(async_session, auth_client
     resp = await auth_client.post(f"/api/v1/runtimes/{rt.slug}/probe-model")
     assert resp.status_code == 422
     detail = resp.json().get("detail", "")
-    assert "probe" in detail.lower() or "unterstützt" in detail.lower() or "unterstuetzt" in detail.lower() or "support" in detail.lower()
+    assert "probe" in detail.lower() or "unterstützt" in detail.lower() or "unterstuetzt" in detail.lower() or "support" in detail.lower()  # lang-de-ok: backend text
 
 
 # ── Test 4: Unknown slug → 404 ──────────────────────────────────────────

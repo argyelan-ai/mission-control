@@ -222,7 +222,7 @@ async def test_a_full_budget_package_never_rides_in_one_exec_argument(monkeypatc
         return _StdinProc(seen)
 
     monkeypatch.setattr(acp_chat_transport.asyncio, "create_subprocess_exec", _exec)
-    package = ("Grüße — Änderung in loader.py; " * 4200)[:128_000]
+    package = ("Grüße — Änderung in loader.py; " * 4200)[:128_000]  # lang-de-ok: non-ASCII payload as data
     payload = {"switchEventId": str(uuid.uuid4()), "action": "start", "package": package}
     transport = acp_chat_transport.DockerCtlTransport("agent-x", chat_id=str(uuid.uuid4()))
 

@@ -1,14 +1,14 @@
-"""Der Start-Knopf eines frisch angelegten Agenten darf nicht ins Leere laufen.
+"""The start button of a freshly created agent must not run into the void.
 
-Live-Befund 31.08.2026 (Runtime-Switch-Livetest): ``POST /agents`` legt nur die
-DB-Zeile an, ``POST /provision`` schreibt Dateien + compose-Service. Der
-Container selbst entsteht erst beim naechsten ``start-all.sh``. Der Start-Knopf
-rief blind ``docker start <name>`` und beantwortete den fehlenden Container mit
-HTTP 500 ``No such container`` — ein neuer Agent blieb genau hier stecken.
+Live finding 2026-08-31 (runtime switch live test): ``POST /agents`` only creates the
+DB row, ``POST /provision`` writes files + compose service. The
+container itself only comes into being at the next ``start-all.sh``. The start button
+blindly called ``docker start <name>`` and answered the missing container with
+HTTP 500 ``No such container`` — a new agent got stuck exactly here.
 
-Richtig ist: existiert der Container nicht, wird er ueber die compose-Datei
-erzeugt (derselbe Weg, den force-recreate schon geht). Ein vorhandener,
-gestoppter Container wird weiterhin schlicht gestartet.
+Correct is: if the container does not exist, it is created via the compose file
+(the same way force-recreate already goes). An existing,
+stopped container is still simply started.
 """
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -32,7 +32,7 @@ async def _make_agent(name: str) -> uuid.UUID:
 
 @pytest.mark.anyio
 async def test_start_creates_container_when_missing(auth_client: AsyncClient):
-    """Fehlender Container -> compose erzeugt ihn, kein 500."""
+    """Missing container -> compose creates it, no 500."""
     agent_id = await _make_agent("Start Missing Agent")
 
     recreate = AsyncMock(
@@ -51,7 +51,7 @@ async def test_start_creates_container_when_missing(auth_client: AsyncClient):
 
 @pytest.mark.anyio
 async def test_start_uses_docker_start_for_existing_container(auth_client: AsyncClient):
-    """Regression: vorhandener, gestoppter Container wird weiterhin gestartet."""
+    """Regression: an existing, stopped container is still started."""
     agent_id = await _make_agent("Start Existing Agent")
 
     recreate = AsyncMock()

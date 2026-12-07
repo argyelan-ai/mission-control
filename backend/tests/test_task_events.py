@@ -195,7 +195,7 @@ async def test_agent_status_change_creates_event(client):
                 "## Was hat funktioniert\nPATCH erfolgreich\n\n"
                 "## Was war unklar\nNichts\n\n"
                 "## Lesson fuer Agent-Memory\n"
-                "TaskEvent wird bei Status-Change von Agent korrekt erzeugt."
+                "TaskEvent is created correctly on a status change by the agent."
             ),
         ))
         await s.commit()

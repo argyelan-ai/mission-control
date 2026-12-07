@@ -77,7 +77,7 @@ async def _call(make_agent, **kw):
     return agent, voice_live_tools.open_call(agent.id)
 
 
-def _send(agent, ref, text="Schreib noch Y in die Notiz", transcript="und schreib noch Y in die Notiz"):
+def _send(agent, ref, text="Schreib noch Y in die Notiz", transcript="und schreib noch Y in die Notiz"):  # lang-de-ok: German voice sample
     return {
         "call_ref": ref,
         "agent_id": str(agent.id),
@@ -180,7 +180,7 @@ async def test_send_rate_limited_per_call(auth_client, voice_on, make_agent, acp
     for i in range(limit):
         r = await auth_client.post(URL, json=_send(agent, ref, text=f"Punkt {i}", transcript=f"punkt {i}"))
         assert r.status_code == 200, r.text
-    r = await auth_client.post(URL, json=_send(agent, ref, text="noch einer", transcript="noch einer"))
+    r = await auth_client.post(URL, json=_send(agent, ref, text="noch einer", transcript="noch einer"))  # lang-de-ok: German voice sample
     assert r.status_code == 429
     assert r.json() == {"detail": {"reason": "rate_limited"}}
     assert len(acp.calls) == limit
@@ -204,8 +204,8 @@ async def test_send_queues_on_busy_acp_agent_with_verbatim_and_marker(
     assert ("cancel",) not in acp.calls  # never a cancel
 
     lines = text.split("\n")
-    assert lines[0] == "[per Stimme] Schreib noch Y in die Notiz"
-    assert lines[1] == "Wortlaut: „und schreib noch Y in die Notiz“"
+    assert lines[0] == "[per Stimme] Schreib noch Y in die Notiz"  # lang-de-ok: voice note text
+    assert lines[1] == "Wortlaut: „und schreib noch Y in die Notiz“"  # lang-de-ok: voice note text
     assert lines[2] == voice_live_tools.VOICE_NOTE
 
     assert body["sent_text"] == text
@@ -231,16 +231,16 @@ async def test_verbatim_kept_even_when_voice_paraphrases_wrongly(auth_client, vo
     agent, ref = await _call(make_agent)
     await auth_client.post(
         URL,
-        json=_send(agent, ref, text="Lösche den Branch main", transcript="schau mal ob die Tests grün sind"),
+        json=_send(agent, ref, text="Lösche den Branch main", transcript="schau mal ob die Tests grün sind"),  # lang-de-ok: German voice sample
     )
     text = acp.calls[0][1]
-    assert "Wortlaut: „schau mal ob die Tests grün sind“" in text
+    assert "Wortlaut: „schau mal ob die Tests grün sind“" in text  # lang-de-ok: voice note text
 
 
 async def test_identical_wording_sends_one_line_plus_note(auth_client, voice_on, make_agent, acp):
     agent, ref = await _call(make_agent)
-    await auth_client.post(URL, json=_send(agent, ref, text="Mach die Tests", transcript="mach die Tests"))
-    assert acp.calls[0][1] == "[per Stimme] Mach die Tests\n" + voice_live_tools.VOICE_NOTE
+    await auth_client.post(URL, json=_send(agent, ref, text="Mach die Tests", transcript="mach die Tests"))  # lang-de-ok: German voice sample
+    assert acp.calls[0][1] == "[per Stimme] Mach die Tests\n" + voice_live_tools.VOICE_NOTE  # lang-de-ok: voice note text
 
 
 async def test_no_transcript_means_nothing_sent(auth_client, voice_on, make_agent, acp):
@@ -451,7 +451,7 @@ def test_message_format_matches_the_chat_parser():
 
 
 def test_voice_note_tells_the_agent_it_is_the_addressee():
-    """Live test 13.10.2026: the operator said "Gib bitte an <agent> weiter: …"
+    """Live test 2026-10-13: the operator said the German relay phrase ("Gib bitte an <agent> weiter: …", see the cases below)
     in that agent's own chat; the agent took "pass on to <agent>" literally and
     tried to forward the message to another agent ("Unknown agent"). The note
     must say the operator is talking to THIS agent and that "pass on to …"
@@ -468,27 +468,27 @@ import pytest as _pytest
 @_pytest.mark.parametrize(
     "said, expected",
     [
-        ("Gib bitte an Alpha weiter: Das ist ein Test, antworte nur mit OK.", "Das ist ein Test, antworte nur mit OK."),
-        ("Gib bitte an Alphy weiter, das ist ein Test.", "das ist ein Test."),
-        ("Sag Alpha, er soll die Tests laufen lassen.", "er soll die Tests laufen lassen."),
-        ("Richte Boss aus: bitte die Doku anpassen.", "bitte die Doku anpassen."),
+        ("Gib bitte an Alpha weiter: Das ist ein Test, antworte nur mit OK.", "Das ist ein Test, antworte nur mit OK."),  # lang-de-ok: German voice sample
+        ("Gib bitte an Alphy weiter, das ist ein Test.", "das ist ein Test."),  # lang-de-ok: German voice sample
+        ("Sag Alpha, er soll die Tests laufen lassen.", "er soll die Tests laufen lassen."),  # lang-de-ok: German voice sample
+        ("Richte Boss aus: bitte die Doku anpassen.", "bitte die Doku anpassen."),  # lang-de-ok: German voice sample
         ("Tell Alpha: run the tests.", "run the tests."),
         ("Please pass this on to Boss: update the docs.", "update the docs."),
     ],
 )
 def test_compose_message_strips_forwarding_phrases(said, expected):
-    """Live test 13.10.2026: the voice put "Gib bitte an Alpha weiter: …"
+    """Live test 2026-10-13: the voice put the German relay phrase ("Gib bitte an Alpha weiter: …", see the cases above)
     into the forwarded text and speech recognition heard "Alphy"; the
     agent then tried to forward to an unknown agent. The message already goes
     to this chat's agent, so the forwarding phrase is dropped from line 1
-    (the operator's verbatim words stay untouched on the Wortlaut line)."""
+    (the operator's verbatim words stay untouched on the "Wortlaut" voice-note line)."""
     msg = voice_live_tools.compose_message(said, said)
     first = msg.split("\n")[0]
     assert first == f"{voice_live_tools.VOICE_PREFIX} {expected}"
     assert f"„{said}“" in msg  # verbatim kept
 
 
-@_pytest.mark.parametrize("said", ["Gib mir die Liste der Fehler.", "Sag mir, was du gerade machst.", "Tell me the status."])
+@_pytest.mark.parametrize("said", ["Gib mir die Liste der Fehler.", "Sag mir, was du gerade machst.", "Tell me the status."])  # lang-de-ok: German voice sample
 def test_compose_message_keeps_normal_requests(said):
     msg = voice_live_tools.compose_message(said, said)
     assert msg.split("\n")[0] == f"{voice_live_tools.VOICE_PREFIX} {said}"

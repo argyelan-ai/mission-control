@@ -148,7 +148,7 @@ async def test_klaerungsfrage_lead_fyi_uses_bold_labels(client: AsyncClient, asy
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/clarification",
             headers={"Authorization": f"Bearer {worker_raw}"},
-            json={"question": "Welche Node-Version soll ich pinnen?", "options": None},
+            json={"question": "Which Node version should I pin?", "options": None},
         )
     assert resp.status_code == 201, resp.text
 
@@ -164,4 +164,4 @@ async def test_klaerungsfrage_lead_fyi_uses_bold_labels(client: AsyncClient, asy
     content = notes[0].content
     assert "**Frage:**" in content
     assert "**Task-ID:**" in content
-    assert "Welche Node-Version soll ich pinnen?" in content
+    assert "Which Node version should I pin?" in content

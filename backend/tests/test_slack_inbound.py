@@ -144,7 +144,7 @@ async def test_mcs_own_message_never_becomes_an_inbound_message(
     await _ingest(
         async_session,
         adapter,
-        message_event(text="Ich bin fertig", bot_id="B1"),
+        message_event(text="Ich bin fertig", bot_id="B1"),  # lang-de-ok: German message text as data
     )
 
     assert await _all_messages(async_session) == []
@@ -359,10 +359,10 @@ async def test_a_reply_in_a_thread_lands_in_that_conversation(async_session, ada
     await _ingest(
         async_session,
         adapter,
-        message_event(text="und der Test?", ts="9.9", thread_ts="1753699200.000900"),
+        message_event(text="und der Test?", ts="9.9", thread_ts="1753699200.000900"),  # lang-de-ok: German message text as data
     )
 
-    assert [m.body for m in await _messages(async_session, thread.id)] == ["und der Test?"]
+    assert [m.body for m in await _messages(async_session, thread.id)] == ["und der Test?"]  # lang-de-ok: German message text as data
     assert await _messages(async_session, other.id) == []
 
 

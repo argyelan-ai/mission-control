@@ -598,7 +598,7 @@ async def test_visual_verify_login_failed_returns_422(client, fake_redis):
     fake["login"] = {
         "succeeded": False,
         "final_url": "http://caddy/login",
-        "reason": "Page blieb nach Submit auf der Login-URL",
+        "reason": "Page stayed on the login URL after submit",
     }
 
     mock_send_report = AsyncMock(return_value=(True, []))
@@ -636,7 +636,7 @@ async def test_visual_verify_login_failed_response_has_no_credentials(client, fa
     fake["login"] = {
         "succeeded": False,
         "final_url": "http://caddy/login",
-        "reason": "Page blieb nach Submit auf der Login-URL",
+        "reason": "Page stayed on the login URL after submit",
     }
 
     secret_password = "sUpEr-s3cr3t-dO-NoT-LeAk"
@@ -696,7 +696,7 @@ async def test_visual_verify_credential_id_login_failed_response_has_no_credenti
     fake["login"] = {
         "succeeded": False,
         "final_url": "http://caddy/login",
-        "reason": "Page blieb nach Submit auf der Login-URL",
+        "reason": "Page stayed on the login URL after submit",
     }
 
     with patch("app.services.visual_verifier.verify_url", new_callable=AsyncMock, return_value=fake), \
@@ -768,11 +768,11 @@ async def test_visual_verify_no_login_field_does_not_break(client, fake_redis):
     assert r.status_code == 200, r.text
 
 
-# ── G4 (Incident 2026-07-04): Screenshot-Doppel an den Operator ─────────
+# ── G4 (incident 2026-07-04): duplicate screenshot to the operator ─────────
 
 
 async def _setup_nonverifier_with_task():
-    """Deployer-artiger Agent (Freitext-Rolle ohne test/qa/review)."""
+    """Deployer-like agent (free-text role without test/qa/review)."""
     from app.models.board import Board
     from app.models.agent import Agent
     from app.models.task import Task
@@ -804,8 +804,8 @@ async def _setup_nonverifier_with_task():
 
 @pytest.mark.asyncio
 async def test_visual_verify_nonverifier_selfcheck_is_silent(client, fake_redis, monkeypatch):
-    """Selbst-Check eines Nicht-Verifiers (Deployer) → kein Telegram,
-    Screenshots trotzdem als Deliverables registriert."""
+    """Self-check of a non-verifier (deployer) → no Telegram,
+    screenshots still registered as deliverables."""
     await _patch_agent_scoped_redis(monkeypatch, fake_redis)
     data = await _setup_nonverifier_with_task()
     fake = _fake_verify_result()
@@ -824,13 +824,13 @@ async def test_visual_verify_nonverifier_selfcheck_is_silent(client, fake_redis,
     body = r.json()
     assert body["telegram_sent"] is False
     assert body["telegram_skipped"] == "not_verifier"
-    assert body["deliverables_registered"] == 5, "Deliverables muessen trotzdem registriert werden"
+    assert body["deliverables_registered"] == 5, "Deliverables must be registered anyway"
     mock_send_report.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_visual_verify_nonverifier_force_resend_overrides(client, fake_redis, monkeypatch):
-    """force_telegram_resend=true erlaubt auch Nicht-Verifiern den Versand."""
+    """force_telegram_resend=true also allows non-verifiers to send."""
     await _patch_agent_scoped_redis(monkeypatch, fake_redis)
     data = await _setup_nonverifier_with_task()
     fake = _fake_verify_result()
@@ -851,8 +851,8 @@ async def test_visual_verify_nonverifier_force_resend_overrides(client, fake_red
 
 @pytest.mark.asyncio
 async def test_visual_verify_url_window_dedup_across_tasks(client, fake_redis, monkeypatch):
-    """Incident-Fall: zweiter Task, GLEICHE URL, im 30min-Fenster →
-    board-weiter URL-Dedup verhindert die Doppel-Meldung."""
+    """Incident case: second task, SAME URL, within the 30min window →
+    board-wide URL dedup prevents the duplicate message."""
     await _patch_agent_scoped_redis(monkeypatch, fake_redis)
     data1 = await _setup_agent_with_task()
 

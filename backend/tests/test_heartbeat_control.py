@@ -563,7 +563,7 @@ async def test_heartbeat_missing_cursor_seeds_past_foreign_comment_without_flagg
         await s.refresh(lead)
         foreign_comment = await _add_comment(
             s, task, author_type="agent", author_agent_id=lead.id,
-            comment_type="blocker", content="Vor dem ersten Beat schon da",
+            comment_type="blocker", content="Already there before the first beat",
             created_at=task.dispatched_at - dt.timedelta(minutes=5),
         )
         assert await _cursor_row(s, agent.id, task.id) is None
@@ -778,7 +778,7 @@ async def test_heartbeat_missing_cursor_zero_comments_then_first_handoff_flags_s
         await s.refresh(lead)
         await _add_comment(
             s, task, author_type="agent", author_agent_id=lead.id,
-            comment_type="handoff", content="Bitte noch Scope Y mitnehmen",
+            comment_type="handoff", content="Please include scope Y as well",
         )
 
     beat = await _heartbeat(client, token)
@@ -842,7 +842,7 @@ async def test_heartbeat_missing_cursor_seeds_foreign_comment_after_dispatch_fla
         await s.refresh(lead)
         await _add_comment(
             s, task, author_type="agent", author_agent_id=lead.id,
-            comment_type="handoff", content="Neu, nach dem Dispatch",
+            comment_type="handoff", content="New, after the dispatch",
         )
         assert await _cursor_row(s, agent.id, task.id) is None
 
@@ -880,7 +880,7 @@ async def test_heartbeat_missing_cursor_no_time_anchor_stays_quiet(
         await s.refresh(lead)
         tail = await _add_comment(
             s, task, author_type="agent", author_agent_id=lead.id,
-            comment_type="handoff", content="Kein Zeitanker auf dieser Karte",
+            comment_type="handoff", content="No time anchor on this card",
         )
 
     beat = await _heartbeat(client, token)
@@ -931,7 +931,7 @@ async def test_heartbeat_missing_cursor_reopened_without_dispatch_flags_soft_fir
         await s.refresh(lead)
         await _add_comment(
             s, task, author_type="agent", author_agent_id=lead.id,
-            comment_type="handoff", content="Neu, nach dem Reopen ohne Dispatch",
+            comment_type="handoff", content="New, after the reopen without dispatch",
         )
         assert task.dispatched_at is None
         assert await _cursor_row(s, agent.id, task.id) is None

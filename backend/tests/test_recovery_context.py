@@ -137,8 +137,8 @@ async def test_recovery_context_includes_feedback(session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_recovery_context_limits_to_3_comments(session: AsyncSession):
-    """10 comments → only the newest 3 appear (Nacharbeit-2 PR #489: 5 -> 3,
-    um Platz fuer den hoeheren Anweisungs-Cap freizumachen)."""
+    """10 comments → only the newest 3 appear (rework-2 PR #489: 5 -> 3,
+    to make room for the higher instruction cap)."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -194,7 +194,7 @@ async def test_recovery_context_ignores_message_type(session: AsyncSession):
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
-    await _create_comment(session, task.id, "message", "Hallo, wie geht's?")
+    await _create_comment(session, task.id, "message", "Hallo, wie geht's?")  # lang-de-ok: German operator comment as data
 
     result = await build_recovery_context(session, task)
 
@@ -204,13 +204,13 @@ async def test_recovery_context_ignores_message_type(session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_recovery_context_includes_sixth_operator_comment(session: AsyncSession):
-    """W0.3: 6 Operator-Kommentare vor einem Requeue -> der 6. (neueste) steht im Prompt.
+    """W0.3: 6 operator comments before a requeue -> the 6th (newest) is in the prompt.
 
-    Vorher rot gegen die alte Funktion verifiziert (relevant_types kannte weder
-    `message` noch `handoff` -> alle 6 fielen komplett raus, `result is None`).
-    Prueft nebenbei auch die Postfach-Hinweiszeile (DoD-Punkt 1): von 6
-    Operator-Kommentaren werden nur die letzten 3 ungekuerzt gezeigt, die
-    Hinweiszeile muss die echte Zahl der uebrigen 3 nennen.
+    Verified red against the old function beforehand (relevant_types knew neither
+    `message` nor `handoff` -> all 6 dropped out completely, `result is None`).
+    Also checks the mailbox hint line (DoD point 1): of 6
+    operator comments only the last 3 are shown unabridged, the
+    hint line must name the real number of the remaining 3.
     """
     from app.services.dispatch import build_recovery_context
 
@@ -230,10 +230,10 @@ async def test_recovery_context_includes_sixth_operator_comment(session: AsyncSe
     result = await build_recovery_context(session, task)
 
     assert result is not None
-    assert "Anweisung 6: mach X statt Y" in result
-    # W4 (Nacharbeit PR #489): `assert "3" in result` war zahnlos — die "3"
-    # steckt auch in Zeitstempeln und der Task-UUID, ein falscher Zaehlwert
-    # (z.B. wegen M2) waere hier nicht aufgefallen. Voller erwarteter Satz.
+    assert "Anweisung 6: mach X statt Y" in result  # lang-de-ok: German operator comment as data
+    # W4 (rework PR #489): `assert "3" in result` was toothless — the "3"
+    # also appears in timestamps and the task UUID, a wrong count value
+    # (e.g. because of M2) would not have been noticed here. Full expected sentence.
     assert (
         f"**Postfach:** 3 weitere Anweisungen/Fortschrittseintraege nicht in "
         f"diesem Kontext -> `mc task-get {task.id}`"
@@ -242,15 +242,15 @@ async def test_recovery_context_includes_sixth_operator_comment(session: AsyncSe
 
 @pytest.mark.asyncio
 async def test_recovery_context_operator_comment_full_multiline_content(session: AsyncSession):
-    """Ein mehrzeiliger Operator-Kommentar kommt vollstaendig an, nicht nur Zeile 1."""
+    """A multi-line operator comment arrives completely, not just line 1."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
 
     multiline = (
-        "Bitte zuerst die Migration pruefen.\n"
-        "Danach den Endpunkt gegen den neuen Vertrag testen.\n"
-        "Erst wenn beides gruen ist: PR aufmachen."
+        "Bitte zuerst die Migration pruefen.\n"  # lang-de-ok: German operator comment as data
+        "Danach den Endpunkt gegen den neuen Vertrag testen.\n"  # lang-de-ok: German operator comment as data
+        "Erst wenn beides gruen ist: PR aufmachen."  # lang-de-ok: German operator comment as data
     )
     await _create_comment(session, task.id, "message", multiline, author_type="user")
 
@@ -264,17 +264,17 @@ async def test_recovery_context_operator_comment_full_multiline_content(session:
 async def test_recovery_context_single_overlong_operator_comment_gets_truncated_not_dropped(
     session: AsyncSession,
 ):
-    """B1 (Nacharbeit PR #489): der alte Gesamt-Cap griff bei genau einem
-    uebrig gebliebenen Kommentar gar nicht — die Schleife brach ab statt zu
-    kuerzen (`len(remaining) <= 1`). Rex hat gemessen: ein einzelner
-    20000-Zeichen-Operator-Kommentar ergab 20423 Zeichen Recovery-Kontext.
-    Fix: Per-Kommentar-Cap mit sichtbarem `[...gekuerzt]`-Marker (Idiom aus
-    `_load_feedback()`). Der Kommentar darf nicht mehr vollstaendig
-    durchschlagen, aber auch nicht spurlos verschwinden.
+    """B1 (rework PR #489): the old total cap did not apply at all when exactly one
+    comment was left — the loop aborted instead of
+    truncating (`len(remaining) <= 1`). The reviewer measured: a single
+    20000-character operator comment produced 20423 characters of recovery context.
+    Fix: per-comment cap with a visible `[...gekuerzt]` marker (idiom from
+    `_load_feedback()`). The comment may no longer
+    come through in full, but also not vanish without trace.
 
-    Nacharbeit-3 PR #489: bei genau einem Kommentar ist dieser automatisch
-    der juengste -> Cap ist jetzt OPERATOR_LEAD_LATEST_MAX_CHARS (1200), nicht
-    mehr der alte einheitliche Per-Item-Cap (800).
+    Rework-3 PR #489: with exactly one comment it is automatically
+    the newest -> the cap is now OPERATOR_LEAD_LATEST_MAX_CHARS (1200), no longer
+    the old uniform per-item cap (800).
     """
     from app.services.dispatch import build_recovery_context
     from app.services.task_context_builder import OPERATOR_LEAD_LATEST_MAX_CHARS
@@ -287,11 +287,11 @@ async def test_recovery_context_single_overlong_operator_comment_gets_truncated_
     result = await build_recovery_context(session, task)
 
     assert result is not None
-    # Nicht der volle 20000-Zeichen-Kommentar landet im Kontext ...
+    # Not the full 20000-character comment lands in the context ...
     assert huge not in result
     assert len(result) < 2000
-    # ... aber der Anfang schon (Kommentar verschwindet nicht komplett) plus
-    # sichtbarer Kuerzungsmarker und Verweis, wo der Rest steht.
+    # ... but the beginning does (comment does not vanish completely) plus a
+    # visible truncation marker and a pointer to where the rest is.
     assert "X" * OPERATOR_LEAD_LATEST_MAX_CHARS in result
     assert "[...gekuerzt]" in result
     assert f"mc task-get {task.id}" in result
@@ -301,23 +301,23 @@ async def test_recovery_context_single_overlong_operator_comment_gets_truncated_
 async def test_recovery_context_operator_block_caps_each_comment_not_whole_block(
     session: AsyncSession,
 ):
-    """M2 (Nacharbeit PR #489): mehrere ueberlange Kommentare -> jeder muss im
-    Prompt auftauchen (gekuerzt), keiner darf komplett fallen. Das alte
-    Alles-oder-nichts liess bei Ueberschreitung des Gesamt-Caps die aelteste
-    Anweisung komplett verschwinden; `shown_count` zaehlte trotzdem die
-    ungekuerzte Rohliste, wodurch die Postfach-Zeile und die tatsaechlich
-    gezeigten Kommentare auseinanderliefen.
+    """M2 (rework PR #489): several overlong comments -> each must appear in the
+    prompt (truncated), none may drop out completely. The old
+    all-or-nothing let the oldest instruction vanish completely when the total
+    cap was exceeded; `shown_count` still counted the
+    untruncated raw list, so the mailbox line and the actually
+    shown comments diverged.
 
-    Nacharbeit-2 PR #489: bei COMMENT_LIMIT=3 und PER_ITEM_MAX_CHARS=800
-    sprengten 3 gleichzeitig ueberlange Kommentare rechnerisch immer den
-    Gesamt-Cap (3 * 814 Zeichen (Cap + Kuerzungsmarker) + Header > 1800) —
-    das war der zweite Befund aus der Rueckfrage an den Operator.
+    Rework-2 PR #489: with COMMENT_LIMIT=3 and PER_ITEM_MAX_CHARS=800
+    3 simultaneously overlong comments always blew the total
+    cap arithmetically (3 * 814 characters (cap + truncation marker) + header > 1800) —
+    that was the second finding from the follow-up question to the operator.
 
-    Nacharbeit-3 PR #489: der Operator hat entschieden, dass die Verteilung
-    falsch war, nicht die Obergrenze — juengster Kommentar bis 1200, aeltere
-    je 250. Dieser Test verifiziert jetzt genau das: die beiden aelteren
-    Kommentare (oldest, middle) werden auf OPERATOR_LEAD_OLDER_MAX_CHARS
-    gekuerzt, der juengste bleibt unangetastet (er ist ohnehin kurz).
+    Rework-3 PR #489: the operator decided that the distribution
+    was wrong, not the upper limit — newest comment up to 1200, older ones
+    250 each. This test now verifies exactly that: the two older
+    comments (oldest, middle) are truncated to OPERATOR_LEAD_OLDER_MAX_CHARS,
+    the newest stays untouched (it is short anyway).
     """
     from app.services.dispatch import build_recovery_context
     from app.services.task_context_builder import OPERATOR_LEAD_OLDER_MAX_CHARS
@@ -335,36 +335,36 @@ async def test_recovery_context_operator_block_caps_each_comment_not_whole_block
     result = await build_recovery_context(session, task)
 
     assert result is not None
-    # Alle 3 sind vertreten (per-Kommentar-Anfang), keiner ist spurlos weg —
-    # das war genau der Bug, den B1/M2 beheben.
+    # All 3 are represented (per-comment beginning), none is gone without trace —
+    # that was exactly the bug B1/M2 fix.
     assert "A" * OPERATOR_LEAD_OLDER_MAX_CHARS in result
     assert "B" * OPERATOR_LEAD_OLDER_MAX_CHARS in result
     assert newest in result
-    # Aber die ueberlangen nicht ungekuerzt (jeder ist laenger als der aeltere Cap).
+    # But the overlong ones not untruncated (each is longer than the older cap).
     assert oldest not in result
     assert middle not in result
     assert result.count("[...gekuerzt]") == 2
     assert f"mc task-get {task.id}" in result
-    # Es gibt keinen Postfach-Hinweis mehr — alle 3 Operator-Kommentare
-    # (== Gesamtzahl passend zum Filter) sind tatsaechlich im Prompt, nur
-    # gekuerzt, nicht weggelassen.
+    # There is no mailbox hint any more — all 3 operator comments
+    # (== total matching the filter) are actually in the prompt, only
+    # truncated, not omitted.
     assert "**Postfach:**" not in result
 
 
 @pytest.mark.asyncio
 async def test_recovery_context_excludes_system_generated_message_and_handoff(session: AsyncSession):
-    """Automatisch erzeugte system-Kommentare (author_type='system') sind keine
-    Anweisungen und duerfen nicht im Operator-/Lead-Block auftauchen — selbst
-    wenn ihr comment_type zufaellig 'message' oder 'handoff' ist (z.B. der
-    System-Handoff beim Human-Review-Uebergang, oder der System-Message-
-    Callback bei Subtask-Abschluss)."""
+    """Automatically generated system comments (author_type='system') are not
+    instructions and must not appear in the operator/lead block — even
+    if their comment_type happens to be 'message' or 'handoff' (e.g. the
+    system handoff at the human-review transition, or the system message
+    callback on subtask completion)."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
 
     await _create_comment(
         session, task.id, "handoff",
-        "Human-Review angefordert fuer 'X' — wartet auf Mark (kein Agent-Reviewer dispatcht).",
+        "Human-Review angefordert fuer 'X' — wartet auf den Operator (kein Agent-Reviewer dispatcht).",  # lang-de-ok: German system comment as data
         author_type="system",
     )
     await _create_comment(
@@ -372,7 +372,7 @@ async def test_recovery_context_excludes_system_generated_message_and_handoff(se
         "Callback: Root-Task abgeschlossen (done).",
         author_type="system",
     )
-    # Ein echter Operator-Kommentar muss trotzdem durchkommen.
+    # A real operator comment must still come through.
     await _create_comment(session, task.id, "message", "Echte Anweisung vom Operator", author_type="user")
 
     result = await build_recovery_context(session, task)
@@ -383,7 +383,7 @@ async def test_recovery_context_excludes_system_generated_message_and_handoff(se
     assert "Echte Anweisung vom Operator" in result
 
 
-# ── Nacharbeit-2 PR #489: Checkliste (nur offen, max 10) + Reihenfolge ─────
+# ── Rework-2 PR #489: checklist (open only, max 10) + order ─────
 
 
 async def _create_checklist_item(
@@ -405,8 +405,8 @@ async def _create_checklist_item(
 
 @pytest.mark.asyncio
 async def test_recovery_context_checklist_hides_done_items(session: AsyncSession):
-    """Erledigte Checklist-Items gehoeren nicht in den Recovery-Prompt — nur
-    offene (pending/in_progress) werden gezeigt."""
+    """Completed checklist items do not belong in the recovery prompt — only
+    open ones (pending/in_progress) are shown."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -425,16 +425,16 @@ async def test_recovery_context_checklist_hides_done_items(session: AsyncSession
 
 @pytest.mark.asyncio
 async def test_recovery_context_checklist_caps_open_items_at_10(session: AsyncSession):
-    """40 Checklist-Items, 28 davon done verstreut, 12 offen -> nur die ersten
-    10 offenen werden gezeigt, danach eine Hinweiszeile mit der echten Zahl
-    der uebrigen (2). Done-Items zaehlen nirgends mit."""
+    """40 checklist items, 28 of them done scattered, 12 open -> only the first
+    10 open ones are shown, followed by a hint line with the real number
+    of the remaining ones (2). Done items are not counted anywhere."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
 
-    # Jedes 3. Item bleibt offen (13 Positionen von 40 sind offen -> 12 offen
-    # + 1 done je Dreiergruppe passt nicht exakt; wir bauen es explizit:
-    # 28 done + 12 pending, done vor jedem 3. pending gemischt).
+    # Every 3rd item stays open (13 positions of 40 are open -> 12 open
+    # + 1 done per group of three does not fit exactly; we build it explicitly:
+    # 28 done + 12 pending, done mixed in before every 3rd pending).
     order = 0
     open_count = 0
     for i in range(40):
@@ -453,18 +453,18 @@ async def test_recovery_context_checklist_caps_open_items_at_10(session: AsyncSe
     assert result.count("[ ]") == 10
     assert "... und 2 weitere" in result
     assert f"mc task-get {task.id}" in result
-    # DoD (Nacharbeit-2 PR #489): "40 Checklist-Eintraege -> Kontext bleibt
-    # unter 2500 Zeichen" — dieses Szenario (Checkliste ohne Kommentare) ist
-    # der exakte Wortlaut dieses DoD-Punkts.
-    assert len(result) < 2500, f"Checklist-only context zu gross: {len(result)} Zeichen"
+    # DoD (rework-2 PR #489): "40 checklist entries -> context stays
+    # under 2500 characters" — this scenario (checklist without comments) is
+    # the exact wording of this DoD point.
+    assert len(result) < 2500, f"Checklist-only context too large: {len(result)} characters"
 
 
 @pytest.mark.asyncio
 async def test_recovery_context_checklist_hint_names_done_count_too(session: AsyncSession):
-    """B6 (Nacharbeit-4 PR #489): 28 erledigte / 12 offene -> die Hinweiszeile
-    nennt beide Zahlen, nicht nur die verdeckten offenen. Vorher stand ueber
-    die 28 erledigten kein Wort, obwohl sie komplett aus `open_items`
-    herausgefiltert wurden, bevor irgendeine Zaehlung ansetzt."""
+    """B6 (rework-4 PR #489): 28 done / 12 open -> the hint line
+    names both numbers, not only the hidden open ones. Before, there was not a word about
+    the 28 done ones, although they were filtered out of `open_items`
+    completely before any counting starts."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -486,9 +486,9 @@ async def test_recovery_context_checklist_hint_names_done_count_too(session: Asy
 async def test_recovery_context_checklist_hint_shows_done_even_without_hidden_open(
     session: AsyncSession,
 ):
-    """B6: alle offenen Items passen ins Limit (keine verdeckten offenen),
-    aber es gibt erledigte Items — die Hinweiszeile muss trotzdem erscheinen,
-    sonst verschwinden die Erledigten weiterhin spurlos."""
+    """B6: all open items fit the limit (no hidden open ones),
+    but there are done items — the hint line must still appear,
+    otherwise the done ones keep vanishing without trace."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -508,11 +508,11 @@ async def test_recovery_context_checklist_hint_shows_done_even_without_hidden_op
 async def test_recovery_context_checklist_hint_shows_with_zero_open_items(
     session: AsyncSession,
 ):
-    """B6-Rest (Nacharbeit-5 PR #489): 12 erledigte / 0 offene Items + ein
-    progress-Kommentar. `shown_items` ist leer (keine offenen Items), also
-    hing die Hinweiszeile bisher komplett im toten `if shown_items:`-Zweig
-    und erschien nie, obwohl `done_count` == 12 ist. Die Zeile muss auch bei
-    null offenen Items erscheinen."""
+    """B6 rest (rework-5 PR #489): 12 done / 0 open items + a
+    progress comment. `shown_items` is empty (no open items), so
+    the hint line used to hang completely in the dead `if shown_items:` branch
+    and never appeared, although `done_count` == 12. The line must also appear with
+    zero open items."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -531,11 +531,11 @@ async def test_recovery_context_checklist_hint_shows_with_zero_open_items(
 async def test_recovery_context_only_done_items_no_comments_not_none(
     session: AsyncSession,
 ):
-    """B6-Rest (Nacharbeit-5 PR #489): 8 erledigte / 0 offene Items, keine
-    Kommentare. Die alte Fruehruecklkehr (`if not comments and not open_items
-    and not operator_comments: return None`) kennt `done_count` nicht und
-    lieferte hier `None` — kompletter Recovery-Kontext-Verlust fuer eine
-    Karte, die ausschliesslich erledigte Items hat."""
+    """B6 rest (rework-5 PR #489): 8 done / 0 open items, no
+    comments. The old early return (`if not comments and not open_items
+    and not operator_comments: return None`) does not know `done_count` and
+    returned `None` here — complete recovery-context loss for a
+    card that has only done items."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -553,10 +553,10 @@ async def test_recovery_context_only_done_items_no_comments_not_none(
 async def test_recovery_context_progress_snippet_marks_truncation_over_180_chars(
     session: AsyncSession,
 ):
-    """B7 (Nacharbeit-4 PR #489): der Fortschritts-Block kuerzte bisher auf
-    Zeile 1 + 180 Zeichen, ohne Marker — wortwoertlich derselbe Bug wie im
-    Anweisungs-Block, nur eine Zeile tiefer. Jetzt bekommt ein gekuerzter
-    Eintrag denselben sichtbaren Marker plus Verweis."""
+    """B7 (rework-4 PR #489): the progress block used to truncate to
+    line 1 + 180 characters, without a marker — literally the same bug as in the
+    instruction block, just one line deeper. Now a truncated
+    entry gets the same visible marker plus pointer."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -577,8 +577,8 @@ async def test_recovery_context_progress_snippet_marks_truncation_over_180_chars
 async def test_recovery_context_progress_snippet_marks_truncation_on_multiline(
     session: AsyncSession,
 ):
-    """B7: auch das stille Abschneiden nachfolgender Zeilen (Zeile 1 ist kurz,
-    aber es gibt eine Zeile 2+) ist Kuerzung und muss sichtbar sein."""
+    """B7: silently cutting off following lines too (line 1 is short,
+    but there is a line 2+) is truncation and must be visible."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -597,8 +597,8 @@ async def test_recovery_context_progress_snippet_marks_truncation_on_multiline(
 
 @pytest.mark.asyncio
 async def test_recovery_context_progress_snippet_no_marker_when_short(session: AsyncSession):
-    """B7 Gegenprobe: ein kurzer einzeiliger Fortschritts-Kommentar bleibt wie
-    er ist — kein Marker, wenn nichts gekuerzt wurde."""
+    """B7 control test: a short single-line progress comment stays as
+    it is — no marker if nothing was truncated."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -613,9 +613,9 @@ async def test_recovery_context_progress_snippet_no_marker_when_short(session: A
 
 @pytest.mark.asyncio
 async def test_recovery_context_block_order_instructions_checklist_progress(session: AsyncSession):
-    """Nacharbeit-2 PR #489, Scope-Punkt 4: Reihenfolge im Recovery-Kontext
-    ist Anweisungen -> Checkliste -> Fortschritt. Was der Agent tun soll,
-    steht oben."""
+    """Rework-2 PR #489, scope point 4: order in the recovery context
+    is instructions -> checklist -> progress. What the agent should do
+    stands at the top."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -636,13 +636,13 @@ async def test_recovery_context_block_order_instructions_checklist_progress(sess
 async def test_recovery_context_typical_multipart_instruction_survives_complete(
     session: AsyncSession,
 ):
-    """Nacharbeit-2 PR #489: eine typische mehrteilige Anweisung (6 kurze
-    nummerierte Schritte, hier ~740 Zeichen) kommt vollstaendig an, nicht nur
-    Schritt 1 + Haelfte von Schritt 2 wie beim alten 180/250-Zeichen-Cap.
+    """Rework-2 PR #489: a typical multi-part instruction (6 short
+    numbered steps, here ~740 characters) arrives completely, not just
+    step 1 + half of step 2 as with the old 180/250-character cap.
 
-    Nacharbeit-3 PR #489: als einziger (= juengster) Kommentar liegt sie
-    unter OPERATOR_LEAD_LATEST_MAX_CHARS (1200) statt dem frueheren
-    einheitlichen Per-Item-Cap (800) — bleibt also weiterhin unangetastet."""
+    Rework-3 PR #489: as the only (= newest) comment it is
+    under OPERATOR_LEAD_LATEST_MAX_CHARS (1200) instead of the earlier
+    uniform per-item cap (800) — so it stays untouched."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -650,7 +650,7 @@ async def test_recovery_context_typical_multipart_instruction_survives_complete(
     steps = "\n".join(
         f"{i}. " + ("Detail zu Schritt " + str(i) + " ") * 6 for i in range(1, 7)
     ).rstrip()  # build_recovery_context strips comment content before rendering it
-    assert len(steps) < 800, f"Fixture zu lang fuer den Test: {len(steps)}"
+    assert len(steps) < 800, f"Fixture too long for the test: {len(steps)}"
     await _create_comment(session, task.id, "message", steps, author_type="user")
 
     result = await build_recovery_context(session, task)
@@ -664,15 +664,15 @@ async def test_recovery_context_typical_multipart_instruction_survives_complete(
 async def test_recovery_context_overlong_2000_char_instruction_capped_at_1200_with_pointer(
     session: AsyncSession,
 ):
-    """DoD (Nacharbeit-3 PR #489, korrigiert gegenueber der urspruenglichen
-    Karte): der Punkt 'eine 2000-Zeichen-Anweisung kommt vollstaendig an' war
-    mathematisch unmoeglich, sobald ein Per-Item-Cap existiert. Der korrigierte
-    Wortlaut: eine 2000-Zeichen-Anweisung mit sechs nummerierten Schritten
-    kommt mit ihren ersten 1200 Zeichen an (sie ist als einziger Kommentar
-    automatisch die juengste -> OPERATOR_LEAD_LATEST_MAX_CHARS), gefolgt vom
-    `[...gekuerzt]`-Marker UND einem ausdruecklichen Verweis, wo der Rest
-    steht (`mc task-get <id>`). Gekuerzt ist in Ordnung, stillschweigend
-    gekuerzt nicht."""
+    """DoD (rework-3 PR #489, corrected compared with the original
+    card): the point 'a 2000-character instruction arrives completely' was
+    mathematically impossible as soon as a per-item cap exists. The corrected
+    wording: a 2000-character instruction with six numbered steps
+    arrives with its first 1200 characters (as the only comment it is
+    automatically the newest -> OPERATOR_LEAD_LATEST_MAX_CHARS), followed by the
+    `[...gekuerzt]` marker AND an explicit pointer to where the rest
+    is (`mc task-get <id>`). Truncated is fine, silently
+    truncated is not."""
     from app.services.dispatch import build_recovery_context
     from app.services.task_context_builder import OPERATOR_LEAD_LATEST_MAX_CHARS
 
@@ -693,25 +693,25 @@ async def test_recovery_context_overlong_2000_char_instruction_capped_at_1200_wi
 
 @pytest.mark.asyncio
 async def test_recovery_context_heavy_scenario_measured_for_pr_text(session: AsyncSession):
-    """Scope-Punkt 5 / DoD 'Messwert im PR-Text' (Nacharbeit-2 PR #489):
-    schweres Szenario — 40 Checklist-Eintraege (davon 12 offen), 5
-    Fortschritts-Kommentare (nur die neuesten 3 werden gerendert), 3
-    Operator-/Lead-Anweisungen am Per-Item-Cap.
+    """Scope point 5 / DoD 'measured value in the PR text' (rework-2 PR #489):
+    hard scenario — 40 checklist entries (12 of them open), 5
+    progress comments (only the newest 3 are rendered), 3
+    operator/lead instructions at the per-item cap.
 
-    Nacharbeit-3 PR #489 (Aufloesung der Rueckfrage aus Thread 8a913a45):
-    der gleiche 800er-Cap fuer alle drei Kommentare war der Fehler — 3 x 800
-    = 2400 Rohzeichen gegen den 1800er Gesamt-Cap konnte nie aufgehen, der
-    Gesamt-Cap griff dadurch strukturell immer statt als Notnetz. Der
-    Operator hat entschieden: nicht die Obergrenze war falsch, sondern die
-    Verteilung — juengster Kommentar bis OPERATOR_LEAD_LATEST_MAX_CHARS
-    (1200), die beiden aelteren je OPERATOR_LEAD_OLDER_MAX_CHARS (250). In
-    diesem Fixture sind die beiden aelteren Anweisungen (~840 Zeichen roh)
-    deutlich laenger als ihr 250er-Cap und werden gekuerzt, die juengste
-    (~840 Zeichen) bleibt unter ihrem 1200er-Cap vollstaendig erhalten.
-    Gemessener Wert nach dem Fix: 2678 Zeichen (vorher, mit dem gleichen
-    800er-Cap fuer alle drei: ~2900 Zeichen) — deutlich unter dem alten,
-    ungedeckelten Verhalten, das bei einem einzelnen ueberlangen Kommentar
-    allein >20000 Zeichen erreichen konnte."""
+    Rework-3 PR #489 (resolution of the follow-up question from thread 8a913a45):
+    the same 800 cap for all three comments was the mistake — 3 x 800
+    = 2400 raw characters against the 1800 total cap could never add up, the
+    total cap therefore applied structurally always instead of as a safety net. The
+    operator decided: not the upper limit was wrong, but the
+    distribution — newest comment up to OPERATOR_LEAD_LATEST_MAX_CHARS
+    (1200), the two older ones OPERATOR_LEAD_OLDER_MAX_CHARS (250) each. In
+    this fixture the two older instructions (~840 raw characters)
+    are clearly longer than their 250 cap and are truncated, the newest
+    (~840 characters) stays complete under its 1200 cap.
+    Measured value after the fix: 2678 characters (before, with the same
+    800 cap for all three: ~2900 characters) — clearly under the old,
+    uncapped behaviour, which with a single overlong comment
+    alone could reach >20000 characters."""
     from app.services.dispatch import build_recovery_context
 
     task = await _setup_board_and_task(session)
@@ -741,16 +741,16 @@ async def test_recovery_context_heavy_scenario_measured_for_pr_text(session: Asy
     result = await build_recovery_context(session, task)
 
     assert result is not None
-    # Regressions-Absicherung: deutlich unter dem alten ungedeckelten
-    # Verhalten (ein einzelner ueberlanger Kommentar allein konnte vorher
-    # >20000 Zeichen ergeben). Gemessener Wert nach der ungleichen Verteilung
-    # (Nacharbeit-3 PR #489, siehe PR-Text): 2678 Zeichen — Grenze mit etwas
-    # Puffer statt exakt am Messwert, damit der Test nicht bei jeder
-    # Nachkomma-Abweichung flackert.
-    assert len(result) < 2900, f"Heavy-scenario context zu gross: {len(result)} Zeichen"
+    # Regression guard: clearly under the old uncapped
+    # behaviour (a single overlong comment alone could previously
+    # yield >20000 characters). Measured value after the uneven distribution
+    # (rework-3 PR #489, see PR text): 2678 characters — limit with some
+    # buffer instead of exactly at the measured value, so the test does not
+    # flicker at every decimal deviation.
+    assert len(result) < 2900, f"Heavy-scenario context too large: {len(result)} characters"
     assert "[...gekuerzt]" in result
-    # Messwert fuer den PR-Text protokollieren.
-    print(f"\n[Nacharbeit-3 PR #489] Heavy-scenario Recovery-Kontext: {len(result)} Zeichen")
+    # Log the measured value for the PR text.
+    print(f"\n[Rework-3 PR #489] Heavy-scenario recovery context: {len(result)} characters")
 
 
 @pytest.mark.asyncio

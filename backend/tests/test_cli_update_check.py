@@ -32,8 +32,8 @@ def _installed(tool):
     return _MANIFEST[tool]["version"]
 
 
-# grok ist ein Host-Tool — run_check_once liest dessen installed-Version über
-# installed_version_host (Bridge). Im Test denselben Manifest-Stand liefern.
+# grok is a host tool — run_check_once reads its installed version via
+# installed_version_host (bridge). In the test deliver the same manifest state.
 async def _installed_host(tool):
     return _MANIFEST[tool]["version"]
 

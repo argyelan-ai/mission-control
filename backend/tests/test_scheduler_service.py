@@ -355,7 +355,7 @@ class TestSchedulerLockLifecycle:
         stop() — crash/OOM/SIGKILL) is stolen on the FIRST attempt: no
         waiting through LOCK_ACQUIRE_RETRY_DELAY_SECONDS or LOCK_TTL_SECONDS.
 
-        This is the "Uebernahme bei fehlendem Heartbeat mit kurzem Timeout"
+        This is the "takeover on missing heartbeat with a short timeout"
         requirement — it bounds worker-restart downtime to roughly
         LOCK_HEARTBEAT_TTL_SECONDS instead of the full 120s lock TTL.
         """
@@ -639,7 +639,7 @@ class TestSchedulerLockLifecycle:
     @pytest.mark.asyncio
     async def test_compare_and_expire_skips_when_not_owner(self, fake_redis):
         """Refresh must not extend a lock's TTL once it's no longer ours —
-        the other half of the 'expire nur bei eigenem Lock' requirement."""
+        the other half of the "expire only on own lock" requirement."""
         from app.redis_client import RedisKeys
         from app.services.scheduler import LOCK_TTL_SECONDS, SchedulerService
 
@@ -704,7 +704,7 @@ class TestSchedulerLockLifecycle:
         with patch("app.redis_client.get_redis", new=AsyncMock(return_value=AsyncMock())), \
              patch.object(svc, "_compare_and_expire", new=flaky_compare_and_expire), \
              patch("app.services.scheduler.asyncio.sleep", new=AsyncMock()):
-            await svc._refresh_lock_loop()  # darf NICHT raisen
+            await svc._refresh_lock_loop()  # must NOT raise
 
         assert len(call_log) == 2
 

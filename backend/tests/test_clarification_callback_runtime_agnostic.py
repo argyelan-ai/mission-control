@@ -61,7 +61,7 @@ async def _make_clarification_setup(*, agent_runtime: str = "host", has_gateway_
             action_type="clarification_question",
             description="Klaerungsfrage von Boss: Wie weiter?",
             payload={
-                "question": "Wie soll ich die stitch-skills installieren? Allowlist erweitern?",
+                "question": "How should I install the stitch-skills? Extend the allowlist?",
                 "options": ["A", "B", "C"],
             },
             status="pending",
@@ -104,7 +104,7 @@ async def test_clarification_resolved_posts_comment_for_host_runtime(
         )
         c = resolution_comments[0]
         assert "Allowlist erweitern" in c.content
-        assert "Wie soll ich die stitch-skills installieren" in c.content  # question quoted
+        assert "How should I install the stitch-skills" in c.content  # question quoted
         assert c.author_type == "user"
 
 
@@ -211,4 +211,4 @@ async def test_clarification_rejected_no_comment(auth_client: AsyncClient, fake_
                 TaskComment.comment_type == "resolution",
             )
         )).all()
-        assert len(comments) == 0, "Kein Comment bei rejected"
+        assert len(comments) == 0, "No comment on rejected"
