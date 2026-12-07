@@ -1,4 +1,4 @@
-"""Provider-neutrale Jarvis-Tools (ADR-061).
+"""Provider-neutral Jarvis tools (ADR-061).
 
 Each tool is a ``ToolSpec``: name, description, JSON schema of the parameters,
 an async handler and the set of channels on which it is available.
@@ -32,7 +32,7 @@ Handler = Callable[..., Awaitable[dict[str, Any]]]
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """Eine kanal-agnostische Tool-Definition."""
+    """A channel-agnostic tool definition."""
 
     name: str
     description: str
@@ -88,8 +88,8 @@ async def _dispatch_to_agent(
             "ok": False,
             "reason": "instruction_too_thin",
             "message": (
-                "Die Aufgabe ist mir zu knapp beschrieben, um sie direkt zu vergeben. "
-                "Beschreib mir etwas genauer, was der Agent tun soll."
+                "The job is too thinly described to hand out directly. "
+                "Ask for a bit more detail on what the agent should do."
             ),
         }
     try:
@@ -176,7 +176,7 @@ async def _get_task_result(client, channel: Channel, query: str) -> dict:
                 "ok": True,
                 "reason": "no_deliverables",
                 "task": task,
-                "message": "Der Task hat kein abgelegtes Ergebnis.",
+                "message": "The task has no stored result.",
             }
         return {
             "ok": True,
@@ -185,8 +185,8 @@ async def _get_task_result(client, channel: Channel, query: str) -> dict:
                 {
                     "title": d.get("title"),
                     "type": d.get("deliverable_type"),
-                    # 4000 Zeichen schuetzen den Realtime-Kontext; das
-                    # vollstaendige Zusammenfassen macht read_briefing.
+                    # 4000 characters protect the realtime context; the
+                    # full summary is read_briefing's job.
                     "content": (d.get("content") or "")[:4000],
                     "path": d.get("path"),
                 }
@@ -225,8 +225,8 @@ def _item_text(item: dict) -> str:
 def _event_text(event: dict) -> str:
     """A TaskEvent as a one-line read-aloud summary.
 
-    Reale Felder: from_status / to_status / changed_by / reason. Ein freies
-    ``message``/``event_type`` gewinnt, falls es je eins gibt.
+    Real fields: from_status / to_status / changed_by / reason. A free
+    ``message``/``event_type`` wins if there ever is one.
     """
     free = event.get("message") or event.get("event_type")
     if free:
@@ -294,10 +294,10 @@ async def _task_progress(client, channel: Channel, query: str) -> dict:
         return {"ok": False, "error": str(e)}
 
 
-#: Titel-Stichworte, unter denen die Briefing-Tasks im Board laufen. Der
-#: Scheduler legt sie taeglich neu an ("Morning Briefing - Tech & News Digest",
-#: "Morgenbriefing X-Trends") — beide Varianten sollen gefunden werden.
-_BRIEFING_KEYWORDS = ("briefing", "morgenbriefing")
+#: Title keywords under which the briefing tasks run on the board. The
+#: scheduler creates them daily ("Morning Briefing - Tech & News Digest" and a
+#: German-titled variant) — both variants must be found.
+_BRIEFING_KEYWORDS = ("briefing", "morgenbriefing")  # lang-de-ok: matches German task titles
 
 
 async def _summarize_text(text: str) -> dict:
@@ -314,11 +314,11 @@ async def _summarize_text(text: str) -> dict:
         return {"ok": False, "reason": "frontier_disabled"}
     try:
         return await frontier.ask_frontier(
-            "Fasse das folgende Morgenbriefing fuer eine gesprochene Wiedergabe "
-            "zusammen: die 3-5 wichtigsten Punkte, je ein Satz, ohne Vorrede, "
-            "ohne Meta-Kommentar. Deutsch.\n\n" + text[:16000]
+            "Summarise the following morning briefing for spoken delivery: "
+            "the 3-5 most important points, one sentence each, no preamble, "
+            "no meta commentary. Write the summary in German.\n\n" + text[:16000]
         )
-    except Exception as e:  # noqa: BLE001 — degradieren, nicht scheitern
+    except Exception as e:  # noqa: BLE001 — degrade, do not fail
         logger.exception("briefing summarize failed")
         return {"ok": False, "reason": "summarize_failed", "error": str(e)}
 
@@ -335,7 +335,7 @@ async def _read_briefing(client, channel: Channel) -> dict:
             return {
                 "ok": False,
                 "reason": "no_briefing_found",
-                "message": "Ich finde keinen Briefing-Task im Board.",
+                "message": "No briefing task found on the board.",
             }
 
         deliv = await client.get_deliverables(task["id"], include_content=True)
@@ -348,11 +348,11 @@ async def _read_briefing(client, channel: Channel) -> dict:
                 "ok": False,
                 "reason": "no_content",
                 "task": task,
-                "message": "Der Briefing-Task hat noch kein fertiges Dokument.",
+                "message": "The briefing task has no finished document yet.",
             }
 
-        # Laengstes Dokument gewinnt — Telegram-Kurzfassungen liegen als
-        # separate, kurze Deliverables am selben Task.
+        # Longest document wins — Telegram short versions are stored as
+        # separate, short deliverables on the same task.
         best = max(items, key=lambda d: len(d.get("content") or ""))
         text = best.get("content") or ""
 
@@ -459,7 +459,7 @@ def format_briefing_as_context(b: dict) -> str:
     guarantees. Kept terse on purpose — realtime system prompts have token
     limits and the "Lost in the Middle" effect kicks in past ~500 tokens.
 
-    Every item carries its age (``(vor N Tagen)`` / ``(heute)``) so the persona
+    Every item carries its age (``(N days ago)`` / ``(today)``) so the persona
     can never present stale data as current — the backend computes age_days
     from a verified date (frontmatter or strict id-timestamp), never guesses.
     Duplicate open tasks are annotated with their duplicate_count instead of
@@ -468,27 +468,27 @@ def format_briefing_as_context(b: dict) -> str:
     lines: list[str] = []
     tod = b.get("current_time_of_day_de")
     if tod:
-        lines.append(f"- Tageszeit: {tod}")
+        lines.append(f"- Time of day: {tod}")
     n_open = len(b.get("open_tasks") or [])
     n_appr = b.get("open_approvals_count", 0)
     on = b.get("agents_online", 0)
     off = b.get("agents_offline", 0)
-    lines.append(f"- Offen: {n_open} Tasks · {n_appr} Approvals · {on}/{on + off} Agents online")
+    lines.append(f"- Open: {n_open} tasks · {n_appr} approvals · {on}/{on + off} agents online")
 
     tasks = b.get("open_tasks") or []
     if tasks:
-        lines.append("- Top offene Tasks:")
+        lines.append("- Top open tasks:")
         for t in tasks[:5]:
             title = (t.get("title") or "").strip()[:60]
             assignee = t.get("assigned_to") or "unassigned"
             age = _age_suffix(t.get("age_days"))
             dup = t.get("duplicate_count") or 1
-            dup_note = f" [{dup}x im Board]" if dup > 1 else ""
+            dup_note = f" [{dup}x on the board]" if dup > 1 else ""
             lines.append(f"  · {title} [{t.get('status')}] → {assignee}{age}{dup_note}")
 
     lessons = b.get("recent_lessons") or []
     if lessons:
-        lines.append("- Neue Lessons:")
+        lines.append("- New lessons:")
         for l in lessons[:3]:
             title = (l.get("title") or l.get("path") or "")[:60]
             agent = l.get("agent") or "?"
@@ -497,7 +497,7 @@ def format_briefing_as_context(b: dict) -> str:
 
     writes = b.get("recent_writes") or []
     if writes:
-        lines.append("- Letzte Vault-Writes:")
+        lines.append("- Latest vault writes:")
         for w in writes[:3]:
             path = (w.get("path") or "")[-50:]
             agent = w.get("agent") or "?"
@@ -507,24 +507,24 @@ def format_briefing_as_context(b: dict) -> str:
     staleness = b.get("staleness_summary") or {}
     note = staleness.get("note")
     if note:
-        lines.append(f"- Aktualitaet: {note}")
+        lines.append(f"- Freshness: {note}")
 
     return "\n".join(lines)
 
 
 def _age_suffix(age_days: int | None) -> str:
-    """Render an age_days value as a short German suffix, e.g. ' (vor 3 Tagen)'.
+    """Render an age_days value as a short suffix, e.g. ' (3 days ago)'.
 
-    Returns '' when the age is unknown — the persona is instructed to treat a
-    missing age as "no reliable date, say so" rather than silently omitting it.
+    Returns ' (date unknown)' when the age is unknown — the persona is
+    instructed to say so rather than silently omitting it.
     """
     if age_days is None:
-        return " (Datum unbekannt)"
+        return " (date unknown)"
     if age_days == 0:
-        return " (heute)"
+        return " (today)"
     if age_days == 1:
-        return " (vor 1 Tag)"
-    return f" (vor {age_days} Tagen)"
+        return " (1 day ago)"
+    return f" ({age_days} days ago)"
 
 
 async def _deliver_to_telegram(
@@ -666,7 +666,7 @@ async def _show_task(
             if not target:
                 return {"ok": False, "reason": "nothing_found", "query": query}
         else:
-            return {"ok": False, "reason": "missing_argument", "hint": "task_id oder query angeben"}
+            return {"ok": False, "reason": "missing_argument", "hint": "pass task_id or query"}
 
         card_data = {
             "task_id": target.get("id") or task_id,
@@ -698,7 +698,7 @@ async def _highlight_graph(
         return {
             "ok": False,
             "reason": "desk_only",
-            "message": "Graph-Highlight ist nur am Schreibtisch (Voice-Frontend) verfuegbar.",
+            "message": "Graph highlight is only available at the desk (voice frontend).",
         }
     filter: dict[str, str] = {}
     if agent:
@@ -708,7 +708,7 @@ async def _highlight_graph(
     if tag:
         filter["tag"] = tag
     if not filter:
-        return {"ok": False, "error": "Mindestens ein Filter (agent/type/tag) noetig"}
+        return {"ok": False, "error": "At least one filter (agent/type/tag) is required"}
     try:
         return await client.voice_graph_highlight(filter)
     except Exception as e:
@@ -717,7 +717,7 @@ async def _highlight_graph(
 
 
 # ────────────────────────────────────────────────────────────────────────
-# Tool-Registry
+# Tool registry
 # ────────────────────────────────────────────────────────────────────────
 
 _STR = {"type": "string"}
@@ -727,8 +727,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="create_task",
         description=(
-            "Erstellt einen MC-Task. assigned_agent_name optional (z.B. 'Cody'), "
-            "sonst geht der Task an Boss zur Orchestrierung. "
+            "Creates an MC task. assigned_agent_name is optional (e.g. 'Cody'); "
+            "otherwise the task goes to Boss for orchestration. "
             "Priority: low|medium|high|critical."
         ),
         parameters={
@@ -746,13 +746,13 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="dispatch_to_agent",
         description=(
-            "Weist einem Agenten SOFORT einen Auftrag zu, sodass er direkt loslegt "
-            "(der normale MC-Dispatch startet die Session). Nutze das, wenn der "
-            "Operator will, dass jetzt jemand loslegt ('sag Cody, er soll…', 'lass "
-            "Sparky…'). Unterschied zu create_task: create_task legt nur einen "
-            "Backlog-Eintrag an (geht an Boss zur Orchestrierung), dispatch_to_agent "
-            "startet den genannten Agenten unmittelbar. agent_name ist PFLICHT und "
-            "muss ein realer Agent sein (Cody/Sparky/Rex/…). Priority: low|medium|high|critical."
+            "Gives an agent a job IMMEDIATELY so it starts right away (the normal "
+            "MC dispatch starts the session). Use it when the operator wants "
+            "someone to start now ('tell Cody to…', 'have Sparky…'). Difference "
+            "from create_task: create_task only adds a backlog entry (goes to Boss "
+            "for orchestration); dispatch_to_agent starts the named agent at once. "
+            "agent_name is REQUIRED and must be a real agent (Cody/Sparky/Rex/…). "
+            "Priority: low|medium|high|critical."
         ),
         parameters={
             "type": "object",
@@ -760,7 +760,7 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
                 "agent_name": _STR,
                 "instruction": {
                     "type": "string",
-                    "description": "Was der Agent tun soll — klar und vollstaendig formuliert.",
+                    "description": "What the agent should do — stated clearly and completely.",
                 },
                 "priority": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
             },
@@ -771,13 +771,14 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="ask_frontier",
         description=(
-            "Delegiert eine SCHWERE Frage (Analyse, Planung, Konzept, Wissensfrage, "
-            "Abwaegung) an ein starkes Denk-Modell und liefert dessen Antwort zurueck. "
-            "Nutze das, wenn der Operator etwas fragt, das echtes Nachdenken braucht "
-            "und NICHT aus dem Vault/Board beantwortbar ist (dafuer query_memory/"
-            "search_notes). Kuendige es dem Operator kurz an ('einen Moment, ich denk "
-            "kurz nach') und gib die Antwort danach in EIGENEN Worten kompakt wieder — "
-            "nicht wie ein Dokument vorlesen. context_hint optional fuer Zusatzkontext."
+            "Delegates a HARD question (analysis, planning, concept, knowledge "
+            "question, weighing options) to a strong reasoning model and returns its "
+            "answer. Use it when the operator asks something that needs real thinking "
+            "and CANNOT be answered from the vault/board (use query_memory/"
+            "search_notes for that). Give the operator a short heads-up (in German, "
+            "e.g. 'einen Moment, ich denk kurz nach') and then relay the answer "
+            "compactly in YOUR OWN words — not read out like a document. "
+            "context_hint is optional extra context."
         ),
         parameters={
             "type": "object",
@@ -792,16 +793,16 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name="list_open_tasks",
-        description="Listet alle offenen Aufgaben (inbox/in_progress/blocked/review).",
+        description="Lists all open tasks (inbox/in_progress/blocked/review).",
         parameters={"type": "object", "properties": {}},
         handler=_list_open_tasks,
     ),
     ToolSpec(
         name="list_tasks",
         description=(
-            "Listet Tasks des Boards. Ohne status: nur offene. Mit status "
-            "(inbox|in_progress|blocked|review|done|failed) gezielt filtern — "
-            "z.B. status='done' fuer 'was ist heute fertig geworden'. "
+            "Lists board tasks. Without status: open ones only. With status "
+            "(inbox|in_progress|blocked|review|done|failed) filter precisely — "
+            "e.g. status='done' for 'what got finished today'. "
             "limit default 10, max 50."
         ),
         parameters={
@@ -822,11 +823,10 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="get_task_result",
         description=(
-            "Liefert das ERGEBNIS eines Tasks (die abgelegten Deliverables), auch "
-            "wenn der Task schon abgeschlossen ist. Nutze das, wenn der Operator "
-            "fragt was bei etwas rausgekommen ist ('was hat der Researcher "
-            "gefunden?', 'zeig mir das Ergebnis von X'). query = Stichwort aus dem "
-            "Task-Titel."
+            "Returns the RESULT of a task (its stored deliverables), even when the "
+            "task is already finished. Use it when the operator asks what came out "
+            "of something ('what did the Researcher find?', 'show me the result "
+            "of X'). query = keyword from the task title."
         ),
         parameters={
             "type": "object",
@@ -838,10 +838,9 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="task_progress",
         description=(
-            "Zeigt, wie weit ein laufender Task ist (Checklisten-Fortschritt + "
-            "letzte Ereignisse). Nutze das bei 'wie weit ist Rex?', 'was macht "
-            "Sparky gerade?', 'ist X schon durch?'. query = Stichwort aus dem "
-            "Task-Titel oder Agent-Name."
+            "Shows how far a running task is (checklist progress + latest events). "
+            "Use it for 'how far is Rex?', 'what is Sparky doing right now?', "
+            "'is X done yet?'. query = keyword from the task title or agent name."
         ),
         parameters={
             "type": "object",
@@ -853,17 +852,17 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="read_briefing",
         description=(
-            "Liest das ECHTE Morgenbriefing vor — das vom Researcher erstellte "
-            "Dokument, nicht den Board-Status. Nutze das IMMER, wenn der Operator "
-            "nach dem Briefing oder Morgenbriefing fragt. Fuer 'was steht an' bzw. "
-            "einen Statusueberblick bleibt briefing() richtig."
+            "Reads out the REAL morning briefing — the document written by the "
+            "Researcher, not the board status. ALWAYS use it when the operator asks "
+            "for the briefing or morning briefing. For 'what's coming up' or a "
+            "status overview, briefing() stays correct."
         ),
         parameters={"type": "object", "properties": {}},
         handler=_read_briefing,
     ),
     ToolSpec(
         name="get_agent_status",
-        description="Status eines bestimmten Agents oder Uebersicht aller Agents.",
+        description="Status of one agent, or an overview of all agents.",
         parameters={
             "type": "object",
             "properties": {"agent_name": {"type": "string"}},
@@ -873,8 +872,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="query_memory",
         description=(
-            "Sucht in der Knowledge-Base. Nutze fuer Recall (z.B. 'was haben wir "
-            "letzte Woche entschieden'). Sende 1-2 Kern-Stichwoerter, keine Saetze."
+            "Searches the knowledge base. Use it for recall (e.g. 'what did we "
+            "decide last week'). Send 1-2 core keywords, not sentences."
         ),
         parameters={
             "type": "object",
@@ -886,7 +885,7 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="write_note",
         description=(
-            "Speichere eine Notiz/Lesson/Insight ins Vault. type: "
+            "Saves a note/lesson/insight to the vault. type: "
             "lesson|decision|knowledge|reference|journal|concept|weekly_review|note."
         ),
         parameters={
@@ -904,8 +903,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="search_notes",
         description=(
-            "Suche im Vault (FTS5 Full-Text-Search). Optionaler Filter auf agent "
-            "oder type. limit default 5, max 20."
+            "Searches the vault (FTS5 full-text search). Optional filter on agent "
+            "or type. limit default 5, max 20."
         ),
         parameters={
             "type": "object",
@@ -921,16 +920,16 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name="briefing",
-        description="Pre-Session Briefing aus Vault — was laeuft, was ist neu, was offen.",
+        description="Pre-session briefing from the vault — what is running, what is new, what is open.",
         parameters={"type": "object", "properties": {}},
         handler=_briefing,
     ),
     ToolSpec(
         name="deliver_to_telegram",
         description=(
-            "Schickt eine Datei aus dem Brain des Operators (PDF/Screenshot/Doc) "
-            "auf Telegram. Vorher selber per Stichwort suchen lassen. force_path "
-            "setzen, wenn der Operator schon DIE Datei gewaehlt hat."
+            "Sends a file from the operator's brain (PDF/screenshot/doc) to "
+            "Telegram. Let it search by keyword itself first. Set force_path when "
+            "the operator has already picked THE file."
         ),
         parameters={
             "type": "object",
@@ -946,8 +945,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="show_memory",
         description=(
-            "Zeigt dem Operator eine Vault-Notiz. Am Desk als Card im Voice-Drawer, "
-            "auf Telegram als Text-Zusammenfassung. Stichworte (1-3 Begriffe)."
+            "Shows the operator a vault note. At the desk as a card in the voice "
+            "drawer, on Telegram as a text summary. Keywords (1-3 terms)."
         ),
         parameters={
             "type": "object",
@@ -959,8 +958,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="show_url",
         description=(
-            "Zeigt dem Operator eine externe URL. Am Desk als Card, auf Telegram "
-            "als Link im Text."
+            "Shows the operator an external URL. At the desk as a card, on Telegram "
+            "as a link in the text."
         ),
         parameters={
             "type": "object",
@@ -972,8 +971,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="show_file",
         description=(
-            "Zeigt/findet eine Vault-Datei (PDF/Image/Doc). Am Desk als Card; auf "
-            "Telegram Metadaten + Hinweis, dass deliver_to_telegram sie verschickt."
+            "Shows/finds a vault file (PDF/image/doc). At the desk as a card; on "
+            "Telegram metadata + a hint that deliver_to_telegram sends it."
         ),
         parameters={
             "type": "object",
@@ -985,8 +984,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="show_task",
         description=(
-            "Zeigt einen Task. Entweder task_id oder query (Titel-Suche in offenen "
-            "Tasks). Am Desk als Card, auf Telegram als Text."
+            "Shows a task. Either task_id or query (title search in open tasks). "
+            "At the desk as a card, on Telegram as text."
         ),
         parameters={
             "type": "object",
@@ -997,8 +996,8 @@ ALL_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="highlight_graph",
         description=(
-            "Hebt Memory-Graph-Nodes im 3D-Frontend hervor (agent/type/tag). NUR "
-            "am Schreibtisch verfuegbar — auf Telegram nicht nutzbar."
+            "Highlights memory-graph nodes in the 3D frontend (agent/type/tag). "
+            "ONLY available at the desk — not usable on Telegram."
         ),
         parameters={
             "type": "object",
@@ -1047,12 +1046,12 @@ async def dispatch(
     """
     spec = BY_NAME.get(name)
     if spec is None:
-        return {"ok": False, "error": f"Unbekanntes Tool: {name}"}
+        return {"ok": False, "error": f"Unknown tool: {name}"}
     if not spec.available_on(channel):
         return {
             "ok": False,
             "reason": "unavailable_on_channel",
-            "message": f"Tool '{name}' ist auf {channel.label} nicht verfuegbar.",
+            "message": f"Tool '{name}' is not available on {channel.label}.",
         }
     # Feature gate (e.g. ask_frontier behind JARVIS_FRONTIER_ENABLED): even if the
     # tool is not in the schema, defensively catch it here instead of calling the handler.
@@ -1060,6 +1059,6 @@ async def dispatch(
         return {
             "ok": False,
             "reason": "tool_disabled",
-            "message": f"Tool '{name}' ist derzeit nicht aktiviert.",
+            "message": f"Tool '{name}' is currently not enabled.",
         }
     return await spec.handler(client, channel, **(arguments or {}))
