@@ -140,7 +140,7 @@ def test_heartbeat_body_keeps_context_pct_with_status(bridge, monkeypatch):
 
 
 # ── Nacharbeit H2 (21.09.2026): task_id must be the CURRENT turn, not the ──
-# previous one. Pruefbericht scratchpad/run2/07-pruefbericht.md: the old
+# previous one. review report scratchpad/run2/07-pruefbericht.md: the old
 # `_last_dispatched_task_id` is only assigned AFTER deliver_prompt(wait=True)
 # returns, so while a turn is running (the whole point of the heartbeat
 # reporting task_id) it still names the PREVIOUS task. `_turn_task_id` is the

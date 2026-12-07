@@ -121,7 +121,7 @@ describe("ModelCatalogSection", () => {
     const btn = await screen.findByRole("button", { name: /Create as runtime/ });
     await userEvent.click(btn);
 
-    // B2-ConfirmDialog statt window.confirm
+    // B2 ConfirmDialog instead of window.confirm
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: /^Create$/ }));
 

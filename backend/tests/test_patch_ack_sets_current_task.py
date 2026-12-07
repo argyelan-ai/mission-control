@@ -80,7 +80,7 @@ async def test_patch_ack_sets_current_task_id_for_board_lead(client: AsyncClient
         from app.models.agent import Agent
         fresh = await s.get(Agent, agent.id)
         assert fresh.current_task_id == task.id, (
-            f"current_task_id nicht gesetzt — Bug nicht gefixt! "
+            f"current_task_id not set — bug not fixed! "
             f"current_task_id={fresh.current_task_id}, expected={task.id}"
         )
 

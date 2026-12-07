@@ -331,7 +331,7 @@ async def test_enqueue_dedups_same_task_id(
     """M3 (Nacharbeit Lauf 2, 21.09.2026): re-enqueuing the SAME task_id
     while it is already sitting in the queue must not add a second copy —
     Guard 3 re-fires task.dispatch_queued on every 30s watchdog re-poll
-    while the agent is mid-turn (Pruefbericht M1), which used to RPUSH a
+    while the agent is mid-turn (review report M1), which used to RPUSH a
     fresh entry every time."""
     board, agent = await _seed_agent_with_queue(
         make_board, make_agent, make_task, fake_redis, queue_task_ids=[],

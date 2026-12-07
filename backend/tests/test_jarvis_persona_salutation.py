@@ -29,7 +29,7 @@ def test_fallback_without_name_still_builds():
 
 
 def test_placeholder_never_leaks():
-    """Der Template-Platzhalter darf in keiner Variante im Prompt landen."""
+    """The template placeholder must not end up in the prompt in any variant."""
     for name in ("Mark", None, ""):
         text = persona.build_instructions(VOICE, operator_name=name, frontier_enabled=False)
         assert "{operator}" not in text

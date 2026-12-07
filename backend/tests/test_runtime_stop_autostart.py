@@ -253,7 +253,7 @@ async def test_a_busy_agent_on_an_unrelated_host_does_not_block(async_session, a
     assert resp.status_code == 200, resp.text
 
 
-# ── 3. Riegel + Rand: Slot-Zeile, Cloud-Runtime ohne Host ───────────────────
+# ── 3. Guard + edge: slot row, cloud runtime without a host ───────────────────
 
 
 @pytest.mark.asyncio

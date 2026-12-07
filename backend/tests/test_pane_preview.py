@@ -101,7 +101,7 @@ def test_anchor_cuts_off_everything_from_earlier_turns():
     old answer ended up as the preview under the NEW message — the worst
     display error imaginable, because it does not look like an error.
 
-    Gebauter Strom statt Mitschnitt: die echten Aufzeichnungen beginnen jeweils
+    A built stream instead of a recording: the real recordings each begin
     with a fresh screen and have no older turn at all, so they could
     never prove that.
     """

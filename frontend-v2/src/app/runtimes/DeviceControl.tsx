@@ -949,7 +949,7 @@ export function DeviceModeStrip({
         </div>
       )}
 
-      {/* Nachziehen — Info-Blau, mit sichtbarem Fortschritt statt Spinner. */}
+      {/* Catching up — info blue, with visible progress instead of a spinner. */}
       {pending && (
         <div
           data-testid="device-pending"
@@ -1033,8 +1033,8 @@ export function DeviceModeStrip({
         <p className="text-[10px]" style={{ color: C.textDim }}>{t("readOnlyHint")}</p>
       )}
 
-      {/* Volle Ansicht: das Diagramm, das die Behauptung „gleich schnell"
-          belegt, statt sie nur zu behaupten. */}
+      {/* Full view: the chart that proves the claim "equally fast"
+          instead of just asserting it. */}
       {(
         <div
           data-testid="device-detail"

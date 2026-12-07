@@ -570,7 +570,7 @@ async def test_sabotage_probe_waiting_parent_rejects_loud_with_id_and_status(cli
     assert "waiting" in detail, "Message must name the current status"
     assert "--parent" in detail, "Message must name the way out (--parent)"
 
-    # Keine Waisenkarte entstanden
+    # No orphan card was created
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         tasks_after = (await s.exec(select(func.count()).select_from(Task))).one()
     assert tasks_after == tasks_before, "409 must not create a card"
@@ -778,7 +778,7 @@ async def test_lead_without_active_task_and_without_parent_refuses_before_create
     assert "no silent orphan card" in detail
     assert "--parent" in detail, (
         "The rejection must name the way out, otherwise the lead is again left "
-        "ohne Weg da (live incident 2026-08-06)"
+        "without a way out (live incident 2026-08-06)"
     )
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:

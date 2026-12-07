@@ -93,8 +93,8 @@ async def test_probe_sabotage_no_card_no_comment(client, fake_redis, bad_status)
 
     detail = resp.json().get("detail", "")
     assert resp.status_code == 409
-    assert str(parent) in detail, "Parent-ID fehlt im Klartext"
-    assert bad_status in detail, "Status fehlt im Klartext"
+    assert str(parent) in detail, "Parent ID missing in plain text"
+    assert bad_status in detail, "Status missing in plain text"
     assert t_after == t_before, "409 created a card anyway"
     assert c_after == c_before, "409 wrote a comment anyway"
 
@@ -238,7 +238,7 @@ async def test_probe_worker_without_active_task_bypasses_gate_via_parent(client,
     ownership being checked anywhere on the named parent.
     """
     board = await _mk_board("P3Board")
-    _, worker_token = await _mk_agent(board, "Worker", lead=False)  # KEINE aktive Karte
+    _, worker_token = await _mk_agent(board, "Worker", lead=False)  # NO active card
     target_id, _ = await _mk_agent(board, "Target", lead=False)
     someone_elses = await _mk_task(board, "Card of someone else", "in_progress")
 

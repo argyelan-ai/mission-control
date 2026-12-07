@@ -129,7 +129,7 @@ def test_sehr_grosse_zeile_am_ende_wird_trotzdem_gefunden(tmp_path):
 
     ts = tc.last_entry_timestamp(path)
 
-    assert ts is not None, "grosse letzte Zeile darf nicht durchrutschen"
+    assert ts is not None, "a large last line must not slip through"
     assert time.strftime("%Y-%m-%d", time.gmtime(ts)) == "2026-08-31"
 
 

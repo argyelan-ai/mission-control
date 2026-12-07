@@ -181,7 +181,7 @@ async def test_review_allowed_with_checkpoint(client):
             task_id=task_id,
             author_type="agent", author_agent_id=ids["dev_id"],
             comment_type="checkpoint",
-            content="- [x] Branch erstellt\n- [x] Tests geschrieben",
+            content="- [x] Branch created\n- [x] Tests written",
         )
         s.add_all([task, comment])
         await s.commit()

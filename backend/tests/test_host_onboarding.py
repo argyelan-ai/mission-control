@@ -478,7 +478,7 @@ async def test_onboarding_stores_role_and_reonboarding_without_role_keeps_it(aut
         hosts = (await auth_client.get("/api/v1/hosts")).json()
         assert len(hosts) == 1 and hosts[0]["role"] == "worker" and hosts[0]["kind"] == "ssh"
 
-        await _run_onboarding_and_wait(_params())  # ohne Rolle → bleibt worker
+        await _run_onboarding_and_wait(_params())  # no role → stays worker
         hosts = (await auth_client.get("/api/v1/hosts")).json()
         assert len(hosts) == 1 and hosts[0]["role"] == "worker"
 

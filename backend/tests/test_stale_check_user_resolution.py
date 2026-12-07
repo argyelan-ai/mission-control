@@ -135,7 +135,7 @@ async def test_agent_resolution_still_triggers_stale_promote(fake_redis):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         updated = await s.get(Task, task.id)
         assert updated.status == "review", (
-            f"Inverse-Regression: Agent-Resolution-Comment hat NICHT promotet; "
+            f"Inverse regression: agent resolution comment did NOT promote; "
             f"got {updated.status}; expected review (Phase-8 BUG-01 Safety-Net "
-            f"Path B muss intakt bleiben)."
+            f"Path B must stay intact)."
         )

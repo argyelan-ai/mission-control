@@ -99,7 +99,7 @@ def test_read_stream_inline_has_no_attachment(root, tmp_path):
     assert "attachment" not in resp.headers.get("content-disposition", "")
 
 
-# --- aktive Inhalte werden NIE inline ausgeliefert -------------------------
+# --- active content is NEVER served inline -------------------------
 #
 # The files browser serves files with extension-based MIME. As long as uploads had a
 # MIME allowlist this was harmless; since chat attachments accept ANY type

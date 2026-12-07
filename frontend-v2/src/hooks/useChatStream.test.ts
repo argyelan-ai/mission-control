@@ -280,7 +280,7 @@ describe("Live-Vorschau (preview) — eigenes Fach, nie Zeitachse", () => {
     expect(state.preview).toBeNull();
   });
 
-  it("verfaellt beim Sitzungswechsel", () => {
+  it("expires on a session switch", () => {
     let state = chatReducer(createInitialChatState(), preview("laeuft…"));
     state = chatReducer(state, { kind: "session_changed" });
     expect(state.preview).toBeNull();
@@ -514,7 +514,7 @@ describe("mixed blocks under one uuid (omp)", () => {
   });
 });
 
-describe("seedSequence — Historie vor bereits eingetroffenen Live-Zeilen", () => {
+describe("seedSequence — history before already-arrived live lines", () => {
   it("restores the order when a live line arrived before the history", () => {
     // Both sources start at the same time. With a WORKING agent,
     // a live line can arrive before the history answer — it then stood
@@ -544,13 +544,13 @@ describe("seedSequence — Historie vor bereits eingetroffenen Live-Zeilen", () 
   });
 });
 
-describe("seedSequence — veraltete Preview-Zeilen sterben beim Seed", () => {
+describe("seedSequence — stale preview lines die on seed", () => {
   const pv = (text: string, ts: string): PreviewEvent =>
     ({ kind: "preview", uuid: null, ts, text, source: "acp" });
   const pv2 = (text: string, ts: string): PreviewEvent =>
     ({ kind: "preview", uuid: null, ts, text, source: "acp" });
 
-  it("wirft gepufferte Preview-Zeilen der BEREITS fertigen Antwort weg (doppelte Antwort)", () => {
+  it("drops buffered preview lines of the ALREADY finished answer (duplicate answer)", () => {
     // Operator, 2026-09-14: after the end of the turn the answer showed twice — once
     // as message (history), once as LIVE PREVIEW (buffered preview
     // lines of the same answer; the previews/ file survives the turn).

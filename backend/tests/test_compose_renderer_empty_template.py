@@ -73,25 +73,25 @@ def test_plain_services_header_still_works():
     filled = EMPTY_TEMPLATE.replace(
         "services: {}",
         "services:\n"
-        "  mc-agent-vorhanden:\n"
+        "  mc-agent-existing:\n"
         "    <<: *claude-agent-base\n"
-        "    container_name: mc-agent-vorhanden\n",
+        "    container_name: mc-agent-existing\n",
     )
-    out = _insert_new_agent_blocks(filled, [("neu", None)], vault_writers=set())
+    out = _insert_new_agent_blocks(filled, [("new", None)], vault_writers=set())
 
     services = yaml.safe_load(out)["services"]
-    assert "mc-agent-vorhanden" in services and "mc-agent-neu" in services
+    assert "mc-agent-existing" in services and "mc-agent-new" in services
 
 
 def test_example_template_shipped_in_the_repo_is_agent_free():
     """The shipped template must contain NO agents — that is the whole
     purpose of the separation."""
-    assert EXAMPLE_TEMPLATE_PATH.exists(), f"Vorlage fehlt: {EXAMPLE_TEMPLATE_PATH}"
+    assert EXAMPLE_TEMPLATE_PATH.exists(), f"Template missing: {EXAMPLE_TEMPLATE_PATH}"
 
     text = EXAMPLE_TEMPLATE_PATH.read_text(encoding="utf-8")
     data = yaml.safe_load(text)
     assert data.get("services") in ({}, None), (
-        f"Die ausgelieferte Vorlage enthaelt Agenten: {list((data.get('services') or {}))}"
+        f"The shipped template contains agents: {list((data.get('services') or {}))}"
     )
 
     # An empty ``services`` alone is not enough: a ``container_name`` in
@@ -122,7 +122,7 @@ def test_full_cycle_empty_to_agent_and_back_stays_valid_compose():
     data = yaml.safe_load(pruned)
     assert isinstance(data.get("services"), dict), (
         "services must stay a mapping, otherwise docker compose rejects the "
-        f"Datei ab. Ergebnis:\n{pruned}"
+        f"file. Result:\n{pruned}"
     )
     assert data["services"] == {}, data["services"]
     # The siblings must survive the way back.

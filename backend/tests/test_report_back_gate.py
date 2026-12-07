@@ -469,7 +469,7 @@ provision_status="provisioned",
         await s.commit()
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
-        # Rex versucht done zu setzen
+        # The agent tries to set done
         r = await client.patch(
             f"/api/v1/agent/boards/{board_id}/tasks/{task_id}",
             json={"status": "done"},

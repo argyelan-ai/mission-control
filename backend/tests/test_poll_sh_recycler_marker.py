@@ -135,7 +135,7 @@ def _marker(work: Path) -> Path:
     return work / "marker"
 
 
-# ── Turn-Start: erfolgreiche Zustellung nullt die Recycler-Uhr ─────────────
+# ── Turn start: a successful delivery resets the recycler clock ─────────────
 
 def test_nudge_paste_touches_marker(tmp_path):
     """The core of the live incident: nudge pasted → marker MUST be fresh.

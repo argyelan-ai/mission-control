@@ -236,7 +236,7 @@ async def test_post_and_read_messages(auth_client: AsyncClient, async_session):
         f"/api/v1/groups/{gid}/messages", json={"text": "und weiter"}
     )
     assert resp.status_code == 201
-    assert resp.json()["mentions"] == ["alpha"]  # keine Mention → Lead
+    assert resp.json()["mentions"] == ["alpha"]  # no mention → lead
 
     listing = await auth_client.get(f"/api/v1/groups/{gid}/messages")
     assert listing.status_code == 200

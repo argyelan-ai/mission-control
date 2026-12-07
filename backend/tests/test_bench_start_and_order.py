@@ -1,10 +1,10 @@
-"""Bench round-2 user test (t2 MUSS-1, t2 SOLL-1, r1 NICE-7).
+"""Bench round-2 user test (t2 MUST-1, t2 SHOULD-1, r1 NICE-7).
 
-- MUSS-1: the dialog's default row "Aktives Modell (auto)" sends
+- MUST-1: the dialog's default row "Aktives Modell (auto)" sends
   ``label: ""`` on purpose (the backend fills it from the model it resolves
   at create time). The schema used to demand ``min_length=1`` and refused
   the request with a Pydantic 422 before the fill-in ever ran.
-- SOLL-1: entries were returned (and composed into the video) sorted by
+- SHOULD-1: entries were returned (and composed into the video) sorted by
   label, so "DeepSeek · Max" always came before "DeepSeek · Off" no matter
   in which order the operator added the rows. The row order is now stored
   (``bench_entries.position``) and every reader sorts by it.
@@ -47,7 +47,7 @@ def _body(models):
     }
 
 
-# ── MUSS-1: empty label on the auto row ───────────────────────────────────
+# ── MUST-1: empty label on the auto row ───────────────────────────────────
 
 
 
@@ -62,7 +62,7 @@ def _body(models):
 
 
 
-# ── SOLL-1: the operator's row order survives ─────────────────────────────
+# ── SHOULD-1: the operator's row order survives ─────────────────────────────
 
 
 

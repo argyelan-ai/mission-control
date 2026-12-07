@@ -31,7 +31,7 @@ from app.services.group_service import (
 
 @pytest.fixture(autouse=True)
 def _references_in_tmp(tmp_path: Path, monkeypatch):
-    """Kein Test schreibt je ins echte ~/.mc/references (Vault-Vorfall-Klasse)."""
+    """No test ever writes into the real ~/.mc/references (vault-incident class)."""
     monkeypatch.setattr(
         "app.services.reference_ingest.references_root", lambda: str(tmp_path)
     )

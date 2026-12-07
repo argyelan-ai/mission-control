@@ -215,10 +215,10 @@ def test_github_clone_extracts_from_multi_skill_monorepo(tmp_path, monkeypatch):
     assert (installed / "SKILL.md").exists()
     assert "shadcn-ui" in (installed / "SKILL.md").read_text()
     assert not (installed / "README.md").exists(), (
-        "README vom Repo-Root darf NICHT im Skill-Dir landen"
+        "README of the repo root must NOT end up in the skill dir"
     )
     assert not (installed / "skills").exists(), (
-        "Monorepo skills/ Unterverzeichnis darf nicht durchreichen"
+        "monorepo skills/ subdirectory must not pass through"
     )
 
 

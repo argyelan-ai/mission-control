@@ -438,7 +438,7 @@ async def test_patch_runtime_sets_supports_vision(async_session, auth_client):
 
 def _run_render_script(tmp_path: Path, *, model_input: str | None, extra_env: dict | None = None) -> Path:
     if not RENDER_SCRIPT.is_file():
-        pytest.fail(f"render-omp-config.sh nicht gefunden unter {RENDER_SCRIPT}")
+        pytest.fail(f"render-omp-config.sh not found under {RENDER_SCRIPT}")
 
     home = tmp_path / "home"
     home.mkdir()

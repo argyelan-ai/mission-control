@@ -84,7 +84,7 @@ async def test_blocked_without_blocked_by_but_with_callback_subtask_skips_approv
     # Commenting first (block status requires a prior comment)
     await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"content": "Warte auf child", "comment_type": "blocker"},
+        json={"content": "Waiting for child", "comment_type": "blocker"},
         headers={"Authorization": f"Bearer {token}"},
     )
     resp = await client.patch(
@@ -92,7 +92,7 @@ async def test_blocked_without_blocked_by_but_with_callback_subtask_skips_approv
         json={
             "status": "blocked",
             "blocker_type": "dependency_blocked",
-            "blocker_question": "Warte auf Research-Callback",
+            "blocker_question": "Waiting for research callback",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -124,7 +124,7 @@ async def test_blocked_without_any_callback_creates_approval(client, fake_redis)
     # Blocker-comment first
     await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"content": "Brauche Entscheidung vom Operator", "comment_type": "blocker"},
+        json={"content": "Need a decision from the operator", "comment_type": "blocker"},
         headers={"Authorization": f"Bearer {token}"},
     )
     resp = await client.patch(

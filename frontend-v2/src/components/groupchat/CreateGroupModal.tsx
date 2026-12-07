@@ -88,7 +88,7 @@ export function CreateGroupModal({ open, onClose, onCreated }: CreateGroupModalP
   const toggleMember = useCallback((id: string) => {
     setSelected((prev) => {
       if (prev.includes(id)) return prev.filter((m) => m !== id);
-      if (prev.length >= MAX_MEMBERS) return prev; // Deckel: Klick wird ignoriert
+      if (prev.length >= MAX_MEMBERS) return prev; // cap reached: the click is ignored
       return [...prev, id];
     });
     // A deselected member must not stay behind as lead.

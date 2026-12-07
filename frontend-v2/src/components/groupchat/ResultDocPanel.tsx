@@ -33,7 +33,7 @@ interface ResultDocPanelProps {
   /** Version of the most recently written document (from the SSE state) — serves
    *  here as a change signal, not as a display value. */
   latestVersion: number | null;
-  /** Die Gruppe schreibt gerade am Dokument. */
+  /** The group is currently writing the document. */
   updating?: boolean;
 }
 
@@ -41,7 +41,7 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
   const t = useTranslations("sessions.groups");
 
   const [snapshotRounds, setSnapshotRounds] = useState<number[]>([]);
-  /** null = aktueller Datei-Stand, sonst die Runde des angezeigten Snapshots. */
+  /** null = current file state, otherwise the round of the snapshot shown. */
   const [viewVersion, setViewVersion] = useState<number | null>(null);
   /** null = never loaded yet; "" = loaded and empty (also the error case). */
   const [content, setContent] = useState<string | null>(null);

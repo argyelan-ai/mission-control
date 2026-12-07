@@ -473,8 +473,8 @@ export function GroupChatView({
               : t("stopConfirmOneShot")
           }
           confirmLabel={t("stop")}
-          // Beenden ist reversibel (Dauergruppe) bzw. sauberer Abschluss
-          // (Auftrag) — kein roter Not-Aus-Knopf.
+          // Ending is reversible (standing group) or a clean wrap-up
+          // (job) — no red emergency-stop button.
           danger={false}
           onConfirm={() => {
             setConfirmStop(false);

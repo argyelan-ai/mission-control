@@ -225,7 +225,7 @@ async def test_agent_reply_on_a_chat_thread_mirrors_as_slack_thread_reply(
     assert await mirror_message(async_session, message, adapter) is True
 
     posted = [c for c in transport.calls if c.get("thread_ts") == ROOT_TS]
-    assert posted, f"kein Thread-Reply an {ROOT_TS}: {transport.calls}"
+    assert posted, f"no thread reply to {ROOT_TS}: {transport.calls}"
 
 
 @pytest.mark.asyncio

@@ -141,7 +141,7 @@ async def test_subtask_blocked_posts_system_comment_on_parent(client, fake_redis
         comments = list(result.all())
 
     assert len(comments) == 1, (
-        f"Erwartet: 1 blocker-Comment auf Parent. Gefunden: {len(comments)}"
+        f"Expected: 1 blocker comment on parent. Found: {len(comments)}"
     )
     cmt = comments[0]
     assert cmt.author_type == "agent"

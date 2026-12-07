@@ -186,7 +186,7 @@ def test_migration_0193_adds_six_columns_and_takes_them_back():
             f'op.drop_column("local_recipes", "{column}")' in source
         )
     assert 'down_revision = "0192_host_role_recipe_exclusive"' in source
-    # Keine Datenzeilen (Regel 7 ADR-077).
+    # No data rows (rule 7 ADR-077).
     for verb in ("INSERT", "UPDATE", "op.execute", "op.bulk_insert"):
         assert verb not in source, verb
 
@@ -297,7 +297,7 @@ def test_special_characters_never_reach_the_awk_program():
     assert 'ENVIRON["MC_V"]' in command
 
 
-# ── 3. recipe_env: schreiben ─────────────────────────────────────────────────
+# ── 3. recipe_env: write ─────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -895,8 +895,8 @@ async def test_watcher_never_revives_a_foreign_runtime_on_the_box(async_session,
 
 @pytest.mark.asyncio
 async def test_watcher_starts_a_verbund_through_the_recipe_switcher(async_session, fake_redis):
-    """Ein Verbund darf NICHT einfach start_runtime bekommen: seine .env muss
-    vorher die Adressen tragen. Also derselbe Weg wie ein Klick."""
+    """A cluster must NOT simply get start_runtime: its .env must
+    carry the addresses first. So: the same path as a click."""
     recipe = await _duo_recipe(async_session)
     box_a = await _host(
         async_session, "box-a", autostart_enabled=True, autostart_recipe_slug=recipe.slug
@@ -1016,7 +1016,7 @@ async def test_explicit_backlink_beats_a_matching_model_identifier(auth_client, 
     await _recipe(session, "recipe-solo", model_identifier="org/solo-model")
     stale = await _runtime(
         session, "solo-instance", box_a, runtime_type="ssh_process",
-        model_identifier="org/shared-model",  # vom Nachbarn geerbt
+        model_identifier="org/shared-model",  # inherited from the neighbour
         topology={"nodes": 1, "recipe_slug": "recipe-solo"},
     )
     real = await _runtime(

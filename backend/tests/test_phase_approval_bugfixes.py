@@ -78,7 +78,7 @@ async def test_create_phase_approval_task_is_idempotent():
         # Second call — MUST return the same one, no duplicate
         a2 = await create_phase_approval_task(s, parent, lead)
         assert a2 is not None
-        assert a2.id == a1.id, "Idempotenz verletzt — zweiter Approval-Task erstellt"
+        assert a2.id == a1.id, "Idempotency violated — second approval task created"
 
         # Exactly 1 phase approval task in DB
         approvals = (await s.exec(
@@ -252,7 +252,7 @@ async def test_send_orchestrator_close_nudge_host_runtime_idempotent_within_wind
         comments = (await s.exec(
             select(TaskComment).where(TaskComment.task_id == parent.id)
         )).all()
-        assert len(comments) == 1, f"Erwartet 1 Comment, gefunden {len(comments)}"
+        assert len(comments) == 1, f"Expected 1 comment, found {len(comments)}"
 
 
 @pytest.mark.asyncio
@@ -509,7 +509,7 @@ async def test_orchestrator_close_nudge_escalates_to_mark_after_threshold():
 
             # So far: reports bot NOT called
             assert mock_reports.send.await_count == 0, \
-                f"Unter Threshold, kein Operator-Ping erwartet; got {mock_reports.send.await_count}"
+                f"Under threshold, no operator ping expected; got {mock_reports.send.await_count}"
 
             # Last nudge -> threshold reached -> operator gets notified
             all_c = (await s.exec(select(TaskComment).where(TaskComment.task_id == parent.id))).all()

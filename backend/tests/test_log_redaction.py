@@ -192,7 +192,7 @@ def test_redacts_on_logger_with_own_handler_and_no_propagate():
     try:
         install_log_redaction()
         lg.info('1.2.3.4 - "GET /api/v1/tasks/stream?token=SECRETJWTVALUE HTTP/1.1" 200')
-        assert records, "kein Record aufgezeichnet"
+        assert records, "no record captured"
         assert "SECRETJWTVALUE" not in records[-1]
         assert "tasks/stream" in records[-1]
         assert "200" in records[-1]
@@ -249,7 +249,7 @@ def test_no_duplicate_filters_on_repeat_install():
         lg.propagate = True
 
 
-# ── record.args muss STRUKTUR behalten (uvicorn AccessFormatter) ──────────
+# ── record.args must keep its STRUCTURE (uvicorn AccessFormatter) ──────────
 #
 # Live finding 26.07. after #165: the token was redacted, but the line came
 # as "--- Logging error ---" with a traceback instead of an access line.
@@ -377,10 +377,10 @@ def test_httpx_shape_object_arg_is_redacted():
 
 
 def test_both_callers_stay_fixed_together():
-    """Die Klammer: httpx-Form UND uvicorn-Form in einem Test."""
+    """The bracket: httpx form AND uvicorn form in one test."""
     f = SecretRedactingFilter()
 
-    # 1) httpx — Objekt-Arg, Secret muss weg
+    # 1) httpx — object arg, the secret must go
     httpx_rec = logging.LogRecord(
         name="httpx", level=logging.INFO, pathname=__file__, lineno=1,
         msg='HTTP Request: %s %s "%s %d %s"',
@@ -435,7 +435,7 @@ def test_integration_real_httpx_url_and_uvicorn_formatter():
             try:
                 captured.append(self.format(record))
             except Exception as exc:  # noqa: BLE001
-                captured.append(f"FORMAT-FEHLER: {exc!r}")
+                captured.append(f"FORMAT-ERROR: {exc!r}")
 
     httpx_log = logging.getLogger("test.integration.httpx")
     httpx_log.handlers.clear()
@@ -472,7 +472,7 @@ def test_integration_real_httpx_url_and_uvicorn_formatter():
         blob = "\n".join(captured)
         assert "REALHTTPXSECRET" not in blob, "httpx-Objekt-Arg leakte"
         assert "REALUVICORNJWT" not in blob, "uvicorn-Query leakte"
-        assert "FORMAT-FEHLER" not in blob, "Formatter ist gebrochen"
+        assert "FORMAT-ERROR" not in blob, "formatter is broken"
         # Context must be preserved, otherwise the logs would be worthless
         assert "api.telegram.org" in blob and "getUpdates" in blob
         assert "/stream" in blob and "200" in blob

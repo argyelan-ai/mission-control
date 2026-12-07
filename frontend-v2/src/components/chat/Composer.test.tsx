@@ -1076,7 +1076,7 @@ describe("Composer", () => {
       expect(chip.getAttribute("title")).toMatch(/terminal/i);
     });
 
-    describe("kopflose Agenten: Grund am gesperrten Chip (Hermes, 22.10.2026)", () => {
+    describe("headless agents: reason on the locked chip (22.10.2026)", () => {
       const lockedCaps = (reason: string, harness: string | null = null) => ({
         effortLevels: [],
         canSwitchEffort: false,

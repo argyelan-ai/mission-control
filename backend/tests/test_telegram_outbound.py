@@ -321,7 +321,7 @@ async def test_mirror_never_raises_on_bot_error(async_session: AsyncSession):
         topic_client=FakeTopicClient(), bot=ExplodingBot(), now=DAY,
     )
 
-    assert sent is False  # geschluckt, nicht geworfen
+    assert sent is False  # swallowed, not raised
 
 
 @pytest.mark.asyncio

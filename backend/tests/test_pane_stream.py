@@ -112,7 +112,7 @@ async def test_pane_size_reads_width_and_height_from_tmux(monkeypatch):
 @pytest.mark.asyncio
 async def test_pane_size_falls_back_to_80x24_when_tmux_is_unreachable(monkeypatch):
     def _fake_run(argv, **kwargs):
-        raise OSError("docker weg")
+        raise OSError("docker gone")
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
     assert await pane_stream.pane_size(_StubAgent(slug="rex")) == (80, 24)
@@ -181,13 +181,13 @@ async def test_ensure_restarts_the_pipe_only_when_it_is_gone(monkeypatch, tmp_pa
     assert await pane_stream.ensure(_StubAgent(slug="rex")) is None
     assert not any("pipe-pane" in c for c in calls)
 
-    # Unbekannt (tmux stumm) -> ebenfalls nichts anfassen.
+    # Unknown (tmux silent) -> touch nothing either.
     calls.clear()
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: (_ for _ in ()).throw(OSError("docker weg")))
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: (_ for _ in ()).throw(OSError("docker gone")))
     assert await pane_stream.ensure(_StubAgent(slug="rex")) is None
 
 
-# ── Host-Agenten: kein Container, kein docker exec ───────────────────────────
+# ── Host agents: no container, no docker exec ───────────────────────────
 #
 # Live (verification test 21.11.2026): when closing a boss chat
 # ``docker exec mc-agent-boss tmux pipe-pane`` und loggte "No such container"

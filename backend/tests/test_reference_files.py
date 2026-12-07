@@ -151,7 +151,7 @@ async def test_dispatch_context_lists_reference_paths(refs_root, fake_redis, aut
         ctx = await _load_dispatch_context(t, agent, s)
 
     assert "vorlage.png" in ctx.reference_files_context
-    assert "brand.png" in ctx.reference_files_context  # vom Projekt geerbt
+    assert "brand.png" in ctx.reference_files_context  # inherited from the project
     assert "Referenz-Layout" in ctx.reference_files_context
     assert str(refs_root) in ctx.reference_files_context  # absolute paths
 
@@ -172,8 +172,8 @@ async def test_html_and_svg_uploads_rejected(auth_client: AsyncClient, refs_root
 
 @pytest.mark.asyncio
 async def test_defer_dispatch_skips_auto_dispatch_then_manual(auth_client: AsyncClient, refs_root, monkeypatch):
-    """Review C2: defer_dispatch verhindert das Rennen Dispatch vs. Upload;
-    POST /dispatch holt den Dispatch danach explizit nach."""
+    """Review C2: defer_dispatch prevents the dispatch-vs-upload race;
+    POST /dispatch then makes up the dispatch explicitly."""
     from unittest.mock import AsyncMock, patch as _patch
     from app.config import settings
 
@@ -195,7 +195,7 @@ async def test_defer_dispatch_skips_auto_dispatch_then_manual(auth_client: Async
         })
         assert r.status_code in (200, 201), r.text
         task_id = r.json()["id"]
-        adt.assert_not_called()  # kein Auto-Dispatch trotz auto_dispatch_enabled
+        adt.assert_not_called()  # no auto-dispatch despite auto_dispatch_enabled
 
         r2 = await auth_client.post(f"/api/v1/boards/{board.id}/tasks/{task_id}/dispatch")
         assert r2.status_code == 200, r2.text

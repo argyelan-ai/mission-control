@@ -288,7 +288,7 @@ const PROVISION_MAP: Record<string, { labelKey: string; color: string }> = {
 };
 
 function ContextBar({ pct: pctIn, text }: { pct: number | null; text: string }) {
-  // null = unbekannt: leerer Balken, "—" statt einer alten Zahl
+  // null = unknown: empty bar, "—" instead of an old number
   const pct = pctIn ?? 0;
   const t = useTranslations("agents");
   const color = pct >= 90 ? C.error : pct >= 70 ? C.warning : C.info;

@@ -18,7 +18,7 @@ function stubMotion(reduce: boolean) {
 }
 
 afterEach(() => {
-  // @ts-expect-error — Test-Stub wieder entfernen
+  // @ts-expect-error — remove the test stub again
   delete window.matchMedia;
 });
 

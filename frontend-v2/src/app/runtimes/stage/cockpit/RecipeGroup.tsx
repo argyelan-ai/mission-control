@@ -45,7 +45,7 @@ export function RecipeGroup({
 }: {
   hostId: string;
   runtime: Runtime;
-  /** Die andere Box im Duo, falls vorhanden (Spec: „worker (IP, RoCE)"). */
+  /** The other box in the duo, if any (spec: "worker (IP, RoCE)"). */
   workerHost?: Host | null;
 }) {
   const t = useTranslations("runtimes.cockpit");

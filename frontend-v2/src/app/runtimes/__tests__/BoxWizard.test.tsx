@@ -211,7 +211,7 @@ describe("BoxWizard — pure logic", () => {
 describe("BoxWizard — step gating", () => {
   it("step 1 needs a reachable probe AND the identifying fields", () => {
     const filled = { slug: "b", displayName: "B", sshHost: "192.0.2.10" };
-    expect(canProceed(mkState(filled))).toBe(false); // kein Probe
+    expect(canProceed(mkState(filled))).toBe(false); // no probe
     expect(
       canProceed(mkState({ ...filled, probe: mkProbe({ reachable: false }) })),
     ).toBe(false);

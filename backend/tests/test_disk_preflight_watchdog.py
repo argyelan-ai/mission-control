@@ -75,13 +75,13 @@ def test_preflight_refuses_build_below_threshold():
 
     assert error is not None, "3 GB free at a 15 GB threshold must refuse the build"
     assert "3.0 GB" in error, f"free space is missing from the message: {error}"
-    assert "15 GB" in error, f"Schwelle fehlt in der Meldung: {error}"
-    assert "BUILD_MIN_FREE_GB" in error, f"Quelle der Schwelle fehlt: {error}"
-    assert "builder prune" in error, f"Handlungsanweisung fehlt: {error}"
+    assert "15 GB" in error, f"threshold missing in the message: {error}"
+    assert "BUILD_MIN_FREE_GB" in error, f"threshold source missing: {error}"
+    assert "builder prune" in error, f"remedy missing: {error}"
     # The bound in the fix must be the CACHE ceiling, never the free space:
     # `--keep-storage 3g` would be wrong here and `--keep-storage 373g` on the
     # full disk this card is about would advise the opposite of the fix.
-    assert "keep-storage 20g" in error, f"Cache-Obergrenze fehlt im Fix: {error}"
+    assert "keep-storage 20g" in error, f"cache ceiling missing in the fix: {error}"
 
 
 def test_preflight_refusal_follows_configured_cache_bound():
@@ -165,7 +165,7 @@ def test_cache_cleanup_bounds_the_cache():
     assert calls, "cleanup did not call docker at all"
     argv = calls[0]
     assert argv[:3] == ["docker", "builder", "prune"], f"falscher Aufruf: {argv}"
-    assert "--keep-storage" in argv, f"Begrenzung fehlt — Cache wuerde geloescht: {argv}"
+    assert "--keep-storage" in argv, f"bound missing — cache would be deleted: {argv}"
     keep = argv[argv.index("--keep-storage") + 1]
     assert keep == f"{disk_preflight.settings.build_cache_keep_gb}g"
 
@@ -358,7 +358,7 @@ async def test_watchdog_does_not_restack_within_ttl():
         c for c in fake.set.await_args_list
         if c.args and str(c.args[0]).startswith("mc:watchdog:disk_notified")
     ]
-    assert dedup_writes == [], f"Dedup-Marke wurde trotz vorhandenem Marker gesetzt: {dedup_writes}"
+    assert dedup_writes == [], f"dedup mark was set despite an existing marker: {dedup_writes}"
 
 
 @pytest.mark.asyncio
@@ -568,7 +568,7 @@ def test_every_build_path_in_the_counted_universe_has_the_preflight():
         f for f, (_n, guards) in census.items()
         if guards == 0 and not f.startswith(".github/workflows/")
     )
-    assert unguarded == [], f"Bau-Weg ohne Plattenplatz-Preflight: {unguarded}"
+    assert unguarded == [], f"build path without a disk-space preflight: {unguarded}"
 
 
 def test_the_census_would_notice_an_unguarded_build_path(tmp_path):

@@ -12,7 +12,7 @@ def test_no_raw_token_in_output():
         board_id="board-uuid-123",
         is_board_lead=False,
     )
-    assert raw_token not in result, "Hardcoded raw_token gefunden — muss $MC_AGENT_TOKEN sein"
+    assert raw_token not in result, "Hardcoded raw_token found — must be $MC_AGENT_TOKEN"
     assert "$MC_AGENT_TOKEN" in result
 
 
@@ -52,8 +52,8 @@ def test_non_board_lead_has_assigned_agent_id():
         board_id="board-uuid-123",
         is_board_lead=False,
     )
-    assert "assigned_agent_id" in result, "assigned_agent_id fehlt in nicht-Board-Lead TOOLS.md"
-    assert "parent_task_id" in result, "parent_task_id fehlt in nicht-Board-Lead TOOLS.md"
+    assert "assigned_agent_id" in result, "assigned_agent_id missing in non-board-lead TOOLS.md"
+    assert "parent_task_id" in result, "parent_task_id missing in non-board-lead TOOLS.md"
 
 
 def test_task_creation_has_stitch_passthrough_instruction():
@@ -66,4 +66,4 @@ def test_task_creation_has_stitch_passthrough_instruction():
         is_board_lead=False,
     )
     assert "Stitch" in result or "SKILLS" in result or "Skill" in result, \
-        "Kein Stitch/Skills-Passthrough-Hinweis in TOOLS.md gefunden"
+        "No Stitch/skills passthrough hint found in TOOLS.md"

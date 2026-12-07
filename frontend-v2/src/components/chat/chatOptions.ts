@@ -9,7 +9,7 @@
  * a module without React cannot call `useTranslations`, and a German label built
  * in here would otherwise land in the middle of the English
  * default UI (review finding PR #331). Resolution happens only where
- * gerendert wird — `t(labelKey)` im Namensraum `sessions`.
+ * rendered — `t(labelKey)` in the `sessions` namespace.
  */
 
 /** How much of the transcript's machinery to show. `answer` = only the

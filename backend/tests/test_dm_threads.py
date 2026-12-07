@@ -43,7 +43,7 @@ async def test_thread_stores_its_dm_partner(async_session: AsyncSession):
         )
     ).one()
     assert found.id == thread.id
-    assert found.task_id is None  # DM haengt an keiner Aufgabe
+    assert found.task_id is None  # a DM is attached to no task
 
 
 from app.services.messaging import ensure_dm_thread, post_message
@@ -113,7 +113,7 @@ async def test_ensure_dm_thread_survives_a_lost_race(async_session: AsyncSession
     INSERT."""
     agent = await _agent(async_session)
 
-    winner = Thread(kind="dm", agent_id=agent.id, title="vom Konkurrenten")
+    winner = Thread(kind="dm", agent_id=agent.id, title="from the competitor")
     async_session.add(winner)
     await async_session.commit()
     await async_session.refresh(winner)

@@ -33,7 +33,7 @@ def _block(content: str, slug: str) -> str:
         rf"^  mc-agent-{slug}:$.*?(?=^  mc-agent-|^[a-zA-Z]|\Z)",
         content, re.MULTILINE | re.DOTALL,
     )
-    assert m, f"Block mc-agent-{slug} nicht gefunden in:\n{content}"
+    assert m, f"Block mc-agent-{slug} not found in:\n{content}"
     return m.group(0)
 
 
@@ -42,7 +42,7 @@ def _explicit_image(block: str) -> str | None:
     return m.group(1) if m else None
 
 
-# ── Alte Datei: nackter Name im Anker ───────────────────────────────────────
+# ── Old file: bare name in the anchor ───────────────────────────────────────
 
 _LEGACY_FILE = textwrap.dedent("""\
     x-claude-agent-base: &claude-agent-base

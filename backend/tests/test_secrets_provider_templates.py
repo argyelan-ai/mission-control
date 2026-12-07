@@ -1,4 +1,4 @@
-"""The "add a key" list offers no retired provider (pruefteam 21.11).
+"""The "add a key" list offers no retired provider (review team 21.11).
 
 The OpenClaw gateway was retired (ADR-039); its token still showed up as an
 offered provider in Settings → API keys. It must not be offered anymore —

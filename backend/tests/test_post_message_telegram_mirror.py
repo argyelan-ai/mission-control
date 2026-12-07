@@ -96,4 +96,4 @@ async def test_mirror_error_never_breaks_post_message(async_session: AsyncSessio
         async_session, thread_id=thread.id, sender_type="agent", body="trotzdem"
     )
 
-    assert msg.body == "trotzdem"  # Nachricht persistiert, kein Fehler durchgereicht
+    assert msg.body == "trotzdem"  # message persisted, no error passed through

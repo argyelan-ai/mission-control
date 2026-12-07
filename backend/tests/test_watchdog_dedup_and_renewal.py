@@ -113,8 +113,8 @@ async def test_no_zombie_while_lead_triage_runs(fake_redis):
 
 @pytest.mark.asyncio
 async def test_zombie_safety_net_for_dead_blocked_upstream(fake_redis):
-    """Upstream >60min blocked OHNE offenen Fall → Leiter faktisch tot,
-    Safety-Net-Approval ist korrekt."""
+    """Upstream blocked >60 min WITHOUT an open case → lead effectively dead,
+    the safety-net approval is correct."""
     _, upstream, dependent = await _setup_chain(
         upstream_status="blocked", upstream_age_minutes=120,
         with_pending_approval=False,
@@ -142,7 +142,7 @@ async def test_zombie_for_failed_upstream_unchanged(fake_redis):
     assert len(await _zombie_approvals(dependent.id)) == 1
 
 
-# ── Fix E: Approval-Renewal statt stilles Expire ────────────────────────
+# ── Fix E: approval renewal instead of a silent expire ────────────────────────
 
 
 async def _make_expired_approval(action_type: str, payload: dict | None = None) -> Approval:
@@ -179,7 +179,7 @@ async def _run_expiry_check():
 @pytest.mark.asyncio
 async def test_blocker_approval_renews_instead_of_expiring():
     """blocker_decision: Renewal (+24h, renewal_count, pending bleibt) +
-    Telegram-Reminder statt stillem Tod."""
+    Telegram reminder instead of a silent death."""
     approval = await _make_expired_approval(
         "blocker_decision",
         {"blocked_agent_name": "Sparky", "task_title": "Code game",
@@ -213,7 +213,7 @@ async def test_clarification_approval_renews_too():
 
 @pytest.mark.asyncio
 async def test_other_approval_types_still_expire():
-    """Nicht-renewable Typen (z.B. review_stuck) expiren wie bisher."""
+    """Non-renewable types (e.g. review_stuck) expire as before."""
     approval = await _make_expired_approval("review_stuck")
     emit, tg = await _run_expiry_check()
     async with AsyncSession(test_engine, expire_on_commit=False) as s:

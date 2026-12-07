@@ -88,8 +88,8 @@ export interface GroupRoundInfo {
   id: string;
   round_no: number;
   kind: "autonomous" | "live_impulse";
-  /** seq des Runden-Briefs — die UI setzt den Runden-Trenner genau davor,
-   *  statt den Brief-Text zu parsen. */
+  /** seq of the round brief — the UI puts the round divider right before it,
+   *  instead of parsing the brief text. */
   brief_seq: number | null;
   outcome: string | null;
   report: string | null;
@@ -104,7 +104,7 @@ export interface GroupRoundInfo {
 export interface GroupDocument {
   rel_path: string;
   content: string;
-  /** null = aktueller Datei-Stand; sonst die Runde des Snapshots. */
+  /** null = current file state; otherwise the round of the snapshot. */
   version: number | null;
   mtime?: number;
 }
@@ -174,7 +174,7 @@ export function groupChipKind(group: GroupSummary): GroupChipKind | null {
     case "failed":
       return "failed";
     default:
-      return null; // idle/draft = Live-Betrieb, kein Chip
+      return null; // idle/draft = live operation, no chip
   }
 }
 

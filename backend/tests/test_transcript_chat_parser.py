@@ -849,7 +849,7 @@ def test_real_thinking_text_still_emits_an_event():
 #
 # A message sent WHILE a turn is running does not end up
 # as a ``user`` entry in the transcript. Claude Code (live 2026-09-03,
-# 2.1.237 host and 2.1.259 container) schreibt drei Zeilen: ``queue-operation
+# 2.1.237 host and 2.1.259 container) writes three lines: ``queue-operation
 # enqueue``, ``queue-operation remove`` (``reason: absorbed_mid_turn``) and
 # an ``attachment`` entry of type ``queued_command`` with the text in
 # ``prompt``. The parser dropped the third line — the message was missing in the

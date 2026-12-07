@@ -211,7 +211,7 @@ describe("RuntimeDetailPanel", () => {
       await waitFor(() => expect(recipes).not.toHaveBeenCalled());
     });
 
-    it("listet die gebundenen Agenten", async () => {
+    it("lists the bound agents", async () => {
       vi.spyOn(api.hosts, "recipes").mockResolvedValue([]);
       vi.spyOn(api.runtimes.db, "agents").mockResolvedValue({
         runtime_slug: "box-a-slot",

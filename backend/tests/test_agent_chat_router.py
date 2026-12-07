@@ -984,7 +984,7 @@ async def test_deleting_the_agent_removes_his_attachments(
     agent_id=…)` — row AND file disappear with their agent.
 
     Before, chat attachments lived in a store of their own without a DB row; nobody
-    hat sie je wieder angefasst."""
+    touched them again."""
     from unittest.mock import patch
 
     from app.utils import utcnow
@@ -1006,7 +1006,7 @@ async def test_deleting_the_agent_removes_his_attachments(
         res = await auth_client.delete(f"/api/v1/agents/{agent.id}")
     assert res.status_code == 204, res.text
 
-    assert not os.path.exists(path), "Anhang ueberlebt seinen Agenten"
+    assert not os.path.exists(path), "attachment outlives its agent"
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         from app.models.reference_file import ReferenceFile
         rows = (await s.exec(

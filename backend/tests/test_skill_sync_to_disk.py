@@ -58,7 +58,7 @@ def test_sync_empty_list_removes_all_skills(tmp_path, monkeypatch):
     assert (target / "skill-a").exists()
 
     result = sync_agent_skills_to_disk("bot", cli_skills=[])
-    assert not (target / "skill-a").exists(), "Leere Allowlist muss skill-a entfernen"
+    assert not (target / "skill-a").exists(), "An empty allowlist must remove skill-a"
     assert result == {}
 
 

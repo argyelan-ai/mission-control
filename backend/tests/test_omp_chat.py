@@ -1015,7 +1015,7 @@ def test_no_event_invents_a_field_outside_the_frontend_contract():
             expected.add("teammate")
             expected.add("source")
         assert set(ev) == expected, ev
-        assert json.dumps(ev)  # JSON-serialisierbar, sonst bricht SSE
+        assert json.dumps(ev)  # JSON-serialisable, otherwise SSE breaks
 
 
 # ── Preloaded parser (live tailer joins at the end of the file) ───────────────
@@ -1259,9 +1259,9 @@ def test_omp_adapter_carries_the_preview_channel():
     assert _omp_adapter().preview_channel is preview_channel
 
 
-# ── Chat-Paket P1: Live-Ausgabe, Diff pro Edit, Datei-Orte, Kosten ──────────
+# ── Chat package P1: live output, diff per edit, file locations, cost ──────────
 # Line shapes exactly as the bridge writes them from the real omp-18.10.1 run
-# schreibt (docker/omp-bridge/rpc/acp-tool-live-diff-cost-18.10.1.ndjson).
+# writes them (docker/omp-bridge/rpc/acp-tool-live-diff-cost-18.10.1.ndjson).
 
 ACP_EDIT_SEED_LINE = json.dumps({
     "type": "message", "id": "acp00007", "parentId": None, "timestamp": "2026-10-12T16:18:09.000Z",

@@ -186,8 +186,8 @@ export function FinishGroupDialog({
                 <span className="block text-[11px] mb-1" style={{ color: C.textMuted }}>
                   {t("finishMemoryType")}
                 </span>
-                {/* Segmente statt Auswahlliste: drei Werte, die alle sofort
-                    sichtbar sein sollen — ein Dropdown versteckt zwei davon. */}
+                {/* Segments instead of a select: three values that should all be
+                    visible at once — a dropdown hides two of them. */}
                 <div className="flex gap-1">
                   {MEMORY_TYPES.map((kind) => {
                     const active = memoryType === kind;

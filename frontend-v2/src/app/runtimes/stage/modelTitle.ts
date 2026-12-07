@@ -6,9 +6,9 @@
  * reachable as the `title` attribute, nothing is lost.
  */
 
-// Quant-/Engine-/Topologie-Tokens, die am ENDE des Kurznamens abgeschnitten
-// werden, iterativ (mehrere Tokens hintereinander, z.B. "NVFP4 MTP3").
-// Reihenfolge egal — jede Runde entfernt genau ein Token vom Ende.
+// Quant/engine/topology tokens that are cut off the END of the short name,
+// iteratively (several tokens in a row, e.g. "NVFP4 MTP3").
+// Order does not matter — each round removes exactly one token from the end.
 const TRAILING_TOKEN = /\s+(NVFP4|NVFP8|MTP\d*|EXL\d+|\d+bpw|AWQ|FP\d+|BF16|GGUF|INT\d+|Q\d+(_[A-Z0-9]+)?)$/i;
 
 // "(2× Spark)"/"(1× Spark)"/"(Duo)" — box count belongs to the members zone,

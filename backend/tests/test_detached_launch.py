@@ -1,6 +1,6 @@
 """The detach wrapper returns at once even when the launch command runs in the
 foreground (live 01.10.2026: a recipe whose start.sh stays in the foreground
-held the SSH call until it timed out — MC reported an empty "SSH-Fehler").
+held the SSH call until it timed out — MC reported an empty "SSH error").
 
 Runs the real wrapper through bash with captured stdout, the way an SSH exec
 channel sees it: the call must end long before the launch command does.

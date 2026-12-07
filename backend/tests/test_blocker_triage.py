@@ -150,8 +150,8 @@ def _patch_telegram():
 async def test_technical_blocker_goes_to_lead_not_operator(
     client: AsyncClient, fake_redis,
 ):
-    """technical_problem + Lead vorhanden → KEIN Approval, KEIN Telegram,
-    actionable Lead-Kommentar + Triage-Payload in Redis."""
+    """technical_problem + lead present → NO approval, NO Telegram,
+    actionable lead comment + triage payload in Redis."""
     board_id, worker, worker_token, lead, _ = await _make_board_with_agents()
     task = await _make_task(board_id, assigned_agent_id=worker.id)
 
@@ -174,7 +174,7 @@ async def test_technical_blocker_goes_to_lead_not_operator(
     assert "escalate_to_operator" in notes[0].content
 
     stored = await fake_redis.get(f"mc:blocker:triage:{task.id}")
-    assert stored is not None, "Triage-Payload muss in Redis liegen"
+    assert stored is not None, "triage payload must be in Redis"
 
 
 @pytest.mark.asyncio
@@ -247,7 +247,7 @@ async def test_blocker_to_operator_flag_skips_lead_triage(
     assert resp.status_code == 200, resp.text
 
     assert len(await _approvals_for(task.id)) == 1, (
-        "blocker_to_operator muss ein Operator-Approval sofort erzeugen"
+        "blocker_to_operator must create an operator approval immediately"
     )
     tg.assert_awaited_once()
     stored = await fake_redis.get(f"mc:blocker:triage:{task.id}")
@@ -422,7 +422,7 @@ async def test_watchdog_escalates_after_triage_window(fake_redis):
             await svc._check_blocked_tasks(s)
 
     approvals = await _approvals_for(task.id)
-    assert len(approvals) == 1, "Triage-Timeout muss ein Operator-Approval erzeugen"
+    assert len(approvals) == 1, "triage timeout must create an operator approval"
     assert approvals[0].payload.get("escalation_reason") == "triage_timeout"
     assert approvals[0].payload.get("blocker_type") == "technical_problem"
     tg.assert_awaited_once()

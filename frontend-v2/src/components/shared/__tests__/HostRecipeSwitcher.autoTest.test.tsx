@@ -1,6 +1,6 @@
 /**
  * Bench W1 P1b / W1.11 (package D): the switch confirmation carries
- * "Danach automatisch testen" — on by default, only for this one switch.
+ * "Test automatically afterwards" — on by default, only for this one switch.
  * After a successful start the dialog schedules the test
  * (scheduleBenchAutoTest); a failure there never undoes the switch, it only
  * leaves a quiet hint. Off → nothing is scheduled.

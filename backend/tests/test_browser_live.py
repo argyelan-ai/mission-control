@@ -39,7 +39,7 @@ async def test_targets_endpoint_lists_pages(auth_client: AsyncClient):
     assert r.status_code == 200
     body = r.json()
     assert [t["id"] for t in body["targets"]] == ["new", "old"]
-    assert "webSocketDebuggerUrl" not in body["targets"][0]  # interne URL nicht leaken
+    assert "webSocketDebuggerUrl" not in body["targets"][0]  # do not leak the internal URL
     # No `agent_id` was passed at all — never scoped, so never "unavailable".
     assert body["scopeUnavailable"] is False
 
