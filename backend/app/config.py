@@ -229,7 +229,7 @@ class Settings(BaseSettings):
     # Daily, LLM-generated morning briefing as a vault note. Default off;
     # only active with JARVIS_BRIEFING_ENABLED=true AND OPENAI_API_KEY set.
     jarvis_briefing_enabled: bool = False
-    # Time of day (Europe/Zurich, "HH:MM") at which the briefing is generated.
+    # Time of day (Swiss local time, "HH:MM") at which the briefing is generated.
     jarvis_briefing_hour: str = "06:30"
 
     # MC Base URL (externally reachable, for Telegram URL buttons)

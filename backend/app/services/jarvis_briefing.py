@@ -2,7 +2,7 @@
 
 A background loop (same convention as ``_vault_lint_loop`` /
 ``_vault_decay_loop`` in ``app.main``) generates a compact German morning
-briefing once a day at ``JARVIS_BRIEFING_HOUR`` (Europe/Zurich):
+briefing once a day at ``JARVIS_BRIEFING_HOUR`` (Swiss local time):
 
 1. Fetch aggregated vault/board data via the shared
    ``jarvis_core.mc_client`` (self-call against ``/agent/vault/briefing`` with the
@@ -36,7 +36,7 @@ logger = logging.getLogger("mc.jarvis_briefing")
 
 
 def _resolve_zurich():
-    """Europe/Zurich tz, with a defensive UTC fallback.
+    """Swiss time zone, with a defensive UTC fallback.
 
     If tzdata is missing in the image (ZoneInfoNotFoundError), the briefing loop
     must NOT crash permanently — it keeps running on a UTC basis (the hour is
