@@ -207,9 +207,9 @@ services:
       # Slack reports off, the Telegram bot stays the only report path.
       SLACK_REPORTS_CHANNEL: ${SLACK_REPORTS_CHANNEL:-}
       # Cap for files the operator sends to MC via Slack
-      # (Datei-Ingest -> References). Default 25 MB.
+      # (file ingest -> References). Default 25 MB.
       SLACK_FILE_INGEST_MAX_BYTES: ${SLACK_FILE_INGEST_MAX_BYTES:-26214400}
-      # Approvals-Kanal (#mc-approvals) — empty = no Slack approvals,
+      # Approvals channel (#mc-approvals) — empty = no Slack approvals,
       # Telegram buttons keep working independently (fan-out).
       SLACK_APPROVALS_CHANNEL: ${SLACK_APPROVALS_CHANNEL:-}
       JARVIS_TELEGRAM_ENABLED: ${JARVIS_TELEGRAM_ENABLED:-false}

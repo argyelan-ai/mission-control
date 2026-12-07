@@ -109,8 +109,8 @@ def _briefing_prompt(context_md: str, date_iso: str) -> tuple[str, str]:
         "No salutation phrases, no meta commentary. At most ~150 words."
     )
     user = (
-        f"Datum: {date_iso}\n\nAggregierte Daten:\n"
-        f"{context_md or '(keine Daten)'}"
+        f"Date: {date_iso}\n\nAggregated data:\n"
+        f"{context_md or '(no data)'}"
     )
     return system, user
 
