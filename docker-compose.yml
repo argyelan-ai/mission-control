@@ -206,11 +206,11 @@ services:
       # Reports channel (#mc-reports) for the OperatorReports adapter — empty =
       # Slack reports off, the Telegram bot stays the only report path.
       SLACK_REPORTS_CHANNEL: ${SLACK_REPORTS_CHANNEL:-}
-      # Cap fuer Dateien, die der Operator ueber Slack an MC schickt
+      # Cap for files the operator sends to MC via Slack
       # (Datei-Ingest -> References). Default 25 MB.
       SLACK_FILE_INGEST_MAX_BYTES: ${SLACK_FILE_INGEST_MAX_BYTES:-26214400}
-      # Approvals-Kanal (#mc-approvals) — leer = keine Slack-Approvals,
-      # Telegram-Buttons laufen unabhaengig weiter (Fan-out).
+      # Approvals-Kanal (#mc-approvals) — empty = no Slack approvals,
+      # Telegram buttons keep working independently (fan-out).
       SLACK_APPROVALS_CHANNEL: ${SLACK_APPROVALS_CHANNEL:-}
       JARVIS_TELEGRAM_ENABLED: ${JARVIS_TELEGRAM_ENABLED:-false}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -270,7 +270,7 @@ services:
       VOICE_LIVE_MAX_CALL_S: ${VOICE_LIVE_MAX_CALL_S:-1200}
       VOICE_LIVE_DAILY_BUDGET_USD: ${VOICE_LIVE_DAILY_BUDGET_USD:-5.0}
       VOICE_LIVE_BUDGET_TZ: ${VOICE_LIVE_BUDGET_TZ:-}
-      # Self-Call-Basis fuer den geteilten mc_client (Brain laeuft IM Backend).
+      # Self-call base for the shared mc_client (the brain runs INSIDE the backend).
       MC_BACKEND_URL: http://localhost:8000
       MC_BASE_URL: ${MC_BASE_URL:-http://localhost}
       # Address(es) for the node-agent install one-liner (Devices -> "Add
