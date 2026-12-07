@@ -5,6 +5,7 @@
 **Amended by:** [ADR-086](086-harness-runtime-cross-switch.md) — §6 rule 2 (operator surface is swappable too), §7 decision 1 and §8 stop 1 (local first instead of GPU boxes as helpers)
 **Amended by:** [ADR-089](089-lead-agent-with-hands.md) — §4 (exception for the lead agent's chat input and driver), §5 (fixed agents = lead agent + one local omp agent), §8 stop 3 (answered); see the note at the end
 **Amended by:** [ADR-090](090-chat-as-remote-control.md) — §4 (the chat of both fixed agents — lead agent and local omp agent — may grow inside a closed feature list); see the note at the end
+**Amended by:** [ADR-109](109-tasks-profiles-learning-agents.md) — §4 task-core freeze (2026-12-07: a separate task table for chats is allowed; the old task core stays frozen)
 **Scope:** Architecture/Direction · Backend/Dispatch · Infra/Runtime · Agent Protocol · Docs
 
 ## Context

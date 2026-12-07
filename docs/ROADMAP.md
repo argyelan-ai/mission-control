@@ -97,6 +97,12 @@ runs alongside every stage and gates nothing. The extension-point registries
 (ADR-107 stage 1, built-in entries only) are built alongside stages 1–2 and
 gate nothing; their status is the catalog in [docs/extension-points.md](extension-points.md).
 
+**Exception to the task-core freeze ([ADR-109](decisions/109-tasks-profiles-learning-agents.md), operator decision 2026-12-07):**
+the new task overview for chats is built in its own table, isolated from the
+old task core, which stays frozen until stage 2 removes the task page.
+Profiles, `mc reload` and self-saved skills follow in the build order of
+ADR-109, next to stages 1–2 and after the projects slice (ADR-108).
+
 ---
 
 ## How to update this file

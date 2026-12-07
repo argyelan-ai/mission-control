@@ -1,6 +1,6 @@
 # ADR-106 — Everything is a chat: an agent is the starting point, with an inbox and a notebook
 
-**Status:** Accepted (2026-11-29, operator decision) · amends ADR-102 principle 2 ("chats instead of fixed agents") · keeps ADR-103 (one chat row per agent on import) and ADR-104 (files first) unchanged
+**Status:** Accepted (2026-11-29, operator decision) · amends ADR-102 principle 2 ("chats instead of fixed agents") · keeps ADR-103 (one chat row per agent on import) and ADR-104 (files first) unchanged · §1, §3 and §5 amended by [ADR-109](109-tasks-profiles-learning-agents.md) (2026-12-07: card and notebook come from the place's default profile, a further chat may use another profile; a scheduled run opens its own chat on the task; the notebook is one file per profile, still written only by the operator)
 **Datum:** 2026-11-29
 **Scope:** Architecture/Direction · Backend/API · Frontend/Chat · Docs
 

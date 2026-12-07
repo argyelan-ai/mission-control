@@ -304,7 +304,9 @@ the rules every UI change is checked against. Visual rules:
    deferred by ADR-102: not extended until stage 2 decides it with the task
    page.
 4. No new task columns, statuses or "head" run type; the task core is frozen.
-   Stage 2 replaces the task page with projects.
+   Stage 2 replaces the task page with projects. Exception (ADR-109): a small
+   task list for chats lives in its own table with no link to the old task
+   core, which no old watcher can see.
 5. No model gateway or proxy in front of the coding CLI — so Claude Code on
    a local model stays unavailable until an own ADR decides otherwise; the
    local route is OpenClaude or omp (ADR-086 decision 6).
