@@ -194,7 +194,7 @@ def test_container_phantom_path_in_own_zone_raises(monkeypatch):
         commands._cmd_deliverable(
             _Args(path=f"/deliverables/{TASK_ID}/index.html"), client, cfg
         )
-    assert "existiert nicht" in str(exc.value)
+    assert "does not exist" in str(exc.value)
     client.request.assert_not_called()
 
 
@@ -208,7 +208,7 @@ def test_host_phantom_path_in_own_zone_raises(monkeypatch):
             _Args(path=f"{FAKE_HOME}/.mc/deliverables/{TASK_ID}/index.html"),
             client, cfg,
         )
-    assert "existiert nicht" in str(exc.value)
+    assert "does not exist" in str(exc.value)
     client.request.assert_not_called()
 
 

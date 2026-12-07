@@ -61,11 +61,11 @@ class Client:
         )
 
     def upload(self, path: str, file_path: str, field: str = "file") -> Any:
-        """POST eine Datei als multipart/form-data (z.B. Anhang an einen Thread).
+        """POST a file as multipart/form-data (e.g. an attachment to a thread).
 
-        Stdlib-only wie der Rest des Clients: der Multipart-Koerper wird von
-        Hand gebaut (`encode_multipart`). Der Dateiname geht mit, damit das
-        Backend Endung/Bildtyp erkennt.
+        Stdlib-only like the rest of the client: the multipart body is built
+        by hand (`encode_multipart`). The file name goes along so that the
+        backend recognises the extension/image type.
         """
         with open(file_path, "rb") as fh:
             data_bytes = fh.read()
@@ -83,7 +83,7 @@ class Client:
     ) -> Any:
         """Empty 2xx body → `None` only when `allow_empty`; otherwise hard-fail.
 
-        Rationale (see task card "Delegation ohne Ausgabe ist ein Bug"): a
+        Rationale (see task card "Delegation without output is a bug"): a
         2xx with an empty body means the server acknowledged the call but
         produced no receipt. For a READ verb that is sometimes correct — the
         backend uses 204 to say "no work for you" (`GET …/tasks/next`) — but
@@ -107,10 +107,10 @@ class Client:
                         # unusable to the caller. Same verdict either way.
                         status = getattr(resp, "status", None) or resp.getcode()
                         raise ServerError(
-                            f"HTTP {status} {method} {path}: leere Antwort ohne "
-                            f"Inhalt — Aufruf wurde bestaetigt, aber es kam kein "
-                            f"Ergebnis zurueck. Bei einem schreibenden Verb heisst "
-                            f"das: die Wirkung ist unbelegt."
+                            f"HTTP {status} {method} {path}: empty response without "
+                            f"content — the call was acknowledged, but no "
+                            f"result came back. For a writing verb this "
+                            f"means: the effect is unproven."
                         )
                     return json.loads(raw.decode("utf-8"))
             except urllib.error.HTTPError as e:
@@ -135,11 +135,11 @@ class Client:
 def encode_multipart(
     field: str, filename: str, data: bytes, mime: str
 ) -> tuple[str, bytes]:
-    """Baut einen multipart/form-data-Koerper mit genau einem Datei-Feld.
+    """Builds a multipart/form-data body with exactly one file field.
 
-    Gibt (Content-Type-Header, Koerper) zurueck; die Grenze (boundary) steht
-    in beiden. Anfuehrungszeichen im Dateinamen werden ersetzt, damit der
-    Header nicht zerbricht.
+    Returns (Content-Type header, body); the boundary is contained
+    in both. Quotation marks in the file name are replaced so that the
+    header does not break.
     """
     boundary = f"mc-cli-{uuid.uuid4().hex}"
     safe_name = filename.replace('"', "_")

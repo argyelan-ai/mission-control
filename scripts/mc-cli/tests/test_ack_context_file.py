@@ -192,7 +192,7 @@ def test_ack_same_card_redispatched_with_valid_old_attempt_rejects():
 
     _Client.shared = []
     client = _Stale409(cfg, attempt_by_task={TASK_A: "attempt-NEW-RUN"})
-    with pytest.raises(UsageError, match="neu dispatcht"):
+    with pytest.raises(UsageError, match="re-dispatched"):
         _cmd_ack(_Args(), client, cfg)
     # Der PATCH trug den EIGENEN (alten) Header — nicht die neue ID:
     patch_calls = [c for c in client.calls if c[0] == "PATCH"]

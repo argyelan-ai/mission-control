@@ -189,7 +189,7 @@ def test_report_registered_with_chat_write_scope():
 
 
 def test_telegram_help_marks_the_alias():
-    assert "Alias" in commands.REGISTRY["telegram"].help
+    assert "alias" in commands.REGISTRY["telegram"].help
     assert "mc report" in commands.REGISTRY["telegram"].help
 
 

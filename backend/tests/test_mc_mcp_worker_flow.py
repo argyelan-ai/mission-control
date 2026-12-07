@@ -757,7 +757,7 @@ def test_finish_honours_human_review_required(worker_mod, board, monkeypatch):
     _accept(worker_mod, board)
     out = _unwrap(worker_mod.mc_finish)(REFLECTION)
     assert "status is now review" in out
-    assert "Human-Review" in out
+    assert "human review" in out
     assert board.card["status"] == "review"
 
 

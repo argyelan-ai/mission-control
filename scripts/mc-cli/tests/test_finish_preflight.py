@@ -307,7 +307,7 @@ def test_patch_failure_after_post_surfaces_recovery_hint(capsys):
     with pytest.raises(RuntimeError):
         commands._cmd_finish(_Args(), client, cfg)
     err = capsys.readouterr().err
-    assert "Reflexion wurde gepostet" in err
+    assert "Reflection was posted" in err
     assert "mc done" in err  # default target → mc done
 
 
@@ -346,8 +346,8 @@ def test_patch_failure_after_skipped_post_no_recovery_hint(capsys):
     with pytest.raises(RuntimeError):
         commands._cmd_finish(_Args(), client, cfg)
     err = capsys.readouterr().err
-    # Wrong message would be: "Reflexion wurde gepostet" — assert it isn't.
-    assert "Reflexion wurde gepostet" not in err
+    # Wrong message would be: "Reflection was posted" — assert it isn't.
+    assert "Reflection was posted" not in err
 
 
 # ── Reflection content validation (existing path, expanded coverage) ───────
@@ -375,7 +375,7 @@ def test_too_short_rejected(monkeypatch):
     )
     with pytest.raises(UsageError) as exc:
         commands._validate_reflection(short)
-    assert "zu kurz" in str(exc.value).lower()
+    assert "too short" in str(exc.value).lower()
 
 
 # ── Forgiving validation (B1): trivial local-model variance must pass ──────
@@ -678,7 +678,7 @@ def test_finish_warns_when_report_gate_unmet(capsys):
     rc = commands._cmd_finish(_Args(), client, cfg)
     assert rc == 0
     err = capsys.readouterr().err
-    assert "Report-Pflicht" in err
+    assert "report required" in err
     assert "mc report" in err
     assert "422" in err
     # Nicht-blockierend: PATCH wurde trotzdem versucht.
@@ -696,7 +696,7 @@ def test_finish_no_warning_when_report_already_sent(capsys):
     ])
     rc = commands._cmd_finish(_Args(), client, cfg)
     assert rc == 0
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err
 
 
 def test_finish_no_warning_when_field_missing(capsys):
@@ -712,7 +712,7 @@ def test_finish_no_warning_when_field_missing(capsys):
     ])
     rc = commands._cmd_finish(_Args(), client, cfg)
     assert rc == 0
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err
 
 
 def test_finish_no_warning_for_subtask(capsys):
@@ -727,7 +727,7 @@ def test_finish_no_warning_for_subtask(capsys):
     ])
     rc = commands._cmd_finish(_Args(), client, cfg)
     assert rc == 0
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err
 
 
 def test_finish_no_warning_when_target_is_review(capsys):
@@ -742,7 +742,7 @@ def test_finish_no_warning_when_target_is_review(capsys):
     ])
     rc = commands._cmd_finish(_Args(review=True), client, cfg)
     assert rc == 0
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err
 
 
 def test_done_warns_when_report_gate_unmet(capsys):
@@ -756,7 +756,7 @@ def test_done_warns_when_report_gate_unmet(capsys):
     rc = commands._cmd_done(_DoneArgs(), client, cfg)
     assert rc == 0
     err = capsys.readouterr().err
-    assert "Report-Pflicht" in err
+    assert "report required" in err
     assert any(c["method"] == "PATCH" for c in client.calls)
 
 
@@ -799,7 +799,7 @@ def test_warn_fires_on_new_operator_field(capsys):
         _gate_task(report_sent_to_operator=False), "done"
     )
     err = capsys.readouterr().err
-    assert "Report-Pflicht" in err
+    assert "report required" in err
     assert "mc report" in err
 
 
@@ -808,7 +808,7 @@ def test_warn_fires_on_old_telegram_field_only(capsys):
     commands._warn_report_gate_if_unmet(
         _gate_task(report_sent_to_telegram=False), "done"
     )
-    assert "Report-Pflicht" in capsys.readouterr().err
+    assert "report required" in capsys.readouterr().err
 
 
 def test_new_field_true_silences_stale_old_field(capsys):
@@ -818,7 +818,7 @@ def test_new_field_true_silences_stale_old_field(capsys):
         _gate_task(report_sent_to_operator=True, report_sent_to_telegram=False),
         "done",
     )
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err
 
 
 def test_new_field_false_wins_over_old_true(capsys):
@@ -828,13 +828,13 @@ def test_new_field_false_wins_over_old_true(capsys):
         _gate_task(report_sent_to_operator=False, report_sent_to_telegram=True),
         "done",
     )
-    assert "Report-Pflicht" in capsys.readouterr().err
+    assert "report required" in capsys.readouterr().err
 
 
 def test_warn_silent_when_both_fields_missing(capsys):
     """Backend ohne Report-Gate: kein Feld → schweigen statt falsch warnen."""
     commands._warn_report_gate_if_unmet(_gate_task(), "done")
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("channel", [None, "telegram", "report", "operator"])
@@ -845,7 +845,7 @@ def test_neutral_channel_spellings_trigger_gate(capsys, channel):
         _gate_task(report_back_channel=channel, report_sent_to_operator=False),
         "done",
     )
-    assert "Report-Pflicht" in capsys.readouterr().err
+    assert "report required" in capsys.readouterr().err
 
 
 def test_discord_channel_stays_exempt(capsys):
@@ -854,4 +854,4 @@ def test_discord_channel_stays_exempt(capsys):
         _gate_task(report_back_channel="discord", report_sent_to_operator=False),
         "done",
     )
-    assert "Report-Pflicht" not in capsys.readouterr().err
+    assert "report required" not in capsys.readouterr().err

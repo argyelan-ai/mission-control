@@ -19,7 +19,7 @@ DESIGN INVARIANT: every tolerance here is ADDITIVE. A strict, canonical input
 (exact 4 German ``## `` headers, ``TASK_COMPLETE`` alone as the last line,
 >= 80 chars) parses byte-identical to the pre-tolerance behaviour. The
 tolerance only rescues trivial local-model variance (lowercase sentinel,
-``### `` headers, English headers, trailing punctuation, ``ü`` vs ``ue``) that
+``### `` headers, English headers, trailing punctuation, umlaut vs ``ue`` spellings) that
 the backend gate would have accepted anyway (it checks existence + length, not
 headers) but the old strict client/bridge gates wrongly rejected.
 """
@@ -35,7 +35,7 @@ REFLECTION_REQUIRED_FIELDS = [
     "Was wurde gemacht",
     "Was hat funktioniert",
     "Was war unklar",
-    "Lesson für Agent-Memory",
+    "Lesson für Agent-Memory",  # lang-de-ok (wire format)
 ]
 REFLECTION_MIN_CHARS = 80
 SENTINEL = "TASK_COMPLETE"
@@ -55,18 +55,18 @@ _ENGLISH_ALIASES = {
     "what was done": "Was wurde gemacht",
     "what worked": "Was hat funktioniert",
     "what was unclear": "Was war unklar",
-    "lesson for agent memory": "Lesson für Agent-Memory",
+    "lesson for agent memory": "Lesson für Agent-Memory",  # lang-de-ok (wire format)
 }
 
 
 def _fold(s: str) -> str:
     """Normalize a header label for tolerant matching.
 
-    lowercases, folds German umlauts (ü->ue, ö->oe, ä->ae, ß->ss), treats
+    lowercases, folds German umlauts to their ASCII digraphs (ue, oe, ae) and the sharp s to ss, treats
     hyphens as spaces, collapses whitespace, drops a trailing colon.
     """
     s = s.strip().rstrip(":").strip().lower()
-    for a, b in (("ü", "ue"), ("ö", "oe"), ("ä", "ae"), ("ß", "ss")):
+    for a, b in (("ü", "ue"), ("ö", "oe"), ("ä", "ae"), ("ß", "ss")):  # lang-de-ok
         s = s.replace(a, b)
     s = s.replace("-", " ")
     s = re.sub(r"\s+", " ", s)
@@ -83,7 +83,7 @@ for _k, _v in _ENGLISH_ALIASES.items():
 
 def match_header(line: str) -> Optional[str]:
     """Return the canonical German field name if ``line`` is a recognised
-    reflection header (any level 1-3, any case, EN alias, ü/ue, trailing colon),
+    reflection header (any level 1-3, any case, EN alias, umlaut/ue, trailing colon),
     else ``None``."""
     m = _HEADER_RE.match(line)
     if not m:

@@ -99,7 +99,7 @@ def test_force_help_says_it_does_not_touch_the_gate():
     for verb in ("finish", "done"):
         sub = parser._subparsers._group_actions[0].choices[verb]
         force = next(a for a in sub._actions if "--force" in a.option_strings)
-        assert "Beweis-Tor" in force.help
+        assert "proof gate" in force.help
         assert any("--reviewer" in a.option_strings for a in sub._actions)
 
 

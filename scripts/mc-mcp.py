@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Mission Control MCP Server
-Gibt Claude direkten Zugriff auf MC API, Bridge und Docker-Logs.
+Gives Claude direct access to the MC API, bridge and Docker logs.
 
 Two kinds of users, two modes (ADR-085 §4: the admin tool stays an operator
 tool):
@@ -88,7 +88,7 @@ def _load_env() -> dict:
 ENV: dict = {} if AGENT_MODE else _load_env()
 
 def _get_token() -> str:
-    """JWT-Token via Login generieren (operator mode only)."""
+    """Generate a JWT token via login (operator mode only)."""
     if _is_agent():
         raise RuntimeError("no admin token in agent mode")
     import jose.jwt as jwt
@@ -107,8 +107,8 @@ def _headers() -> dict:
         return {}
 
 _ADMIN_BLOCKED = (
-    "Operator-Weg im Agenten-Modus gesperrt — dieser Server handelt fuer "
-    "Agenten nur ueber die Agenten-Wege (kein Admin-Zugriff)."
+    "Operator route blocked in agent mode — this server acts for "
+    "agents only through the agent routes (no admin access)."
 )
 
 
@@ -215,8 +215,8 @@ def _bridge(method: str, path: str, **kwargs) -> dict:
 
 
 _NO_AGENT_TOKEN = (
-    "kein Agent-Token verfuegbar (MC_AGENT_TOKEN / MC_AGENT_ENV_FILE pruefen) — "
-    "Aufruf NICHT als Operator wiederholt"
+    "no agent token available (check MC_AGENT_TOKEN / MC_AGENT_ENV_FILE) — "
+    "call NOT repeated as the operator"
 )
 
 
@@ -240,10 +240,10 @@ def _agent_board(board_id: str = "") -> tuple[str, str]:
         return board_id, ""
     me = _agent_call("GET", "/agent/me")
     if _is_error(me):
-        return "", f"Fehler: {me['error']}"
+        return "", f"Error: {me['error']}"
     bid = (me or {}).get("board_id") if isinstance(me, dict) else None
     if not bid:
-        return "", "Fehler: Agent ist keinem Board zugeordnet"
+        return "", "Error: agent is not assigned to a board"
     return bid, ""
 
 
@@ -258,7 +258,7 @@ def _agent_tasks(board_id: str = "", status: str = "", limit: int = 200) -> tupl
         params["status"] = status
     r = _agent_call("GET", f"/agent/boards/{bid}/tasks", params=params)
     if _is_error(r):
-        return [], f"Fehler: {r['error']}"
+        return [], f"Error: {r['error']}"
     tasks = r if isinstance(r, list) else (r or {}).get("tasks", [])
     for t in tasks:
         t["_board_id"] = bid
@@ -280,27 +280,27 @@ def _operator_tool(fn):
 
 @mcp.tool()
 def mc_agents(board_id: str = "") -> str:
-    """Alle Agents auflisten — optional gefiltert nach board_id.
-    Als Agent: nur die Agents des eigenen Boards."""
+    """List all agents — optionally filtered by board_id.
+    As an agent: only the agents of the own board."""
     if _is_agent():
         bid, err = _agent_board(board_id)
         if err:
             return err
         r = _agent_call("GET", f"/agent/boards/{bid}/agents")
         if _is_error(r):
-            return f"Fehler: {r['error']}"
+            return f"Error: {r['error']}"
         lines = [
             f"- {a.get('name', '?')} | {a.get('role') or '?'} | "
             f"{a.get('provision_status', '?')} | id={str(a.get('id', '?'))[:8]}"
             for a in (r or [])
         ]
-        return "\n".join(lines) if lines else "Keine Agents gefunden"
+        return "\n".join(lines) if lines else "No agents found"
     params = {}
     if board_id:
         params["board_id"] = board_id
     result = _api("GET", "/agents", params=params)
     if "error" in result:
-        return f"Fehler: {result['error']}"
+        return f"Error: {result['error']}"
     agents = result if isinstance(result, list) else result.get("agents", result)
     lines = []
     for a in agents:
@@ -309,7 +309,7 @@ def mc_agents(board_id: str = "") -> str:
         runtime = a.get("agent_runtime", "openclaw")
         model = a.get("model", "?")
         lines.append(f"- {name} | {runtime} | {status} | {model} | id={a.get('id', '?')[:8]}")
-    return "\n".join(lines) if lines else "Keine Agents gefunden"
+    return "\n".join(lines) if lines else "No agents found"
 
 
 def _get_boards() -> list:
@@ -321,7 +321,7 @@ def _get_boards() -> list:
 
 
 def _get_tasks_from_boards(board_id: str = "", status: str = "", limit: int = 200) -> list[dict]:
-    """Tasks aus einem oder allen Boards laden. Gibt Tasks mit _board_id-Feld zurueck."""
+    """Load tasks from one or all boards. Returns tasks with a _board_id field."""
     params: dict = {"limit": limit}
     if status:
         params["status"] = status
@@ -333,7 +333,7 @@ def _get_tasks_from_boards(board_id: str = "", status: str = "", limit: int = 20
         for t in tasks:
             t["_board_id"] = board_id
         return tasks
-    # Kein board_id → alle Boards abfragen
+    # No board_id → query all boards
     all_tasks: list[dict] = []
     for board in _get_boards():
         bid = board.get("id", "")
@@ -351,8 +351,8 @@ def _get_tasks_from_boards(board_id: str = "", status: str = "", limit: int = 20
 
 @mcp.tool()
 def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: int = 20) -> str:
-    """Tasks auflisten — filterbar nach board_id, status (inbox/in_progress/review/done/blocked/failed), agent_name.
-    Als Agent: nur das eigene Board."""
+    """List tasks — filterable by board_id, status (inbox/in_progress/review/done/blocked/failed), agent_name.
+    As an agent: only the own board."""
     if _is_agent():
         tasks, err = _agent_tasks(board_id=board_id, status=status, limit=limit)
         if err:
@@ -368,46 +368,46 @@ def mc_tasks(board_id: str = "", status: str = "", agent_name: str = "", limit: 
         agent = t.get("assigned_agent_name") or "—"
         tid = t.get("id", "?")[:8]
         lines.append(f"[{st}] {title} | {agent} | id={tid}")
-    return "\n".join(lines) if lines else "Keine Tasks gefunden"
+    return "\n".join(lines) if lines else "No tasks found"
 
 
 @mcp.tool()
 def mc_task_detail(task_id: str, board_id: str = "") -> str:
-    """Details eines Tasks inkl. Kommentare — task_id kann auch ein 8-Zeichen Prefix sein."""
+    """Task details incl. comments — task_id may also be an 8-character prefix."""
     if _is_agent():
         task_id, board_id, err = _resolve_task_board(task_id, board_id)
         if err:
             return err
         result = _agent_call("GET", f"/agent/boards/{board_id}/tasks/{task_id}/detail")
         if _is_error(result):
-            return f"Fehler: {result['error']}"
+            return f"Error: {result['error']}"
         comments = _agent_call("GET", f"/agent/boards/{board_id}/tasks/{task_id}/comments")
         result["comments"] = comments if isinstance(comments, list) else []
-    # Vollstaendige UUID + board_id bekannt → direkt
+    # Full UUID + board_id known → direct
     elif len(task_id) == 36 and board_id:
         result = _api("GET", f"/boards/{board_id}/tasks/{task_id}")
         if "error" in result:
-            return f"Fehler: {result['error']}"
+            return f"Error: {result['error']}"
     else:
-        # Prefix oder kein board_id → alle Tasks durchsuchen
+        # Prefix or no board_id → search all tasks
         all_tasks = _get_tasks_from_boards(board_id=board_id, limit=200)
         matches = [t for t in all_tasks if t.get("id", "").startswith(task_id)]
         if not matches:
-            return f"Task mit Prefix '{task_id}' nicht gefunden"
+            return f"Task with prefix '{task_id}' not found"
         task_id = matches[0]["id"]
         board_id = matches[0].get("_board_id", "")
         result = _api("GET", f"/boards/{board_id}/tasks/{task_id}")
         if "error" in result:
-            return f"Fehler: {result['error']}"
+            return f"Error: {result['error']}"
 
     lines = [
-        f"Titel: {result.get('title', '?')}",
+        f"Title: {result.get('title', '?')}",
         f"Status: {result.get('status', '?')}",
         f"Agent: {result.get('assigned_agent_name') or '—'}",
-        f"Priorität: {result.get('priority', '?')}",
-        f"Erstellt: {result.get('created_at', '?')}",
+        f"Priority: {result.get('priority', '?')}",
+        f"Created: {result.get('created_at', '?')}",
         "",
-        f"Beschreibung:\n{result.get('description') or '(keine)'}",
+        f"Description:\n{result.get('description') or '(none)'}",
     ]
 
     comments = result.get("comments", [])
@@ -425,15 +425,15 @@ def mc_task_detail(task_id: str, board_id: str = "") -> str:
 @_operator_tool
 def mc_create_task(title: str, description: str = "", board_id: str = "",
                    agent_name: str = "", priority: str = "medium") -> str:
-    """Neuen Task erstellen (nur Operator — Agenten bekommen dieses Werkzeug nicht)."""
-    # Board-ID auflösen falls nicht angegeben
+    """Create a new task (operator only — agents do not get this tool)."""
+    # Resolve the board ID if not given
     if not board_id:
         boards = _api("GET", "/boards")
         bl = boards if isinstance(boards, list) else boards.get("boards", [])
         if bl:
             board_id = bl[0]["id"]
         else:
-            return "Fehler: Kein Board gefunden"
+            return "Error: no board found"
 
     payload: dict = {
         "title": title,
@@ -441,7 +441,7 @@ def mc_create_task(title: str, description: str = "", board_id: str = "",
         "priority": priority,
     }
 
-    # Agent-ID auflösen falls Name angegeben
+    # Resolve the agent ID if a name was given
     if agent_name:
         agents = _api("GET", "/agents")
         al = agents if isinstance(agents, list) else agents.get("agents", [])
@@ -453,14 +453,14 @@ def mc_create_task(title: str, description: str = "", board_id: str = "",
     # `POST /tasks` never existed and answered 404.
     result = _api("POST", f"/boards/{board_id}/tasks", json=payload)
     if "error" in result:
-        return f"Fehler: {result['error']}"
-    return f"Task erstellt: {result.get('id', '?')[:8]} — {result.get('title', '?')}"
+        return f"Error: {result['error']}"
+    return f"Task created: {result.get('id', '?')[:8]} — {result.get('title', '?')}"
 
 
 @mcp.tool()
 def mc_patch_task(task_id: str, status: str = "", comment: str = "", board_id: str = "",
                   attempt_id: str = "", comment_type: str = "message") -> str:
-    """Task-Status aktualisieren und/oder Kommentar hinzufügen.
+    """Update the task status and/or add a comment.
 
     Args:
         task_id: Task-UUID (full or unique prefix >= 4 chars)
@@ -470,10 +470,10 @@ def mc_patch_task(task_id: str, status: str = "", comment: str = "", board_id: s
         attempt_id: Dispatch attempt id from the [MC DISPATCH] header. Sent as
             X-Dispatch-Attempt-Id — status changes on a dispatched task are
             rejected (409) without it.
-        comment_type: Kommentar-Typ, Standard "message". Fuer den Wechsel auf
-            review/done verlangt MC eine Reflexion: comment_type="reflection"
-            — sie wird dann VOR dem Statuswechsel gepostet, damit das
-            Reflexions-Tor sie schon sieht.
+        comment_type: Comment type, default "message". For the switch to
+            review/done MC demands a reflection: comment_type="reflection"
+            — it is then posted BEFORE the status change, so that the
+            reflection gate already sees it.
 
     Returns: Human-readable status string with one entry per applied change.
     """
@@ -493,12 +493,12 @@ def mc_patch_task(task_id: str, status: str = "", comment: str = "", board_id: s
         r = _api_agent("POST", f"/agent/boards/{board_id}/tasks/{task_id}/comments",
                        json={"content": comment, "comment_type": comment_type or "message"})
         if r is None:
-            return ("Kommentar-Fehler: kein MC_AGENT_TOKEN in der Umgebung — "
-                    "Kommentar NICHT gepostet (würde sonst als Operator '👤 Du' "
-                    "erscheinen). agent.env prüfen / Bridge neu starten.")
+            return ("Comment error: no MC_AGENT_TOKEN in the environment — "
+                    "comment NOT posted (it would otherwise appear as operator '👤 You'). "
+                    "Check agent.env / restart the bridge.")
         if _is_error(r):
-            return f"Kommentar-Fehler (Agent-Endpoint): {r['error']}"
-        results.append("Kommentar hinzugefügt")
+            return f"Comment error (agent endpoint): {r['error']}"
+        results.append("Comment added")
         return ""
 
     # A reflection is what the gate before review/done looks for — post it
@@ -523,11 +523,11 @@ def mc_patch_task(task_id: str, status: str = "", comment: str = "", board_id: s
                        extra_headers=extra, json={"status": status})
         if r is None:
             if _is_agent():
-                return f"Status-Fehler: {_NO_AGENT_TOKEN}"
+                return f"Status error: {_NO_AGENT_TOKEN}"
             r = _api("PATCH", f"/boards/{board_id}/tasks/{task_id}", json={"status": status})
         if _is_error(r):
-            return f"Status-Fehler: {r['error']}" + (
-                f" (vorher: {', '.join(results)})" if results else "")
+            return f"Status error: {r['error']}" + (
+                f" (before: {', '.join(results)})" if results else "")
         results.append(f"Status → {status}")
 
     if comment and not comment_first:
@@ -535,7 +535,7 @@ def mc_patch_task(task_id: str, status: str = "", comment: str = "", board_id: s
         if err:
             return err
 
-    return " | ".join(results) if results else "Nichts geändert"
+    return " | ".join(results) if results else "Nothing changed"
 
 
 def _resolve_task_board(task_id: str, board_id: str) -> tuple[str, str, str]:
@@ -555,28 +555,28 @@ def _resolve_task_board(task_id: str, board_id: str) -> tuple[str, str, str]:
                 return "", "", err
             matches = [t for t in tasks if t.get("id", "").startswith(task_id)]
             if not matches:
-                return "", "", (f"Task '{task_id}' nicht gefunden "
-                                "(gesucht: neueste 200 Karten des eigenen Boards)")
+                return "", "", (f"Task '{task_id}' not found "
+                                "(searched: newest 200 cards of the own board)")
             task_id = matches[0]["id"]
         return task_id, board_id, ""
     if len(task_id) < 36 or not board_id:
         all_tasks = _get_tasks_from_boards(board_id=board_id, limit=200)
         matches = [t for t in all_tasks if t.get("id", "").startswith(task_id)]
         if not matches:
-            return "", "", f"Task '{task_id}' nicht gefunden"
+            return "", "", f"Task '{task_id}' not found"
         task = matches[0]
         task_id = task["id"]
         if not board_id:
             board_id = task.get("board_id") or task.get("_board_id", "")
     if not board_id:
-        return "", "", f"Task {task_id} hat keine board_id (corrupt)"
+        return "", "", f"Task {task_id} has no board_id (corrupt)"
     return task_id, board_id, ""
 
 
 def _fmt_checklist(items) -> str:
     rows = items if isinstance(items, list) else (items.get("items", []) if isinstance(items, dict) else [])
     if not rows:
-        return "Keine Checklist-Items"
+        return "No checklist items"
     return "\n".join(
         f"- [{it.get('status', 'pending')}] {it.get('title', '?')} (id={str(it.get('id', '?'))[:8]})"
         for it in rows
@@ -585,36 +585,36 @@ def _fmt_checklist(items) -> str:
 
 @mcp.tool()
 def mc_checklist_add(task_id: str, items: list[str], board_id: str = "") -> str:
-    """Checklist-/Todo-Items für einen Task anlegen (Bulk).
+    """Create checklist/todo items for a task (bulk).
 
-    Die Checkliste ist die Single Source of Truth für den Fortschritt und wird
-    im Task-Detail-Panel angezeigt. Lege sie zu Beginn des Tasks an (ein Item
-    pro Schritt) und hake Items mit mc_checklist_done ab.
+    The checklist is the single source of truth for progress and is
+    shown in the task detail panel. Create it at the start of the task (one item
+    per step) and tick off items with mc_checklist_done.
 
     Args:
-        task_id: Task-UUID (voll oder eindeutiger Prefix >= 4 Zeichen)
-        items: Liste der Item-Titel, z.B. ["Recherche", "Implementierung", "Test"]
-        board_id: Optional; wird aus dem Task aufgelöst wenn leer.
+        task_id: Task UUID (full or unique prefix >= 4 characters)
+        items: List of item titles, e.g. ["research", "implementation", "test"]
+        board_id: Optional; resolved from the task if empty.
 
-    Returns: Die angelegten Items mit ihren IDs (für mc_checklist_done).
+    Returns: The created items with their IDs (for mc_checklist_done).
     """
     task_id, board_id, err = _resolve_task_board(task_id, board_id)
     if err:
         return err
     payload = {"items": [{"title": t, "sort_order": i} for i, t in enumerate(items) if t and t.strip()]}
     if not payload["items"]:
-        return "Keine Items angegeben"
+        return "No items given"
     r = _api_agent("POST", f"/agent/boards/{board_id}/tasks/{task_id}/checklist", json=payload)
     if r is None:
-        return "Kein Agent-Token verfügbar — Checklist-Items brauchen Agent-Auth (MC_AGENT_TOKEN)"
+        return "No agent token available — checklist items need agent auth (MC_AGENT_TOKEN)"
     if isinstance(r, dict) and "error" in r:
-        return f"Checklist-Fehler: {r['error']}"
-    return "Checkliste angelegt:\n" + _fmt_checklist(r)
+        return f"Checklist error: {r['error']}"
+    return "Checklist created:\n" + _fmt_checklist(r)
 
 
 @mcp.tool()
 def mc_checklist(task_id: str, board_id: str = "") -> str:
-    """Die Checkliste eines Tasks lesen (Item-Titel, Status, IDs)."""
+    """Read a task's checklist (item titles, status, IDs)."""
     task_id, board_id, err = _resolve_task_board(task_id, board_id)
     if err:
         return err
@@ -623,19 +623,19 @@ def mc_checklist(task_id: str, board_id: str = "") -> str:
         # Operator mode only — in agent mode _api() refuses on its own.
         r = _api("GET", f"/boards/{board_id}/tasks/{task_id}/checklist")
     if isinstance(r, dict) and "error" in r:
-        return f"Fehler: {r['error']}"
+        return f"Error: {r['error']}"
     return _fmt_checklist(r)
 
 
 @mcp.tool()
 def mc_checklist_done(task_id: str, item_id: str, status: str = "done", board_id: str = "") -> str:
-    """Status eines Checklist-Items setzen (Standard: done).
+    """Set the status of a checklist item (default: done).
 
     Args:
-        task_id: Task-UUID (voll oder Prefix)
-        item_id: Item-UUID (voll oder Prefix — aus mc_checklist / mc_checklist_add)
+        task_id: Task UUID (full or prefix)
+        item_id: Item UUID (full or prefix — from mc_checklist / mc_checklist_add)
         status: pending | in_progress | done | blocked | skipped
-        board_id: Optional; aus dem Task aufgelöst wenn leer.
+        board_id: Optional; resolved from the task if empty.
     """
     task_id, board_id, err = _resolve_task_board(task_id, board_id)
     if err:
@@ -646,14 +646,14 @@ def mc_checklist_done(task_id: str, item_id: str, status: str = "done", board_id
         rows = lst if isinstance(lst, list) else (lst.get("items", []) if isinstance(lst, dict) else [])
         matches = [it for it in rows if str(it.get("id", "")).startswith(item_id)]
         if not matches:
-            return f"Checklist-Item '{item_id}' nicht gefunden"
+            return f"Checklist item '{item_id}' not found"
         item_id = matches[0]["id"]
     r = _api_agent("PATCH", f"/agent/boards/{board_id}/tasks/{task_id}/checklist/{item_id}",
                    json={"status": status})
     if r is None:
-        return "Kein Agent-Token verfügbar — Checklist braucht Agent-Auth (MC_AGENT_TOKEN)"
+        return "No agent token available — checklist needs agent auth (MC_AGENT_TOKEN)"
     if isinstance(r, dict) and "error" in r:
-        return f"Checklist-Fehler: {r['error']}"
+        return f"Checklist error: {r['error']}"
     return f"Item {str(item_id)[:8]} → {status}"
 
 
@@ -662,10 +662,10 @@ def mc_bridge_status() -> str:
     """CLI-Bridge Status + Queue-Status aller Agents."""
     status = _bridge("GET", "/ping")  # liveness only, no token needed
     if "error" in status:
-        return f"Bridge nicht erreichbar: {status['error']}"
+        return f"Bridge not reachable: {status['error']}"
 
     agents_dir = Path.home() / ".mc" / "agents"
-    lines = ["## Bridge Status", f"Erreichbar: ja", ""]
+    lines = ["## Bridge Status", f"Reachable: yes", ""]
 
     if agents_dir.exists():
         lines.append("## Agent Queues")
@@ -686,10 +686,10 @@ def mc_bridge_status() -> str:
 
 @_operator_tool
 def mc_restart_worker(agent_slug: str) -> str:
-    """Worker (und Shell) Session eines CLI-Agents neu starten."""
+    """Restart the worker (and shell) session of a CLI agent."""
     result = _bridge("POST", f"/worker/{agent_slug}/restart")
     if "error" in result:
-        return f"Fehler: {result['error']}"
+        return f"Error: {result['error']}"
     worker = result.get("worker_started", result.get("ok", "?"))
     shell = result.get("shell_started", "?")
     return f"Restart {agent_slug}: worker={worker} shell={shell}"
@@ -709,12 +709,12 @@ def mc_logs(service: str = "backend", lines: int = 30) -> str:
         output = result.stdout or result.stderr
         return output[-4000:] if len(output) > 4000 else output
     except Exception as e:
-        return f"Fehler: {e}"
+        return f"Error: {e}"
 
 
 @_operator_tool
 def mc_system_status() -> str:
-    """Überblick: Docker Services, Backend Health, Bridge, aktive tmux Sessions."""
+    """Overview: Docker services, backend health, bridge, active tmux sessions."""
     lines = []
 
     # Docker
@@ -731,9 +731,9 @@ def mc_system_status() -> str:
             except Exception:
                 pass
         lines.append("## Docker Services")
-        lines.extend(services or ["  (keine Info)"])
+        lines.extend(services or ["  (no info)"])
     except Exception as e:
-        lines.append(f"Docker Fehler: {e}")
+        lines.append(f"Docker error: {e}")
 
     # Backend Health
     try:
@@ -741,11 +741,11 @@ def mc_system_status() -> str:
             r = c.get("http://localhost/health")
             lines.append(f"\n## Backend: HTTP {r.status_code}")
     except Exception:
-        lines.append("\n## Backend: nicht erreichbar")
+        lines.append("\n## Backend: not reachable")
 
     # Bridge
     bridge = _bridge("GET", "/ping")
-    lines.append(f"\n## Bridge (18792): {'OK' if 'error' not in bridge else 'nicht erreichbar'}")
+    lines.append(f"\n## Bridge (18792): {'OK' if 'error' not in bridge else 'not reachable'}")
 
     # tmux Sessions
     try:
@@ -753,32 +753,32 @@ def mc_system_status() -> str:
         if r.returncode == 0:
             lines.append(f"\n## tmux Sessions\n{r.stdout.strip()}")
         else:
-            lines.append("\n## tmux: keine Sessions")
+            lines.append("\n## tmux: no sessions")
     except Exception:
-        lines.append("\n## tmux: Fehler")
+        lines.append("\n## tmux: error")
 
     return "\n".join(lines)
 
 
 @mcp.tool()
 def mc_get_project(project_id: str) -> str:
-    """Projekt-Details + Phasen + Briefing abrufen (fuer Agent-Kontext).
-    Als Agent: nur Projekte des eigenen Boards (Recht project:read)."""
+    """Fetch project details + phases + briefing (for agent context).
+    As an agent: only projects of the own board (permission project:read)."""
     if _is_agent():
         data = _agent_call("GET", f"/agent/projects/{project_id}")
     else:
         data = _api("GET", f"/projects/{project_id}")
     if "error" in data:
-        return f"Fehler: {data['error']}"
+        return f"Error: {data['error']}"
     project = data
     phases = project.get("phases", [])
     briefing = project.get("briefing_doc") or "_Kein Briefing vorhanden._"
 
     lines = [
-        f"# Projekt: {project.get('name', 'Unbekannt')}",
+        f"# Project: {project.get('name', 'Unknown')}",
         f"Status: {project.get('status', '?')}",
         f"\n## Briefing\n{briefing}",
-        f"\n## Phasen ({len(phases)})",
+        f"\n## Phases ({len(phases)})",
     ]
     for p in phases:
         lines.append(f"- [{p['status']}] {p['title']} (order={p['order']})")
@@ -787,11 +787,11 @@ def mc_get_project(project_id: str) -> str:
 
 @mcp.tool()
 def mc_get_deliverables(task_id: str, board_id: str = "") -> str:
-    """Deliverables eines Tasks abrufen.
+    """Fetch the deliverables of a task.
 
     Args:
-        task_id: UUID des Tasks (voll oder Prefix)
-        board_id: UUID des Boards (optional, wird aus dem Task aufgeloest)
+        task_id: UUID of the task (full or prefix)
+        board_id: UUID of the board (optional, resolved from the task)
     """
     task_id, board_id, err = _resolve_task_board(task_id, board_id)
     if err:
@@ -801,16 +801,16 @@ def mc_get_deliverables(task_id: str, board_id: str = "") -> str:
     else:
         data = _api("GET", f"/boards/{board_id}/tasks/{task_id}/deliverables")
     if _is_error(data):
-        return f"Fehler: {data['error']}"
+        return f"Error: {data['error']}"
     items = data if isinstance(data, list) else []
     if not items:
-        return "Keine Deliverables fuer diesen Task."
+        return "No deliverables for this task."
     lines = [f"## Deliverables ({len(items)})"]
     for d in items:
         pinned = " [pinned]" if d.get("is_pinned") else ""
         lines.append(f"- [{d.get('scope', 'task')}]{pinned} {d['title']} ({d['deliverable_type']})")
         if d.get("path"):
-            lines.append(f"  Pfad: {d['path']}")
+            lines.append(f"  Path: {d['path']}")
     return "\n".join(lines)
 
 
@@ -828,22 +828,22 @@ def mc_register_deliverable(
     is_pinned: bool = False,
     git_commit: bool = False,
 ) -> str:
-    """Deliverable fuer einen Task registrieren.
+    """Register a deliverable for a task.
 
     Args:
-        task_id: UUID des Tasks (voll oder Prefix)
-        board_id: UUID des Boards (optional, wird aus dem Task aufgeloest)
-        title: Titel des Deliverables (Pflicht)
+        task_id: UUID of the task (full or prefix)
+        board_id: UUID of the board (optional, resolved from the task)
+        title: Title of the deliverable (required)
         deliverable_type: screenshot | file | url | artifact | document | data
-        content: Text-Inhalt (fuer Markdown-Deliverables)
-        path: Datei-Pfad (fuer file/screenshot/artifact). Akzeptiert Docker-Form
+        content: Text content (for markdown deliverables)
+        path: File path (for file/screenshot/artifact). Accepts the Docker form
               (/deliverables/<task_id>/foo.pdf) ODER Host-Form
               (~/.mc/deliverables/<task_id>/foo.pdf, /Users/YOUR_USER/.mc/deliverables/...).
-        description: Optionale Beschreibung (z.B. wer, wofuer, warum).
+        description: Optional description (e.g. who, what for, why).
         scope: task | phase | project
-        tags: kommagetrennte Tags (z.B. 'research,fonts,competitor')
-        is_pinned: True = immer in Agent-Kontext injiziert
-        git_commit: True = Deliverable als Datei in Git committen
+        tags: comma-separated tags (e.g. 'research,fonts,competitor')
+        is_pinned: True = always injected into the agent context
+        git_commit: True = commit the deliverable as a file to Git
     """
     payload: dict = {
         "title": title,
@@ -862,7 +862,7 @@ def mc_register_deliverable(
         payload["tags"] = [t.strip() for t in tags.split(",") if t.strip()]
 
     if not title.strip():
-        return "Fehler: title fehlt"
+        return "Error: title missing"
     task_id, board_id, err = _resolve_task_board(task_id, board_id)
     if err:
         return err
@@ -874,9 +874,9 @@ def mc_register_deliverable(
     else:
         data = _api("POST", f"/boards/{board_id}/tasks/{task_id}/deliverables", json=payload)
     if _is_error(data):
-        return f"Fehler: {data['error']}"
+        return f"Error: {data['error']}"
 
-    result = f"Deliverable registriert: {title}"
+    result = f"Deliverable registered: {title}"
     if data.get("git_commit_hash"):
         result += f" (commit: {data['git_commit_hash']})"
     return result
@@ -884,41 +884,41 @@ def mc_register_deliverable(
 
 @mcp.tool()
 def mc_inbox() -> str:
-    """Neue Thread-Nachrichten abholen und bestaetigen (Nudge+Pull, W2.1).
+    """Fetch new thread messages and acknowledge them (nudge+pull, W2.1).
 
-    Wenn ein 📬-Weckruf ("Neue Nachrichten … lies sie jetzt") erscheint,
-    dieses Tool aufrufen: es liefert alle ungelesenen Nachrichten aus den
-    Task-Threads des Agenten und ackt sie danach server-seitig — erst der
-    Ack konsumiert die Nachricht (at-least-once, wie `mc inbox` im Shell-CLI).
-    Danach IMMER mit mc_msg in den Thread aus dem [thread ... · seq ...]-Footer
-    antworten — sonst bleibt die Nachricht eine Einbahnstrasse.
+    When a 📬 wake-up call ("New messages … read them now") appears,
+    call this tool: it returns all unread messages from the
+    agent's task threads and then acks them server-side — only the
+    ack consumes the message (at-least-once, like `mc inbox` in the shell CLI).
+    Then ALWAYS reply with mc_msg into the thread from the [thread ... · seq ...] footer
+    — otherwise the message stays a one-way street.
     """
     if _session_file():
         return _session_inbox()
     resp = _api_agent("GET", "/agent/me/inbox")
     if resp is None:
-        return "Fehler: kein Agent-Token verfuegbar (MC_AGENT_TOKEN fehlt)."
+        return "Error: no agent token available (MC_AGENT_TOKEN missing)."
     if "error" in resp:
-        return f"Fehler: {resp['error']}"
+        return f"Error: {resp['error']}"
 
     messages = resp.get("messages") or []
     threads = resp.get("threads") or {}
     if not messages:
-        return "Keine neuen Nachrichten."
+        return "No new messages."
 
     blocks = []
     for m in messages:
         footer = (
             f"[thread {m.get('thread_id')} · seq {m.get('seq')} · "
-            f"von {m.get('sender', '?')} · typ {m.get('message_type', '?')}]"
+            f"von {m.get('sender', '?')} · typ {m.get('message_type', '?')}]"  # lang-de-ok (footer format shared with poll.sh and the omp bridge)
         )
         blocks.append(
-            f"# Neue Nachricht (Interaction 2.0)\n\n{m.get('body') or ''}\n\n{footer}"
+            f"# Neue Nachricht (Interaction 2.0)\n\n{m.get('body') or ''}\n\n{footer}"  # lang-de-ok (shared with poll.sh and the omp bridge)
         )
 
-    # Ack pro Thread das hoechste gelieferte seq (Pull = Zustellung).
-    # Fehlschlag bei einem Thread blockiert die uebrigen nicht — idempotent,
-    # der naechste Abruf liefert Nicht-geacktes ohnehin erneut.
+    # Ack per thread the highest delivered seq (pull = delivery).
+    # A failure on one thread does not block the others — idempotent,
+    # the next fetch redelivers anything not acked anyway.
     ack_errors = []
     for tid, max_seq in threads.items():
         r = _api_agent(
@@ -926,7 +926,7 @@ def mc_inbox() -> str:
             json={"thread_id": tid, "seq": max_seq},
         )
         if r is None or "error" in (r or {}):
-            ack_errors.append(f"ack fuer thread {tid} fehlgeschlagen: {(r or {}).get('error', 'kein Token')}")
+            ack_errors.append(f"ack for thread {tid} failed: {(r or {}).get('error', 'no token')}")
 
     result = "\n\n---\n\n".join(blocks)
     if ack_errors:
@@ -936,37 +936,37 @@ def mc_inbox() -> str:
 
 @mcp.tool()
 def mc_msg(body: str, thread_id: str = "", message_type: str = "message") -> str:
-    """Nachricht in einen Chat-Thread posten — Rueckkanal fuer MCP-only-Agenten.
+    """Post a message into a chat thread — return channel for MCP-only agents.
 
-    Das Gegenstueck zu mc_inbox: nach dem Abholen neuer Nachrichten IMMER in
-    den Thread aus dem [thread ... · seq ...]-Footer antworten. Ohne mc_msg
-    bleibt jede Chat-Nachricht eine Einbahnstrasse — gelesen, geackt,
-    verstummt (live gemessen 2026-07-29, siehe thread_scope).
+    The counterpart to mc_inbox: after fetching new messages ALWAYS reply into
+    the thread from the [thread ... · seq ...] footer. Without mc_msg
+    every chat message stays a one-way street — read, acked,
+    silent (measured live 2026-07-29, see thread_scope).
 
-    Mit `thread_id` → POST /agent/threads/{thread_id}/messages (gezielte
-    Konversation, z.B. die Thread-ID aus dem mc_inbox-Footer).
-    Ohne `thread_id` → POST /agent/tasks/current/messages (Thread des aktiven
-    Tasks; ohne aktiven Task fallback auf den DM-Thread des Agenten).
+    With `thread_id` → POST /agent/threads/{thread_id}/messages (a targeted
+    conversation, e.g. the thread ID from the mc_inbox footer).
+    Without `thread_id` → POST /agent/tasks/current/messages (thread of the active
+    task; without an active task fall back to the agent's DM thread).
 
-    Erlaubte Typen: message (Default), status, decision. `question` wird
-    abgelehnt — Fragen tragen Awaiting-Semantik und laufen ueber einen anderen
-    Weg (`mc ask` im Shell-CLI); beide Endpoints lehnen message_type
-    "question" ab.
+    Allowed types: message (default), status, decision. `question` is
+    rejected — questions carry awaiting semantics and go through a different
+    route (`mc ask` in the shell CLI); both endpoints reject message_type
+    "question".
 
     Args:
-        body: Nachrichtentext
-        thread_id: Thread-ID (aus dem mc_inbox-Footer). Leer = aktueller Task.
+        body: Message text
+        thread_id: Thread ID (from the mc_inbox footer). Empty = current task.
         message_type: message | status | decision
     """
     if message_type == "question":
         return (
-            "Fehler: message_type='question' wird abgelehnt — Fragen tragen "
-            "Awaiting-Semantik und laufen ueber einen anderen Weg (mc ask). "
-            "Nutze message | status | decision."
+            "Error: message_type='question' is rejected — questions carry "
+            "awaiting semantics and go through a different route (mc ask). "
+            "Use message | status | decision."
         )
     if message_type not in ("message", "status", "decision"):
         return (
-            f"Fehler: ungueltiger message_type '{message_type}' — erlaubt sind "
+            f"Error: invalid message_type '{message_type}' — allowed are "
             "message, status, decision."
         )
 
@@ -977,14 +977,14 @@ def mc_msg(body: str, thread_id: str = "", message_type: str = "message") -> str
     )
     resp = _api_agent("POST", path, json={"body": body, "message_type": message_type})
     if resp is None:
-        return "Fehler: kein Agent-Token verfuegbar (MC_AGENT_TOKEN fehlt)."
+        return "Error: no agent token available (MC_AGENT_TOKEN missing)."
     if "error" in resp:
-        return f"Fehler: {resp['error']}"
+        return f"Error: {resp['error']}"
 
     message_id = resp.get("message_id") or resp.get("id") or "?"
     return (
-        f"Nachricht gesendet: {message_id} "
-        f"(thread={resp.get('thread_id', '?')}, typ={message_type})"
+        f"Message sent: {message_id} "
+        f"(thread={resp.get('thread_id', '?')}, type={message_type})"
     )
 
 
@@ -1004,14 +1004,14 @@ def mc_box_status(box: str = "") -> str:
     """
     resp = _agent_call("GET", "/agent/boxes/status")
     if _is_error(resp):
-        return f"Fehler: {resp['error']}"
+        return f"Error: {resp['error']}"
     boxes = (resp or {}).get("boxes") or []
     if box:
         boxes = [b for b in boxes if b.get("slug") == box]
         if not boxes:
-            return f"Keine Box '{box}' (ohne Argument: alle Boxen)."
+            return f"No box '{box}' (without argument: all boxes)."
     if not boxes:
-        return "Keine GPU-Box mit Engine in MC registriert."
+        return "No GPU box with an engine registered in MC."
     blocks = []
     for b in boxes:
         recovery = "auto-recovery on" if b.get("auto_recovery") else "auto-recovery off"
@@ -1037,13 +1037,13 @@ def _session_inbox() -> str:
     """mc_inbox for a terminal session (ADR-100): its own inbox, then ack."""
     resp = _agent_call("GET", "/agent/comms/inbox")
     if _is_error(resp):
-        return f"Fehler: {resp['error']}"
+        return f"Error: {resp['error']}"
     messages = (resp or {}).get("messages") or []
     if not messages:
-        return "Keine neuen Nachrichten."
+        return "No new messages."
     blocks = [
-        f"{m.get('body') or ''}\n\n[thread {m.get('thread_id')} · seq {m.get('seq')} · von {m.get('from')}"
-        f" · antworten: mc_send(to=\"{m.get('from')}\")]"
+        f"{m.get('body') or ''}\n\n[thread {m.get('thread_id')} · seq {m.get('seq')} · from {m.get('from')}"
+        f" · reply: mc_send(to=\"{m.get('from')}\")]"
         for m in messages
     ]
     for tid, max_seq in ((resp or {}).get("threads") or {}).items():
@@ -1057,15 +1057,15 @@ def mc_who() -> str:
     are shown apart: a paused agent can be alive but not listening."""
     resp = _agent_call("GET", "/agent/comms/who")
     if _is_error(resp):
-        return f"Fehler: {resp['error']}"
+        return f"Error: {resp['error']}"
     rows = (resp or {}).get("sessions") or []
     if not rows:
-        return "Niemand darf gerade sprechen."
+        return "Nobody may speak right now."
     def _yn(v):
         return "unknown" if v is None else ("yes" if v else "no")
     lines = []
     if (resp or {}).get("warming_up"):
-        lines.append("(MC ist frisch gestartet — 'unknown' heisst: noch nicht gemeldet)")
+        lines.append("(MC just started — 'unknown' means: not reported yet)")
     for r in rows:
         line = (f"{r.get('address')} · {r.get('kind')} · {r.get('harness') or '-'} · "
                 f"alive {r.get('alive')} · listening {_yn(r.get('listening'))}")
@@ -1093,10 +1093,10 @@ def mc_send(to: str, body: str) -> str:
     """
     resp = _agent_call("POST", "/agent/comms/send", json={"to": to, "body": body})
     if _is_error(resp):
-        return f"Fehler: {resp['error']}"
-    line = f"gesendet an {resp.get('to')} · {resp.get('delivery')}"
+        return f"Error: {resp['error']}"
+    line = f"sent to {resp.get('to')} · {resp.get('delivery')}"
     if resp.get("paused"):
-        line += " · Gespraech pausiert, wartet auf die Freigabe des Operators"
+        line += " · conversation paused, waiting for the operator's release"
     return line
 
 
@@ -1194,25 +1194,25 @@ def ext_status(request_id: str = "") -> str:
 
 @_operator_tool
 def mc_complete_phase(project_id: str, phase_id: str) -> str:
-    """Phase als abgeschlossen markieren.
+    """Mark a phase as completed.
 
-    Oeffnet automatisch einen GitHub-PR (phase -> main) und aktiviert
-    alle Phasen deren Dependencies jetzt erfuellt sind.
+    Automatically opens a GitHub PR (phase -> main) and activates
+    all phases whose dependencies are now met.
 
     Args:
-        project_id: UUID des Projekts
+        project_id: UUID of the project
         phase_id: UUID der Phase
     """
     data = _api("POST", f"/projects/{project_id}/phases/{phase_id}/complete")
     if "error" in data:
-        return f"Fehler: {data['error']}"
+        return f"Error: {data['error']}"
 
-    lines = [f"Phase abgeschlossen: {phase_id}"]
+    lines = [f"Phase completed: {phase_id}"]
     if data.get("pr_url"):
-        lines.append(f"PR erstellt: {data['pr_url']}")
+        lines.append(f"PR created: {data['pr_url']}")
     activated = data.get("activated_phases", [])
     if activated:
-        lines.append(f"Neue aktive Phasen: {len(activated)}")
+        lines.append(f"New active phases: {len(activated)}")
     return "\n".join(lines)
 
 
@@ -1305,8 +1305,8 @@ def _touch() -> None:
 
 
 def _en(err) -> str:
-    """Error text of a shared helper without its German 'Fehler: ' prefix."""
-    return str(err).removeprefix("Fehler: ")
+    """Error text of a shared helper without its "Error: " prefix."""
+    return str(err).removeprefix("Error: ")
 
 
 def _attempt_header(attempt_id: str) -> dict:
@@ -1817,9 +1817,9 @@ def _finish_error(text: str, reflection: bool = False, saved: bool = False) -> s
             "Hint: list the open items with mc_checklist, close each with "
             "mc_checklist_done, then call mc_finish again."
         )
-    if reflection or "Reflexion" in text or "Pflichtfelder" in text:
+    if reflection or "Reflection" in text or "mandatory fields" in text or "Reflexion" in text or "Pflichtfelder" in text:  # lang-de-ok (backend and CLI wording)
         hints.append(_REFLECTION_HINT)
-    if "Stale dispatch_attempt_id" in text or "Fehlender X-Dispatch-Attempt-Id" in text:
+    if "Stale dispatch_attempt_id" in text or "Fehlender X-Dispatch-Attempt-Id" in text:  # lang-de-ok (backend wording)
         hints.append(
             "Hint: MC gave this card out again in the meantime. Call mc_next_task, "
             "then mc_finish again."
@@ -1834,7 +1834,7 @@ def _finish_error(text: str, reflection: bool = False, saved: bool = False) -> s
             "Hint: the lead or the operator holds this card. Do not finish it now; "
             "call mc_next_task in a few minutes."
         )
-    elif "run_control=" in text or "Updates nicht erlaubt" in text:
+    elif "run_control=" in text or "Updates nicht erlaubt" in text:  # lang-de-ok (backend wording)
         hints.append(
             "Hint: MC stopped or cancelled this card. Stop working on it and call "
             "mc_next_task."
@@ -1941,7 +1941,7 @@ def mc_finish(message: str, review: bool = False, task_id: str = "", workdir: st
                 commands._cmd_finish(args, _CliClient(cfg, errors), cfg)
         except errors.CLIError as e:
             failure = _finish_error(
-                str(e), saved="Reflexion wurde gepostet" in errs.getvalue()
+                str(e), saved=("Reflection was posted" in errs.getvalue() or "Reflexion wurde gepostet" in errs.getvalue())  # lang-de-ok (CLI wording, old and new)
             )
         except (Exception, SystemExit) as e:
             failure = _finish_error(f"{type(e).__name__}: {e}")

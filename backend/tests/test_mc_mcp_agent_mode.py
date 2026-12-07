@@ -309,7 +309,7 @@ def test_agent_mc_register_deliverable_goes_agent_scoped(agent_mod, monkeypatch)
     assert [p["path"] for p in posts] == [f"/api/v1/agent/boards/{BOARD}/tasks/{TASK}/deliverables"]
     assert posts[0]["json"]["content"] == "# Body"
     assert posts[0]["json"]["tags"] == ["a", "b"]
-    assert "Deliverable registriert" in out
+    assert "Deliverable registered" in out
 
 
 def test_agent_mc_register_deliverable_resolves_board_and_short_id(agent_mod, monkeypatch):
@@ -335,7 +335,7 @@ def test_agent_mc_patch_task_short_id_status_and_comment(agent_mod, monkeypatch)
     out = _unwrap(agent_mod.mc_patch_task)(TASK[:8], status="review", comment="Update: x")
     fake.assert_agent_only()
     assert "Status → review" in out
-    assert "Kommentar hinzugefügt" in out
+    assert "Comment added" in out
 
 
 def test_agent_mc_patch_task_reflection_comment_goes_before_status(agent_mod, monkeypatch):
@@ -367,7 +367,7 @@ def test_agent_403_is_reported_not_retried_as_admin(agent_mod, monkeypatch):
     )
     fake.assert_agent_only()
     assert "403" in out
-    assert "registriert" not in out
+    assert "registered" not in out
 
 
 def test_agent_mode_without_token_in_file_is_an_honest_error(monkeypatch, tmp_path):
@@ -411,7 +411,7 @@ def test_operator_mc_create_task_hits_board_scoped_route(operator_mod, monkeypat
     assert posts == [("POST", f"/boards/{BOARD}/tasks",
                       {"title": "T", "description": "", "priority": "medium",
                        "assigned_agent_id": "agent-x"})]
-    assert "Task erstellt" in out
+    assert "Task created" in out
 
 
 def test_operator_mc_tasks_still_uses_admin_routes(operator_mod, monkeypatch):
