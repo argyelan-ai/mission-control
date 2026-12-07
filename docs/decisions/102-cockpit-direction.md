@@ -1,6 +1,6 @@
 # ADR-102 — MC is the cockpit for your AI: chats instead of fixed agents, a slim core, an own chat and phone app
 
-**Status:** Accepted (2026-11-17, operator decision) · replaces the north star of ADR-085 · partially supersedes ADR-061, ADR-072, ADR-085, ADR-086, ADR-089, ADR-090, ADR-100, ADR-101 · rewrites PRINCIPLES §1 and the ROADMAP · principle 2 amended by [ADR-106](106-everything-is-a-chat.md) (2026-11-29: an agent stays as the starting point of a chat, with an inbox and a notebook) · principle 1 amended by [ADR-107](107-extension-points-and-building-blocks.md) (2026-12-04: the user may compose the menu; the default stays)
+**Status:** Accepted (2026-11-17, operator decision) · replaces the north star of ADR-085 · partially supersedes ADR-061, ADR-072, ADR-085, ADR-086, ADR-089, ADR-090, ADR-100, ADR-101 · rewrites PRINCIPLES §1 and the ROADMAP · principle 2 amended by [ADR-106](106-everything-is-a-chat.md) (2026-11-29: an agent stays as the starting point of a chat, with an inbox and a notebook) · principle 1 amended by [ADR-107](107-extension-points-and-building-blocks.md) (2026-12-04: the user may compose the menu; the default stays) · principle 6 amended by [ADR-109](109-tasks-profiles-learning-agents.md) (2026-12-07: a small task list for chats in its own table; the task page with cards for fixed agents still goes)
 **Datum:** 2026-11-17
 **Scope:** Architecture/Direction · Docs
 

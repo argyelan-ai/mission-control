@@ -64,7 +64,10 @@ from app.services.decision_docs import (
 #   Proposed, confirmed on purpose.
 # +1 on 2026-12-04: ADR-107 (extension points and building blocks, stage 1) —
 #   Accepted, operator decisions of 2026-12-01 and 2026-12-04.
-EXPECTED_DECISION_DOCS = 106
+# +1 on 2026-12-07: ADR-109 (tasks, profiles and agents that learn) —
+#   Accepted, operator decision of 2026-12-07. 108 is reserved for the
+#   projects-for-chats ADR, so the count skips it until that one lands.
+EXPECTED_DECISION_DOCS = 107
 
 
 def _repo_root() -> Path:
