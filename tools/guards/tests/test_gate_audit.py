@@ -288,7 +288,7 @@ def test_python_hook_scripts_must_be_registered_too(tree):
 # --- R10 for guards in tools/guards: their fixtures are the sabotage test ----
 
 RUN_ALL = '#!/bin/bash\nNOT_GUARDS=" run-all.sh lib.sh "\nfor g in *.sh; do bash "$g" fixtures/x.bad || exit 1; done\n'
-FIXTURE_CELL = "`tools/guards/fixtures/lint-y*.bad` über run-all.sh"
+FIXTURE_CELL = "`tools/guards/fixtures/lint-y*.bad` über run-all.sh"  # lang-de-ok: German wire format / production text / test data
 
 
 def _guard_tree(tree, fixtures=("lint-y.bad", "lint-y.good")):

@@ -39,7 +39,7 @@ EMPTY_WITH_EFFORT_HINT = (
 EMPTY_WITH_AGENTS_HINT = "╰─" + " " * 128 + "←← to see 2 running agents"
 EMPTY_WITH_TEXT_KEY_HINT = "╰─" + " " * 120 + "Shift+Tab to change thinking effort"
 EMPTY_18101 = "╰─"
-DRAFT_18101 = "╰─ noch nicht abgeschickt"
+DRAFT_18101 = "╰─ noch nicht abgeschickt"  # lang-de-ok: German wire format / production text / test data
 
 
 def _controller(pane: str):

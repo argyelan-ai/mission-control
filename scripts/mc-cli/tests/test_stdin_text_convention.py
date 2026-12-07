@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from mc_cli import commands  # noqa: E402
 from mc_cli.errors import UsageError  # noqa: E402
 
-LONG = "**Antwort:** Es gibt keine solche Regel.\nZweite Zeile mit Umlauten: schön, für, größer."
+LONG = "**Antwort:** Es gibt keine solche Regel.\nZweite Zeile mit Umlauten: schön, für, größer."  # lang-de-ok: German wire format / production text / test data
 
 
 class _Stdin(io.StringIO):
@@ -119,10 +119,10 @@ def test_an_ordinary_argument_is_untouched(monkeypatch):
     client = _client()
 
     class A(_MsgArgs):
-        text = "Kurze Antwort mit schönen Umlauten"
+        text = "Kurze Antwort mit schönen Umlauten"  # lang-de-ok: German wire format / production text / test data
 
     commands._cmd_msg(A(), client, MagicMock())
-    assert client.calls[0]["body"]["body"] == "Kurze Antwort mit schönen Umlauten"
+    assert client.calls[0]["body"]["body"] == "Kurze Antwort mit schönen Umlauten"  # lang-de-ok: German wire format / production text / test data
 
 
 def test_telegram_keeps_the_convention_it_already_had(monkeypatch):

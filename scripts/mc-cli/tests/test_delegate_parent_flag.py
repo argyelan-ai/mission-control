@@ -88,9 +88,9 @@ class _CfgNoContext:
 
     def require_task_context(self):
         raise AssertionError(
-            "require_task_context() darf in _cmd_delegate nicht mehr "
-            "aufgerufen werden — sie tötet genau den Aufruf, für den --parent "
-            "existiert (Board Lead ohne aktive Karte)"
+            "require_task_context() must no longer be called in _cmd_delegate — "
+            "it kills exactly the call --parent exists for "
+            "(board lead without an active card)"
         )
 
 
@@ -121,7 +121,7 @@ def test_delegate_with_parent_works_without_task_or_board_in_env(capsys):
     method, path, body = client.calls[1]
     assert method == "POST"
     assert path == "/api/v1/agent/boards/b-from-me/delegate", (
-        "Board muss aus /me kommen, wenn die Env keinen Kontext hat"
+        "The board must come from /me when the env has no context"
     )
     assert body["parent_task_id"] == "4e9d2b74-88df-47dd-a678-c1f8f8c989bb"
 

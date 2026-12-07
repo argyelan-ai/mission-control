@@ -26,10 +26,10 @@ from mc_cli.errors import UsageError  # noqa: E402
 # ── Helpers ────────────────────────────────────────────────────────────────
 
 GOOD_REFLECTION = (
-    "## Was wurde gemacht\nDNA PDF generiert mit allen Sektionen aus dem Vault.\n\n"
+    "## Was wurde gemacht\nDNA PDF generiert mit allen Sektionen aus dem Vault.\n\n"  # lang-de-ok: reflection heading (wire format)
     "## Was hat funktioniert\nmc pdf mit stdin heredoc, Vault-Suche lieferte voller Content.\n\n"
     "## Was war unklar\nTask-Briefing recht offen, musste aus Vault rekonstruieren.\n\n"
-    "## Lesson fuer Agent-Memory\nFuer Brand-DNA-Tasks immer zuerst Vault scannen.\n"
+    "## Lesson fuer Agent-Memory\nFuer Brand-DNA-Tasks immer zuerst Vault scannen.\n"  # lang-de-ok: reflection heading (wire format)
 )
 
 BOARD_ID = "11111111-1111-1111-1111-111111111111"
@@ -407,7 +407,7 @@ def test_validate_accepts_fuer_umlaut_and_case():
         "## was wurde gemacht:\n" + "a" * 25 + "\n"
         "## Was hat funktioniert\n" + "b" * 25 + "\n"
         "## Was war unklar\n" + "c" * 25 + "\n"
-        "## Lesson für Agent-Memory\n" + "d" * 25
+        "## Lesson für Agent-Memory\n" + "d" * 25  # lang-de-ok: reflection heading (wire format)
     )
     commands._validate_reflection(text)  # must not raise
 
@@ -438,7 +438,7 @@ def test_finish_normalizes_english_headers_before_post():
     post = next(c for c in client.calls if c["method"] == "POST")
     content = post["body"]["content"]
     assert "## Was wurde gemacht" in content
-    assert "## Lesson für Agent-Memory" in content
+    assert "## Lesson für Agent-Memory" in content  # lang-de-ok: reflection heading (wire format)
     assert "What was done" not in content
 
 
@@ -515,12 +515,12 @@ def test_checklist_skip_unknown_id_raises_usage_error():
         commands._cmd_checklist(_ChecklistSkipArgs(item_id="nonexistent"), client, cfg)
 
 
-# ── Human-Review-Gate — `mc finish` / `mc done` downgrade to 'review' ──────
+# ── Human review gate — `mc finish` / `mc done` downgrade to 'review' ──────
 #
-# Bench-Studio-Vorfall 2026-07-12: Task.human_review_required=True, aber
-# `mc finish` zielte auf 'done' -> Backend-400 -> Bridge blockte den Task
-# still fuer 40min. `_preflight_finish` / `_cmd_done` muessen den Zielstatus
-# selbst downgraden statt den Agent gegen die 400 laufen zu lassen.
+# Bench studio incident 2026-07-12: Task.human_review_required=True, but
+# `mc finish` targeted 'done' -> backend 400 -> bridge blocked the task
+# silently for 40min. `_preflight_finish` / `_cmd_done` must downgrade the target status
+# themselves instead of letting the agent run into the 400.
 
 
 def _task_hr(status="in_progress", agent_id=AGENT_ID, human_review_required=True):
@@ -647,12 +647,12 @@ def test_me_prints_full_json_not_bare_id(capsys):
     assert "current_task" in out
 
 
-# ── Report-Gate-Vorpruefung — Hinweis vor dem 422 (Slack quick wins) ───────
+# ── Report gate pre-check — hint before the 422 (Slack quick wins) ─────────
 #
-# Backend lehnt PATCH 'done' mit 422 ab solange report_sent_to_telegram=false
-# bei report_back_required Telegram-Root-Tasks. Der Agent erfuhr das bisher
-# erst NACH dem Abschlussversuch. `_warn_report_gate_if_unmet` gibt den
-# Hinweis vorher auf stderr aus — blockiert aber NIE (Backend = Autoritaet).
+# The backend rejects PATCH 'done' with 422 as long as report_sent_to_telegram=false
+# on report_back_required Telegram root tasks. The agent used to learn this
+# only AFTER the close attempt. `_warn_report_gate_if_unmet` prints the
+# hint beforehand to stderr — but NEVER blocks (backend = authority).
 
 
 def _task_report_gate(status="in_progress", sent=False, **overrides):
@@ -666,7 +666,7 @@ def _task_report_gate(status="in_progress", sent=False, **overrides):
 
 
 def test_finish_warns_when_report_gate_unmet(capsys):
-    """report_sent=false → Hinweis auf stderr, PATCH laeuft trotzdem."""
+    """report_sent=false → hint on stderr, the PATCH runs anyway."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task_report_gate(sent=False)),
@@ -716,7 +716,7 @@ def test_finish_no_warning_when_field_missing(capsys):
 
 
 def test_finish_no_warning_for_subtask(capsys):
-    """Backend-Gate gilt nur fuer Root-Tasks — Subtasks sind bypassed."""
+    """Backend gate applies to root tasks only — subtasks are bypassed."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task_report_gate(sent=False, parent_task_id="parent-uuid")),
@@ -731,7 +731,7 @@ def test_finish_no_warning_for_subtask(capsys):
 
 
 def test_finish_no_warning_when_target_is_review(capsys):
-    """Gate greift nur bei PATCH 'done' — --review ist nicht betroffen."""
+    """Gate only applies to PATCH 'done' — --review is not affected."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task_report_gate(sent=False)),
@@ -746,8 +746,8 @@ def test_finish_no_warning_when_target_is_review(capsys):
 
 
 def test_done_warns_when_report_gate_unmet(capsys):
-    """`mc done` (ohne finish) laeuft nicht durch _preflight_finish — der
-    Hinweis muss auch dort kommen."""
+    """`mc done` (without finish) does not go through _preflight_finish — the
+    hint must come there too."""
     cfg = _mock_cfg()
     client = _mock_client([
         ("GET", "/detail", _task_report_gate(sent=False)),
@@ -772,15 +772,15 @@ def test_done_on_plain_task_keeps_done_behavior():
     assert patch_call["body"]["status"] == "done"
 
 
-# ── Feld-Doppelleben: report_sent_to_operator vs. report_sent_to_telegram ──
+# ── Dual-life field: report_sent_to_operator vs. report_sent_to_telegram ───
 #
-# Das Backend benannte das Flag kanal-neutral um (report_sent_to_telegram →
-# report_sent_to_operator). Ein neues Backend liefert im /detail nur den
-# NEUEN Namen, ein altes nur den ALTEN. Die Vorpruefung muss beide kennen —
-# sonst ist sie nach dem Backend-Deploy stumm (neues Backend + alter Check)
-# bzw. gegen ein altes Backend nie aktiv (alter Feldname + neuer Check).
-# Diese Tests treffen _warn_report_gate_if_unmet direkt: das Gate ist pure
-# Task-Dict-Logik, der HTTP-Rahmen ist oben schon abgedeckt.
+# The backend renamed the flag channel-neutrally (report_sent_to_telegram →
+# report_sent_to_operator). A new backend delivers only the
+# NEW name in /detail, an old one only the OLD name. The pre-check must know both —
+# otherwise it is silent after the backend deploy (new backend + old check)
+# or never active against an old backend (old field name + new check).
+# These tests hit _warn_report_gate_if_unmet directly: the gate is pure
+# task-dict logic, the HTTP frame is already covered above.
 
 
 def _gate_task(**fields):
@@ -812,8 +812,8 @@ def test_warn_fires_on_old_telegram_field_only(capsys):
 
 
 def test_new_field_true_silences_stale_old_field(capsys):
-    """Uebergangs-Backend liefert BEIDE Felder: der neue Name gewinnt —
-    operator=true darf nicht vom stalen telegram=false uebertoent werden."""
+    """Transitional backend delivers BOTH fields: the new name wins —
+    operator=true must not be drowned out by the stale telegram=false."""
     commands._warn_report_gate_if_unmet(
         _gate_task(report_sent_to_operator=True, report_sent_to_telegram=False),
         "done",
@@ -822,8 +822,8 @@ def test_new_field_true_silences_stale_old_field(capsys):
 
 
 def test_new_field_false_wins_over_old_true(capsys):
-    """Spiegelbild: operator=false muss warnen, auch wenn das alte Feld
-    (stale) true behauptet."""
+    """Mirror image: operator=false must warn even if the old field
+    (stale) claims true."""
     commands._warn_report_gate_if_unmet(
         _gate_task(report_sent_to_operator=False, report_sent_to_telegram=True),
         "done",
@@ -832,7 +832,7 @@ def test_new_field_false_wins_over_old_true(capsys):
 
 
 def test_warn_silent_when_both_fields_missing(capsys):
-    """Backend ohne Report-Gate: kein Feld → schweigen statt falsch warnen."""
+    """Backend without report gate: no field → stay silent instead of warning wrongly."""
     commands._warn_report_gate_if_unmet(_gate_task(), "done")
     assert "report required" not in capsys.readouterr().err
 
@@ -849,7 +849,7 @@ def test_neutral_channel_spellings_trigger_gate(capsys, channel):
 
 
 def test_discord_channel_stays_exempt(capsys):
-    """'discord' ist eine explizit andere Route — kein Gate, keine Warnung."""
+    """'discord' is an explicitly different route — no gate, no warning."""
     commands._warn_report_gate_if_unmet(
         _gate_task(report_back_channel="discord", report_sent_to_operator=False),
         "done",

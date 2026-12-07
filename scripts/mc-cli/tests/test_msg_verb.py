@@ -1,9 +1,9 @@
-"""`mc msg` — Datei-Anhang via --vault-path (Slack-Umbau R3).
+"""`mc msg` — file attachment via --vault-path (Slack rework R3).
 
-Diese Tests existieren, weil genau dieses Flag einmal STILL verloren ging:
-die Backend-Seite (MessageCreate.vault_path) hatte Tests, die CLI-Seite
-nicht — ein `git checkout` im Worktree warf die uncommitteten CLI-Zeilen
-weg und nichts wurde rot. Jetzt pinnt die Suite beide Haelften.
+These tests exist because exactly this flag was once lost SILENTLY:
+the backend side (MessageCreate.vault_path) had tests, the CLI side
+did not — a `git checkout` in the worktree threw away the uncommitted CLI
+lines and nothing went red. Now the suite pins both halves.
 """
 import os
 import sys

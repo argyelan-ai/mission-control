@@ -575,8 +575,8 @@ def _finish_mentioning_the_word() -> str:
     import test_ack_on_first_activity as base  # noqa: PLC0415
 
     return "Fertig." + base._REFLECTION.replace(
-        "Das Modell antwortete sofort und sauber.",
-        "Der Fehler 'connection refused' im Log war alt und ist behoben.",
+        "Das Modell antwortete sofort und sauber.",  # lang-de-ok: German wire format / production text / test data
+        "Der Fehler 'connection refused' im Log war alt und ist behoben.",  # lang-de-ok: German wire format / production text / test data
     )
 
 

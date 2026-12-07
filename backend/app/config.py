@@ -226,10 +226,10 @@ class Settings(BaseSettings):
     # per request). Off → the tool is offered in no channel schema. The
     # morning briefing (jarvis_briefing_enabled) is independent of it.
     jarvis_frontier_enabled: bool = False
-    # Taegliches, LLM-generiertes Morgenbriefing als Vault-Note. Default off;
-    # aktiv nur bei JARVIS_BRIEFING_ENABLED=true UND OPENAI_API_KEY gesetzt.
+    # Daily, LLM-generated morning briefing as a vault note. Default off;
+    # only active with JARVIS_BRIEFING_ENABLED=true AND OPENAI_API_KEY set.
     jarvis_briefing_enabled: bool = False
-    # Uhrzeit (Europe/Zurich, "HH:MM") zu der das Briefing generiert wird.
+    # Time of day (Europe/Zurich, "HH:MM") at which the briefing is generated.
     jarvis_briefing_hour: str = "06:30"
 
     # MC Base URL (externally reachable, for Telegram URL buttons)

@@ -90,12 +90,12 @@ if [ "$(uname -s)" = "Linux" ]; then
   grep -q '^PUID=' .env || { echo "PUID=$(id -u)" >> .env; echo "✅ backfilled PUID=$(id -u)"; }
   grep -q '^PGID=' .env || { echo "PGID=$(id -g)" >> .env; echo "✅ backfilled PGID=$(id -g)"; }
 fi
-# Ohne dieses Secret antwortet /api/v1/internal/bootstrap mit 401 und JEDER
-# Agent-Container bricht beim Start ab (docker/*/entrypoint.sh). Ein .env aus
-# der Zeit vor PR #404 hat den Key nicht — der Fresh-Install-Zweig oben laeuft
-# dann nicht, also hier nachziehen. Danach `bash scripts/start-all.sh`, das
-# schreibt docker/.env.shared neu, ueber das die Container den Wert bekommen.
-grep -q '^INTERNAL_BOOTSTRAP_SECRET=' .env || { echo "INTERNAL_BOOTSTRAP_SECRET=$(openssl rand -hex 32)" >> .env; echo "✅ backfilled INTERNAL_BOOTSTRAP_SECRET (neu erzeugt — danach scripts/start-all.sh ausfuehren)"; }
+# Without this secret /api/v1/internal/bootstrap answers 401 and EVERY agent
+# container aborts at startup (docker/*/entrypoint.sh). A .env from before
+# PR #404 lacks the key — the fresh-install branch above does not run then,
+# so backfill it here. Afterwards run `bash scripts/start-all.sh`, which
+# rewrites docker/.env.shared, through which the containers get the value.
+grep -q '^INTERNAL_BOOTSTRAP_SECRET=' .env || { echo "INTERNAL_BOOTSTRAP_SECRET=$(openssl rand -hex 32)" >> .env; echo "✅ backfilled INTERNAL_BOOTSTRAP_SECRET (newly generated — now run scripts/start-all.sh)"; }
 
 # Your own agent fleet. Same pattern as .env from .env.example above, and for
 # the same reason: docker/docker-compose.agents.yml has to exist BEFORE the

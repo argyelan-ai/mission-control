@@ -343,13 +343,13 @@ if __name__ == "__main__":
 
 
 def test_inject_file_does_not_claim_submitted_when_typing_the_mention_failed():
-    """Live 02.09.2026 (Sparky, Gruppen-Synthese seq 3): das ERSTE send-keys
-    (die @path-Erwaehnung tippen) lief in den 15-s-Timeout (rc=1, nichts
-    getippt), Escape+Enter gingen durch, und der Composer war leer — was die
-    Pruefung als "submitted" las. Die Bridge ackte die Nachricht, der Agent
-    hat sie nie gesehen. Leer-weil-nie-getippt ist KEIN Erfolg: bei rc!=0
-    beim Tippen wird neu getippt (innerhalb der Paste-Kappe), nie verifiziert,
-    und nach der Kappe ist das Ergebnis False (kein Ack, Redelivery)."""
+    """Live 2026-09-02 (group synthesis seq 3): the FIRST send-keys
+    (typing the @path mention) ran into the 15 s timeout (rc=1, nothing
+    typed), Escape+Enter went through, and the composer was empty — which the
+    check read as "submitted". The bridge acked the message, the agent
+    never saw it. Empty-because-never-typed is NOT success: on rc!=0
+    while typing it is typed again (within the paste cap), never verified,
+    and after the cap the result is False (no ack, redelivery)."""
     tmp = tempfile.mkdtemp(prefix="omp-inject-")
     tf = _task_file_path(tmp)
     calls = []
@@ -369,9 +369,9 @@ def test_inject_file_does_not_claim_submitted_when_typing_the_mention_failed():
 
     assert ok is False
     at_mentions = [c for c in calls if c[0] == "send-keys" and c[-1] == f"@{tf}"]
-    assert len(at_mentions) == 2, "die Erwaehnung wird bis zur Kappe neu getippt"
+    assert len(at_mentions) == 2, "the mention is retyped up to the cap"
     assert not any(c[0] == "capture-pane" for c in calls), (
-        "ohne getippten Text gibt es nichts zu verifizieren — ein leerer Composer darf nie als Erfolg gelten"
+        "with no typed text there is nothing to verify — an empty composer must never count as success"
     )
 
 

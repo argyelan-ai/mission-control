@@ -205,7 +205,7 @@ services:
       # Reports channel (#mc-reports) for the OperatorReports adapter — empty =
       # Slack reports off, the Telegram bot stays the only report path.
       SLACK_REPORTS_CHANNEL: ${SLACK_REPORTS_CHANNEL:-}
-      # Cap fuer Dateien, die der Operator ueber Slack an MC schickt
+      # Cap for files the operator sends to MC via Slack
       # (Datei-Ingest -> References). Default 25 MB.
       SLACK_FILE_INGEST_MAX_BYTES: ${SLACK_FILE_INGEST_MAX_BYTES:-26214400}
       # Approvals-Kanal (#mc-approvals) — leer = keine Slack-Approvals,
@@ -269,7 +269,7 @@ services:
       VOICE_LIVE_MAX_CALL_S: ${VOICE_LIVE_MAX_CALL_S:-1200}
       VOICE_LIVE_DAILY_BUDGET_USD: ${VOICE_LIVE_DAILY_BUDGET_USD:-5.0}
       VOICE_LIVE_BUDGET_TZ: ${VOICE_LIVE_BUDGET_TZ:-Europe/Zurich}
-      # Self-Call-Basis fuer den geteilten mc_client (Brain laeuft IM Backend).
+      # Self-call base for the shared mc_client (the brain runs IN the backend).
       MC_BACKEND_URL: http://localhost:8000
       MC_BASE_URL: ${MC_BASE_URL:-http://localhost}
       # Address(es) for the node-agent install one-liner (Devices -> "Add

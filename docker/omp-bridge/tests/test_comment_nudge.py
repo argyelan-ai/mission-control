@@ -144,7 +144,7 @@ class _FinishProbe(bridge.McCliLifecycle):
 def test_finish_on_parked_task_raises_no_blocker():
     for status in ("waiting", "inbox", "done", "cancelled"):
         lc = _FinishProbe(
-            f"mc finish: Task-Status ist '{status}' — `mc finish` erwartet 'in_progress' oder 'review'."
+            f"mc finish: Task-Status ist '{status}' — `mc finish` erwartet 'in_progress' oder 'review'."  # lang-de-ok: German wire format / production text / test data
         )
         lc.finish(TID, "reflection", review=True)
         assert not any(c[0] == "blocker" for c in lc.calls), status
@@ -240,7 +240,7 @@ def test_serve_loop_withdrawn_control_reaches_next_wakeup():
                 # simulate the heartbeater firing the backend guard mid-run
                 bridge._set_turn_context(TID, "att-1")
                 cb = bridge._LAST_ON_CONTROL[0]
-                cb("hard", f"Task {TID} wurde dir entzogen (Status inbox) — nicht weiterarbeiten")
+                cb("hard", f"Task {TID} wurde dir entzogen (Status inbox) — nicht weiterarbeiten")  # lang-de-ok: German wire format / production text / test data
                 o = bridge.RunOutcome()
                 o.interrupted = True
                 o.interrupt_kind = "hard"

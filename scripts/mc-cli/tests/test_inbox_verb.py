@@ -122,9 +122,9 @@ def test_inbox_registered_and_reachable_via_argparse():
 
 
 def test_group_thread_message_carries_room_rules_hint(capsys):
-    """Gruppen-Nachrichten (thread_kind == "group") bekommen unter dem Footer
-    einen Hinweis auf `mc docs groupchat` und den Upload per --attach; Task-
-    Threads (kein/anderer kind) bleiben unverändert."""
+    """Group messages (thread_kind == "group") get a hint under the footer
+    pointing to `mc docs groupchat` and the upload via --attach; task
+    threads (no / other kind) stay unchanged."""
     payload = {
         "messages": [
             {"id": "m1", "thread_id": T1, "seq": 5, "sender": "user",

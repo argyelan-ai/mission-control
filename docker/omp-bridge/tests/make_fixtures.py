@@ -19,11 +19,11 @@ REFLECTION = (
     "buggy.py mit NameError erstellt, mit python3 ausgefuehrt, Fehler beobachtet, "
     "x=42 ergaenzt und erneut ausgefuehrt.\n"
     "## Was hat funktioniert\n"
-    "Der Fix war eindeutig; zweiter Lauf druckt OK mit exit 0.\n"
+    "Der Fix war eindeutig; zweiter Lauf druckt OK mit exit 0.\n"  # lang-de-ok: German wire format / production text / test data
     "## Was war unklar\n"
     "Nichts Wesentliches — Aufgabe war deterministisch.\n"
     "## Lesson fuer Agent-Memory\n"
-    "NameError immer erst reproduzieren, dann die fehlende Bindung ergaenzen."
+    "NameError immer erst reproduzieren, dann die fehlende Bindung ergaenzen."  # lang-de-ok: German wire format / production text / test data
 )
 
 
