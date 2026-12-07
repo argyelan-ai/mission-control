@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-Agent State Map Generator fuer Mission Control.
+Agent State Map generator for Mission Control.
 
-Scannt den CLI-Bridge-Agent-Layer und generiert docs/agent-state.md mit:
-- Binary-Chain (openclaude / claude — je Agent-Runtime)
-- Alle CLI-Bridge-Agents aus der DB (Modell, Status, Scopes)
-- Filesystem-Check pro Agent (Verzeichnis, Settings-Symlink, worker.sh, agent.env)
-- tmux-Session-Status (Worker + Shell)
-- Queue-Status (pending/running Tasks)
-- Env-Chain-Zusammenfassung
+Scans the CLI bridge agent layer and generates docs/agent-state.md with:
+- Binary chain (openclaude / claude — per agent runtime)
+- All CLI bridge agents from the DB (model, status, scopes)
+- Filesystem check per agent (directory, settings symlink, worker.sh, agent.env)
+- tmux session status (worker + shell)
+- Queue status (pending/running tasks)
+- Env chain summary
 
-Nur stdlib + psql — kein pip install noetig.
-Ausfuehren: python3 tools/generate-agent-map.py
+stdlib + psql only — no pip install needed.
+Run: python3 tools/generate-agent-map.py
 """
 
 from __future__ import annotations
@@ -25,12 +25,12 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 AGENTS_DIR = Path.home() / ".mc" / "agents"
-# Host-Sandbox-Dir für shared env / model-profiles (openclaude für Sparky).
+# Host sandbox dir for shared env / model profiles (openclaude for the local-model agent).
 SANDBOXES = Path.home() / "Workspace" / "Sandboxes" / "openclaude-local"
 OUTPUT = PROJECT_ROOT / "docs" / "agent-state.md"
 
 def _db_password() -> str:
-    """DB-Passwort aus Env oder .env lesen — nie hardcoden (Repo ist public)."""
+    """Read the DB password from the env or .env — never hardcode it (the repo is public)."""
     if pw := os.environ.get("DB_PASSWORD"):
         return pw
     env_file = PROJECT_ROOT / ".env"
@@ -98,16 +98,16 @@ def read_env_file(path: Path) -> dict:
 
 def check_symlink(path: Path) -> str:
     if not path.exists() and not path.is_symlink():
-        return "FEHLT"
+        return "MISSING"
     if path.is_symlink():
         target = os.readlink(path)
         return f"symlink → {target}"
-    return "eigenstaendig (kein Symlink!)"
+    return "standalone (no symlink!)"
 
 
 def claude_config_settings_ok(fs: dict) -> bool:
-    """Prueft ob claude-config/settings.json vorhanden ist (Symlink oder echte Kopie — beides OK)."""
-    return "FEHLT" not in fs.get("claude_config_symlink", "FEHLT")
+    """Check whether claude-config/settings.json exists (symlink or real copy — both OK)."""
+    return "MISSING" not in fs.get("claude_config_symlink", "MISSING")
 
 
 def queue_count(agent_dir: Path, sub: str) -> int:
@@ -130,12 +130,12 @@ def section_binary_chain() -> str:
     oc_version = run(f"{openclaude_path} --version 2>/dev/null")
     lines.append(f"- `openclaude` Version: `{oc_version or 'unbekannt'}` (Path: `{openclaude_path}`)")
 
-    # claude native (Boss + 9 Docker-Agents nach Claude-Fleet Migration)
+    # claude native (boss + 9 Docker agents after the Claude fleet migration)
     claude_path = Path.home() / ".local" / "bin" / "claude"
-    claude_version = run(f"{claude_path} --version 2>/dev/null") if claude_path.exists() else "nicht gefunden"
+    claude_version = run(f"{claude_path} --version 2>/dev/null") if claude_path.exists() else "not found"
     lines.append(f"- `claude` Version: `{claude_version}` (Path: `{claude_path}`)")
 
-    # node (Runtime für openclaude + Plugins)
+    # node (runtime for openclaude + plugins)
     node_path = run("which node 2>/dev/null")
     node_version = run("node --version 2>/dev/null")
     lines.append(f"- `node` → `{node_path}` ({node_version})")
@@ -159,7 +159,7 @@ def section_shared_env() -> str:
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
     ]
     for key in important:
-        val = env.get(key, "(nicht gesetzt)")
+        val = env.get(key, "(not set)")
         lines.append(f"- `{key}` = `{val}`")
 
     lines.append("")
@@ -167,7 +167,7 @@ def section_shared_env() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Agents aus DB
+# Agents from the DB
 # ---------------------------------------------------------------------------
 
 def fetch_db_agents() -> list[dict]:
@@ -191,7 +191,7 @@ def fetch_db_agents() -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def agent_fs_info(slug: str, name: str = "") -> dict:
-    # Versuche verschiedene Directory-Namen — DB-slug stimmt nicht immer mit Filesystem überein
+    # Try different directory names — the DB slug does not always match the filesystem
     candidates = [
         slug,
         slug.replace("-", ""),   # free-code → freecode
@@ -200,9 +200,9 @@ def agent_fs_info(slug: str, name: str = "") -> dict:
         name.lower().replace(" ", "-"),
         name.lower().replace(" ", ""),
     ]
-    # Bevorzuge Verzeichnis mit worker.sh (= vollständig provisioniert)
+    # Prefer the directory with worker.sh (= fully provisioned)
     d = None
-    for candidate in dict.fromkeys(candidates):  # deduplizieren, Reihenfolge behalten
+    for candidate in dict.fromkeys(candidates):  # deduplicate, keep order
         p = AGENTS_DIR / candidate
         if p.exists() and (p / "worker.sh").exists():
             d = p
@@ -222,7 +222,7 @@ def agent_fs_info(slug: str, name: str = "") -> dict:
     worker = d / "worker.sh"
     claude_config_settings = d / "claude-config" / "settings.json"
 
-    # Model aus settings.json
+    # Model from settings.json
     model_in_file = "?"
     if settings.exists() or settings.is_symlink():
         try:
@@ -231,7 +231,7 @@ def agent_fs_info(slug: str, name: str = "") -> dict:
         except Exception:
             model_in_file = "parse-fehler"
 
-    # CLI_BIN aus worker.sh
+    # CLI_BIN from worker.sh
     cli_bin = "?"
     if worker.exists():
         for line in worker.read_text().splitlines():
@@ -239,11 +239,11 @@ def agent_fs_info(slug: str, name: str = "") -> dict:
                 cli_bin = line.split("=", 1)[1].strip('"')
                 break
 
-    # Token aus agent.env (nur erste 8 Zeichen)
+    # Token from agent.env (first 8 characters only)
     token_preview = "?"
     env_data = read_env_file(agent_env)
     token = env_data.get("MC_AGENT_TOKEN", "")
-    token_preview = token[:8] + "..." if token else "FEHLT"
+    token_preview = token[:8] + "..." if token else "MISSING"
 
     # ANTHROPIC_MODEL override?
     model_override = env_data.get("ANTHROPIC_MODEL", "")
@@ -283,17 +283,17 @@ def section_agents(db_agents: list[dict], sessions: set[str]) -> str:
         slug = a["gateway_id"] or a["name"].lower()
         fs = agent_fs_info(slug, a["name"])
 
-        # tmux-Session-Name = Verzeichnisname (nicht DB-slug!)
+        # tmux session name = directory name (not DB slug!)
         session_name = fs.get("dir_name", slug) if fs.get("exists") else slug
         worker_ok = "✓" if session_name in sessions else "✗"
         shell_ok = "✓" if f"{session_name}-shell" in sessions else "-"
 
         if not fs["exists"]:
-            lines.append(f"| {a['name']} | `{slug}` | {a['model']} | DIR FEHLT | - | {worker_ok} | {shell_ok} | - | - |")
+            lines.append(f"| {a['name']} | `{slug}` | {a['model']} | DIR MISSING | - | {worker_ok} | {shell_ok} | - | - |")
             continue
 
         override = f" ({fs['model_override']})" if fs["model_override"] else ""
-        # claude-config/settings.json ist eine echte Kopie (kein Symlink) — das ist by design (ADR-013)
+        # claude-config/settings.json is a real copy (no symlink) — that is by design (ADR-013)
         cc_ok = "✓" if claude_config_settings_ok(fs) else "⚠"
         queue = f"{fs['queue_pending']}/{fs['queue_running']}"
 
@@ -307,8 +307,8 @@ def section_agents(db_agents: list[dict], sessions: set[str]) -> str:
     # Host-Side Agents (Phase 24: Hermes Worker)
     host_agents = [a for a in openclaw_agents if a["runtime"] == "host"]
     if host_agents:
-        lines.append("### Host-Side Agents (launchd)\n")
-        lines.append("| Name | Workspace | Modell | tmux Session | plist | Status |")
+        lines.append("### Host-side agents (launchd)\n")
+        lines.append("| Name | Workspace | Model | tmux session | plist | Status |")
         lines.append("|------|-----------|--------|--------------|-------|--------|")
         for a in host_agents:
             slug = a["name"].lower()
@@ -322,11 +322,11 @@ def section_agents(db_agents: list[dict], sessions: set[str]) -> str:
             )
         lines.append("")
 
-    # OpenClaw / andere Agents (kurz)
+    # OpenClaw / other agents (short)
     other_agents = [a for a in openclaw_agents if a["runtime"] != "host"]
     if other_agents:
-        lines.append("### openclaw / andere Agents\n")
-        lines.append("| Name | Gateway-ID | Modell | Runtime | Status |")
+        lines.append("### openclaw / other agents\n")
+        lines.append("| Name | Gateway ID | Model | Runtime | Status |")
         lines.append("|------|-----------|--------|---------|--------|")
         for a in other_agents:
             lines.append(f"| {a['name']} | `{a['gateway_id'] or '-'}` | {a['model'] or '-'} | {a['runtime']} | {a['provision']} |")
@@ -336,7 +336,7 @@ def section_agents(db_agents: list[dict], sessions: set[str]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Provisioning-Ablauf
+# Provisioning flow
 # ---------------------------------------------------------------------------
 
 def section_provisioning() -> str:
@@ -344,52 +344,52 @@ def section_provisioning() -> str:
 
 ```
 POST /api/v1/agents/{id}/provision
-  → cli_terminal.py: liest model, generiert Token, baut bridge_payload
+  → cli_terminal.py: reads model, generates token, builds bridge_payload
   → is_claude_model? (model.startswith("claude-"))
-      ja  → cli_bin = $HOME/.local/bin/claude  (Anthropic API direkt)
-      nein → cli_bin = $HOME/.npm-global/bin/openclaude (+ LM Studio env)
+      yes → cli_bin = $HOME/.local/bin/claude  (Anthropic API directly)
+      no  → cli_bin = $HOME/.npm-global/bin/openclaude (+ LM Studio env)
   → POST cli-bridge.py /provision/{slug}
-      1. queue/ Verzeichnisse anlegen
-      2. _template/claude-config/ → agent/claude-config/ kopieren
-      3. Jinja2: settings.json, agent.env, worker.sh rendern
-      4. claude-config/settings.json → Symlink auf ../settings.json (Single Source of Truth)
-      5. tmux: worker-Session + shell-Session starten
+      1. create queue/ directories
+      2. copy _template/claude-config/ → agent/claude-config/
+      3. Jinja2: render settings.json, agent.env, worker.sh
+      4. claude-config/settings.json → symlink to ../settings.json (single source of truth)
+      5. tmux: start the worker session + shell session
 ```
 
 **Key Files:**
-- `backend/app/routers/cli_terminal.py` — Provision-Endpoint, Protokoll-Konstante
+- `backend/app/routers/cli_terminal.py` — provision endpoint, protocol constant
 - `backend/app/services/cli_bridge_runner.py` — dispatch_to_cli_bridge(), _build_cli_prompt()
-- `scripts/cli-bridge.py` — Bridge-Prozess (Port 18792), _provision_agent()
-- `backend/templates/cli_agent_settings.json.j2` — settings.json Template
-- `backend/templates/cli_agent_worker.sh.j2` — worker.sh Template
-- `backend/templates/cli_agent.env.j2` — agent.env Template
+- `scripts/cli-bridge.py` — bridge process (port 18792), _provision_agent()
+- `backend/templates/cli_agent_settings.json.j2` — settings.json template
+- `backend/templates/cli_agent_worker.sh.j2` — worker.sh template
+- `backend/templates/cli_agent.env.j2` — agent.env template
 
 **Settings-Symlink:**
 `~/.mc/agents/{slug}/claude-config/settings.json` → `../settings.json`
-Shell-Session und Worker lesen dieselbe Datei → Modellaenderungen in Shell gelten sofort fuer Worker.
+The shell session and the worker read the same file → model changes in the shell apply to the worker immediately.
 
-**Env-Reihenfolge (Worker + Shell):**
-1. `openclaude.local.env` (shared: OPENAI_BASE_URL, Model-Default, CLAUDE_CONFIG_DIR-Global)
-2. `agent.env` (pro Agent: MC_AGENT_TOKEN, CLAUDE_CONFIG_DIR-Override, ggf. OPENAI_MODEL)
-→ agent.env gewinnt immer bei Konflikten
+**Env order (worker + shell):**
+1. `openclaude.local.env` (shared: OPENAI_BASE_URL, model default, global CLAUDE_CONFIG_DIR)
+2. `agent.env` (per agent: MC_AGENT_TOKEN, CLAUDE_CONFIG_DIR override, optionally OPENAI_MODEL)
+→ agent.env always wins on conflicts
 
 """
 
 
 # ---------------------------------------------------------------------------
-# Bekannte Eigenheiten
+# Known quirks
 # ---------------------------------------------------------------------------
 
 def section_gotchas() -> str:
-    return """## Bekannte Eigenheiten & Fallstricke
+    return """## Known quirks & pitfalls
 
-- **node nicht in tmux PATH**: tmux erbt Homebrew-PATH nicht → Launcher-Scripts setzen `/opt/homebrew/bin` explizit
-- **Stale Queue-Lock**: Bei hartem Worker-Stop bleibt `queue.lock.d` liegen → `rmdir ~/.mc/agents/{slug}/queue.lock.d`
-- **Settings Single Source of Truth**: `claude-config/settings.json` ist ein Symlink auf `../settings.json`. Nie direkt editieren — immer `settings.json` bearbeiten
-- **Token Lost Update**: Token NIEMALS via externem Script oder direktem DB-Write setzen → immer `POST /api/v1/agents/{id}/reset-token` API nutzen
-- **Provisioning ueberschreibt agent.env**: `/provision` API immer mit echten Werten aufrufen — nie mit Dummy-Daten (ueberschreibt Token!)
-- **Boss + 9 Docker-Agents: claude native**: Boss (Host) + Rex/FreeCode/etc (Docker) → `claude` Binary + Anthropic OAuth (Pro/Max Sub). Sparky bleibt `openclaude` + LM Studio/Ollama Cloud.
-- **Stale Spinner nach `mc finish`**: openclaude TUI lässt den letzten Spinner-Frame (`✻ Manifesting…`, `✶ Ideating…`, etc.) auf dem Bildschirm stehen, bis ein neues Render-Event kommt (nächster Tool-Call, Tastatureingabe, scroll). Process ist alive — verifiziere via `tmux capture-pane`-Content oder Task-Status im UI, **nicht** über den visuellen Frame. Cosmetic, kein Bug.
+- **node not in tmux PATH**: tmux does not inherit the Homebrew PATH → launcher scripts set `/opt/homebrew/bin` explicitly
+- **Stale queue lock**: on a hard worker stop `queue.lock.d` is left behind → `rmdir ~/.mc/agents/{slug}/queue.lock.d`
+- **Settings single source of truth**: `claude-config/settings.json` is a symlink to `../settings.json`. Never edit it directly — always edit `settings.json`
+- **Token lost update**: NEVER set the token via an external script or a direct DB write → always use the `POST /api/v1/agents/{id}/reset-token` API
+- **Provisioning overwrites agent.env**: always call the `/provision` API with real values — never with dummy data (overwrites the token!)
+- **Boss + 9 Docker agents: claude native**: boss (host) + the Docker agents → `claude` binary + Anthropic OAuth (Pro/Max subscription). The local-model agent stays on `openclaude` + LM Studio/Ollama Cloud.
+- **Stale spinner after `mc finish`**: the openclaude TUI leaves the last spinner frame (`✻ Manifesting…`, `✶ Ideating…`, etc.) on screen until a new render event arrives (next tool call, keystroke, scroll). The process is alive — verify via the `tmux capture-pane` content or the task status in the UI, **not** via the visual frame. Cosmetic, not a bug.
 
 """
 
@@ -401,8 +401,8 @@ def section_gotchas() -> str:
 def render(db_agents: list[dict], sessions: set[str]) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S UTC")
     parts = [
-        f"# Agent State Map\n\n_Generiert: {now}_\n\n"
-        "_Dieses File wird von `python3 tools/generate-agent-map.py` automatisch erstellt. Nicht manuell bearbeiten._\n",
+        f"# Agent State Map\n\n_Generated: {now}_\n\n"
+        "_This file is generated automatically by `python3 tools/generate-agent-map.py`. Do not edit manually._\n",
         section_binary_chain(),
         section_shared_env(),
         section_agents(db_agents, sessions),
@@ -417,15 +417,15 @@ def render(db_agents: list[dict], sessions: set[str]) -> str:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    print("Lese tmux-Sessions...")
+    print("Reading tmux sessions...")
     sessions = tmux_sessions()
 
-    print("Lese Agents aus DB...")
+    print("Reading agents from the DB...")
     db_agents = fetch_db_agents()
     if not db_agents:
-        print("  WARN: DB nicht erreichbar — nur Filesystem-Daten")
+        print("  WARN: DB unreachable — filesystem data only")
 
-    print("Generiere agent-state.md...")
+    print("Generating agent-state.md...")
     content = render(db_agents, sessions)
 
     OUTPUT.parent.mkdir(exist_ok=True)

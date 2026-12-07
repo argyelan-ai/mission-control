@@ -71,7 +71,7 @@ def test_mc_patch_task_hits_board_scoped_path_for_comment(mc_mcp_module):
     # Backend schema CommentCreate uses `content` (tasks.py:188)
     assert "content" in body
     assert body["content"].startswith("Update:")
-    assert "Kommentar hinzugefügt" in result
+    assert "Comment added" in result
 
 
 def test_mc_patch_task_resolves_board_id_when_empty(mc_mcp_module):
@@ -105,7 +105,7 @@ def test_mc_patch_task_no_op_returns_message(mc_mcp_module):
     fake_task_id = "11111111-2222-3333-4444-555555555555"
     fake_board_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     result = _unwrap(mc_mcp_module.mc_patch_task)(fake_task_id, board_id=fake_board_id)
-    assert "nichts" in result.lower()
+    assert "nothing" in result.lower()
 
 
 # ── mc_register_deliverable (Plan 26-04 / HERM-11 F4) ────────────────────
@@ -141,9 +141,9 @@ def test_mc_inbox_pulls_and_acks_per_thread(mc_mcp_module):
 def test_mc_inbox_empty_and_no_token(mc_mcp_module):
     with patch.object(mc_mcp_module, "_api_agent",
                       return_value={"messages": [], "threads": {}}):
-        assert _unwrap(mc_mcp_module.mc_inbox)() == "Keine neuen Nachrichten."
+        assert _unwrap(mc_mcp_module.mc_inbox)() == "No new messages."
     with patch.object(mc_mcp_module, "_api_agent", return_value=None):
-        assert "kein Agent-Token" in _unwrap(mc_mcp_module.mc_inbox)()
+        assert "no agent token" in _unwrap(mc_mcp_module.mc_inbox)()
 
 
 def test_mc_msg_hits_thread_endpoint_with_thread_id(mc_mcp_module):
@@ -161,7 +161,7 @@ def test_mc_msg_hits_thread_endpoint_with_thread_id(mc_mcp_module):
 
     assert ("POST", "/agent/threads/t1/messages",
             {"body": "Antwort", "message_type": "message"}) in calls
-    assert "Nachricht gesendet" in result
+    assert "Message sent" in result
     assert "msg-1" in result
 
 
@@ -180,7 +180,7 @@ def test_mc_msg_hits_current_task_endpoint_without_thread_id(mc_mcp_module):
 
     assert ("POST", "/agent/tasks/current/messages",
             {"body": "Status-Notiz", "message_type": "status"}) in calls
-    assert "Nachricht gesendet" in result
+    assert "Message sent" in result
     assert "msg-2" in result
 
 
@@ -189,7 +189,7 @@ def test_mc_msg_rejects_question_type(mc_mcp_module):
     result = _unwrap(mc_mcp_module.mc_msg)(
         "Frage", message_type="question"
     )
-    assert "abgelehnt" in result
+    assert "rejected" in result
     assert "mc ask" in result
 
 
@@ -197,13 +197,13 @@ def test_mc_msg_rejects_unknown_type(mc_mcp_module):
     result = _unwrap(mc_mcp_module.mc_msg)(
         "x", message_type="bogus"
     )
-    assert "ungueltiger message_type" in result
+    assert "invalid message_type" in result
     assert "bogus" in result
 
 
 def test_mc_msg_no_token_and_api_error(mc_mcp_module):
     with patch.object(mc_mcp_module, "_api_agent", return_value=None):
-        assert "kein Agent-Token" in _unwrap(mc_mcp_module.mc_msg)("Hallo")
+        assert "no agent token" in _unwrap(mc_mcp_module.mc_msg)("Hallo")
     with patch.object(mc_mcp_module, "_api_agent",
                       return_value={"error": "Kein aktiver Task"}):
         assert "Kein aktiver Task" in _unwrap(mc_mcp_module.mc_msg)("Hallo")
@@ -241,7 +241,7 @@ def test_mc_register_deliverable_hits_board_scoped_path_for_document(mc_mcp_modu
     assert body["tags"] == ["research", "phase-26"]
     assert body["is_pinned"] is False
     assert body["git_commit"] is False
-    assert "Deliverable registriert" in result
+    assert "Deliverable registered" in result
 
 
 def test_mc_register_deliverable_with_host_form_path(mc_mcp_module):
@@ -296,7 +296,7 @@ def test_mc_register_deliverable_returns_error_string_on_api_failure(mc_mcp_modu
             deliverable_type="document",
             content="x",
         )
-    assert "Fehler" in result
+    assert "Error" in result
     assert "Task not found" in result
 
 

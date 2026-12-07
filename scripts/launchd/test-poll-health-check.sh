@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# test-poll-health-check.sh — Mock-basierte Verifikation fuer
-# scripts/poll-health-check.sh (Task 3b9d3a00: Telegram-Schluesselnamen
-# angleichen).
+# test-poll-health-check.sh — mock-based verification for
+# scripts/poll-health-check.sh (task 3b9d3a00: align the Telegram key
+# names).
 #
-# WARUM ein Mock-Test statt gegen echtes Telegram/Boss-Host: dieses Script
-# laeuft in einem Deployer-Agent-Container ohne Zugriff auf den echten Host,
-# echte Secrets oder echtes Netz zum Telegram Bot-API (bewusst so — siehe
-# Task-Kommentare). Der Mock ersetzt NUR `curl` durch ein Stub-Binary auf dem
-# PATH; die getestete Logik ist exakt scripts/poll-health-check.sh,
-# unveraendert, byte-fuer-byte wie sie unter launchd laeuft. Was der Mock
-# NICHT beweist: dass der echte Telegram-Bot-Token auf dem Host funktioniert
-# — das war bereits vor diesem Fix live bestaetigt (PR #546 Wirkbeweis,
-# Healthcheck rot -> Restart), nur eben unter dem falschen Schluesselnamen.
+# WHY a mock test instead of real Telegram/boss host: this script
+# runs in a deployer agent container without access to the real host,
+# real secrets or the real network to the Telegram bot API (deliberately so — see the
+# task comments). The mock replaces ONLY `curl` with a stub binary on the
+# PATH; the logic under test is exactly scripts/poll-health-check.sh,
+# unchanged, byte for byte as it runs under launchd. What the mock
+# does NOT prove: that the real Telegram bot token works on the host
+# — that was already confirmed live before this fix (PR #546 proof of effect,
+# healthcheck red -> restart), just under the wrong key name.
 #
-# Bisher gab es fuer poll-health-check.sh KEINEN Testharness (anders als
-# docker-health-restart.sh mit test-docker-health-restart.sh) — dieses File
-# ist neu.
+# Until now there was NO test harness for poll-health-check.sh (unlike
+# docker-health-restart.sh with test-docker-health-restart.sh) — this file
+# is new.
 #
-# Verwendung:
+# Usage:
 #   bash scripts/launchd/test-poll-health-check.sh
 #
-# Exit 0 = alle Szenarien PASS, Exit 1 = mindestens ein FAIL.
+# Exit 0 = all scenarios PASS, exit 1 = at least one FAIL.
 
 set -uo pipefail
 
@@ -37,17 +37,17 @@ ENV_DIR="$TEST_HOME/Workspace/Projects/mission-control"
 mkdir -p "$BIN_DIR" "$POLL_LOG_DIR" "$ENV_DIR" "$TEST_HOME/.mc"
 : > "$NOTIFY_LOG"
 
-# --- .env-Varianten -----------------------------------------------------
-# 1) Nur die Fallback-Keys (= realer Host-Zustand, Task 3b9d3a00): die
-#    Reports-Bot-Keys existieren dort gar nicht.
+# --- .env variants -----------------------------------------------------
+# 1) Only the fallback keys (= real host state, task 3b9d3a00): the
+#    reports bot keys do not exist there at all.
 FALLBACK_ENV="$ENV_DIR/.env.fallback-only"
 cat > "$FALLBACK_ENV" <<EOF
 TELEGRAM_BOT_TOKEN=fake-fallback-token
 TELEGRAM_CHAT_ID=fake-fallback-chat
 EOF
 
-# 2) Beide Paare vorhanden -- Reports-Bot muss weiterhin Vorrang haben
-#    (zwei Bots, bewusst getrennt, siehe docs/setup/telegram.md).
+# 2) Both pairs present -- the reports bot must still take precedence
+#    (two bots, deliberately separate, see docs/setup/telegram.md).
 BOTH_ENV="$ENV_DIR/.env.both"
 cat > "$BOTH_ENV" <<EOF
 TELEGRAM_REPORTS_BOT_TOKEN=fake-reports-token
@@ -56,14 +56,14 @@ TELEGRAM_BOT_TOKEN=fake-fallback-token
 TELEGRAM_CHAT_ID=fake-fallback-chat
 EOF
 
-# 3) Gar keine Telegram-Keys -- Gegenprobe: muss weiterhin LAUT loggen und
-#    dabei nicht abstuerzen (heutiger Zustand darf nicht verlorengehen).
+# 3) No Telegram keys at all -- counter-check: must still log LOUDLY and
+#    not crash (today's behaviour must not be lost).
 NO_KEYS_ENV="$ENV_DIR/.env.no-keys"
 cat > "$NO_KEYS_ENV" <<EOF
 SOME_OTHER_KEY=irrelevant
 EOF
 
-# --- Mock curl: nur fuer die Telegram-sendMessage-Calls im Script relevant --
+# --- Mock curl: only relevant for the Telegram sendMessage calls in the script --
 cat > "$BIN_DIR/curl" <<MOCKCURL
 #!/usr/bin/env bash
 NOTIFY_LOG="$NOTIFY_LOG"
@@ -76,17 +76,17 @@ exit 0
 MOCKCURL
 chmod +x "$BIN_DIR/curl"
 
-# --- Mock awk: NUR eine Container-Umgebungsluecke, keine Aenderung am
-# getesteten Skript. poll-health-check.sh:139 nutzt Intervall-Regex
-# (`{19}` fuer den ISO-Timestamp) in seinem einzigen awk-Aufruf -- das
-# funktioniert mit gawk/BSD-awk (Produktions-Mac) klaglos, aber der
-# Agent-Container hat nur mawk ohne Intervall-Support (getestet:
-# `echo abc123 | awk '/[0-9]{3}/{print}'` liefert mit mawk NICHTS). Dieser
-# Shim erkennt NUR die eine Aufrufsignatur (`-v cutoff=`) und bildet exakt
-# dieselbe Zeitfenster-Filterlogik per Python nach (das volle
-# Interval-Regex-Featureset); jeder andere awk-Aufruf geht unveraendert an
-# den echten System-awk durch. scripts/poll-health-check.sh selbst bleibt
-# byte-fuer-byte unangetastet.
+# --- Mock awk: ONLY a container environment gap, no change to the
+# script under test. poll-health-check.sh:139 uses an interval regex
+# (`{19}` for the ISO timestamp) in its only awk call -- that
+# works fine with gawk/BSD awk (production Mac), but the
+# agent container only has mawk without interval support (tested:
+# `echo abc123 | awk '/[0-9]{3}/{print}'` yields NOTHING with mawk). This
+# shim recognises ONLY the one call signature (`-v cutoff=`) and reproduces exactly
+# the same time-window filter logic in Python (the full
+# interval-regex feature set); every other awk call is passed unchanged to
+# the real system awk. scripts/poll-health-check.sh itself stays
+# untouched, byte for byte.
 cat > "$BIN_DIR/awk" <<'MOCKAWK'
 #!/usr/bin/env bash
 cutoff=""
@@ -95,9 +95,9 @@ for a in "$@"; do
         cutoff=*) cutoff="${a#cutoff=}" ;;
     esac
 done
-# poll-health-check.sh ruft immer `awk -v cutoff=... '<prog>' "$POLL_LOG"` --
-# das letzte Argument ist der Dateipfad, kein Stdin-Aufruf. Stdin nicht
-# anfassen, sonst haengt der Mock (kein EOF, kein Redirect vom Aufrufer).
+# poll-health-check.sh always calls `awk -v cutoff=... '<prog>' "$POLL_LOG"` --
+# the last argument is the file path, not a stdin call. Do not touch
+# stdin, otherwise the mock hangs (no EOF, no redirect from the caller).
 last_arg="${@: -1}"
 if [ -n "$cutoff" ] && [ -f "$last_arg" ]; then
     python3 -c '
@@ -129,7 +129,7 @@ assert_eq() {
     if [ "$expected" = "$actual" ]; then
         pass "$desc (=$actual)"
     else
-        fail "$desc (erwartet '$expected', war '$actual')"
+        fail "$desc (expected '$expected', was '$actual')"
     fi
 }
 
@@ -148,9 +148,9 @@ write_poll_log() {
     printf '[%s] %s\n' "$ts" "$err_line" > "$POLL_LOG_DIR/poll.log"
 }
 
-# `set -euo pipefail` im getesteten Skript + eigenes STATE_FILE pro Run:
-# jedes Szenario faengt mit frischem State/Log an, sonst greift der
-# Alert-Cooldown (1x/Stunde/Pattern) zwischen den Szenarien.
+# `set -euo pipefail` in the script under test + own STATE_FILE per run:
+# every scenario starts with a fresh state/log, otherwise the
+# alert cooldown (1x/hour/pattern) kicks in between the scenarios.
 run_check() {
     rm -f "$TEST_HOME/.mc/poll-health-state" "$TEST_HOME/.mc/poll-health.log"
     HOME="$TEST_HOME" \
@@ -159,72 +159,72 @@ run_check() {
     bash "$SCRIPT_PATH"
 }
 
-echo "== Test-Root: $TEST_ROOT =="
+echo "== Test root: $TEST_ROOT =="
 echo
 
 # =============================================================================
-# Szenario 1 — Wirkbeweis Fallback: nur TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID
-# sind in der .env vorhanden (realer Host-Zustand). Der Waechter muss trotzdem
-# zustellen -- mit den RICHTIGEN Werten beim (Mock-)Telegram ankommen, nicht
-# nur den Code-Zweig betreten.
+# Scenario 1 — proof of effect fallback: only TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID
+# are present in the .env (real host state). The watcher must still
+# deliver -- arrive at the (mock) Telegram with the RIGHT values, not
+# just enter the code branch.
 # =============================================================================
-echo "--- Szenario 1: Wirkbeweis Fallback (nur Command-Bot-Keys vorhanden) ---"
+echo "--- Scenario 1: proof of effect fallback (only command bot keys present) ---"
 cp "$FALLBACK_ENV" "$ENV_DIR/.env"
 write_poll_log "poll.sh: line 210: mc: command not found"
 
 run_check >/dev/null 2>&1
 RC_S1=$?
 
-assert_eq "Szenario1: Skript laeuft mit Fallback-Keys sauber durch (exit 0)" "0" "$RC_S1"
-assert_eq "Szenario1: genau 1 Meldung ueber den Fallback-Pfad zugestellt" "1" "$(notify_count)"
+assert_eq "Scenario1: script runs through cleanly with fallback keys (exit 0)" "0" "$RC_S1"
+assert_eq "Scenario1: exactly 1 message delivered via the fallback path" "1" "$(notify_count)"
 LAST_MARKER_LINE=$(grep -n '^===CURL-CALL===$' "$NOTIFY_LOG" | tail -n 1 | cut -d: -f1)
 LAST_CURL_CALL=$(tail -n "+$LAST_MARKER_LINE" "$NOTIFY_LOG")
 echo "$LAST_CURL_CALL" | grep -q "botfake-fallback-token/sendMessage" \
-    && pass "Szenario1: curl-Aufruf nutzt den Fallback-TOKEN aus TELEGRAM_BOT_TOKEN" \
-    || fail "Szenario1: curl-Aufruf nutzt NICHT den erwarteten Fallback-TOKEN"
+    && pass "Scenario1: curl call uses the fallback TOKEN from TELEGRAM_BOT_TOKEN" \
+    || fail "Scenario1: curl call does NOT use the expected fallback TOKEN"
 echo "$LAST_CURL_CALL" | grep -q "chat_id=fake-fallback-chat" \
-    && pass "Szenario1: curl-Aufruf nutzt die Fallback-CHAT_ID aus TELEGRAM_CHAT_ID" \
-    || fail "Szenario1: curl-Aufruf nutzt NICHT die erwartete Fallback-CHAT_ID"
-[ "$(log_line_count "ALERT gesendet")" -ge 1 ] \
-    && pass "Szenario1: 'ALERT gesendet' im Log -- Zustellung bestaetigt, nicht nur Code-Pfad betreten" \
-    || fail "Szenario1: kein 'ALERT gesendet' im Log"
+    && pass "Scenario1: curl call uses the fallback CHAT_ID from TELEGRAM_CHAT_ID" \
+    || fail "Scenario1: curl call does NOT use the expected fallback CHAT_ID"
+[ "$(log_line_count "ALERT sent")" -ge 1 ] \
+    && pass "Scenario1: 'ALERT sent' in the log -- delivery confirmed, not just code path entered" \
+    || fail "Scenario1: no 'ALERT sent' in the log"
 rm -f "$ENV_DIR/.env"
 echo
 
 # =============================================================================
-# Szenario 2 — Vorrang: sind BEIDE Schluesselpaare vorhanden, gewinnt weiter
-# der dedizierte Reports-Bot (zwei Bots, bewusst getrennt) -- der Fallback
-# darf ein vollstaendig konfiguriertes Reports-Bot-Paar nicht verdraengen.
+# Scenario 2 — precedence: if BOTH key pairs are present, the
+# dedicated reports bot still wins (two bots, deliberately separate) -- the fallback
+# must not displace a fully configured reports bot pair.
 # =============================================================================
-echo "--- Szenario 2: Reports-Bot hat Vorrang vor dem Fallback, wenn beide da sind ---"
+echo "--- Scenario 2: reports bot takes precedence over the fallback when both are present ---"
 cp "$BOTH_ENV" "$ENV_DIR/.env"
 write_poll_log "poll.sh: line 210: mc: command not found"
 
 run_check >/dev/null 2>&1
 RC_S2=$?
 
-assert_eq "Szenario2: Skript laeuft sauber durch (exit 0)" "0" "$RC_S2"
+assert_eq "Scenario2: script runs through cleanly (exit 0)" "0" "$RC_S2"
 LAST_MARKER_LINE=$(grep -n '^===CURL-CALL===$' "$NOTIFY_LOG" | tail -n 1 | cut -d: -f1)
 LAST_CURL_CALL=$(tail -n "+$LAST_MARKER_LINE" "$NOTIFY_LOG")
 echo "$LAST_CURL_CALL" | grep -q "botfake-reports-token/sendMessage" \
-    && pass "Szenario2: curl-Aufruf nutzt den REPORTS-TOKEN, nicht den Fallback" \
-    || fail "Szenario2: curl-Aufruf nutzt NICHT den erwarteten REPORTS-TOKEN"
+    && pass "Scenario2: curl call uses the REPORTS TOKEN, not the fallback" \
+    || fail "Scenario2: curl call does NOT use the expected REPORTS TOKEN"
 echo "$LAST_CURL_CALL" | grep -q "chat_id=fake-reports-chat" \
-    && pass "Szenario2: curl-Aufruf nutzt die REPORTS-CHAT_ID, nicht den Fallback" \
-    || fail "Szenario2: curl-Aufruf nutzt NICHT die erwartete REPORTS-CHAT_ID"
+    && pass "Scenario2: curl call uses the REPORTS CHAT_ID, not the fallback" \
+    || fail "Scenario2: curl call does NOT use the expected REPORTS CHAT_ID"
 rm -f "$ENV_DIR/.env"
 echo
 
 # =============================================================================
-# Szenario 3 — Gegenprobe: fehlen ALLE Telegram-Keys (weder REPORTS_* noch
-# die Fallback-Keys) und ist kein Slack-Webhook konfiguriert, muss weiterhin
-# LAUT geloggt werden und nichts darf abstuerzen -- vor allem darf das Skript
-# unter `set -euo pipefail` nicht schon beim `grep` auf die fehlenden Keys
-# lautlos sterben (das war vor diesem Fix ein echtes, eigenstaendiges Risiko:
-# ohne `|| true` liefert `grep` bei komplett fehlender Zeile exit 1, und
-# pipefail+set -e beenden das Skript VOR dem ersten log()-Aufruf).
+# Scenario 3 — counter-check: if ALL Telegram keys are missing (neither REPORTS_* nor
+# the fallback keys) and no Slack webhook is configured, it must still be
+# logged LOUDLY and nothing may crash -- above all the script must not
+# die silently under `set -euo pipefail` already at the `grep` for the missing keys
+# (before this fix that was a real, independent risk:
+# without `|| true`, `grep` returns exit 1 when the line is missing completely, and
+# pipefail+set -e end the script BEFORE the first log() call).
 # =============================================================================
-echo "--- Szenario 3: Gegenprobe -- gar keine Telegram-Keys, kein Slack-Webhook ---"
+echo "--- Scenario 3: counter-check -- no Telegram keys at all, no Slack webhook ---"
 cp "$NO_KEYS_ENV" "$ENV_DIR/.env"
 write_poll_log "poll.sh: line 210: mc: command not found"
 NOTIFY_BEFORE_S3="$(notify_count)"
@@ -232,17 +232,17 @@ NOTIFY_BEFORE_S3="$(notify_count)"
 run_check >/dev/null 2>&1
 RC_S3=$?
 
-assert_eq "Szenario3: Skript beendet sich sauber (exit 0), kein set -e Abbruch" "0" "$RC_S3"
-assert_eq "Szenario3: kein curl-Aufruf -- weder REPORTS_* noch Fallback-Keys vorhanden" "$NOTIFY_BEFORE_S3" "$(notify_count)"
-[ "$(log_line_count "WARNING: weder Telegram-Env noch Slack-Webhook-Datei vorhanden")" -ge 1 ] \
-    && pass "Szenario3: WARNUNG geloggt -- weiterhin laut, nicht still" \
-    || fail "Szenario3: keine WARNUNG geloggt -- Gegenprobe waere stillschweigend fehlgeschlagen"
+assert_eq "Scenario3: script exits cleanly (exit 0), no set -e abort" "0" "$RC_S3"
+assert_eq "Scenario3: no curl call -- neither REPORTS_* nor fallback keys present" "$NOTIFY_BEFORE_S3" "$(notify_count)"
+[ "$(log_line_count "WARNING: neither Telegram env nor Slack webhook file present")" -ge 1 ] \
+    && pass "Scenario3: WARNING logged -- still loud, not silent" \
+    || fail "Scenario3: no WARNING logged -- the counter-check would have failed silently"
 rm -f "$ENV_DIR/.env"
 echo
 
 # =============================================================================
-echo "== Ergebnis: $PASS_COUNT PASS, $FAILURES FAIL =="
-echo "== Logs/State fuer manuelle Inspektion: $TEST_ROOT =="
+echo "== Result: $PASS_COUNT PASS, $FAILURES FAIL =="
+echo "== Logs/state for manual inspection: $TEST_ROOT =="
 
 if [ "$FAILURES" -gt 0 ]; then
     exit 1

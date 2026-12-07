@@ -133,7 +133,7 @@ def test_empty_body_is_not_a_silent_success(client, mode):
     _Handler.mode = mode
     with pytest.raises(ServerError) as exc:
         client.request("POST", "/api/v1/x", body={"a": 1})
-    assert "leere Antwort" in str(exc.value)
+    assert "empty response" in str(exc.value)
     assert exc.value.exit_code == 2
 
 
@@ -149,7 +149,7 @@ def test_null_body_reaches_the_verb_and_is_caught_there(client):
 
     with pytest.raises(ServerError) as exc:
         _require_result(resp, verb="mc delegate")
-    assert "unbelegt" in str(exc.value)
+    assert "unproven" in str(exc.value)
     assert exc.value.exit_code == 2
 
 
@@ -183,7 +183,7 @@ def test_delegate_fails_loudly_on_null_body(client):
     _Handler.mode = "null201"
     with pytest.raises(ServerError) as exc:
         _cmd_delegate(_Args(), client, _Cfg())
-    assert "unbelegt" in str(exc.value)
+    assert "unproven" in str(exc.value)
 
 
 def test_delegate_succeeds_with_real_receipt(client, capsys):

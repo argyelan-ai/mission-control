@@ -105,7 +105,7 @@ def test_attach_missing_file_fails_before_any_request(tmp_path):
         attach = str(tmp_path / "gibt-es-nicht.png")
 
     client = _client()
-    with pytest.raises(UsageError, match="nicht gefunden"):
+    with pytest.raises(UsageError, match="not found"):
         commands._cmd_msg(A(), client, MagicMock())
     assert client.calls == []
 

@@ -136,7 +136,7 @@ def test_reflection_still_mandatory_with_needs_decision():
             _Args(message="## Was wurde gemacht\nnur ein Feld\n", needs_decision=QUESTION),
             client, cfg,
         )
-    assert "unvollstaendig" in str(exc.value)
+    assert "incomplete" in str(exc.value)
     client.request.assert_not_called()
 
 

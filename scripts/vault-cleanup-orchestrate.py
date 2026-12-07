@@ -172,10 +172,10 @@ async def phase_w5_frontend_rebuild(state: VaultCleanupState) -> None:
     from app.services.disk_preflight import build_preflight_error, build_cache_cleanup
 
     state.log("INFO", "phase_w5_frontend_rebuild start")
-    # Plattenplatz-Preflight wie in jedem anderen Bau-Weg: ohne ihn stirbt der
-    # Rebuild mitten im Layer-Schreiben mit einem rohen "no space left on
-    # device" — nach Minuten, mitten in einem autonomen Lauf, und ohne zu
-    # sagen, was zu tun ist.
+    # Disk-space preflight as in every other build path: without it the
+    # rebuild dies in the middle of writing a layer with a raw "no space left on
+    # device" — after minutes, in the middle of an autonomous run, and without
+    # saying what to do.
     preflight = build_preflight_error(str(ROOT))
     if preflight:
         state.log("ERROR", f"frontend rebuild aborted preflight: {preflight}")
@@ -189,8 +189,8 @@ async def phase_w5_frontend_rebuild(state: VaultCleanupState) -> None:
         if proc.returncode != 0:
             state.log("ERROR", f"frontend rebuild failed: {proc.stderr[:500]}")
             raise SystemExit(4)
-        # Nur nach Erfolg — der Layer-Cache eines Fehlschlags bleibt fuer den
-        # Wiederholungsversuch erhalten.
+        # Only after success — the layer cache of a failure is kept for the
+        # retry.
         build_cache_cleanup()
         state.log("INFO", "frontend rebuilt and restarted")
     except subprocess.TimeoutExpired:

@@ -52,14 +52,14 @@ curl -sf http://127.0.0.1:8585/health || {
 echo
 echo "==> self-test: synthesising German speech and transcribing it"
 TMP=$(mktemp -d)
-say -v Anna "Guten Tag, dies ist ein Test der lokalen Transkription." -o "$TMP/test.aiff"
+say -v Anna "Guten Tag, dies ist ein Test der lokalen Transkription." -o "$TMP/test.aiff"  # lang-de-ok
 RESULT=$(curl -sf -F "file=@$TMP/test.aiff" http://127.0.0.1:8585/v1/audio/transcriptions)
 rm -rf "$TMP"
 echo "    $RESULT"
 echo "$RESULT" | grep -qi "transkription" || {
-    echo "WARNUNG: Selbsttest-Transkript sieht falsch aus — bitte pruefen." >&2
+    echo "WARNING: self-test transcript looks wrong — please check." >&2
     exit 1
 }
 echo
-echo "OK. Nächster Schritt: in der MC-.env setzen und Backend neu starten:"
+echo "OK. Next step: set this in the MC .env and restart the backend:"
 echo "    STT_BASE_URL=http://host.docker.internal:8585/v1"

@@ -112,10 +112,10 @@ GIT_EMAIL = os.environ.get("MC_HEAD_GIT_EMAIL", "head@users.noreply.invalid")
 
 # ── gc (ADR-085 Nachtrag 2026-10-04 — retention, dry run by default) ─────
 
-# Scharf nur, wenn dieser Schalter in der PROZESS-Umgebung steht (launchd
-# plist, nur auf dem Host setzbar). Es gibt bewusst KEINE vom Backend
-# beschreibbare Datei dafuer — eine solche Datei waere ein Schalter, den ein
-# kompromittiertes Backend selbst umlegen koennte.
+# Armed only if this switch is set in the PROCESS environment (launchd
+# plist, settable on the host only). There is deliberately NO file the
+# backend could write for it — such a file would be a switch that a
+# compromised backend could flip itself.
 GC_APPLY_ENV = "MC_HEAD_GC_APPLY"
 GC_BUDGET_BYTES = int(os.environ.get("MC_HEAD_GC_BUDGET_BYTES", str(5 * 1024**3)))
 GC_WARN_FREE_BYTES = int(os.environ.get("MC_HEAD_GC_WARN_FREE_BYTES", str(20 * 1024**3)))
@@ -2047,8 +2047,8 @@ def _wt_head_in_scratch_origin(spec: dict, wt: Path) -> bool:
 def _wt_decision(spec: dict, active_clones: frozenset) -> tuple:
     """``("removable", None, None)`` or ``("kept", reason, detail)`` for
     this run's worktree — never for a real (non-scratch) repo, v1's one
-    hard line (bauplan §2.3): "Echte GitHub-Repos: v1 entfernt KEINE
-    Arbeitskopie". ``detail`` is the list of blocking ignored paths when
+    hard line (bauplan §2.3): "Real GitHub repos: v1 removes NO
+    working copy". ``detail`` is the list of blocking ignored paths when
     ``reason == "ignored_files"`` (round 3 review finding: the operator
     needs to see WHICH paths kept the worktree, now that a mix of
     regenerable and blocking ignored paths in the same worktree is

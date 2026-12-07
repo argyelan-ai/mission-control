@@ -120,7 +120,7 @@ def test_recover_same_card_redispatched_rejects():
         f.write(f"TASK_ID={TASK_A}\nBOARD_ID={BOARD_1}\n"
                 f"X_DISPATCH_ATTEMPT_ID=attempt-OLD-RUN\n")
     client = _Client(_payload(task_id=TASK_A, attempt="attempt-NEW-RUN"))
-    with pytest.raises(UsageError, match="neu dispatcht"):
+    with pytest.raises(UsageError, match="re-dispatched"):
         _cmd_recover(_Args(), client, _cfg(TASK_A, "attempt-OLD-RUN"))
     ctx = _read_ctx()
     assert ctx["X_DISPATCH_ATTEMPT_ID"] == "attempt-OLD-RUN", (

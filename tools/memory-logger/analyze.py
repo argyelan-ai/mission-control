@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wachstumsrate pro Container und pro Prozess-Typ über CSV-Snapshots."""
+"""Growth rate per container and per process type across CSV snapshots."""
 import csv
 import sys
 from collections import defaultdict
@@ -17,7 +17,7 @@ def main(csv_path: str):
             rows.append(r)
 
     if not rows:
-        print("Keine Daten.")
+        print("No data.")
         return
 
     by_container = defaultdict(list)
@@ -45,8 +45,8 @@ if __name__ == "__main__":
     else:
         matches = sorted(Path.home().glob("Library/Logs/openclaw-memlog/snapshots-*.csv"))
         if not matches:
-            print("Keine Snapshot-CSVs gefunden.")
+            print("No snapshot CSVs found.")
             sys.exit(0)
         csv_path = str(matches[-1])
-    print(f"Analyse: {csv_path}")
+    print(f"Analysis: {csv_path}")
     main(csv_path)

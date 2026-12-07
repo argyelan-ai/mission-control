@@ -1,33 +1,33 @@
 #!/bin/bash
-# latency-tune.sh — Latenz-Abstimmung für den TP-Verbund über Netz:
-# PCIe-ASPM auf "performance" und CPU-Tiefschlaf (tiefe C-States) sperren.
+# latency-tune.sh — latency tuning for the TP cluster over the network:
+# set PCIe ASPM to "performance" and block CPU deep sleep (deep C-states).
 #
-# Der zweite Teil braucht einen HALTE-PROZESS: solange jemand
-# /dev/cpu_dma_latency mit dem Wert 0 offen hält, bleibt die CPU wach. Stirbt
-# der Prozess (oder die Box startet neu), fällt die Einstellung STILL zurück —
-# deshalb prüft der Agent den Prozess (Kennung "cpu_dma_holder" in der
-# Kommandozeile) und nicht nur die ASPM-Datei.
+# The second part needs a HOLDER PROCESS: as long as someone
+# keeps /dev/cpu_dma_latency open with the value 0, the CPU stays awake. If
+# the process dies (or the box restarts), the setting falls back SILENTLY —
+# that is why the agent checks the process (tag "cpu_dma_holder" in the
+# command line) and not only the ASPM file.
 #
-# Idempotent: ist beides schon aktiv, wird NICHTS neu gestartet (Exit 0).
-# Sonst würde jeder Aufruf einen weiteren Halter erzeugen. Scheitert einer
-# der beiden Schritte, endet das Skript mit Exit 1 und einer Meldung — der
-# Agent zeigt sie als last_error.
+# Idempotent: if both are already active, NOTHING is started again (exit 0).
+# Otherwise every call would create another holder. If one
+# of the two steps fails, the script ends with exit 1 and a message — the
+# agent shows it as last_error.
 #
-# Wird von mc-node-agent.py installiert (root:root 0755 in /usr/local/sbin,
-# nur mit --install --allow-control). Kein Rückweg-Skript: ein Neustart
-# räumt beides weg.
+# Installed by mc-node-agent.py (root:root 0755 in /usr/local/sbin,
+# only with --install --allow-control). No undo script: a restart
+# clears both.
 set -u
 ASPM=/sys/module/pcie_aspm/parameters/policy
 DMA=/dev/cpu_dma_latency
 HOLDER_TAG=cpu_dma_holder
 
 if [ "$#" -ne 0 ]; then
-  echo "abgelehnt: keine Argumente erwartet" >&2
+  echo "rejected: no arguments expected" >&2
   exit 2
 fi
 
 holder_running() {
-  # Muster mit Klammer, damit der pgrep-Aufruf selbst nie auf sich passt.
+  # Pattern with a bracket so the pgrep call itself never matches itself.
   pgrep -f "cpu_dma_holde[r]" >/dev/null 2>&1
 }
 
@@ -40,18 +40,18 @@ if [ -w "$ASPM" ]; then
   fi
 fi
 if [ "$aspm_ok" -ne 1 ]; then
-  echo "ASPM-Richtlinie konnte nicht auf performance gesetzt werden ($ASPM)" >&2
+  echo "ASPM policy could not be set to performance ($ASPM)" >&2
   exit 1
 fi
 
 if ! holder_running; then
   if [ ! -w "$DMA" ]; then
-    echo "$DMA nicht beschreibbar — C-State-Sperre unmöglich" >&2
+    echo "$DMA not writable — C-state lock impossible" >&2
     exit 1
   fi
-  # Halter: eigene Sitzung (setsid), kein Terminal, überlebt das Ende dieses
-  # Skripts. Die Zeile "# cpu_dma_holder" im Python-Code ist die Kennung,
-  # nach der Agent und pgrep suchen.
+  # Holder: own session (setsid), no terminal, survives the end of this
+  # script. The line "# cpu_dma_holder" in the Python code is the tag
+  # that the agent and pgrep look for.
   setsid nohup python3 -c "
 import struct, time
 f = open('$DMA', 'wb', buffering=0)
@@ -61,9 +61,9 @@ while True: time.sleep(3600)
 " > /dev/null 2>&1 < /dev/null &
   sleep 1
   if ! holder_running; then
-    echo "Halte-Prozess ($HOLDER_TAG) ist nicht gestartet" >&2
+    echo "Holder process ($HOLDER_TAG) did not start" >&2
     exit 1
   fi
 fi
 
-echo "ASPM: $(cat "$ASPM") | Halter läuft"
+echo "ASPM: $(cat "$ASPM") | holder running"

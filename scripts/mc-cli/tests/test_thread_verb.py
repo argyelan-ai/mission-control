@@ -82,7 +82,7 @@ def test_empty_thread_says_so(capsys):
     client = _mock_client(_payload(messages=[], latest_seq=0, my_acked_seq=0))
     rc = commands._cmd_thread(_Args(), client, MagicMock())
     assert rc == 0
-    assert "Keine Nachrichten" in capsys.readouterr().out
+    assert "No messages" in capsys.readouterr().out
 
 
 def test_no_active_task_is_not_an_error(capsys):
@@ -91,7 +91,7 @@ def test_no_active_task_is_not_an_error(capsys):
                                    latest_seq=0, my_acked_seq=0))
     rc = commands._cmd_thread(_Args(), client, MagicMock())
     assert rc == 0
-    assert "Kein aktiver Task" in capsys.readouterr().out
+    assert "No active task" in capsys.readouterr().out
 
 
 def test_has_more_before_prints_the_paging_hint(capsys):
@@ -178,5 +178,5 @@ def test_budget_truncation_is_visible(capsys):
     client = _mock_client(_payload(budget_truncated=True, has_more_before=True))
     commands._cmd_thread(_Args(), client, MagicMock())
     out = capsys.readouterr().out
-    assert "gekuerzt" in out or "Budget" in out
+    assert "truncated" in out or "Budget" in out
     assert "--before-seq" in out

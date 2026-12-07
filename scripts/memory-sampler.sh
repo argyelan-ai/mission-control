@@ -1,40 +1,40 @@
 #!/usr/bin/env bash
-# Memory-Sampler für Mission Control Container-Leak-Analyse.
+# Memory sampler for the Mission Control container leak analysis.
 #
-# Läuft alle 30min via launchd (~/Library/LaunchAgents/com.mc.memory-sampler.plist)
-# und appended docker stats in ~/.mc/memory-samples.csv.
+# Runs every 30min via launchd (~/Library/LaunchAgents/com.mc.memory-sampler.plist)
+# and appends docker stats to ~/.mc/memory-samples.csv.
 #
-# Auswerten:
+# Evaluate:
 #   awk -F, '$2 ~ /mc-agent-rex/' ~/.mc/memory-samples.csv
-#   → zeigt RSS-Verlauf für Rex über Zeit
+#   → shows the RSS history of an agent over time
 #
-# Stoppen:
+# Stop:
 #   launchctl unload ~/Library/LaunchAgents/com.mc.memory-sampler.plist
 #
-# Angelegt 2026-04-23 für Container-Memory-Leak-Investigation.
+# Created 2026-04-23 for the container memory leak investigation.
 
 set -euo pipefail
 
 SAMPLES_CSV="$HOME/.mc/memory-samples.csv"
 TS=$(date '+%Y-%m-%dT%H:%M:%S')
 
-# Header schreiben wenn File neu
+# Write the header if the file is new
 if [ ! -f "$SAMPLES_CSV" ]; then
   echo "timestamp,container,mem_used,mem_limit,mem_pct,cpu_pct" > "$SAMPLES_CSV"
 fi
 
-# docker stats --no-stream gibt einen Snapshot
+# docker stats --no-stream gives a snapshot
 # Format: "NAME  MEM_USAGE/LIMIT  MEM%  CPU%"
-# Wir parsen das in CSV-Spalten. Nur mc-agent-* und mission-control-* Container.
+# We parse that into CSV columns. Only mc-agent-* and mission-control-* containers.
 PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
 
 /usr/local/bin/docker stats --no-stream --format '{{.Name}}|{{.MemUsage}}|{{.MemPerc}}|{{.CPUPerc}}' 2>/dev/null \
   | grep -E '^(mc-agent-|mission-control-|festive_)' \
   | while IFS='|' read -r name memusage mempct cpupct; do
-      # memusage Format: "178.6MiB / 6.769GiB" → split an " / "
+      # memusage format: "178.6MiB / 6.769GiB" → split at " / "
       mem_used="${memusage% / *}"
       mem_limit="${memusage##* / }"
-      # Kommas in Zahlen (falls lokal) auf Punkte normalisieren
+      # Normalise commas in numbers (if localised) to dots
       mem_used="${mem_used// /}"
       mem_limit="${mem_limit// /}"
       mempct="${mempct// /}"

@@ -82,7 +82,7 @@ _atomic_write() {
     _aw_target="$1"
     _aw_mode="$2"
     if _is_mount_target "$_aw_target"; then
-        echo "[render-omp-config] WARN: ${_aw_target} ist einzeln gemountet — schreibe in place (nicht atomar), mv würde den Mount brechen" >&2
+        echo "[render-omp-config] WARN: ${_aw_target} is mounted individually — writing in place (not atomic), mv would break the mount" >&2
         ( umask 077; cat > "$_aw_target" )
         chmod "$_aw_mode" "$_aw_target"
         return 0

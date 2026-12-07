@@ -305,8 +305,6 @@ scripts/build-agent-images.sh: sparky
 scripts/cli-bridge.py: freecode
 scripts/context_detect.py: shakespeare, sparky
 scripts/init-mc-deliverables-dirs.sh: davinci, freecode, shakespeare, sparky
-scripts/mc-cli/mc_cli/commands.py: davinci, sparky
-scripts/mc-cli/mc_cli/config.py: davinci
 scripts/mc-cli/tests/test_config_priority.py: davinci
 scripts/mc-cli/tests/test_finish_preflight.py: sparky
 tools/generate-agent-map.py: freecode, sparky

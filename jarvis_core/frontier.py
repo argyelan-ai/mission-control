@@ -193,13 +193,13 @@ async def ask_frontier(
     its own words, the error as an honest short message).
     """
     system = (
-        "Du bist ein praeziser, analytischer Assistent, der einem Sprach-Concierge "
-        "namens Jarvis zuarbeitet. Beantworte die Frage gruendlich, aber kompakt und "
-        "strukturiert. Jarvis liest deine Antwort dem Operator vor bzw. gibt sie in "
-        "eigenen Worten wieder — schreibe daher klar, ohne Fuellwoerter, ohne "
-        "Meta-Kommentar ueber dich selbst. Deutsch, es sei denn die Frage ist englisch."
+        "You are a precise, analytical assistant working for a voice concierge "
+        "named Jarvis. Answer the question thoroughly, but compactly and "
+        "in a structured way. Jarvis reads your answer to the operator or relays it in "
+        "its own words — so write clearly, without filler words, without "
+        "meta commentary about yourself. Answer in German, unless the question is in English."
     )
-    user = question if not context_hint else f"Kontext: {context_hint}\n\nFrage: {question}"
+    user = question if not context_hint else f"Context: {context_hint}\n\nQuestion: {question}"
     try:
         # Hard overall cap over the whole tool call (incl. fallback): the
         # concierge must not hang silently for minutes.

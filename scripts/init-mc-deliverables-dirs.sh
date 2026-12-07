@@ -1,23 +1,23 @@
 #!/bin/bash
-# init-mc-deliverables-dirs.sh — legt ~/.mc/deliverables/{agent}/ fuer alle
-# Docker- und Host-Agents an. Idempotent, keine Side-Effects bei bereits
-# existierenden Dirs.
+# init-mc-deliverables-dirs.sh — creates ~/.mc/deliverables/{agent}/ for all
+# Docker and host agents. Idempotent, no side effects for already
+# existing dirs.
 #
-# Wird von docker/docker-compose.agents.yml als Host-Mount-Target referenziert:
+# Referenced by docker/docker-compose.agents.yml as the host mount target:
 #   ${HOME}/.mc/deliverables/{slug}:/deliverables
 #
-# Wichtig: MUSS vor `docker compose up` laufen, sonst legt Docker die Dirs
-# als root an (via bind-mount auto-creation) und der Host-User kann nicht
-# mehr reinschreiben. (ADR-023 ultrareview Finding).
+# Important: MUST run before `docker compose up`, otherwise Docker creates the dirs
+# as root (via bind-mount auto-creation) and the host user can no
+# longer write into them. (ADR-023 ultrareview finding).
 #
-# ADR-022 (2026-04-21): BASE von ~/.mc-deliverables/ auf ~/.mc/deliverables/
-# migriert — mirror the new MC-Home layout.
+# ADR-022 (2026-04-21): BASE moved from ~/.mc-deliverables/ to ~/.mc/deliverables/
+# — mirrors the new MC home layout.
 set -euo pipefail
 
 BASE="${HOME}/.mc/deliverables"
-# Agent-Slugs, die Container-seitig mounten. Planner + Neo (Migration 0086)
-# + Cody bleiben hier als Legacy-Eintraege damit alte Deliverables nicht
-# waisen (readonly, werden nicht mehr befuellt).
+# Agent slugs that mount container-side. Planner + Neo (migration 0086)
+# + Cody stay here as legacy entries so old deliverables do not
+# become orphaned (read-only, no longer filled).
 AGENTS=(
     boss
     davinci
@@ -57,10 +57,10 @@ if [ -d "$REF_DIR" ]; then
            -o -name "*.pem" -o -name "*.key" -o -name "credentials.json" \) 2>/dev/null || true)
     if [ -n "$leaks" ]; then
         echo
-        echo "⚠️  WARNUNG: Sensitive Dateien unter $REF_DIR gefunden:"
+        echo "⚠️  WARNING: sensitive files found under $REF_DIR:"
         echo "$leaks" | sed 's/^/   /'
-        echo "   Diese werden 6 Agents via /workspace-ref:ro sichtbar."
-        echo "   Bitte verschieben nach ~/.mc/secrets/ oder via .gitignore schuetzen."
+        echo "   These become visible to 6 agents via /workspace-ref:ro."
+        echo "   Please move them to ~/.mc/secrets/ or protect them via .gitignore."
     fi
 fi
 

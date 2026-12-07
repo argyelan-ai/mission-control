@@ -40,7 +40,7 @@ def test_empty_inbox_prints_message_and_no_ack(capsys):
     client = _mock_client({"messages": [], "threads": {}})
     rc = commands._cmd_inbox(_Args(), client, MagicMock())
     assert rc == 0
-    assert "Keine neuen Nachrichten." in capsys.readouterr().out
+    assert "No new messages." in capsys.readouterr().out
     # Only the GET happened, no ack.
     assert [c["method"] for c in client.calls] == ["GET"]
 
