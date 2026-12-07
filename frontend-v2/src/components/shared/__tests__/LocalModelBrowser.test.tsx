@@ -2,13 +2,13 @@
  * LocalModelBrowser — vitest.
  *
  * Coverage:
- *   1. Liste rendert (Name + Modell-ID + Engine-Chip)
- *   2. „neu"-Badge exakt am 7-Tage-Fenster (frisch ja, 8 Tage nein)
- *   3. Passt-Check: min_vram_gb über Spark-Klasse → Warn-Chip, darunter nicht
- *   4. „Registry aktualisieren" ruft den Endpoint + zeigt das Ergebnis inkl. Gründe
- *   5. Deploy-Dialog: hosts.startRecipe(hostId, slug) mit korrekten Args
- *   6. Ohne Startbefehl → Deploy-Button disabled
- *   7. Ausgeblendete zeigen → PATCH-Pfad + enabled-Filter am Backend
+ *   1. List renders (name + model ID + engine chip)
+ *   2. "new" badge exactly at the 7-day window (fresh yes, 8 days no)
+ *   3. Fit check: min_vram_gb above Spark class → warning chip, below it not
+ *   4. "Update registry" calls the endpoint + shows the result incl. reasons
+ *   5. Deploy dialog: hosts.startRecipe(hostId, slug) with correct args
+ *   6. Without a start command → deploy button disabled
+ *   7. Show hidden → PATCH path + enabled filter at the backend
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -28,7 +28,7 @@ const daysAgo = (n: number) =>
 const mkRecipe = (overrides: Partial<LocalRecipe> = {}): LocalRecipe => ({
   slug: "qwen-general",
   display_name: "Qwen General",
-  description: "Allrounder auf der Spark.",
+  description: "All-rounder on the Spark.",
   engine: "vllm_docker",
   model_identifier: "Qwen/Qwen3-32B",
   quant: "nvfp4",
@@ -38,7 +38,7 @@ const mkRecipe = (overrides: Partial<LocalRecipe> = {}): LocalRecipe => ({
   arch: "arm64",
   gb10_validated: true,
   recipe_ref: null,
-  // Startbefehl vorhanden → über den Rezept-Start je Box deploybar.
+  // Start command present → deployable via the recipe start per box.
   launch_template: "echo start",
   install_template: null,
   stop_template: null,
@@ -92,7 +92,7 @@ function renderBrowser() {
   );
 }
 
-/** Standard-Mocks: eine Box, sonst pro Test überschrieben. */
+/** Default mocks: one box, overridden per test otherwise. */
 function mockBackend(recipes: LocalRecipe[], hosts: Host[] = [mkHost()]) {
   const list = vi
     .spyOn(api.localRegistry, "list")
@@ -126,7 +126,7 @@ describe("LocalModelBrowser", () => {
     expect(screen.getByText("Gemma llama.cpp")).toBeInTheDocument();
     const cards = screen.getAllByTestId("local-recipe-card");
     expect(cards).toHaveLength(2);
-    // Engine-Chip auf der Karte (der gleiche Text steht auch im Filter-Select).
+    // Engine chip on the card (the same text is also in the filter select).
     expect(within(cards[0]).getByText("vllm_docker")).toBeInTheDocument();
     expect(within(cards[1]).getByText("llamacpp_docker")).toBeInTheDocument();
   });
@@ -173,7 +173,7 @@ describe("LocalModelBrowser", () => {
       within(fits).queryByTestId("local-registry-fit-warning"),
     ).not.toBeInTheDocument();
 
-    // Warnung, kein Block — der Deploy bleibt anklickbar.
+    // Warning, no block — the deploy stays clickable.
     expect(within(huge).getByTestId("local-registry-deploy")).toBeEnabled();
   });
 
@@ -199,7 +199,7 @@ describe("LocalModelBrowser", () => {
     expect(result).toHaveTextContent("1 updated");
     expect(result).toHaveTextContent("1 sources failed");
 
-    // Gründe sind eingeklappt, bis der Operator sie öffnet.
+    // Reasons are collapsed until the operator opens them.
     expect(
       screen.queryByTestId("local-registry-refresh-reasons"),
     ).not.toBeInTheDocument();
@@ -223,7 +223,7 @@ describe("LocalModelBrowser", () => {
     await userEvent.click(await screen.findByTestId("local-registry-deploy"));
     const dialog = await screen.findByRole("dialog");
 
-    // Ziel ist eine Box — abgeschaltete Boxen tauchen nicht auf.
+    // The target is a box — switched-off boxes do not show up.
     const select = within(dialog).getByLabelText("Target box");
     expect(within(select).getByRole("option", { name: "Box A" })).toBeInTheDocument();
     expect(
@@ -278,7 +278,7 @@ describe("LocalModelBrowser", () => {
       .mockResolvedValue(mkRecipe({ enabled: false }));
     renderBrowser();
 
-    // Default: das Backend liefert nur sichtbare Einträge.
+    // Default: the backend only delivers visible entries.
     await waitFor(() =>
       expect(list).toHaveBeenCalledWith({ enabled: true }),
     );
@@ -290,7 +290,7 @@ describe("LocalModelBrowser", () => {
       expect(patch).toHaveBeenCalledWith("qwen-general", false),
     );
 
-    // Toggle „Ausgeblendete zeigen" hebt den Backend-Filter auf.
+    // Toggle "Show hidden" lifts the backend filter.
     await userEvent.click(screen.getByRole("checkbox", { name: /Show hidden/ }));
     await waitFor(() => expect(list).toHaveBeenCalledWith(undefined));
   });

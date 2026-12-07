@@ -146,18 +146,18 @@ describe("chatReducer", () => {
     expect(state.sessionChangedAt).toBe(2);
   });
 
-  it("behaelt den Zustand ueber einen Sitzungswechsel, leert aber den Verbrauch", () => {
-    // Zwei Faecher, zwei Antworten — der Name des Tests versprach frueher
-    // beides und pruefte nur eines.
+  it("keeps the state across a session switch, but clears the usage", () => {
+    // Two compartments, two answers — the name of the test used to promise
+    // both and only checked one.
     //
-    // ZUSTAND bleibt: er beschreibt den Agenten und sein Terminal. Ein
-    // Rollover wechselt die Transkript-Datei, nicht den Agenten; ihn zu
-    // leeren erzeugte nur ein Flackern nach "Status unklar".
+    // STATE stays: it describes the agent and its terminal. A
+    // rollover switches the transcript file, not the agent; clearing
+    // it only produced a flicker after "Status unklar".
     //
-    // VERBRAUCH geht: die Tokens gehoerten zum geloeschten Gespraech. Blieben
-    // sie stehen, zeigte der Kontext-Ring nach /clear weiter z. B. 87 %, bis
-    // der Agent das naechste Mal antwortet — bei einem ruhenden Agenten
-    // beliebig lange.
+    // USAGE goes: the tokens belonged to the deleted conversation. If they
+    // stayed, the context ring would keep showing e.g. 87 % after /clear until
+    // the agent answers next — for an idle agent
+    // arbitrarily long.
     let state = chatReducer(createInitialChatState(), {
       kind: "state",
       status: "idle",
@@ -247,32 +247,32 @@ describe("Live-Vorschau (preview) — eigenes Fach, nie Zeitachse", () => {
     ({ kind: "preview", uuid: null, ts: "2026-08-31T00:00:00Z", text, source: "pane" });
 
 
-  it("legt die Vorschau ins eigene Fach und laesst die Zeitachse in Ruhe", () => {
-    const state = chatReducer(createInitialChatState(), preview("Ich schaue mir die Datei an"));
+  it("puts the preview into its own compartment and leaves the timeline alone", () => {
+    const state = chatReducer(createInitialChatState(), preview("I am looking at the file"));
     expect(state.events).toHaveLength(0);
-    expect(state.preview?.text).toBe("Ich schaue mir die Datei an");
+    expect(state.preview?.text).toBe("I am looking at the file");
   });
 
-  it("ersetzt eine aeltere Vorschau durch die neuere", () => {
+  it("replaces an older preview with the newer one", () => {
     let state = chatReducer(createInitialChatState(), preview("erst"));
     state = chatReducer(state, preview("dann"));
     expect(state.preview?.text).toBe("dann");
   });
 
-  it("wird von der echten Antwort abgeloest", () => {
+  it("is replaced by the real answer", () => {
     let state = chatReducer(createInitialChatState(), preview("laeuft…"));
     state = chatReducer(state, msg("a1", "Fertig.", "assistant"));
     expect(state.preview).toBeNull();
     expect(state.events).toHaveLength(1);
   });
 
-  it("bleibt stehen, wenn nur der Operator etwas schreibt", () => {
+  it("stays put when only the operator writes something", () => {
     let state = chatReducer(createInitialChatState(), preview("laeuft…"));
-    state = chatReducer(state, msg("u1", "und weiter?", "user"));
+    state = chatReducer(state, msg("u1", "and then?", "user"));
     expect(state.preview?.text).toBe("laeuft…");
   });
 
-  it("verfaellt, sobald der Agent ruht — eine Waise ohne Antwort ist keine Antwort", () => {
+  it("expires as soon as the agent is idle — an orphan without an answer is no answer", () => {
     let state = chatReducer(createInitialChatState(), preview("laeuft…"));
     state = chatReducer(state, { kind: "state", status: "working", prompt: null });
     expect(state.preview?.text).toBe("laeuft…");
@@ -290,7 +290,7 @@ describe("Live-Vorschau (preview) — eigenes Fach, nie Zeitachse", () => {
   // stops it mid answer) reports task_working / waiting_model, not idle —
   // the chat is at rest all the same, its half answer must not stay.
   it.each(["task_working", "waiting_model"] as const)(
-    "verfaellt auch, wenn der Chat ruht und nur eine Aufgabe laeuft (%s)",
+    "also expires when the chat is idle and only a task is running (%s)",
     (status) => {
       let state = chatReducer(createInitialChatState(), preview("Halbe Antw"));
       state = chatReducer(state, { kind: "state", status: "working", prompt: null });
@@ -316,38 +316,38 @@ describe("laufender Gedanke (preview.block = thinking, 20.10.2026)", () => {
     sidechain: false, durationMs: 60_000,
   };
 
-  it("liegt im Vorschau-Fach mit Groesse und Beginn", () => {
+  it("sits in the preview compartment with size and start", () => {
     const state = chatReducer(createInitialChatState(), thought("ich denke"));
     expect(state.preview?.block).toBe("thinking");
     expect(state.preview?.startedAt).toBe("2026-10-20T08:59:00Z");
     expect(state.events).toHaveLength(0);
   });
 
-  it("endet mit dem naechsten Werkzeugaufruf", () => {
+  it("ends with the next tool call", () => {
     let state = chatReducer(createInitialChatState(), thought("ich denke"));
     state = chatReducer(state, tool);
     expect(state.preview).toBeNull();
     expect(state.events).toHaveLength(1);
   });
 
-  it("endet, wenn der fertige Gedanke im Verlauf steht — nie doppelt", () => {
+  it("ends when the finished thought is in the history — never twice", () => {
     let state = chatReducer(createInitialChatState(), thought("ich denke"));
     state = chatReducer(state, done);
     expect(state.preview).toBeNull();
     expect(state.events.map((e) => e.kind)).toEqual(["thinking"]);
   });
 
-  it("wird von der beginnenden Antwort ersetzt", () => {
+  it("is replaced by the beginning answer", () => {
     let state = chatReducer(createInitialChatState(), thought("ich denke"));
     state = chatReducer(state, answer("Die Antwort"));
     expect(state.preview?.block).toBeUndefined();
     expect(state.preview?.text).toBe("Die Antwort");
   });
 
-  it("eine Antwort-Vorschau ueberlebt einen Werkzeugaufruf weiter wie bisher", () => {
-    let state = chatReducer(createInitialChatState(), answer("Ich schaue nach"));
+  it("an answer preview still survives a tool call as before", () => {
+    let state = chatReducer(createInitialChatState(), answer("I will take a look"));
     state = chatReducer(state, tool);
-    expect(state.preview?.text).toBe("Ich schaue nach");
+    expect(state.preview?.text).toBe("I will take a look");
   });
 });
 
@@ -359,7 +359,7 @@ describe("laufender Gedanke (preview.block = thinking, 20.10.2026)", () => {
    text segment (PR-1) this race happens once per segment. Same rule as
    `seedSequence` and the server's task block: a snapshot not newer than the
    newest assistant line / finished thought is overtaken. */
-describe("veraltete Vorschau nach einer festen Zeile (Spec A PR-0, M6)", () => {
+describe("stale preview after a settled line (Spec A PR-0, M6)", () => {
   const pv = (text: string, ts: string | null, block?: "thinking"): PreviewEvent =>
     ({ kind: "preview", uuid: null, ts, text, source: "acp", ...(block ? { block } : {}) } as PreviewEvent);
   const said = (uuid: string, text: string, ts: string): MessageEvent =>
@@ -367,63 +367,63 @@ describe("veraltete Vorschau nach einer festen Zeile (Spec A PR-0, M6)", () => {
   const thought = (uuid: string, ts: string): ThinkingEvent =>
     ({ kind: "thinking", uuid, ts, text: "fertig gedacht", sidechain: false });
 
-  it("verwirft einen Schnappschuss, der aelter ist als die neueste Antwortzeile (kein Doppeltext)", () => {
+  it("discards a snapshot that is older than the newest answer line (no double text)", () => {
     let st = createInitialChatState();
-    st = chatReducer(st, said("a1", "Ich schaue mir die Datei an.", "2026-10-22T10:00:05.000Z"));
-    st = chatReducer(st, pv("Ich schaue mir die Datei an.", "2026-10-22T10:00:04.900Z"));
+    st = chatReducer(st, said("a1", "I am looking at the file.", "2026-10-22T10:00:05.000Z"));
+    st = chatReducer(st, pv("I am looking at the file.", "2026-10-22T10:00:04.900Z"));
     expect(st.preview).toBeNull();
     expect(st.events).toHaveLength(1);
   });
 
-  it("verwirft auch einen Schnappschuss mit genau dem Zeitstempel der Zeile", () => {
+  it("also discards a snapshot with exactly the timestamp of the line", () => {
     let st = createInitialChatState();
     st = chatReducer(st, said("a1", "Text", "2026-10-22T10:00:05.000Z"));
     st = chatReducer(st, pv("Text", "2026-10-22T10:00:05.000Z"));
     expect(st.preview).toBeNull();
   });
 
-  it("verwirft einen Schnappschuss, der aelter ist als der neueste fertige Gedanke", () => {
+  it("discards a snapshot that is older than the newest finished thought", () => {
     let st = createInitialChatState();
-    st = chatReducer(st, said("a1", "Erst das.", "2026-10-22T10:00:01.000Z"));
+    st = chatReducer(st, said("a1", "First this.", "2026-10-22T10:00:01.000Z"));
     st = chatReducer(st, thought("th1", "2026-10-22T10:00:08.000Z"));
-    st = chatReducer(st, pv("ich denke noch", "2026-10-22T10:00:07.000Z", "thinking"));
+    st = chatReducer(st, pv("still thinking", "2026-10-22T10:00:07.000Z", "thinking"));
     expect(st.preview).toBeNull();
   });
 
-  it("behaelt einen Schnappschuss, der neuer ist als Antwort und Gedanke (Agent schreibt weiter)", () => {
+  it("keeps a snapshot that is newer than answer and thought (agent keeps writing)", () => {
     let st = createInitialChatState();
-    st = chatReducer(st, said("a1", "Erst das.", "2026-10-22T10:00:01.000Z"));
+    st = chatReducer(st, said("a1", "First this.", "2026-10-22T10:00:01.000Z"));
     st = chatReducer(st, thought("th1", "2026-10-22T10:00:02.000Z"));
-    st = chatReducer(st, pv("Jetzt der naechste Abschnitt", "2026-10-22T10:00:03.000Z"));
-    expect(st.preview?.text).toBe("Jetzt der naechste Abschnitt");
+    st = chatReducer(st, pv("Now the next section", "2026-10-22T10:00:03.000Z"));
+    expect(st.preview?.text).toBe("Now the next section");
   });
 
-  it("vergleicht Zeitpunkte, nicht Zeichenketten (Formate von Schreiber und Tailer weichen ab)", () => {
+  it("compares points in time, not strings (formats of writer and tailer differ)", () => {
     // As strings "…05.500Z" < "…05Z" ('.' sorts before 'Z') — the snapshot
     // would count as older although it is half a second NEWER.
     let st = createInitialChatState();
-    st = chatReducer(st, said("a1", "Erst das.", "2026-10-22T10:00:05Z"));
+    st = chatReducer(st, said("a1", "First this.", "2026-10-22T10:00:05Z"));
     st = chatReducer(st, pv("weiter", "2026-10-22T10:00:05.500Z"));
     expect(st.preview?.text).toBe("weiter");
     // ...and an offset form of an OLDER instant still counts as older.
-    st = chatReducer(st, said("a2", "Dann das.", "2026-10-22T10:00:09.000Z"));
-    st = chatReducer(st, pv("Dann das.", "2026-10-22T10:00:08.123456+00:00"));
+    st = chatReducer(st, said("a2", "Then this.", "2026-10-22T10:00:09.000Z"));
+    st = chatReducer(st, pv("Then this.", "2026-10-22T10:00:08.123456+00:00"));
     expect(st.preview).toBeNull();
   });
 
-  it("ein veralteter Schnappschuss ersetzt keine laufende neuere Vorschau", () => {
+  it("a stale snapshot does not replace a running newer preview", () => {
     let st = createInitialChatState();
     st = chatReducer(st, said("a1", "Abschnitt eins.", "2026-10-22T10:00:05.000Z"));
-    st = chatReducer(st, pv("Abschnitt zwei laeuft", "2026-10-22T10:00:06.000Z"));
+    st = chatReducer(st, pv("Section two running", "2026-10-22T10:00:06.000Z"));
     st = chatReducer(st, pv("Abschnitt eins.", "2026-10-22T10:00:04.000Z"));
-    expect(st.preview?.text).toBe("Abschnitt zwei laeuft");
+    expect(st.preview?.text).toBe("Section two running");
   });
 
   it.each([null, "", "kein Datum"])(
-    "behaelt einen Schnappschuss ohne lesbaren Zeitstempel (%s) — nie eine fehlende laufende Antwort",
+    "keeps a snapshot without a readable timestamp (%s) — never a missing running answer",
     (ts) => {
       let st = createInitialChatState();
-      st = chatReducer(st, said("a1", "Erst das.", "2026-10-22T10:00:05.000Z"));
+      st = chatReducer(st, said("a1", "First this.", "2026-10-22T10:00:05.000Z"));
       st = chatReducer(st, pv("laeuft", ts));
       expect(st.preview?.text).toBe("laeuft");
     },
@@ -432,21 +432,21 @@ describe("veraltete Vorschau nach einer festen Zeile (Spec A PR-0, M6)", () => {
   // Review PR #933: the bridge stamps a finished thought and the first answer
   // snapshot after it in the same call (`_map_one`) — the same millisecond.
   // Across kinds only an OLDER stamp is stale; the same stamp is new text.
-  it("behaelt eine Antwort-Vorschau mit genau dem Zeitstempel des fertigen Gedankens", () => {
+  it("keeps an answer preview with exactly the timestamp of the finished thought", () => {
     let st = createInitialChatState();
     st = chatReducer(st, thought("th1", "2026-10-22T10:00:05.123Z"));
     st = chatReducer(st, pv("Die Antwort beginnt", "2026-10-22T10:00:05.123Z"));
     expect(st.preview?.text).toBe("Die Antwort beginnt");
   });
 
-  it("behaelt einen laufenden Gedanken mit genau dem Zeitstempel der Antwortzeile", () => {
+  it("keeps a running thought with exactly the timestamp of the answer line", () => {
     let st = createInitialChatState();
     st = chatReducer(st, said("a1", "Abschnitt eins.", "2026-10-22T10:00:05.123Z"));
-    st = chatReducer(st, pv("ich denke weiter", "2026-10-22T10:00:05.123Z", "thinking"));
-    expect(st.preview?.text).toBe("ich denke weiter");
+    st = chatReducer(st, pv("still thinking on", "2026-10-22T10:00:05.123Z", "thinking"));
+    expect(st.preview?.text).toBe("still thinking on");
   });
 
-  it("verwirft ueber die Art hinweg nur einen AELTEREN Schnappschuss", () => {
+  it("across kinds, discards only an OLDER snapshot", () => {
     let st = createInitialChatState();
     st = chatReducer(st, thought("th1", "2026-10-22T10:00:05.123Z"));
     st = chatReducer(st, pv("alte Antwort", "2026-10-22T10:00:05.122Z"));
@@ -457,17 +457,17 @@ describe("veraltete Vorschau nach einer festen Zeile (Spec A PR-0, M6)", () => {
   // transcript lines the agent's. The tailer already cuts the pane text off
   // behind the last permanent line (pane anchor), in the same loop that reads
   // the transcript — the reducer must not compare the two clocks.
-  it("prueft keine Bildschirm-Vorschau (andere Uhr; der Tailer schneidet sie selbst ab)", () => {
+  it("does not check a screen preview (different clock; the tailer cuts it off itself)", () => {
     let st = createInitialChatState();
-    st = chatReducer(st, said("a1", "Erst das.", "2026-10-22T10:00:05.000Z"));
-    st = chatReducer(st, { ...pv("Jetzt das naechste", "2026-10-22T10:00:04.400+00:00"), source: "pane" });
-    expect(st.preview?.text).toBe("Jetzt das naechste");
+    st = chatReducer(st, said("a1", "First this.", "2026-10-22T10:00:05.000Z"));
+    st = chatReducer(st, { ...pv("Now the next one", "2026-10-22T10:00:04.400+00:00"), source: "pane" });
+    expect(st.preview?.text).toBe("Now the next one");
   });
 
-  it("eine Zeile des Operators und ein Werkzeug beenden nichts", () => {
+  it("a line from the operator and a tool end nothing", () => {
     let st = createInitialChatState();
-    st = chatReducer(st, said("a1", "Erst das.", "2026-10-22T10:00:01.000Z"));
-    st = chatReducer(st, { ...msg("u1", "und weiter?", "user"), ts: "2026-10-22T10:00:09.000Z" });
+    st = chatReducer(st, said("a1", "First this.", "2026-10-22T10:00:01.000Z"));
+    st = chatReducer(st, { ...msg("u1", "and then?", "user"), ts: "2026-10-22T10:00:09.000Z" });
     st = chatReducer(st, {
       kind: "tool", uuid: "t1", ts: "2026-10-22T10:00:09.500Z", name: "bash", title: "$ ls",
       detail: null, result: null, status: "pending", toolUseId: "call-9",
@@ -477,34 +477,34 @@ describe("veraltete Vorschau nach einer festen Zeile (Spec A PR-0, M6)", () => {
   });
 });
 
-describe("gemischte Bloecke unter einer uuid (omp)", () => {
-  it("behaelt Denken UND Antwort, wenn beide dieselbe Eintrags-uuid tragen", () => {
-    // LIVE gemessen an dem echten omp-Transkript eines Agenten (21.08.2026): 10 von 25
-    // Eintraegen tragen `thinking` UND `message` unter derselben uuid — der
-    // omp-Adapter schreibt beide Bloecke in EINE Zeile. Mit der uuid allein
-    // als Schluessel galt die Antwort als Dublette des Denkens und wurde
-    // verworfen: der Agent dachte im Chat sichtbar nach und sagte nie etwas.
+describe("mixed blocks under one uuid (omp)", () => {
+  it("keeps thinking AND answer when both carry the same entry uuid", () => {
+    // Measured LIVE on a real omp transcript of an agent (2026-08-21): 10 of 25
+    // entries carry `thinking` AND `message` under the same uuid — the
+    // omp adapter writes both blocks into ONE line. With the uuid alone
+    // as the key, the answer counted as a duplicate of the thinking and was
+    // dropped: the agent visibly thought in the chat and never said anything.
     //
-    // Bei Claude Code faellt das nicht auf (eine Zeile je Block), der
-    // Backend-Parser unterstuetzt gemischte Bloecke aber ausdruecklich —
-    // die Falle wartete also auf den ersten Adapter, der sie nutzt.
+    // With Claude Code this goes unnoticed (one line per block), but the
+    // backend parser explicitly supports mixed blocks —
+    // so the trap was waiting for the first adapter that uses it.
     const think: ThinkingEvent = {
       kind: "thinking", uuid: "a1", ts: "2026-08-21T00:00:00Z", text: "ueberlege", sidechain: false,
     };
-    const answer = msg("a1", "hier ist die Antwort", "assistant");
+    const answer = msg("a1", "here is the answer", "assistant");
 
     let st = createInitialChatState();
     st = chatReducer(st, think);
     st = chatReducer(st, answer);
 
     expect(st.events.map((e) => e.kind)).toEqual(["thinking", "message"]);
-    expect(st.events[1]).toMatchObject({ text: "hier ist die Antwort" });
+    expect(st.events[1]).toMatchObject({ text: "here is the answer" });
   });
 
-  it("verwirft eine ECHTE Dublette weiterhin — gleiche Art, gleiche uuid", () => {
-    // Gegenprobe: der Schutz vor doppelt gelieferten Zeilen (Claude Code
-    // wiederholt eine Zeile beim Fortsetzen einer Sitzung) darf nicht
-    // mitverlorengehen.
+  it("still discards a REAL duplicate — same kind, same uuid", () => {
+    // Control: the protection against doubly delivered lines (Claude Code
+    // repeats a line when resuming a session) must not
+    // get lost.
     let st = createInitialChatState();
     st = chatReducer(st, msg("b1", "einmal"));
     st = chatReducer(st, msg("b1", "nochmal"));
@@ -515,12 +515,12 @@ describe("gemischte Bloecke unter einer uuid (omp)", () => {
 });
 
 describe("seedSequence — Historie vor bereits eingetroffenen Live-Zeilen", () => {
-  it("stellt die Reihenfolge her, wenn eine Live-Zeile vor der Historie da war", () => {
-    // Beide Quellen starten gleichzeitig. Bei einem ARBEITENDEN Agenten kann
-    // eine Live-Zeile vor der Historien-Antwort eintreffen — sie stand dann
-    // allein in der Liste, und die Historie wurde DAHINTER angehaengt. Zu
-    // sehen war die neueste Nachricht ganz oben, das Gespraech darunter, und
-    // der Sprung ans Ende landete auf der aeltesten statt der neuesten Zeile.
+  it("restores the order when a live line arrived before the history", () => {
+    // Both sources start at the same time. With a WORKING agent,
+    // a live line can arrive before the history answer — it then stood
+    // alone in the list, and the history was appended BEHIND it. What
+    // showed was the newest message at the very top, the conversation below, and
+    // the jump to the end landed on the oldest instead of the newest line.
     const history = [msg("h1", "erste"), msg("h2", "zweite")];
     const live = [msg("l1", "gerade eben")];
 
@@ -532,9 +532,9 @@ describe("seedSequence — Historie vor bereits eingetroffenen Live-Zeilen", () 
     ]);
   });
 
-  it("laesst eine Zeile, die in BEIDEN Quellen steht, nur einmal durch", () => {
-    // Der Tailer setzt beim Verbinden ans Dateiende auf, die Historie liest
-    // bis zum Lesezeitpunkt — eine Zeile kann darum in beiden vorkommen.
+  it("lets a line that is in BOTH sources through only once", () => {
+    // The tailer attaches at the end of the file on connect, the history reads
+    // up to the read time — so a line can occur in both.
     const shared = msg("s1", "doppelt geliefert");
 
     let st = createInitialChatState();
@@ -551,9 +551,9 @@ describe("seedSequence — veraltete Preview-Zeilen sterben beim Seed", () => {
     ({ kind: "preview", uuid: null, ts, text, source: "acp" });
 
   it("wirft gepufferte Preview-Zeilen der BEREITS fertigen Antwort weg (doppelte Antwort)", () => {
-    // Mark, 14.09.2026: nach dem Zugende stand die Antwort zweimal — einmal
-    // als message (History), einmal als LIVE PREVIEW (gepufferte preview-
-    // Zeilen derselben Antwort, die previews/-Datei ueberlebt den Turn).
+    // Operator, 2026-09-14: after the end of the turn the answer showed twice — once
+    // as message (history), once as LIVE PREVIEW (buffered preview
+    // lines of the same answer; the previews/ file survives the turn).
     const answer = msg("a1", "Fertige Antwort.", "assistant");
     answer.ts = "2026-08-15T00:00:05Z";
     const stalePreview = pv("Fertige Antwort.", "2026-08-15T00:00:03Z");
@@ -561,12 +561,12 @@ describe("seedSequence — veraltete Preview-Zeilen sterben beim Seed", () => {
     let st = createInitialChatState();
     for (const ev of seedSequence([answer], [stalePreview])) st = chatReducer(st, ev);
 
-    // Die Vorschau darf die bestaetigte Antwort nicht unterstellen:
+    // The preview must not presuppose the confirmed answer:
     expect(st.preview).toBeNull();
     expect(st.events).toHaveLength(1);
   });
 
-  it("behält eine Preview, die NACH der letzten Antwort liegt (Agent schreibt weiter)", () => {
+  it("keeps a preview that comes AFTER the last answer (agent keeps writing)", () => {
     const answer = msg("a1", "Fertig.", "assistant");
     answer.ts = "2026-08-15T00:00:05Z";
     const live = pv("naechster Zug laeuft…", "2026-08-15T00:00:09Z");
@@ -577,7 +577,7 @@ describe("seedSequence — veraltete Preview-Zeilen sterben beim Seed", () => {
     expect(st.preview?.text).toBe("naechster Zug laeuft…");
   });
 
-  it("vergleicht Zeitpunkte, nicht Zeichenketten (…05.500Z ist NACH …05Z)", () => {
+  it("compares points in time, not strings (…05.500Z is AFTER …05Z)", () => {
     const answer = msg("a1", "Fertig.", "assistant");
     answer.ts = "2026-08-15T00:00:05Z";
     const live = pv("naechster Zug laeuft…", "2026-08-15T00:00:05.500Z");
@@ -586,7 +586,7 @@ describe("seedSequence — veraltete Preview-Zeilen sterben beim Seed", () => {
     expect(seedSequence([answer], [older])).not.toContain(older);
   });
 
-  it("behält Previews, wenn die History noch keine assistant-message hat", () => {
+  it("keeps previews when the history has no assistant message yet", () => {
     const live = pv("erste Zeile…", "2026-08-15T00:00:01Z");
     let st = createInitialChatState();
     for (const ev of seedSequence([], [live])) st = chatReducer(st, ev);
@@ -594,14 +594,14 @@ describe("seedSequence — veraltete Preview-Zeilen sterben beim Seed", () => {
   });
 });
 
-describe("preview wartet auf den Seed (ruhiger Erst-Aufbau, kein Flackern)", () => {
-  /* Das ist das Verhalten von useChatStream selbst: before seeding, preview
-     frames go into the buffer instead of straight into the reducer. Getestet
-     ueber seedSequence-Ebene + die Buffer-Regel ist Hook-intern — hier als
-     Vertragstest der Regel, die der Hook implementiert: eine preview vor dem
-     Seed landet im Puffer und wird NACH dem Seed nur noch gespielt, wenn sie
-     die letzte Antwort nicht ueberholt hat. */
-  it("Regel: preview + dann message im Puffer -> Preview stirbt beim Seed", () => {
+describe("preview waits for the seed (calm initial build, no flicker)", () => {
+  /* This is the behaviour of useChatStream itself: before seeding, preview
+     frames go into the buffer instead of straight into the reducer. Tested
+     at the seedSequence level + the buffer rule is hook-internal — here as
+     a contract test of the rule the hook implements: a preview before the
+     seed lands in the buffer and is only replayed AFTER the seed if it
+     has not overtaken the last answer. */
+  it("Rule: preview + then message in the buffer -> preview dies at the seed", () => {
     const p: PreviewEvent =
       { kind: "preview", uuid: null, ts: "2026-08-15T00:00:04Z", text: "Die Antwort.", source: "acp" };
     const answer = msg("a1", "Die Antwort.", "assistant");
@@ -621,9 +621,9 @@ describe("reconcilePendingEchoes", () => {
   });
 
   it("ignores whitespace differences — the CLI may re-wrap what it received", () => {
-    const a = echo({ id: "a", text: "mach  das\n bitte" });
+    const a = echo({ id: "a", text: "do  this\n please" });
 
-    expect(reconcilePendingEchoes([a], "mach das bitte")).toEqual([]);
+    expect(reconcilePendingEchoes([a], "do this please")).toEqual([]);
   });
 
   it("retires the oldest echo when nothing matches, rather than risk a double bubble", () => {
@@ -705,12 +705,12 @@ describe("markUnconfirmedEchoes", () => {
   });
 
   it("restarts the clock when the queue drains, instead of accusing at once", () => {
-    // Operator-Befund 03.09.2026: die Nachricht sass minutenlang sicher in
-    // der Warteschlange; kaum war der Zug vorbei, stand sie SOFORT als
-    // "Nicht bestaetigt" da — der Zaehler lief ab dem urspruenglichen
-    // Sendezeitpunkt weiter. Die CLI braucht nach dem Zug aber erst ein
-    // paar Sekunden, um die Zeile zu schreiben; die zehn Sekunden gehoeren
-    // ab dem Ende des Zugs gezaehlt.
+    // Operator finding 2026-09-03: the message sat safely in the queue for
+    // minutes; as soon as the turn was over, it IMMEDIATELY showed as
+    // "Nicht bestaetigt" — the counter kept running from the original
+    // send time. But after the turn the CLI needs a few
+    // seconds to write the line; the ten seconds belong
+    // counted from the end of the turn.
     const a = echo({ sentAt: 1_000, status: "queued" });
     const drainedAt = 1_000 + ECHO_CONFIRM_TIMEOUT_MS * 6;
     const [back] = markUnconfirmedEchoes([a], drainedAt, false);
@@ -752,11 +752,11 @@ describe("markUnconfirmedEchoes", () => {
 
 
 describe("takeQueuedEchoes", () => {
-  // Zurueckziehen: die CLI holt mit "Up" ALLE eingereihten Nachrichten auf
-  // einmal in die Eingabezeile (queue-operation popAll, live 03.09.2026) —
-  // also verschwinden lokal auch alle queued-Echos, und ihr Text kommt in
-  // der Reihenfolge des Einreihens zurueck, damit der Verfasser ihn
-  // bearbeiten kann.
+  // Withdrawing: with "Up" the CLI pulls ALL queued messages
+  // at once into the input line (queue-operation popAll, live 2026-09-03) —
+  // so all queued echoes disappear locally too, and their text comes back in
+  // the order of queueing, so the author
+  // can edit it.
   it("removes every queued echo and hands their texts back in order", () => {
     const list = [
       echo({ id: "e1", text: "erste", status: "queued" }),
@@ -924,7 +924,7 @@ describe("chatReducer — state freshness", () => {
 });
 
 
-// ── /clear: der Rollover IST die Bestaetigung (Operator-Befund 19.08.2026) ──
+// ── /clear: the rollover IS the confirmation (operator finding 2026-08-19) ──
 
 describe("echoes answered by a session rollover", () => {
   const echo = (text: string) => ({ id: "e1", text, sentAt: 0, status: "pending" as const });
@@ -935,8 +935,8 @@ describe("echoes answered by a session rollover", () => {
   });
 
   it("keeps a normal message — a rollover for another reason must not fake delivery", () => {
-    // Recycler-Respawn oder Auto-Compact der CLI rollen die Datei ebenfalls;
-    // dort waere ein Abhaken eine Luege (Rollover-Haerte aus R14a).
+    // Recycler respawn or auto-compact of the CLI roll the file too;
+    // ticking off there would be a lie (rollover hardness from R14a).
     const echoes = [echo("mach bitte X")];
     expect(retireEchoesAnsweredByRollover(echoes)).toBe(echoes);
   });
@@ -946,9 +946,9 @@ describe("echoes answered by a session rollover", () => {
     expect(isSessionClearingCommand("/clear now")).toBe(true);
     // /new opens a fresh session too (headless agents: daemon new_session)
     expect(isSessionClearingCommand("/new")).toBe(true);
-    // /compact verdichtet INNERHALB der Session — kein Rollover-Beweis.
+    // /compact condenses WITHIN the session — no rollover proof.
     expect(isSessionClearingCommand("/compact")).toBe(false);
-    expect(isSessionClearingCommand("bitte /clear machen")).toBe(false);
+    expect(isSessionClearingCommand("please run /clear")).toBe(false);
   });
 });
 
@@ -998,7 +998,7 @@ describe("Live-Werkzeugausgabe (tool_output) — eigenes Fach je Werkzeugaufruf"
     return { kind: "tool_output", uuid: null, ts, toolUseId, text };
   }
 
-  it("haelt die neueste Ausgabe eines laufenden Werkzeugs, nie in der Zeitachse", () => {
+  it("keeps the newest output of a running tool, never in the timeline", () => {
     let st = chatReducer(createInitialChatState(), tool("u1", "call_bash_1", { name: "bash", title: "$ make" }));
     st = chatReducer(st, out("call_bash_1", "step 1"));
     st = chatReducer(st, out("call_bash_1", "step 1\nstep 2"));
@@ -1006,20 +1006,20 @@ describe("Live-Werkzeugausgabe (tool_output) — eigenes Fach je Werkzeugaufruf"
     expect(st.events).toHaveLength(1);
   });
 
-  it("das Ergebnis des Werkzeugs loest die Live-Ausgabe ab", () => {
+  it("the result of the tool replaces the live output", () => {
     let st = chatReducer(createInitialChatState(), tool("u1", "call_bash_1"));
     st = chatReducer(st, out("call_bash_1", "step 1"));
     st = chatReducer(st, tool("u1", "call_bash_1", { result: "step 1\nstep 2\nWall time: 5.02 seconds" }));
     expect(st.toolOutputs["call_bash_1"]).toBeUndefined();
   });
 
-  it("eine verspaetete Ausgabe nach dem Ergebnis wird verworfen (zwei Dateien, keine Reihenfolge)", () => {
+  it("a late output after the result is discarded (two files, no ordering)", () => {
     let st = chatReducer(createInitialChatState(), tool("u1", "call_bash_1", { result: "fertig" }));
     st = chatReducer(st, out("call_bash_1", "step 1"));
     expect(st.toolOutputs["call_bash_1"]).toBeUndefined();
   });
 
-  it("ruhender Agent und Sitzungswechsel leeren das Fach", () => {
+  it("an idle agent and a session switch clear the compartment", () => {
     let st = chatReducer(createInitialChatState(), tool("u1", "t1"));
     st = chatReducer(st, out("t1", "x"));
     const idle: StateEvent = { kind: "state", status: "idle", prompt: null };
@@ -1035,7 +1035,7 @@ describe("Live-Werkzeugausgabe (tool_output) — eigenes Fach je Werkzeugaufruf"
       .toEqual(st.toolOutputs);
   });
 
-  it("Seed: History-Werkzeug mit Ergebnis vor gepufferter Live-Ausgabe -> nichts Veraltetes", () => {
+  it("Seed: history tool with result before buffered live output -> nothing stale", () => {
     const done = tool("u1", "t1", { result: "ok" });
     let st = createInitialChatState();
     for (const ev of seedSequence([done], [out("t1", "alt")])) st = chatReducer(st, ev);

@@ -81,15 +81,15 @@ describe("voiceLiveReducer — transcript", () => {
     expect(s.transcript).toEqual([{ id: "u1", who: "you", text: "Hallo", final: false }]);
     s = voiceLiveReducer(
       s,
-      ev({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: " Hallo, hörst du mich? " }),
+      ev({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: " Hallo, hörst du mich? " }), // lang-de-ok: German voice sample
     );
-    expect(s.transcript).toEqual([{ id: "u1", who: "you", text: "Hallo, hörst du mich?", final: true }]);
+    expect(s.transcript).toEqual([{ id: "u1", who: "you", text: "Hallo, hörst du mich?", final: true }]); // lang-de-ok: German voice sample
   });
 
   it("an empty final transcript removes the half line", () => {
     let s = voiceLiveReducer(
       live(),
-      ev({ type: "conversation.item.input_audio_transcription.delta", item_id: "u1", delta: "äh" }),
+      ev({ type: "conversation.item.input_audio_transcription.delta", item_id: "u1", delta: "äh" }), // lang-de-ok: German voice sample
     );
     s = voiceLiveReducer(s, ev({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "" }));
     expect(s.transcript).toEqual([]);
@@ -97,9 +97,9 @@ describe("voiceLiveReducer — transcript", () => {
 
   it("voice line: transcript deltas then done", () => {
     let s = voiceLiveReducer(live(), ev({ type: "response.output_audio_transcript.delta", item_id: "v1", delta: "Ja, " }));
-    s = voiceLiveReducer(s, ev({ type: "response.output_audio_transcript.delta", item_id: "v1", delta: "ich höre dich." }));
-    s = voiceLiveReducer(s, ev({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Ja, ich höre dich." }));
-    expect(s.transcript).toEqual([{ id: "v1", who: "voice", text: "Ja, ich höre dich.", final: true }]);
+    s = voiceLiveReducer(s, ev({ type: "response.output_audio_transcript.delta", item_id: "v1", delta: "ich höre dich." })); // lang-de-ok: German voice sample
+    s = voiceLiveReducer(s, ev({ type: "response.output_audio_transcript.done", item_id: "v1", transcript: "Ja, ich höre dich." })); // lang-de-ok: German voice sample
+    expect(s.transcript).toEqual([{ id: "v1", who: "voice", text: "Ja, ich höre dich.", final: true }]); // lang-de-ok: German voice sample
   });
 
   it("keeps the order of lines and caps the list", () => {
@@ -248,8 +248,8 @@ describe("voice texts with numbers use ICU plural (live finding 14.10.)", () => 
   it("max length: 1 minute / 2 minutes, 1 Minute / 2 Minuten", () => {
     expect(en("errMaxLength", { minutes: 1 })).toBe("Call ended after 1 minute.");
     expect(en("errMaxLength", { minutes: 2 })).toBe("Call ended after 2 minutes.");
-    expect(de("errMaxLength", { minutes: 1 })).toBe("Gespräch nach 1 Minute beendet.");
-    expect(de("errMaxLength", { minutes: 2 })).toBe("Gespräch nach 2 Minuten beendet.");
+    expect(de("errMaxLength", { minutes: 1 })).toBe("Gespräch nach 1 Minute beendet."); // lang-de-ok: asserts German UI text from de.json
+    expect(de("errMaxLength", { minutes: 2 })).toBe("Gespräch nach 2 Minuten beendet."); // lang-de-ok: asserts German UI text from de.json
   });
   it("budget notice names the time", () => {
     expect(en("errBudgetReachedUntil", { time: "00:00" })).toBe("Daily budget reached — available again at 00:00.");

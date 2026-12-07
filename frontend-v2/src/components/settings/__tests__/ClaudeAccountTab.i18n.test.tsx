@@ -86,7 +86,7 @@ describe("Claude card — German screen", () => {
     renderTab("de");
     const line = await screen.findByTestId("claude-check-message");
     expect(line).toHaveTextContent(
-      "Abgelaufen, widerrufen oder falsch eingegeben (HTTP 401). Verbinde neu.",
+      "Abgelaufen, widerrufen oder falsch eingegeben (HTTP 401). Verbinde neu.", // lang-de-ok
     );
     expect(line.textContent ?? "").not.toMatch(ENGLISH);
     expect(document.body.textContent).not.toContain("rejected the key");
@@ -99,7 +99,7 @@ describe("Claude card — German screen", () => {
     );
     renderTab("de");
     const line = await screen.findByTestId("claude-check-message");
-    expect(line).toHaveTextContent("Die Prüfung ist fehlgeschlagen. Den Grund kennt MC nicht.");
+    expect(line).toHaveTextContent("Die Prüfung ist fehlgeschlagen. Den Grund kennt MC nicht."); // lang-de-ok
     const fold = screen.getByTestId("claude-check-detail");
     expect(fold.tagName).toBe("DETAILS");
     expect(fold).not.toHaveAttribute("open");
@@ -110,10 +110,10 @@ describe("Claude card — German screen", () => {
       status({ check: check({ state: "fail", reason: "timeout", reason_params: {}, message: "ReadTimeout: slow" }) }),
     );
     renderTab("de");
-    expect(await screen.findByTestId("claude-status-headline")).toHaveTextContent("Prüfung fehlgeschlagen");
+    expect(await screen.findByTestId("claude-status-headline")).toHaveTextContent("Prüfung fehlgeschlagen"); // lang-de-ok
     expect(screen.getByTestId("claude-status-headline")).not.toHaveTextContent("lehnt");
     expect(screen.getByTestId("claude-check-message")).toHaveTextContent(
-      "Claude hat nicht rechtzeitig geantwortet. Prüfe später nochmals.",
+      "Claude hat nicht rechtzeitig geantwortet. Prüfe später nochmals.", // lang-de-ok
     );
   });
 
@@ -132,7 +132,7 @@ describe("Claude card — German screen", () => {
     );
     renderTab("de");
     const error = await screen.findByTestId("claude-login-error");
-    expect(error).toHaveTextContent("Claude hat den Code nicht angenommen.");
+    expect(error).toHaveTextContent("Claude hat den Code nicht angenommen."); // lang-de-ok
     expect(error.textContent ?? "").not.toMatch(ENGLISH);
   });
 

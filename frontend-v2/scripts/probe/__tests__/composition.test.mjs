@@ -25,13 +25,13 @@ const calm = [
   n("[HEAD-PROBE] Fix add() in scratch repo", { fontSize: 20, fontWeight: 600, color: "rgb(242, 242, 242)" }),
   n("Fehlgeschlagen", { color: "rgb(250, 73, 66)", left: 30, lineStart: false }),
   n("· 3. Versuch vor 18 min", { lineStart: false, left: 140 }),
-  n("Ohne Pull Request beendet.", { fontSize: 15, color: "rgb(201, 201, 201)" }),
+  n("Ohne Pull Request beendet.", { fontSize: 15, color: "rgb(201, 201, 201)" }), // lang-de-ok: German UI text as measurement data
 ];
 
 // Today's header (needs-you shot): eyebrow, uppercase kicker, label grid.
 const busy = [
   n("AUFGABE · 630BDD4B · AD-HOC", { fontSize: 10, textTransform: "uppercase" }),
-  n("Chat scrollt weiter seitwaerts — #634 hat den echten Fall des…", { fontSize: 18 }),
+  n("Chat scrollt weiter seitwaerts — #634 hat den echten Fall des…", { fontSize: 18 }), // lang-de-ok: German UI text as measurement data
   n("BRAUCHT DICH · BLOCKED 42 MIN", { fontSize: 10, color: "rgb(250, 73, 66)", left: 30 }),
   n("Ada fragt:", { fontSize: 14, left: 30 }),
   n("STATUS", { fontSize: 10, left: 20, textTransform: "uppercase" }),
@@ -39,8 +39,8 @@ const busy = [
   n("ZEIT", { fontSize: 10, left: 260, lineStart: false, textTransform: "uppercase" }),
   n("Blocked", { fontSize: 14, left: 26, color: "rgb(250, 73, 66)" }),
   n("5 T 16 h", { fontSize: 16, left: 260, lineStart: false, fontWeight: 500 }),
-  n("Claude: nicht erfasst", { fontSize: 15, left: 262, color: "rgb(138, 138, 138)", fontWeight: 600 }),
-  n("Claude: nicht erfasst", { fontSize: 15, left: 262, color: "rgb(138, 138, 138)" }),
+  n("Claude: nicht erfasst", { fontSize: 15, left: 262, color: "rgb(138, 138, 138)", fontWeight: 600 }), // lang-de-ok: German UI text as measurement data
+  n("Claude: nicht erfasst", { fontSize: 15, left: 262, color: "rgb(138, 138, 138)" }), // lang-de-ok: German UI text as measurement data
 ];
 
 describe("composition budget", () => {
@@ -59,7 +59,7 @@ describe("composition budget", () => {
     for (const id of ["K3", "K4", "K5", "K7", "K8", "K9"]) expect(rules).toContain(id);
     expect(r.metrics.uppercase).toHaveLength(5);
     expect(r.metrics.tinyText).toHaveLength(5);
-    expect(r.metrics.repeats).toEqual([{ text: "Claude: nicht erfasst", count: 2 }]);
+    expect(r.metrics.repeats).toEqual([{ text: "Claude: nicht erfasst", count: 2 }]); // lang-de-ok: German UI text as measurement data
   });
 
   it("does not count short repeats like names or separators", () => {
@@ -82,7 +82,7 @@ describe("composition budget", () => {
   it("labels inside controls count for sizes, not as text colour or left edge", () => {
     const r = compositionBudget([
       ...calm,
-      n("Neu starten", { fontSize: 15, color: "rgb(21, 20, 17)", left: 34, control: true }),
+      n("Neu starten", { fontSize: 15, color: "rgb(21, 20, 17)", left: 34, control: true }), // lang-de-ok: German UI text as measurement data
       n("Protokoll", { fontSize: 15, color: "rgb(201, 201, 201)", left: 180, control: true }),
     ]);
     expect(r.metrics.leftEdges).toEqual([16]);
@@ -92,8 +92,8 @@ describe("composition budget", () => {
 
   it("limits can be loosened for other regions", () => {
     const loose = { ...HEAD_LIMITS, maxUppercase: 1 };
-    expect(compositionBudget([n("LÄUFE")], {}, loose).findings).toEqual([]);
-    expect(compositionBudget([n("LÄUFE")]).findings.map((f) => f.rule)).toEqual(["K7"]);
+    expect(compositionBudget([n("LÄUFE")], {}, loose).findings).toEqual([]); // lang-de-ok: German UI text as measurement data
+    expect(compositionBudget([n("LÄUFE")]).findings.map((f) => f.rule)).toEqual(["K7"]); // lang-de-ok: German UI text as measurement data
   });
 });
 

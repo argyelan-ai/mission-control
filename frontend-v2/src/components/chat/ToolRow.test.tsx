@@ -73,7 +73,7 @@ describe("ToolRow", () => {
     expect(screen.queryByText(/line 1/)).not.toBeInTheDocument();
   });
 
-  it("expands an already-mounted row when detailLevel changes Normal -> Ausführlich (I-3)", () => {
+  it("expands an already-mounted row when detailLevel changes Normal -> Verbose (I-3)", () => {
     const { rerender } = render(<ToolRow ev={mkEvent()} detailLevel="normal" />);
     expect(screen.queryByText(/line 1/)).not.toBeInTheDocument();
 
@@ -81,7 +81,7 @@ describe("ToolRow", () => {
     expect(screen.getByText(/line 1/)).toBeInTheDocument();
   });
 
-  it("collapses an already-mounted row when detailLevel changes Ausführlich -> Normal (I-3)", () => {
+  it("collapses an already-mounted row when detailLevel changes Verbose -> Normal (I-3)", () => {
     const { rerender } = render(<ToolRow ev={mkEvent()} detailLevel="verbose" />);
     expect(screen.getByText(/line 1/)).toBeInTheDocument();
 

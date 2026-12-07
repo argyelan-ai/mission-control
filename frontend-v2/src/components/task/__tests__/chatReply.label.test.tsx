@@ -58,6 +58,6 @@ describe("chat_reply carries its own label", () => {
 
   it("German UI says Chat-Antwort", () => {
     expect(de.tasks.chatReply.label).toBe("Chat-Antwort");
-    expect(de.tasks.chatReply.hint).toMatch(/nicht als Aktivität/);
+    expect(de.tasks.chatReply.hint).toMatch(/nicht als Aktivität/); // lang-de-ok: asserts German UI text from de.json
   });
 });

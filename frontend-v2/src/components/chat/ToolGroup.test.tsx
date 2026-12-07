@@ -116,8 +116,8 @@ describe("toolGroupLabel", () => {
     ]);
     const label = toolGroupLabel(s, tEn);
     expect(label).toBe("2 commands executed, 1 tool used");
-    expect(label).not.toMatch(/[äöüÄÖÜß]/);
-    expect(label).not.toMatch(/ausgeführt|verwendet/);
+    expect(label).not.toMatch(/[äöüÄÖÜß]/); // lang-de-ok
+    expect(label).not.toMatch(/ausgeführt|verwendet/); // lang-de-ok
   });
 
   it("uses the singular for a single command", () => {
@@ -158,7 +158,7 @@ describe("toolGroupLabel", () => {
 
   it("renders the matching German wording in the German UI", () => {
     const s = summarizeActivity([tool({ name: "Bash" }), tool({ name: "Read" }), thinking()]);
-    expect(toolGroupLabel(s, tDe)).toBe("1 Befehl ausgeführt, 1 Werkzeug verwendet, nachgedacht");
+    expect(toolGroupLabel(s, tDe)).toBe("1 Befehl ausgeführt, 1 Werkzeug verwendet, nachgedacht"); // lang-de-ok
     expect(toolGroupLabel(summarizeActivity([tool(), tool()]), tDe)).toBe("2 Werkzeuge verwendet");
   });
 });
@@ -197,8 +197,8 @@ describe("ToolGroup", () => {
   });
 
   it("paints a partial failure as a warning, not as the run's failure", () => {
-    // Ein fehlgeschlagenes Tool unter vielen ist eine Warnung (Bernstein) —
-    // Rot ist dem Lauf vorbehalten, der wirklich gescheitert ist.
+    // A failed tool among many is a warning (amber) —
+    // red is reserved for the run that really failed.
     render(<ToolGroup events={[tool(), tool({ status: "error" })]} detailLevel="normal" />);
     expect(screen.getByTestId("tool-group-error-icon").style.color).toBe(STATUS_TEXT.warning);
   });
@@ -268,7 +268,7 @@ describe("ToolGroup", () => {
   });
 
   it("passes the detail level down so child rows open with the group", () => {
-    // "Ausführlich" must reach all the way through: the group opens AND
+    // "Verbose" must reach all the way through: the group opens AND
     // ToolRow's own detail block is already rendered — no second click.
     render(<ToolGroup events={RUN} detailLevel="verbose" />);
     // Both rows in the run open, hence getAllByText.

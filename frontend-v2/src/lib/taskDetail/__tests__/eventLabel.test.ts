@@ -15,7 +15,7 @@ describe("eventLabel", () => {
     const tDe = translator(de.tasks as Record<string, unknown>);
     expect(eventLabel(tDe, "blocker.escalated_to_operator")).toBe("An Operator eskaliert");
     expect(eventLabel(tDe, "task.stale_update_rejected")).toBe("Veraltetes Update abgelehnt");
-    expect(eventLabel(tDe, "visual_review")).toBe("Visuelle Prüfung");
+    expect(eventLabel(tDe, "visual_review")).toBe("Visuelle Prüfung"); // lang-de-ok: asserts German UI text from de.json
   });
 
   it("falls back to the neutral translated label for an unknown type, never raw English words", () => {

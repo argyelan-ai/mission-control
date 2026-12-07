@@ -2,15 +2,15 @@
  * ModelCatalogSection — vitest.
  *
  * Coverage:
- *   1. Rendern mit Modellen (Anbieter-Gruppe + Modell-IDs)
- *   2. „neu"-Badge NUR bei bound=false; gebundene Modelle bleiben ruhig
- *   3. new_count als Zähler in der Gruppenkopfzeile
- *   4. „Als Runtime anlegen" → Bestätigung → api.modelCatalog.bind(key, id)
- *   5. Status ok            → kein Hinweisband
- *   6. Status manifest_fallback → Fallback-Hinweis + reason
- *   7. Status credential_missing → Zugangsdaten-Erklärung, nicht als leer getarnt
- *   8. Status unreachable   → „Runtime offline", NICHT „keine Modelle"
- *   9. Leerer Katalog       → expliziter Leerzustand
+ *   1. Render with models (provider group + model IDs)
+ *   2. "new" badge ONLY when bound=false; bound models stay quiet
+ *   3. new_count as a counter in the group header line
+ *   4. "Create as runtime" → confirmation → api.modelCatalog.bind(key, id)
+ *   5. Status ok            → no hint band
+ *   6. Status manifest_fallback → fallback hint + reason
+ *   7. Status credential_missing → credentials explanation, not disguised as empty
+ *   8. Status unreachable   → "Runtime offline", NOT "no models"
+ *   9. Empty catalogue       → explicit empty state
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";

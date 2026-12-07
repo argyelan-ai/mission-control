@@ -1,9 +1,9 @@
 /**
  * GroupComposer — Verhaltenstests.
  *
- * Die Labels sind ENGLISCH: src/test-setup.ts mockt next-intl gegen
- * messages/en.json. Der „alle"-Eintrag zeigt darum „@alle" (der Handle, den
- * das Backend kennt) plus das übersetzte Wort „all" daneben.
+ * The labels are ENGLISH: src/test-setup.ts mocks next-intl against
+ * messages/en.json. The "all" entry therefore shows "@alle" (the handle the
+ * backend knows) plus the translated word "all" next to it.
  */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -27,8 +27,8 @@ describe("GroupComposer", () => {
   it("sends the typed text on Enter and clears the field", async () => {
     const user = userEvent.setup({ delay: null });
     const { onSend, textarea } = renderComposer();
-    await user.type(textarea, "wie steht es?{Enter}");
-    expect(onSend).toHaveBeenCalledWith("wie steht es?");
+    await user.type(textarea, "how is it going?{Enter}");
+    expect(onSend).toHaveBeenCalledWith("how is it going?");
     expect(textarea).toHaveValue("");
   });
 
@@ -109,11 +109,11 @@ describe("GroupComposer", () => {
   });
 
   it("inserts the localized broadcast handle when the all entry is clicked", async () => {
-    // MC läuft deutsch UND englisch. Eingefügt wird der Handle der aktiven
-    // Sprache (hier englisch: "all"); das Backend kennt beide Formen
-    // (group_service.BROADCAST_HANDLES). Eingefügtes und angezeigtes Wort
-    // müssen identisch sein — sonst zeigt die Palette etwas anderes, als sie
-    // schreibt.
+    // MC runs in German AND English. What gets inserted is the handle of the active
+    // language (here English: "all"); the backend knows both forms
+    // (group_service.BROADCAST_HANDLES). Inserted and displayed word
+    // must be identical — otherwise the palette shows something different from what it
+    // writes.
     const user = userEvent.setup({ delay: null });
     const { textarea } = renderComposer();
     await user.type(textarea, "@");

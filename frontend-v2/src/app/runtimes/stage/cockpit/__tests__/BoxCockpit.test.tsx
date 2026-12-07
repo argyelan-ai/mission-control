@@ -1,6 +1,6 @@
 /**
- * BoxCockpit — die Schublade je Box (Spec §4). Deckt Öffnen/Schliessen/Esc,
- * den Box-Umschalter bei Duo, den Stop-409-Fluss und den No-Runtime-Fall ab.
+ * BoxCockpit — the drawer per box (spec §4). Covers open/close/Esc,
+ * the box switcher for duo, the stop-409 flow and the no-runtime case.
  */
 import { useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -233,7 +233,7 @@ describe("BoxCockpit", () => {
     expect(await screen.findByTestId("cockpit-message")).toHaveTextContent(/autostart/i);
   });
 
-  it("Connection URL shows the box's OWN slot-runtime endpoint (ADR-078), not the serving runtime's endpoint (Team-Lead-Fund 06.09.2026)", async () => {
+  it("Connection URL shows the box's OWN slot-runtime endpoint (ADR-078), not the serving runtime's endpoint (team lead finding 06.09.2026)", async () => {
     const serving = makeRuntime({ endpoint: "http://198.51.100.20:8000/v1" });
     const slot = makeRuntime({
       id: "slot-1", slug: "spark-slot", is_slot: true, endpoint: "http://192.0.2.10:8000/v1",
@@ -262,7 +262,7 @@ describe("BoxCockpit", () => {
     expect(copyBtn.textContent).toContain("192.0.2.20");
   });
 
-  it("Connection group loads bound agents from the SLOT runtime (ADR-078), not the recipe runtime — three agents on the slot show as three links (Team-Lead-Fund 06.09.2026)", async () => {
+  it("Connection group loads bound agents from the SLOT runtime (ADR-078), not the recipe runtime — three agents on the slot show as three links (team lead finding 06.09.2026)", async () => {
     const serving = makeRuntime({ slug: "qwen38-flash-next" });
     const slot = makeRuntime({ id: "slot-1", slug: "dgx-spark-slot", is_slot: true, endpoint: "http://192.0.2.10:8000/v1" });
 

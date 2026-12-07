@@ -1,24 +1,24 @@
-/** Der Vertrag der Historien-Abfrage: WANN wird /chat/history neu geladen?
+/** The contract of the history query: WHEN is /chat/history reloaded?
  *
- *  Operator-Befund 17./18.09.2026: "es laedt alles neu". Messung auf dem
- *  echten Pfad (SessionsPage → ChatView → useChatStream) ergab fuenf Abrufe
- *  pro Sitzung, davon zwei reine Fokus-Refetches ohne jede Bedienung — die
- *  Abfrage erbte die globalen Vorgaben aus providers.tsx (staleTime 5 s,
- *  refetchOnWindowFocus true) und trug den GANZEN Verlauf.
+ *  Operator finding 2026-09-17/18: "everything reloads". Measuring on the
+ *  real path (SessionsPage → ChatView → useChatStream) showed five fetches
+ *  per session, two of them pure focus refetches without any interaction — the
+ *  query inherited the global defaults from providers.tsx (staleTime 5 s,
+ *  refetchOnWindowFocus true) and carried the WHOLE history.
  *
- *  Geprueft wird darum genau zweierlei, auf dem echten Pfad (echter
- *  useChatStream-Hook, echtes useSSE, echter QueryClient — kein Nachbau):
- *    1. Ein echter Fokuswechsel laedt NICHT neu, auch wenn die Abfrage
- *       laengst veraltet ist. (Der QueryClient unten setzt dafuer absichtlich
- *       `staleTime: 0` — schaerfer als die 5 s aus providers.tsx: wenn schon
- *       eine sofort veraltete Abfrage beim Fokus stillhaelt, haelt die echte
- *       erst recht.)
- *    2. Ein ECHTER Wiederaufbau des Live-Stroms laedt genau EINMAL neu — das
- *       ist der einzige Grund, der ihn rechtfertigt (der Tailer steigt am
- *       Dateiende ein und spielt Versaeumtes nicht nach), und der erste Mount
- *       darf ihn nicht ausloesen.
+ *  So exactly two things are checked, on the real path (real
+ *  useChatStream hook, real useSSE, real QueryClient — no replica):
+ *    1. A real focus change does NOT reload, even if the query is
+ *       long stale. (The QueryClient below deliberately sets
+ *       `staleTime: 0` for that — sharper than the 5 s from providers.tsx: if even
+ *       an instantly stale query holds still on focus, the real one
+ *       certainly does.)
+ *    2. A REAL rebuild of the live stream reloads exactly ONCE — that
+ *       is the only reason that justifies it (the tailer joins at the
+ *       end of the file and does not replay what was missed), and the first mount
+ *       must not trigger it.
  *
- *  MockEventSource-Muster wie useTerminalRemountSignal.test.tsx. */
+ *  MockEventSource pattern as in useTerminalRemountSignal.test.tsx. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -72,8 +72,8 @@ class MockEventSource {
     this.readyState = MockEventSource.CLOSED;
   }
 
-  /** Modelliert den iOS-Fall: die Verbindung ist tot, ohne dass der Browser
-   *  sie neu aufbaut — genau das, was useSSE's Backoff auffangen muss. */
+  /** Models the iOS case: the connection is dead without the browser
+   *  rebuilding it — exactly what useSSE's backoff has to catch. */
   kill() {
     this.readyState = MockEventSource.CLOSED;
     this.onerror?.(new Event("error"));
@@ -90,8 +90,8 @@ function wrapper({ children }: { children: React.ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-/** Ein echter Fokuswechsel: TanStack's focusManager hoert auf `window` und
- *  meldet nur den WECHSEL nach sichtbar, also erst verstecken, dann zeigen. */
+/** A real focus change: TanStack's focusManager listens on `window` and
+ *  only reports the CHANGE to visible, so first hide, then show. */
 function refocus() {
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
   window.dispatchEvent(new Event("visibilitychange"));
@@ -105,7 +105,7 @@ function sleep(ms: number) {
   return promise;
 }
 
-describe("useChatStream — Historien-Abruf nur bei echtem Anlass", () => {
+describe("useChatStream — history fetch only on a real trigger", () => {
   let originalES: typeof EventSource;
 
   beforeEach(() => {
@@ -132,7 +132,7 @@ describe("useChatStream — Historien-Abruf nur bei echtem Anlass", () => {
     (globalThis as unknown as { EventSource: typeof EventSource }).EventSource = originalES;
   });
 
-  it("laedt beim Fokuswechsel NICHT neu, auch wenn die Abfrage veraltet ist", async () => {
+  it("does NOT reload on focus change, even if the query is stale", async () => {
     renderHook(() => useChatStream("a1"), { wrapper });
 
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(1));
@@ -144,11 +144,11 @@ describe("useChatStream — Historien-Abruf nur bei echtem Anlass", () => {
     await sleep(150);
 
     expect(mocks.history).toHaveBeenCalledTimes(1);
-    // Und der Fokus hat auch keinen zweiten Strom aufgemacht.
+    // And the focus did not open a second stream either.
     expect(MockEventSource.instances.length).toBe(1);
   });
 
-  it("laedt nach einem echten Strom-Wiederaufbau genau einmal neu", async () => {
+  it("reloads exactly once after a real stream rebuild", async () => {
     renderHook(() => useChatStream("a1"), { wrapper });
 
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(1));
@@ -156,33 +156,33 @@ describe("useChatStream — Historien-Abruf nur bei echtem Anlass", () => {
     const first = MockEventSource.instances.at(-1)!;
     expect(first).toBeTruthy();
 
-    // Der erste Mount allein darf den Refetch NICHT ausloesen.
+    // The first mount alone must NOT trigger the refetch.
     await sleep(50);
     expect(mocks.history).toHaveBeenCalledTimes(1);
 
     // Verbindung stirbt (iOS/Hintergrund) → Backoff-Timer → neuer Strom.
     act(() => first.kill());
-    expect(mocks.history).toHaveBeenCalledTimes(1); // noch im Backoff
+    expect(mocks.history).toHaveBeenCalledTimes(1); // still in backoff
 
     await waitFor(() => expect(MockEventSource.instances.length).toBe(2), { timeout: 4_000 });
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(2));
-    // Genau einmal — kein zweiter Refetch aus dem Wiederaufbau heraus.
+    // Exactly once — no second refetch out of the rebuild.
     await sleep(200);
     expect(mocks.history).toHaveBeenCalledTimes(2);
   });
 
-  /* Der Fall, den `staleTime: Infinity` sonst dauerhaft falsch macht: Beim
-     VERLASSEN eines Agenten wird dessen Tailer abgeraeumt (release cancelt die
-     Aufgabe), beim Zurueckkommen frisch am DATEIENDE aufgesetzt (acquire) —
-     alles dazwischen Geschriebene kommt nie ueber den Strom. Ohne einen Abruf
-     beim Wiedereintritt zeigte der Agent seinen Verlauf von VOR dem Wechsel,
-     obwohl seither ein ganzes Gespraech lief.
+  /* The case that `staleTime: Infinity` otherwise gets permanently wrong: when
+        LEAVING an agent its tailer is cleaned up (release cancels the
+        task), when coming back it is attached fresh at the END OF THE FILE (acquire) —
+        everything written in between never arrives over the stream. Without a fetch
+        on re-entry the agent showed its history from BEFORE the switch,
+        although a whole conversation has run since.
 
-     Der Wechsel ist ein UNMOUNT: `SessionsPage` haengt `key={selected.id}` an
-     ChatView, damit ein Agentenwechsel den Strom sauber neu aufbaut. Nur
-     CSS-Verstecken (Zurueck-Knopf auf dem Handy) laesst den Strom stehen und
-     darf deshalb auch nicht neu laden — dafuer ist die Fokus-Regel unten da. */
-  it("laedt beim Zurueckkehren zu einem Agenten genau einmal neu", async () => {
+        The switch is an UNMOUNT: `SessionsPage` hangs `key={selected.id}` on
+        ChatView so that an agent switch rebuilds the stream cleanly. Only
+        CSS hiding (back button on the phone) leaves the stream standing and
+        therefore must not reload either — the focus rule below is for that. */
+  it("reloads exactly once when returning to an agent", async () => {
     const client = new QueryClient({
       defaultOptions: {
         queries: { staleTime: 0, gcTime: 5 * 60_000, refetchOnWindowFocus: true, retry: 0 },
@@ -195,18 +195,18 @@ describe("useChatStream — Historien-Abruf nur bei echtem Anlass", () => {
     const a1 = renderHook(() => useChatStream("a1"), { wrapper: own });
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(1));
 
-    // Wechsel auf einen anderen Agenten: ChatView wird ab- und neu aufgebaut.
+    // Switch to another agent: ChatView is torn down and rebuilt.
     a1.unmount();
     const a2 = renderHook(() => useChatStream("a2"), { wrapper: own });
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(2));
 
-    // ... und zurueck. Der Cache von "a1" lebt noch (gleicher QueryClient,
-    // gcTime 5 min) — genau darum geht es: er darf NICHT einfach bedient werden.
+    // ... and back. The cache of "a1" still lives (same QueryClient,
+    // gcTime 5 min) — that is exactly the point: it must NOT simply be served.
     a2.unmount();
     const a1b = renderHook(() => useChatStream("a1"), { wrapper: own });
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(3));
 
-    // Genau einmal je Wiedereintritt.
+    // Exactly once per re-entry.
     await sleep(200);
     expect(mocks.history).toHaveBeenCalledTimes(3);
     expect(mocks.history.mock.calls.map((c) => c[0])).toEqual(["a1", "a2", "a1"]);

@@ -9,7 +9,7 @@
  * afterwards it reports itself via push telemetry
  * (routers/nodes.py, kind='agent').
  *
- * Rezept-Umschalter P2 (02.09.2026):
+ * Recipe switcher P2 (2026-09-02):
  *  - Role (head/worker): suggestion from the inventory as in the wizard (first box
  *    head, further workers), a manual click wins; goes along as `role`.
  *  - Optional field "SSH address": passed along with the pairing so the
@@ -21,8 +21,8 @@
  *    button. If the list is missing (old backend), `install_command` remains as the
  *    only row — no break on a mixed deploy.
  *
- * Modal-Chrome ist ResponsiveModal (review finding #10, 30.08.2026 — 9
- * andere Dialoge nutzen es bereits), nicht handgebaut.
+ * Modal chrome is ResponsiveModal (review finding #10, 2026-08-30 — 9
+ * other dialogs already use it), not hand-built.
  */
 
 import { useEffect, useState } from "react";
@@ -55,7 +55,7 @@ const INSTALL_LABEL_KEY: Record<string, string> = {
   lan: "pairingInstallLabelLan",
   adresse: "pairingInstallLabelAddress",
   address: "pairingInstallLabelAddress",
-  "öffentlich": "pairingInstallLabelPublic",
+  "öffentlich": "pairingInstallLabelPublic", // lang-de-ok
   public: "pairingInstallLabelPublic",
 };
 
@@ -77,7 +77,7 @@ export function NodePairingDialog({ open, onClose }: { open: boolean; onClose: (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<NodePairingCodeResponse | null>(null);
-  /** Index der zuletzt kopierten Zeile — je Zeile ein eigener „Kopiert!". */
+  /** Index of the most recently copied row — each row has its own "Copied!". */
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   // ResponsiveModal keeps this mounted across opens — reset explicitly
@@ -93,7 +93,7 @@ export function NodePairingDialog({ open, onClose }: { open: boolean; onClose: (
     let cancelled = false;
     api.hosts.list()
       .then((hosts) => { if (!cancelled) setRole((r) => r ?? suggestRole(hosts.length)); })
-      .catch(() => { /* Bestand unbekannt → kein Vorschlag, role bleibt null */ });
+      .catch(() => { /* inventory unknown → no suggestion, role stays null */ });
     return () => { cancelled = true; };
   }, [open]);
 

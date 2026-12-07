@@ -19,7 +19,7 @@ export const HEAD_LIMITS = Object.freeze({
   minRepeatLength: 6, // K3: repeats shorter than this are normal ("·", "min", names)
 });
 
-const LETTERS = /[A-Za-zÄÖÜäöüß]/g;
+const LETTERS = /[A-Za-zÄÖÜäöüß]/g; // lang-de-ok
 
 /** True when a piece of text reads as an uppercase label ("STATUS", "AUFGABE · C6C8553E"). */
 export function isUppercaseLabel(node) {

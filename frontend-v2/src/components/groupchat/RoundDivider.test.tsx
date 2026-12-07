@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { RoundDivider } from "./RoundDivider";
 
-/** Dieselbe Formatierung wie die Komponente — so bleibt der Test unabhängig
- *  von der Zeitzone der Maschine, prüft aber weiterhin echte Ausgabe. */
+/** Same formatting as the component — this keeps the test independent
+ *  of the machine time zone, while still checking real output. */
 function expectedClock(iso: string): string {
   return new Date(iso).toLocaleTimeString("de-CH", {
     hour: "2-digit",
@@ -38,7 +38,7 @@ describe("RoundDivider", () => {
   });
 
   it("drops an unparsable timestamp instead of showing 'Invalid Date'", () => {
-    render(<RoundDivider round={4} time="nicht-ein-datum" />);
+    render(<RoundDivider round={4} time="not-a-date" />);
     expect(screen.getByText("Round 4")).toBeInTheDocument();
     expect(screen.queryByText(/Invalid/i)).not.toBeInTheDocument();
   });

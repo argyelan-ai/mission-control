@@ -6,8 +6,8 @@ import { splitAttachments } from "./attachments";
 import { ChatQuoteContext } from "./chatQuote";
 import type { MessageEvent } from "@/lib/chatTypes";
 
-// Echte Umsetzung, nur mitgezaehlt: der Anhang-Parser darf ueberhaupt nicht
-// laufen, wo sein Ergebnis nie gelesen wird (siehe Test weiter unten).
+// Real implementation, only counted: the attachment parser must not run at all
+// where its result is never read (see test further below).
 vi.mock("./attachments", async () => {
   const actual = await vi.importActual<typeof import("./attachments")>("./attachments");
   return { ...actual, splitAttachments: vi.fn(actual.splitAttachments) };
@@ -74,7 +74,7 @@ describe("ChatMessage", () => {
   });
 
   it("renders markdown content: bold as <strong>", () => {
-    render(<ChatMessage ev={mkEvent({ text: "Das ist **wichtig**." })} />);
+    render(<ChatMessage ev={mkEvent({ text: "Das ist **wichtig**." })} />); // lang-de-ok
     const strong = screen.getByText("wichtig");
     expect(strong.tagName).toBe("STRONG");
   });
@@ -134,29 +134,29 @@ describe("ChatMessage", () => {
 
     it("flattens headings inside a user bubble to one body-weight step", () => {
       restore = stubScrollHeight(60);
-      renderUser("# Grosse Überschrift");
-      const heading = screen.getByText("Grosse Überschrift");
+      renderUser("# Grosse Überschrift"); // lang-de-ok
+      const heading = screen.getByText("Grosse Überschrift"); // lang-de-ok
       expect(heading.className).toContain("text-[14px]");
       expect(heading.className).not.toContain("text-lg");
     });
 
     it("keeps the assistant's own headings at document scale", () => {
-      render(<ChatMessage ev={mkEvent({ role: "assistant", text: "# Grosse Überschrift" })} />);
-      expect(screen.getByText("Grosse Überschrift").className).toContain("text-lg");
+      render(<ChatMessage ev={mkEvent({ role: "assistant", text: "# Grosse Überschrift" })} />); // lang-de-ok
+      expect(screen.getByText("Grosse Überschrift").className).toContain("text-lg"); // lang-de-ok
     });
   });
 });
 
 // ══════════════════════════════════════════════════════════════════════════
-// Anhänge im Verlauf (19.08.2026)
+// Attachments in the history (2026-08-19)
 // ══════════════════════════════════════════════════════════════════════════
 
-describe("ChatMessage — Anhänge", () => {
+describe("ChatMessage — attachments", () => {
   function mkUserMsg(text: string) {
     return { kind: "message", role: "user", uuid: "u1", ts: "2026-08-19T10:00:00Z", text } as never;
   }
 
-  it("zeigt keinen rohen Pfad, sondern eine Kachel", () => {
+  it("shows no raw path, but a tile", () => {
     render(<ChatMessage ev={mkUserMsg("Was siehst du?\n[Anhang: /Users/x/.mc/references/chat/rex/2026-08/abc-foto.pdf]")} />);
 
     expect(screen.getByText("Was siehst du?")).toBeTruthy();
@@ -164,12 +164,12 @@ describe("ChatMessage — Anhänge", () => {
     expect(screen.getByTestId("attachment-card")).toBeTruthy();
   });
 
-  it("zeigt eine Nachricht, die NUR aus einem Anhang besteht", () => {
+  it("shows a message that consists ONLY of an attachment", () => {
     render(<ChatMessage ev={mkUserMsg("[Anhang: /Users/x/.mc/references/chat/rex/2026-08/abc-plan.pdf]")} />);
     expect(screen.getByTestId("attachment-card")).toBeTruthy();
   });
 
-  it("lässt eine gewöhnliche Nachricht unverändert", () => {
+  it("leaves an ordinary message unchanged", () => {
     render(<ChatMessage ev={mkUserMsg("ganz normaler Text")} />);
     expect(screen.getByText("ganz normaler Text")).toBeTruthy();
     expect(screen.queryByTestId("attachment-card")).toBeNull();
@@ -206,39 +206,39 @@ describe("ChatMessage — Teamkollegen-Nachricht", () => {
              ts: "2026-08-19T10:00:00Z", text, model: null, sidechain: false } as never;
   }
 
-  it("sieht nicht aus wie eine Nachricht des Operators", () => {
+  it("does not look like a message from the operator", () => {
     render(<ChatMessage ev={mkTeammate("fertig")} />);
-    // Die rechtsbuendige Blase ist dem Operator vorbehalten.
+    // The right-aligned bubble is reserved for the operator.
     expect(screen.queryByText("You")).toBeNull();
     expect(screen.getByTestId("teammate-row")).toBeTruthy();
   });
 
-  it("nennt den Absender", () => {
+  it("names the sender", () => {
     render(<ChatMessage ev={mkTeammate("fertig")} />);
     expect(screen.getByText(/qwen-research/)).toBeTruthy();
   });
 
-  it("behauptet keinen Absender, wenn keiner da war", () => {
+  it("claims no sender when there was none", () => {
     render(<ChatMessage ev={mkTeammate("fertig", null)} />);
     expect(screen.getByTestId("teammate-row")).toBeTruthy();
     expect(screen.queryByText(/qwen-research/)).toBeNull();
   });
 
-  // Marks Screenshot 04.09.2026: der eingespielte Auftrag (@task-….md, 2000
-  // Zeichen Operating Card) stand als Wand im Verlauf. Er bekommt denselben
-  // Klapp-Mechanismus wie ein langer Auftrag in der Operator-Blase.
-  describe("Klappe fuer lange Nutzlasten", () => {
+  // Operator screenshot 2026-09-04: the injected task (@task-….md, 2000
+  // characters of operating card) stood as a wall in the history. It gets the same
+  // collapse mechanism as a long task in the operator bubble.
+  describe("Fold for long payloads", () => {
     let restore: (() => void) | undefined;
     afterEach(() => { restore?.(); restore = undefined; });
 
-    it("laesst eine kurze Rueckmeldung offen", () => {
+    it("leaves a short acknowledgement open", () => {
       restore = stubScrollHeight(40);
       render(<ChatMessage ev={mkTeammate("fertig")} />);
       expect(screen.getByTestId("teammate-text")).toHaveAttribute("data-clamped", "false");
       expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
     });
 
-    it("klappt eine lange Nutzlast zu und bietet den Aufklapper", () => {
+    it("collapses a long payload and offers the expander", () => {
       restore = stubScrollHeight(USER_CLAMP_MAX_PX * 4);
       render(<ChatMessage ev={mkTeammate("@/home/agent/.omp/tasks/task-1.md\n# Operating Card\n…", "task-1.md")} />);
       expect(screen.getByTestId("teammate-text")).toHaveAttribute("data-clamped", "true");
@@ -246,16 +246,16 @@ describe("ChatMessage — Teamkollegen-Nachricht", () => {
     });
   });
 
-  it("zeigt den Inhalt", () => {
+  it("shows the content", () => {
     render(<ChatMessage ev={mkTeammate("Recherche fertig: 128 GB")} />);
     expect(screen.getByText(/128 GB/)).toBeTruthy();
   });
 
-  it("laesst den Anhang-Parser gar nicht erst laufen", () => {
-    // `splitAttachments` lief fuer JEDE Nachricht — voller split("\n"),
-    // Regex je Zeile, join. Gelesen wird das Ergebnis nur im Operator-Zweig.
-    // ChatMessage ist nicht memoisiert, das fiel also bei jedem Stream-Tick
-    // fuer jede sichtbare Zeile an.
+  it("does not run the attachment parser at all", () => {
+    // `splitAttachments` ran for EVERY message — full split("\n"),
+    // regex per line, join. The result is only read in the operator branch.
+    // ChatMessage is not memoised, so this occurred on every stream tick
+    // for every visible line.
     const spy = vi.mocked(splitAttachments);
     spy.mockClear();
     render(<ChatMessage ev={mkTeammate("fertig")} />);
@@ -265,8 +265,8 @@ describe("ChatMessage — Teamkollegen-Nachricht", () => {
     render(<ChatMessage ev={mkEvent({ role: "assistant", text: "Antwort" })} />);
     expect(spy).not.toHaveBeenCalled();
 
-    // Fuer den Operator-Zweig muss er weiterhin laufen — sonst verschwinden
-    // die Anhang-Kacheln.
+    // For the operator branch it must keep running — otherwise the
+    // attachment tiles disappear.
     spy.mockClear();
     render(<ChatMessage ev={mkEvent({ role: "user", text: "Text" })} />);
     expect(spy).toHaveBeenCalled();
@@ -274,19 +274,19 @@ describe("ChatMessage — Teamkollegen-Nachricht", () => {
 });
 
 /**
- * Operator-Befund 01.09.2026 ("meine Nachricht haengt"): Die eigene Zeile
- * stand nach dem Senden 1-3 Sekunden blass da, bis das Transkript sie
- * zurueckspiegelte. Gemessen schreibt Claude Code den User-Turn erst rund
- * eine Sekunde spaeter, plus bis zu einer Sekunde Poll — die Blase ist also
- * genau so lange gedimmt, wie der Chat sich traege anfuehlt.
+ * Operator finding 2026-09-01 ("my message hangs"): the own line
+ * stood pale for 1-3 seconds after sending, until the transcript
+ * mirrored it back. Measured, Claude Code writes the user turn only about
+ * one second later, plus up to one second of polling — so the bubble is
+ * dimmed exactly as long as the chat feels sluggish.
  *
- * Der Server hat die Zustellung mit 204 quittiert; die Nachricht IST
- * unterwegs. Sie deshalb auszugrauen sagt etwas Falsches. Die ehrliche
- * Warnung bleibt: nach zehn Sekunden ohne Bestaetigung wird die Blase
- * markiert (eigener Test oben).
+ * The server acknowledged the delivery with 204; the message IS
+ * on its way. Greying it out therefore says something false. The honest
+ * warning stays: after ten seconds without confirmation the bubble is
+ * marked (own test above).
  */
 describe("Echo-Blase", () => {
-  it("zeigt eine gerade gesendete Nachricht in voller Deckkraft", () => {
+  it("shows a just-sent message at full opacity", () => {
     const { container } = render(
       <ChatMessage ev={mkEvent({ role: "user", text: "hallo" })} echoStatus="pending" />,
     );
@@ -296,18 +296,18 @@ describe("Echo-Blase", () => {
   });
 });
 
-describe("Horizontale Umbruch-Regel (Operator 15.09.: chat ist am Handy horizontal scrollbar)", () => {
-  it("stellt lange Pfade und inline code im Verlauf dar", () => {
-    // Der Breiten-Vertrag selbst haengt an echtem Layout und ist deshalb in
-    // `playwright/chat-transcript-width.mjs` geprueft (jsdom rechnet kein
-    // Layout, eine `scrollWidth`-Zusicherung waere hier wirkungslos). Hier
-    // bleibt nur, dass der Inhalt ueberhaupt ankommt.
-    render(<ChatMessage ev={mkEvent({ role: "assistant", text: "Antwort mit /tmp/sehr/langer/pfad/ohne/leerzeichen/bis/ans/ende.txt" })} />);
+describe("Horizontal wrap rule (operator 2026-09-15: chat is horizontally scrollable on the phone)", () => {
+  it("renders long paths and inline code in the history", () => {
+    // The width contract itself depends on real layout and is therefore
+    // checked in `playwright/chat-transcript-width.mjs` (jsdom computes no
+    // layout, a `scrollWidth` assertion would be ineffective here). Here
+    // we only check that the content arrives at all.
+    render(<ChatMessage ev={mkEvent({ role: "assistant", text: "Antwort mit /tmp/sehr/langer/pfad/ohne/leerzeichen/bis/ans/ende.txt" })} />); // lang-de-ok
     expect(screen.getByText(/ohne\/leerzeichen\/bis/)).toBeTruthy();
   });
 
-  it("rendert inline code und Links unveraendert", () => {
-    render(<ChatMessage ev={mkEvent({ role: "assistant", text: "Siehe `src/komponente/SehrLangerName.tsx` und https://example.com/ein/sehr/langer/pfad" })} />);
+  it("renders inline code and links unchanged", () => {
+    render(<ChatMessage ev={mkEvent({ role: "assistant", text: "Siehe `src/komponente/SehrLangerName.tsx` und https://example.com/ein/sehr/langer/pfad" })} />); // lang-de-ok
     expect(screen.getByText(/SehrLangerName/).tagName).toBe("CODE");
     expect(screen.getByRole("link")).toBeTruthy();
   });
@@ -318,11 +318,11 @@ describe("ChatMessage — passed on by the live voice (voice PR 2)", () => {
     "(Voice transcript: the operator is speaking to you through MC's voice; it may contain mis-hearings. The Wortlaut line is what the operator actually said. Phrases like \"pass on to <you>\" / \"gib an <dich> weiter\" / \"sag <dir>\" mean this request is for you: do it yourself, never forward it to another agent unless the operator names a different one. Keep the reply short; report success only when it is real.)";
 
   it("shows the 'by voice' label and the operator's own words, hides marker and agent note", () => {
-    const text = `[per Stimme] Schreib Y in die Notiz\nWortlaut: „und schreib noch Y in die Notiz“\n${NOTE}`;
+    const text = `[per Stimme] Schreib Y in die Notiz\nWortlaut: „und schreib noch Y in die Notiz“\n${NOTE}`; // lang-de-ok
     render(<ChatMessage ev={mkEvent({ role: "user", text })} />);
     expect(screen.getByTestId("voice-label")).toHaveTextContent("by voice");
     expect(screen.getByText("Schreib Y in die Notiz")).toBeInTheDocument();
-    expect(screen.getByTestId("voice-verbatim")).toHaveTextContent("Your words: „und schreib noch Y in die Notiz“");
+    expect(screen.getByTestId("voice-verbatim")).toHaveTextContent("Your words: „und schreib noch Y in die Notiz“"); // lang-de-ok
     expect(screen.queryByText(/\[per Stimme\]/)).toBeNull();
     expect(screen.queryByText(/Voice transcript:/)).toBeNull();
   });

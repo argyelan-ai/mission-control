@@ -1,6 +1,6 @@
 /**
- * shortModelTitle/shortHostName — Kurzname-Regeln aus der Live-Sichtprüfung
- * 06.09.2026 (Zone 1 Titel + Zone 3 Mitgliedername).
+ * shortModelTitle/shortHostName — short-name rules from the live visual check
+ * 2026-09-06 (zone 1 title + zone 3 member name).
  */
 import { describe, it, expect } from "vitest";
 import { shortModelTitle, shortHostName } from "../modelTitle";

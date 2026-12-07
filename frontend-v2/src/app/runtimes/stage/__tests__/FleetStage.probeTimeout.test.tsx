@@ -139,7 +139,7 @@ describe("FleetStage — probe timed out", () => {
   });
 
   // Round-4 (t3 S1, r2 S1): the watcher's "3837 failed probes" is about the
-  // MODEL port. An awake box without a model read SCHLÄFT → PRÜFT → FREI in
+  // MODEL port. An awake box without a model read ASLEEP → CHECKING → FREE in
   // 2 s (once "asleep" next to "Start model"). Before the box's own check
   // answers the card checks; a dark model port alone is never "asleep".
   it("a dark model port alone is not 'asleep' — the card checks until the box answers", async () => {

@@ -11,7 +11,7 @@ import { act, render, screen } from "@testing-library/react";
 import { StatusLine, WORKING_WORD_INTERVAL_MS } from "./StatusLine";
 import en from "../../../messages/en.json";
 
-// Die Arbeits-Verben kommen aus dem Katalog (EN/DE), nicht mehr hart aus dem Code.
+// The working verbs come from the catalogue (EN/DE), no longer hard-coded.
 const WORKING_WORDS = en.sessions.status.workingWords.split("|");
 import type { StateEvent } from "@/lib/chatTypes";
 import { C } from "@/lib/colors";
@@ -26,15 +26,15 @@ const mkState = (status: StateEvent["status"]): StateEvent => ({
 });
 
 describe("StatusLine", () => {
-  /** Der Arbeits-Text wechselt jetzt (Operator-Wunsch: wie in der Claude-Code-CLI).
-   *  Getestet wird darum die Menge der erlaubten Woerter, nicht ein festes. */
-  // Das Arbeits-Wort ist buchstabenweise in <span>s zerlegt (Livefeed-Look,
-  // 04.09.2026) — gelesen wird darum der Text des ganzen Labels.
+  /** The working text now changes (operator request: like in the Claude Code CLI).
+   *  So the set of allowed words is tested, not a fixed one. */
+  // The working word is split letter by letter into <span>s (live-feed look,
+  // 2026-09-04) — so the text of the whole label is read.
   const workingText = () => screen.getByTestId("status-label").textContent;
 
-  // Befund 10.09.2026: die Bildschirm-Vorschau war unruhig und oft falsch.
-  // Stattdessen sagt die Statuszeile, was der Agent GERADE tut — aus dem
-  // strukturierten Werkzeug-Ereignis, nicht aus geratenem Bildschirmtext.
+  // Finding 2026-09-10: the screen preview was restless and often wrong.
+  // Instead the status line says what the agent is doing RIGHT NOW — from the
+  // structured tool event, not from guessed screen text.
   it("shows the running tool instead of a rotating verb", () => {
     render(<StatusLine state={mkState("working")} connected activity={{ title: "Read poll.sh" }} />);
     expect(workingText()).toBe("Read poll.sh");
@@ -60,7 +60,7 @@ describe("StatusLine", () => {
     expect(dot).toHaveAttribute("data-live", "true");
     const letters = screen.getByTestId("status-label").querySelectorAll("[data-letter]");
     expect(letters.length).toBeGreaterThan(3);
-    // Keine Ellipse in Buchstaben zerlegt — sie bleibt ruhig stehen.
+    // No ellipsis split into letters — it stays calm.
     expect(screen.getByTestId("status-label").textContent?.endsWith("…")).toBe(true);
   });
 
@@ -195,17 +195,17 @@ describe("StatusLine", () => {
 });
 
 /* ──────────────────────────────────────────────────────────────────────────
- * Review 20.08.2026 — Befund 8: `useWorkingWord` schrieb im Render-Koerper
- * Refs (`seed.current = Math.random()…` und `wasActive.current = active`).
- * React verbietet das: die Render-Funktion muss rein sein. Direkt sichtbare
- * Folge — das Verb wird schon beim SERVER-Render gewuerfelt, der Client
- * wuerfelt beim Hydrieren ein anderes: Hydration-Mismatch. Unter Concurrent
- * Rendering kommt dazu, dass ein verworfener Render `wasActive.current = true`
- * stehen laesst und der naechste Zug dann NICHT neu wuerfelt — genau das, was
- * die Zufallsauswahl verhindern soll.
+ * Review 2026-08-20 — finding 8: `useWorkingWord` wrote refs in the render body
+ * (`seed.current = Math.random()…` and `wasActive.current = active`).
+ * React forbids that: the render function must be pure. Directly visible
+ * consequence — the verb is rolled already at SERVER render, the client
+ * rolls a different one on hydration: hydration mismatch. Under concurrent
+ * rendering, in addition, a discarded render leaves `wasActive.current = true`
+ * behind and the next turn then does NOT roll anew — exactly what
+ * the random choice is supposed to prevent.
  * ────────────────────────────────────────────────────────────────────────── */
 describe("StatusLine — Arbeits-Verb (Render-Reinheit)", () => {
-  it("wuerfelt das Verb nicht waehrend des Renders", async () => {
+  it("does not roll the verb during render", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const spy = vi.spyOn(Math, "random");
     try {
@@ -216,14 +216,14 @@ describe("StatusLine — Arbeits-Verb (Render-Reinheit)", () => {
     }
   });
 
-  it("liefert zwei Server-Renders dasselbe Markup (kein Hydration-Mismatch)", async () => {
+  it("gives two server renders the same markup (no hydration mismatch)", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const a = renderToStaticMarkup(<StatusLine state={mkState("working")} connected />);
     const b = renderToStaticMarkup(<StatusLine state={mkState("working")} connected />);
     expect(a).toBe(b);
   });
 
-  it("zieht bei jedem neuen Arbeitsabschnitt ein neues Verb — auch unter StrictMode", () => {
+  it("draws a new verb for every new work section — also under StrictMode", () => {
     const { StrictMode } = React;
     const folge = [0, 0.5];
     let i = 0;

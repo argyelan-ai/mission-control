@@ -313,7 +313,7 @@ describe("status changes", () => {
             current_status: "blocked",
             expected: "review",
             allowed: ["inbox"],
-            message: "Ungültiger Status-Übergang",
+            message: "Ungültiger Status-Übergang", // lang-de-ok: German backend error text as data
           },
         },
       },
@@ -521,7 +521,7 @@ describe("head-owned task (head launcher §8.2)", () => {
     await waitFor(() => expect(screen.getByTestId("task-state-card")).toHaveAttribute("data-kind", "head"));
     // The pair is part of the Agent property (Summary tab — a running task
     // opens on Comments); there is no separate "Head" fact row any more
-    // (heads-sichtbar PR 3, bauplan §4 — K3: the pair is named once).
+    // (heads-visible PR 3, plan §4 — K3: the pair is named once).
     fireEvent.click(screen.getByRole("tab", { name: "Summary" }));
     expect(await screen.findByTestId("fact-agent")).toHaveTextContent("Head · omp × glm");
     expect(screen.queryByTestId("fact-head")).not.toBeInTheDocument();

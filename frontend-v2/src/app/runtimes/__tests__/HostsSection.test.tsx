@@ -89,7 +89,7 @@ describe("HostsSection", () => {
     vi.spyOn(api.hosts, "list").mockResolvedValue([makeHost()]);
     vi.spyOn(api.runtimes, "list").mockResolvedValue({ runtimes: [] } as never);
     vi.spyOn(api.hosts, "delete").mockRejectedValue(
-      new Error('API 409: {"detail":"Host hat 2 gebundene Runtimes — erst umbinden."}')
+      new Error('API 409: {"detail":"Host hat 2 gebundene Runtimes — erst umbinden."}') // lang-de-ok: German backend error text
     );
 
     renderWithQuery(<HostsSection />);
@@ -101,11 +101,11 @@ describe("HostsSection", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
     expect(
-      await screen.findByText("Host hat 2 gebundene Runtimes — erst umbinden.")
+      await screen.findByText("Host hat 2 gebundene Runtimes — erst umbinden.") // lang-de-ok: German backend error text
     ).toBeInTheDocument();
   });
 
-  // ── „Gerät hinzufügen": ein Knopf, vier Wege ──────────────────────────────
+  // ── "Add device": one button, four ways ──────────────────────────────
 
   async function renderAsAdmin(hosts: Host[] = [makeHost()]) {
     mockStore.state.currentUser = { id: "u1", email: "a@b.c", name: "Admin", role: "admin" };
@@ -211,7 +211,7 @@ describe("HostsSection", () => {
     expect(screen.getByTestId("host-role-worker")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByTestId("host-role-suggested")).toBeInTheDocument();
     expect(screen.getByText(/Single-box recipes ignore the role/)).toBeInTheDocument();
-    // Beim Anlegen gibt es kein „None" — die Vorbelegung ist immer gesetzt.
+    // On create there is no "None" — the preselection is always set.
     expect(screen.queryByTestId("host-role-none")).toBeNull();
 
     await userEvent.type(screen.getByLabelText("Slug"), "box-a");
@@ -247,7 +247,7 @@ describe("HostsSection", () => {
     await userEvent.click(await screen.findByLabelText("Edit host Box B"));
     await screen.findByText("Edit host — Box B");
 
-    // Bearbeiten: nichts vorbelegt, „None" ist wählbar, kein Vorschlags-Satz.
+    // Edit: nothing preselected, "None" is selectable, no suggestion sentence.
     expect(screen.getByTestId("host-role-none")).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByTestId("host-role-suggested")).toBeNull();
     expect(screen.getByText(/Without SSH access the box only reports in/)).toBeInTheDocument();

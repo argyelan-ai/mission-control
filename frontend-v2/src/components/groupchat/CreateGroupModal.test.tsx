@@ -1,12 +1,12 @@
 /**
  * CreateGroupModal — vitest.
  *
- * Prüft das Versprechen des Dialogs: genau zwei Pflichtangaben (Ziel und
- * mindestens 2 Mitglieder), ein harter Deckel bei 6, und ein Fehlschlag beim
- * Anlegen wirft Marks Eingaben nicht weg.
+ * Checks the dialog's promise: exactly two mandatory fields (goal and
+ * at least 2 members), a hard cap at 6, and a failure while
+ * creating does not throw away the operator's input.
  *
- * Die Labels sind englisch, weil src/test-setup.ts next-intl gegen
- * messages/en.json auflöst.
+ * The labels are English because src/test-setup.ts resolves next-intl against
+ * messages/en.json.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -42,14 +42,14 @@ function setup() {
   const onClose = vi.fn();
   const onCreated = vi.fn();
   render(<CreateGroupModal open onClose={onClose} onCreated={onCreated} />);
-  // `delay: null` tippt ohne Kunstpausen zwischen den Anschlägen. Mit der
-  // Voreinstellung brauchte diese Datei ~50s und lief in der vollen Suite
-  // (parallele Worker) ins 5s-Zeitlimit — die Prüfungen blieben dieselben,
-  // nur das Warten war echt.
+  // `delay: null` types without artificial pauses between keystrokes. With the
+  // default this file needed ~50s and ran into the 5s time limit in the full suite
+  // (parallel workers) — the checks stayed the same,
+  // only the waiting was real.
   return { user: userEvent.setup({ delay: null }), onClose, onCreated };
 }
 
-/** Wartet, bis die Kandidatenliste geladen ist. */
+/** Waits until the candidate list has loaded. */
 async function chips() {
   await screen.findByRole("checkbox", { name: "Alpha" });
 }

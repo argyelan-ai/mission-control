@@ -77,7 +77,7 @@ describe("buildTaskUnits (spec A §2.4, test 7)", () => {
     expect(units[0]).toMatchObject({ u: "system", what: "mc ack", decision: "allow_always" });
   });
 
-  it("Ausführlich opens every chapter; Normal opens only the auto id", () => {
+  it("Verbose opens every chapter; Normal opens only the auto id", () => {
     const a = think(at(1), "A");
     const b = think(at(2), "B");
     const v = buildTaskUnits([a, b], ctx0(), { detailLevel: "verbose" });

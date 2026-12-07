@@ -2,8 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { Unfold } from "./Unfold";
 
-/** jsdom kennt kein `matchMedia` — für Unfold heisst das „keine Bewegung".
- *  Die Motion-Fälle stubben es explizit. */
+/** jsdom has no `matchMedia` — for Unfold that means "no motion".
+ *  The motion cases stub it explicitly. */
 function stubMotion(reduce: boolean) {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,

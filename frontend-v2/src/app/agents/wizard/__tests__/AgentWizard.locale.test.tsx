@@ -85,7 +85,7 @@ describe("New agent wizard — one language per screen", () => {
       const text = shown(baseElement);
       expect(text).toContain("New agent");
       expect(hits(text, foreign("en"))).toEqual([]);
-      expect(text).not.toMatch(/[äöüÄÖÜß]/);
+      expect(text).not.toMatch(/[äöüÄÖÜß]/); // lang-de-ok
     });
   }
 

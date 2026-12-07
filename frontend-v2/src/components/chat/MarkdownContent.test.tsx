@@ -3,14 +3,14 @@ import { render, screen } from "@testing-library/react";
 import { MarkdownContent } from "./MarkdownContent";
 
 /**
- * Operator-Befund 01.09.2026: "Tabellen werden nicht korrekt gerendert" und
- * "Ueberschriften bitte farblich unterscheiden wie in Claude Code".
+ * Operator finding 2026-09-01: "tables are not rendered correctly" and
+ * "please distinguish headings by colour as in Claude Code".
  *
- * Tabellen sind GitHub-Markdown (GFM) — ohne das Plugin gibt react-markdown
- * die Pipe-Zeilen als Fliesstext aus. Genau das passierte hier.
+ * Tables are GitHub Markdown (GFM) — without the plugin react-markdown
+ * outputs the pipe lines as running text. That is exactly what happened here.
  */
 describe("MarkdownContent", () => {
-  it("rendert eine Markdown-Tabelle als Tabelle", () => {
+  it("renders a markdown table as a table", () => {
     const md = [
       "| Modell | Tempo |",
       "| --- | --- |",
@@ -25,7 +25,7 @@ describe("MarkdownContent", () => {
     expect(screen.getByText("36 t/s")).toBeTruthy();
   });
 
-  it("rendert durchgestrichenen Text und Aufgabenlisten (GFM)", () => {
+  it("renders strikethrough text and task lists (GFM)", () => {
     const { container } = render(
       <MarkdownContent content={"~~weg~~\n\n- [x] erledigt\n- [ ] offen"} />,
     );
@@ -44,21 +44,21 @@ describe("MarkdownContent", () => {
     expect(colors.every((c) => c.length > 0)).toBe(true);
   });
 
-  // Operator-Befund 19.09.2026 (iPhone, nach #634): ein gefencer Block OHNE
-  // Language-Tag lief bisher in den Inline-Zweig — kein eigener Scroller, und
-  // `white-space: pre` im <pre> verhindert jeden Umbruch, selbst bei Zeilen
-  // nur mit Leerzeichen. Das <pre> wurde 194px breiter als das Transkript und
-  // schob den ganzen Chat seitwaerts (playwright/chat-transcript-width.mjs
-  // misst das Layout; dieser Test pinnt den Contract an der Komponente).
-  it("gibt gefencen Bloecken ohne Language-Tag einen eigenen Scroller aufs pre", () => {
+  // Operator finding 2026-09-19 (iPhone, after #634): a fenced block WITHOUT a
+  // language tag used to run into the inline branch — no scroller of its own, and
+  // `white-space: pre` in the <pre> prevents any wrapping, even for lines
+  // with only spaces. The <pre> became 194px wider than the transcript and
+  // pushed the whole chat sideways (playwright/chat-transcript-width.mjs
+  // measures the layout; this test pins the contract on the component).
+  it("gives fenced blocks without a language tag their own scroller on the pre", () => {
     const { container } = render(
       <MarkdownContent content={"```\ndocker compose --profile n-control build --no-cache frontend\n```"} />,
     );
     const pre = container.querySelector("pre");
     expect(pre).not.toBeNull();
     expect(pre?.className).toContain("overflow-x-auto");
-    // Das <code> im Block rendert ohne Inline-Pill-Hintergrund — der Kasten
-    // ist das <pre>, nicht die Zeile.
+    // The <code> in the block renders without the inline pill background — the box
+    // is the <pre>, not the line.
     const code = pre?.querySelector("code");
     expect(code?.className).not.toContain("rounded-sm");
   });

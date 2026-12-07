@@ -1,18 +1,18 @@
 /**
  * HostRecipeSwitcher — Zweibox-Start (Rezept-Umschalter P3).
  *
- * Abgedeckt:
- *   1. mehrere Kandidaten → Auswahlfeld; die GEWÄHLTE Box geht als
- *      {"worker_host_id"} an das Backend (nicht die Vorauswahl)
- *   2. genau ein Kandidat → Name als Text, kein Auswahlfeld, trotzdem gesendet
- *   3. kein Kandidat → „Starten" gesperrt, Grund als Satz, kein POST
- *   4. env_ready:false → gesperrt mit dem Grund vom Backend, kein POST
- *   5. Erfolgsmeldung nennt beide Boxen (Kopf + die Box aus der Antwort)
- *   6. Solo-Start schickt weiterhin KEINEN Körper, invalidiert aber ["hosts"]
+ * Covered:
+ *   1. several candidates → select field; the CHOSEN box goes as
+ *      {"worker_host_id"} to the backend (not the preselection)
+ *   2. exactly one candidate → name as text, no select field, still sent
+ *   3. no candidate → "Start" disabled, reason as a sentence, no POST
+ *   4. env_ready:false → disabled with the reason from the backend, no POST
+ *   5. success message names both boxes (head + the box from the response)
+ *   6. solo start still sends NO body, but invalidates ["hosts"]
  *
- * Sabotage-Probe (manuell gefahren): `disabled={blocker != null}` am
- * Bestätigen-Knopf auf `disabled={false}` gesetzt → Tests 3 und 4 fallen;
- * `worker: workerHostId` durch `worker: null` ersetzt → Tests 1 und 2 fallen.
+ * Sabotage probe (run manually): `disabled={blocker != null}` on the
+ * confirm button set to `disabled={false}` → tests 3 and 4 fail;
+ * `worker: workerHostId` replaced by `worker: null` → tests 1 and 2 fail.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -83,8 +83,8 @@ describe("duoStartBlocker", () => {
     expect(duoStartBlocker(DUO_TWO)).toBeNull();
     expect(duoStartBlocker(DUO_NO_WORKER)).toBe("no-worker");
     expect(duoStartBlocker(DUO_NO_ENV)).toBe("env");
-    // env_ready fehlt (älteres Backend) → nicht blockieren, sonst wäre die
-    // Anzeige strenger als das Backend.
+    // env_ready missing (older backend) → do not block, otherwise the
+    // display would be stricter than the backend.
     expect(duoStartBlocker({ ...DUO_TWO, env_ready: undefined })).toBeNull();
   });
 });
@@ -101,7 +101,7 @@ describe("HostRecipeSwitcher — two-box start", () => {
     await pick("recipe-duo");
 
     const select = screen.getByTestId("recipe-worker-select") as HTMLSelectElement;
-    // Vorauswahl = erster Kandidat, wie das Backend ohne Angabe wählen würde.
+    // Preselection = first candidate, as the backend would choose without input.
     expect(select.value).toBe("id-box-b");
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["box-b", "box-c"]);
 

@@ -27,7 +27,7 @@ describe("context figures name their session", () => {
     expect(en.sessions.contextUsed).toMatch(/^Chat context: /);
     expect(de.sessions.contextUsed).toMatch(/^Chat-Kontext: /);
     expect(en.sessions.contextRingTooltip).toMatch(/^Chat context \(this conversation\): /);
-    expect(de.sessions.contextRingTooltip).toMatch(/^Chat-Kontext \(dieses Gespräch\): /);
+    expect(de.sessions.contextRingTooltip).toMatch(/^Chat-Kontext \(dieses Gespräch\): /); // lang-de-ok: asserts German UI text from de.json
     expect(en.sessions.contextRingTooltip).toMatch(/running task/);
     expect(de.sessions.contextRingTooltip).toMatch(/laufende Aufgabe/);
     expect(en.sessions.contextRingTooltip).toMatch(/agent page/);

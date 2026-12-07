@@ -5,7 +5,7 @@
  * Coverage: the Chat/Terminal header toggle switches the center content,
  * no-transcript agents (and the belt-and-braces runtime-404 case) force
  * terminal mode and disable the Chat segment, detail-level filtering
- * (Kompakt/Normal/Ausführlich), the approval card only on a permission
+ * (Compact/Normal/Verbose), the approval card only on a permission
  * prompt, and outbound actions (send / stop / answer) reaching
  * `api.chat.*` with the right arguments.
  *
@@ -40,17 +40,17 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// jsdom rechnet kein Layout — eine Trefferflaeche laesst sich hier nur ueber
-// die Klassen UND die dahinterliegende CSS-Regel festhalten. Darum lesen die
-// Kopfzeilen-Tests globals.css als Text mit.
-// (Nicht `new URL(..., import.meta.url)`: genau diese Form schreibt Vite in
-// eine Asset-URL um, die dann kein file:-Pfad mehr ist.)
+// jsdom does no layout — a hit area can only be pinned down here via
+// the classes AND the CSS rule behind them. So the header tests also read
+// globals.css as text.
+// (Not `new URL(..., import.meta.url)`: Vite rewrites exactly that form into
+// an asset URL, which is then no longer a file: path.)
 const GLOBALS_CSS = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../../styles/globals.css"),
   "utf-8"
 );
 
-/** Der sichtbare Kreis IM Knopf (der Knopf selbst ist die Trefferflaeche). */
+/** The visible circle INSIDE the button (the button itself is the hit area). */
 /** The PHONE header button with this label. Since ADR-099 the desktop
  *  header has its own ⋯ ("Chat options") next to it in the DOM; the two never
  *  show at once (`md:hidden` / `hidden md:flex`). */
@@ -60,7 +60,7 @@ function phoneLabeled(label: string): HTMLElement {
 }
 function circleOf(label: string): HTMLElement {
   const el = phoneLabeled(label).firstElementChild;
-  if (!(el instanceof HTMLElement)) throw new Error(`kein Kreis in "${label}"`);
+  if (!(el instanceof HTMLElement)) throw new Error(`no circle in "${label}"`);
   return el;
 }
 
@@ -113,9 +113,9 @@ vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => roleMock.role === "admi
 function setRole(role: string) {
   roleMock.role = role;
 }
-// ChatView liest den `?view=`-Parameter selbst: bei einem Agenten ohne
-// Umschalter (headless_chat) ist der Tiefenlink die EINZIGE Tuer zum Terminal,
-// und die muss offen bleiben (Spec docs/specs/chat-over-acp.md, Nicht-Ziele).
+// ChatView reads the `?view=` parameter itself: for an agent without a
+// switcher (headless_chat) the deep link is the ONLY door to the terminal,
+// and it must stay open (spec docs/specs/chat-over-acp.md, non-goals).
 const navMock = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => navMock.params,
@@ -128,10 +128,10 @@ vi.mock("@/components/layout/ChatDrawer", () => ({
     <button type="button" aria-label="Open chats" data-testid="drawer-button" className={className} />
   ),
 }));
-// Die echte VoiceButton haengt an <VoiceProvider>, und der baut beim Mounten
-// einen LiveKit-Room auf — fuer einen Kopfzeilen-Test viel zu schwer. Der Stub
-// haelt genau das fest, was ChatView zu verantworten hat: dass auf dem Handy
-// ueberhaupt ein Zugang zur Sprachbedienung im Kopf steht.
+// The real VoiceButton hangs off <VoiceProvider>, which builds a LiveKit room
+// on mount — far too heavy for a header test. The stub
+// pins down exactly what ChatView is responsible for: that on a phone
+// there is an entry to voice control in the header at all.
 vi.mock("@/components/voice/VoiceWidget", () => ({
   VoiceButton: () => (
     <button type="button" aria-label="Start voice assistant">
@@ -158,9 +158,9 @@ vi.mock("./TerminalPanel", async () => {
 });
 
 /* Naht-Spy (PR #595 Nacharbeit): ChatView bezieht `buildTimelineItems` aus
-   seinem eigenen Modul. Der Wrapper zaehlt Aufrufe, ruft aber die echte
-   Funktion auf — alle Tests unten laufen gegen echtes Gruppierungsverhalten,
-   und der Naht-Test kann zaehlen, ob ChatView bei Preview-Ticks neu
+   its own module. The wrapper counts calls but calls the real
+   function — all tests below run against real grouping behaviour,
+   and the seam test can count whether ChatView rebuilds on preview ticks
    gruppiert. */
 const timelineCalls = vi.hoisted(() => ({ build: 0 }));
 vi.mock("./buildTimelineItems", async (importOriginal) => {
@@ -301,9 +301,9 @@ describe("liveEventUuid", () => {
   });
 
   it("never animates an event the agent has already answered", () => {
-    // Live-Beweis 04.09.2026: omp schreibt die Aufgaben-Nachricht erst am
-    // Zug-ENDE ins Transcript. Waehrend der omp-Agent an der NEUEN Aufgabe arbeitete,
-    // pulsierte darum die Karte der ALTEN — die laengst beantwortet war.
+        // Live proof 04.09.2026: omp writes the task message to the transcript only at
+        // turn END. While the omp agent was working on the NEW task,
+        // the card of the OLD one pulsed — which had long been answered.
     const evs = [outside("a"), mkTool(), mkMsg({ role: "assistant" })];
     expect(liveEventUuid(evs, "working")).toBeNull();
   });
@@ -319,8 +319,8 @@ describe("liveEventUuid", () => {
   });
 
   it("never lets a plain teammate row (no source) pulse, nor the card before it", () => {
-    // Eine Zeile ohne source ist trotzdem ein neueres Ereignis — der Agent
-    // arbeitet dann an ihr, nicht mehr an der Karte davor.
+        // A row without a source is still a newer event — the agent
+        // is then working on it, no longer on the card before it.
     const evs = [outside("a"), mkMsg({ role: "teammate", teammate: null, source: null })];
     expect(liveEventUuid(evs, "working")).toBeNull();
   });
@@ -401,16 +401,16 @@ describe("buildTimelineItems — delegierte Auftraege", () => {
     } as TimelineChatEvent;
   }
 
-  it("macht aus einem Agent-Aufruf ein eigenes Element", () => {
+  it("turns an agent call into its own item", () => {
     const items = buildTimelineItems([agentTool("a1")]);
     expect(items).toHaveLength(1);
     expect(items[0].kind).toBe("helpers");
   });
 
-  it("wird zwischen zwei Werkzeugen nicht in eine Gruppe geschluckt", () => {
-    // Ohne eigenen Zweig verschwaende der Auftrag als anonymes "+1 Tool" in
-    // einer Werkzeug-Gruppe — in der Praxis der Normalfall, weil er fast
-    // immer neben Bash/Read steht.
+  it("is not swallowed into a group between two tools", () => {
+    // Without its own branch the job would vanish as an anonymous "+1 Tool" in
+    // a tool group — in practice the normal case, because it almost
+    // always sits next to Bash/Read.
     const items = buildTimelineItems([bash("b1"), agentTool("a1"), bash("b2")]);
     expect(items.map((i) => i.kind)).toEqual(["single", "helpers", "single"]);
   });
@@ -421,7 +421,7 @@ describe("buildTimelineItems — delegierte Auftraege", () => {
   });
 
   it("laesst gewoehnliche Werkzeuge unberuehrt", () => {
-    // Gegenprobe: der neue Zweig darf nicht jedes Werkzeug herausloesen.
+    // Control check: the new branch must not pull out every tool.
     const items = buildTimelineItems([bash("b1"), bash("b2")]);
     expect(items.map((i) => i.kind)).toEqual(["activity"]);
   });
@@ -442,20 +442,20 @@ describe("buildTimelineItems — Hintergrund-Meldungen", () => {
     } as TimelineChatEvent;
   }
 
-  it("schluckt die Meldung, die zu einer Karte im Verlauf gehoert", () => {
-    // Sonst stuende dieselbe Aussage zweimal nebeneinander — die Karte sagt
-    // "fertig", und direkt darunter noch einmal eine Zeile.
+  it("swallows the message that belongs to a card in the history", () => {
+    // Otherwise the same statement would appear twice side by side — the card says
+    // "done", and right below it another row.
     const items = buildTimelineItems([agentTool2("a1", "t1"), notif("n1", "t1")]);
     expect(items.map((i) => i.kind)).toEqual(["helpers"]);
   });
 
-  it("zeigt eine Meldung ohne zugehoerigen Aufruf als eigene Zeile", () => {
-    // Hintergrund-BEFEHLE erzeugen dieselbe Meldung, haben aber keine Karte.
+  it("shows a message without a matching call as its own row", () => {
+    // Background COMMANDS produce the same message but have no card.
     const items = buildTimelineItems([notif("n1", "tX")]);
     expect(items.map((i) => i.kind)).toEqual(["single"]);
   });
 
-  it("zeigt auch eine Meldung ohne Werkzeug-Kennung", () => {
+  it("also shows a message without a tool id", () => {
     const items = buildTimelineItems([notif("n1", null)]);
     expect(items.map((i) => i.kind)).toEqual(["single"]);
   });
@@ -483,7 +483,7 @@ describe("modelBadgeUuids", () => {
   });
 
   it("ignores user messages and events without a model", () => {
-    const user = mkMsg({ role: "user", model: null, text: "Wechsle das Modell" });
+    const user = mkMsg({ role: "user", model: null, text: "Switch the model" });
     const a = mkMsg({ model: null });
     expect(modelBadgeUuids([user, a, mkTool()])).toEqual(new Set());
   });
@@ -760,7 +760,7 @@ describe("ChatView", () => {
     await user.click(chip);
     expect(screen.getByTitle("Read foo.py")).toBeInTheDocument();
     expect(screen.getByText("Thought")).toBeInTheDocument();
-    // Rows themselves are still collapsed at Normal — that's Ausführlich's job.
+    // Rows themselves are still collapsed at Normal — that's Verbose's job.
     expect(screen.queryByText(/file_path/)).not.toBeInTheDocument();
   });
 
@@ -798,7 +798,7 @@ describe("ChatView", () => {
     expect(header.className).not.toMatch(/(^|\s)border-b/);
   });
 
-  it("Ausführlich expands tool/thinking rows by default", () => {
+  it("Verbose expands tool/thinking rows by default", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, TOOL, THINKING] }));
     renderChatView({ detailLevel: "verbose" });
 
@@ -823,13 +823,13 @@ describe("ChatView", () => {
         state: {
           kind: "state",
           status: "permission_prompt",
-          prompt: { question: "Datei löschen?", options: [{ key: "y", label: "Ja" }] },
+          prompt: { question: "Delete file?", options: [{ key: "y", label: "Yes" }] },
         },
       })
     );
     renderChatView();
 
-    expect(screen.getByText("Datei löschen?")).toBeInTheDocument();
+    expect(screen.getByText("Delete file?")).toBeInTheDocument();
   });
 
   it("the ApprovalCard's terminal escape hatch calls onCenterViewChange('terminal')", async () => {
@@ -838,7 +838,7 @@ describe("ChatView", () => {
         state: {
           kind: "state",
           status: "permission_prompt",
-          prompt: { question: "Löschen?", options: [{ key: "1", label: "Ja" }] },
+          prompt: { question: "Delete?", options: [{ key: "1", label: "Yes" }] },
         },
       })
     );
@@ -856,14 +856,14 @@ describe("ChatView", () => {
         state: {
           kind: "state",
           status: "permission_prompt",
-          prompt: { question: "Löschen?", options: [{ key: "1", label: "Ja" }] },
+          prompt: { question: "Delete?", options: [{ key: "1", label: "Yes" }] },
         },
       })
     );
     const user = userEvent.setup();
     renderChatView();
 
-    await user.click(screen.getByRole("button", { name: "Ja" }));
+    await user.click(screen.getByRole("button", { name: "Yes" }));
     expect(api.chat.sendKeys).toHaveBeenCalledWith("agent-1", ["1"]);
     expect(api.chat.sendKeys).toHaveBeenCalledTimes(1);
   });
@@ -887,18 +887,18 @@ describe("ChatView", () => {
     expect(api.chat.sendKeys).toHaveBeenCalledWith("agent-1", ["Escape"]);
   });
 
-  // Regression (Operator-Befund 20.08.2026): "wenn man den Chat wieder
-  // oeffnet, beginnt er ganz am Anfang des Gespraechs".
+  // Regression (operator finding 20.08.2026): "when you reopen the chat
+  // it starts at the very beginning of the conversation".
   //
-  // Ursache war ein Wettlauf: Erst rendern nur die letzten 30 Eintraege, einen
-  // Frame spaeter mounten ALLE — oberhalb des Sichtfensters. Die Hoehe springt,
-  // `scrollTop` bleibt stehen, der Browser feuert dafuer ein Scroll-Ereignis,
-  // und `handleScroll` deutete das als "der Nutzer hat hochgescrollt" und
-  // schaltete das Mitlaufen ab. Danach sprang nichts mehr ans Ende.
+  // Cause was a race: first only the last 30 entries render, one
+  // frame later ALL mount — above the viewport. The height jumps,
+  // `scrollTop` stays put, the browser fires a scroll event for it,
+  // and `handleScroll` read that as "the user scrolled up" and
+  // switched follow-along off. After that nothing jumped to the end any more.
   //
-  // Die Regel lautet jetzt: Mitlaufen wird NUR durch eine echte Geste beendet.
-  // Hilfsmittel: die ResizeObserver-Rueckmeldung ist der reale "naechste
-  // Anlass", bei dem die Ansicht wieder ans Ende springt, wenn sie mitlaeuft.
+  // The rule now: follow-along is ended ONLY by a real gesture.
+  // Helper: the ResizeObserver callback is the real "next
+  // trigger" at which the view jumps to the end again if it is following.
   function mitBeobachter(
     fn: (el: HTMLElement, ausloesen: () => void, setzeHoehe: (h: number) => void) => void
   ) {
@@ -928,16 +928,16 @@ describe("ChatView", () => {
     }
   }
 
-  it("bleibt am Ende, wenn der Inhalt oberhalb waechst (kein Nutzer-Scroll)", () => {
+  it("stays at the end when content grows above (no user scroll)", () => {
     mitBeobachter((el, ausloesen, setzeHoehe) => {
-      // Genau der Umbruch — und zwar so, wie er im Browser wirklich aussieht:
-      // die HOEHE springt (hier 950 -> 6000), `scrollTop` bleibt stehen, der
-      // Browser feuert dafuer ein Scroll-Ereignis. OHNE Geste.
+      // Exactly the layout break — as it really looks in the browser:
+      // the HEIGHT jumps (here 950 -> 6000), `scrollTop` stays put, the
+      // browser fires a scroll event for it. WITHOUT a gesture.
       //
-      // Frueher stand hier stattdessen `el.scrollTop = 350` bei
-      // gleichbleibender Hoehe. Das ist aber das Bild einer verschobenen
-      // ANSICHT (Seitensuche, scrollIntoView), nicht das eines Layout-Umbruchs
-      // — die Nachstellung traf den Fehler also gar nicht.
+      // Previously this used `el.scrollTop = 350` at
+      // constant height instead. But that is the picture of a shifted
+      // VIEW (page search, scrollIntoView), not of a layout break
+      // — so the reproduction never hit the bug.
       setzeHoehe(950);
       el.scrollTop = 350; // am Ende: 950 - 350 - 600 = 0
       fireEvent.scroll(el);
@@ -952,14 +952,14 @@ describe("ChatView", () => {
 
   // ── Loecher im ersten Anlauf (Review 20.08.2026) ───────────────────────────
 
-  it("ein Antippen im Verlauf ist keine Scroll-Absicht", () => {
+  it("a tap in the history is not a scroll intent", () => {
     mitBeobachter((el, ausloesen, setzeHoehe) => {
-      // Nachricht antippen zum Kopieren, "Mehr anzeigen", Fehlgriff: der erste
-      // Anlauf bewaffnete die Geste schon beim blossen Aufsetzen des Fingers
-      // (`onPointerDown`) und raeumte sie nur im `atBottom`-Zweig wieder ab.
-      // Einmal bewaffnet, galt der naechste layoutbedingte Scroll (spaetes
-      // Markdown-/Bild-/Schrift-Reflow) wieder als Geste — also genau der
-      // Fehler, den der Fix beheben sollte.
+      // Tapping a message to copy it, "show more", a mis-tap: the first
+      // attempt armed the gesture as soon as the finger touched down
+      // (`onPointerDown`) and only cleared it again in the `atBottom` branch.
+      // Once armed, the next layout-driven scroll (late
+      // markdown/image/font reflow) counted as a gesture again — exactly the
+      // bug the fix was meant to remove.
       setzeHoehe(950);
       el.scrollTop = 350;
       fireEvent.scroll(el);
@@ -975,10 +975,10 @@ describe("ChatView", () => {
     });
   });
 
-  it("ein Ziehen im Verlauf ist eine Scroll-Absicht", () => {
+  it("a drag in the history is a scroll intent", () => {
     mitBeobachter((el, ausloesen) => {
-      // Die Rollbalken-Geste mit der Maus erzeugt weder `wheel` noch
-      // `touchmove` — nur gedrueckte Zeigerbewegung. Die muss weiterhin zaehlen.
+      // The scrollbar gesture with the mouse produces neither `wheel` nor
+      // `touchmove` — only pressed pointer movement. It must still count.
       fireEvent.pointerDown(el, { buttons: 1 });
       fireEvent.pointerMove(el, { buttons: 1 });
       el.scrollTop = 350;
@@ -989,17 +989,17 @@ describe("ChatView", () => {
     });
   });
 
-  it("eine verschobene Ansicht ohne Geste beendet das Mitlaufen auch", () => {
+  it("a shifted view without a gesture also ends follow-along", () => {
     mitBeobachter((el, ausloesen) => {
       // Spiegelfall: Seitensuche im Browser, `scrollIntoView`, wiederhergestellte
-      // Scroll-Position. Kein Eingabegeraet meldet sich, die Hoehe bleibt
-      // gleich — trotzdem steht die Ansicht jetzt woanders. Wer sie beim
-      // naechsten Ereignis nach unten reisst, hat den Text weggezogen, den der
+      // scroll position. No input device reports, the height stays
+      // the same — yet the view now sits somewhere else. Whoever yanks it down on the
+      // next event has pulled away the text the
       // Operator gerade liest.
       el.scrollTop = 6000 - 600; // am Ende, Mitlaufen an
       fireEvent.scroll(el);
 
-      el.scrollTop = 350; // Sprung nach oben, Hoehe UNVERAENDERT
+      el.scrollTop = 350; // jump up, height UNCHANGED
       fireEvent.scroll(el);
 
       ausloesen();
@@ -1007,10 +1007,10 @@ describe("ChatView", () => {
     });
   });
 
-  it("eine Geste ueberlebt den Nachlauf", () => {
-    // iOS scrollt nach dem Loslassen bis zu rund zwei Sekunden weiter, ohne
-    // dass ein weiteres Geraete-Ereignis kommt. Verfiele die Bewaffnung sofort,
-    // wuerde der Verlauf mitten im Nachlauf wieder ans Ende gerissen.
+  it("a gesture survives the coast-down", () => {
+    // iOS keeps scrolling for up to about two seconds after release, without
+    // another device event arriving. If the arming expired immediately,
+    // the history would be yanked back to the end in the middle of the coast-down.
     vi.useFakeTimers();
     try {
       mitBeobachter((el, ausloesen, setzeHoehe) => {
@@ -1018,7 +1018,7 @@ describe("ChatView", () => {
         el.scrollTop = 350;
         fireEvent.scroll(el);
 
-        fireEvent.touchMove(el); // Wisch nach oben
+        fireEvent.touchMove(el); // swipe up
         setzeHoehe(6000);
         el.scrollTop = 300;
         fireEvent.scroll(el);
@@ -1035,12 +1035,12 @@ describe("ChatView", () => {
     }
   });
 
-  it("eine Geste, auf die kein Scroll folgt, verfaellt", () => {
-    // Das eigentliche Leck: eine Geste, die NICHTS scrollt — Wisch am unteren
-    // Anschlag, Wisch auf einem nicht scrollenden Bereich. Sie bewaffnete das
-    // Flag, und weil kein Scroll-Ereignis folgte, raeumte auch der
-    // `atBottom`-Zweig es nie wieder ab. Das naechste Reflow, Minuten spaeter,
-    // erbte die Bewaffnung und schaltete das Mitlaufen ab.
+  it("a gesture that is not followed by a scroll expires", () => {
+    // The actual leak: a gesture that scrolls NOTHING — a swipe at the lower
+    // stop, a swipe on a non-scrolling area. It armed the
+    // flag, and because no scroll event followed, the
+    // `atBottom` branch never cleared it either. The next reflow, minutes later,
+    // inherited the arming and switched follow-along off.
     vi.useFakeTimers();
     try {
       mitBeobachter((el, ausloesen, setzeHoehe) => {
@@ -1048,7 +1048,7 @@ describe("ChatView", () => {
         el.scrollTop = 350;
         fireEvent.scroll(el); // am Ende, Mitlaufen an
 
-        fireEvent.wheel(el, { deltaY: -400 }); // Geste ohne Wirkung
+        fireEvent.wheel(el, { deltaY: -400 }); // gesture without effect
         vi.advanceTimersByTime(60_000);
 
         setzeHoehe(6000); // spaetes Reflow
@@ -1062,7 +1062,7 @@ describe("ChatView", () => {
     }
   });
 
-  it("beendet das Mitlaufen, wenn der Nutzer wirklich hochscrollt", () => {
+  it("ends follow-along when the user really scrolls up", () => {
     mitBeobachter((el, ausloesen) => {
       fireEvent.wheel(el, { deltaY: -400 });
       el.scrollTop = 350;
@@ -1073,13 +1073,13 @@ describe("ChatView", () => {
     });
   });
 
-  it("nimmt das Mitlaufen wieder auf, wenn der Nutzer ans Ende zurueckkehrt", () => {
+  it("resumes follow-along when the user returns to the end", () => {
     mitBeobachter((el, ausloesen) => {
       fireEvent.wheel(el, { deltaY: -400 });
       el.scrollTop = 350;
       fireEvent.scroll(el);
 
-      // Zurueck ans Ende gescrollt — Geste gilt damit als beendet.
+      // Scrolled back to the end — the gesture is thereby considered over.
       el.scrollTop = 6000 - 600;
       fireEvent.scroll(el);
 
@@ -1125,12 +1125,12 @@ describe("ChatView", () => {
     }
   });
 
-  // ── Mitlaufen folgt dem INHALT, nicht nur dem Kasten (Befund 10.09.2026) ──
+  // ── Follow-along follows the CONTENT, not just the box (finding 10.09.2026) ──
   //
-  // Operator: "der Chat geht nicht ganz nach unten, man sieht immer ganz
-  // oben". Ursache: die wachsende Live-Vorschau steht nicht in den Deps des
-  // Scroll-Effekts, und der ResizeObserver sah nur den Kasten (Container),
-  // nie den Inhalt. Wuchs die Vorschau um 400 px, blieb die Ansicht stehen.
+  // Operator: "the chat does not go all the way down, you always see the very
+  // top". Cause: the growing live preview is not in the deps of the
+  // scroll effect, and the ResizeObserver only saw the box (container),
+  // never the content. When the preview grew by 400 px, the view stayed put.
   function beobachterFalle() {
     const original = window.ResizeObserver;
     const observed: Element[] = [];
@@ -1147,22 +1147,22 @@ describe("ChatView", () => {
     return { observed, fire: () => fire!(), restore: () => { window.ResizeObserver = original; } };
   }
 
-  it("beobachtet auch den Inhalt der Zeitleiste, nicht nur den Kasten", () => {
+  it("also observes the content of the timeline, not just the box", () => {
     const falle = beobachterFalle();
     try {
       mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
       renderChatView();
-      // Der Kasten bleibt der erste Beobachtete (die Gesten-Tests bauen darauf),
-      // der Inhalt kommt dazu: nur so loest wachsender Inhalt das Mitlaufen aus.
+      // The box stays the first thing observed (the gesture tests build on it),
+      // the content is added: only then does growing content trigger follow-along.
       expect(falle.observed[1]).toBe(screen.getByTestId("chat-timeline"));
     } finally {
       falle.restore();
     }
   });
 
-  it("folgt der wachsenden Live-Vorschau bis ans Ende", () => {
-    // Dieselbe `events`-Referenz wie im echten Reducer: eine Vorschau-Aenderung
-    // ersetzt nur den `preview`-Slot, das Ereignis-Array bleibt identisch.
+  it("follows the growing live preview to the end", () => {
+    // The same `events` reference as in the real reducer: a preview change
+    // replaces only the `preview` slot, the events array stays identical.
     const events = [MSG];
     mockUseChatStream.mockReturnValue(
       mkStream({
@@ -1178,7 +1178,7 @@ describe("ChatView", () => {
     el.scrollTop = 350;
     fireEvent.scroll(el); // am Ende, Mitlaufen an
 
-    // Die Vorschau waechst — ohne neues Ereignis in `events`.
+    // The preview grows — without a new event in `events`.
     Object.defineProperty(el, "scrollHeight", { value: 1400, configurable: true });
     mockUseChatStream.mockReturnValue(
       mkStream({
@@ -1194,10 +1194,10 @@ describe("ChatView", () => {
   });
 
   // Review-Befund 11.09.2026: beide Scroll-Effekte brachen mit `if (!el)
-  // return` ab und hingen nicht an der Ansicht. Wer im Terminal startete
-  // (oder dessen Verlauf erst per 404 als Terminal galt) und dann in den Chat
-  // wechselte, bekam NIE einen Beobachter — der Chat lief nicht mehr mit.
-  it("haengt den Beobachter auch an, wenn der Chat erst nach dem Terminal erscheint", () => {
+  // return` and were not tied to the view. Whoever started in the terminal
+  // (or whose history was first treated as a terminal via 404) and then
+  // switched to the chat NEVER got an observer — the chat no longer followed.
+  it("also attaches the observer when the chat only appears after the terminal", () => {
     const falle = beobachterFalle();
     try {
       mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
@@ -1219,15 +1219,15 @@ describe("ChatView", () => {
     }
   });
 
-  // ── Knopf "Nach unten" (Operator-Wunsch 10.09.2026) ───────────────────────
+  // ── "Down" button (operator wish 10.09.2026) ───────────────────────
 
-  it("zeigt keinen Knopf, solange die Ansicht am Ende steht", () => {
+  it("shows no button while the view is at the end", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
     renderChatView();
     expect(screen.queryByRole("button", { name: /Jump to bottom/ })).not.toBeInTheDocument();
   });
 
-  it("zeigt den Knopf, sobald der Nutzer hochgescrollt hat, und springt per Klick ans Ende", () => {
+  it("shows the button once the user has scrolled up, and jumps to the end on click", () => {
     const falle = beobachterFalle();
     try {
       mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
@@ -1249,7 +1249,7 @@ describe("ChatView", () => {
     }
   });
 
-  it("zaehlt am Knopf die Nachrichten, die seit dem Hochscrollen dazukamen", () => {
+  it("counts on the button the messages that arrived since scrolling up", () => {
     const falle = beobachterFalle();
     try {
       mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
@@ -1278,7 +1278,7 @@ describe("ChatView", () => {
         <ChatView agent={mkAgent()} hasTranscript detailLevel="normal" onDetailLevelChange={noop} centerView="chat" onCenterViewChange={noop} />
       );
       expect(screen.getByRole("button", { name: /Jump to bottom/ })).toHaveTextContent("2 new");
-      // Und die Ansicht wurde NICHT weggezogen — der Nutzer liest oben.
+      // And the view was NOT pulled away — the user is reading above.
       expect(el.scrollTop).toBe(350);
     } finally {
       falle.restore();
@@ -1377,9 +1377,9 @@ describe("ChatView", () => {
     );
     const user = userEvent.setup();
     renderChatView();
-    await user.type(screen.getByPlaceholderText("Message the agent…"), "noch was");
+    await user.type(screen.getByPlaceholderText("Message the agent…"), "one more thing");
     await user.keyboard("{Enter}");
-    expect(echoSent).toHaveBeenCalledWith("noch was", true);
+    expect(echoSent).toHaveBeenCalledWith("one more thing", true);
 
     echoSent.mockClear();
     mockUseChatStream.mockReturnValue(
@@ -1398,12 +1398,12 @@ describe("ChatView", () => {
     const user = userEvent.setup();
     renderChatView();
 
-    await user.type(screen.getByPlaceholderText("Message the agent…"), "geht nicht");
+    await user.type(screen.getByPlaceholderText("Message the agent…"), "does not work");
     await user.click(screen.getByRole("button", { name: "Send" }));
 
     // A bubble that outlived a failed send would claim a delivery that never
     // happened — worse than the delay it was meant to hide.
-    await waitFor(() => expect(echoFailed).toHaveBeenCalledWith("geht nicht"));
+    await waitFor(() => expect(echoFailed).toHaveBeenCalledWith("does not work"));
   });
 
   it("names the install-approval-card refusal instead of a generic send failure", async () => {
@@ -1428,13 +1428,13 @@ describe("ChatView", () => {
     errorSpy.mockRestore();
   });
 
-  // Befund 10.09.2026 (Operator): die Bildschirm-Vorschau (tmux-Abgriff) zeigte
-  // Bruchstuecke, Werkzeug-Rahmen und den Dispatch-Prompt — "buggy, bewegt
-  // sich zu viel". Sie wird nicht mehr gezeigt; was der Agent tut, sagt die
-  // Statuszeile aus strukturierten Ereignissen. Die ACP-Vorschau (echte
-  // Text-Deltas, z.B. omp) bleibt, weil dort das Transkript erst am Zug-Ende
-  // geschrieben wird.
-  it("zeigt die Bildschirm-Vorschau (pane) nicht mehr", () => {
+  // Finding 10.09.2026 (operator): the screen preview (tmux tap) showed
+  // fragments, tool frames and the dispatch prompt — "buggy, moves
+  // too much". It is no longer shown; what the agent is doing is told by the
+  // status line from structured events. The ACP preview (real
+  // text deltas, e.g. omp) stays, because there the transcript is only
+  // written at turn end.
+  it("no longer shows the screen preview (pane)", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         events: [MSG],
@@ -1447,7 +1447,7 @@ describe("ChatView", () => {
     expect(screen.queryByTestId("streaming-answer")).not.toBeInTheDocument();
   });
 
-  it("leitet das laufende Werkzeug in die Statuszeile", () => {
+  it("routes the running tool into the status line", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({ events: [MSG, TOOL], state: { kind: "state", status: "working", prompt: null } })
     );
@@ -1455,7 +1455,7 @@ describe("ChatView", () => {
     expect(screen.getByTestId("status-label")).toHaveTextContent("Read foo.py");
   });
 
-  it("nimmt das Werkzeug aus der Statuszeile, sobald sein Ergebnis da ist", () => {
+  it("removes the tool from the status line as soon as its result is there", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         events: [MSG, { ...TOOL, result: "ok" }],
@@ -1469,7 +1469,7 @@ describe("ChatView", () => {
   // Operator 01.12.2026: the running answer looks like the finished answer
   // from the first word (Claude desktop app) — no "live preview" label, no
   // grey monospace, no clamp; the final message replaces it without a jump.
-  it("zeigt die ACP-Vorschau als laufende Antwort NACH dem Verlauf, im Look der fertigen Antwort", async () => {
+  it("shows the ACP preview as a running answer AFTER the history, in the look of the finished answer", async () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         events: [MSG],
@@ -1491,7 +1491,7 @@ describe("ChatView", () => {
     );
   });
 
-  it("zeigt einen laufenden Gedanken als Denkzeile, nicht als Antwort-Vorschau", () => {
+  it("shows a running thought as a thinking row, not as an answer preview", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
         events: [MSG],
@@ -1516,7 +1516,7 @@ describe("ChatView", () => {
   // spec A shows the task's steps as sections in the timeline instead —
   // covered by ChatView.tasks.test.tsx ("never renders the old task block").
 
-  it("tauscht die laufende Antwort ohne Sprung gegen die fertige Nachricht", async () => {
+  it("swaps the running answer for the finished message without a jump", async () => {
     const preview = { kind: "preview" as const, uuid: null, ts: "2026-12-01T00:00:00Z", text: "Fertig: **alles** gut.", source: "acp" as const };
     mockUseChatStream.mockReturnValue(
       mkStream({ events: [MSG], state: { kind: "state", status: "working", prompt: null }, preview })
@@ -1543,7 +1543,7 @@ describe("ChatView", () => {
     expect(done.querySelector("p")!.outerHTML).toBe(liveP);
   });
 
-  it("rendert ohne Vorschau keine Vorschau-Zeile", () => {
+  it("renders no preview row without a preview", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG], preview: null }));
     renderChatView();
     expect(screen.queryByTestId("streaming-answer")).not.toBeInTheDocument();
@@ -1570,7 +1570,7 @@ describe("ChatView", () => {
   it("says so when an echo stays unconfirmed instead of looking delivered", () => {
     mockUseChatStream.mockReturnValue(
       mkStream({
-        pendingEchoes: [{ id: "echo-1", text: "keine Antwort", sentAt: Date.now() - 20_000, status: "unconfirmed" }],
+        pendingEchoes: [{ id: "echo-1", text: "no answer", sentAt: Date.now() - 20_000, status: "unconfirmed" }],
       })
     );
     renderChatView();
@@ -1623,8 +1623,8 @@ describe("ChatView", () => {
     renderChatView();
 
     await user.click(screen.getByTestId("effort-chip"));
-    // Der Regler bekommt die Stufen des Servers 1:1 — Endpunkte und Spannweite
-    // beweisen das, ohne die Bedienung nachzubauen (die testet Composer selbst).
+    // The slider gets the server's steps 1:1 — endpoints and span
+    // prove that, without rebuilding the interaction (Composer tests that itself).
     const slider = screen.getByTestId("effort-slider");
     expect(slider).toHaveAttribute("max", "2");
     expect(screen.getByTestId("effort-menu")).toHaveTextContent("Low");
@@ -1638,7 +1638,7 @@ describe("ChatView", () => {
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "mach danach noch X", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "then also do X", sentAt: Date.now(), status: "queued" },
         ],
       })
     );
@@ -1663,12 +1663,12 @@ describe("ChatView", () => {
 
   it("withdraws a queued steer: pops the queue in the terminal and drops the echo", async () => {
     const user = userEvent.setup();
-    const withdrawQueued = vi.fn(() => ["mach danach noch X"]);
+    const withdrawQueued = vi.fn(() => ["then also do X"]);
     mockUseChatStream.mockReturnValue(
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "mach danach noch X", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "then also do X", sentAt: Date.now(), status: "queued" },
         ],
         withdrawQueued,
       })
@@ -1689,9 +1689,9 @@ describe("ChatView", () => {
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "mach danach noch X", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "then also do X", sentAt: Date.now(), status: "queued" },
         ],
-        withdrawQueued: vi.fn(() => ["mach danach noch X"]),
+        withdrawQueued: vi.fn(() => ["then also do X"]),
       })
     );
     renderChatView();
@@ -1699,7 +1699,7 @@ describe("ChatView", () => {
     await user.click(screen.getByRole("button", { name: "Edit queued message" }));
 
     await waitFor(() => expect(api.chat.sendKeys).toHaveBeenCalledWith("agent-1", ["Up", "C-u"]));
-    expect(screen.getByPlaceholderText(/Message the agent/)).toHaveValue("mach danach noch X");
+    expect(screen.getByPlaceholderText(/Message the agent/)).toHaveValue("then also do X");
   });
 
   // Operator wish 03.09.2026: while the CLI still holds a steer it should not
@@ -1712,7 +1712,7 @@ describe("ChatView", () => {
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "mach danach noch X", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "then also do X", sentAt: Date.now(), status: "queued" },
         ],
       })
     );
@@ -1738,7 +1738,7 @@ describe("ChatView", () => {
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "mach danach noch X", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "then also do X", sentAt: Date.now(), status: "queued" },
         ],
       })
     );
@@ -1762,7 +1762,7 @@ describe("ChatView", () => {
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "und danach das", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "and then that", sentAt: Date.now(), status: "queued" },
         ],
       })
     );
@@ -1777,13 +1777,13 @@ describe("ChatView", () => {
 
   it("headless agent: taking back asks the daemon, never the terminal keys", async () => {
     const user = userEvent.setup();
-    const withdrawQueued = vi.fn(() => ["und danach das"]);
-    vi.mocked(api.chat.clearQueue).mockResolvedValue({ dropped: ["und danach das"] });
+    const withdrawQueued = vi.fn(() => ["and then that"]);
+    vi.mocked(api.chat.clearQueue).mockResolvedValue({ dropped: ["and then that"] });
     mockUseChatStream.mockReturnValue(
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "und danach das", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "and then that", sentAt: Date.now(), status: "queued" },
         ],
         withdrawQueued,
       })
@@ -1828,12 +1828,12 @@ describe("ChatView", () => {
     const order: string[] = [];
     vi.mocked(api.chat.clearQueue).mockImplementation(async () => {
       order.push("clearQueue");
-      return { dropped: ["noch das", "und das"] };
+      return { dropped: ["also that", "and that"] };
     });
     vi.mocked(api.chat.sendKeys).mockImplementation(async () => {
       order.push("cancel");
     });
-    const withdrawQueued = vi.fn(() => ["noch das", "und das"]);
+    const withdrawQueued = vi.fn(() => ["also that", "and that"]);
     mockUseChatStream.mockReturnValue(
       mkStream({ state: { kind: "state", status: "working", prompt: null }, withdrawQueued })
     );
@@ -1845,18 +1845,18 @@ describe("ChatView", () => {
     // queue first: cancelling first would let the next held message start
     expect(order).toEqual(["clearQueue", "cancel"]);
     expect(withdrawQueued).toHaveBeenCalledTimes(1);
-    expect(screen.getByPlaceholderText(/Message the agent/)).toHaveValue("noch das\n\nund das");
+    expect(screen.getByPlaceholderText(/Message the agent/)).toHaveValue("also that\n\nand that");
   });
 
   it("headless agent: Stop still cancels when the daemon cannot hand the queue back", async () => {
     const user = userEvent.setup();
     vi.mocked(api.chat.clearQueue).mockRejectedValue(new Error("409"));
     const errorSpy = vi.spyOn(notify, "error");
-    const withdrawQueued = vi.fn(() => ["noch das"]);
+    const withdrawQueued = vi.fn(() => ["also that"]);
     mockUseChatStream.mockReturnValue(
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
-        pendingEchoes: [{ id: "echo-1", text: "noch das", sentAt: Date.now(), status: "queued" }],
+        pendingEchoes: [{ id: "echo-1", text: "also that", sentAt: Date.now(), status: "queued" }],
         withdrawQueued,
       })
     );
@@ -1891,12 +1891,12 @@ describe("ChatView", () => {
     const user = userEvent.setup();
     vi.mocked(api.chat.clearQueue).mockRejectedValue(new Error("502"));
     const errorSpy = vi.spyOn(notify, "error");
-    const withdrawQueued = vi.fn(() => ["und danach das"]);
+    const withdrawQueued = vi.fn(() => ["and then that"]);
     mockUseChatStream.mockReturnValue(
       mkStream({
         state: { kind: "state", status: "working", prompt: null },
         pendingEchoes: [
-          { id: "echo-1", text: "und danach das", sentAt: Date.now(), status: "queued" },
+          { id: "echo-1", text: "and then that", sentAt: Date.now(), status: "queued" },
         ],
         withdrawQueued,
       })
@@ -2111,9 +2111,9 @@ describe("ChatView", () => {
   });
 
   it("follows the LIVE state frame over a stale history session (the state must not freeze)", () => {
-    // Die Historien-Abfrage laedt bei Fokuswechsel nicht mehr neu (siehe
-    // useChatStream), die Sonde im Backend laeuft aber weiter und schickt
-    // jeden Wechsel als `state`-Frame — auch auf einem versteckten Tab.
+    // The history query no longer reloads on focus change (see
+    // useChatStream), but the probe in the backend keeps running and sends
+    // every change as a `state` frame — also on a hidden tab.
     mockUseChatStream.mockReturnValue(
       mkStream({
         session: { sessionId: "s1", live: true, startedAt: null, aliveness: "active" },
@@ -2212,16 +2212,16 @@ describe("ChatView", () => {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // Handy-Kopfzeile — mittiger Name, runde Knöpfe (19.08.2026)
+  // Phone header — centred name, round buttons (19.08.2026)
   // ══════════════════════════════════════════════════════════════════════════
 
 
-  describe("Desktop-Kopfzeile — Detailgrad im ⋯-Menü (ADR-099 E1)", () => {
+  describe("Desktop header — detail level in the ⋯ menu (ADR-099 E1)", () => {
     beforeEach(() => {
       mockUseChatStream.mockReturnValue(mkStream());
     });
 
-    it("steht nicht mehr im Kopf; ⋯ öffnet ihn, die Stufen erst nach dem Klick", async () => {
+    it("is no longer in the header; ⋯ opens it, the levels only after the click", async () => {
       const user = userEvent.setup();
       renderChatView({ detailLevel: "normal" });
       expect(screen.queryByTestId("detail-level-trigger")).toBeNull();
@@ -2235,7 +2235,7 @@ describe("ChatView", () => {
       expect(screen.getByRole("group", { name: "Detail level" })).toBeInTheDocument();
     });
 
-    it("meldet die Wahl und schliesst das Menü", async () => {
+    it("reports the choice and closes the menu", async () => {
       const onDetailLevelChange = vi.fn();
       const user = userEvent.setup();
       renderChatView({ detailLevel: "normal", onDetailLevelChange });
@@ -2245,7 +2245,7 @@ describe("ChatView", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
-    it("markiert die aktive Stufe fuer Vorleseprogramme", async () => {
+    it("marks the active level for screen readers", async () => {
       const user = userEvent.setup();
       renderChatView({ detailLevel: "compact" });
       await user.click(screen.getByTestId("chat-options-desktop"));
@@ -2253,7 +2253,7 @@ describe("ChatView", () => {
       expect(screen.getByRole("menuitemradio", { name: "Normal" })).toHaveAttribute("aria-checked", "false");
     });
 
-    it("zeigt am ⋯ einen kleinen Punkt nur, wenn nicht Normal eingestellt ist", () => {
+    it("shows a small dot on the ⋯ only when not set to Normal", () => {
       const { unmount } = renderChatView({ detailLevel: "normal" });
       expect(screen.queryByTestId("detail-level-dot")).toBeNull();
       unmount();
@@ -2263,7 +2263,7 @@ describe("ChatView", () => {
       expect(screen.getByTestId("chat-options-desktop")).toHaveAttribute("title", "Detail level: Verbose");
     });
 
-    it("schliesst mit Escape und Klick daneben", async () => {
+    it("closes with Escape and a click outside", async () => {
       const user = userEvent.setup();
       renderChatView({});
       await user.click(screen.getByTestId("chat-options-desktop"));
@@ -2274,9 +2274,9 @@ describe("ChatView", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
-    it("im Terminal-Modus bietet ⋯ nur die Ansicht an — keinen Detailgrad", async () => {
-      // Der Detailgrad betrifft nur die geparste Chat-Ansicht. Der Weg zurück
-      // zum Chat steht seit Variante A im ⋯ (Kopf ohne Umschalter).
+    it("in terminal mode ⋯ offers only the view — no detail level", async () => {
+      // The detail level only concerns the parsed chat view. The way back
+      // to the chat has been in the ⋯ since variant A (header without a switcher).
       const user = userEvent.setup();
       renderChatView({ centerView: "terminal" });
       await user.click(screen.getByTestId("chat-options-desktop"));
@@ -2284,7 +2284,7 @@ describe("ChatView", () => {
       expect(screen.queryByRole("group", { name: "Detail level" })).toBeNull();
     });
 
-    it("Variante A: Chat/Terminal steht nicht mehr im Kopf, sondern im ⋯", async () => {
+    it("Variant A: Chat/Terminal is no longer in the header but in the ⋯", async () => {
       const user = userEvent.setup();
       renderChatView({});
       expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
@@ -2296,12 +2296,12 @@ describe("ChatView", () => {
     });
   });
 
-  describe("Desktop-Kopfzeile — Änderungen und Browser (ADR-099)", () => {
+  describe("Desktop header — changes and browser (ADR-099)", () => {
     beforeEach(() => {
       mockUseChatStream.mockReturnValue(mkStream());
     });
 
-    it("trägt die Panel-Knöpfe, wenn die Seite Panels anbietet", async () => {
+    it("carries the panel buttons when the page offers panels", async () => {
       const onTogglePanel = vi.fn();
       const user = userEvent.setup();
       renderChatView({ activePanel: null, onTogglePanel });
@@ -2313,7 +2313,7 @@ describe("ChatView", () => {
       expect(onTogglePanel).toHaveBeenCalledWith("diff");
     });
 
-    it("zeigt das offene Panel gedrückt; erneuter Klick schliesst es", async () => {
+    it("shows the open panel pressed; clicking again closes it", async () => {
       const onTogglePanel = vi.fn();
       const user = userEvent.setup();
       renderChatView({ activePanel: "browser", onTogglePanel });
@@ -2323,36 +2323,36 @@ describe("ChatView", () => {
       expect(onTogglePanel).toHaveBeenCalledWith(null);
     });
 
-    it("ohne Panels (Kopf eines Aufrufers ohne Panel-Spalte) keine Knöpfe", () => {
+    it("without panels (header of a caller without a panel column) no buttons", () => {
       renderChatView({});
       expect(screen.queryByTestId("header-panel-buttons")).toBeNull();
     });
   });
 
-  // Reine Rechenfunktion — hier prueft der Test WIRKUNG, nicht Klassennamen.
-  // jsdom rechnet kein Layout, aber diese Zahlen entscheiden ueber die
-  // Ueberdeckung, und sie sind ohne Browser pruefbar.
+  // Pure calculation function — here the test checks EFFECT, not class names.
+  // jsdom does no layout, but these numbers decide about
+  // the overlap, and they can be checked without a browser.
   describe("Handy: Home-Balken", () => {
     beforeEach(() => {
       mockUseChatStream.mockReturnValue(mkStream());
     });
 
-    it("hält den Streifen auch im Terminal-Modus frei", () => {
-      // Die Tab-Leiste trug `paddingBottom: env(safe-area-inset-bottom)`.
-      // `mobileChromeless` nimmt sie weg, und der Ausgleich ging nur an den
-      // Composer — im Terminal-Modus rendert ChatView aber gar keinen
-      // Composer. Betrifft auch jeden Agenten ohne Transkript (Hermes/Jarvis
-      // erzwingen Terminal ueber `canChat`): die unterste Zeile lag unter dem
+    it("keeps the strip free in terminal mode too", () => {
+      // The tab bar carried `paddingBottom: env(safe-area-inset-bottom)`.
+      // `mobileChromeless` removes it, and the compensation went only to the
+      // composer — but in terminal mode ChatView renders no
+      // composer at all. This also affects every agent without a transcript (Hermes/Jarvis
+      // force terminal via `canChat`): the bottom row lay under the
       // Home-Balken.
       renderChatView({ centerView: "terminal" });
       const box = screen.getByTestId("terminal-safe-area");
       expect(box.className).toContain("pb-safe-bottom");
     });
 
-    it("und `pb-safe-bottom` reserviert wirklich den Systemstreifen", () => {
-      // Zweite Haelfte: ohne sie koennte die Klasse ein leerer Name sein.
-      // Der Zuschlag muss auf `env(safe-area-inset-bottom)` liegen und nur
-      // auf dem Handy gelten — auf dem Desktop gibt es keinen Home-Balken.
+    it("and `pb-safe-bottom` really reserves the system strip", () => {
+      // Second half: without it the class could be an empty name.
+      // The surcharge must sit on `env(safe-area-inset-bottom)` and apply only
+      // on the phone — on the desktop there is no home bar.
       const mobileBlock = GLOBALS_CSS.split("@media (max-width: 767px)")
         .find((chunk) => chunk.includes(".pb-safe-bottom"));
       expect(mobileBlock).toBeDefined();
@@ -2360,45 +2360,45 @@ describe("ChatView", () => {
     });
   });
 
-  describe("Handy-Kopfzeile — Platz fuer den Titel", () => {
+  describe("Phone header — room for the title", () => {
     const M = MOBILE_HEADER_METRICS;
 
-    it("reserviert rechts nur noch das ⋯ — kein Zustandswort mehr im Kopf (Variante A)", () => {
+    it("reserves only the ⋯ on the right — no state word in the header any more (variant A)", () => {
       const r = headerSideReservation({ hasBack: true });
       expect(r.right).toBe(M.headerPaddingRight + M.control);
     });
 
-    it("reserviert links nur, was der Zurück-Pfeil braucht", () => {
+    it("reserves on the left only what the back arrow needs", () => {
       expect(headerSideReservation({ hasBack: true }).left).toBe(M.headerPaddingLeft + M.control);
       expect(headerSideReservation({ hasBack: false }).left).toBe(M.headerPaddingLeft);
     });
 
-    it("lässt auf einem 390px-Telefon dem Namen fast die ganze Breite", () => {
+    it("leaves the name almost the full width on a 390px phone", () => {
       const r = headerSideReservation({ hasBack: true });
       expect(390 - r.left - r.right).toBeGreaterThanOrEqual(300);
     });
   });
 
-  // ACHTUNG, Reichweite dieser Gruppe: jsdom rechnet KEIN Layout. Was hier
-  // steht, prueft den Aufbau — welche Klasse an welchem Element haengt, und
-  // (wo es geht) dass die zugehoerige Regel in globals.css wirklich das tut,
-  // was ihr Name verspricht. Was diese Tests NICHT sehen koennen: ob am Ende
-  // etwas etwas anderes ueberdeckt, wie hoch der Kopf wirklich ist, oder ob
-  // eine Kaskade eine Klasse aussticht.
+  // NOTE, reach of this group: jsdom does NO layout. What is here
+  // checks the structure — which class hangs on which element, and
+  // (where possible) that the matching rule in globals.css really does
+  // what its name promises. What these tests CANNOT see: whether in the end
+  // something covers something else, how tall the header really is, or whether
+  // a cascade beats a class.
   //
-  // Genau dafuer gibt es zwei Ergaenzungen: die Gruppe "Platz fuer den Titel"
-  // weiter oben prueft die Ueberdeckung als reine Rechenfunktion, und die
-  // Zahlen darin sind in Chromium (390x844) nachgemessen und in den Kommentaren
-  // festgehalten. Wer hier etwas Sichtbares aendert, misst nach — gruene Tests
-  // in dieser Gruppe sind kein Beweis fuer das Aussehen.
-  describe("Handy-Kopfzeile — Aufbau (kein Layout-Beweis)", () => {
+  // Exactly for that there are two complements: the group "Room for the title"
+  // further up checks the overlap as a pure calculation function, and the
+  // numbers in it were measured in Chromium (390x844) and recorded in the
+  // comments. Whoever changes something visible here measures again — green tests
+  // in this group are no proof of the look.
+  describe("Phone header — structure (no layout proof)", () => {
     beforeEach(() => {
       mockUseChatStream.mockReturnValue(mkStream());
     });
 
     // Variant C: the title sits left next to the drawer icon, in the flow,
     // with one muted subline under it (it was centred and absolute before).
-    it("Variante A: nur der Name, links neben dem Schubladen-Symbol — keine Unterzeile", () => {
+    it("Variant A: only the name, left of the drawer icon — no sub-line", () => {
       mockUseChatStream.mockReturnValue(mkStream({ state: { kind: "state", status: "idle", prompt: null } }));
       renderChatView({ onBack: vi.fn() });
       const title = screen.getByTestId("chat-header-title");
@@ -2409,14 +2409,14 @@ describe("ChatView", () => {
       expect(title.textContent).toBe("Cody");
     });
 
-    it("hält oben den Notch frei, weil keine App-Leiste mehr darüber liegt", () => {
+    it("keeps the notch free at the top, because no app bar sits above it any more", () => {
       renderChatView({ onBack: vi.fn() });
       const header = screen.getByTestId("chat-header");
       expect(header.className).toContain("pt-safe-top");
-      // Zweite Haelfte, sonst prueft der Test nur, dass eine Zeichenkette in
-      // einem Attribut steht: die Klasse muss es in globals.css auch geben,
-      // sie muss auf `env(safe-area-inset-top)` liegen, und sie darf nur
-      // unterhalb von md gelten (ueber md gibt es keinen Notch).
+      // Second half, otherwise the test only checks that a string sits in
+      // an attribute: the class must also exist in globals.css,
+      // it must sit on `env(safe-area-inset-top)`, and it may only apply
+      // below md (above md there is no notch).
       const mobileBlock = GLOBALS_CSS.split("@media (max-width: 767px)")
         .find((chunk) => chunk.includes(".pt-safe-top"));
       expect(mobileBlock).toBeDefined();
@@ -2428,32 +2428,32 @@ describe("ChatView", () => {
       expect(parseFloat(gap![1])).toBeGreaterThanOrEqual(1);
     });
 
-    it("malt die eigene Fläche deckend und mit, nicht neben, dem Notch-Streifen", () => {
-      // Operator-Befund 19.09.2026 („header ist immer noch halbe
-      // transparent"): der Kopf trug gar keine eigene Flaeche, sichtbar war
-      // nur der Grund von `chat-column` — und den Streifen, den `pt-safe-top`
-      // freihaelt, malte der Plattform-Backdrop durch den transparenten Kopf
+    it("paints its own surface opaque and with, not next to, the notch strip", () => {
+      // Operator finding 19.09.2026 („header is still half
+      // transparent"): the header had no surface of its own, only the background
+      // of `chat-column` was visible — and the strip that `pt-safe-top`
+      // keeps free was painted by the platform backdrop through the transparent header
       // hindurch.
       //
-      // Der Test prueft deshalb BEIDES zusammen: die Flaeche sitzt auf
-      // DEMSELBEN Element wie `pt-safe-top` (Polsterung liegt innerhalb der
-      // Hintergrundbox — waere sie auf einem Nachbarelement, bliebe der
-      // Streifen offen), und sie ist ein Theme-Token, kein Farbwert.
+      // The test therefore checks BOTH together: the surface sits on
+      // THE SAME element as `pt-safe-top` (padding lies inside the
+      // background box — if it were on a neighbouring element, the
+      // strip would stay open), and it is a theme token, not a colour value.
       renderChatView({ onBack: vi.fn() });
       const header = screen.getByTestId("chat-header");
       expect(header.className).toContain("pt-safe-top");
       expect(header.className).toContain("bg-[var(--color-bg-surface)]");
-      // Kein Inline-Stil: der schluege jede Klasse und damit spaetere
-      // md-Varianten (dieselbe Falle wie beim Titel-Block).
+      // No inline style: it would beat every class and with it later
+      // md variants (the same trap as with the title block).
       expect(header.style.backgroundColor).toBe("");
-      // Zweite Haelfte: das Token muss es in globals.css auch geben, sonst
-      // waere die Klasse ein wirkungsloser Name. `.bg-surface` ist die
-      // Kurzform, die Utility oben die im Chat benutzte.
+      // Second half: the token must also exist in globals.css, otherwise
+      // the class would be an ineffective name. `.bg-surface` is the
+      // short form, the utility above the one used in the chat.
       expect(GLOBALS_CSS).toMatch(/--color-bg-surface:\s*#/);
       expect(GLOBALS_CSS).toMatch(/\.bg-surface\s*\{\s*background-color:\s*var\(--color-bg-surface\)/);
     });
 
-    it("⋯ ist ein leises Symbol ohne gefüllten Kreis (Variante A)", () => {
+    it("⋯ is a quiet symbol without a filled circle (variant A)", () => {
       renderChatView({ onBack: vi.fn() });
       const btn = phoneLabeled("Chat options");
       expect(btn.style.color).toBe(C.textMuted);
@@ -2462,31 +2462,31 @@ describe("ChatView", () => {
       expect(btn.querySelector(".rounded-full")).toBeNull();
     });
 
-    it("gibt beiden Knöpfen eine Trefferfläche von mindestens 44px", () => {
-      // DESIGN.md („Mobile-Disziplin: Touch-Targets ≥44px", WCAG 2.5.5). Beim
-      // Umbau auf runde Knoepfe waren beide auf 36px geschrumpft — das ist die
-      // taegliche Bedienung des Betreibers auf dem Telefon.
-      // Der sichtbare Kreis darf klein bleiben (36px), die Trefferflaeche des
-      // <button> nicht: `min-w-touch`/`min-h-touch` sind die WCAG-Utilities
-      // aus globals.css, der Kreis liegt als Kind mittig darin.
+    it("gives both buttons a hit area of at least 44px", () => {
+      // DESIGN.md ("Mobile discipline: touch targets ≥44px", WCAG 2.5.5). When
+      // converting to round buttons both had shrunk to 36px — that is the operator's
+      // daily use on the phone.
+      // The visible circle may stay small (36px), the hit area of the
+      // <button> may not: `min-w-touch`/`min-h-touch` are the WCAG utilities
+      // from globals.css, the circle sits inside as a centred child.
       renderChatView({ onBack: vi.fn() });
       const btn = phoneLabeled("Chat options");
       expect(btn.className).toContain("min-w-touch");
       expect(btn.className).toContain("min-h-touch");
-      // Zweite Haelfte der Zusicherung: die Utility muss auch wirklich 44px
-      // sein. Ohne diese Zeile koennte jemand `.min-h-touch` auf 36px setzen
-      // und alle Klassen-Pruefungen blieben gruen.
+      // Second half of the assertion: the utility must really be 44px
+      // too. Without this line someone could set `.min-h-touch` to 36px
+      // and all class checks would stay green.
       expect(GLOBALS_CSS).toMatch(/\.min-h-touch\s*\{\s*min-height:\s*44px/);
       expect(GLOBALS_CSS).toMatch(/\.min-w-touch\s*\{\s*min-width:\s*44px/);
     });
 
-    it("macht den Kopf durch die grössere Trefferfläche nicht höher", () => {
-      // Die 44px ragen ueber `-m-1` (je 4px) in die Polsterung der Kopfzeile
-      // hinein: Aussenmass bleibt 36px, der Kopf also
+    it("does not make the header taller through the larger hit area", () => {
+      // The 44px reach over `-m-1` (4px each) into the padding of the header
+      // row: outer size stays 36px, so the header
       // safe + 16px + 36px + 6px + 1px Linie = safe + 3.6875rem.
-      // Genau diesen Wert fuehrt --mobile-chat-topbar-h, und daran haengen die
-      // Handy-Blaetter (Optionen/Kontext) ihre Oberkante. Waere der Kopf
-      // gewachsen, bliebe unter dem Blatt ein Streifen Gespraech stehen.
+      // Exactly this value is carried by --mobile-chat-topbar-h, and the
+      // phone sheets (options/context) hang their top edge on it. If the header had
+      // grown, a strip of conversation would remain under the sheet.
       renderChatView({ onBack: vi.fn() });
       // Both 44-px buttons reach into the header's padding — the drawer icon
       // (w-11 h-11, ChatDrawer.tsx) as much as the options button.
@@ -2497,7 +2497,7 @@ describe("ChatView", () => {
       );
     });
 
-    it("der Name: 14 px, Stärke 500, Primärtext — auf Handy und Desktop gleich", () => {
+    it("the name: 14 px, weight 500, primary text — the same on phone and desktop", () => {
       renderChatView({ onBack: vi.fn() });
       const h1 = within(screen.getByTestId("chat-header-title")).getByRole("heading", { level: 1 });
       expect(h1.className).toContain("text-sm");
@@ -2509,12 +2509,12 @@ describe("ChatView", () => {
     // Variant C: the header carries only drawer icon, title and ⋯. Voice in a
     // chat is the composer's live-voice mic (ADR-102); the assistant's mic
     // stays in the app bar of every other page.
-    it("trägt kein Sprach-Mikro mehr im Kopf", () => {
+    it("carries no voice mic in the header any more", () => {
       renderChatView({ onBack: vi.fn() });
       expect(within(screen.getByTestId("chat-header")).queryByLabelText("Start voice assistant")).toBeNull();
     });
 
-    it("zeigt die laufende Aufgabe als Zeile unter dem Kopf, nicht im Titel", () => {
+    it("shows the running task as a row below the header, not in the title", () => {
       renderChatView({ onBack: vi.fn(), workingOn: { taskId: "t-1", title: "Login reparieren" } });
       const title = screen.getByTestId("chat-header-title");
       expect(title.textContent).not.toContain("Login reparieren");
@@ -2527,9 +2527,9 @@ describe("ChatView", () => {
 /**
  * Headless-Chat (ACP-Agenten, Spec docs/specs/chat-over-acp.md).
  *
- * Bei `headless_chat` ist der Chat die einzige Oberflaeche: der zweite
- * Konsolen-Tab zeigt eine TUI, die den Auftrag gar nicht faehrt. Der Umschalter
- * verschwindet darum — der Tiefenlink `?view=terminal` bleibt.
+ * With `headless_chat` the chat is the only surface: the second
+ * console tab shows a TUI that does not run the job at all. The switcher
+ * therefore disappears — the deep link `?view=terminal` stays.
  */
 describe("ChatView — headless chat", () => {
   beforeEach(() => {
@@ -2561,7 +2561,7 @@ describe("ChatView — headless chat", () => {
     expect(screen.getByText("Hallo!")).toBeInTheDocument();
   });
 
-  // Sabotage-Probe: ohne das Merkmal muss der Umschalter unveraendert dastehen.
+  // Sabotage probe: without the trait the switcher must stand unchanged.
   it("still renders the toggle for a non-headless agent", () => {
     mockUseChatStream.mockReturnValue(mkStream({ events: [MSG] }));
     renderChatView({ agent: mkAgent({ headless_chat: false }) });
@@ -2596,14 +2596,14 @@ describe("ChatView — headless chat", () => {
   });
 });
 
-describe("Naht: Preview-Tick baut die Zeitachse nicht neu (echtes Modul, echte Komponente)", () => {
-  /* PR #595 Nacharbeit. Der Vorschau-Tick (alle 0.3 s ein replace-me-Event)
-     erzeugt ein neues stream-Objekt, veraendert `events` aber nicht. Der
-     Springen-Fix memoisiert filter + buildTimelineItems in ChatView; dieser
-     Test prueft ueber die Modul-Naht die echte Folge: ChatView rendert neu,
-     aber buildTimelineItems wird NICHT erneut aufgerufen. Faellt der
-     useMemo-Fix aus, laeuft die Gruppierung bei jedem Tick — der Test wird
-     rot. Der erste Aufruf beim Mount zaehlt alsBaseline. */
+describe("Seam: a preview tick does not rebuild the timeline (real module, real component)", () => {
+  /* PR #595 follow-up. The preview tick (a replace-me event every 0.3 s)
+     produces a new stream object but does not change `events`. The
+     jump fix memoises filter + buildTimelineItems in ChatView; this
+     test checks the real sequence across the module seam: ChatView re-renders,
+     but buildTimelineItems is NOT called again. If the
+     useMemo fix fails, the grouping runs on every tick — the test turns
+     red. The first call on mount counts as baseline. */
   const chatElement = () => (
     <ChatView
       agent={mkAgent()}
@@ -2615,7 +2615,7 @@ describe("Naht: Preview-Tick baut die Zeitachse nicht neu (echtes Modul, echte K
     />
   );
 
-  it("ruft buildTimelineItems bei 5 Preview-Ticks NICHT erneut auf", () => {
+  it("does NOT call buildTimelineItems again on 5 preview ticks", () => {
     const events: TimelineChatEvent[] = [MSG, TOOL, THINKING];
     const preview = (text: string): PreviewEvent =>
       ({ kind: "preview", uuid: null, ts: "2026-09-10T00:00:00Z", text, source: "acp" });
@@ -2634,9 +2634,9 @@ describe("Naht: Preview-Tick baut die Zeitachse nicht neu (echtes Modul, echte K
     expect(timelineCalls.build).toBe(before);
   });
 
-  /* Korrektheits-Kontrolle: aendert sich `events` wirklich (neues Ereignis),
-     MUSS neu gruppiert werden — der Test darf nicht trivial-gruen stehen. */
-  it("gruppiert neu, wenn sich events wirklich aendern", () => {
+  /* Correctness check: if `events` really changes (a new event),
+     it MUST be regrouped — the test must not stand trivially green. */
+  it("regroups when events really change", () => {
     const events: TimelineChatEvent[] = [MSG];
     mockUseChatStream.mockReturnValue(mkStream({ events }));
     const { rerender } = renderChatView();
@@ -2706,7 +2706,7 @@ describe("ChatView — Nochmal senden (S1-R7)", () => {
       mkStream({
         echoSent,
         state: { kind: "state", status: "idle", prompt: null },
-        events: [mkMsg({ role: "user", text: "Zähle bis 20" }), mkErrorCard("e1", "Zähle bis 20")],
+        events: [mkMsg({ role: "user", text: "Count to 20" }), mkErrorCard("e1", "Count to 20")],
       })
     );
     renderChatView({ agent: mkAgent({ headless_chat: true }) });
@@ -2716,9 +2716,9 @@ describe("ChatView — Nochmal senden (S1-R7)", () => {
     fireEvent.click(button);
 
     expect(echoSent).toHaveBeenCalledTimes(1);
-    expect(echoSent).toHaveBeenCalledWith("Zähle bis 20", false);
+    expect(echoSent).toHaveBeenCalledWith("Count to 20", false);
     expect(api.chat.sendText).toHaveBeenCalledTimes(1);
-    expect(api.chat.sendText).toHaveBeenCalledWith("agent-1", "Zähle bis 20");
+    expect(api.chat.sendText).toHaveBeenCalledWith("agent-1", "Count to 20");
   });
 
   it("[3] offers only the newest card with a text, and none once the operator wrote after it or a send is on its way", () => {
@@ -2889,12 +2889,12 @@ describe("ChatView — non-admin (session input is admin-only)", () => {
         state: {
           kind: "state",
           status: "permission_prompt",
-          prompt: { question: "Datei löschen?", options: [{ key: "y", label: "Ja" }] },
+          prompt: { question: "Delete file?", options: [{ key: "y", label: "Yes" }] },
         },
       })
     );
     renderChatView();
-    expect(screen.queryByText("Datei löschen?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Delete file?")).not.toBeInTheDocument();
     expect(api.chat.sendKeys).not.toHaveBeenCalled();
   });
 
@@ -2916,7 +2916,7 @@ describe("ChatView — one header on the phone", () => {
     expect(container.querySelector("[data-testid='detail-action-bar']")).toBeNull();
     expect(screen.queryByRole("button", { name: /^reply$|antworten/i })).toBeNull();
     // Variant C: no back button at all — the drawer icon replaced it.
-    expect(screen.queryAllByRole("button", { name: /back|zurück/i })).toEqual([]);
+    expect(screen.queryAllByRole("button", { name: /back|zurück/i })).toEqual([]); // lang-de-ok: bilingual label regex
   });
 });
 

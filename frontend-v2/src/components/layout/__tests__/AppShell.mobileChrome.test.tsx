@@ -1,12 +1,12 @@
 /**
- * AppShell — `mobileChromeless` (Handy-Chat, 19.08.2026).
+ * AppShell — `mobileChromeless` (phone chat, 2026-08-19).
  *
- * Auf dem Chat-Bildschirm stapelten sich drei Leisten übereinander: die
- * App-Leiste oben (mit eigenem Titel), der Chat-Kopf (mit dem Agentennamen)
- * und die Tab-Leiste unten — dazu eine Polsterung von 88 px, die die
- * App-Leiste freihalten soll. In der Claude-App ist es EINE Leiste. Operator
- * hat sich für dasselbe entschieden ("das argyelan.ai header ganz oben
- * brauchen wir nicht wenn man im chat ist").
+ * On the chat screen three bars stacked on top of each other: the
+ * app bar at the top (with its own title), the chat head (with the agent name)
+ * and the tab bar at the bottom — plus 88 px of padding that the
+ * app bar is supposed to keep free. In the Claude app it is ONE bar. The operator
+ * decided on the same thing ("we do not need the argyelan.ai header at the very top
+ * when we are in the chat").
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -34,9 +34,9 @@ vi.mock("@/lib/store", () => ({
 
 vi.mock("@/hooks/useKeyboardShortcuts", () => ({ useKeyboardShortcuts: vi.fn() }));
 
-// Die schweren Nachbarn stehen hier nicht zur Debatte — sie werden auf
-// erkennbare Platzhalter reduziert, damit der Test genau eine Frage stellt:
-// ist die Leiste da oder nicht.
+// The heavy neighbours are not up for debate here — they are reduced to
+// recognisable placeholders so that the test asks exactly one question:
+// is the bar there or not.
 vi.mock("../MobileNav", () => ({
   __esModule: true,
   default: () => <div data-testid="mobile-appbar" />,
@@ -63,12 +63,12 @@ vi.mock("@/components/voice/VoiceWidget", () => ({
 describe("AppShell — mobileChromeless", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("zeigt normalerweise die App-Leiste", async () => {
+  it("normally shows the app bar", async () => {
     render(<AppShell fullHeight>inhalt</AppShell>);
     expect(await screen.findByTestId("mobile-appbar")).toBeTruthy();
   });
 
-  it("blendet sie aus, wenn der Chat-Bildschirm sie übernimmt", async () => {
+  it("hides it when the chat screen takes it over", async () => {
     render(<AppShell fullHeight mobileChromeless>inhalt</AppShell>);
     await screen.findByText("inhalt");
     expect(screen.queryByTestId("mobile-appbar")).toBeNull();
@@ -104,16 +104,16 @@ describe("AppShell — mobileChromeless", () => {
     expect(container.querySelector("main")?.className).not.toContain("main-content-pb-safe");
   });
 
-  it("nimmt die Polsterung mit, die nur die App-Leiste freihalten sollte", async () => {
-    // Ohne das bliebe oben ein 88-px-Loch stehen, wo vorher die Leiste war —
-    // die Seite waere kuerzer statt hoeher.
+  it("takes along the padding that only the app bar was supposed to keep free", async () => {
+    // Without that, an 88 px hole would stay at the top where the bar used to be —
+    // the page would be shorter instead of taller.
     const { container } = render(<AppShell fullHeight mobileChromeless>inhalt</AppShell>);
     await screen.findByText("inhalt");
     const main = container.querySelector("main");
     expect(main?.className).not.toContain("main-content-pt");
   });
 
-  it("laesst die Polsterung stehen, wenn die Leiste da ist", async () => {
+  it("leaves the padding when the bar is there", async () => {
     const { container } = render(<AppShell fullHeight>inhalt</AppShell>);
     await screen.findByText("inhalt");
     const main = container.querySelector("main");

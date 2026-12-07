@@ -1,12 +1,12 @@
 /**
- * CliToolsSection — vitest (Feature „CLI-Tool-Updates", Task 8).
+ * CliToolsSection — vitest (feature "CLI tool updates", task 8).
  *
  * Coverage:
- *   1. update_available → „Update <latest>"-Badge sichtbar
- *   2. kein update_available → kein Badge
- *   3. Update-Button → Modal öffnet → Bestätigen ruft api.cliTools.update(tool)
- *   4. failed-Progress rendert den Fehlergrund
- *   5. busy-Agent-Pill ist gedimmt + trägt den „nach Task-Ende"-Tooltip
+ *   1. update_available → "Update <latest>" badge visible
+ *   2. no update_available → no badge
+ *   3. update button → modal opens → confirm calls api.cliTools.update(tool)
+ *   4. failed progress renders the failure reason
+ *   5. busy agent pill is dimmed + carries the "after task end" tooltip
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";

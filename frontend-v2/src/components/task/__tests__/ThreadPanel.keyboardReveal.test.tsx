@@ -1,17 +1,17 @@
 
 /**
- * Composer ueber der Bildschirmtastatur (Defekt 2, Operator-Befund 15.09.2026).
+ * Composer above the on-screen keyboard (defect 2, operator finding 2026-09-15).
  *
- * Die Shell-Hoehe allein reicht nicht: `globals.css` schrumpft sie unterhalb
- * von md um `--keyboard-inset`, aber der Scroll-Container zieht seinen Inhalt
- * nicht nach. In Chromium 390x844 mit 300px Tastatur blieb die Eingabezeile
- * 222px unterhalb der sichtbaren Kante stehen — shell-korrekt und trotzdem
- * unerreichbar. 430x932: 134px. Die Zahlen kommen aus der Browser-Messung
- * (/tmp/mc-proof/defect2), hier steht der Vertrag.
+ * The shell height alone is not enough: `globals.css` shrinks it below
+ * md by `--keyboard-inset`, but the scroll container does not pull its content
+ * along. In Chromium 390x844 with a 300px keyboard the input row stayed
+ * 222px below the visible edge — correct for the shell and still
+ * unreachable. 430x932: 134px. The numbers come from the browser measurement
+ * (/tmp/mc-proof/defect2), the contract lives here.
  *
- * jsdom rechnet kein Layout, `scrollIntoView` ist ein No-op. Geprueft wird
- * deshalb der Aufruf samt Vorbedingungen: nur bei offener Tastatur, nur wenn
- * das Feld den Fokus hat, und nur einmal je Oeffnen.
+ * jsdom computes no layout, `scrollIntoView` is a no-op. So what is checked
+ * is the call with its preconditions: only with the keyboard open, only if
+ * the field has focus, and only once per opening.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -49,14 +49,14 @@ const mkResponse = () => ({
   my_read_seq: 1,
 });
 
-/** Setzt `--keyboard-inset` wie `useKeyboardInset` und meldet den Style-Twist. */
+/** Sets `--keyboard-inset` like `useKeyboardInset` and reports the style twist. */
 function setInset(px: number) {
   const root = document.documentElement;
   if (px > 0) root.style.setProperty("--keyboard-inset", `${px}px`);
   else root.style.removeProperty("--keyboard-inset");
 }
 
-/** Wartet, bis die MutationObserver-Kette (Microtask) gelaufen ist. */
+/** Waits until the MutationObserver chain (microtask) has run. */
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let scrollSpy: ReturnType<typeof vi.spyOn>;
@@ -73,19 +73,19 @@ afterEach(() => {
   setInset(0);
 });
 
-describe("ThreadPanel zieht den Composer aus dem Tastatur-Bereich", () => {
-  it("scrollt das fokussierte Eingabefeld heran, sobald die Tastatur aufgeht", async () => {
+describe("ThreadPanel pulls the composer out of the keyboard area", () => {
+  it("scrolls the focused input field into view as soon as the keyboard opens", async () => {
     render(<ThreadPanel taskId="t1" />);
     const input = await screen.findByLabelText("Thread message");
 
     input.focus();
     expect(document.activeElement).toBe(input);
-    // Tastatur noch zu: kein Scrollen.
+    // Keyboard still closed: no scrolling.
     setInset(0);
     await flush();
     expect(scrollSpy).not.toHaveBeenCalled();
 
-    // Tastatur auf — die Variable wird am <html> gesetzt, wie im Betrieb.
+    // Keyboard up — the variable is set on <html>, as in operation.
     setInset(300);
     await flush();
     expect(scrollSpy).toHaveBeenCalled();
@@ -93,17 +93,17 @@ describe("ThreadPanel zieht den Composer aus dem Tastatur-Bereich", () => {
     expect(scrollSpy.mock.calls.at(-1)?.[0]).toEqual({ block: "nearest" });
   });
 
-  it("laesst das Feld in Ruhe, wenn es den Fokus nicht hat", async () => {
+  it("leaves the field alone when it does not have focus", async () => {
     render(<ThreadPanel taskId="t1" />);
     await screen.findByLabelText("Thread message");
 
-    // Nur die Tastatur-Oeffnung, ohne Fokus im Feld (z. B. Fokus in der Suche).
+    // Only the keyboard opening, without focus in the field (e.g. focus in the search).
     setInset(300);
     await flush();
     expect(scrollSpy).not.toHaveBeenCalled();
   });
 
-  it("ignoriert URL-Bar-Wackler unterhalb der Tastatur-Schwelle", async () => {
+  it("ignores URL-bar jitter below the keyboard threshold", async () => {
     render(<ThreadPanel taskId="t1" />);
     const input = await screen.findByLabelText("Thread message");
     input.focus();

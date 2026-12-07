@@ -1,11 +1,11 @@
 /**
  * GroupGateCard — vitest.
  *
- * Prüft, dass die Frage sichtbar ist, beide Knöpfe genau ihren Callback
- * auslösen und `busy` wirklich sperrt (Doppelklick-Schutz — sonst gehen zwei
- * Runden-Entscheide raus).
- * Labels sind englisch, weil src/test-setup.ts next-intl gegen messages/en.json
- * auflöst.
+ * Checks that the question is visible, both buttons trigger exactly their callback
+ * and `busy` really blocks (double-click protection — otherwise two
+ * round decisions go out).
+ * Labels are English because src/test-setup.ts resolves next-intl against
+ * messages/en.json.
  */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";

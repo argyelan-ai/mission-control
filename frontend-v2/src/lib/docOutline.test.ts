@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { parseDocOutline } from "./docOutline";
 
-/** Gekürzt, aber Struktur 1:1 aus einem echten Lauf (22.08.2026) — inklusive
- *  des Vorspann-Zitats, das die Engine ins Gerüst schreibt. */
-const ECHTES_DOKUMENT = `# Kürze-Probe: Ergebnis-Dokument im Handy-Panel
+/** Shortened, but structure 1:1 from a real run (22.08.2026) — including
+ *  the preamble quote that the engine writes into the scaffold. Recorded data, so the content stays German.  */
+const REAL_DOCUMENT = `# Kürze-Probe: Ergebnis-Dokument im Handy-Panel
 
 > Lebendes Ergebnis-Dokument dieser Gruppe. Es schreibt NUR der Lead-Agent —
 > im Synthese-Turn am Ende jeder Runde.
@@ -26,25 +26,25 @@ Kein offener Dissens.
 `;
 
 describe("parseDocOutline", () => {
-  it("nimmt die Überschrift und wirft den Vorspann nicht weg, zeigt ihn aber getrennt", () => {
-    // Das Zitat ist eine Anweisung an den Lead-Agenten, kein Text für den
-    // Leser. Es stand bisher zuoberst im Panel und schob die eigentliche
-    // Antwort unter die Falz (Operator-Befund 22.08.2026). Es verschwindet
-    // aus dem Fluss — verloren geht es nicht.
-    const o = parseDocOutline(ECHTES_DOKUMENT);
+  it("keeps the heading and does not drop the preamble, but shows it separately", () => {
+    // The quote is an instruction to the lead agent, not text for the
+    // reader. It used to sit at the very top of the panel and pushed the actual
+    // answer below the fold (operator finding 22.08.2026). It disappears
+    // from the flow — but is not lost.
+    const o = parseDocOutline(REAL_DOCUMENT);
     expect(o.title).toBe("Kürze-Probe: Ergebnis-Dokument im Handy-Panel");
     expect(o.note).toContain("Lead-Agent");
     expect(o.sections.some((s) => s.body.includes("Lebendes Ergebnis-Dokument"))).toBe(false);
   });
 
-  it("holt das Verdikt aus dem ersten Abschnitt, der nicht das Ziel ist", () => {
-    const o = parseDocOutline(ECHTES_DOKUMENT);
+  it("takes the verdict from the first section that is not the goal", () => {
+    const o = parseDocOutline(REAL_DOCUMENT);
     expect(o.lead).toContain("Kopfzone mit Verdikt");
-    expect(o.lead).not.toContain("**"); // fürs Auge geputzt, nicht roh
+    expect(o.lead).not.toContain("**"); // cleaned for the eye, not raw
   });
 
-  it("stellt das Ziel ans Ende — der Leser hat es selbst getippt", () => {
-    const o = parseDocOutline(ECHTES_DOKUMENT);
+  it("puts the goal at the end — the reader typed it themselves", () => {
+    const o = parseDocOutline(REAL_DOCUMENT);
     expect(o.sections.map((s) => s.title)).toEqual([
       "Stand nach Runde 1",
       "Dissens-Protokoll",
@@ -53,25 +53,25 @@ describe("parseDocOutline", () => {
     expect(o.sections.find((s) => s.title === "Ziel")?.isGoal).toBe(true);
   });
 
-  it("gibt jedem Abschnitt eine Vorschauzeile ohne Markdown-Zeichen", () => {
-    const o = parseDocOutline(ECHTES_DOKUMENT);
+  it("gives each section a preview line without markdown characters", () => {
+    const o = parseDocOutline(REAL_DOCUMENT);
     const stand = o.sections.find((s) => s.title === "Stand nach Runde 1")!;
     expect(stand.preview).toContain("Empfehlung: Kopfzone mit Verdikt");
     expect(stand.preview).not.toContain("**");
   });
 
-  it("lässt Unterabschnitte im Abschnitt statt sie zu Einträgen zu machen", () => {
-    // `###` gehört zum Inhalt seines `##`. Zöge man es hoch, zerfiele ein
-    // Abschnitt in Bruchstücke, die einzeln nichts aussagen.
-    const o = parseDocOutline(ECHTES_DOKUMENT);
+  it("keeps subsections inside the section instead of turning them into entries", () => {
+    // `###` belongs to the content of its `##`. Pulled up, a
+    // section would fall apart into fragments that say nothing on their own.
+    const o = parseDocOutline(REAL_DOCUMENT);
     const stand = o.sections.find((s) => s.title === "Stand nach Runde 1")!;
     expect(stand.body).toContain("### Beiträge");
     expect(o.sections.some((s) => s.title === "Beiträge")).toBe(false);
   });
 
-  it("hält Rauten in Code-Blöcken für Code, nicht für Überschriften", () => {
-    // Sonst zerschneidet ein Shell-Kommentar das Dokument an einer Stelle,
-    // an der gar keine Überschrift steht.
+  it("treats hashes in code blocks as code, not as headings", () => {
+    // Otherwise a shell comment cuts the document at a place
+    // where there is no heading at all.
     const o = parseDocOutline(
       "# T\n\n## Eins\n\n```bash\n## kein Abschnitt\necho hi\n```\n\nText.\n",
     );
@@ -79,12 +79,12 @@ describe("parseDocOutline", () => {
     expect(o.sections[0].body).toContain("## kein Abschnitt");
   });
 
-  it("meldet ein leeres Dokument als leer statt einen leeren Rahmen zu bauen", () => {
+  it("reports an empty document as empty instead of building an empty frame", () => {
     expect(parseDocOutline("").empty).toBe(true);
     expect(parseDocOutline("   \n\n").empty).toBe(true);
   });
 
-  it("kommt ohne Überschriften aus — dann ist der ganze Text ein Abschnitt", () => {
+  it("works without headings — then the whole text is one section", () => {
     const o = parseDocOutline("Nur ein Absatz ohne jede Struktur.");
     expect(o.empty).toBe(false);
     expect(o.sections).toHaveLength(1);

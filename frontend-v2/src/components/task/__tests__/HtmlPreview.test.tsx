@@ -514,9 +514,9 @@ describe("filePreview i18n", () => {
     expect(deNs.html.fullscreen).toBe("Vollbild");
     expect(deNs.html.run).toBe("Seite starten");
     expect(deNs.html.runHint).toBe(
-      "Die Seite läuft erst, wenn du sie startest. Was sie speichert (z. B. einen Highscore), gilt nur bis zum Neuladen.",
+      "Die Seite läuft erst, wenn du sie startest. Was sie speichert (z. B. einen Highscore), gilt nur bis zum Neuladen.", // lang-de-ok: German UI text from de.json
     );
-    expect(deNs.html.isolationLabel).toBe("Agenten-Seite · isolierte Vorschau – hier nie Passwörter eingeben");
+    expect(deNs.html.isolationLabel).toBe("Agenten-Seite · isolierte Vorschau – hier nie Passwörter eingeben"); // lang-de-ok: German UI text from de.json
     expect(deNs.download).toBe("Herunterladen");
   });
 });

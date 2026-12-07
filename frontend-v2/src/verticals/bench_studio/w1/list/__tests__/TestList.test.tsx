@@ -1,7 +1,7 @@
 /**
- * Bench W1 list (P7, package D): sections Läuft · Braucht Blick · Fertig from
- * GET /bench/tests, every row a link to its result page, header "Modell
- * testen" into the test sheet, filters model/device/harness/class, the empty,
+ * Bench W1 list (P7, package D): sections Running · Needs a look · Done from
+ * GET /bench/tests, every row a link to its result page, header "Test
+ * model" into the test sheet, filters model/device/harness/class, the empty,
  * no-hit, loading and error states. Data = the contract fixtures.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -169,7 +169,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   navMock.params = new URLSearchParams("agent=agent-1");
   mockChatStream.mockReturnValue(
-    mkStream({ events: [msg("a0", "user", "hello"), msg("a1", "assistant", "the Kühlstand is fine"), msg("a2", "assistant", "latest")] }),
+    mkStream({ events: [msg("a0", "user", "hello"), msg("a1", "assistant", "the Kühlstand is fine"), msg("a2", "assistant", "latest")] }), // lang-de-ok
   );
   mockRecord.mockReturnValue(mkRecord());
 });

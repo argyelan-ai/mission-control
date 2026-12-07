@@ -1,19 +1,19 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 /**
- * Operator-Befund 15.09.2026 (Handy, 390×430 px): der "Listening"-Punkt im
- * Thread-Panel und die Activity-Kachel der Startseite blieben stumm, die
- * Konsole zeigte ERR_CONNECTION_REFUSED auf http://localhost:8000 — 144
- * Fehlschlaege in ~7 Minuten, weil jeder Fehler sofort einen Reconnect
- * ausloest. Ursache: useAgentStream/useActivityStream/useApprovalStream
- * bauten ihre URL gegen einen hartkodierten localhost-Fallback statt gegen
- * die Origin, von der die App ausgeliefert wird. Der Chat selbst ueberlebte
- * nur, weil das Polling-Fallback (GET /thread?since_seq=N) einspringt.
+ * Operator finding 15.09.2026 (phone, 390×430 px): the "Listening" dot in the
+ * thread panel and the activity tile of the home page stayed silent, the
+ * console showed ERR_CONNECTION_REFUSED on http://localhost:8000 — 144
+ * failures in ~7 minutes, because every error triggers a reconnect
+ * immediately. Cause: useAgentStream/useActivityStream/useApprovalStream
+ * built their URL against a hard-coded localhost fallback instead of against
+ * the origin the app is served from. The chat itself survived
+ * only because the polling fallback (GET /thread?since_seq=N) steps in.
  *
- * Geprueft wird die einzige nach aussen sichtbare Zusage: die URL, die im
- * EventSource landet.
- *   - ohne NEXT_PUBLIC_API_URL (Deployment-Fall) → same-origin, relativ
- *   - mit NEXT_PUBLIC_API_URL → genau diese Origin
+ * What is checked is the one outwardly visible promise: the URL that ends up in the
+ * EventSource.
+ *   - without NEXT_PUBLIC_API_URL (deployment case) → same-origin, relative
+ *   - with NEXT_PUBLIC_API_URL → exactly this origin
  *
  * Security finding 24.09.2026: the URL used to carry the login JWT as
  * `?token=` and the reverse proxy logged it. The URL now carries a single-use
@@ -64,13 +64,13 @@ const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
 const originalApiUrl = process.env.NEXT_PUBLIC_API_URL;
 
 /**
- * Mountet alle drei Stream-Hooks und liefert die URLs ihrer EventSources.
+ * Mounts all three stream hooks and returns the URLs of their EventSources.
  *
- * Dynamischer Import mit Ansage: `BASE_URL`/`sseUrls` werden beim Import aus
- * `NEXT_PUBLIC_API_URL` gebacken, der Fall "Env gesetzt" laesst sich daher nur
- * mit einem frischen Modul-Graph abbilden. React und die Testing-Library
- * kommen aus demselben frischen Graph — sonst rendert ein ReactDOM auf
- * Hooks einer zweiten React-Kopie ("Invalid hook call").
+ * Dynamic import with notice: `BASE_URL`/`sseUrls` are baked in at import from
+ * `NEXT_PUBLIC_API_URL`, so the "env set" case can only be reproduced
+ * with a fresh module graph. React and the Testing Library
+ * come from the same fresh graph — otherwise a ReactDOM renders against
+ * hooks of a second React copy ("Invalid hook call").
  */
 async function mountStreams(apiUrl: string | undefined): Promise<string[]> {
   vi.resetModules();
@@ -116,8 +116,8 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_API_URL = originalApiUrl;
 });
 
-describe("Stream-URLs der Chat-SSE", () => {
-  it("bleibt same-origin, wenn keine API-URL konfiguriert ist", async () => {
+describe("Stream URLs of the chat SSE", () => {
+  it("stays same-origin when no API URL is configured", async () => {
     const urls = await mountStreams(undefined);
 
     expect(urls).toHaveLength(CASES.length);
@@ -125,7 +125,7 @@ describe("Stream-URLs der Chat-SSE", () => {
       expect(urls[i].startsWith(`${c.path}?ticket=tkt-`)).toBe(true);
       expect(urls[i]).not.toContain("token=");
       expect(urls[i]).not.toContain(JWT);
-      // Der Fehler von 15.09.: absolute URL auf einen fremden Host.
+      // The 15.09. bug: absolute URL to a foreign host.
       expect(urls[i]).not.toContain("localhost:8000");
       expect(new URL(urls[i], window.location.href).origin).toBe(
         window.location.origin,
@@ -133,7 +133,7 @@ describe("Stream-URLs der Chat-SSE", () => {
     });
   });
 
-  it("nutzt die konfigurierte API-Origin, wenn gesetzt", async () => {
+  it("uses the configured API origin when set", async () => {
     const urls = await mountStreams(ORIGIN);
 
     expect(urls).toHaveLength(CASES.length);
@@ -143,7 +143,7 @@ describe("Stream-URLs der Chat-SSE", () => {
     });
   });
 
-  it("holt pro Stream ein Ticket — JWT nur im Authorization-Header", async () => {
+  it("fetches one ticket per stream — JWT only in the Authorization header", async () => {
     await mountStreams(ORIGIN);
 
     expect(fetchMock).toHaveBeenCalledTimes(CASES.length);
@@ -156,7 +156,7 @@ describe("Stream-URLs der Chat-SSE", () => {
     expect(paths.sort()).toEqual(CASES.map((c) => c.path).sort());
   });
 
-  it("holt beim Reconnect ein NEUES Ticket (Tickets sind einmalig)", async () => {
+  it("fetches a NEW ticket on reconnect (tickets are single-use)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await mountStreams(undefined);
@@ -180,7 +180,7 @@ describe("Stream-URLs der Chat-SSE", () => {
     }
   });
 
-  it("setzt den Backoff zurück, sobald ein Stream wieder offen ist", async () => {
+  it("resets the backoff as soon as a stream is open again", async () => {
     // Quiet streams (approvals, schedule, …) only get comment pings, which
     // fire no event. Without a reset on open, every drop would double the
     // delay until it sticks at 30 s.

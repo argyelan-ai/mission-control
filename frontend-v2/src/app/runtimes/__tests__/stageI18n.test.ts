@@ -1,10 +1,10 @@
 /**
- * Runtimes-Bühne v2 — i18n-Schlüsselgleichheit (PR 6 "Schliff", Spec §1
- * "UI-Texte sind i18n-Schlüssel, nie hart kodiert").
+ * Runtimes stage v2 — i18n key parity (PR 6 "polish", spec §1
+ * "UI texts are i18n keys, never hard-coded").
  *
- * Guards the `runtimes.stage` namespace specifically — the Bühne's own
- * Zonen-Texte (Lauflicht/Lebenszeichen/Instrumente/Mitglieder/Aktionen,
- * Leer/Frei/Blaupause-Zustände) — against EN/DE drift: a key present in one
+ * Guards the `runtimes.stage` namespace specifically — the stage's own
+ * zone texts (running light/sign of life/instruments/members/actions,
+ * empty/free/blueprint states) — against EN/DE drift: a key present in one
  * tree but missing in the other renders as the raw dotted key on screen
  * (next-intl's fallback), which reads as broken UI rather than an English
  * leftover.

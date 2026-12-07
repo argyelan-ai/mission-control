@@ -85,7 +85,7 @@ function renderInbox() {
 beforeEach(() => {
   Object.values(apiMock).forEach((m) => m.mockReset());
   apiMock.approvals.mockResolvedValue([]);
-  apiMock.comments.mockResolvedValue([{ id: "c1", author_agent_id: "agent-argus", content: "review läuft" }]);
+  apiMock.comments.mockResolvedValue([{ id: "c1", author_agent_id: "agent-argus", content: "review running" }]);
 });
 
 describe("PROBE W3 — held reviews are recognisable in the inbox", () => {

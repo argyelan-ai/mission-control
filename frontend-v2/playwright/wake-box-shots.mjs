@@ -167,7 +167,7 @@ for (const vp of VIEWPORTS) {
 
     // 5./6. the second wake path: the runtime detail panel.
     for (const [n, down, want] of [
-      ["5-detail-helper-down", true, locale === "de" ? "Weck-Helfer auf dem Mac läuft nicht" : "wake helper on the Mac is not running"],
+      ["5-detail-helper-down", true, locale === "de" ? "Weck-Helfer auf dem Mac läuft nicht" : "wake helper on the Mac is not running"], // lang-de-ok
       ["6-detail-sent", false, locale === "de" ? "Die Box braucht 1–2 Min." : "The box needs 1–2 min."],
     ]) {
       await page.evaluate(([locale, down]) => {
@@ -183,7 +183,7 @@ for (const vp of VIEWPORTS) {
       if (down && !(await page.getByRole("alert").filter({ hasText: want }).count())) {
         failures.push(`${label}: ${n} helper line is not shown as an error`);
       }
-      if (await page.getByText(/ausgelöst|Wake failed|Aufwecken fehlgeschlagen/).count()) {
+      if (await page.getByText(/ausgelöst|Wake failed|Aufwecken fehlgeschlagen/).count()) { // lang-de-ok
         failures.push(`${label}: ${n} shows a raw or bare wake message`);
       }
       const h = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

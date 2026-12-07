@@ -32,7 +32,7 @@ describe("German UI terms", () => {
 
   it("the context sheet says when the chat gets summarised, not the CLI jargon", () => {
     // No invented threshold: nothing in the repo sets one (critic 21.11.).
-    expect(get("sessions.contextPanelNote")).toContain("Kurz bevor der Kontext voll ist, fasst der Agent den Chat automatisch zusammen.");
+    expect(get("sessions.contextPanelNote")).toContain("Kurz bevor der Kontext voll ist, fasst der Agent den Chat automatisch zusammen."); // lang-de-ok: asserts German UI terms from de.json
     expect(get("sessions.contextPanelNote")).not.toMatch(/\d+ ?%/);
     expect(get("sessions.contextPanelNote")).not.toMatch(/CLI|Komprimierung/);
   });
@@ -41,8 +41,8 @@ describe("German UI terms", () => {
     expect(get("comms.reachable")).toMatch(/Agenten erreichbar/);
   });
 
-  it("the uptime reads 'läuft seit …' and knows days", () => {
-    expect(get("runtimes.stage.cornerUptimeHours")).toMatch(/^läuft seit /);
+  it("the uptime reads 'läuft seit …' and knows days", () => { // lang-de-ok: asserts German UI terms from de.json
+    expect(get("runtimes.stage.cornerUptimeHours")).toMatch(/^läuft seit /); // lang-de-ok: asserts German UI terms from de.json
     expect(get("runtimes.stage.cornerUptimeDays")).toMatch(/Tag/);
   });
 

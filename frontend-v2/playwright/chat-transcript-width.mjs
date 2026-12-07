@@ -52,12 +52,12 @@ function fixture() {
     // place a command renders without `truncate`.
     { kind: "command", uuid: "w2", ts: iso(890000), command: `/${UNBREAKABLE}` },
     // The same two defects in realistic shapes.
-    { kind: "message", uuid: "w3", ts: iso(880000), role: "user", sidechain: false, model: null, text: `Bitte ${UNBREAKABLE} prüfen` },
+    { kind: "message", uuid: "w3", ts: iso(880000), role: "user", sidechain: false, model: null, text: `Bitte ${UNBREAKABLE} prüfen` }, // lang-de-ok
     { kind: "command", uuid: "w4", ts: iso(870000), command: `/context ${LONG_PATH}` },
     // Every other row type that carries raw text, each with the same
     // unbreakable token. These had class-name-only unit tests; the observable
     // contract (no horizontal scroll range) is what actually has to hold.
-    { kind: "thinking", uuid: "w6", ts: iso(868000), sidechain: false, text: `Ich schaue in ${LONG_PATH} nach, weil ${UNBREAKABLE}` },
+    { kind: "thinking", uuid: "w6", ts: iso(868000), sidechain: false, text: `Ich schaue in ${LONG_PATH} nach, weil ${UNBREAKABLE}` }, // lang-de-ok
     // Assistant body: plain paragraph, no code span (an inline `<code>` carries
     // its own `overflow-wrap: anywhere` and would mask a missing wrap rule).
     { kind: "message", uuid: "w10", ts: iso(867000), role: "assistant", sidechain: false, model: "claude-opus-4",
@@ -74,24 +74,24 @@ function fixture() {
     // surrounding <pre> keeps `white-space: pre` — spaces do not wrap there.
     { kind: "message", uuid: "r1", ts: iso(858000), role: "assistant", sidechain: false, model: "glm-5.3",
       text: [
-        "Build läuft:",
+        "Build läuft:", // lang-de-ok
         "",
         "```",
         "docker compose --profile n-control build --no-cache frontend",
-        "ss | Rex | letzte echte Aeusserung vor 1 min | Rueckmeldung an Boss fehlt noch",
+        "ss | Rex | letzte echte Aeusserung vor 1 min | Rueckmeldung an Boss fehlt noch", // lang-de-ok
         "```",
       ].join("\n") },
     // Inline code carrying a shell command WITH spaces: this must wrap at the
     // word boundaries inside the sentence, not push the paragraph wide.
     { kind: "message", uuid: "r2", ts: iso(856000), role: "assistant", sidechain: false, model: "glm-5.3",
-      text: "Danach `n-control build --no-cache frontend` ausfuehren und das Ergebnis in `deploy/frontend-container.log` pruefen." },
+      text: "Danach `n-control build --no-cache frontend` ausfuehren und das Ergebnis in `deploy/frontend-container.log` pruefen." }, // lang-de-ok
     // A real GFM table with prose cells — must scroll in its own box.
     { kind: "message", uuid: "r3", ts: iso(854000), role: "assistant", sidechain: false, model: "glm-5.3",
       text: [
         "| Agent | Letzte Aeusserung | Status |",
         "| --- | --- | --- |",
         "| Rex | letzte echte Aeusserung vor 1 min | wartet auf Rueckmeldung des Boss-Hosts |",
-        "| Hermes | heartbeat ok, keine Tickets offen | idle |",
+        "| Hermes | heartbeat ok, keine Tickets offen | idle |", // lang-de-ok
       ].join("\n") },
     // Hypothesis-1 probe: the SAME shapes inside the user bubble — a flex
     // child sized by shrink-to-fit (max-w-[85%]), where an `overflow-x-auto`
@@ -110,7 +110,7 @@ function fixture() {
         "| Rex | letzte echte Aeusserung vor 1 min | wartet auf Rueckmeldung |",
       ].join("\n") },
     { kind: "message", uuid: "r5", ts: iso(850000), role: "user", sidechain: false, model: null,
-      text: "Bitte `n-control build --no-cache frontend` anwerfen und `deploy/frontend-container.log` pruefen." },
+      text: "Bitte `n-control build --no-cache frontend` anwerfen und `deploy/frontend-container.log` pruefen." }, // lang-de-ok
     // Allowed to be wide: a fenced code block and a markdown table each carry
     // their own horizontal scroller, so their content never reaches the
     // transcript box.

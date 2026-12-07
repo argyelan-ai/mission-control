@@ -72,7 +72,7 @@ describe("ToolRow — spec A", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("liveOutput={false}: neither live output nor Ausführlich opens the row by itself", () => {
+  it("liveOutput={false}: neither live output nor Verbose opens the row by itself", () => {
     const store = createToolOutputStore();
     store.set({ "tu-1": { kind: "tool_output", uuid: null, ts: "x", toolUseId: "tu-1", text: "streaming…" } });
     render(
