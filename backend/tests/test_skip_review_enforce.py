@@ -26,8 +26,8 @@ _REFLECTION_BODY = (
     "## Was wurde gemacht\nX-Trends Briefing erstellt\n\n"
     "## Was hat funktioniert\nRecherche lief sauber\n\n"
     "## Was war unklar\nNichts\n\n"
-    "## Lesson fuer Agent-Memory\n"
-    "Automation-Tasks mit skip_review brauchen keinen Reviewer."
+    "## Lesson fuer Agent-Memory\n"  # lang-de-ok: reflection heading is a wire format
+    "Automation tasks with skip_review need no reviewer."
 )
 
 

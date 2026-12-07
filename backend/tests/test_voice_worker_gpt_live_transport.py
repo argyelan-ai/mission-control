@@ -259,7 +259,7 @@ def test_live_voice_instructions_stop_on_interrupt():
 
 
 def test_live_voice_instructions_naturalness_cues():
-    """Mark: 'soll auch lachen, natürlich wirken wie ChatGPT' — laughter,
+    """Operator wish: 'should also laugh, sound natural like ChatGPT' — laughter,
     backchannels, and pitch/pace variation must be explicit in the prompt
     (no dedicated GPT-Live protocol field for this exists — checked the PR's
     gpt_live_types.py/gpt_live_model.py: only `voice` name/id, no

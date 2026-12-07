@@ -95,9 +95,9 @@ async def test_paused_builder_note_says_the_card_waits_until_active(
     assert event.reason == "review_rejection_agent_paused"
 
     [note] = notes
-    assert "Builder" in note and "pausiert" in note and "wartet" in note and "aktiv" in note
-    assert "holt" not in note, note
-    for wrong in ("nicht erlaubt", "blockiert", "PAUSED", "fuer"):
+    assert "Builder" in note and "pausiert" in note and "wartet" in note and "aktiv" in note  # lang-de-ok: German note text emitted by the backend
+    assert "holt" not in note, note  # lang-de-ok: German note text emitted by the backend
+    for wrong in ("nicht erlaubt", "blockiert", "PAUSED", "fuer"):  # lang-de-ok: German note text emitted by the backend
         assert wrong not in note, note
 
     rejected = [c for c in emit.await_args_list if c.args[1] == "task.review_rejected"]

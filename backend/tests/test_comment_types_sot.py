@@ -11,7 +11,7 @@ def test_deliverable_subset_invariant():
     """DELIVERABLE_SYSTEM_TYPES \\ {'system'} MUST be a subset of ALL_COMMENT_TYPES."""
     from app.comment_types import ALL_COMMENT_TYPES, DELIVERABLE_SYSTEM_TYPES
     drift = DELIVERABLE_SYSTEM_TYPES - ALL_COMMENT_TYPES - {"system"}
-    assert not drift, f"Drift: {drift} in DELIVERABLE aber nicht in ALL"
+    assert not drift, f"Drift: {drift} in DELIVERABLE but not in ALL"
 
 
 def test_agents_deliver_uses_sot():
@@ -42,16 +42,16 @@ def test_known_deliverable_types_present(comment_type):
 
 
 def test_needs_decision_is_an_accepted_comment_type():
-    """`mc finish --needs-decision` haengt die offene Frage als DIESEN Typ an
-    die Karte. Faellt er aus ALL_COMMENT_TYPES, antwortet der Comment-Endpunkt
-    mit 422 und `mc finish` bricht ab, bevor die Karte schliesst."""
+    """`mc finish --needs-decision` attaches the open question as THIS type to
+    the card. If it falls out of ALL_COMMENT_TYPES, the comment endpoint
+    answers with 422 and `mc finish` aborts before the card closes."""
     from app.comment_types import ALL_COMMENT_TYPES
     assert "needs_decision" in ALL_COMMENT_TYPES
 
 
 def test_needs_decision_wakes_nobody():
-    """Die Karte ist fertig — der Kommentar ist ein Fundstueck an ihr, kein
-    Weck-Signal. Waere er deliverable, wuerde die Frage an den Operator den
-    gerade abgeschlossenen Worker per /me/poll erneut anstossen."""
+    """The card is done — the comment is a finding on it, not a
+    wake-up signal. If it were deliverable, the question to the operator would
+    re-trigger the just-finished worker via /me/poll."""
     from app.comment_types import DELIVERABLE_SYSTEM_TYPES
     assert "needs_decision" not in DELIVERABLE_SYSTEM_TYPES

@@ -1,13 +1,13 @@
-"""Chat over ACP (PR B) — der Sendepfad eines kopflosen Agenten.
+"""Chat over ACP (PR B) — the send path of a headless agent.
 
-Alles, was der Composer anbietet, laeuft hier ueber den Steuerkanal statt
-ueber tmux: Prompt, Stop, Denk-Stufe, Modell. Und alles, was er ANZEIGT
-(Effort-Chip, Slash-Palette, Modell-Auswahl), kommt aus der Zustandsdatei des
-Chat-Daemons — nicht aus einer Pane-Sonde, die es bei einem kopflosen Agenten
-gar nicht gibt.
+Everything the composer offers runs here over the control channel instead of
+over tmux: prompt, stop, thinking level, model. And everything it SHOWS
+(effort chip, slash palette, model selection) comes from the state file of the
+chat daemon — not from a pane probe, which does not exist for a headless agent
+at all.
 
-Der Transport ist durchweg ein Doppel (``_FakeTransport``): kein
-``docker exec``, kein HTTP. Slug ``acp-one`` ist erfunden.
+The transport is a double throughout (``_FakeTransport``): no
+``docker exec``, no HTTP. The slug ``acp-one`` is made up.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class _StubAgent:
 
 
 class _FakeTransport:
-    """Zeichnet jede Operation auf und antwortet mit vorgegebenen Antworten."""
+    """Records every operation and answers with canned responses."""
 
     def __init__(self, answers: dict | None = None):
         self.calls: list[tuple] = []
@@ -63,8 +63,8 @@ class _FakeTransport:
 
 @pytest.fixture
 def acp_agent():
-    """ACP ist Harness-Eigenschaft (ADR-084) — der Stub ist omp + cli-bridge,
-    mehr braucht es nicht. Einen Namenslisten-Knopf gibt es nicht mehr."""
+    """ACP is a harness property (ADR-084) — the stub is omp + cli-bridge,
+    nothing more is needed. There is no name-list switch any more."""
     return _StubAgent()
 
 
@@ -109,9 +109,9 @@ def test_target_kind_is_acp_http_for_hermes(monkeypatch):
 
 
 def test_target_kind_is_docker_under_global_native_rollback(monkeypatch):
-    """Der eine globale Notausstieg (OMP_DRIVER_DEFAULT=native, ADR-084)
-    stellt den ganzen omp-Kader auf ``docker`` (tmux) zurueck — einer fuer
-    alle, keine Namensliste."""
+    """The one global emergency exit (OMP_DRIVER_DEFAULT=native, ADR-084)
+    puts the whole omp squad back to ``docker`` (tmux) — one for
+    all, no name list."""
     from app import config
     from app.services.agent_chat_input import _target_kind
 
@@ -125,11 +125,11 @@ def test_target_kind_is_docker_under_global_native_rollback(monkeypatch):
 
 
 async def test_send_text_goes_through_the_transport(acp_agent, fake_transport, monkeypatch):
-    """Kein einziges ``docker exec``: waere der TUI-Pfad noch aktiv, liefe der
-    Text in ein Fenster, das dieser Agent gar nicht mehr bedient."""
+    """Not a single ``docker exec``: if the TUI path were still active, the
+    text would run into a window that this agent no longer serves."""
     from app.services import agent_chat_input
 
-    async def _boom(argv):  # pragma: no cover - darf nie laufen
+    async def _boom(argv):  # pragma: no cover - must never run
         raise AssertionError(f"TUI-Pfad benutzt: {argv}")
 
     monkeypatch.setattr(agent_chat_input, "_run_docker_exec", _boom)
@@ -140,8 +140,8 @@ async def test_send_text_goes_through_the_transport(acp_agent, fake_transport, m
 
 
 async def test_send_text_records_last_sent_for_the_preview(acp_agent, fake_transport):
-    """Die Live-Vorschau haengt am zuletzt Getippten — der ACP-Pfad darf den
-    Anker nicht verlieren, sonst zeigt sie bis zum Zugende alte Historie."""
+    """The live preview hangs on what was typed last — the ACP path must not
+    lose the anchor, otherwise it shows old history until the end of the turn."""
     from app.services import agent_chat_input
 
     await agent_chat_input.send_text(acp_agent, "anker")
@@ -171,8 +171,8 @@ async def test_send_text_queues_a_mid_turn_message_instead_of_refusing(acp_agent
     transport = _install(monkeypatch, _FakeTransport(
         {"prompt": {"ok": True, "queued": True, "queueId": "q1", "position": 1}}
     ))
-    await agent_chat_input.send_text(acp_agent, "und danach noch das")
-    assert transport.calls == [("prompt", "und danach noch das", "queue")]
+    await agent_chat_input.send_text(acp_agent, "and then this too")
+    assert transport.calls == [("prompt", "and then this too", "queue")]
 
 
 @pytest.mark.parametrize("typed", ["/new", "/clear", "  /CLEAR \n"])
@@ -258,7 +258,7 @@ async def test_send_text_queue_full_is_already_a_card(acp_agent, monkeypatch):
     from app.services import agent_chat_input
 
     _install(monkeypatch, _FakeTransport({"prompt": {"ok": False, "error": "queue_full"}}))
-    await agent_chat_input.send_text(acp_agent, "einer zu viel")
+    await agent_chat_input.send_text(acp_agent, "one too many")
 
 
 async def test_router_maps_acp_refusal_to_409(auth_client, make_agent, monkeypatch):
@@ -305,8 +305,8 @@ async def test_send_keys_escape_cancels(acp_agent, fake_transport):
 
 
 async def test_send_keys_other_key_not_supported(acp_agent, fake_transport):
-    """Es gibt keine TUI, in die ein ``Enter`` oder eine ``2`` gehen koennte —
-    ehrliche 409 statt eines Tastendrucks ins Nichts."""
+    """There is no TUI into which an ``Enter`` or a ``2`` could go —
+    an honest 409 instead of a keystroke into the void."""
     from app.services import agent_chat_input
 
     with pytest.raises(agent_chat_input.InputNotSupportedError):
@@ -323,7 +323,7 @@ async def test_send_keys_other_key_not_supported(acp_agent, fake_transport):
 
 @pytest.fixture
 def acp_state(monkeypatch):
-    """Zustandsdatei des Daemons, wie der Chat-Daemon sie schreibt."""
+    """State file of the daemon, as the chat daemon writes it."""
     from app.services import agent_chat_input
 
     state = {
@@ -380,7 +380,7 @@ async def test_set_effort_rejected_by_the_daemon(acp_agent, acp_state, monkeypat
 
 
 async def test_set_effort_unknown_level_is_a_bad_request(acp_agent, fake_transport, acp_state):
-    """Die Leiter kommt aus dem Zustand des Agenten, nicht aus einer Tabelle."""
+    """The ladder comes from the agent's state, not from a table."""
     from app.services import agent_chat_input
 
     with pytest.raises(ValueError):
@@ -389,8 +389,8 @@ async def test_set_effort_unknown_level_is_a_bad_request(acp_agent, fake_transpo
 
 
 async def test_set_effort_without_state_is_not_supported(acp_agent, fake_transport, monkeypatch):
-    """Ohne Zustandsdatei zeigt der Chip nichts an — dann darf auch ein
-    direkter POST nichts schalten."""
+    """Without a state file the chip shows nothing — then a
+    direct POST must not switch anything either."""
     from app.services import agent_chat_input
 
     monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda agent: None)
@@ -407,8 +407,8 @@ async def test_set_model_sends_config_model(acp_agent, fake_transport, acp_state
 
 
 async def test_set_model_not_supported_on_tui_agent(monkeypatch):
-    """Der globale native-Rollback (ADR-084) macht den omp-Agenten zur TUI —
-    und eine TUI hat keinen Modell-Picker ueber den Steuerkanal."""
+    """The global native rollback (ADR-084) turns the omp agent into a TUI —
+    and a TUI has no model picker over the control channel."""
     from app import config
     from app.services import agent_chat_input
 
@@ -418,7 +418,7 @@ async def test_set_model_not_supported_on_tui_agent(monkeypatch):
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Capabilities aus der Zustandsdatei
+# Capabilities from the state file
 # ══════════════════════════════════════════════════════════════════════════
 
 
@@ -442,17 +442,17 @@ async def test_effort_capabilities_without_state(acp_agent, monkeypatch):
     assert caps["effortReason"] == "acp_state_missing"
 
 
-# ── Denk-Stufe harness-neutral: id "thinking" ODER category "thought_level" ──
+# ── Thinking level harness-neutral: id "thinking" OR category "thought_level" ──
 #
 # Hermes (upstream PR "reasoning effort as an ACP session config option")
-# meldet seine Stufe als ``reasoning_effort`` mit der ACP-Standardkategorie
-# ``thought_level`` — omp als ``thinking``. Bis 22.10.2026 las MC nur die id
-# ``thinking``: bei Hermes kein Chip, und als Grund ``acp_state_missing``,
-# obwohl die Zustandsdatei frisch da war.
+# reports its level as ``reasoning_effort`` with the ACP standard category
+# ``thought_level`` — omp as ``thinking``. Until 2026-10-22 MC read only the id
+# ``thinking``: for Hermes no chip, and as reason ``acp_state_missing``,
+# although the state file was freshly there.
 
-#: Genau die Zeile, die Hermes' ACP-Server nach dem Upstream-PR meldet
-#: (gateway_session_meta.config_options): Profil-Standard, aus, dann die
-#: ``--reasoning``-Stufen der CLI.
+#: Exactly the line that Hermes' ACP server reports after the upstream PR
+#: (gateway_session_meta.config_options): profile default, off, then the
+#: ``--reasoning`` levels of the CLI.
 _HERMES_REASONING_OPTION = {
     "type": "select",
     "id": "reasoning_effort",
@@ -523,8 +523,8 @@ async def test_effort_capabilities_acp_level_is_session_scoped(hermes_agent, mon
 
 
 async def test_set_effort_hermes_sends_the_matched_option_id(hermes_agent, fake_transport, monkeypatch):
-    """Zurueck geht die ECHTE id der gefundenen Zeile — ein hart kodiertes
-    ``thinking`` lehnt Hermes nicht einmal ab, es bedeutet dort nichts."""
+    """The REAL id of the found line goes back — a hard-coded
+    ``thinking`` is not even rejected by Hermes, it means nothing there."""
     from app.services import agent_chat_input
 
     _state(monkeypatch, [_HERMES_MODE_OPTION, _HERMES_REASONING_OPTION])
@@ -535,10 +535,10 @@ async def test_set_effort_hermes_sends_the_matched_option_id(hermes_agent, fake_
 async def test_effort_capabilities_state_without_thinking_level_is_harness_no_effort(
     hermes_agent, monkeypatch,
 ):
-    """Hermes vor dem Upstream-PR: Zustandsdatei frisch da, aber keine
-    Denk-Stufe im Angebot. Das ist NICHT ``acp_state_missing`` — der Grund
-    nennt den Harness, damit das UI "Hermes bietet keine Denkstufe an" sagen
-    kann statt "Terminal fehlt"."""
+    """Hermes before the upstream PR: state file freshly there, but no
+    thinking level on offer. That is NOT ``acp_state_missing`` — the reason
+    names the harness, so that the UI can say "Hermes offers no thinking level"
+    instead of "terminal missing"."""
     from app.services import agent_chat_input
 
     _state(monkeypatch, [])
@@ -575,8 +575,8 @@ async def test_set_effort_state_without_thinking_level_is_not_supported(
 
 
 async def test_omp_thinking_without_category_still_matches(acp_agent, fake_transport, monkeypatch):
-    """omp bleibt wie heute: die id ``thinking`` allein reicht (aeltere
-    Zustandsdateien tragen keine Kategorie)."""
+    """omp stays as today: the id ``thinking`` alone is enough (older
+    state files carry no category)."""
     from app.services import agent_chat_input
 
     _state(monkeypatch, [{"id": "thinking", "currentValue": "low",
@@ -619,8 +619,8 @@ async def test_slash_commands_without_state(acp_agent, monkeypatch):
 
 
 async def test_model_options_from_state(acp_agent, acp_state):
-    """``command`` ist der nackte Wert: der Composer schickt ihn als
-    ``/model <command>`` — ein vorangestelltes "/model " ergaebe
+    """``command`` is the bare value: the composer sends it as
+    ``/model <command>`` — a prepended "/model " would give
     ``/model /model model-b``."""
     from app.services import agent_chat_input
 
@@ -647,8 +647,8 @@ async def test_model_options_without_state(acp_agent, monkeypatch):
 
 
 async def test_router_maps_busy_to_409(auth_client, make_agent, monkeypatch):
-    """Ein zweiter Prompt waehrend eines laufenden Zugs ist kein Serverfehler,
-    sondern eine Absage, die der Composer anzeigen kann."""
+    """A second prompt during a running turn is not a server error,
+    but a refusal that the composer can display."""
     import app.routers.agent_chat as agent_chat_mod
     from app.services.agent_chat_input import AgentBusyError
 
@@ -667,8 +667,8 @@ async def test_router_maps_busy_to_409(auth_client, make_agent, monkeypatch):
 
 
 async def test_router_maps_unreachable_to_502(auth_client, make_agent, monkeypatch):
-    """Daemon tot = "da ist gerade niemand" — 502 mit eigener Begruendung,
-    nicht dieselbe 409 wie eine inhaltliche Absage."""
+    """Daemon dead = "nobody there right now" — 502 with its own reason,
+    not the same 409 as a refusal on the merits."""
     import app.routers.agent_chat as agent_chat_mod
     from app.services.acp_chat_transport import AcpChatUnreachableError
 
@@ -723,15 +723,15 @@ async def test_router_queue_clear_maps_refusals(auth_client, make_agent, monkeyp
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Adapter-Registrierung (Hermes liest das omp-Transkriptformat)
+# Adapter registration (Hermes reads the omp transcript format)
 # ══════════════════════════════════════════════════════════════════════════
 
 
 def test_hermes_uses_the_omp_transcript_adapter(tmp_path, monkeypatch):
-    """Ohne diese Registrierung waere der Hermes-Zweig in
-    ``omp_chat.resolve_transcript_dir`` toter Code: der History-Endpunkt
-    fragt IMMER ueber ``adapter_for``, und ein unbekannter Harness landet
-    beim Claude-Adapter, der fuer einen Host-Agenten nichts findet."""
+    """Without this registration the Hermes branch in
+    ``omp_chat.resolve_transcript_dir`` would be dead code: the history endpoint
+    ALWAYS asks via ``adapter_for``, and an unknown harness ends up
+    with the Claude adapter, which finds nothing for a host agent."""
     from app.services import omp_chat
     from app.services.transcript_adapters import adapter_for
 
@@ -745,9 +745,9 @@ def test_hermes_uses_the_omp_transcript_adapter(tmp_path, monkeypatch):
 
 
 async def test_agents_endpoints_expose_headless_chat(auth_client, make_agent):
-    """Das Frontend versteckt den Chat/Terminal-Umschalter anhand dieses
-    Feldes — es muss in BEIDEN Antworten stehen, Liste wie Detail. ACP ist
-    Harness-Eigenschaft (ADR-084): omp + cli-bridge genuegt, kein Listen-Knopf."""
+    """The frontend hides the chat/terminal switch based on this
+    field — it must be in BOTH responses, list as well as detail. ACP is
+    a harness property (ADR-084): omp + cli-bridge is enough, no list switch."""
     agent = await make_agent(name="Acp One", agent_runtime="cli-bridge", harness="omp")
 
     detail = await auth_client.get(f"/api/v1/agents/{agent.id}")

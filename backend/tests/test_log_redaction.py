@@ -1,14 +1,14 @@
 """Tests for secret redaction in log records.
 
-Live-Befund 26.07.2026: `httpx` loggt jede ausgehende Request-URL auf INFO —
-inklusive des Telegram-Bot-Tokens im Pfad (`api.telegram.org/bot<TOKEN>/…`),
-2723 Zeilen in 6 Stunden. `uvicorn.access` loggt eingehende Request-Zeilen
-inklusive `?token=<JWT>` (SSE/EventSource + WebSocket können keine
-Authorization-Header setzen, der Token MUSS in die Query).
+Live finding 26.07.2026: `httpx` logs every outgoing request URL at INFO —
+including the Telegram bot token in the path (`api.telegram.org/bot<TOKEN>/…`),
+2723 lines in 6 hours. `uvicorn.access` logs incoming request lines
+including `?token=<JWT>` (SSE/EventSource + WebSocket cannot set
+Authorization headers, the token MUST go into the query).
 
-Beide Logger sind fachlich nützlich und sollen an bleiben — nur die Secrets
-gehören raus. Der Filter arbeitet auf der GERENDERTEN Message, damit er auch
-uvicorn's %-Args-Formatierung erwischt.
+Both loggers are useful and should stay on — only the secrets
+have to go. The filter works on the RENDERED message, so that it also
+catches uvicorn's %-args formatting.
 """
 import logging
 
@@ -48,8 +48,8 @@ def test_redacts_telegram_bot_token_in_url(redact):
 
 
 def test_redacts_telegram_token_passed_via_args(redact):
-    """uvicorn/httpx formatieren oft per %-args — der Filter muss die
-    gerenderte Message prüfen, nicht nur record.msg."""
+    """uvicorn/httpx often format via %-args — the filter must check the
+    rendered message, not only record.msg."""
     out = redact("HTTP Request: %s %s", "POST",
                  "https://api.telegram.org/bot123456:SECRETVALUE123/sendMessage")
     assert "SECRETVALUE123" not in out
@@ -71,7 +71,7 @@ def test_redacts_token_query_param(redact):
 def test_redacts_token_param_mid_query_keeping_other_params(redact):
     out = redact('GET /api/v1/stream?token=JWTHEAD.abc.def&since=42 HTTP/1.1" 200 OK')
     assert "JWTHEAD.abc.def" not in out
-    assert "since=42" in out  # harmlose Parameter bleiben erhalten
+    assert "since=42" in out  # harmless parameters are preserved
     assert "200 OK" in out
 
 
@@ -87,7 +87,7 @@ def test_redacts_bearer_header_value(redact):
     assert "abc123def456ghi" not in out
 
 
-# ── Darf NICHTS kaputt machen ─────────────────────────────────────────────
+# ── Must not break ANYTHING ─────────────────────────────────────────────
 
 def test_leaves_ordinary_messages_untouched(redact):
     msg = 'INFO 172.18.0.7 - "GET /api/v1/agent/me/poll HTTP/1.1" 200 OK'
@@ -105,13 +105,13 @@ def test_does_not_redact_word_token_without_value(redact):
 
 
 def test_filter_never_drops_records(redact):
-    """Ein Filter, der False liefert, verschluckt die Zeile — hier nie."""
+    """A filter that returns False swallows the line — never here."""
     assert redact("anything") == "anything"
 
 
 def test_idempotent_across_multiple_handlers(redact):
-    """Mehrere Handler filtern denselben Record nacheinander — die zweite
-    Runde darf die bereits redigierte Message nicht weiter zerlegen."""
+    """Several handlers filter the same record one after another — the second
+    round must not take the already redacted message further apart."""
     f = SecretRedactingFilter()
     record = logging.LogRecord(
         name="httpx", level=logging.INFO, pathname=__file__, lineno=1,
@@ -130,13 +130,13 @@ def test_idempotent_across_multiple_handlers(redact):
 def test_install_attaches_filter_to_root_handlers():
     root = logging.getLogger()
     had = [h for h in root.handlers]
-    if not had:  # pytest kann ohne Handler laufen
+    if not had:  # pytest can run without a handler
         root.addHandler(logging.NullHandler())
     try:
         install_log_redaction()
         for handler in logging.getLogger().handlers:
             assert any(isinstance(f, SecretRedactingFilter) for f in handler.filters), (
-                f"handler {handler!r} hat keinen Redaction-Filter"
+                f"handler {handler!r} has no redaction filter"
             )
     finally:
         for handler in logging.getLogger().handlers:
@@ -154,7 +154,7 @@ def test_install_is_idempotent():
         install_log_redaction()
         for handler in root.handlers:
             filters = [f for f in handler.filters if isinstance(f, SecretRedactingFilter)]
-            assert len(filters) <= 1, "Filter wurde doppelt angehängt"
+            assert len(filters) <= 1, "Filter was attached twice"
     finally:
         for handler in root.handlers:
             for filt in list(handler.filters):
@@ -164,18 +164,18 @@ def test_install_is_idempotent():
 
 # ── Logger mit EIGENEN Handlern (uvicorn.access-Klasse) ───────────────────
 #
-# Live-Befund 26.07. NACH dem ersten Deploy: httpx-Zeilen waren redigiert,
-# uvicorn-Access-Zeilen NICHT. Grund: uvicorn konfiguriert `uvicorn.access`
-# mit einem EIGENEN Handler und `propagate=False` — der Record erreicht die
-# Root-Handler nie, an denen der Filter hing. Ein Filter am Logger selbst
-# greift dagegen fuer jeden Record, der an diesem Logger entsteht.
+# Live finding 26.07. AFTER the first deploy: httpx lines were redacted,
+# uvicorn access lines were NOT. Reason: uvicorn configures `uvicorn.access`
+# with its OWN handler and `propagate=False` — the record never reaches the
+# root handlers the filter was attached to. A filter on the logger itself,
+# in contrast, applies to every record created on that logger.
 
 def _isolated_logger(name):
     lg = logging.getLogger(name)
     lg.handlers.clear()
     lg.filters.clear()
     lg.propagate = False  # wie uvicorn.access
-    lg.setLevel(logging.INFO)  # sonst schluckt der geerbte Level die Zeile
+    lg.setLevel(logging.INFO)  # otherwise the inherited level swallows the line
     records = []
 
     class _Capture(logging.Handler):
@@ -218,13 +218,13 @@ def test_redacts_uvicorn_access_with_percent_args():
 
 
 def test_install_covers_late_configured_loggers():
-    """uvicorn kann seine Logger NACH dem App-Import konfigurieren — ein
-    erneuter install_log_redaction()-Aufruf (z.B. im lifespan-Startup) muss
-    die dann neu entstandenen Handler ebenfalls erfassen."""
+    """uvicorn may configure its loggers AFTER the app import — a
+    repeated install_log_redaction() call (e.g. in the lifespan startup) must
+    also catch the handlers created by then."""
     install_log_redaction()
     lg, records = _isolated_logger("some.late.logger")
     try:
-        install_log_redaction()  # zweiter Durchlauf nach der Handler-Anlage
+        install_log_redaction()  # second pass after the handlers were created
         lg.info("GET /x?api_key=LATESECRET")
         assert records and "LATESECRET" not in records[-1]
     finally:
@@ -251,13 +251,13 @@ def test_no_duplicate_filters_on_repeat_install():
 
 # ── record.args muss STRUKTUR behalten (uvicorn AccessFormatter) ──────────
 #
-# Live-Befund 26.07. nach #165: der Token war zwar redigiert, die Zeile kam
-# aber als "--- Logging error ---" samt Traceback statt als Access-Zeile.
-# Grund: der Filter ersetzte record.msg durch die fertige Message und leerte
-# record.args. uvicorns AccessFormatter entpackt aber genau fuenf Args
-# (client_addr, method, full_path, http_version, status_code) — mit leerem
-# Tupel wirft das Unpacking. Bei SSE/WebSocket-Requests, die den Token IMMER
-# in der Query tragen, waere das Traceback-Dauerspam gewesen.
+# Live finding 26.07. after #165: the token was redacted, but the line came
+# as "--- Logging error ---" with a traceback instead of an access line.
+# Reason: the filter replaced record.msg with the finished message and emptied
+# record.args. But uvicorn's AccessFormatter unpacks exactly five args
+# (client_addr, method, full_path, http_version, status_code) — with an empty
+# tuple the unpacking raises. For SSE/WebSocket requests, which ALWAYS carry
+# the token in the query, that would have been permanent traceback spam.
 
 class _UvicornLikeFormatter(logging.Formatter):
     """Minimaler Nachbau von uvicorn.logging.AccessFormatter: verlaesst sich
@@ -279,11 +279,11 @@ def test_args_structure_survives_redaction():
     f.filter(record)
 
     assert isinstance(record.args, tuple) and len(record.args) == 5, (
-        "uvicorn braucht genau 5 Args — der Filter darf sie nicht wegwerfen"
+        "uvicorn needs exactly 5 args — the filter must not throw them away"
     )
-    # Der Formatter muss ohne Exception durchlaufen ...
+    # The formatter must run through without an exception ...
     out = _UvicornLikeFormatter().formatMessage(record)
-    # ... und das Secret darf weg sein, der Rest lesbar bleiben.
+    # ... and the secret may be gone, the rest must stay readable.
     assert "LEAKYJWT" not in out
     assert "tasks/stream" in out and "200" in out and "1.2.3.4" in out
 
@@ -304,8 +304,8 @@ def test_dict_args_are_redacted_and_stay_a_dict():
     f = SecretRedactingFilter()
     record = logging.LogRecord(
         name="x", level=logging.INFO, pathname=__file__, lineno=1,
-        # dict muss als 1-Tupel kommen — LogRecord packt es selbst aus
-        # (direktes dict laesst schon den Konstruktor mit KeyError: 0 werfen).
+        # a dict must arrive as a 1-tuple — LogRecord unpacks it itself
+        # (a bare dict makes the constructor raise KeyError: 0).
         msg="%(url)s", args=({"url": "/x?api_key=SECRETDICT"},), exc_info=None,
     )
     f.filter(record)
@@ -314,7 +314,7 @@ def test_dict_args_are_redacted_and_stay_a_dict():
 
 
 def test_non_string_args_are_left_alone():
-    """Zahlen/None duerfen nicht zu Strings werden — sonst bricht %d."""
+    """Numbers/None must not turn into strings — otherwise %d breaks."""
     f = SecretRedactingFilter()
     record = logging.LogRecord(
         name="x", level=logging.INFO, pathname=__file__, lineno=1,
@@ -338,16 +338,16 @@ def test_secret_only_in_msg_still_redacted_without_args():
 
 # ── BEIDE realen Aufrufer zugleich (Regression-Klammer) ───────────────────
 #
-# Diese Datei hat drei Deploys gebraucht, weil jeder Fix den jeweils anderen
-# Aufrufer brach:
-#   #164 Root-Handler          -> uvicorn.access (propagate=False) ungeschuetzt
-#   #165 msg ersetzen/args leer -> uvicorns AccessFormatter warf
-#   #166 nur str-Args          -> httpx uebergibt ein URL-OBJEKT, blieb roh
-# Ab hier wird jede Aenderung gegen BEIDE Formen zugleich geprueft.
+# This file took three deploys, because each fix broke the other
+# caller:
+#   #164 root handler          -> uvicorn.access (propagate=False) unprotected
+#   #165 replace msg/empty args -> uvicorn's AccessFormatter raised
+#   #166 str args only          -> httpx passes a URL OBJECT, stayed raw
+# From here on every change is checked against BOTH forms at once.
 
 
 class _FakeURL:
-    """Steht fuer httpx.URL: kein str, Secret erst in der Textform."""
+    """Stands for httpx.URL: not a str, the secret only appears in the text form."""
 
     def __init__(self, raw):
         self._raw = raw
@@ -358,7 +358,7 @@ class _FakeURL:
 
 def test_httpx_shape_object_arg_is_redacted():
     """httpx: logger.info('HTTP Request: %s %s ...', method, request.url, ...)
-    — die URL ist ein Objekt, kein str."""
+    — the URL is an object, not a str."""
     f = SecretRedactingFilter()
     record = logging.LogRecord(
         name="httpx", level=logging.INFO, pathname=__file__, lineno=1,
@@ -372,7 +372,7 @@ def test_httpx_shape_object_arg_is_redacted():
     )
     f.filter(record)
     out = record.getMessage()
-    assert "OBJECTARGSECRET" not in out, "Objekt-Arg wurde nicht redigiert"
+    assert "OBJECTARGSECRET" not in out, "Object arg was not redacted"
     assert "api.telegram.org" in out and "getUpdates" in out and "200" in out
 
 
@@ -391,7 +391,7 @@ def test_both_callers_stay_fixed_together():
     f.filter(httpx_rec)
     assert "BOTHSECRET" not in httpx_rec.getMessage()
 
-    # 2) uvicorn — 5-Tupel muss 5-Tupel bleiben, Formatter darf nicht werfen
+    # 2) uvicorn — a 5-tuple must stay a 5-tuple, the formatter must not raise
     uvicorn_rec = logging.LogRecord(
         name="uvicorn.access", level=logging.INFO, pathname=__file__, lineno=1,
         msg='%s - "%s %s HTTP/%s" %d',
@@ -405,8 +405,8 @@ def test_both_callers_stay_fixed_together():
 
 
 def test_object_arg_without_secret_keeps_its_type():
-    """Nur anfassen, was ein Secret traegt — sonst bleibt das Objekt Objekt
-    (fremde Formatter koennen auf dem Typ bestehen)."""
+    """Only touch what carries a secret — otherwise the object stays an object
+    (foreign formatters may insist on the type)."""
     f = SecretRedactingFilter()
     url = _FakeURL("https://example.com/harmless?page=2")
     record = logging.LogRecord(
@@ -419,10 +419,10 @@ def test_object_arg_without_secret_keeps_its_type():
 
 # ── Integration gegen die ECHTEN Bibliotheken ─────────────────────────────
 #
-# Die Nachbauten oben beschreiben, wie httpx und uvicorn loggen — sie koennen
-# aber veralten, wenn die Libraries ihren Aufruf aendern. Dieser Test bindet
-# die echten Klassen ein: httpx.URL als Argument und uvicorns AccessFormatter
-# als Formatter. Bricht eine Library ihren Kontrakt, faellt es hier auf.
+# The replicas above describe how httpx and uvicorn log — but they can
+# go stale when the libraries change their call. This test pulls in
+# the real classes: httpx.URL as an argument and uvicorn's AccessFormatter
+# as the formatter. If a library breaks its contract, it shows up here.
 
 def test_integration_real_httpx_url_and_uvicorn_formatter():
     import httpx
@@ -473,7 +473,7 @@ def test_integration_real_httpx_url_and_uvicorn_formatter():
         assert "REALHTTPXSECRET" not in blob, "httpx-Objekt-Arg leakte"
         assert "REALUVICORNJWT" not in blob, "uvicorn-Query leakte"
         assert "FORMAT-FEHLER" not in blob, "Formatter ist gebrochen"
-        # Kontext muss erhalten bleiben, sonst waeren die Logs wertlos
+        # Context must be preserved, otherwise the logs would be worthless
         assert "api.telegram.org" in blob and "getUpdates" in blob
         assert "/stream" in blob and "200" in blob
     finally:

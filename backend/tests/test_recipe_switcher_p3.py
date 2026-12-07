@@ -1,19 +1,19 @@
-"""Rezept-Umschalter P3 (Entwurf 04.09.2026) — Zweibox-Start und Autostart je Box.
+"""Recipe switcher P3 (draft 04.09.2026) — two-box start and autostart per box.
 
-Was hier abgesichert wird:
-  * Migration 0193 (Quelltext-Ebene wie 0191/0192) + Modell-Ebene.
-  * ``services/recipe_env``: Platzhalter rendern (inkl. Fallback fabric→ssh),
-    unbekannter Platzhalter = Satz, `.env` idempotent schreiben, Backup nur
-    einmal, Rücklesen als Wirk-Beweis (Abweichung → 502).
-  * Duo-Start: Worker-Wahl (genannt / erster Kandidat / keiner),
-    .env-Werte, ``runtime_hosts`` mit zwei Zeilen, Verdrängung erst Worker
-    dann Head, 409/422-Fälle, ``autostart_recipe_slug`` am Head.
-  * Solo auf einer Box, die als zweite Box eines laufenden Verbunds arbeitet: 409.
-  * Autostart-API: GET/PUT, 422 bei unbekanntem Rezept, Hosts-Liste.
-  * Wächter: aus → kein Start, an + passendes Rezept → Start, an + fremdes
-    Rezept → kein Start, Duo → über den Umschalter.
+What is covered here:
+  * Migration 0193 (source-text level like 0191/0192) + model level.
+  * ``services/recipe_env``: render placeholders (incl. fallback fabric→ssh),
+    unknown placeholder = sentence, write `.env` idempotently, backup only
+    once, read-back as proof of effect (deviation → 502).
+  * Duo start: worker choice (named / first candidate / none),
+    .env values, ``runtime_hosts`` with two rows, displacement first worker
+    then head, 409/422 cases, ``autostart_recipe_slug`` on the head.
+  * Solo on a box that works as the second box of a running cluster: 409.
+  * Autostart API: GET/PUT, 422 for an unknown recipe, hosts list.
+  * Watchdog: off → no start, on + matching recipe → start, on + foreign
+    recipe → no start, duo → via the switcher.
 
-Testdaten heissen box-a / box-b / recipe-x. Kein Netz, keine Gerätedaten.
+Test data are called box-a / box-b / recipe-x. No network, no device data.
 """
 
 from __future__ import annotations
@@ -121,12 +121,12 @@ async def _viewer_headers() -> dict[str, str]:
 
 
 class _FakeBox:
-    """Eine Box, die auf SSH antwortet — merkt sich, was geschrieben wurde,
-    und liefert beim ``cat`` die Datei zurück, die daraus entstanden ist.
+    """A box that answers on SSH — remembers what was written,
+    and returns on ``cat`` the file that resulted from it.
 
-    Damit ist der `.env`-Pfad ohne Netz prüfbar: das Skript wird nicht
-    ausgeführt, aber sein VERSPRECHEN (Zeilen ersetzen/anhängen) wird
-    nachgebildet und die Rücklese-Prüfung läuft echt.
+    This makes the `.env` path testable without a network: the script is not
+    executed, but its PROMISE (replace/append lines) is
+    reproduced and the read-back check runs for real.
     """
 
     def __init__(self, initial: str = "") -> None:
@@ -210,7 +210,7 @@ async def test_model_round_trips_the_new_columns(session):
     assert recipe.env_file == ENV_FILE
     assert recipe.env_map == {"HEAD_IP": "{head_ip}"}
     host = (await session.exec(select(Host))).first()
-    # Standard ist AUS — MC startet ohne Zutun des Betreibers nichts von selbst.
+    # Default is OFF — MC does not start anything by itself without the operator's action.
     assert host.autostart_enabled is False
     assert host.autostart_recipe_slug is None
     assert host.autostart_last_attempt_at is None
@@ -250,8 +250,8 @@ def test_render_env_map_fills_every_placeholder():
 
 
 def test_fabric_ip_falls_back_to_the_ssh_address():
-    """NULL heisst „nimm ssh_host" (Migration 0192) — eine Box ohne
-    Verbund-Kabel bekommt keine erfundene Adresse, sondern die, die es gibt."""
+    """NULL means "take ssh_host" (migration 0192) — a box without a
+    cluster cable gets no invented address, but the one that exists."""
     head = Host(slug="box-a", display_name="A", kind="ssh", ssh_host="192.0.2.10")
     worker = Host(slug="box-b", display_name="B", kind="ssh", ssh_host="192.0.2.11")
     out = recipe_env.render_env_map(
@@ -265,7 +265,7 @@ def test_unknown_placeholder_is_a_sentence_not_a_crash():
     with pytest.raises(ValueError) as exc:
         recipe_env.render_env_map({"X": "{gpu_count}"}, head, None)
     assert "{gpu_count}" in str(exc.value)
-    assert "{head_ip}" in str(exc.value)  # sagt, was erlaubt WÄRE
+    assert "{head_ip}" in str(exc.value)  # says what WOULD be allowed
 
 
 def test_a_worker_placeholder_without_a_worker_is_refused():
@@ -281,8 +281,8 @@ def test_a_bad_env_key_is_refused():
 
 
 def test_tilde_survives_quoting_but_the_rest_is_quoted():
-    """``~`` gehört der Shell der BOX. Wer ihn mitquotet, sucht ein Zuhause
-    namens „~" — und schreibt die Datei woanders hin."""
+    """``~`` belongs to the shell of the BOX. Whoever quotes it too looks for a home
+    called "~" — and writes the file somewhere else."""
     assert recipe_env.quote_remote_path("~/rezept/.env") == "~/rezept/.env"
     assert recipe_env.quote_remote_path("~/mein ordner/.env") == "~/'mein ordner/.env'"
     assert recipe_env.quote_remote_path("/opt/x/.env") == "/opt/x/.env"
@@ -290,8 +290,8 @@ def test_tilde_survives_quoting_but_the_rest_is_quoted():
 
 
 def test_special_characters_never_reach_the_awk_program():
-    """Werte gehen über die Umgebung (``ENVIRON``) in awk, nicht in den
-    Programmtext — sonst löste awk Backslash-Folgen ein zweites Mal auf."""
+    """Values go into awk through the environment (``ENVIRON``), not into the
+    program text — otherwise awk would resolve backslash sequences a second time."""
     command = recipe_env._upsert_command("~/x/.env", {"K": "a b';rm -rf /"})
     assert "rm -rf /" not in command.replace("'a b'\"'\"';rm -rf /'", "")
     assert 'ENVIRON["MC_V"]' in command
@@ -323,15 +323,15 @@ async def test_upsert_is_idempotent_and_backs_up_only_once():
         first = box.content
         await recipe_env.upsert_env_file(None, ENV_FILE, {"HEAD_IP": "10.0.0.1"})
     assert box.content == first
-    # Das Backup-Kommando steht in jedem Skript, legt aber nur an, wenn keins da
-    # ist ([ -f … ] || cp) — der Test prüft die Bedingung, nicht die Zahl.
+    # The backup command is in every script, but only creates one if there is none
+    # yet ([ -f … ] || cp) — the test checks the condition, not the number.
     assert all('[ -f "$f.bak-mc" ] || cp' in c for c in box.commands if "bak-mc" in c)
 
 
 @pytest.mark.asyncio
 async def test_a_file_that_reads_back_differently_is_a_502():
-    """Wirk-Beweis: „Befehl lief durch" zählt nicht. Steht danach etwas
-    anderes da, bricht der Start ab, statt mit falschen Adressen zu starten."""
+    """Proof of effect: "command ran through" does not count. If something
+    else is there afterwards, the start aborts instead of starting with wrong addresses."""
 
     async def _lying(command: str, **kwargs):
         if command.startswith("cat "):
@@ -354,10 +354,10 @@ async def test_an_unreachable_box_is_a_502_with_a_sentence():
 
 
 def test_the_generated_script_really_works_in_a_posix_shell(tmp_path):
-    """WIRK-BEWEIS: das Skript wird hier WIRKLICH ausgeführt (/bin/sh), nicht
-    nachgebildet. Es prüft genau das, was auf der Box passieren muss —
-    ersetzen, anhängen, Rest unangetastet, Backup einmalig, Sonderzeichen
-    heil, zweiter Lauf ändert nichts."""
+    """PROOF OF EFFECT: the script is REALLY executed here (/bin/sh), not
+    reproduced. It checks exactly what has to happen on the box —
+    replace, append, rest untouched, backup only once, special characters
+    intact, second run changes nothing."""
     import subprocess
 
     target = tmp_path / ".env"
@@ -381,13 +381,13 @@ def test_the_generated_script_really_works_in_a_posix_shell(tmp_path):
     after_first = target.read_text(encoding="utf-8")
     subprocess.run(["/bin/sh", "-c", command], check=True)
     assert target.read_text(encoding="utf-8") == after_first
-    # Das Backup ist immer noch das ORIGINAL, nicht die geschriebene Fassung.
+    # The backup is still the ORIGINAL, not the written version.
     assert (tmp_path / ".env.bak-mc").read_text(encoding="utf-8") == original
 
 
 def test_the_script_refuses_a_folder_that_does_not_exist(tmp_path):
-    """MC legt keine Rezept-Ordner an — ein Tippfehler im Katalog soll
-    auffallen, statt eine `.env` im Nirgendwo zu erzeugen."""
+    """MC does not create recipe folders — a typo in the catalog should
+    stand out instead of creating an `.env` in the middle of nowhere."""
     import subprocess
 
     command = recipe_env._upsert_command(str(tmp_path / "gibt-es-nicht" / ".env"), {"K": "v"})
@@ -440,9 +440,9 @@ async def test_a_box_without_ssh_is_no_worker_candidate(auth_client, session):
 
 
 async def _start_duo(auth_client, box_a, *, slug="recipe-duo", body=None, box=None):
-    """Startet ein Duo mit gemocktem SSH und gemocktem start_runtime."""
+    """Starts a duo with mocked SSH and a mocked start_runtime."""
     box = box or _FakeBox()
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set()),
         patch("app.services.runtime_manager._ssh_run", box),
@@ -470,7 +470,7 @@ async def test_duo_start_writes_the_env_members_and_the_autostart_slug(auth_clie
     assert body["env_written"] == ["HEAD_IP", "WORKER_IP"]
     start.assert_awaited_once()
 
-    # Die .env trägt die Verbund-Adressen, nicht die SSH-Adressen.
+    # The .env carries the cluster addresses, not the SSH addresses.
     parsed = recipe_env.parse_env_text(box.content)
     assert parsed == {"HEAD_IP": "10.0.0.1", "WORKER_IP": "10.0.0.2"}
 
@@ -486,14 +486,14 @@ async def test_duo_start_writes_the_env_members_and_the_autostart_slug(auth_clie
     assert runtime.host_id == box_a.id
 
     await session.refresh(box_a)
-    # Erst der Wächter setzt das Autostart-Rezept — nach bestätigter Antwort (05.09.2026).
+    # Only the watchdog sets the autostart recipe — after a confirmed answer (05.09.2026).
     assert box_a.autostart_recipe_slug is None
 
 
 @pytest.mark.asyncio
 async def test_starting_twice_keeps_exactly_two_membership_rows(auth_client, session):
-    """Der Schreibpfad ist idempotent — sonst liefe der zweite Start in die
-    Unique-Regel (runtime_id, node_rank)."""
+    """The write path is idempotent — otherwise the second start would run into the
+    unique rule (runtime_id, node_rank)."""
     box_a = await _host(session, "box-a")
     await _host(session, "box-b", ssh_host="192.0.2.11")
     await _duo_recipe(session)
@@ -510,7 +510,7 @@ async def test_starting_twice_keeps_exactly_two_membership_rows(auth_client, ses
 @pytest.mark.asyncio
 async def test_the_named_worker_wins_over_the_default_order(auth_client, session):
     box_a = await _host(session, "box-a")
-    # box-b hätte die Worker-Rolle und käme zuerst — der Betreiber will box-c.
+    # box-b would have the worker role and come first — the operator wants box-c.
     await _host(session, "box-b", ssh_host="192.0.2.11", role="worker", ui_order=1)
     box_c = await _host(session, "box-c", ssh_host="192.0.2.12", ui_order=2)
     await _duo_recipe(session)
@@ -551,7 +551,7 @@ async def test_a_busy_named_worker_is_409_with_a_sentence(auth_client, session):
     assert resp.status_code == 409
     assert "box-b" in resp.json()["detail"]
     start.assert_not_awaited()
-    # Nur die fremde Instanz und ihre zwei Mitglieder-Zeilen — nichts Neues.
+    # Only the foreign instance and its two member rows — nothing new.
     assert [rt.slug for rt in (await session.exec(select(Runtime))).all()] == ["other-duo-on-c"]
     assert len((await session.exec(select(RuntimeHost))).all()) == 2
 
@@ -585,8 +585,8 @@ async def test_duo_start_without_env_map_is_422_and_creates_nothing(auth_client,
 
 @pytest.mark.asyncio
 async def test_an_unreachable_worker_stops_the_start_before_anything_is_freed(auth_client, session):
-    """Erreichbarkeit VOR der Verdrängung — sonst wäre das laufende Modell tot
-    und der Verbund nie gestartet (Vorfall-Muster 03.09.2026)."""
+    """Reachability BEFORE the displacement — otherwise the running model would be dead
+    and the cluster never started (incident pattern 03.09.2026)."""
     box_a = await _host(session, "box-a")
     await _host(session, "box-b", ssh_host="192.0.2.11")
     await _duo_recipe(session)
@@ -609,9 +609,9 @@ async def test_an_unreachable_worker_stops_the_start_before_anything_is_freed(au
 
 @pytest.mark.asyncio
 async def test_the_worker_is_freed_before_the_head(auth_client, session):
-    """Reihenfolge: erst die zweite Box, dann der Head (den räumt
-    ``start_runtime`` selbst). Andersherum stünde der Head leer, während die
-    Worker-Box noch das alte Modell hält."""
+    """Order: first the second box, then the head (which
+    ``start_runtime`` clears itself). The other way round the head would stand empty while the
+    worker box still holds the old model."""
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     await _duo_recipe(session)
@@ -625,7 +625,7 @@ async def test_the_worker_is_freed_before_the_head(auth_client, session):
 
     async def _start(runtime, **kwargs):
         order.append("start")
-        return {"ok": True, "message": "läuft an"}
+        return {"ok": True, "message": "starting"}
 
     with (
         _probe(set()),
@@ -641,8 +641,8 @@ async def test_the_worker_is_freed_before_the_head(auth_client, session):
 
 @pytest.mark.asyncio
 async def test_ensure_exclusive_host_sees_a_verbund_member_on_the_target_box(session):
-    """Die Verdrängung muss ``runtime_hosts`` kennen: eine Box wird auch von
-    einem Verbund belegt, dessen Head woanders steht."""
+    """The displacement must know ``runtime_hosts``: a box is also occupied by
+    a cluster whose head is elsewhere."""
     from app.services import runtime_manager
 
     box_a = await _host(session, "box-a")
@@ -674,7 +674,7 @@ async def test_ensure_exclusive_host_sees_a_verbund_member_on_the_target_box(ses
     assert stopped == ["verbund-a"]
 
 
-# ── 6. Solo auf einer Verbund-Box ────────────────────────────────────────────
+# ── 6. Solo on a cluster box ─────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -697,7 +697,7 @@ async def test_solo_on_a_box_that_serves_as_a_worker_is_409(auth_client, session
 
 @pytest.mark.asyncio
 async def test_a_stopped_verbund_does_not_block_the_worker_box(auth_client, session):
-    """Belegt ist nur, was LÄUFT — eine tote Verbund-Zeile sperrt nichts."""
+    """Only what is RUNNING counts as occupied — a dead cluster row blocks nothing."""
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     verbund = await _runtime(session, "verbund-a", box_a)
@@ -705,7 +705,7 @@ async def test_a_stopped_verbund_does_not_block_the_worker_box(auth_client, sess
     await session.commit()
     await _recipe(session, "recipe-solo")
 
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_b.id}/recipes/recipe-solo/start")
 
@@ -717,12 +717,12 @@ async def test_a_stopped_verbund_does_not_block_the_worker_box(auth_client, sess
 async def test_a_solo_start_also_remembers_the_recipe_on_the_box(auth_client, session):
     box_a = await _host(session, "box-a")
     await _recipe(session, "recipe-x")
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
     assert resp.status_code == 200
     await session.refresh(box_a)
-    # Ein Klick allein merkt nichts — erst die bestätigte Antwort (05.09.2026).
+    # A click alone remembers nothing — only the confirmed answer does (05.09.2026).
     assert box_a.autostart_recipe_slug is None
     assert box_a.autostart_enabled is False
 
@@ -755,7 +755,7 @@ async def test_autostart_get_and_put_round_trip(auth_client, session):
 
     off = await auth_client.put(f"/api/v1/hosts/{box_a.id}/autostart", json={"enabled": False})
     assert off.json()["enabled"] is False
-    # Das Rezept bleibt gemerkt, auch wenn der Schalter aus ist.
+    # The recipe stays remembered, even if the switch is off.
     assert off.json()["recipe_slug"] == "recipe-x"
 
 
@@ -799,8 +799,8 @@ async def test_hosts_list_carries_the_two_autostart_fields(auth_client, session)
 
 @pytest.mark.asyncio
 async def test_autostart_put_is_admin_only(auth_client, session):
-    """Lesen darf jeder, schalten nur ein Admin — dieselbe Regel wie beim
-    Rezept-Start: hier wird entschieden, ob eine Box Befehle bekommt."""
+    """Anyone may read, only an admin may switch — the same rule as for the
+    recipe start: this decides whether a box receives commands."""
     box_a = await _host(session, "box-a")
     headers = await _viewer_headers()
     assert (await auth_client.get(f"/api/v1/hosts/{box_a.id}/autostart", headers=headers)).status_code == 200
@@ -815,7 +815,7 @@ async def test_autostart_on_an_unknown_box_is_404(auth_client):
     assert (await auth_client.get("/api/v1/hosts/box-z/autostart")).status_code == 404
 
 
-# ── 8. Wächter ───────────────────────────────────────────────────────────────
+# ── 8. Watchdog ──────────────────────────────────────────────────────────────
 
 
 def _fake_get_redis(fake_redis):
@@ -855,10 +855,10 @@ async def _watcher_setup(session, *, enabled: bool, recipe_slug: str | None = "r
 
 @pytest.mark.asyncio
 async def test_watcher_does_not_revive_when_the_switch_is_off(async_session, fake_redis):
-    """MARKS AUS-SCHALTER: keine Wiederbelebung, egal wie lange die Runtime
-    schon tot ist. Das ersetzt den alten runtimes.enabled=false-Trick."""
+    """THE OPERATOR'S OFF SWITCH: no revival, no matter how long the runtime
+    has been dead. This replaces the old runtimes.enabled=false trick."""
     await _watcher_setup(async_session, enabled=False)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     await _run_watcher(async_session, fake_redis, start_mock=start)
     start.assert_not_awaited()
 
@@ -866,7 +866,7 @@ async def test_watcher_does_not_revive_when_the_switch_is_off(async_session, fak
 @pytest.mark.asyncio
 async def test_watcher_revives_the_hosts_own_recipe_when_the_switch_is_on(async_session, fake_redis):
     box_a, _ = await _watcher_setup(async_session, enabled=True)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     await _run_watcher(async_session, fake_redis, start_mock=start)
     start.assert_awaited_once()
 
@@ -877,8 +877,8 @@ async def test_watcher_revives_the_hosts_own_recipe_when_the_switch_is_on(async_
 
 @pytest.mark.asyncio
 async def test_watcher_never_revives_a_foreign_runtime_on_the_box(async_session, fake_redis):
-    """Der Schalter gilt für EIN Rezept — nicht für alles, was auf der Box
-    ausfällt."""
+    """The switch applies to ONE recipe — not to everything that fails
+    on the box."""
     await _recipe(async_session, "recipe-x")
     box_a = await _host(
         async_session, "box-a", autostart_enabled=True, autostart_recipe_slug="recipe-x"
@@ -888,7 +888,7 @@ async def test_watcher_never_revives_a_foreign_runtime_on_the_box(async_session,
         model_identifier="org/anderes",
         topology={"nodes": 1, "recipe_slug": "recipe-y"},
     )
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     await _run_watcher(async_session, fake_redis, start_mock=start)
     start.assert_not_awaited()
 
@@ -915,7 +915,7 @@ async def test_watcher_starts_a_verbund_through_the_recipe_switcher(async_sessio
     )
 
     switcher = AsyncMock(return_value={"ok": True, "message": "Verbund startet"})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.recipe_switcher.start_recipe_on_host", switcher):
         await _run_watcher(async_session, fake_redis, start_mock=start)
 
@@ -940,7 +940,7 @@ async def test_the_global_kill_switch_still_wins(async_session, fake_redis):
     from app.config import settings
 
     await _watcher_setup(async_session, enabled=True)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     original = settings.runtime_auto_recovery_enabled
     settings.runtime_auto_recovery_enabled = False
     try:
@@ -953,7 +953,7 @@ async def test_the_global_kill_switch_still_wins(async_session, fake_redis):
 @pytest.mark.asyncio
 async def test_the_cooldown_claim_still_limits_it_to_one_attempt(async_session, fake_redis):
     _, rt = await _watcher_setup(async_session, enabled=True)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     await _run_watcher(async_session, fake_redis, start_mock=start, ticks=UNREACHABLE_EVENT_THRESHOLD + 4)
     start.assert_awaited_once()
     assert await fake_redis.get(RedisKeys.runtime_recovery_cooldown(rt.slug)) is not None
@@ -995,21 +995,21 @@ def test_recipe_spec_round_trips_env_file_and_env_map_and_an_update_moves_them()
     )
     assert local_registry._apply_update(row, moved) is True
     assert row.env_map == {"HEAD_IP": "{head_fabric_ip}"}
-    # Und die Engine-Tuning-Spalte bleibt davon unberührt (zwei Felder, ein Name
-    # war die Falle: `env` = Tuning, `env_map` = Adressen).
+    # And the engine tuning column stays untouched by this (two fields, one name
+    # was the trap: `env` = tuning, `env_map` = addresses).
     assert row.env is None
 
 
 # ---------------------------------------------------------------------------
-# Nachlese 04.09.2026 (Live-Befunde nach dem P3-Deploy)
+# Follow-up 04.09.2026 (live findings after the P3 deploy)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_explicit_backlink_beats_a_matching_model_identifier(auth_client, session):
-    """Zwei Rezepte auf demselben Port: der Wächter hatte der GESTOPPTEN
-    Instanz das Modell der laufenden zugeschrieben. Ihr Rückverweis zeigt aber
-    auf ein anderes Rezept — damit ist sie nie unsere Instanz."""
+    """Two recipes on the same port: the watchdog had attributed the model of the running
+    instance to the STOPPED one. Its back-reference points to
+    another recipe, though — so it is never our instance."""
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     duo = await _duo_recipe(session, "recipe-duo", model_identifier="org/shared-model")
@@ -1038,8 +1038,8 @@ async def test_explicit_backlink_beats_a_matching_model_identifier(auth_client, 
 
 @pytest.mark.asyncio
 async def test_worker_of_a_foreign_duo_is_not_a_candidate(auth_client, session):
-    """Belegt ein Verbund mit ANDEREM Head die Box, bleibt sie tabu — nur die
-    Belegung durch den eigenen Vorgänger ist verdrängbar."""
+    """If a cluster with a DIFFERENT head occupies the box, it stays taboo — only
+    occupation by the own predecessor can be displaced."""
     box_a = await _host(session, "box-a")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     box_c = await _host(session, "box-c", ssh_host="192.0.2.12")
@@ -1059,8 +1059,8 @@ async def test_worker_of_a_foreign_duo_is_not_a_candidate(auth_client, session):
 
 @pytest.mark.asyncio
 async def test_drift_guard_never_trusts_a_host_engine_without_anchor(session):
-    """ssh_process ohne Handle: kein Beleg, dass diese Instanz antwortet —
-    also folgt der Wächter dem gemeldeten Modell NICHT."""
+    """ssh_process without a handle: no proof that this instance answers —
+    so the watchdog does NOT follow the reported model."""
     box_a = await _host(session, "box-a")
     no_anchor = await _runtime(session, "no-anchor", box_a, runtime_type="ssh_process")
     docker_no_anchor = await _runtime(session, "docker-no-anchor", box_a, container_name=None)
@@ -1071,9 +1071,9 @@ async def test_drift_guard_never_trusts_a_host_engine_without_anchor(session):
 
 @pytest.mark.asyncio
 async def test_eviction_of_a_running_duo_uses_its_stop_command_not_docker_stop(session):
-    """Ein laufender Verbund wird über seinen eigenen Stopp-Befehl verdrängt —
-    nur der kennt die Worker-Box. docker stop am Head liesse den Worker als
-    Waise zurück (Live 04.09.2026)."""
+    """A running cluster is displaced via its own stop command —
+    only that one knows the worker box. docker stop on the head would leave the worker as an
+    orphan (live 04.09.2026)."""
     from app.services import runtime_manager
 
     box_a = await _host(session, "box-a")
@@ -1106,9 +1106,9 @@ async def test_eviction_of_a_running_duo_uses_its_stop_command_not_docker_stop(s
 
 @pytest.mark.asyncio
 async def test_autostart_recipe_follows_the_confirmed_answer(async_session, fake_redis):
-    """Erst wenn die neue Instanz nachweislich antwortet, wechselt das
-    Autostart-Rezept der Box — ein gescheiterter Start lässt den Vorgänger
-    stehen (Live 05.09.2026: DeepSeek fiel, GLM kam nie zurück)."""
+    """Only once the new instance demonstrably answers does the box's
+    autostart recipe change — a failed start leaves the predecessor
+    standing (live 05.09.2026: DeepSeek fell, GLM never came back)."""
     box_a = await _host(async_session, "box-a", autostart_enabled=True, autostart_recipe_slug="recipe-old")
     await _runtime(
         async_session, "new-instance", box_a, container_name="new-head",
@@ -1126,8 +1126,8 @@ async def test_autostart_recipe_follows_the_confirmed_answer(async_session, fake
 
 @pytest.mark.asyncio
 async def test_a_neighbours_answer_does_not_move_the_autostart_recipe(async_session, fake_redis):
-    """Antwortet auf dem Port der Nachbar (Anker dieser Instanz läuft nicht),
-    bleibt das Autostart-Rezept, wie es war."""
+    """If the neighbour answers on the port (the anchor of this instance is not running),
+    the autostart recipe stays as it was."""
     box_a = await _host(async_session, "box-a", autostart_enabled=True, autostart_recipe_slug="recipe-old")
     await _runtime(
         async_session, "stopped-instance", box_a, container_name="stopped-head",

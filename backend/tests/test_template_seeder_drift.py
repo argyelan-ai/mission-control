@@ -25,13 +25,13 @@ def test_all_builtin_templates_use_default_scopes():
         try:
             role = AgentRole(role_name)
         except ValueError:
-            pytest.fail(f"Template {spec['name']!r} hat unbekanntes role={role_name!r}")
+            pytest.fail(f"Template {spec['name']!r} has unknown role={role_name!r}")
 
         expected = sorted(DEFAULT_SCOPES[role])
         actual = sorted(spec["scopes"])
         assert actual == expected, (
-            f"Template {spec['name']!r} (role={role_name}) hat scopes "
-            f"die von DEFAULT_SCOPES abweichen.\n"
+            f"Template {spec['name']!r} (role={role_name}) has scopes "
+            f"that differ from DEFAULT_SCOPES.\n"
             f"  Spec   : {actual}\n"
             f"  Default: {expected}\n"
             f"Fix: scopes=get_default_scopes({role_name!r}) in template_seeder.py"
@@ -57,7 +57,7 @@ def test_credentials_read_scope_in_expected_roles():
     }
     assert roles_with_cred_read == expected, (
         f"credentials:read Verteilung weicht ab.\n"
-        f"  Aktuell : {sorted(r.value for r in roles_with_cred_read)}\n"
-        f"  Erwartet: {sorted(r.value for r in expected)}\n"
-        f"Wenn Aenderung gewuenscht: hier den expected-Set anpassen."
+        f"  Current : {sorted(r.value for r in roles_with_cred_read)}\n"
+        f"  Expected: {sorted(r.value for r in expected)}\n"
+        f"If the change is intended: adjust the expected set here."
     )

@@ -1,6 +1,6 @@
 """The operator drops a file in Slack — MC takes it as a reference (§3D).
 
-Before this feature a shared PDF got a "kann ich hier noch nicht annehmen"
+Before this feature a shared PDF got a "cannot accept this here yet"
 reply. Now it becomes a ReferenceFile: in a task thread it belongs to the
 task, top-level in the chat it belongs to the routed agent (usually Boss —
 the new ``agent_id`` owner, migration 0172). The agent reads it straight off
@@ -29,7 +29,7 @@ from tests.conftest import test_engine
 
 @pytest.fixture
 def refs_root(tmp_path, monkeypatch):
-    """Alle mc_home()-Aufrufe auf ein Temp-Verzeichnis umbiegen."""
+    """Redirect all mc_home() calls to a temp directory."""
     from app.config import settings
     monkeypatch.setattr(settings, "home_host", str(tmp_path))
     return tmp_path / ".mc" / "references"

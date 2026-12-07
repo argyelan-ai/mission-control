@@ -52,7 +52,7 @@ def root_event(text="Hey Boss, bitte Film X holen", ts=ROOT_TS, **kw) -> dict:
     return event
 
 
-def thread_reply_event(thread_ts, text="und bitte auf Deutsch", ts="1753699200.000900"):
+def thread_reply_event(thread_ts, text="and please in German", ts="1753699200.000900"):
     return root_event(text=text, ts=ts, thread_ts=thread_ts)
 
 
@@ -119,7 +119,7 @@ async def test_a_second_root_message_opens_a_second_conversation(
     await _agent(async_session, "Boss")
     await ingest_slack_event(root_event(), adapter=adapter, session=async_session)
     await ingest_slack_event(
-        root_event(text="Noch was: Backup pruefen", ts="1753699300.000200"),
+        root_event(text="One more thing: check backup", ts="1753699300.000200"),
         adapter=adapter,
         session=async_session,
     )
@@ -219,7 +219,7 @@ async def test_agent_reply_on_a_chat_thread_mirrors_as_slack_thread_reply(
         thread_id=thread.id,
         sender_type="agent",
         sender_id=boss.id,
-        body="Erledigt — Film liegt auf dem NAS.",
+        body="Done — film is on the NAS.",
         mirror_to_telegram=False,
     )
     assert await mirror_message(async_session, message, adapter) is True
@@ -240,7 +240,7 @@ async def test_dm_threads_still_speak_in_the_channel_root(async_session, adapter
     assert await adapter.ensure_room(async_session, dm) == GENERAL_ROOM
 
 
-# ── 3. Scope: the conversation reaches its agent (Hören = Sprechen) ───────
+# ── 3. Scope: the conversation reaches its agent (listening = speaking) ───────
 
 
 @pytest.mark.asyncio

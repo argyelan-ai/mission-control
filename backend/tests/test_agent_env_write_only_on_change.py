@@ -124,7 +124,7 @@ def test_non_ascii_content_converges_after_one_write(tmp_path):
     from app.services.agent_env_writer import write_env_file_if_changed
 
     path = tmp_path / "agent.env"
-    content = "LABEL='Grüße – ok ✓'\n"
+    content = "LABEL='Grüße – ok ✓'\n"  # lang-de-ok: non-ASCII round-trip data
 
     assert write_env_file_if_changed(path, content) is True
     assert path.read_bytes() == content.encode("utf-8")

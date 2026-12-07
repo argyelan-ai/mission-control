@@ -1,11 +1,11 @@
-"""list_tasks erreicht auch abgeschlossene Tasks.
+"""list_tasks also reaches finished tasks.
 
-Bug #2 der Welle A+B: list_open_tasks filterte client-seitig auf
-inbox|in_progress|blocked|review — "done" fiel raus und war fuer Jarvis
-unerreichbar, obwohl das Backend ?status=done kann.
+Bug #2 of wave A+B: list_open_tasks filtered client-side to
+inbox|in_progress|blocked|review — "done" dropped out and was
+unreachable for Jarvis, although the backend supports ?status=done.
 
-Das Modul liegt ausserhalb des backend-Trees (kein editable install), deshalb
-laden wir es per importlib wie in test_voice_worker_mc_client.py.
+The module lies outside the backend tree (no editable install), so
+we load it via importlib as in test_voice_worker_mc_client.py.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ async def test_list_tasks_passes_status_to_backend(mc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_list_tasks_default_is_open_only(mc, monkeypatch):
-    """Ohne status bleibt das Verhalten wie bisher: nur offene Tasks."""
+    """Without a status the behaviour stays as before: only open tasks."""
     seen = {}
 
     async def fake_get(url, params=None):
@@ -104,7 +104,7 @@ async def test_list_tasks_respects_limit(mc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_limit_is_clamped_to_backend_maximum(mc, monkeypatch):
-    """Das Backend deckelt limit bei 200 (le=200) — wir schicken nie mehr."""
+    """The backend caps limit at 200 (le=200) — we never send more."""
     seen = {}
 
     async def fake_get(url, params=None):
@@ -118,7 +118,7 @@ async def test_limit_is_clamped_to_backend_maximum(mc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_list_open_tasks_alias_still_works(mc, monkeypatch):
-    """tools.py:_show_task ruft weiterhin list_open_tasks() auf."""
+    """tools.py:_show_task still calls list_open_tasks()."""
     async def fake_get(url, params=None):
         return _FakeResponse([
             {"id": "a", "title": "Offen", "status": "review"},

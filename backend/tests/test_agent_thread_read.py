@@ -297,10 +297,10 @@ async def test_reading_is_not_comm_v2_gated(client: AsyncClient, async_session):
     await async_session.commit()
 
     await post_message(async_session, thread_id=thread.id, sender_type="user",
-                       message_type="message", body="sichtbar auch ohne pilot")
+                       message_type="message", body="visible even without pilot")
 
     body = (await _thread(client, token)).json()
-    assert [m["body"] for m in body["messages"]] == ["sichtbar auch ohne pilot"]
+    assert [m["body"] for m in body["messages"]] == ["visible even without pilot"]
 
     # …while the delivery path stays gated, unchanged.
     inbox = await client.get("/api/v1/agent/me/inbox",

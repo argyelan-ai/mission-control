@@ -1,12 +1,12 @@
-"""Die aktive Sitzung wird am INHALT erkannt, nicht am Datei-mtime.
+"""The active session is recognised by CONTENT, not by file mtime.
 
-Hintergrund (Operator-Befund 31.08.2026, Boss): MC zeigte einen 11 Tage alten
-Chat. Ursache: eine alte Sitzungsdatei war beruehrt worden (mtime frisch) ohne
-neuen Gespraechs-Eintrag und verdeckte damit die tatsaechlich laufende Sitzung.
-Der mtime ist als Aktivitaets-Signal untauglich — der Zeitstempel des letzten
-Eintrags ist die einzige Quelle, die sagt, wann zuletzt gesprochen wurde.
+Background (operator finding 31.08.2026): MC showed an 11-day-old
+chat. Cause: an old session file had been touched (fresh mtime) without a
+new conversation entry and thereby hid the session that was actually running.
+The mtime is unsuitable as an activity signal — the timestamp of the last
+entry is the only source that says when someone last spoke.
 
-Fixtures sind getrimmte, neutralisierte Kopien des Claude-Code-Schemas.
+Fixtures are trimmed, neutralised copies of the Claude Code schema.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from app.services import transcript_chat as tc
 
 
 def _write_session(tdir, name: str, last_iso: str, *, mtime: float | None = None):
-    """Schreibt eine Sitzungsdatei mit definiertem letztem Eintrag + optionalem mtime."""
+    """Writes a session file with a defined last entry + optional mtime."""
     path = tdir / f"{name}.jsonl"
     lines = [
         {"type": "user", "uuid": f"{name}-1", "timestamp": last_iso,
@@ -33,16 +33,16 @@ def _write_session(tdir, name: str, last_iso: str, *, mtime: float | None = None
 
 
 def test_beruehrte_alte_datei_verdeckt_die_laufende_sitzung_nicht(tmp_path):
-    """Kern des Bugs: alte Datei hat den FRISCHEREN mtime, aber alten Inhalt."""
+    """Core of the bug: the old file has the FRESHER mtime, but old content."""
     jetzt = time.time()
-    alt = _write_session(tmp_path, "alt", "2026-08-20T20:43:59.000Z", mtime=jetzt)      # beruehrt!
+    alt = _write_session(tmp_path, "alt", "2026-08-20T20:43:59.000Z", mtime=jetzt)      # touched!
     aktuell = _write_session(tmp_path, "aktuell", "2026-08-31T08:51:00.000Z", mtime=jetzt - 600)
 
     result = tc.find_active_session(tmp_path)
 
     assert result is not None
     path, meta = result
-    assert path == aktuell, "die Sitzung mit dem juengsten INHALT muss gewinnen"
+    assert path == aktuell, "the session with the most recent CONTENT must win"
     assert meta["sessionId"] == "aktuell"
     assert path != alt
 
@@ -60,29 +60,29 @@ def test_ohne_beruehrung_gewinnt_weiterhin_die_juengste_sitzung(tmp_path):
 
 
 def test_datei_ohne_lesbaren_zeitstempel_faellt_auf_mtime_zurueck(tmp_path):
-    """Fremde/kaputte Formate duerfen nicht unsichtbar werden."""
+    """Foreign/broken formats must not become invisible."""
     jetzt = time.time()
     kaputt = tmp_path / "kaputt.jsonl"
-    kaputt.write_text("das ist kein json\n{ebenfalls nicht}\n", encoding="utf-8")
+    kaputt.write_text("this is not json\n{neither is this}\n", encoding="utf-8")
     os.utime(kaputt, (jetzt, jetzt))
     _write_session(tmp_path, "mit_inhalt", "2026-08-20T10:00:00.000Z", mtime=jetzt - 7200)
 
     result = tc.find_active_session(tmp_path)
 
     assert result is not None
-    # kaputt hat den frischeren mtime und keinen Inhalts-Zeitstempel -> mtime zaehlt
+    # kaputt has the fresher mtime and no content timestamp -> mtime counts
     assert result[0] == kaputt
 
 
 def test_last_entry_timestamp_liest_nur_das_dateiende(tmp_path):
-    """Grosse Dateien: es wird nur der Schwanz gelesen, der Wert stimmt trotzdem."""
+    """Large files: only the tail is read, the value is still correct."""
     path = tmp_path / "gross.jsonl"
     fuell = {"type": "system", "uuid": "x", "timestamp": "2026-01-01T00:00:00.000Z",
              "content": "x" * 500}
     letzte = {"type": "assistant", "uuid": "letzte", "timestamp": "2026-08-31T12:00:00.000Z",
               "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}}
     with path.open("w", encoding="utf-8") as fh:
-        for _ in range(400):  # deutlich groesser als das gelesene Ende
+        for _ in range(400):  # clearly larger than the tail that is read
             fh.write(json.dumps(fuell) + "\n")
         fh.write(json.dumps(letzte) + "\n")
 
@@ -99,12 +99,12 @@ def test_last_entry_timestamp_ohne_zeitstempel_ist_none(tmp_path):
 
 
 def test_last_entry_timestamp_ueberspringt_eintraege_ohne_zeitstempel(tmp_path):
-    """Die letzte Zeile kann ein Eintrag ohne timestamp sein — dann zaehlt die davor."""
+    """The last line may be an entry without a timestamp — then the one before counts."""
     path = tmp_path / "gemischt.jsonl"
     lines = [
         {"type": "assistant", "uuid": "a", "timestamp": "2026-08-31T09:00:00.000Z",
          "message": {"role": "assistant", "content": [{"type": "text", "text": "hi"}]}},
-        {"type": "summary", "uuid": "b", "summary": "kein timestamp hier"},
+        {"type": "summary", "uuid": "b", "summary": "no timestamp here"},
     ]
     path.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
 
@@ -115,10 +115,10 @@ def test_last_entry_timestamp_ueberspringt_eintraege_ohne_zeitstempel(tmp_path):
 
 
 def test_sehr_grosse_zeile_am_ende_wird_trotzdem_gefunden(tmp_path):
-    """Kritischer Review-Fund: eine einzelne Zeile kann ~1 MB gross sein
-    (ein tool_result mit Datei-Inhalt ist EIN Eintrag). Ein zu kleines
-    Lese-Fenster landet mitten darin, findet nichts und faellt still auf den
-    mtime zurueck — womit der urspruengliche Bug zurueckkaeme."""
+    """Critical review finding: a single line can be ~1 MB
+    (a tool_result with file content is ONE entry). A read window that is too small
+    lands in the middle of it, finds nothing and silently falls back to the
+    mtime — which would bring the original bug back."""
     path = tmp_path / "grosse_zeile.jsonl"
     riesig = {
         "type": "assistant", "uuid": "gross", "timestamp": "2026-08-31T12:00:00.000Z",
@@ -134,8 +134,8 @@ def test_sehr_grosse_zeile_am_ende_wird_trotzdem_gefunden(tmp_path):
 
 
 def test_grosse_datei_verdeckt_die_laufende_sitzung_nicht(tmp_path):
-    """Derselbe Fall im Zusammenspiel: alte Datei mit Riesenzeile + frischem
-    mtime darf die laufende Sitzung nicht verdecken."""
+    """The same case in combination: an old file with a giant line + fresh
+    mtime must not hide the running session."""
     jetzt = time.time()
     alt = tmp_path / "alt_gross.jsonl"
     alt.write_text(json.dumps({

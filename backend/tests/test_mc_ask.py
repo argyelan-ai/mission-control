@@ -98,7 +98,7 @@ class TestMcAsk:
 
         resp = await client.post(
             "/api/v1/agent/tasks/current/ask",
-            json={"question": "Redis oder Postgres fuer den Cache?"},
+            json={"question": "Redis or Postgres for the cache?"},
         )
 
         assert resp.status_code == 201, resp.text
@@ -112,7 +112,7 @@ class TestMcAsk:
             result = await s.exec(select(Message).where(Message.id == uuid.UUID(data["message_id"])))
             message = result.one()
             assert message.message_type == "question"
-            assert message.body == "Redis oder Postgres fuer den Cache?"
+            assert message.body == "Redis or Postgres for the cache?"
             assert message.question_meta["awaiting"] is True
             assert message.question_meta["to"] == "boss"
             assert message.question_meta["priority"] == "medium"
@@ -152,7 +152,7 @@ class TestMcAsk:
             system_msgs = [m for m in messages if m.message_type == "system"]
             assert len(system_msgs) == 1
             assert "Rex" in system_msgs[0].body
-            assert "wartet auf Antwort" in system_msgs[0].body
+            assert "wartet auf Antwort" in system_msgs[0].body  # lang-de-ok: German production text
             assert "blocking" in system_msgs[0].body
 
     async def test_requires_chat_write_scope(self, client: AsyncClient):
@@ -169,7 +169,7 @@ class TestMcAsk:
 
         resp = await client.post(
             "/api/v1/agent/tasks/current/ask",
-            json={"question": "Darf ich das?"},
+            json={"question": "May I do this?"},
         )
 
         assert resp.status_code == 403
@@ -222,7 +222,7 @@ class TestMcAsk:
 
         resp = await client.post(
             "/api/v1/agent/tasks/current/ask",
-            json={"question": "Was soll ich tun?"},
+            json={"question": "What should I do?"},
         )
 
         assert resp.status_code == 409
@@ -269,7 +269,7 @@ class TestMcAsk:
 
         resp = await client.post(
             "/api/v1/agent/tasks/current/ask",
-            json={"question": "Nur eine Frage."},
+            json={"question": "Just one question."},
         )
 
         assert resp.status_code == 201, resp.text

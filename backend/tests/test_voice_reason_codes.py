@@ -36,34 +36,34 @@ def test_file_too_large_from_telegram_reports():
 
 def test_wrapper_not_found_404():
     classify = _import_classifier()
-    assert classify("Vault-Wrapper nicht gefunden: agents/x/y.md") == "wrapper_not_found"
+    assert classify("Vault-Wrapper nicht gefunden: agents/x/y.md") == "wrapper_not_found"  # lang-de-ok: German backend detail text under test
 
 
 def test_wrapper_no_attachment_for_document_kind():
     """deliverable_kind in (document, url) → 400 with explanatory detail."""
     classify = _import_classifier()
-    detail = "Wrapper hat keinen attachment_path — kinds 'document' und 'url' haben keine Binary"
+    detail = "Wrapper hat keinen attachment_path — kinds 'document' und 'url' haben keine Binary"  # lang-de-ok: German test data
     assert classify(detail) == "wrapper_no_attachment"
 
 
 def test_attachment_missing_when_hardlink_broken():
     classify = _import_classifier()
-    assert classify("attachment fehlt auf der Disk: ../../../attachments/files/x.pdf") == "attachment_missing"
+    assert classify("attachment fehlt auf der Disk: ../../../attachments/files/x.pdf") == "attachment_missing"  # lang-de-ok: German test data
 
 
 def test_bot_unconfigured_503():
     classify = _import_classifier()
-    assert classify("Reports-Bot nicht konfiguriert. Operator muss ...") == "bot_unconfigured"
+    assert classify("Reports-Bot nicht konfiguriert. Operator muss ...") == "bot_unconfigured"  # lang-de-ok: German test data
 
 
 def test_attachment_unsafe_path_traversal():
     classify = _import_classifier()
-    assert classify("attachment_path verlaesst den Vault-Root") == "attachment_unsafe"
+    assert classify("attachment_path verlaesst den Vault-Root") == "attachment_unsafe"  # lang-de-ok: German backend detail text under test
 
 
 def test_input_mutex_when_both_deliverable_and_vault():
     classify = _import_classifier()
-    detail = "deliverable_id (Photo), document_deliverable_id (File) und vault_path schliessen sich aus"
+    detail = "deliverable_id (Photo), document_deliverable_id (File) und vault_path schliessen sich aus"  # lang-de-ok: German test data
     assert classify(detail) == "input_mutex"
 
 

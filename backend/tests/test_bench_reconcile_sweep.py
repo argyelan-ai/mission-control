@@ -163,8 +163,8 @@ async def test_sweep_one_broken_challenge_does_not_stop_the_rest(session, monkey
 @pytest.mark.asyncio
 async def test_list_shows_healed_orphan_without_opening_it(auth_client, session):
     """The acceptance: after the background sweep the LIST alone carries the
-    aborted state + reason (the UI maps it to "Abgebrochen – Auftrag
-    gelöscht"); the detail page was never requested."""
+    aborted state + reason (the UI maps it to its localized
+    "aborted – order deleted" label); the detail page was never requested."""
     ch, _ = await _seed_orphan(session)
     await orchestrator.reconcile_open_challenges()
 

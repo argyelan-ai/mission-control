@@ -239,7 +239,7 @@ async def test_patch_harness_invalid_value_422(auth_client, async_session):
         json={"harness": "foo"},
     )
     assert resp.status_code == 422
-    assert "harness muss 'claude', 'openclaude' oder 'omp' sein" in resp.text
+    assert "harness muss 'claude', 'openclaude' oder 'omp' sein" in resp.text  # lang-de-ok: German backend error text under test
 
 
 @pytest.mark.asyncio
@@ -253,7 +253,7 @@ async def test_patch_harness_only_without_runtime_422(auth_client, async_session
     )
     assert resp.status_code == 422
     assert (
-        "Agent hat keine Runtime-Bindung — Harness kann nicht gewechselt werden. Zuerst eine Runtime zuweisen."
+        "Agent hat keine Runtime-Bindung — Harness kann nicht gewechselt werden. Zuerst eine Runtime zuweisen."  # lang-de-ok: German backend error text under test
         in resp.json()["detail"]
     )
 

@@ -349,7 +349,7 @@ async def test_dispatch_escalation_notice_text_is_ascii(make_board, make_agent, 
          patch("app.services.activity.broadcast", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             await task_runner._create_dispatch_approval(
-                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
             )
 
     send.assert_awaited_once()
@@ -719,7 +719,7 @@ async def test_dispatch_escalation_notice_only_when_flag_on(
          patch("app.services.activity.broadcast", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             await task_runner._create_dispatch_approval(
-                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
             )
 
     assert await _approvals(task.id, "dispatch_escalation") == [], (
@@ -757,7 +757,7 @@ async def test_dispatch_escalation_creates_approval_when_flag_off(
          patch("app.services.activity.broadcast", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             await task_runner._create_dispatch_approval(
-                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
             )
 
     approvals = await _approvals(task.id, "dispatch_escalation")

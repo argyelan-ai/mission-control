@@ -9,8 +9,8 @@ alone left three neighbours that read no mode:
   HALTED and the update drain).
 - The ACK ladder (``task_runner._check_dispatch_ack``) then counted a card
   the system itself was holding as "not ACKed": silent retry (a new attempt)
-  at half the ACK timeout, operator escalation "kein ACK nach Dispatch" at
-  the full one. The pending ladder ("Dispatch nie zugestellt") did the same
+  at half the ACK timeout, operator escalation ("no ACK after dispatch", German text) at
+  the full one. The pending ladder ("dispatch never delivered", German text) did the same
   for a held card that was never stamped. Both now wait while the system
   mode or the MC update drain holds the card, and for one ACK timeout plus
   margin after the hold ends, so the first poll after it can deliver.

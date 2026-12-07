@@ -1,22 +1,22 @@
-"""Ein Task hat genau EINEN Task-Thread — und Briefings sind keine Inbox-Post.
+"""A task has exactly ONE task thread — and briefings are no inbox post.
 
-Live-Vorfall 2026-08-04 (Live-Beweis des Chat-Antwort-SOUL-Pakets): Der
-Dispatcher hielt sein Task-Objekt seit dem Claim; der Operator postete
-waehrenddessen eine Thread-Nachricht (legte den Task-Thread an und setzte
-``task.thread_id``). ``ensure_task_thread`` vertraute dem stale Objekt
-(``thread_id=None``) und legte einen ZWEITEN kind='task'-Thread an —
-``task.thread_id`` wurde ueberschrieben, die Operator-Nachricht war fuer den
-Agenten unsichtbar (Thread-Scope laeuft ueber ``task.thread_id``). `mc inbox`
-lieferte stattdessen das persistierte Dispatch-Briefing als "Neue Nachricht",
-und der Agent tat die gesamte Inbox als "Redelivery meines Briefings" ab.
+Live incident 2026-08-04 (live proof of the chat-reply SOUL package): the
+dispatcher had held its task object since the claim; the operator meanwhile
+posted a thread message (created the task thread and set
+``task.thread_id``). ``ensure_task_thread`` trusted the stale object
+(``thread_id=None``) and created a SECOND kind='task' thread —
+``task.thread_id`` was overwritten, the operator message was invisible to the
+agent (thread scope runs via ``task.thread_id``). `mc inbox`
+delivered the persisted dispatch briefing as "New message" instead,
+and the agent dismissed the entire inbox as "redelivery of my briefing".
 
-Drei Fixes, hier festgenagelt:
-1. ``ensure_task_thread`` sucht select-first per (kind, task_id) statt
-   ``task.thread_id`` zu vertrauen.
-2. Partieller Unique-Index ``uq_threads_task_per_task`` (Modell + Migration
-   0173) laesst das echte Rennen sauber verlieren.
-3. Briefing-Marker-Nachrichten erscheinen in keiner Zustellung (Poll + Inbox),
-   ruecken aber Cursor/Ack-Ziele weiter wie bisher.
+Three fixes, pinned here:
+1. ``ensure_task_thread`` looks up select-first by (kind, task_id) instead of
+   trusting ``task.thread_id``.
+2. Partial unique index ``uq_threads_task_per_task`` (model + migration
+   0173) makes the real race lose cleanly.
+3. Briefing marker messages appear in no delivery (poll + inbox),
+   but still advance cursor/ack targets as before.
 """
 import datetime as dt
 import uuid
@@ -71,15 +71,15 @@ async def _board_agent_task(async_session: AsyncSession, *, comm_v2: bool = True
 
 @pytest.mark.asyncio
 async def test_stale_task_object_reuses_existing_thread(async_session):
-    """Der Kern des Vorfalls: ein zweiter Aufruf mit einem Task-Objekt, dessen
-    ``thread_id`` noch None ist (stale), darf KEINEN zweiten Thread anlegen."""
+    """The core of the incident: a second call with a task object whose
+    ``thread_id`` is still None (stale) must NOT create a second thread."""
     _board, _agent, _token, task = await _board_agent_task(async_session)
 
     first = await ensure_task_thread(async_session, task)
 
-    # Staleness simulieren: das Objekt kennt den inzwischen angelegten Thread
-    # nicht (so sah der Dispatcher den Task — geladen vor dem Commit des
-    # Operator-Posts). Der alte Code lief damit in den Create-Pfad.
+    # Simulate staleness: the object does not know the thread created in the
+    # meantime (this is how the dispatcher saw the task — loaded before the commit of the
+    # operator post). The old code ran into the create path with it.
     task.thread_id = None
     second = await ensure_task_thread(async_session, task)
 
@@ -90,14 +90,14 @@ async def test_stale_task_object_reuses_existing_thread(async_session):
         )
     ).all()
     assert len(threads) == 1
-    assert task.thread_id == first.id  # das stale Objekt wurde repariert
+    assert task.thread_id == first.id  # the stale object was repaired
 
 
 @pytest.mark.asyncio
 async def test_unique_index_blocks_duplicate_task_threads(async_session):
-    """Belt-and-braces: selbst am Service vorbei verliert das Rennen jetzt an
-    der DB (Modell und Migration 0173 muessen denselben Index tragen — Tests
-    bauen die Tabellen aus dem Modell, Produktion aus der Migration)."""
+    """Belt and braces: even bypassing the service the race now loses at
+    the DB (model and migration 0173 must carry the same index — tests
+    build the tables from the model, production from the migration)."""
     _board, _agent, _token, task = await _board_agent_task(async_session)
     await ensure_task_thread(async_session, task)
 
@@ -109,7 +109,7 @@ async def test_unique_index_blocks_duplicate_task_threads(async_session):
 
 @pytest.mark.asyncio
 async def test_side_threads_stay_unrestricted(async_session):
-    """Der Index ist partiell — mehrere side-Threads pro Task bleiben erlaubt."""
+    """The index is partial — several side threads per task stay allowed."""
     _board, _agent, _token, task = await _board_agent_task(async_session)
     await ensure_task_thread(async_session, task)
 
@@ -122,10 +122,10 @@ async def test_side_threads_stay_unrestricted(async_session):
 async def test_inbox_skips_briefing_but_keeps_operator_message(
     async_session, client: AsyncClient
 ):
-    """`mc inbox` darf das persistierte Dispatch-Briefing nie als "Neue
-    Nachricht" ausliefern — die Operator-Nachricht daneben sehr wohl. Das
-    Ack-Ziel bleibt das Thread-Maximum (inkl. Briefing-Seq), damit ein Ack
-    sauber ueber alles hinwegzieht."""
+    """`mc inbox` must never deliver the persisted dispatch briefing as "New
+    message" — the operator message next to it very well. The
+    ack target stays the thread maximum (incl. briefing seq), so that an ack
+    cleanly moves past everything."""
     _board, _agent, token, task = await _board_agent_task(async_session)
     thread = await ensure_task_thread(async_session, task)
 
@@ -147,15 +147,15 @@ async def test_inbox_skips_briefing_but_keeps_operator_message(
     bodies = [m["body"] for m in data["messages"]]
     assert any("Bescheid" in b for b in bodies)
     assert not any("mc:briefing" in b for b in bodies)
-    # Ack-Ziel = hoechste seq im Thread (2), nicht nur die gelieferte (2 hier,
-    # aber der Punkt: das Briefing zaehlt fuer den Cursor weiter mit).
+    # Ack target = highest seq in the thread (2), not just the delivered one (2 here,
+    # but the point: the briefing keeps counting for the cursor).
     assert data["threads"][str(thread.id)] == 2
 
 
 @pytest.mark.asyncio
 async def test_poll_delivery_skips_briefing_too(async_session):
-    """Gleiche Regel auf dem Poll-Zustellpfad (_collect_new_messages) — beide
-    Pfade teilen den Filter, keiner darf das Briefing echoen."""
+    """Same rule on the poll delivery path (_collect_new_messages) — both
+    paths share the filter, neither may echo the briefing."""
     from app.routers.agents import _collect_new_messages
 
     _board, agent, _token, task = await _board_agent_task(async_session)

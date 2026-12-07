@@ -1,14 +1,14 @@
-"""Geräte-Steuerung — Soll-Zustand, Ist-Meldung und Ampel (Vertrag 01.09.2026).
+"""Device control — desired state, actual-state report and traffic light (contract 2026-09-01).
 
-Vorbild für Aufbau und Fixtures: tests/test_nodes_api.py (Pairing → Token →
-Heartbeat). Nur RFC-5737-Platzhalter und Fantasienamen, wie dort — das Repo
-ist öffentlich.
+Model for structure and fixtures: tests/test_nodes_api.py (pairing → token →
+heartbeat). Only RFC 5737 placeholders and made-up names, as there — the repo
+is public.
 
-Die Tests sind so gebaut, dass sie fehlschlagen KÖNNEN: der
-Rückwärtskompatibilitäts-Test vergleicht die Heartbeat-Antwort exakt (ein
-zusätzliches `desired_state: null` würde ihn rot machen), und die
-Ampel-Tests prüfen jede Farbe einzeln gegen einen Zustand, der nur diese
-eine Farbe ergeben darf.
+The tests are built so that they CAN fail: the
+backwards-compatibility test compares the heartbeat response exactly (an
+additional `desired_state: null` would turn it red), and the
+traffic-light tests check each colour individually against a state that may only yield
+that one colour.
 """
 import uuid
 from datetime import timedelta
@@ -73,13 +73,13 @@ async def _heartbeat(client, token: str, **extra):
     )
 
 
-# ── Rückwärtskompatibilität: alter Agent ohne device_state ───────────────────
+# ── Backwards compatibility: old agent without device_state ──────────────────
 
 
 @pytest.mark.asyncio
 async def test_heartbeat_without_device_state_answer_unchanged(client, auth_client):
-    """Ein alter Agent schickt kein device_state und darf KEIN neues Feld in
-    der Antwort sehen — sonst bricht sein strikter Antwort-Parser."""
+    """An old agent sends no device_state and must NOT see a new field in
+    the response — otherwise its strict response parser breaks."""
     token, host_id = await _pair(client, auth_client)
 
     resp = await _heartbeat(client, token)
@@ -92,8 +92,8 @@ async def test_heartbeat_without_device_state_answer_unchanged(client, auth_clie
 
 @pytest.mark.asyncio
 async def test_heartbeat_without_device_state_keeps_previous(client, auth_client):
-    """Ein Heartbeat ohne device_state darf den zuletzt gemeldeten Ist nicht
-    löschen — dieselbe Regel wie beim Inventar."""
+    """A heartbeat without device_state must not delete the last reported actual
+    state — the same rule as for the inventory."""
     token, host_id = await _pair(client, auth_client)
     assert (await _heartbeat(client, token, device_state=_device_state())).status_code == 200
 
@@ -105,8 +105,8 @@ async def test_heartbeat_without_device_state_keeps_previous(client, auth_client
 
 
 async def _age_last_seen(host_id: str, seconds: int = 30) -> None:
-    """Rate-Guard (5 s) umgehen, ohne zu schlafen — dasselbe Mittel wie
-    test_nodes_api für den Stale-Fall: direkt an der Zeile drehen."""
+    """Bypass the rate guard (5 s) without sleeping — the same means as
+    test_nodes_api for the stale case: turn the row directly."""
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         host = await s.get(Host, uuid.UUID(host_id))
         host.agent_last_seen_at = utcnow() - timedelta(seconds=seconds)
@@ -114,7 +114,7 @@ async def _age_last_seen(host_id: str, seconds: int = 30) -> None:
         await s.commit()
 
 
-# ── Ist-Zustand entgegennehmen ───────────────────────────────────────────────
+# ── Accept the actual state ───────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -128,12 +128,12 @@ async def test_heartbeat_with_device_state_is_stored(client, auth_client):
     assert state["device_state"]["gpu_mode"] == "eco"
     assert state["device_state"]["mtu"] == {"iface": "eth0", "value": 9000}
     assert state["device_state_updated_at"] is not None
-    # last_error war null → exclude_none lässt es weg, statt es als hartes
-    # null zu speichern (sonst würde die Ampel es als Fehler lesen können).
+    # last_error was null → exclude_none drops it, instead of storing it as a hard
+    # null (otherwise the traffic light could read it as an error).
     assert "last_error" not in state["device_state"]
 
 
-# ── Soll setzen → landet in der nächsten Heartbeat-Antwort ───────────────────
+# ── Set the desired state → ends up in the next heartbeat response ───────────
 
 
 @pytest.mark.asyncio
@@ -158,7 +158,7 @@ async def test_empty_body_clears_desired_state(client, auth_client):
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["desired_state"] is None
 
-    # Kein Soll → das Feld fällt wieder ganz aus der Antwort.
+    # No desired state → the field drops out of the response again entirely.
     assert "desired_state" not in (await _heartbeat(client, token)).json()
 
 
@@ -172,7 +172,7 @@ async def test_desired_state_slug_lookup(auth_client, client):
 
 @pytest.mark.asyncio
 async def test_desired_state_unknown_host_404(auth_client):
-    resp = await auth_client.put("/api/v1/nodes/gibt-es-nicht/device-state", json={"gpu_mode": "eco"})
+    resp = await auth_client.put("/api/v1/nodes/does-not-exist/device-state", json={"gpu_mode": "eco"})
     assert resp.status_code == 404
 
 
@@ -182,18 +182,18 @@ async def test_desired_state_unknown_host_404(auth_client):
 @pytest.mark.parametrize(
     "body",
     [
-        {"gpu_mode": "turbo"},          # nicht in der festen Liste
-        {"gpu_mode": "unknown"},        # im IST erlaubt, als BEFEHL nie
-        {"gpu_mode": "eco; reboot"},    # Shell-Anhängsel
-        {"min_free_kbytes": 999_999_999},  # weit über der Plausibilitätsgrenze
+        {"gpu_mode": "turbo"},          # not in the fixed list
+        {"gpu_mode": "unknown"},        # allowed in the ACTUAL state, never as a COMMAND
+        {"gpu_mode": "eco; reboot"},    # shell suffix
+        {"min_free_kbytes": 999_999_999},  # far above the plausibility limit
         {"min_free_kbytes": 1},
-        {"min_free_kbytes": 67_108_864},  # alter 64-GB-Deckel — seit Review M5 zu viel
-        {"min_free_kbytes": 16_777_217},  # 1 KB über dem neuen 16-GB-Deckel
+        {"min_free_kbytes": 67_108_864},  # old 64 GB cap — too much since review M5
+        {"min_free_kbytes": 16_777_217},  # 1 KB above the new 16 GB cap
         {"mtu": 70},
         {"mtu": 100_000},
         {"mtu": 1280},                    # altes IPv6-Minimum — seit Review M5 zu tief
         {"mtu": 1499},
-        {"nvidia_smi_args": "-i 0"},    # unbekanntes Feld → nie durchreichen
+        {"nvidia_smi_args": "-i 0"},    # unknown field → never pass through
     ],
 )
 @pytest.mark.asyncio
@@ -202,7 +202,7 @@ async def test_invalid_desired_state_422(client, auth_client, body):
     resp = await auth_client.put(f"/api/v1/nodes/{host_id}/device-state", json=body)
     assert resp.status_code == 422, resp.text
 
-    # Sabotage-Probe: nichts davon darf gespeichert worden sein.
+    # Sabotage probe: none of it may have been stored.
     state = (await auth_client.get(f"/api/v1/nodes/{host_id}/device-state")).json()
     assert state["desired_state"] is None
 
@@ -218,7 +218,7 @@ async def test_all_valid_gpu_modes_accepted(client, auth_client):
 
 @pytest.mark.asyncio
 async def test_set_desired_state_forbidden_for_viewer(client):
-    """Fernsteuerung ist root-nah — nur Admin, wie jeder Host-Schreibzugriff."""
+    """Remote control is close to root — admin only, like every host write access."""
     from app.auth import create_access_token
     from app.models.user import User
 
@@ -242,7 +242,7 @@ async def test_set_desired_state_unauthenticated_401(client):
     assert resp.status_code in (401, 403)
 
 
-# ── Ampel — die vier Fälle, reine Funktion ───────────────────────────────────
+# ── Traffic light — the four cases, pure function ────────────────────────────
 
 
 def test_ampel_gruen_ist_deckt_soll_und_frisch():
@@ -305,12 +305,12 @@ def test_ampel_grau_ohne_node_agent():
     assert result["reason"] == "no_agent"
 
 
-# ── Soll/Ist-Vergleich im Detail ─────────────────────────────────────────────
+# ── Desired/actual comparison in detail ─────────────────────────────────────────────
 
 
 def test_diff_ignoriert_felder_ohne_meinung():
-    """Kein Feld = keine Meinung: ein Ist im Boost-Modus ist grün, solange
-    niemand einen GPU-Modus vorgegeben hat."""
+    """No field = no opinion: an actual state in boost mode is green as long as
+    nobody has specified a GPU mode."""
     assert ds.desired_state_diff({"mtu": 9000}, _device_state(gpu_mode="boost")) == []
 
 
@@ -330,25 +330,25 @@ def test_diff_fehlendes_ist_feld_zaehlt_als_abweichung():
     assert ds.desired_state_diff({"gpu_mode": "eco"}, {}) == ["gpu_mode"]
 
 
-# ── Ampel über den Endpunkt (Ende-zu-Ende) ───────────────────────────────────
+# ── Traffic light via the endpoint (end to end) ──────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_device_state_endpoint_status_flips_red_to_green(client, auth_client):
     token, host_id = await _pair(client, auth_client)
 
-    # Frisch gepaart, nie gehärtet → rot.
+    # Freshly paired, never hardened → red.
     first = (await auth_client.get(f"/api/v1/nodes/{host_id}/device-state")).json()
     assert first["status"] == ds.STATUS_RED and first["reason"] == "no_device_state"
 
     await auth_client.put(f"/api/v1/nodes/{host_id}/device-state", json={"gpu_mode": "eco"})
 
-    # Soll gesetzt, Ist meldet noch boost → gelb.
+    # Desired state set, actual state still reports boost → yellow.
     await _heartbeat(client, token, device_state=_device_state(gpu_mode="boost"))
     yellow = (await auth_client.get(f"/api/v1/nodes/{host_id}/device-state")).json()
     assert yellow["status"] == ds.STATUS_YELLOW and yellow["diff"] == ["gpu_mode"]
 
-    # Agent hat nachgezogen → grün.
+    # Agent caught up → green.
     await _age_last_seen(host_id)
     await _heartbeat(client, token, device_state=_device_state(gpu_mode="eco"))
     green = (await auth_client.get(f"/api/v1/nodes/{host_id}/device-state")).json()
@@ -357,7 +357,7 @@ async def test_device_state_endpoint_status_flips_red_to_green(client, auth_clie
 
 @pytest.mark.asyncio
 async def test_device_state_endpoint_grey_for_host_without_agent(auth_client, async_session):
-    """Ein per SSH angelegter Host ohne Pairing hat nichts zu steuern."""
+    """A host created via SSH without pairing has nothing to control."""
     host = Host(slug="ssh-only-box", display_name="SSH Only", kind="ssh")
     async_session.add(host)
     await async_session.commit()
@@ -368,7 +368,7 @@ async def test_device_state_endpoint_grey_for_host_without_agent(auth_client, as
     assert data["status"] == ds.STATUS_GREY and data["has_agent"] is False
 
 
-# ── Listen-Endpunkt für die Geräte-Seite ─────────────────────────────────────
+# ── List endpoint for the devices page ───────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -376,8 +376,8 @@ async def test_devices_list_returns_paired_hosts_with_ampel(client, auth_client,
     token, host_id = await _pair(client, auth_client, hostname="gx10-liste")
     await _heartbeat(client, token, device_state=_device_state())
 
-    # Ein nie gepaarter SSH-Host darf NICHT in der Liste auftauchen — sonst
-    # sieht ein Cloud-Setup ohne GPU-Box eine Reihe grauer Kacheln.
+    # A never-paired SSH host must NOT show up in the list — otherwise
+    # a cloud setup without a GPU box sees a row of grey tiles.
     async_session.add(Host(slug="ssh-nicht-in-liste", display_name="SSH", kind="ssh"))
     await async_session.commit()
 
@@ -394,8 +394,8 @@ async def test_devices_list_returns_paired_hosts_with_ampel(client, auth_client,
 
 @pytest.mark.asyncio
 async def test_devices_route_not_shadowed_by_host_id(auth_client):
-    """/devices muss vor /{host_id}/device-state stehen — sonst läge hier
-    ein 404 'Host devices nicht gefunden'."""
+    """/devices must come before /{host_id}/device-state — otherwise this would
+    be a 404 'Host devices not found'."""
     resp = await auth_client.get("/api/v1/nodes/devices")
     assert resp.status_code == 200
     assert isinstance(resp.json(), list)
@@ -403,20 +403,20 @@ async def test_devices_route_not_shadowed_by_host_id(auth_client):
 
 @pytest.mark.asyncio
 async def test_device_state_carries_display_name(client, auth_client):
-    """Die Oberfläche soll die Kachel-Überschrift nicht gegen eine zweite
-    Quelle verknüpfen müssen — sonst laufen Liste und Kachel auseinander."""
-    minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={"display_name_hint": "einer echten Box Werkstatt"})).json()
+    """The UI should not have to link the tile heading against a second
+    source — otherwise list and tile drift apart."""
+    minted = (await auth_client.post("/api/v1/nodes/pairing-codes", json={"display_name_hint": "a real box workshop"})).json()
     paired = (
         await client.post("/api/v1/nodes/pair", json={"code": minted["code"], "hostname": "gx10-anzeige"})
     ).json()
 
     row = (await auth_client.get(f"/api/v1/nodes/{paired['host_id']}/device-state")).json()
-    assert row["display_name"] == "einer echten Box Werkstatt"
+    assert row["display_name"] == "a real box workshop"
     assert row["slug"] == "gx10-anzeige"
 
 
-# ── Review-Härtung 02.09.2026: M4 (stale vor pending), M5 (Grenzen), M8
-#    (leeres device_state überschreibt nicht) ──────────────────────────────
+# ── Review hardening 2026-09-02: M4 (stale before pending), M5 (limits), M8
+#    (empty device_state does not overwrite) ────────────────────────────────
 
 
 @pytest.mark.parametrize("body", [
@@ -425,8 +425,8 @@ async def test_device_state_carries_display_name(client, auth_client):
 ])
 @pytest.mark.asyncio
 async def test_boundary_values_of_the_new_limits_are_accepted(client, auth_client, body):
-    """Review M5: die Ränder der neuen Grenzen sind gültig — sonst wären sie
-    nur um eins zu eng gezogen, und niemand sähe es."""
+    """Review M5: the edges of the new limits are valid — otherwise they would be
+    drawn too tight by one, and nobody would see it."""
     _token, host_id = await _pair(client, auth_client)
     resp = await auth_client.put(f"/api/v1/nodes/{host_id}/device-state", json=body)
     assert resp.status_code == 200, resp.text
@@ -439,9 +439,9 @@ def test_limits_are_what_the_review_asked_for():
 
 
 def test_ampel_stale_schlaegt_pending():
-    """Review M4: Agent seit Minuten stumm UND Soll abweichend — vorher hiess
-    das "pending" (er arbeitet dran), was gelogen ist. Jetzt "stale", die
-    Abweichung bleibt trotzdem im diff sichtbar."""
+    """Review M4: agent silent for minutes AND desired state deviating — previously this was called
+    "pending" (it is working on it), which was a lie. Now "stale", the
+    deviation still stays visible in the diff."""
     result = ds.compute_status(
         is_agent_host=True,
         desired=_FULL_DESIRED,
@@ -454,7 +454,7 @@ def test_ampel_stale_schlaegt_pending():
 
 
 def test_ampel_pending_wenn_frisch_und_abweichend():
-    """Gegenprobe zu M4: frische Meldung + Abweichung bleibt "pending"."""
+    """Control sample for M4: fresh report + deviation stays "pending"."""
     result = ds.compute_status(
         is_agent_host=True,
         desired=_FULL_DESIRED,
@@ -474,9 +474,9 @@ def test_ampel_stale_ohne_zeitstempel_trotz_abweichung():
 
 @pytest.mark.asyncio
 async def test_empty_device_state_does_not_overwrite_a_good_one(client, auth_client):
-    """Review M8: `device_state: {}` (oder nur null-Felder) trägt keine
-    Information und darf den letzten guten Ist nicht löschen — sonst
-    springt die Ampel auf rot "nie gehärtet", obwohl nur eine Meldung leer war."""
+    """Review M8: `device_state: {}` (or only null fields) carries no
+    information and must not delete the last good actual state — otherwise
+    the traffic light jumps to red "never hardened", although only one report was empty."""
     token, host_id = await _pair(client, auth_client)
     assert (await _heartbeat(client, token, device_state=_device_state())).status_code == 200
     before = (await auth_client.get(f"/api/v1/nodes/{host_id}/device-state")).json()
@@ -494,9 +494,9 @@ async def test_empty_device_state_does_not_overwrite_a_good_one(client, auth_cli
 
 @pytest.mark.asyncio
 async def test_partial_device_state_still_overwrites(client, auth_client):
-    """Gegenprobe zu M8: ein Ist mit auch nur EINEM echten Feld ist eine
-    Meldung und ersetzt den alten (kein Feld = keine Meinung gilt pro
-    Meldung, nicht als Zusammenführung)."""
+    """Control sample for M8: an actual state with even ONE real field is a
+    report and replaces the old one (no field = no opinion applies per
+    report, not as a merge)."""
     token, host_id = await _pair(client, auth_client)
     assert (await _heartbeat(client, token, device_state=_device_state())).status_code == 200
     await _age_last_seen(host_id)

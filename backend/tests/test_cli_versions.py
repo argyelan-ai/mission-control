@@ -43,7 +43,7 @@ def test_tools_registry_has_all_tools():
     assert set(cli_versions.TOOLS.keys()) == {"openclaude", "claude", "omp", "kimi", "grok"}
     assert cli_versions.TOOLS["kimi"]["image"] == "mc-kimi-agent:latest"
     assert cli_versions.TOOLS["kimi"]["kimi_dist"] == "https://code.kimi.com/kimi-code"
-    # grok ist ein Host-Tool: kein Image, brew-Cask + Binary auf dem Mac.
+    # grok is a host tool: no image, brew cask + binary on the Mac.
     assert cli_versions.TOOLS["grok"]["host"] is True
     assert "image" not in cli_versions.TOOLS["grok"]
     assert cli_versions.TOOLS["grok"]["brew_cask"] == "grok-build"

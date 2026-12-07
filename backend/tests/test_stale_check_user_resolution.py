@@ -87,7 +87,7 @@ async def test_user_resolution_does_not_trigger_stale_promote(fake_redis):
         s.add(TaskComment(
             task_id=task.id,
             author_type="user",
-            content="**Antwort auf deine Klaerungsfrage** (vom Operator): mach so weiter.",
+            content="**Antwort auf deine Klaerungsfrage** (vom Operator): mach so weiter.",  # lang-de-ok: German production text
             comment_type="resolution",
             created_at=utcnow(),
         ))
@@ -101,9 +101,9 @@ async def test_user_resolution_does_not_trigger_stale_promote(fake_redis):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         updated = await s.get(Task, task.id)
         assert updated.status == "in_progress", (
-            f"Bug 17 regression: User-Resolution-Comment promoted task to "
-            f"{updated.status}; expected in_progress (User-Klaerungs-"
-            f"Antworten sind keine Agent-Fertig-Meldungen)."
+            f"Bug 17 regression: user-resolution comment promoted task to "
+            f"{updated.status}; expected in_progress (user clarification "
+            f"answers are not agent completion notices)."
         )
 
 
@@ -121,7 +121,7 @@ async def test_agent_resolution_still_triggers_stale_promote(fake_redis):
             task_id=task.id,
             author_type="agent",
             author_agent_id=agent.id,
-            content="Fertig, alle Tests gruen.",
+            content="Done, all tests green.",
             comment_type="resolution",
             created_at=utcnow(),
         ))

@@ -1,13 +1,13 @@
-"""Scope-Tests für Gruppen-Threads (Gruppenchat V1, PR A).
+"""Scope tests for group threads (group chat V1, PR A).
 
-Ein Gruppen-Thread (kind="group") gehört zu genau einer AgentGroup
-(agent_groups.thread_id, unique); Teilnahme steht in group_members.
+A group thread (kind="group") belongs to exactly one AgentGroup
+(agent_groups.thread_id, unique); participation is in group_members.
 
-`thread_scope.message_threads_for_agent` muss Gruppen-Threads für
-Mitglieder liefern — damit funktionieren Zustellung (/me/poll, /me/inbox)
-UND Antwort-Recht (POST /threads/{id}/messages) aus EINER Regel, beide
-Richtungen (der Docstring von thread_scope warnt exakt vor diesem
-Drift-Bug). Für Nicht-Mitglieder bleibt der Thread unsichtbar.
+`thread_scope.message_threads_for_agent` must deliver group threads for
+members — so that delivery (/me/poll, /me/inbox)
+AND the right to reply (POST /threads/{id}/messages) work from ONE rule, in both
+directions (the docstring of thread_scope warns exactly about this
+drift bug). For non-members the thread stays invisible.
 """
 import uuid
 
@@ -39,7 +39,7 @@ async def _make_agent(session: AsyncSession, name: str) -> Agent:
 async def _make_group(
     session: AsyncSession, members: list[Agent], *, lead: Agent | None = None
 ) -> tuple[AgentGroup, Thread]:
-    """Gruppe + zugehöriger Thread(kind="group") mit den Mitgliedern."""
+    """Group + associated thread (kind="group") with the members."""
     thread = Thread(kind="group", title="Testgruppe")
     session.add(thread)
     await session.commit()
@@ -48,7 +48,7 @@ async def _make_group(
     group = AgentGroup(
         thread_id=thread.id,
         name="Testgruppe",
-        goal="Eine Frage klären",
+        goal="Clarify a question",
         lead_agent_id=(lead or members[0]).id,
     )
     session.add(group)
@@ -64,8 +64,8 @@ async def _make_group(
 
 @pytest.mark.asyncio
 async def test_member_sees_group_thread_in_scope(async_session: AsyncSession):
-    """Mitglied: der Gruppen-Thread erscheint in message_threads_for_agent
-    (Zustell-Scope) — mit task=None, denn eine Gruppe hat keinen Task."""
+    """Member: the group thread appears in message_threads_for_agent
+    (delivery scope) — with task=None, because a group has no task."""
     a, b = await _make_agent(async_session, "Alpha"), await _make_agent(async_session, "Beta")
     group, thread = await _make_group(async_session, [a, b])
 
@@ -88,8 +88,8 @@ async def test_non_member_does_not_see_group_thread(async_session: AsyncSession)
 
 @pytest.mark.asyncio
 async def test_member_may_write_non_member_may_not(async_session: AsyncSession):
-    """Antwort-Recht = dieselbe Regel: Mitglied darf, Nicht-Mitglied kriegt None
-    (Router antwortet 404 — kein Ausprobieren fremder Threads)."""
+    """Right to reply = the same rule: a member may, a non-member gets None
+    (the router answers 404 — no probing of foreign threads)."""
     a, b = await _make_agent(async_session, "Alpha"), await _make_agent(async_session, "Beta")
     outsider = await _make_agent(async_session, "Gamma")
     _group, thread = await _make_group(async_session, [a, b])
@@ -100,9 +100,9 @@ async def test_member_may_write_non_member_may_not(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_removed_member_loses_scope_in_both_directions(async_session: AsyncSession):
-    """Sabotage-Probe aus dem Plan: Mitglied entfernen → weder Zustellung noch
-    Antwort-Recht. Beide Pfade laufen über dieselbe Funktion — der Test
-    dokumentiert genau das."""
+    """Sabotage probe from the plan: remove a member → neither delivery nor
+    right to reply. Both paths run through the same function — the test
+    documents exactly that."""
     a, b = await _make_agent(async_session, "Alpha"), await _make_agent(async_session, "Beta")
     group, thread = await _make_group(async_session, [a, b])
 
@@ -118,7 +118,7 @@ async def test_removed_member_loses_scope_in_both_directions(async_session: Asyn
 
 @pytest.mark.asyncio
 async def test_closed_group_thread_out_of_scope(async_session: AsyncSession):
-    """Geschlossene Gruppe (Thread.closed_at gesetzt) wird nicht mehr zugestellt."""
+    """A closed group (Thread.closed_at set) is no longer delivered."""
     import datetime as dt
 
     a, b = await _make_agent(async_session, "Alpha"), await _make_agent(async_session, "Beta")

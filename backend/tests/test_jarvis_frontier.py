@@ -148,7 +148,7 @@ async def test_complete_text_raises_when_no_key(monkeypatch):
 async def test_ask_frontier_returns_answer_with_token_cap():
     http = _FakeHTTP([_text_payload("Die Analyse ergibt X.")])
     res = await frontier.ask_frontier(
-        "Was ist besser, A oder B?", context_hint="Projektkontext",
+        "Was ist besser, A oder B?", context_hint="Projektkontext",  # lang-de-ok: German voice input
         api_key="sk", model="gpt-test", http_client=http,
     )
     assert res["ok"] is True

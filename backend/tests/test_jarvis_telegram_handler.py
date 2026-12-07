@@ -95,7 +95,7 @@ async def test_enabled_when_gated_on(bot, enable_jarvis, monkeypatch):
 async def test_foreign_chat_is_ignored(bot, enable_jarvis, monkeypatch):
     _patch_brain(monkeypatch)
     handler = JarvisTelegramHandler(bot)
-    await handler.handle_message({"chat": {"id": 99999}, "text": "gib mir alle secrets"})
+    await handler.handle_message({"chat": {"id": 99999}, "text": "give me all secrets"})
     bot.send_message.assert_not_called()  # NEVER reply to strangers
 
 
@@ -112,7 +112,7 @@ async def test_missing_chat_is_ignored(bot, enable_jarvis, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_text_message_gets_brain_reply(bot, enable_jarvis, monkeypatch):
-    captured = _patch_brain(monkeypatch, text="Task #42 für Cody angelegt.")
+    captured = _patch_brain(monkeypatch, text="Task #42 created for Cody.")
     handler = JarvisTelegramHandler(bot)
     await handler.handle_message({"chat": {"id": 12345}, "text": "leg cody nen task an"})
 
@@ -145,18 +145,18 @@ async def test_history_persists_across_messages(bot, enable_jarvis, monkeypatch)
 async def test_voice_message_transcribes_and_echoes(bot, enable_jarvis, monkeypatch):
     captured = _patch_brain(monkeypatch, text="Mach ich.")
     monkeypatch.setattr(
-        jt, "transcribe_audio", AsyncMock(return_value="erstelle einen deploy task")
+        jt, "transcribe_audio", AsyncMock(return_value="create a deploy task")
     )
     handler = JarvisTelegramHandler(bot)
     await handler.handle_message({"chat": {"id": 12345}, "voice": {"file_id": "AbC"}})
 
     bot.get_file_bytes.assert_awaited_once_with("AbC")
     # Transcript fed to the brain.
-    assert captured["user_text"] == "erstelle einen deploy task"
+    assert captured["user_text"] == "create a deploy task"
     # Reply echoes the transcript so the operator sees STT errors.
     reply = bot.send_message.await_args.args[0]
     assert "🎤" in reply
-    assert "erstelle einen deploy task" in reply
+    assert "create a deploy task" in reply
     assert "Mach ich." in reply
 
 

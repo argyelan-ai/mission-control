@@ -28,7 +28,7 @@ def test_normalize_route_keeps_patterns_only(raw, expected):
 
 @pytest.mark.parametrize(
     "raw",
-    ["", "sessions", "/a b", "/x/<script>", "/" + "a" * 80, "/a/b/c/d/e", "https://evil.example/x", "/ümlaut"],
+    ["", "sessions", "/a b", "/x/<script>", "/" + "a" * 80, "/a/b/c/d/e", "https://evil.example/x", "/ümlaut"],  # lang-de-ok: umlaut input
 )
 def test_normalize_route_rejects_free_text(raw):
     assert normalize_route(raw) is None

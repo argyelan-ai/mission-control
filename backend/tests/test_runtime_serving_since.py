@@ -1,23 +1,23 @@
-"""Laufzeit-Anzeige der Bühne — ``runtimes.serving_since`` (W3, 06.09.2026).
+"""Runtime uptime display of the stage — ``runtimes.serving_since`` (W3, 2026-09-06).
 
-Was hier abgesichert wird:
+What is secured here:
 
-  * Migration 0195 (Quelltext-Ebene): eine nullable Spalte, Downgrade nimmt
-    sie zurück, keine Datenzeilen angefasst.
-  * ``runtime_watcher._probe_one`` setzt ``serving_since`` NUR beim Übergang
-    "nicht erreichbar/unbekannt → erreichbar" (leer → jetzt), überschreibt
-    einen bereits gesetzten Wert bei einer ruhigen, weiter erfolgreichen Probe
-    NICHT, und löscht ihn bei derselben Schwelle, die auch
-    ``runtime.unreachable`` auslöst (drei aufeinanderfolgende Fehlproben).
-  * ``slot_runtimes.write_slot_state`` — der bestätigte Rezept-Start —
-    schreibt ``serving_since`` neu, weil die Slot-Zeile während der
-    Schalt-Gnadenfrist keine Fehlproben zählt und sonst die Uptime des
-    VORHERIGEN Modells zeigen würde.
-  * ``GET /runtimes/live-status`` liefert ``serving_since`` als ISO-String
-    (oder ``null``) je Zeile.
+  * Migration 0195 (source level): a nullable column, the downgrade takes
+    it back, no data rows touched.
+  * ``runtime_watcher._probe_one`` sets ``serving_since`` ONLY on the transition
+    "unreachable/unknown → reachable" (empty → now), does NOT overwrite
+    an already set value on a calm, still successful probe,
+    and clears it at the same threshold that triggers
+    ``runtime.unreachable`` (three consecutive failed probes).
+  * ``slot_runtimes.write_slot_state`` — the confirmed recipe start —
+    rewrites ``serving_since``, because the slot row counts no failed probes
+    during the switch grace period and would otherwise show the uptime of the
+    PREVIOUS model.
+  * ``GET /runtimes/live-status`` returns ``serving_since`` as an ISO string
+    (or ``null``) per row.
 
-Testdaten heissen box-a / watch-rt / cockpit-rt. Kein Netz: Health-Probe wird
-ersetzt.
+Test data are called box-a / watch-rt / cockpit-rt. No network: the health probe is
+replaced.
 """
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ def test_migration_upgrade_adds_nullable_column():
     assert table_name == "runtimes"
     assert column.name == "serving_since"
     assert column.nullable is True
-    # Additiv, kein Server-Default nötig — NULL ist der harmlose Startzustand.
+    # Additive, no server default needed — NULL is the harmless initial state.
     assert column.server_default is None
 
 
@@ -135,14 +135,14 @@ async def test_runtime_model_has_serving_since_field():
     assert rt.serving_since is None
 
 
-# ── 2. Wächter: Übergänge ─────────────────────────────────────────────────────
+# ── 2. Watcher: transitions ───────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_watcher_sets_serving_since_on_first_reachable_probe(
     async_session, fake_redis
 ):
-    """Leer → erreichbar setzt die Uhr auf jetzt."""
+    """Empty → reachable sets the clock to now."""
     rt = await _mk_rt(async_session, slug="up-rt")
     assert rt.serving_since is None
     watcher = RuntimeWatcher(interval=90)
@@ -169,7 +169,7 @@ async def test_watcher_sets_serving_since_on_first_reachable_probe(
 async def test_watcher_does_not_overwrite_existing_serving_since(
     async_session, fake_redis
 ):
-    """Eine weitere ruhige, erfolgreiche Probe rührt einen gesetzten Wert nicht an."""
+    """Another calm, successful probe does not touch a set value."""
     fixed = datetime.now(timezone.utc) - timedelta(hours=2, minutes=41)
     rt = await _mk_rt(async_session, slug="steady-rt", serving_since=fixed)
     watcher = RuntimeWatcher(interval=90)
@@ -194,8 +194,8 @@ async def test_watcher_does_not_overwrite_existing_serving_since(
 async def test_watcher_clears_serving_since_at_unreachable_threshold(
     async_session, fake_redis
 ):
-    """Erreichbar → nicht erreichbar löscht die Uhr — bei derselben Schwelle
-    wie ``runtime.unreachable`` (drei Fehlproben), nicht schon bei der ersten."""
+    """Reachable → unreachable clears the clock — at the same threshold
+    as ``runtime.unreachable`` (three failed probes), not already at the first."""
     fixed = datetime.now(timezone.utc) - timedelta(minutes=10)
     rt = await _mk_rt(async_session, slug="down-rt", serving_since=fixed)
     watcher = RuntimeWatcher(interval=90)
@@ -209,7 +209,7 @@ async def test_watcher_clears_serving_since_at_unreachable_threshold(
         for i in range(UNREACHABLE_EVENT_THRESHOLD - 1):
             await watcher.tick(session=async_session)
             await async_session.refresh(rt)
-            # Noch nicht an der Schwelle — der alte Wert bleibt stehen.
+            # Not yet at the threshold — the old value stays.
             assert rt.serving_since is not None
 
         await watcher.tick(session=async_session)  # dritte Fehlprobe: Schwelle
@@ -218,7 +218,7 @@ async def test_watcher_clears_serving_since_at_unreachable_threshold(
     assert rt.serving_since is None
 
 
-# ── 3. Slot-Zeile: bestätigter Rezept-Start ──────────────────────────────────
+# ── 3. Slot row: confirmed recipe start ──────────────────────────────────────
 
 
 async def _host_row(session, slug="box-a") -> Host:
@@ -231,12 +231,12 @@ async def _host_row(session, slug="box-a") -> Host:
 
 @pytest.mark.asyncio
 async def test_write_slot_state_sets_serving_since_on_confirmed_start(async_session):
-    """Der Umschalter setzt serving_since neu, wenn er das Ziel-Modell sofort
-    in die Slot-Zeile schreibt — unabhängig vom vorherigen Wert.
+    """The switcher sets serving_since anew when it writes the target model at once
+    into the slot row — independent of the previous value.
 
-    Sabotage-Probe: ohne diese Zeile bliebe der ALTE Wert stehen, weil die
-    Schalt-Gnadenfrist die Fehler-Schwelle des Wächters unterdrückt — die
-    Bühne zeigte dann die Uptime des Modells, das die Box gerade VERLÄSST.
+    Sabotage probe: without this line the OLD value would stay, because the
+    switch grace period suppresses the watcher's failure threshold — the
+    stage would then show the uptime of the model the box is just LEAVING.
     """
     host = await _host_row(async_session)
     stale = datetime.now(timezone.utc) - timedelta(hours=5)
@@ -267,7 +267,7 @@ async def test_write_slot_state_sets_serving_since_on_confirmed_start(async_sess
 
 @pytest.mark.asyncio
 async def test_write_slot_state_leaves_serving_since_when_no_slot(async_session):
-    """Keine Slot-Zeile auf der Box → keine Zeile, kein Absturz."""
+    """No slot row on the box → no row, no crash."""
     host = await _host_row(async_session, slug="box-b")
     result = await slot_runtimes.write_slot_state(
         async_session, host.id, model="org/whatever"
@@ -324,9 +324,9 @@ async def test_live_status_serving_since_null_when_unset(async_session, auth_cli
 
 # ── 5. Restart-Endpunkt (Review-Fund #443) ───────────────────────────────────
 #
-# ``POST /{id}/restart`` haengt dieselbe Schalt-Gnadenfrist wie ein Start —
-# und die unterdrueckt die Fehlerzaehlung, die serving_since sonst loescht.
-# Ohne den expliziten Reset im Router bliebe der alte Wert stehen.
+# ``POST /{id}/restart`` attaches the same switch grace period as a start —
+# and it suppresses the failure counting that would otherwise clear serving_since.
+# Without the explicit reset in the router the old value would stay.
 
 
 async def _stub_ok(*_args, **_kwargs):
@@ -357,8 +357,8 @@ async def test_restart_resets_serving_since_on_solo_row(async_session, auth_clie
 async def test_restart_resets_serving_since_on_slot_row_of_same_box(
     async_session, auth_client
 ):
-    """Neustart der Solo-Zeile OHNE Modellwechsel muss auch die Slot-Zeile
-    derselben Box zuruecksetzen — die Karte teilt die Uptime-Anzeige."""
+    """Restart of the solo row WITHOUT a model change must also reset the slot row
+    of the same box — the card shares the uptime display."""
     host = await _host_row(async_session, slug="box-restart")
     stale_solo = datetime.now(timezone.utc) - timedelta(hours=1)
     stale_slot = datetime.now(timezone.utc) - timedelta(hours=5)
@@ -392,8 +392,8 @@ async def test_restart_resets_serving_since_on_slot_row_of_same_box(
 
 @pytest.mark.asyncio
 async def test_restart_failure_leaves_serving_since_untouched(async_session, auth_client):
-    """Ein FEHLGESCHLAGENER Restart hat nichts bewegt — die alte Uptime bleibt
-    ehrlich stehen statt eine Zeile zu zeigen, die "seit 0 s" nicht liefen."""
+    """A FAILED restart has not moved anything — the old uptime stays
+    honest instead of showing a row that did not run "for 0 s"."""
     stale = datetime.now(timezone.utc) - timedelta(minutes=30)
     rt = await _mk_rt(
         async_session, slug="restart-fail-rt",

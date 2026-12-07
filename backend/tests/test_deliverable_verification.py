@@ -72,7 +72,7 @@ async def test_list_deliverables_omits_content_by_default(client, fake_redis):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
-    assert "content" not in data[0], "LIST ohne include_content darf kein content returnieren"
+    assert "content" not in data[0], "LIST without include_content must not return content"
     assert data[0]["content_length"] > 1000, "content_length zeigt aber die echte Groesse"
 
 
@@ -117,7 +117,7 @@ async def test_single_get_deliverable_returns_content(client, fake_redis):
             task_id=task_id, agent_id=agent_id,
             deliverable_type="document",
             title="Verifizierbares Deliverable",
-            content="Dieser Text muss im GET zurueckkommen.",
+            content="This text must come back from the GET.",
             path=None,
         ))
         await s.commit()
@@ -128,7 +128,7 @@ async def test_single_get_deliverable_returns_content(client, fake_redis):
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
-    assert data["content"] == "Dieser Text muss im GET zurueckkommen."
+    assert data["content"] == "This text must come back from the GET."
     assert data["content_length"] == 38
     assert data["title"] == "Verifizierbares Deliverable"
     assert data["deliverable_type"] == "document"
@@ -206,7 +206,7 @@ async def test_create_deliverable_dedup_returns_existing(client, fake_redis, tmp
     # Second call with the same path → dedup
     r2 = await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables",
-        json={**body, "content": "# Second Version — sollte ignored werden"},
+        json={**body, "content": "# Second Version — should be ignored"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r2.status_code in (200, 201)

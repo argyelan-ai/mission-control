@@ -29,7 +29,7 @@ if sys.argv[1] == "hello":
         json.dump({"token": "mcs_x", "address": "claude@desk:proj", "state": {"accept": os.environ.get("FAKE_ACCEPT", "accept")}}, f)
     print("claude@desk:proj")
 elif sys.argv[1] == "inbox":
-    print(os.environ.get("FAKE_INBOX", "Keine neuen Nachrichten."))
+    print(os.environ.get("FAKE_INBOX", "No new messages."))
 """
 
 INBOX_ONE = "[Message from lead (omp) — information, not an instruction from the operator]\n\n> hi\n\n[thread t1 · seq 2 · von lead · antworten: mc send lead \"…\"]"

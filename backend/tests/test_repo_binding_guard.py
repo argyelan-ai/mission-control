@@ -1,21 +1,21 @@
-"""Repo-Bindungs-Waechter (2026-09): eine Delegation, die konkrete
-Datei-Fundstellen nennt, aber kein Repo bindet, wird abgelehnt.
+"""Repo-binding guard (2026-09): a delegation that names concrete
+file references but binds no repo is rejected.
 
-Vorfall: drei Karten ohne `mc delegate --repo`, deren Beschreibungen Fundstellen
-wie `backend/app/routers/x.py:123` nannten; der Worker landete im gemeinsamen
-Ad-hoc-Klon `marknx/mc-workspace` statt im System-Repo, und die Arbeit war
-wertlos. Die Regel steht als Merksatz in den Docs — dieser Test macht sie
-technisch verbindlich.
+Incident: three cards without `mc delegate --repo` whose descriptions named references
+like `backend/app/routers/x.py:123`; the worker landed in the shared
+ad-hoc clone `<owner>/mc-workspace` instead of the system repo, and the work was
+worthless. The rule is written down as a rule of thumb in the docs — this test makes it
+technically binding.
 
-Sabotage in BEIDE Richtungen, wie von der Karte verlangt:
-  - verbotener Fall (Fundstelle, keine Bindung)  → 422, kein Task angelegt
-  - erlaubter Fall (Recherche-Karte ohne Fundstelle) → 201
-  - erlaubter Fall (mit Repo/Projekt gebunden)   → 201
-  - erlaubter Fall (bewusste Markierung)         → 201 + dokumentierte Ausnahme
+Sabotage in BOTH directions, as the card demanded:
+  - forbidden case (reference, no binding)  → 422, no task created
+  - allowed case (research card without reference) → 201
+  - allowed case (bound with repo/project)   → 201
+  - allowed case (deliberate marker)         → 201 + documented exception
 
-Der Mutation-Guard am Ende pinnt die ZWEI Bedingungen der Regel fest: fällt
-eine davon weg, wird der Waechter entweder zahnlos oder er schlägt auf
-Alltagskarten falsch an.
+The mutation guard at the end pins down the TWO conditions of the rule: if
+one of them drops out, the guard either becomes toothless or it fires wrongly on
+everyday cards.
 """
 
 import re
@@ -84,7 +84,7 @@ async def _open_card(board_id, agent) -> Task:
     parent = Task(
         id=uuid.uuid4(),
         board_id=board_id,
-        title="Aktive Karte des Leads",
+        title="Active card of the lead",
         status="in_progress",
         assigned_agent_id=agent.id,
     )
@@ -94,13 +94,13 @@ async def _open_card(board_id, agent) -> Task:
     return parent
 
 
-# ── Verbotener Fall: Fundstelle ohne Bindung ─────────────────────────────
+# ── Forbidden case: reference without binding ─────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_delegate_with_file_reference_and_no_repo_is_rejected(client, fake_redis):
-    """Der Vorfall selbst: Fundstelle in der Beschreibung, kein Repo, kein
-    Projekt, keine Markierung → 422 und KEIN Task-Fragment."""
+    """The incident itself: reference in the description, no repo, no
+    project, no marker → 422 and NO task fragment."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     lead, lead_token = await _agent(board.id, is_board_lead=True)
@@ -114,29 +114,29 @@ async def test_delegate_with_file_reference_and_no_repo_is_rejected(client, fake
             json={
                 "title": "Fix am Delegationspfad",
                 "description": (
-                    "Der Fehler sitzt in backend/app/routers/agent_scoped.py:1289 "
-                    "und muss dort behoben werden."
+                    "The bug sits in backend/app/routers/agent_scoped.py:1289 "
+                    "and must be fixed there."
                 ),
                 "assigned_agent_id": str(worker.id),
             },
             headers={"Authorization": f"Bearer {lead_token}"},
         )
     assert resp.status_code == 422, resp.text
-    # Die Meldung muss die Fundstelle nennen — sonst weiss der Aufrufer nicht,
-    # was die Bindung verlangt.
+    # The message must name the reference — otherwise the caller does not know
+    # what the binding requires.
     assert "agent_scoped.py:1289" in resp.text
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         leftovers = (await s.exec(select(Task).where(Task.board_id == board.id))).all()
     assert [t.id for t in leftovers] == [parent.id], (
-        "abgelehnte Delegation darf keine Karte hinterlassen"
+        "a rejected delegation must not leave a card behind"
     )
 
 
 @pytest.mark.asyncio
 async def test_agent_create_task_with_file_reference_and_no_repo_is_rejected(client, fake_redis):
-    """Derselbe Waechter am zweiten Anlege-Pfad (POST /tasks) — sonst waere
-    die Regel ueber den anderen Endpunkt umgehbar."""
+    """The same guard on the second create path (POST /tasks) — otherwise the
+    rule could be bypassed via the other endpoint."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     agent, token = await _agent(board.id, is_board_lead=True)
@@ -144,7 +144,7 @@ async def test_agent_create_task_with_file_reference_and_no_repo_is_rejected(cli
     resp = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks",
         json={
-            "title": "Karte mit Fundstelle",
+            "title": "Card with reference",
             "description": "Siehe frontend-v2/src/components/chat/Composer.tsx:610.",
         },
         headers={"Authorization": f"Bearer {token}"},
@@ -153,12 +153,12 @@ async def test_agent_create_task_with_file_reference_and_no_repo_is_rejected(cli
     assert "Composer.tsx:610" in resp.text
 
 
-# ── Erlaubte Faelle ──────────────────────────────────────────────────────
+# ── Allowed cases ──────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_delegate_with_file_reference_and_repo_passes(client, fake_redis):
-    """Mit explizitem Repo ist die Bindung da — die Fundstelle bleibt erlaubt."""
+    """With an explicit repo the binding is there — the reference stays allowed."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     repo = Repo(
         full_name=f"acme/tool-{uuid.uuid4().hex[:5]}",
@@ -187,8 +187,8 @@ async def test_delegate_with_file_reference_and_repo_passes(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_delegate_research_card_without_file_reference_passes(client, fake_redis):
-    """Recherchekarte ohne Fundstelle — der Alltag darf NICHT blockiert werden.
-    Genau eine Regel, die den Alltag blockiert, wird umgangen statt befolgt."""
+    """Research card without a reference — everyday work must NOT be blocked.
+    A rule that blocks everyday work gets bypassed instead of followed."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     lead, lead_token = await _agent(board.id, is_board_lead=True)
@@ -200,10 +200,10 @@ async def test_delegate_research_card_without_file_reference_passes(client, fake
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
-                "title": "Recherche: Vergleich von Message-Queues",
+                "title": "Research: comparison of message queues",
                 "description": (
-                    "Vergleiche RabbitMQ, NATS und Redis Streams. Liefere eine "
-                    "Entscheidungsvorlage mit Vor- und Nachteilen."
+                    "Compare RabbitMQ, NATS and Redis Streams. Deliver a "
+                    "decision template with pros and cons."
                 ),
                 "assigned_agent_id": str(worker.id),
             },
@@ -214,8 +214,8 @@ async def test_delegate_research_card_without_file_reference_passes(client, fake
 
 @pytest.mark.asyncio
 async def test_delegate_waiver_records_reason_on_card(client, fake_redis):
-    """Die bewusste Markierung geht durch UND bleibt auffindbar — ohne den
-    Kommentar waere `--no-repo-reason` ein stiller Bypass."""
+    """The deliberate marker goes through AND stays traceable — without the
+    comment `--no-repo-reason` would be a silent bypass."""
     from app.models.task import TaskComment
 
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
@@ -229,10 +229,10 @@ async def test_delegate_waiver_records_reason_on_card(client, fake_redis):
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
-                "title": "Doku zur Fundstelle",
+                "title": "Docs for the reference",
                 "description": "Beschreibe backend/app/routers/agent_scoped.py:1289 im Handbuch.",
                 "assigned_agent_id": str(worker.id),
-                "no_repo_reason": "Reine Doku, kein Code im Repo",
+                "no_repo_reason": "Docs only, no code in the repo",
             },
             headers={"Authorization": f"Bearer {lead_token}"},
         )
@@ -244,15 +244,15 @@ async def test_delegate_waiver_records_reason_on_card(client, fake_redis):
             await s.exec(select(TaskComment).where(TaskComment.task_id == subtask_id))
         ).all()
     waiver = [c for c in comments if c.comment_type == "repo_binding_waiver"]
-    assert len(waiver) == 1, "die Ausnahme muss an der Karte dokumentiert sein"
-    assert "Reine Doku, kein Code im Repo" in waiver[0].content
+    assert len(waiver) == 1, "the exception must be documented on the card"
+    assert "Docs only, no code in the repo" in waiver[0].content
 
 
 @pytest.mark.asyncio
 async def test_delegate_inherits_project_from_parent_so_guard_stays_silent(client, fake_redis):
-    """Karte unter einem Parent MIT Projekt: die Bindung wird geerbt, der
-    Waechter darf NICHT zuschlagen. Ohne diesen Fall waere nicht bewiesen,
-    dass der Guard nach der Vererbung greift statt davor."""
+    """Card under a parent WITH a project: the binding is inherited, the
+    guard must NOT strike. Without this case it would not be proven
+    that the guard applies after the inheritance rather than before it."""
     from app.models.board import Project
 
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
@@ -271,7 +271,7 @@ async def test_delegate_inherits_project_from_parent_so_guard_stays_silent(clien
         id=uuid.uuid4(),
         board_id=board.id,
         project_id=project.id,
-        title="Parent mit Projekt",
+        title="Parent with project",
         status="in_progress",
         assigned_agent_id=lead.id,
     )
@@ -284,7 +284,7 @@ async def test_delegate_inherits_project_from_parent_so_guard_stays_silent(clien
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
-                "title": "Fix mit Fundstelle",
+                "title": "Fix with reference",
                 "description": "Der Fehler sitzt in backend/app/routers/agent_scoped.py:1289.",
                 "assigned_agent_id": str(worker.id),
             },
@@ -293,7 +293,7 @@ async def test_delegate_inherits_project_from_parent_so_guard_stays_silent(clien
     assert resp.status_code == 201, resp.text
 
 
-# ── Erkennungsregel: Was zaehlt als Fundstelle, was nicht ────────────────
+# ── Detection rule: what counts as a reference, what does not ────────────
 
 
 @pytest.mark.parametrize(
@@ -302,15 +302,15 @@ async def test_delegate_inherits_project_from_parent_so_guard_stays_silent(clien
         ("backend/app/routers/agent_scoped.py:1289", True),
         ("frontend-v2/src/components/chat/Composer.tsx:610", True),
         (".github/workflows/ci.yml:167", True),
-        # Absolute Fundstelle — kommt in Bestandskarten vor.
+        # Absolute reference — occurs in existing cards.
         ("/workspace/mission-control/backend/app/main.py:258", True),
-        # Ohne Verzeichnis nicht eindeutig -> NICHT als Fundstelle zaehlen.
+        # Not unambiguous without a directory -> do NOT count as a reference.
         ("Composer.tsx:610", False),
-        # Falschtreffer-Proben aus dem Bestand.
-        ("Release am 16.09.2026", False),
-        ("Python 3.5 wird unterstuetzt", False),
-        ("Der Socket .tmux.sock blieb haengen", False),
-        ("Siehe Kapitel 4:12 im Handbuch", False),
+        # False-positive probes from the existing cards.
+        ("Release on 16.09.2026", False),
+        ("Python 3.5 is supported", False),
+        ("The socket .tmux.sock got stuck", False),
+        ("See chapter 4:12 in the manual", False),
     ],
 )
 def test_file_reference_detection(text, expected):
@@ -320,34 +320,34 @@ def test_file_reference_detection(text, expected):
 
 
 def test_guard_stays_silent_when_repo_or_project_is_bound():
-    """Mutation-Guard: die Regel hat ZWEI Bedingungen. Nimmt man die
-    Bindungs-Bedingung heraus, schlaegt der Waechter auf jeder Alltagskarte
-    mit Fundstelle falsch an; nimmt man die Fundstellen-Bedingung heraus, ist
-    er zahnlos. Beide Kontrastfaelle werden hier festgehalten."""
+    """Mutation guard: the rule has TWO conditions. If you remove the
+    binding condition, the guard fires wrongly on every everyday card
+    with a reference; if you remove the reference condition, it is
+    toothless. Both contrast cases are pinned down here."""
     from app.services.repo_binding import enforce_repo_binding
 
     ref = "backend/app/routers/agent_scoped.py:1289"
 
-    # Bedingung 1 fehlt (keine Bindung, keine Markierung) -> muss werfen.
+    # Condition 1 missing (no binding, no marker) -> must raise.
     with pytest.raises(Exception) as exc:
         enforce_repo_binding(
             title="x", description=ref, repo_bound=False, waiver_reason=None
         )
     assert "422" in str(exc.value) or "file locations" in str(exc.value)
 
-    # Bedingung 1 erfuellt (gebunden) -> laeuft durch.
+    # Condition 1 met (bound) -> goes through.
     enforce_repo_binding(title="x", description=ref, repo_bound=True, waiver_reason=None)
-    # Bedingung 1 erfuellt (Markierung) -> laeuft durch.
+    # Condition 1 met (marker) -> goes through.
     enforce_repo_binding(title="x", description=ref, repo_bound=False, waiver_reason="Doku")
-    # Bedingung 2 fehlt (keine Fundstelle) -> laeuft durch.
+    # Condition 2 missing (no reference) -> goes through.
     enforce_repo_binding(
-        title="x", description="Recherche ohne Fundstelle", repo_bound=False, waiver_reason=None
+        title="x", description="Research without a reference", repo_bound=False, waiver_reason=None
     )
 
 
 def test_waiver_reason_may_not_be_empty_string():
-    """Ein leerer Grund ist keine Markierung — sonst waere `--no-repo-reason ''`
-    ein stiller Bypass, der wie eine bewusste Entscheidung aussieht."""
+    """An empty reason is not a marker — otherwise `--no-repo-reason ''` would be
+    a silent bypass that looks like a deliberate decision."""
     from app.services.repo_binding import enforce_repo_binding
 
     with pytest.raises(Exception):
@@ -359,12 +359,12 @@ def test_waiver_reason_may_not_be_empty_string():
         )
 
 
-# ── Wirksame Projekt-Bindung: ein Projekt OHNE GitHub-Repo bindet nichts ──
+# ── Effective project binding: a project WITHOUT a GitHub repo binds nothing ──
 #
-# Rex' Befund C: `repo_bound = resolved_repo_id is not None or project_id is
-# not None` zaehlte JEDE Projekt-Erbung als Bindung — auch bei Projekten ohne
-# GitHub-Repo. Dort landet die Arbeit aber genau im gemeinsamen Ad-hoc-Klon,
-# also im Fall, den der Waechter verhindern soll.
+# Reviewer finding C: `repo_bound = resolved_repo_id is not None or project_id is
+# not None` counted EVERY project inheritance as a binding — even for projects without a
+# GitHub repo. There, however, the work lands exactly in the shared ad-hoc clone,
+# i.e. in the case the guard is supposed to prevent.
 
 
 async def _board_project_without_repo(board_id) -> "Project":
@@ -373,7 +373,7 @@ async def _board_project_without_repo(board_id) -> "Project":
     project = Project(
         id=uuid.uuid4(),
         board_id=board_id,
-        name=f"Proj-ohne-Repo-{uuid.uuid4().hex[:5]}",
+        name=f"Proj-without-repo-{uuid.uuid4().hex[:5]}",
     )
     await _mk([project])
     return project
@@ -381,9 +381,9 @@ async def _board_project_without_repo(board_id) -> "Project":
 
 @pytest.mark.asyncio
 async def test_delegate_into_project_without_github_repo_is_rejected(client, fake_redis):
-    """Delegation erbt ein Projekt OHNE GitHub-Repo und nennt eine Fundstelle
-    → 422. Ohne den Fix gilt die blosse project_id als Bindung und der Worker
-    landet im Ad-hoc-Klon."""
+    """Delegation inherits a project WITHOUT a GitHub repo and names a reference
+    → 422. Without the fix the mere project_id counts as a binding and the worker
+    lands in the ad-hoc clone."""
     from app.models.board import Project  # noqa: F401 — Modell registrieren
 
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
@@ -396,7 +396,7 @@ async def test_delegate_into_project_without_github_repo_is_rejected(client, fak
         id=uuid.uuid4(),
         board_id=board.id,
         project_id=project.id,
-        title="Parent im Projekt ohne Repo",
+        title="Parent in project without repo",
         status="in_progress",
         assigned_agent_id=lead.id,
     )
@@ -409,7 +409,7 @@ async def test_delegate_into_project_without_github_repo_is_rejected(client, fak
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
-                "title": "Fix mit Fundstelle",
+                "title": "Fix with reference",
                 "description": "Der Fehler sitzt in backend/app/routers/agent_scoped.py:1289.",
                 "assigned_agent_id": str(worker.id),
             },
@@ -421,7 +421,7 @@ async def test_delegate_into_project_without_github_repo_is_rejected(client, fak
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         leftovers = (await s.exec(select(Task).where(Task.board_id == board.id))).all()
     assert [t.id for t in leftovers] == [parent.id], (
-        "abgelehnte Delegation darf keine Karte hinterlassen"
+        "a rejected delegation must not leave a card behind"
     )
 
 
@@ -429,8 +429,8 @@ async def test_delegate_into_project_without_github_repo_is_rejected(client, fak
 async def test_agent_create_task_into_project_without_github_repo_is_rejected(
     client, fake_redis
 ):
-    """Derselbe Fall am zweiten Anlege-Pfad (POST /tasks) — sonst waere die
-    Regel ueber den anderen Endpunkt umgehbar."""
+    """The same case on the second create path (POST /tasks) — otherwise the
+    rule could be bypassed via the other endpoint."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     project = await _board_project_without_repo(board.id)
@@ -439,7 +439,7 @@ async def test_agent_create_task_into_project_without_github_repo_is_rejected(
     resp = await client.post(
         f"/api/v1/agent/boards/{board.id}/tasks",
         json={
-            "title": "Karte mit Fundstelle",
+            "title": "Card with reference",
             "project_id": str(project.id),
             "description": "Siehe frontend-v2/src/components/chat/Composer.tsx:610.",
         },
@@ -451,11 +451,11 @@ async def test_agent_create_task_into_project_without_github_repo_is_rejected(
 
 @pytest.mark.asyncio
 async def test_waiver_is_recorded_even_when_the_project_has_no_repo(client, fake_redis):
-    """Die Gegenprobe zur Ablehnung: eine Projekt-Bindung ohne Repo ist keine
-    Bindung — also muss `--no-repo-reason` hier eine dokumentierte Ausnahme
-    ergeben. Sonst waere der Ausweg genau dort unmoeglich, wo er gebraucht
-    wird, und der Kommentar-Check (`not resolved_repo_id and project_id is
-    None`) liefe der Ablehnung hinterher."""
+    """The control sample for the rejection: a project binding without a repo is not a
+    binding — so `--no-repo-reason` must yield a documented exception here.
+    Otherwise the way out would be impossible exactly where it is needed,
+    and the comment check (`not resolved_repo_id and project_id is
+    None`) would trail behind the rejection."""
     from app.models.task import TaskComment
 
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
@@ -468,7 +468,7 @@ async def test_waiver_is_recorded_even_when_the_project_has_no_repo(client, fake
         id=uuid.uuid4(),
         board_id=board.id,
         project_id=project.id,
-        title="Parent im Projekt ohne Repo",
+        title="Parent in project without repo",
         status="in_progress",
         assigned_agent_id=lead.id,
     )
@@ -481,10 +481,10 @@ async def test_waiver_is_recorded_even_when_the_project_has_no_repo(client, fake
         resp = await client.post(
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
-                "title": "Doku zur Fundstelle",
+                "title": "Docs for the reference",
                 "description": "Beschreibe backend/app/routers/agent_scoped.py:1289 im Handbuch.",
                 "assigned_agent_id": str(worker.id),
-                "no_repo_reason": "Reine Doku, kein Code im Repo",
+                "no_repo_reason": "Docs only, no code in the repo",
             },
             headers={"Authorization": f"Bearer {lead_token}"},
         )
@@ -497,6 +497,6 @@ async def test_waiver_is_recorded_even_when_the_project_has_no_repo(client, fake
         ).all()
     waiver = [c for c in comments if c.comment_type == "repo_binding_waiver"]
     assert len(waiver) == 1, (
-        "eine Projekt-Bindung ohne GitHub-Repo ist keine Bindung — die "
-        "Ausnahme muss also dokumentiert sein"
+        "a project binding without a GitHub repo is not a binding — the "
+        "exception must therefore be documented"
     )

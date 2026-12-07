@@ -1,14 +1,14 @@
-"""Mention-gefilterte Zustellung auf Gruppen-Threads (Gruppenchat V1, PR A).
+"""Mention-filtered delivery on group threads (group chat V1, PR A).
 
-Sturm-Schutz mechanisch (Plan §4.2): Eine Group-Message wird Mitglied X nur
-zugestellt, wenn X in message.mentions steht — alles andere schiebt den
-Cursor still weiter (exakt das _is_own_message-Muster: Cursor rückt vor,
-Payload gefiltert). Verglichen wird fold-tolerant (chat_inbound._fold):
-"@Beta-One", "beta_one" und "BetaOne" sind derselbe Agent.
+Storm protection, mechanically (plan §4.2): a group message is delivered to member X only
+if X is in message.mentions — everything else silently advances the
+cursor (exactly the _is_own_message pattern: cursor advances, payload
+filtered). Comparison is fold-tolerant (chat_inbound._fold):
+"@Beta-One", "beta_one" and "BetaOne" are the same agent.
 
-Damit können sich Agenten nicht gegenseitig aufwecken: nur wer explizit das
-Wort bekommt (Engine-Brief, Marks @-Mention, Agenten-@-Mention), erhält die
-Nachricht. Ein unaufgeforderter Post landet im Protokoll, pusht niemanden.
+So agents cannot wake each other up: only whoever explicitly gets the
+floor (engine brief, the operator's @-mention, agent @-mention) receives the
+message. An unsolicited post lands in the log, pushes nobody.
 """
 import json
 import uuid
@@ -41,12 +41,12 @@ async def _make_member(session: AsyncSession, name: str, slug: str):
 
 
 async def _make_group(session: AsyncSession, members: list[Agent]) -> tuple[AgentGroup, Thread]:
-    thread = Thread(kind="group", title="Testgruppe")
+    thread = Thread(kind="group", title="Test group")
     session.add(thread)
     await session.commit()
     await session.refresh(thread)
     group = AgentGroup(
-        thread_id=thread.id, name="Testgruppe", goal="Frage klären",
+        thread_id=thread.id, name="Test group", goal="Clarify question",
         lead_agent_id=members[0].id,
     )
     session.add(group)
@@ -88,8 +88,8 @@ async def _cursor(session: AsyncSession, agent: Agent, thread: Thread) -> AgentT
 async def test_group_message_delivered_only_to_mentioned(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """mentions=["beta"] → Beta bekommt die Nachricht, Alpha nicht — aber
-    Alphas Cursor rückt vor (sonst würde jeder Poll erneut scannen)."""
+    """mentions=["beta"] → Beta gets the message, Alpha does not — but
+    Alpha's cursor advances (otherwise every poll would scan again)."""
     alpha, alpha_token = await _make_member(async_session, "Alpha", "alpha")
     beta, beta_token = await _make_member(async_session, "Beta", "beta")
     _group, thread = await _make_group(async_session, [alpha, beta])
@@ -99,7 +99,7 @@ async def test_group_message_delivered_only_to_mentioned(
         thread_id=thread.id,
         sender_type="user",
         message_type="message",
-        body="@beta bitte prüfen",
+        body="@beta please check",
         mentions=["beta"],
     )
 
@@ -116,8 +116,8 @@ async def test_group_message_delivered_only_to_mentioned(
 async def test_mention_matching_is_fold_tolerant(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """"@Beta-One" trifft den Agenten mit Slug "betaone" (Gross/Klein,
-    Bindestrich/Unterstrich fallen aus dem Vergleich — chat_inbound._fold)."""
+    """"@Beta-One" hits the agent with slug "betaone" (upper/lower case,
+    hyphen/underscore drop out of the comparison — chat_inbound._fold)."""
     betaone, token = await _make_member(async_session, "BetaOne", "betaone")
     other, _ = await _make_member(async_session, "Beta", "beta")
     _group, thread = await _make_group(async_session, [betaone, other])
@@ -139,8 +139,8 @@ async def test_mention_matching_is_fold_tolerant(
 async def test_agent_reply_reaches_mentioned_not_sender(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """Beta antwortet mit @alpha: Alpha bekommt sie, Beta nicht (eigene
-    Nachricht — advancet nur den Cursor, wie überall)."""
+    """Beta replies with @alpha: Alpha gets it, Beta does not (own
+    message — only advances the cursor, as everywhere)."""
     alpha, alpha_token = await _make_member(async_session, "Alpha", "alpha")
     beta, beta_token = await _make_member(async_session, "Beta", "beta")
     _group, thread = await _make_group(async_session, [alpha, beta])
@@ -166,9 +166,9 @@ async def test_agent_reply_reaches_mentioned_not_sender(
 async def test_unmentioned_group_message_pushes_nobody(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """Sturm-Probe (Plan §8): Post ohne mentions → NIEMAND bekommt ihn
-    zugestellt, beide Cursor rücken vor. Ein unaufgeforderter Agenten-Post
-    kann so strukturell keinen anderen Agenten aufwecken."""
+    """Storm probe (plan §8): post without mentions → NOBODY gets it
+    delivered, both cursors advance. An unsolicited agent post
+    can thereby structurally wake no other agent."""
     alpha, alpha_token = await _make_member(async_session, "Alpha", "alpha")
     beta, beta_token = await _make_member(async_session, "Beta", "beta")
     _group, thread = await _make_group(async_session, [alpha, beta])
@@ -195,8 +195,8 @@ async def test_unmentioned_group_message_pushes_nobody(
 async def test_task_thread_delivery_stays_unfiltered(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """Regression-Schutz: Auf task/dm/chat-Threads gilt der Mention-Filter
-    NICHT — dort wird weiter alles zugestellt (bestehendes Verhalten)."""
+    """Regression protection: on task/dm/chat threads the mention filter does
+    NOT apply — everything is still delivered there (existing behaviour)."""
     import datetime as dt
 
     from app.models.board import Board
@@ -223,7 +223,7 @@ async def test_task_thread_delivery_stays_unfiltered(
         thread_id=thread.id,
         sender_type="user",
         message_type="message",
-        body="ohne mentions",
+        body="without mentions",
         mentions=[],
     )
 
@@ -235,7 +235,7 @@ async def test_task_thread_delivery_stays_unfiltered(
 async def test_inbox_pull_applies_same_mention_filter(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """GET /me/inbox (Pull-Pfad von `mc inbox`) filtert identisch — eine Regel,
+    """GET /me/inbox (pull path of `mc inbox`) filters identically — one rule,
     beide Zustellwege."""
     alpha, alpha_token = await _make_member(async_session, "Alpha", "alpha")
     beta, beta_token = await _make_member(async_session, "Beta", "beta")
@@ -246,7 +246,7 @@ async def test_inbox_pull_applies_same_mention_filter(
         thread_id=thread.id,
         sender_type="user",
         message_type="message",
-        body="@beta nur für dich",
+        body="@beta only for you",
         mentions=["beta"],
     )
 
@@ -265,9 +265,9 @@ async def test_inbox_pull_applies_same_mention_filter(
 async def test_inbox_pull_marks_group_thread_messages(
     client: AsyncClient, async_session: AsyncSession
 ):
-    """`mc inbox` braucht die Thread-Art, um bei Gruppen-Nachrichten auf die
-    Raum-Regeln (`mc docs groupchat`) hinzuweisen — Marks @-Erwähnung ist
-    der einzige Weg in den Raum, der KEINEN Rundenbrief mitbringt (08.09.2026)."""
+    """`mc inbox` needs the thread kind in order to point to the room rules
+    (`mc docs groupchat`) for group messages — the operator's @-mention is
+    the only way into the room that brings NO round brief (2026-09-08)."""
     alpha, alpha_token = await _make_member(async_session, "Alpha", "alpha")
     _group, thread = await _make_group(async_session, [alpha])
     await post_message(

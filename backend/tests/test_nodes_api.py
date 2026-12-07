@@ -196,7 +196,7 @@ async def test_pair_uses_preexisting_host_and_display_name_hint(client, auth_cli
     minted = (
         await auth_client.post(
             "/api/v1/nodes/pairing-codes",
-            json={"host_id": str(host.id), "display_name_hint": "GX10 (Marks Büro)"},
+            json={"host_id": str(host.id), "display_name_hint": "GX10 (office)"},
         )
     ).json()
 

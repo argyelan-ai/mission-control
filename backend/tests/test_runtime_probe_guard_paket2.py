@@ -1,11 +1,11 @@
 """Paket 2 — Probe-Guard, Exklusiv-Bremse, Crash-Loop-Robustheit, Eviction per Name.
 
-Live-Vorfall 15.08.26 (Runtime-Vereinheitlichung): mehrere Runtime-Zeilen teilen
-sich :8000 auf der Spark. Der Watcher probte jede Zeile gegen denselben Port und
-schrieb die Identität des gerade laufenden Motors in FREMDE Zeilen (ds4 und
-omp-qwen trugen plötzlich das Qwen-Modell + 1M Kontext). Ausserdem belebte die
-Auto-Recovery eine nicht-exklusive Leichen-Runtime wieder, während der exklusive
-vLLM-Motor lief — zwei Motoren parallel, Box 10 Minuten eingefroren.
+Live incident 2026-08-15 (runtime unification): several runtime rows share
+:8000 on the Spark. The watcher probed every row against the same port and
+wrote the identity of the currently running engine into FOREIGN rows (ds4 and
+omp-qwen suddenly carried the Qwen model + 1M context). In addition, auto-
+recovery revived a non-exclusive corpse runtime while the exclusive
+vLLM engine was running — two engines in parallel, box frozen for 10 minutes.
 """
 import json
 from types import SimpleNamespace
@@ -28,7 +28,7 @@ def _fake_get_redis(fake_redis):
 
 
 def _ssh_host():
-    # P2: ssh_capable() verlangt eine Adresse — ein echter ResolvedHost hat immer eine.
+    # P2: ssh_capable() requires an address — a real ResolvedHost always has one.
     return SimpleNamespace(kind="ssh", ssh_host="192.0.2.10", tailscale_host=None)
 
 
@@ -45,13 +45,13 @@ async def _mk_rt(session, **kw):
     return rt
 
 
-# ── 1) Probe-Guard: Anker nicht laufend → Identität wird NIE überschrieben ──
+# ── 1) Probe guard: anchor not running → identity is NEVER overwritten ──
 
 @pytest.mark.asyncio
 async def test_drift_blocked_when_own_container_not_running(async_session, fake_redis):
-    """ds4/qwen-Szenario: Zeile hat einen eigenen Container, der NICHT läuft —
-    die Antwort auf dem geteilten Port gehört einem fremden Motor und darf
-    weder Modell noch Kontextfenster dieser Zeile beschreiben."""
+    """ds4/qwen scenario: row has its own container that is NOT running —
+    the answer on the shared port belongs to a foreign engine and must
+    write neither model nor context window of this row."""
     rt = await _mk_rt(
         async_session, slug="anchored-down", container_name="my-engine",
         max_context_len=262144, preferred_context_len=262144,
@@ -73,7 +73,7 @@ async def test_drift_blocked_when_own_container_not_running(async_session, fake_
         "app.services.runtime_manager._ssh_run", new=ssh,
     ):
         await watcher.tick(session=async_session)
-        await watcher.tick(session=async_session)   # zweite Probe würde sonst bestätigen
+        await watcher.tick(session=async_session)   # a second probe would otherwise confirm
 
     await async_session.refresh(rt)
     assert rt.model_identifier == "old-model"
@@ -83,7 +83,7 @@ async def test_drift_blocked_when_own_container_not_running(async_session, fake_
 
 @pytest.mark.asyncio
 async def test_drift_allowed_when_own_container_running(async_session, fake_redis):
-    """Läuft der eigene Container, ist die Antwort seine — Drift greift normal."""
+    """If the own container is running, the answer is its own — drift applies normally."""
     rt = await _mk_rt(async_session, slug="anchored-up", container_name="my-engine")
     watcher = RuntimeWatcher(interval=90)
 
@@ -113,15 +113,15 @@ async def test_drift_allowed_when_own_container_running(async_session, fake_redi
 
 @pytest.mark.asyncio
 async def test_drift_blocked_for_ssh_process_when_process_absent(async_session, fake_redis):
-    """ds4 (ssh_process): pgrep findet den Prozess nicht → fremde Antwort,
-    kein Write."""
+    """ds4 (ssh_process): pgrep does not find the process → foreign answer,
+    no write."""
     rt = await _mk_rt(
         async_session, slug="ds4-like", runtime_type="ssh_process",
         process_name="ds4-server",
     )
     watcher = RuntimeWatcher(interval=90)
 
-    ssh = AsyncMock(return_value=("", "", 1))  # pgrep: kein Prozess
+    ssh = AsyncMock(return_value=("", "", 1))  # pgrep: no process
     with patch(
         "app.services.runtime_watcher.probe_runtime_model_info",
         new=AsyncMock(return_value=ProbedModel("foreign-model", None)),
@@ -144,8 +144,8 @@ async def test_drift_blocked_for_ssh_process_when_process_absent(async_session, 
 
 @pytest.mark.asyncio
 async def test_drift_still_follows_for_pointer_rows_without_anchor(async_session, fake_redis):
-    """omp-qwen-Semantik («switchbar»): Zeilen OHNE eigenen Container/Prozess
-    zeigen bewusst auf «was auch immer gerade serviert» — sie folgen weiter."""
+    """omp-qwen semantics ("switchable"): rows WITHOUT their own container/process
+    deliberately point to "whatever is being served right now" — they keep following."""
     rt = await _mk_rt(async_session, slug="pointer-row", runtime_type="omp")
     watcher = RuntimeWatcher(interval=90)
 
@@ -169,8 +169,8 @@ async def test_drift_still_follows_for_pointer_rows_without_anchor(async_session
 
 @pytest.mark.asyncio
 async def test_drift_blocked_when_anchor_state_unknown(async_session, fake_redis):
-    """SSH wirft (Box unter Last, wie beim Freeze am 15.08.): Zustand des
-    eigenen Ankers unbekannt → konservativ NICHT schreiben."""
+    """SSH raises (box under load, as in the freeze on 08-15): state of the
+    own anchor unknown → conservatively do NOT write."""
     rt = await _mk_rt(async_session, slug="anchored-unknown", container_name="my-engine")
     watcher = RuntimeWatcher(interval=90)
 
@@ -195,7 +195,7 @@ async def test_drift_blocked_when_anchor_state_unknown(async_session, fake_redis
     assert rt.model_identifier == "old-model"
 
 
-# ── 2) Crash-Loop-Check: SSH-Ausfall darf keine Exception werfen ──
+# ── 2) Crash-loop check: SSH failure must not raise an exception ──
 
 @pytest.mark.asyncio
 async def test_crash_loop_check_survives_ssh_failure(async_session, fake_redis):
@@ -211,19 +211,19 @@ async def test_crash_loop_check_survives_ssh_failure(async_session, fake_redis):
     ):
         acted = await watcher._check_crash_loop(async_session, fake_redis, rt)
 
-    assert acted is False  # «nicht feststellbar» ist kein Crash-Loop-Fund
+    assert acted is False  # "not determinable" is not a crash-loop finding
 
 
-# ── 3) Auto-Recovery: exklusiver Motor hält die Box → NICHTS wiederbeleben ──
+# ── 3) Auto-recovery: exclusive engine holds the box → revive NOTHING ──
 
 @pytest.mark.asyncio
 async def test_auto_recovery_skips_non_exclusive_when_exclusive_sibling_active(
     async_session, fake_redis,
 ):
-    """Der 15.08.-Vorfall: qwen-general (exclusive_memory=False) wurde
-    wiederbelebt, während der exklusive vLLM-Motor dieselbe Box hielt.
-    Ein aktiver exklusiver Sibling muss JEDE Auto-Recovery auf der Box
-    blockieren — auch die einer nicht-exklusiven Zeile."""
+    """The 08-15 incident: qwen-general (exclusive_memory=False) was
+    revived while the exclusive vLLM engine held the same box.
+    An active exclusive sibling must block EVERY auto-recovery on the box
+    — including that of a non-exclusive row."""
     exclusive = await _mk_rt(
         async_session, slug="excl-up", container_name="engine-a",
         exclusive_memory=True,
@@ -258,7 +258,7 @@ async def test_auto_recovery_skips_non_exclusive_when_exclusive_sibling_active(
     start_mock.assert_not_awaited()
 
 
-# ── 4) Eviction: vierter Matcher — exakter Containername der Runtime-Zeile ──
+# ── 4) Eviction: fourth matcher — exact container name of the runtime row ──
 
 def test_eviction_discovery_script_includes_name_section():
     script = _eviction_discovery_script("some-slug", container_name="my-engine")
@@ -277,7 +277,7 @@ def test_eviction_parse_matches_exact_container_name():
         "__PROJECT__\n"
         "__NAME__\n"
         "aaa111|my-engine\n"
-        "bbb222|my-engine-2\n"          # kein exakter Treffer
+        "bbb222|my-engine-2\n"          # no exact match
         "ccc333|open-webui\n"
     )
     found = _parse_eviction_discovery(out, container_name="my-engine")
@@ -289,11 +289,11 @@ def test_eviction_parse_matches_exact_container_name():
     assert found_none["name"] == []
 
 
-# ── 5) Start-Verifikation: dreistufig statt vorschnell «tot» ──
+# ── 5) Start verification: three-stage instead of a hasty "dead" ──
 
 @pytest.mark.asyncio
 async def test_verify_vllm_process_unknown_on_ssh_errors():
-    """Box unter Last, docker top nicht lesbar → «unknown», nicht «absent»."""
+    """Box under load, docker top not readable → "unknown", not "absent"."""
     from app.services import runtime_manager as rm
 
     with patch.object(rm, "_verify_poll_interval", 0), patch(
@@ -308,8 +308,8 @@ async def test_verify_vllm_process_unknown_on_ssh_errors():
 
 @pytest.mark.asyncio
 async def test_verify_vllm_process_absent_on_clean_reads():
-    """Container läuft, docker top liest sauber, kein vllm-Prozess im ganzen
-    Fenster → bestätigt «absent» (ADR-059 bleibt scharf)."""
+    """Container runs, docker top reads cleanly, no vllm process in the whole
+    window → confirms "absent" (ADR-059 stays sharp)."""
     from app.services import runtime_manager as rm
 
     with patch.object(rm, "_verify_poll_interval", 0), patch(

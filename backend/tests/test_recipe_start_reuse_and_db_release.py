@@ -36,7 +36,7 @@ from app.models.runtime import Runtime
 from app.services import recipe_switcher
 
 TEMPLATE = "docker run -d --name {container_name} --label mc.runtime.slug={slug} -p {port}:8000 img"
-ENV_FILE = "~/rezept/.env"
+ENV_FILE = "~/recipe/.env"
 ENV_MAP = {"HEAD_IP": "{head_fabric_ip}", "WORKER_IP": "{worker_fabric_ip}"}
 
 
@@ -111,7 +111,7 @@ async def test_a_paused_instance_is_refused_with_a_sentence_not_duplicated(auth_
     box = await _host(session, "box-a")
     recipe = await _recipe(session)
     paused = await _instance(session, recipe, box, enabled=False)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box.id}/recipes/recipe-x/start")
@@ -134,7 +134,7 @@ async def test_resume_paused_reuses_the_row_and_says_so(auth_client, session):
     box = await _host(session, "box-a")
     recipe = await _recipe(session)
     paused = await _instance(session, recipe, box, enabled=False)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(
@@ -166,7 +166,7 @@ async def test_a_refused_resume_leaves_the_row_paused(auth_client, session):
     box = await _host(session, "box-a")
     recipe = await _duo_recipe(session)
     paused = await _instance(session, recipe, box, enabled=False, nodes=2)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(
@@ -185,7 +185,7 @@ async def test_a_paused_duo_instance_is_reused_on_resume_not_a_dash_2(auth_clien
     await _host(session, "box-b", ssh_host="192.0.2.11", fabric_ip="10.0.0.2", role="worker")
     recipe = await _duo_recipe(session)
     paused = await _instance(session, recipe, box_a, enabled=False, nodes=2)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     ensure = AsyncMock(return_value={"ok": True, "stopped": [], "message": "frei"})
 
     with (
@@ -219,7 +219,7 @@ async def test_an_enabled_instance_still_wins_over_a_paused_one(auth_client, ses
     )
     session.add(live)
     await session.commit()
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box.id}/recipes/recipe-x/start")
@@ -235,7 +235,7 @@ async def test_a_paused_instance_on_another_box_does_not_count(auth_client, sess
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11")
     recipe = await _recipe(session)
     await _instance(session, recipe, box_b, enabled=False)
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with _probe(set()), patch("app.services.runtime_manager.start_runtime", start):
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
@@ -283,7 +283,7 @@ async def test_solo_start_runs_with_no_open_transaction(session):
 
     async def _start(runtime, **kw):
         seen["start"] = session.in_transaction()
-        return {"ok": True, "message": "läuft an"}
+        return {"ok": True, "message": "starting"}
 
     with (
         _probe(set()),
@@ -315,7 +315,7 @@ async def test_duo_start_talks_ssh_with_no_open_transaction(session):
 
     async def _start(runtime, **kw):
         seen["start"] = _outer.in_transaction()
-        return {"ok": True, "message": "läuft an"}
+        return {"ok": True, "message": "starting"}
 
     _outer = session
     with (

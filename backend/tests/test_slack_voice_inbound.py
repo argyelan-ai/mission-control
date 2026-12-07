@@ -104,7 +104,7 @@ async def test_a_voice_clip_lands_as_its_transcript(async_session):
 
     with _channel_ours(), patch(
         "app.services.slack_voice.transcribe_event_audio", new_callable=AsyncMock,
-        return_value="Hallo Boss, bitte prüfe die Pipeline.",
+        return_value="Hello boss, please check the pipeline.",
     ) as stt:
         await ingest_slack_event(_voice_event(), adapter=adapter, session=async_session)
 
@@ -113,7 +113,7 @@ async def test_a_voice_clip_lands_as_its_transcript(async_session):
         (await async_session.exec(select(Message))).all()
     )
     assert len(msgs) == 1, "the voice message must be stored, exactly once"
-    assert msgs[0].body == "Hallo Boss, bitte prüfe die Pipeline."
+    assert msgs[0].body == "Hello boss, please check the pipeline."
     assert msgs[0].sender_type == "user", "a transcript is the operator speaking"
 
 

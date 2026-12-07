@@ -278,7 +278,7 @@ async def test_waiting_task_thread_still_delivers(client: AsyncClient, async_ses
     body = resp.json()
     delivered = [m["id"] for m in body.get("new_messages", [])]
     assert str(msg.id) in delivered, (
-        "Message an einen waiting-Task muss zugestellt werden "
+        "A message to a waiting task must be delivered "
         "(_MESSAGE_ACTIVE_STATUSES braucht 'waiting')"
     )
 
@@ -306,10 +306,10 @@ async def test_finished_task_thread_fast_forwards_new_cursor(client: AsyncClient
     resp = await _poll(client, token)
     assert resp.status_code == 200
     assert resp.json()["new_messages"] == [], (
-        "Historie eines done-Threads darf beim Erst-Cursor nicht zugestellt werden"
+        "The history of a done thread must not be delivered on the first cursor"
     )
 
-    # Eine NACH dem Erst-Cursor gepostete Message kommt weiterhin an.
+    # A message posted AFTER the first cursor still arrives.
     late = await post_message(
         async_session,
         thread_id=thread.id,
@@ -338,7 +338,7 @@ async def test_active_task_thread_keeps_zeroed_cursor(client: AsyncClient, async
 
     resp = await _poll(client, token)
     delivered = [m["id"] for m in resp.json()["new_messages"]]
-    assert delivered == [str(msg.id)], "aktiver Thread muss ab seq 1 liefern"
+    assert delivered == [str(msg.id)], "an active thread must deliver from seq 1"
 
 
 # ── Cursor-Persistenz vs. Autoflush (Messlauf-Fund 2026-07-23) ────────────

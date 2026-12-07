@@ -1,9 +1,9 @@
 """Kimi-Harness im Compose-Renderer (vierte Harness, 2026-07-24).
 
-Der per-Agent kimi-config-Mount (KIMI_CODE_HOME) ist überlebenswichtig:
-Kimi hat keinen langlebigen Token — der OAuth-Grant lebt als credentials/-
-Dateien im Mount. Ohne den Mount verliert der Agent bei jedem Recreate seinen
-Login (und Refresh-Rotation macht Kopien unbrauchbar, Spike 2026-07-24).
+The per-agent kimi-config mount (KIMI_CODE_HOME) is vital:
+Kimi has no long-lived token — the OAuth grant lives as credentials/
+files in the mount. Without the mount the agent loses its
+login on every recreate (and refresh rotation makes copies unusable, spike 2026-07-24).
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def test_non_kimi_agents_get_no_kimi_config_mount():
 
 
 def test_override_to_kimi_image_adds_mount():
-    """DB-sourced override auf KIMI_IMAGE zieht den Mount auch ohne Anchor."""
+    """DB-sourced override to KIMI_IMAGE pulls in the mount even without an anchor."""
     result = _rewrite_compose(
         _MINIMAL_COMPOSE, image_overrides={"rex": KIMI_IMAGE}
     )
@@ -90,7 +90,7 @@ def test_override_to_kimi_image_adds_mount():
 def test_build_new_agent_block_kimi():
     block = _build_new_agent_block("kimitest", KIMI_IMAGE, is_vault_writer=False)
     assert "<<: *kimi-agent-base" in block
-    # Anchor-Default == Image → keine explizite image:-Zeile nötig.
+    # Anchor default == image → no explicit image: line needed.
     assert "image:" not in block
     assert "${HOME}/.mc/agents/kimitest/kimi-config:/home/agent/.kimi-code" in block
     assert "MSG_DELIVERY_MODE=${MSG_DELIVERY_MODE:-nudge}" in block

@@ -171,7 +171,7 @@ def test_limits_match_the_agent():
     assert mod.ANCHOR_NAME_CHARS == ds.ANCHOR_NAME_CHARS
     assert mod.ANCHOR_NAME_DENY == ds.ANCHOR_NAME_DENY
     for name in (
-        "glm-head", "a.b_c-1", "-x", "x y", "a" * 65, "", "../e", "x;y", "ä",
+        "glm-head", "a.b_c-1", "-x", "x y", "a" * 65, "", "../e", "x;y", "ä",  # lang-de-ok: non-ASCII invalid-input probe
         "bash", "python3", "python3.12", "DOCKERD", "sshd", "python-engine",
     ):
         assert mod.valid_anchor_name(name) == ds.valid_anchor_name(name), name

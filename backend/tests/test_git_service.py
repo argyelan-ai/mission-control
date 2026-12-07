@@ -65,8 +65,8 @@ def test_slugify_workspace_slug():
 
     # D-01: long ASCII title -> capped at 50 chars, ends with -<6hex>
     long_title = (
-        "Argyelan ai Logo austauschen und auf der Webseite live testen "
-        "und danach noch etwas mehr"
+        "Argyelan ai Logo austauschen und auf der Webseite live testen "  # lang-de-ok: German slug input
+        "und danach noch etwas mehr"  # lang-de-ok: German slug input
     )
     result = slugify_workspace_slug(long_title)
     assert len(result) <= 50

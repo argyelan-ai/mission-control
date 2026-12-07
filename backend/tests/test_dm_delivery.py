@@ -1,8 +1,8 @@
-"""Ein Agent muss Nachrichten aus seinem DM-Thread bekommen.
+"""An agent must get messages from its DM thread.
 
-W1 hat den Zustell-Scope bewusst auf Task-Threads aktiver Aufgaben begrenzt.
-Damit erreicht Marks Nachricht im Allgemein-Chat den Boss nie — der Chat waere
-eine Attrappe. Dieser Test pinnt die Erweiterung.
+W1 deliberately limited the delivery scope to task threads of active tasks.
+As a result the operator's message in the general chat never reaches Boss — the chat would be
+a dummy. This test pins the extension.
 """
 import uuid
 
@@ -41,19 +41,19 @@ async def test_dm_message_reaches_the_agent(client: AsyncClient, async_session):
     thread = await ensure_dm_thread(async_session, agent)
     posted = await post_message(
         async_session, thread_id=thread.id, sender_type="user",
-        message_type="message", body="Kurze Frage vorab, noch keine Aufgabe.",
+        message_type="message", body="Quick question up front, no task yet.",
     )
     await async_session.commit()
 
     body = (await _poll(client, token)).json()
     ids = [m["id"] for m in (body.get("new_messages") or [])]
-    assert str(posted.id) in ids, "DM-Nachricht wurde nicht zugestellt"
+    assert str(posted.id) in ids, "DM message was not delivered"
 
 
 @pytest.mark.asyncio
 async def test_dm_has_no_task_and_does_not_fast_forward(client: AsyncClient, async_session):
-    """Ein DM-Thread haengt an keiner Aufgabe — die done/failed-Fast-Forward-Regel
-    darf hier nicht greifen, sonst verschwindet die erste Nachricht."""
+    """A DM thread hangs on no task — the done/failed fast-forward rule
+    must not apply here, otherwise the first message disappears."""
     agent, token = await _agent_with_token(async_session)
     thread = await ensure_dm_thread(async_session, agent)
     first = await post_message(
@@ -76,7 +76,7 @@ async def test_agent_without_comm_v2_gets_nothing(client: AsyncClient, async_ses
     thread = await ensure_dm_thread(async_session, agent)
     await post_message(
         async_session, thread_id=thread.id, sender_type="user",
-        message_type="message", body="darf nicht ankommen",
+        message_type="message", body="must not arrive",
     )
     await async_session.commit()
 

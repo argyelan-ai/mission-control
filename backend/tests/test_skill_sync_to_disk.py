@@ -99,7 +99,7 @@ def test_sync_resolves_symlinks_to_real_content(tmp_path, monkeypatch):
 
     target = _agent_skills_dir(tmp_path, "ag") / "brand"
     assert target.exists()
-    assert not target.is_symlink(), "Target muss echter Dir sein, nicht Symlink"
+    assert not target.is_symlink(), "Target must be a real dir, not a symlink"
     assert (target / "SKILL.md").read_text() == "---\nname: brand\n---\n# Brand-Content\n"
     assert (target / "colors.md").read_text() == "# Primary #005850"
     assert result == {"brand": True}

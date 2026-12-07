@@ -127,7 +127,7 @@ async def test_dispatch_create_task_forwards_to_client():
     client.create_task.assert_awaited_once_with("Deploy", "", None, "high")
 
 
-_GOOD_INSTRUCTION = "Baue das Login-Feature X mit Tests und aktualisiere die Doku."
+_GOOD_INSTRUCTION = "Build the login feature X with tests and update the docs."
 
 
 @pytest.mark.asyncio
@@ -279,13 +279,13 @@ async def test_show_memory_telegram_returns_snippet_not_card():
     client = AsyncMock()
     client.vault_search = AsyncMock(return_value={"hits": [
         {"path": "a/b.md", "title": "Rate-Limit Decision", "type": "decision",
-         "content": "Wir haben X entschieden."},
+         "content": "We decided on X."},
     ]})
     client.voice_display = AsyncMock()
     res = await jtools.dispatch("show_memory", client, TELEGRAM, {"query": "rate limit"})
     assert res["ok"] is True and res["degraded"] is True
     assert res["title"] == "Rate-Limit Decision"
-    assert "entschieden" in res["snippet"]
+    assert "decided" in res["snippet"]
     client.voice_display.assert_not_awaited()
 
 

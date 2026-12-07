@@ -1,15 +1,15 @@
-"""Agenten-Antworten im Gruppen-Thread (Gruppenchat V1, PR A).
+"""Agent replies in the group thread (group chat V1, PR A).
 
-POST /api/v1/agent/threads/{id}/messages ist der Rückweg (`mc msg --thread`).
-Auf Gruppen-Threads gilt zusätzlich:
-- @-Mentions im Body werden gegen die MITGLIEDER aufgelöst und auf der
-  Message gespeichert — nur so erreicht ein Agent einen anderen (Zustellung
-  ist mention-gefiltert).
-- KEIN Mention-Default auf den Lead: ein unaufgeforderter Agenten-Post weckt
-  strukturell niemanden (Sturm-Schutz) — er liegt im Protokoll, die Engine
-  (PR B) sammelt ihn ins nächste Brief-Delta.
-- Jeder Gruppen-Post wird als SSE-Event auf den Gruppen-Kanal publiziert,
-  damit Marks UI live mitliest.
+POST /api/v1/agent/threads/{id}/messages is the way back (`mc msg --thread`).
+On group threads the following also applies:
+- @-mentions in the body are resolved against the MEMBERS and stored on the
+  message — only that way does one agent reach another (delivery
+  is mention-filtered).
+- NO mention default to the lead: an unsolicited agent post structurally
+  wakes nobody (storm protection) — it lies in the log, the engine
+  (PR B) collects it into the next brief delta.
+- Every group post is published as an SSE event on the group channel,
+  so that the operator's UI reads along live.
 """
 import pytest
 from httpx import AsyncClient
@@ -99,8 +99,8 @@ async def test_agent_post_resolves_mentions_and_broadcasts(
 async def test_agent_post_without_mentions_wakes_nobody(
     client: AsyncClient, async_session: AsyncSession, sse_calls
 ):
-    """Kein Lead-Default für Agenten-Posts — mentions bleibt leer (der
-    Zustell-Filter liefert ihn niemandem; die Engine sammelt ihn später)."""
+    """No lead default for agent posts — mentions stays empty (the
+    delivery filter hands it to nobody; the engine collects it later)."""
     alpha, _ = await _make_member(async_session, "Alpha", "alpha")
     beta, beta_token = await _make_member(async_session, "Beta", "beta")
     _group, thread = await _make_group(async_session, [alpha, beta])
@@ -124,9 +124,9 @@ async def test_agent_post_without_mentions_wakes_nobody(
 async def test_group_post_never_mirrors_to_chat_channels(
     client: AsyncClient, async_session: AsyncSession, sse_calls, monkeypatch
 ):
-    """Plan §4.5: Gruppen spiegeln in V1 NICHT nach Slack/Telegram — eine
-    autonome Runde würde die Kanäle fluten. Gilt für Agenten-Posts (der
-    Operator-Pfad setzt mirror_to_telegram=False bereits im Service)."""
+    """Plan §4.5: groups do NOT mirror to Slack/Telegram in V1 — an
+    autonomous round would flood the channels. Applies to agent posts (the
+    operator path already sets mirror_to_telegram=False in the service)."""
     mirror_calls = []
 
     async def _fake_mirror(session, message, attachment=None):
@@ -153,18 +153,18 @@ async def test_group_post_never_mirrors_to_chat_channels(
 async def test_agent_mention_chain_is_capped(
     client: AsyncClient, async_session: AsyncSession, sse_calls
 ):
-    """Anti-Ping-Pong (Plan §4.3 Live-Verhalten): Agent-zu-Agent-Ketten sind
-    auf live_max_turns_per_impulse (Default 2) gedeckelt — gezählt seit der
-    letzten User-/System-Nachricht. Ab dem Deckel werden die Mentions des
-    Posts gestrichen (er landet im Protokoll, weckt aber niemanden mehr).
-    Eine neue User-/System-Nachricht setzt die Kette zurück."""
+    """Anti ping-pong (plan §4.3 live behaviour): agent-to-agent chains are
+    capped at live_max_turns_per_impulse (default 2) — counted since the
+    last user/system message. From the cap on, the mentions of the
+    post are struck (it lands in the log but wakes nobody any more).
+    A new user/system message resets the chain."""
     from app.services.messaging import post_message
 
     alpha, alpha_token = await _make_member(async_session, "Alpha", "alpha")
     beta, beta_token = await _make_member(async_session, "Beta", "beta")
     _group, thread = await _make_group(async_session, [alpha, beta])
 
-    # Marks Impuls startet die Kette
+    # The operator's impulse starts the chain
     await post_message(
         async_session, thread_id=thread.id, sender_type="user",
         message_type="message", body="@beta was meinst du?", mentions=["beta"],
@@ -179,8 +179,8 @@ async def test_agent_mention_chain_is_capped(
         )
 
     r1 = await _post(beta_token, "@alpha deine Meinung?")   # Kette 1 → erlaubt
-    r2 = await _post(alpha_token, "@beta einverstanden?")   # Kette 2 → erlaubt
-    r3 = await _post(beta_token, "@alpha und jetzt?")       # Kette 3 → gekappt
+    r2 = await _post(alpha_token, "@beta agreed?")   # chain 2 → allowed
+    r3 = await _post(beta_token, "@alpha and now?")       # chain 3 → capped
     assert r1.status_code == r2.status_code == r3.status_code == 201
 
     msgs = (
@@ -216,8 +216,8 @@ async def test_agent_mention_chain_is_capped(
 async def test_task_thread_post_does_not_hit_group_channel(
     client: AsyncClient, async_session: AsyncSession, sse_calls
 ):
-    """Regression: Posts auf Task-Threads publizieren NICHT auf Gruppen-Kanäle
-    und bekommen keine Mention-Auflösung übergestülpt."""
+    """Regression: posts on task threads do NOT publish to group channels
+    and get no mention resolution forced on them."""
     import datetime as dt
 
     from app.models.board import Board
@@ -252,10 +252,10 @@ async def test_task_thread_post_does_not_hit_group_channel(
 async def test_lead_writes_the_result_document_via_api(
     client: AsyncClient, async_session: AsyncSession, tmp_path, monkeypatch
 ):
-    """Der Lead pflegt das Ergebnis-Dokument über die API — NICHT über die
-    Datei. Live-Befund 21.08.2026: der References-Mount ist in den
-    Agenten-Containern read-only; der als 'Lead editiert mit seinen
-    Datei-Tools' gedachte Weg war schlicht unmöglich."""
+    """The lead maintains the result document via the API — NOT via the
+    file. Live finding 2026-08-21: the references mount is read-only in the
+    agent containers; the path intended as 'lead edits with its
+    file tools' was simply impossible."""
     monkeypatch.setattr(
         "app.services.reference_ingest.references_root", lambda: str(tmp_path)
     )
@@ -278,7 +278,7 @@ async def test_lead_writes_the_result_document_via_api(
     doc = (tmp_path / group.result_doc_rel_path).read_text()
     assert "DFlash2 gewinnt" in doc
 
-    # Nur der Lead — ein anderes Mitglied darf das Dokument nicht überschreiben.
+    # Only the lead — another member must not overwrite the document.
     resp = await client.put(
         f"/api/v1/agent/groups/{group.id}/document",
         headers={"Authorization": f"Bearer {other_token}"},

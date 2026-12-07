@@ -117,9 +117,9 @@ async def test_delegate_with_callback_real_emit_event(client, fake_redis):
         parent = await s.get(Task, data["parent_id"])
         subtask = await s.get(Task, subtask_id)
 
-        assert subtask is not None, "Subtask wurde nicht persistiert"
+        assert subtask is not None, "Subtask was not persisted"
         assert parent.blocked_by_task_id == subtask_id, (
-            f"Parent.blocked_by_task_id zeigt nicht auf neue Subtask. "
+            f"Parent.blocked_by_task_id does not point to the new subtask. "
             f"Got {parent.blocked_by_task_id}, expected {subtask_id}"
         )
         assert parent.status == "blocked"
@@ -163,9 +163,9 @@ async def test_delegate_with_callback_flushes_before_fk_update(client, fake_redi
 
     assert resp.status_code == 201, resp.text
     assert flush_call_count >= 1, (
-        f"Erwartet mindestens 1 explicit session.flush() Call zwischen "
-        f"subtask add und current_task FK update. Got {flush_call_count} calls. "
-        f"Wenn 0: Bug-Fix wurde rueckgaengig gemacht — Postgres wuerde mit "
+        f"Expected at least 1 explicit session.flush() call between "
+        f"subtask add and current_task FK update. Got {flush_call_count} calls. "
+        f"If 0: bug fix was reverted — Postgres would answer with "
         f"FK violation 500 antworten."
     )
 
@@ -188,7 +188,7 @@ async def test_delegate_without_callback_no_flush_needed(client, fake_redis):
                     f"/api/v1/agent/boards/{data['board_id']}/delegate",
                     json={
                         "title": "Fire-and-Forget",
-                        "description": "Async work without callback — Boss bleibt in_progress, parent unchanged.",
+                        "description": "Async work without callback — Boss stays in_progress, parent unchanged.",
                         "assigned_agent_id": str(data["researcher_id"]),
                         "callback": False,
                     },
