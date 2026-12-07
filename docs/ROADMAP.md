@@ -4,6 +4,7 @@ Where the project is on the direction set in
 [ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md)
 (principle 2 amended by [ADR-106](decisions/106-everything-is-a-chat.md)).
 The rules behind it: [PRINCIPLES.md](PRINCIPLES.md).
+The long-term target (one system on many devices, one app): [VISION.md](VISION.md).
 
 No dates are promised. The order is: first MC becomes something the operator
 uses daily, then it becomes installable for others. Every stage ends with
