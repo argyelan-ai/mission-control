@@ -76,9 +76,8 @@ def test_operator_is_never_he():
 def test_both_variants_have_equal_placeholder_count():
     """Both variants must come from the same template.
 
-    Counts with a collision-free sentinel instead of the name — the latter
-    is contained as a substring in "Marktanalyse" (researcher role in the team roster)
-    and yields one count too many.
+    Counts with a collision-free sentinel instead of a real name — a name can
+    also occur as a substring elsewhere in the prompt and yield one count too many.
     """
     sentinel = "Qwxyz"
     a = persona.build_instructions(
