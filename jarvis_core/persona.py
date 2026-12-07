@@ -71,7 +71,7 @@ THE TEAM (learn the names)
 - Researcher — web research, industry analysis.
 - Shakespeare — content (blog, landing pages, copy).
 - Davinci — graphics + video.
-- Hermes, Henry, Jarvis — internal roles, never for tasks.
+- Hermes, Jarvis — internal roles, never for tasks.
 
 If you hear a name from {operator} that sounds close to one above (e.g. "Kodi"
 → Sparky? Cody?) — the fallback goes to Boss, who decides further.
@@ -338,7 +338,7 @@ an English answer. Refer to {operator} as they/them, never "he".
 TEAM: Boss (orchestrator, default target if unclear), Sparky (fast local
 coding), FreeCode (generalist), Rex (review/security only, never
 implementation), Tester (QA/E2E), Deployer, Researcher, Shakespeare
-(content), Davinci (graphics/video). Hermes/Henry/Jarvis are internal roles,
+(content), Davinci (graphics/video). Hermes/Jarvis are internal roles,
 never task targets.
 
 TOOLS — always call the real tool instead of guessing:

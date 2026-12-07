@@ -10,13 +10,13 @@ from jarvis_core.channels import VOICE
 
 
 def test_named_operator_appears_in_prompt():
-    text = persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False)
-    assert "Mark" in text
+    text = persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False)
+    assert "TestOperator" in text
 
 
 def test_named_operator_replaces_generic_term():
     """With a name the generic phrase no longer appears as a form of address."""
-    text = persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False)
+    text = persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False)
     assert persona.DEFAULT_OPERATOR not in text.lower()
 
 
@@ -29,7 +29,7 @@ def test_fallback_without_name_still_builds():
 
 def test_placeholder_never_leaks():
     """The template placeholder must not end up in the prompt in any variant."""
-    for name in ("Mark", None, ""):
+    for name in ("TestOperator", None, ""):
         text = persona.build_instructions(VOICE, operator_name=name, frontier_enabled=False)
         assert "{operator}" not in text
         assert "{OPERATOR}" not in text
@@ -44,7 +44,7 @@ def test_placeholder_never_leaks():
 
 def _render_both():
     return {
-        "Mark": persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False),
+        "TestOperator": persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False),
         "fallback": persona.build_instructions(VOICE, operator_name=None, frontier_enabled=False),
     }
 
