@@ -28,7 +28,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_
 from sqlmodel import select
@@ -69,12 +68,11 @@ def operator_zone() -> tuple[tzinfo, str]:
     """The operator's clock (``settings.usage_timezone``, an IANA name)
     and its name; UTC when unset or unknown. Round-2 user test t1 SHOULD-1:
     the block said "01:04 UTC", the chat repeated it, the UI said 03:03 — to
-    the operator the agent looked two hours behind."""
-    name = (settings.usage_timezone or "").strip() or "UTC"
-    try:
-        return ZoneInfo(name), name
-    except Exception:  # noqa: BLE001 — a typo in the env must not break a chat turn
-        return timezone.utc, "UTC"
+    the operator the agent looked two hours behind. Thin wrapper around
+    ``app.services.operator_time`` (the one place for the operator's zone)."""
+    from app.services.operator_time import resolve_zone
+
+    return resolve_zone(settings.usage_timezone)
 
 
 def _hhmm(dt: datetime | None, *, now: datetime | None = None) -> str | None:

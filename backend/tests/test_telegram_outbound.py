@@ -357,33 +357,42 @@ def _utc(hour: int, minute: int = 0):
     return _dt(2026, 7, 27, hour, minute, tzinfo=_timezone.utc)
 
 
-def test_night_is_measured_in_operator_time_not_utc():
-    """Summer: Zurich = UTC+2. 06:00 UTC is 08:00 in Zurich — day, not night.
+@pytest.fixture
+def operator_in_berlin(monkeypatch):
+    """Operator zone UTC+1 in winter, UTC+2 in summer (the setting, not a
+    hard-coded city — see test_operator_timezone.py)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "usage_timezone", "Europe/Berlin")
+
+
+def test_night_is_measured_in_operator_time_not_utc(operator_in_berlin):
+    """Summer: operator zone = UTC+2. 06:00 UTC is 08:00 local — day, not night.
     Exactly the case in which an approval ping would have stayed silent."""
     from app.services.telegram_outbound import _is_night
 
-    assert _is_night(_utc(6, 0)) is False, "08:00 Zurich is day — ping must be loud"
-    assert _is_night(_utc(5, 30)) is False, "07:30 Zuerich ist Tag"
+    assert _is_night(_utc(6, 0)) is False, "08:00 local is day — ping must be loud"
+    assert _is_night(_utc(5, 30)) is False, "07:30 local is day"
 
 
-def test_night_starts_at_local_eleven_pm():
-    """22:00 UTC = 00:00 Zurich → night. 20:00 UTC = 22:00 Zurich → still day."""
+def test_night_starts_at_local_eleven_pm(operator_in_berlin):
+    """22:00 UTC = 00:00 local → night. 20:00 UTC = 22:00 local → still day."""
     from app.services.telegram_outbound import _is_night
 
     assert _is_night(_utc(22, 0)) is True
     assert _is_night(_utc(20, 0)) is False
-    assert _is_night(_utc(21, 30)) is True  # 23:30 Zuerich
+    assert _is_night(_utc(21, 30)) is True  # 23:30 local
 
 
-def test_winter_offset_is_handled_too():
-    """In winter Zurich is UTC+1 — ZoneInfo accounts for the changeover,
-    a fixed offset would be wrong here twice a year."""
+def test_winter_offset_is_handled_too(operator_in_berlin):
+    """In winter the operator zone is UTC+1 — ZoneInfo accounts for the
+    changeover, a fixed offset would be wrong here twice a year."""
     from datetime import datetime as _dt
     from app.services.telegram_outbound import _is_night
 
-    # 06:30 UTC im Januar = 07:30 Zuerich → Tag
+    # 06:30 UTC in January = 07:30 local → day
     assert _is_night(_dt(2026, 1, 15, 6, 30, tzinfo=_timezone.utc)) is False
-    # 22:30 UTC im Januar = 23:30 Zuerich → Nacht
+    # 22:30 UTC in January = 23:30 local → night
     assert _is_night(_dt(2026, 1, 15, 22, 30, tzinfo=_timezone.utc)) is True
 
 

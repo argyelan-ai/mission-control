@@ -64,33 +64,30 @@ async def _make_agent(name: str, scopes: list[str]) -> str:
 
 
 @pytest.mark.parametrize(
-    "utc_hour,expected",
+    "local_hour,expected",
     [
-        # _TZ_OFFSET_HOURS = 1 → local = utc + 1
-        (4, "morgens"),     # 05 local
-        (9, "morgens"),     # 10 local
-        (10, "morgens"),    # 11 local → mittags? Wait — 11 utc + 1 = 12 → mittags
-        (11, "mittags"),    # 12 local
-        (12, "nachmittags"), # 13 local
-        (15, "nachmittags"), # 16 local
-        (16, "abends"),     # 17 local
-        (20, "abends"),     # 21 local
-        (21, "nachts"),     # 22 local
-        (23, "nachts"),     # 24/0 local
-        (3, "nachts"),      # 04 local
+        # Operator zone = UTC here, so local hour = UTC hour. The zone itself
+        # (incl. daylight saving time) is covered in test_operator_timezone.py.
+        (5, "morgens"),
+        (10, "morgens"),
+        (11, "mittags"),
+        (12, "mittags"),
+        (13, "nachmittags"),
+        (16, "nachmittags"),
+        (17, "abends"),
+        (21, "abends"),
+        (22, "nachts"),
+        (0, "nachts"),
+        (4, "nachts"),
     ],
 )
-def test_time_of_day_de_buckets(utc_hour, expected):
+def test_time_of_day_de_buckets(monkeypatch, local_hour, expected):
+    from app.config import settings
     from app.routers.vault import _time_of_day_de
 
-    dt = datetime(2026, 5, 15, utc_hour, 0, 0, tzinfo=timezone.utc)
-    # 10 utc + 1 = 11 local → still morgens per our definition (5..10 morgens,
-    # 11..12 mittags). Adjust expectation when utc_hour=10.
-    # Helper logic: local 11..12 = mittags. So utc 10 → local 11 → mittags.
-    if utc_hour == 10:
-        assert _time_of_day_de(dt) == "mittags"
-    else:
-        assert _time_of_day_de(dt) == expected
+    monkeypatch.setattr(settings, "usage_timezone", "UTC")
+    dt = datetime(2026, 5, 15, local_hour, 0, 0, tzinfo=timezone.utc)
+    assert _time_of_day_de(dt) == expected
 
 
 def test_time_of_day_de_naive_datetime_treated_as_utc():

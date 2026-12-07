@@ -1,18 +1,19 @@
-"""Taegliches Jarvis-Morgenbriefing (ADR-062).
+"""Daily Jarvis morning briefing (ADR-062).
 
-Ein Hintergrund-Loop (gleiche Konvention wie ``_vault_lint_loop`` /
-``_vault_decay_loop`` in ``app.main``) generiert einmal taeglich um
-``JARVIS_BRIEFING_HOUR`` (Europe/Zurich) ein kompaktes deutsches Morgenbriefing:
+A background loop (same convention as ``_vault_lint_loop`` /
+``_vault_decay_loop`` in ``app.main``) generates a compact morning briefing
+once a day at ``JARVIS_BRIEFING_HOUR`` in the operator's local time
+(``app.services.operator_time``):
 
-1. Aggregierte Vault-/Board-Daten holen — ueber den geteilten
-   ``jarvis_core.mc_client`` (Self-Call gegen ``/agent/vault/briefing`` mit dem
-   Jarvis-Token, exakt der V1.5-Briefing-Pfad: age_days, staleness, dedup).
-2. Das Frontier-Modell (C1-Codepfad, ``jarvis_core.frontier``) schreibt daraus
-   einen kurzen Briefing-Text (was offen ist, was neu ist, was Marks Entscheidung
-   braucht).
-3. Der Text wird als Vault-Note ``Morgenbriefing YYYY-MM-DD`` abgelegt (durable)
-   und zusaetzlich in Redis gecacht (schneller, lag-freier Read-Path fuer das
-   ``briefing``-Tool + Idempotenz-Guard).
+1. Fetch aggregated vault/board data — through the shared
+   ``jarvis_core.mc_client`` (self-call to ``/agent/vault/briefing`` with the
+   Jarvis token, exactly the V1.5 briefing path: age_days, staleness, dedup).
+2. The frontier model (C1 code path, ``jarvis_core.frontier``) writes a short
+   briefing text from it (what is open, what is new, what needs the
+   operator's decision).
+3. The text is stored as the vault note ``Morgenbriefing YYYY-MM-DD`` (durable)
+   and also cached in Redis (fast, lag-free read path for the ``briefing``
+   tool + idempotency guard).
 
 Idempotent per day: the Redis key is set via ``SET NX``; a second run
 on the same day is a no-op. If generation fails, the guard is released again,
@@ -27,29 +28,22 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta
 
 from app.config import settings
+from app.services.operator_time import operator_tz_name
 
 logger = logging.getLogger("mc.jarvis_briefing")
 
 
-def _resolve_zurich():
-    """Europe/Zurich tz, mit defensivem UTC-Fallback.
+def _operator_now() -> datetime:
+    """Now on the operator's clock (``app.services.operator_time``; UTC when
+    the zone is unset or unknown, so the loop never crashes on a bad name)."""
+    from app.services.operator_time import operator_now
 
-    Fehlt tzdata im Image (ZoneInfoNotFoundError), soll der Briefing-Loop NICHT
-    dauerhaft crashen — dann laeuft er auf UTC-Basis weiter (die Uhrzeit ist dann
-    UTC statt lokal, aber das Feature bleibt funktionsfaehig) und warnt einmal.
-    """
-    try:
-        return ZoneInfo("Europe/Zurich")
-    except Exception as e:  # noqa: BLE001 — tzdata missing → degrade to UTC
-        logger.warning("tzdata Europe/Zurich unavailable (%s) — falling back to UTC", e)
-        return timezone.utc
+    return operator_now()
 
 
-ZURICH = _resolve_zurich()
 # 36h TTL: longer than a day, so the read path surely still finds today's
 # briefing, but old days expire on their own.
 BRIEFING_TTL_SECONDS = 36 * 3600
@@ -137,7 +131,7 @@ async def run_briefing_once(now: datetime | None = None) -> dict:
 
     from app.redis_client import RedisKeys, get_redis
 
-    now = now or datetime.now(ZURICH)
+    now = now or _operator_now()
     date_iso = now.strftime("%Y-%m-%d")
     key = RedisKeys.jarvis_daily_briefing(date_iso)
 
@@ -200,10 +194,12 @@ async def jarvis_briefing_loop() -> None:
         return
 
     hour, minute = parse_hhmm(settings.jarvis_briefing_hour)
-    logger.info("jarvis_briefing_loop started (daily at %02d:%02d Europe/Zurich)", hour, minute)
+    logger.info(
+        "jarvis_briefing_loop started (daily at %02d:%02d %s)", hour, minute, operator_tz_name()
+    )
     while True:
         try:
-            delay = seconds_until_next(hour, minute, datetime.now(ZURICH))
+            delay = seconds_until_next(hour, minute, _operator_now())
             await asyncio.sleep(delay)
             await run_briefing_once()
         except asyncio.CancelledError:
