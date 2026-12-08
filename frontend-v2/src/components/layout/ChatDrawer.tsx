@@ -59,7 +59,7 @@ function DrawerButtonInner({ className, open, onOpen }: { className: string; ope
  * with the round Jarvis and Settings buttons next to it, then the user's main
  * pages + More as tiles (MainNavTiles — the same entries as the desktop
  * column, Chat with the waiting count), then the chats by section with "+"
- * for a new chat on the first section mark — the only part that scrolls (menu on top since
+ * for a new chat on the first section label — the only part that scrolls (menu on top since
  * 29.11.2026, like a desktop chat app; tiles instead of rows since
  * 08.12.2026, variant A, so six pinned pages no longer squeeze the list). Since 04.12.2026 it is the phone's
  * only menu: the bottom dock is gone (operator decision). Closes on a
@@ -149,7 +149,7 @@ export function ChatDrawer() {
                 search's "Jarvis" item — and the Settings gear; the drawer
                 closes underneath. Then the menu as tiles. None of it
                 scrolls; the "+" for a new chat sits on the list's first
-                section mark. */}
+                section label. */}
             <div className="shrink-0 px-3 pt-3 flex flex-col">
               <div className="flex items-center gap-2">
                 <button

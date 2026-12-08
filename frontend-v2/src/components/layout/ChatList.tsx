@@ -268,7 +268,7 @@ function Section({
   action = null,
 }: {
   label: string;
-  /** Stands at the right end of the section mark (the drawer's "+"). */
+  /** Stands at the right end of the section label (the drawer's "+"). */
   action?: ReactNode;
   entries: ChatListEntry[];
   activeKey: string | null;
@@ -551,7 +551,7 @@ export function NewChatLink({ onNavigate, className = "" }: { onNavigate?: () =>
 /**
  * NewChatPlus — the phone drawer's "+" (variant A, 2026-12-08): goes where
  * NewChatLink goes (the picker). It stands at the right end of the chat
- * list's first section mark ("TODAY ……… +"), so the drawer needs no "New
+ * list's first section label ("TODAY ……… +"), so the drawer needs no "New
  * chat" button and no header row of its own.
  */
 export function NewChatPlus({ onNavigate }: { onNavigate?: () => void }) {
@@ -571,7 +571,7 @@ export function NewChatPlus({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** `headerAction` (phone drawer: the "+") stands at the right end of the
- *  first section mark; with no chats at all it gets a "Chats" row of its own. */
+ *  first section label; with no chats at all it gets a "Chats" row of its own. */
 export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () => void; headerAction?: ReactNode }) {
   const t = useTranslations("cockpit");
   const pathname = usePathname() ?? "/";

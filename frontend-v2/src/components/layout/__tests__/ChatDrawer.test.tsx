@@ -229,16 +229,16 @@ describe("chat drawer (phone)", () => {
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
   });
 
-  it("puts + for a new chat at the end of the list's first section mark — no header row, no New chat button", async () => {
+  it("puts + for a new chat at the end of the list's first section label — no header row, no New chat button", async () => {
     const drawer = await openDrawer();
     const today = await within(drawer).findByTestId("chat-section-today");
     const plus = within(drawer).getByRole("link", { name: "New chat" });
     expect(plus).toHaveAttribute("href", "/sessions?new=1");
     expect(plus.className).toMatch(/\bh-11\b/);
-    // same row as the first mark ("Today"), right of it
-    const mark = within(today).getByRole("heading", { name: "Today" });
-    expect(plus.parentElement).toBe(mark.parentElement);
-    expect(mark.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // same row as the first label ("Today"), right of it
+    const sectionLabel = within(today).getByRole("heading", { name: "Today" });
+    expect(plus.parentElement).toBe(sectionLabel.parentElement);
+    expect(sectionLabel.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // only once, and only on the first section
     expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
     expect(within(within(drawer).getByTestId("chat-section-earlier")).queryByTestId("chat-list-plus")).toBeNull();
@@ -248,7 +248,7 @@ describe("chat drawer (phone)", () => {
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
   });
 
-  it("with Waiting for you on top, the + rides that mark", async () => {
+  it("with Waiting for you on top, the + rides that label", async () => {
     data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
     const drawer = await openDrawer();
     const waiting = await within(drawer).findByTestId("chat-section-waiting");
@@ -466,7 +466,7 @@ describe("chat drawer (phone)", () => {
     data.hostAgents = [];
     const drawer = await openDrawer();
     await waitFor(() => expect(within(drawer).getByText("No chats yet")).toBeInTheDocument());
-    // no section mark to ride: the + stands alone with "Chats"
+    // no section label to ride: the + stands alone with "Chats"
     const head = within(drawer).getByTestId("chat-list-head");
     expect(within(head).getByRole("heading", { name: "Chats" })).toBeInTheDocument();
     expect(within(head).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
