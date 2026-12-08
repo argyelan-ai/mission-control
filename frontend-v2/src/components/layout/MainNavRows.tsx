@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { LayoutGrid, Settings, type LucideIcon } from "lucide-react";
+import { LayoutGrid, type LucideIcon } from "lucide-react";
 import { C } from "@/lib/colors";
 import { chatTabHref, MORE_HREF } from "@/lib/mobileNav";
 import { activeMainId, moreIsEmpty } from "@/lib/navLayout";
@@ -112,10 +112,13 @@ function useMainNav(pathname: string) {
 
 /**
  * MainNavTiles — the phone drawer's shape of the same navigation (operator
- * decision 2026-12-08, variant A): the user's main pages, then More and
- * Settings, as a grid of four columns — icon above the menu name — so six
- * pinned pages take two lines instead of eight rows and the chat list keeps
- * its room. Same entries, order, links and lit state as MainNavRows; the
+ * decision 2026-12-08, variant A): the user's main pages, then More, as a
+ * grid of four columns — icon above the menu name — so six pinned pages take
+ * two lines instead of seven rows and the chat list keeps its room (Settings
+ * is the gear in the drawer's top row). Labels must not be cut off (K3): no
+ * gap and no side padding, 11 px type — the longest menu name today
+ * ("Leistungstest", de) is ~70 px in a ~76 px tile at 390 px. `truncate`
+ * stays only as a guard for a page registered later with a longer name. Same entries, order, links and lit state as MainNavRows; the
  * waiting count sits as a small pill at the Chat tile's top right.
  */
 export function MainNavTiles({ onNavigate }: { onNavigate?: () => void }) {
@@ -123,10 +126,9 @@ export function MainNavTiles({ onNavigate }: { onNavigate?: () => void }) {
   const label = useLabel();
   const pathname = usePathname() ?? "/";
   const { main, showMore, active, moreOn, count, badge, recent } = useMainNav(pathname);
-  const settingsOn = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
-    <div className="grid grid-cols-4 gap-1" data-testid="main-nav-tiles">
+    <div className="grid grid-cols-4" data-testid="main-nav-tiles">
       {main.map((page) => (
         <Tile
           key={page.id}
@@ -153,7 +155,6 @@ export function MainNavTiles({ onNavigate }: { onNavigate?: () => void }) {
       {showMore && (
         <Tile tab="more" href={MORE_HREF} icon={LayoutGrid} label={t("more")} on={moreOn} onNavigate={onNavigate} />
       )}
-      <Tile tab="settings" href="/settings" icon={Settings} label={t("settings")} on={settingsOn} onNavigate={onNavigate} />
     </div>
   );
 }
@@ -181,14 +182,14 @@ function Tile({
       onClick={onNavigate}
       data-tab={tab}
       aria-current={on ? "page" : undefined}
-      className="relative flex flex-col items-center justify-center gap-1 min-w-0 min-h-14 px-1 py-2 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)]"
+      className="relative flex flex-col items-center justify-center gap-1 min-w-0 min-h-14 px-0 py-2 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)]"
       style={{
         color: on ? C.textPrimary : C.textSecondary,
         ...(on ? { background: C.accentSubtle } : null),
       }}
     >
       <Icon size={20} strokeWidth={on ? 2 : 1.75} aria-hidden />
-      <span className="block w-full truncate text-center text-xs" style={{ fontWeight: on ? 500 : 400 }}>
+      <span className="block w-full truncate text-center text-[11px]" style={{ fontWeight: on ? 500 : 400 }}>
         {label}
       </span>
       {badge}

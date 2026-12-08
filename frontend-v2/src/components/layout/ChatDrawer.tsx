@@ -3,12 +3,13 @@
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { AudioLines, PanelLeft, Search } from "lucide-react";
+import { AudioLines, PanelLeft, Search, Settings } from "lucide-react";
 import { alpha, C } from "@/lib/colors";
 import { useAppStore } from "@/lib/store";
 import { useWaitingCount } from "@/hooks/useWaitingCount";
 import { useVoiceContext } from "@/components/voice/VoiceWidget";
-import { ChatList, ChatsHeader } from "./ChatList";
+import Link from "next/link";
+import { ChatList, NewChatPlus } from "./ChatList";
 import { MainNavTiles } from "./MainNavRows";
 import { useMobileNav, useMobileNavOptional } from "./MobileNav";
 
@@ -55,10 +56,10 @@ function DrawerButtonInner({ className, open, onOpen }: { className: string; ope
 /**
  * ChatDrawer — the phone's chat menu (variant A, operator decision
  * 2026-11-18): slides in from the left over the chat. On top a search field
- * with the round Jarvis button next to it, then the user's main pages + More
- * + Settings as tiles (MainNavTiles — the same entries as the desktop
- * column, Chat with the waiting count), then "Chats" with "+" for a new chat
- * and the chats by section — the only part that scrolls (menu on top since
+ * with the round Jarvis and Settings buttons next to it, then the user's main
+ * pages + More as tiles (MainNavTiles — the same entries as the desktop
+ * column, Chat with the waiting count), then the chats by section with "+"
+ * for a new chat on the first section mark — the only part that scrolls (menu on top since
  * 29.11.2026, like a desktop chat app; tiles instead of rows since
  * 08.12.2026, variant A, so six pinned pages no longer squeeze the list). Since 04.12.2026 it is the phone's
  * only menu: the bottom dock is gone (operator decision). Closes on a
@@ -145,9 +146,10 @@ export function ChatDrawer() {
           >
             {/* Top: the search field (opens the search full screen) and
                 Jarvis — the LiveKit voice assistant, started like the
-                search's "Jarvis" item; the drawer closes underneath. Then
-                the menu as tiles, then the head of the chat list. None of
-                it scrolls. */}
+                search's "Jarvis" item — and the Settings gear; the drawer
+                closes underneath. Then the menu as tiles. None of it
+                scrolls; the "+" for a new chat sits on the list's first
+                section mark. */}
             <div className="shrink-0 px-3 pt-3 flex flex-col">
               <div className="flex items-center gap-2">
                 <button
@@ -176,6 +178,16 @@ export function ChatDrawer() {
                 >
                   <AudioLines size={20} strokeWidth={1.75} aria-hidden />
                 </button>
+                <Link
+                  href="/settings"
+                  onClick={close}
+                  aria-label={t("settings")}
+                  data-testid="drawer-settings"
+                  className="flex items-center justify-center w-11 h-11 shrink-0 rounded-full transition-colors hover:bg-[var(--color-bg-hover)]"
+                  style={{ color: C.textSecondary, background: C.bgSurface, border: `1px solid ${C.border}` }}
+                >
+                  <Settings size={20} strokeWidth={1.75} aria-hidden />
+                </Link>
               </div>
               <nav
                 aria-label={t("mainNav")}
@@ -184,12 +196,9 @@ export function ChatDrawer() {
               >
                 <MainNavTiles onNavigate={close} />
               </nav>
-              <div className="pt-2">
-                <ChatsHeader onNavigate={close} />
-              </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
-              <ChatList onNavigate={close} />
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-2 pb-3">
+              <ChatList onNavigate={close} headerAction={<NewChatPlus onNavigate={close} />} />
             </div>
           </motion.div>
         </div>

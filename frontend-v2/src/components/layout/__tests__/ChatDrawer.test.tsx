@@ -182,7 +182,7 @@ describe("chat drawer (phone)", () => {
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
   });
 
-  it("draws the main pages + More + Settings as a four-column tile grid", async () => {
+  it("draws the main pages + More as a four-column tile grid (Settings is the gear on top)", async () => {
     const drawer = await openDrawer();
     const grid = within(drawer).getByTestId("main-nav-tiles");
     expect(grid.className).toContain("grid-cols-4");
@@ -192,9 +192,8 @@ describe("chat drawer (phone)", () => {
       ["models", "Models", "/runtimes"],
       ["knowledge", "Knowledge", "/knowledge"],
       ["more", "More", "/more"],
-      ["settings", "Settings", "/settings"],
     ]);
-    // icon above a label that truncates instead of wrapping
+    // icon above a one-line label
     for (const tile of tiles) {
       expect(tile.className).toContain("flex-col");
       expect(tile.querySelector("svg")).not.toBeNull();
@@ -210,25 +209,56 @@ describe("chat drawer (phone)", () => {
     expect((lit[0] as HTMLElement).style.background).toBe("var(--color-accent-subtle)");
   });
 
-  it("heads the chat list with Chats and a + that leads to the picker", async () => {
+  it("has a round Settings gear right of Jarvis in the top row, not a tile", async () => {
     const drawer = await openDrawer();
-    const header = within(drawer).getByTestId("chats-header");
-    expect(within(header).getByRole("heading", { name: "Chats" })).toBeInTheDocument();
-    const plus = within(header).getByRole("link", { name: "New chat" });
+    const search = within(drawer).getByTestId("drawer-search");
+    const gear = within(drawer).getByRole("link", { name: "Settings" });
+    expect(gear).toHaveAttribute("href", "/settings");
+    expect(gear).toBe(within(drawer).getByTestId("drawer-settings"));
+    expect(gear.parentElement).toBe(search.parentElement);
+    expect([...search.parentElement!.children].map((c) => c.getAttribute("data-testid"))).toEqual([
+      "drawer-search",
+      "drawer-jarvis",
+      "drawer-settings",
+    ]);
+    expect(gear.className).toMatch(/\bw-11\b/);
+    expect(gear.className).toMatch(/\bh-11\b/);
+    expect(gear.className).toContain("rounded-full");
+    expect(within(drawer).getByTestId("main-nav-tiles").querySelector('[data-tab="settings"]')).toBeNull();
+    await userEvent.click(gear);
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("puts + for a new chat at the end of the list's first section mark — no header row, no New chat button", async () => {
+    const drawer = await openDrawer();
+    const today = await within(drawer).findByTestId("chat-section-today");
+    const plus = within(drawer).getByRole("link", { name: "New chat" });
     expect(plus).toHaveAttribute("href", "/sessions?new=1");
     expect(plus.className).toMatch(/\bh-11\b/);
-    // the old "New chat" button is gone from the phone drawer
+    // same row as the first mark ("Today"), right of it
+    const mark = within(today).getByRole("heading", { name: "Today" });
+    expect(plus.parentElement).toBe(mark.parentElement);
+    expect(mark.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // only once, and only on the first section
+    expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
+    expect(within(within(drawer).getByTestId("chat-section-earlier")).queryByTestId("chat-list-plus")).toBeNull();
     expect(within(drawer).queryByTestId("chat-list-new")).toBeNull();
-    const follows = (x: Element, y: Element) => Boolean(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(within(drawer).getByTestId("main-nav-tiles"), header)).toBe(true);
-    expect(follows(header, within(drawer).getByTestId("chat-list"))).toBe(true);
+    expect(within(drawer).queryByTestId("chat-list-head")).toBeNull();
     await userEvent.click(plus);
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
   });
 
+  it("with Waiting for you on top, the + rides that mark", async () => {
+    data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
+    const drawer = await openDrawer();
+    const waiting = await within(drawer).findByTestId("chat-section-waiting");
+    expect(within(waiting).getByTestId("chat-list-plus")).toBeInTheDocument();
+    expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
+  });
+
   // Operator request 29.11.2026, like a desktop chat app: search on top (New chat + search until 08.12.),
   // then the menu, then the chats (scrolling on their own).
-  it("puts search + Jarvis, then Chat · Models · Knowledge · More · Settings ABOVE the chat list", async () => {
+  it("puts search + Jarvis + Settings, then Chat · Models · Knowledge · More ABOVE the chat list", async () => {
     // Since 04.12.2026 the drawer is the phone's only menu (no bottom dock):
     // it carries the same entries as the desktop column (MainNavRows).
     const drawer = await openDrawer();
@@ -241,7 +271,6 @@ describe("chat drawer (phone)", () => {
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
       ["More", "/more"],
-      ["Settings", "/settings"],
     ]);
     const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(newChat, menu)).toBe(true);
@@ -350,17 +379,18 @@ describe("chat drawer (phone)", () => {
   });
 
   // Menu on top since 29.11.2026 (was: at the foot of the drawer).
-  it("starts with search + Jarvis, then Chat · Models · Knowledge · More · Settings, then + New chat", async () => {
+  it("starts with search + Jarvis + Settings, then Chat · Models · Knowledge · More, then + New chat", async () => {
     const drawer = await openDrawer();
+    await within(drawer).findByTestId("chat-list-plus");
     const buttons = within(drawer).getAllByRole("button");
     expect(buttons.slice(0, 2).map((b) => b.getAttribute("data-testid"))).toEqual(["drawer-search", "drawer-jarvis"]);
     const links = within(drawer).getAllByRole("link");
     expect(links.slice(0, 6).map((a) => [a.textContent || a.getAttribute("aria-label"), pathOnly(a.getAttribute("href"))])).toEqual([
+      ["Settings", "/settings"],
       ["Chat", "/sessions"],
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
       ["More", "/more"],
-      ["Settings", "/settings"],
       ["New chat", "/sessions"],
     ]);
     expect(links[5]).toHaveAttribute("href", "/sessions?new=1");
@@ -408,7 +438,7 @@ describe("chat drawer (phone)", () => {
   it("is a dialog that holds its own navigation landmark", async () => {
     const drawer = await openDrawer();
     expect(drawer.tagName).toBe("DIV");
-    expect(within(drawer).getByRole("navigation")).toHaveTextContent("Settings");
+    expect(within(drawer).getByRole("navigation")).toHaveTextContent("Knowledge");
   });
 
   // Shell review A4: widening the window past md with the drawer open.
@@ -436,6 +466,10 @@ describe("chat drawer (phone)", () => {
     data.hostAgents = [];
     const drawer = await openDrawer();
     await waitFor(() => expect(within(drawer).getByText("No chats yet")).toBeInTheDocument());
+    // no section mark to ride: the + stands alone with "Chats"
+    const head = within(drawer).getByTestId("chat-list-head");
+    expect(within(head).getByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(within(head).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
   });
 });
 
