@@ -246,7 +246,7 @@ def test_relay_with_attribution_prefixes_every_request_end_to_end(tmp_path):
     )
     r = subprocess.run([str(RELAY_SCRIPT)], env=env, capture_output=True, text=True, timeout=10)
     assert r.returncode == 0, r.stderr
-    assert "Agent-Zuordnung /a/alpha" in r.stdout
+    assert "agent mapping /a/alpha" in r.stdout
     try:
         resp = b""
         for _ in range(50):

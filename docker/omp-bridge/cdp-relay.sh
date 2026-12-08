@@ -81,7 +81,7 @@ fi
 if [ -n "$AGENT_PATH" ]; then
     OMP_BROWSER_CDP_TARGET="$TARGET" nohup python3 "$RELAY_PY" --listen-port "$PORT" --target "$TARGET" \
         >/dev/null 2>&1 &
-    echo "[cdp-relay] 127.0.0.1:${PORT} -> ${TARGET} (pid $!, Agent-Zuordnung ${AGENT_PATH})"
+    echo "[cdp-relay] 127.0.0.1:${PORT} -> ${TARGET} (pid $!, agent mapping ${AGENT_PATH})"
     exit 0
 fi
 
