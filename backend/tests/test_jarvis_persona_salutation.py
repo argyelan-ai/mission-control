@@ -10,15 +10,14 @@ from jarvis_core.channels import VOICE
 
 
 def test_named_operator_appears_in_prompt():
-    text = persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False)
-    assert "Mark" in text
+    text = persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False)
+    assert "TestOperator" in text
 
 
 def test_named_operator_replaces_generic_term():
-    """With a name the generic word no longer appears as a form of address."""
-    text = persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False)
-    assert "des Operators" not in text
-    assert "der Operator" not in text
+    """With a name the generic phrase no longer appears as a form of address."""
+    text = persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False)
+    assert persona.DEFAULT_OPERATOR not in text.lower()
 
 
 def test_fallback_without_name_still_builds():
@@ -30,57 +29,55 @@ def test_fallback_without_name_still_builds():
 
 def test_placeholder_never_leaks():
     """The template placeholder must not end up in the prompt in any variant."""
-    for name in ("Mark", None, ""):
+    for name in ("TestOperator", None, ""):
         text = persona.build_instructions(VOICE, operator_name=name, frontier_enabled=False)
         assert "{operator}" not in text
         assert "{OPERATOR}" not in text
 
 
-# ── Grammatik-Gate ────────────────────────────────────────────────────
-# In German a proper name stands without an article, a generic noun needs
-# one. That is why NO generic fallback fits every sentence position — every
-# sentence with {operator} must be built so that both the name AND "dem Operator"
-# work. In the first rework exactly three errors slipped through here that the
-# presence test above does not see.
-
-_BAD_PATTERNS = [
-    ("an dem Operator", "'an' requires accusative ('an den ...') — rebuild the sentence"),  # lang-de-ok: German grammar data
-    ("fuer dem Operator", "'fuer' requires accusative"),  # lang-de-ok: German grammar data
-    ("ueber dem Operator", "'ueber' requires accusative here"),  # lang-de-ok: German grammar data
-    ("VON dem Operator", "mixed case in an all-caps heading"),  # lang-de-ok: German grammar data
-    ("DES OPERATORS", "all-caps heading with genitive — unreadable with a name"),  # lang-de-ok: German grammar data
-]
+# ── Grammar gate ──────────────────────────────────────────────────────
+# A proper name stands without an article, the generic fallback carries one
+# ("the operator"). So every sentence with {operator} must work with both: the
+# placeholder never starts a sentence (the fallback would be lowercase there)
+# and never sits in an all-caps heading.
 
 
 def _render_both():
     return {
-        "Mark": persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False),
+        "TestOperator": persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False),
         "fallback": persona.build_instructions(VOICE, operator_name=None, frontier_enabled=False),
     }
 
 
-def test_no_broken_case_in_either_variant():
-    for label, text in _render_both().items():
-        for bad, why in _BAD_PATTERNS:
-            assert bad not in text, f"[{label}] '{bad}' — {why}"
-
-
 def test_no_sentence_starts_with_lowercase_fallback():
-    """'... technisch. dem Operator geht es um ...' — sentence start in lowercase."""  # lang-de-ok: German example text
+    """'... sounds technical. the operator wants ...' — lowercase sentence start."""
     text = _render_both()["fallback"]
-    for sep in (". ", "! ", "? "):
-        assert f"{sep}dem Operator" not in text, (
-            f"Sentence start '{sep.strip()} dem Operator' — placeholder must not "
-            "stand at the sentence start, otherwise it is lowercase in the fallback"
+    for sep in (". ", "! ", "? ", "\n", "- ", "→ "):
+        assert f"{sep}{persona.DEFAULT_OPERATOR}" not in text, (
+            f"Sentence start after {sep!r} with the fallback — the placeholder must "
+            "not start a sentence, otherwise it is lowercase without a name"
         )
+
+
+def test_no_fallback_in_all_caps_heading():
+    text = _render_both()["fallback"]
+    assert persona.DEFAULT_OPERATOR.upper() not in text
+
+
+def test_operator_is_never_he():
+    """Operator wording is gender-neutral (they/them) in both variants."""
+    import re
+
+    for label, text in _render_both().items():
+        text = text.replace('never "he"', "")  # the rule itself names the word
+        assert not re.search(r"\b(he|him|his)\b", text, re.IGNORECASE), label
 
 
 def test_both_variants_have_equal_placeholder_count():
     """Both variants must come from the same template.
 
-    Counts with a collision-free sentinel instead of the name — the latter
-    is contained as a substring in "Marktanalyse" (researcher role in the team roster)
-    and yields one count too many.
+    Counts with a collision-free sentinel instead of a real name — a name can
+    also occur as a substring elsewhere in the prompt and yield one count too many.
     """
     sentinel = "Qwxyz"
     a = persona.build_instructions(
