@@ -304,7 +304,55 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     await waitFor(() =>
       expect(within(drawer).getByText("Lead").closest("a")).toHaveAttribute("href", "/sessions?agent=a1&enter=1"),
     );
-    expect(within(drawer).getByTestId("chat-list-new")).toHaveAttribute("href", "/sessions?new=1");
+    expect(within(drawer).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
+  });
+
+  // Variant A (operator decision 08.12.2026): with six pinned pages the menu
+  // is two lines of four tiles — 6 pages + More + Settings — not eight rows.
+  it("six pinned pages + More fill two lines of the four-column tile grid, in the stored order", async () => {
+    const main = ["chat", "inbox", "agents", "models", "knowledge", "insights"];
+    api.navLayout = { v: 1, main, more: ["memory", "skills"], off: [] };
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const grid = within(screen.getByTestId("chat-drawer")).getByTestId("main-nav-tiles");
+    expect(grid.className).toContain("grid-cols-4");
+    await waitFor(() =>
+      expect([...grid.children].map((a) => a.getAttribute("data-tab"))).toEqual([...main, "more"]),
+    );
+    expect(Math.ceil(grid.children.length / 4)).toBe(2);
+  });
+
+  // K3 (nothing cut off): the drawer tiles are ~77 px wide at 390 px with
+  // 11 px labels; the longest menu name today, "Leistungstest" (de, 13
+  // characters), measures ~70 px in the browser. jsdom cannot measure text,
+  // so this guards the character budget for every page and both languages —
+  // a longer name needs a new look at the tiles (picture at 390 px), not a "…".
+  it("every menu name fits a drawer tile (≤ 13 characters) in English and German", () => {
+    const TILE_LABEL_MAX = 13;
+    const read = (lang: string) =>
+      JSON.parse(readFileSync(resolve(__dirname, `../../../../messages/${lang}.json`), "utf8")) as Record<string, unknown>;
+    const lookup = (msgs: Record<string, unknown>, key: string, fallback: string) => {
+      const v = key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), msgs);
+      return typeof v === "string" ? v : fallback;
+    };
+    const tooLong: string[] = [];
+    for (const lang of ["en", "de"]) {
+      const msgs = read(lang);
+      const names = navPages.all().map((p) => {
+        const l = p.menu?.label ?? p.label;
+        return lookup(msgs, l.key, l.fallback);
+      });
+      names.push(lookup(msgs, "cockpit.more", "More"));
+      for (const n of names) if (n.length > TILE_LABEL_MAX) tooLong.push(`${lang}: ${n} (${n.length})`);
+    }
+    expect(tooLong).toEqual([]);
+  });
+
+  it("the drawer's Jarvis button starts Jarvis (the voice assistant), not the lead agent's call", async () => {
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    await userEvent.click(within(screen.getByTestId("chat-drawer")).getByRole("button", { name: "Talk to Jarvis" }));
+    expect(voice.toggleButton).toHaveBeenCalledTimes(1);
   });
 
   it("the app bar keeps the wordmark (→ the last chat via /) and the voice button", () => {

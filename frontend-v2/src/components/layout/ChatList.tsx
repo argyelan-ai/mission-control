@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, SquarePen } from "lucide-react";
+import { MoreHorizontal, Plus, SquarePen } from "lucide-react";
 import { api, type RecordChat } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { chatEntryHref } from "@/lib/chatHistory";
@@ -265,8 +265,11 @@ function Section({
   testId,
   menus,
   onAction,
+  action = null,
 }: {
   label: string;
+  /** Stands at the right end of the section label (the drawer's "+"). */
+  action?: ReactNode;
   entries: ChatListEntry[];
   activeKey: string | null;
   onNavigate?: () => void;
@@ -275,11 +278,21 @@ function Section({
   onAction: (entry: ChatListEntry, spec: RowMenuSpec, action: RowAction) => void;
 }) {
   if (entries.length === 0) return null;
+  const heading = (
+    <h3 className="label-sys px-3 pt-2 pb-1" style={{ color: C.textMuted }}>
+      {label}
+    </h3>
+  );
   return (
     <section data-testid={testId} aria-label={label} className="flex flex-col gap-1">
-      <h3 className="label-sys px-3 pt-2 pb-1" style={{ color: C.textMuted }}>
-        {label}
-      </h3>
+      {action ? (
+        <div className="flex items-center justify-between">
+          {heading}
+          {action}
+        </div>
+      ) : (
+        heading
+      )}
       <ul className="flex flex-col">
         {entries.map((e) => (
           <Row
@@ -535,7 +548,31 @@ export function NewChatLink({ onNavigate, className = "" }: { onNavigate?: () =>
   );
 }
 
-export function ChatList({ onNavigate }: { onNavigate?: () => void }) {
+/**
+ * NewChatPlus — the phone drawer's "+" (variant A, 2026-12-08): goes where
+ * NewChatLink goes (the picker). It stands at the right end of the chat
+ * list's first section label ("TODAY ……… +"), so the drawer needs no "New
+ * chat" button and no header row of its own.
+ */
+export function NewChatPlus({ onNavigate }: { onNavigate?: () => void }) {
+  const t = useTranslations("cockpit");
+  return (
+    <Link
+      href={NEW_CHAT_HREF}
+      onClick={onNavigate}
+      aria-label={t("newChat")}
+      data-testid="chat-list-plus"
+      className="flex items-center justify-center w-11 h-11 shrink-0 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)]"
+      style={{ color: C.textSecondary }}
+    >
+      <Plus size={20} strokeWidth={1.75} aria-hidden />
+    </Link>
+  );
+}
+
+/** `headerAction` (phone drawer: the "+") stands at the right end of the
+ *  first section label; with no chats at all it gets a "Chats" row of its own. */
+export function ChatList({ onNavigate, headerAction = null }: { onNavigate?: () => void; headerAction?: ReactNode }) {
   const t = useTranslations("cockpit");
   const pathname = usePathname() ?? "/";
   const sections = useChatList();
@@ -566,13 +603,27 @@ export function ChatList({ onNavigate }: { onNavigate?: () => void }) {
   const { run, dialogs } = useRowActions(activeKey);
   const toastHost = useIsToastHost();
   const sectionProps = { activeKey, onNavigate, menus, onAction: run };
+  const groups = [
+    { label: t("sectionWaiting"), entries: waiting, testId: "chat-section-waiting" },
+    { label: t("chatRowSectionPinned"), entries: pinned, testId: "chat-section-pinned" },
+    { label: t("sectionToday"), entries: today, testId: "chat-section-today" },
+    { label: t("sectionEarlier"), entries: earlier, testId: "chat-section-earlier" },
+  ];
+  const first = groups.findIndex((g) => g.entries.length > 0);
 
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="chat-list">
-      <Section label={t("sectionWaiting")} entries={waiting} testId="chat-section-waiting" {...sectionProps} />
-      <Section label={t("chatRowSectionPinned")} entries={pinned} testId="chat-section-pinned" {...sectionProps} />
-      <Section label={t("sectionToday")} entries={today} testId="chat-section-today" {...sectionProps} />
-      <Section label={t("sectionEarlier")} entries={earlier} testId="chat-section-earlier" {...sectionProps} />
+      {headerAction && first === -1 && (
+        <div className="flex items-center justify-between" data-testid="chat-list-head">
+          <h3 className="label-sys px-3 pt-2 pb-1" style={{ color: C.textMuted }}>
+            {t("chatList")}
+          </h3>
+          {headerAction}
+        </div>
+      )}
+      {groups.map((g, i) => (
+        <Section key={g.testId} {...g} {...sectionProps} action={i === first ? headerAction : null} />
+      ))}
       {empty && (
         <p className="px-3 text-sm" style={{ color: C.textMuted }}>
           {t("emptyChats")}
