@@ -189,7 +189,7 @@ function Tile({
       }}
     >
       <Icon size={20} strokeWidth={on ? 2 : 1.75} aria-hidden />
-      <span className="block w-full truncate text-center text-[11px]" style={{ fontWeight: on ? 500 : 400 }}>
+      <span className="block w-full truncate text-center text-xs" style={{ fontWeight: on ? 500 : 400 }}>
         {label}
       </span>
       {badge}
