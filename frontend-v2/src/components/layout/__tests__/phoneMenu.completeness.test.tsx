@@ -226,7 +226,7 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     const drawer = screen.getByTestId("chat-drawer");
     await waitFor(() =>
       expect([...drawer.querySelectorAll("a[data-tab]")].map((a) => a.getAttribute("data-tab"))).toEqual([
-        "chat", "agents", "models", "knowledge", "more",
+        "chat", "agents", "models", "knowledge", "more", "settings",
       ]),
     );
   });
@@ -304,7 +304,29 @@ describe("phone navigation completeness (app bar + drawer + Knowledge + More)", 
     await waitFor(() =>
       expect(within(drawer).getByText("Lead").closest("a")).toHaveAttribute("href", "/sessions?agent=a1&enter=1"),
     );
-    expect(within(drawer).getByTestId("chat-list-new")).toHaveAttribute("href", "/sessions?new=1");
+    expect(within(drawer).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
+  });
+
+  // Variant A (operator decision 08.12.2026): with six pinned pages the menu
+  // is two lines of four tiles — 6 pages + More + Settings — not eight rows.
+  it("six pinned pages + More + Settings fill two lines of the four-column tile grid, in the stored order", async () => {
+    const main = ["chat", "inbox", "agents", "models", "knowledge", "insights"];
+    api.navLayout = { v: 1, main, more: ["memory", "skills"], off: [] };
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const grid = within(screen.getByTestId("chat-drawer")).getByTestId("main-nav-tiles");
+    expect(grid.className).toContain("grid-cols-4");
+    await waitFor(() =>
+      expect([...grid.children].map((a) => a.getAttribute("data-tab"))).toEqual([...main, "more", "settings"]),
+    );
+    expect(Math.ceil(grid.children.length / 4)).toBe(2);
+  });
+
+  it("the drawer's Jarvis button starts Jarvis (the voice assistant), not the lead agent's call", async () => {
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    await userEvent.click(within(screen.getByTestId("chat-drawer")).getByRole("button", { name: "Talk to Jarvis" }));
+    expect(voice.toggleButton).toHaveBeenCalledTimes(1);
   });
 
   it("the app bar keeps the wordmark (→ the last chat via /) and the voice button", () => {

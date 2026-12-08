@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, SquarePen } from "lucide-react";
+import { MoreHorizontal, Plus, SquarePen } from "lucide-react";
 import { api, type RecordChat } from "@/lib/api";
 import { C } from "@/lib/colors";
 import { chatEntryHref } from "@/lib/chatHistory";
@@ -532,6 +532,33 @@ export function NewChatLink({ onNavigate, className = "" }: { onNavigate?: () =>
       <SquarePen size={16} aria-hidden />
       {t("newChat")}
     </Link>
+  );
+}
+
+/**
+ * ChatsHeader — the phone drawer's head of the chat list (variant A,
+ * 2026-12-08): the section mark "Chats" on the left and "+" on the right,
+ * which goes where NewChatLink goes (the picker). It replaces the drawer's
+ * "New chat" button, so the menu above the list gets one row back.
+ */
+export function ChatsHeader({ onNavigate }: { onNavigate?: () => void }) {
+  const t = useTranslations("cockpit");
+  return (
+    <div className="flex items-center justify-between" data-testid="chats-header">
+      <h2 className="label-sys px-3" style={{ color: C.textMuted }}>
+        {t("chatList")}
+      </h2>
+      <Link
+        href={NEW_CHAT_HREF}
+        onClick={onNavigate}
+        aria-label={t("newChat")}
+        data-testid="chats-header-new"
+        className="flex items-center justify-center w-11 h-11 shrink-0 rounded-lg transition-colors hover:bg-[var(--color-bg-hover)]"
+        style={{ color: C.textSecondary }}
+      >
+        <Plus size={20} strokeWidth={1.75} aria-hidden />
+      </Link>
+    </div>
   );
 }
 
