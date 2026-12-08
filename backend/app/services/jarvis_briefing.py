@@ -104,7 +104,7 @@ def _briefing_prompt(context_md: str, date_iso: str) -> tuple[str, str]:
         "into a SHORT, clear briefing, written in German. Structure: "
         "1) what is currently open/in progress, 2) what is new, 3) what needs the "
         "operator's decision. Be honest about freshness: the data carries age "
-        "labels (e.g. '(vor 3 Tagen)') - carry them over, never present old "
+        "labels (e.g. '(3 days ago)') - carry them over in German, never present old "
         "items as fresh. If little is going on, say so briefly instead of padding. "
         "No salutation phrases, no meta commentary. At most ~150 words."
     )
