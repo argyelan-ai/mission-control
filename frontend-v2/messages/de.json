@@ -3318,7 +3318,6 @@
     "tabLocal": "Skills",
     "tabPlugins": "CLI-Plugins",
     "tabMcp": "MCP-Server",
-    "tabInstaller": "Installer",
     "searchPlaceholder": "Skills durchsuchen…",
     "searchAria": "Skills durchsuchen",
     "tryAgain": "Nochmals versuchen",
@@ -3376,18 +3375,6 @@
       "tableAria": "Skill-Team-Zuweisungen",
       "saved": "Skills gespeichert",
       "saveFailed": "Speichern fehlgeschlagen"
-    },
-    "shell": {
-      "adminOnly": "Die Plugin-Shell können nur Admins öffnen.",
-      "connected": "verbunden",
-      "startInstaller": "Installer starten",
-      "startInstallerHint": "Startet den Installer oder verbindet neu, falls er schon läuft.",
-      "stop": "Stopp",
-      "startFailed": "Shell konnte nicht gestartet werden: {error}",
-      "sessionEnded": "[Sitzung beendet]",
-      "helpText": "Starte den Installer, um MCP-Server, CLI-Plugins oder Custom Skills einzurichten. Der Installer kennt die MC-API + Vault — sag ihm einfach, was du willst.",
-      "helpExample": "\"Install Brave Search MCP for Researcher\"",
-      "helpDelegation": "Auch via Task-Delegation:"
     },
     "mcpMatrix": {
       "noServers": "Keine MCP-Server installiert",

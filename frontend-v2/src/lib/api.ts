@@ -2047,14 +2047,6 @@ export const api = {
         `/api/v1/plugins/${encodeURIComponent(pluginKey)}`,
         { method: "DELETE" }
       ),
-    // Shell
-    startShell: () =>
-      request<{ ok: boolean; session: string }>("/api/v1/plugins/shell", { method: "POST" }),
-    stopShell: () =>
-      request<{ ok: boolean; session: string }>("/api/v1/plugins/shell", { method: "DELETE" }),
-    /** Async: fetches a single-use stream ticket (never the login token). */
-    shellWsUrl: (): Promise<string> =>
-      withStreamTicket(`${wsBase()}/api/v1/plugins/shell/ws`),
   },
 
   // Phase 31 / OCS-15: api.clawhub group removed (Marketplace UI deleted in

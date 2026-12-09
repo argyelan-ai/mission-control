@@ -685,18 +685,19 @@ features:
     ui: {route: /skills}
     status: frozen
     source: "operator decision 2026-09-29; PRINCIPLES section 3 rule 2 (procedures are files now, SKILL.md / AGENTS.md)"
-    # Frozen, not removed: the installer/registry page stays usable, but
+    # Frozen, not removed: the skills/registry page stays usable, but
     # procedures now live as files, not as page-managed state.
     api:
-      # Skills page tabs: installer (skill list, per-agent matrix), skill
+      # Skills page tabs: skills (skill list, per-agent matrix), skill
       # content editor (GET/PUT content). The agent detail page also installs
       # and toggles skills, and the agent card reads the list (an endpoint may
       # live in several features).
       - "* /api/v1/skills"
       - "* /api/v1/skills/*"
       # Plugins tab: central plugin store list, GitHub skill repos and
-      # custom skills lists, admin plugins shell (start/stop; the xterm
-      # connects over the /plugins/shell/ws ticket socket). MCP tab: the
+      # custom skills lists. The admin plugins shell (start/stop and the
+      # /plugins/shell/ws ticket socket) has had no page since the
+      # Installer tab was removed; its backend removal is a follow-up. MCP tab: the
       # global MCP server registry CRUD (ADR-016 registry; the per-agent
       # allowlist goes through the agent-scoped API, listed in internal).
       - "* /api/v1/plugins"
