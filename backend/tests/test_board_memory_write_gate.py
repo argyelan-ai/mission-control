@@ -172,17 +172,22 @@ def test_every_boardmemory_construction_asks_the_gate():
     assert not ungated, f"BoardMemory written without the write switch: {ungated}"
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from app.models.memory import BoardMemory as BM\ndef f():\n    BM(content='x')\n",
-        "import app.models.memory as m\ndef f():\n    m.BoardMemory(content='x')\n",
-        "def f():\n    BoardMemory.model_validate({'content': 'x'})\n",
-        "def f(s):\n    s.execute(insert(BoardMemory).values(content='x'))\n",
-        "def f(s):\n    s.execute(update(BoardMemory).values(title='x'))\n",
-        "def f(s):\n    s.execute(delete(BoardMemory.__table__))\n",
-    ],
-)
+_INDIRECT_WRITES = [
+    "from app.models.memory import BoardMemory as BM\ndef f():\n    BM(content='x')\n",
+    "import app.models.memory as m\ndef f():\n    m.BoardMemory(content='x')\n",
+    "def f():\n    BoardMemory.model_validate({'content': 'x'})\n",
+    "def f(s):\n    s.execute(insert(BoardMemory).values(content='x'))\n",
+    "def f(s):\n    s.execute(update(BoardMemory).values(title='x'))\n",
+    "def f(s):\n    s.execute(delete(BoardMemory.__table__))\n",
+]
+
+
+@pytest.fixture(params=_INDIRECT_WRITES)
+def source(request):
+    """One indirect BoardMemory write shape per run."""
+    return request.param
+
+
 def test_guard_detects_indirect_writes(source):
     """The completeness guard is not fooled by an alias, an attribute call,
     model_validate or a raw insert/update/delete."""
@@ -255,7 +260,6 @@ def test_every_mutating_memory_route_carries_the_gate():
 # ── 2. Switch off (default): nothing is written ──────────────────────────
 
 
-@pytest.mark.asyncio
 async def test_api_create_is_refused_and_writes_nothing(auth_client, make_board):
     board = await make_board(slug="bm-gate")
     before = await _count()
@@ -273,7 +277,6 @@ async def test_api_create_is_refused_and_writes_nothing(auth_client, make_board)
     assert await _count() == before
 
 
-@pytest.mark.asyncio
 async def test_api_change_and_delete_are_refused_rows_stay(auth_client, make_board):
     board = await make_board(slug="bm-gate-2")
     entry_id = await _seed(board_id=board.id)
@@ -293,7 +296,6 @@ async def test_api_change_and_delete_are_refused_rows_stay(auth_client, make_boa
     assert row.is_pinned is False
 
 
-@pytest.mark.asyncio
 async def test_reading_still_works(auth_client, make_board):
     board = await make_board(slug="bm-gate-3")
     entry_id = await _seed(board_id=board.id)
@@ -307,7 +309,6 @@ async def test_reading_still_works(auth_client, make_board):
     assert [e["id"] for e in listed.json()] == [str(entry_id)]
 
 
-@pytest.mark.asyncio
 async def test_background_writer_writes_nothing(make_board, make_task):
     from app.services import auto_memory
 
@@ -331,7 +332,6 @@ async def test_background_writer_writes_nothing(make_board, make_task):
 # ── 3. Way back: switch on, writing works again ──────────────────────────
 
 
-@pytest.mark.asyncio
 async def test_switch_on_writes_again(auth_client, writes_on, make_board, make_task):
     from app.services import auto_memory
 
@@ -397,6 +397,6 @@ def test_skip_logs_once_per_place_at_info(caplog):
         assert gate.board_memory_write_skipped("weekly_digest")
     infos = [r for r in caplog.records if r.levelno == logging.INFO]
     assert [r.getMessage().split("(")[1].split(")")[0] for r in infos] == [
-        "intelligence_daily_report",
-        "weekly_digest",
+    "intelligence_daily_report",
+    "weekly_digest",
     ]
