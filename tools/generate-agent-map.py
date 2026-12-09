@@ -432,5 +432,5 @@ if __name__ == "__main__":
     OUTPUT.write_text(content)
 
     cli_count = len([a for a in db_agents if a["runtime"] == "cli-bridge"])
-    print(f"Geschrieben: {OUTPUT}")
-    print(f"  {len(db_agents)} Agents total, {cli_count} cli-bridge, {len(sessions)} tmux-Sessions")
+    print(f"Written: {OUTPUT}")
+    print(f"  {len(db_agents)} Agents total, {cli_count} cli-bridge, {len(sessions)} tmux sessions")
