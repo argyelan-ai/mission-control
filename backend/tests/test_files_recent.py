@@ -15,7 +15,7 @@ async def _seed() -> None:
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         s.add_all(
             [
-                FileIndexEntry(root_key="vault", rel_path="old.md", name="old.md", mtime=100.0, size=1),
+                FileIndexEntry(root_key="vault", rel_path="old.md", name="old.md", mtime=200.0, size=1),
                 FileIndexEntry(root_key="media", rel_path="new.png", name="new.png", mtime=500.0, size=2, mime="image/png"),
                 FileIndexEntry(root_key="deliverables", rel_path="t/mid.pdf", name="mid.pdf", mtime=300.0, size=3),
                 FileIndexEntry(root_key="vault", rel_path="sub", name="sub", is_directory=True, mtime=900.0),
