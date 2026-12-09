@@ -48,7 +48,7 @@ export function countRules(src) {
 /**
  * Theme guard for globals.css: font weights must not live under --font-*
  * (Tailwind v4 reads --font-<name> as a font FAMILY, so `font-semibold`
- * silently rendered at 400 — see the open fix #326), and no font-weight may
+ * silently rendered at 400 until #326 fixed it), and no font-weight may
  * read a --font-* variable.
  */
 export function countThemeWeights(css) {
