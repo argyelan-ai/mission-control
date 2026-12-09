@@ -40,9 +40,9 @@ async def _create_blocker_data(*, task_status="in_progress"):
     task_id = uuid.uuid4()
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
-        # blocker_triage_minutes=0: diese Datei pinnt den DIREKT-Operator-Flow
-        # (Legacy-Verhalten). Der Lead-first-Triage-Pfad (Default 15min) ist in
-        # test_blocker_triage.py + test_incident_replay_2026_07_04.py gepinnt.
+        # blocker_triage_minutes=0: this file pins the DIRECT operator flow
+        # (legacy behaviour). The lead-first triage path (default 15min) is pinned in
+        # test_blocker_triage.py + test_incident_replay_2026_07_04.py.
         board = Board(
             id=board_id, name="Blocker Board", slug="blocker",
             blocker_triage_minutes=0,
@@ -110,7 +110,7 @@ async def test_blocked_creates_approval(client, fake_redis):
 
             resp = await client.patch(
                 f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
-                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "Was soll ich tun?"},
+                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "What should I do?"},
                 headers={"Authorization": f"Bearer {data['dev_token']}"},
             )
 
@@ -138,9 +138,9 @@ async def test_blocked_creates_approval(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_guard_blocks_unblock_with_pending_approval(client, fake_redis):
-    """Worker: 403 bei blocked→in_progress mit pending Approval.
-    Lead: DARF entblocken und supersedet dabei das Approval (Fix A —
-    das alte Lead-403 war der Autonomie-Killer im Incident 2026-07-04)."""
+    """Worker: 403 on blocked→in_progress with a pending approval.
+    Lead: MAY unblock and supersedes the approval in doing so (fix A —
+    the old lead 403 was the autonomy killer in the incident 2026-07-04)."""
     data = await _create_blocker_data(task_status="blocked")
 
     # Manually create approval (simulates what happens on blocked)
@@ -162,23 +162,23 @@ async def test_guard_blocks_unblock_with_pending_approval(client, fake_redis):
         await s.commit()
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
-        # Worker bleibt gegated (403) — fuer BEIDE Wege aus blocked heraus.
+        # Worker stays gated (403) — for BOTH ways out of blocked.
         resp = await client.patch(
             f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
             json={"status": "in_progress"},
             headers={"Authorization": f"Bearer {data['dev_token']}"},
         )
         assert resp.status_code == 403
-        assert "Blocker-Approval" in resp.json()["detail"]
+        assert "blocker approval" in resp.json()["detail"]
 
         resp = await client.patch(
             f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
             json={"status": "inbox"},
             headers={"Authorization": f"Bearer {data['dev_token']}"},
         )
-        assert resp.status_code == 403, "inbox-Loophole muss geschlossen sein"
+        assert resp.status_code == 403, "inbox loophole must be closed"
 
-        # Lead darf loesen — Approval wird dabei superseded (Fix A).
+        # Lead may resolve — the approval is superseded in the process (fix A).
         resp = await client.patch(
             f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
             json={"status": "in_progress"},
@@ -336,7 +336,7 @@ async def test_blocker_comment_captured_in_payload(client, fake_redis):
 
             resp = await client.patch(
                 f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
-                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "Was soll ich tun?"},
+                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "What should I do?"},
                 headers={"Authorization": f"Bearer {data['dev_token']}"},
             )
 
@@ -375,7 +375,7 @@ async def test_lead_gets_info_rpc_without_options(client, fake_redis):
     with patch("app.routers.agent_task_status.emit_event", new_callable=AsyncMock):
         await client.patch(
             f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
-            json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "Was soll ich tun?"},
+            json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "What should I do?"},
             headers={"Authorization": f"Bearer {data['dev_token']}"},
         )
 
@@ -389,7 +389,7 @@ async def test_lead_gets_info_rpc_without_options(client, fake_redis):
         )
         notifies = list(result.all())
 
-    assert len(notifies) == 1, f"Erwartet: 1 blocker_lead_notify Kommentar. Gefunden: {len(notifies)}"
+    assert len(notifies) == 1, f"Expected: 1 blocker_lead_notify comment. Found: {len(notifies)}"
     msg = notifies[0].content
 
     # MUST contain: info that an approval was created
@@ -575,7 +575,7 @@ async def test_second_block_creates_new_approval(client, fake_redis):
             # First block
             resp = await client.patch(
                 f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
-                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "Was soll ich tun?"},
+                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "What should I do?"},
                 headers={"Authorization": f"Bearer {data['dev_token']}"},
             )
             assert resp.status_code == 200
@@ -616,7 +616,7 @@ async def test_second_block_creates_new_approval(client, fake_redis):
             # Second block
             resp = await client.patch(
                 f"/api/v1/agent/boards/{data['board'].id}/tasks/{data['task'].id}",
-                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "Was soll ich tun?"},
+                json={"status": "blocked", "blocker_type": "missing_info", "blocker_question": "What should I do?"},
                 headers={"Authorization": f"Bearer {data['dev_token']}"},
             )
             assert resp.status_code == 200

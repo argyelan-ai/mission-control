@@ -87,7 +87,7 @@ while this stays open.
   has to write the fleet file to create and switch agents; protecting the
   file does not stop a direct API call.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 The user does not edit the allowlist: it follows from the paths MC renders
 and from the project roots the user sets for agents in MC. When a new kind of

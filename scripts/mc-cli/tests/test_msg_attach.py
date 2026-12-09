@@ -1,13 +1,13 @@
-"""`mc msg --attach <datei>` — Bild/Datei an eine Thread-Nachricht hängen.
+"""`mc msg --attach <file>` — attach an image/file to a thread message.
 
-Live-Befund 07.09.2026 (Gruppenchat): auf „bitte Screenshots" antworteten die
-Agenten „technisch nicht möglich" — --vault-path bedient nur den Slack/
-Telegram-Spiegel (Gruppen spiegeln nicht), --photo braucht einen Task.
+Live finding 2026-09-07 (group chat): asked for "please screenshots" the
+agents answered "technically not possible" — --vault-path only serves the Slack/
+Telegram mirror (groups do not mirror), --photo needs a task.
 
-Der Weg: Datei per Multipart an POST /agent/threads/{id}/attachment, der
-zurückgegebene absolute Pfad wird als eigene Zeile `[Anhang: <pfad>]` an den
-Text gehängt — exakt das Format des Operator-Composers, das Frontend macht
-daraus die Kachel.
+The way: send the file as multipart to POST /agent/threads/{id}/attachment, the
+returned absolute path is appended to the text as its own line `[Anhang: <path>]`
+— exactly the format of the operator composer, the frontend turns it
+into the tile.
 """
 import os
 import sys
@@ -68,7 +68,7 @@ def test_attach_uploads_first_and_appends_the_anhang_line(tmp_path):
     assert up["path"] == "/api/v1/agent/threads/thread-uuid/attachment"
     assert up["file_path"] == str(png)
     assert msg["path"] == "/api/v1/agent/threads/thread-uuid/messages"
-    # Eigene Zeile, exakt wie der Composer sie schreibt (attachments.ts).
+    # Own line, exactly as the composer writes it (attachments.ts).
     assert msg["body"]["body"] == (
         "Mockup 3, Hybrid + Mehr\n"
         "[Anhang: /Users/x/.mc/references/agent/abc/0123456789abcdef-mockup.png]"
@@ -105,7 +105,7 @@ def test_attach_missing_file_fails_before_any_request(tmp_path):
         attach = str(tmp_path / "gibt-es-nicht.png")
 
     client = _client()
-    with pytest.raises(UsageError, match="nicht gefunden"):
+    with pytest.raises(UsageError, match="not found"):
         commands._cmd_msg(A(), client, MagicMock())
     assert client.calls == []
 
@@ -120,9 +120,9 @@ def test_msg_parser_accepts_attach():
 
 
 def test_multipart_body_carries_the_file_bytes():
-    """Der Client ist stdlib-only — der Multipart-Körper wird von Hand gebaut.
-    Der Test pinnt, dass Dateiname, Content-Type und Bytes drinstehen und die
-    Grenze (boundary) im Header UND im Körper dieselbe ist."""
+    """The client is stdlib-only — the multipart body is built by hand.
+    The test pins that file name, content type and bytes are in it and that the
+    boundary is the same in the header AND in the body."""
     content_type, body = client_mod.encode_multipart(
         "file", "mockup.png", b"\x89PNG\r\nbytes", "image/png"
     )

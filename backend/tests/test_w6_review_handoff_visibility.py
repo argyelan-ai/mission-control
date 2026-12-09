@@ -1,32 +1,32 @@
-"""W6 — kein stilles Liegenbleiben + Abschlusszeile nennt den echten Pruefer.
+"""W6 — no silent lingering + the closing line names the real reviewer.
 
-(A) `find_reviewer` liefert seit PR #504 bewusst `None`, wenn kein Reviewer-
-    Agent auf dem Board existiert — richtig, siehe
-    test_find_reviewer_board_lead_fallback.py. Aber alle drei Aufrufer von
+(A) Since PR #504 `find_reviewer` deliberately returns `None` when no reviewer
+    agent exists on the board — correct, see
+    test_find_reviewer_board_lead_fallback.py. But all three callers of
     `handle_review_handoff` (agent_task_status.py, tasks.py,
-    watchdog/task_monitor.py) verwarfen den Rueckgabewert: die Karte blieb
-    unassigned in `review` liegen, ohne Meldung an irgendwen. Der Fix sitzt
-    in `handle_review_handoff` selbst (der einen Stelle, die alle drei
-    teilen) statt an jedem Call-Site einzeln — die drei Tests unten
-    exercisen trotzdem jeden echten Aufrufer-Pfad, damit ein Refactor, der
-    einen der drei umbaut, die Luecke nicht unbemerkt wieder aufreisst.
+    watchdog/task_monitor.py) discarded the return value: the card stayed
+    unassigned in `review`, without a notice to anyone. The fix sits
+    in `handle_review_handoff` itself (the one place all three
+    share) instead of at each call site — the three tests below
+    still exercise every real caller path, so that a refactor that
+    rebuilds one of the three does not silently reopen the gap.
 
-(B) PR #535 Runde 1/2 liess `_notify_lead_on_completion` die Pruefer-
-    Identitaet aus dem juengsten `comment_type="review"`-Kommentar herleiten,
-    statt den durchgereichten Namen zu nehmen — als Reaktion auf einen
-    Vorfall, bei dem die Abschlusszeile "Approved von Hermes" nannte, obwohl
-    Rex geprueft hatte. Runde 3 baut das wieder zurueck: Rex selbst hatte in
-    Runde 1 nachgewiesen, dass alle drei Aufrufer von
-    `_notify_lead_on_completion` (execute_review_decision, die generische
-    PATCH-Fallback in agent_task_status.py, system_finalize_task_done) den
-    tatsaechlich handelnden Agenten durchreichen, nie eine Zuweisung — die
-    Praemisse der Heuristik existiert nicht. Runde 2 flickte stattdessen die
-    Heuristik selbst (ein Runden-Anker ueber `review_decided_at`), obwohl
-    schon die eigene Untersuchung keinen Fehlerpfad fand. Der Vorfall vom
-    2026-09-13, der PR #535 ausgeloest hat, bleibt unerklaert — siehe den
-    entsprechenden Absatz im PR. Die Tests unten pruefen jetzt das
-    Gegenteil: die Abschlusszeile nennt IMMER den durchgereichten Namen,
-    unabhaengig davon, wer zuletzt einen Review-Kommentar geschrieben hat.
+(B) PR #535 round 1/2 had `_notify_lead_on_completion` derive the reviewer
+    identity from the most recent `comment_type="review"` comment,
+    instead of taking the passed-through name — as a reaction to an
+    incident in which the closing line named "Approved von Hermes" although
+    Rex had reviewed. Round 3 reverts this: Rex himself had shown in
+    round 1 that all three callers of
+    `_notify_lead_on_completion` (execute_review_decision, the generic
+    PATCH fallback in agent_task_status.py, system_finalize_task_done) pass
+    through the agent actually acting, never an assignment — the
+    premise of the heuristic does not exist. Round 2 instead patched the
+    heuristic itself (a round anchor via `review_decided_at`), although
+    the own investigation had already found no failure path. The incident of
+    2026-09-13 that triggered PR #535 remains unexplained — see the
+    corresponding paragraph in the PR. The tests below now check the
+    opposite: the closing line ALWAYS names the passed-through name,
+    regardless of who wrote a review comment last.
 """
 import datetime as dt
 import uuid
@@ -68,16 +68,16 @@ async def _lead_dm_messages(s: AsyncSession, lead: Agent) -> list[Message]:
     return list(result.all())
 
 
-# ── Teil A: sichtbarer Zustand bei allen drei Aufrufern ──────────────────
+# ── Part A: visible state for all three callers ───────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_no_reviewer_visible_via_agent_patch_endpoint(make_board, make_agent, auth_client):
-    """Aufrufer 1: agent_task_status.py PATCH in_progress -> review."""
+    """Caller 1: agent_task_status.py PATCH in_progress -> review."""
     board = await make_board(name="W6-Agent-Patch", slug=f"w6-a-{uuid.uuid4().hex[:6]}")
     lead = await make_agent(name="Lead", board_id=board.id, role="orchestrator", is_board_lead=True)
     dev = await make_agent(name="Dev", board_id=board.id, role="developer")
-    # Kein Agent mit role="reviewer" oder "rex"/"review" im Namen.
+    # No agent with role="reviewer" or "rex"/"review" in the name.
 
     raw_token, token_hash = generate_agent_token()
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
@@ -103,10 +103,10 @@ async def test_no_reviewer_visible_via_agent_patch_endpoint(make_board, make_age
             task_id=task.id, author_type="agent", author_agent_id=dev.id,
             comment_type="reflection",
             content=(
-                "## Was wurde gemacht\nFeature X implementiert.\n\n"
-                "## Was hat funktioniert\nTests liefen sauber durch.\n\n"
-                "## Was war unklar\nNichts.\n\n"
-                "## Lesson für Agent-Memory\nKeine neue Lesson."
+                "## Was wurde gemacht\nFeature X implementiert.\n\n"  # lang-de-ok: German production text
+                "## Was hat funktioniert\nTests liefen sauber durch.\n\n"  # lang-de-ok: German production text
+                "## Was war unklar\nNichts.\n\n"  # lang-de-ok: German production text
+                "## Lesson für Agent-Memory\nKeine neue Lesson."  # lang-de-ok: German production text
             ),
         ))
         await s.commit()
@@ -126,24 +126,24 @@ async def test_no_reviewer_visible_via_agent_patch_endpoint(make_board, make_age
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         notices = await _system_notify_comments(s, task.id)
-        assert any("Kein Reviewer gefunden" in c.content for c in notices), (
-            "Kein sichtbarer system_notify-Kommentar bei fehlendem Reviewer "
-            "(Aufrufer: agent_task_status.py)"
+        assert any("Kein Reviewer gefunden" in c.content for c in notices), (  # lang-de-ok: German production text
+            "No visible system_notify comment when the reviewer is missing "
+            "(caller: agent_task_status.py)"
         )
 
         lead_fresh = await s.get(Agent, lead.id)
         lead_msgs = await _lead_dm_messages(s, lead_fresh)
-        assert any("Kein Reviewer gefunden" in m.body for m in lead_msgs), (
-            "Board Lead wurde nicht per DM ueber den fehlenden Reviewer informiert"
+        assert any("Kein Reviewer gefunden" in m.body for m in lead_msgs), (  # lang-de-ok: German production text
+            "Board lead was not informed by DM about the missing reviewer"
         )
 
 
 @pytest.mark.asyncio
 async def test_no_reviewer_visible_via_operator_patch_endpoint(make_board, make_agent, auth_client):
-    """Aufrufer 2: tasks.py PATCH (Operator-Pfad) in_progress -> review."""
+    """Caller 2: tasks.py PATCH (operator path) in_progress -> review."""
     board = await make_board(name="W6-Operator-Patch", slug=f"w6-o-{uuid.uuid4().hex[:6]}")
     await make_agent(name="Dev", board_id=board.id, role="developer")
-    # Kein Reviewer-Agent auf dem Board.
+    # No reviewer agent on the board.
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         task = Task(
@@ -164,22 +164,22 @@ async def test_no_reviewer_visible_via_operator_patch_endpoint(make_board, make_
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         notices = await _system_notify_comments(s, task.id)
-        assert any("Kein Reviewer gefunden" in c.content for c in notices), (
-            "Kein sichtbarer system_notify-Kommentar bei fehlendem Reviewer "
-            "(Aufrufer: tasks.py Operator-PATCH)"
+        assert any("Kein Reviewer gefunden" in c.content for c in notices), (  # lang-de-ok: German production text
+            "No visible system_notify comment when the reviewer is missing "
+            "(caller: tasks.py operator PATCH)"
         )
 
 
 @pytest.mark.asyncio
 async def test_no_reviewer_visible_via_watchdog_phase_completion(make_board, make_agent, session):
-    """Aufrufer 3: watchdog/task_monitor.py — Phase-Complete-Fallback ohne Board-Lead."""
+    """Caller 3: watchdog/task_monitor.py — phase-complete fallback without a board lead."""
     import fakeredis.aioredis
     from app.services.watchdog.task_monitor import TaskMonitorMixin
     from app.models.board import Project
 
     board = await make_board(name="W6-Watchdog", slug=f"w6-w-{uuid.uuid4().hex[:6]}")
-    # Bewusst KEIN Board-Lead auf diesem Board -> legacy Rex-Handoff-Zweig.
-    # Bewusst KEIN Reviewer-Agent -> handle_review_handoff liefert None.
+    # Deliberately NO board lead on this board -> legacy Rex handoff branch.
+    # Deliberately NO reviewer agent -> handle_review_handoff returns None.
 
     project = Project(
         id=uuid.uuid4(), board_id=board.id, name="W6 Projekt",
@@ -223,9 +223,9 @@ async def test_no_reviewer_visible_via_watchdog_phase_completion(make_board, mak
     assert parent.status == "review"
 
     notices = await _system_notify_comments(session, parent.id)
-    assert any("Kein Reviewer gefunden" in c.content for c in notices), (
-        "Kein sichtbarer system_notify-Kommentar bei fehlendem Reviewer "
-        "(Aufrufer: watchdog task_monitor.py, No-Board-Lead-Fallback)"
+    assert any("Kein Reviewer gefunden" in c.content for c in notices), (  # lang-de-ok: German production text
+        "No visible system_notify comment when the reviewer is missing "
+        "(caller: watchdog task_monitor.py, no-board-lead fallback)"
     )
 
 
@@ -234,19 +234,19 @@ async def test_no_reviewer_visible_via_watchdog_phase_completion(make_board, mak
 
 @pytest.mark.asyncio
 async def test_completion_line_names_the_approver_after_a_request_changes_round():
-    """Konstellation (a) der Definition of Done: Rex lehnt in Runde 1 ab
-    (request_changes, ein comment_type="review"-Kommentar), Hermes gibt in
-    Runde 2 frei (Freigabe = ein zweiter comment_type="review"-Kommentar,
-    author=Hermes). Die Abschlusszeile muss Hermes nennen.
+    """Constellation (a) of the definition of done: Rex rejects in round 1
+    (request_changes, one comment_type="review" comment), Hermes approves in
+    round 2 (approval = a second comment_type="review" comment,
+    author=Hermes). The closing line must name Hermes.
 
-    Reintroduziert man die in Runde 1/2 zurueckgebaute Herleitung aus dem
-    Review-Kommentar, besteht dieser Test WEITERHIN — Hermes' eigener
-    Kommentar ist ja der juengste. Die Herleitung faellt hier nicht auf,
-    weil ihre Praemisse (Karte wird umgehaengt) laut Rex' eigener
-    Untersuchung nie eintritt: der durchgereichte Name UND der juengste
-    Kommentar-Autor sind im echten Ablauf immer dieselbe Person. Der
-    eigentliche Beweis, dass die Herleitung weg ist, liefert die naechste
-    Konstellation unten.
+    If one reintroduces the derivation from the review comment that was
+    reverted in round 1/2, this test STILL passes — Hermes' own
+    comment is the most recent one, after all. The derivation does not show here,
+    because its premise (the card is reassigned) never occurs, according to
+    Rex's own investigation: the passed-through name AND the most recent
+    comment author are always the same person in the real flow. The
+    actual proof that the derivation is gone comes from the next
+    constellation below.
     """
     from app.services.task_lifecycle import _notify_lead_on_completion
 
@@ -278,13 +278,13 @@ async def test_completion_line_names_the_approver_after_a_request_changes_round(
             status="done", assigned_agent_id=hermes_id, callback_agent_id=lead_id,
             review_decision="approved", review_decided_at=utcnow(),
         ))
-        # Runde 1: Rex lehnt ab.
+        # Round 1: Rex rejects.
         s.add(TaskComment(
             task_id=task_id, author_type="agent", author_agent_id=rex_id,
             comment_type="review", content="not ship-ready — Blocker in foo.py:12",
             created_at=utcnow() - dt.timedelta(hours=2),
         ))
-        # Runde 2: Hermes gibt frei.
+        # Round 2: Hermes approves.
         s.add(TaskComment(
             task_id=task_id, author_type="agent", author_agent_id=hermes_id,
             comment_type="review", content="LGTM, approved.",
@@ -304,30 +304,30 @@ async def test_completion_line_names_the_approver_after_a_request_changes_round(
 
 @pytest.mark.asyncio
 async def test_completion_line_names_the_approver_without_a_new_review_comment():
-    """Konstellation (b) der Definition of Done: Rex haelt in Runde 1 an
-    (`hold` — schreibt einen comment_type="review"-Kommentar). Danach
-    schliesst Hermes per PATCH review->done ab (agent_task_status.py's
-    generischer Fallback, kein neuer TaskComment). `_notify_lead_on_completion`
-    bekommt `reviewer_name="Hermes"` durchgereicht — genau der Agent, der
-    die PATCH-Anfrage gestellt hat (agent_task_status.py:2369, `agent.name`).
+    """Constellation (b) of the definition of done: Rex holds in round 1
+    (`hold` — writes a comment_type="review" comment). Afterwards
+    Hermes closes via PATCH review->done (agent_task_status.py's
+    generic fallback, no new TaskComment). `_notify_lead_on_completion`
+    gets `reviewer_name="Hermes"` passed through — exactly the agent that
+    made the PATCH request (agent_task_status.py:2369, `agent.name`).
 
-    Das ist die Konstellation, an der die zurueckgebaute Herleitung
-    tatsaechlich versagt hatte: der einzige vorhandene Review-Kommentar
-    stammt von Rex (hold), `task.review_decided_at` steht noch auf Rex'
-    Hold-Zeitstempel (dieser Test aendert ihn absichtlich nicht — er prueft
-    `_notify_lead_on_completion` isoliert, unabhaengig davon, ob der
-    aufrufende PATCH-Pfad `review_decided_at` selbst aktualisiert; siehe
+    This is the constellation where the reverted derivation
+    actually failed: the only existing review comment
+    comes from Rex (hold), `task.review_decided_at` still sits on Rex's
+    hold timestamp (this test deliberately does not change it — it tests
+    `_notify_lead_on_completion` in isolation, regardless of whether the
+    calling PATCH path updates `review_decided_at` itself; see
     test_patch_review_to_done_after_hold_corrects_stale_review_decision
-    fuer die Datenkorrektheit dieses Feldes).
+    for the data correctness of this field).
 
-    Sabotage-Probe: den in Runde 1/2 entfernten Lookup-Block (Auswahl des
-    juengsten comment_type="review"-Kommentars in
-    `_notify_lead_on_completion`, task_lifecycle.py) wieder einfuegen —
-    findet Rex' Hold-Kommentar (liegt exakt auf `review_decided_at`, erfuellt
-    also auch einen `>=`-Rundenfilter) und meldet faelschlich
-    "Approved von Rex". Verifiziert lokal: mit reintroduziertem Block schlägt
-    dieser Test fehl (assert "Approved von Hermes" ... ist dann False,
-    "Approved von Rex" taucht stattdessen auf).
+    Sabotage probe: re-insert the lookup block removed in round 1/2 (picking the
+    most recent comment_type="review" comment in
+    `_notify_lead_on_completion`, task_lifecycle.py) — it
+    finds Rex's hold comment (sits exactly on `review_decided_at`, so it also
+    satisfies a `>=` round filter) and wrongly reports
+    "Approved von Rex". Verified locally: with the block reintroduced this
+    test fails (assert "Approved von Hermes" ... is then False,
+    "Approved von Rex" shows up instead).
     """
     from app.services.task_lifecycle import _notify_lead_on_completion
 
@@ -375,10 +375,10 @@ async def test_completion_line_names_the_approver_without_a_new_review_comment()
         lead_msgs = await _lead_dm_messages(s, lead)
         assert len(lead_msgs) == 1
         assert "Approved von Hermes" in lead_msgs[0].body, (
-            f"Abschlusszeile nennt nicht den tatsaechlichen Freigeber Hermes: {lead_msgs[0].body!r}"
+            f"Closing line does not name the actual approver Hermes: {lead_msgs[0].body!r}"
         )
         assert "Approved von Rex" not in lead_msgs[0].body, (
-            "Rex (hold, Runde 1) wurde faelschlich als Freigeber genannt"
+            "Rex (hold, round 1) was wrongly named as the approver"
         )
 
 
@@ -386,17 +386,17 @@ async def test_completion_line_names_the_approver_without_a_new_review_comment()
 async def test_patch_review_to_done_after_hold_corrects_stale_review_decision(
     make_board, make_agent, auth_client,
 ):
-    """Eigenstaendige Datenkorrektheit (Rex' Ein-Zeilen-Fix, unabhaengig von
-    der Abschlusszeile): nach `hold` bleibt `task.review_decision="hold"`
-    auf der Karte stehen. Reine Freigabe per PATCH review->done (ohne den
-    dedizierten POST .../review-Endpunkt) muss diesen Stand trotzdem auf
-    "approved" korrigieren — die alte Fallback-Bedingung
-    (`task.review_decision is None`) griff nach einem `hold` nicht mehr,
-    weil review_decision dann schon "hold" statt None war.
+    """Standalone data correctness (Rex's one-line fix, independent of
+    the closing line): after `hold`, `task.review_decision="hold"`
+    stays on the card. A plain approval via PATCH review->done (without the
+    dedicated POST .../review endpoint) must still correct this state to
+    "approved" — the old fallback condition
+    (`task.review_decision is None`) no longer applied after a `hold`,
+    because review_decision was then already "hold" instead of None.
 
-    Sabotage-Probe: die `and task.review_decision is None`-Bedingung in
-    agent_task_status.py wieder einfuegen — review_decision bleibt "hold"
-    und dieser Test schlaegt fehl.
+    Sabotage probe: re-insert the `and task.review_decision is None` condition in
+    agent_task_status.py — review_decision stays "hold"
+    and this test fails.
     """
     from app.auth import generate_agent_token
     from app.services.task_lifecycle import execute_review_decision
@@ -453,11 +453,11 @@ async def test_patch_review_to_done_after_hold_corrects_stale_review_decision(
         after_patch = await s.get(Task, task_id)
         assert after_patch.status == "done"
         assert after_patch.review_decision == "approved", (
-            f"review_decision blieb auf dem Hold-Stand: {after_patch.review_decision!r}"
+            f"review_decision stayed at the hold state: {after_patch.review_decision!r}"
         )
         assert after_patch.review_decided_at is not None
         assert after_patch.review_decided_at > stale_decided_at, (
-            "review_decided_at wurde nicht auf den PATCH-Zeitpunkt aktualisiert"
+            "review_decided_at was not updated to the PATCH time"
         )
 
 
@@ -502,6 +502,6 @@ async def test_no_reviewer_notice_survives_lead_dm_failure(make_board, make_agen
         assert refreshed.status == "review"
         notices = await _system_notify_comments(s, task_id)
         assert len(notices) == 1, (
-            "Der durable system_notify-Kommentar ueberlebt einen DM-Ausfall nicht mehr"
+            "The durable system_notify comment no longer survives a DM outage"
         )
         assert "Kein Reviewer gefunden" in notices[0].content

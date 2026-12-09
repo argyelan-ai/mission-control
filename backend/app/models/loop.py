@@ -1,13 +1,13 @@
-"""Loops — ergebnisgesteuerte Task-Schleifen (ADR-051, L1).
+"""Loops — result-driven task loops (ADR-051, L1).
 
-Ein Loop ist ein Meta-Controller über normale Tasks: pro Runde erzeugt der
-Loop-Runner einen ganz normalen Parent-Task und lässt die bestehende
-Maschinerie arbeiten (Board-Lead-Orchestrierung, ACK, Watchdog, Review,
-Approvals). Der Runner beobachtet nur den Ausgang und entscheidet:
-weiter / pausieren / eskalieren / fertig.
+A loop is a meta controller over normal tasks: per round the loop runner
+creates a perfectly normal parent task and lets the existing machinery
+work (board lead orchestration, ACK, watchdog, review, approvals). The
+runner only watches the outcome and decides:
+continue / pause / escalate / done.
 
-Bewusst KEIN eigener Ausführungspfad (der Workflow-Fehler wird nicht
-wiederholt — ADR-051 §Leitentscheidung).
+Deliberately NO own execution path (the workflow mistake is not repeated —
+ADR-051 §guiding decision).
 """
 
 import uuid
@@ -17,9 +17,9 @@ from app.utils import utcnow
 from sqlalchemy import JSON, DateTime, text
 from sqlmodel import Column, Field, SQLModel
 
-# Status-Maschine:
+# Status machine:
 # draft → running → waiting_gate → running → … → done | failed
-#              ↘ paused ↗ (Operator oder Circuit-Breaker)
+#              ↘ paused ↗ (operator or circuit breaker)
 LOOP_STATUSES = ("draft", "running", "waiting_gate", "paused", "done", "failed")
 TERMINAL_LOOP_STATUSES = ("done", "failed")
 ACTIVE_LOOP_STATUSES = ("running", "waiting_gate")
@@ -36,35 +36,35 @@ class Loop(SQLModel, table=True):
         default=None, foreign_key="projects.id", nullable=True
     )
     name: str
-    goal: str  # Markdown-Brief — wandert in jeden Runden-Task
+    goal: str  # Markdown brief — goes into every round task
     backlog_source: str = "markdown"  # markdown|project|tag|open_ended
-    backlog_md: str | None = None  # bei source=markdown: die Item-Liste
-    backlog_tag: str | None = None  # bei source=tag (L2)
-    round_brief: str | None = None  # optionales Zusatz-Template pro Runde
+    backlog_md: str | None = None  # with source=markdown: the item list
+    backlog_tag: str | None = None  # with source=tag (L2)
+    round_brief: str | None = None  # optional extra template per round
 
-    # ── Gates (Marks Entscheid: Default = nur bei Problemen/Merges) ────
-    human_every_n_rounds: int = 0  # 0 = nie, 1 = jede Runde
+    # ── Gates (operator's decision: default = only on problems/merges) ──
+    human_every_n_rounds: int = 0  # 0 = never, 1 = every round
     pause_on_failed_rounds: int = 2  # Circuit-Breaker
     escalate_on: list | None = Field(
         default=None, sa_column=Column(JSON, nullable=True)
-    )  # z.B. ["merge_decision", "scope_change", "destructive"]
+    )  # e.g. ["merge_decision", "scope_change", "destructive"]
 
     # ── Reporting (L2) ──────────────────────────────────────────────────
-    # Kanal-neutral seit dem OperatorReports-Adapter (2026-07-31, hiess
-    # telegram_reports): kompakter Report nach jeder Runde, wohin auch immer
-    # der Operator seine Reports bekommt.
+    # Channel-neutral since the OperatorReports adapter (2026-07-31, was
+    # called telegram_reports): compact report after every round, wherever
+    # the operator gets their reports.
     operator_reports: bool = True  # Opt-out
 
-    # ── Stop-Bedingungen (L1: Runden + Zeit; Token/USD = L3) ───────────
-    # L3: Kosten-Budget — geprüft an Rundengrenzen (Summe der
-    # model_usage_events aller Runden-Tasks; braucht Task-Attribution).
+    # ── Stop conditions (L1: rounds + time; tokens/USD = L3) ───────────
+    # L3: cost budget — checked at round boundaries (sum of the
+    # model_usage_events of all round tasks; needs task attribution).
     budget_usd: float | None = None
     budget_tokens: int | None = None
     max_rounds: int = 10
     max_duration_minutes: int | None = None
     stop_on_backlog_empty: bool = True
 
-    # ── Laufzeit-Zustand ────────────────────────────────────────────────
+    # ── Runtime state ───────────────────────────────────────────────────
     status: str = Field(default="draft", index=True)
     rounds_completed: int = 0
     consecutive_failed_rounds: int = 0

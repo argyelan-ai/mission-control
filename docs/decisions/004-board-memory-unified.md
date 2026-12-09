@@ -1,64 +1,66 @@
-# ADR-004 — BoardMemory als Single Knowledge-Table
+# ADR-004 — BoardMemory as a single knowledge table
 
 **Status:** Accepted
-**Datum:** 2025 (ursprünglich beim Board-Memory-Feature)
+**Date:** 2025 (originally during the board memory feature)
 **Scope:** Backend/DB
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Knowledge-Management in MC hat drei Dimensionen:
-1. **Board Memory** — Erkenntnisse/Entscheidungen spezifisch für ein Board (z.B. "MC Dev Board: Frontend nutzt Tailwind v4")
-2. **Agent Knowledge** — Private Learnings eines einzelnen Agents (z.B. "Cody: Webpack-Konfig Trick")
-3. **Global Knowledge** — Team-weite Referenzen (z.B. "Design-DNA", "Security-Richtlinien")
+## Context
 
-Initial naheliegender Ansatz: **drei separate Tabellen** — `board_memory`, `agent_knowledge`, `global_knowledge`. Jede mit eigenen Routern, Queries, Types.
+Knowledge management in MC has three dimensions:
+1. **Board memory** — insights/decisions specific to a board (e.g. "MC Dev Board: frontend uses Tailwind v4")
+2. **Agent knowledge** — private learnings of a single agent (e.g. "Cody: webpack config trick")
+3. **Global knowledge** — team-wide references (e.g. "Design DNA", "security guidelines")
 
-## Entscheidung
+The initially obvious approach: **three separate tables** — `board_memory`, `agent_knowledge`, `global_knowledge`. Each with its own routers, queries, types.
 
-**Eine einzige Tabelle** `board_memory` mit Triple-Scoping über Nullable Fields:
+## Decision
 
-| Scope | `board_id` | `agent_id` | Sichtbarkeit |
+**A single table** `board_memory` with triple scoping via nullable fields:
+
+| Scope | `board_id` | `agent_id` | Visibility |
 |---|---|---|---|
-| Board Memory | SET | NULL | Alle Agents auf dem Board |
-| Agent Knowledge | SET | SET | Nur dieser Agent |
-| Global Knowledge | NULL | NULL | Alle Agents + UI |
+| Board memory | SET | NULL | All agents on the board |
+| Agent knowledge | SET | SET | Only this agent |
+| Global knowledge | NULL | NULL | All agents + UI |
 
-Memory-Typen (enum): `knowledge`, `decision`, `lesson`, `reference`, `journal`, `concept`, `weekly_review`, `insight`, `research`.
+Memory types (enum): `knowledge`, `decision`, `lesson`, `reference`, `journal`, `concept`, `weekly_review`, `insight`, `research`.
 
 Routers:
-- `routers/memory.py` — Board-scoped API (`GET /boards/{id}/memory`) — bestehend, unverändert
-- `routers/memory.py` — Global Knowledge Base API (`GET /knowledge`) — neu, mit Query-Params `?type=&agent_id=&search=`
-- `routers/agent_scoped.py` — Agent-seitige Schreiboperationen
+- `routers/memory.py` — board-scoped API (`GET /boards/{id}/memory`) — existing, unchanged
+- `routers/memory.py` — global knowledge base API (`GET /knowledge`) — new, with query params `?type=&agent_id=&search=`
+- `routers/agent_scoped.py` — agent-side write operations
 
-## Alternativen
+## Alternatives
 
-- **A: Drei separate Tabellen** → verworfen weil:
-  - 3× Migration-Overhead (Schema-Änderungen müssen an 3 Stellen)
-  - 3× Router + 3× Types + 3× Queries
-  - Jeder Feature-Add betrifft alle drei
-  - Bei "aus Board-Memory ein globales Learning machen" → manuelles Copy-Move
-- **B: Generische `knowledge_entries` Tabelle ohne Board-Bezug** → verworfen weil Board Memory schon existierte und Agents es aktiv nutzen
-- **C: Nested JSON in Agent-Tabelle** → verworfen weil keine Volltextsuche, keine Filterung
+- **A: Three separate tables** → rejected because:
+  - 3× migration overhead (schema changes must be made in 3 places)
+  - 3× routers + 3× types + 3× queries
+  - Every feature add affects all three
+  - For "turn a board memory into a global learning" → manual copy-move
+- **B: Generic `knowledge_entries` table without board reference** → rejected because board memory already existed and agents actively use it
+- **C: Nested JSON in the agent table** → rejected because no full-text search, no filtering
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **Single Source of Truth**: Ein Knowledge-Eintrag, ein Ort, eine ID
-- **Einfache Promotion**: Board-Memory zu Global machen = `UPDATE SET board_id = NULL`, keine Datenmigration
-- **Einheitliche API**: Alle Knowledge-Operationen gehen durch denselben Router
-- **Query-Performance**: Ein Index auf `(board_id, agent_id, memory_type)` reicht
-- **UI-Flexibilität**: Frontend kann Scope-Filter clientseitig bauen ohne 3 Endpoints
-- **Agent-Dispatch**: Dispatch kann mit einer Query Board-Memory + Agent-Lessons + Global in einem Zug laden (`asyncio.gather()`)
+### Positive
+- **Single source of truth**: one knowledge entry, one place, one ID
+- **Easy promotion**: making a board memory global = `UPDATE SET board_id = NULL`, no data migration
+- **Uniform API**: all knowledge operations go through the same router
+- **Query performance**: one index on `(board_id, agent_id, memory_type)` is enough
+- **UI flexibility**: the frontend can build scope filters client-side without 3 endpoints
+- **Agent dispatch**: dispatch can load board memory + agent lessons + global in one go with one query (`asyncio.gather()`)
 
-### Negativ
-- **Denormalisierung**: Semantisch unterschiedliche Dinge in einer Tabelle — konzeptionelle Unsauberkeit
-- **Filter-Logik in Queries**: Jede Knowledge-Query muss Scope-Filter explizit setzen (sonst leakt man z.B. Agent-Knowledge)
-- **Index-Kosten**: Mehrere Nullable-Columns → Index hat mehr Varianz
-- **Permission-Checks komplexer**: Ein User darf Board-Memory eines anderen Boards nicht sehen → muss im Router geprüft werden, Schema erzwingt es nicht
+### Negative
+- **Denormalization**: semantically different things in one table — conceptual untidiness
+- **Filter logic in queries**: every knowledge query must set the scope filter explicitly (otherwise e.g. agent knowledge leaks)
+- **Index cost**: several nullable columns → the index has more variance
+- **Permission checks more complex**: a user must not see the board memory of another board → must be checked in the router, the schema does not enforce it
 
-## Referenzen
+## References
 
 - Model: `backend/app/models/memory.py` (`BoardMemory`)
 - Routers: `backend/app/routers/memory.py`
-- Frontend: `frontend-v2/src/app/memory/page.tsx` (Tab "Board Memory" vs "Knowledge Base")
-- Dispatch-Integration: `backend/app/services/dispatch.py:_load_dispatch_context()`
+- Frontend: `frontend-v2/src/app/memory/page.tsx` (tab "Board Memory" vs "Knowledge Base")
+- Dispatch integration: `backend/app/services/dispatch.py:_load_dispatch_context()`

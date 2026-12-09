@@ -201,11 +201,11 @@ class TaskCreate(BaseModel):
     # was sending them and pydantic silently discarded them.
     phase_id: uuid.UUID | None = None
     use_separate_repo: bool | None = None  # deprecated — repo_id (ADR-052)
-    repo_id: uuid.UUID | None = None  # Registry-Repo für Ad-hoc-Tasks (ADR-052)
+    repo_id: uuid.UUID | None = None  # registry repo for ad-hoc tasks (ADR-052)
     defer_dispatch: bool = False
-    # ADR-053: True wenn der Client nach dem Create noch Referenz-Dateien
-    # hochlädt — Auto-Dispatch würde die Uploads sonst überholen und der
-    # Agent-Brief bliebe ohne Referenzen. Client promotet danach explizit.
+    # ADR-053: True when the client still uploads reference files after the
+    # create — auto-dispatch would otherwise overtake the uploads and the
+    # agent brief would have no references. The client promotes explicitly afterwards.
     # planner_mode was removed by Migration 0071; accept+ignore here so
     # older UI code doesn't trigger a 422 while the deprecation finishes.
     planner_mode: str | None = None
@@ -567,7 +567,7 @@ async def create_task(
                        + "; ".join(hard_errors),
             )
 
-    # Registry-Repo-Auswahl (ADR-052): existiert + aktiv?
+    # Registry repo choice (ADR-052): exists + active?
     if payload.repo_id:
         from app.models.repo import Repo
         chosen_repo = await session.get(Repo, payload.repo_id)
@@ -630,9 +630,9 @@ async def create_task(
     # Auto-dispatch: assign task and send via PUSH
     # Also for pre-assigned tasks (assigned_agent_id set) — so the push gets triggered
     skip_dispatch = _settings.enable_dispatch_gating and task.dispatch_phase == "planning"
-    # ADR-053: Client lädt gleich noch Referenz-Dateien hoch — nicht
-    # losrennen, sonst überholt der Dispatch die Uploads und der Brief
-    # bleibt ohne Referenzen. Client ruft danach POST .../promote.
+    # ADR-053: the client is about to upload reference files — do not
+    # start yet, or the dispatch overtakes the uploads and the brief
+    # has no references. The client calls POST .../promote afterwards.
     if payload.defer_dispatch:
         skip_dispatch = True
     board_obj = await session.get(Board, board_id)
@@ -763,8 +763,8 @@ async def dispatch_deferred_task(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Dispatch nachholen für Tasks, die mit defer_dispatch erstellt wurden
-    (ADR-053: erst Referenz-Uploads, dann losschicken)."""
+    """Run the deferred dispatch for tasks created with defer_dispatch
+    (ADR-053: reference uploads first, then send off)."""
     task = await session.get(Task, task_id)
     if not task or task.board_id != board_id:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -1685,8 +1685,8 @@ async def update_task(
         await vertical_hooks.run_task_done_hooks(session, task)
         await session.commit()
         await session.refresh(task)
-        # Chat-Raum als erledigt markieren (kanal-neutral, ADR-072; Telegram:
-        # `✓ …` nur am eigenen Ad-hoc-Thema, nie Projekt/Eltern).
+        # Mark the chat room done (channel-neutral, ADR-072; Telegram:
+        # `✓ …` only on the task's own ad-hoc topic, never project/parent).
         from app.services.chat_rooms import handle_task_done
         await handle_task_done(session, task)
 
@@ -1766,10 +1766,10 @@ async def update_task(
         # is the reviewer, no Rex dispatch (mirrors agent_task_status.py).
         if new_status == "review" and old_status == "in_progress":
             if not getattr(task, "human_review_required", None):
-                # Autor-Ausschluss auch auf dem UI-Pfad: der der Karte
-                # zugewiesene Developer (Autor des eingereichten Works)
-                # darf nicht zum eigenen Reviewer werden. Kein assignment
-                # → kein bekannter Autor → None ist korrekt.
+                # Author exclusion on the UI path too: the developer assigned
+                # to the card (author of the submitted work) must not become
+                # their own reviewer. No assignment → no known author → None
+                # is correct.
                 _author = (
                     await session.get(Agent, task.assigned_agent_id)
                     if task.assigned_agent_id else None
@@ -1796,12 +1796,12 @@ async def update_task(
             )
 
         # User/operator unblocks task → notify assigned agent (Phase 29: TaskComment)
-        # oder — B2 (W2-B, audit G3) — liveness-aware redispatch, wenn der
-        # zugewiesene Agent inzwischen offline ist (sonst liest ihn niemand).
-        # Gilt seit 09.09.2026 auch fuer waiting→in_progress (Park via
-        # `mc park` / Deploy-Fenster): vorher lieferte dieser Wechsel den Task
-        # an NIEMANDEN aus — der Agent stand mit leerem Prompt neben seinem
-        # in_progress-Task, bis jemand ihn neu startete (Vorfall Lead, 2 h).
+        # or — B2 (W2-B, audit G3) — liveness-aware redispatch when the
+        # assigned agent has gone offline meanwhile (otherwise nobody reads it).
+        # Since 09.09.2026 this also covers waiting→in_progress (park via
+        # `mc park` / deploy window): before, this change delivered the task
+        # to NOBODY — the agent sat with an empty prompt next to its
+        # in_progress task until someone restarted it (lead incident, 2 h).
         if new_status == "in_progress" and old_status in ("blocked", "waiting"):
             if task.assigned_agent_id:
                 from app.services.task_lifecycle import (
@@ -1848,9 +1848,9 @@ async def update_task(
                         content=msg,
                         comment_type="system_notify",
                     ))
-                    # Latenter Bug (gefunden 09.09.2026): der letzte Commit
-                    # dieses Handlers liegt VOR diesem Block — der Kommentar
-                    # wurde nie persistiert, der Agent nie benachrichtigt.
+                    # Latent bug (found 09.09.2026): the last commit of this
+                    # handler is BEFORE this block — the comment was never
+                    # persisted, the agent never notified.
                     await session.commit()
 
         # Auto-memory + feedback lessons
@@ -2461,24 +2461,24 @@ async def delete_task(
     for item in checklist_result.all():
         await session.delete(item)
 
-    # 6g. Loops (ADR-051): gelöschter Runden-Task = Fehlrunde (volle Wertung
-    # inkl. Circuit-Breaker) + FK-Referenzen lösen. Blockiert den Delete nie.
+    # 6g. Loops (ADR-051): a deleted round task = failed round (full scoring
+    # incl. circuit breaker) + release FK references. Never blocks the delete.
     from app.services.loop_runner import handle_round_task_deleted
     await handle_round_task_deleted(session, task_id)
 
-    # 6h. Referenz-Dateien (ADR-053): Rows + Dateien mitlöschen.
+    # 6h. Reference files (ADR-053): delete rows + files too.
     from app.services.reference_cleanup import delete_references_for
     await delete_references_for(session, task_id=task_id)
-    # E2E-Medien (Playwright-MCP-Videos/Screenshots) des Tasks miträumen —
-    # best-effort, blockiert den Delete nie (Fund 05.07.).
+    # Clean up the task's E2E media (Playwright MCP videos/screenshots) too —
+    # best-effort, never blocks the delete (found 05.07.).
     from app.services.mcp_media_cleanup import delete_mcp_media_for_task
     try:
         delete_mcp_media_for_task(task_id)
     except Exception:
         pass
 
-    # 6i. file_index: task_id-Provenance lösen — der FK blockte sonst den
-    # Task-Delete (Live-Smoke-Fund; betraf latent auch Deliverable-Captures).
+    # 6i. file_index: release the task_id provenance — the FK otherwise blocked
+    # the task delete (live smoke finding; latently affected deliverable captures too).
     from app.models.file_index import FileIndexEntry
     for fi in (await session.exec(
         select(FileIndexEntry).where(FileIndexEntry.task_id == task_id)

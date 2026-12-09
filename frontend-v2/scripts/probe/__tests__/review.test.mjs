@@ -83,10 +83,10 @@ describe("collectCandidates (DOM)", () => {
 });
 
 describe("loading detection", () => {
-  it.each(["Loading runtimes...", "Loading…", "Loading recipes …", "Timeline wird geladen…", "lädt…"])("treats %s as a loading hint", (s) => {
+  it.each(["Loading runtimes...", "Loading…", "Loading recipes …", "Timeline wird geladen…", "lädt…"])("treats %s as a loading hint", (s) => { // lang-de-ok
     expect(isLoadingText(s)).toBe(true);
   });
-  it.each(["Loading the weights takes a few minutes on the first start. The runtime card shows the live status.", "Downloads", "Diff konnte nicht geladen werden."])(
+  it.each(["Loading the weights takes a few minutes on the first start. The runtime card shows the live status.", "Downloads", "Diff konnte nicht geladen werden."])( // lang-de-ok
     "does not treat %s as loading",
     (s) => {
       expect(isLoadingText(s)).toBe(false);
@@ -166,7 +166,7 @@ describe("deep-link views", () => {
 });
 
 describe("isCloser", () => {
-  it.each(["Close", "close dialog", "Schliessen", "Schließen", "Back", "Zurück", "×", "✕"])("skips %s on the second level", (l) => {
+  it.each(["Close", "close dialog", "Schliessen", "Schließen", "Back", "Zurück", "×", "✕"])("skips %s on the second level", (l) => { // lang-de-ok
     expect(isCloser(l)).toBe(true);
   });
   it.each(["Closed tasks", "Background", "Filter", ""])("does not skip %s", (l) => {

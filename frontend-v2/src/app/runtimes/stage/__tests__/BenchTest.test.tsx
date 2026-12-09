@@ -4,8 +4,8 @@
  *   - live card (ActionBar): Testen from GET /bench/runtime-summary — only the
  *     most recently started card is primary (K11); the switch trigger steps
  *     down to secondary there; waiting/fresh/running/blocked say why
- *   - "Letzter Test: …" links to that result
- *   - a box without a model (asleep / free): "Testen geht, sobald ein Modell läuft"
+ *   - "Last test: …" links to that result
+ *   - a box without a model (asleep / free): "Testing works once a model runs"
  *   - cloud rows: a text button "Testen" where the summary says testable
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,35 +1,35 @@
-"""Eingehend: Telegram-Nachricht -> MC-Thread (P2.4).
+"""Inbound: Telegram message -> MC thread (P2.4).
 
-Marks Nachricht aus einem Telegram-Thema wird als sender_type="user" im
-zugehoerigen Thread abgelegt; die bestehende Nudge+Pull-Kette stellt sie den
-Beteiligten zu. Die Thema-Nummer (`message_thread_id`) bestimmt den Ziel-Thread —
-kein Raten, kein `@`.
+A message from the operator in a Telegram topic is stored as sender_type="user" in the
+matching thread; the existing nudge+pull chain delivers it to the
+participants. The topic number (`message_thread_id`) determines the target thread —
+no guessing, no `@`.
 
-Seit ADR-072 macht dieses Modul nur noch das, was TELEGRAM ausmacht: das harte
-chat_id-Gate, das Auspacken des Telegram-Payloads (Text, Sprachnotiz, sonstige
-Medien) und die Telegram-Antwort. Die Routing-Entscheidung (bekannter Raum ->
-sein Thread, unbekannter Raum -> nachfragen statt raten, kein Raum ->
-Allgemein-Chat = DM mit Boss) liegt kanal-neutral in ``chat_inbound``.
+Since ADR-072 this module only does what makes TELEGRAM what it is: the hard
+chat_id gate, unpacking the Telegram payload (text, voice note, other
+media) and the Telegram reply. The routing decision (known room ->
+its thread, unknown room -> ask instead of guessing, no room ->
+General chat = DM with Boss) lives channel-neutrally in ``chat_inbound``.
 
 Routing:
-  * `message_thread_id` gesetzt -> Thread via `threads.telegram_topic_id`.
-      - gefunden   -> post_message in diesen Thread.
-      - unbekannt  -> NICHT raten (Mark legte das Thema evtl. von Hand an):
-                      im selben Thema zurueckfragen, zu welcher Aufgabe es gehoert.
-  * kein `message_thread_id` (Allgemein-Thema) -> DM-Thread mit Boss.
-  * Sprachnachricht -> STT (`jarvis_stt_model`, via injiziertem Transkriber) ->
-                       Text -> identischer Weg.
+  * `message_thread_id` set -> thread via `threads.telegram_topic_id`.
+      - found    -> post_message into that thread.
+      - unknown  -> do NOT guess (the operator may have created the topic by hand):
+                    ask back in the same topic which task it belongs to.
+  * no `message_thread_id` (General topic) -> DM thread with Boss.
+  * voice message -> STT (`jarvis_stt_model`, via injected transcriber) ->
+                     text -> identical path.
 
-Schleifenschutz: der Ingest ruft `post_message(..., mirror_to_telegram=False)`.
-Sonst spiegelte der ausgehende Pfad (P2.3) die eingehende Nachricht sofort wieder
-nach Telegram — Endlosschleife. Siehe telegram_outbound-Modulkopf (Sperre 2).
+Loop protection: the ingest calls `post_message(..., mirror_to_telegram=False)`.
+Otherwise the outbound path (P2.3) would immediately mirror the inbound message back
+to Telegram — an endless loop. See telegram_outbound module head (lock 2).
 
-Sicherheit: hartes chat_id-Gate — nur Nachrichten aus `settings.telegram_chat_id`
-werden verarbeitet, alles andere wird geloggt und verworfen (nie an Fremde
-antworten). Ausfallsicher: Fehler pro Nachricht bleiben lokal (der Aufrufer
-isoliert sie zusaetzlich), damit der Poll-Loop nie stirbt.
+Security: hard chat_id gate — only messages from `settings.telegram_chat_id`
+are processed, everything else is logged and dropped (never reply to
+strangers). Failure-safe: errors per message stay local (the caller
+isolates them additionally) so that the poll loop never dies.
 
-Kein Netz in Tests: Bot und Transkriber werden injiziert/gefaelscht.
+No network in tests: bot and transcriber are injected/faked.
 """
 from __future__ import annotations
 
@@ -53,10 +53,10 @@ from app.services.messaging import post_message
 logger = logging.getLogger("mc.telegram_inbound")
 
 _VOICE_FAILED_REPLY = (
-    "Ich konnte die Sprachnachricht nicht verstehen — versuch's nochmal oder tipp's kurz."
+    "I could not understand the voice message — please try again or type it briefly."
 )
 _UNSUPPORTED_MEDIA_REPLY = (
-    "Ich kann aktuell nur Text- und Sprachnachrichten verarbeiten."
+    "I can currently only process text and voice messages."
 )
 
 
@@ -67,13 +67,13 @@ async def ingest_inbound_message(
     bot,
     transcribe=None,
 ) -> None:
-    """Verarbeite EIN eingehendes Telegram ``message``-Update (Text oder Voice).
+    """Process ONE incoming Telegram ``message`` update (text or voice).
 
-    ``bot`` liefert ``send_message(text, message_thread_id=...)`` und
-    ``get_file_bytes(file_id)``. ``transcribe`` ist ein optionaler async-Callable
-    ``(audio_bytes) -> str | None`` fuer Sprachnachrichten (in Produktion an die
-    geteilte STT-Kette gebunden); fehlt er, wird eine Voice-Nachricht sauber
-    abgelehnt statt still verworfen.
+    ``bot`` provides ``send_message(text, message_thread_id=...)`` and
+    ``get_file_bytes(file_id)``. ``transcribe`` is an optional async callable
+    ``(audio_bytes) -> str | None`` for voice messages (in production bound to the
+    shared STT chain); if it is missing, a voice message is cleanly
+    rejected instead of silently dropped.
     """
     chat_id = str((message.get("chat") or {}).get("id", ""))
     if not chat_id or chat_id != str(settings.telegram_chat_id):
@@ -84,8 +84,8 @@ async def ingest_inbound_message(
         )
         return  # NIE an Fremde antworten
 
-    # message_thread_id ist die Telegram-Thema-Nummer; fehlt sie, ist es das
-    # Allgemein-Thema (Chat-Stamm).
+    # message_thread_id is the Telegram topic number; if it is missing, it is the
+    # General topic (chat root).
     topic_id = message.get("message_thread_id")
 
     text = (message.get("text") or "").strip()
@@ -95,15 +95,15 @@ async def ingest_inbound_message(
             await _reply(bot, topic_id, _VOICE_FAILED_REPLY)
             return
     if not text:
-        # Autorisierter Chat, aber weder Text noch (verarbeitbare) Voice.
+        # Authorized chat, but neither text nor (processable) voice.
         logger.info("inbound: unsupported media type from operator chat")
         await _reply(bot, topic_id, _UNSUPPORTED_MEDIA_REPLY)
         return
 
     route = await route_inbound(session, TelegramChatAdapter(bot=bot), topic_id)
     if route.thread is None:
-        # Kein Ziel: der neutrale Pfad hat den Grund (unbekannter Raum / kein
-        # Boss) bereits als Text formuliert — hier nur noch zustellen.
+        # No target: the neutral path has already phrased the reason (unknown room / no
+        # Boss) as text — all that is left here is to deliver it.
         await _reply(bot, topic_id, route.notice or "")
         return
     thread = route.thread
@@ -121,7 +121,7 @@ async def ingest_inbound_message(
 
 
 async def _reply(bot, topic_id, text: str) -> None:
-    """Antworte im selben Thema (bzw. im Chat-Stamm, wenn kein Thema)."""
+    """Reply in the same topic (or in the chat root if there is no topic)."""
     try:
         await bot.send_message(text, message_thread_id=topic_id)
     except Exception as e:  # noqa: BLE001 — eine fehlgeschlagene Antwort darf nie werfen
@@ -129,14 +129,14 @@ async def _reply(bot, topic_id, text: str) -> None:
 
 
 async def _transcribe_voice(voice: dict, *, bot, transcribe) -> str | None:
-    """Laedt die Sprachnotiz und transkribiert sie via injiziertem Transkriber.
+    """Downloads the voice note and transcribes it via the injected transcriber.
 
-    Gibt None zurueck, wenn kein Transkriber verdrahtet ist (z.B. jarvis_core
-    nicht gemountet), der Download scheitert oder die Transkription wirft — der
-    Aufrufer degradiert dann sauber.
+    Returns None if no transcriber is wired (e.g. jarvis_core
+    not mounted), the download fails or the transcription raises — the
+    caller then degrades cleanly.
     """
     if transcribe is None:
-        logger.warning("inbound voice, aber kein Transkriber verdrahtet — abgelehnt")
+        logger.warning("inbound voice, but no transcriber wired — rejected")
         return None
     file_id = voice.get("file_id")
     if not file_id:
@@ -154,18 +154,18 @@ async def _transcribe_voice(voice: dict, *, bot, transcribe) -> str | None:
 
 
 async def _thread_for_topic(session: AsyncSession, topic_id: int) -> Thread | None:
-    """Welcher MC-Thread gehoert zu diesem Telegram-Thema?
+    """Which MC thread belongs to this Telegram topic?
 
-    Zwei Besitzer-Arten (P3.1): ein Ad-hoc-Task-Thema haengt am Thread selbst,
-    ein PROJEKT-Thema am Projekt (dort reden alle seine Tasks — threads.
-    telegram_topic_id ist unique, mehrere Task-Threads koennten sich die ID also
-    gar nicht teilen). Faellt die Projekt-Aufloesung weg, beantwortet MC jede
-    Nachricht in einem Projekt-Thema mit „unbekanntes Thema" — der Rueckkanal
-    waere tot.
+    Two kinds of owner (P3.1): an ad-hoc task topic hangs on the thread itself,
+    a PROJECT topic on the project (all its tasks talk there — threads.
+    telegram_topic_id is unique, so several task threads could not share the ID
+    at all). If the project resolution goes away, MC answers every
+    message in a project topic with "unknown topic" — the return channel
+    would be dead.
 
-    Bei einem Projekt-Thema landet die Nachricht im juengsten OFFENEN Task-Thread
-    des Projekts (das ist die Aufgabe, an der gerade gearbeitet wird); gibt es
-    keinen offenen, im juengsten ueberhaupt.
+    For a project topic the message lands in the most recent OPEN task thread
+    of the project (that is the task currently being worked on); if there is
+    no open one, in the most recent one at all.
     """
     thread = (
         await session.exec(select(Thread).where(Thread.telegram_topic_id == topic_id))
@@ -194,8 +194,8 @@ async def _thread_for_topic(session: AsyncSession, topic_id: int) -> Thread | No
 
 
 async def _general_chat_thread(session: AsyncSession) -> Thread | None:
-    """Der Allgemein-Chat = DM-Thread mit Boss. Kanal-neutral (jeder Kanal hat
-    genau einen Allgemein-Raum) — die Regel wohnt in ``chat_inbound``."""
+    """The General chat = DM thread with Boss. Channel-neutral (every channel has
+    exactly one General room) — the rule lives in ``chat_inbound``."""
     from app.services.chat_inbound import general_chat_thread
 
     return await general_chat_thread(session)

@@ -2,27 +2,31 @@
 
 import { useTranslations } from "next-intl";
 import { LinkList } from "@/components/cockpit/LinkList";
-import { sheetPages } from "@/lib/mobileNav";
+import { morePages } from "@/lib/navLayout";
+import { useNavLayout } from "@/hooks/useNavLayout";
+import { useLabel } from "@/extensionPoints/useLabel";
+import type { NavPageEntry } from "@/extensionPoints/navPages";
 import { C } from "@/lib/colors";
-import type { NavItem } from "@/lib/nav";
 
 /**
- * The body of the More page (/more): every page that left the main
- * navigation when it became Chat · Models · Knowledge (operator decision
- * 2026-11-18), in two titled groups — "Used most" and "Others".
+ * The body of the More page (/more): the pages the user placed under More
+ * (Settings › Navigation; default: every page outside Chat · Models ·
+ * Knowledge), in two titled groups — "Used most" and "Others". A page reads
+ * with its menu name, the same on every menu surface (D18).
  *
- * Generated from lib/nav.ts (`sheetPages`), never a second list: a page added
- * there shows up here, a switched-off vertical (Benchmark) disappears here as
- * well, and a page a tab already reaches (Memory, Skills under Knowledge) is
- * not repeated. Nothing was deleted; this is the way to every one of them
- * without a URL.
+ * Derived from the `nav.page` registry (`morePages`, ADR-107), never a
+ * second list: a registered page shows up here, a switched-off vertical
+ * (Benchmark) disappears here as well, and a page linked on the landing of a
+ * main row (Memory, Skills under Knowledge) is not repeated. Nothing was
+ * deleted; this is the way to every one of them without a URL.
  */
 export function MorePagesSection() {
   const t = useTranslations("cockpit.more_page");
-  const tNav = useTranslations("nav");
-  const labelOf = (item: NavItem) => (tNav.has(item.labelKey) ? tNav(item.labelKey) : item.label);
-  const { usedMost, others } = sheetPages(labelOf);
-  const toItems = (items: NavItem[]) => items.map((item) => ({ href: item.href, icon: item.icon, title: labelOf(item) }));
+  const label = useLabel();
+  const { layout } = useNavLayout();
+  const labelOf = (p: NavPageEntry) => label(p.menu?.label ?? p.label);
+  const { usedMost, others } = morePages(layout, labelOf);
+  const toItems = (pages: NavPageEntry[]) => pages.map((p) => ({ href: p.href, icon: p.menu?.icon ?? p.icon, title: labelOf(p) }));
   const groups = [
     { id: "used", title: t("usedMost"), items: usedMost },
     { id: "others", title: t("others"), items: others },

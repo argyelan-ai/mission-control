@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * ArchivedGroupsSection — der Archiv-Bereich am Fuss der Session-Liste
- * (ADR-075, Nachtrag): archivierte Gruppen sind weggeräumt, nicht weg.
+ * ArchivedGroupsSection — the archive area at the foot of the session list
+ * (ADR-075, addendum): archived groups are put away, not gone.
  *
- * Bewusst leiser als die aktiven Zeilen: zugeklappt als Grundzustand, keine
- * Status-Chips, keine Vorschau — wer hier sucht, sucht einen Namen. Und ohne
- * archivierte Gruppen rendert die Sektion GAR nichts: ein leerer
- * „Archiv"-Kasten würde jede Sidebar mit einem toten Element belasten.
+ * Deliberately quieter than the active rows: collapsed as the default state, no
+ * status chips, no preview — whoever searches here is looking for a name. And without
+ * archived groups the section renders NOTHING at all: an empty
+ * "Archive" box would burden every sidebar with a dead element.
  *
- * Öffnen und Zurückholen sind GESCHWISTER-Buttons, nicht verschachtelt —
- * verschachtelte Buttons sind invalides HTML, und so braucht das Zurückholen
- * auch kein stopPropagation.
+ * Open and restore are SIBLING buttons, not nested —
+ * nested buttons are invalid HTML, and this way restoring
+ * needs no stopPropagation either.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -21,12 +21,12 @@ import { AvatarStack } from "@/components/groupchat/AvatarStack";
 import type { GroupSummary } from "@/lib/groupTypes";
 
 interface ArchivedGroupsSectionProps {
-  /** Nur archivierte Gruppen — der Aufrufer filtert (archived_at gesetzt). */
+  /** Archived groups only — the caller filters (archived_at set). */
   groups: GroupSummary[];
   selectedGroupId: string | null;
   onSelectGroup: (id: string) => void;
   onUnarchive: (id: string) => void;
-  /** Rail = dichte Desktop-Spalte. List = Mobil-Bildschirm mit Touch-Höhen. */
+  /** Rail = dense desktop column. List = mobile screen with touch heights. */
   variant?: "rail" | "list";
 }
 
@@ -85,8 +85,8 @@ export function ArchivedGroupsSection({
                   onClick={() => onSelectGroup(group.id)}
                   className="flex items-center gap-2.5 flex-1 min-w-0 text-left py-2 cursor-pointer"
                 >
-                  {/* Avatare gedimmt: hier arbeitet niemand mehr — sie helfen
-                      nur beim Wiedererkennen, nicht beim Hinschauen. */}
+                  {/* Avatars dimmed: nobody works here any more — they only help
+                      with recognition, not with looking. */}
                   <span className="opacity-60 shrink-0" aria-hidden="true">
                     <AvatarStack members={group.member_avatars ?? []} size={stack ? 22 : 20} />
                   </span>

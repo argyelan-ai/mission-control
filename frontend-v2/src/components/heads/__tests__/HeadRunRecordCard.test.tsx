@@ -214,7 +214,7 @@ describe("HeadRunRecordCard", () => {
     await waitFor(() => expect(screen.getByTestId("head-record-full")).toHaveTextContent("full text"));
   });
 
-  // ── "Arbeitskopie: nicht gesichert" (bauplan PR 4 §5) ────────────────
+  // ── "Working copy: not saved" (blueprint PR 4 §5) ────────────────
 
   it("shows 'Working copy: not saved' when the cleanup report keeps this run's worktree as dirty", async () => {
     vi.spyOn(api.heads, "summary").mockResolvedValue(FULL);

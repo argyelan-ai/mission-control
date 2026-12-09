@@ -1,10 +1,10 @@
-"""Jarvis-Umzug: der Telegram-Inbound-Poller ist EIN Abnehmer, das Flag lenkt
-das Ziel (P2.4).
+"""Jarvis move: the Telegram inbound poller is ONE consumer, the flag steers
+the target (P2.4).
 
-Bei `telegram_team_chat_enabled=False` bleibt exakt das heutige Verhalten: der
-Jarvis-Handler bekommt die Nachricht. Ist das Flag an, geht dieselbe Nachricht in
-den Thread-Ingest — kein zweiter getUpdates-Abnehmer, nur ein anderes Ziel im
-selben Handler (der Umzug ist atomar).
+With `telegram_team_chat_enabled=False` exactly today's behaviour remains: the
+Jarvis handler gets the message. If the flag is on, the same message goes into
+the thread ingest — no second getUpdates consumer, just a different target in the
+same handler (the move is atomic).
 """
 from __future__ import annotations
 
@@ -54,11 +54,11 @@ async def test_flag_on_routes_to_thread_ingest(bot, monkeypatch):
 async def test_ingest_error_never_breaks_the_poll_loop(bot, monkeypatch):
     monkeypatch.setattr(settings, "telegram_team_chat_enabled", True, raising=False)
     monkeypatch.setattr(bot, "_ingest_to_thread", AsyncMock(side_effect=RuntimeError("boom")))
-    # Darf nicht werfen — der Handler isoliert den Fehler.
+    # Must not raise — the handler isolates the error.
     await bot._handle_inbound_message({"chat": {"id": 1}, "text": "hi"})
 
 
-# ── start(): der Poller laeuft auch fuer den Team-Chat (nicht nur Jarvis) ──
+# ── start(): the poller also runs for the team chat (not only Jarvis) ──
 
 
 @pytest.mark.asyncio

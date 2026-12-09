@@ -124,7 +124,7 @@ async def test_unreachable_model_returns_the_delivered_task_with_the_reason(
     comments = await _comments(task.id)
     assert len(comments) == 1, [c.content for c in comments]
     assert comments[0].author_type == "system"
-    assert "BOX-A :8000" in comments[0].content and "Inbox" in comments[0].content
+    assert "BOX-A :8000" in comments[0].content and "inbox" in comments[0].content
     assert await _approvals(task.id) == 0
     assert "task.returned_model_unreachable" in [c.args[1] for c in ev.call_args_list]
     # The same gate the poll uses, local runtimes included, without its own
@@ -170,7 +170,7 @@ async def test_a_reachable_model_keeps_the_old_ladder(
     after = await _task(task.id)
     assert after.dispatched_at is not None
     assert after.dispatch_attempt_id != before.dispatch_attempt_id  # D-1 rotation
-    assert all("Inbox" not in c.content for c in await _comments(task.id))
+    assert all("inbox" not in c.content for c in await _comments(task.id))
 
 
 # ── 2. the gate's timeline note can be switched off for reads ───────────────
@@ -197,7 +197,7 @@ async def test_notify_false_never_writes_the_held_line(async_session):
         ok, reason = await runtime_readiness.runtime_ready_for_agent(
             agent, async_session, include_local=True, notify=False,
         )
-        assert ok is False and "antwortet nicht" in reason
+        assert ok is False and "does not respond" in reason
         note.assert_not_called()
         await runtime_readiness.runtime_ready_for_agent(agent, async_session, include_local=True)
         note.assert_called_once()
@@ -267,7 +267,7 @@ async def test_model_wait_names_the_runtime_that_does_not_answer(
     body = resp.json()
     assert body["applies"] is True and body["delivered"] is True
     assert body["ready"] is False and body["runtime"] == "BOX-A :8000"
-    assert "antwortet nicht" in body["reason"]
+    assert "does not respond" in body["reason"]
     note.assert_not_called()  # a read never writes the timeline
 
 

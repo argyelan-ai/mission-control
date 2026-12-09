@@ -4,7 +4,7 @@ Revision ID: 0022
 Revises: 0021
 Create Date: 2026-03-01
 
-Duplikate in scheduled_jobs bereinigen + UNIQUE Constraint auf name.
+Clean up duplicates in scheduled_jobs + UNIQUE constraint on name.
 """
 from alembic import op
 
@@ -15,7 +15,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Duplikate löschen — älteste Einträge behalten (kleinste created_at)
+    # Delete duplicates — keep the oldest entries (smallest created_at)
     op.execute("""
         DELETE FROM scheduled_jobs
         WHERE id NOT IN (
@@ -24,7 +24,7 @@ def upgrade() -> None:
             ORDER BY name, created_at ASC
         )
     """)
-    # UNIQUE Constraint hinzufügen
+    # Add the UNIQUE constraint
     op.create_unique_constraint("uq_scheduled_jobs_name", "scheduled_jobs", ["name"])
 
 

@@ -1,19 +1,19 @@
-"""W5-E-Nacharbeit (2026-09-11): same-card redispatch guard in `_cmd_recover`.
+"""W5-E follow-up (2026-09-11): same-card redispatch guard in `_cmd_recover`.
 
-`mc recover` schreibt die aktuelle Attempt-ID der aktiven Karte nach
-/tmp/mc-context.env — ein Zombie-Run kann sich damit OHNE PR #511 neu
-scharf machen (die Luecke existiert schon auf main; #511 weitet sie
-auf `mc ack` aus). Gleiche Fallunterscheidung wie dort:
+`mc recover` writes the current attempt ID of the active card to
+/tmp/mc-context.env — a zombie run can thereby re-arm itself WITHOUT PR #511
+(the gap already exists on main; #511 extends it
+to `mc ack`). Same case distinction as there:
 
-  Fall (a) HEILEN  — context_task_id != task.id: mein Header sagt nichts
-      ueber die Karte, Fortschreibung ist richtig.
-  Fall (b) ABLEHNEN — context_task_id == task.id, aber die Attempt-ID
-      differiert: DIESE Karte wurde unter mir neu dispatcht
-      (poll_orphan_run rotiert die ID bei Status in_progress, selber
-      Agent). UsageError statt stiller Identitaetsuebernahme.
+  Case (a) HEAL  — context_task_id != task.id: my header says nothing
+      about the card, carrying it forward is right.
+  Case (b) REJECT — context_task_id == task.id, but the attempt ID
+      differs: THIS card was re-dispatched under me
+      (poll_orphan_run rotates the ID on status in_progress, same
+      agent). UsageError instead of a silent identity takeover.
 
-`mc park` bleibt bewusst unangetastet — dort ist der Rebind auf die
-Ziel-Attempt-ID semantisch berechtigt (Lead-Werkzeug auf fremden Karten).
+`mc park` is deliberately left untouched — there the rebind to the
+target attempt ID is semantically justified (lead tool on foreign cards).
 """
 from __future__ import annotations
 
@@ -89,8 +89,8 @@ class _Args:
 
 
 def test_recover_other_card_advances_context():
-    """Fall (a) HEILEN: Kontext gehoert zu Karte A, recover liefert Karte B
-    — mein A-Header sagt nichts ueber B, Fortschreibung ist richtig."""
+    """Case (a) HEAL: the context belongs to card A, recover returns card B
+    — my A header says nothing about B, carrying it forward is right."""
     client = _Client(_payload(task_id=TASK_B, attempt="attempt-B"))
     assert _cmd_recover(_Args(), client, _cfg(TASK_A, "attempt-A")) == 0
     ctx = _read_ctx()
@@ -99,39 +99,39 @@ def test_recover_other_card_advances_context():
 
 
 def test_recover_same_card_adopted_before_fix_mutation_probe():
-    """MUTATIONSPROBE: ohne den Guard adoptiert recover die frische ID.
-    Kontext auf Karte A (attempt-OLD-RUN), Backend meldet dieselbe Karte
-    mit attempt-NEW-RUN -> ohne Fix stünde attempt-NEW-RUN im Context-File
-    und der Zombie-Run schreibt mit gueltigem Header weiter. Der Test
-    dokumentiert das Loch, das der Guard schliesst — mit dem Fix wirft
-    recover, dieser Pfad ist hier nur historisch; er bleibt bewusst als
-    Kontrast stehen und wird NICHT zum SOLL erkoren."""
+    """MUTATION PROBE: without the guard, recover adopts the fresh ID.
+    Context on card A (attempt-OLD-RUN), the backend reports the same card
+    with attempt-NEW-RUN -> without the fix attempt-NEW-RUN would be in the context file
+    and the zombie run keeps writing with a valid header. The test
+    documents the hole the guard closes — with the fix recover raises,
+    this path is only historical here; it deliberately stays as a
+    contrast and is NOT promoted to the TARGET."""
     client = _Client(_payload(task_id=TASK_A, attempt="attempt-NEW-RUN"))
     # Mit Fix: UsageError — siehe test_recover_same_card_redispatched_rejects.
 
 
 def test_recover_same_card_redispatched_rejects():
-    """Fall (b) ABLEHNEN: ich hielt DIESE Karte (context_task_id == task.id)
-    mit gueltigem Header, sie wurde unter mir neu dispatcht — recover darf
-    die neue Attempt-ID nicht ins Context-File schreiben (der Zombie-Run
-    wuerde sich sonst neu scharf machen). UsageError mit beiden IDs,
-    Kontext unangetastet."""
+    """Case (b) REJECT: I held THIS card (context_task_id == task.id)
+    with a valid header, it was re-dispatched under me — recover must not
+    write the new attempt ID into the context file (the zombie run
+    would otherwise re-arm itself). UsageError with both IDs,
+    context untouched."""
     with open(CTX_PATH, "w", encoding="utf-8") as f:
         f.write(f"TASK_ID={TASK_A}\nBOARD_ID={BOARD_1}\n"
                 f"X_DISPATCH_ATTEMPT_ID=attempt-OLD-RUN\n")
     client = _Client(_payload(task_id=TASK_A, attempt="attempt-NEW-RUN"))
-    with pytest.raises(UsageError, match="neu dispatcht"):
+    with pytest.raises(UsageError, match="re-dispatched"):
         _cmd_recover(_Args(), client, _cfg(TASK_A, "attempt-OLD-RUN"))
     ctx = _read_ctx()
     assert ctx["X_DISPATCH_ATTEMPT_ID"] == "attempt-OLD-RUN", (
-        "beim Abbruch darf der alte Kontext unangetastet bleiben"
+        "the old context must stay untouched on abort"
     )
 
 
 def test_recover_same_card_no_held_header_still_adopts():
-    """Sonderfall: gleiche Karte, aber ich halte KEINEN Header
-    (dispatch_attempt_id leer) — kein Besitzanspruch, Adoption bleibt
-    richtig (Spiegel zu _cmd_ack missing-header-Pfad)."""
+    """Special case: same card, but I hold NO header
+    (dispatch_attempt_id empty) — no claim of ownership, adoption stays
+    right (mirror of the _cmd_ack missing-header path)."""
     client = _Client(_payload(task_id=TASK_A, attempt="attempt-A"))
     assert _cmd_recover(_Args(), client, _cfg(TASK_A, None)) == 0
     ctx = _read_ctx()
@@ -139,7 +139,7 @@ def test_recover_same_card_no_held_header_still_adopts():
 
 
 def test_recover_write_failure_is_loud(monkeypatch):
-    """Schreibfehler LAUT (UsageError) statt stiller Warnung — Spiegel zu
+    """Write error LOUD (UsageError) instead of a silent warning — mirror of
     _cmd_ack/_write_context_file."""
     import builtins
     real_open = builtins.open

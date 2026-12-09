@@ -1,20 +1,20 @@
-"""mc-node-agent Push-Telemetrie (Fleet & Rezepte v2, Phase 1).
+"""mc-node-agent push telemetry (fleet & recipes v2, phase 1).
 
-Beschluss (Mark, 30.08.2026): SSH-Pull-Telemetrie funktioniert nur mit
-vorverdrahteten Keys — ein neuer Nutzer ohne SSH-Zugriff sieht nie Metriken.
-Geräte sollen sich stattdessen selbst anmelden (Pairing-Code → Token) und
-Telemetrie per HTTPS pushen (routers/nodes.py). Diese Migration legt den
-Grundstein:
+Decision (operator, 30.08.2026): SSH pull telemetry only works with
+pre-wired keys — a new user without SSH access never sees metrics.
+Devices should instead register themselves (pairing code → token) and
+push telemetry over HTTPS (routers/nodes.py). This migration lays the
+foundation:
 
-- `hosts` bekommt vier Spalten für den Agenten-Kanal: der Token wird NUR
-  als sha256-Hash gespeichert (agent_token_hash), dazu der letzte gesehene
-  Zeitpunkt, der letzte Telemetrie-Schnappschuss (json — sa.JSON(), nicht
-  jsonb) und die gemeldete Agenten-Version.
-- `host_pairing_codes` ist eine eigene Tabelle statt Spalten auf `hosts`,
-  weil ein Code auch VOR der Host-Anlage existieren kann (host_id nullable —
-  siehe models/host_pairing_code.py) und weil Codes selbst kurzlebig sind
-  (15-Minuten-TTL, Einmalgebrauch) — Lebenszyklus-Semantik, die nicht auf die
-  langlebige hosts-Zeile gehört.
+- `hosts` gets four columns for the agent channel: the token is stored
+  ONLY as a sha256 hash (agent_token_hash), plus the last-seen time, the
+  last telemetry snapshot (json — sa.JSON(), not jsonb) and the reported
+  agent version.
+- `host_pairing_codes` is a separate table instead of columns on `hosts`,
+  because a code can exist BEFORE the host is created (host_id nullable —
+  see models/host_pairing_code.py) and because codes themselves are
+  short-lived (15-minute TTL, single use) — lifecycle semantics that do not
+  belong on the long-lived hosts row.
 
 Revision ID: 0185_node_agent_telemetry
 Revises: 0184_group_archived_at

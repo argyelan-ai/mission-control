@@ -179,61 +179,60 @@ _LOCAL_COMMAND_STDERR_RE = re.compile(
 )
 
 
-# Teamkollegen-Nachricht (Operator-Befund 19.08.2026): Startet ein Agent
-# Subagenten, schreibt Claude Code deren Rueckmeldungen als gewoehnliche
-# USER-Turns ins Transkript. Der Chat zeigte sie darum als Nachrichten des
-# Operators an — inklusive eines langen Sicherheits-Hinweises, der sich an das
-# MODELL richtet und in jeder solchen Nachricht identisch ist.
+# Teammate message (operator finding 19.08.2026): when an agent starts
+# subagents, Claude Code writes their replies into the transcript as ordinary
+# USER turns. The chat therefore showed them as messages from the operator —
+# including a long safety notice that is addressed to the MODEL and is
+# identical in every such message.
 #
-# Bewusst ENG gefasst: der Text muss AB SEINEM ANFANG den Umschlag tragen
-# (eine Einleitungszeile davor ist erlaubt, aber nicht noetig). Eine echte
-# Nachricht, die zufaellig ueber Teamkollegen spricht, darf nicht still
-# verschwinden.
+# Deliberately NARROW: the text must carry the envelope FROM ITS START (an
+# intro line before it is allowed, but not required). A real message that
+# happens to talk about teammates must not silently disappear.
 #
-# Warum der Anker am UMSCHLAG haengt und nicht an der Einleitungszeile: live
-# nachgezaehlt (19.08.2026, 610 echte Turns) beginnen 5 Turns direkt mit
-# ``<teammate-message …>``, ganz ohne Prosa-Vorspann — die landeten vorher als
-# rechtsbuendige Blase, die der Operator nie getippt hat. Ausserdem ist die
-# Prosa Text von Claude Code selbst und aendert sich ohne Ankuendigung.
+# Why the anchor hangs on the ENVELOPE and not on the intro line: counted live
+# (19.08.2026, 610 real turns), 5 turns start directly with
+# ``<teammate-message …>``, without any prose lead-in — they used to land as a
+# right-aligned bubble the operator never typed. Besides, the prose is text
+# from Claude Code itself and changes without notice.
 _TEAMMATE_INTRO_RE = re.compile(r"^Another Claude session sent a message:[ \t]*\n?")
 _TEAMMATE_OPEN_RE = re.compile(r"<teammate-message(?P<attrs>[^>]*)>")
 _TEAMMATE_CLOSE_TAG = "</teammate-message>"
-# Auf Wort-/Zeichengrenze verankert: ohne den Vorlauf fand ``search`` in
-# ``from_teammate_id="spoof" teammate_id="real"`` zuerst ``spoof`` und schrieb
-# die Kachel dem falschen Absender zu.
+# Anchored on a word/character boundary: without the lead-in ``search`` found
+# ``spoof`` first in ``from_teammate_id="spoof" teammate_id="real"`` and
+# attributed the tile to the wrong sender.
 _TEAMMATE_ID_RE = re.compile(r'(?:^|\s)teammate_id="(?P<id>[^"]*)"')
 
 
 def _parse_teammate_message(
     text: str, msg_uuid: str, ts: str, sidechain: bool
 ) -> list[dict[str, Any]] | None:
-    """Erkennt eingespeiste Teamkollegen-Nachrichten und macht daraus Ereignisse
-    mit eigener Rolle — EINES JE UMSCHLAG. ``None`` = keine solche Nachricht,
-    der Aufrufer behandelt die Zeile normal weiter.
+    """Detects injected teammate messages and turns them into events
+    with their own role — ONE PER ENVELOPE. ``None`` = no such message,
+    the caller keeps treating the line normally.
 
-    Behalten wird, was der Operator wissen will: WER geschrieben hat und WAS.
-    Der Boilerplate-Absatz dahinter faellt weg — er ist Anweisung an das Modell,
-    kein Gespraechsinhalt, und in jeder Nachricht identisch.
+    What is kept is what the operator wants to know: WHO wrote and WHAT.
+    The boilerplate paragraph behind it is dropped — it is an instruction to
+    the model, not conversation content, and identical in every message.
 
-    Zwei teuer bezahlte Details:
+    Two details paid for dearly:
 
-    * **Ein Ereignis je Block.** Claude Code buendelt mehrere Rueckmeldungen
-      unter EINER Einleitungszeile — live 62 von 610 Turns, Spitzenwert 41
-      Bloecke. Das fruehere lazy ``(?P<payload>.*?)`` stoppte am ersten
-      Schluss-Tag und ersetzte den ganzen Turn durch ein Ereignis mit nur
-      dieser ersten Nutzlast: alles danach war still geloescht.
-    * **``find`` statt Rueckverfolgung.** Der Scan laeuft hier synchron auf dem
-      asyncio-Loop (``ChatTailerManager._run``) und blockiert damit alle
-      anderen Tailer mit. Ein Subagenten-Bericht ist gut und gern hunderte KB;
-      gemessen kostete das lazy Muster dort 9,4 ms je Zeile, ``str.find`` plus
-      Slicing 0,02 ms."""
+    * **One event per block.** Claude Code bundles several replies under ONE
+      intro line — live 62 of 610 turns, peak 41 blocks. The earlier lazy
+      ``(?P<payload>.*?)`` stopped at the first closing tag and replaced the
+      whole turn with one event carrying only that first payload: everything
+      after it was silently deleted.
+    * **``find`` instead of backtracking.** The scan runs synchronously here
+      on the asyncio loop (``ChatTailerManager._run``) and thus blocks all
+      other tailers. A subagent report easily runs to hundreds of KB;
+      measured, the lazy pattern cost 9.4 ms per line there, ``str.find`` plus
+      slicing 0.02 ms."""
     pos = 0
     intro = _TEAMMATE_INTRO_RE.match(text)
     if intro is not None:
         pos = intro.end()
-    # Ab hier MUSS der Umschlag stehen — nur fuehrender Leerraum davor. Damit
-    # bleibt die Erkennung eng: wer ueber die Zeichenfolge schreibt, statt sie
-    # als Umschlag zu fuehren, bekommt keine Kachel.
+    # From here on the envelope MUST follow — only leading whitespace before
+    # it. This keeps the detection narrow: whoever writes ABOUT the string
+    # instead of using it as an envelope gets no tile.
     while pos < len(text) and text[pos].isspace():
         pos += 1
 
@@ -245,15 +244,15 @@ def _parse_teammate_message(
         attrs = open_m.group("attrs") or ""
         id_match = _TEAMMATE_ID_RE.search(attrs)
         if attrs.endswith("/"):
-            # Selbstschliessend: kein Inhalt, aber sicher nicht der Operator.
+            # Self-closing: no content, but certainly not the operator.
             payload = ""
             pos = open_m.end()
         else:
             close = text.find(_TEAMMATE_CLOSE_TAG, open_m.end())
             if close == -1:
-                # Abgeschnittene Zeile. Der Umschlag ist da, also gehoert der
-                # Rest dem Teamkollegen — lieber vollstaendig als Kachel zeigen
-                # als faelschlich als Nachricht des Operators.
+                # Truncated line. The envelope is there, so the rest belongs
+                # to the teammate — better shown in full as a tile than
+                # wrongly as a message from the operator.
                 payload = text[open_m.end() :]
                 pos = len(text)
             else:
@@ -262,16 +261,16 @@ def _parse_teammate_message(
         events.append(
             {
                 "kind": "message",
-                # Eigene, stabile uuid je Block: ``seen_uuids`` (Dedup) und der
-                # React-Key im Verlauf wuerfen Geschwister mit gleicher uuid
-                # sonst wieder weg. Der erste Block behaelt die Zeilen-uuid,
-                # damit alles, was sie schon referenziert, unveraendert passt.
+                # Own, stable uuid per block: ``seen_uuids`` (dedup) and the
+                # React key in the history would otherwise discard siblings
+                # with the same uuid again. The first block keeps the line's
+                # uuid, so everything that already references it still fits.
                 "uuid": msg_uuid if not events else f"{msg_uuid}#tm{len(events)}",
                 "ts": ts,
                 "role": "teammate",
                 "teammate": id_match.group("id") if id_match else None,
-                # Herkunft fuer das Chat-Motiv: Rueckmeldung eines
-                # Teamkollegen; einen Titel gibt es hier nicht.
+                # Origin for the chat motif: reply from a teammate;
+                # there is no title here.
                 "source": {"kind": "teammate", "title": None},
                 "text": payload.strip(),
                 "model": None,
@@ -458,25 +457,24 @@ def parse_transcript_line(
 
 
 def _parse_attachment_entry(d: dict[str, Any]) -> list[dict[str, Any]]:
-    """Eine Nachricht, die WAEHREND eines laufenden Zugs geschickt wurde
-    (Steuern/"steering"), schreibt Claude Code nicht als ``user``-Eintrag,
-    sondern als ``attachment`` vom Typ ``queued_command`` — der Text steht in
-    ``attachment.prompt``. Live gesehen 03.09.2026 (Host 2.1.237, Container
-    2.1.259): ``queue-operation enqueue`` -> ``queue-operation remove``
-    (``absorbed_mid_turn``) -> dieser Eintrag. Ohne diesen Zweig fehlte die
-    Nachricht im Chat, ihr lokales Echo wurde nie abgeraeumt und stand nach
-    dem Zug als "Nicht bestaetigt" da, obwohl der Agent laengst darauf
-    geantwortet hatte. Wird die Warteschlange erst NACH dem Zug geleert, kommt
-    die Nachricht als normaler ``user``-Eintrag — der Zweig hier greift nur
-    fuer den Mitten-im-Zug-Fall."""
+    """A message sent DURING a running turn (steering) is not written by
+    Claude Code as a ``user`` entry but as an ``attachment`` of type
+    ``queued_command`` — the text is in ``attachment.prompt``. Seen live
+    03.09.2026 (host 2.1.237, container 2.1.259): ``queue-operation enqueue``
+    -> ``queue-operation remove`` (``absorbed_mid_turn``) -> this entry.
+    Without this branch the message was missing from the chat, its local echo
+    was never cleared and stood there after the turn as "Not confirmed",
+    although the agent had long since answered it. If the queue is only
+    drained AFTER the turn, the message arrives as a normal ``user`` entry —
+    the branch here only applies to the mid-turn case."""
     att = d.get("attachment")
     if not isinstance(att, dict) or att.get("type") != "queued_command":
         return []
     prompt = att.get("prompt")
     if not isinstance(prompt, str) or not prompt:
         return []
-    # Ueber denselben Weg wie ein getippter Zug, damit Slash-Befehle,
-    # Teamkollegen-Nachrichten und Benachrichtigungen identisch erkannt werden.
+    # Via the same path as a typed turn, so slash commands, teammate messages
+    # and notifications are recognised identically.
     return _parse_user_entry(
         {
             "uuid": d.get("uuid"),
@@ -488,20 +486,18 @@ def _parse_attachment_entry(d: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _parse_user_entry(d: dict[str, Any]) -> list[dict[str, Any]]:
-    # Harness-Meta-Zeile (Operator-Befund 19.09.2026): Claude Code markiert
-    # seine EIGENEN, an das Modell gerichteten Einschuebe selbst mit
-    # ``isMeta: true`` — die Caveat-Huelle, eingeschleuste Zeitplan-Auftraege,
-    # Skill-Vorspaenne. Sie gehoeren nicht ins Gespraech: der Operator hat sie
-    # nie getippt. Gemessen an 161 echten Sitzungsdateien (60.689 Zeilen):
-    # 156 Zeilen tragen die Markierung, davon wurden 25 vorher als Blase
-    # gezeigt; keine einzige traegt ein ``tool_result``, das Gate kann also
-    # keine Werkzeugkachel verwaisen lassen.
+    # Harness meta line (operator finding 19.09.2026): Claude Code marks its
+    # OWN insertions addressed to the model with ``isMeta: true`` — the caveat
+    # wrapper, injected schedule jobs, skill preambles. They do not belong in
+    # the conversation: the operator never typed them. Measured over 161 real
+    # session files (60,689 lines): 156 lines carry the marker, of which 25
+    # were previously shown as a bubble; not a single one carries a
+    # ``tool_result``, so the gate cannot orphan a tool tile.
     #
-    # Bewusst NUR das ausdrueckliche ``True``: ein fehlendes Feld muss
-    # weiterlaufen (485 echte Textzeilen ohne den Schluessel), und ein falsch
-    # gesetztes ``False`` ebenso. Die Verengung auf die Markierung ersetzt
-    # jede Wortlaut-Liste — die verrottet mit jeder Claude-Code-Version und
-    # haengt an Sprache und Formulierung.
+    # Deliberately ONLY the explicit ``True``: a missing field must continue
+    # (485 real text lines without the key), and a wrongly set ``False`` as
+    # well. Narrowing to the marker replaces any wording list — those rot with
+    # every Claude Code version and depend on language and phrasing.
     if d.get("isMeta") is True:
         return []
 
@@ -591,8 +587,8 @@ def _parse_user_entry(d: dict[str, Any]) -> list[dict[str, Any]]:
                     tool_result["images"] = images
             events.append(tool_result)
 
-    # ``toolUseResult`` gehoert der ZEILE, nicht einem Block: nur wenn sie
-    # genau EIN Ergebnis traegt, ist klar, wen es beschreibt.
+    # ``toolUseResult`` belongs to the LINE, not to a block: only if it carries
+    # exactly ONE result is it clear whom it describes.
     results = [ev for ev in events if ev["kind"] == "_tool_result"]
     if len(results) == 1:
         helpers = _claude_spawn_helpers(d.get("toolUseResult"), results[0]["is_error"])
@@ -656,13 +652,13 @@ def _parse_assistant_entry(
             )
         elif block_type == "thinking":
             text = block.get("thinking")
-            # Claude Code schreibt den Denkverlauf NICHT im Klartext: der Block
-            # traegt ein leeres ``thinking`` und nur eine verschluesselte
-            # ``signature`` (live gemessen 01.09.2026, 115 Bloecke in einer
-            # Sitzung). Ein Ereignis daraus erzeugte eine Denk-Blase, die sich
-            # aufklappen liess und leer war — eine Schublade, die Inhalt
-            # verspricht, den die Quelle nicht hat. Erst wenn der Denkverlauf
-            # aus dem Terminal-Strom kommt, gibt es wieder etwas zu zeigen.
+            # Claude Code does NOT write the thinking trace in plain text: the
+            # block carries an empty ``thinking`` and only an encrypted
+            # ``signature`` (measured live 01.09.2026, 115 blocks in one
+            # session). An event from it produced a thinking bubble that could
+            # be expanded and was empty — a drawer promising content the source
+            # does not have. Only once the thinking trace comes from the
+            # terminal stream is there something to show again.
             if text is None or not text.strip():
                 continue
             events.append(
@@ -838,21 +834,20 @@ def resolve_transcript_dir(agent) -> Path | None:
     return None
 
 
-# Wie viele Zeilen einer Sitzungsdatei hoechstens gelesen werden, um sie als
-# reine Kommando-Huelle zu erkennen. Echte Gespraeche zeigen ihren ersten
-# Inhalt in den ersten paar Zeilen (live nachgesehen: Zeile 8); wer bis hier
-# nichts gezeigt hat, gilt im Zweifel als echt — sichtbar bleiben ist die
-# ungefaehrliche Richtung.
+# How many lines of a session file are read at most to recognise it as a pure
+# command shell. Real conversations show their first content in the first few
+# lines (checked live: line 8); whoever has shown nothing by here counts as
+# real when in doubt — staying visible is the harmless direction.
 _PROBE_SCAN_MAX_LINES = 400
-# Memo, damit dieselbe Datei nicht bei jedem Poll neu gelesen wird. Schluessel
-# traegt mtime+size, ein Anwachsen der Datei verwirft den Eintrag also selbst.
+# Memo, so the same file is not re-read on every poll. The key carries
+# mtime+size, so a growing file discards the entry by itself.
 _probe_scan_memo: dict[tuple[str, float, int], bool] = {}
 _PROBE_SCAN_MEMO_MAX = 512
 
 
-#: Befehle, die nur ein Mensch ausloest — nie die Katalog-Erkennung, die
-#: ausschliesslich `/model` sondiert. Eine Sitzung mit einem dieser Befehle
-#: ist eine echte Sitzung, auch wenn sonst nichts drinsteht.
+#: Commands only a human triggers — never the catalog detection, which probes
+#: exclusively `/model`. A session with one of these commands is a real
+#: session, even if nothing else is in it.
 _OPERATOR_COMMANDS = frozenset({"clear"})
 
 
@@ -861,28 +856,27 @@ def _is_operator_command(name: str | None) -> bool:
 
 
 def is_command_only_session(path: Path) -> bool:
-    """Hat diese Sitzungsdatei ueberhaupt ein Gespraech — oder nur
-    Kommando-Huellen?
+    """Does this session file contain a conversation at all — or only
+    command shells?
 
-    ``True`` heisst: die Datei enthaelt mindestens eine
-    ``<command-name>``/``<local-command-stdout>``-Zeile, aber KEINE
-    Assistenten-Antwort und keine einzige echte Nutzer-Zeile. Genau die Form
-    hat eine Sitzung, die nur eine Sonde geoeffnet hat (die
-    ``/model``-Katalog-Erkennung tat das 41-mal ueber 8 Agenten hinweg) —
-    und weil sie die NEUESTE Datei im Ordner war, zeigte der Chat sie statt
-    des echten Gespraechs.
+    ``True`` means: the file contains at least one
+    ``<command-name>``/``<local-command-stdout>`` line, but NO assistant
+    reply and not a single real user line. This is exactly the shape of a
+    session that only opened a probe (the ``/model`` catalog detection did
+    that 41 times across 8 agents) — and because it was the NEWEST file in the
+    folder, the chat showed it instead of the real conversation.
 
-    Warum genau dieses Kriterium und kein einfacheres: eine FRISCHE, noch
-    leere Sitzung sieht sonst identisch aus. Ihr fehlt aber die
-    Kommando-Zeile — sie besteht nur aus Kopf-Zeilen (``mode``,
-    ``attachment``, ``file-history-snapshot``, ``last-prompt``). Darum ist
-    das Vorhandensein einer Kommando-Huelle Teil der Bedingung und nicht nur
-    das Fehlen von Inhalt: eine frisch gestartete Sitzung bleibt sichtbar,
-    eine reine Sonden-Sitzung nicht.
+    Why exactly this criterion and no simpler one: a FRESH, still empty
+    session otherwise looks identical. But it lacks the command line — it
+    consists only of header lines (``mode``, ``attachment``,
+    ``file-history-snapshot``, ``last-prompt``). That is why the presence of a
+    command shell is part of the condition and not just the absence of
+    content: a freshly started session stays visible, a pure probe session
+    does not.
 
-    Alles, was nicht sicher als Huelle erkennbar ist, gilt als echt
-    (Lesefehler, kaputte Zeilen, sehr lange Dateien) — eine faelschlich
-    versteckte Sitzung waere schlimmer als eine faelschlich gezeigte."""
+    Anything that cannot be recognised with certainty as a shell counts as
+    real (read errors, broken lines, very long files) — a wrongly hidden
+    session would be worse than a wrongly shown one."""
     try:
         stat = path.stat()
         key = (str(path), stat.st_mtime, stat.st_size)
@@ -899,9 +893,9 @@ def is_command_only_session(path: Path) -> bool:
         with open(path, encoding="utf-8", errors="replace") as f:
             for i, line in enumerate(f):
                 if i >= _PROBE_SCAN_MAX_LINES:
-                    # Nicht zu Ende gelesen -> keine sichere Aussage. Eine
-                    # echte Sonden-Sitzung ist winzig (rund 10 Zeilen); wer
-                    # hier ankommt, ist keine.
+                    # Not read to the end -> no safe statement. A real probe
+                    # session is tiny (around 10 lines); whoever gets here is
+                    # not one.
                     truncated = True
                     break
                 if content_seen:
@@ -928,12 +922,12 @@ def is_command_only_session(path: Path) -> bool:
                     continue  # Boilerplate, sagt weder Huelle noch Inhalt
                 wrapper = _COMMAND_WRAPPER_RE.match(text)
                 if wrapper and _is_operator_command(wrapper.group("name")):
-                    # Ein Befehl des Operators ist keine Sonde: `/clear` wirft
-                    # die Sitzung weg und erzeugt eine Datei, die genau wie
-                    # eine Sonde aussieht — solange danach nichts geschrieben
-                    # wird. Wird sie uebersprungen, meldet der Chat den
-                    # Sitzungswechsel nie, und die Nachricht des Operators
-                    # bleibt als "Nicht bestaetigt" stehen (Befund 31.08.2026).
+                    # An operator command is not a probe: `/clear` throws the
+                    # session away and creates a file that looks exactly like
+                    # a probe — as long as nothing is written afterwards. If it
+                    # is skipped, the chat never reports the session change,
+                    # and the operator's message stays as "Not confirmed"
+                    # (finding 31.08.2026).
                     content_seen = True
                     break
                 if (
@@ -956,51 +950,50 @@ def is_command_only_session(path: Path) -> bool:
 
 
 #: Dateien im ``subagents``-Ordner, die KEIN delegierter Auftrag sind:
-#: ``journal.jsonl`` ist das Protokoll eines Workflows, ``aside_question`` und
-#: ``acompact`` sind CLI-interne Hilfsagenten. Der Operator hat sie nie
-#: beauftragt und will sie nicht als Karte sehen.
+#: Files in the ``subagents`` folder that are NOT a delegated job:
+#: ``journal.jsonl`` is a workflow's log, ``aside_question`` and
+#: ``acompact`` are CLI-internal helper agents. The operator never commissioned
+#: them and does not want to see them as a card.
 _SUBAGENT_INTERNAL_PREFIXES = ("aside_question", "acompact")
 
-#: Kopfzeilen, in denen der Startzeitpunkt gesucht wird. Bewusst klein: eine
-#: gemessene Subagenten-Datei war 13,8 MB gross, der Zeitstempel steht in der
-#: ersten Zeile.
+#: Header lines in which the start time is looked for. Deliberately small: a
+#: measured subagent file was 13.8 MB, the timestamp is in the first line.
 _SUBAGENT_HEAD_LINES = 5
 
 
 def subagent_runs(session_path: Path) -> list[dict[str, Any]]:
-    """Die Subagenten-Laeufe DIESER Sitzung — je Lauf ein Steckbrief.
+    """The subagent runs of THIS session — one profile card per run.
 
-    Claude Code legt seit ~2.1.2xx neben dem Sitzungs-Transkript einen Ordner
-    ``<sitzung>/subagents/`` an, darin je Subagent eine ``.jsonl`` mit seinem
-    vollstaendigen Verlauf und eine gleichnamige ``.meta.json``. Im
-    HAUPT-Transkript steht davon nichts mehr: live gemessen am 22.08.2026
-    stehen dort 0 Zeilen mit ``isSidechain: true``, der Spawn erscheint nur als
-    Werkzeugaufruf ``Agent``. Der Verlauf eines Subagenten ist aus dem
-    Hauptstrom also NICHT rekonstruierbar — nur von hier.
+    Since ~2.1.2xx Claude Code creates a folder ``<session>/subagents/`` next
+    to the session transcript, containing one ``.jsonl`` per subagent with its
+    complete history and a ``.meta.json`` of the same name. The MAIN
+    transcript no longer contains any of it: measured live on 22.08.2026 it
+    has 0 lines with ``isSidechain: true``, the spawn only appears as a tool
+    call ``Agent``. A subagent's history can therefore NOT be reconstructed
+    from the main stream — only from here.
 
-    Rueckgabe je Lauf: ``runId`` (Datei-Stem ohne ``agent-``), ``name``,
+    Returned per run: ``runId`` (file stem without ``agent-``), ``name``,
     ``agentType``, ``description``, ``model``, ``color``, ``teamName``,
-    ``startedAt``. Nach Startzeitpunkt sortiert.
+    ``startedAt``. Sorted by start time.
 
-    Von den Feldern ist keines garantiert: ueber 754 gemessene Steckbriefe war
-    ``agentType`` immer da, ``name`` in 50 %, ``model`` in 57 %. Fehlt der
-    Steckbrief ganz oder ist er kaputt, bleibt der Lauf trotzdem in der Liste —
-    er hat einen Verlauf, den man zeigen kann, und ein fehlendes Feld ist
-    ``None`` statt einer Erfindung.
+    None of the fields is guaranteed: over 754 measured profile cards
+    ``agentType`` was always there, ``name`` in 50 %, ``model`` in 57 %. If
+    the profile card is missing entirely or broken, the run stays in the list
+    anyway — it has a history that can be shown, and a missing field is
+    ``None`` instead of an invention.
 
-    Wirft nie: ein Fehler beim Auflisten darf nicht den ganzen Verlauf
-    mitreissen (gleiche Hausregel wie ``transcript_suggests_turn_ended``).
+    Never raises: an error while listing must not drag down the whole history
+    (same house rule as ``transcript_suggests_turn_ended``).
     """
     session_dir = session_path.parent / session_path.stem
     subdir = session_dir / "subagents"
     try:
-        # Ein SYMLINK auf den Ordner (oder auf das Sitzungsverzeichnis)
-        # verschoebe den ganzen Baum: ``glob`` folgt ihm, und die Laeufe eines
-        # FREMDEN Agenten stuenden in dieser Liste. Ein Agent kann das
-        # anlegen — sein Config-Verzeichnis ist schreibbar gemountet.
-        # Echte Pfade der Flotte enthalten keine Symlink-Komponente
-        # (nachgeprueft 22.08.2026), es geht hier also nichts Legitimes
-        # verloren.
+        # A SYMLINK to the folder (or to the session directory) would shift
+        # the whole tree: ``glob`` follows it, and the runs of a FOREIGN agent
+        # would show up in this list. An agent can create that — its config
+        # directory is mounted writable. Real fleet paths contain no symlink
+        # component (verified 22.08.2026), so nothing legitimate is lost
+        # here.
         if session_dir.is_symlink() or subdir.is_symlink():
             logger.warning(
                 "transcript_chat: subagents dir is a symlink, refusing to follow it: %s",
@@ -1009,9 +1002,9 @@ def subagent_runs(session_path: Path) -> list[dict[str, Any]]:
             return []
         if not subdir.is_dir():
             return []
-        # Flach, nicht rekursiv: ``subagents/workflows/`` ist ein eigener
-        # Baum (396 von 1245 gemessenen Dateien) mit praktisch leeren
-        # Steckbriefen und gehoert zu einem anderen Thema.
+        # Flat, not recursive: ``subagents/workflows/`` is a tree of its own
+        # (396 of 1245 measured files) with practically empty profile cards
+        # and belongs to a different topic.
         files = sorted(subdir.glob("agent-*.jsonl"))
     except OSError:
         logger.debug("transcript_chat: subagents dir unreadable for %s", session_path)
@@ -1036,15 +1029,15 @@ def subagent_runs(session_path: Path) -> list[dict[str, Any]]:
             }
         )
 
-    # Startreihenfolge, nicht alphabetisch — sonst zeigte die Oberflaeche eine
-    # Abfolge, die es nie gab. Laeufe ohne Zeitstempel ans Ende.
+    # Start order, not alphabetical — otherwise the UI showed a sequence that
+    # never existed. Runs without a timestamp go to the end.
     runs.sort(key=lambda r: (r["startedAt"] is None, r["startedAt"] or ""))
     return runs
 
 
 def _read_subagent_meta(path: Path) -> dict[str, Any]:
-    """Der Steckbrief, oder ein leeres Dikt. Fail-silent mit Absicht: ein
-    kaputter Steckbrief darf den Lauf nicht verschwinden lassen."""
+    """The profile card, or an empty dict. Fail-silent on purpose: a broken
+    profile card must not make the run disappear."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -1054,8 +1047,8 @@ def _read_subagent_meta(path: Path) -> dict[str, Any]:
 
 
 def _subagent_started_at(path: Path) -> str | None:
-    """Der Zeitstempel der ersten Zeile, die einen traegt. Nur die ersten
-    Zeilen werden gelesen — siehe ``_SUBAGENT_HEAD_LINES``."""
+    """The timestamp of the first line that carries one. Only the first
+    lines are read — see ``_SUBAGENT_HEAD_LINES``."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for _ in range(_SUBAGENT_HEAD_LINES):
@@ -1074,21 +1067,21 @@ def _subagent_started_at(path: Path) -> str | None:
     return None
 
 
-#: Die Hintergrund-Meldung der CLI. Sie traegt die Rolle ``user`` und stand
-#: darum ungedeutet als NACHRICHT DES OPERATORS im Chat — eine Wand aus
-#: Kennungen und Host-Pfaden, die niemand getippt hat.
+#: The CLI's background notification. It carries the role ``user`` and thus
+#: stood there uninterpreted as a MESSAGE FROM THE OPERATOR in the chat — a wall
+#: of identifiers and host paths that nobody typed.
 #:
-#: Bewusst streng verankert (``\A`` … ``\Z`` auf dem getrimmten Text): Eine
-#: echte Nachricht, die ueber Hintergrund-Meldungen SPRICHT, darf nicht
-#: verschluckt werden. Text des Operators verlieren ist der teurere Fehler.
+#: Deliberately strictly anchored (``\A`` … ``\Z`` on the trimmed text): a real
+#: message that TALKS ABOUT background notifications must not be swallowed.
+#: Losing operator text is the more expensive error.
 _TASK_NOTIFICATION_RE = re.compile(
     r"\A<task-notification>(?P<body>.*?)</task-notification>\Z", re.S
 )
 _NOTIFICATION_FIELD_RE = re.compile(r"<(?P<tag>[a-z-]+)>(?P<value>.*?)</(?P=tag)>", re.S)
 
-#: Was aus der Meldung ueberhaupt herausgereicht wird. ``output-file`` steht
-#: mit Absicht NICHT hier: das ist ein Pfad auf der Maschine des Operators,
-#: er hilft in der Oberflaeche niemandem, und dieses Repo ist oeffentlich.
+#: What is passed on from the notification at all. ``output-file`` is
+#: deliberately NOT here: it is a path on the operator's machine, it helps
+#: nobody in the UI, and this repo is public.
 _NOTIFICATION_KEEP = {"task-id": "taskId", "tool-use-id": "toolUseId",
                       "status": "status", "summary": "summary"}
 
@@ -1101,12 +1094,12 @@ _NOTIFICATION_DURATION_RE = re.compile(r"<duration_ms>\s*(?P<ms>\d{1,12})\s*</du
 def _parse_task_notification(
     text: str, msg_uuid: str, ts: str
 ) -> list[dict[str, Any]] | None:
-    """``<task-notification>…</task-notification>`` -> ein ``notification``-
-    Ereignis, oder ``None``, wenn der Text keine (vollstaendige) Meldung ist.
+    """``<task-notification>…</task-notification>`` -> a ``notification``
+    event, or ``None`` if the text is not a (complete) notification.
 
-    Die Felder sind nicht garantiert: ueber 400 Transkripte gemessen traegt
-    ``tool-use-id`` 66 von 77 Meldungen, ``status`` und ``summary``
-    durchgaengig. Fehlendes wird ``None``, nicht erfunden.
+    The fields are not guaranteed: measured over 400 transcripts,
+    ``tool-use-id`` is carried by 66 of 77 notifications, ``status`` and
+    ``summary`` throughout. Missing ones become ``None``, not invented.
     """
     match = _TASK_NOTIFICATION_RE.match(text.strip())
     if match is None:
@@ -1130,21 +1123,20 @@ def _parse_task_notification(
 
 # ── Helfer (Subagenten) ─────────────────────────────────────────────────────
 #
-# Die Chat-Zeile "4 Helfer · 3 arbeiten" braucht den ZUSTAND jedes Helfers.
-# Den gab es bisher nicht: ein Auftrag (Werkzeug ``Agent``) startet in der
-# heutigen CLI fast immer im HINTERGRUND — sein Ergebnis kommt nach einer
-# Sekunde und sagt nur "gestartet". Das Frontend las "hat ein Ergebnis" als
-# "fertig", jeder Helfer stand also ab Start als erledigt da. Live gezaehlt
-# (18.11.2026, 150 Sitzungen): 136 ``async_launched`` + 54
-# ``teammate_spawned``, kein einziger Vordergrund-Lauf. Die CLI schreibt den
-# wahren Startzustand in ``toolUseResult`` der Ergebnis-Zeile; das Ende kommt
-# spaeter als ``<task-notification>`` (oben).
+# The chat line "4 helpers · 3 working" needs the STATE of each helper.
+# That did not exist so far: a job (tool ``Agent``) in today's CLI almost
+# always starts in the BACKGROUND — its result arrives after a second and only
+# says "started". The frontend read "has a result" as "done", so every helper
+# showed as finished from the start. Counted live (18.11.2026, 150 sessions):
+# 136 ``async_launched`` + 54 ``teammate_spawned``, not a single foreground
+# run. The CLI writes the true start state into ``toolUseResult`` of the
+# result line; the end comes later as ``<task-notification>`` (above).
 
 HELPER_STATES = frozenset({"working", "done", "failed"})
 _HELPER_TEXT_MAX = 200
 
-#: ``toolUseResult.status`` eines Agent-Aufrufs -> Zustand. Unbekanntes wird
-#: NICHT geraten: dann gibt es schlicht kein ``helpers``-Feld.
+#: ``toolUseResult.status`` of an Agent call -> state. Unknown values are NOT
+#: guessed: then there is simply no ``helpers`` field.
 _CLAUDE_SPAWN_STATES = {
     "async_launched": "working",
     "teammate_spawned": "working",
@@ -1159,11 +1151,11 @@ def _helper_text(value: Any) -> str | None:
 
 
 def clean_helpers(raw: Any) -> list[dict[str, Any]] | None:
-    """Die harness-neutrale Helfer-Liste einer Werkzeug-Karte — oder ``None``.
+    """The harness-neutral helper list of a tool card — or ``None``.
 
-    Fail closed: ein unbekannter Zustand verwirft die GANZE Liste (lieber
-    keine Zeile als eine erfundene), schiefe Einzelwerte werden ``None``.
-    Geteilt von Claude Code (hier) und omp (``omp_chat``)."""
+    Fail closed: an unknown state discards the WHOLE list (better no line than
+    an invented one), malformed single values become ``None``.
+    Shared by Claude Code (here) and omp (``omp_chat``)."""
     if not isinstance(raw, list) or not raw:
         return None
     out: list[dict[str, Any]] = []
@@ -1187,10 +1179,10 @@ def clean_helpers(raw: Any) -> list[dict[str, Any]] | None:
 
 
 def _claude_spawn_helpers(tool_use_result: Any, is_error: bool) -> list[dict[str, Any]] | None:
-    """``toolUseResult`` eines Agent-Aufrufs -> ein Helfer, sonst ``None``.
+    """``toolUseResult`` of an Agent call -> one helper, otherwise ``None``.
 
-    Erkannt wird ein Auftrag an ``agentId`` — andere Werkzeuge haben das Feld
-    nicht. Der Name kommt nur bei Teamkollegen (``name``)."""
+    A job is recognised by ``agentId`` — other tools do not have the field.
+    The name only comes with teammates (``name``)."""
     if not isinstance(tool_use_result, dict):
         return None
     agent_id = tool_use_result.get("agentId")
@@ -1211,40 +1203,40 @@ def _claude_spawn_helpers(tool_use_result: Any, is_error: bool) -> list[dict[str
     )
 
 
-#: Der EINZIGE Ordner, in dem je eine Wegwerf-Sitzung der Katalog-Erkennung
-#: gelandet ist: der Projektordner von ``/home/agent`` im Container. Host-
-#: Agenten liegen woanders (``~/.claude/projects/<pfad-des-checkouts>``), und
-#: die Erkennung erreicht sie ohnehin nicht — sie faehrt ``docker exec``.
+#: The ONLY folder in which a throwaway session of the catalog detection ever
+#: landed: the project folder of ``/home/agent`` in the container. Host
+#: agents live elsewhere (``~/.claude/projects/<path-of-the-checkout>``), and
+#: the detection does not reach them anyway — it runs ``docker exec``.
 _DISCOVERY_LEGACY_PROJECT_DIR = "-home-agent"
 
 
-# Eine einzelne Transkript-Zeile kann sehr gross sein (ein tool_result mit
-# Datei-Inhalt oder Kommando-Ausgabe ist EINE Zeile — gemessen bis ~1,2 MB).
-# Ein zu kleines Lese-Fenster landet mitten in so einer Zeile, findet keinen
-# vollstaendigen Eintrag und faellt still auf den mtime zurueck — genau der
-# Fehler, den diese Funktion beheben soll. Darum wird das Fenster verdoppelt,
-# bis ein Eintrag gefunden ist oder die Datei ganz gelesen wurde.
+# A single transcript line can be very large (a tool_result with file content
+# or command output is ONE line — measured up to ~1.2 MB). A read window that
+# is too small lands in the middle of such a line, finds no complete entry and
+# silently falls back to mtime — exactly the error this function is meant to
+# fix. So the window is enlarged until an entry is found or the file has been
+# read completely.
 _LAST_ENTRY_TAIL_STEPS = (65536, 524288, 4194304)
 _LAST_ENTRY_CACHE: dict[str, tuple[int, float, float | None]] = {}
 
 
 def last_entry_timestamp(path: Path) -> float | None:
-    """Zeitstempel des LETZTEN Eintrags einer Transkript-Datei (Unix-Sekunden).
+    """Timestamp of the LAST entry of a transcript file (Unix seconds).
 
-    Warum das noetig ist: Der Datei-mtime luegt. Eine alte Sitzungsdatei kann
-    beruehrt werden (Metadaten-Schreiber, Editor, Backup, Rollover-Nachzuegler),
-    ohne dass ein einziger Gespraechs-Eintrag dazukommt — sie sieht dann neuer
-    aus als die Datei, in der tatsaechlich gerade gesprochen wird. Operator-
-    Befund 31.08.2026 (Boss): MC zeigte einen 11 Tage alten Chat, weil dessen
-    Datei einen frischeren mtime trug als die laufende Sitzung.
+    Why this is needed: the file mtime lies. An old session file can be
+    touched (metadata writer, editor, backup, rollover straggler) without a
+    single conversation entry being added — it then looks newer than the file
+    in which conversation is actually happening. Operator finding 31.08.2026:
+    MC showed an 11-day-old chat because its file carried a fresher
+    mtime than the running session.
 
-    Gelesen wird nur das Dateiende, rueckwaerts bis zur ersten Zeile mit
-    brauchbarem ``timestamp``. Das Fenster waechst dabei (``_LAST_ENTRY_TAIL_STEPS``),
-    weil eine EINZELNE Zeile sehr gross sein kann — ein ``tool_result`` mit
-    Datei-Inhalt ist ein Eintrag, gemessen bis ~1,2 MB. Ergebnis wird pro Pfad
-    gecacht (Groesse + mtime als Gueltigkeits-Marke) — bei unveraenderter Datei
-    kostet der zweite Aufruf nichts. ``None``, wenn die Datei keinen lesbaren Zeitstempel hat
-    (leer, kaputt, fremdes Format) — der Aufrufer faellt dann auf mtime zurueck.
+    Only the end of the file is read, backwards to the first line with a usable
+    ``timestamp``. The window grows in the process (``_LAST_ENTRY_TAIL_STEPS``),
+    because a SINGLE line can be very large — a ``tool_result`` with file
+    content is one entry, measured up to ~1.2 MB. The result is cached per path
+    (size + mtime as validity stamp) — with an unchanged file the second call
+    costs nothing. ``None`` if the file has no readable timestamp
+    (empty, broken, foreign format) — the caller then falls back to mtime.
     """
     try:
         st = path.stat()
@@ -1289,7 +1281,7 @@ def last_entry_timestamp(path: Path) -> float | None:
             break
 
         if ts is not None or st.st_size <= window:
-            break  # gefunden, oder die ganze Datei war schon im Fenster
+            break  # found, or the whole file was already in the window
 
     if ts is None:
         logger.debug(
@@ -1298,8 +1290,8 @@ def last_entry_timestamp(path: Path) -> float | None:
             st.st_size,
         )
 
-    # Ein Eintrag pro Datei: der Live-Transkript-Pfad wuerde sonst bei jedem
-    # Anhaengen einen neuen Schluessel erzeugen und den Cache aufblaehen.
+    # One entry per file: the live transcript path would otherwise create a new
+    # key on every append and bloat the cache.
     _LAST_ENTRY_CACHE[str(path)] = (st.st_size, st.st_mtime, ts)
     return ts
 
@@ -1309,28 +1301,27 @@ def find_active_session(tdir: Path) -> tuple[Path, dict[str, Any]] | None:
     NOT recurse into subdirectories — those hold sidechains/artifacts, not
     top-level sessions).
 
-    Sitzungen ohne jeden Gespraechsinhalt werden UEBERSPRUNGEN
-    (``is_command_only_session``) — aber NUR im Projektordner eines
-    Container-Agenten (``-home-agent``). Grund: die ``/model``-Katalog-
-    Erkennung hat monatelang Wegwerf-Sitzungen dort hinterlassen; als jeweils
-    neueste Datei verdeckten sie das echte Gespraech (Operator-Befund
-    19.08.2026: researcher zeigte 10 Zeilen / 0 Antworten statt seiner 218
-    Zeilen / 65 Antworten). Die Erkennung legt dort inzwischen nichts mehr ab
-    (sie schreibt seit 19.08. in den Projektordner von ``/workspace``); diese
-    Schicht heilt zusaetzlich die ~41 Dateien, die bereits auf der Platte
-    liegen — geloescht wird nichts. Bleibt danach nichts uebrig, gewinnt doch
-    die neueste Datei: lieber eine magere Sitzung zeigen als gar keine.
+    Sessions without any conversation content are SKIPPED
+    (``is_command_only_session``) — but ONLY in the project folder of a
+    container agent (``-home-agent``). Reason: the ``/model`` catalog
+    detection left throwaway sessions there for months; as the newest file in
+    each case they hid the real conversation (operator finding 19.08.2026:
+    an agent showed 10 lines / 0 replies instead of its 218 lines / 65
+    replies). The detection no longer files anything there (since 19.08. it
+    writes into the project folder of ``/workspace``); this layer additionally
+    heals the ~41 files already on disk — nothing is deleted. If nothing is
+    left afterwards, the newest file wins after all: better to show a meagre
+    session than none at all.
 
-    Warum die Einschraenkung auf diesen einen Ordner: Eine frische Sitzung,
-    deren erster Zug ein Slash-Befehl ist, sieht GENAUSO aus wie eine Sonde —
-    sie hat eine Kommando-Huelle und noch keine Antwort. Bei einem Host-Agenten
-    wurde deshalb der Modellwechsel im frischen Chat verschluckt: der Chat
-    sprang auf die vorige Sitzung zurueck, das Echo blieb als "Nicht
-    bestaetigt" stehen und der Modell-Chip las das ALTE Modell (Operator-
-    Befund 22.08.2026, Boss). Die Erkennung laeuft ausschliesslich per
-    ``docker exec`` gegen cli-bridge-Agenten (``harness_catalog._tmux``) — in
-    den Ordner eines Host-Agenten hat sie nie geschrieben und kann es nicht.
-    Dort ist eine reine Kommando-Sitzung also immer die des Operators.
+    Why the restriction to this one folder: a fresh session whose first turn
+    is a slash command looks EXACTLY like a probe — it has a command shell and
+    no reply yet. With a host agent the model switch in the fresh chat was
+    therefore swallowed: the chat jumped back to the previous session, the echo
+    stayed as "Not confirmed" and the model chip read the OLD model (operator
+    finding 22.08.2026). The detection runs exclusively via
+    ``docker exec`` against cli-bridge agents (``harness_catalog._tmux``) — it
+    never wrote into a host agent's folder and cannot. There a pure command
+    session is therefore always the operator's.
 
     Returns ``(path, meta)`` where ``meta`` is
     ``{"sessionId": <filename stem>, "mtime": <iso8601>, "live": <bool>}``
@@ -1350,26 +1341,26 @@ def find_active_session(tdir: Path) -> tuple[Path, dict[str, Any]] | None:
     if not candidates:
         return None
 
-    # Sortiert wird nach dem Zeitstempel des LETZTEN EINTRAGS, nicht nach mtime
-    # (siehe last_entry_timestamp: der mtime luegt, wenn eine alte Datei nur
-    # beruehrt wurde). Ohne lesbaren Eintrag faellt eine Datei auf ihren mtime
-    # zurueck, damit fremde/kaputte Formate nicht unsichtbar werden.
+    # Sorting is by the timestamp of the LAST ENTRY, not by mtime
+    # (see last_entry_timestamp: mtime lies if an old file was merely
+    # touched). Without a readable entry a file falls back to its mtime, so
+    # foreign/broken formats do not become invisible.
     ranked = []
     for mtime, path in candidates:
         entry_ts = last_entry_timestamp(path)
-        # Explizit: nur "nicht lesbar" faellt auf mtime zurueck. Ein echter
-        # Zeitstempel 0.0 (1970) bliebe mit `or` faelschlich der mtime.
+        # Explicitly: only "not readable" falls back to mtime. A real
+        # timestamp 0.0 (1970) would wrongly stay mtime with `or`.
         ranked.append((mtime if entry_ts is None else entry_ts, mtime, path))
-    # Gleichstand beim Inhalts-Zeitstempel (identische Fixtures, Sitzungs-
-    # Rollover, Sekundengenauigkeit) entscheidet der mtime — sonst gewinnt
-    # zufaellig der alphabetisch groessere Dateiname und ein frischer
-    # Rollover bliebe unsichtbar.
+    # A tie in the content timestamp (identical fixtures, session rollover,
+    # second precision) is decided by mtime — otherwise the alphabetically
+    # larger file name wins by chance and a fresh rollover would stay
+    # invisible.
     ranked.sort(key=lambda row: (row[0], row[1], str(row[2])), reverse=True)
     _, newest_mtime, newest_path = ranked[0]
     if tdir.name == _DISCOVERY_LEGACY_PROJECT_DIR:
         for _, mtime, candidate in ranked:
-            # Der Reihe nach von neu nach alt — der erste Treffer mit Inhalt
-            # gewinnt, und im Normalfall ist das gleich der erste geprueft.
+            # In order from new to old — the first hit with content wins,
+            # and normally that is the first one checked.
             if not is_command_only_session(candidate):
                 newest_mtime, newest_path = mtime, candidate
                 break
@@ -1467,10 +1458,10 @@ async def resolve_aliveness(agent, session_path: Path, adapter: Any | None = Non
        check itself came back unknown): a transcript-age fallback. Within
        ``_ALIVENESS_IDLE_MAX_AGE_SECONDS`` -> ``"idle"``; older -> ``"ended"``.
 
-    ``adapter`` (omp-Runde): liefert Session-Suche und Prozessnamen des
-    Harness. ``None`` = Claude Code. Ohne ihn suchte Schritt 3 immer nach
-    einem ``claude``-Prozess — bei omp fand ``pgrep`` nichts und die
-    laufende Sitzung galt faelschlich als beendet.
+    ``adapter`` (omp round): supplies the harness's session search and process
+    name. ``None`` = Claude Code. Without it step 3 always looked for a
+    ``claude`` process — with omp ``pgrep`` found nothing and the running
+    session wrongly counted as ended.
     """
     if adapter is None:
         from app.services.transcript_adapters import adapter_for
@@ -1485,8 +1476,8 @@ async def resolve_aliveness(agent, session_path: Path, adapter: Any | None = Non
     if mtime is not None and (time.time() - mtime) < _LIVE_WINDOW_SECONDS:
         return "active"
 
-    # Rollover-Pruefung ueber der Transkript-WURZEL des Harness — bei omp
-    # liegt die Session eine Ebene tiefer als die Wurzel.
+    # Rollover check over the harness's transcript ROOT — with omp the session
+    # sits one level deeper than the root.
     try:
         active = await asyncio.to_thread(
             adapter.find_active_session, adapter.session_scan_root(session_path)
@@ -1728,9 +1719,9 @@ _LOCATION_TOOLS = ("Read", "Edit", "MultiEdit", "Write", "NotebookEdit")
 
 
 def _last_message_anchor(path: Path, adapter: Any) -> str:
-    """Letzter Absatz der letzten Nachricht im Transkript — die Anker-Saat
-    fuer die Vorschau beim Start des Tailers. Fail-silent: ohne Nachricht
-    (oder bei Lesefehler) bleibt der Anker leer."""
+    """Last paragraph of the last message in the transcript — the anchor seed
+    for the preview when the tailer starts. Fail-silent: without a message
+    (or on a read error) the anchor stays empty."""
     try:
         events = read_history(path, adapter, limit=20).get("events") or []
     except Exception:  # noqa: BLE001
@@ -1803,10 +1794,9 @@ def read_history(
     that entry's start and excludes the whole entry from the page, never
     just part of it. An unknown ``before_uuid`` yields an empty page.
     """
-    # Ohne Pfad: diese Funktion liest die Datei ohnehin von Zeile 1 an, ein
-    # zustandsbehafteter Parser sammelt seinen Zustand also unterwegs selbst.
-    # (Der Live-Tailer steigt am Dateiende ein und braucht deshalb die
-    # Vorgabe — siehe dort.)
+    # Without a path: this function reads the file from line 1 anyway, so a
+    # stateful parser collects its state along the way. (The live tailer joins
+    # at the end of the file and therefore needs the default — see there.)
     parse_line = adapter.new_parser()
 
     session_id = path.stem
@@ -1921,12 +1911,12 @@ def read_history(
         "events": page,
         "session": {"sessionId": session_id, "live": live, "startedAt": started_at},
         "hasMore": has_more,
-        # Eigener Schluessel auf oberster Ebene, NICHT in ``session`` hinein:
-        # ``session`` ist im Frontend als sessionId/live/startedAt/aliveness
-        # belegt. Und bewusst nur hier, nicht im Live-Tailer: der steigt am
-        # Dateiende ein und darf nie einen Ordner scannen. Die Lauf-Liste ist
-        # ein Handshake-Wert — ein Subagent, der NACH dem Laden startet,
-        # erscheint erst beim naechsten Abruf.
+        # Own top-level key, NOT into ``session``: ``session`` is occupied in
+        # the frontend by sessionId/live/startedAt/aliveness. And deliberately
+        # only here, not in the live tailer: that one joins at the end of the
+        # file and must never scan a folder. The run list is a handshake value
+        # — a subagent that starts AFTER loading only appears on the next
+        # fetch.
         "subagentRuns": adapter.subagent_runs(path),
         # The session's newest todo snapshot (chat_todos.py) or ``None`` —
         # the whole file's, never just this page's. Live updates arrive as
@@ -2028,10 +2018,10 @@ _PANE_UNSET: object = object()
 
 
 def _stable_prefix(a: str, b: str) -> str:
-    """Gemeinsamer Anfang zweier Lesungen bis zur letzten ganzen Wortgrenze —
-    der Teil des Bildschirms, der sich zwischen zwei Polls nicht mehr bewegt
-    hat. Wortweise statt zeilenweise, damit die Vorschau waechst wie der Text
-    im Terminal und nicht erst alle 168 Zeichen springt."""
+    """Common start of two readings up to the last whole word boundary —
+    the part of the screen that has not moved between two polls. Word by word
+    instead of line by line, so the preview grows like the text in the
+    terminal and does not jump only every 168 characters."""
     n = 0
     for x, y in zip(a, b):
         if x != y:
@@ -2042,7 +2032,7 @@ def _stable_prefix(a: str, b: str) -> str:
         return prefix.rstrip()
     longer = a if len(a) > len(b) else b
     if n < min(len(a), len(b)) or not longer[n].isspace():
-        # Abgewichen oder mitten im Wort: zurueck bis zur letzten Wortgrenze.
+        # Diverged or in the middle of a word: back to the last word boundary.
         boundary = max(prefix.rfind(" "), prefix.rfind("\n"))
         prefix = prefix[: boundary + 1] if boundary >= 0 else ""
     return prefix.rstrip()
@@ -2079,31 +2069,65 @@ def preview_event(content: str, ts: str, data: Any) -> dict[str, Any]:
     return event
 
 
-def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
-    """Ein Takt Vorschau-Kanal: neue Zeilen der ACP-Preview-Datei lesen und
-    zu ``kind: "preview", source: "acp"``-Ereignissen normalisieren.
+#: How much of a preview file's start identifies it (its first line begins
+#: with a fresh entry id and timestamp).
+_PREVIEW_HEAD_BYTES = 128
 
-    Der omp-bridge ACP-Treiber schreibt seine fluechtigen Snapshots (Folge-
-    PR zu #471) in eine Schwesterdatei der Session, NICHT in die Transkript-
-    JSONL — der Tailer liest genau diese Datei hier. Fehler sind nie fatal:
-    fehlt die Datei (native Sitzung, alter Stand), faellt der Takt leer aus.
+
+def _preview_identity(path: Path) -> dict[str, Any]:
+    """Size, inode and first bytes of a preview file — the state a reader
+    starting at the file's END needs to notice a later replacement."""
+    try:
+        st = path.stat()
+        with open(path, "rb") as handle:
+            head = handle.read(_PREVIEW_HEAD_BYTES)
+    except OSError:
+        return {"offset": 0, "head": b""}
+    return {"offset": st.st_size, "ino": st.st_ino, "head": head}
+
+
+def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """One tick of the preview channel: read new lines of the ACP preview file
+    and normalise them to ``kind: "preview", source: "acp"`` events.
+
+    The omp-bridge ACP driver writes its volatile snapshots (follow-up PR to
+    #471) into a sibling file of the session, NOT into the transcript JSONL —
+    the tailer reads exactly this file here. Errors are never fatal: if the
+    file is missing (native session, old state), the tick comes out empty.
     """
     path = state.get("path")
     if path is None:
         return []
     events: list[dict[str, Any]] = []
 
+    def _restart(ino: int) -> None:
+        state["offset"] = 0
+        state["buffer"] = b""
+        state["head"] = b""
+        state["ino"] = ino
+
     def _read() -> None:
         try:
-            size = path.stat().st_size
+            st = path.stat()
         except OSError:
             return
-        if size < state["offset"]:  # geleert/rotiert -> von vorn
-            state["offset"] = 0
+        size = st.st_size
+        # A new file (the bridge replaces the file per turn) is read from its
+        # start: a smaller size, another inode, or another first line. Size
+        # alone missed a new turn whose first write was already as long as
+        # the old file — its first snapshot was skipped.
+        if size < state["offset"] or state.get("ino", st.st_ino) != st.st_ino:
+            _restart(st.st_ino)
         if size == state["offset"]:
             return
         try:
             with open(path, "rb") as handle:
+                head = handle.read(_PREVIEW_HEAD_BYTES)
+                known = state.get("head") or b""
+                if known and head[: len(known)] != known[: len(head)]:
+                    _restart(st.st_ino)
+                state["head"] = head
+                state["ino"] = st.st_ino
                 handle.seek(state["offset"])
                 chunk = handle.read()
         except OSError:
@@ -2153,6 +2177,54 @@ def _read_preview_channel(state: dict[str, Any]) -> list[dict[str, Any]]:
     return events
 
 
+class PreviewChannelTail:
+    """Follows the preview channel (``adapter.preview_channel``) of ONE
+    session file: the volatile ``preview`` / ``tool_output`` events of the
+    answer being written.
+
+    One reader for every live view of a chat — the agent's own chat
+    (``ChatTailerManager``) and a further chat (``chat_live``) — so both
+    stream the answer the same way. ``poll`` is one tick: the channel is
+    resolved again every tick, because the bridge may start a new preview
+    file (a new turn, a resumed session), and a newly found file is read
+    from its END — a fresh viewer must not replay the snapshots of an
+    answer that already ended (operator finding 16.09.2026); the next
+    snapshot of a running turn is a full picture anyway. A harness without
+    a channel (``preview_channel is None``) yields nothing. Never raises
+    for a missing or unreadable file."""
+
+    def __init__(self, adapter: Any, allowed: Any = None) -> None:
+        self._resolve = getattr(adapter, "preview_channel", None)
+        #: Optional gate for a resolved preview file (``chat_live``: inside
+        #: the agent's folder and allowed by the harness).
+        self._allowed = allowed
+        self._path: Path | None = None
+        self._state: dict[str, Any] | None = None
+
+    def reset(self) -> None:
+        """Forget the file (the session changed); the next tick resolves anew."""
+        self._path = None
+        self._state = None
+
+    async def poll(self, session_path: Path) -> list[dict[str, Any]]:
+        if self._resolve is None:
+            return []
+        resolved = await asyncio.to_thread(self._resolve, session_path)
+        if resolved is not None and self._allowed is not None:
+            if not await asyncio.to_thread(self._allowed, resolved):
+                resolved = None
+        if resolved != self._path:
+            self._path = resolved
+            if resolved is None:
+                self._state = None
+            else:
+                ident = await asyncio.to_thread(_preview_identity, resolved)
+                self._state = {"path": resolved, "buffer": b"", **ident}
+        if self._state is None:
+            return []
+        return await asyncio.to_thread(_read_preview_channel, self._state)
+
+
 class ChatTailerManager:
     """Refcounted, per-agent background poller that follows a live Claude
     Code transcript and republishes each new line as a ``chat_event`` SSE
@@ -2171,24 +2243,42 @@ class ChatTailerManager:
     instead of appending a second one.
     """
 
-    # 0,3 s statt 1,0 s: Der Tailer stat()et nur die Dateigroesse und liest
-    # ausschliesslich, wenn sie gewachsen ist — der Takt kostet also fast
-    # nichts, spart aber bis zu einer vollen Sekunde pro Antwort. Gemessen
-    # 01.09.2026: die CLI schreibt einen fertigen Assistenten-Block auf einen
-    # Schlag; bis zu diesem Zeitpunkt sieht die Oberflaeche gar nichts, danach
-    # entschied allein dieser Takt, wie lange sie weiter nichts sieht.
-    POLL_INTERVAL = 0.3
+    # The tick only stat()s the transcript and reads when it grew, so it
+    # costs almost nothing (measured 01.09.2026: the CLI writes a finished
+    # assistant block in one go; after that, this tick alone decided how long
+    # the screen still showed nothing).
+    #
+    # 0.1 s (04.12.2026, was 0.3 s): the ACP preview now arrives about every
+    # 0.1 s (omp-bridge ``PREVIEW_INTERVAL_S``); a 0.3 s tick would bundle two
+    # or three snapshots and show the words in bursts again. The tick stays
+    # cheap: one ``stat`` of the transcript and a glob over the small
+    # ``previews/`` folder (measured live: 0.13 ms). Only the session search
+    # (``find_active_session``, measured live: 11 ms for an omp agent) is
+    # expensive, so it keeps its OWN pace (``ROLLOVER_SCAN_INTERVAL_SECONDS``),
+    # every 0.3 s as before.
+    POLL_INTERVAL = 0.1
 
-    # Pane-Sonde: rund alle 2 Sekunden, gemessen in SEKUNDEN statt in
-    # Poll-Durchlaeufen. In Ticks gezaehlt wanderte die erste Zustandsmeldung
-    # mit jedem geaenderten Poll-Takt mit — wer den Chat oeffnete, sah den
-    # Status erst nach N × Takt. Die Sonde ist ein docker-exec-Rundlauf
-    # (gemessen 50 ms): die erste laeuft sofort, danach genuegt der Zeittakt.
+    # How often the tailer looks for a newer session (rollover). Its own
+    # pace, so the faster tick does not triple the expensive search.
+    ROLLOVER_SCAN_INTERVAL_SECONDS = 0.3
+
+    # How often the terminal-screen preview (``_pump_preview``, the pane
+    # stream of a harness without a preview channel) is read and rendered.
+    # Its own pace, unchanged at 0.3 s: rendering the emulator costs 1-7 ms
+    # per call on a 168x45 screen, and its "two readings agree" debounce is
+    # tuned to readings 0.3 s apart — the faster tick must change neither.
+    PANE_PREVIEW_INTERVAL_SECONDS = 0.3
+
+    # Pane probe: roughly every 2 seconds, measured in SECONDS instead of poll
+    # passes. Counted in ticks, the first state report moved with every changed
+    # poll tick — whoever opened the chat only saw the status after N × tick.
+    # The probe is a docker-exec round trip (measured 50 ms): the first one runs
+    # immediately, after that the time tick suffices.
     STATE_PROBE_INTERVAL_SECONDS = 2.0
 
-    # Wie oft der Tailer das Kontextfenster der gebundenen Runtime nachliest
-    # (eine kleine DB-Abfrage, nur auf dem Sonden-Takt). Ein Runtime-Wechsel
-    # dauert ohnehin zehn Sekunden und mehr; schneller braucht der Ring nicht.
+    # How often the tailer re-reads the bound runtime's context window (a small
+    # DB query, only on the probe tick). A runtime switch takes ten seconds and
+    # more anyway; the ring does not need faster.
     RUNTIME_WINDOW_REFRESH_SECONDS = 15.0
 
     # A transcript that hasn't grown in this long reads as idle for the
@@ -2200,14 +2290,13 @@ class ChatTailerManager:
     def __init__(self) -> None:
         self._refcounts: dict[str, int] = {}
         self._tasks: dict[str, asyncio.Task] = {}
-        #: Agent-Zeile je laufendem Tailer — ``release`` braucht sie, um den
-        #: Terminal-Strom wieder abzuschalten.
+        #: Agent row per running tailer — ``release`` needs it to switch the
+        #: terminal stream off again.
         self._agents: dict[str, Any] = {}
-        # Letzter veroeffentlichter Zustand je Agent. ``state`` geht nur bei
-        # AENDERUNG ueber den Kanal — ein spaeter dazukommender Client (das
-        # Handy, waehrend der Desktop offen ist) sah bis zur naechsten
-        # Aenderung „Status unklar", bei einer langen Tool-Phase minutenlang
-        # (04.09.2026). Der Router gibt ihm diesen Stand sofort.
+        # Last published state per agent. ``state`` only goes over the channel on
+        # CHANGE — a client joining later (the phone while the desktop is open)
+        # saw "status unclear" until the next change, for a long tool phase
+        # minutes long (04.09.2026). The router gives it this state immediately.
         self._last_states: dict[str, dict[str, Any]] = {}
 
     async def acquire(self, agent_id: str, path: Path, agent: Any | None = None) -> None:
@@ -2238,8 +2327,8 @@ class ChatTailerManager:
                 initial_offset = path.stat().st_size
             except OSError:
                 initial_offset = 0
-            # Fuer das Abschalten des Terminal-Stroms beim letzten Client:
-            # ``release`` bekommt nur die agent_id, nicht die Agent-Zeile.
+            # For switching the terminal stream off at the last client:
+            # ``release`` only gets the agent_id, not the agent row.
             if agent is not None:
                 self._agents[agent_id] = agent
             self._tasks[agent_id] = asyncio.create_task(
@@ -2247,8 +2336,8 @@ class ChatTailerManager:
             )
 
     def last_state(self, agent_id: str) -> dict[str, Any] | None:
-        """Der zuletzt veroeffentlichte ``state`` dieses Agenten — None, wenn
-        kein Tailer laeuft oder noch keine Sonde gelaufen ist."""
+        """The most recently published ``state`` of this agent — None if
+        no tailer is running or no probe has run yet."""
         return self._last_states.get(agent_id)
 
     async def release(self, agent_id: str) -> None:
@@ -2262,8 +2351,8 @@ class ChatTailerManager:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-            # Der Terminal-Strom laeuft nur, solange jemand zusieht. Ohne das
-            # Abschalten schriebe tmux weiter in eine Datei, die niemand liest.
+            # The terminal stream only runs while someone is watching. Without
+            # switching it off tmux would keep writing into a file nobody reads.
             self._last_states.pop(agent_id, None)
             agent = self._agents.pop(agent_id, None)
             if agent is not None:
@@ -2283,21 +2372,21 @@ class ChatTailerManager:
     ) -> None:
         from app.services.transcript_adapters import adapter_for
 
-        # Der Harness des Agenten entscheidet, WIE gelesen wird (Parser,
-        # Dedup-Feld, Session-Suche, Pane-Regeln). ``agent`` ist nur in
-        # Tests None — dann gilt der Claude-Adapter wie bisher.
+        # The agent's harness decides HOW to read (parser, dedup field, session
+        # search, pane rules). ``agent`` is only None in tests — then the Claude
+        # adapter applies as before.
         #
-        # Das Kontextfenster der gebundenen Runtime faehrt mit in den Parser
-        # (wie auf der History-Seite, agent_chat._resolve_transcript_path) —
-        # sonst zeigte der Live-Strom wieder das Fenster, das der Harness nur
-        # GLAUBT (Hermes 22.10.2026: 202.752 statt 1.048.576), und genau diese
-        # falsche Zahl landete unten auch in der geteilten observed-Map.
-        # Beim Start gelesen und danach auf dem Sonden-Takt nachgelesen
-        # (``RUNTIME_WINDOW_REFRESH_SECONDS``): Hermes behaelt seine ACP-
-        # Session ueber den Bridge-Neustart eines Runtime-Wechsels hinweg
-        # (``restart()`` laedt sie neu) — dieser Tailer laeuft also weiter,
-        # und ohne Nachlesen zeigte der Ring bis zum Trennen des letzten
-        # Zuschauers das Fenster der ALTEN Runtime (Review #939).
+        # The bound runtime's context window rides along into the parser
+        # (as on the history page, agent_chat._resolve_transcript_path) —
+        # otherwise the live stream would again show the window the harness only
+        # BELIEVES (Hermes 22.10.2026: 202,752 instead of 1,048,576), and
+        # exactly this wrong number also ended up in the shared observed map
+        # below. Read at start and re-read afterwards on the probe tick
+        # (``RUNTIME_WINDOW_REFRESH_SECONDS``): Hermes keeps its ACP session
+        # across the bridge restart of a runtime switch (``restart()`` reloads
+        # it) — so this tailer keeps running, and without re-reading the ring
+        # would show the OLD runtime's window until the last viewer
+        # disconnects (review #939).
         from app.services.runtime_window import (
             agent_runtime_window,
             current_agent_runtime_window,
@@ -2308,19 +2397,17 @@ class ChatTailerManager:
         runtime_window = await agent_runtime_window(agent)
         adapter = bind_runtime_window(base_adapter, runtime_window)
         last_window_check = time.monotonic()
-        # ``new_parser`` darf die Sitzungsdatei LESEN, um seinen Anfangs-
-        # zustand zu laden (omp: ``seed_from`` liest die ganze Datei, damit
-        # der am Dateiende einsteigende Tailer die Effort-Stufe vom
-        # Session-ANFANG kennt). Das ist ein Platten-Lesevorgang wie jeder
-        # andere in dieser Schleife und gehoert deshalb in einen Thread —
-        # sonst steht die gesamte FastAPI-Schleife, waehrend ein langes
-        # Transkript eingelesen wird (einmal je Agent beim ersten
-        # SSE-Verbinden).
+        # ``new_parser`` may READ the session file to load its initial state
+        # (omp: ``seed_from`` reads the whole file, so the tailer joining at the
+        # end of the file knows the effort level from the session START). That
+        # is a disk read like any other in this loop and therefore belongs in a
+        # thread — otherwise the entire FastAPI loop stands still while a long
+        # transcript is being read (once per agent on the first SSE connect).
         parse_line = await asyncio.to_thread(adapter.new_parser, initial_path)
         channel = RedisKeys.agent_chat_channel(agent_id)
-        # omp legt seine Sessions eine Ebene tief in pro-cwd-Ordnern ab, der
-        # Rollover-Scan muss also ueber der WURZEL laufen, nicht ueber dem
-        # Ordner der aktuellen Datei.
+        # omp stores its sessions one level deep in per-cwd folders, so the
+        # rollover scan has to run over the ROOT, not over the folder of the
+        # current file.
         tdir = adapter.session_scan_root(initial_path)
         current_path = initial_path
         tick = 0
@@ -2353,40 +2440,41 @@ class ChatTailerManager:
         # per poll tick forever.
         rejected_rollover_path: Path | None = None
 
-        last_probe_at = 0.0  # 0.0 = noch nie -> die erste Sonde laeuft sofort
+        last_probe_at = 0.0  # 0.0 = never -> the first probe runs at once
+        last_scan_at = 0.0  # same: the first session search runs at once
+        last_pane_at = 0.0  # same: the first screen reading runs at once
 
-        # ── Frische Sitzung ohne Datei (omp ``/new``) ────────────────────
-        # omp legt bei ``/new`` keine Datei an; nur das Terminal zeigt den
-        # Wechsel (``✔ New session started``). Gezaehlt wird der Marker im
-        # Pane — er steht nach einem frueheren ``/new`` noch lange dort, also
-        # zaehlt nur ein ZUWACHS. ``None`` = noch keine Sonde gelaufen; der
-        # erste Stand ist die Nulllinie, sonst leerte sich der Chat bei jedem
-        # Oeffnen. ``stale_path`` haelt die alte Datei fest, damit Zeilen,
-        # die noch dort landen, nicht in die neue Sitzung tropfen.
+        # ── Fresh session without a file (omp ``/new``) ──────────────────
+        # omp creates no file on ``/new``; only the terminal shows the switch
+        # (``✔ New session started``). The marker in the pane is counted — it
+        # stays there for a long time after an earlier ``/new``, so only an
+        # INCREASE counts. ``None`` = no probe has run yet; the first reading is
+        # the zero line, otherwise the chat would be emptied on every open.
+        # ``stale_path`` holds on to the old file, so lines that still land
+        # there do not drip into the new session.
         marker_count: int | None = None
         stale_path: Path | None = None
 
-        # ── Vorschau-Kanal (ACP, Folge-PR zu #471) ───────────────────────
-        # Der omp-bridge ACP-Treiber schreibt seine fluechtigen Vorschau-
-        # Snapshots in eine Schwesterdatei der Session (``previews/``), nicht
-        # in die Transkript-JSONL. Der Adapter löst die Datei aus dem Pfad
-        # der aktiven Session auf; ``None`` = dieser Harness hat keinen
-        # eigenen Kanal (Claude Code), dann bleibt alles beim Pane-Strom.
-        preview_file_state: dict[str, Any] | None = None
-        preview_file_path: Path | None = None
+        # ── Preview channel (ACP, follow-up to #471) ─────────────────────
+        # The omp-bridge ACP driver writes its volatile preview snapshots to
+        # a sibling file of the session (``previews/``), not into the
+        # transcript JSONL. ``PreviewChannelTail`` resolves that file from
+        # the active session's path; a harness without a channel of its own
+        # (``preview_channel is None``) keeps the pane stream only.
+        preview_tail = PreviewChannelTail(adapter)
 
-        # ── Live-Vorschau aus dem Terminal-Strom ─────────────────────────
-        # Das Transkript bekommt einen Assistenten-Block erst, wenn er fertig
-        # ist (gemessen: sieben Sekunden Stille in der Datei, waehrend im
-        # Terminal der Text laeuft). Der Pane-Strom hat ihn sofort. Er ist die
-        # Kuer: schlaegt hier etwas fehl, faellt nur die Vorschau aus.
+        # ── Live preview from the terminal stream ────────────────────────
+        # The transcript only gets an assistant block when it is finished
+        # (measured: seven seconds of silence in the file while the text runs in
+        # the terminal). The pane stream has it immediately. It is the optional
+        # extra: if something fails here, only the preview drops out.
         preview_state = await self._start_preview(agent)
         if preview_state is not None:
-            # Der Tailer steigt am Dateiende ein und kennt darum keinen
-            # Anker — die Vorschau zeigte beim Oeffnen den GANZEN Bildschirm,
-            # also die fertige alte Antwort noch einmal, bei Status idle
-            # (SSE-Mitschnitt omp-Agent 04.09.2026). Der Anker kommt deshalb aus
-            # der letzten Nachricht, die das Transkript schon hat.
+            # The tailer joins at the end of the file and therefore knows no
+            # anchor — on opening, the preview showed the WHOLE screen, i.e. the
+            # finished old answer once more, at status idle (SSE capture of the
+            # omp agent 04.09.2026). The anchor therefore comes from the last
+            # message the transcript already has.
             preview_state["anchor"] = await asyncio.to_thread(
                 _last_message_anchor, current_path, adapter
             )
@@ -2403,52 +2491,22 @@ class ChatTailerManager:
                 await asyncio.sleep(self.POLL_INTERVAL)
                 tick += 1
 
-                # Vorschau-Kanal (ACP): jede neue Zeile der Preview-Datei ist
-                # ein eigenes volatiles Ereignis — dedup-frei (uuid None), die
-                # Datei selbst ist die Quelle der Reihenfolge. Die Aufloesung
-                # (Verzeichnis-Glob) laeuft JEDEN Takt — nicht nur bei
-                # Rollover/Start —, weil der ACP-Sink pro Turn eine neue
-                # Datei anlegt (PreviewEventSink); nur Adapter ohne eigenen
-                # Kanal (``preview_channel is None``) ueberspringen sie ganz.
-                if adapter.preview_channel is not None:
-                    resolved = await asyncio.to_thread(
-                        adapter.preview_channel, current_path
-                    )
-                    if resolved != preview_file_path:
-                        preview_file_path = resolved
-                        if resolved is None:
-                            preview_file_state = None
-                        else:
-                            # Am Dateiende einsteigen, nicht bei Offset 0:
-                            # der frische Tailer (erster Client nach einer
-                            # Pause) darf die Snapshots der LETZten Antwort
-                            # nicht nachspielen — sie sind Nachlauf einer
-                            # beendeten Antwort, und beim Oeffnen rauschte
-                            # der komplette Puffer durch (Operator-Befund
-                            # 16.09.2026). Dieselbe Regel wie der Transkript-
-                            # Tail (``initial_offset`` in ``acquire``). Die
-                            # naechste Snapshot-Zeile eines laufenden Zugs
-                            # ist ein VOLLES Bild (replace-me-Slot) und
-                            # stellt den Stand ohne Verzoegerung wieder her.
-                            try:
-                                size = (await asyncio.to_thread(resolved.stat)).st_size
-                            except OSError:
-                                size = 0
-                            preview_file_state = {
-                                "path": resolved, "offset": size, "buffer": b"",
-                            }
-                    if preview_file_state is not None:
-                        p_events = await asyncio.to_thread(
-                            _read_preview_channel, preview_file_state
-                        )
-                        for p_ev in p_events:
-                            await sse.broadcast(channel, "chat_event", p_ev)
+                # Preview channel (ACP): every new line of the preview file
+                # is a volatile event of its own — no dedup (uuid None), the
+                # file itself is the order. The file is resolved again EVERY
+                # tick (a directory glob), not only on rollover/start, because
+                # the bridge may start a new preview file.
+                for p_ev in await preview_tail.poll(current_path):
+                    await sse.broadcast(channel, "chat_event", p_ev)
 
                 try:
-                    if preview_state is not None:
-                        await self._pump_preview(channel, preview_state)
-
                     now = time.monotonic()
+                    if (
+                        preview_state is not None
+                        and now - last_pane_at >= self.PANE_PREVIEW_INTERVAL_SECONDS
+                    ):
+                        last_pane_at = now
+                        await self._pump_preview(channel, preview_state)
                     probe_due = (now - last_probe_at) >= self.STATE_PROBE_INTERVAL_SECONDS
                     if agent is not None and probe_due:
                         last_probe_at = now
@@ -2461,15 +2519,15 @@ class ChatTailerManager:
                                     agent_id, runtime_window, fresh_window,
                                 )
                                 runtime_window = fresh_window
-                                # Rollover-Parser kommen ab jetzt mit dem
-                                # neuen Fenster; der laufende bekommt es
-                                # direkt (nur der omp-Parser hat den Haken).
+                                # Rollover parsers come with the new window from
+                                # now on; the running one gets it directly
+                                # (only the omp parser has the hook).
                                 adapter = bind_runtime_window(base_adapter, runtime_window)
                                 setter = getattr(parse_line, "set_runtime_window", None)
                                 if callable(setter):
                                     setter(runtime_window)
-                        # Die Sonde laeuft ohnehin alle paar Sekunden — hier
-                        # wird der Strom mitgeprueft (Container-Neustart).
+                        # The probe runs every few seconds anyway — the stream
+                        # is checked along with it here (container restart).
                         if preview_state is not None:
                             await self._rearm_preview(preview_state)
                         pane_text = await capture_pane(agent)
@@ -2498,10 +2556,13 @@ class ChatTailerManager:
                                 )
                             marker_count = count
 
-                    try:
-                        active = await asyncio.to_thread(adapter.find_active_session, tdir)
-                    except OSError:
-                        active = None
+                    active = None
+                    if now - last_scan_at >= self.ROLLOVER_SCAN_INTERVAL_SECONDS:
+                        last_scan_at = now
+                        try:
+                            active = await asyncio.to_thread(adapter.find_active_session, tdir)
+                        except OSError:
+                            active = None
                     if active is not None and self._is_genuine_rollover(
                         adapter, active[0], current_path
                     ):
@@ -2536,21 +2597,20 @@ class ChatTailerManager:
                             rejected_rollover_path = None
                             current_path = active[0]
                             stale_path = None
-                            # Vorschau-Kanal neu aufloesen (neue Session ->
-                            # neue Preview-Datei); der naechste Takt liest sie
-                            # ab Offset 0.
-                            preview_file_path = None
-                            preview_file_state = None
+                            # Resolve the preview channel again (new session
+                            # -> new preview file); the next tick starts at
+                            # its end.
+                            preview_tail.reset()
                             offset = 0
                             buffer = b""
                             tool_events_by_id = {}
                             command_events_by_uuid = {}
                             seen_uuids = set()
                             last_pane_state = None
-                            # Frischer Parser: sein Zustand (bei omp die
-                            # Effort-Stufe) gehoert zur ALTEN Session. Die
-                            # NEUE Datei wird ab Offset 0 gelesen, also
-                            # braucht er auch keine Vorgabe daraus.
+                            # Fresh parser: its state (with omp the effort
+                            # level) belongs to the OLD session. The NEW file
+                            # is read from offset 0, so it needs no default
+                            # from it either.
                             parse_line = adapter.new_parser()
                             # aliveness is hardcoded "active" here rather than
                             # a fresh resolve_aliveness() call: a rollover
@@ -2566,9 +2626,9 @@ class ChatTailerManager:
                             continue
 
                     if stale_path is not None and current_path == stale_path:
-                        # Die Sitzung ist im Terminal schon neu, die Datei
-                        # dazu fehlt noch — was jetzt noch in die alte
-                        # faellt, gehoert nicht in den Chat.
+                        # The session is already new in the terminal, the file
+                        # for it is still missing — whatever still lands in the
+                        # old one does not belong in the chat.
                         continue
 
                     try:
@@ -2662,12 +2722,13 @@ class ChatTailerManager:
                                     await observe_model_window(ev["model"], ev["contextWindow"])
 
                             if ev["kind"] in ("message", "preview") and preview_state is not None:
-                                # Der letzte Absatz der Nachricht ist die
-                                # Marke: was auf dem Bildschirm DANACH steht,
-                                # hat das Transkript noch nicht (Live-Gate
-                                # 01.09.2026: ohne Marke trug die Vorschau den
-                                # ganzen Bildschirm samt alter Zuege und, nach
-                                # der fertigen Antwort, dieselbe Antwort nochmal).
+                                # The last paragraph of the message is the
+                                # mark: what is on the screen AFTER it, the
+                                # transcript does not have yet (live gate
+                                # 01.09.2026: without a mark the preview carried
+                                # the whole screen including old turns and,
+                                # after the finished answer, the same answer
+                                # again).
                                 anchor = PanePreview.anchor_from(ev.get("text") or "")
                                 if anchor:
                                     preview_state["anchor"] = anchor
@@ -2736,43 +2797,41 @@ class ChatTailerManager:
 
     @staticmethod
     def _transcript_suggests_turn_ended(path: Path) -> bool:
-        """True, wenn die letzte inhaltliche Transkript-Zeile die
-        ABSCHLUSS-Antwort des Agenten ist — dann ist der Zug vorbei, egal wie
-        frisch die Datei ist.
+        """True if the last content line of the transcript is the agent's
+        FINAL answer — then the turn is over, however fresh the file is.
 
-        Operator-Befund (18.08.2026 nachts): nach Turn-Ende drehte die
-        Statuszeile noch bis zu ~20s die Arbeits-Verben weiter, weil die
-        working/idle-Disambiguierung allein am Datei-Alter hing
-        (STATE_ACTIVE_WINDOW_SECONDS) — die frische mtime stammte aber genau
-        von der ABSCHLUSS-Antwort.
+        Operator finding (18.08.2026 at night): after the turn ended the status
+        line kept spinning the working verbs for up to ~20s, because the
+        working/idle disambiguation hung solely on the file age
+        (STATE_ACTIVE_WINDOW_SECONDS) — but the fresh mtime came precisely
+        from the FINAL answer.
 
-        Die erste Fassung las "assistant-Zeile OHNE tool_use = Zug beendet".
-        Das war an einer erfundenen Datei-Gestalt gemessen. Echte Claude-Code-
-        Transkripte schreiben JEDEN Content-Block als EIGENE Zeile — nachgemessen
-        an zwei echten Dateien (20.08.2026): die Blocktyp-Mengen waren
-        ausschliesslich ('tool_use',)=119, ('thinking',)=101, ('text',)=89, NIE
-        gemischt. Damit galt jede thinking- und jede Zwischentext-Zeile als
-        Zug-Ende: 245 Urteile ueber beide Dateien, davon 182 falsch (die
-        naechste Zeile setzte denselben Zug fort). Live sichtbar als Springen
-        der Statuszeile zwischen "Bereit" und "Arbeitet", als "Nicht
-        bestaetigt"-Warnung im Chat — und, am teuersten, als ausgehebelte
-        Belegt-Vorpruefung von ``_set_effort_boss``, die dann /effort in einen
-        ARBEITENDEN Boss tippte.
+        The first version read "assistant line WITHOUT tool_use = turn ended".
+        That was measured against an invented file shape. Real Claude Code
+        transcripts write EVERY content block as a SEPARATE line — re-measured
+        on two real files (20.08.2026): the block-type sets were exclusively
+        ('tool_use',)=119, ('thinking',)=101, ('text',)=89, NEVER mixed. So
+        every thinking line and every intermediate-text line counted as a turn
+        end: 245 verdicts over both files, of which 182 wrong (the next line
+        continued the same turn). Visible live as the status line jumping
+        between "Ready" and "Working", as a "Not confirmed" warning in the
+        chat — and, most expensively, as a defeated busy pre-check of
+        ``_set_effort_boss``, which then typed /effort into a WORKING boss.
 
-        Das echte Zug-Ende steht in ``message.stop_reason``: "tool_use"
-        solange es weitergeht, "end_turn" bei der letzten API-Antwort. Alle
-        Zeilen EINER Antwort tragen dasselbe stop_reason, darum reicht
-        end_turn allein nicht — verlangt wird zusaetzlich ein TEXT-Block, denn
-        die Antwort endet mit ihrem Text, nicht mit dem Denken davor. Gegen
-        dieselben zwei Dateien nachgemessen: 17 Urteile, 0 falsch.
+        The real turn end is in ``message.stop_reason``: "tool_use" as long as
+        it goes on, "end_turn" on the last API response. All lines of ONE
+        response carry the same stop_reason, so end_turn alone is not enough —
+        a TEXT block is additionally required, because the answer ends with its
+        text, not with the thinking before it. Re-measured against the same two
+        files: 17 verdicts, 0 wrong.
 
-        Alles andere (user/tool_result, assistant MIT tool_use, Subagenten-
-        Zeilen, fehlendes stop_reason, Metadaten, unlesbare Riesenzeile) laesst
-        bewusst das alte mtime-Verhalten gelten — nur der falsche Nachlauf
-        wird entfernt, die Redraw-Luecken-Absicherung bleibt.
+        Everything else (user/tool_result, assistant WITH tool_use, subagent
+        lines, missing stop_reason, metadata, unreadable giant line)
+        deliberately lets the old mtime behaviour apply — only the wrong
+        trailing run is removed, the redraw-gap safeguard stays.
 
-        Synchron und billig (ein Tail-Read von max 256KB pro Probe-Tick);
-        Aufrufer wrappt in asyncio.to_thread. Fail-silent -> False."""
+        Synchronous and cheap (a tail read of max 256KB per probe tick);
+        the caller wraps it in asyncio.to_thread. Fail-silent -> False."""
         try:
             size = path.stat().st_size
             with open(path, "rb") as f:
@@ -2781,15 +2840,15 @@ class ChatTailerManager:
             lines = [ln for ln in tail.split(b"\n") if ln.strip()]
             if not lines:
                 return False
-            # Rueckwaerts bis zur letzten INHALTLICHEN Zeile: nach der Antwort
-            # schreibt Claude Code noch system-Zeilen (Stop-Hook-Protokoll,
-            # Zug-Dauer-Metadaten mit durationMs/messageCount — live gesehen
-            # beim ersten Messlauf dieses Fixes, der genau daran scheiterte).
-            # Nur user/assistant tragen die Zug-Semantik; alles andere wird
-            # uebersprungen. Scan begrenzt — irgendwo in den letzten 50 Zeilen
-            # liegt die Semantik immer, sonst gilt konservativ das
-            # mtime-Verhalten. lines[0] kann ein abgeschnittener Zeilenrest
-            # sein (Chunk-Grenze): unparseabar -> einfach aeltere Zeile, stop.
+            # Backwards to the last CONTENT line: after the answer Claude Code
+            # still writes system lines (stop-hook log, turn-duration metadata
+            # with durationMs/messageCount — seen live on the first measuring
+            # run of this fix, which failed precisely on that). Only
+            # user/assistant carry the turn semantics; everything else is
+            # skipped. The scan is bounded — somewhere in the last 50 lines the
+            # semantics are always found, otherwise the mtime behaviour applies
+            # conservatively. lines[0] can be a truncated line remainder (chunk
+            # boundary): unparseable -> simply an older line, stop.
             for raw in list(reversed(lines))[:50]:
                 try:
                     entry = json.loads(raw.decode("utf-8", errors="replace"))
@@ -2801,8 +2860,8 @@ class ChatTailerManager:
                 if etype != "assistant":
                     return False
                 if entry.get("isSidechain"):
-                    # Ein Subagent beendet nur SEINEN Zug — ueber den Hauptzug
-                    # ist damit nichts bewiesen.
+                    # A subagent only ends ITS turn — nothing is proven about
+                    # the main turn.
                     return False
                 message = entry.get("message") or {}
                 content = message.get("content")
@@ -2819,11 +2878,11 @@ class ChatTailerManager:
             return False
 
     async def _start_preview(self, agent: Any | None) -> dict[str, Any] | None:
-        """Schaltet den Terminal-Strom ein und legt den Emulator an.
+        """Switches the terminal stream on and creates the emulator.
 
-        Rueckgabe ist der Zustand, den ``_pump_preview`` fortschreibt — oder
-        None, wenn dieser Agent keinen Strom hat (Host-Agenten) oder das
-        Einschalten fehlschlug. Fehler sind hier nie fatal.
+        The return value is the state ``_pump_preview`` keeps updating — or
+        None if this agent has no stream (host agents) or switching it on
+        failed. Errors are never fatal here.
         """
         if agent is None:
             return None
@@ -2837,29 +2896,29 @@ class ChatTailerManager:
             return {
                 "path": path, "offset": 0, "screen": PanePreview(cols, rows),
                 "last_sent": "", "pending": None,
-                # Letzte Zeile, die das Transkript schon hat (siehe Tailer):
-                # die Vorschau zeigt nur, was danach auf dem Bildschirm steht.
+                # Last line the transcript already has (see tailer):
+                # the preview only shows what is on the screen after it.
                 "anchor": "",
-                # Fuer den Sende-Anker (agent_chat_input.pop_last_sent).
+                # For the send anchor (agent_chat_input.pop_last_sent).
                 "agent_id": str(getattr(agent, "id", "") or ""),
-                # Fuer das Neu-Einschalten des Stroms (_rearm_preview).
+                # For re-arming the stream (_rearm_preview).
                 "agent": agent,
             }
         except Exception:  # noqa: BLE001
-            logger.warning("preview: Start fehlgeschlagen", exc_info=True)
+            logger.warning("preview: start failed", exc_info=True)
             return None
 
     async def _rearm_preview(self, state: dict[str, Any]) -> None:
-        """Schaltet den Strom wieder ein, wenn ein Container-Neustart ihn
-        gekappt hat — und wirft das eingefrorene Bild weg.
+        """Switches the stream back on if a container restart cut it —
+        and throws away the frozen image.
 
-        Ein Runtime-Wechsel startet den Container neu; der neue tmux-Server
-        kennt das ``pipe-pane`` nicht mehr. Der Emulator blieb auf dem letzten
-        Bild vor dem Neustart stehen, Marks neue Frage stand nie darin,
-        ``text_after`` fand keinen Anker und zeigte den GANZEN alten Verlauf,
-        bis das Transkript ihn abloeste (06.09.2026, omp-Agent). Der Anker
-        bleibt: er stammt aus Transkript oder Sende-Ereignis, nicht aus dem
-        Bild. Fehler sind nie fatal — dann bleibt es beim alten Verhalten.
+        A runtime switch restarts the container; the new tmux server no longer
+        knows the ``pipe-pane``. The emulator stayed on the last image before
+        the restart, the operator's new question was never in it, ``text_after``
+        found no anchor and showed the WHOLE old history until the transcript
+        took over (06.09.2026, omp agent). The anchor stays: it comes from the
+        transcript or the send event, not from the image. Errors are never
+        fatal — then the old behaviour remains.
         """
         agent = state.get("agent")
         if agent is None:
@@ -2879,18 +2938,23 @@ class ChatTailerManager:
         state["screen"] = state["screen"].fresh()
         state["pending"] = None
         state["last_sent"] = ""
+        state["settled"] = None
 
     async def _pump_preview(self, channel: str, state: dict[str, Any]) -> None:
-        """Liest den Zuwachs des Stroms und schickt die Vorschau.
+        """Reads what the stream grew by and sends the preview.
 
-        Zwei Regeln, beide aus Messungen:
+        Called every ``PANE_PREVIEW_INTERVAL_SECONDS`` (0.3 s), not every
+        tailer tick. Rules, all from measurements:
 
-        * Gesendet wird erst, wenn ZWEI Durchlaeufe denselben Text ergeben.
-          Friert man den Strom mitten im Neuzeichnen ein — und das tut jeder
-          Poll —, steht kurz eine halb ueberschriebene Zeile da. Ein Tick
-          Verzoegerung kostet 0,3 s und erspart dem Leser das Flackern.
-        * Nie eine Dedup-Kennung: die Vorschau konkurriert nicht mit dem
-          Transkript, sie wird davon abgeloest.
+        * Only what TWO readings have in common is sent. Freezing the stream
+          mid-redraw — which every poll does — shows a half-overwritten line
+          for a moment. One reading of delay (0.3 s) spares the reader the
+          flicker.
+        * No render without news: once two readings agreed and no new bytes
+          came (and the anchor did not move), the screen is not rendered
+          again — a render costs 1-7 ms on the event loop.
+        * Never a dedup id: the preview does not compete with the
+          transcript, it is replaced by it.
         """
         path: Path = state["path"]
 
@@ -2910,11 +2974,11 @@ class ChatTailerManager:
             state["offset"] += len(chunk)
             return chunk
 
-        # Hat der Operator gerade etwas eingetippt, ist DAS der Anker — das
-        # Transkript kennt die Nachricht bei omp erst am Ende des Zugs, und
-        # bis dahin zeigte die Vorschau die ganze alte Historie (03.09.2026).
-        # Und ein Sende-Ereignis ist der Moment, den Strom zu pruefen: kam
-        # der Container zwischendurch neu, ist er tot (06.09.2026).
+        # If the operator has just typed something, THAT is the anchor — with
+        # omp the transcript only knows the message at the end of the turn, and
+        # until then the preview showed the whole old history (03.09.2026).
+        # And a send event is the moment to check the stream: if the container
+        # restarted in between, it is dead (06.09.2026).
         if state.get("agent_id"):
             from app.services.agent_chat_input import pop_last_sent
 
@@ -2926,21 +2990,27 @@ class ChatTailerManager:
                 await self._rearm_preview(state)
 
         chunk = await asyncio.to_thread(_read)
+        anchor = state.get("anchor") or ""
         if chunk:
             state["screen"].feed(chunk)
-        anchor = state.get("anchor") or ""
+        elif state.get("settled") == (state["offset"], anchor):
+            return  # nothing new since two readings agreed: no render
         text = (state["screen"].text_after(anchor) if anchor else state["screen"].text()).strip()
         if not text:
+            if not chunk:
+                state["settled"] = (state["offset"], anchor)
             return
         previous, state["pending"] = state["pending"], text
-        # Gesendet wird, was zwei Lesungen GEMEINSAM haben, bis zur letzten
-        # ganzen Wortgrenze. Bei ruhigem Bildschirm ist das der ganze Text;
-        # bei laufendem Strom alles ausser dem Wort, das gerade entsteht. Warten,
-        # bis zwei Lesungen GLEICH sind, ging live nicht: ein Modell mit
-        # 50 t/s aendert den Bildschirm bei jedem Poll, die Vorschau blieb
-        # 20 s stumm (02.09.2026).
+        # What is sent is what two readings have IN COMMON, up to the last whole
+        # word boundary. With a quiet screen that is the whole text; with a
+        # running stream everything except the word that is just forming.
+        # Waiting until two readings are EQUAL did not work live: a model at
+        # 50 t/s changes the screen on every poll, the preview stayed silent for
+        # 20 s (02.09.2026).
         if previous is None:
             return
+        if previous == text and not chunk:
+            state["settled"] = (state["offset"], anchor)
         stable = text if previous == text else _stable_prefix(previous, text)
         if not stable or stable == state["last_sent"]:
             return
@@ -2983,9 +3053,9 @@ class ChatTailerManager:
         ``adapter`` (omp-Runde) liefert die harness-eigenen Pane-Regeln, die
         Zug-Ende-Probe und den Prozessnamen. ``None`` = Claude Code.
 
-        ``pane_text``: der Tailer liest das Pane pro Sonde EINMAL (er braucht
-        es auch fuer den Sitzungs-Marker) und reicht es herein; ohne Angabe
-        wird hier selbst gelesen."""
+        ``pane_text``: the tailer reads the pane ONCE per probe (it also needs
+        it for the session marker) and passes it in; without it the pane is
+        read here itself."""
         if adapter is None:
             from app.services.transcript_adapters import adapter_for
 
@@ -2996,12 +3066,11 @@ class ChatTailerManager:
         except OSError:
             transcript_active = False
 
-        # Frische mtime allein heisst nicht "arbeitet": direkt nach dem Zug
-        # stammt sie von der Abschluss-Antwort selbst. Endet das Transkript
-        # mit einer reinen Text-Antwort, ist der Zug vorbei (Details im
-        # Helper) — das nimmt sowohl dem Pane-Parser die falsche
-        # working-Aufloesung als auch dem pane-losen Boss-Zweig den
-        # 20s-Nachlauf.
+        # A fresh mtime alone does not mean "working": right after the turn it
+        # comes from the final answer itself. If the transcript ends with a
+        # pure text answer, the turn is over (details in the helper) — this
+        # takes the false working resolution away from the pane parser as well
+        # as the 20s trailing run from the pane-less boss branch.
         if transcript_active and await asyncio.to_thread(
             adapter.transcript_suggests_turn_ended, current_path
         ):
@@ -3009,16 +3078,16 @@ class ChatTailerManager:
 
         aliveness = await resolve_aliveness(agent, current_path, adapter)
 
-        # Kopflose ACP-Agenten (OMP_DRIVER=acp) haben kein
-        # TUI-Pane mehr zu sondieren -- Fenster 0 zeigt nur eine statische
-        # Banner-Zeile (docker/omp-bridge/entrypoint.sh), gegen die JEDER
-        # TUI-Parser dauerhaft "unknown" liefert (Operator-Befund 02.10.2026:
-        # der Agent antwortete normal, Statuszeile blieb trotzdem auf "Status
-        # unknown"). Fuer sie ist der Chat-Daemon selbst die Zug-Zustands-
-        # Quelle (acp-chat-state.json, "busy") statt Pane-Text -- siehe
-        # acp_chat_transport.read_acp_turn_status. Fehlt sie (Daemon noch
-        # nie gelaufen, Dateisystem-Hickup), faellt das genauso auf die
-        # mtime-Heuristik zurueck wie der pane-lose Boss/host-Zweig unten.
+        # Headless ACP agents (OMP_DRIVER=acp) no longer have a TUI pane to
+        # probe -- window 0 only shows a static banner line
+        # (docker/omp-bridge/entrypoint.sh), against which EVERY TUI parser
+        # permanently returns "unknown" (operator finding 02.10.2026: the agent
+        # answered normally, the status line stayed on "Status unknown"
+        # anyway). For them the chat daemon itself is the turn-state source
+        # (acp-chat-state.json, "busy") instead of pane text -- see
+        # acp_chat_transport.read_acp_turn_status. If it is missing (daemon
+        # never ran, filesystem hiccup), this falls back to the mtime heuristic
+        # just like the pane-less boss/host branch below.
         if headless_chat_kind(agent) is not None:
             status = await asyncio.to_thread(
                 functools.partial(

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Behavior + sabotage tests for docker/shared/disk-preflight.sh.
 #
-# The card's acceptance criteria are behavioral ("Bau verweigert / Bau laeuft",
-# "meldet / schweigt"), so every test drives the REAL library through its
+# The card's acceptance criteria are behavioral ("build refused / build runs",
+# "reports / stays silent"), so every test drives the REAL library through its
 # public functions with a REAL process exit status — no mocks for the thing
 # under test. Only `df` and `docker` are stubbed, because a test harness that
 # needs 376 GB of real free space (or a Docker daemon) is not a test anyone can
@@ -97,9 +97,9 @@ test_allow_when_space_available() {
     BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight /' sh "$LIB" >/dev/null 2>&1
     if [ $? -eq 0 ]; then
-        pass "genug Platz (40 GB frei, Schwelle 15 GB) → Bau laeuft (exit 0)"
+        pass "enough space (40 GB free, threshold 15 GB) → build runs (exit 0)"
     else
-        fail "genug Platz, aber Preflight verweigert — Sabotage-Kandidat: 'allow' in $LIB"
+        fail "enough space, but the preflight refuses — sabotage candidate: 'allow' in $LIB"
     fi
 }
 
@@ -111,7 +111,7 @@ test_refuse_when_space_low() {
     if [ $? -eq 1 ]; then
         pass "zu wenig Platz (3 GB frei, Schwelle 15 GB) → Bau verweigert (exit 1)"
     else
-        fail "zu wenig Platz, aber Preflight liess den Bau durch — Sabotage-Kandidat: 'refuse' in $LIB"
+        fail "too little space, but the preflight let the build through — sabotage candidate: 'refuse' in $LIB"
     fi
 }
 
@@ -125,19 +125,19 @@ test_refusal_message_is_actionable() {
         sh -c '. "$1"; mc_disk_preflight / 2>&1 >/dev/null' sh "$LIB")
 
     MISSING=""
-    case "$MSG" in *"3 GB"*) ;; *) MISSING="$MISSING freier-Platz-Zahl" ;; esac
-    case "$MSG" in *"15 GB"*) ;; *) MISSING="$MISSING Schwelle-Zahl" ;; esac
-    case "$MSG" in *"BUILD_MIN_FREE_GB"*) ;; *) MISSING="$MISSING Schwellen-Quelle" ;; esac
-    case "$MSG" in *"builder prune"*) ;; *) MISSING="$MISSING Handlungsanweisung" ;; esac
+        case "$MSG" in *"3 GB"*) ;; *) MISSING="$MISSING free-space-number" ;; esac
+        case "$MSG" in *"15 GB"*) ;; *) MISSING="$MISSING threshold-number" ;; esac
+        case "$MSG" in *"BUILD_MIN_FREE_GB"*) ;; *) MISSING="$MISSING threshold-source" ;; esac
+        case "$MSG" in *"builder prune"*) ;; *) MISSING="$MISSING remedy" ;; esac
     # The bound must be the CACHE ceiling, not the free space. `--keep-storage
     # <free>g` would advise keeping 3 GB of cache here — and 373 GB on the
     # full disk this card is about, i.e. the exact opposite of the fix.
-    case "$MSG" in *"keep-storage 20g"*) ;; *) MISSING="$MISSING Cache-Obergrenze-im-Fix" ;; esac
+        case "$MSG" in *"keep-storage 20g"*) ;; *) MISSING="$MISSING cache-ceiling-in-fix" ;; esac
 
     if [ -z "$MISSING" ]; then
-        pass "Verweigerungs-Meldung nennt beide Zahlen, die Quelle und den Fix"
+        pass "refusal message names both numbers, the source and the fix"
     else
-        fail "Meldung unvollstaendig, fehlt:$MISSING — Meldung war: $MSG"
+        fail "message incomplete, missing:$MISSING — message was: $MSG"
     fi
 }
 
@@ -166,9 +166,9 @@ test_refusal_goes_to_stderr() {
     OUT=$(MC_TEST_DF_OUT="$(df_out_with_free_gb 3)" BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight / 2>/dev/null' sh "$LIB")
     if [ -z "$OUT" ]; then
-        pass "Verweigerung schreibt auf stderr (stdout bleibt leer → grep-Filter verschluckt sie nicht)"
+        pass "refusal writes to stderr (stdout stays empty → the grep filter does not swallow it)"
     else
-        fail "Verweigerung landete auf stdout und wuerde von start-all.shs grep verschluckt: $OUT"
+        fail "refusal ended up on stdout and would be swallowed by start-all.sh's grep: $OUT"
     fi
 }
 
@@ -180,7 +180,7 @@ test_unknown_space_allows_build() {
     MC_TEST_DF_RC=1 BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight /' sh "$LIB" >/dev/null 2>&1
     if [ $? -eq 0 ]; then
-        pass "df nicht lesbar → Bau laeuft weiter (exit 0), nur Warnung"
+        pass "df not readable → build continues (exit 0), warning only"
     else
         fail "unlesbares df blockierte den Bau — Sabotage-Kandidat: 'unknown' in $LIB"
     fi
@@ -191,9 +191,9 @@ test_garbage_df_allows_build() {
     MC_TEST_DF_OUT="__EMPTY__" BUILD_MIN_FREE_GB=15 \
         sh -c '. "$1"; mc_disk_preflight /' sh "$LIB" >/dev/null 2>&1
     if [ $? -eq 0 ]; then
-        pass "df liefert keine Datenzeile → Bau laeuft weiter (exit 0)"
+        pass "df returns no data row → build continues (exit 0)"
     else
-        fail "leere df-Ausgabe blockierte den Bau (Parser meldete 0 GB statt 'unbekannt')"
+        fail "empty df output blocked the build (parser reported 0 GB instead of 'unknown')"
     fi
 }
 
@@ -214,7 +214,7 @@ test_threshold_read_from_env_file() {
     if [ $RC -eq 1 ]; then
         pass ".env-Schwelle (40 GB) greift: 20 GB frei → verweigert (Default 15 haette erlaubt)"
     else
-        fail ".env-Schwelle wurde ignoriert (20 GB frei, .env-Schwelle 40) — Sabotage-Kandidat: 'envread' in $LIB"
+        fail ".env threshold was ignored (20 GB free, .env threshold 40) — sabotage candidate: 'envread' in $LIB"
     fi
 }
 
@@ -232,9 +232,9 @@ test_env_var_overrides_env_file() {
     rm -f "$ENV_FILE"
 
     if [ $RC -eq 0 ]; then
-        pass "BUILD_MIN_FREE_GB=5 schlaegt .env (40): 20 GB frei → Bau laeuft"
+        pass "BUILD_MIN_FREE_GB=5 beats .env (40): 20 GB free → build runs"
     else
-        fail "env-Variable schlug die .env nicht — der explizite Override muss gewinnen"
+        fail "env variable did not beat the .env — the explicit override must win"
     fi
 }
 
@@ -244,9 +244,9 @@ test_non_numeric_threshold_is_ignored() {
     MC_TEST_DF_OUT="$(df_out_with_free_gb 40)" BUILD_MIN_FREE_GB="15.5" \
         sh -c '. "$1"; mc_disk_preflight /' sh "$LIB" >/dev/null 2>&1
     if [ $? -eq 0 ]; then
-        pass "kaputte Schwelle ('15.5') faellt auf den Default zurueck statt zu crashen"
+        pass "broken threshold ('15.5') falls back to the default instead of crashing"
     else
-        fail "nicht-numerische Schwelle liess den Preflight scheitern (Shell-Fehler mitten im Bau)"
+        fail "non-numeric threshold made the preflight fail (shell error in the middle of the build)"
     fi
 }
 
@@ -263,9 +263,9 @@ test_cleanup_bounds_cache() {
     CALL=$(cat "$LOG" 2>/dev/null)
     case "$CALL" in
         *"builder prune"*"--keep-storage 20g"*)
-            pass "Cleanup ruft 'docker builder prune --keep-storage 20g' — begrenzt statt geloescht" ;;
+            pass "cleanup calls 'docker builder prune --keep-storage 20g' — bounded, not deleted" ;;
         *)
-            fail "Cleanup begrenzt den Cache nicht, Aufruf war: '$CALL' — Sabotage-Kandidat: 'prune' in $LIB" ;;
+            fail "cleanup does not bound the cache, call was: '$CALL' — sabotage candidate: 'prune' in $LIB" ;;
     esac
 }
 
@@ -278,7 +278,7 @@ test_cleanup_failure_does_not_fail_build() {
     if [ $? -eq 0 ]; then
         pass "fehlgeschlagenes Aufraeumen gibt 0 zurueck (gruener Bau bleibt gruen)"
     else
-        fail "Aufraeum-Fehler machte den Bau rot — Sabotage-Kandidat: 'status' in $LIB"
+        fail "cleanup error turned the build red — sabotage candidate: 'status' in $LIB"
     fi
 }
 
@@ -291,7 +291,7 @@ test_cleanup_without_docker_is_noop() {
     OUT=$(PATH="$STUB/empty:/bin:/usr/bin" BUILD_CACHE_KEEP_GB=20 \
         sh -c '. "$1"; mc_build_cache_cleanup; echo "rc=$?"' sh "$LIB" 2>&1)
     case "$OUT" in
-        *"rc=0"*) pass "ohne docker-Binary ist das Aufraeumen ein No-Op (exit 0)" ;;
+        *"rc=0"*) pass "without a docker binary the cleanup is a no-op (exit 0)" ;;
         *) fail "fehlendes docker-Binary liess das Aufraeumen scheitern: $OUT" ;;
     esac
 }

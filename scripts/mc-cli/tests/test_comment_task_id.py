@@ -86,5 +86,5 @@ def test_comment_command_help_names_the_chat_reply_rule():
     that the reply is no sign of the run."""
     spec = commands.REGISTRY["comment"]
     assert "tasks:manage" in spec.help
-    assert "Chat" in spec.help and "message" in spec.help and "tasks:write" in spec.help
-    assert "keine Aktivitaet" in spec.help
+    assert "chat" in spec.help and "message" in spec.help and "tasks:write" in spec.help
+    assert "not activity of the run" in spec.help

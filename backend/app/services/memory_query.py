@@ -59,13 +59,13 @@ async def run_memory_query(
                            layers match.
     """
     if not query or not query.strip():
-        raise InvalidQueryError("Leere query")
+        raise InvalidQueryError("Empty query")
     if top_k < 1 or top_k > 50:
-        raise InvalidQueryError("top_k muss zwischen 1 und 50 liegen")
+        raise InvalidQueryError("top_k must be between 1 and 50")
 
     requested = [l for l in layers if l in VALID_LAYERS]
     if not requested:
-        raise InvalidQueryError("Keine gueltigen layers (erlaubt: semantic/agent/episodic)")
+        raise InvalidQueryError("No valid layers (allowed: semantic/agent/episodic)")
 
     # Lazy import: embedding_service first (has no hard deps).
     # qdrant_service only AFTER the successful embed — so the keyword

@@ -1,55 +1,57 @@
-# ADR-017 — Runtime Registry in der DB
+# ADR-017 — Runtime registry in the DB
 
 **Status:** Accepted
-**Datum:** 2026-04-19
+**Date:** 2026-04-19
 **Scope:** Backend/DB, Backend/Runtime
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Bis 2026-04-19 war die Liste der verfügbaren Modell-Runtimes (LM Studio, vLLM, Unsloth, Cloud-Provider) in `backend/config/runtimes.json` hart verdrahtet. Agents hatten keine Referenz auf eine Runtime — der LLM-Endpoint kam aus `docker-compose.agents.yml` (Sparky auf `192.0.2.10:1234`, alle anderen auf Ollama Cloud). Änderungen bedeuteten Code-Edit + Deploy.
+## Context
 
-Drei Treiber für die Änderung:
+Until 2026-04-19, the list of available model runtimes (LM Studio, vLLM, Unsloth, cloud providers) was hard-wired in `backend/config/runtimes.json`. Agents had no reference to a runtime — the LLM endpoint came from `docker-compose.agents.yml` (Sparky on `192.0.2.10:1234`, all others on Ollama Cloud). Changes meant a code edit + deploy.
 
-1. **Runtime-Switching via UI:** der Operator wollte Agents über das MC-Frontend zwischen LMS, vLLM, Unsloth und Cloud wechseln können — ohne docker-compose anzufassen.
-2. **Opensource-Readiness:** MC wird bald quelloffen. Die hardgecodete IP `192.0.2.10` des Operators ist für andere User nutzlos; sie brauchen eigene Runtime-Konfiguration via UI.
-3. **Unsloth-Integration:** Unsloth Studio kommt als vierter Inference-Pfad dazu. Die Liste der Runtime-Typen muss erweiterbar sein.
+Three drivers for the change:
 
-## Entscheidung
+1. **Runtime switching via UI:** the operator wanted to be able to switch agents between LMS, vLLM, Unsloth and cloud via the MC frontend — without touching docker-compose.
+2. **Open-source readiness:** MC is about to be open-sourced. The operator's hardcoded IP `192.0.2.10` is useless for other users; they need their own runtime configuration via UI.
+3. **Unsloth integration:** Unsloth Studio is added as a fourth inference path. The list of runtime types must be extensible.
 
-Runtimes leben authoritative in der DB-Tabelle `runtimes`. `backend/config/runtimes.json` bleibt als **Seed**: beim ersten App-Start (Migration 0077 + Seeder im lifespan) wird jeder JSON-Eintrag per `INSERT … WHERE NOT EXISTS` in die DB übernommen. Danach ist die DB Single Source of Truth — UI-CRUD, API, runtime_manager lesen von dort.
+## Decision
 
-Agents bekommen eine optionale FK `agents.runtime_id → runtimes.id` (ON DELETE SET NULL). Nur `agent_runtime = "cli-bridge"` darf den Wert setzen; Boss (host) und Henry (openclaw) bekommen eine Validation-Rejection.
+Runtimes live authoritatively in the DB table `runtimes`. `backend/config/runtimes.json` remains as a **seed**: on first app start (migration 0077 + seeder in the lifespan) every JSON entry is taken over into the DB via `INSERT … WHERE NOT EXISTS`. After that the DB is the single source of truth — UI CRUD, API, runtime_manager read from there.
 
-## Alternativen
+Agents get an optional FK `agents.runtime_id → runtimes.id` (ON DELETE SET NULL). Only `agent_runtime = "cli-bridge"` may set the value; Boss (host) and Henry (openclaw) get a validation rejection.
 
-- **JSON bleibt Source of Truth, UI schreibt JSON** — Schreibzugriff aus dem Backend-Container auf eine Config-Datei im Git-Repo ist fragil (Restart-Resistance, Volume-Permissions). Verworfen.
-- **Runtime-Info direkt auf Agent-Tabelle** (endpoint, model als Strings pro Agent) — Duplikation über N Agents, keine zentrale Stelle um eine Runtime zu deaktivieren oder umzurouten. Verworfen.
-- **Env-Variablen per Agent in docker-compose** — bleibt das heutige Chaos, keine UI-Kontrolle. Verworfen.
+## Alternatives
 
-## Konsequenzen
+- **JSON remains source of truth, UI writes JSON** — write access from the backend container to a config file in the git repo is fragile (restart resistance, volume permissions). Rejected.
+- **Runtime info directly on the agent table** (endpoint, model as strings per agent) — duplication across N agents, no central place to deactivate or reroute a runtime. Rejected.
+- **Env variables per agent in docker-compose** — remains today's chaos, no UI control. Rejected.
 
-### Positiv
-- Der Operator kann Runtimes via UI anlegen/bearbeiten/deaktivieren (Phase 3 & 4).
-- Agents verweisen auf eine Runtime statt auf eine hardcoded URL.
-- Opensource-User können das System mit ihren eigenen Endpoints betreiben, ohne Code zu patchen.
-- runtime_manager bleibt für Lifecycle-Operations (start/stop/health) einziger Owner — Registry-Lesen wird durch DB-Queries ersetzt ohne API-Bruch.
+## Consequences
 
-### Negativ
-- Doppelte Wahrheit in der Übergangszeit: JSON-Seed + DB laufen nebeneinander. `runtime_manager.load_registry()` liest aktuell noch die JSON — der finale Umbau auf DB-Read ist follow-up Arbeit (Phase 1b).
-- Migration 0078 ist eine Data-Migration und muss beide Seiten (Seed-Row + Agent-Link) atomar fixen für Fresh-Deploys.
+### Positive
+- The operator can create/edit/deactivate runtimes via UI (phases 3 & 4).
+- Agents refer to a runtime instead of a hardcoded URL.
+- Open-source users can run the system with their own endpoints without patching code.
+- runtime_manager remains the sole owner of lifecycle operations (start/stop/health) — registry reading is replaced by DB queries without an API break.
+
+### Negative
+- Double truth during the transition period: JSON seed + DB run side by side. `runtime_manager.load_registry()` still reads the JSON at the moment — the final conversion to DB read is follow-up work (phase 1b).
+- Migration 0078 is a data migration and must fix both sides (seed row + agent link) atomically for fresh deploys.
 
 ## Migration
 
-1. `0077_runtimes_table.py` — Tabelle + FK + Index
-2. Seeder im Lifespan (`_seed_runtimes`): JSON → DB, idempotent via slug
-3. `0078_link_sparky_runtime.py` — legt `qwen-coder-lms` Runtime defensiv an und linkt Sparky, falls bereits provisioniert
+1. `0077_runtimes_table.py` — table + FK + index
+2. Seeder in the lifespan (`_seed_runtimes`): JSON → DB, idempotent via slug
+3. `0078_link_sparky_runtime.py` — creates the `qwen-coder-lms` runtime defensively and links Sparky if already provisioned
 
-## Konsequenzen für Deployment
+## Consequences for deployment
 
-- Fresh Deploys: `alembic upgrade head` läuft idempotent; Seeder ergänzt fehlende Runtimes; Sparky wird automatisch verlinkt.
-- Existing Deploys (Mac Mini des Operators): Migration 0078 setzt `agents.runtime_id = qwen-coder-lms` für Sparky, sofern NULL — d. h. kein Eingriff in manuelle UI-Zuweisungen.
+- Fresh deploys: `alembic upgrade head` runs idempotently; the seeder adds missing runtimes; Sparky is linked automatically.
+- Existing deploys (the operator's Mac Mini): migration 0078 sets `agents.runtime_id = qwen-coder-lms` for Sparky if NULL — i.e. no interference with manual UI assignments.
 
 ## Follow-ups
 
-- Phase 1b: `runtime_manager` komplett auf DB-Read umstellen (AsyncSession injection), `runtimes.json` auf Seed-Only reduzieren.
-- Bootstrap-Wizard beim First-Start (UX-Hilfe für Opensource-User).
+- Phase 1b: convert `runtime_manager` fully to DB read (AsyncSession injection), reduce `runtimes.json` to seed-only.
+- Bootstrap wizard on first start (UX help for open-source users).

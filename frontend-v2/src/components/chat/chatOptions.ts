@@ -5,11 +5,11 @@
  * ChatView). ChatView re-exports all four names — existing importers
  * (sessions/page.tsx, tests) keep working unchanged.
  *
- * Die Listen tragen KEINE fertigen Beschriftungen, sondern Katalog-Schluessel:
- * ein Modul ohne React kann `useTranslations` nicht aufrufen, und eine hier
- * eingebaute deutsche Beschriftung landete sonst mitten in der englischen
- * Standard-Oberflaeche (Review-Befund PR #331). Aufgeloest wird erst dort, wo
- * gerendert wird — `t(labelKey)` im Namensraum `sessions`.
+ * The lists carry NO finished labels, but catalog keys:
+ * a module without React cannot call `useTranslations`, and a German label built
+ * in here would otherwise land in the middle of the English
+ * default UI (review finding PR #331). Resolution happens only where
+ * rendered — `t(labelKey)` in the `sessions` namespace.
  */
 
 /** How much of the transcript's machinery to show. `answer` = only the

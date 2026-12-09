@@ -33,7 +33,7 @@ async def handle_worktree_cleanup(
     agent: Agent,
     new_status: str,
 ) -> None:
-    """VERBATIM relocation of agent_scoped.py:3047-3061 (Worktree Cleanup bei done/failed).
+    """VERBATIM relocation of agent_scoped.py:3047-3061 (worktree cleanup on done/failed).
 
     Best-effort cleanup of task worktree on terminal transitions (done, failed).
     On `failed`, files are kept for debugging via `keep_on_fail=True` so a
@@ -60,7 +60,7 @@ async def handle_worktree_cleanup(
     cycle pulls git_service at module load, so importing it here at module
     top would re-introduce the cycle.
     """
-    # ── Worktree Cleanup bei done/failed (Bundle 4) ──────────────
+    # ── Worktree cleanup on done/failed (bundle 4) ───────────────
     if task.workspace_path and task.project_id and new_status in ("done", "failed"):
         try:
             from app.services.git_service import git_service, slugify_project
@@ -112,7 +112,7 @@ async def handle_review_pr_creation(
                         cwd=project_dir,
                     )
                 except RuntimeError:
-                    pass  # Nichts zu committen ist OK
+                    pass  # nothing to commit is OK
                 await git_service.push_branch(project_dir, branch)
                 pr_url = await git_service.create_pr(
                     project_dir,
@@ -178,7 +178,7 @@ async def handle_done_pr_merge(
                             "--repo", project.github_repo_name,
                             "--squash", "--delete-branch",
                         )
-                    logger.info("PR #%d gemerged fuer Task '%s'", pr_number, task.title)
+                    logger.info("PR #%d merged for task '%s'", pr_number, task.title)
                     # Workstream B3: worktree cleanup post-merge.
                     # Non-fatal — orphan worktrees waste disk but
                     # don't block anything. Requires access to the

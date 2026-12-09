@@ -65,9 +65,9 @@ async def send_approval(
         needs_tokens = telegram_bot.configured or bool(_slack_channel())
         if needs_tokens:
             tokens = await create_approval_tokens(approval_id)
-    except Exception as e:  # noqa: BLE001 — Telegram erzeugt notfalls selbst
-        # ein Paar (tokens=None, Legacy-Pfad); nur Slack bleibt dann ohne
-        # Buttons. Ein Redis-Schluckauf darf den Push nicht verhindern.
+    except Exception as e:  # noqa: BLE001 — Telegram falls back to creating
+        # a pair itself (tokens=None, legacy path); only Slack stays without
+        # buttons then. A Redis hiccup must not prevent the push.
         logger.warning("approval tokens for %s failed: %s", approval_id, e)
 
     try:
@@ -128,11 +128,11 @@ async def _send_approval_slack(
     from app.config import settings
     from app.services.slack_client import SlackTransport, resolve_channel_id
 
-    # ⚠️ Nur chat.postMessage nimmt "#name" — alles andere braucht die ID,
-    # und für die spätere ✅-Reply speichern wir Kanal+ts als Paar.
+    # ⚠️ Only chat.postMessage accepts "#name" - everything else needs the ID,
+    # and for the later ✅ reply we store channel+ts as a pair.
     channel = await resolve_channel_id(channel_cfg)
     if not channel:
-        logger.warning("slack approvals: Kanal %r nicht auflösbar", channel_cfg)
+        logger.warning("slack approvals: channel %r not resolvable", channel_cfg)
         return
 
     approve_token, reject_token = tokens
@@ -144,14 +144,14 @@ async def _send_approval_slack(
         f"{base}/api/v1/approvals/{approval_id}/quick-resolve?token={reject_token}"
     )
 
-    fallback = f"Approval nötig: {agent_name} — {task_title}"
+    fallback = f"Approval needed: {agent_name} - {task_title}"
     blocks = [
         {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
                 "text": (
-                    f"*Approval nötig*\n\n*Agent:* {agent_name}\n"
+                    f"*Approval needed*\n\n*Agent:* {agent_name}\n"
                     f"*Task:* {task_title}\n\n"
                     f"*Blocker:*\n{blocker_comment[:500]}"
                 ),

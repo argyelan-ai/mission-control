@@ -1,13 +1,13 @@
-"""Guard 1 (docker/shared/poll.sh) — Zwillingsstelle zu
-scripts/hermes-bridge.py's `_task_is_dispatchable_for_me` (siehe
-test_hermes_bridge_guard1_done_foreign_card.py). Backend-Fix (Guard 2,
-agents.py `_task_still_dispatchable`) ist das eigentliche Netz; dies ist die
-client-seitige Verteidigungslinie fuer den docker-Runtime-Dispatcher, falls
-eine erledigte oder fremde Karte trotzdem als state=new_task ankommt.
+"""Guard 1 (docker/shared/poll.sh) — twin of
+scripts/hermes-bridge.py's `_task_is_dispatchable_for_me` (see
+test_hermes_bridge_guard1_done_foreign_card.py). The backend fix (guard 2,
+agents.py `_task_still_dispatchable`) is the actual safety net; this is the
+client-side line of defence for the docker runtime dispatcher, in case
+a finished or foreign card arrives as state=new_task anyway.
 
-Gleiche Harness wie test_poll_sh_heartbeat_control.py / test_poll_sh_gate.py:
-poll.sh mit POLL_SH_SOURCE_ONLY=1 sourcen, tmux via PATH-Shim stubben,
-run_task() direkt mit einem gefaketen /me/poll response_json aufrufen.
+Same harness as test_poll_sh_heartbeat_control.py / test_poll_sh_gate.py:
+source poll.sh with POLL_SH_SOURCE_ONLY=1, stub tmux via a PATH shim,
+call run_task() directly with a faked /me/poll response_json.
 """
 from __future__ import annotations
 
@@ -137,8 +137,8 @@ def test_done_card_is_not_pasted(tmp_path):
     }
     res = _dispatch(work, task, AGENT_A)
     assert res.returncode == 0, res.stderr
-    assert not _pasted(work), "Guard 1 nicht wirksam: done-Karte wurde gepastet"
-    assert not (work / "task.lock").exists(), "task.lock darf fuer eine done-Karte nicht geschrieben werden"
+    assert not _pasted(work), "Guard 1 not effective: done card was pasted"
+    assert not (work / "task.lock").exists(), "task.lock must not be written for a done card"
 
 
 def test_failed_card_is_not_pasted(tmp_path):
@@ -150,7 +150,7 @@ def test_failed_card_is_not_pasted(tmp_path):
     }
     res = _dispatch(work, task, AGENT_A)
     assert res.returncode == 0, res.stderr
-    assert not _pasted(work), "Guard 1 nicht wirksam: failed-Karte wurde gepastet"
+    assert not _pasted(work), "Guard 1 not effective: failed card was pasted"
 
 
 def test_foreign_card_is_not_pasted(tmp_path):
@@ -162,23 +162,23 @@ def test_foreign_card_is_not_pasted(tmp_path):
     }
     res = _dispatch(work, task, AGENT_A)
     assert res.returncode == 0, res.stderr
-    assert not _pasted(work), "Guard 1 nicht wirksam: fremde Karte wurde gepastet"
+    assert not _pasted(work), "Guard 1 not effective: foreign card was pasted"
 
 
 def test_missing_guard_fields_fail_open(tmp_path):
-    """Aeltere Backend-Antwort ohne assigned_agent_id/my_agent_id darf den
-    Dispatch nicht blockieren — Guard 1 muss OPEN failen, nicht CLOSED."""
+    """An older backend response without assigned_agent_id/my_agent_id must not block
+    the dispatch — guard 1 must fail OPEN, not CLOSED."""
     work = _make_workspace(tmp_path)
     task = {"id": "t1", "board_id": "b1", "prompt": "DO X", "dispatch_attempt_id": "a1"}
     res = _dispatch(work, task, None)
     assert res.returncode == 0, res.stderr
-    assert _pasted(work), "Guard 1 faellt CLOSED bei fehlenden Feldern — muss OPEN failen"
+    assert _pasted(work), "Guard 1 fails CLOSED on missing fields — it must fail OPEN"
 
 
 def test_gegenrichtung_open_own_task_still_pasted(tmp_path):
-    """Gegenprobe: eine offene, eigene Karte (status in_progress, gleiche
-    assigned_agent_id) muss weiterhin gepastet werden — auch nach einem
-    Bridge-Neustart mit leerem Dedup-Cache."""
+    """Counter probe: an open card of its own (status in_progress, same
+    assigned_agent_id) must still be pasted — even after a
+    bridge restart with an empty dedup cache."""
     work = _make_workspace(tmp_path)
     task = {
         "id": "t1", "board_id": "b1", "prompt": "DO X",
@@ -187,4 +187,4 @@ def test_gegenrichtung_open_own_task_still_pasted(tmp_path):
     }
     res = _dispatch(work, task, AGENT_A)
     assert res.returncode == 0, res.stderr
-    assert _pasted(work), "Gegenrichtung verletzt: offene eigene Karte wurde nicht gepastet"
+    assert _pasted(work), "Opposite direction violated: open own card was not pasted"

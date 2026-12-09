@@ -377,10 +377,10 @@ describe("Switch / stop under a working head", () => {
       "GLM is still working on 2 requests. Switching now would break them off — wait until they finish, or stop the runtime first.",
     );
     expect(fmt(de.heads.errors.engine_busy_named, { engine: "GLM", count: 2 }, "de")).toBe(
-      "GLM arbeitet noch an 2 Anfragen. Ein Wechsel würde sie jetzt abbrechen — warte, bis sie fertig sind, oder stoppe die Runtime zuerst.",
+      "GLM arbeitet noch an 2 Anfragen. Ein Wechsel würde sie jetzt abbrechen — warte, bis sie fertig sind, oder stoppe die Runtime zuerst.", // lang-de-ok
     );
     expect(fmt(de.heads.errors.engine_busy_named, { engine: "GLM", count: 1 }, "de")).toBe(
-      "GLM arbeitet noch an 1 Anfrage. Ein Wechsel würde sie jetzt abbrechen — warte, bis sie fertig ist, oder stoppe die Runtime zuerst.",
+      "GLM arbeitet noch an 1 Anfrage. Ein Wechsel würde sie jetzt abbrechen — warte, bis sie fertig ist, oder stoppe die Runtime zuerst.", // lang-de-ok
     );
   });
 });

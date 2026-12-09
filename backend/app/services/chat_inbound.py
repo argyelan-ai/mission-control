@@ -1,4 +1,4 @@
-"""Channel-neutral inbound routing: Chat-Nachricht -> MC-Thread (ADR-072).
+"""Channel-neutral inbound routing: chat message -> MC thread (ADR-072).
 
 The channel keeps what only it can do — authenticate the sender's chat, parse
 its payload (text, voice, attachments), send its own replies. What every
@@ -12,7 +12,7 @@ channel shares is the routing decision, and it lives here:
       - unless the text names an agent (``@rex``) -> that agent's DM thread
       - no Boss agent            -> say so, don't drop it silently
 
-── Wer ist gemeint ───────────────────────────────────────────────────────
+── Who is meant ──────────────────────────────────────────────────────────
 Every route above ends in exactly ONE thread, and that is the whole
 addressing rule: a message is delivered to one conversation, never fanned out
 to the fleet. Without it a plain "hallo" in the channel would reach ten agents
@@ -23,7 +23,7 @@ from a channel's mention payload. The agents are not users of any chat
 channel — MC's bot merely speaks under their names — so there is no real
 mention to read and no autocomplete to rely on. Matching is therefore
 deliberately tolerant (case, ``@`` or not, ``-`` vs ``_``) and, without a
-leading ``@``, restricted to the first word so that "ich habe rex gefragt"
+leading ``@``, restricted to the first word so that "I asked rex about it"
 does not silently re-route.
 
 Plus the loop-protection contract for the write: an inbound message is stored
@@ -47,8 +47,8 @@ from app.services.chat_adapter import ChatAdapter, ChatRoomRef
 
 logger = logging.getLogger("mc.chat_inbound")
 
-# Der Allgemein-Chat ist der DM-Thread Mark <-> Boss. Boss traegt den stabilen
-# Slug "boss" (Fleet-Konvention, vgl. agent_lifecycle._SINGLETON_BRIDGE_SLUGS).
+# The general chat is the DM thread operator <-> Boss. Boss carries the stable
+# slug "boss" (fleet convention, cf. agent_lifecycle._SINGLETON_BRIDGE_SLUGS).
 BOSS_SLUG = "boss"
 
 UNKNOWN_ROOM_REPLY = (
@@ -59,26 +59,26 @@ NO_BOSS_REPLY = (
     "Ich kann den Allgemein-Chat gerade niemandem zuordnen (kein Boss-Agent gefunden)."
 )
 
-# Wie eine eingehende Nachricht geschrieben wird — Schleifenschutz inklusive.
-# Ein Kanal darf diese Regel nicht selbst formulieren; er reicht sie durch.
+# How an inbound message is written — loop protection included.
+# A channel must not phrase this rule itself; it passes it through.
 INBOUND_MESSAGE_KWARGS = {
     "sender_type": "user",
     "message_type": "message",
-    "mirror_to_telegram": False,  # historischer Parametername, kanal-neutral gemeint
+    "mirror_to_telegram": False,  # historical parameter name, meant channel-neutral
 }
 
 
 @dataclass(frozen=True)
 class InboundRoute:
-    """Wohin gehoert diese eingehende Nachricht?
+    """Where does this inbound message belong?
 
-    Genau eines ist gesetzt: ``thread`` (dorthin schreiben) oder ``notice``
-    (dem Operator im selben Raum antworten, nichts schreiben).
+    Exactly one is set: ``thread`` (write there) or ``notice``
+    (answer the operator in the same room, write nothing).
 
-    ``mentions`` traegt die im Text erkannten Adressaten mit — sie wandern in
-    ``Message.mentions``, damit im Thread sichtbar bleibt, wer gemeint war.
-    ``addressed_agent`` ist der Agent, an dem das Routing tatsaechlich haengt
-    (None = niemand namentlich adressiert).
+    ``mentions`` carries the addressees recognised in the text — they move into
+    ``Message.mentions``, so the thread shows who was meant.
+    ``addressed_agent`` is the agent the routing actually depends on
+    (None = nobody addressed by name).
     """
 
     thread: Thread | None = None
@@ -87,33 +87,33 @@ class InboundRoute:
     addressed_agent: Agent | None = None
 
 
-# ── @name aus dem Text ────────────────────────────────────────────────────
+# ── @name from the text ───────────────────────────────────────────────────
 #
-# Ein Handle ist alles, was nach einem Agentennamen aussieht. Bewusst breit
-# gefasst (Punkte/Striche/Unterstriche erlaubt) und erst beim VERGLEICH
-# normalisiert — "@free-code", "@Free_Code" und "FreeCode:" sind derselbe Agent.
+# A handle is anything that looks like an agent name. Deliberately broad
+# (dots/dashes/underscores allowed) and only normalised when
+# COMPARING — "@free-code", "@Free_Code" and "FreeCode:" are the same agent.
 _HANDLE_ANYWHERE = re.compile(r"@([A-Za-z][A-Za-z0-9._-]{0,63})")
 _LEADING_HANDLE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9._-]{0,63})\s*[:,]?\s")
 
 
 def _fold(handle: str) -> str:
-    """Vergleichsform eines Namens: nur Buchstaben+Ziffern, klein.
+    """Comparison form of a name: only letters+digits, lower case.
 
-    Damit fallen Gross/Kleinschreibung, ``-`` vs ``_`` und ein angehaengtes
-    Satzzeichen aus dem Vergleich heraus — genau die Varianten, die ein Mensch
-    tippt, wenn ihm keine Autovervollstaendigung hilft.
+    This drops upper/lower case, ``-`` vs ``_`` and a trailing
+    punctuation mark from the comparison — exactly the variants a human
+    types when no autocomplete helps.
     """
     return re.sub(r"[^a-z0-9]", "", (handle or "").lower())
 
 
 def parse_handles(text: str) -> tuple[list[str], list[str]]:
-    """(explizite ``@handles``, Kandidaten in Pruefreihenfolge).
+    """(explicit ``@handles``, candidates in check order).
 
-    Mit ``@`` zaehlt jedes Vorkommen, egal wo im Satz — das ist eine klare
-    Absicht und wird deshalb IMMER als Erwaehnung vermerkt. Ohne ``@`` zaehlt
-    nur das erste Wort ("Rex: bitte pruefen"); dieses Wort ist bloss ein
-    Kandidat und wird nur dann zur Erwaehnung, wenn wirklich ein Agent so
-    heisst — sonst stuende in jeder Nachricht ihr erstes Wort als Erwaehnung.
+    With ``@`` every occurrence counts, wherever in the sentence — that is a clear
+    intent and is therefore ALWAYS recorded as a mention. Without ``@`` only
+    the first word counts ("Rex: please check"); that word is merely a
+    candidate and only becomes a mention if an agent really has that
+    name — otherwise every message would list its first word as a mention.
     """
     explicit = _HANDLE_ANYWHERE.findall(text or "")
     if explicit:
@@ -125,14 +125,14 @@ def parse_handles(text: str) -> tuple[list[str], list[str]]:
 async def resolve_addressed_agent(
     session: AsyncSession, text: str | None
 ) -> tuple[Agent | None, list[str]]:
-    """(gemeinter Agent, Erwaehnungen) — ohne Seiteneffekte.
+    """(addressed agent, mentions) — without side effects.
 
-    Verglichen wird gegen Name UND Slug, und nur ARCHIVIERT-freie Agenten
-    zaehlen: ein archivierter Agent laeuft nicht und koennte nicht antworten —
-    die Nachricht landet dann bei Boss statt in einem toten DM-Thread. Ein
-    ``@handle``, zu dem kein Agent existiert, faellt genauso still durch: er
-    bleibt als Erwaehnung stehen (damit die Absicht im Thread sichtbar ist),
-    aendert aber das Routing nicht.
+    Compared against name AND slug, and only non-ARCHIVED agents
+    count: an archived agent is not running and could not answer —
+    the message then lands with Boss instead of in a dead DM thread. An
+    ``@handle`` with no matching agent falls through just as silently: it
+    stays as a mention (so the intent is visible in the thread),
+    but does not change the routing.
     """
     explicit, candidates = parse_handles(text or "")
     if not candidates:
@@ -163,20 +163,20 @@ async def route_inbound(
     text: str | None = None,
     anchor: ChatRoomRef | None = None,
 ) -> InboundRoute:
-    """Die Routing-Entscheidung — kanal-neutral, ohne Seiteneffekte.
+    """The routing decision — channel-neutral, without side effects.
 
-    ``text`` ist optional: ein Kanal, der ``@name`` unterstuetzt, reicht ihn
-    durch. Ohne ``text`` ist das Verhalten Byte fuer Byte das bisherige (so
-    ruft Telegram weiterhin auf) — kein Kanal aendert sich, weil ein anderer
-    dazukommt.
+    ``text`` is optional: a channel that supports ``@name`` passes it
+    through. Without ``text`` the behaviour is byte for byte the previous one (that is
+    how Telegram still calls it) — no channel changes because another one
+    is added.
 
-    ``anchor`` ist der Thread-Anker-Fix (2026-08-05): kann der Kanal die
-    Wurzel-Nachricht des Operators nativ zum Gespraechsfaden machen (Slack:
-    ihre ``ts``), reicht er sie hier durch. Die Nachricht oeffnet dann ihr
-    eigenes Gespraech (``kind="chat"``), an den Anker gebunden — jede Antwort
-    erscheint als echte Thread-Antwort UNTER der Nachricht statt als neue
-    Kanal-Nachricht aus dem einen Boss-DM-Thread. Ohne ``anchor`` bleibt das
-    Verhalten unveraendert (Telegram uebergibt keinen).
+    ``anchor`` is the thread-anchor fix (2026-08-05): if the channel can natively
+    make the operator's root message the conversation thread (Slack:
+    its ``ts``), it passes it through here. The message then opens its
+    own conversation (``kind="chat"``), bound to the anchor — every answer
+    appears as a real thread reply UNDER the message instead of as a new
+    channel message from the one Boss DM thread. Without ``anchor`` the
+    behaviour stays unchanged (Telegram passes none).
     """
     if room is None:
         addressed, handles = await resolve_addressed_agent(session, text)
@@ -187,7 +187,7 @@ async def route_inbound(
             ).first()
             if target is None:
                 logger.warning(
-                    "Allgemein-Chat: Boss-Agent nicht gefunden — Nachricht verworfen"
+                    "General chat: Boss agent not found — message dropped"
                 )
                 return InboundRoute(notice=NO_BOSS_REPLY, mentions=handles)
 
@@ -199,8 +199,8 @@ async def route_inbound(
 
             thread = await ensure_dm_thread(session, target)
             logger.info(
-                "inbound: %s -> DM-Thread %s",
-                f"@{target.name} adressiert" if addressed else "Allgemein-Chat",
+                "inbound: %s -> DM thread %s",
+                f"@{target.name} addressed" if addressed else "general chat",
                 thread.id,
             )
         return InboundRoute(
@@ -209,11 +209,11 @@ async def route_inbound(
 
     thread = await adapter.resolve_thread_for_room(session, room)
     if thread is None:
-        logger.info("inbound: unbekannter Raum %s — Rueckfrage statt Raten", room)
+        logger.info("inbound: unknown room %s — asking back instead of guessing", room)
         return InboundRoute(notice=UNKNOWN_ROOM_REPLY)
-    # Im Aufgaben-Raum ist der zustaendige Agent gemeint — ohne dass ihn jemand
-    # ansprechen muss. Ein ``@name`` wird hier nur noch vermerkt, nicht geroutet:
-    # den Faden zu wechseln, weil jemand einen Namen erwaehnt, waere Raten.
+    # In a task room the responsible agent is meant — without anyone having to
+    # address it. An ``@name`` is only recorded here, not routed:
+    # switching the thread because someone mentions a name would be guessing.
     _, handles = await resolve_addressed_agent(session, text)
     return InboundRoute(thread=thread, mentions=handles)
 
@@ -225,12 +225,12 @@ async def _anchored_chat_thread(
     anchor: ChatRoomRef,
     text: str | None,
 ) -> Thread | None:
-    """Das Gespraech zu diesem Anker — vorhandenes wiederverwendet (Slack
-    liefert Events mehrfach), sonst neu angelegt und gebunden.
+    """The conversation for this anchor — an existing one is reused (Slack
+    delivers events more than once), otherwise created and bound.
 
-    None nur, wenn der Kanal den Anker nicht binden kann und auch kein
-    Gespraech dazu existiert — der Aufrufer faellt dann auf den DM-Weg
-    zurueck, es geht nie eine Nachricht verloren.
+    None only if the channel cannot bind the anchor and no
+    conversation exists for it either — the caller then falls back to the DM path,
+    no message is ever lost.
     """
     from app.services.messaging import create_chat_thread
 
@@ -242,13 +242,13 @@ async def _anchored_chat_thread(
     thread = await create_chat_thread(session, agent, title=title or None)
     if await adapter.bind_room(session, thread, anchor):
         logger.info(
-            "inbound: Wurzel-Nachricht -> Chat-Thread %s (Anker %s, %s)",
+            "inbound: root message -> chat thread %s (anchor %s, %s)",
             thread.id, anchor, agent.name,
         )
         return thread
 
-    # Bind verloren (Race: derselbe Anker wurde parallel gebunden) — der
-    # Gewinner hat das Gespraech, der frische Thread bleibt leer zurueck.
+    # Bind lost (race: the same anchor was bound in parallel) — the
+    # winner has the conversation, the fresh thread stays behind empty.
     winner = await adapter.resolve_thread_for_room(session, anchor)
     if winner is not None:
         return winner
@@ -256,7 +256,7 @@ async def _anchored_chat_thread(
 
 
 async def general_chat_thread(session: AsyncSession) -> Thread | None:
-    """Der Allgemein-Chat = DM-Thread mit Boss. None, wenn kein Boss existiert."""
+    """The general chat = DM thread with Boss. None if no Boss exists."""
     from app.services.messaging import ensure_dm_thread
 
     boss = (await session.exec(select(Agent).where(Agent.slug == BOSS_SLUG))).first()

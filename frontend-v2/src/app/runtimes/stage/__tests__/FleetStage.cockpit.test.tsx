@@ -1,11 +1,11 @@
 /**
- * FleetStage — Cockpit-Öffnen/-Schliessen-Integration (Review #440 Fund 2,
- * 06.09.2026): das Zahnrad, das das Cockpit öffnet, muss beim Schliessen den
- * Fokus zurückbekommen (Spec §4 "Fokus-Rückgabe"). Getestet über den
- * einfachsten Pfad (`AsleepBox` in `sleepingGroups` — keine Bühne/kein
- * Duo-Umschalter/kein Leer-Zustand-Sonderfall nötig) — `openCockpit()`/
- * `closeCockpit()` leben nur in `FleetStage.tsx`, ein reiner `BoxCockpit`-
- * Test kann das Zusammenspiel mit dem auslösenden Element nicht abdecken.
+ * FleetStage — cockpit open/close integration (review #440 finding 2,
+ * 2026-09-06): the gear that opens the cockpit must get the focus back on
+ * closing (spec §4 "focus return"). Tested via the
+ * simplest path (`AsleepBox` in `sleepingGroups` — no stage/no
+ * duo switch/no empty-state special case needed) — `openCockpit()`/
+ * `closeCockpit()` live only in `FleetStage.tsx`, a pure `BoxCockpit`
+ * test cannot cover the interplay with the triggering element.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";

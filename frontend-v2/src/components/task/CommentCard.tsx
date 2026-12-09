@@ -4,7 +4,8 @@ import React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
-import { parseComment, type ParsedComment } from "@/lib/parseComment";
+import { CHECKLIST_SECTION, INTRO_SECTION, parseComment, type ParsedComment } from "@/lib/parseComment";
+import { statusLabelKey } from "@/lib/taskDetail/statusLabels";
 import { timeAgo } from "@/lib/utils";
 import type { TaskComment } from "@/lib/types";
 import { C, STATUS_TEXT, LANE, alpha } from "@/lib/colors";
@@ -45,19 +46,6 @@ const TYPE_COLORS: Record<CommentType, string> = {
   chat_reply: C.textSecondary,
 };
 
-const TYPE_LABELS: Record<CommentType, string> = {
-  progress: "Progress",
-  checkpoint: "Checkpoint",
-  blocker: "Blocker",
-  feedback: "Feedback",
-  resolution: "Resolution",
-  handoff: "Handoff",
-  message: "Message",
-  reflection: "Self-Reflection",
-  needs_decision: "Entscheid offen",
-  waiting_on_callback: "Waiting on Callback",
-  chat_reply: "Chat reply", // replaced by the i18n label (tasks.chatReply) at render
-};
 
 const STATUS_PILL_COLORS: Record<string, { bg: string; text: string }> = {
   blocked: { bg: alpha(C.error, 0.15), text: C.error },
@@ -81,16 +69,20 @@ function resolveType(comment: TaskComment): CommentType {
 
 type AuthorKind = "user" | "agent" | "system";
 
+type Translate = ReturnType<typeof useTranslations>;
+
+/** `t` is the root translator: author words come from shared keys. */
 function resolveAuthor(
+  t: Translate,
   comment: TaskComment,
   agentMap?: Record<string, { name: string; emoji: string | null }>
 ): { label: string; kind: AuthorKind } {
   if (comment.author_type === "user") {
-    return { label: "Du", kind: "user" };
+    return { label: t("tasks.comment.authorYou"), kind: "user" };
   }
 
   if (comment.author_type === "system") {
-    return { label: "⚙ System", kind: "system" };
+    return { label: `⚙ ${t("chat.event.system")}`, kind: "system" };
   }
 
   const name = comment.author_agent_name;
@@ -109,11 +101,11 @@ function resolveAuthor(
     }
   }
 
-  return { label: "Agent", kind: "agent" };
+  return { label: t("tasks.detail.factAgent"), kind: "agent" };
 }
 
-/** Rendert Status-Transitionen wie "blocked -> done" als farbige Pills */
-function renderContentWithStatusPills(text: string): React.ReactNode[] {
+/** Renders status transitions like "blocked -> done" as coloured pills with translated labels. */
+function renderContentWithStatusPills(text: string, statusText: (status: string) => string): React.ReactNode[] {
   const transitionPattern =
     /\b(inbox|in_progress|review|user_test|waiting|done|blocked|failed|aborted)\s*(?:->|-->|→)\s*(inbox|in_progress|review|user_test|waiting|done|blocked|failed|aborted)\b/g;
 
@@ -145,7 +137,7 @@ function renderContentWithStatusPills(text: string): React.ReactNode[] {
             color: fromColors.text,
           }}
         >
-          {from}
+          {statusText(from)}
         </span>
         <span style={{ color: C.textMuted, fontSize: 11 }}>&rarr;</span>
         <span
@@ -160,7 +152,7 @@ function renderContentWithStatusPills(text: string): React.ReactNode[] {
             color: toColors.text,
           }}
         >
-          {to}
+          {statusText(to)}
         </span>
       </span>
     );
@@ -181,7 +173,7 @@ function renderContentWithStatusPills(text: string): React.ReactNode[] {
 
 // ── Sub-Components ─────────────────────────────────────────────────────────────
 
-function TypeBadge({ type, color, label, hint }: { type: CommentType; color: string; label?: string; hint?: string }) {
+function TypeBadge({ type, color, label, hint }: { type: CommentType; color: string; label: string; hint?: string }) {
   if (type === "message") return null;
 
   return (
@@ -201,7 +193,7 @@ function TypeBadge({ type, color, label, hint }: { type: CommentType; color: str
         border: `1px solid ${alpha(color, 0.2)}`,
       }}
     >
-      {label ?? TYPE_LABELS[type]}
+      {label}
     </span>
   );
 }
@@ -224,7 +216,11 @@ function SectionLabel({ label }: { label: string }) {
 }
 
 function SectionContent({ content }: { content: string }) {
-  const pills = renderContentWithStatusPills(content);
+  const t = useTranslations("tasks");
+  const pills = renderContentWithStatusPills(content, (status) => {
+    const key = statusLabelKey(status);
+    return key ? t(key) : status;
+  });
   if (pills.length > 0) {
     return (
       <div
@@ -318,6 +314,7 @@ function ChecklistSection({ content }: { content: string }) {
 }
 
 function StructuredBody({ parsed }: { parsed: ParsedComment }) {
+  const t = useTranslations("tasks");
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {parsed.sections.map((section, i) => {
@@ -325,8 +322,8 @@ function StructuredBody({ parsed }: { parsed: ParsedComment }) {
 
         return (
           <div key={i}>
-            {section.label !== "Intro" && (
-              <SectionLabel label={section.label} />
+            {section.label !== INTRO_SECTION && (
+              <SectionLabel label={section.label === CHECKLIST_SECTION ? t("checklist") : section.label} />
             )}
             {hasChecklist ? (
               <ChecklistSection content={section.content} />
@@ -345,12 +342,13 @@ function StructuredBody({ parsed }: { parsed: ParsedComment }) {
 export function CommentCard({ comment, agentMap }: CommentCardProps) {
   const locale = useLocale();
   const t = useTranslations("tasks");
+  const tRoot = useTranslations();
   const type = resolveType(comment);
   // The agent's chat answering on the card: tagged, so it never reads as a
   // comment of the run (it is no activity — backend NOT_ACTIVITY_COMMENT_TYPES).
   const isChatReply = type === "chat_reply";
   const color = TYPE_COLORS[type];
-  const author = resolveAuthor(comment, agentMap);
+  const author = resolveAuthor(tRoot, comment, agentMap);
   const parsed = parseComment(comment.content, comment.comment_type);
   const isReflection = type === "reflection";
   const isWaitingCallback = type === "waiting_on_callback";
@@ -407,7 +405,7 @@ export function CommentCard({ comment, agentMap }: CommentCardProps) {
         <TypeBadge
           type={type}
           color={color}
-          label={isChatReply ? t("chatReply.label") : undefined}
+          label={isChatReply ? t("chatReply.label") : t(`comment.type.${type}`)}
           hint={isChatReply ? t("chatReply.hint") : undefined}
         />
         {isSystem && (
@@ -424,9 +422,9 @@ export function CommentCard({ comment, agentMap }: CommentCardProps) {
               background: alpha(C.textSecondary, 0.12),
               border: `1px solid ${alpha(C.textSecondary, 0.25)}`,
             }}
-            title="Automatisch vom System generiert (z.B. Auto-Draft Fallback). Nicht vom Agent verfasst."
+            title={t("comment.autoHint")}
           >
-            Auto
+            {t("comment.auto")}
           </span>
         )}
 

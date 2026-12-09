@@ -92,8 +92,8 @@ def test_lost_model_is_retried_not_nudged():
 def test_a_real_finish_that_mentions_the_word_stays_finish():
     text = (
         "Fertig." + base._REFLECTION.replace(
-            "Das Modell antwortete sofort und sauber.",
-            "Der Fehler 'connection refused' im Log war alt und ist behoben.",
+            "Das Modell antwortete sofort und sauber.",  # lang-de-ok: German wire format / production text / test data
+            "Der Fehler 'connection refused' im Log war alt und ist behoben.",  # lang-de-ok: German wire format / production text / test data
         )
     )
     cls = bridge.classify_acp(_outcome(text=text, stop="end_turn", worked=True))
@@ -184,7 +184,7 @@ def test_model_lost_after_the_claim_is_one_blocker_naming_the_model():
     kinds = lc.kinds()
     assert kinds[0] == "ack" and kinds.count("blocker") == 1, lc.calls
     question = next(c[3] for c in lc.calls if c[0] == "blocker")
-    assert "Modell nicht mehr erreichbar" in question, question
+    assert "Modell nicht mehr erreichbar" in question, question  # lang-de-ok: German wire format / production text / test data
     assert "ECONNREFUSED" in question, question
 
 

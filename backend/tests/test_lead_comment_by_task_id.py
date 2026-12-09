@@ -67,9 +67,9 @@ async def _fixture(*, lead_scopes: list[str] | None = None):
 
 @pytest.mark.asyncio
 async def test_lead_without_active_task_can_comment_via_task_id(client: AsyncClient):
-    """(1) Board Lead ohne aktiven Task setzt POST /tasks/{task_id}/comments
-    (kein board_id in der URL noetig) — Kommentar landet auf der richtigen
-    Karte."""
+    """(1) A board lead without an active task sets POST /tasks/{task_id}/comments
+    (no board_id needed in the URL) — the comment lands on the right
+    card."""
     board_id, lead_id, worker_id, task_id, lead_token, worker_token = await _fixture()
 
     resp = await client.post(

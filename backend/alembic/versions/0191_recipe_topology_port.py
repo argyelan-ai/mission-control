@@ -1,26 +1,25 @@
-"""Rezept-Umschalter — Topologie und Port am Rezept-Katalog (Vertrag 02.09.2026).
+"""Recipe switcher — topology and port on the recipe catalog (contract 02.09.2026).
 
-Beschluss (Betreiber, 02.09.2026): Der Rezept-Umschalter zeigt ALLE
-freigegebenen Rezepte und macht sie startbar — auch Zweibox-Verbünde — als
-generische Kernfunktion von Mission Control. Ein Rezept ist damit
-Engine · Startbefehl · Port · Topologie (Anzahl Boxen). Der sparkrun-
-Sonderweg (`uvx sparkrun list`, `switch-recipe`) entfällt; ein sparkrun-
-Rezept ist nur noch ein gewöhnlicher Startbefehl.
+Decision (operator, 02.09.2026): the recipe switcher shows ALL released
+recipes and makes them startable — two-box clusters included — as a generic
+core function of Mission Control. A recipe is thus engine · start command ·
+port · topology (number of boxes). The sparkrun special path
+(`uvx sparkrun list`, `switch-recipe`) goes away; a sparkrun recipe is just
+an ordinary start command.
 
-Zwei Spalten, beide additiv und nullable, damit jede bestehende Zeile ohne
-Anpassung gültig bleibt:
-- `topology` JSON `{"nodes": 1|2}` — NULL = 1 (Solo), genau wie heute. Das
-  Rezept legt nur die ANZAHL Boxen fest, nie die Geräte: welche Box Head und
-  welche Worker ist, entscheidet die Instanz (`runtimes` / `runtime_hosts`).
-- `port` INT — der Standard-Port des Rezepts. Die Oberfläche braucht ihn, um
-  „Port 8000 auf dieser Box belegt durch …" ehrlich sagen zu können, ohne den
-  Startbefehl zu parsen.
+Two columns, both additive and nullable, so every existing row stays valid
+without changes:
+- `topology` JSON `{"nodes": 1|2}` — NULL = 1 (solo), exactly like today. The
+  recipe only fixes the NUMBER of boxes, never the devices: which box is head
+  and which is worker is decided by the instance (`runtimes` / `runtime_hosts`).
+- `port` INT — the recipe's default port. The UI needs it to say honestly
+  "port 8000 on this box is taken by …" without parsing the start command.
 
-sa.JSON() (nicht jsonb) wie 0178 (`local_recipes.env`) — dieselbe Tabelle,
-dasselbe Muster. KEINE Datenzeilen: welche Rezepte ein Betreiber hat, ist
-Instanz-Sache. Die Umwandlung alter `engine=sparkrun`-Zeilen macht der
-Startup (services/local_registry.repair_legacy_sparkrun_rows), nicht diese
-Migration — sie braucht Rezeptdaten, die im Repo nichts verloren haben.
+sa.JSON() (not jsonb) like 0178 (`local_recipes.env`) — same table, same
+pattern. NO data rows: which recipes an operator has is instance business.
+Converting old `engine=sparkrun` rows is done by startup
+(services/local_registry.repair_legacy_sparkrun_rows), not this migration —
+it needs recipe data that has no place in the repo.
 
 Revision ID: 0191_recipe_topology_port
 Revises: 0190_host_device_state

@@ -247,7 +247,7 @@ async def test_gegenprobe_failure_persists_nothing():
 
     status = await host_onboarding.get_status(job_id)
     assert status["status"] == "failed"
-    assert "Gegenprobe" in (status.get("message") or "")
+    assert "verification probe" in (status.get("message") or "")
 
     async with AsyncSession(test_engine, expire_on_commit=False) as session:
         assert (await session.exec(select(Host))).first() is None
@@ -273,7 +273,7 @@ async def test_slug_race_returns_clean_failed_status_not_raw_500():
 
     status = await host_onboarding.get_status(job_id)
     assert status["status"] == "failed"
-    assert "gleichzeitig angelegt" in (status.get("message") or "")
+    assert "created concurrently" in (status.get("message") or "")
 
     async with AsyncSession(test_engine, expire_on_commit=False) as session:
         hosts = (await session.exec(select(Host))).all()
@@ -469,8 +469,8 @@ async def test_rate_limit_after_three_failed_auths(auth_client):
 
 @pytest.mark.asyncio
 async def test_onboarding_stores_role_and_reonboarding_without_role_keeps_it(auth_client):
-    """P2 (Chef-Entscheid 02.09.): Rolle auch auf dem Passwort-Weg; ohne Angabe
-    bleibt die alte Rolle stehen, ausdrücklich gesetzt wechselt sie."""
+    """P2 (boss decision 2026-09-02): role also on the password path; without a value
+    the old role stays, if set explicitly it changes."""
     patcher, _ = _patch_asyncssh_connect()
     with patcher:
         job_id = await _run_onboarding_and_wait(_params(role="worker"))
@@ -478,10 +478,10 @@ async def test_onboarding_stores_role_and_reonboarding_without_role_keeps_it(aut
         hosts = (await auth_client.get("/api/v1/hosts")).json()
         assert len(hosts) == 1 and hosts[0]["role"] == "worker" and hosts[0]["kind"] == "ssh"
 
-        await _run_onboarding_and_wait(_params())  # ohne Rolle → bleibt worker
+        await _run_onboarding_and_wait(_params())  # no role → stays worker
         hosts = (await auth_client.get("/api/v1/hosts")).json()
         assert len(hosts) == 1 and hosts[0]["role"] == "worker"
 
-        await _run_onboarding_and_wait(_params(role="head"))  # ausdrücklich → wechselt
+        await _run_onboarding_and_wait(_params(role="head"))  # explicit → changes
         hosts = (await auth_client.get("/api/v1/hosts")).json()
         assert len(hosts) == 1 and hosts[0]["role"] == "head"

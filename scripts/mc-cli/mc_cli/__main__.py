@@ -25,10 +25,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     cfg = Config.from_env()
-    # Wenn ein Status-Command die task-id als positional arg uebergibt
-    # (`mc ack <id>`, `mc done <id>`, etc.), env-Quelle ueberschreiben.
-    # Damit funktionieren beide Aufruf-Stile — env (poll.sh injection) UND
-    # explicit (manuelle Aufrufe / Agents die die ID lieber als arg geben).
+    # If a status command passes the task-id as a positional arg
+    # (`mc ack <id>`, `mc done <id>`, etc.), override the env source.
+    # This way both call styles work — env (poll.sh injection) AND
+    # explicit (manual calls / agents that prefer to pass the ID as an arg).
     task_id_override = getattr(args, "task_id", None)
     if task_id_override:
         cfg = cfg.with_task_id(task_id_override)

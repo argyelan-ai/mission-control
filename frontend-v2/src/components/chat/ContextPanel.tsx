@@ -47,7 +47,7 @@ interface Segment {
 export function buildSegments(components: UsageComponents): Segment[] {
   return [
     { key: "input", tokens: components.input, color: C.chart.cpu },
-    { key: "cacheRead", tokens: components.cacheRead, color: C.accentDeep },
+    { key: "cacheRead", tokens: components.cacheRead, color: C.textPrimary },
     { key: "cacheCreation", tokens: components.cacheCreation, color: C.chart.ram },
     { key: "output", tokens: components.output, color: C.chart.disk },
   ];

@@ -16,7 +16,7 @@ from app.models.agent import Agent
 
 @pytest.mark.asyncio
 async def test_self_review_escalates_to_board_lead(make_board, make_agent, make_task):
-    """Wenn Worker versucht zu approven → Task an Board Lead re-assigned."""
+    """If a worker tries to approve → task re-assigned to the board lead."""
     board = await make_board(name="Escalation Board", slug="escalate-board")
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
     henry = await make_agent(name="Henry", is_board_lead=True, board_id=board.id)
@@ -40,7 +40,7 @@ async def test_self_review_escalates_to_board_lead(make_board, make_agent, make_
         s.add(event)
         await s.commit()
 
-    # Rex versucht approve
+    # reviewer tries to approve
     with (
         patch("app.services.activity.broadcast", new_callable=AsyncMock),
         patch("app.services.operations.get_system_mode", new_callable=AsyncMock, return_value="active"),
@@ -50,7 +50,7 @@ async def test_self_review_escalates_to_board_lead(make_board, make_agent, make_
             rex_agent = await s.get(Agent, rex.id)
 
             from app.services.task_lifecycle import execute_review_decision
-            # Sollte NICHT 409 werfen — eskaliert statt blockiert
+            # Must NOT raise 409 — escalates instead of blocking
             await execute_review_decision(
                 session=s,
                 task=task,
@@ -60,23 +60,23 @@ async def test_self_review_escalates_to_board_lead(make_board, make_agent, make_
                 actor_agent=rex_agent,
             )
 
-        # Task sollte an Henry re-assigned sein
+        # Task should be re-assigned to the board lead
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             task = await s.get(Task, task_obj.id)
             assert task.assigned_agent_id == henry.id, \
-                f"Task sollte an Henry assigned sein, ist aber {task.assigned_agent_id}"
-            assert task.status == "review", "Task bleibt in review (Board Lead muss entscheiden)"
+                f"Task should be assigned to the operator, but is {task.assigned_agent_id}"
+            assert task.status == "review", "Task stays in review (board lead must decide)"
 
 
-# ── Test 2: Ohne Board Lead → harter Block (409) ────────────────────
+# ── Test 2: without a board lead → hard block (409) ────────────────────
 
 
 @pytest.mark.asyncio
 async def test_self_review_without_board_lead_raises(make_board, make_agent, make_task):
-    """Ohne Board Lead → harter Block (409) wie bisher."""
+    """Without a board lead → hard block (409) as before."""
     board = await make_board(name="No-Lead Board", slug="no-lead-board")
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
-    # KEIN Board Lead erstellt!
+    # NO board lead created!
     task_obj = await make_task(
         board_id=board.id, title="Lonely Review",
         status="review",
@@ -126,7 +126,7 @@ async def test_self_review_without_board_lead_raises(make_board, make_agent, mak
 
 @pytest.mark.asyncio
 async def test_board_lead_can_still_self_review(make_board, make_agent, make_task):
-    """Board Lead darf weiterhin selbst approven (keine Regression)."""
+    """A board lead may still approve on their own (no regression)."""
     board = await make_board(name="Lead Board", slug="lead-board")
     henry = await make_agent(name="Henry", is_board_lead=True, board_id=board.id)
     task_obj = await make_task(
@@ -157,7 +157,7 @@ async def test_board_lead_can_still_self_review(make_board, make_agent, make_tas
             henry_agent = await s.get(Agent, henry.id)
 
             from app.services.task_lifecycle import execute_review_decision
-            # Board Lead darf — sollte KEINE Exception werfen
+            # Board lead may — must raise NO exception
             await execute_review_decision(
                 session=s,
                 task=task,
@@ -170,24 +170,24 @@ async def test_board_lead_can_still_self_review(make_board, make_agent, make_tas
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             task = await s.get(Task, task_obj.id)
             assert task.status in ("done", "user_test"), \
-                f"Board Lead Approve sollte done/user_test ergeben, ist {task.status}"
+                f"Board lead approve should yield done/user_test, is {task.status}"
 
 
-# ── Test 4: PR #584 review W2 — Workspace-Setup-Fehler bei der ──────
-# Board-Lead-Eskalation darf nicht als "eskaliert" geloggt/emittiert
-# werden, wenn task_context_builder den Task real auf blocked +
-# unassigned gesetzt hat.
+# ── Test 4: PR #584 review W2 — a workspace setup error during the
+# board lead escalation must not be logged/emitted as "escalated"
+# when task_context_builder really set the task to blocked +
+# unassigned.
 
 
 @pytest.mark.asyncio
 async def test_self_review_escalation_does_not_claim_success_when_workspace_setup_fails(
     make_board, make_agent, make_task,
 ):
-    """Vorher: `prepare_agent_workspace_for_task`s Rueckgabewert wurde
-    ignoriert — ein Fehlschlag dort setzt intern bereits status=blocked +
-    terminal-unassign, aber `logger.info`/`emit_event` liefen trotzdem und
-    behaupteten eine erfolgreiche Eskalation an den Board Lead. Jetzt muss
-    der Fehlschlag VOR diesen beiden Zeilen abbrechen."""
+    """Before: the return value of `prepare_agent_workspace_for_task` was
+    ignored — a failure there internally already sets status=blocked +
+    terminal unassign, but `logger.info`/`emit_event` still ran and
+    claimed a successful escalation to the board lead. Now
+    the failure must abort BEFORE these two lines."""
     board = await make_board(name="Escalation-Fail Board", slug="escalation-fail-board")
     rex = await make_agent(name="Rex2", role="reviewer", board_id=board.id)
     henry = await make_agent(name="Henry2", is_board_lead=True, board_id=board.id)
@@ -241,8 +241,8 @@ async def test_self_review_escalation_does_not_claim_success_when_workspace_setu
     assert not any(
         call.args and call.args[0] == "review.self_review_escalated"
         for call in mock_emit.await_args_list
-    ), "muss KEIN self_review_escalated Event emittieren, wenn das Workspace-Setup fehlschlug"
+    ), "must emit NO self_review_escalated event when the workspace setup failed"
     assert not any(
         "eskaliert an Board Lead" in str(call.args)
         for call in mock_logger.info.call_args_list
-    ), "darf keinen Erfolgs-Log schreiben, wenn die Eskalation real fehlgeschlagen ist"
+    ), "must not write a success log when the escalation really failed"

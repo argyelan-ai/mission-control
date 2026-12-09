@@ -56,6 +56,7 @@ function RelatedNotesMini({
     staleTime: 30_000,
   });
 
+  const t = useTranslations("vault");
   const others = (data?.notes ?? []).filter((n) => n.path !== excludePath);
   if (isLoading || others.length === 0) return null;
 
@@ -78,7 +79,7 @@ function RelatedNotesMini({
             color: C.accent,
           }}
         >
-          related · {others.length}
+          {t("related")} · {others.length}
         </span>
       </div>
       <ul className="space-y-0.5">
@@ -546,7 +547,7 @@ export function NoteSidePanel({
                     marginBottom: "3px",
                   }}
                 >
-                  tags (comma)
+                  {t("tagsComma")}
                 </label>
                 <input
                   type="text"
@@ -597,10 +598,10 @@ export function NoteSidePanel({
               </div>
             )}
 
-            {/* Phase E "Verwandt"-Sektion — wenn die Note ein `task`-Field
-                hat, zeigen wir alle anderen Notes desselben Tasks. Click
-                routet via dem bestehenden onWikilinkClick (das in dieser
-                Page-Variante schon Path-basiert ist). */}
+            {/* Phase E "Related" section — if the note has a `task` field,
+                we show all other notes of the same task. Click
+                routes via the existing onWikilinkClick (which in this
+                page variant is already path-based). */}
             {!isEditing && typeof fm.task === "string" && path && (
               <RelatedNotesMini
                 taskId={String(fm.task)}
@@ -619,7 +620,7 @@ export function NoteSidePanel({
                 className="text-sm font-mono"
                 style={{ color: "var(--color-text-muted)" }}
               >
-                Failed to load note content.
+                {t("loadFailed")}
               </div>
             )}
 
@@ -665,7 +666,7 @@ export function NoteSidePanel({
                 className="text-sm font-mono"
                 style={{ color: "var(--color-text-muted)" }}
               >
-                No content available.
+                {t("noContent")}
               </div>
             )}
           </div>

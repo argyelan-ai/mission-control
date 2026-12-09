@@ -20,14 +20,14 @@ from sqlalchemy import JSON
 from sqlmodel import Column, Field, SQLModel
 
 
-#: Geräterolle (Rezept-Umschalter P2) — die EINE Regel für jeden Weg, der
-#: eine Box anlegt (Formular, Pairing-Code, Passwort-Onboarding).
+#: Device role (recipe switcher P2) — the ONE rule for every path that
+#: creates a box (form, pairing code, password onboarding).
 HOST_ROLES = ("head", "worker")
 
 
 def normalise_role(value: str | None) -> str | None:
-    """Trimmt, macht klein, leer → None; jeder andere Wert ist ein Tippfehler
-    (ValueError mit Satz — pydantic macht daraus ein 422)."""
+    """Trims, lower-cases, empty → None; any other value is a typo
+    (ValueError with a sentence — pydantic turns it into a 422)."""
     if value is None:
         return None
     value = value.strip().lower()
@@ -50,7 +50,7 @@ class Host(SQLModel, table=True):
     #   flask_wol — sleeping box woken via WoL + driven over its Flask control server
     #   local     — the MC host itself (no remote control channel)
     #   agent     — self-registered via routers/nodes.py; no inbound channel at
-    #               all, the box pushes telemetry to us (Fleet & Rezepte v2, Phase 1)
+    #               all, the box pushes telemetry to us (fleet & recipes v2, phase 1)
     kind: str = Field(max_length=32)  # ssh | flask_wol | local | agent
 
     # ssh kind (nullable for flask_wol/local)
@@ -58,7 +58,7 @@ class Host(SQLModel, table=True):
     ssh_user: str | None = Field(default=None, max_length=64)
     ssh_key_path: str | None = Field(default=None, max_length=512)  # path inside backend container/host
 
-    # Vault-backed SSH key (Fleet & Rezepte v2, Phase 2 — Auto-Onboarding).
+    # Vault-backed SSH key (fleet & recipes v2, phase 2 — Auto-Onboarding).
     # Points at a Credential(credential_type='ssh_key') holding the Fernet-
     # encrypted {private_key_pem, public_key, username} MC generated for
     # itself during onboarding (services/host_onboarding.py). ssh_key_path
@@ -109,45 +109,45 @@ class Host(SQLModel, table=True):
     enabled: bool = Field(default=True, sa_column=Column(Boolean, server_default=text("true"), nullable=False))
     ui_order: int = Field(default=0)
 
-    # ── Rezept-Umschalter P2 (Vertrag 02.09.2026) ────────────────────────────
+    # ── Recipe switcher P2 (contract 02.09.2026) ─────────────────────────────
     #
-    # role: `head` | `worker` | NULL — NUR eine Standardvorgabe für den
-    # Zweibox-Fall (welche Box im Duo per Default Head ist). Bei Ein-Box-
-    # Rezepten wird sie ignoriert, und sie sperrt nirgends etwas: die Rolle
-    # ist eine Vorbelegung, keine Regel. Werte prüft routers/hosts.py.
+    # role: `head` | `worker` | NULL — ONLY a default for the two-box case
+    # (which box is head in a duo by default). One-box recipes ignore it, and
+    # it locks nothing anywhere: the role is a preset, not a rule. Values are
+    # checked by routers/hosts.py.
     role: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
-    # fabric_ip: die Adresse, unter der die Boxen sich GEGENSEITIG erreichen
-    # (Verbund-Kabel). Getrennt von ssh_host (MC → Box) und tailscale_host
-    # (Endpunkt für Host-Agenten), weil es ein drittes Netz ist. P3 schreibt
-    # sie als HEAD_IP/WORKER_IP in die .env des Rezepts; NULL = ssh_host.
+    # fabric_ip: the address under which the boxes reach EACH OTHER
+    # (cluster cable). Separate from ssh_host (MC → box) and tailscale_host
+    # (endpoint for host agents), because it is a third network. P3 writes it
+    # as HEAD_IP/WORKER_IP into the recipe's .env; NULL = ssh_host.
     fabric_ip: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
-    # ── Rezept-Umschalter P3: Autostart je Box (Entwurf 04.09.2026) ──────────
+    # ── Recipe switcher P3: autostart per box (draft 04.09.2026) ─────────────
     #
-    # Der EINE Schalter dafür, ob MC auf dieser Box von sich aus etwas startet.
-    # AUS (Standard) heisst: keine Wiederbelebung, egal was ausfällt — genau
-    # das, was ein Handtest auf der Box braucht. AN heisst: fällt das zuletzt
-    # über den Umschalter gestartete Rezept aus, startet MC es wieder — nur
-    # dieses eine, nie irgendeine andere Runtime auf der Box.
-    # Ersetzt den alten Trick, dafür `runtimes.enabled` umzulegen
+    # The ONE switch for whether MC starts anything on this box on its own.
+    # OFF (default) means: no revival, whatever fails — exactly what a hand
+    # test on the box needs. ON means: if the recipe last started through the
+    # switcher fails, MC starts it again — only that one, never any other
+    # runtime on the box.
+    # Replaces the old trick of flipping `runtimes.enabled` for this
     # (services/runtime_watcher._maybe_auto_recover).
     autostart_enabled: bool = Field(
         default=False,
         sa_column=Column(Boolean, server_default=text("false"), nullable=False),
     )
-    # Das zuletzt über den Umschalter gestartete Rezept (Head-Sicht). Wird bei
-    # JEDEM Rezept-Start gesetzt, auch bei Solo und auch wenn der Schalter aus
-    # ist — der Schalter entscheidet nur, ob es wieder gestartet wird.
+    # The recipe last started through the switcher (head view). Set on EVERY
+    # recipe start, also for solo and also when the switch is off — the switch
+    # only decides whether it is started again.
     autostart_recipe_slug: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
-    # Was beim letzten Versuch passiert ist — für die Kachel, als ein Satz.
-    # Getrennte Spalten statt JSON, weil die Oberfläche genau zwei Dinge zeigt:
-    # wann, und wie es ausging.
+    # What happened on the last attempt — for the tile, as one sentence.
+    # Separate columns instead of JSON, because the UI shows exactly two
+    # things: when, and how it ended.
     autostart_last_attempt_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
     autostart_last_result: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
-    # ── kind=agent (Fleet & Rezepte v2, Phase 1) ─────────────────────────────
+    # ── kind=agent (fleet & recipes v2, phase 1) ─────────────────────────────
     #
     # A self-registered box that pushes telemetry over HTTPS instead of being
     # pulled over SSH — see routers/nodes.py. `agent_token_hash` is a sha256
@@ -161,8 +161,8 @@ class Host(SQLModel, table=True):
     agent_telemetry: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     agent_version: str | None = Field(default=None, max_length=32)
 
-    # Model-weights inventory (Nachtrag 30.08.2026, für Phase 2 — "schon auf
-    # dem Gerät, kein erneuter Download"). Sent only when it changed (agent
+    # Model-weights inventory (addendum 30.08.2026, for phase 2 — "already on
+    # the device, no new download"). Sent only when it changed (agent
     # hashes its own scan result and skips the field otherwise), so this is
     # also "the last snapshot", updated independently of agent_telemetry.
     agent_inventory: list[Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
@@ -170,26 +170,27 @@ class Host(SQLModel, table=True):
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
 
-    # ── Geräte-Steuerung (Soll-Zustand statt Fernbefehl, 01.09.2026) ─────────
+    # ── Device control (desired state instead of remote command, 01.09.2026) ─
     #
-    # MC kann den node-agent nicht anrufen — er redet nur nach aussen. Also
-    # legt MC hier ab, wie das Gerät aussehen SOLL (GPU-Takt-Deckel,
-    # OOM-Wächter, min_free_kbytes, latency-tune, MTU); der Agent holt sich
-    # das mit jedem Heartbeat ab und gleicht ab. Fehlt ein Feld im
-    # desired_state, hat MC dazu keine Meinung und der Agent lässt es in Ruhe.
+    # MC cannot call the node-agent — it only talks outward. So MC stores
+    # here how the device SHOULD look (GPU clock cap, OOM watcher,
+    # min_free_kbytes, latency-tune, MTU); the agent picks it up with every
+    # heartbeat and reconciles. If a field is missing from desired_state, MC
+    # has no opinion on it and the agent leaves it alone.
     agent_desired_state: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON, nullable=True)
     )
-    # Der vom Gerät gemeldete IST-Zustand — letzter Schnappschuss, wie
-    # agent_telemetry. Getrennt davon, weil er nur mit Agenten ab der
-    # Steuerungs-Version kommt: ein alter Agent lässt das Feld weg, und dann
-    # darf hier nichts überschrieben werden.
+    # The ACTUAL state reported by the device — last snapshot, like
+    # agent_telemetry. Kept separate, because it only comes from agents of the
+    # control version onwards: an old agent leaves the field out, and then
+    # nothing may be overwritten here.
     agent_device_state: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON, nullable=True)
     )
-    # Wann der Ist zuletzt gemeldet wurde. Eigene Spalte statt
-    # agent_last_seen_at, weil ein alter Agent zwar heartbeatet (last_seen
-    # frisch), aber nie einen Ist meldet — die Ampel muss das unterscheiden.
+    # When the actual state was last reported. Own column instead of
+    # agent_last_seen_at, because an old agent does heartbeat (last_seen
+    # fresh) but never reports an actual state — the status light must tell
+    # the two apart.
     agent_device_state_updated_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )

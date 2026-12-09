@@ -1,24 +1,24 @@
 "use client";
 
 /**
- * TelemetryChart — Cockpit-Gruppe „Telemetry" (Spec §4.1). SVG-Diagramm der
- * letzten Stunde aus `GET /hosts/{id}/metrics/history` (Spec §6, PR 3 —
- * seit dem Rebase auf main (06.09.2026, #437 gemergt) der echte Endpoint,
- * kein Honesty-Fallback in `api.hosts.metricsHistory` mehr nötig). Ein Host,
- * der noch nie gepollt wurde, liefert trotzdem `points: []` (kein eigener
- * Sammler, der Ring füllt sich erst am laufenden 5s-Poll) — die Leerfläche
- * mit „collecting…" bleibt darum richtig, jetzt als echter Zwischenzustand
- * statt eines Fallbacks für einen fehlenden Endpoint.
+ * TelemetryChart — cockpit group "Telemetry" (spec §4.1). SVG chart of the
+ * last hour from `GET /hosts/{id}/metrics/history` (spec §6, PR 3 —
+ * since the rebase onto main (06.09.2026, #437 merged) the real endpoint,
+ * no honesty fallback in `api.hosts.metricsHistory` needed any more). A host
+ * that has never been polled still returns `points: []` (no separate
+ * collector, the ring only fills on the running 5s poll) — the empty area
+ * with "collecting…" therefore stays correct, now as a real intermediate state
+ * instead of a fallback for a missing endpoint.
  *
- * GPU-Linie + Fläche 8% (C.accent), RAM gestrichelt (C.textMuted), Temp
- * (C.warning). Alle drei auf einer gemeinsamen 0–100-Skala (GPU/RAM als
- * Prozent, Temp als roher °C-Wert) — exakt die Mockup-Vorgabe (`build-a.py
- * chart()`), keine eigene Temp-Achse.
+ * GPU line + area 8% (C.accent), RAM dashed (C.textMuted), temp
+ * (C.warning). All three on a common 0–100 scale (GPU/RAM as
+ * percent, temp as raw °C value) — exactly the mockup spec (`build-a.py
+ * chart()`), no separate temp axis.
  *
- * KEINE Fan-Prozentzahl in der Legende: `HostMetricsHistoryPoint.fan` kommt
- * vom Backend-Vertrag mit, aber `DeviceState` (die einzige heute wirklich
- * befüllte Quelle) trägt keinen Fan-Wert — eine erfundene Zahl wäre die
- * gleiche Lüge, die HeatStrip/ModeList schon vermeiden.
+ * NO fan percentage in the legend: `HostMetricsHistoryPoint.fan` comes
+ * with the backend contract, but `DeviceState` (the only source actually
+ * populated today) carries no fan value — an invented number would be the
+ * same lie that HeatStrip/ModeList already avoid.
  */
 
 import { useQuery } from "@tanstack/react-query";

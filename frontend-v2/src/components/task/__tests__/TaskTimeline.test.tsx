@@ -95,8 +95,11 @@ describe("TaskTimeline", () => {
     // Individual reminder rows are hidden until asked for.
     expect(screen.queryByText(/Blocked-Reminder:/)).not.toBeInTheDocument();
 
+    // Each row shows the catalog label in the UI language, not the backend's
+    // finished (English/German mixed) sentence.
     fireEvent.click(screen.getByRole("button", { name: "Show each" }));
-    expect(screen.getAllByText(/Blocked-Reminder:/)).toHaveLength(3);
+    expect(screen.getAllByText("Blocked reminder")).toHaveLength(3);
+    expect(screen.queryByText(/Blocked-Reminder:/)).not.toBeInTheDocument();
   });
 
   it("has no inner scroll box (the panel scrolls, not the list)", () => {

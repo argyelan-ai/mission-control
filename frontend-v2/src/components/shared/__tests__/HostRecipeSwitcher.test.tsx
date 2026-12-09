@@ -1,20 +1,20 @@
 /**
- * HostRecipeSwitcher — der eine Rezept-Umschalter je Box (Vertrag 02.09.2026).
+ * HostRecipeSwitcher — the one recipe switcher per box (contract 02.09.2026).
  *
- * Abgedeckt:
- *   1. zwei Gruppen nach topology.nodes, Reihenfolge laufend → startbar → grau
- *   2. grau = startable:false mit reason als Satz IN der Zeile (kein Tooltip)
- *   3. laufendes Rezept markiert und nicht anklickbar
- *   4. belegte Boxen sichtbar (busy_hosts)
- *   5. Klick → Bestätigen → POST start mit host id + slug; „startet …" bis
- *      die Liste running meldet
- *   6. Fehler (409) bleibt als Satz stehen, bis er weggeklickt wird
- *   7. Zweibox-Rezept gesperrt mit dem Grund vom Backend
- *   8. leere Liste: Auslöser bleibt, Liste sagt es (Kachel) / versteckt
- *      sich (Panel, hideWhenEmpty)
+ Covered:
+ *   1. two groups by topology.nodes, order running → startable → grey
+ *   2. grey = startable:false with the reason as a sentence IN the row (no tooltip)
+ *   3. running recipe marked and not clickable
+ 4. busy boxes visible (busy_hosts)
+ *   5. click → confirm → POST start with host id + slug; "starting …" until
+ *      the list reports running
+ *   6. error (409) stays as a sentence until it is clicked away
+ *   7. two-box recipe locked with the reason from the backend
+ *   8. empty list: trigger stays, the list says so (tile) / hides
+ *      itself (panel, hideWhenEmpty)
  *
- * Sabotage-Probe (manuell gefahren): `disabled={r.running || !r.startable}`
- * auf `disabled={false}` gesetzt → Tests 2, 3 und 7 fallen.
+ Sabotage probe (run manually): `disabled={r.running || !r.startable}`
+ * set to `disabled={false}` → tests 2, 3 and 7 fail.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -113,7 +113,7 @@ describe("HostRecipeSwitcher", () => {
     expect(grey).toBeDisabled();
     expect(grey).not.toHaveAttribute("title");
     expect(screen.getByTestId("recipe-reason-recipe-grey")).toHaveTextContent("Start command missing");
-    // Ein startbares Rezept trägt keinen Grund.
+    // A startable recipe carries no reason.
     expect(screen.queryByTestId("recipe-reason-recipe-y")).not.toBeInTheDocument();
   });
 
@@ -144,12 +144,12 @@ describe("HostRecipeSwitcher", () => {
     await act(async () => { screen.getByTestId("recipe-confirm-start").click(); });
     await waitFor(() => expect(start).toHaveBeenCalledWith("box-a", "recipe-y"));
 
-    // Der Befehl ist raus, die Quelle meldet Recipe Y aber noch nicht als
-    // laufend → „startet …", und der Auslöser behauptet nichts.
+    // The command is out, but the source does not report recipe Y as
+    // running yet → "starting …", and the trigger claims nothing.
     expect(screen.getByTestId("recipe-starting")).toHaveTextContent("starting Recipe Y …");
     expect(screen.queryByTestId("recipe-dropdown-trigger")).not.toBeInTheDocument();
 
-    // Erst wenn die Liste umschlägt, endet der Zwischenzustand.
+    // Only when the list flips does the intermediate state end.
     recipes.mockResolvedValue(
       FIXTURE.map((r) => ({ ...r, running: r.slug === "recipe-y" })),
     );
@@ -169,14 +169,14 @@ describe("HostRecipeSwitcher", () => {
     await act(async () => { screen.getByTestId("recipe-confirm-start").click(); });
 
     const err = await screen.findByTestId("recipe-start-error");
-    // Der Satz aus `detail`, nicht das JSON drumherum.
+    // The sentence from `detail`, not the JSON around it.
     expect(err).toHaveTextContent("Start failed: Port 8888 on this box is busy");
     expect(err).not.toHaveTextContent("detail");
-    // Kein Fake-Zustand nach dem Fehler: weder „startet …" noch „läuft".
+    // No fake state after the error: neither "starting …" nor "running".
     expect(screen.queryByTestId("recipe-starting")).not.toBeInTheDocument();
     expect(screen.getByTestId("recipe-dropdown-trigger")).toHaveTextContent("Recipe X");
 
-    // Bleibt stehen, bis der Operator sie schliesst.
+    // Stays until the operator closes it.
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.getByTestId("recipe-start-error")).toBeInTheDocument();
     await act(async () => { screen.getByLabelText("Dismiss message").click(); });
@@ -210,9 +210,9 @@ describe("HostRecipeSwitcher", () => {
     unmount();
 
     renderWithQuery(<HostRecipeSwitcher hostId="box-a" hideWhenEmpty />);
-    // Auf das Verschwinden WARTEN statt einen Mikro-Tick zu raten: unter
-    // CI-Last brauchte TanStack mehr als einen Tick bis zum Re-Render — der
-    // Test fiel 2× auf einem Branch ohne Frontend-Änderung (03.09.2026).
+    // WAIT for the disappearance instead of guessing a micro-tick: under
+    // CI load TanStack needed more than one tick to re-render — the
+    // test failed 2× on a branch without frontend changes (03.09.2026).
     await waitFor(() => expect(api.hosts.recipes).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByTestId("host-recipe-switcher")).not.toBeInTheDocument());
   });
@@ -223,17 +223,17 @@ describe("HostRecipeSwitcher", () => {
     expect(await screen.findByTestId("recipe-load-error")).toHaveTextContent("Could not load recipes: API 500: boom");
   });
 
-  // Runtimes-Bühne v2 (Live-Sichtprüfung 06.09.2026): der Auslöser braucht auf
-  // der Bühne einen Handlungs-Text ("Switch model"/"Start model"/"Other
-  // model") statt des laufenden Rezeptnamens — der steht dort schon im
+  // Runtimes stage v2 (live visual check 06.09.2026): on the stage the trigger needs
+  // an action text ("Switch model"/"Start model"/"Other
+  // model") instead of the running recipe name — which already sits there in the
   // Kartentitel.
   it("label overrides the running-recipe name in the trigger", async () => {
     renderWithQuery(<HostRecipeSwitcher hostId="box-a" servingName="Engine X" label="Switch model" />);
     const trigger = await screen.findByTestId("recipe-dropdown-trigger");
     expect(trigger).toHaveTextContent("Switch model");
     expect(trigger).not.toHaveTextContent("Engine X");
-    // Mit eigenem Label steht kein Statuspunkt mehr davor — er begleitete
-    // den Rezeptnamen, nicht die Handlung.
+    // With its own label no status dot stands in front of it any more — it accompanied
+    // the recipe name, not the action.
     expect(trigger.querySelector("span.w-1\\.5.h-1\\.5")).toBeNull();
   });
 

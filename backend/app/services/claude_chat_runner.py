@@ -824,6 +824,17 @@ async def _kill_chat_window(slug: str, chat_id: str) -> bool:
     return True
 
 
+async def close_chat(slug: str, chat_id: str) -> bool:
+    """Closes one further chat's window at once: its chat was deleted in the
+    chat list (``routers/chat_record.delete_record_chat``). A turn running
+    there ends, and the chat stops counting against
+    :data:`MAX_WORKING_CHATS`. The session file stays, so a restore resumes
+    it on the next prompt. Under the agent's open lock, like every other
+    close. True when a window was there and closed."""
+    async with _open_lock(slug):
+        return await _kill_chat_window(slug, chat_id)
+
+
 async def _make_room(slug: str, chat_id: str, names: set[str]) -> set[str]:
     """Before a new chat process: at most :data:`MAX_WARM_CHATS` open over
     all agents. Closes the least recently active chat that is neither

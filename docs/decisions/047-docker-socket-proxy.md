@@ -1,59 +1,60 @@
-# ADR-047: Docker-Socket-Zugriff nur über filternden Proxy
+# ADR-047: Docker socket access only through a filtering proxy
 
 **Status:** Accepted (2026-07-02)
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Der Runtime-Switch (ADR-027/028) braucht Docker-API-Zugriff aus dem
-Backend-Container: `docker compose up --force-recreate` für
-Cross-Image-Switches, `docker exec tmux respawn-window` für
-Same-Image-Switches, `docker inspect/restart` für Health/Env-Refresh.
+## Context
 
-Bisher war dafür `/var/run/docker.sock` rw in den Backend-Container
-gemountet (+ `group_add: "0"`). Das ist die bekannteste Docker-
-Sicherheitsfalle: Der Socket ist ungefiltert root-äquivalent auf dem
-Host — jede RCE im Backend (FastAPI, ~50 Router) wird zur
-Host-Übernahme (privilegierter Container, Host-FS-Mount, beliebige
-Images). Für ein Open-Source-Projekt, das Fremde auf ihren Maschinen
-betreiben, ist das der erste berechtigte Kritikpunkt.
+The runtime switch (ADR-027/028) needs Docker API access from the
+backend container: `docker compose up --force-recreate` for
+cross-image switches, `docker exec tmux respawn-window` for
+same-image switches, `docker inspect/restart` for health/env refresh.
 
-## Entscheidung
+Until now, `/var/run/docker.sock` was mounted rw into the backend container
+for this (+ `group_add: "0"`). That is the best-known Docker
+security trap: the socket is unfiltered root-equivalent on the
+host — any RCE in the backend (FastAPI, ~50 routers) becomes a
+host takeover (privileged container, host FS mount, arbitrary
+images). For an open-source project that strangers run on their machines,
+this is the first legitimate point of criticism.
 
-Neuer Compose-Service **`docker-socket-proxy`**
-(`tecnativa/docker-socket-proxy`, HAProxy-basierter API-Filter):
+## Decision
 
-- Nur der Proxy mountet den Socket (read-only auf File-Ebene).
-- Whitelist exakt der von MC genutzten API-Familien: `CONTAINERS`,
+New compose service **`docker-socket-proxy`**
+(`tecnativa/docker-socket-proxy`, HAProxy-based API filter):
+
+- Only the proxy mounts the socket (read-only at file level).
+- Whitelist of exactly the API families MC uses: `CONTAINERS`,
   `IMAGES`, `NETWORKS`, `VOLUMES`, `EXEC`, `INFO`, `POST` (+
   `ALLOW_START/STOP/RESTARTS`). `BUILD`, `SWARM`, `SYSTEM` etc.
-  bleiben geblockt — Image-Builds laufen per Design auf dem Host
+  stay blocked — image builds run on the host by design
   (`scripts/build-agent-images.sh`).
-- Kein `ports:`-Eintrag — der Proxy ist nur im internen Compose-Netz
-  erreichbar.
-- Backend: Socket-Mount + `group_add: "0"` entfernt,
-  `DOCKER_HOST=tcp://docker-socket-proxy:2375` gesetzt. docker-CLI und
-  compose-CLI respektieren `DOCKER_HOST`; alle Subprozesse erben
-  `os.environ` (der einzige custom-env-Callsite,
-  `docker_agent_sync.py`, kopiert `os.environ`).
+- No `ports:` entry — the proxy is reachable only in the internal compose network.
+- Backend: socket mount + `group_add: "0"` removed,
+  `DOCKER_HOST=tcp://docker-socket-proxy:2375` set. The docker CLI and
+  compose CLI respect `DOCKER_HOST`; all subprocesses inherit
+  `os.environ` (the only custom-env call site,
+  `docker_agent_sync.py`, copies `os.environ`).
 
-## Konsequenzen
+## Consequences
 
-- Backend-RCE ≠ Host-Root mehr. Angreifer kann weiterhin MC-Container
-  steuern (Container-Lifecycle bleibt mächtig — siehe SECURITY.md),
-  aber nicht mehr via `/containers/create` mit Host-Mounts + privileged
-  ausbrechen? Doch — **Einschränkung ehrlich benannt:** `POST` +
-  `CONTAINERS` erlaubt Container-Create mit beliebigen Binds. Der
-  Proxy reduziert die Angriffsfläche (kein Build/Swarm/System, kein
-  roher Socket), ist aber keine vollständige Privilege-Boundary.
-  Vollständige Isolation bräuchte einen eigenen Broker mit
-  Request-Body-Validierung — bewusst vertagt (Aufwand vs. Nutzen,
-  Threat-Model ist "trusted network").
-- Ein zusätzlicher (winziger, ~10 MB) Always-on-Service.
-- Fresh-Boot-E2E im CI bootet den Proxy mit (depends_on backend).
+- Backend RCE ≠ host root any more. An attacker can still control MC containers
+  (container lifecycle remains powerful — see SECURITY.md),
+  but can no longer break out via `/containers/create` with host mounts + privileged
+  — or can they? Yes, they can — **limitation stated honestly:** `POST` +
+  `CONTAINERS` allows container create with arbitrary binds. The
+  proxy reduces the attack surface (no build/swarm/system, no
+  raw socket), but is not a complete privilege boundary.
+  Complete isolation would need a dedicated broker with
+  request body validation — deliberately postponed (effort vs. benefit,
+  threat model is "trusted network").
+- One additional (tiny, ~10 MB) always-on service.
+- Fresh-boot E2E in CI boots the proxy too (depends_on backend).
 
-## Verifikation
+## Verification
 
-Live-Proof 2026-07-02: Cross-Image-Runtime-Switch (Sparky omp ↔
-qwen-general, `compose up --force-recreate` durch den Proxy) plus
-Same-Image-Respawn und Sessions-Terminal (`docker exec`) — alle Pfade
-funktionieren mit `DOCKER_HOST` über den Proxy.
+Live proof 2026-07-02: cross-image runtime switch (Sparky omp ↔
+qwen-general, `compose up --force-recreate` through the proxy) plus
+same-image respawn and sessions terminal (`docker exec`) — all paths
+work with `DOCKER_HOST` via the proxy.

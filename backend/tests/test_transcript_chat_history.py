@@ -16,8 +16,8 @@ import pytest
 from app.services.transcript_adapters import adapter_for
 from app.services.transcript_chat import read_history
 
-#: Der Claude-Adapter, den diese Datei durchgehend testet. ``read_history``
-#: verlangt ihn ausdruecklich — es gibt keinen stillen Vorgabewert mehr.
+#: The Claude adapter that this file tests throughout. ``read_history``
+#: demands it explicitly — there is no silent default any more.
 CLAUDE = adapter_for(None)
 
 # ── Fixture builders ─────────────────────────────────────────────────────────
@@ -168,16 +168,16 @@ _EXPECTED_KIND_UUIDS = [
 
 
 def test_read_history_demands_an_adapter(tmp_path):
-    """Kein stiller Rueckfall auf Claude Code mehr.
+    """No silent fallback to Claude Code any more.
 
-    Der frueher eingebaute ``adapter=None`` -> ``adapter_for(None)`` gab
-    JEDEM Pfad den Claude-Parser, egal welcher Harness ihn geschrieben hat.
-    Auf einem echten omp-Transkript lieferte das NULL Ereignisse bei
-    gesetztem ``startedAt`` — eine gesund aussehende, leere Sitzung. Genau
-    die stille Falschantwort, die dieser Umbau beseitigen soll.
-    ``resolve_aliveness`` entscheidet ausserdem umgekehrt
-    (``adapter_for(agent)``); zwei widerspruechliche Rueckfaelle sind
-    schlimmer als gar keiner."""
+    The formerly built-in ``adapter=None`` -> ``adapter_for(None)`` gave
+    EVERY path the Claude parser, no matter which harness wrote it.
+    On a real omp transcript that yielded ZERO events with
+    ``startedAt`` set — a healthy-looking, empty session. Exactly
+    the silent wrong answer this rework is meant to remove.
+    ``resolve_aliveness`` also decides the other way round
+    (``adapter_for(agent)``); two contradictory fallbacks are
+    worse than none at all."""
     f = tmp_path / "s.jsonl"
     _write_jsonl(f, [_user("u1", "2026-01-01T00:00:00Z", "hallo")])
     with pytest.raises(TypeError):
@@ -437,9 +437,9 @@ def test_read_history_live_flag_stale(tmp_path):
 
 
 def test_read_history_missing_file_returns_empty_session(tmp_path):
-    """Der Vergleich ist mit Absicht auf das GANZE Dikt: er ist damit auch der
-    Waechter darueber, dass niemand still ein Feld ergaenzt, das das Frontend
-    nicht kennt. ``subagentRuns`` ist am 22.08.2026 bewusst dazugekommen."""
+    """The comparison is deliberately on the WHOLE dict: it is thus also
+    the guard against anyone silently adding a field that the frontend
+    does not know. ``subagentRuns`` was deliberately added on 22.08.2026."""
     result = read_history(tmp_path / "does-not-exist.jsonl", limit=200, adapter=CLAUDE)
 
     assert result == {
@@ -452,9 +452,9 @@ def test_read_history_missing_file_returns_empty_session(tmp_path):
 
 
 def test_read_history_carries_the_subagent_runs_of_that_session(tmp_path):
-    """Die Lauf-Liste kommt mit dem Verlauf, nicht ueber einen zweiten Abruf —
-    die Oberflaeche braucht sie im selben Moment, in dem sie die Agent-Karten
-    zeichnet."""
+    """The run list comes with the history, not via a second fetch —
+    the UI needs it at the same moment it
+    draws the agent cards."""
     session = tmp_path / "sess.jsonl"
     session.write_text('{"type":"user"}\n', encoding="utf-8")
     subdir = tmp_path / "sess" / "subagents"

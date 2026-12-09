@@ -114,11 +114,11 @@ async def test_stopped_task_not_reactivated_by_telegram_resolve(make_board, make
 
 @pytest.mark.asyncio
 async def test_stopped_task_can_still_be_rejected_via_telegram(make_board, make_agent, make_task):
-    """Gegenrichtung zur Gegenrichtung (W1, PR #563 review): der Guard
-    haengt bewusst an status == "approved". Faellt diese Bedingung weg,
-    greift er auch auf "reject" -- und eine gestoppte Karte liesse sich
-    per Telegram nicht mehr abbrechen. Genau der Weg, den der Operator
-    nach einem Stop vom Telefon aus braucht.
+    """Counter-direction to the counter-direction (W1, PR #563 review): the guard
+    deliberately hangs on status == "approved". If this condition goes away,
+    it also applies to "reject" -- and a stopped card could no longer be
+    aborted via Telegram. Exactly the way the operator needs
+    from the phone after a stop.
     """
     from app.services.operations import stop_task_run
 
@@ -136,7 +136,7 @@ async def test_stopped_task_can_still_be_rejected_via_telegram(make_board, make_
         fresh = await s.get(Task, task.id)
         assert fresh.status == "failed", fresh.status
         assert fresh.assigned_agent_id is None, (
-            "apply_terminal_unassign muss auch auf der gestoppten Karte laufen"
+            "apply_terminal_unassign must also run on the stopped card"
         )
 
 
@@ -178,14 +178,14 @@ async def test_stopped_task_callback_reports_held_not_generic_conflict(
 
     mock_answer.assert_awaited_once()
     _callback_id, answer_text = mock_answer.await_args.args
-    assert "gestoppt" in answer_text and "gehalten" in answer_text, answer_text
-    assert "zwischenzeitlich" not in answer_text, (
+    assert "stopped" in answer_text and "held" in answer_text, answer_text
+    assert "in the meantime" not in answer_text, (
         f"must not fall back to the task_conflict wording: {answer_text!r}"
     )
 
     mock_update.assert_awaited_once()
     resolver_note = mock_update.await_args.kwargs.get("resolver_note", "")
-    assert "gestoppt/gehalten" in resolver_note, resolver_note
+    assert "stopped/held" in resolver_note, resolver_note
 
 
 @pytest.mark.asyncio

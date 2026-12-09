@@ -378,9 +378,9 @@ async def test_self_review_prevention(client, fake_redis):
         task_status="review", task_assigned_to="developer", with_reviewer=False,
     )
 
-    # Kein _find_reviewer-Mock: der Autor-Ausschluss steckt JETZT in der
-    # echten Auswahl (dispatch.find_agent_by_role exclude_agent_id) — genau
-    # die soll dieser Test ueben.
+    # No _find_reviewer mock: the author exclusion now lives in the
+    # real selection (dispatch.find_agent_by_role exclude_agent_id) — exactly
+    # that is what this test is meant to exercise.
     with patch("app.services.task_lifecycle.emit_event", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             task = await s.get(data["task"].__class__, data["task"].id)
@@ -706,10 +706,10 @@ async def test_review_safeguard_uses_corrected_status_for_pipeline_sync(client, 
 
 @pytest.mark.asyncio
 async def test_user_patch_review_excludes_assigned_author(auth_client, fake_redis):
-    """UI-Pfad (User setzt review): der zugewiesene Developer (Autor des
-    Works) wird als Autor an handle_review_handoff durchgereicht und kann
-    nicht zum eigenen Reviewer werden — auch wenn er der einzige
-    Reviewer-Role-Agent ist (Warning 2, PR #148)."""
+    """UI path (user sets review): the assigned developer (author of the
+    work) is passed through as the author to handle_review_handoff and cannot
+    become their own reviewer — even if they are the only
+    reviewer-role agent (warning 2, PR #148)."""
     from app.models.agent import Agent
     from app.models.task import Task
 
@@ -753,8 +753,8 @@ async def test_user_patch_review_excludes_assigned_author(auth_client, fake_redi
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         updated = await s.get(Task, task_id)
         assert updated.status == "review"
-        # Autor bleibt zugewiesen (kein Self-Review-Dispatch): die Karte ist
-        # NICHT auf den Autor als Reviewer gewechselt und hat keinen
-        # review_handoff-Intent.
+        # Author stays assigned (no self-review dispatch): the card has
+        # NOT switched to the author as reviewer and has no
+        # review_handoff intent.
         assert updated.assigned_agent_id == author_id
         assert updated.dispatch_intent != "review_handoff"

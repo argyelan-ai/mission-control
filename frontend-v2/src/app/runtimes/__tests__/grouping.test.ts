@@ -113,7 +113,7 @@ describe("groupRuntimes", () => {
     expect(sparkGroup?.workerOf).toBeUndefined();
   });
 
-  it("a host that is worker of TWO verbünde shows the one that is running (05.09.2026)", () => {
+  it("a host that is worker of TWO Verbund clusters shows the one that is running (2026-09-05)", () => {
     const beta = makeHost({ slug: "beta", display_name: "Beta", kind: "agent" });
     const member = { host_id: "beta", slug: "beta", display_name: "Beta", role: "worker" as const, node_rank: 1 };
     const stopped = makeRuntime({
@@ -124,7 +124,7 @@ describe("groupRuntimes", () => {
       slug: "ds-verbund", display_name: "DeepSeek Verbund", state: "ready", ui_order: 2,
       host: { id: "spark", slug: "spark", display_name: "Spark" }, member_hosts: [member],
     });
-    // Reihenfolge der Liste darf keine Rolle spielen — der laufende gewinnt.
+    // The order of the list must not matter — the running one wins.
     const g = groupRuntimes([stopped, running], [spark, beta]);
     expect(g.hosts.find((hg) => hg.host.slug === "beta")?.workerOf?.runtimeId).toBe("ds-verbund");
   });
@@ -165,8 +165,8 @@ describe("panelCapabilities", () => {
     });
   });
 
-  // Rezept-Umschalter (Vertrag 02.09.2026): das Gate ist „hat eine Box",
-  // nicht „ist ein bestimmter runtime_type" — sonst wäre es Hardcodierung.
+  // Recipe switcher (contract 2026-09-02): the gate is "has a box",
+  // not "is a specific runtime_type" — otherwise it would be hard-coding.
   it("recipeSwitcher follows the host binding, not the runtime_type", () => {
     const host = { id: "box-a", slug: "box-a", display_name: "Box A" };
     expect(panelCapabilities(makeRuntime({ runtime_type: "lmstudio", host })).recipeSwitcher).toBe(true);
@@ -254,11 +254,11 @@ describe("pickServing", () => {
   });
 });
 
-// ── Slot-Runtime (ADR-078) ────────────────────────────────────────────────
-// Die Slot-Zeile ist die feste „Box-URL" einer Head-Box: die Agenten hängen
-// an ihr, sie folgt dem Modell, das gerade läuft, und sie wird nie gestartet
-// oder umgeschaltet. Sie behält ihre host_id — dass sie damit UNTER ihrer Box
-// steht und nicht bei „ohne Box", ist die Zusage, die diese Tests festhalten.
+// ── Slot runtime (ADR-078) ────────────────────────────────────────────────
+// The slot row is the fixed "box URL" of a head box: the agents hang
+// on it, it follows the model that is currently running, and it is never started
+// or switched. It keeps its host_id — that it therefore sits UNDER its box
+// and not under "no box" is the promise these tests pin down.
 describe("Slot-Runtime", () => {
   const boxA = makeHost({ slug: "box-a", display_name: "BOX-A", ui_order: 1 });
   const boxARef = { id: "box-a", slug: "box-a", display_name: "BOX-A" };
@@ -279,7 +279,7 @@ describe("Slot-Runtime", () => {
       ...over,
     });
 
-  it("gruppiert die Slot-Zeile unter ihrer Box, nicht bei 'ohne Box'", () => {
+  it("groups the slot row under its box, not under 'no box'", () => {
     const slot = makeSlot();
     const recipe = makeRuntime({ slug: "recipe-x", ui_order: 5, host: boxARef });
     const g = groupRuntimes([slot, recipe], [boxA]);
@@ -288,9 +288,9 @@ describe("Slot-Runtime", () => {
     expect(g.hosts[0].runtimes.map((r) => r.slug)).toContain("box-a-slot");
   });
 
-  it("pickServing zeigt das Rezept, nie die Slot-Zeile", () => {
-    // Beide antworten am selben Endpunkt, beide sind "ready", und die
-    // Slot-Zeile hat ui_order 0 — ohne Ausschluss würde sie die Bühne kapern.
+  it("pickServing shows the recipe, never the slot row", () => {
+    // Both answer at the same endpoint, both are "ready", and the
+    // slot row has ui_order 0 — without exclusion it would hijack the stage.
     const slot = makeSlot({ state: "ready" });
     const recipe = makeRuntime({ slug: "recipe-x", state: "ready", ui_order: 5, host: boxARef });
     const live: Record<string, RuntimeLiveStatus> = {
@@ -301,7 +301,7 @@ describe("Slot-Runtime", () => {
     expect(pickServing(g.hosts[0], live)?.slug).toBe("recipe-x");
   });
 
-  it("pickServing bleibt null, wenn NUR die Slot-Zeile erreichbar ist", () => {
+  it("pickServing stays null when ONLY the slot row is reachable", () => {
     const slot = makeSlot({ state: "ready" });
     const live: Record<string, RuntimeLiveStatus> = {
       "box-a-slot": { reachable: true, served_model: "m", latency_ms: 3, last_probe_at: "", consecutive_failures: 0, drift: false },
@@ -310,7 +310,7 @@ describe("Slot-Runtime", () => {
     expect(pickServing(g.hosts[0], live)).toBeNull();
   });
 
-  it("pickSlot findet die Slot-Zeile der Box — und nur sie", () => {
+  it("pickSlot finds the slot row of the box — and only it", () => {
     const slot = makeSlot();
     const recipe = makeRuntime({ slug: "recipe-x", ui_order: 5, host: boxARef });
     const g = groupRuntimes([slot, recipe], [boxA]);
@@ -318,7 +318,7 @@ describe("Slot-Runtime", () => {
     expect(pickSlot({ host: boxA, runtimes: [recipe] })).toBeNull();
   });
 
-  it("panelCapabilities gibt der Slot-Zeile keine Knöpfe", () => {
+  it("panelCapabilities gives the slot row no buttons", () => {
     const caps = panelCapabilities(makeSlot());
     expect(caps.lifecycle).toBe(false);
     expect(caps.recipeSwitcher).toBe(false);
@@ -328,9 +328,9 @@ describe("Slot-Runtime", () => {
     expect(caps.wake).toBe(false);
   });
 
-  it("panelCapabilities sperrt auch bei falsch gesetzten Flags in der DB", () => {
-    // Sabotage-Probe: autostart_supported=true, power_managed, lmstudio-Typ.
-    // Am is_slot-Riegel muss trotzdem jeder Knopf aus bleiben.
+  it("panelCapabilities locks even with wrongly set flags in the DB", () => {
+    // Sabotage probe: autostart_supported=true, power_managed, lmstudio type.
+    // The is_slot latch must still keep every button off.
     const caps = panelCapabilities(
       makeSlot({ autostart_supported: true, power_managed: true, runtime_type: "lmstudio" })
     );

@@ -86,7 +86,7 @@ async def test_brain_plain_text_no_tools():
 async def test_brain_executes_tool_then_answers():
     http = _FakeHTTP([
         _assistant_tool_call("create_task", {"title": "Deploy prod", "priority": "high"}),
-        _assistant_text("Task „Deploy prod“ für Boss angelegt."),
+        _assistant_text("Task \"Deploy prod\" created for the boss."),
     ])
     client = AsyncMock()
     client.create_task = AsyncMock(return_value={"ok": True, "task_id": "t42", "assigned_to": "Boss"})
@@ -148,7 +148,7 @@ async def test_brain_forces_final_answer_after_max_iters():
     catch-up call must force tool_choice='none' so the operator always gets text."""
     http = _FakeHTTP([
         _assistant_tool_call("list_open_tasks", {}),  # consumed in the single loop pass
-        _assistant_text("Ok, hier ist die Zusammenfassung."),  # forced final answer
+        _assistant_text("Ok, here is the summary."),  # forced final answer
     ])
     client = AsyncMock()
     client.list_open_tasks = AsyncMock(return_value={"ok": True, "count": 0, "tasks": []})
@@ -158,7 +158,7 @@ async def test_brain_forces_final_answer_after_max_iters():
     )
     result = await brain.respond("was ist offen?")
 
-    assert result.text == "Ok, hier ist die Zusammenfassung."
+    assert result.text == "Ok, here is the summary."
     # First call auto, final catch-up call forces tool_choice="none".
     assert http.calls[0]["json"]["tool_choice"] == "auto"
     assert http.calls[1]["json"]["tool_choice"] == "none"

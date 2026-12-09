@@ -1,9 +1,9 @@
 name: Release Images
 
-# Baut + pusht die offiziellen Images nach GHCR, damit Nutzer pullen statt
-# lokal bauen (Install-Zeit ~10min -> ~1min, halbe Fehlerklasse weg).
-# Laeuft NUR im oeffentlichen Repo: im privaten Dev-Repo haette GITHUB_TOKEN
-# keine Schreibrechte auf ghcr.io/argyelan-ai/* und jeder Tag-Push waere rot.
+# Builds + pushes the official images to GHCR so users pull instead of
+# building locally (install time ~10min -> ~1min, half the error class gone).
+# Runs ONLY in the public repo: in the private dev repo GITHUB_TOKEN would have
+# no write access to ghcr.io/argyelan-ai/* and every tag push would be red.
 #
 # Three stages, so a broken or unapproved image can never land under a tag
 # users pull (ADR-094 decision 5):
@@ -66,20 +66,20 @@ jobs:
         if: matrix.agent_prep == true
         run: ./scripts/build-agent-images.sh --sync-only
 
-      # Plattenplatz-Preflight vor jedem Image-Build dieses Matrix-Jobs.
+      # Disk space preflight before every image build of this matrix job.
       #
-      # Warum ein eigener Step und nicht im Build selbst:
-      # docker/build-push-action ist eine Action, kein Shell-Skript — die
-      # Karte verlangt den Preflight aber in JEDEM Bau-Weg, und dieser Job ist
-      # einer (hier entstehen die veroeffentlichten Images). Die Lib wird
-      # gesourct und direkt aufgerufen; `mc_disk_preflight` gibt 1 zurueck und
-      # bricht den Step damit rot ab. Die Cache-Begrenzung folgt am Ende des
-      # Jobs.
+      # Why a separate step and not inside the build itself:
+      # docker/build-push-action is an action, not a shell script — the
+      # card demands the preflight in EVERY build path, and this job is
+      # one (the published images are made here). The lib is
+      # sourced and called directly; `mc_disk_preflight` returns 1 and
+      # thereby aborts the step red. The cache cap follows at the end of the
+      # job.
       - name: Disk preflight
-        # BUILD_MIN_FREE_GB=5: hosted Runner haben ~14 GB frei, die lokale
-        # 15-GB-Schwelle wuerde den Release-Bau garantiert und falsch
-        # verweigern. Kein Job-weites env — diese Workflow hat keinen
-        # Lib-Test-Step, aber die Bindung an den Build-Step bleibt richtig.
+        # BUILD_MIN_FREE_GB=5: hosted runners have ~14 GB free, the local
+        # 15 GB threshold would refuse the release build for sure and wrongly.
+        # No job-wide env — this workflow has no
+        # lib-test step, but the binding to the build step stays right.
         env:
           BUILD_MIN_FREE_GB: "5"
         run: |
@@ -114,7 +114,7 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ matrix.context }}
-          # arm64 fuer Mac-/Pi-Self-Hoster, amd64 fuer den Rest.
+          # arm64 for Mac/Pi self-hosters, amd64 for the rest.
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -152,11 +152,11 @@ jobs:
             done
           fi
 
-      # Cache begrenzen — nur nach einem erfolgreichen Push (ein Fehlschlag
-      # oben bricht den Job vorher ab, der Layer-Cache bleibt fuer den Retry).
-      # Der Runner ist fluechtig; dieser Step existiert, damit der Bau-Weg
-      # dieselbe Nachbehandlung hat wie jeder lokale Weg, nicht weil hier ein
-      # Laufzeit-Cache zu retten waere.
+      # Cap the cache — only after a successful push (a failure
+      # above aborts the job earlier, the layer cache stays for the retry).
+      # The runner is ephemeral; this step exists so the build path
+      # gets the same post-processing as every local path, not because there is a
+      # runtime cache to rescue here.
       - name: Bound the build cache
         run: |
           . ./docker/shared/disk-preflight.sh

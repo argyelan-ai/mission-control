@@ -1,20 +1,20 @@
-"""`/clear` gate in docker/shared/poll.sh — Board Lead und laufender Turn.
+"""`/clear` gate in docker/shared/poll.sh — board lead and running turn.
 
-Incident 2026-09-18: der Lead legt seine Karten SELBST an. Jede davon kam als
-`state=new_task` zurueck, traf `task_id != LAST_DISPATCHED_TASK_ID` und feuerte
-`/clear` in den laufenden Orchestrierungs-Turn — der ganze Context des Leads
-war weg. Zwei Gruende muessen den `send-keys /clear` deshalb ueberspringen:
+Incident 2026-09-18: the lead creates its cards ITSELF. Each of them came back as
+`state=new_task`, hit `task_id != LAST_DISPATCHED_TASK_ID` and fired
+`/clear` into the running orchestration turn — the lead's entire context
+was gone. Two reasons must therefore skip the `send-keys /clear`:
 
-  * Board Lead  — Rolle aus dem Top-Level-Key `is_board_lead` der Poll-Response.
-  * laufender Turn — `detect_turn_state "$SESSION_NAME"` = `working`.
+  * board lead — role from the top-level key `is_board_lead` of the poll response.
+  * running turn — `detect_turn_state "$SESSION_NAME"` = `working`.
 
-Beide Faelle muessen den Grund LOGGEN (sonst sieht der Operator nur ein
-fehlendes /clear ohne Erklaerung), und beide duerfen nur den Clear-Triple
-ueberspringen — Dispatch, `LAST_DISPATCHED_TASK_ID` und attempt-dedup laufen
-weiter. Gegenprobe: ein Worker im idle-Turn wird weiterhin gecleart.
+Both cases must LOG the reason (otherwise the operator only sees a
+missing /clear without explanation), and both may only skip the clear triple
+— dispatch, `LAST_DISPATCHED_TASK_ID` and attempt dedup keep running.
+Control test: a worker in an idle turn is still cleared.
 
-Gleiche Harness wie test_poll_sh_guard1_done_foreign_card.py (PATH-tmux-Shim,
-POLL_SH_SOURCE_ONLY=1, Stubs fuer die UI-Proben).
+Same harness as test_poll_sh_guard1_done_foreign_card.py (PATH tmux shim,
+POLL_SH_SOURCE_ONLY=1, stubs for the UI probes).
 """
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ pytestmark = pytest.mark.skipif(
     not POLL_SH.exists(), reason="canonical poll.sh not found"
 )
 
-# run_task() schreibt /tmp/mc-context.env UNBEDINGT (hardcoded). Snapshot +
-# Restore, damit dieser Test den echten, host-geteilten Context nie ueberschreibt.
+# run_task() writes /tmp/mc-context.env UNCONDITIONALLY (hardcoded). Snapshot +
+# restore, so that this test never overwrites the real, host-shared context.
 REAL_CONTEXT_FILE = Path("/tmp/mc-context.env")
 
 
@@ -119,10 +119,10 @@ def _dispatch(
     is_board_lead: bool | None = None,
     turn_state: str = "idle",
 ) -> subprocess.CompletedProcess:
-    """Frischer Task, der die Gates erreicht: `task_id != LAST_DISPATCHED_TASK_ID`,
-    `current_task_status != in_progress`, kein Quick-Restart-Fenster; der
-    `curl` auf den vorherigen Task scheitert (example.invalid) → `prev_status`
-    leer. stdout wird GELESEN (die Grund-Log-Zeile ist der Nachweis)."""
+    """A fresh task that reaches the gates: `task_id != LAST_DISPATCHED_TASK_ID`,
+    `current_task_status != in_progress`, no quick-restart window; the
+    `curl` for the previous task fails (example.invalid) → `prev_status`
+    empty. stdout is READ (the reason log line is the proof)."""
     payload: dict = {"state": "new_task", "task": task, "my_agent_id": AGENT_A}
     if is_board_lead is not None:
         payload["is_board_lead"] = is_board_lead
@@ -136,9 +136,9 @@ def _dispatch(
 
 
 def _task() -> dict:
-    # `inbox` (nicht in_progress): nur so laeuft run_task an der
-    # "bereits in_progress"-Fruehauskunft vorbei bis zu den Gates — und genau so
-    # sieht der Incident aus, eine frisch angelegte, noch nicht geclaimte Karte.
+    # `inbox` (not in_progress): only this way does run_task get past the
+    # "already in_progress" early exit to the gates — and this is exactly
+    # what the incident looks like, a freshly created, not yet claimed card.
     return {
         "id": "t1", "board_id": "b1", "prompt": "DO X",
         "dispatch_attempt_id": "a1", "status": "inbox",
@@ -154,43 +154,43 @@ def _clear_sent(work: Path) -> bool:
 
 
 def test_board_lead_context_is_not_cleared(tmp_path):
-    """Kernfall des Incidents: Lead bekommt eine selbst angelegte Karte."""
+    """Core case of the incident: the lead gets a card it created itself."""
     work = _make_workspace(tmp_path)
     res = _dispatch(work, _task(), is_board_lead=True)
     assert res.returncode == 0, res.stderr
     assert not _clear_sent(work), (
         "Board-Lead-Gate unwirksam: /clear lief in den Orchestrierungs-Turn"
     )
-    assert "/clear UEBERSPRUNGEN (Board Lead" in res.stdout, res.stdout
+    assert "/clear SKIPPED (Board Lead" in res.stdout, res.stdout
 
 
 def test_working_turn_is_not_cleared(tmp_path):
-    """Worker im laufenden Turn (detect_turn_state=working) ebenfalls nicht."""
+    """A worker in a running turn (detect_turn_state=working) is not cleared either."""
     work = _make_workspace(tmp_path)
     res = _dispatch(work, _task(), is_board_lead=False, turn_state="working")
     assert res.returncode == 0, res.stderr
     assert not _clear_sent(work), (
         "Turn-Gate unwirksam: /clear lief in einen laufenden Turn"
     )
-    assert "Turn laeuft (detect_turn_state=working)" in res.stdout, res.stdout
+    assert "Turn running (detect_turn_state=working)" in res.stdout, res.stdout
 
 
 def test_idle_worker_context_is_still_cleared(tmp_path):
-    """Gegenprobe: ohne Lead-Rolle und ohne laufenden Turn bleibt /clear."""
+    """Control test: without lead role and without a running turn /clear stays."""
     work = _make_workspace(tmp_path)
     res = _dispatch(work, _task(), is_board_lead=False)
     assert res.returncode == 0, res.stderr
     assert _clear_sent(work), (
-        "Gegenrichtung verletzt: ein idler Worker bekommt keinen frischen Context"
+        "Opposite direction violated: an idle worker gets no fresh context"
     )
-    assert "UEBERSPRUNGEN" not in res.stdout, res.stdout
+    assert "SKIPPED" not in res.stdout, res.stdout
 
 
 def test_missing_role_key_still_clears(tmp_path):
-    """Aelteres Backend ohne den Key darf den Dispatch nicht brechen
-    (fail-open): Worker idle → /clear wie vorher."""
+    """An older backend without the key must not break the dispatch
+    (fail-open): worker idle → /clear as before."""
     work = _make_workspace(tmp_path)
     res = _dispatch(work, _task())
     assert res.returncode == 0, res.stderr
-    assert _clear_sent(work), "fehlender is_board_lead-Key hat den Clear unterdrueckt"
-    assert "UEBERSPRUNGEN" not in res.stdout, res.stdout
+    assert _clear_sent(work), "a missing is_board_lead key suppressed the clear"
+    assert "SKIPPED" not in res.stdout, res.stdout

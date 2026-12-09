@@ -66,9 +66,14 @@ describe("Knowledge landing", () => {
   });
 });
 
+function renderWithQuery(ui: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+}
+
 describe("More page", () => {
   it("reaches every page that left the main navigation", () => {
-    render(<MorePagesSection />);
+    renderWithQuery(<MorePagesSection />);
     const links = hrefs(screen.getByTestId("more-pages"));
     for (const h of ["/home", "/tasks", "/inbox", "/repos", "/schedule", "/agents", "/files"]) {
       expect(links).toContain(h);
@@ -76,13 +81,13 @@ describe("More page", () => {
   });
 
   it("no longer offers the frozen pages Office and Loops (Etappe 2; the URL still works)", () => {
-    render(<MorePagesSection />);
+    renderWithQuery(<MorePagesSection />);
     const links = hrefs(screen.getByTestId("more-pages"));
     for (const h of ["/office", "/loops"]) expect(links).not.toContain(h);
   });
 
   it("does not repeat the three tabs or Settings itself", () => {
-    render(<MorePagesSection />);
+    renderWithQuery(<MorePagesSection />);
     const links = hrefs(screen.getByTestId("more-pages"));
     for (const h of ["/sessions", "/runtimes", "/knowledge", "/settings", "/memory", "/skills"]) {
       expect(links).not.toContain(h);

@@ -1,20 +1,20 @@
-"""ADR-Gate (2026-09-16): ein PR, der ein Entscheidungsdokument aendert, darf
-nicht ohne explizite Operator-Freigabe des ADR-*Textes* gemergt werden.
+"""ADR gate (2026-09-16): a PR that changes a decision document must
+not be merged without explicit operator approval of the ADR *text*.
 
-Vorfall PR #602: `docs/decisions/084-omp-acp-harness-property.md` (loest
-ADR-081 ab) wurde per Squash-Merge auf ein gruenes *Code*-Urteil hin
-geschlossen, waehrend die Freigabe des *Textes* noch ausstand. Der PR trug null
-Reviews — nichts im System hielt fest, dass der Text je freigegeben wurde. Die
-Regel stand nur als Prosa im Handbook.
+Incident PR #602: `docs/decisions/084-omp-acp-harness-property.md` (replaces
+ADR-081) was closed by squash merge on the strength of a green *code* verdict
+while the approval of the *text* was still pending. The PR carried zero
+reviews — nothing in the system recorded that the text was ever approved. The
+rule existed only as prose in the handbook.
 
-Sabotage in BEIDE Richtungen:
-  - verbotener Fall (ADR geaendert, keine Freigabe)  → 409, Status bleibt review
-  - erlaubter Fall (nur Code im PR)                  → Status wird done
-  - erlaubter Fall (ADR-Text freigegeben)            → Status wird done
-  - Freigabe wird durch eine Textaenderung entwertet  → wieder 409
+Sabotage in BOTH directions:
+  - forbidden case (ADR changed, no approval)        → 409, status stays review
+  - allowed case (code only in the PR)               → status becomes done
+  - allowed case (ADR text approved)                 → status becomes done
+  - approval is invalidated by a text change         → 409 again
 
-Der Mutation-Guard am Ende pinnt die Kernbedingung fest: die Freigabe haengt am
-Digest des Textes, nicht am blossen Vorhandensein irgendeines Approvals.
+The mutation guard at the end pins down the core condition: the approval hangs on the
+digest of the text, not on the mere existence of some approval.
 """
 
 import uuid
@@ -43,8 +43,8 @@ from tests.conftest import test_engine
 # ── Fixtures / Helfer ────────────────────────────────────────────────────
 
 ADR_CANDIDATE = "docs/decisions/084-omp-acp-harness-property.md"
-ADR_BODY_V1 = "# ADR-084 — ACP als Eigenschaft des omp-Harness\n\nFassung 1.\n"
-ADR_BODY_V2 = "# ADR-084 — ACP als Eigenschaft des omp-Harness\n\nFassung 2.\n"
+ADR_BODY_V1 = "# ADR-084 — ACP as a property of the omp harness\n\nVersion 1.\n"
+ADR_BODY_V2 = "# ADR-084 — ACP as a property of the omp harness\n\nVersion 2.\n"
 CODE_PATH = "backend/app/services/git_service.py"
 
 
@@ -82,9 +82,9 @@ async def _card(board_id, project_id, *, pr_number: int = 602) -> Task:
     return task
 
 
-# GitHub liefert `gh pr view --json files` bei GENAU 100 Eintraegen ab — am
-# 2026-09-16 gegen PR #537 (126 Dateien) gemessen. Der Fake bildet diese Kappe
-# nach, sonst waere der Truncation-Bypass im Test nicht reproduzierbar.
+# GitHub returns `gh pr view --json files` at EXACTLY 100 entries — measured on
+# 2026-09-16 against PR #537 (126 files). The fake reproduces this cap,
+# otherwise the truncation bypass would not be reproducible in the test.
 GH_PR_VIEW_FILE_CAP = 100
 
 
@@ -95,19 +95,19 @@ def _gh(
     previous: dict[str, str] | None = None,
     page_size: int = 100,
 ):
-    """Fake `_run_cmd`: bedient die drei `gh`-Formen, die der Gate nutzt.
+    """Fake `_run_cmd`: serves the three `gh` forms the gate uses.
 
-    `files` bildet changed path → Inhalt am PR-Head ab (None = geloescht), in
-    Einfuegereihenfolge; `previous` bildet head path → Pfad vor einer
-    Umbenennung ab.
+    `files` maps changed path → content at the PR head (None = deleted), in
+    insertion order; `previous` maps head path → path before a
+    rename.
 
-    Bedient werden:
-      - `gh pr view <n> --json files` — auf GH_PR_VIEW_FILE_CAP gekappt, wie
-        das echte `gh`.
-      - `gh api repos/<repo>/pulls/<n>/files?per_page=&page=` — seitenweise,
-        `[]` hinter der letzten Seite.
-      - `gh api repos/<repo>/pulls/<n>` — Metadaten (`head.sha`).
-      - `gh api repos/<repo>/contents/<pfad>?ref=` — Dateiinhalt.
+    Served:
+      - `gh pr view <n> --json files` — capped at GH_PR_VIEW_FILE_CAP, like
+        the real `gh`.
+      - `gh api repos/<repo>/pulls/<n>/files?per_page=&page=` — page by page,
+        `[]` after the last page.
+      - `gh api repos/<repo>/pulls/<n>` — metadata (`head.sha`).
+      - `gh api repos/<repo>/contents/<pfad>?ref=` — file content.
     """
     import json
 
@@ -160,7 +160,7 @@ def _gh(
 
 
 async def _guard(task, run_cmd):
-    """Ruft den Waechter mit injiziertem `gh`-Ersatz auf (kein Netz)."""
+    """Calls the guard with an injected `gh` stand-in (no network)."""
     with patch(
         "app.services.git_service.git_service._run_cmd", new=run_cmd,
     ):
@@ -196,8 +196,8 @@ async def _seed_pair():
 
 @pytest.mark.asyncio
 async def test_adr_change_without_approval_is_rejected(fake_redis):
-    """Der Vorfall selbst: das PR aendert ein Entscheidungsdokument, es gibt
-    keine Freigabe → 409 statt Merge, und ein freigebbarer Datensatz entsteht."""
+    """The incident itself: the PR changes a decision document, there is
+    no approval → 409 instead of merge, and a resolvable record is created."""
     _board, task = await _seed_pair()
 
     from fastapi import HTTPException
@@ -219,11 +219,11 @@ async def test_adr_change_without_approval_is_rejected(fake_redis):
         ).all()
         fresh = await s.get(Task, task.id)
 
-    assert len(pending) == 1, "der Block muss eine aufloesbare Freigabe hinterlassen"
+    assert len(pending) == 1, "the block must leave a resolvable approval behind"
     assert pending[0].status == "pending"
     assert pending[0].payload["digest"] == adr_digest([(ADR_CANDIDATE, ADR_BODY_V1)])
-    assert fresh.status == "review", "der Status darf nicht auf done springen"
-    # Die Freigabe muss benennen, was freigegeben wird — nicht nur "ein PR".
+    assert fresh.status == "review", "the status must not jump to done"
+    # The approval must name what is being approved — not just "a PR".
     assert pending[0].payload["documents"] == [ADR_CANDIDATE]
 
 
@@ -232,9 +232,9 @@ async def test_adr_change_without_approval_is_rejected(fake_redis):
 
 @pytest.mark.asyncio
 async def test_code_only_pr_passes(fake_redis):
-    """Reiner Code-PR: kein Entscheidungsdokument beruehrt → kein Block.
+    """Pure code PR: no decision document touched → no block.
 
-    Ohne diese Richtung waere der Waechter ein Generalsperrer fuer jeden Merge.
+    Without this direction the guard would be a blanket blocker for every merge.
     """
     _board, task = await _seed_pair()
 
@@ -244,12 +244,12 @@ async def test_code_only_pr_passes(fake_redis):
         approvals = (
             await s.exec(select(Approval).where(Approval.task_id == task.id))
         ).all()
-    assert approvals == [], "Code-PR darf keine ADR-Freigabe anfordern"
+    assert approvals == [], "a code PR must not request an ADR approval"
 
 
 @pytest.mark.asyncio
 async def test_adr_change_with_approved_text_passes(fake_redis):
-    """Freigegebener Text → Merge erlaubt; der Waechter kehrt ohne Exception zurueck."""
+    """Approved text → merge allowed; the guard returns without an exception."""
     _board, task = await _seed_pair()
     await _approve(task, adr_digest([(ADR_CANDIDATE, ADR_BODY_V1)]))
 
@@ -258,8 +258,8 @@ async def test_adr_change_with_approved_text_passes(fake_redis):
 
 @pytest.mark.asyncio
 async def test_adr_deletion_needs_approval_too(fake_redis):
-    """Ein geloeschtes Entscheidungsdokument ist genauso entscheidungsrelevant
-    wie ein neues — der Waechter darf daran nicht vorbeilaufen."""
+    """A deleted decision document is just as decision-relevant
+    as a new one — the guard must not walk past it."""
     _board, task = await _seed_pair()
 
     from fastapi import HTTPException
@@ -269,14 +269,14 @@ async def test_adr_deletion_needs_approval_too(fake_redis):
     assert exc.value.status_code == 409
 
 
-# ── Entwertung: Freigabe gilt fuer den TEXT, nicht fuer den PR ───────────
+# ── Invalidation: approval applies to the TEXT, not to the PR ────────────
 
 
 @pytest.mark.asyncio
 async def test_editing_the_adr_after_approval_invalidates_it(fake_redis):
-    """Kernbedingung: nach der Freigabe den Text aendern → wieder gesperrt.
+    """Core condition: change the text after approval → blocked again.
 
-    Sonst waere "freigeben lassen, dann umschreiben" ein Ein-Zeilen-Bypass.
+    Otherwise "get it approved, then rewrite it" would be a one-line bypass.
     """
     _board, task = await _seed_pair()
     await _approve(task, adr_digest([(ADR_CANDIDATE, ADR_BODY_V1)]))
@@ -291,8 +291,8 @@ async def test_editing_the_adr_after_approval_invalidates_it(fake_redis):
 
 @pytest.mark.asyncio
 async def test_approval_for_a_different_task_does_not_unlock_this_one(fake_redis):
-    """Eine Freigabe ist an die Karte gebunden: ein fremdes Approval mit
-    gleichem Digest darf diesen Merge nicht oeffnen."""
+    """An approval is bound to the card: a foreign approval with the
+    same digest must not open this merge."""
     _board, task = await _seed_pair()
 
     other = await _seed_pair()
@@ -305,21 +305,21 @@ async def test_approval_for_a_different_task_does_not_unlock_this_one(fake_redis
     assert exc.value.status_code == 409
 
 
-# ── Mutation-Guards: faellt eine Bedingung weg, wird der Waechter zahnlos ─
+# ── Mutation guards: if a condition drops out, the guard becomes toothless ─
 
 
 @pytest.mark.asyncio
 async def test_mutation_guard_digest_is_content_bound(fake_redis):
-    """Mutiert man den Digest zu "irgendein Digest", ist der Waechter zahnlos.
+    """If you mutate the digest to "any digest", the guard is toothless.
 
-    Der Test pinnt fest, dass zwei verschiedene Texte verschiedene Digests
-    ergeben — die Bedingung, an der `test_editing_the_adr_...` haengt.
+    The test pins that two different texts yield different
+    digests — the condition on which `test_editing_the_adr_...` depends.
     """
     assert adr_digest([(ADR_CANDIDATE, ADR_BODY_V1)]) != adr_digest(
         [(ADR_CANDIDATE, ADR_BODY_V2)]
     )
-    # Reihenfolge der Dateien darf den Digest nicht veraendern (sonst haengt
-    # die Freigabe an der Dateiliste der GitHub-API).
+    # The order of the files must not change the digest (otherwise
+    # the approval would depend on the file list of the GitHub API).
     a = adr_digest([(ADR_CANDIDATE, ADR_BODY_V1), (CODE_PATH, "y\n")])
     b = adr_digest([(CODE_PATH, "y\n"), (ADR_CANDIDATE, ADR_BODY_V1)])
     assert a == b
@@ -327,8 +327,8 @@ async def test_mutation_guard_digest_is_content_bound(fake_redis):
 
 @pytest.mark.asyncio
 async def test_mutation_guard_verdict_never_silently_passes(fake_redis):
-    """Der Verdikt-Pfad darf nicht schlucken: eine erkannte ADR-Aenderung ohne
-    Freigabe wirft — auch wenn die Freigabe-Anlage selbst fehlschlaegt."""
+    """The verdict path must not swallow: a detected ADR change without
+    approval raises — even if creating the approval itself fails."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     task = await _card(board.id, None)
@@ -350,9 +350,9 @@ async def test_mutation_guard_verdict_never_silently_passes(fake_redis):
 
 @pytest.mark.asyncio
 async def test_unreachable_gh_passes_loudly_not_silently(fake_redis):
-    """Ist `gh` nicht erreichbar, darf der Merge nicht die ganze Board-
-    Fertigstellung sperren — aber der Durchlauf muss als Event sichtbar sein,
-    damit "kein ADR" von "nie geprueft" unterscheidbar bleibt."""
+    """If `gh` is unreachable, the merge must not block the whole board
+    completion — but the run must be visible as an event,
+    so that "no ADR" stays distinguishable from "never checked"."""
     _board, task = await _seed_pair()
 
     async def broken(*args, **kwargs):
@@ -370,8 +370,8 @@ async def test_unreachable_gh_passes_loudly_not_silently(fake_redis):
 
 @pytest.mark.asyncio
 async def test_pr_number_prefers_field_then_falls_back_to_comment(fake_redis):
-    """Die Karte traegt die PR-Nummer im Feld; fehlt sie, greift derselbe
-    Kommentar-Marker, den die Merge-Helfer nutzen (Pitfall H)."""
+    """The card carries the PR number in the field; if it is missing, the same
+    comment marker that the merge helpers use applies (Pitfall H)."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     from_field = await _card(board.id, None, pr_number=148)
@@ -396,27 +396,27 @@ async def test_pr_number_prefers_field_then_falls_back_to_comment(fake_redis):
 
 @pytest.mark.asyncio
 async def test_card_without_project_is_out_of_scope(fake_redis):
-    """Karte ohne Projekt → kein Merge-Pfad → kein Block, kein gh-Aufruf."""
+    """Card without a project → no merge path → no block, no gh call."""
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
     task = await _card(board.id, None, pr_number=602)
 
     async def forbidden(*args, **kwargs):
-        raise AssertionError("ohne Projekt darf kein gh-Aufruf erfolgen")
+        raise AssertionError("no gh call may happen without a project")
 
     await _guard(task, forbidden)
 
 
-# ── Der Waechter sitzt vor dem Commit, nicht im schluckenden Merge-Block ─
+# ── The guard sits before the commit, not in the swallowing merge block ─
 
 
 @pytest.mark.asyncio
 async def test_agent_patch_done_is_blocked_before_the_status_commits(client, fake_redis):
-    """Ende-zu-Ende am PATCH-Pfad: der Agent setzt done auf einer Karte mit
-    ADR-PR → 409 UND der Status bleibt review.
+    """End to end on the PATCH path: the agent sets done on a card with
+    ADR PR → 409 AND the status stays review.
 
-    Das ist die eigentliche Anforderung: eine Ablehnung, die den Zustand nicht
-    heimlich doch aendert, ist keine Ablehnung.
+    That is the actual requirement: a rejection that secretly
+    changes the state anyway is not a rejection.
     """
     board = Board(id=uuid.uuid4(), name="B", slug=f"b-{uuid.uuid4().hex[:6]}")
     await _mk([board])
@@ -448,28 +448,28 @@ async def test_agent_patch_done_is_blocked_before_the_status_commits(client, fak
     assert response.status_code == 409, response.text
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         fresh = await s.get(Task, task.id)
-    assert fresh.status == "review", "409 darf den Status nicht bereits gesetzt haben"
+    assert fresh.status == "review", "409 must not have set the status already"
 
 
-# ── Rex-Befunde: die Umgehungen, die die Unit-Ebene nicht sieht ──────────
+# ── Reviewer findings: the bypasses the unit level does not see ──────────
 #
-# Alle Tests hier laufen ueber `guard_adr_merge` (bzw. den PATCH-Endpunkt),
-# NICHT ueber `is_decision_doc`. Genau das war Rex' Befund: der Docstring
-# versprach eine Eigenschaft, die nur die Unit-Ebene hielt.
+# All tests here run via `guard_adr_merge` (or the PATCH endpoint),
+# NOT via `is_decision_doc`. That was exactly the reviewer's finding: the docstring
+# promised a property that only the unit level held.
 
 
 ADR_ELSEWHERE = "notes/decision.md"
-ADR_ELSEWHERE_BODY = "# ADR-085 — Entscheidung ausserhalb des Ordners\n\nText.\n"
+ADR_ELSEWHERE_BODY = "# ADR-085 — Decision outside the folder\n\nText.\n"
 ADR_STRIPPED_BODY = "# Rueckblick ARCHIV-084\n\nDie Ueberschrift ist weg.\n"
 
 
 @pytest.mark.asyncio
 async def test_missing_head_sha_passes_loudly_not_silently(fake_redis):
-    """Kein `head.sha` in der Metadaten-Antwort: ohne Ref wird JEDE Datei
-    uebersprungen und das Dokument am Nicht-ADR-Pfad waere unsichtbar.
+    """No `head.sha` in the metadata response: without a ref EVERY file is
+    skipped and the document on a non-ADR path would be invisible.
 
-    Dieselbe Fehlerklasse wie der Befund — ein stiller Durchlauf. Der Test
-    pinnt, dass die Pruefung stattdessen laut scheitert: Warnung + Event."""
+    The same class of error as the finding — a silent pass. The test
+    pins that the check fails loudly instead: warning + event."""
     _board, task = await _seed_pair()
 
     import json
@@ -479,7 +479,7 @@ async def test_missing_head_sha_passes_loudly_not_silently(fake_redis):
         if "/files" in target:
             return json.dumps([{"filename": ADR_ELSEWHERE, "previous_filename": None}])
         if "/pulls/" in target:
-            return json.dumps({"changed_files": 1})  # kein head.sha
+            return json.dumps({"changed_files": 1})  # no head.sha
         raise AssertionError(f"unerwarteter gh-Aufruf: {args}")
 
     with patch(
@@ -493,10 +493,10 @@ async def test_missing_head_sha_passes_loudly_not_silently(fake_redis):
 
 @pytest.mark.asyncio
 async def test_adr_outside_the_decision_dir_is_blocked(fake_redis):
-    """Rex A: ein PR, der NUR `notes/decision.md` mit `# ADR-085` anlegt.
+    """Reviewer A: a PR that creates ONLY `notes/decision.md` with `# ADR-085`.
 
-    Der Pfad-Praefilter liess ihn ungeprueft durch — obwohl der Inhalt die
-    Signatur traegt, also genau das ist, was das Gate schuetzen soll."""
+    The path prefilter let it through unchecked — although the content carries the
+    signature, so it is exactly what the gate is meant to protect."""
     _board, task = await _seed_pair()
 
     from fastapi import HTTPException
@@ -523,11 +523,11 @@ async def test_adr_outside_the_decision_dir_is_blocked(fake_redis):
 
 @pytest.mark.asyncio
 async def test_adr_past_the_hundred_file_cap_is_blocked(fake_redis):
-    """A2: `gh pr view --json files` kappt bei 100 Eintraegen (am 2026-09-16
-    gegen PR #537 gemessen: 126 Dateien im PR, 100 geliefert).
+    """A2: `gh pr view --json files` caps at 100 entries (measured on 2026-09-16
+    against PR #537: 126 files in the PR, 100 returned).
 
-    Ein ADR hinter Position 100 war damit unsichtbar — ein PR kann den Gate
-    also umgehen, indem er ihn in ein grosses Commit versteckt."""
+    An ADR beyond position 100 was thereby invisible — a PR can bypass
+    the gate by hiding it in a large commit."""
     _board, task = await _seed_pair()
 
     files: dict[str, str | None] = {
@@ -535,7 +535,7 @@ async def test_adr_past_the_hundred_file_cap_is_blocked(fake_redis):
     }
     files[ADR_CANDIDATE] = ADR_BODY_V1
     assert list(files).index(ADR_CANDIDATE) >= GH_PR_VIEW_FILE_CAP, (
-        "der ADR muss hinter der Kappe liegen, sonst prueft der Test nichts"
+        "the ADR must lie beyond the cap, otherwise the test checks nothing"
     )
 
     from fastapi import HTTPException
@@ -547,11 +547,11 @@ async def test_adr_past_the_hundred_file_cap_is_blocked(fake_redis):
 
 @pytest.mark.asyncio
 async def test_stripped_adr_heading_is_still_a_decision_change(fake_redis):
-    """Rex B: die erste Ueberschrift aus der `# ADR-NNN`-Form bringen macht das
-    Dokument fuer das Gate unsichtbar.
+    """Reviewer B: taking the first heading out of the `# ADR-NNN` form makes the
+    document invisible to the gate.
 
-    Signatur-Verlust an einem bekannten ADR-Pfad zaehlt wie eine Loeschung:
-    wer eine Entscheidung umschreibt, muss sie auch freigeben lassen."""
+    Loss of the signature on a known ADR path counts like a deletion:
+    whoever rewrites a decision must also get it approved."""
     _board, task = await _seed_pair()
 
     from fastapi import HTTPException
@@ -565,8 +565,8 @@ async def test_stripped_adr_heading_is_still_a_decision_change(fake_redis):
 
 @pytest.mark.asyncio
 async def test_approval_of_the_original_text_does_not_unlock_the_stripped_one(fake_redis):
-    """Die Freigabe haengt am TEXT, nicht am Pfad: wer den freigegebenen Text
-    danach umschreibt (hier: Ueberschrift entfernt), braucht eine neue."""
+    """The approval hangs on the TEXT, not on the path: whoever rewrites the approved text
+    afterwards (here: heading removed) needs a new one."""
     _board, task = await _seed_pair()
     await _approve(task, adr_digest([(ADR_CANDIDATE, ADR_BODY_V1)]))
     await _guard(task, _gh({ADR_CANDIDATE: ADR_BODY_V1}))  # deckt Fassung 1 ab
@@ -580,9 +580,9 @@ async def test_approval_of_the_original_text_does_not_unlock_the_stripped_one(fa
 
 @pytest.mark.asyncio
 async def test_adr_renamed_out_of_the_dir_without_its_heading_is_blocked(fake_redis):
-    """Umbenennung + Signatur-Strip in einem Zug: der Head-Pfad ist kein
-    ADR-Pfad mehr und traegt keine Signatur — sichtbar bleibt die Umbenennung
-    (`previous_filename`) aus derselben API-Antwort."""
+    """Rename + signature strip in one go: the head path is no longer an
+    ADR path and carries no signature — what stays visible is the rename
+    (`previous_filename`) from the same API response."""
     _board, task = await _seed_pair()
     moved = "notes/archive-084.md"
 

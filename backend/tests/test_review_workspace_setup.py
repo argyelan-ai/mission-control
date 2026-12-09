@@ -1,18 +1,18 @@
-"""Review-Karten bekommen beim Dispatch einen vorbereiteten Arbeitsordner.
+"""Review cards get a prepared working folder at dispatch.
 
-Incident 2026-09-12 (Task dd4bf92c): der allgemeine Workspace-Pfad
-(setup_git_workspace_for_dispatch) laeuft bei JEDEM Dispatch derselben Task
-— auch beim Review-Handoff — und legt dabei immer einen frischen Branch von
-main an. Fuer den Reviewer bedeutet das: der Ordner ist zwar nicht leer,
-aber ohne die PR-Aenderungen. Der Reviewer musste den PR-Stand von Hand
-holen und war 81 Minuten blockiert, bevor das als Normalzustand erkannt
-wurde.
+Incident 2026-09-12 (task dd4bf92c): the general workspace path
+(setup_git_workspace_for_dispatch) runs on EVERY dispatch of the same task
+— also on the review handoff — and always creates a fresh branch from
+main. For the reviewer that means: the folder is not empty,
+but without the PR changes. The reviewer had to fetch the PR state by hand
+and was blocked for 81 minutes before this was recognised as the
+normal state.
 
-Fix: bei `task.dispatch_intent == "review_handoff"` wird stattdessen der
-PR-Stand ausgecheckt (`gh pr checkout`) und das Ziel-SHA als Kommentar auf
-die Karte geschrieben. Schlaegt das fehl (Checkout-Fehler oder keine
-PR-Nummer auffindbar), wird die Karte sichtbar geblockt statt still mit
-leerem/veraltetem Ordner zu dispatchen.
+Fix: with `task.dispatch_intent == "review_handoff"` the
+PR state is checked out instead (`gh pr checkout`) and the target SHA is written as a comment onto
+the card. If that fails (checkout error or no
+PR number found), the card is visibly blocked instead of being dispatched silently with an
+empty/stale folder.
 """
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -81,12 +81,12 @@ async def _seed_review_task(*, with_pr_number: bool = True) -> tuple[uuid.UUID, 
         return reviewer.id, task.id
 
 
-# ── Review-Karte bekommt den PR-Stand ──────────────────────────────────
+# ── Review card gets the PR state ──────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_review_dispatch_checks_out_pr_head(fake_redis):
-    """Review-Karte mit repo_id + PR-Kommentar: gh pr checkout statt
-    frischer Branch-von-main."""
+    """Review card with repo_id + PR comment: gh pr checkout instead of a
+    fresh branch from main."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     reviewer_id, task_id = await _seed_review_task()
@@ -111,7 +111,7 @@ async def test_review_dispatch_checks_out_pr_head(fake_redis):
     assert args[0] == "/tmp/reviewer-ws"
     assert args[1] == "https://github.com/acme/mytool.git"
     assert args[2] == "mytool"
-    assert args[3] == 148  # PR-Nummer aus dem "PR erstellt:"-Kommentar
+    assert args[3] == 148  # PR number from the "PR erstellt:" comment  # lang-de-ok: marker emitted by production code
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         fresh = await s.get(Task, task_id)
@@ -119,13 +119,13 @@ async def test_review_dispatch_checks_out_pr_head(fake_redis):
         assert fresh.status != "blocked"
 
 
-# ── Ziel-SHA landet auf der Karte ───────────────────────────────────────
+# ── Target SHA lands on the card ───────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_review_dispatch_writes_target_sha_to_card(fake_redis):
-    """Definition of Done: Ziel-SHA steht in der Karte, damit der Reviewer
-    sein geprueftes SHA gegen den PR-Head belegen kann, ohne es selbst
-    aufzuloesen."""
+    """Definition of Done: the target SHA is on the card, so that the reviewer
+    can prove their checked SHA against the PR head without
+    resolving it themselves."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     reviewer_id, task_id = await _seed_review_task()
@@ -149,17 +149,17 @@ async def test_review_dispatch_writes_target_sha_to_card(fake_redis):
             select(TaskComment).where(TaskComment.task_id == task_id)
         )).all())
         sha_comments = [c for c in comments if "cafef00d1234" in c.content]
-        assert len(sha_comments) == 1, "Ziel-SHA muss als Kommentar auf der Karte stehen"
-        assert "Ziel-SHA" in sha_comments[0].content
+        assert len(sha_comments) == 1, "target SHA must be on the card as a comment"
+        assert "Ziel-SHA" in sha_comments[0].content  # lang-de-ok: production comment text
 
 
-# ── Checkout-Fehlschlag ist sichtbar, kein stiller leerer Ordner ───────
+# ── A checkout failure is visible, no silent empty folder ───────
 
 @pytest.mark.asyncio
 async def test_review_dispatch_checkout_failure_is_visible_not_silent(fake_redis):
-    """gh pr checkout schlaegt fehl (z.B. PR geschlossen, Netzwerk) —
-    Karte muss sichtbar geblockt werden, NICHT still mit leerem/veraltetem
-    Ordner dispatcht werden."""
+    """gh pr checkout fails (e.g. PR closed, network) —
+    the card must be visibly blocked, NOT dispatched silently with an empty/stale
+    folder."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     reviewer_id, task_id = await _seed_review_task()
@@ -194,10 +194,10 @@ async def test_review_dispatch_checkout_failure_is_visible_not_silent(fake_redis
 
 @pytest.mark.asyncio
 async def test_review_dispatch_missing_pr_number_is_visible_not_silent(fake_redis):
-    """Bekannte Luecke: Registry-Repo-Tasks bekommen den 'PR erstellt:'-
-    Kommentar heute nicht automatisch (siehe mc-ask an Boss, Task dd4bf92c).
-    Fehlt die PR-Nummer, muss die Karte trotzdem sichtbar geblockt werden —
-    kein Raten aus dem Titel, kein stiller leerer Ordner."""
+    """Known gap: registry repo tasks do not get the 'PR erstellt:'
+    comment automatically today (see mc-ask to the boss, task dd4bf92c).
+    If the PR number is missing, the card must still be visibly blocked —
+    no guessing from the title, no silent empty folder."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     reviewer_id, task_id = await _seed_review_task(with_pr_number=False)
@@ -216,7 +216,7 @@ async def test_review_dispatch_missing_pr_number_is_visible_not_silent(fake_redi
             ok = await setup_git_workspace_for_dispatch(task, reviewer, s)
 
     assert ok is False
-    checkout.assert_not_awaited()  # kein Rate-Versuch, kein Checkout ohne PR-Nummer
+    checkout.assert_not_awaited()  # no guess attempt, no checkout without a PR number
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         fresh = await s.get(Task, task_id)
@@ -234,9 +234,9 @@ async def test_review_dispatch_missing_pr_number_is_visible_not_silent(fake_redi
 
 @pytest.mark.asyncio
 async def test_developer_dispatch_unaffected_by_review_branch(fake_redis):
-    """dispatch_intent != review_handoff -> der neue Review-Zweig darf gar
-    nicht erst betreten werden; der bestehende Registry-Repo-Pfad (Branch
-    von main, kein PR-Checkout) laeuft unveraendert weiter."""
+    """dispatch_intent != review_handoff -> the new review branch must not
+    be entered at all; the existing registry repo path (branch
+    from main, no PR checkout) keeps running unchanged."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     board, repo = _board(), _repo(full_name="acme/mytool", url="https://github.com/acme/mytool")
@@ -267,21 +267,21 @@ async def test_developer_dispatch_unaffected_by_review_branch(fake_redis):
             ok = await setup_git_workspace_for_dispatch(task, agent, s)
 
     assert ok is True
-    ensure.assert_awaited_once()  # normaler Entwickler-Pfad lief
-    checkout.assert_not_awaited()  # Review-Zweig wurde gar nicht betreten
+    ensure.assert_awaited_once()  # normal developer path ran
+    checkout.assert_not_awaited()  # review branch was not entered at all
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         fresh = await s.get(Task, task.id)
     assert fresh.workspace_path == "/tmp/dev-ws/mytool-wt"
 
 
-# ── Schreibpfad: handle_review_pr_creation setzt das Feld (project_id-Pfad) ─
+# ── Write path: handle_review_pr_creation sets the field (project_id path) ─
 
 @pytest.mark.asyncio
 async def test_handle_review_pr_creation_persists_pr_number_field():
-    """Boss-Entscheidung (Option B, Task dd4bf92c, 2026-09-13): der
-    Backend-Pfad, der den PR selbst erstellt (project_id), muss die
-    zuverlaessige `pr_number`/`pr_url`-Spalte fuellen — zusaetzlich zum
-    unveraenderten `PR erstellt:`-Kommentar (Pitfall H), nicht statt ihm."""
+    """Boss decision (option B, task dd4bf92c, 2026-09-13): the
+    backend path that creates the PR itself (project_id) must fill the
+    reliable `pr_number`/`pr_url` column — in addition to the
+    unchanged `PR erstellt:` comment (pitfall H), not instead of it."""
     from app.routers.agent_git import handle_review_pr_creation
 
     board = _board()
@@ -316,7 +316,7 @@ async def test_handle_review_pr_creation_persists_pr_number_field():
         assert fresh.pr_number == 271
         assert fresh.pr_url == "https://github.com/test-owner/ai-project/pull/271"
 
-        # Der bestehende Kommentar-Contract bleibt unangetastet (Pitfall H).
+        # The existing comment contract stays untouched (pitfall H).
         comments = list((await s.exec(
             select(TaskComment).where(TaskComment.task_id == task.id)
         )).all())

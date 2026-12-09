@@ -233,7 +233,7 @@ def test_the_gate_reads_the_daemon_state_and_sends_nothing_while_it_answers(tmp_
             assert daemon.prompts == [], "a busy daemon must get no prompt op"
             assert not os.path.exists(dv.nudge_state_file)
             assert dv._pending_comments == {TID: 1}
-            assert any("Chat-Daemon" in m and "antwortet" in m for m in logs), logs
+            assert any("chat daemon" in m and "answering" in m for m in logs), logs
 
             gate.set()
             assert daemon.sess.wait_idle(timeout=5)

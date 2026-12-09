@@ -96,7 +96,7 @@ async def test_delegate_creates_subtask_and_blocks_parent(client, fake_redis):
                     f"/api/v1/agent/boards/{data['board_id']}/delegate",
                     json={
                         "title": "Research: Brasil Shops CH",
-                        "description": "Finde Online-Shops mit Lieferung in die Schweiz, die brasilianische Lebensmittel anbieten. Mind. 3 Anbieter mit Preisbereich + Versandkosten.",
+                        "description": "Find online shops that deliver to Switzerland and offer Brazilian groceries. At least 3 providers with price range + shipping costs.",
                         "assigned_agent_id": str(data["researcher_id"]),
                         "callback": True,
                     },
@@ -150,7 +150,7 @@ async def test_delegate_fire_and_forget_keeps_parent_in_progress(client, fake_re
                     f"/api/v1/agent/boards/{data['board_id']}/delegate",
                     json={
                         "title": "Fire-and-Forget Subtask",
-                        "description": "Asynchrone Aufgabe — Boss wartet nicht auf Ergebnis. Erledige wenn Zeit ist.",
+                        "description": "Asynchronous task — the boss does not wait for the result. Do it when there is time.",
                         "assigned_agent_id": str(data["researcher_id"]),
                         "callback": False,
                     },
@@ -272,7 +272,7 @@ async def test_delegate_rejects_cross_board_target(client, fake_redis):
         headers={"Authorization": f"Bearer {data['boss_token']}"},
     )
     assert resp.status_code == 422
-    assert "Board" in resp.json()["detail"]
+    assert "board" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -329,7 +329,7 @@ async def test_delegate_503_when_dispatch_disallowed(client, fake_redis):
                 f"/api/v1/agent/boards/{data['board_id']}/delegate",
                 json={
                     "title": "Should be blocked",
-                    "description": "System ist halted — kein neuer Subtask erlaubt",
+                    "description": "System is halted — no new subtask allowed",
                     "assigned_agent_id": str(data["researcher_id"]),
                 },
                 headers={"Authorization": f"Bearer {data['boss_token']}"},
@@ -342,7 +342,7 @@ async def test_delegate_503_when_dispatch_disallowed(client, fake_redis):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         result = await s.exec(select(func.count()).select_from(Task))
         tasks_after = result.one()
-    assert tasks_after == tasks_before, "Subtask darf NICHT persistiert sein wenn Dispatch disallowed"
+    assert tasks_after == tasks_before, "Subtask must NOT be persisted when dispatch is disallowed"
 
 
 @pytest.mark.asyncio
@@ -399,7 +399,7 @@ async def test_fallback_resume_skips_when_pending_approval():
 
         parent = await s.get(Task, parent_id)
         assert parent.status == "blocked", \
-            "Parent muss blocked BLEIBEN wenn pending blocker_decision existiert"
+            "Parent must STAY blocked when a pending blocker_decision exists"
 
 
 @pytest.mark.asyncio
@@ -449,37 +449,37 @@ async def test_callback_resume_fallback_via_parent_task_id():
 
         await s.refresh(await s.get(Task, parent_id))
         parent = await s.get(Task, parent_id)
-        assert parent.status == "in_progress", "Parent sollte via Fallback geweckt werden"
+        assert parent.status == "in_progress", "Parent should be woken via fallback"
         assert parent.blocked_by_task_id is None
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# W5-F: `mc delegate` darf nie stillschweigend eine elternlose Karte anlegen.
+# W5-F: `mc delegate` must never silently create a parentless card.
 #
-# Live incident 2026-09-11: Boss delegierte zweimal per `mc delegate` ohne
-# aktive Karte → beide Subtasks liefen mit `parent_task_id=None` auf,
-# Antwort war nur `{"your_status": "no_task"}` — kein Fehler, kein Hinweis.
-# Fix: (1) ein aktiver aber nicht-in_progress Task wird jetzt mit Klartext
-# (Parent-ID + Status) abgelehnt statt lautlos zur Waise zu werden — das war
-# vorher schon ein 409, aber mit einer Message ohne jeden Bezug zum
-# betroffenen Task; (2) `--parent <task-id>` gibt einen expliziten,
-# bewussten Weg, einen Parent zu setzen, unabhaengig von der impliziten
-# current_task_id-Aufloesung; (3) eine wirklich elternlose Anlage (kein
-# current_task, kein --parent) bleibt fuer Board Leads erlaubt, aber die
-# Response sagt es jetzt ausdruecklich statt es unter "no_task" zu verstecken.
+# Live incident 2026-09-11: the boss delegated twice via `mc delegate` without an
+# active card → both subtasks came up with `parent_task_id=None`, the
+# answer was only `{"your_status": "no_task"}` — no error, no hint.
+# Fix: (1) an active but not-in_progress task is now rejected with plain text
+# (parent ID + status) instead of silently becoming an orphan — that was
+# already a 409 before, but with a message that had no reference to the
+# affected task; (2) `--parent <task-id>` gives an explicit,
+# deliberate way to set a parent, independent of the implicit
+# current_task_id resolution; (3) a truly parentless creation (no
+# current_task, no --parent) stays allowed for board leads, but the
+# response now says so explicitly instead of hiding it under "no_task".
 # ─────────────────────────────────────────────────────────────────────────
 
 async def _setup_delegate_scenario_variant(
     *, parent_status: str = "in_progress", current_task_id_set: bool = True,
     is_board_lead: bool = True, parent_owned_by_caller: bool = True,
 ):
-    """Wie `_setup_delegate_scenario`, aber Parent-Status/Board-Lead-Flag frei
-    waehlbar — fuer die Sabotage-Probe (aktive Karte auf `waiting`) und den
-    echten Root-Fall (Board Lead ohne current_task_id).
+    """Like `_setup_delegate_scenario`, but parent status/board-lead flag freely
+    selectable — for the sabotage probe (active card on `waiting`) and the
+    real root case (board lead without current_task_id).
 
-    `parent_owned_by_caller=False` gibt die Parent-Karte dem Researcher statt
-    dem Boss — der Fremdkarten-Fall, an dem die B3-Rollenpruefung (und ihr
-    Lead-Privileg) ueberhaupt erst sichtbar wird.
+    `parent_owned_by_caller=False` gives the parent card to the researcher instead of
+    the boss — the foreign-card case where the B3 role check (and its
+    lead privilege) only becomes visible at all.
     """
     from app.models.board import Board
     from app.models.agent import Agent
@@ -542,8 +542,8 @@ async def _setup_delegate_scenario_variant(
 
 @pytest.mark.asyncio
 async def test_sabotage_probe_waiting_parent_rejects_loud_with_id_and_status(client, fake_redis):
-    """Sabotage-Probe (DoD #1): aktive Karte auf `waiting` -> 409 mit Klartext,
-    der die Parent-ID UND den Status nennt. Keine Waisenkarte."""
+    """Sabotage probe (DoD #1): active card on `waiting` -> 409 with plain text
+    that names the parent ID AND the status. No orphan card."""
     data = await _setup_delegate_scenario_variant(parent_status="waiting")
 
     from app.models.task import Task
@@ -566,20 +566,20 @@ async def test_sabotage_probe_waiting_parent_rejects_loud_with_id_and_status(cli
 
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert str(data["parent_id"]) in detail, "Message muss die Parent-ID nennen"
-    assert "waiting" in detail, "Message muss den aktuellen Status nennen"
-    assert "--parent" in detail, "Message muss den Ausweg (--parent) nennen"
+    assert str(data["parent_id"]) in detail, "Message must name the parent ID"
+    assert "waiting" in detail, "Message must name the current status"
+    assert "--parent" in detail, "Message must name the way out (--parent)"
 
-    # Keine Waisenkarte entstanden
+    # No orphan card was created
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         tasks_after = (await s.exec(select(func.count()).select_from(Task))).one()
-    assert tasks_after == tasks_before, "409 darf keine Karte anlegen"
+    assert tasks_after == tasks_before, "409 must not create a card"
 
 
 @pytest.mark.asyncio
 async def test_sabotage_probe_blocked_parent_rejects_loud(client, fake_redis):
-    """Gleiche Probe wie oben, aber Status `blocked` statt `waiting` — jeder
-    Nicht-in_progress-Status muss laut ablehnen, nicht nur `waiting`."""
+    """Same probe as above, but status `blocked` instead of `waiting` — every
+    non-in_progress status must reject loudly, not only `waiting`."""
     data = await _setup_delegate_scenario_variant(parent_status="blocked")
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
@@ -602,9 +602,9 @@ async def test_sabotage_probe_blocked_parent_rejects_loud(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_explicit_parent_flag_attaches_child_to_named_parent(client, fake_redis):
-    """DoD #2: `--parent <id>` gesetzt -> Kind haengt am genannten Parent,
-    unabhaengig von der eigenen current_task_id (hier: aktive Karte `waiting`,
-    die implizite Aufloesung wuerde also ablehnen — --parent umgeht das bewusst)."""
+    """DoD #2: `--parent <id>` set -> child hangs on the named parent,
+    independent of its own current_task_id (here: active card `waiting`,
+    so the implicit resolution would reject — --parent bypasses that deliberately)."""
     data = await _setup_delegate_scenario_variant(parent_status="waiting")
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
@@ -628,19 +628,19 @@ async def test_explicit_parent_flag_attaches_child_to_named_parent(client, fake_
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         subtask = await s.get(Task, uuid.UUID(body["subtask_id"]))
         assert subtask.parent_task_id == data["parent_id"], (
-            "parent_task_id muss nachweislich auf den genannten Parent zeigen "
-            "(per API/DB gelesen, nicht nur behauptet)"
+            "parent_task_id must demonstrably point at the named parent "
+            "(read via API/DB, not just claimed)"
         )
-        # Der --parent-Task selbst wird NICHT angefasst -- kein automatisches
-        # Block/Resume auf einem Task, den wir nicht als eigene aktive Arbeit
-        # bestaetigt haben.
+        # The --parent task itself is NOT touched -- no automatic
+        # block/resume on a task that we have not confirmed
+        # as our own active work.
         parent = await s.get(Task, data["parent_id"])
         assert parent.status == "waiting"
 
 
 @pytest.mark.asyncio
 async def test_explicit_parent_must_exist(client, fake_redis):
-    """--parent auf eine nicht existierende Task-ID -> 404, keine Waise."""
+    """--parent to a non-existent task ID -> 404, no orphan."""
     data = await _setup_delegate_scenario_variant(parent_status="in_progress")
     bogus_parent = uuid.uuid4()
 
@@ -681,8 +681,8 @@ async def test_non_lead_cannot_delegate_onto_a_foreign_parent(client, fake_redis
 
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert str(data["parent_id"]) in detail, "Message muss die Parent-ID nennen"
-    assert "--parent" in detail, "Message muss den Ausweg nennen"
+    assert str(data["parent_id"]) in detail, "Message must name the parent ID"
+    assert "--parent" in detail, "Message must name the way out"
 
     from app.models.task import Task
     from sqlmodel import func, select
@@ -693,7 +693,7 @@ async def test_non_lead_cannot_delegate_onto_a_foreign_parent(client, fake_redis
                 Task.parent_task_id == data["parent_id"]
             )
         )).one()
-    assert children == 0, "409 darf keine Karte unter die fremde Karte haengen"
+    assert children == 0, "409 must not hang a card under the foreign card"
 
 
 @pytest.mark.asyncio
@@ -735,8 +735,8 @@ async def test_lead_may_delegate_onto_a_foreign_parent(client, fake_redis):
             select(TaskComment).where(TaskComment.task_id == data["parent_id"])
         )).all()
     assert comments == [], (
-        "in eine fremde Karte darf kein Delegations-Auditkommentar geschrieben "
-        "werden — nur der Activity-Event"
+        "no delegation audit comment may be written into a foreign card "
+        "— only the activity event"
     )
 
 
@@ -775,10 +775,10 @@ async def test_lead_without_active_task_and_without_parent_refuses_before_create
 
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert "keine stillschweigende Waisenkarte" in detail
+    assert "no silent orphan card" in detail
     assert "--parent" in detail, (
-        "Die Ablehnung muss den Ausweg nennen, sonst steht der Lead wieder "
-        "ohne Weg da (live incident 2026-08-06)"
+        "The rejection must name the way out, otherwise the lead is again left "
+        "without a way out (live incident 2026-08-06)"
     )
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
@@ -791,8 +791,8 @@ async def test_lead_without_active_task_and_without_parent_refuses_before_create
 
 @pytest.mark.asyncio
 async def test_worker_without_active_task_still_rejects_loud(client, fake_redis):
-    """Regression: ein Nicht-Board-Lead ohne aktive Karte und ohne --parent
-    bleibt weiterhin hart abgelehnt (kein root-Fallback fuer Worker)."""
+    """Regression: a non-board-lead without an active card and without --parent
+    stays rejected hard (no root fallback for workers)."""
     data = await _setup_delegate_scenario_variant(
         current_task_id_set=False, is_board_lead=False,
     )

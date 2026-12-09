@@ -46,8 +46,8 @@ async def test_voice_token_room_unique_per_request(client):
     room1 = r1.json()["room"]
     room2 = r2.json()["room"]
     assert room1 != room2, (
-        f"Bug: Zwei Token-Requests geben gleichen Room → LiveKit dispatched "
-        f"keinen neuen Worker-Job beim Reconnect. Got room1={room1} room2={room2}"
+        f"Bug: two token requests return the same room → LiveKit dispatches "
+        f"no new worker job on reconnect. Got room1={room1} room2={room2}"
     )
 
 

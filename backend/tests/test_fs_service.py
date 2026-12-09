@@ -99,13 +99,13 @@ def test_read_stream_inline_has_no_attachment(root, tmp_path):
     assert "attachment" not in resp.headers.get("content-disposition", "")
 
 
-# --- aktive Inhalte werden NIE inline ausgeliefert -------------------------
+# --- active content is NEVER served inline -------------------------
 #
-# Der Files-Browser liefert Dateien mit Endungs-MIME aus. Solange Uploads eine
-# MIME-Allowlist hatten, war das ungefaehrlich; seit Chat-Anhaenge JEDEN Typ
-# annehmen (Operator-Entscheid 19.08.2026) waere eine hochgeladene .html oder
-# .svg sonst ausfuehrbarer Code im App-Origin — genau der Review-Fund M1, nur
-# an einer neuen Tuer. Behoben wird er hier an der Wurzel, fuer ALLE Roots.
+# The files browser serves files with extension-based MIME. As long as uploads had a
+# MIME allowlist this was harmless; since chat attachments accept ANY type
+# (operator decision 19.08.2026) an uploaded .html or
+# .svg would otherwise be executable code in the app origin — exactly review finding M1, just
+# at a new door. It is fixed here at the root, for ALL roots.
 
 @pytest.mark.parametrize(
     "filename",
@@ -128,17 +128,17 @@ def test_active_content_check_is_case_insensitive(root, tmp_path, filename):
 
 
 def test_active_content_is_never_served_with_its_own_mime(root, tmp_path):
-    """Nicht nur die Disposition zaehlt: mit text/html im Content-Type wuerde
-    ein Browser die Datei trotz Download-Header in manchen Kontexten noch als
-    HTML behandeln. Der Typ wird darum neutralisiert."""
+    """Not only the disposition counts: with text/html in the Content-Type a
+    browser would in some contexts still treat the file as HTML despite the download
+    header. The type is therefore neutralised."""
     (tmp_path / "evil.html").write_bytes(b"<script>alert(1)</script>")
     resp = fs_service.read_stream("test", "evil.html", download=False)
     assert resp.media_type == "application/octet-stream"
 
 
 def test_harmless_types_still_render_inline(root, tmp_path):
-    """Die Haertung darf die Vorschau nicht kaputtmachen — Bilder, PDFs und
-    Text bleiben inline sichtbar."""
+    """The hardening must not break the preview — images, PDFs and
+    text stay visible inline."""
     for name, payload in (("a.png", b"\x89PNG"), ("b.pdf", b"%PDF"), ("c.txt", b"hi")):
         (tmp_path / name).write_bytes(payload)
         resp = fs_service.read_stream("test", name, download=False)

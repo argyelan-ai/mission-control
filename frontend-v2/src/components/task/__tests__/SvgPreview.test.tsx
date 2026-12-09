@@ -283,13 +283,13 @@ describe("SvgPreview — a long SVG is shown only from its start, as plain text"
 
   it("never cuts a character in half at the limit", async () => {
     // 5 ASCII bytes, then 2-byte characters: the limit falls inside one.
-    const svg = `<svg>${"ä".repeat(SVG_SOURCE_MAX_BYTES)}</svg>`;
+    const svg = `<svg>${"ä".repeat(SVG_SOURCE_MAX_BYTES)}</svg>`; // lang-de-ok: non-ASCII test data
     fetchSpy = mockFetch(svg);
     render(<FilePreview fileUrl={URL_SVG} path="umlaut.svg" />);
 
     expect(await screen.findByText(SHORTENED)).toBeInTheDocument();
     const code = shownCode();
-    expect(code.startsWith("<svg>ä")).toBe(true);
+    expect(code.startsWith("<svg>ä")).toBe(true); // lang-de-ok: non-ASCII test data
     expect(code).not.toContain("\uFFFD");
     expect(utf8(code)).toBeLessThanOrEqual(SVG_SOURCE_MAX_BYTES);
   });
@@ -334,9 +334,9 @@ describe("SvgPreview — wording", () => {
   it("pins the English and German wording", () => {
     expect(enSvg.codeOnly).toBe(NOTE);
     expect(enSvg.downloadToView).toBe(DOWNLOAD_HINT);
-    expect(deSvg.codeOnly).toBe("MC zeigt SVG-Bilder nur als Code – eine SVG-Datei kann die App einfrieren.");
-    expect(deSvg.downloadToView).toBe("Zum Ansehen herunterladen.");
+    expect(deSvg.codeOnly).toBe("MC zeigt SVG-Bilder nur als Code – eine SVG-Datei kann die App einfrieren."); // lang-de-ok: German UI text from de.json
+    expect(deSvg.downloadToView).toBe("Zum Ansehen herunterladen."); // lang-de-ok: German UI text from de.json
     expect(enSvg.shortened).toBe(SHORTENED);
-    expect(deSvg.shortened).toBe("Lange Datei – nur der Anfang wird gezeigt.");
+    expect(deSvg.shortened).toBe("Lange Datei – nur der Anfang wird gezeigt."); // lang-de-ok: German UI text from de.json
   });
 });

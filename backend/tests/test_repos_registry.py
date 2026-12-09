@@ -85,7 +85,7 @@ async def test_patch_rules_and_list(auth_client: AsyncClient):
     repo = await _mk_repo()
     r = await auth_client.patch(
         f"/api/v1/repos/{repo.id}",
-        json={"rules_md": "- Tests immer mit `pytest -x`\n- Nie force-pushen"},
+        json={"rules_md": "- Always run tests with `pytest -x`\n- Never force-push"},
     )
     assert r.status_code == 200, r.text
     assert "pytest -x" in r.json()["rules_md"]

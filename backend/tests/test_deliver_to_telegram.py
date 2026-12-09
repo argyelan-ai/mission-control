@@ -236,7 +236,7 @@ async def test_vault_path_mutex_with_deliverable_id(client, fake_redis, voice_se
             headers={"Authorization": f"Bearer {raw_token}"},
         )
     assert r.status_code == 422
-    assert "schliessen sich aus" in r.text
+    assert "schliessen sich aus" in r.text  # lang-de-ok: German backend error text under test
 
 
 @pytest.mark.asyncio

@@ -108,3 +108,64 @@ describe("ChatHeaderSubline", () => {
     expect(screen.queryByTestId("chat-header-subline")).toBeNull();
   });
 });
+
+describe("speed in the subline (the line under the composer is gone, operator 29.11.2026)", () => {
+  it("a running turn carries the box's speed after the state word", () => {
+    renderLine({ state: st("working"), aliveness: "active", speed: { tps: 75, live: true } });
+    const line = screen.getByTestId("chat-header-subline");
+    expect(line).toHaveTextContent("Working · 75 tok/s");
+    expect(screen.getByTestId("subline-tps")).toHaveAttribute("title", en.cockpit.speed.boxTps);
+  });
+
+  it("at rest the last measured speed stands after Ready, marked as last measured", () => {
+    renderLine({ state: st("idle"), aliveness: "idle", speed: { tps: 41, live: false } });
+    expect(screen.getByTestId("chat-header-subline")).toHaveTextContent("Ready · 41 tok/s");
+    expect(screen.getByTestId("subline-tps")).toHaveAttribute("title", en.cockpit.speed.lastTps);
+    // Both catalogs carry the words the number uses.
+    expect(de.cockpit.speed.tps).toBe("{tps} tok/s");
+    expect(de.cockpit.speed.lastTps).toBeTruthy();
+  });
+
+  it("no number while the agent waits for the operator", () => {
+    renderLine({ state: st("waiting_input"), aliveness: "active", speed: { tps: 41, live: false } });
+    expect(screen.queryByTestId("subline-tps")).toBeNull();
+  });
+
+  it("no speed known → no number and no separator (K3)", () => {
+    renderLine({ state: st("idle"), aliveness: "idle", speed: null });
+    expect(screen.getByTestId("chat-header-subline")).toHaveTextContent(/^Ready$/);
+    expect(screen.queryByTestId("subline-tps")).toBeNull();
+  });
+});
+
+/* Header variant A (operator 01.12.2026): the line left the head and rides in
+   the status line above the composer, which already says the state word. The
+   meta variant says only what that line does not. */
+describe("ChatHeaderSubline variant='meta' (in the status line)", () => {
+  it("a running turn: 'for 3 min · 75 tok/s' — no state word (the status line has it)", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-20T10:03:30Z"));
+    renderLine({ variant: "meta", state: st("working"), aliveness: "active", turnStartedAt: "2026-11-20T10:00:00Z", speed: { tps: 75, live: true } });
+    const line = screen.getByTestId("chat-header-subline");
+    expect(line.textContent).toBe("for 3 min · 75 tok/s");
+    expect(line.textContent).not.toMatch(/Working/);
+  });
+
+  it("has its words in both catalogues (EN + DE, K10)", () => {
+    expect(en.cockpit.header.forSpan).toBe("for {span}");
+    expect(de.cockpit.header.forSpan).toBe("seit {span}");
+  });
+
+  it("at rest, waiting or ended it says nothing — not 'Ready', not the last speed", () => {
+    for (const [state, aliveness] of [[st("idle"), "idle"], [st("permission_prompt"), "active"], [st("idle"), "ended"]] as const) {
+      const { unmount } = renderLine({ variant: "meta", state, aliveness, speed: { tps: 75, live: false } });
+      expect(screen.queryByTestId("chat-header-subline")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("a fresh turn under a minute without a speed: nothing (K3)", () => {
+    renderLine({ variant: "meta", state: st("working"), aliveness: "active", turnStartedAt: new Date().toISOString() });
+    expect(screen.queryByTestId("chat-header-subline")).toBeNull();
+  });
+});

@@ -66,9 +66,9 @@ def upgrade() -> None:
         # $HOME would be a silent partial upgrade (alembic stamps 0087 as
         # applied, but no row was touched). Operator must set HOME_HOST.
         raise RuntimeError(
-            "Migration 0087: HOME_HOST/HOME nicht gesetzt. "
-            "Backend-Container braucht `HOME_HOST=${HOME}` in docker-compose.yml "
-            "(siehe ADR-022). Ohne kann workspace_path nicht migriert werden."
+            "Migration 0087: HOME_HOST/HOME not set. "
+            "The backend container needs `HOME_HOST=${HOME}` in docker-compose.yml "
+            "(see ADR-022). Without it workspace_path cannot be migrated."
         )
 
     mc_root = f"{home}/.mc/workspaces"

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupTimelineEntries, humanizeEventType } from "../timelineGroups";
+import { groupTimelineEntries } from "../timelineGroups";
 import type { TaskTimelineEntry } from "@/lib/types";
 
 function reminder(ts: string): TaskTimelineEntry {
@@ -108,13 +108,5 @@ describe("groupTimelineEntries — only reminders", () => {
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({ type: "group", eventType: type });
     }
-  });
-});
-
-describe("humanizeEventType", () => {
-  it("turns a machine key into a readable label", () => {
-    expect(humanizeEventType("task.blocked_reminder")).toBe("Blocked reminder");
-    expect(humanizeEventType("blocker.escalated_to_operator")).toBe("Escalated to operator");
-    expect(humanizeEventType("review_stuck")).toBe("Review stuck");
   });
 });

@@ -1,8 +1,8 @@
-"""Die Persona darf den Operator nicht generisch "Operator" nennen.
+"""The persona must not address the operator generically as "Operator".
 
-Mark heisst in MC "Mark" — ihn "Operator" zu nennen war Bug #1 der Welle A+B.
-Der Name kommt aus der DB (users.preferred_name) und wird beim Session-Start
-in den Prompt gesetzt; faellt der Abruf aus, bleibt die neutrale Anrede.
+In MC the operator has a name — calling them "Operator" was bug #1 of wave A+B.
+The name comes from the DB (users.preferred_name) and is put into the prompt
+at session start; if the lookup fails, the neutral form of address stays.
 """
 
 from jarvis_core import persona
@@ -10,82 +10,79 @@ from jarvis_core.channels import VOICE
 
 
 def test_named_operator_appears_in_prompt():
-    text = persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False)
-    assert "Mark" in text
+    text = persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False)
+    assert "TestOperator" in text
 
 
 def test_named_operator_replaces_generic_term():
-    """Mit Namen taucht das generische Wort nicht mehr als Anrede auf."""
-    text = persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False)
-    assert "des Operators" not in text
-    assert "der Operator" not in text
+    """With a name the generic phrase no longer appears as a form of address."""
+    text = persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False)
+    assert persona.DEFAULT_OPERATOR not in text.lower()
 
 
 def test_fallback_without_name_still_builds():
-    """Ohne Namen muss die Persona weiterhin vollstaendig bauen (Backend weg)."""
+    """Without a name the persona must still build completely (backend gone)."""
     text = persona.build_instructions(VOICE, operator_name=None, frontier_enabled=False)
     assert "Jarvis" in text
     assert len(text) > 500
 
 
 def test_placeholder_never_leaks():
-    """Der Template-Platzhalter darf in keiner Variante im Prompt landen."""
-    for name in ("Mark", None, ""):
+    """The template placeholder must not end up in the prompt in any variant."""
+    for name in ("TestOperator", None, ""):
         text = persona.build_instructions(VOICE, operator_name=name, frontier_enabled=False)
         assert "{operator}" not in text
         assert "{OPERATOR}" not in text
 
 
-# ── Grammatik-Gate ────────────────────────────────────────────────────
-# Im Deutschen steht ein Eigenname ohne Artikel, ein Gattungsname braucht
-# einen. Deshalb passt KEIN generischer Fallback in jede Satzposition — jeder
-# Satz mit {operator} muss so gebaut sein, dass "Mark" UND "dem Operator"
-# tragen. Beim ersten Umbau fielen genau hier drei Fehler durch, die der
-# Anwesenheits-Test oben nicht sieht.
-
-_BAD_PATTERNS = [
-    ("an dem Operator", "'an' verlangt Akkusativ ('an den ...') — Satz umbauen"),
-    ("fuer dem Operator", "'fuer' verlangt Akkusativ"),
-    ("ueber dem Operator", "'ueber' hier Akkusativ"),
-    ("VON dem Operator", "Gross/klein-Mix in Versalien-Ueberschrift"),
-    ("DES OPERATORS", "Versalien-Ueberschrift mit Genitiv — mit Namen unlesbar"),
-]
+# ── Grammar gate ──────────────────────────────────────────────────────
+# A proper name stands without an article, the generic fallback carries one
+# ("the operator"). So every sentence with {operator} must work with both: the
+# placeholder never starts a sentence (the fallback would be lowercase there)
+# and never sits in an all-caps heading.
 
 
 def _render_both():
     return {
-        "Mark": persona.build_instructions(VOICE, operator_name="Mark", frontier_enabled=False),
+        "TestOperator": persona.build_instructions(VOICE, operator_name="TestOperator", frontier_enabled=False),
         "fallback": persona.build_instructions(VOICE, operator_name=None, frontier_enabled=False),
     }
 
 
-def test_no_broken_case_in_either_variant():
-    for label, text in _render_both().items():
-        for bad, why in _BAD_PATTERNS:
-            assert bad not in text, f"[{label}] '{bad}' — {why}"
-
-
 def test_no_sentence_starts_with_lowercase_fallback():
-    """'... technisch. dem Operator geht es um ...' — Satzanfang klein."""
+    """'... sounds technical. the operator wants ...' — lowercase sentence start."""
     text = _render_both()["fallback"]
-    for sep in (". ", "! ", "? "):
-        assert f"{sep}dem Operator" not in text, (
-            f"Satzanfang '{sep.strip()} dem Operator' — Platzhalter darf nicht "
-            "am Satzanfang stehen, sonst ist er im Fallback kleingeschrieben"
+    for sep in (". ", "! ", "? ", "\n", "- ", "→ "):
+        assert f"{sep}{persona.DEFAULT_OPERATOR}" not in text, (
+            f"Sentence start after {sep!r} with the fallback — the placeholder must "
+            "not start a sentence, otherwise it is lowercase without a name"
         )
 
 
-def test_both_variants_have_equal_placeholder_count():
-    """Beide Varianten muessen aus demselben Template stammen.
+def test_no_fallback_in_all_caps_heading():
+    text = _render_both()["fallback"]
+    assert persona.DEFAULT_OPERATOR.upper() not in text
 
-    Zaehlt mit einem kollisionsfreien Sentinel statt mit "Mark" — letzteres
-    steckt als Substring in "Marktanalyse" (Researcher-Rolle im Team-Roster)
-    und ergibt einen Zaehler zu viel.
+
+def test_operator_is_never_he():
+    """Operator wording is gender-neutral (they/them) in both variants."""
+    import re
+
+    for label, text in _render_both().items():
+        text = text.replace('never "he"', "")  # the rule itself names the word
+        assert not re.search(r"\b(he|him|his)\b", text, re.IGNORECASE), label
+
+
+def test_both_variants_have_equal_placeholder_count():
+    """Both variants must come from the same template.
+
+    Counts with a collision-free sentinel instead of a real name — a name can
+    also occur as a substring elsewhere in the prompt and yield one count too many.
     """
     sentinel = "Qwxyz"
     a = persona.build_instructions(
         VOICE, operator_name=sentinel, frontier_enabled=False
     ).count(sentinel)
     b = _render_both()["fallback"].count(persona.DEFAULT_OPERATOR)
-    assert a > 0, "Platzhalter wird gar nicht ersetzt"
+    assert a > 0, "placeholder is not replaced at all"
     assert a == b, f"Sentinel {a}x, Fallback {b}x — Templates driften auseinander"

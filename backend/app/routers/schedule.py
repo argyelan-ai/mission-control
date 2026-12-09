@@ -156,6 +156,8 @@ async def preview_firings(body: dict) -> dict[str, Any]:
     from apscheduler.triggers.cron import CronTrigger
     from apscheduler.triggers.interval import IntervalTrigger
 
+    from app.services.operator_time import operator_tz
+
     schedule_type = body.get("schedule_type", "cron")
     count = min(body.get("count", 5), 10)
     now = datetime.now(timezone.utc)
@@ -163,20 +165,20 @@ async def preview_firings(body: dict) -> dict[str, Any]:
     try:
         if schedule_type == "cron":
             cron_expr = body.get("schedule_cron", "0 9 * * *")
-            trigger = CronTrigger.from_crontab(cron_expr, timezone="Europe/Zurich")
+            trigger = CronTrigger.from_crontab(cron_expr, timezone=operator_tz())
         elif schedule_type == "daily":
             time_str = body.get("schedule_time", "09:00")
             h, m = time_str.split(":")
-            trigger = CronTrigger(hour=int(h), minute=int(m), timezone="Europe/Zurich")
+            trigger = CronTrigger(hour=int(h), minute=int(m), timezone=operator_tz())
         elif schedule_type == "weekdays":
             time_str = body.get("schedule_time", "09:00")
             h, m = time_str.split(":")
-            trigger = CronTrigger(day_of_week="mon-fri", hour=int(h), minute=int(m), timezone="Europe/Zurich")
+            trigger = CronTrigger(day_of_week="mon-fri", hour=int(h), minute=int(m), timezone=operator_tz())
         elif schedule_type == "weekly_custom":
             days = ",".join(str(d) for d in (body.get("schedule_weekdays") or [0, 1, 2, 3, 4]))
             time_str = body.get("schedule_time", "09:00")
             h, m = time_str.split(":")
-            trigger = CronTrigger(day_of_week=days, hour=int(h), minute=int(m), timezone="Europe/Zurich")
+            trigger = CronTrigger(day_of_week=days, hour=int(h), minute=int(m), timezone=operator_tz())
         elif schedule_type == "interval":
             trigger = IntervalTrigger(hours=body.get("schedule_interval_hours", 1))
         else:

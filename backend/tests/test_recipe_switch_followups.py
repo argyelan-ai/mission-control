@@ -4,7 +4,7 @@
    must never flip the box back on its own — neither while the new engine is
    still loading (its grace marker gone, e.g. a start reported as failed while
    the engine actually came up), nor for a runtime a switch stopped on purpose.
-2. Order: starting an engine that already runs answers "läuft bereits" BEFORE
+2. Order: starting an engine that already runs answers "already running" BEFORE
    any eviction or memory prep (live: a second TensorFold start waited 180 s
    for memory TensorFold itself held, then failed with 400).
 
@@ -73,7 +73,7 @@ async def test_a_running_engine_is_answered_before_eviction_and_memory_prep(rt, 
 
     assert result["ok"] is True
     assert result["already_running"] is True
-    assert "läuft bereits" in result["message"] or "startet bereits" in result["message"]
+    assert "already running" in result["message"] or "already starting" in result["message"]
     exclusive.assert_not_awaited()
     prep.assert_not_awaited()
     impl.assert_not_awaited()
@@ -112,7 +112,7 @@ async def test_a_failing_state_probe_never_blocks_a_start(fake_redis):
 async def test_switching_to_the_recipe_that_already_runs_touches_no_box(auth_client, session):
     """Live 19:49:50: TensorFold ran, a second start of TensorFold rewrote the
     .env, ran the worker eviction, waited 180 s in the memory prep and failed
-    with 400. Now: 200 "läuft bereits", and nothing on either box moves."""
+    with 400. Now: 200 "already running", and nothing on either box moves."""
     from sqlmodel import select
 
     from app.models.runtime import Runtime
@@ -145,7 +145,7 @@ async def test_switching_to_the_recipe_that_already_runs_touches_no_box(auth_cli
     body = resp.json()
     assert body["ok"] is True
     assert body["already_running"] is True
-    assert "läuft bereits" in body["message"]
+    assert "already running" in body["message"]
     assert body["created"] is False
     assert body["env_written"] == []
     assert body["switch_lock"]["state"] == "no_switch"
@@ -230,7 +230,7 @@ async def test_a_loading_engine_without_any_marker_is_never_evicted_by_autostart
     (loading). Autostart still names TensorFold. Reviving TensorFold here
     would evict the loading vLLM: the 19:36 flip shape."""
     await _two_recipes_one_box(async_session, autostart_recipe="recipe-tf")
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     await _tick_unreachable(async_session, fake_redis, running={"vllm-head"}, start=start)
 
@@ -247,7 +247,7 @@ async def test_a_runtime_stopped_by_a_switch_is_not_revived(async_session, fake_
     await _two_recipes_one_box(async_session, autostart_recipe="recipe-tf")
     with patch("app.services.runtime_grace.get_redis", AsyncMock(return_value=fake_redis)):
         await runtime_grace.mark_evicted("tf-box-a", by="vllm-box-a")
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     await _tick_unreachable(async_session, fake_redis, running=set(), start=start)
 
@@ -259,7 +259,7 @@ async def test_an_empty_box_without_a_switch_is_still_revived(async_session, fak
     """The guard must not kill autostart: nothing runs, nobody switched → the
     box's own recipe comes back (reboot case)."""
     await _two_recipes_one_box(async_session, autostart_recipe="recipe-tf")
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     await _tick_unreachable(async_session, fake_redis, running=set(), start=start)
 
@@ -333,7 +333,7 @@ async def test_a_recipe_start_records_who_asked_and_what_the_worker_eviction_sto
         patch("app.services.runtime_manager.ensure_exclusive_host", _ensure),
         patch("app.services.runtime_manager._emit_exclusive_event", _emit),
         patch("app.services.runtime_manager.start_runtime",
-              AsyncMock(return_value={"ok": True, "message": "läuft an"})),
+              AsyncMock(return_value={"ok": True, "message": "starting"})),
     ):
         resp = await auth_client.post(
             f"/api/v1/hosts/{box_a.id}/recipes/recipe-duo/start",

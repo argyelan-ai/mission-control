@@ -5,6 +5,7 @@ import "@/styles/globals.css";
 import { Providers } from "./providers";
 import { THEME_COLOR, THEME_INIT_SCRIPT } from "@/lib/themeScript";
 import { LOCALE_INIT_SCRIPT } from "@/lib/localeScript";
+import { SCROLLBAR_INIT_SCRIPT } from "@/lib/scrollbarScript";
 import { LocaleSync } from "@/i18n/LocaleSync";
 
 export const metadata: Metadata = {
@@ -49,6 +50,9 @@ export default async function RootLayout({
         {/* No NEXT_LOCALE cookie: restore the user's language before first
             paint (lib/localeScript.ts) — no English flash for a German user. */}
         <script dangerouslySetInnerHTML={{ __html: LOCALE_INIT_SCRIPT }} />
+        {/* Classic (space-taking) scrollbars? Then globals.css draws the thin
+            quiet ones; overlay bars stay native (lib/scrollbarScript.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: SCROLLBAR_INIT_SCRIPT }} />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         {/* Preload the two critical self-hosted fonts (first paint: UI sans + display) */}

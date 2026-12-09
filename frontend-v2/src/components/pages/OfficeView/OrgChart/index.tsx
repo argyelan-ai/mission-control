@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { useTranslations } from "next-intl";
 import { OrgChartNode } from "./OrgChartNode";
 import { ORG_CHART, getChildren, getRoot } from "./org-chart-data";
 import type { OrgNode } from "./types";
@@ -310,17 +311,19 @@ function NodeWrapper({
 }
 
 function Legend() {
+  const t = useTranslations("office");
+  const tStatus = useTranslations("agents.status");
   return (
     <div
       className="mt-12 mx-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[10px] text-[var(--color-text-muted)]"
-      aria-label="Legend"
+      aria-label={t("legend")}
     >
-      <LegendItem swatch={<LineSwatch variant="solid" />} label="Dispatch-Linie" />
-      <LegendItem swatch={<LineSwatch variant="voice"  />} label="Voice-Branch" />
+      <LegendItem swatch={<LineSwatch variant="solid" />} label={t("legendDispatchLine")} />
+      <LegendItem swatch={<LineSwatch variant="voice"  />} label={t("legendVoiceBranch")} />
       <span className="hidden sm:inline-block h-3 w-px bg-[var(--color-bg-elevated)]" />
-      <LegendItem swatch={<Dot color={C.online} />} label="online" />
-      <LegendItem swatch={<Dot color={C.accent} />} label="working" />
-      <LegendItem swatch={<Dot color={STATUS.offline} />} label="offline" />
+      <LegendItem swatch={<Dot color={C.online} />} label={tStatus("online")} />
+      <LegendItem swatch={<Dot color={C.accent} />} label={tStatus("working")} />
+      <LegendItem swatch={<Dot color={STATUS.offline} />} label={tStatus("offline")} />
     </div>
   );
 }

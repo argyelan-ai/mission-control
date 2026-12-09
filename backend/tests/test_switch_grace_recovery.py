@@ -61,14 +61,14 @@ async def _mk_runtime(session: AsyncSession, **overrides) -> Runtime:
 async def _autostart_box(
     session: AsyncSession, slug: str, *, model: str = "some-model", recipe_slug: str = "recipe-x"
 ) -> Host:
-    """Eine Box, die den Autostart eingeschaltet hat — plus das Rezept, das
-    dort zuletzt lief (Rezept-Umschalter P3, 04.09.2026).
+    """A box that has autostart switched on — plus the recipe that last ran
+    there (recipe switcher P3, 04.09.2026).
 
-    Seit P3 entscheidet die BOX, ob der Wächter etwas wiederbeleben darf
-    (``hosts.autostart_enabled`` + ``autostart_recipe_slug``), nicht mehr die
-    Engine-Art. Eine Runtime mit ``host_id`` auf eine Box ohne diesen Schalter
-    wird also NIE gestartet — genau deshalb legen diese Tests eine echte Box
-    an, statt eine erfundene UUID zu setzen.
+    Since P3 the BOX decides whether the watcher may revive anything
+    (``hosts.autostart_enabled`` + ``autostart_recipe_slug``), no longer the
+    engine kind. A runtime with ``host_id`` on a box without this switch
+    is therefore NEVER started — exactly why these tests create a real box
+    instead of setting an invented UUID.
     """
     existing = (
         await session.exec(select(LocalRecipe).where(LocalRecipe.slug == recipe_slug))
@@ -225,8 +225,8 @@ async def test_expired_marker_restores_normal_alerting(
     assert "runtime.unreachable" in await _event_types(async_session)
 
 
-# ── (a) start_runtime sets/clears the marker (der alte switch_recipe-Pfad
-#    ist mit dem Rezept-Umschalter 02.09.2026 entfallen) ────────────────
+# ── (a) start_runtime sets/clears the marker (the old switch_recipe path
+#    was dropped with the recipe switcher 02.09.2026) ────────────────
 
 
 @pytest.mark.asyncio

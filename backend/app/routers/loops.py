@@ -101,8 +101,8 @@ async def create_loop(
     if payload.backlog_source == "tag":
         if not (payload.backlog_tag or "").strip():
             raise HTTPException(status_code=400, detail="backlog_tag is required when backlog_source=tag")
-        # Review-Fund L2: Tag wird gegen Tag.slug gematcht — ohne Existenz-
-        # Check läuft ein Tippfehler auf ein still-leeres Backlog pro Runde.
+        # Review finding L2: the tag is matched against Tag.slug — without an
+        # existence check a typo runs into a silently empty backlog per round.
         from app.models.tag import Tag
         tag_row = (await session.exec(
             select(Tag).where(Tag.slug == payload.backlog_tag.strip())
@@ -223,16 +223,16 @@ async def stop_loop(
     session: AsyncSession = Depends(get_session),
     current_user = Depends(require_user),
 ):
-    """Beendet den Loop endgültig. Eine laufende Runde (normaler Task) läuft
-    als gewöhnlicher Task weiter bzw. wird über die Task-Werkzeuge gestoppt —
-    der Loop startet keine neue Runde mehr."""
+    """End the loop for good. A running round (a normal task) keeps running
+    as an ordinary task or is stopped via the task tools — the loop starts
+    no new round anymore."""
     loop = await session.get(Loop, loop_id)
     if not loop:
         raise HTTPException(status_code=404, detail="Loop not found")
     if loop.status in TERMINAL_LOOP_STATUSES:
         raise HTTPException(status_code=409, detail="Loop is already finished")
-    # Laufende Runde in der Historie sauber abschliessen (Review Mi5) —
-    # der Runden-Task selbst läuft als normaler Task weiter.
+    # Close the running round cleanly in the history (review Mi5) —
+    # the round task itself keeps running as a normal task.
     if loop.current_task_id is not None:
         running_round = (await session.exec(
             select(LoopRound).where(

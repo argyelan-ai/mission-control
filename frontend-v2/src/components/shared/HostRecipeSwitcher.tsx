@@ -3,23 +3,23 @@
 /**
  * HostRecipeSwitcher — der EINE Rezept-Umschalter je Box.
  *
- * Vertrag 02.09.2026 (docs/plans/2026-09-02-rezept-umschalter-vertrag.md):
- * Gerätekachel (SlotStage) und Detail-Panel zeigen dieselbe Liste aus
- * derselben Quelle — GET /hosts/{host_id}/recipes. Darum lebt der ganze
- * Umschalter hier in einer Komponente und nicht zweimal.
+ * Contract 02.09.2026 (docs/plans/2026-09-02-rezept-umschalter-vertrag.md):
+ * the device tile (SlotStage) and the detail panel show the same list from
+ * the same source — GET /hosts/{host_id}/recipes. That is why the whole
+ * switcher lives here in one component and not twice.
  *
- * Was das Backend sagt, wird gezeigt, nicht nachgerechnet:
- *   - zwei Gruppen nach `topology.nodes` („Nur diese Box" · „Beide Boxen")
- *   - Reihenfolge laufend → startbar → grau
- *   - grau = `startable:false`, mit `reason` als Satz IN der Zeile (auf dem
- *     Handy gibt es keinen Hover, ein Tooltip wäre dort unsichtbar)
- *   - „läuft" nur bei `running:true`; nach dem Klick „startet …", bis die
- *     Liste selbst umschlägt — kein vorgetäuschter Zustand
- *   - Fehler (409/422) bleiben als Satz stehen, bis der Operator sie
- *     wegklickt — ein Toast wäre weg, bevor man ihn gelesen hat
+ * What the backend says is shown, not recalculated:
+ *   - two groups by `topology.nodes` ("This box only" · "Both boxes")
+ *   - order running → startable → greyed out
+ *   - greyed out = `startable:false`, with `reason` as a sentence IN the row (there is no
+ *     hover on a phone, a tooltip would be invisible there)
+ *   - "running" only when `running:true`; after the click "starting …" until the
+ *     list itself flips — no faked state
+ *   - errors (409/422) stay as a sentence until the operator
+ *     dismisses them — a toast would be gone before it could be read
  *
- * Zwei Klicks bis zum Start (wählen → bestätigen): ein Start wirft das
- * laufende Modell der Box raus, das darf nie ein einzelner Fehlklick sein.
+ * Two clicks to start (choose → confirm): a start kicks the box's
+ * running model out, which must never be a single mis-click.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,15 +34,15 @@ import { useHeadConflictText } from "@/components/heads/HeadOccupancy";
 import type { HostRecipe } from "@/lib/types";
 import { benchEnabled, scheduleBenchAutoTest } from "@/lib/benchLinks";
 
-// Ein Schlüssel für alle Leser — SlotStage, Detail-Panel und der Deploy im
-// Modell-Browser invalidieren denselben Cache-Eintrag.
+// One key for all readers — SlotStage, the detail panel and the deploy in the
+// model browser invalidate the same cache entry.
 export const hostRecipesKey = (hostId: string) => ["hosts", hostId, "recipes"] as const;
 
 /**
- * Nach einem Start pollen wir die Liste, bis `running` umschlägt. Läuft ein
- * Rezept auch nach dieser Frist nicht, ist die Anzeige „startet …" nicht mehr
- * ehrlich (der Start ist wahrscheinlich gescheitert) — dann zeigt die Liste
- * wieder nur, was das Backend meldet.
+ * After a start we poll the list until `running` flips. If a
+ * recipe is still not running after this deadline, the "starting …" display is no longer
+ * honest (the start probably failed) — then the list again shows
+ * only what the backend reports.
  */
 const STARTING_TIMEOUT_MS = 15 * 60 * 1000;
 const POLL_WHILE_STARTING_MS = 5_000;
@@ -58,9 +58,9 @@ export function useHostRecipes(hostId: string | null | undefined, opts?: { poll?
   });
 }
 
-// Präsentationsreihenfolge innerhalb einer Gruppe. Das Backend liefert die
-// Liste schon so sortiert; wir sortieren stabil nach, damit die Reihenfolge
-// auch nach dem Aufteilen in zwei Gruppen stimmt.
+// Presentation order within a group. The backend already delivers the
+// list sorted like this; we re-sort stably so that the order
+// is also right after splitting into two groups.
 function rank(r: HostRecipe): number {
   if (r.running) return 0;
   if (r.startable) return 1;
@@ -76,9 +76,9 @@ export function groupHostRecipes(recipes: HostRecipe[]): { solo: HostRecipe[]; d
 }
 
 /**
- * request() wirft `API 409: {"detail":"…"}`. Der Operator soll den Satz aus
- * `detail` lesen, nicht das JSON drumherum — genau dafür schickt das Backend
- * Gründe als Sätze (Vertrag: „Grau-Gründe sind Sätze, keine Codes").
+ * request() throws `API 409: {"detail":"…"}`. The operator should read the sentence from
+ * `detail`, not the JSON around it — that is exactly why the backend sends
+ * reasons as sentences (contract: "grey-out reasons are sentences, not codes").
  */
 export function humanApiError(err: Error): string {
   const m = /^API \d+: ([\s\S]*)$/.exec(err.message);
@@ -87,7 +87,7 @@ export function humanApiError(err: Error): string {
     const parsed = JSON.parse(m[1]) as { detail?: unknown };
     if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
   } catch {
-    // kein JSON — dann ist der Text selbst die Meldung
+    // not JSON — then the text itself is the message
   }
   return m[1];
 }
@@ -96,20 +96,20 @@ const MENU_WIDTH = 380;
 const MENU_MARGIN = 8;
 
 /**
- * Duo-Start (P3): das Rezept läuft über zwei Boxen. Welche die zweite ist,
- * entscheidet der Operator in der Bestätigungszeile — nicht das Backend
- * heimlich. Drei Fälle, alle aus echten Feldern:
- *   - mehrere Kandidaten → Auswahlfeld
- *   - genau einer        → sein Name als Text (nichts zu wählen)
- *   - keiner             → Start gesperrt, mit Grund als Satz
- * Fehlt dem Rezept die Umgebungs-Zuordnung (`env_ready:false`), ist der Start
- * ebenfalls gesperrt — MC könnte die .env auf dem Kopf nicht schreiben.
+ * Duo start (P3): the recipe runs across two boxes. Which one is the second
+ * is decided by the operator in the confirmation row — not secretly by the
+ * backend. Three cases, all from real fields:
+ *   - several candidates → selection field
+ *   - exactly one        → its name as text (nothing to choose)
+ *   - none               → start blocked, with the reason as a sentence
+ * If the recipe lacks the environment mapping (`env_ready:false`), the start is
+ * likewise blocked — MC could not write the .env on the head.
  */
 /**
- * Vorflug-Hinweise (P4): das Backend prüft RAM und Platte aller Ziel-Boxen
- * aus der Telemetrie und schickt Sätze. Sie sperren nichts — ein harter
- * Verstoss kommt als `startable:false` mit `reason`. Ältere Backends schicken
- * das Feld nicht; dann gibt es eben nichts zu zeigen.
+ * Pre-flight hints (P4): the backend checks RAM and disk of all target boxes
+ * from telemetry and sends sentences. They block nothing — a hard
+ * violation comes as `startable:false` with `reason`. Older backends do not send
+ * the field; then there is simply nothing to show.
  */
 export function capacityWarnings(recipe: HostRecipe): string[] {
   return recipe.capacity?.warnings ?? [];
@@ -136,22 +136,22 @@ export function HostRecipeSwitcher({
   onActiveChange,
 }: {
   hostId: string;
-  /** Name dieser Box — die Erfolgsmeldung eines Duo-Starts nennt beide Boxen. */
+  /** Name of this box — the success message of a duo start names both boxes. */
   hostName?: string | null;
-  /** Name dessen, was die Box gerade fährt — als Fallback-Beschriftung, wenn
-   *  kein Rezept `running` meldet (z.B. ein Modell ausserhalb des Katalogs). */
+  /** Name of what the box is currently running — as a fallback label when
+   *  no recipe reports `running` (e.g. a model outside the catalogue). */
   servingName?: string | null;
-  /** Kleinere Auslöser-Schaltfläche, passend zu den Aktionsknöpfen im Panel. */
+  /** Smaller trigger button, matching the action buttons in the panel. */
   compact?: boolean;
-  /** Detail-Panel: ohne Rezepte gibt es dort nichts zu schalten — Kachel
-   *  dagegen zeigt den Auslöser immer, damit die Zeile nicht verschwindet. */
+  /** Detail panel: without recipes there is nothing to switch there — the tile
+   *  on the other hand always shows the trigger so the row does not disappear. */
   hideWhenEmpty?: boolean;
-  /** Runtimes-Bühne v2 (Spec §2 Zone 4): "Switch model"/"Start model"/"Other
-   *  model" statt des laufenden Rezeptnamens — das Rezept steht dort schon
-   *  im Kartentitel, der Auslöser ist eine Handlung, kein zweiter Statuswert. */
+  /** Runtimes stage v2 (spec §2 zone 4): "Switch model"/"Start model"/"Other
+   *  model" instead of the running recipe name — the recipe is already in the
+   *  card title there, the trigger is an action, not a second status value. */
   label?: string | null;
-  /** Runtimes-Bühne v2: Akzentfläche + dunkler Text statt der ruhigen
-   *  Registerzeile — für die primäre Aktion der Karte (Switch/Start model). */
+  /** Runtimes stage v2: accent surface + dark text instead of the quiet
+   *  register row — for the card's primary action (Switch/Start model). */
   primary?: boolean;
   /** Bench W1 P1: on the card that leads with "Testen" the switch is the
    *  second action — a bordered button in the sans voice, 44px tall. */
@@ -178,7 +178,7 @@ export function HostRecipeSwitcher({
   useEffect(() => {
     onActiveChange?.(active);
   }, [active, onActiveChange]);
-  // Gewählte Worker-Box für das Rezept in der Bestätigungszeile (nur Duo).
+  // Chosen worker box for the recipe in the confirmation row (duo only).
   const [workerHostId, setWorkerHostId] = useState<string | null>(null);
   const [starting, setStarting] = useState<{ slug: string; name: string; since: number; worker: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,8 +199,8 @@ export function HostRecipeSwitcher({
   const groups = useMemo(() => groupHostRecipes(recipes), [recipes]);
   const runningRecipe = recipes.find((r) => r.running) ?? null;
 
-  // „startet …" endet, sobald die Liste das Rezept als laufend meldet — oder
-  // nach der Frist, wenn es offensichtlich nicht mehr kommt.
+  // "starting …" ends as soon as the list reports the recipe as running — or
+  // after the deadline, if it obviously is not coming any more.
   useEffect(() => {
     if (!starting) return;
     const nowRunning = recipes.some((r) => r.slug === starting.slug && r.running);
@@ -208,8 +208,8 @@ export function HostRecipeSwitcher({
   }, [recipes, starting]);
 
   const startMutation = useMutation({
-    // Solo bleibt ein Aufruf ohne Körper — nur der Duo-Start schickt die
-    // gewählte Worker-Box mit ({"worker_host_id"}, Vertrag P3).
+    // Solo stays a call without a body — only the duo start sends the
+    // chosen worker box along ({"worker_host_id"}, contract P3).
     mutationFn: ({ recipe, worker }: { recipe: HostRecipe; worker: string | null; autoTest: boolean }) =>
       worker
         ? api.hosts.startRecipe(hostId, recipe.slug, { worker_host_id: worker })
@@ -225,15 +225,15 @@ export function HostRecipeSwitcher({
       });
     },
     onSuccess: (result, { recipe, autoTest: wantsTest }) => {
-      // Das Backend nennt die Box, die es wirklich genommen hat — die zeigen
-      // wir, nicht unsere Vorauswahl (sie könnte abweichen).
+      // The backend names the box it actually took — we show that,
+      // not our pre-selection (it might differ).
       if (result?.worker_slug) {
         setStarting((s) => (s ? { ...s, worker: result.worker_slug as string } : s));
       }
       queryClient.invalidateQueries({ queryKey: hostRecipesKey(hostId) });
       queryClient.invalidateQueries({ queryKey: ["runtimes"] });
-      // Ein Duo-Start ändert die Belegung der Flotte (runtime_hosts) und den
-      // gemerkten Autostart-Slug am Kopf — beides hängt an ["hosts"].
+      // A duo start changes the fleet's occupancy (runtime_hosts) and the
+      // remembered autostart slug on the head — both hang off ["hosts"].
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
       // Only after a successful switch, and never able to undo it: a failed
       // schedule is a quiet line, not an error (W1.11).
@@ -256,7 +256,7 @@ export function HostRecipeSwitcher({
     },
   });
 
-  // Klick ausserhalb schliesst Liste und Bestätigung, Escape ebenso.
+  // A click outside closes the list and the confirmation, so does Escape.
   useEffect(() => {
     if (!open && confirm == null) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -279,9 +279,9 @@ export function HostRecipeSwitcher({
     };
   }, [open, confirm]);
 
-  // Die Liste liegt in einem Portal (die Kachel schneidet Überlauf ab) und
-  // wird am Rand des Fensters eingeklemmt — auf 390 px Handybreite darf sie
-  // weder rechts rausragen noch unten abgeschnitten werden.
+  // The list lives in a portal (the tile clips overflow) and
+  // is clamped to the window edge — at 390 px phone width it must
+  // neither stick out on the right nor be cut off at the bottom.
   useEffect(() => {
     if (!open) return;
     const update = () => {
@@ -321,8 +321,8 @@ export function HostRecipeSwitcher({
     setConfirm(recipe);
     setAutoTest(true);
     setAutoTestNote(null);
-    // Vorauswahl = erster Kandidat (dieselbe Reihenfolge, die das Backend
-    // ohne Angabe nehmen würde) — der Operator kann sie ändern.
+    // Pre-selection = first candidate (the same order the backend
+    // would take without input) — the operator can change it.
     setWorkerHostId(recipe.topology.nodes === 1 ? null : recipe.candidate_workers[0]?.host_id ?? null);
   };
 
@@ -336,10 +336,10 @@ export function HostRecipeSwitcher({
     : "";
 
   return (
-    // display:contents — Auslöser, Bestätigung und Fehlerzeile sind direkte
-    // Kinder der umgebenden Zeile (flex-wrap). So bleibt „+ Modell" neben dem
-    // Auslöser, und die Fehlerzeile bricht als eigene Zeile unter die ganze
-    // Zeile statt nur unter den Auslöser.
+    // display:contents — trigger, confirmation and error row are direct
+    // children of the surrounding row (flex-wrap). That way "+ model" stays next to the
+    // trigger, and the error row breaks as its own row under the whole
+    // row instead of only under the trigger.
     <div ref={rootRef} className="contents" data-testid="host-recipe-switcher">
       {confirm == null && !isPending && (
         <button
@@ -349,12 +349,12 @@ export function HostRecipeSwitcher({
           aria-haspopup={blockedBy ? undefined : "listbox"}
           aria-expanded={open}
           data-testid="recipe-dropdown-trigger"
-          // Primär (Runtimes-Bühne v2, Spec §2 Zone 4 — Review #438 zweite
-          // Sichtprüfung 06.09.2026): eigene Grösse UNABHÄNGIG von `compact`
-          // — eine Primäraktion braucht ihre volle Höhe (40px), auch wenn
-          // sie neben kompakten Aktionsknöpfen steht. `compact` bleibt nur
-          // für den ruhigen Registerzeilen-Auslöser (Panel/SlotStage) in
-          // Kraft, wenn `primary` nicht gesetzt ist.
+          // Primary (runtimes stage v2, spec §2 zone 4 — review #438 second
+          // visual check 06.09.2026): own size INDEPENDENT of `compact`
+          // — a primary action needs its full height (40px), even when
+          // it sits next to compact action buttons. `compact` stays in
+          // force only for the quiet register-row trigger (panel/SlotStage)
+          // when `primary` is not set.
           data-variant={primary ? "primary" : secondary ? "secondary" : "register"}
           className={`flex items-center justify-center gap-2 rounded-md cursor-pointer max-w-full disabled:opacity-40 disabled:cursor-not-allowed ${
             primary
@@ -371,9 +371,9 @@ export function HostRecipeSwitcher({
             color: primary ? C.onAccent : C.textPrimary,
           }}
         >
-          {/* Der Laufpunkt gehört zum Rezeptnamen im Auslöser — mit einem
-              eigenen Label (Switch/Start/Other model) steht dort keine
-              Statusaussage mehr, die er begleiten könnte. */}
+          {/* The running dot belongs to the recipe name in the trigger — with an
+              own label (Switch/Start/Other model) there is no
+              status statement left that it could accompany. */}
           {runningRecipe && !label && (
             <span aria-hidden className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: STATUS.online }} />
           )}
@@ -386,8 +386,8 @@ export function HostRecipeSwitcher({
         </button>
       )}
 
-      {/* Bestätigung ersetzt den Auslöser, statt ein Modal zu öffnen — die
-          Entscheidung bleibt dort, wo sie angestossen wurde. */}
+      {/* Confirmation replaces the trigger instead of opening a modal — the
+          decision stays where it was initiated. */}
       {confirm != null && !isPending && (
         <div
           className="flex items-center gap-2 rounded-md px-3 py-2 text-xs flex-wrap"
@@ -396,9 +396,9 @@ export function HostRecipeSwitcher({
         >
           <span className="font-mono truncate max-w-[260px]" style={{ color: C.textPrimary }}>{confirm.display_name}</span>
 
-          {/* Zweibox-Rezept: welche Box ist die zweite? Steht IN der Zeile,
-              direkt vor „Starten" — die Wahl gehört zur Entscheidung, nicht
-              in ein eigenes Fenster. */}
+          {/* Two-box recipe: which box is the second? Sits IN the row,
+              right before "Start" — the choice belongs to the decision, not
+              in a separate window. */}
           {confirm.topology.nodes !== 1 && blocker == null && (
             <span className="flex items-center gap-1.5" data-testid="recipe-worker-choice">
               <span className="text-[10px] uppercase" style={{ color: C.textMuted, letterSpacing: "0.08em" }}>
@@ -457,8 +457,8 @@ export function HostRecipeSwitcher({
             <span className="text-[10px]" style={{ color: C.textMuted }}>{t("evictHint", { name: servingName })}</span>
           )}
 
-          {/* Gesperrt: der Grund als ganzer Satz in der Zeile — wer den Knopf
-              grau sieht, soll nicht raten müssen, was fehlt. */}
+          {/* Blocked: the reason as a full sentence in the row — whoever sees the button
+              greyed out should not have to guess what is missing. */}
           {blocker != null && (
             <span
               className="text-[10px] w-full whitespace-normal"
@@ -510,9 +510,9 @@ export function HostRecipeSwitcher({
             </span>
           )}
 
-          {/* Vorflug-Hinweise dort, wo geklickt wird. Sie sperren nichts —
-              wer den Start trotzdem will, klickt ihn; er weiss jetzt nur,
-              woran er scheitern kann. */}
+          {/* Pre-flight hints right where the click happens. They block nothing —
+              whoever wants the start anyway clicks it; they now just know
+              what it may fail on. */}
           {capacityWarnings(confirm).length > 0 && (
             <span
               className="flex flex-col gap-0.5 text-[10px] w-full whitespace-normal"
@@ -528,8 +528,8 @@ export function HostRecipeSwitcher({
         </div>
       )}
 
-      {/* Ehrlicher Zwischenzustand: der Befehl ist raus, laufen tut noch
-          nichts. Bleibt stehen, bis die Liste `running` meldet. */}
+      {/* Honest intermediate state: the command is out, nothing is running
+          yet. Stays until the list reports `running`. */}
       {isPending && (
         <div
           className={`flex items-center gap-2 rounded-md text-xs ${compact ? "h-7 px-2.5" : "px-3 py-2"}`}
@@ -569,8 +569,8 @@ export function HostRecipeSwitcher({
 
       {error && (
         <span
-          // order-last: die Fehlerzeile bricht als LETZTE Zeile unter alle
-          // Nachbarn der umgebenden Zeile (z.B. „+ Modell"), nie dazwischen.
+          // order-last: the error row breaks as the LAST row under all
+          // neighbours of the surrounding row (e.g. "+ model"), never in between.
           className="flex items-start gap-2 text-xs w-full order-last"
           style={{ color: STATUS_TEXT.error }}
           role="alert"
@@ -695,14 +695,14 @@ function RecipeGroup({
                 {t("busyOn", { hosts: r.busy_hosts.join(", ") })}
               </span>
             )}
-            {/* Der Grund steht in der Zeile, nicht im Tooltip — Handy. */}
+            {/* The reason is in the row, not in the tooltip — phone. */}
             {!r.startable && r.reason && (
               <span className="text-[10px] whitespace-normal" style={{ color: C.textMuted }} data-testid={`recipe-reason-${r.slug}`}>
                 {r.reason}
               </span>
             )}
-            {/* Vorflug (P4): „geht wahrscheinlich, aber knapp" — Hinweis in
-                Warnfarbe, damit man ihn nicht mit einem Riegel verwechselt. */}
+            {/* Pre-flight (P4): "probably works, but tight" — hint in
+                warning colour so it is not mistaken for a blocker. */}
             {capacityWarnings(r).length > 0 && (
               <span
                 className="flex flex-col gap-0.5 text-[10px] whitespace-normal"

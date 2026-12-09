@@ -8,17 +8,17 @@ Verifiziert die volle Verkettung mit live docker-compose stack:
   → Backend DB-Insert TaskDeliverable
   → PDF-Magic-Bytes check + Cleanup
 
-Muss IM Backend-Container laufen (sidecar hostname `mc-playwright:8790` nur
-im Compose-Netzwerk). Aus dem Repo-Root:
+Must run INSIDE the backend container (sidecar hostname `mc-playwright:8790` only
+in the Compose network). From the repo root:
 
   docker compose exec -T -u mcuser backend python3 /app/scripts/e2e-pdf-test.py
 
-Exit-Code 0 = PASS, !=0 = FAIL mit detailliertem Trace.
+Exit code 0 = PASS, != 0 = FAIL with a detailed trace.
 
-Das ist KEIN pytest-Test — Standard-pytest-Suite nutzt Mocks (schneller, kein
-Sidecar-Dependency). Dieser Script hier ist der out-of-band Sanity-Check
-gegen den echten live-stack. Manuell ausgefuehrt nach jedem mc-pdf-/Sidecar-
-Change.
+This is NOT a pytest test — the standard pytest suite uses mocks (faster, no
+sidecar dependency). This script is the out-of-band sanity check
+against the real live stack. Run manually after every mc-pdf/sidecar
+change.
 """
 
 import asyncio
@@ -26,8 +26,8 @@ import os
 import sys
 import uuid
 
-# Script ist fuer Execution IM backend-container gedacht — Mount via /app
-# Wir haengen den PYTHONPATH nach /app wenn noetig
+# Script is meant for execution INSIDE the backend container — mount via /app
+# We append the PYTHONPATH to /app if needed
 sys.path.insert(0, os.environ.get("APP_PATH", "/app"))
 
 import httpx  # noqa: E402
@@ -35,14 +35,14 @@ from sqlmodel import select  # noqa: E402
 from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 
 
-# Compose-DNS: mc-playwright:8790, backend:8000. Fallback auf localhost fuer
-# dev-setups mit gepublished ports.
+# Compose DNS: mc-playwright:8790, backend:8000. Fallback to localhost for
+# dev setups with published ports.
 BACKEND_URL = os.environ.get("MC_BACKEND_URL", "http://localhost:8000")
 SIDECAR_URL = os.environ.get("MC_PLAYWRIGHT_URL", "http://mc-playwright:8790")
 
 
 async def main() -> int:
-    # Lazy-imports damit der Script-Header sauber bleibt
+    # Lazy imports so that the script header stays clean
     from app.database import engine
     from app.models.agent import Agent
     from app.models.board import Board

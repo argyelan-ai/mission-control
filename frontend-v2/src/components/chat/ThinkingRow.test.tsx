@@ -44,7 +44,7 @@ describe("ThinkingRow", () => {
     expect(screen.getByText(/tradeoffs/)).toBeInTheDocument();
   });
 
-  it("expands an already-mounted row when detailLevel changes Normal -> Ausführlich (I-3)", () => {
+  it("expands an already-mounted row when detailLevel changes Normal -> Verbose (I-3)", () => {
     const { rerender } = render(<ThinkingRow ev={mkEvent()} detailLevel="normal" />);
     expect(screen.queryByText(/tradeoffs/)).not.toBeInTheDocument();
 
@@ -52,7 +52,7 @@ describe("ThinkingRow", () => {
     expect(screen.getByText(/tradeoffs/)).toBeInTheDocument();
   });
 
-  it("collapses an already-mounted row when detailLevel changes Ausführlich -> Normal (I-3)", () => {
+  it("collapses an already-mounted row when detailLevel changes Verbose -> Normal (I-3)", () => {
     const { rerender } = render(<ThinkingRow ev={mkEvent()} detailLevel="verbose" />);
     expect(screen.getByText(/tradeoffs/)).toBeInTheDocument();
 

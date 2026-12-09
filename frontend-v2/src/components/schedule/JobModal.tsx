@@ -462,7 +462,7 @@ export function JobModal({
                       onChange={(e) =>
                         setForm((p) => ({ ...p, name: e.target.value }))
                       }
-                      placeholder="Daily Standup"
+                      placeholder={t("namePlaceholder")}
                       className={inputCls}
                       style={inputStyle}
                     />
@@ -486,7 +486,7 @@ export function JobModal({
                       onChange={(e) =>
                         setForm((p) => ({ ...p, tags: e.target.value }))
                       }
-                      placeholder="morning-routine, monitoring"
+                      placeholder={t("tagsPlaceholder")}
                       className={inputCls}
                       style={inputStyle}
                     />
@@ -536,7 +536,7 @@ export function JobModal({
                       onChange={(e) =>
                         setTaskPayload((p) => ({ ...p, title: e.target.value }))
                       }
-                      placeholder="Compile standup briefing"
+                      placeholder={t("taskTitlePlaceholder")}
                       className={inputCls}
                       style={inputStyle}
                     />

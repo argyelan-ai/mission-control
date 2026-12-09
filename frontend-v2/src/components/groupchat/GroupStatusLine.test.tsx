@@ -1,11 +1,11 @@
 /**
  * GroupStatusLine — vitest.
  *
- * Prüft die Vorrang-Reihenfolge der acht Regeln (die Reihenfolge IST das
- * Verhalten: „nicht verbunden" schlägt jeden fachlichen Status) sowie die
- * Kostenanzeige inklusive Budget-Warnschwelle.
- * Labels sind englisch, weil src/test-setup.ts next-intl gegen messages/en.json
- * auflöst.
+ * Checks the precedence order of the eight rules (the order IS the
+ * behaviour: "not connected" beats every domain status) as well as the
+ * cost display including the budget warning threshold.
+ * Labels are English because src/test-setup.ts resolves next-intl against
+ * messages/en.json.
  */
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -55,8 +55,8 @@ describe("GroupStatusLine", () => {
         connected
       />
     );
-    // Der aktive Sprecher schlägt die Warteliste — sonst behauptet die Zeile
-    // ein Warten, obwohl gerade jemand schreibt.
+    // The active speaker beats the wait list — otherwise the row claims
+    // a wait although someone is writing right now.
     expect(screen.getByText("Ada is summarising…")).toBeInTheDocument();
   });
 
@@ -123,9 +123,9 @@ describe("GroupStatusLine", () => {
     render(
       <GroupStatusLine status="idle" state={mkState()} connected spentUsd={0.4} budgetUsd={2} />
     );
-    // Gegen den TOKEN prüfen, nie gegen einen abgeschriebenen Hex-Wert:
-    // die Palette wurde im Shell-v4-Umbau aufgehellt, ein hartcodiertes
-    // #666666 hätte den Test grundlos rot gemacht.
+    // Check against the TOKEN, never against a copied hex value:
+    // the palette was lightened in the shell-v4 rework, a hard-coded
+    // #666666 would have turned the test red for no reason.
     expect(screen.getByText("0.40 / 2.00 USD")).toHaveStyle({ color: C.textDim });
   });
 
@@ -144,7 +144,7 @@ describe("GroupStatusLine", () => {
   });
 
   it("names a failed group instead of claiming it is ready", () => {
-    // Wahrhaftigkeits-Regel: der Else-Zweig hätte hier „Ready …" behauptet.
+    // Truthfulness rule: the else branch would have claimed "Ready …" here.
     render(
       <GroupStatusLine status="failed" state={mkState()} connected />
     );

@@ -302,7 +302,7 @@ def test_inbox_session_message_points_at_mc_send_not_msg_thread(capsys):
     assert commands._cmd_inbox(_args(["inbox"]), client, cfg) == 0
     out = capsys.readouterr().out
     assert 'mc send lead "…"' in out
-    assert "nicht `mc msg --thread`" in out
+    assert "not `mc msg --thread`" in out
 
 
 def test_inbox_task_message_keeps_the_plain_footer(capsys):

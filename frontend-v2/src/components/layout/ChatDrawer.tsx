@@ -1,61 +1,76 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BookOpen, Gauge, PanelLeft, Settings, type LucideIcon } from "lucide-react";
+import { AudioLines, PanelLeft, Search, Settings } from "lucide-react";
 import { alpha, C } from "@/lib/colors";
-import { TAB_HREFS } from "@/lib/mobileNav";
-import { ChatList } from "./ChatList";
+import { useAppStore } from "@/lib/store";
+import { useWaitingCount } from "@/hooks/useWaitingCount";
+import { useVoiceContext } from "@/components/voice/VoiceWidget";
+import Link from "next/link";
+import { ChatList, NewChatPlus } from "./ChatList";
+import { MainNavTiles } from "./MainNavRows";
 import { useMobileNav, useMobileNavOptional } from "./MobileNav";
 
 /** The sidebar icon that opens the drawer — chat header and app bar alike.
- *  Visible circle 36 px, finger target 44 px (K11). */
+ *  Visible circle 36 px, finger target 44 px (K11).
+ *
+ *  Since the phone lost its bottom dock (operator decision 04.12.2026) this
+ *  is the only way into the menu, so it carries a small accent dot while
+ *  something waits on the operator — the number itself sits on the drawer's
+ *  Chat row (MainNavRows), the dot only says "look inside". */
 export function DrawerButton({ className = "" }: { className?: string }) {
-  const t = useTranslations("cockpit");
   const nav = useMobileNavOptional();
   if (!nav) return null;
-  const { drawerOpen, setDrawerOpen } = nav;
+  return <DrawerButtonInner className={className} open={nav.drawerOpen} onOpen={() => nav.setDrawerOpen(true)} />;
+}
+
+function DrawerButtonInner({ className, open, onOpen }: { className: string; open: boolean; onOpen: () => void }) {
+  const t = useTranslations("cockpit");
+  const count = useWaitingCount();
   return (
     <button
       type="button"
-      onClick={() => setDrawerOpen(true)}
-      aria-label={t("openChats")}
-      aria-expanded={drawerOpen}
+      onClick={onOpen}
+      aria-label={count > 0 ? `${t("openChats")}, ${t("chatWaiting", { count })}` : t("openChats")}
+      aria-expanded={open}
       aria-controls="chat-drawer"
       data-testid="drawer-button"
-      className={`flex items-center justify-center w-11 h-11 shrink-0 cursor-pointer ${className}`}
+      className={`relative flex items-center justify-center w-11 h-11 shrink-0 cursor-pointer ${className}`}
       style={{ color: C.textSecondary }}
     >
       <PanelLeft size={20} strokeWidth={1.75} aria-hidden />
+      {count > 0 && (
+        <span
+          data-testid="drawer-button-dot"
+          aria-hidden
+          className="absolute top-2 right-2 w-2 h-2 rounded-full"
+          style={{ background: C.accent, boxShadow: "0 0 0 2px var(--color-p2-pan)" }}
+        />
+      )}
     </button>
-  );
-}
-
-function FooterLink({ href, icon: Icon, label, onNavigate }: { href: string; icon: LucideIcon; label: string; onNavigate: () => void }) {
-  return (
-    <Link
-      href={href}
-      onClick={onNavigate}
-      className="flex items-center gap-3 min-h-11 px-3 rounded-lg text-sm transition-colors hover:bg-[var(--color-bg-hover)]"
-      style={{ color: C.textSecondary }}
-    >
-      <Icon size={18} strokeWidth={1.75} aria-hidden />
-      {label}
-    </Link>
   );
 }
 
 /**
  * ChatDrawer — the phone's chat menu (variant A, operator decision
- * 2026-11-18): slides in from the left over the chat. "New chat", the chats
- * by section, and at the bottom Models · Knowledge · Settings. Closes on a
+ * 2026-11-18): slides in from the left over the chat. On top a search field
+ * with the round Jarvis and Settings buttons next to it, then the user's main
+ * pages + More as tiles (MainNavTiles — the same entries as the desktop
+ * column, Chat with the waiting count), then the chats by section with "+"
+ * for a new chat on the first section label — the only part that scrolls (menu on top since
+ * 29.11.2026, like a desktop chat app; tiles instead of rows since
+ * 08.12.2026, variant A, so six pinned pages no longer squeeze the list). Since 04.12.2026 it is the phone's
+ * only menu: the bottom dock is gone (operator decision). Closes on a
  * pick, on the scrim, on Esc and on any route change (MobileNavProvider).
  * Desktop never shows it — the same list stands in the left column there.
  */
 export function ChatDrawer() {
   const t = useTranslations("cockpit");
+  const tShell = useTranslations("shell");
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const voice = useVoiceContext();
   const { drawerOpen, setDrawerOpen } = useMobileNav();
   const reduce = useReducedMotion();
   const close = () => setDrawerOpen(false);
@@ -129,18 +144,62 @@ export function ChatDrawer() {
             exit={{ x: "-100%" }}
             transition={{ duration: reduce ? 0 : 0.25, ease: [0.16, 1, 0.3, 1] }}
           >
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-3">
-              <ChatList onNavigate={close} />
+            {/* Top: the search field (opens the search full screen) and
+                Jarvis — the LiveKit voice assistant, started like the
+                search's "Jarvis" item — and the Settings gear; the drawer
+                closes underneath. Then the menu as tiles. None of it
+                scrolls; the "+" for a new chat sits on the list's first
+                section label. */}
+            <div className="shrink-0 px-3 pt-3 flex flex-col">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setCommandPaletteOpen(true);
+                  }}
+                  data-testid="drawer-search"
+                  className="flex flex-1 min-w-0 items-center gap-2 h-11 px-3 rounded-full text-sm cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                  style={{ color: C.textMuted, background: C.bgSurface, border: `1px solid ${C.border}` }}
+                >
+                  <Search size={18} strokeWidth={1.75} aria-hidden style={{ color: C.textSecondary }} />
+                  <span className="truncate">{tShell("search")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    voice.toggleButton();
+                  }}
+                  aria-label={t("talkToJarvis")}
+                  data-testid="drawer-jarvis"
+                  className="flex items-center justify-center w-11 h-11 shrink-0 rounded-full cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                  style={{ color: C.textSecondary, background: C.bgSurface, border: `1px solid ${C.border}` }}
+                >
+                  <AudioLines size={20} strokeWidth={1.75} aria-hidden />
+                </button>
+                <Link
+                  href="/settings"
+                  onClick={close}
+                  aria-label={t("settings")}
+                  data-testid="drawer-settings"
+                  className="flex items-center justify-center w-11 h-11 shrink-0 rounded-full transition-colors hover:bg-[var(--color-bg-hover)]"
+                  style={{ color: C.textSecondary, background: C.bgSurface, border: `1px solid ${C.border}` }}
+                >
+                  <Settings size={20} strokeWidth={1.75} aria-hidden />
+                </Link>
+              </div>
+              <nav
+                aria-label={t("mainNav")}
+                className="pt-3 pb-3"
+                style={{ borderBottom: "1px solid var(--color-p2-line2)" }}
+              >
+                <MainNavTiles onNavigate={close} />
+              </nav>
             </div>
-            <nav
-              aria-label={t("mainNav")}
-              className="shrink-0 px-3 pt-2 pb-3 flex flex-col"
-              style={{ borderTop: "1px solid var(--color-p2-line2)" }}
-            >
-              <FooterLink href={TAB_HREFS.models} icon={Gauge} label={t("tabModels")} onNavigate={close} />
-              <FooterLink href={TAB_HREFS.knowledge} icon={BookOpen} label={t("tabKnowledge")} onNavigate={close} />
-              <FooterLink href="/settings" icon={Settings} label={t("settings")} onNavigate={close} />
-            </nav>
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-2 pb-3">
+              <ChatList onNavigate={close} headerAction={<NewChatPlus onNavigate={close} />} />
+            </div>
           </motion.div>
         </div>
       )}

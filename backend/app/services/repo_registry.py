@@ -124,7 +124,7 @@ async def get_repo_rules_for_project(
     try:
         repo = await resolve_repo_for_project(session, project)
     except Exception:
-        logger.warning("Repo-Regel-Lookup fehlgeschlagen", exc_info=True)
+        logger.warning("Repo rule lookup failed", exc_info=True)
         return None
     if repo and repo.rules_md and repo.rules_md.strip():
         return repo.full_name, repo.rules_md.strip()
@@ -135,8 +135,8 @@ async def resolve_adhoc_repo_target(
     session: AsyncSession, task,
 ) -> tuple[str, str]:
     """Resolve (clone_url, dir_slug) for a git-requiring agent on an ad-hoc
-    task (no task.project_id) — task af914128, "Ad-hoc-Karten ohne Projekt
-    bekommen kein Repo".
+    task (no task.project_id) — task af914128, "Ad-hoc cards without a project
+    get no repo".
 
     Precedence, most to least specific — never returns "no repo": a
     git-requiring agent must always land in SOME real clone, never a plain
@@ -153,7 +153,7 @@ async def resolve_adhoc_repo_target(
          at card-creation time) instead of introducing a new tag/label an
          operator has to remember to set per card.
       3. The shared ``ADHOC_REPO`` scratch repo (``mc-workspace``) — last
-         resort so step "immer" holds even when neither of the above is
+         resort so the step "always" holds even when neither of the above is
          configured. Created on demand (idempotent) via
          ``git_service.ensure_adhoc_repo``.
 
@@ -182,9 +182,9 @@ async def resolve_adhoc_repo_target(
             # comment + status=blocked + terminal-unassign), same contract
             # as every other resolution failure here.
             raise ValueError(
-                f"task.repo_id={task.repo_id} verweist auf kein aktives "
-                "Registry-Repo — explizite Repo-Wahl wird nicht still durch "
-                "board-default/scratch ersetzt."
+                f"task.repo_id={task.repo_id} points to no active "
+                "registry repo - an explicit repo choice is not silently replaced by "
+                "board-default/scratch."
             )
         return (
             clone_url_for(registry_repo),
@@ -211,20 +211,20 @@ async def resolve_adhoc_repo_target(
 async def get_repo_rules_for_task(
     session: AsyncSession, task, project: Project | None
 ) -> tuple[str, str] | None:
-    """Regel-Lookup mit Task-Vorrang (ADR-052).
+    """Rule lookup with task precedence (ADR-052).
 
-    Explizit am Task gewähltes Registry-Repo gewinnt; sonst gilt der
-    Projekt-Pfad (repo_id → Legacy-Name-Fallback).
+    A registry repo explicitly chosen on the task wins; otherwise the
+    project path applies (repo_id → legacy name fallback).
     """
     repo_id = getattr(task, "repo_id", None)
     if repo_id:
         try:
             repo = await session.get(Repo, repo_id)
         except Exception:
-            logger.warning("Task-Repo-Regel-Lookup fehlgeschlagen", exc_info=True)
+            logger.warning("Task repo rule lookup failed", exc_info=True)
             repo = None
         if repo and repo.rules_md and repo.rules_md.strip():
             return repo.full_name, repo.rules_md.strip()
         if repo is not None:
-            return None  # explizites Repo ohne Regeln — Projekt-Regeln gelten NICHT
+            return None  # explicit repo without rules - project rules do NOT apply
     return await get_repo_rules_for_project(session, project)

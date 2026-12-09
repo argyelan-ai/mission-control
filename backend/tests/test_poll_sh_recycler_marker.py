@@ -1,27 +1,27 @@
-"""Recycler-Schutz fuer Chat-Turns in poll.sh (Fix 2026-08-23).
+"""Recycler protection for chat turns in poll.sh (fix 2026-08-23).
 
-recycler.sh misst "untaetig" ausschliesslich an der mtime von
-/home/agent/.claude/last-task.marker. Vor diesem Fix beruehrte poll.sh den
-Marker NUR im Board-Task-Pfad (run_task + state=working) — eine comm_v2-
-Zustellung (Nudge, Message-Flush, Kommentare) startete einen Turn ohne jedes
-Aktivitaets-Signal. Folge: Agenten wurden mitten im Chat-Turn gekillt
-(Live-Beleg Gruppenlauf 22.08.: zwei Sprecher wurden 2s nach ihrem
-Suchergebnis gekillt, ein dritter kam mit schnellerem Werkzeug durch.)
+recycler.sh measures "idle" solely by the mtime of
+/home/agent/.claude/last-task.marker. Before this fix poll.sh touched the
+marker ONLY in the board-task path (run_task + state=working) — a comm_v2
+delivery (nudge, message flush, comments) started a turn without any
+activity signal. Consequence: agents were killed in the middle of a chat turn
+(live evidence group run 22.08.: two speakers were killed 2s after their
+search result, a third got through with a faster tool.)
 
-Der Fix ist bewusst SELBSTBEGRENZEND — das unterscheidet ihn vom (falschen)
-naiven Weg "Marker bei jeder Nachricht anfassen", der den Recycler dauerhaft
-ausgehebelt haette (Speicherleck):
-  1. Touch nur bei ERFOLGREICH gepasteter Zustellung (Turn-Start).
-  2. protect_chat_turn_if_working: Touch nur solange detect_turn_state
-     tatsaechlich "working" meldet UND kein Board-Task laeuft. Endet der
-     Turn, enden die Touches — nach RECYCLER_IDLE_MIN echter Untaetigkeit
-     wird weiterhin recycelt.
+The fix is deliberately SELF-LIMITING — that distinguishes it from the (wrong)
+naive way "touch the marker on every message", which would have permanently
+disabled the recycler (memory leak):
+  1. Touch only on a SUCCESSFULLY pasted delivery (turn start).
+  2. protect_chat_turn_if_working: touch only as long as detect_turn_state
+     actually reports "working" AND no board task is running. When the
+     turn ends, the touches end — after RECYCLER_IDLE_MIN of real idleness
+     it is recycled as before.
 
-Gleiche Harness wie test_poll_sh_gate.py / test_poll_sh_nudge.py: poll.sh mit
-POLL_SH_SOURCE_ONLY=1 sourcen, tmux via PATH-Shim stubben, Turn-State /
-Clean-Prompt / Paste-Verify deterministisch ueberschreiben. Der Marker-Pfad
-ist via RECYCLER_MARKER_FILE in die Tmpdir umgelenkt (auf macOS existiert
-/home/agent nicht).
+Same harness as test_poll_sh_gate.py / test_poll_sh_nudge.py: source poll.sh with
+POLL_SH_SOURCE_ONLY=1, stub tmux via a PATH shim, override turn state /
+clean prompt / paste verify deterministically. The marker path
+is redirected into the tmpdir via RECYCLER_MARKER_FILE (on macOS
+/home/agent does not exist).
 """
 
 from __future__ import annotations
@@ -135,14 +135,14 @@ def _marker(work: Path) -> Path:
     return work / "marker"
 
 
-# ── Turn-Start: erfolgreiche Zustellung nullt die Recycler-Uhr ─────────────
+# ── Turn start: a successful delivery resets the recycler clock ─────────────
 
 def test_nudge_paste_touches_marker(tmp_path):
-    """Der Kern des Live-Vorfalls: Nudge gepastet → Marker MUSS frisch sein.
+    """The core of the live incident: nudge pasted → marker MUST be fresh.
 
-    Ohne den Touch startet der Chat-Turn mit der alten Idle-Zeit — war der
-    Agent vorher >= RECYCLER_IDLE_MIN untaetig, killt der Recycler ihn
-    Sekunden nach dem Nudge (gemessen 09:20:44 und 09:20:46 am 22.08.).
+    Without the touch the chat turn starts with the old idle time — if the
+    agent was idle for >= RECYCLER_IDLE_MIN before, the recycler kills it
+    seconds after the nudge (measured 09:20:44 and 09:20:46 on 22.08.).
     """
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
@@ -157,11 +157,11 @@ def test_nudge_paste_touches_marker(tmp_path):
 
 
 def test_nudge_gate_closed_does_not_touch_marker(tmp_path):
-    """Gate zu (Agent arbeitet) → kein Paste → KEIN Touch.
+    """Gate closed (agent is working) → no paste → NO touch.
 
-    Blosser Nachrichteneingang darf die Recycler-Uhr nicht nullen — sonst
-    waere ein gelegentlich angeschriebener Agent nie mehr recycelbar (der
-    ausdruecklich verbotene naive Weg)."""
+    Mere message arrival must not zero the recycler clock — otherwise
+    an agent that is only occasionally messaged could never be recycled again (the
+    explicitly forbidden naive way)."""
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
     res = _run(
@@ -175,7 +175,7 @@ def test_nudge_gate_closed_does_not_touch_marker(tmp_path):
 
 
 def test_failed_nudge_paste_does_not_touch_marker(tmp_path):
-    """Fehlgeschlagener Paste (Verify rot) → kein Turn gestartet → kein Touch."""
+    """Failed paste (verify red) → no turn started → no touch."""
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
     res = _run(
@@ -190,7 +190,7 @@ def test_failed_nudge_paste_does_not_touch_marker(tmp_path):
 
 
 def test_paste_mode_flush_touches_marker(tmp_path):
-    """Default-Modus (paste): Volltext-Flush an der Turn-Grenze → Touch."""
+    """Default mode (paste): full-text flush at the turn boundary → touch."""
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
     res = _run(
@@ -203,7 +203,7 @@ def test_paste_mode_flush_touches_marker(tmp_path):
 
 
 def test_paste_mode_queued_does_not_touch_marker(tmp_path):
-    """paste-Modus, Agent busy → Message nur gequeued → KEIN Touch."""
+    """Paste mode, agent busy → message only queued → NO touch."""
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
     res = _run(
@@ -217,7 +217,7 @@ def test_paste_mode_queued_does_not_touch_marker(tmp_path):
 
 
 def test_comments_delivery_touches_marker(tmp_path):
-    """new_comments-Zustellung startet ebenfalls einen Turn → Touch."""
+    """new_comments delivery also starts a turn → touch."""
     work = _make_workspace(tmp_path)
     resp = _comments_resp().replace('"', '\\"')
     res = _run(
@@ -229,13 +229,13 @@ def test_comments_delivery_touches_marker(tmp_path):
     assert _marker(work).exists(), "delivered comments must touch the recycler marker"
 
 
-# ── Turn-Dauer: Schutz nur solange der Turn wirklich laeuft ────────────────
+# ── Turn duration: protection only while the turn is really running ─────────
 
 def test_working_chat_turn_touches_marker(tmp_path):
-    """Laufender Chat-Turn ohne Board-Task → Marker wird nachgetoucht.
+    """Running chat turn without a board task → marker is touched again.
 
-    Deckt Turns > RECYCLER_IDLE_MIN ab und auch Turns, die nicht poll.sh
-    gestartet hat (Sessions-Chat-Eingabe direkt in den Container)."""
+    Covers turns > RECYCLER_IDLE_MIN and also turns that poll.sh
+    did not start (sessions-chat input directly into the container)."""
     work = _make_workspace(tmp_path)
     res = _run(
         work,
@@ -248,7 +248,7 @@ def test_working_chat_turn_touches_marker(tmp_path):
 
 
 def test_idle_agent_is_not_protected(tmp_path):
-    """Recycler behaelt seinen Zweck: echter Idle → KEIN Touch → recycelbar."""
+    """The recycler keeps its purpose: real idle → NO touch → recyclable."""
     work = _make_workspace(tmp_path)
     res = _run(
         work,
@@ -261,7 +261,7 @@ def test_idle_agent_is_not_protected(tmp_path):
 
 
 def test_crashed_turn_is_not_protected(tmp_path):
-    """Crashed Turn → kein Touch: der Recycler-Respawn IST hier die Heilung."""
+    """Crashed turn → no touch: the recycler respawn IS the healing here."""
     work = _make_workspace(tmp_path)
     res = _run(
         work,
@@ -274,10 +274,10 @@ def test_crashed_turn_is_not_protected(tmp_path):
 
 
 def test_active_board_task_leaves_protection_to_task_path(tmp_path):
-    """Board-Task aktiv → early return, kein Touch aus dem Chat-Schutz.
+    """Board task active → early return, no touch from the chat protection.
 
-    Der Task-Pfad signalisiert selbst (TASK_LOCK_FILE + working-Touch im
-    Poll-Loop) und bleibt dadurch byte-identisch zum Verhalten vor dem Fix."""
+    The task path signals itself (TASK_LOCK_FILE + working touch in the
+    poll loop) and thereby stays byte-identical to the behaviour before the fix."""
     work = _make_workspace(tmp_path)
     res = _run(
         work,

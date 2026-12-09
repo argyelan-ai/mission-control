@@ -10,37 +10,31 @@
  * Clicking the active button closes the panel again (the chat goes full
  * width) — no separate collapse control.
  *
+ * The panels themselves are entries of the `chat.panel` extension point
+ * (`@/extensionPoints/chatPanels`, ADR-107); this file keeps no list.
+ *
  * Desktop only (`hidden md:flex`). On the phone the same panels are reached
  * from the header's ⋯ sheet (ChatOptionsSheet) and open full-screen: DESIGN.md
  * K4 allows one action next to ⋯ in a phone title row, and that is the mic.
  */
-import { FileText, GitCompare, Globe } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { C } from "@/lib/colors";
-
-export type PanelKind = "diff" | "browser" | "doc";
-
-// Labels are i18n keys under `sessions` (the doc label reuses the group
-// room's own `groups.resultPanel`, so both places say the same word).
-export const PANEL_DEFS: { key: PanelKind; labelKey: string; icon: typeof GitCompare }[] = [
-  { key: "diff", labelKey: "panels.diff", icon: GitCompare },
-  { key: "browser", labelKey: "panels.browser", icon: Globe },
-  // Group room only: the living result document (ADR-075). Its button lives
-  // in the group header (GroupChatView); listed here so every panel kind has
-  // one label and one icon.
-  { key: "doc", labelKey: "groups.resultPanel", icon: FileText },
-];
+import { panelsFor, type ChatPanelChatKind, type PanelId } from "@/extensionPoints/chatPanels";
+import { useLabel } from "@/extensionPoints/useLabel";
 
 interface HeaderPanelButtonsProps {
-  active: PanelKind | null;
-  onToggle: (panel: PanelKind | null) => void;
-  /** Which panels this chat offers. Default: changes + browser. */
-  only?: PanelKind[];
+  active: PanelId | null;
+  onToggle: (panel: PanelId | null) => void;
+  /** Which chat the header belongs to; the buttons are the `chat.panel`
+   *  entries with `trigger: "header"` for this kind (ADR-107). */
+  chatKind?: ChatPanelChatKind;
 }
 
-export function HeaderPanelButtons({ active, onToggle, only }: HeaderPanelButtonsProps) {
+export function HeaderPanelButtons({ active, onToggle, chatKind = "agent" }: HeaderPanelButtonsProps) {
   const t = useTranslations("sessions");
-  const visible = only ?? (["diff", "browser"] as PanelKind[]);
+  const labelOf = useLabel();
+  const panels = panelsFor(chatKind, "header");
+  if (panels.length === 0) return null;
   return (
     <div
       role="group"
@@ -48,9 +42,9 @@ export function HeaderPanelButtons({ active, onToggle, only }: HeaderPanelButton
       data-testid="header-panel-buttons"
       className="hidden md:flex items-center gap-1 shrink-0"
     >
-      {PANEL_DEFS.filter((p) => visible.includes(p.key)).map(({ key, labelKey, icon: Icon }) => {
+      {panels.map(({ id: key, label: entryLabel, icon: Icon }) => {
         const isActive = active === key;
-        const label = t(labelKey);
+        const label = labelOf(entryLabel);
         return (
           <button
             key={key}
@@ -60,17 +54,17 @@ export function HeaderPanelButtons({ active, onToggle, only }: HeaderPanelButton
             aria-label={label}
             title={label}
             data-testid={`header-panel-${key}`}
-            className="flex items-center justify-center w-8 h-8 rounded-md transition-colors cursor-pointer hover:bg-[var(--color-bg-hover)]"
+            className="flex items-center justify-center size-7.5 rounded-md transition-colors cursor-pointer hover:bg-[var(--color-bg-hover)]"
+            // Header variant A (operator 01.12.2026): quiet icons, no frame.
+            // Open = the hover surface + primary text (no accent, no frame).
+            // The resting state gets no inline background, so the hover class
+            // can still show.
             style={{
-              color: isActive ? C.accent : C.textMuted,
-              // Pressed = accent tint + accent frame (DESIGN.md "Kein-Halo"):
-              // the same signal the strip carried. The resting state gets no
-              // inline background, so the hover class can still show.
-              ...(isActive ? { background: C.accentSubtle } : null),
-              border: `1px solid ${isActive ? C.borderAccent : "transparent"}`,
+              color: isActive ? C.textPrimary : C.textMuted,
+              ...(isActive ? { background: C.bgHover } : null),
             }}
           >
-            <Icon size={15} />
+            <Icon size={17} />
           </button>
         );
       })}

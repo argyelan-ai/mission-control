@@ -119,19 +119,19 @@ mc_disk_preflight() {
         # Unknown is not zero. `df` missing or the path unreadable (exotic
         # filesystem, container without the mount) is a measurement failure;
         # refusing a build over it would invent a problem that is not proven.
-        echo "⚠ Plattenplatz-Preflight: freier Platz an $_mc_pf_path nicht lesbar — Bau laeuft weiter (Pruefung uebersprungen)." >&2
+        echo "⚠ Disk-space preflight: free space at $_mc_pf_path is unreadable — build continues (check skipped)." >&2
         return 0
     fi
 
     if [ "$_mc_pf_free" -lt "$_mc_pf_min" ]; then
         {
             echo ""
-            echo "✗ Bau abgebrochen: zu wenig Plattenplatz."
-            echo "  Frei an $_mc_pf_path: ${_mc_pf_free} GB — noetig: ${_mc_pf_min} GB."
-            echo "  Schwelle ${_mc_pf_min} GB (aus BUILD_MIN_FREE_GB in der Umgebung oder"
-            echo "  .env; Standard ${MC_BUILD_MIN_FREE_GB_DEFAULT} GB)."
-            echo "  Ein Bau ohne Platz stirbt mitten im Layer-Schreiben mit einem rohen"
-            echo "  \"no space left on device\" — deshalb bricht er hier ab."
+            echo "✗ Build aborted: not enough disk space."
+            echo "  Free at $_mc_pf_path: ${_mc_pf_free} GB — required: ${_mc_pf_min} GB."
+            echo "  Threshold ${_mc_pf_min} GB (from BUILD_MIN_FREE_GB in the environment or"
+            echo "  .env; default ${MC_BUILD_MIN_FREE_GB_DEFAULT} GB)."
+            echo "  A build without space dies in the middle of writing a layer with a raw"
+            echo "  \"no space left on device\" — so it aborts here instead."
             # The bound in this hint is the CACHE ceiling, not the free space.
             # `--keep-storage <free>g` would tell the operator to keep 373 GB of
             # cache on the very disk that just ran out — the exact opposite of
@@ -139,14 +139,14 @@ mc_disk_preflight() {
             # measured from this machine. `mc_build_cache_keep_gb` is the value
             # that actually bounds the cache, and it follows the operator's own
             # configuration (BUILD_CACHE_KEEP_GB) instead of a literal here.
-            echo "  Platz schaffen:  docker builder prune --keep-storage $(mc_build_cache_keep_gb)g"
-            echo "  Schwelle senken: BUILD_MIN_FREE_GB=<GB> (in .env auch dauerhaft)."
+            echo "  Free up space:   docker builder prune --keep-storage $(mc_build_cache_keep_gb)g"
+            echo "  Lower threshold: BUILD_MIN_FREE_GB=<GB> (also permanent in .env)."
             echo ""
         } >&2
         return 1
     fi
 
-    echo "→ Plattenplatz-Preflight: ${_mc_pf_free} GB frei (Schwelle ${_mc_pf_min} GB)."
+    echo "→ Disk-space preflight: ${_mc_pf_free} GB free (threshold ${_mc_pf_min} GB)."
     return 0
 }
 
@@ -162,7 +162,7 @@ mc_build_cache_cleanup() {
         if docker builder prune --force --keep-storage "${_mc_cc_keep}g" >/dev/null 2>&1; then
             echo "→ Build-Cache auf ${_mc_cc_keep} GB begrenzt."
         else
-            echo "⚠ Build-Cache-Aufraeumen fehlgeschlagen (Bau selbst war erfolgreich)." >&2
+            echo "⚠ Build cache cleanup failed (the build itself succeeded)." >&2
         fi
     fi
     return 0

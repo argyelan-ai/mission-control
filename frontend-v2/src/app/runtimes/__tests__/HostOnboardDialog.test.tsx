@@ -84,7 +84,7 @@ describe("HostOnboardDialog", () => {
       display_name: null,
       bootstrap: true,
       install_agent: true,
-      // P2: hosts.list nicht gemockt → Bestand unbekannt → kein stiller Vorschlag
+      // P2: hosts.list not mocked → inventory unknown → no silent suggestion
       role: null,
     });
 
@@ -100,7 +100,7 @@ describe("HostOnboardDialog", () => {
     expect(screen.getByTestId("onboard-done")).toBeInTheDocument();
   }, 10000);
 
-  // ── P2: Geräterolle ────────────────────────────────────────────────────────
+  // ── P2: device role ────────────────────────────────────────────────────────
 
   it("P2: suggests 'worker' when a box exists and sends the clicked role", async () => {
     vi.spyOn(api.hosts, "list").mockResolvedValue([{ id: "host-a", slug: "box-a" } as never]);

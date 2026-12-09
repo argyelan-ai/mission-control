@@ -29,15 +29,15 @@ live terminal (``routers/cli_terminal.py``):
   bytes arriving in the attach handshake or just before the client was
   terminated were lost, and the bridge still logged "wrote N bytes".
 
-- **Kopflose Agenten (ACP)**: ein Agent mit ACP-Treiber hat gar keine
-  bedienbare TUI mehr — der Sessions-Chat ist seine einzige Oberflaeche
-  (docs/specs/chat-over-acp.md). Statt Tastendruecken geht ALLES (Prompt,
-  Stop, Denk-Stufe, Modell) ueber den Steuerkanal in
-  ``acp_chat_transport.py``: ``acp-docker`` = CLI-Shim im Container,
-  ``acp-http`` = hermes-bridge auf dem Host. Und alles, was der Composer
-  ANZEIGT, kommt dort aus ``acp-chat-state.json`` statt aus einer Pane-Sonde.
+- **Headless agents (ACP)**: an agent with the ACP driver has no usable
+  TUI at all any more — the sessions chat is its only surface
+  (docs/specs/chat-over-acp.md). Instead of keystrokes EVERYTHING (prompt,
+  stop, thinking level, model) goes over the control channel in
+  ``acp_chat_transport.py``: ``acp-docker`` = CLI shim in the container,
+  ``acp-http`` = hermes-bridge on the host. And everything the composer
+  SHOWS comes from ``acp-chat-state.json`` there instead of from a pane probe.
 
-Every other host-runtime agent (Hermes ohne ACP-Treiber, Jarvis, ...) has
+Every other host-runtime agent (Hermes without the ACP driver, Jarvis, ...) has
 no input channel at all — ``InputNotSupportedError`` for the router to turn into 409
 ``{"reason": "input_not_supported"}``, mirroring A2's hard privacy/capability
 rule that only cli-bridge agents and Boss get a live session surface.
@@ -101,29 +101,29 @@ and only sends ``Escape`` as a cleanup safety net if that fresh check is
 clear, before raising ``EffortSwitchFailedError`` for the router to turn
 into 409 ``{"reason": "effort_switch_failed"}``.
 
-**openclaude (19.08.2026).** Ein Claude-Code-Fork — der Eingabe-Kanal traegt
-unveraendert, die Capabilities nicht. Drei Stellen mussten aufmachen, und
-jede aus einem eigenen, live erhobenen Grund:
+**openclaude (19.08.2026).** A Claude Code fork — the input channel carries
+over unchanged, the capabilities do not. Three places had to open up, and
+each for its own reason, gathered live:
 
-- ``_EFFORT_LEVELS_BY_HARNESS``: openclaude kennt ``ultracode`` NICHT
+- ``_EFFORT_LEVELS_BY_HARNESS``: openclaude does NOT know ``ultracode``
   (``/effort zzz`` -> "Valid options are: low, medium, high, max, xhigh,
-  auto"). Die Claude-Liste weiterzureichen haette einen Regler mit einer
-  Stufe gebaut, die diese CLI zurueckweist.
-- ``effort_capabilities``: **Effort haengt am MODELL**, nicht am Harness.
-  Derselbe Agent meldet fuer sein Spark-Modell "Effort not supported", fuer
-  ``gpt-5.2-codex`` "Medium effort (default)". Mechanisch WUERDE ``/effort
-  low`` trotzdem greifen (live geprueft: die Stufe landete in der
-  settings.json) — nur ignoriert das Modell sie. Darum kein Regler, dafuer
-  ein ``effortReason``, den das UI vorlesen kann.
-- ``_wait_for_send_readiness``: die Pane-Marker sind identisch (am echten
-  Pane eines openclaude-Agenten gegengeprueft, nur gelesen) — das Gate gilt hier also
-  mit, statt ausgerechnet dem Harness zu fehlen, der es erfuellen kann.
+  auto"). Passing the Claude list on would have built a slider with a
+  level this CLI rejects.
+- ``effort_capabilities``: **effort depends on the MODEL**, not on the harness.
+  The same agent reports "Effort not supported" for its Spark model, for
+  ``gpt-5.2-codex`` "Medium effort (default)". Mechanically ``/effort
+  low`` WOULD still take effect (live-checked: the level landed in the
+  settings.json) — only the model ignores it. Hence no slider, but instead
+  an ``effortReason`` the UI can read out.
+- ``_wait_for_send_readiness``: the pane markers are identical (cross-checked on
+  the real pane of an openclaude agent, read-only) — so the gate applies here
+  too, instead of being missing for exactly the harness that can satisfy it.
 
 ``slash_command_capabilities`` (composer command palette) merges a static
 built-in list PER HARNESS (Claude Code: ``model``, ``effort``, ``clear``,
-``compact``, ``context``, ``status``, ``help``, ``resume``; openclaude: eine
-eigene, deutlich groessere Liste, live durch den Kommando-Picker
-geblaettert) with this agent's installed skills, each
+``compact``, ``context``, ``status``, ``help``, ``resume``; openclaude: its
+own, much larger list, paged through live in the command
+picker) with this agent's installed skills, each
 one becoming a slash-command entry (Claude Code invokes a skill the same
 way a command is invoked — ``/<skill-name>``). Skills are discovered by
 scanning ``<claude-config>/skills/*/SKILL.md`` (the SAME per-agent directory
@@ -183,10 +183,10 @@ ALLOWED_KEYS: dict[str, str] = {
     "Enter": "\r",
     "Up": "\x1b[A",
     "Down": "\x1b[B",
-    # Ctrl+U leert die Eingabezeile. Gebraucht zum Zurueckziehen einer
-    # eingereihten Nachricht: "Up" holt die Warteschlange der CLI in die
-    # Eingabe zurueck (Claude Code: "Press up to edit queued messages"),
-    # Ctrl+U wirft den Text weg. Live geprueft 03.09.2026 (2.1.259).
+    # Ctrl+U clears the input line. Needed to withdraw a
+    # queued message: "Up" pulls the CLI's queue back into the
+    # input (Claude Code: "Press up to edit queued messages"),
+    # Ctrl+U throws the text away. Live-checked 03.09.2026 (2.1.259).
     "C-u": "\x15",
     "1": "1", "2": "2", "3": "3", "4": "4", "5": "5",
     "6": "6", "7": "7", "8": "8", "9": "9",
@@ -199,12 +199,12 @@ _TMUX_NAMED_KEYS = frozenset({"Escape", "Enter", "Up", "Down", "C-u"})
 # other host agent has no input channel (Hermes, Jarvis, ...).
 _BOSS_SLUGS = ("boss", "boss-host")
 
-# ``?mode=keys``: die Bridge tippt per ``tmux send-keys`` und bestaetigt mit
-# einem Ack (05.09.2026). Der alte Modus (rohe Bytes in ein frisches pty,
-# in dem ``tmux attach`` gerade erst anlaeuft, dann sofort schliessen)
-# verlor je nach Last den Text oder das Enter — "wrote 57 bytes" im
-# Bridge-Log, nichts beim Modell. Marks Nachricht vom 05.09. 10:38 kam so
-# nie an; per tmux send-keys von Hand getippt antwortete Boss sofort.
+# ``?mode=keys``: the bridge types via ``tmux send-keys`` and confirms with
+# an ack (05.09.2026). The old mode (raw bytes into a fresh pty
+# in which ``tmux attach`` is only just starting, then close right away)
+# lost the text or the Enter depending on load — "wrote 57 bytes" in the
+# bridge log, nothing at the model. The operator's message of 05.09. 10:38 never
+# arrived this way; typed by hand via tmux send-keys, Boss answered immediately.
 _BOSS_WS_URL = "ws://host.docker.internal:7682/?mode=keys"
 _BOSS_ACK_TIMEOUT_SECONDS = 10
 
@@ -230,62 +230,62 @@ _BRACKETED_PASTE_END = "\x1b[201~"
 # activity, not just task dispatch.
 _RECYCLER_MARKER_PATH = "/home/agent/.claude/last-task.marker"
 
-# Effort switching (v1, docker-only). Die Stufen, die der Argument-Validator
-# der jeweiligen CLI selbst akzeptiert — erhoben mit dem persistenzfreien
-# Trick aus dem Adapter-Skill (ein ungueltiges Argument fuettern und die
-# Fehlermeldung lesen; sie listet die gueltigen Werte auf, ohne etwas zu
-# schreiben).
+# Effort switching (v1, docker-only). The levels that the argument validator
+# of each CLI itself accepts — gathered with the persistence-free
+# trick from the adapter skill (feed an invalid argument and read the
+# error message; it lists the valid values without writing
+# anything).
 #
 # claude (2.1.234): low, medium, high, xhigh, max, ultracode
 # openclaude (0.7.0): ``/effort zzz`` -> "Invalid argument: zzz. Valid
 #   options are: low, medium, high, max, xhigh, auto" (live 19.08.2026) —
-#   also OHNE ``ultracode``. Wer die Claude-Liste weiterreicht, baut einen
-#   Regler mit einer Stufe, die diese CLI zurueckweist.
+#   so WITHOUT ``ultracode``. Whoever passes the Claude list on builds a
+#   slider with a level this CLI rejects.
 #
-# ``auto`` fehlt in beiden Listen mit Absicht: es LOESCHT den Override, statt
-# eine Stufe zu setzen (siehe Modul-Docstring) — es passt nicht in den
-# "waehle eine von N"-Vertrag dieses Endpunkts.
+# ``auto`` is missing from both lists on purpose: it CLEARS the override instead
+# of setting a level (see module docstring) — it does not fit the
+# "pick one of N" contract of this endpoint.
 #
-# ⚠️ Die REIHENFOLGE ist eine Leiter (sparsam -> gruendlich), keine Kopie der
-# Fehlermeldung: openclaude listet dort "max, xhigh", was semantisch keine
-# Rangfolge sein duerfte (Claude Code, von dem openclaude abzweigt,
-# dokumentiert xhigh unterhalb von max). Der Regler zeigt Ordnung — darum
-# hier bewusst die Claude-Ordnung uebernommen. Das ist die eine ANNAHME in
-# dieser Tabelle; alles andere ist gemessen.
+# ⚠️ The ORDER is a ladder (frugal -> thorough), not a copy of the
+# error message: openclaude lists "max, xhigh" there, which semantically should not
+# be a ranking (Claude Code, which openclaude forks from,
+# documents xhigh below max). The slider shows order — so the Claude order
+# is deliberately adopted here. That is the one ASSUMPTION in
+# this table; everything else is measured.
 _EFFORT_LEVELS_BY_HARNESS: dict[str, tuple[str, ...]] = {
     "claude": ("low", "medium", "high", "xhigh", "max", "ultracode"),
     "openclaude": ("low", "medium", "high", "xhigh", "max"),
 }
 
-# Rueckwaertskompatibler Name (Claude Code) — bestehende Aufrufer/Tests.
+# Backward-compatible name (Claude Code) — existing callers/tests.
 ALLOWED_EFFORT_LEVELS = _EFFORT_LEVELS_BY_HARNESS["claude"]
 
-# omp (seit 02.09.2026): das Effort-Pendant heisst dort "thinking level" und
-# wird NICHT ueber ein Slash-Kommando gesetzt — die TUI kennt kein
-# ``/thinking`` (live geprueft am omp-Pane eines Agenten, omp v16.4.6: der Text ging als
-# normale Nachricht ans Modell). Der einzige Kanal ohne Neustart ist
-# Shift+Tab (tmux ``BTab``, "Cycle thinking level"), das den Ring
+# omp (since 02.09.2026): the effort counterpart is called "thinking level" there and
+# is NOT set via a slash command — the TUI knows no
+# ``/thinking`` (live-checked on an agent's omp pane, omp v16.4.6: the text went as a
+# normal message to the model). The only channel without a restart is
+# Shift+Tab (tmux ``BTab``, "Cycle thinking level"), which cycles the ring
 #   off -> auto -> minimal -> low -> medium -> high -> xhigh -> off
-# dreht; die Statuszeile zeigt die Stufe sofort (``omp_chat.
-# status_line_thinking_level``). ``auto`` steht bewusst NICHT in der Leiter:
-# es ist keine Stufe, sondern omps Klassifizierer, der pro Zug selbst waehlt —
-# auf dem Regler waere das ein Wert ohne Rang. ``max`` fehlt, weil das
-# Flottenmodell (GLM-5.3-Flash) es nicht anbietet; der Ring ueberspringt es.
-# Bewusst eine EIGENE Tabelle statt Eintrag in ``_EFFORT_LEVELS_BY_HARNESS``:
-# die dient ``model_catalog`` als "kennt Claude-Aliasse"-Tor, und ``/model
-# sonnet`` ist in omp Kauderwelsch.
+# — the status line shows the level immediately (``omp_chat.
+# status_line_thinking_level``). ``auto`` is deliberately NOT on the ladder:
+# it is not a level but omp's classifier that picks per turn itself —
+# on the slider it would be a value without rank. ``max`` is missing because the
+# fleet model (GLM-5.3-Flash) does not offer it; the ring skips it.
+# Deliberately a table of its OWN instead of an entry in ``_EFFORT_LEVELS_BY_HARNESS``:
+# that one serves ``model_catalog`` as the "knows Claude aliases" gate, and ``/model
+# sonnet`` is gibberish in omp.
 _OMP_THINKING_LEVELS: tuple[str, ...] = ("off", "minimal", "low", "medium", "high", "xhigh")
-# Ein voller Ring hat 7 Stationen (inkl. auto); nach 8 Druecken ohne Treffer
-# reagiert die TUI nicht (Modell ohne Reasoning, Pane eingefroren) — Schluss.
+# A full ring has 7 stations (incl. auto); after 8 presses without a hit
+# the TUI is not reacting (model without reasoning, pane frozen) — stop.
 _OMP_THINKING_RING_MAX_PRESSES = 8
-# omps Settings-Datei im Container (agentDir bei OMP_PROFILE=mc-agent). Nur
-# ueber docker exec erreichbar — auf dem Host sind nur omp-sessions gemountet.
+# omp's settings file in the container (agentDir with OMP_PROFILE=mc-agent). Only
+# reachable via docker exec — on the host only omp-sessions are mounted.
 _OMP_SETTINGS_PATH = "/home/agent/.omp/profiles/mc-agent/agent/settings.json"
 
 
 def effort_levels_for(harness: str | None) -> tuple[str, ...]:
-    """Die Stufenleiter DIESES Harness — leer fuer jede CLI, die kein
-    Effort-Pendant hat (kimi). Leer heisst: nichts anbieten, nichts tippen."""
+    """The level ladder of THIS harness — empty for every CLI that has no
+    effort counterpart (kimi). Empty means: offer nothing, type nothing."""
     if harness == "omp":
         return _OMP_THINKING_LEVELS
     return _EFFORT_LEVELS_BY_HARNESS.get(harness or "", ())
@@ -294,13 +294,13 @@ def effort_levels_for(harness: str | None) -> tuple[str, ...]:
 # Polling budget for _verify_effort_applied: a docker-exec capture-pane round
 # trip is fast (<100ms typically) but not instant, and the CLI needs a brief
 # moment to render its confirmation line after processing the /effort command.
-# 12 x 0.5s = 6s Budget (Boss-Transkriptpfad: x2 = 12s). Die erste Fassung
-# (5 x 0.2s = 1s!) gab regelmaessig auf, BEVOR die CLI ihre Bestaetigung
-# gerendert hatte — Operator-Befund 19.08.2026 am Tester: Wechsel angewendet
-# (Pane zeigte "Set effort level to medium"), Toast meldete trotzdem "Nicht
-# bestaetigt" — und der Timeout-Pfad tippte obendrein ein aufraeumendes
-# Escape in eine voellig gesunde TUI. Ein Pane-Capture ist billig; lieber
-# 6s geduldig pollen als einen gelungenen Wechsel als Fehlschlag melden.
+# 12 x 0.5s = 6s budget (Boss transcript path: x2 = 12s). The first version
+# (5 x 0.2s = 1s!) regularly gave up BEFORE the CLI had rendered its confirmation
+# — operator finding 19.08.2026 on the tester: switch applied
+# (pane showed "Set effort level to medium"), the toast still reported "Not
+# confirmed" — and on top the timeout path typed a cleanup
+# Escape into a perfectly healthy TUI. A pane capture is cheap; better
+# to poll patiently for 6s than to report a successful switch as a failure.
 _EFFORT_VERIFY_ATTEMPTS = 12
 _EFFORT_VERIFY_DELAY_SECONDS = 0.5
 
@@ -468,40 +468,40 @@ def _blocked_install_command(text: str) -> str | None:
 
 
 class AcpChatRefusedError(Exception):
-    """Der Chat-Daemon eines kopflosen Agenten hat abgelehnt, OHNE die Absage
-    selbst als Karte in den Chat zu schreiben (z. B. ``bad_mode``). Sie muss
-    darum hier sichtbar werden — als 204 verschluckt ginge die Nachricht
-    spurlos verloren (Review #777)."""
+    """A headless agent's chat daemon refused WITHOUT writing the refusal
+    into the chat as a card itself (e.g. ``bad_mode``). So it must
+    become visible here — swallowed as a 204 the message would be lost
+    without a trace (review #777)."""
 
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
 
 
-#: Absagen, die der Daemon SELBST als ``chat_error``-Karte ins Transkript
-#: schreibt — hier keine zweite Fehlermeldung obendrauf.
+#: Refusals the daemon writes into the transcript ITSELF as a ``chat_error`` card
+#: — no second error message on top here.
 _ACP_REFUSALS_WITH_CARD = frozenset({"queue_full"})
 
 
 def _raise_for_acp_refusal(error: str | None, slug: str) -> None:
-    """Uebersetzt eine Daemon-Absage in die Ausnahme, die der Router kennt.
-    Kehrt nur zurueck, wenn der Chat die Absage schon als Karte zeigt."""
+    """Translates a daemon refusal into the exception the router knows.
+    Only returns if the chat already shows the refusal as a card."""
     if error == "busy":
         raise AgentBusyError()
     if error == "not_started":
-        # Daemon laeuft, Sitzung noch nicht offen: dasselbe Warten wie eine
-        # bootende TUI — der Composer versucht es einmal von selbst erneut.
+        # Daemon running, session not open yet: the same wait as a
+        # booting TUI — the composer retries once by itself.
         raise AgentStartingError()
     if error == "unknown_op":
-        # Agent-Image aelter als die Op: ehrlich ablehnen. Fuer /new hiesse
-        # Weiterreichen als Prompt wieder: das Modell SPIELT "Sitzung geleert".
+        # Agent image older than the op: refuse honestly. For /new, passing it on
+        # as a prompt would again mean: the model PLAYS "session cleared".
         logger.warning(
-            "acp chat: Daemon kennt die Op nicht (slug=%s) — Agent-Image neu bauen",
+            "acp chat: daemon does not know the op (slug=%s) — rebuild the agent image",
             slug,
         )
         raise InputNotSupportedError()
     if error in _ACP_REFUSALS_WITH_CARD:
-        logger.info("acp chat: Absage %s (slug=%s), steht als Karte im Chat", error, slug)
+        logger.info("acp chat: refusal %s (slug=%s), shown as a card in the chat", error, slug)
         return
     raise AcpChatRefusedError(str(error or "unknown"))
 
@@ -521,19 +521,19 @@ _BUSY_PANE_STATUSES = frozenset({"working", "permission_prompt"})
 # respawn's previous write, and an earlier ping lost entirely into a
 # still-booting CLI. ~20s at 1s steps mirrors the fleet's own boot/respawn
 # timing (docker_agent_sync's own window-ready wait is in the same range).
-# Harnesses mit einer eigenen Pane-Sonde (``transcript_adapters``). Nur fuer
-# sie darf das Bereitschafts-Tor unten laufen — ein Harness ohne Sonde liefert
-# fuer JEDEN Pane ``unknown`` und wuerde damit jede Nachricht ablehnen.
+# Harnesses with a pane probe of their own (``transcript_adapters``). Only for
+# them may the readiness gate below run — a harness without a probe returns
+# ``unknown`` for EVERY pane and would therefore refuse every message.
 
 _SEND_READINESS_POLL_ATTEMPTS = 20
 _SEND_READINESS_POLL_INTERVAL_SECONDS = 1.0
 
-# The CLI's own explicit-rejection wording (live-verified, ein Container-Agent
+# The CLI's own explicit-rejection wording (live-verified, a container agent
 # 2026-08-18: "Kept effort level as auto") — distinct from its
 # apply-confirmation wording ("Set effort level to <level>"). Captures the
 # CLI's whole response line so the operator sees exactly what it said.
 _EFFORT_REJECTED_RE = re.compile(r"Kept effort level as \S+")
-# Bestaetigungsdialog bei Sessions mit gecachtem Verlauf (s. _verify_effort_applied).
+# Confirmation dialog for sessions with a cached history (see _verify_effort_applied).
 _EFFORT_CONFIRM_DIALOG_MARKER = "Change effort level?"
 
 
@@ -656,12 +656,12 @@ def _target_kind(agent) -> str:
     ``agent.agent_runtime`` like ``transcript_chat.resolve_transcript_dir``,
     so tests can pass a plain stub.
 
-    ``acp-docker`` / ``acp-http`` stehen VOR den TUI-Kanaelen: ein Agent mit
-    ACP-Treiber hat keine bedienbare TUI mehr, und ein Tastendruck in sein
-    Fenster 0 liefe ins Leere (docs/specs/chat-over-acp.md). Die Regel selbst
-    steht in ``acp_chat_transport.headless_chat_kind`` — dieselbe Funktion,
-    aus der ``Agent.headless_chat`` faellt, damit UI und Sendepfad nie
-    auseinanderlaufen koennen."""
+    ``acp-docker`` / ``acp-http`` come BEFORE the TUI channels: an agent with
+    the ACP driver has no usable TUI any more, and a keystroke into its
+    window 0 would go nowhere (docs/specs/chat-over-acp.md). The rule itself
+    lives in ``acp_chat_transport.headless_chat_kind`` — the same function
+    ``Agent.headless_chat`` derives from, so the UI and the send path can never
+    drift apart."""
     acp_kind = headless_chat_kind(agent)
     if acp_kind is not None:
         return acp_kind
@@ -676,19 +676,19 @@ def _target_kind(agent) -> str:
     raise InputNotSupportedError()
 
 
-#: Die beiden kopflosen Kanaele (ACP). Zusammengefasst, weil sie sich in
-#: JEDER Sendefunktion gleich verhalten — der Unterschied steckt allein im
-#: Transport, nicht in der Bedienlogik.
+#: The two headless channels (ACP). Grouped because they behave the same in
+#: EVERY send function — the difference lies solely in the
+#: transport, not in the operating logic.
 _ACP_KINDS = ("acp-docker", "acp-http")
 
 
-#: Was MC fuer einen kopflosen Agenten SELBST erledigt, solange sein Harness
-#: es ueber ACP nicht anbietet. omp meldet 45 Befehle, ``new`` und ``clear``
-#: sind nicht dabei — als Text gingen sie ans MODELL, das "Sitzung geleert"
-#: antwortete, waehrend Sitzung und Kontext dieselben blieben (Operator-Befund
-#: 09.10.2026). Stattdessen oeffnet der Chat-Daemon eine echte neue
-#: ACP-Sitzung (``new_session``); die alte Transkript-Datei bleibt liegen.
-#: Name -> Beschreibung fuer die Slash-Palette.
+#: What MC does ITSELF for a headless agent as long as its harness
+#: does not offer it over ACP. omp reports 45 commands, ``new`` and ``clear``
+#: are not among them — as text they went to the MODEL, which answered "session cleared"
+#: while session and context stayed the same (operator finding
+#: 09.10.2026). Instead the chat daemon opens a real new
+#: ACP session (``new_session``); the old transcript file stays where it is.
+#: Name -> description for the slash palette.
 _ACP_SESSION_RESET_COMMANDS: dict[str, str] = {
     "new": "Start a new session",
     "clear": "Clear the conversation (starts a new session)",
@@ -696,8 +696,8 @@ _ACP_SESSION_RESET_COMMANDS: dict[str, str] = {
 
 
 def _acp_advertised_commands(state: dict | None) -> list[dict]:
-    """Die Befehle, die der Agent selbst ueber ACP meldet (vom Daemon in die
-    Zustandsdatei gespiegelt), als ``{"name", "description"}``."""
+    """The commands the agent itself reports over ACP (mirrored by the daemon into the
+    state file), as ``{"name", "description"}``."""
     return [
         {"name": c["name"], "description": c.get("description") or None}
         for c in (state or {}).get("commands") or []
@@ -707,7 +707,7 @@ def _acp_advertised_commands(state: dict | None) -> list[dict]:
 
 def _session_clearing_word(text: str) -> str | None:
     """``"new"``/``"clear"`` when ``text`` is exactly one of these commands
-    (case and surrounding space aside), else None. ``/clear den Cache`` is an
+    (case and surrounding space aside), else None. ``/clear the cache`` is an
     ordinary message. The same rule for every agent: what MC turns into a
     new ACP session, and what it records as a reset sent to a terminal
     (incident 21.10.2026)."""
@@ -718,12 +718,12 @@ def _session_clearing_word(text: str) -> str | None:
 
 
 async def _acp_session_reset_command(agent, text: str) -> tuple[str, dict | None, bool] | None:
-    """``("new"|"clear", Zustand, eigener Befehl)``, wenn ``text`` genau einer
-    dieser Befehle ist. ``eigener Befehl``: der Agent bietet ihn selbst an —
-    dann geht er als Text an den Harness (der behaelt seinen); sonst erledigt
-    MC ihn (der gelesene Zustand nennt die Sitzung, die er ersetzt). ``None``
-    fuer jeden anderen Text: ``/clear den Cache`` ist eine gewoehnliche
-    Nachricht."""
+    """``("new"|"clear", state, own command)`` when ``text`` is exactly one
+    of these commands. ``own command``: the agent offers it itself —
+    then it goes as text to the harness (which keeps its own); otherwise
+    MC handles it (the state read names the session it replaces). ``None``
+    for any other text: ``/clear the cache`` is an ordinary
+    message."""
     word = _session_clearing_word(text)
     if word is None:
         return None
@@ -733,10 +733,10 @@ async def _acp_session_reset_command(agent, text: str) -> tuple[str, dict | None
 
 
 def _acp_config_option(state: dict | None, option_id: str) -> tuple[list[dict], str | None]:
-    """``(Optionen, aktueller Wert)`` einer ``configOptions``-Zeile aus der
-    Zustandsdatei des Chat-Daemons. Leer/``None``, wenn der Daemon diese
-    Einstellung (noch) nicht gemeldet hat — dann gibt es dafuer nichts
-    anzubieten und nichts zu schalten."""
+    """``(options, current value)`` of a ``configOptions`` row from the
+    chat daemon's state file. Empty/``None`` if the daemon has not reported this
+    setting (yet) — then there is nothing to offer for it
+    and nothing to switch."""
     for option in (state or {}).get("configOptions") or []:
         if not isinstance(option, dict) or option.get("id") != option_id:
             continue
@@ -748,24 +748,24 @@ def _acp_config_option(state: dict | None, option_id: str) -> tuple[list[dict], 
     return [], None
 
 
-#: Die Denk-Stufe eines kopflosen Agenten: omp meldet sie als id
-#: ``thinking``, Hermes (seit dem Upstream-PR "reasoning effort as an ACP
-#: session config option") als ``reasoning_effort`` — beide mit der
-#: ACP-Standardkategorie ``thought_level`` (SessionConfigOption.category).
-#: Zwilling von ``docker/omp-bridge/acp_chat.py::_thinking_option_id``.
+#: The thinking level of a headless agent: omp reports it as id
+#: ``thinking``, Hermes (since the upstream PR "reasoning effort as an ACP
+#: session config option") as ``reasoning_effort`` — both with the
+#: ACP standard category ``thought_level`` (SessionConfigOption.category).
+#: Twin of ``docker/omp-bridge/acp_chat.py::_thinking_option_id``.
 _ACP_THINKING_OPTION_ID = "thinking"
 _ACP_THOUGHT_LEVEL_CATEGORY = "thought_level"
 
 
 def _acp_thinking_option(state: dict | None) -> tuple[str | None, list[dict], str | None]:
-    """``(id, Optionen, aktueller Wert)`` der Denk-Stufe, harness-neutral.
+    """``(id, options, current value)`` of the thinking level, harness-neutral.
 
-    Gesucht wird zuerst die id ``thinking`` (omp, genau wie bis 22.10.2026),
-    sonst die erste Zeile mit Kategorie ``thought_level`` (Hermes, und jeder
-    Harness, der den ACP-Standard spricht). Die gefundene ECHTE id ist die,
-    die ``_set_effort_acp`` zurueckschickt — Lesen und Schreiben nennen
-    dieselbe Zeile, ein hart kodiertes ``thinking`` bedeutet bei Hermes
-    nichts. ``(None, [], None)``, wenn der Agent keine Denk-Stufe anbietet."""
+    First the id ``thinking`` is looked for (omp, exactly as until 22.10.2026),
+    otherwise the first row with category ``thought_level`` (Hermes, and every
+    harness that speaks the ACP standard). The REAL id found is the one
+    ``_set_effort_acp`` sends back — reading and writing name
+    the same row, a hard-coded ``thinking`` means nothing for Hermes.
+    ``(None, [], None)`` if the agent offers no thinking level."""
     rows = [o for o in (state or {}).get("configOptions") or [] if isinstance(o, dict)]
     match = next((o for o in rows if o.get("id") == _ACP_THINKING_OPTION_ID), None)
     if match is None:
@@ -839,10 +839,10 @@ def _acp_model_offer(state: dict | None) -> tuple[list[dict], str | None]:
 
 
 def can_receive_input(agent) -> bool:
-    """Kann dieser Agent ueberhaupt Chat-Text empfangen? Oeffentliche,
-    ausnahmefreie Form von ``_target_kind`` — der Anhang-Endpunkt fragt das
-    vorab, weil eine Datei fuer einen Agenten, der nie eine Nachricht
-    bekommt, nur Platte kostet und ein leeres Versprechen ist."""
+    """Can this agent receive chat text at all? Public,
+    exception-free form of ``_target_kind`` — the attachment endpoint asks this
+    up front, because a file for an agent that never gets a message
+    only costs disk space and is an empty promise."""
     try:
         _target_kind(agent)
         return True
@@ -882,8 +882,8 @@ async def _wait_for_send_readiness(agent, chat_id: str | None = None) -> None:
     consistent with the rest of the module."""
     from app.services.transcript_adapters import adapter_for
 
-    # Die Pane-Regeln des jeweiligen Harness — Claude-Glyphen erkennen die
-    # omp-TUI nicht (und umgekehrt).
+    # The pane rules of the respective harness — Claude glyphs do not recognise the
+    # omp TUI (and vice versa).
     read_state = adapter_for(agent).parse_pane_state
 
     for _ in range(_SEND_READINESS_POLL_ATTEMPTS):
@@ -983,18 +983,18 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         chat_target = await claude_chat_runner.open_chat(agent, chat_id)
 
     if kind in _ACP_KINDS:
-        # Kopflos: kein Fenster, kein Bereitschafts-Tor, kein Recycler-Marker
-        # (der Chat-Daemon IST die Sitzung — er wird nicht weggeraeumt). Der
-        # Zug laeuft im Daemon asynchron weiter; ``ok:true`` heisst nur
-        # "angenommen", genau wie beim TUI-Pfad das abgesetzte Enter.
+        # Headless: no window, no readiness gate, no recycler marker
+        # (the chat daemon IS the session — it does not get cleaned up). The
+        # turn keeps running asynchronously in the daemon; ``ok:true`` only means
+        # "accepted", just like the Enter sent on the TUI path.
         #
-        # ``mode="queue"``: laeuft gerade ein Zug, haelt der Daemon die
-        # Nachricht zurueck und liefert sie, sobald der Zug endet — eine
-        # Folge-Nachricht, wie der Composer sie als "eingereiht" zeigt.
-        # Vorher lehnte er ab ("a turn is already running"), und die als
-        # eingereiht angezeigte Nachricht war weg (Operator-Befund 09.10.2026).
-        # Lenken MITTEN im Zug gibt es ueber ACP nicht: ein zweites
-        # ``session/prompt`` bricht bei omp den laufenden Zug ab.
+        # ``mode="queue"``: if a turn is running, the daemon holds the
+        # message back and delivers it as soon as the turn ends — a
+        # follow-up message, as the composer shows it as "queued".
+        # Before, it refused ("a turn is already running"), and the message shown as
+        # queued was gone (operator finding 09.10.2026).
+        # Steering MID-turn does not exist over ACP: a second
+        # ``session/prompt`` aborts the running turn in omp.
         # The one-argument call when no further chat is named: the wire and
         # every caller stay as before the chats slice.
         transport = transport_for(agent, chat_id=chat_id) if chat_id else transport_for(agent)
@@ -1031,8 +1031,8 @@ async def send_text(agent, text: str, *, origin: str | None = None,
         extra = {"context": context} if context else {}
         answer = await transport.prompt(text, mode="queue", origin=origin, **extra)
         if not answer.get("ok"):
-            # Zurueck kommt hier nur eine Absage, die der Daemon schon als
-            # Karte zeigt (``queue_full``); jede andere wird zur Ausnahme.
+            # The only thing that comes back here is a refusal the daemon already shows
+            # as a card (``queue_full``); every other one becomes an exception.
             _raise_for_acp_refusal(answer.get("error"), slug)
             return None
         note_sent(str(getattr(agent, "id", "") or slug), text)
@@ -1051,25 +1051,25 @@ async def send_text(agent, text: str, *, origin: str | None = None,
             # must not keep the agent's own session from being recycled.
             await _touch_recycler_marker(slug)
         if getattr(agent, "harness", None) in PANE_PROBED_HARNESSES:
-            # Das Tor liest den Pane mit den Regeln DIESES Harness. Solange es
-            # nur Claude-Regeln gab, erfuellte eine fremde TUI sie nie — der omp-Agent
-            # war dadurch dauerhaft unerreichbar (jeder Send: 409
-            # agent_starting; Operator-Befund 19.08.2026).
+            # The gate reads the pane with the rules of THIS harness. As long as there
+            # were only Claude rules, a foreign TUI never satisfied them — the omp agent
+            # was thereby permanently unreachable (every send: 409
+            # agent_starting; operator finding 19.08.2026).
             #
-            # Wer das Tor bekommt, steht NICHT hier, sondern faellt mit der
-            # Adapter-Registrierung: ein Harness mit Adapter hat eine Sonde,
-            # also kann das Tor eine Aussage treffen. Zwei Runden hatten dafuer
-            # unabhaengig je eine eigene Liste gebaut (eine aus den
-            # Effort-Stufen abgeleitet — eine ANDERE Frage, eine handgepflegt);
-            # beim Zusammenfuehren liefen sie prompt auseinander.
+            # Who gets the gate is NOT decided here but falls out of the
+            # adapter registration: a harness with an adapter has a probe,
+            # so the gate can make a statement. Two rounds had each
+            # independently built a list of their own for this (one derived from the
+            # effort levels — a DIFFERENT question, one hand-maintained);
+            # when merged they promptly drifted apart.
             #
-            # openclaude erfuellt die Claude-Marker nachweislich: am ECHTEN
-            # Pane eines openclaude-Agenten gegengeprueft (nur gelesen, nichts
-            # getippt) — ``parse_pane_state`` liefert dort ``idle``, der Fuss
-            # zeigt ``esc to interrupt`` wie bei Claude Code.
+            # openclaude demonstrably satisfies the Claude markers: cross-checked on the REAL
+            # pane of an openclaude agent (read only, nothing
+            # typed) — ``parse_pane_state`` returns ``idle`` there, the footer
+            # shows ``esc to interrupt`` like in Claude Code.
             #
-            # Harnesses OHNE Adapter (kimi) bleiben aussen vor: keine Aussage
-            # ueber Bereitschaft ist besser als eine falsche Ablehnung.
+            # Harnesses WITHOUT an adapter (kimi) stay out: no statement
+            # about readiness is better than a false refusal.
             if chat_target:
                 await _wait_for_send_readiness(agent, chat_id)
             else:
@@ -1110,13 +1110,13 @@ def _terminal_reset(text: str) -> ChatReset | None:
                      handled_by=HANDLED_BY_TERMINAL)
 
 
-# Was zuletzt je Agent eingetippt wurde — fuer die Live-Vorschau des
-# Sessions-Chats. Sie zeigt nur, was NACH dem Auftrag auf dem Bildschirm
-# steht; bis der Auftrag im Transkript auftaucht (bei omp erst am Ende des
-# Zugs), ist der eingetippte Text der einzige Anker. In-Process reicht: das
-# Backend laeuft mit einem Worker, Sende-Router und Tailer teilen sich den
-# Prozess. Live 03.09.2026: ohne Anker zeigte die Vorschau 2,5 KB alte
-# Historie samt Echo des Auftrags.
+# What was last typed per agent — for the sessions chat's live preview.
+# It only shows what is on the screen AFTER the job; until the job
+# shows up in the transcript (for omp only at the end of the
+# turn), the typed text is the only anchor. In-process is enough: the
+# backend runs with one worker, send router and tailer share the
+# process. Live 03.09.2026: without an anchor the preview showed 2.5 KB of old
+# history including the echo of the job.
 _LAST_SENT: dict[str, str] = {}
 
 
@@ -1129,15 +1129,15 @@ def pop_last_sent(agent_id: str) -> str | None:
 
 
 async def clear_queue(agent) -> list[str]:
-    """Holt die zurueckgehaltenen Folge-Nachrichten eines kopflosen Agenten
-    zurueck (Daemon-Op ``queue_clear``) und gibt ihre Texte zurueck, aelteste
-    zuerst — der Composer legt sie wieder ins Eingabefeld (Zurueckziehen,
-    Bearbeiten, Stop). Die Liste kommt vom DAEMON, nicht aus dem Echo des
-    Browsers: was schon als Zug gestartet ist, kommt nicht doppelt zurueck.
+    """Fetches back the held follow-up messages of a headless agent
+    (daemon op ``queue_clear``) and returns their texts, oldest
+    first — the composer puts them back into the input field (withdraw,
+    edit, stop). The list comes from the DAEMON, not from the browser's
+    echo: what has already started as a turn does not come back twice.
 
-    ``InputNotSupportedError`` fuer TUI-Agenten (dort holt ``Up`` die
-    Warteschlange der CLI zurueck, ``send_keys``) und fuer einen Daemon, der
-    die Op noch nicht kennt."""
+    ``InputNotSupportedError`` for TUI agents (there ``Up`` fetches the
+    CLI's queue back, ``send_keys``) and for a daemon that
+    does not know the op yet."""
     if _target_kind(agent) not in _ACP_KINDS:
         raise InputNotSupportedError()
     answer = await transport_for(agent).queue_clear()
@@ -1145,7 +1145,7 @@ async def clear_queue(agent) -> list[str]:
         if answer.get("error") == "unknown_op":
             raise InputNotSupportedError()
         logger.warning(
-            "acp chat: queue_clear abgelehnt (slug=%s): %s",
+            "acp chat: queue_clear refused (slug=%s): %s",
             getattr(agent, "slug", None), answer.get("error"),
         )
         return []
@@ -1173,10 +1173,10 @@ async def send_keys(agent, keys: list[str]) -> None:
     slug = agent.slug
 
     if kind in _ACP_KINDS:
-        # Der Stop-Knopf des Composers schickt genau ``["Escape"]`` — das ist
-        # ueber ACP ein ``cancel``. Jede andere Taste (Enter, Ziffern, y/n)
-        # gehoert zu einer TUI, die es hier nicht gibt: ehrliche 409 statt
-        # eines Tastendrucks ins Leere.
+        # The composer's stop button sends exactly ``["Escape"]`` — over ACP that is
+        # a ``cancel``. Every other key (Enter, digits, y/n)
+        # belongs to a TUI that does not exist here: an honest 409 instead of
+        # a keystroke into nothing.
         if keys == ["Escape"]:
             await transport_for(agent).cancel()
             return
@@ -1204,10 +1204,10 @@ async def set_effort(agent, level: str) -> None:
 
     Validates ``level`` against ``ALLOWED_EFFORT_LEVELS`` before doing
     anything (raises ``ValueError``, matching ``send_keys``'s allowlist-first
-    convention), dann BEIDE Tore aus ``effort_capabilities`` gespiegelt —
-    kennt der Harness ``/effort``, und kennt das MODELL des Agenten Stufen?
-    Beide Male ``InputNotSupportedError`` (409), damit ein direkter
-    POST nicht tippen kann, was die Oberflaeche gar nicht anbietet. Dann ein
+    convention), then BOTH gates mirrored from ``effort_capabilities`` —
+    does the harness know ``/effort``, and does the agent's MODEL know levels?
+    Both times ``InputNotSupportedError`` (409), so a direct
+    POST cannot type what the UI does not even offer. Then a
     PREFLIGHT: refuses to send anything at all into a
     pane that's mid-turn (``working``) or showing an open
     ``permission_prompt`` — raises ``AgentBusyError`` untouched (wave-review
@@ -1225,7 +1225,7 @@ async def set_effort(agent, level: str) -> None:
     inline confirmation before this returns success. Two distinct failure
     modes:
     - The CLI EXPLICITLY declined the switch (``"Kept effort level as
-      <X>"``, live-verified on ein Container-Agent — see ``EffortSwitchRejectedError``'s
+      <X>"``, live-verified on a container agent — see ``EffortSwitchRejectedError``'s
       docstring for the investigation) -> that error, immediately, carrying
       the CLI's own message. No Escape cleanup — the CLI already answered
       and left the pane in a normal ready state.
@@ -1240,27 +1240,27 @@ async def set_effort(agent, level: str) -> None:
       ``_run_docker_exec``'s own fail-silent contract for a target that no
       longer exists."""
     if headless_chat_kind(agent) is not None:
-        # Kopflos: die Stufenleiter kommt aus dem Zustand DIESES Agenten
-        # (Denk-Stufen-Zeile der ``configOptions``), nicht aus einer Harness-Tabelle —
-        # dieselbe Quelle, aus der der Chip im Composer gebaut wird.
+        # Headless: the level ladder comes from the state of THIS agent
+        # (thinking-level row of ``configOptions``), not from a harness table —
+        # the same source the chip in the composer is built from.
         await _set_effort_acp(agent, level)
         return
 
     harness = getattr(agent, "harness", None)
-    # Gegen die Leiter DIESES Harness, nicht pauschal gegen die von Claude
-    # Code: ``ultracode`` gibt es bei openclaude nicht, und die CLI wuerde es
-    # mit "Invalid argument" zurueckweisen — dann tippen wir es gar nicht erst
-    # in ihre Eingabe. Bei unbekanntem Harness bleibt die breiteste bekannte
-    # Liste stehen, damit ein unsinniger Wert weiterhin als FEHLERHAFTE
-    # ANFRAGE (422) auffaellt und nicht erst am Harness-Gate (409) haengt —
-    # die Reihenfolge ist die von vorher.
+    # Against the ladder of THIS harness, not blanket against the one of Claude
+    # Code: ``ultracode`` does not exist in openclaude, and the CLI would reject it
+    # with "Invalid argument" — so we do not even type it
+    # into its input. For an unknown harness the broadest known
+    # list stays, so a nonsensical value still stands out as a BAD
+    # REQUEST (422) and does not first hang at the harness gate (409) —
+    # the order is the previous one.
     if level not in (effort_levels_for(harness) or ALLOWED_EFFORT_LEVELS):
         raise ValueError(f"effort level not allowlisted: {level!r}")
 
     kind = _target_kind(agent)
     if not effort_levels_for(harness):
-        # Spiegel des Capabilities-Gates: selbst wenn ein Client den Endpoint
-        # direkt trifft, tippen wir kein /effort in eine fremde CLI.
+        # Mirror of the capabilities gate: even if a client hits the endpoint
+        # directly, we type no /effort into a foreign CLI.
         raise InputNotSupportedError()
 
     if kind == "boss":
@@ -1273,20 +1273,20 @@ async def set_effort(agent, level: str) -> None:
 
     slug = agent.slug
 
-    # Zweiter Spiegel, seit 20.08.2026: das MODELL-Tor aus
-    # ``effort_capabilities``. Ohne ihn war der Docstring-Anspruch "Spiegel
-    # des Capabilities-Gates" nur halb wahr — ein direkter POST
-    # /chat/effort {"level":"high"} kam bei einem Agenten auf einem Modell
-    # ohne Effort-Stufen durch beide bisherigen Pruefungen und tippte
-    # ``/effort high`` in den Live-Pane. Die Stufe landet dann in der
-    # settings.json und das Modell ignoriert sie — genau die luegende
-    # Anzeige, gegen die das Tor gebaut wurde. Gleiche Quelle, gleicher
-    # Cache-Schluessel (Modell inklusive) wie im Capabilities-Pfad, also
-    # kein zusaetzliches Wegwerf-Fenster.
+    # Second mirror, since 20.08.2026: the MODEL gate from
+    # ``effort_capabilities``. Without it the docstring claim "mirror
+    # of the capabilities gate" was only half true — a direct POST
+    # /chat/effort {"level":"high"} for an agent on a model
+    # without effort levels got through both previous checks and typed
+    # ``/effort high`` into the live pane. The level then lands in the
+    # settings.json and the model ignores it — exactly the lying
+    # display the gate was built against. Same source, same
+    # cache key (model included) as in the capabilities path, so
+    # no additional throwaway window.
     #
-    # ``supported is None`` (kalter Cache, Lock, Probe gescheitert) bleibt
-    # BEWUSST erlaubt — identisch zum Capabilities-Gate: "noch nicht
-    # ermittelt" ist kein Grund, einen funktionierenden Wechsel abzulehnen.
+    # ``supported is None`` (cold cache, lock, probe failed) stays
+    # DELIBERATELY allowed — identical to the capabilities gate: "not yet
+    # determined" is no reason to refuse a working switch.
     model = await asyncio.to_thread(_persisted_model, slug)
     support = await discover_effort_support(agent, model)
     if support.get("supported") is False:
@@ -1305,21 +1305,21 @@ async def set_effort(agent, level: str) -> None:
 
 
 async def _set_effort_acp(agent, level: str) -> None:
-    """Denk-Stufe eines kopflosen Agenten: ``config id=<Denk-Stufen-Zeile>``
+    """Thinking level of a headless agent: ``config id=<thinking-level row>``
     (omp ``thinking``, Hermes ``reasoning_effort`` — ``_acp_thinking_option``).
 
-    Kein Tippen, kein Nachlesen im Pane, kein Aufraeum-Escape — der Daemon
-    ANTWORTET, ob die Einstellung angekommen ist (``ok:true`` mit den neuen
-    ``configOptions``). Damit faellt die ganze Verifikationsmechanik der
-    TUI-Pfade weg, und mit ihr ``EffortSwitchFailedError``: hier gibt es nur
-    angenommen oder abgelehnt.
+    No typing, no reading back from the pane, no cleanup Escape — the daemon
+    ANSWERS whether the setting arrived (``ok:true`` with the new
+    ``configOptions``). So the whole verification machinery of the
+    TUI paths drops away, and with it ``EffortSwitchFailedError``: here there is only
+    accepted or refused.
 
-    Zwei Tore davor, beide Spiegel der Capabilities:
-    - keine Zustandsdatei / keine Denk-Stufen-Optionen -> der Chip ist gar
-      nicht da, also darf auch ein direkter POST nichts schalten
+    Two gates before it, both mirrors of the capabilities:
+    - no state file / no thinking-level options -> the chip is not
+      there at all, so a direct POST must not switch anything either
       (``InputNotSupportedError`` -> 409).
-    - eine Stufe, die dieser Agent nicht anbietet -> ``ValueError`` (422),
-      gleiche Konvention wie die Allowlist der TUI-Pfade."""
+    - a level this agent does not offer -> ``ValueError`` (422),
+      the same convention as the allowlist of the TUI paths."""
     state = await asyncio.to_thread(read_acp_chat_state, agent)
     option_id, options, _current = _acp_thinking_option(state)
     levels = [o["value"] for o in options]
@@ -1336,19 +1336,19 @@ async def _set_effort_acp(agent, level: str) -> None:
 
 
 async def set_model(agent, name: str) -> None:
-    """Modellwechsel eines kopflosen Agenten: ``config id=model``.
+    """Model switch of a headless agent: ``config id=model``.
 
-    Der Composer schickt einen Modellwechsel heute als Text (``/model X``) —
-    das funktioniert ueber ACP unveraendert, omp fuehrt Slash-Kommandos im
-    ``session/prompt`` aus. Diese Funktion ist der SAUBERE Weg daneben: sie
-    setzt die Option direkt, ohne den Umweg ueber einen Zug, und ist der
-    Andockpunkt fuer einen spaeteren ``/chat/model``-Endpunkt (heute gibt es
-    keinen — der Composer bleibt beim Text).
+    The composer sends a model switch as text today (``/model X``) —
+    that works unchanged over ACP, omp runs slash commands in
+    ``session/prompt``. This function is the CLEAN way next to it: it
+    sets the option directly, without the detour via a turn, and is the
+    docking point for a later ``/chat/model`` endpoint (today there is
+    none — the composer stays with the text).
 
-    Ein abgelehnter Wechsel (``ok:false``, z.B. unbekanntes Modell) wirft
-    hier NICHT: der Daemon schreibt dafuer eine ``chat_error``-Zeile, die im
-    Chat als rote Karte mit Code erscheint (Spezifikation, Probe 5). Eine
-    zweite Fehlermeldung ohne Code waere nur Laerm."""
+    A refused switch (``ok:false``, e.g. unknown model) does NOT raise
+    here: the daemon writes a ``chat_error`` line for it, which appears in the
+    chat as a red card with a code (specification, probe 5). A
+    second error message without a code would only be noise."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
 
@@ -1361,7 +1361,7 @@ async def set_model(agent, name: str) -> None:
     answer = await transport_for(agent).config("model", name)
     if not answer.get("ok"):
         logger.warning(
-            "acp chat: Modellwechsel abgelehnt (slug=%s, model=%s): %s",
+            "acp chat: model switch refused (slug=%s, model=%s): %s",
             getattr(agent, "slug", None), name, answer.get("error"),
         )
 
@@ -1373,28 +1373,28 @@ class QuestionOpenError(Exception):
 
 
 class ElicitationNotPendingError(Exception):
-    """P3: die Rueckfrage ist nicht mehr offen — schon beantwortet (anderer
-    Tab, Doppeltipp), ihr Zug ist vorbei (omp hat aufgegeben, Stop) oder der
-    Chat-Daemon wurde neu gestartet. Eine klare Absage, kein Fehler."""
+    """P3: the question is no longer open — already answered (another
+    tab, double tap), its turn is over (omp gave up, stop) or the
+    chat daemon was restarted. A clear refusal, not an error."""
 
 
-#: Die drei Antworten, die omp auf ``elicitation/create`` versteht.
+#: The three answers omp understands on ``elicitation/create``.
 ELICITATION_ACTIONS = ("accept", "decline", "cancel")
 
 
 async def answer_elicitation(
     agent, elicitation_id: str, action: str, content: dict | None = None
 ) -> dict:
-    """Antwort des Operators auf eine Rueckfrage-Karte (P3) -> ``answer``-Op
-    des Chat-Daemons -> JSON-RPC-Antwort an omp. Gibt den Status zurueck
+    """The operator's answer to a question card (P3) -> ``answer`` op
+    of the chat daemon -> JSON-RPC answer to omp. Returns the status
     (``answered`` / ``declined`` / ``cancelled``).
 
-    Nur kopflose Agenten (ACP) haben solche Karten. ``ValueError`` (422) fuer
-    eine Antwort, die nicht zur Frage passt — der Daemon prueft sie gegen das
-    Schema, bevor omp sie sieht. ``ElicitationNotPendingError`` (409), wenn
-    die Karte nicht mehr offen ist. Rueckgabe ``{"status", "stopped"}`` —
-    ``stopped`` ist wahr, wenn ``cancel`` auf der Plan-Freigabe den Zug
-    angehalten hat."""
+    Only headless agents (ACP) have such cards. ``ValueError`` (422) for
+    an answer that does not fit the question — the daemon checks it against the
+    schema before omp sees it. ``ElicitationNotPendingError`` (409) when
+    the card is no longer open. Returns ``{"status", "stopped"}`` —
+    ``stopped`` is true when ``cancel`` on the plan approval stopped the
+    turn."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
     if action not in ELICITATION_ACTIONS:
@@ -1416,14 +1416,14 @@ async def answer_elicitation(
     if error in ("bad_content", "bad_action"):
         raise ValueError(str(answer.get("detail") or error))
     _raise_for_acp_refusal(error, getattr(agent, "slug", ""))
-    raise AcpChatRefusedError(str(error or "unknown"))  # _raise_for_acp_refusal kehrt nur bei Karten-Absagen zurueck
+    raise AcpChatRefusedError(str(error or "unknown"))  # _raise_for_acp_refusal only returns for card refusals
 
 
 async def set_mode(agent, mode: str) -> None:
-    """Plan-Modus ein/aus (P3): ``config id=mode``. Nur Werte, die der Agent
-    selbst in ``configOptions[id=mode]`` meldet (omp: ``default`` und — wenn
-    Plan-Modus in seinen Einstellungen an ist — ``plan``). Ohne gemeldeten
-    Modus gibt es keinen Schalter -> ``InputNotSupportedError`` (409)."""
+    """Plan mode on/off (P3): ``config id=mode``. Only values the agent
+    reports itself in ``configOptions[id=mode]`` (omp: ``default`` and — when
+    plan mode is on in its settings — ``plan``). Without a reported
+    mode there is no switch -> ``InputNotSupportedError`` (409)."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
     state = await asyncio.to_thread(read_acp_chat_state, agent)
@@ -1436,22 +1436,22 @@ async def set_mode(agent, mode: str) -> None:
     answer = await transport_for(agent).config("mode", mode)
     if not answer.get("ok"):
         error = answer.get("error")
-        # Mitten im Zug oder bei offener Rueckfrage lehnt der Daemon ab —
-        # auch fuer einen direkten API-Aufruf, nicht nur am Chip.
+        # Mid-turn or with an open question the daemon refuses —
+        # also for a direct API call, not only at the chip.
         if error == "question_open":
             raise QuestionOpenError()
         if error == "busy":
             raise AgentBusyError()
-        # Sonst zeigt der Daemon die Absage selbst als ``chat_error``-Karte;
-        # der Composer muss trotzdem wissen, dass der Chip nicht umsprang.
+        # Otherwise the daemon shows the refusal itself as a ``chat_error`` card;
+        # the composer still has to know that the chip did not flip.
         raise AcpChatRefusedError(str(error or "rejected"))
 
 
 async def mode_capabilities(agent) -> dict[str, object]:
-    """``{"modeOptions": [{"value", "name"}], "mode": str|None}`` fuer den
-    Modus-Chip im Composer. Leer fuer jeden Agenten ohne ACP-Chat und fuer
-    einen, der weniger als zwei Modi meldet — ein Schalter mit einer
-    Stellung waere nutzlos (K3). Wirft nie."""
+    """``{"modeOptions": [{"value", "name"}], "mode": str|None}`` for the
+    mode chip in the composer. Empty for every agent without an ACP chat and for
+    one that reports fewer than two modes — a switch with one
+    position would be useless (K3). Never raises."""
     if headless_chat_kind(agent) is None:
         return {"modeOptions": [], "mode": None}
     state = await asyncio.to_thread(read_acp_chat_state, agent)
@@ -1467,27 +1467,27 @@ async def mode_capabilities(agent) -> dict[str, object]:
 
 
 async def _set_effort_omp(agent, level: str) -> None:
-    """omp-Variante von ``set_effort`` (02.09.2026): drueckt Shift+Tab
-    (``BTab``), bis die Statuszeile die gewuenschte Stufe zeigt.
+    """omp variant of ``set_effort`` (02.09.2026): presses Shift+Tab
+    (``BTab``) until the status line shows the wanted level.
 
-    - EIN Capture fuer Preflight UND Ist-Stufe: ``⟦esc⟧`` im Pane heisst
-      arbeitender Zug -> ``AgentBusyError`` (Shift+Tab waehrend eines Zugs
-      wuerde die Stufe zwar wechseln, aber wir wollen keine Tasten in einen
-      arbeitenden Pane senden — gleiche I-1-Regel wie bei Claude).
-    - Kein Pane / keine Statuszeile -> ``InputNotSupportedError`` (die TUI
-      bootet oder das Fenster fehlt; ohne Anzeige ist nichts verifizierbar).
-    - Schon dort -> kein Tastendruck.
-    - Sonst je Druck: ``BTab``, kurz warten, Capture, Statuszeile lesen.
-      Treffer -> fertig. Nach ``_OMP_THINKING_RING_MAX_PRESSES`` ohne Treffer
-      -> ``EffortSwitchFailedError``. KEIN Escape-Cleanup: es liegt kein
-      halbes Kommando im Eingabefeld, Escape waere hier omps INTERRUPT.
-    - Persistenz: der Wechsel per Shift+Tab gilt nur fuer die laufende
-      Session — jeder Task-Relaunch (bridge.py respawnt das Fenster) startet
-      wieder mit ``defaultThinkingLevel`` aus omps settings.json. Darum wird
-      die Stufe zusaetzlich dort eingetragen (auch bei "schon dort": die
-      Statuszeile sagt nichts ueber die Datei). Ausnahme ``off``: omps
-      eigener Settings-Enum kennt es nicht als Standard (die CLI persistiert
-      es selbst nie) — wie max/ultracode bei Claude session-only.
+    - ONE capture for preflight AND current level: ``⟦esc⟧`` in the pane means
+      a working turn -> ``AgentBusyError`` (Shift+Tab during a turn
+      would change the level, but we do not want to send keys into a
+      working pane — same I-1 rule as for Claude).
+    - No pane / no status line -> ``InputNotSupportedError`` (the TUI
+      is booting or the window is missing; without a display nothing can be verified).
+    - Already there -> no keystroke.
+    - Otherwise per press: ``BTab``, wait briefly, capture, read the status line.
+      Hit -> done. After ``_OMP_THINKING_RING_MAX_PRESSES`` without a hit
+      -> ``EffortSwitchFailedError``. NO Escape cleanup: there is no
+      half command in the input field, Escape would be omp's INTERRUPT here.
+    - Persistence: the switch via Shift+Tab only applies to the running
+      session — every task relaunch (bridge.py respawns the window) starts
+      again with ``defaultThinkingLevel`` from omp's settings.json. So
+      the level is also written there (also for "already there": the
+      status line says nothing about the file). Exception ``off``: omp's
+      own settings enum does not know it as a default (the CLI never persists
+      it itself) — session-only like max/ultracode for Claude.
     """
     from app.services.omp_chat import status_line_thinking_level
 
@@ -1520,11 +1520,11 @@ def _omp_pane_busy(agent, pane: str) -> bool:
 
 
 async def _persist_omp_thinking_level(slug: str, level: str) -> None:
-    """Schreibt ``defaultThinkingLevel`` in omps settings.json IM Container
-    (JSON-Merge, andere Schluessel bleiben). Fail-silent wie
-    ``_run_docker_exec``: der Session-Wechsel ist schon passiert und
-    verifiziert; eine fehlende Persistenz kostet nur den Standard beim
-    naechsten Relaunch, keinen falschen Erfolg."""
+    """Writes ``defaultThinkingLevel`` into omp's settings.json IN the container
+    (JSON merge, other keys stay). Fail-silent like
+    ``_run_docker_exec``: the session switch already happened and is
+    verified; a missing persistence only costs the default on the
+    next relaunch, not a false success."""
     script = (
         "import json, os, pathlib\n"
         f"p = pathlib.Path({_OMP_SETTINGS_PATH!r})\n"
@@ -1549,27 +1549,27 @@ async def _persist_omp_thinking_level(slug: str, level: str) -> None:
                 "omp thinking level persist failed for %s: %s",
                 slug, result.stderr.decode(errors="replace").strip()[:200],
             )
-    except Exception as exc:  # noqa: BLE001 — fail-silent, s. Docstring
+    except Exception as exc:  # noqa: BLE001 — fail-silent, see docstring
         logger.warning("omp thinking level persist failed for %s: %s", slug, exc)
 
 
 def _read_since(path: Path, offset: int | None) -> tuple[int, str]:
-    """Liest den ZUWACHS einer Transkript-Datei ab ``offset`` und gibt
-    ``(neuer_offset, text)`` zurueck. Blockierend — Aufrufer wrappt in
+    """Reads the GROWTH of a transcript file from ``offset`` and returns
+    ``(new_offset, text)``. Blocking — the caller wraps it in
     ``asyncio.to_thread``.
 
-    ``offset is None`` heisst "diese Datei zum ersten Mal gesehen, und wir
-    wissen nicht, wie gross sie beim Absenden des Kommandos war". Dann wird
-    der AKTUELLE Stand als Nullpunkt genommen und nichts gelesen: alles davor
-    koennte aus einem frueheren Wechsel stammen, und eine alte
-    "Set effort level to <X>"- oder "Kept effort level as <X>"-Zeile als
-    eigenes Ergebnis zu lesen ist der teurere Fehler (falsches 204 bzw.
-    falsche Ablehnung) als eine verpasste Bestaetigung — die faellt auf
-    409 zurueck, also auf die ehrliche Seite. Betrifft genau zwei Faelle:
-    Rollover mitten im Wechsel und den stat-Race beim Baseline-Read.
+    ``offset is None`` means "this file seen for the first time, and we
+    do not know how big it was when the command was sent". Then the
+    CURRENT state is taken as the zero point and nothing is read: everything before
+    could stem from an earlier switch, and reading an old
+    "Set effort level to <X>" or "Kept effort level as <X>" line as
+    our own result is the more expensive mistake (false 204 or
+    false rejection) than a missed confirmation — that falls back to
+    409, i.e. to the honest side. Concerns exactly two cases:
+    rollover in the middle of the switch and the stat race on the baseline read.
     """
     size = path.stat().st_size
-    if offset is None or offset > size:  # None = Erstsichtung; > = Datei gekuerzt
+    if offset is None or offset > size:  # None = first sighting; > = file truncated
         return size, ""
     if size == offset:
         return offset, ""
@@ -1580,23 +1580,23 @@ def _read_since(path: Path, offset: int | None) -> tuple[int, str]:
 
 
 async def _set_effort_boss(agent, level: str) -> None:
-    """Boss-Variante von ``set_effort`` (19.08.2026, Operator: Chip bei Boss
-    ohne Funktion). Kein Pane-Kanal — darum:
+    """Boss variant of ``set_effort`` (19.08.2026, operator: chip without
+    function for Boss). No pane channel — hence:
 
-    - PREFLIGHT ueber das Transkript statt den Pane: mtime frisch UND der Zug
-      laeuft noch (letzte inhaltliche Zeile ist keine reine Antwort) -> busy.
-      In eine arbeitende TUI getippt wuerde /effort nur als Muell-Prompt
-      queuen — exakt die Docker-Preflight-Begruendung.
-    - TIPPEN ueber die WS-Bridge (gleiche Frame-Trennung wie send_text).
-    - VERIFY ueber das TRANSKRIPT: /effort schreibt seine Bestaetigung als
-      local-command-stdout-Zeile in die Session-Datei (R12b, gleiche CLI).
-      Gelesen wird NUR was nach der vorab notierten Dateigroesse dazukommt —
-      dieselbe Stale-Zeilen-Lektion wie beim Pane-Verify (18.08.).
-    - KEIN Escape bei Timeout: ohne Pane ist "safe to Escape" nicht
-      feststellbar, und ein Escape in Marks arbeitenden Boss wuerde echte
-      Arbeit abbrechen. Ein evtl. gequeutes /effort ist das kleinere Uebel.
+    - PREFLIGHT via the transcript instead of the pane: mtime fresh AND the turn
+      is still running (last content line is not a plain answer) -> busy.
+      Typed into a working TUI, /effort would only queue as a garbage prompt
+      — exactly the Docker preflight reasoning.
+    - TYPING via the WS bridge (same frame separation as send_text).
+    - VERIFY via the TRANSCRIPT: /effort writes its confirmation as a
+      local-command-stdout line into the session file (R12b, same CLI).
+      Only what is added after the file size noted beforehand is read —
+      the same stale-line lesson as for the pane verify (18.08.).
+    - NO Escape on timeout: without a pane "safe to Escape" cannot be
+      determined, and an Escape into the operator's working Boss would abort real
+      work. A possibly queued /effort is the lesser evil.
     """
-    from app.services.transcript_chat import (  # lazy: Import-Zyklus vermeiden
+    from app.services.transcript_chat import (  # lazy: avoid an import cycle
         ChatTailerManager, find_active_session, resolve_transcript_dir,
     )
 
@@ -1605,12 +1605,12 @@ async def _set_effort_boss(agent, level: str) -> None:
         raise InputNotSupportedError()
     active = await asyncio.to_thread(find_active_session, tdir)
     baseline_path: Path | None = None
-    # None heisst "Groesse unbekannt", NICHT 0 (Review 20.08.2026): frueher
-    # setzte der OSError-Zweig nur die Groesse auf 0 und liess den Pfad stehen —
-    # die Verify-Schleife las die Datei dann ab Byte 0 und hielt eine
-    # "Set effort level to <X>"-Zeile von vor einer Stunde fuer die eigene
-    # Bestaetigung (204 ohne Wirkung); umgekehrt loeste ein altes "Kept effort
-    # level as <X>" eine Ablehnung fuer einen Wechsel aus, der geklappt hat.
+    # None means "size unknown", NOT 0 (review 20.08.2026): before, the
+    # OSError branch only set the size to 0 and left the path in place —
+    # the verify loop then read the file from byte 0 and took a
+    # "Set effort level to <X>" line from an hour ago for its own
+    # confirmation (204 without effect); conversely an old "Kept effort
+    # level as <X>" triggered a rejection for a switch that had worked.
     baseline_size: int | None = None
     if active is not None:
         baseline_path = active[0]
@@ -1630,30 +1630,30 @@ async def _set_effort_boss(agent, level: str) -> None:
 
     marker = f"effort level to {level}"
     confirmed_dialog = False
-    # Pro Datei der Byte-Stand, bis zu dem schon gelesen wurde. Gelesen wird
-    # ausschliesslich der ZUWACHS und der wird aufsummiert — nie die ganze
-    # Datei (Review 20.08.2026): Boss' echtes Transkript-Verzeichnis hat 53
-    # Dateien / 981 MB, die groesste 124,9 MB. Ohne bekannten Baseline-Pfad
-    # lief frueher in JEDER der 24 Runden ein voller read_text, also ~3 GB
-    # Lesen und 24 aufeinanderfolgende ~125-MB-Allokationen in EINEM
-    # POST /chat/effort — auf einer Docker-VM mit 5 GB Deckel.
-    # Aufsummiert statt pro Runde geprueft, damit die Bestaetigungszeile auch
-    # dann gefunden wird, wenn sie zwischen zwei Polls zerschnitten wurde.
+    # Per file the byte position up to which it has already been read. Only
+    # the GROWTH is read and it is accumulated — never the whole
+    # file (review 20.08.2026): Boss's real transcript directory has 53
+    # files / 981 MB, the largest 124.9 MB. Without a known baseline path
+    # EVERY one of the 24 rounds used to do a full read_text, i.e. ~3 GB
+    # of reading and 24 consecutive ~125 MB allocations in ONE
+    # POST /chat/effort — on a Docker VM with a 5 GB cap.
+    # Accumulated instead of checked per round, so the confirmation line is
+    # also found when it was cut between two polls.
     offsets: dict[Path, int] = {}
     if baseline_path is not None and baseline_size is not None:
         offsets[baseline_path] = baseline_size
     fresh_parts: list[str] = []
-    for attempt in range(_EFFORT_VERIFY_ATTEMPTS * 2):  # Transkript ist traeger als der Pane
+    for attempt in range(_EFFORT_VERIFY_ATTEMPTS * 2):  # the transcript is slower than the pane
         await asyncio.sleep(_EFFORT_VERIFY_DELAY_SECONDS)
         if attempt == 2 and not confirmed_dialog:
-            # Ohne Pane ist der Bestaetigungsdialog (s. _verify_effort_applied)
-            # nicht sichtbar — nach ~1.5s ohne Transkript-Bestaetigung wird er
-            # EINMAL blind mit Enter beantwortet (Option "Yes" ist vorgewaehlt).
-            # Ist kein Dialog da, ist das Enter auf leerem Eingabefeld ein
-            # No-Op. Restrisiko, dokumentiert: ein im Terminal halb getippter
-            # Entwurf wuerde abgeschickt — akzeptiert, weil der Operator den
-            # Wechsel gerade selbst ausgeloest hat und das Eingabefeld dafuer
-            # ohnehin frei sein muss.
+            # Without a pane the confirmation dialog (see _verify_effort_applied)
+            # is not visible — after ~1.5s without a transcript confirmation it is
+            # answered blindly ONCE with Enter (option "Yes" is preselected).
+            # If there is no dialog, the Enter on an empty input field is a
+            # no-op. Residual risk, documented: a draft half typed in the terminal
+            # would be sent — accepted, because the operator has just triggered the
+            # switch themselves and the input field has to be free for it
+            # anyway.
             confirmed_dialog = True
             await _send_boss_keys([{"named": "Enter"}])
             continue
@@ -1732,32 +1732,32 @@ async def _verify_effort_applied(agent, level: str) -> bool:
         pane = await capture_pane(agent)
         if not pane:
             continue
-        # Sessions MIT gecachtem Verlauf fragen zurueck ("Change effort
-        # level? … 1. Yes, switch … 2. No, go back", Option 1 vorgewaehlt) —
-        # auf frischen Wegwerf-Sessions erschien der Dialog nie, weshalb die
-        # R12b-Reproduktion scheiterte und "Kept effort level as X" raetselhaft
-        # blieb: das IST die Antwort der CLI, wenn der Dialog verneint wird
-        # (gefunden 19.08.2026 am Boss). Der Operator hat den Wechsel bereits
-        # im Regler entschieden — der Dialog wird EINMAL bestaetigt, dann
-        # normal weiter verifiziert.
-        # NUR hinter dem Echo DIESES Kommandos lesen (Operator-Live-Bug
-        # 18.08.2026 abends): der Pane zeigt Verlauf. Eine "Kept effort
-        # level as <X>"-Zeile eines FRUEHEREN Versuchs blieb sichtbar und
-        # liess jeden neuen Versuch sofort als abgelehnt enden — jeder
-        # "Erneut versuchen"-Klick scheiterte identisch, bis die Zeile
-        # zufaellig aus dem Fenster scrollte. rfind nimmt das LETZTE Echo:
-        # das ist unseres, auch wenn ein aelterer Versuch derselben Stufe
-        # weiter oben steht. Solange das Echo noch nicht gerendert ist,
-        # gibt es nichts auszuwerten -> weiter pollen.
+        # Sessions WITH a cached history ask back ("Change effort
+        # level? … 1. Yes, switch … 2. No, go back", option 1 preselected) —
+        # on fresh throwaway sessions the dialog never appeared, which is why the
+        # R12b reproduction failed and "Kept effort level as X" stayed a
+        # mystery: that IS the CLI's answer when the dialog is declined
+        # (found 19.08.2026 on Boss). The operator already decided the switch
+        # on the slider — the dialog is confirmed ONCE, then
+        # verification continues normally.
+        # Read ONLY behind the echo of THIS command (operator live bug
+        # 18.08.2026 evening): the pane shows history. A "Kept effort
+        # level as <X>" line of an EARLIER attempt stayed visible and
+        # ended every new attempt immediately as rejected — every
+        # "Try again" click failed identically until the line
+        # happened to scroll out of the window. rfind takes the LAST echo:
+        # that is ours, even if an older attempt at the same level
+        # is further up. As long as the echo is not rendered yet,
+        # there is nothing to evaluate -> keep polling.
         #
-        # Der Zuschnitt steht seit dem Review 20.08.2026 VOR dem Dialog-Zweig,
-        # nicht mehr danach: der suchte den GANZEN Pane und fiel damit auf
-        # exakt denselben Alt-Scrollback herein. Beim zweiten Wechsel
-        # innerhalb eines Scrollbacks feuerte er beim ERSTEN Poll auf die
-        # "Change effort level?"-Zeile des vorigen Wechsels — ein Streu-Enter
-        # ins LIVE-Fenster des Agenten (schickt ab, was der Operator gerade
-        # tippt), ``confirmed_dialog`` verbraucht, der ECHTE Dialog nie
-        # beantwortet, 409 nach Budget-Ablauf.
+        # Since the review of 20.08.2026 the cut is BEFORE the dialog branch,
+        # no longer after it: that one searched the WHOLE pane and so fell for
+        # exactly the same old scrollback. On the second switch
+        # within one scrollback it fired on the FIRST poll at the
+        # "Change effort level?" line of the previous switch — a stray Enter
+        # into the agent's LIVE window (sends whatever the operator is typing right now),
+        # ``confirmed_dialog`` used up, the REAL dialog never
+        # answered, 409 after the budget ran out.
         echo_idx = pane.rfind(command_echo)
         if echo_idx < 0:
             continue
@@ -1774,13 +1774,13 @@ async def _verify_effort_applied(agent, level: str) -> bool:
             # for) — stop polling immediately rather than burning the rest
             # of the attempt budget waiting for a confirmation that will
             # never come. See EffortSwitchRejectedError's docstring for the
-            # live investigation behind this (ein Container-Agent, 2026-08-18).
+            # live investigation behind this (a container agent, 2026-08-18).
             raise EffortSwitchRejectedError(rejected.group(0))
     return False
 
 
 # ALLOWED_EFFORT_LEVELS was empirically verified (Phase-0 discovery +
-# fix-round live reproduction attempts on ein Container-Agent) against this exact CLI
+# fix-round live reproduction attempts on a container agent) against this exact CLI
 # build. Deliberately NOT auto-re-probed on a version mismatch: /effort
 # argument commands persist to the agent's settings.json (see the module
 # docstring), so an unattended reprobe on every new CLI version would
@@ -1818,11 +1818,11 @@ async def _check_effort_levels_version_drift(agent) -> None:
     if not claimed:
         return
     logger.warning(
-        "agent_chat_input: die Effort-Stufen fuer harness=%s wurden gegen %s "
-        "geprueft, slug=%s faehrt aber %s — Liste/Bestaetigungstext koennen "
-        "veraltet sein und brauchen einen manuellen Phase-0-Nachlauf "
-        "(nie automatisch nachgeprobt: /effort persistiert in die "
-        "settings.json des Agenten).",
+        "agent_chat_input: the effort levels for harness=%s were checked against %s, "
+        "but slug=%s runs %s — list/confirmation text may be "
+        "outdated and need a manual phase-0 follow-up "
+        "(never re-probed automatically: /effort persists into the "
+        "agent's settings.json).",
         harness, verified, getattr(agent, "slug", None), cli_version,
     )
 
@@ -1832,28 +1832,28 @@ async def effort_capabilities(agent) -> dict[str, object]:
     [...], "canSwitchEffort": bool, "effortReason": str|None}`` — consumed by
     ``routers/agent_chat.get_chat_history`` to let the frontend build the
     chip dynamically from what the agent's actual harness supports, instead
-    of hardcoding a level list. Docker/cli-bridge agents get die Stufenleiter
-    IHRES Harness (``effort_levels_for`` — die gleiche, gegen die
-    ``set_effort`` validiert) und loesen die Versions-Drift-Pruefung oben
-    aus; jede andere Runtime (Boss, sonstige Host-Agenten) bekommt eine leere
-    Liste und ``canSwitchEffort=False`` — es gibt dort keine Pane-Sonde,
-    dieselbe v1-Grenze, die ``set_effort`` selbst via
+    of hardcoding a level list. Docker/cli-bridge agents get the level ladder
+    of THEIR harness (``effort_levels_for`` — the same one ``set_effort``
+    validates against) and trigger the version drift check above;
+    every other runtime (Boss, other host agents) gets an empty
+    list and ``canSwitchEffort=False`` — there is no pane probe there,
+    the same v1 boundary ``set_effort`` itself draws via
     ``InputNotSupportedError`` zieht.
 
-    ZWEI Bedingungen, seit 19.08.2026: der Harness muss ``/effort`` kennen
-    UND das MODELL des Agenten muss Stufen haben. Die zweite ist neu und war
-    der eigentliche Befund dieser Runde — sie kommt aus dem ``/model``-Picker
-    selbst (``harness_catalog.discover_effort_support``), nicht aus einer
-    Tabelle. Faellt eine der beiden aus, steht das WARUM in ``effortReason``
-    (Codes siehe ``_no_effort``): das UI erklaert es am Chip, statt das
-    Bedienelement wortlos verschwinden zu lassen.
+    TWO conditions, since 19.08.2026: the harness must know ``/effort``
+    AND the agent's MODEL must have levels. The second one is new and was
+    the actual finding of this round — it comes from the ``/model`` picker
+    itself (``harness_catalog.discover_effort_support``), not from a
+    table. If either fails, the WHY is in ``effortReason``
+    (codes see ``_no_effort``): the UI explains it at the chip instead of
+    letting the control disappear without a word.
 
-    Kopflose Agenten (``acp-docker``/``acp-http``) beantworten beide Fragen
-    aus EINER Quelle: der Denk-Stufen-Zeile der ``configOptions`` in der
-    Zustandsdatei des Chat-Daemons (id ``thinking`` oder Kategorie
-    ``thought_level``, ``_acp_thinking_option``). Fehlt die Datei, ist die
-    Antwort leer mit Grund ``acp_state_missing``; ist sie da, aber ohne
-    Denk-Stufe, mit ``harness_no_effort`` — nie eine Ausnahme.
+    Headless agents (``acp-docker``/``acp-http``) answer both questions
+    from ONE source: the thinking-level row of ``configOptions`` in the
+    chat daemon's state file (id ``thinking`` or category
+    ``thought_level``, ``_acp_thinking_option``). If the file is missing, the
+    answer is empty with reason ``acp_state_missing``; if it is there but without
+    a thinking level, with ``harness_no_effort`` — never an exception.
 
     Never raises: an unsupported runtime is a normal, expected answer here
     (unlike ``set_effort``, where it's a request the caller made in error),
@@ -1864,20 +1864,20 @@ async def effort_capabilities(agent) -> dict[str, object]:
         kind = None
 
     if kind in _ACP_KINDS:
-        # Quelle ist die Zustandsdatei des Chat-Daemons, nicht der Pane: einen
-        # Pane gibt es hier nicht. Fehlt die Datei (Daemon startet noch, hat
-        # nie geschrieben), ist die ehrliche Antwort "noch nichts bekannt" —
-        # mit Grund, damit das UI es erklaeren kann statt den Chip wortlos
-        # verschwinden zu lassen.
+        # The source is the chat daemon's state file, not the pane: there is
+        # no pane here. If the file is missing (daemon still starting, has
+        # never written), the honest answer is "nothing known yet" —
+        # with a reason, so the UI can explain it instead of letting the chip
+        # disappear without a word.
         state = await asyncio.to_thread(read_acp_chat_state, agent)
         if state is None:
             return _no_effort("acp_state_missing")
         _option_id, options, current = _acp_thinking_option(state)
         if not options:
-            # Die Datei ist da, der Harness bietet nur keine Denk-Stufe an
-            # (Hermes vor dem Upstream-PR: ``configOptions: []``). Das ist
-            # etwas anderes als "noch nichts gemeldet" — der Grund nennt den
-            # Harness, damit das UI ihn beim Namen nennen kann.
+            # The file is there, the harness just offers no thinking level
+            # (Hermes before the upstream PR: ``configOptions: []``). That is
+            # something else than "nothing reported yet" — the reason names the
+            # harness, so the UI can call it by name.
             caps = _no_effort("harness_no_effort")
             caps["effortHarness"] = getattr(agent, "harness", None)
             return caps
@@ -1888,14 +1888,14 @@ async def effort_capabilities(agent) -> dict[str, object]:
             "effort": current if current in levels else None,
             "effortShared": False,
             "effortReason": None,
-            # Der Daemon schreibt die Datei nach JEDER Aenderung neu — sie ist
-            # damit juenger als jedes usage-Ereignis, gleiche Begruendung wie
-            # bei der omp-Statuszeile.
+            # The daemon rewrites the file after EVERY change — so it is
+            # newer than any usage event, same reasoning as
+            # for the omp status line.
             "effortLive": True,
-            # Eine ACP-Config-Option gehoert der Session: ``_set_effort_acp``
-            # schreibt nichts in die Einstellungen des Agenten (der Daemon
-            # traegt sie nur ueber ein /new). Der Regler darf darum nicht
-            # "wird Standard" versprechen — fuer keine Stufe.
+            # An ACP config option belongs to the session: ``_set_effort_acp``
+            # writes nothing into the agent's settings (the daemon only
+            # carries them over a /new). So the slider must not promise
+            # "becomes default" — for any level.
             "effortScope": "session",
         }
 
@@ -1903,17 +1903,17 @@ async def effort_capabilities(agent) -> dict[str, object]:
     levels = effort_levels_for(harness)
 
     if kind == "docker" and not levels:
-        # Fremde CLI im Container (kimi): /effort ist ein Claude-Kommando.
-        # Weder Leiter noch Schaltrecht behaupten — sonst tippt ein Klick
-        # Kauderwelsch in eine TUI, die es nicht versteht (kritischer
-        # Test-Durchgang 18.08.2026).
+        # Foreign CLI in the container (kimi): /effort is a Claude command.
+        # Claim neither a ladder nor the right to switch — otherwise a click types
+        # gibberish into a TUI that does not understand it (critical
+        # test pass 18.08.2026).
         return _no_effort("foreign_harness")
 
     if kind == "docker" and harness == "omp":
-        # Quelle ist der Pane, nicht eine Datei: die Statuszeile zeigt die
-        # Stufe der LAUFENDEN Session (Shift+Tab-Wechsel landen nie in
-        # settings.json). Ohne Statuszeile (TUI bootet, Fenster weg) gibt es
-        # nichts zu schalten — und nichts, woran ein Wechsel zu pruefen waere.
+        # The source is the pane, not a file: the status line shows the
+        # level of the RUNNING session (Shift+Tab switches never land in
+        # settings.json). Without a status line (TUI booting, window gone) there is
+        # nothing to switch — and nothing a switch could be checked against.
         from app.services.omp_chat import status_line_thinking_level
 
         await _check_effort_levels_version_drift(agent)
@@ -1925,18 +1925,18 @@ async def effort_capabilities(agent) -> dict[str, object]:
         return {
             "effortLevels": list(levels),
             "canSwitchEffort": True,
-            # ``auto`` ist keine Stufe der Leiter -> None: der Chip zeigt
-            # dann ehrlich "keine feste Stufe" statt einer falschen Fuellung.
+            # ``auto`` is not a level of the ladder -> None: the chip then
+            # honestly shows "no fixed level" instead of a false fill.
             "effort": current if current in levels else None,
             "effortShared": False,
             "effortReason": None,
-            # Die Statuszeile ist JUENGER als jedes usage-Ereignis: ein
-            # Shift+Tab-Wechsel steht sofort dort, waehrend das letzte usage
-            # noch die Stufe des vorigen Zugs traegt (Live-Befund 03.09.2026:
-            # Chip zeigte nach Neuladen "high", Pane sagte "low"). Das
-            # Frontend laesst darum bei ``effortLive`` diesen Wert ueber
-            # ``usage.effort`` gewinnen — bei Claude Code bleibt es beim
-            # settings.json-Standard, der nur fuer NEUE Sessions gilt.
+            # The status line is NEWER than any usage event: a
+            # Shift+Tab switch shows there immediately, while the last usage
+            # still carries the level of the previous turn (live finding 03.09.2026:
+            # chip showed "high" after a reload, pane said "low"). So the
+            # frontend lets this value win over ``usage.effort`` when ``effortLive`` is set
+            # — for Claude Code it stays with the
+            # settings.json default, which only applies to NEW sessions.
             "effortLive": True,
         }
 
@@ -1946,88 +1946,88 @@ async def effort_capabilities(agent) -> dict[str, object]:
         effort = (
             await asyncio.to_thread(_persisted_effort_level, slug, levels) if slug else None
         )
-        # Effort haengt am MODELL, nicht nur am Harness (Befund 19.08.2026):
-        # derselbe openclaude-Agent meldet fuer sein Spark-Modell
-        # "Effort not supported for qwen38-27b-unsloth-nvfp4", fuer
-        # gpt-5.2-codex dagegen "Medium effort (default)". Die ehrliche
-        # Quelle ist der Picker selbst — sie faellt beim Katalog-Lauf ab,
-        # ohne zweites Wegwerf-Fenster.
+        # Effort depends on the MODEL, not only on the harness (finding 19.08.2026):
+        # the same openclaude agent reports for its Spark model
+        # "Effort not supported for qwen38-27b-unsloth-nvfp4", for
+        # gpt-5.2-codex however "Medium effort (default)". The honest
+        # source is the picker itself — it falls out of the catalog run,
+        # without a second throwaway window.
         #
-        # Das eingestellte Modell geht MIT in den Cache-Schluessel: die
-        # Antwort gilt nur fuer dieses Modell, und ohne es servierte der
-        # 24h-Cache nach einem Wechsel weiter die Aussage des alten
-        # (Details in ``RedisKeys.model_catalog``).
+        # The configured model goes INTO the cache key: the
+        # answer only applies to this model, and without it the
+        # 24h cache kept serving the old model's statement after a switch
+        # (details in ``RedisKeys.model_catalog``).
         model = await asyncio.to_thread(_persisted_model, slug) if slug else None
         support = await discover_effort_support(agent, model)
         if support.get("supported") is False:
-            # Mechanisch WUERDE ``/effort low`` hier sogar greifen (live
-            # geprueft: die Stufe landete in der settings.json, obwohl der
-            # Picker "not supported" sagt) — aber das Modell ignoriert sie.
-            # Ein Regler, der eine Einstellung schreibt, die nichts bewirkt,
-            # ist eine luegende Anzeige. Stattdessen: kein Regler, dafuer ein
-            # GRUND, den das UI vorlesen kann.
+            # Mechanically ``/effort low`` WOULD even take effect here (live
+            # checked: the level landed in the settings.json although the
+            # picker says "not supported") — but the model ignores it.
+            # A slider that writes a setting that does nothing
+            # is a lying display. Instead: no slider, but a
+            # REASON the UI can read out.
             return {
                 "effortLevels": list(levels),
                 "canSwitchEffort": False,
-                # KEINE Stufe zurueckgeben, obwohl eine in der settings.json
-                # steht: das Frontend fuellt daraus die Saeule des Chips, und
-                # eine gefuellte Saeule fuer eine Stufe, die dieses Modell
-                # ignoriert, ist genau die luegende Anzeige, gegen die das Tor
-                # gebaut wurde (ein Agent mit "xhigh" in der Datei zeigte 100%).
-                # Leer heisst hier ehrlich "keine wirksame Stufe".
+                # Return NO level, even though one is in the settings.json:
+                # the frontend fills the chip's bar from it, and
+                # a filled bar for a level this model
+                # ignores is exactly the lying display the gate was
+                # built against (an agent with "xhigh" in the file showed 100%).
+                # Empty here honestly means "no effective level".
                 "effort": None,
                 "effortShared": False,
                 "effortReason": "model_no_effort",
-                # Das Modell, ueber das die CLI diese Aussage gemacht hat —
-                # aus der Picker-Zeile selbst. Das UI setzt es in den
-                # Erklaertext ein, statt das gerade angezeigte Modell zu
-                # nehmen: nur so kann der Satz nicht ueber ein anderes Modell
-                # sprechen als die Messung.
+                # The model the CLI made this statement about —
+                # from the picker line itself. The UI puts it into the
+                # explanation text instead of taking the model currently shown:
+                # only that way can the sentence not talk about a different model
+                # than the measurement.
                 "effortModel": support.get("model"),
             }
         return {
             "effortLevels": list(levels),
             "canSwitchEffort": True,
-            # Startwert fuer den Chip, solange die Session noch kein usage-Ereignis
-            # geschrieben hat. Ein spaeteres usage gewinnt immer (es kennt auch die
-            # session-only-Stufen max/ultracode, die nie in der Datei landen).
+            # Start value for the chip as long as the session has not written a usage event
+            # yet. A later usage always wins (it also knows the
+            # session-only levels max/ultracode that never land in the file).
             "effort": effort,
-            # Container-Agenten haben ihre EIGENE settings.json — ein
-            # persistierender Wechsel bleibt beim Agenten.
+            # Container agents have their OWN settings.json — a
+            # persisting switch stays with the agent.
             "effortShared": False,
-            # ``supported is None`` (kalter Cache, Lock, Probe gescheitert)
-            # bleibt bewusst schaltbar: das war der Zustand vor dieser Runde
-            # fuer die ganze Flotte, und "noch nicht ermittelt" ist kein
-            # Grund, ein funktionierendes Bedienelement wegzunehmen.
+            # ``supported is None`` (cold cache, lock, probe failed)
+            # deliberately stays switchable: that was the state before this round
+            # for the whole fleet, and "not determined yet" is no
+            # reason to take away a working control.
             "effortReason": None,
         }
 
-    # Host-Agenten mit Claude-Code-Harness (Boss): seit 19.08.2026 SCHALTBAR
-    # (Operator: "klicke drauf, passiert nichts"). Kanal: die WS-Bridge tippt,
-    # verifiziert wird ueber das TRANSKRIPT statt ueber den Pane (den es hier
-    # nicht gibt) — /effort schreibt seine Bestaetigung als local-command-
-    # stdout-Zeile in die Session-Datei (R12b-Befund, gleiche CLI).
+    # Host agents with the Claude Code harness (Boss): SWITCHABLE since 19.08.2026
+    # (operator: "I click it, nothing happens"). Channel: the WS bridge types,
+    # verification runs via the TRANSCRIPT instead of the pane (which does not
+    # exist here) — /effort writes its confirmation as a local-command-
+    # stdout line into the session file (R12b finding, same CLI).
     #
-    # effortShared=True traegt die WICHTIGE Eigenheit dieses Setups: Boss
-    # unsetzt CLAUDE_CONFIG_DIR und nutzt Marks eigene ~/.claude/settings.json.
-    # Eine persistierende Stufe (low..xhigh) aendert damit auch den Standard
-    # von Marks EIGENEN Claude-Sessions — das UI muss das am Wert sagen,
-    # nicht verschweigen.
-    # Beide Bedingungen zusammen — jede fuer sich hat eine echte Luecke:
+    # effortShared=True carries the IMPORTANT peculiarity of this setup: Boss
+    # unsets CLAUDE_CONFIG_DIR and uses the operator's own ~/.claude/settings.json.
+    # A persisting level (low..xhigh) thus also changes the default
+    # of the operator's OWN Claude sessions — the UI must say so at the value,
+    # not hide it.
+    # Both conditions together — each on its own has a real gap:
     #
-    # ``kind == "boss"`` statt bloss ``harness == "claude"`` (Review
-    # 20.08.2026): ``_target_kind`` liefert "boss" nur fuer host + einen Slug
-    # aus _BOSS_SLUGS, alles andere wirft InputNotSupportedError -> kind None.
-    # Migration 0163 setzt harness='claude' aber auf JEDEN Host-Agenten mit
-    # Anthropic-Runtime. Am Harness allein haette so ein Agent
-    # canSwitchEffort=true gemeldet, die PERSOENLICHE ~/.claude/settings.json
-    # des Operators fuer den Chip gelesen — und jeder Zug am Regler haette
-    # 409 input_not_supported gegeben: genau der "klicke drauf, passiert
-    # nichts"-Fehler, den diese Runde beheben sollte.
+    # ``kind == "boss"`` instead of just ``harness == "claude"`` (review
+    # 20.08.2026): ``_target_kind`` returns "boss" only for host + a slug
+    # from _BOSS_SLUGS, everything else raises InputNotSupportedError -> kind None.
+    # Migration 0163 however sets harness='claude' on EVERY host agent with
+    # an Anthropic runtime. On the harness alone such an agent would have
+    # reported canSwitchEffort=true, read the operator's PERSONAL ~/.claude/settings.json
+    # for the chip — and every move of the slider would have
+    # given 409 input_not_supported: exactly the "I click it, nothing
+    # happens" bug this round was meant to fix.
     #
-    # ``levels`` zusaetzlich (openclaude-Runde): die Stufenleiter haengt am
-    # Harness. Ohne Stufen gibt es keinen Regler, den man anbieten koennte —
-    # und ``list(levels)`` unten waere leer, also ein Chip ohne Inhalt.
+    # ``levels`` additionally (openclaude round): the level ladder depends on the
+    # harness. Without levels there is no slider one could offer —
+    # and ``list(levels)`` below would be empty, i.e. a chip without content.
     if kind == "boss" and levels:
         effort = await asyncio.to_thread(_persisted_effort_level_at,
                                          _host_home() / ".claude" / "settings.json",
@@ -2043,23 +2043,23 @@ async def effort_capabilities(agent) -> dict[str, object]:
 
 
 def _no_effort(reason: str) -> dict[str, object]:
-    """Die "kein Effort"-Antwort MIT Begruendung. Der Grund ist der ganze
-    Unterschied zwischen "das Bedienelement fehlt" und "das Bedienelement
-    fehlt, WEIL …" — das UI kann es erklaeren statt nur auszublenden.
+    """The "no effort" answer WITH a reason. The reason is the whole
+    difference between "the control is missing" and "the control is
+    missing, BECAUSE …" — the UI can explain it instead of just hiding it.
 
-    Codes (maschinenlesbar, der Text gehoert ins Frontend):
-    - ``foreign_harness``: diese CLI hat kein Effort-Pendant (kimi).
-    - ``no_pane``: die Runtime hat keinen steuerbaren Kanal (Hermes, Jarvis).
-    - ``model_no_effort``: Harness kann es, das MODELL des Agenten nicht.
-    - ``acp_state_missing``: kopfloser Agent, sein Chat-Daemon hat (noch)
-      keine Zustandsdatei geschrieben — die Einstellungen sind unbekannt.
-    - ``harness_no_effort``: kopfloser Agent, die Zustandsdatei ist da, sein
-      Harness bietet aber keine Denk-Stufe an. Traegt zusaetzlich
-      ``effortHarness`` (der Harness-Schluessel, z.B. ``hermes``).
+    Codes (machine-readable, the text belongs in the frontend):
+    - ``foreign_harness``: this CLI has no effort counterpart (kimi).
+    - ``no_pane``: the runtime has no controllable channel (Hermes, Jarvis).
+    - ``model_no_effort``: the harness can do it, the agent's MODEL cannot.
+    - ``acp_state_missing``: headless agent, its chat daemon has not written
+      a state file (yet) — the settings are unknown.
+    - ``harness_no_effort``: headless agent, the state file is there, but its
+      harness offers no thinking level. Additionally carries
+      ``effortHarness`` (the harness key, e.g. ``hermes``).
 
-    ``effortModel`` ist hier immer ``None``: nur beim modellbedingten Fall
-    hat die CLI ueberhaupt ein Modell genannt. Das Feld steht trotzdem in
-    JEDER Antwort mit Grund, damit das Frontend eine feste Form hat."""
+    ``effortModel`` is always ``None`` here: only in the model-related case
+    did the CLI name a model at all. The field is still in
+    EVERY answer with a reason, so the frontend has a fixed shape."""
     return {
         "effortLevels": [], "canSwitchEffort": False, "effort": None,
         "effortShared": False, "effortReason": reason, "effortModel": None,
@@ -2088,16 +2088,16 @@ _BUILTIN_SLASH_COMMANDS: tuple[dict[str, str | None], ...] = (
     {"name": "resume", "description": "Resume a previous session"},
 )
 
-# openclaude bringt eine EIGENE, deutlich groessere Builtin-Liste mit — live
-# durch den Kommando-Picker geblaettert (19.08.2026). Der Picker mischt
-# Builtins und installierte Skills; hier stehen NUR die Builtins, weil die
-# Skills bereits ueber ``_discover_skill_commands`` kommen (sonst behaupten
-# wir Skills, die dieser Agent gar nicht installiert hat).
+# openclaude brings its OWN, much larger builtin list — paged through live
+# in the command picker (19.08.2026). The picker mixes
+# builtins and installed skills; ONLY the builtins are here, because the
+# skills already come via ``_discover_skill_commands`` (otherwise we would claim
+# skills this agent has not even installed).
 #
-# Beschreibungen: bewusst ``None``, ausser wo der Picker sie woertlich
-# gezeigt hat (``/effort``, eigene Aufnahme). Erfundene Einzeiler waeren
-# genau die Sorte plausibler Falschaussage, die spaeter niemand mehr
-# nachprueft — ein leeres Feld ist ehrlicher.
+# Descriptions: deliberately ``None``, except where the picker showed them
+# verbatim (``/effort``, own capture). Invented one-liners would be
+# exactly the kind of plausible false statement nobody checks
+# later — an empty field is more honest.
 _OPENCLAUDE_BUILTIN_SLASH_COMMANDS: tuple[dict[str, str | None], ...] = tuple(
     {"name": name, "description": "Set effort level for model usage" if name == "effort" else None}
     for name in (
@@ -2113,18 +2113,18 @@ _OPENCLAUDE_BUILTIN_SLASH_COMMANDS: tuple[dict[str, str | None], ...] = tuple(
     )
 )
 
-# omp (oh-my-pi) hat ebenfalls eine eigene Builtin-Liste — live durch den
-# Kommando-Picker geblaettert (zuerst omp v18.1.10, 06.09.2026; neu
-# aufgenommen an omp v18.10.1, 12.10.2026, Wegwerf-Container ohne Netz,
-# 90 Eintraege). Kein /help, kein /thinking. omp hat seit 18.5.0 ein eigenes
-# /effort; MC wechselt die Denk-Stufe trotzdem weiter per Shift+Tab
-# (s. ``_OMP_THINKING_LEVELS``) — das funktioniert in beiden Versionen.
-# 18.2.1 benannte /drop in /delete um.
+# omp (oh-my-pi) also has its own builtin list — paged through live in the
+# command picker (first omp v18.1.10, 06.09.2026; captured
+# again on omp v18.10.1, 12.10.2026, throwaway container without network,
+# 90 entries). No /help, no /thinking. omp has had its own
+# /effort since 18.5.0; MC still switches the thinking level via Shift+Tab
+# (see ``_OMP_THINKING_LEVELS``) — that works in both versions.
+# 18.2.1 renamed /drop to /delete.
 #
-# Beschreibungen woertlich aus dem Picker. Zeilen der Form "Plan: off",
-# "Model: <aktuelles Modell>", "Compact: context 1% used" sind dort
-# Zustands-Momentaufnahmen, keine Beschreibung -> bewusst ``None``, sonst
-# behauptet die Palette einen Zustand, der laengst nicht mehr stimmt.
+# Descriptions verbatim from the picker. Lines of the form "Plan: off",
+# "Model: <current model>", "Compact: context 1% used" are
+# state snapshots there, not a description -> deliberately ``None``, otherwise
+# the palette claims a state that has long stopped being true.
 _OMP_BUILTIN_SLASH_COMMANDS: tuple[dict[str, str | None], ...] = (
     {"name": "security", "description": 'Plan, run, inspect, import, and compare OMP-native security scans'},
     {"name": "settings", "description": 'Open settings menu'},
@@ -2224,8 +2224,8 @@ _BUILTIN_SLASH_COMMANDS_BY_HARNESS: dict[str, tuple[dict[str, str | None], ...]]
     "omp": _OMP_BUILTIN_SLASH_COMMANDS,
 }
 
-# Nur diese Harnesse lesen ``claude-config/skills`` — omp hat eigene
-# Skill-Ordner, die Claude-Skills waeren dort ein falsches Versprechen.
+# Only these harnesses read ``claude-config/skills`` — omp has its own
+# skill folders, the Claude skills would be a false promise there.
 _HARNESSES_WITH_CLAUDE_CONFIG_SKILLS = frozenset({"claude", "openclaude"})
 
 _SLASH_COMMANDS_CACHE_TTL_SECONDS = 60
@@ -2235,9 +2235,9 @@ _slash_commands_cache: dict[str, tuple[float, list[dict[str, str | None]]]] = {}
 def _persisted_effort_level_at(
     path: Path, levels: tuple[str, ...] = ALLOWED_EFFORT_LEVELS
 ) -> str | None:
-    """Wie ``_persisted_effort_level``, aber fuer einen expliziten Pfad —
-    Boss' effektive Config ist ~/.claude/settings.json (geteilt mit dem
-    Operator), nicht das mc-Agenten-Muster. Fail-silent -> None."""
+    """Like ``_persisted_effort_level``, but for an explicit path —
+    Boss's effective config is ~/.claude/settings.json (shared with the
+    operator), not the mc agent pattern. Fail-silent -> None."""
     try:
         with open(path) as f:
             level = json.load(f).get("effortLevel")
@@ -2249,23 +2249,23 @@ def _persisted_effort_level_at(
 def _persisted_effort_level(
     slug: str, levels: tuple[str, ...] = ALLOWED_EFFORT_LEVELS
 ) -> str | None:
-    """Die im ``settings.json`` des Agenten hinterlegte Effort-Stufe — der
-    Standard, mit dem JEDE neue Session startet.
+    """The effort level stored in the agent's ``settings.json`` — the
+    default EVERY new session starts with.
 
-    Warum das hier gebraucht wird (Operator-Befund 18.08.2026): Der Effort-Chip
-    im Composer hing allein am ``usage``-Ereignis aus dem Transkript. Eine frisch
-    gestartete Session hat noch keines — also fehlte das Bedienelement komplett,
-    und der Effort war schlicht nicht schaltbar, bis der Agent zufaellig einmal
-    gearbeitet hatte. Die Datei ist die ehrliche Zweitquelle: was in ihr steht,
-    gilt bis eine Session es ueberschreibt (``max``/``ultracode`` tun das nur
-    fuer sich selbst und stehen darum korrekt NICHT in der Datei).
+    Why this is needed here (operator finding 18.08.2026): the effort chip
+    in the composer hung solely on the ``usage`` event from the transcript. A freshly
+    started session has none yet — so the control was missing completely,
+    and effort simply could not be switched until the agent happened to have
+    worked once. The file is the honest second source: what is in it
+    applies until a session overrides it (``max``/``ultracode`` only do that
+    for themselves and so are correctly NOT in the file).
 
-    ``levels`` ist die Leiter des jeweiligen Harness: ein ``ultracode`` in der
-    Datei eines openclaude-Agenten ist fuer DESSEN CLI kein gueltiger Wert
-    und darf nicht als aktuelle Stufe durchgereicht werden.
+    ``levels`` is the ladder of the respective harness: an ``ultracode`` in the
+    file of an openclaude agent is not a valid value for ITS CLI
+    and must not be passed through as the current level.
 
-    Fail-silent: fehlende Datei, kaputtes JSON oder ein unbekannter Wert geben
-    ``None`` — das UI zeigt dann ``auto``, statt etwas zu behaupten."""
+    Fail-silent: a missing file, broken JSON or an unknown value give
+    ``None`` — the UI then shows ``auto`` instead of claiming something."""
     try:
         path = _host_home() / ".mc" / "agents" / slug / "claude-config" / "settings.json"
         with open(path) as f:
@@ -2276,8 +2276,8 @@ def _persisted_effort_level(
 
 
 def _persisted_model_at(path: Path) -> str | None:
-    """Wie ``_persisted_model``, aber fuer einen expliziten Pfad — Boss'
-    effektive Config ist ~/.claude/settings.json (geteilt mit dem Operator).
+    """Like ``_persisted_model``, but for an explicit path — Boss's
+    effective config is ~/.claude/settings.json (shared with the operator).
     Fail-silent -> None."""
     try:
         with open(path) as f:
@@ -2288,19 +2288,19 @@ def _persisted_model_at(path: Path) -> str | None:
 
 
 def _persisted_model(slug: str) -> str | None:
-    """Das im ``settings.json`` des Agenten hinterlegte Modell — der Standard,
-    mit dem jede neue Session startet. Gleiche Rolle wie
-    ``_persisted_effort_level`` (Operator-Befund 18.08.2026 abends): das
-    Modell-Label im Composer hing allein am usage-Ereignis, eine frische
-    Session zeigte darum "—" statt des tatsaechlich eingestellten Modells.
+    """The model stored in the agent's ``settings.json`` — the default
+    every new session starts with. Same role as
+    ``_persisted_effort_level`` (operator finding 18.08.2026 evening): the
+    model label in the composer hung solely on the usage event, a fresh
+    session therefore showed "—" instead of the model actually configured.
 
-    Der Wert kommt in ZWEI Gestalten vor, beide echt beobachtet in der Flotte:
-    als Kurz-Alias ("sonnet", von ``/model sonnet`` geschrieben) oder als volle
-    Modell-ID ("claude-sonnet-5", vom Config-Renderer). Beide werden verbatim
-    durchgereicht — die Zuordnung zum Dropdown-Eintrag macht das Frontend
-    (Alias == command; volle ID via settings.model_aliases hier NICHT
-    aufloesen, sonst behaupten wir eine Zuordnung, die der Renderer nie
-    getroffen hat). Fail-silent: fehlt/kaputt/leer -> None."""
+    The value comes in TWO shapes, both really observed in the fleet:
+    as a short alias ("sonnet", written by ``/model sonnet``) or as a full
+    model id ("claude-sonnet-5", from the config renderer). Both are passed
+    through verbatim — the mapping to the dropdown entry is done by the frontend
+    (alias == command; do NOT resolve a full id via settings.model_aliases
+    here, otherwise we claim a mapping the renderer never
+    made). Fail-silent: missing/broken/empty -> None."""
     try:
         path = _host_home() / ".mc" / "agents" / slug / "claude-config" / "settings.json"
         with open(path) as f:
@@ -2366,13 +2366,13 @@ async def slash_command_capabilities(agent) -> dict[str, object]:
     docstring; they are still refused if typed by hand, by ``send_text``'s
     own guard."""
     if headless_chat_kind(agent) is not None:
-        # Kopflos: die Liste kommt vom Agenten selbst
-        # (``available_commands_update`` ueber ACP, vom Daemon in die
-        # Zustandsdatei gespiegelt). Keine gepflegte Builtin-Tabelle mehr —
-        # und keine Skill-Suche im Container: was der Agent kann, sagt er.
+        # Headless: the list comes from the agent itself
+        # (``available_commands_update`` over ACP, mirrored by the daemon into the
+        # state file). No maintained builtin table any more —
+        # and no skill search in the container: what the agent can do, it says.
         #
-        # Dazu kommen ``/new`` und ``/clear``, wenn der Agent sie nicht
-        # selbst meldet: die erledigt MC (``send_text`` -> ``new_session``).
+        # On top come ``/new`` and ``/clear`` if the agent does not report them
+        # itself: MC handles those (``send_text`` -> ``new_session``).
         state = await asyncio.to_thread(read_acp_chat_state, agent)
         commands = _acp_advertised_commands(state)
         offered = {c["name"].lower() for c in commands}
@@ -2383,10 +2383,10 @@ async def slash_command_capabilities(agent) -> dict[str, object]:
         ]
         return {"slashCommands": _hide_install_capable_commands(commands)}
 
-    # Die Builtins sind CLI-Vokabular und pro Harness verschieden. Fuer eine
-    # fremde CLI ohne aufgenommene Liste (kimi) waeren sie falsche
-    # Versprechen — dort bleibt die Liste leer, bis deren Picker einmal
-    # live geblaettert wurde (claude/openclaude/omp sind aufgenommen).
+    # The builtins are CLI vocabulary and differ per harness. For a
+    # foreign CLI without a captured list (kimi) they would be false
+    # promises — there the list stays empty until its picker has been
+    # paged through live once (claude/openclaude/omp are captured).
     harness = getattr(agent, "harness", None) or ""
     builtins = _BUILTIN_SLASH_COMMANDS_BY_HARNESS.get(harness)
     if builtins is None:
@@ -2402,13 +2402,13 @@ async def slash_command_capabilities(agent) -> dict[str, object]:
     return {"slashCommands": _hide_install_capable_commands(commands)}
 
 
-# Aliasse, die Claude Code annimmt, aber im /model-Picker VERSCHWEIGT, bis sie
-# einmal gewaehlt wurden. Live 03.09.2026 (2.1.259, OAuth-Token im Container):
-# der Picker listete Default/Sonnet/Opus/Haiku; ``/model fable`` wurde trotzdem
-# angenommen, persistierte ``"model": "fable"``, die Statuszeile zeigte
-# "Fable 5.1" — und erst danach stand die Zeile im Picker. Der Katalog spiegelt
-# den Picker und verschwieg Fable darum jedem Claude-Agenten (Marks Befund).
-# Nur fuer Harness "claude": openclaude persistiert auch ein falsches Token.
+# Aliases Claude Code accepts but HIDES in the /model picker until they
+# have been chosen once. Live 03.09.2026 (2.1.259, OAuth token in the container):
+# the picker listed Default/Sonnet/Opus/Haiku; ``/model fable`` was still
+# accepted, persisted ``"model": "fable"``, the status line showed
+# "Fable 5.1" — and only after that was the row in the picker. The catalog mirrors
+# the picker and therefore hid Fable from every Claude agent (operator finding).
+# Only for harness "claude": openclaude also persists a wrong token.
 _PICKER_HIDDEN_CLAUDE_ALIASES = ("fable",)
 
 
@@ -2437,10 +2437,10 @@ async def model_options_capabilities(agent) -> dict[str, object]:
     unavailable. Never raises — catalog discovery is fully fail-silent on
     its own (see ``harness_catalog``)."""
     if headless_chat_kind(agent) is not None:
-        # ``configOptions[id=model]`` des Daemons. ``command`` ist der NACKTE
-        # Wert: der Composer schickt die Auswahl als ``/model <command>`` —
-        # ein vorangestelltes "/model " ergaebe ``/model /model x``.
-        # ``label`` und das Angebot: siehe ``_acp_model_offer``.
+        # The daemon's ``configOptions[id=model]``. ``command`` is the BARE
+        # value: the composer sends the choice as ``/model <command>`` —
+        # a prepended "/model " would give ``/model /model x``.
+        # ``label`` and the offer: see ``_acp_model_offer``.
         state = await asyncio.to_thread(read_acp_chat_state, agent)
         options, current = _acp_model_offer(state)
         observed = await get_observed_model_windows()
@@ -2458,21 +2458,21 @@ async def model_options_capabilities(agent) -> dict[str, object]:
 
     harness = getattr(agent, "harness", None)
     if harness not in _EFFORT_LEVELS_BY_HARNESS:
-        # Claude-Aliasse ("/model sonnet") in einer fremden CLI sind
-        # Kauderwelsch — lieber gar keine Auswahl anbieten. Das persistierte
-        # Modell wird unten trotzdem nur fuer docker+bekannten Harness gelesen.
+        # Claude aliases ("/model sonnet") in a foreign CLI are
+        # gibberish — better to offer no choice at all. The persisted
+        # model is still only read below for docker + a known harness.
         return {"modelOptions": [], "model": None}
 
-    # Persistiertes Modell NUR fuer docker/cli-bridge lesen: nur dort IST
-    # ~/.mc/agents/<slug>/claude-config die effektive Config. Boss (host)
-    # unsetzt CLAUDE_CONFIG_DIR und liest ~/.claude/ — sein alter
-    # ~/.mc/agents/boss-Ordner liegt seit April brach und lieferte beim
-    # ersten Live-Test prompt ein Geister-Modell ("glm-5.1:cloud"), das Boss
-    # nie faehrt. Lieber ehrliches None als eine falsche Behauptung.
+    # Read the persisted model ONLY for docker/cli-bridge: only there IS
+    # ~/.mc/agents/<slug>/claude-config the effective config. Boss (host)
+    # unsets CLAUDE_CONFIG_DIR and reads ~/.claude/ — its old
+    # ~/.mc/agents/boss folder has lain fallow since April and on the
+    # first live test promptly delivered a ghost model ("glm-5.1:cloud") that Boss
+    # never runs. Better an honest None than a false claim.
     #
-    # Steht VOR dem Katalog-Aufruf, weil das Modell in dessen Cache-Schluessel
-    # gehoert — und weil es derselbe Wert sein muss wie in
-    # ``effort_capabilities``, sonst zahlt ein Request zwei Erkennungslaeufe.
+    # Comes BEFORE the catalog call, because the model belongs in its cache key
+    # — and because it must be the same value as in
+    # ``effort_capabilities``, otherwise one request pays for two discovery runs.
     try:
         kind = _target_kind(agent)
     except InputNotSupportedError:
@@ -2481,11 +2481,11 @@ async def model_options_capabilities(agent) -> dict[str, object]:
     if kind == "docker" and slug:
         model = await asyncio.to_thread(_persisted_model, slug)
     elif kind == "boss":
-        # Boss liest ~/.claude/settings.json (CLAUDE_CONFIG_DIR unset) — NICHT
-        # das mc-Agenten-Muster, aus dem frueher ein Geister-Modell kam.
-        # Ohne diesen Zweig stand nach /clear ein "—" im Composer, bis die
-        # erste Nachricht ein usage-Ereignis erzeugte (Operator-Befund
-        # 19.08.2026, Screenshot).
+        # Boss reads ~/.claude/settings.json (CLAUDE_CONFIG_DIR unset) — NOT
+        # the mc agent pattern a ghost model used to come from.
+        # Without this branch a "—" stood in the composer after /clear until the
+        # first message produced a usage event (operator finding
+        # 19.08.2026, screenshot).
         model = await asyncio.to_thread(
             _persisted_model_at, _host_home() / ".claude" / "settings.json"
         )
@@ -2503,11 +2503,11 @@ async def model_options_capabilities(agent) -> dict[str, object]:
             for command in settings.model_aliases
         ]
     else:
-        # ``settings.model_aliases`` ist Claude-Code-Vokabular aus der
-        # Konfiguration. Bei openclaude waere es geraten — und openclaude
-        # VALIDIERT (``Model 'x' not found``), setzt aber sofort und dauerhaft,
-        # was es annimmt. Ein leeres Dropdown, bis der Katalog steht, ist
-        # billiger als ein Klick, der einen echten Agenten umschaltet.
+        # ``settings.model_aliases`` is Claude Code vocabulary from the
+        # configuration. For openclaude it would be guessed — and openclaude
+        # VALIDATES (``Model 'x' not found``), but sets immediately and permanently
+        # what it accepts. An empty dropdown until the catalog is there is
+        # cheaper than a click that switches a real agent.
         rows = []
 
     if harness == "claude":
@@ -2528,7 +2528,7 @@ async def model_options_capabilities(agent) -> dict[str, object]:
             "label": row["label"],
             "contextWindow": resolve_context_window(model_id, observed),
         })
-    # Startwert fuers Modell-Label, solange die Session noch kein usage-Ereignis
-    # geschrieben hat — ein spaeteres usage gewinnt immer (es kennt das Modell
-    # des laufenden Zuges, nicht nur den persistierten Standard).
+    # Start value for the model label as long as the session has not written a usage event
+    # yet — a later usage always wins (it knows the model
+    # of the running turn, not only the persisted default).
     return {"modelOptions": options, "model": model}

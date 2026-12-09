@@ -94,12 +94,12 @@ async def _add_reflection_comment(task_id: uuid.UUID, agent_id: uuid.UUID):
         # Body must carry >=80 chars below the headers — the W1 reflection
         # validator (work_context._reflection_body_chars) rejects header-only
         # skeletons (adversarial-review A-1). Fill each field realistically.
-        "## Was wurde gemacht\nTask fertig implementiert inklusive Tests und "
+        "## Was wurde gemacht\nTask fertig implementiert inklusive Tests und "  # lang-de-ok: reflection heading is a wire format
         "kurzer Doku-Notiz im README.\n\n"
-        "## Was hat funktioniert\nDer TDD-Zyklus lief sauber durch, alle Tests "
+        "## Was hat funktioniert\nDer TDD-Zyklus lief sauber durch, alle Tests "  # lang-de-ok: reflection heading is a wire format
         "auf Anhieb gruen.\n\n"
         "## Was war unklar\nNichts Nennenswertes.\n\n"
-        "## Lesson fuer Agent-Memory\nKeine neue Lesson."
+        "## Lesson fuer Agent-Memory\nKeine neue Lesson."  # lang-de-ok: reflection heading is a wire format
     )
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         s.add(TaskComment(
@@ -282,7 +282,7 @@ async def test_failed_triggers_auto_draft(client, fake_redis):
             json={
                 "status": "failed",
                 "blocker_type": "technical_problem",
-                "blocker_question": "Wie scrapen wenn Cloudflare blockt?",
+                "blocker_question": "How to scrape when Cloudflare blocks?",
             },
             headers={"Authorization": f"Bearer {data['token']}"},
         )
@@ -469,7 +469,7 @@ provision_status="provisioned",
         await s.commit()
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
-        # Rex versucht done zu setzen
+        # The agent tries to set done
         r = await client.patch(
             f"/api/v1/agent/boards/{board_id}/tasks/{task_id}",
             json={"status": "done"},
@@ -506,8 +506,8 @@ async def test_auto_draft_includes_reflection_and_escapes_html():
     # Header structure
     assert text.startswith("🔍 <b>Researcher &lt;weird&gt;</b>")
     assert "❌" in text
-    assert "<b>Reflexion des Agenten</b>" in text
-    assert "<b>Letzte Kommentare</b>" in text
+    assert "<b>Agent reflection</b>" in text
+    assert "<b>Recent comments</b>" in text
     assert "abc12345" in text  # Short ID
 
 
@@ -718,7 +718,7 @@ async def test_atomic_claim_update_prevents_double_send():
             .values(report_sent_to_operator=True)
         )
         await s.commit()
-        assert r1.rowcount == 1, "Erster Claim muss erfolgreich sein"
+        assert r1.rowcount == 1, "The first claim must succeed"
 
         # Second claim (simulates a parallel request) — should result in rowcount=0
         r2 = await s.exec(
@@ -728,8 +728,8 @@ async def test_atomic_claim_update_prevents_double_send():
         )
         await s.commit()
         assert r2.rowcount == 0, (
-            "Zweiter Claim muss rowcount=0 ergeben (Flag schon gesetzt) — "
-            "sonst ist der Atomic-Claim-Schutz kaputt und wir senden doppelt"
+            "The second claim must give rowcount=0 (flag already set) — "
+            "otherwise the atomic-claim protection is broken and we send twice"
         )
 
 
@@ -761,7 +761,7 @@ async def test_telegram_send_http_exception_rolls_back_claim(client, fake_redis)
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         t = await s.get(Task, data["task_id"])
         assert t.report_sent_to_operator is False, (
-            "Flag muss bei Exception zurueckgerollt werden — sonst kann Agent nie retryen"
+            "The flag must be rolled back on exception — otherwise the agent can never retry"
         )
 
 
@@ -827,5 +827,5 @@ async def test_auto_draft_handles_missing_reflection_and_comments():
     assert "Task ❌" in text
     assert "abc12345" in text
     # Reflection/comments sections are missing
-    assert "<b>Reflexion des Agenten</b>" not in text
-    assert "<b>Letzte Kommentare</b>" not in text
+    assert "<b>Agent reflection</b>" not in text
+    assert "<b>Recent comments</b>" not in text

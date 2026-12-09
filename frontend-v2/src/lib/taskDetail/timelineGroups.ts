@@ -101,10 +101,3 @@ export function groupTimelineEntries(entries: TaskTimelineEntry[]): TimelineItem
   }
   return items;
 }
-
-/** "task.blocked_reminder" → "Blocked reminder" (last dotted segment, spaced). */
-export function humanizeEventType(eventType: string): string {
-  const tail = eventType.split(".").pop() ?? eventType;
-  const words = tail.replace(/_/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : eventType;
-}

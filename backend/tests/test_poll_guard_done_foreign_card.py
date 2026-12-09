@@ -167,7 +167,7 @@ async def test_orphan_redispatch_race_does_not_deliver_completed_card(
     )
     body = resp.json()
     assert resp.status_code == 200
-    assert body["state"] == "idle", f"Guard 2 (orphan path) nicht wirksam: {body}"
+    assert body["state"] == "idle", f"Guard 2 (orphan path) not effective: {body}"
 
 
 @pytest.mark.asyncio
@@ -223,7 +223,7 @@ async def test_main_claim_path_race_does_not_deliver_reassigned_done_card(
     )
     body = resp.json()
     assert resp.status_code == 200
-    assert body["state"] == "idle", f"Guard 2 (main claim path) nicht wirksam: {body}"
+    assert body["state"] == "idle", f"Guard 2 (main claim path) not effective: {body}"
 
 
 @pytest.mark.asyncio

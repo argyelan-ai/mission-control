@@ -62,18 +62,18 @@ class LocalRecipeOut(BaseModel):
     source_registry: str
     source_url: str | None
     env: dict[str, str] | None
-    # Rezept-Umschalter (02.09.2026): Anzahl Boxen (immer gefüllt, NULL → 1)
-    # und Standard-Port (darf fehlen).
+    # Recipe switcher (02.09.2026): number of boxes (always filled, NULL → 1)
+    # and default port (may be missing).
     topology: dict
     port: int | None
-    # P2: sagt das Rezept selbst, ob es die Box exklusiv braucht (null =
-    # Heuristik über min_vram_gb). ``exclusive_effective`` ist das fertig
-    # gerechnete Ergebnis, damit die Oberfläche nichts nachrechnet.
+    # P2: the recipe itself says whether it needs the box exclusively (null =
+    # heuristic over min_vram_gb). ``exclusive_effective`` is the fully
+    # computed result, so the UI computes nothing itself.
     exclusive: bool | None
     exclusive_effective: bool
-    # P3: wo die .env des Rezepts liegt und welcher Schlüssel welche Adresse
-    # bekommt. ``env_ready`` ist die fertig gerechnete Antwort auf „kann MC
-    # dieses Rezept als Verbund starten?" — die Oberfläche rechnet nichts nach.
+    # P3: where the recipe's .env lives and which key gets which address.
+    # ``env_ready`` is the fully computed answer to "can MC start this recipe
+    # as a cluster?" — the UI computes nothing itself.
     env_file: str | None
     env_map: dict[str, str] | None
     env_ready: bool
@@ -101,11 +101,11 @@ class LocalRecipePatch(BaseModel):
 async def _running_matcher(session: AsyncSession):
     """Build a predicate "is some enabled runtime serving this recipe?".
 
-    Dieselbe Zuordnung wie der Rezept-Umschalter
-    (``recipe_switcher.recipe_matches_runtime``: expliziter Rückverweis in
-    ``runtimes.topology``, ``recipe_ref`` im Startbefehl, gleicher
-    ``model_identifier``) — EINE Regel, damit Katalogseite und Umschalter nie
-    verschiedener Meinung sind, welche Runtime zu welchem Rezept gehört.
+    The same matching as the recipe switcher
+    (``recipe_switcher.recipe_matches_runtime``: explicit back-reference in
+    ``runtimes.topology``, ``recipe_ref`` in the start command, same
+    ``model_identifier``) — ONE rule, so the catalog page and the switcher
+    never disagree about which runtime belongs to which recipe.
 
     Conservative on purpose: a false "running" badge would invite the operator
     to skip a deploy that never happened. Loading the runtimes once and matching
@@ -220,7 +220,7 @@ async def refresh_local_registry(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.OPERATOR)),
 ):
-    """Pull every configured registry now (the "Jetzt prüfen" button).
+    """Pull every configured registry now (the "Check now" button).
 
     Never fails on a broken source — the per-source reasons come back in the
     body so the operator sees WHICH registry is down instead of a red toast.
@@ -260,12 +260,12 @@ async def _get_ssh_host(session: AsyncSession, host_id: str) -> Host:
             host = None
     if not host:
         raise HTTPException(status_code=404, detail=f"Host '{host_id}' nicht gefunden")
-    # P2: nicht mehr ``kind == "ssh"``, sondern „hat eine SSH-Adresse" — eine
-    # per Pairing angelegte Box mit ssh_host ist genauso installierbar.
+    # P2: no longer ``kind == "ssh"`` but "has an SSH address" — a box created
+    # by pairing with ssh_host is just as installable.
     if not ssh_capable(host):
         if host.kind == "agent":
-            # 409 wie der Umschalter (REASON_NO_SSH): die Box ist da, ihr
-            # fehlt nur die Adresse — ein Zustand, den der Betreiber beheben kann.
+            # 409 like the switcher (REASON_NO_SSH): the box is there, it only
+            # lacks the address — a state the operator can fix.
             raise HTTPException(
                 status_code=409,
                 detail=f"Box '{host.slug}' has no SSH access — installation needs an SSH address.",

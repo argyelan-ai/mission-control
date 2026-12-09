@@ -30,7 +30,7 @@ Curation rules under test (kuratierung.md + Nachtrag):
   - schritte: curated status/activity events, carrying actor_label.
   - beweise: TaskDeliverables + evidence/deliverable-typed comments.
   - kosten: sum(cost_usd) + tokens from model_usage_events with task_id set,
-    plus a mandatory "Claude-Kosten nicht zugeordnet" hint until an
+    plus a mandatory "Claude costs not attributed" hint until an
     anthropic-provider event is attributed to the card.
   - entscheidungen: Approvals with status in (approved, rejected) AND
     action_type NOT IN a disturbance-type list (dispatch_escalation,
@@ -38,7 +38,7 @@ Curation rules under test (kuratierung.md + Nachtrag):
     `reibung` instead, never appear as decisions regardless of status.
   - reibung: healer/escalation/disturbance signals — the disturbance-typed
     approvals above, plus ActivityEvents with severity in (warning, error,
-    critical) — Kopf-Entscheid Runde 3, nach Pruefbericht: `critical` was
+    critical) — lead decision round 3, after audit report: `critical` was
     missing and is now included, same as `schritte` already had it —
     counted (repeats collapsed into one row with a count), not listed
     individually.
@@ -143,7 +143,7 @@ async def test_run_record_children_counted_not_listed_in_auftrag(auth_client, ma
 
 @pytest.mark.asyncio
 async def test_run_record_children_listed_individually_at_or_under_20(auth_client, make_board, make_task):
-    """Kopf-Entscheid Runde 3 (nach Pruefbericht Punkt 1): at <= 20
+    """Lead decision round 3 (after audit report point 1): at <= 20
     children, `auftrag.kinder.items` additionally lists each child (title,
     status) — no per-child plan/step detail, just the one summary row.
     The Markdown renders one "  - [status] titel" line per child. Above
@@ -157,7 +157,7 @@ async def test_run_record_children_listed_individually_at_or_under_20(auth_clien
         for i, status in enumerate(["done", "done", "in_progress", "failed", "done"]):
             s.add(Task(
                 board_id=board.id, parent_task_id=parent.id,
-                title=f"Kleine Karte {i}", status=status,
+                title=f"Small card {i}", status=status,
             ))
         await s.commit()
 
@@ -169,13 +169,13 @@ async def test_run_record_children_listed_individually_at_or_under_20(auth_clien
     kinder = record["auftrag"]["kinder"]
     assert kinder["total"] == 5
     assert len(kinder["items"]) == 5
-    assert {"titel": "Kleine Karte 0", "status": "done"} in kinder["items"]
+    assert {"titel": "Small card 0", "status": "done"} in kinder["items"]
 
     markdown = render_run_record_markdown(record)
     auftrag_section = markdown.split("## Auftrag")[1].split("## Zeiten")[0]
     child_lines = [ln for ln in auftrag_section.splitlines() if ln.strip().startswith("- [")]
     assert len(child_lines) == 5
-    assert any("Kleine Karte 0" in ln for ln in child_lines)
+    assert any("Small card 0" in ln for ln in child_lines)
 
 
 # ── 3. Noise curation in plan/schritte ──────────────────────────────────
@@ -285,7 +285,7 @@ async def test_run_record_costs_flag_unattributed_claude(auth_client, make_board
     kosten = record["kosten"]
     assert kosten["gesamt_usd"] == pytest.approx(0.02)
     assert "hinweis" in kosten
-    assert "Claude-Kosten nicht zugeordnet" in kosten["hinweis"]
+    assert "Claude costs not attributed" in kosten["hinweis"]
     # The unattributed 5.00 USD must never silently appear in the sum.
     assert kosten["gesamt_usd"] < 1.0
 
@@ -419,9 +419,9 @@ async def test_run_record_separates_decisions_from_disturbances(auth_client, mak
     Kopf-Entscheid (team-lead, Nachtrag 2): a plain PENDING question that
     is NOT a disturbance type is a still-open real decision — Mark needs
     to see open questions in the record, so it lands in `entscheidungen`
-    with status "offen" (erlaubte Teststaenderung: vorher wurde "weder
-    Entscheidung noch Reibung" erwartet, jetzt zeigt der Kopf offene
-    echte Fragen explizit)."""
+    with status "offen" (permitted test change: before, "neither
+    decision nor friction" was expected, now the head shows open
+    real questions explicitly)."""
     board = await make_board()
     task = await make_task(board.id, status="done")
 
@@ -478,7 +478,7 @@ async def test_run_record_separates_decisions_from_disturbances(auth_client, mak
 
     entscheidungen = record["entscheidungen"]
     # 3, not 2: the open, non-disturbance "Still waiting" question now
-    # counts too (Kopf-Entscheid — offene echte Fragen gehoeren in die Akte).
+    # counts too (lead decision — open real questions belong in the record).
     assert len(entscheidungen) == 3
     descriptions = {e["description"] if isinstance(e, dict) else str(e) for e in entscheidungen}
     assert descriptions == {"Deploy to prod", "Risky config change", "Still waiting"}
@@ -502,11 +502,11 @@ async def test_reibung_lists_healer_events_with_counts(auth_client, make_board, 
     severity warning/error/critical — repeats collapsed into ONE row
     carrying a count, never one row per occurrence.
 
-    Kopf-Entscheid Runde 3 (nach Pruefbericht Punkt 2): `critical` was
+    Lead decision round 3 (after audit report point 2): `critical` was
     missing from the severity filter even though `schritte` already
     included it — a `critical` event added below, erlaubte
-    Teststaenderung, Grund: die urspruengliche Fassung deckte diese Luecke
-    nicht ab.
+    test change, reason: the original version did not cover this gap
+    either.
 
     Sabotage target: the line filtering ActivityEvent.severity in
     (warning, error, critical) — remove it and this test must fail
@@ -594,10 +594,10 @@ async def test_markdown_under_120_lines_for_epic(auth_client, make_board, make_t
     board = await make_board()
 
     long_description = "\n".join(
-        f"Zeile {i}: Kontext und Hintergrund fuer die Laufakte, viel Fliesstext hier zum Aufblaehen."
+        f"Line {i}: context and background for the run record, plenty of prose here to inflate."
         for i in range(40)
     )
-    assert len(long_description) >= 2000, "Testdaten muessen die 2000-Zeichen-Schwelle wirklich reissen"
+    assert len(long_description) >= 2000, "Test data must really exceed the 2000-character threshold"
 
     parent = await make_task(
         board.id, status="done", title="Big Epic", description=long_description,
@@ -624,7 +624,7 @@ async def test_markdown_under_120_lines_for_epic(auth_client, make_board, make_t
         for i in range(50):
             s.add(TaskComment(
                 task_id=parent.id, author_type="agent", comment_type="handoff",
-                content=(f"Handoff {i}: " + "Uebergabe-Detail mit viel Text. " * 10),
+                content=(f"Handoff {i}: " + "Handoff detail with a lot of text. " * 10),
                 created_at=base + timedelta(minutes=i),
             ))
         await s.commit()
@@ -634,7 +634,7 @@ async def test_markdown_under_120_lines_for_epic(auth_client, make_board, make_t
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         record = await build_run_record(s, parent.id)
 
-    # Beschreibung ist einzeilig und gekuerzt — kein Zeilenumbruch mehr drin.
+    # Description is single-line and shortened — no line break left in it.
     assert "\n" not in record["auftrag"]["beschreibung"]
 
     markdown = render_run_record_markdown(record)
@@ -653,7 +653,7 @@ async def test_markdown_under_120_lines_for_epic(auth_client, make_board, make_t
 
 @pytest.mark.asyncio
 async def test_reibung_survives_overflow_shrink(auth_client, make_board, make_task):
-    """Kopf-Entscheid Runde 3 (nach Pruefbericht Punkt 3): when even the
+    """Lead decision round 3 (after audit report point 3): when even the
     fixed per-box caps overflow 120 lines, the renderer shrinks Schritte
     further first, then Plan, then Beweise-Arten — Entscheidungen and
     Reibung are never touched, so all 10 friction types always render in
@@ -687,7 +687,7 @@ async def test_reibung_survives_overflow_shrink(auth_client, make_board, make_ta
             # stress test, not a workflow test.
             s.add(Task(
                 board_id=board.id, parent_task_id=task.id,
-                title=f"Kind {i} mit ordentlich langem Titel fuer Zeilenlast",
+                title=f"Child {i} with a decently long title for line load",
                 status=f"laststatus_{i}",
             ))
         for i in range(300):
@@ -699,7 +699,7 @@ async def test_reibung_survives_overflow_shrink(auth_client, make_board, make_ta
         for i in range(20):
             s.add(TaskComment(
                 task_id=task.id, author_type="agent", comment_type="handoff",
-                content=f"Handoff Nummer {i} mit etwas Fuelltext drumherum.",
+                content=f"Handoff number {i} with some filler text around it.",
                 created_at=base + timedelta(minutes=i),
             ))
         for i in range(20):
@@ -732,7 +732,7 @@ async def test_reibung_survives_overflow_shrink(auth_client, make_board, make_ta
     reibung_section = markdown.split("## Reibung")[1]
     for i in range(10):
         assert f"task.friction_{i}" in reibung_section, (
-            f"Reibungsart {i} fehlt — Reibung darf vom Notnagel nie geschrumpft werden"
+            f"Friction kind {i} is missing — friction must never be shrunk by the fallback"
         )
     assert "weitere Arten nicht angezeigt" not in reibung_section
 
@@ -756,11 +756,11 @@ async def test_endpoint_json_and_markdown_operator_only(auth_client, client, mak
 
     # No auth at all -> rejected.
     # Erlaubte Teststaenderung (Lauf 5a): `auth_client` mutiert denselben
-    # AsyncClient, den `client` referenziert (auth_client is client, per
-    # tests/conftest.py:489-500) — ohne diesen Header-Reset traegt
-    # `client` hier bereits den Admin-Token aus `auth_client` und der
-    # "kein Auth"-Fall wird nie wirklich geprueft (empirisch verifiziert:
-    # `client.headers` enthaelt "authorization" nach `auth_client`-Setup).
+    # AsyncClient that `client` references (auth_client is client, per
+    # tests/conftest.py:489-500) — without this header reset
+    # `client` already carries the admin token from `auth_client` here and the
+    # "no auth" case is never really checked (empirically verified:
+    # `client.headers` contains "authorization" after `auth_client` setup).
     client.headers.pop("Authorization", None)
     resp_noauth = await client.get(f"/api/v1/tasks/{task.id}/run-record")
     assert resp_noauth.status_code in (401, 403)
@@ -811,7 +811,7 @@ async def test_endpoint_survives_broken_utf8_comment(auth_client, make_board, ma
     # A long multi-byte-heavy comment whose naive byte-offset truncation
     # (e.g. a 10-byte cut) would land mid-character. Python string slicing
     # by character (not byte) must handle this cleanly.
-    tricky_content = "Fortschritt: " + ("Übergabe bereit, Prüfung läuft. " * 50) + "🚀🚀🚀 Ende."
+    tricky_content = "Progress: " + ("Handoff ready, check running. " * 50) + "🚀🚀🚀 End."
     await _add(
         TaskComment(
             task_id=task.id, author_type="agent", comment_type="handoff",
@@ -853,7 +853,7 @@ async def test_export_writes_vault_file(auth_client, make_board, make_task, tmp_
 async def test_export_carries_valid_frontmatter_for_vault_watcher(
     auth_client, make_board, make_task, tmp_path, monkeypatch,
 ):
-    """Live-Befund (nach Deploy main 855eab44): the exported file had no
+    """Live finding (after deploy main 855eab44): the exported file had no
     YAML frontmatter at all, so the real VaultWatcher immediately
     quarantined it to `_rejected/` with "missing required field: id" — the
     tmp-Vault export test above never saw this because it doesn't run the

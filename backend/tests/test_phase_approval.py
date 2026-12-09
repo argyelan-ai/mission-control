@@ -369,9 +369,9 @@ async def test_phase_rewrite_reopens_specified_subtasks(async_session, board_wit
     await async_session.refresh(approval)
 
     rewrite_content = (
-        f"ST 1 braucht mehr Detail:\n"
-        f"subtask: {st1.id}, grund: Deliverable fehlt\n"
-        f"ST 2 ist ok, bleibt done."
+        f"ST 1 braucht mehr Detail:\n"  # lang-de-ok: German operator reply parsed by the backend
+        f"subtask: {st1.id}, grund: Deliverable fehlt\n"  # lang-de-ok: German operator reply parsed by the backend
+        f"ST 2 ist ok, bleibt done."  # lang-de-ok: German operator reply parsed by the backend
     )
 
     dispatch_calls: list[tuple] = []
@@ -459,8 +459,8 @@ async def test_phase_rewrite_extracts_per_subtask_reason():
     sid3 = UUID("33333333-3333-3333-3333-333333333333")
 
     multi = (
-        f"Hier sind die Punkte fuer das Team:\n"
-        f"subtask: {sid1}, grund: Tippfehler korrigieren, Umlaute pruefen\n"
+        f"Hier sind die Punkte fuer das Team:\n"  # lang-de-ok: German operator reply parsed by the backend
+        f"subtask: {sid1}, grund: Tippfehler korrigieren, Umlaute pruefen\n"  # lang-de-ok: German operator reply parsed by the backend
         f"subtask: {sid2}, grund: Quelle 4 fehlt, neu recherchieren\n"
         f"Generelle Anmerkung am Ende."
     )
@@ -785,14 +785,14 @@ async def test_push_callback_no_board_lead_logs_warning(async_session):
 
 @pytest.mark.asyncio
 async def test_rewrite_respects_dependency_topology(async_session, board_with_agents):
-    """Fix C (Incident 2026-07-04): Rewrite ueber eine Dependency-Kette
-    (Code ← Deploy ← Verify) darf NUR den Upstream sofort dispatchen.
-    Dependents bleiben in_progress-undispatched (done→inbox verbietet der
-    Prod-Transition-Trigger enforce_task_transition!) und bekommen einen
-    Warte-Hinweis; die Done-Kaskade dispatcht sie nach Upstream-done.
+    """Fix C (incident 2026-07-04): rewrite over a dependency chain
+    (code ← deploy ← verify) may dispatch ONLY the upstream immediately.
+    Dependents stay in_progress-undispatched (done→inbox is forbidden by the
+    prod transition trigger enforce_task_transition!) and get a
+    wait hint; the done cascade dispatches them after upstream done.
 
-    Der alte parallele Re-Dispatch liess den Verifier vor dem Fix laufen →
-    falscher Blocker + Operator-Approval.
+    The old parallel re-dispatch let the verifier run before the fix →
+    wrong blocker + operator approval.
     """
     from unittest.mock import patch, AsyncMock
     from app.models.task import TaskDependency
@@ -865,17 +865,17 @@ async def test_rewrite_respects_dependency_topology(async_session, board_with_ag
     for t in (code, deploy, verify):
         await async_session.refresh(t)
 
-    # Upstream startet sofort; Dependents warten als in_progress-undispatched
+    # Upstream starts immediately; dependents wait as in_progress-undispatched
     assert code.status == "in_progress"
     assert deploy.status == "in_progress"
-    assert deploy.dispatched_at is None, "Dependent darf NICHT dispatcht werden"
+    assert deploy.dispatched_at is None, "dependent must NOT be dispatched"
     assert verify.status == "in_progress"
-    assert verify.dispatched_at is None, "Dependent darf NICHT dispatcht werden"
+    assert verify.dispatched_at is None, "dependent must NOT be dispatched"
     assert dispatch_calls == [code.id], (
-        f"Nur der Upstream wird sofort dispatcht, got: {dispatch_calls}"
+        f"Only the upstream is dispatched immediately, got: {dispatch_calls}"
     )
 
-    # Warte-Hinweis nur bei den Dependents
+    # Wait hint only on the dependents
     cmt_result = await async_session.exec(
         select(TaskComment).where(
             TaskComment.task_id == verify.id,

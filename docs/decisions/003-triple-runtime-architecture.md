@@ -1,67 +1,69 @@
-# ADR-003 — Triple-Runtime-Architektur
+# ADR-003 — Triple-Runtime Architecture
 
 **Status:** Accepted
-**Datum:** 2026-04-07
+**Date:** 2026-04-07
 **Scope:** Infra/Runtime
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Im Laufe der Zeit sind in MC drei unterschiedliche Agent-Runtimes entstanden:
+## Context
 
-1. **openclaw (V1)** — Gateway-basiert, WebSocket RPC, Session-getrieben. Ursprüngliche Architektur für Claude Code CLI auf Host.
-2. **cli-bridge (Host-Side)** — Host-Worker via `worker.sh` + tmux + File-Queue in `~/.openclaw/agents/{name}/queue/pending/`. Entstanden für openclaude/openclaude mit lokalen Models (LM Studio).
-3. **Docker V2** — Docker-Container pro Agent, HTTP-Poll via `poll.sh`, tmux im Container, PTY-Proxy ins Browser-Terminal.
+Over time, three different agent runtimes have emerged in MC:
 
-Die Frage war: **Auf eine Runtime konsolidieren oder alle parallel betreiben?**
+1. **openclaw (V1)** — Gateway-based, WebSocket RPC, session-driven. Original architecture for the Claude Code CLI on the host.
+2. **cli-bridge (host side)** — Host worker via `worker.sh` + tmux + file queue in `~/.openclaw/agents/{name}/queue/pending/`. Created for openclaude/openclaude with local models (LM Studio).
+3. **Docker V2** — one Docker container per agent, HTTP poll via `poll.sh`, tmux in the container, PTY proxy into the browser terminal.
 
-Gründe gegen "nur eine":
-- **Risk Appetite**: Komplette Migration mit Downtime ist zu riskant (der Operator arbeitet täglich damit)
-- **Boss vs Rest**: Boss braucht echten `claude`-Binary für Orchestrator-Rolle (Anthropic API, nicht openclaude)
-- **Legacy-Gateway-Agents**: Bestehende Sessions/Chats sollten nicht verloren gehen
-- **Sicherheits-Isolation**: Docker gibt Container-Isolation die Host-cli-bridge nie hatte
+The question was: **consolidate on one runtime, or run all in parallel?**
 
-## Entscheidung
+Reasons against "only one":
+- **Risk appetite**: A complete migration with downtime is too risky (the operator works with it daily)
+- **Boss vs. the rest**: Boss needs the real `claude` binary for the orchestrator role (Anthropic API, not openclaude)
+- **Legacy gateway agents**: Existing sessions/chats should not be lost
+- **Security isolation**: Docker gives container isolation that the host cli-bridge never had
 
-**Alle drei Runtimes parallel laufen lassen.** Unterscheidung über:
-- `agent.agent_runtime` DB-Feld: `openclaw` | `cli-bridge`
-- Docker V2 Agents haben `agent_runtime = 'cli-bridge'` aber zusätzlich einen laufenden `mc-agent-{slug}` Docker-Container
-- Runtime-Detection in Routern: `docker ps` Check im `/docker-sessions/agents` Endpoint
+## Decision
 
-**Dispatch-Router** (`find_dispatch_target()` in `dispatch.py`) wählt den richtigen Weg:
-- openclaw → `rpc.chat_send()` via WebSocket Gateway
-- cli-bridge (Host) → File-Queue in `~/.openclaw/agents/{slug}/queue/`
-- cli-bridge (Docker V2) → HTTP-Poll, Agent selber holt Tasks via `GET /api/v1/agent/me/next-task`
+**Run all three runtimes in parallel.** Distinguished via:
+- `agent.agent_runtime` DB field: `openclaw` | `cli-bridge`
+- Docker V2 agents have `agent_runtime = 'cli-bridge'` but additionally a running `mc-agent-{slug}` Docker container
+- Runtime detection in routers: `docker ps` check in the `/docker-sessions/agents` endpoint
 
-**Konfig-Rendering** (cli-bridge.py) ist **shared** für Host und Docker V2 — dieselben Jinja2-Templates, dieselben `settings.json`/`agent.env`. Volume-Mount mountet `~/.openclaw/agents/{slug}/claude-config` → `/home/agent/.claude`.
+The **dispatch router** (`find_dispatch_target()` in `dispatch.py`) picks the right path:
+- openclaw → `rpc.chat_send()` via WebSocket gateway
+- cli-bridge (host) → file queue in `~/.openclaw/agents/{slug}/queue/`
+- cli-bridge (Docker V2) → HTTP poll, the agent fetches tasks itself via `GET /api/v1/agent/me/next-task`
 
-## Alternativen
+**Config rendering** (cli-bridge.py) is **shared** for host and Docker V2 — the same Jinja2 templates, the same `settings.json`/`agent.env`. The volume mount mounts `~/.openclaw/agents/{slug}/claude-config` → `/home/agent/.claude`.
 
-- **A: Alle auf Docker V2 migrieren** → verworfen weil Gateway-Agents (Boss mit claude-binary) davon betroffen wären, Risiko zu gross
-- **B: Host-cli-bridge beibehalten, Docker V2 verwerfen** → verworfen weil fehlende Container-Isolation, keine Browser-Sichtbarkeit ins Terminal
-- **C: Gateway als Proxy für alle** → verworfen weil Gateway dann Single Point of Failure, zusätzliche Protokoll-Schicht
-- **D: Komplett neue Runtime von Grund auf** → zu gross, zu riskant, keine offensichtliche Verbesserung
+## Alternatives
 
-## Konsequenzen
+- **A: Migrate everything to Docker V2** → rejected because gateway agents (Boss with the claude binary) would be affected, risk too high
+- **B: Keep host cli-bridge, drop Docker V2** → rejected because of missing container isolation, no browser visibility into the terminal
+- **C: Gateway as proxy for all** → rejected because the gateway would then be a single point of failure, additional protocol layer
+- **D: A completely new runtime from scratch** → too big, too risky, no obvious improvement
 
-### Positiv
-- **Zero-Downtime-Migration möglich**: Agent für Agent umstellen, Rollback jederzeit per DB-Update
-- **Rolle-spezifische Optimierung**: Boss auf claude-binary (Orchestrator-Qualität), Worker auf openclaude/Ollama (Kosten)
-- **Sicherheits-Isolation** durch Docker für die meisten Agents
-- **Browser-Terminal-Einsicht** für alle Docker V2 Agents (Live Debugging)
-- **Kostensparend**: Docker V2 nutzt Ollama Cloud GLM (billiger als Anthropic)
+## Consequences
 
-### Negativ
-- **3 Code-Paths in Dispatch**: Jeder neue Dispatch-Feature muss an 3 Stellen getestet werden
-- **Template-Konsistenz**: Änderungen in `cli_agent_settings.json.j2` müssen auf Host UND Docker funktionieren (siehe Symlink-Bug, ADR-013)
-- **Debugging komplexer**: "Welche Runtime hat dieser Agent?" muss immer im Kopf sein
-- **Mehr Services**: Gateway-Prozess + cli-bridge.py + Docker-Container parallel → mehr Monitoring nötig
-- **Dokumentations-Pflicht**: Ohne sorgfältige Doku (wie diese) verliert man den Überblick
+### Positive
+- **Zero-downtime migration possible**: switch agent by agent, roll back at any time via DB update
+- **Role-specific optimization**: Boss on the claude binary (orchestrator quality), workers on openclaude/Ollama (cost)
+- **Security isolation** through Docker for most agents
+- **Browser terminal insight** for all Docker V2 agents (live debugging)
+- **Cost saving**: Docker V2 uses Ollama Cloud GLM (cheaper than Anthropic)
 
-## Referenzen
+### Negative
+- **3 code paths in dispatch**: every new dispatch feature must be tested in 3 places
+- **Template consistency**: changes in `cli_agent_settings.json.j2` must work on host AND Docker (see symlink bug, ADR-013)
+- **Harder debugging**: "Which runtime does this agent have?" must always be kept in mind
+- **More services**: gateway process + cli-bridge.py + Docker containers in parallel → more monitoring needed
+- **Documentation duty**: without careful docs (like this one) you lose the overview
 
-- Dispatch-Routing: `backend/app/services/dispatch.py:find_dispatch_target()`
-- Docker V2 Implementation: `docker/mc-agent-base/`, `docker/docker-compose.agents.yml`
-- CLI-Bridge: `scripts/cli-bridge.py` (Host HTTP Server :18792)
-- Gateway: `backend/app/services/openclaw_rpc.py`, Host-Prozess auf Port 18789
-- Runtime-Filter: `backend/app/routers/cli_terminal.py:list_docker_session_agents()`
-- Verwandt: ADR-011 (HTTP-Polling), ADR-013 (Docker V2 Deployment-Lessons)
+## References
+
+- Dispatch routing: `backend/app/services/dispatch.py:find_dispatch_target()`
+- Docker V2 implementation: `docker/mc-agent-base/`, `docker/docker-compose.agents.yml`
+- CLI bridge: `scripts/cli-bridge.py` (host HTTP server :18792)
+- Gateway: `backend/app/services/openclaw_rpc.py`, host process on port 18789
+- Runtime filter: `backend/app/routers/cli_terminal.py:list_docker_session_agents()`
+- Related: ADR-011 (HTTP polling), ADR-013 (Docker V2 deployment lessons)

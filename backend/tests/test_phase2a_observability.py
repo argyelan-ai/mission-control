@@ -20,11 +20,11 @@ _BROADCAST_PATCH = patch("app.services.activity.broadcast", new_callable=AsyncMo
 # was rejected 400 before these tests could reach their real subject (the
 # evidence gate). Valid reflection = the gate under test is exercised.
 REFLECTION_TEXT = (
-    "## Was wurde gemacht\nFeature implementiert inklusive Unit-Tests und einer "
-    "kurzen Doku-Notiz.\n\n"
-    "## Was hat funktioniert\nTests liefen gruen, der TDD-Zyklus war sauber.\n\n"
-    "## Was war unklar\nNichts Nennenswertes.\n\n"
-    "## Lesson fuer Agent-Memory\nImmer Tests zuerst schreiben."
+    "## Was wurde gemacht\nFeature implementiert inklusive Unit-Tests und einer "  # lang-de-ok: reflection text, headings are wire format
+    "kurzen Doku-Notiz.\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Was hat funktioniert\nTests liefen gruen, der TDD-Zyklus war sauber.\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Was war unklar\nNichts Nennenswertes.\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Lesson fuer Agent-Memory\nImmer Tests zuerst schreiben."  # lang-de-ok: reflection text, headings are wire format
 )
 
 
@@ -126,7 +126,7 @@ async def test_review_blocked_without_evidence(client):
         )
 
     assert resp.status_code == 409, f"Expected 409, got {resp.status_code}: {resp.text}"
-    assert "Evidence erforderlich" in resp.json()["detail"]
+    assert "Evidence required" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -181,7 +181,7 @@ async def test_review_allowed_with_checkpoint(client):
             task_id=task_id,
             author_type="agent", author_agent_id=ids["dev_id"],
             comment_type="checkpoint",
-            content="- [x] Branch erstellt\n- [x] Tests geschrieben",
+            content="- [x] Branch created\n- [x] Tests written",
         )
         s.add_all([task, comment])
         await s.commit()

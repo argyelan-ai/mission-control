@@ -410,7 +410,7 @@ async def refresh_model_catalog(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.OPERATOR)),
 ):
-    """Drop the cache and re-probe every provider (the "Jetzt prüfen" button).
+    """Drop the cache and re-probe every provider (the "Check now" button).
 
     Same response shape as GET so the frontend can reuse one client type —
     mirrors ``POST /api/v1/cli-tools/check``.
@@ -470,11 +470,11 @@ async def bind_catalog_model(
             detail=f"Provider '{body.provider_key}' hat keine Vorlage-Runtime.",
         )
 
-    # cli_only: das Manifest kennt das Modell, das Wire-Protokoll lehnt es ab
-    # (grok/composer-2.5-fast → HTTP 400 "Model not found", gemessen 28.07.).
-    # Der Katalog ZEIGT solche Modelle, damit der Operator weiss, dass es sie
-    # gibt — eine Runtime-Zeile daraus waere aber sofort kaputt. Deshalb hier
-    # die Grenze, nicht erst beim ersten fehlschlagenden Dispatch.
+    # cli_only: the manifest knows the model, the wire protocol rejects it
+    # (grok/composer-2.5-fast → HTTP 400 "Model not found", measured 28.07.).
+    # The catalog SHOWS such models so the operator knows they exist — but a
+    # runtime row made from one would be broken right away. Hence the limit
+    # here, not only at the first failing dispatch.
     if body.model_id in model_catalog.manifest_cli_only_ids(target.protocol):
         raise HTTPException(
             status_code=422,

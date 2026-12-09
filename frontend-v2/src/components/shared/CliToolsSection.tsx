@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * CLI-Tools-Sektion auf /runtimes (Feature „CLI-Tool-Updates", Task 8).
+ * CLI tools section on /runtimes (feature "CLI tool updates", task 8).
  *
- * Zeigt die im Fleet festgebackenen CLI-Werkzeuge (openclaude / claude / omp),
- * die installierte gegen die neueste Version, welche Agents ein Update mitbekommen,
- * und fährt einen Update-Lauf (Manifest → Build → Recreate) mit Live-Log über den
+ * Shows the CLI tools baked into the fleet (openclaude / claude / omp),
+ * the installed vs. the latest version, which agents receive an update,
+ * and drives an update run (manifest → build → recreate) with a live log via the
  * globalen /api/v1/cli-tools/update-status-Endpoint.
  *
- * Rollen: kein Client-seitiges Gating — der Update-Button ist immer sichtbar,
- * ein 403 vom Backend landet als Toast (gleiches Muster wie die Runtime-Aktionen).
+ * Roles: no client-side gating — the update button is always visible,
+ * a 403 from the backend ends up as a toast (same pattern as the runtime actions).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -45,8 +45,8 @@ const PHASE_STEPS: { key: CliUpdatePhase; labelKey: string }[] = [
   { key: "build", labelKey: "phaseBuild" },
   { key: "recreate", labelKey: "phaseRecreate" },
 ];
-// Host-Tools (grok): brew upgrade statt Image-Build, keine Recreate-Phase —
-// der Runner meldet die brew-Phase als "build".
+// Host tools (grok): brew upgrade instead of image build, no recreate phase —
+// the runner reports the brew phase as "build".
 const HOST_PHASE_STEPS: { key: CliUpdatePhase; labelKey: string }[] = [
   { key: "manifest", labelKey: "phaseManifest" },
   { key: "build", labelKey: "phaseBrew" },
@@ -225,8 +225,8 @@ function UpdateModal({
     mutationFn: () => api.cliTools.update(tool.tool),
     onSuccess: () => setStep("running"),
     onError: (err: Error) => {
-      // 409 = ein anderes Update läuft bereits → trotzdem in den Fortschritt
-      // wechseln, damit der Operator den laufenden Lauf mitverfolgt.
+      // 409 = another update is already running → switch to the progress anyway
+      // so that the operator follows the running run.
       if (err.message.includes("409")) {
         setStep("running");
         addNotification({ type: "warning", message: t("updateAlreadyRunning"), persistent: false });

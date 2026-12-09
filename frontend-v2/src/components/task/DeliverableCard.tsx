@@ -166,8 +166,8 @@ export function DeliverableCard({ deliverable: d, boardId, taskId }: Deliverable
             >
               {kind}
             </span>
-            {/* Source-Badge: nur wenn Deliverable aus Subtask stammt (source_depth > 0).
-                Zeigt dem Reviewer woher der Output kommt ohne extra Navigation. */}
+                {/* Source badge: only if the deliverable comes from a subtask (source_depth > 0).
+                    Shows the reviewer where the output comes from without extra navigation. */}
             {(d.source_depth ?? 0) > 0 && d.source_task_title && (
               <span
                 className="text-xs px-2 rounded-sm shrink-0 truncate"
@@ -266,7 +266,7 @@ export function DeliverableCard({ deliverable: d, boardId, taskId }: Deliverable
                     </span>
                   </div>
                 )}
-                {/* Priorität 1: Inline-Content (Markdown) */}
+                {/* Priority 1: inline content (Markdown) */}
                 {hasContent ? (
                   <div
                     className="text-xs leading-relaxed prose prose-invert prose-xs max-w-none overflow-y-auto"

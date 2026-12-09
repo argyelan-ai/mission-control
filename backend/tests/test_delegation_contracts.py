@@ -129,7 +129,7 @@ def test_unit_visual_proof_without_branch_passes_silently():
     errors, warnings = validate_delegation_contract("visual_proof", {
         "target_url": "http://localhost/tasks",
         "acceptance_criteria": "Screenshot zeigt Dashboard",
-        "expected_content": "Dashboard mit Sidebar und Task-Liste",
+        "expected_content": "Dashboard with sidebar and task list",
     })
     assert errors == []
     assert warnings == []

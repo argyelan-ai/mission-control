@@ -1,39 +1,41 @@
 # ADR-020 — Harness Phase 2: `mc` CLI + Dispatch Split + Progress SSoT
 
 **Status:** Accepted
-**Datum:** 2026-04-20
+**Date:** 2026-04-20
 **Scope:** Backend/Dispatch · Infra/Runtime · Agent Protocol
-**Supersedes partially:** ADR-007 (Structured Dispatch Messages) — curl-
-blocks are out, CLI-commands are in
+**Supersedes partially:** ADR-007 (Structured Dispatch Messages) — curl
+blocks are out, CLI commands are in
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Nach der Claude-Fleet-Migration (ADR-019) hatten die Dispatch-Messages
-wieder eine Tendenz zum Wachstum: ACK-Block + Kommentar-Protokoll +
-Callback-Protokoll + Help-Request + Clarification + Error-Recovery —
-zusammen etwa 2000 Zeichen reines curl-Boilerplate pro Task-Prompt.
-Plus: drei parallele Progress-Tracking-Systeme (TaskCheckpoint,
-`comment_type='checkpoint'`, TaskChecklistItem) mit überlappender
-Semantik. Und: bei grossen Dispatch-Messages trat "Lost in the Middle"
-auf — wichtige Task-Details wurden bei Sonnet-4.6 schlechter erfasst.
+## Context
 
-Drei Anforderungen:
+After the Claude fleet migration (ADR-019), the dispatch messages
+tended to grow again: ACK block + comment protocol +
+callback protocol + help request + clarification + error recovery —
+together about 2000 characters of pure curl boilerplate per task prompt.
+In addition: three parallel progress tracking systems (TaskCheckpoint,
+`comment_type='checkpoint'`, TaskChecklistItem) with overlapping
+semantics. And: with large dispatch messages "Lost in the Middle"
+occurred — important task details were captured worse by Sonnet 4.6.
 
-1. **Dispatch schlanker machen.** Agent sollte ~1500-2000 Zeichen
-   Task-Prompt bekommen, nicht ~6000-8000.
-2. **Progress-Tracking konsolidieren.** Ein Ort für "was ist erledigt,
-   was steht an" — keine drei parallelen Systeme.
-3. **Dispatch-Prompt muss bei neuen API-Endpoints nicht wachsen.** Eine
-   CLI kann wachsen, ohne dass jeder Task-Prompt länger wird.
+Three requirements:
 
-## Entscheidung
+1. **Make dispatch leaner.** The agent should get ~1500-2000 characters
+   of task prompt, not ~6000-8000.
+2. **Consolidate progress tracking.** One place for "what is done,
+   what is pending" — no three parallel systems.
+3. **The dispatch prompt must not grow with new API endpoints.** A
+   CLI can grow without every task prompt getting longer.
 
-Drei gekoppelte Änderungen:
+## Decision
+
+Three coupled changes:
 
 ### A1 — `mc` CLI (stdlib-only Python)
 
-Alle agent-scoped Backend-Endpoints, die Worker-Lifecycle-Aktionen
-abdecken, sind über einen 450-Zeilen CLI-Wrapper im Image erreichbar:
+All agent-scoped backend endpoints that cover worker lifecycle actions
+are reachable via a 450-line CLI wrapper in the image:
 
 ```
 mc ack                      # PATCH status=in_progress
@@ -48,106 +50,106 @@ mc help <role> --title ...  # POST /help-request
 mc memory search "..."      # GET /me/memory/search (A3)
 ```
 
-CLI liegt unter `/home/agent/.local/bin/mc` in beiden Agent-Images
-(`mc-claude-agent` + `mc-agent-base` für Sparky). Env-Context
-(`TASK_ID`, `BOARD_ID`, `X_DISPATCH_ATTEMPT_ID`) wird von `poll.sh` via
-`tmux set-environment` + `/tmp/mc-context.env` bereitgestellt; die CLI
-liest beide. Retry 3x bei 5xx, hard-fail bei 4xx, klare Exit-Codes.
+The CLI lives at `/home/agent/.local/bin/mc` in both agent images
+(`mc-claude-agent` + `mc-agent-base` for Sparky). The env context
+(`TASK_ID`, `BOARD_ID`, `X_DISPATCH_ATTEMPT_ID`) is provided by `poll.sh` via
+`tmux set-environment` + `/tmp/mc-context.env`; the CLI
+reads both. Retry 3x on 5xx, hard fail on 4xx, clear exit codes.
 
-Ein **Generator-Test** (`backend/tests/test_mc_cli_endpoints.py`)
-bricht CI, sobald ein neuer agent-scoped Endpoint weder ein
-CommandSpec noch einen expliziten `SKIP_CLI`-Eintrag mit Begründung
-hat. Damit bleibt die CLI zwingend synchron mit dem Backend.
+A **generator test** (`backend/tests/test_mc_cli_endpoints.py`)
+breaks CI as soon as a new agent-scoped endpoint has neither a
+CommandSpec nor an explicit `SKIP_CLI` entry with a reason. This keeps
+the CLI necessarily in sync with the backend.
 
-### A2 — Dispatch-Message Slim mit 3-Zonen-Budget
+### A2 — Dispatch message slim-down with a 3-zone budget
 
-Aus der Dispatch-Message rausgeflogen (in SOUL gewandert): ACK-Block,
-Kommentar-Protokoll, Callback-Protokoll, Help-Request, Clarification,
-Error-Recovery. Rein: ein kompakter "Lifecycle"-Block mit `mc`-Refs.
+Removed from the dispatch message (moved into SOUL): ACK block,
+comment protocol, callback protocol, help request, clarification,
+error recovery. In: one compact "lifecycle" block with `mc` refs.
 
-Grössen-Budget:
-- **Target 2000 Zeichen** (optimal)
-- **Warn 2500 Zeichen** (Log-Warning)
-- **Hard 4000 Zeichen** (Graceful Degradation: optionale Sektionen
-  droppen in Priorität, Mandatory-Sektionen nie abschneiden)
+Size budget:
+- **Target 2000 characters** (optimal)
+- **Warn 2500 characters** (log warning)
+- **Hard 4000 characters** (graceful degradation: drop optional sections
+  in priority order, never cut mandatory sections)
 
-Measure-only Logging eingebaut; echte DispatchSection-Assembly kommt
-als Follow-up.
+Measure-only logging built in; real DispatchSection assembly comes
+as a follow-up.
 
-### A3 — Memory On-Demand
+### A3 — Memory on demand
 
-`_load_dispatch_context` attachiert nur noch Top-3 Qdrant-Treffer (max
-800 Zeichen) automatisch. Board Memory, Agent Lessons, Keyword
-Lessons, Team Lessons, Intelligence, Meeting Context werden NICHT mehr
-auto-injiziert. Agent holt sich mehr via `mc memory search "keyword"`
-— neuer GET-Endpoint `/api/v1/agent/me/memory/search`.
+`_load_dispatch_context` now only attaches the top 3 Qdrant hits (max
+800 characters) automatically. Board memory, agent lessons, keyword
+lessons, team lessons, intelligence, meeting context are NO LONGER
+auto-injected. The agent fetches more via `mc memory search "keyword"`
+— new GET endpoint `/api/v1/agent/me/memory/search`.
 
-### A4 — TaskChecklistItem als Single Source of Truth für Progress
+### A4 — TaskChecklistItem as the single source of truth for progress
 
-- `comment_type='checkpoint'` → migriert zu `'progress'` (Migration 0082)
-- `POST /checkpoint` → **HTTP 410 Gone** (Route bleibt 2 Releases
-  registriert für Legacy-Clients, dann DELETE)
-- `TaskCheckpoint` Tabelle bleibt als read-only Archiv bis 3 Wochen
-  nach Rollout, dann DROP.
-- `build_recovery_context()` refactored: liest nur noch
-  TaskChecklistItem + die letzten 5 progress/blocker/feedback/
-  resolution-Comments, kompaktes Format mit `← HIER WEITERMACHEN`
-  Marker.
+- `comment_type='checkpoint'` → migrated to `'progress'` (migration 0082)
+- `POST /checkpoint` → **HTTP 410 Gone** (the route stays registered
+  for 2 releases for legacy clients, then DELETE)
+- The `TaskCheckpoint` table stays as a read-only archive until 3 weeks
+  after rollout, then DROP.
+- `build_recovery_context()` refactored: only reads
+  TaskChecklistItem + the last 5 progress/blocker/feedback/
+  resolution comments, compact format with a `← HIER WEITERMACHEN`
+  marker (German runtime string; "continue here").
 
-## Alternativen
+## Alternatives
 
-- **MCP-Server statt CLI:** Eleganter theoretisch, aber jeder
-  Container bräuchte einen zusätzlichen Subprocess, dispatch hätte
-  MCP-spezifische Call-Rendering. CLI ist 1-Binary-Deploy via
-  existing image-build, kein MCP-Protokoll-Overhead. Wird später als
-  separates ADR re-evaluated wenn MCP-Server-Tooling reifer ist.
-- **Dispatch bleibt komplett inline-curl:** Verworfen — Lost-in-the-
-  Middle-Effekt bei wachsenden Prompts ist empirisch messbar.
-- **Progress-Tracking über TaskCheckpoint-Only:** Verworfen —
-  TaskChecklistItem hat 163 reale Nutzungen, TaskCheckpoint nur 8.
-  Major direction of travel war schon pro-Checklist.
+- **MCP server instead of CLI:** More elegant in theory, but every
+  container would need an additional subprocess, dispatch would have
+  MCP-specific call rendering. The CLI is a 1-binary deploy via the
+  existing image build, no MCP protocol overhead. Will be re-evaluated later as a
+  separate ADR when MCP server tooling is more mature.
+- **Dispatch stays fully inline curl:** Rejected — the lost-in-the-
+  middle effect with growing prompts is empirically measurable.
+- **Progress tracking via TaskCheckpoint only:** Rejected —
+  TaskChecklistItem has 163 real uses, TaskCheckpoint only 8.
+  The major direction of travel was already pro-checklist.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- **Dispatch-Prompt ~50-70% kleiner** für Worker-Tasks.
-- **CLI wächst billig mit dem Backend** — dispatch-Prompt bleibt
-  konstant, auch wenn 20 neue Endpoints dazukommen.
-- **Ein Fortschritts-System** — Checkliste ist auditable,
-  visualisierbar, LLM-lesbar.
-- **Recovery-Prompt ist gezielter** — `← HIER WEITERMACHEN` Marker
-  statt 10-Kommentar-Wall.
-- **Memory ist on-demand** — Agenten ziehen was sie brauchen, statt
-  dass wir spekulativ 2000 Zeichen Kontext mitschicken.
+- **Dispatch prompt ~50-70% smaller** for worker tasks.
+- **The CLI grows cheaply with the backend** — the dispatch prompt stays
+  constant, even if 20 new endpoints are added.
+- **One progress system** — the checklist is auditable,
+  visualizable, LLM-readable.
+- **The recovery prompt is more targeted** — `← HIER WEITERMACHEN` marker
+  (German runtime string; "continue here") instead of a 10-comment wall.
+- **Memory is on demand** — agents pull what they need, instead of
+  us speculatively sending along 2000 characters of context.
 
-### Negativ
+### Negative
 
-- **Rollout braucht Image-Rebuild** (`scripts/build-agent-images.sh`
-  + `docker compose up --recreate-containers`). Bis Reprovisioning
-  (Workstream G) läuft: neue Dispatches verweisen auf `mc`, aber live
-  Agenten im alten Image finden den Befehl nicht. Hybrid-Phase ist
-  sicher weil die alten SOULs noch die curl-Referenzen haben.
-- **`mc memory search` ist eine neue Abhängigkeit** — wenn Qdrant
-  down, gibt die CLI einen 5xx-Retry und dann Fehler. Backend muss
-  robust gegen das sein (Fail-Soft in memory_query.py reicht aktuell).
-- **TaskCheckpoint wird 3 Wochen parallel gehalten** — minimaler
-  Technischer Ballast für Rollback-Safety.
+- **Rollout needs an image rebuild** (`scripts/build-agent-images.sh`
+  + `docker compose up --recreate-containers`). Until reprovisioning
+  (workstream G) runs: new dispatches refer to `mc`, but live
+  agents in the old image do not find the command. The hybrid phase is
+  safe because the old SOULs still have the curl references.
+- **`mc memory search` is a new dependency** — if Qdrant is
+  down, the CLI does a 5xx retry and then errors. The backend must be
+  robust against that (fail-soft in memory_query.py is currently enough).
+- **TaskCheckpoint is kept in parallel for 3 weeks** — minimal
+  technical ballast for rollback safety.
 
 ## Rollout
 
 1. Migration `0082` (deprecate checkpoint) → `0083` (Henry scopes) →
    `0084` (soul_persona_md) → `0085` (persona seed).
-2. Image-Build + `sync-config` pro Agent → neue SOUL + neue
-   Dispatch-Messages.
-3. Observe: `dispatch_size` log metric. Erwartung: Worker-Prompts
-   durchweg unter 2500 Zeichen.
-4. Nach 2 Releases: `POST /checkpoint` Route löschen.
-5. Nach 3 Wochen: `task_checkpoints` Tabelle droppen.
+2. Image build + `sync-config` per agent → new SOUL + new
+   dispatch messages.
+3. Observe: `dispatch_size` log metric. Expectation: worker prompts
+   consistently under 2500 characters.
+4. After 2 releases: delete the `POST /checkpoint` route.
+5. After 3 weeks: drop the `task_checkpoints` table.
 
-## Referenzen
+## References
 
-- PRs: #47 (Workstream A), #48 (B+C), #49 (D-prep + F), #50 (D-full + E + G)
+- PRs: #47 (workstream A), #48 (B+C), #49 (D-prep + F), #50 (D-full + E + G)
 - Plan: `docs/superpowers/plans/2026-04-20-harness-personas-session-handoff.md`
 - Key files:
   - `scripts/mc-cli/` — CLI package
@@ -156,5 +158,5 @@ auto-injiziert. Agent holt sich mehr via `mc memory search "keyword"`
   - `backend/app/routers/agent_scoped.py` — `GET /me/memory/search`, `POST /checkpoint` → 410
   - `backend/alembic/versions/0082_deprecate_checkpoint_comments.py`
   - `backend/tests/test_mc_cli_endpoints.py` — generator test
-- Verwandte ADRs: ADR-007 (Structured Dispatch, teil-superseded),
+- Related ADRs: ADR-007 (Structured Dispatch, partially superseded),
   ADR-019 (Claude Fleet Hybrid), ADR-021 (Agent Personas)

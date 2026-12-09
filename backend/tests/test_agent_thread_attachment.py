@@ -1,15 +1,15 @@
-"""Agenten hängen Dateien an Thread-Nachrichten (Gruppenchat, 07.09.2026).
+"""Agents attach files to thread messages (group chat, 07.09.2026).
 
-Live-Befund (Gruppe „Nav-Pattern", 07.09.): Der Operator bat um Screenshots,
-beide Agenten antworteten „technisch nicht möglich" — zu Recht: `mc msg
---vault-path` reist nur über den Chat-Spiegel (Slack/Telegram), und
-Gruppen spiegeln nicht (ADR-075); `mc report --photo` braucht einen Task,
-den eine Gruppe nicht hat; `~/.mc/references` ist im Container read-only.
+Live finding (group "Nav-Pattern", 07.09.): The operator asked for screenshots,
+both agents answered "technically not possible" — rightly so: `mc msg
+--vault-path` travels only via the chat mirror (Slack/Telegram), and
+groups do not mirror (ADR-075); `mc report --photo` needs a task,
+which a group does not have; `~/.mc/references` is read-only in the container.
 
-Der Weg hier ist derselbe wie beim Operator-Upload im Sessions-Chat (#330):
-Multipart hoch, Ablage als AGENTEN-Referenz, absoluter Pfad zurück — den
-hängt die CLI als `[Anhang: <pfad>]`-Zeile an die Nachricht, und das
-Frontend macht daraus die bekannte Kachel. Kein neues Protokoll.
+The route here is the same as for the operator upload in the sessions chat (#330):
+multipart upload, stored as an AGENT reference, absolute path returned — the
+CLI appends it as an `[Anhang: <pfad>]` line to the message, and the
+frontend turns that into the familiar tile. No new protocol.
 """
 import os
 
@@ -53,9 +53,9 @@ async def test_member_uploads_an_attachment_for_a_group_thread(
     assert body["isImage"] is True
     assert body["bytes"] == len(b"\x89PNG-bytes")
     assert body["root"] == "references"
-    # Absoluter Pfad auf eine echte Datei — genau dieser String landet als
-    # `[Anhang: …]`-Zeile in der Nachricht, und die Kachel im Frontend holt
-    # die Bytes über den Files-Endpunkt (root/subpath).
+    # Absolute path to a real file — exactly this string lands as the
+    # `[Anhang: …]` line in the message, and the tile in the frontend fetches
+    # the bytes via the files endpoint (root/subpath).
     assert body["path"].startswith(str(references_root))
     assert os.path.isfile(body["path"])
     assert open(body["path"], "rb").read() == b"\x89PNG-bytes"
@@ -74,8 +74,8 @@ async def test_member_uploads_an_attachment_for_a_group_thread(
 async def test_non_member_gets_404_and_nothing_is_stored(
     client: AsyncClient, async_session: AsyncSession, references_root
 ):
-    """Wie beim Nachrichten-Endpunkt: 404 für „gibt es nicht" UND „nicht
-    deiner" — ein Agent darf fremde Gespräche nicht ertasten."""
+    """As with the message endpoint: 404 for "does not exist" AND "not
+    yours" — an agent must not probe other people's conversations."""
     alpha, _ = await _make_member(async_session, "Alpha", "alpha")
     _stranger, stranger_token = await _make_member(async_session, "Gamma", "gamma")
     _group, thread = await _make_group(async_session, [alpha])
@@ -112,9 +112,9 @@ async def test_empty_file_is_rejected(
 async def test_cli_multipart_body_is_accepted_by_the_endpoint(
     client: AsyncClient, async_session: AsyncSession, references_root
 ):
-    """Kontrakt CLI ↔ Backend: `mc msg --attach` baut den Multipart-Körper
-    von Hand (stdlib, kein requests). Hier geht genau dieser Körper an den
-    echten Endpunkt — sonst wäre der CLI-Unit-Test nur selbstkonsistent."""
+    """Contract CLI ↔ backend: `mc msg --attach` builds the multipart body
+    by hand (stdlib, no requests). Here exactly this body goes to the
+    real endpoint — otherwise the CLI unit test would only be self-consistent."""
     import sys
     from pathlib import Path
 

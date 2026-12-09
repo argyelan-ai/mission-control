@@ -60,10 +60,10 @@ describe("CommandRow", () => {
 });
 
 describe("Horizontale Umbruch-Regel — CommandRow", () => {
-  it("rendert einen Befehl ohne Ergebnis als eigenen Klartext-Block", () => {
-    // Der Breiten-Vertrag haengt an echtem Layout: `playwright/chat-transcript-width.mjs`.
-    // Hier bleibt, dass der ergebnislose Zweig seinen eigenen Block rendert
-    // (statt in den Ergebnispfad zu fallen) und den Befehl vollstaendig zeigt.
+  it("renders a command without a result as its own plain-text block", () => {
+    // The width contract depends on real layout: `playwright/chat-transcript-width.mjs`.
+    // What stays here is that the result-less branch renders its own block
+    // (instead of falling into the result path) and shows the command in full.
     render(<CommandRow ev={mkCommand({ command: "/context /tmp/pfad/ohne/leerzeichen" })} />);
     const el = screen.getByTestId("command-row-plain");
     expect(el.textContent).toContain("/tmp/pfad/ohne/leerzeichen");

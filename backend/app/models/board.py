@@ -33,9 +33,9 @@ class Board(SQLModel, table=True):
     require_review_before_done: bool = False
     only_lead_can_change_status: bool = False
     auto_dispatch_enabled: bool = False
-    # Lead-first Blocker-Triage: Minuten, die der Board-Lead Zeit hat, einen
-    # Blocker selbst zu loesen, bevor der Operator ein Approval bekommt.
-    # 0 = Triage aus (jeder Blocker geht direkt an den Operator).
+    # Lead-first blocker triage: minutes the board lead has to solve a
+    # blocker itself before the operator gets an approval.
+    # 0 = triage off (every blocker goes straight to the operator).
     blocker_triage_minutes: int = Field(default=15, nullable=False)
 
     # Goal tracking
@@ -70,12 +70,12 @@ class Board(SQLModel, table=True):
 class Project(SQLModel, table=True):
     __tablename__ = "projects"
     __table_args__ = (
-        # 1:1 Telegram-Thema <-> Projekt (Marks Regel: EIN Thema fuer alle Tasks
-        # eines Projekts). Muss identisch in Migration 0167 stehen: Tests bauen
-        # die Tabellen aus dem Modell, Produktion aus der Migration — nur wenn
-        # beide denselben Constraint tragen, prueft der Test das echte
-        # Produktionsverhalten. NULL ist im Sinne von UNIQUE kein Wert:
-        # beliebig viele Projekte bleiben ohne Thema.
+        # 1:1 Telegram topic <-> project (the operator's rule: ONE topic for all
+        # tasks of a project). Must be identical in migration 0167: tests build
+        # the tables from the model, production from the migration — only when
+        # both carry the same constraint does the test check the real
+        # production behaviour. NULL is no value in the UNIQUE sense:
+        # any number of projects can stay without a topic.
         UniqueConstraint("telegram_topic_id", name="uq_projects_telegram_topic_id"),
     )
 
@@ -96,10 +96,10 @@ class Project(SQLModel, table=True):
     # FK into the repos registry (ADR-050). Legacy github_repo_url/name stay
     # synced on link so existing clone/PR flows keep working.
     workspace_path: str | None = None  # Local path to the project (e.g. /private/tmp/my-portfolio)
-    # Telegram-Forum-Thema (message_thread_id) dieses Projekts. Alle Tasks des
-    # Projekts reden in DIESEM Thema — darum haengt die ID am Projekt und nicht
-    # am Thread (threads.telegram_topic_id ist unique, mehrere Task-Threads
-    # koennten sich dort keine ID teilen). NULL = noch keins (lazy angelegt).
+    # Telegram forum topic (message_thread_id) of this project. All tasks of
+    # the project talk in THIS topic — that is why the ID hangs off the
+    # project and not the thread (threads.telegram_topic_id is unique, several
+    # task threads could not share an ID there). NULL = none yet (created lazily).
     telegram_topic_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )

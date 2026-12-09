@@ -72,12 +72,12 @@ describe("model wait wording (review UI-4 / UI-5)", () => {
 
   it("one term for one thing: the task line says what the chat says", () => {
     expect(line(en).waitingModel).toBe("waiting for the model");
-    expect(line(de).waitingModel).toBe("wartet auf das Modell");
+    expect(line(de).waitingModel).toBe("wartet auf das Modell"); // lang-de-ok: asserts German UI text from de.json
     // Same words; only the sentence start differs (German nouns keep their capital).
     expect(en.sessions.status.waitingForModel.toLowerCase()).toBe(line(en).waitingModel.toLowerCase());
     expect(de.sessions.status.waitingForModel.toLowerCase()).toBe(line(de).waitingModel.toLowerCase());
     expect(line(en).waitingFirstAnswer).toContain("waiting for the model");
-    expect(line(de).waitingFirstAnswer).toContain("wartet auf das Modell");
+    expect(line(de).waitingFirstAnswer).toContain("wartet auf das Modell"); // lang-de-ok: asserts German UI text from de.json
   });
 
   // 390 px phone, one truncated line (TaskStateCard): the old German

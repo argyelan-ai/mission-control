@@ -332,13 +332,13 @@ async def test_health_check_failure_triggers_rollback(async_session):
 
 # ── 8b. Health failure → rollback also restores agent.model ────────────────
 #
-# Vorfund 14.09.2026: _rollback setzte runtime_id + harness zurueck, aber
-# nicht agent.model — Rex blieb nach einem gescheiterten Wechsel mit
-# model=GLM-5.3-Flash-EXL3 in der DB stehen, waehrend die Bindung wieder auf
-# anthropic-claude-opus-5 zeigte. Sabotage-Probe (manuell verifiziert, nicht
-# Teil des Testlaufs): mit `agent.model = old_model` in _rollback wieder
-# entfernt wird genau diese Assertion rot — runtime_id/harness bleiben gruen,
-# weil die anschliessen.
+# Prior finding 14.09.2026: _rollback reset runtime_id + harness, but
+# not agent.model — an agent stayed in the DB with
+# model=GLM-5.3-Flash-EXL3 after a failed switch, while the binding pointed back to
+# anthropic-claude-opus-5. Sabotage probe (verified manually, not
+# part of the test run): with `agent.model = old_model` removed
+# from _rollback again exactly this assertion goes red — runtime_id/harness stay green,
+# because those follow.
 
 
 @pytest.mark.asyncio
@@ -676,14 +676,14 @@ async def test_respawn_mode_used_for_health_check(async_session):
 
 # ── 19. HEALTH_TIMEOUT_RECREATE ceiling: signal between 90s and 180s ───────
 #
-# Live-Befund 14.09.2026: Marks Wechsel von Rex (Claude Opus 5 → GLM-5.3
-# Flash, Harness omp) scheiterte zweimal an der alten 90s-Obergrenze, mit dem
-# Bereitschaftszeichen ~99.5s nach Start — nach 90s, aber weit vor einer
-# grosszuegigeren Grenze. Dieser Test treibt die echte Polling-Schleife
-# (_wait_for_window_ready) mit einer gemockten Uhr, statt die Konstante nur
-# abzulesen: ein Bereitschaftszeichen, das erst bei simulierten ~100s
-# erscheint, muss mit HEALTH_TIMEOUT_RECREATE (180s) noch als gesund gelten —
-# mit der alten 90s-Grenze waere exakt das gescheitert.
+# Live finding 14.09.2026: the operator's switch of an agent (Claude Opus 5 → GLM-5.3
+# Flash, harness omp) failed twice at the old 90s ceiling, with the
+# readiness marker ~99.5s after start — after 90s, but far before a
+# more generous limit. This test drives the real polling loop
+# (_wait_for_window_ready) with a mocked clock instead of just reading off the constant:
+# a readiness marker that only appears at simulated ~100s
+# must still count as healthy with HEALTH_TIMEOUT_RECREATE (180s) —
+# with the old 90s limit exactly this would have failed.
 
 
 @pytest.mark.asyncio

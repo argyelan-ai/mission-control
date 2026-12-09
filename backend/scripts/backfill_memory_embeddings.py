@@ -108,7 +108,7 @@ async def main(dry_run: bool, limit: int | None, force: bool) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true", help="Nichts schreiben, nur zaehlen")
+    parser.add_argument("--dry-run", action="store_true", help="Write nothing, only count")
     parser.add_argument("--limit", type=int, default=None, help="Maximal N Memories verarbeiten")
     parser.add_argument("--force", action="store_true", help="Auch bereits indexed Memories re-indexen")
     args = parser.parse_args()

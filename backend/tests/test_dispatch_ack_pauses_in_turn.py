@@ -172,7 +172,7 @@ async def test_pending_clock_pauses_while_agent_in_turn(
 async def test_pending_clock_resumes_after_pause_cap(
     fake_redis, make_board, make_agent, make_task,
 ):
-    """Runde 2 (21.09.2026, Pruefbericht): the pending pause ALSO has an
+    """Round 2 (21.09.2026, review report): the pending pause ALSO has an
     upper bound, anchored on task.updated_at (the clock
     _handle_dispatch_pending itself uses). host agent status=working,
     heartbeat fresh, dispatched_at NULL (Guard-3 queue scenario), but
@@ -296,7 +296,7 @@ async def test_cli_bridge_agent_in_turn_also_pauses(
 async def test_ack_clock_resumes_after_pause_cap(
     fake_redis, make_board, make_agent, make_task,
 ):
-    """H1 (Nacharbeit 21.09.2026, Pruefbericht): the pause has an upper
+    """H1 (rework 21.09.2026, review report): the pause has an upper
     bound. host agent status=working, heartbeat FRESH (10s old — the pause
     condition itself still holds), but dispatched_at is 11min ago > the H1
     cap (2x host ack_timeout=5min = 10min) -> the ladder runs anyway,
@@ -329,7 +329,7 @@ async def test_ack_clock_pause_switch_off_keeps_legacy_escalation(
     host_turn_signal_enabled=False the ladder must run exactly like before
     Lauf 2 -> Approval created.
 
-    Runde 2 (Pruefbericht Punkt 4): monkeypatch.setattr instead of a hard
+    Round 2 (review report point 4): monkeypatch.setattr instead of a hard
     `= True` in `finally` — restores the pre-test value, not an assumption."""
     from app.config import settings
 

@@ -2,16 +2,16 @@
 # test_context_detect.sh — smoke-tests for the harness-aware context%-scraper
 # used by poll.sh's heartbeat() (docker/mc-agent-base/lib/context-detect.sh).
 #
-# CTX-01 Nachzug (2026-08-09, Mark meldete): heartbeat() suchte NUR Claudes
-# `ctx: NN`-Format — bei allen anderen Harnesses (Hermes, omp/Sparky/
-# openclaude, Kimi) blieb der Kontext-Balken in der UI dauerhaft bei 0%.
-# scrape_context_pct() waehlt das Muster ueber PANE_UI_OVERRIDE (im Image
-# gebacken) mit Fallback ueber alle Muster.
+# CTX-01 follow-up (2026-08-09, reported by the operator): heartbeat() only searched Claude's
+# `ctx: NN` format — for all other harnesses (Hermes, omp,
+# openclaude, Kimi) the context bar in the UI stayed at 0% permanently.
+# scrape_context_pct() chooses the pattern via PANE_UI_OVERRIDE (baked
+# into the image) with a fallback over all patterns.
 #
 # Fixtures sind ECHTE, live abgegriffene Statuszeilen (siehe Task-Briefing):
 #   Hermes:  ` ⚕ deepseek-v4-flash-0731-... │ 21.3K/262.1K │ [█░░░░░░░░░] 8% │ ...`
 #   omp:     `╭── π  > ⬢ MC model · ◒ high > 📁 /workspace > ◫ 8.3%/262K ⟲ ▶───`
-#   Claude:  `ctx: NN` / `ctx NN` (pane_title oder Statuszeile)
+#   Claude:  `ctx: NN` / `ctx NN` (pane_title or status line)
 #   Kimi:    `context: N% (x/1M)` (siehe ui-detect.sh)
 #
 # Invoked via tests/test_context_detect.py (pytest wrapper) so it shows up in
@@ -38,8 +38,8 @@ check() {
     [ "$got" = "$expected" ] || fail "$desc: expected '$expected', got '$got'"
 }
 
-# ── Hermes: fraction + bar-percent, harness noch nicht gebacken (leerer
-# PANE_UI_OVERRIDE) → muss ueber den generischen Fallback gefunden werden.
+# ── Hermes: fraction + bar percent, harness not baked in yet (empty
+# PANE_UI_OVERRIDE) → must be found via the generic fallback.
 check "hermes with 8% bar" \
     " ⚕ deepseek-v4-flash-0731-... │ 21.3K/262.1K │ [█░░░░░░░░░] 8% │ 12m │ ⏲ 48s │ ✓ 0s │ ⚠ YOLO" \
     "" "8"

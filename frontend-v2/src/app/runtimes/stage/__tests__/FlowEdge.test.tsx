@@ -1,9 +1,9 @@
 /**
- * FlowEdge — das Lauflicht respektiert `prefers-reduced-motion` (kein rAF,
- * Spec §2 Zone 0) und startet nur, wenn sichtbar + gross genug
- * (IntersectionObserver + ResizeObserver). jsdom hat beide APIs nicht — die
- * Sabotage-Probe hier ist echt: ohne den `reduced`-Guard würde der zweite
- * Test (reduced:false) auch beim ersten (reduced:true) grün animieren.
+ * FlowEdge — the running light respects `prefers-reduced-motion` (no rAF,
+ * spec §2 zone 0) and only starts when visible + large enough
+ * (IntersectionObserver + ResizeObserver). jsdom has neither API — the
+ * sabotage probe here is real: without the `reduced` guard the second
+ * test (reduced:false) would also animate green in the first one (reduced:true).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";

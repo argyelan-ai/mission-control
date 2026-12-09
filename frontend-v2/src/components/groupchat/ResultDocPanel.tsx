@@ -1,24 +1,24 @@
 "use client";
 
 /**
- * ResultDocPanel — das lebende Ergebnis-Dokument einer Gruppe (ADR-075).
+ * ResultDocPanel — the living result document of a group (ADR-075).
  *
- * Kein Datei-Betrachter mehr, sondern ein Bericht (Umbau 22.08.2026).
- * Vorher lief das Dokument als roher Markdown-Fluss durch: zuoberst das
- * Vorspann-Zitat für den Lead-Agenten, darunter das Ziel, das der Operator
- * selbst getippt hatte — und die Antwort erst an dritter Stelle, auf dem Handy
- * zwei Bildschirme tief. Operator-Befund: „das soll übersichtlicher sein und
- * wirklich an einen Gruppenchat erinnern."
+ * No longer a file viewer but a report (rework 22.08.2026).
+ * Before, the document ran through as a raw markdown flow: at the top the
+ * preamble quote for the lead agent, below it the goal the operator
+ * had typed themselves — and the answer only in third place, on the phone
+ * two screens deep. Operator finding: "this should be clearer and
+ * really remind you of a group chat."
  *
- * Jetzt: Verdikt in der Kopfzone (ohne Scrollen), Abschnitte als aufklappbare
- * Einträge, Ziel ans Ende. Die Sortierung steckt in `parseDocOutline` und ist
- * dort ohne React geprüft.
+ * Now: verdict in the header zone (no scrolling), sections as collapsible
+ * entries, goal at the end. The ordering lives in `parseDocOutline` and is
+ * tested there without React.
  *
- * Nicht offensichtlich: „neueste Version" ist bewusst KEIN Snapshot, sondern
- * die Datei selbst (`document(groupId)` ohne `version`). Ein Snapshot friert
- * den Stand am Rundenende ein, die Datei kann seither weitergeschrieben worden
- * sein. Darum ist `viewVersion === null` ein eigener Zustand und nicht einfach
- * der letzte Eintrag der Versionsliste.
+ * Not obvious: "latest version" is deliberately NOT a snapshot but
+ * the file itself (`document(groupId)` without `version`). A snapshot freezes
+ * the state at the end of the round, the file may have been written further
+ * since. That is why `viewVersion === null` is a state of its own and not simply
+ * the last entry of the version list.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -30,10 +30,10 @@ import { parseDocOutline } from "@/lib/docOutline";
 
 interface ResultDocPanelProps {
   groupId: string;
-  /** Version des zuletzt geschriebenen Dokuments (aus dem SSE-Zustand) — dient
-   *  hier als Änderungs-Signal, nicht als Anzeigewert. */
+  /** Version of the most recently written document (from the SSE state) — serves
+   *  here as a change signal, not as a display value. */
   latestVersion: number | null;
-  /** Die Gruppe schreibt gerade am Dokument. */
+  /** The group is currently writing the document. */
   updating?: boolean;
 }
 
@@ -41,17 +41,17 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
   const t = useTranslations("sessions.groups");
 
   const [snapshotRounds, setSnapshotRounds] = useState<number[]>([]);
-  /** null = aktueller Datei-Stand, sonst die Runde des angezeigten Snapshots. */
+  /** null = current file state, otherwise the round of the snapshot shown. */
   const [viewVersion, setViewVersion] = useState<number | null>(null);
-  /** null = noch nie geladen; "" = geladen und leer (auch der Fehlerfall). */
+  /** null = never loaded yet; "" = loaded and empty (also the error case). */
   const [content, setContent] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [noteOpen, setNoteOpen] = useState(false);
 
-  // Gruppenwechsel: bewusst beim Rendern zurückgesetzt und nicht im Effekt.
-  // Ein Effekt läuft erst NACH dem Rendern — für einen Frame stünde also das
-  // Dokument der alten Gruppe unter dem Kopf der neuen.
+  // Group switch: deliberately reset during render and not in the effect.
+  // An effect runs only AFTER rendering — so for one frame the
+  // document of the old group would sit under the header of the new one.
   const [renderedGroupId, setRenderedGroupId] = useState(groupId);
   if (renderedGroupId !== groupId) {
     setRenderedGroupId(groupId);
@@ -82,17 +82,17 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
     };
   }, [groupId, latestVersion]);
 
-  // Der Stream meldet eine neue Version, bevor `/rounds` den Snapshot führt.
-  // Ohne dieses Einmischen würde die Zeitleiste in genau diesem Moment einen
-  // Punkt verlieren und wieder auftauchen lassen — ein Zappeln, das der
-  // Nutzer als Fehler liest.
+  // The stream reports a new version before `/rounds` carries the snapshot.
+  // Without this merging in, the timeline would lose a
+  // point at exactly this moment and bring it back — a flicker that the
+  // user reads as an error.
   const versions = useMemo(() => {
     if (latestVersion == null || snapshotRounds.includes(latestVersion)) return snapshotRounds;
     return [...snapshotRounds, latestVersion].sort((a, b) => a - b);
   }, [snapshotRounds, latestVersion]);
 
-  // Ein eingefrorener Snapshot ändert sich nie — nur der Live-Stand wird bei
-  // einer neuen Version nachgeladen.
+  // A frozen snapshot never changes — only the live state is reloaded on
+  // a new version.
   const liveKey = viewVersion == null ? latestVersion : null;
 
   useEffect(() => {
@@ -104,8 +104,8 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
         if (!cancelled) setContent(doc?.content ?? "");
       })
       .catch(() => {
-        // Still: ein fehlendes Dokument ist der Normalfall vor der ersten
-        // Runde, kein Vorfall, über den man den Nutzer belehren müsste.
+        // Silent: a missing document is the normal case before the first
+        // round, not an incident that the user would need to be lectured about.
         if (!cancelled) setContent("");
       });
     return () => {
@@ -128,8 +128,8 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
       await navigator.clipboard.writeText(content);
       setCopied(true);
     } catch {
-      // Ohne HTTPS (und in jsdom) gibt es `navigator.clipboard` gar nicht.
-      // Dann passiert nichts — eine Erfolgsmeldung wäre gelogen.
+      // Without HTTPS (and in jsdom) `navigator.clipboard` does not exist at all.
+      // Then nothing happens — a success message would be a lie.
     }
   }, [content]);
 
@@ -144,12 +144,12 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Kopfzeile nur am Schreibtisch: auf dem Handy trägt das Sheet bereits
-          eine Titelzeile „Ergebnis" — die zweite darunter sagte dasselbe noch
-          einmal und kostete ~120px Höhe auf einem Bildschirm, auf dem Höhe das
-          knappe Gut ist (Befund im Handy-Screenshot 22.08.2026). Der
-          Umschreib-Hinweis wandert deshalb in die Kopfzone, wo ihn beide
-          Geräte sehen. */}
+      {/* Header row only on the desktop: on the phone the sheet already carries
+          a title row "Result" — the second one below said the same thing
+          again and cost ~120px of height on a screen where height is
+          scarce (finding in the phone screenshot 22.08.2026). The
+          rewrite hint therefore moves into the header zone, where both
+          devices see it. */}
       <div
         className="hidden md:flex items-center gap-2 px-3 py-2 border-b shrink-0"
         style={{ borderColor: C.border }}
@@ -171,9 +171,9 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
           </div>
         ) : (
           <>
-            {/* ── Kopfzone: die Antwort, ohne zu scrollen ──────────────
-                Das ist der ganze Zweck des Umbaus. Wer das Panel öffnet,
-                will EINE Sache wissen: wo steht die Gruppe. */}
+            {/* ── Header zone: the answer, without scrolling ──────────────
+                That is the whole point of the rework. Whoever opens the panel
+                wants to know ONE thing: where the group stands. */}
             <div className="px-4 pt-4 pb-3 border-b" style={{ borderColor: C.borderSubtle }}>
               <div
                 className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider mb-1.5"
@@ -194,10 +194,10 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
                 {outline.lead ?? t("resultNoVerdict")}
               </p>
 
-              {/* Zeitleiste statt Stepper: auf dem Handy passt eine Reihe
-                  antippbarer Punkte in eine Zeile, ein `‹ 2 von 3 ›` wirkt
-                  dort verloren. Und man sieht auf einen Blick, WIE VIELE
-                  Runden es gab — die Zahl allein sagt das nicht. */}
+              {/* Timeline instead of stepper: on the phone a row of
+                  tappable dots fits on one line, a `‹ 2 of 3 ›` looks
+                  lost there. And you see at a glance HOW MANY
+                  rounds there were — the number alone does not say that. */}
               {versions.length > 0 && (
                 <div className="mt-3 flex items-center gap-1 flex-wrap" data-testid="result-timeline">
                   {versions.map((round) => {
@@ -238,9 +238,9 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
               )}
             </div>
 
-            {/* ── Abschnitte als Einträge ──────────────────────────────
-                Alle zu. Die Antwort steht oben; wer den Beleg will, öffnet
-                gezielt einen Abschnitt statt an allem vorbeizuscrollen. */}
+            {/* ── Sections as entries ──────────────────────────────
+                All closed. The answer is at the top; whoever wants the evidence opens
+                a section deliberately instead of scrolling past everything. */}
             <div data-testid="result-sections">
               {outline.sections.map((section) => {
                 const open = openIds.has(section.id);
@@ -266,9 +266,9 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
                         >
                           {section.title || t("resultPanel")}
                         </span>
-                        {/* Die Vorschau des Abschnitts, aus dem das Verdikt
-                            stammt, wäre wortgleich mit der Kopfzone — zweimal
-                            derselbe Satz übereinander liest sich als Fehler. */}
+                        {/* The preview of the section the verdict comes
+                            from would be word for word the same as the header zone — the same
+                            sentence twice on top of each other reads as an error. */}
                         {!open && section.preview && section.preview !== outline.lead && (
                           <span
                             className="block truncate text-[12px] mt-0.5"
@@ -292,10 +292,10 @@ export function ResultDocPanel({ groupId, latestVersion, updating = false }: Res
               })}
             </div>
 
-            {/* Der Vorspann der Engine ganz unten und zugeklappt: er erklärt
-                dem Lead-Agenten seine Pflichten. Für den Leser ist er einmal
-                interessant und danach nie wieder — aber wegwerfen wäre
-                unehrlich, also steht er hier. */}
+            {/* The engine preamble at the very bottom and collapsed: it explains
+                to the lead agent its duties. For the reader it is interesting once
+                and never again afterwards — but throwing it away would be
+                dishonest, so it stays here. */}
             {outline.note && (
               <div className="px-4 py-3">
                 <button

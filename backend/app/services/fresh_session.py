@@ -1,26 +1,26 @@
-"""Frische Sitzung, fuer die noch keine Datei existiert.
+"""Fresh session for which no file exists yet.
 
-Befund 01.09.2026, live an ``dem omp-Agenten`` nachgemessen: omp legt bei
-``/new`` KEINE neue Sitzungsdatei an. Im Terminal steht sofort
-``✔ New session started``, auf der Platte passiert nichts — die Datei
-entsteht erst mit der ersten Nachricht der neuen Sitzung. Bis dahin ist die
-ALTE Datei die neueste, ``find_active_session`` liefert sie weiter, und der
-Chat zeigte den alten Verlauf, als waere nichts geschehen (Operator-Befund:
-„omp handelt /new nicht korrekt und loescht den Chatverlauf nicht").
+Finding 01.09.2026, measured live on the omp agent: omp does NOT create a new
+session file on ``/new``. The terminal immediately shows
+``✔ New session started``, but nothing happens on disk - the file
+only appears with the first message of the new session. Until then the
+OLD file is the newest, ``find_active_session`` keeps returning it, and the
+chat showed the old history as if nothing had happened (operator finding:
+"omp does not handle /new correctly and does not clear the chat history").
 
-Claude Code hat dieses Problem nicht: sein ``/clear`` schreibt einen
-Eintrag in eine NEUE Datei, der Rollover greift von selbst.
+Claude Code does not have this problem: its ``/clear`` writes an
+entry into a NEW file, the rollover happens on its own.
 
-Dieses Modul haelt pro Agent den Moment, ab dem eine frische Sitzung gilt.
-Gesetzt wird er vom Live-Tailer, wenn der Marker im Terminal NEU auftaucht
-(``transcript_chat``); gelesen wird er von der Historien-Route — sie muss
-leer antworten, solange nur aeltere Dateien existieren, sonst holt der
-Refetch nach ``session_changed`` den alten Verlauf sofort zurueck.
+This module keeps, per agent, the moment from which a fresh session applies.
+It is set by the live tailer when the marker newly appears in the terminal
+(``transcript_chat``); it is read by the history route - which has to
+answer empty as long as only older files exist, otherwise the
+refetch after ``session_changed`` immediately brings back the old history.
 
-Bewusst im Prozess-Speicher: die Luecke ist kurz (bis zur ersten Nachricht)
-und ein Backend-Neustart in genau dieser Luecke zeigt schlimmstenfalls den
-alten Verlauf noch einmal — die Datenbank dafuer zu bemuehen waere
-unverhaeltnismaessig.
+Deliberately in process memory: the gap is short (until the first message)
+and a backend restart in exactly this gap at worst shows the
+old history once more - involving the database for this would be
+disproportionate.
 """
 
 from __future__ import annotations
@@ -32,16 +32,16 @@ _marks: dict[str, float] = {}
 
 
 def mark(agent_id: str, at: float | None = None) -> None:
-    """Ab ``at`` (Unix-Sekunden, Standard: jetzt) gilt fuer diesen Agenten
-    eine frische Sitzung."""
+    """From ``at`` (Unix seconds, default: now) a fresh session applies
+    for this agent."""
     _marks[str(agent_id)] = time.time() if at is None else at
 
 
 def is_stale(agent_id: str, session_path: Path) -> bool:
-    """Gehoert diese Datei zum ALTEN Gespraech vor der Marke?
+    """Does this file belong to the OLD conversation before the mark?
 
-    Eine Datei, die nach der Marke geschrieben wurde, IST die neue Sitzung —
-    sie verbraucht die Marke, ab dann entscheidet wieder allein die Platte.
+    A file written after the mark IS the new session -
+    it consumes the mark, from then on the disk alone decides again.
     """
     marked_at = _marks.get(str(agent_id))
     if marked_at is None:

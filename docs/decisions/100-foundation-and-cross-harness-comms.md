@@ -193,7 +193,7 @@ again; reading box facts stays.
 - **An agent-to-agent protocol inside MC (A2A)** → not now: none of the
   harnesses speaks it; it may come later as an outside connector only.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 - Box facts: read-only, nothing to configure.
 - Directory and sending: the guest card is issued, listed and revoked in the
@@ -222,7 +222,7 @@ again; reading box facts stays.
 - A message is a new channel for prompt injection from a weaker model to a
   session with more rights. The approval gate is the guard, not the frame.
 
-### Rückweg
+### Way back
 
 Revoking `comms:talk` stops all sending at once; approval gates are not
 touched. Each PR is reverted on its own. The direction itself is undone by a

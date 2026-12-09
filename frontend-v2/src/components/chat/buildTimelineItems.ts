@@ -1,18 +1,18 @@
 /**
  * Timeline-Gruppierung — aus ChatView.tsx ausgezogen (PR #595 Nacharbeit).
  *
- * Warum ein eigenes Modul: ChatView rief `buildTimelineItems` bei jedem
- * Render auf (vor dem useMemo-Fix bei jedem Preview-Tick, alle 0.3 s). Als
- * Funktion innerhalb der Komponenten-Datei gab es keine Naht, an der ein
- * Test ansetzen konnte, um die Aufrufe zu zaehlen — der alte Probe-Test
- * bildete das Muster nur nach, statt den echten Code zu pruefen. Als
- * eigenes Modul kann ein Test die echte Funktion via Modul-Spy zaehlen,
- * waehrend ChatView rendert (siehe buildTimelineItems.seam-Abschnitt in
- * ChatView.test.tsx). Reines Umhaengen: gleiche Ein- und Ausgaben.
+ * Why a separate module: ChatView called `buildTimelineItems` on every
+ * render (before the useMemo fix on every preview tick, every 0.3 s). As a
+ * function inside the component file there was no seam at which a
+ * test could attach to count the calls — the old probe test
+ * only imitated the pattern instead of checking the real code. As a
+ * separate module a test can count the real function via module spy
+ * while ChatView renders (see buildTimelineItems.seam section in
+ * ChatView.test.tsx). Pure relocation: same inputs and outputs.
  */
 import { isHelperSpawn } from "./helpers";
 import type { ActivityEvent } from "./ToolGroup";
-import type { TimelineChatEvent, ToolEvent } from "@/lib/chatTypes";
+import type { ThinkingEvent, TimelineChatEvent, ToolEvent } from "@/lib/chatTypes";
 import { parseSendCall, type SendCall } from "@/lib/comms";
 
 function isSidechain(ev: TimelineChatEvent): boolean {
@@ -51,9 +51,81 @@ function closesWork(ev: TimelineChatEvent | null): ev is TimelineChatEvent {
 }
 
 /** Runs shorter than this render as plain rows: collapsing a single tool call
- *  behind "1 Befehl ausgeführt" would hide its title (the useful part) and
+ *  behind "1 command executed" would hide its title (the useful part) and
  *  cost a tap to get it back. Two or more is where the wall starts. */
 export const ACTIVITY_GROUP_MIN_SIZE = 2;
+
+function thoughtStartMs(ev: ThinkingEvent): number | null {
+  const end = Date.parse(ev.ts);
+  if (Number.isNaN(end)) return null;
+  return end - (typeof ev.durationMs === "number" ? ev.durationMs : 0);
+}
+
+/** Two or more stored rows of ONE thought → one thinking event: the first
+ *  row's id and time, the words joined, the duration from the thought's start
+ *  to its last row (each row's `ts` is when that piece ended). */
+/** Merged thought per first row, reused while the run holds the very same
+ *  rows: `mergeTimeline` keeps unchanged items by identity, so a fresh object
+ *  per render would re-render every merged thought on each preview tick. */
+const joinedByFirst = new WeakMap<ThinkingEvent, { run: ThinkingEvent[]; merged: ThinkingEvent }>();
+
+function joinThought(run: ThinkingEvent[]): ThinkingEvent {
+  const hit = joinedByFirst.get(run[0]);
+  if (hit && hit.run.length === run.length && hit.run.every((ev, i) => ev === run[i])) {
+    return hit.merged;
+  }
+  const merged = buildJoinedThought(run);
+  joinedByFirst.set(run[0], { run: [...run], merged });
+  return merged;
+}
+
+function buildJoinedThought(run: ThinkingEvent[]): ThinkingEvent {
+  const first = run[0];
+  const last = run[run.length - 1];
+  const merged: ThinkingEvent = { ...first, text: run.map((ev) => ev.text).join("") };
+  const start = thoughtStartMs(first);
+  const end = Date.parse(last.ts);
+  if (run.some((ev) => typeof ev.durationMs === "number") && start !== null && !Number.isNaN(end)) {
+    merged.durationMs = Math.max(0, end - start);
+  } else {
+    delete merged.durationMs;
+  }
+  return merged;
+}
+
+/**
+ * Consecutive thinking events of one thread are ONE thought. The omp bridge
+ * once ended a thought at every progress note of a running background tool
+ * and stored one row per word (operator finding 28.11.2026; fixed in the
+ * bridge) — rows already stored that way read as one thought here. Anything
+ * between two thinking rows (a reply, a tool call, a message) keeps them
+ * apart; a subagent's thought never joins the main thread's. Returns the
+ * same array when nothing merges.
+ */
+export function mergeAdjacentThinking(events: TimelineChatEvent[]): TimelineChatEvent[] {
+  let out: TimelineChatEvent[] | null = null;
+  let run: ThinkingEvent[] = [];
+  const flush = (upTo: number) => {
+    if (run.length > 1) {
+      out ??= events.slice(0, upTo - run.length);
+      out.push(joinThought(run));
+    } else if (out && run.length === 1) {
+      out.push(run[0]);
+    }
+    run = [];
+  };
+  events.forEach((ev, i) => {
+    if (ev.kind === "thinking") {
+      if (run.length > 0 && isSidechain(run[0]) !== isSidechain(ev)) flush(i);
+      run.push(ev);
+      return;
+    }
+    flush(i);
+    out?.push(ev);
+  });
+  flush(events.length);
+  return out ?? events;
+}
 
 /**
  * Turns the flat event list into the timeline's render items.
@@ -65,7 +137,8 @@ export const ACTIVITY_GROUP_MIN_SIZE = 2;
  * reference contract asks for: a group covers one working stretch between two
  * things a human said or read.
  */
-export function buildTimelineItems(events: TimelineChatEvent[]): TimelineItem[] {
+export function buildTimelineItems(input: TimelineChatEvent[]): TimelineItem[] {
+  const events = mergeAdjacentThinking(input);
   const out: TimelineItem[] = [];
   let sidechainRun: TimelineChatEvent[] = [];
   let activityRun: ActivityEvent[] = [];
@@ -105,8 +178,8 @@ export function buildTimelineItems(events: TimelineChatEvent[]): TimelineItem[] 
       ev.kind === "notification" &&
       ((ev.toolUseId && absorbiert.has(ev.toolUseId)) || (ev.taskId && helperIds.has(ev.taskId)))
     ) {
-      /* Gehoert zu einer Karte — dort wird sie gezeigt. Zweimal dasselbe
-         nebeneinander war genau das Rauschen, das hier weg soll. */
+      /* Belongs to a card — it is shown there. The same thing twice
+         side by side was exactly the noise that is to go away here. */
       continue;
     }
     if (isSidechain(ev)) {
@@ -126,9 +199,9 @@ export function buildTimelineItems(events: TimelineChatEvent[]): TimelineItem[] 
       continue;
     }
     if (isHelperSpawn(ev)) {
-      /* Muss VOR der Aktivitaets-Sammlung stehen: sonst verschwindet der
-         Auftrag als anonymes "+1 Tool" in einer Werkzeug-Gruppe, weil er in
-         der Praxis fast immer neben Bash/Read steht. */
+      /* Must come BEFORE the activity collection: otherwise the
+         task disappears as an anonymous "+1 Tool" in a tool group, because in
+         practice it almost always sits next to Bash/Read. */
       flushActivity(ev);
       if (openHelpers) {
         openHelpers.push(ev);

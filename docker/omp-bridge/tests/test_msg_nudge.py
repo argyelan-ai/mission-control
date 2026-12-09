@@ -291,10 +291,10 @@ def _finish_outcome():
     o.saw_agent_end = True
     o.final_stop_reason = "stop"
     o.final_text = (
-        "## Was wurde gemacht\nDatei erstellt und getestet, alles laeuft.\n"
+        "## Was wurde gemacht\nDatei erstellt und getestet, alles laeuft.\n"  # lang-de-ok: reflection heading (wire format)
         "## Was hat funktioniert\nDer deterministische Fix, zweiter Lauf gruen.\n"
         "## Was war unklar\nNichts Wesentliches, Aufgabe war eindeutig.\n"
-        "## Lesson fuer Agent-Memory\nImmer erst reproduzieren, dann fixen.\n"
+        "## Lesson fuer Agent-Memory\nImmer erst reproduzieren, dann fixen.\n"  # lang-de-ok: reflection heading (wire format)
         "TASK_COMPLETE"
     )
     return o
@@ -440,15 +440,15 @@ if __name__ == "__main__":
 # ── startup: orphaned task lock from a SIGKILLed previous life ───────────────
 
 def test_serve_loop_clears_orphaned_task_lock_at_startup():
-    """Live 02.09.2026: Docker-Neustart schoss den Container mitten in einem
-    Lauf ab; `.task-active.lock` blieb liegen. Ohne Aufräumen beim Start war
-    das Gate für immer zu („Gate zu … Nudge aufgeschoben" alle 5 s) und der
-    Agent hörte keine Nachricht mehr. poll.sh räumt so einen Lock beim Start
-    weg — die Bridge muss das genauso tun."""
+    """Live 2026-09-02: a Docker restart killed the container in the middle of a
+    run; `.task-active.lock` stayed behind. Without cleanup at startup the
+    gate was shut forever ("gate shut … nudge deferred" every 5 s) and the
+    agent heard no message any more. poll.sh clears such a lock at startup
+    — the bridge must do exactly the same."""
     with tempfile.TemporaryDirectory() as d:
         lock = os.path.join(d, "task.lock")
         with open(lock, "w") as fh:
-            fh.write("1788330146")  # Epoch eines längst toten Laufs
+            fh.write("1788330146")  # epoch of a long-dead run
         bridge.serve_loop(
             poll_interval=0, max_iterations=1,
             _poll_fn=lambda: {"state": "idle"},
@@ -477,7 +477,7 @@ def test_serve_loop_clears_orphaned_task_lock_at_startup():
 
 # ── fresh omp session: nudge must teach `mc` as a SHELL command ─────────────
 # Live 2026-09-02: after a container recreate the omp TUI started with an empty
-# session; the nudge "lies sie jetzt mit: mc inbox" made the model reach for
+# session; the nudge "lies sie jetzt mit: mc inbox" made the model reach for  lang-de-ok
 # its built-in irc tool ("IRC inbox empty") instead of running the CLI — the
 # group synthesis (seq 3) was never read and the round hit the lead timeout.
 

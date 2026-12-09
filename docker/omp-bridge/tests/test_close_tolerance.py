@@ -54,10 +54,10 @@ def _classify(final_text: str, *, tool_error: bool = False):
 
 
 CANON = (
-    "## Was wurde gemacht\nFeature gebaut und getestet, alles sauber.\n"
+    "## Was wurde gemacht\nFeature gebaut und getestet, alles sauber.\n"  # lang-de-ok: reflection heading (wire format)
     "## Was hat funktioniert\nDer TDD-Loop lief ohne Ueberraschungen durch.\n"
     "## Was war unklar\nDer Scope der Edge-Cases war anfangs offen.\n"
-    "## Lesson für Agent-Memory\nImmer zuerst die Vertraege pruefen, dann bauen.\n"
+    "## Lesson für Agent-Memory\nImmer zuerst die Vertraege pruefen, dann bauen.\n"  # lang-de-ok: reflection heading (wire format)
     "TASK_COMPLETE"
 )
 
@@ -68,7 +68,7 @@ def test_canonical_still_finishes():
     outcome, cls = _classify(CANON)
     assert cls.kind is Kind.FINISH, cls
     assert outcome.reflection_valid is True
-    assert "## Lesson für Agent-Memory" in outcome.reflection_block
+    assert "## Lesson für Agent-Memory" in outcome.reflection_block  # lang-de-ok: reflection heading (wire format)
 
 
 # ── Sentinel tolerance ─────────────────────────────────────────────────────
@@ -97,7 +97,7 @@ def test_sentinel_trailing_punctuation_accepted():
 
 def test_hash_level_variant_accepted():
     text = (
-        "### Was wurde gemacht\nFeature gebaut und getestet, alles sauber.\n"
+        "### Was wurde gemacht\nFeature gebaut und getestet, alles sauber.\n"  # lang-de-ok: reflection heading (wire format)
         "### Was hat funktioniert\nDer TDD-Loop lief ohne Ueberraschungen durch.\n"
         "### Was war unklar\nDer Scope der Edge-Cases war anfangs offen.\n"
         "### Lesson fuer Agent-Memory\nImmer zuerst die Vertraege pruefen.\n"

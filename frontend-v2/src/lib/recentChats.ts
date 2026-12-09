@@ -18,7 +18,7 @@ export type ChatRef = { kind: "agent" | "group"; id: string };
 export const RECENT_CHATS_KEY = "mc-recent-chats";
 const LEGACY_LAST_AGENT_KEY = "mc-sessions-last-agent";
 export const RECENT_CHATS_MAX = 5;
-/** Fired on window after every write, so open tab bars update in place. */
+/** Fired on window after every write, so open menus (the Chat row) update in place. */
 export const RECENT_CHATS_EVENT = "mc-recent-chats";
 
 function isChatRef(v: unknown): v is ChatRef {

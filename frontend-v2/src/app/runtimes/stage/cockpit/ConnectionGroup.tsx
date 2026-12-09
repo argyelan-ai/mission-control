@@ -1,16 +1,16 @@
 "use client";
 
 /**
- * ConnectionGroup — Cockpit-Gruppe „Connection" (Spec §4.4). URL mit
- * Copy-Icon + Chip „slot", gebundene Agenten als Textlinks mit Zustandspunkt
- * (working = `current_task_id` gesetzt → STATUS.busy, sonst idle).
+ * ConnectionGroup — cockpit group "Connection" (spec §4.4). URL with
+ * copy icon + "slot" chip, bound agents as text links with a state dot
+ * (working = `current_task_id` set → STATUS.busy, otherwise idle).
  *
- * `RuntimeAgentRef` (`api.runtimes.db.agents()`) trägt kein `current_task_id`
- * — nur `pending_runtime_sync`. Die volle `Agent`-Liste (`api.agents.list()`,
- * gleicher Cache-Schlüssel `["agents"]` wie überall sonst in der App) trägt
- * es aber wirklich; hier per `id` korreliert statt eines erfundenen Zustands
- * (HONESTY RULE). Copy folgt demselben Muster wie `KpiRow.tsx`: Icon-Tausch
- * statt Toast, weil die Codebase keine Toast-Komponente hat.
+ * `RuntimeAgentRef` (`api.runtimes.db.agents()`) carries no `current_task_id`
+ * — only `pending_runtime_sync`. The full `Agent` list (`api.agents.list()`,
+ * same cache key `["agents"]` as everywhere else in the app) does carry
+ * it, though; correlated here by `id` instead of an invented state
+ * (HONESTY RULE). Copy follows the same pattern as `KpiRow.tsx`: icon swap
+ * instead of a toast, because the codebase has no toast component.
  */
 
 import { useState } from "react";
@@ -37,8 +37,8 @@ export function ConnectionGroup({ runtimeSlug, endpoint }: { runtimeSlug: string
   });
   const bound = data?.agents ?? [];
 
-  // Task-Bindung kommt nicht aus `RuntimeAgentRef` (s.o.) — aus der vollen
-  // Agentenliste per id korrelieren, nur wenn wirklich Agenten gebunden sind.
+  // The task binding does not come from `RuntimeAgentRef` (see above) — correlate from the full
+  // agent list by id, only if agents are actually bound.
   const { data: allAgents } = useQuery({
     queryKey: ["agents"],
     queryFn: () => api.agents.list(undefined, true, false),

@@ -17,7 +17,7 @@ under the native driver, Hermes — over ACP its bridge hands the task to the
 chat daemon) answers ``applies: false``: its chat shows the task.
 
 Whether the model answers at all is not this block's business — the chat's
-status line says that (#897, "Wartet auf das Modell").
+status line says that (#897, "Waiting for the model").
 """
 from __future__ import annotations
 

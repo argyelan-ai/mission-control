@@ -1,22 +1,22 @@
-"""Stille Delegation ist ein Bug (Live-Vorfall 2026-09-16).
+"""Silent delegation is a bug (live incident 2026-09-16).
 
-`mc delegate --description "..."` endete mit Exit 0, ohne Ausgabe und ohne
-angelegte Karte. Die Ursprungshypothese "$ wird von der Shell verschluckt"
-war falsch (empirisch widerlegt: ein `$` in der Beschreibung kommt unveraendert
-beim Server an). Die echte Ursache: `client._send` gab bei leerem 2xx-Body
-`None` zurueck, `_emit(None)` ist ein stiller No-Op, und `_cmd_delegate`
-endete mit `return 0`.
+`mc delegate --description "..."` ended with exit 0, without output and without
+a created card. The original hypothesis "$ is swallowed by the shell"
+was wrong (empirically refuted: a `$` in the description arrives unchanged
+at the server). The real cause: `client._send` returned `None` on an empty
+2xx body, `_emit(None)` is a silent no-op, and `_cmd_delegate`
+ended with `return 0`.
 
-Zwei Schichten schliessen das jetzt:
-  1. `_send` faellt hart bei leerem 2xx-Body (ausser der Aufrufer will
-     ausdruecklich keinen Body — `allow_empty`, z.B. die 204 von
-     `GET /tasks/next` als "kein Werk").
-  2. `_require_result` faengt den `null`-Body, der Schicht 1 passiert
-     (nicht leer, sondern wortwoertlich "null").
+Two layers close this now:
+  1. `_send` fails hard on an empty 2xx body (unless the caller explicitly
+     wants no body — `allow_empty`, e.g. the 204 of
+     `GET /tasks/next` as "no work").
+  2. `_require_result` catches the `null` body that passes layer 1
+     (not empty, but literally "null").
 
-Der Test faehrt einen echten lokalen HTTP-Server (kein Mock des HTTP-Layers)
-und prueft beide Richtungen plus die Gegenprobe, dass ein gueltiges Ergebnis
-weiterhin durchgeht und Exit 0 liefert.
+The test runs a real local HTTP server (no mock of the HTTP layer)
+and checks both directions plus the counter-check that a valid result
+still passes and yields exit 0.
 """
 
 import json
@@ -38,7 +38,7 @@ from mc_cli.errors import ServerError  # noqa: E402
 
 
 class _Handler(BaseHTTPRequestHandler):
-    """Antwortet mit dem Body/Status, den der jeweilige Test setzt."""
+    """Answers with the body/status that the respective test sets."""
 
     mode = "json201"
 
@@ -74,7 +74,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     do_PATCH = do_POST
 
-    def log_message(self, *args):  # Testlauf nicht zumuellen
+    def log_message(self, *args):  # do not clutter the test run
         pass
 
 
@@ -128,12 +128,12 @@ class _Args:
 
 @pytest.mark.parametrize("mode", ["empty201", "empty204"])
 def test_empty_body_is_not_a_silent_success(client, mode):
-    """Der Vorfall selbst: der Server bestaetigt, liefert aber nichts. Ein
-    Exit 0 waere eine Luege — es gibt keinen Beleg, dass eine Karte entstand."""
+    """The incident itself: the server confirms but delivers nothing. An
+    exit 0 would be a lie — there is no evidence that a card was created."""
     _Handler.mode = mode
     with pytest.raises(ServerError) as exc:
         client.request("POST", "/api/v1/x", body={"a": 1})
-    assert "leere Antwort" in str(exc.value)
+    assert "empty response" in str(exc.value)
     assert exc.value.exit_code == 2
 
 
@@ -141,15 +141,15 @@ def test_empty_body_is_not_a_silent_success(client, mode):
 
 
 def test_null_body_reaches_the_verb_and_is_caught_there(client):
-    """`null` ist NICHT leer und passiert `_send`. Genau diese Luecke schliesst
-    `_require_result` — ohne sie waere die zweite Schicht wirkungslos."""
+    """`null` is NOT empty and passes `_send`. Exactly this gap is closed by
+    `_require_result` — without it the second layer would be ineffective."""
     _Handler.mode = "null201"
     resp = client.request("POST", "/api/v1/x", body={"a": 1})
-    assert resp is None  # Schicht 1 laesst das durch, wie beabsichtigt
+    assert resp is None  # layer 1 lets this through, as intended
 
     with pytest.raises(ServerError) as exc:
         _require_result(resp, verb="mc delegate")
-    assert "unbelegt" in str(exc.value)
+    assert "unproven" in str(exc.value)
     assert exc.value.exit_code == 2
 
 
@@ -164,13 +164,13 @@ def test_valid_json_still_passes(client):
 
 
 def test_allow_empty_is_an_explicit_opt_in(client):
-    """Die 204 von `GET /tasks/next` heisst bewusst "kein Werk" — ein Aufrufer,
-    der das erwartet, darf `None` bekommen. Der Default bleibt hart."""
+    """The 204 of `GET /tasks/next` deliberately means "no work" — a caller
+    that expects this may get `None`. The default stays strict."""
     _Handler.mode = "empty204"
     assert client.request("POST", "/api/v1/x", allow_empty=True) is None
 
 
-# ── Das Verb selbst: Ende-zu-Ende ueber echtes HTTP ──────────────────────
+# ── The verb itself: end to end over real HTTP ───────────────────────────
 
 
 def test_delegate_fails_loudly_on_empty_body(client):
@@ -183,12 +183,12 @@ def test_delegate_fails_loudly_on_null_body(client):
     _Handler.mode = "null201"
     with pytest.raises(ServerError) as exc:
         _cmd_delegate(_Args(), client, _Cfg())
-    assert "unbelegt" in str(exc.value)
+    assert "unproven" in str(exc.value)
 
 
 def test_delegate_succeeds_with_real_receipt(client, capsys):
-    """Gegenprobe: mit echtem Ergebnis bleibt Exit 0 und die Kartennummer
-    steht auf stdout — die Fixes duerfen den Normalfall nicht brechen."""
+    """Counter-check: with a real result exit 0 stays and the card number
+    is on stdout — the fixes must not break the normal case."""
     _Handler.mode = "json201"
     rc = _cmd_delegate(_Args(), client, _Cfg())
     assert rc == 0
@@ -199,9 +199,9 @@ def test_delegate_succeeds_with_real_receipt(client, capsys):
 
 
 def test_require_result_is_not_a_noop():
-    """Mutation-Guard: waere `_require_result` ein Durchreicher, wuerde der
-    `null`-Fall wieder still mit 0 enden. Der Kontrastfall pinnt fest, dass
-    die Funktion bei `None` wirft und bei Inhalt durchlaesst."""
+    """Mutation guard: if `_require_result` were a pass-through, the
+    `null` case would again end silently with 0. The contrast case pins down that
+    the function raises on `None` and lets content through."""
     with pytest.raises(ServerError):
         _require_result(None, verb="mc delegate")
     payload = {"subtask_id": "s1"}
@@ -209,9 +209,9 @@ def test_require_result_is_not_a_noop():
 
 
 def test_shell_dollar_hypothesis_still_reaches_the_server(client):
-    """Die widerlegte Hypothese als Gegenprobe: ein `$` in der Beschreibung
-    kommt unveraendert an. Waere die Shell-Expansion die Ursache gewesen,
-    muesste hier $TOKEN fehlen — das Gegenteil wird festgehalten."""
+    """The refuted hypothesis as a counter-check: a `$` in the description
+    arrives unchanged. Had shell expansion been the cause,
+    $TOKEN would have to be missing here — the opposite is recorded."""
     _Handler.mode = "json201"
     seen = {}
 

@@ -1,80 +1,82 @@
-# ADR-006 — Jinja2-Template als Single Source of Truth für Agent-Config
+# ADR-006 — Jinja2 Template as the Single Source of Truth for Agent Config
 
 **Status:** Accepted
-**Datum:** 2025 (ursprünglich beim CLI-Bridge-Setup)
+**Date:** 2025 (originally during the CLI-bridge setup)
 **Scope:** Backend/Provisioning
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Jeder Agent hat mehrere Config-Dateien die auf verschiedenen Systemen existieren müssen:
-- `SOUL.md` — System-Prompt (Persönlichkeit, Rolle, Regeln)
-- `TOOLS.md` — Verfügbare API-Calls (gefiltert nach Scopes)
-- `HEARTBEAT.md` — Status-Protokoll für Gateway
-- `settings.json` — openclaude/claude Code Config (enabledPlugins, Model, systemPrompt)
-- `agent.env` — Environment Variables (MC_AGENT_TOKEN, CLAUDE_CONFIG_DIR)
-- `worker.sh` — Host-Worker-Loop (Legacy cli-bridge)
-- `MEMORY.md` — Knowledge-Base-Template
+## Context
 
-Diese existieren auf dem Host (`~/.openclaw/agents/{slug}/`) UND im Docker-Container (gemountet). Bei jeder Änderung an Agent-Konfiguration (Scopes, Skills, Model, Plugins, Soul) müssen mehrere Dateien konsistent aktualisiert werden.
+Every agent has several config files that have to exist on different systems:
+- `SOUL.md` — system prompt (personality, role, rules)
+- `TOOLS.md` — available API calls (filtered by scopes)
+- `HEARTBEAT.md` — status protocol for the gateway
+- `settings.json` — openclaude/claude Code config (enabledPlugins, model, systemPrompt)
+- `agent.env` — environment variables (MC_AGENT_TOKEN, CLAUDE_CONFIG_DIR)
+- `worker.sh` — host worker loop (legacy cli-bridge)
+- `MEMORY.md` — knowledge-base template
 
-Ursprünglich hardcoded, manuell editiert — schnell inkonsistent geworden. Besonders problematisch: Scope-Änderungen mussten manuell in TOOLS.md reflektiert werden (sonst hatte der Agent Curl-Commands für Endpoints die er nicht nutzen durfte).
+These exist on the host (`~/.openclaw/agents/{slug}/`) AND in the Docker container (mounted). With every change to the agent configuration (scopes, skills, model, plugins, soul), several files have to be updated consistently.
 
-## Entscheidung
+Originally hardcoded, edited manually — quickly became inconsistent. Particularly problematic: scope changes had to be reflected manually in TOOLS.md (otherwise the agent had curl commands for endpoints it was not allowed to use).
 
-**Alle Agent-Config-Dateien werden aus Jinja2-Templates gerendert.** Die Templates sind die **Single Source of Truth**, die Ausgabe-Dateien sind Artefakte.
+## Decision
 
-Templates liegen in `backend/templates/`:
-- `SOUL.md.j2` — nutzt `role`, `agent_name`, `scopes`, `board_context`
-- `HEARTBEAT.md.j2` — Status-Protokoll + Curl-Beispiele
-- `USER.md.j2` — Persona des Operators (für Agents)
-- `MEMORY.md.j2` — Memory-Struktur
+**All agent config files are rendered from Jinja2 templates.** The templates are the **single source of truth**, the output files are artifacts.
+
+Templates live in `backend/templates/`:
+- `SOUL.md.j2` — uses `role`, `agent_name`, `scopes`, `board_context`
+- `HEARTBEAT.md.j2` — status protocol + curl examples
+- `USER.md.j2` — persona of the operator (for agents)
+- `MEMORY.md.j2` — memory structure
 - `cli_agent_settings.json.j2` — openclaude/claude Code settings
 - `cli_agent.env.j2` — env vars
-- `cli_agent_worker.sh.j2` — worker.sh Loop (Legacy Host)
+- `cli_agent_worker.sh.j2` — worker.sh loop (legacy host)
 
-**Rendering-Trigger:**
-- `POST /agents` → `_provision_agent_background()` → alle Templates rendern
-- `PATCH /agents/{id}/config` → `sync_agent_config_to_gateway()` rendert + syncht via RPC
-- `POST /agents/{id}/provision` → volles Reprovisioning
-- `POST /agents/{id}/sync-config` → ausgewählte Dateien re-rendern
-- CLI-Bridge HTTP-Endpoint `/provision/{slug}` nutzt dieselben Templates
+**Rendering triggers:**
+- `POST /agents` → `_provision_agent_background()` → render all templates
+- `PATCH /agents/{id}/config` → `sync_agent_config_to_gateway()` renders + syncs via RPC
+- `POST /agents/{id}/provision` → full reprovisioning
+- `POST /agents/{id}/sync-config` → re-render selected files
+- The CLI-bridge HTTP endpoint `/provision/{slug}` uses the same templates
 
-**DB = Input, Templates = Logik, Dateien = Output.** Direkte File-Edits werden beim nächsten Reprovision überschrieben (siehe CLAUDE.md Warnung).
+**DB = input, templates = logic, files = output.** Direct file edits are overwritten on the next reprovision (see CLAUDE.md warning).
 
-## Alternativen
+## Alternatives
 
-- **A: Config direkt in DB als JSON speichern** → verworfen weil:
-  - Keine Git-Historie für Config-Änderungen
-  - Keine Code-Review für Änderungen am Inhalt (Prompts, Curl-Commands)
-  - Schwer testbar (SQL-Snapshots statt Text-Diffs)
-- **B: Python-Strings mit f-Format** → verworfen weil:
-  - Schlechte Lesbarkeit für 200+ Zeilen Markdown
-  - Kein Syntax-Highlighting
-  - Escaping-Hölle bei Curl-Beispielen
-- **C: Statische Files mit Placeholders** → verworfen weil Scope-Filtering (TOOLS.md Sections conditional) nicht möglich
-- **D: CLI-Templates manuell pflegen** → verworfen weil Drift zwischen Host und Gateway
+- **A: Store config directly in the DB as JSON** → rejected because:
+  - No git history for config changes
+  - No code review for changes to the content (prompts, curl commands)
+  - Hard to test (SQL snapshots instead of text diffs)
+- **B: Python strings with f-format** → rejected because:
+  - Poor readability for 200+ lines of Markdown
+  - No syntax highlighting
+  - Escaping hell with curl examples
+- **C: Static files with placeholders** → rejected because scope filtering (TOOLS.md sections conditional) is not possible
+- **D: Maintain CLI templates manually** → rejected because of drift between host and gateway
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **Versionierbarkeit**: Templates in Git, alle Änderungen nachvollziehbar
-- **Konsistenz**: Eine Änderung → alle Agents beim nächsten Reprovision konsistent
-- **Scope-Filtering**: `{% if 'tasks:write' in scopes %}...{% endif %}` → nur erlaubte Sektionen im Output
-- **Testbar**: Template-Rendering unit-testbar ohne DB
-- **Fallback**: Wenn Gateway-Sync fehlschlägt, lokale Templates als Backup
-- **Lesbarkeit**: Markdown + Jinja2 gut lesbar, kann von Menschen reviewed werden
+### Positive
+- **Versionability**: templates in git, all changes traceable
+- **Consistency**: one change → all agents consistent at the next reprovision
+- **Scope filtering**: `{% if 'tasks:write' in scopes %}...{% endif %}` → only allowed sections in the output
+- **Testable**: template rendering is unit-testable without a DB
+- **Fallback**: if the gateway sync fails, local templates as a backup
+- **Readability**: Markdown + Jinja2 is easy to read, can be reviewed by humans
 
-### Negativ
-- **Indirektion**: "Wo ändere ich X?" — nicht direkt im File, sondern im Template
-- **Reprovision-Pflicht**: Nach Template-Änderung muss jeder Agent neu provisioniert werden, sonst alte Version
-- **Template-Drift**: Wenn Templates + DB-Fields auseinandergehen (neuer Field im Model, Template weiss nichts), Rendering bricht
-- **Jinja2-Sandbox**: Keine Python-Logik im Template, kompliziertere Logik muss in Python vorher (Context-Prep)
-- **Whitespace-Probleme**: Jinja2 `{%-` vs `{%` Semantik ist subtil, wurden schon Bugs produziert (siehe feedback_claude_binary_agent.md)
+### Negative
+- **Indirection**: "Where do I change X?" — not directly in the file, but in the template
+- **Reprovision duty**: after a template change, every agent has to be reprovisioned, otherwise the old version stays
+- **Template drift**: if templates + DB fields diverge (new field in the model, template knows nothing about it), rendering breaks
+- **Jinja2 sandbox**: no Python logic in the template, more complicated logic has to go into Python beforehand (context prep)
+- **Whitespace problems**: Jinja2 `{%-` vs `{%` semantics are subtle, bugs have already been produced (see feedback_claude_binary_agent.md)
 
-## Referenzen
+## References
 
 - Templates: `backend/templates/*.j2`
 - Renderer: `backend/app/services/template_renderer.py`
-- CLI-Bridge nutzt: `scripts/cli-bridge.py:_provision_agent()` (lädt `backend/templates/`)
-- Warnung: `CLAUDE.md` — "Immer Template bearbeiten, nie direkt DB-PATCH"
-- Verwandt: ADR-009 (Scope-Separation), feedback_claude_binary_agent.md, feedback_soul_md_api_calls.md
+- CLI bridge uses: `scripts/cli-bridge.py:_provision_agent()` (loads `backend/templates/`)
+- Warning: `CLAUDE.md` — `"Immer Template bearbeiten, nie direkt DB-PATCH"` (German; "Always edit the template, never PATCH the DB directly") <!-- lang-de-ok -->
+- Related: ADR-009 (scope separation), feedback_claude_binary_agent.md, feedback_soul_md_api_calls.md

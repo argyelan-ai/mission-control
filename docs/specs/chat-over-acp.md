@@ -1,6 +1,6 @@
 # Chat over ACP — headless chat for ACP-driven agents
 
-Status: accepted 2026-09-13 (Mark: "alle Funktionen über die Chat-UI, kein Terminal-Tab bei ACP-Agenten"; Boss: Fehler müssen als sichtbares Ereignis im Chat landen).
+Status: accepted 2026-09-13 (operator: "all functions through the chat UI, no terminal tab for ACP agents"; boss agent: errors must land in the chat as a visible event).
 
 ## Problem
 
@@ -470,7 +470,7 @@ when a restart cannot resume the old one.
   one open when it RUNS, not when it was typed.
 - **Frontend** (`ChatNoticeCard`): `new_conversation` and
   `chat_started_fresh` share the label "New conversation started" / "Neues
-  Gespräch begonnen" and show the line's clock time in the app's one clock
+  Gespräch begonnen" (German UI label) and show the line's clock time in the app's one clock <!-- lang-de-ok -->
   format (`lib/clockTime`, with the day when it was not today);
   `new_conversation`'s sentence is "The previous conversation is saved." —
   none with `kept: false`. The card has an `action` slot for P4's "show

@@ -104,7 +104,7 @@ async def test_a_voice_clip_lands_as_its_transcript(async_session):
 
     with _channel_ours(), patch(
         "app.services.slack_voice.transcribe_event_audio", new_callable=AsyncMock,
-        return_value="Hallo Boss, bitte prüfe die Pipeline.",
+        return_value="Hello boss, please check the pipeline.",
     ) as stt:
         await ingest_slack_event(_voice_event(), adapter=adapter, session=async_session)
 
@@ -113,7 +113,7 @@ async def test_a_voice_clip_lands_as_its_transcript(async_session):
         (await async_session.exec(select(Message))).all()
     )
     assert len(msgs) == 1, "the voice message must be stored, exactly once"
-    assert msgs[0].body == "Hallo Boss, bitte prüfe die Pipeline."
+    assert msgs[0].body == "Hello boss, please check the pipeline."
     assert msgs[0].sender_type == "user", "a transcript is the operator speaking"
 
 
@@ -156,7 +156,7 @@ async def test_failed_transcription_tells_the_operator(async_session):
     msgs = list((await async_session.exec(select(Message))).all())
     assert msgs == [], "no transcript -> nothing to store"
     assert adapter.sent, "the operator must be told in the channel"
-    assert "Sprachnachricht" in adapter.sent[0][1]
+    assert "voice message" in adapter.sent[0][1]
 
 
 @pytest.mark.asyncio
@@ -247,4 +247,4 @@ def test_slack_preview_fallback_flags_truncation():
     file = _voice_event()["files"][0]
     file["transcription"]["preview"]["has_more"] = True
     text = slack_transcript_fallback(file)
-    assert "…" in text or "unvollständig" in text
+    assert "…" in text or "incomplete" in text

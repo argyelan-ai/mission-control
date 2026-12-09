@@ -62,7 +62,7 @@ no token is shared between two workers.
 2026-11-13 the agent poll holds every card for a paused agent
 (`agent_paused`), and the card waits until the operator sets it active. A
 card it already accepted runs on. The cut for good is resetting its token
-(see "Später ändern").
+(see "Changing it later").
 
 `scopes = []` means all scopes in MC. A worker therefore gets an explicit
 list. The flow needs `tasks:read`, `tasks:write`, `vault:read` and
@@ -212,7 +212,7 @@ token for a head.
   adds a network door and a token-per-request design. Not needed for the
   first worker; named in §9.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 - A worker's scopes, board and runtime are fields of its agent row and are
   changed with the existing agent routes. Resetting its token
@@ -252,7 +252,7 @@ token for a head.
 - A worker's token lives in the harness config on the worker's machine. That
   is the same trust as an agent's env file, on a machine MC does not manage.
 
-### Rückweg
+### Way back
 
 Remove `MC_MCP_WORKER` from the worker's MCP entry: the tools are gone at the
 next start. Reset the agent's token in MC: the access is gone at once. The

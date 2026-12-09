@@ -34,7 +34,7 @@ export type TaskUnit =
       /** Summed thinking time, or null when the harness recorded none. */
       ms: number | null;
       tools: ToolStep[];
-      /** Expanded unless the reader closed it (Ausführlich, or the newest
+      /** Expanded unless the reader closed it (Detailed, or the newest
        *  chapter of a live task while the view follows). */
       open: boolean;
     }

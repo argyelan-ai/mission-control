@@ -1,8 +1,8 @@
 /**
- * buildStages — die Modell-Ebenen-Gruppierung der Bühne v2 (Spec §2/§3):
- * ein laufendes Modell = eine Karte, mit Head + Worker als Mitgliedern.
- * Reine Funktion (keine Query/Hook-Abhängigkeit) — Fixtures aus
- * grouping.test.ts (gleiches Muster wie SlotStage.test.tsx).
+ * buildStages — the model-level grouping of stage v2 (spec §2/§3):
+ * one running model = one card, with head + worker as members.
+ * Pure function (no query/hook dependency) — fixtures from
+ * grouping.test.ts (same pattern as SlotStage.test.tsx).
  */
 import { describe, it, expect } from "vitest";
 import { buildStages } from "../FleetStage";

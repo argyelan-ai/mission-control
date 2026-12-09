@@ -152,7 +152,7 @@ backend/tests/test_bootstrap_auth.py: freecode
 backend/tests/test_bootstrap_gh_token.py: freecode
 backend/tests/test_bootstrap_recovery.py: freecode
 backend/tests/test_boss_orchestrator.py: sparky
-backend/tests/test_card_inbox_reply_rule.py: freecode, shakespeare, sparky
+backend/tests/test_card_inbox_reply_rule.py: sparky
 backend/tests/test_card_verbs_by_scope.py: sparky
 backend/tests/test_chat_adapter_tck.py: sparky
 backend/tests/test_chat_slack.py: freecode, sparky
@@ -198,7 +198,7 @@ backend/tests/test_phase2a_observability.py: sparky
 backend/tests/test_poll_blocked_grace_window.py: sparky
 backend/tests/test_provisioning_workspace_path.py: freecode
 backend/tests/test_recreate_propagation.py: sparky
-backend/tests/test_requires_git_workflow_flag.py: davinci, freecode
+backend/tests/test_requires_git_workflow_flag.py: freecode
 backend/tests/test_review_policy.py: sparky
 backend/tests/test_runtime_context_drift.py: sparky
 backend/tests/test_runtime_env_hermes.py: sparky
@@ -247,18 +247,13 @@ backend/tests/test_workspace_no_silent_fallback.py: davinci, freecode
 backend/tests/test_workspace_path_validation.py: freecode
 docker-compose.override.example.yml: freecode
 docker/mc-agent-base/Dockerfile: freecode
-docker/mc-agent-base/lib/context-detect.sh: davinci, shakespeare, sparky
 docker/mc-agent-base/lib/mc-pre-push.sh: freecode
 docker/mc-agent-base/lib/paste-verify.sh: sparky
 docker/mc-agent-base/lib/ui-detect.sh: sparky
-docker/mc-agent-base/recycler.sh: sparky
-docker/mc-claude-agent/Dockerfile: davinci, sparky
-docker/mc-claude-agent/lib/context-detect.sh: davinci, shakespeare, sparky
 docker/mc-claude-agent/lib/mc-pre-push.sh: freecode
 docker/mc-claude-agent/lib/paste-verify.sh: sparky
 docker/mc-claude-agent/lib/ui-detect.sh: sparky
 docker/mc-claude-agent/recycler.sh: sparky
-docker/mc-kimi-agent/lib/context-detect.sh: davinci, shakespeare, sparky
 docker/mc-kimi-agent/lib/mc-pre-push.sh: freecode
 docker/mc-kimi-agent/lib/paste-verify.sh: sparky
 docker/mc-kimi-agent/lib/ui-detect.sh: sparky
@@ -271,9 +266,6 @@ docker/omp-bridge/tests/test_native_tui.py: sparky
 docker/omp-bridge/tests/test_serve_loop.py: sparky
 docker/shared/poll.sh: freecode, sparky
 docs/ARCHITECTURE.md: davinci, freecode, shakespeare, sparky
-docs/agent-configuration-standard.md: davinci, freecode, shakespeare, sparky
-docs/archive/lifecycle-safety-watchdog-REPORT.md: sparky
-docs/archive/omp-runtime-REPORT.md: sparky
 docs/decisions/005-board-lead-first-dispatch.md: freecode
 docs/decisions/017-runtime-registry-db.md: sparky
 docs/decisions/019-claude-fleet-hybrid.md: davinci, freecode, shakespeare, sparky
@@ -294,7 +286,6 @@ docs/decisions/047-docker-socket-proxy.md: sparky
 docs/decisions/049-omp-native-tui-session.md: sparky
 docs/decisions/056-harness-provider-decoupling.md: sparky
 docs/decisions/073-sessions-chat-transcript-tailing.md: sparky
-docs/decisions/084-omp-acp-harness-property.md: freecode, sparky
 docs/decisions/README.md: sparky
 docs/setup/slack.md: freecode
 frontend-v2/src/app/runtimes/__tests__/cloud-usage.test.tsx: davinci, freecode, shakespeare, sparky
@@ -314,9 +305,6 @@ scripts/build-agent-images.sh: sparky
 scripts/cli-bridge.py: freecode
 scripts/context_detect.py: shakespeare, sparky
 scripts/init-mc-deliverables-dirs.sh: davinci, freecode, shakespeare, sparky
-scripts/mc-cli/mc_cli/commands.py: davinci, sparky
-scripts/mc-cli/mc_cli/config.py: davinci
-scripts/mc-cli/tests/test_config_priority.py: davinci
 scripts/mc-cli/tests/test_finish_preflight.py: sparky
 tools/generate-agent-map.py: freecode, sparky
 tools/record-pane-fixtures.sh: freecode

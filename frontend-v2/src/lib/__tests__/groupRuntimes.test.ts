@@ -56,9 +56,9 @@ describe("groupRuntimesByProvider", () => {
 });
 
 describe("isRuntimeBlockedByLocality", () => {
-  it("blockt NIE eine Cloud-Runtime fuer host-inplace Agenten (Boss/grok/kimi fahren produktiv Cloud)", () => {
-    // Regressionsschutz: ein Locality-Filter hier wuerde den laufenden Betrieb
-    // blockieren (Boss liesse sich nicht mehr von Opus auf Sonnet umschalten).
+  it("NEVER blocks a cloud runtime for host-inplace agents (boss/grok/kimi run cloud in production)", () => {
+    // Regression guard: a locality filter here would block the running operation
+    // (the boss could no longer be switched from Opus to Sonnet).
     const cloudRt = rt("opus", "Anthropic Pro/Max", { locality: "cloud" });
     expect(isRuntimeBlockedByLocality(cloudRt, true)).toBe(false);
   });
@@ -82,7 +82,7 @@ describe("isRuntimeBlockedByLocality", () => {
 
 // ── Slot-Runtime im Runtime-Picker (ADR-078) ────────────────────────────────
 describe("splitSlotRuntimes", () => {
-  it("zieht die Slot-Zeilen nach oben und lässt den Rest in Server-Reihenfolge", () => {
+  it("moves the slot rows up and leaves the rest in server order", () => {
     const list = [
       rt("opus", "Anthropic Pro/Max"),
       rt("box-a-slot", null, { is_slot: true }),
@@ -94,7 +94,7 @@ describe("splitSlotRuntimes", () => {
     expect(rest.map((r) => r.slug)).toEqual(["opus", "recipe-x"]);
   });
 
-  it("bleibt bei Listen ohne Slot-Zeile unverändert", () => {
+  it("stays unchanged for lists without a slot row", () => {
     const list = [rt("opus", "Anthropic Pro/Max"), rt("recipe-x", null)];
     const { slots, rest } = splitSlotRuntimes(list);
     expect(slots).toEqual([]);
@@ -103,11 +103,11 @@ describe("splitSlotRuntimes", () => {
 });
 
 describe("allowsRuntimeFallback", () => {
-  it("versteckt den Fallback bei omp — dort ist die Bindung Pflicht (Backend antwortet sonst 422)", () => {
+  it("hides the fallback for omp — there the binding is mandatory (the backend otherwise answers 422)", () => {
     expect(allowsRuntimeFallback("omp")).toBe(false);
   });
 
-  it("lässt den Fallback bei claude und den übrigen Harnessen stehen", () => {
+  it("keeps the fallback for claude and the other harnesses", () => {
     expect(allowsRuntimeFallback("claude")).toBe(true);
     expect(allowsRuntimeFallback("openclaude")).toBe(true);
     expect(allowsRuntimeFallback("kimi")).toBe(true);

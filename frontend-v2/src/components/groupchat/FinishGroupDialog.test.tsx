@@ -1,11 +1,11 @@
 /**
  * FinishGroupDialog — vitest (ADR-075, Nachtrag 22.08.2026).
  *
- * Der Kern, den diese Datei bewachen soll: Merken und Aufräumen sind zwei
- * getrennte Entscheidungen. Wer alles löscht, darf die Erkenntnis behalten.
+ * The core this file must guard: remembering and cleaning up are two
+ * separate decisions. Whoever deletes everything may keep the insight.
  *
- * `src/test-setup.ts` mockt next-intl gegen messages/en.json — geprüft werden
- * daher die englischen Beschriftungen.
+ * `src/test-setup.ts` mocks next-intl against messages/en.json — so the
+ * English labels are what gets checked.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -72,15 +72,15 @@ beforeEach(() => {
 });
 
 describe("FinishGroupDialog", () => {
-  it("steht auf Archivieren, nicht auf Löschen", async () => {
-    // Ein Dialog, der auf „endgültig löschen" vorausgewählt ist, wartet nur
-    // auf einen Fehlgriff — besonders auf dem Handy.
+  it("defaults to Archive, not to Delete", async () => {
+    // A dialog preselected to "delete permanently" is just waiting for
+    // a slip — especially on a phone.
     renderDialog();
     expect(screen.getByTestId("finish-action-archive")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("finish-action-delete_all")).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("merkt das Ergebnis und archiviert danach", async () => {
+  it("remembers the result and archives afterwards", async () => {
     const user = userEvent.setup();
     const { onChanged, onClose } = renderDialog();
 
@@ -94,8 +94,8 @@ describe("FinishGroupDialog", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("behält die Erkenntnis, wenn alles gelöscht wird", async () => {
-    // Das ist der eigentliche Punkt der ganzen Funktion.
+  it("keeps the insight when everything is deleted", async () => {
+    // That is the actual point of the whole feature.
     const user = userEvent.setup();
     const { onGone } = renderDialog();
 
@@ -103,7 +103,7 @@ describe("FinishGroupDialog", () => {
     await user.click(screen.getByTestId("finish-confirm"));
 
     await waitFor(() => expect(removeMock).toHaveBeenCalledWith("g1", "all"));
-    // Gemerkt wurde VOR dem Löschen — sonst wäre die Quelle beim Schreiben weg.
+    // Remembered BEFORE deleting — otherwise the source would be gone at write time.
     expect(memorizeMock).toHaveBeenCalled();
     expect(memorizeMock.mock.invocationCallOrder[0]).toBeLessThan(
       removeMock.mock.invocationCallOrder[0],
@@ -111,9 +111,9 @@ describe("FinishGroupDialog", () => {
     await waitFor(() => expect(onGone).toHaveBeenCalled());
   });
 
-  it("löscht nichts, wenn das Merken scheitert", async () => {
-    // Sonst verlöre man beides: die Notiz UND das Material, aus dem man sie
-    // hätte neu schreiben können.
+  it("deletes nothing when remembering fails", async () => {
+    // Otherwise one would lose both: the note AND the material it could
+    // have been rewritten from.
     const user = userEvent.setup();
     memorizeMock.mockRejectedValue(new Error("API 422: kein Ergebnis"));
     const { onGone } = renderDialog();
@@ -126,7 +126,7 @@ describe("FinishGroupDialog", () => {
     expect(onGone).not.toHaveBeenCalled();
   });
 
-  it("räumt ohne zu merken, wenn der Haken weg ist", async () => {
+  it("cleans up without remembering when the checkbox is off", async () => {
     const user = userEvent.setup();
     renderDialog();
 
@@ -138,7 +138,7 @@ describe("FinishGroupDialog", () => {
     expect(memorizeMock).not.toHaveBeenCalled();
   });
 
-  it("bietet die Memory-Felder nur an, solange gemerkt wird", async () => {
+  it("offers the memory fields only while remembering is on", async () => {
     const user = userEvent.setup();
     renderDialog();
 

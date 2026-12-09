@@ -55,7 +55,7 @@ SESSION_EFFORT_NOTES = {"omp": ("omp_session_default", "high")}
 
 #: Known API providers by endpoint domain -> (display name, cost kind when
 #: no role tag says otherwise). Ollama Cloud runs through the operator's
-#: subscription (D4: "über dein Ollama-Abo").
+#: subscription (D4: "via your Ollama subscription").
 _PROVIDERS: tuple[tuple[str, str, str | None], ...] = (
     ("ollama.com", "Ollama Cloud", "subscription"),
     ("x.ai", "xAI", None),
@@ -462,8 +462,8 @@ def api_capable(view: EngineView) -> bool:
 
 def blockers_for(view: EngineView, now: datetime | None = None) -> list[dict[str, Any]]:
     """Why a contestant cannot start NOW. ``blocking`` False = the test still
-    starts and waits (concept §3: "Box belegt → startet sobald frei",
-    "Modell läuft erst 6 min → startet 20:27")."""
+    starts and waits (concept §3: "Box busy → starts as soon as free",
+    "Model only running for 6 min → starts 20:27")."""
     now = now or c.now_utc()
     out: list[dict[str, Any]] = []
     if view.locality == "local":

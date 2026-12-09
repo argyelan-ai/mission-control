@@ -1,10 +1,12 @@
 # ADR-059 — Solo-Capability-aware Recipe Switching (Engine Control)
 
-**Status:** Superseded by ADR-077 (Solo-Capability über `sparkrun list`, TP-Override, `SparkRecipeSwitcher`); der Post-Launch-Prozess-Check `verify_spark_vllm_process_started` bleibt gültig und wird von ADR-077 weiterverwendet
-**Datum:** 2026-07-06
+**Status:** Superseded by ADR-077 (solo capability via `sparkrun list`, TP override, `SparkRecipeSwitcher`); the post-launch process check `verify_spark_vllm_process_started` remains valid and is reused by ADR-077
+**Date:** 2026-07-06
 **Scope:** Infra/Runtime · Backend/DB
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
+
+## Context
 
 The DGX Spark host has exactly **1 GPU** (GB10). `sparkrun` — the recipe CLI
 that drives vLLM containers on the Spark — ships multiple registry variants
@@ -33,7 +35,7 @@ recipe machinery had no concept of solo- vs. cluster-capable recipes.
    can die (OOM, bad flags) while the container itself stays "running",
    and the old check reported success anyway.
 
-## Entscheidung
+## Decision
 
 `sparkrun_manager.list_recipes()` now parses `tp` and `nodes` from the
 `sparkrun list` output and derives `solo_capable` against the **actual**
@@ -68,19 +70,19 @@ original incident's silent-failure mode — sparkrun exits 0 (fire-and-forget
 `--no-follow`), the container is "running", but nothing is actually
 listening.
 
-## Alternativen
+## Alternatives
 
-- **Hardcode `--tp 1` for every Spark launch.** Verworfen: breaks recipes
+- **Hardcode `--tp 1` for every Spark launch.** Rejected: breaks recipes
   that genuinely need `tp>1` and are correctly configured for it (once a
   second GPU is added, or on a different host); the whole point of ADR-048's
   host registry is that MC no longer assumes a single fixed box.
 - **Filter cluster-only recipes out of the dropdown entirely (no override).**
-  Verworfen: this hides the `@eugr`/`@community` variants completely even
+  Rejected: this hides the `@eugr`/`@community` variants completely even
   when a tp-downscale override might work fine (same weights, just built for
   a ray cluster by default) — better to attempt it and catch a real failure
   honestly via the readiness check than to guess it away.
 - **Predict tp-override feasibility from the `GPU-Mem` column instead of
-  attempting + verifying.** Verworfen: that column reports memory usage
+  attempting + verifying.** Rejected: that column reports memory usage
   *at the recipe's own declared tp*, not a directly comparable
   cross-variant total — trying to out-guess vLLM's own VRAM budgeting from a
   static list output is exactly the kind of "MC thinks it knows better than
@@ -88,9 +90,9 @@ listening.
   once. The actual launch + the new process-liveness check are the ground
   truth.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 - A recipe switch that can never succeed (multi-node) is rejected instantly
   instead of killing the running model first.
 - A recipe that's merely oversized for tp gets a best-effort, transparent
@@ -101,7 +103,7 @@ listening.
 - `/runtimes`' recipe dropdown now shows tp/nodes and visually flags
   non-solo-capable recipes before the operator even clicks one.
 
-### Negativ
+### Negative
 - The tp-override path is still best-effort — MC cannot statically prove a
   downscaled tp actually fits in VRAM; a bad override still costs an
   evict+relaunch cycle before the process check reports the failure.
@@ -114,9 +116,9 @@ listening.
   conservative single-GPU case rather than surfacing the uncertainty to the
   operator.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `backend/app/services/sparkrun_manager.py`,
+- Affected files: `backend/app/services/sparkrun_manager.py`,
   `backend/app/services/runtime_manager.py`,
   `backend/app/services/docker_agent_sync.py` (restart-path safety guard),
   `backend/tests/test_sparkrun_manager.py`,
@@ -124,10 +126,10 @@ listening.
   `backend/tests/test_agent_restart_never_targets_runtime_container.py`,
   `frontend-v2/src/lib/types.ts`, `frontend-v2/src/lib/api.ts`,
   `frontend-v2/src/components/shared/SparkRecipeSwitcher.tsx`
-- Verwandte ADRs: ADR-036 (`runtimes.launch_command`), ADR-048 (Host
+- Related ADRs: ADR-036 (`runtimes.launch_command`), ADR-048 (Host
   Registry — `get_host_gpu_count` is host-scoped through the same
   `ResolvedHost` chain), ADR-054 (Runtime Watcher, "Engine leads, MC
   follows" — the same principle behind not statically out-guessing VRAM
   feasibility), ADR-057 (Engine Control v0 autostart flag)
-- Auslöser: 2026-07-06 Spark solo-capability incident (`@eugr/qwen3.6-35b-a3b-fp8`
+- Trigger: 2026-07-06 Spark solo-capability incident (`@eugr/qwen3.6-35b-a3b-fp8`
   switch, "engine unreachable")

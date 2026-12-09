@@ -1,9 +1,9 @@
 # Boss Host-Agent Setup
 
-Boss läuft als macOS launchd-Job auf dem Host (nicht im Docker-Container).
-Echter `claude` Binary mit dem OAuth-Login des Operators + Opus 4.7.
+Boss runs as a macOS launchd job on the host (not in the Docker container).
+Real `claude` binary with the operator's OAuth login + Opus 4.7.
 
-## Architektur
+## Architecture
 
 ```
 Browser xterm.js
@@ -20,19 +20,19 @@ tmux -S ~/.mc/agents/boss-host/.tmux.sock attach -t boss-host
 ## Install
 
 ```bash
-# 1. Voraussetzungen
+# 1. Prerequisites
 brew install ttyd
 which claude   # $HOME/.local/bin/claude — official Anthropic Claude Code
 
-# 2. agent-Verzeichnis anlegen
+# 2. Create the agent directory
 mkdir -p ~/.mc/agents/boss-host/{claude-config,logs}
 
-# 3. SOUL.md + andere config-Dateien aus Container-Boss kopieren (oder via Backend bootstrap)
+# 3. Copy SOUL.md + other config files from the container Boss (or via backend bootstrap)
 cp ~/.mc/agents/boss/claude-config/{SOUL,TOOLS,USER,HEARTBEAT,MEMORY}.md \
    ~/.mc/agents/boss-host/claude-config/
 
-# 4. Token via Backend Bootstrap holen (INTERNAL_BOOTSTRAP_SECRET aus der
-#    Repo-.env — seit PR #404 Rex-Fix Pflicht, sonst 401)
+# 4. Fetch the token via backend bootstrap (INTERNAL_BOOTSTRAP_SECRET from the
+#    repo .env — mandatory since the PR #404 fix, otherwise 401)
 TOKEN=$(curl -sf "http://localhost:8000/api/v1/internal/bootstrap?agent_name=boss" \
         -H "Authorization: Bearer $(grep '^INTERNAL_BOOTSTRAP_SECRET=' /path/to/mission-control/.env | cut -d= -f2-)" \
         | python3 -c "import json,sys; print(json.load(sys.stdin)['MC_AGENT_TOKEN'])")
@@ -45,20 +45,20 @@ POLL_INTERVAL=10
 EOF
 chmod 600 ~/.mc/agents/boss-host/agent.env
 
-# 5. Scripts in den Runtime-Pfad kopieren (Repo → Runtime)
+# 5. Copy scripts to the runtime path (repo → runtime)
 cp docker/boss-host/{entrypoint,start-claude,poll}.sh ~/.mc/agents/boss-host/
 chmod +x ~/.mc/agents/boss-host/*.sh
 
-# 6. Launchd plists
+# 6. launchd plists
 cp docker/boss-host/com.openclaw.boss.plist ~/Library/LaunchAgents/
 cp docker/boss-host/com.openclaw.boss-ttyd.plist ~/Library/LaunchAgents/
 
-# 7. Aktivieren
+# 7. Activate
 launchctl load -w ~/Library/LaunchAgents/com.openclaw.boss.plist
 launchctl load -w ~/Library/LaunchAgents/com.openclaw.boss-ttyd.plist
 ```
 
-## Status pruefen
+## Check status
 
 ```bash
 launchctl list | grep openclaw.boss
@@ -67,11 +67,11 @@ tail ~/.mc/agents/boss-host/logs/poll.log
 curl -sI http://127.0.0.1:7681/   # ttyd
 ```
 
-## Stoppen / Rollback
+## Stopping / rollback
 
 ```bash
 launchctl unload ~/Library/LaunchAgents/com.openclaw.boss-ttyd.plist
 launchctl unload ~/Library/LaunchAgents/com.openclaw.boss.plist
-# Falls Container-Boss wieder rein soll: in docker/docker-compose.agents.yml
-# den mc-agent-boss Block wieder einkommentieren + docker compose up -d.
+# If the container Boss should come back: in docker/docker-compose.agents.yml
+# uncomment the mc-agent-boss block again + docker compose up -d.
 ```

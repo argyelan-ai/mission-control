@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * EntityIcon — v3: ersetzt Emoji-Glyphen durch Lucide-SVG-Icons.
+ * EntityIcon — v3: replaces emoji glyphs with Lucide SVG icons.
  *
- * Agenten-/Board-/Skill-Identitäten kommen als Emoji-String aus der DB
- * (Legacy). Diese Map übersetzt sie in die eckige SVG-Welt des Leitstands —
- * Variationsselektoren (U+FE0F) und Hauttöne (U+1F3FB–FF) werden vor dem
- * Lookup abgestreift. Unbekannte/fehlende Werte fallen auf `Bot` zurück.
- * Neue Board-Icons können auch direkt als Schlüssel ("rocket") gespeichert
- * werden — der Lookup akzeptiert beides.
+ * Agent/board/skill identities come as emoji strings from the DB
+ * (legacy). This map translates them into the angular SVG world of the control room —
+ * variation selectors (U+FE0F) and skin tones (U+1F3FB–FF) are stripped before
+ * the lookup. Unknown/missing values fall back to `Bot`.
+ * New board icons can also be stored directly as keys ("rocket") —
+ * the lookup accepts both.
  */
 
 import {
@@ -21,7 +21,7 @@ import {
   Pin, KeyRound, MoonStar, type LucideIcon,
 } from "lucide-react";
 
-// ── Emoji → Icon (DB-Realität + sinnvolle Deckung) ──────────────────────────
+// ── Emoji → icon (DB reality + sensible coverage) ───────────────────────────
 
 const EMOJI_TO_ICON: Record<string, LucideIcon> = {
   "🤖": Bot,
@@ -89,7 +89,7 @@ const EMOJI_TO_ICON: Record<string, LucideIcon> = {
   "🔑": KeyRound,
 };
 
-// ── Schlüssel → Icon (für neue, emoji-freie Speicherung) ────────────────────
+// ── Key → icon (for new, emoji-free storage) ────────────────────────────────
 
 const KEY_TO_ICON: Record<string, LucideIcon> = {
   bot: Bot,
@@ -130,11 +130,11 @@ const KEY_TO_ICON: Record<string, LucideIcon> = {
   sparkles: Sparkles,
 };
 
-/** Auswahl für Icon-Picker (stabile Reihenfolge) */
+/** Selection for the icon picker (stable order) */
 export const ENTITY_ICON_KEYS = Object.keys(KEY_TO_ICON);
 
 function normalize(raw: string): string {
-  // Variationsselektor U+FE0F, Hauttöne U+1F3FB–U+1F3FF, ZWJ-Bestandteile weg
+  // Variation selector U+FE0F, skin tones U+1F3FB–U+1F3FF, ZWJ components removed
   return raw
     .replace(/️/g, "")
     .replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "")
@@ -150,12 +150,12 @@ export function resolveEntityIcon(value?: string | null): LucideIcon {
 }
 
 interface EntityIconProps {
-  /** Emoji (Legacy-DB) oder Schlüssel ("rocket") */
+  /** Emoji (legacy DB) or key ("rocket") */
   value?: string | null;
   size?: number;
   className?: string;
   style?: React.CSSProperties;
-  /** Überschreibt die Farbe (Default: currentColor) */
+  /** Overrides the color (default: currentColor) */
   color?: string;
   strokeWidth?: number;
 }

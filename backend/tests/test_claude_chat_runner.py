@@ -77,9 +77,9 @@ def test_argv_rules():
 def test_prompt_cap_counts_bytes_not_chars():
     """Umlauts are two bytes: the cap is in bytes."""
     chars = runner.MAX_PROMPT_BYTES // 2 + 10
-    assert len("ä" * chars) < runner.MAX_PROMPT_BYTES  # fits by characters …
+    assert len("ä" * chars) < runner.MAX_PROMPT_BYTES  # fits by characters …  # lang-de-ok: non-ASCII test data
     with pytest.raises(ClaudeChatRunnerError) as e:
-        runner.compose_system_prompt("card", "ä" * chars)  # … not by bytes
+        runner.compose_system_prompt("card", "ä" * chars)  # … not by bytes  # lang-de-ok: non-ASCII test data
     assert e.value.code == "prompt_too_large"
     assert runner.compose_system_prompt("CARD", "PACKAGE") == "CARD\n\nPACKAGE"
     assert runner.compose_system_prompt(None, None) == ""
@@ -831,9 +831,9 @@ async def test_clear_in_a_further_chat_is_refused_not_typed(monkeypatch, word):
         await agent_chat_input.send_text(_Agent(), word, chat_id=str(uuid.uuid4()))
     assert calls == [] and opened == []
     # ``/clear`` takes an argument in Claude Code (``argumentHint: "[name]"``,
-    # 2.1.328): "/clear den Cache" still clears — refused too (item A2).
+    # 2.1.328): "/clear the cache" still clears — refused too (item A2).
     with pytest.raises(agent_chat_input.SessionCommandBlockedError):
-        await agent_chat_input.send_text(_Agent(), "/clear den Cache", chat_id=str(uuid.uuid4()))
+        await agent_chat_input.send_text(_Agent(), "/clear the cache", chat_id=str(uuid.uuid4()))
     assert opened == []
     # A message that only mentions the word is just text.
     await agent_chat_input.send_text(_Agent(), "please /clear it", chat_id=str(uuid.uuid4()))

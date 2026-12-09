@@ -174,7 +174,7 @@ class TestHelpRequest:
         )
 
         assert resp.status_code == 403
-        assert "verschachtelt" in resp.json()["detail"].lower()
+        assert "nested" in resp.json()["detail"].lower()
 
     async def test_agent_must_be_in_progress(self, client: AsyncClient):
         """409: agent has no active in_progress task."""

@@ -105,7 +105,7 @@ async def test_stop_preserves_assigned_agent_id():
         assert fresh.status == "blocked"
         assert fresh.run_control == "stopped"
         assert fresh.assigned_agent_id == agent.id, (
-            f"assigned_agent_id muss erhalten bleiben fuer Agent-Poll state=stopped! "
+            f"assigned_agent_id must be preserved for the agent poll state=stopped! "
             f"Got: {fresh.assigned_agent_id}"
         )
 
@@ -162,7 +162,7 @@ async def test_resume_restores_to_inbox_with_fresh_attempt_id():
         assert fresh.ack_at is None
         # The fix: assigned_agent_id is preserved throughout
         assert fresh.assigned_agent_id == agent.id, (
-            f"Resume muss assigned_agent_id behalten — sonst orphaned Task. "
+            f"Resume must keep assigned_agent_id — otherwise the task is orphaned. "
             f"Got: {fresh.assigned_agent_id}"
         )
         # dispatch_attempt_id is initially set in resume_task_run, but
@@ -193,7 +193,7 @@ async def test_resume_triggers_auto_dispatch():
             await resume_task_run(s, task.id, "mark")
 
     assert len(dispatch_calls) == 1, (
-        f"Resume muss auto_dispatch_task genau 1× rufen. Got: {dispatch_calls}"
+        f"Resume must call auto_dispatch_task exactly once. Got: {dispatch_calls}"
     )
     assert dispatch_calls[0][0] == task.id
     assert dispatch_calls[0][1] == board_id
@@ -221,5 +221,5 @@ async def test_stop_resume_roundtrip_preserves_agent():
         fresh = await s.get(Task, task.id)
         assert fresh.status == "inbox"
         assert fresh.assigned_agent_id == original_agent_id, (
-            "Nach stop+resume muss Task weiter demselben Agent gehoeren."
+            "After stop+resume the task must still belong to the same agent."
         )

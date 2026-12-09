@@ -1,22 +1,22 @@
 "use client";
 
 /**
- * Ein delegierter Auftrag im Verlauf — mit seinem eigenen Protokoll darin.
+ * A delegated job in the history - with its own log inside.
  *
- * Seit der Helfer-Zeile (N1) eine ruhige ZEILE in deren aufgeklappter Liste,
- * keine eigene Karte mehr: Zustandspunkt, Name, Auftrag, Dauer. Der Zustand
- * kommt aus `helpers.ts` (beobachtet, nie aus "hat ein Ergebnis").
+ * Since the helper row (N1) a quiet ROW in its expanded list,
+ * no longer a card of its own: state dot, name, job, duration. The state
+ * comes from `helpers.ts` (observed, never from "has a result").
  *
- * Vorher war ein Subagenten-Auftrag im Chat nur eine Werkzeug-Zeile ohne
- * Inhalt, weil sein Gespraech gar nicht im Hauptstrom steht: Claude Code
- * schreibt es in eine eigene Datei (live gemessen 22.08.2026 — 0 Zeilen mit
- * `isSidechain: true` im Hauptstrom, dafuer 679 Subagenten-Dateien auf der
- * Platte). Diese Karte holt es von dort, aber erst beim Aufklappen.
+ * Previously a subagent job in the chat was only a tool row without
+ * content, because its conversation is not in the main stream at all: Claude Code
+ * writes it to a file of its own (measured live 2026-08-22 - 0 lines with
+ * `isSidechain: true` in the main stream, but 679 subagent files on
+ * disk). This card fetches it from there, but only on expanding.
  *
- * Die Karte funktioniert VOLLSTAENDIG ohne Steckbrief: in knapp der Haelfte
- * der Faelle laesst sich der Lauf keinem Aufruf sicher zuordnen (siehe
- * `agentRuns.ts`). Dann zeigt sie, was im Aufruf selbst steht, und laesst den
- * Aufklapp-Knopf weg — statt einen fremden Verlauf anzubieten.
+ * The card works COMPLETELY without a profile: in just under half
+ * the cases the run cannot be reliably matched to a call (see
+ * `agentRuns.ts`). Then it shows what is in the call itself, and omits
+ * the expand button - instead of offering someone else's history.
  */
 
 import { useState } from "react";
@@ -44,7 +44,7 @@ function short(text: string): string {
   return line.length > DESC_MAX ? `${line.slice(0, DESC_MAX)}…` : line;
 }
 
-/** Ein Kind-Ereignis mit denselben Zeilen wie der Hauptverlauf. */
+/** A child event with the same rows as the main history. */
 function renderChild(ev: ChatEvent) {
   switch (ev.kind) {
     case "message":
@@ -60,10 +60,10 @@ function renderChild(ev: ChatEvent) {
   }
 }
 
-/** Der Zustandspunkt: "arbeitet" ist Info (aktive Arbeit), "fehlgeschlagen"
- *  eine Warnung (ein Helfer, nicht der Zug), "fertig" ist keine Nachricht
- *  und bleibt neutral — so steht pro Liste hoechstens eine Statusfarbe da,
- *  ausser es arbeitet einer UND einer scheiterte. */
+/** The state dot: "working" is info (active work), "failed" is
+ *  a warning (a helper, not the turn), "done" is not news
+ *  and stays neutral - so at most one status colour appears per list,
+ *  unless one is working AND one failed. */
 export const HELPER_DOT: Record<HelperState, string> = {
   working: STATUS_TEXT.info,
   done: C.textMuted,
@@ -88,9 +88,9 @@ export function AgentCard({
   ev: ToolEvent;
   run?: SubagentRun;
   agentId: string;
-  /** Zustand und Dauer dieses Helfers (aus `collectHelpers`). */
+  /** State and duration of this helper (from `collectHelpers`). */
   helper: HelperView;
-  /** Uhr der Zeile darueber — damit alle Zeilen dieselbe Zeit zeigen. */
+  /** Clock of the row above - so that all rows show the same time. */
   now?: Date;
 }) {
   const t = useTranslations("sessions");
@@ -98,21 +98,21 @@ export function AgentCard({
   const [expanded, setExpanded] = useState(false);
 
   const detail = (ev.detail ?? {}) as Record<string, unknown>;
-  /* Aus dem Steckbrief, sonst aus dem Aufruf. `ev.title` bleibt aussen vor —
-     der traegt bereits "Agent: " im Text, das gaebe eine Doppelung. */
-  // omp: ein Aufruf, mehrere Helfer — sein Auftragstext gehoert keinem davon
-  // allein, darum dort die Rolle statt eines geliehenen Texts.
+  /* From the profile, otherwise from the call. `ev.title` is left out -
+     it already carries "Agent: " in its text, which would double it. */
+  // omp: one call, several helpers - its job text belongs to none of them
+  // alone, hence the role there instead of a borrowed text.
   const job = ev.name === "task" ? helper.agent : run?.description ?? str(detail.description);
-  /* Vorne steht, was den Helfer unterscheidet: sein eigener Name, sonst sein
-     Auftrag. Der Typ ("general-purpose") steht bei fast allen gleich da und
-     sagt nichts — er kommt nur, wenn sonst nichts da ist. */
+  /* What comes first is what distinguishes the helper: its own name, otherwise its
+     job. The type ("general-purpose") is the same for almost all of them
+     and says nothing - it appears only if nothing else is there. */
   const ownName = helper.name ?? run?.name ?? str(detail.name);
   const name =
     ownName ?? job ?? run?.agentType ?? str(detail.subagent_type) ?? helper.agent
     ?? t("agentCardFallbackName");
   const description = ownName ? job : null;
   const seconds = helperElapsedSeconds(helper, now);
-  // K17: Dauern erst ab 1 min, immer in der Dauer-Form.
+  // K17: durations only from 1 min, always in the duration form.
   const duration = seconds != null && seconds >= 60 ? formatDuration(seconds, locale) : null;
 
   const history = useQuery({
@@ -167,8 +167,8 @@ export function AgentCard({
           />
         </button>
       ) : (
-        /* Kein sicher zugeordneter Lauf -> kein Aufklappen. Lieber karg als
-           das Protokoll eines fremden Auftrags anbieten. */
+        /* No reliably matched run -> no expanding. Better sparse than
+           offering the log of someone else's job. */
         <div
           data-testid="agent-card-static"
           className="w-full flex items-center gap-2 px-2 min-h-[44px] md:min-h-[34px]"

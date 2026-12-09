@@ -1,30 +1,30 @@
 "use client";
 
 /**
- * AutostartGroup — Cockpit-Gruppe „Autostart" (Spec §4.3). Schalter (Host-
- * Autostart, `PUT /hosts/{id}/autostart`) + Modellname (Mono), darunter EINE
- * Zeile mit dem letzten Versuch.
+ * AutostartGroup — cockpit group "Autostart" (spec §4.3). Switch (host
+ * autostart, `PUT /hosts/{id}/autostart`) + model name (mono), below it ONE
+ * line with the last attempt.
  *
- * Abweichung von der Spec-Formulierung ("Zeitleiste der letzten 3 Start-
- * Ereignisse"), dokumentiert im Team-Auftrag: `ActivityEvent` (routers/
- * activity.py, lib/types.ts) trägt kein `host_id`-Feld — es gibt keinen
- * Filter, mit dem sich "die letzten 3 Ereignisse dieser Box" bilden liessen,
- * ohne eine Korrelation zu raten, die HONESTY RULE verbietet. Die Fusszeile
- * fällt darum auf `HostAutostartStatus.last_attempt_at`/`last_result` zurück
- * (eine Zeile) — exakt der Fallback, den der Auftrag für diesen Fall nennt.
- * Der Log-Pfad aus dem Mockup entfällt ganz: kein Backend-Feld trägt ihn.
+ * Deviation from the spec wording ("timeline of the last 3 start
+ * events"), documented in the team brief: `ActivityEvent` (routers/
+ * activity.py, lib/types.ts) carries no `host_id` field — there is no
+ * filter with which "the last 3 events of this box" could be formed
+ * without guessing a correlation, which the HONESTY RULE forbids. The footer
+ * therefore falls back to `HostAutostartStatus.last_attempt_at`/`last_result`
+ * (one line) — exactly the fallback the brief names for this case.
+ * The log path from the mockup is dropped entirely: no backend field carries it.
  *
- * Team-Lead-Fund 06.09.2026 (Live-Sichtprüfung): `last_result` ist ein ganzer
- * Meldungssatz vom Backend ("Gestartet — DeepSeek … Gewichte laden dauert …
- * Logs: ~/.cache/…") — genau der Meldungstext, den die Spec für die Karte
- * verbietet und der auch im Cockpit zu lang ist. Die Zeile zeigt jetzt NUR
- * Zeit + ein Ergebnis-Wort (ok/failed), das aus `last_result` per
- * Schlüsselwort erkannt wird — kein Fliesstext, kein Log-Pfad. Lässt sich
- * kein sauberes Wort erkennen, bleibt nur die Zeit stehen.
+ * Team lead finding 06.09.2026 (live visual check): `last_result` is a whole
+ * message sentence from the backend ("Started — DeepSeek … loading weights takes …
+ * Logs: ~/.cache/…") — exactly the message text that the spec forbids for the card
+ * and that is too long in the cockpit as well. The line now shows ONLY
+ * time + a result word (ok/failed), recognised from `last_result` by
+ * keyword — no running text, no log path. If no clean word can be
+ * recognised, only the time remains.
  *
- * Wiederverwendet dieselbe Query/Mutation/No-Optimistic-Update-Regel, die vor
- * PR 6 im inzwischen entfernten `HostAutostartRow.tsx` (v1-Kartenfusszeile)
- * stand — derselbe Schlüssel lebt jetzt in `hostAutostartKey.ts`.
+ * Reuses the same query/mutation/no-optimistic-update rule that, before
+ * PR 6, stood in the now removed `HostAutostartRow.tsx` (v1 card footer)
+ * — the same key now lives in `hostAutostartKey.ts`.
  */
 
 import { useState } from "react";
@@ -36,8 +36,8 @@ import { api } from "@/lib/api";
 import { C, STATUS, STATUS_TEXT, alpha } from "@/lib/colors";
 import { hostAutostartKey } from "../../hostAutostartKey";
 
-/** Mono, locale-unabhängig — "09/05 07:47" statt eines lokalisierten Satzes
- *  mit Komma/AM-PM (der Meldungstext, den die Spec verbietet). */
+/** Mono, locale-independent — "09/05 07:47" instead of a localised sentence
+ *  with comma/AM-PM (the message text that the spec forbids). */
 function compactWhen(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -47,8 +47,8 @@ function compactWhen(iso: string): string {
 const FAIL_RE = /fail|error|fehler|gescheitert|abgebrochen|exit \d/i;
 const OK_RE = /\bok\b|started|gestartet|ready|bereit|success|erfolgreich/i;
 
-/** Ein Wort aus dem Meldungssatz erkennen, nie ihn zeigen. `null` = kein
- *  sauberer Status erkennbar — dann bleibt nur die Zeit stehen. */
+/** Recognise a word from the message sentence, never show it. `null` = no
+ *  clean status recognisable — then only the time remains. */
 function resultWord(result: string): "ok" | "failed" | null {
   if (FAIL_RE.test(result)) return "failed";
   if (OK_RE.test(result)) return "ok";

@@ -142,7 +142,7 @@ async def test_raise_notice_survives_send_failure(make_board, make_task):
 
 @pytest.mark.asyncio
 async def test_raise_notice_logs_warning_when_not_delivered(make_board, make_task, caplog):
-    """Pruefbericht Punkt 5: send_report can return (False, []) without
+    """review report point 5: send_report can return (False, []) without
     raising (e.g. telegram_reports_enabled=False) — that must not vanish
     silently, a warning must be logged."""
     from app.services.operator_notices import raise_notice
@@ -167,7 +167,7 @@ async def test_raise_notice_logs_warning_when_not_delivered(make_board, make_tas
 async def test_raise_notice_anti_spam_marker_skips_second_report_in_window(
     make_board, make_task,
 ):
-    """Pruefbericht Punkt 4: within the same TTL window, a second
+    """review report point 4: within the same TTL window, a second
     raise_notice() call for the SAME action_type on the SAME card must
     still emit the audit event, but must NOT send a second report."""
     from app.services.operator_notices import raise_notice
@@ -318,7 +318,7 @@ async def test_retract_clears_collective_marker_even_with_other_type_active(
 
 
 # ── ASCII sharpened: exercise a REAL call site's f-strings, not a ───────
-# hand-written ASCII literal (Pruefbericht Punkt 6.3 — task_runner.py's
+# hand-written ASCII literal (review report point 6.3 — task_runner.py's
 # real title previously slipped in an em-dash that a synthetic literal
 # would never catch).
 
@@ -349,7 +349,7 @@ async def test_dispatch_escalation_notice_text_is_ascii(make_board, make_agent, 
          patch("app.services.activity.broadcast", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             await task_runner._create_dispatch_approval(
-                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
             )
 
     send.assert_awaited_once()
@@ -381,7 +381,7 @@ async def test_review_stuck_notice_text_is_ascii(fake_redis, make_board, make_ta
     assert text.isascii(), f"notice report text must be ASCII: {text!r}"
 
 
-# ── Dedup markers in the notice path (Pruefbericht Punkt 8) ─────────────
+# ── Dedup markers in the notice path (review report point 8) ─────────────
 # The notice-only branch must not accidentally skip the EXISTING Redis
 # dedup that used to gate the Approval creation — that dedup is the whole
 # anti-spam anchor (2h/4h/24h cooldowns per card).
@@ -558,7 +558,7 @@ async def test_dependency_zombie_notice_path_still_sets_dedup_marker(
 
 
 # ── Silent-card watchdog treats notice_active like a pending Approval ───
-# (Pruefbericht B1, high severity: without this, a card silenced today by
+# (review report B1, high severity: without this, a card silenced today by
 # an open review_stuck notice gets LOUDER — stage-1 notify fires anyway —
 # once the flag is on.)
 
@@ -611,7 +611,7 @@ async def test_silent_card_stage1_skips_when_notice_active(
     )
 
 
-# ── Retraction in the notice path (Pruefbericht B2 / Punkt 2) ───────────
+# ── Retraction in the notice path (review report B2 / point 2) ───────────
 
 
 @pytest.mark.asyncio
@@ -653,7 +653,7 @@ async def test_lead_escalation_retraction_when_notice_active(
         async with _session() as s:
             await raise_notice(
                 s, action_type="lead_escalation", task=task,
-                title="ESKALATION STUFE 2", body="Lead reagiert nicht",
+                title="ESKALATION STUFE 2", body="Lead not responding",
                 agent_id=lead.id,
             )
 
@@ -684,7 +684,7 @@ async def test_lead_escalation_retraction_when_notice_active(
     assert retraction_events, "must emit operator.notice_retracted"
     retract_send.assert_awaited_once()
     retract_text = retract_send.call_args.args[0]
-    assert "Entwarnung" in retract_text
+    assert "All clear" in retract_text
 
     assert await notice_active(task.id) is False, "marker must be deleted"
 
@@ -719,7 +719,7 @@ async def test_dispatch_escalation_notice_only_when_flag_on(
          patch("app.services.activity.broadcast", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             await task_runner._create_dispatch_approval(
-                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
             )
 
     assert await _approvals(task.id, "dispatch_escalation") == [], (
@@ -757,7 +757,7 @@ async def test_dispatch_escalation_creates_approval_when_flag_off(
          patch("app.services.activity.broadcast", new_callable=AsyncMock):
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             await task_runner._create_dispatch_approval(
-                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
             )
 
     approvals = await _approvals(task.id, "dispatch_escalation")

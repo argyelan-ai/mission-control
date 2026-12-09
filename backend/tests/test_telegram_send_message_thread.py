@@ -1,9 +1,9 @@
-"""send_message um message_thread_id + disable_notification erweitern (P2.3).
+"""Extend send_message by message_thread_id + disable_notification (P2.3).
 
-Der fehlende erste Parameter ist der belegte Grund, warum Jarvis' Antwort im
-Hauptchat landete statt im Thema (Live-Befund 27.07.). Diese Tests fahren ohne
-Netz: der httpx-Client wird gefaelscht, wir pruefen nur das erzeugte Payload.
-Bestehende Aufrufer duerfen sich nicht aendern → Default-Werte.
+The missing first parameter is the proven reason why Jarvis's answer ended up in
+the main chat instead of the topic (live finding 27.07.). These tests run without a
+network: the httpx client is faked, we only check the generated payload.
+Existing callers must not change → default values.
 """
 import pytest
 
@@ -49,8 +49,8 @@ async def test_send_message_forwards_thread_id_and_silence(capture):
 
 @pytest.mark.asyncio
 async def test_send_message_defaults_are_backward_compatible(capture):
-    """Ohne die neuen Argumente bleibt das Payload byte-identisch zu vorher —
-    kein message_thread_id, kein disable_notification."""
+    """Without the new arguments the payload stays byte-identical to before —
+    no message_thread_id, no disable_notification."""
     mid = await telegram_bot.send_message("hallo")
     assert mid == 42
     assert "message_thread_id" not in capture.data
@@ -59,7 +59,7 @@ async def test_send_message_defaults_are_backward_compatible(capture):
 
 @pytest.mark.asyncio
 async def test_send_message_general_topic_zero_is_omitted(capture):
-    """Das Allgemein-Thema (Sentinel 0) darf nicht als message_thread_id gesendet
-    werden — 0 ist kein gueltiges Telegram-Thema. Der Parameter faellt weg."""
+    """The General topic (sentinel 0) must not be sent as message_thread_id
+    — 0 is not a valid Telegram topic. The parameter is dropped."""
     await telegram_bot.send_message("System: watchdog", message_thread_id=0)
     assert "message_thread_id" not in capture.data

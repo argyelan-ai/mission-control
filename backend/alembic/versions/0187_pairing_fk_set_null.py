@@ -2,7 +2,7 @@
 
 0185 created host_pairing_codes.host_id as a plain FK to hosts.id with no
 ondelete clause (NO ACTION in Postgres). A pairing code for a pre-created
-host (the "vor-erstelltes Gerät" case — see 0185's docstring) then blocks
+host (the "pre-created device" case — see 0185's docstring) then blocks
 DELETE /api/v1/hosts/{id} with a raw 500 the moment that host has ever had
 a pairing code minted for it, instead of the clean 404/409 the rest of the
 API returns for foreign-key conflicts.

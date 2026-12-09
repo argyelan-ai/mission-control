@@ -84,7 +84,7 @@ describe("RuntimeDetailPanel", () => {
     expect(screen.queryByText(/probe timed out/)).not.toBeInTheDocument();
   });
 
-  // Rezept-Umschalter (Vertrag 02.09.2026): dieselbe Quelle wie die Kachel.
+  // Recipe switcher (contract 2026-09-02): same source as the tile.
   it("host-bound runtime: shows the box recipe switcher fed by GET /hosts/{id}/recipes", async () => {
     const recipes = vi.spyOn(api.hosts, "recipes").mockResolvedValue([{
       slug: "recipe-x", display_name: "Recipe X", engine: "lmstudio", topology: { nodes: 1 }, port: 1234,
@@ -190,28 +190,28 @@ describe("RuntimeDetailPanel", () => {
       host: { id: "box-a", slug: "box-a", display_name: "BOX-A" },
     });
 
-    it("zeigt Modell, Endpunkt und den Hinweis — aber keine Knöpfe", async () => {
+    it("shows model, endpoint and the hint — but no buttons", async () => {
       const recipes = vi.spyOn(api.hosts, "recipes").mockResolvedValue([]);
       renderWithQuery(<RuntimeDetailPanel open runtime={slot} onClose={() => {}} />);
 
-      // Modell: nur Anzeige, kein Stift (die Zeile folgt der Engine).
+      // Model: display only, no pencil (the row follows the engine).
       expect(await screen.findByText("recipe-x")).toBeInTheDocument();
       expect(screen.queryByTitle("Edit model")).not.toBeInTheDocument();
-      // Endpunkt — was ein Agent tatsächlich anspricht.
+      // Endpoint — what an agent actually talks to.
       expect(screen.getByText("http://192.0.2.10:8000/v1")).toBeInTheDocument();
       expect(
         screen.getByText(
           "This row is never started or stopped — it only shows what the box answers with."
         )
       ).toBeInTheDocument();
-      // Keine Steuerung, kein Rezept-Umschalter, kein Autostart.
+      // No controls, no recipe switcher, no autostart.
       expect(screen.queryByTitle("Start")).not.toBeInTheDocument();
       expect(screen.queryByTitle("Stop")).not.toBeInTheDocument();
       expect(screen.queryByText("Automation")).not.toBeInTheDocument();
       await waitFor(() => expect(recipes).not.toHaveBeenCalled());
     });
 
-    it("listet die gebundenen Agenten", async () => {
+    it("lists the bound agents", async () => {
       vi.spyOn(api.hosts, "recipes").mockResolvedValue([]);
       vi.spyOn(api.runtimes.db, "agents").mockResolvedValue({
         runtime_slug: "box-a-slot",

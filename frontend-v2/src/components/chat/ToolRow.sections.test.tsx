@@ -34,7 +34,7 @@ describe("ToolRow — spec A", () => {
     expect(dot).toHaveAttribute("aria-label", "failed");
     const style = stepFailedStyle(STEP_FAILED_TONE);
     expect(dot.style.background).toBe(style.dot);
-    expect(screen.getByText("Edit index.html").style.color).toBe(style.title);
+    expect(screen.getByText("Edit").style.color).toBe(style.title);
   });
 
   it("the recommended tone is ocker with a neutral title; the red look is one switch away", () => {
@@ -72,7 +72,7 @@ describe("ToolRow — spec A", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("liveOutput={false}: neither live output nor Ausführlich opens the row by itself", () => {
+  it("liveOutput={false}: neither live output nor Verbose opens the row by itself", () => {
     const store = createToolOutputStore();
     store.set({ "tu-1": { kind: "tool_output", uuid: null, ts: "x", toolUseId: "tu-1", text: "streaming…" } });
     render(

@@ -1,49 +1,49 @@
 #!/bin/bash
-# entrypoint.sh — Boss-Host PID 1 (gestartet von launchd, com.openclaw.boss).
+# entrypoint.sh — Boss host PID 1 (started by launchd, com.openclaw.boss).
 #
-# Erstellt tmux-Session 'boss-host' mit zwei Windows:
-#   Window 0 'claude' — start-claude.sh in Loop (auto-restart bei Crash, 5s Backoff)
-#   Window 1 'poll'   — der GETEILTE poll.sh (docker/shared/poll.sh) im comm_v2-
-#                       Nudge-Modus, HTTP-Poll an localhost:8000
+# Creates tmux session 'boss-host' with two windows:
+#   Window 0 'claude' — start-claude.sh in a loop (auto-restart on crash, 5s backoff)
+#   Window 1 'poll'   — the SHARED poll.sh (docker/shared/poll.sh) in comm_v2
+#                       nudge mode, HTTP poll against localhost:8000
 #
-# comm_v2 (2026-07-27): Boss laeuft jetzt auf der geteilten poll.sh statt einer
-# eigenen Kopie — dieselbe Nudge+Pull-Zustellung wie die Docker-Fleet und der
-# kimi-host. Die Host-Besonderheiten (kein /home/agent, tmux-Session heisst
-# 'boss-host' obwohl agent.env AGENT_NAME=boss setzt, native claude statt
-# openclaude) werden ausschliesslich per Env-Override unten gesetzt — die
-# poll.sh selbst bleibt unveraendert. Vorbild: docker/kimi-host/entrypoint.sh.
+# comm_v2 (2026-07-27): Boss now runs on the shared poll.sh instead of its
+# own copy — the same nudge+pull delivery as the Docker fleet and the
+# kimi-host. The host specifics (no /home/agent, tmux session is called
+# 'boss-host' although agent.env sets AGENT_NAME=boss, native claude instead of
+# openclaude) are set exclusively via env overrides below — poll.sh itself
+# stays unchanged. Model: docker/kimi-host/entrypoint.sh.
 #
-# Watchdog: alle 30s prueft ob tmux-Session noch lebt; wenn nicht → neustart.
-# Pendant zum Container entrypoint.sh, aber ohne Bootstrap (Token kommt aus
-# agent.env, das von B1 angelegt wurde).
+# Watchdog: every 30s checks whether the tmux session is still alive; if not → restart.
+# Counterpart to the container entrypoint.sh, but without bootstrap (the token comes from
+# agent.env, which was created by B1).
 
 set -eu
 
 SESSION="boss-host"
 BASE="$HOME/.mc/agents/boss-host"
 
-# Stabiler Agent-Checkout statt Operator-Checkout (Problemklasse "haengt am
-# zufaelligen Branch", 3. Inkarnation 2026-07-30): poll.sh, Adapter-Libs und
-# Boss' Arbeitsverzeichnis kommen aus einem dedizierten, auf origin/main
-# gepinnten Checkout (~/.mc/checkouts/mission-control, konfigurierbar via
-# MC_CHECKOUT_PATH/MC_CHECKOUT_REF) — nie aus dem Checkout, in dem der
-# Operator gerade entwickelt. Bootstrap-Henne/Ei: beim allerersten Start
-# existiert der Checkout noch nicht, darum liegt ensure-checkout.sh im
-# Operator-Checkout (MC_REPO_PATH) und rendert/klont den stabilen.
+# Stable agent checkout instead of the operator checkout (problem class "hangs on a
+# random branch", 3rd incarnation 2026-07-30): poll.sh, adapter libs and
+# Boss' working directory come from a dedicated checkout pinned to origin/main
+# (~/.mc/checkouts/mission-control, configurable via
+# MC_CHECKOUT_PATH/MC_CHECKOUT_REF) — never from the checkout the operator is
+# currently developing in. Bootstrap chicken-and-egg: on the very first start
+# the checkout does not exist yet, so ensure-checkout.sh lives in the
+# operator checkout (MC_REPO_PATH) and renders/clones the stable one.
 ENSURE="${MC_REPO_PATH:-$HOME/Workspace/Projects/mission-control}/docker/shared/ensure-checkout.sh"
 if [ -x "$ENSURE" ] || [ -f "$ENSURE" ]; then
     REPO="$(bash "$ENSURE")"
 else
-    # Aeltere Installation ohne ensure-checkout.sh: alter Pfad als Fallback.
+    # Older installation without ensure-checkout.sh: old path as fallback.
     REPO="${MC_REPO_PATH:-$HOME/Workspace/Projects/mission-control}"
 fi
-# Trust-Dialog fuer Boss' Arbeitsverzeichnis pre-akzeptieren (Vorfall 18.08.2026).
-# Boss unsetzt CLAUDE_CONFIG_DIR (start-claude.sh: OAuth-Keychain liegt unter
-# ~/.claude/) und liest darum die Operator-Config ~/.claude.json. Stand dort fuer
-# den gepinnten Checkout kein akzeptierter Trust-Eintrag, blieb Boss nach JEDEM
-# Neustart im interaktiven "Is this a project you trust?"-Dialog stehen — ohne
-# Transkript, ohne Modell, ohne Poll. Nur dieses eine Flag setzen, Rest der Datei
-# unangetastet, atomarer Write (der Operator arbeitet in derselben Datei).
+# Pre-accept the trust dialog for Boss' working directory (incident 2026-08-18).
+# Boss unsets CLAUDE_CONFIG_DIR (start-claude.sh: OAuth keychain lives under
+# ~/.claude/) and therefore reads the operator config ~/.claude.json. If it held
+# no accepted trust entry for the pinned checkout, Boss got stuck after EVERY
+# restart in the interactive "Is this a project you trust?" dialog — without a
+# transcript, without a model, without poll. Set only this one flag, leave the rest of
+# the file untouched, atomic write (the operator works in the same file).
 MC_TRUST_REPO="$REPO" python3 - <<'PY' || echo "[entrypoint] warn: konnte Trust-Dialog nicht pre-akzeptieren"
 import json, os, tempfile
 
@@ -75,9 +75,9 @@ TMUX_SOCKET="$BASE/.tmux.sock"
 
 mkdir -p "$LOG_DIR"
 
-# agent.env in entrypoint-Scope sourcen, damit tmux/claude/poll alle die
-# MC_API_URL + MC_AGENT_TOKEN env-Vars erben. Ohne das muss claude im
-# laufenden Task manuell `source agent.env` aufrufen (siehe E2 Smoke-Test).
+# Source agent.env in the entrypoint scope so tmux/claude/poll all inherit the
+# MC_API_URL + MC_AGENT_TOKEN env vars. Without it claude would have to call
+# `source agent.env` manually in the running task (see E2 smoke test).
 ENV_FILE="$BASE/agent.env"
 if [ -f "$ENV_FILE" ]; then
     set -a
@@ -86,19 +86,19 @@ if [ -f "$ENV_FILE" ]; then
     set +a
 fi
 
-# ── comm_v2 Host-Overrides fuer die geteilte poll.sh ──────────────────────────
-# Werden VOR dem tmux-Server-Start exportiert; der frische Server (kill-server
-# unten) erbt sie und vererbt sie an beide Windows.
-#   AGENT_NAME=boss-host  — SESSION_NAME in poll.sh MUSS auf die tmux-Session
-#     'boss-host' zeigen. agent.env setzt AGENT_NAME=boss (Backend-Identitaet
-#     laeuft ueber MC_TOKEN, nicht ueber AGENT_NAME) → hier ueberschreiben,
-#     sonst zielen alle capture-pane/paste-buffer auf eine leere Session 'boss'.
-#   PANE_UI_OVERRIDE=claude — Boss faehrt das native Anthropic-`claude`, das den
-#     bracketed-paste-End-Marker BRAUCHT (Bug 14). Ohne Override wuerde die
-#     Heuristik claude-cli 2.1.x als openclaude fehldeuten (ui-detect.sh).
-#   Pfade → $BASE statt /home/agent (existiert auf dem Host nicht).
-#   POLL_LIB_DIR → Repo-Checkout (die TCK-geprueften Adapter-Libs), keine Host-Kopie.
-#   MSG_DELIVERY_MODE=nudge — Fleet-Standard: nur ein Weckruf, Inhalt via `mc inbox`.
+# ── comm_v2 host overrides for the shared poll.sh ─────────────────────────────
+# Exported BEFORE the tmux server starts; the fresh server (kill-server
+# below) inherits them and passes them on to both windows.
+#   AGENT_NAME=boss-host  — SESSION_NAME in poll.sh MUST point to the tmux session
+#     'boss-host'. agent.env sets AGENT_NAME=boss (backend identity
+#     runs via MC_TOKEN, not AGENT_NAME) → override here,
+#     otherwise all capture-pane/paste-buffer calls target an empty session 'boss'.
+#   PANE_UI_OVERRIDE=claude — Boss runs the native Anthropic `claude`, which
+#     NEEDS the bracketed-paste end marker (bug 14). Without the override the
+#     heuristic would misread claude-cli 2.1.x as openclaude (ui-detect.sh).
+#   Paths → $BASE instead of /home/agent (does not exist on the host).
+#   POLL_LIB_DIR → repo checkout (the TCK-verified adapter libs), no host copy.
+#   MSG_DELIVERY_MODE=nudge — fleet default: only a wake-up call, content via `mc inbox`.
 export AGENT_NAME="boss-host"
 export MC_API_URL="${MC_API_URL:-http://localhost:8000}"
 export PANE_UI_OVERRIDE="claude"
@@ -113,10 +113,10 @@ export COMMENTS_PROMPT_FILE="$BASE/.new-comments-prompt.txt"
 export MC_CONTEXT_ENV_PATH="${MC_CONTEXT_ENV_PATH:-$BASE/mc-context.env}"
 export POLL_LIB_DIR="$REPO/docker/mc-agent-base/lib"
 
-# Vorhandenen Server auf diesem Socket komplett killen (nicht nur die Session):
-# ein aus einem frueheren Boot ueberlebender tmux-Server haette die ALTEN Env-
-# Vars global gecacht und wuerde sie neuen Windows vererben — die Overrides oben
-# griffen dann nicht. kill-server erzwingt einen frischen Server mit dieser Env.
+# Kill any existing server on this socket completely (not just the session):
+# a tmux server surviving from an earlier boot would have cached the OLD env
+# vars globally and pass them on to new windows — the overrides above
+# would then not take effect. kill-server forces a fresh server with this env.
 tmux -S "$TMUX_SOCKET" kill-server 2>/dev/null || true
 
 # tmux-Konfig (mouse off → xterm.js Browser-Selection funktioniert nativ)
@@ -130,9 +130,9 @@ TMUX_EOF
 
 start_tmux() {
     # Window 0: claude in Auto-Restart-Loop (KEIN tee — destroys PTY).
-    # -c "$REPO": claude startet IM stabilen Checkout (statt cwd / oder dem
-    # Operator-Checkout) — Statusline zeigt main, relative Pfade treffen den
-    # deployten Code-Stand.
+    # -c "$REPO": claude starts IN the stable checkout (instead of cwd / or the
+    # operator checkout) — statusline shows main, relative paths hit the
+    # deployed code state.
     tmux -S "$TMUX_SOCKET" -f "$TMUX_CONF" new-session -d -s "$SESSION" -n "claude" -c "$REPO" \
         "while true; do $BASE/start-claude.sh; echo '[entrypoint] claude exited, restart in 5s...'; sleep 5; done"
 
@@ -170,8 +170,8 @@ restart_claude_window() {
 }
 
 # PID 1 Watchdog: tmux-Server UND einzelne Windows am Leben halten.
-# Session-Check allein reicht nicht — wenn nur Window 1 (poll) stirbt,
-# bleibt die Session bestehen, aber Tasks haengen (kein Dispatch).
+# A session check alone is not enough — if only window 1 (poll) dies,
+# the session survives but tasks hang (no dispatch).
 while true; do
     sleep 30
     if ! tmux -S "$TMUX_SOCKET" has-session -t "$SESSION" 2>/dev/null; then

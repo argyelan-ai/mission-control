@@ -212,11 +212,11 @@ def test_pick_image_for_harness_falls_back_to_runtime():
 
 def test_detect_image_change_harness_axis():
     rt = _mk_runtime_obj(runtime_type="cloud")
-    # gleicher Provider, Harness omp -> openclaude = Image-Wechsel
+    # same provider, harness omp -> openclaude = image change
     assert detect_image_change(rt, rt, old_harness="omp", new_harness="openclaude") is True
-    # gleicher Provider, gleiches Harness = kein Wechsel
+    # same provider, same harness = no switch
     assert detect_image_change(rt, rt, old_harness="omp", new_harness="omp") is False
-    # Legacy (kein Harness): unveraendertes Verhalten
+    # legacy (no harness): unchanged behaviour
     assert detect_image_change(rt, rt) is False
 
 

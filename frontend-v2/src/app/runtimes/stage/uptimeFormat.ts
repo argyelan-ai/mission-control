@@ -1,13 +1,13 @@
 /**
- * uptimeFormat — Minuten-genaue Laufzeit für die Bühnen-Ecke (Spec §2
- * "Laufzeit in Mono", PR #443/W3-Nachlese).
+ * uptimeFormat — minute-accurate uptime for the stage corner (spec §2
+ * "uptime in mono", PR #443/W3 follow-up).
  *
- * HONESTY RULE (wie Stage.tsx's Kopfkommentar): nur aus einem echten
- * Zeitstempel (`RuntimeLiveStatus.serving_since` / `Runtime.serving_since`,
- * beide vom Server gesetzt/gelöscht — nie clientseitig abgeleitet). Fehlt der
- * Wert, ist er nicht parsbar, oder liegt er in der Zukunft (Client-/Server-
- * Uhr-Drift), liefert diese Funktion `null` — der Aufrufer fällt dann auf das
- * Zustandswort zurück ("serving"/"läuft"), nie auf eine erfundene Zahl.
+ * HONESTY RULE (like Stage.tsx's header comment): only from a real
+ * timestamp (`RuntimeLiveStatus.serving_since` / `Runtime.serving_since`,
+ * both set/cleared by the server — never derived client-side). If the
+ * value is missing, not parseable, or lies in the future (client/server
+ * clock drift), this function returns `null` — the caller then falls back to the
+ * state word ("serving"/"running"), never to an invented number.
  */
 export interface UptimeParts {
   hours: number;
@@ -27,8 +27,8 @@ export function formatUptimeParts(
   return { hours: Math.floor(totalMinutes / 60), minutes: totalMinutes % 60 };
 }
 
-/** Zwei Stellen, wie im Spec-Beispiel „down 0 h 03" — reine Kosmetik für die
- *  Monospace-Spalte, keine Rundung. */
+/** Two digits, as in the spec example "down 0 h 03" — pure cosmetics for the
+ *  monospace column, no rounding. */
 export function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }

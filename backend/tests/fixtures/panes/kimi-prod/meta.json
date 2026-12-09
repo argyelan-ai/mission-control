@@ -5,5 +5,5 @@
   "states": ["idle", "working"],
   "true_runtime": "kimi",
   "expected_ui": "kimi",
-  "notes": "LIVE aus dem Prod-Agent mc-agent-kimi (Modell K2.7 Coding, 256k-Fenster). Unterscheidet sich vom kimi/-Fixture-Satz (Spike, K3/1M): Statuszeilen-Einheit klein (256k) und Braille-Spinner mit Literal 'working...' statt Mondphasen. Beide Auspraegungen muessen die Heuristik treffen."
+  "notes": "LIVE from the prod agent mc-agent-kimi (model K2.7 Coding, 256k window). Differs from the kimi/ fixture set (spike, K3/1M): status-line unit small (256k) and braille spinner with the literal 'working...' instead of moon phases. Both variants must be hit by the heuristic."
 }

@@ -135,7 +135,7 @@ export function HelperLine({
 
       {expanded && (
         // The same hairline rail as an opened tool group: the rows belong to
-        // the line above, without a nested card (Flach-Regel, K8).
+        // the line above, without a nested card (Flat rule, K8).
         <div className="mt-1 ml-3.5 pl-1" style={{ borderLeft: `1px solid ${C.border}` }} data-testid="helper-list">
           {helpers.map((h) => (
             <AgentCard

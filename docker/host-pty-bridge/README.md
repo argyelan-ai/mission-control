@@ -1,11 +1,11 @@
 # Host PTY Bridge
 
-Mini WebSocket-Server (Port 7682, 127.0.0.1) der direkt an die Boss-Host
-tmux-Session attached. Pendant zum docker-exec-PTY-Pattern bei
-Container-Agents. Ersetzt ttyd, weil ttyd's Frame-Protokoll (Command-Byte
-Prefix) Sonder-Wrapping im Backend brauchte.
+Mini WebSocket server (port 7682, 127.0.0.1) that attaches directly to the
+Boss host tmux session. Counterpart to the docker-exec PTY pattern for
+container agents. Replaces ttyd, because ttyd's frame protocol (command-byte
+prefix) needed special wrapping in the backend.
 
-## Architektur
+## Architecture
 
 ```
 Backend (Docker)
@@ -15,17 +15,17 @@ host-pty-bridge.py
 tmux -S ~/.mc/agents/boss-host/.tmux.sock boss-host:0
 ```
 
-Wire-Format: rohe Bytes in beide Richtungen. Resize via JSON
-`{"type":"resize","cols":N,"rows":N}` (matcht das useAgentTerminal Hook
-Format vom Frontend).
+Wire format: raw bytes in both directions. Resize via JSON
+`{"type":"resize","cols":N,"rows":N}` (matches the useAgentTerminal hook
+format of the frontend).
 
 ## Install
 
 ```bash
-# Voraussetzung
+# Prerequisite
 python3 -c "import websockets" || pip3 install --user websockets
 
-# Plist installieren + starten
+# Install + start the plist
 cp docker/host-pty-bridge/com.openclaw.host-pty-bridge.plist ~/Library/LaunchAgents/
 launchctl load -w ~/Library/LaunchAgents/com.openclaw.host-pty-bridge.plist
 
@@ -34,7 +34,7 @@ launchctl list | grep openclaw.host-pty-bridge
 lsof -iTCP:7682 -sTCP:LISTEN
 ```
 
-## Stoppen
+## Stopping
 
 ```bash
 launchctl unload ~/Library/LaunchAgents/com.openclaw.host-pty-bridge.plist
@@ -44,27 +44,27 @@ launchctl unload ~/Library/LaunchAgents/com.openclaw.host-pty-bridge.plist
 
 `~/.mc/agents/boss-host/logs/host-pty-bridge.{out,err}`
 
-## `?mode=keys` — Tastendrücke mit Bestätigung (seit 05.09.2026)
+## `?mode=keys` — keystrokes with acknowledgement (since 2026-09-05)
 
-Der Sessions-Chat schickt Boss-Nachrichten **nicht** mehr als rohe Bytes in
-ein Pseudo-Terminal, sondern so:
+The sessions chat no longer sends Boss messages as raw bytes into a
+pseudo-terminal, but like this:
 
 ```
 ws://127.0.0.1:7682/?mode=keys[&session=…&socket=…]
 → {"type":"send_keys","keys":[{"literal":"text"},{"named":"Enter"}]}
-← {"type":"ack","ok":true,"sent":2}            # oder {"ok":false,"error":"…","sent":N}
+← {"type":"ack","ok":true,"sent":2}            # or {"ok":false,"error":"…","sent":N}
 ```
 
-Die Bridge führt pro Eintrag `tmux -S <socket> send-keys -t <session> -l -- <text>`
-bzw. `send-keys <Name>` aus (Namen: Escape, Enter, Up, Down, C-u — sonst
-`ok:false`) und antwortet erst, wenn tmux zurück ist. Das Backend wertet nur
-`ok:true` als zugestellt; alles andere wird `502 boss_delivery_failed`.
+For each entry the bridge runs `tmux -S <socket> send-keys -t <session> -l -- <text>`
+or `send-keys <name>` (names: Escape, Enter, Up, Down, C-u — otherwise
+`ok:false`) and only replies once tmux has returned. The backend counts only
+`ok:true` as delivered; anything else becomes `502 boss_delivery_failed`.
 
-**Warum:** Der pty-Weg spawnte pro Nachricht `tmux attach` in ein frisches pty,
-schrieb sofort hinein und beendete den Client direkt nach dem letzten Byte.
-Bytes im Attach-Handshake oder kurz vor dem Kill gingen verloren — je nach
-Last fehlte das Enter (Text sass unabgeschickt im Eingabefeld) oder der ganze
-Text, während das Log „wrote 57 bytes" meldete. Der pty-Modus bleibt für das
-Browser-Terminal (Sessions-Seite) bestehen.
+**Why:** The pty path spawned `tmux attach` in a fresh pty per message,
+wrote into it immediately and ended the client right after the last byte.
+Bytes in the attach handshake or shortly before the kill were lost — depending
+on load the Enter was missing (text sat unsent in the input field) or the whole
+text, while the log reported "wrote 57 bytes". The pty mode remains for the
+browser terminal (sessions page).
 
 Tests: `python3 -m pytest docker/host-pty-bridge/tests -q`

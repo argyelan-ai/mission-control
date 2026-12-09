@@ -1,15 +1,15 @@
 """hosts.ssh_credential_id — Vault-backed SSH key for Auto-Onboarding (Phase 2).
 
-Beschluss (Mark, 30.08.2026): "User gibt IP+Username+Passwort ein, MC macht
-den Rest selbst" — der generierte Ed25519-Key landet als Credential
-(credential_type='ssh_key') im bestehenden Fernet-Vault (models/credential.py,
-KEIN neues Krypto), diese Spalte verdrahtet einen Host damit. ssh_key_path
-bleibt für Alt-Hosts unverändert nutzbar — services/runtime_manager._ssh_run
-probiert credential zuerst, fällt sonst auf ssh_key_path zurück.
+Decision (operator, 30.08.2026): "the user enters IP + username + password, MC
+does the rest itself" — the generated Ed25519 key is stored as a credential
+(credential_type='ssh_key') in the existing Fernet vault (models/credential.py,
+NO new crypto); this column wires a host to it. ssh_key_path stays usable
+unchanged for older hosts — services/runtime_manager._ssh_run tries the
+credential first and falls back to ssh_key_path otherwise.
 
-ON DELETE SET NULL (nicht CASCADE): ein gelöschtes Credential darf einen Host
-nicht mitreissen — der Host bleibt bestehen, verliert nur seinen Auto-Zugang
-(genau das gleiche Argument wie 0187 für host_pairing_codes.host_id).
+ON DELETE SET NULL (not CASCADE): a deleted credential must not take a host
+down with it — the host stays, it only loses its automatic access
+(exactly the same argument as 0187 for host_pairing_codes.host_id).
 
 Revision ID: 0188_host_ssh_credential
 Revises: 0187_pairing_fk_set_null

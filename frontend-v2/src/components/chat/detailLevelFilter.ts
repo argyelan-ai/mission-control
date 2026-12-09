@@ -37,10 +37,10 @@ function isAgentReply(ev: TimelineChatEvent): ev is MessageEvent {
 
 function isVisibleAtLevel(ev: TimelineChatEvent, level: DetailLevel): boolean {
   if (level !== "compact") return true;
-  /* Ein delegierter Auftrag ist Gespraechsstruktur, kein Werkzeug-Rauschen:
-     er sagt, WER hier gerade woran arbeitet. Ohne diese Ausnahme verschwaende
-     die Karte in "Kompakt" spurlos — samt dem einzigen Zugang zum Protokoll
-     des Subagenten. */
+  /* A delegated job is conversation structure, not tool noise:
+     it says WHO is working on what right now. Without this exception
+     the card would vanish without a trace in "compact" - along with the only access to the
+     subagent's log. */
   if (isAgentSpawn(ev)) return true;
   // Kompakt: tool/thinking rows are noise for a quick skim — hide entirely
   // rather than collapse (that's what Normal is for). Since no tool/thinking

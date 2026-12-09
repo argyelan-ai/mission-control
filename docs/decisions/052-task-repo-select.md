@@ -1,50 +1,51 @@
-# ADR-052: Einheitliche Repo-Auswahl in der Task-Maske (Registry statt Toggle)
+# ADR-052: Unified Repo Selection in the Task Form (Registry Instead of Toggle)
 
-**Status:** Accepted (2026-07-04) · Ergänzt ADR-050
+**Status:** Accepted (2026-07-04) · Complements ADR-050
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Nach ADR-050 existierte die Repo-Registry (`/repos`, Regeln, Import), aber die
-Task-Maske lebte noch in der alten Welt — drei Doppelspurigkeiten:
+## Context
 
-1. Ad-hoc: binärer `use_separate_repo`-Toggle erzeugte pro Task ein frisches
-   Wegwerf-Repo an der Registry vorbei (Schatten-Repos ohne Regeln).
-2. Projekt ohne Repo: nur „Repo anlegen" (neues `mc-…`), kein Verknüpfen
-   eines bestehenden Registry-Repos.
-3. Kein Hinweis in der Maske, ob Arbeitsregeln aktiv sind.
+After ADR-050, the repo registry existed (`/repos`, rules, import), but the
+task form still lived in the old world — three duplications:
 
-## Entscheidung
+1. Ad-hoc: the binary `use_separate_repo` toggle created a fresh throwaway repo
+   per task, bypassing the registry (shadow repos without rules).
+2. Project without a repo: only "create repo" (new `mc-…`), no linking
+   of an existing registry repo.
+3. No indication in the form whether working rules are active.
 
-**Eine kanonische Repo-Auswahl aus der Registry, überall:**
+## Decision
 
-- **`tasks.repo_id`** (Migration 0139, nullable FK): explizit gewähltes
-  Registry-Repo für Ad-hoc-Aufträge. **Vorrangregel:** Task-Repo (explizit)
-  > Projekt-Repo > mc-workspace. Gilt für Workspace-Clone
-  (`setup_git_workspace_for_dispatch`, neuer erster Branch; Fehler blockt den
-  Task wie beim Projekt-Repo) UND Regel-Injektion
-  (`repo_registry.get_repo_rules_for_task` — explizites Repo ohne Regeln
-  erbt bewusst NICHT die Projektregeln).
-- **`POST /repos/new`**: der einzige Weg, aus der Maske ein neues Repo zu
-  erzeugen — erstellt privat unter GITHUB_OWNER, macht den Initial-Commit
-  (leeres Repo hätte keinen `main` für den Clone-Pfad) und registriert es.
-- **`use_separate_repo` ist deprecated** (API-Kompat bleibt): der Pfad
-  registriert sein Wegwerf-Repo jetzt in der Registry und setzt
-  `task.repo_id` — keine Schatten-Repos mehr. Die UI bietet den Toggle nicht
-  mehr an.
-- **`git-info`** liefert `repo_id` + `has_rules` → Regeln-Badge in der Maske.
-- Maske: Ad-hoc-Repo-Select (Kein Repo default | Registry | + Neu), Projekt
-  ohne Repo zusätzlich „Link existing repo" (Link-Endpoint aus ADR-050).
+**One canonical repo selection from the registry, everywhere:**
 
-## Alternativen
+- **`tasks.repo_id`** (migration 0139, nullable FK): explicitly chosen
+  registry repo for ad-hoc jobs. **Precedence rule:** task repo (explicit)
+  > project repo > mc-workspace. Applies to the workspace clone
+  (`setup_git_workspace_for_dispatch`, new first branch; an error blocks the
+  task as with the project repo) AND rule injection
+  (`repo_registry.get_repo_rules_for_task` — an explicit repo without rules
+  deliberately does NOT inherit the project rules).
+- **`POST /repos/new`**: the only way to create a new repo from the form
+  — creates it privately under GITHUB_OWNER, makes the initial commit
+  (an empty repo would have no `main` for the clone path) and registers it.
+- **`use_separate_repo` is deprecated** (API compat remains): the path
+  now registers its throwaway repo in the registry and sets
+  `task.repo_id` — no more shadow repos. The UI no longer offers the toggle.
+- **`git-info`** returns `repo_id` + `has_rules` → rules badge in the form.
+- Form: ad-hoc repo select (No repo default | registry | + New), project
+  without a repo additionally "Link existing repo" (link endpoint from ADR-050).
 
-- Toggle behalten + Registry-Select daneben: verworfen — genau die
-  Doppelspurigkeit, die Mark raus haben will.
-- `repo_id` bei Projekt-Tasks verbieten (400): verworfen — Board-Default-
-  Projekte setzen `project_id` implizit; klare Vorrangregel ist robuster.
+## Alternatives
 
-## Konsequenzen
+- Keep the toggle + registry select next to it: rejected — exactly the
+  duplication that Mark wants gone.
+- Forbid `repo_id` on project tasks (400): rejected — board-default
+  projects set `project_id` implicitly; a clear precedence rule is more robust.
 
-- Jedes Repo, in dem Agenten arbeiten, ist auf `/repos` sichtbar und kann
-  Regeln tragen — auch Ad-hoc-Arbeit.
-- Der `mc-workspace`-Fallback bleibt für „Kein Repo"-Tasks unverändert.
-- Agent-API (`AgentTaskCreate`) kennt `repo_id` noch nicht — bei Bedarf L2.
+## Consequences
+
+- Every repo in which agents work is visible on `/repos` and can
+  carry rules — including ad-hoc work.
+- The `mc-workspace` fallback stays unchanged for "No repo" tasks.
+- The agent API (`AgentTaskCreate`) does not know `repo_id` yet — L2 if needed.

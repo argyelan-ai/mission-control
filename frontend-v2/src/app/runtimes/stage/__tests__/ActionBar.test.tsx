@@ -1,9 +1,9 @@
 /**
- * ActionBar — Stop-Dispatch-Gate (Spec §5, Form verifiziert gegen den PR-2-
- * Review-Vorlauf 06.09.2026: `detail:{code:"agent_busy", agents:[...]}`): ein
- * beschäftigter Agent lässt den ersten Stop mit 409 scheitern, die Bühne
- * zeigt eine inline Bestätigung ("Stop anyway") statt window.confirm, ein
- * Klick darauf wiederholt den Stop mit force=true.
+ * ActionBar — stop dispatch gate (spec §5, shape verified against the PR-2
+ * review run-up 06.09.2026: `detail:{code:"agent_busy", agents:[...]}`): a
+ * busy agent makes the first stop fail with 409, the stage
+ * shows an inline confirmation ("Stop anyway") instead of window.confirm, a
+ * click on it repeats the stop with force=true.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -93,7 +93,7 @@ describe("ActionBar — Stop dispatch gate", () => {
     expect(screen.queryByTestId("stop-conflict-row")).not.toBeInTheDocument();
   });
 
-  it("the primary switch button reads 'Switch model', not the running recipe name (Live-Sichtprüfung 06.09.2026)", async () => {
+  it("the primary switch button reads 'Switch model', not the running recipe name (live visual check 06.09.2026)", async () => {
     renderWithQuery(
       <ActionBar hostId="spark" hostName="spark" servingName="Qwen3.8 Flash Next" runtimeId="rt-1" onOpenCockpit={() => {}} />
     );
@@ -112,8 +112,8 @@ describe("ActionBar — Stop dispatch gate", () => {
   });
 
   // Review #438 Fund 5+6 (06.09.2026): mobile full-width stacking (Spec §2
-  // Zone 4 "Handy: primär volle Breite, Zahnrad daneben, Stop volle Breite
-  // darunter") lives in the `.stage-actions`/`.stage-actions-row2` container-
+  // Zone 4 "Phone: primary full width, gear next to it, stop full width
+  // below") lives in the `.stage-actions`/`.stage-actions-row2` container-
   // query rules (globals.css), which jsdom cannot evaluate — this asserts
   // the CSS hooks are actually wired up in the markup, not that the
   // container query itself resolves (that needs a real browser/Playwright).

@@ -78,7 +78,7 @@ async def test_create_phase_approval_task_is_idempotent():
         # Second call — MUST return the same one, no duplicate
         a2 = await create_phase_approval_task(s, parent, lead)
         assert a2 is not None
-        assert a2.id == a1.id, "Idempotenz verletzt — zweiter Approval-Task erstellt"
+        assert a2.id == a1.id, "Idempotency violated — second approval task created"
 
         # Exactly 1 phase approval task in DB
         approvals = (await s.exec(
@@ -119,11 +119,11 @@ async def test_phase_approved_trust_by_default_keeps_parent_in_progress():
 
         assert result["decision"] == "approved"
         assert result["parent_promoted"] is False, \
-            "Parent darf auf Trust-by-Default NICHT auf review promoted werden"
+            "Parent must NOT be promoted to review on trust-by-default"
 
         await s.refresh(parent)
         assert parent.status == "in_progress", \
-            f"Parent muss in_progress bleiben, ist aber '{parent.status}'"
+            f"Parent must stay in_progress, but is '{parent.status}'"
 
 
 @pytest.mark.asyncio
@@ -207,7 +207,7 @@ async def test_send_orchestrator_close_nudge_host_runtime_posts_system_comment()
             s, parent, lead, reason="phase_approved",
         )
 
-        assert sent is True, "Host-Runtime-Pfad muss einen Nudge zustellen"
+        assert sent is True, "The host-runtime path must deliver a nudge"
 
         # System comment created on parent with marker + hard-gate sequence
         comments = (await s.exec(
@@ -247,12 +247,12 @@ async def test_send_orchestrator_close_nudge_host_runtime_idempotent_within_wind
         sent2 = await send_orchestrator_close_nudge(s, parent, lead, reason="stuck_safety_net")
 
         assert sent1 is True
-        assert sent2 is False, "Zweiter Aufruf im Dedup-Window darf NICHT erneut posten"
+        assert sent2 is False, "A second call inside the dedup window must NOT post again"
 
         comments = (await s.exec(
             select(TaskComment).where(TaskComment.task_id == parent.id)
         )).all()
-        assert len(comments) == 1, f"Erwartet 1 Comment, gefunden {len(comments)}"
+        assert len(comments) == 1, f"Expected 1 comment, found {len(comments)}"
 
 
 @pytest.mark.asyncio
@@ -284,7 +284,7 @@ async def test_send_orchestrator_close_nudge_host_runtime_discord_skips_telegram
         assert c is not None
         assert "mc done" in c.content
         assert "mc telegram" not in c.content, \
-            "Discord-routed Tasks duerfen den telegram-Hinweis nicht enthalten"
+            "Discord-routed tasks must not contain the telegram hint"
 
 
 
@@ -422,7 +422,7 @@ async def test_check_phase_completions_creates_new_approval_after_rewrite():
             f"Erwarte 2 Approvals (alter done + neuer inbox), bekam {len(approvals)}"
         assert approvals[0].status == "done"
         assert approvals[1].status == "inbox", \
-            f"Neuer Approval sollte in inbox sein, ist {approvals[1].status}"
+            f"New approval should be in inbox, is {approvals[1].status}"
 
 
 @pytest.mark.asyncio
@@ -509,7 +509,7 @@ async def test_orchestrator_close_nudge_escalates_to_mark_after_threshold():
 
             # So far: reports bot NOT called
             assert mock_reports.send.await_count == 0, \
-                f"Unter Threshold, kein Operator-Ping erwartet; got {mock_reports.send.await_count}"
+                f"Under threshold, no operator ping expected; got {mock_reports.send.await_count}"
 
             # Last nudge -> threshold reached -> operator gets notified
             all_c = (await s.exec(select(TaskComment).where(TaskComment.task_id == parent.id))).all()
@@ -525,7 +525,7 @@ async def test_orchestrator_close_nudge_escalates_to_mark_after_threshold():
             assert mock_reports.send.await_count == 1, \
                 f"Erwartet genau 1 Eskalation-Send, got {mock_reports.send.await_count}"
             sent_text = mock_reports.send.await_args.args[0]
-            assert "Eskalation" in sent_text or "eskalation" in sent_text.lower()
+            assert "escalation" in sent_text.lower()
             assert str(parent.id) in sent_text
 
 

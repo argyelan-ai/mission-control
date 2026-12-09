@@ -23,13 +23,13 @@ from app.services.harness_compat import VOICE_RUNTIME_TYPES
 
 logger = logging.getLogger(__name__)
 
-# jarvis_core liegt im Repo-Root (Live-Mount im Backend-Image, ADR-061) — wie
-# jarvis_briefing.py/jarvis_telegram.py importiert dieses Modul es weich statt
-# das Fehlen des Mounts in einen 500 auf /voice/config zu verwandeln (der
-# Docstring oben verspricht "nie raisen"). classify_voice_api ist eine reine
-# Regel ohne Seiteneffekte; faellt der Mount, uebernimmt die lokale Kopie
-# exakt dieselbe Klassifikation — siehe jarvis_core.voice_provider fuer die
-# kanonische Version + Begruendung.
+# jarvis_core lives in the repo root (live mount in the backend image, ADR-061) — like
+# jarvis_briefing.py/jarvis_telegram.py, this module imports it softly instead of
+# turning a missing mount into a 500 on /voice/config (the
+# docstring above promises "never raise"). classify_voice_api is a pure
+# rule without side effects; if the mount is missing, the local copy takes over
+# exactly the same classification — see jarvis_core.voice_provider for the
+# canonical version + rationale.
 try:
     from jarvis_core.voice_provider import classify_voice_api
 except ImportError as _exc:  # pragma: no cover — only fires without the mount

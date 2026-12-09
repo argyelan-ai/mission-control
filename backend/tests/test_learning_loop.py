@@ -255,14 +255,14 @@ async def test_dispatch_message_includes_agent_lessons(session):
         )
         await _create_memory(
             s, agent_id=agent.id,
-            content="N+1 Query Problem bei Agent-List geloest mit selectinload",
+            content="N+1 query problem in agent list solved with selectinload",
             title="DB Optimization Lesson",
         )
 
         message = await _build_dispatch_message(task, agent, s)
 
         assert "Your Prior Lessons Learned" in message
-        assert "N+1 Query" in message
+        assert "N+1 query" in message
 
 
 @pytest.mark.asyncio
@@ -280,7 +280,7 @@ async def test_dispatch_message_does_not_inline_keyword_lessons(session):
         )
         await _create_memory(
             s, board_id=board.id,
-            content="Authentication Token Expiry muss bei 15min statt 1h sein",
+            content="Authentication token expiry must be 15min instead of 1h",
             title="Auth Token Policy",
         )
 

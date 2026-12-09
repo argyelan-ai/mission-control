@@ -1,149 +1,149 @@
 # Host-Side launchd Agents
 
-Diese plists laufen auf dem macOS Host des Operators (Mac Mini M4) via `launchd` und
-starten periodisch Mission-Control-eigene Monitor-Scripts. Sie sind NICHT
-Teil der Docker-Stack — das sind Host-native Schedules für Observability.
+These plists run on the operator's macOS host via `launchd` and
+periodically start Mission Control's own monitor scripts. They are NOT
+part of the Docker stack — they are host-native schedules for observability.
 
-## Installation auf einem neuen Host
+## Installation on a New Host
 
-Einmalig nach Clone des Repos:
+Once, after cloning the repo:
 
 ```bash
-# 1. launchd plists nach ~/Library/LaunchAgents/ kopieren (nicht symlinken —
-#    launchd akzeptiert keine Symlinks in diesem Pfad). Der Weck-Helfer
-#    (com.mc.porsche-wake-watcher) ist optional und hat einen eigenen Ablauf,
-#    siehe unten — nicht blind mitkopieren.
+# 1. Copy the launchd plists to ~/Library/LaunchAgents/ (do not symlink —
+#    launchd does not accept symlinks in this path). The wake helper
+#    (com.mc.porsche-wake-watcher) is optional and has its own procedure,
+#    see below — do not copy it blindly.
 cp scripts/launchd/com.mc.memory-sampler.plist \
    scripts/launchd/com.mc.poll-health.plist \
    scripts/launchd/com.mc.docker-health-restart.plist ~/Library/LaunchAgents/
 
-# 2. Host-Pfad fuer Helper-Scripts via Symlink an Repo binden
+# 2. Bind the host path for helper scripts to the repo via symlink
 mkdir -p ~/.mc
 ln -sf "$(pwd)/scripts/memory-sampler.sh"         ~/.mc/memory-sampler.sh
 ln -sf "$(pwd)/scripts/poll-health-check.sh"      ~/.mc/poll-health-check.sh
 ln -sf "$(pwd)/scripts/docker-health-restart.sh"  ~/.mc/docker-health-restart.sh
 
-# 3. launchd Agents laden
+# 3. Load the launchd agents
 launchctl load ~/Library/LaunchAgents/com.mc.memory-sampler.plist
 launchctl load ~/Library/LaunchAgents/com.mc.poll-health.plist
 launchctl load ~/Library/LaunchAgents/com.mc.docker-health-restart.plist
 
-# 4. (Nur falls Boss-Host noch nicht installiert) Boss-Runtime ueber separaten Installer
+# 4. (Only if the boss host is not installed yet) Boss runtime via a separate installer
 scripts/install-boss-host.sh
 ```
 
-Verifizieren:
+Verify:
 
 ```bash
 launchctl list | grep 'com.mc\.'
-# Sollte zeigen: com.mc.memory-sampler, com.mc.poll-health und com.mc.docker-health-restart
+# Should show: com.mc.memory-sampler, com.mc.poll-health and com.mc.docker-health-restart
 ```
 
-## Was jeder Agent macht
+## What Each Agent Does
 
 ### `com.mc.memory-sampler`
 - **Script:** `scripts/memory-sampler.sh`
 - **Interval:** 30 min
-- **Zweck:** Container-RAM-Snapshot als CSV für Memory-Leak-Investigation
+- **Purpose:** Container RAM snapshot as CSV for memory-leak investigation
 - **Output:** `~/.mc/memory-samples.csv`
-- **Auswerten:** siehe Memory-Notiz `project_memory_sampler_check.md`
+- **Evaluating:** see the memory note `project_memory_sampler_check.md`
 
 ### `com.mc.poll-health`
 - **Script:** `scripts/poll-health-check.sh`
 - **Interval:** 5 min
-- **Zweck:** Alert-System für silent-failures in Boss-Host `poll.sh` — wenn
-  Shell-Escape-Fehler, `mc command not found` oder DB-Integrity-Errors
-  im poll.log auftauchen, Telegram-Alert an den Operator via Reports-Bot.
-- **State:** `~/.mc/poll-health-state` (Cooldown 1h pro Error-Pattern)
+- **Purpose:** Alert system for silent failures in the boss host `poll.sh` — when
+  shell-escape errors, `mc command not found` or DB integrity errors
+  show up in poll.log, a Telegram alert goes to the operator via the reports bot.
+- **State:** `~/.mc/poll-health-state` (cooldown 1h per error pattern)
 - **Log:** `~/.mc/poll-health.log`
-- **Context:** angelegt 2026-04-23 nach Bug C Incident — 2 Wochen Drift unbemerkt
+- **Context:** created 2026-04-23 after the Bug C incident — 2 weeks of drift went unnoticed
 
 ### `com.mc.docker-health-restart`
 - **Script:** `scripts/docker-health-restart.sh`
 - **Interval:** 60s
-- **Zweck:** Positivlisten-basierter Host-Waechter fuer unhealthy Docker-
-  Services (`cdp-browser`, `playwright-mcp`). Entprellt in beide Richtungen:
-  ein einzelner unhealthy-Tick loest noch keinen Versuch aus (erst 2 in
-  Folge), und ein einzelner gesunder Tick raeumt einen laufenden Incident
-  noch nicht weg (erst 3 in Folge gilt er als vorbei) — sonst faengt ein
-  flatternder Service nach jedem kurzen Erholen wieder bei Versuch 1 an. Bei
-  unhealthy: `docker restart` mit Exponential-Backoff (120s → 240s), max. 3
-  Versuche, danach Stopp + genau eine Telegram-Meldung — die aber erst als
-  zugestellt gilt, wenn sie nachweislich ankam (bis zu 5 Retries bei
-  Telegram-Ausfall, danach verstummt sie geloggt statt endlos nachzubohren).
-  **mc-agent-\* Container werden per Hard-Guard nie angefasst**, egal was in
-  der Allowlist steht.
-- **State:** `~/.mc/docker-health-restart-state/<service>.state` (Attempts,
-  letzter Versuch, Notified-Flag, Given-up-Flag, Fehlversuche der
-  Aufgeben-Meldung, aufeinanderfolgende unhealthy-/gesunde-Ticks — pro
-  Service, reset erst nach 3 aufeinanderfolgenden gesunden Ticks)
+- **Purpose:** Allowlist-based host watcher for unhealthy Docker
+  services (`cdp-browser`, `playwright-mcp`). Debounced in both directions:
+  a single unhealthy tick does not trigger an attempt yet (only 2 in a
+  row do), and a single healthy tick does not clear a running incident
+  yet (only 3 in a row count as over) — otherwise a flapping service
+  starts over at attempt 1 after every brief recovery. On
+  unhealthy: `docker restart` with exponential backoff (120s → 240s), max. 3
+  attempts, then stop + exactly one Telegram message — which only counts as
+  delivered once it demonstrably arrived (up to 5 retries on a
+  Telegram outage, after which it goes quiet, logged, instead of pestering endlessly).
+  **mc-agent-\* containers are never touched, enforced by a hard guard**, no matter what is in
+  the allowlist.
+- **State:** `~/.mc/docker-health-restart-state/<service>.state` (attempts,
+  last attempt, notified flag, given-up flag, failed attempts of the
+  give-up message, consecutive unhealthy/healthy ticks — per
+  service, reset only after 3 consecutive healthy ticks)
 - **Log:** `~/.mc/docker-health-restart.log`
-- **Context:** angelegt 2026-09-13, nachdem der cdp-browser-Container 5 Tage
-  `healthy` meldete waehrend die WebSocket-Verbindung haengen geblieben war
-  (PR #544 behebt die Erkennung selbst — CDP/WS-Healthcheck statt nur HTTP;
-  dieser Job schliesst die verbleibende Luecke: Erkennen allein heilt nicht,
-  ohne diesen Job wuerde der Container weiter haengen bis ein Mensch
-  eingreift). Bewusst GETRENNT von `com.mc.poll-health` (andere Concern:
-  Docker-Container-Health statt Boss-Host-Log-Patterns; anderes Intervall:
-  60s statt 5min). Ein autoheal-Sidecar mit `docker.sock`-Mount wurde
-  verworfen — Vollzugriff auf den Docker-Host fuer einen haengenden Browser
-  ist unverhaeltnismaessig. Der Host-seitige Weg via launchd braucht dagegen
-  keine zusaetzlichen Container-Rechte (die Docker-Rechte liegen auf dem Host
-  ohnehin) und ist deshalb normale Infrastrukturarbeit.
-- **Zahlen-Begruendung:** 60s Intervall wie vorgegeben. 3 Versuche ueberleben
-  transiente Ausreisser ohne einen wirklich kaputten Service endlos zu
-  bearbeiten. 120s Basis-Backoff (verdoppelnd) gibt dem Healthcheck der
-  Kandidaten (bis zu ~90s Settle-Zeit: interval 30s × retries 3) eine faire
-  Chance vor dem naechsten Urteil. Genau 2 moegliche Meldungen pro Incident
-  (Start + Give-up) statt einer pro Tick — Anlass war ein anderer Vorfall mit
-  13 Wiederholungs-Meldungen in 2h. 2 aufeinanderfolgende unhealthy-Ticks vor
-  dem ersten Versuch filtern einen einzelnen verpassten Healthcheck heraus.
-  3 aufeinanderfolgende gesunde Ticks (> 120s Basis-Backoff) vor dem
-  vollstaendigen Zuruecksetzen verhindern, dass ein flatternder Service nach
-  jedem kurzen Erholen eine komplette neue Runde beginnt (Rex-Review PR #546,
-  Runde 2 — ohne diese Entprellung waeren es bei einem alle 3 Ticks
-  flatternden Service ~30 Meldungen/h statt maximal 2 pro Incident).
-- **Bekannte Luecke (bewusst nicht Teil dieser Karte):** ohne diesen Job
-  reagiert HEUTE niemand automatisch auf `unhealthy` — `restart:
-  unless-stopped` in docker-compose.yml greift nur bei Prozess-Exit, nicht
-  bei einem Healthcheck-Fail. Dieser Job schliesst genau diese Luecke fuer
-  die beiden gelisteten Services.
+- **Context:** created 2026-09-13, after the cdp-browser container reported
+  `healthy` for 5 days while the WebSocket connection was stuck
+  (PR #544 fixes the detection itself — CDP/WS healthcheck instead of HTTP only;
+  this job closes the remaining gap: detecting alone does not heal,
+  without this job the container would stay stuck until a human
+  intervenes). Deliberately SEPARATE from `com.mc.poll-health` (different concern:
+  Docker container health instead of boss-host log patterns; different interval:
+  60s instead of 5 min). An autoheal sidecar with a `docker.sock` mount was
+  rejected — full access to the Docker host for a stuck browser
+  is disproportionate. The host-side route via launchd, on the other hand, needs
+  no additional container privileges (the Docker rights are on the host
+  anyway) and is therefore ordinary infrastructure work.
+- **Rationale for the numbers:** 60s interval as specified. 3 attempts survive
+  transient outliers without working endlessly on a truly broken service.
+  A 120s base backoff (doubling) gives the candidates' healthcheck
+  (up to ~90s settle time: interval 30s × retries 3) a fair
+  chance before the next verdict. Exactly 2 possible messages per incident
+  (start + give-up) instead of one per tick — the trigger was another incident with
+  13 repeat messages in 2h. 2 consecutive unhealthy ticks before
+  the first attempt filter out a single missed healthcheck.
+  3 consecutive healthy ticks (> 120s base backoff) before the
+  full reset prevent a flapping service from starting a complete new round
+  after every brief recovery (reviewer review of PR #546,
+  round 2 — without this debouncing, a service flapping every 3 ticks
+  would produce ~30 messages/h instead of at most 2 per incident).
+- **Known gap (deliberately not part of this card):** without this job
+  nobody reacts automatically to `unhealthy` TODAY — `restart:
+  unless-stopped` in docker-compose.yml only applies on process exit, not
+  on a healthcheck failure. This job closes exactly that gap for
+  the two listed services.
 
-### `com.mc.porsche-wake-watcher` (optional — nur mit power-managed Box)
-- **Script:** `scripts/porsche-wake-watcher.py` — läuft aus dem **stabilen
-  Host-Checkout** `~/.mc/checkouts/mission-control` (auf `main` gepinnt von
-  `docker/shared/ensure-checkout.sh`, nie zum Entwickeln benutzt). **Nie** auf
-  einen Git-Worktree (wird nach dem PR gelöscht) oder den eigenen
-  Arbeits-Checkout (beliebiger Branch) zeigen lassen.
-- **Python:** `/usr/bin/python3` — die Mac-eigene Version (3.9.6). Das Script
-  bleibt darum nur-Standardbibliothek und 3.9-tauglich (kein `X | None` in
-  Typangaben). Sonst stürzt es schon beim Laden ab und schreibt nie ein
-  Lebenszeichen. Ein Test prüft das (`test_watcher_source_is_python_39`).
-- **Auslöser:** `WatchPaths` auf `~/.mc/wake-requests` + alle 30 s.
-- **Zweck:** Das Backend im Docker kann kein Magic-Packet senden. Es legt
-  `<slug>.request.json` ab, der Watcher ruft das Weck-Skript auf und räumt die
-  Anfrage weg (`<slug>.done.json` + `<slug>.status.json`).
-- **Lebenszeichen:** Jeder Lauf aktualisiert `~/.mc/wake-requests/watcher.alive`.
-  Ist die Datei älter als ~90 s oder fehlt sie, antwortet das Backend auf
-  „Wecken“ mit 503 „Weck-Helfer läuft nicht“ statt „Wird geweckt…“.
-- **Alte Anfragen:** Eine Anfrage älter als 5 min (`MC_WAKE_REQUEST_MAX_AGE_S`)
-  wird **ohne Wecken** weggeräumt (`status.json`: `expired`). Eine liegen
-  gebliebene Anfrage weckt die Box also beim ersten Start nicht.
-- **Installieren** (ersetzt `YOUR_USER` im plist durch den macOS-Benutzer):
+### `com.mc.porsche-wake-watcher` (optional — only with a power-managed box)
+- **Script:** `scripts/porsche-wake-watcher.py` — runs from the **stable
+  host checkout** `~/.mc/checkouts/mission-control` (pinned to `main` by
+  `docker/shared/ensure-checkout.sh`, never used for development). **Never** point it at
+  a git worktree (deleted after the PR) or at your own
+  working checkout (arbitrary branch).
+- **Python:** `/usr/bin/python3` — the Mac's own version (3.9.6). The script
+  therefore stays standard-library-only and 3.9-compatible (no `X | None` in
+  type annotations). Otherwise it crashes on load and never writes a
+  sign of life. A test checks this (`test_watcher_source_is_python_39`).
+- **Trigger:** `WatchPaths` on `~/.mc/wake-requests` + every 30 s.
+- **Purpose:** The backend in Docker cannot send a magic packet. It drops
+  `<slug>.request.json`, the watcher calls the wake script and clears the
+  request away (`<slug>.done.json` + `<slug>.status.json`).
+- **Sign of life:** Every run updates `~/.mc/wake-requests/watcher.alive`.
+  If the file is older than ~90 s or missing, the backend answers a
+  "wake" with 503 "Weck-Helfer läuft nicht" (wake helper is not running) instead of "Wird geweckt…" (being woken…). <!-- lang-de-ok -->
+- **Old requests:** A request older than 5 min (`MC_WAKE_REQUEST_MAX_AGE_S`)
+  is cleared away **without waking** (`status.json`: `expired`). A request left
+  lying around therefore does not wake the box on first start.
+- **Install** (replace `YOUR_USER` in the plist with the macOS user):
 
 ```bash
-docker/shared/ensure-checkout.sh                       # stabiler Checkout da + aktuell
-ls -la ~/.mc/wake-requests/                            # alte *.request.json ansehen
+docker/shared/ensure-checkout.sh                       # stable checkout present + current
+ls -la ~/.mc/wake-requests/                            # look at old *.request.json
 sed "s#/Users/YOUR_USER#$HOME#g" scripts/launchd/com.mc.porsche-wake-watcher.plist \
   > ~/Library/LaunchAgents/com.mc.porsche-wake-watcher.plist
 launchctl load ~/Library/LaunchAgents/com.mc.porsche-wake-watcher.plist
-# Beweis: Lebenszeichen jünger als 30 s, alte Anfragen als expired weggeräumt
+# Proof: sign of life younger than 30 s, old requests cleared as expired
 stat -f '%Sm' ~/.mc/wake-requests/watcher.alive; cat ~/.mc/wake-requests/*.status.json
 ```
 
 - **Log:** `~/.mc/logs/porsche-wake-watcher.out.log`
 
-## Stoppen / Deinstallieren
+## Stop / Uninstall
 
 ```bash
 launchctl unload ~/Library/LaunchAgents/com.mc.memory-sampler.plist
@@ -152,45 +152,45 @@ launchctl unload ~/Library/LaunchAgents/com.mc.docker-health-restart.plist
 rm ~/Library/LaunchAgents/com.mc.memory-sampler.plist
 rm ~/Library/LaunchAgents/com.mc.poll-health.plist
 rm ~/Library/LaunchAgents/com.mc.docker-health-restart.plist
-# Weck-Helfer (falls installiert); danach meldet „Wecken“ 503, sobald das
-# Lebenszeichen älter als ~90 s ist
+# Wake helper (if installed); afterwards "wake" reports 503 as soon as the
+# sign of life is older than ~90 s
 launchctl unload ~/Library/LaunchAgents/com.mc.porsche-wake-watcher.plist
 rm ~/Library/LaunchAgents/com.mc.porsche-wake-watcher.plist
 ```
 
-Die Scripts selbst (`scripts/memory-sampler.sh`, `scripts/poll-health-check.sh`,
-`scripts/docker-health-restart.sh`) bleiben im Repo und können bei Bedarf
-manuell aufgerufen werden.
+The scripts themselves (`scripts/memory-sampler.sh`, `scripts/poll-health-check.sh`,
+`scripts/docker-health-restart.sh`) stay in the repo and can be called
+manually if needed.
 
-## Docker-Health-Restart: Service zur Allowlist hinzufuegen
+## Docker Health Restart: Adding a Service to the Allowlist
 
-`ALLOWLIST=(...)` am Kopf von `scripts/docker-health-restart.sh` ist eine
-**Positivliste** — nur was dort explizit steht, wird je automatisch
-neugestartet. Vor dem Hinzufuegen eines Service pruefen:
+`ALLOWLIST=(...)` at the top of `scripts/docker-health-restart.sh` is an
+**allowlist** — only what is explicitly listed there is ever restarted
+automatically. Before adding a service, check:
 
-1. Ist der Service **stateless** (kein Datenverlust bei Neustart)? Wenn nein
-   (z.B. `db`, `redis`, `qdrant`) → NICHT hinzufuegen, blind-restart riskiert
-   Datenverlust/Korruption.
-2. Hat der Service einen eigenen `healthcheck:` in `docker-compose.yml`?
-   Ohne Healthcheck liefert `docker inspect` `no-healthcheck` und der
-   Watcher tut nichts (kein falscher Alarm, aber auch kein Schutz).
-3. Ist es ein `mc-agent-*` Container? → Wird vom Hard-Guard im Script
-   ohnehin ignoriert, unabhaengig von der Allowlist. Niemals versuchen zu
-   umgehen — ein Agent mit laufendem Task darf nie automatisch neu gestartet
-   werden.
-4. `backend`/`frontend`/`caddy`/`mc-worker` laufen ueber den bestehenden
-   Deploy-Workflow mit Backup + Record (siehe TOOLS.md "Deploy the Docker
-   environment") — nicht hier duplizieren.
+1. Is the service **stateless** (no data loss on restart)? If not
+   (e.g. `db`, `redis`, `qdrant`) → do NOT add it, a blind restart risks
+   data loss/corruption.
+2. Does the service have its own `healthcheck:` in `docker-compose.yml`?
+   Without a healthcheck, `docker inspect` returns `no-healthcheck` and the
+   watcher does nothing (no false alarm, but no protection either).
+3. Is it a `mc-agent-*` container? → The hard guard in the script ignores it
+   anyway, regardless of the allowlist. Never try to
+   bypass it — an agent with a running task must never be restarted
+   automatically.
+4. `backend`/`frontend`/`caddy`/`mc-worker` run through the existing
+   deploy workflow with backup + record (see TOOLS.md "Deploy the Docker
+   environment") — do not duplicate that here.
 
-## launchd Refresh nach Script-Updates
+## launchd Refresh After Script Updates
 
-Wenn `scripts/memory-sampler.sh` oder `scripts/poll-health-check.sh` im Repo
-via `git pull` aktualisiert werden, ist **kein launchd reload nötig** — die
-Symlinks in `~/.mc/` zeigen auf die Repo-Version, launchd führt beim nächsten
-Interval den aktuellen Code aus.
+When `scripts/memory-sampler.sh` or `scripts/poll-health-check.sh` are updated in the repo
+via `git pull`, **no launchd reload is needed** — the
+symlinks in `~/.mc/` point to the repo version, and launchd runs the current code at the next
+interval.
 
-Nur wenn die plist-Datei selbst sich ändert (z.B. `StartInterval` angepasst)
-muss der Agent neu geladen werden:
+Only when the plist file itself changes (e.g. `StartInterval` adjusted)
+does the agent have to be reloaded:
 
 ```bash
 cp scripts/launchd/com.mc.poll-health.plist ~/Library/LaunchAgents/

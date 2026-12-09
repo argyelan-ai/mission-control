@@ -173,11 +173,11 @@ async def test_heartbeat_idle_with_active_task_syncs_current_task_id(client: Asy
         from app.models.agent import Agent
         fresh = await s.get(Agent, agent.id)
     # current_task_id self-heal: derived from the task table
-    assert fresh.current_task_id == task.id, "current_task_id muss aus Task-Tabelle abgeleitet werden"
+    assert fresh.current_task_id == task.id, "current_task_id must be derived from the task table"
     # Status mirrors payload, not masked
     assert fresh.status == "idle", (
-        "Bug 2 refined: payload=idle bei active task → status=idle. "
-        "Operator erkennt damit dass Task assigned ist aber Agent nicht aktiv."
+        "Bug 2 refined: payload=idle with an active task → status=idle. "
+        "The operator can thus see that a task is assigned but the agent is not active."
     )
     assert fresh.run_state == "idle"
 
@@ -350,8 +350,8 @@ async def test_heartbeat_preserves_waiting_hold(client: AsyncClient):
         from app.models.agent import Agent
         fresh = await s.get(Agent, agent.id)
     assert fresh.current_task_id == task.id, (
-        "waiting-Hold: current_task_id darf vom Heartbeat nicht geloescht "
-        "werden solange der Task waiting ist (blocking ask, Task 12)"
+        "waiting hold: current_task_id must not be cleared by the heartbeat "
+        "as long as the task is waiting (blocking ask, task 12)"
     )
     assert fresh.status == "idle"  # Status folgt weiter dem Payload
 
@@ -377,5 +377,5 @@ async def test_heartbeat_does_not_resurrect_parked_waiting_task(client: AsyncCli
         from app.models.agent import Agent
         fresh = await s.get(Agent, agent.id)
     assert fresh.current_task_id is None, (
-        "geparkter waiting-Task darf vom Heartbeat nicht wiederbelebt werden"
+        "a parked waiting task must not be revived by the heartbeat"
     )

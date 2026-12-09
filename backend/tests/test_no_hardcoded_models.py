@@ -80,7 +80,7 @@ ALLOWLISTED PATHS (skipped entirely)
   a model name to look up a price, never sets one.
 - backend/app/services/template_seeder.py — seeds ``AgentTemplate.default_model``,
   which only ever flows into the dead legacy ``agent.model`` free-text field
-  (see spec: "agent.model wird nicht wiederbelebt"), never into
+  (see spec: "agent.model wird nicht wiederbelebt"), never into  # lang-de-ok: quote of the German spec
   ``runtime.model_identifier``.
 
 FORMER KNOWN GAP — now closed (2026-07-25 follow-up)

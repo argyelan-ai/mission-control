@@ -157,7 +157,7 @@ anything through the UI:
   locked browser and checks that it was blocked. If not, the run stops.
 - Controls whose label reads like an action are never clicked, English and
   German (delete, stop, dispatch, approve, deploy, restart, switch, save,
-  send, submit, log out, löschen, speichern, freigeben, …; full list in
+  send, submit, log out, löschen, speichern, freigeben, …; full list in <!-- lang-de-ok -->
   `scripts/probe/lib/guard.mjs`). Submit buttons, switches, checkboxes and menu
   items are never clicked either. Tabs are exempt: they only change the view.
   "New"/"Add"/"Create" buttons are allowed because they open dialogs; the

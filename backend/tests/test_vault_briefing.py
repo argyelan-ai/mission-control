@@ -64,40 +64,42 @@ async def _make_agent(name: str, scopes: list[str]) -> str:
 
 
 @pytest.mark.parametrize(
-    "utc_hour,expected",
+    "local_hour,expected",
     [
-        # _TZ_OFFSET_HOURS = 1 → local = utc + 1
-        (4, "morgens"),     # 05 local
-        (9, "morgens"),     # 10 local
-        (10, "morgens"),    # 11 local → mittags? Wait — 11 utc + 1 = 12 → mittags
-        (11, "mittags"),    # 12 local
-        (12, "nachmittags"), # 13 local
-        (15, "nachmittags"), # 16 local
-        (16, "abends"),     # 17 local
-        (20, "abends"),     # 21 local
-        (21, "nachts"),     # 22 local
-        (23, "nachts"),     # 24/0 local
-        (3, "nachts"),      # 04 local
+        # Operator zone = UTC here, so local hour = UTC hour. The zone itself
+        # (incl. daylight saving time) is covered in test_operator_timezone.py.
+        (5, "morgens"),
+        (10, "morgens"),
+        (11, "mittags"),
+        (12, "mittags"),
+        (13, "nachmittags"),
+        (16, "nachmittags"),
+        (17, "abends"),
+        (21, "abends"),
+        (22, "nachts"),
+        (0, "nachts"),
+        (4, "nachts"),
     ],
 )
-def test_time_of_day_de_buckets(utc_hour, expected):
+def test_time_of_day_de_buckets(monkeypatch, local_hour, expected):
+    from app.config import settings
     from app.routers.vault import _time_of_day_de
 
-    dt = datetime(2026, 5, 15, utc_hour, 0, 0, tzinfo=timezone.utc)
-    # 10 utc + 1 = 11 local → still morgens per our definition (5..10 morgens,
-    # 11..12 mittags). Adjust expectation when utc_hour=10.
-    # Helper logic: local 11..12 = mittags. So utc 10 → local 11 → mittags.
-    if utc_hour == 10:
-        assert _time_of_day_de(dt) == "mittags"
-    else:
-        assert _time_of_day_de(dt) == expected
+    monkeypatch.setattr(settings, "usage_timezone", "UTC")
+    dt = datetime(2026, 5, 15, local_hour, 0, 0, tzinfo=timezone.utc)
+    assert _time_of_day_de(dt) == expected
 
 
-def test_time_of_day_de_naive_datetime_treated_as_utc():
-    """A naive datetime is treated as UTC (no crash)."""
+def test_time_of_day_de_naive_datetime_treated_as_utc(monkeypatch):
+    """A naive datetime is treated as UTC (no crash). The operator zone is
+    pinned, so the result does not depend on the test machine's zone."""
+    from app.config import settings
     from app.routers.vault import _time_of_day_de
 
-    dt = datetime(2026, 5, 15, 8, 0, 0)  # naive — 8 utc + 1 = 9 local → morgens
+    monkeypatch.setattr(settings, "usage_timezone", "America/New_York")
+    # naive 14:00 → 14:00 UTC → 10:00 New York (EDT) → morgens. Read as
+    # local New York time instead it would be 14:00 → nachmittags.
+    dt = datetime(2026, 5, 15, 14, 0, 0)
     assert _time_of_day_de(dt) == "morgens"
 
 
@@ -684,3 +686,82 @@ async def test_briefing_staleness_summary_no_dated_items():
     summary = r.json()["staleness_summary"]
     assert summary["newest_write_age_days"] is None
     assert summary["note"] == "no reliably dated writes found"
+
+
+# ── Generated briefing: writer and reader agree on the date key ──────────────
+
+
+@pytest.mark.asyncio
+async def test_vault_reads_the_briefing_under_the_key_the_job_writes(monkeypatch):
+    """The Jarvis briefing job writes today's briefing under a date key; the
+    vault briefing must read it back under the same key. The operator zone is
+    chosen so its calendar date differs from the UTC date right now — a side
+    that used the UTC date (or any other zone) would miss the briefing."""
+    import json as _json
+
+    from app.config import settings
+    from app.scopes import Scope
+    from app.services import jarvis_briefing as jb
+
+    utc_hour = datetime.now(timezone.utc).hour
+    # UTC+14 is a day ahead from 10:00 UTC on; UTC-11 a day behind before 11:00.
+    zone = "Pacific/Kiritimati" if utc_hour >= 10 else "Pacific/Pago_Pago"
+    monkeypatch.setattr(settings, "usage_timezone", zone)
+
+    class _FakeRedis:
+        def __init__(self):
+            self.store: dict[str, str] = {}
+
+        async def set(self, key, value, nx=False, ex=None):
+            if nx and key in self.store:
+                return None
+            self.store[key] = value
+            return True
+
+        async def get(self, key):
+            return self.store.get(key)
+
+        async def delete(self, key):
+            self.store.pop(key, None)
+            return 1
+
+    fake = _FakeRedis()
+
+    async def _get_redis():
+        return fake
+
+    monkeypatch.setattr("app.redis_client.get_redis", _get_redis)
+    monkeypatch.setattr(jb.settings, "jarvis_briefing_enabled", True)
+    monkeypatch.setattr(jb.settings, "openai_api_key", "sk-test")
+    monkeypatch.setattr(jb.settings, "jarvis_frontier_model", "")
+    monkeypatch.setattr(jb, "_JARVIS_CORE_OK", True)
+    monkeypatch.setattr(jb.mc_client, "vault_briefing", AsyncMock(return_value={"open_tasks": []}))
+    monkeypatch.setattr(jb.jtools, "format_briefing_as_context", lambda b: "- open: 0")
+    monkeypatch.setattr(jb.frontier, "complete_text", AsyncMock(return_value="Briefing text."))
+    monkeypatch.setattr(jb.mc_client, "vault_write_note", AsyncMock(return_value={"ok": True}))
+
+    res = await jb.run_briefing_once()
+    assert res["ok"] is True, res
+    utc_date = datetime.now(timezone.utc).date().isoformat()
+    assert res["date"] != utc_date, "test zone must put the operator on another day"
+
+    vault_index = MagicMock()
+    vault_index.list_all.return_value = []
+    vault_activity = MagicMock()
+    vault_activity.top_n_writes = AsyncMock(return_value=[])
+    raw_token = await _make_agent("Jarvis", [Scope.VAULT_READ.value])
+    app_instance = _make_briefing_app(vault_index, vault_activity)
+    transport = ASGITransport(app=app_instance)
+    async with AsyncClient(
+        transport=transport, base_url="http://test",
+        headers={"Authorization": f"Bearer {raw_token}"},
+    ) as ac:
+        r = await ac.get("/api/v1/agent/vault/briefing")
+
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data.get("generated_briefing") == "Briefing text.", (
+        f"written under {sorted(fake.store)}, read date {data.get('generated_briefing_date')}"
+    )
+    assert data["generated_briefing_date"] == res["date"]
+    assert _json.loads(fake.store[f"mc:jarvis:briefing:{res['date']}"])["text"] == "Briefing text."

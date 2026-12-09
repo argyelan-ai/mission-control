@@ -43,8 +43,8 @@ POLL_INTERVAL="${POLL_INTERVAL:-10}"
 HEARTBEAT_INTERVAL=30
 LAST_HEARTBEAT=0
 LAST_DISPATCHED_TASK_ID=""
-# Dedup-Guard via dispatch_attempt_id — verhindert Re-Paste-Spam solange ein
-# Dispatch noch nicht ge-ackt wurde. Portiert aus docker/boss-host/poll.sh.
+# Dedup guard via dispatch_attempt_id — prevents re-paste spam as long as a
+# dispatch has not been acked yet. Ported from docker/boss-host/poll.sh.
 LAST_DISPATCHED_ATTEMPT_ID=""
 LAST_STOPPED_TASK_ID=""
 LAST_CANCELLED_TASK_ID=""

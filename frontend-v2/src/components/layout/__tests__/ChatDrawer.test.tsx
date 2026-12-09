@@ -35,6 +35,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+const pathOnly = (href: string | null) => (href ?? "").split("?")[0];
 const iso = (dayOffset: number, h: number) => {
   const d = new Date();
   d.setDate(d.getDate() + dayOffset);
@@ -95,6 +96,9 @@ vi.mock("@/lib/store", () => {
 });
 
 vi.mock("@/components/voice/live/NavVoiceButton", () => ({ NavVoiceButton: () => null }));
+// Jarvis (the LiveKit voice assistant) — the drawer's round button starts it.
+const voice = vi.hoisted(() => ({ toggleButton: vi.fn() }));
+vi.mock("@/components/voice/VoiceWidget", () => ({ useVoiceContext: () => voice }));
 vi.mock("@/components/shared/ThemeSwitch", () => ({ ThemeCycleButton: () => null }));
 
 import MobileNav, { MobileNavProvider } from "../MobileNav";
@@ -145,6 +149,135 @@ describe("chat drawer (phone)", () => {
     );
     expect(screen.queryByTestId("chat-drawer")).toBeNull();
     expect(screen.getByTestId("drawer-button")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  // Variant A (operator decision 08.12.2026): a search field and the round
+  // Jarvis button on top; "New chat" moved to the "+" in the Chats header.
+  it("has a search field on top that opens the search and closes the drawer", async () => {
+    palette.open.mockClear();
+    const drawer = await openDrawer();
+    const search = within(drawer).getByTestId("drawer-search");
+    expect(search).toHaveAccessibleName("Search");
+    expect(within(drawer).getByTestId("chat-list")).not.toContainElement(search);
+    await userEvent.click(search);
+    expect(palette.open).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("has a round Jarvis button next to the search that starts Jarvis and closes the drawer", async () => {
+    voice.toggleButton.mockClear();
+    const drawer = await openDrawer();
+    const search = within(drawer).getByTestId("drawer-search");
+    const jarvis = within(drawer).getByRole("button", { name: "Talk to Jarvis" });
+    // same row, right of the search field
+    expect(jarvis.parentElement).toBe(search.parentElement);
+    expect(search.compareDocumentPosition(jarvis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 44 px finger target (K11), round
+    expect(jarvis.className).toMatch(/\bw-11\b/);
+    expect(jarvis.className).toMatch(/\bh-11\b/);
+    expect(jarvis.className).toContain("rounded-full");
+    expect(voice.toggleButton).not.toHaveBeenCalled();
+    await userEvent.click(jarvis);
+    expect(voice.toggleButton).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("draws the main pages + More as a four-column tile grid (Settings is the gear on top)", async () => {
+    const drawer = await openDrawer();
+    const grid = within(drawer).getByTestId("main-nav-tiles");
+    expect(grid.className).toContain("grid-cols-4");
+    const tiles = [...grid.children] as HTMLElement[];
+    expect(tiles.map((a) => [a.getAttribute("data-tab"), a.textContent, pathOnly(a.getAttribute("href"))])).toEqual([
+      ["chat", "Chat", "/sessions"],
+      ["models", "Models", "/runtimes"],
+      ["knowledge", "Knowledge", "/knowledge"],
+      ["more", "More", "/more"],
+    ]);
+    // icon above a one-line label
+    for (const tile of tiles) {
+      expect(tile.className).toContain("flex-col");
+      expect(tile.querySelector("svg")).not.toBeNull();
+      expect(tile.querySelector("span.truncate")).not.toBeNull();
+    }
+  });
+
+  it("lights the tile of the page that is open, and only that one", async () => {
+    nav.pathname = "/runtimes";
+    const drawer = await openDrawer();
+    const lit = [...within(drawer).getByTestId("main-nav-tiles").querySelectorAll('[aria-current="page"]')];
+    expect(lit.map((a) => a.getAttribute("data-tab"))).toEqual(["models"]);
+    expect((lit[0] as HTMLElement).style.background).toBe("var(--color-accent-subtle)");
+  });
+
+  it("has a round Settings gear right of Jarvis in the top row, not a tile", async () => {
+    const drawer = await openDrawer();
+    const search = within(drawer).getByTestId("drawer-search");
+    const gear = within(drawer).getByRole("link", { name: "Settings" });
+    expect(gear).toHaveAttribute("href", "/settings");
+    expect(gear).toBe(within(drawer).getByTestId("drawer-settings"));
+    expect(gear.parentElement).toBe(search.parentElement);
+    expect([...search.parentElement!.children].map((c) => c.getAttribute("data-testid"))).toEqual([
+      "drawer-search",
+      "drawer-jarvis",
+      "drawer-settings",
+    ]);
+    expect(gear.className).toMatch(/\bw-11\b/);
+    expect(gear.className).toMatch(/\bh-11\b/);
+    expect(gear.className).toContain("rounded-full");
+    expect(within(drawer).getByTestId("main-nav-tiles").querySelector('[data-tab="settings"]')).toBeNull();
+    await userEvent.click(gear);
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("puts + for a new chat at the end of the list's first section label — no header row, no New chat button", async () => {
+    const drawer = await openDrawer();
+    const today = await within(drawer).findByTestId("chat-section-today");
+    const plus = within(drawer).getByRole("link", { name: "New chat" });
+    expect(plus).toHaveAttribute("href", "/sessions?new=1");
+    expect(plus.className).toMatch(/\bh-11\b/);
+    // same row as the first label ("Today"), right of it
+    const sectionLabel = within(today).getByRole("heading", { name: "Today" });
+    expect(plus.parentElement).toBe(sectionLabel.parentElement);
+    expect(sectionLabel.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // only once, and only on the first section
+    expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
+    expect(within(within(drawer).getByTestId("chat-section-earlier")).queryByTestId("chat-list-plus")).toBeNull();
+    expect(within(drawer).queryByTestId("chat-list-new")).toBeNull();
+    expect(within(drawer).queryByTestId("chat-list-head")).toBeNull();
+    await userEvent.click(plus);
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
+  });
+
+  it("with Waiting for you on top, the + rides that label", async () => {
+    data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
+    const drawer = await openDrawer();
+    const waiting = await within(drawer).findByTestId("chat-section-waiting");
+    expect(within(waiting).getByTestId("chat-list-plus")).toBeInTheDocument();
+    expect(within(drawer).getAllByTestId("chat-list-plus")).toHaveLength(1);
+  });
+
+  // Operator request 29.11.2026, like a desktop chat app: search on top (New chat + search until 08.12.),
+  // then the menu, then the chats (scrolling on their own).
+  it("puts search + Jarvis + Settings, then Chat · Models · Knowledge · More ABOVE the chat list", async () => {
+    // Since 04.12.2026 the drawer is the phone's only menu (no bottom dock):
+    // it carries the same entries as the desktop column (MainNavRows).
+    const drawer = await openDrawer();
+    const newChat = within(drawer).getByTestId("drawer-search");
+    const menu = within(drawer).getByRole("navigation", { name: "Main navigation" });
+    const list = within(drawer).getByTestId("chat-list");
+    const rows = within(menu).getAllByRole("link").map((a) => [a.textContent, pathOnly(a.getAttribute("href"))]);
+    expect(rows).toEqual([
+      ["Chat", "/sessions"],
+      ["Models", "/runtimes"],
+      ["Knowledge", "/knowledge"],
+      ["More", "/more"],
+    ]);
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(newChat, menu)).toBe(true);
+    expect(follows(menu, list)).toBe(true);
+    // only the list scrolls; the menu stays put
+    expect(list.closest(".overflow-y-auto")).not.toBeNull();
+    expect(menu.closest(".overflow-y-auto")).toBeNull();
   });
 
   it("shows two chats of the same agent once the record has a further chat (chats slice S2)", async () => {
@@ -200,13 +333,6 @@ describe("chat drawer (phone)", () => {
       .toEqual(["agent:a1", "agent:a2", "agent:a3"]);
   });
 
-  it("puts New chat on top, leading to the picker", async () => {
-    const drawer = await openDrawer();
-    const first = within(drawer).getAllByRole("link")[0];
-    expect(first).toHaveTextContent("New chat");
-    expect(first).toHaveAttribute("href", "/sessions?pick=1");
-  });
-
   it("sorts chats into Waiting for you, Today and Earlier", async () => {
     data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
     const drawer = await openDrawer();
@@ -252,14 +378,28 @@ describe("chat drawer (phone)", () => {
     expect(within(drawer).getByText("Recipe rework").closest("a")).not.toHaveAttribute("aria-current");
   });
 
-  it("ends with Models · Knowledge · Settings", async () => {
+  // Menu on top since 29.11.2026 (was: at the foot of the drawer).
+  it("starts with search + Jarvis + Settings, then Chat · Models · Knowledge · More, then + New chat", async () => {
     const drawer = await openDrawer();
+    await within(drawer).findByTestId("chat-list-plus");
+    const buttons = within(drawer).getAllByRole("button");
+    expect(buttons.slice(0, 2).map((b) => b.getAttribute("data-testid"))).toEqual(["drawer-search", "drawer-jarvis"]);
     const links = within(drawer).getAllByRole("link");
-    expect(links.slice(-3).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    expect(links.slice(0, 6).map((a) => [a.textContent || a.getAttribute("aria-label"), pathOnly(a.getAttribute("href"))])).toEqual([
+      ["Settings", "/settings"],
+      ["Chat", "/sessions"],
       ["Models", "/runtimes"],
       ["Knowledge", "/knowledge"],
-      ["Settings", "/settings"],
+      ["More", "/more"],
+      ["New chat", "/sessions"],
     ]);
+    expect(links[5]).toHaveAttribute("href", "/sessions?new=1");
+  });
+
+  it("closes when a menu row is picked", async () => {
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByText("Models"));
+    await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
   });
 
   it("closes when a chat is picked", async () => {
@@ -272,10 +412,10 @@ describe("chat drawer (phone)", () => {
   // Shell review D1: a modal drawer takes focus, keeps it, gives it back.
   it("moves focus into the drawer and gives it back to the icon on close", async () => {
     await openDrawer();
-    // the dialog itself — no ring around "New chat" that reads as a selection
+    // the dialog itself — no ring around the first control that reads as a selection
     expect(document.activeElement).toBe(screen.getByTestId("chat-drawer"));
     await userEvent.tab();
-    expect(document.activeElement).toHaveTextContent("New chat");
+    expect(document.activeElement).toBe(screen.getByTestId("drawer-search"));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByTestId("chat-drawer")).toBeNull());
     expect(document.activeElement).toBe(screen.getByTestId("drawer-button"));
@@ -290,7 +430,7 @@ describe("chat drawer (phone)", () => {
     const links = within(drawer).getAllByRole("link");
     links[links.length - 1].focus();
     await userEvent.tab();
-    expect(document.activeElement).toBe(links[0]);
+    expect(document.activeElement).toBe(within(drawer).getByTestId("drawer-search"));
     await userEvent.tab({ shift: true });
     expect(document.activeElement).toBe(links[links.length - 1]);
   });
@@ -298,7 +438,7 @@ describe("chat drawer (phone)", () => {
   it("is a dialog that holds its own navigation landmark", async () => {
     const drawer = await openDrawer();
     expect(drawer.tagName).toBe("DIV");
-    expect(within(drawer).getByRole("navigation")).toHaveTextContent("Settings");
+    expect(within(drawer).getByRole("navigation")).toHaveTextContent("Knowledge");
   });
 
   // Shell review A4: widening the window past md with the drawer open.
@@ -326,6 +466,10 @@ describe("chat drawer (phone)", () => {
     data.hostAgents = [];
     const drawer = await openDrawer();
     await waitFor(() => expect(within(drawer).getByText("No chats yet")).toBeInTheDocument());
+    // no section label to ride: the + stands alone with "Chats"
+    const head = within(drawer).getByTestId("chat-list-head");
+    expect(within(head).getByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(within(head).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
   });
 });
 
@@ -342,6 +486,48 @@ describe("chat column (desktop)", () => {
       ["More", "/more"],
     ]);
     expect(within(nav).getByRole("link", { name: /^Chat/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  // Head runs with their archive, groups and the group archive are not rows
+  // of this list. A quiet "All chats" link under it led to the full list
+  // (critic 28.11.); the operator found it not useful (29.11.2026), so it
+  // left the column — the full list stays one search away (CommandPalette).
+  it("has no 'All chats' link in the column any more", async () => {
+    wrap(<ChatSidebar />);
+    const column = screen.getByTestId("chat-sidebar");
+    await waitFor(() => expect(within(column).getAllByTestId("chat-list-row")).toHaveLength(3));
+    expect(within(column).queryByTestId("chat-list-all")).toBeNull();
+    expect(within(column).queryByText("All chats")).toBeNull();
+  });
+
+  // Wordmark without the domain ending (operator 29.11.2026): "argyelan.ai"
+  // reads "argyelan"; a two-part name like the default "Mission.Control"
+  // keeps both parts.
+  it("the wordmark drops a domain ending but keeps a two-part name", async () => {
+    const { wordmarkParts } = await import("@/lib/brand");
+    expect(wordmarkParts("argyelan.ai")).toEqual({ main: "argyelan", accent: "" });
+    expect(wordmarkParts("example.com")).toEqual({ main: "example", accent: "" });
+    expect(wordmarkParts("Mission.Control")).toEqual({ main: "Mission", accent: ".Control" });
+    expect(wordmarkParts("Solo")).toEqual({ main: "Solo", accent: "" });
+  });
+
+  it("puts New chat, search and Chat · Models · Knowledge · More ABOVE the chat list; the account row stays at the bottom", () => {
+    wrap(<ChatSidebar />);
+    const column = screen.getByTestId("chat-sidebar");
+    const newChat = within(column).getByTestId("chat-list-new");
+    const search = within(column).getByTestId("chat-sidebar-search");
+    const menu = within(column).getByRole("navigation", { name: "Main navigation" });
+    const list = within(column).getByTestId("chat-list");
+    const scroll = within(column).getByTestId("chat-sidebar-scroll");
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(newChat, search)).toBe(true);
+    expect(follows(search, menu)).toBe(true);
+    expect(follows(menu, list)).toBe(true);
+    expect(scroll).toContainElement(list);
+    expect(scroll).not.toContainElement(menu);
+    expect(scroll).not.toContainElement(newChat);
+    // the column's last child is the account row, after the list
+    expect(follows(scroll, column.lastElementChild!)).toBe(true);
   });
 
   it("lights More on the More page (aria-current), and nothing else", async () => {
@@ -370,7 +556,7 @@ describe("chat column (desktop)", () => {
       failed: ["J-usage", "J-setup"], known_gaps: 0, reason: null,
     };
     wrap(<ChatSidebar />);
-    await waitFor(() => expect(screen.getByTestId("chat-sidebar-badge")).toHaveTextContent("3"));
+    await waitFor(() => expect(screen.getByTestId("main-nav-badge")).toHaveTextContent("3"));
     data.journeys = null;
     user.current = null;
   });
@@ -378,7 +564,7 @@ describe("chat column (desktop)", () => {
   it("carries the waiting count next to Chat", async () => {
     data.approvals = [{ id: "p1", agent_id: "a3", status: "pending" }];
     wrap(<ChatSidebar />);
-    await waitFor(() => expect(screen.getByTestId("chat-sidebar-badge")).toHaveTextContent("1"));
+    await waitFor(() => expect(screen.getByTestId("main-nav-badge")).toHaveTextContent("1"));
   });
 
   // Operator pictures 18.11.2026: search (⌘K) was missing in the column.

@@ -177,7 +177,7 @@ async def test_recover_clears_run_control_stopped(client: AsyncClient):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         refreshed = await s.get(Task, task_id)
         assert refreshed.status == "inbox"
-        assert refreshed.run_control is None, "run_control muss gecleared sein"
+        assert refreshed.run_control is None, "run_control must be cleared"
 
 
 @pytest.mark.asyncio

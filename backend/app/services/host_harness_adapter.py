@@ -423,10 +423,10 @@ class JarvisVoiceAdapter:
         raise HTTPException(
             status_code=422,
             detail=(
-                "Jarvis läuft als docker-compose-Dienst (Profil 'voice') und wird "
-                "nicht über MC provisioniert. Der Runtime-Wechsel funktioniert "
-                "trotzdem: er ändert nur, mit welchem Anbieter der Sprach-Dienst "
-                "beim nächsten Anruf spricht."
+                "Jarvis runs as a docker-compose service (profile 'voice') and is "
+                "not provisioned via MC. The runtime switch works "
+                "anyway: it only changes which provider the voice service "
+                "speaks with on the next call."
             ),
         )
 
@@ -439,7 +439,7 @@ class JarvisVoiceAdapter:
         return {
             "ok": True,
             "restarted": False,
-            "note": "Wirkt beim nächsten Anruf — der Sprach-Dienst liest die Bindung pro Gespräch.",
+            "note": "Takes effect on the next call - the voice service reads the binding per conversation.",
         }
 
 

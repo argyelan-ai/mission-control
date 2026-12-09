@@ -35,7 +35,7 @@ PROVIDER_TEMPLATES = [
         "provider": "openai",
         "key": "openai_api_key",
         "label": "OpenAI API Key",
-        "description": "For GPT-4o, o1, o3 etc.",  # model-catalog: allow (UI-Text zum API-Key, kein Modell-Selektor)
+        "description": "For GPT-4o, o1, o3 etc.",  # model-catalog: allow (UI text for the API key, not a model selector)
         "placeholder": "sk-...",
     },
     {
@@ -87,7 +87,7 @@ PROVIDER_TEMPLATES = [
         "provider": "openrouter",
         "key": "openrouter_api_key",
         "label": "OpenRouter API Key",
-        "description": "Multi-provider gateway (Claude, GPT-4, Llama, Mistral, ...)",  # model-catalog: allow (UI-Text zum API-Key, kein Modell-Selektor)
+        "description": "Multi-provider gateway (Claude, GPT-4, Llama, Mistral, ...)",  # model-catalog: allow (UI text for the API key, not a model selector)
         "placeholder": "sk-or-v1-...",
     },
     {

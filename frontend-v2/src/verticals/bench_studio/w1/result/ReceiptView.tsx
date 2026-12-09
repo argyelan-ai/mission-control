@@ -4,7 +4,7 @@
 // write-once. Two layouts from the one record — class A (prompt sha,
 // temperature, max_tokens, n, quiet box) and class B (brief sha, tools,
 // time limit, attempts, harness version, effort observed). Old rows (v0)
-// spell their unknowns out ("nicht festgehalten", "offen – vor der Sperre")
+// spell their unknowns out ("nicht festgehalten", "offen – vor der Sperre") lang-de-ok
 // and never claim a v1 property. A field the record does not have and does
 // not list as unknown is left out (K3).
 import { useState } from "react";
@@ -221,7 +221,7 @@ export function receiptRows(c: ContestantResult, r: Receipt, words: BenchWords):
     rows.push({
       key: "network",
       label: words.tr("receipt.network"),
-      // The shared reason already says "offen – vor der Sperre aufgenommen".
+      // The shared reason already says "offen – vor der Sperre aufgenommen". lang-de-ok
       value: why ? words.reason({ code: why, params: {} }) : words.tr("receipt.networkOpen"),
       unknown: true,
     });

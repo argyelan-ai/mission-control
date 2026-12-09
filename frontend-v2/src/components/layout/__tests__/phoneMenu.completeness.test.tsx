@@ -1,17 +1,20 @@
 /**
  * Completeness guard for the phone navigation.
  *
- * Shell „Drei Daumen" (operator decision 2026-11-18): the tab bar holds only
- * Chat · Models · Knowledge, the chat drawer holds the chats plus Models ·
- * Knowledge · Settings, Memory and Skills sit on the Knowledge landing, and
- * every other page sits on the More page (/more). Everything the earlier
- * menus offered must still be reachable on the phone without typing a URL —
- * through the app bar, the tab bar, the drawer, the Knowledge landing or More
- * (account, board, log out and theme stay in Settings).
+ * Phone shell since 04.12.2026 (operator decision): no bottom dock. The chat
+ * drawer behind the sidebar icon is the one menu — Chat · Models · Knowledge ·
+ * More (the same rows as the desktop column) plus Settings, then the chats.
+ * Memory and Skills sit on the Knowledge landing, every other page on the
+ * More page (/more). Everything the earlier menus offered must still be
+ * reachable on the phone without typing a URL — through the app bar, the
+ * drawer, the Knowledge landing or More (account, board, log out and theme
+ * stay in Settings).
  *
- * The expected set is built from the whole navigation tree (NAV_TREE +
- * CHROME_ITEMS), not from the new menus' own generators, so dropping a
- * destination anywhere turns this red.
+ * The expected set is built from the whole `nav.page` registry (ADR-107)
+ * plus CHROME_ITEMS, not from the menus' own placement logic, so dropping a
+ * destination anywhere turns this red. A page registered in the test shows up
+ * as a main row or on More by itself (sabotage probe: render a fixed list in
+ * MainNavRows or MorePagesSection → red).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within, cleanup } from "@testing-library/react";
@@ -42,6 +45,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const api = vi.hoisted(() => ({
+  /** The user's stored `nav.layout`; null = nothing stored (404). */
+  navLayout: null as unknown,
   clearToken: vi.fn(),
   boards: [
     { id: "b1", name: "Board One", color: null, icon: null },
@@ -63,6 +68,13 @@ vi.mock("@/lib/api", () => ({
     heads: { list: vi.fn(async () => ({ runs: [] })), pairs: vi.fn(async () => null) },
     vault: { list: vi.fn(async () => ({ count: 0, items: [] })) },
     skills: { list: vi.fn(async () => ({ skills: [], total: 0 })) },
+    settings: {
+      get: vi.fn(async () => {
+        if (api.navLayout === null) throw new Error("API 404: Setting not found");
+        return { key: "nav.layout", value: api.navLayout };
+      }),
+      set: vi.fn(async (key: string, value: unknown) => ({ key, value })),
+    },
   },
 }));
 vi.mock("@/components/layout/AppShell", () => ({
@@ -73,7 +85,6 @@ const store = vi.hoisted(() => ({
   activeBoardId: "b1",
   currentUser: { id: "u1", name: "Operator", email: "op@example.test", role: "admin" },
   setActiveBoardId: vi.fn(),
-  pinnedNav: undefined,
 }));
 vi.mock("@/lib/store", () => ({
   useAppStore: Object.assign((sel?: (s: typeof store) => unknown) => (sel ? sel(store) : store), {
@@ -82,6 +93,11 @@ vi.mock("@/lib/store", () => ({
 }));
 
 const voice = vi.hoisted(() => ({ toggleButton: vi.fn() }));
+// What waits on the operator (inbox "For you" + red journeys). The badge used
+// to sit on the dock's Chat tab; now it rides the drawer's Chat row and the
+// drawer button.
+const waiting = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@/hooks/useWaitingCount", () => ({ useWaitingCount: () => waiting.count }));
 vi.mock("@/components/voice/VoiceWidget", () => ({
   VoiceButton: () => <button type="button" data-testid="appbar-voice">voice</button>,
   useVoiceContext: () => voice,
@@ -91,9 +107,10 @@ vi.mock("@/components/shared/CreateTaskModal", () => ({
     openRequest ? <div data-testid="create-task-modal" /> : null,
 }));
 
-import { CHROME_ITEMS, NAV_TREE } from "@/lib/nav";
+import { CHROME_ITEMS } from "@/lib/nav";
+import { navPages } from "@/extensionPoints/navPages";
+import { Rocket } from "lucide-react";
 import MobileNav, { MobileNavProvider } from "../MobileNav";
-import { MobileTabBar } from "../MobileTabBar";
 import { ChatDrawer } from "../ChatDrawer";
 import { MorePagesSection } from "@/components/settings/MorePagesSection";
 import KnowledgePage from "@/app/knowledge/page";
@@ -109,7 +126,6 @@ function renderPhoneChrome() {
   return wrap(
     <MobileNavProvider>
       <MobileNav />
-      <MobileTabBar />
       <ChatDrawer />
     </MobileNavProvider>,
   );
@@ -119,13 +135,10 @@ const pathOf = (href: string | null) => (href ?? "").split("?")[0];
 const linksIn = (el: HTMLElement) =>
   [...el.querySelectorAll("a[href]")].map((a) => pathOf(a.getAttribute("href")));
 
-/** Every route the old drawer listed: the whole NAV_TREE + the chrome row (Settings). */
-const OLD_DRAWER_ROUTES = [
-  ...NAV_TREE.flatMap((g) => g.children.map((c) => c.href)),
-  ...CHROME_ITEMS,
-];
+/** Every page with a menu entry (the whole `nav.page` registry) + the chrome row (Settings). */
+const OLD_DRAWER_ROUTES = [...navPages.all().map((p) => p.href), ...CHROME_ITEMS];
 
-/** Every route reachable on the phone without a URL: app bar + tab bar + drawer + Knowledge + More. */
+/** Every route reachable on the phone without a URL: app bar + drawer + Knowledge + More. */
 async function reachablePhoneRoutes(): Promise<Set<string>> {
   renderPhoneChrome();
   const found = new Set<string>();
@@ -149,17 +162,139 @@ beforeEach(() => {
   api.clearToken.mockClear();
   store.setActiveBoardId.mockClear();
   voice.toggleButton.mockClear();
+  waiting.count = 0;
+  api.navLayout = null;
 });
 
-describe("phone navigation completeness (tab bar + drawer + Knowledge + More)", () => {
+describe("phone navigation completeness (app bar + drawer + Knowledge + More)", () => {
   it("the navigation tree is not empty (guards the guard)", () => {
     expect(OLD_DRAWER_ROUTES.length).toBeGreaterThanOrEqual(15);
   });
 
-  it("every route of the navigation tree is reachable via app bar, tab bar, drawer, Knowledge or More", async () => {
+  it("every route of the navigation tree is reachable via app bar, drawer, Knowledge or More", async () => {
     const found = await reachablePhoneRoutes();
     const missing = OLD_DRAWER_ROUTES.filter((h) => !found.has(h));
     expect(missing).toEqual([]);
+  });
+
+  it("a page registered for main is a drawer row, one registered for More is on More", async () => {
+    const offMain = navPages.register({
+      id: "test-main",
+      buildingBlock: "core",
+      label: { key: "test.main", fallback: "Probe main" },
+      icon: Rocket,
+      href: "/test-main",
+      defaultPlacement: "main",
+    });
+    const offMore = navPages.register({
+      id: "test-more",
+      buildingBlock: "core",
+      label: { key: "test.more", fallback: "Probe more" },
+      icon: Rocket,
+      href: "/test-more",
+      defaultPlacement: "more",
+    });
+    try {
+      renderPhoneChrome();
+      await userEvent.click(screen.getByTestId("drawer-button"));
+      const drawer = screen.getByTestId("chat-drawer");
+      expect(drawer.querySelector('a[data-tab="test-main"]')).toHaveAttribute("href", "/test-main");
+      expect(within(drawer).getByText("Probe main")).toBeInTheDocument();
+      cleanup();
+      wrap(<MorePagesSection />);
+      expect(within(screen.getByTestId("more-pages")).getByRole("link", { name: /Probe more/ })).toHaveAttribute(
+        "href",
+        "/test-more",
+      );
+    } finally {
+      offMain();
+      offMore();
+    }
+  });
+
+  // ADR-107 §5 (PR C2): a page the user switched off is in no menu (the
+  // search still finds it: CommandPalette.test.tsx). Sabotage probe: let
+  // MorePagesSection or MainNavRows ignore the stored layout → red.
+  it("a page placed 'off' is in no menu; the stored order is the drawer's order", async () => {
+    api.navLayout = { v: 1, main: ["chat", "agents", "models", "knowledge"], more: [], off: ["insights"] };
+    const found = await reachablePhoneRoutes();
+    expect(found.has("/insights")).toBe(false);
+    expect(found.has("/agents")).toBe(true);
+    cleanup();
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const drawer = screen.getByTestId("chat-drawer");
+    await waitFor(() =>
+      expect([...drawer.querySelectorAll("a[data-tab]")].map((a) => a.getAttribute("data-tab"))).toEqual([
+        "chat", "agents", "models", "knowledge", "more",
+      ]),
+    );
+  });
+
+  // D20: data and page cannot drift — the pages that say "I am linked on the
+  // Knowledge landing" are exactly the links that landing renders.
+  it("the nav.page entries with landing 'knowledge' are the Knowledge page's links", () => {
+    wrap(<KnowledgePage />);
+    const rendered = linksIn(screen.getByTestId("knowledge-links")).sort();
+    const declared = navPages.all().filter((p) => p.landing === "knowledge").map((p) => p.href).sort();
+    expect(declared).toEqual(rendered);
+  });
+
+  it("with nothing left for More, the drawer draws no More row", async () => {
+    const main = ["chat", "models", "knowledge", "inbox"];
+    api.navLayout = {
+      v: 1,
+      main,
+      more: ["memory", "skills"],
+      off: navPages.all().map((p) => p.id).filter((id) => !main.includes(id) && id !== "memory" && id !== "skills"),
+    };
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const drawer = screen.getByTestId("chat-drawer");
+    await waitFor(() => expect(drawer.querySelector('a[data-tab="inbox"]')).not.toBeNull());
+    expect(drawer.querySelector('a[data-tab="more"]')).toBeNull();
+  });
+
+  it("the phone chrome has no bottom dock", () => {
+    renderPhoneChrome();
+    expect(screen.queryByTestId("mobile-tab-bar")).toBeNull();
+    // Before the drawer opens, no Chat · Models · Knowledge row is on screen.
+    expect(document.querySelector("[data-tab]")).toBeNull();
+  });
+
+  it("the drawer offers what the dock offered: Chat (→ last chat), Models, Knowledge — plus More and Settings", async () => {
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const drawer = screen.getByTestId("chat-drawer");
+    const row = (tab: string) => drawer.querySelector(`a[data-tab="${tab}"]`);
+    expect(row("chat")).toHaveAttribute("href", "/sessions?agent=a1");
+    expect(row("chat")).toHaveTextContent("Chat");
+    expect(row("models")).toHaveAttribute("href", "/runtimes");
+    expect(row("knowledge")).toHaveAttribute("href", "/knowledge");
+    expect(row("more")).toHaveAttribute("href", "/more");
+    expect(within(drawer).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  });
+
+  it("the waiting count moved from the dock to the drawer's Chat row", async () => {
+    waiting.count = 3;
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const chatRow = screen.getByTestId("chat-drawer").querySelector('a[data-tab="chat"]') as HTMLElement;
+    expect(within(chatRow).getByTestId("main-nav-badge")).toHaveTextContent("3");
+    expect(within(chatRow).getByLabelText("3 waiting for you")).toBeInTheDocument();
+  });
+
+  it("the drawer button carries a dot while something waits — none when nothing does", () => {
+    waiting.count = 2;
+    renderPhoneChrome();
+    const button = screen.getByTestId("drawer-button");
+    expect(within(button).getByTestId("drawer-button-dot")).toBeInTheDocument();
+    expect(button).toHaveAccessibleName("Open chats, 2 waiting for you");
+    cleanup();
+    waiting.count = 0;
+    renderPhoneChrome();
+    expect(screen.queryByTestId("drawer-button-dot")).toBeNull();
+    expect(screen.getByTestId("drawer-button")).toHaveAccessibleName("Open chats");
   });
 
   it("the last chat is one tap away in the drawer, New chat leads to the picker", async () => {
@@ -169,7 +304,55 @@ describe("phone navigation completeness (tab bar + drawer + Knowledge + More)", 
     await waitFor(() =>
       expect(within(drawer).getByText("Lead").closest("a")).toHaveAttribute("href", "/sessions?agent=a1&enter=1"),
     );
-    expect(within(drawer).getByTestId("chat-list-new")).toHaveAttribute("href", "/sessions?pick=1");
+    expect(within(drawer).getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/sessions?new=1");
+  });
+
+  // Variant A (operator decision 08.12.2026): with six pinned pages the menu
+  // is two lines of four tiles — 6 pages + More + Settings — not eight rows.
+  it("six pinned pages + More fill two lines of the four-column tile grid, in the stored order", async () => {
+    const main = ["chat", "inbox", "agents", "models", "knowledge", "insights"];
+    api.navLayout = { v: 1, main, more: ["memory", "skills"], off: [] };
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    const grid = within(screen.getByTestId("chat-drawer")).getByTestId("main-nav-tiles");
+    expect(grid.className).toContain("grid-cols-4");
+    await waitFor(() =>
+      expect([...grid.children].map((a) => a.getAttribute("data-tab"))).toEqual([...main, "more"]),
+    );
+    expect(Math.ceil(grid.children.length / 4)).toBe(2);
+  });
+
+  // K3 (nothing cut off): the drawer tiles are ~77 px wide at 390 px with
+  // 11 px labels; the longest menu name today, "Leistungstest" (de, 13
+  // characters), measures ~70 px in the browser. jsdom cannot measure text,
+  // so this guards the character budget for every page and both languages —
+  // a longer name needs a new look at the tiles (picture at 390 px), not a "…".
+  it("every menu name fits a drawer tile (≤ 13 characters) in English and German", () => {
+    const TILE_LABEL_MAX = 13;
+    const read = (lang: string) =>
+      JSON.parse(readFileSync(resolve(__dirname, `../../../../messages/${lang}.json`), "utf8")) as Record<string, unknown>;
+    const lookup = (msgs: Record<string, unknown>, key: string, fallback: string) => {
+      const v = key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), msgs);
+      return typeof v === "string" ? v : fallback;
+    };
+    const tooLong: string[] = [];
+    for (const lang of ["en", "de"]) {
+      const msgs = read(lang);
+      const names = navPages.all().map((p) => {
+        const l = p.menu?.label ?? p.label;
+        return lookup(msgs, l.key, l.fallback);
+      });
+      names.push(lookup(msgs, "cockpit.more", "More"));
+      for (const n of names) if (n.length > TILE_LABEL_MAX) tooLong.push(`${lang}: ${n} (${n.length})`);
+    }
+    expect(tooLong).toEqual([]);
+  });
+
+  it("the drawer's Jarvis button starts Jarvis (the voice assistant), not the lead agent's call", async () => {
+    renderPhoneChrome();
+    await userEvent.click(screen.getByTestId("drawer-button"));
+    await userEvent.click(within(screen.getByTestId("chat-drawer")).getByRole("button", { name: "Talk to Jarvis" }));
+    expect(voice.toggleButton).toHaveBeenCalledTimes(1);
   });
 
   it("the app bar keeps the wordmark (→ the last chat via /) and the voice button", () => {

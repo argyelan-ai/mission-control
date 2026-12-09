@@ -1,17 +1,17 @@
-"""mc-node-agent Gewichte-Inventar (Nachtrag zu Fleet & Rezepte v2, Phase 1).
+"""mc-node-agent weights inventory (addendum to fleet & recipes v2, phase 1).
 
-Beschluss (Mark, 30.08.2026, Nachtrag zum node-agent-Plan): der Agent soll
-zusätzlich zur Telemetrie auch melden, welche Modell-Gewichte schon auf dem
-Gerät liegen (~/models-local + HF-Cache) — Grundlage für Phase 2's
-"Rezept-Modell ist schon da, kein erneuter Download"-Abgleich.
+Decision (operator, 30.08.2026, addendum to the node-agent plan): besides
+telemetry, the agent should also report which model weights are already on
+the device (~/models-local + HF cache) — the basis for phase 2's
+"recipe model is already there, no new download" check.
 
-Eigene Spalten statt Wiederverwendung von agent_telemetry, weil beide
-unabhängig voneinander aktualisiert werden: die Telemetrie kommt mit JEDEM
-Heartbeat, das Inventar nur alle ~10 Minuten UND nur wenn sich der Hash
-geändert hat (siehe scripts/node-agent/mc-node-agent.py). Ein gemeinsames Feld hätte
-bei jedem Telemetrie-only-Heartbeat das letzte Inventar überschreiben
-müssen (oder umgekehrt) — zwei Spalten mit eigenem *_updated_at halten die
-beiden Update-Frequenzen sauber getrennt.
+Separate columns instead of reusing agent_telemetry, because the two are
+updated independently: telemetry comes with EVERY heartbeat, the inventory
+only every ~10 minutes AND only when its hash changed (see
+scripts/node-agent/mc-node-agent.py). A shared field would have had to
+overwrite the last inventory on every telemetry-only heartbeat (or the
+other way round) — two columns with their own *_updated_at keep the two
+update frequencies cleanly apart.
 
 Revision ID: 0186_node_agent_inventory
 Revises: 0185_node_agent_telemetry

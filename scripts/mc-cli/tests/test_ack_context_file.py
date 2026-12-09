@@ -98,8 +98,8 @@ def _ctx_file():
 
 
 def _read_ctx_after_ack_with_followup_patch():
-    """DoD: nach `mc ack B` zeigt der Kontext auf B, und ein direkt
-    folgender PATCH geht an B — nicht an A."""
+    """DoD: after `mc ack B` the context points at B, and a PATCH
+    right after it goes to B — not to A."""
     _write_ctx(TASK_A, ATTEMPT_A)
     cfg = Config(
         api_url="http://test:8000",
@@ -120,7 +120,7 @@ def _read_ctx_after_ack_with_followup_patch():
     assert ctx["BOARD_ID"] == BOARD_1
     assert ctx["X_DISPATCH_ATTEMPT_ID"] == ATTEMPT_B
 
-    # Der ACK-PATCH selbst traegt B's attempt id (sonst 409 stale):
+    # The ACK PATCH itself carries B's attempt id (otherwise 409 stale):
     patch_calls = [c for c in calls if c[0] == "PATCH"]
     assert len(patch_calls) == 1
     method, path, body, attempt = patch_calls[0]
@@ -135,11 +135,11 @@ def test_ack_b_moves_context_from_a_to_b_and_patch_hits_b():
 
 
 def test_ack_env_style_same_context_adopts_fresh_attempt():
-    """Fall (a) HEILEN — env-style ack ohne positionale ID: der Kontext
-    zeigt auf DIESE Karte, aber ich halte KEINEN Attempt-Header
-    (dispatch_attempt_id leer — z.B. poll.sh hat X_DISPATCH_ATTEMPT_ID
-    nie geschrieben). Kein Besitzanspruch: das Backend-Detail ist die
-    Wahrheit, die frische Attempt-ID wird adoptiert."""
+    """Case (a) HEAL — env-style ack without a positional ID: the context
+    points at THIS card, but I hold NO attempt header
+    (dispatch_attempt_id empty — e.g. poll.sh never wrote
+    X_DISPATCH_ATTEMPT_ID). No claim of ownership: the backend detail is
+    the truth, the fresh attempt ID is adopted."""
     _write_ctx(TASK_A, "")
     cfg = Config(
         api_url="http://test:8000",
@@ -159,13 +159,13 @@ def test_ack_env_style_same_context_adopts_fresh_attempt():
 
 
 def test_ack_same_card_redispatched_with_valid_old_attempt_rejects():
-    """Fall (b) ABLEHNEN — env-style ack ohne positionale ID: ich hielt
-    DIESE Karte (context_task_id == task_id) mit einem gueltigen alten
-    Header, und sie wurde unter mir neu dispatcht (z.B.
-    poll_orphan_run). Der PATCH geht MIT dem eigenen Header raus, der
-    Server-409 wird in Klartext uebersetzt (beide IDs) — statt die neue
-    Attempt-ID zu adoptieren und den Guard fuer diesen Pfad leerlaufen
-    zu lassen."""
+    """Case (b) REJECT — env-style ack without a positional ID: I held
+    THIS card (context_task_id == task_id) with a valid old
+    header, and it was re-dispatched under me (e.g.
+    poll_orphan_run). The PATCH goes out WITH the own header, the
+    server 409 is translated into plain text (both IDs) — instead of adopting the new
+    attempt ID and letting the guard run empty for this path
+    ."""
     _write_ctx(TASK_A, "attempt-OLD-RUN")
     cfg = Config(
         api_url="http://test:8000",
@@ -192,23 +192,23 @@ def test_ack_same_card_redispatched_with_valid_old_attempt_rejects():
 
     _Client.shared = []
     client = _Stale409(cfg, attempt_by_task={TASK_A: "attempt-NEW-RUN"})
-    with pytest.raises(UsageError, match="neu dispatcht"):
+    with pytest.raises(UsageError, match="re-dispatched"):
         _cmd_ack(_Args(), client, cfg)
-    # Der PATCH trug den EIGENEN (alten) Header — nicht die neue ID:
+    # The PATCH carried the OWN (old) header — not the new ID:
     patch_calls = [c for c in client.calls if c[0] == "PATCH"]
     assert len(patch_calls) == 1
     assert patch_calls[0][3] == "attempt-OLD-RUN"
-    # Beim Abbruch bleibt der alte Kontext unangetastet:
+    # On abort the old context stays untouched:
     ctx = _read_ctx()
     assert ctx["X_DISPATCH_ATTEMPT_ID"] == "attempt-OLD-RUN", (
-        "beim Abbruch darf der alte Kontext unangetastet bleiben"
+        "the old context must stay untouched on abort"
     )
 
 
 def test_ack_foreign_card_with_stale_env_adopts_target_attempt():
-    """Fall (a) mit expliziter ID und wertlosem eigenem Header: der Kontext
-    zeigt auf Karte A, geackt wird Karte B — meine Attempt-ID (aus A)
-    sagt nichts ueber B. Adoption von B's Attempt-ID bleibt richtig."""
+    """Case (a) with an explicit ID and a worthless own header: the context
+    points at card A, card B is acked — my attempt ID (from A)
+    says nothing about B. Adopting B's attempt ID stays correct."""
     _write_ctx(TASK_A, "attempt-A")
     cfg = Config(
         api_url="http://test:8000",
@@ -228,8 +228,8 @@ def test_ack_foreign_card_with_stale_env_adopts_target_attempt():
 
 
 def test_ack_patch_header_follows_target_attempt_id():
-    """Header-Bindung wie _cmd_park: PATCH muss die Attempt-ID des ZIELS
-    tragen — der Ursprung des 409 im Live-Bug."""
+    """Header binding like _cmd_park: the PATCH must carry the attempt ID of the TARGET
+    — the origin of the 409 in the live bug."""
     _write_ctx(TASK_A, ATTEMPT_A)
     cfg = Config(
         api_url="http://test:8000",
@@ -245,10 +245,10 @@ def test_ack_patch_header_follows_target_attempt_id():
     assert patch_calls[0][3] == ATTEMPT_B
 
 def test_ack_assigned_but_never_dispatched_clears_attempt_and_header():
-    """Karte ist mir zugewiesen, aber nicht aktiv dispatcht
-    (dispatch_attempt_id=None): PATCH ohne Attempt-Header (das Backend
-    akzeptiert fehlenden Header, wenn der Task keinen hat), Context-File
-    mit LEERER Attempt-ID — kein stale Wert fuer Folge-Calls."""
+    """Card is assigned to me but not actively dispatched
+    (dispatch_attempt_id=None): PATCH without attempt header (the backend
+    accepts a missing header if the task has none), context file
+    with an EMPTY attempt ID — no stale value for follow-up calls."""
     _write_ctx(TASK_A, ATTEMPT_A)
     cfg = Config(
         api_url="http://test:8000",
@@ -268,9 +268,9 @@ def test_ack_assigned_but_never_dispatched_clears_attempt_and_header():
 
 
 def test_ack_idempotent_in_progress_still_advances_context():
-    """400 'In Progress -> In Progress' bleibt Idempotent-Success — und
-    schreibt den Kontext TROTZDEM fort (sonst bleibt genau der W5-E-Zustand
-    bestehen, wenn poll.sh schon geclaimt hat)."""
+    """400 'In Progress -> In Progress' stays idempotent success — and
+    STILL carries the context forward (otherwise exactly the W5-E state
+    persists when poll.sh has already claimed)."""
     _write_ctx(TASK_A, ATTEMPT_A)
 
     class _AlreadyInProgress(_Client):
@@ -285,7 +285,7 @@ def test_ack_idempotent_in_progress_still_advances_context():
                 }
             if method == "PATCH":
                 raise RuntimeError(
-                    "400: Ungültiger Status-Übergang: In Progress → In Progress"
+                    "400: Ungültiger Status-Übergang: In Progress → In Progress"  # lang-de-ok: German backend detail text
                 )
             return {"ok": True}
 
@@ -304,8 +304,8 @@ def test_ack_idempotent_in_progress_still_advances_context():
 
 
 def test_context_write_failure_is_loud(monkeypatch):
-    """Schreibfehler darf nicht still unterlaufen werden — sonst arbeitet
-    der naechste mc-Call auf dem alten Kontext (Kern des W5-E-Bugs)."""
+    """A write error must not slip through silently — otherwise
+    the next mc call works on the old context (core of the W5-E bug)."""
     _write_ctx(TASK_A, ATTEMPT_A)
     cfg = Config(
         api_url="http://test:8000",

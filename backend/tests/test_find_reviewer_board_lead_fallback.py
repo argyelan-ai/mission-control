@@ -1,16 +1,16 @@
-"""Incident: Review-Karte landet beim Board-Lead statt bei Rex.
+"""Incident: review card lands with the board lead instead of Rex.
 
-Karte 09dc3c11 ("Nachzuegler PR #500") ging an Boss (Board-Lead), nicht an
-Rex, weil find_reviewer() ueber find_agent_by_role()'s Board-Lead-Fallback
-zurueckkehrt, bevor der eigene Namens-Fallback (der Rex per role=None
-gefiltert sowieso nie erreicht haette) ueberhaupt laeuft.
+Card 09dc3c11 ("Latecomer PR #500") went to Boss (board lead), not to
+Rex, because find_reviewer() returns via find_agent_by_role()'s board-lead fallback
+before its own name fallback (which would never have reached Rex
+filtered by role=None anyway) even runs.
 
-Reproduziert exakt die Board-Konstellation aus dem Vorfall: Rex traegt eine
-Freitext-Rolle ("Review & Security Expert - Code-Reviews, PRs, Sicherheit,
-Qualitaetssicherung") statt des Enum-Werts "reviewer", weil das Modell die
-Rolle nur bei Neu-Anlage validiert - Altdaten mit Freitext bleiben in der DB.
-Der Test schreibt die Freitext-Rolle deshalb per rohem UPDATE (bypass der
-Pydantic-Validierung), genau wie die echte Zeile in der Produktions-DB.
+Reproduces exactly the board constellation from the incident: Rex carries a
+free-text role ("Review & Security Expert - code reviews, PRs, security,
+quality assurance") instead of the enum value "reviewer", because the model validates the
+role only on creation - legacy data with free text stays in the DB.
+The test therefore writes the free-text role via a raw UPDATE (bypassing the
+Pydantic validation), exactly like the real row in the production DB.
 """
 import uuid
 
@@ -38,22 +38,22 @@ async def _set_freetext_role(session, agent_id: uuid.UUID, freetext: str) -> Non
 async def test_find_reviewer_finds_rex_not_board_lead_when_role_is_freetext(
     session, make_board, make_agent,
 ):
-    """Vorfall 09dc3c11: Rex hat Freitext-Rolle, Boss ist Board-Lead.
+    """Incident 09dc3c11: Rex has a free-text role, Boss is board lead.
 
-    find_reviewer() muss Rex liefern (Namens-Fallback), NIEMALS den
-    Board-Lead — auch nicht als find_agent_by_role()'s eingebauten
-    Board-Lead-Fallback, der fuer eine Reviewer-Suche die falsche Antwort ist.
+    find_reviewer() must return Rex (name fallback), NEVER the
+    board lead — not even as find_agent_by_role()'s built-in
+    board-lead fallback, which is the wrong answer for a reviewer search.
     """
     board = await make_board()
     rex = await make_agent(name="Rex", role=None, board_id=board.id)
     await _set_freetext_role(
         session, rex.id,
-        "Review & Security Expert — Code-Reviews, PRs, Sicherheit, Qualitätssicherung",
+        "Review & Security Expert — code reviews, PRs, security, quality assurance",
     )
     boss = await make_agent(
         name="Boss", role=None, board_id=board.id, is_board_lead=True,
     )
-    await _set_freetext_role(session, boss.id, "Board Lead — Orchestrierung, Planung")
+    await _set_freetext_role(session, boss.id, "Board Lead — orchestration, planning")
 
     from app.services.work_context import find_reviewer
     result = await find_reviewer(session, board.id)
@@ -62,7 +62,7 @@ async def test_find_reviewer_finds_rex_not_board_lead_when_role_is_freetext(
     assert result.id == rex.id, (
         f"find_reviewer lieferte {result.name if result else None} "
         f"({result.id if result else None}), erwartet Rex ({rex.id}) — "
-        f"nicht Boss ({boss.id})"
+        f"not Boss ({boss.id})"
     )
 
 
@@ -70,25 +70,25 @@ async def test_find_reviewer_finds_rex_not_board_lead_when_role_is_freetext(
 async def test_find_reviewer_returns_none_without_silent_board_lead_when_no_reviewer_exists(
     session, make_board, make_agent,
 ):
-    """Kein Reviewer auf dem Board (weder Rolle noch Name) → None, NICHT Board-Lead.
+    """No reviewer on the board (neither role nor name) → None, NOT board lead.
 
-    Eine Karte darf nicht stillschweigend beim Board-Lead (und damit in
-    Marks Freigabe-Inbox) landen, nur weil find_agent_by_role() intern
-    einen Board-Lead-Fallback fuer die normale Dispatch-Logik hat. Der
-    Aufrufer (handle_review_handoff) behandelt None bereits korrekt als
-    sichtbaren "kein Reviewer zugewiesen"-Zustand statt stiller Eskalation.
+    A card must not silently land with the board lead (and thereby in the
+    operator's approval inbox) just because find_agent_by_role() internally
+    has a board-lead fallback for the normal dispatch logic. The
+    caller (handle_review_handoff) already treats None correctly as a
+    visible "no reviewer assigned" state instead of a silent escalation.
     """
     board = await make_board()
     boss = await make_agent(
         name="Boss", role=None, board_id=board.id, is_board_lead=True,
     )
-    await _set_freetext_role(session, boss.id, "Board Lead — Orchestrierung, Planung")
-    # Kein Agent mit "rex"/"review" im Namen, keiner mit role="reviewer"
+    await _set_freetext_role(session, boss.id, "Board Lead — orchestration, planning")
+    # No agent with "rex"/"review" in the name, none with role="reviewer"
 
     from app.services.work_context import find_reviewer
     result = await find_reviewer(session, board.id)
 
     assert result is None, (
-        f"find_reviewer lieferte {result.name if result else None} statt None — "
-        f"Karte waere still beim Board-Lead gelandet"
+        f"find_reviewer returned {result.name if result else None} instead of None — "
+        f"card would have silently landed with the board lead"
     )

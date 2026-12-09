@@ -218,12 +218,12 @@ async def test_discord_ops_webhook_emit_works_post_henry_removal():
             "severity": severity, "fields": fields,
         })
 
-    # Die Naht ist umgezogen: emit_event ruft den Discord-Sender nicht mehr
-    # direkt, sondern reicht den Alarm an discord_notify weiter, das ueber
-    # Wiederholungssperre und Sofort-vs-Sammelmeldung entscheidet. Gepatcht
-    # wird jetzt dessen _deliver — der eine Punkt, durch den jede
-    # Discord-Nachricht laeuft. Die Absicht des Tests bleibt: eine Warnung
-    # muss Discord erreichen. Neu ist nur, dass sie gebuendelt ankommt.
+    # The seam has moved: emit_event no longer calls the Discord sender
+    # directly but hands the alarm to discord_notify, which decides about the
+    # repeat lock and immediate-vs-digest notification. What is patched
+    # now is its _deliver — the one point through which every
+    # Discord message runs. The intent of the test stays: a warning
+    # must reach Discord. The only new thing is that it arrives bundled.
     with patch("app.services.discord_notify._deliver",
                new=AsyncMock(side_effect=_capture)):
         with patch("app.services.activity.broadcast",
@@ -239,9 +239,9 @@ async def test_discord_ops_webhook_emit_works_post_henry_removal():
             from app.services.discord_notify import DIGEST_KEY, flush_digest
             redis = await get_redis()
             raw = await redis.lindex(DIGEST_KEY, 0)
-            assert raw, "Die Warnung muss zumindest in der Sammlung liegen"
+            assert raw, "The warning must at least be in the digest"
             item = json.loads(raw)
-            item["ts"] = 0  # Fenster schliessen statt 30 Minuten warten
+            item["ts"] = 0  # close the window instead of waiting 30 minutes
             await redis.lset(DIGEST_KEY, 0, json.dumps(item))
             await flush_digest()
 
@@ -272,8 +272,8 @@ async def test_emit_event_info_severity_does_not_post():
                     s, event_type="info.heartbeat",
                     title="just a heartbeat", severity="info",
                 )
-            # Auch nach einem Flush darf nichts kommen: info wird gar nicht
-            # erst gesammelt.
+            # Even after a flush nothing may come: info is not even
+            # collected in the first place.
             from app.services.discord_notify import flush_digest
             await flush_digest()
 

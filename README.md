@@ -119,6 +119,15 @@ Call your lead agent from the chat and give instructions by voice. This uses
 browser only allows the microphone over HTTPS — see
 [Reverse proxy & remote access](docs/handbook/operations/reverse-proxy.md#https-with-your-own-certificate).
 
+### Optional: web search for your agents
+
+Agents search the web with `mc search <words>` (or the MCP tool `web_search`)
+through MC — title, url, snippet, sources cited. Start MC's own
+[SearXNG](https://docs.searxng.org) engine with
+`docker compose --profile search up -d searxng`, or point `SEARCH_URL` in
+`.env` at a SearXNG you already run. Details:
+[docs/setup/web-search.md](docs/setup/web-search.md).
+
 ## Local first, honestly
 
 Your GPU boxes show up as runtimes with model, context, speed and load.
@@ -285,6 +294,15 @@ need the full install.
 
 Full map and "where do I change what": [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Extending MC
+
+MC is a slim core that grows through registries. Side panels, pages, Cmd-K
+commands, settings sections and cards each have one registry, and the
+built-in features are entries in it. Code from outside this repository is
+not loaded yet. Where something can dock, and how far each place is:
+[docs/extension-points.md](docs/extension-points.md) · the rules:
+[ADR-107](docs/decisions/107-extension-points-and-building-blocks.md).
+
 ## Docs
 
 | You want to… | Read |
@@ -295,6 +313,7 @@ Full map and "where do I change what": [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 | Look things up | [Handbook](docs/handbook/index.md) · [FAQ](docs/handbook/faq.md) |
 | Connect GitHub | [docs/setup/github.md](docs/setup/github.md) |
 | Update or back up | [Updating](docs/setup/updating.md) · [Backup & restore](docs/handbook/operations/backup-restore.md) |
+| Add a panel, page, command or card | [Extension points](docs/extension-points.md) |
 | Know why things are built this way | [PRINCIPLES](docs/PRINCIPLES.md) · [90 decision records](docs/decisions/) |
 
 ## Where it's going
@@ -328,9 +347,11 @@ cd frontend-v2 && npm install && npm run test:run      # frontend
 `make help` lists the common entry points. Rules for contributors and coding
 agents: [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md).
 
-**Language note:** the project grew in a German-speaking home lab. Many ADRs
-and some code comments are German; the UI, README and setup are English
-(the UI also ships in German).
+**Language note:** the repository language is English — code, comments,
+docs and ADRs; the UI ships in English and, optionally, German. The project
+grew in a German-speaking home lab, so some older ADRs and code comments are
+still German; they are being translated ([docs/english-sweep.md](docs/english-sweep.md)).
+New contributions are English only.
 
 ## Community
 

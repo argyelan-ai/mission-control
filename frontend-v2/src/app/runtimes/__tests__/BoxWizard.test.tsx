@@ -1,14 +1,14 @@
 /**
  * BoxWizard — vitest.
  *
- * Abdeckung:
- *   1. Reine Logik: arch-Mapping, nutzbarer Speicher, Passt-Check, Bootstrap-Bedarf
- *   2. Step-Gating (canProceed) inkl. „Probe-Fehler blockiert Schritt 2"
- *   3. Übergang 1→2 legt die Host-Zeile an (POST /hosts) — erst nach dem Probe
- *   4. Ampel-Logik in Schritt 2 aus dem echten Inventar
- *   5. Schritt 3: arch-Filter am Backend, Nicht-Wizard-Engines raus, VRAM-Warnung gegen
- *      die ECHTEN Werte der Box
- *   6. Abschluss ruft POST /runtimes + start mit den korrekten Argumenten
+ * Coverage:
+ *   1. Pure logic: arch mapping, usable memory, fit check, bootstrap need
+ *   2. Step gating (canProceed) incl. "probe error blocks step 2"
+ *   3. Transition 1→2 creates the host row (POST /hosts) — only after the probe
+ *   4. Traffic-light logic in step 2 from the real inventory
+ *   5. Step 3: arch filter at the backend, non-wizard engines out, VRAM warning against
+ *      the REAL values of the box
+ *   6. Finish calls POST /runtimes + start with the correct arguments
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -131,7 +131,7 @@ function renderWizard() {
   );
 }
 
-/** Schritt 1 ausfüllen, Probe auslösen, auf „Weiter" klicken. */
+/** Fill in step 1, trigger the probe, click "Next". */
 async function walkToStep2(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Display name"), "DGX Spark");
   await user.type(screen.getByLabelText("SSH host"), "192.0.2.10");
@@ -149,14 +149,14 @@ describe("BoxWizard — pure logic", () => {
     expect(archFilter("aarch64")).toBe("arm64");
     expect(archFilter("x86_64")).toBe("x86_64");
     expect(archFilter("amd64")).toBe("x86_64");
-    // Unbekannt → kein Filter, lieber alles zeigen als fälschlich filtern.
+    // Unknown → no filter, better to show everything than to filter wrongly.
     expect(archFilter("riscv64")).toBeUndefined();
     expect(archFilter(null)).toBeUndefined();
   });
 
   it("uses the real GPU memory, falling back to RAM", () => {
     expect(usableMemoryGb(mkProbe())).toBe(128);
-    // Zwei Karten werden addiert.
+    // Two cards are added up.
     expect(
       usableMemoryGb(
         mkProbe({
@@ -167,7 +167,7 @@ describe("BoxWizard — pure logic", () => {
         }),
       ),
     ).toBe(96);
-    // Keine GPU-Grösse → RAM ist die ehrlichere Zahl als eine Konstante.
+    // No GPU size → RAM is the more honest number than a constant.
     expect(usableMemoryGb(mkProbe({ gpus: [], ram_gb: 64 }))).toBe(64);
     expect(usableMemoryGb(null)).toBeNull();
   });
@@ -175,7 +175,7 @@ describe("BoxWizard — pure logic", () => {
   it("only rejects a recipe when both numbers are known", () => {
     expect(recipeFits(mkRecipe({ min_vram_gb: 90 }), 128)).toBe(true);
     expect(recipeFits(mkRecipe({ min_vram_gb: 200 }), 128)).toBe(false);
-    // Unbekannter Bedarf oder unbekannte Kapazität → keine Warnung erfinden.
+    // Unknown need or unknown capacity → do not invent a warning.
     expect(recipeFits(mkRecipe({ min_vram_gb: null }), 8)).toBe(true);
     expect(recipeFits(mkRecipe({ min_vram_gb: 200 }), null)).toBe(true);
   });
@@ -185,13 +185,13 @@ describe("BoxWizard — pure logic", () => {
     expect(
       needsBootstrap(mkProbe({ docker: { ...mkProbe().docker, installed: false } })),
     ).toBe(true);
-    // GPU da, aber Docker kommt nicht dran.
+    // GPU present, but Docker cannot reach it.
     expect(
       needsBootstrap(
         mkProbe({ docker: { ...mkProbe().docker, nvidia_runtime: false } }),
       ),
     ).toBe(true);
-    // Ohne GPU ist die fehlende NVIDIA-Runtime kein Mangel.
+    // Without a GPU the missing NVIDIA runtime is no deficiency.
     expect(
       needsBootstrap(
         mkProbe({ gpus: [], docker: { ...mkProbe().docker, nvidia_runtime: false } }),
@@ -211,12 +211,12 @@ describe("BoxWizard — pure logic", () => {
 describe("BoxWizard — step gating", () => {
   it("step 1 needs a reachable probe AND the identifying fields", () => {
     const filled = { slug: "b", displayName: "B", sshHost: "192.0.2.10" };
-    expect(canProceed(mkState(filled))).toBe(false); // kein Probe
+    expect(canProceed(mkState(filled))).toBe(false); // no probe
     expect(
       canProceed(mkState({ ...filled, probe: mkProbe({ reachable: false }) })),
     ).toBe(false);
     expect(canProceed(mkState({ ...filled, probe: mkProbe() }))).toBe(true);
-    // Erreichbar, aber kein Name → weiterhin blockiert.
+    // Reachable, but no name → still blocked.
     expect(
       canProceed(mkState({ ...filled, displayName: "", probe: mkProbe() })),
     ).toBe(false);
@@ -268,7 +268,7 @@ describe("BoxWizard — component", () => {
     );
     expect(screen.getByText(/SSH fehlgeschlagen: timeout/)).toBeInTheDocument();
     expect(screen.getByTestId("box-wizard-next")).toBeDisabled();
-    // Kein Probe-Erfolg → keine Host-Zeile. Sonst bleibt jeder Tippfehler liegen.
+    // No probe success → no host row. Otherwise every typo stays behind.
     expect(create).not.toHaveBeenCalled();
     expect(probe).toHaveBeenCalledWith({
       ssh_host: "192.0.2.99",
@@ -290,7 +290,7 @@ describe("BoxWizard — component", () => {
       slug: "dgx-spark",
       display_name: "DGX Spark",
       kind: "ssh",
-      // P2: hosts.list nicht gemockt → Bestand unbekannt → kein stiller Vorschlag
+      // P2: hosts.list not mocked → inventory unknown → no silent suggestion
       role: null,
       ssh_host: "192.0.2.10",
       ssh_user: null,
@@ -298,7 +298,7 @@ describe("BoxWizard — component", () => {
     });
   });
 
-  // ── P2: Geräterolle ────────────────────────────────────────────────────────
+  // ── P2: device role ────────────────────────────────────────────────────────
 
   it("P2: suggests 'worker' when a box already exists, and the suggestion is visible", async () => {
     vi.spyOn(api.hosts, "list").mockResolvedValue([mkHost()]);
@@ -307,7 +307,7 @@ describe("BoxWizard — component", () => {
     const user = userEvent.setup();
     renderWizard();
 
-    // Vorbelegung kommt asynchron aus der Host-Liste.
+    // The preselection arrives asynchronously from the host list.
     await waitFor(() =>
       expect(screen.getByTestId("box-wizard-role-worker")).toHaveAttribute("aria-checked", "true"),
     );
@@ -347,12 +347,12 @@ describe("BoxWizard — component", () => {
     );
     await user.click(screen.getByTestId("box-wizard-role-head"));
     expect(screen.getByTestId("box-wizard-role-head")).toHaveAttribute("aria-checked", "true");
-    // Nach dem Klick ist es kein Vorschlag mehr — der Satz verschwindet …
+    // After the click it is no longer a suggestion — the sentence disappears …
     expect(screen.queryByTestId("box-wizard-role-suggested")).toBeNull();
 
     await walkToStep2(user);
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    // … und die Liste darf die Handwahl nicht mehr überschreiben.
+    // … and the list must no longer overwrite the manual choice.
     expect(create.mock.calls[0][0]).toMatchObject({ role: "head" });
   });
 
@@ -398,11 +398,11 @@ describe("BoxWizard — component", () => {
 
     await waitFor(() => expect(screen.getByTestId("light-docker")).toBeInTheDocument());
     expect(screen.getByTestId("light-docker")).toHaveAttribute("data-state", "bad");
-    // Ohne GPU ist die NVIDIA-Runtime kein Fehler, nur ein Hinweis.
+    // Without a GPU the NVIDIA runtime is no error, just a hint.
     expect(screen.getByTestId("light-nvidia")).toHaveAttribute("data-state", "warn");
     expect(screen.getByTestId("light-gpu")).toHaveAttribute("data-state", "warn");
     expect(screen.getByTestId("light-disk")).toHaveAttribute("data-state", "warn");
-    // Ohne Docker geht es nicht weiter.
+    // Without Docker it cannot go on.
     expect(screen.getByTestId("box-wizard-next")).toBeDisabled();
 
     await user.click(screen.getByTestId("box-wizard-bootstrap"));
@@ -411,8 +411,8 @@ describe("BoxWizard — component", () => {
 
   it("filters recipes by the box's arch and warns against its real memory", async () => {
     vi.spyOn(api.hosts, "probe").mockResolvedValue(
-      // 24-GB-Karte: das 90-GB-Rezept passt hier NICHT, obwohl es unter der
-      // alten 121-GB-Konstante durchgegangen wäre.
+      // 24 GB card: the 90 GB recipe does NOT fit here, although it would have passed under the
+      // old 121 GB constant.
       mkProbe({ arch: "x86_64", gpus: [{ name: "RTX 4090", vram_gb: 24 }] }),
     );
     vi.spyOn(api.hosts, "create").mockResolvedValue(mkHost());
@@ -434,7 +434,7 @@ describe("BoxWizard — component", () => {
       expect(list).toHaveBeenCalledWith({ enabled: true, arch: "x86_64" }),
     );
     const cards = await screen.findAllByTestId("box-wizard-recipe");
-    // Nicht-Wizard-Engines fliegen raus — die haben ihren eigenen Startweg.
+    // Non-wizard engines are dropped — they have their own start path.
     expect(cards).toHaveLength(2);
     expect(screen.queryByText("Host Only")).not.toBeInTheDocument();
 
@@ -475,7 +475,7 @@ describe("BoxWizard — component", () => {
     await user.click(card);
     await user.click(screen.getByTestId("box-wizard-next"));
 
-    // Das Kommando kommt vom Backend, nicht aus dem Frontend.
+    // The command comes from the backend, not from the frontend.
     await waitFor(() =>
       expect(launchCommand).toHaveBeenCalledWith({
         engine: "llamacpp_docker",
@@ -505,7 +505,7 @@ describe("BoxWizard — component", () => {
       launch_command: expect.stringContaining("--label mc.runtime.slug=qwen3-8b-gguf"),
       host_id: "host-1",
     });
-    // Bestehender Start-Endpoint mit der frisch angelegten Runtime.
+    // Existing start endpoint with the freshly created runtime.
     await waitFor(() => expect(start).toHaveBeenCalledWith("rt-9"));
     expect(await screen.findByTestId("box-wizard-result-state")).toHaveTextContent(
       "Status: warming",

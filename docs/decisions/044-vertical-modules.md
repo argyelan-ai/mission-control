@@ -1,69 +1,70 @@
-# ADR-044 — Vertical-Module: strippbare Feature-Bundles
+# ADR-044 — Vertical modules: strippable feature bundles
 
 **Status:** Accepted
-**Update 2026-09-29:** Das erste Vertical `news_studio` wurde eingestellt und
-entfernt; Migration `0206_drop_news_tables` löscht seine Tabellen. Referenz-Vertical
-ist jetzt `bench_studio` (ADR-070). Der Mechanismus selbst bleibt unverändert.
-**Datum:** 2026-07-02
-**Scope:** Backend/Architektur | Frontend/Struktur | Release
+**Update 2026-09-29:** The first vertical `news_studio` was discontinued and
+removed; migration `0206_drop_news_tables` drops its tables. The reference vertical
+is now `bench_studio` (ADR-070). The mechanism itself remains unchanged.
+**Date:** 2026-07-02
+**Scope:** Backend/Architecture | Frontend/Structure | Release
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-MC enthält Features, die nicht in den Public-Release gehören (News-Studio:
-News-Aggregation, Shorts/Storyboards, Newsletter, Content-Pipeline —
-persönliches Content-Business des Operators, ~16k LOC). Zusätzlich soll MC
-langfristig modular wachsen: Features einzeln aktivieren, strippen oder
-später veröffentlichen können ("Stufe 2: modularer Monolith").
+## Context
 
-## Entscheidung
+MC contains features that do not belong in the public release (News Studio:
+news aggregation, shorts/storyboards, newsletter, content pipeline —
+the operator's personal content business, ~16k LOC). In addition, MC should
+grow modularly in the long term: being able to enable, strip or
+later publish features individually ("stage 2: modular monolith").
 
-**Modul-Vertrag für Verticals:**
+## Decision
 
-1. **Backend:** `app/verticals/<name>/` (routers/ + services/) mit
-   `register(app)`-Entrypoint. `app/verticals/__init__.py` macht
-   pkgutil-Discovery: vorhandene Unterpakete werden registriert, fehlende
-   ignoriert — Ordner löschen = Feature weg, App bootet unverändert.
-2. **Kopplung nur über Hooks:** `app/verticals/hooks.py` (Core, wird nie
-   gestrippt) hält Registries (`task_done_hooks`, `tools_md_sections`).
-   Core-Code ruft Hook-Listen; Verticals befüllen sie in `register()`.
-   **Core importiert NIE direkt aus einem Vertical-Paket** (Tests dürfen
-   konditional via try/ImportError).
-3. **Models + Migrationen bleiben im Core.** Schema ist über beide
-   Varianten identisch; gestrippte Installationen haben brachliegende
-   Tabellen. Das hält die Alembic-Kette linear und macht Upgrades in beide
-   Richtungen trivial.
-4. **Frontend:** `src/verticals/<name>/` (Komponenten + vertical-eigene
-   `types.ts`/`api.ts`). Core-Navigation gated über Flags in
-   `src/lib/verticals.ts`. Regel: Core importiert nichts aus
-   `src/verticals/` (ausser den Flag-File-Konsumenten).
-5. **Release:** `release/internal-paths.txt` strippt Vertical-Verzeichnisse;
-   `scripts/release-public.sh` flippt die Frontend-Flags.
+**Module contract for verticals:**
 
-**Erstes Vertical:** `news_studio` (7 Router + agent-Callback + 10 Services
-backend; news/shorts-Komponenten + 47 Types + 5 API-Namespaces frontend).
+1. **Backend:** `app/verticals/<name>/` (routers/ + services/) with a
+   `register(app)` entrypoint. `app/verticals/__init__.py` does
+   pkgutil discovery: existing subpackages are registered, missing ones
+   ignored — delete the folder = feature gone, app boots unchanged.
+2. **Coupling only via hooks:** `app/verticals/hooks.py` (core, never
+   stripped) holds registries (`task_done_hooks`, `tools_md_sections`).
+   Core code calls hook lists; verticals fill them in `register()`.
+   **Core NEVER imports directly from a vertical package** (tests may
+   do so conditionally via try/ImportError).
+3. **Models + migrations stay in core.** The schema is identical across both
+   variants; stripped installations have idle tables. This keeps the Alembic chain linear and makes upgrades in both
+   directions trivial.
+4. **Frontend:** `src/verticals/<name>/` (components + vertical-owned
+   `types.ts`/`api.ts`). Core navigation gated via flags in
+   `src/lib/verticals.ts`. Rule: core imports nothing from
+   `src/verticals/` (except the flag-file consumers).
+5. **Release:** `release/internal-paths.txt` strips vertical directories;
+   `scripts/release-public.sh` flips the frontend flags.
 
-## Alternativen
+**First vertical:** `news_studio` (7 routers + agent callback + 10 services
+backend; news/shorts components + 47 types + 5 API namespaces frontend).
 
-- **Separates Plugin-Repo pro Feature (Stufe 3):** Verworfen (vorerst) —
-  getrennte Migrations-Ketten, Frontend-Build ohne dynamisches Nachladen,
-  Versionierungs-Matrix; Overkill für Self-Hosted-Ein-Operator-Betrieb.
-- **Nur Release-Strip ohne Modulgrenze:** Verworfen — ohne erzwungene
-  Grenze (Hooks, Import-Verbot) wächst Kopplung zurück und der Strip
-  bricht irgendwann den Build.
+## Alternatives
 
-## Konsequenzen
+- **Separate plugin repo per feature (stage 3):** Rejected (for now) —
+  separate migration chains, frontend build without dynamic loading,
+  versioning matrix; overkill for self-hosted single-operator operation.
+- **Release strip only, without a module boundary:** Rejected — without an enforced
+  boundary (hooks, import ban) coupling grows back and the strip
+  eventually breaks the build.
 
-### Positiv
-- Public-Release ohne News-Studio: Backend bootet (349 statt 416 OpenAPI-
-  Pfade, 0 Reste), Next-Production-Build grün, Suiten grün in BEIDEN
-  Varianten (Drift-Guards konditional).
-- Blaupause für alle künftigen Features: neues Vertical = Ordner + register().
+## Consequences
 
-### Negativ
-- Brachliegende Tabellen in gestrippten Installationen (bewusst, s.o.).
-- Hook-Registry ist ein indirekter Codepfad — Debugging braucht das Wissen,
-  dass `register()` beim App-Aufbau läuft.
+### Positive
+- Public release without News Studio: backend boots (349 instead of 416 OpenAPI
+  paths, 0 leftovers), Next production build green, suites green in BOTH
+  variants (drift guards conditional).
+- Blueprint for all future features: new vertical = folder + register().
 
-## Verifikation (2026-07-02)
-Boot-Diff mit/ohne Paket, Export-Boot, Next-Build des Exports, Backend
-2518 grün, Frontend 93 grün, tsc-Härtetest ohne Vertical-Verzeichnisse.
+### Negative
+- Idle tables in stripped installations (deliberate, see above).
+- The hook registry is an indirect code path — debugging requires knowing
+  that `register()` runs during app setup.
+
+## Verification (2026-07-02)
+Boot diff with/without the package, export boot, Next build of the export, backend
+2518 green, frontend 93 green, tsc stress test without vertical directories.

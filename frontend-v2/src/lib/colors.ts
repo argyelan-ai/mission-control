@@ -18,8 +18,8 @@
  *
  * App-wide single source since June 2026 (previously components/homepage/colors.ts —
  * a re-export lives there for existing imports).
- * v4 (Juli 2026): argyelan-Cyan als Akzent entfernt (System A „Signal"),
- * blau-getönte Off-Blacks → neutrale Off-Blacks.
+ * v4 (July 2026): the former brand cyan removed as accent (System A "Signal"),
+ * blue-tinted off-blacks → neutral off-blacks.
  */
 
 // ── Colour helpers (ADR-087) ─────────────────────────────────────────────────
@@ -64,6 +64,7 @@ export const C = {
   bgBase: v("bg-base"),
   bgSurface: v("bg-surface"),
   bgElevated: v("bg-elevated"),
+  bgBubble: v("bg-bubble"),
   bgHover: v("bg-hover"),
 
   // Text — all body/label tones clear WCAG AA (≥4.5:1) on every surface, both modes.
@@ -78,14 +79,14 @@ export const C = {
   borderActive: v("border-strong"),
   borderAccent: v("border-accent"),
 
-  // ONE accent — achromatisch (System A „Signal"): trägt über Helligkeit
-  // und Fläche, nicht über Buntheit.
+  // ONE accent — achromatic (System A "Signal"): carries through brightness
+  // and area, not through hue.
   accent: v("accent"),
   accentSubtle: v("accent-subtle"),
   accentHover: v("accent-light"),
   accentDeep: v("accent-deep"),
-  onAccent: v("on-accent"), // Text auf Akzent-Fläche
-  onStatus: v("on-status"), // Text auf voller Status-Fläche (dark = textPrimary)
+  onAccent: v("on-accent"), // text on accent surface
+  onStatus: v("on-status"), // text on full status surface (dark = textPrimary)
 
   // Status — die EINZIGEN bunten Tokens
   online: v("status-online"),
@@ -106,7 +107,7 @@ export const C = {
   codeBg: v("code-bg"), // syntax-highlighted code (dark in both modes)
   codeDim: v("code-dim"),
 
-  // Charts: Ressourcen-Serien tragen über Helligkeit, nicht über Farbton.
+  // Charts: resource series carry through brightness, not through hue.
   chart: {
     cpu: v("chart-cpu"),
     ram: v("chart-ram"),
@@ -132,8 +133,10 @@ export const LANE: Record<string, string> = {
   inbox: C.textMuted,      // neutral
   in_progress: C.info,     // status-info
   review: C.warning,       // status-warning
-  // user_test = wartet auf den Operator → hellster Ton, nicht bunt (System A)
-  user_test: C.accent,     // #EBE8DE
+  // user_test = waiting on the operator → brightest neutral, not a hue. Not the
+  // accent: clay sits next to the error red (dE ≈ 18) and would read as
+  // "blocked". Guarded by palette.categories.test.
+  user_test: C.textPrimary,
   waiting: C.info,         // status-info — answer-wait, same info family as in_progress
   blocked: C.error,
   failed: C.error,
@@ -224,7 +227,7 @@ export const P2 = {
   ambD: v("p2-amb-d"), // dimmed accent (borders, gradient start)
   inv: v("p2-inv"), // text on accent surfaces (reverse video)
 
-  // Status trio — die einzigen bunten Shell-Tokens, kein Glow
+  // Status trio — the only colourful shell tokens, no glow
   ok: v("p2-ok"),
   wrn: v("p2-wrn"),
   err: v("p2-err"),

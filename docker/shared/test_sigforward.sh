@@ -7,8 +7,8 @@
 # Needs only bash + tmux (no Docker daemon), same pattern as
 # docker/cdp-browser/test_healthcheck.sh.
 #
-# Sabotage probes (card DoD: "je Test eine eigene Sabotage-Probe, je eine
-# Stelle entwaffnen") — each test is run twice: once green against the real
+# Sabotage probes (card DoD: "one sabotage probe of its own per test, one
+# spot disarmed each") — each test is run twice: once green against the real
 # sigforward.sh, once EXPECTED-TO-FAIL with exactly one spot disarmed:
 #
 #   forward : mc_sigforward overridden to exit without forwarding

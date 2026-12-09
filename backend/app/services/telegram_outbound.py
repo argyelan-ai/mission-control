@@ -1,32 +1,32 @@
-"""Ausgehende Spiegelung: Thread-Nachricht -> Telegram-Thema (P2.3).
+"""Outbound mirroring: thread message -> Telegram topic (P2.3).
 
-Seit ADR-072 ist dies nur noch **Telegrams Einstieg** in die kanal-neutrale
-Pipeline: die Regeln (was ueberhaupt gespiegelt wird, wer spricht, wie laut es
-ankommt, in welchen Raum) liegen in ``chat_outbound``, das Telegram-Verhalten
-(Prefix statt Absender-Identitaet, Thema als Raum) in
-``chat_telegram.TelegramChatAdapter``. Verhalten unveraendert — nur der Sitz
-der Regeln.
+Since ADR-072 this is only **Telegram's entry point** into the channel-neutral
+pipeline: the rules (what is mirrored at all, who speaks, how loudly it
+arrives, into which room) live in ``chat_outbound``, the Telegram behavior
+(prefix instead of sender identity, topic as room) in
+``chat_telegram.TelegramChatAdapter``. Behavior unchanged — only the seat
+of the rules.
 
-Diese Funktion bleibt der dokumentierte Injektionspunkt: Topic-Client und Bot
-werden hier hereingereicht, damit Tests ohne Netz laufen.
+This function remains the documented injection point: topic client and bot
+are passed in here so that tests run without network.
 
-── Schleifenschutz (P2.4 baut darauf) ──────────────────────────────────────
-Eine aus Telegram *eingehende* Nachricht (P2.4) darf nicht wieder nach Telegram
-gespiegelt werden, sonst Endlosschleife. Es gibt ZWEI unabhaengige Sperren:
+── Loop protection (P2.4 builds on it) ─────────────────────────────────────
+A message *incoming* from Telegram (P2.4) must not be mirrored back to Telegram,
+otherwise an endless loop. There are TWO independent locks:
 
-  1. `sender_type == "user"` wird nie gespiegelt. Mark ist die einzige
-     Nutzerquelle; er hat die Nachricht selbst geschrieben (im Web oder aus
-     Telegram). Das allein bricht die Schleife fuer den heutigen Inbound-Pfad,
-     der eingehende Telegram-Nachrichten als sender_type="user" ablegt.
-  2. Expliziter Herkunfts-Schalter `post_message(..., mirror_to_telegram=False)`.
-     P2.4 setzt ihn beim Ingest aus Telegram — der dokumentierte Diskriminator,
-     der auch dann schuetzt, wenn ein kuenftiger Inbound-Pfad einen anderen
-     sender_type verwenden sollte.
+  1. `sender_type == "user"` is never mirrored. The operator is the only
+     user source; they wrote the message themselves (on the web or from
+     Telegram). That alone breaks the loop for today's inbound path,
+     which stores incoming Telegram messages as sender_type="user".
+  2. Explicit origin switch `post_message(..., mirror_to_telegram=False)`.
+     P2.4 sets it on ingest from Telegram — the documented discriminator,
+     which also protects if a future inbound path should use another
+     sender_type.
 
-Guertel und Hosentraeger: (1) ist semantisch, (2) ist explizit. Zusammen
-garantieren sie, dass nichts, was aus Telegram kam, nach Telegram zurueckläuft.
-Beide Sperren sitzen jetzt in ``chat_outbound``/``chat_inbound`` und gelten
-damit fuer jeden Kanal.
+Belt and braces: (1) is semantic, (2) is explicit. Together
+they guarantee that nothing that came from Telegram flows back to Telegram.
+Both locks now sit in ``chat_outbound``/``chat_inbound`` and thus apply
+to every channel.
 """
 from datetime import datetime
 
@@ -34,13 +34,12 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.thread import Message
 
-# Re-Export: die Ping-/Nachtruhe-Regeln sind kanal-neutral und wohnen in
-# chat_outbound. Hier bleiben sie importierbar, weil sie unter diesen Namen
-# eingefuehrt wurden (und getestet werden).
+# Re-export: the ping/quiet-hours rules are channel-neutral and live in
+# chat_outbound. They stay importable here because they were introduced
+# under these names (and are tested).
 from app.services.chat_outbound import (  # noqa: F401
     NIGHT_END_HOUR,
     NIGHT_START_HOUR,
-    OPERATOR_TZ,
     _is_night,
     _mentions_mark,
     _ping_is_loud,
@@ -60,11 +59,11 @@ async def mirror_message_to_telegram(
     now: datetime | None = None,
     attachment=None,
 ) -> bool:
-    """Spiegle eine Thread-Message in ihr Telegram-Thema.
+    """Mirror a thread message into its Telegram topic.
 
-    Gibt True zurueck, wenn ein Sendeversuch lief, sonst False (uebersprungen
-    oder Telegram nicht bereit). Wirft NIE — jeder Fehler wird geloggt, damit der
-    Aufrufer (`post_message`) und die Agentenarbeit nie kippen.
+    Returns True if a send attempt ran, otherwise False (skipped
+    or Telegram not ready). NEVER raises — every error is logged so that the
+    caller (`post_message`) and the agent work never topple.
     """
     from app.services.chat_outbound import mirror_message
 

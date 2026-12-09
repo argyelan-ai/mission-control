@@ -9,10 +9,10 @@ import { notify } from "@/lib/notify";
 import { C, alpha } from "@/lib/colors";
 
 /**
- * SkillMatrix — Custom Skills pro Agent ein-/ausschalten.
+ * SkillMatrix — switch custom skills on/off per agent.
  *
- * Analog zur PluginMatrix, aber fuer ~/.openclaw/skills/ Custom Skills.
- * Steuert agents.cli_skills (null=alle, []=keine, ["x"]=Allowlist).
+ * Analogous to PluginMatrix, but for the retired gateway's custom skills directory.
+ * Controls agents.cli_skills (null=all, []=none, ["x"]=allowlist).
  */
 
 interface SkillAssignment {
@@ -42,7 +42,7 @@ export function SkillMatrix() {
     (a: Agent) => a.agent_runtime === "cli-bridge"
   );
 
-  // Initiale Zuweisung aus DB: cli_skills null = alle, [] = keine, [...] = nur diese
+  // Initial assignment from the DB: cli_skills null = all, [] = none, [...] = only these
   const initial = useMemo(() => {
     const map: SkillAssignment = {};
     for (const agent of agents) {

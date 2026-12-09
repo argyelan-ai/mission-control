@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * „Arbeitet an <Task> → Ansehen" — eine ruhige Zeile oben im Agenten-Chat.
+ * "Working on <task> -> View" - a quiet row at the top of the agent chat.
  *
- * Ein ACP-Agent fuehrt seinen Chat und einen Task PARALLEL, jeweils in einer
- * eigenen Sitzung. Der Chat zeigt nur die Chat-Sitzung (Backend:
- * ``omp_chat.find_active_session`` folgt dem Zeiger des Chat-Daemons); was
- * der Task gerade tut, gehoert in dessen eigene Ansicht. Diese Zeile sagt,
- * DASS gerade ein Task laeuft, und fuehrt mit einem Antippen dorthin —
- * die Task-Detailansicht gibt es schon (``/tasks?task=<id>``), hier wird
- * nichts Neues gebaut.
+ * An ACP agent runs its chat and a task IN PARALLEL, each in its
+ * own session. The chat shows only the chat session (backend:
+ * ``omp_chat.find_active_session`` follows the chat daemon's pointer); what
+ * the task is doing right now belongs in its own view. This row says
+ * THAT a task is running, and leads there with one tap -
+ * the task detail view already exists (``/tasks?task=<id>``), nothing
+ * new is built here.
  *
- * Die ganze Zeile ist der Link: 44 px Trefferflaeche (K11), ohne dass ein
- * eigener Knopf lauter wird als der Chat darunter (K1).
+ * The whole row is the link: 44 px hit area (K11), without a
+ * button of its own becoming louder than the chat below (K1).
  */
 
 import Link from "next/link";

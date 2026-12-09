@@ -137,7 +137,7 @@ async def test_blocked_from_inbox_stamps_ack_but_not_started(client: AsyncClient
             json={
                 "status": "blocked",
                 "blocker_type": "technical_problem",
-                "blocker_question": "Das Modell hat nicht geantwortet",
+                "blocker_question": "The model did not answer",
             },
             headers={"Authorization": f"Bearer {token}",
                      "X-Dispatch-Attempt-Id": "att-1"},
@@ -164,7 +164,7 @@ async def test_blocked_from_inbox_is_not_handed_out_again(client: AsyncClient, f
             json={
                 "status": "blocked",
                 "blocker_type": "technical_problem",
-                "blocker_question": "Das Modell hat nicht geantwortet",
+                "blocker_question": "The model did not answer",
             },
             headers={"Authorization": f"Bearer {token}",
                      "X-Dispatch-Attempt-Id": "att-1"},

@@ -311,7 +311,7 @@ async def test_host_process_gone_is_a_death_with_reason_exit(async_session, fake
     d = (await _deaths(async_session))[0]
     assert d.detail["reason_code"] == engine_death.EXIT
     assert d.detail["exit_code"] is None
-    assert "Engine-Prozess läuft nicht mehr" in d.title
+    assert "Engine-Prozess läuft nicht mehr" in d.title  # lang-de-ok: German production text
 
 
 @pytest.mark.asyncio
@@ -503,7 +503,7 @@ async def test_only_the_runtimes_own_start_lifts_the_intent(fake_redis):
         return fake_redis
     with patch("app.services.runtime_grace.get_redis", _get_redis), \
             patch.object(runtime_manager, "already_running",
-                         AsyncMock(return_value={"ok": True, "message": "läuft schon"})):
+                         AsyncMock(return_value={"ok": True, "message": "already running"})):
         await runtime_grace.mark_stop_intent("dsv", runtime_grace.INTENT_OPERATOR_STOP)
         await runtime_grace.mark_stop_intent("glm", runtime_grace.INTENT_SWITCHED_AWAY, by="dsv")
         # A start of ANOTHER runtime does not touch it.

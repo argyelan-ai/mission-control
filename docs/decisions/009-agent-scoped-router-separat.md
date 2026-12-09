@@ -1,63 +1,65 @@
-# ADR-009 — Agent-Scoped Router separat von User-Router
+# ADR-009 — Agent-Scoped Router Separate from the User Router
 
 **Status:** Accepted
-**Datum:** 2025 (bei Agent-Auth Feature)
+**Date:** 2025 (with the agent-auth feature)
 **Scope:** Backend/Auth
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-In MC gibt es zwei fundamentalshierlich verschiedene API-Konsumenten:
-- **Operator (User)**: Greift über das Frontend auf alle Resources zu (Tasks, Agents, Boards, Projekte). Role-basiertes Auth (admin/operator/viewer).
-- **Agents (Programm)**: Updaten ihre eigenen Tasks, lesen Board-Memory, posten Kommentare. Scope-basiertes Auth (16 fine-grained Scopes).
+## Context
 
-Frage: **Ein gemeinsamer Router mit dual auth, oder zwei separate Router?**
+In MC there are two fundamentally different API consumers:
+- **Operator (user)**: accesses all resources via the frontend (tasks, agents, boards, projects). Role-based auth (admin/operator/viewer).
+- **Agents (programmatic)**: update their own tasks, read board memory, post comments. Scope-based auth (16 fine-grained scopes).
 
-## Entscheidung
+Question: **One shared router with dual auth, or two separate routers?**
 
-**Zwei separate Router**:
-- `backend/app/routers/agents.py` — User-facing: CRUD, Provisioning, Config. `require_user()` Dependency.
-- `backend/app/routers/agent_scoped.py` — Agent-facing: `/api/v1/agent/*` Endpoints. `require_agent()` + `require_scope()` Dependencies.
+## Decision
 
-Beispiel: `PATCH /api/v1/tasks/{id}` (user-facing, in `tasks.py`) und `PATCH /api/v1/agent/boards/{board_id}/tasks/{task_id}` (agent-facing, in `agent_scoped.py`) sind **verschiedene Endpoints** mit unterschiedlicher Logik — auch wenn sie beide einen Task updaten.
+**Two separate routers**:
+- `backend/app/routers/agents.py` — user-facing: CRUD, provisioning, config. `require_user()` dependency.
+- `backend/app/routers/agent_scoped.py` — agent-facing: `/api/v1/agent/*` endpoints. `require_agent()` + `require_scope()` dependencies.
 
-**Agent-Auth**: PBKDF2-Hash (200k iterations) in `agents.agent_token_hash`. Token einmalig beim `POST /agents` zurückgegeben, danach nur Hash in DB.
+Example: `PATCH /api/v1/tasks/{id}` (user-facing, in `tasks.py`) and `PATCH /api/v1/agent/boards/{board_id}/tasks/{task_id}` (agent-facing, in `agent_scoped.py`) are **different endpoints** with different logic — even though both update a task.
 
-**Scope-Gating**: Jeder agent-scoped Endpoint hat `Depends(require_scope(Scope.TASKS_WRITE))`. Ohne Scope → 403.
+**Agent auth**: PBKDF2 hash (200k iterations) in `agents.agent_token_hash`. Token returned once on `POST /agents`, afterwards only the hash in the DB.
 
-**Zusätzlich**: TOOLS.md-Rendering filtert Sektionen nach erlaubten Scopes — Agent sieht Curl-Beispiele nur für Endpoints die er auch nutzen darf.
+**Scope gating**: every agent-scoped endpoint has `Depends(require_scope(Scope.TASKS_WRITE))`. Without the scope → 403.
 
-## Alternativen
+**Additionally**: TOOLS.md rendering filters sections by allowed scopes — the agent sees curl examples only for endpoints it is also allowed to use.
 
-- **A: Ein Router mit dual auth Dependency** → verworfen weil:
-  - Code wird unübersichtlich: jede Route muss wissen "bin ich gerade User oder Agent?"
-  - Scope-Checks und Role-Checks mischen sich → Sicherheits-Risiko
-  - Agent könnte versehentlich user-only Endpoints erreichen wenn Dep falsch konfiguriert
-- **B: Router-Präfix als einziges Unterscheidungsmerkmal** → verworfen weil:
-  - Keine echte Isolation, leicht übersehbar
-  - Entwickler denkt "Ich erweitere mal das Endpoint" und fügt Sicherheitslücke ein
-- **C: GraphQL statt REST** → verworfen weil Team-Expertise REST-basiert, zu grosse Migration
+## Alternatives
 
-## Konsequenzen
+- **A: One router with a dual-auth dependency** → rejected because:
+  - Code becomes confusing: every route has to know "am I currently user or agent?"
+  - Scope checks and role checks get mixed → security risk
+  - An agent could accidentally reach user-only endpoints if the dependency is configured wrongly
+- **B: Router prefix as the only distinguishing feature** → rejected because:
+  - No real isolation, easy to overlook
+  - A developer thinks "let me just extend this endpoint" and introduces a security hole
+- **C: GraphQL instead of REST** → rejected because team expertise is REST-based, migration too large
 
-### Positiv
-- **Klare Trennung**: "Ist das eine User- oder Agent-Operation?" immer offensichtlich
-- **Sicherheits-Isolation**: Agent-Endpoints können nie versehentlich User-Scopes bekommen (und umgekehrt)
-- **Scope-Checks an einer Stelle**: `require_scope()` Dependency ist self-contained
-- **Test-Isolation**: Agent-Tests können User-Routes komplett ignorieren
-- **TOOLS.md-Generation**: Ein Template durchlaufen, nur relevante Sektionen rendern
-- **Audit-Logs klarer**: "agent-request" vs "user-request" direkt am URL-Präfix erkennbar
+## Consequences
 
-### Negativ
-- **Code-Duplikation**: Manche Endpoints existieren 2x (einmal user, einmal agent) mit minimal unterschiedlicher Logik
-- **Dokumentationspflicht**: Frontend-Entwickler + Agent-Prompts müssen wissen welches Endpoint zu nutzen ist
-- **Mehr Routes in Swagger-Docs**: Gefühlt doppelte Menge
-- **Consistency-Risk**: Wenn user-endpoint was ändert, agent-endpoint muss nachziehen (oder explizit anders sein)
+### Positive
+- **Clear separation**: "Is this a user or agent operation?" is always obvious
+- **Security isolation**: agent endpoints can never accidentally get user scopes (and vice versa)
+- **Scope checks in one place**: the `require_scope()` dependency is self-contained
+- **Test isolation**: agent tests can ignore user routes completely
+- **TOOLS.md generation**: go through one template, render only relevant sections
+- **Audit logs clearer**: "agent-request" vs "user-request" recognizable directly from the URL prefix
 
-## Referenzen
+### Negative
+- **Code duplication**: some endpoints exist 2x (once user, once agent) with minimally different logic
+- **Documentation duty**: frontend developers + agent prompts have to know which endpoint to use
+- **More routes in the Swagger docs**: feels like double the amount
+- **Consistency risk**: if the user endpoint changes something, the agent endpoint has to follow (or be explicitly different)
 
-- User-Router: `backend/app/routers/agents.py`, `tasks.py`, `boards.py`
-- Agent-Router: `backend/app/routers/agent_scoped.py`
-- Scopes: `backend/app/scopes.py` (16 Scopes, `require_scope()` Factory, `DEFAULT_SCOPES` pro Rolle)
-- Auth-Impl: `backend/app/auth.py` (`require_user`, `require_agent`, PBKDF2 verify)
-- TOOLS.md-Filter: `backend/app/routers/agents.py:_generate_tools_md()` + Template
-- Verwandt: ADR-010 (PBKDF2-Cache), ADR-006 (Template rendering für TOOLS.md)
+## References
+
+- User routers: `backend/app/routers/agents.py`, `tasks.py`, `boards.py`
+- Agent router: `backend/app/routers/agent_scoped.py`
+- Scopes: `backend/app/scopes.py` (16 scopes, `require_scope()` factory, `DEFAULT_SCOPES` per role)
+- Auth impl: `backend/app/auth.py` (`require_user`, `require_agent`, PBKDF2 verify)
+- TOOLS.md filter: `backend/app/routers/agents.py:_generate_tools_md()` + template
+- Related: ADR-010 (PBKDF2 cache), ADR-006 (template rendering for TOOLS.md)

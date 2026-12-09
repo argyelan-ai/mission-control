@@ -333,7 +333,7 @@ async def test_embed_failure_reaches_the_caller():
     (or worse, a zero vector) would take that decision away from it."""
     with patch.object(
         embedding_provider.SparkEmbeddingProvider, "embed",
-        AsyncMock(side_effect=ConnectionError("Spark ist aus")),
+        AsyncMock(side_effect=ConnectionError("Spark is off")),
     ):
         with pytest.raises(ConnectionError):
             await embedding_service.embed("hallo")

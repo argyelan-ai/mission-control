@@ -53,7 +53,7 @@ export function GateLine({
 
 const RED_RULES: Exclude<GateRule, "amber">[] = ["R1", "R2", "R3", "R4", "R5", "R6"];
 
-/** Desktop "Prüfung" list: each red rule passed or failed, then the amber notes. */
+/** Desktop "Checks" list: each red rule passed or failed, then the amber notes. */
 export function GateChecks({
   gate,
   words,

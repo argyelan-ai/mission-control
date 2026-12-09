@@ -1,16 +1,16 @@
 #!/bin/bash
-# start-claude.sh — claude-code Launcher mit SOUL.md als System-Prompt.
+# start-claude.sh — claude-code launcher with SOUL.md as system prompt.
 #
-# Wird von entrypoint.sh via tmux aufgerufen. Drei Aufgaben:
+# Called by entrypoint.sh via tmux. Three tasks:
 #
-#   1. /home/agent/.claude/.env sourcen wenn vorhanden (CLAUDE_CODE_OAUTH_TOKEN
-#      kommt aus Bootstrap-Response, siehe entrypoint.sh).
+#   1. Source /home/agent/.claude/.env if present (CLAUDE_CODE_OAUTH_TOKEN
+#      comes from the bootstrap response, see entrypoint.sh).
 #
-#   2. CARD.md (falls vorhanden, Context-Economy Stufe 2 Opt-in) oder sonst
-#      SOUL.md lesen und als --append-system-prompt an claude weiterreichen
-#      (Brücke zwischen Template-Renderer und claude-code CLI).
+#   2. Read CARD.md (if present, context-economy stage 2 opt-in) or else
+#      SOUL.md and pass it on to claude as --append-system-prompt
+#      (bridge between the template renderer and the claude-code CLI).
 #
-#   3. claude starten. env-Vars werden vom Prozess geerbt.
+#   3. Start claude. Env vars are inherited by the process.
 #
 # Chat mode (`start-claude.sh --chat <chat-id> <claude args...>`, chats
 # slice S3, backend/app/services/claude_chat_runner.py): a further chat of
@@ -21,14 +21,14 @@
 # prepares the chat's config dir and execs `claude <args>`. Without
 # `--chat` nothing below changes.
 #
-# Unterschiede zu docker/mc-agent-base/start-claude.sh (openclaude-Variant):
-#   - Binary: `claude` statt `openclaude`
-#   - Kein OpenAI-Shim — claude-code nutzt CLAUDE_CODE_OAUTH_TOKEN direkt
-#   - Modell kommt aus settings.json (CLAUDE_CONFIG_DIR/settings.json)
+# Differences from docker/mc-agent-base/start-claude.sh (openclaude variant):
+#   - Binary: `claude` instead of `openclaude`
+#   - No OpenAI shim — claude-code uses CLAUDE_CODE_OAUTH_TOKEN directly
+#   - Model comes from settings.json (CLAUDE_CONFIG_DIR/settings.json)
 #
-# Weitere MC-Config-Files (TOOLS.md, HEARTBEAT.md, USER.md, MEMORY.md) liegen
-# im selben Verzeichnis (/home/agent/.claude/) und können vom Agent per
-# Tool-Call gelesen werden.
+# Other MC config files (TOOLS.md, HEARTBEAT.md, USER.md, MEMORY.md) live
+# in the same directory (/home/agent/.claude/) and can be read by the agent via
+# tool call.
 
 set -eu
 
@@ -38,16 +38,16 @@ CLAUDE_HOME="${MC_CLAUDE_HOME:-/home/agent/.claude}"
 ENV_FILE="$CLAUDE_HOME/.env"
 CARD_FILE="$CLAUDE_HOME/CARD.md"
 SOUL_FILE="$CLAUDE_HOME/SOUL.md"
-# Context-Economy Stufe 2: CARD.md (<=5.5KB) ersetzt SOUL.md (~29KB) als
-# --append-system-prompt, aber nur fuer Agenten mit gesetztem Opt-in-Flag
-# (docker_agent_sync.write_operating_card schreibt/loescht die Datei je nach
-# agent.use_operating_card). -s statt -f: eine LEERE CARD.md (0 Byte) muss
-# wie "fehlt" behandelt werden, sonst startet der Agent ganz ohne
-# System-Prompt statt auf SOUL.md zurueckzufallen (matcht den -s-Check unten).
+# Context-economy stage 2: CARD.md (<=5.5KB) replaces SOUL.md (~29KB) as
+# --append-system-prompt, but only for agents with the opt-in flag set
+# (docker_agent_sync.write_operating_card writes/deletes the file depending on
+# agent.use_operating_card). -s instead of -f: an EMPTY CARD.md (0 bytes) must be
+# treated like "missing", otherwise the agent starts without any
+# system prompt instead of falling back to SOUL.md (matches the -s check below).
 [ -s "$CARD_FILE" ] || CARD_FILE="$SOUL_FILE"
 CLAUDE_ARGS="--dangerously-skip-permissions"
 
-# Schritt 1: .env sourcen (wenn vorhanden) — überschreibt Container-env
+# Step 1: source .env (if present) — overrides the container env
 if [ -f "$ENV_FILE" ]; then
     set -a
     # shellcheck disable=SC1090
@@ -165,7 +165,7 @@ PY
     exec claude "$@"
 fi
 
-# Schritt 2+3: CARD.md/SOUL.md als system-prompt + claude starten
+# Step 2+3: CARD.md/SOUL.md as system prompt + start claude
 if [ -s "$CARD_FILE" ]; then
     exec claude $CLAUDE_ARGS --append-system-prompt "$(cat "$CARD_FILE")"
 else

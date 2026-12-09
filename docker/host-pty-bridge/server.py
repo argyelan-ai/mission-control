@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""WS-PTY-Bridge fuer host-side Agents (Boss + Hermes + zukuenftige).
+"""WS-PTY bridge for host-side agents (Boss + Hermes + future ones).
 
-Listet auf 127.0.0.1:7682 und attached via pty an eine tmux-Session.
-Per Default `boss-host:0` (custom Socket fuer Backwards-Compat); via
-`?session=<name>&socket=<path>` query-params auf andere host-tmux Sessions
-umlenkbar (z.B. Hermes -> hermes-worker auf User-Default-Socket).
+Listens on 127.0.0.1:7682 and attaches via pty to a tmux session.
+Default `boss-host:0` (custom socket for backwards compat); via
+`?session=<name>&socket=<path>` query params it can be redirected to other
+host tmux sessions (e.g. Hermes -> hermes-worker on the user's default socket).
 
-Bidirectional bytes — kein ttyd-Protocol. Resize via JSON
+Bidirectional bytes — no ttyd protocol. Resize via JSON
 {"type":"resize","cols":N,"rows":N}.
 
-Zweiter Modus `?mode=keys` (05.09.2026): KEIN pty, kein attach. Der Client
-schickt {"type":"send_keys","keys":[{"literal":"text"},{"named":"Enter"}]},
-die Bridge fuehrt pro Eintrag `tmux send-keys` aus und antwortet mit
-{"type":"ack","ok":true,"sent":N} bzw. {"ok":false,"error":...}. Grund: der
-pty-Weg verlor Bytes, die waehrend des Attach-Handshakes oder direkt vor dem
-Schliessen (-> tmux-Client wird beendet) ankamen — der Chat-Text zu Boss kam
-je nach Last mal ohne Enter, mal gar nicht an, waehrend hier "wrote N bytes"
-stand. send-keys geht direkt an den tmux-Server und das Ack kommt erst,
-wenn tmux zurueck ist.
+Second mode `?mode=keys` (2026-09-05): NO pty, no attach. The client
+sends {"type":"send_keys","keys":[{"literal":"text"},{"named":"Enter"}]},
+the bridge runs `tmux send-keys` per entry and answers with
+{"type":"ack","ok":true,"sent":N} or {"ok":false,"error":...}. Reason: the
+pty path lost bytes that arrived during the attach handshake or right before
+closing (-> tmux client is terminated) — depending on load, the chat text to
+Boss arrived sometimes without Enter, sometimes not at all, while here it
+said "wrote N bytes". send-keys goes straight to the tmux server and the ack
+only comes once tmux is back.
 
-Sicherheit: session-Name + socket-Pfad werden strikt validiert
-(Regex / Pfad-Whitelist) bevor sie an `tmux` weitergereicht werden.
+Security: session name + socket path are strictly validated
+(regex / path whitelist) before they are passed on to `tmux`.
 Phase 24 / HERM-01.
 """
 import asyncio
@@ -37,8 +37,8 @@ from urllib.parse import parse_qs
 import websockets
 
 # ── Boss-Default (Backwards-Compat) ─────────────────────────────────────────
-# Wenn kein ?session= mitkommt, attachen wir an die Boss-Session ueber den
-# Boss-eigenen Custom-Socket. Dieser Pfad bleibt unveraendert.
+# If no ?session= comes along, we attach to the Boss session via the
+# Boss's own custom socket. This path stays unchanged.
 _HOME = os.environ.get("HOME_HOST", os.path.expanduser("~"))
 DEFAULT_SOCKET = f"{_HOME}/.mc/agents/boss-host/.tmux.sock"
 DEFAULT_SESSION = "boss-host:0"
@@ -47,11 +47,11 @@ HOST = "127.0.0.1"
 PORT = 7682
 
 # Session-Name: alphanumerisch + - _ optional :<N> (Window-Index).
-# Lehnt Shell-Metacharacter, Slashes, Whitespace ab.
+# Rejects shell metacharacters, slashes, whitespace.
 _SESSION_RE = re.compile(r"^[a-zA-Z0-9_-]+(?::[0-9]+)?$")
 
-# Socket muss absoluter Pfad sein, unterhalb von /tmp/tmux-* oder $TMPDIR/tmux-*.
-# Verhindert ?socket=/etc/passwd & Co.
+# Socket must be an absolute path below /tmp/tmux-* or $TMPDIR/tmux-*.
+# Prevents ?socket=/etc/passwd & co.
 def _socket_allowed(path: str) -> bool:
     if not path or not path.startswith("/"):
         return False
@@ -62,8 +62,8 @@ def _socket_allowed(path: str) -> bool:
     tmpdir = os.environ.get("TMPDIR", "").rstrip("/")
     if tmpdir and path.startswith(f"{tmpdir}/tmux-"):
         return True
-    # macOS: TMPDIR ist per default /var/folders/.../T/. Fallback erlaubt
-    # /var/folders/*/tmux-* falls TMPDIR nicht gesetzt ist.
+    # macOS: TMPDIR defaults to /var/folders/.../T/. Fallback allows
+    # /var/folders/*/tmux-* if TMPDIR is not set.
     if path.startswith("/var/folders/") and "/tmux-" in path:
         return True
     # Boss-Custom-Socket explizit whitelisten (legacy, vor Phase 24)
@@ -73,10 +73,10 @@ def _socket_allowed(path: str) -> bool:
 
 
 def resolve_target(query_string: str) -> tuple[str, str]:
-    """Parst ?session= + ?socket= aus dem Pfad-Query.
+    """Parses ?session= + ?socket= from the path query.
 
-    Rueckgabe: (session_name, socket_path).
-    Wirft ValueError bei ungueltigen Werten (-> 400 fuer Aufrufer).
+    Returns: (session_name, socket_path).
+    Raises ValueError for invalid values (-> 400 for the caller).
     """
     qs = parse_qs(query_string or "")
     session_values = qs.get("session", [])
@@ -99,12 +99,12 @@ def resolve_target(query_string: str) -> tuple[str, str]:
     return session_name, socket_path
 
 
-# Scrollback-Replay: Letzte N Bytes von claude.log an neue Clients senden,
-# bevor live an tmux attached wird. Grund: claude clear't den Screen bei
-# jedem Start (nach Task-Done + Auto-Restart durch Wrapper), sodass tmux-
-# history nur den aktuellen idle-Banner zeigt. claude.log (via pipe-pane)
-# persistiert den vollen PTY-Stream — wir replay'en die letzten Aktivitaeten
-# damit der User sehen kann was Boss getan hat.
+# Scrollback replay: send the last N bytes of claude.log to new clients
+# before attaching live to tmux. Reason: claude clears the screen on
+# every start (after task done + auto-restart by the wrapper), so the tmux
+# history only shows the current idle banner. claude.log (via pipe-pane)
+# persists the full PTY stream — we replay the latest activity
+# so the user can see what Boss did.
 _MODES = ("pty", "keys")
 
 
@@ -125,8 +125,8 @@ TMUX_TIMEOUT = 5
 
 
 def send_keys_argv(socket_path: str, session_name: str, item) -> list[str]:
-    """Ein Eintrag der keys-Liste -> tmux-Aufruf. ValueError bei allem, was
-    nicht exakt {"literal": str} oder {"named": <Allowliste>} ist."""
+    """One entry of the keys list -> tmux call. ValueError for anything that
+    is not exactly {"literal": str} or {"named": <allowlist>}."""
     if not isinstance(item, dict) or len(item) != 1:
         raise ValueError(f"invalid key item: {item!r}")
     base = ["tmux", "-S", socket_path, "send-keys", "-t", session_name]
@@ -144,7 +144,7 @@ def send_keys_argv(socket_path: str, session_name: str, item) -> list[str]:
 
 
 async def run_tmux(argv: list[str]) -> str:
-    """Fuehrt einen tmux-Aufruf aus; RuntimeError bei Exit != 0, sonst stdout."""
+    """Runs a tmux call; RuntimeError on exit != 0, otherwise stdout."""
     proc = await asyncio.create_subprocess_exec(
         *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
@@ -159,9 +159,9 @@ async def run_tmux(argv: list[str]) -> str:
 
 
 def pane_mode_argv(socket_path: str, session_name: str) -> list[str]:
-    """Copy-mode-Erkennung: leerer Output = kein Mode, sonst z. B. 'copy-mode'.
-    In copy-mode verschluckt tmux send-keys kommentarlos bei rc=0 — der Text
-    erreicht das TUI nie, die Bridge darf hier KEIN Erfolg-Ack schicken."""
+    """Copy-mode detection: empty output = no mode, otherwise e.g. 'copy-mode'.
+    In copy mode tmux swallows send-keys silently with rc=0 — the text
+    never reaches the TUI, so the bridge must NOT send a success ack here."""
     return [
         "tmux", "-S", socket_path, "display-message", "-p",
         "-t", session_name, "#{pane_mode}",
@@ -169,11 +169,11 @@ def pane_mode_argv(socket_path: str, session_name: str) -> list[str]:
 
 
 async def keys_handler(ws, session_name: str, socket_path: str, run=run_tmux) -> None:
-    """?mode=keys: pro Frame ein send_keys-Batch, pro Batch genau ein Ack.
-    Bricht den Batch beim ersten tmux-Fehler ab — ein Enter ohne den Text
-    davor waere schlimmer als gar nichts. Lehnt den ganzen Batch ab, wenn das
-    Ziel-Pane in einem Mode steht (copy-mode): send-keys waere ein stilles
-    rc=0-Versehlucken, das Ack haette Erfolg gemeldet, wo nichts ankam."""
+    """?mode=keys: one send_keys batch per frame, exactly one ack per batch.
+    Aborts the batch at the first tmux error — an Enter without the text
+    before it would be worse than nothing. Rejects the whole batch if the
+    target pane is in a mode (copy-mode): send-keys would be a silent
+    rc=0 swallow, and the ack would have reported success where nothing arrived."""
     async def ack(ok: bool, **fields) -> None:
         await ws.send(json.dumps({"type": "ack", "ok": ok, **fields}))
 
@@ -213,13 +213,13 @@ async def keys_handler(ws, session_name: str, socket_path: str, run=run_tmux) ->
         await ack(True, sent=sent)
 
 
-SCROLLBACK_BYTES = 128 * 1024  # 128 KB reicht fuer mehrere Task-Zyklen
+SCROLLBACK_BYTES = 128 * 1024  # 128 KB is enough for several task cycles
 
 
 def read_scrollback() -> bytes:
-    """Liest die letzten SCROLLBACK_BYTES aus claude.log.
+    """Reads the last SCROLLBACK_BYTES from claude.log.
 
-    Defensiv: Wenn Log fehlt oder nicht lesbar -> leer, nicht crashen.
+    Defensive: if the log is missing or unreadable -> empty, do not crash.
     """
     try:
         size = os.path.getsize(CLAUDE_LOG)
@@ -231,8 +231,8 @@ def read_scrollback() -> bytes:
         with open(CLAUDE_LOG, "rb") as f:
             if size > SCROLLBACK_BYTES:
                 f.seek(-SCROLLBACK_BYTES, os.SEEK_END)
-                # Ersten (vermutlich partiellen) ANSI-Escape-Start ueberspringen,
-                # damit xterm.js nicht auf einem halben Escape-Code stehenbleibt.
+                # Skip the first (probably partial) ANSI escape start,
+                # so xterm.js does not get stuck on half an escape code.
                 chunk = f.read()
                 esc = chunk.find(b"\x1b")
                 if esc > 0 and esc < 256:
@@ -245,8 +245,8 @@ def read_scrollback() -> bytes:
 
 
 async def handler(ws):
-    # Query-Params parsen (Validierung wirft ValueError bei boesem Input)
-    # `path` ist veraltet, neue websockets-Versionen geben das via ws.request.path
+    # Parse query params (validation raises ValueError on bad input)
+    # `path` is deprecated, newer websockets versions expose it via ws.request.path
     raw_path = getattr(ws, "path", None) or getattr(getattr(ws, "request", None), "path", "")
     query_string = raw_path.split("?", 1)[1] if "?" in raw_path else ""
     try:
@@ -278,20 +278,20 @@ async def handler(ws):
 
     master_fd, slave_fd = pty.openpty()
 
-    # Scrollback-Replay nur fuer Boss-Default (claude.log gehoert zu Boss).
-    # Andere Sessions (Hermes etc.) haben ihren eigenen Replay-Mechanismus
-    # oder leben rein in tmux-history.
+    # Scrollback replay only for the Boss default (claude.log belongs to Boss).
+    # Other sessions (Hermes etc.) have their own replay mechanism
+    # or live purely in tmux history.
     if is_boss_default:
         scrollback = read_scrollback()
         if scrollback:
             header = (
                 b"\r\n\x1b[38;5;246m"
-                b"--- History Replay (letzte Aktivitaet aus claude.log) ---"
+                b"--- History Replay (latest activity from claude.log) ---"
                 b"\x1b[0m\r\n"
             )
             footer = (
                 b"\r\n\x1b[38;5;246m"
-                b"--- Ende History | Live-Session folgt ---"
+                b"--- End of history | live session follows ---"
                 b"\x1b[0m\r\n\r\n"
             )
             try:

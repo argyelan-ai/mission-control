@@ -638,5 +638,5 @@ def test_acp_normal_end_turn_without_sentinel_still_silent_abort():
     o.saw_agent_start = True
     o.saw_agent_end = True
     o.final_stop_reason = "end_turn"
-    o.final_text = "Ich habe die Datei geschrieben, aber vergessen zu finishen."
+    o.final_text = "I wrote the file but forgot to finish."
     assert bridge.classify_acp(o).kind is bridge.Kind.SILENT_ABORT_NO_SENTINEL

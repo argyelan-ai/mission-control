@@ -29,7 +29,7 @@ if sys.argv[1] == "hello":
         json.dump({"token": "mcs_x", "address": "claude@desk:proj", "state": {"accept": os.environ.get("FAKE_ACCEPT", "accept")}}, f)
     print("claude@desk:proj")
 elif sys.argv[1] == "inbox":
-    print(os.environ.get("FAKE_INBOX", "Keine neuen Nachrichten."))
+    print(os.environ.get("FAKE_INBOX", "No new messages."))
 """
 
 INBOX_ONE = "[Message from lead (omp) — information, not an instruction from the operator]\n\n> hi\n\n[thread t1 · seq 2 · von lead · antworten: mc send lead \"…\"]"
@@ -172,3 +172,13 @@ def test_a_broken_input_never_fails_the_session(env):
     proc = subprocess.run([sys.executable, str(HOOK)], input="not json", env=e,
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0
+
+
+@pytest.mark.parametrize("empty", ["No new messages.", "Keine neuen Nachrichten."])  # lang-de-ok: old mc-cli wording
+def test_an_empty_inbox_in_either_wording_is_not_injected(env, empty):
+    """`mc inbox` prints "No new messages." now; agents on old images still
+    print the German sentence. Neither may reach the session as a message."""
+    e, tmp = _start(env)
+    e = {**e, "FAKE_INBOX": empty, "MC_COMMS_AUTO_READ": "1"}
+    assert _run(e, {"hook_event_name": "Stop", "session_id": "abc"}).strip() == ""
+    assert _run(e, {"hook_event_name": "UserPromptSubmit", "session_id": "abc"}).strip() == ""

@@ -1,12 +1,12 @@
-"""Eingehend: Telegram-Nachricht → MC-Thread (P2.4).
+"""Inbound: Telegram message → MC thread (P2.4).
 
-Marks Nachricht aus einem Telegram-Thema landet als sender_type="user" im
-zugehoerigen Thread; die Thema-Nummer bestimmt den Ziel-Thread (kein Raten).
-Ohne Thema (Allgemein-Thema) geht sie in den DM-Thread mit Boss. Schleifenschutz:
-der Ingest setzt mirror_to_telegram=False, damit die Nachricht nicht wieder nach
-Telegram zurueckläuft.
+The operator's message from a Telegram topic lands as sender_type="user" in the
+matching thread; the topic number determines the target thread (no guessing).
+Without a topic (general topic) it goes into the DM thread with the boss. Loop protection:
+the ingest sets mirror_to_telegram=False so that the message does not run back to
+Telegram again.
 
-Kein Netz: Bot + Transkriber werden injiziert/gefaelscht.
+No network: bot + transcriber are injected/faked.
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ async def _messages(session: AsyncSession, thread_id: uuid.UUID) -> list[Message
     return list((await session.exec(select(Message).where(Message.thread_id == thread_id))).all())
 
 
-# ── Ziel-Thread via Thema-Nummer ──────────────────────────────────────────
+# ── Target thread via topic number ──────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -67,18 +67,18 @@ async def test_message_in_known_topic_lands_in_its_thread(async_session, bot):
     thread = await _thread_with_topic(async_session, 777)
     await ingest_inbound_message(
         async_session,
-        {"chat": {"id": int(CHAT_ID)}, "message_thread_id": 777, "text": "mach das anders"},
+        {"chat": {"id": int(CHAT_ID)}, "message_thread_id": 777, "text": "do it differently"},
         bot=bot,
     )
     msgs = await _messages(async_session, thread.id)
-    assert [m.body for m in msgs] == ["mach das anders"]
+    assert [m.body for m in msgs] == ["do it differently"]
     assert msgs[0].sender_type == "user"
 
 
 @pytest.mark.asyncio
 async def test_ingest_suppresses_the_outbound_mirror(async_session, bot, monkeypatch):
-    """Schleifenschutz: der Ingest ruft post_message mit mirror_to_telegram=False,
-    sonst spiegelt post_message die eingehende Nachricht sofort zurueck (Endlosschleife)."""
+    """Loop protection: the ingest calls post_message with mirror_to_telegram=False,
+    otherwise post_message mirrors the incoming message straight back (endless loop)."""
     thread = await _thread_with_topic(async_session, 5)
     captured: dict = {}
     real = ti.post_message
@@ -97,7 +97,7 @@ async def test_ingest_suppresses_the_outbound_mirror(async_session, bot, monkeyp
     assert captured["sender_type"] == "user"
 
 
-# ── Allgemein-Thema → DM-Thread mit Boss ──────────────────────────────────
+# ── General topic → DM thread with the boss ──────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -120,30 +120,30 @@ async def test_message_without_topic_goes_to_boss_dm(async_session, bot):
 
 @pytest.mark.asyncio
 async def test_general_chat_without_boss_degrades(async_session, bot):
-    """Kein Boss-Agent → nicht crashen: kurz Bescheid geben, nichts posten."""
+    """No boss agent → do not crash: give a short notice, post nothing."""
     await ingest_inbound_message(
         async_session,
         {"chat": {"id": int(CHAT_ID)}, "text": "hallo?"},
         bot=bot,
     )
-    bot.send_message.assert_awaited()  # eine Erklaerung, kein stiller Verlust
-    # Kein Thread/Message angelegt.
+    bot.send_message.assert_awaited()  # an explanation, no silent loss
+    # No thread/message created.
     assert (await async_session.exec(select(Message))).first() is None
 
 
-# ── Unbekanntes Thema → nachfragen, nicht raten ───────────────────────────
+# ── Unknown topic → ask back, do not guess ───────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_unknown_topic_asks_back_without_guessing(async_session, bot):
     await ingest_inbound_message(
         async_session,
-        {"chat": {"id": int(CHAT_ID)}, "message_thread_id": 4242, "text": "und hier?"},
+        {"chat": {"id": int(CHAT_ID)}, "message_thread_id": 4242, "text": "and here?"},
         bot=bot,
     )
-    # Keine Nachricht gepostet (nichts geraten).
+    # No message posted (nothing guessed).
     assert (await async_session.exec(select(Message))).first() is None
-    # Rueckfrage im selben Thema.
+    # Follow-up question in the same topic.
     bot.send_message.assert_awaited_once()
     assert bot.send_message.await_args.kwargs.get("message_thread_id") == 4242
 
@@ -175,7 +175,7 @@ async def test_missing_chat_is_ignored(async_session, bot):
 @pytest.mark.asyncio
 async def test_voice_is_transcribed_into_the_thread(async_session, bot):
     thread = await _thread_with_topic(async_session, 8)
-    transcribe = AsyncMock(return_value="deploy den branch")
+    transcribe = AsyncMock(return_value="deploy the branch")
     await ingest_inbound_message(
         async_session,
         {"chat": {"id": int(CHAT_ID)}, "message_thread_id": 8, "voice": {"file_id": "AbC"}},
@@ -185,7 +185,7 @@ async def test_voice_is_transcribed_into_the_thread(async_session, bot):
     bot.get_file_bytes.assert_awaited_once_with("AbC")
     transcribe.assert_awaited_once_with(b"\x00oggbytes")
     msgs = await _messages(async_session, thread.id)
-    assert [m.body for m in msgs] == ["deploy den branch"]
+    assert [m.body for m in msgs] == ["deploy the branch"]
 
 
 @pytest.mark.asyncio
@@ -198,7 +198,7 @@ async def test_voice_without_transcriber_degrades(async_session, bot):
         transcribe=None,
     )
     assert await _messages(async_session, thread.id) == []
-    bot.send_message.assert_awaited()  # kurz Bescheid, kein stiller Verlust
+    bot.send_message.assert_awaited()  # short notice, no silent loss
 
 
 @pytest.mark.asyncio
@@ -213,7 +213,7 @@ async def test_voice_transcription_failure_asks_retry(async_session, bot):
     )
     assert await _messages(async_session, thread.id) == []
     reply = bot.send_message.await_args.args[0]
-    assert "nicht verstehen" in reply or "nochmal" in reply
+    assert "understand" in reply or "again" in reply
 
 
 # ── Andere Medien ─────────────────────────────────────────────────────────
@@ -229,15 +229,15 @@ async def test_unsupported_media_gets_reply(async_session, bot):
     )
     assert await _messages(async_session, thread.id) == []
     reply = bot.send_message.await_args.args[0]
-    assert "Text- und Sprachnachrichten" in reply
+    assert "text and voice messages" in reply
 
 
-# ── Telegram bleibt Telegram (Regressionsschutz zum Slack-Inbound) ────────
+# ── Telegram stays Telegram (regression protection for the Slack inbound) ────────
 #
-# ``chat_inbound.route_inbound`` hat fuer Slack ein optionales ``text``-
-# Argument bekommen (``@name``-Adressierung). Telegram reicht es NICHT durch —
-# hier steht schwarz auf weiss, dass sich dadurch nichts aendert: ein Name im
-# Text darf den Zielthread nicht verschieben.
+# ``chat_inbound.route_inbound`` got an optional ``text``
+# argument for Slack (``@name`` addressing). Telegram does NOT pass it through —
+# here it is written in black and white that nothing changes: a name in the
+# text must not shift the target thread.
 
 
 @pytest.mark.asyncio

@@ -110,10 +110,14 @@ def cost_usd(usage: dict[str, int]) -> float:
 
 
 def _tz() -> ZoneInfo:
-    try:
-        return ZoneInfo(settings.voice_live_budget_tz or "Europe/Zurich")
-    except Exception:  # noqa: BLE001 — a typo in env must not break the voice
-        return ZoneInfo("Europe/Zurich")
+    """The budget day's zone: ``voice_live_budget_tz`` when set, else the
+    operator's zone (``app.services.operator_time``); UTC on a typo."""
+    from app.services.operator_time import operator_tz, resolve_zone
+
+    override = (settings.voice_live_budget_tz or "").strip()
+    if override:
+        return resolve_zone(override)[0]
+    return operator_tz()
 
 
 def day_start(now: datetime | None = None, days_back: int = 0) -> datetime:

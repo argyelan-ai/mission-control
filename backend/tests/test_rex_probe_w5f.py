@@ -1,8 +1,8 @@
-"""REX-Review-Proben zu PR #510 (W5-F), 11.09.2026.
+"""Reviewer probes for PR #510 (W5-F), 2026-09-11.
 
-Unabhaengig von den Tests des PR geschrieben. Jede Probe formuliert eine im
-PR-Text oder im Code-Kommentar BEHAUPTETE Eigenschaft als Assertion. Proben,
-die fehlschlagen, sind die Review-Befunde — sie sind bewusst rot.
+Written independently of the PR's tests. Each probe phrases a property CLAIMED in the
+PR text or in a code comment as an assertion. Probes
+that fail are the review findings — they are red on purpose.
 
 Gruen (Behauptung haelt):
   - test_probe_sabotage_no_card_no_comment
@@ -60,13 +60,13 @@ async def _mk_task(board_id, title, status, assigned_agent_id=None, blocked_by=N
     return tid
 
 
-# ── Gruen: die zwei Kernbehauptungen des PR halten ──────────────────────
+# ── Green: the two core claims of the PR hold ──────────────────────
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bad_status", ["waiting", "blocked", "review", "done"])
 async def test_probe_sabotage_no_card_no_comment(client, fake_redis, bad_status):
-    """Sabotage-Probe: aktive Karte nicht in_progress -> 409 mit Parent-ID +
-    Status, UND nachweislich keine Karte und kein Kommentar angelegt."""
+    """Sabotage probe: active card not in_progress -> 409 with parent ID +
+    status, AND demonstrably no card and no comment created."""
     from app.models.task import Task, TaskComment
 
     board = await _mk_board("Sab")
@@ -93,17 +93,17 @@ async def test_probe_sabotage_no_card_no_comment(client, fake_redis, bad_status)
 
     detail = resp.json().get("detail", "")
     assert resp.status_code == 409
-    assert str(parent) in detail, "Parent-ID fehlt im Klartext"
-    assert bad_status in detail, "Status fehlt im Klartext"
-    assert t_after == t_before, "409 hat trotzdem eine Karte angelegt"
-    assert c_after == c_before, "409 hat trotzdem einen Kommentar geschrieben"
+    assert str(parent) in detail, "Parent ID missing in plain text"
+    assert bad_status in detail, "Status missing in plain text"
+    assert t_after == t_before, "409 created a card anyway"
+    assert c_after == c_before, "409 wrote a comment anyway"
 
 
 @pytest.mark.asyncio
 async def test_probe_root_path_is_refused_without_creating_anything(client, fake_redis):
-    """Root-Pfad: Board Lead, keine aktive Karte, kein --parent.
+    """Root path: board lead, no active card, no --parent.
 
-    The W5-F probe asserted "Anlage klappt UND die Antwort warnt". Task
+    The W5-F probe asserted "creation works AND the answer warns". Task
     f8c9cdb9 flipped that verdict: warn-after-create IS the orphan bug — by the
     time the caller reads the warning, the parentless card is already a row.
     Probe shape kept (same counters, same "count in the DB" discipline), the
@@ -129,27 +129,27 @@ async def test_probe_root_path_is_refused_without_creating_anything(client, fake
             )
 
     assert resp.status_code == 409, resp.text
-    assert "keine stillschweigende Waisenkarte" in resp.json()["detail"]
+    assert "no silent orphan card" in resp.json()["detail"]
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         t_after = (await s.exec(select(func.count()).select_from(Task))).one()
     assert t_after == t_before, (
-        "Der Wurzel-Pfad hat trotz 409 eine Karte angelegt — genau die "
-        "stillschweigende Waisenkarte, die der Task verbietet"
+        "The root path created a card despite the 409 — exactly the "
+        "silent orphan card that the task forbids"
     )
 
 
-# ── Rot: die drei Befunde ────────────────────────────────────────────────
+# ── Red: the three findings ────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_probe_explicit_parent_is_resumed_by_watchdog_despite_claim(client, fake_redis):
     """B2 — PR-Behauptung: 'The named parent is linked via parent_task_id but
     never auto-blocked/resumed'.
 
-    Probe: Agent ohne aktive Karte delegiert mit --parent auf eine FREMDE
-    Karte, die `blocked` mit blocked_by_task_id=NULL steht, mit callback=True.
-    Subtask geht auf done -> _handle_callback_resume greift ueber den
-    parent_task_id-Fallback und weckt die fremde Karte.
+    Probe: an agent without an active card delegates with --parent to a FOREIGN
+    card that is `blocked` with blocked_by_task_id=NULL, with callback=True.
+    The subtask goes to done -> _handle_callback_resume kicks in via the
+    parent_task_id fallback and wakes the foreign card.
     """
     from app.models.task import Task
     from app.routers.agent_task_status import _handle_callback_resume
@@ -187,18 +187,18 @@ async def test_probe_explicit_parent_is_resumed_by_watchdog_despite_claim(client
         status_after = (await s.get(Task, foreign)).status
 
     assert status_after == "blocked", (
-        f"PR behauptet: --parent-Task wird nie auto-resumed. "
+        f"PR claims: the --parent task is never auto-resumed. "
         f"Tatsaechlich: {status_before} -> {status_after}"
     )
 
 
 @pytest.mark.asyncio
 async def test_probe_cross_board_delegation_via_explicit_parent(client, fake_redis):
-    """B1 — Board-Isolation: Agent gehoert Board A, delegiert per --parent
-    auf eine Karte in Board B an einen Agenten in Board B.
+    """B1 — board isolation: the agent belongs to board A, delegates via --parent
+    to a card in board B to an agent in board B.
 
-    Der Root-Zweig prueft dafuer explizit `agent.board_id != board_id` (403);
-    der neue --parent-Zweig prueft nur den Parent, nicht den Agenten.
+    The root branch explicitly checks `agent.board_id != board_id` (403) for this;
+    the new --parent branch checks only the parent, not the agent.
     """
     from app.models.task import Task
 
@@ -225,22 +225,22 @@ async def test_probe_cross_board_delegation_via_explicit_parent(client, fake_red
         after = (await s.exec(select(func.count()).select_from(Task))).one()
 
     assert resp.status_code == 403, (
-        f"Agent von Board A konnte per --parent in Board B delegieren "
-        f"(status {resp.status_code}). Der Root-Zweig verbietet genau das."
+        f"An agent of board A was able to delegate into board B via --parent "
+        f"(status {resp.status_code}). The root branch forbids exactly that."
     )
-    assert after == before, "Abgelehnter Request darf keine Karte anlegen"
+    assert after == before, "A rejected request must not create a card"
 
 
 @pytest.mark.asyncio
 async def test_probe_worker_without_active_task_bypasses_gate_via_parent(client, fake_redis):
-    """B3 — Invariante vorher: 'Delegation nur aus aktiver Arbeit heraus'
-    (Worker ohne aktive Karte -> 409). --parent oeffnet dieses Gate, ohne
-    dass irgendwo Ownership am genannten Parent geprueft wird.
+    """B3 — invariant before: 'delegation only out of active work'
+    (worker without an active card -> 409). --parent opens this gate without
+    ownership being checked anywhere on the named parent.
     """
     board = await _mk_board("P3Board")
-    _, worker_token = await _mk_agent(board, "Worker", lead=False)  # KEINE aktive Karte
+    _, worker_token = await _mk_agent(board, "Worker", lead=False)  # NO active card
     target_id, _ = await _mk_agent(board, "Target", lead=False)
-    someone_elses = await _mk_task(board, "Karte eines anderen", "in_progress")
+    someone_elses = await _mk_task(board, "Card of someone else", "in_progress")
 
     with patch("app.routers.agent_scoped.emit_event", new_callable=AsyncMock):
         with patch("app.services.dispatch.auto_dispatch_task", new_callable=AsyncMock):
@@ -253,6 +253,6 @@ async def test_probe_worker_without_active_task_bypasses_gate_via_parent(client,
             )
 
     assert resp.status_code == 409, (
-        f"Worker ohne aktive Karte konnte per --parent an einer fremden Karte "
-        f"delegieren (status {resp.status_code}) — das alte 409-Gate ist umgehbar."
+        f"A worker without an active card was able to delegate onto a foreign card via --parent "
+        f"(status {resp.status_code}) — the old 409 gate can be bypassed."
     )

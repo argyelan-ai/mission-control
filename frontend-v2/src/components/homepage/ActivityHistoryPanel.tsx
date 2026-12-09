@@ -9,6 +9,7 @@ import { motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
+import { useServerText } from "@/lib/serverText";
 import { api } from "@/lib/api";
 import { TECHNICAL_EVENT_TYPES, isOperatorEvent } from "@/lib/operatorEvents";
 import { useAppStore } from "@/lib/store";
@@ -20,6 +21,7 @@ import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 export function ActivityHistoryPanel({ onClose }: { onClose: () => void }) {
   const t = useTranslations("home");
+  const serverText = useServerText();
   const locale = useLocale();
   const { activeBoardId } = useAppStore();
   const { data: allEvents = [] } = useQuery({
@@ -96,7 +98,7 @@ export function ActivityHistoryPanel({ onClose }: { onClose: () => void }) {
                       style={{ backgroundColor: dotColor, boxShadow: isSuccess || isError ? `0 0 6px ${alpha(dotColor, 0.27)}` : "none" }}
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="text-[12px] leading-relaxed" style={{ color: C.textPrimary }}>{event.title}</div>
+                      <div className="text-[12px] leading-relaxed" style={{ color: C.textPrimary }}>{serverText(event.detail, event.title)}</div>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-[10px]" style={{ color: C.textMuted }}>{timeAgo(event.created_at, locale)}</span>
                         {event.severity && event.severity !== "info" && (

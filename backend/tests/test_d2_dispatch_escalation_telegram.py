@@ -53,14 +53,14 @@ scopes=["tasks:read", "tasks:write", "heartbeat"],
 
     from app.config import settings
 
-    # Approval-Pfad = Schalter aus (Lauf 4)
+    # Approval path = switch off (run 4)
     with patch.object(settings, "notice_only_escalations_enabled", False):
         with patch("app.services.telegram_bot.telegram_bot.send_approval_telegram",
                    new=AsyncMock(side_effect=_fake_send_approval)):
             with patch("app.services.activity.broadcast", new_callable=AsyncMock):
                 async with AsyncSession(test_engine, expire_on_commit=False) as s:
                     await task_runner._create_dispatch_approval(
-                        s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",
+                        s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
                     )
 
     # Approval was created
@@ -78,7 +78,7 @@ scopes=["tasks:read", "tasks:write", "heartbeat"],
     assert call["agent_name"] == "Sparky"
     assert call["task_title"] == task.title
     assert "20min" in call["blocker_comment"] or "20 min" in call["blocker_comment"].lower()
-    assert "kein ACK" in call["blocker_comment"]
+    assert "kein ACK" in call["blocker_comment"]  # lang-de-ok: German reason text as data
 
 
 @pytest.mark.asyncio
@@ -105,7 +105,7 @@ scopes=["tasks:read", "tasks:write"],
 
     from app.config import settings
 
-    # Approval-Pfad = Schalter aus (Lauf 4)
+    # Approval path = switch off (run 4)
     with patch.object(settings, "notice_only_escalations_enabled", False):
         with patch("app.services.telegram_bot.telegram_bot.send_approval_telegram",
                    new=AsyncMock(side_effect=RuntimeError("Telegram API down"))):
@@ -113,7 +113,7 @@ scopes=["tasks:read", "tasks:write"],
                 async with AsyncSession(test_engine, expire_on_commit=False) as s:
                     # MUST NOT raise
                     await task_runner._create_dispatch_approval(
-                        s, await s.get(Task, task.id), agent, 20.0, "kein ACK",
+                        s, await s.get(Task, task.id), agent, 20.0, "kein ACK",  # lang-de-ok: German reason text as data
                     )
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:

@@ -48,7 +48,7 @@ _REFLECTION = (
     "\n\n## Was wurde gemacht\nDer Lauf hat die Aufgabe vollstaendig erledigt.\n"
     "## Was hat funktioniert\nDas Modell antwortete sofort und sauber.\n"
     "## Was war unklar\nNichts Wesentliches, die Aufgabe war eindeutig.\n"
-    "## Lesson fuer Agent-Memory\nErst arbeiten, dann melden.\n"
+    "## Lesson fuer Agent-Memory\nErst arbeiten, dann melden.\n"  # lang-de-ok: German wire format / production text / test data
     "TASK_COMPLETE"
 )
 

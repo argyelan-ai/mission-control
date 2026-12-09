@@ -296,7 +296,7 @@ describe("SessionSidebar", () => {
       return render(
         <SessionSidebar
           agents={[a1, a2]}
-          tasks={[mkTask({ id: "task-1", title: "Login reparieren" })]}
+          tasks={[mkTask({ id: "task-1", title: "Fix login" })]}
           projects={[]}
           selectedId={null}
           onSelect={() => {}}
@@ -315,7 +315,7 @@ describe("SessionSidebar", () => {
 
     it("keeps the task subtitle so a row says what the session is about", () => {
       renderList();
-      expect(screen.getByText("Login reparieren")).toBeInTheDocument();
+      expect(screen.getByText("Fix login")).toBeInTheDocument();
     });
 
     it("gives rows a touch-sized height (they open a screen, not a dropdown)", () => {
@@ -433,7 +433,7 @@ describe("SessionSidebar", () => {
       expect(screen.queryByText("Terminal")).not.toBeInTheDocument();
       // The no-transcript info still reaches the user, via the title
       // attribute (hover/a11y name) rather than a chip.
-      expect(screen.getByRole("option", { name: "Hermes — nur Terminal" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Hermes — terminal only" })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: "Cody" })).toBeInTheDocument();
     });
 
@@ -516,8 +516,8 @@ describe("SessionSidebar", () => {
 });
 
 // ── Gruppen-Sektion (ADR-075) ───────────────────────────────────────────────
-// Die vier Gruppen-Props sind optional: ohne sie muss die Sidebar exakt so
-// rendern wie vorher — genau das prüft der erste Test hier.
+// The four group props are optional: without them the sidebar must render exactly as
+// before — exactly what the first test here checks.
 function mkGroup(overrides: Partial<import("@/lib/groupTypes").GroupSummary> = {}) {
   return {
     id: "grp-1",
@@ -540,7 +540,7 @@ function mkGroup(overrides: Partial<import("@/lib/groupTypes").GroupSummary> = {
   };
 }
 
-// jsdom hier hat kein brauchbares localStorage — In-Memory-Shim, pro Test frisch
+// jsdom here has no usable localStorage — in-memory shim, fresh per test
 // (dasselbe Muster wie DiffPanel.test.tsx).
 let store: Record<string, string>;
 beforeEach(() => {
@@ -567,9 +567,9 @@ describe("SessionSidebar — Gruppen-Sektion", () => {
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
-  // Marks Wunsch (11.09.): Gruppen standardmässig ZU. Statt Sektion über den
-  // Agenten ein Umschalter oben — Agents ist der Ausgangszustand, die
-  // Gruppenzeilen existieren erst, wenn man den Groups-Tab wählt.
+  // Operator wish (11.09.): groups CLOSED by default. Instead of a section above the
+  // agents a switcher at the top — Agents is the initial state, the
+  // group rows only exist once the Groups tab is chosen.
   it("shows agents by default and hides group rows until the Groups tab is chosen", async () => {
     render(
       <SessionSidebar
@@ -643,15 +643,15 @@ describe("SessionSidebar — Gruppen-Sektion", () => {
         selectedId={null}
         onSelect={() => {}}
         groups={[
-          mkGroup({ id: "running", name: "Läuft", status: "running", current_round_no: 2 }),
-          mkGroup({ id: "waiting", name: "Wartet", status: "waiting_gate" }),
+          mkGroup({ id: "running", name: "Running", status: "running", current_round_no: 2 }),
+          mkGroup({ id: "waiting", name: "Waiting", status: "waiting_gate" }),
         ]}
         onSelectGroup={() => {}}
       />
     );
     await userEvent.click(screen.getByRole("tab", { name: /Groups/ }));
-    const text = screen.getByRole("listbox", { name: "Sessions" }).textContent ?? "";
-    expect(text.indexOf("Wartet")).toBeLessThan(text.indexOf("Läuft"));
+    const text = screen.getByRole("listbox", { name: "Chats" }).textContent ?? "";
+    expect(text.indexOf("Waiting")).toBeLessThan(text.indexOf("Running"));
   });
 
   it("selects a group by click and offers the create button", async () => {
@@ -712,8 +712,8 @@ describe("SessionSidebar — Gruppen-Sektion", () => {
 });
 
 // ── Archiv-Sektion (ADR-075, Nachtrag) ──────────────────────────────────────
-// Archivierte Gruppen sind weggeräumt, nicht weg: die Sektion sitzt UNTER den
-// Agenten, ist zugeklappt, und existiert ohne archivierte Gruppen gar nicht.
+// Archived groups are put away, not gone: the section sits BELOW the
+// agents, is collapsed, and does not exist at all without archived groups.
 describe("SessionSidebar — Archiv-Sektion", () => {
   it("renders no archive section at all when nothing is archived", () => {
     render(
@@ -742,13 +742,13 @@ describe("SessionSidebar — Archiv-Sektion", () => {
         onSelect={() => {}}
         groups={[mkGroup()]}
         onSelectGroup={() => {}}
-        archivedGroups={[mkGroup({ id: "grp-alt", name: "Alte Runde", archived_at: "2026-08-22T10:00:00Z" })]}
+        archivedGroups={[mkGroup({ id: "grp-alt", name: "Old round", archived_at: "2026-08-22T10:00:00Z" })]}
         onUnarchiveGroup={() => {}}
       />
     );
     expect(screen.queryByTestId("archived-groups-section")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Groups" }));
-    const text = screen.getByRole("listbox", { name: "Sessions" }).textContent ?? "";
+    const text = screen.getByRole("listbox", { name: "Chats" }).textContent ?? "";
     expect(text.indexOf("Archive")).toBeGreaterThan(text.indexOf("Spark-Runde"));
   });
 
@@ -764,13 +764,13 @@ describe("SessionSidebar — Archiv-Sektion", () => {
         onSelect={() => {}}
         groups={[]}
         onSelectGroup={onSelectGroup}
-        archivedGroups={[mkGroup({ id: "grp-alt", name: "Alte Runde", archived_at: "2026-08-22T10:00:00Z" })]}
+        archivedGroups={[mkGroup({ id: "grp-alt", name: "Old round", archived_at: "2026-08-22T10:00:00Z" })]}
         onUnarchiveGroup={onUnarchiveGroup}
       />
     );
     await userEvent.click(screen.getByRole("tab", { name: "Groups" }));
     await userEvent.click(screen.getByRole("button", { name: /Archive/ }));
-    await userEvent.click(screen.getByText("Alte Runde"));
+    await userEvent.click(screen.getByText("Old round"));
     expect(onSelectGroup).toHaveBeenCalledWith("grp-alt");
     await userEvent.click(screen.getByRole("button", { name: "Restore from archive" }));
     expect(onUnarchiveGroup).toHaveBeenCalledWith("grp-alt");
@@ -786,7 +786,7 @@ describe("SessionSidebar — Archiv-Sektion", () => {
         onSelect={() => {}}
         groups={[]}
         onSelectGroup={() => {}}
-        archivedGroups={[mkGroup({ id: "grp-alt", name: "Alte Runde", archived_at: "2026-08-22T10:00:00Z" })]}
+        archivedGroups={[mkGroup({ id: "grp-alt", name: "Old round", archived_at: "2026-08-22T10:00:00Z" })]}
         onUnarchiveGroup={() => {}}
         collapsed
         onToggleCollapse={() => {}}
@@ -805,7 +805,7 @@ describe("SessionSidebar — Archiv-Sektion", () => {
         onSelect={() => {}}
         groups={[]}
         onSelectGroup={() => {}}
-        archivedGroups={[mkGroup({ id: "grp-alt", name: "Alte Runde", archived_at: "2026-08-22T10:00:00Z" })]}
+        archivedGroups={[mkGroup({ id: "grp-alt", name: "Old round", archived_at: "2026-08-22T10:00:00Z" })]}
         onUnarchiveGroup={() => {}}
         variant="list"
       />
@@ -815,7 +815,7 @@ describe("SessionSidebar — Archiv-Sektion", () => {
   });
 });
 
-// ── Heads-Sektion (heads-sichtbar PR 2) ─────────────────────────────────────
+// ── Heads section (heads-visible PR 2) ─────────────────────────────────────
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mkRun } from "@/lib/__tests__/headFixtures";
@@ -948,7 +948,7 @@ describe("SessionSidebar — Heads-Sektion", () => {
     expect(screen.queryByTestId("heads-archive-button")).not.toBeInTheDocument();
   });
 
-  // Review finding on PR #756 (K10, "Pro Ansicht eine Sprache"): the agent
+  // Review finding on PR #756 (K10, "one language per view"): the agent
   // list's own empty state was hardcoded German ("Keine Sessions aktiv.")
   // right under a running or waiting head in the English UI.
   it("the agent-sessions empty state is i18n'd, English UI, never the hardcoded German string", () => {
@@ -956,7 +956,7 @@ describe("SessionSidebar — Heads-Sektion", () => {
       <SessionSidebar {...sidebarBase} agents={[]} heads={[mkRun({ state: "running" })]} onSelectHead={() => {}} />,
     );
     expect(screen.getByText("No agent sessions.")).toBeInTheDocument();
-    expect(screen.queryByText("Keine Sessions aktiv.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Keine Sessions aktiv.")).not.toBeInTheDocument(); // lang-de-ok: asserts the German string is gone
   });
 
   it("the Heads section is hidden on the Groups tab (showGroups === true)", async () => {

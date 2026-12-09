@@ -4,8 +4,8 @@ Revision ID: 0018
 Revises: 0017
 Create Date: 2026-02-28
 
-Neue Felder: dispatched_at, ack_at auf tasks Tabelle.
-Backfill: bestehende in_progress Tasks als dispatched + acked markieren.
+New fields: dispatched_at, ack_at on the tasks table.
+Backfill: mark existing in_progress tasks as dispatched + acked.
 """
 from alembic import op
 import sqlalchemy as sa

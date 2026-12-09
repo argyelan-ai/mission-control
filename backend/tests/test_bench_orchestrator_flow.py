@@ -626,7 +626,7 @@ async def test_retire_entry_task_leaves_non_blocked_tasks_alone(
 async def test_reconcile_marks_failed_on_aborted_task(
     session, monkeypatch, make_board, make_task
 ):
-    """Mark's addendum (19.10., point 1 wording "blocked/abgebrochen"):
+    """Operator addendum (19.10., point 1 wording "blocked/aborted"):
     an operator-aborted agent task is the same kind of silent-never-fires
     terminal as 'failed' — the entry must not hang on 'generating'."""
     board = await make_board(slug=f"b-{uuid.uuid4().hex[:6]}")

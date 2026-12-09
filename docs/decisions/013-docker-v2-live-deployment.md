@@ -1,77 +1,79 @@
-# ADR-013 — MC V2 Docker-Agents Live-Deployment + 8 Deployment-Lessons
+# ADR-013 — MC V2 Docker agents live deployment + 8 deployment lessons
 
 **Status:** Accepted
-**Datum:** 2026-04-08
+**Date:** 2026-04-08
 **Scope:** Infra/Runtime
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Das MC V2 Design (2026-04-07, siehe [Spec](../../MC-CLI-TMUX-PATCH/docs/superpowers/specs/2026-04-07-mc-v2-full-design.md)) war vollständig spezifiziert und implementiert: Docker-Agents mit HTTP-Poll und PTY-Browser-Terminal. Beim eigentlichen Live-Deployment am 2026-04-08 tauchten acht Deployment-Bugs auf, die der Plan nicht antizipiert hatte. Diese ADR dokumentiert die Lessons.
+## Context
 
-## Entscheidung
+The MC V2 design (2026-04-07, see [spec](../../MC-CLI-TMUX-PATCH/docs/superpowers/specs/2026-04-07-mc-v2-full-design.md)) was fully specified and implemented: Docker agents with HTTP poll and PTY browser terminal. During the actual live deployment on 2026-04-08, eight deployment bugs appeared that the plan had not anticipated. This ADR documents the lessons.
 
-Alle 8 Bugs wurden gefixt, Docker V2 ist seit 2026-04-08 produktiv live. Dieser ADR dokumentiert die Ursachen und Fixes — **nicht um die Entscheidung zu begründen** (die war klar), sondern **damit die Lessons nicht verloren gehen** und bei zukünftigen Docker-Änderungen nicht wiederholt werden.
+## Decision
 
-## Die 8 Deployment-Bugs
+All 8 bugs were fixed, Docker V2 has been live in production since 2026-04-08. This ADR documents the causes and fixes — **not to justify the decision** (that was clear), but **so that the lessons are not lost** and not repeated in future Docker changes.
 
-### Bug 1: Docker socket permission denied im Backend
+## The 8 deployment bugs
 
-**Symptom**: Backend konnte keine `docker exec` oder `docker restart` Befehle absetzen → 500-Errors beim Sessions-Page-Terminal.
+### Bug 1: Docker socket permission denied in the backend
 
-**Root Cause**: Docker-Socket `/var/run/docker.sock` ist `srw-rw---- root:root`. Backend-Container läuft als non-root User.
+**Symptom**: The backend could not issue `docker exec` or `docker restart` commands → 500 errors in the sessions page terminal.
 
-**Fix**:
-- `group_add: ["0"]` in `docker-compose.yml` backend service (fügt root-group hinzu für docker.sock-Zugriff)
-- `docker` CLI im `backend/Dockerfile` installiert
-
-### Bug 2: Network-Isolation (`mc-net` vs `mission-control_default`)
-
-**Symptom**: Agent-Container konnten Backend nicht erreichen → `curl: (6) Could not resolve host: backend`
-
-**Root Cause**: V2-Plan hatte `mc-net` als Agent-Netzwerk spezifiziert. Main-Stack hatte aber `mission-control_default`. Zwei isolierte Docker-Netzwerke → keine Kommunikation.
+**Root cause**: Docker socket `/var/run/docker.sock` is `srw-rw---- root:root`. The backend container runs as a non-root user.
 
 **Fix**:
-- `docker/docker-compose.agents.yml`: Netzwerk von `mc-net` → `mission-control_default` umgestellt
-- `MC_API_URL` default von `http://mc-backend:8000` → `http://backend:8000` (matching container name)
-- Dokumentiert dass Main-Stack **zuerst** gestartet sein muss (erstellt das Netzwerk)
+- `group_add: ["0"]` in the `docker-compose.yml` backend service (adds the root group for docker.sock access)
+- `docker` CLI installed in `backend/Dockerfile`
 
-### Bug 3: tmux Zombie wegen `/sbin/nologin` Shell
+### Bug 2: Network isolation (`mc-net` vs `mission-control_default`)
 
-**Symptom**: `docker exec mc-agent-boss tmux attach` → Zombie-Prozess, Session unbrauchbar.
+**Symptom**: Agent containers could not reach the backend → `curl: (6) Could not resolve host: backend`
 
-**Root Cause**: `adduser -S agent` auf Alpine legt User mit `/sbin/nologin` als Login-Shell an. tmux nutzt die Login-Shell um Window-Commands auszuführen → `nologin` exits sofort → tmux-Window schliesst → Server verliert seine letzte Session → Zombies.
+**Root cause**: The V2 plan had specified `mc-net` as the agent network. The main stack, however, had `mission-control_default`. Two isolated Docker networks → no communication.
 
-**Fix**: `adduser -S -s /bin/sh agent -G agent` im Dockerfile — explizit `/bin/sh` als Shell setzen.
+**Fix**:
+- `docker/docker-compose.agents.yml`: network switched from `mc-net` → `mission-control_default`
+- `MC_API_URL` default from `http://mc-backend:8000` → `http://backend:8000` (matching container name)
+- Documented that the main stack must be started **first** (it creates the network)
 
-**Lesson**: Alpine's default-shell für System-User ist nicht brauchbar. Immer `-s /bin/sh` bei `adduser -S` auf Alpine.
+### Bug 3: tmux zombie due to `/sbin/nologin` shell
 
-### Bug 4: `docker exec` fand falschen tmux-Socket
+**Symptom**: `docker exec mc-agent-boss tmux attach` → zombie process, session unusable.
+
+**Root cause**: `adduser -S agent` on Alpine creates the user with `/sbin/nologin` as login shell. tmux uses the login shell to run window commands → `nologin` exits immediately → tmux window closes → the server loses its last session → zombies.
+
+**Fix**: `adduser -S -s /bin/sh agent -G agent` in the Dockerfile — explicitly set `/bin/sh` as the shell.
+
+**Lesson**: Alpine's default shell for system users is not usable. Always use `-s /bin/sh` with `adduser -S` on Alpine.
+
+### Bug 4: `docker exec` found the wrong tmux socket
 
 **Symptom**: `docker exec -it mc-agent-boss tmux attach-session -t boss` → "no server running on /tmp/tmux-0/default"
 
-**Root Cause**: `docker exec` ohne `-u agent` läuft als `root` im Container. tmux speichert Sockets pro User-ID unter `/tmp/tmux-{uid}/`. Agent-tmux liegt unter `/tmp/tmux-100/`, root sucht aber `/tmp/tmux-0/`.
+**Root cause**: `docker exec` without `-u agent` runs as `root` in the container. tmux stores sockets per user ID under `/tmp/tmux-{uid}/`. The agent tmux is under `/tmp/tmux-100/`, but root looks in `/tmp/tmux-0/`.
 
-**Fix**: `docker exec -itu agent {container} tmux attach-session -dt {session}` — explizit `-u agent` + `-d` (detach andere Clients).
+**Fix**: `docker exec -itu agent {container} tmux attach-session -dt {session}` — explicit `-u agent` + `-d` (detach other clients).
 
-### Bug 5: PID 1 CPU-Spike auf 40-60% pro Agent
+### Bug 5: PID 1 CPU spike to 40-60% per agent
 
-**Symptom**: `docker stats` zeigte für jeden Agent ~50% CPU. 10 Agents = 5 CPUs nur fürs Warten.
+**Symptom**: `docker stats` showed ~50% CPU for every agent. 10 agents = 5 CPUs just for waiting.
 
-**Root Cause**: `while true; do wait; done` in `entrypoint.sh`. Die POSIX `wait`-Semantik: Ohne Argumente wartet auf alle Background-Jobs (`&`). `entrypoint.sh` hat aber keine Background-Jobs gestartet — alle `tmux`-Calls sind Foreground-Commands. `wait` kehrt sofort zurück → tight loop → 100% CPU.
+**Root cause**: `while true; do wait; done` in `entrypoint.sh`. The POSIX `wait` semantics: without arguments it waits for all background jobs (`&`). But `entrypoint.sh` had not started any background jobs — all `tmux` calls are foreground commands. `wait` returns immediately → tight loop → 100% CPU.
 
-**Fix**: `exec sleep infinity` als PID 1 Keep-Alive. Kein CPU-Spin.
+**Fix**: `exec sleep infinity` as PID 1 keep-alive. No CPU spin.
 
-**Zusätzlich**: POLL_INTERVAL von 2s → 5s. 10 Agents × 2s = 5 Backend-Requests/s, 64% Backend-CPU. Auf 5s → 2 Req/s, 1% CPU.
+**Additionally**: POLL_INTERVAL from 2s → 5s. 10 agents × 2s = 5 backend requests/s, 64% backend CPU. At 5s → 2 req/s, 1% CPU.
 
-**Lesson**: `while true; do wait; done` ist nur als Zombie-Reaper sinnvoll wenn es explizit Background-Jobs gibt. Für reines PID-1 Keep-Alive → `sleep infinity`.
+**Lesson**: `while true; do wait; done` only makes sense as a zombie reaper if there are explicitly background jobs. For a pure PID 1 keep-alive → `sleep infinity`.
 
-### Bug 6: Tastatur-Input ging verloren
+### Bug 6: Keyboard input was lost
 
-**Symptom**: Im Browser-Terminal konnte der Operator nicht tippen. Text erschien nicht im openclaude.
+**Symptom**: In the browser terminal the operator could not type. Text did not appear in openclaude.
 
-**Root Cause**: Frontend `term.onData((data) => ws.send(data))` sendet plain text (z.B. `"a"`, `"\x1b[A"` für Pfeiltaste). Backend `write_to_pty()` hat **jede** Text-Message als JSON geparst → `JSONDecodeError` bei einfachen Keystrokes → `except` fing den Fehler → Input gedroppt.
+**Root cause**: Frontend `term.onData((data) => ws.send(data))` sends plain text (e.g. `"a"`, `"\x1b[A"` for the arrow key). Backend `write_to_pty()` parsed **every** text message as JSON → `JSONDecodeError` on simple keystrokes → `except` caught the error → input dropped.
 
-**Fix**: Wenn JSON-Parse fehlschlägt ODER wenn parsed value kein dict mit bekanntem `type` → als rohe Eingabe an PTY weitergeben:
+**Fix**: If the JSON parse fails OR if the parsed value is not a dict with a known `type` → pass on to the PTY as raw input:
 
 ```python
 try:
@@ -85,62 +87,62 @@ if not handled:
     os.write(master_fd, text.encode())
 ```
 
-**Lesson**: Bei dual-format WebSocket-Messages (JSON control + raw text) **nie** JSON-parse in catch-all Try. Immer Fallback zu raw-Text.
+**Lesson**: With dual-format WebSocket messages (JSON control + raw text), **never** JSON-parse in a catch-all try. Always fall back to raw text.
 
-### Bug 7: Endpoint-Konflikt `/agents/docker-sessions` → 422
+### Bug 7: Endpoint conflict `/agents/docker-sessions` → 422
 
-**Symptom**: Sessions-Page zeigte "Verbindung zum Backend fehlgeschlagen". Backend-Logs: `GET /api/v1/agents/docker-sessions 422 Unprocessable Entity`
+**Symptom**: The sessions page showed "Verbindung zum Backend fehlgeschlagen" (German UI string; "connection to the backend failed"). Backend logs: `GET /api/v1/agents/docker-sessions 422 Unprocessable Entity`
 
-**Root Cause**: Route `/agents/docker-sessions` (aus `cli_terminal.py`) und Route `/agents/{agent_id}` (aus `agents.py`). FastAPI matched routes in order der Router-Inklusion. `agents.router` war vor `cli_terminal.router` inkludiert → `{agent_id}` matched zuerst → "docker-sessions" wird als UUID geparsed → 422.
+**Root cause**: Route `/agents/docker-sessions` (from `cli_terminal.py`) and route `/agents/{agent_id}` (from `agents.py`). FastAPI matches routes in the order of router inclusion. `agents.router` was included before `cli_terminal.router` → `{agent_id}` matched first → "docker-sessions" is parsed as a UUID → 422.
 
-**Fix**: Route umbenannt von `/agents/docker-sessions` → `/docker-sessions/agents` (kein Präfix-Konflikt mehr).
+**Fix**: Route renamed from `/agents/docker-sessions` → `/docker-sessions/agents` (no prefix conflict any more).
 
-**Lesson**: Bei FastAPI-Routen mit Präfix-Konflikten (z.B. `/agents/{id}` vs `/agents/xyz`) **nie** auf Router-Inklusions-Reihenfolge verlassen. Stattdessen: Route-Namen so wählen dass kein Konflikt entsteht, oder Router-Order explizit dokumentieren.
+**Lesson**: With FastAPI routes with prefix conflicts (e.g. `/agents/{id}` vs `/agents/xyz`), **never** rely on router inclusion order. Instead: choose route names so that no conflict arises, or document the router order explicitly.
 
-### Bug 8: Bypass-Permissions-Dialog bei jedem Start (zwei verschachtelte Bugs)
+### Bug 8: Bypass permissions dialog on every start (two nested bugs)
 
-**Symptom**: Jeder Agent zeigte beim Start den "Bypass Permissions Mode" Warn-Dialog, obwohl `skipDangerousModePermissionPrompt: true` in der settings.json stand.
+**Symptom**: Every agent showed the "Bypass Permissions Mode" warning dialog at start, although `skipDangerousModePermissionPrompt: true` was in settings.json.
 
-**Root Cause A — Symlink im Docker-Mount kaputt**:
-`cli-bridge.py` legte `claude-config/settings.json` als **Symlink** auf `../settings.json` an. Auf dem Host funktioniert das — aber der Docker-Container mountet nur `claude-config/` nach `/home/agent/.claude`. Das Parent-Verzeichnis (`~/.openclaw/agents/{slug}/`) ist nicht gemountet. Der Symlink löst im Container zu `/home/agent/settings.json` auf → existiert nicht → settings.json unlesbar → Default-Verhalten (Dialog zeigen).
+**Root cause A — symlink in the Docker mount broken**:
+`cli-bridge.py` created `claude-config/settings.json` as a **symlink** to `../settings.json`. On the host that works — but the Docker container only mounts `claude-config/` to `/home/agent/.claude`. The parent directory (`~/.openclaw/agents/{slug}/`) is not mounted. In the container the symlink resolves to `/home/agent/settings.json` → does not exist → settings.json unreadable → default behavior (show dialog).
 
-**Root Cause B — `enabledPlugins` Schema-Fehler**:
-Nach Fix von Symlink → settings.json war jetzt lesbar, aber Bypass-Dialog erschien **trotzdem**. Grund: `enabledPlugins` wurde in `cli-bridge.py` als **Array** gerendert (für nicht-claude-Binary Agents). openclaude erwartet aber ein **Record/Object** `{key: boolean}` laut Schema (`exports_external.record(exports_external.string())`). Schema-Validation schlug fehl → openclaude **verwarf die komplette settings.json** → `skipDangerousModePermissionPrompt` wurde ignoriert → Dialog erschien.
+**Root cause B — `enabledPlugins` schema error**:
+After fixing the symlink → settings.json was now readable, but the bypass dialog appeared **anyway**. Reason: `enabledPlugins` was rendered in `cli-bridge.py` as an **array** (for non-claude-binary agents). openclaude, however, expects a **record/object** `{key: boolean}` according to the schema (`exports_external.record(exports_external.string())`). Schema validation failed → openclaude **discarded the entire settings.json** → `skipDangerousModePermissionPrompt` was ignored → dialog appeared.
 
 **Fix**:
-- **A**: cli-bridge.py schreibt `claude-config/settings.json` jetzt als **echte Kopie** statt Symlink. Beide Pfade (`~/.openclaw/agents/{slug}/settings.json` und `~/.openclaw/agents/{slug}/claude-config/settings.json`) rendern aus demselben Jinja2-Template → bleiben automatisch synchron.
-- **B**: `enabledPlugins` wird **immer** als dict `{k: True for k in plugins}` gerendert, der `is_claude_bin`-Check entfällt. openclaude IST Claude Code (Fork) und nutzt dasselbe Schema.
+- **A**: cli-bridge.py now writes `claude-config/settings.json` as a **real copy** instead of a symlink. Both paths (`~/.openclaw/agents/{slug}/settings.json` and `~/.openclaw/agents/{slug}/claude-config/settings.json`) render from the same Jinja2 template → stay in sync automatically.
+- **B**: `enabledPlugins` is **always** rendered as a dict `{k: True for k in plugins}`, the `is_claude_bin` check is dropped. openclaude IS Claude Code (fork) and uses the same schema.
 
-**Lesson**: Docker-Mounts und Symlinks sind gefährlich. Symlinks auf Pfade **ausserhalb** des Mount-Volumes brechen lautlos. Bei Docker-kompatiblem Design: echte Dateien kopieren statt Symlinks. Zusätzlich: Schema-Validation-Fehler in Tools wie openclaude sind **oft stumm** (Datei wird verworfen, kein Error-Log) — immer Schema-Definitionen verifizieren bevor man exotic Formate rendert.
+**Lesson**: Docker mounts and symlinks are dangerous. Symlinks to paths **outside** the mount volume break silently. For a Docker-compatible design: copy real files instead of symlinks. Additionally: schema validation errors in tools like openclaude are **often silent** (the file is discarded, no error log) — always verify schema definitions before rendering exotic formats.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **Docker V2 läuft stabil**: 10 Agents seit 2026-04-08 in Produktion
-- **Live-Debugging per Browser-Terminal**: der Operator kann jeden Agent live beobachten und eingreifen
-- **Dokumentierte Lessons**: Diese 8 Bugs werden nicht wiederkehren (ADR + Memory-Files)
-- **Bessere Tests denkbar**: Für jeden dieser Bugs könnte man einen Integration-Test schreiben
+### Positive
+- **Docker V2 runs stably**: 10 agents in production since 2026-04-08
+- **Live debugging via browser terminal**: the operator can watch and intervene in any agent live
+- **Documented lessons**: these 8 bugs will not recur (ADR + memory files)
+- **Better tests conceivable**: an integration test could be written for each of these bugs
 
-### Negativ
-- **Kein Bug war "im Plan"**: Zeigt dass Design-Specs die Deployment-Realität nicht vollständig abdecken können
-- **Viel Manual Debugging**: 8 Bugs × manuelle Root-Cause-Analyse = 3-4 Stunden Session-Zeit
-- **Template/Mount-Kopplung**: Der cli-bridge.py ist jetzt Docker-aware (keine Symlinks) — das war nicht der ursprüngliche Scope
-- **Kommentar-Drift**: Der `cli-bridge.py` Kommentar "claude-Binary erwartet dict, openclaude erwartet Array" war falsch — Kommentare veralten, bei Debug-Sessions immer Code UND Kommentare verifizieren
+### Negative
+- **No bug was "in the plan"**: shows that design specs cannot fully cover deployment reality
+- **A lot of manual debugging**: 8 bugs × manual root cause analysis = 3-4 hours of session time
+- **Template/mount coupling**: cli-bridge.py is now Docker-aware (no symlinks) — that was not the original scope
+- **Comment drift**: the `cli-bridge.py` comment "claude binary expects dict, openclaude expects array" was wrong — comments go stale, in debug sessions always verify code AND comments
 
-## Referenzen
+## References
 
-Commits (chronologisch):
+Commits (chronological; commit subjects are quoted verbatim, mostly German):
 - `727adf8` — feat: MC V2 Docker agents — live PTY terminal in browser (Bugs 1-4)
-- `ec84e5d` — fix: Docker agent CPU-Spike — 3 Ursachen behoben (Bug 5)
+- `ec84e5d` — fix: Docker agent CPU-Spike — 3 Ursachen behoben (Bug 5) (German subject: "3 causes fixed")
 - `f3a929f`, `a6ebc21`, `91052a5` — Terminal keystrokes + scroll + skip-permissions flags (Bug 6)
-- `4f95fe2` — feat: Sessions Lifecycle-Buttons + Text-Auswahl + Endpoint-Konflikt-Fix (Bug 7)
-- `7a840cd` — fix: cli-bridge settings.json — Kopie statt Symlink für Docker-Kompatibilität (Bug 8a)
-- `892c137` — fix: enabledPlugins immer als dict — verhindert Schema-Validation-Fehler (Bug 8b)
+- `4f95fe2` — feat: Sessions Lifecycle-Buttons + Text-Auswahl + Endpoint-Konflikt-Fix (Bug 7) (German subject: "text selection")
+- `7a840cd` — fix: cli-bridge settings.json — Kopie statt Symlink für Docker-Kompatibilität (Bug 8a) (German subject: "copy instead of symlink for Docker compatibility") <!-- lang-de-ok -->
+- `892c137` — fix: enabledPlugins immer als dict — verhindert Schema-Validation-Fehler (Bug 8b) (German subject: "always as dict — prevents schema validation errors") <!-- lang-de-ok -->
 
-Memory-Files mit Details:
+Memory files with details:
 - `feedback_docker_pid1_wait.md` — Bug 5
 - `feedback_terminal_keystroke_forward.md` — Bug 6
 - `feedback_docker_symlink_settings.md` — Bug 8a
 - `feedback_enabledplugins_dict.md` — Bug 8b
 
-Verwandt: ADR-003 (Triple-Runtime), ADR-011 (HTTP-Polling), ADR-006 (Templates), V2 Design Spec.
+Related: ADR-003 (triple runtime), ADR-011 (HTTP polling), ADR-006 (templates), V2 design spec.

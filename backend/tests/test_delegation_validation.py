@@ -68,7 +68,7 @@ async def test_board_lead_delegation_requires_description(client):
         },
     )
     assert resp.status_code == 422
-    assert "Delegation braucht" in resp.json()["detail"]
+    assert "Delegation needs" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -81,12 +81,12 @@ async def test_board_lead_delegation_rejects_short_description(client):
         headers={"Authorization": f"Bearer {lead_token}"},
         json={
             "title": "UI Review machen",
-            "description": "Mach das bitte.",
+            "description": "Mach das bitte.",  # lang-de-ok
             "assigned_agent_id": str(dev_id),
         },
     )
     assert resp.status_code == 422
-    assert "mind. 50 Zeichen" in resp.json()["detail"]
+    assert "at least 50 characters" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -104,7 +104,7 @@ async def test_board_lead_delegation_accepts_detailed_description(client):
             json={
                 "title": "UI Review aller MC Seiten",
                 "description": (
-                    "## Ziel\nAlle MC Seiten auf Desktop und Mobile pruefen.\n\n"
+                    "## Ziel\nAlle MC Seiten auf Desktop und Mobile pruefen.\n\n"  # lang-de-ok
                     "## Kontext\n- URL: http://localhost\n- Stack: Next.js 15\n\n"
                     "## Zugangsdaten\nE-Mail: admin@mc.local / Passwort: test123\n\n"
                     "## Definition of Done\n- Screenshots vorher/nachher\n- PR erstellt"

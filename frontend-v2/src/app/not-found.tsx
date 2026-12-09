@@ -3,7 +3,7 @@
 /**
  * Any URL that matches no page (round-3 t4 S9). Next's own 404 is English,
  * white and has no menu — on the phone only the browser's back button led
- * out. This one keeps the app frame (sidebar / tab bar), speaks the UI
+ * out. This one keeps the app frame (sidebar / app bar with the menu), speaks the UI
  * language and offers the way home.
  */
 import { useTranslations } from "next-intl";

@@ -52,20 +52,20 @@ def _emit(data) -> None:
 
 
 def _require_result(resp, *, verb: str) -> Any:
-    """Ein schreibendes Verb darf nicht ohne Beleg mit 0 enden.
+    """A writing verb must not end with 0 without proof.
 
-    Zweite Schicht zu `client._send` (siehe dessen Docstring): `_send` faellt
-    schon bei leerem 2xx-Body hart. Hier steht der Vertrag der Verben selbst
-    — `patch`/`review`/`delegate`/`group-doc` existieren WEGEN des Belegs
-    (neuer Status, Urteil, angelegte Karte). Kommt hier trotzdem `None` an,
-    ist die Wirkung unbelegt und ein Exit 0 waere eine Luege: genau die Form,
-    in der eine `mc delegate` ohne Karte nach Erfolg aussah (Live-Vorfall).
+    Second layer on top of `client._send` (see its docstring): `_send` already
+    fails hard on an empty 2xx body. This holds the contract of the verbs
+    themselves — `patch`/`review`/`delegate`/`group-doc` exist FOR the proof
+    (new status, verdict, created card). If `None` arrives here anyway,
+    the effect is unproven and an exit 0 would be a lie: exactly the shape
+    in which an `mc delegate` without a card looked like a success (live incident).
     """
     if resp is None:
         raise ServerError(
-            f"{verb}: Server bestaetigt den Aufruf, liefert aber kein Ergebnis — "
-            f"die Wirkung ist unbelegt. Pruefe den Zustand mit `mc task` bzw. "
-            f"`mc detail`, bevor du den Aufruf wiederholst."
+            f"{verb}: server acknowledges the call but returns no result — "
+            f"the effect is unproven. Check the state with `mc task` or "
+            f"`mc detail` before you repeat the call."
         )
     return resp
 
@@ -98,12 +98,12 @@ def resolve_text_arg(value: str | None, *, verb: str) -> str:
         return value.strip()
     if sys.stdin.isatty():
         raise UsageError(
-            f"Kein Text. Nutze `mc {verb} \"<text>\"` oder pipe/heredoc via `-`."
+            f"No text. Use `mc {verb} \"<text>\"` or pipe/heredoc via `-`."
         )
     text = sys.stdin.read().strip()
     if not text:
         raise UsageError(
-            f"Leerer Text von stdin. Nutze `mc {verb} \"<text>\"` oder pipe/heredoc via `-`."
+            f"Empty text from stdin. Use `mc {verb} \"<text>\"` or pipe/heredoc via `-`."
         )
     return text
 
@@ -143,7 +143,7 @@ def _patch_status(client: Client, cfg: Config, status: str, **extra) -> int:
         extra["head_sha"], extra["head_branch"] = _local_git_head()
     body = {"status": status, **{k: v for k, v in extra.items() if v is not None}}
     resp = client.request("PATCH", f"/api/v1/agent/boards/{board_id}/tasks/{task_id}", body=body)
-    _emit(_require_result(resp, verb=f"Statuswechsel nach '{status}'"))
+    _emit(_require_result(resp, verb=f"status change to '{status}'"))
     return 0
 
 
@@ -152,54 +152,54 @@ def _patch_status(client: Client, cfg: Config, status: str, **extra) -> int:
 def _cmd_ack(args, client, cfg):
     """Task-ACK — idempotent.
 
-    Wenn poll.sh den Task bereits via /me/poll geclaimt hat, ist der Status
-    schon `in_progress` und der Agent kriegt "Ungueltiger Status-Uebergang:
-    In Progress -> In Progress". Fuer den Agent ist das ein verwirrender
-    False-Negative — er HAT ge-ACK'd (poll.sh setzt ack_at automatisch),
-    die CLI sagt aber Fehler. Darum: 400 "In Progress -> In Progress" als
-    Erfolg behandeln.
+    If poll.sh already claimed the task via /me/poll, the status is
+    already `in_progress` and the agent gets "Invalid status transition:
+    In Progress -> In Progress". For the agent this is a confusing
+    false negative — it HAS acked (poll.sh sets ack_at automatically),
+    but the CLI reports an error. Therefore: treat 400 "In Progress -> In Progress" as
+    success.
 
-    Kontext-Fortschreibung (W5-E, 2026-09-11): nach dem ACK schreibt die CLI
-    TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID der GEACKTEN Karte in die Context-
-    Datei (MC_CONTEXT_ENV_PATH, Legacy /tmp/mc-context.env). Ohne das arbeiteten
-    alle nachgelagerten Verben
-    (`mc patch`, `mc comment`, …) auf der Karte aus dem ALTEN Kontext —
-    gefaehrlich, weil die Stale-Pruefung des Backends nicht scheitert,
-    sobald die alte Attempt-ID noch gueltig ist, sondern die FALSCHE Karte
-    trifft. `mc ack <task-id>` mit expliziter ID ist der typische
-    Ausloeser: with_task_id ueberschreibt nur cfg.task_id, BOARD_ID und
-    Attempt-ID blieben beim Vorgaenger haengen.
+    Context update (W5-E, 2026-09-11): after the ACK the CLI writes
+    TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID of the ACKED card into the context
+    file (MC_CONTEXT_ENV_PATH, legacy /tmp/mc-context.env). Without that, all
+    following verbs
+    (`mc patch`, `mc comment`, …) would work on the card from the OLD context —
+    dangerous, because the backend's stale check does not fail
+    as long as the old attempt ID is still valid, it hits the WRONG card
+    instead. `mc ack <task-id>` with an explicit ID is the typical
+    trigger: with_task_id only overrides cfg.task_id, BOARD_ID and
+    attempt ID stayed with the predecessor.
 
-    Der PATCH selbst traegt die Attempt-ID des ZIEL-Tasks (Header-Bindung
-    wie in _cmd_park): das Detail-GET liefert dispatch_attempt_id der
-    geackten Karte; unterscheidet sie sich von der lokalen cfg, wird der
-    Client daran gebunden — sonst 409 "Stale dispatch_attempt_id".
+    The PATCH itself carries the attempt ID of the TARGET task (header binding
+    as in _cmd_park): the detail GET returns the dispatch_attempt_id of the
+    acked card; if it differs from the local cfg, the
+    client is bound to it — otherwise 409 "Stale dispatch_attempt_id".
 
-    Fallunterscheidung heilen/ablehnen (W5-E-Nacharbeit, 11.09.2026):
-    cfg.context_task_id ist die Karte, zu der der aktuell GEHALTENE
-    Attempt-Header gehoert (Config.__post_init__ koppelt sie mit task_id;
-    with_task_id lasst sie unangetastet).
-      Fall (a) FREMDE Karte  — context_task_id != Ziel: meine Attempt-ID
-        war nie eine Aussage ueber das Ziel. Adoptieren ist die Heilung
-        (genau der Live-Bug, den PR #511 loest).
-      Fall (b) EIGENE Karte neu dispatcht — context_task_id == Ziel, aber
-        die Attempt-ID differiert: _maybe_redispatch_orphaned_run
-        (routers/agents.py) gibt einer als verwaist geltenden Karte eine
-        FRISCHE Attempt-ID — Status bleibt in_progress, selber Agent,
-        run_control unangetastet. Die Attempt-ID ist das EINZIGE Merkmal,
-        das alten von neuem Run trennt; adoptieren hiesse, der alte Run
-        uebernimmt die Identitaet des neuen und schreibt mit gueltigem
-        Header seine gesamte Restlaufzeit weiter. Darum hier LAUT
-        ablehnen (UsageError), nicht still ueberschreiben.
+    Case distinction heal/reject (W5-E follow-up, 2026-09-11):
+    cfg.context_task_id is the card the currently HELD
+    attempt header belongs to (Config.__post_init__ couples it with task_id;
+    with_task_id leaves it untouched).
+      Case (a) FOREIGN card  — context_task_id != target: my attempt ID
+        never said anything about the target. Adopting is the cure
+        (exactly the live bug PR #511 solves).
+      Case (b) OWN card re-dispatched — context_task_id == target, but
+        the attempt ID differs: _maybe_redispatch_orphaned_run
+        (routers/agents.py) gives a card considered orphaned a
+        FRESH attempt ID — status stays in_progress, same agent,
+        run_control untouched. The attempt ID is the ONLY feature
+        that separates the old run from the new one; adopting would mean the old run
+        takes over the identity of the new one and keeps writing with a valid
+        header for its entire remaining lifetime. Therefore reject LOUDLY
+        here (UsageError), do not overwrite silently.
 
-    Karte zugewiesen, aber nie aktiv dispatcht (dispatch_attempt_id=None,
-    z.B. Lead hat via UI zugewiesen ohne Dispatch-Zyklus): der GET liefert
-    None, die CLI ackt MIT ihrem alten Header NICHT blind weiter, sondern
-    ohne Attempt-Header — das Backend nimmt den PATCH an (missing-header-
-    Pfad; Phase B erzwingt nur bei gesetztem task.dispatch_attempt_id) und
-    stampft beim in_progress-Set selbst ack_at/current_task_id. Die
-    Context-Datei bekommt dann BOARD_ID + TASK_ID und leere Attempt-ID,
-    damit kein stale Wert fuer Folge-Calls uebrig bleibt.
+    Card assigned but never actively dispatched (dispatch_attempt_id=None,
+    e.g. the lead assigned via UI without a dispatch cycle): the GET returns
+    None, the CLI does NOT blindly ack with its old header but
+    without an attempt header — the backend accepts the PATCH (missing-header
+    path; phase B only enforces when task.dispatch_attempt_id is set) and
+    stamps ack_at/current_task_id itself on the in_progress set. The
+    context file then gets BOARD_ID + TASK_ID and an empty attempt ID,
+    so that no stale value is left over for follow-up calls.
     """
     board_id, task_id = cfg.require_task_context()
     detail = client.request(
@@ -220,19 +220,19 @@ def _cmd_ack(args, client, cfg):
     if not same_card_redispatched and target_attempt != cfg.dispatch_attempt_id and (
         target_attempt or cfg.dispatch_attempt_id
     ):
-        # Fall (a) + Sonderfaelle: fremde Karte (mein Header sagt nichts
-        # ueber das Ziel) ODER eigene Karte ohne gehaltenen Header
-        # (cfg.dispatch_attempt_id leer — kein Besitzanspruch, das
-        # Backend-Detail ist die Wahrheit). Rebind in beide Richtungen:
-        # Ziel hat ANDERE attempt-id → Header auf die Ziel-ID setzen;
-        # Ziel hat KEINE (assigned, nie dispatcht) → Header komplett
-        # weglassen (Backend erzwingt die Pruefung nur bei gesetztem
-        # task.dispatch_attempt_id, ein stale Header einer fremden Karte
-        # waere bestenfalls Larm, im schlimmsten Fall 409).
+        # Case (a) + special cases: foreign card (my header says nothing
+        # about the target) OR own card without a held header
+        # (cfg.dispatch_attempt_id empty — no ownership claim, the
+        # backend detail is the truth). Rebind in both directions:
+        # target has a DIFFERENT attempt ID → set the header to the target ID;
+        # target has NONE (assigned, never dispatched) → omit the header
+        # entirely (backend only enforces the check when
+        # task.dispatch_attempt_id is set, a stale header of a foreign card
+        # would be noise at best, a 409 at worst).
         #
-        # Fall (b) bleibt AUSGENOMMEN: der PATCH geht unten MIT dem
-        # eigenen (alten) Header raus — der Server-409 ist die echte
-        # Ablehnung und wird darunter in Klartext uebersetzt.
+        # Case (b) stays EXCLUDED: the PATCH below goes out WITH the
+        # own (old) header — the server 409 is the real
+        # rejection and is translated into plain text below.
         from dataclasses import replace as _replace
         client = type(client)(_replace(
             cfg,
@@ -248,35 +248,35 @@ def _cmd_ack(args, client, cfg):
         if same_card_redispatched and (
             "409" in msg or "Stale" in msg or "dispatch_attempt" in msg
         ):
-            # Fall (b) ABLEHNEN: DIESE Karte wurde unter mir neu dispatcht
-            # (z.B. poll_orphan_run rotiert die Attempt-ID, Status bleibt
-            # in_progress, selber Agent, run_control unangetastet — der
-            # Serverguard ist das EINZIGE, was alten von neuem Run trennt).
-            # Klartext mit beiden IDs statt roher 409.
+            # Case (b) REJECT: THIS card was re-dispatched under me
+            # (e.g. poll_orphan_run rotates the attempt ID, status stays
+            # in_progress, same agent, run_control untouched — the
+            # server guard is the ONLY thing that separates the old run from the new one).
+            # Plain text with both IDs instead of a raw 409.
             raise UsageError(
-                f"Task {task_id} wurde neu dispatcht, seit du ihn haeltst: "
-                f"deine Attempt-ID ist {cfg.dispatch_attempt_id!r}, aktuell "
-                f"ist {target_attempt!r}. Dein Run ist veraltet — arbeite "
-                "nicht auf dieser Karte weiter; starte einen frischen Run "
-                "oder melde dich beim Operator (`mc blocked`)."
+                f"Task {task_id} was re-dispatched since you started holding it: "
+                f"your attempt ID is {cfg.dispatch_attempt_id!r}, currently "
+                f"it is {target_attempt!r}. Your run is stale — do not keep working "
+                "on this card; start a fresh run "
+                "or contact the operator (`mc blocked`)."
             ) from e
         if "In Progress" in msg and "In Progress" in msg.replace("In Progress", "", 1):
-            # Idempotent-Success: Task war schon in_progress.
+            # Idempotent success: task was already in_progress.
             already_in_progress = True
         else:
             raise
     if already_in_progress:
         print(task_id)
-    # Context-File NACH dem erfolgreichen ACK schreiben — mit dem
-    # ZIEL-Kontext (auch im Idempotent-Fall). board_id kommt vom Backend-
-    # Detail, nicht aus der alten Env: `mc ack <id>` mit expliziter ID und
-    # falscher BOARD_ID-env bleibt so trotzdem korrekt.
+    # Write the context file AFTER the successful ACK — with the
+    # TARGET context (also in the idempotent case). board_id comes from the backend
+    # detail, not from the old env: `mc ack <id>` with an explicit ID and
+    # a wrong BOARD_ID env stays correct this way.
     _write_context_file(
         task_id=task_id,
         board_id=(detail.get("board_id") if isinstance(detail, dict) else None) or board_id,
-        # Fall (b) schreibt nichts vom Ziel ueber: der ACK mit dem eigenen
-        # Header ist (im echten Betrieb) am Server-409 gescheitert — der
-        # Kontext behaelt den EIGENEN Stand, es wird nichts adoptiert.
+        # Case (b) does not carry anything over from the target: the ACK with the own
+        # header failed (in real operation) on the server 409 — the
+        # context keeps the OWN state, nothing is adopted.
         attempt_id=(
             cfg.dispatch_attempt_id or "" if same_card_redispatched
             else target_attempt or ""
@@ -286,16 +286,16 @@ def _cmd_ack(args, client, cfg):
 
 
 def _write_context_file(*, task_id: str, board_id: str, attempt_id: str) -> str:
-    """Schreibt die Context-Datei (MC_CONTEXT_ENV_PATH, Legacy
-    /tmp/mc-context.env; poll.sh-Format). Gibt den Pfad zurueck.
+    """Writes the context file (MC_CONTEXT_ENV_PATH, legacy
+    /tmp/mc-context.env; poll.sh format). Returns the path.
 
-    Fehler sind LAUT: schlaegt das Schreiben fehl, arbeitet der naechste
-    `mc`-Call sonst still auf dem alten Kontext — genau der W5-E-Bug.
-    Darum UsageError (exit != 0) statt stderr-Warnung.
+    Errors are LOUD: if writing fails, the next `mc` call
+    would silently keep working on the old context — exactly the W5-E bug.
+    Hence UsageError (exit != 0) instead of a stderr warning.
 
-    W5 (2026-09-13): pro-Agent-Pfade (~/.mc/agents/<slug>/mc-context.env)
-    werden 0600 angelegt — Attempt-IDs gehoeren nicht vor die Welt. Der
-    Legacy-/tmp-Pfad bleibt wie bisher (poll.sh chmod 644).
+    W5 (2026-09-13): per-agent paths (~/.mc/agents/<slug>/mc-context.env)
+    are created 0600 — attempt IDs are not meant for the world. The
+    legacy /tmp path stays as before (poll.sh chmod 644).
     """
     from .config import DEFAULT_CONTEXT_ENV_PATH, context_env_path
 
@@ -309,20 +309,20 @@ def _write_context_file(*, task_id: str, board_id: str, attempt_id: str) -> str:
             os.chmod(path, 0o600)
     except OSError as e:
         raise UsageError(
-            f"{path} nicht schreibbar: {e}. "
-            "Nachfolgende mc-Calls arbeiten sonst auf dem ALTEN Task — "
-            "erst Schreibrechte fixen, dann weiterarbeiten."
+            f"{path} not writable: {e}. "
+            "Subsequent mc calls would otherwise work on the OLD task — "
+            "fix write permissions first, then continue working."
         ) from e
     return path
 
 
 def _force_close_open_checklist(client: Client, cfg: Config) -> int:
-    """Schliesst alle offenen Checklist-Items (status not in done|skipped).
+    """Closes all open checklist items (status not in done|skipped).
 
-    Wird von `mc done --force` und `mc finish --force` genutzt wenn der Agent
-    bewusst beschliesst, Items en bloc als done zu markieren — z.B. weil die
-    Inhalte de facto erledigt sind aber er vergessen hat `mc checklist done <id>`
-    aufzurufen. Reversibel: Items koennen via Backend wieder geoeffnet werden.
+    Used by `mc done --force` and `mc finish --force` when the agent
+    deliberately decides to mark items as done en bloc — e.g. because the
+    contents are de facto done but it forgot to call `mc checklist done <id>`.
+    Reversible: items can be reopened via the backend.
 
     Returns: count of items closed.
     """
@@ -344,27 +344,27 @@ def _force_close_open_checklist(client: Client, cfg: Config) -> int:
 
 
 def _warn_report_gate_if_unmet(task: dict, target_status: str) -> None:
-    """Frueher Hinweis auf die Report-Pflicht — Spiegel des Backend-Gates in
-    agent_task_status.py (Report-back hard gate): PATCH auf 'done' wird mit
-    422 abgelehnt solange der Operator-Report bei einem Root-Task mit
-    `report_back_required=true` und Operator-Channel noch nicht gesendet ist.
+    """Early notice of the report requirement — mirror of the backend gate in
+    agent_task_status.py (report-back hard gate): PATCH to 'done' is rejected
+    with 422 as long as the operator report on a root task with
+    `report_back_required=true` and an operator channel has not been sent.
 
-    Feld-Doppelleben: das Backend nannte das Flag frueher
-    `report_sent_to_telegram`, kanal-neutral heisst es jetzt
-    `report_sent_to_operator`. Ein neues Backend liefert im Task-GET nur den
-    neuen Namen, ein altes nur den alten — wir pruefen BEIDE (neuer Name
-    gewinnt), sonst ist die Warnung nach einem Backend-Deploy stumm bzw.
-    warnt gegen ein altes Backend nie.
+    Field double life: the backend used to call the flag
+    `report_sent_to_telegram`, now it is channel-neutral:
+    `report_sent_to_operator`. A new backend returns only the
+    new name in the task GET, an old one only the old name — we check BOTH (new name
+    wins), otherwise the warning is silent after a backend deploy or
+    never warns against an old backend.
 
-    Channel-Menge spiegelt `is_operator_report_channel` im Backend: NULL,
-    "telegram" (historisch), "report"/"operator" (neutral) heisst
-    Operator-Delivery; alles andere (z.B. "discord") ist eine explizit
-    andere Route und vom Gate befreit.
+    The channel set mirrors `is_operator_report_channel` in the backend: NULL,
+    "telegram" (historical), "report"/"operator" (neutral) means
+    operator delivery; anything else (e.g. "discord") is an explicitly
+    different route and exempt from the gate.
 
-    Nur ein stderr-Hinweis, KEIN Abbruch: das Backend bleibt die Autoritaet
-    (die lokale Task-Kopie kann stale sein, z.B. Report gerade eben gesendet).
-    `is False` statt falsy-Check: fehlen beide Felder (Backend ohne Gate),
-    schweigen wir statt falsch zu warnen.
+    Only a stderr notice, NO abort: the backend stays the authority
+    (the local task copy may be stale, e.g. report just sent).
+    `is False` instead of a falsy check: if both fields are missing (backend without gate),
+    we stay silent instead of warning wrongly.
     """
     sent = task.get("report_sent_to_operator")
     if sent is None:
@@ -378,8 +378,8 @@ def _warn_report_gate_if_unmet(task: dict, target_status: str) -> None:
         and sent is False
     ):
         print(
-            "# Hinweis: Report-Pflicht — erst `mc report \"…\"` senden, "
-            "sonst lehnt das Backend mit 422 ab.",
+            "# Note: report required — send `mc report \"…\"` first, "
+            "otherwise the backend rejects with 422.",
             file=sys.stderr,
         )
 
@@ -389,22 +389,22 @@ def _cmd_done(args, client, cfg):
         closed = _force_close_open_checklist(client, cfg)
         if closed:
             import sys as _sys
-            print(f"# --force: {closed} offene Checklist-Item(s) auf done gesetzt", file=_sys.stderr)
+            print(f"# --force: {closed} open checklist item(s) set to done", file=_sys.stderr)
 
-    # Human-Review-Gate: gleiches Downgrade wie in `_preflight_finish` — der
-    # Task-Flag `human_review_required` ist Mark's Abnahme-Gate, das Backend
-    # lehnt PATCH 'done' sonst mit 400 ab (Bench-Studio-Vorfall 2026-07-12).
+    # Human-review gate: same downgrade as in `_preflight_finish` — the
+    # task flag `human_review_required` is the operator's sign-off gate, the backend
+    # otherwise rejects PATCH 'done' with 400 (bench studio incident 2026-07-12).
     _, _, base = _agent_base(cfg)
     task = client.request("GET", f"{base}/detail")
     if task.get("human_review_required"):
         if task.get("status") == "review":
             print(
-                "# Task wartet bereits auf Human-Review (Mark) — Status ist schon 'review', nichts zu tun",
+                "# Task is already waiting for human review (operator) — status is already 'review', nothing to do",
                 file=sys.stderr,
             )
             return 0
         print(
-            "# Task erfordert Human-Review (Mark) — Status wird auf 'review' statt 'done' gesetzt",
+            "# Task requires human review (operator) — status is set to 'review' instead of 'done'",
             file=sys.stderr,
         )
         return _patch_status(client, cfg, "review")
@@ -414,15 +414,15 @@ def _cmd_done(args, client, cfg):
 
 
 _FORCE_PROOF_GATE_NOTE = (
-    " --force wirkt NICHT auf das Beweis-Tor des Servers (PR echt, Stand "
-    "gepusht, CI gruen, Commit nach Change, Reviewer hat kommentiert)."
+    " --force does NOT affect the server's proof gate (PR real, state "
+    "pushed, CI green, commit after change, reviewer has commented)."
 )
 
 _REVIEWER_HELP = (
-    "Reviewer, auf dessen Urteil du dich stuetzt (MC-Agent-Name oder "
-    "GitHub-Login). Das Beweis-Tor prueft, dass er nicht du selbst ist und "
-    "selbst kommentiert hat (der PR-Autor auf GitHub zaehlt nicht). Optional: "
-    "den Review-Nachweis ermittelt der Server auch ohne diese Angabe."
+    "Reviewer whose verdict you rely on (MC agent name or "
+    "GitHub login). The proof gate checks that they are not you and "
+    "commented themselves (the PR author on GitHub does not count). Optional: "
+    "the server determines the review evidence even without this."
 )
 
 
@@ -432,9 +432,9 @@ def _add_done_args(p):
         "--force",
         action="store_true",
         help=(
-            "Offene Checklist-Items automatisch auf done setzen bevor der Task "
-            "geschlossen wird. Ohne --force blockt das Backend mit 422 bis alle "
-            "Items per `mc checklist done <id>` geschlossen sind."
+            "Automatically set open checklist items to done before the task "
+            "is closed. Without --force the backend blocks with 422 until all "
+            "items are closed via `mc checklist done <id>`."
             + _FORCE_PROOF_GATE_NOTE
         ),
     )
@@ -442,32 +442,32 @@ def _add_done_args(p):
 
 
 def _cmd_patch(args, client, cfg):
-    """mc patch --status <status> — Generischer Status-Setter (Alias für die jeweiligen Commands).
+    """mc patch --status <status> — generic status setter (alias for the respective commands).
 
-    Akzeptiert alle Status-Werte: done, review, in_progress, blocked, failed,
-    waiting, inbox. Fuer blocked/failed sind die dedizierten Commands
-    (mc blocked, mc failed) bevorzugt; fuer inbox `mc park`.
+    Accepts all status values: done, review, in_progress, blocked, failed,
+    waiting, inbox. For blocked/failed the dedicated commands
+    (mc blocked, mc failed) are preferred; for inbox `mc park`.
 
-    `waiting` (08.09.2026): eigenen Task bewusst zurueckstellen — z.B. auf
-    Operator-Anweisung "erst X, dann das hier". NICHT `blocked`: blocked ist
-    eine echte Frage an den Operator und erzeugt nach 15 min ein Approval.
+    `waiting` (2026-09-08): deliberately set aside your own task — e.g. on
+    operator instruction "first X, then this". NOT `blocked`: blocked is
+    a real question to the operator and creates an approval after 15 min.
     """
     valid_statuses = ("done", "review", "in_progress", "blocked", "failed", "waiting", "inbox")
     if args.status not in valid_statuses:
-        raise UsageError(f"--status muss einer von: {', '.join(valid_statuses)} sein")
+        raise UsageError(f"--status must be one of: {', '.join(valid_statuses)}")
     if (args.pr is not None or args.pr_url is not None) and args.status != "review":
-        raise UsageError("--pr/--pr-url nur zusammen mit --status review")
+        raise UsageError("--pr/--pr-url only together with --status review")
     return _patch_status(client, cfg, args.status, pr_number=args.pr, pr_url=args.pr_url)
 
 
 def _add_patch_args(p):
     _add_optional_task_id(p)
-    p.add_argument("--status", required=True, help="Neuer Status: done | review | in_progress | blocked | failed | waiting | inbox")
+    p.add_argument("--status", required=True, help="New status: done | review | in_progress | blocked | failed | waiting | inbox")
     _add_pr_args(p)
 
 
 def _cmd_task_get(args, client, cfg):
-    """mc task-get [<task-id>] — Task-Status und Details abrufen.
+    """mc task-get [<task-id>] — fetch task status and details.
 
     Without BOARD_ID in the env (an agent's chat session: the run's context
     is not its own) the board comes from the caller's `/agent/me`, like
@@ -479,9 +479,9 @@ def _cmd_task_get(args, client, cfg):
         board_id = me.get("board_id") if isinstance(me, dict) else None
         if not board_id:
             raise UsageError(
-                "BOARD_ID ist nicht gesetzt und /api/v1/agent/me liefert kein "
-                "Board — `mc task-get` braucht das Board der Aufgabe. Setze "
-                "BOARD_ID in der Env."
+                "BOARD_ID is not set and /api/v1/agent/me returns no "
+                "board — `mc task-get` needs the task's board. Set "
+                "BOARD_ID in the env."
             )
     else:
         board_id, task_id = cfg.require_task_context()
@@ -498,14 +498,14 @@ def _cmd_task_get(args, client, cfg):
 
 
 def _add_vault_search_args(p):
-    p.add_argument("query", help="Suchbegriff (FTS5 — Tokens werden gequotet, Dashes/Digits OK)")
+    p.add_argument("query", help="Search term (FTS5 — tokens are quoted, dashes/digits OK)")
     p.add_argument("--type", default=None, help="Filter: knowledge | decision | lesson | reference | concept | journal | deliverable")
-    p.add_argument("--agent", default=None, help="Filter: agent slug (z.B. 'researcher')")
-    p.add_argument("--limit", type=int, default=20, help="Max Treffer (default 20, le=50)")
+    p.add_argument("--agent", default=None, help="Filter: agent slug (e.g. 'researcher')")
+    p.add_argument("--limit", type=int, default=20, help="Max hits (default 20, le=50)")
 
 
 def _cmd_vault_search(args, client, cfg):
-    """mc vault-search — FTS5-Suche über Vault Notes + Deliverable-Wrappers."""
+    """mc vault-search — FTS5 search over vault notes + deliverable wrappers."""
     query = {"q": args.query, "limit": args.limit}
     if args.type:
         query["type"] = args.type
@@ -517,22 +517,22 @@ def _cmd_vault_search(args, client, cfg):
 
 
 def _add_vault_related_args(p):
-    p.add_argument("task_id", help="Task-UUID (z.B. aus mc me .current_task.id)")
+    p.add_argument("task_id", help="Task UUID (e.g. from mc me .current_task.id)")
 
 
 def _cmd_vault_related(args, client, cfg):
-    """mc vault-related — alle Notes + Wrappers + Lessons zu einem Task."""
+    """mc vault-related — all notes + wrappers + lessons for a task."""
     resp = client.request("GET", f"/api/v1/agent/vault/related/{args.task_id}")
     _emit(resp)
     return 0
 
 
 def _add_vault_write_args(p):
-    p.add_argument("title", help="Note-Titel (3-80 Zeichen)")
+    p.add_argument("title", help="Note title (3-80 characters)")
     p.add_argument(
         "--content",
         default=None,
-        help="Markdown body. Wenn nicht gesetzt: stdin wird gelesen.",
+        help="Markdown body. If not set: stdin is read.",
     )
     p.add_argument(
         "--type",
@@ -542,13 +542,13 @@ def _add_vault_write_args(p):
     p.add_argument(
         "--tags",
         default=None,
-        help="Komma-getrennte Tags (z.B. 'auth,security,oauth')",
+        help="Comma-separated tags (e.g. 'auth,security,oauth')",
     )
     p.add_argument(
         "--target",
         default=None,
         help=(
-            "Optional Zielpfad (z.B. 'global/decisions/foo.md'). "
+            "Optional target path (e.g. 'global/decisions/foo.md'). "
             "Default: agents/<slug>/<type>s/<title-slug>.md"
         ),
     )
@@ -557,42 +557,42 @@ def _add_vault_write_args(p):
         dest="task_id",
         default=None,
         help=(
-            "Phase E Task-Klammer. UUID des aktiven Tasks — verlinkt die "
-            "Note mit allen anderen Notes/Files desselben Tasks. "
-            "Tipp: $(mc me | jq -r .current_task.id) im Subagent-Modus."
+            "Phase E task bracket. UUID of the active task — links the "
+            "note with all other notes/files of the same task. "
+            "Tip: $(mc me | jq -r .current_task.id) in subagent mode."
         ),
     )
     p.add_argument(
         "--related",
         default=None,
         help=(
-            "Komma-getrennte [[note-slug]] Wikilinks (max 8). Empfohlen: "
-            "vorher 'mc vault-search' und 2-4 thematisch nächste Hits verlinken."
+            "Comma-separated [[note-slug]] wikilinks (max 8). Recommended: "
+            "run 'mc vault-search' first and link the 2-4 topically closest hits."
         ),
     )
     p.add_argument(
         "--idempotency-key",
         dest="idempotency_key",
         default=None,
-        help="Optional — verhindert Duplikat-Writes bei Timeout-Retry.",
+        help="Optional — prevents duplicate writes on timeout retry.",
     )
 
 
 def _cmd_vault_write(args, client, cfg):
-    """mc vault-write — Note via Inbox-Envelope-API schreiben.
+    """mc vault-write — write a note via the inbox envelope API.
 
-    Für Notes die ausserhalb des eigenen Agent-Ordners landen sollen
-    (`global/`, `projects/{slug}/`) — direkte FS-Writes dorthin lehnt der
-    Watcher ab. Eigene Lessons unter `$AGENT_VAULT_PATH/lessons/` kann
-    der Agent direkt mit `cat > ...` schreiben.
+    For notes that should land outside the agent's own folder
+    (`global/`, `projects/{slug}/`) — the watcher rejects direct FS writes
+    there. The agent can write its own lessons under `$AGENT_VAULT_PATH/lessons/`
+    directly with `cat > ...`.
     """
     import sys
     content = args.content
     if content is None:
         if sys.stdin.isatty():
             print(
-                "Fehler: kein --content gesetzt und kein stdin. "
-                "Beispiel: echo '# Body' | mc vault-write 'Titel' --type lesson",
+                "Error: no --content given and no stdin. "
+                "Example: echo '# Body' | mc vault-write 'Title' --type lesson",
                 file=sys.stderr,
             )
             return 2
@@ -625,11 +625,11 @@ def _add_review_args(p):
 
 
 def _add_pr_args(p):
-    # Task 27ab2ef9: Registry-Repo-Karten (task.repo_id) muessen die PR-Nummer
-    # beim Uebergang auf review mitschicken — das Backend erstellt dort keinen
-    # PR automatisch und blockt sonst den Dispatch mit 400.
-    p.add_argument("--pr", dest="pr", type=int, default=None, help="PR-Nummer (nur review) — landet in task.pr_number")
-    p.add_argument("--pr-url", dest="pr_url", default=None, help="PR-URL (optional, nur review)")
+    # Task 27ab2ef9: registry-repo cards (task.repo_id) must send the PR number
+    # along on the transition to review — the backend does not create a
+    # PR automatically there and otherwise blocks the dispatch with 400.
+    p.add_argument("--pr", dest="pr", type=int, default=None, help="PR number (review only) — ends up in task.pr_number")
+    p.add_argument("--pr-url", dest="pr_url", default=None, help="PR URL (optional, review only)")
 
 
 def _cmd_review(args, client, cfg):
@@ -693,22 +693,22 @@ def _resolve_review_target(args, client, cfg, *, verb: str) -> tuple[str, str]:
 
     if source_task_id:
         raise UsageError(
-            f"mc {verb} braucht die Task-ID der Karte, die du reviewst.\n"
-            f"Deine eigene Karte ({task_id}) ist eine Review-Karte — sie verweist "
-            f"per source_task_id auf das Review-Ziel.\n"
-            f"Ruf auf:\n"
+            f"mc {verb} needs the task ID of the card you are reviewing.\n"
+            f"Your own card ({task_id}) is a review card — it points "
+            f"to the review target via source_task_id.\n"
+            f"Run:\n"
             f"  mc {verb} {source_task_id}{_VERB_FEEDBACK_HINT.get(verb, '')}"
         )
 
     if status != "review":
         raise UsageError(
-            f"mc {verb} braucht die Task-ID der Karte, die du reviewst.\n"
-            f"Deine eigene Karte ({task_id}) steht auf '{status}' — auf ihr gibt es "
-            f"nichts zu entscheiden, und geraten wird hier nicht.\n"
-            f"Ruf auf:\n"
+            f"mc {verb} needs the task ID of the card you are reviewing.\n"
+            f"Your own card ({task_id}) is in '{status}' — there is nothing "
+            f"to decide on it, and nothing is guessed here.\n"
+            f"Run:\n"
             f"  mc {verb} <task-id>{_VERB_FEEDBACK_HINT.get(verb, '')}\n"
-            f"Ist die Autorenkarte bereits geschlossen, halte dein Urteil mit "
-            f"`mc review-note <task-id> --decision ... --feedback \"...\"` fest."
+            f"If the author card is already closed, record your verdict with "
+            f"`mc review-note <task-id> --decision ... --feedback \"...\"`."
         )
 
     return board_id, task_id
@@ -736,15 +736,15 @@ def _add_review_target_task_id(p):
     p.add_argument(
         "task_id", nargs="?", default=None,
         help=(
-            "Task-UUID der Karte, die du reviewst (die des AUTORS). Ohne Angabe "
-            "nur gueltig, wenn du per Review-Handoff direkt auf dieser Karte "
-            "dispatcht wurdest — sonst bricht der Aufruf mit der noetigen ID ab."
+            "Task UUID of the card you are reviewing (the AUTHOR's). Without it "
+            "only valid if you were dispatched directly on this card via review "
+            "handoff — otherwise the call aborts with the required ID."
         ),
     )
 
 
 def _cmd_approve(args, client, cfg):
-    """mc approve [--feedback ...] — Review approven (decision=approve)."""
+    """mc approve [--feedback ...] — approve a review (decision=approve)."""
     comment = (getattr(args, "feedback", None) or "").strip() or "Approved."
     return _review_decision(
         args, client, cfg, decision="approve", comment=comment, verb="approve",
@@ -756,17 +756,17 @@ def _add_approve_args(p):
     p.add_argument(
         "--feedback",
         default=None,
-        help="Optionale Begruendung/Notiz zum Approve (wird als review-comment gespeichert).",
+        help="Optional rationale/note for the approve (stored as review comment).",
     )
 
 
 def _cmd_reject(args, client, cfg):
-    """mc reject --feedback ... — Changes anfordern (decision=request_changes)."""
+    """mc reject --feedback ... — request changes (decision=request_changes)."""
     feedback = (getattr(args, "feedback", None) or "").strip()
     if not feedback:
         raise UsageError(
-            "mc reject: --feedback ist Pflicht — der Author braucht einen "
-            "konkreten Grund, was geaendert werden soll."
+            "mc reject: --feedback is required — the author needs a "
+            "concrete reason for what should change."
         )
     return _review_decision(
         args, client, cfg, decision="request_changes", comment=feedback, verb="reject",
@@ -778,12 +778,12 @@ def _add_reject_args(p):
     p.add_argument(
         "--feedback",
         required=True,
-        help="Pflicht — was muss der Author aendern? Wird als review-comment gespeichert.",
+        help="Required — what must the author change? Stored as review comment.",
     )
 
 
 def _cmd_review_note(args, client, cfg):
-    """mc review-note <task-id> --decision ... --feedback ... — Nachzuegler-Review.
+    """mc review-note <task-id> --decision ... --feedback ... — late review.
 
     For the case the normal verbs cannot serve: the author's card has already
     left `review` (it is `done`), so POST /review answers 409 and the verdict
@@ -798,14 +798,14 @@ def _cmd_review_note(args, client, cfg):
     feedback = (getattr(args, "feedback", None) or "").strip()
     if not feedback:
         raise UsageError(
-            "mc review-note: --feedback ist Pflicht — ein Nachtrag ohne "
-            "Begruendung ist kein Urteil."
+            "mc review-note: --feedback is required — a late note without "
+            "a rationale is not a verdict."
         )
     if not (getattr(args, "task_id", None) or "").strip():
         raise UsageError(
-            "mc review-note: die Task-ID der reviewten Karte ist Pflicht.\n"
+            "mc review-note: the task ID of the reviewed card is required.\n"
             "  mc review-note <task-id> --decision request_changes --feedback \"...\"\n"
-            "Die env-TASK_ID ist deine EIGENE Karte und wird hier nicht geraten."
+            "The env TASK_ID is your OWN card and is not guessed here."
         )
 
     board_id, task_id = cfg.require_task_context()
@@ -821,24 +821,24 @@ def _cmd_review_note(args, client, cfg):
 def _add_review_note_args(p):
     p.add_argument(
         "task_id", nargs="?", default=None,
-        help="Pflicht — Task-UUID der reviewten Karte (NICHT deine eigene).",
+        help="Required — task UUID of the reviewed card (NOT your own).",
     )
     p.add_argument(
         "--decision",
         default="request_changes",
         choices=["approve", "request_changes", "hold"],
-        help="Urteil (default: request_changes).",
+        help="Verdict (default: request_changes).",
     )
     p.add_argument(
         "--feedback",
         required=True,
-        help="Pflicht — die Begruendung des Nachtrag-Urteils.",
+        help="Required — the rationale of the late verdict.",
     )
 
 
 def _cmd_blocked(args, client, cfg):
     if not args.question and not args.description:
-        raise UsageError("--question oder --description ist Pflicht bei `mc blocked`.")
+        raise UsageError("--question or --description is required for `mc blocked`.")
     return _patch_status(
         client, cfg, "blocked",
         blocker_type=args.blocker_type,
@@ -848,25 +848,25 @@ def _cmd_blocked(args, client, cfg):
 
 
 def _cmd_park(args, client, cfg):
-    """mc park <task-id> --note "..." — Task zurueckstellen (Lead-Werkzeug, 08.09.2026).
+    """mc park <task-id> --note "..." — park a task (lead tool, 2026-09-08).
 
-    Setzt den Task auf `inbox`: das Backend loescht dispatched_at/ack_at/
-    attempt-id und gibt den Worker frei; der Task wird spaeter ganz normal
-    neu zugestellt (Queue-Drain / Watchdog). Vorher wird die Notiz als
-    `handoff`-Kommentar gespeichert, damit der Worker beim naechsten Poll
-    sieht, warum er unterbrochen wurde.
+    Sets the task to `inbox`: the backend clears dispatched_at/ack_at/
+    attempt-id and frees the worker; the task is later redelivered
+    normally (queue drain / watchdog). Beforehand the note is stored as a
+    `handoff` comment, so that the worker sees at the next poll
+    why it was interrupted.
 
-    Warum nicht `mc blocked`: blocked = echte Operator-Frage → nach 15 min
-    Blocker-Approval beim Operator. Eine Umsortierung ("erst Fix 3b, dann
-    ACP") ist keine Frage — sie hat am 08.09.2026 drei Approvals auf einmal
-    erzeugt. Fuer den EIGENEN Task des Leads: `mc patch --status waiting`.
+    Why not `mc blocked`: blocked = real operator question → after 15 min
+    blocker approval at the operator. A reordering ("first fix 3b, then
+    ACP") is not a question — on 2026-09-08 it created three approvals at once.
+    For the lead's OWN task: `mc patch --status waiting`.
 
-    Idempotent (08.09.2026): ist der Task schon `inbox` (Queue-Drain oder
-    ein frueherer `mc park`), gibt das Backend auf den PATCH 400 "Inbox →
-    Inbox" zurueck — kein echter Fehler, das Ziel ist bereits erreicht.
-    Gleiches Muster wie `_cmd_ack`: die Notiz wird trotzdem als Kommentar
-    gepostet (das ist der eigentliche Zweck von `mc park`), der PATCH-Fehler
-    wird als Erfolg behandelt.
+    Idempotent (2026-09-08): if the task is already `inbox` (queue drain or
+    an earlier `mc park`), the backend answers the PATCH with 400 "Inbox →
+    Inbox" — not a real error, the goal is already reached.
+    Same pattern as `_cmd_ack`: the note is still posted as a comment
+    (that is the actual purpose of `mc park`), the PATCH error
+    is treated as success.
     """
     board_id, task_id = cfg.require_task_context()
     # The status PATCH is guarded by X-Dispatch-Attempt-Id — the header must
@@ -882,7 +882,7 @@ def _cmd_park(args, client, cfg):
     client.request(
         "POST",
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        body={"content": f"Zurueckgestellt: {args.note}", "comment_type": "handoff"},
+        body={"content": f"Parked: {args.note}", "comment_type": "handoff"},
     )
     if already_inbox:
         _emit({"ok": True, "status": "inbox", "note": "already parked"})
@@ -892,7 +892,7 @@ def _cmd_park(args, client, cfg):
     except Exception as e:
         msg = str(e)
         if "Inbox" in msg and "Inbox" in msg.replace("Inbox", "", 1):
-            # Idempotent-Success: Task war schon inbox (Race mit Queue-Drain).
+            # Idempotent success: task was already inbox (race with queue drain).
             _emit({"ok": True, "status": "inbox", "note": "already parked"})
             return 0
         raise
@@ -900,7 +900,7 @@ def _cmd_park(args, client, cfg):
 
 def _add_park_args(p):
     _add_optional_task_id(p)
-    p.add_argument("--note", required=True, help="Pflicht — warum/wie lange zurueckgestellt (wird als handoff-Kommentar gespeichert)")
+    p.add_argument("--note", required=True, help="Required — why/how long parked (stored as handoff comment)")
 
 
 def _cmd_failed(args, client, cfg):
@@ -916,15 +916,15 @@ def _cmd_failed(args, client, cfg):
 
 # ── Finish (Reflection + Status atomic) ───────────────────────────────────
 #
-# Sparky 2026-05-12 ('Race-Test'): nach 'mc done --reason ...' (argparse error)
-# hat er Python-urllib gebaut, 3x 409 (kein X-Dispatch-Attempt-Id-Header) + 2x
-# 400 (Pflicht-Reflexion fehlt) — 4:34 Min Kampf. Hauptgrund: er kannte
-# `mc comment reflection` nicht und der Dispatch-Prompt erwaehnte die
-# Pflicht-Reflexion nicht.
+# Local-model agent 2026-05-12 ('race test'): after 'mc done --reason ...' (argparse error)
+# he built Python urllib, 3x 409 (no X-Dispatch-Attempt-Id header) + 2x
+# 400 (mandatory reflection missing) — 4:34 min of struggle. Main reason: he did not know
+# `mc comment reflection` and the dispatch prompt did not mention the
+# mandatory reflection.
 #
-# `mc finish` macht beides atomar: Reflexion + Status-Change. Validiert
-# lokal die 4 Pflichtfelder und Min-Length BEVOR irgendein HTTP-Call passiert,
-# damit Agents nicht erst auf 400-Antworten warten muessen.
+# `mc finish` does both atomically: reflection + status change. Validates
+# the 4 mandatory fields and min length locally BEFORE any HTTP call happens,
+# so that agents do not have to wait for 400 responses first.
 
 # Canonical reflection contract — sourced from the SINGLE in-container source of
 # truth (mc_cli/reflection.py), which itself is drift-guarded against
@@ -940,17 +940,17 @@ def _validate_reflection(text: str) -> None:
     """Local validation matching backend/app/services/work_context.enforce_reflection.
 
     Forgiving (B1): the header check is tolerant via mc_cli.reflection —
-    #/##/### level, case-insensitive, optional trailing colon, ü↔ue, and
+    #/##/### level, case-insensitive, optional trailing colon, umlaut↔ue, and
     English aliases ("What was done", ...) all count. Strict canonical input is
     unaffected. This only additively rescues trivial local-model variance that
     the backend gate (existence + length, no header check) accepts anyway.
 
-    Raises UsageError mit klarem Hinweis bevor der HTTP-Call passiert.
+    Raises UsageError with a clear hint before the HTTP call happens.
     """
     if not text or not text.strip():
         raise UsageError(
-            "Reflexions-Text ist leer. Erwartet: alle 4 Pflichtfelder als `## <Feld>` Headers, "
-            f"mind. {REFLECTION_MIN_CHARS} Zeichen total."
+            "Reflection text is empty. Expected: all 4 mandatory fields as `## <field>` headers, "
+            f"at least {REFLECTION_MIN_CHARS} characters in total."
         )
     # Detect the literal `\n` shell-escape pitfall FIRST: if the text was passed
     # via `mc finish "## … \n## …"` (no $'…' quoting) bash hands us the two-char
@@ -963,36 +963,36 @@ def _validate_reflection(text: str) -> None:
     has_literal_escape = "\\n" in text
     if has_literal_escape and not has_real_newlines:
         raise UsageError(
-            "Reflexion enthaelt literal `\\n` statt echter Newlines (Shell-Escape-Bug). "
-            "Bash interpretiert `\"...\\n...\"` nicht — nutze stattdessen:\n"
-            "  $'## Was wurde gemacht\\n...\\n## Was hat funktioniert\\n...'\n"
-            "oder ein Heredoc:\n"
+            "Reflection contains a literal `\\n` instead of real newlines (shell escape bug). "
+            "Bash does not interpret `\"...\\n...\"` — use instead:\n"
+            "  $'## Was wurde gemacht\\n...\\n## Was hat funktioniert\\n...'\n"  # lang-de-ok
+            "or a heredoc:\n"
             "  mc finish \"$(cat <<'EOF'\n"
-            "  ## Was wurde gemacht\n  ...\n  EOF\n  )\""
+            "  ## Was wurde gemacht\n  ...\n  EOF\n  )\""  # lang-de-ok
         )
     missing = _reflection.missing_fields(text)
     if missing:
         raise UsageError(
-            f"Reflexion unvollstaendig — fehlende Pflichtfelder: {', '.join(missing)}. "
-            f"Erwartet: alle 4 Headers '## <Feld>' im Text."
+            f"Reflection incomplete — missing mandatory fields: {', '.join(missing)}. "
+            f"Expected: all 4 headers '## <field>' in the text."
         )
     if len(text) < REFLECTION_MIN_CHARS:
         raise UsageError(
-            f"Reflexion zu kurz ({len(text)} Zeichen, mind. {REFLECTION_MIN_CHARS}). "
-            f"Inhalt pro Feld ausfuehrlicher beschreiben."
+            f"Reflection too short ({len(text)} characters, at least {REFLECTION_MIN_CHARS}). "
+            f"Describe the content of each field in more detail."
         )
 
 
-# Status-Mengen aus backend/app/routers/tasks.py VALID_TRANSITIONS — wenn
-# Backend-Werte sich aendern, hier auch aendern. _cmd_finish nutzt das fuer
-# die preflight-Validierung damit Agents nicht erst auf 4xx-Antworten warten.
+# Status sets from backend/app/routers/tasks.py VALID_TRANSITIONS — if the
+# backend values change, change them here too. _cmd_finish uses this for
+# the preflight validation so agents do not have to wait for 4xx responses first.
 _FINISH_ALLOWED_FROM = frozenset({"in_progress", "review"})
 
-# Wenn die letzte reflection vom selben Agent <= dieses Fenster zurueckliegt,
-# behandeln wir den `mc finish` Aufruf als idempotenten Retry (kein zweiter
-# Comment) — typisches Symptom des 2026-05-16 DNA-PDF Vorfalls, in dem der
-# Researcher 3x reflection postete weil `mc finish` hinter einem PATCH-422
-# scheiterte und der Agent es jeweils neu probierte.
+# If the last reflection by the same agent is within this window, we
+# treat the `mc finish` call as an idempotent retry (no second
+# comment) — typical symptom of the 2026-05-16 DNA-PDF incident, where the
+# researcher posted a reflection 3x because `mc finish` failed behind a PATCH 422
+# and the agent retried each time.
 _REFLECTION_DEDUP_WINDOW_S = 300
 
 
@@ -1003,53 +1003,55 @@ def _agent_base(cfg) -> tuple[str, str, str]:
 
 
 def _preflight_finish(client: Client, cfg, target_status: str) -> dict:
-    """Pruefe alles was der Backend-PATCH danach pruefen wuerde — VOR dem
-    POST damit ein erfolgloser Versuch keinen Junk-Comment hinterlaesst.
+    """Check everything the backend PATCH would check afterwards — BEFORE the
+    POST so that a failed attempt does not leave a junk comment behind.
 
     Returns:
-        dict with `should_post_comment` (bool) und `task` (current task data).
-        - should_post_comment=False bedeutet: Task ist schon im Zielstatus
-          ODER eine recent reflection vom selben Agent existiert. PATCH wird
-          trotzdem versucht, falls Status noch nicht final.
+        dict with `should_post_comment` (bool) and `task` (current task data).
+        - should_post_comment=False means: the task is already in the target status
+          OR a recent reflection by the same agent exists. The PATCH is
+          still attempted if the status is not final yet.
 
     Raises:
-        UsageError mit klarem Hinweis bei Pre-Fail (offene Checklist, falscher
-        Status, offene Children). Backend-Antworten werden als Quelle zitiert.
+        UsageError with a clear hint on pre-fail (open checklist, wrong
+        status, open children). Backend responses are quoted as the source.
     """
     _, _, base = _agent_base(cfg)
 
-    # 1. Task-Status checken — fail wenn Transition unmöglich ist.
+    # 1. Check task status — fail if the transition is impossible.
     task = client.request("GET", f"{base}/detail")
     current = task.get("status")
 
-    # Human-Review-Gate: Backend lehnt PATCH auf 'done' mit 400 ab, wenn der
-    # Task `human_review_required` traegt (Mark muss selbst abnehmen). Bridge
-    # kennt nur den Board-weiten Flag, nicht diesen Per-Task-Flag — darum hier
-    # downgraden BEVOR der PATCH versucht wird, statt den Agent gegen die 400
-    # laufen zu lassen (Bench-Studio-Vorfall 2026-07-12).
+    # Human-review gate: the backend rejects PATCH to 'done' with 400 if the
+    # task carries `human_review_required` (the operator must sign off themselves). The bridge
+    # only knows the board-wide flag, not this per-task flag — hence downgrade
+    # here BEFORE the PATCH is attempted, instead of letting the agent run
+    # into the 400 (bench studio incident 2026-07-12).
     if target_status == "done" and task.get("human_review_required"):
         target_status = "review"
         print(
-            "# Task erfordert Human-Review (Mark) — Status wird auf 'review' statt 'done' gesetzt",
+            "# Task requires human review (operator) — status is set to 'review' instead of 'done'",
             file=sys.stderr,
         )
 
-    # Idempotenz: wenn Task bereits im Ziel-Status, NICHT erneut posten.
-    # Spart Junk-Reflections wenn der Agent `mc finish` zweimal aufruft.
+    # Idempotency: if the task is already in the target status, do NOT post again.
+    # Saves junk reflections when the agent calls `mc finish` twice.
     if current == target_status:
         return {"should_post_comment": False, "task": task, "skip_patch": True, "target_status": target_status}
 
     if current not in _FINISH_ALLOWED_FROM:
         raise UsageError(
-            f"Task-Status ist '{current}' — `mc finish` erwartet 'in_progress' oder 'review'. "
-            f"Vermutlich wurde der Task bereits abgeschlossen, gestoppt oder wartet auf Approval."
+            # Contract: the omp bridge matches "Task-Status ist '<status>'" (_PARKED_STATUS_RE
+            # in docker/omp-bridge/bridge.py) and mc-mcp keys a hint on it.
+            f"Task-Status ist '{current}' — `mc finish` erwartet 'in_progress' oder 'review'. "  # lang-de-ok
+            f"The task was probably already completed, stopped or is waiting for approval."
         )
 
-    # Report-Gate-Vorpruefung: klarer Hinweis VOR dem Statuswechsel statt
-    # kryptischer 422 danach. Nicht-blockierend — das Backend entscheidet.
+    # Report gate pre-check: clear notice BEFORE the status change instead of
+    # a cryptic 422 afterwards. Non-blocking — the backend decides.
     _warn_report_gate_if_unmet(task, target_status)
 
-    # 2. Checklist-Items: jede Open-Item blockt PATCH mit 422.
+    # 2. Checklist items: every open item blocks the PATCH with 422.
     items = client.request("GET", f"{base}/checklist") or []
     if isinstance(items, dict):
         items = items.get("items") or items.get("checklist") or []
@@ -1062,20 +1064,24 @@ def _preflight_finish(client: Client, cfg, target_status: str) -> dict:
             f"{(i.get('id') or '')[:8]} ({i.get('title') or i.get('label') or '?'})"
             for i in pending[:3]
         )
-        more = f" + {len(pending) - 3} weitere" if len(pending) > 3 else ""
+        # The German wording is a contract: the omp bridge matches the marker
+        # "Checklist-Item(s) noch offen" in this message (docker/omp-bridge/bridge.py,
+        # _CHECKLIST_OPEN_MARKER) and mc-mcp keys its hint on "Checklist-Item".
+        # Translate it together with those readers, not here alone.
+        more = f" + {len(pending) - 3} weitere" if len(pending) > 3 else ""  # lang-de-ok
         raise UsageError(
-            f"{len(pending)} Checklist-Item(s) noch offen: {preview}{more}. "
-            f"Erst alle mit `mc checklist done <id>` schliessen, dann `mc finish` erneut."
+            f"{len(pending)} Checklist-Item(s) noch offen: {preview}{more}. "  # lang-de-ok
+            f"Erst alle mit `mc checklist done <id>` schliessen, dann `mc finish` erneut."  # lang-de-ok
         )
 
-    # 3. Children-Integritaet: Backend's check_children_complete() wuerde mit
-    # 400 ablehnen. Wir koennen kein billiges agent-side endpoint dafuer auf-
-    # rufen (kein /tasks/{id}/children agent-scoped) — das laesst sich nicht
-    # ohne Backend-Aenderung pruefen. Behandlung passiert dann beim PATCH-
-    # Fail-Pfad in _cmd_finish (klare Message statt Generic Exit 1).
+    # 3. Children integrity: the backend's check_children_complete() would reject with
+    # 400. We cannot call a cheap agent-side endpoint for it
+    # (no agent-scoped /tasks/{id}/children) — it cannot be checked
+    # without a backend change. Handling then happens in the PATCH
+    # fail path in _cmd_finish (clear message instead of a generic exit 1).
 
-    # 4. Idempotenz: kürzliche reflection vom gleichen Agent → skip POST.
-    # Verhindert dupe-comments wenn der Agent in einem Retry-Loop landet.
+    # 4. Idempotency: recent reflection by the same agent → skip POST.
+    # Prevents duplicate comments when the agent ends up in a retry loop.
     comments = _fetch_task_comments(client, base)
     own_recent_reflection = _has_recent_self_reflection(
         comments, agent_id=task.get("assigned_agent_id"),
@@ -1092,10 +1098,10 @@ def _preflight_finish(client: Client, cfg, target_status: str) -> dict:
 
 
 def _fetch_task_comments(client: Client, base: str) -> list:
-    """GET {base}/comments, tolerant gegen Lesefehler — ein fehlgeschlagener
-    Read darf einen Preflight nicht mit einer Exception abbrechen (siehe
-    ursprüngliche Kommentar-Idempotenz oben: lieber ein gelegentliches
-    Duplicate als ein blockierter Abschluss)."""
+    """GET {base}/comments, tolerant of read errors — a failed
+    read must not abort a preflight with an exception (see the
+    original comment idempotency above: better an occasional
+    duplicate than a blocked completion)."""
     try:
         comments = client.request("GET", f"{base}/comments") or []
         if isinstance(comments, dict):
@@ -1106,14 +1112,13 @@ def _fetch_task_comments(client: Client, base: str) -> list:
 
 
 def _has_recent_self_reflection(comments, agent_id, window_s) -> bool:
-    """Return True wenn der gleiche Agent in den letzten window_s Sekunden
-    bereits eine reflection gepostet hat. Wird genutzt um `mc finish`-Retries
-    nicht in Junk-Comments zu verwandeln.
+    """Return True if the same agent has already posted a reflection
+    within the last window_s seconds. Used so that `mc finish` retries
+    do not turn into junk comments.
 
-    Bewusst tolerant: ein nicht-parseable Timestamp gilt als 'old' (False),
-    fehlender agent_id-Match disqualifiziert. Wir wollen lieber gelegentlich
-    ein Duplicate als ein false-positive-skip der einen ehrlichen Retry
-    schluckt.
+    Deliberately tolerant: an unparseable timestamp counts as 'old' (False),
+    a missing agent_id match disqualifies. We would rather have an occasional
+    duplicate than a false-positive skip that swallows an honest retry.
     """
     if not agent_id:
         return False
@@ -1138,65 +1143,65 @@ def _has_recent_self_reflection(comments, agent_id, window_s) -> bool:
     return False
 
 
-# `mc finish --needs-decision` — fertige Karte, offene Menschen-Entscheidung.
+# `mc finish --needs-decision` — finished card, open human decision.
 #
-# Vorfall 11.09.2026: eine Karte war um 05:40 fertig (CI gruen, Beweislauf
-# bestanden, Reflexion geschrieben) und stand um 08:30 immer noch auf
-# `in_progress` — der Worker hatte statt `mc finish` einen Kommentar
-# "Zurueckgestellt, wartet auf Rollout-Entscheid" gepostet. Ueber
-# `blocked_by_task_id` hing die Elternkarte dadurch auf `blocked`, und gemerkt
-# hat es ein Mensch: fuer `in_progress` gibt es keinen Waechter, weil das
-# System annimmt, es arbeite jemand daran.
+# Incident 2026-09-11: a card was done at 05:40 (CI green, proof run
+# passed, reflection written) and at 08:30 was still in
+# `in_progress` — the worker had posted a comment
+# "Parked, waiting for rollout decision" instead of `mc finish`. Through
+# `blocked_by_task_id` the parent card hung in `blocked` because of it, and it was a human
+# who noticed: there is no watchdog for `in_progress`, because the
+# system assumes someone is working on it.
 #
-# Der Worker hat sich nicht falsch verhalten — ihm fehlte der Weg. "Fertig,
-# aber jemand muss entscheiden" war kein Zustand, den die CLI ausdruecken
-# konnte. Bewusst KEIN neuer Status dafuer: die Karte schliesst regulaer, die
-# Elternkarte wird frei, und die Frage geht zwei Wege gleichzeitig —
+# The worker did not misbehave — it lacked the way. "Done,
+# but someone has to decide" was not a state the CLI could express.
+# Deliberately NO new status for it: the card closes normally, the
+# parent card is freed, and the question goes two ways at once —
 #
-#   1. als offene Thread-Frage an den Operator (POST /tasks/current/ask, der
-#      in #496 gehaertete Weg: eine offene Frage ueberlebt dort eine bereits
-#      beendete Karte und wird weiter zugestellt),
-#   2. als Kommentar `needs_decision` AN der Karte, damit die Frage auffindbar
-#      an ihr haengt statt nur als Meldung zu verpuffen.
+#   1. as an open thread question to the operator (POST /tasks/current/ask, the
+#      path hardened in #496: an open question survives an already
+#      finished card there and keeps being delivered),
+#   2. as a `needs_decision` comment ON the card, so that the question stays
+#      findable on it instead of just vanishing as a message.
 #
-# Der ask-Endpunkt loest den Task ueber `agent.current_task_id` auf. Nach dem
-# PATCH auf `done` ist das fuer einen gewoehnlichen Worker ein 409 — die Frage
-# muss also VOR dem Statuswechsel raus. Reihenfolge ist Vertrag, siehe
+# The ask endpoint resolves the task via `agent.current_task_id`. After the
+# PATCH to `done` that is a 409 for an ordinary worker — so the question
+# must go out BEFORE the status change. The order is a contract, see
 # tests/test_finish_needs_decision.py.
 _NEEDS_DECISION_TO = "mark"
 _NEEDS_DECISION_PRIORITY = "high"
 
 
 def _validate_decision_question(raw: str) -> str:
-    """Frage normalisieren — leer ist schlimmer als gar nicht gefragt.
+    """Normalise the question — empty is worse than not asking at all.
 
-    Eine leere `--needs-decision`-Frage wuerde eine geschlossene Karte mit
-    einem inhaltslosen Wartezeichen zuruecklassen: der Operator sieht, dass
-    etwas entschieden werden soll, aber nicht was. Darum harter Abbruch,
-    lokal und vor jedem HTTP-Call.
+    An empty `--needs-decision` question would leave a closed card with
+    a contentless waiting sign: the operator sees that something
+    should be decided, but not what. Hence a hard abort,
+    locally and before any HTTP call.
     """
     question = (raw or "").strip()
     if not question:
         raise UsageError(
-            "--needs-decision braucht eine konkrete Frage. Eine leere Frage ist "
-            "schlimmer als keine — der Operator saehe ein Wartezeichen ohne "
-            "Inhalt. Beispiel:\n"
-            '  mc finish --needs-decision "Rollout heute abend oder erst nach '
-            'dem Release?" "<Reflexion>"'
+            "--needs-decision needs a concrete question. An empty question is "
+            "worse than none — the operator would see a waiting sign without "
+            "content. Example:\n"
+            '  mc finish --needs-decision "Roll out tonight or only after '
+            'the release?" "<reflection>"'
         )
     return question
 
 
 def _needs_decision_already_posted(comments, question: str) -> bool:
-    """Der belastbare Marker fuer 'Frage ist schon draussen': ein
-    `needs_decision`-Kommentar AN DER KARTE, der genau diese Frage enthaelt.
+    """The reliable marker for 'question is already out': a
+    `needs_decision` comment ON THE CARD that contains exactly this question.
 
-    Review-Befund PR #528: der Versand hing vorher an `should_post_comment`
-    (dem Reflexions-Dedup) bzw. am `skip_patch`-Kurzschluss (Karte schon im
-    Zielstatus) — beides sagt nichts darueber aus, ob DIESE Frage je gestellt
-    wurde. Eine fremde/separate Reflexion im 300s-Fenster liess die Frage
-    lautlos verpuffen; die Sache selbst (der Kommentar) ist der einzige
-    Marker, der nicht taeuscht.
+    Review finding PR #528: sending used to hang on `should_post_comment`
+    (the reflection dedup) or on the `skip_patch` short circuit (card already in
+    the target status) — neither says anything about whether THIS question was ever asked.
+    A foreign/separate reflection in the 300s window let the question
+    vanish silently; the thing itself (the comment) is the only
+    marker that does not deceive.
     """
     for c in comments:
         if c.get("comment_type") != "needs_decision":
@@ -1207,9 +1212,9 @@ def _needs_decision_already_posted(comments, question: str) -> bool:
 
 
 def _send_decision_question_if_new(client: Client, cfg, comments, question: str) -> bool:
-    """Sendet die Frage nur, wenn noch kein passender `needs_decision`-
-    Kommentar auf der Karte haengt. Gibt zurueck, ob in DIESEM Aufruf
-    tatsaechlich gesendet wurde (fuer die PATCH-Fail-Fehlermeldung unten)."""
+    """Sends the question only if no matching `needs_decision`
+    comment is attached to the card yet. Returns whether it was actually
+    sent in THIS call (for the PATCH-fail error message below)."""
     if _needs_decision_already_posted(comments, question):
         return False
     _post_decision_question(client, cfg, question)
@@ -1217,13 +1222,13 @@ def _send_decision_question_if_new(client: Client, cfg, comments, question: str)
 
 
 def _post_decision_question(client: Client, cfg, question: str) -> None:
-    """Die Frage auf beide Wege legen: Operator-Thread und Karte.
+    """Put the question on both paths: operator thread and card.
 
-    Reihenfolge mit Absicht: erst der ask-Endpunkt (der Call, der fehlschlagen
-    KANN — 409 ohne aktiven Task, 403 ohne chat:write), danach der Kommentar.
-    Faellt der erste um, bricht `mc finish` ab, bevor irgendetwas geschrieben
-    wurde — die Karte bleibt offen statt still mit einer verschluckten Frage
-    zu schliessen.
+    Order is deliberate: first the ask endpoint (the call that CAN fail —
+    409 without an active task, 403 without chat:write), then the comment.
+    If the first one falls over, `mc finish` aborts before anything was
+    written — the card stays open instead of silently closing with a swallowed
+    question.
     """
     board_id, task_id = cfg.require_task_context()
     client.request(
@@ -1231,7 +1236,7 @@ def _post_decision_question(client: Client, cfg, question: str) -> None:
         "/api/v1/agent/tasks/current/ask",
         body={
             "question": question,
-            "blocking": False,  # die Karte schliesst — hier wird nichts geparkt
+            "blocking": False,  # the card closes — nothing is parked here
             "to": _NEEDS_DECISION_TO,
             "priority": _NEEDS_DECISION_PRIORITY,
             "options": None,
@@ -1245,34 +1250,34 @@ def _post_decision_question(client: Client, cfg, question: str) -> None:
         body={
             "comment_type": "needs_decision",
             "content": (
-                "**Entscheid offen** — die Arbeit an dieser Karte ist fertig, "
-                "die Karte wird geschlossen. Offen ist nur noch eine "
-                "menschliche Entscheidung.\n\n"
-                f"**Frage an den Operator**\n{question}\n\n"
-                "Die Frage liegt zusaetzlich als offene Frage im Thread dieser "
-                "Karte. Eine Antwort dort schliesst sie; was aus der "
-                "Entscheidung folgt, gehoert auf eine neue Karte."
+                "**Decision open** — the work on this card is done, "
+                "the card is being closed. Only a "
+                "human decision is still open.\n\n"
+                f"**Question to the operator**\n{question}\n\n"
+                "The question is also an open question in this card's "
+                "thread. An answer there closes it; whatever follows from the "
+                "decision belongs on a new card."
             ),
         },
     )
 
 
 def _cmd_finish(args, client, cfg):
-    """Reflexion posten + Status auf done (oder review mit --review).
+    """Post the reflection + set the status to done (or review with --review).
 
-    Anders als die alte Implementierung machen wir jetzt EXPLIZIT pre-flight
-    checks (Status, Checklist) BEVOR der POST passiert — eine 422 vom Backend
-    fuehrte vorher dazu, dass die Reflexion gepostet, der Status nicht ge-
-    aendert wurde, der Agent Exit 1 sah, retried und einen DUPLICATE Comment
-    produzierte (siehe 2026-05-16 DNA-PDF Vorfall: 3 reflections in 53 s).
+    Unlike the old implementation we now do EXPLICIT preflight
+    checks (status, checklist) BEFORE the POST happens — a 422 from the backend
+    used to mean that the reflection was posted, the status was not
+    changed, the agent saw exit 1, retried and produced a DUPLICATE comment
+    (see 2026-05-16 DNA-PDF incident: 3 reflections in 53 s).
 
-    Idempotenz: wenn eine reflection vom gleichen Agent in den letzten 5 min
-    existiert, ueberspringen wir POST und versuchen nur PATCH — der Retry-
-    Pfad fuegt keine neuen Comments hinzu.
+    Idempotency: if a reflection by the same agent exists within the last 5 min,
+    we skip the POST and only try the PATCH — the retry
+    path adds no new comments.
 
-    PATCH-Fail nach erfolgreichem POST: klare Hinweismeldung (statt nackter
-    HTTP-Stacktrace), damit der Agent weiss, dass er mit `mc done` /
-    `mc review` separat re-tryen kann.
+    PATCH fail after a successful POST: clear hint message (instead of a bare
+    HTTP stack trace), so that the agent knows it can retry separately with `mc done` /
+    `mc review`.
     """
     _validate_reflection(args.message)
     needs_decision = getattr(args, "needs_decision", None)
@@ -1282,35 +1287,35 @@ def _cmd_finish(args, client, cfg):
     # Normalize recognised headers to canonical German (idempotent on canonical
     # input) so the POSTed reflection — and thus the memory pipeline's lesson
     # extraction — always sees the canonical `## <German>` headers even when the
-    # model wrote English/###/ü variants (B1).
+    # model wrote English/###/umlaut variants (B1).
     reflection_content = _reflection.normalize_reflection(args.message)
     target_status = "review" if args.review else "done"
-    # --force: erst alle offenen Checklist-Items schliessen, dann normaler
-    # Preflight (Status + Children). _preflight_finish wuerde sonst mit
-    # UsageError "Checklist-Item(s) noch offen" abbrechen.
+    # --force: first close all open checklist items, then the normal
+    # preflight (status + children). _preflight_finish would otherwise abort with
+    # UsageError "checklist item(s) still open".
     if getattr(args, "force", False):
         closed = _force_close_open_checklist(client, cfg)
         if closed:
-            print(f"# --force: {closed} offene Checklist-Item(s) auf done gesetzt", file=sys.stderr)
+            print(f"# --force: {closed} open checklist item(s) set to done", file=sys.stderr)
     pre = _preflight_finish(client, cfg, target_status)
-    # Preflight kann den Zielstatus downgraden (done -> review bei
-    # human_review_required) — ab hier IMMER den adjustierten Wert nutzen.
+    # Preflight may downgrade the target status (done -> review on
+    # human_review_required) — from here on ALWAYS use the adjusted value.
     target_status = pre.get("target_status", target_status)
 
-    # Die Frage haengt an einer EIGENEN Bedingung (existiert bereits ein
-    # `needs_decision`-Kommentar mit genau dieser Frage?), nicht am
-    # Reflexions-Dedup und nicht am `skip_patch`-Kurzschluss — Review-Befund
-    # PR #528: beide vorherigen Gates konnten die Frage lautlos schlucken,
-    # waehrend die Karte trotzdem schliesst. Laeuft VOR dem skip_patch-Return
-    # und VOR der Reflexion, damit die Reihenfolge (ask → Karten-Kommentar →
-    # Reflexion → PATCH) fuer den Fall erhalten bleibt, in dem beides noch
-    # aussteht.
+    # The question hangs on its OWN condition (does a
+    # `needs_decision` comment with exactly this question already exist?), not on the
+    # reflection dedup and not on the `skip_patch` short circuit — review finding
+    # PR #528: both earlier gates could silently swallow the question
+    # while the card closes anyway. Runs BEFORE the skip_patch return
+    # and BEFORE the reflection, so that the order (ask → card comment →
+    # reflection → PATCH) is preserved for the case where both are still
+    # pending.
     if decision_question:
         if pre.get("skip_patch"):
-            # Preflight ist hier frueh zurueckgekehrt (kein PATCH noetig) und
-            # hat darum noch keine Comments geholt — extra Read, NUR wenn
-            # tatsaechlich eine Frage im Spiel ist (sonst bleibt der reine
-            # No-Op-Pfad unveraendert: ein GET, sonst nichts).
+            # Preflight returned early here (no PATCH needed) and
+            # therefore has not fetched any comments yet — extra read, ONLY if
+            # a question is actually in play (otherwise the pure
+            # no-op path stays unchanged: one GET, nothing else).
             _, _, base = _agent_base(cfg)
             comments_for_question = _fetch_task_comments(client, base)
         else:
@@ -1318,9 +1323,9 @@ def _cmd_finish(args, client, cfg):
         _send_decision_question_if_new(client, cfg, comments_for_question, decision_question)
 
     if pre.get("skip_patch"):
-        # Task ist schon im Ziel-Status — PATCH und Reflexion bleiben aus,
-        # klares Signal. Die Frage (falls noetig) ist oben bereits raus.
-        print(f"# Task ist bereits in Status '{target_status}', nichts zu tun")
+        # Task is already in the target status — PATCH and reflection are skipped,
+        # clear signal. The question (if needed) has already gone out above.
+        print(f"# Task is already in status '{target_status}', nothing to do")
         return 0
 
     if pre["should_post_comment"]:
@@ -1331,11 +1336,11 @@ def _cmd_finish(args, client, cfg):
             body={"comment_type": "reflection", "content": reflection_content},
         )
     else:
-        # Eine recent reflection vom gleichen Agent gibt es schon — wir laufen
-        # vermutlich im Retry-Pfad. Kein zweiter Comment, nur Status-PATCH.
+        # A recent reflection by the same agent already exists — we are
+        # probably in the retry path. No second comment, only the status PATCH.
         print(
-            "# recent reflection vom selben Agent gefunden "
-            f"(< {_REFLECTION_DEDUP_WINDOW_S}s) — skip POST, nur Status-PATCH"
+            "# recent reflection by the same agent found "
+            f"(< {_REFLECTION_DEDUP_WINDOW_S}s) — skip POST, status PATCH only"
         )
 
     try:
@@ -1343,24 +1348,24 @@ def _cmd_finish(args, client, cfg):
             client, cfg, target_status, reviewer=getattr(args, "reviewer", None),
         )
     except Exception as exc:
-        # Comment ist ggf. schon im Audit-Trail. Klare Message zum recovery
-        # statt nacktem HTTP-Stacktrace, damit der Agent weiss was zu tun ist.
+        # The comment may already be in the audit trail. Clear recovery message
+        # instead of a bare HTTP stack trace, so the agent knows what to do.
         extra = (
-            "\n# Die Frage ist bereits gestellt (Thread + Karten-Kommentar) — "
-            "NICHT erneut `--needs-decision` aufrufen."
+            "\n# The question has already been asked (thread + card comment) — "
+            "do NOT call `--needs-decision` again."
             if decision_question else ""
         )
         if pre["should_post_comment"]:
             print(
-                f"# Reflexion wurde gepostet, aber Status-PATCH fehlgeschlagen: {exc}\n"
-                f"# Retry NUR den Status (kein neuer Comment) mit:\n"
+                f"# Reflection was posted, but the status PATCH failed: {exc}\n"
+                f"# Retry ONLY the status (no new comment) with:\n"
                 f"#   mc {'review' if target_status == 'review' else 'done'}{extra}",
                 file=sys.stderr,
             )
         elif decision_question:
             print(
-                f"# Status-PATCH fehlgeschlagen: {exc}\n"
-                f"# Retry NUR den Status mit:\n"
+                f"# Status PATCH failed: {exc}\n"
+                f"# Retry ONLY the status with:\n"
                 f"#   mc {'review' if target_status == 'review' else 'done'}{extra}",
                 file=sys.stderr,
             )
@@ -1372,23 +1377,23 @@ def _add_finish_args(p):
     p.add_argument(
         "message",
         help=(
-            "Reflexions-Text mit 4 Pflicht-Headers: '## Was wurde gemacht\\n...\\n"
-            "## Was hat funktioniert\\n...\\n## Was war unklar\\n...\\n"
-            "## Lesson für Agent-Memory\\n...'"
+            "Reflection text with 4 mandatory headers: '## Was wurde gemacht\\n...\\n"  # lang-de-ok
+            "## Was hat funktioniert\\n...\\n## Was war unklar\\n...\\n"  # lang-de-ok
+            "## Lesson für Agent-Memory\\n...'"  # lang-de-ok
         ),
     )
     p.add_argument(
         "--review",
         action="store_true",
-        help="Status auf 'review' statt 'done' setzen (Code/API/Security-Tasks).",
+        help="Set the status to 'review' instead of 'done' (code/API/security tasks).",
     )
     p.add_argument(
         "--force",
         action="store_true",
         help=(
-            "Offene Checklist-Items automatisch auf done setzen bevor `mc finish` "
-            "den Task schliesst. Ohne --force bricht der Pre-Flight mit UsageError ab "
-            "wenn Items offen sind."
+            "Automatically set open checklist items to done before `mc finish` "
+            "closes the task. Without --force the preflight aborts with UsageError "
+            "if items are open."
             + _FORCE_PROOF_GATE_NOTE
         ),
     )
@@ -1396,33 +1401,33 @@ def _add_finish_args(p):
     p.add_argument(
         "--needs-decision",
         dest="needs_decision",
-        metavar="FRAGE",
+        metavar="QUESTION",
         help=(
-            "Die Arbeit ist fertig, offen ist nur noch eine menschliche "
-            "Entscheidung: schliesst die Karte GANZ NORMAL (Reflexionspflicht "
-            "unveraendert) und legt die Frage an den Operator — als offene Frage "
-            "im Thread der Karte und als Kommentar an der Karte. Kein neuer "
-            "Status, kein Liegenlassen. Leere Frage wird abgelehnt."
+            "The work is done, only a human decision is still open: "
+            "closes the card AS USUAL (reflection requirement "
+            "unchanged) and puts the question to the operator — as an open question "
+            "in the card's thread and as a comment on the card. No new "
+            "status, no leaving it lying around. An empty question is rejected."
         ),
     )
 
 
 def _add_optional_task_id(p):
-    """Optional positional task-id für status commands. poll.sh injiziert
-    TASK_ID per env, aber `mc ack <task-id>` ist ein verbreitetes
-    Bedien-Muster (Boss live-bug 2026-04-25: 'unrecognized arguments').
-    Wenn uebergeben: __main__ ueberschreibt cfg.task_id mit diesem Wert.
+    """Optional positional task-id for status commands. poll.sh injects
+    TASK_ID via env, but `mc ack <task-id>` is a common
+    usage pattern (boss live bug 2026-04-25: 'unrecognized arguments').
+    If given: __main__ overrides cfg.task_id with this value.
     """
     p.add_argument(
         "task_id", nargs="?", default=None,
-        help="Optional: Task-UUID (default: TASK_ID env-var von poll.sh)",
+        help="Optional: task UUID (default: TASK_ID env var from poll.sh)",
     )
 
 
 def _add_blocked_args(p):
     _add_optional_task_id(p)
-    p.add_argument("--question", help="Konkrete Frage an den Operator")
-    p.add_argument("--description", help="Was ist das Problem?")
+    p.add_argument("--question", help="Concrete question to the operator")
+    p.add_argument("--description", help="What is the problem?")
     p.add_argument(
         "--blocker-type",
         dest="blocker_type",
@@ -1436,21 +1441,21 @@ def _add_blocked_args(p):
 
 def _add_failed_args(p):
     _add_optional_task_id(p)
-    p.add_argument("--reason", required=True, help="Kurze Fehlerursache")
+    p.add_argument("--reason", required=True, help="Short cause of the failure")
 
 
 # ── Comments ──────────────────────────────────────────────────────────────
 
-# Delivered comment_types — gehen ueber /me/poll an den assigned Worker (siehe
-# backend/app/comment_types.py DELIVERABLE_SYSTEM_TYPES). Routine-Types
-# (message/progress/checkpoint) bleiben Audit-only.
+# Delivered comment_types — go to the assigned worker via /me/poll (see
+# backend/app/comment_types.py DELIVERABLE_SYSTEM_TYPES). Routine types
+# (message/progress/checkpoint) stay audit-only.
 DELIVERED_COMMENT_TYPES = frozenset({
     "blocker", "feedback", "handoff", "resolution",
     "subtask_completed", "install_completed", "install_failed",
 })
 
 COMMENT_TYPES = [
-    # delivered → assigned Worker wacht via /me/poll auf
+    # delivered → the assigned worker wakes up via /me/poll
     "handoff", "blocker", "feedback", "resolution",
     # silent / audit-only
     "message", "progress", "evidence", "next", "reflection", "report_back",
@@ -1469,20 +1474,20 @@ def _cmd_comment(args, client, cfg):
             payload = _json.loads(stripped)
             if isinstance(payload, dict) and "content" in payload:
                 raise UsageError(
-                    "mc comment: content sieht aus wie JSON-Envelope "
-                    '({"content": "..."}). Schick den Markdown direkt: '
-                    '`mc comment ' + args.type + ' "<text>"`. Nicht json.dumps drumrum.'
+                    "mc comment: content looks like a JSON envelope "
+                    '({"content": "..."}). Send the markdown directly: '
+                    '`mc comment ' + args.type + ' "<text>"`. Do not wrap it in json.dumps.'
                 )
         except _json.JSONDecodeError:
-            pass  # nicht valid JSON → durchlassen, kein false-positive
+            pass  # not valid JSON → let it through, no false positive
 
-    # --task-id (W5-C): board-agnostic path, fuer Board Leads/Orchestratoren
-    # (Scope tasks:manage) OHNE aktiven Task — poll.sh raeumt TASK_ID/BOARD_ID
-    # aus der Env sobald der letzte Task endet, `cfg.require_task_context()`
-    # waere hier also blind. Der Task selbst traegt board_id server-seitig;
-    # das Backend prueft dort Agent.board_id == Task.board_id (403 statt
-    # stillem Schreiben anderswo, wenn die Karte nicht zum eigenen Board
-    # gehoert — und 403 "Missing scopes" wenn der Scope fehlt).
+    # --task-id (W5-C): board-agnostic path, for board leads/orchestrators
+    # (scope tasks:manage) WITHOUT an active task — poll.sh clears TASK_ID/BOARD_ID
+    # from the env as soon as the last task ends, so `cfg.require_task_context()`
+    # would be blind here. The task itself carries board_id server-side;
+    # the backend checks Agent.board_id == Task.board_id there (403 instead of
+    # silently writing elsewhere if the card does not belong to the own board
+    # — and 403 "Missing scopes" if the scope is missing).
     if getattr(args, "task_id", None):
         resp = client.request(
             "POST",
@@ -1496,11 +1501,11 @@ def _cmd_comment(args, client, cfg):
             f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
             body={"comment_type": args.type, "content": args.message},
         )
-    # Bug 9 (2026-05-13): Backend liefert `delivery_hint` mit wenn ein
-    # `message`-Comment auf einem fremden assigned Task gepostet wurde
-    # (silent-fail-Warnung). _emit gibt bei id-Responses nur die id auf stdout
-    # aus → wir muessen die Hint hier separat auf stderr loggen, sonst
-    # uebersieht der Agent sie.
+    # Bug 9 (2026-05-13): the backend returns `delivery_hint` when a
+    # `message` comment was posted on a foreign assigned task
+    # (silent-fail warning). _emit prints only the id to stdout for id responses
+    # → we must log the hint separately to stderr here, otherwise
+    # the agent overlooks it.
     if isinstance(resp, dict) and resp.get("delivery_hint"):
         import sys as _sys
         print(f"⚠ delivery_hint: {resp['delivery_hint']}", file=_sys.stderr)
@@ -1510,19 +1515,19 @@ def _cmd_comment(args, client, cfg):
 
 def _add_comment_args(p):
     type_help = (
-        "Comment-Typ. DELIVERED (Worker wacht auf): handoff, blocker, "
+        "Comment type. DELIVERED (worker wakes up): handoff, blocker, "
         "feedback, resolution. AUDIT-only (silent): message, progress, "
         "evidence, next, reflection, report_back."
     )
     p.add_argument("type", choices=COMMENT_TYPES, help=type_help)
-    p.add_argument("message", help="Inhalt")
+    p.add_argument("message", help="Content")
     p.add_argument(
         "--task-id", dest="task_id", default=None,
-        help="Fremde Karte kommentieren, auch ohne eigenen aktiven Task "
-             "(Board Lead/Orchestrator, Scope tasks:manage). Aus dem Chat "
-             "geht eine Antwort (`message`) mit tasks:write; sie zaehlt nicht "
-             "als Aktivitaet des Laufs. Ohne --task-id geht's wie bisher auf "
-             "den aktiven Task.",
+        help="Comment on a foreign card, even without an own active task "
+             "(board lead/orchestrator, scope tasks:manage). From the chat "
+             "a reply (`message`) works with tasks:write; it does not count "
+             "as activity of the run. Without --task-id it goes to "
+             "the active task as before.",
     )
 
 
@@ -1547,16 +1552,16 @@ def _resolve_checklist_item_id(client: Client, base: str, item_id: str) -> str:
             for i in items
             if (i.get("status") or "").lower() not in ("done", "skipped")
         ]
-        listing = ("\n  - " + "\n  - ".join(open_items[:8])) if open_items else " (keine offenen Items)"
+        listing = ("\n  - " + "\n  - ".join(open_items[:8])) if open_items else " (no open items)"
         raise UsageError(
-            f"Kein Checklist-Item mit ID '{item_id}' gefunden. "
-            f"Offene Items:{listing}\n"
-            f"Tipp: Nutze `mc checklist list` für alle IDs, dann "
-            f"`mc checklist done <id-prefix>` mit den ersten 8 Hex-Stellen."
+            f"No checklist item with ID '{item_id}' found. "
+            f"Open items:{listing}\n"
+            f"Tip: use `mc checklist list` for all IDs, then "
+            f"`mc checklist done <id-prefix>` with the first 8 hex characters."
         )
     if len(matches) > 1:
         ids = ", ".join(str(m["id"])[:12] for m in matches)
-        raise UsageError(f"Präfix '{item_id}' ist nicht eindeutig — passt auf: {ids}")
+        raise UsageError(f"Prefix '{item_id}' is ambiguous — matches: {ids}")
     return str(matches[0]["id"])
 
 
@@ -1564,9 +1569,9 @@ def _cmd_checklist(args, client, cfg):
     board_id, task_id = cfg.require_task_context()
     base = f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"
 
-    # Default to "list" wenn kein subcommand angegeben — verhindert das
-    # 2026-05-17 Pattern wo der Agent `mc checklist` ohne Args ruft als
-    # Recovery-Versuch und argparse Exit 2 wirft (kryptisch).
+    # Default to "list" if no subcommand is given — prevents the
+    # 2026-05-17 pattern where the agent calls `mc checklist` without args as a
+    # recovery attempt and argparse throws exit 2 (cryptic).
     action = args.action or "list"
 
     if action == "add":
@@ -1604,39 +1609,39 @@ def _cmd_checklist(args, client, cfg):
         resp = client.request("GET", base)
         _emit(resp)
     else:
-        raise UsageError(f"Unbekannte checklist action: {action}")
+        raise UsageError(f"Unknown checklist action: {action}")
     return 0
 
 
 def _add_checklist_args(p):
     sub = p.add_subparsers(dest="action", required=False)
-    p_add = sub.add_parser("add", help="Item(s) hinzufügen — mehrere Titel = mehrere Items")
+    p_add = sub.add_parser("add", help="Add item(s) — several titles = several items")
     p_add.add_argument("title", nargs="+")
     p_add.add_argument("--order", type=int, default=0)
-    p_done = sub.add_parser("done", help="Item als erledigt markieren")
+    p_done = sub.add_parser("done", help="Mark item as done")
     p_done.add_argument("item_id")
     p_skip = sub.add_parser(
-        "skip", help="Item ueberspringen (z.B. out-of-role, nicht durch diesen Agent erledigbar)"
+        "skip", help="Skip item (e.g. out-of-role, cannot be completed by this agent)"
     )
     p_skip.add_argument("item_id")
-    p_skip.add_argument("--reason", default=None, help="Grund, wird als Comment gepostet")
-    sub.add_parser("list", help="Aktuelle Checklist zeigen")
+    p_skip.add_argument("--reason", default=None, help="Reason, posted as a comment")
+    sub.add_parser("list", help="Show the current checklist")
 
 
 # ── Clarification / Help / Deliverable / Memory ──────────────────────────
 
 def _cmd_question(args, client, cfg):
     if not cfg.board_id or not cfg.task_id:
-        # `mc question` blockiert IMMER die aktive Karte (Approval-Flow) —
-        # ohne eine gibt es nichts zu blockieren, das bleibt so (W5-C: kein
-        # Umbau der Zustellung). Aber statt des generischen "TASK_ID/BOARD_ID
-        # fehlen"-Fehlers (der einen Board Lead zwischen zwei Karten nur
-        # verwirrt) zeigt der Fehler hier den Weg, der ohne aktiven Task
-        # tatsaechlich funktioniert.
+        # `mc question` ALWAYS blocks the active card (approval flow) —
+        # without one there is nothing to block, and that stays (W5-C: no
+        # rework of the delivery). But instead of the generic "TASK_ID/BOARD_ID
+        # missing" error (which only confuses a board lead between two cards)
+        # the error here shows the way that actually works
+        # without an active task.
         raise UsageError(
-            "mc question braucht eine aktive Karte zum Blockieren — ohne "
-            "aktiven Task nutze `mc ask \"<Frage>\"` stattdessen (erreicht "
-            "den Operator auch ohne aktiven Task, Scope tasks:manage)."
+            "mc question needs an active card to block — without an "
+            "active task use `mc ask \"<question>\"` instead (reaches "
+            "the operator even without an active task, scope tasks:manage)."
         )
     board_id, _ = cfg.require_task_context()
     options = [o.strip() for o in args.options.split(",")] if args.options else None
@@ -1651,16 +1656,16 @@ def _cmd_question(args, client, cfg):
 
 def _add_question_args(p):
     p.add_argument("question")
-    p.add_argument("--options", help="Komma-separierte Antwort-Optionen")
+    p.add_argument("--options", help="Comma-separated answer options")
 
 
 def _cmd_ask(args, client, cfg):
     """mc ask — thread-native question (Task 7, Interaction Model 2.0).
 
-    Non-blocking (default): postet die Frage auf den Task-Thread, Agent
-    arbeitet weiter. --blocking: zusaetzlich Status -> waiting (Session
-    bleibt am Leben, pausiert bis Antwort) — siehe `mc patch`/Task 6.
-    No board_id noetig: haengt am aktuellen Task des Agents.
+    Non-blocking (default): posts the question on the task thread, the agent
+    keeps working. --blocking: additionally status -> waiting (session
+    stays alive, pauses until answered) — see `mc patch`/task 6.
+    No board_id needed: attaches to the agent's current task.
     """
     options = [o.strip() for o in args.options.split(",")] if args.options else None
     question = resolve_text_arg(args.question, verb="ask")
@@ -1697,32 +1702,32 @@ def _cmd_msg(args, client, cfg):
     text = resolve_text_arg(args.text, verb="msg")
     attach = getattr(args, "attach", None)
     if attach:
-        # Datei-Anhang direkt in den Thread (Gruppenchat, DM, Task) — der
-        # Weg fuer Screenshots/Mockups. Live-Befund 07.09.2026: in Gruppen
-        # gab es keinen Datei-Kanal (kein Slack-Spiegel, References read-only).
-        # Upload zuerst, dann die Nachricht mit der `[Anhang: <pfad>]`-Zeile,
-        # die das Frontend als Bild-/Datei-Kachel zeigt (wie beim Operator).
+        # File attachment directly into the thread (group chat, DM, task) — the
+        # way for screenshots/mockups. Live finding 2026-09-07: in groups
+        # there was no file channel (no Slack mirror, references read-only).
+        # Upload first, then the message with the `[Anhang: <path>]` line,
+        # which the frontend shows as an image/file tile (as for the operator).
         if getattr(args, "vault_path", None):
-            raise UsageError("--attach und --vault-path schliessen sich aus.")
+            raise UsageError("--attach and --vault-path are mutually exclusive.")
         if not getattr(args, "thread", None):
             raise UsageError(
-                "--attach braucht --thread <id> (die ID steht im `mc inbox`-Footer)."
+                "--attach needs --thread <id> (the ID is in the `mc inbox` footer)."
             )
         if not os.path.isfile(attach):
-            raise UsageError(f"Anhang nicht gefunden: {attach}")
+            raise UsageError(f"Attachment not found: {attach}")
         uploaded = client.upload(
             f"/api/v1/agent/threads/{args.thread}/attachment", attach
         )
-        text = f"{text}\n[Anhang: {uploaded['path']}]"
+        text = f"{text}\n[Anhang: {uploaded['path']}]"  # lang-de-ok
     if getattr(args, "thread", None):
         path = f"/api/v1/agent/threads/{args.thread}/messages"
     else:
         path = "/api/v1/agent/tasks/current/messages"
     body = {"body": text, "message_type": args.type}
     if getattr(args, "vault_path", None):
-        # Datei-Anhang via Vault-Wrapper (aus `mc vault-search`). Der Anhang
-        # reist ueber den Chat-Spiegel (Slack-Upload/Telegram-sendDocument);
-        # der Thread-Verlauf bekommt eine sichtbare 📎-Zeile.
+        # File attachment via vault wrapper (from `mc vault-search`). The attachment
+        # travels through the chat mirror (Slack upload/Telegram sendDocument);
+        # the thread history gets a visible 📎 line.
         body["vault_path"] = args.vault_path
     resp = client.request("POST", path, body=body)
     _emit(resp)
@@ -1730,16 +1735,16 @@ def _cmd_msg(args, client, cfg):
 
 
 def _cmd_group_doc(args, client, cfg):
-    """mc group-doc — das lebende Ergebnis-Dokument einer Gruppe schreiben.
+    """mc group-doc — write a group's living result document.
 
-    Nur der Lead der Gruppe darf das (das Backend antwortet allen anderen mit
-    403). Der Weg fuehrt bewusst ueber die API und nicht ueber die Datei: der
-    References-Mount ist in den Agenten-Containern read-only — der Lead kann
-    das Dokument lesen, aber nicht schreiben (live belegt 21.08.2026).
+    Only the group's lead may do this (the backend answers everyone else with
+    403). The route deliberately goes through the API and not through the file: the
+    references mount is read-only in the agent containers — the lead can
+    read the document but not write it (proven live 2026-08-21).
 
-    Der Text kommt aus einer Datei (--file) oder von stdin ('-'), weil ein
-    Ergebnis-Dokument regelmaessig laenger ist, als eine Kommandozeile traegt.
-    Geschrieben wird immer der VOLLSTAENDIGE neue Stand; die Datei wird ersetzt.
+    The text comes from a file (--file) or from stdin ('-'), because a
+    result document is regularly longer than a command line can carry.
+    What is written is always the COMPLETE new state; the file is replaced.
     """
     if getattr(args, "file", None):
         content = pathlib.Path(args.file).read_text(encoding="utf-8")
@@ -1755,44 +1760,44 @@ def _cmd_group_doc(args, client, cfg):
 
 
 def _add_group_doc_args(p):
-    p.add_argument("group_id", help="ID der Gruppe (steht im Synthese-Auftrag)")
+    p.add_argument("group_id", help="ID of the group (stated in the synthesis assignment)")
     p.add_argument(
         "text", nargs="?", default="-",
-        help="Dokument-Text, oder '-' fuer stdin (Heredoc/Pipe). Alternativ --file.",
+        help="Document text, or '-' for stdin (heredoc/pipe). Alternatively --file.",
     )
     p.add_argument(
         "--file", dest="file", default=None,
-        help="Datei, deren Inhalt als neues Ergebnis-Dokument geschrieben wird.",
+        help="File whose content is written as the new result document.",
     )
 
 
 def _add_msg_args(p):
     p.add_argument(
         "text",
-        help="Nachrichtentext, oder '-' um ihn von stdin zu lesen "
-             "(Heredoc/Pipe — fuer lange oder mehrzeilige Texte).",
+        help="Message text, or '-' to read it from stdin "
+             "(heredoc/pipe — for long or multi-line texts).",
     )
     p.add_argument(
         "--type", dest="type", default="message",
         choices=("message", "status", "decision"),
-        help="Nachrichtentyp (default: message). Fragen -> `mc ask` statt `mc msg`.",
+        help="Message type (default: message). Questions -> `mc ask` instead of `mc msg`.",
     )
     p.add_argument(
         "--thread", dest="thread", default=None,
-        help="Thread-ID (aus dem `mc inbox`-Footer) — Antwort geht in genau "
-             "diesen Thread statt in den des aktuellen Tasks.",
+        help="Thread ID (from the `mc inbox` footer) — the reply goes into exactly "
+             "this thread instead of the current task's.",
     )
     p.add_argument(
-        "--vault-path", dest="vault_path", default=None, metavar="WRAPPER_PFAD",
-        help="Optional: Datei anhaengen — Vault-Wrapper-Pfad aus "
-             "`mc vault-search` (z.B. 'wrappers/files/x.md'). Die Datei geht "
-             "in den Chat-Thread mit (Slack/Telegram).",
+        "--vault-path", dest="vault_path", default=None, metavar="WRAPPER_PATH",
+        help="Optional: attach a file — vault wrapper path from "
+             "`mc vault-search` (e.g. 'wrappers/files/x.md'). The file goes "
+             "along into the chat thread (Slack/Telegram).",
     )
     p.add_argument(
-        "--attach", dest="attach", default=None, metavar="DATEI",
-        help="Optional: Datei (Screenshot, Mockup, PDF …) direkt in den Thread "
-             "haengen — z.B. aus /workspace. Braucht --thread; im Chat erscheint "
-             "eine Bild-/Datei-Kachel. Nicht zusammen mit --vault-path.",
+        "--attach", dest="attach", default=None, metavar="FILE",
+        help="Optional: attach a file (screenshot, mockup, PDF …) directly to the thread "
+             "— e.g. from /workspace. Needs --thread; the chat shows "
+             "an image/file tile. Not together with --vault-path.",
     )
 
 
@@ -1806,14 +1811,14 @@ def _session_inbox(client, *, peek: bool = False) -> int:
     resp = client.request("GET", "/api/v1/agent/comms/inbox") or {}
     messages = resp.get("messages") or []
     if not messages:
-        print("Keine neuen Nachrichten.")
+        print("No new messages.")
         return 0
     blocks = []
     for m in messages:
         sender = m.get("from") or "?"
         blocks.append(
-            f"{m.get('body') or ''}\n\n[thread {m.get('thread_id')} · seq {m.get('seq')} · von {sender}"
-            f" · antworten: mc send {sender} \"…\"]"
+            f"{m.get('body') or ''}\n\n[thread {m.get('thread_id')} · seq {m.get('seq')} · from {sender}"
+            f" · reply: mc send {sender} \"…\"]"
         )
     print("\n\n---\n\n".join(blocks))
     if peek:
@@ -1822,7 +1827,7 @@ def _session_inbox(client, *, peek: bool = False) -> int:
         try:
             client.request("POST", "/api/v1/agent/comms/inbox/ack", body={"thread_id": tid, "seq": max_seq})
         except Exception as e:  # noqa: BLE001 — best-effort ack, next pull redelivers
-            print(f"mc inbox: ack fuer thread {tid} fehlgeschlagen: {e}", file=sys.stderr)
+            print(f"mc inbox: ack for thread {tid} failed: {e}", file=sys.stderr)
     return 0
 
 
@@ -1836,14 +1841,13 @@ def _session_sender_address(body: str) -> str:
 
 
 def _cmd_inbox(args, client, cfg):
-    """mc inbox — Nudge+Pull: neue Thread-Nachrichten abholen + acken (W2.1).
+    """mc inbox — nudge+pull: fetch new thread messages + ack them (W2.1).
 
-    Pull-Zustellung: der API-Abruf IST die Zustellung. poll.sh pastet im
-    nudge-Modus nur noch einen Weckruf (📬); der Agent holt den Inhalt hiermit
-    selbst. Druckt jede Nachricht im selben Format das poll.sh frueher gepastet
-    hat (inkl. `[thread … · seq …]`-Footer) und ackt danach pro Thread das
-    hoechste gelieferte seq — erst der POST /me/inbox/ack konsumiert die
-    Nachricht server-seitig (kein Bildschirm-Heuristik-Ack mehr).
+    Pull delivery: the API call IS the delivery. In nudge mode poll.sh only
+    pastes a wake-up call (📬); the agent fetches the content itself with this. Prints each message in the same format poll.sh used to
+    paste (incl. `[thread … · seq …]` footer) and then acks per thread the
+    highest delivered seq — only the POST /me/inbox/ack consumes the
+    message server-side (no more screen-heuristic ack).
     """
     if _session_mode(cfg):
         return _session_inbox(client, peek=bool(getattr(args, "peek", False)))
@@ -1851,39 +1855,39 @@ def _cmd_inbox(args, client, cfg):
     messages = resp.get("messages") or []
     threads = resp.get("threads") or {}
     if not messages:
-        print("Keine neuen Nachrichten.")
+        print("No new messages.")
         return 0
 
     blocks = []
     for m in messages:
         footer = (
             f"[thread {m.get('thread_id')} · seq {m.get('seq')} · "
-            f"von {m.get('sender', '?')} · typ {m.get('message_type', '?')}]"
+            f"von {m.get('sender', '?')} · typ {m.get('message_type', '?')}]"  # lang-de-ok (footer format shared with poll.sh and the omp bridge)
         )
-        block = f"# Neue Nachricht (Interaction 2.0)\n\n{m.get('body') or ''}\n\n{footer}"
+        block = f"# Neue Nachricht (Interaction 2.0)\n\n{m.get('body') or ''}\n\n{footer}"  # lang-de-ok (shared with poll.sh and the omp bridge)
         if m.get("thread_kind") == "session":
             # Session conversation (ADR-100): written only through the send
             # path (brake, limits). `mc msg --thread` into it is refused with
             # 409 — live finding 2026-11-22, an agent tried exactly that.
             sender_addr = _session_sender_address(m.get("body") or "")
             block += (
-                "\n\nSession-Gespräch mit einem anderen Agenten — antworten: "
-                f"`mc send {sender_addr} \"…\"` (nicht `mc msg --thread`)."
+                "\n\nSession conversation with another agent — reply: "
+                f"`mc send {sender_addr} \"…\"` (not `mc msg --thread`)."
             )
         elif m.get("thread_kind") == "group":
-            # Gruppen-Thread ohne Rundenbrief (Operator-@-Mention): die
-            # Raum-Regeln liegen im Referenz-Doc, nicht in der SOUL.
+            # Group thread without a round brief (operator @-mention): the
+            # room rules live in the reference doc, not in the SOUL.
             block += (
-                "\n\nGruppenchat — Regeln: `mc docs groupchat` (kurz und "
-                "verständlich im Raum, Details als Dokument: "
-                f"`mc msg --thread {m.get('thread_id')} --attach <datei> \"…\"`)."
+                "\n\nGroup chat — rules: `mc docs groupchat` (short and "
+                "clear in the room, details as a document: "
+                f"`mc msg --thread {m.get('thread_id')} --attach <file> \"…\"`)."
             )
         blocks.append(block)
     print("\n\n---\n\n".join(blocks))
 
-    # Ack pro Thread das hoechste gelieferte seq (Pull = Zustellung). Fehlschlag
-    # bei einem Thread darf die uebrigen nicht blockieren — idempotent, der
-    # naechste `mc inbox` liefert Nicht-geacktes ohnehin erneut.
+    # Ack per thread the highest delivered seq (pull = delivery). A failure
+    # on one thread must not block the others — idempotent, the
+    # next `mc inbox` redelivers anything not acked anyway.
     for tid, max_seq in threads.items():
         try:
             client.request(
@@ -1891,7 +1895,7 @@ def _cmd_inbox(args, client, cfg):
                 body={"thread_id": tid, "seq": max_seq},
             )
         except Exception as e:  # noqa: BLE001 — best-effort ack, report + continue
-            print(f"mc inbox: ack fuer thread {tid} fehlgeschlagen: {e}", file=sys.stderr)
+            print(f"mc inbox: ack for thread {tid} failed: {e}", file=sys.stderr)
     return 0
 
 
@@ -1959,6 +1963,57 @@ def _add_box_args(p):
     p_status = sub.add_parser("status", help="Box facts: engine, model, running requests, switch lock (read-only)")
     p_status.add_argument("slug", nargs="?", default=None, help="Only this box (host slug)")
     p_status.add_argument("--json", action="store_true", help="Print the raw answer")
+
+
+# ── Web search (SearXNG via MC) ───────────────────────────────────────────
+
+SEARCH_MAX_RESULTS = 20  # same cap as routers/search.py MAX_RESULTS
+
+
+def _search_n(raw: str) -> int:
+    try:
+        n = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--n must be a number, got {raw!r}")
+    if not 1 <= n <= SEARCH_MAX_RESULTS:
+        raise argparse.ArgumentTypeError(f"--n must be 1-{SEARCH_MAX_RESULTS}, got {n}")
+    return n
+
+
+def _add_search_args(p):
+    p.add_argument("words", nargs="+", help="What to search for (no private data)")
+    p.add_argument("--lang", default=None, help="Result language, e.g. de or en (default: engine decides)")
+    p.add_argument("--n", type=_search_n, default=8, help=f"Number of results, 1-{SEARCH_MAX_RESULTS} (default 8)")
+    p.add_argument("--json", action="store_true", help="Print the raw answer")
+
+
+def _cmd_search(args, client, cfg):
+    """mc search — web search through MC (GET /api/v1/search -> SEARCH_URL).
+
+    The agent needs no route to the engine; MC holds its address.
+    """
+    words = " ".join(" ".join(args.words).split())
+    if not words:
+        raise UsageError("the search text is empty")
+    query = {"q": words, "n": args.n}
+    if args.lang:
+        query["lang"] = args.lang
+    resp = client.request("GET", "/api/v1/search", query=query)
+    if args.json:
+        print(json.dumps(resp, indent=2, default=str))
+        return 0
+    results = (resp or {}).get("results") or []
+    if not results:
+        print(f"No results for '{words}'. Try other words.")
+        return 0
+    print(f"{len(results)} results for '{words}':")
+    for i, item in enumerate(results, 1):
+        print(f"{i}. {item.get('title') or item.get('url')}")
+        print(f"   {item.get('url')}")
+        if item.get("snippet"):
+            print(f"   {item['snippet']}")
+    print("Cite the url of every fact you use from these results.")
+    return 0
 
 
 # ── Talking across harnesses (ADR-100) ────────────────────────────────────
@@ -2198,19 +2253,19 @@ def _add_presence_args(p):
 
 
 def _cmd_thread(args, client, cfg):
-    """mc thread — den eigenen Task-Thread nachlesen (Kontext-Rekonstruktion).
+    """mc thread — read back your own task thread (context reconstruction).
 
-    Gegenstueck zu `mc inbox`: **verbraucht nichts.** `mc inbox` ackt (das
-    Abholen IST die Zustellung), `mc thread` schaut nur nach. Nach einem
-    Restart/Crash/`/clear` liest du hier den Gespraechsverlauf nach, ohne dass
-    dir dabei ungelesene Nachrichten verloren gehen.
+    Counterpart to `mc inbox`: **consumes nothing.** `mc inbox` acks (fetching
+    IS the delivery), `mc thread` only looks. After a
+    restart/crash/`/clear` you read the conversation history back here, without
+    losing unread messages.
 
-    Nutzung:
-      mc thread                       # neueste 50 Nachrichten des aktuellen Tasks
+    Usage:
+      mc thread                       # latest 50 messages of the current task
       mc thread --limit 10
-      mc thread --before-seq 12       # aeltere Seite (Wert aus dem Hinweis unten)
-      mc thread --since-seq 12        # nur was seither dazukam
-      mc thread --task-id <uuid>      # ein anderer eigener Task (auch abgeschlossen)
+      mc thread --before-seq 12       # older page (value from the hint below)
+      mc thread --since-seq 12        # only what was added since
+      mc thread --task-id <uuid>      # another own task (also a finished one)
     """
     resp = client.request(
         "GET",
@@ -2228,19 +2283,19 @@ def _cmd_thread(args, client, cfg):
         return 0
 
     if not resp.get("task_id"):
-        print("Kein aktiver Task — nichts nachzulesen.")
+        print("No active task — nothing to read back.")
         return 0
 
     print(f"# Thread — {resp.get('task_title')} ({resp.get('task_status')})")
     print(
         f"# task {resp['task_id']} · latest_seq {resp.get('latest_seq', 0)} "
-        f"· dein ack: {resp.get('my_acked_seq', 0)}"
+        f"· your ack: {resp.get('my_acked_seq', 0)}"
     )
     print()
 
     messages = resp.get("messages") or []
     if not messages:
-        print("Keine Nachrichten in diesem Thread.")
+        print("No messages in this thread.")
         return 0
 
     for m in messages:
@@ -2253,38 +2308,38 @@ def _cmd_thread(args, client, cfg):
         # Never let a partial history look complete — an agent acting
         # confidently on half the story is worse than one that knows it is
         # missing a piece.
-        print("# ⚠ gekuerzt: Zeichen-Budget erreicht, aeltere Nachrichten fehlen.")
+        print("# ⚠ truncated: character budget reached, older messages are missing.")
     if resp.get("has_more_before"):
-        print(f"# aeltere Nachrichten: mc thread --before-seq {messages[0].get('seq')}")
+        print(f"# older messages: mc thread --before-seq {messages[0].get('seq')}")
     return 0
 
 
 def _add_thread_args(p):
     p.add_argument("--task-id", dest="task_id",
-                   help="Anderer eigener Task (default: aktueller Task)")
+                   help="Another own task (default: current task)")
     p.add_argument("--limit", type=int, default=50,
-                   help="Anzahl Nachrichten pro Seite (1-200, default 50)")
+                   help="Number of messages per page (1-200, default 50)")
     p.add_argument("--since-seq", dest="since_seq", type=int,
-                   help="Nur Nachrichten neuer als dieses seq")
+                   help="Only messages newer than this seq")
     p.add_argument("--before-seq", dest="before_seq", type=int,
-                   help="Aeltere Seite: Nachrichten aelter als dieses seq")
-    p.add_argument("--json", action="store_true", help="Rohes JSON statt Transkript")
+                   help="Older page: messages older than this seq")
+    p.add_argument("--json", action="store_true", help="Raw JSON instead of transcript")
 
 
 def _add_ask_args(p):
     p.add_argument(
         "question",
-        help="Fragetext, oder '-' um ihn von stdin zu lesen (Heredoc/Pipe).",
+        help="Question text, or '-' to read it from stdin (heredoc/pipe).",
     )
     p.add_argument(
         "--blocking", action="store_true",
-        help="Task-Status -> waiting (Session pausiert bis Antwort statt weiterzuarbeiten)",
+        help="Task status -> waiting (session pauses until answered instead of continuing to work)",
     )
     p.add_argument("--to", choices=["boss", "mark", "agent"], default="boss")
     p.add_argument("--priority", choices=["low", "medium", "high", "critical"], default="medium")
-    p.add_argument("--options", help="Komma-separierte Antwort-Optionen")
-    p.add_argument("--default", help="Default-Antwort falls keine Reaktion erfolgt")
-    p.add_argument("--deadline", help="ISO-Deadline (z.B. 2026-07-20T12:00:00Z)")
+    p.add_argument("--options", help="Comma-separated answer options")
+    p.add_argument("--default", help="Default answer if no reaction occurs")
+    p.add_argument("--deadline", help="ISO deadline (e.g. 2026-07-20T12:00:00Z)")
 
 
 def _cmd_help(args, client, cfg):
@@ -2304,16 +2359,16 @@ def _cmd_help(args, client, cfg):
 
 
 def _add_help_args(p):
-    p.add_argument("role", help="Rolle die helfen soll (z.B. reviewer, developer)")
+    p.add_argument("role", help="Role that should help (e.g. reviewer, developer)")
     p.add_argument("--title", required=True)
     p.add_argument("--context", required=True)
     p.add_argument("--priority", choices=["low", "medium", "high", "critical"])
 
 
 def _cmd_delegate(args, client, cfg):
-    """Atomar: Subtask erstellen + Parent-Task blockieren + warten auf Callback.
+    """Atomic: create a subtask + block the parent task + wait for the callback.
 
-    Ersetzt `mc task-create + mc blocked getrennt`. Erzeugt KEINE Operator-Approval.
+    Replaces `mc task-create + mc blocked` done separately. Creates NO operator approval.
     """
     import uuid as _uuid
 
@@ -2332,18 +2387,18 @@ def _cmd_delegate(args, client, cfg):
         board_id = me.get("board_id") if isinstance(me, dict) else None
         if not board_id:
             raise UsageError(
-                "BOARD_ID ist nicht gesetzt und /api/v1/agent/me liefert kein "
-                "Board — `mc delegate` braucht ein Ziel-Board. Setze BOARD_ID "
-                "in der Env oder ordne den Agent einem Board zu."
+                "BOARD_ID is not set and /api/v1/agent/me returns no "
+                "board — `mc delegate` needs a target board. Set BOARD_ID "
+                "in the env or assign the agent to a board."
             )
 
     if not args.description or len(args.description.strip()) < 10:
         raise UsageError(
-            "--description ist Pflicht (mind. 10 Zeichen) — beschreibe klar was der "
-            "Ziel-Agent liefern soll, Guardrails und Definition of Done."
+            "--description is required (at least 10 characters) — describe clearly what the "
+            "target agent should deliver, guardrails and definition of done."
         )
 
-    # --to: UUID durchlassen, Name via Board-Agent-Lookup aufloesen
+    # --to: pass a UUID through, resolve a name via board agent lookup
     target_id: str | None = None
     try:
         _uuid.UUID(args.to)
@@ -2351,19 +2406,19 @@ def _cmd_delegate(args, client, cfg):
     except ValueError:
         agents_resp = client.request("GET", f"/api/v1/agent/boards/{board_id}/agents")
         if not isinstance(agents_resp, list):
-            raise UsageError(f"Agent-Lookup fehlgeschlagen: {agents_resp}")
+            raise UsageError(f"Agent lookup failed: {agents_resp}")
         wanted = args.to.lower()
         matches = [a for a in agents_resp if a.get("name", "").lower() == wanted]
         if len(matches) > 1:
             dup = ", ".join(f"{m.get('name', '?')} ({m['id']})" for m in matches)
             raise UsageError(
-                f"Mehrere Agents mit Name '{args.to}': {dup}. "
-                f"Nutze die UUID direkt statt des Namens."
+                f"Several agents named '{args.to}': {dup}. "
+                f"Use the UUID directly instead of the name."
             )
         if not matches:
             names = ", ".join(a.get("name", "?") for a in agents_resp)
             raise UsageError(
-                f"Kein Agent '{args.to}' auf diesem Board. Verfuegbar: {names}"
+                f"No agent '{args.to}' on this board. Available: {names}"
             )
         target_id = matches[0]["id"]
 
@@ -2395,73 +2450,73 @@ def _cmd_delegate(args, client, cfg):
 
 
 def _add_delegate_args(p):
-    p.add_argument("title", help="Kurzer Titel fuer den Subtask")
+    p.add_argument("title", help="Short title for the subtask")
     p.add_argument(
         "--to",
         required=True,
-        help="Ziel-Agent (Name oder UUID) — z.B. --to Researcher",
+        help="Target agent (name or UUID) — e.g. --to Researcher",
     )
     p.add_argument(
         "--description",
         required=True,
-        help="Was soll der Agent liefern? Ziel, Kontext, Guardrails, DoD.",
+        help="What should the agent deliver? Goal, context, guardrails, DoD.",
     )
     p.add_argument(
         "--priority",
         choices=["low", "medium", "high", "critical"],
-        help="Priority fuer den Subtask (default: erbt vom Parent)",
+        help="Priority for the subtask (default: inherits from the parent)",
     )
     p.add_argument(
         "--no-callback",
         action="store_true",
-        help="Fire-and-Forget — Parent bleibt in_progress, kein Auto-Resume bei Subtask-done",
+        help="Fire-and-forget — parent stays in_progress, no auto-resume on subtask done",
     )
     p.add_argument(
         "--origin-thread",
         metavar="THREAD_ID",
         help=(
-            "Herkunfts-Gespraech (Thread-ID aus dem mc-inbox-Footer). Der finale "
-            "Report wird serverseitig in diesen Chat-Thread gespiegelt. Ohne "
-            "Angabe erbt der Subtask die Herkunft des Parent-Tasks."
+            "Origin conversation (thread ID from the mc-inbox footer). The final "
+            "report is mirrored server-side into this chat thread. Without "
+            "it the subtask inherits the origin of the parent task."
         ),
     )
     p.add_argument(
         "--parent",
         metavar="TASK_ID",
         help=(
-            "Explizite Parent-Task-ID statt der impliziten Aufloesung ueber die "
-            "eigene aktive Karte. Nutze das, wenn du keine aktive Karte hast (kein "
-            "409 'Kein aktiver Task') oder bewusst an einer ANDEREN Karte als deiner "
-            "eigenen aktiven anhaengen willst. Ohne --parent UND ohne aktive Karte "
-            "lehnt der Server mit 409 ab — es entsteht KEINE Wurzelkarte mehr. Ohne "
-            "aktiven Task ist --parent damit der einzige Weg zu delegieren, und "
-            "TASK_ID/BOARD_ID muessen dafuer nicht in der Env stehen (das Board "
-            "kommt notfalls aus /api/v1/agent/me)."
+            "Explicit parent task ID instead of the implicit resolution via the "
+            "own active card. Use it if you have no active card (no "
+            "409 'Kein aktiver Task') or deliberately want to attach to a DIFFERENT card than your "  # lang-de-ok (server message)
+            "own active one. Without --parent AND without an active card "
+            "the server rejects with 409 — NO root card is created anymore. Without an "
+            "active task --parent is therefore the only way to delegate, and "
+            "TASK_ID/BOARD_ID do not have to be in the env for it (the board "
+            "comes from /api/v1/agent/me if necessary)."
         ),
     )
     p.add_argument(
         "--repo",
         metavar="SLUG_OR_UUID",
         help=(
-            "Registry-Repo fuer die neue Karte binden (ADR-052) — UUID oder "
-            "Name-Slug ('owner/name' oder nur 'name'). Aufloesung + Aktiv-Check "
-            "passiert server-seitig; ein unbekanntes oder deaktiviertes Repo "
-            "lehnt der Server ab. Jede Karte, die unsere eigene Codebasis "
-            "anfasst, sollte das setzen — ohne Bindung landet ein Ad-hoc-Task "
-            "(kein Projekt) im gemeinsamen Ad-hoc-Repo."
+            "Bind a registry repo to the new card (ADR-052) — UUID or "
+            "name slug ('owner/name' or just 'name'). Resolution + active check "
+            "happen server-side; an unknown or deactivated repo "
+            "is rejected by the server. Every card that touches our own codebase "
+            "should set this — without a binding an ad-hoc task "
+            "(no project) lands in the shared ad-hoc repo."
         ),
     )
     p.add_argument(
         "--no-repo-reason",
-        metavar="GRUND",
+        metavar="REASON",
         help=(
-            "Bewusst OHNE Repo-Bindung delegieren, mit Begruendung. Der Server "
-            "lehnt sonst jede Delegation ab, deren Titel/Beschreibung konkrete "
-            "Datei-Fundstellen nennt ('pfad/datei.py:123') und die weder --repo "
-            "noch ein Projekt traegt — solche Karten landeten sonst im "
-            "gemeinsamen Ad-hoc-Klon statt in der Codebasis. Nutze das fuer "
-            "Recherche/Doku oder Arbeit in einem anderen Repo; der Grund wird "
-            "als Kommentar an der Karte dokumentiert."
+            "Deliberately delegate WITHOUT a repo binding, with a reason. The server "
+            "otherwise rejects every delegation whose title/description names concrete "
+            "file locations ('path/file.py:123') and carries neither --repo "
+            "nor a project — such cards would otherwise land in the "
+            "shared ad-hoc clone instead of the codebase. Use it for "
+            "research/docs or work in another repo; the reason is "
+            "documented as a comment on the card."
         ),
     )
 
@@ -2471,18 +2526,18 @@ def _cmd_deliverable(args, client, cfg):
     import os as _os
     import shutil as _shutil
 
-    # Backend akzeptiert lokale Pfade unter mehreren Task-scoped Prefixen (siehe
+    # Backend accepts local paths under several task-scoped prefixes (see
     # backend/app/services/deliverable_paths.py::accepted_path_prefixes):
-    #   /deliverables/<task_id>/        Agent-Container (selbst-erzeugte Files)
-    #   /shared-deliverables/<task_id>/ mc-playwright Sidecar (PDF, Screenshots)
-    #   ~/.mc/deliverables/<task_id>/   Host-Worker (Hermes, Grok — launchd, kein Docker)
-    # URLs (http/https) + content-only sind ebenfalls erlaubt.
+    #   /deliverables/<task_id>/        agent container (self-created files)
+    #   /shared-deliverables/<task_id>/ mc-playwright sidecar (PDF, screenshots)
+    #   ~/.mc/deliverables/<task_id>/   host worker (Hermes, Grok — launchd, no Docker)
+    # URLs (http/https) + content-only are also allowed.
     #
-    # Host vs. Container: Der Host-Root ist read-only, /deliverables/<task_id>/
-    # ist dort nicht anlegbar. Existiert /deliverables nicht als Verzeichnis,
-    # laeuft mc-cli auf dem Host → Root wird auf ~/.mc/deliverables/<task_id>/
-    # umgebogen (vom Backend akzeptiert + via docker-compose ${HOME}/.mc-Mount
-    # 1:1 servierbar).
+    # Host vs. container: the host root is read-only, /deliverables/<task_id>/
+    # cannot be created there. If /deliverables does not exist as a directory,
+    # mc-cli runs on the host → the root is redirected to ~/.mc/deliverables/<task_id>/
+    # (accepted by the backend + servable 1:1 via the docker-compose ${HOME}/.mc
+    # mount).
     path = args.path
     is_host_runtime = not _os.path.isdir("/deliverables")
     if is_host_runtime:
@@ -2494,20 +2549,20 @@ def _cmd_deliverable(args, client, cfg):
     accepted_local_prefixes = (agent_prefix, sidecar_prefix)
 
     if is_host_runtime:
-        # Host-Root ist read-only, aber ~/.mc ist es nicht — Verzeichnis
-        # proaktiv anlegen, damit der Agent direkt reinschreiben kann.
+        # Host root is read-only, but ~/.mc is not — create the directory
+        # proactively so the agent can write into it directly.
         _os.makedirs(deliverables_root, exist_ok=True)
 
     if path:
         is_url = path.startswith(("http://", "https://"))
         if is_url:
-            pass  # durchlassen
+            pass  # let it through
         elif path.startswith("/"):
             if not any(path.startswith(p) for p in accepted_local_prefixes):
-                # Absoluter Pfad ausserhalb der erlaubten Zonen:
-                # - Wenn Quelldatei existiert + /deliverables/<task_id>/ schreibbar → auto-copy.
-                # - /shared-deliverables/ ist read-only fuer Agents → kein auto-copy.
-                # - Sonst: klare UsageError mit Fix-Optionen.
+                # Absolute path outside the allowed zones:
+                # - If the source file exists + /deliverables/<task_id>/ is writable → auto-copy.
+                # - /shared-deliverables/ is read-only for agents → no auto-copy.
+                # - Otherwise: clear UsageError with fix options.
                 filename = _os.path.basename(path.rstrip("/"))
                 dest = _os.path.join(deliverables_root, filename)
                 src_exists = _os.path.isfile(path)
@@ -2525,39 +2580,39 @@ def _cmd_deliverable(args, client, cfg):
                         path = dest
                     except OSError as e:
                         raise UsageError(
-                            f"Deliverable-Pfad muss unter {agent_prefix} oder {sidecar_prefix} liegen.\n"
-                            f"  Gegeben:   {path}\n"
-                            f"  Auto-Copy nach {dest} fehlgeschlagen: {e}\n"
-                            f"Manueller Fix: cp '{path}' '{dest}' && retry."
+                            f"Deliverable path must be under {agent_prefix} or {sidecar_prefix}.\n"
+                            f"  Given:     {path}\n"
+                            f"  Auto-copy to {dest} failed: {e}\n"
+                            f"Manual fix: cp '{path}' '{dest}' && retry."
                         )
                 else:
                     raise UsageError(
-                        f"Deliverable-Pfad muss unter einem dieser Prefixe liegen:\n"
-                        f"  {agent_prefix}  (selbst erzeugte Dateien)\n"
-                        f"  {sidecar_prefix}  (mc pdf / mc verify Output)\n"
-                        f"  Gegeben: {path}\n\n"
-                        f"Fix-Optionen:\n"
-                        f"  (a) Datei hinkopieren: cp '{path}' '{agent_prefix}{filename}'\n"
-                        f"  (b) Nur Text: --type document --content \"<voller Text>\" (ohne --path)\n"
+                        f"Deliverable path must be under one of these prefixes:\n"
+                        f"  {agent_prefix}  (self-created files)\n"
+                        f"  {sidecar_prefix}  (mc pdf / mc verify output)\n"
+                        f"  Given: {path}\n\n"
+                        f"Fix options:\n"
+                        f"  (a) Copy the file over: cp '{path}' '{agent_prefix}{filename}'\n"
+                        f"  (b) Text only: --type document --content \"<full text>\" (without --path)\n"
                         f"  (c) URL: --type url --path 'https://...'"
                     )
-            # akzeptierter Prefix — durchlassen
+            # accepted prefix — let it through
         else:
-            # Relativer Pfad → auto-rewrite nach /deliverables/<task_id>/<rel>.
-            # Strip literal "./" prefix (nur das, nicht lstrip der alles frisst).
+            # Relative path → auto-rewrite to /deliverables/<task_id>/<rel>.
+            # Strip literal "./" prefix (only that, not an lstrip that eats everything).
             relative = path[2:] if path.startswith("./") else path
             source_relative = relative
-            # Legacy-Form ".mc-deliverables/<task_id>/foo" → extrahiere Dateiname
+            # Legacy form ".mc-deliverables/<task_id>/foo" → extract file name
             marker = f".mc-deliverables/{task_id}/"
             if marker in relative:
                 relative = relative.split(marker, 1)[1]
             else:
-                # Zonen-Prefix-Verdopplung (Task 3a17837f, 2026-07-13): Agent
-                # registriert bereits einen zonen-relativen Pfad wie
-                # "deliverables/<task_id>/foo" (Container) bzw.
+                # Zone prefix duplication (task 3a17837f, 2026-07-13): the agent
+                # already registers a zone-relative path such as
+                # "deliverables/<task_id>/foo" (container) or
                 # ".mc/deliverables/<task_id>/foo" / "~/.mc/deliverables/<task_id>/foo"
-                # (Host) — blindes os.path.join verdoppelt den Prefix. Strip
-                # analog zum Legacy-Marker, wenn er im Pfad vorkommt.
+                # (host) — a blind os.path.join duplicates the prefix. Strip
+                # analogously to the legacy marker if it occurs in the path.
                 zone_markers = (
                     f"deliverables/{task_id}/",
                     f".mc/deliverables/{task_id}/",
@@ -2568,32 +2623,32 @@ def _cmd_deliverable(args, client, cfg):
                         relative = relative.split(zone_marker, 1)[1]
                         break
             dest = _os.path.join(deliverables_root, relative)
-            # "Relativer Pfad im Workspace (bevorzugt)": die Datei liegt im
-            # CWD des Agenten — in die Deliverables-Zone KOPIEREN, nicht nur
-            # den Pfad umschreiben (sonst Phantom-Row, Vorfall 2026-07-12).
-            # Quelle bleibt der ungestrippte Pfad — die Datei liegt dort, wo
-            # der Agent sie tatsaechlich angegeben hat.
+            # "Relative path in the workspace (preferred)": the file lies in the
+            # agent's CWD — COPY it into the deliverables zone, do not just
+            # rewrite the path (otherwise phantom row, incident 2026-07-12).
+            # The source stays the unstripped path — the file lies where
+            # the agent actually specified it.
             if not _os.path.isfile(dest) and _os.path.isfile(source_relative):
                 _os.makedirs(_os.path.dirname(dest), exist_ok=True)
                 _shutil.copy2(source_relative, dest)
                 print(f"(auto-copied {source_relative} → {dest})", file=sys.stderr)
             path = dest
 
-        # Phantom-Guard (Horror-Forest-Vorfall 2026-07-12): ein Pfad in der
-        # eigenen Deliverables-Zone wurde bisher ungeprueft registriert — der
-        # Agent gab den ZIEL-Pfad an, ohne die Datei dorthin zu kopieren, und
-        # die UI lief in 404s. Registrierung nur wenn die Datei existiert.
-        # (Sidecar-Prefix /shared-deliverables/ bleibt ungeprueft: auf dem
-        # Host nicht gemountet, dort waere ein Existenz-Check falsch-negativ.)
+        # Phantom guard (horror forest incident 2026-07-12): a path in the
+        # own deliverables zone used to be registered unchecked — the
+        # agent gave the TARGET path without copying the file there, and
+        # the UI ran into 404s. Register only if the file exists.
+        # (The sidecar prefix /shared-deliverables/ stays unchecked: not mounted on the
+        # host, an existence check there would be a false negative.)
         if path and not is_url and path.startswith(agent_prefix) \
                 and not _os.path.isfile(path):
             raise UsageError(
-                f"Deliverable-Datei existiert nicht: {path}\n"
-                f"Registrierung abgebrochen (sonst zeigt die UI ins Leere).\n"
-                f"Fix-Optionen:\n"
-                f"  (a) Datei zuerst erzeugen/hinkopieren: cp <quelle> '{path}'\n"
-                f"  (b) Workspace-relativen Pfad angeben (wird auto-kopiert)\n"
-                f"  (c) Nur Text: --type document --content \"...\" (ohne --path)"
+                f"Deliverable file does not exist: {path}\n"
+                f"Registration aborted (otherwise the UI points into the void).\n"
+                f"Fix options:\n"
+                f"  (a) Create/copy the file first: cp <source> '{path}'\n"
+                f"  (b) Specify a workspace-relative path (is auto-copied)\n"
+                f"  (c) Text only: --type document --content \"...\" (without --path)"
             )
 
     body = {
@@ -2603,14 +2658,14 @@ def _cmd_deliverable(args, client, cfg):
         "description": args.description,
         "content": args.content,
         "is_reusable": args.reusable,
-        "task_id": str(task_id),  # Override fuer Backend-Resolver
+        "task_id": str(task_id),  # override for the backend resolver
     }
     from .errors import ClientError as _ClientError
     try:
         resp = client.request("POST", "/api/v1/agent/me/deliverable", body=body)
     except _ClientError as e:
         if "HTTP 404" in str(e):
-            # Altes Backend ohne /me/* — Fallback auf Board-scoped URL
+            # Old backend without /me/* — fallback to the board-scoped URL
             body.pop("task_id", None)
             resp = client.request(
                 "POST",
@@ -2625,7 +2680,7 @@ def _cmd_deliverable(args, client, cfg):
 
 def _add_deliverable_args(p):
     p.add_argument("--title", required=True)
-    p.add_argument("--path", help="Relativer Pfad im Workspace (bevorzugt)")
+    p.add_argument("--path", help="Relative path in the workspace (preferred)")
     p.add_argument(
         "--type",
         dest="type",
@@ -2633,24 +2688,24 @@ def _add_deliverable_args(p):
         default="file",
     )
     p.add_argument("--description")
-    p.add_argument("--content", help="Inline-Inhalt statt Datei")
-    p.add_argument("--reusable", action="store_true", help="Cross-Project wiederverwendbar")
+    p.add_argument("--content", help="Inline content instead of a file")
+    p.add_argument("--reusable", action="store_true", help="Reusable across projects")
 
 
 def _cmd_deliverable_get(args, client, cfg):
-    """Einzelnes Deliverable mit vollem content-Feld lesen.
+    """Read a single deliverable with the full content field.
 
-    Per default liefert der LIST-Endpoint (GET /deliverables) kein content —
-    Response-Size-Begrenzung. Dieser Command ist die kanonische Verifikations-
-    Route: nach dem Registrieren eines Deliverables kann der Agent den
-    gespeicherten Inhalt hier gegenchecken (content_length, content-Body) statt
-    spekulativ re-zu-registrieren.
+    By default the LIST endpoint (GET /deliverables) returns no content —
+    response size limit. This command is the canonical verification
+    route: after registering a deliverable the agent can double-check the
+    stored content here (content_length, content body) instead of
+    speculatively re-registering.
 
-    Nutzung:
+    Usage:
       mc deliverable-get <deliverable-uuid>
-      mc deliverable-get <uuid> --task <task-uuid>   # andere Task als die aktive
+      mc deliverable-get <uuid> --task <task-uuid>   # a different task than the active one
 
-    Returns JSON mit content + content_length + meta-fields.
+    Returns JSON with content + content_length + meta fields.
     """
     board_id, task_id = cfg.require_task_context()
     target_task = args.task or str(task_id)
@@ -2665,46 +2720,46 @@ def _cmd_deliverable_get(args, client, cfg):
 def _add_deliverable_get_args(p):
     p.add_argument(
         "deliverable_id",
-        help="UUID des Deliverables (aus POST /deliverables Response)",
+        help="UUID of the deliverable (from the POST /deliverables response)",
     )
     p.add_argument(
         "--task",
         default=None,
         help=(
-            "Optional: Task-UUID ueberschreiben (default: aktuelle Task aus "
-            "/tmp/mc-context.env). Nuetzlich wenn der Deliverable-Owner ein "
-            "anderer Task ist als der aktive — z.B. Boss liest ein Researcher-"
-            "Deliverable aus dem abgeschlossenen Research-Subtask."
+            "Optional: override the task UUID (default: current task from "
+            "/tmp/mc-context.env). Useful if the deliverable owner is a "
+            "different task than the active one — e.g. boss reads a researcher "
+            "deliverable from the finished research subtask."
         ),
     )
 
 
 def _cmd_verify(args, client, cfg):
-    """Visual Verification — Screenshots + Performance-Metriken via mc-playwright Service.
+    """Visual verification — screenshots + performance metrics via the mc-playwright service.
 
-    Nutzt den zentralen Playwright-Container im MC-Backend. Agents brauchen KEIN
-    eigenes Browser-Setup mehr (Bug 3 vom 2026-04-22 — Tester verbrachte 12+ Min
-    mit Chrome-Path-Suche).
+    Uses the central Playwright container in the MC backend. Agents need NO
+    browser setup of their own anymore (bug 3 of 2026-04-22 — a tester spent 12+ min
+    searching for the Chrome path).
 
-    Einfache Nutzung:
+    Simple usage:
       mc verify --url https://t2.argyelan.ch
       mc verify --url ... --viewports desktop,mobile,tablet --no-scroll
       mc verify --url ... --caption "Final check"
 
-    Eingeloggter Zustand + Interaktion (seit 2026-04-23):
-      # JWT direkt in localStorage setzen:
+    Logged-in state + interaction (since 2026-04-23):
+      # Set the JWT directly in localStorage:
       mc verify --url http://caddy/ --auth-token "$JWT"
 
-      # Login via Vault-Credential (credential_type=login, url gesetzt):
+      # Login via vault credential (credential_type=login, url set):
       mc verify --url http://caddy/ --login-as <credential-uuid>
 
-      # Modal oeffnen + auf Render warten + nur Viewport schiessen:
+      # Open a modal + wait for render + take only the viewport:
       mc verify --url http://caddy/ --auth-token "$JWT" \\
-        --click 'button:has-text("Neuer Auftrag")' \\
+        --click 'button:has-text("New task")' \\
         --wait-for '[data-testid="create-task-modal"]' \\
         --no-full-page
 
-      # Mehrere Clicks + Fills kombinieren (jedes Flag wiederholbar):
+      # Combine several clicks + fills (each flag repeatable):
       mc verify --url http://caddy/ \\
         --fill 'input[name=email]=mark@example.com' \\
         --fill 'input[name=password]=secret' \\
@@ -2713,15 +2768,15 @@ def _cmd_verify(args, client, cfg):
     board_id, task_id = cfg.require_task_context()
     viewports = [v.strip() for v in args.viewports.split(",") if v.strip()]
 
-    # Interaktionen aufbauen — Reihenfolge wie auf der Command-Line (argparse
-    # behaelt die Reihenfolge innerhalb einer Action-Liste, aber mischt sie
-    # nicht zwischen --click und --fill. Fuer komplexe Skripte sollte man den
-    # Endpoint direkt benutzen. Fuer 90% der Faelle reicht: zuerst fills, dann
-    # clicks, am Ende wait).
+    # Build the interactions — order as on the command line (argparse
+    # keeps the order within one action list, but does not mix them
+    # between --click and --fill. For complex scripts use the
+    # endpoint directly. For 90% of cases this is enough: fills first, then
+    # clicks, wait at the end).
     interactions: list[dict] = []
     for sel in (args.fill or []):
         if "=" not in sel:
-            raise UsageError(f"--fill braucht Form 'selector=value' (bekam: {sel!r})")
+            raise UsageError(f"--fill needs the form 'selector=value' (got: {sel!r})")
         selector, value = sel.split("=", 1)
         interactions.append({"action": "fill", "selector": selector, "value": value})
     for sel in (args.click or []):
@@ -2758,19 +2813,19 @@ def _cmd_verify(args, client, cfg):
 
 
 def _cmd_pdf(args, client, cfg):
-    """Markdown/HTML → PDF via mc-playwright Sidecar. Zero local setup.
+    """Markdown/HTML → PDF via the mc-playwright sidecar. Zero local setup.
 
-    Warum nicht selbst chromium/puppeteer installieren: der Agent-Container
-    ist x86-Linux-Image unter Rosetta auf Mac M4 (ARM). Jedes lokal
-    runtergeladene Chrome-Binary scheitert an `rosetta error: failed to open
-    elf`. Der mc-playwright Sidecar laeuft ARM-nativ — `mc pdf` ist die
-    sichere Alternative.
+    Why not install chromium/puppeteer yourself: the agent container
+    is an x86 Linux image under Rosetta on a Mac M4 (ARM). Every locally
+    downloaded Chrome binary fails with `rosetta error: failed to open
+    elf`. The mc-playwright sidecar runs ARM-native — `mc pdf` is the
+    safe alternative.
 
-    Input: Markdown aus Datei (`--file`) oder stdin (`-`).
-    Output: PDF als TaskDeliverable automatisch registriert, Deliverable-ID
-    wird im Response zurueckgegeben (fuer `mc telegram --file <id>`).
+    Input: markdown from a file (`--file`) or stdin (`-`).
+    Output: PDF automatically registered as a TaskDeliverable, the deliverable ID
+    is returned in the response (for `mc telegram --file <id>`).
 
-    Beispiele:
+    Examples:
       mc pdf --title "Q1 Report" --file report.md
       cat report.md | mc pdf --title "Q1 Report" -
       mc pdf --title "Report" --file report.md --filename-prefix q1-report
@@ -2784,16 +2839,16 @@ def _cmd_pdf(args, client, cfg):
             with open(args.file, "r", encoding="utf-8") as f:
                 markdown = f.read()
         except OSError as e:
-            raise UsageError(f"Markdown-Datei nicht lesbar: {args.file} ({e})")
+            raise UsageError(f"Markdown file not readable: {args.file} ({e})")
     else:
         raise UsageError(
-            "Kein Markdown-Input. Nutze --file <pfad.md> oder pipe via stdin (--file -)."
+            "No markdown input. Use --file <path.md> or pipe via stdin (--file -)."
         )
 
     if not markdown.strip():
-        raise UsageError("Markdown-Input ist leer.")
+        raise UsageError("Markdown input is empty.")
 
-    # Task-Context: optional — Backend resolviert via spawn_session_key wenn nicht gesetzt
+    # Task context: optional — the backend resolves via spawn_session_key if not set
     try:
         board_id, task_id = cfg.require_task_context()
     except Exception:
@@ -2805,7 +2860,7 @@ def _cmd_pdf(args, client, cfg):
         "filename_prefix": args.filename_prefix or "report",
     }
     if task_id:
-        body["task_id"] = str(task_id)  # Override fuer Backend-Resolver
+        body["task_id"] = str(task_id)  # override for the backend resolver
     if args.description:
         body["description"] = args.description
     if args.custom_css:
@@ -2813,14 +2868,14 @@ def _cmd_pdf(args, client, cfg):
             with open(args.custom_css, "r", encoding="utf-8") as f:
                 body["custom_css"] = f.read()
         except OSError as e:
-            raise UsageError(f"CSS-Datei nicht lesbar: {args.custom_css} ({e})")
+            raise UsageError(f"CSS file not readable: {args.custom_css} ({e})")
 
     from .errors import ClientError as _ClientError
     try:
         resp = client.request("POST", "/api/v1/agent/me/pdf", body=body)
     except _ClientError as e:
         if "HTTP 404" in str(e) and board_id and task_id:
-            # Altes Backend ohne /me/* — Fallback auf Board-scoped URL
+            # Old backend without /me/* — fallback to the board-scoped URL
             body.pop("task_id", None)
             resp = client.request(
                 "POST",
@@ -2834,109 +2889,109 @@ def _cmd_pdf(args, client, cfg):
 
 
 def _add_pdf_args(p):
-    p.add_argument("--title", required=True, help="PDF-Titel (erscheint im Dokument-Header)")
+    p.add_argument("--title", required=True, help="PDF title (appears in the document header)")
     p.add_argument(
         "--file",
         default=None,
-        help="Pfad zur Markdown-Datei, oder '-' fuer stdin",
+        help="Path to the markdown file, or '-' for stdin",
     )
     p.add_argument(
         "--filename-prefix",
         dest="filename_prefix",
         default="report",
-        help="Dateiname-Prefix (default: 'report' → report.pdf)",
+        help="File name prefix (default: 'report' → report.pdf)",
     )
-    p.add_argument("--description", help="Beschreibung fuer das Deliverable-Listing")
+    p.add_argument("--description", help="Description for the deliverable listing")
     p.add_argument(
         "--custom-css",
         dest="custom_css",
-        help="Optional: Pfad zu custom CSS-Datei (wird zum Default-Stylesheet dazu geladen)",
+        help="Optional: path to a custom CSS file (loaded in addition to the default stylesheet)",
     )
 
 
 def _add_verify_args(p):
-    p.add_argument("--url", required=True, help="Target-URL (https://...)")
+    p.add_argument("--url", required=True, help="Target URL (https://...)")
     p.add_argument(
         "--viewports",
         default="desktop,mobile",
-        help="Komma-separiert: desktop|mobile|tablet (default: desktop,mobile)",
+        help="Comma-separated: desktop|mobile|tablet (default: desktop,mobile)",
     )
-    p.add_argument("--no-scroll", action="store_true", help="keine Scroll-Positionen")
-    p.add_argument("--no-metrics", action="store_true", help="keine Performance-Metriken")
+    p.add_argument("--no-scroll", action="store_true", help="no scroll positions")
+    p.add_argument("--no-metrics", action="store_true", help="no performance metrics")
     p.add_argument(
         "--no-telegram", action="store_true",
-        help="Screenshots NICHT an Reports-Telegram senden (nur als Deliverable speichern)",
+        help="Do NOT send screenshots to the reports Telegram (only save as a deliverable)",
     )
-    p.add_argument("--caption", help="HTML-Caption fuer erstes Telegram-Bild")
-    # --- Interaktions-Mode ----------------------------------------------------
+    p.add_argument("--caption", help="HTML caption for the first Telegram image")
+    # --- Interaction mode -----------------------------------------------------
     p.add_argument(
         "--auth-token",
-        help="JWT wird als localStorage['mc_auth_token'] gesetzt vor navigate (fuer MC UI eingeloggt).",
+        help="JWT is set as localStorage['mc_auth_token'] before navigate (logged in to the MC UI).",
     )
     p.add_argument(
         "--login-as",
-        help="Credential-UUID aus Vault (type=login, url gesetzt). Backend resolved und macht Form-Login.",
+        help="Credential UUID from the vault (type=login, url set). The backend resolves it and does the form login.",
     )
     p.add_argument(
         "--click",
         action="append",
-        help="CSS-Selector — wird vor Screenshot geklickt. Wiederholbar fuer mehrere Clicks.",
+        help="CSS selector — clicked before the screenshot. Repeatable for several clicks.",
     )
     p.add_argument(
         "--fill",
         action="append",
-        help="Form-Fill als 'selector=value'. Wiederholbar. Wird VOR --click ausgefuehrt.",
+        help="Form fill as 'selector=value'. Repeatable. Executed BEFORE --click.",
     )
     p.add_argument(
         "--wait-for",
-        help="CSS-Selector — wartet bis sichtbar nach Navigate+Interactions, vor Screenshot.",
+        help="CSS selector — waits until visible after navigate+interactions, before the screenshot.",
     )
     p.add_argument(
         "--no-full-page",
         action="store_true",
-        help="Nur Viewport schiessen (nicht full-page). Sinnvoll fuer Modal-only Shots.",
+        help="Take only the viewport (not full-page). Useful for modal-only shots.",
     )
     p.add_argument(
         "--force-telegram-resend",
         action="store_true",
-        help="Sendet Screenshots an Telegram auch wenn diese Task schon einen "
-             "visual-verify Telegram-Send hatte. Default: per-task Dedup "
-             "(24h TTL) verhindert Duplikate bei mehreren Selbst-Verify-Runs.",
+        help="Sends screenshots to Telegram even if this task already had a "
+             "visual-verify Telegram send. Default: per-task dedup "
+             "(24h TTL) prevents duplicates across several self-verify runs.",
     )
 
 
-# Endpoint-Kette fuer den Operator-Report, neuestes zuerst. Es gibt KEINEN
-# automatischen Fallback-Mechanismus im Client — die `endpoints`-Tupel der
-# CommandSpecs sind reine Introspektion (backend/tests/test_mc_cli_endpoints.py);
-# das 404-Hopping lebt bewusst hand-codiert im Handler (gleiches Muster wie
-# `mc pdf` / `mc deliverable`). HTTP 404 = Backend kennt die Route noch nicht
-# -> naechster Eintrag; jeder andere Fehler propagiert sofort.
+# Endpoint chain for the operator report, newest first. There is NO
+# automatic fallback mechanism in the client — the `endpoints` tuples of the
+# CommandSpecs are pure introspection (backend/tests/test_mc_cli_endpoints.py);
+# the 404 hopping deliberately lives hand-coded in the handler (same pattern as
+# `mc pdf` / `mc deliverable`). HTTP 404 = the backend does not know the route yet
+# -> next entry; every other error propagates immediately.
 _REPORT_ENDPOINT_CHAIN = (
-    "/api/v1/agent/me/report",      # kanonisch, kanal-neutral (neues Backend)
-    "/api/v1/agent/me/telegram",    # Alias-Route (aelteres Backend ohne /me/report)
-    "/api/v1/agent/telegram/send",  # aeltestes Backend ohne /me/*
+    "/api/v1/agent/me/report",      # canonical, channel-neutral (new backend)
+    "/api/v1/agent/me/telegram",    # alias route (older backend without /me/report)
+    "/api/v1/agent/telegram/send",  # oldest backend without /me/*
 )
 
 
 def _cmd_report(args, client, cfg):
-    """Sende einen strukturierten Report an den Operator — wohin (Telegram,
-    Slack, …), entscheidet die Server-Konfiguration, nicht der Agent.
+    """Send a structured report to the operator — where it goes (Telegram,
+    Slack, …) is decided by the server configuration, not by the agent.
 
-    Ein Handler fuer zwei Verben: `mc report` (kanonisch) und `mc telegram`
-    (historischer Alias — laufende Agent-Sessions kennen nur den alten Namen).
+    One handler for two verbs: `mc report` (canonical) and `mc telegram`
+    (historical alias — running agent sessions only know the old name).
 
-    Text kommt als Positional-Arg ODER via stdin (bei `-` oder leerem arg). Unterstuetzt
-    HTML-Tags: <b>fett</b>, <i>kursiv</i>, <code>code</code>, <a href="...">link</a>.
+    Text comes as a positional arg OR via stdin (for `-` or an empty arg). Supports
+    HTML tags: <b>bold</b>, <i>italic</i>, <code>code</code>, <a href="...">link</a>.
 
-    Nutzung fuer Info-Delivery am Task-Ende — NICHT fuer Status-Spam.
+    Use for info delivery at task end — NOT for status spam.
 
-    Task-Context: Im Subagent-Dispatch-Modus haben Worker keinen `current_task_id`
-    im Agent-Record. Die CLI liest die Task-ID aus /tmp/mc-context.env (wird von
-    poll.sh beim Dispatch gesetzt) und schickt sie als `task_id` mit — damit das
-    Backend das Report-Sent-Flag auf dem korrekten Task setzen kann.
+    Task context: in subagent dispatch mode workers have no `current_task_id`
+    in the agent record. The CLI reads the task ID from /tmp/mc-context.env (set by
+    poll.sh at dispatch) and sends it along as `task_id` — so that the
+    backend can set the report-sent flag on the correct task.
     """
-    # argparse setzt dest="command" auf den aufgerufenen Verb-Namen — so nennen
-    # Fehlermeldungen das Verb, das der Agent tatsaechlich getippt hat.
+    # argparse sets dest="command" to the called verb name — this way
+    # error messages name the verb the agent actually typed.
     verb = getattr(args, "command", None) or "report"
     # Same convention as every other prose verb (resolve_text_arg) — this one
     # had it first, hand-rolled; sharing it is what stops the two drifting.
@@ -2948,28 +3003,28 @@ def _cmd_report(args, client, cfg):
     vault_path = getattr(args, "vault_path", None)
     if sum(1 for v in (photo_id, file_id, vault_path) if v) > 1:
         raise UsageError(
-            "--photo, --file und --vault-path schliessen sich aus. "
-            "Nutze EINEN von ihnen."
+            "--photo, --file and --vault-path are mutually exclusive. "
+            "Use ONE of them."
         )
     if photo_id:
-        # Photo-Anhang via Screenshot-Deliverable. Backend macht sendPhoto
-        # statt sendMessage und nimmt text als Caption (1024 Zeichen Telegram-Limit).
+        # Photo attachment via screenshot deliverable. The backend does sendPhoto
+        # instead of sendMessage and takes text as the caption (1024 character Telegram limit).
         body["deliverable_id"] = photo_id
     elif file_id:
-        # File-Anhang (PDF/Office/ZIP/...) via beliebiges Deliverable mit Pfad.
-        # Backend macht sendDocument (keine Kompression, max 50 MB).
+        # File attachment (PDF/Office/ZIP/...) via any deliverable with a path.
+        # The backend does sendDocument (no compression, max 50 MB).
         body["document_deliverable_id"] = file_id
     elif vault_path:
-        # Ad-hoc-Anhang via Vault-Wrapper-Pfad (aus `mc vault-search`) — fuer
-        # Dateien OHNE Task/Deliverable. Das API-Feld existiert seit dem
-        # Voice-Concierge; das Backend loest den Wrapper zur Binary auf.
+        # Ad-hoc attachment via vault wrapper path (from `mc vault-search`) — for
+        # files WITHOUT a task/deliverable. The API field has existed since the
+        # voice concierge; the backend resolves the wrapper to the binary.
         body["vault_path"] = vault_path
     try:
         _, task_id = cfg.require_task_context()
         body["task_id"] = str(task_id)
     except Exception:
-        # Kein Task-Context verfuegbar (z.B. Board-Lead-Session ohne poll) — Backend
-        # faellt zurueck auf agent.current_task_id.
+        # No task context available (e.g. board lead session without poll) — the backend
+        # falls back to agent.current_task_id.
         pass
 
     from .errors import ClientError as _ClientError
@@ -2986,21 +3041,21 @@ def _cmd_report(args, client, cfg):
     return 0
 
 
-# Historischer Name — Tests und aeltere Imports referenzieren ihn direkt.
+# Historical name — tests and older imports reference it directly.
 _cmd_telegram = _cmd_report
 
 
 def _add_report_args(p, *, verb="report"):
-    """Argumente fuer `mc report` und den Alias `mc telegram` — EIN Builder,
-    damit die beiden Verben nie auseinanderdriften. `verb` steuert nur die
-    Beispiele in den Help-Texten."""
+    """Arguments for `mc report` and the alias `mc telegram` — ONE builder,
+    so that the two verbs never drift apart. `verb` only controls the
+    examples in the help texts."""
     p.add_argument(
         "text",
         nargs="?",
         default=None,
         help=(
-            "Report-Text (HTML erlaubt: <b>, <i>, <code>, <a>). "
-            "Leer lassen oder '-' um via stdin zu lesen."
+            "Report text (HTML allowed: <b>, <i>, <code>, <a>). "
+            "Leave empty or '-' to read from stdin."
         ),
     )
     p.add_argument(
@@ -3008,10 +3063,10 @@ def _add_report_args(p, *, verb="report"):
         default=None,
         metavar="DELIVERABLE_ID",
         help=(
-            "Optional: Screenshot-Deliverable als Bild anhaengen "
-            "(text wird zur Caption; bei Telegram 1024 Zeichen Caption-Limit). "
-            "Deliverable muss type=screenshot sein und ein resolvable File haben. "
-            f"Beispiel: mc {verb} \"Caption\" --photo <deliverable-uuid>"
+            "Optional: attach a screenshot deliverable as an image "
+            "(text becomes the caption; Telegram has a 1024 character caption limit). "
+            "The deliverable must be type=screenshot and have a resolvable file. "
+            f"Example: mc {verb} \"Caption\" --photo <deliverable-uuid>"
         ),
     )
     p.add_argument(
@@ -3019,23 +3074,23 @@ def _add_report_args(p, *, verb="report"):
         default=None,
         metavar="DELIVERABLE_ID",
         help=(
-            "Optional: Datei (PDF/Excel/PowerPoint/Word/ZIP/...) als Dokument "
-            "anhaengen — keine Kompression, max 50 MB. text wird zur Caption "
-            "(bei Telegram 1024 Zeichen Caption-Limit). Deliverable muss einen "
-            "File-Pfad haben (type != url, type != data). Mutex zu --photo. "
-            f"Beispiel: mc {verb} \"Q1 Report anbei\" --file <deliverable-uuid>"
+            "Optional: attach a file (PDF/Excel/PowerPoint/Word/ZIP/...) as a document "
+            "— no compression, max 50 MB. text becomes the caption "
+            "(Telegram has a 1024 character caption limit). The deliverable must have a "
+            "file path (type != url, type != data). Mutually exclusive with --photo. "
+            f"Example: mc {verb} \"Q1 report attached\" --file <deliverable-uuid>"
         ),
     )
     p.add_argument(
         "--vault-path",
         dest="vault_path",
         default=None,
-        metavar="WRAPPER_PFAD",
+        metavar="WRAPPER_PATH",
         help=(
-            "Optional: Datei via Vault-Wrapper-Pfad anhaengen (relativer Pfad "
-            "aus `mc vault-search`, z.B. 'wrappers/files/report.md') — fuer "
-            "Ad-hoc-Dateien OHNE Deliverable/Task. Mutex zu --photo/--file. "
-            f"Beispiel: mc {verb} \"Datei anbei\" --vault-path wrappers/files/x.md"
+            "Optional: attach a file via vault wrapper path (relative path "
+            "from `mc vault-search`, e.g. 'wrappers/files/report.md') — for "
+            "ad-hoc files WITHOUT a deliverable/task. Mutually exclusive with --photo/--file. "
+            f"Example: mc {verb} \"File attached\" --vault-path wrappers/files/x.md"
         ),
     )
 
@@ -3070,35 +3125,35 @@ def _add_memory_args(p):
 # ── Recovery (ADR-024) ────────────────────────────────────────────────────
 
 def _cmd_recover(args, client, cfg):
-    """Agent-initiated recovery — holt den aktuellen Task-Prompt + Recovery-
-    Context vom Backend und gibt den Prompt auf stdout aus. Generiert eine
-    frische dispatch_attempt_id, aber mutiert KEINEN Task-Status.
+    """Agent-initiated recovery — fetches the current task prompt + recovery
+    context from the backend and prints the prompt to stdout. Generates a
+    fresh dispatch_attempt_id, but mutates NO task status.
 
-    Schreibt auch /tmp/mc-context.env mit TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID
-    damit nachfolgende `mc ack`/`mc done`-Calls den korrekten Header senden.
+    Also writes /tmp/mc-context.env with TASK_ID/BOARD_ID/X_DISPATCH_ATTEMPT_ID
+    so that subsequent `mc ack`/`mc done` calls send the correct header.
 
-    Fallunterscheidung heilen/ablehnen (W5-E-Nacharbeit, 11.09.2026,
-    Spiegel zu _cmd_ack): recover schreibt die aktuelle Attempt-ID der
-    aktiven Karte ins Context-File — ein ZOMBIE-Run kann sich damit OHNE
-    jeden anderen Call neu scharf machen. Halte ich DIESE Karte bereits
-    mit einem eigenen Header (cfg.context_task_id == task['id']) und sie
-    wurde unter mir neu dispatcht (Attempt-ID differiert, z.B.
-    poll_orphan_run), wird die neue ID NICHT uebernommen — UsageError
-    mit beiden IDs. Anderer Task (context_task_id != task['id']): mein
-    Header sagt nichts ueber die Karte, Fortschreibung ist die Heilung.
+    Case distinction heal/reject (W5-E follow-up, 2026-09-11,
+    mirror of _cmd_ack): recover writes the current attempt ID of the
+    active card into the context file — a ZOMBIE run could thereby re-arm itself WITHOUT
+    any other call. If I already hold THIS card
+    with an own header (cfg.context_task_id == task['id']) and it
+    was re-dispatched under me (attempt ID differs, e.g.
+    poll_orphan_run), the new ID is NOT adopted — UsageError
+    with both IDs. Different task (context_task_id != task['id']): my
+    header says nothing about the card, updating is the cure.
 
-    `mc park` ist hier bewusst NICHT angepasst: dort ist der Rebind auf
-    die Ziel-Attempt-ID semantisch berechtigt (Lead-Werkzeug, das fremde
-    Karten zurueckstellt — der Lead WILL auf der Ziel-Karte handeln).
+    `mc park` is deliberately NOT adjusted here: there the rebind to
+    the target attempt ID is semantically justified (lead tool that parks foreign
+    cards — the lead WANTS to act on the target card).
 
-    Nutzen:
-    - Nach Container/Session-Restart: `mc recover` zeigt dir wo du warst
-    - Wenn du unsicher bist welcher Task gerade laeuft
+    Use cases:
+    - After a container/session restart: `mc recover` shows you where you were
+    - If you are unsure which task is currently running
     """
     resp = client.request("GET", "/api/v1/agent/me/active-task-recovery")
     active = resp.get("active") if isinstance(resp, dict) else None
     if not active:
-        print("Kein aktiver Task — du bist frei.", file=sys.stderr)
+        print("No active task — you are free.", file=sys.stderr)
         return 0
     task = resp["task"]
     if (
@@ -3109,61 +3164,61 @@ def _cmd_recover(args, client, cfg):
         and task.get("dispatch_attempt_id") != cfg.dispatch_attempt_id
     ):
         raise UsageError(
-            f"Task {task.get('id')} wurde neu dispatcht, seit du ihn "
-            f"haeltst: deine Attempt-ID ist {cfg.dispatch_attempt_id!r}, "
-            f"aktuell ist {task.get('dispatch_attempt_id')!r}. Dein Run ist "
-            "veraltet — arbeite nicht auf dieser Karte weiter; starte einen "
-            "frischen Run oder melde dich beim Operator (`mc blocked`)."
+            f"Task {task.get('id')} was re-dispatched since you started "
+            f"holding it: your attempt ID is {cfg.dispatch_attempt_id!r}, "
+            f"currently it is {task.get('dispatch_attempt_id')!r}. Your run is "
+            "stale — do not keep working on this card; start a "
+            "fresh run or contact the operator (`mc blocked`)."
         )
-    # Context-File so schreiben dass nachfolgende mc-Calls den Header setzen
-    # koennen. poll.sh schreibt diese Datei normalerweise bei new_task —
-    # beim manuellen `mc recover` ausserhalb von poll.sh muss der CLI das
-    # selbst tun. W5: ueber _write_context_file (MC_CONTEXT_ENV_PATH, 0600
-    # auf Pro-Agent-Pfaden) statt hartcodiertem /tmp-Literal.
+    # Write the context file so that subsequent mc calls can set the
+    # header. poll.sh normally writes this file at new_task —
+    # for a manual `mc recover` outside poll.sh the CLI has to do it
+    # itself. W5: via _write_context_file (MC_CONTEXT_ENV_PATH, 0600
+    # on per-agent paths) instead of a hard-coded /tmp literal.
     ctx_path = _write_context_file(
         task_id=task["id"],
         board_id=task.get("board_id") or "",
         attempt_id=task.get("dispatch_attempt_id") or "",
     )
-    # Prompt auf stdout (agent liest das) — kein JSON-Wrapping
-    print(f"# Recovery-Prompt fuer Task {task['id']}")
+    # Prompt to stdout (the agent reads it) — no JSON wrapping
+    print(f"# Recovery prompt for task {task['id']}")
     print(f"# Title: {task['title']}  |  Status: {task.get('status', '?')}")
     print(f"# dispatch_attempt_id: {task['dispatch_attempt_id']}")
-    print(f"# Context-File: {ctx_path} aktualisiert")
-    # Der Prompt sagt dir WAS zu tun ist, nicht was schon besprochen wurde.
-    # Genau hier — direkt nach einem Restart — braucht der Agent den Zeiger
-    # auf den Gespraechsverlauf, sonst kennt er das Verb nie.
-    print("# Gespraechsverlauf nachlesen: `mc thread` (read-only, ackt nichts)")
+    print(f"# Context file: {ctx_path} updated")
+    # The prompt tells you WHAT to do, not what has already been discussed.
+    # Exactly here — right after a restart — the agent needs the pointer
+    # to the conversation history, otherwise it never learns the verb.
+    print("# Read back the conversation: `mc thread` (read-only, acks nothing)")
     print()
     print(task["prompt"])
     return 0
 
 
 def _add_recover_args(p):
-    pass  # keine args — nur GET
+    pass  # no args — GET only
 
 
 # ── Self-Lookup ──────────────────────────────────────────────────────────
 
 def _cmd_me(args, client, cfg):
-    """Eigene Agent-Info abrufen (id, role, scopes, current_task, cli_skills/plugins).
+    """Fetch your own agent info (id, role, scopes, current_task, cli_skills/plugins).
 
-    Kanonischer Weg um sich zu orientieren statt GET /agent/agents/<id> (existiert
-    nicht) oder /agent/me mit tippen Variationen durchzuprobieren. Jede Agent-Auth
-    reicht, keine spezielle Scope-Anforderung.
+    Canonical way to orient yourself instead of GET /agent/agents/<id> (does not
+    exist) or trying variations of /agent/me by typing. Any agent auth
+    is enough, no special scope requirement.
 
-    Nutzung:
+    Usage:
       mc me
 
-    Returns: JSON mit id, name, role, is_board_lead, board_id, agent_runtime,
+    Returns: JSON with id, name, role, is_board_lead, board_id, agent_runtime,
     scopes, cli_skills, cli_plugins, skill_filter, current_task, provision_status.
     """
     resp = client.request("GET", "/api/v1/agent/me")
-    # NICHT ueber _emit() — dessen dict-mit-"id"-Kurzform wuerde hier nur die
-    # eigene Agent-UUID drucken (das Response-Dict hat "id" wie jede Resource).
-    # `mc me` verspricht seit je her vollen JSON-Output (Tipp oben: `mc me |
-    # jq -r .current_task.id`), und der omp-Bridge task_is_active()-Check
-    # (docker/omp-bridge/bridge.py) parst current_task aus genau diesem Output.
+    # NOT via _emit() — its dict-with-"id" short form would only print the
+    # agent's own UUID here (the response dict has "id" like every resource).
+    # `mc me` has always promised the full JSON output (tip above: `mc me |
+    # jq -r .current_task.id`), and the omp bridge task_is_active() check
+    # (docker/omp-bridge/bridge.py) parses current_task from exactly this output.
     if resp is not None:
         print(json.dumps(resp, indent=2, default=str))
     return 0
@@ -3188,8 +3243,8 @@ def _discovery_board_id(client: Client, cfg: Config, verb: str) -> str:
     board_id = me.get("board_id") if isinstance(me, dict) else None
     if not board_id:
         raise UsageError(
-            f"`mc {verb}` braucht ein Board — BOARD_ID ist nicht gesetzt und "
-            "/api/v1/agent/me liefert keins."
+            f"`mc {verb}` needs a board — BOARD_ID is not set and "
+            "/api/v1/agent/me returns none."
         )
     return board_id
 
@@ -3243,7 +3298,7 @@ def _resolve_project_id(needle: str, client: Client, cfg: Config) -> str:
     projects = resp if isinstance(resp, list) else resp.get("projects", [])
     low = needle.strip().lower()
     if not low:
-        raise UsageError("Projekt fehlt: `mc project <id-oder-name>` — Liste: `mc projects`.")
+        raise UsageError("Project missing: `mc project <id-or-name>` — list: `mc projects`.")
     exact = [p for p in projects if (p.get("name") or "").lower() == low]
     matches = exact or [
         p for p in projects
@@ -3253,8 +3308,8 @@ def _resolve_project_id(needle: str, client: Client, cfg: Config) -> str:
         return str(matches[0]["id"])
     names = ", ".join(sorted(p.get("name") or "?" for p in (matches or projects)))
     if not matches:
-        raise UsageError(f"Kein Projekt '{needle}' auf diesem Board. Vorhanden: {names or '(keine)'}")
-    raise UsageError(f"'{needle}' ist mehrdeutig: {names} — nimm die ID aus `mc projects`.")
+        raise UsageError(f"No project '{needle}' on this board. Available: {names or '(none)'}")
+    raise UsageError(f"'{needle}' is ambiguous: {names} — take the ID from `mc projects`.")
 
 
 def _cmd_project(args, client, cfg):
@@ -3543,10 +3598,10 @@ def _add_ext_args(p):
 # ── Plugin Management (Board Lead) ───────────────────────────────────────
 
 def _resolve_target_agent_id(name_or_id: str, client: Client, cfg: Config) -> str:
-    """Akzeptiert UUID oder Agent-Name (case-insensitive), returniert UUID als str.
+    """Accepts a UUID or agent name (case-insensitive), returns the UUID as str.
 
-    Suche im aktuellen Board (aus cfg). Raise UsageError wenn nichts oder
-    mehreres matched.
+    Searches the current board (from cfg). Raises UsageError if nothing or
+    several match.
     """
     import re
     _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -3561,23 +3616,23 @@ def _resolve_target_agent_id(name_or_id: str, client: Client, cfg: Config) -> st
     if not matches:
         available = sorted(a.get("name", "") for a in agents)
         raise UsageError(
-            f"Agent '{name_or_id}' nicht im Board gefunden. "
-            f"Verfuegbar: {', '.join(available) or '(keine)'}"
+            f"Agent '{name_or_id}' not found on the board. "
+            f"Available: {', '.join(available) or '(none)'}"
         )
     if len(matches) > 1:
         raise UsageError(
-            f"Mehrere Agents mit Name '{name_or_id}' — nutze die UUID stattdessen."
+            f"Several agents named '{name_or_id}' — use the UUID instead."
         )
     return matches[0]["id"]
 
 
 def _cmd_plugin_list(args, client, cfg):
-    """Alle im shared cache installierten Plugins auflisten (was du zuweisen kannst).
+    """List all plugins installed in the shared cache (what you can assign).
 
-    Nutzung:
+    Usage:
       mc plugin-list
 
-    Nur fuer Board Leads (agents:manage + is_board_lead=true).
+    Board leads only (agents:manage + is_board_lead=true).
     """
     resp = client.request("GET", "/api/v1/agent/plugins")
     _emit(resp)
@@ -3589,9 +3644,9 @@ def _add_plugin_list_args(p):
 
 
 def _cmd_plugin_show(args, client, cfg):
-    """Aktuelle Plugin-Allowlist eines Worker-Agents anzeigen.
+    """Show the current plugin allowlist of a worker agent.
 
-    Nutzung:
+    Usage:
       mc plugin-show <agent-name-or-uuid>
 
     Return: agent_id, agent_name, cli_plugins (null/[]/list).
@@ -3603,29 +3658,29 @@ def _cmd_plugin_show(args, client, cfg):
 
 
 def _add_plugin_show_args(p):
-    p.add_argument("agent", help="Agent-Name (z.B. Davinci) oder UUID")
+    p.add_argument("agent", help="Agent name (e.g. 'researcher') or UUID")
 
 
 def _cmd_plugin_assign(args, client, cfg):
-    """Plugin-Allowlist eines Workers setzen (replace, nicht merge).
+    """Set a worker's plugin allowlist (replace, not merge).
 
-    Nutzung:
+    Usage:
       mc plugin-assign <agent> [<plugin-key> ...]
-      mc plugin-assign <agent> --all              # null = alle installierten
-      mc plugin-assign <agent> --none             # [] = keine
+      mc plugin-assign <agent> --all              # null = all installed
+      mc plugin-assign <agent> --none             # [] = none
       mc plugin-assign <agent> plugin1 plugin2 --restart
 
-    Das ersetzt die ganze Allowlist. Wenn du EIN Plugin ergaenzen willst:
-    erst `mc plugin-show <agent>` → cli_plugins kopieren → neuen Key anhaengen
+    This replaces the whole allowlist. If you want to ADD one plugin:
+    first `mc plugin-show <agent>` → copy cli_plugins → append the new key
     → `mc plugin-assign ...`.
 
-    --restart (optional): Worker-Session neu starten damit Plugins sofort
-    aktiv sind. ACHTUNG: laufender Task-Kontext geht verloren.
+    --restart (optional): restart the worker session so the plugins are
+    active immediately. WARNING: the running task context is lost.
     """
     target_id = _resolve_target_agent_id(args.agent, client, cfg)
 
     if args.all_plugins and args.no_plugins:
-        raise UsageError("--all und --none schliessen sich aus")
+        raise UsageError("--all and --none are mutually exclusive")
     if args.all_plugins:
         plugins: list[str] | None = None
     elif args.no_plugins:
@@ -3634,7 +3689,7 @@ def _cmd_plugin_assign(args, client, cfg):
         plugins = list(args.plugins)
     else:
         raise UsageError(
-            "Gib Plugin-Keys an, oder --all (alle installierten) / --none (keine)."
+            "Specify plugin keys, or --all (all installed) / --none (none)."
         )
 
     body = {"cli_plugins": plugins, "restart_worker": args.restart}
@@ -3644,40 +3699,40 @@ def _cmd_plugin_assign(args, client, cfg):
 
 
 def _add_plugin_assign_args(p):
-    p.add_argument("agent", help="Agent-Name (z.B. Davinci) oder UUID")
+    p.add_argument("agent", help="Agent name (e.g. 'researcher') or UUID")
     p.add_argument(
         "plugins",
         nargs="*",
-        help="Plugin-Keys (z.B. superpowers@claude-plugins-official) — explizite Allowlist",
+        help="Plugin keys (e.g. superpowers@claude-plugins-official) — explicit allowlist",
     )
     p.add_argument(
         "--all",
         dest="all_plugins",
         action="store_true",
-        help="cli_plugins=null → Worker bekommt alle installierten Plugins",
+        help="cli_plugins=null → the worker gets all installed plugins",
     )
     p.add_argument(
         "--none",
         dest="no_plugins",
         action="store_true",
-        help="cli_plugins=[] → Worker bekommt keine Plugins",
+        help="cli_plugins=[] → the worker gets no plugins",
     )
     p.add_argument(
         "--restart",
         action="store_true",
-        help="Nach Zuweisung Worker-Session neu starten (Plugins sofort aktiv — Task-Kontext weg)",
+        help="Restart the worker session after assignment (plugins active immediately — task context lost)",
     )
 
 
 def _cmd_plugin_unassign(args, client, cfg):
-    """Ein Plugin aus der Allowlist eines Workers entfernen (erhaltend).
+    """Remove one plugin from a worker's allowlist (preserving).
 
-    Nutzung:
+    Usage:
       mc plugin-unassign <agent> <plugin-key> [--restart]
 
-    Macht intern: GET current cli_plugins → filter → PATCH. Wenn cli_plugins
-    aktuell `null` ist (= alle) wird das gewuenschte Plugin entfernt indem
-    eine explizite Liste ALLER anderen Plugins gesetzt wird.
+    Internally: GET current cli_plugins → filter → PATCH. If cli_plugins
+    is currently `null` (= all), the desired plugin is removed by
+    setting an explicit list of ALL other plugins.
     """
     target_id = _resolve_target_agent_id(args.agent, client, cfg)
 
@@ -3685,17 +3740,17 @@ def _cmd_plugin_unassign(args, client, cfg):
     cli_plugins = current.get("cli_plugins")
 
     if cli_plugins is None:
-        # Worker hat "alle installierten" — expand to explicit list minus target
+        # Worker has "all installed" — expand to explicit list minus target
         all_installed = client.request("GET", "/api/v1/agent/plugins")
         keys = [p["key"] for p in all_installed.get("plugins", [])]
         new_list = [k for k in keys if k != args.plugin]
     elif cli_plugins == []:
-        # Hatte sowieso keine, nichts zu tun
-        print(f"Agent {current.get('agent_name')} hat bereits keine Plugins — no-op")
+        # Had none anyway, nothing to do
+        print(f"Agent {current.get('agent_name')} already has no plugins — no-op")
         return 0
     else:
         if args.plugin not in cli_plugins:
-            print(f"Plugin '{args.plugin}' nicht in aktueller Liste — no-op")
+            print(f"Plugin '{args.plugin}' not in current list — no-op")
             return 0
         new_list = [p for p in cli_plugins if p != args.plugin]
 
@@ -3706,27 +3761,27 @@ def _cmd_plugin_unassign(args, client, cfg):
 
 
 def _add_plugin_unassign_args(p):
-    p.add_argument("agent", help="Agent-Name oder UUID")
-    p.add_argument("plugin", help="Plugin-Key der entfernt werden soll")
+    p.add_argument("agent", help="Agent name or UUID")
+    p.add_argument("plugin", help="Plugin key to be removed")
     p.add_argument(
         "--restart",
         action="store_true",
-        help="Nach Entfernen Worker-Session neu starten",
+        help="Restart the worker session after removal",
     )
 
 
 def _cmd_worker_restart(args, client, cfg):
-    """Worker-Session eines Workers manuell neu starten (claude in tmux Window 0).
+    """Manually restart a worker's session (claude in tmux window 0).
 
-    Nutzung:
+    Usage:
       mc worker-restart <agent-name-or-uuid>
 
-    Sinnvoll wenn: Plugins wurden ohne --restart zugewiesen, Worker steckt
-    in altem State, Settings-Datei geaendert. Container bleibt up, poll.sh
-    laeuft weiter, nur die claude-Session wird gekillt + neu gestartet.
+    Useful when: plugins were assigned without --restart, the worker is stuck
+    in an old state, a settings file changed. The container stays up, poll.sh
+    keeps running, only the claude session is killed + restarted.
 
-    ACHTUNG: laufender Task-Kontext geht verloren. Pruefe vorher dass der
-    Agent idle ist.
+    WARNING: the running task context is lost. Check beforehand that the
+    agent is idle.
     """
     target_id = _resolve_target_agent_id(args.agent, client, cfg)
     resp = client.request("POST", f"/api/v1/agent/agents/{target_id}/worker/restart")
@@ -3735,7 +3790,7 @@ def _cmd_worker_restart(args, client, cfg):
 
 
 def _add_worker_restart_args(p):
-    p.add_argument("agent", help="Agent-Name (z.B. Davinci) oder UUID")
+    p.add_argument("agent", help="Agent name (e.g. 'researcher') or UUID")
 
 
 # ── mc remember ──────────────────────────────────────────────────────────
@@ -3754,7 +3809,7 @@ def _cmd_remember(args, client, cfg):
 
     text = args.text.strip() if args.text else ""
     if not text and not args.content:
-        print("Fehler: Text darf nicht leer sein.", file=sys.stderr)
+        print("Error: text must not be empty.", file=sys.stderr)
         return 2
 
     if args.content:
@@ -3784,7 +3839,7 @@ def _cmd_remember(args, client, cfg):
     resp = client.request("POST", "/api/v1/agent/vault/note", body=body)
     target = resp.get("expected_target", "")
     if resp.get("ok"):
-        print(f"Gespeichert: {target}")
+        print(f"Saved: {target}")
         return 0
     else:
         _emit(resp)
@@ -3792,12 +3847,12 @@ def _cmd_remember(args, client, cfg):
 
 
 def _add_remember_args(p):
-    p.add_argument("text", help="Was du dir merken willst (wird Title + Content wenn kein --content)")
-    p.add_argument("--content", default=None, help="Separater Body (text wird dann zum Titel)")
+    p.add_argument("text", help="What you want to remember (becomes title + content if no --content)")
+    p.add_argument("--content", default=None, help="Separate body (text then becomes the title)")
     p.add_argument("--type", default="lesson", help="lesson | knowledge | reference (default: lesson)")
-    p.add_argument("--tags", default=None, help="Komma-getrennte Tags (z.B. 'docker,scopes')")
-    p.add_argument("--related", default=None, help="Komma-getrennte [[wikilinks]]")
-    p.add_argument("--task-id", dest="task_id", default=None, help="Task-UUID (default: $TASK_ID)")
+    p.add_argument("--tags", default=None, help="Comma-separated tags (e.g. 'docker,scopes')")
+    p.add_argument("--related", default=None, help="Comma-separated [[wikilinks]]")
+    p.add_argument("--task-id", dest="task_id", default=None, help="Task UUID (default: $TASK_ID)")
 
 
 # ── mc file-answer ──────────────────────────────────────────────────────
@@ -3809,10 +3864,10 @@ def _cmd_file_answer(args, client, cfg):
     query = (args.query or "").strip()
     answer = (args.answer or "").strip()
     if not query:
-        print("Fehler: Frage darf nicht leer sein.", file=sys.stderr)
+        print("Error: question must not be empty.", file=sys.stderr)
         return 2
     if not answer:
-        print("Fehler: Antwort darf nicht leer sein.", file=sys.stderr)
+        print("Error: answer must not be empty.", file=sys.stderr)
         return 2
 
     body: dict = {
@@ -3828,18 +3883,18 @@ def _cmd_file_answer(args, client, cfg):
     resp = client.request("POST", "/api/v1/agent/vault/file-answer", body=body)
     target = resp.get("expected_target", "")
     if resp.get("ok"):
-        print(f"Gespeichert: {target}")
+        print(f"Saved: {target}")
     else:
         _emit(resp)
     return 0
 
 
 def _add_file_answer_args(p):
-    p.add_argument("query", help="Die Frage die recherchiert wurde")
-    p.add_argument("--answer", required=True, help="Die Antwort / Recherche-Ergebnis")
-    p.add_argument("--sources", default=None, help="Komma-getrennte UUIDs der Quell-Notes")
+    p.add_argument("query", help="The question that was researched")
+    p.add_argument("--answer", required=True, help="The answer / research result")
+    p.add_argument("--sources", default=None, help="Comma-separated UUIDs of the source notes")
     p.add_argument("--type", default="knowledge", help="knowledge | lesson | note (default: knowledge)")
-    p.add_argument("--tags", default=None, help="Komma-getrennte Tags")
+    p.add_argument("--tags", default=None, help="Comma-separated tags")
 
 
 # ── mc docs (local — no network, no client call) ──────────────────────────
@@ -3900,9 +3955,9 @@ def _cmd_docs(args, client, cfg):
         # or an absolute path must never be joined into docs_dir (path
         # traversal). Only lowercase-alnum-hyphen slugs are legitimate topics.
         available = sorted(p.stem for p in docs_dir.glob("*.md")) if docs_dir.is_dir() else []
-        print(f"mc docs: ungueltiges Topic '{topic}' — nur [a-z][a-z0-9-]* erlaubt.", file=sys.stderr)
+        print(f"mc docs: invalid topic '{topic}' — only [a-z][a-z0-9-]* allowed.", file=sys.stderr)
         if available:
-            print(f"Verfuegbare Topics: {', '.join(available)}", file=sys.stderr)
+            print(f"Available topics: {', '.join(available)}", file=sys.stderr)
         return 1
 
     if not topic:
@@ -3912,9 +3967,9 @@ def _cmd_docs(args, client, cfg):
             return 0
         topics = sorted(p.stem for p in docs_dir.glob("*.md")) if docs_dir.is_dir() else []
         if not topics:
-            print(f"Keine Reference Docs gefunden unter {docs_dir}.", file=sys.stderr)
+            print(f"No reference docs found under {docs_dir}.", file=sys.stderr)
             return 1
-        print("Verfuegbare Topics:")
+        print("Available topics:")
         for t in topics:
             print(f"  mc docs {t}")
         return 0
@@ -3922,11 +3977,11 @@ def _cmd_docs(args, client, cfg):
     doc_path = docs_dir / f"{topic}.md"
     if not doc_path.is_file():
         available = sorted(p.stem for p in docs_dir.glob("*.md")) if docs_dir.is_dir() else []
-        print(f"mc docs: Topic '{topic}' nicht gefunden unter {docs_dir}.", file=sys.stderr)
+        print(f"mc docs: topic '{topic}' not found under {docs_dir}.", file=sys.stderr)
         if available:
-            print(f"Verfuegbare Topics: {', '.join(available)}", file=sys.stderr)
+            print(f"Available topics: {', '.join(available)}", file=sys.stderr)
         else:
-            print("Keine Reference Docs gefunden — noch nicht synced?", file=sys.stderr)
+            print("No reference docs found — not synced yet?", file=sys.stderr)
         return 1
 
     print(doc_path.read_text(encoding="utf-8"))
@@ -3934,7 +3989,7 @@ def _cmd_docs(args, client, cfg):
 
 
 def _add_docs_args(p):
-    p.add_argument("topic", nargs="?", default=None, help="Topic-Slug (z.B. 'telegram'). Ohne Arg: INDEX/Topic-Liste.")
+    p.add_argument("topic", nargs="?", default=None, help="Topic slug (e.g. 'telegram'). Without an argument: INDEX/topic list.")
 
 
 # ── C2: Board Lead queue control (hold / release / reassign) ──────────────
@@ -3950,7 +4005,7 @@ def _add_docs_args(p):
 def _add_required_task_id(p, help_suffix: str = ""):
     p.add_argument(
         "task_id",
-        help=f"Task-UUID der Karte in der eigenen Queue{help_suffix}",
+        help=f"Task UUID of the card in the own queue{help_suffix}",
     )
 
 
@@ -3966,8 +4021,8 @@ def _cmd_hold(args, client, cfg):
 
 
 def _add_hold_args(p):
-    _add_required_task_id(p, " (noch nicht dispatcht, status=inbox)")
-    p.add_argument("--reason", required=True, help="Warum wird die Karte angehalten?")
+    _add_required_task_id(p, " (not yet dispatched, status=inbox)")
+    p.add_argument("--reason", required=True, help="Why is the card being held?")
 
 
 def _cmd_release(args, client, cfg):
@@ -3981,7 +4036,7 @@ def _cmd_release(args, client, cfg):
 
 
 def _add_release_args(p):
-    _add_required_task_id(p, " (zuvor mit mc hold angehalten)")
+    _add_required_task_id(p, " (previously held with mc hold)")
 
 
 def _cmd_reassign(args, client, cfg):
@@ -4000,7 +4055,7 @@ def _add_reassign_args(p):
     p.add_argument(
         "--to",
         required=True,
-        help="Ziel-Agent (Name oder UUID) — z.B. --to Rex",
+        help="Target agent (name or UUID) — e.g. --to researcher",
     )
 
 
@@ -4011,7 +4066,7 @@ _STATUS_ENDPOINT = ("PATCH /boards/{board_id}/tasks/{task_id}",)
 REGISTRY: dict[str, CommandSpec] = {
     "ack": CommandSpec(
         name="ack",
-        help="Dispatch bestätigen (status → in_progress)",
+        help="Confirm dispatch (status → in_progress)",
         endpoints=_STATUS_ENDPOINT + ("GET /boards/{board_id}/tasks/{task_id}/detail",),
         scope="tasks:write",
         handler=_cmd_ack,
@@ -4019,7 +4074,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "done": CommandSpec(
         name="done",
-        help="Task abschliessen (status → done). --force schliesst offene Checklist-Items automatisch.",
+        help="Finish task (status → done). --force closes open checklist items automatically.",
         endpoints=_STATUS_ENDPOINT,
         scope="tasks:write",
         handler=_cmd_done,
@@ -4027,7 +4082,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "patch": CommandSpec(
         name="patch",
-        help="Status setzen — mc patch --status done|review|in_progress|blocked|failed",
+        help="Set status — mc patch --status done|review|in_progress|blocked|failed",
         endpoints=_STATUS_ENDPOINT,
         scope="tasks:write",
         handler=_cmd_patch,
@@ -4035,7 +4090,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "task-get": CommandSpec(
         name="task-get",
-        help="Aktuellen Task-Status und Details abrufen",
+        help="Fetch the current task status and details",
         endpoints=("GET /boards/{board_id}/tasks/{task_id}/detail",),
         scope="tasks:read",
         handler=_cmd_task_get,
@@ -4043,7 +4098,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "vault-search": CommandSpec(
         name="vault-search",
-        help="FTS5-Suche über Vault (Notes + Deliverable-Wrappers + PDF-Text)",
+        help="FTS5 search over the vault (notes + deliverable wrappers + PDF text)",
         endpoints=("GET /agent/vault/search",),
         scope="vault:read",
         handler=_cmd_vault_search,
@@ -4051,7 +4106,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "vault-related": CommandSpec(
         name="vault-related",
-        help="Alle Notes + Wrappers + Lessons mit derselben task_id (Phase E Task-Klammer)",
+        help="All notes + wrappers + lessons with the same task_id (phase E task bracket)",
         endpoints=("GET /agent/vault/related/{task_id}",),
         scope="vault:read",
         handler=_cmd_vault_related,
@@ -4059,7 +4114,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "vault-write": CommandSpec(
         name="vault-write",
-        help="Vault-Note via Inbox-API schreiben (für cross-agent shared paths)",
+        help="Write a vault note via the inbox API (for cross-agent shared paths)",
         endpoints=("POST /agent/vault/note",),
         scope="vault:write",
         handler=_cmd_vault_write,
@@ -4067,7 +4122,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "review": CommandSpec(
         name="review",
-        help="Task zu Review übergeben (status → review). Registry-Repo-Karte: --pr N mitschicken",
+        help="Hand a task over to review (status → review). Registry-repo card: also pass --pr N",
         endpoints=_STATUS_ENDPOINT,
         scope="tasks:write",
         handler=_cmd_review,
@@ -4075,7 +4130,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "approve": CommandSpec(
         name="approve",
-        help="Review approven (decision=approve). Optional --feedback als Notiz.",
+        help="Approve a review (decision=approve). Optional --feedback as a note.",
         endpoints=("POST /boards/{board_id}/tasks/{task_id}/review",),
         scope="tasks:write",
         handler=_cmd_approve,
@@ -4083,7 +4138,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "reject": CommandSpec(
         name="reject",
-        help="Changes anfordern (decision=request_changes). --feedback ist Pflicht.",
+        help="Request changes (decision=request_changes). --feedback is required.",
         endpoints=("POST /boards/{board_id}/tasks/{task_id}/review",),
         scope="tasks:write",
         handler=_cmd_reject,
@@ -4092,8 +4147,8 @@ REGISTRY: dict[str, CommandSpec] = {
     "review-note": CommandSpec(
         name="review-note",
         help=(
-            "Nachzuegler-Review auf einer bereits geschlossenen Karte festhalten "
-            "(Kommentar + review_decision, KEIN Statuswechsel)."
+            "Record a late review on an already closed card "
+            "(comment + review_decision, NO status change)."
         ),
         endpoints=("POST /boards/{board_id}/tasks/{task_id}/review-note",),
         scope="tasks:write",
@@ -4102,7 +4157,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "finish": CommandSpec(
         name="finish",
-        help="Reflexion posten + Status setzen (atomic) — vermeidet 'Pflicht-Reflexion fehlt' 400",
+        help="Post reflection + set status (atomic) — avoids the 'mandatory reflection missing' 400",
         endpoints=(
             "POST /boards/{board_id}/tasks/{task_id}/comments",
             "PATCH /boards/{board_id}/tasks/{task_id}",
@@ -4113,7 +4168,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "hold": CommandSpec(
         name="hold",
-        help="C2: eigene Queue — noch nicht dispatchte Karte anhalten (Board Lead)",
+        help="C2: own queue — hold a card that has not been dispatched yet (board lead)",
         endpoints=("POST /boards/{board_id}/tasks/{task_id}/hold",),
         scope="tasks:manage",
         handler=_cmd_hold,
@@ -4121,7 +4176,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "release": CommandSpec(
         name="release",
-        help="C2: eigene Queue — zuvor gehaltene Karte wieder freigeben (Board Lead)",
+        help="C2: own queue — release a previously held card again (board lead)",
         endpoints=("POST /boards/{board_id}/tasks/{task_id}/release",),
         scope="tasks:manage",
         handler=_cmd_release,
@@ -4129,7 +4184,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "reassign": CommandSpec(
         name="reassign",
-        help="C2: eigene Queue — Karte an anderen Agenten umhaengen (Board Lead)",
+        help="C2: own queue — reassign a card to another agent (board lead)",
         endpoints=("POST /boards/{board_id}/tasks/{task_id}/reassign",),
         scope="tasks:manage",
         handler=_cmd_reassign,
@@ -4137,7 +4192,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "blocked": CommandSpec(
         name="blocked",
-        help="Task blockieren mit Frage/Beschreibung",
+        help="Block a task with a question/description",
         endpoints=_STATUS_ENDPOINT,
         scope="tasks:write",
         handler=_cmd_blocked,
@@ -4145,7 +4200,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "park": CommandSpec(
         name="park",
-        help="Task zurueckstellen (inbox) statt blockieren — Lead-Werkzeug fuer Umsortierungen",
+        help="Park a task (inbox) instead of blocking — lead tool for reordering",
         endpoints=(
             "GET /boards/{board_id}/tasks/{task_id}/detail",
             "PATCH /boards/{board_id}/tasks/{task_id}",
@@ -4157,7 +4212,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "failed": CommandSpec(
         name="failed",
-        help="Task als failed markieren",
+        help="Mark a task as failed",
         endpoints=(
             "PATCH /boards/{board_id}/tasks/{task_id}",
             "POST /boards/{board_id}/tasks/{task_id}/comments",
@@ -4168,21 +4223,21 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "comment": CommandSpec(
         name="comment",
-        help="Kommentar posten (progress/blocker/feedback/resolution[terminal]/...). "
-             "--task-id fuer fremde Karten ohne aktiven Task (Board Lead, Scope tasks:manage). "
-             "Aus dem Chat: `message` mit --task-id genuegt tasks:write; gespeichert als "
-             "Chat-Antwort, keine Aktivitaet des Laufs.",
+        help="Post a comment (progress/blocker/feedback/resolution[terminal]/...). "
+             "--task-id for foreign cards without an active task (board lead, scope tasks:manage). "
+             "From the chat: `message` with --task-id only needs tasks:write; stored as a "
+             "chat reply, not activity of the run.",
         endpoints=(
             "POST /boards/{board_id}/tasks/{task_id}/comments",
             "POST /tasks/{task_id}/comments",
         ),
-        scope="tasks:write",  # --task-id braucht zusaetzlich tasks:manage (backend-geprueft); Ausnahme: message aus einer Chat-Session (X-MC-Session-Role=chat) reicht tasks:write
+        scope="tasks:write",  # --task-id additionally needs tasks:manage (checked by the backend); exception: message from a chat session (X-MC-Session-Role=chat) is enough tasks:write
         handler=_cmd_comment,
         add_args=_add_comment_args,
     ),
     "checklist": CommandSpec(
         name="checklist",
-        help="Checklist verwalten (add/done/list)",
+        help="Manage the checklist (add/done/list)",
         endpoints=(
             "POST /boards/{board_id}/tasks/{task_id}/checklist",
             "PATCH /boards/{board_id}/tasks/{task_id}/checklist/{item_id}",
@@ -4194,7 +4249,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "question": CommandSpec(
         name="question",
-        help="Klärungsfrage an den Operator stellen",
+        help="Ask the operator a clarifying question",
         endpoints=("POST /boards/{board_id}/clarification",),
         scope="tasks:help",  # backend require_scope(Scope.TASKS_HELP) — Aligned with agent_scoped.py:2179
         handler=_cmd_question,
@@ -4202,7 +4257,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "ask": CommandSpec(
         name="ask",
-        help="Frage stellen — non-blocking (weiterarbeiten) oder --blocking (Status -> waiting)",
+        help="Ask a question — non-blocking (keep working) or --blocking (status -> waiting)",
         endpoints=("POST /tasks/current/ask",),
         scope="chat:write",  # backend require_scope(Scope.CHAT_WRITE)
         handler=_cmd_ask,
@@ -4210,15 +4265,15 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "group-doc": CommandSpec(
         name="group-doc",
-        help="Ergebnis-Dokument der eigenen Gruppe schreiben (nur als Lead)",
+        help="Write your own group's result document (lead only)",
         endpoints=("PUT /groups/{group_id}/document",),
-        scope="chat:write",  # backend require_scope(Scope.CHAT_WRITE) + Lead-Pruefung
+        scope="chat:write",  # backend require_scope(Scope.CHAT_WRITE) + lead check
         handler=_cmd_group_doc,
         add_args=_add_group_doc_args,
     ),
     "msg": CommandSpec(
         name="msg",
-        help="Nachricht (message/status/decision) in einen Thread posten — keine Fragen (siehe `mc ask`)",
+        help="Post a message (message/status/decision) into a thread — no questions (see `mc ask`)",
         endpoints=(
             "POST /tasks/current/messages",
             "POST /threads/{thread_id}/messages",
@@ -4229,7 +4284,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "inbox": CommandSpec(
         name="inbox",
-        help="Neue Thread-Nachrichten abholen + pro Thread acken (Nudge+Pull, auf 📬-Weckruf)",
+        help="Fetch new thread messages + ack per thread (nudge+pull, on a 📬 wake-up call)",
         endpoints=("GET /me/inbox", "POST /me/inbox/ack", "GET /comms/inbox", "POST /comms/inbox/ack"),
         # Verified 2026-07-28 (Card-verb-scope contract, PR card-verbs-by-scope):
         # routers/agents.py "/agent/me/inbox" and "/agent/me/inbox/ack" both
@@ -4246,7 +4301,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "thread": CommandSpec(
         name="thread",
-        help="Eigenen Task-Thread nachlesen (read-only, ackt NICHT — dafuer ist `mc inbox` da)",
+        help="Read back your own task thread (read-only, does NOT ack — that is what `mc inbox` is for)",
         endpoints=("GET /me/thread",),
         scope="tasks:read",  # backend require_scope(Scope.TASKS_READ)
         handler=_cmd_thread,
@@ -4272,6 +4327,14 @@ REGISTRY: dict[str, CommandSpec] = {
         scope="tasks:read",  # backend require_scope(Scope.TASKS_READ) — ADR-100
         handler=_cmd_box,
         add_args=_add_box_args,
+    ),
+    "search": CommandSpec(
+        name="search",
+        help="Web search through MC: `mc search <words> [--lang de] [--n 8]` — title, url, snippet",
+        endpoints=("GET /search",),
+        scope="",  # routers/search.py: require_user_or_agent, no scope
+        handler=_cmd_search,
+        add_args=_add_search_args,
     ),
     "hello": CommandSpec(
         name="hello",
@@ -4314,7 +4377,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "help": CommandSpec(
         name="help",
-        help="Hilfe von anderem Agent anfordern",
+        help="Request help from another agent",
         endpoints=("POST /boards/{board_id}/help-request",),
         scope="tasks:help",  # backend require_scope(Scope.TASKS_HELP) — Aligned with agent_scoped.py:2074
         handler=_cmd_help,
@@ -4322,7 +4385,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "delegate": CommandSpec(
         name="delegate",
-        help="Subtask an anderen Agent delegieren + Parent blockieren (atomic, keine Approval)",
+        help="Delegate a subtask to another agent + block the parent (atomic, no approval)",
         endpoints=("POST /boards/{board_id}/delegate",),
         scope="tasks:create",
         handler=_cmd_delegate,
@@ -4330,7 +4393,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "deliverable": CommandSpec(
         name="deliverable",
-        help="Deliverable registrieren",
+        help="Register a deliverable",
         endpoints=(
             "POST /me/deliverable",                                      # primary (auto-resolves task)
             "POST /boards/{board_id}/tasks/{task_id}/deliverables",      # fallback (old backend)
@@ -4341,7 +4404,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "deliverable-get": CommandSpec(
         name="deliverable-get",
-        help="Deliverable-Inhalt (mit content-Feld) lesen — Verifikations-Route",
+        help="Read deliverable content (with the content field) — verification route",
         endpoints=("GET /boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}",),
         scope="tasks:read",
         handler=_cmd_deliverable_get,
@@ -4350,13 +4413,13 @@ REGISTRY: dict[str, CommandSpec] = {
     "report": CommandSpec(
         name="report",
         help=(
-            "Report an den Operator senden — wohin (Telegram, Slack, …), "
-            "entscheidet die Server-Konfiguration (Info-Delivery am Task-Ende)"
+            "Send a report to the operator — where it goes (Telegram, Slack, …), "
+            "is decided by the server configuration (info delivery at task end)"
         ),
         endpoints=(
             "POST /me/report",      # primary (kanal-neutral, auto-resolves task)
-            "POST /me/telegram",    # fallback (aelteres Backend ohne /me/report)
-            "POST /telegram/send",  # fallback (aeltestes Backend ohne /me/*)
+            "POST /me/telegram",    # fallback (older backend without /me/report)
+            "POST /telegram/send",  # fallback (oldest backend without /me/*)
         ),
         scope="chat:write",
         handler=_cmd_report,
@@ -4365,13 +4428,13 @@ REGISTRY: dict[str, CommandSpec] = {
     "telegram": CommandSpec(
         name="telegram",
         help=(
-            "Report an den Operator senden (Alias von `mc report` — "
-            "historischer Name, Info-Delivery am Task-Ende)"
+            "Send a report to the operator (alias of `mc report` — "
+            "historical name, info delivery at task end)"
         ),
         endpoints=(
             "POST /me/report",      # primary (same handler as `mc report`)
-            "POST /me/telegram",    # fallback (aelteres Backend ohne /me/report)
-            "POST /telegram/send",  # fallback (aeltestes Backend ohne /me/*)
+            "POST /me/telegram",    # fallback (older backend without /me/report)
+            "POST /telegram/send",  # fallback (oldest backend without /me/*)
         ),
         scope="chat:write",
         handler=_cmd_telegram,
@@ -4387,7 +4450,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "pdf": CommandSpec(
         name="pdf",
-        help="Markdown → PDF via mc-playwright Sidecar (keine lokale Chrome-Installation noetig)",
+        help="Markdown → PDF via the mc-playwright sidecar (no local Chrome installation needed)",
         endpoints=(
             "POST /me/pdf",                                    # primary (auto-resolves task)
             "POST /boards/{board_id}/tasks/{task_id}/pdf",     # fallback (old backend)
@@ -4409,7 +4472,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "recover": CommandSpec(
         name="recover",
-        help="Aktuellen Task-Prompt nach Restart/Crash neu holen",
+        help="Re-fetch the current task prompt after a restart/crash",
         endpoints=("GET /me/active-task-recovery",),
         # Verified 2026-07-28: routers/agents.py "/agent/me/active-task-recovery"
         # hangs only on Depends(require_agent) — no require_scope. Was
@@ -4421,7 +4484,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "me": CommandSpec(
         name="me",
-        help="Eigene Agent-Info (id, role, scopes, current_task, cli_skills/plugins)",
+        help="Own agent info (id, role, scopes, current_task, cli_skills/plugins)",
         endpoints=("GET /me",),
         # Verified 2026-07-28: routers/agent_scoped.py "/me" hangs only on
         # Depends(require_agent) — docstring says explicitly "No scope
@@ -4459,7 +4522,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "plugin-list": CommandSpec(
         name="plugin-list",
-        help="Shared-Cache Plugins auflisten (Board-Lead-only)",
+        help="List the shared-cache plugins (board lead only)",
         endpoints=("GET /plugins",),
         scope="agents:manage",
         handler=_cmd_plugin_list,
@@ -4467,7 +4530,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "plugin-show": CommandSpec(
         name="plugin-show",
-        help="Aktuelle Plugin-Allowlist eines Workers zeigen",
+        help="Show a worker's current plugin allowlist",
         endpoints=("GET /agents/{target_agent_id}/plugins",),
         scope="agents:manage",
         handler=_cmd_plugin_show,
@@ -4475,7 +4538,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "plugin-assign": CommandSpec(
         name="plugin-assign",
-        help="Plugin-Allowlist eines Workers setzen (replace)",
+        help="Set a worker's plugin allowlist (replace)",
         endpoints=("PATCH /agents/{target_agent_id}/plugins",),
         scope="agents:manage",
         handler=_cmd_plugin_assign,
@@ -4483,7 +4546,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "plugin-unassign": CommandSpec(
         name="plugin-unassign",
-        help="Ein Plugin aus der Allowlist eines Workers entfernen",
+        help="Remove one plugin from a worker's allowlist",
         endpoints=("PATCH /agents/{target_agent_id}/plugins",),
         scope="agents:manage",
         handler=_cmd_plugin_unassign,
@@ -4491,7 +4554,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "worker-restart": CommandSpec(
         name="worker-restart",
-        help="Worker-Session eines CLI-Bridge Agents neu starten (claude in tmux reload)",
+        help="Restart the worker session of a CLI-bridge agent (claude tmux reload)",
         endpoints=("POST /agents/{target_agent_id}/worker/restart",),
         scope="agents:manage",
         handler=_cmd_worker_restart,
@@ -4499,7 +4562,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "remember": CommandSpec(
         name="remember",
-        help="Schnell etwas im Vault merken (Shortcut fuer vault-write)",
+        help="Quickly remember something in the vault (shortcut for vault-write)",
         endpoints=("POST /agent/vault/note",),
         scope="vault:write",
         handler=_cmd_remember,
@@ -4507,7 +4570,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "file-answer": CommandSpec(
         name="file-answer",
-        help="Recherche-Ergebnis als Vault-Note speichern",
+        help="Save a research result as a vault note",
         endpoints=("POST /agent/vault/file-answer",),
         scope="vault:write",
         handler=_cmd_file_answer,
@@ -4515,7 +4578,7 @@ REGISTRY: dict[str, CommandSpec] = {
     ),
     "docs": CommandSpec(
         name="docs",
-        help="L2 Reference Doc lesen (lokal, kein Netzwerk) — mc docs [topic]",
+        help="Read an L2 reference doc (local, no network) — mc docs [topic]",
         endpoints=(),
         scope="",
         handler=_cmd_docs,

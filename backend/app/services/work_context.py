@@ -48,10 +48,10 @@ _REFLECTION_HEADER_RE = re.compile(r"^\s{0,3}#{1,3}\s+(.+?)\s*$", re.MULTILINE)
 
 def _fold_reflection_label(s: str) -> str:
     """Normalize a header label for tolerant (non-byte-brittle) matching:
-    lowercase, ü/ö/ä/ß folded to ue/oe/ae/ss, trailing colon dropped,
+    lowercase, German umlauts and sharp s folded to ue/oe/ae/ss, trailing colon dropped,
     whitespace collapsed."""
     s = s.strip().rstrip(":").strip().lower()
-    for a, b in (("ü", "ue"), ("ö", "oe"), ("ä", "ae"), ("ß", "ss")):
+    for a, b in (("ü", "ue"), ("ö", "oe"), ("ä", "ae"), ("ß", "ss")):  # lang-de-ok
         s = s.replace(a, b)
     s = re.sub(r"\s+", " ", s)
     return s.strip()
@@ -60,7 +60,7 @@ def _fold_reflection_label(s: str) -> str:
 def _missing_reflection_headers(content: str, required_fields: list[str]) -> list[str]:
     """Return the canonical required fields whose header is NOT present in
     `content`, tolerant of heading level (#/##/###), case, trailing colon,
-    and ü/ue-style umlaut spelling. Order preserved from `required_fields`."""
+    and umlaut spelling variants (ue/oe/ae). Order preserved from `required_fields`."""
     present_folded = {
         _fold_reflection_label(m.group(1))
         for m in _REFLECTION_HEADER_RE.finditer(content or "")
@@ -365,7 +365,7 @@ async def enforce_reflection(
     # or degenerate model output can post an 80+ char blob with no headers
     # at all and "finish" cleanly. Require all 4 canonical German headers
     # to actually be present (tolerant of #/##/### level, case, trailing
-    # colon, ü/ue). Clients (mc-cli / omp bridge) already normalize
+    # colon, umlaut spelling). Clients (mc-cli / omp bridge) already normalize
     # English -> German before POSTing (Wave 1), so no English aliases here.
     _missing = _missing_reflection_headers(
         reflection_comment.content or "", REFLECTION_REQUIRED_FIELDS,
@@ -450,7 +450,7 @@ async def enforce_board_rules_agent(
         if not ok:
             raise HTTPException(
                 status_code=422,
-                detail=f"Task kann nicht abgeschlossen werden: {'; '.join(errors)}",
+                detail=f"Task cannot be completed: {'; '.join(errors)}",
             )
 
     # Rule 1b: human_review_required is a HARD GATE on done — independent of
@@ -460,7 +460,7 @@ async def enforce_board_rules_agent(
         if getattr(task, "human_review_required", None):
             raise HTTPException(
                 status_code=400,
-                detail="Task erfordert Human-Review (Mark) bevor es auf Done gesetzt werden kann",
+                detail="Task requires human review before it can be set to Done",
             )
 
     # ADR-023: reflection is an independent lever — independent of any
@@ -508,14 +508,14 @@ async def enforce_board_rules_agent(
             if not is_completed_parent and not is_subtask:
                 raise HTTPException(
                     status_code=400,
-                    detail="Task muss zuerst durch Review bevor es auf Done gesetzt werden kann",
+                    detail="Task must go through review first before it can be set to Done",
                 )
 
     # Rule 3: only the Board Lead may change the status
     if board.only_lead_can_change_status and not agent.is_board_lead:
         raise HTTPException(
             status_code=403,
-            detail="Nur der Board Lead darf den Task-Status aendern",
+            detail="Only the Board Lead may change the task status",
         )
 
 
@@ -529,11 +529,11 @@ async def find_reviewer(
     Verbatim moved from backend/app/routers/agent_scoped.py:3533-3560
     (Phase 4 REF-02 Plan 04-04).
 
-    Pattern S2: `find_agent_by_role` ist ein lazy local import — work_context
-    und dispatch duerfen sich nicht beim Modul-Load gegenseitig importieren.
+    Pattern S2: `find_agent_by_role` is a lazy local import — work_context
+    and dispatch must not import each other at module load.
 
-    ``exclude_agent_id`` (Autor der Karte) wird an alle Stufen durchgereicht —
-    der Autor darf nie als eigener Reviewer gewaehlt werden.
+    ``exclude_agent_id`` (author of the card) is passed through to all stages —
+    the author must never be picked as their own reviewer.
     """
     from app.scopes import AgentRole
     # CRITICAL (Pattern S2): keep lazy local import to break the cycle
@@ -550,10 +550,10 @@ async def find_reviewer(
     if reviewer:
         return reviewer
 
-    # Legacy-Fallback (Name-basiert fuer Agents ohne role) NUR wenn gar kein
-    # Reviewer-Role-Agent auf dem Board existiert. Existieren Reviewer, die
-    # der Filter eliminiert hat (offline / Autor / belegt), darf der Legacy-
-    # Pfad sie nicht wieder einwechseln → explizit None. (Vorfall 94fda9f9:
+    # Legacy fallback (name-based for agents without a role) ONLY if no
+    # reviewer-role agent exists on the board at all. If reviewers exist that
+    # the filter eliminated (offline / author / busy), the legacy
+    # path must not swap them back in → explicit None. (Incident 94fda9f9:
     # Rex's role was freetext — this fallback must still reach those agents.)
     from sqlalchemy import func as sa_func, select as sa_select
     role_count_result = await session.exec(
@@ -565,7 +565,7 @@ async def find_reviewer(
     if int(role_count_result.one()[0]) > 0:
         return None
 
-    # Legacy-Fallback: Name-basiert fuer Agents ohne role.
+    # Legacy fallback: name-based for agents without a role.
     # Phase 30: gateway_agent_id filter dropped — runtime is the new check.
     result = await session.exec(
         select(Agent).where(Agent.board_id == board_id)
@@ -581,8 +581,8 @@ async def find_reviewer(
     # No reviewer found by role or by name: return None, deliberately. Do
     # NOT fall back to the Board Lead here — that would silently route the
     # card into the operator's approval inbox instead of leaving a visible
-    # "no reviewer assigned" state that a human can act on (Vorfall 09dc3c11:
-    # Karte landete beim Lead statt Rex). handle_review_handoff
+    # "no reviewer assigned" state that a human can act on (incident 09dc3c11:
+    # card landed with the lead instead of the reviewer). handle_review_handoff
     # (task_lifecycle.py) is the single caller-shared place that turns this
     # None into that visible state (a TaskComment + best-effort lead DM via
     # _notify_no_reviewer_found, W6) — put there instead of in each of its

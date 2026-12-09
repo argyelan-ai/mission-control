@@ -1,126 +1,128 @@
-# ADR-061 — jarvis_core (geteilte Persona/Tools/Brain) + Telegram-Inbound
+# ADR-061 — jarvis_core (shared persona/tools/brain) + Telegram inbound
 
 **Status:** Accepted · §2 (Telegram inbound) partially superseded by [ADR-085](085-head-per-job.md) (2026-09-22) — channels become output-only; inbound keeps running until re-routed · partially superseded by [ADR-102](102-cockpit-direction.md) (2026-11-17) — the voice agent as its own assistant goes; voice becomes a function in every chat (stage 2 decides the parts)
-**Datum:** 2026-07-10
+**Date:** 2026-07-10
 **Scope:** Backend/Services · Backend/Config · Infra/Compose · voice_worker · Docs
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Jarvis (ADR-038) lebte bisher ausschliesslich im `voice_worker`-Container: die
-Persona (`JARVIS_INSTRUCTIONS`), 12 `@function_tool`-Methoden und der
-HTTP-Tool-Client (`voice_worker/mc_client.py`) waren alle fest an LiveKit +
-das Realtime-Modell gebunden. Der Operator erreicht Jarvis also nur am
-Schreibtisch mit Mikrofon.
+## Context
 
-Ziel (Welle V1): Jarvis **mobil via Telegram** — Text- und Sprachnachrichten
-rein, Text-Antwort raus. Dafür braucht es dieselbe Persona und dieselben Tools
-über einen zweiten Kanal, ohne die Logik zu duplizieren. Ein Text-Kanal hat
-zudem kein Realtime-Modell — er braucht einen klassischen Chat-Completions-Loop
-mit Function-Calling.
+Jarvis (ADR-038) so far lived exclusively in the `voice_worker` container: the
+persona (`JARVIS_INSTRUCTIONS`), 12 `@function_tool` methods and the
+HTTP tool client (`voice_worker/mc_client.py`) were all tied tightly to LiveKit +
+the realtime model. The operator could therefore only reach Jarvis at the
+desk with a microphone.
 
-## Entscheidung
+Goal (wave V1): Jarvis **mobile via Telegram** — text and voice messages
+in, text reply out. That requires the same persona and the same tools
+over a second channel, without duplicating the logic. A text channel
+also has no realtime model — it needs a classic chat-completions loop
+with function calling.
 
-### 1. Geteiltes Package `jarvis_core/` (Repo-Root)
+## Decision
 
-Persona, Tools, MC-Client und ein Text-Gehirn wandern in ein kanal-agnostisches
-Package:
+### 1. Shared package `jarvis_core/` (repo root)
 
-- **`persona.py`** — `PERSONA_CORE` (kanal-agnostisch: wer Jarvis ist, Team-Roster,
-  Regeln, Tool-Trigger, Concierge-Mode) + `VOICE_ADDENDUM` (Aussprache,
-  gesprochene Brueckenwoerter, Voice-Drawer-Cards) + `TELEGRAM_ADDENDUM` (kein
-  Display, Links/Pfade im Text, Graph nur am Desk). `build_instructions(channel,
-  briefing_ctx)` setzt Core + Addendum zusammen.
-- **`channels.py`** — `Channel`-Capabilities (`supports_cards`,
-  `supports_graph_highlight`); `VOICE` und `TELEGRAM`.
-- **`tools.py`** — provider-neutrale `ToolSpec`s (Name, Beschreibung, JSON-Schema,
-  async Handler, verfügbare Kanäle). Handler bekommen `(client, channel, **kwargs)`
-  und **degradieren pro Kanal**: `show_*` pusht am Desk eine Card, auf Telegram
-  liefert es Text/Link; `highlight_graph` ist voice-only (Telegram → höfliche
-  Ablehnung `desk_only`). `openai_tool_schemas(channel)` + `dispatch(...)`.
-- **`mc_client.py`** — der bisherige `voice_worker/mc_client.py`, per `git mv`
-  hierher verschoben (Historie erhalten). Base-URL/Token aus Env pro Prozess.
-- **`brain.py`** — `JarvisBrain`: Text-Modus. Nimmt User-Text + History, ruft die
-  OpenAI Chat-Completions-API mit Function-Calling, führt Tool-Calls über
-  `tools.dispatch` aus, liefert finalen Text + ausgeführte Aktionen. Bewusst
-  über `httpx` statt des `openai`-SDK — das Backend hat `httpx` schon, keine neue
-  schwergewichtige Dependency + Lock-Regeneration. `transcribe_audio()` nutzt die
-  OpenAI-Transcription-API (ogg/opus direkt, kein ffmpeg).
+Persona, tools, MC client and a text brain move into a channel-agnostic
+package:
 
-`voice_worker/main.py` wird ein **dünner Wrapper**: importiert Persona + Tools +
-mc_client aus `jarvis_core`, die `@function_tool`-Methoden delegieren an die
-geteilten Handler (`channel=VOICE`). Verhalten identisch — alle bestehenden
-Voice-Tests bleiben grün.
+- **`persona.py`** — `PERSONA_CORE` (channel-agnostic: who Jarvis is, team roster,
+  rules, tool triggers, concierge mode) + `VOICE_ADDENDUM` (pronunciation,
+  spoken bridge words, voice drawer cards) + `TELEGRAM_ADDENDUM` (no
+  display, links/paths in the text, graph only at the desk). `build_instructions(channel,
+  briefing_ctx)` assembles core + addendum.
+- **`channels.py`** — `Channel` capabilities (`supports_cards`,
+  `supports_graph_highlight`); `VOICE` and `TELEGRAM`.
+- **`tools.py`** — provider-neutral `ToolSpec`s (name, description, JSON schema,
+  async handler, available channels). Handlers get `(client, channel, **kwargs)`
+  and **degrade per channel**: `show_*` pushes a card at the desk, on Telegram
+  it returns text/link; `highlight_graph` is voice-only (Telegram → polite
+  refusal `desk_only`). `openai_tool_schemas(channel)` + `dispatch(...)`.
+- **`mc_client.py`** — the former `voice_worker/mc_client.py`, moved
+  here via `git mv` (history preserved). Base URL/token from env per process.
+- **`brain.py`** — `JarvisBrain`: text mode. Takes user text + history, calls the
+  OpenAI chat completions API with function calling, executes tool calls via
+  `tools.dispatch`, returns final text + executed actions. Deliberately
+  via `httpx` instead of the `openai` SDK — the backend already has `httpx`, no new
+  heavyweight dependency + lock regeneration. `transcribe_audio()` uses the
+  OpenAI transcription API (ogg/opus directly, no ffmpeg).
 
-### 2. Telegram-Inbound im Backend
+`voice_worker/main.py` becomes a **thin wrapper**: imports persona + tools +
+mc_client from `jarvis_core`, the `@function_tool` methods delegate to the
+shared handlers (`channel=VOICE`). Identical behaviour — all existing
+voice tests stay green.
 
-- `telegram_bot.py`: `allowed_updates` um `"message"` erweitert; Polling wird
-  **nur** gestartet, wenn das Feature gegatet ist (sonst unverändert: keine
-  getUpdates-Schleife, nur Approval-URL-Buttons). Neuer `get_file_bytes()`-Helfer
-  (getFile → Download) für Sprachnotizen.
+### 2. Telegram inbound in the backend
+
+- `telegram_bot.py`: `allowed_updates` extended with `"message"`; polling is
+  started **only** if the feature is gated on (otherwise unchanged: no
+  getUpdates loop, only approval URL buttons). New `get_file_bytes()` helper
+  (getFile → download) for voice notes.
 - `services/jarvis_telegram.py` (`JarvisTelegramHandler`):
-  - **Hartes chat_id-Gate:** nur Nachrichten aus `settings.telegram_chat_id`
-    werden verarbeitet; alles andere wird geloggt und ignoriert (kein Reply an
-    Fremde).
-  - Text → direkt an `JarvisBrain`. Voice (`message.voice`, ogg/opus) → Download →
-    Transcribe → Brain; Transkript wird der Antwort vorangestellt („🎤 Verstanden:
-    …“), damit der Operator STT-Fehler sofort sieht.
-  - Konversations-History pro Chat in Redis (letzte 20 Messages, TTL 24h).
-  - Tool-Calls laufen über den geteilten `mc_client` gegen den agent-scoped
-    API-Pfad mit dem Jarvis-Token — **kein Auth-Bypass, keine Direkt-DB**.
+  - **Hard chat_id gate:** only messages from `settings.telegram_chat_id`
+    are processed; everything else is logged and ignored (no reply to
+    strangers).
+  - Text → straight to `JarvisBrain`. Voice (`message.voice`, ogg/opus) → download →
+    transcribe → brain; the transcript is prepended to the reply (`🎤 Verstanden:
+    …`; German runtime string, "understood"), so that the operator sees STT errors immediately.
+  - Conversation history per chat in Redis (last 20 messages, TTL 24h).
+  - Tool calls run via the shared `mc_client` against the agent-scoped
+    API path with the Jarvis token — **no auth bypass, no direct DB**.
 
-**Feature-Gate:** alles aktiv nur bei `JARVIS_TELEGRAM_ENABLED=true` UND
-`OPENAI_API_KEY` UND `JARVIS_AGENT_TOKEN` gesetzt. Sonst Verhalten exakt wie
-heute.
+**Feature gate:** everything is active only if `JARVIS_TELEGRAM_ENABLED=true` AND
+`OPENAI_API_KEY` AND `JARVIS_AGENT_TOKEN` are set. Otherwise behaviour exactly as
+today.
 
-### 3. Build-Kontext / Deploy
+### 3. Build context / deploy
 
-- **voice_worker:** Build-Kontext auf Repo-Root gehoben
-  (`context: .`, `dockerfile: voice_worker/Dockerfile`), damit das
-  Dockerfile `jarvis_core/` mit ins Image kopieren kann. Der Service wird nur
-  lokal gebaut (nicht in der GHCR-Release-Matrix), das Anheben ist also risikolos.
-- **backend:** Build-Kontext bleibt `./backend` (auch der GHCR-Image-Pfad).
-  `jarvis_core` liegt im Repo-Root, ausserhalb dieses Kontexts — es wird daher als
-  **Live-Mount** (`./jarvis_core:/app/jarvis_core:ro`) bereitgestellt, exakt wie
-  `./backend/templates` und `./docker` heute schon live gemountet sind. Der
-  Backend-Import von `jarvis_core` ist **lazy + feature-gated**: fehlt der Mount
-  (reines GHCR-Image ohne Repo-Checkout), bleibt das Inbound-Feature still aus.
+- **voice_worker:** build context raised to the repo root
+  (`context: .`, `dockerfile: voice_worker/Dockerfile`), so that the
+  Dockerfile can copy `jarvis_core/` into the image. The service is only built
+  locally (not in the GHCR release matrix), so raising it is risk-free.
+- **backend:** build context stays `./backend` (also the GHCR image path).
+  `jarvis_core` lives in the repo root, outside this context — it is therefore provided as a
+  **live mount** (`./jarvis_core:/app/jarvis_core:ro`), exactly as
+  `./backend/templates` and `./docker` are already live-mounted today. The
+  backend import of `jarvis_core` is **lazy + feature-gated**: if the mount is missing
+  (pure GHCR image without a repo checkout), the inbound feature stays silently off.
 
-## Alternativen
+## Alternatives
 
-- **jarvis_core baken in das Backend-Image (context ./backend belassen, Package
-  unter `backend/jarvis_core`)** → Verworfen zugunsten der Repo-Root-Lage, die die
-  Symmetrie „ein geteiltes Package, beide Kanäle importieren `jarvis_core`" wahrt
-  und dem bestehenden Live-Mount-Muster (templates/docker) folgt.
-- **Backend-Build-Kontext auf Repo-Root heben (wie voice_worker)** → Verworfen.
-  Das Backend-Image wird per GHCR-Release-Matrix mit `context: ./backend` gebaut;
-  ein Kontext-Wechsel würde das `COPY . .` auf den gesamten Repo-Root (inkl.
-  `frontend-v2`, `.git`) ausdehnen und die Image-Semantik + CI ändern — zu
-  riskant für ein optionales Feature.
-- **`openai`-SDK statt httpx** → Verworfen. Neue schwergewichtige Dependency +
-  `requirements.lock`-Regeneration für einen einzelnen Chat-Completions-Loop, den
-  `httpx` (schon vorhanden) genauso bedient.
-- **ffmpeg-Konvertierung der Sprachnotizen** → Nicht nötig. Die
-  OpenAI-Transcription-API akzeptiert ogg/opus direkt; das Backend-Image bleibt
-  schlank.
+- **Bake jarvis_core into the backend image (keep context ./backend, package
+  under `backend/jarvis_core`)** → Rejected in favour of the repo-root location, which keeps the
+  symmetry "one shared package, both channels import `jarvis_core`"
+  and follows the existing live-mount pattern (templates/docker).
+- **Raise the backend build context to the repo root (like voice_worker)** → Rejected.
+  The backend image is built via the GHCR release matrix with `context: ./backend`;
+  a context change would extend the `COPY . .` to the entire repo root (incl.
+  `frontend-v2`, `.git`) and change the image semantics + CI — too
+  risky for an optional feature.
+- **`openai` SDK instead of httpx** → Rejected. New heavyweight dependency +
+  `requirements.lock` regeneration for a single chat-completions loop that
+  `httpx` (already present) serves just as well.
+- **ffmpeg conversion of the voice notes** → Not needed. The
+  OpenAI transcription API accepts ogg/opus directly; the backend image stays
+  lean.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Eine Quelle der Wahrheit für Persona + Tools über alle Kanäle; ein neuer Kanal
-  ist künftig „Wrapper + Channel-Definition".
-- Jarvis wird mobil (Telegram Text + Voice) ohne die Voice-Erfahrung zu berühren.
-- Kein neuer Auth-Pfad: Telegram-Tool-Calls nutzen denselben agent-scoped Token
-  wie Voice (Scopes greifen).
-- Default-off + lazy Import: Bestandsverhalten (Approval-URL-Buttons) unverändert,
-  reine GHCR-Images ohne Mount sind unbeeinflusst.
+### Positive
+- One source of truth for persona + tools across all channels; a new channel
+  will in future be "wrapper + channel definition".
+- Jarvis becomes mobile (Telegram text + voice) without touching the voice experience.
+- No new auth path: Telegram tool calls use the same agent-scoped token
+  as voice (scopes apply).
+- Default-off + lazy import: existing behaviour (approval URL buttons) unchanged,
+  pure GHCR images without the mount are unaffected.
 
-### Negativ
-- Der `jarvis_core`-Live-Mount ist ein impliziter Deploy-Kontrakt für das
-  Backend-Feature — dokumentiert in `.env.example`/compose, aber ein reines Image
-  ohne Repo-Checkout kann das Feature nicht aktivieren.
-- Zwei Build-Kontexte für ein Package (voice: baked, backend: mounted) — eine
-  bewusste Asymmetrie, die die GHCR-Backend-CI intakt hält.
+### Negative
+- The `jarvis_core` live mount is an implicit deploy contract for the
+  backend feature — documented in `.env.example`/compose, but a pure image
+  without a repo checkout cannot activate the feature.
+- Two build contexts for one package (voice: baked, backend: mounted) — a
+  deliberate asymmetry that keeps the GHCR backend CI intact.
 
-## Nicht-Ziele (V1)
+## Non-goals (V1)
 
-Kein TTS-Audio-Reply, keine Voice-Approvals, kein MCP, kein UI — folgen in V2.
+No TTS audio reply, no voice approvals, no MCP, no UI — follow in V2.

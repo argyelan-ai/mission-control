@@ -1,210 +1,209 @@
-# ADR-078 — Slot-Runtime: Agenten hängen an der Box-URL, nicht am Rezept
+# ADR-078 — Slot runtime: agents attach to the box URL, not to the recipe
 
 **Status:** Accepted
-**Datum:** 2026-09-05
+**Date:** 2026-09-05
 **Scope:** Backend/Runtime · Backend/DB · Backend/API · Backend/Dispatch · Docker/Agent-Images · Frontend/Runtimes
-**Baut auf:** ADR-054 (Runtime-Wächter, „Engine führt, MC folgt"), ADR-077 (Ein Rezept-Modell), ADR-048 (Host-Registry), ADR-049 (omp-Bridge)
+**Builds on:** ADR-054 (runtime watcher, "engine leads, MC follows"), ADR-077 (one recipe model), ADR-048 (host registry), ADR-049 (omp bridge)
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Auf einer GPU-Box läuft immer genau EIN grosses Modell, und alle Rezepte dieser
-Box hören auf **derselben URL** (Konvention: Port 8000). Der Rezept-Umschalter
-(ADR-077) tauscht also das Modell hinter einer unveränderten Adresse.
+## Context
 
-Ein Agent hängt heute an genau EINER Runtime-Zeile (`agents.runtime_id`). Aus
-ihr rendert der Bootstrap `OPENAI_BASE_URL` und `OPENAI_MODEL`
-(`routers/internal.py`). Jeder Rezept-Start legt aber eine EIGENE Runtime-Zeile
-an (`recipe_switcher.build_runtime_from_recipe`). Daraus folgt der Fehler:
+On a GPU box exactly ONE large model runs at any time, and all recipes of that
+box listen on the **same URL** (convention: port 8000). The recipe switcher
+(ADR-077) thus swaps the model behind an unchanged address.
 
-> Nach einem Rezeptwechsel fragt der Agent weiter den Modellnamen des ALTEN
-> Rezepts an. Die Engine kennt ihn nicht mehr und antwortet 404.
+An agent currently hangs on exactly ONE runtime row (`agents.runtime_id`). The
+bootstrap renders `OPENAI_BASE_URL` and `OPENAI_MODEL` from it
+(`routers/internal.py`). But every recipe start creates its OWN runtime row
+(`recipe_switcher.build_runtime_from_recipe`). This results in the bug:
 
-Live belegt am 05.09.2026: zehn Runtime-Zeilen zeigten auf dieselbe Box-URL,
-nur zwei davon waren eingeschaltet — und mehrere Agenten hingen an
-stillgelegten Zeilen. Der einzige bisherige Ausweg war ein
-Agenten-Runtime-Switch (`agent_runtime_switch`), also ein Container-Neustart
-mit Health-Frist, Rollback-Pfad und Trust-Dialog — teuer und fragil, und
-eigentlich für etwas anderes gebaut (Agent bewusst auf eine ANDERE Box oder in
-die Cloud umhängen).
+> After a recipe change the agent keeps requesting the model name of the OLD
+> recipe. The engine no longer knows it and answers 404.
 
-Zwei Bausteine waren schon da und wurden nur nicht zusammengesteckt:
+Proven live on 2026-09-05: ten runtime rows pointed to the same box URL, only
+two of them were switched on — and several agents hung on retired rows. The
+only way out so far was an agent runtime switch (`agent_runtime_switch`), i.e. a
+container restart with health deadline, rollback path and trust dialog —
+expensive and fragile, and actually built for something else (deliberately
+moving an agent to a DIFFERENT box or to the cloud).
 
-* Der Drift-Wächter folgt einer **ankerlosen** Runtime-Zeile bewusst: hat eine
-  Zeile weder Container- noch Prozessnamen, schreibt er das servierte Modell
-  (und das Kontextfenster) in die Zeile. Im Code steht wörtlich
-  *„drift IS the feature"* (`runtime_watcher._served_answer_is_own`).
-* Der omp-Container liest den Modellnamen bei JEDEM Task neu aus einer Datei
-  (`launch-omp.sh` liest `omp.env`, die Bridge respawnt Window 0 pro Task) —
-  ein Container-Neustart ist für einen Modellwechsel gar nicht nötig.
+Two building blocks were already there and just not plugged together:
 
-## Entscheidung
+* The drift watcher deliberately follows an **anchorless** runtime row: if a row
+  has neither a container nor a process name, it writes the served model (and
+  the context window) into the row. The code literally says
+  *"drift IS the feature"* (`runtime_watcher._served_answer_is_own`).
+* The omp container re-reads the model name from a file on EVERY task
+  (`launch-omp.sh` reads `omp.env`, the bridge respawns window 0 per task) — a
+  container restart is not needed at all for a model change.
 
-**Je Head-Box gibt es EINE „Slot"-Runtime-Zeile. Agenten hängen dort, nicht am
-Rezept.** Die Zeile ist der Platzhalter für das, was die Box gerade serviert;
-der Wächter und der Umschalter schreiben hinein, WAS das ist.
+## Decision
 
-Konkret:
+**Per head box there is ONE "slot" runtime row. Agents hang there, not on the
+recipe.** The row is the placeholder for whatever the box is currently serving;
+the watcher and the switcher write into it WHAT that is.
 
-1. **Explizites Kennzeichen `runtimes.is_slot`** (Migration 0194, BOOLEAN NOT
-   NULL DEFAULT false). Alle Sonderregeln hängen an diesem Feld, nie an einem
-   Runtime-Typ und nie an einer Konvention.
-2. **Vertrag einer Slot-Zeile:** `runtime_type = "openai_compatible"`, KEIN
+Concretely:
+
+1. **Explicit marker `runtimes.is_slot`** (migration 0194, BOOLEAN NOT NULL
+   DEFAULT false). All special rules hang on this field, never on a runtime type
+   and never on a convention.
+2. **Contract of a slot row:** `runtime_type = "openai_compatible"`, NO
    `container_name`/`process_name`/`launch_command`/`stop_command`,
-   `exclusive_memory = false`, `autostart_supported = false` — und sie
-   **behält ihre `host_id`** (die Head-Box).
-3. **Ausschlüsse überall, wo `is_slot`:** nie Instanz eines Rezepts
-   (`recipe_matches_runtime`), nie Belegung einer Box
-   (`recipe_switcher._load_fleet`), nie Verdrängungsopfer
-   (`runtime_manager._ensure_exclusive_host`), nie Autostart- oder
-   Auto-Recovery-Ziel (`runtime_watcher._autostart_target`,
-   `_maybe_auto_recover`); der Drift-Wächter folgt ihr dagegen IMMER
-   (`_served_answer_is_own` → `True`), Modell wie Kontextfenster.
-4. **Übergangs-Marker + Sofort-Schreiben:** `start_recipe_on_host` setzt den
-   Grace-Marker (`runtime_grace.mark_switching`) zusätzlich auf die Slot-Zeile
-   der Head-Box und schreibt nach einem erfolgreichen Start Modell und Fenster
-   sofort hinein.
-5. **Bereitschafts-Tor:** `dispatch_delivery._check_runtime_readiness` verschiebt
-   die Zustellung, solange die Slot-Zeile in Grace ist oder die letzte Probe
-   `reachable = false` sah — mit Ereignis `dispatch.deferred_runtime_loading`
-   und einer Warnung nach 45 Minuten. Das Alter kommt aus einem **eigenen
-   Wartezähler je Aufgabe** (`mc:dispatch:defer:<task_id>`), nicht aus dem
-   Grace-Marker: der lebt nur 20 Minuten, die Warnung hätte also nie gefeuert.
-   Derselbe Zähler drosselt das Ereignis auf höchstens eines alle 5 Minuten.
-6. **Reload statt Neustart:** `runtime_propagation._sync_one` rendert die
-   omp-Konfiguration IM Container neu (`docker exec … render-omp-config.sh`);
-   `docker restart` bleibt der Rückfallweg.
-   **Nachlese 06.09.2026:** Der Exec bringt die Werte MIT
-   (`-e OPENAI_BASE_URL=… -e OPENAI_MODEL=…` aus `build_runtime_env`, dazu
-   `--no-bootstrap`). Ohne sie holte das Skript sie selbst — und sein `curl`
-   schickte den Bootstrap-Schlüssel nicht mit (HTTP 401), also endete jeder
-   Reload mit „kein Modell bekannt" und fiel auf den Neustart zurück. Das
-   Skript schickt den Kopf jetzt ebenfalls und nennt den HTTP-Code; die Werte
-   kommen trotzdem aus derselben Quelle wie beim Container-Start. Der
-   Rückfall-Neustart wartet für omp `HEALTH_TIMEOUT_RESTART_OMP` (90 s) wie
-   der Umschalter, und ein aufgegebener Sync bekommt eine Sperrfrist von 15
-   Minuten — sonst flaggt der Wächter jede Runde neu und startet den Container
-   jedes Mal wieder ("failed (8/3)").
-7. **Kein Crash-Loop ohne Modell:** die Agenten-Entrypoints brechen nicht mehr
-   sofort ab, wenn `OPENAI_MODEL` fehlt, sondern fragen den Bootstrap bis zu
-   30 Minuten lang erneut.
-8. **Daten sind Instanz-Sache:** die Migration legt KEINE Zeilen an. Der
-   Backend-Start führt `slot_runtimes.ensure_slot_runtimes()` aus (idempotent,
-   wie `repair_legacy_sparkrun_rows`) und hängt die cli-bridge-Agenten der Box
-   um. Rückweg: `backend/scripts/slot_rollback.py` **plus** der Schalter
-   `SLOT_RUNTIMES_ENABLED=false` — ohne ihn legte der nächste Backend-Start
-   alles wieder an, der Rückweg hätte also nur bis zum nächsten Deploy gehalten.
-9. **Der Wechsel bleibt ein Wechsel, auch wenn er lange dauert:** solange die
-   Rezept-Instanz in Grace ist, erneuert der Wächter den Marker der Slot-Zeile
-   (`runtime_watcher._refresh_slot_grace`). Beide Marker sterben damit
-   gleichzeitig. Ohne das feuerte ein ehrlicher 30-Minuten-Kaltstart ab
-   Minute 21 `runtime.unreachable` für die Slot-Zeile.
+   `exclusive_memory = false`, `autostart_supported = false` — and it
+   **keeps its `host_id`** (the head box).
+3. **Exclusions everywhere `is_slot` applies:** never an instance of a recipe
+   (`recipe_matches_runtime`), never an occupation of a box
+   (`recipe_switcher._load_fleet`), never a displacement victim
+   (`runtime_manager._ensure_exclusive_host`), never an autostart or
+   auto-recovery target (`runtime_watcher._autostart_target`,
+   `_maybe_auto_recover`); the drift watcher, in contrast, ALWAYS follows it
+   (`_served_answer_is_own` → `True`), model as well as context window.
+4. **Transition marker + immediate write:** `start_recipe_on_host` additionally
+   sets the grace marker (`runtime_grace.mark_switching`) on the slot row of the
+   head box and, after a successful start, writes model and window into it
+   immediately.
+5. **Readiness gate:** `dispatch_delivery._check_runtime_readiness` defers
+   delivery as long as the slot row is in grace or the last probe saw
+   `reachable = false` — with event `dispatch.deferred_runtime_loading` and a
+   warning after 45 minutes. The age comes from a **separate per-task wait
+   counter** (`mc:dispatch:defer:<task_id>`), not from the grace marker: that
+   lives only 20 minutes, so the warning would never have fired. The same
+   counter throttles the event to at most one every 5 minutes.
+6. **Reload instead of restart:** `runtime_propagation._sync_one` re-renders the
+   omp configuration INSIDE the container (`docker exec … render-omp-config.sh`);
+   `docker restart` stays the fallback.
+   **Follow-up 2026-09-06:** The exec brings the values ALONG
+   (`-e OPENAI_BASE_URL=… -e OPENAI_MODEL=…` from `build_runtime_env`, plus
+   `--no-bootstrap`). Without them the script fetched them itself — and its
+   `curl` did not send the bootstrap key (HTTP 401), so every reload ended with
+   "no model known" and fell back to the restart. The script now sends the
+   header as well and names the HTTP code; the values still come from the same
+   source as at container start. The fallback restart waits for omp
+   `HEALTH_TIMEOUT_RESTART_OMP` (90 s) like the switcher, and an abandoned sync
+   gets a lockout period of 15 minutes — otherwise the watcher flags again every
+   round and restarts the container every time ("failed (8/3)").
+7. **No crash loop without a model:** the agent entrypoints no longer abort
+   immediately when `OPENAI_MODEL` is missing, but ask the bootstrap again for up
+   to 30 minutes.
+8. **Data is instance matter:** the migration creates NO rows. The backend start
+   runs `slot_runtimes.ensure_slot_runtimes()` (idempotent, like
+   `repair_legacy_sparkrun_rows`) and rebinds the cli-bridge agents of the box.
+   Way back: `backend/scripts/slot_rollback.py` **plus** the switch
+   `SLOT_RUNTIMES_ENABLED=false` — without it the next backend start would
+   create everything again, so the way back would only have held until the next
+   deploy.
+9. **A switch stays a switch, even when it takes long:** as long as the recipe
+   instance is in grace, the watcher renews the marker of the slot row
+   (`runtime_watcher._refresh_slot_grace`). Both markers thus die at the same
+   time. Without it, an honest 30-minute cold start would fire
+   `runtime.unreachable` for the slot row from minute 21.
 
-## Warum `host_id` bleibt (und nicht NULL wird)
+## Why `host_id` stays (and does not become NULL)
 
-Der Architektur-Review schlug `host_id = NULL` vor, weil eine Slot-Zeile dann
-automatisch aus `_load_fleet` fällt. Dagegen steht ein härterer Befund:
-`routers/internal.py` rendert die langen omp-Zeitgeber
-(`OMP_TURN_IDLE_TIMEOUT = 1800`, `OMP_TASK_DEADLINE = 7200`) für
-`openai_compatible` **nur bei gesetzter `host_id`** — eine boxlose Slot-Zeile
-fiele auf den 300-Sekunden-Watchdog zurück, genau den Killer, der am 03./04.09.
-lange lokale Züge abgeschnitten hat. Ausserdem wäre „Gruppe: ohne Box" in der
-Oberfläche eine Lüge: die Zeile IST eine Box.
+The architecture review proposed `host_id = NULL`, because a slot row would then
+automatically drop out of `_load_fleet`. Against this stands a harder finding:
+`routers/internal.py` renders the long omp timers
+(`OMP_TURN_IDLE_TIMEOUT = 1800`, `OMP_TASK_DEADLINE = 7200`) for
+`openai_compatible` **only when `host_id` is set** — a boxless slot row would
+fall back to the 300-second watchdog, exactly the killer that cut off long local
+turns on 03/04 Sep. Also, "group: without box" in the UI would be a lie: the
+row IS a box.
 
-Der Preis dafür ist, dass die Ausschlüsse explizit gebaut werden müssen statt
-sich aus einem NULL zu ergeben. Genau dafür gibt es `is_slot`.
+The price is that the exclusions must be built explicitly instead of resulting
+from a NULL. That is exactly what `is_slot` is for.
 
-## Verworfene Alternativen
+## Rejected alternatives
 
-**A — Alias-Name (`--served-model-name spark`).** Jedes Rezept serviert
-zusätzlich unter einem festen Aliasnamen, der Agent fragt immer den Alias an.
-Verworfen: `agent_runtime_switch.select_probed_model` behält ein weiterhin
-serviertes Modell bewusst bei — der Alias würde für immer kleben und ein
-echter Wechsel nie mehr erkannt. Ausserdem verliert die Datenbank die
-Modell-Wahrheit (Katalog, Kosten, Badge sehen nur noch „spark"), und jedes
-Rezept müsste einzeln angefasst werden.
+**A — alias name (`--served-model-name spark`).** Every recipe additionally
+serves under a fixed alias name, the agent always requests the alias.
+Rejected: `agent_runtime_switch.select_probed_model` deliberately keeps a model
+that is still being served — the alias would stick forever and a real switch
+would never be detected again. Also, the database loses the model truth
+(catalog, cost, badge only see "spark"), and every recipe would have to be
+touched individually.
 
-**C — MC als `/v1`-Proxy.** Das Backend nimmt die Anfragen an und schreibt den
-Modellnamen um. Verworfen: MC würde zum Single Point of Failure für jede
-einzelne Token-Ausgabe, mit Streaming-Latenz über einen zusätzlichen
-Docker-Hop — und einem `/v1`-Pfad, den es heute gar nicht gibt.
+**C — MC as `/v1` proxy.** The backend accepts the requests and rewrites the
+model name. Rejected: MC would become a single point of failure for every single
+token output, with streaming latency over an additional Docker hop — and a
+`/v1` path that does not exist today.
 
-**„Agent an die Box binden" (`agents.host_id`).** Verworfen: `agents` hat heute
-kein `host_id`; es bräuchte eine neue Spalte plus eine Auflösungsschicht an
-jeder Stelle, die heute `runtime_id` liest. Und die naheliegende Quelle
-„aktuelles Rezept der Box" (`hosts.autostart_recipe_slug`) ist bewusst eine
-verzögerte Wahrheit (ADR-077/#422: sie folgt erst der bestätigten Antwort) —
-also unbrauchbar genau in der Übergangszeit, um die es hier geht.
+**"Bind the agent to the box" (`agents.host_id`).** Rejected: `agents` has no
+`host_id` today; it would need a new column plus a resolution layer at every
+place that currently reads `runtime_id`. And the obvious source "current recipe
+of the box" (`hosts.autostart_recipe_slug`) is deliberately a delayed truth
+(ADR-077/#422: it only follows the confirmed answer) — so unusable exactly in
+the transition period this is about.
 
-## Konsequenzen
+## Consequences
 
-**Gut**
-* Ein Rezeptwechsel braucht keinen Agenten-Runtime-Switch mehr. Der Switch
-  bleibt für das, wofür er gebaut ist: andere Box, andere Cloud.
-* Stillgelegte Rezept-Zeilen können keinen Agenten mehr mit in den Ruhestand
-  nehmen.
-* Der Katalog-Badge („läuft") wird ehrlicher: die Slot-Zeile matcht kein
-  Rezept mehr und kann darum keine fremde Zeile grün färben.
-* Eine Aufgabe, die in ein Ladefenster fällt, wartet sichtbar, statt in ein
-  totes Modell zu laufen.
+**Good**
+* A recipe change no longer needs an agent runtime switch. The switch stays for
+  what it was built for: another box, another cloud.
+* Retired recipe rows can no longer take an agent into retirement with them.
+* The catalog badge ("running") becomes more honest: the slot row no longer
+  matches any recipe and therefore cannot colour a foreign row green.
+* A task that falls into a loading window visibly waits instead of running into
+  a dead model.
 
-**Preis / Risiken**
-* Ein Wechsel flaggt ab sofort ALLE Agenten der Box zum Modell-Abgleich (vorher
-  ein bis zwei). Deshalb ist der In-Container-Reload (Punkt 6) keine Kür,
-  sondern Voraussetzung — `docker restart` mit bis zu 60 s Health-Wartezeit je
-  Agent wäre bei sechs Agenten eine Viertelstunde Stillstand.
-* Wird eine Slot-Zeile gelöscht oder abgeschaltet, stehen alle Agenten der Box
-  ohne Runtime da. Punkt 7 (kein sofortiger Abbruch im Entrypoint) macht daraus
-  ein Warten statt eines Crash-Loops.
-* Der Wächter schreibt jetzt in eine Zeile, an der viele Agenten hängen. Der
-  Probe-Guard bleibt für alle ANDEREN Zeilen unverändert scharf — nur die
-  Slot-Zeile darf folgen.
+**Price / risks**
+* From now on a switch flags ALL agents of the box for model reconciliation
+  (previously one or two). That is why the in-container reload (point 6) is not
+  a nicety but a prerequisite — `docker restart` with up to 60 s health wait per
+  agent would be a quarter of an hour of downtime with six agents.
+* If a slot row is deleted or switched off, all agents of the box are left
+  without a runtime. Point 7 (no immediate abort in the entrypoint) turns this
+  into waiting instead of a crash loop.
+* The watcher now writes into a row on which many agents hang. The probe guard
+  stays fully armed for all OTHER rows — only the slot row may follow.
 
-**Rückweg — zwei Schritte**
-1. `SLOT_RUNTIMES_ENABLED=false` in die `.env`, Backend neu starten. Ohne diesen
-   Schritt legt `ensure_slot_runtimes()` beim nächsten Start alles wieder an.
-2. `docker compose exec backend python -m scripts.slot_rollback` hängt jeden
-   Agenten zurück an die Rezept-Zeile seiner Box (bevorzugt die laufende, sonst
-   die aus dem Ereignis `agent.slot_rebound`) und löscht die Slot-Zeilen.
-   `--dry-run` zeigt den Plan, `--keep-rows` lässt die Zeilen stehen.
+**Way back — two steps**
+1. `SLOT_RUNTIMES_ENABLED=false` into the `.env`, restart the backend. Without
+   this step `ensure_slot_runtimes()` creates everything again at the next
+   start.
+2. `docker compose exec backend python -m scripts.slot_rollback` rebinds every
+   agent to the recipe row of its box (preferably the running one, otherwise the
+   one from the event `agent.slot_rebound`) and deletes the slot rows.
+   `--dry-run` shows the plan, `--keep-rows` leaves the rows in place.
 
-Das Skript ist **alles oder nichts**: findet sich für auch nur einen Agenten
-kein Ziel, bricht es ab, bevor es irgendetwas schreibt (Exit-Code 2), und eine
-Slot-Zeile wird nur gelöscht, wenn nachweislich kein Agent mehr an ihr hängt.
-Die Rezept-Zeilen selbst werden nie angefasst, es geht also nichts verloren.
+The script is **all or nothing**: if no target is found for even one agent, it
+aborts before writing anything (exit code 2), and a slot row is only deleted if
+it is demonstrably no longer referenced by any agent. The recipe rows
+themselves are never touched, so nothing is lost.
 
-## Nachtrag: Vision-Weitergabe (W3, 06.09.2026)
+## Addendum: vision pass-through (W3, 2026-09-06)
 
-Verifizierter Befund (live, 06.09.2026): der Motor (GLM-5.3-Flash EXL3 auf der
-Head-Box, vLLM, `--limit-mm-per-prompt {"image":4,"video":1}`) beantwortet
-Bilder korrekt über die API — rotes Testbild → „Rot". omp im Container bekam
-aber eine `models.yml` OHNE `input:`-Liste (Punkt 6, der In-Container-Reload).
-Ohne sie gilt das MC-Modell für omp als text-only, und sein Auflösungspfad
-(`s.find(u => u.input.includes("image"))`, im omp-Binary `/usr/local/bin/omp`
-v18.1.10 per `grep` nachgelesen) fällt auf ein eingebautes, nie
-konfiguriertes Standard-Vision-Modell zurück — `401 Incorrect API key
-provided: sk-noauth` gegen api.openai.com statt gegen unsere eigene Box.
+Verified finding (live, 2026-09-06): the engine (GLM-5.3-Flash EXL3 on the head
+box, vLLM, `--limit-mm-per-prompt {"image":4,"video":1}`) answers images
+correctly over the API — red test image → "Red". But omp in the container got a
+`models.yml` WITHOUT an `input:` list (point 6, the in-container reload).
+Without it the MC model counts as text-only for omp, and its resolution path
+(`s.find(u => u.input.includes("image"))`, looked up with `grep` in the omp
+binary `/usr/local/bin/omp` v18.1.10) falls back to a built-in, never
+configured default vision model — `401 Incorrect API key
+provided: sk-noauth` against api.openai.com instead of against our own box.
 
-Der Slot-Reload-Pfad, den dieses ADR eingeführt hat (Punkt 6:
-`render-omp-config.sh` im laufenden Container), ist auch der richtige Ort für
-diese Wahrheit: eine Box serviert mal ein vision-fähiges Rezept, mal nicht —
-`runtimes.supports_vision` folgt der Slot-Zeile also genauso wie Modellname
-und Kontextfenster (`slot_runtimes.write_slot_state`, Migration 0196).
+The slot reload path introduced by this ADR (point 6:
+`render-omp-config.sh` in the running container) is also the right place for
+this truth: a box serves a vision-capable recipe at times and not at others —
+`runtimes.supports_vision` therefore follows the slot row just like model name
+and context window (`slot_runtimes.write_slot_state`, migration 0196).
 
-`build_runtime_env` (omp-Zweig) trägt das Feld als `OMP_MODEL_INPUT` (`text`
-oder `text,image`) mit — derselbe Kanal wie `OMP_CONTEXT_WINDOW`, kein
-zweiter Weg. `render-omp-config.sh` rendert daraus `input: [text, image]`
-bzw. `[text]` in models.yml UND, über `omp config set` (die config.yml selbst
-wird von omp nicht respektiert, bestätigt in-container, siehe entrypoint.sh),
-`modelRoles.vision` (nur wenn vision-fähig) bzw. `images.blockImages: true`
-(sonst). Letzteres ist die eigentliche Lehre: `modelRoles.vision` leer zu
-lassen reicht NICHT — omps eigener Auflösungspfad sucht dann quer über ALLE
-registrierten Modelle nach einem bildfähigen und trifft trotzdem den
-eingebauten Standard-Provider. `images.blockImages` ist im Binary die ERSTE
-Prüfung vor jeder Bild-Auflösung; gesetzt lehnt omp ein Bild mit einer
-eigenen, klaren Fehlermeldung ab, statt den `sk-noauth`-Schlüssel extern zu
-verschicken.
+`build_runtime_env` (omp branch) carries the field along as `OMP_MODEL_INPUT`
+(`text` or `text,image`) — the same channel as `OMP_CONTEXT_WINDOW`, no second
+path. `render-omp-config.sh` renders from it `input: [text, image]` or
+`[text]` in models.yml AND, via `omp config set` (omp does not respect the
+config.yml itself, confirmed in-container, see entrypoint.sh),
+`modelRoles.vision` (only if vision-capable) or `images.blockImages: true`
+(otherwise). The latter is the actual lesson: leaving `modelRoles.vision` empty
+is NOT enough — omp's own resolution path then searches across ALL registered
+models for an image-capable one and still hits the built-in default provider.
+`images.blockImages` is the FIRST check in the binary before any image
+resolution; when set, omp rejects an image with its own clear error message
+instead of sending the `sk-noauth` key externally.
 
-Rückweg: `PATCH /runtimes/db/{slug}` mit `supports_vision: false` (oder die
-Migration 0196 zurückrollen) — die nächste Slot-Sync-Runde rendert
-`images.blockImages: true` und die Box meldet Bilder wieder ehrlich als
-nicht unterstützt.
+Way back: `PATCH /runtimes/db/{slug}` with `supports_vision: false` (or roll
+back migration 0196) — the next slot sync round renders
+`images.blockImages: true` and the box honestly reports images as unsupported
+again.

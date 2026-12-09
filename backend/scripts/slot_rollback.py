@@ -1,45 +1,43 @@
-"""Rückweg für die Slot-Runtimes (ADR-078).
+"""Way back for the slot runtimes (ADR-078).
 
-Was das Skript macht
+What the script does
 --------------------
-1. Es hängt jeden Agenten, der an einer Slot-Zeile hängt, wieder an eine
-   Rezept-Zeile SEINER Box zurück — bevorzugt an die eingeschaltete Instanz,
-   die dort gerade läuft; sonst an die, an der er vorher hing (aus dem
-   Aktivitäts-Ereignis ``agent.slot_rebound``, das ``ensure_slot_runtimes``
-   je Agent schreibt).
-2. Danach löscht es die Slot-Zeilen.
+1. It rebinds every agent bound to a slot row back to a recipe row of ITS box
+   — preferably the enabled instance currently running there; otherwise the
+   one it was bound to before (from the ``agent.slot_rebound`` activity event
+   that ``ensure_slot_runtimes`` writes per agent).
+2. Afterwards it deletes the slot rows.
 
-Warum ein Skript und keine Down-Migration: das Umhängen ist ein Update auf
-``agents.runtime_id``. Eine Alembic-Down-Revision kennt die alte ID nicht mehr
-— deshalb steht sie im Ereignis, und deshalb ist der Rückweg ein Befehl statt
-Handarbeit.
+Why a script and not a down migration: the rebinding is an update on
+``agents.runtime_id``. An Alembic down revision no longer knows the old ID —
+that is why it is stored in the event, and why the way back is a command
+instead of manual work.
 
-Benutzung (im Backend-Container):
+Usage (inside the backend container):
 
     docker compose exec -u mcuser backend python -m scripts.slot_rollback --dry-run
     docker compose exec -u mcuser backend python -m scripts.slot_rollback
     docker compose exec -u mcuser backend python -m scripts.slot_rollback --keep-rows
 
-``--dry-run`` schreibt nichts und zeigt nur, was passieren würde.
-``--keep-rows`` hängt die Agenten zurück, lässt die Slot-Zeilen aber stehen
-(nützlich, wenn nur die Bindung zurück soll).
+``--dry-run`` writes nothing and only shows what would happen.
+``--keep-rows`` rebinds the agents back but leaves the slot rows in place
+(useful if only the binding should go back).
 
-**Alles oder nichts.** Findet sich für auch nur EINEN Agenten kein Ziel, bricht
-das Skript ab, BEVOR es irgendetwas schreibt (Exit-Code 2). Und eine Slot-Zeile
-wird nur gelöscht, wenn nachweislich kein Agent mehr an ihr hängt. Der frühere
-Ablauf konnte auf halber Strecke stehenbleiben und dabei eine Zeile löschen, an
-der noch ein Agent hing — eine Fremdschlüssel-Verletzung im schlechtesten
-denkbaren Zwischenzustand.
+**All or nothing.** If no target can be found for even ONE agent, the script
+aborts BEFORE it writes anything (exit code 2). And a slot row is only deleted
+if no agent is demonstrably still bound to it. The earlier flow could stop
+halfway and delete a row that an agent was still bound to — a foreign-key
+violation in the worst possible intermediate state.
 
-**Zwei Schritte, nicht einer.** Damit der Rückbau einen Backend-Neustart
-überlebt, muss zusätzlich ``SLOT_RUNTIMES_ENABLED=false`` in der ``.env``
-stehen: ``main.py`` ruft beim Start ``ensure_slot_runtimes()``, das die Zeilen
-sonst sofort wieder anlegt und die Agenten erneut umhängt. Das Skript erinnert
-am Ende jedes Laufs daran.
+**Two steps, not one.** For the rollback to survive a backend restart,
+``SLOT_RUNTIMES_ENABLED=false`` must additionally be set in ``.env``:
+``main.py`` calls ``ensure_slot_runtimes()`` at startup, which would otherwise
+recreate the rows immediately and rebind the agents again. The script reminds
+you of this at the end of every run.
 
-Nach dem Lauf müssen die betroffenen Container ihr Modell neu holen — das
-Skript setzt dafür ``pending_runtime_sync``, den der Laufzeit-Wächter im
-nächsten Takt abarbeitet.
+After the run the affected containers must refetch their model — the script
+sets ``pending_runtime_sync`` for that, which the runtime watcher processes in
+its next cycle.
 """
 
 from __future__ import annotations
@@ -66,7 +64,7 @@ logger = logging.getLogger("mc.slot_rollback")
 
 
 async def _previous_runtime_slug(session: AsyncSession, agent: Agent) -> str | None:
-    """Die Zeile, an der dieser Agent vor dem Umhängen hing — aus dem Ereignis."""
+    """The row this agent was bound to before the rebinding — from the event."""
     rows = (
         await session.exec(
             select(ActivityEvent)
@@ -93,19 +91,19 @@ async def rollback(*, dry_run: bool, keep_rows: bool) -> int:
             ).all()
         )
         if not slots:
-            logger.info("Keine Slot-Zeilen gefunden — nichts zu tun.")
+            logger.info("No slot rows found — nothing to do.")
             return 0
 
         runtimes = list((await session.exec(select(Runtime))).all())
 
-        # ── Schritt 1: PLANEN. Nichts wird geschrieben. ──────────────────────
-        # Alles-oder-nichts (Review 05.09.2026, H3): vorher wurde Agent für
-        # Agent umgehängt und committet, und wenn für einen kein Ziel zu finden
-        # war, blieb er an der Slot-Zeile — die trotzdem gelöscht wurde. Das
-        # Ergebnis wäre eine Fremdschlüssel-Verletzung mitten in einem halb
-        # ausgeführten Rückbau: der schlechteste Zustand von allen.
-        plan: list[tuple[Agent, Runtime, Runtime]] = []   # (Agent, Slot, Ziel)
-        homeless: list[tuple[str, str]] = []              # (Agent, Slot)
+        # ── Step 1: PLAN. Nothing is written. ────────────────────────────────
+        # All or nothing (review 2026-09-05, H3): previously agents were
+        # rebound and committed one by one, and if no target could be found for
+        # one, it stayed on the slot row — which was deleted anyway. The result
+        # would be a foreign-key violation in the middle of a half-executed
+        # rollback: the worst state of all.
+        plan: list[tuple[Agent, Runtime, Runtime]] = []   # (agent, slot, target)
+        homeless: list[tuple[str, str]] = []              # (agent, slot)
         for slot in slots:
             candidates = sorted(
                 (
@@ -134,40 +132,40 @@ async def rollback(*, dry_run: bool, keep_rows: bool) -> int:
         if homeless:
             for name, slot_slug in homeless:
                 logger.error(
-                    "%s hängt an der Slot-Zeile %s, und auf dieser Box gibt es "
-                    "keine Rezept-Zeile, an die er zurück könnte.",
+                    "%s is bound to slot row %s, and this box has no recipe "
+                    "row it could go back to.",
                     name, slot_slug,
                 )
             logger.error(
-                "Abbruch — es wurde NICHTS geändert. Erst für diese Agenten ein "
-                "Ziel schaffen (Rezept auf der Box anlegen oder die Bindung von "
-                "Hand setzen), dann erneut laufen lassen."
+                "Aborted — NOTHING was changed. First create a target for these "
+                "agents (add a recipe on the box or set the binding by hand), "
+                "then run again."
             )
             return -1
 
         for agent, slot, target in plan:
             logger.info(
                 "%s: %s → %s%s",
-                agent.name, slot.slug, target.slug, " (Probelauf)" if dry_run else "",
+                agent.name, slot.slug, target.slug, " (dry run)" if dry_run else "",
             )
         for slot in slots:
             logger.info(
-                "Slot-Zeile %s wird %s%s",
+                "Slot row %s will be %s%s",
                 slot.slug,
-                "behalten (--keep-rows)" if keep_rows else "gelöscht",
-                " (Probelauf)" if dry_run else "",
+                "kept (--keep-rows)" if keep_rows else "deleted",
+                " (dry run)" if dry_run else "",
             )
 
         if dry_run:
             logger.info(
-                "Probelauf beendet — %s Agenten würden zurückgehängt, "
-                "%s Slot-Zeilen %s. Es wurde nichts geschrieben.",
-                len(plan), len(slots), "bleiben" if keep_rows else "würden gelöscht",
+                "Dry run finished — %s agents would be rebound back, "
+                "%s slot rows %s. Nothing was written.",
+                len(plan), len(slots), "would stay" if keep_rows else "would be deleted",
             )
             _remind_about_the_switch()
             return len(plan)
 
-        # ── Schritt 2: SCHREIBEN. Erst umhängen, dann löschen. ───────────────
+        # ── Step 2: WRITE. First rebind, then delete. ────────────────────────
         for agent, _slot, target in plan:
             agent.runtime_id = target.id
             if target.model_identifier:
@@ -178,17 +176,17 @@ async def rollback(*, dry_run: bool, keep_rows: bool) -> int:
 
         if not keep_rows:
             for slot in slots:
-                # Gegenprobe VOR dem Löschen: hängt wirklich niemand mehr dran?
-                # Ein Agent, der zwischen Plan und Schreiben dazukam, darf nicht
-                # in eine Fremdschlüssel-Verletzung laufen.
+                # Cross-check BEFORE deleting: is really nobody bound to it any
+                # more? An agent that arrived between plan and write must not
+                # run into a foreign-key violation.
                 still = (
                     await session.exec(select(Agent).where(Agent.runtime_id == slot.id))
                 ).all()
                 if still:
                     logger.error(
-                        "Slot-Zeile %s wird NICHT gelöscht — es hängen noch %s "
-                        "Agenten daran (%s). Die Umhängungen sind gespeichert; "
-                        "das Skript kann nach dem Aufräumen erneut laufen.",
+                        "Slot row %s is NOT deleted — %s agents are still bound "
+                        "to it (%s). The rebindings are saved; the script can "
+                        "run again after cleanup.",
                         slot.slug, len(still), ", ".join(a.name for a in still),
                     )
                     continue
@@ -196,38 +194,38 @@ async def rollback(*, dry_run: bool, keep_rows: bool) -> int:
             await session.commit()
 
         logger.info(
-            "Fertig: %s Agenten zurückgehängt, %s Slot-Zeilen%s.",
-            len(plan), len(slots), " behalten" if keep_rows else " gelöscht",
+            "Done: %s agents rebound back, %s slot rows%s.",
+            len(plan), len(slots), " kept" if keep_rows else " deleted",
         )
         _remind_about_the_switch()
         return len(plan)
 
 
 def _remind_about_the_switch() -> None:
-    """Ohne diesen Hinweis hält der Rückbau nur bis zum nächsten Deploy.
+    """Without this reminder the rollback only lasts until the next deploy.
 
-    ``main.py`` ruft beim Start ``ensure_slot_runtimes()`` — die Zeilen wären
-    also sofort wieder da und die Agenten wieder umgehängt (Review, H2).
+    ``main.py`` calls ``ensure_slot_runtimes()`` at startup — the rows would
+    be back immediately and the agents rebound again (review, H2).
     """
     logger.warning(
-        "WICHTIG: Damit der Rückbau einen Backend-Neustart überlebt, muss "
-        "SLOT_RUNTIMES_ENABLED=false in der .env stehen — sonst legt der "
-        "nächste Start die Slot-Zeilen wieder an und hängt die Agenten erneut um."
+        "IMPORTANT: For the rollback to survive a backend restart, "
+        "SLOT_RUNTIMES_ENABLED=false must be set in .env — otherwise the next "
+        "start recreates the slot rows and rebinds the agents again."
     )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Slot-Runtimes zurückbauen (ADR-078)")
-    parser.add_argument("--dry-run", action="store_true", help="nur zeigen, nichts schreiben")
+    parser = argparse.ArgumentParser(description="Roll back slot runtimes (ADR-078)")
+    parser.add_argument("--dry-run", action="store_true", help="only show, write nothing")
     parser.add_argument(
         "--keep-rows",
         action="store_true",
-        help="Agenten zurückhängen, Slot-Zeilen aber stehen lassen",
+        help="rebind agents back but leave the slot rows in place",
     )
     args = parser.parse_args()
     result = asyncio.run(rollback(dry_run=args.dry_run, keep_rows=args.keep_rows))
-    # Exit-Code ≠ 0, wenn abgebrochen wurde — damit ein Skript drumherum das
-    # merkt und nicht fröhlich weitermacht.
+    # Exit code != 0 if aborted — so a wrapping script notices and does not
+    # cheerfully carry on.
     return 2 if result < 0 else 0
 
 

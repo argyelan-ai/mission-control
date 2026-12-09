@@ -1,14 +1,14 @@
-"""Frische Sitzung ohne Datei — der ``/new``-Fall bei omp.
+"""Fresh session without a file — the ``/new`` case with omp.
 
-Befund 01.09.2026 (Operator, live nachgemessen an ``dem omp-Agenten``): omp
-legt bei ``/new`` KEINE neue Sitzungsdatei an; die entsteht erst mit der
-ersten Nachricht. Bis dahin ist die ALTE Datei die neueste auf der Platte —
-``find_active_session`` liefert sie, und der Chat zeigt den alten Verlauf
-weiter, obwohl im Terminal laengst ``✔ New session started`` steht.
+Finding 2026-09-01 (operator, re-measured live on ``the omp agent``): omp
+does NOT create a new session file on ``/new``; that only appears with the
+first message. Until then the OLD file is the newest on disk —
+``find_active_session`` returns it, and the chat keeps showing the old history,
+although ``✔ New session started`` has long been in the terminal.
 
-Dieses Modul merkt sich pro Agent den Moment, ab dem eine frische Sitzung
-gilt. Eine Datei, die AELTER ist als dieser Moment, gehoert zum alten
-Gespraech und wird nicht mehr gezeigt.
+This module remembers per agent the moment from which a fresh session
+counts. A file that is OLDER than this moment belongs to the old
+conversation and is no longer shown.
 """
 
 from __future__ import annotations
@@ -52,9 +52,9 @@ def test_file_newer_than_the_mark_ends_the_fresh_state(tmp_path):
     new.write_text("{}\n")
     os.utime(new, (3_000, 3_000))
     assert fresh_session.is_stale("a1", new) is False
-    # Die neue Datei hat die Marke verbraucht: auch die alte gilt nicht mehr
-    # als „verdeckt" — es gibt jetzt eine echte neue Sitzung, die Rangfolge
-    # auf der Platte stimmt wieder.
+    # The new file has consumed the mark: the old one no longer counts
+    # as "covered" either — there is now a real new session, the ranking
+    # on disk is right again.
     assert fresh_session.is_stale("a1", old) is False
 
 

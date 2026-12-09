@@ -1,9 +1,9 @@
-"""Ausgehende Spiegelung Thread-Nachricht -> Telegram-Thema (P2.3).
+"""Outgoing mirroring thread message -> Telegram topic (P2.3).
 
-Ohne Netz: Topic-Client und Bot werden injiziert und gefaelscht. Geprueft werden
-Absender-Prefix, die Ping-Regel (stumm/laut), die Nachtruhe, das Allgemein-Thema
-(kein message_thread_id), die Degradation bei nicht bereitem Telegram, der
-Schleifenschutz (user + Herkunfts-Skip) und die Ausfallsicherheit (nie werfen).
+No network: topic client and bot are injected and faked. Checked are the
+sender prefix, the ping rule (silent/loud), the night rest, the general topic
+(no message_thread_id), the degradation when Telegram is not ready, the
+loop protection (user + origin skip) and the failure safety (never raise).
 """
 import uuid
 from datetime import datetime
@@ -37,7 +37,7 @@ class FakeBot:
 
 
 class FakeTopicClient:
-    """Nur create wird evtl. gebraucht; Themen sind meist vorab gesetzt."""
+    """Only create may be needed; topics are mostly set beforehand."""
 
     def __init__(self, *, next_id=100, create_raises=None):
         self.created: list[str] = []
@@ -126,13 +126,13 @@ async def test_system_message_is_prefixed_with_system(async_session: AsyncSessio
 
 @pytest.mark.asyncio
 async def test_user_message_is_never_mirrored(async_session: AsyncSession):
-    """Mark hat sie geschrieben — Schleifenschutz Sperre 1 (deckt den heutigen
-    Telegram-Inbound-Pfad ab, der als sender_type='user' postet)."""
+    """The operator wrote it — loop protection lock 1 (covers today's
+    Telegram inbound path, which posts as sender_type='user')."""
     thread = await _thread(async_session, topic_id=555)
     bot, tc = FakeBot(), FakeTopicClient()
 
     sent = await mirror_message_to_telegram(
-        async_session, _msg(thread, sender_type="user", body="mach das"),
+        async_session, _msg(thread, sender_type="user", body="do that"),
         topic_client=tc, bot=bot, now=DAY,
     )
 
@@ -237,7 +237,7 @@ async def test_approval_category_pings_loud(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_night_silences_a_question(async_session: AsyncSession):
-    """Nachts ist selbst eine Frage stumm — ausser sie ist critical."""
+    """At night even a question is silent — unless it is critical."""
     thread = await _thread(async_session, topic_id=555)
     agent = await _agent(async_session)
     bot, tc = FakeBot(), FakeTopicClient()
@@ -272,7 +272,7 @@ async def test_night_lets_critical_through(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_general_topic_sends_without_thread_id(async_session: AsyncSession):
-    """DM-Thread = Allgemein-Thema (Sentinel 0) -> ohne message_thread_id."""
+    """DM thread = general topic (sentinel 0) -> without message_thread_id."""
     thread = await _thread(async_session, kind="dm")
     agent = await _agent(async_session)
     bot, tc = FakeBot(), FakeTopicClient()
@@ -288,10 +288,10 @@ async def test_general_topic_sends_without_thread_id(async_session: AsyncSession
 
 @pytest.mark.asyncio
 async def test_no_send_when_telegram_not_ready(async_session: AsyncSession):
-    """Kein Thema und Telegram noch kein Forum -> ensure liefert None -> kein Send."""
+    """No topic and Telegram not yet a forum -> ensure returns None -> no send."""
     from app.services.telegram_topics import TelegramNotAForumError
 
-    thread = await _thread(async_session)  # kein topic_id
+    thread = await _thread(async_session)  # no topic_id
     agent = await _agent(async_session)
     bot = FakeBot()
     tc = FakeTopicClient(create_raises=TelegramNotAForumError("not a forum"))
@@ -321,7 +321,7 @@ async def test_mirror_never_raises_on_bot_error(async_session: AsyncSession):
         topic_client=FakeTopicClient(), bot=ExplodingBot(), now=DAY,
     )
 
-    assert sent is False  # geschluckt, nicht geworfen
+    assert sent is False  # swallowed, not raised
 
 
 @pytest.mark.asyncio
@@ -339,15 +339,15 @@ async def test_unknown_agent_falls_back_to_generic_name(async_session: AsyncSess
 
 # ── Nachtruhe in der Zeitzone des Operators ───────────────────────────────
 #
-# Review-Fund 27.07. (MAJOR): _is_night nutzte datetime.now(). Der Kommentar
-# nahm an, das sei CH-Ortszeit — der Mac Mini laeuft so. post_message laeuft
-# aber im Backend-CONTAINER, und der steht auf UTC (live geprueft: Container
-# 19:56 waehrend es in Zuerich 21:56 war). Folge: die Nacht-Grenze war um 1-2h
-# verschoben, ein lauter Approval-Ping um 08:00 CEST waere STUMM angekommen.
+# Review finding 07-27 (MAJOR): _is_night used datetime.now(). The comment
+# assumed that was Swiss local time — the Mac mini runs that way. post_message runs
+# however in the backend CONTAINER, which is on UTC (verified live: container
+# 19:56 while it was 21:56 in Zurich). Consequence: the night boundary was shifted by 1-2h,
+# a loud approval ping at 08:00 CEST would have arrived SILENT.
 #
-# Warum keiner der bestehenden Tests das fing: sie injizieren alle ein naives
-# `now=` und laufen damit nie durch den echten datetime.now()-Pfad. Diese Tests
-# gehen ueber echte UTC-Zeitstempel — die Form, in der das Backend rechnet.
+# Why none of the existing tests caught it: they all inject a naive
+# `now=` and therefore never run through the real datetime.now() path. These tests
+# use real UTC timestamps — the form in which the backend computes.
 
 from datetime import timezone as _timezone
 
@@ -357,38 +357,47 @@ def _utc(hour: int, minute: int = 0):
     return _dt(2026, 7, 27, hour, minute, tzinfo=_timezone.utc)
 
 
-def test_night_is_measured_in_operator_time_not_utc():
-    """Sommer: Zuerich = UTC+2. 06:00 UTC ist 08:00 in Zuerich — Tag, nicht Nacht.
-    Genau der Fall, in dem ein Approval-Ping stumm liegengeblieben waere."""
+@pytest.fixture
+def operator_in_berlin(monkeypatch):
+    """Operator zone UTC+1 in winter, UTC+2 in summer (the setting, not a
+    hard-coded city — see test_operator_timezone.py)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "usage_timezone", "Europe/Berlin")
+
+
+def test_night_is_measured_in_operator_time_not_utc(operator_in_berlin):
+    """Summer: operator zone = UTC+2. 06:00 UTC is 08:00 local — day, not night.
+    Exactly the case in which an approval ping would have stayed silent."""
     from app.services.telegram_outbound import _is_night
 
-    assert _is_night(_utc(6, 0)) is False, "08:00 Zuerich ist Tag — Ping muss laut sein"
-    assert _is_night(_utc(5, 30)) is False, "07:30 Zuerich ist Tag"
+    assert _is_night(_utc(6, 0)) is False, "08:00 local is day — ping must be loud"
+    assert _is_night(_utc(5, 30)) is False, "07:30 local is day"
 
 
-def test_night_starts_at_local_eleven_pm():
-    """22:00 UTC = 00:00 Zuerich → Nacht. 20:00 UTC = 22:00 Zuerich → noch Tag."""
+def test_night_starts_at_local_eleven_pm(operator_in_berlin):
+    """22:00 UTC = 00:00 local → night. 20:00 UTC = 22:00 local → still day."""
     from app.services.telegram_outbound import _is_night
 
     assert _is_night(_utc(22, 0)) is True
     assert _is_night(_utc(20, 0)) is False
-    assert _is_night(_utc(21, 30)) is True  # 23:30 Zuerich
+    assert _is_night(_utc(21, 30)) is True  # 23:30 local
 
 
-def test_winter_offset_is_handled_too():
-    """Im Winter ist Zuerich UTC+1 — ZoneInfo rechnet die Umstellung mit,
-    ein fester Offset wuerde hier zweimal im Jahr falsch liegen."""
+def test_winter_offset_is_handled_too(operator_in_berlin):
+    """In winter the operator zone is UTC+1 — ZoneInfo accounts for the
+    changeover, a fixed offset would be wrong here twice a year."""
     from datetime import datetime as _dt
     from app.services.telegram_outbound import _is_night
 
-    # 06:30 UTC im Januar = 07:30 Zuerich → Tag
+    # 06:30 UTC in January = 07:30 local → day
     assert _is_night(_dt(2026, 1, 15, 6, 30, tzinfo=_timezone.utc)) is False
-    # 22:30 UTC im Januar = 23:30 Zuerich → Nacht
+    # 22:30 UTC in January = 23:30 local → night
     assert _is_night(_dt(2026, 1, 15, 22, 30, tzinfo=_timezone.utc)) is True
 
 
 def test_naive_datetime_is_treated_as_local():
-    """Bestehende Tests uebergeben naive Lokalzeit — das muss weiter gelten."""
+    """Existing tests pass naive local time — that must keep working."""
     from datetime import datetime as _dt
     from app.services.telegram_outbound import _is_night
 

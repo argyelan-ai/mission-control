@@ -1,8 +1,8 @@
-# Zentraler Visual-Verifier Service — laeuft mit vorinstalliertem Chromium
-# damit Agents keine eigenen Playwright-Setups mehr brauchen.
+# Central visual-verifier service — runs with preinstalled Chromium
+# so agents no longer need their own Playwright setups.
 #
-# Fix fuer Bug 3 (2026-04-22): Tester verbrachte 12+ Min mit Chrome-Path-Suche
-# und libcairo-Errors weil sein Container kein Browser-Setup hat.
+# Fix for bug 3 (2026-04-22): the tester spent 12+ min searching for the Chrome path
+# and hit libcairo errors because its container has no browser setup.
 #
 # Patched Node for the Playwright driver (see the PLAYWRIGHT_NODEJS_PATH block
 # below). Version tag AND digest: the digest is what Docker pulls, the tag
@@ -25,9 +25,9 @@ WORKDIR /app
 # cached layer only exists if it passed. backend/tests/test_image_security_floor.py
 # guards the value per distro.
 ARG CA_CERTIFICATES_MIN=20260816ubuntu0.24.04.1
-# ffmpeg fuer /record (webm->H.264 mp4) + /compose (Grid-Video);
-# fonts-dejavu-core garantiert /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
-# fuer drawtext-Labels (im Playwright-Image i.d.R. schon vorhanden — hier explizit).
+# ffmpeg for /record (webm->H.264 mp4) + /compose (grid video);
+# fonts-dejavu-core guarantees /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+# for drawtext labels (usually already present in the Playwright image — explicit here).
 # ca-certificates: listed so the build UPGRADES the base's stale bundle
 # (v1.64.0-noble ships 20260601~24.04.1, which still trusts the compromised
 # eMudhra intermediates; 20260816ubuntu0.24.04.1 = USN-8944 fix). `apt-get

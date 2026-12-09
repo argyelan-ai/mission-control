@@ -1,21 +1,21 @@
-"""Reload statt Neustart (ADR-078, PR 2).
+"""Reload instead of restart (ADR-078, PR 2).
 
-Ein Rezeptwechsel darf keine Container-Neustarts mehr auslösen. Für omp reicht
-es, ``models.yml`` + ``omp.env`` IM laufenden Container neu zu schreiben
-(``docker exec <container> render-omp-config.sh``) — ``launch-omp.sh`` liest
-``omp.env`` bei jedem Window-Respawn neu ein, und die Bridge respawnt Window 0
-für jede Aufgabe.
+A recipe switch must no longer trigger container restarts. For omp it is enough
+to rewrite ``models.yml`` + ``omp.env`` INSIDE the running container
+(``docker exec <container> render-omp-config.sh``) — ``launch-omp.sh`` re-reads
+``omp.env`` on every window respawn, and the bridge respawns window 0
+for every task.
 
-Abgesichert wird:
-  * omp-Agent → Exec-Pfad, KEIN Neustart, keine Health-Frist,
-  * Exec schlägt fehl → Neustart wie vorher (Rückfall),
-  * anderer Harness → unverändert Neustart (kein Exec),
-  * das Ereignis sagt, welcher Weg genommen wurde (``mode``),
-  * die Skripte selbst: der Entrypoint bricht nicht mehr sofort ab und ruft den
-    Renderer, der Renderer liegt in PATH.
+Secured here:
+  * omp agent → exec path, NO restart, no health deadline,
+  * exec fails → restart as before (fallback),
+  * other harness → restart unchanged (no exec),
+  * the event says which path was taken (``mode``),
+  * the scripts themselves: the entrypoint no longer aborts immediately and calls the
+    renderer, the renderer is in PATH.
 
-Testdaten heissen box-a / recipe-x / agent-a. Kein Docker: ``reload_omp_config``
-und ``restart_docker_agent_container`` werden ersetzt.
+Test data are called box-a / recipe-x / agent-a. No Docker: ``reload_omp_config``
+and ``restart_docker_agent_container`` are replaced.
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ async def test_omp_agent_is_reloaded_without_a_restart(async_session):
 
     assert reload_mock.call_count == 1
     assert restart_mock.call_count == 0
-    # Keine Health-Frist: der Container wurde gar nicht angefasst.
+    # No health deadline: the container was not touched at all.
     assert health_mock.await_count == 0
     await async_session.refresh(agent)
     assert agent.pending_runtime_sync is False
@@ -99,7 +99,7 @@ async def test_omp_agent_is_reloaded_without_a_restart(async_session):
 
 @pytest.mark.asyncio
 async def test_reload_failure_falls_back_to_restart(async_session):
-    """Sabotage: altes Image ohne das Skript → der alte Weg trägt weiter."""
+    """Sabotage: old image without the script → the old path keeps working."""
     rt = await _runtime(async_session)
     agent = await _agent(async_session, rt)
 
@@ -122,7 +122,7 @@ async def test_reload_failure_falls_back_to_restart(async_session):
 
 @pytest.mark.asyncio
 async def test_other_harnesses_keep_the_restart_path(async_session):
-    """openclaude & Co. haben kein render-omp-config.sh — nichts ändert sich."""
+    """openclaude & co. have no render-omp-config.sh — nothing changes."""
     rt = await _runtime(async_session)
     agent = await _agent(async_session, rt, harness="openclaude")
 
@@ -166,10 +166,10 @@ async def test_event_says_which_way_was_taken(async_session):
 
 
 def test_reload_never_targets_a_non_agent_container(async_session):
-    """Stolperdraht: der Containername kommt NUR aus dem Agenten-Slug.
+    """Tripwire: the container name comes ONLY from the agent slug.
 
-    Ein ``docker exec`` in einen Modell-Container wäre der Vorfall, den
-    ADR-059 abgeschafft hat.
+    A ``docker exec`` into a model container would be the incident that
+    ADR-059 abolished.
     """
     import subprocess
 
@@ -187,26 +187,26 @@ def test_reload_never_targets_a_non_agent_container(async_session):
     assert result["status"] == "reloaded"
     cmd = captured[0]
     assert cmd[0:2] == ["docker", "exec"]
-    # Der Containername steht direkt vor dem Skript — dazwischen liegen nur die
-    # `-e`-Paare (seit der Nachlese 06.09.2026, siehe test_omp_reload_env.py).
+    # The container name stands directly before the script — in between there are only the
+    # `-e` pairs (since the follow-up 2026-09-06, see test_omp_reload_env.py).
     assert cmd[cmd.index("render-omp-config.sh") - 1] == "mc-agent-agent-a"
 
 
-# ── Die Skripte selbst ───────────────────────────────────────────────────────
+# ── The scripts themselves ───────────────────────────────────────────────────────
 
 
 def test_render_script_exists_and_is_wired_into_the_image():
     script = DOCKER / "omp-bridge" / "render-omp-config.sh"
     assert script.is_file()
     source = script.read_text(encoding="utf-8")
-    # Es rendert BEIDE Dateien — omp.env allein reicht nicht (models.yml ist
-    # der Provider, ohne den omp das Modell gar nicht auflöst).
+    # It renders BOTH files — omp.env alone is not enough (models.yml is
+    # the provider, without which omp does not resolve the model at all).
     assert "models.yml" in source and "omp.env" in source
     assert "--no-bootstrap" in source and "--wait" in source
 
     dockerfile = (DOCKER / "omp-bridge" / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY render-omp-config.sh /opt/omp-bridge/render-omp-config.sh" in dockerfile
-    # Symlink in PATH: `docker exec` startet keine Login-Shell.
+    # Symlink in PATH: `docker exec` does not start a login shell.
     assert "/usr/local/bin/render-omp-config.sh" in dockerfile
 
 
@@ -214,8 +214,8 @@ def test_omp_entrypoint_calls_the_renderer_and_no_longer_exits_at_once():
     source = (DOCKER / "omp-bridge" / "entrypoint.sh").read_text(encoding="utf-8")
     assert "/opt/omp-bridge/render-omp-config.sh --no-bootstrap" in source
     assert "render-omp-config.sh --wait 1800" in source
-    # Die Vorlage darf es nur noch EINMAL geben (im Renderer), sonst driften
-    # Start und Reload auseinander.
+    # The template may only exist ONCE (in the renderer), otherwise
+    # start and reload drift apart.
     assert "providers:" not in source
     assert "mc-openai:" not in source
 
@@ -223,9 +223,9 @@ def test_omp_entrypoint_calls_the_renderer_and_no_longer_exits_at_once():
 def test_base_entrypoint_waits_for_a_model_before_giving_up():
     source = (DOCKER / "mc-agent-base" / "entrypoint.sh").read_text(encoding="utf-8")
     assert "_wait_for_bootstrap_model" in source
-    # Der Riegel bleibt: ohne Modell wird am Ende doch nicht gestartet.
+    # The latch stays: without a model it is not started after all.
     assert "FATAL: OPENAI_MODEL not set" in source
-    # Und er kommt NACH dem Warten, nicht davor.
+    # And it comes AFTER the waiting, not before.
     assert source.index("_wait_for_bootstrap_model()") < source.index(
         "FATAL: OPENAI_MODEL not set"
     )

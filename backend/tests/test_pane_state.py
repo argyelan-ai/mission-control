@@ -58,14 +58,14 @@ IDLE_PROMPT = """\
   ? for shortcuts
 """
 
-# Echter FreeCode-Pane vom 18.08.2026 (docker exec tmux capture-pane), Claude
-# Code 2.1.234 MIT Statuszeile. Unter der Eingabezeile stehen inzwischen DREI
-# Zeilen: Trennlinie, Statuszeile (Modell) und Bypass-Hinweis. Mit dem alten
-# "letzte 3 nicht-leere Zeilen"-Fenster fiel "❯" heraus -> "unknown" -> das
-# Readiness-Gate in send_text lehnte jede Chat-Nachricht mit 409 agent_starting
-# ab. Genau dieser Text ist der Grund fuer _PROMPT_WINDOW_LINES.
+# Real FreeCode pane from 2026-08-18 (docker exec tmux capture-pane), Claude
+# Code 2.1.234 WITH status line. Below the input line there are now THREE
+# lines: separator, status line (model) and bypass hint. With the old
+# "last 3 non-empty lines" window "❯" dropped out -> "unknown" -> the
+# readiness gate in send_text rejected every chat message with 409 agent_starting.
+# Exactly this text is the reason for _PROMPT_WINDOW_LINES.
 IDLE_PROMPT_WITH_STATUSLINE_FOOTER = """\
-⏺ Fertig.
+⏺ Done.
 
 ────────────────────────────────────────────────────────────────
 ❯ 
@@ -86,7 +86,7 @@ totally unrelated tool output
 # (model name + permission-mode line) pushes the "❯ <queued text>" line
 # below the last-3-non-empty-lines window rule 3 originally checked —
 # before the fix this fell through to "unknown" and the operator saw
-# "Status unklar — Terminal prüfen" mid-steer.
+# "Status unklar — Terminal prüfen" mid-steer.  # lang-de-ok: quotes the German UI text
 QUEUED_DRAFT_PROMPT_NO_SPINNER = """\
 ────────────────────────────────────────────────────────────────────────────
 ❯ finish the report once you're done with this
@@ -380,11 +380,11 @@ async def test_capture_pane_truncates_to_last_40_lines(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_process_alive_demands_a_process_name():
-    """Kein ``claude``-Standard mehr. Ein Aufrufer, der den Namen vergisst,
-    suchte sonst still den falschen Prozess — und rc=1 heisst „nachweislich
-    weg": eine laufende omp-Sitzung laese sich als ``ended``. Live geprueft
-    an ``mc-agent-omp-agent``: ``pgrep -x omp`` findet den Prozess,
-    ``pgrep -x claude`` nicht."""
+    """No ``claude`` default any more. A caller that forgets the name
+    would otherwise silently search for the wrong process — and rc=1 means "provably
+    gone": a running omp session would read as ``ended``. Verified live
+    on ``mc-agent-omp-agent``: ``pgrep -x omp`` finds the process,
+    ``pgrep -x claude`` does not."""
     agent = _StubAgent(agent_runtime="cli-bridge", slug="rex")
     with pytest.raises(TypeError):
         await process_alive(agent)
@@ -416,12 +416,12 @@ async def test_process_alive_argv_construction_and_true_when_found(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_process_alive_looks_for_the_openclaude_binary(monkeypatch):
-    """``pgrep -x`` vergleicht den Basenamen EXAKT — ``openclaude`` matcht
-    ``claude`` NICHT (steht woertlich in docker/mc-claude-agent/recycler.sh).
-    Ohne diese Unterscheidung meldete pgrep rc=1 = "nachweislich weg", die
-    Sitzung galt nach 60s Stille als beendet, und der Composer blendete
-    Senden UND Stop aus: jeder openclaude-Agent war nach einer Minute Stille
-    nicht mehr ansprechbar."""
+    """``pgrep -x`` compares the basename EXACTLY — ``openclaude`` does NOT match
+    ``claude`` (stated verbatim in docker/mc-claude-agent/recycler.sh).
+    Without this distinction pgrep reported rc=1 = "provably gone", the
+    session counted as ended after 60 s of silence, and the composer hid
+    send AND stop: every openclaude agent was unreachable after one minute
+    of silence."""
     monkeypatch.setattr(pane_state, "_process_alive_cache", {})
     captured_argv: list[str] = []
 
@@ -431,10 +431,10 @@ async def test_process_alive_looks_for_the_openclaude_binary(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
 
-    # Ueber die ECHTE Kette, nicht ueber eine Tabelle daneben: der Harness
-    # waehlt den Adapter, der Adapter nennt den Prozess, ``process_alive``
-    # sucht ihn. Genau dieser Weg laeuft in Produktion — eine Hilfsfunktion
-    # direkt zu pruefen liesse die Verdrahtung ungeprueft.
+    # Via the REAL chain, not via a table next to it: the harness
+    # picks the adapter, the adapter names the process, ``process_alive``
+    # searches for it. Exactly this path runs in production — checking a helper
+    # function directly would leave the wiring unchecked.
     agent = _StubAgent(agent_runtime="cli-bridge", slug="openclaude-agent", harness="openclaude")
     result = await process_alive(agent, adapter_for(agent).process_name)
 
@@ -444,10 +444,10 @@ async def test_process_alive_looks_for_the_openclaude_binary(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_process_alive_unknown_harness_keeps_looking_for_claude(monkeypatch):
-    """Rueckfall unveraendert: ein Harness ohne eigenen Adapter (auch
-    ``None``) wird weiter als ``claude`` gesucht — der Stand vor der
-    Harness-Unterscheidung, damit sie nichts anderes mitverschiebt.
-    Kimi faellt heute genau hierunter."""
+    """Fallback unchanged: a harness without its own adapter (also
+    ``None``) is still searched as ``claude`` — the state before the
+    harness distinction, so that it shifts nothing else along.
+    Kimi falls under exactly this today."""
     monkeypatch.setattr(pane_state, "_process_alive_cache", {})
     captured_argv: list[str] = []
 
@@ -461,8 +461,8 @@ async def test_process_alive_unknown_harness_keeps_looking_for_claude(monkeypatc
     await process_alive(agent, adapter_for(agent).process_name)
     assert captured_argv[-1] == "claude"
 
-    # Gegenprobe mit einem echten, aber nicht registrierten Harness — der
-    # Rueckfall darf nicht nur fuer ``None`` gelten.
+    # Control sample with a real but unregistered harness — the
+    # fallback must not apply only to ``None``.
     captured_argv.clear()
     kimi = _StubAgent(agent_runtime="cli-bridge", slug="kimi", harness="kimi")
     await process_alive(kimi, adapter_for(kimi).process_name)
@@ -568,10 +568,10 @@ async def test_process_alive_cache_expires_after_ttl(monkeypatch):
 
 
 def test_idle_prompt_survives_multi_line_statusline_footer():
-    """Regression (Operator-Befund 18.08.2026): Chat-Nachrichten kamen bei
-    Container-Agenten nicht an. Der Pane war voellig normal — nur stand die
-    Eingabezeile wegen der gewachsenen Fusszeilen nicht mehr unter den letzten
-    drei nicht-leeren Zeilen, und ein ruhender Agent galt als bootend."""
+    """Regression (operator finding 2026-08-18): chat messages did not arrive at
+    container agents. The pane was completely normal — only the
+    input line, because of the grown footers, was no longer among the last
+    three non-empty lines, and an idle agent counted as booting."""
     assert parse_pane_state(IDLE_PROMPT_WITH_STATUSLINE_FOOTER, transcript_active=False) == {
         "status": "idle",
         "prompt": None,
@@ -583,40 +583,40 @@ def test_idle_prompt_survives_multi_line_statusline_footer():
 
 
 def test_quoted_line_in_output_is_not_mistaken_for_a_prompt():
-    """Gegenprobe zum groesseren Fenster: der Marker muss am ZEILENANFANG
-    stehen. Sonst macht ein Zitat oder Diff in der Ausgabe aus einem
-    unlesbaren Pane einen scheinbar ruhenden — und das Readiness-Gate wuerde
-    genau in die bootende TUI tippen, die es verhindern soll."""
+    """Control sample for the larger window: the marker must be at the START OF THE LINE.
+    Otherwise a quote or diff in the output turns an
+    unreadable pane into a seemingly idle one — and the readiness gate would
+    type right into the booting TUI it is supposed to prevent."""
     pane = """\
-irgendeine Ausgabe mit einem Zitat > so sieht das aus
-und noch eine Zeile darunter
-und eine dritte
+some output with a quote > this is what it looks like
+and another line below
+and a third one
 """
     assert parse_pane_state(pane, transcript_active=False)["status"] == "unknown"
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Review 20.08.2026 — Befund 6: _PROMPT_LINE_RE traf jede Zeile, die mit "> "
-# BEGINNT (Markdown-Zitat, verschachteltes Zitat, Pipe-Operator). Der
-# Kommentar behauptete das Gegenteil, und der Regressionstest darueber prueft
-# nur "> " MITTEN in einer Zeile. Mit dem auf 8 Zeilen erweiterten Fenster
-# werden vier Zeilen echter Ausgabe UEBER der Eingabebox mitgelesen: ein
-# bootender Pane, dessen Scrollback auf so einer Zeile endet, galt als "idle",
-# das Readiness-Gate liess durch, die Nachricht landete in einer halb
-# gestarteten TUI — der im PR selbst benannte Worst Case.
+# Review 2026-08-20 — finding 6: _PROMPT_LINE_RE hit every line that STARTS with
+# "> " (markdown quote, nested quote, pipe operator). The
+# comment claimed the opposite, and the regression test above only checks
+# "> " in the MIDDLE of a line. With the window extended to 8 lines,
+# four lines of real output ABOVE the input box are read along: a
+# booting pane whose scrollback ends on such a line counted as "idle",
+# the readiness gate let it through, the message landed in a half-
+# started TUI — the worst case named in the PR itself.
 #
-# Die echte Gestalt der Eingabezeile ist an der laufenden Flotte abgelesen
-# (20.08.2026, docker exec … tmux capture-pane):
-#   Claude Code / openclaude : "❯\xa0"            (nbsp, ohne Rahmen)
+# The real shape of the input line was read off the running fleet
+# (2026-08-20, docker exec … tmux capture-pane):
+#   Claude Code / openclaude : "❯\xa0"            (nbsp, no frame)
 #   kimi                     : " │ >           │" (">" NUR in einer Rahmenbox)
-# Ein blankes "> " am Zeilenanfang ohne Rahmen kommt in der Flotte nicht vor —
-# ein Markdown-Zitat dagegen staendig.
+# A bare "> " at the start of the line without a frame does not occur in the fleet —
+# a markdown quote, on the other hand, all the time.
 
 def test_markdown_quote_lines_are_not_prompts():
     from app.services.pane_state import _PROMPT_LINE_RE
 
     for zeile in (
-        "> zitierte Markdown-Zeile",
+        "> quoted markdown line",
         "   > eingerueckter Blockquote",
         "> > verschachteltes Zitat",
         "|> Pipe-Operator",
@@ -630,7 +630,7 @@ def test_real_prompt_shapes_still_match():
 
     for zeile in (
         "❯ ",                     # Claude Code / openclaude, nbsp
-        "❯ Try \"fix lint errors\"",   # mit Platzhaltertext
+        "❯ Try \"fix lint errors\"",   # with placeholder text
         "│ ❯            │",  # in einer Rahmenbox
         " │ >                     │",  # kimi
     ):
@@ -638,15 +638,15 @@ def test_real_prompt_shapes_still_match():
 
 
 def test_booting_pane_ending_on_a_quote_line_stays_unknown():
-    """Die Bug-Form am ganzen Parser: ein bootender Pane, dessen sichtbarer
-    Rest auf einem Markdown-Zitat endet. Muss "unknown" bleiben (das
-    Readiness-Gate haelt dann an), nicht "idle"."""
+    """The bug shape on the whole parser: a booting pane whose visible
+    rest ends on a markdown quote. Must stay "unknown" (the
+    readiness gate then holds), not "idle"."""
     from app.services.pane_state import parse_pane_state
 
     pane = """\
-Starte Sitzung…
-Aus der Anleitung:
-> Zuerst das Repo klonen
-> dann die Abhaengigkeiten installieren
+Starting session…
+From the instructions:
+> First clone the repo
+> then install the dependencies
 """
     assert parse_pane_state(pane, transcript_active=False)["status"] == "unknown"

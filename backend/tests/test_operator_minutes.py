@@ -300,7 +300,7 @@ async def test_digest_m6_operator_minutes_last_7_days(make_board, make_task, ses
     assert m6["jobs"] == 1
     assert m6["median_minutes"] == 6
     line = [l for l in format_digest(metrics, now=_m(24 * 60)).splitlines() if l.startswith("M6:")]
-    assert line == ["M6: Bedienminuten je fertigem Auftrag (Median, Schaetzung, 7 T): 6 min bei 1 Auftraegen, 0 ueber 15 min"]
+    assert line == ["M6: Bedienminuten je fertigem Auftrag (Median, Schaetzung, 7 T): 6 min bei 1 Auftraegen, 0 ueber 15 min"]  # lang-de-ok: German production text
 
 
 def test_digest_m6_without_jobs_and_on_error():

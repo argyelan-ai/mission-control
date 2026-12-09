@@ -65,22 +65,23 @@ logger = logging.getLogger("mc.agent_runtime_switch")
 LOCK_TTL_SECONDS = 120
 HEALTH_TIMEOUT_RECREATE = 180
 HEALTH_TIMEOUT_RESTART = 30
-# Live-Befund 05.09.2026: der omp-TUI braucht nach einem Neustart laenger als
-# 30 s, bis die Prompt-Glyphen in Fenster 0 stehen — zwei Wechsel scheiterten
-# mit "timeout after 30s — window not ready", obwohl der Container gesund war
-# und danach normal antwortete. Die Pruefung wartet nicht die Frist ab, sondern
-# endet, sobald die Glyphen erscheinen (_wait_for_window_ready pollt alle
-# poll_interval Sekunden); die Frist ist nur die Obergrenze. Eine zu kurze
-# Obergrenze kostet also einen unnoetigen Rollback, eine grosszuegige nichts.
+# Live finding 05.09.2026: after a restart the omp TUI needs longer than 30 s
+# until the prompt glyphs are in window 0 — two switches failed with
+# "timeout after 30s — window not ready" although the container was healthy
+# and answered normally afterwards. The check does not wait out the deadline,
+# it ends as soon as the glyphs appear (_wait_for_window_ready polls every
+# poll_interval seconds); the deadline is only the upper bound. An upper bound
+# that is too short therefore costs an unnecessary rollback, a generous one
+# costs nothing.
 #
-# Live-Befund 14.09.2026: derselbe Effekt bei einem Image-Wechsel (nicht nur
-# Neustart) — Marks Wechsel von Rex (Claude Opus 5 → GLM-5.3 Flash, Harness
-# omp) scheiterte zweimal mit "timeout after 90s — window not ready":
-# 14:16:42 UTC 99968 ms, 14:33:01 UTC 99380 ms. Reproduzierbar rund 99,5 s —
-# der zweite Versuch (Image bereits lokal vorhanden) widerlegt die Annahme,
-# ein gecachtes Image sei schneller startklar. Obergrenze auf 180 s erhoeht;
-# HEALTH_TIMEOUT_RESTART_OMP haengt an dieser Konstante und zieht automatisch
-# mit — kein separater Eingriff dort noetig.
+# Live finding 14.09.2026: the same effect on an image change (not only a
+# restart) — the operator's switch of Rex (Claude Opus 5 → GLM-5.3 Flash,
+# harness omp) failed twice with "timeout after 90s — window not ready":
+# 14:16:42 UTC 99968 ms, 14:33:01 UTC 99380 ms. Reproducibly around 99.5 s —
+# the second attempt (image already present locally) disproves the assumption
+# that a cached image is ready faster. Upper bound raised to 180 s;
+# HEALTH_TIMEOUT_RESTART_OMP hangs off this constant and follows
+# automatically — no separate change needed there.
 HEALTH_TIMEOUT_RESTART_OMP = HEALTH_TIMEOUT_RECREATE
 
 # omp Window-0 readiness glyphs (ADR-049) plus the ACP sentinel (fix
@@ -821,12 +822,20 @@ async def switch_agent_runtime(
     # ADR-084: a harness switch must announce its consequences. Plugins and
     # skills that cannot run on the target harness are a VISIBLE warning on
     # the switch result (and in the log) — never a silent drop.
+    # Plugins and skills are separate columns (omp reads skills, not plugins).
     _caps = capabilities_for(effective_new_harness)
-    if not _caps.cli_plugins and (agent.cli_plugins or agent.cli_skills):
+    _lost = [
+        label for label, supported, assigned in (
+            ("CLI-Plugins", _caps.cli_plugins, agent.cli_plugins),
+            ("Skills", _caps.cli_skills, agent.cli_skills),
+        ) if not supported and assigned
+    ]
+    if _lost:
         _warn = (
-            f"Harness '{effective_new_harness}' unterstuetzt keine CLI-Plugins/"
-            f"Skills — die zugewiesenen Eintraege des Agenten '{agent.name}' "
-            f"laufen nach dem Wechsel nicht mehr (Fähigkeiten-Matrix, ADR-084)."
+            f"Harness '{effective_new_harness}' unterstuetzt keine "
+            f"{'/'.join(_lost)} — die zugewiesenen Eintraege des Agenten "
+            f"'{agent.name}' laufen nach dem Wechsel nicht mehr "
+            f"(Fähigkeiten-Matrix, ADR-084)."
         )
         warnings = warnings + [_warn]
         logger.warning("runtime switch %s: %s", agent.name, _warn)
@@ -1168,9 +1177,9 @@ async def switch_agent_runtime(
                     if effective_new_harness
                     else new_runtime.runtime_type == "omp"
                 )
-                # Der Neustart eines omp-Containers bekommt dieselbe Frist wie
-                # ein Neuerstellen: gewartet wird auf die TUI-Glyphen, und die
-                # brauchen laenger als 30 s (Live-Befund 05.09.2026).
+                # Restarting an omp container gets the same deadline as
+                # recreating it: we wait for the TUI glyphs, and they take
+                # longer than 30 s (live finding 05.09.2026).
                 if image_change:
                     timeout = HEALTH_TIMEOUT_RECREATE
                 elif is_omp:
@@ -1292,14 +1301,14 @@ async def _rollback(
     (a runtime that failed its health check still beats a container that
     cannot start) and say so loudly.
 
-    Vorfund 14.09.2026: agent.model blieb bisher auf dem Zielmodell stehen,
-    obwohl runtime_id/harness zurueckgesetzt wurden — Beleg war Rex, dessen
-    DB-Zeile nach einem gescheiterten Wechsel `model = GLM-5.3-Flash-EXL3`
-    zeigte, waehrend die Bindung wieder auf `anthropic-claude-opus-5` lief.
-    old_model wird deshalb genau wie old_runtime_id behandelt: nur
-    zurueckgeschrieben, wenn die Bindung selbst zurueckgeschrieben wird
-    (kept_binding_id is None) — im kept-binding-Fall bleibt das neue Modell
-    absichtlich stehen, weil auch die neue runtime_id absichtlich stehen bleibt.
+    Earlier finding 14.09.2026: agent.model used to stay on the target model
+    although runtime_id/harness were reset — the evidence was Rex, whose DB
+    row showed `model = GLM-5.3-Flash-EXL3` after a failed switch while the
+    binding ran on `anthropic-claude-opus-5` again. old_model is therefore
+    treated exactly like old_runtime_id: only written back when the binding
+    itself is written back (kept_binding_id is None) — in the kept-binding
+    case the new model deliberately stays, because the new runtime_id
+    deliberately stays too.
     """
     from app.services.harness_compat import derive_harness, requires_runtime_binding
 

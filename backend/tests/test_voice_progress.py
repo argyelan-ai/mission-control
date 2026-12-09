@@ -66,7 +66,7 @@ def test_tool_line_has_title_never_output_and_is_redacted():
 
 
 def test_numbers_with_slashes_are_not_mistaken_for_paths():
-    assert voice_live_tools.redact_short("Tests 12/12 grün, Schritt 3/5") == "Tests 12/12 grün, Schritt 3/5"
+    assert voice_live_tools.redact_short("Tests 12/12 grün, Schritt 3/5") == "Tests 12/12 grün, Schritt 3/5"  # lang-de-ok: German voice text under test
 
 
 def test_step_line():
@@ -87,13 +87,13 @@ def test_only_final_is_final():
 def test_final_summary_is_short_without_code_and_redacted():
     reply = (
         "## Ergebnis\n"
-        "Die Schleife lief 30 Sekunden und ist durch. Alle 3 Tests sind grün in /home/someone/repo/tests/test_loop.py. "
-        "Danach habe ich noch aufgeräumt. Und noch ein vierter Satz.\n"
+        "Die Schleife lief 30 Sekunden und ist durch. Alle 3 Tests sind grün in /home/someone/repo/tests/test_loop.py. "  # lang-de-ok: German voice reply under test
+        "Danach habe ich noch aufgeräumt. Und noch ein vierter Satz.\n"  # lang-de-ok: German voice reply under test
         "```bash\nexport OPENAI_API_KEY=sk-live-" + "9" * 30 + "\n```\n"
         f"Token: {SECRET}\n"
     )
     summary = voice_progress.summarize_reply(reply)
-    assert summary.startswith("Die Schleife lief 30 Sekunden und ist durch.")
+    assert summary.startswith("Die Schleife lief 30 Sekunden und ist durch.")  # lang-de-ok: German voice reply under test
     assert "test_loop.py" in summary
     for leaked in ("someone", "sk-live", "export", "vierter", "##", "```", SECRET):
         assert leaked not in summary, leaked
@@ -193,7 +193,7 @@ async def test_progress_returns_redacted_item(auth_client, voice_on, make_agent,
     caplog.set_level(logging.INFO, logger="mc.voice_live")
     r = await auth_client.post(
         URL,
-        json=_body(agent, ref, kind="final", text=f"Fertig. Der Schlüssel {SECRET} liegt in /home/someone/k.txt."),
+        json=_body(agent, ref, kind="final", text=f"Fertig. Der Schlüssel {SECRET} liegt in /home/someone/k.txt."),  # lang-de-ok: German voice text under test
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -201,7 +201,7 @@ async def test_progress_returns_redacted_item(auth_client, voice_on, make_agent,
     assert SECRET not in body["text"] and "someone" not in body["text"]
     assert "Voice Target" in body["text"]
     # Logs carry the kind, never the words.
-    assert "Schlüssel" not in caplog.text and SECRET not in caplog.text
+    assert "Schlüssel" not in caplog.text and SECRET not in caplog.text  # lang-de-ok: German voice text under test
     assert "kind=final" in caplog.text
 
 

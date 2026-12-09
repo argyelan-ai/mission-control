@@ -1,23 +1,23 @@
 "use client";
 
 /**
- * BoxCockpit — die Schublade je Box (Spec §4). Ersetzt das alte
- * `RuntimeDetailPanel` als Zahnrad-Ziel auf der Bühne (`ActionBar`/`FreeBox`/
- * `AsleepBox`); `RuntimeDetailPanel` bleibt nur noch für Cloud/Unassigned.
+ * BoxCockpit - the drawer per box (spec §4). Replaces the old
+ * `RuntimeDetailPanel` as the gear target on the stage (`ActionBar`/`FreeBox`/
+ * `AsleepBox`); `RuntimeDetailPanel` now remains only for cloud/unassigned.
  *
- * Desktop: Drawer von rechts, 420px (SlideOverPanel, `hideHeader` — der
- * Kopf hier ist eigen: Boxname (Clash 20px) + Mono-Fakten statt des
- * generischen Panel-Titels). Handy: Bottom-Sheet volle Breite, Grip oben —
- * beides kommt fertig aus SlideOverPanel (gleiche Mechanik wie
- * RuntimeDetailPanel/RepoDetailPanel/LoopDetailPanel), Esc/Backdrop
- * eingeschlossen. Fokus-Falle: beim Öffnen wandert der Fokus auf den
- * Schliessen-Knopf, Tab/Shift-Tab bleiben innerhalb des Inhalts (spec §4).
+ * Desktop: drawer from the right, 420px (SlideOverPanel, `hideHeader` - the
+ * header here is custom: box name (Clash 20px) + mono facts instead of the
+ * generic panel title). Mobile: bottom sheet at full width, grip on top -
+ * both come ready-made from SlideOverPanel (same mechanics as
+ * RuntimeDetailPanel/RepoDetailPanel/LoopDetailPanel), Esc/backdrop
+ * included. Focus trap: on opening the focus moves to the
+ * close button, Tab/Shift-Tab stay within the content (spec §4).
  *
- * Fünf Gruppen in fester Anatomie [Label 92px | Inhalt] (`.cockpit-grp` in
- * globals.css), Hairlines dazwischen, keine Boxen in Boxen — genau wie das
- * Mockup (`.dw2 .grp`). Bei Duo zusätzlich ein Umschalter im Kopf
- * ("DGX Spark | GX10"), um zwischen den Mitgliedern derselben Bühne zu
- * wechseln, ohne die Schublade zu schliessen.
+ * Five groups in a fixed anatomy [label 92px | content] (`.cockpit-grp` in
+ * globals.css), hairlines in between, no boxes in boxes - just like the
+ * mockup (`.dw2 .grp`). For a duo, additionally a switcher in the header
+ * ("DGX Spark | GX10") to switch between the members of the same stage
+ * without closing the drawer.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,10 +44,10 @@ export interface BoxCockpitMember {
   role: "head" | "worker" | null;
   device?: Device;
   /**
-   * Die Slot-Runtime dieser Box (ADR-078, `is_slot=true`) — Team-Lead-Fund
-   * 06.09.2026: die Connection-URL muss IMMER diese Adresse zeigen, nicht die
-   * der laufenden Engine (`runtime` unten kann an der LAN-Adresse hängen,
-   * während die Slot-Zeile die stabile Adresse ist, an der Agenten hängen).
+   * The slot runtime of this box (ADR-078, `is_slot=true`) - team lead finding
+   * 2026-09-06: the connection URL must ALWAYS show this address, not that
+   * of the running engine (`runtime` below may hang on the LAN address,
+   * while the slot row is the stable address that agents attach to).
    */
   slot?: Runtime | null;
 }
@@ -86,11 +86,11 @@ export function BoxCockpit({
 }: {
   open: boolean;
   onClose: () => void;
-  /** Alle Boxen dieser Bühne (1 = solo/free/asleep, 2 = duo). */
+  /** All boxes of this stage (1 = solo/free/asleep, 2 = duo). */
   members: BoxCockpitMember[];
   activeHostId: string | null;
   onSwitchActive: (hostId: string) => void;
-  /** Die Runtime dieser Bühne — null für eine freie Box ohne Slot. */
+  /** The runtime of this stage - null for a free box without a slot. */
   runtime: Runtime | null;
 }) {
   const t = useTranslations("runtimes.cockpit");
@@ -125,8 +125,8 @@ export function BoxCockpit({
     activeMetrics?.reachable === false &&
     (active?.host.power_managed === true || activeMetrics.status === "asleep");
 
-  // Fokus-Falle (Spec §4): beim Öffnen auf den Schliessen-Knopf, Tab/Shift-Tab
-  // bleiben innerhalb des Inhalts.
+  // Focus trap (spec §4): on opening to the close button, Tab/Shift-Tab
+  // stay within the content.
   useEffect(() => {
     if (!open) return;
     closeBtnRef.current?.focus();
@@ -188,11 +188,11 @@ export function BoxCockpit({
 
   if (!active) return null;
 
-  // Team-Lead-Fund 06.09.2026: die Connection-URL zeigt die Slot-Runtime
-  // dieser Box (ADR-078), nicht `runtime.endpoint` (die laufende Engine kann
-  // an der LAN-Adresse hängen statt der stabilen Adresse, an der Agenten
-  // wirklich hängen). Fällt auf `runtime.endpoint` zurück, wenn diese Box
-  // (noch) keine eigene Slot-Zeile hat.
+  // Team lead finding 2026-09-06: the connection URL shows the slot runtime
+  // of this box (ADR-078), not `runtime.endpoint` (the running engine may
+  // hang on the LAN address instead of the stable address that agents
+  // actually attach to). Falls back to `runtime.endpoint` if this box
+  // has no slot row of its own (yet).
   const connectionEndpoint = active.slot?.endpoint ?? runtime?.endpoint ?? null;
 
   const facts = [
@@ -270,10 +270,10 @@ export function BoxCockpit({
           <>
             <GroupRow label={t("groupConnection")} testId="cockpit-group-connection">
               <ConnectionGroup
-                // Team-Lead-Fund 06.09.2026: die gebundenen Agenten hängen an
-                // der Slot-Runtime dieser Box (ADR-078), nicht am laufenden
-                // Rezept — Slot zuerst, `runtime` nur als Fallback für Boxen
-                // ohne eigene Slot-Zeile.
+                // Team lead finding 2026-09-06: the bound agents attach to
+                // the slot runtime of this box (ADR-078), not to the running
+                // recipe - slot first, `runtime` only as a fallback for boxes
+                // without a slot row of their own.
                 runtimeSlug={(active.slot?.slug ?? active.slot?.id ?? runtime?.slug ?? runtime?.id) as string}
                 endpoint={connectionEndpoint}
               />

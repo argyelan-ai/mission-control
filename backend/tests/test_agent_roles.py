@@ -23,7 +23,7 @@ def test_agent_role_values():
 def test_agent_role_matches_default_scopes_keys():
     """Every AgentRole has an entry in DEFAULT_SCOPES."""
     for role in AgentRole:
-        assert role in DEFAULT_SCOPES, f"AgentRole.{role.name} fehlt in DEFAULT_SCOPES"
+        assert role in DEFAULT_SCOPES, f"AgentRole.{role.name} missing from DEFAULT_SCOPES"
 
 
 def test_worker_roles():
@@ -167,13 +167,13 @@ async def test_find_agent_by_role_least_busy(session, make_board, make_agent, ma
 async def test_find_agent_by_role_counts_held_review_cards(
     session, make_board, make_agent, make_task,
 ):
-    """Gehaltene review-Karten zaehlen in die Last — ein Reviewer mit 5
-    wartenden Reviews und 0 Zuegen wird NICHT gewaehlt."""
+    """Held review cards count towards the load — a reviewer with 5
+    waiting reviews and 0 turns is NOT chosen."""
     board = await make_board()
     busy = await make_agent(name="Busy Rex", role="reviewer", board_id=board.id)
     free = await make_agent(name="Free Rex", role="reviewer", board_id=board.id)
 
-    # Busy haelt 5 Reviews, faehrt aber 0 Zuege (kein in_progress).
+    # Busy holds 5 reviews, but runs 0 turns (no in_progress).
     for i in range(5):
         await make_task(
             board_id=board.id, title=f"Review {i}",
@@ -188,7 +188,7 @@ async def test_find_agent_by_role_counts_held_review_cards(
 
 @pytest.mark.asyncio
 async def test_find_agent_by_role_skips_offline_reviewer(session, make_board, make_agent):
-    """Offline-Reviewer (last_seen_at stale) wird nicht gewaehlt."""
+    """Offline reviewer (last_seen_at stale) is not chosen."""
     from datetime import timedelta
     from app.utils import utcnow
 
@@ -213,7 +213,7 @@ async def test_find_agent_by_role_skips_offline_reviewer(session, make_board, ma
 async def test_find_agent_by_role_none_when_only_offline_reviewer(
     session, make_board, make_agent,
 ):
-    """Nur offline Reviewer, kein Lead → explizit None (kein stiller Fallback)."""
+    """Only offline reviewers, no lead → explicitly None (no silent fallback)."""
     from datetime import timedelta
     from app.utils import utcnow
 
@@ -230,8 +230,8 @@ async def test_find_agent_by_role_none_when_only_offline_reviewer(
 
 @pytest.mark.asyncio
 async def test_find_agent_by_role_excludes_author(session, make_board, make_agent):
-    """Autor der Karte (exclude_agent_id) wird nicht gewaehlt — auch nicht
-    als einziger Kandidat; kein stiller Fallback auf ihn."""
+    """The author of the card (exclude_agent_id) is not chosen — not even
+    as the only candidate; no silent fallback to them."""
     board = await make_board()
     author = await make_agent(name="Author Rex", role="reviewer", board_id=board.id)
 
@@ -246,8 +246,8 @@ async def test_find_agent_by_role_excludes_author(session, make_board, make_agen
 async def test_handle_review_handoff_never_selects_author(
     make_board, make_agent, make_task,
 ):
-    """End-to-End (PR-Autor-Bug, Vorfall 13.09.): Autor des PR == einziger Reviewer →
-    handle_review_handoff liefert None und weist die Karte NICHT zu."""
+    """End to end (PR author bug, incident 2026-09-13): author of the PR == only reviewer →
+    handle_review_handoff returns None and does NOT assign the card."""
     board = await make_board(name="Author Board", slug="author-board")
     developer = await make_agent(
         name="Pr Author", board_id=board.id, role="reviewer", is_board_lead=False,
@@ -272,7 +272,7 @@ async def test_handle_review_handoff_never_selects_author(
         assert result is None
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             t = await s.get(type(task), task.id)
-            assert t.assigned_agent_id == developer.id  # unveraendert, kein Self-Review
+            assert t.assigned_agent_id == developer.id  # unchanged, no self-review
             assert t.dispatch_intent != "review_handoff"
 
 
@@ -305,16 +305,16 @@ async def test_find_reviewer_legacy_fallback(session, make_board, make_agent):
     assert result.id == rex.id
 
 
-# ── Blocker 2: Autor-Ausschluss auf der Board-Lead-Stufe ─────────────
+# ── Blocker 2: author exclusion at the board-lead stage ─────────────
 
 
 @pytest.mark.asyncio
 async def test_find_agent_by_role_excludes_author_on_board_lead_fallback(
     session, make_board, make_agent,
 ):
-    """Blocker 2 (Rex, PR #148): Autor-Ausschluss gilt auch auf der
-    Board-Lead-Stufe. Kein Role-Kandidat, der Autor IST der Board Lead →
-    explizit None, nicht der Autor selbst."""
+    """Blocker 2 (Rex, PR #148): author exclusion also applies at the
+    board-lead stage. No role candidate, the author IS the board lead →
+    explicitly None, not the author itself."""
     board = await make_board()
     author = await make_agent(
         name="Author Lead", role="developer", board_id=board.id,
@@ -326,7 +326,7 @@ async def test_find_agent_by_role_excludes_author_on_board_lead_fallback(
         session, board.id, AgentRole.REVIEWER, exclude_agent_id=author.id,
     )
     assert result is None, (
-        "Autor (hier: Board Lead) darf nicht als eigener Reviewer fallback-selected werden"
+        "Author (here: board lead) must not be fallback-selected as their own reviewer"
     )
 
 
@@ -334,9 +334,9 @@ async def test_find_agent_by_role_excludes_author_on_board_lead_fallback(
 async def test_find_agent_by_role_lead_fallback_selects_other_lead(
     session, make_board, make_agent,
 ):
-    """Gegenprobe: ohne Ausschluss liefert die Lead-Stufe den (fremden)
-    Board Lead — die Stufe selbst funktioniert, nur der Autor wird
-    ausgeschlossen."""
+    """Counter-check: without exclusion the lead stage delivers the (foreign)
+    board lead — the stage itself works, only the author is
+    excluded."""
     board = await make_board()
     author = await make_agent(
         name="Author", role="developer", board_id=board.id,
@@ -359,8 +359,8 @@ async def test_find_agent_by_role_lead_fallback_selects_other_lead(
 async def test_find_agent_by_role_lead_fallback_skips_offline_lead(
     session, make_board, make_agent,
 ):
-    """Liveness gilt auch auf der Lead-Stufe: ein Lead mit stale
-    last_seen_at wird nicht geliefert (toter Lead → explizit None)."""
+    """Liveness also applies at the lead stage: a lead with stale
+    last_seen_at is not delivered (dead lead → explicitly None)."""
     from datetime import timedelta
     from app.utils import utcnow
 
@@ -382,21 +382,21 @@ async def test_find_agent_by_role_lead_fallback_skips_offline_lead(
 async def test_find_reviewer_no_legacy_fallback_when_reviewer_role_exists(
     session, make_board, make_agent,
 ):
-    """Blocker 3 (Rex, PR #148): Existiert mind. ein Agent mit
-    role='reviewer', darf der Name-basierte Legacy-Fallback NICHT feuern —
-    auch nicht, wenn der Role-Kandidat eliminiert wurde (hier: Autor-
-    Ausschluss). Ohne den Guard wuerde 'Rex reviewer stand-in' (role=None)
-    die Karte bekommen."""
+    """Blocker 3 (Rex, PR #148): If at least one agent with
+    role='reviewer' exists, the name-based legacy fallback must NOT fire —
+    not even if the role candidate was eliminated (here: author
+    exclusion). Without the guard 'Rex reviewer stand-in' (role=None)
+    would get the card."""
     board = await make_board()
     author = await make_agent(name="Rex", role="reviewer", board_id=board.id)
-    # Legacy-Kandidat: 'rex' im Namen, role=None — wuerde den Guard umgehen
+    # Legacy candidate: 'rex' in the name, role=None — would bypass the guard
     await make_agent(name="Rex reviewer stand-in", role=None, board_id=board.id)
 
     from app.services.work_context import find_reviewer
     result = await find_reviewer(session, board.id, exclude_agent_id=author.id)
     assert result is None, (
-        "role_count > 0 muss zum Abbruch fuehren — der Legacy-Name-Fallback "
-        "darf eliminierte Role-Reviewer nicht wieder einwechseln"
+        "role_count > 0 must lead to the abort — the legacy name fallback "
+        "must not bring eliminated role reviewers back in"
     )
 
 
@@ -404,8 +404,8 @@ async def test_find_reviewer_no_legacy_fallback_when_reviewer_role_exists(
 async def test_find_reviewer_legacy_fallback_still_fires_without_role_reviewer(
     session, make_board, make_agent,
 ):
-    """Gegenprobe zum Guard: kein einziger Agent mit role='reviewer' auf
-    dem Board → Legacy-Name-Fallback greift weiterhin (Vorfall 94fda9f9)."""
+    """Counter-check to the guard: not a single agent with role='reviewer' on
+    the board → legacy name fallback still applies (incident 94fda9f9)."""
     board = await make_board()
     rex = await make_agent(name="Rex", role=None, board_id=board.id)
     author = await make_agent(name="Cody", role="developer", board_id=board.id)

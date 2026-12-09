@@ -1,32 +1,34 @@
-# ADR-041 — Compose-Renderer emittiert Service-Blöcke für neue cli-bridge-Agenten
+# ADR-041 — Compose renderer emits service blocks for new cli-bridge agents
 
 **Status:** Accepted
-**Datum:** 2026-06-23
+**Date:** 2026-06-23
 **Scope:** Infra/Runtime
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-`compose_renderer.render_compose_agents` hat bisher nur **Image-Overrides + Vault-Mounts** auf die im statischen Template (`docker/docker-compose.agents.yml`) bereits vorhandenen Agent-Anchor-Services überlagert (`_rewrite_compose`). Ein **neu via API/Provisioning angelegter** cli-bridge-Agent (DB-Row + Token + Workspace) bekam dadurch NIE einen Compose-Service → kein Container → der Runtime-Switch scheiterte mit `no such service: mc-agent-<slug>` + Rollback. Damit war das Anlegen eines 9. (10., …) Fleet-Agenten keine reine Daten-/API-Operation, sondern erforderte stets ein Hand-Edit am generator-managed Compose-File.
+## Context
 
-Konkret aufgetreten beim Anlegen des dedizierten `blueprint-vision`-Agenten (Plan-Vision für den Blueprint-Kalkulator).
+`compose_renderer.render_compose_agents` so far only overlaid **image overrides + vault mounts** onto the agent anchor services already present in the static template (`docker/docker-compose.agents.yml`) (`_rewrite_compose`). A cli-bridge agent **newly created via API/provisioning** (DB row + token + workspace) therefore NEVER got a compose service → no container → the runtime switch failed with `no such service: mc-agent-<slug>` + rollback. As a result, adding a 9th (10th, …) fleet agent was not a pure data/API operation but always required a hand edit to the generator-managed compose file.
 
-## Entscheidung
+This came up concretely when creating the dedicated `blueprint-vision` agent (plan vision for the blueprint calculator).
 
-`render_compose_agents` hängt nach dem bestehenden Overlay für **jeden cli-bridge-Agenten, dessen `mc-agent-<slug>`-Service noch nicht im Template existiert, einen vollständigen Service-Block an** — anchor-basiert (`*claude-agent-base` bzw. `*openclaude-agent-base` je nach aufgelöstem Image), mit den Standard-Env-Vars (AGENT_NAME, MC_API_URL, `MC_TOKEN=${MC_TOKEN_<ENVKEY>}`, AGENT_VAULT_*, AGENT_SLUG) und Volumes (claude-config, mc-servers:ro, workspaces/<slug>, deliverables/<slug>, optional vault:rw). Bestehende Anchor-Services bleiben byte-identisch (durch Test abgesichert).
+## Decision
 
-## Alternativen
+After the existing overlay, `render_compose_agents` **appends a complete service block for every cli-bridge agent whose `mc-agent-<slug>` service does not yet exist in the template** — anchor-based (`*claude-agent-base` or `*openclaude-agent-base`, depending on the resolved image), with the standard env vars (AGENT_NAME, MC_API_URL, `MC_TOKEN=${MC_TOKEN_<ENVKEY>}`, AGENT_VAULT_*, AGENT_SLUG) and volumes (claude-config, mc-servers:ro, workspaces/<slug>, deliverables/<slug>, optional vault:rw). Existing anchor services stay byte-identical (secured by a test).
 
-- **Hand-Edit am Compose-Template pro neuem Agent:** Verworfen — das File ist generator-managed (wird beim nächsten Switch überschrieben), fehleranfällig, kein API-Self-Service.
-- **Reine API-Operation ohne Container (manual runtime):** Verworfen — dann läuft kein pollender Claude-Code-Agent; für Vision-Tasks (Bild lesen) braucht es einen echten cli-bridge-Container.
+## Alternatives
 
-## Konsequenzen
+- **Hand edit to the compose template per new agent:** Rejected — the file is generator-managed (overwritten on the next switch), error-prone, no API self-service.
+- **Pure API operation without a container (manual runtime):** Rejected — then no polling Claude Code agent runs; vision tasks (reading an image) need a real cli-bridge container.
 
-### Positiv
-- Neue cli-bridge-Agenten sind jetzt vollständig über Create → Provision → Runtime-Switch bringbar (Self-Service), inkl. Container.
-- Fleet ist beliebig erweiterbar ohne Template-Hand-Edits.
+## Consequences
 
-### Negativ / Risiken
-- Renderer steuert jetzt die Service-Definition neuer Agenten — abgesichert durch Tests (`test_compose_renderer_new_agents.py`): die 8 bestehenden Services unverändert, neuer Block korrekt, YAML valid, kein Duplikat.
+### Positive
+- New cli-bridge agents can now be brought up fully via Create → Provision → Runtime switch (self-service), including the container.
+- The fleet can be extended arbitrarily without template hand edits.
 
-## Verifikation
-6 neue Tests grün; Gesamtsuite 903 passed (7 pre-existing hermes_skill-Fails unrelated). Live: `blueprint-vision` bekam `mc-agent-blueprintvision` + laufenden Container, verarbeitet Vision-Tasks.
+### Negative / Risks
+- The renderer now controls the service definition of new agents — secured by tests (`test_compose_renderer_new_agents.py`): the 8 existing services unchanged, new block correct, YAML valid, no duplicate.
+
+## Verification
+6 new tests green; full suite 903 passed (7 pre-existing hermes_skill failures unrelated). Live: `blueprint-vision` got `mc-agent-blueprintvision` + a running container, processes vision tasks.

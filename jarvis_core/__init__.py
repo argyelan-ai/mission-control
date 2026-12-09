@@ -1,16 +1,16 @@
-"""jarvis_core — die kanal-agnostische Jarvis-Persona, Tools und Text-Gehirn.
+"""jarvis_core — the channel-agnostic Jarvis persona, tools and text brain.
 
-Geteiltes Package fuer alle Jarvis-Kanaele (ADR-061):
-- ``persona``   — kanal-agnostischer System-Prompt + Kanal-Addenda.
-- ``channels``  — Kanal-Definitionen (Voice, Telegram) mit Capabilities.
-- ``tools``     — provider-neutrale Tool-Specs + Handler (mit Kanal-Degradation).
-- ``mc_client`` — transport-agnostischer HTTP-Client gegen das MC-Backend.
-- ``brain``     — ``JarvisBrain``: Text-Modus mit OpenAI Function-Calling.
+Shared package for all Jarvis channels (ADR-061):
+- ``persona``   — channel-agnostic system prompt + channel addenda.
+- ``channels``  — channel definitions (voice, telegram) with capabilities.
+- ``tools``     — provider-neutral tool specs + handlers (with channel degradation).
+- ``mc_client`` — transport-agnostic HTTP client for the MC backend.
+- ``brain``     — ``JarvisBrain``: text mode with OpenAI function calling.
 
-Der ``voice_worker`` (LiveKit) importiert Persona + Tools + mc_client; das
-Backend (Telegram-Inbound) importiert zusaetzlich ``brain``. ``brain`` wird
-NICHT eager importiert, damit reine Voice-Umgebungen ohne dessen Nutzung
-schlank bleiben.
+The ``voice_worker`` (LiveKit) imports persona + tools + mc_client; the
+backend (Telegram inbound) additionally imports ``brain``. ``brain`` is
+NOT imported eagerly, so pure voice environments that do not use it
+stay lean.
 """
 
 from jarvis_core import channels, persona, tools

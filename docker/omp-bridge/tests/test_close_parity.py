@@ -28,10 +28,10 @@ from mc_cli import reflection as R  # noqa: E402
 
 
 CANON = (
-    "## Was wurde gemacht\nFeature gebaut und getestet, alles sauber.\n"
+    "## Was wurde gemacht\nFeature gebaut und getestet, alles sauber.\n"  # lang-de-ok: German wire format / production text / test data
     "## Was hat funktioniert\nDer TDD-Loop lief ohne Ueberraschungen durch.\n"
     "## Was war unklar\nDer Scope der Edge-Cases war anfangs offen.\n"
-    "## Lesson fuer Agent-Memory\nImmer zuerst die Vertraege pruefen, dann bauen.\n"
+    "## Lesson fuer Agent-Memory\nImmer zuerst die Vertraege pruefen, dann bauen.\n"  # lang-de-ok: German wire format / production text / test data
     "TASK_COMPLETE"
 )
 
@@ -51,7 +51,7 @@ CASES = [
         "## Lesson for agent memory\nCheck contracts first.\n"
         "TASK_COMPLETE"
     ),
-    CANON.replace("Lesson fuer", "Lesson für"),
+    CANON.replace("Lesson fuer", "Lesson für"),  # lang-de-ok: German wire format / production text / test data
     "Just prose, no headers.\nTASK_COMPLETE",
     "TASK_COMPLETE",
     CANON.replace("\nTASK_COMPLETE", "\nIch gebe auf."),

@@ -50,6 +50,7 @@ from app.models.comms import CommsConversation, CommsCursor
 from app.models.thread import AgentThreadCursor, Message, Thread
 from app.redis_client import get_redis
 from app.services import comms_directory
+from app.services.activity import i18n_payload
 from app.services.comms_directory import Principal
 from app.utils import ensure_aware, utcnow
 
@@ -252,7 +253,11 @@ async def _pull_brake(session: AsyncSession, conv: CommsConversation, a: Princip
             f"{a.address} and {b.address} exchanged {MAX_REPLIES} messages without you. "
             "Let the conversation continue?"
         ),
-        payload={"thread_id": str(conv.thread_id), "between": [a.address, b.address]},
+        payload={
+            "thread_id": str(conv.thread_id),
+            "between": [a.address, b.address],
+            "i18n": i18n_payload("comms_brake", {"a": a.address, "b": b.address, "n": MAX_REPLIES}),
+        },
     )
     session.add(card)
     await session.flush()

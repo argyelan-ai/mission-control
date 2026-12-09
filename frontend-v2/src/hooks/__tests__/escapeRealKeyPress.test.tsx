@@ -139,7 +139,7 @@ describe("a real Esc key press closes dialogs under the global shortcut hook", (
     const onClosed = vi.fn();
     mount(<ReferencesPage onClosed={onClosed} />);
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(screen.getByRole("dialog", { name: /References for Demo project/ })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /Reference files for Demo project/ })).toBeInTheDocument();
 
     await userEvent.keyboard("{Escape}");
     await browser.settled();
@@ -203,7 +203,7 @@ describe("dialog close crosses are thumb-sized on touch", () => {
   it("the references dialog close button carries it too", async () => {
     mount(<ReferencesPage onClosed={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    const dialog = screen.getByRole("dialog", { name: /References for Demo project/ });
+    const dialog = screen.getByRole("dialog", { name: /Reference files for Demo project/ });
     const close = Array.from(dialog.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "Close");
     expect(close).toHaveClass("touch-hit");
   });

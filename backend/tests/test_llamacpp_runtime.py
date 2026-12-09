@@ -124,7 +124,7 @@ async def test_state_failed_on_ssh_error():
 @pytest.mark.asyncio
 async def test_start_uses_docker_start_when_container_exists():
     # The container exists but is stopped — a RUNNING one is answered with
-    # "läuft bereits" before any start (live 01.10.2026).
+    # "already running" before any start (live 2026-10-01).
     ssh = AsyncMock(return_value=("exited", "", 0))
     with patch.object(runtime_manager, "_ssh_run", new=ssh):
         result = await runtime_manager.start_runtime(_rt())
@@ -289,7 +289,7 @@ async def test_restart_without_any_container_fails_honestly():
     with patch.object(runtime_manager, "_ssh_run", new=AsyncMock(return_value=("", "", 0))):
         result = await runtime_manager.restart_runtime(_rt(container_name=""))
     assert result["ok"] is False
-    assert "Kein laufender" in result["message"]
+    assert "No running" in result["message"]
 
 
 # ── Template (documented, not seeded) ────────────────────────────────────────

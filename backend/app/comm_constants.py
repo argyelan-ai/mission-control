@@ -1,4 +1,4 @@
-"""Single source of truth für das Kommunikations-Protokoll — SOUL/TOOLS/Docs rendern hieraus, §9.1."""
+"""Single source of truth for the communication protocol — SOUL/TOOLS/docs render from here, §9.1."""
 
 MESSAGE_TYPES: tuple[str, ...] = ("message", "question", "status", "decision", "system")
 QUESTION_PRIORITIES: tuple[str, ...] = ("low", "medium", "high", "critical")

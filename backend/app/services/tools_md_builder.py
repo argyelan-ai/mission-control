@@ -592,27 +592,17 @@ Response of both endpoints: {{ "agent": {{...}}, "token": "..." }}
 
 Progress appears in the activity feed.
 
-## Read and change your own SOUL.md
+## Read your own SOUL.md
 
-Read:
 ```
 curl -s "$MC_API_URL/api/v1/agent/config/soul_md" \\
   -H "Authorization: Bearer $MC_AGENT_TOKEN"
 ```
 
-Change (CAUTION — changes your own behavior!):
-```
-curl -s -X PUT "$MC_API_URL/api/v1/agent/config/soul_md" \\
-  -H "Authorization: Bearer $MC_AGENT_TOKEN" \\
-  -H "Content-Type: application/json" \\
-  -d '{{"content": "New SOUL.md content...", "reason": "Short justification for the change"}}'
-```
-
-**Rules:**
-- ALWAYS provide `reason` — the operator sees the change in the activity feed
-- Only fix errors or add missing rules — do not change the basic structure
-- When in doubt, ask the operator before changing your SOUL
-- The change syncs to the gateway/disk automatically
+You cannot change it yourself: SOUL.md is generated from your character and
+the SOUL template and rebuilt on every config sync. To change your character,
+ask the operator in chat (or with `mc ask` inside a task) — say what should
+change and why. The operator makes the change in the agent settings.
 """
 
     # ── Vertical sections (registered by verticals) ───────────────────────
@@ -1678,6 +1668,17 @@ Rules:
 
     quick_ref = "\n\n".join(flow_blocks)
 
+    # Web search (routers/search.py): a base tool, no scope. One line, no
+    # address — MC holds the engine address (SEARCH_URL). Docker agents also
+    # get it as MC_SEARCH_URL (compose_renderer) for a direct SearXNG JSON
+    # call; host agents have no such variable, so they do not get the hint.
+    web_search_line = (
+        "Web search: `mc search <query>` (title, url, snippet — cite the urls; "
+        "never put private data in a query)."
+    )
+    if runtime != "host":
+        web_search_line += " $MC_SEARCH_URL is the engine itself (SearXNG JSON API)."
+
     # ── Assemble ───────────────────────────────────────────────────────────
     sections = [s for s in [knowledge_section, vault_section, vault_remember_section, memory_section, heartbeat_section, help_request_section, comm_v2_section, extension_section, install_request_section, credentials_section, deploy_section] if s]
     main_body = "\n\n".join(sections)
@@ -1690,6 +1691,8 @@ All requests need the Authorization header:
   Authorization: Bearer $MC_AGENT_TOKEN
 
 API base: http://localhost
+
+{web_search_line}
 
 ---
 

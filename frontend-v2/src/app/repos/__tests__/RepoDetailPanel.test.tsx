@@ -81,7 +81,7 @@ describe("RepoDetailPanel", () => {
       makeRepo({ linked_projects: [{ id: "p1", name: "Feature X", status: "active", board_id: "b1" }] })
     );
     vi.spyOn(api.repos, "remove").mockRejectedValue(
-      new Error('API 409: {"detail":"Repo ist mit Projekten verknüpft (Feature X) — erst entkoppeln"}')
+      new Error('API 409: {"detail":"Repo is linked to projects (Feature X) — unlink first"}')
     );
 
     renderWithQuery(<RepoDetailPanel repoId="repo-1" open onClose={vi.fn()} />);
@@ -94,7 +94,7 @@ describe("RepoDetailPanel", () => {
     await userEvent.click(deleteButtons[deleteButtons.length - 1]);
 
     expect(
-      await screen.findByText("Repo ist mit Projekten verknüpft (Feature X) — erst entkoppeln")
+      await screen.findByText("Repo is linked to projects (Feature X) — unlink first")
     ).toBeInTheDocument();
   });
 

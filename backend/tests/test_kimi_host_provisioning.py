@@ -82,8 +82,8 @@ async def test_bootstrap_renders_env_file_mc_only(async_session, tmp_path, monke
     assert "MC_AGENT_TOKEN=" in content
     # Nudge+Pull-Env-Kontrakt: mc-cli/poll.sh lesen MC_API_URL.
     assert "MC_API_URL=" in content
-    # Kimi liest seinen Provider aus den eigenen OAuth-Dateien — kein
-    # Provider-Env, kein Token-Env.
+    # Kimi reads its provider from its own OAuth files — no
+    # provider env, no token env.
     assert "OPENAI_BASE_URL" not in content
     assert "ANTHROPIC" not in content
     assert "KIMI_API_KEY" not in content
@@ -92,7 +92,7 @@ async def test_bootstrap_renders_env_file_mc_only(async_session, tmp_path, monke
     assert result["plist_loaded"] is True
     assert result["token"]
 
-    # KIMI_CODE_HOME-Struktur angelegt (credentials bleibt leer bis /login).
+    # KIMI_CODE_HOME structure created (credentials stays empty until /login).
     assert (tmp_path / ".mc" / "agents" / "kimi" / "kimi-config" / "credentials").is_dir()
     assert (tmp_path / ".mc" / "agents" / "kimi" / "kimi-config" / "oauth").is_dir()
 
@@ -115,8 +115,8 @@ async def test_kimi_adapter_registered_as_singleton():
 async def test_kimi_singleton_guard_rejects_foreign_slug(
     auth_client, async_session, tmp_path, monkeypatch, fake_redis
 ):
-    """harness=kimi auf einem Agent mit anderem Slug → 422 (Singleton-Guard),
-    bevor irgendein File angefasst wird (Muster hermes-Clobber 2026-07-12)."""
+    """harness=kimi on an agent with a different slug → 422 (singleton guard),
+    before any file is touched (pattern hermes clobber 2026-07-12)."""
     monkeypatch.setenv("HOME_HOST", str(tmp_path))
     runtime = _make_kimi_runtime()
     async_session.add(runtime)

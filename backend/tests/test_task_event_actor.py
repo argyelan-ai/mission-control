@@ -237,7 +237,7 @@ async def test_agent_events_endpoint_does_not_leak_actor(client, auth_client, ma
     """GET /api/v1/agent/boards/{id}/tasks/{id}/events must NOT expose
     actor_user_id/actor_label — that would put the operator's real name
     into every agent's context, including external-model runtimes
-    (Pruefbericht B2, privacy review 21.09.2026).
+    (review report B2, privacy review 21.09.2026).
 
     Sabotage-capable: with `[e.model_dump() for e in ...]` this test fails
     (both keys present and actor_label carries the name).
@@ -281,7 +281,7 @@ async def test_agent_events_endpoint_does_not_leak_actor(client, auth_client, ma
 
 @pytest.mark.asyncio
 async def test_browser_thread_answer_records_actor_user_id(client):
-    """R4 (Pruefbericht B1 follow-up): a browser reply to a blocking
+    """R4 (review report B1 follow-up): a browser reply to a blocking
     question resumes the task AND writes the actor on the resulting
     TaskEvent — the eingeloggte User, not a channel guess."""
     import datetime as dt
@@ -320,7 +320,7 @@ async def test_browser_thread_answer_records_actor_user_id(client):
         thread = await ensure_task_thread(s, task)
         question = await post_message(
             s, thread_id=thread.id, sender_type="agent", sender_id=agent_id,
-            message_type="question", body="Redis oder Postgres?",
+            message_type="question", body="Redis or Postgres?",
             question_meta={"awaiting": True, "blocking": True, "to": "boss", "priority": "high"},
         )
         await s.commit()
@@ -347,7 +347,7 @@ async def test_browser_thread_answer_records_actor_user_id(client):
 
 @pytest.mark.asyncio
 async def test_telegram_button_resume_records_channel_actor(make_board, make_agent, make_task):
-    """R4 (Pruefbericht N3 follow-up): the real Telegram inline-button
+    """R4 (review report N3 follow-up): the real Telegram inline-button
     resume path (telegram_bot._resolve_approval, "approve" on a
     blocker_decision) now writes a TaskEvent with actor_label="telegram"
     (no actor_user_id — Telegram doesn't map to a users row)."""

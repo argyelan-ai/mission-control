@@ -1,13 +1,13 @@
-"""Agent löschen räumt JEDE Fremdschlüssel-Referenz ab — auch neu dazugekommene.
+"""Deleting an agent clears EVERY foreign-key reference — including newly added ones.
 
-Live-Befund 31.08.2026: DELETE /agents/{id} endete mit HTTP 500
-``ForeignKeyViolationError: model_usage_events_agent_id_fkey``. Die Aufräum-
-Logik pflegte zwei handgeschriebene Tabellenlisten; Tabellen, die später per
-Migration dazukamen, fehlten darin — still, bis jemand löschen wollte.
+Live finding 2026-08-31: DELETE /agents/{id} ended with HTTP 500
+``ForeignKeyViolationError: model_usage_events_agent_id_fkey``. The cleanup
+logic maintained two handwritten table lists; tables that were added later by
+migration were missing from them — silently, until someone wanted to delete.
 
-Statt die Listen zu erweitern (der Fehler wiederholt sich beim nächsten Mal)
-werden die Referenzen jetzt aus dem Schema abgeleitet. Diese Tests decken die
-drei Fälle ab, die den Livetest blockierten bzw. Waisen hinterliessen.
+Instead of extending the lists (the error repeats the next time)
+the references are now derived from the schema. These tests cover the
+three cases that blocked the live test or left orphans behind.
 """
 import uuid
 from unittest.mock import patch
@@ -19,7 +19,7 @@ from app.utils import utcnow
 
 
 async def _refs(session, table: str, col: str, agent_id: uuid.UUID) -> int:
-    """Treffer auf einen Agenten — beide UUID-Schreibweisen (SQLite/Postgres)."""
+    """Hits on one agent — both UUID spellings (SQLite/Postgres)."""
     rows = await session.execute(
         text(f"SELECT COUNT(*) FROM {table} WHERE {col} IN (:dashed, :hex)"),
         {"dashed": str(agent_id), "hex": agent_id.hex},
@@ -29,7 +29,7 @@ async def _refs(session, table: str, col: str, agent_id: uuid.UUID) -> int:
 
 @pytest.mark.asyncio
 async def test_delete_clears_model_usage_events(auth_client, make_agent, session):
-    """Der Blocker aus dem Livetest: model_usage_events stand in keiner Liste."""
+    """The blocker from the live test: model_usage_events was in no list."""
     from app.models.model_usage import ModelUsageEvent
 
     agent = await make_agent(name="UsageOwner", agent_runtime="cli-bridge", archived_at=utcnow())
@@ -57,11 +57,11 @@ async def test_delete_clears_model_usage_events(auth_client, make_agent, session
 
 @pytest.mark.asyncio
 async def test_no_table_still_references_the_deleted_agent(auth_client, make_agent, session):
-    """Nach dem Löschen zeigt keine Fremdschlüssel-Spalte mehr auf den Agenten.
+    """After deleting, no foreign-key column points at the agent any more.
 
-    Prüft das Schema selbst durch: jede Spalte, die auf agents.id verweist,
-    wird nach dem Delete auf verbliebene Treffer abgefragt. Eine künftig
-    hinzugefügte Tabelle ist damit automatisch mitgeprüft.
+    Checks the schema itself: every column that references agents.id
+    is queried for remaining hits after the delete. A table added
+    in the future is thereby checked automatically.
     """
     from sqlalchemy import inspect as sa_inspect
 
@@ -107,5 +107,5 @@ async def test_no_table_still_references_the_deleted_agent(auth_client, make_age
 
     for table, col in await session.run_sync(_fk_columns):
         assert await _refs(session, table, col, agent_id) == 0, (
-            f"{table}.{col} zeigt noch auf den geloeschten Agenten"
+            f"{table}.{col} still points at the deleted agent"
         )

@@ -1,15 +1,15 @@
-"""GroupRunnerService — die Runden-Engine des Gruppenchats (PR B, ADR-075).
+"""GroupRunnerService — the round engine of the group chat (PR B, ADR-075).
 
-Moderations-LOGIK = Code (dieser Runner: Briefe bauen, parallel verteilen,
-sammeln, zählen, deckeln — ruft NIE ein LLM), Moderations-URTEIL = Lead-Agent
-(normaler Teilnehmer-Turn mit Zwangsformat ZIEL ERREICHT | WEITER |
+Moderation LOGIC = code (this runner: build briefs, distribute in parallel,
+collect, count, cap — NEVER calls an LLM), moderation VERDICT = lead agent
+(normal participant turn with the mandatory format ZIEL ERREICHT | WEITER |
 FRAGE AN OPERATOR).
 
-Runden-Ablauf (parallel, Mark-Entscheid 2026-08-20):
-Brief an alle Sprecher (Runde 1 blind) → sammeln (Timeout überspringt
-Säumige ehrlich) → Lead-Turn (Beiträge als Delta, Dokument-Pflicht,
-Verdikt) → Rundenabschluss-Kaskade (Circuit-Breaker → Gate → Ziel →
-Fortschritts-Bremse → max_rounds/Dauer → Budget → nächste Runde).
+Round flow (parallel, operator decision 2026-08-20):
+brief to all speakers (round 1 blind) → collect (timeout skips
+laggards honestly) → lead turn (contributions as delta, document duty,
+verdict) → round-close cascade (circuit breaker → gate → goal →
+progress brake → max_rounds/duration → budget → next round).
 """
 import datetime as dt
 import uuid
@@ -58,7 +58,7 @@ async def _make_agent(session: AsyncSession, name: str) -> Agent:
 async def _make_running_group(
     session: AsyncSession, *, lifecycle: str = "one_shot", **cfg
 ):
-    """Gruppe alpha(Lead)+beta+gamma, gestartet (status=running)."""
+    """Group alpha(lead)+beta+gamma, started (status=running)."""
     alpha = await _make_agent(session, "Alpha")
     beta = await _make_agent(session, "Beta")
     gamma = await _make_agent(session, "Gamma")
@@ -114,7 +114,7 @@ async def _agent_says(session: AsyncSession, group, agent: Agent, body: str):
 
 
 async def _age_lead_prompt(session: AsyncSession, group, round_row) -> None:
-    """Den Lead-Auftrag rückdatieren, sodass der Lead-Timeout abgelaufen ist."""
+    """Backdate the lead job so that the lead timeout has expired."""
     lead_prompt = (
         await session.exec(
             select(Message).where(
@@ -165,39 +165,39 @@ async def test_first_round_brief_is_blind_and_mentions_all_speakers(
     assert brief.sender_type == "system"
     assert sorted(brief.mentions) == ["beta", "gamma"]
     assert "DFlash2 vs vLLM entscheiden" in brief.body       # Ziel
-    assert "mc msg --thread" in brief.body                    # Antwort-Anleitung
-    assert "Quellen-URL" in brief.body                        # Quellen-Pflicht
-    # Runde 1 ist blind: kein Vorrunden-Delta, keine Anti-Lob-Klausel
+    assert "mc msg --thread" in brief.body                    # reply instructions
+    assert "Quellen-URL" in brief.body                        # source requirement  # lang-de-ok
+    # Round 1 is blind: no previous-round delta, no anti-praise clause
     assert "Stand der Vorrunde" not in brief.body
     assert "Zustimmung" not in brief.body
 
 
 @pytest.mark.asyncio
 async def test_brief_carries_length_budget(async_session: AsyncSession):
-    """Kursänderung (ADR-075, 22.08.): der Chat trägt die Meinungsbildung,
-    das Dokument die Substanz. Der Brief MUSS die Länge deckeln — ohne
-    Vorgabe schreiben die Agenten Aufsätze (Live-Befund: 1600–4900 Zeichen)."""
+    """Change of course (ADR-075, 22.08.): the chat carries the opinion forming,
+    the document the substance. The brief MUST cap the length — without
+    a guideline the agents write essays (live finding: 1600–4900 characters)."""
     group, *_ = await _make_running_group(async_session)
     await _tick(async_session)
     round_row = await _current_round(async_session, group)
     msgs = await _thread_messages(async_session, group.thread_id)
     brief = next(m for m in msgs if m.seq == round_row.brief_seq)
 
-    assert "Kein Absatz länger als 2 Sätze" in brief.body   # Längenbudget
-    assert "Details als Dokument" in brief.body        # wohin die Substanz gehört
-    assert "Quellen-URL" in brief.body                 # Quellen-Pflicht bleibt
-    # Der Brief selbst bleibt knapp — er ist der grösste Kostenhebel je Runde.
-    # (08.09.: +Upload-Zeile und Doc-Verweis; die Langform steht im Doc.)
+    assert "Kein Absatz länger als 2 Sätze" in brief.body   # length budget  # lang-de-ok
+    assert "Details als Dokument" in brief.body        # where the substance belongs  # lang-de-ok
+    assert "Quellen-URL" in brief.body                 # source requirement stays  # lang-de-ok
+    # The brief itself stays short — it is the biggest cost lever per round.
+    # (08.09.: +upload line and doc reference; the long form lives in the doc.)
     assert len(brief.body) < 2100
 
 
 @pytest.mark.asyncio
 async def test_brief_invites_tables_and_shows_multiline_send(async_session: AsyncSession):
-    """Marks Wunsch 02.09.2026: die Agenten sollen Tabellen machen können.
-    Der Raum rendert GFM (Tabellen, Listen) und klappt Beiträge zu — eine
-    kompakte Tabelle stört also niemanden mehr. Der Brief muss das SAGEN, und
-    zeigen, wie man mehrzeilig sendet (Heredoc über stdin), sonst zerreisst
-    die Shell-Quotierung die Pipes."""
+    """The operator's wish 02.09.2026: the agents should be able to make tables.
+    The room renders GFM (tables, lists) and collapses contributions — a
+    compact table no longer disturbs anybody. The brief must SAY so, and
+    show how to send multi-line (heredoc via stdin), otherwise shell
+    quoting tears the pipes apart."""
     group, *_ = await _make_running_group(async_session)
     await _tick(async_session)
     round_row = await _current_round(async_session, group)
@@ -210,21 +210,21 @@ async def test_brief_invites_tables_and_shows_multiline_send(async_session: Asyn
 
 @pytest.mark.asyncio
 async def test_brief_demands_structured_format(async_session: AsyncSession):
-    """Marks Wunsch 02.09.2026 (zweiter Teil): nicht im Fliesstext, sondern
-    mit Tabellen, Bulletpoints und sauber formatierten Nachrichten. Der Raum
-    klappt Beiträge zu und zeigt nur die erste Zeile — die MUSS die
-    Kernaussage sein. Danach Stichpunkte mit festem Gerüst, keine Absätze."""
+    """The operator's wish 02.09.2026 (second part): not in running text, but
+    with tables, bullet points and cleanly formatted messages. The room
+    collapses contributions and shows only the first line — that MUST be the
+    core statement. After that bullet points with a fixed frame, no paragraphs."""
     group, *_ = await _make_running_group(async_session)
     await _tick(async_session)
     round_row = await _current_round(async_session, group)
     msgs = await _thread_messages(async_session, group.thread_id)
     brief = next(m for m in msgs if m.seq == round_row.brief_seq)
 
-    assert "Kernaussage" in brief.body        # Zeile 1 = Vorschau-Zeile
-    assert "Fliesstext" in brief.body         # explizit verboten
-    assert "- **Grund:**" in brief.body       # Bullet-Gerüst mit fettem Etikett
+    assert "Kernaussage" in brief.body        # line 1 = preview line  # lang-de-ok
+    assert "Fliesstext" in brief.body         # explicitly forbidden  # lang-de-ok
+    assert "- **Grund:**" in brief.body       # bullet frame with bold label  # lang-de-ok
     assert "- **Quelle:**" in brief.body
-    # Das Beispiel im Brief lebt das Gerüst vor: fetter Kernsatz, Bullets, Tabelle.
+    # The example in the brief models the frame: bold key sentence, bullets, table.
     body = brief.body
     pos = body.index("**Position in einem Satz.**")
     assert pos < body.index("- **Grund:**", pos) < body.index("| Option |", pos)
@@ -232,10 +232,10 @@ async def test_brief_demands_structured_format(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_brief_points_to_groupchat_doc_and_teaches_attach(async_session: AsyncSession):
-    """Marks Wunsch 08.09.2026: kompakte, freundliche Antworten im Raum — die
-    Details als hochgeladenes Dokument. Die Regeln dafür leben NICHT in der
-    SOUL (die würde das verschmutzen), sondern im Referenz-Doc
-    `mc docs groupchat`; der Brief verweist darauf und zeigt den Upload."""
+    """The operator's wish 08.09.2026: compact, friendly answers in the room — the
+    details as an uploaded document. The rules for that do NOT live in the
+    SOUL (it would pollute it), but in the reference doc
+    `mc docs groupchat`; the brief points to it and shows the upload."""
     group, *_ = await _make_running_group(async_session)
     await _tick(async_session)
     round_row = await _current_round(async_session, group)
@@ -244,16 +244,16 @@ async def test_brief_points_to_groupchat_doc_and_teaches_attach(async_session: A
 
     assert "mc docs groupchat" in brief.body
     assert f"mc msg --thread {group.thread_id} --attach" in brief.body
-    # Der Raum zeigt Beiträge jetzt OFFEN — der Brief darf nicht mehr vom
-    # Zuklappen reden, sonst optimieren die Agenten für eine Ansicht, die
-    # es nicht mehr gibt.
+    # The room now shows contributions OPEN — the brief must no longer talk about
+    # collapsing, otherwise the agents optimise for a view that
+    # no longer exists.
     assert "zugeklappt" not in brief.body
 
 
 @pytest.mark.asyncio
 async def test_lead_prompt_demands_structured_verdict(async_session: AsyncSession):
-    """Auch das Urteil des Leads: Marker + Kernaussage in Zeile 1, dann
-    Stichpunkte — der Lead-Beitrag steht offen im Raum und prägt den Ton."""
+    """The lead's verdict too: marker + core statement in line 1, then
+    bullet points — the lead contribution stands open in the room and sets the tone."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
@@ -267,14 +267,14 @@ async def test_lead_prompt_demands_structured_verdict(async_session: AsyncSessio
     assert "Fliesstext" in lead_prompt.body
     assert "- Konsens:" in lead_prompt.body
     assert "- Dissens:" in lead_prompt.body
-    # Auch der Lead liest die Raum-Regeln aus dem Referenz-Doc.
+    # The lead also reads the room rules from the reference doc.
     assert "mc docs groupchat" in lead_prompt.body
 
 
 @pytest.mark.asyncio
 async def test_tick_without_answers_changes_nothing(async_session: AsyncSession):
-    """Sammeln ist geduldig: solange Antworten fehlen und kein Timeout
-    greift, postet der Tick nichts Neues (idempotent)."""
+    """Collecting is patient: as long as answers are missing and no timeout
+    applies, the tick posts nothing new (idempotent)."""
     group, *_ = await _make_running_group(async_session)
     await _tick(async_session)
     before = len(await _thread_messages(async_session, group.thread_id))
@@ -303,9 +303,9 @@ async def test_all_answers_trigger_lead_prompt_with_contributions(
     msgs = await _thread_messages(async_session, group.thread_id)
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
     assert lead_prompt.mentions == ["alpha"]
-    assert "DFlash2 liegt vorn" in lead_prompt.body     # Beiträge als Delta
+    assert "DFlash2 liegt vorn" in lead_prompt.body     # contributions as delta  # lang-de-ok
     assert "Einwand: Kontext" in lead_prompt.body
-    assert "ZIEL ERREICHT" in lead_prompt.body           # Zwangsformat
+    assert "ZIEL ERREICHT" in lead_prompt.body           # mandatory format
     assert "WEITER" in lead_prompt.body
     assert "FRAGE AN OPERATOR" in lead_prompt.body
     assert "result.md" in lead_prompt.body               # Dokument-Pflicht
@@ -329,25 +329,25 @@ async def test_speaker_timeout_skips_with_honest_note(async_session: AsyncSessio
     assert round_row.pending_speakers == []
     assert round_row.lead_prompt_seq is not None
     msgs = await _thread_messages(async_session, group.thread_id)
-    note = next(m for m in msgs if "übersprungen" in m.body)
+    note = next(m for m in msgs if "skipped" in m.body)
     assert "gamma" in note.body.lower()
 
 
 @pytest.mark.asyncio
 async def test_speaker_timeout_default_is_generous(async_session: AsyncSession):
-    """Operator-Korrektur 22.08.: die First-Token-Latenz lokaler Motoren ist
-    bei langem Kontext hoch — der Turn-Timeout gehört HÖHER, nicht tiefer.
-    Ein zu kurzer Deckel überspringt Agenten, die noch am Denken sind."""
+    """Operator correction 22.08.: the first-token latency of local engines is
+    high with long context — the turn timeout belongs HIGHER, not lower.
+    A cap that is too short skips agents that are still thinking."""
     group, *_ = await _make_running_group(async_session)
     assert group.speaker_timeout_seconds == 900
 
 
 @pytest.mark.asyncio
 async def test_lead_prompt_shortens_contributions(async_session: AsyncSession):
-    """Kontext als Delta statt Volltext: 2000 Zeichen je Beitrag waren der
-    Hauptgrund für 30 000+ Token pro Runde. Deckel 400 → 1200 (02.09.2026),
-    damit eine kompakte Vergleichstabelle den Lead ganz erreicht — ein
-    Aufsatz aber weiterhin nicht."""
+    """Context as delta instead of full text: 2000 characters per contribution were the
+    main reason for 30,000+ tokens per round. Cap 400 → 1200 (02.09.2026),
+    so that a compact comparison table reaches the lead completely — an
+    essay still does not."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
     await _agent_says(
@@ -359,16 +359,16 @@ async def test_lead_prompt_shortens_contributions(async_session: AsyncSession):
     round_row = await _current_round(async_session, group)
     msgs = await _thread_messages(async_session, group.thread_id)
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
-    assert "A" * 1100 in lead_prompt.body      # der Anfang steht drin
-    assert "A" * 1300 not in lead_prompt.body  # aber gekürzt
+    assert "A" * 1100 in lead_prompt.body      # the beginning is in there
+    assert "A" * 1300 not in lead_prompt.body  # but truncated
 
 
 @pytest.mark.asyncio
 async def test_lead_prompt_demands_short_verdict_and_long_document(
     async_session: AsyncSession,
 ):
-    """Der Lead postet kurz und schreibt lang ins Dokument — sein
-    Synthese-Beitrag war die grösste einzelne Textwand im Raum."""
+    """The lead posts short and writes long into the document — its
+    synthesis contribution was the biggest single wall of text in the room."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
@@ -378,28 +378,28 @@ async def test_lead_prompt_demands_short_verdict_and_long_document(
     round_row = await _current_round(async_session, group)
     msgs = await _thread_messages(async_session, group.thread_id)
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
-    assert "zwei bis drei Sätze" in lead_prompt.body
-    assert "Tabelle" in lead_prompt.body        # ein Vergleich darf tabellarisch sein
-    assert "mc group-doc" in lead_prompt.body   # die Substanz geht ins Dokument
-    # Reihenfolge bleibt: erst Urteil, dann Dokument.
-    assert "Zuerst das Urteil, dann das Dokument" in lead_prompt.body
+    assert "zwei bis drei Sätze" in lead_prompt.body  # lang-de-ok
+    assert "Tabelle" in lead_prompt.body        # a comparison may be tabular
+    assert "mc group-doc" in lead_prompt.body   # the substance goes into the document
+    # Order stays: verdict first, then document.
+    assert "Zuerst das Urteil, dann das Dokument" in lead_prompt.body  # lang-de-ok
 
 
-# ── PASS: passen ist eine vollwertige Antwort ──────────────────────────────
+# ── PASS: passing is a full answer ────────────────────────────────────────
 
 
 def test_pass_is_recognised_tolerantly():
-    """Hermes-Muster `/^\\(?\\s*pass\\s*\\)?\\.?$/i` plus die deutsche Altform
-    NICHTS NEUES (laufende Gruppen dürfen nicht brechen)."""
+    """Hermes pattern `/^\\(?\\s*pass\\s*\\)?\\.?$/i` plus the German legacy form
+    NICHTS NEUES (running groups must not break)."""
     assert _is_pass("PASS")
     assert _is_pass("pass")
     assert _is_pass("(pass)")
     assert _is_pass(" pass. ")
-    assert _is_pass("")            # Schweigen zählt wie passen
+    assert _is_pass("")            # silence counts as passing
     assert _is_pass("NICHTS NEUES")
-    assert _is_pass("nichts neues — sehe ich genauso")  # Altform, prefix-tolerant
-    # Kein Freibrief: wer PASS nur erwähnt, hat trotzdem etwas gesagt.
-    assert not _is_pass("PASS wäre hier falsch, denn Quelle: https://x.org")
+    assert _is_pass("nichts neues — sehe ich genauso")  # legacy form, prefix-tolerant  # lang-de-ok
+    # No free pass: whoever merely mentions PASS has still said something.
+    assert not _is_pass("PASS wäre hier falsch, denn Quelle: https://x.org")  # lang-de-ok
     assert not _is_pass("Ich bin dagegen.")
 
 
@@ -407,8 +407,8 @@ def test_pass_is_recognised_tolerantly():
 async def test_pass_counts_as_delivered_not_as_failed_round(
     async_session: AsyncSession,
 ):
-    """Ein PASS ist geliefert: kein Timeout, keine Fehlrunde — und der Text
-    des Passenden belastet den Lead-Auftrag nicht."""
+    """A PASS is delivered: no timeout, no failed round — and the text
+    of the passer does not weigh on the lead job."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
     await _agent_says(async_session, group, beta, "PASS")
@@ -419,10 +419,10 @@ async def test_pass_counts_as_delivered_not_as_failed_round(
     assert round_row.pending_speakers == []
     assert round_row.lead_prompt_seq is not None   # Lead-Turn kommt trotzdem
     msgs = await _thread_messages(async_session, group.thread_id)
-    assert not any("übersprungen" in m.body for m in msgs)  # kein Timeout
+    assert not any("skipped" in m.body for m in msgs)  # no timeout
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
-    assert "@beta" in lead_prompt.body            # als gepasst ausgewiesen
-    assert "### @beta" not in lead_prompt.body    # aber nicht als Beitrag
+    assert "@beta" in lead_prompt.body            # listed as passed
+    assert "### @beta" not in lead_prompt.body    # but not as a contribution
 
     await _agent_says(async_session, group, alpha, "WEITER: noch offen")
     await _tick(async_session)
@@ -432,9 +432,9 @@ async def test_pass_counts_as_delivered_not_as_failed_round(
 
 @pytest.mark.asyncio
 async def test_all_speakers_pass_ends_group_regularly(async_session: AsyncSession):
-    """Hermes: „the room settles when a full round stays silent."
-    Passen ALLE, ist nichts mehr zu synthetisieren — die Gruppe endet
-    regulär, ohne den teuren Lead-Turn."""
+    """Hermes: "the room settles when a full round stays silent."
+    If ALL pass, there is nothing left to synthesise — the group ends
+    regularly, without the expensive lead turn."""
     group, alpha, beta, gamma = await _make_running_group(
         async_session, max_rounds=10
     )
@@ -446,12 +446,12 @@ async def test_all_speakers_pass_ends_group_regularly(async_session: AsyncSessio
     round_row = await _current_round(async_session, group)
     assert round_row.outcome == "all_passed"
     assert round_row.finished_at is not None
-    assert round_row.lead_prompt_seq is None      # der Lead wurde nicht geweckt
+    assert round_row.lead_prompt_seq is None      # the lead was not woken
     await async_session.refresh(group)
-    assert group.status == "done"                # one_shot: Lauf beendet
-    assert group.consecutive_failed_rounds == 0  # passen ist keine Fehlrunde
+    assert group.status == "done"                # one_shot: run finished
+    assert group.consecutive_failed_rounds == 0  # passing is not a failed round
     msgs = await _thread_messages(async_session, group.thread_id)
-    settle = next(m for m in msgs if "still" in m.body.lower())
+    settle = next(m for m in msgs if "silent" in m.body.lower())
     assert settle.mentions == []                 # Sturm-Schutz: weckt niemanden
 
 
@@ -459,8 +459,8 @@ async def test_all_speakers_pass_ends_group_regularly(async_session: AsyncSessio
 async def test_legacy_nichts_neues_still_settles_the_room(
     async_session: AsyncSession,
 ):
-    """Laufende Gruppen tragen die alte Anweisung im Brief — die deutsche
-    Altform muss weiter als PASS zählen."""
+    """Running groups carry the old instruction in the brief — the German
+    legacy form must keep counting as PASS."""
     group, alpha, beta, gamma = await _make_running_group(
         async_session, max_rounds=10
     )
@@ -479,8 +479,8 @@ async def test_legacy_nichts_neues_still_settles_the_room(
 async def test_timeout_speaker_does_not_settle_the_room(
     async_session: AsyncSession,
 ):
-    """Ein per Timeout Übersprungener ist NICHT einverstanden, sondern
-    unbekannt — die Runde läuft dann normal zum Lead."""
+    """One skipped by timeout is NOT in agreement but
+    unknown — the round then goes to the lead normally."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
     await _agent_says(async_session, group, beta, "PASS")
@@ -494,19 +494,19 @@ async def test_timeout_speaker_does_not_settle_the_room(
 
     await _tick(async_session)
     round_row = await _current_round(async_session, group)
-    assert round_row.outcome is None              # Runde läuft weiter
-    assert round_row.lead_prompt_seq is not None  # Lead urteilt
+    assert round_row.outcome is None              # round continues
+    assert round_row.lead_prompt_seq is not None  # lead judges
 
 
 @pytest.mark.asyncio
 async def test_lead_learns_who_was_skipped(async_session: AsyncSession):
-    """Der Lead muss erfahren, WER gefehlt hat.
+    """The lead must learn WHO was missing.
 
-    Die Liste war immer leer: der Timeout-Zweig räumt `pending_speakers`
-    selbst, bevor `_prompt_lead` sie ausliest — der Lead bekam nie einen Namen
-    zu sehen und hielt jede Runde für vollzählig. Ein Synthese-Urteil über
-    zwei Meinungen, das drei gehört zu haben glaubt, ist genau der stille
-    Fehler, den kein Statuswert anzeigt.
+    The list was always empty: the timeout branch clears `pending_speakers`
+    itself before `_prompt_lead` reads it — the lead never got to see a name
+    and considered every round complete. A synthesis verdict on
+    two opinions that believes it heard three is exactly the silent
+    error that no status value shows.
     """
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
@@ -524,8 +524,8 @@ async def test_lead_learns_who_was_skipped(async_session: AsyncSession):
     round_row = await _current_round(async_session, group)
     msgs = await _thread_messages(async_session, group.thread_id)
     lead_prompt = next(m for m in msgs if m.seq == round_row.lead_prompt_seq)
-    assert "Übersprungen (Timeout): @gamma" in lead_prompt.body
-    assert "### @beta" in lead_prompt.body   # der Anwesende zählt normal
+    assert "Übersprungen (Timeout): @gamma" in lead_prompt.body  # lang-de-ok
+    assert "### @beta" in lead_prompt.body   # the present one counts normally
 
 
 # ── Verdikte ───────────────────────────────────────────────────────────────
@@ -536,7 +536,7 @@ async def test_weiter_verdict_starts_next_round_with_delta_and_antilob(
     async_session: AsyncSession,
 ):
     group, alpha, beta, gamma = await _make_running_group(async_session)
-    # Operator-Einwurf während der Runde — muss im nächsten Brief stehen
+    # Operator interjection during the round — must appear in the next brief
     await _tick(async_session)
     await group_service.post_user_message(
         async_session, group, "denkt an den 1M-Kontext!"
@@ -545,7 +545,7 @@ async def test_weiter_verdict_starts_next_round_with_delta_and_antilob(
     await _agent_says(async_session, group, gamma, "B. Quelle: https://y.org")
     await _tick(async_session)
     await _agent_says(
-        async_session, group, alpha, "WEITER: offen ist der Kontext-Tradeoff"
+        async_session, group, alpha, "WEITER: offen ist der Kontext-Tradeoff"  # lang-de-ok
     )
     await _tick(async_session)
 
@@ -563,19 +563,19 @@ async def test_weiter_verdict_starts_next_round_with_delta_and_antilob(
     assert round2.round_no == 2
     msgs = await _thread_messages(async_session, group.thread_id)
     brief2 = next(m for m in msgs if m.seq == round2.brief_seq)
-    assert "offen ist der Kontext-Tradeoff" in brief2.body  # Lead-Delta
-    # Ab Runde 2 ersetzt die PASS-Klausel die alte Anti-Lob-Formel: passen ist
-    # eine normale Option, kein Eingeständnis (Kursänderung 22.08.).
+    assert "offen ist der Kontext-Tradeoff" in brief2.body  # lead delta  # lang-de-ok
+    # From round 2 the PASS clause replaces the old anti-praise formula: passing is
+    # a normal option, not a concession (change of course 22.08.).
     assert "PASS" in brief2.body
-    assert "denkt an den 1M-Kontext!" in brief2.body         # Operator-Einwurf
+    assert "denkt an den 1M-Kontext!" in brief2.body         # operator interjection  # lang-de-ok
 
 
 @pytest.mark.asyncio
 async def test_lead_delta_and_operator_notes_are_shortened(
     async_session: AsyncSession,
 ):
-    """Auch der Brief-Kopf bleibt knapp: Vorrunden-Delta und Operator-Einwürfe
-    je ~300 Zeichen — sonst wächst der Brief mit jeder Runde."""
+    """The brief header stays short too: previous-round delta and operator interjections
+    ~300 characters each — otherwise the brief grows with every round."""
     group, alpha, beta, gamma = await _make_running_group(
         async_session, max_rounds=5
     )
@@ -650,9 +650,9 @@ async def test_frage_an_mark_waits_at_gate(async_session: AsyncSession):
 async def test_malformed_lead_verdict_fails_round_and_circuit_breaker_pauses(
     async_session: AsyncSession,
 ):
-    """Formwidriges Lead-Urteil = Fehlrunde (geschlossen beim Lead-Timeout,
-    damit ein Lead sich noch mit einem Marker korrigieren kann); 2 in Folge
-    (Default pause_on_failed_rounds=2) → paused + group_gate (Circuit-Breaker)."""
+    """Malformed lead verdict = failed round (closed at the lead timeout,
+    so that a lead can still correct itself with a marker); 2 in a row
+    (default pause_on_failed_rounds=2) → paused + group_gate (circuit breaker)."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     for round_no in (1, 2):
         await _tick(async_session)  # Brief
@@ -667,7 +667,7 @@ async def test_malformed_lead_verdict_fails_round_and_circuit_breaker_pauses(
         await _tick(async_session)  # Timeout → formwidrig
         await async_session.refresh(round_row)
         assert round_row.outcome == "failed"
-        assert "Marker" in (round_row.report or "")
+        assert "marker" in (round_row.report or "")
     await async_session.refresh(group)
     assert group.status == "paused"
     assert group.consecutive_failed_rounds == 2
@@ -685,10 +685,10 @@ async def test_malformed_lead_verdict_fails_round_and_circuit_breaker_pauses(
 async def test_lead_scratch_message_without_marker_does_not_end_the_turn(
     async_session: AsyncSession,
 ):
-    """Live 02.09.2026 (omp-Lead, Gruppe 001a5ed5): der Lead schickte beim
-    Erkunden des CLI eine Probe („Test-Nachricht") — die Engine nahm sie als
-    Urteil, „formwidrig", Runde verloren. Es zählt der Marker: markerlose
-    Lead-Nachrichten werden übersprungen, das echte Urteil danach gewertet."""
+    """Live 02.09.2026 (omp lead, group 001a5ed5): while exploring the CLI the lead sent a probe
+    ("test message") — the engine took it as the
+    verdict, "malformed", round lost. The marker counts: marker-less
+    lead messages are skipped, the real verdict afterwards is evaluated."""
     group, alpha, beta, gamma = await _make_running_group(async_session)
     await _tick(async_session)
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
@@ -698,10 +698,10 @@ async def test_lead_scratch_message_without_marker_does_not_end_the_turn(
     await _agent_says(async_session, group, alpha, "Test-Nachricht")
     await _tick(async_session)
     round1 = await _current_round(async_session, group)
-    assert round1.round_no == 1 and round1.outcome is None  # Turn läuft weiter
+    assert round1.round_no == 1 and round1.outcome is None  # turn continues
 
     await _agent_says(
-        async_session, group, alpha, "ZIEL ERREICHT: A und B decken sich."
+        async_session, group, alpha, "ZIEL ERREICHT: A und B decken sich."  # lang-de-ok
     )
     await _tick(async_session)
     round1 = (
@@ -735,8 +735,8 @@ async def test_lead_timeout_fails_round(async_session: AsyncSession):
     ).one()
     assert round1.outcome == "failed"
     assert "Lead" in (round1.report or "")
-    # Fehlrunde 1 von 2: der Circuit-Breaker greift noch nicht — die Engine
-    # startet ehrlich die nächste Runde.
+    # Failed round 1 of 2: the circuit breaker does not trip yet — the engine
+    # honestly starts the next round.
     await async_session.refresh(group)
     assert group.status == "running"
     assert group.consecutive_failed_rounds == 1
@@ -752,28 +752,28 @@ async def test_max_rounds_is_hard_cap(async_session: AsyncSession):
     )
     await _run_full_round(
         async_session, group, alpha, beta, gamma,
-        lead_verdict="WEITER: es gäbe noch viel zu tun",
+        lead_verdict="WEITER: es gäbe noch viel zu tun",  # lang-de-ok
     )
     await async_session.refresh(group)
-    assert group.status == "done"  # one_shot: Deckel beendet den Auftrag
+    assert group.status == "done"  # one_shot: the cap ends the job
     rounds = (
         await async_session.exec(
             select(GroupRound).where(GroupRound.group_id == group.id)
         )
     ).all()
-    assert len(rounds) == 1  # GENAU eine Runde — Sabotage-Probe aus dem Plan
+    assert len(rounds) == 1  # EXACTLY one round — sabotage probe from the plan
 
 
 @pytest.mark.asyncio
 async def test_progress_brake_stops_after_two_stale_rounds(
     async_session: AsyncSession,
 ):
-    """≥ Hälfte der Sprecher passt, 2 Runden in Folge → Auto-Stopp vor dem
-    Deckel («Entscheidung oder Abbruch»).
+    """≥ half of the speakers pass, 2 rounds in a row → auto-stop before the
+    cap («decision or abort»).
 
-    Der TEIL-Fall: passen ALLE, endet die Gruppe schon in derselben Runde
-    (test_all_speakers_pass_ends_group_regularly) — die Bremse deckt genau
-    die Lücke dazwischen ab, in der die Runde noch zum Lead geht."""
+    The PARTIAL case: if ALL pass, the group ends in the same round
+    (test_all_speakers_pass_ends_group_regularly) — the brake covers exactly
+    the gap in between, where the round still goes to the lead."""
     group, alpha, beta, gamma = await _make_running_group(
         async_session, max_rounds=10
     )
@@ -782,7 +782,7 @@ async def test_progress_brake_stops_after_two_stale_rounds(
             async_session, group, alpha, beta, gamma,
             lead_verdict="WEITER: weiter suchen",
             beta_text="PASS",
-            gamma_text="Immer noch offen. Quelle: https://y.org",
+            gamma_text="Immer noch offen. Quelle: https://y.org",  # lang-de-ok
         )
     await async_session.refresh(group)
     assert group.status == "done"
@@ -796,14 +796,14 @@ async def test_progress_brake_stops_after_two_stale_rounds(
 
 @pytest.mark.asyncio
 async def test_budget_pauses_with_gate(async_session: AsyncSession):
-    """Budget = weiche Bremse an der Rundengrenze (Zeitfenster × Mitglieder).
-    Erschöpft → paused + Gate (Mark kann erhöhen), NICHT still weiter."""
+    """Budget = soft brake at the round boundary (time window × members).
+    Exhausted → paused + gate (the operator can raise it), NOT silently continue."""
     from app.models.model_usage import ModelUsageEvent
 
     group, alpha, beta, gamma = await _make_running_group(
         async_session, budget_usd=0.01
     )
-    await _tick(async_session)  # Brief → Runde offen, started_at gesetzt
+    await _tick(async_session)  # brief → round open, started_at set
     async_session.add(ModelUsageEvent(
         agent_id=beta.id,
         harness="cli-bridge",
@@ -820,7 +820,7 @@ async def test_budget_pauses_with_gate(async_session: AsyncSession):
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
     await _agent_says(async_session, group, gamma, "B. Quelle: https://y.org")
     await _tick(async_session)
-    await _agent_says(async_session, group, alpha, "WEITER: mehr Recherche nötig")
+    await _agent_says(async_session, group, alpha, "WEITER: mehr Recherche nötig")  # lang-de-ok
     await _tick(async_session)
 
     await async_session.refresh(group)
@@ -837,11 +837,11 @@ async def test_budget_pauses_with_gate(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_late_harvested_usage_lands_in_its_round(async_session: AsyncSession):
-    """Der Token-Harvester liest nachlaufend: ein Usage-Event aus Runde 1 kann
-    erst NACH dem Rundenschluss in der DB stehen (live 02.09.: Sparkys Event
-    ts 18:59:53, geerntet 19:02:18, Runde zu um 19:02:02 → tokens_used=0).
-    Beim naechsten Rundenschluss wird die alte Runde per Zeitfenster
-    [started_at, finished_at] nachgerechnet."""
+    """The token harvester reads afterwards: a usage event from round 1 may only
+    be in the DB AFTER the round close (live 02.09.: event of the local-model agent
+    ts 18:59:53, harvested 19:02:18, round closed at 19:02:02 → tokens_used=0).
+    At the next round close the old round is recalculated via the time window
+    [started_at, finished_at]."""
     from app.models.model_usage import ModelUsageEvent
 
     group, alpha, beta, gamma = await _make_running_group(async_session)
@@ -849,8 +849,8 @@ async def test_late_harvested_usage_lands_in_its_round(async_session: AsyncSessi
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
     await _agent_says(async_session, group, gamma, "B. Quelle: https://y.org")
     await _tick(async_session)
-    await _agent_says(async_session, group, alpha, "WEITER: mehr Recherche nötig")
-    await _tick(async_session)  # Runde 1 zu — noch ohne Event
+    await _agent_says(async_session, group, alpha, "WEITER: mehr Recherche nötig")  # lang-de-ok
+    await _tick(async_session)  # round 1 closed — still without event
     round1 = (
         await async_session.exec(
             select(GroupRound).where(
@@ -861,7 +861,7 @@ async def test_late_harvested_usage_lands_in_its_round(async_session: AsyncSessi
     assert round1.finished_at is not None
     assert (round1.tokens_used or 0) == 0
 
-    # Nachzuegler: ts liegt IN Runde 1, kommt aber erst jetzt an.
+    # Latecomer: ts lies INSIDE round 1, but only arrives now.
     inside = ensure_aware(round1.started_at) + (
         ensure_aware(round1.finished_at) - ensure_aware(round1.started_at)
     ) / 2
@@ -884,7 +884,7 @@ async def test_late_harvested_usage_lands_in_its_round(async_session: AsyncSessi
     await _agent_says(async_session, group, beta, "C. Quelle: https://x.org")
     await _agent_says(async_session, group, gamma, "D. Quelle: https://y.org")
     await _tick(async_session)
-    await _agent_says(async_session, group, alpha, "WEITER: noch eine Runde")
+    await _agent_says(async_session, group, alpha, "WEITER: noch eine Runde")  # lang-de-ok
     await _tick(async_session)
 
     await async_session.refresh(round1)
@@ -896,7 +896,7 @@ async def test_late_harvested_usage_lands_in_its_round(async_session: AsyncSessi
         )
     ).one()
     assert round1.tokens_used == 1000
-    assert (round2.tokens_used or 0) == 0  # nicht doppelt gezaehlt
+    assert (round2.tokens_used or 0) == 0  # not counted twice
 
 
 # ── Dokument ───────────────────────────────────────────────────────────────
@@ -908,7 +908,7 @@ async def test_doc_snapshot_stored_and_unchanged_doc_noted(
 ):
     group, alpha, beta, gamma = await _make_running_group(async_session)
 
-    # Runde 1: der Lead aktualisiert das Dokument (simuliert per Datei-Write)
+    # Round 1: the lead updates the document (simulated via file write)
     doc_path = _references_in_tmp / group.result_doc_rel_path
     await _tick(async_session)
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
@@ -926,13 +926,13 @@ async def test_doc_snapshot_stored_and_unchanged_doc_noted(
         )
     ).one()
     assert "Runde 1" in (round1.doc_snapshot or "")
-    assert "unverändert" not in (round1.report or "")
+    assert "unchanged" not in (round1.report or "")
 
-    # Runde 2: der Lead fasst das Dokument NICHT an → ehrliche Notiz
+    # Round 2: the lead does NOT touch the document → honest note
     await _agent_says(async_session, group, beta, "C. Quelle: https://x.org")
     await _agent_says(async_session, group, gamma, "D. Quelle: https://y.org")
     await _tick(async_session)
-    await _agent_says(async_session, group, alpha, "WEITER: immer noch offen")
+    await _agent_says(async_session, group, alpha, "WEITER: immer noch offen")  # lang-de-ok
     await _tick(async_session)
 
     round2 = (
@@ -942,7 +942,7 @@ async def test_doc_snapshot_stored_and_unchanged_doc_noted(
             )
         )
     ).one()
-    assert "unverändert" in (round2.report or "")
+    assert "unchanged" in (round2.report or "")
 
 
 # ── Steuerung: Start/Stop/Pause/Gate ───────────────────────────────────────
@@ -962,7 +962,7 @@ async def test_stop_closes_open_round_and_sends_no_more_briefs(
     round_row = await _current_round(async_session, group)
     assert round_row.outcome == "stopped"
 
-    await _tick(async_session)  # Sabotage-Probe: danach kommt NICHTS mehr
+    await _tick(async_session)  # sabotage probe: nothing more comes after this
     assert len(await _thread_messages(async_session, group.thread_id)) == before
 
 
@@ -970,8 +970,8 @@ async def test_stop_closes_open_round_and_sends_no_more_briefs(
 async def test_standing_group_restart_resets_run_counters(
     async_session: AsyncSession,
 ):
-    """Dauergruppe: Neustart nach Zielerreichung — Runden zählen pro LAUF
-    (current_round_no reset), nicht pro Lebenszeit."""
+    """Permanent group: restart after goal reached — rounds count per RUN
+    (current_round_no reset), not per lifetime."""
     group, alpha, beta, gamma = await _make_running_group(
         async_session, lifecycle="standing", max_rounds=3
     )
@@ -984,7 +984,7 @@ async def test_standing_group_restart_resets_run_counters(
     assert group.rounds_completed == 1  # Lebenszeit-Statistik bleibt
 
     group = await start_group(async_session, group)
-    assert group.current_round_no == 0  # neuer Lauf zählt von vorn
+    assert group.current_round_no == 0  # new run counts from the start
     await _tick(async_session)
     round_row = await _current_round(async_session, group)
     assert round_row.round_no == 1
@@ -998,9 +998,9 @@ async def test_pause_freezes_engine_resume_continues(async_session: AsyncSession
     before = len(await _thread_messages(async_session, group.thread_id))
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
     await _agent_says(async_session, group, gamma, "B. Quelle: https://y.org")
-    await _tick(async_session)  # pausiert → Engine rührt sich nicht
+    await _tick(async_session)  # paused → engine does not move
     msgs = await _thread_messages(async_session, group.thread_id)
-    assert len(msgs) == before + 2  # nur die 2 Agenten-Posts, kein Lead-Prompt
+    assert len(msgs) == before + 2  # only the 2 agent posts, no lead prompt
 
     group = await start_group(async_session, group)
     await _tick(async_session)  # Resume: Sammeln geht weiter → Lead-Prompt
@@ -1028,10 +1028,10 @@ async def test_gate_decision_approved_resumes_running(async_session: AsyncSessio
 
 @pytest.mark.asyncio
 async def test_late_usage_after_last_round_lands_on_read(async_session: AsyncSession):
-    """1-Runden-Gruppe (live 03.09.: Harvester kam 88 s nach Rundenschluss):
-    es folgt KEIN weiterer Rundenschluss, der nachrechnet. Deshalb rechnet
-    ``refresh_run_usage`` (vom Runden-Endpoint aufgerufen) alle beendeten
-    Runden des Laufs nach — auch die letzte."""
+    """1-round group (live 03.09.: harvester came 88 s after round close):
+    NO further round close follows that would recalculate. Therefore
+    ``refresh_run_usage`` (called by the round endpoint) recalculates all finished
+    rounds of the run — the last one too."""
     from app.models.model_usage import ModelUsageEvent
 
     group, alpha, beta, gamma = await _make_running_group(async_session)
@@ -1039,8 +1039,8 @@ async def test_late_usage_after_last_round_lands_on_read(async_session: AsyncSes
     await _agent_says(async_session, group, beta, "A. Quelle: https://x.org")
     await _agent_says(async_session, group, gamma, "B. Quelle: https://y.org")
     await _tick(async_session)
-    await _agent_says(async_session, group, alpha, "WEITER: mehr Recherche nötig")
-    await _tick(async_session)  # Runde 1 zu — noch ohne Event
+    await _agent_says(async_session, group, alpha, "WEITER: mehr Recherche nötig")  # lang-de-ok
+    await _tick(async_session)  # round 1 closed — still without event
     round1 = (
         await async_session.exec(
             select(GroupRound).where(
@@ -1073,5 +1073,5 @@ async def test_late_usage_after_last_round_lands_on_read(async_session: AsyncSes
     await async_session.refresh(round1)
     assert changed is True
     assert round1.tokens_used == 1000
-    # zweiter Aufruf: nichts mehr zu tun
+    # second call: nothing left to do
     assert await group_runner.refresh_run_usage(async_session, group) is False

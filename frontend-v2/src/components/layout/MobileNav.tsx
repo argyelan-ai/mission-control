@@ -9,20 +9,19 @@ import { useTranslations } from "next-intl";
 import { C, P2 } from "@/lib/colors";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { BRAND, wordmarkParts } from "@/lib/brand";
 
-// Wordmark (gleiche Logik wie Sidebar — env-getrieben)
-const _BRAND = process.env.NEXT_PUBLIC_BRAND || "Mission.Control";
-const _dot = _BRAND.lastIndexOf(".");
-const BRAND_MAIN = _dot > 0 ? _BRAND.slice(0, _dot) : _BRAND;
-const BRAND_ACCENT = _dot > 0 ? _BRAND.slice(_dot) : "";
+// Wordmark — one rule for the desktop column and the phone app bar
+// (lib/brand.ts: a domain ending like ".ai" is dropped).
+const { main: BRAND_MAIN, accent: BRAND_ACCENT } = wordmarkParts(BRAND);
 
 /* ────────────────────────────────────────────────────────────────
-   Geteilter Zustand der Handy-Navigation.
+   Shared state of the phone navigation.
 
-   Seit 18.11.2026 (Operator-Entscheid, Variante C + Menü aus A) ist die
-   Chat-Schublade (ChatDrawer.tsx) das Handy-Menü: Chats, darunter Modelle ·
-   Wissen · Einstellungen. Das ⊕-Blatt (QuickSheet.tsx) hängt die Shell nicht
-   mehr ein; sein Zustand bleibt hier, bis es mit Beleg entfernt wird.
+   Since 2026-11-18 (operator decision, variant C + menu from A) the
+   chat drawer (ChatDrawer.tsx) is the phone menu: chats, below them models ·
+   knowledge · settings. The ⊕ sheet (QuickSheet.tsx) no longer hooks into the shell;
+   its state stays here until it is removed with evidence.
    ──────────────────────────────────────────────────────────────── */
 export type QuickLevel = "root" | "pages";
 
@@ -129,8 +128,8 @@ export default function MobileNav({
   if (!showBar) return null;
   return (
     <>
-      {/* pt-island hält Inhalt unter der Dynamic Island; opak statt
-          backdrop-blur (kein iOS Jank). */}
+      {/* pt-island keeps content below the Dynamic Island; opaque instead of
+          backdrop-blur (no iOS jank). */}
       <header
         data-testid="mobile-app-bar"
         className="fixed top-0 left-0 right-0 z-40 flex items-end justify-between px-4 md:hidden pt-island"
@@ -165,7 +164,7 @@ export default function MobileNav({
               }}
             >
               {BRAND_MAIN}
-              <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>
+              {BRAND_ACCENT && <span style={{ color: P2.amb }}>{BRAND_ACCENT}</span>}
             </Link>
           )}
         </div>

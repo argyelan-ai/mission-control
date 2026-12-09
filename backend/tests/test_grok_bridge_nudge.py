@@ -169,7 +169,7 @@ def _fake_monotonic():
 def test_token_in_composer_box_is_not_delivery(bridge):
     token = "(bis seq 2, 1234)"
     pane_composer = f"transcript\n│ ❯ 📬 Neue Nachrichten {token} — … │\n"
-    pane_submitted = f"📬 Neue Nachrichten {token} — lies sie jetzt mit: mc inbox\n❯ "
+    pane_submitted = f"📬 Neue Nachrichten {token} — lies sie jetzt mit: mc inbox\n❯ "  # lang-de-ok: the wake-up nudge text is German in poll.sh/bridges
     assert bridge._nudge_token_visible(pane_composer, token) is False
     assert bridge._nudge_token_visible(pane_submitted, token) is True
 

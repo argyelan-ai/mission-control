@@ -43,14 +43,14 @@ from enum import Enum
 from pathlib import Path
 from typing import Mapping, Callable, Iterable, Iterator, Optional, TextIO
 
-# CTX-01 Nachzug Teil 2 (2026-08-10): context_detect.py liegt neben bridge.py
-# im selben Verzeichnis (docker/omp-bridge/context_detect.py, Docker-Image
-# kopiert beide nach /opt/omp-bridge/ — siehe Dockerfile). Python haengt das
-# ausfuehrende Skriptverzeichnis nur automatisch an sys.path an, wenn dieses
-# Skript direkt als __main__ laeuft — NICHT wenn Tests es per
-# sys.path.insert(0, BRIDGE_DIR) + `import bridge` laden (docker/omp-bridge/
-# tests/*.py). Explizites Voranstellen macht den Import in BEIDEN Faellen
-# robust.
+# CTX-01 follow-up part 2 (2026-08-10): context_detect.py sits next to bridge.py
+# in the same directory (docker/omp-bridge/context_detect.py, the Docker image
+# copies both to /opt/omp-bridge/ — see Dockerfile). Python only adds the
+# executing script's directory to sys.path automatically when this
+# script runs directly as __main__ — NOT when tests load it via
+# sys.path.insert(0, BRIDGE_DIR) + `import bridge` (docker/omp-bridge/
+# tests/*.py). Prepending it explicitly makes the import robust in BOTH
+# cases.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import context_detect  # noqa: E402
 # The "model is not answering" pattern, shared with the chat daemon
@@ -71,7 +71,7 @@ REFLECTION_HEADERS = (
     "## Was wurde gemacht",
     "## Was hat funktioniert",
     "## Was war unklar",
-    "## Lesson für Agent-Memory",
+    "## Lesson für Agent-Memory",  # lang-de-ok
 )
 MIN_REFLECTION_CHARS = 80
 
@@ -100,7 +100,7 @@ _ENGLISH_ALIASES = {
     "what was done": "Was wurde gemacht",
     "what worked": "Was hat funktioniert",
     "what was unclear": "Was war unklar",
-    "lesson for agent memory": "Lesson für Agent-Memory",
+    "lesson for agent memory": "Lesson für Agent-Memory",  # lang-de-ok
 }
 
 _HEADER_RE = re.compile(r"^\s{0,3}#{1,3}\s+(.+?)\s*$")
@@ -110,7 +110,7 @@ _TRAILER_RE = re.compile(r"^[-=*_`]{3,}$")
 def _fold(s: str) -> str:
     """Normalize a header label for tolerant matching (see reflection.py)."""
     s = s.strip().rstrip(":").strip().lower()
-    for a, b in (("ü", "ue"), ("ö", "oe"), ("ä", "ae"), ("ß", "ss")):
+    for a, b in (("ü", "ue"), ("ö", "oe"), ("ä", "ae"), ("ß", "ss")):  # lang-de-ok
         s = s.replace(a, b)
     s = s.replace("-", " ")
     s = re.sub(r"\s+", " ", s)
@@ -258,21 +258,21 @@ CONTINUEABLE_KINDS = frozenset(
     }
 )
 
-# The follow-up prompt per continueable kind (design §4). Kept as the ALLERLETZTE
+# The follow-up prompt per continueable kind (design §4). Kept as the VERY LAST
 # instruction the model reads before resuming.
 CONTINUE_NUDGE_PROMPTS: dict[Kind, str] = {
     Kind.SILENT_ABORT_NO_SENTINEL: (
-        "Dein letzter Turn endete ohne Abschluss-Sentinel. Setze die Arbeit fort "
-        "und beende mit der 4-Feld-Reflexion + TASK_COMPLETE als allerletzter Zeile."
+        "Your last turn ended without the completion sentinel. Continue the work "
+        "and finish with the 4-field reflection + TASK_COMPLETE as the very last line."
     ),
     Kind.MALFORMED_REFLECTION: (
-        "Sentinel erhalten, aber die 4-Feld-Reflexion fehlt oder ist zu kurz. "
-        "Liefere die vollstaendige Reflexion und beende erneut mit TASK_COMPLETE."
+        "Sentinel received, but the 4-field reflection is missing or too short. "
+        "Deliver the complete reflection and finish again with TASK_COMPLETE."
     ),
     Kind.TRAILING_TOOL_ERROR: (
-        "Dein letzter Tool-Aufruf endete mit einem Fehler, obwohl du abgeschlossen "
-        "hast. Pruefe das Ergebnis, korrigiere falls noetig, und schliesse sauber "
-        "ab (Reflexion + TASK_COMPLETE)."
+        "Your last tool call ended with an error even though you declared the task "
+        "finished. Check the result, correct it if necessary, and wrap up cleanly "
+        "(reflection + TASK_COMPLETE)."
     ),
     Kind.ABORT_OUTPUT_CAP: (
         "Your last reply hit the output limit while you were still thinking — "
@@ -499,7 +499,7 @@ def last_nonempty_line(text: str) -> str:
 
 def extract_reflection(text: str) -> Optional[str]:
     """Slice the reflection block from the FIRST recognised header (any level
-    1-3, case-insensitive, EN alias, ü/ue, trailing colon) to the line before
+    1-3, case-insensitive, EN alias, umlaut transliteration, trailing colon) to the line before
     the sentinel, with every recognised header normalised to canonical German
     `## ` form. Returns None if no recognised header is present.
 
@@ -607,9 +607,9 @@ def classify(outcome: RunOutcome) -> Classification:
             retryable=False,
             reason="interrupted",
             detail=(
-                f"Turn durch Heartbeat-Steuerkanal abgebrochen "
-                f"(interrupt={o.interrupt_kind}, Grund: {o.interrupt_reason or 'n/a'}) "
-                f"— externer Stop, kein Retry, keine Blocker-Eskalation."
+                f"Turn aborted via the heartbeat control channel "
+                f"(interrupt={o.interrupt_kind}, reason: {o.interrupt_reason or 'n/a'}) "
+                f"— external stop, no retry, no blocker escalation."
             ),
         )
 
@@ -682,16 +682,16 @@ def classify(outcome: RunOutcome) -> Classification:
                 Kind.SILENT_ABORT_NO_SENTINEL,
                 retryable=False,
                 reason="silent_abort_no_sentinel",
-                detail="omp-Turn endete (stopReason=stop) ohne gueltige TASK_COMPLETE-Sentinel "
-                       "als letzte Zeile — Aufgabe evtl. nicht abgeschlossen; bitte pruefen/fortsetzen.",
+                detail="omp turn ended (stopReason=stop) without a valid TASK_COMPLETE sentinel "
+                       "as the last line — task possibly not finished; please check/continue.",
             )
         if not o.reflection_valid:
             return Classification(
                 Kind.MALFORMED_REFLECTION,
                 retryable=False,
                 reason="malformed_reflection",
-                detail="Sentinel vorhanden, aber 4-Feld-Reflexion fehlt/ist <80 Zeichen — "
-                       "mc finish wuerde lokal abgelehnt; bitte Reflexion nachziehen.",
+                detail="Sentinel present, but 4-field reflection missing/<80 characters — "
+                       "mc finish would be rejected locally; please add the reflection.",
             )
         if o.last_turn_had_tool_error:
             return Classification(
@@ -1163,7 +1163,7 @@ COMPLETION_INSTRUCTIONS = (
     "## Was wurde gemacht\n<kurz>\n"
     "## Was hat funktioniert\n<kurz>\n"
     "## Was war unklar\n<kurz>\n"
-    "## Lesson für Agent-Memory\n<kurz>\n"
+    "## Lesson für Agent-Memory\n<kurz>\n"  # lang-de-ok
     "TASK_COMPLETE\n\n"
     "Die Zeile `TASK_COMPLETE` MUSS die allerletzte nicht-leere Zeile sein.\n"
     "Ohne diesen Block gilt die Aufgabe als NICHT abgeschlossen.\n"
@@ -1362,9 +1362,9 @@ class McCliLifecycle(MCLifecycle):
                 task_id,
                 [
                     "comment", "handoff",
-                    "omp-bridge: `mc finish` konnte den Task nicht abschliessen, "
-                    "weil Checklist-Items offen sind (evtl. ausserhalb der Rolle "
-                    f"dieses Agents). Details:\n{stderr_text}",
+                    "omp-bridge: `mc finish` could not close the task "
+                    "because checklist items are open (possibly outside this "
+                    f"agent's role). Details:\n{stderr_text}",
                 ],
                 best_effort=True,
             )
@@ -1386,11 +1386,11 @@ class McCliLifecycle(MCLifecycle):
                 task_id,
                 blocker_type="technical_problem",
                 question=(
-                    "omp-bridge: `mc finish` scheiterte an offenen Checklist-Items "
-                    f"und der Rettungsversuch `mc review` schlug ebenfalls fehl "
-                    f"(exit={review_rc}). Automatisch blockiert statt still "
-                    "in_progress haengen zu lassen — bitte Ergebnis pruefen, "
-                    f"offene Items klaeren und Task erneut zuweisen. "
+                    "omp-bridge: `mc finish` failed on open checklist items "
+                    f"and the rescue attempt `mc review` failed as well "
+                    f"(exit={review_rc}). Blocked automatically instead of silently "
+                    "leaving it hanging in in_progress — please check the result, "
+                    f"clarify the open items and reassign the task. "
                     f"Details:\n{stderr_text}"
                 ),
             )
@@ -1407,10 +1407,10 @@ class McCliLifecycle(MCLifecycle):
             task_id,
             blocker_type="technical_problem",
             question=(
-                "omp-bridge konnte den Task nicht auf review setzen "
-                f"(mc finish exit={rc}). Automatisch blockiert statt still "
-                "in_progress haengen zu lassen — bitte Ergebnis pruefen und "
-                "Task erneut zuweisen."
+                "omp-bridge could not move the task to review "
+                f"(mc finish exit={rc}). Blocked automatically instead of silently "
+                "leaving it hanging in in_progress — please check the result and "
+                "reassign the task."
             ),
         )
 
@@ -1583,7 +1583,7 @@ def _tmux_window_epoch(session: str, window: str = "0") -> Optional[float]:
 
 class FirstActivityAck:
     """Claim a task (``mc ack``: inbox -> in_progress) only once the model
-    shows its first sign of life (19.10.2026, "zustellen ist nicht arbeiten").
+    shows its first sign of life (2026-10-19, "delivering is not working").
 
     Before, serve_loop acked up front — 4 s after the poll claim, while the
     DGX Spark behind the slot runtime was switched off and nothing could ever
@@ -1685,7 +1685,7 @@ def drive_live_run(
     never finish and a cancel was retried like an error. Default keeps the
     native behavior byte-identical.
 
-    `ack_gate` (19.10.2026, "zustellen ist nicht arbeiten"): the claim waits
+    `ack_gate` (2026-10-19, "delivering is not working"): the claim waits
     for the model. The task is acked only once the gate fired (first model
     chunk / tool call, see FirstActivityAck) or the outcome shows model
     output. Until then every bridge comment is HELD BACK — an agent comment
@@ -1865,7 +1865,7 @@ def drive_live_run(
                             f"[drive_live_run] partial-reflection salvage comment failed "
                             f"(task {task_id}): {e}\n"
                         )
-            # Blocker-Qualität (Fix B §): post the bridge's OWN classification as a
+            # Blocker quality (Fix B §): post the bridge's OWN classification as a
             # fresh comment BEFORE blocking, so Lead/Operator (via Fix A triage)
             # see the real cause — not a stale reflection quoted from the run-up.
             # Unclaimed card (ack_gate, model never answered): the order flips —
@@ -1890,8 +1890,8 @@ def drive_live_run(
                     task_id,
                     blocker_type=action.blocker_type or "technical_problem",
                     question=(
-                        "Das Modell hat nicht geantwortet — Task wurde zugestellt, "
-                        f"aber nie angefangen. {question}"
+                        "The model did not respond — task was delivered, "
+                        f"but never started. {question}"
                     ),
                 )
                 _flush_notes()
@@ -2163,19 +2163,20 @@ def _build_heartbeat_payload(
     capture_pane: Optional[Callable[[], str]],
     acp_context_pct: Optional[Callable[[], Optional[float]]] = None,
 ) -> dict:
-    """CTX-01 Nachzug Teil 2 (2026-08-10): mergt einen best-effort
-    Kontext-Prozentwert (aus der omp/openclaude-TUI-Statuszeile gescrapt) in
-    den Heartbeat-Body. Eigene Funktion (statt inline in `_default_send`),
-    damit sie OHNE Threading/urllib-Mocking direkt testbar ist.
+    """CTX-01 follow-up part 2 (2026-08-10): merges a best-effort
+    context percentage (scraped from the omp/openclaude TUI status line) into
+    the heartbeat body. A separate function (instead of inline in
+    `_default_send`), so it can be tested directly WITHOUT threading/urllib
+    mocking.
 
-    Fix 3b (2026-09-08): waehrend eines laufenden Turns sendet der Payload
-    serve_loop via `_set_turn_context`). Das ist die Wahrheit der Bridge
-    darueber, WELCHER Task gerade laeuft — unabhaengig vom DB-Status. Der
-    Backend-Heartbeat nutzt sie fuer den Control-Kanal (gestoppte/blockierte
-    Runs sichtbar machen), GUARD: der Wert wird NUR gemeldet, wenn der
-    Task-Lock aktiv ist (`_turn_context` existiert nur innerhalb eines
-    run_once-Turns) — nach Turn-Ende sendet die Bridge KEINE ids mehr.
-    Ein Scrape/Context-Fehler darf den Heartbeat NIE reissen.
+    Fix 3b (2026-09-08): during a running turn the payload also carries
+    `task_id`/`attempt_id` (set by serve_loop via `_set_turn_context`). That is
+    the bridge's truth about WHICH task is running right now — independent of
+    the DB status. The backend heartbeat uses it for the control channel
+    (making stopped/blocked runs visible). GUARD: the value is ONLY reported
+    while the task lock is active (`_turn_context` only exists inside a
+    run_once turn) — after the turn ends the bridge sends NO ids any more.
+    A scrape/context error must NEVER break the heartbeat.
     """
     payload: dict = {"status": status}
     turn_ctx = _get_turn_context()
@@ -2188,7 +2189,7 @@ def _build_heartbeat_payload(
             pct = context_detect.scrape_context_pct(capture_pane(), harness="openclaude")
             if pct is not None:
                 payload["context_pct"] = float(pct)
-        except Exception:  # noqa: BLE001 — scrape darf heartbeat nie reissen
+        except Exception:  # noqa: BLE001 — scrape must never break the heartbeat
             pass
     # G5 (parity audit #521): the ACP path has no TUI pane — on
     # OMP_DRIVER=acp the scrape above reads an empty/foreign pane and yields
@@ -2216,26 +2217,26 @@ def start_heartbeater(
     _on_control: Optional[Callable[[str, str], None]] = None,
     _acp_context_pct: Optional[Callable[[], Optional[float]]] = None,
 ) -> "threading.Event":
-    """Daemon-Thread: POST /me/heartbeat wie poll.sh es tut (working/idle).
+    """Daemon thread: POST /me/heartbeat the way poll.sh does it (working/idle).
 
-    Der serve_loop blockt waehrend drive_live_run — ohne eigenen Thread
-    friert last_task_activity_at/status waehrend eines Runs ein: die UI
-    zeigt den Agent faelschlich offline und der Lifecycle-Watchdog
-    (ADR-046) verliert seine Liveness-Basis. Status-Quelle ist der
-    Task-Lock (gleiche Semantik wie der omp-recycler). Fehler werden
-    geschluckt — Heartbeat darf nie den Driver reissen.
+    serve_loop blocks during drive_live_run — without its own thread
+    last_task_activity_at/status freeze during a run: the UI wrongly
+    shows the agent offline and the lifecycle watchdog (ADR-046) loses its
+    liveness basis. The status source is the task lock (same semantics as
+    the omp-recycler). Errors are swallowed — the heartbeat must never
+    break the driver.
 
-    `_capture_pane` (CTX-01 Nachzug Teil 2): optionaler Pane-Text-Lieferant
-    (z.B. `NativeTuiController.capture_pane`) fuer den best-effort
-    Kontext-Prozent-Scrape, siehe `_build_heartbeat_payload`.
+    `_capture_pane` (CTX-01 follow-up part 2): optional pane-text supplier
+    (e.g. `NativeTuiController.capture_pane`) for the best-effort
+    context-percentage scrape, see `_build_heartbeat_payload`.
 
-    `_on_control` (Fix 3, omp stop-signal): optionaler Callback fuer das
-    `control`-Feld der Heartbeat-Antwort ({"interrupt": "hard"|"soft",
-    "reason": str}). Wird mit (interrupt, reason) gerufen, sobald das
-    Backend eine Steueranweisung schickt; die Bridge setzt daraus ein
-    threading.Event, das `_observe_native_turn` in jeder Runde prueft.
-    Antwort OHNE control-Feld = altes Verhalten (kein Callback-Call).
-    Returns das Stop-Event (fuer Tests/Shutdown).
+    `_on_control` (Fix 3, omp stop-signal): optional callback for the
+    `control` field of the heartbeat response ({"interrupt": "hard"|"soft",
+    "reason": str}). Called with (interrupt, reason) as soon as the
+    backend sends a control instruction; the bridge turns that into a
+    threading.Event that `_observe_native_turn` checks every round.
+    A response WITHOUT a control field = old behaviour (no callback call).
+    Returns the stop event (for tests/shutdown).
     """
     import threading
     import urllib.request
@@ -2302,7 +2303,7 @@ def write_task_context_env(task: dict, path: str = MC_CONTEXT_ENV_PATH) -> bool:
     file FIRST (it wins over the process env that still carries the previous
     dispatch's ids). For claude agents poll.sh writes it on every new_task; the
     native-TUI omp bridge dropped poll.sh, so without this the model has no task
-    context — `mc ack` fails "TASK_ID … müssen gesetzt sein" and status calls
+    context — `mc ack` fails with a "TASK_ID … must be set" error and status calls
     are rejected "Missing X-Dispatch-Attempt-Id". Mirrors the exact 3-key
     contract of docker/shared/poll.sh and mc_cli/commands.py:_cmd_recover.
 
@@ -2555,7 +2556,7 @@ def build_comment_nudge_text(pending: dict, *, chat: bool = False) -> str:
             "blocker/reflection, kein mc checklist/deliverable/finish). Bittet der Operator "
             "im Kommentar um eine Antwort, darfst du sie dort geben: "
             f'mc comment message "<Antwort>" --task-id {reply_id}'
-            # Round-5 t1 NICE-3: "der nächste Eintrag folgt hier" — the chat
+            # Round-5 t1 NICE-3: the model announcing "the next entry follows here" — the chat
             # writes only when asked; the run writes its own notes.
             + ". Kündige nichts an, was du nicht selbst tust: kein \"nächster Eintrag "
             "folgt\", kein Update-Versprechen — Notizen schreibt der Lauf selbst."
@@ -2645,7 +2646,7 @@ class _MsgDelivery:
         # (22.10.2026). Only asked when `acp_prompt` is set.
         self._acp_busy = acp_busy
         # Why gate_open() last said no — the callers' log lines name it.
-        self._gate_closed_why: str = "omp arbeitet / Dispatch in flight"
+        self._gate_closed_why: str = "omp working / dispatch in flight"
         self.signal_file = signal_file
         self.queue_dir = queue_dir
         self.ack_dir = ack_dir
@@ -2710,10 +2711,10 @@ class _MsgDelivery:
         try:
             ok = bool(self._acp_prompt(text))
         except Exception as e:  # noqa: BLE001 — a dead socket must not kill the poll loop
-            self.log(f"{what}: ACP-Zustellung fehlgeschlagen (swallowed): {type(e).__name__}: {e}")
+            self.log(f"{what}: ACP delivery failed (swallowed): {type(e).__name__}: {e}")
             return False
         if not ok:
-            self.log(f"{what}: ACP-Zustellung fehlgeschlagen (busy/unreachable) — Retry beim naechsten Poll.")
+            self.log(f"{what}: ACP delivery failed (busy/unreachable) — retry on the next poll.")
         return ok
 
     def _acquire_msg_lock(self) -> None:
@@ -2785,7 +2786,7 @@ class _MsgDelivery:
                 return False  # model still processing our last message
         # (2) no dispatch / task-run in flight (the recycler's task lock).
         if os.path.exists(self.task_lock_path):
-            self._gate_closed_why = "omp arbeitet / Dispatch in flight"
+            self._gate_closed_why = "omp working / dispatch in flight"
             return False
         # (3) ACP: the chat daemon runs one turn at a time. A wake-up sent
         #     into a running reply is only refused (`busy`) — ask first and
@@ -2796,10 +2797,10 @@ class _MsgDelivery:
             try:
                 busy = self._acp_busy()
             except Exception as e:  # noqa: BLE001 — a probe hiccup never kills the poll loop
-                self.log(f"gate: ACP-Status nicht lesbar (swallowed): {type(e).__name__}: {e}")
+                self.log(f"gate: ACP status not readable (swallowed): {type(e).__name__}: {e}")
                 busy = None
             if busy is True:
-                self._gate_closed_why = "Chat-Daemon antwortet gerade (Zug laeuft)"
+                self._gate_closed_why = "chat daemon is answering (turn running)"
                 return False
         return True
 
@@ -2817,8 +2818,8 @@ class _MsgDelivery:
             return
         if not self.gate_open():
             self.log(
-                f"deliver_messages: Gate zu ({self._gate_closed_why}) — "
-                f"{len(pending)} Message(s) bleiben gequeued, kein Ack."
+                f"deliver_messages: gate closed ({self._gate_closed_why}) — "
+                f"{len(pending)} message(s) stay queued, no ack."
             )
             return
         fname = pending[0]
@@ -2841,15 +2842,15 @@ class _MsgDelivery:
             self._awaiting_offset = offset_before
             remaining = len(pending) - 1
             self.log(
-                f"deliver_messages: 1 Message zugestellt (thread {tid}, seq {seq}), "
-                f"ack bis seq {seq}; {remaining} bleiben gequeued."
+                f"deliver_messages: 1 message delivered (thread {tid}, seq {seq}), "
+                f"ack up to seq {seq}; {remaining} stay queued."
             )
         else:
             # Nothing was submitted → no processing turn → release the lock now.
             self._release_msg_lock()
             self.log(
-                f"deliver_messages: Zustellung fuer seq {seq} (thread {tid}) "
-                f"FEHLGESCHLAGEN (Verify) — Flush gestoppt, bleibt gequeued, kein Ack."
+                f"deliver_messages: delivery for seq {seq} (thread {tid}) "
+                f"FAILED (verify) — flush stopped, stays queued, no ack."
             )
 
     def _safe_remove(self, path: str) -> None:
@@ -2906,7 +2907,7 @@ class _MsgDelivery:
 
     def _nudge_comments(self) -> None:
         if not self.gate_open():
-            self.log(f"comments: Gate zu ({self._gate_closed_why}) — Wecker aufgeschoben.")
+            self.log(f"comments: gate closed ({self._gate_closed_why}) — wake-up deferred.")
             return
         # Under ACP the wake-up goes to the chat session, not a run.
         text = build_comment_nudge_text(
@@ -2920,9 +2921,9 @@ class _MsgDelivery:
                 self._pending_comments.clear()
                 self._withdrawn_notice = None
                 self.log(
-                    "comments: Wecker per ACP zugestellt fuer "
+                    "comments: wake-up delivered via ACP for "
                     + ", ".join(f"{tid[:8]}({n})" for tid, n in delivered.items())
-                    + " — Agent liest via 'mc task-get'."
+                    + " — agent reads via 'mc task-get'."
                 )
             return
         try:
@@ -2932,7 +2933,7 @@ class _MsgDelivery:
             with open(self.nudge_msg_file, "w", encoding="utf-8") as fh:
                 fh.write(text)
         except OSError as e:
-            self.log(f"comments: Schreiben der Nudge-Datei fehlgeschlagen (swallowed): {e}")
+            self.log(f"comments: writing the nudge file failed (swallowed): {e}")
             return
         offset_before = self._signal_size()
         self._acquire_msg_lock()
@@ -2943,13 +2944,13 @@ class _MsgDelivery:
             self._awaiting_offset = offset_before
             self._awaiting_since = time.time()
             self.log(
-                "comments: Wecker injiziert fuer "
+                "comments: wake-up injected for "
                 + ", ".join(f"{tid[:8]}({n})" for tid, n in delivered.items())
-                + " — Agent liest via 'mc task-get'."
+                + " — agent reads via 'mc task-get'."
             )
         else:
             self._release_msg_lock()
-            self.log("comments: Zustellung fehlgeschlagen (Verify) — Retry beim naechsten Poll.")
+            self.log("comments: delivery failed (verify) — retry on the next poll.")
 
     def nudge(self, messages: list) -> None:
         """Never raises — a queue/tmux hiccup on a real message must not
@@ -2994,8 +2995,8 @@ class _MsgDelivery:
         global_max = max(seqs.values())
         if not self.gate_open():
             self.log(
-                f"nudge: Gate zu ({self._gate_closed_why}) — "
-                f"Nudge aufgeschoben (bis seq={global_max})."
+                f"nudge: gate closed ({self._gate_closed_why}) — "
+                f"nudge deferred (up to seq={global_max})."
             )
             return
 
@@ -3013,8 +3014,8 @@ class _MsgDelivery:
                 _nudge_state_write(self.nudge_state_file, seqs, now)
                 self._withdrawn_notice = None
                 self.log(
-                    f"nudge: per ACP zugestellt (bis seq {global_max}) — "
-                    f"Agent holt Inhalt via 'mc inbox'."
+                    f"nudge: delivered via ACP (up to seq {global_max}) — "
+                    f"agent fetches the content via 'mc inbox'."
                 )
             return
         try:
@@ -3024,7 +3025,7 @@ class _MsgDelivery:
             with open(self.nudge_msg_file, "w", encoding="utf-8") as fh:
                 fh.write(text)
         except OSError as e:
-            self.log(f"nudge: Schreiben der Nudge-Datei fehlgeschlagen (swallowed): {e}")
+            self.log(f"nudge: writing the nudge file failed (swallowed): {e}")
             return
 
         offset_before = self._signal_size()
@@ -3039,16 +3040,16 @@ class _MsgDelivery:
             # a real processing turn.
             self._awaiting_offset = offset_before
             self.log(
-                f"nudge: injiziert (bis seq {global_max}) — "
-                f"Agent holt Inhalt via 'mc inbox'."
+                f"nudge: injected (up to seq {global_max}) — "
+                f"agent fetches the content via 'mc inbox'."
             )
         else:
             # Nothing was submitted → no processing turn → release the lock
             # now, and leave the state file untouched so the next poll retries.
             self._release_msg_lock()
             self.log(
-                f"nudge: Zustellung fehlgeschlagen (Verify, bis seq {global_max}) — "
-                f"Retry beim naechsten Poll (State unveraendert)."
+                f"nudge: delivery failed (verify, up to seq {global_max}) — "
+                f"retry on the next poll (state unchanged)."
             )
 
 
@@ -3321,8 +3322,8 @@ def serve_loop(
 
     _LAST_ON_CONTROL[:] = [_on_control]  # test seam
     if _poll_fn is None:
-        # Nur im echten Betrieb (Tests injizieren poll_fn und brauchen
-        # keinen Netzwerk-Thread).
+        # Only in real operation (tests inject poll_fn and need
+        # no network thread).
         start_heartbeater(
             api_url, token, _capture_pane=tui.capture_pane,
             _on_control=_on_control,
@@ -3507,7 +3508,7 @@ def serve_loop(
             # path that still needs the name is the _run_factory test path,
             # which intentionally opts OUT of Fix B (continue -> blocker).
             continue_once: Optional[Callable[[str], RunOutcome]] = None
-            # "Zustellen ist nicht arbeiten" (19.10.2026): on the ACP path the
+            # "Delivering is not working" (2026-10-19): on the ACP path the
             # claim (mc ack -> in_progress) waits for the model's first sign
             # of life — see FirstActivityAck. The native TUI and the injected
             # test factory keep the up-front ack (no event stream to hook).
@@ -4950,7 +4951,7 @@ def run_acp_once(
     silent ACP tool run looks idle to the watchdog (#410/#411). ``None``
     keeps the pure-driver behaviour.
 
-    ``on_first_activity`` (19.10.2026, "zustellen ist nicht arbeiten"):
+    ``on_first_activity`` (2026-10-19, "delivering is not working"):
     called ONCE when the model demonstrably works — the first
     ``agent_thought_chunk`` or ``tool_call``, the SECOND
     ``agent_message_chunk``, or (short answers) a turn that ended
@@ -5102,8 +5103,9 @@ def run_acp_once(
         # of the permanent transcript by construction, not filtered by every
         # reader). They stay THROTTLED (Dritt-Review #471 N3): one line per
         # chunk is 0.6 MB per 200 chunks — pointless I/O for a replace-me
-        # preview slot. Flush a snapshot only on >200 chars of growth OR
-        # >250 ms since the last flush; non-preview lines (tools, permission,
+        # preview slot. Flush at the shared pace (acp_chat_events.
+        # preview_flush_due: a segment's first snapshot at once, then at
+        # most one per PREVIEW_INTERVAL_S); non-preview lines (tools, permission,
         # usage) always pass through to the transcript. The FINAL state is
         # flushed unconditionally at the end of the run so the preview never
         # rests on a stale snapshot.
@@ -5118,9 +5120,7 @@ def run_acp_once(
                 emit_preview([entry])
                 continue
             entry_text = entry.get("content") or ""
-            grew = len(entry_text) - _throttle["chars"] > 200
-            elapsed = time.monotonic() - _throttle["at"] >= 0.25
-            if grew or elapsed:
+            if acp_chat_events.preview_flush_due(_throttle, time.monotonic()):
                 _throttle["chars"] = len(entry_text)
                 _throttle["at"] = time.monotonic()
                 _throttle["pending"] = None
@@ -5422,8 +5422,8 @@ def classify_acp(outcome: RunOutcome) -> Classification:
             Kind.INTERRUPTED,
             retryable=False,
             reason="interrupted",
-            detail="Lauf wurde per session/cancel abgebrochen (Abbruch-Leiter Stufe 1) "
-                   "— vom Operator/Ops entschieden, kein Retry.",
+            detail="Run was aborted via session/cancel (abort ladder step 1) "
+                   "— decided by the operator/ops, no retry.",
         )
 
     if not o.saw_session:
@@ -5517,23 +5517,23 @@ def classify_acp(outcome: RunOutcome) -> Classification:
             Kind.SILENT_ABORT_NO_SENTINEL,
             retryable=False,
             reason="silent_abort_no_sentinel",
-            detail="ACP-Turn endete (stopReason=%r) ohne TASK_COMPLETE-Sentinel "
-                   "als letzte Zeile — bitte pruefen/fortsetzen." % sr,
+            detail="ACP turn ended (stopReason=%r) without a TASK_COMPLETE sentinel "
+                   "as the last line — please check/continue." % sr,
         )
     if not o.reflection_valid:
         return Classification(
             Kind.MALFORMED_REFLECTION,
             retryable=False,
             reason="malformed_reflection",
-            detail="Sentinel vorhanden, aber 4-Feld-Reflexion fehlt/<80 Zeichen — "
-                   "mc finish wuerde abgelehnt.",
+            detail="Sentinel present, but 4-field reflection missing/<80 characters — "
+                   "mc finish would be rejected.",
         )
     if o.last_turn_had_tool_error:
         return Classification(
             Kind.TRAILING_TOOL_ERROR,
             retryable=False,
             reason="trailing_tool_error",
-            detail="Finale Runde meldete einen Tool-Fehler trotz end_turn+Sentinel — bitte pruefen.",
+            detail="Final round reported a tool error despite end_turn+sentinel — please check.",
         )
     return Classification(
         Kind.FINISH,
@@ -5665,6 +5665,11 @@ def _make_acp_run_factory(
         # (one file per ACP session — recreating per batch would spawn one
         # file per event).
         holder: dict = {"session_id": "acp-session"}
+        # Each run is a turn: a resumed session's preview file holds this
+        # turn only (its first snapshot replaces the file), so a task with
+        # many continues does not grow it (see PreviewEventSink.begin_turn).
+        for psink_obj in psinks_by_session.values():
+            psink_obj.begin_turn()
 
         def on_session_id(session_id: str) -> None:
             holder["session_id"] = session_id

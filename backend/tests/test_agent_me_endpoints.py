@@ -185,7 +185,7 @@ async def test_me_pdf_422_no_active_task(client, fake_redis):
     )
 
     assert resp.status_code == 422, resp.text
-    assert "aktive Task" in resp.json()["detail"]
+    assert "active task" in resp.json()["detail"]
 
 
 # ── /me/deliverable tests ─────────────────────────────────────────────────────
@@ -257,7 +257,7 @@ async def test_me_deliverable_422_no_active_task(client, fake_redis):
     )
 
     assert resp.status_code == 422, resp.text
-    assert "aktive Task" in resp.json()["detail"]
+    assert "active task" in resp.json()["detail"]
 
 
 # ── /me/telegram tests ────────────────────────────────────────────────────────

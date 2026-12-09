@@ -1,13 +1,13 @@
-"""REX-Review-Proben zu PR #511 (W5-E) — Serverseite.
+"""Reviewer probes for PR #511 (W5-E) — server side.
 
-Belegt drei Dinge, die der Auftrag wissen will:
-  S1 Der Guard feuert wirklich bei einem stale Header (409) — die Pruefung,
-     die der Client-Rebind fuer den ack-Pfad umgeht, ist real.
-  S2 Genau derselbe Request mit der VOM SERVER GELESENEN ID geht durch —
-     der Header ist damit kein Besitznachweis mehr, sondern ein Lookup.
-  S3 Der missing-header-Pfad bei task.dispatch_attempt_id=None ist
-     ausdruecklich erlaubt (Guard-Bedingung `if task.dispatch_attempt_id`),
-     keine Luecke.
+Proves three things the assignment wants to know:
+  S1 The guard really fires on a stale header (409) — the check
+     that the client rebind bypasses for the ack path is real.
+  S2 Exactly the same request with the ID READ BY THE SERVER goes through —
+     the header is thus no longer proof of ownership but a lookup.
+  S3 The missing-header path with task.dispatch_attempt_id=None is
+     explicitly allowed (guard condition `if task.dispatch_attempt_id`),
+     not a gap.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ async def _setup(*, attempt_id: str | None, status: str | None = None):
 
 @pytest.mark.asyncio
 async def test_probe_s1_stale_header_is_rejected(client, fake_redis):
-    """S1: alter Run sendet seine ALTE Attempt-ID -> 409 stale."""
+    """S1: an old run sends its OLD attempt ID -> 409 stale."""
     new_attempt = str(uuid.uuid4())
     d = await _setup(attempt_id=new_attempt, status="inbox")
     old_attempt = str(uuid.uuid4())
@@ -63,8 +63,8 @@ async def test_probe_s1_stale_header_is_rejected(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_probe_s2_header_read_from_server_always_passes(client, fake_redis):
-    """S2: derselbe Aufrufer sendet die ID, die er gerade per GET gelesen
-    hat -> geht durch. Der Guard kann fuer diesen Pfad nicht mehr feuern."""
+    """S2: the same caller sends the ID it has just read via GET
+    -> goes through. The guard can no longer fire for this path."""
     new_attempt = str(uuid.uuid4())
     d = await _setup(attempt_id=new_attempt, status="inbox")
 
@@ -80,20 +80,20 @@ async def test_probe_s2_header_read_from_server_always_passes(client, fake_redis
             headers={"Authorization": f"Bearer {d['token']}",
                      "X-Dispatch-Attempt-Id": read_back},
         )
-    print(f"\n[S2] GET /detail liefert dispatch_attempt_id={read_back}")
-    print(f"[S2] PATCH mit genau dieser ID -> http={resp.status_code}")
-    assert read_back == new_attempt, "Detail-GET gibt die erwartete ID heraus"
+    print(f"\n[S2] GET /detail returns dispatch_attempt_id={read_back}")
+    print(f"[S2] PATCH with exactly this ID -> http={resp.status_code}")
+    assert read_back == new_attempt, "the detail GET hands out the expected ID"
     assert resp.status_code < 400, (
-        "Wer die erwartete ID lesen darf, kommt immer durch — der Header ist "
-        "fuer diesen Pfad kein Besitznachweis mehr."
+        "Whoever may read the expected ID always gets through — the header is "
+        "no longer proof of ownership for this path."
     )
 
 
 @pytest.mark.asyncio
 async def test_probe_s3_missing_header_allowed_when_task_has_no_attempt(client, fake_redis):
-    """S3: Karte zugewiesen, nie dispatcht (dispatch_attempt_id=None).
-    PATCH ohne Header -> erlaubt. Das ist die Guard-Bedingung selbst
-    (`if task.dispatch_attempt_id and ...`), keine Luecke."""
+    """S3: card assigned, never dispatched (dispatch_attempt_id=None).
+    PATCH without header -> allowed. That is the guard condition itself
+    (`if task.dispatch_attempt_id and ...`), not a gap."""
     d = await _setup(attempt_id=None)
 
     with patch("app.routers.agent_task_status.emit_event", new_callable=AsyncMock):
@@ -102,21 +102,21 @@ async def test_probe_s3_missing_header_allowed_when_task_has_no_attempt(client, 
             json={"status": "in_progress"},
             headers={"Authorization": f"Bearer {d['token']}"},
         )
-    print(f"\n[S3] task.dispatch_attempt_id=None, PATCH ohne Header -> http={resp.status_code}")
+    print(f"\n[S3] task.dispatch_attempt_id=None, PATCH without header -> http={resp.status_code}")
     print(f"[S3] body={resp.text[:160]}")
     assert resp.status_code < 400
 
     from app.models.task import Task
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         t = await s.get(Task, d["task_id"])
-        print(f"[S3] danach: status={t.status} ack_at={'gesetzt' if t.ack_at else 'None'} "
+        print(f"[S3] afterwards: status={t.status} ack_at={'set' if t.ack_at else 'None'} "
               f"dispatch_attempt_id={t.dispatch_attempt_id}")
 
 
 @pytest.mark.asyncio
 async def test_probe_s3b_missing_header_rejected_when_task_has_attempt(client, fake_redis):
-    """S3b: Gegenprobe — hat die Karte eine Attempt-ID, ist der fehlende
-    Header ein harter 409. Der erlaubte Pfad aus S3 ist also eng begrenzt."""
+    """S3b: control test — if the card has an attempt ID, the missing
+    header is a hard 409. The allowed path from S3 is thus narrowly limited."""
     d = await _setup(attempt_id=str(uuid.uuid4()))
 
     with patch("app.routers.agent_task_status.emit_event", new_callable=AsyncMock):
@@ -125,5 +125,5 @@ async def test_probe_s3b_missing_header_rejected_when_task_has_attempt(client, f
             json={"status": "in_progress"},
             headers={"Authorization": f"Bearer {d['token']}"},
         )
-    print(f"\n[S3b] task hat Attempt-ID, PATCH ohne Header -> http={resp.status_code}")
+    print(f"\n[S3b] task has an attempt ID, PATCH without header -> http={resp.status_code}")
     assert resp.status_code == 409

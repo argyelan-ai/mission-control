@@ -4,7 +4,7 @@ Revision ID: 0019
 Revises: 0018
 Create Date: 2026-03-01
 
-Neue Felder auf projects: github_repo_url, github_repo_name (beide nullable).
+New fields on projects: github_repo_url, github_repo_name (both nullable).
 """
 from alembic import op
 import sqlalchemy as sa

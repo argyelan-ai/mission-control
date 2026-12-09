@@ -121,7 +121,7 @@ async def test_subtask_blocked_posts_system_comment_on_parent(client, fake_redis
                 json={
                     "status": "blocked",
                     "blocker_type": "technical_problem",
-                    "blocker_question": "Sidecar antwortet nicht — wie weiter?",
+                    "blocker_question": "Sidecar antwortet nicht — wie weiter?",  # lang-de-ok: German blocker text as data
                     "blocker_description": "Curl auf /healthz timeout",
                 },
                 headers={"Authorization": f"Bearer {data['worker_token']}"},
@@ -141,7 +141,7 @@ async def test_subtask_blocked_posts_system_comment_on_parent(client, fake_redis
         comments = list(result.all())
 
     assert len(comments) == 1, (
-        f"Erwartet: 1 blocker-Comment auf Parent. Gefunden: {len(comments)}"
+        f"Expected: 1 blocker comment on parent. Found: {len(comments)}"
     )
     cmt = comments[0]
     assert cmt.author_type == "agent"
@@ -198,8 +198,8 @@ async def test_subtask_blocked_no_comment_when_blocked_on_subtask(client, fake_r
         parent_comments = list(result.all())
 
     assert parent_comments == [], (
-        f"Bei callback-wait darf KEIN Comment auf Parent gepostet werden. "
-        f"Gefunden: {parent_comments}"
+        f"With callback-wait NO comment may be posted on the parent. "
+        f"Found: {parent_comments}"
     )
 
 
@@ -315,5 +315,5 @@ async def test_subtask_blocked_no_self_echo(client, fake_redis):
         parent_blocker_comments = list(result.all())
 
     assert parent_blocker_comments == [], (
-        "Bei Self-Delegation darf kein Echo-Comment auf Parent entstehen"
+        "With self-delegation no echo comment may arise on the parent"
     )

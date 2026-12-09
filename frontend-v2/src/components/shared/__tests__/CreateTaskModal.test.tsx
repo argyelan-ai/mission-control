@@ -1,10 +1,10 @@
 /**
- * CreateTaskModal — Repo-Auswahl (ADR-052).
+ * CreateTaskModal — repo selection (ADR-052).
  *
- * Die Task-Maske hat eine EINHEITLICHE Repo-Auswahl aus der Repo-Registry.
- * Der alte "Eigenes Repo"-Toggle ist weg — Ad-hoc-Tasks wählen ein
- * Registry-Repo (oder keins), Projekt-Tasks zeigen ein Rules-Badge und
- * können ein bestehendes Repo verknüpfen.
+ * The task form has a UNIFIED repo selection from the repo registry.
+ * The old "own repo" toggle is gone — ad-hoc tasks choose a
+ * registry repo (or none), project tasks show a rules badge and
+ * can link an existing repo.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";

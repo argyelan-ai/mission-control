@@ -1,4 +1,4 @@
-"""Tests: user_test Gate nur bei Browser-relevanten Tasks."""
+"""Tests: user_test gate only for browser-relevant tasks."""
 import uuid
 import pytest
 from unittest.mock import patch, AsyncMock
@@ -9,7 +9,7 @@ from app.models.task import Task
 
 @pytest.mark.anyio
 async def test_browser_parent_gets_user_test(make_board, make_agent, make_task):
-    """Root-Task mit needs_browser=True + Children → user_test."""
+    """Root task with needs_browser=True + children → user_test."""
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
 
@@ -38,7 +38,7 @@ async def test_browser_parent_gets_user_test(make_board, make_agent, make_task):
 
 @pytest.mark.anyio
 async def test_non_browser_parent_skips_user_test(make_board, make_agent, make_task):
-    """Root-Task OHNE needs_browser + Children → direkt done."""
+    """Root task WITHOUT needs_browser + children → straight to done."""
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
 
@@ -65,7 +65,7 @@ async def test_non_browser_parent_skips_user_test(make_board, make_agent, make_t
 
 @pytest.mark.anyio
 async def test_visual_proof_gets_user_test(make_board, make_agent, make_task):
-    """Root-Task mit delegation_type=visual_proof + Children → user_test."""
+    """Root task with delegation_type=visual_proof + children → user_test."""
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
 
@@ -93,7 +93,7 @@ async def test_visual_proof_gets_user_test(make_board, make_agent, make_task):
 
 @pytest.mark.anyio
 async def test_single_task_goes_done(make_board, make_agent, make_task):
-    """Einzeltask ohne Children → direkt done."""
+    """Single task without children → straight to done."""
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
 
@@ -122,7 +122,7 @@ async def test_single_task_goes_done(make_board, make_agent, make_task):
 
 @pytest.mark.anyio
 async def test_e2e_flag_gates_single_task_without_children(make_board, make_agent, make_task):
-    """e2e_test_required=True → user_test auch OHNE Children/needs_browser."""
+    """e2e_test_required=True → user_test even WITHOUT children/needs_browser."""
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
 
@@ -150,17 +150,17 @@ async def test_e2e_flag_gates_single_task_without_children(make_board, make_agen
 
 @pytest.mark.anyio
 async def test_e2e_flag_blocks_when_no_tester(make_board, make_agent, make_task):
-    """Explizit angefordertes E2E + kein Tester → blocked mit Operator-Blocker,
-    NICHT still übersprungen (fail-loud)."""
+    """Explicitly requested E2E + no tester → blocked with operator blocker,
+    NOT silently skipped (fail-loud)."""
     from sqlmodel import select
     from app.models.task import TaskComment
 
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
-    # KEIN Tester-Agent auf dem Board.
+    # NO tester agent on the board.
 
     task_row = await make_task(
-        board.id, title="Feature ohne Tester",
+        board.id, title="Feature without tester",
         status="review", assigned_agent_id=rex.id,
         e2e_test_required=True,
     )
@@ -183,13 +183,13 @@ async def test_e2e_flag_blocks_when_no_tester(make_board, make_agent, make_task)
             select(TaskComment).where(TaskComment.task_id == task_row.id)
         )).all()
         blockers = [c for c in comments if c.comment_type == "blocker"]
-        assert blockers and "kein Tester-Agent" in blockers[0].content
+        assert blockers and "no tester agent" in blockers[0].content
 
 
 @pytest.mark.anyio
 async def test_legacy_no_tester_still_skips_silently(make_board, make_agent, make_task):
-    """Implizites Gate (needs_browser+Children) ohne Tester bleibt beim alten
-    Verhalten: user_test, kein Block (kein neues Verhalten aufgezwungen)."""
+    """Implicit gate (needs_browser+children) without a tester stays with the old
+    behaviour: user_test, no block (no new behaviour imposed)."""
     board = await make_board(require_review_before_done=True)
     rex = await make_agent(name="Rex", role="reviewer", board_id=board.id)
 
@@ -216,13 +216,13 @@ async def test_legacy_no_tester_still_skips_silently(make_board, make_agent, mak
 
 @pytest.mark.anyio
 async def test_tester_message_uses_playwright_mcp(make_board, make_agent, make_task):
-    """Tester-Directive nutzt den Playwright-MCP-Flow, nicht mehr dev-browser."""
+    """Tester directive uses the Playwright MCP flow, no longer dev-browser."""
     from app.services.dispatch_message_builder import _build_test_message
 
     board = await make_board()
     tester = await make_agent(name="Tester", role="tester", board_id=board.id)
     task_row = await make_task(
-        board.id, title="E2E Ziel", status="user_test",
+        board.id, title="E2E target", status="user_test",
         acceptance_criteria="Login funktioniert; Formular speichert",
     )
 
@@ -250,11 +250,11 @@ async def test_tester_message_uses_playwright_mcp(make_board, make_agent, make_t
 
 @pytest.mark.anyio
 async def test_test_handoff_finds_tester(make_board, make_agent, make_task):
-    """Regression fuer den Enum-Bug (String 'tester' → role.value-Crash):
-    existiert ein Tester, wird er wirklich zugewiesen."""
+    """Regression for the enum bug (string 'tester' → role.value crash):
+    if a tester exists, it really gets assigned."""
     board = await make_board(require_review_before_done=True)
     tester = await make_agent(name="Tester", role="tester", board_id=board.id)
-    task_row = await make_task(board.id, title="Handoff-Ziel", status="user_test")
+    task_row = await make_task(board.id, title="Handoff target", status="user_test")
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         with patch("app.services.activity.emit_event", new_callable=AsyncMock), \

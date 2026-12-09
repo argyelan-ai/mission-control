@@ -46,7 +46,7 @@ async def test_review_approve(make_board, make_agent, make_task):
             t = await s.get(type(task), task.id)
             from app.services.task_lifecycle import execute_review_decision
             await execute_review_decision(
-                s, t, board.id, "approve", "LGTM — alles gut",
+                s, t, board.id, "approve", "LGTM — all good",
                 actor_agent=reviewer,
             )
 
@@ -176,7 +176,7 @@ async def test_review_approve_immediately_supersedes_pending_review_stuck_approv
             t = await s.get(type(task), task.id)
             from app.services.task_lifecycle import execute_review_decision
             await execute_review_decision(
-                s, t, board.id, "approve", "LGTM — alles gut",
+                s, t, board.id, "approve", "LGTM — all good",
                 actor_agent=reviewer,
             )
 
@@ -525,11 +525,11 @@ async def test_consistency_request_changes_ship_ready_blocked(make_board, make_a
             with pytest.raises(HTTPException) as exc_info:
                 await execute_review_decision(
                     s, t, board.id, "request_changes",
-                    "### Urteil: ship-ready\nAber bitte noch Tests ergaenzen",
+                    "### Verdict: ship-ready\nBut please add tests",
                     actor_agent=reviewer,
                 )
             assert exc_info.value.status_code == 409
-            assert "Widerspruch" in str(exc_info.value.detail)
+            assert "Contradiction" in str(exc_info.value.detail)
 
 
 # ── Test 12: Consistency guard — hold + ship-ready = 409 ─────────────
@@ -555,11 +555,11 @@ async def test_consistency_hold_ship_ready_blocked(make_board, make_agent, make_
             with pytest.raises(HTTPException) as exc_info:
                 await execute_review_decision(
                     s, t, board.id, "hold",
-                    "### Urteil: ship-ready\nAber warte noch auf Klarstellung",
+                    "### Verdict: ship-ready\nBut wait for clarification",
                     actor_agent=reviewer,
                 )
             assert exc_info.value.status_code == 409
-            assert "Widerspruch" in str(exc_info.value.detail)
+            assert "Contradiction" in str(exc_info.value.detail)
 
 
 # ── Test 13: Consistency guard — approve + not ship-ready = 409 ──────
@@ -592,7 +592,7 @@ async def test_consistency_approve_not_ship_ready_blocked(make_board, make_agent
                     actor_agent=reviewer,
                 )
             assert exc_info.value.status_code == 409
-            assert "Widerspruch" in str(exc_info.value.detail)
+            assert "Contradiction" in str(exc_info.value.detail)
 
 
 # ── Test 14: Consistency guard — approve + ship-ready = OK ───────────
@@ -619,7 +619,7 @@ async def test_consistency_approve_ship_ready_allowed(make_board, make_agent, ma
             from app.services.task_lifecycle import execute_review_decision
             await execute_review_decision(
                 s, t, board.id, "approve",
-                "### Urteil: ship-ready\nAlles gut, keine Blocker",
+                "### Verdict: ship-ready\nAll good, no blockers",
                 actor_agent=reviewer,
             )
 
@@ -685,7 +685,7 @@ async def test_reviewer_ack_does_not_set_review_decision(make_board, make_agent,
         async with AsyncSession(test_engine, expire_on_commit=False) as s:
             t = await s.get(type(task), task.id)
             assert t.review_decision is None, (
-                f"Reviewer-ACK darf review_decision nicht setzen, got {t.review_decision}"
+                f"A reviewer ACK must not set review_decision, got {t.review_decision}"
             )
             assert t.review_decided_at is None
             assert t.status == "in_progress"

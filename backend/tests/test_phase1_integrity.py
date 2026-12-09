@@ -174,7 +174,7 @@ async def test_parent_done_blocked_when_children_open(auth_client):
     )
 
     assert resp.status_code == 400
-    assert "Subtask(s) noch offen" in resp.json()["detail"]
+    assert "subtask(s) still open" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -265,7 +265,7 @@ async def test_parent_done_blocked_via_agent(client):
     )
 
     assert resp.status_code == 400
-    assert "Subtask(s) noch offen" in resp.json()["detail"]
+    assert "subtask(s) still open" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -300,7 +300,7 @@ async def test_parent_done_blocked_mixed_children(auth_client):
     )
 
     assert resp.status_code == 400
-    assert "Subtask(s) noch offen" in resp.json()["detail"]
+    assert "subtask(s) still open" in resp.json()["detail"]
 
 
 # ────────────────────────────────────────────────────────────
@@ -342,7 +342,7 @@ async def test_self_review_blocked(client):
     # Task must be re-assigned to the board lead
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         task = await s.get(Task, task_id)
-        assert task.assigned_agent_id == ids["lead_id"], "Task sollte an Board Lead eskaliert sein"
+        assert task.assigned_agent_id == ids["lead_id"], "task should have been escalated to the board lead"
         assert task.status == "review", "Task bleibt in review"
 
 

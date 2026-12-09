@@ -5,6 +5,12 @@
  *
  * Lives outside `app/settings/page.tsx` because a Next.js page module may only
  * export the page itself; tests import this list directly.
+ *
+ * Extension point `settings.section` (ADR-107 §2.8, declared exception): this
+ * stays a plain data list — it must not import section components. A NEW
+ * section gets its body from `SECTION_BODIES` (sectionBodies.tsx); the older
+ * sections keep their branch in the page until they are touched, and a
+ * ratchet test stops that chain from growing.
  */
 import {
   User,
@@ -26,6 +32,7 @@ import {
   Palette,
   Languages,
   LayoutGrid,
+  Compass,
   type LucideIcon,
 } from "lucide-react";
 
@@ -35,8 +42,9 @@ import {
 // autonomy do agents have" next to "where does the Slack token live". The
 // groups answer one question each: whose account, how the fleet behaves, what
 // it talks to, what secrets it holds, who administers it.
-// "pages" (2026-11-18): Settings › More — every page outside Chat · Models ·
-// Knowledge. First, because on the phone it is the way to them.
+// "pages" (2026-11-18): Settings › More — every page outside the main
+// navigation — and (ADR-107) Settings › Navigation, where the user composes
+// that navigation. First, because on the phone it is the way to them.
 export type SettingsGroup = "pages" | "account" | "fleet" | "connections" | "secrets" | "system";
 
 export const GROUP_ORDER: SettingsGroup[] = ["pages", "account", "fleet", "connections", "secrets", "system"];
@@ -51,6 +59,7 @@ export interface SettingsSection {
 
 export const SECTIONS: SettingsSection[] = [
   { id: "more", labelKey: "sections.more", icon: LayoutGrid, group: "pages" },
+  { id: "navigation", labelKey: "sections.navigation", icon: Compass, group: "pages" },
   { id: "profile", labelKey: "sections.profile", icon: User, group: "account" },
   { id: "security", labelKey: "sections.security", icon: Shield, group: "account" },
   { id: "appearance", labelKey: "sections.appearance", icon: Palette, group: "account" },

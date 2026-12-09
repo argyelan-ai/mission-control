@@ -275,10 +275,10 @@ export default function FilesPage() {
                   className="px-3 py-1.5 text-sm rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ background: C.bgDeep, border: `1px solid ${C.border}`, color: C.textSecondary }}
                 >
-                  ← Prev
+                  {tr("pagePrev")}
                 </button>
                 <span className="text-sm tabular-nums" style={{ color: C.textMuted }}>
-                  Page {searchPage + 1}
+                  {tr("pageNumber", { page: searchPage + 1 })}
                 </span>
                 <button
                   onClick={() => setSearchPage((p) => p + 1)}
@@ -286,7 +286,7 @@ export default function FilesPage() {
                   className="px-3 py-1.5 text-sm rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ background: C.bgDeep, border: `1px solid ${C.border}`, color: C.textSecondary }}
                 >
-                  Next →
+                  {tr("pageNext")}
                 </button>
               </div>
             )}

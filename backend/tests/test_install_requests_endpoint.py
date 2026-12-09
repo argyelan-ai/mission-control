@@ -291,7 +291,7 @@ async def test_install_request_mcp_install_is_refused_this_round(client: AsyncCl
             "source": "npm:@modelcontextprotocol/server-filesystem",
             "name": "filesystem",
             "target_agent_id": str(target.id),
-            "reason": "Agent braucht Filesystem-Zugriff für Task-Workspace",
+            "reason": "Agent needs filesystem access for the task workspace",
         },
     )
     assert resp.status_code == 400, resp.text

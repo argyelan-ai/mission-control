@@ -96,7 +96,7 @@ async def test_status_without_probe(auth_client: AsyncClient, monkeypatch):
     body = r.json()
     assert body["owner"] == "acme" and body["owner_source"] == "env"
     assert body["token_set"] is False and body["configured"] is False
-    assert body["connected"] is None  # kein Probe → keine Aussage
+    assert body["connected"] is None  # no probe → no statement
 
 
 @pytest.mark.asyncio
@@ -137,8 +137,8 @@ async def test_status_probe_success(auth_client: AsyncClient, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_status_probe_admin_only(client: AsyncClient, monkeypatch):
-    """Review-Fix: Probe spawnt gh-Subprozesse + verbraucht Rate-Limit —
-    nur Admins; die reine Config-Sicht bleibt für alle User offen."""
+    """Review fix: probe spawns gh subprocesses + consumes the rate limit —
+    only admins; the plain config view stays open to all users."""
     import uuid as _uuid
 
     from app.auth import create_access_token
@@ -154,7 +154,7 @@ async def test_status_probe_admin_only(client: AsyncClient, monkeypatch):
     r = await client.get("/api/v1/repos/github-status?probe=true", headers=headers)
     assert r.status_code == 403
     r2 = await client.get("/api/v1/repos/github-status", headers=headers)
-    assert r2.status_code == 200  # Config-Sicht ohne Probe bleibt offen
+    assert r2.status_code == 200  # config view without probe stays open
 
 
 @pytest.mark.asyncio
@@ -187,7 +187,7 @@ async def test_put_config_sets_vault(auth_client: AsyncClient, monkeypatch):
     assert body["token_set"] is True and body["token_source"] == "vault"
     assert body["configured"] is True
 
-    # Idempotentes Update (upsert, kein 409 wie beim rohen POST /secrets)
+    # Idempotent update (upsert, no 409 like with the raw POST /secrets)
     r2 = await auth_client.put("/api/v1/repos/github-config", json={"owner": "acme-two"})
     assert r2.json()["owner"] == "acme-two"
 
@@ -204,7 +204,7 @@ async def test_put_config_empty_string_clears_vault(auth_client: AsyncClient, mo
     await _put_vault(OWNER_SECRET_KEY, "vault-owner")
     r = await auth_client.put("/api/v1/repos/github-config", json={"owner": ""})
     body = r.json()
-    # Vault-Row weg → .env-Fallback greift wieder
+    # vault row gone → .env fallback applies again
     assert body["owner"] == "env-owner" and body["owner_source"] == "env"
 
 
@@ -229,8 +229,8 @@ async def test_git_auth_rewrites_credentials_on_token_change(tmp_path, monkeypat
         await git._ensure_git_auth()
         assert "tok-two" in (tmp_path / ".git-credentials").read_text()
 
-        # Review-Fix: Token→leer muss den git-Zugriff wirklich entziehen —
-        # eine stale Credentials-Datei würde weiter mit tok-two pushen.
+        # Review fix: token→empty must really withdraw the git access —
+        # a stale credentials file would keep pushing with tok-two.
         monkeypatch.delenv("GH_TOKEN", raising=False)
         invalidate_github_config_cache()
         await git._ensure_git_auth()

@@ -1,15 +1,15 @@
-"""Lead-first Blocker-Triage (Autonomy Hardening Fix A).
+"""Lead-first blocker triage (autonomy hardening fix A).
 
-Incident 2026-07-04: Jeder Agent-Blocker erzeugte sofort ein Operator-Approval
-(+ Telegram), obwohl der Board-Lead die Blocker in Minuten selbst loeste — und
-das 403-Gate sperrte ausgerechnet den Lead aus (Workaround: blocked→inbox,
-das ungegated war). Diese Tests pinnen die neue Eskalations-Leiter:
+Incident 2026-07-04: every agent blocker immediately produced an operator approval
+(+ Telegram), although the board lead solved the blockers itself within minutes — and
+the 403 gate locked out the lead of all things (workaround: blocked→inbox,
+which was ungated). These tests pin the new escalation ladder:
 
-  Stufe 1: technischer Blocker → Lead-Triage (kein Approval, kein Telegram)
-  Stufe 2: Triage-Timeout (Watchdog) oder Lead-Eskalation → Operator-Approval
-  Direkt:  decision_needed/permission_needed, triage=0, kein Lead
-  Gate:    Worker bleibt gegated (in_progress UND inbox), Lead darf loesen
-           und supersedet dabei das Approval.
+    Stage 1: technical blocker → lead triage (no approval, no Telegram)
+    Stage 2: triage timeout (watchdog) or lead escalation → operator approval
+    Direct:  decision_needed/permission_needed, triage=0, no lead
+    Gate:    worker stays gated (in_progress AND inbox), lead may resolve
+                      and thereby supersedes the approval.
 """
 from __future__ import annotations
 
@@ -150,8 +150,8 @@ def _patch_telegram():
 async def test_technical_blocker_goes_to_lead_not_operator(
     client: AsyncClient, fake_redis,
 ):
-    """technical_problem + Lead vorhanden → KEIN Approval, KEIN Telegram,
-    actionable Lead-Kommentar + Triage-Payload in Redis."""
+    """technical_problem + lead present → NO approval, NO Telegram,
+    actionable lead comment + triage payload in Redis."""
     board_id, worker, worker_token, lead, _ = await _make_board_with_agents()
     task = await _make_task(board_id, assigned_agent_id=worker.id)
 
@@ -164,7 +164,7 @@ async def test_technical_blocker_goes_to_lead_not_operator(
     assert resp.status_code == 200, resp.text
 
     assert await _approvals_for(task.id) == [], (
-        "Stufe 1 darf KEIN Operator-Approval erzeugen"
+        "Stage 1 must NOT create an operator approval"
     )
     tg.assert_not_awaited()
 
@@ -174,7 +174,7 @@ async def test_technical_blocker_goes_to_lead_not_operator(
     assert "escalate_to_operator" in notes[0].content
 
     stored = await fake_redis.get(f"mc:blocker:triage:{task.id}")
-    assert stored is not None, "Triage-Payload muss in Redis liegen"
+    assert stored is not None, "triage payload must be in Redis"
 
 
 @pytest.mark.asyncio
@@ -230,9 +230,9 @@ async def test_triage_disabled_board_goes_direct_to_operator(
 async def test_blocker_to_operator_flag_skips_lead_triage(
     client: AsyncClient, fake_redis,
 ):
-    """task.blocker_to_operator=True → technischer Blocker geht DIREKT an den
-    Operator, obwohl ein Lead da ist und Triage aktiv wäre (das Flag gewinnt).
-    Approval + Telegram sofort, KEIN Triage-Payload in Redis."""
+    """task.blocker_to_operator=True → technical blocker goes DIRECTLY to the
+    operator, although a lead exists and triage would be active (the flag wins).
+    Approval + Telegram immediately, NO triage payload in Redis."""
     board_id, worker, worker_token, lead, _ = await _make_board_with_agents()
     task = await _make_task(
         board_id, assigned_agent_id=worker.id, blocker_to_operator=True,
@@ -242,24 +242,24 @@ async def test_blocker_to_operator_flag_skips_lead_triage(
         resp = await client.patch(
             f"/api/v1/agent/boards/{board_id}/tasks/{task.id}",
             headers={"Authorization": f"Bearer {worker_token}"},
-            json=_block_payload(),  # technical_problem — würde sonst triagiert
+            json=_block_payload(),  # technical_problem — would otherwise be triaged
         )
     assert resp.status_code == 200, resp.text
 
     assert len(await _approvals_for(task.id)) == 1, (
-        "blocker_to_operator muss ein Operator-Approval sofort erzeugen"
+        "blocker_to_operator must create an operator approval immediately"
     )
     tg.assert_awaited_once()
     stored = await fake_redis.get(f"mc:blocker:triage:{task.id}")
-    assert stored is None, "Triage muss übersprungen sein (kein Payload)"
+    assert stored is None, "Triage must be skipped (no payload)"
 
 
 @pytest.mark.asyncio
 async def test_blocker_to_operator_false_still_triages(
     client: AsyncClient, fake_redis,
 ):
-    """Regression: blocker_to_operator=False/None ändert nichts — technischer
-    Blocker geht weiter zuerst an den Lead (Triage-Payload liegt in Redis)."""
+    """Regression: blocker_to_operator=False/None changes nothing — a technical
+    blocker still goes to the lead first (triage payload sits in Redis)."""
     board_id, worker, worker_token, lead, _ = await _make_board_with_agents()
     task = await _make_task(
         board_id, assigned_agent_id=worker.id, blocker_to_operator=False,
@@ -281,7 +281,7 @@ async def test_blocker_to_operator_false_still_triages(
 async def test_no_lead_on_board_goes_direct_to_operator(
     client: AsyncClient, fake_redis,
 ):
-    """Ohne Lead kann niemand triagieren → direkt Operator."""
+    """Without a lead nobody can triage → straight to the operator."""
     board_id, worker, worker_token, _, _ = await _make_board_with_agents(
         with_lead=False,
     )
@@ -317,8 +317,8 @@ async def _blocked_task_with_pending_approval(board_id, worker):
 async def test_worker_cannot_unblock_with_pending_approval(
     client: AsyncClient, fake_redis,
 ):
-    """Worker: blocked→in_progress UND blocked→inbox sind bei pending
-    Approval beide 403 (die inbox-Luecke war der Gate-Bypass im Incident)."""
+    """Worker: blocked→in_progress AND blocked→inbox are both 403 with a pending
+    approval (the inbox gap was the gate bypass in the incident)."""
     board_id, worker, worker_token, _, _ = await _make_board_with_agents()
     task = await _blocked_task_with_pending_approval(board_id, worker)
 
@@ -330,7 +330,7 @@ async def test_worker_cannot_unblock_with_pending_approval(
                 json={"status": target},
             )
         assert resp.status_code == 403, (
-            f"blocked→{target} muss fuer Worker bei pending Approval 403 sein"
+            f"blocked→{target} must be 403 for the worker with a pending approval"
         )
 
 
@@ -338,7 +338,7 @@ async def test_worker_cannot_unblock_with_pending_approval(
 async def test_lead_unblock_supersedes_approval(
     client: AsyncClient, fake_redis,
 ):
-    """Lead: blocked→in_progress ist erlaubt und supersedet das Approval."""
+    """Lead: blocked→in_progress is allowed and supersedes the approval."""
     board_id, worker, _, lead, lead_token = await _make_board_with_agents()
     task = await _blocked_task_with_pending_approval(board_id, worker)
 
@@ -360,8 +360,8 @@ async def test_lead_unblock_supersedes_approval(
 async def test_worker_self_heal_without_approval_is_allowed(
     client: AsyncClient, fake_redis,
 ):
-    """Stufe 1 (kein Approval existiert): der Worker darf sich selbst
-    entblocken — Selbstheilung nach transientem Problem."""
+    """Stage 1 (no approval exists): the worker may unblock
+    itself — self-healing after a transient problem."""
     board_id, worker, worker_token, _, _ = await _make_board_with_agents()
     task = await _make_task(board_id, status="blocked", assigned_agent_id=worker.id)
 
@@ -379,8 +379,8 @@ async def test_worker_self_heal_without_approval_is_allowed(
 
 @pytest.mark.asyncio
 async def test_watchdog_escalates_after_triage_window(fake_redis):
-    """Blocked-Task ohne Approval, aelter als das Triage-Fenster →
-    Watchdog erzeugt das Operator-Approval aus dem Redis-Payload."""
+    """Blocked task without approval, older than the triage window →
+    watchdog creates the operator approval from the Redis payload."""
     board_id, worker, _, lead, _ = await _make_board_with_agents(
         triage_minutes=15,
     )
@@ -397,7 +397,7 @@ async def test_watchdog_escalates_after_triage_window(fake_redis):
         }),
     )
 
-    # Task-Alter ueber das Fenster heben
+    # Raise the task age above the window
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         from app.models.task import Task
         t = await s.get(Task, task.id)
@@ -422,7 +422,7 @@ async def test_watchdog_escalates_after_triage_window(fake_redis):
             await svc._check_blocked_tasks(s)
 
     approvals = await _approvals_for(task.id)
-    assert len(approvals) == 1, "Triage-Timeout muss ein Operator-Approval erzeugen"
+    assert len(approvals) == 1, "triage timeout must create an operator approval"
     assert approvals[0].payload.get("escalation_reason") == "triage_timeout"
     assert approvals[0].payload.get("blocker_type") == "technical_problem"
     tg.assert_awaited_once()
@@ -430,7 +430,7 @@ async def test_watchdog_escalates_after_triage_window(fake_redis):
 
 @pytest.mark.asyncio
 async def test_watchdog_waits_inside_triage_window(fake_redis):
-    """Innerhalb des Fensters passiert nichts — der Lead hat noch Zeit."""
+    """Inside the window nothing happens — the lead still has time."""
     board_id, worker, _, _, _ = await _make_board_with_agents(triage_minutes=15)
     task = await _make_task(board_id, status="blocked", assigned_agent_id=worker.id)
 
@@ -530,8 +530,8 @@ async def test_watchdog_skips_stopped_or_held_tasks(fake_redis, run_control):
 async def test_lead_escalation_comment_creates_approval_immediately(
     client: AsyncClient, fake_redis,
 ):
-    """comment_type=escalate_to_operator vom Lead → Approval sofort,
-    Frist wird nicht abgewartet."""
+    """comment_type=escalate_to_operator from the lead → approval immediately,
+    the deadline is not waited for."""
     board_id, worker, worker_token, lead, lead_token = await _make_board_with_agents()
     task = await _make_task(board_id, assigned_agent_id=worker.id)
 
@@ -551,7 +551,7 @@ async def test_lead_escalation_comment_creates_approval_immediately(
                 f"/api/v1/agent/boards/{board_id}/tasks/{task.id}/comments",
                 headers={"Authorization": f"Bearer {lead_token}"},
                 json={
-                    "content": "Das ist ein Infrastruktur-Entscheid fuer den Operator.",
+                    "content": "This is an infrastructure decision for the operator.",
                     "comment_type": "escalate_to_operator",
                 },
             )

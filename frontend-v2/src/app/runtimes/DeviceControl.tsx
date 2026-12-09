@@ -1,43 +1,43 @@
 "use client";
 
 /**
- * Geräte-Steuerung — GPU-Modus, eingebaut in die Host-Zeile
- * (docs/plans/2026-09-01-geraete-steuerung-vertrag.md, Gewerk C).
+ * Device control — GPU mode, built into the host row
+ * (docs/plans/2026-09-01-geraete-steuerung-vertrag.md, work package C).
  *
- * WARUM in der Slot-Bühne:
- * Die Geräte-Ansicht ist der Reiter „fleet" — dort stehen die Boxen, dort
- * schaut der Operator hin. Die Host-Liste im Reiter „infra" ist Verwaltung
- * (anlegen, koppeln, löschen); ein Betriebs-Schalter war dort zweimal am
- * falschen Ort. Der Schalter sitzt jetzt in der Kachel der Box, deren Takt
- * er stellt — neben deren Live-Werten.
+ * WHY in the slot stage:
+ * The device view is the "fleet" tab — that is where the boxes are, that is
+ * where the operator looks. The host list in the "infra" tab is administration
+ * (create, pair, delete); an operating switch was in the wrong place there
+ * twice. The switch now sits in the tile of the box whose clock speed it
+ * sets — next to its live values.
  *
- * WO GENAU, und wo NICHT:
- * In der Slot-Kachel (Box mit Runtimes) und in der Worker-Kachel (gekoppelte
- * Box ohne eigene Runtime). NICHT bei einer schlafenden oder nicht
- * erreichbaren Box und nicht bei einer, die MC gar nicht steuern kann —
- * ein Schalter, der nichts bewirken kann, ist eine Lüge.
+ * WHERE EXACTLY, and where NOT:
+ * In the slot tile (box with runtimes) and in the worker tile (paired
+ * box without its own runtime). NOT on a sleeping or unreachable box, and
+ * not on one that MC cannot control at all —
+ * a switch that cannot do anything is a lie.
  *
- * HONESTY RULE (Dateikopf von SlotStage.tsx): nur echte Felder. Die vier
- * Referenzwerte je Stufe sind KEINE Live-Messung dieser Box — sie stehen
- * darum mit „≈" und unter der Überschrift „gemessen", während die echten
- * Live-Werte daneben in der Telemetrie-Spalte stehen.
+ * HONESTY RULE (file header of SlotStage.tsx): real fields only. The four
+ * reference values per level are NOT a live measurement of this box — they are
+ * therefore shown with "≈" and under the heading "measured", while the real
+ * live values sit next to them in the telemetry column.
  *
- * WARUM zwei Ausbaustufen:
- * In einer Zeile ist der Platz knapp. Eingeklappt trägt der Schalter genau so
- * viel, wie die Wahl verlangt — die vier Stufen, was jede an Strom kostet, und
- * den Satz, dass keine davon langsamer schreibt. Wer die Messung sehen will,
- * klappt auf: dort steht das volle Diagramm, in dem die Reihe „Erzeugung"
- * schnurgerade steht, während „Strom" als Treppe fällt. Man sieht die Aussage,
- * bevor man sie liest.
+ * WHY two expansion levels:
+ * Space is tight in a row. Collapsed, the switch carries exactly as much
+ * as the choice requires — the four levels, what each costs in power, and
+ * the sentence that none of them writes more slowly. Whoever wants to see the
+ * measurement expands it: there the full chart shows the "generation" row
+ * dead straight while "power" falls like a staircase. You see the point
+ * before you read it.
  *
- * WARUM Soll und Ist beide sichtbar sind:
- * MC schickt keinen Befehl, sondern legt einen Soll-Zustand ab, den das Gerät
- * beim nächsten Heartbeat (bis zu 15 s) abholt. Der gefüllte Reiter zeigt den
- * Ist-Zustand, die gestrichelte Umrandung das Ziel. Das ist kein Fehler,
- * sondern Wartezeit — deshalb Info-Blau, nie Rot.
+ * WHY both target and actual state are visible:
+ * MC does not send a command but stores a target state that the device
+ * picks up at its next heartbeat (up to 15 s). The filled tab shows the
+ * actual state, the dashed outline the target. That is not an error,
+ * just waiting time — hence info blue, never red.
  *
- * ANIMATION: ausschliesslich `transform` und `opacity`. `width`/`height` zu
- * animieren erzwingt bei jedem Bild ein neues Layout und ruckelt sichtbar.
+ * ANIMATION: only `transform` and `opacity`. Animating `width`/`height`
+ * forces a new layout on every frame and visibly stutters.
  */
 
 import { useEffect, useState } from "react";
@@ -57,22 +57,22 @@ import {
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import type { Tone } from "@/components/shared/ListRow";
 
-// ── Gemessene Werte ───────────────────────────────────────────────────────────
-// Marks Messung 16.08.2026, Qwen38-27B auf einer Box (Vertrag, Abschnitt
-// „GPU-Modi"). Fest verdrahtet und nicht aus der Telemetrie gerechnet: es ist
-// eine Referenzmessung, die erklären soll, was die Wahl kostet — keine
-// Live-Zahl. Live-Werte stehen daneben in der Zeile.
+// ── Measured values ───────────────────────────────────────────────────────────
+// Operator measurement 2026-08-16, Qwen38-27B on one box (contract, section
+// "GPU modes"). Hard-wired and not computed from telemetry: it is
+// a reference measurement meant to explain what the choice costs — not a
+// live number. Live values sit next to it in the row.
 //
-// ANNAHME (im Bericht gekennzeichnet): der Vertrag nennt „+7 % bei eco,
-// +11 % bei eco+" ohne Bezugsgrösse. Wir lesen normal/boost als Grundwert.
+// ASSUMPTION (flagged in the report): the contract states "+7 % for eco,
+// +11 % for eco+" without a baseline. We read normal/boost as the base value.
 export interface ModeFacts {
   clockMhz: number | null; // null = frei (nvidia-smi -rgc)
   tokensPerSec: number;
   watt: number;
   tempC: number;
-  /** Aufschlag beim Einlesen gegenüber normal/boost, in Prozent. */
+  /** Overhead when reading in, versus normal/boost, in percent. */
   prefillPenaltyPct: number;
-  /** boost drosselt unter Dauerlast und kann hart abschalten. */
+  /** boost throttles under sustained load and can shut down hard. */
   risky?: boolean;
 }
 
@@ -83,8 +83,8 @@ export const MODE_FACTS: Record<GpuMode, ModeFacts> = {
   boost: { clockMhz: null, tokensPerSec: 20.3, watt: 59.5, tempC: 87, prefillPenaltyPct: 0, risky: true },
 };
 
-// Reihen-Skalen. Jede Reihe wächst von 0 bis zu ihrer eigenen Obergrenze —
-// dieselbe Regel für alle drei, damit keine Reihe künstlich dramatisch wird.
+// Row scales. Each row grows from 0 up to its own upper bound —
+// the same rule for all three, so no row becomes artificially dramatic.
 const ROW_MAX = { tokens: 25, watt: 65, temp: 95 } as const;
 
 const MODE_LABEL_KEY: Record<GpuMode, string> = {
@@ -106,9 +106,9 @@ function modeHint(t: Translate, mode: GpuMode): string {
   return f.prefillPenaltyPct > 0 ? t("modeHintPrefill", values) : t("modeHint", values);
 }
 
-// Ampel — Farben und Texte kommen aus dem Status, den das Backend rechnet
-// (services/device_state.py). Hier wird nichts nachgerechnet.
-/** Ampel → Ton der Host-Zeile, damit der Punkt links den Gerätezustand trägt. */
+// Traffic light — colors and texts come from the status the backend computes
+// (services/device_state.py). Nothing is recomputed here.
+/** Traffic light → tone of the host row, so the dot on the left carries the device state. */
 export const STATUS_ROW_TONE: Record<DeviceStatus, Tone> = {
   green: "ok",
   yellow: "warn",
@@ -125,23 +125,23 @@ const REASON_LABEL_KEY: Record<DeviceStatusReason, string> = {
   in_sync: "reasonInSync",
 };
 
-/** Das Gerät meldet sich alle 15 s — so lange darf „wird übernommen" stehen. */
+/** The device reports every 15 s — that is how long "being applied" may be shown. */
 const HEARTBEAT_SECONDS = 15;
 
-// ── Schalter-Ehrlichkeit (Review M7) ─────────────────────────────────────────
-// Der Schalter darf nur bedienbar sein, wenn ein Klick auch etwas bewirken
-// kann. In drei Zuständen ist er sichtbar, aber wirkungslos — dann wird er
-// GESPERRT (nicht versteckt: der Operator soll sehen, dass es ihn gibt) und
-// ein Satz sagt, was fehlt:
-//   no_device_state  alter Agent, der keinen Zustand meldet → Ampel rot, ein
-//                    Klick stünde für immer auf „wird übernommen"
-//   stale            Agent meldet sich nicht mehr; `reachable` der Host-
-//                    Metrik fällt erst nach 60 s, die Ampel schon ab 120 s —
-//                    dazwischen wäre der Schalter ein leeres Versprechen
-//   gpu_mode unknown Agent läuft, aber die Steuer-Skripte fehlen auf der Box
-//                    → currentMode=null, ein Soll würde nie erfüllt
-// Die `reason`-Werte kommen fertig vom Backend (services/device_state.py);
-// hier wird nichts nachgerechnet.
+// ── Switch honesty (review M7) ───────────────────────────────────────────────
+// The switch may only be operable when a click can actually do something.
+// In three states it is visible but ineffective — then it is
+// LOCKED (not hidden: the operator should see that it exists) and
+// a sentence says what is missing:
+//   no_device_state  old agent that reports no state → light red, a
+//                    click would sit on "being applied" forever
+//   stale            agent no longer reports; `reachable` of the host
+//                    metric only drops after 60 s, the light already from 120 s —
+//                    in between the switch would be an empty promise
+//   gpu_mode unknown agent is running, but the control scripts are missing on the box
+//                    → currentMode=null, a target would never be met
+// The `reason` values come ready-made from the backend (services/device_state.py);
+// nothing is recomputed here.
 export type SwitchLock = "no_device_state" | "stale" | "unknown_mode";
 
 export function switchLockFor(device: Device): SwitchLock | null {
@@ -151,19 +151,19 @@ export function switchLockFor(device: Device): SwitchLock | null {
   return null;
 }
 
-/** Alter der letzten Meldung als kurzer Text: Sekunden, ab 10 Minuten Minuten. */
+/** Age of the last report as short text: seconds, minutes from 10 minutes on. */
 function ageLabel(locale: string, ageS: number): string {
   if (ageS >= 600) return `${Math.round(ageS / 60).toLocaleString(locale)} min`;
   return `${Math.round(ageS).toLocaleString(locale)} s`;
 }
 
-// Feste Zeilenhöhen der vollen Ansicht: die Beschriftungsspalte links muss auf
-// den Pixel mit den Balkenreihen rechts fluchten, sonst zerfällt das Diagramm
-// in zwei Listen.
+// Fixed row heights of the full view: the label column on the left must line up
+// to the pixel with the bar rows on the right, otherwise the chart falls apart
+// into two lists.
 const H = { head: 30, row: 80, foot: 26 } as const;
 
-// Höhe der Bezugslinie über der Erzeugungs-Reihe — aus den Messwerten
-// gerechnet, damit sie nicht lügen kann. `- 8` = paddingBottom der Reihe.
+// Height of the reference line above the generation row — computed from the
+// measured values so it cannot lie. `- 8` = paddingBottom of the row.
 const GEN_BAR_AREA = H.row - 8;
 const GEN_MEAN_PCT =
   (Object.values(MODE_FACTS).reduce((a, f) => a + f.tokensPerSec, 0) /
@@ -181,7 +181,7 @@ function num(locale: string, value: number, digits = 1): string {
   });
 }
 
-/** Live-Werte des Geräts als eine Zeile — für die Kopfzeile der Host-Zeile. */
+/** Live values of the device as one line — for the header of the host row. */
 export function deviceLiveSummary(
   device: Device,
   locale: string,
@@ -197,7 +197,7 @@ export function deviceLiveSummary(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-// ── Volle Ansicht: Schalter und Diagramm in einem Objekt ─────────────────────
+// ── Full view: switch and chart in one object ────────────────────────────────
 
 function Bar({
   pct,
@@ -208,15 +208,15 @@ function Bar({
 }: {
   pct: number;
   active: boolean;
-  /** "speed" = die Reihe, die sich NICHT ändert — sie trägt den Akzent. */
+  /** "speed" = the row that does NOT change — it carries the accent. */
   tone: "speed" | "cost";
-  /** Reduzierte Bewegung: Zustand ohne Übergang setzen. */
+  /** Reduced motion: set the state without a transition. */
   flat: boolean;
   testId: string;
 }) {
-  // Skalieren statt Höhe animieren: `height` erzwingt bei JEDEM Bild ein neues
-  // Layout und ruckelt. `transform` läuft auf der Grafikkarte. Der Balken ist
-  // darum immer voll hoch und wird von der Grundlinie aus zusammengedrückt.
+  // Scale instead of animating height: `height` forces a new layout on EVERY frame
+  // and stutters. `transform` runs on the GPU. The bar is
+  // therefore always full height and squeezed down from the baseline.
   const scale = Math.min(Math.max(pct, 0), 100) / 100;
   const background =
     tone === "speed"
@@ -227,8 +227,8 @@ function Bar({
         ? C.textSecondary
         : C.textDim;
   return (
-    // Grundlinie: die Balken stehen sichtbar auf einem Boden, sonst schweben
-    // sie und die Höhen lassen sich nicht vergleichen.
+    // Baseline: the bars visibly stand on a floor, otherwise they float
+    // and the heights cannot be compared.
     <div
       className="flex-1 flex items-end justify-center"
       style={{ height: "100%", borderBottom: `1px solid ${C.borderActive}` }}
@@ -236,7 +236,7 @@ function Bar({
       <motion.div
         data-testid={testId}
         className="rounded-t-[3px]"
-        // Nicht die volle Spaltenbreite: sonst liest man Blöcke, keine Balken.
+        // Not the full column width: otherwise you read blocks, not bars.
         style={{ width: "34%", height: "100%", transformOrigin: "bottom" }}
         initial={false}
         animate={{ scaleY: scale, background }}
@@ -246,9 +246,9 @@ function Bar({
   );
 }
 
-/** Reihen-Beschriftung. Sitzt auf der Grundlinie, damit Name und Balkenfuss
- *  auf einer Höhe liegen — sonst schwebt die Beschriftung in der Mitte und
- *  gehört optisch zu keiner Reihe. */
+/** Row label. Sits on the baseline so name and bar foot
+ *  are at the same height — otherwise the label floats in the middle and
+ *  visually belongs to no row. */
 function RowLabel({ name, unit }: { name: string; unit: string }) {
   return (
     <div
@@ -268,9 +268,9 @@ function ModeScale({
   disabled,
   onPick,
 }: {
-  /** Ist-Zustand vom Gerät. null = das Gerät hat noch nichts gemeldet. */
+  /** Actual state from the device. null = the device has not reported anything yet. */
   current: GpuMode | null;
-  /** Soll-Zustand (optimistisch), falls einer gesetzt ist. */
+  /** Target state (optimistic), if one is set. */
   target: GpuMode | null;
   pending: boolean;
   disabled: boolean;
@@ -280,10 +280,10 @@ function ModeScale({
   const reduce = useReducedMotion();
   const flat = !!reduce;
 
-  // Der gefüllte Reiter markiert IMMER den Ist-Zustand. Steht kein Ist fest,
-  // legt er sich unter das Ziel. Ist BEIDES offen, wird gar nichts hervor-
-  // gehoben — ein Reiter auf "eco" würde eine Einstellung behaupten, die
-  // niemand gemacht hat.
+  // The filled tab ALWAYS marks the actual state. If no actual state is known,
+  // it falls under the target. If BOTH are open, nothing is highlighted
+  // at all — a tab on "eco" would claim a setting that
+  // nobody made.
   const selected = current ?? target;
   const solidIndex = selected ? GPU_MODES.indexOf(selected) : -1;
   const targetIndex = target ? GPU_MODES.indexOf(target) : -1;
@@ -293,7 +293,7 @@ function ModeScale({
 
   return (
     <div>
-      {/* Skalen-Beschriftung: kühl/sparsam links, heiss/schnell rechts. */}
+      {/* Scale label: cool/economical on the left, hot/fast on the right. */}
       <div
         className="flex items-center justify-between mb-2 text-[10px] uppercase"
         style={{ letterSpacing: "0.06em", color: C.textDim }}
@@ -308,7 +308,7 @@ function ModeScale({
       </div>
 
       <div className="flex">
-        {/* Beschriftungsspalte — gleiche Höhen wie die Balkenreihen. */}
+        {/* Label column — same heights as the bar rows. */}
         <div className="shrink-0 w-[64px] sm:w-[76px] flex flex-col">
           <div style={{ height: H.head }} />
           <RowLabel name={t("rowGeneration")} unit={t("unitTokens")} />
@@ -341,8 +341,8 @@ function ModeScale({
             />
           )}
 
-          {/* Gestrichelte Umrandung = Ziel, solange das Gerät nachzieht.
-              Atmet langsam — Warten, kein Fehler. */}
+          {/* Dashed outline = target, while the device catches up.
+              Breathes slowly — waiting, not an error. */}
           {showTarget && (
             <motion.div
               data-testid="mode-target-outline"
@@ -366,9 +366,9 @@ function ModeScale({
             />
           )}
 
-          {/* Bezugslinie über der Erzeugungs-Reihe: sie berührt alle vier
-              Balken. Aus den Messwerten gerechnet, nicht gesetzt — wären die
-              Stufen verschieden schnell, ginge die Linie sichtbar daneben. */}
+          {/* Reference line above the generation row: it touches all four
+              bars. Computed from the measured values, not set — if the
+              levels were different speeds, the line would visibly miss. */}
           <div
             aria-hidden
             className="absolute pointer-events-none"
@@ -465,13 +465,13 @@ function FactsReadout({ mode }: { mode: GpuMode }) {
   );
 }
 
-// ── Kompakte Ansicht: der Schalter, wie er in der Zeile steht ────────────────
+// ── Compact view: the switch as it appears in the row ────────────────────────
 
 /**
- * Vier Segmente mit dem Stromwert je Stufe und einem Balken, dessen Länge den
- * Verbrauch trägt. Die Treppe von links nach rechts ist die halbe Botschaft;
- * die andere Hälfte steht als Satz darunter, weil sie sich auf dieser Fläche
- * nicht zeichnen lässt (gleich hohe Balken sähen aus wie ein Zeichenfehler).
+ * Four segments with the power value per level and a bar whose length carries
+ * the consumption. The staircase from left to right is half the message;
+ * the other half is the sentence below, because it cannot be drawn on this
+ * surface (equal-height bars would look like a drawing error).
  */
 function CompactModeSwitch({
   current,
@@ -563,12 +563,12 @@ function CompactModeSwitch({
               className="flex flex-col items-center justify-center gap-1 px-1 py-1.5 min-h-11 sm:min-h-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1"
               style={{ ["--tw-ring-color" as string]: C.borderAccent }}
             >
-              {/* Ab sm eine Zeile — die Slot-Kachel ist voll, jede zweite
-                  Zeile kostet dort echten Platz. Auf dem Handy passen bei vier
-                  Spalten „boost" und „≈60 W" nicht nebeneinander (sie wurden
-                  abgeschnitten), also untereinander. Das „≈" trennt die
-                  Referenzmessung sichtbar von den Live-Werten in der
-                  Telemetrie-Spalte daneben (HONESTY RULE). */}
+              {/* One line from sm up — the slot tile is full, every extra
+                  line costs real space there. On a phone, with four
+                  columns "boost" and "≈60 W" do not fit side by side (they were
+                  cut off), so they stack. The "≈" visibly separates the
+                  reference measurement from the live values in the
+                  telemetry column next to it (HONESTY RULE). */}
               <span
                 className="flex flex-col sm:flex-row items-center sm:gap-1 leading-none text-[11px]"
                 style={{
@@ -593,8 +593,8 @@ function CompactModeSwitch({
                   ≈{num(locale, f.watt, 0)} {t("unitWatt")}
                 </span>
               </span>
-              {/* Stromtreppe: Länge trägt den Verbrauch. Statisch gesetzt und
-                  über transform skaliert — kein Layout, kein Ruckeln. */}
+              {/* Power staircase: length carries the consumption. Set statically and
+                  scaled via transform — no layout, no stutter. */}
               <span
                 aria-hidden
                 data-testid={`compact-bar-${mode}`}
@@ -618,17 +618,17 @@ function CompactModeSwitch({
 // ── Der Streifen in der Slot-Kachel ─────────────────────────────────────────
 
 /**
- * Der Zustand + die Klick-Logik hinter dem Modus-Schalter — extrahiert, damit
- * `DeviceModeStrip` (volle Zeile mit Label/Details/Diagramm) und
- * `CompactDeviceModeSwitch` (Runtimes-Bühne v2, nackter Vierer für
- * `stage/MemberRow.tsx`) dieselbe Sperr-/Nachzieh-/Mutations-Logik teilen,
- * statt sie zweimal zu pflegen. Reine Zustandslogik, kein JSX.
+ * The state + click logic behind the mode switch — extracted so that
+ * `DeviceModeStrip` (full row with label/details/chart) and
+ * `CompactDeviceModeSwitch` (runtimes stage v2, bare set of four for
+ * `stage/MemberRow.tsx`) share the same lock/catch-up/mutation logic
+ * instead of maintaining it twice. Pure state logic, no JSX.
  */
 /**
- * Exportiert (Cockpit PR 5, Spec §4.2): die Modus-Liste im Cockpit teilt sich
- * dieselbe Sperr-/Nachzieh-/Mutations-Logik mit dem Vierer auf der Karte, statt
- * einen zweiten Zustand zu erfinden, der auseinanderlaufen könnte — "Karte
- * (Vierer) und Cockpit zeigen denselben Zustand" (Spec §4).
+ * Exported (Cockpit PR 5, spec §4.2): the mode list in the cockpit shares
+ * the same lock/catch-up/mutation logic with the set of four on the card, instead of
+ * inventing a second state that could drift apart — "card
+ * (set of four) and cockpit show the same state" (spec §4).
  */
 export function useDeviceModeControl(device: Device, canControl: boolean) {
   const queryClient = useQueryClient();
@@ -637,19 +637,19 @@ export function useDeviceModeControl(device: Device, canControl: boolean) {
   const currentMode: GpuMode | null =
     state && state.gpu_mode !== "unknown" ? (state.gpu_mode as GpuMode) : null;
 
-  // Optimistisches Ziel: der Klick soll sofort sichtbar sein, obwohl das Gerät
-  // erst beim nächsten Heartbeat reagiert. Sobald der Server bestätigt hat,
-  // führt wieder `device.desired_state` — sonst würde ein fremder Wechsel
-  // (anderer Nutzer, zweiter Tab) hier still überschrieben.
+  // Optimistic target: the click should be visible immediately, even though the device
+  // only reacts at the next heartbeat. Once the server has confirmed,
+  // `device.desired_state` leads again — otherwise a change by someone else
+  // (another user, second tab) would be silently overwritten here.
   const [optimistic, setOptimistic] = useState<GpuMode | null>(null);
   const [pickedAt, setPickedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
   const targetMode: GpuMode | null = optimistic ?? device.desired_state?.gpu_mode ?? null;
 
-  // Gesperrt = ein Klick könnte nichts bewirken. Dann gibt es auch kein
-  // „wird übernommen": das Warten hätte kein Ende, und der Sperr-Hinweis
-  // sagt stattdessen, was zuerst passieren muss.
+  // Locked = a click could not do anything. Then there is also no
+  // "being applied": the waiting would never end, and the lock hint
+  // says instead what has to happen first.
   const lock = switchLockFor(device);
   const pending = !lock && !!targetMode && targetMode !== currentMode;
 
@@ -667,16 +667,16 @@ export function useDeviceModeControl(device: Device, canControl: boolean) {
   }, [pending, pickedAt]);
 
   const mutation = useMutation({
-    // PUT ersetzt den Soll-Zustand vollständig — die übrigen Vorgaben
-    // (oom_guard, mtu, …) müssen mit, sonst löscht ein Moduswechsel sie.
+    // PUT replaces the target state completely — the other settings
+    // (oom_guard, mtu, …) must be included, otherwise a mode change deletes them.
     mutationFn: (mode: GpuMode) => {
       const next: DesiredState = { ...(device.desired_state ?? {}), gpu_mode: mode };
       return api.nodes.setDesiredState(device.host_id, next);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["devices"] }),
     onError: () => {
-      // Fehlgeschlagen heisst: es gibt kein Ziel. Die gestrichelte Umrandung
-      // muss weg, sonst wartet der Operator auf etwas, das nie kommt.
+      // Failed means: there is no target. The dashed outline
+      // has to go, otherwise the operator waits for something that never comes.
       setOptimistic(null);
       setPickedAt(null);
     },
@@ -698,21 +698,21 @@ export function useDeviceModeControl(device: Device, canControl: boolean) {
 }
 
 /**
- * CompactDeviceModeSwitch — der nackte Vierer ohne Label/Details/Diagramm,
- * für die Runtimes-Bühne v2 (Spec §2 Zone 3: "kompakter Modus-Vierer").
- * Teilt Klick-Logik/Sperren/Pending mit `DeviceModeStrip` über
- * `useDeviceModeControl` — nur die Darstellung ist anders (keine Box, kein
- * "Details"-Knopf, kein Watt).
+ * CompactDeviceModeSwitch — the bare set of four without label/details/chart,
+ * for the runtimes stage v2 (spec §2 zone 3: "compact mode set of four").
+ * Shares click logic/locks/pending with `DeviceModeStrip` via
+ * `useDeviceModeControl` — only the presentation differs (no box, no
+ * "details" button, no watts).
  */
 /**
- * MiniModeSwitch — die vier reinen Textsegmente aus dem Mockup (`.seg.sm`),
- * für `CompactDeviceModeSwitch` (Runtimes-Bühne v2 Zone 3). Zweite
- * Sichtprüfung 06.09.2026 (Review #438 Fund A): `CompactModeSwitch`
- * (Watt-Zahlen, Stromtreppen-Balken, Warndreieck bei boost, dunkle Pill-Box)
- * ist die Zeile aus der HEUTIGEN Slot-Kachel (`DeviceModeStrip`) — die Bühne
- * verlangt ausdrücklich NUR die vier Modusnamen als schmale, ruhige
- * Segmentleiste, ohne jede Messwert-Andeutung. Kein Watt/Balken/Icon hier
- * ist Absicht, nicht eine vergessene Ausbaustufe.
+ * MiniModeSwitch — the four plain text segments from the mockup (`.seg.sm`),
+ * for `CompactDeviceModeSwitch` (runtimes stage v2 zone 3). Second
+ * visual check 2026-09-06 (review #438 finding A): `CompactModeSwitch`
+ * (watt numbers, power staircase bars, warning triangle at boost, dark pill box)
+ * is the row from the CURRENT slot tile (`DeviceModeStrip`) — the stage
+ * explicitly demands ONLY the four mode names as a narrow, calm
+ * segment bar, without any hint of measured values. No watt/bar/icon here
+ * is intentional, not a forgotten expansion level.
  */
 function MiniModeSwitch({
   current,
@@ -816,19 +816,19 @@ export function DeviceModeStrip({
       style={{ borderTop: `1px solid ${C.borderSubtle}`, background: C.bgBase }}
     >
       <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
-        {/* Sagt, was der Streifen ist — die Kachel trägt schon zwei andere
-            Schalter (Rezept, Start/Stop), er darf nicht mit ihnen verschwimmen.
-            Auch auf dem Handy sichtbar, dort über dem Schalter: vier Modus-
-            namen ohne Überschrift erklären sich nicht von selbst. */}
+        {/* Says what the strip is — the tile already carries two other
+            switches (recipe, start/stop), it must not blur with them.
+            Also visible on the phone, there above the switch: four mode
+            names without a heading do not explain themselves. */}
         <span
           className="shrink-0 text-[10px] font-medium uppercase"
           style={{ color: C.textDim, letterSpacing: "0.08em" }}
         >
           {t("stripLabel")}
         </span>
-        {/* Gesperrt: sichtbar gedimmt, und ohne Ziel-Markierung — ein Reiter
-            auf dem Soll würde eine Einstellung behaupten, die die Box nie
-            bestätigt hat. */}
+        {/* Locked: visibly dimmed, and without a target marker — a tab
+            on the target would claim a setting that the box never
+            confirmed. */}
         <div className="flex-1 min-w-0" style={lock ? { opacity: 0.55 } : undefined}>
           <CompactModeSwitch
             current={currentMode}
@@ -856,11 +856,11 @@ export function DeviceModeStrip({
         </button>
       </div>
 
-      {/* Zugeklappt (Standard, Wunsch des Betreibers 03.09.2026): nur die
-          Schalterzeile. Was darunter steht — Erklärsatz, Sperr-/Nachzieh-
-          Hinweise, Diagramm — öffnet der Details-Knopf. Damit eine Sperre,
-          ein laufendes Nachziehen oder ein Fehler nicht unsichtbar werden,
-          steht dann ein kurzer Chip in der Zeile: ein Wort, kein Absatz. */}
+      {/* Collapsed (default, operator request 2026-09-03): only the
+          switch row. What is below — explanatory sentence, lock/catch-up
+          hints, chart — is opened by the details button. So that a lock,
+          an ongoing catch-up or an error does not become invisible,
+          a short chip then appears in the row: one word, not a paragraph. */}
       {!open && (lock || pending || device.last_error || mutation.isError || shownMode === "boost") && (
         <div className="flex flex-wrap items-center gap-1.5 -mt-0.5">
           {lock && (
@@ -911,19 +911,19 @@ export function DeviceModeStrip({
       )}
 
       {open && (<>
-      {/* Die Kernaussage — sichtbar, sobald die Details offen sind. Ohne sie versteht
-          niemand, warum man freiwillig die sparsamste Stufe wählt. Mit
-          „Gemessen:" davor, damit sie nicht als Live-Wert dieser Box gelesen
-          wird (HONESTY RULE). */}
+      {/* The key message — visible once the details are open. Without it nobody
+          understands why one would voluntarily choose the most economical level. With
+          "Measured:" in front, so it is not read as a live value of this box
+          (HONESTY RULE). */}
       <p className="text-[11px]" style={{ color: C.textSecondary, lineHeight: 1.45 }}>
         {shownMode
           ? t("sameSpeedShort", { tokens: `${num(locale, MODE_FACTS[shownMode].tokensPerSec)} ${t("unitTokens")}` })
           : t("sameSpeed")}
       </p>
 
-      {/* Gesperrt — ein Satz, was fehlt. Warn-Ocker: die Box ist nicht kaputt,
-          MC kann sie nur gerade nicht stellen. Der Schalter bleibt sichtbar,
-          damit klar ist, dass es ihn gibt. */}
+      {/* Locked — one sentence on what is missing. Warning ochre: the box is not broken,
+          MC just cannot set it right now. The switch stays visible,
+          so it is clear that it exists. */}
       {lock && (
         <div
           data-testid="device-lock-hint"
@@ -949,7 +949,7 @@ export function DeviceModeStrip({
         </div>
       )}
 
-      {/* Nachziehen — Info-Blau, mit sichtbarem Fortschritt statt Spinner. */}
+      {/* Catching up — info blue, with visible progress instead of a spinner. */}
       {pending && (
         <div
           data-testid="device-pending"
@@ -963,13 +963,13 @@ export function DeviceModeStrip({
               {pickedAt !== null && remaining > 0 ? ` · ${t("pendingSeconds", { seconds: remaining })}` : ""}
             </span>
           </div>
-          {/* Fortschritt nur, wenn wir wissen, wann umgestellt wurde. Kam der
-              Soll von woanders, wäre jede Füllung geraten — ein voller Balken
-              sähe aus wie "fertig". */}
+          {/* Progress only if we know when the switch happened. If the
+              target came from elsewhere, any fill would be a guess — a full bar
+              would look like "done". */}
           {pickedAt !== null && (
             <div className="mt-1 rounded-full overflow-hidden" style={{ height: "2px", background: alpha(C.info, 0.15) }}>
-              {/* scaleX statt width: 15 Sekunden lang jedes Bild neu layouten
-                  würde man sehen. */}
+              {/* scaleX instead of width: re-laying out every frame for 15 seconds
+                  would be visible. */}
               <div
                 style={{
                   height: "100%",
@@ -988,8 +988,8 @@ export function DeviceModeStrip({
         </div>
       )}
 
-      {/* boost ist die einzige Stufe, die die Box gefährdet — genau einmal
-          sagen, ruhig, und nur wenn sie gewählt ist. */}
+      {/* boost is the only level that endangers the box — say it exactly once,
+          calmly, and only when it is selected. */}
       {shownMode === "boost" && (
         <div
           data-testid="device-boost-warning"
@@ -1033,8 +1033,8 @@ export function DeviceModeStrip({
         <p className="text-[10px]" style={{ color: C.textDim }}>{t("readOnlyHint")}</p>
       )}
 
-      {/* Volle Ansicht: das Diagramm, das die Behauptung „gleich schnell"
-          belegt, statt sie nur zu behaupten. */}
+      {/* Full view: the chart that proves the claim "equally fast"
+          instead of just asserting it. */}
       {(
         <div
           data-testid="device-detail"
@@ -1062,22 +1062,22 @@ export function DeviceModeStrip({
   );
 }
 
-// ── Geräte-Daten für die Host-Liste ──────────────────────────────────────────
+// ── Device data for the host list ────────────────────────────────────────────
 
 /**
- * Alle Geräte auf einmal, als Karte host_id → Gerät.
+ * All devices at once, as a map host_id → device.
  *
- * Eine Query für die ganze Liste statt eine je Zeile: das Backend liefert
- * `/nodes/devices` genau dafür. Enthalten sind nur je gepaarte Boxen — ein
- * Host ohne node-agent taucht nicht auf und bekommt darum auch keinen
- * Schalter (und keine leere Fläche, wo einer sein könnte).
+ * One query for the whole list instead of one per row: the backend serves
+ * `/nodes/devices` exactly for this. Only paired boxes are included — a
+ * host without a node agent does not appear and therefore gets no
+ * switch either (and no empty area where one could be).
  */
 export function useDevices(): Map<string, Device> {
   const { data } = useQuery<Device[]>({
     queryKey: ["devices"],
     queryFn: api.nodes.devices,
-    // Der Agent meldet sich alle 15 s — häufiger nachfragen bringt nichts,
-    // seltener liesse „wird übernommen" zu lange stehen.
+    // The agent reports every 15 s — polling more often gains nothing,
+    // less often would leave "being applied" up for too long.
     refetchInterval: 10_000,
   });
   const map = new Map<string, Device>();

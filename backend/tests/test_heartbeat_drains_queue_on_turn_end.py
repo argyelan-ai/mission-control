@@ -251,7 +251,7 @@ async def test_switch_off_keeps_legacy_no_drain(
     host_turn_signal_enabled=False, the working->idle flank must NOT drain
     — the rollback path needs no code change beyond this flag.
 
-    Runde 2 (Pruefbericht Punkt 4): monkeypatch.setattr instead of a hard
+    Round 2 (review report point 4): monkeypatch.setattr instead of a hard
     `= True` in `finally` — restores the pre-test value, not an assumption."""
     from app.config import settings
 

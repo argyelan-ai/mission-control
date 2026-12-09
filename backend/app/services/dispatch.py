@@ -187,32 +187,32 @@ async def find_agent_by_role(
 ) -> "Agent | None":
     """Find an agent with a given role on the board (least-busy strategy).
 
-    Kandidaten-Filter, in dieser Reihenfolge:
-      1. Rolle + dispatchfaehige Runtime (NON_GATEWAY_RUNTIMES).
-      2. Liveness: ``last_seen_at`` innerhalb des Wrapper-alive Fensters
-         (``_liveness_floor_seconds`` = 2x Heartbeat-Interval, min 120s —
-         dieselbe Quelle, die task_runner fuer Wrapper-Liveness benutzt).
-         Agents OHNE last_seen_at (nie gesehen, keine Daten) passieren den
-         Filter — konsistent mit watchdog/session_monitor, das last_seen_at
-         ebenfalls nur bei vorhandenem Wert auswertet.
-      3. ``exclude_agent_id`` (z.B. Autor der Karte) — gilt auch fuer den
-         Board-Lead-Fallback.
+    Candidate filter, in this order:
+      1. Role + dispatch-capable runtime (NON_GATEWAY_RUNTIMES).
+      2. Liveness: ``last_seen_at`` within the wrapper-alive window
+         (``_liveness_floor_seconds`` = 2x heartbeat interval, min 120s -
+         the same source task_runner uses for wrapper liveness).
+         Agents WITHOUT last_seen_at (never seen, no data) pass the
+         filter - consistent with watchdog/session_monitor, which also evaluates
+         last_seen_at only when a value is present.
+      3. ``exclude_agent_id`` (e.g. author of the card) - also applies to the
+         board-lead fallback.
 
-    Least-Busy-Last = ``in_progress`` + dispatchte ``inbox`` + gehaltene
-    ``review``-Karten (ein Reviewer mit wartenden Reviews ist NICHT frei).
+    Least-busy load = ``in_progress`` + dispatched ``inbox`` + held
+    ``review`` cards (a reviewer with waiting reviews is NOT free).
 
-    Bleibt kein Kandidat, wird explizit ``None`` geliefert — kein stiller
-    Fallback auf einen offline/belegten Agent. Der Aufrufer muss den
-    ``None``-Pfad sichtbar behandeln (Log/Return).
+    If no candidate remains, ``None`` is returned explicitly - no silent
+    fallback to an offline/busy agent. The caller must handle the
+    ``None`` path visibly (log/return).
 
-    Fallback auf den Board Lead nur, wenn GAR KEIN Role-Kandidat existiert.
-    ``fallback_to_lead=False`` schaltet ihn ganz ab — Caller, die eine
-    SPEZIFische Rolle suchen (z.B. find_reviewer), muessen False uebergeben:
-    der Board Lead ist kein Stellvertreter fuer die Rolle, und sein stiller
-    Einsatz routet die Karte in den Approval-Inbox des Operators statt in
-    einen sichtbaren "kein solcher Agent"-Pfad (Vorfall 94fda9f9: Review-
-    Karten landeten auf Boss statt Rex, weil dieser Fallback feuerte, bevor
-    find_reviewer's eigener Name-Fallback ueberhaupt lief).
+    Fallback to the board lead only if NO role candidate exists at all.
+    ``fallback_to_lead=False`` turns it off entirely - callers looking for a
+    SPECIFIC role (e.g. find_reviewer) must pass False:
+    the board lead is not a stand-in for the role, and its silent
+    use routes the card into the operator's approval inbox instead of
+    a visible "no such agent" path (incident 94fda9f9: review
+    cards landed on the boss agent instead of the reviewer, because this fallback fired before
+    find_reviewer's own name fallback even ran).
     """
     from app.scopes import AgentRole
     from sqlalchemy import func as sa_func, or_
@@ -233,12 +233,12 @@ async def find_agent_by_role(
     candidates = list(result.all())
 
     if candidates:
-        # Liveness: nur Agent mit frischem Heartbeat (Wrapper lebt).
+        # Liveness: only agents with a fresh heartbeat (wrapper alive).
         alive = [a for a in candidates if _agent_is_live(a)]
         if not alive:
             logger.info(
-                "find_agent_by_role: %d %s-Kandidaten auf Board %s, aber keiner "
-                "lebendig (last_seen_at stale) → explizit None",
+                "find_agent_by_role: %d %s candidates on board %s, but none "
+                "alive (last_seen_at stale) -> explicit None",
                 len(candidates), role.value, board_id,
             )
             return None
@@ -246,7 +246,7 @@ async def find_agent_by_role(
         if len(alive) == 1:
             return alive[0]
 
-        # Least-Busy: in_progress + dispatched inbox + gehaltene review-Karten
+        # Least-Busy: in_progress + dispatched inbox + held review cards
         busy_counts: dict[uuid.UUID, int] = {}
         for agent in alive:
             active_result = await session.exec(
@@ -264,8 +264,8 @@ async def find_agent_by_role(
         alive.sort(key=lambda a: busy_counts.get(a.id, 0))
         return alive[0]
 
-    # Kein Role-Kandidat → Fallback: Board Lead (gleiche Filter: Runtime,
-    # Liveness, exclude). Auch hier: keiner uebrig → explizit None.
+    # No role candidate -> fallback: board lead (same filters: runtime,
+    # liveness, exclude). Here too: none left -> explicit None.
     if not fallback_to_lead:
         return None
     lead_query = select(Agent).where(
@@ -280,8 +280,8 @@ async def find_agent_by_role(
         if _agent_is_live(lead):
             return lead
     logger.info(
-        "find_agent_by_role: kein %s-Kandidat und kein lebendiger Board Lead "
-        "auf Board %s → explizit None",
+        "find_agent_by_role: no %s candidate and no live board lead "
+        "on board %s -> explicit None",
         role.value, board_id,
     )
     return None
@@ -290,11 +290,11 @@ async def find_agent_by_role(
 def _agent_is_live(agent: "Agent") -> bool:
     """Liveness-Check via Heartbeat (``agents.last_seen_at``).
 
-    Quelle ist dieselbe wie in task_runner._liveness_floor_seconds: ein
-    frisches ``last_seen_at`` beweist, dass der poll.sh-Wrapper (und damit
-    Container/Host) lebt. Fenster = 2x Heartbeat-Interval, min 120s.
-    ``last_seen_at is None`` → keine Daten → nicht als tot gewertet
-    (konsistent mit watchdog/session_monitor).
+    Source is the same as in task_runner._liveness_floor_seconds: a
+    fresh ``last_seen_at`` proves that the poll.sh wrapper (and thereby
+    container/host) is alive. Window = 2x heartbeat interval, min 120s.
+    ``last_seen_at is None`` -> no data -> not counted as dead
+    (consistent with watchdog/session_monitor).
     """
     from app.services.task_runner import _liveness_floor_seconds
     from app.utils import ensure_aware, utcnow
@@ -431,16 +431,16 @@ async def redispatch_after_blocker_answer(
             return
         if not task_still_reactivatable(task, expected_status=expected_status):
             logger.warning(
-                "Blocker-Redispatch uebersprungen: Task %s ist jetzt "
-                "status=%s run_control=%s (erwartet: status=%s, "
-                "run_control=None) — Karte wurde inzwischen anderweitig "
-                "bearbeitet.",
+                "Blocker redispatch skipped: task %s is now "
+                "status=%s run_control=%s (expected: status=%s, "
+                "run_control=None) - card has been handled elsewhere "
+                "in the meantime.",
                 task_id, task.status, task.run_control, expected_status,
             )
             await emit_event(
                 session,
                 "task.blocker_redispatch_skipped",
-                f"Blocker-Redispatch uebersprungen: Task ist jetzt "
+                f"Blocker redispatch skipped: task is now "
                 f"'{task.status}' (run_control={task.run_control})",
                 board_id=board_id,
                 task_id=task_id,
@@ -518,10 +518,10 @@ async def auto_dispatch_task(
 
             # Dependency check — don't dispatch if predecessors aren't done
             if not await dependencies_met(session, task):
-                logger.info("Dispatch blocked: '%s' — Dependencies nicht erfuellt", task.title)
+                logger.info("Dispatch blocked: '%s' — dependencies not met", task.title)
                 await emit_event(
                     session, "task.dispatch_blocked",
-                    f"Task '{task.title}' wartet auf Vorgaenger-Tasks",
+                    f"Task '{task.title}' is waiting for predecessor tasks",
                     board_id=board_id, task_id=task.id,
                 )
                 return  # Gets dispatched via auto-trigger once deps are satisfied
@@ -542,11 +542,11 @@ async def auto_dispatch_task(
                 # Find best agent (Board Lead has priority)
                 best_agent, dispatch_reason = await find_dispatch_target(session, task, board_id)
                 if not best_agent:
-                    logger.warning("Auto-dispatch: Kein Agent mit Gateway fuer '%s'", task.title)
+                    logger.warning("Auto-dispatch: no agent with gateway for '%s'", task.title)
                     await emit_event(
                         session,
                         "task.dispatch_failed",
-                        f"Kein Agent verfuegbar fuer '{task.title}' — manuelle Zuweisung noetig",
+                        f"No agent available for '{task.title}' - manual assignment needed",
                         board_id=board_id,
                         task_id=task.id,
                         severity="warning",
@@ -633,7 +633,7 @@ async def auto_dispatch_task(
                     # Check whether agent is busy → queue
                     # Guard 1: current_task_id (atomic lock)
                     if best_agent.current_task_id and best_agent.current_task_id != task.id:
-                        # Review-park grace (Lauf 7): the locked card may be a
+                        # Review-park grace (run 7): the locked card may be a
                         # released review card (grace expired / not the real
                         # reviewer / reviewer already commented) — that must
                         # not block a NEW task from being queued behind it
@@ -653,7 +653,7 @@ async def auto_dispatch_task(
                             )
                             await emit_event(
                                 session, "task.dispatch_queued",
-                                f"Task '{task.title}' in Queue fuer {best_agent.name} (active task lock)",
+                                f"Task '{task.title}' queued for {best_agent.name} (active task lock)",
                                 board_id=board_id, task_id=task.id, agent_id=best_agent.id,
                             )
                             return
@@ -675,13 +675,13 @@ async def auto_dispatch_task(
                         logger.info("Push-dispatch queued: '%s' -> %s (busy)", task.title, best_agent.name)
                         await emit_event(
                             session, "task.dispatch_queued",
-                            f"Task '{task.title}' in Queue fuer {best_agent.name}",
+                            f"Task '{task.title}' queued for {best_agent.name}",
                             board_id=board_id, task_id=task.id, agent_id=best_agent.id,
                         )
                         return
 
-                    # Guard 3: Live-Turn-Signal (07.09.2026, widened Bauplan
-                    # Lauf 2 Teil 2, 21.09.2026).
+                    # Guard 3: Live-Turn-Signal (07.09.2026, widened blueprint
+                    # run 2 part 2, 21.09.2026).
                     # Guards 1+2 are DB-state based and blind to a turn that an
                     # agent is STILL executing after its predecessor task went
                     # done (incident 07.09.2026: Task D hung 70 min because omp
@@ -738,7 +738,7 @@ async def auto_dispatch_task(
                             )
                             await emit_event(
                                 session, "task.dispatch_queued",
-                                f"Task '{task.title}' in Queue fuer {best_agent.name} (Agent im Zug)",
+                                f"Task '{task.title}' queued for {best_agent.name} (agent's turn)",
                                 board_id=board_id, task_id=task.id, agent_id=best_agent.id,
                                 detail={"reason": "agent_in_turn", "heartbeat_age_seconds": round(_seen_age)},
                             )

@@ -104,9 +104,9 @@ async def check_children_complete(task_id, session) -> tuple[bool, str]:
     )
     remaining = len(open_children) - 5
     if remaining > 0:
-        status_summary += f" ... und {remaining} weitere"
+        status_summary += f" ... and {remaining} more"
 
     return False, (
-        f"Parent kann nicht abgeschlossen werden: "
-        f"{len(open_children)} Subtask(s) noch offen: {status_summary}"
+        f"Parent cannot be completed: "
+        f"{len(open_children)} subtask(s) still open: {status_summary}"
     )

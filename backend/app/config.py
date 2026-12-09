@@ -70,11 +70,11 @@ class Settings(BaseSettings):
     # true even before the .env is updated.
     discord_guild_id: str = ""
     discord_category_id: str = ""
-    # Alarm-Lautstaerke (services/discord_notify.py). An der echten 7-Tage-
-    # Historie gemessen: 27,7 Alarme/Tag ungefiltert, 7,0/Tag mit 30-Minuten-
-    # Sammelfenster, 5,7/Tag mit 60 Minuten. Ein laengeres Fenster hilft
-    # spuerbar, eine laengere Wiederholungssperre kaum — die Wiederholungen
-    # liegen ohnehin weit auseinander. Daher diese Defaults.
+    # Alarm volume (services/discord_notify.py). Measured on the real 7-day
+    # history: 27.7 alarms/day unfiltered, 7.0/day with a 30-minute
+    # collection window, 5.7/day with 60 minutes. A longer window helps
+    # noticeably, a longer repeat lock hardly at all — the repeats are far
+    # apart anyway. Hence these defaults.
     discord_digest_window_seconds: int = 1800
     discord_dedup_ttl_seconds: int = 3600
 
@@ -82,9 +82,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
-    # Telegram Team-Chat (P2.3): spiegelt Thread-Nachrichten in ihr Telegram-Thema.
-    # Default false → Verhalten wie heute (kein ausgehender Spiegel), damit die
-    # Flotte lauffaehig bleibt, solange die Brücke nicht vollstaendig gebaut ist.
+    # Telegram team chat (P2.3): mirrors thread messages into their Telegram topic.
+    # Default false → behaviour as today (no outgoing mirror), so the fleet
+    # keeps running while the bridge is not fully built.
     telegram_team_chat_enabled: bool = False
 
     # ── Per-function channel toggles (channels settings page) ────────────
@@ -97,58 +97,64 @@ class Settings(BaseSettings):
     telegram_approvals_enabled: bool = True
     slack_reports_enabled: bool = True
     slack_approvals_enabled: bool = True
-    # Lauf 3 (Messzahlen-Digest): einmal taeglich vier Messzahlen (stale
-    # cards, Reviews zum Lead, Doppel-Dispatch/Healer-Wiederholungen,
-    # Hand-Statuswechsel) als Report verschicken.
+    # Run 3 (metrics digest): once a day send four metrics (stale cards,
+    # reviews routed to the lead, double dispatch/healer repeats, manual
+    # status changes) as a report.
     daily_metrics_enabled: bool = True
-    # UTC-Stunde, NICHT Marks Ortszeit. Es gibt aktuell keine
-    # Zeitzonen-Einstellung im System; die Container setzen kein TZ und
-    # laufen auf UTC (Pruefbericht N3). Stunde 7 = 09:00 in Zuerich im
-    # Sommer (UTC+2), 08:00 im Winter (UTC+1).
+    # UTC hour, NOT the operator's local time. There is currently no
+    # time-zone setting in the system; the containers set no TZ and run on
+    # UTC (review report N3). Hour 7 = 09:00 in the operator timezone in summer (UTC+2),
+    # 08:00 in winter (UTC+1).
     daily_metrics_hour: int = 7
-    # IANA zone the Insights days and weeks are counted in when the browser
-    # sends none (it normally sends its own). Containers run on UTC; a deployer
-    # may set TZ or USAGE_TIMEZONE.
+    # The operator's time zone (IANA name) — THE one setting for "the
+    # operator's local time": scheduler cron triggers, chat quiet hours, the
+    # waiting-timeout night pause, the briefing day and hour, the live-voice
+    # budget day (unless voice_live_budget_tz is set), and the Insights days
+    # when the browser sends no zone. Read through app.services.operator_time.
+    # Env USAGE_TIMEZONE. docker-compose always passes it (default "UTC"), so
+    # under compose only USAGE_TIMEZONE counts. Outside compose, TZ is used
+    # only when USAGE_TIMEZONE is unset — set but empty means UTC, not TZ.
+    # An unknown or empty name logs a warning at startup and becomes UTC.
     usage_timezone: str = Field(default_factory=lambda: os.environ.get("TZ") or "UTC")
-    # Pilot #386 Punkt 1: Statuswechsel von aussen dem arbeitenden Agenten
-    # als System-Kommentar zustellen. Standard AUS.
+    # Pilot #386 item 1: deliver status changes made from outside to the
+    # working agent as a system comment. Default OFF.
     status_change_delivery_enabled: bool = False
 
-    # Slack Team-Chat (ADR-072). Bewusst dasselbe Paar wie bei Telegram:
-    # ein Schalter + ein Ziel. Die beiden Slack-TOKEN liegen dagegen NICHT
-    # hier, sondern verschluesselt in der `secrets`-Tabelle (System-Token,
-    # ADR-033) — siehe services/slack_client.py.
+    # Slack team chat (ADR-072). Deliberately the same pair as for Telegram:
+    # one switch + one target. The two Slack TOKENS however do NOT live
+    # here but encrypted in the `secrets` table (system token, ADR-033) —
+    # see services/slack_client.py.
     slack_team_chat_enabled: bool = False
-    # Standardkanal, in den der Team-Chat schreibt: Kanal-ID (C…) oder #name.
-    # Ein Kanal pro Projekt kommt spaeter; bis dahin landet jeder Thread als
-    # eigener Slack-Thread in diesem einen Kanal. Der Bot muss Mitglied sein
-    # (`/invite @Mission Control`), sonst antwortet Slack mit `not_in_channel`.
+    # Default channel the team chat writes to: channel ID (C…) or #name.
+    # One channel per project comes later; until then every thread lands as
+    # its own Slack thread in this one channel. The bot must be a member
+    # (`/invite @Mission Control`), otherwise Slack answers `not_in_channel`.
     slack_default_channel: str = ""
-    # Reports-Kanal (#mc-reports): Kanal-ID (C…) oder #name. Leer = der
-    # Slack-Reports-Backend ist aus und Reports laufen weiter nur ueber den
-    # Telegram-Reports-Bot. Bewusst ein EIGENER Kanal, nicht der Team-Chat:
-    # Reports sind Abschluss-Artefakte, kein Gespraech (services/
-    # operator_reports.py). Der Bot muss Mitglied sein.
+    # Reports channel (#mc-reports): channel ID (C…) or #name. Empty = the
+    # Slack reports backend is off and reports keep going only through the
+    # Telegram reports bot. Deliberately a SEPARATE channel, not the team
+    # chat: reports are closing artifacts, not a conversation (services/
+    # operator_reports.py). The bot must be a member.
     slack_reports_channel: str = ""
-    # Groessen-Cap fuer Dateien, die der Operator UEBER SLACK an MC schickt
-    # (Datei-Ingest -> References, ADR-053). Der Download puffert im RAM des
-    # Backend-Containers (5-GB-VM), deshalb ein bewusst kleines Default —
-    # identisch zum Upload-Cap des References-Routers (25 MB).
+    # Size cap for files the operator sends to MC VIA SLACK (file ingest ->
+    # references, ADR-053). The download buffers in the backend container's
+    # RAM (5 GB VM), hence a deliberately small default — identical to the
+    # references router's upload cap (25 MB).
     slack_file_ingest_max_bytes: int = 25 * 1024 * 1024
-    # Approvals-Kanal (#mc-approvals): Kanal-ID (C…) oder #name. Leer = keine
-    # Slack-Approvals; die Telegram-Approval-Buttons laufen unabhaengig davon
-    # weiter (Fan-out, services/operator_approvals.py). Der Bot muss Mitglied
-    # sein.
+    # Approvals channel (for example #approvals): channel ID (C…) or #name. Empty = no
+    # Slack approvals; the Telegram approval buttons keep working
+    # independently (fan-out, services/operator_approvals.py). The bot must
+    # be a member.
     slack_approvals_channel: str = ""
 
-    # ── Kanal-Schalter fuer den Team-Chat (ADR-072) ──────────────────────
-    # Komma-Liste der aktiven Chat-Kanaele, z.B. "telegram", "slack" oder
-    # "telegram,slack" (mehrere gleichzeitig sind ausdruecklich erlaubt).
-    # Leer (Default) = keine explizite Auswahl → jeder registrierte Kanal darf
-    # laufen, sofern sein eigener Schalter an ist; heute also exakt das
-    # bisherige Verhalten (Telegram haengt weiter an
-    # TELEGRAM_TEAM_CHAT_ENABLED). Ein Kanal wird ruhiggestellt, indem er hier
-    # nicht aufgefuehrt wird — sein Code bleibt vollstaendig erhalten.
+    # ── Channel switch for the team chat (ADR-072) ──────────────────────
+    # Comma list of the active chat channels, e.g. "telegram", "slack" or
+    # "telegram,slack" (several at once are explicitly allowed).
+    # Empty (default) = no explicit choice → every registered channel may
+    # run as long as its own switch is on; today that is exactly the
+    # previous behaviour (Telegram still hangs off
+    # TELEGRAM_TEAM_CHAT_ENABLED). A channel is silenced by not listing it
+    # here — its code stays fully in place.
     chat_channels: str = ""
 
     # Telegram Reports Bot (separate — agent deliverables, no approval flow)
@@ -157,12 +163,12 @@ class Settings(BaseSettings):
     telegram_reports_chat_id: str = ""
 
     # ── Jarvis Telegram-Inbound (ADR-061) ────────────────────────────────
-    # Feature-Gate fuer den mobilen Jarvis: Text- + Sprachnachrichten aus dem
-    # Operator-Chat werden vom JarvisBrain (OpenAI Function-Calling) beantwortet.
-    # Default false → Verhalten exakt wie heute (nur Approval-URL-Buttons).
-    # Aktiv nur wenn JARVIS_TELEGRAM_ENABLED=true UND openai_api_key gesetzt ist.
+    # Feature gate for mobile Jarvis: text + voice messages from the operator
+    # chat are answered by the JarvisBrain (OpenAI function calling).
+    # Default false → behaviour exactly as today (approval URL buttons only).
+    # Active only when JARVIS_TELEGRAM_ENABLED=true AND openai_api_key is set.
     jarvis_telegram_enabled: bool = False
-    # OpenAI-Key fuer den Text-Brain + Sprachnachrichten-Transkription.
+    # OpenAI key for the text brain + voice message transcription.
     # Only the FALLBACK: services read it via secrets_helper.effective_secret
     # ("openai_api_key"), where a key saved in the MC vault wins (ADR-093).
     openai_api_key: str = ""
@@ -197,49 +203,66 @@ class Settings(BaseSettings):
     # and a running call hangs up. Resets at local midnight in
     # voice_live_budget_tz. 0 = no budget.
     voice_live_daily_budget_usd: float = 5.0
-    voice_live_budget_tz: str = "Europe/Zurich"
-    # Chat-Modell fuer den Text-Brain (konservativer Default, existiert sicher).
+    # Empty = the operator's zone (usage_timezone). Set only to count the
+    # voice budget day in a different zone.
+    voice_live_budget_tz: str = ""
+    # Chat model for the text brain (conservative default, surely exists).
     jarvis_text_model: str = "gpt-4o-mini"
-    # Transcription-Modell fuer Telegram-Sprachnotizen (ogg/opus direkt).
+    # Transcription model for Telegram voice notes (ogg/opus directly).
     jarvis_stt_model: str = "gpt-4o-mini-transcribe"
-    # Lokaler/eigener STT-Endpoint (OpenAI-kompatibel, z.B. Parakeet v3 via
-    # scripts/stt-server auf dem Host). Gesetzt -> Sprachnachrichten werden
-    # HIER transkribiert statt in der OpenAI-Cloud, und es ist KEIN
-    # openai_api_key noetig. Beispiel: http://host.docker.internal:8585/v1
+    # Local/own STT endpoint (OpenAI-compatible, e.g. Parakeet v3 via
+    # scripts/stt-server on the host). Set -> voice messages are transcribed
+    # HERE instead of in the OpenAI cloud, and NO openai_api_key is needed.
+    # Example: http://host.docker.internal:8585/v1
     stt_base_url: str = ""
-    # Modellname fuer den stt_base_url-Endpoint (der Server entscheidet, was
-    # er damit tut; leer -> jarvis_stt_model). Nur relevant mit stt_base_url.
+    # Model name for the stt_base_url endpoint (the server decides what it
+    # does with it; empty -> jarvis_stt_model). Only relevant with stt_base_url.
     stt_model: str = ""
-    # Jarvis-Agent PBKDF2-Token — der Brain fuehrt Tool-Calls ueber den
-    # agent-scoped API-Pfad aus (kein Auth-Bypass), derselbe Token wie der
-    # voice_worker. Leer → Inbound bleibt inaktiv.
+    # Jarvis agent PBKDF2 token — the brain runs tool calls through the
+    # agent-scoped API path (no auth bypass), the same token as the
+    # voice_worker. Empty → inbound stays inactive.
     jarvis_agent_token: str = ""
-    # Interne Backend-URL, die der mc_client fuer Self-Calls nutzt (der Brain
-    # laeuft IM Backend-Container). Standard: localhost:8000.
+    # Internal backend URL the mc_client uses for self-calls (the brain runs
+    # INSIDE the backend container). Default: localhost:8000.
     mc_backend_url: str = "http://localhost:8000"
 
     # ── Jarvis Intelligence (ADR-062) ────────────────────────────────────
-    # Frontier-Modell fuer ask_frontier + das Morning-Briefing (schwere
-    # Analyse/Planung). Leer → jarvis_core.frontier.DEFAULT_FRONTIER_MODEL.
+    # Frontier model for ask_frontier + the morning briefing (heavy
+    # analysis/planning). Empty → jarvis_core.frontier.DEFAULT_FRONTIER_MODEL.
     jarvis_frontier_model: str = ""
-    # Eigenes Gate fuer das ask_frontier-TOOL (Default off — jeder Aufruf kostet
-    # pro Anfrage). Off → Tool wird in keinem Kanal-Schema angeboten. Das
-    # Morning-Briefing (jarvis_briefing_enabled) ist davon unabhaengig.
+    # Separate gate for the ask_frontier TOOL (default off — every call costs
+    # per request). Off → the tool is offered in no channel schema. The
+    # morning briefing (jarvis_briefing_enabled) is independent of it.
     jarvis_frontier_enabled: bool = False
-    # Taegliches, LLM-generiertes Morgenbriefing als Vault-Note. Default off;
-    # aktiv nur bei JARVIS_BRIEFING_ENABLED=true UND OPENAI_API_KEY gesetzt.
+    # Daily LLM-generated morning briefing as a vault note. Default off;
+    # active only with JARVIS_BRIEFING_ENABLED=true AND OPENAI_API_KEY set.
     jarvis_briefing_enabled: bool = False
-    # Uhrzeit (Europe/Zurich, "HH:MM") zu der das Briefing generiert wird.
+    # Time ("HH:MM", operator's local time) the briefing is generated at.
     jarvis_briefing_hour: str = "06:30"
 
     # MC Base URL (externally reachable, for Telegram URL buttons)
     mc_base_url: str = "http://localhost"
 
+    # ── Web search (SearXNG) ─────────────────────────────────────────────
+    # GET /api/v1/search, `mc search` and the MCP tool `web_search` proxy to
+    # this SearXNG address (routers/search.py). Default = MC's own optional
+    # engine (`docker compose --profile search up -d searxng`). Point it at
+    # any other SearXNG with the JSON format enabled; empty = search off.
+    search_url: str = "http://searxng:8080"
+    # Seconds the backend waits for the engine before answering 504.
+    search_timeout_s: float = 10.0
+    # Searches per minute: per caller (one agent / one user) and for all
+    # callers together. Over the limit -> 429 (the mc CLI does not retry a
+    # 4xx). Protects the public engines behind SearXNG — and the operator's
+    # IP — from a looping agent. 0 = no limit.
+    search_rate_per_min: int = 20
+    search_rate_global_per_min: int = 60
+
     # Base URL for the mc-node-agent install one-liner (POST
     # /api/v1/nodes/pairing-codes) — deliberately separate from
     # phone_test_url(): that helper hardcodes an http:// scheme when
     # PUBLIC_HOST is set, which is wrong for a box that's only reachable via
-    # https (e.g. a Tailscale cert, Mark's actual setup). Empty (default)
+    # https (e.g. a Tailscale cert, the operator's actual setup). Empty (default)
     # falls back to mc_base_url unchanged — never silently downgrades a
     # configured https URL to http. Set MC_NODE_AGENT_BASE_URL explicitly
     # when it needs to differ from mc_base_url.
@@ -409,6 +432,27 @@ class Settings(BaseSettings):
     # affected. Read it through lead_auto_assign_effective().
     lead_auto_assign_new_tasks: bool | None = None
 
+    @field_validator("usage_timezone", mode="after")
+    @classmethod
+    def _valid_operator_zone(cls, v: str) -> str:
+        """An unknown or empty zone name becomes UTC, with a warning — a typo
+        in the env must not stop the backend or shift schedules silently."""
+        from zoneinfo import ZoneInfo
+
+        name = (v or "").strip()
+        if not name:
+            return "UTC"
+        try:
+            ZoneInfo(name)
+        except Exception:  # noqa: BLE001
+            import logging
+
+            logging.getLogger("mc.config").warning(
+                "USAGE_TIMEZONE %r is not a known IANA zone — using UTC", name
+            )
+            return "UTC"
+        return name
+
     @field_validator("lead_auto_assign_new_tasks", mode="before")
     @classmethod
     def _empty_means_unset(cls, v):
@@ -492,21 +536,21 @@ class Settings(BaseSettings):
     # resolved at call time (token_harvester.lead_checkout_path).
     mc_checkout_path: str = ""
 
-    # ── Plattenplatz ──────────────────────────────────────────────────────
-    # Bau-Preflight: ein Bau startet nur, wenn mindestens so viele GB frei
-    # sind. Am 2026-09-16 lief die Platte voll (75,8 GB Docker-Build-Cache,
-    # den Docker nie von selbst aufraeumt); `docker compose up --build` starb
-    # mitten im Layer-Schreiben mit einem rohen "no space left on device".
-    # Die Shell-Seite liest DIESELBE Variable (docker/shared/disk-preflight.sh)
-    # aus der Umgebung bzw. .env — ein Ort, zwei Sprachen.
+    # ── Disk space ────────────────────────────────────────────────────────
+    # Build preflight: a build only starts when at least this many GB are
+    # free. On 2026-09-16 the disk ran full (75.8 GB Docker build cache,
+    # which Docker never cleans up by itself); `docker compose up --build`
+    # died mid layer write with a raw "no space left on device".
+    # The shell side reads THE SAME variable (docker/shared/disk-preflight.sh)
+    # from the environment or .env — one place, two languages.
     build_min_free_gb: int = 15
-    # Obergrenze, auf die der Build-Cache NACH einem erfolgreichen Bau
-    # zurueckgestutzt wird (`docker builder prune --keep-storage`). Ohne sie
-    # ist der Cache unbegrenzt — genau das waren die 75,8 GB.
+    # Upper limit the build cache is trimmed back to AFTER a successful build
+    # (`docker builder prune --keep-storage`). Without it the cache is
+    # unbounded — that is exactly what the 75.8 GB were.
     build_cache_keep_gb: int = 20
-    # Waechter: ab dieser Belegung wird gemeldet. MELDET NUR — es wird nie
-    # etwas geloescht und nie ein Status geaendert. 95 % ist die Fruehwarnung
-    # VOR dem Notfall, nicht der Notfall selbst.
+    # Watchdog: from this usage on it reports. REPORTS ONLY — nothing is ever
+    # deleted and no status is ever changed. 95 % is the early warning
+    # BEFORE the emergency, not the emergency itself.
     disk_watchdog_percent: int = 95
 
     # ── Update drain (ADR-094 §7) ─────────────────────────────────────────
@@ -603,20 +647,21 @@ class Settings(BaseSettings):
     # box's autostart switch. Kill switch: back to the plain threshold alarm.
     runtime_engine_death_enabled: bool = True
 
-    # Slot-Runtimes (ADR-078): beim Backend-Start bekommt jede Head-Box eine
-    # ankerlose Zeile („<Box> :8000"), an der ihre Agenten hängen, statt an der
-    # Zeile eines einzelnen Rezepts.
+    # Slot runtimes (ADR-078): at backend start every head box gets an
+    # anchorless row ("<Box> :8000") its agents hang off, instead of the row
+    # of a single recipe.
     #
-    # Das ist der AUS-Schalter für genau diesen Automatismus und damit der
-    # dauerhafte Rückweg: ``scripts/slot_rollback.py`` hängt die Agenten zurück
-    # und löscht die Zeilen — aber der nächste Backend-Start würde sie sofort
-    # wieder anlegen und wieder umhängen. Mit ``SLOT_RUNTIMES_ENABLED=false``
-    # in der ``.env`` bleibt der Rückbau bestehen (Review 05.09.2026, H2).
+    # This is the OFF switch for exactly this automation and so the
+    # permanent way back: ``scripts/slot_rollback.py`` moves the agents back
+    # and deletes the rows — but the next backend start would create them
+    # again right away and move the agents again. With
+    # ``SLOT_RUNTIMES_ENABLED=false`` in the ``.env`` the rollback stays
+    # (review 05.09.2026, H2).
     #
-    # AUS heisst NUR: keine neuen Slot-Zeilen, kein Umhängen. Vorhandene
-    # Slot-Zeilen funktionieren weiter (der Drift-Wächter folgt ihnen, das
-    # Bereitschafts-Tor greift) — ein Schalter darf keine laufende Flotte
-    # zerlegen, nur aufhören, Neues anzulegen.
+    # OFF ONLY means: no new slot rows, no moving. Existing slot rows keep
+    # working (the drift watcher follows them, the readiness gate applies) —
+    # a switch must not take apart a running fleet, only stop creating new
+    # things.
     slot_runtimes_enabled: bool = True
 
     # Pre-start memory prep wait (PR 10): after dropping the page cache and
@@ -721,26 +766,26 @@ class Settings(BaseSettings):
     # `docker compose restart backend` to re-enable for rollback only.
     obsidian_export_enabled: bool = False
 
-    # Architektur E, Teil 1 (Vorbereitung eigener Worker-Container, kein
-    # compose-Service in diesem PR): steuert, ob DIESER Prozess die ~20
-    # Hintergrund-Dienste startet (Scheduler, Watchdog, Task-/Loop-/
-    # Group-Runner, Intelligence, File-Indexer, Embedding-Retry,
-    # Runtime-Watcher/-Pulse/-Schedule, CLI-/Model-Catalog-/Local-Registry-
-    # Checker, Telegram-/Slack-Inbound-Poller, gh-Monitor, Vault-Watcher/
-    # -Compactor — Inventar siehe backend/app/worker.py + PR-Text).
-    # Default True: ohne gesetzte Env aendert sich am heutigen Verhalten
-    # nichts, alles laeuft weiter im API-Prozess. Auf false gesetzt (erst ab
-    # Teil 2 relevant, wenn ein eigener Worker-Container existiert) bleiben
-    # request-gebundene Dinge (HTTP-Router, Terminal-/Browser-WebSockets,
-    # Outbound-Sends ueber telegram_bot/slack_client) unberuehrt — die
-    # faellt NICHT unter diesen Schalter.
+    # Architecture E, part 1 (preparing a separate worker container, no
+    # compose service in this PR): controls whether THIS process starts the
+    # ~20 background services (scheduler, watchdog, task/loop/group runner,
+    # intelligence, file indexer, embedding retry, runtime
+    # watcher/pulse/schedule, CLI/model catalog/local registry checkers,
+    # Telegram/Slack inbound pollers, gh monitor, vault watcher/compactor —
+    # inventory see backend/app/worker.py + PR text).
+    # Default True: without the env set nothing changes in today's
+    # behaviour, everything keeps running in the API process. Set to false
+    # (only relevant from part 2, when a separate worker container exists),
+    # request-bound things (HTTP routers, terminal/browser WebSockets,
+    # outbound sends via telegram_bot/slack_client) stay untouched — they do
+    # NOT fall under this switch.
     enable_background_services: bool = True
 
     # Lauf 7 (review-park grace, 30-day incident: 15x reviewer parked ~1900min
     # total, 8 of those had already commented; 30x developer wrongly parked
-    # on their own unassigned review card). Review-Karte sperrt den Pruefer
-    # nur, solange die Pruefung frisch ist. Kill switch: False = heutiges
-    # unbedingtes Parken (unveraendert).
+    # on their own unassigned review card). A review card only blocks the
+    # reviewer while the review is fresh. Kill switch: False = today's
+    # unconditional parking (unchanged).
     review_park_grace_enabled: bool = True
     review_park_grace_minutes: int = 30
 
@@ -951,21 +996,21 @@ def node_agent_base_url() -> str:
     connect through. Falls back to mc_base_url unchanged when
     MC_NODE_AGENT_BASE_URL is unset.
     """
-    # Über die LISTE prüfen, nicht den Rohstring: "  " oder "," sind gesetzt,
-    # ergeben aber keine Adresse — dann gilt mc_base_url (Review 03.09.2026).
+    # Check the LIST, not the raw string: "  " or "," are set but yield no
+    # address — then mc_base_url applies (review 03.09.2026).
     if urls := node_agent_base_urls():
         return urls[0]
     return settings.mc_base_url
 
 
 def node_agent_base_urls() -> list[str]:
-    """Alle konfigurierten Adressen für den Install-Einzeiler (P2, 02.09.2026).
+    """All configured addresses for the install one-liner (P2, 02.09.2026).
 
-    MC_NODE_AGENT_BASE_URL darf seit P2 eine kommagetrennte Liste sein
-    („https://mc.tailnet-name.ts.net, http://192.0.2.5"): eine Box im LAN
-    erreicht MC nicht über Tailscale und umgekehrt. Ein einzelner Wert
-    verhält sich exakt wie vorher. Leer → leere Liste (der Aufrufer nimmt
-    dann mc_base_url).
+    Since P2, MC_NODE_AGENT_BASE_URL may be a comma-separated list
+    ("https://mc.tailnet-name.ts.net, http://192.0.2.5"): a box on the LAN
+    does not reach MC over Tailscale and vice versa. A single value
+    behaves exactly as before. Empty → empty list (the caller then takes
+    mc_base_url).
     """
     return [u.strip() for u in settings.mc_node_agent_base_url.split(",") if u.strip()]
 

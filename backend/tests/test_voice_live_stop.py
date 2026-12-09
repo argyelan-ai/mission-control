@@ -46,7 +46,7 @@ URL = "/api/v1/voice/live/tool"
         "Stop now.",
         "Stop, stop!",
         "Stopp, sofort.",
-        "Hör auf!",
+        "Hör auf!",  # lang-de-ok: German voice input
         "Hoer auf",
         "Okay, stopp.",
         "Please stop.",
@@ -69,7 +69,7 @@ def test_stop_phrases(said):
         "   ",
         "Stopp den Container",
         "Stop the tests",
-        "Stopp, und mach dann die Tests",
+        "Stopp, und mach dann die Tests",  # lang-de-ok: German voice input
         "Stopp die Tests und schreib den Bericht",
         "nicht stoppen",
         "Stopp nicht",
@@ -78,10 +78,10 @@ def test_stop_phrases(said):
         "Stoppuhr starten",
         "Bus stop",
         "Halt mal kurz die Tests an",
-        "Das ist halt so",
+        "Das ist halt so",  # lang-de-ok: German voice input
         "Abbrechen der Migration vorbereiten",
         "Stopp Beta",  # another agent: not a cancel of THIS one
-        "Hör auf zu testen",
+        "Hör auf zu testen",  # lang-de-ok: German voice input
         "don't stop",
         "ja",
         "stopp " * 20,

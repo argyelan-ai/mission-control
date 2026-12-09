@@ -20,12 +20,13 @@
  * in (`activePanel`, `onTogglePanel`); the header only shows the buttons.
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { Check, ChevronDown, MessagesSquare, MoreHorizontal, Users } from "lucide-react";
 import { C, alpha } from "@/lib/colors";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
+import { findRecordMessage, JUMP_FLASH_MS, jumpOf } from "./messageJump";
 import { useChatStream } from "@/hooks/useChatStream";
 import { useHeadTranscript, useHeadTranscriptMeta } from "@/hooks/useHeadTranscript";
 import {
@@ -47,7 +48,7 @@ import { WorkingOnRow, type WorkingOn } from "./WorkingOnRow";
 import { matchRuns } from "./agentRuns";
 import type { TimelineItem } from "./buildTimelineItems";
 import { ChatMessage } from "./ChatMessage";
-import { PreviewRow } from "./PreviewRow";
+import { StreamingAnswer } from "./StreamingAnswer";
 import { TodoPanel } from "./TodoPanel";
 import { ToolRow } from "./ToolRow";
 import { ThinkingRow } from "./ThinkingRow";
@@ -74,18 +75,21 @@ import { SendCard } from "./SendCard";
 import { DirectorySheet } from "./DirectorySheet";
 import { reachableCount } from "@/lib/comms";
 import { ChatHeaderSubline, isTurnRunning } from "./ChatHeaderSubline";
-import { SpeedLine } from "./SpeedLine";
+import { chatModelId, useChatBox } from "./chatBox";
 import { DrawerButton } from "@/components/layout/ChatDrawer";
 import { setOpenChat } from "@/components/layout/useChatList";
 import { furtherChatLabel, newChatIdOf, sendToChat, useRecordChat } from "./useRecordChat";
+import { takeHandedMessages } from "@/lib/chatList";
 import { useCommsDirectory } from "@/hooks/useCommsDirectory";
 import { VoiceLiveDock } from "@/components/voice/live/VoiceLive";
 import { useVoiceLiveActive } from "@/components/voice/live/voiceLiveActivity";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
-import { HeaderPanelButtons, type PanelKind } from "./PanelButtons";
+import { HeaderPanelButtons } from "./PanelButtons";
+import { CHANGES_PANEL, type PanelId } from "@/extensionPoints/chatPanels";
+import { RunningToolContext, toolKey } from "./runningTool";
 import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anchoredPopover";
 import { useChatTasks } from "@/hooks/useChatTasks";
-import { headerAliveness, observedStub, statusLineState } from "./taskSteps/observedState";
+import { observedStub, statusLineState } from "./taskSteps/observedState";
 import { useTaskSteps, type TaskStepsSpec } from "@/hooks/useTaskSteps";
 import { TaskStepsAgentContext } from "@/hooks/useTaskStepDetail";
 import { ScrollAnchorContext, type ScrollAnchor } from "./useScrollAnchor";
@@ -99,9 +103,9 @@ import { TaskStepsRetryContext } from "./taskSteps/TaskUnits";
 export { CENTER_VIEWS, DETAIL_LEVELS };
 export type { CenterView, DetailLevel };
 
-// buildTimelineItems lebt jetzt in seinem eigenen Modul (Test-Naht: ein Test
-// kann die echte Funktion via Modul-Spy zaehlen, waehrend ChatView rendert —
-// PR #595 Nacharbeit). Re-export, damit Importeure unverändert bleiben.
+// buildTimelineItems now lives in its own module (test seam: a test
+// can count the real function via a module spy while ChatView renders —
+// PR #595 follow-up). Re-export so importers stay unchanged.
 export { buildTimelineItems, ACTIVITY_GROUP_MIN_SIZE } from "./buildTimelineItems";
 export type { TimelineItem } from "./buildTimelineItems";
 
@@ -109,89 +113,65 @@ export type { TimelineItem } from "./buildTimelineItems";
 // view still counts as "at the bottom" — classic chat scroll-lock.
 const SCROLL_LOCK_THRESHOLD_PX = 48;
 
+/** The chat list's "open chat" while a draft is open — matches no row. */
+const DRAFT_OPEN_CHAT = "draft";
+
 /**
- * Wie lange eine Scroll-Geste nachwirkt (ms).
+ * How long a scroll gesture keeps its effect (ms).
  *
- * Grosszuegig, weil iOS nach dem Loslassen bis zu rund zwei Sekunden
- * weiterscrollt, ohne dass ein weiteres Geraete-Ereignis kommt; jeder Scroll
- * innerhalb des Fensters verlaengert es. Entscheidend ist nicht die Laenge,
- * sondern DASS die Bewaffnung ueberhaupt verfaellt: vorher galt sie unbegrenzt
- * weiter, und ein spaetes Bild-/Schrift-Reflow erbte sie.
+ * Generous, because after release iOS keeps scrolling for up to about two
+ * seconds without any further device event; every scroll
+ * inside the window extends it. What matters is not the length
+ * but THAT the arming expires at all: before, it stayed valid
+ * indefinitely, and a late image/font reflow inherited it.
  */
 const GESTURE_TTL_MS = 2500;
 
 /**
- * Trefferflaeche der beiden runden Handy-Knoepfe in der Kopfzeile.
+ * Hit area of the two round phone buttons in the header row.
  *
- * `min-*-touch` sind die 44px-Utilities aus globals.css (DESIGN.md
- * „Mobile-Disziplin: Touch-Targets >= 44px", WCAG 2.5.5). Der SICHTBARE Kreis
- * bleibt 36px und liegt als Kind mittig darin — die zusaetzlichen 8px sind
- * unsichtbar und trotzdem antippbar.
+ * `min-*-touch` are the 44px utilities from globals.css (DESIGN.md
+ * "Mobile discipline: touch targets >= 44px", WCAG 2.5.5). The VISIBLE circle
+ * stays 36px and sits centred inside as a child — the extra 8px are
+ * invisible yet still tappable.
  *
- * `-m-1` (je 4px) ist der Grund, warum der Kopf davon nicht hoeher wird: das
- * negative Aussenmass zieht den 44px-Knopf auf ein Aussenmass von 36px zurueck,
- * die Trefferflaeche ragt in die Polsterung der Kopfzeile hinein statt sie
- * aufzublaehen. Der Kopf bleibt damit bei
- * safe + 16px + 36px + 6px + 1px Linie = safe + 3.6875rem — genau der Wert von
- * `--mobile-chat-topbar-h`, an dem die Handy-Blaetter (Optionen, Kontext) ihre
- * Oberkante ausrichten. Waechst der Kopf, bleibt unter dem Blatt ein Streifen
- * Gespraech stehen. Horizontal gilt dasselbe: der Kreis sitzt exakt dort, wo
- * er vorher sass, die Flaeche reicht nur bis an den Bildschirmrand.
+ * `-m-1` (4px each) is why the header does not get taller from this: the
+ * negative outer margin pulls the 44px button back to an outer size of 36px,
+ * the hit area reaches into the header row's padding instead of
+ * inflating it. The header thus stays at
+ * safe + 16px + 36px + 6px + 1px line = safe + 3.6875rem — exactly the value of
+ * `--mobile-chat-topbar-h`, to which the phone sheets (options, context) align
+ * their top edge. If the header grows, a strip of conversation stays
+ * visible under the sheet. The same holds horizontally: the circle sits exactly where
+ * it sat before, the area only reaches to the screen edge.
  */
 const TOUCH_TARGET = "min-w-touch min-h-touch -m-1";
 
 /**
- * Breiten der Handy-Kopfzeile in px, alle im Browser nachgemessen
- * (Chromium, 390x844, echte JetBrains Mono) — nicht geschaetzt.
+ * Widths of the phone header row in px, all re-measured in the browser
+ * (Chromium, 390x844, real JetBrains Mono) — not estimated.
  *
- * `control` ist das AUSSENMASS eines runden Knopfes: 44px Trefferflaeche
- * minus `-m-1` auf beiden Seiten (siehe `TOUCH_TARGET`).
+ * `control` is the OUTER size of a round button: 44px hit area
+ * minus `-m-1` on both sides (see `TOUCH_TARGET`).
  */
 export const MOBILE_HEADER_METRICS = {
   headerPaddingLeft: 4, // pl-1
   headerPaddingRight: 8, // pr-2
-  control: 36, // Zurueck, Mikrofon, "…"
+  control: 36, // Drawer-Knopf, "…"
   gap: 8, // gap-2
-  badgeEnded: 56, // "beendet" (das laengere der beiden Woerter)
 } as const;
 
-export type HeaderBadge = "none" | "dot" | "live" | "ended";
-
 /**
- * Wie viel Platz die Kopfzeile links und rechts fuer ihre Knoepfe braucht.
- *
- * Vorher stand dort pauschal `px-14` (56px je Seite). Das war zu wenig: die
- * rechte Gruppe belegt mit dem Abzeichen "beendet" 152px, und der Titel lief
- * ihr entgegen — im Browser nachgemessen ragte die Aufgaben-Zeile 50px hinein.
- * Das Abzeichen hat `relative z-10` samt deckendem Hintergrund und malte damit
- * ueber den Namen.
- *
- * BEWUSSTER TAUSCH: die Reservierung ist ASYMMETRISCH, der Name sitzt also
- * mittig im FREIEN Platz und nicht exakt in der Bildmitte. Symmetrisch
- * (2x152px) blieben auf einem 390px-Telefon 86px fuer den Namen uebrig — dann
- * waere "mc-sessions-explore" auf ein paar Zeichen zusammengeschnitten. Den
- * Namen ganz lesen zu koennen wiegt schwerer als optisch exakte Mitte; wer die
- * exakte Mitte will, muss dem Kopf Ballast nehmen (das Abzeichen ist mit bis
- * zu 56px der breiteste Posten).
+ * How much room the header row on a phone needs on the left and right for its buttons.
+ * Since variant A "name only" (operator 01.12.2026) only "…" is on the
+ * right — no state dot, no "ended" word any more (the
+ * status line above the input says that). On the left the drawer button.
  */
-export function headerSideReservation(opts: {
-  hasBack: boolean;
-  badge: HeaderBadge;
-}): { left: number; right: number } {
+export function headerSideReservation(opts: { hasBack: boolean }): { left: number; right: number } {
   const M = MOBILE_HEADER_METRICS;
-  // ADR-099: "live" und "wartet" sind Punkte VOR dem Namen (sie stehen im
-  // Titel-Block, kosten rechts nichts). Rechts bleibt nur das Wort "beendet" —
-  // eine Warnung bleibt ein Wort.
-  const badgeWidth = opts.badge === "ended" ? M.badgeEnded : 0;
   return {
     left: M.headerPaddingLeft + (opts.hasBack ? M.control : 0),
-    // Mikrofon + "…" stehen immer, "beendet" nur manchmal.
-    right:
-      M.headerPaddingRight +
-      M.control +
-      M.gap +
-      M.control +
-      (badgeWidth > 0 ? M.gap + badgeWidth : 0),
+    right: M.headerPaddingRight + M.control,
   };
 }
 
@@ -266,22 +246,22 @@ function TimelineSkeleton() {
 }
 
 /**
- * Welches Ereignis „von aussen" gerade lebt: das juengste mit bekannter
- * Herkunft, und nur solange der Agent arbeitet. Nur dessen Motiv bewegt sich
- * (EventCard/Motif) — ein Verlauf voller kreisender Ringe waere Laerm, ein
- * einzelnes sagt „daran ist er gerade dran". Sobald der Agent still steht,
- * steht auch das Motiv.
+ * Which event "from outside" is currently alive: the most recent one with a known
+ * origin, and only while the agent is working. Only its motif moves
+ * (EventCard/Motif) — a history full of circling rings would be noise, a
+ * single one says "it is working on this right now". As soon as the agent stands still,
+ * the motif stands still too.
  */
 export function liveEventUuid(events: TimelineChatEvent[], status: StateEvent["status"] | null): string | null {
   if (status !== "working") return null;
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i];
     if (ev.kind !== "message") continue; // Werkzeuge/Denken = der Agent arbeitet daran
-    // Die erste Nachricht von hinten entscheidet: ist es eine Ereignis-Karte,
-    // arbeitet der Agent gerade an ihr. Alles andere (Antwort, Operator-Text)
-    // heisst: das Ereignis ist beantwortet — es darf nicht mehr pulsieren.
-    // omp schreibt die Aufgaben-Nachricht erst am Zug-Ende ins Transcript;
-    // ohne diese Regel pulsierte waehrend des Zugs die VORIGE Aufgabe (04.09.).
+    // The first message from the end decides: if it is an event card,
+    // the agent is working on it right now. Anything else (answer, operator text)
+    // means: the event has been answered — it must no longer pulse.
+    // omp writes the task message to the transcript only at the end of the turn;
+    // without this rule the PREVIOUS task pulsed during the turn (04.09.).
     return ev.role === "teammate" && ev.source ? ev.uuid : null;
   }
   return null;
@@ -292,12 +272,19 @@ function renderTimelineEvent(
   detailLevel: DetailLevel,
   showModel = false,
   live = false,
+  flash = false,
 ) {
   switch (ev.kind) {
     case "notification":
       return <NotificationRow key={ev.uuid} ev={ev} />;
     case "message":
-      return <ChatMessage key={ev.uuid} ev={ev} showModel={showModel} live={live} />;
+      // `data-msg-uuid`: the search palette's jump finds the row by it
+      // (messageJump.ts); `data-jump-flash` marks it for a moment.
+      return (
+        <div key={ev.uuid} data-msg-uuid={ev.uuid} data-jump-flash={flash ? "true" : undefined} className="chat-jump-target">
+          <ChatMessage ev={ev} showModel={showModel} live={live} />
+        </div>
+      );
     case "tool":
       // toolUseId ?? uuid: parallel tool calls in one assistant turn share
       // the turn's uuid but carry distinct toolUseIds (useChatStream.ts).
@@ -356,12 +343,12 @@ interface ChatViewProps {
   workingOn?: WorkingOn | null;
   /** Lets the mobile options sheet open the side panels. Omitted = no Panels
    *  section in the sheet. */
-  onOpenPanel?: (panel: PanelKind) => void;
+  onOpenPanel?: (panel: PanelId) => void;
   /** The side panel open next to the chat (desktop header buttons, ADR-099). */
-  activePanel?: PanelKind | null;
+  activePanel?: PanelId | null;
   /** Present = the desktop header shows the changes / browser buttons; the
    *  page passes it only where a panel column exists (agent chats). */
-  onTogglePanel?: (panel: PanelKind | null) => void;
+  onTogglePanel?: (panel: PanelId | null) => void;
   /** The run that superseded `head`'s own `needs_you` question (a later run
    *  on the same task, `lib/heads.ts::newerHeadRunIdFor`) — when set,
    *  `HeadChatFooter` shows a link to it instead of the answer field
@@ -381,6 +368,16 @@ interface ChatViewProps {
    *  visible): the agent's own chat shows, and the page drops `&chat=` so
    *  the URL never names a chat the screen does not show. */
   onChatMissing?: () => void;
+  /** The URL's message jump (`&msg=…`, messageJump.ts) is done — jumped,
+   *  or said why not: the page drops the one-shot parameters. */
+  onJumpDone?: () => void;
+  /** "New chat" draft (concept P4): an empty chat that does not exist yet.
+   *  `agent` is the chip's agent (null while nobody alive can be offered).
+   *  No history, no stream, no task rows; the header says "New chat" and
+   *  the chip sits above the composer. The first send goes to `onSend`,
+   *  which makes the chat and moves the page on to it; a rejection hands
+   *  the text back to the composer. */
+  draft?: { chip: React.ReactNode; onSend: (text: string) => Promise<void> } | null;
 }
 
 export function ChatView({
@@ -403,10 +400,13 @@ export function ChatView({
   onSelectHeadRun,
   onOpenChat,
   onChatMissing,
+  onJumpDone,
+  draft = null,
 }: ChatViewProps) {
   const t = useTranslations("sessions");
   const tCockpit = useTranslations("cockpit");
   const tComms = useTranslations("comms");
+  const locale = useLocale();
   /** Typing into a live session (text, keys, approvals, effort) is admin-only
    *  on the backend — non-admins read the transcript without a composer. */
   const isAdmin = useIsAdmin();
@@ -427,7 +427,7 @@ export function ChatView({
   // ADR-100 §4: "N reachable" in the header opens the directory sheet.
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directory = useCommsDirectory(!!agent && !head);
-  /** Text eines zurueckgeholten Steers, der noch einmal bearbeitet werden soll. */
+  /** Text of a retrieved steer that is to be edited once more. */
   const [composerPrefill, setComposerPrefill] = useState<{ text: string; at: number } | null>(null);
   /** A reply quoted from the transcript (chatQuote.ts) — appended, never sent. */
   const [composerQuote, setComposerQuote] = useState<{ text: string; at: number } | null>(null);
@@ -456,20 +456,40 @@ export function ChatView({
   // Only for the agent the URL names: a pick in the list on the desktop
   // changes the agent without touching the URL.
   const chatParam =
-    !head && agent && searchParams?.get("agent") === agent.id ? searchParams.get("chat") || null : null;
+    !head && !draft && agent && searchParams?.get("agent") === agent.id ? searchParams.get("chat") || null : null;
+  // A search hit to jump to (`&msg=…`), only for the agent the URL names.
+  const urlNamesAgent = !head && !draft && !!agent && searchParams?.get("agent") === agent.id;
+  const jump = urlNamesAgent ? jumpOf(searchParams) : null;
+  const jumpKey = jump ? `${jump.eventId}|${jump.chatId ?? ""}|${jump.sessionId ?? ""}` : null;
+  // The hit lies before what the chat shows (an earlier session, or older
+  // than the loaded page): that part of the chat is read from the record,
+  // read only, until "Back to the latest".
+  const [earlier, setEarlier] = useState<{ chatId: string; sessionId: string; around: string } | null>(null);
+  const earlierStream = useRecordChat(earlier?.chatId ?? null, false, {
+    sessionId: earlier?.sessionId ?? null,
+    around: earlier?.around ?? null,
+  });
+  // The chat's own record read stays the last call of the hook (tests pin it).
   const recordStream = useRecordChat(chatParam);
   const furtherChat = chatParam != null && !recordStream.disabled && !recordStream.missing;
   const chatMissing = chatParam != null && recordStream.missing;
   useEffect(() => {
     if (chatMissing) onChatMissing?.();
   }, [chatMissing, onChatMissing]);
-  const streamEnabled = hasTranscript && !!agent && !head && !furtherChat;
+  const streamEnabled = hasTranscript && !!agent && !head && !furtherChat && !draft;
   // The chat list marks this chat's own row while it is open.
   useEffect(() => {
     if (!furtherChat || !chatParam) return;
     setOpenChat(chatParam);
     return () => setOpenChat(null);
   }, [furtherChat, chatParam]);
+  // A draft is no row yet: no row of the list is marked while it is open.
+  const isDraft = !!draft;
+  useEffect(() => {
+    if (!isDraft) return;
+    setOpenChat(DRAFT_OPEN_CHAT);
+    return () => setOpenChat(null);
+  }, [isDraft]);
   // Its name in the header: the same words as its row ("Cody · chat 2").
   const furtherTitle = useMemo(
     () =>
@@ -478,9 +498,9 @@ export function ChatView({
         : null,
     [furtherChat, agent, chatParam, recordStream.recordChats, tCockpit],
   );
-  // Klick daneben oder Escape schliesst das ⋯-Menue. Ohne das bliebe es
-  // offen stehen, waehrend man laengst woanders arbeitet — dasselbe Muster
-  // wie beim Modell-Waehler im Composer.
+  // A click outside or Escape closes the ⋯ menu. Without it, it would
+  // stay open while you are long since working elsewhere — same pattern
+  // as the model picker in the composer.
   useEffect(() => {
     if (!detailOpen) return;
     function onPointerDown(e: PointerEvent) {
@@ -505,7 +525,9 @@ export function ChatView({
   // stale subscription open.
   const agentStream = useChatStream(head ? null : agent?.id ?? null, streamEnabled);
   const headStream = useHeadTranscript(head?.run_id ?? null, head?.state ?? null);
-  const stream = head ? headStream : furtherChat ? recordStream : agentStream;
+  // A draft has no history yet: the record hook without a chat id is an
+  // empty, quiet stream that still carries the echo of the first send.
+  const stream = head ? headStream : earlier ? earlierStream : furtherChat || draft ? recordStream : agentStream;
   const voiceCallActive = useVoiceLiveActive(head ? null : agent?.id);
   const headMeta = useHeadTranscriptMeta(head?.run_id ?? null);
 
@@ -529,22 +551,22 @@ export function ChatView({
   // transcript, a runtime 404 from the history fetch forces terminal mode
   // the same way a known-no-transcript agent (Hermes/Jarvis) does — no
   // separate dead-end empty-state screen, the toggle just can't reach "chat".
-  const canChat = furtherChat || (hasTranscript && !isNoTranscriptError(stream.error));
-  // Ein ACP-Agent (`headless_chat`) hat keinen zweiten Kopf: die TUI in
-  // tmux-Fenster 0 faehrt nichts, was der Operator hier tippt. Der Umschalter
-  // entfaellt darum — und mit ihm der gespeicherte `centerView`, der sonst
-  // einen Agenten stumm im toten Terminal parken wuerde (ein „terminal" aus
-  // einer frueheren Sitzung ueberlebt in localStorage).
+  const canChat = furtherChat || !!draft || (hasTranscript && !isNoTranscriptError(stream.error));
+  // An ACP agent (`headless_chat`) has no second head: the TUI in
+  // tmux window 0 drives nothing of what the operator types here. The switcher
+  // is therefore dropped — and with it the stored `centerView`, which would otherwise
+  // silently park an agent in the dead terminal (a "terminal" from
+  // an earlier session survives in localStorage).
   //
-  // Der Tiefenlink bleibt: `?view=terminal` ist die bewusste Ausnahme, mit der
-  // Betrieb/Health die Konsole weiterhin erreicht (Spec
-  // docs/specs/chat-over-acp.md, Nicht-Ziele).
+  // The deep link stays: `?view=terminal` is the deliberate exception with which
+  // operations/health still reach the console (spec
+  // docs/specs/chat-over-acp.md, non-goals).
   const headlessChat = !!agent?.headless_chat;
   const terminalDeepLink = searchParams?.get("view") === "terminal";
   // A head never has a terminal (ADR-085 Nachtrag 2026-10-04 §4: files only,
   // no tmux) — forced to "chat" ahead of every other rule below, including
   // `!canChat`, which otherwise exists precisely to FALL BACK to terminal.
-  const effectiveView: CenterView = head
+  const effectiveView: CenterView = head || draft
     ? "chat"
     : !canChat
       ? "terminal"
@@ -552,13 +574,13 @@ export function ChatView({
         ? (terminalDeepLink ? "terminal" : "chat")
         : centerView;
 
-  /* useMemo mit Grund: ein preview-Tick (alle 0.3 s ein replace-me-Event)
-     erzeugt ein neues `stream`-Objekt, veraendert aber `events` nicht. Ohne
-     Memo liefen filter + buildTimelineItems über den ganzen Verlauf bei JEDEM
-     Tick — bei einem grossen Transkript blockte das den Main-Thread so lange,
-     dass die Ansicht sprang (Mark: "der chat bewegt sich die ganze zeit").
-     `visibleEvents`-Identitaet kommt aus dem Reducer (bei preview unveraendert),
-     deshalb ist hier events die Abhaengigkeit, nicht das stream-Objekt. */
+  /* useMemo on purpose: a preview tick (a replace-me event about every 0.1 s)
+     makes a new `stream` object but leaves `events` unchanged. Without the
+     memo, filter + buildTimelineItems ran over the whole history on EVERY
+     tick — with a large transcript that blocked the main thread long enough
+     for the view to jump ("the chat keeps moving"). `visibleEvents` identity
+     comes from the reducer (unchanged on a preview), so `events` is the
+     dependency here, not the stream object. */
   const visibleEvents = useMemo(
     () => filterByDetailLevel(stream.events, detailLevel),
     [stream.events, detailLevel],
@@ -574,7 +596,7 @@ export function ChatView({
   // every other agent renders at once, exactly as before.
   const agentId = agent?.id ?? null;
   // A further chat holds no tasks — they run beside the agent's own chat.
-  const taskGateOn = !head && !!agent && agent.tasks_in_own_session === true && streamEnabled;
+  const taskGateOn = !head && !!agent && agent.tasks_in_own_session === true && streamEnabled && !earlier;
   const chatOnScreen = effectiveView === "chat" && voiceOnScreen;
   // A chat-state flip asks for the stubs at once (inside the hook): a task
   // delivered to an idle agent must not wait for the 60 s idle poll.
@@ -789,6 +811,21 @@ export function ChatView({
       }),
     [stream.state, tasksApply, chatTasks.settled, chatTasks.error, liveTask, reviewRun],
   );
+  // The chat's pair, named once: the model in the composer chip (the box in
+  // its tooltip), the speed in the subline under the title. A further chat
+  // runs its own pair (its record row); the agent's chat follows the agent.
+  const recordRow = furtherChat && chatParam ? recordStream.recordChats.find((c) => c.id === chatParam) ?? null : null;
+  const pairRuntimeId = head || draft ? null : (recordRow?.runtimeId ?? agent?.runtime_id ?? null);
+  const turnRunning = isTurnRunning(statusState, stream.awaitingResponse);
+  const chatBox = useChatBox(pairRuntimeId, turnRunning);
+  const pairModel = chatModelId({
+    usageModel: stream.usage?.model,
+    capabilitiesModel: stream.capabilities?.model,
+    chatModel: furtherChat ? recordStream.chatModel ?? recordRow?.model : null,
+    agentModel: agent?.model,
+    runtimeModel: chatBox.runtimeModel,
+  });
+  const chatSpeed = chatBox.tps != null ? { tps: chatBox.tps, live: chatBox.live } : null;
   // The first moments of a chat: no state frame yet is "loading", not
   // "unknown" (round-4 t1 NICE-2) — for FIRST_STATE_GRACE_MS per agent.
   const [firstStateGraceOver, setFirstStateGraceOver] = useState(false);
@@ -824,8 +861,8 @@ export function ChatView({
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-    // Basis fuer handleScroll gleich mitfuehren: ohne sie kann das erste
-    // Scroll-Ereignis nicht sagen, ob sich Hoehe oder Ansicht geaendert hat.
+    // Carry the base for handleScroll along too: without it the first
+    // scroll event cannot tell whether height or view changed.
     lastMetricsRef.current = { top: el.scrollTop, height: el.scrollHeight };
   }, [
     stream.events,
@@ -883,41 +920,40 @@ export function ChatView({
     // the first run finds no element — and nothing else re-runs this effect.
   }, [stickToBottom, effectiveView]);
 
-  // Das Mitlaufen wird NUR durch eine echte Geste beendet — nie durch ein
-  // Scroll-Ereignis allein (Operator-Befund 20.08.2026: "beginnt ganz am
-  // Anfang des Gespraechs").
+  // Following is ended ONLY by a real gesture — never by a
+  // scroll event alone (operator finding 20.08.2026: "starts at the very
+  // beginning of the conversation").
   //
-  // Warum die Unterscheidung noetig ist: Zuerst rendern nur die letzten
-  // ``INITIAL_RENDER_WINDOW`` Eintraege, einen Frame spaeter mounten ALLE —
-  // und zwar OBERHALB des Sichtfensters. Die Hoehe springt dabei von ein paar
-  // hundert auf mehrere tausend Pixel, ``scrollTop`` bleibt stehen, und der
-  // Browser feuert fuer diesen Umbruch ein ``scroll``-Ereignis. Das sah
-  // vorher exakt aus wie "der Nutzer hat hochgescrollt": der Abstand zum Ende
-  // war riesig, das Mitlaufen wurde abgeschaltet, und der Effekt, der ans Ende
-  // gesprungen waere, fand es bereits aus vor. Ergebnis: die Ansicht stand am
-  // Anfang einer langen Historie. Ein Wettlauf — darum trat er bei kurzen
-  // Verlaeufen nie auf und wurde mit jedem gewachsenen Gespraech schlimmer.
+  // Why the distinction is needed: first only the last ``INITIAL_RENDER_WINDOW``
+  // entries render, one frame later ALL mount — and
+  // ABOVE the viewport. The height jumps from a few
+  // hundred to several thousand pixels, ``scrollTop`` stays put, and the
+  // browser fires a ``scroll`` event for this reflow. That used to look exactly like "the user
+  // scrolled up": the distance to the end was huge, following was switched off,
+  // and the effect that would have jumped to the end found it already off. Result: the view stood at the
+  // start of a long history. A race — so it never occurred with short
+  // histories and got worse with every conversation that grew.
   //
-  // Ein Scroll-Ereignis kann diese Frage grundsaetzlich nicht beantworten:
-  // Layout-Umbrueche und Nutzer-Gesten erzeugen dasselbe Ereignis. Also wird
-  // die Absicht dort gelesen, wo sie eindeutig ist — am Eingabegeraet.
-  // Zwei Loecher im ersten Anlauf (Review 20.08.2026), beide hier behoben:
+  // A scroll event cannot answer this question in principle:
+  // layout reflows and user gestures produce the same event. So
+  // the intent is read where it is unambiguous — at the input device.
+  // Two holes in the first attempt (review 20.08.2026), both fixed here:
   //
-  // 1. `onPointerDown` bewaffnete die Geste bei JEDEM Antippen — Nachricht
-  //    antippen zum Kopieren, "Mehr anzeigen", Fehlgriff. Abgeraeumt wurde nur
-  //    im `atBottom`-Zweig. Einmal bewaffnet, galt der naechste layoutbedingte
-  //    Scroll wieder als Geste. Jetzt zaehlt erst eine BEWEGUNG bei gedruecktem
-  //    Zeiger, und die Bewaffnung VERFAELLT.
-  // 2. Ein Scroll OHNE Geste liess das Mitlaufen an — auch wenn die Ansicht
-  //    dabei wirklich woanders hinsprang (Seitensuche im Browser,
-  //    `scrollIntoView`, wiederhergestellte Scroll-Position). Beim naechsten
-  //    Ereignis wurde der Operator vom Text weggerissen, den er gerade las.
+  // 1. `onPointerDown` armed the gesture on EVERY tap — tapping a message
+  //    to copy it, "show more", a mis-tap. Cleanup happened only
+  //    in the `atBottom` branch. Once armed, the next layout-induced
+  //    scroll counted as a gesture again. Now only a MOVEMENT with the pointer
+  //    held counts, and the arming EXPIRES.
+  // 2. A scroll WITHOUT a gesture left following on — even if the view
+  //    really jumped elsewhere (in-browser page search,
+  //    `scrollIntoView`, restored scroll position). On the next
+  //    event the operator was torn away from the text they were reading.
   //
-  // Der zweite Punkt ist ohne Eingabegeraet entscheidbar, und zwar sicherer als
-  // ueber Gesten: ein Layout-Umbruch aendert die HOEHE (der Inhalt waechst
-  // oberhalb, `scrollTop` bleibt stehen), eine verschobene Ansicht aendert den
-  // SCROLLTOP bei gleicher Hoehe. Nur waehrend laufender Ausgabe aendert sich
-  // beides gleichzeitig — dort entscheidet weiterhin die Geste.
+  // The second point can be decided without an input device, and more safely than
+  // via gestures: a layout reflow changes the HEIGHT (content grows
+  // above, `scrollTop` stays put), a moved view changes the
+  // SCROLLTOP at the same height. Only during running output do both change
+  // at the same time — there the gesture still decides.
   const userDrivingUntilRef = useRef(0);
   const pointerDraggingRef = useRef(false);
   const lastMetricsRef = useRef<{ top: number; height: number } | null>(null);
@@ -926,10 +962,10 @@ export function ChatView({
     userDrivingUntilRef.current = Date.now() + GESTURE_TTL_MS;
   }
 
-  // Nur gedrueckte Bewegung ist eine Scroll-Absicht. Ein Antippen erzeugt
-  // `pointerdown` ohne nennenswerte Bewegung und darf nichts bewaffnen; die
-  // Rollbalken-Geste mit der Maus erzeugt weder `wheel` noch `touchmove` und
-  // muss trotzdem zaehlen.
+  // Only pressed movement is a scroll intent. A tap produces
+  // `pointerdown` without noticeable movement and must not arm anything; the
+  // scrollbar gesture with the mouse produces neither `wheel` nor `touchmove` and
+  // must count anyway.
   function handlePointerDown() {
     pointerDraggingRef.current = true;
   }
@@ -951,8 +987,8 @@ export function ChatView({
     const distanceFromBottom = height - top - el.clientHeight;
     const atBottom = distanceFromBottom < SCROLL_LOCK_THRESHOLD_PX;
 
-    // Zurueck ans Ende gilt immer — egal wodurch. Wer unten steht, will
-    // mitlaufen, und die Geste ist damit beendet.
+    // Back at the end always counts — no matter how. Whoever is at the bottom wants to
+    // follow, and the gesture is thereby ended.
     if (atBottom) {
       userDrivingUntilRef.current = 0;
       setStick(true);
@@ -961,15 +997,15 @@ export function ChatView({
 
     const gesture = Date.now() < userDrivingUntilRef.current;
     if (gesture) {
-      // Nachlauf: iOS scrollt nach dem Loslassen bis zu ~2s weiter, ohne dass
-      // ein weiteres Geraete-Ereignis kommt. Jeder Scroll waehrend einer noch
-      // gueltigen Geste haelt sie am Leben.
+      // Trailing effect: iOS keeps scrolling for up to ~2s after release without
+      // any further device event. Every scroll during a still
+      // valid gesture keeps it alive.
       markUserDriving();
       setStick(false);
       return;
     }
 
-    // Ohne Geste: nur eine verschobene ANSICHT zaehlt, kein Hoehensprung.
+    // Without a gesture: only a moved VIEW counts, not a height jump.
     const heightChanged = previous != null && previous.height !== height;
     const viewMoved = previous != null && previous.top !== top;
     if (viewMoved && !heightChanged) setStick(false);
@@ -991,17 +1027,27 @@ export function ChatView({
         quote={composerQuote}
         placeholder={liveTask ? t("messagePlaceholderTaskRunning") : undefined}
         sessionLive={aliveness !== "ended"}
-        /* Nur die Docker-tmux-Bruecke liefert echten Pane-Text; Host-Agenten
-         * (Boss/Hermes/Jarvis) haben diesen Kanal nicht — dort ist "arbeitet"
-         * nie widerlegbar, also bleibt Stop erreichbar.
-         * Ausnahme ACP (`headless_chat`): dort meldet das Protokoll
-         * selbst, ob ein Zug laeuft — "Bereit" ist dann belegt, und
-         * ein Stopp-Quadrat neben "Bereit" war falsch (Operator-
-         * Bilder 18.11.2026, auch auf main). */
+        /* Only the Docker tmux bridge delivers real pane text; host agents
+         * (non-Docker agents) do not have this channel — there "working" is
+         * never refutable, so Stop stays reachable.
+         * Exception ACP (`headless_chat`): there the protocol itself
+         * reports whether a turn is running — "Ready" is then proven, and
+         * a stop square next to "Ready" was wrong (operator
+         * images 18.11.2026, also on main). */
         paneObservable={agent.agent_runtime === "cli-bridge" || headlessChat}
         capabilities={stream.capabilities}
+        boundModel={pairModel}
+        boxName={chatBox.box}
+        // A further chat offers a model choice only when its own stream
+        // reports one (capability, never a harness name — PRINCIPLES §3.4);
+        // otherwise the chip just names the model.
+        modelReadOnly={furtherChat && !stream.capabilities?.modelOptions?.length}
+        chipSlot={draft?.chip ?? null}
+        // Model and effort belong to the agent's running session, not to a
+        // chat that does not exist yet.
+        noEffort={!!draft}
         modeSlot={
-          headlessChat && !furtherChat ? (
+          headlessChat && !furtherChat && !draft ? (
             <ModeChip
               agentId={agent.id}
               capabilities={stream.capabilities}
@@ -1013,15 +1059,24 @@ export function ChatView({
             />
           ) : null
         }
-        // The tab bar sits under the chat on the phone now
-        // (variant C) and owns the home-indicator strip.
-        barBelow
       />
     );
   }
 
   function handleSend(text: string) {
     if (!agent) return;
+    if (draft) {
+      // The chat is made on this first send (P4): the page creates it,
+      // sends, and opens it. Until then the line stands here as an echo;
+      // a refusal takes it back into the composer.
+      jumpToBottom();
+      stream.echoSent(text, false);
+      draft.onSend(text).catch(() => {
+        stream.echoFailed(text);
+        setComposerPrefill({ text, at: Date.now() });
+      });
+      return;
+    }
     // Echo BEFORE the request: the bubble and the scroll happen in this frame,
     // not a second later when the tailer has polled the transcript. The request
     // failing removes the echo again — an echo that outlived a failed send would
@@ -1140,16 +1195,16 @@ export function ChatView({
     api.chat.sendKeys(agent.id, [key]).catch(() => notify.error(t("answerFailed")));
   }
 
-  /* Einmal je Verlauf, nicht je Karte: die Zuordnung laeuft ueber ALLE
-     Ereignisse (nicht nur die sichtbaren), damit ein in "Kompakt"
-     ausgeblendetes Werkzeug keinen Lauf freigibt, der einem spaeteren
-     Aufruf faelschlich zufiele. */
+  /* Once per history, not per card: the assignment runs over ALL
+     events (not only the visible ones), so that a tool hidden in "Compact"
+     does not release a run that would wrongly fall to a later
+     call. */
   const runMatches = useMemo(
     () => matchRuns(stream.events, stream.subagentRuns),
     [stream.events, stream.subagentRuns],
   );
-  /* Meldungen, die zu einem Werkzeugaufruf gehoeren, werden in dessen Karte
-     gezeigt — nicht zusaetzlich als eigene Zeile daneben. */
+  /* Messages that belong to a tool call are shown in its card
+     — not additionally as their own row beside it. */
   /* Every observed end of a helper (reports, idle team members) — the
      helpers line reads its "3 working" from these, over ALL events so a
      detail level that hides reports never freezes a helper at "working". */
@@ -1161,14 +1216,14 @@ export function ChatView({
     [stream.state, stream.events, stream.todos],
   );
 
-  // "Nach unten"-Knopf (S7): neu ist, was eine NEUERE Zeit traegt als das
-  // Neueste beim Loslassen — Chat-Eintraege, Aufgaben-Schritte und Echos.
-  // Keine Laengen-Differenz: eine spaet eintreffende Seite alter Schritte
-  // oder ein geteiltes Kapitel aendert die Laenge, ohne dass etwas neu ist.
+  // "Scroll down" button (S7): new is whatever carries a NEWER time than
+  // the newest at release — chat entries, task steps and echoes.
+  // No length difference: a late-arriving page of old steps
+  // or a split chapter changes the length without anything being new.
   const newestAtUnstickRef = useRef<{ server: number | null; echo: number } | null>(null);
   useEffect(() => {
     newestAtUnstickRef.current = stickToBottom ? null : { server: merged.newestTs, echo: Date.now() };
-    // Nur beim Umschalten einfrieren, nicht bei jedem neuen Eintrag.
+    // Freeze only on toggling, not on every new entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stickToBottom]);
   const unstick = newestAtUnstickRef.current;
@@ -1212,17 +1267,20 @@ export function ChatView({
     return () => observer.disconnect();
   }, [liveTaskId, merged, gateReady, effectiveView]);
 
-  // Was der Agent GERADE tut, aus dem Transkript statt vom Bildschirm
-  // (Befund 10.09.2026): der Tailer sendet ein Werkzeug-Ereignis sofort beim
-  // Aufruf (result null) und noch einmal, sobald das Ergebnis da ist. Ist das
-  // letzte Ereignis ein Werkzeug ohne Ergebnis, laeuft es jetzt.
+  // What the agent is doing RIGHT NOW, from the transcript instead of the screen
+  // (finding 10.09.2026): the tailer sends a tool event immediately on
+  // call (result null) and once more as soon as the result is there. If the
+  // last event is a tool without a result, it is running now.
   const activity = useMemo(() => {
     const last = stream.events[stream.events.length - 1];
     if (last && last.kind === "tool" && last.result == null && !last.sidechain) {
-      return { title: last.title };
+      return { title: last.title, key: toolKey(last) };
     }
     return null;
   }, [stream.events]);
+  // The same open tool, for the rows: it (and its group) shimmers while the
+  // agent works on it (chat elements redesign 01.12.2026).
+  const runningToolKey = activity && stream.state?.status === "working" ? activity.key : null;
 
   // Fallback for `HeadChatFooter`'s "needs you" question: `run.question`
   // (question.md) is the real answer, but the rare run that ended before
@@ -1269,6 +1327,97 @@ export function ChatView({
     lastMetricsRef.current = { top: el.scrollTop, height: el.scrollHeight };
     setStick(true);
   }
+
+  // ── Jump to a search hit (`&msg=…`, messageJump.ts) ──────────────────────
+  // 1. Ask the record which row the hit is (its rendered uuid, its session).
+  // 2. Once the chat is drawn, look for the row; found → into view, marked.
+  // 3. Not on screen → read that part of the chat from the record (read
+  //    only) and look again; still not there → say so, quietly.
+  // Every outcome ends with `onJumpDone` (the page drops the parameters).
+  const [jumpTarget, setJumpTarget] = useState<
+    { uuid: string; chatId: string; sessionId: string | null; eventId: string; stage: "shown" | "earlier" } | null
+  >(null);
+  const [flashUuid, setFlashUuid] = useState<string | null>(null);
+  const onJumpDoneRef = useRef(onJumpDone);
+  onJumpDoneRef.current = onJumpDone;
+  const jumpFailed = useCallback(() => {
+    notify.info(t("jumpNotReachable"));
+    onJumpDoneRef.current?.();
+  }, [t]);
+  useEffect(() => {
+    if (!jump || !jumpKey) return;
+    const chatId = jump.chatId ?? chatParam;
+    setJumpTarget(null);
+    setEarlier(null);
+    if (!chatId) {
+      jumpFailed();
+      return;
+    }
+    let gone = false;
+    findRecordMessage(chatId, jump.eventId, jump.sessionId)
+      .then((found) => {
+        if (gone) return;
+        if (!found) return jumpFailed();
+        setJumpTarget({ uuid: found.uuid, chatId, sessionId: found.sessionId, eventId: jump.eventId, stage: "shown" });
+      })
+      .catch(() => {
+        if (!gone) jumpFailed();
+      });
+    return () => {
+      gone = true;
+    };
+    // `jumpKey` names the jump; the object itself is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpKey]);
+
+  const jumpReady = !!jumpTarget && !stream.loading && gateReady && renderAll && effectiveView === "chat";
+  useEffect(() => {
+    if (!jumpTarget || !jumpReady) return;
+    const box = scrollRef.current;
+    const row = box?.querySelector<HTMLElement>(`[data-msg-uuid="${CSS.escape(jumpTarget.uuid)}"]`) ?? null;
+    if (row && box) {
+      // Off the bottom first: the follow effects must not pull the view
+      // back down under the reader.
+      userDrivingUntilRef.current = 0;
+      setStick(false);
+      row.scrollIntoView({ block: "center", behavior: "auto" });
+      lastMetricsRef.current = { top: box.scrollTop, height: box.scrollHeight };
+      setFlashUuid(jumpTarget.uuid);
+      setJumpTarget(null);
+      onJumpDoneRef.current?.();
+      return;
+    }
+    if (jumpTarget.stage === "shown" && jumpTarget.sessionId) {
+      setEarlier({ chatId: jumpTarget.chatId, sessionId: jumpTarget.sessionId, around: jumpTarget.eventId });
+      setJumpTarget({ ...jumpTarget, stage: "earlier" });
+      return;
+    }
+    setJumpTarget(null);
+    setEarlier(null);
+    jumpFailed();
+  }, [jumpTarget, jumpReady, stream.events, setStick, jumpFailed]);
+
+  useEffect(() => {
+    if (!flashUuid) return;
+    const id = setTimeout(() => setFlashUuid(null), JUMP_FLASH_MS);
+    return () => clearTimeout(id);
+  }, [flashUuid]);
+
+  /** Leaves the earlier part for the chat as it is now, at its end. */
+  function leaveEarlier() {
+    setEarlier(null);
+    setJumpTarget(null);
+    setStick(true);
+  }
+  // When the earlier part starts: its first row's time.
+  const earlierFrom = useMemo(() => {
+    if (!earlier) return null;
+    const first = earlierStream.events.find((ev) => typeof (ev as { ts?: unknown }).ts === "string");
+    const ms = first ? Date.parse((first as { ts: string }).ts) : NaN;
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  }, [earlier, earlierStream.events, locale]);
+
   const modelBadges = modelBadgeUuids(visibleEvents);
   const liveUuid = liveEventUuid(visibleEvents, stream.state?.status ?? null);
   // The inline "files changed" row stands under the latest answer only (its
@@ -1306,24 +1455,8 @@ export function ChatView({
     () => (canSend ? (text: string) => setComposerQuote({ text, at: Date.now() }) : null),
     [canSend],
   );
-  // Welches Abzeichen die Kopfzeile gerade zeigt — dieselbe Bedingung wie
-  // unten im JSX, hier einmal als Wert, damit die Platzberechnung nicht raet.
-  // "active" comes from the transcript's age (written < 60 s ago); the status
-  // line from the live state. Right after a reply the two disagreed — "live"
-  // in the header, "Bereit" below — and seconds later the same state showed
-  // the dot (round-1 NICE-2). A chat the status line calls ready gets the dot.
-  // Round 4 (t1 NICE-1/4): from the state the status line shows, not the raw
-  // probe — that one kept "live" 12.9 s over a line that said "Ready".
-  const badgeAliveness = headerAliveness(aliveness, statusState);
-  const headerBadge: HeaderBadge = !(canChat && stream.session)
-    ? "none"
-    : badgeAliveness === "idle"
-      ? "dot"
-      : badgeAliveness === "active"
-        ? "live"
-        : "ended";
   // Start of the running turn = the operator's last message in the
-  // transcript; the header subline counts "working for …" from there.
+  // transcript; the status line counts "for …" from there.
   const turnStartedAt = useMemo(() => {
     for (let i = stream.events.length - 1; i >= 0; i--) {
       const ev = stream.events[i];
@@ -1331,9 +1464,9 @@ export function ChatView({
     }
     return null;
   }, [stream.events]);
-  // Die Beschriftung der aktuellen Stufe kommt aus dem Katalog, nicht aus der
-  // Liste selbst (chatOptions.ts fuehrt nur Schluessel) — sonst stuende hier
-  // wieder ein deutsches Wort in der englischen Oberflaeche.
+  // The label of the current level comes from the catalogue, not from the
+  // list itself (chatOptions.ts only carries keys) — otherwise a German word
+  // would again stand here in the English interface.
   const currentDetailLabel = t(
     DETAIL_LEVELS.find((d) => d.key === detailLevel)?.labelKey ?? "detailNormal"
   );
@@ -1350,6 +1483,23 @@ export function ChatView({
   const newChatEmpty =
     furtherChat && gateReady && !stream.loading && merged.entries.length === 0 && stream.pendingEchoes.length === 0;
   const focusedNewChat = useRef<string | null>(null);
+  // The draft opens ready to type, once (the keyboard comes up on the phone
+  // where the browser allows a focus outside a tap).
+  const draftOn = !!draft;
+  useEffect(() => {
+    if (!draftOn) return;
+    rootRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+  }, [draftOn]);
+  // The chat a draft became shows the draft's first line as its own echo
+  // until the record (or the transcript) confirms it — no blink between the
+  // two screens. Taken once per mount.
+  const handoffKey = draft || head || !agent ? null : furtherChat && chatParam ? chatParam : streamEnabled ? `agent:${agent.id}` : null;
+  const echoSentRef = useRef(stream.echoSent);
+  echoSentRef.current = stream.echoSent;
+  useEffect(() => {
+    if (!handoffKey) return;
+    for (const text of takeHandedMessages(handoffKey)) echoSentRef.current(text, false);
+  }, [handoffKey]);
   useEffect(() => {
     if (!newChatEmpty || !chatParam || focusedNewChat.current === chatParam) return;
     focusedNewChat.current = chatParam;
@@ -1424,6 +1574,7 @@ export function ChatView({
                   detailLevel,
                   modelBadges.has(item.event.uuid),
                   item.event.uuid === liveUuid,
+                  item.event.uuid === flashUuid,
                 );
                 if (item.event.uuid !== latestAnswerUuid || !agent || !onOpenPanel) return row;
                 return (
@@ -1432,10 +1583,32 @@ export function ChatView({
                     <ChatChangesInline
                       agentId={agent.id}
                       working={stream.state?.status === "working"}
-                      onOpen={() => onOpenPanel("diff")}
+                      onOpen={() => onOpenPanel(CHANGES_PANEL)}
                     />
                   </Fragment>
                 );
+  }
+
+  if (!agent && !head && draft) {
+    // A draft with nobody alive to talk to: the header, an empty middle and
+    // the chip (which says so and still offers "New group"). No composer —
+    // there is nobody to send to.
+    return (
+      <div ref={rootRef} className="flex flex-col flex-1 min-h-0 overflow-hidden" data-testid="chat-draft">
+        <div
+          data-testid="chat-header"
+          className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-2 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
+          style={{ borderColor: C.border }}
+        >
+          <DrawerButton className="md:hidden -m-1" />
+          <h1 className="flex-1 min-w-0 truncate text-sm leading-tight font-medium" style={{ color: C.textPrimary }}>
+            {tCockpit("newChat")}
+          </h1>
+        </div>
+        <div className="flex-1 min-h-0" />
+        <div className="px-3 pt-2 pb-2 md:pb-4 md:px-4">{draft.chip}</div>
+      </div>
+    );
   }
 
   if (!agent && !head) {
@@ -1448,6 +1621,7 @@ export function ChatView({
 
   return (
     <ToolOutputContext.Provider value={toolOutputStore}>
+    <RunningToolContext.Provider value={runningToolKey}>
     <ScrollAnchorContext.Provider value={scrollAnchor}>
     <TaskStepsAgentContext.Provider value={agentId}>
     <TaskStepsRetryContext.Provider value={retrySteps}>
@@ -1469,151 +1643,68 @@ export function ChatView({
       ) : agent ? (
       <div
         data-testid="chat-header"
-        // pt-safe-top: auf dem Handy liegt ueber dieser Zeile nichts mehr
-        // (AppShell blendet die App-Leiste auf dem Chat-Schirm aus), also muss
-        // sie den Notch selbst freihalten — sonst sitzt der Agentenname unter
-        // der Uhrzeit des Telefons.
+        // pt-safe-top: on the phone nothing lies above this row any more
+        // (AppShell hides the app bar on the chat screen), so it must
+        // keep the notch free itself — otherwise the agent name sits under
+        // the phone's clock.
         //
-        // Deckende Flaeche (Operator-Befund 19.09.2026): der Kopf hatte gar
-        // keine eigene — sichtbar war bisher nur der Grund der Ahnen
-        // (`chat-column`), und der Notch-Streifen, den `pt-safe-top`
-        // freihaelt, wurde vom Plattform-Backdrop durch den transparenten
-        // Kopf hindurchgemalt. Beim Ueberziehen (iOS-Rubber-Band) liest sich
-        // Inhalt darin durch. `padding-top` liegt INNERHALB der
-        // Hintergrundbox: dieselbe Utility-Klasse deckt den Streifen mit ab.
-        // Token, nicht Farbwert — beide Themes. Kein Inline-Stil: der
-        // schluege jede Klasse und damit spaetere md-Varianten.
-        className="relative flex items-center gap-2 pl-1 pr-2 md:px-4 py-1.5 md:py-2.5 pt-safe-top md:pt-2.5 border-b shrink-0 bg-[var(--color-bg-surface)]"
-        style={{ borderColor: C.border }}
+        // Opaque surface (operator finding 19.09.2026): the header had none
+        // of its own — until now only the ground of the ancestors was visible
+        // (`chat-column`), and the notch strip that `pt-safe-top`
+        // keeps free was painted through the transparent header by the
+        // platform backdrop. On overscroll (iOS rubber band) content
+        // shows through there. `padding-top` lies INSIDE the
+        // background box: the same utility class covers the strip too.
+        // Token, not colour value — both themes. No inline style: it
+        // would beat every class and thus later md variants.
+        className="relative flex items-center gap-2 pl-1 pr-2 md:pl-6 md:pr-4 py-1.5 md:py-3 pt-safe-top md:pt-3 shrink-0 bg-[var(--color-bg-surface)] md:bg-transparent"
       >
-        {/* Left: the sidebar icon that opens the chat drawer (variant C +
-            A's menu, operator decision 2026-11-18) — it replaces the back
-            chevron: every other chat is one tap away there, the list is no
-            longer a screen behind the chat. Desktop: the shell's left column
-            shows the list, so no button. */}
+        {/* Variant A "only the name" (operator choice 01.12.2026): no bar, no
+            border, no state in the head. Left the chat's name, right the
+            panel buttons and ⋯ as quiet icon buttons. State, "working for",
+            speed and "ended" stand in the status line above the composer;
+            the Chat/Terminal switch and "N reachable" live behind ⋯.
+
+            Phone: the sidebar icon that opens the chat drawer (variant C +
+            A's menu, operator decision 2026-11-18) is the way back — every
+            other chat is one tap away there. Desktop: the shell's left
+            column shows the list, so no button. */}
         <DrawerButton className="md:hidden -m-1" />
 
-        {/* Title + one muted subline (state), left-aligned next to the
-            drawer icon on the phone, one baseline row on the desktop. The
-            "N reachable" line moved into the ⋯ menu (K4). */}
-        <div
-          data-testid="chat-header-title"
-          className="flex-1 min-w-0 flex flex-col md:flex-row md:items-baseline md:gap-2"
-        >
-          {/* Zustandspunkt VOR dem Namen (ADR-099): gruen = arbeitet, grau =
-              wartet am Prompt. Farbe traegt nie allein: Vorlesetext und
-              Tooltip kommen aus i18n. */}
-          <span className="flex items-center gap-1.5 max-w-full min-w-0 md:shrink-0">
-            {(headerBadge === "live" || headerBadge === "dot") && (
-              <span
-                data-testid="session-badge"
-                data-aliveness={headerBadge === "live" ? "active" : "idle"}
-                role="img"
-                aria-label={headerBadge === "live" ? t("sessionLive") : t("sessionWaitingAtPrompt")}
-                title={headerBadge === "live" ? t("sessionLive") : t("sessionWaitingAtPrompt")}
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ background: headerBadge === "live" ? C.online : C.textDim }}
-              />
-            )}
-            {/* The chat's name is the page's h1 (a11y) — same look as before. */}
-            <h1
-              className="text-base leading-tight md:text-sm font-semibold md:font-medium truncate min-w-0"
-              style={{ color: C.textPrimary }}
-            >
-              {furtherTitle ?? agent.name}
-            </h1>
-          </span>
-          <ChatHeaderSubline
-            state={statusState}
-            aliveness={aliveness}
-            turnStartedAt={turnStartedAt}
-            sending={stream.awaitingResponse}
-          />
+        <div data-testid="chat-header-title" className="flex-1 min-w-0 flex items-center">
+          {/* The chat's name is the page's h1 (a11y). 14 px, weight 500. */}
+          <h1 className="text-sm font-medium leading-tight truncate min-w-0" style={{ color: C.textPrimary }}>
+            {draft ? tCockpit("newChat") : furtherTitle ?? agent.name}
+          </h1>
         </div>
-        {/* Rechte Gruppe: EIN ml-auto buendelt Badge und "…" am rechten Rand.
-            Zwei getrennte auto-Margins wuerden den freien Platz unter sich
-            aufteilen und das Badge in die Naehe der Mitte schieben — genau
-            dorthin, wo der Titel liegt. */}
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-        {/* Only ONE of the three states is a claim about the session being
-            over, and only that one is a word. The old two-way badge read
-            `live`, which is mtime-based and therefore false for any CLI that
-            is running but idle at its prompt; the header then announced
-            "ended" at a session sitting right there. Active and idle are dots
-            before the name (above); "ended" stays a word here. */}
-        {headerBadge === "ended" && (
-          <span
-            data-testid="session-badge"
-            data-aliveness="ended"
-            className="relative z-10 text-[10px] font-medium px-1.5 py-0.5 rounded-sm font-mono shrink-0"
-            style={{ background: C.bgHover, color: C.textMuted, border: `1px solid ${C.border}` }}
-          >
-            {t("sessionEnded")}
-          </span>
-        )}
 
-        {/* The voice-assistant mic left the chat header (variant C: the
-            header carries only the drawer icon, the title and ⋯). Voice in
-            a chat is the composer's live-voice mic (ADR-102: "voice is a
-            function in every chat"); the assistant's mic stays in the app
-            bar of every other page and in the desktop column. */}
+        {/* Phone: ⋯ opens the options sheet (view, detail, panels, reachable).
+            A quiet icon, no filled circle; the finger target stays 44 px. */}
+        {!draft && (
         <button
           type="button"
           onClick={() => setOptionsOpen(true)}
           aria-label={t("chatOptions")}
           aria-expanded={optionsOpen}
           className={`relative z-10 flex md:hidden items-center justify-center shrink-0 cursor-pointer ${TOUCH_TARGET}`}
+          style={{ color: C.textMuted }}
         >
-          <span
-            className="flex items-center justify-center w-9 h-9 rounded-full"
-            style={{ color: C.textSecondary, backgroundColor: C.bgHover }}
-          >
-            <MoreHorizontal size={18} />
-          </span>
+          <MoreHorizontal size={18} />
         </button>
-        </div>
+        )}
 
-        <div className="hidden md:flex items-center gap-2 shrink-0">
-          {!headlessChat && (
-          <div
-            className="flex items-center rounded-md overflow-hidden"
-            style={{ border: `1px solid ${C.border}` }}
-          >
-            {CENTER_VIEWS.map(({ key, labelKey }) => {
-              const disabled = key === "chat" && !canChat;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onCenterViewChange(key)}
-                  aria-pressed={effectiveView === key}
-                  title={disabled ? t("noTranscript") : undefined}
-                  className="px-2.5 py-1.5 text-[10px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-                  style={{
-                    background: effectiveView === key ? C.accentSubtle : "transparent",
-                    color: effectiveView === key ? C.accent : C.textMuted,
-                    borderRight: key !== "terminal" ? `1px solid ${C.border}` : undefined,
-                  }}
-                >
-                  {t(labelKey)}
-                </button>
-              );
-            })}
-          </div>
-          )}
+        {/* A draft has no view, panel or detail level to set yet. */}
+        {!draft && (
+        <div className="hidden md:flex items-center gap-1 shrink-0">
+          {/* Changes + browser (ADR-099). Only where the page has a
+              panel column. */}
+          {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} chatKind={head ? "head" : "agent"} />}
 
-          {/* Änderungen + Browser (ADR-099): vorher ein eigener 58-px-Streifen
-              rechts vom Chat. Nur wo die Seite eine Panel-Spalte hat. */}
-          {onTogglePanel && <HeaderPanelButtons active={activePanel} onToggle={onTogglePanel} />}
-
-          {/* ⋯ am Desktop: hier wohnt der Detailgrad (ADR-099 E1, verschoben,
-              nicht geloescht). Den stellt man einmal ein; im Kopf stand er als
-              "Normal ▾" dauernd im Blick. Ein kleiner Punkt am ⋯ sagt, dass
-              NICHT Normal eingestellt ist — sonst wuerde eine kompakte Ansicht
-              still Zeilen verschlucken. Nur in der Chat-Ansicht: im Terminal
-              waere das Menue leer. */}
-          {effectiveView === "chat" && (
+          {/* ⋯ on desktop: view (chat/terminal), level of detail (ADR-099 E1)
+              and "N reachable" (ADR-100 §4). A small dot on the ⋯ says
+              that NOT Normal is set — otherwise a compact
+              view would silently swallow rows. */}
+          {(effectiveView === "chat" || !headlessChat) && (
             <div className="relative" ref={detailBoxRef}>
               <button
                 type="button"
@@ -1623,13 +1714,13 @@ export function ChatView({
                 aria-label={t("chatOptions")}
                 title={detailLevel === "normal" ? t("chatOptions") : t("detailLevelCurrent", { level: currentDetailLabel })}
                 onClick={() => setDetailOpen((v) => !v)}
-                className="relative flex items-center justify-center w-8 h-8 rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                className="relative flex items-center justify-center size-7.5 rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
                 style={{
                   color: detailOpen ? C.textPrimary : C.textMuted,
                   ...(detailOpen ? { background: C.bgHover } : null),
                 }}
               >
-                <MoreHorizontal size={16} />
+                <MoreHorizontal size={17} />
                 {detailLevel !== "normal" && (
                   <span
                     data-testid="detail-level-dot"
@@ -1645,7 +1736,7 @@ export function ChatView({
                     ref={detailMenuRef}
                     role="menu"
                     aria-label={t("chatOptions")}
-                    className="w-44 rounded-lg overflow-hidden z-50 p-1"
+                    className="w-48 rounded-lg overflow-hidden z-50 p-1"
                     style={{
                       ...anchoredBoxStyle(detailMenuStyle),
                       backgroundColor: C.bgElevated,
@@ -1653,7 +1744,47 @@ export function ChatView({
                       boxShadow: "var(--shadow-elevated)",
                     }}
                   >
-                    <div role="group" aria-label={t("detailLevel")}>
+                    {/* Ansicht: Chat / Terminal — moved here from the header's
+                        segmented switch (variant A). Withheld for an ACP
+                        agent: its second console runs no job. */}
+                    {!headlessChat && (
+                      <div role="group" aria-label={t("viewLabel")} data-testid="menu-view">
+                        <div className="label-sys px-2 pt-1 pb-1" style={{ color: C.textMuted }}>
+                          {t("viewLabel")}
+                        </div>
+                        {CENTER_VIEWS.map(({ key, labelKey }) => {
+                          const disabled = key === "chat" && !canChat;
+                          const on = effectiveView === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={on}
+                              disabled={disabled}
+                              title={disabled ? t("noTranscript") : undefined}
+                              onClick={() => {
+                                onCenterViewChange(key);
+                                setDetailOpen(false);
+                              }}
+                              className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                              style={{ color: C.textPrimary, ...(on ? { backgroundColor: C.bgHover } : null) }}
+                            >
+                              <span className="flex-1">{t(labelKey)}</span>
+                              {on && <Check size={13} aria-hidden="true" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {/* Detailgrad: only in the chat view (the terminal has none). */}
+                    {effectiveView === "chat" && (
+                    <div
+                      role="group"
+                      aria-label={t("detailLevel")}
+                      className={!headlessChat ? "mt-1 pt-1" : undefined}
+                      style={!headlessChat ? { borderTop: `1px solid ${C.borderSubtle}` } : undefined}
+                    >
                       <div className="label-sys px-2 pt-1 pb-1" style={{ color: C.textMuted }}>
                         {t("detailLevel")}
                       </div>
@@ -1667,13 +1798,13 @@ export function ChatView({
                             onDetailLevelChange(key);
                             setDetailOpen(false);
                           }}
-                          className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-[12px] rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
-                          // Nicht gewaehlte Eintraege ohne Inline-Flaeche: ein
-                          // Inline-Stil schluege auch `hover:` (siehe
-                          // globals.css, Kaskaden-Hinweis).
+                          className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs rounded-md cursor-pointer transition-colors hover:bg-[var(--color-bg-hover)]"
+                          // Unselected entries without an inline surface: an
+                          // inline style would beat `hover:` too (see
+                          // globals.css, cascade note).
                           style={{
-                            color: detailLevel === key ? C.accent : C.textPrimary,
-                            ...(detailLevel === key ? { backgroundColor: C.accentSubtle } : null),
+                            color: C.textPrimary,
+                            ...(detailLevel === key ? { backgroundColor: C.bgHover } : null),
                           }}
                         >
                           <span className="flex-1">{t(labelKey)}</span>
@@ -1681,7 +1812,8 @@ export function ChatView({
                         </button>
                       ))}
                     </div>
-                    {/* "N reachable" moved here from the header (variant C, K4). */}
+                    )}
+                    {/* "N reachable" (ADR-100 §4) opens the directory sheet. */}
                     {directory.data && (
                       <button
                         type="button"
@@ -1704,32 +1836,33 @@ export function ChatView({
             </div>
           )}
         </div>
+        )}
       </div>
       ) : null}
 
       {/* Only where the chat shows no task sections: there the section head
           names the task (K3). */}
-      {!head && agent && !furtherChat && workingOn && !tasksApply && (!taskGateOn || chatTasks.settled) && (
+      {!head && agent && !furtherChat && !draft && workingOn && !tasksApply && (!taskGateOn || chatTasks.settled) && (
         <WorkingOnRow taskId={workingOn.taskId} title={workingOn.title} />
       )}
 
       {effectiveView === "terminal" ? (
-        // Home-Balken freihalten. Die Tab-Leiste trug den Zuschlag
-        // (`env(safe-area-inset-bottom)`); `mobileChromeless` nimmt sie weg,
-        // und der Ersatz sitzt im Composer — den es hier gar nicht gibt.
-        // Ohne diesen Rahmen liegt die unterste Terminal-Zeile unter dem
-        // Balken. Betrifft auch jeden Agenten ohne Transkript, der ueber
-        // `canChat` fest im Terminal steht (Hermes, Jarvis).
+        // Keep the home indicator free. The tab bar carried the allowance
+        // (`env(safe-area-inset-bottom)`); it is gone (04.12.2026), and the
+        // replacement sits in the composer — which does not exist here.
+        // Without this frame the bottom terminal row lies under the
+        // indicator. Also affects every agent without a transcript that is fixed in the terminal
+        // via `canChat`.
         //
-        // Der Zuschlag sitzt hier und nicht am Chat-Container: der Composer
-        // soll den Streifen bewusst MITBENUTZEN (die Pille laeuft in ihn
-        // hinein), das Terminal darf es nicht.
+        // The allowance sits here and not on the chat container: the composer
+        // is deliberately meant to SHARE the strip (the pill runs into
+        // it), the terminal must not.
         //
-        // Gleiche Flaechenfarbe wie das Panel, sonst stuende unter dem
-        // Terminal ein andersfarbiger Streifen.
+        // Same surface colour as the panel, otherwise a differently coloured strip
+        // would sit under the terminal.
         <div
           data-testid="terminal-safe-area"
-          className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)]`}
+          className={`flex flex-col flex-1 min-h-0 overflow-hidden pb-safe-bottom bg-[var(--color-bg-surface)] md:bg-transparent`}
         >
           {/* `agent!`: this branch only renders when `effectiveView ===
               "terminal"`, which is forced to `"chat"` whenever `head` is
@@ -1745,9 +1878,9 @@ export function ChatView({
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            // Die Geste, nicht ihre Folge: Rad, Finger und die Navigations-
-            // tasten sagen eindeutig, dass der Mensch scrollt. Ein
-            // ``scroll``-Ereignis allein sagt das nicht (siehe handleScroll).
+            // The gesture, not its consequence: wheel, finger and the navigation
+            // keys say unambiguously that the human is scrolling. A
+            // ``scroll`` event alone does not say that (see handleScroll).
             onWheel={markUserDriving}
             onTouchMove={markUserDriving}
             onKeyDown={markUserDriving}
@@ -1755,7 +1888,13 @@ export function ChatView({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="flex-1 min-h-0 overflow-y-auto scroll-quiet flex flex-col pb-3"
+            data-testid="chat-scroller"
+            // Soft top edge (header variant A): the header has no bar, so
+            // text scrolling up under it dissolves over ~28 px instead of
+            // being sliced off under the name. A mask, not an overlay in the
+            // page colour: the desktop ground carries a light gradient, and a
+            // flat colour band showed as a visible strip (picture 02.12.).
+            className="chat-scroll-fade flex-1 min-h-0 overflow-y-auto scroll-quiet flex flex-col pb-3"
           >
           {/* The top gap lives INSIDE the timeline, not on the scroller: a
               sticky task head sticks at the scroller's padding edge, and an
@@ -1776,6 +1915,19 @@ export function ChatView({
                 // A further chat that is still empty is a NEW chat ("New
                 // chat" → pick): it says so, and the terminal hint does not
                 // apply — the terminal shows the agent's own session.
+                draft ? (
+                  // The draft: the chip below already says who answers (K3);
+                  // the middle only says what happens.
+                  <div
+                    data-testid="chat-empty-draft"
+                    className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
+                  >
+                    <MessagesSquare size={20} style={{ color: C.textDim }} aria-hidden="true" />
+                    <span className="text-xs max-w-[42ch]" style={{ color: C.textMuted }}>
+                      {t("newChatHint")}
+                    </span>
+                  </div>
+                ) : (
                 <div
                   data-testid={furtherChat ? "chat-empty-new" : "chat-empty"}
                   className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center"
@@ -1788,6 +1940,7 @@ export function ChatView({
                     {furtherChat ? t("newChatHint") : t("noMessagesHint", { name: agent?.name ?? "" })}
                   </span>
                 </div>
+                )
               )
             ) : (
               visibleEntries.map((entry, i) => {
@@ -1858,19 +2011,23 @@ export function ChatView({
               />
             ))}
 
-            {/* Die Live-Vorschau kommt zuletzt: sie ist die Antwort, die
-                gerade entsteht — nach allem Bestaetigten und nach dem eigenen
-                Echo, auf das sie antwortet. NUR aus ACP-Text-Deltas: der
-                tmux-Bildschirmabgriff ("pane") zeigte Bruchstuecke, Werkzeug-
-                Rahmen und den Dispatch-Prompt und ist seit 10.09.2026 nicht
-                mehr Teil des Chats — die Statuszeile sagt, was laeuft. */}
-            {/* Ein laufender GEDANKE ist keine Antwort (20.10.2026: minutenlanges
-                Denken sah aus wie „nichts passiert"): eigene, eingeklappte
-                Zeile mit Uhr und Token-Schaetzung statt der Antwort-Vorschau. */}
+            {/* The running answer comes last: it is the answer that is
+                being created right now — after everything confirmed and after the own
+                echo it answers. ONLY from ACP text deltas: the
+                tmux screen tap ("pane") showed fragments, tool
+                frames and the dispatch prompt and has not been
+                part of the chat since 10.09.2026 — the status line says what is running. */}
+            {/* A running THOUGHT is not an answer (20.10.2026: minutes of
+                thinking looked like "nothing happening"): own, collapsed
+                row with clock and token estimate instead of the answer preview. */}
+            {/* The answer appears in the look of the finished message (01.12.2026):
+                the reducer sets `preview: null` in the same step in which the
+                answer row arrives — both swap in ONE render, in the
+                same place, in the same box (StreamingAnswer). */}
             {stream.preview && stream.preview.source === "acp" && (
               stream.preview.block === "thinking"
                 ? <LiveThinkingRow preview={stream.preview} />
-                : <PreviewRow preview={stream.preview} />
+                : <StreamingAnswer text={stream.preview.text} />
             )}
 
             {/* The run-record summary card — only once the head has ended
@@ -1914,9 +2071,10 @@ export function ChatView({
           </div>
 
           {prompt && isAdmin && (
-            <div className="px-3 pt-2">
+            <div className="px-4 md:px-5 pt-2">
               <ApprovalCard
                 prompt={prompt}
+                agentName={agent?.name ?? null}
                 onAnswer={handleAnswer}
                 onShowTerminal={() => onCenterViewChange("terminal")}
                 // The voice asks for a tap; the card shows where (voice PR 4).
@@ -1940,8 +2098,30 @@ export function ChatView({
               onOpenNewerRun={onSelectHeadRun}
               onRestarted={onSelectHeadRun}
             />
+          ) : earlier ? (
+            // An earlier part of the chat, read from the record: nothing to
+            // send into and no live state — one quiet line and the way back.
+            <div
+              data-testid="chat-earlier-bar"
+              className="flex items-center gap-3 px-4 py-3 text-xs"
+              style={{ borderTop: `1px solid ${C.borderSubtle}`, color: C.textMuted }}
+            >
+              <span className="flex-1 min-w-0 truncate">
+                {earlierFrom ? t("jumpEarlierFrom", { date: earlierFrom }) : t("jumpEarlier")}
+              </span>
+              <button
+                type="button"
+                onClick={leaveEarlier}
+                className="shrink-0 min-h-11 rounded-md px-3 font-medium transition-colors hover:bg-[var(--color-bg-hover)] focus-visible:outline-none focus-visible:ring-1"
+                style={{ color: C.textPrimary }}
+              >
+                {t("jumpBackToLatest")}
+              </button>
+            </div>
           ) : (
             <>
+              {/* A draft claims no state ("Ready" of what?) until the first send. */}
+              {!draft && (
               <StatusLine
                 state={statusState}
                 connected={stream.connected}
@@ -1952,10 +2132,28 @@ export function ChatView({
                 taskHeadVisible={taskHeadVisible}
                 loading={firstStatePending}
                 hasTerminal={!headlessChat}
+                // Header variant A (01.12.2026): "for 3 min · 75 tok/s" and
+                // "Switching …" moved here from under the title.
+                meta={
+                  <ChatHeaderSubline
+                    variant="meta"
+                    state={statusState}
+                    aliveness={aliveness}
+                    turnStartedAt={turnStartedAt}
+                    sending={stream.awaitingResponse}
+                    speed={chatSpeed}
+                  />
+                }
               />
+              )}
               {!isAdmin ? (
-                <AdminOnlyNotice compact message={t("inputAdminOnly")} />
-              ) : agent && furtherChat ? (
+                <>
+                  {/* The draft's chip stays for a viewer too: it says new
+                      chats are off and still opens an agent's own chat. */}
+                  {draft && <div className="px-3 pt-2 md:px-4">{draft.chip}</div>}
+                  <AdminOnlyNotice compact message={t("inputAdminOnly")} />
+                </>
+              ) : agent && (furtherChat || draft) ? (
                 // A further chat: the composer alone. Live voice and the
                 // mode chip act on the agent's own chat, not this one.
                 renderComposer(null)
@@ -1977,15 +2175,9 @@ export function ChatView({
                 {(voiceSlot) => renderComposer(voiceSlot)}
                 </VoiceLiveDock>
               ) : null}
-              {/* The speed line under the input (variant C, operator
-                  decision 2026-11-18): box · model · live tok/s. */}
-              {agent && (
-                <SpeedLine
-                  runtimeId={agent.runtime_id ?? null}
-                  model={stream.usage?.model ?? stream.capabilities?.model ?? agent.model ?? null}
-                  streaming={isTurnRunning(statusState, stream.awaitingResponse)}
-                />
-              )}
+              {/* No line under the input any more (operator 29.11.2026): the
+                  model is in the composer chip, the box in its tooltip, the
+                  speed in the status line above the composer. */}
             </>
           )}
         </>
@@ -2011,6 +2203,7 @@ export function ChatView({
           detailLevel={detailLevel}
           onDetailLevelChange={onDetailLevelChange}
           onOpenPanel={onOpenPanel}
+          chatKind="agent"
           reachable={directory.data ? reachableCount(directory.data) : null}
           onOpenDirectory={() => setDirectoryOpen(true)}
         />
@@ -2022,6 +2215,7 @@ export function ChatView({
     </TaskStepsRetryContext.Provider>
     </TaskStepsAgentContext.Provider>
     </ScrollAnchorContext.Provider>
+    </RunningToolContext.Provider>
     </ToolOutputContext.Provider>
   );
 }

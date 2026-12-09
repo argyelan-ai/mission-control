@@ -1,17 +1,17 @@
-"""Chat over ACP (PR B) — Transportschicht + Kopflos-Erkennung.
+"""Chat over ACP (PR B) — transport layer + headless detection.
 
-Drei Schichten, alle ohne echten Container und ohne echten Host:
+Three layers, all without a real container and without a real host:
 
-1. ``headless_chat_kind`` / ``Agent.headless_chat`` — die Wahrheitstabelle aus
-   der Spezifikation (docs/specs/chat-over-acp.md), inkl. Sabotage: der
-   globale Notausstieg OMP_DRIVER_DEFAULT=native stellt den ganzen omp-Kader
-   auf den TUI-Pfad zurueck.
-2. ``DockerCtlTransport`` — argv-Bau, JSON-Auswertung, Exit 3 (Socket tot).
-   Der Subprozess ist gemockt; hier laeuft nie ein ``docker exec``.
-3. ``HttpCtlTransport`` — URL/Body gegen ein ``httpx.MockTransport``.
+1. ``headless_chat_kind`` / ``Agent.headless_chat`` — the truth table from
+   the specification (docs/specs/chat-over-acp.md), incl. sabotage: the
+   global emergency exit OMP_DRIVER_DEFAULT=native puts the whole omp squad
+   back on the TUI path.
+2. ``DockerCtlTransport`` — argv construction, JSON evaluation, exit 3 (socket dead).
+   The subprocess is mocked; a ``docker exec`` never runs here.
+3. ``HttpCtlTransport`` — URL/body against an ``httpx.MockTransport``.
 
-Slugs sind bewusst erfunden (``acp-one``/``hermes``), nicht die der echten
-Flotte — dieselbe Regel wie im Rest der Testsuite.
+Slugs are deliberately made up (``acp-one``/``hermes``), not those of the real
+fleet — the same rule as in the rest of the test suite.
 """
 from __future__ import annotations
 
@@ -20,13 +20,13 @@ import json
 import httpx
 import pytest
 
-# asyncio_mode = "auto" (pyproject): async-Tests brauchen keine Markierung,
-# und die Haelfte hier ist bewusst synchron (reine Funktionen).
+# asyncio_mode = "auto" (pyproject): async tests need no marker,
+# and half of them here are deliberately synchronous (pure functions).
 
 
 class _StubAgent:
-    """Enten-typisierter Ersatz fuer die Agent-Zeile — genau die drei Felder,
-    die ``headless_chat_kind`` liest."""
+    """Duck-typed replacement for the agent row — exactly the three fields
+    that ``headless_chat_kind`` reads."""
 
     def __init__(self, slug=None, agent_runtime="cli-bridge", harness="omp"):
         self.slug = slug
@@ -36,8 +36,8 @@ class _StubAgent:
 
 @pytest.fixture
 def acp_slug():
-    """Neutraler Slugs — unter ADR-084 haengt der Treiber am Harness, der
-    Name ist fuer die Entscheidung irrelevant."""
+    """Neutral slugs — under ADR-084 the driver hangs on the harness, the
+    name is irrelevant for the decision."""
     return "acp-one"
 
 
@@ -47,8 +47,8 @@ def acp_slug():
 
 
 def test_headless_kind_docker_for_omp_agent(acp_slug):
-    """ADR-084: ACP ist eine Eigenschaft des omp-Harness — jeder omp-Agent
-    (auch ein frisch angelegter) chattet kopflos."""
+    """ADR-084: ACP is a property of the omp harness — every omp agent
+    (even a freshly created one) chats headless."""
     from app.services.acp_chat_transport import headless_chat_kind
 
     agent = _StubAgent(slug=acp_slug, agent_runtime="cli-bridge", harness="omp")
@@ -56,8 +56,8 @@ def test_headless_kind_docker_for_omp_agent(acp_slug):
 
 
 def test_headless_kind_none_under_global_native_rollback(acp_slug, monkeypatch):
-    """Sabotage: OMP_DRIVER_DEFAULT=native ist der EINE globale Notausstieg —
-    der ganze omp-Kader faellt auf den TUI-Pfad zurueck, ohne Namensliste."""
+    """Sabotage: OMP_DRIVER_DEFAULT=native is the ONE global emergency exit —
+    the whole omp squad falls back to the TUI path, without a name list."""
     from app import config
     from app.services.acp_chat_transport import headless_chat_kind
 
@@ -91,8 +91,8 @@ def test_headless_kind_none_for_hermes_on_native_driver(monkeypatch):
     assert headless_chat_kind(agent) is None
 
 def test_agent_model_serializes_headless_chat(acp_slug):
-    """Das Feld muss in JEDER Serialisierung stehen (GET /agents und
-    /agents/{id}) — gleiche Bauart wie ``runtime_switchable``."""
+    """The field must appear in EVERY serialization (GET /agents and
+    /agents/{id}) — same construction as ``runtime_switchable``."""
     from app.models.agent import Agent
 
     agent = Agent(name="Acp One", slug=acp_slug, agent_runtime="cli-bridge", harness="omp")
@@ -159,12 +159,12 @@ async def test_docker_transport_queue_and_new_session_ops(monkeypatch, acp_slug)
     )
     transport = acp_chat_transport.DockerCtlTransport(acp_slug)
 
-    await transport.prompt("danach", mode="queue")
+    await transport.prompt("afterwards", mode="queue")
     await transport.new_session(mode="queue")
     await transport.queue_clear()
 
     assert calls[0][-3:-1] == ["prompt", "--json"]
-    assert json.loads(calls[0][-1]) == {"text": "danach", "mode": "queue"}
+    assert json.loads(calls[0][-1]) == {"text": "afterwards", "mode": "queue"}
     assert calls[1][-3:-1] == ["new_session", "--json"]
     assert json.loads(calls[1][-1]) == {"mode": "queue"}
     assert calls[2][-1] == "queue_clear"
@@ -214,7 +214,7 @@ async def test_docker_transport_cancel_sends_no_payload(monkeypatch, acp_slug):
 
 
 async def test_docker_transport_busy_is_a_normal_answer(monkeypatch, acp_slug):
-    """Exit 2 = ``ok:false``: eine ANTWORT, kein Transportfehler."""
+    """Exit 2 = ``ok:false``: an ANSWER, not a transport error."""
     from app.services import acp_chat_transport
 
     monkeypatch.setattr(
@@ -239,8 +239,8 @@ async def test_docker_transport_exit_3_raises_unreachable(monkeypatch, acp_slug)
 
 
 async def test_docker_transport_garbage_stdout_raises_unreachable(monkeypatch, acp_slug):
-    """Container weg -> ``docker exec`` selbst scheitert (rc=1, kein JSON).
-    Das ist kein ``ok:false``, das ist "keine Antwort"."""
+    """Container gone -> ``docker exec`` itself fails (rc=1, no JSON).
+    That is not an ``ok:false``, that is "no answer"."""
     from app.services import acp_chat_transport
 
     monkeypatch.setattr(
@@ -288,12 +288,12 @@ async def test_http_transport_posts_new_session_and_queue_clear():
     transport = acp_chat_transport.HttpCtlTransport(
         "http://host.example:18794", transport=httpx.MockTransport(_handler)
     )
-    await transport.prompt("danach", mode="queue")
+    await transport.prompt("afterwards", mode="queue")
     await transport.new_session(mode="queue")
     await transport.queue_clear()
 
     assert [str(r.url).rsplit("/", 1)[1] for r in seen] == ["prompt", "new_session", "queue_clear"]
-    assert json.loads(seen[0].content) == {"text": "danach", "mode": "queue"}
+    assert json.loads(seen[0].content) == {"text": "afterwards", "mode": "queue"}
     assert json.loads(seen[1].content) == {"mode": "queue"}
 
 
@@ -394,10 +394,10 @@ def test_read_acp_chat_state_missing_is_none(tmp_path, monkeypatch, acp_slug):
 
 
 def test_read_acp_turn_status_busy_true_is_working(tmp_path, monkeypatch, acp_slug):
-    """Operator-Befund 02.10.2026: ein omp/ACP-Agent blieb im Composer dauerhaft
-    "Status unknown" stehen, waehrend der Chat normal funktionierte. Root
-    cause: unter OMP_DRIVER=acp gibt es kein TUI-Pane mehr zu sondieren —
-    dieser Zweig liest stattdessen die Zustandsdatei des Chat-Daemons."""
+    """Operator finding 2026-10-02: an omp/ACP agent stayed permanently on
+    "Status unknown" in the composer while the chat worked normally. Root
+    cause: under OMP_DRIVER=acp there is no TUI pane left to probe —
+    this branch reads the chat daemon's state file instead."""
     from app.services import acp_chat_transport, omp_chat
 
     root = tmp_path / ".mc" / "agents" / acp_slug / "omp-sessions"
@@ -422,8 +422,8 @@ def test_read_acp_turn_status_busy_false_is_idle(tmp_path, monkeypatch, acp_slug
 
 
 def test_read_acp_turn_status_missing_file_is_none(tmp_path, monkeypatch, acp_slug):
-    """Kein frischer Zug-Zustand bekannt -- der Aufrufer faellt auf die
-    mtime-Heuristik zurueck, statt eine falsche Antwort zu erfinden."""
+    """No fresh turn state known -- the caller falls back to the
+    mtime heuristic instead of inventing a wrong answer."""
     from app.services import acp_chat_transport, omp_chat
 
     monkeypatch.setattr(omp_chat, "_host_home", lambda: tmp_path)

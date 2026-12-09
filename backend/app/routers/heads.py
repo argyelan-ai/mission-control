@@ -46,7 +46,7 @@ from app.services.heads.state import ACTIVE_STATES, derive_for_run
 
 #: Default window for `GET /heads?recent_days=` when the caller leaves the
 #: parameter out but still asks for `archived=true` — the Chats list (PR 2,
-#: bauplan §2 "Lebenslauf": "fertig 7 Tage; dann Archiv") and the Archive
+#: build plan §2 "life cycle": "done 7 days; then archive") and the Archive
 #: sheet both read this same constant so the boundary between the two can
 #: never silently drift apart between two call sites.
 RECENT_DAYS_DEFAULT = 7
@@ -286,8 +286,8 @@ async def list_heads(
     archived: bool | None = None,
 ):
     """Plain (no `recent_days`/`archived`) is byte-for-byte what this
-    endpoint always returned — the Inbox and Insights callers (bauplan §0:
-    "Ohne Parameter wie heute") read it exactly that way and must not see a
+    endpoint always returned — the Inbox and Insights callers (build plan §0:
+    "without parameters, as today") read it exactly that way and must not see a
     new field or a narrower list just because PR 2 exists.
 
     `recent_days=N`: every ACTIVE run (it is never "old", however long ago

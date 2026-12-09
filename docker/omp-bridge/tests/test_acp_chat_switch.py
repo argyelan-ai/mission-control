@@ -878,7 +878,7 @@ def test_a_full_budget_package_crosses_the_shim_via_stdin(e2e):
     bigger as JSON — the shim reads it from stdin (`--json -`)."""
     d, mc = e2e
     d.say("hello")
-    package = ("Grüße — Änderung in loader.py; " * 4200)[:128_000]
+    package = ("Grüße — Änderung in loader.py; " * 4200)[:128_000]  # lang-de-ok: German wire format / production text / test data
     payload = {"chatId": A, "switchEventId": EV1, "action": "start", "package": package}
     assert len(json.dumps(payload).encode()) > 131_072
     args = [sys.executable, str(ROOT / "acp_chat_ctl.py"), "switch", "--json", "-",

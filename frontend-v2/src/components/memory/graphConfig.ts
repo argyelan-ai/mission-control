@@ -11,7 +11,7 @@ import { C, resolveColor } from "@/lib/colors";
 // ── Accent alias — single source for selected/hover/highlight states ──────────
 // (Was purple #7C3AED, then cyan; now the achromatic System-A accent.)
 
-export const GRAPH_SELECTED = C.accent; // #EBE8DE — achromatic accent
+export const GRAPH_SELECTED = C.accent; // clay — the selected node
 
 // ── Memory layer color schema — consistent tokens, defined once ───────────────
 // Consumers (MemoryLayerTabs, MemoryQueryBar, etc.) import from here.
@@ -28,12 +28,12 @@ export const LAYER_COLORS = {
 export const TYPE_COLORS: Record<VaultNoteType, string> = {
   lesson:       C.online,    // status-online — green
   knowledge:    C.info,      // status-info — blue
-  reference:    C.accent,    // #EBE8DE — brightest neutral (was violet, then cyan)
+  reference:    C.textPrimary, // brightest neutral (was violet, then cyan, then bone)
   journal:      C.warning,   // status-warning — warm ochre
   weekly_review:C.error,     // status-error — red
   note:         C.textMuted, // #8F8F8F — grey (default / untyped)
-  deliverable:  C.accentDeep, // #C1BEB2 — dimmed accent, separated from `reference`
-                             //           by brightness instead of hue
+  deliverable:  C.accent,    // clay — the one accent use in this map; kept apart from
+                             //   weekly_review red by palette.categories.test
 };
 
 // Type labels live in the i18n catalog (vault.noteType.*).

@@ -1,4 +1,4 @@
-// Composition budget for one region of a page (DESIGN.md "Komposition",
+// Composition budget for one region of a page (DESIGN.md "Composition",
 // rules K1–K14). Pure functions over what the browser measured, so the
 // counting logic is unit-tested without Playwright. The collector at the
 // bottom runs inside the page (page.evaluate) and must stay self-contained.
@@ -19,7 +19,7 @@ export const HEAD_LIMITS = Object.freeze({
   minRepeatLength: 6, // K3: repeats shorter than this are normal ("·", "min", names)
 });
 
-const LETTERS = /[A-Za-zÄÖÜäöüß]/g;
+const LETTERS = /[A-Za-zÄÖÜäöüß]/g; // lang-de-ok
 
 /** True when a piece of text reads as an uppercase label ("STATUS", "AUFGABE · C6C8553E"). */
 export function isUppercaseLabel(node) {

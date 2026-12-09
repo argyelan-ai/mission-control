@@ -251,9 +251,9 @@ async def test_unknown_disabled_and_sleeping_boxes_are_422(session):
     rt = await _duo_rt(session, "duo", a)
 
     for worker_id, words in (
-        (uuid.uuid4(), "nicht eingetragen"),
-        (off.id, "ausgeschaltet"),
-        (sleepy.id, "schläft bei Bedarf"),
+        (uuid.uuid4(), "not registered"),
+        (off.id, "turned off"),
+        (sleepy.id, "sleeps on demand"),
     ):
         with pytest.raises(rm.MembershipError) as exc:
             await rm.set_members(session, rt, rm.duo(a.id, worker_id))
@@ -391,7 +391,7 @@ async def test_crud_patch_of_a_running_duo_to_another_worker_is_409(auth_client,
             json={"topology": {"nodes": 2, "worker_host_id": str(c.id)}},
         )
     assert resp.status_code == 409, resp.text
-    assert "erst stoppen" in resp.json()["detail"]
+    assert "stop it first" in resp.json()["detail"]
     rt = (await session.exec(select(Runtime).where(Runtime.slug == "duo"))).one()
     assert await _rows(session, rt.id) == [("head", 0, a.id), ("worker", 1, b.id)]
 
@@ -407,7 +407,7 @@ async def test_crud_a_sleeping_worker_is_refused(auth_client, session):
         )
     # Refused by the candidate rule (same as the recipe start) before any write.
     assert resp.status_code == 409, resp.text
-    assert "schläft bei Bedarf" in resp.json()["detail"]
+    assert "sleeps on demand" in resp.json()["detail"]
     assert (await session.exec(select(Runtime).where(Runtime.slug == "duo"))).first() is None
 
 
@@ -415,7 +415,7 @@ async def test_crud_a_sleeping_worker_is_refused(auth_client, session):
 
 
 async def _start(auth_client, head, slug, *, body=None, running=frozenset(), already=None):
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set(running)),
         patch("app.services.runtime_manager._ssh_run", _FakeBox()),
@@ -459,7 +459,7 @@ async def test_already_running_duo_without_rows_is_filled_from_known_data(auth_c
         topology={"nodes": 2, "recipe_slug": recipe.slug, "worker_host_id": str(b.id)},
     )
     resp, start = await _start(
-        auth_client, a, "recipe-duo", already={"ok": True, "message": "läuft schon"}
+        auth_client, a, "recipe-duo", already={"ok": True, "message": "already running"}
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["already_running"] is True
@@ -482,7 +482,7 @@ async def test_already_running_duo_asked_for_another_worker_is_409(auth_client, 
     await rm.set_members(session, rt, rm.duo(a.id, b.id))
     resp, start = await _start(
         auth_client, a, "recipe-duo", body={"worker_host_id": str(c.id)},
-        already={"ok": True, "message": "läuft schon"},
+        already={"ok": True, "message": "already running"},
     )
     assert resp.status_code == 409, resp.text
     assert "box-b" in resp.json()["detail"]
@@ -569,7 +569,7 @@ async def test_audit_repairs_a_legacy_worker_field_and_reports_it(session):
         )
     ).all()
     assert len(events) == 1
-    assert "box-b gilt jetzt als belegt" in events[0].title
+    assert "box-b now counts as occupied" in events[0].title
 
     assert await rm.membership_audit(session, repair=True) == []
 
@@ -591,7 +591,7 @@ async def test_watcher_cycle_marks_once_and_never_writes(async_session, fake_red
     rt = await _duo_rt(
         async_session, "legacy-duo", a, topology={"nodes": 2, "worker_host_id": str(b.id)}
     )
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     await _run_watcher(async_session, fake_redis, start_mock=start, ticks=2)
 
     assert await _rows(async_session, rt.id) == []
@@ -617,8 +617,8 @@ async def test_watcher_autostart_takes_the_worker_from_members_and_never_guesses
         model_identifier=recipe.model_identifier,
         topology={"nodes": 2, "recipe_slug": recipe.slug},
     )
-    switcher = AsyncMock(return_value={"ok": True, "message": "Verbund startet"})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    switcher = AsyncMock(return_value={"ok": True, "message": "cluster starting"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.recipe_switcher.start_recipe_on_host", switcher):
         await _run_watcher(async_session, fake_redis, start_mock=start)
     switcher.assert_not_awaited()  # no recorded worker → no guess
@@ -805,8 +805,8 @@ async def _recovery_events(session):
 @pytest.mark.asyncio
 async def test_watcher_does_not_burn_attempts_on_a_duo_without_worker(async_session, fake_redis):
     _, _, rt = await _watched_duo(async_session, worker=False)
-    switcher = AsyncMock(return_value={"ok": True, "message": "Verbund startet"})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    switcher = AsyncMock(return_value={"ok": True, "message": "cluster starting"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.recipe_switcher.start_recipe_on_host", switcher):
         await _run_watcher(async_session, fake_redis, start_mock=start, ticks=8)
     switcher.assert_not_awaited()
@@ -835,8 +835,8 @@ async def test_watcher_never_evicts_an_active_solo_on_the_duos_worker_box(
         RedisKeys.runtime_switching("recipe-x-box-b"),
         json.dumps({"phase": "loading", "source": "switch"}),
     )
-    switcher = AsyncMock(return_value={"ok": True, "message": "Verbund startet"})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    switcher = AsyncMock(return_value={"ok": True, "message": "cluster starting"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.recipe_switcher.start_recipe_on_host", switcher):
         await _run_watcher(async_session, fake_redis, start_mock=start, ticks=8)
     switcher.assert_not_awaited()
@@ -951,8 +951,8 @@ async def test_watcher_reports_a_duo_held_back_by_a_busy_worker_box_once(
         RedisKeys.runtime_switching("recipe-x-box-b"),
         json.dumps({"phase": "loading", "source": "switch"}),
     )
-    switcher = AsyncMock(return_value={"ok": True, "message": "Verbund startet"})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    switcher = AsyncMock(return_value={"ok": True, "message": "cluster starting"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with patch("app.services.recipe_switcher.start_recipe_on_host", switcher):
         await _run_watcher(async_session, fake_redis, start_mock=start, ticks=8)
     switcher.assert_not_awaited()

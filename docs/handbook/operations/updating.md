@@ -1,6 +1,6 @@
 # Updating
 
-Mission Control never updates itself. The UI hints under **Settings → Über**
+Mission Control never updates itself. The UI hints under **Settings → About**
 when a newer release exists (checked once a day against GitHub Releases,
 silent when offline) — applying it is your call.
 

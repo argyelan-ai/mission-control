@@ -208,9 +208,9 @@ async def test_scenario_recovery_context_includes_checklist(session):
     # We're only testing here that it doesn't crash.
     recovery = await build_recovery_context(session, task)
 
-    # Nacharbeit-2 PR #489: erledigte Checklist-Items gehoeren nicht mehr in
-    # den Recovery-Kontext (nur offene). "Analyse"/"Tests schreiben" sind
-    # done -> duerfen NICHT auftauchen; "API anbinden" ist offen -> muss.
+    # Follow-up 2 PR #489: finished checklist items no longer belong in
+    # the recovery context (open ones only). "Analyse"/"Tests schreiben" are
+    # done -> must NOT appear; "API anbinden" is open -> must.
     if recovery and "Checkliste" in recovery:
         assert "Analyse" not in recovery
         assert "Tests schreiben" not in recovery

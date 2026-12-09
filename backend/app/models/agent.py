@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from app.utils import utcnow
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import computed_field, field_validator
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Text, event, text, Uuid
@@ -248,9 +248,9 @@ class Agent(SQLModel, table=True):
     work_language: str = Field(default="en", max_length=16)
 
     # Analytics snapshots
-    # None = unbekannt: der Agent hat seit >= 3 Herzschlaegen keinen Kontextwert
-    # gemeldet (Scrape fehlgeschlagen). Ein stehengebliebener alter Wert luegt
-    # ueberzeugender als ein fehlender (Vorfall 10.09.2026: 100 % fuer Stunden).
+    # None = unknown: the agent has not reported a context value for >= 3
+    # heartbeats (scrape failed). A stale old value lies more convincingly
+    # than a missing one (incident 10.09.2026: 100 % for hours).
     context_tokens: int | None = 0
     context_max: int = 150_000
     session_message_count: int = 0
@@ -296,13 +296,13 @@ class Agent(SQLModel, table=True):
 
         return runtime_switch_availability(self)[1]
 
-    # Chat over ACP (docs/specs/chat-over-acp.md): dieser Agent hat KEINE
-    # bedienbare TUI — der Sessions-Chat ist seine einzige Oberflaeche, und
-    # das Frontend rendert den Chat/Terminal-Umschalter gar nicht erst.
-    # Gleiche Bauart und gleicher Grund wie ``runtime_switchable`` oben: die
-    # Regel steht EINMAL in der Funktion, die auch der Sendepfad
-    # (``agent_chat_input._target_kind``) benutzt — das UI liest sie, es
-    # leitet sie nicht neu her.
+    # Chat over ACP (docs/specs/chat-over-acp.md): this agent has NO usable
+    # TUI — the sessions chat is its only surface, and the frontend does not
+    # even render the chat/terminal toggle.
+    # Same construction and same reason as ``runtime_switchable`` above: the
+    # rule lives ONCE in the function that the send path
+    # (``agent_chat_input._target_kind``) also uses — the UI reads it, it
+    # does not derive it anew.
     @computed_field  # type: ignore[prop-decorator]
     @property
     def headless_chat(self) -> bool:
@@ -333,6 +333,15 @@ class Agent(SQLModel, table=True):
         from app.services.acp_chat_chats import can_start_chat
 
         return can_start_chat(self)
+
+    # ADR-106: what "+ New" means for this agent (``many`` / ``fresh`` /
+    # ``one``), from the harness registry in ``acp_chat_chats``.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def chat_mode(self) -> Literal["many", "fresh", "one"]:
+        from app.services.acp_chat_chats import chat_mode
+
+        return chat_mode(self)
 
 
 @event.listens_for(Agent, "before_insert")

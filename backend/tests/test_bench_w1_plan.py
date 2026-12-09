@@ -79,7 +79,7 @@ async def test_cloud_money_subscription_and_api_price(session, engines):
     sub = cloud[CLOUD_DS]
     assert sub.money.cost_kind == "subscription" and sub.money.usd is None
     assert sub.money.hypothetical_usd and sub.provider == "Ollama Cloud"
-    assert sub.cloud_build_unknown  # N7: "gleicher Modellname · Cloud-Version unbekannt"
+    assert sub.cloud_build_unknown  # N7: "same model name · cloud version unknown"
     paid = cloud[PAID]
     assert paid.money.cost_kind == "api_price" and paid.money.needs_confirmation
     # worst case of 3 runs at the full token budget is over $1 -> 2nd question (D4)

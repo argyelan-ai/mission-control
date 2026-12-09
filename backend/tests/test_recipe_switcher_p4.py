@@ -1,23 +1,23 @@
-"""Rezept-Umschalter P4 (ADR-077) — „Vorflug": passt das Rezept überhaupt auf die Boxen?
+"""Recipe switcher P4 (ADR-077) — "preflight": does the recipe fit the boxes at all?
 
-Warum es diese Tests gibt
+Why these tests exist
 -------------------------
-Bis P3 sagte der Umschalter nichts über die Grösse einer Box. Ein Zweibox-
-Rezept braucht ~100 GiB je Box; auf einer zu kleinen oder vollen Box scheiterte
-der Start erst Minuten später mit einer vLLM-Meldung — nachdem MC das laufende
-Modell bereits verdrängt hatte. P4 prüft die Zahlen aus der Node-Agent-
-Telemetrie VORHER, in der Liste und im Start.
+Until P3 the switcher said nothing about the size of a box. A two-box
+recipe needs ~100 GiB per box; on a box that was too small or full, the start failed
+only minutes later with a vLLM message — after MC had already
+displaced the running model. P4 checks the numbers from the node-agent
+telemetry BEFOREHAND, in the list and at start.
 
-Drei Regeln:
-  1. Kapazität (hart): ``mem_total`` jeder Ziel-Box >= ``min_vram_gb``.
-     Keine Telemetrie = kein Urteil (Hinweis, kein Riegel).
-  2. Belegung (weich): zu wenig frei UND nichts zu verdrängen = Warnung,
-     aber startbar (die Schätzung ist eine Schätzung).
-  3. Platte (weich): weniger frei als ``est_weights_gb`` = Warnung. MC kann
-     heute nicht feststellen, ob die Gewichte schon auf der Box liegen —
-     ein Riegel wäre eine Lüge.
+Three rules:
+  1. Capacity (hard): ``mem_total`` of every target box >= ``min_vram_gb``.
+     No telemetry = no verdict (hint, no bolt).
+  2. Occupancy (soft): too little free AND nothing to displace = warning,
+     but startable (the estimate is an estimate).
+  3. Disk (soft): less free than ``est_weights_gb`` = warning. MC cannot
+     today determine whether the weights are already on the box —
+     a bolt would be a lie.
 
-Testdaten heissen box-a / box-b / recipe-x. Kein Netz, keine Gerätedaten.
+Test data are called box-a / box-b / recipe-x. No network, no device data.
 """
 
 from __future__ import annotations
@@ -37,8 +37,8 @@ TEMPLATE = "docker run -d --name {container_name} --label mc.runtime.slug={slug}
 ENV_FILE = "~/rezept/.env"
 ENV_MAP = {"HEAD_IP": "{head_fabric_ip}", "WORKER_IP": "{worker_fabric_ip}"}
 
-#: Eine GB10-Box, wie der node-agent sie meldet: 120 GiB Arbeitsspeicher
-#: (= GPU-Speicher, unified memory), Platte gross und halb leer.
+#: A GB10 box as the node-agent reports it: 120 GiB of working memory
+#: (= GPU memory, unified memory), disk large and half empty.
 BIG_BOX = {
     "mem_total_mb": 122880,
     "mem_available_mb": 118784,
@@ -53,7 +53,7 @@ def _telemetry(**kw) -> dict:
     return values
 
 
-# ── Aufbau (gleiche Machart wie test_recipe_switcher_p3.py) ──────────────────
+# ── Setup (same style as test_recipe_switcher_p3.py) ──────────────────
 
 
 async def _host(
@@ -154,7 +154,7 @@ def test_box_capacity_reads_the_last_heartbeat():
 
 
 def test_box_capacity_tolerates_half_filled_telemetry():
-    """Eine Box mitten im Hochlauf meldet Felder als null — das ist kein Fehler."""
+    """A box in the middle of ramp-up reports fields as null — that is no error."""
     host = Host(
         slug="box-a",
         display_name="BOX-A",
@@ -181,7 +181,7 @@ def test_box_capacity_ignores_a_heartbeat_without_any_numbers():
     assert recipe_switcher.box_capacity(host) is None
 
 
-# ── Regel 1: Kapazität (hart) ────────────────────────────────────────────────
+# ── Rule 1: capacity (hard) ────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -193,7 +193,7 @@ async def test_a_box_that_is_too_small_is_grey_with_the_numbers(auth_client, ses
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
 
     assert entry["startable"] is False
-    assert entry["reason"] == "Box 'box-a' hat 60 GB, Rezept braucht 100 GB."
+    assert entry["reason"] == "Box 'box-a' has 60 GB, recipe needs 100 GB."
     assert entry["capacity"]["ok"] is False
 
 
@@ -235,7 +235,7 @@ async def test_a_recipe_without_a_size_is_never_blocked(auth_client, session):
 
 @pytest.mark.asyncio
 async def test_missing_telemetry_warns_but_does_not_block(auth_client, session):
-    box_a = await _host(session, "box-a")  # nie einen Heartbeat gesehen
+    box_a = await _host(session, "box-a")  # never saw a heartbeat
     await _recipe(session, min_vram_gb=100.0)
 
     with _probe(set()):
@@ -243,7 +243,7 @@ async def test_missing_telemetry_warns_but_does_not_block(auth_client, session):
 
     assert entry["startable"] is True
     assert entry["capacity"]["ok"] is True
-    assert entry["capacity"]["warnings"] == ["Box 'box-a': Kapazität unbekannt (keine Telemetrie)."]
+    assert entry["capacity"]["warnings"] == ["Box 'box-a': capacity unknown (no telemetry)."]
     assert entry["capacity"]["boxes"] == [
         {"slug": "box-a", "mem_total_gb": None, "mem_available_gb": None, "disk_free_gb": None}
     ]
@@ -263,14 +263,14 @@ async def test_little_free_memory_warns_but_stays_startable(auth_client, session
     assert entry["startable"] is True
     assert entry["reason"] is None
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-a': nur 20 GB frei, Start kann am Speicher scheitern."
+        "Box 'box-a': only 20 GB free, start may fail on memory."
     ]
 
 
 @pytest.mark.asyncio
 async def test_no_warning_when_the_start_frees_the_memory_itself(auth_client, session):
-    """Auf der Box läuft ein exklusives Modell — der Start verdrängt es und
-    macht damit genau den Speicher frei, über den wir sonst warnen würden."""
+    """An exclusive model runs on the box — the start displaces it and
+    thereby frees exactly the memory we would otherwise warn about."""
     box_a = await _host(session, "box-a", telemetry=_telemetry(mem_available_mb=20480))
     await _recipe(session, min_vram_gb=100.0)
     await _recipe(session, "recipe-other", min_vram_gb=100.0, port=8001)
@@ -286,8 +286,8 @@ async def test_no_warning_when_the_start_frees_the_memory_itself(auth_client, se
 
 @pytest.mark.asyncio
 async def test_a_shared_box_still_warns_when_nothing_would_be_evicted(auth_client, session):
-    """Läuft dort nur etwas NICHT-exklusives, verdrängt der Start nichts —
-    dann bleibt die Warnung ehrlich."""
+    """If only something NON-exclusive runs there, the start displaces nothing —
+    then the warning stays honest."""
     box_a = await _host(session, "box-a", telemetry=_telemetry(mem_available_mb=20480))
     await _recipe(session, min_vram_gb=100.0)
     await _recipe(session, "recipe-other", port=8001)
@@ -298,7 +298,7 @@ async def test_a_shared_box_still_warns_when_nothing_would_be_evicted(auth_clien
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-x"]
 
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-a': nur 20 GB frei, Start kann am Speicher scheitern."
+        "Box 'box-a': only 20 GB free, start may fail on memory."
     ]
 
 
@@ -318,13 +318,13 @@ async def test_a_full_disk_warns_but_does_not_block(auth_client, session):
     assert entry["startable"] is True
     assert entry["capacity"]["ok"] is True
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-a': nur 30 GB Platte frei, die Gewichte brauchen etwa 110 GB."
+        "Box 'box-a': only 30 GB disk free, the weights need about 110 GB."
     ]
 
 
 @pytest.mark.asyncio
 async def test_the_disk_is_only_checked_on_the_head(auth_client, session):
-    """Die Gewichte holt sich der Worker selbst — MC lädt nur auf dem Kopf."""
+    """The worker fetches the weights itself — MC only loads on the head."""
     box_a = await _host(session, "box-a", telemetry=_telemetry(), fabric_ip="10.0.0.1")
     await _host(
         session,
@@ -362,7 +362,7 @@ async def test_a_duo_checks_head_and_worker(auth_client, session):
         entry = _by_slug((await auth_client.get(f"/api/v1/hosts/{box_a.id}/recipes")).json())["recipe-duo"]
 
     assert entry["startable"] is False
-    assert entry["reason"] == "Box 'box-b' hat 60 GB, Rezept braucht 100 GB."
+    assert entry["reason"] == "Box 'box-b' has 60 GB, recipe needs 100 GB."
     assert [b["slug"] for b in entry["capacity"]["boxes"]] == ["box-a", "box-b"]
 
 
@@ -384,13 +384,13 @@ async def test_a_duo_warns_for_the_worker_box_too(auth_client, session):
 
     assert entry["startable"] is True
     assert entry["capacity"]["warnings"] == [
-        "Box 'box-b': nur 30 GB frei, Start kann am Speicher scheitern."
+        "Box 'box-b': only 30 GB free, start may fail on memory."
     ]
 
 
 @pytest.mark.asyncio
 async def test_the_running_reason_still_wins_over_capacity(auth_client, session):
-    """Ein laufendes Rezept sagt „läuft bereits" — nicht „Box zu klein"."""
+    """A running recipe says "already running" — not "box too small"."""
     box_a = await _host(session, "box-a", telemetry=_telemetry(mem_total_mb=61440))
     recipe = await _recipe(session, min_vram_gb=100.0)
     await _runtime(session, "recipe-x-box-a", box_a, model_identifier=recipe.model_identifier)
@@ -402,11 +402,11 @@ async def test_the_running_reason_still_wins_over_capacity(auth_client, session)
     assert entry["reason"] == recipe_switcher.REASON_RUNNING
 
 
-# ── Der Start: derselbe Satz, 409, VOR jeder Verdrängung ─────────────────────
+# ── The start: the same sentence, 409, BEFORE any displacement ─────────────────────
 
 
 class _FakeBox:
-    """Zählt SSH-Aufrufe — ein Start, der hier ankommt, hat schon zugegriffen."""
+    """Counts SSH calls — a start that arrives here has already accessed."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -433,11 +433,11 @@ async def test_starting_on_a_too_small_box_is_409_and_touches_nothing(auth_clien
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-x/start")
 
     assert resp.status_code == 409, resp.text
-    assert resp.json()["detail"] == "Box 'box-a' hat 60 GB, Rezept braucht 100 GB."
+    assert resp.json()["detail"] == "Box 'box-a' has 60 GB, recipe needs 100 GB."
     assert start.await_count == 0
     assert evict.await_count == 0
     assert ssh.calls == []
-    # Und keine halbe Instanz in der Datenbank.
+    # And no half instance in the database.
     assert (await session.exec(select(Runtime))).all() == []
 
 
@@ -466,7 +466,7 @@ async def test_starting_a_duo_with_a_too_small_worker_is_409(auth_client, sessio
         resp = await auth_client.post(f"/api/v1/hosts/{box_a.id}/recipes/recipe-duo/start")
 
     assert resp.status_code == 409, resp.text
-    assert resp.json()["detail"] == "Box 'box-b' hat 60 GB, Rezept braucht 100 GB."
+    assert resp.json()["detail"] == "Box 'box-b' has 60 GB, recipe needs 100 GB."
     assert evict.await_count == 0
     assert ssh.calls == []
 
@@ -476,7 +476,7 @@ async def test_a_soft_warning_never_stops_a_start(auth_client, session):
     box_a = await _host(session, "box-a", telemetry=_telemetry(mem_available_mb=10240))
     await _recipe(session, min_vram_gb=100.0)
 
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set()),
         patch("app.services.runtime_manager._ssh_run", _FakeBox()),

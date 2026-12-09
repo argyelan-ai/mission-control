@@ -45,7 +45,7 @@ class HealthChecksMixin:
                 await emit_event(
                     session,
                     "agent.restart_failed",
-                    f"{agent.emoji or '🤖'} {agent.name}: Neustart fehlgeschlagen (keine Gateway-Session seit {int(minutes_ago)}min)",
+                    f"{agent.emoji or '🤖'} {agent.name}: Restart failed (no gateway session for {int(minutes_ago)}min)",
                     severity="error",
                     agent_id=agent.id,
                     board_id=agent.board_id,
@@ -54,19 +54,19 @@ class HealthChecksMixin:
                 logger.warning("Agent %s restart failed (no session for %dmin)", agent.name, int(minutes_ago))
 
     async def _check_expired_approvals(self, session: AsyncSession) -> None:
-        """Expiry-Handling fuer pending Approvals.
+        """Expiry handling for pending approvals.
 
-        Blocker-/Klaerungs-Approvals laufen NICHT still ab (Fix E, Incident
-        2026-07-04: expired Approval → Task blieb fuer immer blocked, niemand
-        erinnerte mehr). Stattdessen: Renewal +24h + Telegram-Reminder +
-        Event. Alle anderen Approval-Typen expiren wie bisher.
+        Blocker/clarification approvals do NOT expire silently (fix E, incident
+        2026-07-04: expired approval → task stayed blocked forever, nobody
+        reminded anyone any more). Instead: renewal +24h + Telegram reminder +
+        event. All other approval types expire as before.
         """
         from datetime import timedelta
         from app.models.approval import Approval
         from app.routers.approvals import _CORE_HANDLED_ACTION_TYPES
         from app.verticals import hooks as vertical_hooks
 
-        # Typen, deren Task ohne Entscheidung dauerhaft haengen wuerde.
+        # Types whose task would hang permanently without a decision.
         renewable_types = {"blocker_decision", "clarification_question"}
 
         now = utcnow()
@@ -178,7 +178,7 @@ class HealthChecksMixin:
             await emit_event(
                 session,
                 "system.component_down",
-                f"Datenbank nicht erreichbar: {e}",
+                f"Database unreachable: {e}",
                 severity="error",
                 detail={"component": "database", "error": str(e)},
             )
@@ -200,7 +200,7 @@ class HealthChecksMixin:
             await emit_event(
                 session,
                 "system.component_down",
-                f"Redis nicht erreichbar: {e}",
+                f"Redis unreachable: {e}",
                 severity="error",
                 detail={"component": "redis", "error": str(e)},
             )
@@ -247,11 +247,11 @@ class HealthChecksMixin:
                 cpu_pct, mem.percent, disk.percent,
             )
 
-            # Die Plattenpruefung sitzt hier, weil dieser Snapshot `disk` schon
-            # gemessen hat — ein zweiter psutil-Aufruf waere eine zweite
-            # Messung derselben Sache, mit der Chance, dass beide
-            # auseinanderlaufen. session ist optional, weil der Aufrufer sie
-            # hat (core._check_all) und emit_event sie braucht.
+            # The disk check sits here because this snapshot has already
+            # measured `disk` — a second psutil call would be a second
+            # measurement of the same thing, with the chance that the two
+            # diverge. session is optional because the caller has it
+            # (core._check_all) and emit_event needs it.
             if session is not None:
                 await self._check_disk_watchdog(session, disk.percent, disk.free)
         except Exception as e:
@@ -260,25 +260,25 @@ class HealthChecksMixin:
     async def _check_disk_watchdog(
         self, session: AsyncSession, disk_pct: float, free_bytes: int
     ) -> None:
-        """Meldet eine volllaufende Platte — MELDET NUR.
+        """Reports a filling disk — REPORTS ONLY.
 
-        Loescht nichts, raeumt nichts auf, aendert keinen Task-Status. Der
-        Betreiber entscheidet; ein Watchdog, der selbst Prune laufen laesst,
-        koennte den laufenden Bau zerstoeren, den er schuetzen soll.
+        Deletes nothing, cleans up nothing, changes no task status. The
+        operator decides; a watchdog that runs prune itself
+        could destroy the running build it is meant to protect.
 
-        Warum die Schwelle VOR 100 % liegt: am 2026-09-16 lief die Platte voll
-        (75,8 GB Build-Cache) und `docker compose up --build` starb mitten im
-        Layer-Schreiben. Eine Meldung bei 100 % waere eine Beschreibung des
-        Zustands nach dem Schaden; 95 % ist die Warnung davor.
+        Why the threshold is BEFORE 100 %: on 2026-09-16 the disk filled up
+        (75.8 GB build cache) and `docker compose up --build` died in the middle of
+        writing a layer. A report at 100 % would be a description of the
+        state after the damage; 95 % is the warning before it.
 
-        ``critical`` statt ``warning``: `warning` landet in
-        ``discord_notify.DIGEST_KEY`` und wartet dort bis zu
-        ``DIGEST_WINDOW_SECONDS`` (1800) auf den Sammelversand — eine halbe
-        Stunde, in der jeder Bau weiter stirbt. `critical` geht sofort raus.
-        Genau deshalb steht die Dedup-Marke hier selbst: `critical` umgeht in
-        ``notify_event`` ALLE Sperren (und wird nie dedupliziert), also ist
-        dieser Redis-Schluessel der einzige Schutz vor einer Meldung im
-        Watchdog-Takt.
+        ``critical`` instead of ``warning``: `warning` lands in
+        ``discord_notify.DIGEST_KEY`` and waits there up to
+        ``DIGEST_WINDOW_SECONDS`` (1800) for the batch send — half an
+        hour during which every build keeps dying. `critical` goes out immediately.
+        That is exactly why the dedup marker lives here: `critical` bypasses
+        ALL locks in ``notify_event`` (and is never deduplicated), so
+        this Redis key is the only protection against a report on every
+        watchdog tick.
         """
         threshold = settings.disk_watchdog_percent
         if disk_pct < threshold:
@@ -289,33 +289,33 @@ class HealthChecksMixin:
         if await redis.exists(dedup_key):
             return
 
-        # Erst melden, dann den Schluessel setzen: bricht emit_event ab, bleibt
-        # der Schluessel ungesetzt und der naechste Takt versucht es erneut.
-        # Andersherum verschluckte ein einzelner Fehler die Warnung fuer die
-        # ganze TTL.
+        # Report first, then set the key: if emit_event aborts, the key
+        # stays unset and the next tick tries again.
+        # The other way round, a single error would swallow the warning for the
+        # whole TTL.
         await emit_event(
             session,
             "system.disk_high",
-            f"Platte zu {disk_pct:.1f} % belegt — Schwelle {threshold} % erreicht",
+            f"Disk {disk_pct:.1f} % full — threshold {threshold} % reached",
             severity="critical",
             detail={
                 "component": "disk",
                 "disk_pct": round(disk_pct, 1),
                 "threshold_percent": threshold,
                 "free_gb": round(free_bytes / (1024 ** 3), 1),
-                # Der Hinweis nennt die KONFIGURIERTE Grenze, nicht eine Zahl
-                # aus dem Kopf: eine fest eingetippte 20g waere genau die
-                # Art Drift, wegen der diese Karte existiert — wer
-                # BUILD_CACHE_KEEP_GB verstellt, bekaeme hier sonst eine
-                # Anweisung, die nicht zu seiner Einstellung passt.
-                "note": "Meldung nur — es wird nichts geloescht. "
-                        f"Aufraeumen: docker builder prune --keep-storage "
+                # The note names the CONFIGURED limit, not a number
+                # from memory: a hard-coded 20g would be exactly the
+                # kind of drift this card exists because of — whoever changes
+                # BUILD_CACHE_KEEP_GB would otherwise get an
+                # instruction here that does not match their setting.
+                "note": "Report only — nothing is deleted. "
+                        f"Clean up: docker builder prune --keep-storage "
                         f"{settings.build_cache_keep_gb}g",
             },
         )
         await redis.set(dedup_key, 1, ex=settings.discord_dedup_ttl_seconds)
         logger.warning(
-            "Platte zu %.1f %% belegt (Schwelle %d %%) — gemeldet, nichts geloescht",
+            "Disk %.1f %% full (threshold %d %%) — reported, nothing deleted",
             disk_pct, threshold,
         )
 

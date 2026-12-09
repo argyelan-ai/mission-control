@@ -1,14 +1,14 @@
-# CasaOS app manifest (Vorbereitung fuer die Einreichung in den
-# CasaOS-AppStore — github.com/IceWhaleTech/CasaOS-AppStore).
-# CasaOS erwartet ein compose-basiertes Format mit x-casaos-Metadaten.
-# HINWEIS: CasaOS kann kein setup.sh ausfuehren — Secrets werden hier als
-# Pflicht-Umgebungsvariablen deklariert, die der Nutzer beim Installieren
-# setzt. Einreichung: dieses File + Screenshots als PR in deren Repo.
+# CasaOS app manifest (preparation for submission to the
+# CasaOS AppStore — github.com/IceWhaleTech/CasaOS-AppStore).
+# CasaOS expects a compose-based format with x-casaos metadata.
+# NOTE: CasaOS cannot run setup.sh — secrets are declared here as
+# mandatory environment variables that the user sets during install.
+# Submission: this file + screenshots as a PR in their repo.
 #
-# Topologie: Der Browser MUSS ueber den proxy-Service rein (:80 im
-# Container), der /api/* ans Backend und alles andere ans Frontend routet —
-# das Frontend-Image macht relative API-Calls (same-origin). Frontend
-# direkt exponieren funktioniert NICHT.
+# Topology: the browser MUST enter via the proxy service (:80 in the
+# container), which routes /api/* to the backend and everything else to the frontend —
+# the frontend image makes relative API calls (same-origin). Exposing the frontend
+# directly does NOT work.
 name: mission-control
 services:
   db:
@@ -45,9 +45,9 @@ services:
     restart: unless-stopped
     depends_on: [backend]
   proxy:
-    # Same-origin-Router (wie der Caddy-Service im Haupt-Compose): /api/*
-    # und /health gehen ans Backend, der Rest ans Frontend. Config wird
-    # inline erzeugt, weil Kataloge keine Repo-Dateien mounten koennen.
+    # Same-origin router (like the Caddy service in the main compose): /api/*
+    # and /health go to the backend, the rest to the frontend. Config is
+    # generated inline, because catalogs cannot mount repo files.
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on: [frontend, backend]

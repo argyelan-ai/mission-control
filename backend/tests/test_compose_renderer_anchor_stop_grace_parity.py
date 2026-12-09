@@ -51,8 +51,8 @@ import pytest
 
 from app.services.compose_renderer import render_compose_agents
 
-# Geprueft wird die ECHTE ausgelieferte Vorlage, keine Handkopie (siehe
-# test_compose_renderer_empty_template.py fuer die Begruendung).
+# The REAL shipped template is checked, not a hand copy (see
+# test_compose_renderer_empty_template.py for the reasoning).
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_TEMPLATE_PATH = _REPO_ROOT / "docker" / "docker-compose.agents.example.yml"
 EXAMPLE_TEMPLATE = EXAMPLE_TEMPLATE_PATH.read_text(encoding="utf-8")

@@ -374,14 +374,18 @@ export function VaultGraphPage({
             className="text-2xl font-bold tracking-tight"
             style={{ color: "var(--color-text-primary)" }}
           >
-            memory / graph
+            {t("title")}
           </h1>
           <p
             className="mt-1 text-xs font-mono uppercase tracking-wider"
             style={{ color: "var(--color-text-muted)" }}
           >
-            {data.stats.nodes} nodes · {data.stats.edges} edges · {data.stats.clusters} clusters ·{" "}
-            built in {data.stats.build_ms}ms
+            {t("stats", {
+              nodes: data.stats.nodes,
+              edges: data.stats.edges,
+              clusters: data.stats.clusters,
+              ms: data.stats.build_ms,
+            })}
           </p>
         </header>
       )}

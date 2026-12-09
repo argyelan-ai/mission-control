@@ -150,6 +150,7 @@ def test_cli_commands_point_at_real_endpoints():
         "GET /me/active-task-recovery",       # ADR-024 — lives in routers/agents.py
         "GET /me/inbox",                      # W2.1 Nudge+Pull — lives in routers/agents.py
         "POST /me/inbox/ack",                 # W2.1 Nudge+Pull — lives in routers/agents.py
+        "GET /search",                        # web search — /api/v1/search in routers/search.py (user or agent token)
     }
     orphans = cli - backend
     real_orphans = orphans - known_upcoming

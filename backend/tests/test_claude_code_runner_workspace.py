@@ -99,7 +99,7 @@ async def test_claude_code_falls_back_to_agent_workspace_when_task_has_none():
         agent_runtime="claude-code", workspace_path="/tmp/mc-test-ws/claudedev2",
     )
     task = Task(
-        id=uuid.uuid4(), board_id=board.id, title="Kein vorbereiteter Workspace",
+        id=uuid.uuid4(), board_id=board.id, title="No prepared workspace",
         status="in_progress", assigned_agent_id=agent.id,
     )
     await _seed(board, agent, task)

@@ -139,12 +139,12 @@ async def test_deliver_force_path_skips_search(monkeypatch):
         assistant,
         query="ignored",
         force_path="agents/r/deliverables/explicit.md",
-        caption="Hier ist die Datei",
+        caption="Here is the file",
     )
 
     assert res["ok"] is True
     fake_search.assert_not_awaited()
     fake_deliver.assert_awaited_once_with(
         "agents/r/deliverables/explicit.md",
-        caption="Hier ist die Datei",
+        caption="Here is the file",
     )

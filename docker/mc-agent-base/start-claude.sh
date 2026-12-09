@@ -1,41 +1,41 @@
 #!/bin/sh
-# start-claude.sh — openclaude-Launcher mit SOUL.md als System-Prompt
-# und optionalem per-Agent API-Key override aus .env.
+# start-claude.sh — openclaude launcher with SOUL.md as system prompt
+# and an optional per-agent API key override from .env.
 #
-# Wird von entrypoint.sh via tmux aufgerufen. Drei Aufgaben:
+# Called by entrypoint.sh via tmux. Three tasks:
 #
-#   1. /home/agent/.claude/.env sourcen wenn vorhanden (overrides fuer
-#      OPENAI_API_KEY, etc. — wird von docker_agent_sync.py geschrieben
-#      wenn agent.secret_id in der DB gesetzt ist. Fehlt die Datei,
-#      greift der docker-compose env als Fallback).
+#   1. Source /home/agent/.claude/.env if present (overrides for
+#      OPENAI_API_KEY, etc. — written by docker_agent_sync.py
+#      when agent.secret_id is set in the DB. If the file is missing,
+#      the docker-compose env applies as a fallback).
 #
-#   2. CARD.md (falls vorhanden, Context-Economy Stufe 2 Opt-in) oder sonst
-#      SOUL.md lesen und als --append-system-prompt an openclaude weiter-
-#      reichen (Bruecke zwischen Template-Renderer und openclaude).
+#   2. Read CARD.md (if present, context-economy stage 2 opt-in) or else
+#      SOUL.md and pass it on to openclaude as --append-system-prompt
+#      (bridge between the template renderer and openclaude).
 #
-#   3. openclaude starten. env-Vars werden vom Prozess geerbt.
+#   3. Start openclaude. Env vars are inherited by the process.
 #
-# Weitere MC-Config-Files (TOOLS.md, HEARTBEAT.md, USER.md, MEMORY.md) liegen
-# im selben Verzeichnis (/home/agent/.claude/) und koennen vom LLM per
-# Tool-Call gelesen werden.
+# Other MC config files (TOOLS.md, HEARTBEAT.md, USER.md, MEMORY.md) live
+# in the same directory (/home/agent/.claude/) and can be read by the LLM via
+# tool call.
 #
-# Siehe: backend/app/services/docker_agent_sync.py (Backend-Seite des Syncs)
+# See: backend/app/services/docker_agent_sync.py (backend side of the sync)
 
 set -eu
 
 ENV_FILE="/home/agent/.claude/.env"
 CARD_FILE="/home/agent/.claude/CARD.md"
 SOUL_FILE="/home/agent/.claude/SOUL.md"
-# Context-Economy Stufe 2: CARD.md (<=5.5KB) ersetzt SOUL.md (~29KB) als
-# --append-system-prompt, aber nur fuer Agenten mit gesetztem Opt-in-Flag
-# (docker_agent_sync.write_operating_card schreibt/loescht die Datei je nach
-# agent.use_operating_card). -s statt -f: eine LEERE CARD.md (0 Byte) muss
-# wie "fehlt" behandelt werden, sonst startet der Agent ganz ohne
-# System-Prompt statt auf SOUL.md zurueckzufallen (matcht den -s-Check unten).
+# Context-economy stage 2: CARD.md (<=5.5KB) replaces SOUL.md (~29KB) as
+# --append-system-prompt, but only for agents with the opt-in flag set
+# (docker_agent_sync.write_operating_card writes/deletes the file depending on
+# agent.use_operating_card). -s instead of -f: an EMPTY CARD.md (0 bytes) must be
+# treated like "missing", otherwise the agent starts without any
+# system prompt instead of falling back to SOUL.md (matches the -s check below).
 [ -s "$CARD_FILE" ] || CARD_FILE="$SOUL_FILE"
 OPENCLAUDE_ARGS="--dangerously-skip-permissions"
 
-# Schritt 1: .env sourcen (wenn vorhanden) — ueberschreibt Container-env
+# Step 1: source .env (if present) — overrides the container env
 if [ -f "$ENV_FILE" ]; then
     set -a
     # shellcheck disable=SC1090
@@ -43,7 +43,7 @@ if [ -f "$ENV_FILE" ]; then
     set +a
 fi
 
-# Schritt 2+3: CARD.md/SOUL.md als system-prompt + openclaude starten
+# Step 2+3: CARD.md/SOUL.md as system prompt + start openclaude
 if [ -s "$CARD_FILE" ]; then
     exec openclaude $OPENCLAUDE_ARGS --append-system-prompt "$(cat "$CARD_FILE")"
 else

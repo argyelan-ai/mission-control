@@ -1,41 +1,40 @@
-"""Die `.env` eines Zweibox-Rezepts schreiben (Rezept-Umschalter P3, 04.09.2026).
+"""Write the `.env` of a two-box recipe (recipe switcher P3, 2026-09-04).
 
-Warum es dieses Modul gibt
---------------------------
-MC startet einen Verbund NICHT selbst auf zwei Boxen — das Rezept macht das
-(ADR-077, Regel 5: „Kein neuer Multi-Host-Startcode"). MC spricht nur mit dem
-Head; dessen Startskript zieht die zweite Box per SSH dazu. Woher weiss das
-Skript, WELCHE zweite Box? Aus seiner eigenen `.env`.
+Why this module exists
+----------------------
+MC does NOT start a cluster on two boxes itself — the recipe does that
+(ADR-077, rule 5: "no new multi-host start code"). MC only talks to the
+head; its start script pulls in the second box over SSH. How does the
+script know WHICH second box? From its own `.env`.
 
-Am 02.09.2026 wurde am echten Skript geprüft: es lädt seine `.env` VOR den
-Standardwerten (`set -a`, danach `HEAD_IP="${HEAD_IP:-…}"`). Steht der Wert in
-der `.env`, gewinnt die Datei gegen jede Umgebungsvariable, die MC mitgeben
-könnte. Also schreibt MC die Datei — und nur die zwei, drei Schlüssel, die im
-Katalog stehen (`local_recipes.env_map`), nie die ganze Datei.
+On 2026-09-02 the real script was checked: it loads its `.env` BEFORE the
+defaults (`set -a`, then `HEAD_IP="${HEAD_IP:-…}"`). If the value is in the
+`.env`, the file beats any environment variable MC could pass along. So MC
+writes the file — and only the two or three keys listed in the catalog
+(`local_recipes.env_map`), never the whole file.
 
-Zwei Teile, getrennt testbar
-----------------------------
-* :func:`render_env_map` — reine Rechnung: Platzhalter → Adressen. Kein Netz.
-* :func:`upsert_env_file` — schreibt über SSH, idempotent, mit Rücklesen.
+Two parts, testable separately
+------------------------------
+* :func:`render_env_map` — pure computation: placeholders -> addresses. No network.
+* :func:`upsert_env_file` — writes over SSH, idempotent, with read-back.
 
-Regeln, die hier teuer bezahlt sind
------------------------------------
-* **Idempotent.** Eine vorhandene Zeile `KEY=…` wird ERSETZT, eine fehlende
-  angehängt. Alles andere in der Datei bleibt, wie es war — es ist die Datei
-  des Betreibers, nicht unsere.
-* **Ein Backup, einmalig.** `<pfad>.bak-mc` entsteht beim ersten Schreiben und
-  wird nie überschrieben: sonst wäre nach dem zweiten Start die Sicherung des
-  Originals weg.
-* **Rücklesen ist Pflicht.** „Befehl lief durch" ist kein Beweis. Nach dem
-  Schreiben wird die Datei gelesen und Wert für Wert verglichen; weicht etwas
-  ab, bricht der Start mit 502 ab, statt ein Modell mit falschen Adressen zu
-  starten.
-* **Kein Python auf der Box vorausgesetzt.** POSIX-sh und awk, sonst nichts.
-* **Sonderzeichen.** Jeder Wert geht über ``shlex.quote`` in die Umgebung des
-  awk-Aufrufs (``ENVIRON``), nie in den awk-Programmtext — dort würde awk
-  Backslash-Folgen selbst noch einmal auflösen.
-* **`~` bleibt stehen.** Der Pfad gehört der Shell der BOX. Der Backend-
-  Container hat ein anderes Zuhause; lokal aufgelöst zeigte er ins Leere.
+Rules that were paid for dearly here
+------------------------------------
+* **Idempotent.** An existing `KEY=…` line is REPLACED, a missing one
+  appended. Everything else in the file stays as it was — it is the
+  operator's file, not ours.
+* **One backup, once.** `<path>.bak-mc` is created on the first write and
+  never overwritten: otherwise the backup of the original would be gone
+  after the second start.
+* **Read-back is mandatory.** "Command ran" is not proof. After writing,
+  the file is read and compared value by value; if anything differs, the
+  start aborts with 502 instead of starting a model with wrong addresses.
+* **No Python assumed on the box.** POSIX sh and awk, nothing else.
+* **Special characters.** Every value goes through ``shlex.quote`` into the
+  environment of the awk call (``ENVIRON``), never into the awk program
+  text — there awk would resolve backslash sequences a second time.
+* **`~` stays put.** The path belongs to the BOX's shell. The backend
+  container has a different home; resolved locally it would point nowhere.
 """
 
 from __future__ import annotations
@@ -45,17 +44,17 @@ import re
 import shlex
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:  # pragma: no cover — nur für die Typprüfung
+if TYPE_CHECKING:  # pragma: no cover — for the type checker only
     from app.models.host import Host
 
 logger = logging.getLogger("mc.recipe_env")
 
-#: Die erlaubten Platzhalter in ``local_recipes.env_map``.
+#: The allowed placeholders in ``local_recipes.env_map``.
 #:
-#: Drei Adressarten, weil es drei Netze gibt (siehe models/host.py):
-#: ``ip`` = ``ssh_host`` (MC → Box), ``fabric_ip`` = das Verbund-Kabel
-#: (Box ↔ Box; NULL fällt auf ssh_host zurück), ``ssh`` = ``user@host`` für
-#: Skripte, die den Worker selbst per SSH anfassen.
+#: Three kinds of address, because there are three networks (see models/host.py):
+#: ``ip`` = ``ssh_host`` (MC -> box), ``fabric_ip`` = the cluster cable
+#: (box <-> box; NULL falls back to ssh_host), ``ssh`` = ``user@host`` for
+#: scripts that touch the worker over SSH themselves.
 ADDRESS_PLACEHOLDERS: tuple[str, ...] = (
     "head_ip",
     "worker_ip",
@@ -65,24 +64,24 @@ ADDRESS_PLACEHOLDERS: tuple[str, ...] = (
     "worker_ssh",
 )
 
-#: Dazu ``{port}``: der Port, auf dem die Instanz antworten soll. Ein
-#: Verbund-Skript, das seinen Port aus der `.env` liest (statt von der
-#: Kommandozeile), bekäme sonst nie den Port, den MC im Endpoint erwartet.
+#: Plus ``{port}``: the port the instance should answer on. A cluster
+#: script that reads its port from the `.env` (instead of the command
+#: line) would otherwise never get the port MC expects in the endpoint.
 PLACEHOLDERS: tuple[str, ...] = ADDRESS_PLACEHOLDERS + ("port",)
 
-#: Ein Umgebungsschlüssel, wie ihn eine `.env` kennt. Bewusst eng: der Name
-#: landet in einem awk-Vergleich und in einer Shell-Zeile.
+#: An environment key as a `.env` knows it. Deliberately narrow: the name
+#: ends up in an awk comparison and in a shell line.
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 
-#: Kurz — es wird nur eine Datei umgeschrieben, nichts geladen.
+#: Short — only one file is rewritten, nothing is loaded.
 _WRITE_TIMEOUT = 20.0
 _READ_TIMEOUT = 15.0
 
 
 class EnvRenderError(ValueError):
-    """Ein Katalogeintrag, der so nicht gerendert werden kann. Die Nachricht
-    ist ein Satz für die Oberfläche."""
+    """A catalog entry that cannot be rendered this way. The message
+    is one sentence for the UI."""
 
 
 def _ssh_user_of(host: "Host") -> str | None:
@@ -98,7 +97,7 @@ def _address_of(host: "Host") -> str | None:
 def placeholder_values(
     head: "Host", worker: "Host | None", port: int | None = None
 ) -> dict[str, str | None]:
-    """Die Werte hinter den Platzhaltern — ``None``, wo es sie nicht gibt."""
+    """The values behind the placeholders — ``None`` where there are none."""
     head_ip = _address_of(head)
     worker_ip = _address_of(worker) if worker is not None else None
     head_user = _ssh_user_of(head)
@@ -106,7 +105,7 @@ def placeholder_values(
     return {
         "head_ip": head_ip,
         "worker_ip": worker_ip,
-        # NULL = „nimm ssh_host" (models/host.py, Migration 0192).
+        # NULL = "use ssh_host" (models/host.py, migration 0192).
         "head_fabric_ip": (head.fabric_ip or "").strip() or head_ip,
         "worker_fabric_ip": (
             ((worker.fabric_ip or "").strip() or worker_ip) if worker is not None else None
@@ -128,15 +127,15 @@ def render_env_map(
 ) -> dict[str, str]:
     """``{"KEY": "{worker_fabric_ip}"}`` → ``{"KEY": "192.0.2.11"}``.
 
-    Ein Wert darf Text um den Platzhalter herum haben
-    (``"tcp://{worker_fabric_ip}:29500"``); mehrere Platzhalter in einem Wert
-    sind erlaubt.
+    A value may have text around the placeholder
+    (``"tcp://{worker_fabric_ip}:29500"``); several placeholders in one value
+    are allowed.
 
-    Raises :class:`EnvRenderError` (eine ``ValueError``) mit einem Satz, wenn
-    ein Platzhalter unbekannt ist, ein Schlüssel kein Umgebungsname ist, oder
-    die gemeinte Adresse fehlt (z.B. ``{worker_ip}`` ohne Worker-Box). Ein
-    stiller Fallback wäre hier das Schlimmste: das Rezept würde starten und
-    die falsche Box anfassen.
+    Raises :class:`EnvRenderError` (a ``ValueError``) with one sentence if a
+    placeholder is unknown, a key is not an environment name, or the
+    address in question is missing (e.g. ``{worker_ip}`` without a worker box).
+    A silent fallback would be the worst case here: the recipe would start
+    and touch the wrong box.
     """
     if not env_map:
         return {}
@@ -146,37 +145,37 @@ def render_env_map(
         key = str(raw_key).strip()
         if not _KEY_RE.match(key):
             raise EnvRenderError(
-                f"'{raw_key}' ist kein gültiger Name für eine Umgebungsvariable "
-                f"(erlaubt: Buchstaben, Ziffern, Unterstrich; nicht mit einer Ziffer beginnend)."
+                f"'{raw_key}' is not a valid environment variable name "
+                f"(allowed: letters, digits, underscore; must not start with a digit)."
             )
         template = "" if raw_value is None else str(raw_value)
         for name in _PLACEHOLDER_RE.findall(template):
             if name not in PLACEHOLDERS:
                 raise EnvRenderError(
-                    f"Unbekannter Platzhalter '{{{name}}}' bei '{key}' — erlaubt sind: "
+                    f"Unknown placeholder '{{{name}}}' at '{key}' — allowed: "
                     + ", ".join("{" + p + "}" for p in PLACEHOLDERS)
                     + "."
                 )
             if values.get(name) is None:
                 if name == "port":
                     raise EnvRenderError(
-                        f"Für '{{port}}' bei '{key}' gibt es keinen Port — das Rezept "
-                        f"nennt keinen (Katalogfeld port)."
+                        f"'{{port}}' at '{key}' has no port — the recipe "
+                        f"does not name one (catalog field port)."
                     )
                 raise EnvRenderError(
-                    f"Für '{{{name}}}' bei '{key}' gibt es keine Adresse — "
-                    f"trage sie an der Box nach (SSH-Adresse bzw. Verbund-Adresse)."
+                    f"'{{{name}}}' at '{key}' has no address — "
+                    f"add it on the box (SSH address or cluster address)."
                 )
         rendered[key] = _PLACEHOLDER_RE.sub(lambda m: str(values[m.group(1)]), template)
     return rendered
 
 
 def quote_remote_path(path: str) -> str:
-    """Pfad für die Shell der BOX quoten, ohne ``~`` zu töten.
+    """Quote a path for the BOX's shell without killing ``~``.
 
-    ``shlex.quote("~/x/.env")`` ergäbe ``'~/x/.env'`` — und damit ein Zuhause
-    namens „~". Darum bleibt eine führende Tilde unzitiert; der Rest wird
-    normal gequotet, denn der Pfad kommt aus dem Katalog.
+    ``shlex.quote("~/x/.env")`` would give ``'~/x/.env'`` — a home directory
+    literally named "~". So a leading tilde stays unquoted; the rest is
+    quoted normally, because the path comes from the catalog.
     """
     path = path.strip()
     if path == "~":
@@ -188,23 +187,23 @@ def quote_remote_path(path: str) -> str:
 
 
 def _upsert_command(path: str, values: dict[str, str], *, create_dir: bool = False) -> str:
-    """Ein einziges POSIX-sh-Skript: Backup einmalig, dann Zeile für Zeile.
+    """A single POSIX sh script: backup once, then line by line.
 
-    ``set -e`` bricht beim ersten Fehler ab; ohne das würde ein voll gelaufenes
-    Dateisystem als „geschrieben" durchgehen und erst das Rücklesen es merken
-    (das es zwar täte — aber ein Abbruch am Ort des Fehlers ist ehrlicher).
+    ``set -e`` aborts at the first error; without it a full filesystem
+    would pass as "written" and only the read-back would notice
+    (which it would — but aborting at the point of failure is more honest).
 
-    ``create_dir``: nur die Installation darf den Ordner anlegen — sie
-    schreibt die `.env` VOR dem Klonen, der Ordner kann also noch fehlen. Ein
-    Start legt nie etwas an: dort heisst ein fehlender Ordner „Tippfehler im
-    Katalog oder nicht installiert", und das soll auffallen.
+    ``create_dir``: only the install may create the folder — it writes the
+    `.env` BEFORE cloning, so the folder may still be missing. A start never
+    creates anything: there a missing folder means "typo in the catalog or
+    not installed", and that should stand out.
     """
     quoted = quote_remote_path(path)
     folder_check = (
         'mkdir -p "$d"'
         if create_dir
-        # Ordner muss existieren — ein Start legt keine Rezept-Ordner an.
-        else '[ -d "$d" ] || { echo "Ordner $d gibt es auf dieser Box nicht" >&2; exit 3; }'
+        # Folder must exist — a start does not create recipe folders.
+        else '[ -d "$d" ] || { echo "Folder $d does not exist on this box" >&2; exit 3; }'
     )
     lines = [
         "set -e",
@@ -212,7 +211,7 @@ def _upsert_command(path: str, values: dict[str, str], *, create_dir: bool = Fal
         'd=$(dirname "$f")',
         folder_check,
         '[ -f "$f" ] || : > "$f"',
-        # Einmalig: das Original des Betreibers sichern.
+        # Once: back up the operator's original.
         '[ -f "$f.bak-mc" ] || cp "$f" "$f.bak-mc"',
     ]
     for key, value in values.items():
@@ -223,15 +222,15 @@ def _upsert_command(path: str, values: dict[str, str], *, create_dir: bool = Fal
             "{ print } "
             'END{ if (!d) print k "=" v }\' "$f" > "$f.mc-tmp"'
         )
-        # `cat >` statt `mv`, damit Rechte und Besitzer der Originaldatei bleiben.
+        # `cat >` instead of `mv`, so permissions and owner of the original file stay.
         lines.append('cat "$f.mc-tmp" > "$f"')
         lines.append('rm -f "$f.mc-tmp"')
     return "\n".join(lines)
 
 
 def parse_env_text(text: str) -> dict[str, str]:
-    """``KEY=wert``-Zeilen einer `.env` lesen. Kommentare und Leeres fliegen
-    raus; die letzte Nennung eines Schlüssels gewinnt (so liest die Shell auch)."""
+    """Read the ``KEY=value`` lines of a `.env`. Comments and blanks are
+    dropped; the last mention of a key wins (that is how the shell reads it too)."""
     found: dict[str, str] = {}
     for line in text.splitlines():
         stripped = line.strip()
@@ -249,38 +248,38 @@ def parse_env_text(text: str) -> dict[str, str]:
 async def upsert_env_file(
     host: Any, path: str, values: dict[str, str], *, create_dir: bool = False
 ) -> list[str]:
-    """Die genannten Schlüssel in die `.env` auf der Box schreiben und den
-    Erfolg BEWEISEN (zurücklesen und vergleichen).
+    """Write the given keys into the `.env` on the box and PROVE
+    success (read back and compare).
 
-    ``host`` ist ein ``ResolvedHost`` (dieselbe SSH-Primitive wie jeder andere
-    Lebenszyklus-Schritt: ``runtime_manager._ssh_run``).
+    ``host`` is a ``ResolvedHost`` (the same SSH primitive as every other
+    lifecycle step: ``runtime_manager._ssh_run``).
 
-    Returns: die geschriebenen Schlüssel, in der Reihenfolge des Katalogs.
-    Raises: ``recipe_switcher.RecipeStartError`` (502) mit einem Satz, wenn das
-    Schreiben scheitert oder die Datei danach etwas anderes enthält.
+    Returns: the written keys, in catalog order.
+    Raises: ``recipe_switcher.RecipeStartError`` (502) with one sentence if
+    writing fails or the file afterwards contains something else.
     """
-    # Spät importiert: recipe_switcher importiert dieses Modul beim Start —
-    # ein Import auf Modulebene wäre ein Ring.
+    # Imported late: recipe_switcher imports this module at startup —
+    # a module-level import would be a cycle.
     from app.services.recipe_switcher import RecipeStartError
     from app.services.runtime_manager import _ssh_run
 
     if not values:
         return []
     if not (path or "").strip():
-        raise RecipeStartError(422, "Das Rezept sagt nicht, wo seine .env liegt (env_file fehlt).")
+        raise RecipeStartError(422, "The recipe does not say where its .env lives (env_file missing).")
 
     try:
         _, stderr, code = await _ssh_run(
             _upsert_command(path, values, create_dir=create_dir), host=host, timeout=_WRITE_TIMEOUT
         )
-    except Exception as exc:  # noqa: BLE001 — jeder SSH-Fehler ist derselbe Satz
+    except Exception as exc:  # noqa: BLE001 — every SSH error is the same sentence
         raise RecipeStartError(
-            502, f"Die .env {path} liess sich nicht schreiben: {exc}"
+            502, f"The .env {path} could not be written: {exc}"
         ) from exc
     if code != 0:
         raise RecipeStartError(
             502,
-            f"Die .env {path} liess sich nicht schreiben "
+            f"The .env {path} could not be written "
             f"(Exit {code}{': ' + stderr if stderr else ''}).",
         )
 
@@ -290,11 +289,11 @@ async def upsert_env_file(
         )
     except Exception as exc:  # noqa: BLE001
         raise RecipeStartError(
-            502, f"Die .env {path} liess sich nach dem Schreiben nicht lesen: {exc}"
+            502, f"The .env {path} could not be read after writing: {exc}"
         ) from exc
     if read_code != 0:
         raise RecipeStartError(
-            502, f"Die .env {path} liess sich nach dem Schreiben nicht lesen (Exit {read_code})."
+            502, f"The .env {path} could not be read after writing (exit {read_code})."
         )
 
     on_disk = parse_env_text(content)
@@ -302,9 +301,9 @@ async def upsert_env_file(
     if wrong:
         raise RecipeStartError(
             502,
-            f"Die .env {path} steht nach dem Schreiben nicht so da, wie sie soll "
-            f"({', '.join(sorted(wrong))}) — Start abgebrochen, statt mit falschen "
-            f"Adressen zu starten.",
+            f"The .env {path} does not look as it should after writing "
+            f"({', '.join(sorted(wrong))}) — start aborted instead of starting with wrong "
+            f"addresses.",
         )
-    logger.info("recipe_env: %s auf %s geschrieben (%s)", path, getattr(host, "slug", "?"), ", ".join(values))
+    logger.info("recipe_env: wrote %s on %s (%s)", path, getattr(host, "slug", "?"), ", ".join(values))
     return list(values.keys())

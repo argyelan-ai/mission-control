@@ -127,9 +127,9 @@ export function FilesBrowser({
           <button
             onClick={() => navigateToBreadcrumb(-1)}
             className="hover:underline cursor-pointer font-medium"
-            // Breadcrumb-Wurzel: ist sie ein Vorfahre (parts>0), tritt sie zurück;
-            // ist sie die aktuelle Ebene, ist sie der hellste Ton. Hierarchie über
-            // Helligkeit statt über Akzentfarbe (System A).
+            // Breadcrumb root: if it is an ancestor (parts>0), it steps back;
+            // if it is the current level, it is the brightest tone. Hierarchy via
+            // brightness instead of accent color (System A).
             style={{ color: parts.length > 0 ? C.textSecondary : C.textPrimary }}
           >
             {root.label}
@@ -488,7 +488,7 @@ function FileGrid({
             className="cursor-pointer"
             style={{ accentColor: C.accent }}
           />
-          Select all
+          {tr("selectAll")}
         </label>
       )}
       <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>

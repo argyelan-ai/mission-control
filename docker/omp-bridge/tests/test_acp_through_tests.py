@@ -138,10 +138,10 @@ def test_drive_live_run_acp_finish_calls_mc_finish():
         # contract the way the live prompt would end (same oracle as native).
         outcome.final_text = (
             "hello golden fixture\n\n"
-            "## Was wurde gemacht\nDatei erstellt und getestet.\n"
+            "## Was wurde gemacht\nDatei erstellt und getestet.\n"  # lang-de-ok: reflection heading (wire format)
             "## Was hat funktioniert\nZweiter Lauf gruen.\n"
             "## Was war unklar\nNichts Wesentliches.\n"
-            "## Lesson fuer Agent-Memory\nImmer erst reproduzieren.\n"
+            "## Lesson fuer Agent-Memory\nImmer erst reproduzieren.\n"  # lang-de-ok: reflection heading (wire format)
             "TASK_COMPLETE"
         )
         return outcome
@@ -234,9 +234,9 @@ def test_acp_permission_decision_fail_closed_table():
 
 
 def test_mc_ask_blocking_unreadable_baseline_fails_closed():
-    """N2 (Review #471): wenn die Thread-Baseline nicht lesbar ist, darf der
-    Poll KEINE beliebige aeltere Operator-Nachricht als Antwort nehmen. Ohne
-    Baseline sofort "" -> der Aufrufer mappt auf REJECT_ONCE."""
+    """N2 (review #471): if the thread baseline is not readable, the
+    poll must NOT take an arbitrary older operator message as the answer. Without a
+    baseline immediately "" -> the caller maps to REJECT_ONCE."""
     calls: list[list[str]] = []
 
     def fake_run(cmd, **kw):
@@ -490,7 +490,7 @@ _SERVE_REFLECTION = (
     "und schrieb Transkript und Vorschau.\n"
     "## Was hat funktioniert\nVerdrahtung und Sinks arbeiten in serve_loop.\n"
     "## Was war unklar\nNichts Wesentliches, die Aufgabe war eindeutig.\n"
-    "## Lesson fuer Agent-Memory\nDen Produktionspfad testen, nicht die Factory.\n"
+    "## Lesson fuer Agent-Memory\nDen Produktionspfad testen, nicht die Factory.\n"  # lang-de-ok: reflection heading (wire format)
     "TASK_COMPLETE"
 )
 
@@ -654,7 +654,7 @@ def _with_serve_env(fn):
 
 @_with_serve_env
 def test_serve_loop_acp_writes_transcript_and_preview():
-    """Durchstich aus dem PRODUKTIONSPFAD (task 8095e88a): a full serve_loop
+    """Walkthrough from the PRODUCTION PATH (task 8095e88a): a full serve_loop
     dispatch on the ACP branch (OMP_DRIVER=acp, no _run_factory injection —
     exactly the code path production takes) must leave BOTH the transcript
     file and the sibling preview file on disk, with content and the REAL ACP

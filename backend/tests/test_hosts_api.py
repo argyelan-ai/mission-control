@@ -333,7 +333,7 @@ async def test_host_metrics_local_empty(auth_client):
     ).json()
     with patch(
         "app.services.runtime_manager._ssh_run",
-        new=AsyncMock(side_effect=AssertionError("local darf kein SSH machen")),
+        new=AsyncMock(side_effect=AssertionError("local must not use SSH")),
     ):
         resp = await auth_client.get(f"/api/v1/hosts/{created['id']}/metrics")
     assert resp.status_code == 200

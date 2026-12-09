@@ -3,7 +3,7 @@
  * check-ui-umlauts — no German words hard-coded in the web UI.
  *
  * UI text lives in frontend-v2/messages/<locale>.json (docs/i18n.md). A German
- * letter (ä ö ü Ä Ö Ü ß) in JSX text or in ANY string or template literal of a
+ * umlaut or sharp-s letter in JSX text or in ANY string or template literal of a
  * .tsx file (attribute, prop, ternary, constant) is a string that can show
  * German on an English screen. This guard finds them — strict on purpose.
  *
@@ -31,7 +31,7 @@ export const REPO = join(HERE, "..");
 export const SRC = join(REPO, "frontend-v2", "src");
 export const BASELINE = join(HERE, "check-ui-umlauts.baseline.json");
 
-const GERMAN = /[äöüÄÖÜß]/;
+const GERMAN = /[äöüÄÖÜß]/; // lang-de-ok
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {

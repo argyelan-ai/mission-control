@@ -33,11 +33,11 @@ from sqlmodel import Column, Field, SQLModel
 class Thread(SQLModel, table=True):
     __tablename__ = "threads"
     __table_args__ = (
-        # Ein Agent hat hoechstens EINEN DM-Thread mit dem Operator. Partiell,
-        # damit Task-/Side-Threads (agent_id IS NULL) unberuehrt bleiben.
-        # Muss identisch in Migration 0165 stehen: Tests bauen die Tabellen aus
-        # diesem Modell, Produktion aus der Migration — nur wenn beide denselben
-        # Index tragen, prueft der Test tatsaechlich das Produktionsverhalten.
+        # An agent has at most ONE DM thread with the operator. Partial,
+        # so task/side threads (agent_id IS NULL) stay untouched.
+        # Must be identical in migration 0165: tests build the tables from
+        # this model, production from the migration — only when both carry the same
+        # index does the test actually check production behaviour.
         Index(
             "uq_threads_dm_per_agent",
             "agent_id",
@@ -45,22 +45,22 @@ class Thread(SQLModel, table=True):
             sqlite_where=text("kind = 'dm'"),
             postgresql_where=text("kind = 'dm'"),
         ),
-        # 1:1 Telegram-Thema <-> Thread. Muss identisch in Migration 0166 stehen:
-        # Tests bauen die Tabellen aus dem Modell, Produktion aus der Migration —
-        # nur wenn beide denselben Constraint tragen, prueft der Test das
-        # Produktionsverhalten (der Fehler aus PR #171). NULL ist im Sinne von
-        # UNIQUE kein Wert: beliebig viele Threads bleiben ohne Thema.
+        # 1:1 Telegram topic <-> thread. Must be identical in migration 0166:
+        # tests build the tables from the model, production from the migration —
+        # only when both carry the same constraint does the test check
+        # production behaviour (the bug from PR #171). NULL is not a value in the
+        # UNIQUE sense: any number of threads can stay without a topic.
         UniqueConstraint("telegram_topic_id", name="uq_threads_telegram_topic_id"),
-        # 1:1 Slack-Thread <-> MC-Thread, gleiche Begruendung wie oben (Modell
-        # und Migration 0170 muessen denselben Constraint tragen). Slack macht
-        # NULL nicht selbst eindeutig — mehrere ungemappte Threads bleiben also
-        # erlaubt, genau wie bei Telegram.
+        # 1:1 Slack thread <-> MC thread, same reasoning as above (model
+        # and migration 0170 must carry the same constraint). Slack does not
+        # make NULL unique itself — so several unmapped threads stay
+        # allowed, just like with Telegram.
         UniqueConstraint("slack_thread_ts", name="uq_threads_slack_thread_ts"),
-        # Ein Task hat hoechstens EINEN Task-Thread. Partiell (kind='task'),
-        # damit side-Threads desselben Tasks unberuehrt bleiben. Muss identisch
-        # in Migration 0173 stehen (gleiche Begruendung wie oben): ein stale
-        # Task-Objekt liess den Dispatcher am 2026-08-04 einen zweiten Thread
-        # anlegen — die Operator-Nachricht im ersten wurde dadurch unsichtbar.
+        # A task has at most ONE task thread. Partial (kind='task'),
+        # so side threads of the same task stay untouched. Must be identical
+        # in migration 0173 (same reasoning as above): a stale
+        # task object made the dispatcher create a second thread on 2026-08-04
+        # — the operator's message in the first one became invisible.
         Index(
             "uq_threads_task_per_task",
             "task_id",
@@ -80,27 +80,27 @@ class Thread(SQLModel, table=True):
         sa_column=Column(Uuid, ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True),
     )
     project_id: uuid.UUID | None = Field(default=None, foreign_key="projects.id", nullable=True, index=True)
-    # Gespraechspartner bei kind="dm" (Mark <-> dieser Agent). Bei task/side
-    # None — dort ergibt sich die Teilnahme aus Aufgabe bzw. Erwaehnung.
-    # ondelete=CASCADE: ein DM-Thread ohne seinen Agenten hat keine Bedeutung.
+    # Conversation partner for kind="dm" (operator <-> this agent). For task/side
+    # None — there participation follows from the assignment or a mention.
+    # ondelete=CASCADE: a DM thread without its agent has no meaning.
     agent_id: uuid.UUID | None = Field(
         default=None,
         sa_column=Column(
             Uuid, ForeignKey("agents.id", ondelete="CASCADE"), nullable=True, index=True
         ),
     )
-    # Telegram-Forum-Thema (message_thread_id) dieses Threads. NULL = noch keins
-    # (lazy angelegt bei der ersten Nachricht). Das Allgemein-Thema hat keine
-    # eigene ID — es bleibt NULL, seine Nachrichten gehen ohne message_thread_id.
+    # Telegram forum topic (message_thread_id) of this thread. NULL = none yet
+    # (created lazily on the first message). The General topic has no
+    # ID of its own — it stays NULL, its messages go without message_thread_id.
     telegram_topic_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
-    # Slack-Thread (`thread_ts`, z.B. "1753699200.001900") dieses Threads im
-    # Standardkanal. NULL = noch keiner (lazy bei der ersten Nachricht angelegt).
-    # Der Allgemein-Chat (kind="dm") bekommt bewusst KEINEN eigenen Slack-Thread
-    # — er schreibt in den Kanal selbst, analog zum Telegram-Allgemein-Thema.
-    # Slack liefert die ts als String; sie sieht aus wie eine Zahl, ist aber
-    # keine (fuehrende/nachlaufende Nullen sind bedeutungstragend).
+    # Slack thread (`thread_ts`, e.g. "1753699200.001900") of this thread in the
+    # default channel. NULL = none yet (created lazily on the first message).
+    # The general chat (kind="dm") deliberately gets NO Slack thread of its own
+    # — it writes into the channel itself, like the Telegram General topic.
+    # Slack delivers the ts as a string; it looks like a number but is
+    # not one (leading/trailing zeros carry meaning).
     slack_thread_ts: str | None = Field(default=None, nullable=True)
     title: str | None = None
     summary: str | None = None

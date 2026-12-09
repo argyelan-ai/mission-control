@@ -143,5 +143,5 @@ async def test_poll_skips_blocked_picks_next_ready(client, fake_redis):
     body = resp.json()
     assert body["state"] == "new_task"
     assert body["task"]["id"] == str(free_id), (
-        "poll muss den freien Task nehmen, nicht den blockierten"
+        "poll must take the free task, not the blocked one"
     )

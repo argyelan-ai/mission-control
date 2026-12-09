@@ -16,18 +16,18 @@
  *   UI language, and on the newest switch the one button "Switch back"
  *   (F6: the old session is still there and resumes natively).
  *
- * Signal doctrine (DESIGN.md K6): one status colour per card. Red is a
- * state here (frame + chip), the button is the calm accent text of the
- * error card's layout B (ChatErrorCard), not a red surface.
+ * Look (chat elements redesign 01.12.2026): every state but `failed` is a
+ * centred hairline divider; `failed` is a quiet line with one red dot and
+ * "Switch back" as an underlined action — no card, no frame (K6/K8).
  */
 import { useState } from "react";
-import { AlertTriangle, ArrowRightLeft, ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { SwitchRow } from "@/lib/api";
 import { C, STATUS_TEXT } from "@/lib/colors";
 import { BusySheet, pairLabel, usePairLookups, useRefusalText, useSwitchAction, type PairLookups } from "./PairPicker";
 import { TIMELINE_CARD_GUTTER } from "./timelineCard";
+import { TimelineDivider } from "./TimelineDivider";
 
 export type SwitchCardKind = "pending" | "done" | "native" | "model" | "failed";
 
@@ -92,98 +92,110 @@ export function SwitchCardView({
             ? t("modelTitle")
             : t("doneTitle");
 
+  const details = (
+    <>
+      {kind === "native" && (
+        <span data-testid="switch-card-native">{t("nativeResume")}</span>
+      )}
+
+      {hasPackage && (
+        <button
+          type="button"
+          data-testid="switch-card-package-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex min-h-11 md:min-h-0 items-center gap-1 text-xs cursor-pointer"
+          style={{ color: C.textMuted }}
+        >
+          <span className="tabular-nums">{t("handoff", { tokens: formatTokens(tokens, locale) })}</span>
+          <span aria-hidden="true">·</span>
+          <span className="underline underline-offset-2">{open ? t("hide") : t("show")}</span>
+        </button>
+      )}
+
+      {hasPackage && truncated && (
+        <p data-testid="switch-card-truncated" className="m-0 text-xs" style={{ color: C.textMuted }}>
+          {t("truncated", { included: row.messagesIncluded ?? 0, total: row.messagesTotal ?? 0 })}
+        </p>
+      )}
+    </>
+  );
+
+  const packageText = hasPackage && open && (
+    <pre
+      data-testid="switch-card-package"
+      className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md px-3 py-2 text-left text-xs leading-normal"
+      style={{ background: C.bgElevated, color: C.textSecondary }}
+    >
+      {row.package}
+    </pre>
+  );
+
+  // Chat elements redesign (01.12.2026): a switch that worked (or is under
+  // way) is a centred hairline divider — "Switched: A → B", the handoff
+  // below it. No card, no frame.
+  if (!failed) {
+    return (
+      <TimelineDivider
+        testId="switch-card"
+        role="status"
+        data={{ "data-kind": kind }}
+        dot={kind === "pending" ? C.info : undefined}
+        label={
+          <>
+            <span data-testid="switch-card-title" style={{ color: C.textSecondary }}>{title}</span>
+            <span aria-hidden="true">: </span>
+            <span data-testid="switch-card-pair">{t("pair", { from, to })}</span>
+          </>
+        }
+        sub={
+          kind === "native" || hasPackage ? (
+            <>
+              {details}
+              {packageText}
+            </>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  // A failed switch is a real error, still without a box: one small red dot,
+  // the sentence in secondary text, "Switch back" as a quiet underlined
+  // action (the same shape as ChatErrorCard).
   return (
     <div className={TIMELINE_CARD_GUTTER}>
-      <div
-        data-testid="switch-card"
-        data-kind={kind}
-        role={failed ? "alert" : "status"}
-        className="rounded-lg px-3 py-2"
-        style={{ border: `1px solid ${failed ? C.error : C.border}`, background: C.bgElevated }}
-      >
-        <div className="flex items-center gap-2">
-          {failed ? (
-            <AlertTriangle size={14} style={{ color: STATUS_TEXT.error }} aria-hidden="true" />
-          ) : (
-            <ArrowRightLeft size={14} style={{ color: kind === "pending" ? C.info : C.textMuted }} aria-hidden="true" />
-          )}
+      <div data-testid="switch-card" data-kind={kind} role="alert" className="py-1">
+        <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-sm leading-normal">
           <span
-            data-testid="switch-card-title"
-            className="text-sm font-medium"
-            style={{ color: failed ? STATUS_TEXT.error : C.textPrimary }}
-          >
+            data-testid="switch-card-dot"
+            aria-hidden="true"
+            className="inline-block size-1.75 shrink-0 self-center rounded-full"
+            style={{ background: C.error }}
+          />
+          <span data-testid="switch-card-title" style={{ color: C.textSecondary }}>
             {title}
           </span>
-        </div>
-
-        {!failed && (
-          <p data-testid="switch-card-pair" className="mt-1 break-words text-sm leading-normal" style={{ color: C.textSecondary }}>
-            {t("pair", { from, to })}
-          </p>
-        )}
-
-        {failed && (
-          <p data-testid="switch-card-reason" className="mt-1 break-words text-sm leading-normal" style={{ color: C.textSecondary }}>
-            {t("failedBody", { pair: to, reason })}
-          </p>
-        )}
-
-        {kind === "native" && (
-          <p data-testid="switch-card-native" className="mt-1 text-xs" style={{ color: C.textMuted }}>
-            {t("nativeResume")}
-          </p>
-        )}
-
-        {hasPackage && (
-          <button
-            type="button"
-            data-testid="switch-card-package-toggle"
-            aria-expanded={open}
-            onClick={() => setOpen((o) => !o)}
-            className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs cursor-pointer"
-            style={{ color: C.textMuted }}
-          >
-            <span className="tabular-nums">{t("handoff", { tokens: formatTokens(tokens, locale) })}</span>
-            <span aria-hidden="true">·</span>
-            <span style={{ color: C.accent }}>{open ? t("hide") : t("show")}</span>
-            {open ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
-          </button>
-        )}
-
-        {hasPackage && truncated && (
-          <p data-testid="switch-card-truncated" className="text-xs" style={{ color: C.textMuted }}>
-            {t("truncated", { included: row.messagesIncluded ?? 0, total: row.messagesTotal ?? 0 })}
-          </p>
-        )}
-
-        {hasPackage && open && (
-          <pre
-            data-testid="switch-card-package"
-            className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md px-3 py-2 text-xs leading-normal"
-            style={{ background: C.bgDeep, color: C.textSecondary }}
-          >
-            {row.package}
-          </pre>
-        )}
-
+          {offersSwitchBack(row, latest) && onSwitchBack && (
+            <button
+              type="button"
+              data-testid="switch-card-back"
+              onClick={onSwitchBack}
+              disabled={backBusy}
+              className="inline-flex min-h-11 md:min-h-0 items-center text-sm underline underline-offset-2 cursor-pointer disabled:cursor-default"
+              style={{ color: C.textMuted }}
+            >
+              {t("switchBack", { pair: from })}
+            </button>
+          )}
+        </p>
+        <p data-testid="switch-card-reason" className="m-0 pl-4 break-words text-xs leading-normal" style={{ color: C.textMuted }}>
+          {t("failedBody", { pair: to, reason })}
+        </p>
         {backError && (
-          <p data-testid="switch-card-back-error" role="alert" className="mt-2 text-sm" style={{ color: STATUS_TEXT.error }}>
+          <p data-testid="switch-card-back-error" role="alert" className="m-0 mt-1 pl-4 text-xs" style={{ color: STATUS_TEXT.error }}>
             {backError}
           </p>
-        )}
-
-        {offersSwitchBack(row, latest) && onSwitchBack && (
-          <button
-            type="button"
-            data-testid="switch-card-back"
-            onClick={onSwitchBack}
-            disabled={backBusy}
-            className="mt-2 flex w-full min-h-11 items-center justify-center gap-2 rounded-b-md text-sm font-medium transition-colors hover:bg-[var(--color-bg-hover)] disabled:cursor-default disabled:hover:bg-transparent"
-            style={{ color: backBusy ? C.textMuted : C.accent, borderTop: `1px solid ${C.border}` }}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            {t("switchBack", { pair: from })}
-          </button>
         )}
       </div>
     </div>

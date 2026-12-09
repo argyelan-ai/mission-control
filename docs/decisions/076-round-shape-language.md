@@ -1,117 +1,120 @@
-# ADR-076 — Runde Formensprache für Anfassbares, eckig nur im Raster
+# ADR-076 — Round shape language for touchable things, angular only in the grid
 
 **Status:** Accepted
-**Datum:** 2026-08-23
+**Date:** 2026-08-23
 **Scope:** Frontend/Design-System
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Mission Control startete mit einer bewusst **eckigen** Formensprache. Das steht
-so in `DESIGN.md` („Eckige Radien: sm 2px, md 4px, lg 6px, xl 10px", „die
-Formensprache bleibt eckig") und in den Tokens von `globals.css`.
+## Context
 
-Die Praxis lief davon weg. Operator-Befund 23.08.2026: „wir bauen runde
-Elemente — das ist zwar noch nicht konsistent über das ganze UI, wir müssen ab
-jetzt aber drauf achten und in UI verankern."
+Mission Control started with a deliberately **angular** shape language. This is
+stated in `DESIGN.md` ("Angular radii: sm 2px, md 4px, lg 6px, xl 10px", "the
+shape language stays angular") and in the tokens of `globals.css`.
 
-Nachgemessen statt geschätzt (`frontend-v2/src`, `.tsx`):
+In practice the app drifted away from it. Operator finding, 23.08.2026: "we are
+building round elements — it is not yet consistent across the whole UI, but
+from now on we have to watch for it and anchor it in the UI."
 
-| Klasse | Vorkommen | Wert | Bemerkung |
+Measured instead of estimated (`frontend-v2/src`, `.tsx`):
+
+| Class | Occurrences | Value | Remark |
 |---|---|---|---|
 | `rounded-lg` | 436 | 6px | |
 | `rounded-md` | 276 | 4px | |
 | `rounded-xl` | 174 | 10px | |
-| `rounded` (nackt) | **173** | 4px | **nicht in der Skala** — Tailwind-Standard |
+| `rounded` (bare) | **173** | 4px | **not in the scale** — Tailwind default |
 | `rounded-full` | 139 | ∞ | |
 | `rounded-sm` | 115 | 2px | |
-| `rounded-2xl` | **30** | 16px | **nicht definiert** — Tailwind-Standard |
+| `rounded-2xl` | **30** | 16px | **not defined** — Tailwind default |
 
-Zwei Erkenntnisse daraus:
+Two insights from this:
 
-1. **Die App war nie halb rund.** Sie war fast überall weich-eckig (2–10px);
-   wirklich rund waren nur Pills und Avatare. Der Eindruck „teilweise schon
-   rund" entstand durch genau diesen Bruch — zwei Formsprachen nebeneinander.
-2. **Die Skala lief schon aus.** 203 Stellen (173 nackte `rounded` + 30
-   undefinierte `rounded-2xl`) umgingen die Tokens still und landeten auf
-   Tailwind-Standardwerten. Das ist der eigentliche Konsistenz-Killer — nicht
-   die Zahlen, sondern die Lecks.
+1. **The app was never half round.** It was soft-angular almost everywhere
+   (2–10px); only pills and avatars were truly round. The impression of "partly
+   round already" came from exactly this break — two shape languages side by side.
+2. **The scale was already running out.** 203 places (173 bare `rounded` + 30
+   undefined `rounded-2xl`) silently bypassed the tokens and landed on Tailwind
+   default values. That is the real consistency killer — not the numbers, but
+   the leaks.
 
-## Entscheidung
+## Decision
 
-**Rund bekommt, was man anfässt oder was schwebt. Eckig bleibt, was dicht im
-Raster liegt.**
+**What you touch or what floats gets round. What sits tightly in the grid stays
+angular.**
 
-| Rolle | Klasse | vorher | jetzt | Wofür |
+| Role | Class | before | now | Used for |
 |---|---|---|---|---|
-| Dicht / Raster | `rounded-dense` | — | 4px | Tabellenzelle, Terminal, Code, Log |
-| Marker | `rounded-sm` | 2px | 6px | Punkt, Mini-Chip, Badge |
-| Bedienelement | `rounded-md` | 4px | 10px | Knopf, Eingabefeld |
-| Karte | `rounded-lg` | 6px | 14px | Listenzeile, Kachel |
-| Fläche | `rounded-xl` | 10px | 20px | Insel, Panel |
-| Schwebend | `rounded-2xl` | *(16px, undef.)* | 28px | Dialog, Sheet |
-| Pill | `rounded-full` | ∞ | ∞ | Chip, Avatar, Switch-Track |
+| Dense / grid | `rounded-dense` | — | 4px | table cell, terminal, code, log |
+| Marker | `rounded-sm` | 2px | 6px | dot, mini chip, badge |
+| Control | `rounded-md` | 4px | 10px | button, input field |
+| Card | `rounded-lg` | 6px | 14px | list row, tile |
+| Surface | `rounded-xl` | 10px | 20px | island, panel |
+| Floating | `rounded-2xl` | *(16px, undef.)* | 28px | dialog, sheet |
+| Pill | `rounded-full` | ∞ | ∞ | chip, avatar, switch track |
 
-Dazu Rollen-Aliasse (`--radius-control`, `--radius-card`, `--radius-surface`,
-`--radius-floating`, `--radius-pill`), damit die Frage bei neuer Arbeit „was
-ist das?" lautet und nicht „welche Zahl?".
+Plus role aliases (`--radius-control`, `--radius-card`, `--radius-surface`,
+`--radius-floating`, `--radius-pill`), so that the question in new work is
+"what is this?" and not "which number?".
 
-**Warum die Ausnahme fürs Raster und nicht pauschal „alles rund":** Ein Radius
-kämpft im Gitter gegen die Kante. In Tabellen, im Terminal und in Code-Blöcken
-kostet er Platz, den dichte Daten brauchen, und macht weich, wo man Präzision
-liest. Überall sonst sagt er das Gegenteil: anfassbar, beweglich, eigenständig.
-Damit ist „teilweise rund" keine Inkonsequenz mehr, sondern eine Regel.
+**Why the exception for the grid and not a blanket "everything round":** a
+radius fights against the edge in a grid. In tables, in the terminal and in code
+blocks it costs space that dense data needs, and makes soft what one reads
+precision from. Everywhere else it says the opposite: touchable, movable,
+self-contained. With that, "partly round" is no longer an inconsistency but a
+rule.
 
-**Umgesetzt über die Tokens, nicht über die Aufrufstellen.** Sechs Zeilen in
-`globals.css` verändern rund 1140 Stellen mit. Angefasst werden nur die
-Ausnahmen und die Lecks.
+**Implemented via the tokens, not via the call sites.** Six lines in
+`globals.css` change around 1140 places along with them. Only the exceptions and
+the leaks are touched.
 
-## Alternativen
+## Alternatives
 
-- **Bei eckig bleiben und die runden Stellen zurückbauen.** Verworfen: das
-  Urteil über Form liegt beim Operator, und seine Richtung ist eindeutig.
-  Ausserdem wäre es der teurere Weg — die runden Stellen sind über 75 Dateien
-  verteilt, die Tokens sind eine Datei.
-- **Pauschal alles rund, ohne Raster-Ausnahme.** Verworfen: in Tabellen und im
-  Terminal frisst ein grosser Radius Platz und Präzision. Ohne Ausnahme hätten
-  wir denselben Bruch nur mit umgekehrten Vorzeichen.
-- **Nur neue Komponenten rund bauen, Bestand lassen.** Verworfen: genau so ist
-  der jetzige Zustand entstanden. Ein Design-System, das nur für Neubau gilt,
-  ist kein System.
-- **Werte per Suchen-und-Ersetzen an den Aufrufstellen ändern.** Verworfen:
-  1140 Stellen, kein Rückweg, und die nächste Nachkalibrierung wäre wieder ein
-  Grossprojekt statt einer Zeile.
+- **Stay angular and roll back the round places.** Rejected: the judgement on
+  shape lies with the operator, and his direction is clear. Besides, it would be
+  the more expensive route — the round places are spread over 75 files, the
+  tokens are one file.
+- **Blanket everything round, without a grid exception.** Rejected: in tables
+  and in the terminal a large radius eats space and precision. Without the
+  exception we would have the same break, just with the opposite sign.
+- **Build only new components round, leave the existing ones.** Rejected: this
+  is exactly how the current state came about. A design system that only
+  applies to new builds is not a system.
+- **Change the values by search-and-replace at the call sites.** Rejected: 1140
+  places, no way back, and the next recalibration would again be a big project
+  instead of one line.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
+### Positive
 
-- Eine Nachkalibrierung kostet künftig eine Zeile, nicht ein Refactoring.
-- Die Leck-Stellen sind geschlossen; die Skala ist wieder die Wahrheit.
-- `DESIGN.md` und Praxis sagen dasselbe. Vorher schrieb die Doku „eckig", und
-  wer sie befolgte, baute gegen den Bestand.
+- A recalibration in the future costs one line, not a refactoring.
+- The leak places are closed; the scale is the truth again.
+- `DESIGN.md` and practice say the same thing. Before, the docs said "angular",
+  and whoever followed them built against the existing code.
 
-### Negativ / Risiko
+### Negative / risk
 
-- **Der optische Diff ist gross und trifft alles auf einmal** — auch Seiten,
-  die beim Umbau niemand angeschaut hat. Gegenmassnahme: nach dem Bau ein
-  Bilder-Durchgang über Sessions, Tasks, Runtimes und Home; die Zahlen werden
-  an Screenshots nachgezogen, nicht an einer Tabelle.
-- Der Rückweg ist eine Zeile — das Risiko ist billig zu tragen.
-- Die vormals nackten `rounded` liegen jetzt einheitlich auf `sm` (6px). Wo
-  davon in Wahrheit ein Bedienelement steckt, gehört es auf `md` — das fällt
-  im Bilder-Durchgang auf und wird gezielt gehoben, nicht pauschal.
+- **The visual diff is large and hits everything at once** — also pages that
+  nobody looked at during the rebuild. Countermeasure: after the build, an image
+  walkthrough over Sessions, Tasks, Runtimes and Home; the numbers are adjusted
+  to screenshots, not to a table.
+- The way back is one line — the risk is cheap to bear.
+- The formerly bare `rounded` now sit uniformly on `sm` (6px). Where a control
+  is in fact hiding behind one, it belongs on `md` — this shows up in the image
+  walkthrough and is raised specifically, not across the board.
 
-### Fallstrick bei der Umsetzung (dokumentiert, weil er wiederkommt)
+### Pitfall during implementation (documented because it will come back)
 
-Der erste Sweep ersetzte auch das englische Wort „rounded" **in Kommentaren**
-(„14px × 1.5, rounded" → „rounded-sm") und beschädigte acht Prosa-Stellen. Ein
-Klassen-Sweep muss zwei Bedingungen prüfen: die Zeile ist kein Kommentar, und
-der Treffer steht innerhalb eines Anführungszeichen-Paares.
+The first sweep also replaced the English word "rounded" **in comments**
+("14px × 1.5, rounded" → "rounded-sm") and damaged eight prose places. A class
+sweep must check two conditions: the line is not a comment, and the hit sits
+inside a pair of quotation marks.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `frontend-v2/src/styles/globals.css` (`@theme`-Block),
-  `DESIGN.md` (Frontmatter, Doktrin, Shapes, Buttons, Chips, Cards),
-  69 `.tsx` mit vormals nacktem `rounded`
-- Verwandt: ADR-075 (Gruppenchat — dessen Dialoge waren der Anlass, an dem der
-  Bruch sichtbar wurde)
+- Affected files: `frontend-v2/src/styles/globals.css` (`@theme` block),
+  `DESIGN.md` (frontmatter, doctrine, shapes, buttons, chips, cards),
+  69 `.tsx` with formerly bare `rounded`
+- Related: ADR-075 (group chat — its dialogs were the occasion on which the
+  break became visible)

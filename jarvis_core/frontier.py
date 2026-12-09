@@ -1,34 +1,34 @@
-"""Frontier-Delegation fuer Jarvis (ADR-062).
+"""Frontier delegation for Jarvis (ADR-062).
 
-Jarvis ist ein Concierge, kein Denker — die Realtime-/Text-Modelle sind auf
-schnelle Konversation optimiert, nicht auf schwere Analyse, Planung oder
-Wissensfragen. Fuer solche Fragen delegiert Jarvis ueber ``ask_frontier`` an ein
-starkes OpenAI-Textmodell und gibt dessen Antwort in eigenen Worten wieder.
+Jarvis is a concierge, not a thinker — the realtime/text models are tuned for
+fast conversation, not for heavy analysis, planning or knowledge questions.
+For such questions Jarvis delegates via ``ask_frontier`` to a strong OpenAI
+text model and relays its answer in its own words.
 
-Bewusst ueber ``httpx`` direkt gegen die OpenAI-Chat-Completions-API — exakt wie
-``jarvis_core.brain`` (ADR-061). Kein neues SDK, keine Lock-Regeneration; in Tests
-wird ein gemockter HTTP-Client injiziert, es gibt nie echte API-Calls.
+Deliberately uses ``httpx`` directly against the OpenAI chat-completions API —
+exactly like ``jarvis_core.brain`` (ADR-061). No new SDK, no lock regeneration;
+in tests a mocked HTTP client is injected, there are never real API calls.
 
-Modellwahl (Env ``JARVIS_FRONTIER_MODEL``, sonst ``DEFAULT_FRONTIER_MODEL``):
-Die folgende Liste ist ein **Snapshot vom 10.07.2026, kein Vertrag** — das
-Modell-Angebot aendert sich, ``JARVIS_FRONTIER_MODEL`` uebersteuert jederzeit.
-Am 10.07.2026 lieferte ``GET /v1/models`` mit dem Operator-Key u.a. diese
-Text-/Reasoning-Modelle (Auszug, absteigend nach Faehigkeit):
+Model choice (env ``JARVIS_FRONTIER_MODEL``, otherwise ``DEFAULT_FRONTIER_MODEL``):
+The following list is a **snapshot from 2026-07-10, not a contract** — the
+model offering changes, ``JARVIS_FRONTIER_MODEL`` overrides at any time.
+On 2026-07-10 ``GET /v1/models`` with the operator key returned, among others,
+these text/reasoning models (excerpt, descending by capability):
 
-    gpt-5.6-luna / gpt-5.6-sol / gpt-5.6-terra   (5.6-Codenamen, mehrdeutig)
-    gpt-5.5-pro / gpt-5.5                         (5.5-Flaggschiff)
+    gpt-5.6-luna / gpt-5.6-sol / gpt-5.6-terra   (5.6 code names, ambiguous)
+    gpt-5.5-pro / gpt-5.5                         (5.5 flagship)
     gpt-5.4-pro / gpt-5.4 · gpt-5.2-pro · gpt-5-pro · gpt-5
-    gpt-4.1 · gpt-4o · o3 · o1 · o4-mini          (aeltere Generationen)
+    gpt-4.1 · gpt-4o · o3 · o1 · o4-mini          (older generations)
 
-Default = ``gpt-5.5``: das neueste klar benannte, allgemein verfuegbare
-Flaggschiff. Bewusst NICHT die ``-pro``-Stufe (sehr hohe Reasoning-Latenz, sprengt
-gerne das 120s-Budget einer Concierge-Antwort) und NICHT die 5.6-Codenamen
-(luna/sol/terra sind unklar spezialisiert, kein dokumentiertes General-Flaggschiff).
-Der Operator kann per ``JARVIS_FRONTIER_MODEL`` jederzeit uebersteuern.
+Default = ``gpt-5.5``: the newest clearly named, generally available
+flagship. Deliberately NOT the ``-pro`` tier (very high reasoning latency, tends
+to blow the 120s budget of a concierge answer) and NOT the 5.6 code names
+(luna/sol/terra are of unclear specialisation, no documented general flagship).
+The operator can override via ``JARVIS_FRONTIER_MODEL`` at any time.
 
-Fallback-Kette: konfiguriertes/Default-Modell → bei Aufruf-Fehler einmalig
-``FALLBACK_FRONTIER_MODEL`` (gpt-4o, existiert praktisch immer) → sonst ehrlicher
-Fehler an den Aufrufer.
+Fallback chain: configured/default model → on a call error, once
+``FALLBACK_FRONTIER_MODEL`` (gpt-4o, practically always exists) → otherwise an
+honest error to the caller.
 """
 
 from __future__ import annotations
@@ -43,22 +43,22 @@ logger = logging.getLogger("jarvis_core.frontier")
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 
-# Harter Gesamtdeckel fuer den ask_frontier-TOOL-Aufruf (inkl. Fallback). Der
-# Concierge darf nicht minutenlang haengen; laeuft es laenger, ehrlich abbrechen.
+# Hard overall cap for the ask_frontier TOOL call (incl. fallback). The
+# concierge must not hang for minutes; if it runs longer, abort honestly.
 ASK_FRONTIER_HARD_CAP_SECONDS = 90.0
-# Token-Deckel (Kosten/Latenz). ``max_completion_tokens`` ist der aktuelle Param
-# (Reasoning-Modelle wie gpt-5.x lehnen ``max_tokens`` ab; gpt-4o akzeptiert beide).
+# Token cap (cost/latency). ``max_completion_tokens`` is the current param
+# (reasoning models like gpt-5.x reject ``max_tokens``; gpt-4o accepts both).
 ASK_FRONTIER_MAX_TOKENS = 800
 BRIEFING_MAX_TOKENS = 500
 
-# Siehe Modul-Docstring: /v1/models-Befund am 10.07.2026.
+# See module docstring: /v1/models finding from 2026-07-10.
 DEFAULT_FRONTIER_MODEL = "gpt-5.5"
-# Letzte Ausweichstufe, wenn das konfigurierte Modell einen Fehler wirft
-# (z.B. Modellname zurueckgezogen, Kontingent, transienter 5xx).
+# Last fallback tier when the configured model raises an error
+# (e.g. model name withdrawn, quota, transient 5xx).
 FALLBACK_FRONTIER_MODEL = "gpt-4o"
 
-# Grosszuegig: schwere Analyse-/Planungs-Antworten duerfen dauern. Der
-# Concierge sagt vorher an ("einen Moment, ich denke kurz nach").
+# Generous: heavy analysis/planning answers may take a while. The
+# concierge announces it beforehand ("one moment, let me think").
 DEFAULT_TIMEOUT_SECONDS = 120.0
 
 
@@ -68,25 +68,25 @@ _TRUTHY = frozenset({"1", "true", "yes", "on"})
 def is_tool_enabled() -> bool:
     """Whether the ``ask_frontier`` TOOL is offered (Env ``JARVIS_FRONTIER_ENABLED``).
 
-    Default **false** (ADR-062): jeder ask_frontier-Aufruf kostet pro Anfrage, daher
-    opt-in. Gated wird NUR das interaktive Tool — der taegliche Briefing-Job (C3)
-    hat sein eigenes Gate ``JARVIS_BRIEFING_ENABLED``, einen max_tokens-Deckel und
-    laeuft 1x/Tag; er ist von diesem Gate NICHT betroffen.
+    Default **false** (ADR-062): every ask_frontier call costs money per request, hence
+    opt-in. Only the interactive tool is gated — the daily briefing job (C3)
+    has its own gate ``JARVIS_BRIEFING_ENABLED``, a max_tokens cap and
+    runs once a day; it is NOT affected by this gate.
     """
     return (os.environ.get("JARVIS_FRONTIER_ENABLED") or "").strip().lower() in _TRUTHY
 
 
 def resolve_model(explicit: str | None = None) -> str:
-    """Bestimmt das Frontier-Modell: expliziter Arg → Env → Default."""
+    """Determines the frontier model: explicit arg → env → default."""
     return explicit or os.environ.get("JARVIS_FRONTIER_MODEL") or DEFAULT_FRONTIER_MODEL
 
 
 def _should_fallback(exc: Exception) -> bool:
-    """Fallback nur bei transienten/behebbaren Fehlern des primaeren Modells.
+    """Fallback only for transient/recoverable errors of the primary model.
 
-    JA: Timeout, 5xx (Server), 404/400 mit Modell-Bezug (Modell zurueckgezogen).
-    NEIN: 401/403 (Auth) und andere 4xx (Bad Request) — ein anderes Modell heilt
-    das nicht, also ehrlich durchreichen statt Kosten fuer einen zweiten Fehlversuch.
+    YES: timeout, 5xx (server), 404/400 referring to the model (model withdrawn).
+    NO: 401/403 (auth) and other 4xx (bad request) — a different model will not
+    fix that, so pass it through honestly instead of paying for a second failed attempt.
     """
     if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
         return True
@@ -120,19 +120,19 @@ async def complete_text(
     fallback_model: str | None = FALLBACK_FRONTIER_MODEL,
     max_tokens: int | None = None,
 ) -> str:
-    """Ein einzelner Chat-Completions-Aufruf ohne Tools → reiner Text.
+    """A single chat-completions call without tools → plain text.
 
-    Geteilt zwischen dem ``ask_frontier``-Tool (Jarvis) und dem Morning-Briefing-Job
-    (ADR-062). Wirft bei endgueltigem Fehlschlag (auch der Fallback scheitert) —
-    der Aufrufer faengt und meldet ehrlich.
+    Shared between the ``ask_frontier`` tool (Jarvis) and the morning-briefing job
+    (ADR-062). Raises on final failure (the fallback fails too) —
+    the caller catches and reports honestly.
 
-    Die Fallback-Kette greift NUR bei transienten/behebbaren Fehlern des primaeren
-    Modells (Timeout, 5xx, Modell-not-found — siehe ``_should_fallback``), nicht bei
-    401/403/Bad-Request und nicht bei einer leeren-aber-erfolgreichen Antwort.
+    The fallback chain applies ONLY to transient/recoverable errors of the primary
+    model (timeout, 5xx, model-not-found — see ``_should_fallback``), not to
+    401/403/bad-request and not to an empty-but-successful answer.
     """
     key = api_key or os.environ.get("OPENAI_API_KEY") or ""
     if not key:
-        raise RuntimeError("OPENAI_API_KEY fehlt — Frontier-Delegation nicht moeglich.")
+        raise RuntimeError("OPENAI_API_KEY missing — frontier delegation not possible.")
 
     primary = resolve_model(model)
     own_http = http_client is None
@@ -146,8 +146,8 @@ async def complete_text(
     async def _call(model_name: str) -> str:
         body: dict = {"model": model_name, "messages": messages}
         if max_tokens is not None:
-            # max_completion_tokens: aktueller Param, den auch Reasoning-Modelle
-            # (gpt-5.x) akzeptieren; max_tokens wuerde dort einen 400 werfen.
+            # max_completion_tokens: current param that reasoning models
+            # (gpt-5.x) also accept; max_tokens would throw a 400 there.
             body["max_completion_tokens"] = max_tokens
         resp = await http.post(
             f"{base_url.rstrip('/')}/chat/completions",
@@ -186,23 +186,23 @@ async def ask_frontier(
     base_url: str = OPENAI_BASE_URL,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict:
-    """Delegiert eine schwere Frage an das Frontier-Modell → strukturierte Antwort.
+    """Delegates a hard question to the frontier model → structured answer.
 
-    Returnt ``{"ok": True, "answer": "...", "model": "..."}`` oder bei Fehler
-    ``{"ok": False, "error": "..."}`` — Jarvis narrativiert beides (die Antwort in
-    eigenen Worten, den Fehler als ehrliche kurze Meldung).
+    Returns ``{"ok": True, "answer": "...", "model": "..."}`` or, on error,
+    ``{"ok": False, "error": "..."}`` — Jarvis narrates both (the answer in
+    its own words, the error as an honest short message).
     """
     system = (
-        "Du bist ein praeziser, analytischer Assistent, der einem Sprach-Concierge "
-        "namens Jarvis zuarbeitet. Beantworte die Frage gruendlich, aber kompakt und "
-        "strukturiert. Jarvis liest deine Antwort dem Operator vor bzw. gibt sie in "
-        "eigenen Worten wieder — schreibe daher klar, ohne Fuellwoerter, ohne "
-        "Meta-Kommentar ueber dich selbst. Deutsch, es sei denn die Frage ist englisch."
+        "You are a precise, analytical assistant working for a voice concierge "
+        "named Jarvis. Answer the question thoroughly, but compactly and "
+        "in a structured way. Jarvis reads your answer to the operator or relays it in "
+        "its own words — so write clearly, without filler words, without "
+        "meta commentary about yourself. Answer in German, unless the question is in English."
     )
-    user = question if not context_hint else f"Kontext: {context_hint}\n\nFrage: {question}"
+    user = question if not context_hint else f"Context: {context_hint}\n\nQuestion: {question}"
     try:
-        # Harter Gesamtdeckel ueber den ganzen Tool-Call (inkl. Fallback): der
-        # Concierge darf nicht minutenlang stumm haengen.
+        # Hard overall cap over the whole tool call (incl. fallback): the
+        # concierge must not hang silently for minutes.
         answer = await asyncio.wait_for(
             complete_text(
                 system=system,
@@ -217,7 +217,7 @@ async def ask_frontier(
             timeout=ASK_FRONTIER_HARD_CAP_SECONDS,
         )
         if not answer:
-            return {"ok": False, "error": "Das Frontier-Modell kam ohne Antwort zurueck."}
+            return {"ok": False, "error": "The frontier model returned without an answer."}
         return {"ok": True, "answer": answer, "model": resolve_model(model)}
     except (asyncio.TimeoutError, TimeoutError):
         logger.warning("ask_frontier hit hard cap %.0fs", ASK_FRONTIER_HARD_CAP_SECONDS)

@@ -94,9 +94,9 @@ async def test_apply_terminal_unassign_blocked_without_callback_preserves_assign
         await s.refresh(agent)
 
     # Post-PR-#111: assignment stays, only the lock is released
-    assert changed is False, "blocked darf nicht mehr unassignen"
+    assert changed is False, "blocked must no longer unassign"
     assert task.assigned_agent_id == agent_id, "Worker bleibt assigned fuer Resume"
-    assert agent.current_task_id is None, "Lock wird trotzdem freigegeben"
+    assert agent.current_task_id is None, "lock is released anyway"
     # run_state change only happens if the old state was "running" or None
     # (otherwise idle/offline stays unchanged). In this test we had no explicit
     # run_state, default is "idle" in agents.py — no change expected.
@@ -133,7 +133,7 @@ async def test_apply_terminal_unassign_blocked_with_callback_keeps_assignment():
         await s.refresh(task)
         await s.refresh(agent)
 
-    assert changed is False, "Callback-Wait darf nicht unassignen"
+    assert changed is False, "callback wait must not unassign"
     assert task.assigned_agent_id == agent_id
     # current_task_id must not be touched here (worker keeps working
     # while the subtask is pending)
@@ -275,7 +275,7 @@ async def test_user_patch_to_failed_auto_unassigns(auth_client):
 
     assert task.status == "failed"
     assert task.assigned_agent_id is None, (
-        "BUG: failed Task ohne unassign → Cancel-Schleife im agent_poll"
+        "BUG: failed task without unassign → cancel loop in agent_poll"
     )
     assert worker.current_task_id is None
 
@@ -342,7 +342,7 @@ async def test_user_patch_to_blocked_with_callback_keeps_assignment(auth_client)
 
     assert task.status == "blocked"
     assert task.assigned_agent_id == data["worker"].id, (
-        "Callback-Wait darf assignment nicht loeschen"
+        "callback wait must not delete the assignment"
     )
 
 
@@ -417,7 +417,7 @@ async def test_worker_patch_to_blocked_with_callback_keeps_assignment(client):
 
     assert task.status == "blocked"
     assert task.assigned_agent_id == data["worker"].id, (
-        "Callback-Wait (delegate-Pattern) darf assignment nicht loeschen"
+        "callback wait (delegate pattern) must not delete the assignment"
     )
     assert task.blocked_by_task_id == sub_id
 
@@ -474,7 +474,7 @@ async def test_help_request_self_block_keeps_assignment(client):
 
     assert task.status == "blocked"
     assert task.assigned_agent_id == requester_id, (
-        "help_request: Original-Agent muss assigned bleiben (blocked_by_task_id Callback)"
+        "help_request: original agent must stay assigned (blocked_by_task_id callback)"
     )
     assert task.blocked_by_task_id is not None
 

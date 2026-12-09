@@ -1,13 +1,13 @@
-"""Gruppen — Multi-Agent-Gruppenchat V1 (ADR-075).
+"""Groups — multi-agent group chat V1 (ADR-075).
 
-Drei Tabellen: `agent_groups` (Config + Laufzeit-Zustand, 1:1 an einem
-Thread(kind="group")), `group_members` (Teilnahme, Composite-PK) und
-`group_rounds` (eine Zeile pro Runde, Zustand für Recovery der Engine).
+Three tables: `agent_groups` (config + runtime state, 1:1 to a
+Thread(kind="group")), `group_members` (membership, composite PK) and
+`group_rounds` (one row per round, state for the engine's recovery).
 
-Constraints stehen identisch im Modell (app/models/group.py) UND hier —
-Tests bauen die Tabellen aus dem Modell, Produktion aus der Migration; nur
-wenn beide dieselben Constraints tragen, prüft der Test das
-Produktionsverhalten (Konvention aus models/thread.py).
+Constraints are identical in the model (app/models/group.py) AND here —
+tests build the tables from the model, production from the migration; only
+when both carry the same constraints does the test check production
+behaviour (convention from models/thread.py).
 
 Revision ID: 0181
 Revises: 0180_host_tailscale_address

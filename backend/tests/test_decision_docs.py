@@ -1,20 +1,20 @@
-"""Grundgesamtheit der Entscheidungsdokumente — die Messung, auf der das
-ADR-Gate steht (Vorfall PR #602, 2026-09-16).
+"""Population of the decision documents — the measurement the
+ADR gate rests on (incident PR #602, 2026-09-16).
 
-Die Regel lautet "ein PR, der ein Entscheidungsdokument aendert, braucht eine
-Freigabe des Textes". Damit sie nicht an einem Dateinamen klebt (Fall 1 der
-Karte: ein ADR kann woanders liegen), ist die *Signatur im Text* massgeblich:
-`# ADR-NNN` in der ersten nicht-leeren Zeile. Der Pfad `docs/decisions/NNN-*.md`
-ist nur ein Vorfilter.
+The rule reads "a PR that changes a decision document needs an
+approval of the text". So that it does not stick to a file name (case 1 of the
+card: an ADR can live elsewhere), the *signature in the text* is what counts:
+`# ADR-NNN` in the first non-empty line. The path `docs/decisions/NNN-*.md`
+is only a pre-filter.
 
-Dieser Test pinnt die gemessene Grundgesamtheit fest UND die Faelle, in denen
-Pfad und Signatur auseinanderlaufen — in beide Richtungen:
+This test pins down the measured population AND the cases in which
+path and signature diverge — in both directions:
 
-  - Pfad passt, Signatur fehlt        → KEIN Entscheidungsdokument
-  - Signatur passt, Pfad ist exotisch  → Entscheidungsdokument
-  - Signatur widerspricht dem Dateinamen → KEIN Entscheidungsdokument
-  - geloeschte Datei (content=None)    → Entscheidungsdokument (Loeschen ist
-    entscheidungsrelevant, sonst waere das Loeschen eines ADR der Bypass)
+  - path fits, signature missing        → NOT a decision document
+  - signature fits, path is exotic  → decision document
+  - signature contradicts the file name → NOT a decision document
+  - deleted file (content=None)    → decision document (deleting is
+    decision-relevant, otherwise deleting an ADR would be the bypass)
 """
 
 import subprocess
@@ -30,11 +30,11 @@ from app.services.decision_docs import (
     scan_decision_docs,
 )
 
-# ── Gemessene Grundgesamtheit dieses Repos ───────────────────────────────
+# ── Measured population of this repo ───────────────────────────────
 
-# Gemessen am 2026-09-23 auf docs/adr-086-cross-switch (origin/main 19cffe2c
-# + ADR-086): 87 `.md`-Dateien unter docs/decisions/, davon 85 echte
-# Entscheidungsdokumente; die zwei uebrigen sind README.md und _template.md.
+# Measured on 2026-09-23 on docs/adr-086-cross-switch (origin/main 19cffe2c
+# + ADR-086): 87 `.md` files under docs/decisions/, of which 85 real
+# decision documents; the other two are README.md and _template.md.
 # +1 on 2026-10-06: ADR-088 (browser sessions), confirmed on purpose.
 # +1 on 2026-10-07: ADR-089 (lead agent with hands), confirmed on purpose.
 # +1 on 2026-10-12: ADR-090 (chat as remote control), confirmed on purpose.
@@ -62,55 +62,60 @@ from app.services.decision_docs import (
 #   purpose. ADR-103 (chat record) had already landed without a comment line.
 # +1 on 2026-11-19: ADR-105 (chat switch with handoff, S3 core) — status
 #   Proposed, confirmed on purpose.
-EXPECTED_DECISION_DOCS = 104
+# +1 on 2026-12-04: ADR-107 (extension points and building blocks, stage 1) —
+#   Accepted, operator decisions of 2026-12-01 and 2026-12-04.
+# +1 on 2026-12-07: ADR-109 (tasks, profiles and agents that learn) —
+#   Accepted, operator decision of 2026-12-07. 108 is reserved for the
+#   projects-for-chats ADR, so the count skips it until that one lands.
+EXPECTED_DECISION_DOCS = 107
 
 
 def _repo_root() -> Path:
     root = Path(__file__).resolve().parents[2]
-    assert (root / DECISION_DOCS_DIR).is_dir(), f"kein {DECISION_DOCS_DIR} in {root}"
+    assert (root / DECISION_DOCS_DIR).is_dir(), f"no {DECISION_DOCS_DIR} in {root}"
     return root
 
 
 @pytest.mark.asyncio
 async def test_repo_has_exactly_the_measured_decision_docs():
-    """Die Grundgesamtheit, auf die sich Blast-Radius und Freigabe-Pflicht
-    beziehen. Aendert sich die Zahl, muss jemand die Regel erneut durchdenken."""
+    """The population that blast radius and approval duty
+    refer to. If the number changes, someone must rethink the rule."""
     docs = scan_decision_docs(_repo_root())
     assert len(docs) == EXPECTED_DECISION_DOCS, (
-        f"{len(docs)} statt {EXPECTED_DECISION_DOCS} Entscheidungsdokumente — "
-        "neue ADRs bitte bewusst bestaetigen"
+        f"{len(docs)} instead of {EXPECTED_DECISION_DOCS} decision documents — "
+        "please confirm new ADRs deliberately"
     )
     assert all(p.startswith(f"{DECISION_DOCS_DIR}/") for p in docs)
-    # Die Nummern sind der Bezugspunkt jeder Freigabe → eindeutig und dreistellig.
+    # The numbers are the reference point of every approval → unique and three-digit.
     numbers = list(docs.values())
-    assert len(numbers) == len(set(numbers)), "doppelte ADR-Nummern"
+    assert len(numbers) == len(set(numbers)), "duplicate ADR numbers"
     assert all(len(n) == 3 and n.isdigit() for n in numbers)
 
 
 @pytest.mark.asyncio
 async def test_readme_and_template_are_not_decision_docs():
-    """Die beiden Nicht-Dokumente im Ordner. Ohne diese Zusicherung wuerde
-    jede README-Aenderung eine ADR-Freigabe verlangen."""
+    """The two non-documents in the folder. Without this assertion
+    every README change would require an ADR approval."""
     root = _repo_root()
     for name in ("README.md", "_template.md"):
         candidate = root / DECISION_DOCS_DIR / name
         if not candidate.is_file():
-            pytest.skip(f"{name} existiert nicht mehr")
+            pytest.skip(f"{name} no longer exists")
         content = candidate.read_text(encoding="utf-8")
         assert not is_decision_doc(content, f"{DECISION_DOCS_DIR}/{name}"), name
-    # Gegenprobe: die Ordner-Regel allein wuerde beide faelschlich einschliessen —
-    # genau darum entscheidet die Signatur.
+    # Control sample: the folder rule alone would wrongly include both —
+    # that is exactly why the signature decides.
     assert decision_doc_number(f"{DECISION_DOCS_DIR}/README.md") is None
 
 
 @pytest.mark.asyncio
 async def test_no_signature_bearing_doc_lives_outside_the_standard_dir():
-    """Fall 1, gemessen statt angenommen: gibt es ein `# ADR-NNN` ausserhalb
-    von docs/decisions/? Wenn ja, muss das Gate es trotzdem erfassen — sonst
-    waere die Regel durch Verschieben der Datei umgehbar.
+    """Case 1, measured instead of assumed: is there an `# ADR-NNN` outside
+    of docs/decisions/? If so, the gate must still catch it — otherwise
+    the rule could be bypassed by moving the file.
 
-    Der Test haelt beide Haelften fest: heute existiert keine solche Datei,
-    UND `is_decision_doc` wuerde sie erkennen.
+    The test pins down both halves: today no such file exists,
+    AND `is_decision_doc` would recognise it.
     """
     root = _repo_root()
     outside = []
@@ -126,17 +131,17 @@ async def test_no_signature_bearing_doc_lives_outside_the_standard_dir():
             outside.append(rel)
 
     assert outside == [], (
-        f"Entscheidungsdokument(e) ausserhalb {DECISION_DOCS_DIR}/: {outside} — "
-        "das Gate erfasst sie (Signatur), aber der Ordner sollte die Wahrheit sein"
+        f"Decision document(s) outside {DECISION_DOCS_DIR}/: {outside} — "
+        "the gate catches them (signature), but the folder should be the truth"
     )
-    # Und die Erkennung greift dort tatsaechlich:
-    assert is_decision_doc("# ADR-084 — irgendwas\n", "docs/foo/bar.md") is True
+    # And the detection really applies there:
+    assert is_decision_doc("# ADR-084 — anything\n", "docs/foo/bar.md") is True
 
 
 @pytest.mark.asyncio
 async def test_every_named_decision_doc_carries_a_matching_signature():
-    """Symmetrie Pfad ↔ Signatur ueber alle 83: andernfalls gaebe es Dokumente,
-    die der Pfad-Vorfilter sieht, das Verdikt aber verwirft."""
+    """Symmetry path ↔ signature across all 83: otherwise there would be documents
+    that the path pre-filter sees but the verdict rejects."""
     root = _repo_root()
     mismatches = []
     for rel, number in scan_decision_docs(root).items():
@@ -144,51 +149,51 @@ async def test_every_named_decision_doc_carries_a_matching_signature():
         signature = adr_signature_number(content)
         if signature != number:
             mismatches.append((rel, signature))
-    assert mismatches == [], f"Pfad und Signatur laufen auseinander: {mismatches}"
+    assert mismatches == [], f"Path and signature diverge: {mismatches}"
 
 
-# ── Mutation-Guards: injizierte Faelle muessen erkannt werden ────────────
+# ── Mutation guards: injected cases must be recognised ────────────
 
 
 @pytest.mark.asyncio
 async def test_mutation_guard_injected_deviant_cases(tmp_path):
-    """Ein neu eingeschleuster schlechter Fall muss durchfallen.
+    """A newly injected bad case must fail.
 
-    Vier Injektionen in einem sonst leeren Baum — faellt eine der Regeln weg,
-    wird der Scanner zahnlos und der Test faengt es:
-      1. korrekte Datei                     → erkannt
-      2. Dateiname passt, Signatur fehlt     → verworfen
-      3. Signatur passt, Pfad ist exotisch    → erkannt
-      4. Signatur widerspricht dem Namen      → verworfen
+    Four injections in an otherwise empty tree — if one of the rules drops out,
+    the scanner becomes toothless and the test catches it:
+      1. correct file                       → recognised
+      2. file name fits, signature missing   → rejected
+      3. signature fits, path is exotic      → recognised
+      4. signature contradicts the name      → rejected
     """
     docs = tmp_path / DECISION_DOCS_DIR
     docs.mkdir(parents=True)
-    (docs / "001-gut.md").write_text("# ADR-001 — gut\n\nText.\n", encoding="utf-8")
-    (docs / "002-ohne-signatur.md").write_text(
-        "# Irgendein Entwurf\n\nKeine Signatur.\n", encoding="utf-8"
+    (docs / "001-good.md").write_text("# ADR-001 — good\n\nText.\n", encoding="utf-8")
+    (docs / "002-without-signature.md").write_text(
+        "# Some draft\n\nNo signature.\n", encoding="utf-8"
     )
-    (docs / "003-falsche-nummer.md").write_text(
-        "# ADR-099 — umbenannt\n\nSignatur passt nicht zum Namen.\n", encoding="utf-8"
+    (docs / "003-wrong-number.md").write_text(
+        "# ADR-099 — renamed\n\nSignature does not match the name.\n", encoding="utf-8"
     )
     exotic = tmp_path / "notes" / "decision.md"
     exotic.parent.mkdir()
-    exotic.write_text("# ADR-004 — exotisch\n\nText.\n", encoding="utf-8")
+    exotic.write_text("# ADR-004 — exotic\n\nText.\n", encoding="utf-8")
 
     found = scan_decision_docs(tmp_path)
 
     assert set(found) == {
-        f"{DECISION_DOCS_DIR}/001-gut.md",
+        f"{DECISION_DOCS_DIR}/001-good.md",
         "notes/decision.md",
     }, found
-    assert found[f"{DECISION_DOCS_DIR}/001-gut.md"] == "001"
+    assert found[f"{DECISION_DOCS_DIR}/001-good.md"] == "001"
     assert found["notes/decision.md"] == "004"
 
 
 @pytest.mark.asyncio
 async def test_mutation_guard_deletion_still_counts():
-    """Der Bypass, den die Signatur-Regel nicht abdeckt: ein ADR loeschen.
-    Unlesbarer Inhalt (None) muss als Entscheidungsdokument zaehlen."""
+    """The bypass the signature rule does not cover: deleting an ADR.
+    Unreadable content (None) must count as a decision document."""
     assert is_decision_doc(None, f"{DECISION_DOCS_DIR}/084-foo.md") is True
-    # Nicht-Entscheidungsdokumente bleiben auch geloescht draussen:
+    # Non-decision documents stay out even when deleted:
     assert is_decision_doc(None, f"{DECISION_DOCS_DIR}/README.md") is False
     assert is_decision_doc(None, "backend/app/main.py") is False

@@ -1,14 +1,13 @@
-# Harness Development Ring — was ein Harness können muss
+# Harness Development Ring — what a harness must be able to do
 
-Marks Vorgabe (16.09.2026, bindend): *„alle agenten, egal welche art, welche
-harness oder host oder container sollten nach einem switch genau so
-funktionieren wie vorher. das muessen wir beweisen nach dem umbau"* und
-*„wir muessen natuerlich unseren MC Entwicklungsring dementsprechend
-erweitern, damit wir wissen, was zu tun ist wenn wir einen neuen Harness
-integrieren moechten."*
+The operator's requirement (2026-09-16, binding): *"all agents, whatever
+kind, whichever harness or host or container, should work exactly as before
+after a switch. We have to prove that after the rebuild"* and *"naturally we
+have to extend our MC development ring accordingly, so we know what to do when
+we want to integrate a new harness."*
 
-Diese Datei ist die Handreichung dazu; der Wächter ist
-`backend/tests/test_harness_dev_ring.py` (zwei Richtungen, siehe dort).
+This file is the handbook for that; the guard is
+`backend/tests/test_harness_dev_ring.py` (two directions, see there).
 
 > **Where the declarations live (since 2026-11-02):** in the `ring` section of
 > [`docs/harness-matrix.json`](harness-matrix.json) — the one source that also
@@ -17,59 +16,59 @@ Diese Datei ist die Handreichung dazu; der Wächter ist
 > `backend/tests/test_harness_matrix.py`). Status words are English there:
 > `yes` = `da`, `no` = `fehlt-bewusst`, `open` = `offen`.
 
-## Die Grundgesamtheit — gezählt, nicht geschätzt
+## The Population — Counted, Not Estimated
 
-**Layer A — mechanische Dispatch-Ebene** (5). Was das System einem Agenten
-antut, bevor er ein Wort sagen kann:
+**Layer A — mechanical dispatch level** (5). What the system does to an agent
+before it can say a word:
 
-| # | Fähigkeit | Beweis-Anker |
+| # | Capability | Proof anchor |
 |---|-----------|--------------|
-| 1 | dispatch-prompt | Prompt erreicht die Turn-Grenze (poll.sh paste/nudge; omp: bridge wrap_prompt, bridge.py:1140) |
-| 2 | ack-transition | Backend sieht in_progress (agent_heartbeat, agent_scoped.py:326) |
-| 3 | turn-signal | Turn-Signal-Datei wird an der Turn-Grenze geehrt (poll.sh:180; settings_extras je Harness, harness_compat.py:296) |
-| 4 | term-int-survival | TERM/INT-Traps räumen auf (poll.sh:1615-1616) |
-| 5 | heartbeat-context | Heartbeat trägt context_pct (bridge `_build_heartbeat_payload`; #606/#609) |
+| 1 | dispatch-prompt | Prompt reaches the turn boundary (poll.sh paste/nudge; omp: bridge wrap_prompt, bridge.py:1140) |
+| 2 | ack-transition | Backend sees in_progress (agent_heartbeat, agent_scoped.py:326) |
+| 3 | turn-signal | Turn-signal file is honoured at the turn boundary (poll.sh:180; settings_extras per harness, harness_compat.py:296) |
+| 4 | term-int-survival | TERM/INT traps clean up (poll.sh:1615-1616) |
+| 5 | heartbeat-context | Heartbeat carries context_pct (bridge `_build_heartbeat_payload`; #606/#609) |
 
-**Layer B — Task-Vertrag** (17). IDs: `cli-ack`, `cli-comment`,
+**Layer B — task contract** (17). IDs: `cli-ack`, `cli-comment`,
 `cli-checklist`, `cli-deliverable`, `cli-finish`, `cli-ask`, `cli-inbox`,
 `cli-msg-thread`, `cli-memory`, `cli-vault`, `cli-review`, `cli-park`,
 `cli-worker-restart`, `cli-task-state`, `cli-delegate`, `cli-docs`,
-`deliverable-get` (als Teil von cli-deliverable gezählt, eigene ID für den
-Lese-Weg). Layer-C-IDs: `ssh-push`, `container-place`.
+`deliverable-get` (counted as part of cli-deliverable, its own ID for the
+read path). Layer C IDs: `ssh-push`, `container-place`.
 
-Details: Die `mc`-Verben, ohne die ein Task-Zyklus
-nicht durchläuft — gezählt als die 45 CommandSpecs in
-`scripts/mc-cli/mc_cli/commands.py`, hier verdichtet zu den 17
-aufgaben-kritischen Gruppen (ack, comment, checklist, deliverable,
-deliverable-get, finish+Reflexion, ask/question, inbox, msg/thread, memory,
-vault×2, review-Verben, park/hold, worker-restart, Status-Verben, delegate,
-docs). Der Backend-Gegenwächter ist `test_mc_cli_endpoints.py`
-(MUST_HAVE_CLI_ENDPOINTS ↔ SKIP_CLI mit Grund).
+Details: the `mc` verbs without which a task cycle
+does not run through — counted as the 45 CommandSpecs in
+`scripts/mc-cli/mc_cli/commands.py`, condensed here into the 17
+task-critical groups (ack, comment, checklist, deliverable,
+deliverable-get, finish+reflection, ask/question, inbox, msg/thread, memory,
+vault×2, review verbs, park/hold, worker-restart, status verbs, delegate,
+docs). The backend counter-guard is `test_mc_cli_endpoints.py`
+(MUST_HAVE_CLI_ENDPOINTS ↔ SKIP_CLI with a reason).
 
-**Layer C — Ort** (2). ssh-push (Arbeitsregel 15: lokal committen, SSH
-pushen lassen — die workflow-Scope-Sperre gilt nur für HTTPS) und
-container-place (mc-<harness>-agent-Image bzw. Host-Adapter in
+**Layer C — place** (2). ssh-push (working rule 15: commit locally, let SSH
+do the push — the workflow-scope block applies only to HTTPS) and
+container-place (mc-<harness>-agent image or host adapter in
 HOST_ADAPTERS, host_harness_adapter.py:446-454).
 
-**Summe: 24 Fähigkeiten je (Harness, Ort)-Zelle** — 5 mechanisch + 17
-Task-Vertrag + 2 Ort; `deliverable-get` ist als eigene ID bewacht
-(Nacharbeit 16.09., Rex-Review: 23-falsch-zählung korrigiert). Sechs
-Harnesses (HARNESS_CAPABILITIES, harness_compat.py:296-337) × zwei Orte =
-12 Zellen, **288 eindeutige Aussagen** (die 28 Duplikatzeilen der ersten
-Fassung sind entfernt — `_decl()` nimmt die erste Zeile, ein Edit an einer
-Zweitkopie hätte still wirkungslos sein können). Der Wächter zählt die
-Spalten nach — „gefällt mir" ist dort kein Argument, nur
-`yes`/`no`/`open` (früher `da`/`fehlt-bewusst`/`offen`) + Beweis.
+**Total: 24 capabilities per (harness, place) cell** — 5 mechanical + 17
+task contract + 2 place; `deliverable-get` is guarded as its own ID
+(rework 2026-09-16, reviewer finding: miscount of 23 corrected). Six
+harnesses (HARNESS_CAPABILITIES, harness_compat.py:296-337) × two places =
+12 cells, **288 unique statements** (the 28 duplicate rows of the first
+version were removed — `_decl()` takes the first row, so an edit to a
+second copy could have been silently ineffective). The guard recounts the
+columns — "I like it" is not an argument there, only
+`yes`/`no`/`open` (formerly `da`/`fehlt-bewusst`/`offen`) + proof.
 
-**Registries sind gemeinsam bewacht** (Nacharbeit 16.09.): ein Harness, der
-nur in `HARNESSES` (runtimes.py iteriert die cli-bridge-Matrix darüber) oder
-nur in `HOST_ADAPTERS` auftaucht, ohne in `HARNESS_CAPABILITIES` zu stehen,
-macht `test_harness_registries_stay_in_sync` rot. Einzige Ausnahme:
-`jarvis` (Voice-Worker, kein Task-Loop — Grund im Test vermerkt). Der
-ssh-push-Claim wird gegen die **getrackte** Markierung
-`docs/credential-scope-notes.md` abgeleitet; fehlt sie oder dreht sie den
-Claim, wird der Test rot statt still grün (Nacharbeit: vacuous-in-CI
-geschlossen).
+**Registries are guarded together** (rework 2026-09-16): a harness that
+appears only in `HARNESSES` (runtimes.py iterates the cli-bridge matrix over
+it) or only in `HOST_ADAPTERS`, without being in `HARNESS_CAPABILITIES`,
+turns `test_harness_registries_stay_in_sync` red. The only exception:
+`jarvis` (voice worker, no task loop — reason noted in the test). The
+ssh-push claim is derived from the **tracked** marker
+`docs/credential-scope-notes.md`; if it is missing or reverses the
+claim, the test turns red instead of silently green (rework: vacuous-in-CI
+closed).
 
 ## Matrix (current state)
 
@@ -85,38 +84,38 @@ run** by direction 2 of the guard (container place against
 scope claim against the credential marker). An `open` is a counted gap —
 visible, never a mock proof.
 
-## Neuer Harness — die Schritte, jeder mit Beweis
+## New Harness — The Steps, Each With Proof
 
-0. **Pflicht-Reads:** Skill `mc-cli-onboarding` (Adapter-Kontrakt,
-   Signal-Hierarchie, §7a Antwort-Beweis) — diese Datei ergänzt, sie
-   ersetzt nichts.
-1. **Registry-Einträge:** HARNESS_CAPABILITIES + (host) HOST_ADAPTERS bzw.
-   (container) Image. → Der Wächter wird **sofort rot** (Richtung 1) und
-   listet die fehlenden Aussagen. Das ist die Arbeitsliste — die Aussagen
-   gehören in `docs/harness-matrix.json` (Ring + neue Matrix-Spalte), danach
+0. **Required reads:** skill `mc-cli-onboarding` (adapter contract,
+   signal hierarchy, §7a answer proof) — this file supplements it, it
+   replaces nothing.
+1. **Registry entries:** HARNESS_CAPABILITIES + (host) HOST_ADAPTERS or
+   (container) image. → The guard turns **red immediately** (direction 1) and
+   lists the missing statements. That is the work list — the statements
+   belong in `docs/harness-matrix.json` (ring + new matrix column), then
    `python3 tools/render-harness-matrix.py`.
-2. **Layer A mechanisch:** Turn-Grenze + Signale + Heartbeat (Adapter bzw.
-   poll.sh-Verdrahtung). Beweis je Stufe: Signal feuert im Container,
-   detect_turn_state schaltet, ACK-Kette (§7a: Dispatch→ACK→Antwort, kein
-   Config-Vertrauen).
-3. **Layer B Task-Zyklus:** `mc`-CLI im Image/Host-Pfad installieren
-   (mc-agent-base/mc-cli), dann **Messlauf**: Task `inbox` → Marker-Message →
-   wörtliches Quotieren → Cursor/Ack disk-verifiziert → deliverable inline
-   + Datei → checklist done → finish mit Reflexion → status done. Erst wenn
-   alle 17 Layer-B-Verben am echten Agenten gelaufen sind, ist die Zelle `da`.
-4. **Layer C Ort:** Container: Image-Bau + Bind-Mounts; Host:
-   entrypoint + Plist + Env-Dir. ssh-push-Fähigkeit je Ort prüfen und als
-   `da`/`fehlt-bewusst`+since+recheck deklarieren.
-5. **Fleet-Beweis (Marks Satz 1):** nach dem Umbau derselbe Task-Zyklus am
-   umgezogenen Agenten — „funktioniert wie vorher" ist der 7a-Lauf gegen
-   die volle Layer-B-Liste, nicht nur „antwortet".
+2. **Layer A mechanical:** turn boundary + signals + heartbeat (adapter or
+   poll.sh wiring). Proof per stage: signal fires in the container,
+   detect_turn_state switches, ACK chain (§7a: dispatch→ACK→answer, no
+   trusting the config).
+3. **Layer B task cycle:** install the `mc` CLI in the image/host path
+   (mc-agent-base/mc-cli), then a **measurement run**: task `inbox` → marker message →
+   literal quoting → cursor/ack disk-verified → deliverable inline
+   + file → checklist done → finish with reflection → status done. Only when
+   all 17 layer B verbs have run on the real agent is the cell `yes`.
+4. **Layer C place:** container: image build + bind mounts; host:
+   entrypoint + plist + env dir. Check the ssh-push capability per place and declare it as
+   `yes`/`no`+since+recheck.
+5. **Fleet proof (the operator's first sentence):** after the rebuild, the same task cycle on the
+   moved agent — "works as before" is the 7a run against
+   the full layer B list, not just "answers".
 
-## Warum ein Wächter statt einer Doku
+## Why a Guard Instead of a Doc
 
-Die Doku hier erklärt; der Wächter (`test_harness_dev_ring.py`) zählt.
-Richtung 1 verhindert stilles Dazunehmen, Richtung 2 verhindert verrottende
-Ausnahmen (der Claude-Auto-Memory-Befund, Task 67792587: 113/113 Notizen
-nur harness-seitig, ist genau die Klasse von Lücke, die eine nur
-vorwärts prüfende Liste nie gesehen hätte). Der Registry-Test
-`test_host_harness_catalog.py` (HARNESSES ⊆ HOST_ADAPTERS) bleibt bestehen —
-dieser Wächter prüft die **Aussagen**, nicht nur die Existenz.
+This doc explains; the guard (`test_harness_dev_ring.py`) counts.
+Direction 1 prevents silent additions, direction 2 prevents rotting
+exceptions (the Claude auto-memory finding, task 67792587: 113/113 notes
+only on the harness side, is exactly the class of gap that a list
+checked only forwards would never have seen). The registry test
+`test_host_harness_catalog.py` (HARNESSES ⊆ HOST_ADAPTERS) remains —
+this guard checks the **statements**, not just existence.

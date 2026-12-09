@@ -88,7 +88,7 @@ function InboxTabs({
           >
             {label}
             {/* Only "For you" carries the badge look — the one tab that
-                waits on the operator, the same number as the tab bar's
+                waits on the operator, the same number as the Chat row's
                 badge (ADR-100 §4). The other count is plain text:
                 something to read, not to answer. */}
             {key === "you" && forYou > 0 && (
@@ -130,8 +130,8 @@ function InboxView() {
   const tHeads = useTranslations("heads");
   const qc = useQueryClient();
   const { activeBoardId } = useAppStore();
-  // One shared fetch (heads-sichtbar PR 3, bauplan §4: "ein Abruf für die
-  // ganze Liste") — looks up which review card a head finished, without a
+  // One shared fetch (heads-visible PR 3, blueprint §4: "one fetch for the
+  // whole list") — looks up which review card a head finished, without a
   // query per row. The head-questions bucket below has its own run objects
   // already (`useInbox`'s own `heads.list()` call, unbounded by recency —
   // an open question must never age out of sight) and needs no lookup.

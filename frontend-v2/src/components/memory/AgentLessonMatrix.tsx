@@ -12,8 +12,8 @@ import { MergeCandidateBadge } from "./MergeCandidateBadge";
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 
 /**
- * AgentLessonMatrix — Links Agent-Liste, rechts deren Lessons.
- * Agent-Lessons sind Memories mit memory_type="lesson" und agent_id gesetzt.
+ * AgentLessonMatrix — left the agent list, right its lessons.
+ * Agent lessons are memories with memory_type="lesson" and agent_id set.
  */
 
 function groupLessonsByAgent(lessons: BoardMemory[], agents: Agent[]): Map<string, { agent: Agent; lessons: BoardMemory[] }> {

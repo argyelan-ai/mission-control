@@ -28,13 +28,13 @@ def test_persona_voice_has_voice_addendum():
 def test_persona_telegram_has_telegram_addendum():
     text = build_instructions(TELEGRAM)
     assert "Telegram" in text
-    assert "kein display" in text.lower()
+    assert "no display" in text.lower()
     assert "VOICE-DRAWER" not in text  # voice-only guidance must NOT leak in
 
 
 def test_persona_includes_briefing_ctx():
-    text = build_instructions(TELEGRAM, briefing_ctx="- Offen: 3 Tasks")
-    assert "Pre-Session Briefing" in text
+    text = build_instructions(TELEGRAM, briefing_ctx="- Open: 3 Tasks")
+    assert "pre-session briefing" in text
     assert "3 Tasks" in text
 
 
@@ -43,9 +43,20 @@ def test_persona_core_has_honesty_rules():
     stale content as current (V1.5 briefing hygiene)."""
     from jarvis_core.persona import PERSONA_CORE
 
-    assert "EHRLICHKEIT" in PERSONA_CORE
-    assert "duplicate_count" in PERSONA_CORE or "im Board" in PERSONA_CORE
-    assert "staleness_summary" in PERSONA_CORE or "Aktualitaet" in PERSONA_CORE
+    assert "HONESTY ABOUT DATE" in PERSONA_CORE
+    assert "duplicate_count" in PERSONA_CORE
+    assert "staleness_summary" in PERSONA_CORE
+
+
+def test_persona_age_formats_match_formatter():
+    """The persona names the exact age suffixes the briefing formatter emits —
+    if one side changes wording, the honesty rule points at nothing."""
+    from jarvis_core.persona import PERSONA_CORE
+
+    for suffix in (jtools._age_suffix(3), jtools._age_suffix(0), jtools._age_suffix(None)):
+        generic = suffix.strip().replace("3", "N")
+        assert generic in PERSONA_CORE, generic
+    assert "on the board" in PERSONA_CORE
 
 
 # ── Briefing formatter ───────────────────────────────────────────────────
@@ -69,9 +80,9 @@ def test_format_briefing_includes_age_suffix_for_tasks_lessons_writes():
         "staleness_summary": {"newest_write_age_days": 55, "note": "no writes in last 7 days"},
     }
     text = jtools.format_briefing_as_context(briefing)
-    assert "(vor 3 Tagen)" in text
-    assert "(heute)" in text
-    assert "(vor 55 Tagen)" in text
+    assert "(3 days ago)" in text
+    assert "(today)" in text
+    assert "(55 days ago)" in text
     assert "no writes in last 7 days" in text
 
 
@@ -82,7 +93,7 @@ def test_format_briefing_marks_duplicate_tasks():
         ],
     }
     text = jtools.format_briefing_as_context(briefing)
-    assert "[3x im Board]" in text
+    assert "[3x on the board]" in text
 
 
 def test_format_briefing_unknown_age_says_so():
@@ -92,7 +103,7 @@ def test_format_briefing_unknown_age_says_so():
         ],
     }
     text = jtools.format_briefing_as_context(briefing)
-    assert "Datum unbekannt" in text
+    assert "(date unknown)" in text
 
 
 # ── Tool availability per channel ────────────────────────────────────────
@@ -127,7 +138,7 @@ async def test_dispatch_create_task_forwards_to_client():
     client.create_task.assert_awaited_once_with("Deploy", "", None, "high")
 
 
-_GOOD_INSTRUCTION = "Baue das Login-Feature X mit Tests und aktualisiere die Doku."
+_GOOD_INSTRUCTION = "Build the login feature X with tests and update the docs."
 
 
 @pytest.mark.asyncio
@@ -241,7 +252,7 @@ def test_persona_frontier_passage_is_conditional():
 async def test_dispatch_unknown_tool():
     res = await jtools.dispatch("does_not_exist", AsyncMock(), VOICE, {})
     assert res["ok"] is False
-    assert "Unbekanntes Tool" in res["error"]
+    assert "Unknown tool" in res["error"]
 
 
 @pytest.mark.asyncio
@@ -279,13 +290,13 @@ async def test_show_memory_telegram_returns_snippet_not_card():
     client = AsyncMock()
     client.vault_search = AsyncMock(return_value={"hits": [
         {"path": "a/b.md", "title": "Rate-Limit Decision", "type": "decision",
-         "content": "Wir haben X entschieden."},
+         "content": "We decided on X."},
     ]})
     client.voice_display = AsyncMock()
     res = await jtools.dispatch("show_memory", client, TELEGRAM, {"query": "rate limit"})
     assert res["ok"] is True and res["degraded"] is True
     assert res["title"] == "Rate-Limit Decision"
-    assert "entschieden" in res["snippet"]
+    assert "decided" in res["snippet"]
     client.voice_display.assert_not_awaited()
 
 

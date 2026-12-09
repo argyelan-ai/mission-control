@@ -1,4 +1,4 @@
-"""Tests for Task 10 — Watchdog liest strukturell + Auto-Promote-Abbau (comm_v2-gated).
+"""Tests for Task 10 — watchdog reads structurally + auto-promote removal (comm_v2-gated).
 
 Covers the three brief scenarios, plus two review fixes:
   (a) `last_task_activity` takes the max of comment-time and message-time
@@ -7,8 +7,8 @@ Covers the three brief scenarios, plus two review fixes:
       waiting-resume lines aren't comm_v2-gated), so folding them in
       unconditionally would silently shift stale-check timing fleet-wide.
   (b) A comm_v2 agent's resolution-signal does NOT auto-promote the task —
-      instead a system Nudge message ("... bitte `mc finish` ausführen")
-      lands on the task's thread, deduped PER FERTIG-SIGNAL EPISODE: other
+      instead a system nudge message ("... please run `mc finish`", German text)
+      lands on the task's thread, deduped PER DONE-SIGNAL EPISODE: other
       system messages (e.g. the waiting-resume "▶ Antwort erhalten" line) may
       interleave without resetting the dedupe; only a new agent Message
       starts a fresh episode and lets the nudge fire again. Covered at both

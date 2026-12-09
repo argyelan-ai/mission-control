@@ -218,21 +218,21 @@ function TasksPageContent({ onPhoneTaskChange }: { onPhoneTaskChange?: (open: bo
   const detailOpen = !!selectedTask || !!projectView || !!notFoundTaskId;
 
   return (
-    // Die Liste liegt seit 23.08.2026 auf einer INSEL statt nackt auf dem
-    // Seitengrund (Operator-Entscheid, Variante A).
+    // Since 23.08.2026 the list lies on an ISLAND instead of bare on the
+    // page ground (operator decision, variant A).
     //
-    // Vorgeschichte: die klebenden Gruppen-Köpfe brauchen einen Grund, damit
-    // Zeilen beim Scrollen darunter verschwinden. Auf dem Seitengrund ging das
-    // nicht sauber — der trägt den Ambient-Schleier (Verlauf + Korn), und jede
-    // Füllung darauf blieb sichtbar: deckend als dunkles Rechteck, transluzent
-    // mit Weichzeichner als glattes Rechteck in gekörnter Umgebung. Gemessen:
-    // Grund 30,6 mit Körnung 0,64 gegen Band 29,2 mit Körnung ~0. Kein
-    // Farbwert löst das, weil nicht der Ton stört, sondern die fehlende Körnung.
+    // Background: the sticky group headers need a ground so that
+    // rows disappear beneath them while scrolling. On the page ground that did not work cleanly
+    // — it carries the ambient veil (gradient + grain), and every
+    // fill on it stayed visible: opaque as a dark rectangle, translucent
+    // with blur as a smooth rectangle in a grainy surrounding. Measured:
+    // ground 30.6 with grain 0.64 against band 29.2 with grain ~0. No
+    // colour value solves this, because it is not the tone that disturbs, but the missing grain.
     //
-    // Auf einer Insel verschwindet das Problem, statt kaschiert zu werden: die
-    // Insel ist selbst eine glatte Fläche, der Kopf malt schlicht ihre Farbe,
-    // und das Rechteck ist gewollt — mit Rahmen und Radius. Genau so macht es
-    // die Sessions-Seite seit jeher.
+    // On an island the problem disappears instead of being concealed: the
+    // island is itself a smooth surface, the header simply paints its colour,
+    // and the rectangle is intended — with frame and radius. This is exactly how
+    // the sessions page has always done it.
     // fullHeight shell: the frame fills the column; the list and the detail
     // scroll inside. An open task on the phone runs edge to edge (K8).
     <div
@@ -295,12 +295,12 @@ function TasksPageContent({ onPhoneTaskChange }: { onPhoneTaskChange?: (open: bo
         )}
 
         {selectedTask ? (
-          // Bewusst OHNE eigene Füllung: der Seitengrund trägt den Ambient-
-          // Schleier, und eine opake Fläche stanzt dort ein flaches Rechteck
-          // heraus (gemessen: 12–14 Grund gegen flache 16 mit bgBase). Die
-          // Schwester-Zustände darunter (Projekt-Ansicht, Leerzustand) stehen
-          // ebenfalls direkt auf dem Grund — geklebt wird hier nichts, also
-          // braucht es auch keine Maskierung.
+          // Deliberately WITHOUT a fill of its own: the page ground carries the ambient
+          // veil, and an opaque surface punches a flat rectangle out of it
+          // (measured: 12–14 ground against flat 16 with bgBase). The
+          // sibling states below (project view, empty state) also stand
+          // directly on the ground — nothing is stuck here, so
+          // no masking is needed either.
           <div
             className="flex-1 flex flex-col min-h-0 pt-safe-top"
             style={{ "--detail-bg": C.bgSurface, "--detail-raised": C.bgElevated } as React.CSSProperties}

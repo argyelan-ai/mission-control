@@ -120,7 +120,7 @@ describe("cli + report", () => {
     expect(() => parseArgs(["--out"])).toThrow(/missing/);
   });
   it("slug is filesystem safe", () => {
-    expect(slug("Mehr … Optionen / Ä")).toBe("mehr-optionen-a");
+    expect(slug("Mehr … Optionen / Ä")).toBe("mehr-optionen-a"); // lang-de-ok: German slug sample
     expect(slug("")).toBe("x");
   });
   it("report shows opened X of Y and the write counter", () => {

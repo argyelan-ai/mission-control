@@ -70,8 +70,8 @@ def _render_card(agent: Agent) -> str:
 @pytest.mark.parametrize("harness", ["omp", "claude"])
 @pytest.mark.parametrize("comm_v2", [True, False])
 def test_card_respects_byte_budget(role, is_lead, harness, comm_v2):
-    # comm_v2 gehoert in die Matrix: die comm_v2-Bloecke der Card wurden vorher
-    # von KEINER Budget-Parametrisierung gerendert — blinder Fleck der Wache.
+    # comm_v2 belongs in the matrix: the card's comm_v2 blocks used to be rendered by
+    # NO budget parametrisation — a blind spot of the guard.
     agent = _make_agent(role, is_lead=is_lead, harness=harness, comm_v2=comm_v2)
     card = _render_card(agent)
     size = len(card.encode("utf-8"))

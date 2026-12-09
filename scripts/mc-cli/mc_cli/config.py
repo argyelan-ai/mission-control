@@ -8,9 +8,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-# W5 (2026-09-13): Kontextdatei pro Host-Agent statt geteilter /tmp-Datei.
-# MC_CONTEXT_ENV_PATH nennt den Pfad; ohne die Variable gilt der Legacy-Pfad,
-# damit laufende Zuege (Container, nicht-umgestellte Bridges) weiterarbeiten.
+# W5 (2026-09-13): context file per host agent instead of a shared /tmp file.
+# MC_CONTEXT_ENV_PATH names the path; without the variable the legacy path applies,
+# so that running sessions (containers, bridges not yet switched over) keep working.
 DEFAULT_CONTEXT_ENV_PATH = "/tmp/mc-context.env"
 
 
@@ -67,9 +67,9 @@ class Config:
     comms_session_file: str | None = None
 
     def __post_init__(self) -> None:
-        # Attempt-Header und Task-Kontext gehoeren zusammen: der Header in
-        # dispatch_attempt_id wurde vom Dispatch der Karte context_task_id
-        # ausgestellt. Ohne explizite Angabe ist das die aktuelle task_id.
+        # Attempt header and task context belong together: the header in
+        # dispatch_attempt_id was issued by the dispatch of the card context_task_id.
+        # Without an explicit value that is the current task_id.
         if self.context_task_id is None:
             object.__setattr__(self, "context_task_id", self.task_id)
 
@@ -95,12 +95,12 @@ class Config:
                 pass
 
         def _resolve(key: str) -> str | None:
-            # File wins over env: poll.sh schreibt /tmp/mc-context.env bei
-            # JEDEM neuen Dispatch frisch — die Prozess-Env behält dagegen
-            # alte TASK_ID/BOARD_ID aus dem vorhergehenden Dispatch im
-            # selben tmux-Window. Davinci self-reflection 2026-05-10
-            # cf319ff1: stale env hat 404/400 ausgelöst, mc CLI-Recovery
-            # erst über X-Dispatch-Attempt-Id Hint möglich.
+            # File wins over env: poll.sh writes /tmp/mc-context.env fresh on
+            # EVERY new dispatch — the process env, however, keeps the
+            # old TASK_ID/BOARD_ID from the previous dispatch in the
+            # same tmux window. Self-reflection of a worker agent 2026-05-10
+            # cf319ff1: a stale env triggered 404/400, mc CLI recovery
+            # was only possible via the X-Dispatch-Attempt-Id hint.
             return file_ctx.get(key) or os.environ.get(key) or None
 
         api_url = os.environ.get("MC_API_URL", "http://localhost:8000").rstrip("/")
@@ -128,24 +128,24 @@ class Config:
         if not self.board_id or not self.task_id:
             from .errors import UsageError
             raise UsageError(
-                "TASK_ID und BOARD_ID müssen in der Env gesetzt sein. "
-                "poll.sh injiziert die bei jedem Dispatch — wenn du die CLI "
-                "manuell aufrufst, setze sie explizit (oder gib die task-id "
-                "bei status-commands wie `mc ack <task-id>` als Argument mit)."
+                "TASK_ID and BOARD_ID must be set in the env. "
+                "poll.sh injects them on every dispatch — if you call the CLI "
+                "manually, set them explicitly (or pass the task-id as an argument "
+                "to status commands such as `mc ack <task-id>`)."
             )
         return self.board_id, self.task_id
 
     def with_task_id(self, task_id: str) -> "Config":
         """Return a copy with task_id overridden — used when status commands
-        accept the task-id as a positional argument (Boss live-bug 2026-04-25:
-        `mc ack <task-id>` warf 'unrecognized arguments' weil das CLI nur
-        env-vars unterstuetzte). Immutable dataclass → replace pattern.
+        accept the task-id as a positional argument (boss live bug 2026-04-25:
+        `mc ack <task-id>` raised 'unrecognized arguments' because the CLI only
+        supported env vars). Immutable dataclass → replace pattern.
 
-        context_task_id bleibt unangetastet: es bezeichnet die Karte, zu der
-        der aktuell GEHALTENE dispatch_attempt_id-Header gehoert. Erst ein
-        erfolgreicher Kontextwechsel (ack/recover) schreibt beides zusammen
-        fort — genau die Kopplung, mit der _cmd_ack/_cmd_recover zwischen
-        "fremde Karte heilen" und "eigene Karte neu dispatcht" trennen.
+        context_task_id stays untouched: it names the card the currently
+        HELD dispatch_attempt_id header belongs to. Only a
+        successful context switch (ack/recover) updates both together
+        — exactly the coupling with which _cmd_ack/_cmd_recover distinguish
+        between "heal a foreign card" and "own card re-dispatched".
         """
         from dataclasses import replace
         return replace(self, task_id=task_id)
@@ -153,5 +153,5 @@ class Config:
     def require_token(self) -> str:
         if not self.agent_token:
             from .errors import UsageError
-            raise UsageError("MC_AGENT_TOKEN fehlt in der Env.")
+            raise UsageError("MC_AGENT_TOKEN is missing in the environment.")
         return self.agent_token

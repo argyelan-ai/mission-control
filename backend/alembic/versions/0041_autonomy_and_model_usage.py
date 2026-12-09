@@ -11,12 +11,12 @@ down_revision = "0040"
 
 
 def upgrade() -> None:
-    # Theme 3: Autonomy Level auf Approvals
+    # Theme 3: autonomy level on approvals
     op.add_column(
         "approvals",
         sa.Column("autonomy_level", sa.String(), nullable=True),
     )
-    # Theme 4: Model Usage als JSON auf AgentMetrics
+    # Theme 4: model usage as JSON on AgentMetrics
     op.add_column(
         "agent_metrics",
         sa.Column("model_usage", sa.JSON(), nullable=True),

@@ -1,67 +1,69 @@
-# ADR-008 — Phase-Completion via Watchdog (zentral orchestriert)
+# ADR-008 — Phase completion via watchdog (centrally orchestrated)
 
 **Status:** Accepted
-**Datum:** 2026-02
+**Date:** 2026-02
 **Scope:** Backend/Watchdog
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-MC nutzt ein Phasen-System: Ein Parent-Task repräsentiert eine Phase, Subtasks sind die konkreten Arbeiten. Beispiel:
+## Context
+
+MC uses a phase system: a parent task represents a phase, subtasks are the concrete pieces of work. Example:
 - Parent: "Phase 1: Backend Setup"
-  - Subtask 1: "Datenbank-Modell erstellen"
-  - Subtask 2: "API-Endpoint bauen"
-  - Subtask 3: "Tests schreiben"
+  - Subtask 1: "Create database model"
+  - Subtask 2: "Build API endpoint"
+  - Subtask 3: "Write tests"
 
-**Frage:** Wenn alle Subtasks `done` sind, wer setzt den Parent-Task auf `review`?
+**Question:** When all subtasks are `done`, who sets the parent task to `review`?
 
-Optionen:
-- **Agent-getriggert**: Der letzte Agent der einen Subtask abschliesst checked die Geschwister und setzt Parent
-- **Backend-Event-getriggert**: Bei jedem `task.status_changed` Event wird geprüft
-- **Watchdog-zentral**: Zentraler Prozess prüft alle 30s
+Options:
+- **Agent-triggered**: the last agent that completes a subtask checks the siblings and sets the parent
+- **Backend-event-triggered**: a check on every `task.status_changed` event
+- **Watchdog-central**: a central process checks every 30s
 
-## Entscheidung
+## Decision
 
-**Watchdog** (`watchdog/task_monitor.py`) prüft alle 30s. Für jeden Task mit `parent_task_id`:
-- Sind alle Geschwister `done`?
-- Wenn ja: Parent-Task → `review` (wenn `require_review`) oder direkt `done`
-- Emit Event `phase.completed`, notify Board Lead + Reviewer
+The **watchdog** (`watchdog/task_monitor.py`) checks every 30s. For every task with `parent_task_id`:
+- Are all siblings `done`?
+- If so: parent task → `review` (if `require_review`) or directly `done`
+- Emit event `phase.completed`, notify board lead + reviewer
 
-Watchdog ist **Single-Instance via Redis-Lock** (`mc:watchdog:lock`) — auch bei Multi-Worker-Backend läuft nur eine Instanz gleichzeitig.
+The watchdog is **single-instance via Redis lock** (`mc:watchdog:lock`) — even with a multi-worker backend only one instance runs at a time.
 
-## Alternativen
+## Alternatives
 
-- **A: Agent-getriggert** → verworfen weil:
-  - **Distributed Invariant**: Agent weiss nicht wer seine "Geschwister" sind (N+1 Query nötig)
-  - **Race Conditions**: Wenn 2 Agents gleichzeitig den letzten Subtask abschliessen (Phase mit 2 parallel laufenden Zweigen), beide setzen Parent → Doppel-Trigger
-  - **Scope-Problem**: Worker-Agents haben nicht unbedingt `tasks:manage` Scope um Parent-Task zu updaten
-- **B: Backend-Event-getriggert** (bei jedem `PATCH status: done`) → verworfen weil:
-  - Latency zwar besser, aber Event-Handler läuft im Request-Context → Race bei parallelen Requests
-  - Keine Möglichkeit für asynchrone Recovery wenn Event verloren geht
-  - Mehr Code-Pfade für dieselbe Logik (mehrere Handler)
-- **C: DB-Trigger** → verworfen weil:
-  - Business-Logik in DB-Triggern = schwer testbar, schwer versionierbar
-  - Postgres-spezifisch
-  - Kein Eventing ausserhalb der DB möglich
+- **A: Agent-triggered** → rejected because:
+  - **Distributed invariant**: the agent does not know who its "siblings" are (N+1 query needed)
+  - **Race conditions**: if 2 agents complete the last subtask at the same time (phase with 2 parallel branches), both set the parent → double trigger
+  - **Scope problem**: worker agents do not necessarily have the `tasks:manage` scope to update the parent task
+- **B: Backend-event-triggered** (on every `PATCH status: done`) → rejected because:
+  - Latency is better, but the event handler runs in the request context → race with parallel requests
+  - No possibility of asynchronous recovery if an event is lost
+  - More code paths for the same logic (multiple handlers)
+- **C: DB trigger** → rejected because:
+  - Business logic in DB triggers = hard to test, hard to version
+  - Postgres-specific
+  - No eventing outside the DB possible
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- **Centralized Decision**: Watchdog ist single orchestrator, alle Phase-Decisionen gehen durch ihn
-- **Race-free**: Redis-Lock + single-pass Loop → keine doppelten Trigger
-- **Idempotent**: Wenn Watchdog abstürzt und neu startet, checks passieren neu (kein Verlust)
-- **Recovery**: Wenn Event verloren ging, Watchdog holt beim nächsten Tick nach
-- **Testbar**: Watchdog kann isoliert getestet werden (mock Time, mock DB)
-- **Einfachere Agent-Scopes**: Agents brauchen kein `tasks:manage`, nur `tasks:write` für eigene Tasks
+### Positive
+- **Centralized decision**: the watchdog is the single orchestrator, all phase decisions go through it
+- **Race-free**: Redis lock + single-pass loop → no double triggers
+- **Idempotent**: if the watchdog crashes and restarts, the checks happen again (no loss)
+- **Recovery**: if an event was lost, the watchdog catches up on the next tick
+- **Testable**: the watchdog can be tested in isolation (mock time, mock DB)
+- **Simpler agent scopes**: agents do not need `tasks:manage`, only `tasks:write` for their own tasks
 
-### Negativ
-- **Latenz**: Max 30s bis Phase-Review startet nach letztem done-Subtask (akzeptabel für AI-Workflows)
-- **Watchdog-Availability**: Wenn Watchdog ausfällt, Phase-Completion stuck bis Restart
-- **Monitoring nötig**: Watchdog-Loop-Health ist eigene Sache (siehe Watchdog-Health-Checks)
-- **Polling-Overhead**: Alle 30s N Tasks scannen — bei 1000+ aktiven Tasks wird das teuer (noch nicht erreicht)
+### Negative
+- **Latency**: max 30s until the phase review starts after the last done subtask (acceptable for AI workflows)
+- **Watchdog availability**: if the watchdog fails, phase completion is stuck until restart
+- **Monitoring needed**: watchdog loop health is its own concern (see watchdog health checks)
+- **Polling overhead**: scanning N tasks every 30s — with 1000+ active tasks this becomes expensive (not yet reached)
 
-## Referenzen
+## References
 
-- Code: `backend/app/services/watchdog/task_monitor.py` (Phase-Completion-Check)
-- Core: `backend/app/services/watchdog/core.py` (Singleton + Redis-Lock)
+- Code: `backend/app/services/watchdog/task_monitor.py` (phase completion check)
+- Core: `backend/app/services/watchdog/core.py` (singleton + Redis lock)
 - Events: `emit_event("phase.completed", ...)` in `activity.py`
-- Verwandt: ADR-001 (ACK-Handshake — auch via Task Runner Loop), ADR-009 (Agent-Scopes — Agents können Parent nicht selbst updaten)
+- Related: ADR-001 (ACK handshake — also via task runner loop), ADR-009 (agent scopes — agents cannot update the parent themselves)

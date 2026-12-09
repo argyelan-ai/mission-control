@@ -1,7 +1,7 @@
-"""Loops L1 — ergebnisgesteuerte Task-Schleifen (ADR-051).
+"""Loops L1 — outcome-driven task loops (ADR-051).
 
-Zwei Tabellen: `loops` (Definition + Laufzeit-Zustand) und `loop_rounds`
-(eine Zeile pro Runde, verweist auf den Runden-Parent-Task).
+Two tables: `loops` (definition + runtime state) and `loop_rounds`
+(one row per round, points to the round's parent task).
 
 Revision ID: 0138
 Revises: 0137

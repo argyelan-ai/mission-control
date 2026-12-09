@@ -1,13 +1,13 @@
-"""Worktree-Zeiger-Tests — relativer `gitdir:` (Incident 2026-09-15).
+"""Worktree pointer tests — relative `gitdir:` (incident 2026-09-15).
 
-`git worktree add` schreibt einen ABSOLUTEN Zeiger in die `.git`-Datei des
-Worktrees — gepraegt vom Mount-Pfad des Erstellers. Backend-Container
-(`/Users/testuser/.mc/workspaces/<slug>/...`) und Agenten-Container
-(`/workspace/...`) mounten denselben Workspace an unterschiedlichen
-Wurzel-Pfaden; ein absoluter Zeiger loest daher nie in beiden Sichten auf
-(`fatal: not a git repository` bei jedem git-Kommando im Worktree).
+`git worktree add` writes an ABSOLUTE pointer into the worktree's `.git`
+file — shaped by the creator's mount path. The backend container
+(`<home>/.mc/workspaces/<slug>/...`) and the agent container
+(`/workspace/...`) mount the same workspace at different root paths, so an
+absolute pointer never resolves in both views
+(`fatal: not a git repository` on every git command in the worktree).
 
-Alle Tests laufen am echten Git-CLI (kein Mock-Nachbau).
+All tests run against the real git CLI (no mock reimplementation).
 """
 import os
 import subprocess

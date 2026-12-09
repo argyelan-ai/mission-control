@@ -64,7 +64,7 @@ describe("ChatChangesInline", () => {
     expect(localStorage.getItem("mc.chat.changestab")).toBe("chat");
   });
 
-  // Operator pictures 18.11.2026: "1 Datei in diesem Chat geä…" at 390 px.
+  // Operator pictures 2026-11-18: "1 Datei in diesem Chat geä…" at 390 px. lang-de-ok
   it("drops the 'Open diff' word on a phone so the file line is not cut", async () => {
     changesMock.mockResolvedValue(changes(1, 521, 0));
     renderInline();
@@ -110,7 +110,7 @@ describe("ChatChangesInline", () => {
   });
 
   it("has the German wording in the catalog", () => {
-    expect(de.sessions.diff.inlineFiles).toContain("in diesem Chat geändert");
-    expect(de.sessions.diff.inlineOpen).toBe("Diff öffnen");
+    expect(de.sessions.diff.inlineFiles).toContain("in diesem Chat geändert"); // lang-de-ok: asserts German UI text from de.json
+    expect(de.sessions.diff.inlineOpen).toBe("Diff öffnen"); // lang-de-ok: asserts German UI text from de.json
   });
 });

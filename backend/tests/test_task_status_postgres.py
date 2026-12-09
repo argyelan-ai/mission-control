@@ -1,4 +1,4 @@
-"""Postgres lane (W0.2, Härtungsplan 10.09.2026): the guarantees the SQLite
+"""Postgres lane (W0.2, hardening plan 10.09.2026): the guarantees the SQLite
 suite can NEVER check.
 
 1. The plpgsql trigger `validate_task_transition` (migration 0159) is the

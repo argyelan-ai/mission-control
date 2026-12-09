@@ -248,19 +248,19 @@ def test_no_fail_open_stops_flush_and_keeps_rest_queued(tmp_path):
     assert json.loads(unquote(out["ACKPARAM"])) == {"T1": 5}  # acked only what pasted
 
 
-# ── W1 (Review PR #529, Runde 3): rc 2 auf dem Queue-Pfad ist doppelt belegt ─
-# flush_msg_queue las rc 2 nur als "Gate zu, gar nicht gepastet" — seit dem
-# Interrupt-Gate-Fix kann derselbe rc auch "gepastet, im Feld steckengeblieben,
-# Karte eskaliert/blockiert" heissen. PASTE_LAST_ESCALATED (poll.sh) trennt
-# beide Faelle im Log, ohne den rc-Vertrag zu aendern.
+# ── W1 (review PR #529, round 3): rc 2 on the queue path has two meanings ─
+# flush_msg_queue read rc 2 only as "gate closed, nothing pasted at all" — since the
+# interrupt gate fix the same rc can also mean "pasted, stuck in the field,
+# card escalated/blocked". PASTE_LAST_ESCALATED (poll.sh) separates
+# the two cases in the log without changing the rc contract.
 def test_flush_log_distinguishes_escalated_from_gate_closed(tmp_path):
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
     res = _run(
         work,
-        # Gate ist offen (Paste passiert), aber der Nudge bleibt im Feld
-        # stecken (classify_paste_outcome konstant "2") und die Eskalation
-        # gelingt (Karte wird blockiert) — das ist der W1-Fall, kein Gate-zu.
+        # Gate is open (paste happens), but the nudge gets stuck
+        # in the field (classify_paste_outcome constantly "2") and the escalation
+        # succeeds (card is blocked) — that is the W1 case, not gate-closed.
         'wait_for_clean_prompt() { PANE_UI_DETECTED=claude; return 0; }\n'
         'classify_paste_outcome() { echo 2; }\n'
         'escalate_unsubmitted_nudge() { return 0; }\n'
@@ -270,13 +270,13 @@ def test_flush_log_distinguishes_escalated_from_gate_closed(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert "FLUSH_RC=1" in res.stdout
-    assert "wurde eskaliert" in res.stdout, res.stdout
-    assert "Gate zu" not in res.stdout, res.stdout
+    assert "was escalated" in res.stdout, res.stdout
+    assert "gate closed" not in res.stdout, res.stdout
 
 
-# Sabotage-Probe zu W1: derselbe Ablauf, aber das Gate war tatsaechlich zu
-# (wait_for_clean_prompt schlaegt fehl, nichts wurde gepastet) — muss weiterhin
-# als "Gate zu" geloggt werden, nicht als "eskaliert".
+# Sabotage probe for W1: the same flow, but the gate was actually closed
+# (wait_for_clean_prompt fails, nothing was pasted) — must still
+# be logged as "gate closed", not as "escalated".
 def test_flush_log_still_says_gate_closed_when_nothing_was_pasted(tmp_path):
     work = _make_workspace(tmp_path)
     resp = _resp(_msg(5)).replace('"', '\\"')
@@ -289,8 +289,8 @@ def test_flush_log_still_says_gate_closed_when_nothing_was_pasted(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert "FLUSH_RC=1" in res.stdout
-    assert "Gate zu" in res.stdout, res.stdout
-    assert "wurde eskaliert" not in res.stdout, res.stdout
+    assert "gate closed" in res.stdout, res.stdout
+    assert "was escalated" not in res.stdout, res.stdout
 
 
 # ── Sanity: non-pilot response (no new_messages key) is ignored ────────────

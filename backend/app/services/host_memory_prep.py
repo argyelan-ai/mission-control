@@ -222,7 +222,7 @@ class PrepHandle:
                 credential_id = uuid.UUID(self.ssh_credential_id)
             except ValueError:
                 logger.warning(
-                    "PrepHandle %s: ssh_credential_id %r ist keine gültige UUID — ignoriert.",
+                    "PrepHandle %s: ssh_credential_id %r is not a valid UUID - ignored.",
                     self.host_key, self.ssh_credential_id,
                 )
         return ResolvedHost(
@@ -760,14 +760,14 @@ async def prepare_for_runtime(
     await _emit(
         "runtime.memory_prep_started",
         (
-            f"{slug}: Box-Speicher vorbereitet — Page-Cache geleert"
+            f"{slug}: box memory prepared - page cache cleared"
             + (
                 f", Watermark {handle.original_watermark_kb} → {handle.lowered_to_kb} kB"
                 if handle.lowered_to_kb is not None
-                else ", Watermark unverändert"
+                else ", watermark unchanged"
             )
             if drop_page_cache
-            else f"{slug}: Box-Speicher geprüft — Page-Cache bleibt (Rezept: drop_page_cache=false)"
+            else f"{slug}: box memory checked - page cache kept (recipe: drop_page_cache=false)"
         ),
         severity="info",
         detail={
@@ -788,10 +788,10 @@ async def prepare_for_runtime(
         # say the start is about to be aborted — this one does.
         await _emit(
             "runtime.memory_prep_timeout",
-            f"{slug}: Box-Speicher nach {_wait_timeout_seconds()}s immer noch nicht "
-            f"frei ({(handle.mem_available_after_wait_kb or 0) // 1024} MiB verfügbar, "
-            f"benötigt {(handle.mem_wait_threshold_kb or 0) // 1024} MiB) — Start wird "
-            f"abgebrochen statt blind zu versuchen",
+            f"{slug}: box memory still not free after {_wait_timeout_seconds()}s "
+            f"({(handle.mem_available_after_wait_kb or 0) // 1024} MiB available, "
+            f"{(handle.mem_wait_threshold_kb or 0) // 1024} MiB needed) - start is "
+            f"aborted instead of trying blindly",
             severity="warning",
             detail={
                 "slug": slug,
@@ -837,9 +837,9 @@ async def finish_for_runtime(
     result = await finish(handle, host=host, success=success)
     await _emit(
         "runtime.memory_prep_finished",
-        f"{handle.slug or handle.host_key}: Box-Speicher zurückgesetzt "
-        f"(Watermark {'wiederhergestellt' if result.get('restored') else 'unverändert'}, "
-        f"Dropper {'entfernt' if result.get('dropper_removed') else 'nicht aktiv'})",
+        f"{handle.slug or handle.host_key}: box memory reset "
+        f"(watermark {'restored' if result.get('restored') else 'unchanged'}, "
+        f"dropper {'removed' if result.get('dropper_removed') else 'not active'})",
         severity="info",
         detail={
             "slug": handle.slug,
@@ -994,9 +994,9 @@ async def recover_orphaned_preps(redis=None) -> list[str]:
             repaired.append(handle.host_key)
             await _emit(
                 "runtime.memory_prep_recovered",
-                f"{handle.host_key}: verwaiste Speicher-Vorbereitung aufgeräumt "
-                f"(Watermark zurück auf {handle.original_watermark_kb} kB, "
-                f"Cache-Dropper entfernt)",
+                f"{handle.host_key}: orphaned memory preparation cleaned up "
+                f"(watermark back to {handle.original_watermark_kb} kB, "
+                f"cache dropper removed)",
                 severity="warning",
                 detail={
                     "host": handle.host_key,

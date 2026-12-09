@@ -73,15 +73,15 @@ def test_preflight_refuses_build_below_threshold():
     with patch.object(disk_preflight.subprocess, "run", _fake_df(3)):
         error = disk_preflight.build_preflight_error("/")
 
-    assert error is not None, "3 GB frei bei 15 GB Schwelle muss den Bau verweigern"
-    assert "3.0 GB" in error, f"freier Platz fehlt in der Meldung: {error}"
-    assert "15 GB" in error, f"Schwelle fehlt in der Meldung: {error}"
-    assert "BUILD_MIN_FREE_GB" in error, f"Quelle der Schwelle fehlt: {error}"
-    assert "builder prune" in error, f"Handlungsanweisung fehlt: {error}"
+    assert error is not None, "3 GB free at a 15 GB threshold must refuse the build"
+    assert "3.0 GB" in error, f"free space is missing from the message: {error}"
+    assert "15 GB" in error, f"threshold missing in the message: {error}"
+    assert "BUILD_MIN_FREE_GB" in error, f"threshold source missing: {error}"
+    assert "builder prune" in error, f"remedy missing: {error}"
     # The bound in the fix must be the CACHE ceiling, never the free space:
     # `--keep-storage 3g` would be wrong here and `--keep-storage 373g` on the
     # full disk this card is about would advise the opposite of the fix.
-    assert "keep-storage 20g" in error, f"Cache-Obergrenze fehlt im Fix: {error}"
+    assert "keep-storage 20g" in error, f"cache ceiling missing in the fix: {error}"
 
 
 def test_preflight_refusal_follows_configured_cache_bound():
@@ -162,10 +162,10 @@ def test_cache_cleanup_bounds_the_cache():
     with patch.object(disk_preflight.subprocess, "run", _run):
         disk_preflight.build_cache_cleanup()
 
-    assert calls, "Cleanup hat docker gar nicht aufgerufen"
+    assert calls, "cleanup did not call docker at all"
     argv = calls[0]
     assert argv[:3] == ["docker", "builder", "prune"], f"falscher Aufruf: {argv}"
-    assert "--keep-storage" in argv, f"Begrenzung fehlt — Cache wuerde geloescht: {argv}"
+    assert "--keep-storage" in argv, f"bound missing — cache would be deleted: {argv}"
     keep = argv[argv.index("--keep-storage") + 1]
     assert keep == f"{disk_preflight.settings.build_cache_keep_gb}g"
 
@@ -221,14 +221,14 @@ async def _run_watchdog(percent: float, free_gb: float = 10.0):
 async def test_watchdog_reports_above_threshold():
     """At/above the threshold the operator gets told."""
     emit = await _run_watchdog(96.0)
-    assert emit.await_count == 1, "96 % Belegung muss gemeldet werden"
+    assert emit.await_count == 1, "96 % usage must be reported"
 
     args, kwargs = emit.call_args
     assert args[1] == "system.disk_high"
     # `critical`, not `warning`: a warning waits up to DIGEST_WINDOW_SECONDS
     # (1800) in the Discord digest — half an hour during which every build keeps
     # dying. `critical` goes out immediately (discord_notify.py:151-154).
-    assert kwargs["severity"] == "critical", "Plattennotfall darf nicht im Digest warten"
+    assert kwargs["severity"] == "critical", "a disk emergency must not wait in the digest"
 
 
 @pytest.mark.asyncio
@@ -236,7 +236,7 @@ async def test_watchdog_is_silent_below_threshold():
     """Normal occupancy must produce NOTHING — otherwise the alert is noise
     and gets ignored exactly when it matters."""
     emit = await _run_watchdog(40.0)
-    assert emit.await_count == 0, "40 % Belegung darf nicht gemeldet werden"
+    assert emit.await_count == 0, "40 % usage must not be reported"
 
 
 @pytest.mark.asyncio
@@ -244,7 +244,7 @@ async def test_watchdog_reports_exactly_at_threshold():
     """The boundary: `>=` threshold, so 95.0 reports. An off-by-one that only
     fires at 95.1 would leave the operator blind on a round number."""
     emit = await _run_watchdog(95.0)
-    assert emit.await_count == 1, "95.0 % muss melden (>= Schwelle, nicht >)"
+    assert emit.await_count == 1, "95.0 % must report (>= threshold, not >)"
 
 
 @pytest.mark.asyncio
@@ -270,7 +270,7 @@ async def test_watchdog_does_not_delete_or_change_anything():
             await svc._collect_system_metrics(1.0, 1.0, session)
 
     assert emit.await_count == 1
-    assert run.call_count == 0, "Waechter darf keine Prozesse starten (Meldung nur)"
+    assert run.call_count == 0, "the watchdog must not start any processes (report only)"
     assert check_call.call_count == 0
     assert popen.call_count == 0
 
@@ -299,7 +299,7 @@ async def test_watchdog_alert_reaches_the_database_and_touches_no_task():
             select(ActivityEvent).where(ActivityEvent.event_type == "system.disk_high")
         )).all())
 
-    assert len(events) == 1, f"Warnung hat die Datenbank nicht erreicht: {events}"
+    assert len(events) == 1, f"the warning did not reach the database: {events}"
     assert events[0].severity == "critical"
     assert "97.0" in events[0].title
     assert events[0].detail["threshold_percent"] == 95
@@ -325,7 +325,7 @@ async def test_watchdog_note_names_the_configured_cleanup_bound():
             await svc._collect_system_metrics(1.0, 1.0, session)
 
     note = emit.call_args.kwargs["detail"]["note"]
-    assert "--keep-storage 33g" in note, f"Hinweis folgt nicht der Konfiguration: {note}"
+    assert "--keep-storage 33g" in note, f"the hint does not follow the configuration: {note}"
 
 
 @pytest.mark.asyncio
@@ -350,7 +350,7 @@ async def test_watchdog_does_not_restack_within_ttl():
         async with _session() as session:
             await svc._collect_system_metrics(1.0, 1.0, session)
 
-    assert emit.await_count == 0, "innerhalb der TTL darf nicht erneut gemeldet werden"
+    assert emit.await_count == 0, "must not be reported again within the TTL"
     # `set` is also how the metrics snapshot writes its current-value key, so
     # the assertion is on the DEDUP key specifically — a blanket
     # assert_not_awaited would fail on the snapshot, which is supposed to run.
@@ -358,7 +358,7 @@ async def test_watchdog_does_not_restack_within_ttl():
         c for c in fake.set.await_args_list
         if c.args and str(c.args[0]).startswith("mc:watchdog:disk_notified")
     ]
-    assert dedup_writes == [], f"Dedup-Marke wurde trotz vorhandenem Marker gesetzt: {dedup_writes}"
+    assert dedup_writes == [], f"dedup mark was set despite an existing marker: {dedup_writes}"
 
 
 @pytest.mark.asyncio
@@ -546,29 +546,29 @@ def test_every_build_path_in_the_counted_universe_has_the_preflight():
     shipped = {f: v for f, v in census.items() if not f.startswith(".github/workflows/")}
 
     assert shipped == _EXPECTED_BUILD_SITES, (
-        "Die Grundgesamtheit der Bau-Wege hat sich geaendert. Neuer Bau-Weg? "
-        "Dann fehlt ihm der Preflight. Guard entfernt? Dann faellt genau diese "
-        "Datei hier auf.\n"
-        f"gefunden: {sorted(shipped.items())}\nerwartet: {sorted(_EXPECTED_BUILD_SITES.items())}"
+        "The population of build paths has changed. New build path? "
+        "Then it lacks the preflight. Guard removed? Then exactly this "
+        "file here fails.\n"
+        f"found: {sorted(shipped.items())}\nexpected: {sorted(_EXPECTED_BUILD_SITES.items())}"
     )
 
     assert workflows in (
         _EXPECTED_WORKFLOW_BUILD_SITES_PENDING,
         _EXPECTED_WORKFLOW_BUILD_SITES_APPLIED,
     ), (
-        "Die Workflow-Bau-Wege sind weder im ausgelieferten Stand (Bau ohne "
-        "Preflight, .patch wartet) noch im angewandten Stand (Preflight "
-        "gesetzt). Halb angewandt oder ein Guard fehlt.\n"
-        f"gefunden: {sorted(workflows.items())}\n"
-        f"ausgeliefert: {sorted(_EXPECTED_WORKFLOW_BUILD_SITES_PENDING.items())}\n"
-        f"angewandt:   {sorted(_EXPECTED_WORKFLOW_BUILD_SITES_APPLIED.items())}"
+        "The workflow build paths are neither in the shipped state (build without "
+        "preflight, .patch pending) nor in the applied state (preflight "
+        "set). Half applied or a guard is missing.\n"
+        f"found: {sorted(workflows.items())}\n"
+        f"shipped: {sorted(_EXPECTED_WORKFLOW_BUILD_SITES_PENDING.items())}\n"
+        f"applied:   {sorted(_EXPECTED_WORKFLOW_BUILD_SITES_APPLIED.items())}"
     )
 
     unguarded = sorted(
         f for f, (_n, guards) in census.items()
         if guards == 0 and not f.startswith(".github/workflows/")
     )
-    assert unguarded == [], f"Bau-Weg ohne Plattenplatz-Preflight: {unguarded}"
+    assert unguarded == [], f"build path without a disk-space preflight: {unguarded}"
 
 
 def test_the_census_would_notice_an_unguarded_build_path(tmp_path):
@@ -584,8 +584,8 @@ def test_the_census_would_notice_an_unguarded_build_path(tmp_path):
         probe.unlink()
 
     assert "scripts/_census_probe_build.sh" in census, (
-        "Der Zensus uebersieht einen neuen Bau-Weg ohne Preflight — die "
-        "Grundgesamtheit ist damit nicht gezaehlt, nur behauptet."
+        "The census overlooks a new build path without preflight — the "
+        "population is thus not counted, only asserted."
     )
     assert census["scripts/_census_probe_build.sh"] == (1, 0)
     assert {f: n for f, (n, _g) in census.items()} != _EXPECTED_BUILD_SITES
@@ -617,7 +617,7 @@ def test_the_census_sees_a_build_written_inline_as_a_workflow_run(tmp_path):
         probe.unlink()
 
     assert census["scripts/_census_probe_inline.sh"] == (2, 0), (
-        "Die einzeilige `run: docker build`-Form wird nicht gezaehlt — dann "
-        "fehlt der Workflow-Bau-Weg im Zensus, statt als ungeschuetzt "
-        f"aufzufallen. gefunden: {census.get('scripts/_census_probe_inline.sh')}"
+        "The one-line `run: docker build` form is not counted — then the "
+        "workflow build path is missing from the census instead of standing out as "
+        f"unprotected. found: {census.get('scripts/_census_probe_inline.sh')}"
     )

@@ -56,7 +56,7 @@ def test_finish_with_sentinel_decides_finish():
     assert action.action == "finish", action
     assert action.classification.kind is Kind.FINISH
     assert action.review is True                      # MC-Dev board -> review
-    assert action.reflection and "## Lesson für Agent-Memory" in action.reflection
+    assert action.reflection and "## Lesson für Agent-Memory" in action.reflection  # lang-de-ok: German wire format / production text / test data
     kinds = [c[0] for c in lc.calls]
     assert "ack" in kinds and "finish" in kinds
     assert "blocker" not in kinds
@@ -408,7 +408,7 @@ def test_mc_cli_finish_no_fallback_on_success():
 
 _CHECKLIST_OPEN_STDERR = (
     "mc finish: 2 Checklist-Item(s) noch offen: ab12cd34 (Vercel Deploy), "
-    "ef56ab78 (DNS Cutover). Erst alle mit `mc checklist done <id>` schliessen, "
+    "ef56ab78 (DNS Cutover). Erst alle mit `mc checklist done <id>` schliessen, "  # lang-de-ok: German wire format / production text / test data
     "dann `mc finish` erneut."
 )
 

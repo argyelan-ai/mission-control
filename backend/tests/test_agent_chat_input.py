@@ -27,15 +27,15 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture(autouse=True)
 def _no_effort_probe(monkeypatch):
-    """``effort_capabilities`` fragt seit 19.08.2026 den ``/model``-Picker, ob
-    das MODELL des Agenten ueberhaupt Effort-Stufen kennt. Ohne Stub wuerde
-    jeder Test hier ein echtes ``docker exec`` absetzen (dieselbe
-    Real-Host-Klasse wie die gemockten Subprozess-Aufrufe weiter unten) —
-    und zwar fuer eine Frage, die keiner dieser Tests stellt.
+    """``effort_capabilities`` has asked the ``/model`` picker since 19.08.2026 whether
+    the agent's MODEL knows effort levels at all. Without the stub every
+    test here would issue a real ``docker exec`` (the same
+    real-host class as the mocked subprocess calls further down) —
+    for a question none of these tests asks.
 
-    ``supported=None`` ist die ehrliche Vorgabe: "nicht ermittelt" — genau
-    der Zustand, in dem der Regler wie bisher schaltbar bleibt. Die
-    modellabhaengigen Faelle stehen in tests/test_openclaude_capabilities.py."""
+    ``supported=None`` is the honest default: "not determined" — exactly
+    the state in which the control stays switchable as before. The
+    model-dependent cases live in tests/test_openclaude_capabilities.py."""
     from app.services import agent_chat_input
 
     async def _unknown(agent, model=None):
@@ -47,11 +47,11 @@ def _no_effort_probe(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _native_omp_driver(monkeypatch):
-    """Diese Datei testet die Pane-Mechanik des TUI-Eingabepfads (tmux,
-    docker-exec, Readiness-Gate). Seit ADR-084 faehrt ein omp-Agent per
-    Default ACP — der Kopflos-Pfad ist in tests/test_chat_over_acp_input.py
-    abgedeckt. Hier wird der native Pfad bewusst geprueft, daher der
-    globale Rollback-Knopf statt einer Namensliste."""
+    """This file tests the pane mechanics of the TUI input path (tmux,
+    docker-exec, readiness gate). Since ADR-084 an omp agent runs via
+    ACP by default — the headless path is covered in tests/test_chat_over_acp_input.py.
+    Here the native path is deliberately tested, hence the
+    global rollback switch instead of a name list."""
     from app import config
 
     monkeypatch.setattr(config.settings, "omp_driver_default", "native")
@@ -62,9 +62,9 @@ class _StubAgent:
     same convention as ``transcript_chat.resolve_transcript_dir``'s tests."""
 
     def __init__(self, slug: str, agent_runtime: str, harness: str = "claude"):
-        # harness default "claude" = der Flotten-Mainstream; die Harness-Gates
-        # (18.08.2026: kein /effort//model in fremde CLIs) testen Abweichler
-        # explizit mit harness="kimi"/"omp".
+        # harness default "claude" = the fleet mainstream; the harness gates
+        # (18.08.2026: no /effort//model into foreign CLIs) test deviants
+        # explicitly with harness="kimi"/"omp".
         self.slug = slug
         self.agent_runtime = agent_runtime
         self.harness = harness
@@ -82,7 +82,7 @@ class _FakeWSConn:
             self._events.append(("send", payload))
 
     async def recv(self):
-        # Ohne vorgegebene Acks antwortet die Bridge wie live: ok.
+        # Without preset acks the bridge answers like live: ok.
         if not self._acks:
             return '{"type":"ack","ok":true,"sent":1}'
         return self._acks.pop(0)
@@ -112,7 +112,7 @@ class _FakeWSClient:
 
 
 def _keys_of(fake_client: "_FakeWSClient") -> list:
-    """Die send_keys-Eintraege des einzigen Frames, den der Boss-Pfad schickt."""
+    """The send_keys entries of the single frame the boss path sends."""
     assert len(fake_client.sent) == 1, fake_client.sent
     frame = json.loads(fake_client.sent[0])
     assert frame["type"] == "send_keys"
@@ -505,12 +505,12 @@ async def test_run_docker_exec_timeout_does_not_raise(monkeypatch):
 
 
 async def test_send_text_boss_delivers_via_bridge_keys_mode(monkeypatch):
-    """05.09.2026: Boss-Text geht als EIN send_keys-Frame (Text literal +
-    Enter benannt) an die Bridge im ``?mode=keys`` — sie tippt per
-    ``tmux send-keys`` direkt beim tmux-Server. Der alte Weg (rohe Bytes in
-    ein frisches pty mit laufendem ``tmux attach``, dann sofort zu) verlor je
-    nach Last den Text oder das Enter; Marks "prüfe mal bitte den task
-    957D6691" kam nie an, obwohl die Bridge "wrote 57 bytes" loggte."""
+    """05.09.2026: boss text goes as ONE send_keys frame (text literal +
+    Enter named) to the bridge in ``?mode=keys`` — it types via
+    ``tmux send-keys`` directly at the tmux server. The old way (raw bytes into
+    a fresh pty with a running ``tmux attach``, then close immediately) lost, depending
+    on load, the text or the Enter; the operator's "please check task
+    957D6691" never arrived although the bridge logged "wrote 57 bytes"."""
     from app.services import agent_chat_input
 
     fake_client = _FakeWSClient()
@@ -538,12 +538,12 @@ async def test_send_text_boss_multiline_uses_bracketed_paste_like_docker(monkeyp
 
 
 async def test_send_text_boss_raises_when_bridge_acks_failure(monkeypatch):
-    """Ein Nein der Bridge auf JEDEM Versuch (tmux-Fehler haelt an) wird zum
-    Fehler des Aufrufers — der Router macht daraus 502, der Chat nimmt das
-    Echo zurueck. Nie mehr 204 fuer eine Nachricht, die nirgends angekommen
-    ist. Alle ``_BOSS_KEY_DELIVERY_ATTEMPTS`` Acks sind hier bewusst ein
-    Fehler, sonst faellt ``_FakeWSConn.recv()`` nach dem Leeren der Liste auf
-    ihr "ok" Default zurueck und der Retry wuerde am Ende doch noch gruen."""
+    """A "no" from the bridge on EVERY attempt (tmux error persists) becomes an
+    error for the caller — the router turns it into 502, the chat takes the
+    echo back. Never again 204 for a message that arrived nowhere.
+    All ``_BOSS_KEY_DELIVERY_ATTEMPTS`` acks are deliberately a
+    failure here, otherwise ``_FakeWSConn.recv()`` falls back to its "ok" default
+    after the list is empty and the retry would eventually turn green."""
     from app.services import agent_chat_input
 
     fail_ack = '{"type":"ack","ok":false,"error":"no server running","sent":0}'
@@ -827,8 +827,8 @@ async def test_set_effort_accepts_all_six_discovered_levels(monkeypatch):
     for level in agent_chat_input.ALLOWED_EFFORT_LEVELS:
         calls = await _patch_effort_deps(
             monkeypatch, agent_chat_input,
-            # Mit Kommando-Echo wie im echten Pane: seit dem Stale-Zeilen-Fix
-            # (18.08.2026) zaehlt eine Bestaetigung nur HINTER dem eigenen Echo.
+            # With command echo as in the real pane: since the stale-line fix
+            # (18.08.2026) a confirmation only counts BEHIND the own echo.
             pane_sequence=[f"❯ /effort {level}\n  ⎿  Set effort level to {level} (...)"],
         )
         agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
@@ -864,9 +864,9 @@ async def test_set_effort_non_docker_agent_raises_input_not_supported(monkeypatc
 
 
 async def test_set_effort_host_without_claude_harness_not_supported(monkeypatch):
-    """Host-Agent OHNE Claude-Harness bleibt unschaltbar — der alte
-    Boss-Fall (harness=claude) ist seit 19.08.2026 ein eigener Schaltweg
-    (Bridge + Transkript-Verify, eigene Tests oben)."""
+    """Host agent WITHOUT Claude harness stays unswitchable — the old
+    boss case (harness=claude) has had its own switch path since 19.08.2026
+    (bridge + transcript verify, own tests above)."""
     from app.services import agent_chat_input
 
     agent = _StubAgent(slug="hermes", agent_runtime="host", harness="hermes")
@@ -975,11 +975,11 @@ async def test_set_effort_verification_timeout_working_pane_skips_escape(monkeyp
 
 
 async def test_set_effort_confirms_cached_conversation_dialog(monkeypatch):
-    """Sessions mit gecachtem Verlauf fragen zurueck ("Change effort level?",
-    Option "Yes" vorgewaehlt) — gefunden 19.08.2026 am Boss, erklaert auch das
-    R12b-Raetsel: "Kept effort level as X" ist die Antwort auf ein verneintes
-    Dialogfeld. Der Verify bestaetigt den Dialog EINMAL per Enter und pollt
-    dann normal weiter."""
+    """Sessions with cached history ask back ("Change effort level?",
+    option "Yes" preselected) — found 19.08.2026 on the boss, also explains the
+    R12b riddle: "Kept effort level as X" is the answer to a declined
+    dialog. The verify confirms the dialog ONCE with Enter and then keeps
+    polling normally."""
     from app.services import agent_chat_input
 
     dialog = (
@@ -999,9 +999,9 @@ async def test_set_effort_confirms_cached_conversation_dialog(monkeypatch):
 
     async def _fake_capture_pane(agent):
         polls["n"] += 1
-        # Poll 1 = Preflight (ruhiger Prompt — der Dialog erscheint erst als
-        # ANTWORT auf unser /effort); Poll 2 sieht den Dialog; nach dem
-        # Enter (Poll 3) steht die Bestaetigung.
+        # Poll 1 = preflight (quiet prompt — the dialog only appears as an
+        # ANSWER to our /effort); poll 2 sees the dialog; after the
+        # Enter (poll 3) the confirmation is there.
         if polls["n"] == 1:
             return idle
         return dialog if polls["n"] == 2 else confirmed
@@ -1020,42 +1020,42 @@ async def test_set_effort_confirms_cached_conversation_dialog(monkeypatch):
 
 
 async def test_set_effort_ignores_stale_rejection_from_earlier_attempt(monkeypatch):
-    """Operator-Live-Bug (18.08.2026 abends): eine "Kept effort level as
-    auto"-Zeile eines FRUEHEREN Versuchs stand noch sichtbar im Pane. Der
-    Verify-Poll durchsuchte den GANZEN Pane und meldete jeden neuen Versuch
-    sofort als abgelehnt — jeder "Erneut versuchen"-Klick scheiterte
-    identisch. Die Auswertung darf nur lesen, was hinter dem Echo des
-    EIGENEN Kommandos steht."""
+    """Operator live bug (evening of 18.08.2026): a "Kept effort level as
+    auto" line from an EARLIER attempt was still visible in the pane. The
+    verify poll searched the WHOLE pane and reported every new attempt
+    immediately as rejected — every "Try again" click failed
+    identically. The evaluation may only read what stands behind the echo of the
+    OWN command."""
     from app.services import agent_chat_input
 
-    # Exakt die Bug-Form: die alte Ablehnung steht sichtbar da, die Antwort
-    # auf UNSER Kommando ist noch nicht gerendert. Der ungescopte Poll las
-    # hier sofort "abgelehnt" — noch bevor die CLI ueberhaupt antworten
-    # konnte. Erst der Folge-Poll bringt die echte Bestaetigung.
+    # Exactly the bug shape: the old rejection is visible, the answer
+    # to OUR command is not rendered yet. The unscoped poll read
+    # "rejected" right here — before the CLI could even
+    # answer. Only the follow-up poll brings the real confirmation.
     stale_pending = (
         "❯ /effort low\n"
-        "  ⎿  Kept effort level as auto\n"        # Leiche des alten Versuchs
-        "❯ /effort low"                             # UNSER Echo, noch unbeantwortet
+        "  ⎿  Kept effort level as auto\n"        # corpse of the old attempt
+        "❯ /effort low"                             # OUR echo, still unanswered
     )
     answered = stale_pending + "\n  ⎿  Set effort level to low (saved as your default for new sessions): ..."
     calls = await _patch_effort_deps(
         monkeypatch, agent_chat_input, pane_sequence=[stale_pending, stale_pending, answered],
     )
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
-    await agent_chat_input.set_effort(agent, "low")  # darf NICHT ablehnen
-    assert len(calls) == 2  # kein Escape — normaler Erfolg
+    await agent_chat_input.set_effort(agent, "low")  # must NOT reject
+    assert len(calls) == 2  # no Escape — normal success
 
 
 async def test_set_effort_ignores_stale_confirmation_from_earlier_attempt(monkeypatch):
-    """Gegenprobe zum Stale-Fix: auch eine ALTE Bestaetigung derselben Stufe
-    darf keinen sofortigen Falsch-Erfolg liefern. Erst wenn hinter dem
-    letzten Echo wirklich die Bestaetigung erscheint, gilt der Wechsel."""
+    """Control test for the stale fix: even an OLD confirmation of the same level
+    must not produce an immediate false success. Only when the confirmation actually appears behind the
+    last echo does the switch count."""
     from app.services import agent_chat_input
 
     stale_conf_only = (
         "❯ /effort high\n"
         "  ⎿  Set effort level to high (saved as your default for new sessions): ...\n"
-        "❯ /effort high"                            # neuer Versuch, noch ohne Antwort
+        "❯ /effort high"                            # new attempt, still without answer
     )
     real_conf = stale_conf_only + "\n  ⎿  Set effort level to high (saved as your default for new sessions): ..."
     polls = {"n": 0}
@@ -1066,8 +1066,8 @@ async def test_set_effort_ignores_stale_confirmation_from_earlier_attempt(monkey
 
     async def _fake_capture_pane(agent):
         polls["n"] += 1
-        # Poll 1 = Preflight (busy-Check), Poll 2 = Verify sieht nur das alte
-        # Ergebnis + unser unbeantwortetes Echo, Poll 3 = echte Bestaetigung.
+        # Poll 1 = preflight (busy check), poll 2 = verify sees only the old
+        # result + our unanswered echo, poll 3 = real confirmation.
         return stale_conf_only if polls["n"] <= 2 else real_conf
 
     async def _fake_sleep(delay):
@@ -1079,7 +1079,7 @@ async def test_set_effort_ignores_stale_confirmation_from_earlier_attempt(monkey
 
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
     await agent_chat_input.set_effort(agent, "high")
-    # Poll 2 durfte den alten Erfolg NICHT zaehlen -> es brauchte Poll 3.
+    # Poll 2 was NOT allowed to count the old success -> poll 3 was needed.
     assert polls["n"] == 3
 
 
@@ -1158,7 +1158,7 @@ async def test_effort_capabilities_docker_agent_gets_full_level_list(monkeypatch
         return None
 
     monkeypatch.setattr(agent_chat_input, "resolve_cli_version", _no_version)
-    # Siehe unten: "rex" existiert wirklich — nie gegen das echte ~/.mc lesen.
+    # See below: "rex" really exists — never read against the real ~/.mc.
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
 
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
@@ -1167,11 +1167,11 @@ async def test_effort_capabilities_docker_agent_gets_full_level_list(monkeypatch
     assert caps == {
         "effortLevels": ["low", "medium", "high", "xhigh", "max", "ultracode"],
         "canSwitchEffort": True,
-        # Kein settings.json im tmp-Home -> ehrliches None statt Ratewert.
+        # No settings.json in the tmp home -> honest None instead of a guessed value.
         "effort": None,
         "effortShared": False,
-        # Schaltbar -> kein Grund noetig. Der Grund traegt nur den Fall
-        # "geht nicht, und zwar deswegen" (s. test_openclaude_capabilities).
+        # Switchable -> no reason needed. The reason only carries the case
+        # "does not work, and for this reason" (see test_openclaude_capabilities).
         "effortReason": None,
     }
     # Same single-source constant set_effort validates against — no drift.
@@ -1179,10 +1179,10 @@ async def test_effort_capabilities_docker_agent_gets_full_level_list(monkeypatch
 
 
 async def test_effort_capabilities_reports_persisted_default(monkeypatch, tmp_path):
-    """Der Chip im Composer hing frueher allein am usage-Ereignis des
-    Transkripts — eine frisch gestartete Session hat noch keines, also fehlte das
-    Bedienelement komplett und der Effort war nicht schaltbar (Operator-Befund
-    18.08.2026). Die settings.json des Agenten ist die ehrliche Zweitquelle."""
+    """The chip in the composer used to hang solely on the transcript's usage event —
+    a freshly started session has none yet, so the
+    control was missing completely and the effort was not switchable (operator finding
+    18.08.2026). The agent's settings.json is the honest second source."""
     from app.services import agent_chat_input
 
     async def _no_version(agent):
@@ -1200,8 +1200,8 @@ async def test_effort_capabilities_reports_persisted_default(monkeypatch, tmp_pa
 
 
 async def test_effort_capabilities_ignores_unusable_settings(monkeypatch, tmp_path):
-    """Fail-silent statt Behauptung: fehlende Datei, kaputtes JSON und ein
-    unbekannter Wert muessen alle None ergeben — das UI zeigt dann `auto`."""
+    """Fail silent instead of asserting: a missing file, broken JSON and an
+    unknown value must all yield None — the UI then shows `auto`."""
     from app.services import agent_chat_input
 
     async def _no_version(agent):
@@ -1211,17 +1211,17 @@ async def test_effort_capabilities_ignores_unusable_settings(monkeypatch, tmp_pa
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
 
-    # 1) Datei fehlt ganz
+    # 1) file missing entirely
     assert (await agent_chat_input.effort_capabilities(agent))["effort"] is None
 
     cfg = tmp_path / ".mc" / "agents" / "rex" / "claude-config"
     cfg.mkdir(parents=True)
 
     # 2) kaputtes JSON
-    (cfg / "settings.json").write_text("{ das ist kein json")
+    (cfg / "settings.json").write_text("{ this is not json")
     assert (await agent_chat_input.effort_capabilities(agent))["effort"] is None
 
-    # 3) Wert, den set_effort nie akzeptieren wuerde
+    # 3) a value set_effort would never accept
     (cfg / "settings.json").write_text(json.dumps({"effortLevel": "turbo"}))
     assert (await agent_chat_input.effort_capabilities(agent))["effort"] is None
 
@@ -1231,14 +1231,14 @@ async def test_effort_capabilities_ignores_unusable_settings(monkeypatch, tmp_pa
 
 
 async def test_capabilities_foreign_cli_gets_nothing_claude_specific():
-    """Kimi/der omp-Agent sind cli-bridge, aber KEIN Claude: /effort- und
-    /model-Vokabular darf dort weder angeboten noch getippt werden
-    (kritischer Test-Durchgang 18.08.2026 — vorher galt jeder
-    cli-bridge-Agent als Claude)."""
+    """Kimi/the omp agent are cli-bridge but NOT Claude: /effort and
+    /model vocabulary must be neither offered nor typed there
+    (critical test pass 18.08.2026 — before that every
+    cli-bridge agent counted as Claude)."""
     from app.services import agent_chat_input
 
-    # omp ist seit 02.09.2026 raus aus dieser Liste: es hat eine eigene
-    # Denk-Stufen-Leiter (s. Block "omp: Denk-Stufe" unten).
+    # omp has been off this list since 02.09.2026: it has its own
+    # thinking-level ladder (see block "omp: thinking level" below).
     for harness in ("kimi",):
         agent = _StubAgent(slug="kimi", agent_runtime="cli-bridge", harness=harness)
         caps = await agent_chat_input.effort_capabilities(agent)
@@ -1255,14 +1255,14 @@ async def test_capabilities_foreign_cli_gets_nothing_claude_specific():
 
 
 async def test_slash_command_capabilities_omp_lists_omp_builtins(monkeypatch, tmp_path):
-    """omp bekam seit 18.08.2026 eine LEERE Palette („bis deren Harness eigene
-    Kommandos meldet"). Marks Befund 05.09.2026: der Composer zeigt dem
-    omp-Agenten beim Tippen von "/" nichts. Die omp-Builtins wurden live durch
-    den Picker geblaettert (omp v18.1.10, Wegwerf-Session; neu aufgenommen
-    an v18.10.1, 12.10.2026) — sie muessen kommen, Claude-Vokabular (/help)
-    darf NICHT dabei sein, und die claude-config-Skills gehoeren nicht in eine
-    omp-Palette (omp liest den Ordner nicht). Seit omp 18.5.0 hat omp ein
-    EIGENES /effort, und 18.2.1 benannte /drop in /delete um."""
+    """Since 18.08.2026 omp got an EMPTY palette ("until its harness reports its own
+    commands"). Operator finding 05.09.2026: the composer shows the
+    omp agent nothing when typing "/". The omp builtins were paged live through
+    the picker (omp v18.1.10, throwaway session; re-recorded
+    at v18.10.1, 12.10.2026) — they must appear, Claude vocabulary (/help)
+    must NOT be included, and the claude-config skills do not belong in an
+    omp palette (omp does not read the folder). Since omp 18.5.0 omp has its
+    OWN /effort, and 18.2.1 renamed /drop to /delete."""
     from app.services import agent_chat_input
 
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
@@ -1281,27 +1281,27 @@ async def test_slash_command_capabilities_omp_lists_omp_builtins(monkeypatch, tm
         assert foreign not in names
     assert len(names) == len(set(names))
 
-    # Zustandstexte („Plan: off", „Model: …") sind Momentaufnahmen, keine
-    # Beschreibung -> bewusst leer; echte Einzeiler stehen woertlich drin.
+    # State texts („Plan: off", „Model: …") are snapshots, not a
+    # description -> deliberately empty; real one-liners appear verbatim.
     by_name = {c["name"]: c["description"] for c in agent_chat_input._OMP_BUILTIN_SLASH_COMMANDS}
     assert by_name["plan"] is None
     assert by_name["model"] is None
     assert by_name["shake"] == "Drop heavy content from context (tool results, large blocks)"
 
-    # kimi bleibt leer — dort ist die Liste weiterhin nicht aufgenommen.
+    # kimi stays empty — its list has still not been recorded.
     kimi = _StubAgent(slug="kimi", agent_runtime="cli-bridge", harness="kimi")
     assert await agent_chat_input.slash_command_capabilities(kimi) == {"slashCommands": []}
 
 
 async def test_effort_capabilities_host_claude_gets_ladder_but_no_switch(monkeypatch, tmp_path):
-    """Boss-Gestalt (host + harness=claude, 18.08.2026): die Stufenleiter des
-    Harness kommt mit, das Schaltrecht nicht — das Frontend proportioniert
-    damit die Saeule des read-only Brain-Chips statt Boss das nackte
-    Alt-Label zu zeigen."""
+    """Boss shape (host + harness=claude, 18.08.2026): the harness's level
+    ladder comes along, the right to switch does not — the frontend uses it to proportion
+    the column of the read-only brain chip instead of showing the bare
+    old label."""
     from app.services import agent_chat_input
 
-    # Vierte Sichtung des Real-Host-Leak-Musters: der Boss-Zweig liest
-    # ~/.claude/settings.json — ohne tmp-Home stuende hier Marks ECHTE Stufe.
+    # Fourth sighting of the real-host leak pattern: the boss branch reads
+    # ~/.claude/settings.json — without a tmp home the operator's REAL level would be here.
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
     agent = _StubAgent(slug="boss", agent_runtime="host")
     agent.harness = "claude"
@@ -1310,15 +1310,15 @@ async def test_effort_capabilities_host_claude_gets_ladder_but_no_switch(monkeyp
         "effortLevels": list(agent_chat_input.ALLOWED_EFFORT_LEVELS),
         "canSwitchEffort": True,   # seit 19.08.2026: Bridge tippt, Transkript verifiziert
         "effort": None,
-        "effortShared": True,      # Boss teilt ~/.claude/settings.json mit dem Operator
+        "effortShared": True,      # Boss shares ~/.claude/settings.json with the operator
         "effortReason": None,
     }
 
 
 async def test_set_effort_boss_types_via_bridge_and_verifies_in_transcript(monkeypatch, tmp_path):
-    """Boss-Schaltweg (19.08.2026): Bridge tippt, das TRANSKRIPT bestaetigt —
-    /effort schreibt seine stdout-Zeile in die Session-Datei. Gelesen wird nur,
-    was nach der vorab notierten Dateigroesse dazukommt (Stale-Lektion)."""
+    """Boss switch path (19.08.2026): the bridge types, the TRANSCRIPT confirms —
+    /effort writes its stdout line into the session file. Only what is added
+    after the previously noted file size is read (stale lesson)."""
     import json as _json
     from app.services import agent_chat_input
 
@@ -1326,7 +1326,7 @@ async def test_set_effort_boss_types_via_bridge_and_verifies_in_transcript(monke
     stale = _json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Set effort level to high (alt)"}]}}) + "\n"
     f.write_text(stale)
     import os, time as _t
-    os.utime(f, (_t.time() - 300, _t.time() - 300))  # alt -> Preflight nicht busy
+    os.utime(f, (_t.time() - 300, _t.time() - 300))  # old -> preflight not busy
 
     sent: list = []
     async def _fake_bridge(keys):
@@ -1348,9 +1348,9 @@ async def test_set_effort_boss_types_via_bridge_and_verifies_in_transcript(monke
 
 
 async def test_set_effort_boss_ignores_stale_confirmation(monkeypatch, tmp_path):
-    """Steht die (identische) Bestaetigung nur VOR der Baseline, ist das kein
-    Erfolg — ohne neue Zeilen laeuft das Budget ab, OHNE Escape (kein Pane,
-    ein Escape koennte echte Boss-Arbeit abbrechen)."""
+    """If the (identical) confirmation stands only BEFORE the baseline, it is no
+    success — without new lines the budget runs out, WITHOUT Escape (no pane,
+    an Escape could abort real boss work)."""
     import json as _json
     from app.services import agent_chat_input
 
@@ -1371,14 +1371,14 @@ async def test_set_effort_boss_ignores_stale_confirmation(monkeypatch, tmp_path)
     agent = _StubAgent(slug="boss", agent_runtime="host")
     with pytest.raises(agent_chat_input.EffortSwitchFailedError):
         await agent_chat_input.set_effort(agent, "max")
-    # Kommando + Enter + EIN blinder Dialog-Enter — aber KEIN Escape-Byte
+    # Command + Enter + ONE blind dialog Enter — but NO Escape byte
     assert {"named": "Escape"} not in sent
     assert sent.count({"named": "Enter"}) == 2  # Submit-Enter + einmalige Dialog-Bestaetigung
 
 
 async def test_set_effort_boss_busy_preflight_blocks(monkeypatch, tmp_path):
-    """Frisches Transkript + Zug laeuft (letzte inhaltliche Zeile kein reiner
-    Antwort-Text) -> AgentBusyError, es wird NICHTS getippt."""
+    """Fresh transcript + turn running (last substantive line not a pure
+    answer text) -> AgentBusyError, NOTHING is typed."""
     import json as _json
     from app.services import agent_chat_input
 
@@ -1399,17 +1399,17 @@ async def test_set_effort_boss_busy_preflight_blocks(monkeypatch, tmp_path):
 
 
 async def test_send_text_skips_readiness_gate_for_a_harness_without_a_pane_probe(monkeypatch):
-    """der omp-Agent-Befund (19.08.2026): das Readiness-Gate las mit Claude-Regeln —
-    eine fremde TUI erfuellt sie nie, jeder Send endete 409 agent_starting.
-    Fuer einen Harness OHNE eigene Pane-Sonde (kimi) bleibt es deshalb aus:
-    keine Aussage ueber Bereitschaft ist besser als eine falsche Ablehnung."""
+    """the omp agent finding (19.08.2026): the readiness gate read with Claude rules —
+    a foreign TUI never satisfies them, every send ended in 409 agent_starting.
+    For a harness WITHOUT its own pane probe (kimi) it therefore stays off:
+    no statement about readiness is better than a false rejection."""
     from app.services import agent_chat_input
 
     calls: list[list[str]] = []
     async def _fake_run(argv): calls.append(argv)
     async def _fake_marker(slug): pass
     async def _boom(agent):
-        raise AssertionError("readiness gate darf ohne eigene Pane-Sonde nicht laufen")
+        raise AssertionError("readiness gate must not run without its own pane probe")
     monkeypatch.setattr(agent_chat_input, "_run_docker_exec", _fake_run)
     monkeypatch.setattr(agent_chat_input, "_touch_recycler_marker", _fake_marker)
     monkeypatch.setattr(agent_chat_input, "_wait_for_send_readiness", _boom)
@@ -1420,9 +1420,9 @@ async def test_send_text_skips_readiness_gate_for_a_harness_without_a_pane_probe
 
 
 async def test_send_text_runs_the_readiness_gate_for_omp(monkeypatch):
-    """Seit es eine omp-Pane-Sonde gibt, gilt das Tor auch dort — sonst
-    landet eine Nachricht wieder in einer bootenden TUI (genau der Befund,
-    fuer den das Tor ueberhaupt gebaut wurde)."""
+    """Since there is an omp pane probe, the gate applies there too — otherwise
+    a message lands in a booting TUI again (exactly the finding
+    the gate was built for in the first place)."""
     from app.services import agent_chat_input
 
     calls: list[list[str]] = []
@@ -1438,15 +1438,15 @@ async def test_send_text_runs_the_readiness_gate_for_omp(monkeypatch):
     await agent_chat_input.send_text(agent, "hallo omp-agent")
     assert gated == [agent]
     assert any("hallo omp-agent" in " ".join(c) for c in calls)
-    # Text und das absendende Enter sind ZWEI getrennte send-keys-Aufrufe —
-    # die Separate-Enter-Regel gilt fuer jeden Transportpfad einzeln.
+    # Text and the submitting Enter are TWO separate send-keys calls —
+    # the separate-Enter rule applies to every transport path individually.
     assert calls[-1][-1] == "Enter"
     assert "Enter" not in calls[-2]
 
 
 async def test_readiness_gate_uses_the_omp_pane_rules(monkeypatch):
-    """Der Kern des Befunds: derselbe Pane heisst fuer Claude ``unknown``
-    (-> 409) und fuer omp ``idle`` (-> durchlassen)."""
+    """The core of the finding: the same pane is ``unknown`` for Claude
+    (-> 409) and ``idle`` for omp (-> let through)."""
     from app.services import agent_chat_input
     from tests.test_omp_chat import PANE_IDLE
 
@@ -1454,7 +1454,7 @@ async def test_readiness_gate_uses_the_omp_pane_rules(monkeypatch):
     monkeypatch.setattr(agent_chat_input, "capture_pane", _capture)
 
     omp_agent = _StubAgent(slug="omp-agent", agent_runtime="cli-bridge", harness="omp")
-    await agent_chat_input._wait_for_send_readiness(omp_agent)  # kein Fehler
+    await agent_chat_input._wait_for_send_readiness(omp_agent)  # no error
 
     claude_agent = _StubAgent(slug="alpha", agent_runtime="cli-bridge", harness="claude")
     monkeypatch.setattr(agent_chat_input, "_SEND_READINESS_POLL_ATTEMPTS", 1)
@@ -1464,9 +1464,9 @@ async def test_readiness_gate_uses_the_omp_pane_rules(monkeypatch):
 
 
 async def test_effort_capabilities_host_without_claude_harness_gets_nothing():
-    """Host-Agent OHNE Claude-Harness (unset/legacy): weder Leiter noch
-    Schaltrecht — der Boss-Fall mit harness=claude bekommt die Leiter
-    (eigener Test oben)."""
+    """Host agent WITHOUT Claude harness (unset/legacy): neither ladder nor
+    switch right — the boss case with harness=claude gets the ladder
+    (own test above)."""
     from app.services import agent_chat_input
 
     agent = _StubAgent(slug="boss", agent_runtime="host", harness=None)
@@ -1474,9 +1474,9 @@ async def test_effort_capabilities_host_without_claude_harness_gets_nothing():
 
     assert caps == {"effortLevels": [], "canSwitchEffort": False, "effort": None,
                     "effortShared": False, "effortReason": caps["effortReason"],
-                    # ``effortModel`` steht in JEDER Antwort mit Grund, damit das
-                    # Frontend eine feste Form hat — genannt hat die CLI hier
-                    # aber kein Modell.
+                    # ``effortModel`` is in EVERY answer with a reason, so that the
+                    # frontend has a fixed shape — the CLI named
+                    # no model here, though.
                     "effortModel": None}
     assert caps["effortReason"] in ("foreign_harness", "no_pane")
 
@@ -1489,9 +1489,9 @@ async def test_effort_capabilities_other_host_agent_cannot_switch():
 
     assert caps == {"effortLevels": [], "canSwitchEffort": False, "effort": None,
                     "effortShared": False, "effortReason": caps["effortReason"],
-                    # ``effortModel`` steht in JEDER Antwort mit Grund, damit das
-                    # Frontend eine feste Form hat — genannt hat die CLI hier
-                    # aber kein Modell.
+                    # ``effortModel`` is in EVERY answer with a reason, so that the
+                    # frontend has a fixed shape — the CLI named
+                    # no model here, though.
                     "effortModel": None}
     assert caps["effortReason"] in ("foreign_harness", "no_pane")
 
@@ -1521,7 +1521,7 @@ async def test_effort_capabilities_matching_version_does_not_log(monkeypatch, fa
     with caplog.at_level("WARNING", logger="mc.agent_chat_input"):
         await agent_chat_input.effort_capabilities(agent)
 
-    assert "Phase-0-Nachlauf" not in caplog.text
+    assert "phase-0 follow-up" not in caplog.text
 
 
 async def test_effort_capabilities_version_drift_logs_once_per_version(monkeypatch, fake_redis, caplog):
@@ -1538,10 +1538,10 @@ async def test_effort_capabilities_version_drift_logs_once_per_version(monkeypat
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
     with caplog.at_level("WARNING", logger="mc.agent_chat_input"):
         await agent_chat_input.effort_capabilities(agent)
-        first_count = caplog.text.count("Phase-0-Nachlauf")
+        first_count = caplog.text.count("phase-0 follow-up")
         caplog.clear()
         await agent_chat_input.effort_capabilities(agent)  # same version again
-        second_count = caplog.text.count("Phase-0-Nachlauf")
+        second_count = caplog.text.count("phase-0 follow-up")
 
     assert first_count == 1
     assert second_count == 0  # deduped via the Redis SET NX
@@ -1564,7 +1564,7 @@ async def test_effort_capabilities_no_version_does_not_log(monkeypatch, fake_red
     with caplog.at_level("WARNING", logger="mc.agent_chat_input"):
         caps = await agent_chat_input.effort_capabilities(agent)
 
-    assert "Phase-0-Nachlauf" not in caplog.text
+    assert "phase-0 follow-up" not in caplog.text
     # Still returns the normal capability payload — the drift check is
     # purely observability, never affects the response.
     assert caps["canSwitchEffort"] is True
@@ -1582,10 +1582,10 @@ async def test_effort_capabilities_still_returns_levels_despite_drift(monkeypatc
         return "2.9.999"
 
     monkeypatch.setattr(agent_chat_input, "resolve_cli_version", _newer_version)
-    # "rex" ist ein echter Fleet-Slug: ohne dieses Patch liest der Test die
-    # settings.json des LAUFENDEN Agenten vom Host und wird von dessen aktueller
-    # Effort-Stufe abhaengig (gleiche Real-Host-Leak-Klasse wie die gemockten
-    # Subprozess-Aufrufe weiter oben).
+    # "rex" is a real fleet slug: without this patch the test reads the
+    # settings.json of the RUNNING agent from the host and becomes dependent on its current
+    # effort level (same real-host leak class as the mocked
+    # subprocess calls above).
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
 
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
@@ -1616,10 +1616,10 @@ async def _patch_model_options_deps(monkeypatch, agent_chat_input, *, catalog, o
     monkeypatch.setattr(
         agent_chat_input, "get_observed_model_windows", _async_return(observed)
     )
-    # "rex" ist ein echter Fleet-Slug: ohne dieses Patch laese der neue
-    # capabilities.model-Zweig die settings.json des LAUFENDEN Agenten vom Host
-    # (Real-Host-Leak, dritte Sichtung heute — gleiche Klasse wie bei den
-    # gemockten Subprozessen und den Effort-Tests).
+    # "rex" is a real fleet slug: without this patch the new
+    # capabilities.model branch would read the settings.json of the RUNNING agent from the host
+    # (real-host leak, third sighting today — same class as with the
+    # mocked subprocesses and the effort tests).
     monkeypatch.setattr(agent_chat_input, "_persisted_model", lambda slug: model)
 
 
@@ -1657,11 +1657,11 @@ async def test_model_options_capabilities_falls_back_to_static_aliases_when_cata
 
 
 async def test_model_options_capabilities_boss_reads_shared_operator_config(monkeypatch, tmp_path):
-    """Boss liest ~/.claude/settings.json (CLAUDE_CONFIG_DIR unset). Ohne
-    diesen Zweig stand nach /clear ein "—" im Composer, bis die erste
-    Nachricht ein usage-Ereignis erzeugte (Operator-Screenshot 19.08.2026).
-    Gegenstueck zum Geister-Modell-Test darunter: DIESER Pfad ist der
-    richtige, das mc-Agenten-Muster der falsche."""
+    """Boss reads ~/.claude/settings.json (CLAUDE_CONFIG_DIR unset). Without
+    this branch a "—" stood in the composer after /clear until the first
+    message produced a usage event (operator screenshot 19.08.2026).
+    Counterpart to the ghost-model test below: THIS path is the
+    right one, the mc agent pattern the wrong one."""
     import json as _json
     from app.services import agent_chat_input
 
@@ -1669,7 +1669,7 @@ async def test_model_options_capabilities_boss_reads_shared_operator_config(monk
     monkeypatch.setattr(agent_chat_input, "get_observed_model_windows", _async_return({}))
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / "settings.json").write_text(_json.dumps({"model": "opus"}))
-    # Geister-Config im mc-Muster daneben — darf NICHT gewinnen.
+    # Ghost config in the mc pattern next to it — must NOT win.
     ghost = tmp_path / ".mc" / "agents" / "boss" / "claude-config"
     ghost.mkdir(parents=True)
     (ghost / "settings.json").write_text(_json.dumps({"model": "glm-5.1:cloud"}))
@@ -1681,21 +1681,21 @@ async def test_model_options_capabilities_boss_reads_shared_operator_config(monk
 
 
 async def test_model_options_capabilities_host_agent_never_reads_stale_config(monkeypatch, tmp_path):
-    """Live-Fund direkt nach dem Deploy (18.08.2026): Boss' capabilities.model
-    war "glm-5.1:cloud" — aus ~/.mc/agents/boss/claude-config, einem seit
-    April brachliegenden Ordner, den Boss (host, CLAUDE_CONFIG_DIR unset)
-    nie liest. Persistiertes Modell darf NUR fuer docker/cli-bridge gelesen
-    werden; fuer Host-Agenten ist None die einzige ehrliche Antwort."""
+    """Live finding right after the deploy (18.08.2026): the boss' capabilities.model
+    was "glm-5.1:cloud" — from ~/.mc/agents/boss/claude-config, a folder
+    lying fallow since April, which the boss (host, CLAUDE_CONFIG_DIR unset)
+    never reads. A persisted model may ONLY be read for docker/cli-bridge;
+    for host agents None is the only honest answer."""
     from app.services import agent_chat_input
 
-    # BEWUSST nicht _patch_model_options_deps: das wuerde _persisted_model
-    # stubben — und genau dessen echtes Verhalten ist hier der Pruefling.
-    # (Erste Fassung dieses Tests tappte in die Falle: der "Restore" der
-    # echten Funktion griff den bereits gesetzten Stub — Sabotage-Probe
-    # bestand nicht. Darum nur die beiden Discovery-Abhaengigkeiten stubben.)
+    # DELIBERATELY not _patch_model_options_deps: that would stub _persisted_model
+    # — and exactly its real behaviour is the subject under test here.
+    # (The first version of this test fell into the trap: the "restore" of the
+    # real function grabbed the already set stub — the sabotage probe
+    # did not pass. Hence stub only the two discovery dependencies.)
     monkeypatch.setattr(agent_chat_input, "discover_model_catalog", _async_return([]))
     monkeypatch.setattr(agent_chat_input, "get_observed_model_windows", _async_return({}))
-    # Geister-Config anlegen — sie DARF nicht gelesen werden.
+    # Create a ghost config — it MUST NOT be read.
     cfg = tmp_path / ".mc" / "agents" / "boss" / "claude-config"
     cfg.mkdir(parents=True)
     (cfg / "settings.json").write_text('{"model": "glm-5.1:cloud"}')
@@ -1743,8 +1743,8 @@ async def test_model_options_capabilities_prefers_discovered_catalog_over_static
     caps = await agent_chat_input.model_options_capabilities(agent)
 
     commands = [o["command"] for o in caps["modelOptions"]]
-    # "fable" haengt hinten dran: der Picker verschweigt es (siehe
-    # _PICKER_HIDDEN_CLAUDE_ALIASES) — alles davor ist der Katalog verbatim.
+    # "fable" is appended at the end: the picker hides it (see
+    # _PICKER_HIDDEN_CLAUDE_ALIASES) — everything before it is the catalog verbatim.
     assert commands == ["default", "opus", "Qwen/Qwen3.6-35B-A3B-FP8", "fable"]
     # Known aliases in the catalog still resolve a window via model_aliases.
     options = {o["command"]: o for o in caps["modelOptions"]}
@@ -2052,9 +2052,9 @@ async def test_post_chat_input_409_agent_starting(auth_client: AsyncClient, make
 
 
 async def test_post_chat_input_502_when_boss_bridge_did_not_confirm(auth_client: AsyncClient, make_agent, monkeypatch):
-    """05.09.2026: Boss-Zustellung ohne Ack der Bridge ist ein Fehler, kein
-    204 — der Chat nimmt das Echo zurueck und sagt es dem Operator, statt
-    eine Nachricht als gesendet zu zeigen, die nie ankam."""
+    """05.09.2026: boss delivery without an ack from the bridge is an error, not a
+    204 — the chat takes the echo back and tells the operator, instead of
+    showing a message as sent that never arrived."""
     agent = await make_agent(name="Boss", agent_runtime="host")
 
     import app.routers.agent_chat as agent_chat_mod
@@ -2359,20 +2359,20 @@ async def test_post_chat_effort_requires_auth(client: AsyncClient, make_agent):
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Review-Runde 20.08.2026 — Befunde aus dem PR-Review von #325
+# Review round 20.08.2026 — findings from the PR review of #325
 # ══════════════════════════════════════════════════════════════════════════
 
 async def test_set_effort_dialog_marker_only_counts_behind_the_command_echo(monkeypatch):
-    """Befund 2: der Dialog-Zweig durchsuchte den GANZEN Pane und lief VOR dem
-    Zuschnitt hinter das Kommando-Echo — also genau der Alt-Scrollback-Fehler,
-    den die Ablehnungszeile zwei Zeilen weiter unten schon behebt.
+    """Finding 2: the dialog branch searched the WHOLE pane and ran BEFORE the
+    trimming behind the command echo — exactly the old-scrollback bug
+    that the rejection line two lines further down already fixes.
 
-    Gestalt: zweimal Effort umschalten innerhalb eines Scrollbacks. Beim
-    ERSTEN Verify-Poll steht die "Change effort level?"-Zeile des FRUEHEREN
-    Wechsels noch sichtbar ueber dem neuen Echo. Vor dem Fix feuerte dort ein
-    Streu-Enter ins LIVE-Fenster des Agenten (schickt ab, was der Operator
-    gerade tippt) und verbrauchte ``confirmed_dialog`` — der ECHTE Dialog
-    wurde nie beantwortet, das Budget lief ab, der Operator bekam 409."""
+    Shape: switching effort twice within one scrollback. On the
+    FIRST verify poll the "Change effort level?" line of the EARLIER
+    switch is still visible above the new echo. Before the fix a
+    stray Enter fired there into the agent's LIVE window (submits what the operator
+    is typing at the moment) and consumed ``confirmed_dialog`` — the REAL dialog
+    was never answered, the budget ran out, the operator got 409."""
     from app.services import agent_chat_input
 
     alter_verlauf = (
@@ -2382,9 +2382,9 @@ async def test_set_effort_dialog_marker_only_counts_behind_the_command_echo(monk
         "     2. No, go back\n"
         "  ⎿  Set effort level to low (saved as your default for new sessions): ...\n"
     )
-    # Poll 1: neues Echo gerendert, dahinter noch nichts.
+    # Poll 1: new echo rendered, nothing behind it yet.
     poll1 = alter_verlauf + "❯ /effort high\n"
-    # Poll 2: die Bestaetigung des NEUEN Wechsels steht hinter dem Echo.
+    # Poll 2: the confirmation of the NEW switch stands behind the echo.
     poll2 = poll1 + "  ⎿  Set effort level to high (saved as your default for new sessions): ...\n"
 
     polls = {"n": 0}
@@ -2407,15 +2407,15 @@ async def test_set_effort_dialog_marker_only_counts_behind_the_command_echo(monk
     agent = _StubAgent(slug="rex", agent_runtime="cli-bridge")
     await agent_chat_input.set_effort(agent, "high")
 
-    # NUR /effort high + das Submit-Enter. Kein Streu-Enter aus dem Alt-Dialog.
+    # ONLY /effort high + the submit Enter. No stray Enter from the old dialog.
     assert len(calls) == 2, calls
     assert calls[0][-3:] == ["-l", "--", "/effort high"]
     assert calls[1][-1] == "Enter"
 
 
 async def _boss_effort_env(monkeypatch, tmp_path, agent_chat_input):
-    """Gemeinsame Verdrahtung der Boss-Effort-Tests: Bridge-Bytes sammeln,
-    nicht schlafen, Transkript-Verzeichnis auf tmp_path."""
+    """Shared wiring of the boss effort tests: collect bridge bytes,
+    do not sleep, transcript directory on tmp_path."""
     sent: list = []
 
     async def _fake_bridge(keys):
@@ -2430,16 +2430,16 @@ async def _boss_effort_env(monkeypatch, tmp_path, agent_chat_input):
 
 
 async def test_set_effort_boss_never_reads_whole_files(monkeypatch, tmp_path):
-    """Befund 3: lieferte ``find_active_session`` beim Eintritt None (Boss
-    frisch gestartet, Verzeichnis noch leer, stat-Race), blieb baseline_path
-    None — und der else-Zweig las in JEDER der 24 Runden die GANZE Datei.
-    Boss' echtes Verzeichnis hat 53 Dateien / 981 MB, die groesste 124,9 MB:
-    das waeren ~3 GB Lesen und 24 aufeinanderfolgende ~125-MB-Allokationen in
-    EINEM POST /chat/effort — auf einer Docker-VM mit 5 GB Deckel.
+    """Finding 3: if ``find_active_session`` returned None on entry (boss
+    fresh start, directory still empty, stat race), baseline_path stayed
+    None — and the else branch read the WHOLE file in EVERY one of the 24 rounds.
+    The boss' real directory has 53 files / 981 MB, the largest 124.9 MB:
+    that would be ~3 GB of reading and 24 consecutive ~125 MB allocations in
+    ONE POST /chat/effort — on a Docker VM with a 5 GB cap.
 
-    Der Test haelt die Eigenschaft fest, nicht die Zahl: es wird NIE eine
-    ganze Datei gelesen. Vor dem Fix schlug er mit 24 read_text-Aufrufen
-    auf einer 2-MB-Datei fehl."""
+    The test pins the property, not the number: NEVER a
+    whole file is read. Before the fix it failed with 24 read_text calls
+    on a 2 MB file."""
     import json as _json
     from pathlib import Path as _Path
     from app.services import agent_chat_input
@@ -2460,8 +2460,8 @@ async def test_set_effort_boss_never_reads_whole_files(monkeypatch, tmp_path):
 
     sent = await _boss_effort_env(monkeypatch, tmp_path, agent_chat_input)
 
-    # Erst NACH dem Tippen wird die Datei als aktive Session sichtbar —
-    # exakt die Lage, in der baseline_path None blieb.
+    # Only AFTER typing does the file become visible as the active session —
+    # exactly the situation in which baseline_path stayed None.
     sessions = {"n": 0}
 
     def _fake_find(_dir):
@@ -2479,9 +2479,9 @@ async def test_set_effort_boss_never_reads_whole_files(monkeypatch, tmp_path):
 
 
 async def test_set_effort_boss_finds_confirmation_appended_after_first_sighting(monkeypatch, tmp_path):
-    """Gegenstueck zum Test darueber: der Zuwachs wird sehr wohl gelesen.
-    Die Datei taucht erst in der Verify-Schleife auf; was DANACH angehaengt
-    wird, muss die Bestaetigung tragen und zu 204 fuehren."""
+    """Counterpart to the test above: the growth is indeed read.
+    The file appears only in the verify loop; what is appended AFTER that
+    must carry the confirmation and lead to 204."""
     import json as _json
     from app.services import agent_chat_input
     import app.services.transcript_chat as tc
@@ -2512,14 +2512,14 @@ async def test_set_effort_boss_finds_confirmation_appended_after_first_sighting(
 
 
 async def test_set_effort_boss_stat_race_does_not_trust_old_lines(monkeypatch, tmp_path):
-    """Befund 4: ``baseline_path`` wurde VOR dem try gesetzt, im ``except
-    OSError`` aber nur ``baseline_size = 0`` zurueckgesetzt. Die Schleife nahm
-    danach den ``path == baseline_path``-Zweig mit Offset 0 und las die GANZE
-    Datei — eine "Set effort level to max"-Zeile von vor einer Stunde erfuellte
-    den Marker und ergab 204 Erfolg, obwohl nichts angewendet wurde.
+    """Finding 4: ``baseline_path`` was set BEFORE the try, but in ``except
+    OSError`` only ``baseline_size = 0`` was reset. The loop then took
+    the ``path == baseline_path`` branch with offset 0 and read the WHOLE
+    file — a "Set effort level to max" line from an hour ago satisfied
+    the marker and yielded 204 success although nothing was applied.
 
-    Hier: das Baseline-stat schlaegt fehl, die Datei traegt nur eine ALTE
-    Bestaetigung. Erwartung: kein falscher Erfolg."""
+    Here: the baseline stat fails, the file carries only an OLD
+    confirmation. Expectation: no false success."""
     import json as _json
     from pathlib import Path as _Path
     from app.services import agent_chat_input
@@ -2533,7 +2533,7 @@ async def test_set_effort_boss_stat_race_does_not_trust_old_lines(monkeypatch, t
     sent = await _boss_effort_env(monkeypatch, tmp_path, agent_chat_input)
     monkeypatch.setattr(tc, "find_active_session", lambda _dir: (f, 0.0))
 
-    # Genau EIN stat-Fehlschlag: der des Baseline-Reads.
+    # Exactly ONE stat failure: that of the baseline read.
     _orig_stat = _Path.stat
     race = {"done": False}
 
@@ -2552,9 +2552,9 @@ async def test_set_effort_boss_stat_race_does_not_trust_old_lines(monkeypatch, t
 
 
 async def test_set_effort_boss_stat_race_does_not_fake_a_rejection(monkeypatch, tmp_path):
-    """Kehrseite desselben Befunds: eine ALTE "Kept effort level as low"-Zeile
-    darf einen Wechsel, der gerade funktioniert hat, nicht als abgelehnt
-    melden. Nach dem stat-Race zaehlt nur, was danach dazukommt."""
+    """Flip side of the same finding: an OLD "Kept effort level as low" line
+    must not report a switch that just worked as rejected.
+    After the stat race only what is added afterwards counts."""
     import json as _json
     from pathlib import Path as _Path
     from app.services import agent_chat_input
@@ -2597,15 +2597,15 @@ async def test_set_effort_boss_stat_race_does_not_fake_a_rejection(monkeypatch, 
 
 
 async def test_effort_capabilities_non_boss_host_claude_agent_gets_no_switch(monkeypatch, tmp_path):
-    """Befund 5: ``_target_kind`` liefert "boss" NUR fuer host + einen Slug aus
-    _BOSS_SLUGS; alles andere wirft InputNotSupportedError, das
-    ``effort_capabilities`` zu kind=None verschluckt — und dann fiel es in den
-    harness=="claude"-Zweig. Migration 0163 setzt harness='claude' auf JEDEN
-    Host-Agenten mit Anthropic-Runtime, nicht nur auf Boss. So ein Agent
-    meldete canSwitchEffort=true, las die PERSOENLICHE ~/.claude/settings.json
-    des Operators fuer den Chip — und jeder Zug am Regler gab 409
-    input_not_supported: genau der "klicke drauf, passiert nichts"-Fehler, den
-    #325 beheben wollte."""
+    """Finding 5: ``_target_kind`` returns "boss" ONLY for host + a slug from
+    _BOSS_SLUGS; everything else raises InputNotSupportedError, which
+    ``effort_capabilities`` swallows to kind=None — and then it fell into the
+    harness=="claude" branch. Migration 0163 sets harness='claude' on EVERY
+    host agent with an Anthropic runtime, not only on the boss. Such an agent
+    reported canSwitchEffort=true, read the operator's PERSONAL ~/.claude/settings.json
+    for the chip — and every pull on the control gave 409
+    input_not_supported: exactly the "click it, nothing happens" error that
+    #325 wanted to fix."""
     from app.services import agent_chat_input
 
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
@@ -2619,39 +2619,39 @@ async def test_effort_capabilities_non_boss_host_claude_agent_gets_no_switch(mon
     assert caps == {
         "effortLevels": [], "canSwitchEffort": False, "effort": None,
         "effortShared": False,
-        # Seit der openclaude-Runde traegt die Antwort eine BEGRUENDUNG. Hier
-        # ist sie "no_pane" und nicht "foreign_harness": der Agent faehrt sehr
-        # wohl Claude Code — ihm fehlt der Kanal, nicht die CLI-Faehigkeit. Das
-        # UI kann das erklaeren, statt das Bedienelement wortlos wegzulassen.
+        # Since the openclaude round the answer carries a REASON. Here it
+        # is "no_pane" and not "foreign_harness": the agent does run
+        # Claude Code — it lacks the channel, not the CLI capability. The
+        # UI can explain that instead of silently omitting the control.
         "effortReason": "no_pane",
-        # Kein Modellname, weil hier kein Picker befragt wurde — behauptet
-        # wird nichts.
+        # No model name, because no picker was asked here — nothing
+        # is asserted.
         "effortModel": None,
     }
-    # Und die persoenliche settings.json des Operators wurde NICHT gelesen —
-    # der eigentliche Schaden des alten Verhaltens.
+    # And the operator's personal settings.json was NOT read —
+    # the actual damage of the old behaviour.
     assert caps["effort"] is None
 
-    # Und der Endpunkt haette ihn ohnehin abgewiesen — das Versprechen war leer.
+    # And the endpoint would have rejected it anyway — the promise was empty.
     with pytest.raises(agent_chat_input.InputNotSupportedError):
         await agent_chat_input.set_effort(agent, "high")
 
 
-# ── omp: Denk-Stufe (Effort-Pendant) ueber die Statuszeile ──────────────────
+# ── omp: thinking level (effort counterpart) via the status line ──────────────────
 #
-# Live-Befund am omp-Pane eines Agenten (omp v16.4.6, 02.09.2026): omp kennt KEIN
-# ``/thinking <stufe>``-Kommando in der TUI — der Text landete als normale
-# Nachricht beim Modell. Was es gibt: Shift+Tab (tmux ``BTab``) dreht die
-# Stufe im Ring ``off -> auto -> minimal -> low -> medium -> high -> xhigh
-# -> off``, und die Statuszeile ueber dem Eingabefeld zeigt sie sofort:
+# Live finding on an agent's omp pane (omp v16.4.6, 02.09.2026): omp has NO
+# ``/thinking <level>`` command in the TUI — the text landed as a normal
+# message at the model. What exists: Shift+Tab (tmux ``BTab``) turns the
+# level in the ring ``off -> auto -> minimal -> low -> medium -> high -> xhigh
+# -> off``, and the status line above the input field shows it immediately:
 #   ``╭── π  > ⬢ MC model · ◒ high > 📁 /workspace > …``
-# Die Kurzformen ``min``/``med`` sind wörtlich so aufgezeichnet; ``off`` hat
-# gar keinen Suffix (``⬢ MC model >``).
+# The short forms ``min``/``med`` are recorded literally like this; ``off`` has
+# no suffix at all (``⬢ MC model >``).
 
 def _omp_pane(level_suffix: str | None) -> str:
     suffix = f" · {level_suffix}" if level_suffix else ""
     return (
-        " - Keine neuen Nachrichten — Inbox leer, nichts zu tun.\n"
+        " - Keine neuen Nachrichten — Inbox leer, nichts zu tun.\n"  # lang-de-ok: recorded omp pane text
         f"╭── π  > ⬢ MC model{suffix} > 📁 /workspace > ◫ 5.9%/500K ⟲ ▶──────◀ ──╮\n"
         "╰─                                                                ─╯\n"
     )
@@ -2699,15 +2699,15 @@ async def test_set_effort_omp_is_a_noop_when_already_there(monkeypatch):
     agent = _StubAgent(slug="alpha", agent_runtime="cli-bridge", harness="omp")
     await agent_chat_input.set_effort(agent, "high")
     assert calls == []
-    # Trotzdem persistieren: die Datei ist der Standard fuer den naechsten
-    # Task-Relaunch, und die Statuszeile sagt nichts ueber die Datei.
+    # Persist anyway: the file is the default for the next
+    # task relaunch, and the status line says nothing about the file.
     assert persisted == [("alpha", "high")]
 
 
 async def test_set_effort_omp_gives_up_after_one_full_ring(monkeypatch):
-    """Ein Modell ohne Reasoning ignoriert Shift+Tab (die Stufe bleibt) —
-    nach einer vollen Runde ist Schluss, ohne Escape (nichts zu bereinigen:
-    es liegt kein Kommando im Eingabefeld)."""
+    """A model without reasoning ignores Shift+Tab (the level stays) —
+    after one full round it is over, without Escape (nothing to clean up:
+    no command sits in the input field)."""
     from app.services import agent_chat_input
 
     calls, persisted = await _patch_omp_effort_deps(
@@ -2735,9 +2735,9 @@ async def test_set_effort_omp_busy_preflight_uses_omp_pane_rules(monkeypatch):
 
 
 async def test_set_effort_omp_off_is_session_only(monkeypatch):
-    """omps eigener Settings-Enum kennt kein ``off`` als Standard (die CLI
-    persistiert es selbst nie) — wie max/ultracode bei Claude: gilt nur
-    fuer die laufende Session, die Datei bleibt unangetastet."""
+    """omp's own settings enum has no ``off`` as default (the CLI
+    never persists it itself) — like max/ultracode with Claude: applies only
+    to the running session, the file stays untouched."""
     from app.services import agent_chat_input
 
     calls, persisted = await _patch_omp_effort_deps(
@@ -2782,11 +2782,11 @@ async def test_effort_capabilities_omp_reads_level_from_status_line(monkeypatch)
 
 
 async def test_effort_capabilities_omp_marks_status_line_as_live_truth(monkeypatch, tmp_path):
-    """Live-Befund 03.09.2026 (omp-Agent): Shift+Tab-Wechsel stehen sofort in
-    der Statuszeile, aber das letzte ``usage``-Ereignis des Transkripts traegt
-    noch die Stufe des VORIGEN Zugs. Nach einem Seiten-Neuladen zeigte der Chip
-    darum ``high``, waehrend der Pane laengst ``low`` sagte. ``effortLive``
-    sagt dem Frontend: diese Stufe ist juenger als jedes usage — sie gewinnt."""
+    """Live finding 03.09.2026 (omp agent): Shift+Tab switches appear immediately in
+    the status line, but the last ``usage`` event of the transcript still carries
+    the level of the PREVIOUS turn. After a page reload the chip therefore showed
+    ``high`` while the pane had long said ``low``. ``effortLive``
+    tells the frontend: this level is younger than any usage — it wins."""
     from app.services import agent_chat_input
 
     async def _no_version(agent):
@@ -2799,16 +2799,16 @@ async def test_effort_capabilities_omp_marks_status_line_as_live_truth(monkeypat
     omp = _StubAgent(slug="alpha", agent_runtime="cli-bridge", harness="omp")
     assert (await agent_chat_input.effort_capabilities(omp))["effortLive"] is True
 
-    # Claude Code liest aus settings.json — das ist der Standard fuer NEUE
-    # Sessions, nicht die Stufe der laufenden. Dort bleibt usage die Wahrheit.
+    # Claude Code reads from settings.json — that is the default for NEW
+    # sessions, not the level of the running one. There usage stays the truth.
     monkeypatch.setattr(agent_chat_input, "_host_home", lambda: tmp_path)
     claude = _StubAgent(slug="alpha", agent_runtime="cli-bridge", harness="claude")
     assert "effortLive" not in await agent_chat_input.effort_capabilities(claude)
 
 
 async def test_effort_capabilities_omp_auto_shows_no_level(monkeypatch):
-    """``auto`` ist keine waehlbare Stufe (sie ist der Klassifizierer) —
-    der Chip zeigt dann ehrlich "auto"/leer statt einer falschen Fuellung."""
+    """``auto`` is not a selectable level (it is the classifier) —
+    the chip then honestly shows "auto"/empty instead of a false fill."""
     from app.services import agent_chat_input
 
     async def _no_version(agent):
@@ -2841,13 +2841,13 @@ async def test_effort_capabilities_omp_without_status_line_cannot_switch(monkeyp
 
 
 async def test_model_options_capabilities_adds_fable_when_the_picker_hides_it(monkeypatch):
-    """Live 03.09.2026 (Claude Code 2.1.259, OAuth-Token im Container): der
-    /model-Picker listet Default/Sonnet/Opus/Haiku — Fable fehlt, obwohl
-    ``/model fable`` angenommen wird, persistiert ("model": "fable") und die
-    Statuszeile danach "Fable 5.1" zeigt; erst DANN taucht die Zeile im Picker
-    auf. Der Katalog spiegelt den Picker und verschwieg Fable darum jedem
-    Claude-Agenten. Die verbuergten, aber versteckten Aliasse werden angehaengt
-    — mit Fenster aus der Konfiguration, hinten, ohne Doppel."""
+    """Live 03.09.2026 (Claude Code 2.1.259, OAuth token in the container): the
+    /model picker lists Default/Sonnet/Opus/Haiku — Fable is missing although
+    ``/model fable`` is accepted, persisted ("model": "fable") and the
+    status line afterwards shows "Fable 5.1"; only THEN does the line appear in the picker.
+    The catalog mirrors the picker and therefore concealed Fable from every
+    Claude agent. The vouched-for but hidden aliases are appended
+    — with a window from the configuration, at the end, without duplicates."""
     from app.services import agent_chat_input
 
     catalog = [
@@ -2886,8 +2886,8 @@ async def test_model_options_capabilities_does_not_duplicate_fable_once_the_pick
 
 
 async def test_model_options_capabilities_never_adds_claude_aliases_to_a_foreign_harness(monkeypatch):
-    """openclaude validiert und persistiert sofort — ein geratenes Token
-    schaltet dort echte Agenten um. Die Ergaenzung gilt nur fuer Claude Code."""
+    """openclaude validates and persists immediately — a guessed token
+    switches real agents over there. The addition applies only to Claude Code."""
     from app.services import agent_chat_input
 
     catalog = [{"command": "opus", "label": "Opus 4.1"}]
@@ -2900,13 +2900,13 @@ async def test_model_options_capabilities_never_adds_claude_aliases_to_a_foreign
 
 
 def test_last_sent_registry_hands_the_text_over_exactly_once():
-    """send_text merkt sich je Agent, was zuletzt eingetippt wurde; die
-    Vorschau holt es EINMAL ab und setzt es als Anker (siehe Tailer)."""
+    """send_text remembers per agent what was typed last; the
+    preview picks it up ONCE and sets it as an anchor (see tailer)."""
     from app.services import agent_chat_input as m
 
     assert m.pop_last_sent("a") is None
     m.note_sent("a", "erster")
-    m.note_sent("a", "zweiter")     # nur der juengste zaehlt
+    m.note_sent("a", "zweiter")     # only the latest counts
     m.note_sent("b", "anderer Agent")
     assert m.pop_last_sent("a") == "zweiter"
     assert m.pop_last_sent("a") is None

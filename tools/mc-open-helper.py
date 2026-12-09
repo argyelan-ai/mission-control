@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-MC Open Helper — läuft auf dem Host (nicht in Docker).
-Empfängt POST /open vom Backend-Container und führt macOS `open` aus.
+MC Open Helper — runs on the host (not in Docker).
+Receives POST /open from the backend container and runs macOS `open`.
 
 Start: python3 tools/mc-open-helper.py
 Auto-Start: launchd plist unter tools/com.missioncontrol.openhelper.plist installieren.
@@ -27,7 +27,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._respond(400, {"error": "path required"})
                     return
 
-                # Sicherheit: nur absolute Pfade akzeptieren
+                # Security: accept absolute paths only
                 if not os.path.isabs(path) or ".." in path:
                     self._respond(400, {"error": "invalid path"})
                     return
@@ -54,9 +54,9 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = HTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"MC Open Helper läuft auf http://127.0.0.1:{PORT}")
-    print("Warte auf open-Requests vom Backend-Container...")
+    print(f"MC Open Helper running on http://127.0.0.1:{PORT}")
+    print("Waiting for open requests from the backend container...")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nBeendet.")
+        print("\nStopped.")

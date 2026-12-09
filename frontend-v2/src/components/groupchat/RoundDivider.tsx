@@ -1,26 +1,26 @@
 "use client";
 
 /**
- * RoundDivider — Trennzeile zwischen zwei Runden im Gruppenraum (ADR-075).
+ * RoundDivider — divider row between two rounds in the group room (ADR-075).
  *
- * Bewusst NICHT in Akzentfarbe: der helle Akzent (C.accent) trägt im
- * Gruppenraum über Helligkeit und bleibt dem Ungelesen-Marker vorbehalten.
- * Eine Rundengrenze ist Gliederung, kein Signal — sie trägt über Position
- * (zentriert, mit Haarlinien) und Mono-Kleinschrift.
+ * Deliberately NOT in accent color: the bright accent (C.accent) carries in the
+ * group room via brightness and stays reserved for the unread marker.
+ * A round boundary is structure, not a signal — it carries via position
+ * (centered, with hairlines) and small mono lettering.
  */
 import { useTranslations } from "next-intl";
 import { C } from "@/lib/colors";
 
 interface RoundDividerProps {
   round: number;
-  /** ISO-Zeitstempel, üblicherweise der Start der Runde. */
+  /** ISO timestamp, usually the start of the round. */
   time?: string | null;
 }
 
-/** HH:MM, 24h, de-CH. Ein kaputter Zeitstempel darf die Trennzeile nicht
- *  killen — dann bleibt die Uhrzeit weg statt „Invalid Date" zu zeigen.
- *  (Bewusst lokal und nicht geteilt: die beiden Gruppenchat-Register sind
- *  die einzigen Nutzer, ein neues lib-Modul wäre mehr Kopplung als Nutzen.) */
+/** HH:MM, 24h, de-CH. A broken timestamp must not kill the divider
+ *  row — then the clock time is omitted instead of showing "Invalid Date".
+ *  (Deliberately local and not shared: the two group chat registers are
+ *  the only users, a new lib module would be more coupling than benefit.) */
 function formatClock(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const d = new Date(raw);
@@ -34,8 +34,8 @@ export function RoundDivider({ round, time }: RoundDividerProps) {
   const clock = formatClock(time);
 
   return (
-    // Der Screenreader hört die Haarlinien nicht — deshalb trägt die Rolle
-    // „separator" den Rundennamen als Label, nicht nur die Optik.
+    // The screen reader does not hear the hairlines — that is why the role
+    // "separator" carries the round name as a label, not just the visuals.
     <div
       role="separator"
       aria-label={label}

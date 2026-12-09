@@ -1,30 +1,30 @@
 #!/bin/bash
-# recycler.sh — claude-process Watchdog (Phase 3, MEM-01).
-# Lebt in tmux Window 2. Pollt alle 60s den claude-Prozess in Window 0
-# und respawnt ihn (`tmux respawn-pane -t {session}:0 -k`) wenn:
-#   1. idle ≥ 15 min (mtime von /home/agent/.claude/last-task.marker), ODER
-#   2. claude RSS > $RECYCLER_RSS_MB_THRESHOLD MB (Default 1500), ODER
-#   3. (debounce: nur wenn letzter Recycle ≥ 5 min her ist)
+# recycler.sh — claude process watchdog (phase 3, MEM-01).
+# Lives in tmux window 2. Polls the claude process in window 0 every 60s
+# and respawns it (`tmux respawn-pane -t {session}:0 -k`) when:
+#   1. idle ≥ 15 min (mtime of /home/agent/.claude/last-task.marker), OR
+#   2. claude RSS > $RECYCLER_RSS_MB_THRESHOLD MB (default 1500), OR
+#   3. (debounce: only if the last recycle was ≥ 5 min ago)
 #
-# Guard: TASK_LOCK_FILE (/home/agent/.task-active.lock) — wenn poll.sh einen
-# aktiven Task hat (Datei existiert + poll.sh läuft), wird idle-Kill geblockt.
-# Stale-Lock-Schutz: wenn poll.sh nicht mehr läuft (pgrep), Lock ignorieren.
+# Guard: TASK_LOCK_FILE (/home/agent/.task-active.lock) — if poll.sh has an
+# active task (file exists + poll.sh is running), the idle kill is blocked.
+# Stale-lock protection: if poll.sh is no longer running (pgrep), ignore the lock.
 #
-# Window 1 (poll.sh) wird NICHT angefasst — Tasks-Polling laeuft durch.
-# Kill-Switch: AGENT_RECYCLER_ENABLED=false → no-op via exec sleep infinity.
+# Window 1 (poll.sh) is NOT touched — task polling keeps running.
+# Kill switch: AGENT_RECYCLER_ENABLED=false → no-op via exec sleep infinity.
 #
-# Sparky-Scope: pgrep -x claude (exact basename). openclaude matched NICHT
-# → Sparky no-op silent. Der Operator kann RECYCLER_PROCESS_NAME setzen falls er
-# Sparky einbeziehen will (deferred per CONTEXT Open Question 1).
+# openclaude scope: pgrep -x claude (exact basename). openclaude does NOT match
+# → openclaude agents: silent no-op. The operator can set RECYCLER_PROCESS_NAME if
+# they want to include them (deferred per CONTEXT Open Question 1).
 #
-# Marker-Bootstrap: immer unconditional touch $MARKER beim Start → jeder neu
-# gestartete Container bekommt ein frisches Idle-Fenster. Stale mtime auf dem
-# persistenten Host-Mount kann sonst sofortigen idle-Recycle auslösen (Fix 2026-06-27).
+# Marker bootstrap: always an unconditional touch of $MARKER on start → every freshly
+# started container gets a fresh idle window. A stale mtime on the
+# persistent host mount could otherwise trigger an immediate idle recycle (fix 2026-06-27).
 #
-# Logs an PID-1 stdout (Pitfall 6): echo ... >> /proc/1/fd/1 damit
-# docker logs mc-agent-{slug} die Zeilen sieht.
+# Logs go to PID-1 stdout (pitfall 6): echo ... >> /proc/1/fd/1 so that
+# docker logs mc-agent-{slug} sees the lines.
 #
-# Siehe ADR-024 (Claude-Process Recycling) fuer Design + Rollback.
+# See ADR-024 (Claude process recycling) for design + rollback.
 
 set -euo pipefail
 
@@ -82,11 +82,11 @@ do_recycle() {
         log "abort recycle: dispatch arrived during decision (idle was ${idle}min, now ${fresh_idle}min)"
         return
     fi
-    # Bug 3 fix (2026-05-13): log "recycled" NACH erfolgreichem respawn,
-    # nicht davor. Vorher loggte Recycler "recycled claude (rss_mb=0,...)"
-    # auch wenn tmux respawn-pane fehlschlug oder die PID nie passte → die
-    # Logs widersprachen der Realitaet (Sparky lief munter weiter trotz
-    # "recycled"-Eintrag).
+    # Bug 3 fix (2026-05-13): log "recycled" AFTER a successful respawn,
+    # not before. Previously the recycler logged "recycled claude (rss_mb=0,...)"
+    # even when tmux respawn-pane failed or the PID never matched → the
+    # logs contradicted reality (an openclaude agent kept running happily despite
+    # the "recycled" entry).
     if ! tmux respawn-pane -t "${SESSION}:0" -k 2>/dev/null; then
         log "ERROR: tmux respawn-pane failed — session=$SESSION may be missing (no-op, claude still running)"
         return
@@ -112,7 +112,7 @@ while true; do
     # Find target process PID — exact basename match (Pitfall 4)
     PID=$(pgrep -x "$PROCESS_NAME" 2>/dev/null | head -1 || true)
     if [ -z "$PID" ]; then
-        # process not running yet (mid-restart, or Sparky's openclaude case) — skip
+        # process not running yet (mid-restart, or the openclaude case) — skip
         continue
     fi
     # Process inspection via /proc — works on both BusyBox (Alpine) and GNU userlands.
@@ -139,33 +139,33 @@ while true; do
     LAST=$(stat -c %Y "$MARKER" 2>/dev/null || echo "$NOW")
     IDLE_MIN=$(( (NOW - LAST) / 60 ))
 
-    # G4 (Paritaets-Audit #521): ein stummer Kindprozess ist Arbeit. Ein
-    # langer pytest-/build-Lauf rendert NICHTS im Pane — der Marker bleibt
-    # alt, IDLE_MIN steigt, und der Recycler killte einen arbeitenden Agenten
-    # (12.09.: "idle nach working, 36 Zyklen", zweimal
-    # orphaned_run_redispatched). CPU-/IO-Aktivitaet des TUI-Prozesses ODER
-    # eines seiner Nachfahren zaehlt als Leben: jiffies-Delta (utime+stime aus
-    # /proc/<pid>/stat) ueber den Prozessbaum zwischen zwei Loop-Ticks —
-    # Fortschritt, nicht kumulative Last. Nur der IDLE-Pfad ist betroffen —
-    # der RSS-Threshold (Speicher-Hygiene) bleibt unangetastet.
+    # G4 (parity audit #521): a silent child process is work. A
+    # long pytest/build run renders NOTHING in the pane — the marker stays
+    # old, IDLE_MIN rises, and the recycler killed a working agent
+    # (12.09.: "idle after working, 36 cycles", twice
+    # orphaned_run_redispatched). CPU/IO activity of the TUI process OR
+    # one of its descendants counts as life: jiffies delta (utime+stime from
+    # /proc/<pid>/stat) over the process tree between two loop ticks —
+    # progress, not cumulative load. Only the IDLE path is affected —
+    # the RSS threshold (memory hygiene) stays untouched.
     #
-    # Review-Blocker-Regel: subtree_busy muss JEDEN Tick laufen, nicht erst
-    # hinter dem IDLE-Schwellen-UND. Der erste Aufruf primt nur die Baseline
-    # und liefert false — genau der Tick, in dem IDLE_MIN die Schwelle
-    # erreicht, waere sonst der PRIMING-Tick, und ein fleissiger stiller
-    # Kindprozess wuerde exakt dort als "nicht beschaeftigt" recycelt.
-    # Kontinuierlicher Aufruf haelt die Baseline frisch; der Guard wertet
-    # den gecachten Delta-Befund nur im Schwellen-Fall aus.
+    # Review-blocker rule: subtree_busy must run EVERY tick, not only
+    # behind the IDLE-threshold AND. The first call only primes the baseline
+    # and returns false — exactly the tick in which IDLE_MIN reaches the
+    # threshold would otherwise be the PRIMING tick, and a busy silent
+    # child process would be recycled as "not busy" right there.
+    # Continuous calls keep the baseline fresh; the guard only evaluates
+    # the cached delta result in the threshold case.
     SUBTREE_BUSY_NOW=false
     subtree_busy "$PID" && SUBTREE_BUSY_NOW=true
     if [ "$IDLE_MIN" -ge "$IDLE_THRESHOLD_MIN" ] && [ "$SUBTREE_BUSY_NOW" = "true" ]; then
-        log "abort recycle: silent child busy (pid=$PID busy=$(subtree_cpu_jiffies "$PID"), idle=${IDLE_MIN}min) — Arbeit ohne Pane-Output"
+        log "abort recycle: silent child busy (pid=$PID busy=$(subtree_cpu_jiffies "$PID"), idle=${IDLE_MIN}min) — work without pane output"
         continue
     fi
 
-    # Task-Lock-Guard: wenn poll.sh einen aktiven Task hat UND noch läuft,
-    # idle-Kill blocken. Stale-Lock-Schutz: Lock nur respektieren wenn poll.sh
-    # noch läuft (verhindert ewigen Block nach poll.sh-Crash).
+    # Task-lock guard: if poll.sh has an active task AND is still running,
+    # block the idle kill. Stale-lock protection: only respect the lock if poll.sh
+    # is still running (prevents an eternal block after a poll.sh crash).
     if [ "$IDLE_MIN" -ge "$IDLE_THRESHOLD_MIN" ] && [ -f "$TASK_LOCK_FILE" ]; then
         LOCK_TASK_ID=$(cat "$TASK_LOCK_FILE" 2>/dev/null || echo "")
         if [ -n "$LOCK_TASK_ID" ] && pgrep -f "poll.sh" > /dev/null 2>&1; then

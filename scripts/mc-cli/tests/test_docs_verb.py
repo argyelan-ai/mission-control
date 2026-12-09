@@ -77,7 +77,7 @@ def test_docs_no_dir_at_all_is_friendly_error(tmp_path, monkeypatch, capsys):
 
     assert rc == 1
     err = capsys.readouterr().err
-    assert "Keine Reference Docs gefunden" in err
+    assert "No reference docs found" in err
 
 
 def test_docs_does_not_require_token_or_task_context(tmp_path, monkeypatch, capsys):

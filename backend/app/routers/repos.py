@@ -170,7 +170,7 @@ async def github_status(
 
 
 class GithubConfigUpdate(BaseModel):
-    """None = Feld unverändert lassen; "" = Vault-Eintrag löschen (→ .env-Fallback)."""
+    """None = leave the field unchanged; "" = delete the vault entry (→ .env fallback)."""
     owner: str | None = None
     token: str | None = None
 

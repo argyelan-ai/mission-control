@@ -112,17 +112,17 @@ def stat(root_key: str, subpath: str | None = None) -> FsEntry:
     return _entry_for(target)
 
 
-# Endungen, deren Inhalt ein Browser AUSFUEHREN wuerde. Sie werden nie inline
-# ausgeliefert — egal aus welchem Root, egal was der Aufrufer will.
+# Extensions whose content a browser would EXECUTE. They are never served
+# inline — regardless of root, regardless of what the caller wants.
 #
-# Warum das hier steht und nicht als Upload-Filter: Der Files-Browser served
-# mit Endungs-MIME aus dem App-Origin, eine .html oder .svg waere damit
-# Stored XSS (Review-Fund M1). Frueher schuetzte die MIME-Allowlist der
-# References-Uploads davor. Seit Chat-Anhaenge JEDEN Dateityp annehmen
-# (Operator-Entscheid 19.08.2026) traegt diese Annahme nicht mehr — also
-# sitzt die Abwehr jetzt an der Stelle, an der die Gefahr entsteht: beim
-# Ausliefern. Das deckt auch jeden kuenftigen Upload-Pfad ab, ohne dass ihn
-# jemand kennen muss.
+# Why this lives here and not as an upload filter: the Files browser serves
+# with an extension-based MIME from the app origin, so an .html or .svg would
+# be stored XSS (review finding M1). Previously the MIME allowlist of the
+# References uploads protected against this. Since chat attachments accept
+# ANY file type (operator decision 2026-08-19) this assumption no longer
+# holds — so the defence now sits where the danger arises: when serving.
+# That also covers every future upload path without anyone having to know
+# about it.
 _ACTIVE_CONTENT_SUFFIXES = frozenset(
     {".html", ".htm", ".xhtml", ".shtml", ".svg", ".xml", ".js", ".mjs", ".xsl", ".xslt"}
 )

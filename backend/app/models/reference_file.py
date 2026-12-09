@@ -1,16 +1,16 @@
-"""ReferenceFile — hochgeladene Referenz-/Asset-Dateien für Tasks & Projekte (ADR-053).
+"""ReferenceFile — uploaded reference/asset files for tasks & projects (ADR-053).
 
-Der Operator lädt Beispiel-Dateien hoch (Layout-Screenshot, Beispiel-CSV,
-Spezifikations-PDF …); Agenten lesen sie direkt vom gemounteten ~/.mc-Pfad
-(Backend- und Agent-Container mounten ${HOME}/.mc 1:1 — gleiche absolute
-Pfade). Die Dispatch-Directive listet die Pfade auf.
+The operator uploads example files (layout screenshot, example CSV,
+specification PDF …); agents read them directly from the mounted ~/.mc path
+(backend and agent containers mount ${HOME}/.mc 1:1 — same absolute
+paths). The dispatch directive lists the paths.
 
-Genau EINES von task_id/project_id/agent_id ist gesetzt. Projekt-Referenzen
-gelten für alle Tasks des Projekts (Vererbung im Dispatch-Kontext).
-Agent-Referenzen (Migration 0172, Slack-Datei-Ingest) hängen an keinem Task:
-der Operator schickt eine Datei top-level im Chat — sie gehört dem Agenten
-(Boss), nicht einer Aufgabe. board_id ist seither nullable, weil ein Agent keinem
-Board angehören muss.
+Exactly ONE of task_id/project_id/agent_id is set. Project references
+apply to all tasks of the project (inheritance in the dispatch context).
+Agent references (migration 0172, Slack file ingest) hang off no task:
+the operator sends a file top-level in the chat — it belongs to the agent
+(Boss), not to a job. board_id has been nullable since, because an agent
+does not have to belong to a board.
 """
 
 import uuid
@@ -34,9 +34,9 @@ class ReferenceFile(SQLModel, table=True):
     project_id: uuid.UUID | None = Field(
         default=None, foreign_key="projects.id", nullable=True, index=True
     )
-    # ondelete=SET NULL: eine Referenz darf das Löschen ihres Agenten nie
-    # blockieren (delete_agent hatte schon FK-Lücken — hier keine neue). Die
-    # verwaiste Row räumt reference_cleanup ab.
+    # ondelete=SET NULL: a reference must never block the deletion of its
+    # agent (delete_agent already had FK gaps — no new one here). The
+    # orphaned row is cleaned up by reference_cleanup.
     agent_id: uuid.UUID | None = Field(
         default=None,
         sa_column=Column(
@@ -46,11 +46,11 @@ class ReferenceFile(SQLModel, table=True):
             index=True,
         ),
     )
-    rel_path: str  # relativ zum Files-Root "references" (~/.mc/references/)
+    rel_path: str  # relative to the files root "references" (~/.mc/references/)
     original_name: str
     mime: str | None = None
     size: int = 0
-    note: str | None = None  # optional: wofür ist die Datei gedacht
+    note: str | None = None  # optional: what the file is meant for
     uploaded_by: str = "user"
     created_at: datetime = Field(
         default_factory=utcnow,

@@ -256,7 +256,7 @@ async def test_restart_after_switch_false_skips_even_when_idle(async_session, fa
     assert agent.runtime_id == rt_new.id  # DB switch still applied
     assert restart_calls == []
     assert result.restart_skipped is True
-    assert result.restart_skip_reason == "restart_after_switch=false — Neustart bewusst übersprungen."
+    assert result.restart_skip_reason == "restart_after_switch=false — Neustart bewusst übersprungen."  # lang-de-ok: German production text
 
 
 # ── e. Restart failure → switch is NOT rolled back ──────────────────────────

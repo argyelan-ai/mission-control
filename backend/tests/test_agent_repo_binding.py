@@ -1,20 +1,19 @@
-"""ADR-052: agenten-seitige Repo-Bindung (Board Lead kann `repo_id` beim
+"""ADR-052: agent-side repo binding (the board lead can pass `repo_id` on
+creation, without needing the operator route).
 
-Anlegen mitgeben, ohne die Operator-Route zu brauchen).
-
-Deckt zwei Anlege-Pfade ab, die `mc delegate` bzw. der generische
-agenten-seitige Create-Endpunkt tatsaechlich treffen:
+Covers two create paths that `mc delegate` and the generic
+agent-side create endpoint actually hit:
   - POST /agent/boards/{board_id}/tasks           (AgentTaskCreate)
   - POST /agent/boards/{board_id}/delegate        (DelegateCreate, `mc delegate`)
 
-Der wichtigste Test hier prueft NICHT nur den HTTP-Status, sondern liest
-`repo_id` danach frisch aus der DB zurueck — genau dieses Feld wurde an
-anderer Stelle schon einmal mit 200 quittiert und nicht gesetzt.
+The most important test here checks NOT only the HTTP status, but reads
+`repo_id` back fresh from the DB afterwards — this very field was once
+acknowledged with 200 elsewhere and not set.
 
-Die Sabotage-Tests am Ende gehen einen Schritt weiter als ein Feldwert-Check:
-sie fahren echte lokale Git-Clones (file://-Remotes, kein Netzwerk) und lesen
-danach `git remote -v` im vorbereiteten Workspace — das ist der Beweis, den
-die Karte verlangt ("nicht am Feldwert allein").
+The sabotage tests at the end go one step further than a field-value check:
+they run real local git clones (file:// remotes, no network) and then read
+`git remote -v` in the prepared workspace — that is the proof the
+card demands ("not on the field value alone").
 """
 
 import subprocess
@@ -93,8 +92,8 @@ async def _open_card(board_id, agent_id, title="Aktive Karte"):
 
 @pytest.mark.asyncio
 async def test_agent_create_task_persists_repo_id_in_db(client, fake_redis):
-    """Der wichtigste Test: repo_id muss nach dem Anlegen wirklich in der DB
-    stehen — nicht nur ein 200er, der nichts geschrieben hat."""
+    """The most important test: repo_id must really be in the DB after
+    creation — not just a 200 that wrote nothing."""
     board = _board()
     repo = _repo()
     await _mk([board, repo])
@@ -116,7 +115,7 @@ async def test_agent_create_task_persists_repo_id_in_db(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_agent_create_task_resolves_repo_by_slug(client, fake_redis):
-    """--repo darf ein Name-Slug sein ('owner/name'), nicht nur die UUID."""
+    """--repo may be a name slug ('owner/name'), not only the UUID."""
     board = _board()
     repo = _repo(full_name="acme/by-slug")
     await _mk([board, repo])
@@ -151,7 +150,7 @@ async def test_agent_create_task_rejects_inactive_repo(client, fake_redis):
     assert resp.status_code == 400
     assert "repo_id" in resp.text
 
-    # Kein Task-Fragment darf trotz Ablehnung entstanden sein.
+    # No task fragment may have been created despite the rejection.
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         result = await s.exec(select(Task).where(Task.board_id == board.id))
         assert result.first() is None
@@ -173,8 +172,8 @@ async def test_agent_create_task_rejects_unknown_repo(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_agent_create_task_without_repo_id_stays_none(client, fake_redis):
-    """Sabotage-Gegenprobe (Feldwert-Ebene): ohne Angabe bleibt repo_id NULL,
-    nicht irgendein stiller Default."""
+    """Sabotage counter probe (field-value level): without a value repo_id stays NULL,
+    not some silent default."""
     board = _board()
     await _mk([board])
     agent, token = await _agent_with_token(board.id, is_board_lead=True)
@@ -213,7 +212,7 @@ async def test_delegate_with_repo_persists_repo_id_in_db(client, fake_redis):
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
                 "title": "Delegierte Repo-Karte",
-                "description": "Beschreibung lang genug fuer die Delegation-Guards hier.",
+                "description": "Description long enough for the delegation guards here.",
                 "assigned_agent_id": str(worker.id),
                 "repo_id": str(repo.id),
                 "parent_task_id": str(parent.id),
@@ -241,7 +240,7 @@ async def test_delegate_rejects_inactive_repo(client, fake_redis):
         f"/api/v1/agent/boards/{board.id}/delegate",
         json={
             "title": "x",
-            "description": "Beschreibung lang genug fuer die Delegation-Guards hier.",
+            "description": "Description long enough for the delegation guards here.",
             "assigned_agent_id": str(worker.id),
             "repo_id": str(inactive.id),
             "parent_task_id": str(parent.id),
@@ -268,7 +267,7 @@ async def test_delegate_without_repo_stays_none(client, fake_redis):
             f"/api/v1/agent/boards/{board.id}/delegate",
             json={
                 "title": "Ohne Bindung delegiert",
-                "description": "Beschreibung lang genug fuer die Delegation-Guards hier.",
+                "description": "Description long enough for the delegation guards here.",
                 "assigned_agent_id": str(worker.id),
                 "parent_task_id": str(parent.id),
             },
@@ -282,12 +281,12 @@ async def test_delegate_without_repo_stays_none(client, fake_redis):
     assert fresh.repo_id is None
 
 
-# ── Sabotage in beide Richtungen, nachgewiesen am echten Workspace-Remote ─
+# ── Sabotage in both directions, proven on the real workspace remote ─────
 #
-# Kein Mock von git_service.ensure_workspace/create_task_worktree — das
-# sind echte `git`-Subprozesse gegen lokale file://-Bare-Repos (kein
-# Netzwerk, kein GitHub). Einzige Mocks: der GitHub-Netzwerkaufruf im
-# Ad-hoc-Scratch-Pfad (create_repo) und der Backend-Mount-Check.
+# No mock of git_service.ensure_workspace/create_task_worktree — these
+# are real `git` subprocesses against local file:// bare repos (no
+# network, no GitHub). The only mocks: the GitHub network call in the
+# ad-hoc scratch path (create_repo) and the backend mount check.
 
 
 def _init_bare_repo_with_commit(path: Path) -> str:
@@ -315,8 +314,8 @@ def _remote_url_of(workspace_path: str) -> str:
 
 @pytest.mark.asyncio
 async def test_with_flag_workspace_remote_is_registry_repo(tmp_path):
-    """Mit Bindung: der vorbereitete Workspace zeigt am echten `git remote -v`
-    auf das Registry-Repo — nicht auf den gemeinsamen Ad-hoc-Klon."""
+    """With a binding: the prepared workspace points, per the real `git remote -v`,
+    at the registry repo — not at the shared ad-hoc clone."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     registry_remote_dir = tmp_path / "registry-target.git"
@@ -346,8 +345,8 @@ async def test_with_flag_workspace_remote_is_registry_repo(tmp_path):
 
 @pytest.mark.asyncio
 async def test_without_flag_workspace_remote_is_shared_adhoc_repo(tmp_path):
-    """Ohne Bindung: dieselbe Karte landet im gemeinsamen Ad-hoc-Repo, nicht
-    im Registry-Repo — auch das am echten `git remote -v` nachgewiesen."""
+    """Without a binding: the same card lands in the shared ad-hoc repo, not
+    in the registry repo — also proven with the real `git remote -v`."""
     from app.services.task_context_builder import setup_git_workspace_for_dispatch
 
     adhoc_remote_dir = tmp_path / "adhoc-scratch.git"
@@ -359,7 +358,7 @@ async def test_without_flag_workspace_remote_is_shared_adhoc_repo(tmp_path):
         agent_runtime="cli-bridge", model="x",
         workspace_path=str(tmp_path / "agent-ws-2"),
     )
-    # Kein repo_id, kein project_id, kein board.default_project_id → Ad-hoc.
+    # No repo_id, no project_id, no board.default_project_id → ad-hoc.
     task = Task(board_id=board.id, title="No-Flag Probe", status="inbox")
     await _mk([board, agent, task])
 

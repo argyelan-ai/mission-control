@@ -138,6 +138,28 @@ _RESULT_TRUNCATE_LEN = 4000
 # and the tests.
 PREVIEW_CUSTOM_TYPE = "acp-preview"
 
+#: Text-preview pace, shared by the chat daemon (acp_chat) and the task path
+#: (bridge.run_acp_once): the first snapshot of a text segment goes out at
+#: once, after that at most one every ``PREVIEW_INTERVAL_S``.
+#:
+#: 0.1 s (04.12.2026, was ">200 chars OR 0.25 s"): the operator wants the
+#: words to appear as promptly as in the Claude app. A snapshot every 0.1 s
+#: is below what reads as a delay, and the chat's reveal (useSmoothReveal)
+#: runs the new words in between. There is deliberately NO growth trigger
+#: any more: under the old OR rule it only ever ADDED writes, and only for
+#: fast engines (a 400 tok/s engine would have flushed on every chunk —
+#: dozens of full snapshots a second), where 0.1 s already carries plenty of
+#: new words. The time rule caps the channel at 10 snapshots a second for
+#: every engine.
+PREVIEW_INTERVAL_S = 0.1
+
+
+def preview_flush_due(throttle: dict[str, Any], now: float) -> bool:
+    """Is a text snapshot due? ``throttle``: the caller's ``{"chars", "at",
+    "pending"}``; ``chars < 0`` marks a segment whose first snapshot has not
+    gone out (turn start, or a text line was just written — D7)."""
+    return throttle["chars"] < 0 or now - throttle["at"] >= PREVIEW_INTERVAL_S
+
 # customType of a forwarded ACP `plan` update (the agent's todo list). The
 # backend's omp_chat parser turns it into a `todo` snapshot event
 # (backend/app/services/chat_todos.py).
@@ -318,11 +340,15 @@ def strip_ansi(text: str) -> str:
     return _CTRL_RE.sub("", s)
 
 
-#: Updates that end a running thought (the model moved on). Bookkeeping
-#: updates (usage, config, commands, session info) do not: omp can send them
-#: in the middle of a long thought.
+#: Updates that end a running thought (the model moved on: it answers,
+#: calls a tool or plans). Bookkeeping updates (usage, config, commands,
+#: session info) do not: omp can send them in the middle of a long thought.
+#: Neither does ``tool_call_update``: it is the progress or result of a call
+#: that is ALREADY running — a background ``task`` (subagents) reports while
+#: the model thinks its next thought, and ending the thought there wrote one
+#: thinking block per word (operator finding 28.11.2026).
 _THOUGHT_ENDING_UPDATES = frozenset({
-    "agent_message_chunk", "tool_call", "tool_call_update", "plan",
+    "agent_message_chunk", "tool_call", "plan",
 })
 
 #: Updates that end a text SEGMENT (stream mode, spec A D7): the agent's
@@ -811,12 +837,12 @@ class ACPEventMapper:
         # The agent's words so far end where a tool call, a thought or a
         # plan begins (D7): they land as their own line first.
         pre = self._flush_text() if stream and su in _TEXT_ENDING_UPDATES else []
-        if su in _THOUGHT_ENDING_UPDATES or (
-            su == "agent_thought_chunk" and self._other_thought(update)
-        ):
-            # The model stopped thinking (it answers, calls a tool, plans) or
-            # began a new thought: keep the finished one first, so the
-            # transcript reads in the order it happened.
+        if su in _THOUGHT_ENDING_UPDATES:
+            # The model stopped thinking (it answers, calls a tool, plans):
+            # keep the finished thought first, so the transcript reads in
+            # the order it happened. A thought chunk under a NEW messageId
+            # with nothing of that kind in between continues the open
+            # thought (``_preview_chunk``) — it is still one thinking phase.
             return pre + self._flush_thought() + self._map_one_inner(update, su, stream)
         return pre + self._map_one_inner(update, su, stream)
 
@@ -851,13 +877,6 @@ class ACPEventMapper:
         # session_info_update / anything unknown — no chat value
         # (the chat daemon mirrors them into its state file instead).
         return []
-
-    def _other_thought(self, update: dict[str, Any]) -> bool:
-        if self._open_thought is None:
-            return False
-        message_id = update.get("messageId")
-        key = message_id if isinstance(message_id, str) and message_id else "_anon"
-        return key != self._open_thought["key"]
 
     def _flush_thought(self) -> list[dict[str, Any]]:
         """The open thought -> ONE permanent assistant ``thinking`` line
@@ -1361,6 +1380,10 @@ class ACPEventMapper:
             return []
         message_id = update.get("messageId")
         key = message_id if isinstance(message_id, str) and message_id else "_anon"
+        if block_type == "thinking" and self._open_thought is not None:
+            # One open thought, whatever messageId its chunks carry: only an
+            # answer, a tool call or a plan ends it (_THOUGHT_ENDING_UPDATES).
+            key = self._open_thought["key"]
         store = self._text_by_message if block_type == "text" else self._thought_by_message
         if block_type == "text" and key not in store:
             self._text_order.append(key)
@@ -2087,6 +2110,8 @@ class PreviewEventSink:
         instead (``beside``)."""
         self._session_id = session_id or "acp-session"
         self._path: Optional[Path] = None
+        #: Set by ``begin_turn``: the next write replaces the file.
+        self._replace_next = False
         if directory is not None or previews_dir is not None:
             try:
                 pdir = (Path(previews_dir) if previews_dir is not None
@@ -2141,10 +2166,33 @@ class PreviewEventSink:
     def path(self) -> Optional[Path]:
         return self._path
 
+    def begin_turn(self) -> None:
+        """A turn starts: its FIRST write replaces the file instead of
+        appending. Only the running answer's snapshots matter, and every
+        snapshot repeats the whole segment so far — appended over a long
+        session the file grew to twice the transcript (live 04.12.2026:
+        1.3 MB of previews beside a 0.6 MB transcript, mostly thinking
+        snapshots), and more so at the faster ``PREVIEW_INTERVAL_S``. Now it
+        holds one turn. No I/O here (the turn's start stays as quick as
+        before); a turn that writes no preview leaves the file alone.
+        Readers take a shrunk file as "read from the start" (backend
+        ``_read_preview_channel``)."""
+        self._replace_next = True
+
     def write(self, lines: list[str]) -> None:
         if not lines or self._path is None:
             return
         try:
+            if self._replace_next:
+                # A whole new file (new inode) moved into place: a reader
+                # sees at once that this is another file, whatever its size.
+                tmp = self._path.with_name(self._path.name + ".tmp")
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    for line in lines:
+                        fh.write(line + "\n")
+                os.replace(tmp, self._path)
+                self._replace_next = False
+                return
             with open(self._path, "a", encoding="utf-8") as fh:
                 for line in lines:
                     fh.write(line + "\n")

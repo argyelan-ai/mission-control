@@ -72,14 +72,14 @@ async def test_agent_replies_in_its_dm_thread_without_any_task(client: AsyncClie
         thread = await ensure_dm_thread(s, agent)
         await post_message(
             s, thread_id=thread.id, sender_type="user",
-            message_type="message", body="hey boss alles klar?",
+            message_type="message", body="hey boss all good?",
             mirror_to_telegram=False,
         )
         assert agent.current_task_id is None, "fixture must reproduce the live state"
 
     resp = await client.post(
         f"/api/v1/agent/threads/{thread.id}/messages",
-        json={"body": "Alles klar, Mark — laeuft."},
+        json={"body": "All good, operator — running."},
         headers=_auth(token),
     )
 
@@ -162,7 +162,7 @@ async def test_agent_replies_in_its_active_task_thread(client: AsyncClient):
 async def _control_post_succeeds(client: AsyncClient, token: str, thread_id) -> None:
     resp = await client.post(
         f"/api/v1/agent/threads/{thread_id}/messages",
-        json={"body": "Kontrolle: dieser Weg muss offen sein"},
+        json={"body": "Control: this path must be open"},
         headers=_auth(token),
     )
     assert resp.status_code == 201, (
@@ -184,7 +184,7 @@ async def test_a_foreign_dm_thread_is_refused(client: AsyncClient):
 
     resp = await client.post(
         f"/api/v1/agent/threads/{boss_thread.id}/messages",
-        json={"body": "ich bin nicht Boss"},
+        json={"body": "I am not Boss"},
         headers=_auth(rex_token),
     )
 
@@ -236,7 +236,7 @@ async def test_an_unknown_thread_is_refused_the_same_way(client: AsyncClient):
 
     resp = await client.post(
         f"/api/v1/agent/threads/{uuid.uuid4()}/messages",
-        json={"body": "gibt es nicht"},
+        json={"body": "does not exist"},
         headers=_auth(token),
     )
     assert resp.status_code == 404, resp.text
@@ -281,7 +281,7 @@ async def test_chat_write_scope_is_required(client: AsyncClient):
 
     resp = await client.post(
         f"/api/v1/agent/threads/{thread.id}/messages",
-        json={"body": "darf ich nicht"},
+        json={"body": "I may not"},
         headers=_auth(raw),
     )
     assert resp.status_code == 403, resp.text
@@ -306,7 +306,7 @@ async def test_msg_without_an_active_task_lands_in_the_dm_thread(client: AsyncCl
         thread = await ensure_dm_thread(s, agent)
         await post_message(
             s, thread_id=thread.id, sender_type="user",
-            message_type="message", body="hey boss alles klar?",
+            message_type="message", body="hey boss all good?",
             mirror_to_telegram=False,
         )
 
@@ -450,7 +450,7 @@ async def test_reply_to_cannot_reach_into_another_thread(client: AsyncClient):
         task_thread = await ensure_task_thread(s, task)
         question = await post_message(
             s, thread_id=task_thread.id, sender_type="agent", sender_id=agent.id,
-            message_type="question", body="Postgres oder SQLite?",
+            message_type="question", body="Postgres or SQLite?",
             question_meta={"awaiting": True, "to": "mark", "priority": "high"},
             mirror_to_telegram=False,
         )
@@ -500,7 +500,7 @@ async def test_msg_uses_the_task_thread_even_after_current_task_was_released(
 
     resp = await client.post(
         "/api/v1/agent/tasks/current/messages",
-        json={"body": "Nachtrag zum Review"},
+        json={"body": "Addendum to the review"},
         headers=_auth(token),
     )
 

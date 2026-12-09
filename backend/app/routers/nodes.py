@@ -1,30 +1,31 @@
 """
 Nodes API — self-registration + push telemetry for mc-node-agent
-(Fleet & Rezepte v2, Phase 1; see docs/plans/2026-08-30-node-agent-telemetry-phase1.md).
+(fleet & recipes v2, phase 1; see docs/plans/2026-08-30-node-agent-telemetry-phase1.md).
 
-Beschluss (Mark, 30.08.2026): SSH-Pull-Telemetrie funktioniert nur mit
-vorverdrahteten Keys — ein neuer Nutzer ohne SSH-Zugriff sieht nie Metriken.
-Dieser Router dreht das Modell um: ein Gerät meldet sich selbst per
-Pairing-Code an und pusht danach alle 15s seine Telemetrie per HTTPS.
+Decision (operator, 30.08.2026): SSH pull telemetry only works with pre-wired
+keys — a new user without SSH access never sees metrics. This router turns
+the model around: a device registers itself with a pairing code and then
+pushes its telemetry over HTTPS every 15 s.
 
-Endpunkte, nach Auth-Stufe:
-- POST /pairing-codes  — admin-only (wie hosts.py-Schreibzugriffe): mint
-  einen kurzlebigen Code, den der Operator auf das Zielgerät überträgt.
-- GET  /agent-script    — UNAUTHENTIFIZIERT: liefert das mc-node-agent.py
-  dieser laufenden Instanz aus (Install-Einzeiler curlt von hier).
-- POST /pair            — UNAUTHENTIFIZIERT (der Code IST die Auth, einmalig
-  und 15 Minuten gültig): tauscht Code gegen node_token.
-- POST /heartbeat        — Bearer node_token, konstantzeitverglichen gegen den
-  gespeicherten Hash (nie den Klartext-Token in der DB).
-- GET  /{host_id}/inventory — wie hosts.py-Lesezugriffe: letzter gemeldeter
-  Gewichte-Bestand (Nachtrag, für Phase 2).
-- GET  /{host_id}/device-state — wie hosts.py-Lesezugriffe: Soll, Ist und
-  fertig gerechnete Ampel für die Gerätekachel (Geräte-Steuerung 01.09.2026).
-- PUT  /{host_id}/device-state — admin-only: Soll-Zustand setzen. Was hier
-  landet, führt der Agent auf dem Gerät als root aus.
+Endpoints, by auth level:
+- POST /pairing-codes  — admin-only (like hosts.py writes): mints a
+  short-lived code that the operator carries to the target device.
+- GET  /agent-script    — UNAUTHENTICATED: serves this running instance's
+  mc-node-agent.py (the install one-liner curls from here).
+- POST /pair            — UNAUTHENTICATED (the code IS the auth, single use
+  and valid for 15 minutes): trades the code for a node_token.
+- POST /heartbeat        — Bearer node_token, compared in constant time
+  against the stored hash (never the plain-text token in the DB).
+- GET  /{host_id}/inventory — like hosts.py reads: last reported weights
+  inventory (addendum, for phase 2).
+- GET  /{host_id}/device-state — like hosts.py reads: desired state, actual
+  state and the fully computed status light for the device tile (device
+  control 01.09.2026).
+- PUT  /{host_id}/device-state — admin-only: set the desired state. What
+  lands here the agent runs on the device as root.
 
-Scope Phase 1 ist reines Monitoring: `commands` in der Heartbeat-Antwort ist
-bewusst immer eine leere Liste (Platzhalter für Phase 3 — Befehlsausführung).
+Phase 1 scope is pure monitoring: `commands` in the heartbeat response is
+deliberately always an empty list (placeholder for phase 3 — command execution).
 """
 import hashlib
 import hmac
@@ -67,16 +68,16 @@ _HEARTBEAT_MIN_INTERVAL_S = 5  # rate guard — see heartbeat()
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CODE_LENGTH = 8
 
-# Wo der docker-compose-Mount des Agenten-VERZEICHNISSES
-# (./scripts/node-agent -> /app/scripts/node-agent:ro) im Backend-Container
-# landet — dieselbe „weich, feature-gated"-Konvention wie jarvis_core.
+# Where the docker-compose mount of the agent DIRECTORY
+# (./scripts/node-agent -> /app/scripts/node-agent:ro) lands in the backend
+# container — the same "soft, feature-gated" convention as jarvis_core.
 #
-# Warum ein Verzeichnis und nicht mehr die Einzeldatei (P2, 02.09.2026):
-# ein Einzeldatei-Bind-Mount hängt am Inode der Datei. `git checkout` im
-# Deploy-Worktree schreibt die Datei NEU (anderer Inode) — der Mount zeigte
-# danach ins Leere und GET /agent-script lieferte 404, obwohl die Datei auf
-# der Platte da war (belegt 01.09.2026). Ein Verzeichnis-Mount löst den
-# Namen bei jedem Zugriff neu auf und überlebt das. Siehe get_agent_script().
+# Why a directory and no longer the single file (P2, 02.09.2026): a
+# single-file bind mount hangs on the file's inode. `git checkout` in the
+# deploy worktree writes the file ANEW (different inode) — the mount then
+# pointed into the void and GET /agent-script returned 404 although the file
+# was on disk (confirmed 01.09.2026). A directory mount resolves the name
+# again on every access and survives that. See get_agent_script().
 _AGENT_SCRIPT_DIR = Path("/app/scripts/node-agent")
 _AGENT_SCRIPT_NAME = "mc-node-agent.py"
 
@@ -104,8 +105,8 @@ def _build_install_command(code: str, base_url: str | None = None) -> str:
     Serving the running instance's own copy (GET /agent-script) makes the
     two inseparable by construction.
 
-    ``base_url`` = eine der Adressen aus :func:`install_base_urls`; ohne
-    Angabe die bisherige eine Adresse (Rückwärtskompatibilität).
+    ``base_url`` = one of the addresses from :func:`install_base_urls`;
+    without it, the previous single address (backwards compatibility).
     """
     base_url = (base_url or node_agent_base_url()).rstrip("/")
     return (
@@ -114,25 +115,27 @@ def _build_install_command(code: str, base_url: str | None = None) -> str:
     )
 
 
-# ── Install-Befehl mit Adress-Wahl (P2, Vertrag 02.09.2026) ─────────────────
+# ── Install command with address choice (P2, contract 02.09.2026) ────────────
 #
-# Eine Box im LAN erreicht MC nicht unter der Tailscale-Adresse (und
-# umgekehrt). Statt zu raten, bekommt die Oberfläche EINE Zeile je Adresse,
-# unter der dieses MC erreichbar ist, mit Beschriftung — der Betreiber
-# nimmt die, die zu seiner Box passt.
+# A box on the LAN does not reach MC under the Tailscale address (and vice
+# versa). Instead of guessing, the UI gets ONE line per address under which
+# this MC is reachable, with a label — the operator picks the one that fits
+# their box.
 #
-# Woher die Adressen kommen (Reihenfolge = Vertrauen):
-#   1. MC_NODE_AGENT_BASE_URL — seit P2 auch eine Liste, kommagetrennt.
-#   2. MC_BASE_URL (ausser localhost — das erreicht keine fremde Box).
-#   3. PUBLIC_HOST (wie phone_test_url: nackter Host, http:// davor).
-#   4. Netz-Schnittstellen des Backend-Prozesses — NUR ausserhalb von
-#      Docker. Im Container sind das Bridge-Adressen (172.x), unter denen
-#      keine Box MC erreicht; die LAN-Adresse des Mac kennt der Container
-#      nicht. Schema+Port kommen dann von MC_BASE_URL („so wie MC sonst
-#      erreicht wird, nur andere Adresse").
-# Beschriftung über address_classify: Tailscale-Netz → „Tailscale", private
-# IP → „LAN", öffentliche IP → „Öffentlich", DNS-Name → „Adresse". Sortiert
-# Tailscale → LAN → Adresse → Öffentlich, doppelte Adressen fallen weg.
+# Where the addresses come from (order = trust):
+#   1. MC_NODE_AGENT_BASE_URL — since P2 also a comma-separated list.
+#   2. MC_BASE_URL (except localhost — that reaches no other box).
+#   3. PUBLIC_HOST (like phone_test_url: bare host, http:// in front).
+#   4. Network interfaces of the backend process — ONLY outside Docker.
+#      In the container these are bridge addresses (172.x) under which no
+#      box reaches MC; the container does not know the Mac's LAN address.
+#      Scheme + port then come from MC_BASE_URL ("the way MC is otherwise
+#      reached, only a different address").
+# Labels via address_classify (see _LABELS below): Tailscale network, private
+# IP (LAN), public IP, DNS name. Sorted Tailscale → LAN → DNS name → public,
+# duplicate addresses are dropped. The public and DNS-name labels are still
+# German: NodePairingDialog.tsx maps exactly these strings to i18n keys —
+# change both sides together.
 
 _LABELS = {
     address_classify.CLASS_TAILSCALE: "Tailscale",
@@ -149,8 +152,8 @@ def _running_in_container() -> bool:
 
 
 def _interface_addresses() -> list[str]:
-    """Private IPv4-Adressen der eigenen Schnittstellen — best effort, nie
-    eine Exception. Im Container leer (siehe Block-Kommentar oben)."""
+    """Private IPv4 addresses of the own interfaces — best effort, never an
+    exception. Empty in the container (see the block comment above)."""
     if _running_in_container():
         return []
     found: list[str] = []
@@ -165,19 +168,19 @@ def _interface_addresses() -> list[str]:
 
 
 def _with_host(reference_url: str, host: str) -> str:
-    """Schema + Port der Referenz-URL, aber mit anderer Adresse."""
+    """Scheme + port of the reference URL, but with a different address."""
     parts = urlsplit(reference_url if "://" in reference_url else f"http://{reference_url}")
     port = f":{parts.port}" if parts.port else ""
     return urlunsplit((parts.scheme or "http", f"{host}{port}", "", "", ""))
 
 
 def install_base_urls() -> list[dict[str, str]]:
-    """Alle Adressen, unter denen eine Box dieses MC erreichen kann —
+    """All addresses under which a box can reach this MC —
     ``[{"label": "Tailscale", "url": "https://…"}, {"label": "LAN", …}]``.
 
-    Immer mindestens ein Eintrag: fehlt jede Konfiguration, bleibt es die
-    bisherige eine Adresse (node_agent_base_url), damit ``install_command``
-    nie leer wird.
+    Always at least one entry: if all configuration is missing, it stays the
+    previous single address (node_agent_base_url), so ``install_command``
+    is never empty.
     """
     raw: list[str] = list(node_agent_base_urls())
     if settings.mc_base_url:
@@ -187,10 +190,10 @@ def install_base_urls() -> list[dict[str, str]]:
     reference = raw[0] if raw else node_agent_base_url()
     raw.extend(_with_host(reference, addr) for addr in _interface_addresses())
 
-    # Dubletten nach ADRESSE, nicht nach URL: steht der Tailscale-Name schon
-    # als https:// in der Liste, darf PUBLIC_HOST ihn nicht nochmal als
-    # http:// nachreichen — auf einer https-only-Instanz wäre die Zeile tot.
-    # Die zuerst genannte (vertrauenswürdigere) Quelle gewinnt.
+    # Duplicates by ADDRESS, not by URL: if the Tailscale name is already in
+    # the list as https://, PUBLIC_HOST must not add it again as http:// —
+    # on an https-only instance that line would be dead.
+    # The source named first (more trustworthy) wins.
     seen_hosts: set[str] = set()
     entries: list[dict[str, str]] = []
     for url in raw:
@@ -206,7 +209,7 @@ def install_base_urls() -> list[dict[str, str]]:
         entries.append({"label": "Adresse", "url": node_agent_base_url().rstrip("/")})
 
     entries.sort(key=lambda e: _LABEL_RANK[e["label"]])
-    # Zwei LAN-Adressen → „LAN", „LAN 2": die Beschriftung bleibt eindeutig.
+    # Two LAN addresses → "LAN", "LAN 2": the label stays unambiguous.
     counts: dict[str, int] = {}
     for entry in entries:
         counts[entry["label"]] = counts.get(entry["label"], 0) + 1
@@ -216,8 +219,8 @@ def install_base_urls() -> list[dict[str, str]]:
 
 
 def build_install_commands(code: str) -> list[dict[str, str]]:
-    """Eine Zeile je Adresse — ``[{"label", "url", "cmd"}]``. Die erste ist
-    zugleich das alte Feld ``install_command``."""
+    """One line per address — ``[{"label", "url", "cmd"}]``. The first one is
+    also the old ``install_command`` field."""
     return [
         {"label": e["label"], "url": e["url"], "cmd": _build_install_command(code, e["url"])}
         for e in install_base_urls()
@@ -262,7 +265,7 @@ async def _authenticate_node(
     the scan to matter.
     """
     if not credentials or not credentials.credentials:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Node-Token fehlt")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Node token missing")
     presented_hash = _hash_token(credentials.credentials)
     candidates = (
         await session.exec(select(Host).where(Host.agent_token_hash.is_not(None)))
@@ -279,8 +282,8 @@ async def _authenticate_node(
 class PairingCodeCreate(BaseModel):
     host_id: str | None = None
     display_name_hint: str | None = Field(default=None, max_length=128)
-    # P2: Rolle + SSH-Adresse vom Betreiber — am Code gespeichert, beim
-    # Einlösen auf den Host übertragen (Chef-Entscheid 02.09.2026).
+    # P2: role + SSH address from the operator — stored on the code and
+    # transferred to the host on redemption (lead decision 02.09.2026).
     role: str | None = Field(default=None, max_length=16)
     ssh_host: str | None = Field(default=None, max_length=128)
 
@@ -291,7 +294,7 @@ class PairingCodeCreate(BaseModel):
 
 
 class InstallCommand(BaseModel):
-    label: str  # „Tailscale" | „LAN" | „Adresse" | „Öffentlich" (+ Nummer bei Dubletten)
+    label: str  # one of the _LABELS values (+ a number for duplicates)
     url: str
     cmd: str
 
@@ -300,9 +303,9 @@ class PairingCodeResponse(BaseModel):
     code: str
     expires_at: datetime
     host_id: str | None
-    # Rückwärtskompatibel: die erste Zeile aus install_commands.
+    # Backwards compatible: the first line of install_commands.
     install_command: str
-    # P2: eine Zeile je Adresse, unter der dieses MC erreichbar ist.
+    # P2: one line per address under which this MC is reachable.
     install_commands: list[InstallCommand]
 
 
@@ -312,11 +315,11 @@ class PairRequest(BaseModel):
     os: str | None = Field(default=None, max_length=64)
     arch: str | None = Field(default=None, max_length=32)
     agent_version: str | None = Field(default=None, max_length=32)
-    # Bleibt nur aus Kompatibilität im Schema und wird NICHT übernommen
-    # (Review 03.09.2026): /pair ist unauthentifiziert — wer den Code hat,
-    # darf sich melden, aber nicht bestimmen, wohin MC später mit seinem
-    # SSH-Schlüssel verbindet und Befehle schickt. Die SSH-Adresse kommt
-    # ausschliesslich vom Betreiber (Pairing-Code, Formular, PATCH).
+    # Stays in the schema only for compatibility and is NOT applied
+    # (review 03.09.2026): /pair is unauthenticated — whoever has the code may
+    # register, but not decide where MC later connects with its SSH key and
+    # sends commands. The SSH address comes exclusively from the operator
+    # (pairing code, form, PATCH).
     ssh_host: str | None = Field(default=None, max_length=128)
 
 
@@ -362,17 +365,17 @@ class InventoryEntry(BaseModel):
 
 
 class DeviceMtu(BaseModel):
-    """MTU wie das Gerät sie meldet — inklusive Schnittstelle, denn welche
-    das ist, weiss nur der Agent (MC gibt sie nie vor)."""
+    """MTU as the device reports it — including the interface, because only
+    the agent knows which one that is (MC never sets it)."""
 
     iface: str | None = Field(default=None, max_length=64)
     value: int | None = None
 
 
 class AnchorReport(BaseModel):
-    """Ein Anker aus der Positivliste, wie der node-agent ihn meldet
-    (ADR-096 §3.2). Locker wie der Rest des Ist-Zustands, aber begrenzt —
-    gespeichert wird nur, was in einen Heartbeat passt."""
+    """One anchor from the allowlist, as the node-agent reports it
+    (ADR-096 §3.2). Lenient like the rest of the actual state, but bounded —
+    only what fits into a heartbeat is stored."""
 
     kind: str = Field(max_length=16)
     name: str = Field(max_length=device_state_service.ANCHOR_NAME_MAX)
@@ -381,15 +384,15 @@ class AnchorReport(BaseModel):
 
 
 class DeviceState(BaseModel):
-    """IST-Zustand, wie der node-agent ihn meldet (Vertrag 01.09.2026).
+    """ACTUAL state as the node-agent reports it (contract 01.09.2026).
 
-    Alles optional: eine Box ohne GPU, mit fehlendem OOM-Wächter oder mit
-    einem Agenten, der ein Feld (noch) nicht lesen kann, muss trotzdem einen
-    gültigen Heartbeat schicken können — genau wie NodeTelemetry.
+    Everything optional: a box without a GPU, with a missing OOM guard or
+    with an agent that cannot read a field (yet) must still be able to send
+    a valid heartbeat — exactly like NodeTelemetry.
 
-    ``gpu_mode`` erlaubt hier zusätzlich ``unknown``: das Gerät darf
-    zugeben, dass es den Deckel nicht ermitteln konnte. Der SOLL-Seite
-    (DesiredState) ist das verboten — MC darf nie "unknown" befehlen.
+    ``gpu_mode`` additionally allows ``unknown`` here: the device may admit
+    that it could not determine the cap. The DESIRED side (DesiredState) is
+    forbidden from that — MC must never command "unknown".
     """
 
     gpu_mode: str | None = Field(default=None, max_length=16)
@@ -402,9 +405,10 @@ class DeviceState(BaseModel):
     mtu: DeviceMtu | None = None
     applied_at: datetime | None = None
     last_error: str | None = Field(default=None, max_length=2048)
-    # ADR-096 §3.2: laufende Engines aus der Positivliste `watch`. Nur Agenten
-    # ab 0.2.0 schicken das; fehlt es, gilt jeder Anker als "unknown".
-    # `docker`: ok | no_access | unavailable — nur bei Container-Ankern.
+    # ADR-096 §3.2: running engines from the `watch` allowlist. Only agents
+    # from 0.2.0 on send this; if it is missing, every anchor counts as
+    # "unknown". `docker`: ok | no_access | unavailable — only for container
+    # anchors.
     docker: str | None = Field(default=None, max_length=32)
     anchors: list[AnchorReport] | None = Field(
         default=None, max_length=2 * device_state_service.WATCH_MAX
@@ -414,27 +418,27 @@ class DeviceState(BaseModel):
 class HeartbeatRequest(BaseModel):
     telemetry: NodeTelemetry
     agent_version: str | None = Field(default=None, max_length=32)
-    # Nachtrag 30.08.2026: the agent only attaches this every ~40th
+    # Addendum 30.08.2026: the agent only attaches this every ~40th
     # heartbeat AND only when its own hash of the scan changed — omitted
     # (None) on every other heartbeat, which must leave the last stored
     # inventory untouched rather than wiping it (see heartbeat()).
     inventory: list[InventoryEntry] | None = None
-    # Geräte-Steuerung 01.09.2026: NUR neue Agenten schicken das. None heisst
-    # "hat nichts gemeldet" und darf den letzten gespeicherten Ist NICHT
-    # löschen — dieselbe Regel wie bei inventory oben.
+    # Device control 01.09.2026: ONLY new agents send this. None means
+    # "reported nothing" and must NOT clear the last stored actual state —
+    # the same rule as for inventory above.
     device_state: DeviceState | None = None
 
 
 class HeartbeatResponse(BaseModel):
     ok: bool = True
     heartbeat_interval_s: int = HEARTBEAT_INTERVAL_S
-    # Phase 3 placeholder (Befehlsausführung) — Phase 1 never populates this.
+    # Phase 3 placeholder (command execution) — phase 1 never populates this.
     commands: list = Field(default_factory=list)
-    # Soll-Zustand (Geräte-Steuerung, 01.09.2026). Rückwärtskompatibel: das
-    # Feld kommt NUR dazu, alle bisherigen Felder bleiben unverändert, und
-    # ist kein Soll gesetzt, fällt es dank response_model_exclude_none ganz
-    # aus der Antwort — ein alter Agent sieht exakt dieselbe Antwort wie
-    # bisher.
+    # Desired state (device control, 01.09.2026). Backwards compatible: the
+    # field is ONLY added, all existing fields stay unchanged, and if no
+    # desired state is set it drops out of the response entirely thanks to
+    # response_model_exclude_none — an old agent sees exactly the same
+    # response as before.
     desired_state: dict | None = None
 
 
@@ -482,13 +486,13 @@ async def mint_pairing_code(
 
 
 def read_agent_script_or_none(script_dir: Path | None = None) -> str | None:
-    """Das eigene scripts/node-agent/mc-node-agent.py dieser Instanz, oder
-    None, wenn der docker-compose-Mount (_AGENT_SCRIPT_DIR) fehlt. Genutzt
-    von GET /agent-script und services/host_onboarding.py (schreibt die Datei
-    direkt über die SSH-Sitzung, die es schon hat — kein HTTP-Umweg).
+    """This instance's own scripts/node-agent/mc-node-agent.py, or None when
+    the docker-compose mount (_AGENT_SCRIPT_DIR) is missing. Used by
+    GET /agent-script and services/host_onboarding.py (which writes the file
+    directly over the SSH session it already has — no HTTP detour).
 
-    Liest bei JEDEM Aufruf frisch aus dem Verzeichnis (kein Cache): nach
-    einem Deploy liegt dort die neue Datei, und genau die soll raus.
+    Reads fresh from the directory on EVERY call (no cache): after a deploy
+    the new file is there, and exactly that one should go out.
     """
     path = (script_dir or _AGENT_SCRIPT_DIR) / _AGENT_SCRIPT_NAME
     try:
@@ -539,7 +543,7 @@ async def get_agent_script():
     """Serves THIS instance's own scripts/node-agent/mc-node-agent.py (review finding
     #10, 30.08.2026) — see _build_install_command's docstring for why that
     matters. UNAUTHENTICATED on purpose: mission-control is a public repo
-    (PUBLIC-UPSTREAM seit 03.07.2026), this file carries no secrets, and an
+    (PUBLIC-UPSTREAM since 03.07.2026), this file carries no secrets, and an
     unpaired device by definition has no credential to authenticate with
     yet — that's the whole point of the pairing flow this file kicks off.
 
@@ -552,8 +556,8 @@ async def get_agent_script():
         raise HTTPException(
             status_code=404,
             detail=(
-                "mc-node-agent.py ist auf dieser Instanz nicht verfügbar — "
-                "fehlt der docker-compose-Mount ./scripts/node-agent:/app/scripts/node-agent:ro?"
+                "mc-node-agent.py is not available on this instance — "
+                "is the docker-compose mount ./scripts/node-agent:/app/scripts/node-agent:ro missing?"
             ),
         )
     return PlainTextResponse(script)
@@ -615,11 +619,11 @@ async def pair(body: PairRequest, session: AsyncSession = Depends(get_session)):
     host.agent_token_hash = _hash_token(token)
     if body.agent_version is not None:
         host.agent_version = body.agent_version
-    # P2: Rolle + SSH-Adresse NUR vom Pairing-Code (Betreiber beim Minten).
-    # Rangfolge: was am Host schon steht (Formular/Einstellungen) bleibt,
-    # sonst der Code. ``body.ssh_host`` (Geräte-Meldung) wird bewusst
-    # ignoriert — dieser Endpunkt ist unauthentifiziert, und die Adresse
-    # entscheidet, wohin MC später per SSH Befehle schickt (Review 03.09.).
+    # P2: role + SSH address ONLY from the pairing code (operator at mint
+    # time). Precedence: what is already on the host (form/settings) stays,
+    # otherwise the code. ``body.ssh_host`` (device report) is deliberately
+    # ignored — this endpoint is unauthenticated, and the address decides
+    # where MC later sends commands over SSH (review 03.09.).
     if pairing.role is not None and host.role is None:
         host.role = pairing.role
     if pairing.ssh_host and not (host.ssh_host or "").strip():
@@ -674,13 +678,13 @@ async def heartbeat(
     if body.device_state is not None and (
         device_dump := body.device_state.model_dump(mode="json", exclude_none=True)
     ):
-        # exclude_none: der Agent meldet nur, was er lesen konnte — ein Feld,
-        # das er weglässt, soll auch im gespeicherten Ist fehlen (und damit
-        # als Abweichung zählen), statt als hartes null zu erscheinen.
-        # Review M8 (02.09.2026): ein LEERES device_state ({} oder nur
-        # null-Felder) trägt keine Information und darf den letzten guten
-        # Ist nicht überschreiben — sonst springt die Ampel auf rot
-        # ("nie gehärtet"), obwohl nur eine Meldung leer war.
+        # exclude_none: the agent only reports what it could read — a field it
+        # leaves out should also be missing from the stored actual state (and
+        # so count as a deviation) instead of appearing as a hard null.
+        # Review M8 (02.09.2026): an EMPTY device_state ({} or only null
+        # fields) carries no information and must not overwrite the last
+        # good actual state — otherwise the status light jumps to red
+        # ("never hardened") although only one report was empty.
         host.agent_device_state = device_dump
         host.agent_device_state_updated_at = now
     session.add(host)
@@ -695,7 +699,7 @@ async def get_inventory(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Last reported model-weights inventory (Nachtrag 30.08.2026) — Phase 2
+    """Last reported model-weights inventory (addendum 30.08.2026) — phase 2
     reads this to skip re-downloading a recipe's model when it's already on
     the box. Slug-or-UUID lookup, same as GET /hosts/{host_id}/metrics."""
     host = await _resolve_host(session, host_id)
@@ -708,13 +712,13 @@ async def get_inventory(
     )
 
 
-# ── Geräte-Steuerung (Soll-Zustand, 01.09.2026) ──────────────────────────────
+# ── Device control (desired state, 01.09.2026) ───────────────────────────────
 
 
 class WatchAnchor(BaseModel):
-    """Ein Eintrag der Positivliste (ADR-096 §3.2): welcher Container bzw.
-    Prozess auf dieser Box zu einer Runtime gehört. Streng wie der Rest des
-    Soll-Zustands — der Name verlässt MC in Richtung Box."""
+    """One allowlist entry (ADR-096 §3.2): which container or process on this
+    box belongs to a runtime. Strict like the rest of the desired state — the
+    name leaves MC towards the box."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -734,21 +738,22 @@ class WatchAnchor(BaseModel):
 
 
 class DesiredState(BaseModel):
-    """SOLL-Zustand, wie die Oberfläche ihn setzt.
+    """DESIRED state, as the UI sets it.
 
-    Streng, weil jedes Feld hier auf dem Gerät eine root-nahe Aktion auslöst:
+    Strict, because every field here triggers a near-root action on the device:
 
-    - ``extra="forbid"`` — ein unbekannter Schlüssel ist ein Tippfehler oder
-      ein Einschleusversuch, nie eine harmlose Zusatzangabe. 422 statt still
-      übernehmen (fail-closed, Vertrag Regel 8).
-    - ``gpu_mode`` nur aus der festen Liste — der Agent baut daraus einen
-      nvidia-smi-Aufruf; "unknown" (im IST erlaubt) ist als BEFEHL sinnlos.
-    - Zahlen mit Plausibilitätsgrenzen (services/device_state.py) — ein
-      vertipptes min_free_kbytes oder eine MTU von 70 machen die Box kaputt.
+    - ``extra="forbid"`` — an unknown key is a typo or an injection attempt,
+      never a harmless extra. 422 instead of silently accepting it
+      (fail-closed, contract rule 8).
+    - ``gpu_mode`` only from the fixed list — the agent builds an nvidia-smi
+      call from it; "unknown" (allowed in the ACTUAL state) is meaningless as
+      a COMMAND.
+    - Numbers with plausibility limits (services/device_state.py) — a mistyped
+      min_free_kbytes or an MTU of 70 breaks the box.
 
-    Alle Felder optional: **kein Feld = keine Meinung**, der Agent lässt das
-    Nicht-Gesagte unangetastet. Ein leerer Körper ``{}`` löscht damit den
-    kompletten Soll-Zustand ("MC steuert dieses Gerät nicht mehr").
+    All fields optional: **no field = no opinion**, the agent leaves what was
+    not said untouched. An empty body ``{}`` therefore clears the complete
+    desired state ("MC no longer controls this device").
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -758,8 +763,8 @@ class DesiredState(BaseModel):
     oom_guard: bool | None = None
     latency_tune: bool | None = None
     mtu: int | None = None
-    # Nur lesend: der Agent meldet, ob diese Container/Prozesse laufen. Kein
-    # Steuer-Feld — erzeugt nie einen Befehl auf dem Gerät.
+    # Read-only: the agent reports whether these containers/processes run.
+    # Not a control field — never creates a command on the device.
     watch: list[WatchAnchor] | None = Field(default=None, max_length=device_state_service.WATCH_MAX)
 
     @field_validator("gpu_mode")
@@ -789,15 +794,15 @@ class DesiredState(BaseModel):
 
 
 class DeviceStateResponse(BaseModel):
-    """Alles, was die Gerätekachel braucht — inklusive fertig gerechneter
-    Ampel, damit die Oberfläche keine Soll/Ist-Logik nachbauen muss (und
-    beide nicht auseinanderlaufen können)."""
+    """Everything the device tile needs — including the fully computed status
+    light, so the UI does not have to rebuild the desired/actual logic (and
+    the two cannot drift apart)."""
 
     host_id: str
     slug: str
-    # Anzeigename mitgeliefert (Wunsch Gewerk C, 01.09.2026): sonst müsste die
-    # Oberfläche jede Zeile gegen die Host-Liste verknüpfen, nur um eine
-    # Überschrift zu malen — zwei Quellen, die auseinanderlaufen können.
+    # Display name included (request from work package C, 01.09.2026):
+    # otherwise the UI would have to join every row against the host list
+    # just to paint a heading — two sources that can drift apart.
     display_name: str
     has_agent: bool
     desired_state: dict | None
@@ -812,9 +817,9 @@ class DeviceStateResponse(BaseModel):
 
 
 def _device_state_response(host: Host) -> DeviceStateResponse:
-    # "Hat einen node-agent" = hat je gepaart (Token-Hash liegt vor). Nicht
-    # host.kind == "agent": ein per SSH angelegter Host, der später gepaart
-    # wurde, ist genauso steuerbar — der Token ist der harte Beweis.
+    # "Has a node-agent" = has ever paired (a token hash exists). Not
+    # host.kind == "agent": a host created over SSH and paired later is just
+    # as controllable — the token is the hard proof.
     has_agent = host.agent_token_hash is not None
     ampel = device_state_service.compute_status(
         is_agent_host=has_agent,
@@ -844,14 +849,14 @@ async def list_devices(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Alle Geräte auf einmal — Soll, Ist und Ampel je Zeile.
+    """All devices at once — desired state, actual state and status light per row.
 
-    Steht VOR /{host_id}/device-state, sonst würde FastAPI "devices" als
-    host_id lesen (erste passende Route gewinnt). Damit die Geräte-Seite
-    nicht N+1 Aufrufe machen muss.
+    Sits BEFORE /{host_id}/device-state, otherwise FastAPI would read
+    "devices" as a host_id (the first matching route wins). So the devices
+    page does not have to make N+1 calls.
 
-    Gefiltert auf Hosts, die je gepaart haben — ein Cloud-Setup ohne GPU-Box
-    bekommt eine leere Liste statt einer Reihe grauer Kacheln.
+    Filtered to hosts that have ever paired — a cloud setup without a GPU box
+    gets an empty list instead of a row of grey tiles.
     """
     hosts = (
         await session.exec(
@@ -867,8 +872,8 @@ async def get_device_state(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_user),
 ):
-    """Soll, Ist und Ampel eines Geräts. Lesend wie GET /{host_id}/inventory
-    (require_user), Slug-oder-UUID im Pfad."""
+    """Desired state, actual state and status light of one device. Read access
+    like GET /{host_id}/inventory (require_user), slug or UUID in the path."""
     host = await _resolve_host(session, host_id)
     if not host:
         raise HTTPException(status_code=404, detail=f"Host '{host_id}' nicht gefunden")
@@ -882,28 +887,28 @@ async def set_desired_state(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(require_role(Role.ADMIN)),
 ):
-    """Setzt den Soll-Zustand. **Admin-only** — strengste im Projekt für
-    Geräte vorhandene Stufe (hosts.py: anlegen/ändern/löschen/bootstrap sind
-    alle require_role(Role.ADMIN)), und hier zwingend: was hier landet, führt
-    der Agent auf dem Gerät als root aus.
+    """Sets the desired state. **Admin-only** — the strictest level the
+    project has for devices (hosts.py: create/change/delete/bootstrap are all
+    require_role(Role.ADMIN)), and mandatory here: what lands here the agent
+    runs on the device as root.
 
-    PUT statt PATCH, weil der Körper den Soll-Zustand VOLLSTÄNDIG ersetzt —
-    was nicht drinsteht, ist danach keine Vorgabe mehr. ``{}`` löscht also
-    alles (MC hat zu diesem Gerät keine Meinung mehr) und der Agent lässt
-    ab dann alles in Ruhe.
+    PUT instead of PATCH, because the body REPLACES the desired state
+    COMPLETELY — whatever is not in it is no longer a setting afterwards.
+    ``{}`` therefore clears everything (MC has no opinion on this device any
+    more) and from then on the agent leaves everything alone.
 
-    Ein Gerät ohne node-agent wird nicht abgelehnt: der Soll darf vor dem
-    Pairing gesetzt werden (der Agent zieht ihn beim ersten Heartbeat). Die
-    Antwort sagt das über ``has_agent=false`` und die graue Ampel.
+    A device without a node-agent is not rejected: the desired state may be
+    set before pairing (the agent picks it up on its first heartbeat). The
+    response says so via ``has_agent=false`` and the grey status light.
     """
     host = await _resolve_host(session, host_id)
     if not host:
         raise HTTPException(status_code=404, detail=f"Host '{host_id}' nicht gefunden")
 
-    # exclude_none: ein weggelassenes ODER explizit auf null gesetztes Feld
-    # heisst beides "dazu keine Meinung" — genau die Semantik des Vertrags.
+    # exclude_none: a field left out OR explicitly set to null both mean
+    # "no opinion on this" — exactly the contract's semantics.
     desired = body.model_dump(exclude_none=True)
-    # Leere Positivliste = keine Meinung, wie ein fehlendes Feld.
+    # An empty allowlist = no opinion, like a missing field.
     if not desired.get("watch", True):
         desired.pop("watch")
     host.agent_desired_state = desired or None

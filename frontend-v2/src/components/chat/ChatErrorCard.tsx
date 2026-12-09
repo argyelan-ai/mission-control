@@ -1,41 +1,44 @@
 "use client";
 
 /**
- * ChatErrorCard — eine Stoerung des Chat-Daemons als sichtbares Ereignis.
+ * ChatErrorCard — a fault of the chat daemon as a visible event.
  *
- * Bei einem ACP-Agenten ist der Chat die einzige Oberflaeche (Spec
- * docs/specs/chat-over-acp.md): es gibt kein Terminal, in dem man den Grund
- * nachsehen koennte. Ein abgebrochener Zug muss darum IM Verlauf stehen und
- * dort anders aussehen als alles andere — sonst liest er sich als eine
- * weitere ruhige Zeile „von aussen".
+ * For an ACP agent the chat is the only surface (spec
+ * docs/specs/chat-over-acp.md): there is no terminal in which one could look up
+ * the reason. An aborted turn must therefore appear IN the history and
+ * look different there from everything else — otherwise it reads as one more
+ * calm line "from outside".
  *
- * Signal-Doktrin: Rot ist hier Zustand, nicht Schmuck. Es traegt den Rahmen
- * und den Code-Chip; der Wortlaut der Quelle bleibt im ruhigen Fliesstext,
- * damit der Text lesbar und nicht laut ist.
+ * Signal doctrine: red here is state, not decoration. Since the rework of the
+ * chat elements (operator 2026-12-01: the boxed version is "AI slop")
+ * the fault is a calm line without box and frame: a small red
+ * dot, the sentence in secondary text, "Send again" as a muted,
+ * underlined action in the same line; the raw detail behind a
+ * small disclosure.
  *
- * S1-Rest (bauplan §9): Fuer die Codes, deren `detail` eine Maschinen-Zeile
- * ist („turn 4", omps ECONNREFUSED-Zeile), steht ein uebersetzter Satz als
- * Haupttext da und das rohe `detail` nur klein darunter — sonst saehe der
- * Operator nach einem Neustart eine rote Karte mit „turn 4" bzw. englischen
- * Text unter einem deutschen Etikett. Traegt die Karte den eigenen Text des
- * Operators (`retryText`), bietet sie EINEN Tipp „Nochmal senden" an — nur
- * wenn ChatView sie dafuer freigibt (`chatResend.tsx`), nie von selbst — und
- * zeigt genau diesen Text als Zitat darueber: nach einem Modellwechsel landet
- * die Karte in einem NEUEN Gespraech, in dem die Blase des Operators fehlt.
+ * S1 remainder (bauplan §9): for the codes whose `detail` is a machine line
+ * ("turn 4", omp's ECONNREFUSED line), a translated sentence appears as the
+ * main text and the raw `detail` only small below it — otherwise the
+ * operator would see, after a restart, a red card with "turn 4" or English
+ * text under a German label. If the card carries the operator's own text
+ * (`retryText`), it offers ONE tap "Send again" — only
+ * when ChatView enables it for that (`chatResend.tsx`), never on its own — and
+ * shows exactly this text as a quote above it: after a model switch the
+ * card lands in a NEW conversation in which the operator's bubble is missing.
  *
- * Ausnahme `busy` (Usertest Runde 1, 22.10.2026): „der Agent antwortete noch"
- * ist laut DESIGN.md ein Info-Zustand, kein Fehler (K6). Die Karte steht
- * darum ruhig da — neutraler Rahmen und Chip, das Info-Blau nur am Symbol —
- * mit einem Satz in der Sprache der Oberflaeche statt omps englischer Zeile
- * „a turn is already running" (K10). Alte Karten bleiben im Verlauf stehen,
- * deshalb sitzt das hier und nicht nur beim Erzeuger.
+ * Exception `busy` (user test round 1, 2026-10-22): "the agent was still answering"
+ * is, according to DESIGN.md, an info state, not an error (K6). The card therefore
+ * sits calmly — neutral frame and chip, the info blue only on the symbol —
+ * with a sentence in the language of the UI instead of omp's English line
+ * "a turn is already running" (K10). Old cards remain in the history,
+ * which is why this sits here and not only at the producer.
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, ChevronRight, Info, RotateCcw } from "lucide-react";
+import { Check, Square } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { C, STATUS_TEXT } from "@/lib/colors";
+import { C } from "@/lib/colors";
 import type { MessageEvent } from "@/lib/chatTypes";
 import { ClampedContent } from "./ClampedContent";
 import { retryTextOf, useChatResend } from "./chatResend";
@@ -60,6 +63,10 @@ const BUSY_LINE = /^a turn is already running\.?$/i;
 
 /** Codes that report a state, not a failure: drawn neutral (K6). */
 const INFO_CODES = new Set(["busy"]);
+
+/** Codes that only say a turn stopped (nothing is broken): a quiet square
+ *  instead of the red dot (chat elements redesign 01.12.2026). */
+const QUIET_CODES = new Set(["turn_interrupted"]);
 
 /** `process_exit` after a failed respawn of the agent process — its own
  *  case: the chat is NOT reconnecting. The exception after it is the cause. */
@@ -105,8 +112,8 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
   const t = useTranslations("chat");
   const { resend, canResend } = useChatResend();
   const code = ev.error?.code ?? "generic";
-  // Ein Code, fuer den wir keinen Text haben, darf nicht als roher Punkt-Pfad
-  // im Chat landen — der Sammelbegriff ist die ehrlichere Aussage.
+  // A code for which we have no text must not land in the chat as a raw
+  // dotted path — the catch-all term is the more honest statement.
   const labelKey = `error.${code}`;
   const label = t.has(labelKey) ? t(labelKey) : t("error.generic");
   const detail = ev.error?.detail?.trim() || ev.text;
@@ -143,61 +150,91 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
   }
 
   const showLink = code === "model_unreachable";
-  // Info (busy): neutral frame and chip, the one status colour at the icon.
-  const info = INFO_CODES.has(code);
-  const frame = info ? C.border : C.error;
-  const Icon = info ? Info : AlertTriangle;
+  // Tones (chat elements redesign 01.12.2026): a real error = one small red
+  // dot; `busy` = information (info dot); `turn_interrupted` = a quiet
+  // square — the turn stopped, nothing broke. Never a frame or a fill.
+  const tone: "error" | "info" | "quiet" = INFO_CODES.has(code) ? "info" : QUIET_CODES.has(code) ? "quiet" : "error";
 
   return (
     <div className={TIMELINE_CARD_GUTTER}>
-      <div
-        data-testid="chat-error-card"
-        data-code={code}
-        data-tone={info ? "info" : "error"}
-        className="rounded-lg px-2.5 py-2"
-        style={{ border: `1px solid ${frame}`, background: C.bgElevated }}
-      >
-        <div className="flex items-center gap-2">
-          <Icon size={14} style={{ color: info ? STATUS_TEXT.info : STATUS_TEXT.error }} aria-hidden="true" />
-          <span
-            data-testid="chat-error-code"
-            data-code={code}
-            className="rounded px-1.5 py-0.5 text-[11px] font-medium"
-            style={{ color: info ? C.textSecondary : STATUS_TEXT.error, border: `1px solid ${frame}` }}
-          >
+      <div data-testid="chat-error-card" data-code={code} data-tone={tone} className="py-1">
+        {/* One line: dot · what happened · the action. Plain inline flow,
+            so a long label wraps under itself instead of pushing the action
+            off the screen at 390 px. */}
+        <p data-testid="chat-error-line" className="m-0 text-sm leading-normal break-words">
+          {tone === "quiet" ? (
+            <Square
+              data-testid="chat-error-square"
+              size={9}
+              aria-hidden="true"
+              className="mr-2 inline-block align-middle"
+              style={{ color: C.textMuted, fill: C.textMuted }}
+            />
+          ) : (
+            <span
+              data-testid="chat-error-dot"
+              aria-hidden="true"
+              className="mr-2 inline-block size-1.75 rounded-full align-middle"
+              style={{ background: tone === "info" ? C.info : C.error }}
+            />
+          )}
+          <span data-testid="chat-error-code" data-code={code} style={{ color: C.textSecondary }}>
             {label}
           </span>
-        </div>
+          {showResend && (
+            <>
+              <span aria-hidden="true" style={{ color: C.textMuted }}>
+                {" · "}
+              </span>
+              <button
+                type="button"
+                data-testid="chat-error-resend"
+                onClick={handleResend}
+                disabled={sent}
+                className="inline-flex min-h-11 md:min-h-0 items-center gap-1 align-middle text-sm underline underline-offset-2 cursor-pointer disabled:cursor-default disabled:no-underline"
+                style={{ color: C.textMuted }}
+              >
+                {sent && <Check size={13} aria-hidden="true" />}
+                {sent ? t("error.resent") : t("error.resend")}
+              </button>
+            </>
+          )}
+        </p>
         {body ? (
           <>
             <p
               data-testid="chat-error-body"
-              className="mt-2 break-words text-sm leading-normal"
-              style={{ color: C.textSecondary }}
+              className="m-0 pl-4 break-words text-xs leading-normal"
+              style={{ color: C.textMuted }}
             >
               {body}
             </p>
             {smallDetail && (
-              // An exception can run to 4000 characters (session_reset,
-              // process_exit) — clamped like before this card had a sentence,
-              // with its line breaks kept.
-              <ClampedContent
-                text={smallDetail}
-                testId="chat-error-detail"
-                className="mt-1 break-words whitespace-pre-wrap font-mono text-xs leading-normal"
-                style={{ color: C.textMuted }}
-              >
-                {smallDetail}
-              </ClampedContent>
+              // The raw cause (an exception can run to 4000 characters):
+              // behind a small disclosure, clamped, line breaks kept.
+              <details data-testid="chat-error-details" className="pl-4 text-xs">
+                <summary className="cursor-pointer select-none" style={{ color: C.textMuted }}>
+                  {t("error.details")}
+                </summary>
+                <ClampedContent
+                  text={smallDetail}
+                  testId="chat-error-detail"
+                  className="mt-1 break-words whitespace-pre-wrap font-mono text-xs leading-normal"
+                  style={{ color: C.textMuted }}
+                >
+                  {smallDetail}
+                </ClampedContent>
+              </details>
             )}
           </>
         ) : (
           detail && (
+            // No sentence of our own: the detail IS the text.
             <ClampedContent
               text={detail}
               testId="chat-error-detail"
-              className="mt-1.5 break-words whitespace-pre-wrap text-[13px] leading-[1.5]"
-              style={{ color: C.textSecondary }}
+              className="pl-4 break-words whitespace-pre-wrap text-xs leading-normal"
+              style={{ color: C.textMuted }}
             >
               {detail}
             </ClampedContent>
@@ -207,52 +244,25 @@ export function ChatErrorCard({ ev }: ChatErrorCardProps) {
           // What the button sends, word for word. After a model change the
           // restart opens a NEW conversation, so the operator's own bubble is
           // not on this page (plan review F1) — the tap must not be blind.
-          // Quotation marks at the card's own edge, not an indented bar: an
-          // indent would be a third left edge in the card (K9).
           <ClampedContent
             text={retryText}
             testId="chat-error-retry-text"
-            className="mt-2 break-words whitespace-pre-wrap text-sm leading-normal"
-            style={{ color: C.textPrimary }}
+            className="mt-1 pl-4 break-words whitespace-pre-wrap text-xs leading-normal"
+            style={{ color: C.textSecondary }}
           >
             <span className="sr-only">{t("error.resendQuoteLabel")}: </span>
             {t("error.resendQuote", { text: retryText })}
           </ClampedContent>
         )}
         {showLink && (
-          // Part of the text, at its left edge — never in the button's row.
-          // 44 px at every width like the button below: one finger-target
-          // rule in the card (K11), a tablet is a finger, too.
           <Link
             href="/runtimes"
             data-testid="chat-error-runtimes-link"
-            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium"
-            style={{ color: C.accent }}
+            className="ml-4 inline-flex min-h-11 md:min-h-0 items-center text-xs underline underline-offset-2"
+            style={{ color: C.textMuted }}
           >
             {t("error.runtimesLink")}
-            <ChevronRight size={14} aria-hidden="true" />
           </Link>
-        )}
-        {showResend && (
-          // Layout B (operator choice 20.10.): the card's last row — a
-          // hairline across the content, then the button over the full width,
-          // label centred. Nothing wraps next to it at 320 px or large text.
-          // 44 px at every width (K11); the line in the calm border tone, the
-          // card's red frame already carries the signal (K6). The hover
-          // surface gets the controls' radius (DESIGN.md Buttons, rounded-md)
-          // at its two free corners only: its top edge IS the hairline and
-          // stays straight, the bottom echoes the card's own corners.
-          <button
-            type="button"
-            data-testid="chat-error-resend"
-            onClick={handleResend}
-            disabled={sent}
-            className="mt-2 flex w-full min-h-11 items-center justify-center gap-2 rounded-b-md text-sm font-medium transition-colors hover:bg-[var(--color-bg-hover)] disabled:cursor-default disabled:hover:bg-transparent"
-            style={{ color: sent ? C.textMuted : C.accent, borderTop: `1px solid ${C.border}` }}
-          >
-            {sent ? <Check size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
-            {sent ? t("error.resent") : t("error.resend")}
-          </button>
         )}
       </div>
     </div>

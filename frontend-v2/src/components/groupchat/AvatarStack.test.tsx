@@ -1,9 +1,9 @@
 /**
  * AvatarStack — vitest.
  *
- * Abgedeckt: wie viele Kreise wirklich gerendert werden, der „+N"-Überlauf ab
- * `max`, das Screenreader-Label (die Icons selbst sind aria-hidden) und die
- * leere Liste, die gar nichts rendern darf.
+ * Covered: how many circles are really rendered, the "+N" overflow from
+ * `max`, the screen-reader label (the icons themselves are aria-hidden) and the
+ * empty list, which must render nothing at all.
  */
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";

@@ -1,57 +1,57 @@
-# Runtimes-Seite v2 „Die Bühne" — Spezifikation (Stand 06.09.2026, von Mark abgenommen)
+# Runtimes page v2 "The Stage" — specification (as of 2026-09-06, signed off by the operator)
 
-Mockup-Artefakt (lebende Referenz für Optik): https://claude.ai/code/artifact/4796f97e-2294-41e3-a74f-e2e35e86086b
-Gilt für den Tab **Fleet** der Seite `/runtimes`. Tabs Cloud · Models · Infrastructure bleiben unverändert.
-UI-Texte sind i18n-Schlüssel (EN + DE), nie hart kodiert.
+Mockup artifact (living reference for the look): https://claude.ai/code/artifact/4796f97e-2294-41e3-a74f-e2e35e86086b
+Applies to the **Fleet** tab of the `/runtimes` page. The Cloud · Models · Infrastructure tabs stay unchanged.
+UI texts are i18n keys (EN + DE), never hard-coded.
 
-## 1. Grundidee
-Ein laufendes Modell = **eine Karte („Bühne")**. Die Boxen, auf denen es läuft (Head + Worker beim Duo), sind **Mitglieder** dieser Karte. Es gibt keine Kachel je Box mehr. Eine Box ohne Modell ist eine **freie Karte**, eine ausgeschaltete Box eine **Blaupause**.
+## 1. Core idea
+One running model = **one card ("stage")**. The boxes it runs on (head + worker in a duo) are **members** of that card. There is no tile per box anymore. A box without a model is a **free card**, a powered-off box a **blueprint**.
 
-## 2. Anatomie der Bühne — Zonen in fester Reihenfolge, nie ersetzt
-| Zone | Inhalt | Verhalten |
+## 2. Anatomy of the stage — zones in fixed order, never replaced
+| Zone | Content | Behavior |
 |---|---|---|
-| 0 Lauflicht | Heller Kopf mit ausblendendem Schweif (4 Lagen, Deckung 1/.5/.25/.1) zieht um die **Kartenkante**. SVG-Rect-Lagen, Bewegung per rAF-JS (kein CSS `pathLength`, Safari). | 7 s/Runde bei Arbeit, 16 s im Leerlauf (kein Token in 5 min), ocker beim Wechsel, rot gestrichelt + still bei Störung, kein Licht bei frei/aus. `prefers-reduced-motion`: still, gedimmt. Nur animieren, wenn sichtbar (IntersectionObserver). |
-| 1 Lebenszeichen | Zustandspunkt (8 px, eckig) + Modellname (Clash Display, 22–30 px) · rechts oben Laufzeit in Mono („up 2 h 41"). Darunter **Wärmestreifen**: 60 Zellen à 15 s = 15 min, Helligkeit = Token/s (Akzent, Opacity .08–1). Darunter EINE Mono-Zeile „38 tok/s · duo · 7 ms". | Tot: Zellen rot; Wechsel: Zellen gedimmt, Zeile „switching to <Modell>", Ecke = verstrichene Zeit. **Keine Sätze, keine Meldungstexte** auf der Karte (gehören in MC-Notifications). |
-| 2 Instrumente | Vier gleiche Zellen: **Context** (max_context_len) · **Speed solo** (tok/s aus Bench-Standard je Rezept, „–" wenn unbekannt) · **Agents** (Anzahl gebundener Agenten) · **Endpoint** (`:8000` + Copy-Icon, Untertitel „slot"). | 2 Spalten unter 600 px Kartenbreite, 4 darüber. Desktop: Hairlines zwischen Zellen. |
-| 3 Mitglieder | Je Box: Punkt + Name + Rolle (Mono uppercase) · GPU-Balken · RAM-Balken · Modus-Vierer (eco+ · eco · normal · boost, kompakt) · Temperatur rechts. | Nebeneinander ab 600 px, sonst gestapelt. Balken-Animation nur `transform: scaleX`. |
-| 4 Aktionen | **Switch model** (primär, Akzentfläche) · Zahnrad (öffnet Cockpit) · **Stop** (Ghost, roter Text). Sonst nichts. | Handy: primär volle Breite, Stop volle Breite darunter. Während Wechsel: Phasen-Leiste evict · launch · load ersetzt die Knöpfe, „Cancel" bleibt. Störung: primär = „Restart now", zweite Reihe „Other model" + Stop. |
+| 0 Running light | Bright head with a fading tail (4 layers, opacity 1/.5/.25/.1) travels around the **card edge**. SVG rect layers, motion via rAF JS (no CSS `pathLength`, Safari). | 7 s/lap when working, 16 s when idle (no token in 5 min), ochre during a switch, red dashed + still on failure, no light when free/off. `prefers-reduced-motion`: still, dimmed. Only animate when visible (IntersectionObserver). |
+| 1 Vital signs | State dot (8 px, square) + model name (Clash Display, 22–30 px) · top right uptime in mono ("up 2 h 41"). Below it the **heat strip**: 60 cells of 15 s = 15 min, brightness = tokens/s (accent, opacity .08–1). Below that ONE mono line "38 tok/s · duo · 7 ms". | Dead: cells red; switch: cells dimmed, line "switching to <model>", corner = elapsed time. **No sentences, no message texts** on the card (they belong in MC notifications). |
+| 2 Instruments | Four equal cells: **Context** (max_context_len) · **Speed solo** (tok/s from the bench standard per recipe, "–" if unknown) · **Agents** (number of bound agents) · **Endpoint** (`:8000` + copy icon, subtitle "slot"). | 2 columns below 600 px card width, 4 above. Desktop: hairlines between cells. |
+| 3 Members | Per box: dot + name + role (mono uppercase) · GPU bar · RAM bar · mode quad (eco+ · eco · normal · boost, compact) · temperature on the right. | Side by side from 600 px, otherwise stacked. Bar animation only `transform: scaleX`. |
+| 4 Actions | **Switch model** (primary, accent fill) · gear (opens cockpit) · **Stop** (ghost, red text). Nothing else. | Phone: primary full width, Stop full width below it. During a switch: phase bar evict · launch · load replaces the buttons, "Cancel" stays. Failure: primary = "Restart now", second row "Other model" + Stop. |
 
-Kein „+ Model" (Umschalter kann dasselbe). Kein Autostart-Schalter vorne. Kein Seiten-Untertitel; Kopf der Seite = „Runtimes" + Plus-Icon-Knopf (Add runtime).
+No "+ Model" (the switcher can do the same). No autostart toggle on the front. No page subtitle; page header = "Runtimes" + plus-icon button (Add runtime).
 
-## 3. Weitere Karten-Zustände
-- **Leer (nichts läuft, beide Boxen frei):** eine Karte, Kopfzeile „No model · 2 boxes ready", Einladung „Nothing is running" + „Start model", Zone 3 mit beiden Boxen (graue Punkte), Zone 4 = „Recipes ▾" + Zahnrad.
-- **Solo:** Bühne mit einem Mitglied + darunter **freie Karte** je freier Box.
-- **Freie Karte (Box läuft, kein Modell) = Kapazitäts-Ausweis:** gleiche Zonen. Titel = Boxname, grauer Punkt, Ecke „free"; Wärmestreifen = 60 leere Zellen (bg-hover); Mono-Zeile „no model · ready · 3 ms"; Instrumente = **Memory free** · **Recipes fit** (Rezepte, deren Speicherbedarf passt) · **Agents** · **Endpoint · idle**; Zone 3 = die Box (Name/Rolle, Balken, Modus, Temp); Zone 4 = „Start model" (primär) + Zahnrad. Kein Lauflicht.
-- **Blaupause (Box aus/schläft):** gestrichelter Rahmen, Ecke „asleep", Zeile „powered off · last seen 22:40", Instrumente „–", Balken leer, Modus gesperrt (Opacity .5), Zone 4 = „Wake" + Zahnrad.
+## 3. Other card states
+- **Empty (nothing running, both boxes free):** one card, header line "No model · 2 boxes ready", invitation "Nothing is running" + "Start model", zone 3 with both boxes (gray dots), zone 4 = "Recipes ▾" + gear.
+- **Solo:** stage with one member + below it a **free card** per free box.
+- **Free card (box running, no model) = capacity statement:** same zones. Title = box name, gray dot, corner "free"; heat strip = 60 empty cells (bg-hover); mono line "no model · ready · 3 ms"; instruments = **Memory free** · **Recipes fit** (recipes whose memory requirement fits) · **Agents** · **Endpoint · idle**; zone 3 = the box (name/role, bars, mode, temp); zone 4 = "Start model" (primary) + gear. No running light.
+- **Blueprint (box off/asleep):** dashed frame, corner "asleep", line "powered off · last seen 22:40", instruments "–", bars empty, mode locked (opacity .5), zone 4 = "Wake" + gear.
 
-## 4. Cockpit (Zahnrad) — je Box
-Desktop: Drawer von rechts, 420 px. Handy: Bottom-Sheet, volle Breite. Kopf: Boxname (Clash 20 px) + Mono-Fakten (Rolle · GB10 · IP · fabric · up) + Schliessen. Gruppen mit Anatomie [Label (Mono, 92 px) | Inhalt], getrennt durch Hairlines, **keine Boxen in Boxen**:
-1. **Telemetry:** SVG-Diagramm 1 h: GPU (Akzentlinie + Fläche .08), RAM (gestrichelt, t3), Temp (warning). Legende darunter.
-2. **Mode:** Radio-Liste, 4 Zeilen à 48 px, Kopfzeile Mode · Power · Fan; Spalten rechtsbündig, tabular; aktive Zeile accent-subtle. **Keine Speed-Spalte, kein Auto.** Fusszeile „this box · now 62 °C · fan 38 %". Karte (Vierer) und Cockpit zeigen denselben Zustand.
-3. **Autostart:** nur Schalter + Modellname (Mono). Darunter Zeitleiste der letzten Starts (Zeit · Punkt ok/err · Text) + Log-Pfad.
-4. **Connection:** URL mit Copy-Icon + Chip „slot"; gebundene Agenten als Textlinks mit Zustandspunkt (working/idle).
-5. **Recipe:** Fakten-Liste model · source (Repo @ Commit) · path · env · worker (IP, RoCE).
-Fusszeile (bg-deep): **Re-probe · Restart · Stop** (Stop rechts, rot, Label „Stop · autostart off").
+## 4. Cockpit (gear) — per box
+Desktop: drawer from the right, 420 px. Phone: bottom sheet, full width. Header: box name (Clash 20 px) + mono facts (role · GB10 · IP · fabric · up) + close. Groups with the anatomy [label (mono, 92 px) | content], separated by hairlines, **no boxes in boxes**:
+1. **Telemetry:** SVG chart 1 h: GPU (accent line + fill .08), RAM (dashed, t3), temp (warning). Legend below.
+2. **Mode:** radio list, 4 rows of 48 px, header row Mode · Power · Fan; columns right-aligned, tabular; active row accent-subtle. **No speed column, no auto.** Footer "this box · now 62 °C · fan 38 %". Card (quad) and cockpit show the same state.
+3. **Autostart:** only toggle + model name (mono). Below it a timeline of the latest starts (time · dot ok/err · text) + log path.
+4. **Connection:** URL with copy icon + chip "slot"; bound agents as text links with state dot (working/idle).
+5. **Recipe:** fact list model · source (repo @ commit) · path · env · worker (IP, RoCE).
+Footer (bg-deep): **Re-probe · Restart · Stop** (Stop on the right, red, label "Stop · autostart off").
 
-## 5. Stop ↔ Autostart (verifiziert am Code 06.09.)
-Stop existiert (`POST /runtimes/{id}/stop`, `stop_ssh_process` mit Rezept-`stop_command`, Duo via `stop_multi_box_instance`), aber koppelt nicht an `hosts.autostart_enabled` → Wächter (`runtime_watcher._maybe_auto_recover`, `AUTO_RECOVERY_COOLDOWN=900`) holt das Modell zurück. **Neu:** erfolgreicher Stop einer host-gebundenen Runtime setzt `hosts.autostart_enabled=false`, wenn es an war, Event `host.autostart_disabled_by_stop`, Antwort enthält `autostart_disabled: true`. **Dispatch-Gate:** ist ein an diese Runtime/Slot gebundener Agent mit `current_task_id` beschäftigt → 409 `{agent, task}`; `?force=true` übersteuert.
+## 5. Stop ↔ autostart (verified against the code 2026-09-06)
+Stop exists (`POST /runtimes/{id}/stop`, `stop_ssh_process` with the recipe's `stop_command`, duo via `stop_multi_box_instance`), but is not coupled to `hosts.autostart_enabled` → the watcher (`runtime_watcher._maybe_auto_recover`, `AUTO_RECOVERY_COOLDOWN=900`) brings the model back. **New:** a successful stop of a host-bound runtime sets `hosts.autostart_enabled=false` if it was on, event `host.autostart_disabled_by_stop`, the response contains `autostart_disabled: true`. **Dispatch gate:** if an agent bound to this runtime/slot is busy with a `current_task_id` → 409 `{agent, task}`; `?force=true` overrides.
 
-## 6. Datenquellen
-- **Puls (tok/s):** neuer Poller `runtime_pulse.py` (Lifespan-Task): alle 5 s `GET <endpoint-base>/metrics` der Head-Box (vLLM Prometheus: `vllm:generation_tokens_total`, Fallback SGLang `sglang:gen_throughput`/`generation_tokens_total`), Differenz/Zeit = tok/s, Ring 180 Punkte in Redis `mc:host:{host_id}:pulse` (List, LTRIM). Endpoint `GET /hosts/{host_id}/pulse` → `{points:[{t,tps}], now_tps, idle_seconds}`. Ohne Metrik: leere Punkte, `available:false`, nie 5xx. Nur pollen, wenn `hosts`-Runtime `reachable`.
-- **Telemetrie-Verlauf:** bestehender 5-s-Poll von `GET /hosts/{id}/metrics` (Frontend) bleibt; neu Backend-Ring 1 h (720 Punkte, 5 s) `mc:host:{host_id}:metrics:history` aus dem gleichen Sammler wie `host_metrics`, Endpoint `GET /hosts/{host_id}/metrics/history` → `{points:[{t,gpu,ram_used,ram_total,temp,fan}]}`.
-- **„Recipes fit":** Rezepte aus `GET /hosts/{id}/recipes`, deren `capacity`-Vorflug (P4, #428) passt.
-- **Gebundene Agenten + „working":** `GET /runtimes/{slug}/agents` + `current_task_id`.
-- **Speed solo:** aus Katalog-/Bench-Feld, wenn vorhanden; sonst „–".
+## 6. Data sources
+- **Pulse (tok/s):** new poller `runtime_pulse.py` (lifespan task): every 5 s `GET <endpoint-base>/metrics` of the head box (vLLM Prometheus: `vllm:generation_tokens_total`, fallback SGLang `sglang:gen_throughput`/`generation_tokens_total`), difference/time = tok/s, ring of 180 points in Redis `mc:host:{host_id}:pulse` (list, LTRIM). Endpoint `GET /hosts/{host_id}/pulse` → `{points:[{t,tps}], now_tps, idle_seconds}`. Without a metric: empty points, `available:false`, never 5xx. Only poll when the `hosts` runtime is `reachable`.
+- **Telemetry history:** the existing 5-s poll of `GET /hosts/{id}/metrics` (frontend) stays; new backend ring of 1 h (720 points, 5 s) `mc:host:{host_id}:metrics:history` from the same collector as `host_metrics`, endpoint `GET /hosts/{host_id}/metrics/history` → `{points:[{t,gpu,ram_used,ram_total,temp,fan}]}`.
+- **"Recipes fit":** recipes from `GET /hosts/{id}/recipes` whose `capacity` preflight (P4, #428) fits.
+- **Bound agents + "working":** `GET /runtimes/{slug}/agents` + `current_task_id`.
+- **Speed solo:** from the catalog/bench field if present; otherwise "–".
 
-## 7. Umsetzung — 3 Wellen, hinter Schalter `NEXT_PUBLIC_RUNTIMES_STAGE=v2` (Default v1 bis Abnahme)
-| PR | Inhalt | Live-Gate |
+## 7. Implementation — 3 waves, behind the switch `NEXT_PUBLIC_RUNTIMES_STAGE=v2` (default v1 until sign-off)
+| PR | Content | Live gate |
 |---|---|---|
-| 1 Puls | `runtime_pulse.py`, Redis-Ring, `GET /hosts/{id}/pulse`, Settings `RUNTIME_PULSE_INTERVAL` (0 = aus), Tests mit Fake-Metrik | Bench gegen die Head-Box → Bursts sichtbar; Engine weg → leer, kein 500 |
-| 2 Stop+Autostart | Kopplung + Event + Dispatch-Gate, Tests | Stop via API → `autostart_enabled=false`, 20 min kein Wächter-Start; Stop bei arbeitendem Agent → 409 |
-| 3 Telemetrie-Verlauf | 1-h-Ring + Endpoint, Tests | nach 10 min 120 Punkte, Werte ≈ nvidia-smi |
-| 4 Stage | `Stage`, `FreeBox`, `AsleepBox`, `FlowEdge`, `HeatStrip`, `KpiRow`, `ActionBar`; Zustände Duo/Solo/Leer/Wechsel/Störung; ersetzt SlotStage/WorkerTile im Fleet-Tab hinter dem Schalter; Vitest | Marks Klick-Abnahme Desktop + Handy; Umschalten über neue Karte; Stop → „Leer" |
-| 5 Cockpit | `BoxCockpit` (Drawer/Sheet) mit 5 Gruppen + Fusszeile; nutzt PR 2/3 | Modus über Liste → Vierer folgt ≤ 10 s; Autostart über Cockpit → DB |
-| 6 Schliff | Duo→Solo-Übergang (transform/opacity, 200 ms), i18n DE, alte Komponenten raus, v2 Standard | beide Sprachen ohne rohe Schlüssel |
+| 1 Pulse | `runtime_pulse.py`, Redis ring, `GET /hosts/{id}/pulse`, setting `RUNTIME_PULSE_INTERVAL` (0 = off), tests with a fake metric | Bench against the head box → bursts visible; engine gone → empty, no 500 |
+| 2 Stop+autostart | Coupling + event + dispatch gate, tests | Stop via API → `autostart_enabled=false`, no watcher start for 20 min; stop with a working agent → 409 |
+| 3 Telemetry history | 1-h ring + endpoint, tests | after 10 min 120 points, values ≈ nvidia-smi |
+| 4 Stage | `Stage`, `FreeBox`, `AsleepBox`, `FlowEdge`, `HeatStrip`, `KpiRow`, `ActionBar`; states duo/solo/empty/switch/failure; replaces SlotStage/WorkerTile in the Fleet tab behind the switch; Vitest | Operator's click sign-off desktop + phone; switching via the new card; stop → "Empty" |
+| 5 Cockpit | `BoxCockpit` (drawer/sheet) with 5 groups + footer; uses PR 2/3 | Mode via list → quad follows ≤ 10 s; autostart via cockpit → DB |
+| 6 Polish | Duo→solo transition (transform/opacity, 200 ms), i18n DE, remove old components, v2 as default | both languages without raw keys |
 
-Bauteile, die bleiben: `Meter` (auf scaleX umstellen), `HostRecipeSwitcher`, `PhaseIndicator`, `DeviceModeStrip` (kompakt), `api.runtimes.stop`, `grouping.ts` (workerOf), `RuntimeDetailPanel` (nur noch Cloud/Unassigned).
-Design-Tokens ausschliesslich aus `lib/colors.ts`; Fonts wie im Repo (Clash Display, General Sans, JetBrains Mono).
+Components that stay: `Meter` (switch to scaleX), `HostRecipeSwitcher`, `PhaseIndicator`, `DeviceModeStrip` (compact), `api.runtimes.stop`, `grouping.ts` (workerOf), `RuntimeDetailPanel` (only Cloud/Unassigned from now on).
+Design tokens exclusively from `lib/colors.ts`; fonts as in the repo (Clash Display, General Sans, JetBrains Mono).

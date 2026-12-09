@@ -80,18 +80,18 @@ async def relay_stuck_event(session: AsyncSession, event: ActivityEvent) -> None
     detail = event.detail or {}
     minutes = int(detail.get("minutes_since_activity") or 0)
     checks = int(detail.get("check_count") or 0)
-    assignee = detail.get("agent_name") or "unbekannt"
+    assignee = detail.get("agent_name") or "unknown"
 
     if lead is not None:
-        addressee = f"**Board-Lead {lead.name}:** bitte pruefen und dem Agenten folgen."
+        addressee = f"**Board-Lead {lead.name}:** please check and follow the agent."
     else:
-        addressee = "**Operator:** keine Board-Lead auf diesem Board — bitte pruefen."
+        addressee = "**Operator:** no board lead on this board — please check."
 
     msg = (
-        f"STUCK-ESKALATION: \"{task.title}\" bei {assignee} — {checks}x "
-        f"Status-Check ohne Fortschritt, letzte Aktivitaet vor {minutes}min. "
-        f"Der Stale-Check hat seine Eskalationsstufe erreicht "
-        f"(Circuit Breaker); automatische Recovery hat nicht gegriffen.\n\n"
+        f"STUCK ESCALATION: \"{task.title}\" with {assignee} — {checks}x "
+        f"status check without progress, last activity {minutes}min ago. "
+        f"The stale check has reached its escalation level "
+        f"(circuit breaker); automatic recovery did not take effect.\n\n"
         f"{addressee}\n\n"
         f"Task-ID: {task.id}"
     )

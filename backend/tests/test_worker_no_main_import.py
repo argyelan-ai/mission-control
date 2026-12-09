@@ -1,27 +1,27 @@
-"""Architektur E Teil 2: der Worker darf app.main NICHT importieren —
-weder beim Modul-Import noch im Boot-Pfad.
+"""Architecture E part 2: the worker must NOT import app.main —
+neither at module import nor in the boot path.
 
-Der Sinn des eigenen Worker-Prozesses ist Prozesstrennung: der komplette
-FastAPI-Rumpf (app = FastAPI(...) + 61 include_router() + CORS/Rate-Limit-
-Middleware + Verticals-Discovery) soll nur in der API laufen. Zieht der
-Worker app.main an, ist die Trennung nichts wert — ein Importfehler in
-irgendeinem Router legt dann wieder beide Prozesse lahm (die Schuld aus
-Teil 1, siehe Docstring in app/worker.py).
+The point of the separate worker process is process separation: the complete
+FastAPI body (app = FastAPI(...) + 61 include_router() + CORS/rate-limit
+middleware + verticals discovery) should only run in the API. If the
+worker pulls in app.main, the separation is worthless — an import error in
+any router would then take down both processes again (the debt from
+part 1, see docstring in app/worker.py).
 
-Geprueft wird dreifach (Rex-Review PR #500, Blocker B2: die Vorversion
-mass ausschliesslich die Import-Zeit und stand gruen, waehrend
-prepare_process() per `from app.main import _seed_*` doch app.main anzog):
+Checked threefold (reviewer review PR #500, blocker B2: the previous version
+measured only the import time and was green while
+prepare_process() pulled in app.main via `from app.main import _seed_*` after all):
 
-1. statisch: die Quelltexte von app/worker.py UND app/background.py
-   enthalten keinen app.main-Import (der Regress sass in background.py —
-   worker.py allein zu pruefen findet ihn prinzipiell nicht),
-2. dynamisch Import-Zeit: nach `import app.worker` ist app.main nicht in
+1. static: the sources of app/worker.py AND app/background.py
+   contain no app.main import (the regression sat in background.py —
+   checking worker.py alone cannot find it in principle),
+2. dynamic import time: after `import app.worker` app.main is not in
    sys.modules,
-3. dynamisch Boot-Pfad: `asyncio.run(prepare_process())` im Subprozess
-   (validate_boot_secrets gestubbt, DB-Zugriffe schlagen fehl — Abbruch
-   wird toleriert, solange kein app.main-Routing geladen wurde) laesst
-   app.main NICHT in sys.modules zurueck. Genau das ist die Eigenschaft,
-   die im Container gilt.
+3. dynamic boot path: `asyncio.run(prepare_process())` in a subprocess
+   (validate_boot_secrets stubbed, DB accesses fail — abort
+   is tolerated as long as no app.main routing was loaded) leaves
+   app.main NOT in sys.modules. Exactly this is the property
+   that holds in the container.
 """
 
 import ast
@@ -46,17 +46,17 @@ def test_worker_and_background_source_have_no_app_main_import():
                 continue
             for m in mods:
                 assert not m.startswith("app.main"), (
-                    f"{rel} importiert '{m}' — der Worker darf app.main "
-                    "nicht anziehen (FastAPI-Rumpf gehoert nur in die API, "
-                    "Architektur E Teil 2). Seed-Helfer leben in app.seeds."
+                    f"{rel} imports '{m}' — the worker must not pull in app.main "
+                    "(the FastAPI body belongs only in the API, "
+                    "architecture E part 2). Seed helpers live in app.seeds."
                 )
 
 
 def test_importing_worker_leaves_app_main_out_of_sys_modules():
-    # Eigener Interpreter: im Testprozess kann app.main schon geladen sein
-    # (conftest/client fixture importiert es fuer die API-Tests). sys.modules
-    # dort zu pruefen waere ein False-Negative/False-Positive — der Subprozess
-    # ist die echte Boot-Situation `python -m app.worker`.
+    # Own interpreter: in the test process app.main may already be loaded
+    # (the conftest/client fixture imports it for the API tests). Checking sys.modules
+    # there would be a false negative/false positive — the subprocess
+    # is the real boot situation `python -m app.worker`.
     code = (
         "import sys, app.worker; "
         "assert 'app.main' not in sys.modules, "
@@ -75,15 +75,15 @@ def test_importing_worker_leaves_app_main_out_of_sys_modules():
 
 
 def test_worker_boot_path_leaves_app_main_out_of_sys_modules():
-    # B2-Kern: der BOOT-PFAD (prepare_process, Bootschritt 1 in worker.run())
-    # darf app.main anziehen — nicht nur der Modul-Import. Hier sass der
-    # Regress (from app.main import _seed_*), den die Vorversion nicht fand.
+    # B2 core: the BOOT PATH (prepare_process, boot step 1 in worker.run())
+    # must not pull in app.main — not only the module import. This is where the
+    # regression sat (from app.main import _seed_*) that the previous version did not find.
     #
-    # validate_boot_secrets wird gestubbt (keine Env im CI); danach brechen
-    # die DB-Seeds real (kein Postgres im Subprozess) — gewollt: egal wo
-    # prepare_process abbricht, darf bis dahin kein app.main-Routing
-    # geladen worden sein. Der Abbruch selbst wird toleriert; only failure
-    # mode ist app.main in sys.modules (bzw. ein Importfehler davor).
+    # validate_boot_secrets is stubbed (no env in CI); after that the
+    # DB seeds break for real (no Postgres in the subprocess) — intended: no matter where
+    # prepare_process aborts, no app.main routing may have been
+    # loaded by then. The abort itself is tolerated; the only failure
+    # mode is app.main in sys.modules (or an import error before that).
     code = (
         "import asyncio, sys\n"
         "import app.worker\n"
@@ -97,32 +97,32 @@ def test_worker_boot_path_leaves_app_main_out_of_sys_modules():
         "assert 'app.main' not in sys.modules, (\n"
         "    'prepare_process() zog app.main an: ' + str(loaded)\n"
         ")\n"
-        # B7 (Rex-Review PR #500, Folgefund 38d1d1b): die Fehlerklasse
-        # "Router-Import zieht in den Worker" kehrte innerhalb dieses PRs
-        # schon einmal zurueck (obsidian_export imports _attachments_root
-        # aus app.routers.memory — 38d1d1b zog den Resolver nach
-        # app.services.fs_roots). app.main bleibt False, solange nur der
-        # Router geladen wird — deshalb die staerkere Eigenschaft: der
-        # Worker-Boot-Pfad laedt GAR KEIN app.routers.*-Modul.
+        # B7 (reviewer review PR #500, follow-up finding 38d1d1b): the error class
+        # "router import pulls into the worker" had already come back once
+        # within this PR (obsidian_export imports _attachments_root
+        # from app.routers.memory — 38d1d1b moved the resolver to
+        # app.services.fs_roots). app.main stays False as long as only the
+        # router is loaded — hence the stronger property: the
+        # worker boot path loads NO app.routers.* module at all.
         "assert not loaded, (\n"
-        "    'prepare_process() zog Router-Module in den Worker: '\n"
+        "    'prepare_process() pulled router modules into the worker: '\n"
         "    + str(loaded)\n"
         ")\n"
-        # N1 (Rex-Review PR #500): Positiv-Sentinel. Bei einem kuenftigen
-        # Fruehabbruch von prepare_process() (z. B. neuer Validation-Guard
-        # vor allen Imports) bliebe `loaded` leer und der Router-Waechter
-        # stille gruen — der Test bewiese dann nur Abwesenheit. Der Sentinel
-        # muss ein Modul sein, das ERST IM BOOT-PFAD geladen wird:
-        # app.seeds wird lazy in prepare_process importiert (background.py:266)
-        # und ist nach `import app.worker` noch NICHT in sys.modules
-        # (gemessen). obsidian_export taugt NICHT — das zieht app.worker
-        # schon beim Modul-Import an. Faellt der Sentinel, ist
-        # prepare_process frueher abgebrochen als der Waechter annimmt und
-        # der Router-Waechter hat nichts bewiesen.
+        # N1 (reviewer review PR #500): positive sentinel. With a future
+        # early abort of prepare_process() (e.g. a new validation guard
+        # before all imports) `loaded` would stay empty and the router guard
+        # silently green — the test would then prove only absence. The sentinel
+        # must be a module that is loaded ONLY IN THE BOOT PATH:
+        # app.seeds is imported lazily in prepare_process (background.py:266)
+        # and is NOT yet in sys.modules after `import app.worker`
+        # (measured). obsidian_export does NOT qualify — it pulls in app.worker
+        # already at module import. If the sentinel fails,
+        # prepare_process aborted earlier than the guard assumes and
+        # the router guard has proven nothing.
         "assert 'app.seeds' in sys.modules, (\n"
-        "    'prepare_process() brach FRUEHER ab als erwartet — der '\n"
-        "    'Router-Waechter oben hat nichts bewiesen (Sentinel-Import '\n"
-        "    'app.seeds fehlt in sys.modules)'\n"
+        "    'prepare_process() aborted EARLIER than expected — the '\n"
+        "    'router guard above has proven nothing (sentinel import '\n"
+        "    'app.seeds missing in sys.modules)'\n"
         ")\n"
     )
     result = subprocess.run(

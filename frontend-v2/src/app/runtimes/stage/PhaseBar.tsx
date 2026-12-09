@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * PhaseBar — der Wechsel-Zustand ersetzt die Aktionen (Spec §2 Zone 4,
- * "Während Wechsel"). Wiederverwendet PhaseIndicator statt einer zweiten
- * evicting→launching→loading-Leiste.
+ * PhaseBar — the switch state replaces the actions (spec §2 zone 4,
+ * "During switch"). Reuses PhaseIndicator instead of a second
+ * evicting→launching→loading bar.
  */
 
 import { C } from "@/lib/colors";

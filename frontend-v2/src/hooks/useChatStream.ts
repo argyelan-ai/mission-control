@@ -25,7 +25,7 @@ import type {
 //
 // A sent message used to appear only once the tailer had polled the transcript
 // (1s interval) and the CLI had written the line — so the operator's own words
-// took over a second to show up, which is what "fühlt sich nicht snappy an"
+// took over a second to show up, which is what the "doesn't feel snappy" complaint
 // was about. The echo renders the bubble locally the instant it is sent and
 // steps aside when the real transcript event lands.
 //
@@ -72,15 +72,15 @@ export interface PendingEcho {
   midTurn?: boolean;
 }
 
-/** Kommandos, deren ERFOLG die Sitzung wegwirft. Ihre Bestaetigung kann per
- *  Definition nicht im Transkript stehen — die CLI legt eine neue Datei an, und
- *  in der taucht die abgeschickte Zeile nie auf. Der Sitzungswechsel selbst IST
- *  hier der Beweis (Operator-Befund 19.08.2026: nach /clear bei Boss stand
- *  "Nicht bestaetigt — Terminal pruefen", obwohl /clear sauber lief).
- *  Bewusst eng gehalten: nur Kommandos, bei denen der Rollover der Zweck ist.
- *  /compact steht NICHT drin - es verdichtet innerhalb derselben Session.
- *  /new: bei kopflosen Agenten oeffnet der Chat-Daemon damit eine neue
- *  ACP-Sitzung (eigene Datei) — derselbe Beweis. */
+/** Commands whose SUCCESS discards the session. By definition their confirmation
+ *  cannot appear in the transcript: the CLI starts a new file, and the sent line
+ *  never shows up in it. The session switch itself IS the proof here (operator
+ *  finding 2026-08-19: after /clear on the lead agent, the chat showed
+ *  "not confirmed, check the terminal" although /clear ran cleanly).
+ *  Deliberately narrow: only commands whose purpose is the rollover.
+ *  /compact is NOT included - it compacts within the same session.
+ *  /new: for headless agents the chat daemon uses it to open a new
+ *  ACP session (its own file) - the same proof. */
 const SESSION_CLEARING_COMMANDS = ["/clear", "/new"];
 
 export function isSessionClearingCommand(text: string): boolean {
@@ -89,13 +89,25 @@ export function isSessionClearingCommand(text: string): boolean {
 }
 
 /** Retires echoes that a session rollover has just ANSWERED: exactly the
- *  session-clearing commands above. Alles andere bleibt unangetastet — ein
- *  Rollover aus anderem Grund (Recycler, Auto-Compact der CLI) darf eine
- *  normale Nachricht nicht faelschlich als zugestellt abhaken (die
- *  Rollover-Haerte aus R14a bleibt damit gewahrt). */
+ *  session-clearing commands above. Everything else stays untouched - a
+ *  rollover for another reason (recycler, CLI auto-compact) must not
+ *  wrongly tick off an ordinary message as delivered (the
+ *  rollover strictness from R14a is thereby preserved). */
 export function retireEchoesAnsweredByRollover(echoes: PendingEcho[]): PendingEcho[] {
   const next = echoes.filter((e) => !isSessionClearingCommand(e.text));
   return next.length === echoes.length ? echoes : next;
+}
+
+/**
+ * Whether a send shows "Sent…" until the agent shows a sign of the turn.
+ * Only a send from rest does: a line sent into a running turn finds the
+ * agent already working — the status says so, and the line waits as a
+ * queued echo. "Sent…" outranks every state, so it would hide the working
+ * agent until the next transcript row (operator finding 29.11.2026: omp
+ * writes a thinking block only when it ends, "Sent…" stood for 40 s+).
+ */
+export function sendAwaitsAnswer(midTurn: boolean): boolean {
+  return !midTurn;
 }
 
 /** Echo states that are simply waiting on something known and expected — no
@@ -155,8 +167,8 @@ export function withdrawPendingEcho(echoes: PendingEcho[], text: string): Pendin
  *
  * This is the bug the operator hit: a message sent while the agent is working is
  * QUEUED by the CLI and reaches the transcript only after the running turn ends.
- * A turn can easily outlast ten seconds, so the timer declared "nicht
- * bestätigt" at a message that was sitting safely in the queue. While the agent
+ * A turn can easily outlast ten seconds, so the timer declared "not
+ * confirmed" at a message that was sitting safely in the queue. While the agent
  * works, echoes read `queued` instead and the clock does not run at all; it
  * resumes once the agent is idle, where an unacknowledged message really is
  * suspicious.
@@ -201,7 +213,7 @@ export function markUnconfirmedEchoes(
 
 /**
  * Takes every queued echo out of the list and hands their texts back, oldest
- * first. Backs the "Zurueckziehen"/"Bearbeiten" buttons: the CLI's "Up" pulls
+ * first. Backs the "Withdraw"/"Edit" buttons: the CLI's "Up" pulls
  * ALL queued messages into its input line at once (queue-operation popAll,
  * live 03.09.2026), so the local copies go together, and the texts go back
  * to the composer in the order they were queued. Returns the identical array
@@ -250,11 +262,11 @@ export interface ChatReducerState {
   index: Map<string, number>;
   state: StateEvent | null;
   usage: UsageEvent | null;
-  /** Der Blick ueber die Schulter: was die CLI gerade auf den Bildschirm
-   *  schreibt, bevor es im Transkript steht. Eigenes Fach, nie Zeitachse —
-   *  eine Vorschau ersetzt die vorige, die echte Antwort loest sie ab, und
-   *  ein ruhender Agent hat keine (eine Waise ohne Antwort waere eine
-   *  Luege). */
+  /** The look over the shoulder: what the CLI is currently writing to the screen
+   *  before it is in the transcript. Its own slot, never part of the timeline -
+   *  a preview replaces the previous one, the real reply supersedes it, and
+   *  an idle agent has none (an orphan without a reply would be a
+   *  lie). */
   preview: PreviewEvent | null;
   /** Bumped every time a `session_changed` event is processed. The hook
    *  watches this to know a history refetch is needed — it can't rely on
@@ -365,14 +377,14 @@ function withoutToolOutput(state: ChatReducerState, toolUseId: string | null): C
  */
 function eventKey(ev: TimelineChatEvent): string {
   if (ev.kind === "tool" && ev.toolUseId) return `tool:${ev.toolUseId}`;
-  /* Die ART gehoert in den Schluessel, nicht nur die uuid: EIN Transkript-
-     Eintrag kann MEHRERE Bloecke tragen (Denken und Antwort in derselben
-     Zeile), und alle erben dieselbe Eintrags-uuid. Ohne die Art galt die
-     Antwort als Dublette des Denkens und wurde verworfen.
-     Live gemessen an dem omp-Transkript eines Agenten (21.08.2026): 10 von 25
-     Eintraegen betroffen — der Agent dachte im Chat sichtbar nach und sagte
-     nie etwas. Claude Code schreibt je Block eine eigene Zeile, deshalb
-     fiel es bis zum ersten fremden Adapter nicht auf. */
+  /* The KIND belongs in the key, not just the uuid: ONE transcript
+     entry can carry SEVERAL blocks (thinking and reply in the same
+     line), and all of them inherit the same entry uuid. Without the kind the
+     reply counted as a duplicate of the thinking and was discarded.
+     Measured live on an agent's omp transcript (2026-08-21): 10 of 25
+     entries affected - the agent visibly thought in the chat and never
+     said anything. Claude Code writes a separate line per block, so
+     it went unnoticed until the first foreign adapter. */
   return `${ev.kind}:${ev.uuid}`;
 }
 
@@ -416,11 +428,11 @@ const CHAT_AT_REST: ReadonlySet<StateEvent["status"]> = new Set(["idle", "task_w
 export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatReducerState {
   switch (event.kind) {
     case "state": {
-      /* Ruht der Agent, gibt es nichts mehr vorzuschauen — was dann noch im
-         Fach stuende, hat das Transkript nie bestaetigt. Der CHAT ruht auch,
-         waehrend nur eine Aufgabe laeuft oder auf ihr Modell wartet
-         (ACP, Review Z3): ein dabei gestoppter Chat-Zug darf nicht als
-         laufend stehen bleiben. */
+      /* When the agent is idle there is nothing left to preview - whatever is
+         still in the slot was never confirmed by the transcript. The CHAT is also idle
+         while only a task is running or waiting for its model
+         (ACP, review Z3): a chat turn stopped in that state must not
+         remain shown as running. */
       const chatAtRest = CHAT_AT_REST.has(event.status);
       return {
         ...state,
@@ -430,22 +442,22 @@ export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatRedu
       };
     }
     case "preview":
-      /* Die Vorschau-Datei und das Transkript sind zwei Dateien ohne
-         gemeinsame Reihenfolge, und der Tailer liest je Takt die Vorschau
-         ZUERST: ein Schnappschuss von Text, der gerade zur festen Zeile wurde,
-         kann NACH dieser Zeile eintreffen — und stand dann als zweite Kopie
-         darunter, bis zur naechsten Vorschau (nach einem Werkzeug: Minuten).
-         Was nicht neuer ist als die neueste feste Zeile seiner Art (Antwort
-         bzw. fertiger Gedanke), hat das Transkript ueberholt (Spec A PR-0,
-         M6; dieselbe Regel wie `seedSequence` und der Aufgaben-Block im
-         Server). Nur Bruecken-Vorschauen — Regeln in `overtakenByTranscript`. */
+      /* The preview file and the transcript are two files with no
+         common ordering, and the tailer reads the preview FIRST on each tick:
+         a snapshot of text that just became a fixed line
+         can arrive AFTER that line - and then stood as a second copy
+         below it until the next preview (after a tool: minutes).
+         Whatever is no newer than the newest fixed line of its kind (reply
+         or finished thought) has been overtaken by the transcript (spec A PR-0,
+         M6; same rule as `seedSequence` and the task block in the
+         server). Bridge previews only - rules in `overtakenByTranscript`. */
       if (overtakenByTranscript(state.events, event)) return state;
       return { ...state, preview: event };
     case "tool_output": {
-      /* Die Ausgabe-Datei und das Transkript sind zwei Dateien ohne
-         gemeinsame Reihenfolge: ein Schnappschuss kann NACH dem Ergebnis
-         eintreffen. Ein fertiges Werkzeug bekommt dann keine Live-Ausgabe
-         mehr — das Ergebnis ist die Wahrheit. */
+      /* The output file and the transcript are two files with no
+         common ordering: a snapshot can arrive AFTER the result.
+         A finished tool then gets no more live output -
+         the result is the truth. */
       const owner = toolFor(state, event.toolUseId);
       if (owner && owner.result != null) return state;
       return { ...state, toolOutputs: { ...state.toolOutputs, [event.toolUseId]: event } };
@@ -458,15 +470,15 @@ export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatRedu
       if (state.todos && event.ts < state.todos.ts) return state;
       return { ...state, todos: event };
     case "session_changed":
-      /* Der VERBRAUCH gehoerte zum alten Gespraech und wird geleert: nach
-         /clear stand der Kontext-Ring sonst weiter auf dem alten Prozentwert,
-         bis der Agent das naechste Mal antwortete — bei einem ruhenden
-         Agenten beliebig lange. Nichts zeigen ist richtig, ein falscher Wert
-         nicht.
+      /* The USAGE belonged to the old conversation and is cleared: after
+         /clear the context ring would otherwise keep showing the old percentage
+         until the agent next replied - for an idle
+         agent, arbitrarily long. Showing nothing is right, a wrong value
+         is not.
 
-         Der ZUSTAND bleibt: er beschreibt den Agenten und sein Terminal, nicht
-         das Transkript. Ein Rollover wechselt die Datei, nicht den Agenten —
-         ihn hier zu leeren erzeugte nur ein Flackern nach "Status unklar". */
+         The STATE stays: it describes the agent and its terminal, not
+         the transcript. A rollover switches the file, not the agent -
+         clearing it here would only produce a flicker after "status unclear". */
       return {
         ...state,
         events: [],
@@ -480,24 +492,24 @@ export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatRedu
         sessionChangedAt: state.sessionChangedAt + 1,
       };
     case "message":
-      /* Die Antwort des Agenten ist das, was die Vorschau angekuendigt hat —
-         ab hier steht sie im Transkript, die Vorschau hat ausgedient. Eine
-         Zeile des OPERATORS beendet nichts: der Agent schreibt ja weiter. */
+      /* The agent's reply is what the preview announced -
+         from here on it is in the transcript, so the preview has served its purpose. A
+         line from the OPERATOR ends nothing: the agent keeps writing. */
       return pushOrReplace(
         event.role === "assistant" ? { ...state, preview: null } : state,
         event,
       );
     case "tool":
-      /* Sein Ergebnis beendet die Live-Ausgabe (die Karte zeigt ab jetzt
-         das Ergebnis selbst). Ein Werkzeugaufruf beendet auch einen
-         laufenden Gedanken: das Modell hat zu Ende gedacht. */
+      /* Its result ends the live output (the card now shows
+         the result itself). A tool call also ends a
+         running thought: the model has finished thinking. */
       return pushOrReplace(
         withoutThought(event.result != null ? withoutToolOutput(state, event.toolUseId) : state),
         event,
       );
     case "thinking":
-      /* Der fertige Gedanke steht ab jetzt im Verlauf — die Live-Zeile hat
-         ausgedient (sonst stuende er zweimal da). */
+      /* The finished thought now lives in the history - the live line has
+         served its purpose (otherwise it would show up twice). */
       return pushOrReplace(withoutThought(state), event);
     case "command":
     case "notification":
@@ -521,36 +533,36 @@ export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatRedu
 }
 
 /**
- * Die Reihenfolge, in der Historie und bereits eingetroffene Live-Ereignisse
- * in den Reducer gehen.
+ * The order in which history and already-arrived live events
+ * go into the reducer.
  *
- * Beide Quellen laufen gleichzeitig an: die Historie ist ein HTTP-Rundlauf,
- * der Live-Strom eine offene Verbindung. Bei einem ARBEITENDEN Agenten
- * schreibt das Transkript im Sekundentakt — trifft eine Live-Zeile ein,
- * bevor die Historie da ist, steht sie allein in der Liste, und die Historie
- * wird danach hinten angehaengt. Der Reducer haengt nur an und sortiert nie
- * (bewusst: Transkript-Zeilen kommen in Schreibreihenfolge). Sichtbar wird
- * das als die neueste Zeile GANZ OBEN, das ganze Gespraech darunter — und
- * der Sprung ans Ende landet dann auf der aeltesten statt der neuesten
- * Nachricht.
+ * Both sources start at the same time: the history is an HTTP round trip,
+ * the live stream an open connection. For a WORKING agent
+ * the transcript is written every second - if a live line arrives
+ * before the history is there, it sits alone in the list, and the history
+ * is appended behind it afterwards. The reducer only appends and never sorts
+ * (deliberately: transcript lines arrive in write order). Visible as
+ * the newest line at the very TOP with the whole conversation below it - and
+ * the jump to the end then lands on the oldest instead of the newest
+ * message.
  *
- * Darum sammelt der Hook Live-Ereignisse, solange die Historie der aktuellen
- * Sitzung noch nicht eingespielt ist, und gibt sie erst DANACH weiter. Das
- * ist auch dann richtig, wenn eine Zeile in beiden Quellen vorkommt (der
- * Tailer setzt beim Verbinden ans Dateiende auf, die Historie liest bis zum
- * Lesezeitpunkt): der Reducer verwirft Doppelte anhand des Schluessels.
+ * So the hook collects live events as long as the history of the current
+ * session has not been seeded yet, and only passes them on AFTERWARDS. That
+ * is also correct when a line appears in both sources (the
+ * tailer attaches at the end of the file when connecting, the history reads up to the
+ * read time): the reducer discards duplicates by key.
  */
 export function seedSequence(
   history: ChatEvent[],
   buffered: ChatEvent[],
 ): ChatEvent[] {
-  /* Vorschau-Zeilen im Puffer sind VOLATIL (replace-me-Slot): die previews/-
-     Datei ueberlebt den Turn, und beim Oeffnen enthielt der Puffer die ganze
-     letzte Antwort nochmal — als Preview UNTER der fertigen Nachricht (die
-     die History schon als message traegt). Genau das war Marks "doppelte
-     Antwort". Was vor/neben der letzten assistant-message liegt, hat das
-     Transkript bestaetigt oder ueberholt: weg. Nur Zeilen, die NACH der
-     letzten Antwort stempeln, koennen noch leben (agent schreibt weiter). */
+  /* Preview lines in the buffer are VOLATILE (replace-me slot): the previews/
+     file survives the turn, and on open the buffer contained the whole
+     last reply again - as a preview BELOW the finished message (which
+     the history already carries as a message). That was exactly the operator's "double
+     reply". Whatever lies before/next to the last assistant message has been
+     confirmed or overtaken by the transcript: drop it. Only lines stamped AFTER the
+     last reply can still be alive (the agent keeps writing). */
   let lastAssistantAt: number | null = null;
   for (let i = history.length - 1; i >= 0; i--) {
     const ev = history[i];
@@ -562,34 +574,34 @@ export function seedSequence(
   const stale = (ev: ChatEvent): boolean => {
     if (ev.kind !== "preview") return false;
     if (lastAssistantAt == null) return false;
-    // Zeitpunkte, nicht Zeichenketten: "…05.500Z" sortiert als Text VOR
-    // "…05Z". Ohne lesbaren Zeitstempel nicht als veraltet erkennbar —
-    // behalten (der live slot ersetzt sich selbst; schlimmstenfalls eine
-    // Zeile zu viel, nie eine fehlende laufende Antwort).
+    // Points in time, not strings: "...05.500Z" sorts as text BEFORE
+    // "...05Z". Without a readable timestamp it cannot be recognised as stale -
+    // keep it (the live slot replaces itself; at worst one
+    // line too many, never a missing running reply).
     const at = instant((ev as { ts?: string | null }).ts);
     return at != null && at <= lastAssistantAt;
   };
   return [...history, ...buffered.filter((ev) => !stale(ev))];
 }
 
-/** Abstand zwischen "die CLI hat den Befehl angenommen" und "sie hat ihn
- *  angewendet und die Datei geschrieben". Grosszuegig gewaehlt: ein zu
- *  frueher zweiter Abruf kostet nur einen Rundlauf, ein zu spaeter laesst den
- *  Chip laenger falsch stehen. */
+/** Gap between "the CLI accepted the command" and "it applied it
+ *  and wrote the file". Chosen generously: a second fetch that is too
+ *  early costs only a round trip, one that is too late leaves the
+ *  chip wrong for longer. */
 const MODEL_SETTLE_MS = 2000;
 
-/** Eine einzige leere Liste statt eines frischen `[]` je Rendern — sonst
- *  wechselt die Kennung bei jedem Durchlauf und jedes `useMemo` darauf
- *  rechnet umsonst neu. */
+/** A single empty list instead of a fresh `[]` per render - otherwise the
+ *  identity changes on every pass and every `useMemo` depending on it
+ *  recomputes for nothing. */
 const EMPTY_RUNS: SubagentRun[] = [];
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
 
 export interface UseChatStreamResult {
   events: TimelineChatEvent[];
-  /** Die Subagenten-Laeufe DIESER Sitzung — Handshake-Wert aus dem
-   *  History-Abruf, kein Live-Wert (siehe `read_history` im Backend). Leer
-   *  bei aelteren Backends und bei jedem Harness ohne eigenes Layout. */
+  /** The subagent runs of THIS session - handshake value from the
+   *  history fetch, not a live value (see `read_history` in the backend). Empty
+   *  on older backends and for every harness without its own layout. */
   subagentRuns: SubagentRun[];
   state: StateEvent | null;
   usage: UsageEvent | null;
@@ -624,10 +636,10 @@ export interface UseChatStreamResult {
    *  withdrawn nor edited in the chat, only in the terminal. */
   withdrawQueued: () => string[];
   /** True from a send until the transcript shows any sign of life (a state
-   *  change, a tool call, a message). Drives the honest "Gesendet…" line. */
+   *  change, a tool call, a message). Drives the honest "Sent…" line. */
   awaitingResponse: boolean;
-  /** Die Live-Vorschau aus dem Terminal, solange der Agent schreibt und das
-   *  Transkript die Antwort noch nicht traegt. Render AFTER `pendingEchoes`. */
+  /** The live preview from the terminal while the agent is writing and the
+   *  transcript does not yet carry the reply. Render AFTER `pendingEchoes`. */
   preview: PreviewEvent | null;
   /** The agent's newest todo snapshot, or `null` (none written yet, an older
    *  backend, or a fresh session). */
@@ -655,26 +667,26 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
   const [pendingEchoes, setPendingEchoes] = useState<PendingEcho[]>([]);
   const [awaitingResponse, setAwaitingResponse] = useState(false);
   const echoSeqRef = useRef(0);
-  /* Welche Sitzung zuletzt eingespeist wurde — Grundlage dafuer, einen
-     Sitzungswechsel zu erkennen, den der Live-Strom verpasst hat. */
+  /* Which session was seeded last - basis for detecting a
+     session switch that the live stream missed. */
   const seededSessionIdRef = useRef<string | null>(null);
-  /* WANN zuletzt eingespeist wurde. Frueher haing der Waechter an der
-     Sitzungs-ID: eine frische Antwort mit DERSELBEN ID wurde verworfen.
-     Genau die ist aber der einzige Lueckenfueller, wenn der Strom weg war
-     (iOS killt SSE im Hintergrund; der Tailer laeuft mit fortlaufendem
-     Offset weiter, die Ereignisse dieser Zeit erreichen den Client nie).
-     Sichtbar als: Handy sperren, entsperren, und der Chat steht fuer immer
-     auf dem alten Stand. `pushOrReplace` ist fuer bekannte Schluessel
-     idempotent, erneutes Einspeisen kostet also nur Arbeit, nie Richtigkeit. */
+  /* WHEN seeding last happened. Previously the guard hinged on the
+     session ID: a fresh reply with the SAME ID was discarded.
+     But that is exactly the only gap filler when the stream was gone
+     (iOS kills SSE in the background; the tailer keeps running with a continuing
+     offset, the events of that time never reach the client).
+     Visible as: lock the phone, unlock it, and the chat stays frozen
+     at the old state forever. `pushOrReplace` is idempotent for known keys,
+     so seeding again costs only work, never correctness. */
   const seededAtRef = useRef(0);
   const hasSeededRef = useRef(false);
-  /* Live-Zeilen, die vor der ersten Historien-Antwort eintreffen — siehe
+  /* Live lines that arrive before the first history response - see
      `seedSequence`. */
-  /* Preview-Zeilen warten hier jetzt MIT (ruhiger Erst-Aufbau) — darum
-     breiter als TimelineChatEvent. */
+  /* Preview lines now wait here too (calm initial build), hence
+     wider than TimelineChatEvent. */
   const liveBufferRef = useRef<(TimelineChatEvent | PreviewEvent | ToolOutputEvent)[]>([]);
-  /* Laufende Wiederhol-Timer (agent_starting), damit sie beim Verlassen
-     sterben statt an den vorigen Agenten zu senden. */
+  /* Running retry timers (agent_starting), so that they die on leaving
+     instead of sending to the previous agent. */
   const retryTimersRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
@@ -687,37 +699,37 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
 
   const queryEnabled = enabled && !!agentId;
 
-  /* Diese Abfrage traegt den GANZEN Gespraechsverlauf — sie darf nicht als
-     billiger Listen-Abruf behandelt werden. Ohne eigene Angaben erbte sie die
-     globalen Vorgaben (`providers.tsx`: staleTime 5 s, refetchOnWindowFocus
-     true) und lud damit bei JEDEM Fokuswechsel neu, auch ohne dass irgendetwas
-     passiert war (Messung 18.09.2026: 2 von 5 Abrufen waren reine
-     Fokus-Refetches bei null Bedienung).
+  /* This query carries the WHOLE conversation history - it must not be
+     treated as a cheap list fetch. Without its own settings it inherited the
+     global defaults (`providers.tsx`: staleTime 5 s, refetchOnWindowFocus
+     true) and so reloaded on EVERY focus change, even when nothing
+     had happened (measured 2026-09-18: 2 of 5 fetches were pure
+     focus refetches with zero interaction).
 
-     `staleTime: Infinity` ist hier korrekt und nicht bloss sparsam: Jeder
-     Anlass, der wirklich frische Daten braucht, hat seinen EIGENEN Ausloeser —
-     Mount und Agentenwechsel (queryKey), `session_changed` (Rollover),
-     `/model` (Faehigkeiten), und der Wiederaufbau des Live-Stroms
-     (`onReconnect` unten, der einzige Fall, in dem das Backend Ereignisse
-     verschluckt hat: der Tailer steigt am Dateiende ein und spielt nichts nach).
+     `staleTime: Infinity` is correct here and not merely frugal: every
+     occasion that really needs fresh data has its OWN trigger -
+     mount and agent switch (queryKey), `session_changed` (rollover),
+     `/model` (capabilities), and the rebuild of the live stream
+     (`onReconnect` below, the only case in which the backend swallowed events:
+     the tailer attaches at the end of the file and replays nothing).
 
-     Merken: Ein pauschales `refetchOnWindowFocus: false` OHNE diesen
-     Reconnect-Refetch war schon einmal der Fehler — das Transkript blieb nach
-     "Handy sperren, entsperren" dauerhaft auf dem alten Stand (`seededAtRef`).
-     Die Fokus-Vorgabe faellt hier nur weg, weil der Reconnect sie praezise
-     ersetzt.
+     Remember: a blanket `refetchOnWindowFocus: false` WITHOUT this
+     reconnect refetch was once the bug - the transcript stayed on the old state
+     permanently after "lock the phone, unlock it" (`seededAtRef`).
+     The focus default is dropped here only because the reconnect replaces it
+     precisely.
 
-     `refetchOnMount: "always"` schliesst die Luecke, die `staleTime: Infinity`
-     sonst reissen wuerde: Beim Verlassen eines Agenten wird dessen Tailer
-     abgeraeumt (`TailerManager.release` cancelt die Aufgabe), beim Zurueck-
-     kommen frisch am DATEIENDE aufgesetzt (`acquire` setzt den Start auf
-     `path.stat().st_size`) — alles, was in der Zwischenzeit geschrieben wurde,
-     kommt nie ueber den Strom. Die Historie ist die einzige Quelle dafuer.
-     Ohne dieses Neuladen zeigte ein zurueckgeholter Agent seinen Verlauf von
-     vor dem Wechsel dauerhaft, obwohl seither ein ganzes Gespraech lief
-     (Messung 18.09.2026: Schritt 7 der Harness blieb bei 2 Abrufen). Beim
-     ERSTEN Oeffnen kostet das nichts — der Cache ist dann leer, es bleibt bei
-     genau einem Abruf. */
+     `refetchOnMount: "always"` closes the gap that `staleTime: Infinity`
+     would otherwise tear open: when leaving an agent its tailer
+     is cleaned up (`TailerManager.release` cancels the task), and when coming back
+     it is attached fresh at the END OF THE FILE (`acquire` sets the start to
+     `path.stat().st_size`) - everything written in the meantime
+     never arrives over the stream. The history is the only source for it.
+     Without this reload a returned agent permanently showed its history from
+     before the switch, although a whole conversation had run since
+     (measurement 2026-09-18: step 7 of the harness stayed at 2 fetches). On the
+     FIRST open this costs nothing - the cache is empty then, it stays at
+     exactly one fetch. */
   const historyQuery = useQuery({
     queryKey: ["chat-history", agentId],
     queryFn: () => api.chat.history(agentId as string),
@@ -733,10 +745,10 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     if (seededAtRef.current === historyQuery.dataUpdatedAt) return;
     seededAtRef.current = historyQuery.dataUpdatedAt;
 
-    /* Ein Sitzungswechsel, den der Live-Strom nicht mitbekommen hat (er lag
-       waehrenddessen tot — Hintergrund-Tab, gesperrtes Handy). Ohne dieses
-       Leeren stuenden zwei fremde Gespraeche ohne Trenner untereinander, als
-       waere es eines. */
+    /* A session switch that the live stream did not notice (it was dead
+       meanwhile - background tab, locked phone). Without this
+       clearing, two unrelated conversations would stand one below the other without a separator, as if
+       they were one. */
     if (hasSeededRef.current && seededSessionIdRef.current !== data.session.sessionId) {
       dispatch({ kind: "session_changed" });
     }
@@ -750,9 +762,9 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     if (data.todos) dispatch(data.todos);
   }, [historyQuery.data, historyQuery.dataUpdatedAt]);
 
-  /* Faellt der Historien-Abruf aus, duerfen die gepufferten Live-Zeilen nicht
-     im Puffer verhungern — sonst waere aus einer falschen Reihenfolge ein
-     leerer Chat geworden. Lieber unsortiert zeigen als gar nichts. */
+  /* If the history fetch fails, the buffered live lines must not
+     starve in the buffer - otherwise a wrong order would have become
+     an empty chat. Better to show them unsorted than nothing at all. */
   useEffect(() => {
     if (!historyQuery.isError || hasSeededRef.current) return;
     hasSeededRef.current = true;
@@ -767,7 +779,7 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
       ...prev,
       { id: `echo-${echoSeqRef.current}`, text, sentAt: Date.now(), status: "pending", midTurn },
     ]);
-    setAwaitingResponse(true);
+    setAwaitingResponse(sendAwaitsAnswer(midTurn));
   }, []);
 
   const echoFailed = useCallback((text: string) => {
@@ -803,10 +815,10 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
       return alreadyRetried ? prev : markEchoStarting(prev, text);
     });
     if (alreadyRetried) return;
-    /* Der Handle wird gemerkt und beim Verlassen geloescht. Ohne das lief der
-       Timer nach einem Agentenwechsel weiter (ChatView ist auf die Agenten-ID
-       gekeyt, montiert also neu) und schickte 10 s spaeter doch noch an den
-       VORIGEN Agenten — samt Fehler-Toast ohne sichtbaren Bezug. */
+    /* The handle is remembered and cleared on leaving. Without that the
+       timer kept running after an agent switch (ChatView is keyed on the agent ID,
+       so it remounts) and 10 s later still sent to the
+       PREVIOUS agent - with an error toast that has no visible connection. */
     const handle = window.setTimeout(() => {
       retryTimersRef.current.delete(handle);
       setPendingEchoes((prev) => markEchoRetried(prev, text));
@@ -834,10 +846,10 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
     if (!data) return;
     for (const ev of data.events) {
       if (ev.kind === "message" && ev.role === "user") reconcileEcho(ev.text, true);
-      // Ein getippter Slash-Befehl kommt als `command` zurueck, nicht als
-      // Nachricht — sein Echo wurde darum nie abgeraeumt und stand nach 10 s
-      // dauerhaft als "Nicht bestaetigt" da. Betrifft auch die Modell-Auswahl
-      // im Dropdown: sie sendet `/model <name>` durch denselben Weg.
+      // A typed slash command comes back as `command`, not as a
+      // message - so its echo was never cleared and after 10 s stood
+      // permanently as "not confirmed". This also affects the model choice
+      // in the dropdown: it sends `/model <name>` through the same path.
       if (ev.kind === "command") reconcileEcho(ev.command, true);
     }
   }, [historyQuery.data, reconcileEcho]);
@@ -862,31 +874,31 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
 
   const onSSEEvent = useCallback(
     (eventName: string, data: Record<string, unknown>) => {
-      /* Der Keepalive ist der EINZIGE Verkehr auf einem ruhenden Agenten.
-         Ohne ihn blieb `connected` false, bis zufaellig etwas passierte —
-         und die Statuszeile behauptete solange "Status unklar". Er traegt
-         keine Nutzlast, beruehrt also den Reducer nicht. */
+      /* The keepalive is the ONLY traffic on an idle agent.
+         Without it `connected` stayed false until something happened by chance -
+         and the status line claimed "status unclear" meanwhile. It carries
+         no payload, so it does not touch the reducer. */
       if (eventName === "ping") { setConnected(true); return; }
       if (eventName !== "chat_event") return;
       setConnected(true);
       const ev = data as unknown as ChatEvent;
-      /* Zeitachsen-Zeilen warten, solange die Historie der aktuellen Sitzung
-         noch nicht eingespeist ist — sonst stuende die neueste Zeile ueber
-         dem ganzen Gespraech (siehe `seedSequence`). Zustand, Verbrauch und
-         der Sitzungswechsel selbst sind keine Zeitachsen-Zeilen und gelten
-         sofort: sie ordnen nichts ein, sie ersetzen ein Anzeigefach. */
+      /* Timeline lines wait as long as the history of the current session
+         has not been seeded yet - otherwise the newest line would stand above
+         the whole conversation (see `seedSequence`). State, usage and
+         the session switch itself are not timeline lines and apply
+         immediately: they order nothing, they replace a display slot. */
       const isTimeline =
         ev.kind === "message" || ev.kind === "tool" ||
         ev.kind === "thinking" || ev.kind === "command" ||
         ev.kind === "notification";
-      /* Vorschau-Zeilen warten MIT: vor dem Seed dispatchte previews liessen
-         den Vorschau-Block zusaetzlich zum Zeitachsen-Aufbau (30 Eintraege,
-         dann der Rest) bereits waehrend des ersten Layouts wachsen und
-         springen — das "flackert extrem" beim Oeffnen (Mark, 14.09.2026).
-         Nach dem Seed entscheidet seedSequence, welche davon ueberhaupt noch
-         leben (die letzte Antwort ist dann schon als message da). */
-      /* Live-Werkzeugausgabe wartet ebenso: erst mit der Historie weiss der
-         Reducer, ob ihr Werkzeug schon fertig ist (dann ist sie veraltet). */
+      /* Preview lines wait too: previews dispatched before the seed let
+         the preview block grow and jump during the first layout, in addition to the
+         timeline build (30 entries, then the rest) -
+         the "flickers badly" on open (operator, 2026-09-14).
+         After the seed, seedSequence decides which of them are still
+         alive (the last reply is then already there as a message). */
+      /* Live tool output waits likewise: only with the history does the
+         reducer know whether its tool is already finished (then it is stale). */
       if ((isTimeline || ev.kind === "preview" || ev.kind === "tool_output") && !hasSeededRef.current) {
         liveBufferRef.current.push(ev);
       } else {
@@ -895,19 +907,19 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
       if (ev.kind === "message" && ev.role === "user") reconcileEcho(ev.text);
       if (ev.kind === "command") {
         reconcileEcho(ev.command);
-        /* Ein Modellwechsel aendert die `settings.json` des Agenten — und
-           genau daraus liest `capabilities.model` den Wert fuer den Chip.
-           Ohne erneutes Lesen zeigte er weiter das alte Modell, bis zufaellig
-           etwas anderes einen Abruf ausloeste; bei einem ruhenden Agenten
-           also beliebig lange (Operator-Befund 22.08.2026).
+        /* A model switch changes the agent's `settings.json` - and
+           `capabilities.model` reads the chip value from exactly that.
+           Without re-reading it kept showing the old model until something
+           else happened to trigger a fetch; for an idle agent
+           that means arbitrarily long (operator finding 2026-08-22).
 
-           Zweimal gelesen, nicht geraten: sofort, und einmal nach einer
-           kurzen Weile. Der Befehl steht im Transkript, sobald die CLI die
-           EINGABE angenommen hat — die Datei schreibt sie erst, wenn sie den
-           Wechsel ANWENDET. Der zweite Abruf deckt diesen Abstand ab.
-           Angezeigt wird immer nur, was gelesen wurde: bleibt die CLI
-           laenger haengen, steht kurz der alte Wert da — nie ein erfundener
-           neuer. */
+           Read twice, not guessed: immediately, and once after a
+           short while. The command is in the transcript as soon as the CLI has
+           accepted the INPUT - it writes the file only when it APPLIES
+           the switch. The second fetch covers this gap.
+           Only what was read is ever displayed: if the CLI stays stuck
+           for longer, the old value briefly shows - never an invented
+           new one. */
         if (/^\/model\b/.test(ev.command)) {
           historyQuery.refetch();
           const handle = window.setTimeout(() => {
@@ -917,13 +929,13 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
           retryTimersRef.current.add(handle);
         }
       }
-      // Ein Sitzungswechsel beantwortet genau die Kommandos, die ihn ausloesen
-      // (/clear) — ihre Bestaetigung kaeme sonst nie, weil das alte Transkript
-      // weg ist und das neue leer startet.
+      // A session switch answers exactly the commands that trigger it
+      // (/clear) - their confirmation would otherwise never come, because the old transcript
+      // is gone and the new one starts empty.
       if (ev.kind === "session_changed") {
         setPendingEchoes((prev) => retireEchoesAnsweredByRollover(prev));
       }
-      // Any sign the agent processed the turn ends the "Gesendet…" line. A
+      // Any sign the agent processed the turn ends the "Sent…" line. A
       // `usage` frame alone doesn't count — it can arrive for the previous turn.
       if (
         ev.kind === "state" || ev.kind === "tool" || ev.kind === "thinking" ||
@@ -945,13 +957,13 @@ export function useChatStream(agentId: string | null, enabled = true): UseChatSt
 
   const onSSEError = useCallback(() => setConnected(false), []);
 
-  /* Der einzige verbliebene Anlass, die Historie neu zu laden, ohne dass der
-     Operator etwas getan hat — und der einzige, der ihn rechtfertigt: Beim
-     Wiederaufbau des Stroms ist das Backend bereits weitergelaufen. Ein
-     frischer Tailer steigt am DATEIENDE ein und spielt nichts nach (siehe
-     `acquire` in transcript_chat.py), ein zweiter Client an derselben Datei
-     bekommt nur den zwischengespeicherten Zustand. Alles, was waehrend des
-     Ausfalls geschah, ist allein ueber die Historie zurueckzuholen. */
+  /* The only remaining reason to reload the history without the
+     operator having done anything - and the only one that justifies it: when
+     the stream is rebuilt the backend has already moved on. A
+     fresh tailer attaches at the END OF THE FILE and replays nothing (see
+     `acquire` in transcript_chat.py), a second client on the same file
+     only gets the cached state. Everything that happened during the
+     outage can only be recovered through the history. */
   const onSSEReconnect = useCallback(() => {
     historyQuery.refetch();
   }, [historyQuery]);

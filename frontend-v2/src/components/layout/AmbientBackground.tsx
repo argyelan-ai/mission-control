@@ -5,13 +5,13 @@ import { C, alpha } from "@/lib/colors";
 /**
  * AmbientBackground — v3.1
  *
- * Ruhige, dunkle Bühne: ein dezenter Helligkeits-Schleier oben links für Tiefe,
- * dazu feine Grain-Textur gegen digitalen Flach-Look. Kein Raster, keine
- * Muster — der Fokus gehört dem Inhalt. Rein dekorativ (aria-hidden).
+ * Calm, dark stage: a subtle brightness veil at the top left for depth,
+ * plus a fine grain texture against a digitally flat look. No grid, no
+ * patterns — the focus belongs to the content. Purely decorative (aria-hidden).
  *
- * System A: der frühere Helligkeits-Schleier war reine Dekor-Buntheit und damit ein
- * Fremdkörper — Farbe bedeutet im Cockpit nur noch Status. Die Tiefenwirkung
- * bleibt, sie läuft jetzt über Helligkeit (achromatisches Weiss) statt Farbton.
+ * System A: the earlier brightness veil was pure decorative colourfulness and thus a
+ * foreign body — colour in the cockpit now only means status. The depth effect
+ * stays, it now runs via brightness (achromatic white) instead of hue.
  */
 export function AmbientBackground() {
   return (
@@ -19,7 +19,7 @@ export function AmbientBackground() {
       aria-hidden
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
     >
-      {/* Ein einziger, ruhiger Helligkeits-Schleier — Tiefe ohne Farbe, ohne Glow */}
+      {/* A single, calm brightness veil — depth without colour, without glow */}
       <div
         className="absolute inset-0"
         style={{

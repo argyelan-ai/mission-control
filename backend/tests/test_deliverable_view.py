@@ -757,15 +757,15 @@ async def test_view_token_is_never_a_session_token(auth_client, zone):
 
 @pytest.mark.asyncio
 async def test_urls_with_spaces_and_unicode_round_trip(auth_client, zone):
-    board_id, task_id, deliverable_id = await _seed(path="/deliverables/{task}/my site/Über uns.html")
+    board_id, task_id, deliverable_id = await _seed(path="/deliverables/{task}/my site/Über uns.html")  # lang-de-ok: German test data
     folder = zone / str(task_id) / "my site"
     folder.mkdir(parents=True)
-    (folder / "Über uns.html").write_text("<p>hallo</p>")
+    (folder / "Über uns.html").write_text("<p>hallo</p>")  # lang-de-ok: German test data
 
     resp = await _mint(auth_client, board_id, task_id, deliverable_id)
     assert resp.status_code == 200, resp.text
     url = resp.json()["url"]
-    assert url.endswith("/" + quote("Über uns.html"))
+    assert url.endswith("/" + quote("Über uns.html"))  # lang-de-ok: German test data
 
     page = await _anon_get(auth_client, url)
     assert page.status_code == 200

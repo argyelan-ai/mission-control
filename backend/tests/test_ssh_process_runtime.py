@@ -194,8 +194,8 @@ async def test_state_unknown_when_pgrep_itself_errors():
 
 @pytest.mark.asyncio
 async def test_state_unknown_without_any_handle():
-    """Ohne Handle ist der Zustand unbeobachtbar — nicht "ready", nicht
-    "stopped". Der Satz sagt, was fehlt."""
+    """Without a handle the state is unobservable — not "ready", not
+    "stopped". The sentence says what is missing."""
     probe = AsyncMock(return_value=True)
     with patch.object(runtime_manager, "_probe_http", probe):
         state = await runtime_manager.get_runtime_state(
@@ -203,8 +203,8 @@ async def test_state_unknown_without_any_handle():
         )
     assert state["state"] == "unknown"
     assert state["container_status"] == "unconfigured"
-    assert "beweist nichts" in state["state_message"]
-    # Ein antwortender Port darf daran nichts ändern — er wird nicht gefragt.
+    assert "proves nothing" in state["state_message"]
+    # A responding port must not change anything here — it is not asked.
     probe.assert_not_awaited()
 
 
@@ -239,7 +239,7 @@ async def test_start_is_idempotent_when_already_ready():
         result = await runtime_manager._start_runtime_impl(_rt(), host=_host())
 
     assert result["ok"] is True
-    assert "läuft bereits" in result["message"]
+    assert "already running" in result["message"]
     assert all("nohup" not in c for c in calls)
 
 
@@ -249,7 +249,7 @@ async def test_start_is_idempotent_while_still_warming():
             patch.object(runtime_manager, "_probe_http", AsyncMock(return_value=False)):
         result = await runtime_manager._start_runtime_impl(_rt(), host=_host())
     assert result["ok"] is True
-    assert "startet bereits" in result["message"]
+    assert "already starting" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -388,7 +388,7 @@ async def test_stop_fails_when_the_process_survives():
         result = await runtime_manager.stop_runtime(_rt(), host=_host())
 
     assert result["ok"] is False
-    assert "läuft nach dem Stop-Befehl weiter" in result["message"]
+    assert "keeps running after the stop command" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -441,22 +441,22 @@ async def test_restart_aborts_when_the_stop_failed():
     start.assert_not_awaited()
 
 
-# ── Handle: Prozessname ODER Containername ───────────────────────────────────
+# ── Handle: process name OR container name ───────────────────────────────────
 #
-# Vorfall 03.09.2026: ein Rezept-Start hat zuerst das laufende Modell verdrängt
-# und den Speicher geleert — und ERST DANACH gemeldet, dass die Runtime kein
-# Handle hat. Ergebnis: altes Modell tot, neues nie gestartet. Die zwei Tests
-# unten sind der Regressionsschutz dafür; der Rest deckt den Containernamen als
-# gleichwertiges Handle ab (viele Startskripte starten in Wahrheit Container).
+# Incident 03.09.2026: a recipe start first displaced the running model
+# and emptied the memory — and ONLY AFTERWARDS reported that the runtime has no
+# handle. Result: old model dead, new one never started. The two tests
+# below are the regression guard for that; the rest covers the container name as an
+# equivalent handle (many start scripts actually start containers).
 
 
 @pytest.mark.asyncio
 async def test_start_checks_preconditions_before_evicting_the_box():
-    """REGRESSION: ohne Handle darf NICHTS angefasst werden.
+    """REGRESSION: without a handle NOTHING may be touched.
 
-    Kein ``ensure_exclusive_host`` (das laufende Modell lebt weiter), kein
-    ``host_memory_prep`` und kein Startversuch — der Fehler stand von Anfang
-    an fest und wird gemeldet, bevor der erste Eingriff passiert.
+    No ``ensure_exclusive_host`` (the running model lives on), no
+    ``host_memory_prep`` and no start attempt — the error was certain from the very
+    start and is reported before the first intervention happens.
     """
     seen = {"evict": 0, "prep": 0, "switching": 0, "impl": 0}
 
@@ -507,8 +507,8 @@ async def test_start_without_a_launch_command_also_stops_before_eviction():
 
 
 def test_preflight_leaves_other_runtime_types_alone():
-    """Nur Host-Engines haben diese Vorbedingung — ein Docker-Start wird über
-    das Label wiedergefunden und braucht kein eigenes Handle."""
+    """Only host engines have this precondition — a Docker start is found again via
+    the label and needs no handle of its own."""
     docker_rt = {"runtime_type": "vllm_docker", "launch_command": "", "process_name": None}
     assert runtime_manager.ssh_process_start_preflight(docker_rt) is None
     assert runtime_manager.ssh_process_start_preflight(_rt()) is None
@@ -516,9 +516,9 @@ def test_preflight_leaves_other_runtime_types_alone():
 
 @pytest.mark.asyncio
 async def test_handle_running_asks_pgrep_and_docker_in_one_command():
-    """Ein Name, ein SSH-Befehl, beide Prüfarten: ``process_name`` ist das
-    generische Handle-Feld, aus dem Feldnamen wird nicht auf die Art
-    geschlossen (Entscheid 03.09.2026)."""
+    """One name, one SSH command, both kinds of check: ``process_name`` is the
+    generic handle field, the kind is not inferred from the field
+    name (decision 03.09.2026)."""
     calls = []
 
     async def handler(cmd, **kw):
@@ -538,15 +538,15 @@ async def test_handle_running_asks_pgrep_and_docker_in_one_command():
 
 @pytest.mark.asyncio
 async def test_a_container_name_in_the_process_name_field_is_checked_too():
-    """DER ENTSCHEIDENDE FALL: im Katalog steht ein CONTAINER-Name im Feld
-    ``process_name``. ``pgrep`` findet ihn nie — der Docker-Zweig desselben
-    Befehls muss ihn finden."""
+    """THE DECISIVE CASE: the catalog has a CONTAINER name in the field
+    ``process_name``. ``pgrep`` never finds it — the Docker branch of the same
+    command must find it."""
     calls = []
 
     async def handler(cmd, **kw):
         calls.append(cmd)
-        # Shell-Semantik des Befehls: pgrep trifft nicht, docker inspect sagt
-        # true → der Gesamtbefehl endet mit 0.
+        # Shell semantics of the command: pgrep does not match, docker inspect says
+        # true → the overall command ends with 0.
         return ("", "", 0)
 
     with _ssh(handler):
@@ -561,8 +561,8 @@ async def test_a_container_name_in_the_process_name_field_is_checked_too():
 
 @pytest.mark.asyncio
 async def test_a_docker_runtime_is_anchored_by_its_container_name():
-    """Ein Container ist kein Prozess — für Docker-Engines wird nur der
-    Container gefragt, nicht zusätzlich die Prozesstabelle."""
+    """A container is not a process — for Docker engines only the
+    container is asked, not additionally the process table."""
     calls = []
 
     async def handler(cmd, **kw):
@@ -590,12 +590,12 @@ async def test_a_stopped_container_is_not_running():
 
 
 def test_anchor_names_per_engine():
-    """Die eine Stelle, die sagt, woran eine Runtime erkennbar ist."""
+    """The one place that says how a runtime is recognised."""
     assert runtime_manager.runtime_anchor_names(
         {"runtime_type": "vllm_docker", "container_name": "engine-head"}
     ) == ["engine-head"]
-    # Ohne Containernamen kein Anker — Cloud- und lokale Runtimes behalten
-    # damit die reine Port-Probe.
+    # Without a container name there is no anchor — cloud and local runtimes keep
+    # the plain port probe.
     assert runtime_manager.runtime_anchor_names({"runtime_type": "vllm_docker"}) == []
     assert runtime_manager.runtime_anchor_names(_rt()) == ["ds4-server"]
     assert runtime_manager.runtime_anchor_names({"runtime_type": "cloud"}) == []
@@ -603,7 +603,7 @@ def test_anchor_names_per_engine():
 
 @pytest.mark.asyncio
 async def test_handle_running_is_false_when_neither_kind_matches():
-    """Exit 1 = weder ein Prozess noch ein laufender Container dieses Namens."""
+    """Exit 1 = neither a process nor a running container of this name."""
     with _ssh(lambda cmd, **kw: ("", "", 1)):
         running = await runtime_manager.anchor_running(
             _rt(process_name=None, container_name="engine-box"), host=_host()
@@ -613,8 +613,8 @@ async def test_handle_running_is_false_when_neither_kind_matches():
 
 @pytest.mark.asyncio
 async def test_handle_running_raises_when_the_check_itself_errors():
-    """Alles über Exit 1 ist ein Fehler der Prüfung, kein „läuft nicht" —
-    sonst hielte eine kaputte Prüfung eine volle Box für frei."""
+    """Anything above exit 1 is an error of the check, not a "not running" —
+    otherwise a broken check would consider a full box free."""
     with _ssh(lambda cmd, **kw: ("", "bad option", 2)), pytest.raises(RuntimeError):
         await runtime_manager.anchor_running(
             _rt(process_name=None, container_name="engine-box"), host=_host()
@@ -623,7 +623,7 @@ async def test_handle_running_raises_when_the_check_itself_errors():
 
 @pytest.mark.asyncio
 async def test_handle_running_checks_every_configured_name():
-    """Sind beide Felder gesetzt, genügt EIN Treffer — je Name ein Befehl."""
+    """If both fields are set, ONE hit suffices — one command per name."""
     calls = []
 
     async def handler(cmd, **kw):
@@ -653,14 +653,14 @@ async def test_state_uses_the_container_handle_when_no_process_name_is_set():
 
 @pytest.mark.asyncio
 async def test_stop_falls_back_to_both_kinds_for_one_handle():
-    """Spiegelbild der Prüfung: derselbe Name kann ein Prozess ODER ein
-    Container sein, also beendet der Rückfall beides."""
+    """Mirror image of the check: the same name can be a process OR a
+    container, so the fallback ends both."""
     calls = []
 
     async def handler(cmd, **kw):
         calls.append(cmd)
         if cmd.startswith("pgrep"):
-            return ("", "", 1)  # Verifikation: nichts mehr da
+            return ("", "", 1)  # verification: nothing left
         return ("", "", 0)
 
     with _ssh(handler):
@@ -677,7 +677,7 @@ async def test_stop_falls_back_to_both_kinds_for_one_handle():
 
 @pytest.mark.asyncio
 async def test_start_verifies_a_container_handle_after_the_launch():
-    alive = iter([1, 0])  # vor dem Start weg, danach da
+    alive = iter([1, 0])  # gone before the start, there afterwards
 
     async def handler(cmd, **kw):
         if cmd.startswith("pgrep"):
@@ -770,7 +770,7 @@ async def test_start_is_aborted_when_the_neighbour_cannot_be_stopped(session):
 
     assert result["ok"] is False
     assert "qwen-general" in result["message"]
-    assert "abgebrochen" in result["message"]
+    assert "aborted" in result["message"]
 
 
 @pytest.mark.asyncio
@@ -887,7 +887,7 @@ def test_docker_engines_still_require_the_label():
 
 
 def test_ssh_process_without_a_template_says_so():
-    with pytest.raises(ValueError, match="eigenes launch_template"):
+    with pytest.raises(ValueError, match="own launch_template"):
         build_launch_command(
             engine=SSH_PROCESS, model_identifier="x", slug="y", port=8888,
         )
@@ -906,14 +906,14 @@ def test_install_template_renders_the_same_placeholders():
 
 
 def test_install_command_refuses_an_unknown_placeholder():
-    with pytest.raises(ValueError, match="Unbekannte Platzhalter"):
+    with pytest.raises(ValueError, match="Unknown placeholders"):
         build_install_command(
             slug="x", install_template="run --secret {api_key}",
         )
 
 
 def test_install_command_without_a_template_is_a_clear_error():
-    with pytest.raises(ValueError, match="nichts zu installieren"):
+    with pytest.raises(ValueError, match="nothing to install"):
         build_install_command(slug="x", install_template="")
 
 
@@ -1076,7 +1076,7 @@ async def test_install_warns_when_the_disk_is_too_small():
 
     log = await recipe_install.read_log("host-1", "ds4")
     warnings = [line for line in log["lines"] if line["level"] == "warn"]
-    assert any("20.0 GB frei" in line["text"] for line in warnings)
+    assert any("20.0 GB free" in line["text"] for line in warnings)
     # Warned, and still ran.
     status = await recipe_install.get_status("host-1", "ds4")
     assert status["status"] == recipe_install.STATUS_DONE
@@ -1251,7 +1251,7 @@ async def test_install_endpoint_400s_without_an_install_template(auth_client, se
         "/api/v1/local-registry/laguna-s21-nvfp4/install", json={"host_id": "spark"}
     )
     assert response.status_code == 400
-    assert "nichts zu installieren" in response.json()["detail"]
+    assert "nothing to install" in response.json()["detail"]
 
 
 @pytest.mark.asyncio

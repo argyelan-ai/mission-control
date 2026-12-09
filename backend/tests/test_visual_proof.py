@@ -259,7 +259,7 @@ def test_full_validation_success():
 
 def test_full_validation_no_path():
     """No MEDIA reference → invalid."""
-    comments = [_comment("Alles fertig, sieht gut aus")]
+    comments = [_comment("All done, looks good")]
     valid, issues = validate_visual_proof_evidence(comments)
     assert valid is False
     assert any("MEDIA" in i for i in issues)

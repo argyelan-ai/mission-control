@@ -1,20 +1,20 @@
 #!/bin/bash
-# installer-poll.sh — minimaler Task-Poller für den Host-Installer.
+# installer-poll.sh — minimal task poller for the host installer.
 #
-# Wird als zweites tmux-Window in der `plugins-shell`-Session gestartet,
-# pollt /api/v1/agent/me/poll alle 10s, leitet Task-Prompts an Window 0
-# (claude+sonnet) weiter. Read-only — keine Status-Mutationen, der Installer
-# (claude-CLI) selbst macht via `mc ack/comment/review` weiter.
+# Started as the second tmux window in the `plugins-shell` session,
+# polls /api/v1/agent/me/poll every 10s, forwards task prompts to window 0
+# (claude+sonnet). Read-only — no status mutations, the installer
+# (claude CLI) itself continues via `mc ack/comment/review`.
 #
-# Unterschiede zum Container-poll.sh (docker/shared/poll.sh):
-# - Kein recycler-Marker
-# - Kein `/clear`-State-Tracking (Installer-Tasks sind kurz, Conversation
-#   überleben)
-# - Kein FIRST_POLL-Recovery (host-process, kein Restart-Cycle)
-# - Stagnation/Crashed-Detection ausgelassen — Installer-Sessions sind
-#   interaktiv und der Operator sieht den Live-Pane
+# Differences from the container poll.sh (docker/shared/poll.sh):
+# - No recycler marker
+# - No `/clear` state tracking (installer tasks are short, the conversation
+#   survives)
+# - No FIRST_POLL recovery (host process, no restart cycle)
+# - Stagnation/crashed detection omitted — installer sessions are
+#   interactive and the operator sees the live pane
 #
-# Env (von cli-bridge gesetzt):
+# Env (set by cli-bridge):
 #   MC_API_URL, MC_AGENT_TOKEN
 
 set -u
@@ -68,7 +68,7 @@ with open('$PROMPT_FILE', 'w') as f:
 
       if [ -f "$PROMPT_FILE" ]; then
         log "Task $TASK_ID dispatching → $TARGET"
-        # tmux paste statt send-keys: Multi-Line Prompts ohne Quoting-Hölle
+        # tmux paste instead of send-keys: multi-line prompts without quoting hell
         "$TMUX_BIN" load-buffer "$PROMPT_FILE" 2>/dev/null
         "$TMUX_BIN" paste-buffer -t "$TARGET" 2>/dev/null
         sleep 0.5
@@ -80,7 +80,7 @@ with open('$PROMPT_FILE', 'w') as f:
       fi
     fi
   elif [ "$STATE" = "error" ]; then
-    : # silent — backend könnte temporär down sein, polling läuft weiter
+    : # silent — the backend may be temporarily down, polling continues
   fi
 
   sleep "$POLL_INTERVAL"

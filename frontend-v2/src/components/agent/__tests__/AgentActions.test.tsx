@@ -35,7 +35,7 @@ describe("AgentActions lifecycle", () => {
 
   it("active agent: Delete disabled, Archive shown", () => {
     wrap(<AgentActions agent={agent(null)} />);
-    const del = screen.getByRole("button", { name: /löschen|delete/i }) as HTMLButtonElement;
+    const del = screen.getByRole("button", { name: /löschen|delete/i }) as HTMLButtonElement; // lang-de-ok: bilingual label regex / German backend error as data
     expect(del.disabled).toBe(true);
     expect(del.title).toBe("Archive first");
     expect(screen.getByRole("button", { name: /archiv/i })).toBeTruthy();
@@ -44,7 +44,7 @@ describe("AgentActions lifecycle", () => {
 
   it("archived agent: Delete enabled, Restore shown", () => {
     wrap(<AgentActions agent={agent("2026-07-14T00:00:00Z")} />);
-    const del = screen.getByRole("button", { name: /löschen|delete/i }) as HTMLButtonElement;
+    const del = screen.getByRole("button", { name: /löschen|delete/i }) as HTMLButtonElement; // lang-de-ok: bilingual label regex / German backend error as data
     expect(del.disabled).toBe(false);
     expect(screen.getByRole("button", { name: /wiederherstel|restore/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /archiv/i })).toBeNull();
@@ -58,7 +58,7 @@ describe("AgentActions lifecycle", () => {
 
   it("Delete (archived) requires confirm before deleting", async () => {
     wrap(<AgentActions agent={agent("2026-07-14T00:00:00Z")} />);
-    fireEvent.click(screen.getByRole("button", { name: /löschen|delete/i }));
+    fireEvent.click(screen.getByRole("button", { name: /löschen|delete/i })); // lang-de-ok: bilingual label regex / German backend error as data
     // reveals inline confirm — nothing deleted yet
     expect(del).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /yes, delete/i }));

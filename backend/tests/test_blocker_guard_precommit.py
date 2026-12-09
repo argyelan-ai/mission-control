@@ -84,7 +84,7 @@ async def test_agent_cannot_unblock_with_pending_approval(client):
         )
 
     assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
-    assert "Blocker-Approval" in resp.json()["detail"]
+    assert "blocker approval" in resp.json()["detail"]
 
     # DB check: status must stay blocked
     async with AsyncSession(test_engine) as s:

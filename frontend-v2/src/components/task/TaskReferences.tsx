@@ -10,6 +10,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { Paperclip } from "lucide-react";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
@@ -18,6 +19,7 @@ import { REFERENCE_FILE_ACCEPT } from "@/lib/utils";
 import { ReferenceFileRow } from "@/components/shared/ReferenceFileRow";
 
 export function TaskReferences({ taskId }: { taskId: string }) {
+  const t = useTranslations("tasks.refs");
   const qc = useQueryClient();
   const queryKey = ["references", "task", taskId];
 
@@ -32,7 +34,7 @@ export function TaskReferences({ taskId }: { taskId: string }) {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.references.remove(id),
     onSuccess: () => qc.invalidateQueries({ queryKey }),
-    onError: () => notify.error("Delete failed"),
+    onError: () => notify.error(t("deleteFailed")),
   });
 
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
@@ -47,7 +49,7 @@ export function TaskReferences({ taskId }: { taskId: string }) {
       }
       await qc.invalidateQueries({ queryKey });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      setUploadError(err instanceof Error ? err.message : t("uploadFailed"));
     } finally {
       setUploading(false);
     }
@@ -59,7 +61,7 @@ export function TaskReferences({ taskId }: { taskId: string }) {
       style={{ border: `1px dashed ${C.border}`, color: C.textMuted }}
     >
       <Paperclip size={11} />
-      {uploading ? "Uploading…" : references.length > 0 ? "Add more" : "Add reference files"}
+      {uploading ? t("uploading") : references.length > 0 ? t("addMore") : t("addFiles")}
       <input
         type="file"
         multiple

@@ -133,16 +133,16 @@ describe("ThreadPanel", () => {
   it("degrades to an unavailable note when the read API is not there", async () => {
     listMock.mockRejectedValue(new Error("404"));
     render(<ThreadPanel taskId="t1" />);
-    expect(await screen.findByText(/Thread unavailable/)).toBeTruthy();
+    expect(await screen.findByText(/Conversation unavailable/)).toBeTruthy();
   });
 
-  // Defekt 3 (Operator-Befund 15.09.2026): Die erste Nachricht eines neuen
-  // Tasks ist das Dispatch-Briefing — ein ganzes Dokument mit `##`-Abschnitten,
-  // `**Fettschrift**` und dem internen Marker `<!-- mc:briefing:attempt=… -->`.
-  // Es lief durch denselben Zweig wie eine einzeilige System-Notiz und stand
-  // deshalb als roher Text in `text-center font-mono text-[10px]`: der Marker
-  // war sichtbar, die Gliederung weg, Pfade und Portnummern standen als
-  // Fliesstext in der Zeile.
+  // Defect 3 (operator finding 15.09.2026): the first message of a new
+  // task is the dispatch briefing — a whole document with `##` sections,
+  // `**bold**` and the internal marker `<!-- mc:briefing:attempt=… -->`.
+  // It ran through the same branch as a one-line system note and was
+  // therefore shown as raw text in `text-center font-mono text-[10px]`: the marker
+  // was visible, the outline gone, paths and port numbers sat in the line
+  // as running text.
   const BRIEFING_BODY =
     "<!-- mc:briefing:attempt=abc123 -->\n" +
     "# New Task: Mobile chat\n" +
@@ -151,7 +151,7 @@ describe("ThreadPanel", () => {
     "## Approach\n" +
     "- Schritt eins\n";
 
-  it("rendert das Dispatch-Briefing als Markdown und versteckt den internen Marker", async () => {
+  it("renders the dispatch briefing as markdown and hides the internal marker", async () => {
     listMock.mockResolvedValue(
       mkResponse({
         messages: [
@@ -168,21 +168,21 @@ describe("ThreadPanel", () => {
     const { container } = render(<ThreadPanel taskId="t1" />);
 
     const card = await screen.findByTestId("thread-briefing");
-    // Der Marker ist ein internes Detail der Zustellung, keine Information
-    // fuer den Leser — er darf nirgends mehr im DOM stehen.
+    // The marker is an internal detail of delivery, no information
+    // for the reader — it must not appear anywhere in the DOM any more.
     expect(container.innerHTML).not.toContain("mc:briefing");
     expect(container.innerHTML).not.toContain("<!--");
-    // Dokumentstruktur statt Fliesstext: Ueberschrift als Ueberschrift,
-    // Fettschrift als <strong>, Pfad und Port als <code>.
+    // Document structure instead of running text: heading as heading,
+    // bold as <strong>, path and port as <code>.
     expect(screen.getByRole("heading", { level: 1, name: /New Task: Mobile chat/ })).toBeTruthy();
     expect(screen.getByText("/workspace/wt")).toBeTruthy();
     expect(card.querySelector("strong")).toBeTruthy();
     expect(card.textContent).toContain("3001");
-    // Und eben nicht mehr in der einzeiligen System-Notiz-Optik.
+    // And precisely not in the one-line system-note look any more.
     expect(container.querySelector(".text-center.font-mono")).toBeNull();
   });
 
-  it("laesst eine echte einzeilige System-Notiz in der alten Optik", async () => {
+  it("leaves a real one-line system note in the old look", async () => {
     listMock.mockResolvedValue(
       mkResponse({
         messages: [
@@ -191,14 +191,14 @@ describe("ThreadPanel", () => {
             direction: "system",
             author: { kind: "system", id: "migration", display: "System" },
             body_format: "text",
-            body: "Migration: bisheriger Verlauf liegt in den Kommentaren dieses Tasks.",
+            body: "Migration: the previous history is in the comments of this task.",
           }),
         ],
       }),
     );
     const { container } = render(<ThreadPanel taskId="t1" />);
 
-    const note = await screen.findByText(/Migration: bisheriger Verlauf/);
+    const note = await screen.findByText(/Migration: the previous history/);
     expect(note.className).toContain("text-center");
     expect(note.className).toContain("font-mono");
     expect(screen.queryByTestId("thread-briefing")).toBeNull();

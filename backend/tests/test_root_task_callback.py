@@ -121,10 +121,10 @@ async def test_handle_callback_resume_delivers_root_callback_on_failed():
             select(TaskComment).where(TaskComment.task_id == root_task_id)
         )
         comments = list(comment_result.all())
-        assert len(comments) == 1, "Genau ein Audit-Kommentar erwartet"
+        assert len(comments) == 1, "Exactly one audit comment expected"
         assert comments[0].comment_type not in DELIVERABLE_SYSTEM_TYPES, (
-            "Audit-Kommentar auf dem Task selbst darf NICHT deliverable sein — "
-            "sonst sieht der (fertige) Worker eine an den Lead adressierte Nachricht"
+            "Audit comment on the task itself must NOT be deliverable — "
+            "otherwise the (finished) worker sees a message addressed to the lead"
         )
 
         # task.callback_received fired, addressed to the callback_agent_id.
@@ -141,13 +141,13 @@ async def test_handle_callback_resume_delivers_root_callback_on_failed():
         worker_comments = await _poll_deliverable_comments(s, worker)
 
         assert len(lead_messages) == 1, (
-            "Der Lead (callback_agent_id) muss die Meldung ueber seinen "
+            "The lead (callback_agent_id) must receive the notice via its "
             "eigenen DM-Thread bekommen"
         )
         assert "Root-Task" in lead_messages[0]["body"]
         assert worker_comments == [], (
-            "Der Worker (assigned_agent_id, Task bereits done) darf KEINE "
-            "neue deliverable Nachricht bekommen, die eigentlich an den Lead ging"
+            "The worker (assigned_agent_id, task already done) must NOT get a "
+            "new deliverable message that was actually meant for the lead"
         )
 
 
@@ -174,8 +174,8 @@ async def test_handle_callback_resume_skips_dm_on_done_to_avoid_double_delivery(
         lead = await s.get(Agent, lead_id)
         lead_messages = await _poll_new_messages(s, lead)
         assert lead_messages == [], (
-            "_handle_callback_resume darf bei status=done KEIN DM senden — "
-            "das uebernimmt _notify_lead_on_completion auf dem realen PATCH-Pfad"
+            "_handle_callback_resume must NOT send a DM for status=done — "
+            "that is done by _notify_lead_on_completion on the real PATCH path"
         )
 
 
@@ -248,13 +248,13 @@ async def test_direct_done_patch_notifies_lead_when_callback_agent_set(client):
             comment_type="reflection",
             content=(
                 "## Was wurde gemacht\n"
-                "Den direkten in_progress-zu-done Uebergang fuer den Test implementiert und verifiziert.\n\n"
+                "Den direkten in_progress-zu-done Uebergang fuer den Test implementiert und verifiziert.\n\n"  # lang-de-ok
                 "## Was hat funktioniert\n"
-                "Der komplette Ablauf inklusive PATCH-Endpoint lief ohne Fehler durch.\n\n"
+                "Der komplette Ablauf inklusive PATCH-Endpoint lief ohne Fehler durch.\n\n"  # lang-de-ok
                 "## Was war unklar\n"
-                "Nichts, der Ablauf war fuer diesen Testfall eindeutig dokumentiert.\n\n"
-                "## Lesson für Agent-Memory\n"
-                "Reflexions-Kommentare brauchen mindestens 80 Zeichen Inhalt pro Feld."
+                "Nichts, der Ablauf war fuer diesen Testfall eindeutig dokumentiert.\n\n"  # lang-de-ok
+                "## Lesson für Agent-Memory\n"  # lang-de-ok
+                "Reflexions-Kommentare brauchen mindestens 80 Zeichen Inhalt pro Feld."  # lang-de-ok
             ),
         ))
         await s.commit()
@@ -279,9 +279,9 @@ async def test_direct_done_patch_notifies_lead_when_callback_agent_set(client):
     assert args[1].id == task_id
     assert args[2] == board_id
     assert kwargs.get("reviewed") is False, (
-        "Direkter PATCH ohne Review-Gate darf _notify_lead_on_completion NICHT "
-        "als reviewed=True (Default) aufrufen — sonst behauptet die Meldung "
-        "eine Freigabe, die nie stattgefunden hat"
+        "A direct PATCH without a review gate must NOT call _notify_lead_on_completion "
+        "with reviewed=True (default) — otherwise the notice claims "
+        "an approval that never happened"
     )
 
 
@@ -324,13 +324,13 @@ async def test_root_task_done_via_real_patch_delivers_exactly_one_dm(client):
             comment_type="reflection",
             content=(
                 "## Was wurde gemacht\n"
-                "Root-Task ohne Parent direkt fertiggestellt und getestet.\n\n"
+                "Root-Task ohne Parent direkt fertiggestellt und getestet.\n\n"  # lang-de-ok
                 "## Was hat funktioniert\n"
-                "PATCH auf done lief ohne Fehler durch, DM kam genau einmal an.\n\n"
+                "PATCH auf done lief ohne Fehler durch, DM kam genau einmal an.\n\n"  # lang-de-ok
                 "## Was war unklar\n"
-                "Nichts, der Ablauf war fuer diesen Testfall eindeutig dokumentiert.\n\n"
-                "## Lesson für Agent-Memory\n"
-                "Doppelte Zustellwege muessen sich gegenseitig kennen und abstimmen."
+                "Nichts, der Ablauf war fuer diesen Testfall eindeutig dokumentiert.\n\n"  # lang-de-ok
+                "## Lesson für Agent-Memory\n"  # lang-de-ok
+                "Doppelte Zustellwege muessen sich gegenseitig kennen und abstimmen."  # lang-de-ok
             ),
         ))
         await s.commit()
@@ -411,7 +411,7 @@ async def test_notify_lead_on_completion_reaches_lead_dm_thread():
         assert len(lead_messages) == 1
         assert "TASK ERLEDIGT" in lead_messages[0]["body"]
         assert "**Review:** Approved von Reviewer" in lead_messages[0]["body"], (
-            "Default reviewed=True: eine echte Review-Freigabe darf weiter so heissen"
+            "Default reviewed=True: a real review approval may keep being called that"
         )
 
 
@@ -540,7 +540,7 @@ async def test_delegation_flushes_subtask_before_emit_event(client, fake_redis):
                     f"/api/v1/agent/boards/{board_id}/delegate",
                     json={
                         "title": "Delegation, flush guard",
-                        "description": "Prueft, dass der Subtask VOR emit_event() geflusht ist.",
+                        "description": "Checks that the subtask is flushed BEFORE emit_event().",
                         "assigned_agent_id": str(worker_id),
                         "parent_task_id": str(parent_id),
                     },
@@ -548,15 +548,15 @@ async def test_delegation_flushes_subtask_before_emit_event(client, fake_redis):
                 )
 
     assert resp.status_code == 201, resp.text
-    assert captured.get("called") is True, "emit_event wurde nicht aufgerufen — Spy griff nicht"
+    assert captured.get("called") is True, "emit_event was not called — spy did not hook"
     assert captured["still_pending"] is False, (
-        "Mindestens eine Task-Zeile war beim emit_event()-Aufruf noch pending "
-        "(session.new) — emit_event() committet intern und zieht sie mit, "
-        "genau der FK-Bug aus #312"
+        "At least one task row was still pending at the emit_event() call "
+        "(session.new) — emit_event() commits internally and drags it along, "
+        "exactly the FK bug from #312"
     )
     assert captured["emitted_task_id"] == parent_id, (
-        "Der Delegations-Event muss auf der Parent-Karte stehen, nicht auf dem "
-        "Subtask — sonst zeigt die Activity-Historie auf die falsche Karte"
+        "The delegation event must be on the parent card, not on the "
+        "subtask — otherwise the activity history points to the wrong card"
     )
 
 
@@ -606,7 +606,7 @@ async def test_delegation_via_delegate_endpoint_no_500(client, fake_redis):
                     f"/api/v1/agent/boards/{board_id}/delegate",
                     json={
                         "title": "Delegation with explicit parent",
-                        "description": "Repro fuer #312 — kein current_task beim delegierenden Lead.",
+                        "description": "Repro for #312 — no current_task on the delegating lead.",
                         "assigned_agent_id": str(worker_id),
                         "parent_task_id": str(parent_id),
                     },
@@ -626,12 +626,12 @@ async def test_delegation_via_delegate_endpoint_no_500(client, fake_redis):
 
 @pytest.mark.asyncio
 async def test_direct_done_patch_skips_lead_notice_for_delegated_subtask(client):
-    """Review-Fix #313: der Lead-Completion-Hook darf fuer delegierte
-    Subtasks NICHT feuern. `mc delegate --callback` setzt parent_task_id UND
-    callback_agent_id zusammen — der Delegierende bekommt beim Abschluss
-    bereits den dispatch_callback_to_parent-Resume-Nudge aus
-    _handle_callback_resume. Ohne das parent_task_id-Gate wuerde er pro
-    fertigem Subtask ZWEI Nachrichten bekommen (Nudge + TASK-ERLEDIGT-DM).
+    """Review fix #313: the lead completion hook must NOT fire for delegated
+    subtasks. `mc delegate --callback` sets parent_task_id AND
+    callback_agent_id together — the delegator already receives the
+    dispatch_callback_to_parent resume nudge from
+    _handle_callback_resume on completion. Without the parent_task_id gate it would get TWO messages
+    per finished subtask (nudge + TASK-DONE DM).
     """
     board_id = uuid.uuid4()
     lead_id = uuid.uuid4()
@@ -654,8 +654,8 @@ async def test_direct_done_patch_skips_lead_notice_for_delegated_subtask(client)
             scopes=["tasks:read", "tasks:write"],
             current_task_id=subtask_id,
         ))
-        # Delegate-Form: Parent blockiert auf den Subtask, Subtask traegt
-        # parent_task_id UND callback_agent_id (wie agent_delegate_task).
+        # Delegate form: parent blocks on the subtask, subtask carries
+        # parent_task_id AND callback_agent_id (like agent_delegate_task).
         s.add(Task(
             id=parent_id, board_id=board_id, title="Parent (wartet)",
             status="blocked", assigned_agent_id=lead_id,
@@ -671,13 +671,13 @@ async def test_direct_done_patch_skips_lead_notice_for_delegated_subtask(client)
             comment_type="reflection",
             content=(
                 "## Was wurde gemacht\n"
-                "Delegierten Subtask fuer den Regressionstest abgeschlossen und verifiziert.\n\n"
+                "Delegierten Subtask fuer den Regressionstest abgeschlossen und verifiziert.\n\n"  # lang-de-ok
                 "## Was hat funktioniert\n"
-                "Der PATCH auf done lief durch, der Resume-Nudge an den Parent reicht aus.\n\n"
+                "Der PATCH auf done lief durch, der Resume-Nudge an den Parent reicht aus.\n\n"  # lang-de-ok
                 "## Was war unklar\n"
-                "Nichts, der Ablauf war fuer diesen Testfall eindeutig dokumentiert.\n\n"
-                "## Lesson für Agent-Memory\n"
-                "Subtasks brauchen keine zweite Erledigt-DM an den Delegierenden."
+                "Nichts, der Ablauf war fuer diesen Testfall eindeutig dokumentiert.\n\n"  # lang-de-ok
+                "## Lesson für Agent-Memory\n"  # lang-de-ok
+                "Subtasks brauchen keine zweite Erledigt-DM an den Delegierenden."  # lang-de-ok
             ),
         ))
         await s.commit()
@@ -699,10 +699,10 @@ async def test_direct_done_patch_skips_lead_notice_for_delegated_subtask(client)
 
 @pytest.mark.asyncio
 async def test_review_done_patch_notifies_lead_as_reviewed(client):
-    """Review-Fix #313: PATCH review → done ist der legitime
-    Reviewer-Approve-Shortcut (review_decision wird im selben Request auf
-    'approved' gesetzt). Der Hook muss dann reviewed=True uebergeben — sonst
-    behauptet die DM 'kein Review-Gate', obwohl eine echte Freigabe stattfand.
+    """Review fix #313: PATCH review → done is the legitimate
+    reviewer-approve shortcut (review_decision is set to
+    'approved' in the same request). The hook must then pass reviewed=True — otherwise
+    the DM claims 'no review gate' although a real approval took place.
     """
     board_id = uuid.uuid4()
     lead_id = uuid.uuid4()
@@ -753,25 +753,25 @@ async def test_review_done_patch_notifies_lead_as_reviewed(client):
     notify_mock.assert_called_once()
     _, kwargs = notify_mock.call_args
     assert kwargs.get("reviewed") is True, (
-        "PATCH review → done ist eine echte Freigabe (review_decision=approved "
-        "im selben Request) — der Hook darf sie nicht als reviewed=False melden"
+        "PATCH review → done is a real approval (review_decision=approved "
+        "in the same request) — the hook must not report it as reviewed=False"
     )
 
 
 @pytest.mark.asyncio
 async def test_delegation_sets_callback_agent_id(client, fake_redis):
-    """Der Kern von #312, live reproduziert: Ein Board Lead delegiert aus einem
-    Chat-Gespraech heraus — ohne aktiven Task, mit explizitem --parent.
-    Der Zweig setzt `with_callback = False` ("kein bestaetigtes
-    Besitzverhaeltnis, also nichts aufzuwecken") — und liess damit frueher
-    `callback_agent_id` leer. Die gesamte Zustell-Maschinerie aus #313 haengt
-    aber genau an diesem Feld: ohne es feuert weder der Completion-Hook noch
-    `_deliver_root_callback`. Der Delegierende erfuhr nie, dass seine Aufgabe
-    fertig war — und konnte es dem Operator nicht melden.
+    """The core of #312, reproduced live: a board lead delegates from a
+    chat conversation — without an active task, with an explicit --parent.
+    The branch sets `with_callback = False` ("no confirmed
+    ownership, so nothing to wake up") — and thereby used to leave
+    `callback_agent_id` empty. The whole delivery machinery from #313 hangs
+    on exactly this field: without it neither the completion hook nor
+    `_deliver_root_callback` fires. The delegator never learned that its task was
+    done — and could not report it to the operator.
 
-    Einen Parent aufwecken und den Auftraggeber informieren sind zwei
-    verschiedene Dinge: Ersteres verlangt ein bestaetigtes Besitzverhaeltnis,
-    Letzteres ist der Zweck.
+    Waking a parent and informing the client are two
+    different things: the former requires confirmed ownership,
+    the latter is the purpose.
     """
     board_id = uuid.uuid4()
     lead_id = uuid.uuid4()
@@ -786,7 +786,7 @@ async def test_delegation_sets_callback_agent_id(client, fake_redis):
             id=lead_id, name="Lead", role="orchestrator",
             board_id=board_id, agent_token_hash=token_hash,
             is_board_lead=True, scopes=["tasks:read", "tasks:write", "tasks:create"],
-            current_task_id=None,   # im Chat, keine aktive Arbeit
+            current_task_id=None,   # in chat, no active work
         ))
         s.add(Agent(
             id=worker_id, name="Worker", role="developer",
@@ -809,8 +809,8 @@ async def test_delegation_sets_callback_agent_id(client, fake_redis):
         resp = await client.post(
             f"/api/v1/agent/boards/{board_id}/delegate",
             json={
-                "title": "Aus dem Chat delegiert",
-                "description": "Board Lead delegiert ohne aktiven Task und will informiert werden.",
+                "title": "Delegated from the chat",
+                "description": "Board lead delegates without an active task and wants to be informed.",
                 "assigned_agent_id": str(worker_id),
                 "parent_task_id": str(parent_id),
                 "callback": True,
@@ -825,12 +825,12 @@ async def test_delegation_sets_callback_agent_id(client, fake_redis):
         subtask = await s.get(Task, subtask_id)
         assert subtask.parent_task_id == parent_id
         assert subtask.callback_agent_id == lead_id, (
-            "Der delegierende Lead MUSS als callback_agent_id gesetzt sein — "
-            "sonst erreicht ihn die Fertigmeldung nie (#312)"
+            "The delegating lead MUST be set as callback_agent_id — "
+            "otherwise the completion notice never reaches it (#312)"
         )
-        # W5-F: der explizit benannte Parent wird NICHT blockiert — wir haben
-        # kein bestaetigtes Besitzverhaeltnis, auf dem wir ihn spaeter
-        # aufwecken duerften. Der Lead ist ebenso wenig blockiert.
+        # W5-F: the explicitly named parent is NOT blocked — we have no
+        # confirmed ownership on which we could wake it
+        # up later. The lead is not blocked either.
         parent = await s.get(Task, parent_id)
         assert parent.status == "in_progress"
         lead = await s.get(Agent, lead_id)

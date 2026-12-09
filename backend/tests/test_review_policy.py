@@ -9,11 +9,11 @@ from tests.conftest import test_engine
 
 
 _REFLECTION_BODY = (
-    "## Was wurde gemacht\nReview-Policy Bypass-Test\n\n"
-    "## Was hat funktioniert\nPolicy override greift\n\n"
-    "## Was war unklar\nNichts\n\n"
-    "## Lesson fuer Agent-Memory\n"
-    "ADR-023: Reflexion ist unabhaengig vom Review-Policy-Override."
+    "## Was wurde gemacht\nReview-Policy Bypass-Test\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Was hat funktioniert\nPolicy override greift\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Was war unklar\nNichts\n\n"  # lang-de-ok: reflection text, headings are wire format
+    "## Lesson fuer Agent-Memory\n"  # lang-de-ok: reflection text, headings are wire format
+    "ADR-023: Reflexion ist unabhaengig vom Review-Policy-Override."  # lang-de-ok: reflection text, headings are wire format
 )
 
 

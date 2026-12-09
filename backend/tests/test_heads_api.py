@@ -651,8 +651,8 @@ async def test_scratch_check_runs_off_the_event_loop(auth_client, heads_root, ma
 async def test_plain_list_is_unchanged_by_the_new_params_existing(auth_client, heads_root):
     """No `recent_days`/`archived` at all → the exact old shape (Inbox/
     Insights read it this way) — no `archived_count` key, every run in,
-    however old. Bauplan §3.1: "Ohne Parameter wie heute (Inbox/Insights
-    unverändert)"."""
+    however old. Blueprint §3.1: "Without parameters as today (Inbox/Insights
+    unchanged)"."""
     run_id = make_run(heads_root, status={"phase": "exited", "exit_code": 0,
                                            "exited_at": iso(time.time() - 40 * 86400)})
     body = (await auth_client.get("/api/v1/heads")).json()

@@ -1,9 +1,9 @@
 #!/bin/bash
-# telegram-in.sh — Boss-Host Telegram-Inbound-Bridge (laeuft in tmux Window 2).
-# Long-pollt getUpdates vom Reports-Bot, filtert nach Marks chat_id,
-# injiziert Textnachrichten als Prompt in die LIVE Claude-Session (Window 0).
+# telegram-in.sh — Boss-host Telegram inbound bridge (runs in tmux window 2).
+# Long-polls getUpdates from the reports bot, filters by the operator's chat_id,
+# injects text messages as a prompt into the LIVE Claude session (window 0).
 #
-# Pendant zu poll.sh (Window 1), aber Quelle = Telegram statt MC-HTTP.
+# Counterpart to poll.sh (window 1), but source = Telegram instead of MC HTTP.
 # Injektion = identische paste_and_submit-Technik (Bugfix 2026-04-23).
 #
 # Quelle der Tokens: TELEGRAM_REPORTS_BOT_TOKEN / TELEGRAM_REPORTS_CHAT_ID
@@ -49,13 +49,13 @@ save_offset() {
     echo "$1" > "$OFFSET_FILE"
 }
 
-# paste_and_submit TEXT — sendet TEXT via tmux paste-buffer an Window 0.
-# Identisch zu poll.sh::paste_and_submit, aber mit Prefix und ohne Datei.
+# paste_and_submit TEXT — sends TEXT via tmux paste-buffer to window 0.
+# Identical to poll.sh::paste_and_submit, but with a prefix and without a file.
 paste_and_submit() {
     local text="$1"
     local prefixed="[Telegram von Mark] ${text}"
 
-    # Temporäre Datei fuer den Prompt-Inhalt
+    # Temporary file for the prompt content
     local tmpfile="/tmp/boss_host_telegram_prompt.txt"
     printf '%s\n' "$prefixed" > "$tmpfile"
 
@@ -95,7 +95,7 @@ main() {
     offset=$(load_offset)
     log "Start (offset=$offset)"
 
-    # Preflight: getWebhookInfo — prueft dass kein Webhook gesetzt ist
+    # Preflight: getWebhookInfo — checks that no webhook is set
     log "Preflight: getWebhookInfo ..."
     local webhook_info
     webhook_info=$(curl -sf \
@@ -114,7 +114,7 @@ except:
 " 2>/dev/null || echo "")
 
     if [ -n "$webhook_url" ]; then
-        echo "FATAL: Webhook ist bereits gesetzt auf: $webhook_url" >&2
+        echo "FATAL: Webhook is already set to: $webhook_url" >&2
         echo "telegram-in.sh verwendet long-poll (getUpdates). Ein Webhook kollidiert damit." >&2
         echo "Webhook entfernen: curl -X POST 'https://api.telegram.org/bot<token>/deleteWebhook'" >&2
         exit 1
@@ -147,17 +147,17 @@ import json, sys
 data = json.loads(sys.stdin.read())
 updates = data.get('result', [])
 
-# Hoechsten update_id + 1 als neuen offset berechnen
+# Compute highest update_id + 1 as the new offset
 new_off = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 for u in updates:
     uid = u.get('update_id', 0)
     if uid >= new_off:
         new_off = uid + 1
 
-# Neuen offset ausgeben
+# Print the new offset
 print('OFFSET:' + str(new_off))
 
-# Nur text-Nachrichten (message oder edited_message), TSV formatiert
+# Only text messages (message or edited_message), TSV formatted
 for u in updates:
     msg = u.get('message') or u.get('edited_message')
     if msg and 'text' in msg:
@@ -166,7 +166,7 @@ for u in updates:
         print(f\"MSG:{u['update_id']}\t{chat_id}\t{text}\")
 " "$offset" 2>/dev/null || echo "OFFSET:$offset")
 
-            # Offset extrahieren und speichern (|| true — grep exit 1 bei 0 Matches)
+            # Extract and store the offset (|| true — grep exits 1 on 0 matches)
             local new_offset
             new_offset=$(echo "$updates" | grep '^OFFSET:' | sed 's/^OFFSET://') || true
             if [ -n "$new_offset" ] && [ "$new_offset" != "0" ]; then

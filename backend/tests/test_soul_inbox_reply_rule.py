@@ -1,19 +1,19 @@
-"""Die SOUL muss Agenten sagen, dass sie in den Thread ZURUECK antworten.
+"""The SOUL must tell agents to reply BACK into the thread.
 
-Live-Befund 28.07.2026: Mark schrieb FreeCode aus Telegram an ("Hey @freecode").
-Der Agent bekam die Nachricht, las sie mit `mc inbox`, verstand sie korrekt und
-antwortete — aber nur auf seinem eigenen Bildschirm:
+Live finding 2026-07-28: the operator wrote to FreeCode from Telegram ("Hey @freecode").
+The agent received the message, read it with `mc inbox`, understood it correctly and
+answered — but only on its own screen:
 
-    ● Kein aktiver Task. Die Nachricht war nur ein kurzes "Hey @freecode"
-      Mark, ich bin bereit fuer den naechsten Task. Was soll ich bauen?
+    ● No active task. The message was only a short "Hey @freecode"
+      operator, I am ready for the next task. What should I build?
 
-Diese Antwort erreichte Mark nie. Die SOUL sagte bis dahin nur "Answer a
-QUESTION it contains with mc msg" — eine Begruessung ist technisch keine Frage,
-also fuehlte der Agent sich nicht angesprochen, etwas zurueckzuschicken. Ergebnis:
-Der Chat war einseitig — Mark erreicht die Agenten, sie ihn nicht.
+This answer never reached the operator. Until then the SOUL only said "Answer a
+QUESTION it contains with mc msg" — a greeting is technically not a question,
+so the agent did not feel addressed to send anything back. Result:
+The chat was one-sided — the operator reaches the agents, they do not reach the operator.
 
-Diese Tests nageln die Regel fest, damit sie ein kuenftiger Umbau der SOUL nicht
-still wieder verliert.
+These tests pin the rule down so that a future rework of the SOUL does not
+silently lose it again.
 """
 import uuid
 
@@ -24,7 +24,7 @@ from app.services.template_renderer import build_agent_context, render_agent_fil
 
 
 def _soul(comm_v2: bool = True, operator_name: str = "Mark") -> str:
-    """Rendert die SOUL fuer einen Agenten — Muster aus test_agent_docs_contract."""
+    """Renders the SOUL for an agent — pattern from test_agent_docs_contract."""
     agent = Agent(
         id=uuid.uuid4(),
         name="FreeCode",
@@ -39,7 +39,7 @@ def _soul(comm_v2: bool = True, operator_name: str = "Mark") -> str:
 
 
 def test_inbox_rule_demands_a_reply_into_the_thread():
-    """Der Kern: nach jedem mc inbox geht eine Antwort zurueck."""
+    """The core: after every mc inbox a reply goes back."""
     soul = _soul()
     assert "mc inbox" in soul
     lowered = soul.lower()
@@ -48,15 +48,15 @@ def test_inbox_rule_demands_a_reply_into_the_thread():
 
 
 def test_rule_covers_more_than_questions():
-    """Der eigentliche Fehler: die alte Regel galt nur fuer Fragen. Eine
-    Begruessung, ein Hinweis, eine Korrektur muessen genauso beantwortet werden."""
+    """The actual bug: the old rule only applied to questions. A
+    greeting, a hint, a correction must be answered just the same."""
     soul = _soul().lower()
     assert "not only questions" in soul or "every message" in soul
 
 
 def test_rule_explains_why_screen_output_is_invisible():
-    """Ohne das WARUM haelt sich ein Modell nicht daran — es muss verstehen,
-    dass Bildschirmtext den Operator nicht erreicht."""
+    """Without the WHY a model does not stick to it — it has to understand
+    that screen text does not reach the operator."""
     soul = _soul().lower()
     assert "screen" in soul
     assert "invisible" in soul or "not your screen" in soul
@@ -69,17 +69,17 @@ def test_rule_handles_course_correction():
 
 
 def test_rule_handles_messages_on_finished_tasks():
-    """Nachrichten zu erledigten Aufgaben duerfen nicht mit 'ist zu' abgebuegelt
-    werden — genau dafuer wurde der Cursor-Bug in PR #150 gefixt."""
+    """Messages about finished tasks must not be brushed off with 'is closed'
+    — that is exactly what the cursor bug in PR #150 was fixed for."""
     soul = _soul().lower()
     assert "already finished" in soul or "closed" in soul
 
 
 def test_reply_style_is_scannable_not_prose():
-    """Marks Wunsch 30.07.2026: Chat-Antworten scannbar — Bullets, fette
-    Lead-ins, kurze Zeilen — statt Fliesstext-Wand. Der Stil ist Teil der
-    Antwortregel: eine Antwort, die Mark nicht ueberfliegen kann, ist halb
-    verloren."""
+    """Operator's wish 2026-07-30: chat replies scannable — bullets, bold
+    lead-ins, short lines — instead of a wall of prose. The style is part of the
+    reply rule: a reply the operator cannot skim is half
+    lost."""
     soul = _soul().lower()
     assert "scannable" in soul
     assert "bullets" in soul
@@ -87,24 +87,24 @@ def test_reply_style_is_scannable_not_prose():
 
 
 def test_reply_style_threshold_is_sharp():
-    """Messung 31.07.2026: die alte Schwelle "one or two sentences -> plain
-    text" war ein Schlupfloch — 2-4-Satz-Antworten lasen sich legitim als
-    Fliesstext. Neue Schwelle: EIN kurzer Satz darf plain sein, ab zwei
-    Saetzen oder sobald etwas Aufzaehlbares drinsteckt -> Bullets."""
+    """Measurement 2026-07-31: the old threshold "one or two sentences -> plain
+    text" was a loophole — 2-4-sentence answers legitimately read as
+    prose. New threshold: ONE short sentence may be plain, from two
+    sentences or as soon as something enumerable is in it -> bullets."""
     soul = _soul().lower()
     assert "one short sentence" in soul
     assert "enumerable" in soul
-    # Das alte Schlupfloch ("One or two sentences -> plain text") darf nicht
-    # wieder reinrutschen. "One or two sentences are plenty" (Antwortlaenge
-    # bei Acks) ist ein anderer, legitimer Satz — darum der volle Wortlaut:
+    # The old loophole ("One or two sentences -> plain text") must not
+    # slip back in. "One or two sentences are plenty" (reply length
+    # for acks) is another, legitimate sentence — hence the full wording:
     assert "one or two sentences → plain text" not in soul
 
 
 def test_reply_style_survives_without_comm_v2():
-    """Messung 31.07.2026: die Stilregel stand NUR im comm_v2-Block — Agenten
-    ohne comm_v2 (Downloader, Shakespeare) chatten aber real ueber Slack mit
-    Mark und hatten die Regel GAR NICHT in der ausgelieferten SOUL. Sie muss
-    ungegated drinstehen — aber ohne tote comm_v2-Werkzeug-Referenzen."""
+    """Measurement 2026-07-31: the style rule stood ONLY in the comm_v2 block — agents
+    without comm_v2 (downloader, Shakespeare) really chat via Slack with the
+    operator and did NOT have the rule AT ALL in the delivered SOUL. It must
+    stand there ungated — but without dead comm_v2 tool references."""
     soul = _soul(comm_v2=False).lower()
     assert "scannable" in soul
     assert "bullets" in soul
@@ -115,58 +115,58 @@ def test_reply_style_survives_without_comm_v2():
 
 
 def test_reply_style_separates_chat_from_report():
-    """Chat != Bericht: das Update/Evidence/Next-Geruest gehoert in
-    Task-Kommentare, nicht in Thread-Antworten."""
+    """Chat != report: the Update/Evidence/Next scaffold belongs in
+    task comments, not in thread replies."""
     soul = _soul().lower()
     assert "not a report" in soul
     assert "update/evidence/next" in soul
 
 
 def test_operator_name_is_resolved_not_a_placeholder():
-    """Die Regel nennt den Operator beim Namen — kein rohes {{ }} im Text."""
+    """The rule names the operator by name — no raw {{ }} in the text."""
     soul = _soul(operator_name="Mark")
     assert "Mark" in soul
     assert "{{" not in soul
 
 
 def test_rule_is_absent_without_comm_v2():
-    """Ein Agent ohne comm_v2 hat keine Inbox — die Regel waere ein toter
-    Verweis auf ein Werkzeug, das er nicht hat."""
+    """An agent without comm_v2 has no inbox — the rule would be a dead
+    reference to a tool it does not have."""
     soul = _soul(comm_v2=False)
     assert "mc inbox" not in soul
 
 
 def test_reply_targets_the_source_thread():
-    """Live-Vorfall 03.08.2026: Agent las die Operator-Nachricht NACH mc finish
-    (Nudge kommt erst an der Turn-Grenze), antwortete mit nacktem `mc msg` —
-    und die Antwort fiel in den DM-Thread zurueck (kein aktiver Task mehr),
-    waehrend der Operator im Task-Thread wartete. Die Regel muss das explizite
-    Thread-Targeting mit der Footer-ID lehren."""
+    """Live incident 2026-08-03: the agent read the operator message AFTER mc finish
+    (the nudge only arrives at the turn boundary), answered with a bare `mc msg` —
+    and the answer fell back to the DM thread (no active task any more),
+    while the operator was waiting in the task thread. The rule must teach the explicit
+    thread targeting with the footer ID."""
     soul = _soul()
     assert "mc msg --thread <id>" in soul
     lowered = soul.lower()
     assert "came from" in lowered
     assert "footer" in lowered
-    # Das WARUM: nackter mc msg faellt auf Task-/DM-Thread zurueck.
+    # The WHY: a bare mc msg falls back to the task/DM thread.
     assert "dm thread" in lowered
-    # Der konkrete Fehlermodus: Nachricht zum gerade geschlossenen Task.
+    # The concrete failure mode: message about the task that was just closed.
     assert "mc finish" in soul
 
 
 def test_reply_rule_kills_the_redelivery_excuse():
-    """Der Agent tat die Operator-Nachricht als 'Redelivery des Briefings' ab
-    und liess sie unbeantwortet im falschen Thread versanden. Eine Nachricht
-    mit Thread-Footer ist von einem Menschen in einen Thread geschrieben —
-    das muss die SOUL explizit sagen. (Nicht auf das blosse Wort 'redelivery'
-    pruefen — das steht schon im at-least-once-Absatz der Delivery-Doku.)"""
+    """The agent dismissed the operator message as a 'redelivery of the briefing' and
+    let it die unanswered in the wrong thread. A message
+    with a thread footer was written by a human into a thread —
+    the SOUL must say that explicitly. (Do not check for the bare word 'redelivery'
+    — it is already in the at-least-once paragraph of the delivery docs.)"""
     soul = _soul().lower()
     assert "just a redelivery" in soul
     assert "a human wrote it into a thread" in soul
 
 
 def test_tools_md_teaches_thread_targeting():
-    """TOOLS.md ist die Referenz-Doku der beiden Verben — sie muss dasselbe
-    Targeting lehren wie die SOUL, sonst driften Regel und Referenz."""
+    """TOOLS.md is the reference doc of the two verbs — it must teach the same
+    targeting as the SOUL, otherwise rule and reference drift."""
     from app.services.tools_md_builder import generate_tools_md
 
     tools_md = generate_tools_md(

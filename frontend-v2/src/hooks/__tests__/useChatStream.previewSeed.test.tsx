@@ -1,13 +1,13 @@
-/** Hook-Level-Probe (Review 4ec932ff): Vorschau-Zeilen warten auf den Seed.
+/** Hook-level probe (review 4ec932ff): preview rows wait for the seed.
  *
- *  Fix 1 des PR (#595, "flackert extrem beim Oeffnen"): Bevor die Historie
- *  eingespeist ist, geht eine per `chat_event` eintreffende Preview NICHT
- *  sofort in den Reducer — sie wartet im Live-Puffer und wird erst mit dem
- *  Seed gespielt (seedSequence entscheidet dann ueber Leben/Tod).
+ *  Fix 1 of the PR (#595, "flickers extremely on opening"): before the history
+ *  is seeded, a preview arriving via `chat_event` does NOT go
+ *  into the reducer immediately — it waits in the live buffer and is only played
+ *  with the seed (seedSequence then decides over life and death).
  *
- *  Der Vertragstest in useChatStream.test.ts ("preview wartet auf den Seed")
- *  prueft nur seedSequence; diese Datei prueft die Puffer-Regel im Hook
- *  selbst (MockEventSource-Muster wie useTerminalRemountSignal.test.tsx). */
+ *  The contract test in useChatStream.test.ts ("preview waits for the seed")
+ *  only checks seedSequence; this file checks the buffer rule in the hook
+ *  itself (MockEventSource pattern as in useTerminalRemountSignal.test.tsx). */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -71,7 +71,7 @@ function wrapper({ children }: { children: React.ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-describe("useChatStream — Preview wartet auf den Seed (kein Flackern beim Oeffnen)", () => {
+describe("useChatStream — preview waits for the seed (no flicker on opening)", () => {
   let originalES: typeof EventSource;
 
   beforeEach(() => {
@@ -98,11 +98,11 @@ describe("useChatStream — Preview wartet auf den Seed (kein Flackern beim Oeff
 
   function fireChatEvent(payload: unknown) {
     const es = MockEventSource.instances.at(-1);
-    expect(es, "EventSource muss verbunden sein").toBeTruthy();
+    expect(es, "EventSource must be connected").toBeTruthy();
     act(() => es!.fire("chat_event", payload));
   }
 
-  it("eine Preview vor dem Seed erscheint NICHT sofort — sie wartet auf die Historie", async () => {
+  it("a preview before the seed does NOT appear immediately — it waits for the history", async () => {
     const { result } = renderHook(() => useChatStream("a1"), { wrapper });
 
     await waitFor(() => expect(MockEventSource.instances.length).toBe(1));
@@ -111,11 +111,11 @@ describe("useChatStream — Preview wartet auf den Seed (kein Flackern beim Oeff
       chatEvent({ kind: "preview", ts: "2026-08-15T00:00:01Z", text: "lebt", source: "acp" }),
     );
 
-    // Vor dem Seed: nichts im Vorschau-Fach — der Erst-Aufbau bleibt ruhig.
+    // Before the seed: nothing in the preview tray — the initial build stays calm.
     expect(result.current.preview).toBeNull();
 
-    // Historie traf ein: Seed entscheidet (keine assistant-message in der
-    // Historie — die Preview darf leben).
+    // History arrived: seed decides (no assistant message in the
+    // history — the preview may live).
     act(() =>
       resolveHistory({
         session: { sessionId: "s1" },
@@ -128,7 +128,7 @@ describe("useChatStream — Preview wartet auf den Seed (kein Flackern beim Oeff
     await waitFor(() => expect(result.current.preview?.text).toBe("lebt"));
   });
 
-  it("nach dem Seed erreicht eine Live-Preview den Reducer sofort (Vorschau waechst mit)", async () => {
+  it("after the seed a live preview reaches the reducer immediately (preview grows along)", async () => {
     const { result } = renderHook(() => useChatStream("a1"), { wrapper });
     await waitFor(() => expect(MockEventSource.instances.length).toBe(1));
 

@@ -95,8 +95,8 @@ describe("German screen", () => {
       bridge_reachable: true, stale: false, run: null,
     });
     renderCard("de");
-    await waitFor(() => expect(screen.getByTestId("update-sentence")).toHaveTextContent("Version 0.9.3 ist verfügbar · du hast 0.9.2"));
-    expect(screen.getByRole("button", { name: "Update prüfen" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("update-sentence")).toHaveTextContent("Version 0.9.3 ist verfügbar · du hast 0.9.2")); // lang-de-ok: German UI text from de.json
+    expect(screen.getByRole("button", { name: "Update prüfen" })).toBeInTheDocument(); // lang-de-ok: German UI text from de.json
     expect(await screen.findByRole("button", { name: /Verlauf \(1\)/ })).toBeInTheDocument();
   });
 
@@ -114,9 +114,9 @@ describe("German screen", () => {
     renderCard("de");
     await waitFor(() =>
       expect(screen.getByTestId("update-sentence")).toHaveTextContent(
-        "Update fehlgeschlagen bei „Neustart“. MC wurde automatisch auf 0.9.2 zurückgesetzt",
+        "Update fehlgeschlagen bei „Neustart“. MC wurde automatisch auf 0.9.2 zurückgesetzt", // lang-de-ok: German UI text from de.json
       ),
     );
-    expect(screen.getByRole("button", { name: "Log kopieren" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Log kopieren" })).toBeInTheDocument(); // lang-de-ok: German UI text from de.json
   });
 });

@@ -1,14 +1,14 @@
 /**
- * Fehlerkarte im Chat (Spec docs/specs/chat-over-acp.md, „Errors").
+ * Error card in the chat (spec docs/specs/chat-over-acp.md, „Errors").
  *
- * Bei einem ACP-Agenten ist der Chat die einzige Oberflaeche — ein Fehler, der
- * nur im Log steht, ist fuer den Operator unsichtbar. Der Daemon schreibt ihn
- * darum als Transkript-Zeile mit `source.kind === "error"`, und die muss sich
- * vom ruhigen Ereignis-Streifen klar abheben: roter Rahmen, Code-Chip, Text.
+ * With an ACP agent the chat is the only surface — an error that
+ * only sits in the log is invisible to the operator. The daemon therefore writes it
+ * as a transcript line with `source.kind === "error"`, and it must stand out clearly
+ * from the quiet event strip: red frame, code chip, text.
  *
- * Geprueft wird ueber `ChatMessage`, weil genau die Weiche dort sitzt: ohne
- * sie liefe die Zeile in die neutrale `EventCard` und saehe aus wie eine
- * gewoehnliche Rueckmeldung.
+ * The check goes through `ChatMessage`, because that is exactly where the switch sits: without
+ * it the line would run into the neutral `EventCard` and look like an
+ * ordinary acknowledgement.
  */
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -45,7 +45,7 @@ function mkError(overrides: Partial<MessageEvent> = {}): MessageEvent {
   };
 }
 
-describe("Chat-Fehlerkarte", () => {
+describe("Chat error card", () => {
   it("renders a distinct error card instead of the neutral event card", () => {
     render(<ChatMessage ev={mkError()} />);
 
@@ -53,13 +53,13 @@ describe("Chat-Fehlerkarte", () => {
     expect(screen.queryByTestId("event-card")).not.toBeInTheDocument();
   });
 
-  it("carries the danger border from the Signal palette", () => {
+  it("carries the danger colour from the Signal palette — on its dot only", () => {
     render(<ChatMessage ev={mkError()} />);
 
-    // jsdom expandiert die Kurzform `border` nicht zurueck — geprueft wird
-    // die Farbe, und die muss aus der Signal-Palette kommen, nicht aus einem
-    // handgemalten Rot.
-    expect(screen.getByTestId("chat-error-card").style.border).toContain(C.error);
+    // The colour must come from the signal palette, not from a
+    // hand-painted red — and it only sits on the dot (no frame any more).
+    expect(screen.getByTestId("chat-error-dot").style.background).toBe(C.error);
+    expect(screen.getByTestId("chat-error-card").style.border).toBe("");
   });
 
   it("shows the translated code chip and the detail below it", () => {
@@ -91,8 +91,8 @@ describe("Chat-Fehlerkarte", () => {
   });
 
   it("labels every code the daemon can emit", () => {
-    // Kein Code darf auf den Sammelbegriff zurueckfallen — sonst stuenden zwei
-    // verschiedene Stoerungen wortgleich im Verlauf.
+    // No code may fall back to the catch-all term — otherwise two
+    // different faults would read identically in the history.
     const CODES = [
       "rpc_error",
       "provider_error",
@@ -154,7 +154,7 @@ const unreachable = () =>
     },
   });
 
-describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
+describe("Chat error card — resend (S1-R7)", () => {
   it("[1] shows 'Send again' on a card that carries the operator's text (EN + DE)", () => {
     renderCard(interrupted());
 
@@ -229,9 +229,9 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.getByTestId("chat-error-resend")).toBeInTheDocument();
     expect(tDe("error.model_unreachable")).toBe("Modell antwortet nicht");
     expect(tDe("error.modelUnreachableHint")).toBe(
-      "Prüfe die Runtimes-Seite. Deine Nachricht ist nicht verloren."
+      "Prüfe die Seite Modelle. Deine Nachricht ist nicht verloren." // lang-de-ok: asserts German UI text from de.json
     );
-    expect(tDe("error.runtimesLink")).toBe("Zur Runtimes-Seite");
+    expect(tDe("error.runtimesLink")).toBe("Zur Seite Modelle");
   });
 
   it("puts the translated sentence first and the raw detail only small below it", () => {
@@ -269,7 +269,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     );
     expect(screen.queryByTestId("chat-error-detail")).not.toBeInTheDocument();
     expect(tDe("error.process_exitBody")).toBe(
-      "Der Agent-Prozess wurde unerwartet beendet. Der Chat verbindet sich neu."
+      "Der Agent-Prozess wurde unerwartet beendet. Der Chat verbindet sich neu." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -292,7 +292,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.getByTestId("chat-error-detail")).toHaveTextContent("FileNotFoundError: omp not found");
     expect(screen.getByTestId("chat-error-detail")).not.toHaveTextContent("restart failed");
     expect(tDe("error.process_exit_restart_failedBody")).toBe(
-      "Der Agent-Prozess wurde beendet und liess sich nicht neu starten."
+      "Der Agent-Prozess wurde beendet und liess sich nicht neu starten." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -349,7 +349,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     expect(screen.queryByTestId("chat-error-detail")).not.toBeInTheDocument();
     expect(screen.queryByTestId("chat-error-resend")).not.toBeInTheDocument();
     expect(tDe("error.session_reset_model_missingBody")).toBe(
-      "Das vorherige Gespräch lief auf einem Modell, das gerade nicht eingetragen ist."
+      "Das vorherige Gespräch lief auf einem Modell, das gerade nicht eingetragen ist." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -361,7 +361,7 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
     renderCard(mkError({ error: { code: "session_reset", detail: "model_missing" } }));
 
     expect(screen.getByTestId("chat-error-code")).toHaveTextContent("Conversation not resumed");
-    expect(tDe("error.session_reset")).toBe("Gespräch nicht fortgesetzt");
+    expect(tDe("error.session_reset")).toBe("Gespräch nicht fortgesetzt"); // lang-de-ok: asserts German UI text from de.json
     for (const key of [
       "error.session_resetBody",
       "error.session_reset_model_missingBody",
@@ -389,128 +389,85 @@ describe("Chat-Fehlerkarte — Nochmal senden (S1-R7)", () => {
   });
 });
 
-/* ── Layout B (operator choice 20.10.) ──────────────────────────────────────
-   "Send again" is the card's last row: a hairline across the card's content,
-   then the button over the full width, its label centred. The Runtimes link
-   stays above the line, at the text's left edge — it never shares a row with
-   the button (variant A put both in one row, button pushed right). jsdom does
-   not lay out, so the row is checked through its parts: last child of the
-   card, not inside a flex row, full width, centred, the line on its top edge;
-   the pictures at 390/320 px and large text show the real layout. */
+/* ── Chat elements redesign (operator 01.12.2026: "the box version is AI
+   slop"). A chat error is a quiet line, no box and no border: a small red
+   dot, the sentence in secondary text, "Send again" as a muted underlined
+   action in the same line; the raw detail behind a small disclosure. The
+   old layout B (full-width button under a hairline) is gone. */
 
 const BUTTON_CARDS: Array<[string, () => MessageEvent]> = [
   ["interrupted", () => interrupted()],
   ["model not answering", unreachable],
 ];
 
-describe("Chat-Fehlerkarte — Nochmal senden als volle Zeile (Layout B)", () => {
-  it.each(BUTTON_CARDS)("%s: the button is the card's last row, full width and centred", (_name, mk) => {
-    renderCard(mk());
+describe("Chat error line — no box (chat elements redesign 01.12.2026)", () => {
+  it("a real error is a line: no border, no fill, one 7 px dot in the error colour", () => {
+    renderCard(unreachable());
 
     const card = screen.getByTestId("chat-error-card");
+    expect(card.style.border).toBe("");
+    expect(card.style.background).toBe("");
+    expect(card.className).not.toMatch(/(^|\s)(rounded|border)/);
+    const dot = screen.getByTestId("chat-error-dot");
+    expect(dot.style.background).toBe(C.error);
+    expect(dot).toHaveClass("size-1.75");
+    // the label is calm secondary text, not a red pill
+    const code = screen.getByTestId("chat-error-code");
+    expect(code.style.color).toBe(C.textSecondary);
+    expect(code.style.border).toBe("");
+  });
+
+  it.each(BUTTON_CARDS)("%s: 'Send again' is a muted underlined action in the same line, no hairline", (_name, mk) => {
+    renderCard(mk());
+
     const button = screen.getByRole("button", { name: "Send again" });
     expect(button).toHaveAttribute("data-testid", "chat-error-resend");
-    expect(card.lastElementChild).toBe(button);
-    expect(button.parentElement).toBe(card);
-    expect(button.className).toMatch(/(^|\s)w-full(\s|$)/);
-    expect(button.className).toMatch(/(^|\s)justify-center(\s|$)/);
-    expect(button.className).not.toContain("ml-auto");
+    expect(button).toHaveClass("underline");
+    expect(button.style.borderTop).toBe("");
+    expect(button.style.color).toBe(C.textMuted);
+    expect(screen.getByTestId("chat-error-line")).toContainElement(button);
   });
 
-  it.each(BUTTON_CARDS)("%s: a hairline in the card's border tone sits on the row's top edge", (_name, mk) => {
+  it.each(BUTTON_CARDS)("%s: a finger target of 44 px on the phone (K11)", (_name, mk) => {
     renderCard(mk());
-
-    const borderTop = screen.getByTestId("chat-error-resend").style.borderTop;
-    expect(borderTop).toContain("1px solid");
-    // The calm card tone, never the card's red frame (K6: the signal once).
-    expect(borderTop).toContain(C.border);
-    expect(borderTop).not.toContain(C.error);
+    expect(screen.getByTestId("chat-error-resend").className).toMatch(/(^|\s)min-h-11(\s|$)/);
   });
 
-  it.each(BUTTON_CARDS)("%s: finger target at least 44 px at every width (K11)", (_name, mk) => {
-    renderCard(mk());
-
-    const cls = screen.getByTestId("chat-error-resend").className;
-    expect(cls).toMatch(/(^|\s)min-h-11(\s|$)/);
-    // no smaller height from a breakpoint on (a tablet is a finger, too)
-    expect(cls).not.toMatch(/:min-h-(?:[0-9]|10)(\s|$)/);
-  });
-
-  /* jsdom cannot measure the row, so these guard every class or style that
-     could make it narrower than the card's content: a max width, auto
-     margins, a fixed or content width, an inline box, a breakpoint that
-     changes width or display, or a card that lays its rows out as flex/grid
-     items (which would shrink the button to its label). A small centred
-     button would pass "w-full" alone; it does not pass this. */
-  it.each(BUTTON_CARDS)("%s: nothing narrows, centres-as-a-box or hides the row", (_name, mk) => {
-    renderCard(mk());
-
-    const button = screen.getByTestId("chat-error-resend");
-    const tokens = button.className.split(/\s+/).filter(Boolean);
-    const narrowing = tokens.filter((tk) =>
-      /^(?:[a-z0-9]+:)*(?:max-w-|w-(?!full$)|mx-|ml-|mr-|ms-|me-|-mx-|-ml-|-mr-|inline|hidden$|invisible$|contents$|self-|basis-|shrink|grow|flex-(?:none|auto|initial|1)$|absolute$|fixed$|float-)/.test(tk)
-    );
-    expect(narrowing).toEqual([]);
-    // w-full holds at every width: no breakpoint variant of anything layout-ish
-    expect(tokens.filter((tk) => /^(?:sm|md|lg|xl|2xl):(?!hover|focus|disabled)/.test(tk))).toEqual([]);
-    for (const prop of ["width", "maxWidth", "marginLeft", "marginRight", "marginInline", "display", "position"] as const) {
-      expect(button.style[prop]).toBe("");
-    }
-    const cardCls = screen.getByTestId("chat-error-card").className;
-    expect(cardCls).not.toMatch(/(^|\s)(?:[a-z0-9]+:)*(?:flex|inline-flex|grid|inline-grid|inline-block|items-|justify-|place-)/);
-  });
-
-  it.each(BUTTON_CARDS)("%s: the hover surface is shaped like the card's controls, its top straight on the hairline", (_name, mk) => {
-    renderCard(mk());
-
-    const tokens = screen.getByTestId("chat-error-resend").className.split(/\s+/);
-    // DESIGN.md Buttons: rounded-md (10 px) — at the two corners that are
-    // free. The top edge IS the hairline, so it stays straight: a rounded top
-    // would bend the line's ends (and, on hover, leave wedges under it).
-    expect(tokens).toContain("rounded-b-md");
-    expect(tokens.filter((tk) => /^(?:[a-z0-9]+:)*rounded(?:$|-(?!b-md$))/.test(tk))).toEqual([]);
-  });
-
-  it("model not answering: the Runtimes link is a finger target of 44 px at every width, like the button (K11)", () => {
-    renderCard(unreachable());
-
-    const cls = screen.getByTestId("chat-error-runtimes-link").className;
-    expect(cls).toMatch(/(^|\s)min-h-11(\s|$)/);
-    // one finger-target rule in the card: no smaller link from a breakpoint on
-    expect(cls).not.toMatch(/:min-h-(?:[0-9]|10)(\s|$)/);
-  });
-
-  it("model not answering: the Runtimes link stays above the line, never in the button's row", () => {
-    renderCard(unreachable());
-
-    const link = screen.getByTestId("chat-error-runtimes-link");
-    const button = screen.getByTestId("chat-error-resend");
-    expect(link.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(link.contains(button)).toBe(false);
-    // the link is not wrapped into a shared action row with the button
-    expect(link.parentElement).toBe(screen.getByTestId("chat-error-card"));
-    expect(link.parentElement?.className ?? "").not.toMatch(/(^|\s)flex(\s|$)/);
-  });
-
-  it("after the tap the row keeps its place and shape ('Sent', locked, same line)", () => {
+  it("after the tap it says 'Sent', locked, in the same place", () => {
     renderCard(interrupted());
     fireEvent.click(screen.getByTestId("chat-error-resend"));
 
     const button = screen.getByRole("button", { name: "Sent" });
     expect(button).toBeDisabled();
-    expect(screen.getByTestId("chat-error-card").lastElementChild).toBe(button);
-    expect(button.className).toMatch(/(^|\s)w-full(\s|$)/);
-    expect(button.style.borderTop).toContain(C.border);
+    expect(screen.getByTestId("chat-error-line")).toContainElement(button);
   });
 
-  it("a card without the button draws no line (nothing below the text)", () => {
-    renderCard(interrupted(), { canResend: () => false });
+  it("interrupted is no failure: a small square, no red anywhere", () => {
+    renderCard(interrupted());
 
     const card = screen.getByTestId("chat-error-card");
-    expect(screen.queryByTestId("chat-error-resend")).not.toBeInTheDocument();
-    for (const el of Array.from(card.querySelectorAll<HTMLElement>("*"))) {
-      expect(el.style.borderTop).toBe("");
-    }
+    expect(card).toHaveAttribute("data-tone", "quiet");
+    expect(screen.queryByTestId("chat-error-dot")).not.toBeInTheDocument();
+    expect(screen.getByTestId("chat-error-square")).toBeInTheDocument();
+    expect(card.innerHTML).not.toContain(C.error);
+  });
+
+  it("the raw detail sits behind a small disclosure, closed by default", () => {
+    renderCard(unreachable());
+
+    const details = screen.getByTestId("chat-error-details");
+    expect(details.tagName).toBe("DETAILS");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toContainElement(screen.getByTestId("chat-error-detail"));
+  });
+
+  it("model not answering: the Runtimes link is a quiet underlined link below the line", () => {
+    renderCard(unreachable());
+
+    const link = screen.getByTestId("chat-error-runtimes-link");
+    expect(link).toHaveClass("underline");
+    expect(link.style.color).toBe(C.textMuted);
+    expect(screen.getByTestId("chat-error-line")).not.toContainElement(link);
   });
 });
 
@@ -519,7 +476,7 @@ describe("Chat-Fehlerkarte — Nochmal senden als volle Zeile (Layout B)", () =>
    chip, in a triple red (frame, icon, chip) — for a state DESIGN.md calls
    info, not an error (K6/K10). Old cards stay in the history, so the card
    itself must say it right. */
-describe("Chat-Fehlerkarte — busy is information, not an error", () => {
+describe("Chat error card — busy is information, not an error", () => {
   const busy = (detail: string | null = "a turn is already running") =>
     mkError({ uuid: "e-busy", text: "a turn is already running", error: { code: "busy", detail } });
 
@@ -532,7 +489,7 @@ describe("Chat-Fehlerkarte — busy is information, not an error", () => {
     expect(screen.getByTestId("chat-error-card")).not.toHaveTextContent("a turn is already running");
     expect(tDe("error.busy")).toBe("Arbeitet noch");
     expect(tDe("error.busyBody")).toBe(
-      "Der Agent war noch mit einer Antwort beschäftigt und hat diese Nachricht nicht angenommen."
+      "Der Agent war noch mit einer Antwort beschäftigt und hat diese Nachricht nicht angenommen." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -542,15 +499,14 @@ describe("Chat-Fehlerkarte — busy is information, not an error", () => {
     expect(screen.getByTestId("chat-error-card")).not.toHaveTextContent("a turn is already running");
   });
 
-  it("is drawn neutral: no red frame, no red chip — one info colour at the icon (K6)", () => {
+  it("is drawn neutral: no red anywhere — one info colour at the dot (K6)", () => {
     render(<ChatMessage ev={busy()} />);
 
     const card = screen.getByTestId("chat-error-card");
     expect(card).toHaveAttribute("data-tone", "info");
-    expect(card.style.border).not.toContain(C.error);
-    expect(card.style.border).toContain(C.border);
+    expect(card.innerHTML).not.toContain(C.error);
+    expect(screen.getByTestId("chat-error-dot").style.background).toBe(C.info);
     expect(screen.getByTestId("chat-error-code").style.color).not.toBe(STATUS_TEXT.error);
-    expect(screen.getByTestId("chat-error-code").style.border).not.toContain(C.error);
   });
 
   it("a real error keeps its red frame", () => {

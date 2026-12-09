@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle, AlertTriangle, Info, X } from "lucide-react";
 import { useNotificationStore, type AppNotification, type NotificationType } from "@/lib/store";
@@ -31,6 +32,7 @@ const TYPE_COLOR: Record<NotificationType, string> = {
 const MAX_VISIBLE = 4;
 
 function ToastItem({ notification }: { notification: AppNotification }) {
+  const t = useTranslations("common");
   const dismissNotification = useNotificationStore((s) => s.dismissNotification);
   const { id, type, message } = notification;
 
@@ -66,7 +68,7 @@ function ToastItem({ notification }: { notification: AppNotification }) {
       <button
         type="button"
         onClick={() => dismissNotification(id)}
-        aria-label="Dismiss notification"
+        aria-label={t("dismissNotification")}
         className="shrink-0 p-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2"
         style={{ color: C.textMuted }}
         onMouseEnter={(e) => (e.currentTarget.style.color = C.textPrimary)}

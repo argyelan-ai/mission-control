@@ -1,4 +1,4 @@
-"""ADR-052: einheitliche Repo-Auswahl aus der Registry in der Task-Maske."""
+"""ADR-052: unified repo selection from the registry in the task form."""
 import os
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -219,7 +219,7 @@ async def test_create_new_repo_registers(auth_client: AsyncClient):
     body = r.json()
     assert body["full_name"] == "acme/fresh-tool"
     assert body["source"] == "mc"
-    init_mock.assert_awaited_once()  # leeres Repo hätte keinen main-Branch
+    init_mock.assert_awaited_once()  # an empty repo would have no main branch
 
     # Doppelt anlegen → 409
     with patch.dict(os.environ, {"GITHUB_OWNER": "acme"}):

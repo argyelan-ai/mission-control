@@ -1,4 +1,4 @@
-/** Ein Schlüssel für alle Leser dieser Box (Cockpit-Gruppen: AutostartGroup,
+/** One key for all readers of this box (cockpit groups: AutostartGroup,
  *  RecipeGroup).
  *
  * Extracted from the now-removed `HostAutostartRow.tsx` (PR 6 "Schliff", v1

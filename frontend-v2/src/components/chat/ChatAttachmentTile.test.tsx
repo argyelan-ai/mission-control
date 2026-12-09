@@ -1,10 +1,10 @@
 /**
- * `toFilesRef` — wo die Kachel die Bytes des Anhangs holt.
+ * `toFilesRef` — where the tile fetches the bytes of the attachment.
  *
- * Zwei Quellen, absichtlich unterschiedlich: Was der Composer gerade
- * hochgeladen hat, KENNT seinen Ort (der Endpunkt gibt root/subpath zurück).
- * Was aus dem Transkript zurückgewonnen wurde, kennt nur den absoluten Pfad —
- * mehr steht in einem CLI-Transkript nicht.
+ * Two sources, deliberately different: what the composer has just
+ * uploaded KNOWS its location (the endpoint returns root/subpath).
+ * What was recovered from the transcript knows only the absolute path —
+ * a CLI transcript holds nothing more.
  */
 import { describe, it, expect } from "vitest";
 import { toFilesRef } from "./ChatAttachmentTile";
@@ -12,27 +12,27 @@ import { toFilesRef } from "./ChatAttachmentTile";
 const ABS = "/Users/x/.mc/references/agent/4711/ab12-foto.png";
 
 describe("toFilesRef", () => {
-  it("nimmt root/subpath vom Endpunkt, statt sie auszurechnen", () => {
+  it("takes root/subpath from the endpoint instead of computing them", () => {
     expect(
       toFilesRef({ path: "/ganz/woanders/foto.png", root: "references", subpath: "agent/4711/ab12-foto.png" }),
     ).toEqual({ root: "references", subpath: "agent/4711/ab12-foto.png" });
   });
 
-  it("rechnet den Pfad zurück, wenn nur er bekannt ist (Transkript)", () => {
+  it("computes the path back when only it is known (transcript)", () => {
     expect(toFilesRef({ path: ABS })).toEqual({
       root: "references",
       subpath: "agent/4711/ab12-foto.png",
     });
   });
 
-  it("liefert null für einen Pfad ausserhalb des references-Roots", () => {
-    // Lieber nichts laden als eine Adresse raten: eine erfundene URL brächte
-    // nur einen 404 mit falscher Erklärung.
+  it("returns null for a path outside the references root", () => {
+    // Better to load nothing than to guess an address: an invented URL would bring
+    // only a 404 with a wrong explanation.
     expect(toFilesRef({ path: "/etc/passwd" })).toBeNull();
     expect(toFilesRef({ path: "/Users/x/.mc/references/" })).toBeNull();
   });
 
-  it("ignoriert halbe Angaben und fällt auf den Pfad zurück", () => {
+  it("ignores partial details and falls back to the path", () => {
     expect(toFilesRef({ path: ABS, root: "references" })).toEqual({
       root: "references",
       subpath: "agent/4711/ab12-foto.png",
@@ -41,10 +41,10 @@ describe("toFilesRef", () => {
 });
 
 /**
- * Dokument-Leser (Marks Wunsch 08.09.2026): Agenten sollen im Raum kurz
- * schreiben und die Details als Datei anhängen. Ein `.md`/`.txt`-Anhang darf
- * dann nicht als roher Text in einem neuen Tab landen — er öffnet sich an Ort
- * und Stelle, sauber als Markdown gesetzt. Bilder und PDF bleiben, wie sie sind.
+ * Document reader (operator request 2026-09-08): agents should write briefly in the room
+ * and attach the details as a file. A `.md`/`.txt` attachment must
+ * then not end up as raw text in a new tab — it opens in place,
+ * cleanly rendered as markdown. Images and PDF stay as they are.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -54,7 +54,7 @@ import { ChatAttachmentTile, isReadableDocument } from "./ChatAttachmentTile";
 const DOC = "/Users/x/.mc/references/agent/4711/ab12-bericht.md";
 
 describe("isReadableDocument", () => {
-  it("erkennt Markdown und Text, nicht aber Bilder oder PDF", () => {
+  it("recognises markdown and text, but not images or PDF", () => {
     expect(isReadableDocument("bericht.md")).toBe(true);
     expect(isReadableDocument("notizen.markdown")).toBe(true);
     expect(isReadableDocument("log.txt")).toBe(true);
@@ -73,8 +73,8 @@ describe("ChatAttachmentTile — Dokument-Leser", () => {
       text: () => Promise.resolve("# Ergebnis\n\nDFlash2 ist **schneller**.\n\n| Motor | t/s |\n|---|---|\n| DFlash2 | 423 |"),
     });
     vi.stubGlobal("fetch", fetchMock);
-    // jsdom unter dieser Node-Version liefert kein brauchbares localStorage —
-    // `getToken()` braucht aber eines (gleiches Muster wie die Settings-Tests).
+    // jsdom under this Node version provides no usable localStorage —
+    // but `getToken()` needs one (same pattern as the settings tests).
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => (k === "mc_auth_token" ? "tok" : null),
       setItem: () => undefined,
@@ -84,7 +84,7 @@ describe("ChatAttachmentTile — Dokument-Leser", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("öffnet ein .md auf Klick im Chat als gerendertes Markdown und schliesst es wieder", async () => {
+  it("opens a .md on click in the chat as rendered markdown and closes it again", async () => {
     const user = userEvent.setup({ delay: null });
     render(<ChatAttachmentTile att={{ path: DOC, name: "bericht.md", isImage: false }} />);
     const card = screen.getByTestId("attachment-doc");
@@ -104,7 +104,7 @@ describe("ChatAttachmentTile — Dokument-Leser", () => {
     expect(screen.queryByTestId("attachment-doc-body")).not.toBeInTheDocument();
   });
 
-  it("sagt ehrlich, wenn das Dokument nicht mehr da ist", async () => {
+  it("says honestly when the document is gone", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 404, text: () => Promise.resolve("") });
     const user = userEvent.setup({ delay: null });
     render(<ChatAttachmentTile att={{ path: DOC, name: "bericht.md", isImage: false }} />);
@@ -112,7 +112,7 @@ describe("ChatAttachmentTile — Dokument-Leser", () => {
     await waitFor(() => expect(screen.getByTestId("attachment-doc-body")).toHaveTextContent("no longer available"));
   });
 
-  it("lässt PDF und andere Dateien als Link im neuen Tab", () => {
+  it("leaves PDF and other files as a link in a new tab", () => {
     render(<ChatAttachmentTile att={{ path: DOC.replace(".md", ".pdf"), name: "studie.pdf", isImage: false }} />);
     expect(screen.getByTestId("attachment-card")).toHaveAttribute("target", "_blank");
     expect(screen.queryByTestId("attachment-doc")).not.toBeInTheDocument();

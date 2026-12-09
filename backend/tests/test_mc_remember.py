@@ -35,16 +35,16 @@ class TestMcRemember:
         client.request.return_value = {"ok": True, "envelope": "test.md"}
         cfg = {}
 
-        args = FakeArgs(text="Rate limiting bei xAI ist 10 RPM")
+        args = FakeArgs(text="Rate limiting at xAI is 10 RPM")
         result = _cmd_remember(args, client, cfg)
 
         assert result == 0
         call_args = client.request.call_args
         assert call_args[0] == ("POST", "/api/v1/agent/vault/note")
         body = call_args[1]["body"]
-        assert body["content"] == "Rate limiting bei xAI ist 10 RPM"
+        assert body["content"] == "Rate limiting at xAI is 10 RPM"
         assert body["type"] == "lesson"
-        assert body["title"] == "Rate limiting bei xAI ist 10 RPM"
+        assert body["title"] == "Rate limiting at xAI is 10 RPM"
         assert "idempotency_key" in body
 
     def test_explicit_content_uses_text_as_title(self):
@@ -53,12 +53,12 @@ class TestMcRemember:
         client.request.return_value = {"ok": True}
         cfg = {}
 
-        args = FakeArgs(text="Auth Token Rotation", content="Tokens muessen alle 90 Tage rotiert werden")
+        args = FakeArgs(text="Auth Token Rotation", content="Tokens must be rotated every 90 days")
         result = _cmd_remember(args, client, cfg)
 
         body = client.request.call_args[1]["body"]
         assert body["title"] == "Auth Token Rotation"
-        assert body["content"] == "Tokens muessen alle 90 Tage rotiert werden"
+        assert body["content"] == "Tokens must be rotated every 90 days"
 
     def test_tags_parsed_correctly(self):
         """--tags 'docker,scopes' -> tags list."""
@@ -78,7 +78,7 @@ class TestMcRemember:
         client.request.return_value = {"ok": True}
         cfg = {}
 
-        content = "Rate limiting bei xAI ist 10 RPM"
+        content = "Rate limiting at xAI is 10 RPM"
         expected_key = "remember-" + hashlib.sha256(content.encode()).hexdigest()[:16]
 
         args = FakeArgs(text=content)

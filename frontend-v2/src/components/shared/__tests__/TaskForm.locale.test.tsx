@@ -67,9 +67,9 @@ const ENGLISH_IN_DE = [
 ];
 // Words / letters that only show up when a German label leaked into English.
 const GERMAN_IN_EN = [
-  /[äöüÄÖÜß]/, /\bAufgabe/, /\bTitel\b/, /\bBeschreibung\b/, /\bProjekt\b/, /\bZuweisung\b/, /\bVorlage\b/,
+  /[äöüÄÖÜß]/, /\bAufgabe/, /\bTitel\b/, /\bBeschreibung\b/, /\bProjekt\b/, /\bZuweisung\b/, /\bVorlage\b/, // lang-de-ok: German detector / asserts German UI text
   /\bErweitert\b/, /\bAuftrag/, /\bPlanung\b/, /\bDirekt\b/, /\bSchnell\b/, /\bStrukturiert\b/, /\bArbeitsplatz\b/,
-  /\bRisiken\b/, /\bKanal\b/, /\bErlaubt\b/, /\bNur\b/, /\bwählen\b/, /\bwaehlen\b/, /\bzuruecksetzen\b/,
+  /\bRisiken\b/, /\bKanal\b/, /\bErlaubt\b/, /\bNur\b/, /\bwählen\b/, /\bwaehlen\b/, /\bzuruecksetzen\b/, // lang-de-ok: German detector / asserts German UI text
   /\bAbbrechen\b/, /\bSchliessen\b/, /\bAnlegen\b/i, /\bBasiert\b/, /\bAutonomie\b/, /\bEinmalig\b/, /\bVault\b/,
 ];
 
@@ -116,7 +116,7 @@ async function openModal(locale: "de" | "en") {
   await userEvent.click(screen.getAllByRole("button", { name: locale === "de" ? "Fehler beheben" : "Bug fix" })[0]);
   await userEvent.click(screen.getByRole("button", { name: locale === "de" ? /Erweitert/ : /Advanced/ }));
   await userEvent.click(await screen.findByRole("button", { name: "Login" }));
-  await userEvent.click(screen.getByRole("button", { name: locale === "de" ? "Rückmeldung" : "Report back" }));
+  await userEvent.click(screen.getByRole("button", { name: locale === "de" ? "Rückmeldung" : "Report back" })); // lang-de-ok: German detector / asserts German UI text
   await waitFor(() => expect(dialog.querySelectorAll("select").length).toBeGreaterThanOrEqual(4));
   return dialog;
 }

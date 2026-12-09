@@ -1,15 +1,15 @@
-"""`mc report` — kanal-neutraler Operator-Report + `mc telegram` als Alias.
+"""`mc report` — channel-neutral operator report + `mc telegram` as an alias.
 
-Das Backend hat einen kanal-neutralen Report-Weg: POST /me/report ist die
-kanonische Route, /me/telegram und /telegram/send bleiben Aliasse. Die CLI
-spiegelt das: `mc report` ist das kanonische Verb, `mc telegram` der
-historische Alias — EIN Handler, zwei REGISTRY-Eintraege.
+The backend has a channel-neutral report route: POST /me/report is the
+canonical route, /me/telegram and /telegram/send remain aliases. The CLI
+mirrors that: `mc report` is the canonical verb, `mc telegram` the
+historical alias — ONE handler, two REGISTRY entries.
 
-Wichtig fuers Verstaendnis: die `endpoints`-Tupel der CommandSpecs sind reine
-Introspektion (backend/tests/test_mc_cli_endpoints.py) — es gibt KEINEN
-automatischen Fallback-Mechanismus im Client. Das 404-Hopping ist hand-codiert
-im Handler (Muster von `mc telegram` uebernommen); diese Tests pinnen die
-Kette /me/report → /me/telegram → /telegram/send.
+Important for understanding: the `endpoints` tuples of the CommandSpecs are pure
+introspection (backend/tests/test_mc_cli_endpoints.py) — there is NO
+automatic fallback mechanism in the client. The 404 hopping is hand-coded
+in the handler (pattern taken over from `mc telegram`); these tests pin the
+chain /me/report → /me/telegram → /telegram/send.
 """
 import os
 import sys
@@ -77,8 +77,8 @@ def test_report_posts_to_me_report():
 
 
 def test_report_emits_channel_neutral_response(capsys):
-    """Neue Antwortform {ok, message_id, channels} hat kein 'id'-Feld →
-    _emit druckt das volle JSON, nicht den id-Shortcut."""
+    """New response shape {ok, message_id, channels} has no 'id' field →
+    _emit prints the full JSON, not the id shortcut."""
     client = _client([
         ("/me/report", {"ok": True, "message_id": None, "channels": ["telegram", "slack"]}),
     ])
@@ -104,7 +104,7 @@ def test_report_falls_back_to_me_telegram_on_404():
 
 
 def test_report_falls_all_the_way_back_to_telegram_send():
-    """Aeltestes Backend ohne /me/* — dritter Eintrag der Kette."""
+    """Oldest backend without /me/* — third entry of the chain."""
     client = _client([
         ("/me/report", ClientError("HTTP 404 Not Found")),
         ("/me/telegram", ClientError("HTTP 404 Not Found")),
@@ -116,8 +116,8 @@ def test_report_falls_all_the_way_back_to_telegram_send():
 
 
 def test_report_does_not_swallow_non_404_errors():
-    """Nur 404 heisst 'Route existiert nicht' — ein 422 (z.B. Caption zu
-    lang) muss sofort propagieren, kein blinder Retry auf dem Alias."""
+    """Only 404 means 'route does not exist' — a 422 (e.g. caption too
+    long) must propagate immediately, no blind retry on the alias."""
     client = _client([
         ("/me/report", ClientError("HTTP 422 Unprocessable Entity")),
     ])
@@ -127,7 +127,7 @@ def test_report_does_not_swallow_non_404_errors():
 
 
 def test_report_404_on_last_endpoint_propagates():
-    """Kette erschoepft → der letzte 404 fliegt, kein stilles None-Emit."""
+    """Chain exhausted → the last 404 is raised, no silent None emit."""
     client = _client([
         ("/me/report", ClientError("HTTP 404 Not Found")),
         ("/me/telegram", ClientError("HTTP 404 Not Found")),
@@ -146,8 +146,8 @@ def test_telegram_is_the_same_handler():
 
 
 def test_telegram_still_delivers_via_the_chain():
-    """Alias-Aufruf durch den gemeinsamen Handler: neues Backend → /me/report
-    beantwortet den Alias genauso (identisches Body-Schema)."""
+    """Alias call through the shared handler: new backend → /me/report
+    answers the alias the same way (identical body schema)."""
 
     class A(_Args):
         command = "telegram"
@@ -189,7 +189,7 @@ def test_report_registered_with_chat_write_scope():
 
 
 def test_telegram_help_marks_the_alias():
-    assert "Alias" in commands.REGISTRY["telegram"].help
+    assert "alias" in commands.REGISTRY["telegram"].help
     assert "mc report" in commands.REGISTRY["telegram"].help
 
 
@@ -215,7 +215,7 @@ def test_report_photo_and_file_are_mutually_exclusive():
         commands._cmd_report(A(), _client([]), _cfg())
 
 
-# ── --vault-path: Ad-hoc-Datei ohne Deliverable (Slack-Umbau R3) ───────────
+# ── --vault-path: ad-hoc file without a deliverable (Slack rework R3) ───────
 
 
 def test_report_vault_path_travels_in_the_body():
@@ -248,7 +248,7 @@ def test_both_verbs_parse_vault_path():
 
 
 def test_report_reads_stdin_on_dash(monkeypatch):
-    """Stdin-Konvention gilt fuer das neue Verb ab Tag eins."""
+    """The stdin convention applies to the new verb from day one."""
     import io
 
     class _Stdin(io.StringIO):

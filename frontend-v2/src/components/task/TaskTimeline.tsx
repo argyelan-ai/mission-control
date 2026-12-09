@@ -40,7 +40,8 @@ import {
   isAgentReminder,
   type TimelineItem,
 } from "@/lib/taskDetail/timelineGroups";
-import { eventLabel, statusReasonText } from "@/lib/taskDetail/eventLabel";
+import { eventLabel, hasEventLabel, statusReasonText } from "@/lib/taskDetail/eventLabel";
+import { timelineTitle } from "@/lib/taskDetail/timelineTitle";
 import { C } from "@/lib/colors";
 import type { TaskTimelineEntry } from "@/lib/types";
 
@@ -127,7 +128,7 @@ function TimelineRow({ entry, isLast }: { entry: TaskTimelineEntry; isLast: bool
     ? eventLabel(t, AGENT_REMINDER_KEY)
     : ownTitle
       ? t(`${ownTitle}.label`)
-      : entry.title;
+      : timelineTitle(t, entry);
   const detail = agentReminder
     ? null
     : entry.source === "task_event" && entry.detail
@@ -195,7 +196,11 @@ function TimelineGroupRow({
       <Node color={color} />
       <div className="flex items-center gap-1.5">
         <Icon size={11} style={{ color, flexShrink: 0 }} />
-        <span className="text-xs font-medium truncate" style={{ color: C.textPrimary }}>
+        <span
+          className="text-xs font-medium truncate"
+          style={{ color: C.textPrimary }}
+          title={hasEventLabel(t, item.eventType) ? undefined : item.eventType}
+        >
           {t("detail.repeated", { label, count: item.entries.length })}
         </span>
       </div>

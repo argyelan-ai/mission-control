@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Bot, ChevronRight, ChevronDown } from "lucide-react";
 import { C } from "@/lib/colors";
 import type { ChatEvent } from "@/lib/chatTypes";
@@ -16,7 +17,7 @@ function truncate(text: string): string {
   return firstLine.length > TITLE_MAX_LEN ? `${firstLine.slice(0, TITLE_MAX_LEN)}…` : firstLine;
 }
 
-function eventTitle(ev: ChatEvent): string {
+function eventTitle(ev: ChatEvent): string | null {
   switch (ev.kind) {
     case "tool":
       return ev.title;
@@ -27,7 +28,7 @@ function eventTitle(ev: ChatEvent): string {
     case "command":
       return truncate(ev.command);
     default:
-      return "Subagent";
+      return null;
   }
 }
 
@@ -50,11 +51,12 @@ function renderChildEvent(ev: ChatEvent) {
 }
 
 export function SubagentGroup({ events }: { events: ChatEvent[] }) {
+  const t = useTranslations("sessions");
   const [expanded, setExpanded] = useState(false);
 
   if (events.length === 0) return null;
 
-  const headerTitle = eventTitle(events[0]);
+  const headerTitle = eventTitle(events[0]) ?? t("agentCardFallbackName");
   const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
@@ -74,7 +76,7 @@ export function SubagentGroup({ events }: { events: ChatEvent[] }) {
         <Chevron size={13} className="shrink-0" style={{ color: C.textMuted }} />
         <Bot size={13} className="shrink-0" style={{ color: C.accent }} />
         <span className="text-[13px] truncate" style={{ color: C.textSecondary }}>
-          Agent: {headerTitle}
+          {t("subagentGroupTitle", { title: headerTitle })}
         </span>
         <span
           className="ml-auto shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded-sm"

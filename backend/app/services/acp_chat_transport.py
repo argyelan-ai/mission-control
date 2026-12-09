@@ -1,10 +1,10 @@
-"""Chat ueber ACP — der Steuerkanal zum Chat-Daemon eines kopflosen Agenten.
+"""Chat over ACP — the control channel to a headless agent's chat daemon.
 
-Ein Agent mit ACP-Treiber hat KEINE bedienbare TUI mehr: der Sessions-Chat ist
-seine einzige Oberflaeche (docs/specs/chat-over-acp.md). Statt Tastendruecken
-in einen tmux-Pane (``agent_chat_input``'s TUI-Pfade) spricht das Backend hier
-ein kleines Protokoll mit dem Chat-Daemon, der die eine lange ACP-Sitzung
-haelt:
+An agent with the ACP driver has NO usable TUI any more: the sessions chat is
+its only surface (docs/specs/chat-over-acp.md). Instead of keystrokes
+into a tmux pane (``agent_chat_input``'s TUI paths) the backend speaks
+a small protocol here with the chat daemon that holds the one long ACP
+session:
 
 ===============  ======================================  ==========================
 ``prompt``       ``{"text": "...", "mode"?: "queue",``   ``{"ok":true,"turn":n}`` ·
@@ -27,33 +27,33 @@ haelt:
                  ``"package"?,"model"?}``                ``{"ok":false,"error":"busy"}``
 ===============  ======================================  ==========================
 
-``config`` traegt die id, die der Agent selbst meldet: die Denk-Stufe heisst
-bei omp ``thinking``, bei Hermes ``reasoning_effort`` (beide Kategorie
+``config`` carries the id the agent reports itself: the thinking level is called
+``thinking`` for omp, ``reasoning_effort`` for Hermes (both category
 ``thought_level``, ``agent_chat_input._acp_thinking_option``).
 
-Plan-Modus braucht keine eigene Op: ``config`` mit ``{"id":"mode","value":
+Plan mode needs no op of its own: ``config`` with ``{"id":"mode","value":
 "plan"|"default"}`` (omp meldet ``mode`` in ``configOptions``).
 
-``mode: "queue"`` ist die Folge-Nachricht des Chats: laeuft gerade ein Zug,
-haelt der Daemon den Auftrag zurueck und liefert ihn, sobald der Zug endet.
-Ohne ``mode`` bleibt es bei der Absage ``busy`` (die Maschinen-Aufrufer der
-Bridge versuchen es beim naechsten Poll selbst).
+``mode: "queue"`` is the chat's follow-up message: if a turn is running,
+the daemon holds the job back and delivers it as soon as the turn ends.
+Without ``mode`` it stays a ``busy`` refusal (the machine callers of the
+bridge retry on their next poll themselves).
 
-Zwei Kanaele, dieselbe Schema-Sprache:
+Two channels, the same schema language:
 
 - ``DockerCtlTransport`` — ``docker exec mc-agent-<slug> python3
-  /opt/omp-bridge/acp_chat_ctl.py <op> --json '<payload>'``. Der Shim redet
-  ueber den Unix-Socket des Daemons im Container und uebersetzt dessen Antwort
-  in Exit-Code + JSON auf stdout: 0 = ``ok``, 2 = ``ok:false`` (eine ANTWORT,
-  kein Transportfehler — ``busy`` kommt so herein), 3 = Socket unerreichbar.
-- ``HttpCtlTransport`` — ``POST <base>/chat/<op>`` gegen die hermes-bridge auf
-  dem Host (Port 18794, derselbe Dienst, den ``cli_terminal``'s
-  Host-Lebenszyklus schon anspricht).
+  /opt/omp-bridge/acp_chat_ctl.py <op> --json '<payload>'``. The shim talks
+  over the daemon's Unix socket in the container and translates its answer
+  into exit code + JSON on stdout: 0 = ``ok``, 2 = ``ok:false`` (an ANSWER,
+  not a transport error — ``busy`` comes in this way), 3 = socket unreachable.
+- ``HttpCtlTransport`` — ``POST <base>/chat/<op>`` against the hermes-bridge on
+  the host (port 18794, the same service that ``cli_terminal``'s
+  host lifecycle already talks to).
 
-``AcpChatUnreachableError`` ist ausdruecklich die vierte Antwortsorte: der
-Daemon hat NICHT geantwortet (Container weg, Socket tot, Bridge aus). Sie ist
-von ``ok:false`` getrennt, weil das Frontend beides verschieden erklaeren
-muss — "der Agent lehnt ab" vs. "da ist gerade niemand".
+``AcpChatUnreachableError`` is explicitly the fourth kind of answer: the
+daemon did NOT answer (container gone, socket dead, bridge off). It is
+separate from ``ok:false`` because the frontend has to explain the two
+differently — "the agent refuses" vs. "nobody is there right now".
 """
 from __future__ import annotations
 
@@ -70,18 +70,18 @@ from app.services.harness_compat import omp_driver_for
 
 logger = logging.getLogger(__name__)
 
-#: Pfad des CLI-Shims IM Container (docker/omp-bridge wird nach /opt/omp-bridge
-#: kopiert — s. das omp-Image).
+#: Path of the CLI shim IN the container (docker/omp-bridge is copied to /opt/omp-bridge
+#: — see the omp image).
 CTL_PATH = "/opt/omp-bridge/acp_chat_ctl.py"
 
-#: Exit-Code des Shims fuer "Socket nicht erreichbar" (Spezifikation).
+#: Exit code of the shim for "socket unreachable" (specification).
 _CTL_EXIT_UNREACHABLE = 3
-#: Exit-Code fuer eine inhaltliche Absage (``ok:false``) — eine Antwort.
+#: Exit code for a refusal on content (``ok:false``) — an answer.
 _CTL_EXIT_NOT_OK = 2
 
-#: ``prompt`` kehrt sofort zurueck (der Zug laeuft asynchron weiter), ``state``
-#: liest nur Speicher — 10s sind grosszuegig und decken einen kurz haengenden
-#: Docker-Daemon ab, ohne einen Request ewig festzuhalten (gleiche Sorge wie
+#: ``prompt`` returns immediately (the turn keeps running asynchronously), ``state``
+#: only reads memory — 10s is generous and covers a briefly hanging
+#: Docker daemon without holding a request forever (same concern as
 #: ``agent_chat_input._run_docker_exec``'s ``timeout=5``).
 _CTL_TIMEOUT_SECONDS = 10.0
 _HTTP_TIMEOUT_SECONDS = 10.0
@@ -92,16 +92,16 @@ _STDIN_OPS = frozenset({"switch"})
 #: MAX_ARG_STRLEN (131 072 bytes for ONE argument).
 _ARGV_PAYLOAD_MAX_BYTES = 100_000
 
-#: Die hermes-bridge auf dem Host. Aus dem Backend-Container zeigt
-#: ``host.docker.internal`` auf den Mac; der Port ist derselbe wie in
+#: The hermes-bridge on the host. From the backend container
+#: ``host.docker.internal`` points to the Mac; the port is the same as in
 #: ``routers/cli_terminal.py`` (18794).
 HERMES_BRIDGE_BASE_URL = "http://host.docker.internal:18794"
 
 
 
 def _with_mode(payload: dict[str, Any], mode: str | None) -> dict[str, Any]:
-    """``mode`` nur, wenn gesetzt — ohne bleibt die Anfrage byte-gleich mit
-    der vor der Warteschlange (ein aelterer Daemon kennt das Feld nicht)."""
+    """``mode`` only when set — without it the request stays byte-identical to
+    the one before the queue (an older daemon does not know the field)."""
     return {**payload, "mode": mode} if mode else payload
 
 
@@ -140,14 +140,14 @@ def _new_session_payload(mode: str | None, request_id: str | None) -> dict[str, 
 
 
 class AcpChatUnreachableError(Exception):
-    """Der Chat-Daemon hat nicht geantwortet — Container weg, Socket tot,
-    Bridge aus. NICHT dasselbe wie ``{"ok": false}``: dort hat der Daemon
-    geantwortet und abgelehnt."""
+    """The chat daemon did not answer — container gone, socket dead,
+    bridge off. NOT the same as ``{"ok": false}``: there the daemon
+    answered and refused."""
 
 
 class ChatTransport(Protocol):
-    """Die Operationen des Steuerkanals. Jede liefert die Antwort des
-    Daemons als ``dict`` (inkl. ``ok:false``) oder wirft
+    """The operations of the control channel. Each returns the
+    daemon's answer as a ``dict`` (incl. ``ok:false``) or raises
     ``AcpChatUnreachableError``."""
 
     async def prompt(self, text: str, mode: str | None = None,
@@ -172,8 +172,8 @@ class ChatTransport(Protocol):
 
 
 def _answer_payload(id: str, action: str, content: dict | None) -> dict[str, Any]:
-    """``answer``-Op (P3): ``content`` nur bei ``accept`` — der Daemon prueft
-    es gegen das Schema der Frage."""
+    """``answer`` op (P3): ``content`` only with ``accept`` — the daemon checks
+    it against the question's schema."""
     payload: dict[str, Any] = {"id": id, "action": action}
     if content is not None:
         payload["content"] = content
@@ -181,22 +181,22 @@ def _answer_payload(id: str, action: str, content: dict | None) -> dict[str, Any
 
 
 def headless_chat_kind(agent) -> str | None:
-    """``"acp-docker"`` / ``"acp-http"`` / ``None`` — fuehrt dieser Agent
-    seinen Chat ueber ACP?
+    """``"acp-docker"`` / ``"acp-http"`` / ``None`` — does this agent run
+    its chat over ACP?
 
-    Zwei Faelle, beide aus der Spezifikation (ADR-084 hat den Slug-Listen-
-    Check von ADR-081 ersetzt — der Treiber ist eine Eigenschaft des
-    omp-Harness, ``OMP_DRIVER_DEFAULT`` ist der einzige globale Schalter):
+    Two cases, both from the specification (ADR-084 replaced the slug-list
+    check of ADR-081 — the driver is a property of the
+    omp harness, ``OMP_DRIVER_DEFAULT`` is the only global switch):
 
     - ``cli-bridge`` + Harness ``omp`` + ``omp_driver_for("omp") == "acp"``:
-      der omp-Bridge im Container faehrt ``OMP_DRIVER=acp``, im Container
-      laeuft der Chat-Daemon.
-    - ``host`` + Harness ``hermes`` + ``HERMES_DRIVER=acp``: die hermes-bridge
-      haelt den Daemon auf dem Host.
+      the omp bridge in the container runs ``OMP_DRIVER=acp``, the chat daemon runs
+      in the container.
+    - ``host`` + harness ``hermes`` + ``HERMES_DRIVER=acp``: the hermes-bridge
+      holds the daemon on the host.
 
-    Enten-typisiert auf ``agent.agent_runtime`` / ``agent.harness`` wie
-    ``agent_chat_input._target_kind``, damit Tests und das Modell selbst
-    (``Agent.headless_chat``) dieselbe Funktion nutzen."""
+    Duck-typed on ``agent.agent_runtime`` / ``agent.harness`` like
+    ``agent_chat_input._target_kind``, so tests and the model itself
+    (``Agent.headless_chat``) use the same function."""
     runtime = getattr(agent, "agent_runtime", None)
     harness = getattr(agent, "harness", None)
 
@@ -208,12 +208,12 @@ def headless_chat_kind(agent) -> str | None:
 
 
 class DockerCtlTransport:
-    """Steuerkanal in einen Agenten-Container, ueber den CLI-Shim.
+    """Control channel into an agent container, via the CLI shim.
 
-    Bewusst ``asyncio.create_subprocess_exec`` (nicht ``to_thread`` +
-    ``subprocess.run`` wie die Tastendruck-Pfade): hier gibt es eine Antwort,
-    auf die gewartet wird — die gehoert auf die Event-Loop, nicht in den
-    geteilten Thread-Pool des Tailers."""
+    Deliberately ``asyncio.create_subprocess_exec`` (not ``to_thread`` +
+    ``subprocess.run`` like the keystroke paths): here there is an answer
+    that is waited for — that belongs on the event loop, not in the
+    tailer's shared thread pool."""
 
     def __init__(self, slug: str, chat_id: str | None = None):
         """``chat_id``: a further chat of this agent (chats slice S2,
@@ -234,9 +234,9 @@ class DockerCtlTransport:
         argv shape byte for byte (an older shim does not know ``-``)."""
         if self._chat_id:
             payload = {**(payload or {}), "chatId": self._chat_id}
-        # ``-u agent`` und ``LANG=C.UTF-8`` wie in ``agent_chat_input._docker_argv``:
-        # ohne die richtige Locale verstuemmelt der Container mehrbytige Zeichen
-        # im Prompt-Text.
+        # ``-u agent`` and ``LANG=C.UTF-8`` as in ``agent_chat_input._docker_argv``:
+        # without the right locale the container mangles multi-byte characters
+        # in the prompt text.
         encoded = json.dumps(payload) if payload else ""
         stdin = op in _STDIN_OPS or len(encoded.encode("utf-8")) > _ARGV_PAYLOAD_MAX_BYTES
         argv = [
@@ -281,11 +281,11 @@ class DockerCtlTransport:
             and not stdout.strip()
             and b"invalid choice" in stderr
         ):
-            # Agent-Image aelter als die Op: der alte Shim verwirft sie schon
-            # in argparse (Exit 2, leeres stdout, "invalid choice" auf stderr).
-            # Das ist eine ANTWORT ("kenne ich nicht") und kein toter Socket —
-            # sonst wuerde aus /new oder Zurueckziehen eine 502 statt der
-            # ehrlichen 409 (Review #777).
+            # Agent image older than the op: the old shim already rejects it
+            # in argparse (exit 2, empty stdout, "invalid choice" on stderr).
+            # That is an ANSWER ("I don't know that") and not a dead socket —
+            # otherwise /new or a withdrawal would turn into a 502 instead of the
+            # honest 409 (review #777).
             return {"ok": False, "error": "unknown_op", "detail": op}
 
         try:
@@ -293,9 +293,9 @@ class DockerCtlTransport:
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
-            # Kein auswertbares JSON heisst: der Shim kam gar nicht zum Zug
-            # (Container weg, Datei fehlt, docker-Fehler auf stderr). Das ist
-            # "keine Antwort", nicht "Antwort nein".
+            # No parseable JSON means: the shim never got its turn
+            # (container gone, file missing, docker error on stderr). That is
+            # "no answer", not "answer no".
             raise AcpChatUnreachableError(
                 f"acp_chat_ctl {op}: rc={proc.returncode} "
                 f"stderr={stderr.decode(errors='replace')[:200]}"
@@ -345,10 +345,10 @@ class DockerCtlTransport:
 
 
 class HttpCtlTransport:
-    """Steuerkanal zur hermes-bridge auf dem Host (``POST /chat/<op>``).
+    """Control channel to the hermes-bridge on the host (``POST /chat/<op>``).
 
-    ``transport`` ist der Testhaken (``httpx.MockTransport``) — live bleibt er
-    ``None`` und httpx nimmt seinen eigenen."""
+    ``transport`` is the test hook (``httpx.MockTransport``) — live it stays
+    ``None`` and httpx uses its own."""
 
     def __init__(self, base_url: str | None = None, *, transport=None):
         self._base = (base_url or HERMES_BRIDGE_BASE_URL).rstrip("/")
@@ -365,17 +365,17 @@ class HttpCtlTransport:
             raise AcpChatUnreachableError(f"hermes bridge {op}: {e}") from e
 
         if response.status_code >= 500:
-            # Die Bridge antwortet 502, wenn SIE den Daemon nicht erreicht —
-            # derselbe Zustand wie Exit 3 auf dem Docker-Pfad.
+            # The bridge answers 502 when IT cannot reach the daemon —
+            # the same state as exit 3 on the Docker path.
             raise AcpChatUnreachableError(
                 f"hermes bridge {op}: HTTP {response.status_code}"
             )
         try:
             answer = response.json()
         except ValueError as e:
-            raise AcpChatUnreachableError(f"hermes bridge {op}: kein JSON") from e
+            raise AcpChatUnreachableError(f"hermes bridge {op}: no JSON") from e
         if not isinstance(answer, dict):
-            raise AcpChatUnreachableError(f"hermes bridge {op}: kein JSON-Objekt")
+            raise AcpChatUnreachableError(f"hermes bridge {op}: no JSON object")
         return answer
 
     async def prompt(self, text: str, mode: str | None = None,
@@ -399,8 +399,8 @@ class HttpCtlTransport:
         return await self._call("state")
 
     async def answer(self, id: str, action: str, content: dict | None = None) -> dict:
-        # Die Host-Bruecke routet ``answer`` (noch) nicht — ihr Chat-Daemon
-        # fragt auch nie (Elicitation ist dort aus).
+        # The host bridge does not route ``answer`` (yet) — its chat daemon
+        # never asks either (elicitation is off there).
         return await self._call("answer", _answer_payload(id, action, content))
 
     async def stop_for_switch(self) -> dict:
@@ -412,17 +412,17 @@ class HttpCtlTransport:
 
 
 def transport_for(agent, chat_id: str | None = None) -> ChatTransport:
-    """Der Steuerkanal dieses Agenten. ``InputNotSupportedError`` fuer jeden,
-    der gar nicht kopflos chattet — dieselbe Ausnahme und derselbe Klassierer
-    (``_target_kind``), mit dem die Tastendruck-Pfade ihre Kanaele waehlen.
+    """This agent's control channel. ``InputNotSupportedError`` for anyone
+    who does not chat headless at all — the same exception and the same classifier
+    (``_target_kind``) the keystroke paths use to choose their channels.
 
     ``chat_id``: a further chat of the agent (chats slice S2) — only the
     omp container daemon holds those; any other channel refuses it
     (``InputNotSupportedError``) instead of sending it to the agent's own
     chat.
 
-    Import funktionslokal: ``agent_chat_input`` importiert dieses Modul auf
-    Modulebene, andersherum waere es ein Zirkel."""
+    Import is function-local: ``agent_chat_input`` imports this module at
+    module level, the other way round would be a cycle."""
     from app.services.agent_chat_input import InputNotSupportedError, _target_kind
 
     kind = _target_kind(agent)
@@ -436,26 +436,26 @@ def transport_for(agent, chat_id: str | None = None) -> ChatTransport:
 
 
 def read_acp_chat_state(agent) -> dict | None:
-    """Die Zustandsdatei des Chat-Daemons, oder ``None``.
+    """The chat daemon's state file, or ``None``.
 
-    Der Daemon schreibt sie neben die Transkripte, in den Ordner des
-    Arbeitsverzeichnisses (``<sessions-wurzel>/<kodiertes-cwd>/``). Ein Agent
-    kann mehrere solcher Ordner haben (verschiedene cwds) — die juengste Datei
-    gewinnt (``omp_chat.chat_state_file``).
+    The daemon writes it next to the transcripts, into the folder of the
+    working directory (``<sessions-root>/<encoded-cwd>/``). An agent
+    can have several such folders (different cwds) — the newest file
+    wins (``omp_chat.chat_state_file``).
 
-    Blockierendes I/O; Aufrufer aus dem Request-Pfad wickeln es in
-    ``asyncio.to_thread``. Wirft nie: eine fehlende Datei ist der NORMALE
-    Zustand, solange der Daemon noch nicht geschrieben hat — die Capabilities
-    antworten darauf mit leeren Listen und einem Grund, nicht mit einem
-    Fehler."""
+    Blocking I/O; callers from the request path wrap it in
+    ``asyncio.to_thread``. Never raises: a missing file is the NORMAL
+    state as long as the daemon has not written yet — the capabilities
+    answer that with empty lists and a reason, not with an
+    error."""
     from app.services.omp_chat import chat_state_file, resolve_transcript_dir
 
     root = resolve_transcript_dir(agent)
     if root is None:
         return None
 
-    # Dieselbe Datei, die ``omp_chat.find_active_session`` als Zeiger auf die
-    # Chat-Sitzung liest — eine Suchregel, nicht zwei.
+    # The same file that ``omp_chat.find_active_session`` reads as the pointer to the
+    # chat session — one lookup rule, not two.
     newest = chat_state_file(root)
     if newest is None:
         return None
@@ -537,23 +537,23 @@ def read_acp_task_run_id(agent) -> str | None:
 def read_acp_turn_status(
     agent, *, with_questions: bool = False, with_task: bool = False,
 ) -> str | None:
-    """``"working"`` / ``"idle"`` / ``None`` — der Zug-Zustand eines
-    kopflosen ACP-Agenten, direkt aus ``busy`` in ``read_acp_chat_state``.
+    """``"working"`` / ``"idle"`` / ``None`` — the turn state of a
+    headless ACP agent, straight from ``busy`` in ``read_acp_chat_state``.
 
-    ``None`` heisst "kein frischer Zustand bekannt" (Datei fehlt/kaputt,
-    ``busy`` fehlt oder ist kein bool) — der Aufrufer (``transcript_chat.
-    ChatTailerManager._compute_pane_state``) faellt dann auf die
-    mtime-Heuristik zurueck, genau wie der pane-lose Boss/host-Zweig.
+    ``None`` means "no fresh state known" (file missing/broken,
+    ``busy`` missing or not a bool) — the caller (``transcript_chat.
+    ChatTailerManager._compute_pane_state``) then falls back to the
+    mtime heuristic, just like the paneless Boss/host branch.
 
-    Das ist die EINZIGE Zug-Zustands-Quelle, die ein ACP-Agent hat: kein
-    TUI-Pane zum Sondieren. Unter ``OMP_DRIVER=acp`` laeuft in Fenster 0
-    keine interaktive TUI mehr, nur eine statische Banner-Zeile
-    (``docker/omp-bridge/entrypoint.sh``) — gegen die klassifizierte JEDER
-    TUI-Pane-Parser (``pane_state.parse_pane_state``, ``omp_chat.
-    parse_pane_state``) die Sitzung dauerhaft als ``unknown``. Das war der
-    Operator-Befund 02.10.2026: ein omp/ACP-Agent antwortete im Chat normal, die
-    Statuszeile zeigte trotzdem fortwaehrend "Status unknown — check the
-    terminal" ueber dem Composer."""
+    This is the ONLY turn-state source an ACP agent has: no
+    TUI pane to probe. Under ``OMP_DRIVER=acp`` window 0 no longer runs
+    an interactive TUI, only a static banner line
+    (``docker/omp-bridge/entrypoint.sh``) — against it EVERY
+    TUI pane parser (``pane_state.parse_pane_state``, ``omp_chat.
+    parse_pane_state``) classified the session as permanently ``unknown``. That was the
+    operator finding 02.10.2026: an omp/ACP agent answered normally in the chat, the
+    status line still showed "Status unknown — check the
+    terminal" above the composer the whole time."""
     state = read_acp_chat_state(agent)
     # with_task (opt-in, the chat's status line): a task runs through the
     # bridge's own ACP client, not the chat daemon. Its phase file says

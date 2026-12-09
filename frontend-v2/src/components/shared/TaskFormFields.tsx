@@ -175,8 +175,8 @@ export interface TaskFormPayload {
   // Deprecated (ADR-052) — kept for backend/API compat, no longer set via UI.
   // Repo selection now flows entirely through `repoId` (Repo Registry).
   useSeparateRepo: boolean;
-  // Registry-Repo für Ad-hoc-Tasks (ADR-052). Bei Projekt-Tasks bleibt dies
-  // null — das Repo kommt dann vom Projekt.
+  // Registry repo for ad-hoc tasks (ADR-052). For project tasks this stays
+  // null - the repo then comes from the project.
   repoId: string | null;
 
   // Structured details
@@ -224,8 +224,8 @@ export const EMPTY_TASK_FORM_PAYLOAD: TaskFormPayload = {
   phaseId: null,
   deliverableId: null,
   branchName: "",
-  // Ad-hoc default is "kein eigenes Repo" (Mark, 04.07.) — ein separates Repo
-  // ist Opt-in, nicht der Default für schnelle Tasks ohne Projekt-Verknüpfung.
+  // Ad-hoc default is "no repo of its own" (operator, 07-04) - a separate repo
+  // is opt-in, not the default for quick tasks without a project link.
   useSeparateRepo: false,
   repoId: null,
   taskType: "story",
@@ -327,8 +327,8 @@ function AgentCard({
       onClick={onSelect}
       className="flex flex-col gap-1 p-2.5 rounded-lg text-left cursor-pointer transition-all relative"
       style={{
-        // System A: „selected" trägt über Fläche + Rahmen. Kein Glow mehr — ein
-        // weisser Halo wäre auf Schwarz das lauteste Element der Seite.
+        // System A: "selected" is carried by surface + border. No glow any more - a
+        // white halo would be the loudest element of the page on black.
         background: selected ? alpha(C.accent, 0.06) : C.deep,
         border: `1px solid ${selected ? alpha(C.accent, 0.4) : C.border}`,
         boxShadow: selected ? `0 0 0 1px ${alpha(C.accent, 0.2)}` : "none",
@@ -341,7 +341,7 @@ function AgentCard({
         />
         <span
           className="text-[12px] font-semibold truncate"
-          // Textfarbe bleibt konstant — der Zustand steht in Fläche/Rahmen.
+          // Text colour stays constant - the state shows in surface/border.
           style={{ color: C.textPrimary }}
         >
           {agent.name}
@@ -747,9 +747,9 @@ export function TaskFormFields({
 
           {/* ── RAIL: metadata ── */}
           <div className="flex flex-col gap-5 min-w-0 lg:pl-7 lg:border-l" style={{ borderColor: C.borderSubtle }}>
-            {/* Projekt & Repo — direkt nach Titel/Beschreibung, vor den sekundären
-                Zuweisungs-/Ausführungs-Optionen (Mark, 04.07.: Repo-Wahl ist wichtig
-                genug, um nicht unter Agent/Priorität zu verschwinden). */}
+            {/* Project & repo - directly after title/description, before the secondary
+                assignment/execution options (operator, 07-04: repo choice is important
+                enough not to disappear under agent/priority). */}
             <div className="flex flex-col gap-3">
               {sectionHead(t("sectionProject"))}
               <ProjectCombobox projects={projects ?? []} value={value.projectId}
@@ -862,7 +862,7 @@ export function TaskFormFields({
               </div>
             </div>
 
-            {/* Ausführung */}
+            {/* Execution */}
             <div className="flex flex-col gap-3">
               {sectionHead(t("sectionRun"))}
               <div className="flex flex-col gap-1.5">
@@ -1215,7 +1215,7 @@ export function TaskFormFields({
         </motion.div>
       )}
 
-      {/* ── SCHNELL-MODE: Kompakter Skip-Review-Toggle (haeufigster Job-Fall) ── */}
+      {/* ── QUICK MODE: compact skip-review toggle (most frequent job case) ── */}
       {mode === "schnell" && (
         <button
           type="button"

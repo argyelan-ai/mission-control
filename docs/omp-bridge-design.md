@@ -11,7 +11,7 @@
 
 Today an MC agent that runs `openclaude` inside a container (`agent_runtime == "cli-bridge"`, `mc-agent-base:latest` image) is driven by a **poll + screen-scrape** loop:
 
-- `poll.sh` (tmux Window 1) pulls task state from `GET /api/v1/agent/me/poll` every 5 s and pastes the prompt into the interactive `openclaude` pane (Window 0). It **never waits for completion** — "Kein Warten auf Completion — claude meldet sich selbst via MC API" (`docker/mc-agent-base/poll.sh:465`). Completion is *only* ever signalled when the agent itself calls the `mc` CLI (`mc ack` → in_progress, `mc finish`/`--review` → done/review, `mc blocked` → blocked).
+- `poll.sh` (tmux Window 1) pulls task state from `GET /api/v1/agent/me/poll` every 5 s and pastes the prompt into the interactive `openclaude` pane (Window 0). It **never waits for completion** — "Kein Warten auf Completion — claude meldet sich selbst via MC API" (code comment, German: "No waiting for completion — claude reports back itself via the MC API") <!-- lang-de-ok --> (`docker/mc-agent-base/poll.sh:465`). Completion is *only* ever signalled when the agent itself calls the `mc` CLI (`mc ack` → in_progress, `mc finish`/`--review` → done/review, `mc blocked` → blocked).
 - Turn liveness is inferred by **regex over `tmux capture-pane`** (`docker/mc-agent-base/lib/turn-state.sh`): `working | crashed | idle | unknown`.
 
 **The confirmed failure mode** (turn-state.sh header, lines 6-11): `openclaude` treats a transient API error (`fetch failed` / `Connection error` / `5xx`) as a *turn-abort* and drops back to the interactive `❯` prompt. **The process stays alive, nothing PATCHes a terminal status, and the task stays `in_progress` forever.**
@@ -21,7 +21,7 @@ The turn-state helper was built to close this loop but has two concrete escape h
 1. **`unknown` is a permanent dead-zone.** The idle marker is the *anchored* `^❯ *$` only. If the prompt line has residual text / a partial redraw / a non-`❯` glyph, or the API-error text scrolled past the 50-line capture window before 3 consecutive `crashed` reads accumulate, `detect_turn_state` returns `unknown`. `poll.sh`'s `unknown` handler only resets `CRASHED_COUNT=0` — it accrues no stagnation and never calls `report_blocker`.
 2. **Stagnation monitoring silently disarms.** The stagnation path is gated on `poll.sh`'s local `CURRENT_TASK_ID` (poll.sh:705). A transient backend `idle` response nulls it (poll.sh:849-857); subsequent `working` responses only `touch` the recycler marker and never re-populate `CURRENT_TASK_ID` — so monitoring is off while the DB task is still `in_progress`.
 
-The backend even *records the tell* but never acts on it: the heartbeat handler self-heals `agent.current_task_id` from the DB and, when `poll.sh` reports `idle` against an active task, sets `agent.status = idle` while leaving `current_task_id` pointed at the task — verified at `backend/app/routers/agents.py:2445-2467` (comment: *"Task assigned aber Agent nicht aktiv, was ist los?"*). Nothing converts that signal into a blocker. The only remaining catch is `_check_stale_in_progress` in `task_runner.py:811-970`, which waits **15–60 min** (role-based `_idle_threshold_for`), emits a `task.stuck` event / tiered recovery, and **never sets `status=blocked`.**
+The backend even *records the tell* but never acts on it: the heartbeat handler self-heals `agent.current_task_id` from the DB and, when `poll.sh` reports `idle` against an active task, sets `agent.status = idle` while leaving `current_task_id` pointed at the task — verified at `backend/app/routers/agents.py:2445-2467` (comment: *"Task assigned aber Agent nicht aktiv, was ist los?"* (code comment, German: "Task assigned but agent not active, what is going on?") <!-- lang-de-ok -->). Nothing converts that signal into a blocker. The only remaining catch is `_check_stale_in_progress` in `task_runner.py:811-970`, which waits **15–60 min** (role-based `_idle_threshold_for`), emits a `task.stuck` event / tiered recovery, and **never sets `status=blocked`.**
 
 **Net:** for 15–60+ minutes (indefinitely in blocker terms) a silently-aborted task shows `in_progress` / `working` with no blocker and no human signal.
 
@@ -138,7 +138,7 @@ Notes:
 - a **no-progress** deadline: if no new NDJSON line arrives for `STREAM_IDLE_TIMEOUT` (e.g. 90 s), the run is declared hung.
 - On either deadline the supervisor **`SIGKILL`s the omp subprocess** and classifies the run as `crash/hang` — from the outside, regardless of stream state.
 
-**Retry-then-blocked policy (fixes the `mc failed` mis-mapping).** Verified against the MC lifecycle: `VALID_TRANSITIONS[FAILED] == {INBOX}` only (`backend/app/task_status.py:28`) and there is **no** backend auto-redispatch of a board-status `failed` task; `failed` also auto-unassigns the agent. So routing a 2-second network blip to `mc failed` produces a **dead, unassigned task Mark must manually re-open** — strictly worse than the hang it replaces. Therefore the abort class is handled by **bounded retry, then `blocked`** (`VALID_TRANSITIONS[BLOCKED] == {INBOX, IN_PROGRESS, FAILED}` — human- and recovery-friendly, verified `task_status.py:27`). `mc failed` is reserved for genuinely non-retryable outcomes only.
+**Retry-then-blocked policy (fixes the `mc failed` mis-mapping).** Verified against the MC lifecycle: `VALID_TRANSITIONS[FAILED] == {INBOX}` only (`backend/app/task_status.py:28`) and there is **no** backend auto-redispatch of a board-status `failed` task; `failed` also auto-unassigns the agent. So routing a 2-second network blip to `mc failed` produces a **dead, unassigned task the operator must manually re-open** — strictly worse than the hang it replaces. Therefore the abort class is handled by **bounded retry, then `blocked`** (`VALID_TRANSITIONS[BLOCKED] == {INBOX, IN_PROGRESS, FAILED}` — human- and recovery-friendly, verified `task_status.py:27`). `mc failed` is reserved for genuinely non-retryable outcomes only.
 
 | omp run signal | Bridge decision | MC lifecycle action (`mc` CLI → backend PATCH) |
 |---|---|---|
@@ -148,9 +148,9 @@ Notes:
 | `tool_execution_end` `isError:false` | tool ok | progress only |
 | `tool_execution_end` `isError:true` + `details.exitCode` | mark `any_unresolved_tool_error` | deferred to run end |
 | **`agent_end` present AND final `stopReason=="stop"` AND sentinel present (per §3.4 anti-echo rule) AND valid reflection block extracted AND no unresolved tool error** | **genuine finish** | on a `require_review_before_done` board → `mc finish --review` (→ **review**); else `mc finish` (→ done). The 4-field reflection is the block bridge.py extracted from the final message (§3.4). |
-| **`agent_end` present AND final `stopReason=="stop"` but sentinel MISSING / reflection missing or invalid / trailing unresolved tool error** | **semantic silent-abort or malformed completion** (§3.4) | `mc blocked --blocker-type technical_problem --question "omp-Turn endete (stopReason=stop) ohne gültige TASK_COMPLETE-Sentinel/Reflexion — Aufgabe evtl. nicht abgeschlossen oder Reflexion fehlerhaft; bitte prüfen/fortsetzen."` |
-| **Abort class** — `final stopReason=="error"` (+ `errorMessage`) **OR** `final stopReason=="toolUse"` / `[Command cancelled]` (--max-time) **OR** `agent_end` absent at exit (crash) **OR** watchdog wall-clock/no-progress kill (hang) | **retryable transient/interrupt** → **bounded retry** | re-run `omp -p` up to `OMP_MAX_RETRIES` (e.g. 2) with short backoff, since the run is one-shot + idempotent (§3.2). If a retry finishes → normal finish path. If still in the abort class after all retries → `mc blocked --blocker-type technical_problem --question "omp brach nach <N> Versuchen ab (<class>: <detail>) — Aufgabe unvollständig, bitte prüfen/fortsetzen."` **Never `mc failed`.** |
-| exit code `1` (pre-flight: model not resolvable / no credential) or `2` (CLI arg parse) — **no json session emitted at all** | **launch/preflight failure — genuinely non-retryable** (config/credential is deterministic, retrying repeats it — cf. err2-stream) | `mc blocked --blocker-type technical_problem --question "omp Launch/Preflight-Fehler (exit <code>): <stderr> — Konfiguration/Credential prüfen."` (also human-fixable; `failed` would just strand it) |
+| **`agent_end` present AND final `stopReason=="stop"` but sentinel MISSING / reflection missing or invalid / trailing unresolved tool error** | **semantic silent-abort or malformed completion** (§3.4) | `mc blocked --blocker-type technical_problem --question "omp-Turn endete (stopReason=stop) ohne gültige TASK_COMPLETE-Sentinel/Reflexion — Aufgabe evtl. nicht abgeschlossen oder Reflexion fehlerhaft; bitte prüfen/fortsetzen."` (German runtime string; English: "omp turn ended (stopReason=stop) without a valid TASK_COMPLETE sentinel/reflection — task possibly not finished or reflection faulty; please check/continue.") <!-- lang-de-ok --> |
+| **Abort class** — `final stopReason=="error"` (+ `errorMessage`) **OR** `final stopReason=="toolUse"` / `[Command cancelled]` (--max-time) **OR** `agent_end` absent at exit (crash) **OR** watchdog wall-clock/no-progress kill (hang) | **retryable transient/interrupt** → **bounded retry** | re-run `omp -p` up to `OMP_MAX_RETRIES` (e.g. 2) with short backoff, since the run is one-shot + idempotent (§3.2). If a retry finishes → normal finish path. If still in the abort class after all retries → `mc blocked --blocker-type technical_problem --question "omp brach nach <N> Versuchen ab (<class>: <detail>) — Aufgabe unvollständig, bitte prüfen/fortsetzen."` (German runtime string; English: "omp aborted after <N> attempts (<class>: <detail>) — task incomplete, please check/continue.") **Never `mc failed`.** <!-- lang-de-ok --> |
+| exit code `1` (pre-flight: model not resolvable / no credential) or `2` (CLI arg parse) — **no json session emitted at all** | **launch/preflight failure — genuinely non-retryable** (config/credential is deterministic, retrying repeats it — cf. err2-stream) | `mc blocked --blocker-type technical_problem --question "omp Launch/Preflight-Fehler (exit <code>): <stderr> — Konfiguration/Credential prüfen."` (German runtime string; English: "omp launch/preflight error (exit <code>): <stderr> — check configuration/credential.") (also human-fixable; `failed` would just strand it) <!-- lang-de-ok --> |
 | agent itself emitted a blocker via its work | **agent-set blocker** — respect it | idempotency guard (§6): bridge does not override an already-terminal task |
 
 > Note on `mc failed`: with the above, the prototype **does not route any transient/interrupt case to `failed`.** `failed` is left available only for a future, explicitly-classified non-retryable outcome (none currently identified in the omp stream) — and even then only because a human can re-open it to `inbox`. The earlier "→ backend redispatch applies" claim is **removed**: no such auto-redispatch exists.
@@ -159,7 +159,7 @@ Notes:
 
 ### 3.4 The completion contract — reflection + sentinel come from the prompt
 
-The judge panel correctly flagged that the happy path was previously unimplementable: `mc finish`/`--review` **hard-requires** a 4-field reflection with the exact German headers and ≥80 chars, validated **locally before any HTTP call** (`docker/mc-agent-base/mc-cli/mc_cli/commands.py:326-363`, `_validate_reflection`; fields `## Was wurde gemacht`, `## Was hat funktioniert`, `## Was war unklar`, `## Lesson fuer Agent-Memory`). bridge.py is a dumb NDJSON reducer — it has no genuine reflection of its own. If it sent a stub, `mc finish` raises `UsageError`, **no status PATCH happens, and the task stays `in_progress`** — reopening the exact gap, now on the success path.
+The judge panel correctly flagged that the happy path was previously unimplementable: `mc finish`/`--review` **hard-requires** a 4-field reflection with the exact German headers (kept German below because the validator matches them literally) and ≥80 chars, validated **locally before any HTTP call** (`docker/mc-agent-base/mc-cli/mc_cli/commands.py:326-363`, `_validate_reflection`; fields `## Was wurde gemacht`, `## Was hat funktioniert`, `## Was war unklar`, `## Lesson fuer Agent-Memory` — German header strings, in English: "What was done", "What worked", "What was unclear", "Lesson for agent memory"). <!-- lang-de-ok --> bridge.py is a dumb NDJSON reducer — it has no genuine reflection of its own. If it sent a stub, `mc finish` raises `UsageError`, **no status PATCH happens, and the task stays `in_progress`** — reopening the exact gap, now on the success path.
 
 **Resolution — make reflection + sentinel part of the prompt-wrapping contract.** The task prompt is wrapped so the omp agent must end its **final assistant message** with, in this exact order:
 
@@ -180,7 +180,7 @@ TASK_COMPLETE
 **What bridge.py scans (precise, anti-echo, anti-thinking):**
 - **Only** the concatenated `content[]` entries with `type == "text"` of the **final assistant message** (the message carrying the terminal `agent_end` / final `turn_end`). **Never** `type == "thinking"`, **never** any `message_update` delta, **never** an earlier message. With `--hide-thinking` the model's conclusion must land in that final text; if it does not (e.g. truncated by max-time), the sentinel is absent → blocked, which is the safe direction.
 - **Sentinel rule (anti-echo):** `TASK_COMPLETE` counts only if it is the **last non-empty line and is alone on that line**. This defeats (a) the model echoing the instruction mid-text and (b) a give-up line that merely *contains* the token (`"I'll continue later — TASK_COMPLETE"` fails the "alone on its own last line" test only if the model is disciplined — so we additionally require the preceding four headers to be present and non-empty; a give-up message that skips the reflection block fails the reflection extraction).
-- **Reflection extraction:** bridge.py slices the block from the first `## Was wurde gemacht` header to the line before the sentinel, verbatim, and passes it to `mc finish`. Before calling, bridge.py runs the **same** `_validate_reflection` logic locally (4 headers present + ≥80 chars). If extraction or validation fails → **`mc blocked`** (the "malformed completion" row of §3.3), **never** a silent drop to `in_progress` and **never** a boilerplate stub that would poison Rex's review learning-loop.
+- **Reflection extraction:** bridge.py slices the block from the first `## Was wurde gemacht` header to the line before the sentinel, verbatim, and passes it to `mc finish`. Before calling, bridge.py runs the **same** `_validate_reflection` logic locally (4 headers present + ≥80 chars). If extraction or validation fails → **`mc blocked`** (the "malformed completion" row of §3.3), **never** a silent drop to `in_progress` and **never** a boilerplate stub that would poison the reviewer's learning loop.
 
 **Completion gate (pseudocode):**
 ```
@@ -315,60 +315,60 @@ Note: **no row routes to `mc failed`.** Given the verified lifecycle (`FAILED �
 - **Recycler** is **forked** (§3.1.1), not copied — it tracks `bridge.py`, never the one-shot omp subprocess.
 - **Sessions live-terminal** shows the bridge.py pane with omp's teed NDJSON.
 
-## 6.1 Steuersignal — Heartbeat als Interrupt-Kanal (Fix 3, ADR-080)
+## 6.1 Control signal — heartbeat as interrupt channel (fix 3, ADR-080)
 
-Ein laufender omp-Zug war von aussen nicht unterbrechbar: Zustellung
-(Stop-Knopf, `mc blocked` eines Leads, blocker/handoff-Kommentare) greift
-nur an Turn-Grenzen (`_deliver_at_boundary`), und waehrend
-`_observe_native_turn` blockt der serve_loop. Der Heartbeat (alle 30 s,
-einziger offener Kanal mitten im Zug) wird zum Steuerkanal.
+A running omp turn could not be interrupted from outside: delivery
+(stop button, a lead's `mc blocked`, blocker/handoff comments) only takes
+effect at turn boundaries (`_deliver_at_boundary`), and while
+`_observe_native_turn` runs, the serve_loop blocks. The heartbeat (every 30 s,
+the only open channel in the middle of a turn) becomes the control channel.
 
-**Liveprobe (Schritt 0, omp v18.1.10, isolierte Test-Instanz):**
-- `Escape` mitten im Tool: sofortiges `turn_end` mit `stopReason=aborted`
-  ("Interrupted by user") + `agent_end` im HOOK-SIGNAL; omp-Prozess lebt
-  weiter. `Escape` ist damit der verifizierte Protokoll-Abbruch.
-- `C-c` mitten im Tool: WIRKUNGSLOS (3 Versuche) — erreicht nur die
-  Tool-PTY, nicht den Agent-Loop.
-- `omp --help` bietet keinen rpc/abort-Kanal (`--mode=rpc` ist nur ein
-  Ausgabeformat; `omp acp` ist ein eigener stdio-Prozess). Stufe 1 der
-  Leiter entfaellt praktisch.
+**Live probe (step 0, omp v18.1.10, isolated test instance):**
+- `Escape` in the middle of a tool: immediate `turn_end` with `stopReason=aborted`
+  ("Interrupted by user") + `agent_end` in the HOOK SIGNAL; the omp process keeps
+  living. `Escape` is thus the verified protocol abort.
+- `C-c` in the middle of a tool: INEFFECTIVE (3 attempts) — it only reaches the
+  tool PTY, not the agent loop.
+- `omp --help` offers no rpc/abort channel (`--mode=rpc` is only an output
+  format; `omp acp` is a separate stdio process). Rung 1 of the
+  ladder is practically void.
 
-**Signalweg:**
-1. Backend `agent_heartbeat` liefert optional
+**Signal path:**
+1. Backend `agent_heartbeat` optionally returns
    `control = {"interrupt": "hard"|"soft", "reason": str}`:
-   `hard` = `run_control=="stopped"` ODER Task `blocked` durch Fremdakteur
-   (neuester blocker/handoff-Kommentar der Block-Episode nicht selbst
-   authored); `soft` = ungelesene blocker/handoff-Kommentare jenseits des
-   Comment-Cursors. Beides gleichzeitig -> `hard`. Antwort ohne `control`
-   = Legacy-Verhalten (Sabotage-Probe/Rollback).
-2. Bridge `start_heartbeater(..., _on_control=...)` parst die Antwort und
-   setzt ein thread-safe `InterruptState` (hard schlaegt soft, first-hard
+   `hard` = `run_control=="stopped"` OR task `blocked` by a third party
+   (the newest blocker/handoff comment of the block episode is not
+   self-authored); `soft` = unread blocker/handoff comments beyond the
+   comment cursor. Both at once -> `hard`. A response without `control`
+   = legacy behaviour (sabotage probe/rollback).
+2. Bridge `start_heartbeater(..., _on_control=...)` parses the response and
+   sets a thread-safe `InterruptState` (hard beats soft, first hard
    sticks).
-3. `_observe_native_turn` prueft das State in JEDER Runde (`poll_interval`).
-4. Abbruch-Leiter (`_run_interrupt_ladder`, Grace per `OMP_INTERRUPT_GRACE`,
-   Default 20 s, KEIN Pane-Lesen — nur das HOOK-SIGNAL):
-   1. Protokoll-Abbruch: entfaellt (kein Kanal, s.o.)
-   2. `Escape` per tmux, warten auf `turn_end` (aborted/error/stop)
-   3. `C-c`, gleiche Wartezeit
-   4. bestehender Watchdog-Kill + Relaunch (`_native_watchdog_kill`)
-5. Neuer Ausgang `Kind.INTERRUPTED`: `decide_lifecycle` ->
-   `halted_interrupted` — KEIN Retry, KEINE Continue-/Blocker-Eskalation,
-   kein `mc finish`, kein "omp abort (hang)"-Kommentar. Ein `aborted`
-   turn_end, das waehrend gefeuertem Signal eintrifft, wird als Interrupt
-   gestempelt (nie die retryable error family, nie ABORT_HANG).
-6. Danach: Schleife zurueck in den Leerlauf -> Poll -> `stopped`/`blocked`
-   -> wartende Nachrichten sofort per Nudge. `hard`: Session bleibt stehen,
-   Lock frei. `soft`: Nudge-Zustellung am Turn-Boundary, Fortsetzung im
-   selben Session-Kontext (Session-ID bleibt).
+3. `_observe_native_turn` checks the state in EVERY round (`poll_interval`).
+4. Abort ladder (`_run_interrupt_ladder`, grace via `OMP_INTERRUPT_GRACE`,
+   default 20 s, NO pane reading — only the HOOK SIGNAL):
+   1. Protocol abort: void (no channel, see above)
+   2. `Escape` via tmux, wait for `turn_end` (aborted/error/stop)
+   3. `C-c`, same wait time
+   4. existing watchdog kill + relaunch (`_native_watchdog_kill`)
+5. New outcome `Kind.INTERRUPTED`: `decide_lifecycle` ->
+   `halted_interrupted` — NO retry, NO continue/blocker escalation,
+   no `mc finish`, no "omp abort (hang)" comment. An `aborted`
+   turn_end that arrives while the signal has fired is stamped as an interrupt
+   (never the retryable error family, never ABORT_HANG).
+6. Afterwards: loop back to idle -> poll -> `stopped`/`blocked`
+   -> waiting messages immediately via nudge. `hard`: the session stays put,
+   lock free. `soft`: nudge delivery at the turn boundary, continuation in the
+   same session context (session ID stays).
 
-**Sicherheit:** Wer stoppen darf, aendert sich NICHT — das Signal beendet
-Zuege, es erteilt keine Freigaben. poll.sh-Agenten (claude-code) bleiben
-unveraendert; deren Heartbeat-Antwort enthaelt kein `control`-Feld und
-verhaelt sich byte-identisch wie heute.
+**Safety:** Who may stop does NOT change — the signal ends turns, it grants
+no approvals. poll.sh agents (claude-code) stay unchanged; their
+heartbeat response contains no `control` field and behaves byte-identically
+to today.
 
 ---
 
-## 7. Prototype (this workflow) vs Phase-2 deployment (gated on Mark)
+## 7. Prototype (this workflow) vs Phase-2 deployment (gated on the operator)
 
 ### What THIS prototype builds (non-destructive, only new files under `docker/omp-bridge/` + this doc)
 
@@ -383,7 +383,7 @@ verhaelt sich byte-identisch wie heute.
 
 The prototype is **not wired into the backend** and **not selectable** yet. It is reviewable in isolation and testable by replaying captured NDJSON through `bridge.py`.
 
-### What Phase-2 deployment needs (each gated on Mark)
+### What Phase-2 deployment needs (each gated on the operator)
 
 0. **Backend DB-only watchdog (MANDATORY, do first) — §3.5.** `in_progress + ack_at set + heartbeat idle N beats + no terminal PATCH since ack_at → auto-PATCH blocked after ~90–120 s`. This is the authoritative, runtime-agnostic net that survives a dead bridge.py and also closes the original openclaude/host gap. Ship as its own PR; it is a net win even if omp never lands.
 1. **`compose_renderer.pick_image_for_runtime`** — add the `runtime_type == "omp"` → `OMP_IMAGE` branch **before** the anthropic-slug check + `x-omp-agent-base` anchor. *Mandatory for selection.*
@@ -399,4 +399,4 @@ The prototype is **not wired into the backend** and **not selectable** yet. It i
    - Replay all fixtures (finish / malformed-reflection / anti-echo / crash / hang) through `bridge.py`.
    - Then switch a **single throwaway canary agent** before any real agent.
 
-**Loop guardrails honored:** every Phase-2 item is reversible (branches, opt-in runtime row), the merge decision stays Mark's, the switch is per-agent (blast radius = one agent), and item #0 (the backend watchdog) is a standalone reliability win that de-risks the rest.
+**Loop guardrails honored:** every Phase-2 item is reversible (branches, opt-in runtime row), the merge decision stays the operator's, the switch is per-agent (blast radius = one agent), and item #0 (the backend watchdog) is a standalone reliability win that de-risks the rest.

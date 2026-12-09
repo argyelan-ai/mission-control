@@ -105,7 +105,7 @@ export function TrashView() {
       <div className="flex items-center gap-2 px-4 py-12 justify-center">
         <Trash2 size={16} style={{ color: C.error }} />
         <span className="text-sm" style={{ color: C.textMuted }}>
-          Failed to load trash
+          {tr("trashLoadFailed")}
         </span>
       </div>
     );
@@ -138,7 +138,7 @@ export function TrashView() {
             style={{ accentColor: C.accent }}
           />
           <span className="text-sm" style={{ color: C.textMuted }}>
-            {entries.length} in trash
+            {tr("inTrashCount", { count: entries.length })}
           </span>
         </div>
 

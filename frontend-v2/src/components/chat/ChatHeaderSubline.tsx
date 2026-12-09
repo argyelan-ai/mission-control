@@ -37,8 +37,8 @@ export function sublineKind(
   }
 }
 
-/** One predicate for "a turn runs" — the subline's "Working" and the speed
- *  line's live tok/s agree on it (shell review A5). */
+/** One predicate for "a turn runs" — the subline's "Working" and its live
+ *  tok/s agree on it (shell review A5). */
 export function isTurnRunning(state: StateEvent | null, sending = false): boolean {
   return sublineKind(state, "active", sending) === "working";
 }
@@ -55,10 +55,21 @@ type SublineProps = {
   aliveness: ChatAliveness;
   turnStartedAt: string | null;
   sending?: boolean;
+  /** The box's speed (`useChatBox`): live while a turn runs, else the last
+   *  measured. It stands after the state word — the line under the composer
+   *  that carried it is gone (operator 29.11.2026). null = no local box or
+   *  nothing measured: no number, no separator (K3). */
+  speed?: { tps: number; live: boolean } | null;
   /** A restart or switch back (ADR-105) is open: the line says so instead
    *  of the state word — the card in the timeline names the pair (K3). A
    *  model-only switch does not: the session keeps answering meanwhile. */
   switching?: boolean;
+  /** "meta" (header variant A, 01.12.2026): the line no longer stands under
+   *  the title; it rides in the status line above the composer, which
+   *  already says the state word. So it says only what the status line does
+   *  not: "for 3 min · 75 tok/s" while a turn runs, "Switching …" while a
+   *  restart is open — and nothing at all otherwise (K3). */
+  variant?: "line" | "meta";
 };
 
 export function ChatHeaderSubline(props: SublineProps) {
@@ -79,8 +90,11 @@ export function SublineView({
   turnStartedAt,
   sending = false,
   switching = false,
+  speed = null,
+  variant = "line",
 }: SublineProps) {
   const t = useTranslations("cockpit.header");
+  const tSpeed = useTranslations("cockpit.speed");
   const ts = useTranslations("cockpit.switch");
   const locale = useLocale();
   const now = useNow(30_000);
@@ -106,6 +120,32 @@ export function SublineView({
   }
   if (!kind) return null;
 
+  if (variant === "meta") {
+    if (kind !== "working") return null;
+    const floor = sentAt ?? (sending ? now : null);
+    let started = turnStartedAt ? Date.parse(turnStartedAt) : NaN;
+    if (floor != null && (Number.isNaN(started) || started < floor)) started = floor;
+    const seconds = Number.isNaN(started) ? null : Math.max(0, now - started) / 1000;
+    const span = seconds != null && seconds >= 60 ? formatSpan(seconds, locale) : null;
+    if (!span && speed == null) return null;
+    return (
+      <span data-testid="chat-header-subline" data-kind="working" className="tabular-nums" style={{ color: C.textMuted }}>
+        {span && t("forSpan", { span })}
+        {span && speed != null && " · "}
+        {speed != null && (
+          <span
+            data-testid="subline-tps"
+            data-live={speed.live || undefined}
+            title={speed.live ? tSpeed("boxTps") : tSpeed("lastTps")}
+            className="font-mono"
+          >
+            {tSpeed("tps", { tps: speed.tps })}
+          </span>
+        )}
+      </span>
+    );
+  }
+
   let text: string | null;
   if (kind === "working") {
     const floor = sentAt ?? (sending ? now : null);
@@ -123,10 +163,26 @@ export function SublineView({
     text = null;
   }
   if (!text) return null;
+  // The speed belongs to a turn or to the box at rest — not to "waits for
+  // you", where the operator acts and a number only distracts.
+  const showSpeed = speed != null && (kind === "working" || kind === "ready");
 
   return (
     <span data-testid="chat-header-subline" data-kind={kind ?? undefined} className="text-xs leading-tight truncate" style={{ color: C.textMuted }}>
       {text}
+      {showSpeed && (
+        <>
+          {" · "}
+          <span
+            data-testid="subline-tps"
+            data-live={speed.live || undefined}
+            title={speed.live ? tSpeed("boxTps") : tSpeed("lastTps")}
+            className="font-mono tabular-nums"
+          >
+            {tSpeed("tps", { tps: speed.tps })}
+          </span>
+        </>
+      )}
     </span>
   );
 }

@@ -1,31 +1,31 @@
-"""Kontrakt-Tests für den Spark-Rezept-Umschalter — die drei Live-Vorfälle.
+"""Contract tests for the Spark recipe switcher — the three live incidents.
 
-Drei echte Vorfälle haben den Umschalter geformt; diese Suite pinnt jeden
-davon als ausführbaren Vertrag, damit eine Regression rot wird statt wieder
-ein Modell zu killen:
+Three real incidents shaped the switcher; this suite pins each
+of them as an executable contract, so that a regression turns red instead of killing
+a model again:
 
-  1. **Verdrängungsschutz (03.09.2026, Hotfix #396)** — ein Start darf ein
-     laufendes Modell NICHT anfassen, bevor jede Prüfung bestanden ist, die
-     ohne Netzzugriff feststeht (Startbefehl, Handle, Worker-Box, Kapazität).
-     Und wenn die Verdrängung läuft, muss sie REIHENFOLGE halten: erst die
-     Worker-Box, dann der Head.
-  2. **Shell-Injection (05.09.2026)** — Rezept-Felder landen in
-     SSH-Befehlen. Ein ``;`` (oder alles andere Shell-Metazeichen) im
-     Rezept-Template darf nie als Befehl interpretiert werden: either quoted
-     or rejected, und ein gescheiterter Render erzeugt keinen Teil-Start.
-  3. **Start-Timeout (#418)** — ein Modell, das nie antwortet, muss als
-     Fehlschlag enden (nicht als hängender Aufruf): der Worker wird als
-     Waise nicht stehen gelassen (Verdrängung abgebrochen vor dem Start bzw.
-     die Verifikation meldet ok=False mit dem Log-Pfad).
+  1. **Eviction protection (2026-09-03, hotfix #396)** — a start must NOT touch
+     a running model before every check has passed that can be decided
+     without network access (start command, handle, worker box, capacity).
+     And when the eviction runs, it must keep the ORDER: first the
+     worker box, then the head.
+  2. **Shell injection (2026-09-05)** — recipe fields end up in
+     SSH commands. A ``;`` (or any other shell metacharacter) in the
+     recipe template must never be interpreted as a command: either quoted
+     or rejected, and a failed render produces no partial start.
+  3. **Start timeout (#418)** — a model that never answers must end as a
+     failure (not as a hanging call): the worker is not left behind as an
+     orphan (eviction aborted before the start, or
+     the verification reports ok=False with the log path).
 
-Plus: Stop über den eigenen Stopp-Befehl des Verbunds (Worker-Waise, Live
-04.09.2026) und Duo-Start mit Worker-Wahl (P3).
+Plus: stop via the cluster's own stop command (worker orphan, live
+2026-09-04) and duo start with worker choice (P3).
 
-Alle SSH läuft durch einen FakeSSH-Runner (``_ssh``-Fixture): er zeichnet
-jeden Befehl auf und antwortet aus einer Tabelle. Keine echte Verbindung,
-keine Secrets — nur RFC-5737-IPs (192.0.2.x). Zielmodule:
-``recipe_switcher.start_recipe_on_host`` (Umschalter) und der aufrufende
-``runtime_manager``-Pfad (``start_runtime``/``stop_runtime``).
+All SSH runs through a FakeSSH runner (``_ssh`` fixture): it records
+every command and answers from a table. No real connection,
+no secrets — only RFC 5737 IPs (192.0.2.x). Target modules:
+``recipe_switcher.start_recipe_on_host`` (switcher) and the calling
+``runtime_manager`` path (``start_runtime``/``stop_runtime``).
 """
 
 from __future__ import annotations
@@ -52,12 +52,12 @@ ENV_MAP = {"HEAD_IP": "{head_fabric_ip}", "WORKER_IP": "{worker_fabric_ip}"}
 
 
 class FakeSSH:
-    """SSH-Ersatz: zeichnet jeden Befehl auf und simuliert die Box.
+    """SSH stand-in: records every command and simulates the box.
 
-    ``responses`` mapt ein Befehls-Präfix auf ``(stdout, stderr, exit_code)``.
-    Zusätzlich wirkt der Fake die `.env`-Upsert-Skripte NACH (Zeile ersetzen /
-    anhängen, wie es das Skript verspricht) — so läuft die Rücklese-Prüfung
-    von ``recipe_env.upsert_env_file`` echt. Ohne Treffer: ``(“”, “”, 0)``.
+    ``responses`` maps a command prefix to ``(stdout, stderr, exit_code)``.
+    In addition the fake replays the `.env` upsert scripts (replace line /
+    append, as the script promises) — so the read-back check
+    of ``recipe_env.upsert_env_file`` really runs. No match: ``("", "", 0)``.
     """
 
     def __init__(self, responses: dict[str, tuple[str, str, int]] | None = None) -> None:
@@ -100,7 +100,7 @@ class FakeSSH:
         return "\n".join(lines) + "\n"
 
     def first(self, needle: str) -> str:
-        """Der erste aufgezeichnete Befehl, der ``needle`` enthält."""
+        """The first recorded command that contains ``needle``."""
         return next(c for c in self.commands if needle in c)
 
 
@@ -162,7 +162,7 @@ async def _runtime(session: AsyncSession, slug: str, host: Host | None, **kw) ->
 
 
 def _probe(running_slugs: set[str]):
-    """Gesund-Probe-Ersatz: nur die genannten Slugs gelten als laufend."""
+    """Healthy-probe stand-in: only the named slugs count as running."""
 
     async def _fake(runtime: Runtime, **kw) -> bool:
         return runtime.slug in running_slugs
@@ -170,20 +170,20 @@ def _probe(running_slugs: set[str]):
     return patch("app.services.recipe_switcher.probe_running", _fake)
 
 
-# ── Vorfall 1: Verdrängungsschutz (03.09.2026, Hotfix #396) ─────────────────
+# ── Incident 1: eviction protection (2026-09-03, hotfix #396) ───────────────
 
 
 @pytest.mark.asyncio
 async def test_start_of_a_handleless_host_engine_evicts_nothing(session):
-    """Vorfall 03.09.2026 (#396): der Start eines Rezepts ohne Startbefehl
-    darf das laufende Modell NICHT verdrängen — der Fehler steht ohne
-    Netzzugriff fest, also wird nichts angefasst (kein SSH, kein Aufräumen,
-    kein Teil-Start)."""
+    """Incident 2026-09-03 (#396): the start of a recipe without a start command
+    must NOT evict the running model — the error is certain without
+    network access, so nothing is touched (no SSH, no cleanup,
+    no partial start)."""
 
     box_a = await _host(session, "box-a")
     recipe = await _recipe(
         session, "recipe-host", engine="ssh_process",
-        launch_template=None, process_name=None,  # kein Handle, kein Befehl
+        launch_template=None, process_name=None,  # no handle, no command
     )
     running_model = await _runtime(session, "qwen-live", box_a)
     ssh = FakeSSH()
@@ -202,7 +202,7 @@ async def test_start_of_a_handleless_host_engine_evicts_nothing(session):
     assert recipe_switcher.REASON_NO_COMMAND in err.value.detail
     evict.assert_not_awaited()
     assert ssh.commands == []
-    # Das laufende Modell lebt noch.
+    # The running model is still alive.
     await session.refresh(running_model)
     assert running_model.enabled is True
     assert (
@@ -212,9 +212,9 @@ async def test_start_of_a_handleless_host_engine_evicts_nothing(session):
 
 @pytest.mark.asyncio
 async def test_capacity_blocker_reports_before_any_eviction(session):
-    """Vorfall 03.09.2026 (#396), P4-Variante: ein kapazitäts-Blocker (Box zu
-    klein) wird gemeldet, BEVOR die Verdrängung das laufende Modell stoppt —
-    409, keine SSH-Berührung, keine halbe Instanz."""
+    """Incident 2026-09-03 (#396), P4 variant: a capacity blocker (box too
+    small) is reported BEFORE the eviction stops the running model —
+    409, no SSH contact, no half instance."""
     box_a = await _host(
         session, "box-a",
         agent_telemetry={"mem_total_mb": 61440, "mem_available_mb": 60000,
@@ -225,7 +225,7 @@ async def test_capacity_blocker_reports_before_any_eviction(session):
 
     ssh = FakeSSH()
     evict = AsyncMock(return_value={"ok": True, "stopped": [], "message": ""})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
 
     with (
         _probe({"qwen-live"}),
@@ -246,10 +246,10 @@ async def test_capacity_blocker_reports_before_any_eviction(session):
 
 @pytest.mark.asyncio
 async def test_duo_evicts_worker_before_head(session):
-    """Vorfall 03.09.2026 (#396), Reihenfolge: die Verdrängung eines
-    Zweibox-Starts räumt ERST die Worker-Box, DANN den Head (den räumt
-    ``start_runtime`` selbst). Andersherum stünde der Head leer, während die
-    Worker-Box noch das alte Modell hält."""
+    """Incident 2026-09-03 (#396), order: the eviction of a
+    two-box start clears the worker box FIRST, THEN the head (``start_runtime`` clears
+    that itself). The other way round the head would stand empty while the
+    worker box still holds the old model."""
     box_a = await _host(session, "box-a", fabric_ip="10.0.0.1")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11", fabric_ip="10.0.0.2")
     recipe_duo = await _duo_recipe(session)
@@ -263,7 +263,7 @@ async def test_duo_evicts_worker_before_head(session):
 
     async def _start(runtime, **kwargs):
         order.append("start")
-        return {"ok": True, "message": "läuft an"}
+        return {"ok": True, "message": "starting"}
 
     with (
         _probe(set()),
@@ -283,20 +283,20 @@ async def test_duo_evicts_worker_before_head(session):
 
 @pytest.mark.asyncio
 async def test_semicolon_in_recipe_template_never_reaches_the_shell(session):
-    """Vorfall 05.09.2026: ein ``;`` im Rezept-Template wird als bestandteil
-    des launch-Befehls ÜBER shlex.quote an die Box gegeben — der Umschalter
-    selbst baut keine Shell-Metazeichen in den SSH-Befehl ein. Der nohup-
-    Wrapper quotet den launch_command als EIN Argument."""
+    """Incident 2026-09-05: a ``;`` in the recipe template is passed as part
+    of the launch command THROUGH shlex.quote to the box — the switcher
+    itself builds no shell metacharacters into the SSH command. The nohup
+    wrapper quotes the launch_command as ONE argument."""
     box_a = await _host(session, "box-a")
-    # Ein "böses" Template: das Semikolon gehört hier ZUM Befehl, den MC
-    # unverändert (aber gequotet!) an nohup bash -lc durchreicht.
+    # An "evil" template: the semicolon belongs here TO the command that MC
+    # passes on unchanged (but quoted!) to nohup bash -lc.
     recipe = await _recipe(
         session, "recipe-inject",
         launch_template="docker run -d --label mc.runtime.slug={slug} img; rm -rf /tmp/x",
     )
 
     ssh = FakeSSH()
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set()),
         patch("app.services.runtime_manager._ssh_run", ssh),
@@ -305,9 +305,9 @@ async def test_semicolon_in_recipe_template_never_reaches_the_shell(session):
         result = await recipe_switcher.start_recipe_on_host(session, box_a, recipe)
 
     assert result["ok"] is True
-    # Der Start lief über start_runtime; dort wird launch_command via
-    # shlex.quote ALS EIN Argument an bash -lc übergeben. Wir prüfen den
-    # Vertrag an der Stelle, die der Umschalter aufruft:
+    # The start ran via start_runtime; there launch_command is passed
+    # via shlex.quote AS ONE argument to bash -lc. We check the
+    # contract at the point the switcher calls:
     from app.services.launch_template import render_launch_template  # noqa: F401
     runtime = (
         await session.exec(select(Runtime).where(Runtime.slug == result["runtime_slug"]))
@@ -316,27 +316,27 @@ async def test_semicolon_in_recipe_template_never_reaches_the_shell(session):
     assert "rm -rf /tmp/x" in runtime.launch_command
     start.assert_awaited_once()
     passed_runtime = start.call_args.args[0]
-    # Und der Startpfad nimmt genau DIESEN gerenderten Befehl — nicht das
-    # rohe Template.
+    # And the start path takes exactly THIS rendered command — not the
+    # raw template.
     assert passed_runtime["launch_command"] == runtime.launch_command
 
 
 @pytest.mark.asyncio
 async def test_injected_recipe_ref_is_never_interpolated_into_a_ssh_command(session):
-    """Vorfall 05.09.2026: ein ``recipe_ref`` (aus einem fremden Katalog) darf
-    niemals roh in einen SSH-Befehl interpoliert werden. Der Umschalter
-    schreibt es nur ins launch_command, das der nohup-Wrapper EIN Argument
-    quotet; im Duo-Pfad wird der Pfad der .env über shlex.quote geschützt."""
+    """Incident 2026-09-05: a ``recipe_ref`` (from a foreign catalog) must
+    never be interpolated raw into an SSH command. The switcher
+    writes it only into the launch_command, which the nohup wrapper
+    quotes as ONE argument; in the duo path the path of the .env is protected via shlex.quote."""
     box_a = await _host(session, "box-a", fabric_ip="10.0.0.1")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11", fabric_ip="10.0.0.2")
-    # Ein Duo-Rezept mit einem .env-Pfad, der Shell-Metazeichen trägt:
+    # A duo recipe with an .env path that carries shell metacharacters:
     recipe = await _duo_recipe(
         session, "recipe-env-inject",
         env_file="~/.env; rm -rf /; touch /tmp/pwned",
     )
 
     ssh = FakeSSH()
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set()),
         patch("app.services.runtime_manager._ssh_run", ssh),
@@ -345,13 +345,13 @@ async def test_injected_recipe_ref_is_never_interpolated_into_a_ssh_command(sess
         result = await recipe_switcher.start_recipe_on_host(session, box_a, recipe)
 
     assert result["ok"] is True
-    # Der Schreib-Befehl für die .env muss den Pfad GEQUOTET enthalten — das
-    # Semikolon darf die Befehlskette nicht spalten (sonst wäre "rm -rf /"
-    # ein eigener Befehl auf der Box).
+    # The write command for the .env must contain the path QUOTED — the
+    # semicolon must not split the command chain (otherwise "rm -rf /"
+    # would be a command of its own on the box).
     env_cmd = ssh.first("MC_K=")
-    assert "rm -rf /" in env_cmd, "der Pfad selbst muss erhalten bleiben"
-    # Der Pfad wurde als EIN Wort übernommen (quote_remote_path lässt nur die
-    # führende Tilde unzitiert — der Rest ist gequotet und spaltet nichts):
+    assert "rm -rf /" in env_cmd, "the path itself must be preserved"
+    # The path was taken over as ONE word (quote_remote_path leaves only the
+    # leading tilde unquoted — the rest is quoted and splits nothing):
     from app.services.recipe_env import quote_remote_path
 
     path_line = next(line for line in env_cmd.splitlines() if line.startswith("f="))
@@ -360,9 +360,9 @@ async def test_injected_recipe_ref_is_never_interpolated_into_a_ssh_command(sess
 
 @pytest.mark.asyncio
 async def test_unknown_placeholder_renders_a_clean_422_not_a_partial_start(session):
-    """Vorfall 05.09.2026: ein kaputter Platzhalter im Template (hier: ein
-    ``{unknown}``) erzeugt einen sauberen 422 — keinen Teil-Start, keine
-    halbe Instanz, kein angefasstes Modell."""
+    """Incident 2026-09-05: a broken placeholder in the template (here: a
+    ``{unknown}``) produces a clean 422 — no partial start, no
+    half instance, no touched model."""
     box_a = await _host(session, "box-a")
     recipe = await _recipe(
         session, "recipe-broken",
@@ -371,7 +371,7 @@ async def test_unknown_placeholder_renders_a_clean_422_not_a_partial_start(sessi
 
     ssh = FakeSSH()
     evict = AsyncMock(return_value={"ok": True, "stopped": [], "message": ""})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set()),
         patch("app.services.runtime_manager._ssh_run", ssh),
@@ -386,7 +386,7 @@ async def test_unknown_placeholder_renders_a_clean_422_not_a_partial_start(sessi
     start.assert_not_awaited()
     assert evict.await_count == 0
     assert ssh.commands == []
-    # Keine halbe Instanz zurückgelassen.
+    # No half instance left behind.
     assert (await session.exec(select(Runtime))).all() == []
 
 
@@ -395,8 +395,8 @@ async def test_unknown_placeholder_renders_a_clean_422_not_a_partial_start(sessi
 
 @pytest.mark.asyncio
 async def test_start_timeout_fails_honestly_and_reports_the_log_path():
-    """Vorfall #418: das Modell antwortet nie — der Start meldet ok=False und nennt den Log-Pfad."""
-    ssh = AsyncMock(return_value=("", "", 0))  # nohup meldet exit 0 sofort
+    """Incident #418: the model never answers — the start reports ok=False and names the log path."""
+    ssh = AsyncMock(return_value=("", "", 0))  # nohup reports exit 0 immediately
     with patch.object(runtime_manager, "_ssh_run", ssh), \
             patch.object(runtime_manager, "verify_spark_container_started",
                          AsyncMock(return_value=False)):
@@ -417,15 +417,15 @@ async def test_start_timeout_fails_honestly_and_reports_the_log_path():
 
 @pytest.mark.asyncio
 async def test_start_timeout_with_exclusive_runtime_leaves_no_worker_orphan(session):
-    """Vorfall #418 + Verdrängung: eine exklusive Runtime, deren Nachbarn
-    NICHT gestoppt werden kann, meldet einen Fehlschlag und startet nicht —
-    die Box ist dann noch belegt, und ein zweites Modell startet blind
-    OHNE den Waisen-Pfad zu durchlaufen."""
+    """Incident #418 + eviction: an exclusive runtime whose neighbours
+    can NOT be stopped reports a failure and does not start —
+    the box is then still occupied, and a second model would start blind
+    WITHOUT going through the orphan path."""
     impl = AsyncMock(return_value={"ok": True, "message": "up"})
     with patch.object(runtime_manager, "ensure_exclusive_host",
                       AsyncMock(return_value={
                           "ok": False,
-                          "message": "läuft noch und konnte nicht gestoppt werden",
+                          "message": "still running and could not be stopped",
                           "stopped": [],
                       })), \
             patch.object(runtime_manager, "_emit_exclusive_event", AsyncMock()), \
@@ -439,16 +439,16 @@ async def test_start_timeout_with_exclusive_runtime_leaves_no_worker_orphan(sess
         })
 
     assert result["ok"] is False
-    assert "gestoppt werden" in result["message"]
+    assert "could not be stopped" in result["message"]
     impl.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_multi_box_stop_goes_through_the_recipe_stop_command():
-    """Stop (Waisen-Schutz, Live 04.09.2026): ein laufender Verbund wird über
-    seinen EIGENEN stop_command beendet — nur der kennt die Worker-Box. Ein
-    blosses ``docker stop`` am Head liesse den Worker als Waise mit belegtem
-    Speicher zurück."""
+    """Stop (orphan protection, live 2026-09-04): a running cluster is ended via
+    its OWN stop_command — only that one knows the worker box. A
+    plain ``docker stop`` on the head would leave the worker behind as an orphan with occupied
+    memory."""
     ssh = FakeSSH({"bash -lc": ("", "", 0)})
     with patch.object(runtime_manager, "_ssh_run", ssh), \
             patch.object(runtime_manager, "anchor_running", AsyncMock(return_value=False)):
@@ -460,28 +460,28 @@ async def test_multi_box_stop_goes_through_the_recipe_stop_command():
         })
 
     assert result["ok"] is True
-    # Der Stop lief über den eigenen Stopp-Befehl des Rezepts — nicht über ein
-    # bare docker stop, das den Worker als Waise zurückliesse:
+    # The stop ran via the recipe's own stop command — not via a
+    # bare docker stop, which would leave the worker behind as an orphan:
     stop_cmd = ssh.commands[0]
     assert stop_cmd.startswith("bash -lc")
     assert "./stop.sh" in stop_cmd
 
 
-# ── Duo-Start mit Worker-Wahl (P3) ──────────────────────────────────────────
+# ── Duo start with worker choice (P3) ──────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_duo_named_worker_wins_and_members_are_written(session):
-    """Duo-Start mit Worker-Wahl (P3): ein genannter ``worker_host_id``
-    gewinnt gegen die Kandidaten-Reihenfolge; die Mitgliedschaft (Head rank 0,
-    Worker rank 1) wird in ``runtime_hosts`` festgehalten."""
+    """Duo start with worker choice (P3): a named ``worker_host_id``
+    wins over the candidate order; the membership (head rank 0,
+    worker rank 1) is recorded in ``runtime_hosts``."""
     box_a = await _host(session, "box-a", fabric_ip="10.0.0.1")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11", fabric_ip="10.0.0.2")
     box_c = await _host(session, "box-c", ssh_host="192.0.2.12", fabric_ip="10.0.0.3", role="worker")
     recipe = await _duo_recipe(session)
 
     ssh = FakeSSH()
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe(set()),
         patch("app.services.runtime_manager._ssh_run", ssh),
@@ -496,17 +496,17 @@ async def test_duo_named_worker_wins_and_members_are_written(session):
     members = (await session.exec(select(RuntimeHost))).all()
     assert sorted((m.role, m.node_rank) for m in members) == [("head", 0), ("worker", 1)]
     assert {m.host_id for m in members} == {box_a.id, box_c.id}
-    # Die .env trägt die Adressen des genannten Workers:
+    # The .env carries the addresses of the named worker:
     env_cmd = ssh.first("MC_K=")
     assert "10.0.0.1" in env_cmd and "10.0.0.3" in env_cmd
 
 
 @pytest.mark.asyncio
 async def test_duo_busy_named_worker_is_409_and_touches_nothing(session):
-    """Duo-Start (P3): ein genannter Worker, der von einer FREMDEN exklusiven
-    Instanz belegt ist, antwortet 409 — und die Verdrängung wird NICHT erst
-    für den Head ausgeführt (sonst wäre das laufende Modell tot und der
-    Verbund nie gestartet)."""
+    """Duo start (P3): a named worker that is occupied by a FOREIGN exclusive
+    instance answers 409 — and the eviction is NOT executed first
+    for the head (otherwise the running model would be dead and the
+    cluster never started)."""
     box_a = await _host(session, "box-a", fabric_ip="10.0.0.1")
     box_b = await _host(session, "box-b", ssh_host="192.0.2.11", fabric_ip="10.0.0.2")
     box_c = await _host(session, "box-c", ssh_host="192.0.2.12", fabric_ip="10.0.0.3", role="worker")
@@ -519,7 +519,7 @@ async def test_duo_busy_named_worker_is_409_and_touches_nothing(session):
 
     ssh = FakeSSH()
     evict = AsyncMock(return_value={"ok": True, "stopped": [], "message": ""})
-    start = AsyncMock(return_value={"ok": True, "message": "läuft an"})
+    start = AsyncMock(return_value={"ok": True, "message": "starting"})
     with (
         _probe({"foreign-head"}),
         patch("app.services.runtime_manager._ssh_run", ssh),
@@ -535,7 +535,7 @@ async def test_duo_busy_named_worker_is_409_and_touches_nothing(session):
     assert "box-c" in err.value.detail
     evict.assert_not_awaited()
     start.assert_not_awaited()
-    # Keine Instanz angelegt, kein SSH-Befehl abgesetzt.
+    # No instance created, no SSH command issued.
     assert (await session.exec(select(Runtime).where(Runtime.slug.contains("recipe-duo")))).all() == []
 
 
@@ -544,11 +544,11 @@ async def test_duo_busy_named_worker_is_409_and_touches_nothing(session):
 
 @pytest.mark.asyncio
 async def test_ssh_process_stop_verifies_the_process_is_gone():
-    """Stop-Kontrakt: nach dem pkill-Rückfall wird an der Box GEPRÜFT, dass
-    der Prozess wirklich weg ist — ein exit-0-pkill ohne Wirkung wäre eine
-    Lüge, auf der das nächste Modell blind starten würde."""
+    """Stop contract: after the pkill fallback the box is CHECKED that
+    the process is really gone — an exit-0 pkill without effect would be a
+    lie on which the next model would start blind."""
     calls: list[str] = []
-    alive = iter([0, 0, 0, 1, 1, 1])  # beim Verify erst da, dann weg
+    alive = iter([0, 0, 0, 1, 1, 1])  # during verify first there, then gone
 
     async def handler(cmd, **kw):
         calls.append(cmd)
@@ -577,4 +577,4 @@ async def test_ssh_process_stop_verifies_the_process_is_gone():
 
     assert result["ok"] is True
     assert any("pkill -x ds4-server" in c for c in calls)
-    assert any("docker stop" in c for c in calls)  # dieselbe Prüfung deckt Container ab
+    assert any("docker stop" in c for c in calls)  # the same check covers containers

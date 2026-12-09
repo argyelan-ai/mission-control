@@ -8,7 +8,7 @@
  * Here: the head's next step + ONE main action, everything else under
  * "Details" (collapsed):
  *
- *   Schritt 5/7 · unabhängige Prüfung                (translated via heads.steps, bauplan PR 3 §4)
+ *   Step 5/7 · independent review                    (translated via heads.steps, blueprint PR 3 §4)
  *   🔧 Last: job: wait for reviewer result                       26 s ago
  *   View live transcript ›
  *   [Stop]                                         Details ▾
@@ -147,7 +147,7 @@ export function HeadStateCard({
   const prNumber = prNumberFromUrl(run.pr_url);
   const fail = failReasonKey(run.reason);
 
-  // "Schritt 5/7 · unabhängige Prüfung" — the 8 fixed steps translated
+  // "Step 5/7 · independent review" — the 8 fixed steps translated
   // (bauplan PR 3 §4); a step line the head wrote that does not match the
   // fixed shape (`parseStep` → `null`, ~3 of 24 real `step.txt` files on a
   // live check) falls back to the raw text exactly as before, never blank.

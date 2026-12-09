@@ -55,13 +55,13 @@ import time
 from pathlib import Path
 from typing import Optional
 
-# CTX-01 Nachzug Teil 2 (2026-08-10): scripts/context_detect.py liegt im
-# selben Verzeichnis wie dieses Skript. Python haengt das ausfuehrende
-# Skriptverzeichnis nur automatisch an sys.path an, wenn dieses Skript direkt
-# als __main__ laeuft (launchd, siehe docker/grok/com.mc.grok-bridge.plist)
-# — NICHT wenn es via importlib.util.spec_from_file_location geladen wird
-# (backend/tests/test_grok_bridge*.py tun genau das). Explizites Voranstellen
-# macht den Import in BEIDEN Faellen robust.
+# CTX-01 follow-up part 2 (2026-08-10): scripts/context_detect.py lives in the
+# same directory as this script. Python only adds the running
+# script's directory to sys.path automatically if this script runs directly
+# as __main__ (launchd, see docker/grok/com.mc.grok-bridge.plist)
+# — NOT if it is loaded via importlib.util.spec_from_file_location
+# (backend/tests/test_grok_bridge*.py do exactly that). Prepending it explicitly
+# makes the import robust in BOTH cases.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import context_detect  # noqa: E402
 
@@ -765,7 +765,7 @@ def flush_msg_queue() -> None:
         try:
             seq, tid = _parse_queue_file_name(path.name)
         except (ValueError, IndexError):
-            log.warning("flush_msg_queue: kann Dateiname nicht parsen, ueberspringe: %s", path.name)
+            log.warning("flush_msg_queue: cannot parse file name, skipping: %s", path.name)
             continue
         body = path.read_text(encoding="utf-8")
         # Snapshot BEFORE the paste — the verify needs a baseline to detect
@@ -784,9 +784,9 @@ def flush_msg_queue() -> None:
             log.info("flush_msg_queue: Message seq %s (thread %s) zugestellt, ack bis seq %s", seq, tid, seq)
         else:
             log.warning(
-                "flush_msg_queue: Verify fuer seq %s (thread %s) FEHLGESCHLAGEN (weder Prefix ausserhalb "
-                "des Composers, noch Event-Count gewachsen+Composer leer, noch Anker aus dem Composer "
-                "gescrollt) — Flush gestoppt, Rest bleibt gequeued, kein Ack.", seq, tid,
+                "flush_msg_queue: verify for seq %s (thread %s) FAILED (neither prefix outside "
+                "the composer, nor event count grown + composer empty, nor anchor scrolled "
+                "out of the composer) — flush stopped, rest stays queued, no ack.", seq, tid,
             )
             return
 
@@ -1433,16 +1433,16 @@ def watchdog_loop() -> None:
 
 
 def _heartbeat_body() -> bytes:
-    """CTX-01 Nachzug Teil 2 (2026-08-10): best-effort context_pct-Body fuer
-    den grok-Heartbeat (scripts/context_detect.py). harness bleibt bewusst
-    None — das grok-Statuszeilen-Format ist NICHT live verifiziert, daher
-    wird der VOLLE Muster-Fallback probiert statt ein geratenes Muster fest
-    zu verdrahten. Eigene Funktion (statt inline im Loop), damit sie OHNE
-    Threading/urllib-Mocking direkt testbar ist.
+    """CTX-01 follow-up part 2 (2026-08-10): best-effort context_pct body for
+    the grok heartbeat (scripts/context_detect.py). harness is deliberately
+    None — the grok status-line format is NOT verified live, so
+    the FULL pattern fallback is tried instead of hard-wiring a guessed pattern.
+    Its own function (instead of inline in the loop) so that it can be tested directly WITHOUT
+    threading/urllib mocking.
 
-    Ein Scrape-Fehler darf den Heartbeat NIE reissen — geschluckt, faellt auf
-    den alten leeren Body zurueck. `context_pct` wird WEGGELASSEN (nicht als
-    0 gesendet), wenn scrape_context_pct() keinen Wert findet.
+    A scrape error must NEVER tear down the heartbeat — swallowed, falls back to
+    the old empty body. `context_pct` is OMITTED (not sent as
+    0) if scrape_context_pct() finds no value.
     """
     try:
         pct = context_detect.scrape_context_pct(capture_pane(), harness=None)

@@ -1,72 +1,74 @@
-# ADR-011 — HTTP-Polling für Docker-Agents (statt Push)
+# ADR-011 — HTTP Polling for Docker Agents (Instead of Push)
 
 **Status:** Accepted
-**Datum:** 2026-04-07
+**Date:** 2026-04-07
 **Scope:** Infra/Dispatch
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-Docker-V2-Agents (mc-agent-{slug}) müssen Tasks bekommen. Zwei grundsätzliche Modelle:
+## Context
 
-1. **Push** (Backend sendet, Agent empfängt): WebSocket, gRPC bidirectional, Message Queue
-2. **Pull/Poll** (Agent fragt, Backend antwortet): HTTP GET alle N Sekunden
+Docker V2 agents (mc-agent-{slug}) have to receive tasks. Two fundamental models:
 
-Für Docker-Container-Setting gelten zusätzliche Constraints:
-- Container haben keine stabile Inbound-Adressen (Container Names, kein DNS ausserhalb)
-- Backend muss nicht "wissen" welche Container gerade laufen (stateless)
-- Bei Agent-Restart dürfen keine Tasks verloren gehen
+1. **Push** (backend sends, agent receives): WebSocket, gRPC bidirectional, message queue
+2. **Pull/poll** (agent asks, backend answers): HTTP GET every N seconds
 
-## Entscheidung
+For the Docker container setting, additional constraints apply:
+- Containers have no stable inbound addresses (container names, no DNS outside)
+- The backend must not need to "know" which containers are currently running (stateless)
+- No tasks may be lost on agent restart
 
-**HTTP-Polling** — Agent (poll.sh im Container) macht HTTP GET auf `/api/v1/agent/me/next-task` alle 5 Sekunden. Bei Task-Verfügbarkeit: JSON-Response mit Prompt, Agent verarbeitet.
+## Decision
 
-Zusätzlich:
-- **Heartbeat**: Alle 30s POST `/api/v1/agent/me/heartbeat` → Backend weiss Agent lebt
-- **Agent-Auth**: Bearer-Token aus `MC_TOKEN` Env-Var
-- **Completion-Detection**: poll.sh prüft tmux-Pane Output-Stability (6×5s ohne Änderung → Task fertig)
-- **Recovery**: Nach Agent-Restart pollt poll.sh wieder → falls Task noch `dispatched` ohne ACK → neuer Dispatch-Versuch
+**HTTP polling** — the agent (poll.sh in the container) makes an HTTP GET to `/api/v1/agent/me/next-task` every 5 seconds. When a task is available: JSON response with the prompt, the agent processes it.
 
-## Alternativen
+Additionally:
+- **Heartbeat**: every 30s POST `/api/v1/agent/me/heartbeat` → the backend knows the agent is alive
+- **Agent auth**: bearer token from the `MC_TOKEN` env var
+- **Completion detection**: poll.sh checks tmux pane output stability (6×5s without change → task done)
+- **Recovery**: after an agent restart, poll.sh polls again → if the task is still `dispatched` without ACK → new dispatch attempt
 
-- **A: WebSocket** (wie Gateway) → verworfen weil:
-  - Backend muss Connection-State pro Container halten (stateful)
-  - Reconnect-Logik im Agent komplexer
-  - WebSocket-Proxy durch Caddy zusätzlicher Layer
-  - Für einen einfachen "hast du was für mich?" Flow overkill
-- **B: Message Queue** (Redis Streams, RabbitMQ) → verworfen weil:
-  - Mehr Infrastruktur (RabbitMQ ein weiterer Container)
-  - Dispatcher-Logik bleibt gleich — Queue ist nur Transport-Layer
-  - Agent muss trotzdem Queue-Client-Lib haben (nicht trivial in Bash)
-- **C: Server-Push via SSE** → verworfen weil:
-  - SSE ist einseitig (Backend → Agent)
-  - Agent müsste zusätzlich POST für Heartbeat
-  - Im Agent-Container nur `curl`, kein SSE-Client
-- **D: Webhooks** (Backend HTTP-POST an Agent-URL) → verworfen weil:
-  - Backend müsste Container-URLs kennen
-  - NAT/Network-Setup würde kompliziert
-- **E: File-Queue wie Host-cli-bridge** → verworfen weil:
-  - Volume-Shared-State zwischen Backend + Container problematisch (Mount-Konflikte)
-  - File-Watching im Container (inotify) nicht reliable
+## Alternatives
 
-## Konsequenzen
+- **A: WebSocket** (like the gateway) → rejected because:
+  - The backend has to hold connection state per container (stateful)
+  - Reconnect logic in the agent is more complex
+  - WebSocket proxy through Caddy is an additional layer
+  - Overkill for a simple "do you have something for me?" flow
+- **B: Message queue** (Redis Streams, RabbitMQ) → rejected because:
+  - More infrastructure (RabbitMQ is one more container)
+  - The dispatcher logic stays the same — the queue is only the transport layer
+  - The agent still needs a queue client lib (not trivial in Bash)
+- **C: Server push via SSE** → rejected because:
+  - SSE is one-way (backend → agent)
+  - The agent would additionally need POST for the heartbeat
+  - Only `curl` in the agent container, no SSE client
+- **D: Webhooks** (backend HTTP-POSTs to the agent URL) → rejected because:
+  - The backend would have to know container URLs
+  - NAT/network setup would get complicated
+- **E: File queue like the host cli-bridge** → rejected because:
+  - Volume-shared state between backend + container is problematic (mount conflicts)
+  - File watching in the container (inotify) is not reliable
 
-### Positiv
-- **Stateless Backend**: Backend hat keine per-Container State — skalierbar, einfach zu testen
-- **Simple Implementation**: `curl` + `python3` reichen — keine zusätzlichen Libraries
-- **NAT-Friendly**: Agent startet alle Connections → Inbound-Netzwerk-Config nicht nötig
-- **Resilient**: Agent-Crash, Backend-Restart, Network-Glitch → next Poll kommt, alles continues
-- **Einfaches Debugging**: `docker logs mc-agent-{slug}` zeigt alle Polls, klar sichtbar was passiert
+## Consequences
 
-### Negativ
-- **Latenz**: Max 5s bis neuer Task gesehen wird (akzeptabel für AI-Tasks die eh Minuten dauern)
-- **Backend-Load**: 10 Agents × Poll alle 5s = 2 Requests/s nur für next-task + 10× alle 30s Heartbeat. Bei 100 Agents wäre das deutlicher.
-  - Ursprünglich 2s Interval → verursachte spürbare CPU-Last am Backend, auf 5s erhöht
-- **Polling-Waste**: Meiste Polls kriegen `{"task": null}` zurück — "leere" Requests verbrauchen Bandwidth
-- **ACK-Handshake wichtig**: Ohne ADR-001 könnte Race entstehen (zwei Polls von zwei Agent-Instanzen, beide bekommen denselben Task)
+### Positive
+- **Stateless backend**: the backend holds no per-container state — scalable, easy to test
+- **Simple implementation**: `curl` + `python3` are enough — no additional libraries
+- **NAT-friendly**: the agent initiates all connections → no inbound network config needed
+- **Resilient**: agent crash, backend restart, network glitch → the next poll comes, everything continues
+- **Easy debugging**: `docker logs mc-agent-{slug}` shows all polls, clearly visible what is happening
 
-## Referenzen
+### Negative
+- **Latency**: max 5s until a new task is seen (acceptable for AI tasks that take minutes anyway)
+- **Backend load**: 10 agents × poll every 5s = 2 requests/s just for next-task + 10× heartbeat every 30s. With 100 agents this would be more noticeable.
+  - Originally a 2s interval → caused noticeable CPU load on the backend, raised to 5s
+- **Polling waste**: most polls get `{"task": null}` back — "empty" requests consume bandwidth
+- **ACK handshake is important**: without ADR-001 a race could arise (two polls from two agent instances, both get the same task)
 
-- Agent-Endpoint: `backend/app/routers/agents.py` (`GET /agent/me/next-task`, `POST /agent/me/heartbeat`)
-- Poll-Loop: `docker/mc-agent-base/poll.sh` (`poll_next_task()`, `heartbeat()`)
-- Interval-Tuning Commit: `ec84e5d` (2s → 5s nach CPU-Lastanalyse)
-- Verwandt: ADR-001 (ACK-Handshake — essentiell für Polling-Race-Safety), ADR-003 (Triple-Runtime)
+## References
+
+- Agent endpoint: `backend/app/routers/agents.py` (`GET /agent/me/next-task`, `POST /agent/me/heartbeat`)
+- Poll loop: `docker/mc-agent-base/poll.sh` (`poll_next_task()`, `heartbeat()`)
+- Interval tuning commit: `ec84e5d` (2s → 5s after CPU load analysis)
+- Related: ADR-001 (ACK handshake — essential for polling race safety), ADR-003 (triple runtime)

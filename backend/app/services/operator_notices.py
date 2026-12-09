@@ -43,6 +43,7 @@ async def raise_notice(
     body: str,
     agent_id=None,
     board_id=None,
+    i18n: tuple[str, dict] | None = None,
 ) -> None:
     """Emit an `operator.notice` activity event and send a plain-text report.
 
@@ -71,6 +72,7 @@ async def raise_notice(
         task_id=task.id,
         agent_id=agent_id,
         detail={"action_type": action_type, "title": title, "body": body},
+        i18n=i18n,
     )
 
     try:

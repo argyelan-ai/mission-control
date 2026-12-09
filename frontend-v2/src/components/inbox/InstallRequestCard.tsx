@@ -51,13 +51,6 @@ const TYPE_ICON = {
   mcp: Server,
 } as const;
 
-/** One whole phrase per action (K10): word order differs per language, so
- *  "verb + type" glued together read "Installieren skill" in German. */
-const BADGE_KEY: Record<Operation, Record<ResourceType, string>> = {
-  install: { skill: "installBadgeInstallSkill", plugin: "installBadgeInstallPlugin", mcp: "installBadgeInstallMcp" },
-  uninstall: { skill: "installBadgeUninstallSkill", plugin: "installBadgeUninstallPlugin", mcp: "installBadgeUninstallMcp" },
-};
-
 function parseActionType(actionType: string): { operation: Operation; resourceType: ResourceType } {
   const [op, kind] = actionType.split("_");
   const operation: Operation = op === "uninstall" ? "uninstall" : "install";
@@ -228,6 +221,12 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
 
   const { operation, resourceType } = parseActionType(approval.action_type);
   const Icon = TYPE_ICON[resourceType] ?? Package;
+  // One sentence per language ("Install skill" / "Skill installieren") —
+  // verb + raw type word read "Installieren skill" on the German screen.
+  const typeLabel = t(`installType.${resourceType in TYPE_ICON ? resourceType : "skill"}`);
+  const verb = operation === "install"
+    ? t("installAction", { type: typeLabel })
+    : t("uninstallAction", { type: typeLabel });
   const accentColor = operation === "install" ? C.online : C.warning;
   const pending = approval.status === "pending";
 
@@ -268,7 +267,7 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
             }}
           >
             <Icon size={12} aria-hidden />
-            {t(BADGE_KEY[operation][resourceType])}
+            {verb}
           </span>
           <span className="text-[10px] ml-auto text-[var(--color-text-muted)]">
             {timeAgo(approval.created_at, locale)}

@@ -1,34 +1,34 @@
-"""Slot-Runtimes — „ein Agent hängt an der Box, nicht am Rezept" (ADR-078).
+"""Slot runtimes — "an agent is bound to the box, not to the recipe" (ADR-078).
 
-Das Problem in einem Satz
--------------------------
-Auf einer Head-Box hören ALLE Rezepte auf derselben URL (Konvention: Port
-8000). Der Rezept-Umschalter tauscht das Modell dahinter. Ein Agent, der an der
-Runtime-Zeile eines BESTIMMTEN Rezepts hängt, fragt danach weiter den alten
-Modellnamen an — die Engine kennt ihn nicht mehr und antwortet 404. Bis heute
-half nur ein Agenten-Runtime-Switch (Container-Neustart), teuer und fragil.
+The problem in one sentence
+---------------------------
+On a head box ALL recipes listen on the same URL (convention: port 8000). The
+recipe switcher swaps the model behind it. An agent bound to the runtime row of
+one SPECIFIC recipe keeps asking for the old model name afterwards — the engine
+no longer knows it and answers 404. Until now the only fix was an agent runtime
+switch (container restart), which is expensive and fragile.
 
-Die Lösung
-----------
-Je Head-Box EINE ankerlose Slot-Zeile (``runtimes.is_slot = true``). Agenten
-hängen dort. Der Drift-Wächter schreibt in diese Zeile, was die Box gerade
-serviert (``runtime_watcher._served_answer_is_own`` lässt ankerlose Zeilen der
-Engine bewusst folgen: „drift IS the feature"), und der Umschalter schreibt
-Modell + Fenster sofort nach einem erfolgreichen Start hinein, damit niemand
-auf zwei Wächter-Proben warten muss.
+The solution
+------------
+ONE anchorless slot row per head box (``runtimes.is_slot = true``). Agents are
+bound to it. The drift watcher writes into this row whatever the box is
+currently serving (``runtime_watcher._served_answer_is_own`` deliberately lets
+anchorless rows follow the engine: "drift IS the feature"), and the switcher
+writes model + window into it right after a successful start, so nobody has to
+wait for two watcher probes.
 
-Was dieses Modul macht
-----------------------
-* :func:`ensure_slot_runtimes` — beim Backend-Start (Lifespan), idempotent:
-  legt fehlende Slot-Zeilen an und hängt die Agenten der Box darauf um.
+What this module does
+---------------------
+* :func:`ensure_slot_runtimes` — at backend start (lifespan), idempotent:
+  creates missing slot rows and rebinds the box's agents to them.
 * :func:`find_slot_runtime` / :func:`slot_display_name` / :func:`write_slot_state`
-  — die Helfer, die Umschalter und Wächter benutzen.
+  — the helpers the switcher and the watcher use.
 
-Generisch, keine Gerätedaten
-----------------------------
-Welche Boxen ein Betreiber hat, steht in SEINER Datenbank. Dieses Modul liest
-``hosts`` und ``runtimes`` und leitet alles daraus ab — im Repo steht kein
-einziger Hostname, keine IP, kein Rezeptname (Regel 7, ADR-077).
+Generic, no device data
+-----------------------
+Which boxes an operator has lives in THEIR database. This module reads
+``hosts`` and ``runtimes`` and derives everything from them — the repo contains
+not a single hostname, no IP, no recipe name (rule 7, ADR-077).
 """
 
 from __future__ import annotations
@@ -49,25 +49,24 @@ from app.services.runtime_window import apply_window
 
 logger = logging.getLogger("mc.slot_runtimes")
 
-#: Der Suffix, an dem eine Slot-Zeile auch im Log erkennbar ist. Die WAHRHEIT
-#: ist immer ``runtimes.is_slot`` — der Slug ist nur ein lesbarer Name.
+#: The suffix that makes a slot row recognisable in the log as well. The TRUTH
+#: is always ``runtimes.is_slot`` — the slug is only a readable name.
 SLOT_SLUG_SUFFIX = "-slot"
 
-#: Der Port, den eine Box ohne jede laufende Instanz bekommt. 8000 ist der
-#: Port, den vLLM und die üblichen Rezept-Wrapper ohne Angabe öffnen (dieselbe
-#: Annahme wie ``recipe_switcher.DEFAULT_PORT``).
+#: The port a box with no running instance at all gets. 8000 is the port vLLM
+#: and the usual recipe wrappers open when none is given (the same assumption
+#: as ``recipe_switcher.DEFAULT_PORT``).
 DEFAULT_SLOT_PORT = 8000
 
-#: Runtime-Typen, die MC über einen BEFEHL auf einer Box startet. Eine Box, auf
-#: der mindestens eine solche Zeile hängt, ist eine Box, auf der Rezepte
-#: wechseln — also eine Box, die eine Slot-Zeile braucht.
+#: Runtime types MC starts on a box via a COMMAND. A box with at least one such
+#: row is a box where recipes switch — so a box that needs a slot row.
 COMMAND_DRIVEN_TYPES: frozenset[str] = frozenset(
     {"vllm_docker", "llamacpp_docker", "ssh_process"}
 )
 
-#: Die Agenten-Art, die ihren Provider aus der Runtime-Zeile bezieht (Container
-#: mit gerendertem ``OPENAI_BASE_URL``/``OPENAI_MODEL``). Cloud-Harnesses
-#: (claude, kimi, grok) hängen an eigenen Zeilen und werden nie angefasst.
+#: The agent kind that takes its provider from the runtime row (container with
+#: rendered ``OPENAI_BASE_URL``/``OPENAI_MODEL``). Cloud harnesses (claude,
+#: kimi, grok) are bound to their own rows and are never touched.
 REBINDABLE_AGENT_RUNTIME = "cli-bridge"
 
 
@@ -78,13 +77,15 @@ def slot_slug(host_slug: str) -> str:
 
 
 def slot_display_name(host: Host, endpoint: str, model: str | None) -> str:
-    """„<Box> :8000 (aktuell: <Modell>)" — der Name, den die Oberfläche zeigt.
+    """"<box> :8000 · <model>" — the name the UI shows ("<box> :8000 · —" with
+    no model). Language-neutral on purpose: the name is stored once and shown
+    on German and English screens alike, so it carries no words (language
+    audit 2026-12-04, finding 43: "(aktuell: kein Modell)" on the English UI).
 
-    Bewusst SERVERSEITIG zusammengesetzt und an jeder Stelle neu gebildet, an
-    der sich das Modell der Zeile ändert (Anlegen, Umschalter-Start,
-    Wächter-Drift). Ein Name, der einmal geschrieben und nie wieder angefasst
-    wird, wäre nach dem ersten Rezeptwechsel eine Lüge — und genau solche
-    Lügen sollte ADR-078 abschaffen.
+    Deliberately composed SERVER-SIDE and rebuilt at every place where the
+    row's model changes (creation, switcher start, watcher drift). A name that
+    is written once and never touched again would be a lie after the first
+    recipe change — and ADR-078 was meant to abolish exactly such lies.
     """
     port = None
     try:
@@ -92,26 +93,23 @@ def slot_display_name(host: Host, endpoint: str, model: str | None) -> str:
     except ValueError:
         port = None
     label = f"{host.display_name or host.slug} :{port or DEFAULT_SLOT_PORT}"
-    if model:
-        return f"{label} (aktuell: {model})"
-    return f"{label} (aktuell: kein Modell)"
+    return f"{label} · {model or '—'}"
 
 
 def _host_address(host: Host) -> str | None:
-    """Die Adresse, unter der die AGENTEN die Box fragen.
+    """The address the AGENTS use to reach the box.
 
-    ``tailscale_host`` zuerst, ``ssh_host`` als Rückfall — und das ist mit
-    Absicht andersherum als beim Starten und Stoppen.
+    ``tailscale_host`` first, ``ssh_host`` as fallback — and this is
+    deliberately the reverse of starting and stopping.
 
-    Grund (teuer gelernt): eine LAN-Adresse kann aus einem Agenten-Container
-    heraus ins Leere laufen, während dieselbe Box über SSH tadellos antwortet —
-    eine Tailscale-Route auf dem Host kapert genau diese LAN-Adresse. Der
-    Wächter warnt bei einem LAN-Endpunkt sogar ausdrücklich und schlägt die
-    Tailscale-Adresse vor (``address_classify.suggest_endpoint_fix``). Diese
-    Zeile nimmt den Vorschlag gleich vorweg.
+    Reason (learned the expensive way): a LAN address can lead nowhere from
+    inside an agent container while the same box answers perfectly over SSH —
+    a Tailscale route on the host hijacks exactly that LAN address. The
+    watcher even warns explicitly about a LAN endpoint and suggests the
+    Tailscale address (``address_classify.suggest_endpoint_fix``). This line
+    anticipates the suggestion.
 
-    Beides leer = die Box hat keine Adresse, für die eine Slot-Zeile Sinn
-    ergäbe.
+    Both empty = the box has no address for which a slot row would make sense.
     """
     return (host.tailscale_host or "").strip() or (host.ssh_host or "").strip() or None
 
@@ -119,10 +117,10 @@ def _host_address(host: Host) -> str | None:
 async def find_slot_runtime(
     session: AsyncSession, host_id: uuid.UUID | None
 ) -> Runtime | None:
-    """Die Slot-Zeile EINER Box, oder ``None``.
+    """The slot row of ONE box, or ``None``.
 
-    Gesucht wird über ``is_slot`` + ``host_id``, nie über den Slug — der Slug
-    ist Kosmetik, das Kennzeichen ist die Wahrheit.
+    Looked up via ``is_slot`` + ``host_id``, never via the slug — the slug is
+    cosmetic, the flag is the truth.
     """
     if host_id is None:
         return None
@@ -269,42 +267,43 @@ async def write_slot_state(
     context_len: int | None = None,
     supports_vision: bool | None = None,
 ) -> Runtime | None:
-    """Modell (+ Fenster) der Slot-Zeile einer Box sofort setzen.
+    """Set the model (+ window) of a box's slot row immediately.
 
-    Warum „sofort" und nicht „der Wächter macht das schon": der Wächter
-    bestätigt eine Drift erst nach ZWEI gleichen Proben
-    (``runtime_watcher._handle_drift``) — beim 30-s-Takt (seit 20.10.2026,
-    vorher 90 s) bis zu einer Minute plus die Laufzeit der Runden, in der
-    jeder Agent den alten Modellnamen anfragt und 404 bekommt. Der Umschalter weiss das Ziel schon vorher; also schreibt er es.
+    Why "immediately" and not "the watcher will handle it": the watcher only
+    confirms a drift after TWO identical probes
+    (``runtime_watcher._handle_drift``) — at the 30 s interval (since
+    2026-10-20, previously 90 s) that is up to a minute plus the run time of
+    the rounds, during which every agent asks for the old model name and gets
+    404. The switcher already knows the target beforehand, so it writes it.
 
-    Gibt die geänderte Zeile zurück (oder ``None``, wenn die Box keine hat).
+    Returns the changed row (or ``None`` if the box has none).
     """
     slot = await find_slot_runtime(session, host_id)
     if slot is None:
         return None
     host = await session.get(Host, host_id)
     changed = False
-    # Vision-Fähigkeit (W3, 06.09.2026): folgt dem servierten Rezept genau wie
-    # Modellname/Fenster — sonst trüge die Slot-Zeile nach einem Wechsel auf
-    # ein anderes Rezept die Vision-Fähigkeit des VORHERIGEN Modells weiter,
-    # und omp bekäme ``input: [text, image]`` für ein Modell, das gar keine
-    # Bilder lesen kann (oder umgekehrt: bliebe fälschlich blockiert).
+    # Vision capability (W3, 2026-09-06): follows the served recipe exactly
+    # like model name/window — otherwise after a switch to another recipe the
+    # slot row would keep the vision capability of the PREVIOUS model, and omp
+    # would get ``input: [text, image]`` for a model that cannot read images
+    # at all (or the other way round: it would stay wrongly blocked).
     if supports_vision is not None and slot.supports_vision != supports_vision:
         slot.supports_vision = supports_vision
         changed = True
     if model and slot.model_identifier != model:
         slot.model_identifier = model
         changed = True
-        # Laufzeit-Anzeige (W3, 06.09.2026): dieser Aufruf ist der bestätigte
-        # Rezept-Start (der einzige Aufrufer ist start_recipe_on_host, direkt
-        # nach dem erfolgreichen Startbefehl). Ohne diese Zeile bliebe die
-        # Slot-Zeile — die über jeden Wechsel hinweg dieselbe DB-Zeile ist —
-        # während der Schalt-Gnadenfrist unverändert erreichbar/unerreichbar
-        # markiert (``runtime_grace`` unterdrückt die Fehler-Schwelle, die
-        # sonst auf NULL setzt), und die Bühne zeigte die Uptime des ALTEN
-        # Modells weiter, obwohl gerade ein anderes einzieht. Bewusst NICHT
-        # "nur wenn leer" wie beim Wächter — jeder bestätigte Start ist ein
-        # neuer Zeitpunkt für die neue Belegung dieser Zeile.
+        # Runtime display (W3, 2026-09-06): this call is the confirmed recipe
+        # start (the only caller is start_recipe_on_host, right after the
+        # successful start command). Without this line the slot row — which is
+        # the same DB row across every switch — would stay marked unchanged as
+        # reachable/unreachable during the switch grace period
+        # (``runtime_grace`` suppresses the failure threshold that would
+        # otherwise set it to NULL), and the stage would keep showing the
+        # uptime of the OLD model although another one is just moving in.
+        # Deliberately NOT "only if empty" as in the watcher — every confirmed
+        # start is a new point in time for the new occupancy of this row.
         slot.serving_since = datetime.now(timezone.utc)
     if apply_window(slot, context_len):
         changed = True
@@ -321,26 +320,27 @@ async def write_slot_state(
 
         try:
             await invalidate_cached_model(slot.slug)
-        except Exception:  # noqa: BLE001 — ein Cache darf den Start nicht kosten
-            logger.debug("slot: Cache-Invalidierung für %s fehlgeschlagen", slot.slug)
+        except Exception:  # noqa: BLE001 — a cache must not cost us the start
+            logger.debug("slot: cache invalidation for %s failed", slot.slug)
     return slot
 
 
 async def reset_serving_since_for_restart(session: AsyncSession, runtime: Runtime) -> None:
-    """Laufzeit-Anzeige (W3, 06.09.2026): ein ausgeloester Restart auf NULL.
+    """Runtime display (W3, 2026-09-06): reset a triggered restart to NULL.
 
-    Review-Fund #443: ``POST /{id}/restart`` haengt die Zeile in dieselbe
-    Schalt-Gnadenfrist (``runtime_grace``) wie ein Rezept-Start — und genau
-    diese Gnadenfrist unterdrueckt die Fehlerzaehlung, die ``serving_since``
-    sonst bei drei Fehlproben loescht (``runtime_watcher._probe_one``). Ohne
-    diesen Aufruf zeigte die Buehne nach einem Neustart die Uptime des
-    Modells weiter, das gerade neu laedt — bis zufaellig doch drei Fehlproben
-    durchkamen, oder (Slot-Zeile) bis zum naechsten ECHTEN Modellwechsel.
+    Review finding #443: ``POST /{id}/restart`` puts the row into the same
+    switch grace period (``runtime_grace``) as a recipe start — and exactly
+    this grace period suppresses the failure counting that would otherwise
+    clear ``serving_since`` after three failed probes
+    (``runtime_watcher._probe_one``). Without this call the stage would keep
+    showing the uptime of the model that is just reloading — until three
+    failed probes happened to get through, or (slot row) until the next REAL
+    model change.
 
-    Loescht die Zeile selbst UND, wenn vorhanden, die Slot-Zeile derselben Box
-    (Duo: beide teilen dieselbe "seit wann"-Anzeige auf der Karte). Der
-    Waechter setzt beim ersten erfolgreichen Probe danach neu — best effort,
-    ein Fehler hier darf einen erfolgreichen Restart nicht rueckgaengig machen.
+    Clears the row itself AND, if present, the slot row of the same box (duo:
+    both share the same "since when" display on the card). The watcher sets it
+    again on the first successful probe afterwards — best effort, an error
+    here must not undo a successful restart.
     """
     changed = False
     if runtime.serving_since is not None:
@@ -358,9 +358,9 @@ async def reset_serving_since_for_restart(session: AsyncSession, runtime: Runtim
 
 
 async def refresh_slot_display_name(session: AsyncSession, slot: Runtime) -> None:
-    """Den „(aktuell: …)"-Teil nachziehen, nachdem der Wächter gedriftet ist.
+    """Refresh the model part of the name after the watcher drifted.
 
-    Best effort: eine kosmetische Zeile darf niemals eine Wächter-Runde kosten.
+    Best effort: a cosmetic row must never cost a watcher round.
     """
     if not slot.is_slot or slot.host_id is None:
         return
@@ -374,16 +374,16 @@ async def refresh_slot_display_name(session: AsyncSession, slot: Runtime) -> Non
         await session.commit()
 
 
-# ── Der Start-Lauf ───────────────────────────────────────────────────────────
+# ── The startup run ───────────────────────────────────────────────────────────
 
 
 def _needs_slot(host: Host, host_runtimes: list[Runtime]) -> bool:
-    """Braucht diese Box eine Slot-Zeile?
+    """Does this box need a slot row?
 
-    Zwei Wege, beide vom Betreiber gesetzt und keiner geraten:
-      * die Box ist ausdrücklich ein Head (``hosts.role == "head"``), oder
-      * es hängt mindestens eine befehlsgetriebene Runtime an ihr — dann
-        wechseln dort Rezepte, auch wenn niemand je eine Rolle vergeben hat.
+    Two ways, both set by the operator and none guessed:
+      * the box is explicitly a head (``hosts.role == "head"``), or
+      * at least one command-driven runtime is bound to it — then recipes
+        switch there, even if nobody ever assigned a role.
     """
     if (host.role or "").strip().lower() == "head":
         return True
@@ -391,18 +391,17 @@ def _needs_slot(host: Host, host_runtimes: list[Runtime]) -> bool:
 
 
 def _slot_endpoint(host: Host, host_runtimes: list[Runtime]) -> str | None:
-    """Die URL, unter der die Box serviert.
+    """The URL the box serves under.
 
-    Erste Wahl ist der Endpunkt einer eingeschalteten befehlsgetriebenen
-    Instanz der Box — das ist die Adresse, die dort NACHWEISLICH schon benutzt
-    wird (inklusive Port und richtiger Adressart; eine LAN-Adresse statt einer
-    Tailscale-Adresse hat uns schon einmal einen halben Tag gekostet). Erst
-    wenn es die nicht gibt, wird aus der Box-Adresse + Standard-Port eine
-    gebaut.
+    First choice is the endpoint of an enabled command-driven instance of the
+    box — that is the address demonstrably already in use there (including
+    port and the right address kind; a LAN address instead of a Tailscale
+    address has already cost us half a day once). Only if there is none is one
+    built from the box address + default port.
     """
-    # Deterministisch sortiert: ohne feste Reihenfolge entschiede die
-    # Zeilenreihenfolge der Datenbank, welchen Endpunkt eine Box bekommt — bei
-    # zwei Rezept-Zeilen also der Zufall (Review 05.09.2026, M4).
+    # Sorted deterministically: without a fixed order the database row order
+    # would decide which endpoint a box gets — with two recipe rows that is
+    # pure chance (review 2026-09-05, M4).
     ordered = sorted(host_runtimes, key=lambda rt: (rt.ui_order or 999, rt.slug))
     for rt in ordered:
         if rt.enabled and rt.runtime_type in COMMAND_DRIVEN_TYPES and rt.endpoint:
@@ -417,9 +416,10 @@ def _slot_endpoint(host: Host, host_runtimes: list[Runtime]) -> str | None:
 
 
 def _current_model(host_runtimes: list[Runtime]) -> tuple[str | None, int | None]:
-    """Modell + Fenster der eingeschalteten Instanz der Box — als Startwert.
+    """Model + window of the box's enabled instance — as a starting value.
 
-    Nur ein Startwert: ab der ersten Probe hat der Wächter das letzte Wort.
+    Only a starting value: from the first probe on, the watcher has the last
+    word.
     """
     ordered = sorted(host_runtimes, key=lambda rt: (rt.ui_order or 999, rt.slug))
     for rt in ordered:
@@ -440,42 +440,43 @@ async def _unique_slug(session: AsyncSession, base: str) -> str:
 
 
 async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
-    """Slot-Zeilen anlegen und Agenten umhängen — idempotent (Lifespan).
+    """Create slot rows and rebind agents — idempotent (lifespan).
 
-    Läuft bei JEDEM Backend-Start, wie ``repair_legacy_sparkrun_rows``. Beim
-    zweiten Lauf passiert nichts mehr: eine vorhandene Slot-Zeile wird nicht
-    neu angelegt, und ein Agent, der schon an ihr hängt, wird nicht angefasst.
+    Runs at EVERY backend start, like ``repair_legacy_sparkrun_rows``. On the
+    second run nothing happens anymore: an existing slot row is not created
+    again, and an agent already bound to it is not touched.
 
-    Umgehängt wird ein Agent NUR, wenn alle vier Bedingungen stimmen:
-      1. ``agent_runtime == "cli-bridge"`` (er bezieht seinen Provider aus der
-         Runtime-Zeile — Cloud-/Kimi-/Claude-Agenten tun das nicht),
-      2. er hängt an einer host-gebundenen, befehlsgetriebenen Runtime DIESER
-         Box (auch an einer mit ``enabled = false`` — genau die stillgelegten
-         Rezept-Zeilen sind der Grund für diesen Umbau),
-      3. sein Harness verträgt das Protokoll der Slot-Zeile
-         (``harness_compat.is_compatible`` — ein claude-Agent landet nie an
-         einer OpenAI-Zeile),
-      4. die Box hat überhaupt eine Slot-Zeile.
+    An agent is rebound ONLY if all four conditions hold:
+      1. ``agent_runtime == "cli-bridge"`` (it takes its provider from the
+         runtime row — cloud/kimi/claude agents do not),
+      2. it is bound to a host-bound, command-driven runtime of THIS box
+         (also one with ``enabled = false`` — the decommissioned recipe rows
+         are exactly the reason for this rework),
+      3. its harness tolerates the slot row's protocol
+         (``harness_compat.is_compatible`` — a claude agent never ends up on
+         an OpenAI row),
+      4. the box has a slot row at all.
 
-    Der Rückweg steht in ``backend/scripts/slot_rollback.py``: die alte
-    Bindung wird je Agent als Aktivitäts-Ereignis festgehalten
-    (``agent.slot_rebound`` mit ``previous_runtime_slug``), damit
-    Zurückhängen ein Befehl ist und keine Handarbeit.
+    The way back is in ``backend/scripts/slot_rollback.py``: the old binding
+    is recorded per agent as an activity event (``agent.slot_rebound`` with
+    ``previous_runtime_slug``), so that rebinding back is one command and not
+    manual work.
 
-    Alles best effort im Aufrufer: ein Fehler hier darf den Backend-Start
-    nicht verhindern (siehe ``main._ensure_slot_runtimes``).
+    All best effort in the caller: an error here must not prevent the backend
+    start (see ``main._ensure_slot_runtimes``).
     """
     from app.config import settings
     from app.services.activity import emit_event
     from app.services.harness_compat import derive_harness, is_compatible
 
     if not settings.slot_runtimes_enabled:
-        # Der dauerhafte Rückweg (Review 05.09.2026, H2): ohne diesen Riegel
-        # legte der nächste Backend-Start die eben zurückgebauten Zeilen sofort
-        # wieder an — der „Rückweg" hätte nur bis zum nächsten Deploy gehalten.
+        # The permanent way back (review 2026-09-05, H2): without this latch
+        # the next backend start would immediately recreate the rows that were
+        # just torn down — the "way back" would only have held until the next
+        # deploy.
         logger.info(
-            "Slot-Runtimes sind per SLOT_RUNTIMES_ENABLED=false abgeschaltet — "
-            "es wird nichts angelegt und nichts umgehängt"
+            "Slot runtimes are disabled via SLOT_RUNTIMES_ENABLED=false — "
+            "nothing is created and nothing is rebound"
         )
         return {"created": [], "rebound": [], "skipped_no_endpoint": [], "disabled": True}
 
@@ -498,26 +499,26 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
         if slot is None:
             endpoint = _slot_endpoint(host, host_runtimes)
             if not endpoint:
-                # Ohne Adresse wäre die Zeile ein Zeiger ins Nichts — und die
-                # Agenten daran hätten gar kein Modell mehr.
+                # Without an address the row would be a pointer into nothing —
+                # and the agents bound to it would have no model at all.
                 skipped_no_endpoint.append(host.slug)
                 continue
             model, ctx = _current_model(host_runtimes)
             slot = Runtime(
                 slug=await _unique_slug(session, slot_slug(host.slug)),
-                display_name="",  # gleich unten aus Box + Endpunkt + Modell
-                # Vertrag ADR-078: openai_compatible ist der einzige Typ, für
-                # den der Drift-Wächter eine ankerlose Zeile bedenkenlos der
-                # Engine folgen lässt (_served_answer_is_own else-Zweig) — und
-                # der einzige, für den routers/internal.py zusammen mit einer
-                # gesetzten host_id die langen omp-Zeitgeber rendert.
+                display_name="",  # set right below from box + endpoint + model
+                # Contract ADR-078: openai_compatible is the only type for
+                # which the drift watcher safely lets an anchorless row follow
+                # the engine (_served_answer_is_own else branch) — and the only
+                # one for which routers/internal.py renders the long omp
+                # timers together with a set host_id.
                 runtime_type="openai_compatible",
                 endpoint=endpoint,
                 model_identifier=model,
                 max_context_len=ctx,
                 preferred_context_len=ctx,
-                # KEIN Anker, KEIN Startbefehl: diese Zeile wird nie gestartet,
-                # gestoppt oder wiederbelebt — sie zeigt nur, was läuft.
+                # NO anchor, NO start command: this row is never started,
+                # stopped or revived — it only shows what is running.
                 container_name=None,
                 process_name=None,
                 launch_command=None,
@@ -537,7 +538,11 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
             await session.commit()
             await session.refresh(slot)
             created.append(slot.slug)
-            logger.info("slot: Zeile %s für Box %s angelegt (%s)", slot.slug, host.slug, endpoint)
+            logger.info("slot: row %s created for box %s (%s)", slot.slug, host.slug, endpoint)
+        else:
+            # Existing rows pick up a changed name format on the next start,
+            # not only on the next model change.
+            await refresh_slot_display_name(session, slot)
 
         recipe_runtime_ids = {
             rt.id for rt in host_runtimes if rt.runtime_type in COMMAND_DRIVEN_TYPES
@@ -558,7 +563,7 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
             harness = agent.harness or derive_harness(runtime_by_id.get(agent.runtime_id))
             if not is_compatible(harness, slot):
                 logger.info(
-                    "slot: %s bleibt an seiner Zeile — Harness %r passt nicht zu %s",
+                    "slot: %s stays on its row — harness %r does not fit %s",
                     agent.name, harness, slot.slug,
                 )
                 continue
@@ -566,8 +571,8 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
             agent.runtime_id = slot.id
             if slot.model_identifier:
                 agent.model = slot.model_identifier
-            # Der Container muss sein gerendertes Modell neu holen — dieselbe
-            # Fahne, die der Drift-Wächter setzt.
+            # The container has to refetch its rendered model — the same flag
+            # the drift watcher sets.
             agent.pending_runtime_sync = True
             session.add(agent)
             await session.commit()
@@ -576,8 +581,8 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
                 await emit_event(
                     session,
                     "agent.slot_rebound",
-                    f"{agent.name}: hängt jetzt an der Box-Zeile {slot.slug} "
-                    f"statt am Rezept {previous.slug if previous else 'n/a'}",
+                    f"{agent.name}: now bound to box row {slot.slug} "
+                    f"instead of recipe {previous.slug if previous else 'n/a'}",
                     severity="info",
                     agent_id=agent.id,
                     detail={
@@ -587,8 +592,8 @@ async def ensure_slot_runtimes(session: AsyncSession) -> dict[str, Any]:
                         "previous_runtime_id": str(previous.id) if previous else None,
                     },
                 )
-            except Exception:  # noqa: BLE001 — Buchhaltung darf den Start nicht kosten
-                logger.exception("slot: Ereignis für %s fehlgeschlagen", agent.name)
+            except Exception:  # noqa: BLE001 — bookkeeping must not cost us the start
+                logger.exception("slot: event for %s failed", agent.name)
 
     return {
         "created": created,

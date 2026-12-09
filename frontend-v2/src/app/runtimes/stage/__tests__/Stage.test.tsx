@@ -1,6 +1,6 @@
 /**
- * Stage — Kurztitel (Live-Sichtprüfung 06.09.2026) + Ecke rechts oben zeigt
- * den Zustand statt einer erfundenen Laufzeit (HONESTY RULE).
+ * Stage — short title (live visual check 06.09.2026) + top-right corner shows
+ * the state instead of an invented runtime (HONESTY RULE).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -272,7 +272,7 @@ describe("Stage — Agents KPI reads the box's slot runtime (Team-Lead-Fund 06.0
 
     // 3 idle, non-paused agents, no head on the box: all 3 are merely
     // CONNECTED (none WORKING) — the KPI redesign's own count split
-    // (heads-sichtbar PR 3, bauplan §4), not this test's own concern (it is
+    // (heads-visible PR 3, plan §4), not this test's own concern (it is
     // about which runtime slug the Agents fetch used, asserted below).
     const tile = await screen.findByTestId("kpi-in-use");
     await vi.waitFor(() => expect(tile).toHaveTextContent("+ 3 connected"));

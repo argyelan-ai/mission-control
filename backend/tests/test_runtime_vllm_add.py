@@ -243,10 +243,10 @@ async def test_container_runs_vllm_server_returns_false_for_sleeper():
 
 @pytest.mark.asyncio
 async def test_container_runs_vllm_server_raises_on_ssh_failure():
-    """Paket 2: SSH-Transportfehler propagieren — «konnte nicht nachsehen»
-    muss von «nachgesehen, kein Prozess» unterscheidbar bleiben. Die
-    Start-Verifikation macht daraus «unknown» statt eines falschen
-    «kein vllm-Prozess»-Fehlers; Discovery fängt es selbst ab."""
+    """Package 2: propagate SSH transport errors — "could not check"
+    must stay distinguishable from "checked, no process". The
+    start verification turns it into "unknown" instead of a wrong
+    "no vllm process" error; discovery catches it itself."""
     with patch.object(runtime_manager, "_ssh_run", new=AsyncMock(side_effect=RuntimeError("nope"))):
         with pytest.raises(RuntimeError):
             await runtime_manager._container_runs_vllm_server("x")

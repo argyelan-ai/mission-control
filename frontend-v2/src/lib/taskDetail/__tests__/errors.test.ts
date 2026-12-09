@@ -9,7 +9,7 @@ const body409 = JSON.stringify({
     current_status: "blocked",
     expected: "review",
     allowed: ["aborted", "failed", "in_progress", "inbox"],
-    message: "Ungültiger Status-Übergang: Blockiert → Review",
+    message: "Ungültiger Status-Übergang: Blockiert → Review", // lang-de-ok: German backend error text as data
   },
 });
 
@@ -22,7 +22,7 @@ describe("parseInvalidTransition", () => {
     });
   });
   it("ignores other 409s (plain string detail)", () => {
-    const e = new Error(`API 409: ${JSON.stringify({ detail: "Task ist nicht mehr dispatchbar" })}`);
+    const e = new Error(`API 409: ${JSON.stringify({ detail: "Task ist nicht mehr dispatchbar" })}`); // lang-de-ok: German backend error text as data
     expect(parseInvalidTransition(e)).toBeNull();
   });
   it("ignores other status codes and non-errors", () => {

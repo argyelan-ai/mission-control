@@ -477,7 +477,7 @@ describe("BrowserLiveView", () => {
       await userEvent.click(button);
 
       // Clicking it reconnects WITHOUT the agent scope and persists the
-      // choice for this agent (bauplan.md: "pro Gerät in localStorage").
+      // choice for this agent (bauplan.md: "per device in localStorage").
       await waitFor(() => expect(FakeWebSocket.instances.length).toBe(2));
       expect(FakeWebSocket.instances[1].url).not.toContain("agent_id");
       await waitFor(() => expect(targetsSpy).toHaveBeenCalledWith(undefined));

@@ -55,7 +55,7 @@ def test_rendered_soul_no_mc_token():
     agent = _make_agent("Rex", role="reviewer")
     ctx = build_agent_context(agent, agents_on_board=[])
     soul = render_agent_file("SOUL.md.j2", ctx)
-    assert "$MC_TOKEN" not in soul, "$MC_TOKEN noch im Template!"
+    assert "$MC_TOKEN" not in soul, "$MC_TOKEN still in the template!"
 
 
 def test_rendered_developer_soul_no_mc_token():

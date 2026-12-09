@@ -3,16 +3,16 @@
 /**
  * useGroupStream — Live-Datenhaken eines Gruppenraums (ADR-075).
  *
- * Anders als `useChatStream` (Transkript-EVENTS eines CLI-Agenten) hängt der
- * Gruppenraum an comm_v2-NACHRICHTEN: seq-geordnet, aus der DB, mehrere
- * Absender. Der Merge folgt deshalb dem ThreadPanel-Muster (dedupe über
- * `seq`), die Zustellung dem SSE-Muster der App — mit Polling als Netz,
- * wenn der Strom hängt (dieselbe Vorsicht wie ThreadPanel: lieber doppelt
- * geholt als stumm veraltet).
+ * Unlike `useChatStream` (transcript EVENTS of one CLI agent), the
+ * group room hangs on comm_v2 MESSAGES: seq-ordered, from the DB, several
+ * senders. The merge therefore follows the ThreadPanel pattern (dedupe via
+ * `seq`), the delivery the app's SSE pattern — with polling as a safety net
+ * when the stream hangs (same caution as ThreadPanel: better fetched twice
+ * than silently stale).
  *
- * Ehrlichkeits-Regel wie im Sessions-Chat: Ist der Strom weg, behauptet der
- * Haken keinen Zustand — `connected: false` sagt der Statuszeile, dass sie
- * „Status unklar" zeigen muss, statt einen plausiblen Verlauf zu erfinden.
+ * Honesty rule as in the sessions chat: if the stream is gone, the
+ * hook claims no state — `connected: false` tells the status line that it must
+ * show "status unclear" instead of inventing a plausible history.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,8 +24,8 @@ import {
   type GroupStreamState,
 } from "@/lib/groupTypes";
 
-/** Netz unter dem SSE-Strom: Delta-Poll, damit ein stiller Ausfall den Raum
- *  nicht einfrieren lässt (Ursache-Klasse „läuft ≠ arbeitet"). */
+/** Safety net under the SSE stream: delta poll so a silent failure does not let the room
+ *  freeze (cause class "running ≠ working"). */
 const POLL_MS = 10_000;
 const PAGE_LIMIT = 200;
 
@@ -35,17 +35,17 @@ export function mergeBySeq(existing: GroupMessage[], incoming: GroupMessage[]): 
   for (const m of existing) if (!m.pending) bySeq.set(m.seq, m);
   for (const m of incoming) bySeq.set(m.seq, m);
   const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
-  // Optimistische Echos, die der Server noch nicht bestätigt hat, bleiben
-  // hinten stehen — bis eine echte Nachricht mit gleichem Text ankommt.
+  // Optimistic echoes that the server has not yet confirmed stay
+  // at the end — until a real message with the same text arrives.
   const settledBodies = new Set(merged.map((m) => m.body));
   const stillPending = existing.filter((m) => m.pending && !settledBodies.has(m.body));
   return [...merged, ...stillPending];
 }
 
-/** Live-Vorschau je Mitglied: was es gerade im Terminal tippt, bevor seine
- *  Nachricht im Raum steht (Live-Schicht A, Gruppen-Ausgabe). Schlüssel =
- *  Agent-ID. Ein Eintrag verschwindet mit leerem Text (fertige Antwort,
- *  Agent idle, neue Sitzung) oder sobald der Sprecher wirklich gepostet hat. */
+/** Live preview per member: what it is currently typing in the terminal before its
+ *  message appears in the room (live layer A, group output). Key =
+ *  agent ID. An entry disappears on empty text (finished answer,
+ *  agent idle, new session) or as soon as the speaker has actually posted. */
 export type GroupPreviews = Record<string, { text: string; ts: string | null }>;
 
 export function applyGroupPreviewEvent(
@@ -87,7 +87,7 @@ interface UseGroupStreamResult {
   sending: boolean;
   loadOlder: () => void;
   loadingOlder: boolean;
-  /** Signal für Panels: Version des Ergebnis-Dokuments, zuletzt gesehen. */
+  /** Signal for panels: version of the result document, last seen. */
   docVersion: number | null;
   refresh: () => void;
 }
@@ -121,7 +121,7 @@ export function useGroupStream(groupId: string | null): UseGroupStreamResult {
     });
   }, []);
 
-  // Erstladung — bei jedem Gruppenwechsel von vorn (Reset wie session_changed).
+  // Initial load — from scratch on every group change (reset like session_changed).
   useEffect(() => {
     latestSeq.current = 0;
     oldestSeq.current = 0;
@@ -152,19 +152,19 @@ export function useGroupStream(groupId: string | null): UseGroupStreamResult {
     api.groups
       .messages(groupId, { sinceSeq: latestSeq.current })
       .then((res) => {
-        // Ein geglückter Abruf IST der Beweis, dass die Ansicht aktuell ist —
-        // egal ob der SSE-Strom oder das Netz darunter sie geliefert hat.
-        // Vorher hing `connected` allein an eingetroffenen Gruppen-Ereignissen;
-        // in einer ruhigen Gruppe kam nie eines, und die Statuszeile behauptete
-        // „Verbindung verloren", während alles lief (Operator-Befund 21.08.).
+        // A successful fetch IS the proof that the view is current —
+        // no matter whether the SSE stream or the safety net underneath delivered it.
+        // Previously `connected` hung solely on incoming group events;
+        // in a quiet group none ever came, and the status line claimed
+        // "connection lost" while everything was running (operator finding 21.08.).
         setConnected(true);
         applyIncoming(res.messages);
       })
       .catch(() => setConnected(false));
   }, [groupId, applyIncoming]);
 
-  // SSE: Nachrichten kommen direkt mit; Runden-/Gate-/Doc-Ereignisse pflegen
-  // den abgeleiteten Zustand für Statuszeile und Ergebnis-Panel.
+  // SSE: messages come along directly; round/gate/doc events maintain
+  // the derived state for the status line and result panel.
   useSSE(groupId ? `/api/v1/groups/${groupId}/stream` : "", {
     enabled: !!groupId,
     onEvent: (event, data) => {
@@ -218,9 +218,9 @@ export function useGroupStream(groupId: string | null): UseGroupStreamResult {
     onError: () => setConnected(false),
   });
 
-  // Polling-Netz. Läuft bewusst auch bei bestehendem SSE-Strom weiter (billig,
-  // dedupliziert über seq) — ein still gestorbener Strom sähe sonst aus wie
-  // eine ruhige Gruppe.
+  // Polling safety net. Deliberately keeps running even with an existing SSE stream (cheap,
+  // deduplicated via seq) — a silently dead stream would otherwise look like
+  // a quiet group.
   useEffect(() => {
     if (!groupId || error) return;
     const id = setInterval(pullDelta, POLL_MS);
@@ -232,8 +232,8 @@ export function useGroupStream(groupId: string | null): UseGroupStreamResult {
       const body = text.trim();
       if (!groupId || !body || sending) return;
       setSending(true);
-      // Optimistisches Echo: die eigene Nachricht steht sofort im Raum, klar
-      // als "unterwegs" markiert — der Server vergibt die echte seq.
+      // Optimistic echo: the own message stands in the room immediately, clearly
+      // marked as "in transit" — the server assigns the real seq.
       const echo: GroupMessage = {
         id: `pending-${Date.now()}`,
         thread_id: "",

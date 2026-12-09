@@ -1,11 +1,11 @@
-"""group_service — Anlegen/Mitglieder/Marks Nachrichten (Gruppenchat V1, PR A).
+"""group_service — create/members/operator messages (group chat V1, PR A).
 
-Der Service ist die einzige Schreibstelle für Gruppen: er erzwingt das
-Pflicht-Ziel, comm_v2-fähige Mitglieder, legt Thread + Gruppe + Mitglieder +
-Dokument-Skelett (references/groups/<slug>/result.md, ReferenceFile-Row beim
-Lead) an und löst bei Marks Nachrichten die Mentions gegen die Mitglieder auf
-(fold-tolerant; "@alle" → alle; keine Mention → Lead — sonst würde die
-Nachricht niemanden erreichen, siehe Mention-Filter in der Zustellung).
+The service is the only write point for groups: it enforces the
+mandatory goal, comm_v2-capable members, creates thread + group + members +
+document skeleton (references/groups/<slug>/result.md, ReferenceFile row at the
+lead) and resolves the mentions against the members for the operator's messages
+(fold-tolerant; "@alle" → all; no mention → lead — otherwise the
+message would reach nobody, see the mention filter in the delivery).
 """
 import uuid
 from pathlib import Path
@@ -31,7 +31,7 @@ from app.services.group_service import (
 
 @pytest.fixture(autouse=True)
 def _references_in_tmp(tmp_path: Path, monkeypatch):
-    """Kein Test schreibt je ins echte ~/.mc/references (Vault-Vorfall-Klasse)."""
+    """No test ever writes into the real ~/.mc/references (vault-incident class)."""
     monkeypatch.setattr(
         "app.services.reference_ingest.references_root", lambda: str(tmp_path)
     )
@@ -138,21 +138,21 @@ async def test_post_user_message_resolves_mentions(async_session: AsyncSession):
         async_session, name="G", goal="Ziel", member_ids=[a.id, b.id], lead_agent_id=a.id
     )
 
-    # Explizite Mention, fold-tolerant → kanonischer Slug des Mitglieds
-    msg = await post_user_message(async_session, group, "@BetaOne bitte prüfen")
+    # Explicit mention, fold-tolerant → canonical slug of the member
+    msg = await post_user_message(async_session, group, "@BetaOne please check")
     assert msg.mentions == ["beta-one"]
 
-    # "@alle" → alle Mitglieder
-    msg = await post_user_message(async_session, group, "@alle Status bitte")
+    # "@alle" → all members
+    msg = await post_user_message(async_session, group, "@alle Status bitte")  # lang-de-ok: German @-mention keyword under test
     assert sorted(msg.mentions) == ["alpha", "beta-one"]
 
-    # MC ist zweisprachig: die englische Oberfläche schickt "@all". Ohne
-    # diesen Fall ginge die Nachricht still nur an den Lead.
+    # MC is bilingual: the English UI sends "@all". Without
+    # this case the message would silently go only to the lead.
     msg = await post_user_message(async_session, group, "@all status please")
     assert sorted(msg.mentions) == ["alpha", "beta-one"]
 
-    # Keine Mention → Lead (sonst erreicht die Nachricht niemanden)
-    msg = await post_user_message(async_session, group, "wie sieht es aus?")
+    # No mention → lead (otherwise the message reaches nobody)
+    msg = await post_user_message(async_session, group, "how is it going?")
     assert msg.mentions == ["alpha"]
 
 
@@ -181,7 +181,7 @@ async def test_add_and_remove_member(async_session: AsyncSession):
     ).all()
     assert {m.agent_id for m in members} == {a.id, b.id}
 
-    # Lead ist nicht entfernbar — erst wechseln (Plan §4.5)
+    # The lead cannot be removed — switch first (plan §4.5)
     with pytest.raises(GroupValidationError):
         await remove_member(async_session, group, a.id)
 

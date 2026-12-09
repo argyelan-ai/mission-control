@@ -24,7 +24,7 @@ fork code must never run on that machine).
 
 | Journey | Covers | Proves |
 |---|---|---|
-| `J-phone-needs-you` | Home → Inbox (tab bar) → task, at 390 px | A blocked task is unblocked from the phone and the agent receives the instruction and the task again; afterwards nothing is blocked. A waiting question (`mc ask --blocking`) is answered in the task card: the agent receives the answer once and the task runs again. |
+| `J-phone-needs-you` | Home → Inbox (drawer › More) → task, at 390 px | A blocked task is unblocked from the phone and the agent receives the instruction and the task again; afterwards nothing is blocked. A waiting question (`mc ask --blocking`) is answered in the task card: the agent receives the answer once and the task runs again. |
 | `J-usage` | Insights, at 390 px | Recorded usage rows show up as exactly that cost, local share (this week, last week), day and source. |
 | `J-vault`, `J-setup`, `J-runtime-switch`, `J-job-to-merge` | — | Not written yet; listed in `docs/produkt/luecken-basis.json`. One per round, cheapest first. |
 

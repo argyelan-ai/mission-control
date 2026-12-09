@@ -169,7 +169,7 @@ async def test_stage4_none_when_nothing_configured(session, no_dgx_settings):
 
 
 async def test_stage4_ssh_run_raises_clear_no_host_error(no_dgx_settings):
-    with pytest.raises(RuntimeError, match="Runtime hat keinen Host"):
+    with pytest.raises(RuntimeError, match="Runtime has no host"):
         await runtime_manager._ssh_run("docker ps")
 
 
@@ -182,7 +182,7 @@ async def test_stage4_lifecycle_op_surfaces_clear_error(no_dgx_settings):
     }
     result = await runtime_manager.start_runtime(rt)
     assert result["ok"] is False
-    assert "keinen Host" in result["message"]
+    assert "no host" in result["message"]
 
 
 # ── Dict compatibility (model_dump / to_registry_dict) ──────────────────────

@@ -61,7 +61,7 @@ def slack_transcript_fallback(file: dict) -> str | None:
     if not content:
         return None
     if preview.get("has_more"):
-        return f"{content} … [Transkript unvollständig — Slack-Vorschau]"
+        return f"{content} … [transcript incomplete — Slack preview]"
     return content
 
 

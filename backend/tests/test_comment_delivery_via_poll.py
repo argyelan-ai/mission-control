@@ -76,7 +76,7 @@ async def _add_user_comment(session: AsyncSession, task_id: uuid.UUID, content: 
 async def test_poll_returns_new_user_comments(client: AsyncClient):
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         board, agent, task, token = await _setup_agent_with_task(s, status="in_progress")
-        await _add_user_comment(s, task.id, "wo sind die prompts?")
+        await _add_user_comment(s, task.id, "wo sind die prompts?")  # lang-de-ok: German comment text as data
 
     resp = await client.get(
         "/api/v1/agent/me/poll",
@@ -86,7 +86,7 @@ async def test_poll_returns_new_user_comments(client: AsyncClient):
     data = resp.json()
     assert "new_comments" in data
     assert len(data["new_comments"]) == 1
-    assert data["new_comments"][0]["content"] == "wo sind die prompts?"
+    assert data["new_comments"][0]["content"] == "wo sind die prompts?"  # lang-de-ok: German comment text as data
     assert data["new_comments"][0]["task_id"] == str(task.id)
     assert data["state"] == "working"
 
@@ -146,12 +146,12 @@ async def test_poll_delivers_user_comment_on_done_task(client: AsyncClient):
     """
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         board, agent, task, token = await _setup_agent_with_task(s, status="done")
-        await _add_user_comment(s, task.id, "@Boss bitte alternative version")
+        await _add_user_comment(s, task.id, "@Boss please try an alternative version")
 
     resp = await client.get("/api/v1/agent/me/poll", headers={"Authorization": f"Bearer {token}"})
     new_comments = resp.json()["new_comments"]
     assert len(new_comments) == 1
-    assert new_comments[0]["content"] == "@Boss bitte alternative version"
+    assert new_comments[0]["content"] == "@Boss please try an alternative version"
 
 
 @pytest.mark.asyncio
@@ -219,7 +219,7 @@ async def test_poll_delivers_subtask_completed_system_event(client: AsyncClient)
             author_type="agent",
             author_agent_id=uuid.uuid4(),  # other agent
             comment_type="subtask_completed",
-            content="**Subtask abgeschlossen:** Davinci ist fertig",
+            content="**Subtask abgeschlossen:** Davinci ist fertig",  # lang-de-ok: German comment text as data
         )
         s.add(c)
         await s.commit()
@@ -272,17 +272,17 @@ async def test_poll_delivers_feedback_comment_from_other_agent(client: AsyncClie
             author_type="agent",
             author_agent_id=uuid.uuid4(),  # Boss/Reviewer, not the poller
             comment_type="feedback",
-            content="Sidecar gefixt, bitte versuche erneut.",
+            content="Sidecar fixed, please retry.",
         )
         s.add(c)
         await s.commit()
 
     resp = await client.get("/api/v1/agent/me/poll", headers={"Authorization": f"Bearer {token}"})
     ncs = resp.json()["new_comments"]
-    assert len(ncs) == 1, f"feedback-Comment muss ausgeliefert werden, ncs={ncs}"
+    assert len(ncs) == 1, f"feedback comment must be delivered, ncs={ncs}"
     assert ncs[0]["comment_type"] == "feedback"
     assert ncs[0]["source"] == "system"
-    assert ncs[0]["content"] == "Sidecar gefixt, bitte versuche erneut."
+    assert ncs[0]["content"] == "Sidecar fixed, please retry."
 
 
 @pytest.mark.asyncio
@@ -311,7 +311,7 @@ async def test_poll_delivers_handoff_comment_from_another_agent(client: AsyncCli
 
     resp = await client.get("/api/v1/agent/me/poll", headers={"Authorization": f"Bearer {token}"})
     ncs = resp.json()["new_comments"]
-    assert len(ncs) == 1, f"handoff-Comment muss ausgeliefert werden, ncs={ncs}"
+    assert len(ncs) == 1, f"handoff comment must be delivered, ncs={ncs}"
     assert ncs[0]["comment_type"] == "handoff"
     assert ncs[0]["source"] == "system"
     assert "Briefing" in ncs[0]["content"]

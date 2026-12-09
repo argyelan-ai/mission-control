@@ -3,16 +3,16 @@
 import { useEffect } from "react";
 
 /**
- * Virtuelle-Tastatur-Höhe als CSS-Variable `--keyboard-inset` (px).
+ * Virtual keyboard height as the CSS variable `--keyboard-inset` (px).
  *
- * iOS Safari unterstützt die VirtualKeyboard-API NICHT (WebKit #230225,
- * offen seit 2021). Einzig verlässlicher Weg: VisualViewport-API —
- * Differenz zwischen Layout- und Visual-Viewport = Tastaturhöhe.
+ * iOS Safari does NOT support the VirtualKeyboard API (WebKit #230225,
+ * open since 2021). The only reliable way: VisualViewport API -
+ * difference between layout and visual viewport = keyboard height.
  * (MOBILE-SPEC M9)
  *
- * Einmal app-weit mounten (providers.tsx). Konsumenten:
+ * Mount once app-wide (providers.tsx). Consumers:
  *   padding-bottom: var(--keyboard-inset, 0px)
- * an fixierten Footern/Sheets, damit Buttons über der Tastatur bleiben.
+ * on fixed footers/sheets, so that buttons stay above the keyboard.
  */
 export function useKeyboardInset() {
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useKeyboardInset() {
         0,
         window.innerHeight - vv.height - vv.offsetTop
       );
-      // Nur „echte" Tastatur-Höhen setzen (URL-Bar-Wackler < 80px ignorieren)
+      // Set only "real" keyboard heights (ignore URL-bar wobble < 80px)
       root.style.setProperty("--keyboard-inset", `${inset > 80 ? inset : 0}px`);
     };
     update();

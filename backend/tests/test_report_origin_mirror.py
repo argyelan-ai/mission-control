@@ -56,7 +56,7 @@ async def _setup(with_origin=True, current_task=True):
             thread_id = thread.id
         s.add(
             Task(
-                id=task_id, board_id=board_id, title="Auftrag aus dem Chat",
+                id=task_id, board_id=board_id, title="Job from the chat",
                 status="in_progress", assigned_agent_id=agent_id,
                 owner_agent_id=agent_id, origin_thread_id=thread_id,
             )
@@ -101,14 +101,14 @@ async def test_report_is_mirrored_into_the_origin_thread(client, fake_redis):
     async with _telegram_ok():
         resp = await client.post(
             "/api/v1/agent/me/report",
-            json={"text": "Film liegt auf dem NAS — 4K, Deutsch."},
+            json={"text": "Film is on the NAS — 4K, German."},
             headers={"Authorization": f"Bearer {token}"},
         )
 
     assert resp.status_code == 200, resp.text
     bodies = await _thread_bodies(thread_id)
     assert len(bodies) == 1
-    assert "Film liegt auf dem NAS" in bodies[0]
+    assert "Film is on the NAS" in bodies[0]
 
 
 @pytest.mark.asyncio
@@ -121,7 +121,7 @@ async def test_without_origin_no_thread_gets_a_copy(client, fake_redis):
     async with _telegram_ok():
         resp = await client.post(
             "/api/v1/agent/me/report",
-            json={"text": "Bericht ohne Herkunft."},
+            json={"text": "Report without origin."},
             headers={"Authorization": f"Bearer {token}"},
         )
 
@@ -222,7 +222,7 @@ async def test_delegate_inherits_the_origin_link(client, fake_redis):
             f"/api/v1/agent/boards/{board_id}/delegate",
             json={
                 "title": "Teilauftrag",
-                "description": "Bitte den Download erledigen und verifizieren.",
+                "description": "Please complete and verify the download.",
                 "assigned_agent_id": str(worker_id),
             },
             headers={"Authorization": f"Bearer {token}"},

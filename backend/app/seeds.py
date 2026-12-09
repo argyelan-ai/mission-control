@@ -1,17 +1,17 @@
 """DB seed helpers — the shared boot-seeding path, extracted from app.main.
 
-Architektur E, Teil 2 (Rex-Review PR #500, Blocker B1): die acht Seed-Helfer
-hingen als private Funktionen an ``app.main``. ``app.background.prepare_process()``
-importierte sie von dort und zog damit den kompletten FastAPI-Rumpf samt aller
-Router in den Worker-Prozess — die Prozesstrennung war verschoben, nicht
-behoben. Dies ist ein reiner Move: die Helfer haengen nur an
-``app.database.engine`` + ``app.models`` + ``app.services.*`` — keiner von
-ihnen braucht ``app.main``.
+Architecture E, part 2 (Rex review PR #500, blocker B1): the eight seed helpers
+hung off ``app.main`` as private functions. ``app.background.prepare_process()``
+imported them from there and so pulled the complete FastAPI body with all
+routers into the worker process — the process separation was postponed, not
+fixed. This is a pure move: the helpers only depend on
+``app.database.engine`` + ``app.models`` + ``app.services.*`` — none of them
+needs ``app.main``.
 
-Import-Vertrag: sowohol ``app.main.lifespan`` (API) als auch
-``app.background.prepare_process()`` (Worker) seeden ueber dieses Modul.
-Nicht kreisfaehig importieren — dieses Modul darf niemals ``app.main``
-importieren (genau dagegen sichert ``test_worker_no_main_import.py`` ab).
+Import contract: both ``app.main.lifespan`` (API) and
+``app.background.prepare_process()`` (worker) seed through this module.
+No circular imports — this module must never import ``app.main``
+(``test_worker_no_main_import.py`` guards exactly that).
 """
 
 import logging
@@ -69,8 +69,8 @@ async def _seed_local_recipes() -> None:
 
         async with AsyncSession(engine, expire_on_commit=False) as session:
             await seed_local_recipes(session)
-            # Rezept-Umschalter (02.09.2026): alte engine=sparkrun-Zeilen
-            # umwandeln (Befehl bleibt), damit es nur EIN Rezept-Modell gibt.
+            # Recipe switcher (02.09.2026): convert old engine=sparkrun rows
+            # (the command stays), so there is only ONE recipe model.
             await repair_legacy_sparkrun_rows(session)
             # Builtin rows nobody edited follow the shipped catalog (fixed
             # install templates, corrected flags). After the repair, so a
@@ -98,15 +98,15 @@ async def _seed_hosts() -> None:
 
 
 async def _ensure_slot_runtimes() -> None:
-    """Slot-Zeile je Head-Box anlegen und Agenten umhängen (ADR-078).
+    """Create a slot row per head box and move the agents onto it (ADR-078).
 
-    Läuft bei jedem Start und ist idempotent — genau wie
-    ``repair_legacy_sparkrun_rows``. Die Migration legt bewusst KEINE Zeilen an
-    (Regel 7, ADR-077): welche Boxen es gibt, weiss nur die Datenbank des
-    Betreibers, nicht das Repo.
+    Runs at every start and is idempotent — just like
+    ``repair_legacy_sparkrun_rows``. The migration deliberately creates NO
+    rows (rule 7, ADR-077): which boxes exist is known only to the
+    operator's database, not to the repo.
 
-    Nicht-kritisch: schlägt es fehl, bootet MC wie vorher — die Agenten hängen
-    dann eben weiter an ihren Rezept-Zeilen.
+    Non-critical: if it fails, MC boots as before — the agents then simply
+    stay on their recipe rows.
     """
     try:
         from sqlmodel.ext.asyncio.session import AsyncSession
@@ -116,11 +116,11 @@ async def _ensure_slot_runtimes() -> None:
             summary = await ensure_slot_runtimes(session)
         if summary.get("created") or summary.get("rebound"):
             logger.info(
-                "Slot-Runtimes: %s angelegt, %s Agenten umgehängt",
+                "Slot runtimes: %s created, %s agents moved",
                 len(summary.get("created") or []), len(summary.get("rebound") or []),
             )
     except Exception as e:
-        logger.warning("Slot-Runtime-Abgleich fehlgeschlagen (nicht kritisch): %s", e)
+        logger.warning("Slot runtime reconciliation failed (non-critical): %s", e)
 
 
 async def _seed_github_token() -> None:

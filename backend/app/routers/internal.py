@@ -303,15 +303,15 @@ async def build_runtime_env(
         )
         tokens[THINKING_BUDGET_ENV] = str(_thinking_budget) if _thinking_budget else ""
 
-        # Vision-Fähigkeit (W3, 06.09.2026): omp entscheidet PRO MODELL anhand
-        # der ``input``-Liste in models.yml, ob es bildfähig ist — fehlt sie,
-        # gilt das MC-Modell als text-only und omp fällt (im Binary
-        # ``/usr/local/bin/omp`` per grep nachgeprüft) auf ein eingebautes,
-        # nie konfiguriertes Standard-Vision-Modell zurück (401 gegen
-        # api.openai.com statt gegen unsere Box). render-omp-config.sh liest
-        # dieses Flag und rendert ``input: [text, image]`` bzw. ``[text]``
-        # plus (bei false) ``images.blockImages: true``, damit omp Bilder
-        # dann ehrlich ablehnt statt sie extern zu verschicken.
+        # Vision capability (W3, 06.09.2026): omp decides PER MODEL from the
+        # ``input`` list in models.yml whether it can take images — if it is
+        # missing, the MC model counts as text-only and omp falls back
+        # (checked with grep in the binary ``/usr/local/bin/omp``) to a
+        # built-in, never configured default vision model (401 against
+        # api.openai.com instead of our box). render-omp-config.sh reads
+        # this flag and renders ``input: [text, image]`` or ``[text]``
+        # plus (when false) ``images.blockImages: true``, so omp then
+        # refuses images honestly instead of sending them out.
         tokens["OMP_MODEL_INPUT"] = "text,image" if runtime.supports_vision else "text"
         return tokens
     if harness == "claude":
@@ -391,11 +391,11 @@ def _check_bootstrap_secret(request: "Request | None") -> None:
 
 @router.get("/bootstrap")
 async def agent_bootstrap(
-    # Kein `= None`: FastAPI injiziert Request immer. Mit Default stand hier
-    # eine Annotation, die den Optional-Fall nur vortaeuschte (PR #404 Review,
-    # NIEDRIG-3) — und `Request | None` laesst FastAPI gar nicht erst starten.
+    # No `= None`: FastAPI always injects Request. With a default there was
+    # an annotation here that only pretended to handle the optional case
+    # (PR #404 review, LOW-3) — and `Request | None` keeps FastAPI from starting at all.
     request: Request,
-    agent_name: str = Query(..., description="Agent-Name (z.B. 'rex', 'boss')"),
+    agent_name: str = Query(..., description="Agent name (e.g. 'rex', 'boss')"),
     session: AsyncSession = Depends(get_session),
 ):
     """Bootstrap endpoint: container fetches its tokens at startup.
@@ -418,7 +418,7 @@ async def agent_bootstrap(
     )
     agent = result.first()
     if not agent:
-        raise HTTPException(404, f"Agent '{agent_name}' nicht gefunden")
+        raise HTTPException(404, f"Agent '{agent_name}' not found")
 
     # Stable slug (persisted agent.slug, spaces→dashes, rename-safe) — must
     # match upsert_agent_token_secret's write key (ADR vault-key-slug-migration
@@ -433,7 +433,7 @@ async def agent_bootstrap(
     if mc_token:
         tokens["MC_AGENT_TOKEN"] = mc_token
     else:
-        logger.warning("bootstrap(%s): mc_token_%s nicht im Vault", agent_name, slug)
+        logger.warning("bootstrap(%s): mc_token_%s not in the vault", agent_name, slug)
 
     # OPENAI_API_KEY / CLAUDE_CODE_OAUTH_TOKEN are resolved together below,
     # after the runtime is loaded, via resolve_provider_credentials (ADR-056).
@@ -488,9 +488,9 @@ async def agent_bootstrap(
         not tokens.get("OPENAI_BASE_URL") or not tokens.get("OPENAI_MODEL")
     ):
         logger.warning(
-            "bootstrap(%s): Harness '%s' braucht eine Runtime-Bindung, aber "
-            "runtime_id=%s liefert kein OPENAI_BASE_URL/OPENAI_MODEL — der "
-            "Container-Entrypoint wird mit FATAL abbrechen. Runtime zuweisen.",
+            "bootstrap(%s): harness '%s' needs a runtime binding, but "
+            "runtime_id=%s gives no OPENAI_BASE_URL/OPENAI_MODEL — the "
+            "container entrypoint will abort with FATAL. Assign a runtime.",
             agent_name, _effective_harness, agent.runtime_id,
         )
 
@@ -522,7 +522,7 @@ async def agent_bootstrap(
     tokens["CONTEXT_MAX"] = str(agent.context_max or 200_000)
 
     if not tokens:
-        raise HTTPException(404, f"Keine Tokens fuer Agent '{agent_name}' im Vault")
+        raise HTTPException(404, f"No tokens for agent '{agent_name}' in the vault")
 
     # Restart-recovery recap (fire-and-forget, best-effort). This endpoint is
     # hit by the container entrypoint on EVERY process start — the one

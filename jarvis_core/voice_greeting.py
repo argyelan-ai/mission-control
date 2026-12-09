@@ -1,19 +1,19 @@
-"""Jarvis' Begruessung, GPT-Live-Stimmen-Validierung, Latenz-Tracking — pure,
-kein ``livekit``-Import (ADR-083 Review-Fund, 10.09.2026).
+"""Jarvis' greeting, GPT-Live voice validation, latency tracking — pure,
+no ``livekit`` import (ADR-083 review finding, 2026-09-10).
 
-Warum ein eigenes Modul statt in ``voice_worker/main.py``: dieses Modul
-importiert ``livekit`` auf Modulebene, also skippte JEDER Test, der
-``_import_main()`` braucht, still in CI (kein ``livekit`` im Backend-venv) —
-genau das Muster aus der Lehre vom 21.08.2026, das ``jarvis_core/
-voice_provider.py`` schon vermeidet. Eine Sabotage-Probe im Review bestaetigte
-es konkret: die Begruessungs-Zahlen-Regression und eine kaputte
-Stimmen-Validierung wurden von CI NICHT gefangen, weil beide Tests
-``_import_main()`` brauchten und lautlos uebersprungen wurden.
+Why a separate module instead of ``voice_worker/main.py``: that module
+imports ``livekit`` at module level, so EVERY test that needs
+``_import_main()`` was silently skipped in CI (no ``livekit`` in the backend
+venv) — exactly the pattern from the lesson of 2026-08-21 that
+``jarvis_core/voice_provider.py`` already avoids. A sabotage probe in the
+review confirmed it concretely: the greeting-numbers regression and a broken
+voice validation were NOT caught by CI, because both tests needed
+``_import_main()`` and were silently skipped.
 
-``voice_worker/main.py`` importiert die Funktionen hier nur noch und
-verdrahtet sie mit livekit-spezifischen Dingen (``session.on(...)``,
-``AgentSession``) — die eigentliche Logik ist hier, livekit-frei, und laeuft
-im gewoehnlichen Backend-Testjob.
+``voice_worker/main.py`` now only imports the functions from here and wires
+them to livekit-specific things (``session.on(...)``, ``AgentSession``) — the
+actual logic lives here, livekit-free, and runs in the ordinary backend test
+job.
 """
 from __future__ import annotations
 
@@ -23,23 +23,23 @@ import random
 logger = logging.getLogger("jarvis_core.voice_greeting")
 
 
-# ── GPT-Live-Stimmen-Validierung (ADR-083) ──────────────────────────────
+# ── GPT-Live voice validation (ADR-083) ──────────────────────────────
 #
-# Aus dem PR-Code selbst (nicht aus Doku-Vermutungen) —
+# From the PR code itself (not from doc guesses) —
 # `GPTLiveVoices = Literal["aster", "beacon", "cinder", "marin", "stone",
-# "vesper"]` und `DEFAULT_VOICE = "marin"` in gpt_live_model.py (PR #7212,
-# SHA de3c5ce, Stand 10.09.2026). "marin" (auch OpenAI-Realtime-Default) ist
-# also tatsaechlich GUELTIG fuer gpt-live-1 — keine Fehlkonfiguration.
+# "vesper"]` and `DEFAULT_VOICE = "marin"` in gpt_live_model.py (PR #7212,
+# SHA de3c5ce, as of 2026-09-10). "marin" (also the OpenAI realtime default) is
+# therefore actually VALID for gpt-live-1 — not a misconfiguration.
 GPT_LIVE_KNOWN_VOICES = frozenset({"aster", "beacon", "cinder", "marin", "stone", "vesper"})
 GPT_LIVE_DEFAULT_VOICE = "marin"
 
 
 def validate_live_voice(voice: str | None) -> str:
-    """Validiert eine (aus ``VoiceChoice.voice``) bereits aufgeloeste Stimme
-    gegen ``GPT_LIVE_KNOWN_VOICES`` — laute Warnung + Fallback auf
-    ``GPT_LIVE_DEFAULT_VOICE`` bei Unbekanntem, statt eine vermutlich falsche
-    Stimme (z.B. ein xAI-Realtime-Name wie "ara", der fuer diese API nicht
-    gilt) stillschweigend an die API durchzureichen.
+    """Validates an already-resolved voice (from ``VoiceChoice.voice``)
+    against ``GPT_LIVE_KNOWN_VOICES`` — loud warning + fallback to
+    ``GPT_LIVE_DEFAULT_VOICE`` for unknown values, instead of silently passing
+    a probably wrong voice (e.g. an xAI realtime name like "ara" that does
+    not apply to this API) through to the API.
     """
     raw = (voice or "").strip()
     if not raw:
@@ -55,26 +55,26 @@ def validate_live_voice(voice: str | None) -> str:
     return raw.lower()
 
 
-# ── Greeting — situational opening (ADR-083 Nachschliff, Marks Feedback) ──
+# ── Greeting — situational opening (ADR-083 polish, operator feedback) ──
 #
-# Vorherige Version: JEDE Begruessung rechnete Tasks/Approvals-Zahlen in den
-# ersten Satz ("10 Tasks im Board, Mark. Womit fangen wir an?") — genau das
-# war der Fund aus Marks erstem GPT-Live-Anruf: "das ist nicht natuerlich,
-# er berichtet direkt beim Einstieg". Ersetzt durch ein SITUATIVES Oeffnen
-# (Variante b aus der Review-Diskussion):
+# Previous version: EVERY greeting worked task/approval counts into the
+# first sentence ("10 tasks on the board, <name>. Where do we start?") — exactly
+# the finding from the operator's first GPT-Live call: "that's not natural,
+# it reports right at the start". Replaced by a SITUATIONAL opening
+# (variant b from the review discussion):
 #
-#   - Gruss + Vokativ, ECHT tageszeit-abhaengig (Review-Fund: eine fruehere
-#     Version behauptete das nur im Kommentar, "Abend" konnte per
-#     random.choice auch morgens fallen), KEINE Zahlen.
-#   - NUR wenn es einen echten Anlass gibt (Approval wartet, oder ein Task
-#     haengt in "blocked" fest) — EIN kurzer, natuerlicher Zusatz-Satz.
-#     Sonst bleibt es bei Gruss + offener Frage, wie bei einem Kollegen.
+#   - Greeting + vocative, GENUINELY time-of-day dependent (review finding: an
+#     earlier version only claimed that in a comment, "Abend" could land in the
+#     morning via random.choice), NO numbers.
+#   - ONLY if there is a real reason (an approval is waiting, or a task is
+#     stuck in "blocked") — ONE short, natural extra sentence.
+#     Otherwise it stays at greeting + open question, like with a colleague.
 #
-# (Zwei verworfene Alternativen, siehe PR/ADR: (a) Jarvis erwaehnt das
-# Briefing GAR NICHT beim Einstieg, nur auf Nachfrage — verworfen, weil ein
-# echtes Approval/blocked-Task dann untergeht, bis Mark zufaellig danach
-# fragt; (c) Jarvis wartet 1-2s und laesst Mark zuerst reden — verworfen,
-# ein GPT-Live-Call OHNE jede erste Aeusserung wirkt wie eine tote Leitung.)
+# (Two rejected alternatives, see PR/ADR: (a) Jarvis does NOT mention the
+# briefing at all at the start, only when asked — rejected, because a real
+# approval/blocked task would then go unnoticed until the operator happens to
+# ask; (c) Jarvis waits 1-2s and lets the operator speak first — rejected,
+# a GPT-Live call WITHOUT any first utterance feels like a dead line.)
 _GREETINGS_NEUTRAL = [
     "Hey{vok}. Was liegt an?",
     "Servus{vok}, was machst du?",
@@ -82,11 +82,11 @@ _GREETINGS_NEUTRAL = [
     "Bereit{vok}. Sag an.",
     "Hallo{vok}. Was brauchst du?",
 ]
-# Zusaetzliche, ECHT tageszeit-passende Varianten — nur in den Auswahl-Pool
-# gemischt, wenn ``briefing["current_time_of_day_de"]`` (backend/app/routers/
-# vault.py::_time_of_day_de, Buckets "morgens"/"mittags"/"nachmittags"/
-# "abends"/"nachts") tatsaechlich passt. "mittags"/"nachmittags" haben keine
-# eigenen Worte — die neutralen Gruesse passen dort ohnehin.
+# Additional, GENUINELY time-of-day-fitting variants — only mixed into the
+# selection pool when ``briefing["current_time_of_day_de"]`` (backend/app/routers/
+# vault.py::_time_of_day_de, buckets "morgens"/"mittags"/"nachmittags"/
+# "abends"/"nachts") actually matches. "mittags"/"nachmittags" have no
+# words of their own — the neutral greetings fit there anyway.
 _GREETINGS_BY_TIME_OF_DAY: dict[str, list[str]] = {
     "morgens": ["Morgen{vok}. Was liegt an?", "Guten Morgen{vok}, was steht an?"],
     "abends": ["Abend{vok}. Was treibst du?", "Guten Abend{vok}, was liegt an?"],
@@ -97,7 +97,7 @@ _GREETINGS_FALLBACK = [
     "Ich hoere{vok} — was brauchst du?",
     "Bereit{vok}. Sag an.",
 ]
-# Zusatz-Satz NUR bei echtem Anlass, angehaengt an eine Plain-Greeting.
+# Extra sentence ONLY for a real reason, appended to a plain greeting.
 _URGENT_APPROVAL_SINGLE = [
     "Ein Approval wartet auf dich.",
     "Da haengt ein Approval, wenn du magst.",
@@ -108,7 +108,7 @@ _URGENT_APPROVAL_MULTI = [
 ]
 _URGENT_BLOCKED_NAMED = [
     "Uebrigens, '{title}' haengt fest — magst du kurz reinschauen?",
-    "Ach, '{title}' ist blockiert, falls du das noch siehst.",
+    "Ach, '{title}' ist blockiert, falls du das noch siehst.",  # lang-de-ok
 ]
 _URGENT_BLOCKED_GENERIC = [
     "Uebrigens, ein Task haengt gerade fest.",
@@ -117,14 +117,14 @@ _URGENT_BLOCKED_GENERIC = [
 
 
 def urgent_note(briefing: dict) -> str | None:
-    """Genau EIN kurzer Zusatz-Satz, NUR bei echtem Anlass — sonst None.
+    """Exactly ONE short extra sentence, ONLY for a real reason — otherwise None.
 
-    "Echter Anlass" = ein offenes Approval (braucht Mark explizit) ODER ein
-    Task mit status="blocked" (das einzige "etwas ist schiefgelaufen"-Signal,
-    das die Briefing-API liefert — "failed" Tasks stehen NICHT in
-    open_tasks, siehe backend/app/routers/vault.py). Reine Anzahl offener
-    Tasks (inbox/in_progress/review) ist explizit KEIN Anlass mehr — das war
-    genau der als unnatuerlich kritisierte Status-Report-Ton.
+    "Real reason" = an open approval (needs the operator explicitly) OR a
+    task with status="blocked" (the only "something went wrong" signal
+    the briefing API delivers — "failed" tasks are NOT in
+    open_tasks, see backend/app/routers/vault.py). The mere count of open
+    tasks (inbox/in_progress/review) is explicitly NOT a reason any more — that
+    was exactly the status-report tone criticised as unnatural.
     """
     n_appr = briefing.get("open_approvals_count", 0) or 0
     if n_appr == 1:
@@ -135,8 +135,8 @@ def urgent_note(briefing: dict) -> str | None:
     blocked = [t for t in (briefing.get("open_tasks") or []) if t.get("status") == "blocked"]
     if blocked:
         title = (blocked[0].get("title") or "").strip()
-        # Kurz genug fuer einen gesprochenen Nebensatz; ein langer/generischer
-        # Titel klingt vorgelesen statt erzaehlt — dann lieber generisch.
+        # Short enough for a spoken aside; a long/generic title sounds
+        # read out instead of told — better to go generic then.
         if title and len(title) <= 40:
             return random.choice(_URGENT_BLOCKED_NAMED).format(title=title)
         return random.choice(_URGENT_BLOCKED_GENERIC)
@@ -145,26 +145,26 @@ def urgent_note(briefing: dict) -> str | None:
 
 
 def build_greeting(briefing: dict | None, operator_name: str | None = None) -> str:
-    """Situative Begruessung: Gruss + Vokativ, plus EIN Zusatz-Satz nur bei
-    echtem Anlass (siehe ``urgent_note()``) — nie ein Zahlen-Status-Report.
+    """Situational greeting: greeting + vocative, plus ONE extra sentence only
+    for a real reason (see ``urgent_note()``) — never a numbers status report.
 
-    Gruss-Wortwahl ist ECHT tageszeit-abhaengig, wenn das Briefing
-    ``current_time_of_day_de`` liefert (siehe ``_GREETINGS_BY_TIME_OF_DAY``);
-    sonst bleibt der zeitneutrale Pool.
+    The greeting wording is GENUINELY time-of-day dependent when the briefing
+    delivers ``current_time_of_day_de`` (see ``_GREETINGS_BY_TIME_OF_DAY``);
+    otherwise the time-neutral pool is used.
 
-    Faellt kein Briefing an (Backend nicht erreichbar beim Session-Start),
-    nutzt den Fallback-Pool — Jarvis erwaehnt dann nichts Inhaltliches.
+    If no briefing is available (backend unreachable at session start),
+    uses the fallback pool — Jarvis then mentions nothing substantive.
 
-    ``operator_name`` ist der Anzeigename aus ``mc_client.get_operator``. Ohne
-    Namen bleibt der Vokativ leer und die Begruessung kommt ganz ohne Anrede.
+    ``operator_name`` is the display name from ``mc_client.get_operator``. Without
+    a name the vocative stays empty and the greeting comes without any address.
     """
     vok = f", {operator_name.strip()}" if (operator_name or "").strip() else ""
 
     if not briefing:
         line = random.choice(_GREETINGS_FALLBACK).format(vok=vok)
         return (
-            f"Sag GENAU diesen Text auf Deutsch, WORTWOERTLICH und NICHTS "
-            f"SONST — kein Zusatz-Satz, keine Einleitung: '{line}'"
+            f"Say EXACTLY this text in German, VERBATIM and NOTHING "
+            f"ELSE — no extra sentence, no introduction: '{line}'"
         )
 
     time_of_day = (briefing.get("current_time_of_day_de") or "").strip().lower()
@@ -175,30 +175,30 @@ def build_greeting(briefing: dict | None, operator_name: str | None = None) -> s
         line = f"{line} {extra}"
 
     return (
-        f"Sag GENAU diesen Text auf Deutsch, WORTWOERTLICH und NICHTS "
-        f"SONST — kein Zusatz-Satz, keine Einleitung, keine Nachfrage "
-        f"danach, auch wenn dir spontan noch etwas Freundliches einfaellt "
-        f"(Schweizer-Hochdeutsche Aussprache, kein englischer Akzent, "
-        f"klingt wie ein kurzer Gruss unter Kollegen, NICHT wie ein "
-        f"Statusreport): '{line}'"
+        f"Say EXACTLY this text in German, VERBATIM and NOTHING "
+        f"ELSE — no extra sentence, no introduction, no follow-up question "
+        f"afterwards, even if something friendly spontaneously occurs to you "
+        f"(Swiss High German pronunciation, no English accent, "
+        f"sounds like a short greeting between colleagues, NOT like a "
+        f"status report): '{line}'"
     )
 
 
-# ── Delegation-Latenz — pure Berechnung (ADR-083 Nachschliff) ───────────
+# ── Delegation latency — pure computation (ADR-083 polish) ───────────
 #
-# session.on("conversation_item_added") liefert Events in beliebiger
-# Reihenfolge/Haeufigkeit; das eigentliche "letzter User-Turn bis erste
-# Assistant-Antwort"-Tracking ist reine Arithmetik und braucht kein livekit.
-# voice_worker/main.py's _attach_latency_logging() haelt nur noch den
-# Zustand (ein dict) und ruft diese Funktion pro Event.
+# session.on("conversation_item_added") delivers events in any
+# order/frequency; the actual "last user turn to first
+# assistant reply" tracking is pure arithmetic and needs no livekit.
+# voice_worker/main.py's _attach_latency_logging() now only holds the
+# state (a dict) and calls this function per event.
 def track_latency(last_user_at: float | None, role: str | None, ts: float) -> tuple[float | None, float | None]:
-    """Gibt ``(neues last_user_at, Latenz-oder-None)`` zurueck.
+    """Returns ``(new last_user_at, latency-or-None)``.
 
-    - role == "user": merkt sich ts als neuen last_user_at, keine Latenz.
-    - role == "assistant" UND es gibt einen offenen last_user_at: Latenz =
-      ts - last_user_at, last_user_at wird zurueckgesetzt (naechste Runde).
-    - alles andere (unbekannte Rolle, oder assistant ohne vorherigen User-
-      Turn): unveraendert durchreichen, keine Latenz.
+    - role == "user": remembers ts as the new last_user_at, no latency.
+    - role == "assistant" AND there is an open last_user_at: latency =
+      ts - last_user_at, last_user_at is reset (next round).
+    - everything else (unknown role, or assistant without a preceding user
+      turn): pass through unchanged, no latency.
     """
     if role == "user":
         return ts, None

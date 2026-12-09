@@ -238,7 +238,7 @@ def test_comment_wakeup_in_the_chat_promises_no_later_entry():
     import bridge
 
     chat = bridge.build_comment_nudge_text({"t-1": 2}, chat=True)
-    assert "Kündige nichts an, was du nicht selbst tust" in chat
+    assert "Kündige nichts an, was du nicht selbst tust" in chat  # lang-de-ok: German wire format / production text / test data
     assert "Eintrag" in chat
     native = bridge.build_comment_nudge_text({"t-1": 2})
-    assert "Kündige" not in native
+    assert "Kündige" not in native  # lang-de-ok: German wire format / production text / test data

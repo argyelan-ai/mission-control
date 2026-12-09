@@ -1,10 +1,10 @@
-"""Der Terminal-Strom: an- und abschalten, und wo er landet (Live-Schicht P1b).
+"""The terminal stream: switching on and off, and where it lands (live layer P1b).
 
-``tmux pipe-pane`` schreibt die Ausgabe eines Panes fortlaufend in eine Datei —
-Push statt Abfrage. Die Datei liegt in ``/home/agent/.claude``, und dieses
-Verzeichnis ist bei JEDEM Agenten-Container auf den Host gemountet (live
-geprueft fuer claude, omp und kimi). Damit liest das Backend den Strom mit
-derselben Mechanik wie ein Transkript — kein neuer Transportweg.
+``tmux pipe-pane`` writes the output of a pane continuously into a file —
+push instead of poll. The file lives in ``/home/agent/.claude``, and this
+directory is mounted to the host in EVERY agent container (verified live
+for claude, omp and kimi). So the backend reads the stream with the
+same mechanics as a transcript — no new transport path.
 """
 import subprocess
 from pathlib import Path
@@ -33,11 +33,11 @@ def test_host_agents_have_no_stream():
 
 @pytest.mark.asyncio
 async def test_start_truncates_and_pipes_into_the_shared_file(monkeypatch, tmp_path):
-    """Beim Einschalten wird die Datei geleert.
+    """On switch-on the file is emptied.
 
-    Sonst liest der erste Poll den Rest der letzten Sitzung als frischen Text —
-    genau der Fehler, der beim Transkript-Tailer schon einmal Historie als
-    'live' ausgab."""
+    Otherwise the first poll reads the rest of the last session as fresh text —
+    exactly the bug that once already passed history off as
+    'live' in the transcript tailer."""
     monkeypatch.setattr(pane_stream, "AGENTS_ROOT", tmp_path)
     stale = tmp_path / "rex" / "claude-config" / pane_stream.STREAM_FILENAME
     stale.parent.mkdir(parents=True)
@@ -54,7 +54,7 @@ async def test_start_truncates_and_pipes_into_the_shared_file(monkeypatch, tmp_p
     path = await pane_stream.start(_StubAgent(slug="rex"))
 
     assert path == stale
-    assert stale.read_text() == "", "die Reste der letzten Sitzung stehen noch da"
+    assert stale.read_text() == "", "the leftovers of the last session are still there"
     assert calls[-1][:7] == ["docker", "exec", "-e", "LANG=C.UTF-8", "-u", "agent", "mc-agent-rex"]
     assert calls[-1][7:11] == ["tmux", "pipe-pane", "-t", "rex:0"]
     assert "-O" in calls[-1]
@@ -63,8 +63,8 @@ async def test_start_truncates_and_pipes_into_the_shared_file(monkeypatch, tmp_p
 
 @pytest.mark.asyncio
 async def test_stop_switches_the_pipe_off_without_a_target_command(monkeypatch, tmp_path):
-    """``pipe-pane`` ohne Kommando schaltet ab — mit Kommando liefe ein zweiter
-    Schreiber weiter und die Datei wuechse ohne Zuschauer."""
+    """``pipe-pane`` without a command switches off — with a command a second
+    writer would keep running and the file would grow without a viewer."""
     monkeypatch.setattr(pane_stream, "AGENTS_ROOT", tmp_path)
     calls: list[list[str]] = []
     monkeypatch.setattr(
@@ -80,8 +80,8 @@ async def test_stop_switches_the_pipe_off_without_a_target_command(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_start_never_raises_when_docker_is_unreachable(monkeypatch, tmp_path):
-    """Ein fehlender Strom darf den Chat nie beschaedigen — er ist die Kuer,
-    das Transkript ist die Pflicht."""
+    """A missing stream must never damage the chat — it is the free choice,
+    the transcript is the duty."""
     monkeypatch.setattr(pane_stream, "AGENTS_ROOT", tmp_path)
 
     def _boom(argv, **kwargs):
@@ -112,19 +112,19 @@ async def test_pane_size_reads_width_and_height_from_tmux(monkeypatch):
 @pytest.mark.asyncio
 async def test_pane_size_falls_back_to_80x24_when_tmux_is_unreachable(monkeypatch):
     def _fake_run(argv, **kwargs):
-        raise OSError("docker weg")
+        raise OSError("docker gone")
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
     assert await pane_stream.pane_size(_StubAgent(slug="rex")) == (80, 24)
 
 
-# ── Abgerissener Strom (Container-Neustart) ───────────────────────────────────
+# ── Torn-off stream (container restart) ───────────────────────────────
 #
-# Ein Runtime-Wechsel startet den Container neu; der neue tmux-Server kennt
-# das ``pipe-pane`` des alten nicht mehr. Der Chat-Tailer schaltete den Strom
-# nur einmal beim Start ein — danach stand der Emulator auf dem letzten Bild
-# vor dem Neustart, und jede neue Frage zeigte die alte Historie, bis das
-# Transkript sie abloeste (06.09.2026, omp-Agent).
+# A runtime switch restarts the container; the new tmux server does not know
+# the old one's ``pipe-pane`` any more. The chat tailer switched the stream on
+# only once at start — afterwards the emulator stood on the last frame
+# before the restart, and every new question showed the old history until the
+# transcript replaced it (06.09.2026, omp agent).
 
 
 @pytest.mark.asyncio
@@ -148,9 +148,8 @@ async def test_is_piping_reads_the_pane_pipe_flag_from_tmux(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_is_piping_is_unknown_when_tmux_does_not_answer(monkeypatch):
-    """Kein Urteil ohne Antwort: ein Timeout darf NICHT als 'abgerissen'
-    gelten, sonst wuerde der Tailer bei jedem Docker-Schluckauf den Emulator
-    leeren."""
+    """No verdict without an answer: a timeout must NOT count as 'torn off',
+    otherwise the tailer would empty the emulator at every Docker hiccup."""
     def _boom(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, 1)
 
@@ -174,26 +173,26 @@ async def test_ensure_restarts_the_pipe_only_when_it_is_gone(monkeypatch, tmp_pa
     # Abgerissen -> neu eingeschaltet, Pfad kommt zurueck.
     path = await pane_stream.ensure(_StubAgent(slug="rex"))
     assert path == tmp_path / "rex" / "claude-config" / pane_stream.STREAM_FILENAME
-    assert any("pipe-pane" in c for c in calls), "der Strom wurde nicht neu eingeschaltet"
+    assert any("pipe-pane" in c for c in calls), "the stream was not switched on again"
 
-    # Laeuft -> nichts anfassen (kein zweiter Schreiber, keine Leerung).
+    # Running -> touch nothing (no second writer, no emptying).
     calls.clear()
     pipe_state["out"] = "1\n"
     assert await pane_stream.ensure(_StubAgent(slug="rex")) is None
     assert not any("pipe-pane" in c for c in calls)
 
-    # Unbekannt (tmux stumm) -> ebenfalls nichts anfassen.
+    # Unknown (tmux silent) -> touch nothing either.
     calls.clear()
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: (_ for _ in ()).throw(OSError("docker weg")))
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: (_ for _ in ()).throw(OSError("docker gone")))
     assert await pane_stream.ensure(_StubAgent(slug="rex")) is None
 
 
-# ── Host-Agenten: kein Container, kein docker exec ───────────────────────────
+# ── Host agents: no container, no docker exec ───────────────────────────
 #
-# Live (Prueftest 21.11.2026): beim Schliessen eines Boss-Chats lief
+# Live (verification test 21.11.2026): when closing a boss chat
 # ``docker exec mc-agent-boss tmux pipe-pane`` und loggte "No such container"
-# — Boss ist ein Host-Agent und hat keinen Strom. Jede Funktion hier muss bei
-# ``stream_path_for(agent) is None`` vor dem Docker-Aufruf aufhoeren.
+# — the boss is a host agent and has no stream. Every function here must stop before the Docker call
+# at ``stream_path_for(agent) is None``.
 
 
 @pytest.mark.asyncio

@@ -2,15 +2,15 @@
  * ModelCatalogSection — vitest.
  *
  * Coverage:
- *   1. Rendern mit Modellen (Anbieter-Gruppe + Modell-IDs)
- *   2. „neu"-Badge NUR bei bound=false; gebundene Modelle bleiben ruhig
- *   3. new_count als Zähler in der Gruppenkopfzeile
- *   4. „Als Runtime anlegen" → Bestätigung → api.modelCatalog.bind(key, id)
- *   5. Status ok            → kein Hinweisband
- *   6. Status manifest_fallback → Fallback-Hinweis + reason
- *   7. Status credential_missing → Zugangsdaten-Erklärung, nicht als leer getarnt
- *   8. Status unreachable   → „Runtime offline", NICHT „keine Modelle"
- *   9. Leerer Katalog       → expliziter Leerzustand
+ *   1. Render with models (provider group + model IDs)
+ *   2. "new" badge ONLY when bound=false; bound models stay quiet
+ *   3. new_count as a counter in the group header line
+ *   4. "Create as runtime" → confirmation → api.modelCatalog.bind(key, id)
+ *   5. Status ok            → no hint band
+ *   6. Status manifest_fallback → fallback hint + reason
+ *   7. Status credential_missing → credentials explanation, not disguised as empty
+ *   8. Status unreachable   → "Runtime offline", NOT "no models"
+ *   9. Empty catalogue       → explicit empty state
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -121,7 +121,7 @@ describe("ModelCatalogSection", () => {
     const btn = await screen.findByRole("button", { name: /Create as runtime/ });
     await userEvent.click(btn);
 
-    // B2-ConfirmDialog statt window.confirm
+    // B2 ConfirmDialog instead of window.confirm
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: /^Create$/ }));
 
@@ -327,6 +327,24 @@ describe("ModelCatalogSection", () => {
 
     expect(await screen.findByText("Slot Box :8000")).toBeInTheDocument();
     expect(screen.queryByText(/aktuell:/)).not.toBeInTheDocument();
+  });
+
+  it("drops the word-free slot suffix (' · <model>') while the models are listed", async () => {
+    vi.spyOn(api.modelCatalog, "list").mockResolvedValue(
+      mkList([
+        mkProvider({
+          key: "openai:slot-box",
+          protocol: "openai",
+          display_name: undefined as unknown as string,
+          label: "Slot Box :8000 · Some-Model-1017",
+          models: [mkModel("Some-Model-1017", true)],
+          new_count: 0,
+        }),
+      ]),
+    );
+    renderSection();
+
+    expect(await screen.findByText("Slot Box :8000")).toBeInTheDocument();
   });
 
   // PR #971 review: "kein Modell" three times in one block — slot suffix,

@@ -1,15 +1,15 @@
-"""Die Wache gegen neue Einschleppungen — und gegen sich selbst.
+"""The guard against new intrusions — and against itself.
 
-Der Sweep von Hand war zu 93 % unvollstaendig, und das ist auch der Grund,
-warum Handarbeit hier der falsche Mechanismus ist: Namen kommen wieder rein,
-sobald niemand hinschaut. `scripts/privacy-scan.py` schaut bei jedem Push hin.
+The manual sweep was 93 % incomplete, and that is also the reason
+why manual work is the wrong mechanism here: names come back
+as soon as nobody is looking. `scripts/privacy-scan.py` looks on every push.
 
-Die Baseline (docs/privacy-sweep-backlog.md) macht den Bestand gruen, ohne ihn
-zu amnestieren: verschwindet ein Name aus einer gelisteten Datei, wird die
-Pruefung ebenfalls rot und verlangt, die Zeile zu streichen. So kann der
-Rueckstand nur kuerzer werden.
+The baseline (docs/privacy-sweep-backlog.md) turns the existing stock green without
+amnestying it: if a name disappears from a listed file, the
+check turns red as well and demands that the line be struck. That way the
+backlog can only get shorter.
 
-Geprueft wird gegen echte Wegwerf-Repos, nicht gegen Attrappen.
+It is checked against real throwaway repos, not against dummies.
 """
 from __future__ import annotations
 
@@ -52,11 +52,11 @@ def _run(root: Path, *args: str) -> subprocess.CompletedProcess:
 
 @pytest.fixture
 def repo(tmp_path: Path):
-    """Ein Wegwerf-Repo mit einer bekannten Altlast und leerer Weste sonst."""
+    """A throwaway repo with one known legacy item and an otherwise clean slate."""
     root = tmp_path / "repo"
     (root / "docs").mkdir(parents=True)
     (root / "src").mkdir()
-    # Altlast: eine Datei, die den Namen schon traegt.
+    # Legacy: a file that already carries the name.
     (root / "src" / "legacy.py").write_text("# sparky runs the omp bridge\n", encoding="utf-8")
     (root / "src" / "clean.py").write_text("# nothing to see here\n", encoding="utf-8")
     (root / BACKLOG_REL).write_text(
@@ -69,26 +69,26 @@ def repo(tmp_path: Path):
 
 
 def test_known_backlog_is_green(repo: Path):
-    """Der Bestand blockiert niemanden — sonst schaltet die Pruefung beim
-    ersten roten Lauf jemand wieder ab."""
+    """The existing stock blocks nobody — otherwise someone switches the check off
+    on the first red run."""
     proc = _run(repo)
     assert proc.returncode == 0, proc.stderr
 
 
 def test_a_new_occurrence_turns_it_red(repo: Path):
-    """Der eigentliche Zweck: derselbe Name, aber in einer Datei, die die
-    Baseline nicht kennt."""
+    """The actual purpose: the same name, but in a file that the
+    baseline does not know."""
     (repo / "src" / "clean.py").write_text("AGENT = 'davinci'\n", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=repo, capture_output=True, env=_GIT_ENV)
 
     proc = _run(repo)
-    assert proc.returncode != 0, "die neue Fundstelle blieb unbemerkt"
+    assert proc.returncode != 0, "the new occurrence went unnoticed"
     assert "src/clean.py" in proc.stderr
     assert "davinci" in proc.stderr
 
 
 def test_a_second_name_in_a_known_file_turns_it_red(repo: Path):
-    """Eine gelistete Datei ist kein Freibrief fuer weitere Namen."""
+    """A listed file is no free pass for further names."""
     (repo / "src" / "legacy.py").write_text(
         "# sparky and shakespeare\n", encoding="utf-8"
     )
@@ -100,15 +100,15 @@ def test_a_second_name_in_a_known_file_turns_it_red(repo: Path):
 
 
 def test_untracked_files_are_out_of_scope(repo: Path):
-    """Nur was versioniert ist, kann veroeffentlicht werden — lokale Notizen
-    duerfen niemandes CI rot faerben."""
+    """Only what is versioned can be published — local notes
+    must not turn anybody's CI red."""
     (repo / "src" / "scratch.py").write_text("# sparky\n", encoding="utf-8")
     assert _run(repo).returncode == 0
 
 
 def test_cleaning_a_file_up_asks_for_the_backlog_entry(repo: Path):
-    """Die andere Richtung: der Rueckstand muss schrumpfen, nicht bloss
-    beschreiben, was frueher mal da war."""
+    """The other direction: the backlog must shrink, not merely
+    describe what used to be there."""
     (repo / "src" / "legacy.py").write_text("# the omp bridge\n", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=repo, capture_output=True, env=_GIT_ENV)
 
@@ -127,23 +127,23 @@ def test_update_baseline_writes_back_what_it_found(repo: Path):
     doc = (repo / BACKLOG_REL).read_text(encoding="utf-8")
     assert "src/clean.py: freecode" in doc
     assert "src/legacy.py" not in doc
-    # Und danach ist wieder gruen.
+    # And afterwards it is green again.
     assert _run(repo).returncode == 0
 
 
 def test_the_scanner_and_its_backlog_do_not_report_themselves(repo: Path):
-    """Beide muessen die Namen tragen, um ihre Arbeit zu tun — der Wach-Test
-    aus Befund 5 in gross."""
+    """Both must carry the names to do their job — the watch test
+    from finding 5, writ large."""
     proc = _run(repo)
     assert "privacy-scan.py" not in proc.stderr
     assert BACKLOG_REL not in proc.stderr
 
 
-# ── Und gegen das echte Repo ────────────────────────────────────────────────
+# ── And against the real repo ───────────────────────────────────────────────
 
 
 def test_this_repository_is_green_right_now():
-    """Waere sie rot, waere der leak-gate-Job rot — und jemand schaltete sie ab."""
+    """If it were red, the leak-gate job would be red — and someone would switch it off."""
     proc = subprocess.run(
         ["python3", str(SCAN)], cwd=_REPO_ROOT,
         capture_output=True, text=True, timeout=300,
@@ -152,11 +152,11 @@ def test_this_repository_is_green_right_now():
 
 
 def test_the_office_page_is_off_the_backlog():
-    """Die produktsichtbarste Stelle — ein vollstaendiges Organigramm der
-    Flotte, live unter /office — muss aufgeraeumt sein, nicht nur gelistet.
+    """The most product-visible spot — a complete org chart of the
+    fleet, live under /office — must be cleaned up, not just listed.
 
-    Geprueft wird der Baseline-Block, nicht der Fliesstext: die Prosa nennt die
-    Datei absichtlich als Beispiel fuer erledigte Arbeit.
+    The baseline block is checked, not the running text: the prose names the
+    file on purpose as an example of finished work.
     """
     doc = (_REPO_ROOT / BACKLOG_REL).read_text(encoding="utf-8")
     baseline = doc.split("<!-- privacy-baseline:begin -->", 1)[1].split(
@@ -166,12 +166,12 @@ def test_the_office_page_is_off_the_backlog():
 
 
 def test_every_exemption_is_earned_and_the_list_stays_small():
-    """`SELF` ist die Ausnahmeliste — und damit die einzige blinde Stelle.
+    """`SELF` is the exemption list — and thereby the only blind spot.
 
-    Zwei Zusicherungen: jeder Eintrag existiert und traegt wirklich einen der
-    Namen (sonst ist die Ausnahme Dekoration und niemand merkt, dass sie
-    veraltet ist), und die Liste bleibt kurz. Waechst sie, ist das kein
-    Wartungsdetail, sondern das Ende der Pruefung auf Raten.
+    Two assurances: every entry exists and really carries one of the
+    names (otherwise the exemption is decoration and nobody notices it is
+    outdated), and the list stays short. If it grows, that is no
+    maintenance detail but the end of the check by instalments.
     """
     import importlib.util
 
@@ -179,11 +179,11 @@ def test_every_exemption_is_earned_and_the_list_stays_small():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 
-    assert len(mod.SELF) <= 6, f"die Ausnahmeliste waechst: {mod.SELF}"
+    assert len(mod.SELF) <= 6, f"the exemption list is growing: {mod.SELF}"
     for rel in mod.SELF:
         path = _REPO_ROOT / rel
-        assert path.exists(), f"{rel} steht in SELF, existiert aber nicht"
+        assert path.exists(), f"{rel} is listed in SELF but does not exist"
         text = path.read_text(encoding="utf-8")
         assert any(n in text.lower() for n in mod.FLEET_NAMES), (
-            f"{rel} braucht die Ausnahme gar nicht (mehr) — raus damit"
+            f"{rel} does not need the exemption at all (any more) — remove it"
         )

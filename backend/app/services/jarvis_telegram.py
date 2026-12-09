@@ -1,19 +1,19 @@
-"""Jarvis Telegram-Inbound (ADR-061).
+"""Jarvis Telegram inbound (ADR-061).
 
-Beantwortet Text- und Sprachnachrichten des Operators aus dem Telegram-Command-Chat
-mit dem geteilten ``JarvisBrain`` (OpenAI Function-Calling). Dieselbe Persona,
-dieselben Tools wie der Voice-Kanal — nur ueber Text statt Realtime-Sprache.
+Answers text and voice messages from the operator in the Telegram command chat
+with the shared ``JarvisBrain`` (OpenAI function calling). Same persona,
+same tools as the voice channel - only via text instead of realtime speech.
 
-Sicherheit:
-- **Hartes chat_id-Gate:** nur Nachrichten aus ``settings.telegram_chat_id``
-  werden verarbeitet. Alles andere wird geloggt und ignoriert (kein Reply an
-  Fremde — keine Info-Leaks, keine Bot-Ausnutzung durch Dritte).
-- Tool-Calls laufen ueber den agent-scoped MC-API-Pfad mit dem Jarvis-Token
-  (kein Auth-Bypass, keine Direkt-DB).
+Security:
+- **Hard chat_id gate:** only messages from ``settings.telegram_chat_id``
+  are processed. Everything else is logged and ignored (no reply to
+  strangers - no info leaks, no bot abuse by third parties).
+- Tool calls run over the agent-scoped MC API path with the Jarvis token
+  (no auth bypass, no direct DB).
 
-Feature-Gate: aktiv nur wenn ``JARVIS_TELEGRAM_ENABLED=true`` UND ein
-OpenAI-Key (Tresor zuerst, ``OPENAI_API_KEY`` als Rueckfall) UND ein ``JARVIS_AGENT_TOKEN`` gesetzt sind. Sonst bleibt das
-Verhalten exakt wie zuvor (nur Approval-URL-Buttons).
+Feature gate: active only if ``JARVIS_TELEGRAM_ENABLED=true`` AND an
+OpenAI key (vault first, ``OPENAI_API_KEY`` as fallback) AND a ``JARVIS_AGENT_TOKEN`` are set. Otherwise the
+behaviour stays exactly as before (only approval URL buttons).
 """
 
 from __future__ import annotations
@@ -26,15 +26,15 @@ from app.redis_client import get_redis
 
 logger = logging.getLogger("mc.jarvis_telegram")
 
-# History: letzte Turns pro Chat, damit Jarvis Kontext ueber Nachrichten hinweg
-# behaelt. TTL 24h, gedeckelt auf die letzten MAX_HISTORY_MESSAGES Eintraege.
+# History: last turns per chat, so Jarvis keeps context across messages.
+# TTL 24h, capped to the last MAX_HISTORY_MESSAGES entries.
 _HISTORY_TTL = 24 * 3600
 MAX_HISTORY_MESSAGES = 20
 
-# jarvis_core liegt im Repo-Root und wird im Backend-Image als Live-Mount
-# (/app/jarvis_core) bereitgestellt. Der Import ist bewusst weich: fehlt das
-# Package (reines GHCR-Image ohne Mount), bleibt das Inbound-Feature inaktiv
-# statt den Backend-Start zu gefaehrden.
+# jarvis_core lives in the repo root and is provided in the backend image as a live mount
+# (/app/jarvis_core). The import is deliberately soft: if the
+# package is missing (pure GHCR image without mount), the inbound feature stays inactive
+# instead of endangering the backend start.
 try:
     from jarvis_core import mc_client
     from jarvis_core.brain import JarvisBrain, transcribe_audio
@@ -59,11 +59,11 @@ def _history_key(chat_id: str) -> str:
 
 
 class JarvisTelegramHandler:
-    """Orchestriert eine eingehende Telegram-Nachricht → Jarvis-Antwort.
+    """Orchestrates an incoming Telegram message -> Jarvis reply.
 
-    Der ``bot`` ist die ``TelegramBotService``-Singleton-Instanz und liefert das
-    Telegram-Transport (send_message, getFile-Download). So bleiben alle
-    Telegram-API-Details in einem Modul.
+    The ``bot`` is the ``TelegramBotService`` singleton instance and provides the
+    Telegram transport (send_message, getFile download). That keeps all
+    Telegram API details in one module.
     """
 
     def __init__(self, bot) -> None:
@@ -109,9 +109,9 @@ class JarvisTelegramHandler:
     # ── Main entry ───────────────────────────────────────────────────────
 
     async def handle_message(self, message: dict) -> None:
-        """Verarbeitet EIN Telegram ``message``-Update (Text oder Voice).
+        """Processes ONE Telegram ``message`` update (text or voice).
 
-        Hartes chat_id-Gate zuerst — nur der Operator-Chat wird bedient.
+        Hard chat_id gate first - only the operator chat is served.
         """
         chat = message.get("chat") or {}
         chat_id = str(chat.get("id", ""))
@@ -122,7 +122,7 @@ class JarvisTelegramHandler:
                 chat_id or "?",
                 from_user.get("username", "unknown"),
             )
-            return  # NIE an Fremde antworten
+            return  # NEVER reply to strangers
 
         text = (message.get("text") or "").strip()
         voice_prefix = ""
@@ -131,21 +131,21 @@ class JarvisTelegramHandler:
             transcript = await self._transcribe_voice(message["voice"])
             if not transcript:
                 await self.bot.send_message(
-                    "Ich konnte die Sprachnachricht nicht verstehen — versuch's nochmal "
-                    "oder tipp's kurz."
+                    "I could not understand the voice message - try again "
+                    "or type it briefly."
                 )
                 return
             text = transcript
-            # Transkript echoen, damit der Operator STT-Fehler sofort sieht.
-            voice_prefix = f"🎤 Verstanden: „{transcript}“\n\n"
+            # Echo the transcript so the operator sees STT errors immediately.
+            voice_prefix = f"🎤 Understood: \"{transcript}\"\n\n"
 
         if not text:
-            # Autorisierter Chat, aber weder Text noch Voice (Foto/Sticker/Dokument).
-            # Kurz Bescheid geben statt still zu verwerfen — Fremd-Chats wurden oben
-            # bereits gefiltert und bleiben komplett stumm.
+            # Authorized chat, but neither text nor voice (photo/sticker/document).
+            # Give brief notice instead of silently discarding - foreign chats were
+            # already filtered above and stay completely silent.
             logger.info("Jarvis inbound: unsupported media type from operator chat")
             await self.bot.send_message(
-                "Ich kann aktuell nur Text- und Sprachnachrichten verarbeiten."
+                "I can currently only process text and voice messages."
             )
             return
 
@@ -154,7 +154,7 @@ class JarvisTelegramHandler:
         except Exception as e:  # noqa: BLE001 — never crash the poll loop
             logger.exception("Jarvis brain failed")
             await self.bot.send_message(
-                "Da ist bei mir gerade was schiefgelaufen — versuch's gleich nochmal."
+                "Something went wrong on my side - try again in a moment."
             )
             return
 
@@ -163,7 +163,7 @@ class JarvisTelegramHandler:
     # ── Voice → text ─────────────────────────────────────────────────────
 
     async def _transcribe_voice(self, voice: dict) -> str | None:
-        """Laedt die Telegram-Sprachnotiz (ogg/opus) + transkribiert via OpenAI."""
+        """Downloads the Telegram voice note (ogg/opus) + transcribes via OpenAI."""
         file_id = voice.get("file_id")
         if not file_id:
             return None
@@ -198,13 +198,13 @@ class JarvisTelegramHandler:
         finally:
             await brain.aclose()
 
-        # History fortschreiben (nur sichtbare user/assistant-Turns).
+        # Persist history (only visible user/assistant turns).
         await self._save_history(chat_id, history + result.new_turns)
 
         reply = result.text
         if not reply and result.actions:
-            # Modell lieferte keinen Text, hat aber Aktionen ausgefuehrt — knappe
-            # Fallback-Bestaetigung, damit der Operator nie eine leere Antwort sieht.
+            # Model returned no text, but executed actions - brief
+            # fallback confirmation, so the operator never sees an empty reply.
             names = ", ".join(a["name"] for a in result.actions)
-            reply = f"Erledigt ({names})."
+            reply = f"Done ({names})."
         return reply or "Ok."

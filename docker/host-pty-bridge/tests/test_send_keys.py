@@ -1,13 +1,13 @@
-"""host-pty-bridge — `?mode=keys`: Zustellung per `tmux send-keys` mit Ack.
+"""host-pty-bridge — `?mode=keys`: delivery via `tmux send-keys` with ack.
 
-Hintergrund (05.09.2026): Der Chat schrieb Boss-Nachrichten als rohe Bytes in
-ein Wegwerf-Pseudo-Terminal, in dem gerade erst `tmux attach` anlief, und
-schloss die Verbindung direkt nach dem letzten Byte (-> tmux-Client wird
-beendet). Beides verliert Bytes je nach Timing: einmal fehlte das Enter
-(Text sass unabgeschickt in der Eingabe), einmal der ganze Text — und die
-Bridge loggte trotzdem "wrote 57 bytes". `send-keys` geht direkt an den
-tmux-Server, ohne Terminal, und die Bridge antwortet erst, wenn tmux
-zurueck ist.
+Background (2026-09-05): The chat wrote boss messages as raw bytes into
+a throwaway pseudo-terminal in which `tmux attach` had only just started, and
+closed the connection right after the last byte (-> the tmux client is
+terminated). Both lose bytes depending on timing: once the Enter was missing
+(text sat unsent in the input), once the whole text — and the
+bridge logged "wrote 57 bytes" anyway. `send-keys` goes straight to the
+tmux server, without a terminal, and the bridge only answers once tmux
+is back.
 
 Standalone: python3 -m pytest docker/host-pty-bridge/tests -q
 """
@@ -25,9 +25,9 @@ SOCK = "/tmp/tmux-501/default"
 
 
 def test_literal_key_becomes_send_keys_dash_l():
-    argv = server.send_keys_argv(SOCK, "boss-host:0", {"literal": "prüfe task 957"})
+    argv = server.send_keys_argv(SOCK, "boss-host:0", {"literal": "prüfe task 957"})  # lang-de-ok: German umlaut input
     assert argv == [
-        "tmux", "-S", SOCK, "send-keys", "-t", "boss-host:0", "-l", "--", "prüfe task 957",
+        "tmux", "-S", SOCK, "send-keys", "-t", "boss-host:0", "-l", "--", "prüfe task 957",  # lang-de-ok: German umlaut input
     ]
 
 
@@ -37,7 +37,7 @@ def test_named_key_becomes_plain_send_keys():
 
 
 @pytest.mark.parametrize("bad", [
-    {"named": "C-c"},            # nicht in der Allowliste
+    {"named": "C-c"},            # not in the allowlist
     {"named": "; rm -rf /"},
     {"literal": 5},
     {"unknown": "x"},
@@ -87,10 +87,10 @@ def test_keys_mode_runs_every_key_in_order_then_acks():
 
 
 def test_keys_mode_refuses_the_batch_when_pane_is_in_copy_mode():
-    """Copy-mode verschluckt send-keys bei rc=0 still — die Bridge muss den
-    Batch ablehnen (ok:false, pane_mode), statt Erfolg zu melden. Der Chat
-    macht daraus 502, der Operator sieht den Fehler statt einer verschwundenen
-    Nachricht. Faellt der Check weg, laeuft dieser Test auf ok:true."""
+    """Copy mode silently swallows send-keys with rc=0 — the bridge must
+    reject the batch (ok:false, pane_mode) instead of reporting success. The chat
+    turns that into a 502, the operator sees the error instead of a vanished
+    message. If the check is removed, this test runs into ok:true."""
     calls = []
 
     async def fake_run(argv):
@@ -133,7 +133,7 @@ def test_keys_mode_reports_tmux_failure_in_the_ack_and_stops_the_batch():
     async def fake_run(argv):
         calls.append(argv)
         if "display-message" in argv:
-            return ""   # Probe laeuft, erst send-keys faellt auf die Nase
+            return ""   # the probe works, only send-keys falls over
         raise RuntimeError("no server running on /tmp/tmux-501/default")
 
     ws = _FakeWS([json.dumps({"type": "send_keys", "keys": [
@@ -141,7 +141,7 @@ def test_keys_mode_reports_tmux_failure_in_the_ack_and_stops_the_batch():
     ]})])
     _run(server.keys_handler(ws, "boss-host:0", SOCK, run=fake_run))
 
-    assert len(calls) == 2                      # Probe + erster send-keys; Enter wird nach dem Fehler nicht mehr versucht
+    assert len(calls) == 2                      # probe + first send-keys; Enter is no longer tried after the failure
     assert ws.sent[0]["type"] == "ack"
     assert ws.sent[0]["ok"] is False
     assert "no server running" in ws.sent[0]["error"]

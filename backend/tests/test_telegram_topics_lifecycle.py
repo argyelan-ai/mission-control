@@ -1,14 +1,14 @@
 """Themen-Lebenszyklus P3.1 — Projekt-Thema, ✓-Umbenennen, 30-Tage-Purge.
 
 Marks Entscheidungen (verbindlich):
-  * Ad-hoc-Task  -> eigenes Thema
-  * Projekt      -> EIN Thema fuer alle seine Tasks
-  * Subtask      -> kein eigenes Thema (nutzt das des Elterntasks/Projekts)
-  * Erledigt     -> Thema auf `✓ …` umbenennen, NICHT schliessen
-                    (closeForumTopic funktioniert im Privatchat nachweislich nicht)
-  * Nach 30 Tagen loeschen; das Allgemein-Thema (DM) nie.
+  * Ad-hoc task  -> own topic
+  * Project      -> ONE topic for all its tasks
+  * Subtask      -> no topic of its own (uses that of the parent task/project)
+  * Done         -> rename topic to `✓ …`, do NOT close
+                    (closeForumTopic demonstrably does not work in a private chat)
+  * Delete after 30 days; the General topic (DM) never.
 
-Alle Tests fahren ohne Netz: der Telegram-Client wird injiziert und gefaelscht.
+All tests run without network: the Telegram client is injected and faked.
 """
 import uuid
 from datetime import datetime, timedelta
@@ -30,7 +30,7 @@ from app.services.telegram_topics import (
 
 
 class FakeForumClient:
-    """Zeichnet Aufrufe auf statt zu senden — ersetzt das Netz."""
+    """Records calls instead of sending — replaces the network."""
 
     def __init__(self, *, next_id: int = 100, delete_raises: Exception | None = None):
         self.created: list[str] = []
@@ -58,8 +58,8 @@ class FakeForumClient:
 
 @pytest.fixture(autouse=True)
 def team_chat_on(monkeypatch):
-    """Der Team-Chat ist in der Test-Config aus; diese Suite prueft ihn
-    eingeschaltet. Die Aus-Tests schalten ihn selbst wieder ab."""
+    """Team chat is off in the test config; this suite tests it
+    switched on. The off tests switch it off again themselves."""
     from app.config import settings
 
     monkeypatch.setattr(settings, "telegram_team_chat_enabled", True)
@@ -124,15 +124,15 @@ async def test_two_tasks_of_the_same_project_share_one_topic(async_session: Asyn
     second = await ensure_topic_for_thread(async_session, thread2, client)
 
     assert first == second == 900
-    assert client.created == ["Landing Page"], "genau EIN Thema, benannt nach dem Projekt"
+    assert client.created == ["Landing Page"], "exactly ONE topic, named after the project"
     await async_session.refresh(project)
     assert project.telegram_topic_id == 900
 
 
 @pytest.mark.asyncio
 async def test_project_topic_is_not_written_onto_the_task_threads(async_session: AsyncSession):
-    """threads.telegram_topic_id ist unique — ein geteiltes Thema darf dort NICHT
-    landen, sonst kollidiert der zweite Task an der DB."""
+    """threads.telegram_topic_id is unique — a shared topic must NOT
+    land there, otherwise the second task collides in the DB."""
     board = await _board(async_session)
     project = await _project(async_session, board)
     _t1, thread1 = await _task_with_thread(async_session, board, "A", project=project)
@@ -161,7 +161,7 @@ async def test_subtask_uses_the_parent_topic(async_session: AsyncSession):
     child_topic = await ensure_topic_for_thread(async_session, child_thread, client)
 
     assert child_topic == parent_topic == 310
-    assert len(client.created) == 1, "ein Subtask legt kein eigenes Thema an"
+    assert len(client.created) == 1, "a subtask creates no topic of its own"
     await async_session.refresh(child_thread)
     assert child_thread.telegram_topic_id is None
 
@@ -198,8 +198,8 @@ async def test_adhoc_task_still_gets_its_own_topic(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_project_topic_id_is_unique_in_the_database(async_session: AsyncSession):
-    """Constraint im Modell UND in der Migration — sonst prueft dieser Test eine
-    Tabelle ohne den Constraint und beweist nichts."""
+    """Constraint in the model AND in the migration — otherwise this test checks a
+    table without the constraint and proves nothing."""
     board = await _board(async_session)
     a = await _project(async_session, board, "A")
     b = await _project(async_session, board, "B")
@@ -217,9 +217,9 @@ async def test_project_topic_id_is_unique_in_the_database(async_session: AsyncSe
 
 @pytest.mark.asyncio
 async def test_inbound_finds_the_thread_behind_a_project_topic(async_session: AsyncSession):
-    """Eingehend: ein Projekt-Thema haengt an keinem Thread (die ID sitzt am
-    Projekt). Ohne Aufloesung ueber das Projekt bekaeme Mark auf jede Nachricht
-    im Projekt-Thema „unbekanntes Thema" — der Rueckkanal waere tot."""
+    """Inbound: a project topic hangs on no thread (the ID sits on the
+    project). Without resolution via the project the operator would get "unknown topic" for every message
+    in the project topic — the return channel would be dead."""
     from app.services.telegram_inbound import _thread_for_topic
 
     board = await _board(async_session)
@@ -233,8 +233,8 @@ async def test_inbound_finds_the_thread_behind_a_project_topic(async_session: As
     client = FakeForumClient(next_id=4711)
     await ensure_topic_for_thread(async_session, open_thread, client)
 
-    # Der JUENGERE Thread ist der erledigte — reine Neuheit wuerde also falsch
-    # antworten. Der offene ist der Ansprechpartner.
+    # The YOUNGER thread is the done one — pure recency would therefore answer
+    # wrongly. The open one is the contact.
     done_thread.closed_at = datetime.utcnow()
     async_session.add(done_thread)
     await async_session.commit()
@@ -242,7 +242,7 @@ async def test_inbound_finds_the_thread_behind_a_project_topic(async_session: As
     found = await _thread_for_topic(async_session, 4711)
 
     assert found is not None
-    assert found.id == open_thread.id, "der offene Task-Thread des Projekts, nicht der erledigte"
+    assert found.id == open_thread.id, "the open task thread of the project, not the done one"
 
 
 @pytest.mark.asyncio
@@ -255,7 +255,7 @@ async def test_inbound_prefers_the_youngest_open_project_thread(async_session: A
     _t2, second = await _task_with_thread(async_session, board, "Zweit", project=project)
     await ensure_topic_for_thread(async_session, first, FakeForumClient(next_id=4712))
 
-    # Beide offen -> die juengste Aufgabe ist die, an der gerade gearbeitet wird.
+    # Both open -> the youngest task is the one being worked on right now.
     first.created_at = datetime.utcnow() - timedelta(hours=2)
     async_session.add(first)
     await async_session.commit()
@@ -278,7 +278,7 @@ async def test_inbound_still_finds_a_plain_task_topic(async_session: AsyncSessio
     assert found is not None and found.id == thread.id
 
 
-# ── 2) ✓-Umbenennen bei done ──────────────────────────────────────────────
+# ── 2) ✓ rename on done ──────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_done_renames_the_own_adhoc_topic(async_session: AsyncSession):
@@ -297,8 +297,8 @@ async def test_done_renames_the_own_adhoc_topic(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_done_never_renames_a_project_topic(async_session: AsyncSession):
-    """KRITISCH: ein Projekt-Thema laeuft weiter, wenn ein einzelner Task fertig
-    wird — es traegt alle Tasks des Projekts."""
+    """CRITICAL: a project topic keeps running when a single task is done
+    — it carries all tasks of the project."""
     board = await _board(async_session)
     project = await _project(async_session, board, "Landing Page")
     task, thread = await _task_with_thread(async_session, board, "Hero", project=project)
@@ -307,7 +307,7 @@ async def test_done_never_renames_a_project_topic(async_session: AsyncSession):
 
     await handle_task_done(async_session, task, client=client)
 
-    assert client.edited == [], "das Projekt-Thema darf nicht umbenannt werden"
+    assert client.edited == [], "the project topic must not be renamed"
     await async_session.refresh(project)
     assert project.telegram_topic_id == 900
 
@@ -322,13 +322,13 @@ async def test_done_of_a_subtask_renames_nothing(async_session: AsyncSession):
 
     await handle_task_done(async_session, child, client=client)
 
-    assert client.edited == [], "ein Subtask benennt nichts um — das Thema gehoert dem Elterntask"
+    assert client.edited == [], "a subtask renames nothing — the topic belongs to the parent task"
 
 
 @pytest.mark.asyncio
 async def test_done_closes_the_thread_so_the_purge_can_see_it(async_session: AsyncSession):
-    """Ohne closed_at findet purge_old_topics nie etwas — der done-Uebergang ist
-    der einzige Ort, der den Thread schliesst."""
+    """Without closed_at purge_old_topics never finds anything — the done transition is
+    the only place that closes the thread."""
     board = await _board(async_session)
     task, thread = await _task_with_thread(async_session, board, "Recherche")
     client = FakeForumClient()
@@ -350,19 +350,19 @@ async def test_done_is_silent_when_the_flag_is_off(async_session: AsyncSession, 
     await ensure_topic_for_thread(async_session, thread, client)
     monkeypatch.setattr(settings, "telegram_team_chat_enabled", False)
 
-    # Mit gefaelschtem Client: faellt der Flag-Guard weg, wuerde hier umbenannt —
-    # ohne Client waere der Test blind (der echte Client scheitert am Netz und
-    # bliebe unbemerkt gruen).
+    # With a faked client: if the flag guard disappears, it would be renamed here —
+    # without a client the test would be blind (the real client fails on the network and
+    # would stay green unnoticed).
     await handle_task_done(async_session, task, client=client)
 
     assert client.edited == []
     await async_session.refresh(thread)
-    assert thread.closed_at is None, "bei abgeschaltetem Team-Chat aendert sich nichts"
+    assert thread.closed_at is None, "with team chat switched off nothing changes"
 
 
 @pytest.mark.asyncio
 async def test_done_survives_a_telegram_error(async_session: AsyncSession):
-    """Ein Telegram-Fehler darf den Task-Abschluss nie kippen."""
+    """A Telegram error must never topple the task completion."""
     board = await _board(async_session)
     task, thread = await _task_with_thread(async_session, board, "Recherche")
 
@@ -373,7 +373,7 @@ async def test_done_survives_a_telegram_error(async_session: AsyncSession):
     client = Exploding()
     await ensure_topic_for_thread(async_session, thread, client)
 
-    await handle_task_done(async_session, task, client=client)  # darf nicht werfen
+    await handle_task_done(async_session, task, client=client)  # must not raise
 
 
 # ── 3) 30-Tage-Purge ──────────────────────────────────────────────────────
@@ -403,10 +403,10 @@ async def test_purge_deletes_old_project_topics_too(async_session: AsyncSession)
 async def test_purge_uses_updated_at_when_a_project_has_no_completed_at(
     async_session: AsyncSession,
 ):
-    """`Project.completed_at` schreibt in MC KEIN Code-Pfad (geprueft 28.07.) —
-    ein Projekt wird per PATCH auf `done` gesetzt, completed_at bleibt NULL.
-    Haengt der Purge allein daran, loescht er nie ein Projekt-Thema und waere
-    genau das tote Kapital, das dieser PR beseitigen soll. Fallback: updated_at.
+    """No code path in MC writes `Project.completed_at` (checked 28.07.) —
+    a project is set to `done` via PATCH, completed_at stays NULL.
+    If the purge hangs on it alone, it never deletes a project topic and would be
+    exactly the dead capital this PR is meant to remove. Fallback: updated_at.
     """
     board = await _board(async_session)
     project = await _project(async_session, board, "Ohne Datum")
@@ -443,7 +443,7 @@ async def test_purge_spares_a_running_project(async_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_purge_never_touches_the_general_topic(async_session: AsyncSession):
-    """Der DM-Thread ist das Allgemein-Thema (Sentinel 0) — nie loeschen."""
+    """The DM thread is the General topic (sentinel 0) — never delete."""
     dm = Thread(
         kind="dm",
         agent_id=uuid.uuid4(),
@@ -470,7 +470,7 @@ async def test_purge_tick_is_a_noop_when_the_flag_is_off(monkeypatch):
 
     called = False
 
-    async def _boom(*a, **kw):  # pragma: no cover — darf nie laufen
+    async def _boom(*a, **kw):  # pragma: no cover — must never run
         nonlocal called
         called = True
         return 0
@@ -483,7 +483,7 @@ async def test_purge_tick_is_a_noop_when_the_flag_is_off(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_purge_tick_swallows_errors(monkeypatch):
-    """Der periodische Job darf nie sterben — ein Fehler wird geloggt, nicht geworfen."""
+    """The periodic job must never die — an error is logged, not raised."""
     from app.config import settings
     from app.services import telegram_topics
 
@@ -499,14 +499,14 @@ async def test_purge_tick_swallows_errors(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_purge_loop_calls_the_tick_and_stops_on_cancel(monkeypatch):
-    """Der periodische Job ist verdrahtet: main.py's Loop ruft den Tick."""
+    """The periodic job is wired up: main.py's loop calls the tick."""
     import asyncio
 
     from app import main as app_main
     import app.background as bg_mod
 
-    # Architektur E Teil 2: die Loop lebt in app.background (app.main
-    # delegiert). Der Intervall-Konstante wird DORT gelesen — Patch dort.
+    # Architecture E part 2: the loop lives in app.background (app.main
+    # delegates). The interval constant is read THERE — patch there.
     monkeypatch.setattr(bg_mod, "TELEGRAM_TOPIC_PURGE_INTERVAL_SECONDS", 0)
     calls: list[int] = []
 
@@ -522,16 +522,16 @@ async def test_purge_loop_calls_the_tick_and_stops_on_cancel(monkeypatch):
     task = asyncio.create_task(app_main._telegram_topic_purge_loop())
     await asyncio.sleep(0.05)
     task.cancel()
-    await task  # der Loop bricht bei CancelledError sauber ab, statt zu werfen
+    await task  # the loop aborts cleanly on CancelledError instead of raising
 
-    assert calls, "der Loop muss den Purge-Tick aufrufen"
-    assert calls[0] == 30, "Marks Regel: 30 Tage Aufbewahrung"
+    assert calls, "the loop must call the purge tick"
+    assert calls[0] == 30, "the operator's rule: 30 days of retention"
 
 
 @pytest.mark.asyncio
 async def test_system_finalize_done_renames_the_topic(async_session: AsyncSession, monkeypatch):
-    """End-to-End durch den echten done-Uebergang (task_lifecycle), nicht nur
-    gegen den Helfer: ohne die Verdrahtung bleibt mark_topic_done totes Kapital."""
+    """End-to-end through the real done transition (task_lifecycle), not just
+    against the helper: without the wiring mark_topic_done is dead capital."""
     from app.services import telegram_topics
     from app.services.task_lifecycle import system_finalize_task_done
 
@@ -557,7 +557,7 @@ async def test_system_finalize_done_renames_the_topic(async_session: AsyncSessio
         async_session, task, board.id, old_status="review", reason="test"
     )
 
-    assert seen == [task.id], "der done-Uebergang muss das Thema-Handling aufrufen"
+    assert seen == [task.id], "the done transition must call the topic handling"
 
 
 @pytest.mark.asyncio
@@ -577,4 +577,4 @@ async def test_purge_error_leaves_the_id_for_a_later_run(async_session: AsyncSes
 
     assert purged == 0
     await async_session.refresh(thread)
-    assert thread.telegram_topic_id == 77, "die ID bleibt stehen, damit ein spaeterer Lauf es erneut versucht"
+    assert thread.telegram_topic_id == 77, "the ID stays, so that a later run tries it again"

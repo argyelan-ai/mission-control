@@ -31,9 +31,9 @@ logger = logging.getLogger("mc.approval_cleanup")
 # Key: action_type -> Value: set of task statuses for which the approval is STILL valid
 APPROVAL_VALID_STATES: dict[str, set[str]] = {
     "blocker_decision": {"blocked"},
-    # Klaerungsfrage: Task verlaesst blocked (z.B. Lead beantwortet + entblockt)
-    # → die Frage ist beantwortet oder obsolet, das Approval darf nicht als
-    # Zombie in der Operator-Inbox haengen bleiben.
+    # Clarification question: the task leaves blocked (e.g. the lead answers + unblocks)
+    # → the question is answered or obsolete; the approval must not hang in
+    # the operator inbox as a zombie.
     "clarification_question": {"blocked"},
     "spawn_timeout": {"inbox"},
     "dispatch_escalation": {"inbox"},
@@ -123,7 +123,7 @@ async def cleanup_obsolete_approvals(
             superseded_count += 1
 
             logger.info(
-                "Approval superseded (card closed): %s fuer Task %s (Task jetzt '%s')",
+                "Approval superseded (card closed): %s for task %s (task now '%s')",
                 approval.action_type, task_id, new_status,
             )
 
@@ -148,7 +148,7 @@ async def cleanup_obsolete_approvals(
             superseded_count += 1
 
             logger.info(
-                "Approval superseded: %s fuer Task %s (Task jetzt '%s')",
+                "Approval superseded: %s for task %s (task now '%s')",
                 approval.action_type, task_id, new_status,
             )
 
@@ -203,7 +203,7 @@ async def reconcile_stale_approvals(session: AsyncSession) -> int:
             superseded_count += 1
 
             logger.info(
-                "Reconciliation: Approval %s superseded (Karte '%s') fuer Task '%s'",
+                "Reconciliation: approval %s superseded (card '%s') for task '%s'",
                 approval.action_type, task.status, task.title,
             )
             continue
@@ -220,7 +220,7 @@ async def reconcile_stale_approvals(session: AsyncSession) -> int:
             superseded_count += 1
 
             logger.info(
-                "Reconciliation: Approval %s superseded fuer Task '%s' (status=%s)",
+                "Reconciliation: approval %s superseded for task '%s' (status=%s)",
                 approval.action_type, task.title, task.status,
             )
 

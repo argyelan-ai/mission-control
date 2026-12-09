@@ -11,7 +11,7 @@ import { TaskTimeline } from "../TaskTimeline";
 import type { TaskTimelineEntry } from "@/lib/types";
 
 const RAW =
-  'REVIEW-ENTSCHEIDUNG FEHLT: Du hast Task "X" kommentiert aber keine Review-Entscheidung getroffen.\n\n' +
+  'REVIEW-ENTSCHEIDUNG FEHLT: Du hast Task "X" kommentiert aber keine Review-Entscheidung getroffen.\n\n' + // lang-de-ok: German system note text as the backend writes it
   'POST /api/v1/agent/boards/b/tasks/t/review {"decision": "approve", "comment": "..."}';
 
 function nudge(ts: string): TaskTimelineEntry {
@@ -60,9 +60,9 @@ describe("TaskTimeline — reminders meant for the agent", () => {
     const note = (ts: string, detail: string): TaskTimelineEntry => ({ ...nudge(ts), detail });
     const entries = [
       nudge("2026-10-22T19:45:00Z"),
-      note("2026-10-22T19:50:00Z", 'REVIEW STUCK: Task "X" ist seit 301 Min im Review.\nReviewer: Quiet'),
+      note("2026-10-22T19:50:00Z", 'REVIEW STUCK: Task "X" ist seit 301 Min im Review.\nReviewer: Quiet'), // lang-de-ok: German system note text as the backend writes it
       nudge("2026-10-22T20:15:00Z"),
-      note("2026-10-22T20:20:00Z", "AUFTRAG ABGESCHLOSSEN: alle Subtasks fertig.\n## Evidence aus Subtasks\n- a"),
+      note("2026-10-22T20:20:00Z", "AUFTRAG ABGESCHLOSSEN: alle Subtasks fertig.\n## Evidence aus Subtasks\n- a"), // lang-de-ok: German system note text as the backend writes it
       note("2026-10-22T20:25:00Z", "STILLE KARTE: seit 90 Min auf in_progress"),
     ];
     render(<TaskTimeline entries={entries} isLoading={false} />);

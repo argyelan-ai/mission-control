@@ -2,6 +2,7 @@
 
 import { FileIcon, Send, Eye } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import type { FileCardData } from "./types";
 import { CardShell } from "./CardShell";
 import { request } from "@/lib/api";
@@ -26,15 +27,16 @@ export function FileCard({
   onClose: () => void;
   onPreview: () => void;
 }) {
+  const t = useTranslations("voiceLive.cards");
   const displayTitle =
-    title || data.title || (data.vault_path || "").split("/").pop() || "Datei";
+    title || data.title || (data.vault_path || "").split("/").pop() || t("fileFallback");
 
   const sendToTelegram = useMutation({
     mutationFn: () =>
       request("/api/v1/agent/me/telegram", {
         method: "POST",
         body: JSON.stringify({
-          text: `Aus dem Vault: ${displayTitle}`,
+          text: t("telegramFromVault", { title: displayTitle }),
           vault_path: data.vault_path,
         }),
       }),
@@ -64,7 +66,7 @@ export function FileCard({
               className="text-[10px] flex items-center gap-0.5 hover:opacity-80 cursor-pointer"
               style={{ color: "var(--color-text-secondary)" }}
             >
-              <Eye size={9} /> Preview
+              <Eye size={9} /> {t("preview")}
             </button>
             {data.vault_path && (
               <button
@@ -76,7 +78,7 @@ export function FileCard({
               >
                 <Send size={9} />
                 {sendToTelegram.isSuccess
-                  ? "Gesendet"
+                  ? t("sent")
                   : sendToTelegram.isPending
                   ? "…"
                   : "Telegram"}

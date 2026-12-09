@@ -1,8 +1,8 @@
-"""Gruppen-API (Gruppenchat V1, PR A) — CRUD, Mitglieder, Nachrichten, Dokument.
+"""Groups API (group chat V1, PR A) — CRUD, members, messages, document.
 
-Fehler-Vokabular: 422 = ungültige Eingabe (GroupValidationError),
-409 = Mitglied nicht gruppenfähig (comm_v2 fehlt — Spiegel von
-input_not_supported im Sessions-Chat), 404 = gibt es nicht.
+Error vocabulary: 422 = invalid input (GroupValidationError),
+409 = member not group-capable (comm_v2 missing — mirror of
+input_not_supported in the sessions chat), 404 = does not exist.
 """
 import uuid
 from pathlib import Path
@@ -78,8 +78,8 @@ async def test_create_and_list_groups(auth_client: AsyncClient, async_session):
 async def test_list_carries_preview_and_avatars_for_the_sidebar(
     auth_client: AsyncClient, async_session
 ):
-    """Die Sidebar-Zeile zeigt Avatare + Vorschau der letzten Nachricht —
-    beides kommt aus DIESEM Aufruf, nicht aus N Zusatz-Requests."""
+    """The sidebar row shows avatars + a preview of the last message —
+    both come from THIS call, not from N extra requests."""
     a = await _make_agent(async_session, "Alpha")
     b = await _make_agent(async_session, "Beta")
     body = await _create_group(auth_client, [a.id, b.id], lead_agent_id=str(a.id))
@@ -91,9 +91,9 @@ async def test_list_carries_preview_and_avatars_for_the_sidebar(
     assert row["member_count"] == 2
     assert {m["name"] for m in row["member_avatars"]} == {"Alpha", "Beta"}
     assert row["last_message"]["body"] == "@beta erste Frage"
-    # Absender-Label bewusst neutral: MC liegt öffentlich, jede Installation
-    # hat ihren eigenen Operator — ein Klarname im API-Feld wäre der Name des
-    # Entwicklers in fremden Oberflächen.
+    # Sender label deliberately neutral: MC is public, every installation
+    # has its own operator — a real name in the API field would be the developer's
+    # name in other people's interfaces.
     assert row["last_message"]["sender"] == "Operator"
 
 
@@ -101,10 +101,10 @@ async def test_list_carries_preview_and_avatars_for_the_sidebar(
 async def test_list_preview_names_attachment_instead_of_storage_path(
     auth_client: AsyncClient, async_session
 ):
-    """`mc msg --attach` hängt `[Anhang: <pfad>]` als eigene Zeile an. Die
-    Vorschau kollabiert Zeilenumbrüche (eine Zeile in der Sidebar) — danach
-    kann das Frontend die Anhang-Zeile nicht mehr erkennen. Also nimmt der
-    Server sie VOR dem Kollabieren heraus und nennt nur den Dateinamen."""
+    """`mc msg --attach` appends `[Anhang: <pfad>]` as its own line. The
+    preview collapses line breaks (one line in the sidebar) — after that
+    the frontend can no longer recognise the attachment line. So the
+    server takes it out BEFORE collapsing and names only the file name."""
     a = await _make_agent(async_session, "Alpha")
     b = await _make_agent(async_session, "Beta")
     body = await _create_group(auth_client, [a.id, b.id], lead_agent_id=str(a.id))
@@ -115,7 +115,7 @@ async def test_list_preview_names_attachment_instead_of_storage_path(
     row = (await auth_client.get("/api/v1/groups")).json()[0]
     assert row["last_message"]["body"] == "Mockup 3 als Bild"
 
-    # Nur ein Bild, kein Text: die Vorschau nennt den Dateinamen, nie den Pfad.
+    # Only an image, no text: the preview names the file name, never the path.
     await auth_client.post(
         f"/api/v1/groups/{body['id']}/messages",
         json={"text": "[Anhang: /tmp/refs/agent/x/abc-mockup-3.png]\n[Anhang: /tmp/refs/agent/x/def-notes.md]"},
@@ -129,8 +129,8 @@ async def test_list_preview_names_attachment_instead_of_storage_path(
 async def test_stream_endpoint_exists_and_404s_for_unknown_group(
     auth_client: AsyncClient, async_session
 ):
-    """Der SSE-Endpoint hängt am Gruppen-Kanal; eine unbekannte Gruppe wird
-    abgewiesen, statt einen leeren Strom zu öffnen (nie raten)."""
+    """The SSE endpoint hangs on the group channel; an unknown group is
+    rejected instead of opening an empty stream (never guess)."""
     from app.routers.groups import router as groups_router
 
     paths = {getattr(r, "path", "") for r in groups_router.routes}
@@ -214,7 +214,7 @@ async def test_member_add_and_remove(auth_client: AsyncClient, async_session):
     resp = await auth_client.delete(f"/api/v1/groups/{gid}/members/{c.id}")
     assert resp.status_code == 204
 
-    # Lead nicht entfernbar → 422 (erst neuen Lead wählen)
+    # Lead not removable → 422 (choose a new lead first)
     resp = await auth_client.delete(f"/api/v1/groups/{gid}/members/{a.id}")
     assert resp.status_code == 422
 
@@ -227,7 +227,7 @@ async def test_post_and_read_messages(auth_client: AsyncClient, async_session):
     gid = body["id"]
 
     resp = await auth_client.post(
-        f"/api/v1/groups/{gid}/messages", json={"text": "@beta bitte prüfen"}
+        f"/api/v1/groups/{gid}/messages", json={"text": "@beta please review"}
     )
     assert resp.status_code == 201
     assert resp.json()["mentions"] == ["beta"]
@@ -236,13 +236,13 @@ async def test_post_and_read_messages(auth_client: AsyncClient, async_session):
         f"/api/v1/groups/{gid}/messages", json={"text": "und weiter"}
     )
     assert resp.status_code == 201
-    assert resp.json()["mentions"] == ["alpha"]  # keine Mention → Lead
+    assert resp.json()["mentions"] == ["alpha"]  # no mention → lead
 
     listing = await auth_client.get(f"/api/v1/groups/{gid}/messages")
     assert listing.status_code == 200
     msgs = listing.json()["messages"]
     assert [m["seq"] for m in msgs] == [1, 2]
-    assert msgs[0]["body"] == "@beta bitte prüfen"
+    assert msgs[0]["body"] == "@beta please review"
     assert msgs[0]["sender_type"] == "user"
 
 
@@ -265,7 +265,7 @@ async def test_start_pause_stop_endpoints(auth_client: AsyncClient, async_sessio
     assert resp.status_code == 200
     assert resp.json()["status"] == "done"  # one_shot
 
-    # Aus done gibt es kein Zurück über /start → 422
+    # From done there is no way back via /start → 422
     resp = await auth_client.post(f"/api/v1/groups/{gid}/start")
     assert resp.status_code == 422
 
@@ -307,8 +307,8 @@ async def test_rounds_endpoint_lists_reports(auth_client: AsyncClient, async_ses
 async def test_group_gate_resolves_via_approvals_endpoint(
     auth_client: AsyncClient, async_session
 ):
-    """PATCH /approvals/{id} mit status=approved muss ein group_gate an die
-    Gruppe durchreichen (Zwilling des loop_gate-Hooks)."""
+    """PATCH /approvals/{id} with status=approved must pass a group_gate on to the
+    group (twin of the loop_gate hook)."""
     from app.models.approval import Approval
     from app.models.group import AgentGroup
 
@@ -356,9 +356,9 @@ async def test_eligible_members_only_comm_v2_unarchived(
 async def test_lead_can_be_switched_to_another_member(
     auth_client: AsyncClient, async_session
 ):
-    """Fällt der Lead aus (hängendes CLI, archiviert), muss die Gruppe einen
-    neuen bekommen — sonst steckt sie für immer fest: der alte Lead ist nicht
-    entfernbar, und niemand sonst darf urteilen. Live-Befund vom 21.08.2026."""
+    """If the lead drops out (hanging CLI, archived), the group must get a
+    new one — otherwise it is stuck forever: the old lead is not
+    removable, and nobody else may judge. Live finding of 21.08.2026."""
     from app.models.group import AgentGroup, GroupMember
 
     a = await _make_agent(async_session, "Alpha")
@@ -379,7 +379,7 @@ async def test_lead_can_be_switched_to_another_member(
     await async_session.refresh(group)
     assert str(group.lead_agent_id) == str(b.id)
 
-    # Der neue Lead ist jetzt der Unentfernbare, der alte darf gehen.
+    # The new lead is now the unremovable one, the old one may go.
     assert (await auth_client.delete(f"/api/v1/groups/{gid}/members/{b.id}")).status_code == 422
     assert (await auth_client.delete(f"/api/v1/groups/{gid}/members/{a.id}")).status_code == 204
 
@@ -398,15 +398,15 @@ async def test_lead_switch_rejects_a_non_member(auth_client: AsyncClient, async_
     assert "Mitglied" in resp.json()["detail"]
 
 
-# ── Abschluss: archivieren, löschen, ins Memory übernehmen ─────────────────
-# Operator-Wunsch 22.08.2026: „ich sollte in der Lage sein selber zu bestimmen
-# ob ich es mit den Daten oder ohne Daten löschen/archivieren möchte, nur den
-# Chat. Diese Ergebnisse sollten auch in unserem Memorysystem aufgenommen
-# werden, embedded, wie die Tasks."
+# ── Closing: archive, delete, take over into memory ─────────────────────────
+# Operator wish 22.08.2026: "I should be able to decide myself whether I
+# want to delete/archive it with the data or without the data, only the
+# chat. These results should also be taken into our memory system,
+# embedded, like the tasks."
 #
-# Drei Stufen, weil sie drei verschiedene Dinge bedeuten — und die
-# Memory-Übernahme ist von allen dreien UNABHÄNGIG: eine Erkenntnis darf ein
-# gelöschtes Arbeitsmaterial überleben.
+# Three levels, because they mean three different things — and taking over
+# into memory is INDEPENDENT of all three: an insight may outlive
+# deleted working material.
 
 
 @pytest.mark.asyncio
@@ -421,16 +421,16 @@ async def test_archive_hides_the_group_but_keeps_everything(
     assert resp.status_code == 200, resp.text
     assert resp.json()["archived_at"] is not None
 
-    # Aus der Liste raus …
+    # Out of the list …
     listed = (await auth_client.get("/api/v1/groups")).json()
     assert all(g["id"] != group["id"] for g in listed)
-    # … aber weiterhin lesbar, und auf Wunsch wieder in der Liste.
+    # … but still readable, and back in the list on request.
     assert (await auth_client.get(f"/api/v1/groups/{group['id']}")).status_code == 200
     with_archived = (await auth_client.get("/api/v1/groups?include_archived=true")).json()
     assert any(g["id"] == group["id"] for g in with_archived)
-    # Die Liste muss Archiviertes MARKIEREN, nicht nur mitliefern — sonst kann
-    # die Archiv-Sektion im Frontend aktive und archivierte Zeilen nicht
-    # auseinanderhalten und müsste zwei Listen gegeneinander diffen.
+    # The list must MARK archived items, not just deliver them — otherwise the
+    # archive section in the frontend cannot tell active and archived rows
+    # apart and would have to diff two lists against each other.
     ours = next(g for g in with_archived if g["id"] == group["id"])
     assert ours["archived_at"] is not None
 
@@ -443,8 +443,8 @@ async def test_archive_hides_the_group_but_keeps_everything(
 async def test_delete_chat_only_keeps_the_result_document(
     auth_client: AsyncClient, async_session, tmp_path
 ):
-    """„Nur den Chat löschen" — der Verlauf war Arbeitsmaterial, das Ergebnis
-    zählt. Genau diese Trennung muss die Sabotage-Probe halten."""
+    """"Delete only the chat" — the history was working material, the result
+    counts. This separation is exactly what the sabotage probe must hold."""
     a = await _make_agent(async_session, "Alpha")
     b = await _make_agent(async_session, "Beta")
     group = await _create_group(auth_client, [a.id, b.id])
@@ -458,11 +458,11 @@ async def test_delete_chat_only_keeps_the_result_document(
     resp = await auth_client.delete(f"/api/v1/groups/{group['id']}?scope=chat")
     assert resp.status_code == 200, resp.text
 
-    # Gruppe und Dokument bleiben, der Verlauf ist leer.
+    # Group and document stay, the history is empty.
     detail = (await auth_client.get(f"/api/v1/groups/{group['id']}")).json()
     assert detail["archived_at"] is not None
     doc = (await auth_client.get(f"/api/v1/groups/{group['id']}/document")).json()
-    assert doc["content"], "Das Ergebnis-Dokument darf NICHT mitgelöscht werden"
+    assert doc["content"], "The result document must NOT be deleted along with it"
     after = (await auth_client.get(f"/api/v1/groups/{group['id']}/messages")).json()
     assert after["messages"] == []
 
@@ -480,8 +480,8 @@ async def test_delete_all_removes_the_group_entirely(auth_client: AsyncClient, a
 
 @pytest.mark.asyncio
 async def test_running_group_is_not_deleted_by_accident(auth_client: AsyncClient, async_session):
-    """Eine laufende Gruppe zu löschen würde Agenten mitten im Turn den Thread
-    unter den Füssen wegziehen. Erst anhalten, dann löschen."""
+    """Deleting a running group would pull the thread out from under agents in the
+    middle of a turn. Stop first, then delete."""
     a = await _make_agent(async_session, "Alpha")
     b = await _make_agent(async_session, "Beta")
     group = await _create_group(auth_client, [a.id, b.id])
@@ -494,8 +494,8 @@ async def test_running_group_is_not_deleted_by_accident(auth_client: AsyncClient
 
 @pytest.mark.asyncio
 async def test_memorize_writes_the_result_into_the_vault(auth_client: AsyncClient, async_session):
-    """Das Ergebnis wandert als BoardMemory ins Gedächtnis — dieselbe Ablage,
-    die auch Tasks nutzen, damit die Einbettung greift."""
+    """The result moves into memory as a BoardMemory — the same store
+    that tasks use, so that the embedding takes effect."""
     from sqlmodel import select
 
     from app.models.memory import BoardMemory
@@ -515,14 +515,14 @@ async def test_memorize_writes_the_result_into_the_vault(auth_client: AsyncClien
     saved = next(m for m in rows if str(m.id) == memory_id)
     assert saved.memory_type == "research"
     assert "gruppe" in saved.tags
-    assert saved.content, "Der Dokument-Inhalt muss mitgehen, nicht nur der Titel"
+    assert saved.content, "The document content must go along, not only the title"
 
 
 @pytest.mark.asyncio
 async def test_memory_survives_deleting_everything(auth_client: AsyncClient, async_session):
-    """Der Kern des Operator-Wunsches: die Erkenntnis überlebt das
-    Arbeitsmaterial. Wer 'alles löschen' wählt, verliert den Memory-Eintrag
-    NICHT."""
+    """The core of the operator's wish: the insight outlives the
+    working material. Whoever chooses 'delete everything' does NOT lose the
+    memory entry."""
     from sqlmodel import select
 
     from app.models.memory import BoardMemory
@@ -535,17 +535,17 @@ async def test_memory_survives_deleting_everything(auth_client: AsyncClient, asy
     await auth_client.delete(f"/api/v1/groups/{group['id']}?scope=all")
 
     rows = (await async_session.exec(select(BoardMemory))).all()
-    assert rows, "Der Memory-Eintrag darf beim Löschen der Gruppe nicht verschwinden"
+    assert rows, "The memory entry must not disappear when the group is deleted"
 
 
 @pytest.mark.asyncio
 async def test_preview_sources_are_only_live_members_with_a_transcript(
     async_session, monkeypatch
 ):
-    """Gruppen-Vorschau (Live-Schicht A im Gruppenraum): Quellen sind die
-    Mitglieder, die eine Live-Sitzung mit Transkript haben. Archivierte
-    Mitglieder und Host-Agenten ohne Transkript fallen still weg — der
-    Gruppen-Stream darf daran nie scheitern."""
+    """Group preview (live layer A in the group room): sources are the
+    members that have a live session with a transcript. Archived
+    members and host agents without a transcript silently drop out — the
+    group stream must never fail because of that."""
     from pathlib import Path
 
     from fastapi.responses import JSONResponse
@@ -578,9 +578,9 @@ async def test_preview_sources_are_only_live_members_with_a_transcript(
 
 @pytest.mark.asyncio
 async def test_rounds_endpoint_recounts_late_usage(auth_client: AsyncClient, async_session):
-    """Nachzuegler-Event (Harvester lief erst nach Rundenschluss) muss beim
-    Lesen der Runden mitgezaehlt werden — sonst bleibt eine 1-Runden-Gruppe
-    ewig auf tokens_used=0 (live 03.09.)."""
+    """A late event (harvester ran only after the round closed) must be counted
+    when reading the rounds — otherwise a 1-round group stays
+    at tokens_used=0 forever (live 03.09.)."""
     import datetime as dt
 
     from app.models.group import AgentGroup, GroupRound

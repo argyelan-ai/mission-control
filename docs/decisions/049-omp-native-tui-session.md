@@ -5,6 +5,8 @@
 - **Deciders:** Operator (owner), Lead architect
 - **Supersedes / relates to:** **Supersedes the DRIVE MODEL of [ADR-045](045-omp-runtime.md)** (the headless `omp -p --mode json` one-shot). ADR-045's runtime *type* (`runtime_type="omp"`), the `omp-qwen` runtime row, the OpenAI-compatible token routing, the `models.yml` render, and the `mc ack/finish/blocked` lifecycle contract all **remain in force**. Relates to ADR-024 (recycling), ADR-046 (lifecycle safety watchdog).
 
+_Translated from German 2026-12; content unchanged._
+
 ## Context
 
 ADR-045 shipped the `omp` runtime as a **headless** driver: `bridge.py --serve`
@@ -124,30 +126,29 @@ from a separate window — replacing the headless one-shot. Concretely:
   remains the same gate as ADR-045; a `stop` without it is correctly caught as a
   silent-abort blocker.
 
-## Nachtrag: keine TUI mehr unter OMP_DRIVER=acp (13.09.2026)
+## Amendment: no TUI any more under OMP_DRIVER=acp (2026-09-13)
 
-Verifizierter Befund (live, 13.09.2026, Mark hat es gesehen): ein Agent mit
-`OMP_DRIVER=acp` (ADR-081) fuehrt Tasks UND Chat bereits vollstaendig ueber
-ACP (`bridge.py run_acp_once` bzw. `acp_chat.py` in Fenster 3). Fenster 0
-startete trotzdem weiterhin die native TUI aus dieser ADR — eine leere
-"Geist"-Session, die nie Arbeit bekam und in der Terminal-Ansicht als
-zweite, scheinbar haengende Session auftauchte. Mark will keine
-Ghost-Sessions.
+Verified finding (live, 2026-09-13, Mark saw it): an agent with
+`OMP_DRIVER=acp` (ADR-081) already runs tasks AND chat entirely via
+ACP (`bridge.py run_acp_once` or `acp_chat.py` in window 3). Window 0
+nevertheless kept starting the native TUI from this ADR — an empty
+"ghost" session that never got any work and showed up in the terminal view as a
+second, seemingly hanging session. Mark does not want ghost sessions.
 
-Fix (Branch `fix/omp-acp-no-tui-window`): `entrypoint.sh:start_native()`
-startet die native TUI in Fenster 0 nur noch, wenn `OMP_DRIVER` NICHT
-`acp` ist. Unter `acp` druckt Fenster 0 stattdessen den Sentinel
-`OMP_ACP_READY` und faellt in eine ruhige Shell (`exec bash`) — das
-Fenster bleibt erreichbar (Boss-Vorgabe: Terminal-Ansicht bis zum
-Live-Beweis), zeigt aber keinen Launcher mehr. `omp-recycler.sh` schaltet
-seine Punkt-2-Verantwortung (TUI tot+idle -> relaunch) unter `acp` ab,
-sonst haette er den Banner alle `IDLE_CHECK_INTERVAL` mit dem nativen
-Launcher ueberschrieben. Der Health-Gate-Sentinel aus §7 dieser ADR
-(`OMP_BRIDGE_READY` fuer den alten Headless-Bridge-Pfad, dann die
-TUI-Glyphen `╭─`/`❯`) bekommt additiv `OMP_ACP_READY` dazu
-(`agent_runtime_switch.OMP_READY_SIGNALS`) — die native TUI druckt diesen
-String nie, also kein False-Positive-Risiko fuer Agenten, die weiterhin
-nativ laufen.
+Fix (branch `fix/omp-acp-no-tui-window`): `entrypoint.sh:start_native()`
+now only starts the native TUI in window 0 if `OMP_DRIVER` is NOT
+`acp`. Under `acp`, window 0 instead prints the sentinel
+`OMP_ACP_READY` and falls into a quiet shell (`exec bash`) — the
+window stays reachable (Boss requirement: terminal view until the
+live proof), but no longer shows a launcher. `omp-recycler.sh` switches off
+its point 2 responsibility (TUI dead+idle -> relaunch) under `acp`,
+otherwise it would have overwritten the banner every `IDLE_CHECK_INTERVAL` with the native
+launcher. The health-gate sentinel from §7 of this ADR
+(`OMP_BRIDGE_READY` for the old headless bridge path, then the
+TUI glyphs `╭─`/`❯`) additionally gets `OMP_ACP_READY`
+(`agent_runtime_switch.OMP_READY_SIGNALS`) — the native TUI never prints this
+string, so there is no false-positive risk for agents that continue to run
+natively.
 
-Siehe ADR-081 (OMP_DRIVER-Rollout) und docs/specs/chat-over-acp.md (dort
-stand die TUI-Entfernung bis dahin als Non-Goal).
+See ADR-081 (OMP_DRIVER rollout) and docs/specs/chat-over-acp.md (where
+the TUI removal had been listed as a non-goal until then).

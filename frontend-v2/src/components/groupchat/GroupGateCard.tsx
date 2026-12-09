@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * GroupGateCard — die Gruppe hält an und fragt Mark. Sitzt direkt über dem
- * Composer, damit Frage und Antwortfeld ein Block sind.
+ * GroupGateCard — the group stops and asks the operator. Sits directly above the
+ * composer so that question and answer field form one block.
  *
- * Design-Entscheidung (nicht offensichtlich): die Karte ist kein Modal und
- * blockiert nichts. Der Composer darunter bleibt bedienbar — die Fusszeile
- * sagt das ausdrücklich —, weil eine echte Antwort öfter ein Satz ist als ein
- * Ja/Nein. Die zwei Knöpfe sind die Abkürzung, nicht der einzige Weg.
+ * Design decision (not obvious): the card is not a modal and
+ * blocks nothing. The composer below stays usable — the footer
+ * says so explicitly — because a real answer is more often a sentence than a
+ * yes/no. The two buttons are the shortcut, not the only way.
  */
 import { C } from "@/lib/colors";
 import { useTranslations } from "next-intl";
@@ -16,8 +16,8 @@ interface GroupGateCardProps {
   question: string;
   onApprove: () => void;
   onReject: () => void;
-  /** Antwort ist unterwegs — beide Knöpfe aus, damit ein Doppelklick nicht
-   *  zwei Runden-Entscheide absetzt. */
+  /** Answer is on its way — both buttons off, so a double click does not
+   *  submit two round decisions. */
   busy?: boolean;
 }
 

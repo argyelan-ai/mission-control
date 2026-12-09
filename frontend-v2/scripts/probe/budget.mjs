@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Composition budget ("Messblatt") for one region of one page — DESIGN.md
-// "Komposition" K3–K9. Read-only like the probe: same write lock, same token
+// "Composition" K3–K9. Read-only like the probe: same write lock, same token
 // handling. Writes budget.json, a phone/desktop picture and a 10 px blur
 // picture (one loud thing per region should still stand out, K1).
 //

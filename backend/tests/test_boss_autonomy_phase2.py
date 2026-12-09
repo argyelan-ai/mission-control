@@ -125,7 +125,7 @@ async def test_spawn_request_dedupe_by_name(client):
         json={"name": "DupedName", "role": "developer", "reason": "zweite"},
     )
     assert r2.status_code == 409
-    assert "race-lock" in r2.json()["detail"].lower() or "bereits" in r2.json()["detail"].lower()
+    assert "race lock" in r2.json()["detail"].lower() or "already" in r2.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
@@ -444,7 +444,7 @@ async def test_memory_query_keyword_fallback_on_embedding_fail():
         mem = BoardMemory(
             id=mem_id,
             title="Vercel Rollback Guide",
-            content="Wenn ein Vercel Deploy broken ist, nutze gh cli vercel rollback.",
+            content="If a Vercel deploy is broken, use gh cli vercel rollback.",
             memory_type="knowledge",  # → semantic layer
             source="test",
         )

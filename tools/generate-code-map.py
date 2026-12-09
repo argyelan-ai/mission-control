@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-Code Map Generator fuer Mission Control (v2).
+Code Map generator for Mission Control (v2).
 
-Scannt Backend UND Frontend und generiert docs/code-map.md mit:
-- Alle Models (SQLModel-Klassen + Felder + Foreign Keys)
-- Alle Routers (Endpoints + aufgerufene Services)
-- Alle Services (Public Functions + Cross-Imports)
-- Frontend Components (Imports + API-Calls + Hooks)
-- Cross-Stack Mapping (Frontend Component → Backend Router)
-- Reverse Dependency Index (welche Dateien haengen von X ab?)
-- Change Impact Rules (auto-generierte "Wenn → Dann" Regeln)
+Scans backend AND frontend and generates docs/code-map.md with:
+- All models (SQLModel classes + fields + foreign keys)
+- All routers (endpoints + services called)
+- All services (public functions + cross-imports)
+- Frontend components (imports + API calls + hooks)
+- Cross-stack mapping (frontend component → backend router)
+- Reverse dependency index (which files depend on X?)
+- Change impact rules (auto-generated "if → then" rules)
 - Dependency Graph
 
-Nur stdlib — kein pip install noetig.
+stdlib only — no pip install needed.
 """
 
 from __future__ import annotations
@@ -622,7 +622,7 @@ def generate_markdown(
     fe_pages = [f for f in frontend if f["category"] == "pages"]
 
     lines.append(
-        f"**{len(table_models)} Tabellen** | "
+        f"**{len(table_models)} tables** | "
         f"**{len(non_table_models)} Schema-Models** | "
         f"**{len(routers)} Router** ({total_endpoints} Endpoints) | "
         f"**{len(services)} Services** ({total_functions} Functions) | "
@@ -637,9 +637,9 @@ def generate_markdown(
     lines.append("---")
     lines.append("## Change Impact Rules")
     lines.append("")
-    lines.append("*Auto-generiert aus dem Dependency Graph. Dateien mit den meisten Abhaengigen zuerst.*")
+    lines.append("*Auto-generated from the dependency graph. Files with the most dependents first.*")
     lines.append("")
-    lines.append("| Datei | Abhaengige | Bei Aenderung pruefen |")
+    lines.append("| File | Dependents | Check on change |")
     lines.append("|-------|------------|----------------------|")
 
     for rule in impact_rules[:20]:
@@ -656,7 +656,7 @@ def generate_markdown(
     lines.append("---")
     lines.append("## Reverse Dependency Index")
     lines.append("")
-    lines.append("*Wenn du eine Datei aenderst — diese Dateien sind betroffen:*")
+    lines.append("*If you change a file — these files are affected:*")
     lines.append("")
 
     shown = 0
@@ -672,7 +672,7 @@ def generate_markdown(
             deps_short.append(d)
         suffix = f" +{len(dependents) - 8} weitere" if len(dependents) > 8 else ""
 
-        lines.append(f"**{file_key}** ({len(dependents)} Abhaengige)")
+        lines.append(f"**{file_key}** ({len(dependents)} dependents)")
         for d in deps_short:
             lines.append(f"  - {d}")
         if suffix:
@@ -684,13 +684,13 @@ def generate_markdown(
     # =======================================================================
     lines.append("---")
     fe_with_api = [f for f in frontend if f["api_calls"]]
-    lines.append(f"## Frontend ({len(fe_pages)} Pages, {len(fe_components)} Components, {len(fe_with_api)} mit API-Calls)")
+    lines.append(f"## Frontend ({len(fe_pages)} Pages, {len(fe_components)} Components, {len(fe_with_api)} with API calls)")
     lines.append("")
 
     # Pages with their API dependencies
-    lines.append("### Pages → API Abhaengigkeiten")
+    lines.append("### Pages → API dependencies")
     lines.append("")
-    lines.append("| Page | API Gruppen | Backend Router | Hooks |")
+    lines.append("| Page | API groups | Backend router | Hooks |")
     lines.append("|------|-------------|---------------|-------|")
 
     for comp in sorted(frontend, key=lambda c: (c["category"], c["file"])):
@@ -713,9 +713,9 @@ def generate_markdown(
         if f["category"].startswith("components/") and f["category"] != "components/pages" and f["api_calls"]
     ]
     if shared_with_api:
-        lines.append("### Shared Components mit API-Calls")
+        lines.append("### Shared components with API calls")
         lines.append("")
-        lines.append("| Component | API Gruppen | Backend Router |")
+        lines.append("| Component | API groups | Backend router |")
         lines.append("|-----------|-------------|---------------|")
         for comp in shared_with_api:
             api_groups = ", ".join(comp["api_groups"])
@@ -726,7 +726,7 @@ def generate_markdown(
     # Cross-Stack Mapping
     lines.append("### Cross-Stack Mapping (Frontend → Backend)")
     lines.append("")
-    lines.append("*Welche Frontend-Dateien nutzen welchen Backend-Router:*")
+    lines.append("*Which frontend files use which backend router:*")
     lines.append("")
 
     # Group by backend router
@@ -737,7 +737,7 @@ def generate_markdown(
                 f"{comp['category']}/{comp['file']}"
             )
 
-    lines.append("| Backend Router | Frontend-Dateien |")
+    lines.append("| Backend router | Frontend files |")
     lines.append("|---------------|-----------------|")
     for router, fe_files in sorted(router_to_frontend.items()):
         fe_short = ", ".join(sorted(set(fe_files))[:5])
@@ -751,13 +751,13 @@ def generate_markdown(
     # MODELS (existing)
     # =======================================================================
     lines.append("---")
-    lines.append(f"## Models ({len(table_models)} Tabellen, {len(non_table_models)} Schemas)")
+    lines.append(f"## Models ({len(table_models)} tables, {len(non_table_models)} schemas)")
     lines.append("")
 
     # Table models
-    lines.append("### Tabellen (table=True)")
+    lines.append("### Tables (table=True)")
     lines.append("")
-    lines.append("| Tabelle | Datei | Felder | Foreign Keys |")
+    lines.append("| Table | File | Fields | Foreign keys |")
     lines.append("|---------|-------|--------|-------------|")
 
     for m in table_models:
@@ -775,7 +775,7 @@ def generate_markdown(
     if non_table_models:
         lines.append("### Schemas (table=False, Pydantic-Validation)")
         lines.append("")
-        lines.append("| Schema | Datei | Felder |")
+        lines.append("| Schema | File | Fields |")
         lines.append("|--------|-------|--------|")
         for m in non_table_models:
             field_names = [f["name"] for f in m["fields"]]
@@ -838,7 +838,7 @@ def generate_markdown(
     lines.append("---")
     lines.append("## Dependency Graph")
     lines.append("")
-    lines.append("Router → Service Abhaengigkeiten:")
+    lines.append("Router → service dependencies:")
     lines.append("```")
 
     for source, deps in sorted(graph.items()):
@@ -848,7 +848,7 @@ def generate_markdown(
 
     lines.append("```")
     lines.append("")
-    lines.append("Service → Service Abhaengigkeiten:")
+    lines.append("Service → service dependencies:")
     lines.append("```")
 
     for source, deps in sorted(graph.items()):
@@ -867,23 +867,23 @@ def generate_markdown(
     lines.append("---")
     lines.append("## Quick Reference")
     lines.append("")
-    lines.append("| Wenn du ... aendern willst | Lies zuerst |")
+    lines.append("| If you want to change ... | Read first |")
     lines.append("|---------------------------|-------------|")
-    lines.append("| Task-Status-Logik | `routers/tasks.py` (VALID_TRANSITIONS), `docs/flows/task-lifecycle.md` |")
-    lines.append("| Dispatch-Reihenfolge | `services/dispatch.py`, `services/task_runner.py`, `docs/flows/dispatch-system.md` |")
+    lines.append("| Task status logic | `routers/tasks.py` (VALID_TRANSITIONS), `docs/flows/task-lifecycle.md` |")
+    lines.append("| Dispatch order | `services/dispatch.py`, `services/task_runner.py`, `docs/flows/dispatch-system.md` |")
     lines.append("| Agent Provisioning | `routers/agents.py` (_provision_agent_background), `docs/flows/agent-provisioning.md` |")
-    lines.append("| Gateway-Kommunikation | `services/openclaw_rpc.py`, `docs/flows/gateway-rpc.md` |")
-    lines.append("| Watchdog-Verhalten | `services/watchdog.py`, `docs/flows/watchdog-system.md` |")
-    lines.append("| Planner/Phasen | `routers/planner.py`, `docs/flows/planner-flow.md` |")
+    lines.append("| Gateway communication | `services/openclaw_rpc.py`, `docs/flows/gateway-rpc.md` |")
+    lines.append("| Watchdog behavior | `services/watchdog.py`, `docs/flows/watchdog-system.md` |")
+    lines.append("| Planner / phases | `routers/planner.py`, `docs/flows/planner-flow.md` |")
     lines.append("| Content-Pipeline | `routers/content.py`, `services/pipeline_sync.py` |")
-    lines.append("| SSE-Events | `services/sse.py`, `services/activity.py` |")
+    lines.append("| SSE events | `services/sse.py`, `services/activity.py` |")
     lines.append("| Auth/Tokens | `routers/auth.py`, `backend/app/auth.py` |")
-    lines.append("| Knowledge Base | `routers/memory.py` (Knowledge-Endpoints), `models/memory.py` |")
+    lines.append("| Knowledge Base | `routers/memory.py` (knowledge endpoints), `models/memory.py` |")
     lines.append("| Secrets/Encryption | `routers/secrets.py`, `services/encryption.py` |")
     lines.append("| Board Rules | `routers/tasks.py` (_enforce_board_rules), `models/board.py` |")
-    lines.append("| Frontend API Client | `lib/api.ts` — alle Pages die betroffene Endpoints nutzen pruefen |")
-    lines.append("| Frontend Types | `lib/types.ts` — alle Components die betroffene Interfaces nutzen pruefen |")
-    lines.append("| Frontend State | `lib/store.ts` — Sidebar, Board-Context, Notifications |")
+    lines.append("| Frontend API Client | `lib/api.ts` — check all pages that use the affected endpoints |")
+    lines.append("| Frontend Types | `lib/types.ts` — check all components that use the affected interfaces |")
+    lines.append("| Frontend State | `lib/store.ts` — sidebar, board context, notifications |")
     lines.append("")
 
     return "\n".join(lines)

@@ -76,10 +76,9 @@ _PROVIDER_ERROR_RE = re.compile(
     re.IGNORECASE,
 )
 
-#: Preview flush throttle, same numbers as bridge.run_acp_once: one line per
+#: Preview flush pace: ``acp_chat_events.PREVIEW_INTERVAL_S`` /
+#: ``preview_flush_due``, shared with bridge.run_acp_once — one line per
 #: chunk is pointless I/O for a replace-me slot.
-_PREVIEW_GROWTH_CHARS = 200
-_PREVIEW_INTERVAL_S = 0.25
 
 _STATE_VERSION = 1
 
@@ -1421,6 +1420,9 @@ class ChatSession:
         self._mapper.begin_turn()
         self._full_text = []
         self._throttle = {"chars": -10 ** 9, "at": time.monotonic(), "pending": None}
+        # The preview file holds the running turn only (see begin_turn).
+        if self._preview is not None:
+            self._preview.begin_turn()
         # Where omp's own file of this session ended when the job was
         # claimed: what omp writes after it is this turn (S1-R6).
         with self._lock:
@@ -1636,9 +1638,7 @@ class ChatSession:
                     self._emit_preview([entry])
                     continue
                 body = entry.get("content") or ""
-                grew = len(body) - self._throttle["chars"] > _PREVIEW_GROWTH_CHARS
-                elapsed = time.monotonic() - self._throttle["at"] >= _PREVIEW_INTERVAL_S
-                if grew or elapsed:
+                if acp_chat_events.preview_flush_due(self._throttle, time.monotonic()):
                     self._throttle["chars"] = len(body)
                     self._throttle["at"] = time.monotonic()
                     self._throttle["pending"] = None

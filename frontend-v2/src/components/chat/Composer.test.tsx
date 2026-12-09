@@ -157,10 +157,10 @@ describe("Composer", () => {
         state={mkState("working")}
         onSend={vi.fn()}
         onStop={vi.fn()}
-        prefill={{ text: "mach danach noch X", at: 1 }}
+        prefill={{ text: "do X afterwards as well", at: 1 }}
       />
     );
-    expect(screen.getByPlaceholderText(/Message the agent/)).toHaveValue("mach danach noch X");
+    expect(screen.getByPlaceholderText(/Message the agent/)).toHaveValue("do X afterwards as well");
   });
 
   it("shows a disabled ghost Send when the agent is idle and the input is empty", () => {
@@ -223,8 +223,8 @@ describe("Composer", () => {
   });
 
   it("does NOT change readable agents: idle cli-bridge keeps the ghost Send", () => {
-    // Sabotage-Gegenprobe zum Fix: paneObservable=true (Default) darf sich exakt
-    // wie vorher verhalten, sonst haetten wir den Stop app-weit eingeschaltet.
+    // Sabotage counter-check for the fix: paneObservable=true (default) must behave
+    // exactly as before, otherwise we would have enabled the stop app-wide.
     render(
       <Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} paneObservable />
     );
@@ -276,11 +276,11 @@ describe("Composer", () => {
     const user = userEvent.setup();
     const onSend = vi.fn();
     render(<Composer agentId="a1" usage={null} state={mkState("working")} onSend={onSend} onStop={vi.fn()} />);
-    await user.type(screen.getByPlaceholderText(/Message the agent/), "auch mitten im Zug{Enter}");
+    await user.type(screen.getByPlaceholderText(/Message the agent/), "also in the middle of a turn{Enter}");
 
     // Wave-review M-9 was the mismatch between a hidden button and a working
     // Enter; both paths now agree.
-    expect(onSend).toHaveBeenCalledWith("auch mitten im Zug");
+    expect(onSend).toHaveBeenCalledWith("also in the middle of a turn");
   });
 
   it('keeps the "Interrupt (ESC)" tooltip on the Stop face', () => {
@@ -686,6 +686,28 @@ describe("Composer", () => {
       expect(screen.queryByRole("button", { name: /kimi-code/ })).not.toBeInTheDocument();
     });
 
+    it("a further chat without a session model names the chat's own model, never \"—\" (operator finding 29.11.2026)", () => {
+      // The record stream of a further chat carries no usage and no
+      // capabilities; the pair's model comes from MC (record row / agent).
+      render(
+        <Composer agentId="a1" usage={null} capabilities={null} boundModel="GLM-5.3-Flash-EXL3" boxName="Box A" modelReadOnly state={null} onSend={vi.fn()} onStop={vi.fn()} />
+      );
+      const chip = screen.getByTestId("model-chip-static");
+      expect(chip).toHaveTextContent(/^GLM-5.3-Flash-EXL3$/);
+      // The box lives in the tooltip — the line under the composer is gone.
+      expect(chip).toHaveAttribute("title", "GLM-5.3-Flash-EXL3 · Box A");
+      // No dropdown of Claude aliases in a chat that reports no model list:
+      // a pick would type "/model …" into the wrong harness.
+      expect(screen.queryByTestId("model-chip")).toBeNull();
+    });
+
+    it("the session's own model still wins over the bound one", () => {
+      render(
+        <Composer agentId="a1" usage={mkUsage({ model: "kimi-code/k3", effort: null })} capabilities={FOREIGN} boundModel="other" state={null} onSend={vi.fn()} onStop={vi.fn()} />
+      );
+      expect(screen.getByTestId("model-chip-static")).toHaveTextContent(/^k3$/);
+    });
+
     it("keeps a long model name on one line (truncated, full name in the tooltip)", () => {
       // P3 live finding at 390 px: next to context ring + mode chip the
       // model chip wrapped onto two lines.
@@ -753,7 +775,7 @@ describe("Composer", () => {
         <Composer agentId="a1" usage={mkUsage({ effort: "medium" })} capabilities={CAPS6} state={null} onSend={vi.fn()} onStop={vi.fn()} />
       );
       await user.click(screen.getByTestId("effort-chip"));
-      // Vorschau verschieben, dann daneben klicken: nichts darf gesendet werden.
+      // Move the preview, then click next to it: nothing may be sent.
       fireEvent.change(screen.getByTestId("effort-slider"), { target: { value: "5" } });
       await user.click(screen.getByPlaceholderText(/Message the agent/));
       expect(screen.queryByTestId("effort-slider")).not.toBeInTheDocument();
@@ -812,30 +834,30 @@ describe("Composer", () => {
       );
     }
 
-    /** Die Auswahl ist ein Schieberegler (Operator-Wunsch 18.08.2026): die
-     *  Stufen sind eine echte Reihenfolge, kein Sortiment. Getestet wird darum
-     *  ueber Position und angezeigten Wert, nicht ueber Listeneintraege. */
+    /** The selection is a slider (operator request 2026-08-18): the
+     *  levels are a real ordering, not an assortment. The test therefore goes
+     *  by position and displayed value, not by list entries. */
     const slider = () => screen.getByTestId("effort-slider") as HTMLInputElement;
     const shownLevel = () => screen.getByTestId("effort-slider-value").textContent;
 
-    /** Levels in Reihenfolge: der Regler wird Schritt fuer Schritt durchfahren
-     *  und der jeweils angezeigte Wert eingesammelt — genau das, was der
-     *  Bediener beim Ziehen sieht. Ohne Loslassen wird nichts gesendet. */
+    /** Levels in order: the slider is moved step by step
+     *  and the value shown each time is collected — exactly what the
+     *  operator sees while dragging. Nothing is sent without releasing. */
     const levelsInOrder = (levels: readonly string[]) =>
       levels.map((_, i) => {
         fireEvent.change(slider(), { target: { value: String(i) } });
         return shownLevel();
       });
 
-    /** Eine Stufe waehlen: ziehen (Vorschau) und loslassen (senden). */
+    /** Pick one level: drag (preview) and release (send). */
     const pick = (levels: readonly string[], level: string) => {
       fireEvent.change(slider(), { target: { value: String(levels.indexOf(level)) } });
       fireEvent.pointerUp(slider());
     };
 
     it("fills the gauge proportionally to the level — the bar IS the display", () => {
-      // Brain-Knopf nach Marks Vorbild (Claude-Desktop-App): keine Text-Stufe
-      // mehr, die Hoehe des gruenen Segments traegt die Information.
+      // Brain button modelled on the Claude desktop app: no text level
+      // any more, the height of the green segment carries the information.
       renderWithEffort("high"); // Index 2 von 6 -> (2+1)/6 = 50%
       expect(screen.getByTestId("effort-gauge-fill").style.height).toBe("50%");
     });
@@ -853,10 +875,10 @@ describe("Composer", () => {
     });
 
     it("offers the picker even before the session wrote its first usage event", () => {
-      // Operator-Befund 18.08.2026: Der Chip hing an usage?.effort. Eine frisch
-      // gestartete Session hat noch keines — der Effort war damit schlicht nicht
-      // schaltbar, obwohl der Agent es kann. Der persistierte Standard aus
-      // capabilities.effort traegt den Chip durch dieses Fenster.
+      // Operator finding 2026-08-18: the chip hung on usage?.effort. A freshly
+      // started session has none yet — so the effort simply could not be
+      // switched, although the agent can do it. The persisted default from
+      // capabilities.effort carries the chip through this window.
       render(
         <Composer
           agentId="a1"
@@ -886,11 +908,11 @@ describe("Composer", () => {
     });
 
     it("trusts a live status-line level over the last usage event (omp)", () => {
-      // Live-Befund 03.09.2026 an einem omp-Agenten: Shift+Tab-Wechsel stehen sofort
-      // in der Statuszeile, aber das letzte usage traegt noch die Stufe des
-      // VORIGEN Zugs. Nach Neuladen zeigte der Chip "high", der Pane sagte
-      // "low". Meldet das Backend effortLive, ist capabilities.effort juenger
-      // als jedes usage — und gewinnt.
+      // Live finding 2026-09-03 on an omp agent: Shift+Tab switches show up immediately
+      // in the status line, but the last usage still carries the level of the
+      // PREVIOUS turn. After a reload the chip showed "high", the pane said
+      // "low". If the backend reports effortLive, capabilities.effort is newer
+      // than any usage — and wins.
       render(
         <Composer
           agentId="a1"
@@ -910,8 +932,8 @@ describe("Composer", () => {
     });
 
     it("lets the running session override the persisted default", () => {
-      // max ist session-only und steht nie in settings.json — der Chip muss
-      // trotzdem max zeigen, sobald die Session es meldet.
+      // max is session-only and never appears in settings.json — the chip must
+      // still show max as soon as the session reports it.
       render(
         <Composer
           agentId="a1"
@@ -926,8 +948,8 @@ describe("Composer", () => {
     });
 
     it("stays hidden when the agent can neither switch nor report a level", () => {
-      // Gegenprobe: ohne jede Information darf KEIN Chip erscheinen — sonst
-      // behaupten wir bei Host-Agenten eine Stufe, die wir nicht kennen.
+      // Counter-check: with no information at all NO chip may appear — otherwise
+      // we would claim a level for host agents that we do not know.
       render(
         <Composer
           agentId="a1"
@@ -943,9 +965,9 @@ describe("Composer", () => {
     });
 
     it("renders Boss's chip in the same brain look, read-only with a filled gauge", () => {
-      // Boss-Shape seit 18.08.2026: das Backend liefert die Stufenleiter des
-      // Claude-Harness auch ohne Schaltrecht — vorher stand bei Boss das nackte
-      // Alt-Label "high" ohne Aktion (Operator-Befund).
+      // Boss shape since 2026-08-18: the backend delivers the level ladder of the
+      // Claude harness even without switch permission — before, Boss showed the bare
+      // legacy label "high" without an action (operator finding).
       render(
         <Composer
           agentId="a1"
@@ -958,20 +980,20 @@ describe("Composer", () => {
       );
       const chip = screen.getByTestId("effort-chip-static");
       expect(chip).toHaveAttribute("data-level", "high");
-      // Gleiche Proportion wie der schaltbare Chip: high = 3/6 = 50%.
+      // Same proportion as the switchable chip: high = 3/6 = 50%.
       expect(screen.getByTestId("effort-gauge-fill-static").style.height).toBe("50%");
-      // Read-only: kein interaktiver Chip, kein Regler aufrufbar.
+      // Read-only: no interactive chip, no slider callable.
       expect(screen.queryByTestId("effort-chip")).not.toBeInTheDocument();
       expect(screen.queryByTestId("effort-slider")).not.toBeInTheDocument();
     });
 
-    it("erklaert am Chip, WARUM der Regler fehlt, wenn das Modell keine Stufen kennt", () => {
-      // openclaude-Fall (19.08.2026): die CLI kennt /effort sehr wohl, aber das
-      // Modell des Agenten nicht — der Picker sagt es selbst
-      // ("Effort not supported for <modell>"). Vorher verschwand der Chip
-      // spurlos: keine Stufe, kein Regler, keine Erklaerung. Jetzt bleibt er
-      // sichtbar und traegt den Grund, sonst sucht der Operator den Fehler bei
-      // sich.
+    it("explains on the chip WHY the slider is missing when the model knows no levels", () => {
+      // openclaude case (2026-08-19): the CLI knows /effort perfectly well, but the
+      // agent's model does not — the picker says so itself
+      // ("Effort not supported for <model>"). Before, the chip vanished
+      // without a trace: no level, no slider, no explanation. Now it stays
+      // visible and carries the reason, otherwise the operator looks for the fault in
+      // their own setup.
       render(
         <Composer
           agentId="a1"
@@ -990,21 +1012,21 @@ describe("Composer", () => {
       const chip = screen.getByTestId("effort-chip-static");
       expect(chip).toHaveAttribute("data-reason", "model_no_effort");
       expect(chip.getAttribute("title")).toContain("qwen38-27b-unsloth-nvfp4");
-      // Keine Stufe bekannt -> leere Saeule. Nichts behaupten.
+      // No level known -> empty column. Claim nothing.
       expect(screen.getByTestId("effort-gauge-fill-static").style.height).toBe("0%");
       expect(screen.queryByTestId("effort-slider")).not.toBeInTheDocument();
     });
 
-    it("nennt bei einer fremden CLI den Harness als Grund, nicht die Runtime", () => {
-      // Gegenprobe: derselbe leere Chip-Zustand, ein anderer Grund — der Text
-      // darf nicht pauschal "Runtime hat kein Terminal" behaupten, wo die
-      // Runtime sehr wohl eines hat.
+    it("names the harness as the reason for a foreign CLI, not the runtime", () => {
+      // Counter-check: the same empty chip state, a different reason — the text
+      // must not blanket-claim "runtime has no terminal" where the
+      // runtime does have one.
       //
-      // Die Nutzlast ist EXAKT die, die das Backend fuer kimi/omp erzeugt
-      // (`_no_effort("foreign_harness")` -> leere Stufenliste). Die
-      // Vorfassung uebergab hier ["low","medium","high"] — eine Nutzlast, die
-      // es nie gibt; der Test segnete damit Verhalten ab, das nie lief,
-      // waehrend der Chip in Wahrheit gar nicht gerendert wurde.
+      // The payload is EXACTLY what the backend produces for kimi/omp
+      // (`_no_effort("foreign_harness")` -> empty level list). The
+      // earlier version passed ["low","medium","high"] here — a payload that
+      // never exists; the test thereby blessed behaviour that never ran,
+      // while the chip was in truth not rendered at all.
       render(
         <Composer
           agentId="a1"
@@ -1025,13 +1047,13 @@ describe("Composer", () => {
       const chip = screen.getByTestId("effort-chip-static");
       expect(chip.getAttribute("title")).toContain("/effort");
       expect(chip.getAttribute("title")).not.toMatch(/runtime/i);
-      // Ohne Stufenleiter bleibt die Saeule leer — nichts behaupten.
+      // Without a level ladder the column stays empty — claim nothing.
       expect(screen.getByTestId("effort-gauge-fill-static").style.height).toBe("0%");
     });
 
-    it("erklaert auch bei einer Runtime ohne Terminal, statt nichts zu zeigen", () => {
-      // Dritte Begruendung, ebenfalls mit leerer Stufenliste vom Backend
-      // (Hermes/Jarvis). Sie erreichte die Oberflaeche vorher nie.
+    it("also explains for a runtime without a terminal, instead of showing nothing", () => {
+      // Third reason, likewise with an empty level list from the backend
+      // (Hermes/Jarvis). It never reached the UI before.
       render(
         <Composer
           agentId="a1"
@@ -1054,7 +1076,7 @@ describe("Composer", () => {
       expect(chip.getAttribute("title")).toMatch(/terminal/i);
     });
 
-    describe("kopflose Agenten: Grund am gesperrten Chip (Hermes, 22.10.2026)", () => {
+    describe("headless agents: reason on the locked chip (22.10.2026)", () => {
       const lockedCaps = (reason: string, harness: string | null = null) => ({
         effortLevels: [],
         canSwitchEffort: false,
@@ -1067,19 +1089,19 @@ describe("Composer", () => {
       const en = (key: string, values?: Record<string, string>) =>
         `${key}${values ? JSON.stringify(values) : ""}`;
 
-      it("hat fuer jeden Grund-Code einen eigenen Text — keiner faellt auf den Terminal-Satz zurueck", () => {
+      it("has its own text for every reason code — none falls back to the terminal sentence", () => {
         expect(effortReasonText(lockedCaps("acp_state_missing"), null, en)).toBe("effortLockedStateMissing");
         expect(effortReasonText(lockedCaps("harness_no_effort", "hermes"), null, en)).toBe(
           'effortLockedHarnessNoEffort{"harness":"Hermes"}',
         );
-        // Ohne Harness-Schluessel (aelteres Backend): der allgemeine Satz, kein leerer Name.
+        // Without a harness key (older backend): the generic sentence, no empty name.
         expect(effortReasonText(lockedCaps("harness_no_effort"), null, en)).toBe(
           "effortLockedHarnessNoEffortGeneric",
         );
         expect(effortReasonText(lockedCaps("no_pane"), null, en)).toBe("effortLockedHint");
       });
 
-      it("nennt Hermes beim Namen, wenn der Harness keine Denkstufe anbietet", () => {
+      it("names Hermes when the harness offers no thinking level", () => {
         render(
           <Composer agentId="a1" usage={null} capabilities={lockedCaps("harness_no_effort", "hermes")}
             state={null} onSend={vi.fn()} onStop={vi.fn()} />,
@@ -1089,7 +1111,7 @@ describe("Composer", () => {
         expect(chip.getAttribute("title")).toBe("Hermes doesn't offer a thinking level.");
       });
 
-      it("sagt bei fehlender Zustandsdatei, dass der Agent noch nichts gemeldet hat", () => {
+      it("says, when the state file is missing, that the agent has not reported anything yet", () => {
         render(
           <Composer agentId="a1" usage={null} capabilities={lockedCaps("acp_state_missing")}
             state={null} onSend={vi.fn()} onStop={vi.fn()} />,
@@ -1099,7 +1121,7 @@ describe("Composer", () => {
         expect(title).not.toMatch(/terminal/i);
       });
 
-      it("zeigt den Grund beim Antippen (Handy kennt kein title) und schliesst mit Escape", async () => {
+      it("shows the reason on tap (phones have no title) and closes with Escape", async () => {
         const user = userEvent.setup();
         render(
           <Composer agentId="a1" usage={null} capabilities={lockedCaps("harness_no_effort", "hermes")}
@@ -1113,14 +1135,14 @@ describe("Composer", () => {
         await user.click(chip);
         expect(chip).toHaveAttribute("aria-expanded", "true");
         expect(screen.getByTestId("effort-reason")).toHaveTextContent("Hermes doesn't offer a thinking level.");
-        // Gesperrt bleibt gesperrt: kein Regler, nur der Satz.
+        // Locked stays locked: no slider, just the sentence.
         expect(screen.queryByTestId("effort-slider")).not.toBeInTheDocument();
 
         await user.keyboard("{Escape}");
         expect(screen.queryByTestId("effort-reason")).not.toBeInTheDocument();
       });
 
-      it("hat am Handy ein 44-px-Fingerziel (K11), am Desktop die alte Hoehe", () => {
+      it("has a 44-px finger target on the phone (K11), the old height on desktop", () => {
         render(
           <Composer agentId="a1" usage={null} capabilities={lockedCaps("acp_state_missing")}
             state={null} onSend={vi.fn()} onStop={vi.fn()} />,
@@ -1131,10 +1153,10 @@ describe("Composer", () => {
       });
     });
 
-    it("bleibt ohne Grund, ohne Stufen und ohne Wert unsichtbar", () => {
-      // Der Chip erscheint NUR, wenn es etwas zu zeigen gibt: eine Stufe, ein
-      // Schaltrecht oder eine Erklaerung. Liefert das Backend nichts davon
-      // (aeltere Fassung ohne Grund-Feld), bleibt er weg.
+    it("stays invisible without a reason, without levels and without a value", () => {
+      // The chip appears ONLY when there is something to show: a level, a
+      // switch permission or an explanation. If the backend delivers none of these
+      // (older version without a reason field), it stays away.
       render(
         <Composer
           agentId="a1"
@@ -1149,11 +1171,11 @@ describe("Composer", () => {
       expect(screen.queryByTestId("effort-chip")).not.toBeInTheDocument();
     });
 
-    it("nennt im Grund das GEMESSENE Modell, nicht das gerade angezeigte", () => {
-      // Die Effort-Messung liegt im Cache, das Modell-Label nicht. Ohne den
-      // Vorrang von `effortModel` stand nach einem Modellwechsel dort
-      // "Das Modell gpt-5.2-codex kennt keine Effort-Stufen" — eine falsche
-      // Aussage ueber ein Modell, das Stufen sehr wohl kennt.
+    it("names the MEASURED model in the reason, not the one currently displayed", () => {
+      // The effort measurement lives in the cache, the model label does not. Without the
+      // precedence of `effortModel`, after a model switch it said there
+      // "The model gpt-5.2-codex knows no effort levels" — a false
+      // statement about a model that knows levels perfectly well.
       render(
         <Composer
           agentId="a1"
@@ -1211,10 +1233,10 @@ describe("Composer", () => {
       renderWithEffort("high");
       await user.click(screen.getByTestId("effort-chip"));
 
-      // The real Claude Code 2.1.233 set — six levels, not three, und der
-      // Regler faehrt sie in genau dieser Reihenfolge ab.
+      // The real Claude Code 2.1.233 set — six levels, not three, and the
+      // slider walks through them in exactly this order.
       expect(slider()).toHaveAttribute("max", "5");
-      expect(shownLevel()).toBe("High"); // steht auf dem aktuellen Wert
+      expect(shownLevel()).toBe("High"); // sits on the current value
       expect(levelsInOrder(CAPS.effortLevels)).toEqual(CAPS.effortLevels.map(word));
     });
 
@@ -1403,9 +1425,9 @@ describe("Composer", () => {
     });
 
     it("lets the gauge breathe while the switch runs and pulses once when confirmed", async () => {
-      // design-dna: Bewegung mit Bedeutung. Der Wechsel dauert Sekunden (omp
-      // dreht bis zu 8x Shift+Tab) — die Saeule atmet, solange gewartet wird,
-      // und setzt sich mit einem kurzen Puls, sobald die CLI bestaetigt hat.
+      // design-dna: motion with meaning. The switch takes seconds (omp
+      // turns up to 8x Shift+Tab) — the column breathes while waiting,
+      // and settles with a short pulse as soon as the CLI has confirmed.
       let resolve: (() => void) | undefined;
       mockSetEffort.mockImplementation(() => new Promise<void>((r) => { resolve = () => r(); }));
       const user = userEvent.setup();
@@ -1419,7 +1441,7 @@ describe("Composer", () => {
       resolve?.();
       await waitFor(() => expect(screen.getByTestId("effort-gauge-fill")).toHaveAttribute("data-settled", "true"));
       expect(screen.getByTestId("effort-gauge-fill")).toHaveAttribute("data-pending", "false");
-      // Der Puls ist einmalig: nach seiner Dauer ist der Marker wieder weg.
+      // The pulse is one-off: after its duration the marker is gone again.
       await waitFor(
         () => expect(screen.getByTestId("effort-gauge-fill")).toHaveAttribute("data-settled", "false"),
         { timeout: 1500 },
@@ -1530,8 +1552,8 @@ describe("Composer", () => {
       // size is off the documented ramp, so this catches the next off-ramp step
       // too — and leaves no literal off-ramp size in the file to grep for.
       const arbitraryFontSize = /text-\[\d+px\]/;
-      // Der Effort-Knopf ist seit dem Brain-Umbau Icon+Saeule ohne Text —
-      // die Mono-Stufen-Regel greift nur noch fuer textführende Chips.
+      // Since the brain rework the effort button is icon+column without text —
+      // the mono-level rule now only applies to text-bearing chips.
       const modelChip = screen.getByRole("button", { name: /claude-sonnet-4-6/ }).className;
       expect(modelChip).toContain("text-xs");
       expect(modelChip).not.toMatch(arbitraryFontSize);
@@ -1821,7 +1843,7 @@ describe("Composer", () => {
     it("lists everything the harness reports, built-ins and skills alike", async () => {
       const user = userEvent.setup();
       withCommands([
-        { name: "clear", description: "Verlauf löschen" },
+        { name: "clear", description: "Verlauf löschen" }, // lang-de-ok
         { name: "/mc-tdd", description: "TDD-Skill" },
         { name: "mc-verify" },
       ]);
@@ -1943,10 +1965,10 @@ describe("Composer", () => {
     });
 
     it("renders no rows for a list of blanks — and never the static Claude list", async () => {
-      // Seit dem Harness-Gate (18.08.2026) ist eine gemeldete-aber-unbrauchbare
-      // Liste KEIN Grund mehr, auf die statischen Claude-Kommandos zu fallen:
-      // fuer eine fremde CLI (kimi, omp) waeren die ein falsches Versprechen.
-      // Nur ein FEHLENDES Feld (aelteres Backend) faellt noch zurueck.
+      // Since the harness gate (2026-08-18) a reported-but-unusable
+      // list is NO reason any more to fall back to the static Claude commands:
+      // for a foreign CLI (kimi, omp) those would be a false promise.
+      // Only a MISSING field (older backend) still falls back.
       const user = userEvent.setup();
       withCommands([{ name: "" }, { name: "   " }]);
       await user.type(screen.getByPlaceholderText(/Message the agent/), "/");
@@ -2035,17 +2057,17 @@ describe("Composer", () => {
   });
 
   /* ────────────────────────────────────────────────────────────────────────
-   * Review 20.08.2026 — Befund 7: capabilities.effort wurde nach einem
-   * Wechsel nie aufgefrischt. `capabilities` kommt aus historyQuery.data und
-   * wird nur bei `session_changed` neu geholt; `selectEffort` macht bewusst
-   * keine optimistische Umbenennung. Frische Sitzung ohne usage-Ereignis:
-   * Chip steht auf 'medium', der Operator zieht auf 'xhigh', das Backend
-   * bestaetigt — und der Chip blieb die GANZE Sitzung auf 'medium' (ein
-   * ruhender Agent schickt evtl. nie ein usage). Schlimmer: der Weg ZURUECK
-   * auf 'medium' wurde von `if (level === currentEffort) return;` stumm
-   * verschluckt.
+   * Review 2026-08-20 — finding 7: capabilities.effort was never refreshed
+   * after a switch. `capabilities` comes from historyQuery.data and
+   * is only refetched on `session_changed`; `selectEffort` deliberately makes
+   * no optimistic rename. Fresh session without a usage event:
+   * the chip stands on 'medium', the operator drags to 'xhigh', the backend
+   * confirms — and the chip stayed on 'medium' for the WHOLE session (an
+   * idle agent may never send a usage). Worse: the way BACK
+   * to 'medium' was silently swallowed by `if (level === currentEffort) return;`.
+   *
    * ──────────────────────────────────────────────────────────────────────── */
-  describe("effort chip nach einem bestaetigten Wechsel", () => {
+  describe("effort chip after a confirmed switch", () => {
     const CAPS_MED = {
       effortLevels: ["low", "medium", "high", "xhigh", "max", "ultracode"],
       canSwitchEffort: true,
@@ -2059,7 +2081,7 @@ describe("Composer", () => {
       fireEvent.pointerUp(slider);
     };
 
-    it("zeigt die vom Backend bestaetigte Stufe und laesst den Weg zurueck zu", async () => {
+    it("shows the level confirmed by the backend and allows the way back", async () => {
       render(
         <Composer agentId="a1" usage={null} capabilities={CAPS_MED} state={null} onSend={vi.fn()} onStop={vi.fn()} />
       );
@@ -2069,29 +2091,29 @@ describe("Composer", () => {
       await waitFor(() => expect(chipLevel()).toBe("xhigh"));
       expect(mockSetEffort).toHaveBeenCalledWith("a1", "xhigh");
 
-      // Und zurueck: darf NICHT stumm verschluckt werden.
+      // And back: must NOT be swallowed silently.
       await pick("1"); // medium
       await waitFor(() => expect(mockSetEffort).toHaveBeenCalledTimes(2));
       expect(mockSetEffort).toHaveBeenLastCalledWith("a1", "medium");
       await waitFor(() => expect(chipLevel()).toBe("medium"));
     });
 
-    it("laesst ein spaeteres usage-Ereignis wieder gewinnen", async () => {
+    it("lets a later usage event win again", async () => {
       const { rerender } = render(
         <Composer agentId="a1" usage={null} capabilities={CAPS_MED} state={null} onSend={vi.fn()} onStop={vi.fn()} />
       );
       await pick("3");
       await waitFor(() => expect(chipLevel()).toBe("xhigh"));
 
-      // Der naechste Zug meldet, was der Agent WIRKLICH faehrt — das gewinnt
-      // immer, auch gegen unsere eigene Bestaetigung.
+      // The next turn reports what the agent REALLY runs — that always wins,
+      // even against our own confirmation.
       rerender(
         <Composer agentId="a1" usage={mkUsage({ effort: "low" })} capabilities={CAPS_MED} state={null} onSend={vi.fn()} onStop={vi.fn()} />
       );
       expect(chipLevel()).toBe("low");
     });
 
-    it("vergisst die Bestaetigung beim Agentenwechsel", async () => {
+    it("forgets the confirmation on agent switch", async () => {
       const { rerender } = render(
         <Composer agentId="a1" usage={null} capabilities={CAPS_MED} state={null} onSend={vi.fn()} onStop={vi.fn()} />
       );
@@ -2104,7 +2126,7 @@ describe("Composer", () => {
       await waitFor(() => expect(chipLevel()).toBe("medium"));
     });
 
-    it("uebernimmt nichts, wenn das Backend den Wechsel abgelehnt hat", async () => {
+    it("takes nothing over when the backend rejected the switch", async () => {
       mockSetEffort.mockRejectedValueOnce(new Error("kaputt"));
       render(
         <Composer agentId="a1" usage={null} capabilities={CAPS_MED} state={null} onSend={vi.fn()} onStop={vi.fn()} />
@@ -2118,7 +2140,7 @@ describe("Composer", () => {
 
 
 // ══════════════════════════════════════════════════════════════════════════
-// Anhänge — Knopf, Einfügen, Ziehen (Operator-Wunsch 19.08.2026)
+// Attachments — button, paste, drag (operator request 2026-08-19)
 // ══════════════════════════════════════════════════════════════════════════
 
 function mkFile(name = "foto.png", type = "image/png") {
@@ -2126,9 +2148,9 @@ function mkFile(name = "foto.png", type = "image/png") {
 }
 
 function mkAttachment(over: Partial<ChatAttachment> = {}): ChatAttachment {
-  // So, wie der Endpunkt antwortet: Anhaenge liegen als AGENTEN-Referenzen
-  // (reference_files.agent_id), und root/subpath kommen mit, damit das UI sie
-  // nicht aus dem absoluten Pfad zurueckrechnen muss.
+  // As the endpoint answers: attachments are stored as AGENT references
+  // (reference_files.agent_id), and root/subpath come along so the UI does
+  // not have to compute them back from the absolute path.
   return {
     path: "/Users/x/.mc/references/agent/11111111-1111-1111-1111-111111111111/ab12-foto.png",
     name: "foto.png",
@@ -2140,18 +2162,18 @@ function mkAttachment(over: Partial<ChatAttachment> = {}): ChatAttachment {
   };
 }
 
-describe("Composer — Anhänge", () => {
+describe("Composer — attachments", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUpload.mockResolvedValue(mkAttachment());
   });
 
-  it("zeigt den Anhängen-Knopf links in der Steuerzeile", () => {
+  it("shows the attachments button on the left of the control row", () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
     expect(screen.getByLabelText("Attach file")).toBeTruthy();
   });
 
-  it("lädt eine gewählte Datei hoch und zeigt eine Kachel", async () => {
+  it("uploads a chosen file and shows a tile", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
     const input = screen.getByTestId("attachment-input") as HTMLInputElement;
@@ -2162,7 +2184,7 @@ describe("Composer — Anhänge", () => {
     expect(screen.getByText("foto.png")).toBeTruthy();
   });
 
-  it("nimmt ein Bild aus der Zwischenablage an (Marks Screenshot-Weg)", async () => {
+  it("accepts an image from the clipboard (the operator's screenshot route)", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
     const textarea = screen.getByRole("textbox");
@@ -2171,7 +2193,7 @@ describe("Composer — Anhänge", () => {
     await waitFor(() => expect(mockUpload).toHaveBeenCalled());
   });
 
-  it("nimmt eine gezogene Datei an", async () => {
+  it("accepts a dragged file", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
     const zone = screen.getByTestId("composer-dropzone");
@@ -2180,7 +2202,7 @@ describe("Composer — Anhänge", () => {
     await waitFor(() => expect(mockUpload).toHaveBeenCalled());
   });
 
-  it("hängt den Pfad an die Nachricht an", async () => {
+  it("appends the path to the message", async () => {
     const onSend = vi.fn();
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
 
@@ -2197,7 +2219,7 @@ describe("Composer — Anhänge", () => {
     expect(sent).toContain(mkAttachment().path);
   });
 
-  it("kann ohne Text gesendet werden, wenn ein Anhang dranhängt", async () => {
+  it("can be sent without text when an attachment is attached", async () => {
     const onSend = vi.fn();
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={onSend} onStop={vi.fn()} />);
 
@@ -2209,7 +2231,7 @@ describe("Composer — Anhänge", () => {
     expect(onSend).toHaveBeenCalled();
   });
 
-  it("leert die Kacheln nach dem Senden", async () => {
+  it("clears the tiles after sending", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
     fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [mkFile()] } });
@@ -2220,7 +2242,7 @@ describe("Composer — Anhänge", () => {
     await waitFor(() => expect(screen.queryByTestId("attachment-tile")).toBeNull());
   });
 
-  it("lässt eine Kachel einzeln entfernen", async () => {
+  it("lets a tile be removed individually", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
     fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [mkFile()] } });
@@ -2231,7 +2253,7 @@ describe("Composer — Anhänge", () => {
     await waitFor(() => expect(screen.queryByTestId("attachment-tile")).toBeNull());
   });
 
-  it("meldet einen abgelehnten Upload sichtbar statt still", async () => {
+  it("reports a rejected upload visibly instead of silently", async () => {
     mockUpload.mockRejectedValue(new Error("Die Datei ist 31.0 MB — maximal 25 MB pro Anhang."));
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
@@ -2242,7 +2264,7 @@ describe("Composer — Anhänge", () => {
     expect(screen.queryByTestId("attachment-tile")).toBeNull();
   });
 
-  it("nimmt jeden Dateityp an — die CLI entscheidet, nicht das UI", async () => {
+  it("accepts any file type — the CLI decides, not the UI", async () => {
     mockUpload.mockResolvedValue(mkAttachment({ name: "clip.mov", isImage: false }));
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
 
@@ -2253,7 +2275,7 @@ describe("Composer — Anhänge", () => {
     await waitFor(() => expect(screen.getByText("clip.mov")).toBeTruthy());
   });
 
-  it("erlaubt mehrere Anhänge gleichzeitig", async () => {
+  it("allows several attachments at once", async () => {
     mockUpload
       .mockResolvedValueOnce(mkAttachment({ name: "a.png", path: "/p/a.png" }))
       .mockResolvedValueOnce(mkAttachment({ name: "b.png", path: "/p/b.png" }));
@@ -2299,8 +2321,8 @@ describe("Composer — long pasted text becomes a file", () => {
 
   it("measures UTF-8 bytes, not characters", async () => {
     render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
-    // 16384 characters, but 32768 bytes: "ä" is two bytes in UTF-8.
-    pasteText(screen.getByRole("textbox"), "ä".repeat(16 * 1024));
+    // 16384 characters, but 32768 bytes: a-umlaut is two bytes in UTF-8.
+    pasteText(screen.getByRole("textbox"), "ä".repeat(16 * 1024)); // lang-de-ok
     await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
   });
 

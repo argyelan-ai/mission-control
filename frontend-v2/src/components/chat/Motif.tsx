@@ -1,20 +1,20 @@
 "use client";
 
 /**
- * Motif — das gezeichnete Herkunfts-Zeichen einer Ereignis-Karte.
+ * Motif - the drawn origin mark of an event card.
  *
- * Kein Icon, kein Emoji: vier kleine Canvas-Motive in MC-Blau, je eines pro
- * Herkunft (Abnahme durch den Operator am 04.09.2026, Artefakt „Motive"):
+ * No icon, no emoji: four small canvas motifs in MC blue, one per
+ * origin (approved by the operator on 2026-09-04, artifact "Motifs"):
  *
- *   woge  — fluessiger Ring          → Auftrag
- *   strom — drei steigende Datenspalten → Hinweis / zugestellte Nachricht
- *   iris  — gegenlaeufige HUD-Boegen  → Rueckmeldung eines Teamkollegen
- *   kern  — Kern mit zwei Bahnen      → System
+ *   woge  - fluid ring                 -> job
+ *   strom - three rising data columns  -> notice / delivered message
+ *   iris  - counter-rotating HUD arcs  -> feedback from a teammate
+ *   kern  - core with two orbits       -> system
  *
- * Bewegung nur, solange das Ereignis „lebt" (der Agent arbeitet gerade daran);
- * danach steht das Motiv still und etwas gedimmter — Blau bleibt. Unter
- * `prefers-reduced-motion` laeuft nie eine Schleife: dann ist die ruhige
- * Fassung die einzige.
+ * Motion only while the event is "alive" (the agent is working on it right now);
+ * afterwards the motif stands still and slightly dimmer - blue remains. Under
+ * `prefers-reduced-motion` no loop ever runs: then the calm
+ * version is the only one.
  */
 import { useEffect, useRef } from "react";
 import { useTheme } from "@/lib/theme";
@@ -33,10 +33,10 @@ export function motifForSource(kind: MessageSourceKind): MotifKind {
     case "teammate":
       return "iris";
     case "system":
-    // Eine Fehlerzeile traegt ihre eigene Karte (ChatErrorCard) und kommt hier
-    // nie an; der Zweig haelt den Schalter nur vollstaendig.
+    // An error line carries its own card (ChatErrorCard) and never arrives
+    // here; the branch only keeps the switch exhaustive.
     case "error":
-    // Ebenso der Hinweis (ChatNoticeCard) und der Wechsel (SwitchCard).
+    // Likewise the notice (ChatNoticeCard) and the switch (SwitchCard).
     case "notice":
     case "switch":
       return "kern";
@@ -240,17 +240,17 @@ function prefersReducedMotion(): boolean {
 
 interface MotifProps {
   kind: MotifKind;
-  /** Bewegt sich nur, solange das Ereignis lebt. */
+  /** Moves only while the event is alive. */
   live: boolean;
-  /** CSS-Kantenlaenge in px; gezeichnet wird in Geraete-Pixeln. */
+  /** CSS edge length in px; drawing happens in device pixels. */
   size: number;
   className?: string;
 }
 
 export function Motif({ kind, live, size, className }: MotifProps) {
   const ref = useRef<HTMLCanvasElement>(null);
-  // Einmal beim Einhaengen gelesen — wer die Einstellung umschaltet, laedt
-  // ohnehin neu; ein Listener pro Karte waere mehr Maschinerie als Nutzen.
+  // Read once on mount - whoever toggles the setting reloads
+  // anyway; a listener per card would be more machinery than benefit.
   const reduced = useRef<boolean | null>(null);
   if (reduced.current === null) reduced.current = prefersReducedMotion();
   const on = live && !reduced.current;
@@ -260,8 +260,8 @@ export function Motif({ kind, live, size, className }: MotifProps) {
     const cvs = ref.current;
     if (!cvs) return;
     const ctx = cvs.getContext("2d");
-    // jsdom (und ein Browser ohne 2D-Kontext) liefert null: dann bleibt die
-    // Flaeche leer, die Karte funktioniert trotzdem.
+    // jsdom (and a browser without a 2D context) returns null: then the
+    // surface stays empty, the card works anyway.
     if (!ctx) return;
     const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
     const w = Math.round(size * dpr);

@@ -95,7 +95,7 @@ def test_build_live_transport_defaults(monkeypatch):
     assert kwargs["delegation"] == "responses"
     # Backend model = GPTLiveModel's own "Fast mode" default (gpt-5.6-luna),
     # NOT the frontier reasoning model (gpt-5.5) — latency tuning after
-    # Mark's first call showed 16s round trips with the reasoning model.
+    # The operator's first call showed 16s round trips with the reasoning model.
     opts = kwargs["responses_options"]
     assert opts["model"] == "gpt-5.6-luna"
     assert opts["reasoning"] == {"effort": "low"}
@@ -235,7 +235,7 @@ def test_forced_realtime_fallback_ignores_model_name_signal(monkeypatch):
 def test_live_voice_instructions_short_and_style_only():
     from jarvis_core.persona import build_live_voice_instructions
 
-    text = build_live_voice_instructions(operator_name="Mark")
+    text = build_live_voice_instructions(operator_name="TestOperator")
     assert "WORAUF DU REAGIERST" not in text
     assert "create_task" not in text
     # Budget widened from ~150 to ~300 words when the naturalness/tone rules
@@ -259,7 +259,7 @@ def test_live_voice_instructions_stop_on_interrupt():
 
 
 def test_live_voice_instructions_naturalness_cues():
-    """Mark: 'soll auch lachen, natürlich wirken wie ChatGPT' — laughter,
+    """Operator wish: 'should also laugh, sound natural like ChatGPT' — laughter,
     backchannels, and pitch/pace variation must be explicit in the prompt
     (no dedicated GPT-Live protocol field for this exists — checked the PR's
     gpt_live_types.py/gpt_live_model.py: only `voice` name/id, no

@@ -1,11 +1,11 @@
 /**
- * Hinweiskarte im Chat (Vorfall 19.10.2026, omp-Agent nach Runtime-Wechsel).
+ * Notice card in the chat (incident 2026-10-19, omp agent after a runtime switch).
  *
- * Der Chat-Daemon pinnte jede neue Sitzung auf das alte, von der Runtime
- * nicht mehr angebotene Modell. Jetzt nimmt er das aktuelle und schreibt eine
- * `chat_notice`-Zeile — die muss als eigene, ruhige Warnkarte erscheinen
- * (nicht als rote Fehlerkarte, nicht als neutrale Rueckmeldung) und den Satz
- * mit beiden Modellnamen in der Sprache des Operators zeigen.
+ * The chat daemon pinned every new session to the old model that the runtime
+ * no longer offers. Now it takes the current one and writes a
+ * `chat_notice` line — it must appear as its own, quiet warning card
+ * (not as a red error card, not as a neutral acknowledgement) and show the sentence
+ * with both model names in the operator's language.
  */
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -45,12 +45,30 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
     expect(screen.queryByTestId("event-card")).not.toBeInTheDocument();
   });
 
-  it("uses the warning tone of the Signal palette, not the error red", () => {
+  it("a notice that changes what runs carries ONE small warning dot — never a frame or the error red", () => {
     render(<ChatMessage ev={mkNotice()} />);
 
     const card = screen.getByTestId("chat-notice-card");
-    expect(card.style.border).toContain(C.warning);
-    expect(card.style.border).not.toContain(C.error);
+    expect(card.style.border).toBe("");
+    expect(card.style.background).toBe("");
+    expect(screen.getByTestId("chat-notice-card-dot").style.background).toBe(C.warning);
+    expect(card.innerHTML).not.toContain(C.error);
+  });
+
+  it("is a centred hairline divider (chat elements redesign 01.12.2026): line, phrase, line — no box", () => {
+    render(<ChatMessage ev={mkNotice({ notice: { code: "new_conversation" }, source: { kind: "notice", title: "new_conversation" } })} />);
+
+    const card = screen.getByTestId("chat-notice-card");
+    const line = screen.getByTestId("chat-notice-card-line");
+    // hairline · phrase · hairline
+    expect(line.children).toHaveLength(3);
+    expect(line.firstElementChild).toHaveClass("h-px");
+    expect(line.lastElementChild).toHaveClass("h-px");
+    expect(card.className).not.toMatch(/rounded|border/);
+    // A new conversation is no warning: no dot at all.
+    expect(screen.queryByTestId("chat-notice-card-dot")).not.toBeInTheDocument();
+    // The label is plain muted text now, not a framed pill.
+    expect(screen.getByTestId("chat-notice-label").style.border).toBe("");
   });
 
   it("shows the English label and sentence with both model names", () => {
@@ -70,7 +88,7 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
       values?: Record<string, string>
     ) => string;
     expect(tDe("notice.model_fallback", { previous: "OLD-1", current: "NEW-2" })).toBe(
-      "Das zuvor gewählte Modell OLD-1 ist nicht mehr verfügbar — es wird NEW-2 verwendet."
+      "Das zuvor gewählte Modell OLD-1 ist nicht mehr verfügbar — es wird NEW-2 verwendet." // lang-de-ok: asserts German UI text from de.json
     );
     expect(tDe("notice.model_fallbackLabel")).toBe("Modell gewechselt");
   });
@@ -97,7 +115,7 @@ describe("Chat-Hinweiskarte (model_fallback)", () => {
    only a code. Before S1-R7 the card translated a sentence only together
    with `previous` + `current`, so these showed the daemon's English text
    under a German label — two languages in one card (K10). */
-describe("Chat-Hinweiskarte — Saetze ohne Werte (S1-R7)", () => {
+describe("Chat notice card — sentences without values (S1-R7)", () => {
   const tDe = () =>
     createTranslator({ locale: "de", messages: de, namespace: "chat" }) as unknown as (key: string) => string;
 
@@ -119,9 +137,9 @@ describe("Chat-Hinweiskarte — Saetze ohne Werte (S1-R7)", () => {
     expect(screen.getByTestId("chat-notice-text")).toHaveTextContent(
       "After the restart it was unclear which conversation was open. Earlier conversations are kept."
     );
-    expect(tDe()("notice.chat_started_freshLabel")).toBe("Neues Gespräch begonnen");
+    expect(tDe()("notice.chat_started_freshLabel")).toBe("Neues Gespräch begonnen"); // lang-de-ok: asserts German UI text from de.json
     expect(tDe()("notice.chat_started_fresh")).toBe(
-      "Nach dem Neustart war nicht klar, welches Gespräch offen war. Frühere Gespräche bleiben gespeichert."
+      "Nach dem Neustart war nicht klar, welches Gespräch offen war. Frühere Gespräche bleiben gespeichert." // lang-de-ok: asserts German UI text from de.json
     );
   });
 
@@ -175,7 +193,7 @@ describe("Chat-Hinweiskarte — Saetze ohne Werte (S1-R7)", () => {
    The daemon now writes `chat_notice` `new_conversation` as the first line
    of every conversation that replaces another (`previous`/`current` = the
    two session ids). The card says when: the clock time of the line. */
-describe("Chat-Hinweiskarte — neues Gespräch (Vorfall 21.10.2026)", () => {
+describe("Chat notice card — new conversation (incident 2026-10-21)", () => {
   // A local clock time, so the test reads the same in every time zone.
   const at = new Date(2026, 9, 21, 17, 7, 46);
   const tDe = () =>
@@ -213,8 +231,8 @@ describe("Chat-Hinweiskarte — neues Gespräch (Vorfall 21.10.2026)", () => {
     expect(card).not.toHaveTextContent("01a2-new");
     expect(screen.queryByTestId("chat-error-card")).not.toBeInTheDocument();
 
-    expect(tDe()("notice.new_conversationLabel")).toBe("Neues Gespräch begonnen");
-    expect(tDe()("notice.new_conversation")).toBe("Das vorherige Gespräch ist gespeichert.");
+    expect(tDe()("notice.new_conversationLabel")).toBe("Neues Gespräch begonnen"); // lang-de-ok: asserts German UI text from de.json
+    expect(tDe()("notice.new_conversation")).toBe("Das vorherige Gespräch ist gespeichert."); // lang-de-ok: asserts German UI text from de.json
   });
 
   it("names the day too when the conversation began on another day — in the app's one clock format", () => {

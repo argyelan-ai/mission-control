@@ -915,7 +915,7 @@ _LIVE_COLLAPSED_ECHO_PANE = (
     "MARKER-GROK-9313: Zweiter Zustelltest. Bitte kurz bestaetigen. …\n"
     "◆ user_prompt_submit  [hooks: 1]\n"
     "◆ Thought for 0.1s\n"
-    "Bestätigt: MARKER-GROK-9313 erhalten.                              10:44 PM\n"
+    "Bestätigt: MARKER-GROK-9313 erhalten.                              10:44 PM\n"  # lang-de-ok: recorded pane text
     "Turn completed in 3.6s.\n"
     "╭──────────…──────╮\n"
     "│ ❯                │\n"

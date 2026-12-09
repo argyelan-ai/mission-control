@@ -6,7 +6,7 @@ call Telegram directly from neutral code:
   * a task reaches ``done``  -> the channel marks its room done
     (Telegram: rename to ``✓ …`` + close the thread),
   * the daily janitor tick   -> long-finished rooms are removed
-    (Marks Regel: 30 Tage).
+    (operator's rule: 30 days).
 
 Both fan out over the ACTIVE channels here, so ``task_lifecycle``, ``tasks``,
 ``agent_task_status`` and ``main``'s purge loop no longer know a channel by
@@ -30,35 +30,35 @@ logger = logging.getLogger("mc.chat_rooms")
 
 
 async def handle_task_done(session: AsyncSession, task) -> None:
-    """Ein Task ist ``done`` — jeder aktive Kanal raeumt seinen Raum auf."""
+    """A task is ``done`` — every active channel cleans up its room."""
     try:
         adapters = enabled_chat_adapters()
-    except Exception as e:  # noqa: BLE001 — nie den Task-Abschluss kippen
-        logger.warning("chat_rooms.handle_task_done: Kanalauswahl fehlgeschlagen: %s", e)
+    except Exception as e:  # noqa: BLE001 — never break the task completion
+        logger.warning("chat_rooms.handle_task_done: channel selection failed: %s", e)
         return
     for adapter in adapters:
         try:
             await adapter.handle_task_done(session, task)
-        except Exception as e:  # noqa: BLE001 — nie den Task-Abschluss kippen
+        except Exception as e:  # noqa: BLE001 — never break the task completion
             logger.warning(
-                "chat_rooms.handle_task_done via %s fehlgeschlagen: %s", adapter.key, e
+                "chat_rooms.handle_task_done via %s failed: %s", adapter.key, e
             )
 
 
 async def purge_rooms_tick(older_than_days: int = 30) -> int:
-    """Ein Purge-Lauf des taeglichen Jobs ueber alle aktiven Kanaele.
+    """One purge run of the daily job over all active channels.
 
-    Gibt die Gesamtzahl entfernter Raeume zurueck; schluckt jeden Fehler — der
-    Job darf nie sterben, und kein aktiver Kanal ist einfach 0."""
+    Returns the total number of removed rooms; swallows every error — the
+    job must never die, and no active channel is simply 0."""
     try:
         adapters = enabled_chat_adapters()
-    except Exception as e:  # noqa: BLE001 — der periodische Job darf nie sterben
-        logger.warning("chat_rooms.purge_rooms_tick: Kanalauswahl fehlgeschlagen: %s", e)
+    except Exception as e:  # noqa: BLE001 — the periodic job must never die
+        logger.warning("chat_rooms.purge_rooms_tick: channel selection failed: %s", e)
         return 0
     purged = 0
     for adapter in adapters:
         try:
             purged += await adapter.purge_rooms(older_than_days)
         except Exception as e:  # noqa: BLE001
-            logger.warning("chat_rooms.purge_rooms via %s fehlgeschlagen: %s", adapter.key, e)
+            logger.warning("chat_rooms.purge_rooms via %s failed: %s", adapter.key, e)
     return purged

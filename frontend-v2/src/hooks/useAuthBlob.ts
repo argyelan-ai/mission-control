@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * Datei-Bytes mit Bearer-Header holen und als Objekt-URL zurueckgeben.
+ * Fetch file bytes with a Bearer header and return them as an object URL.
  *
- * Warum es diesen Umweg braucht: `<img src>` kann keinen Authorization-Header
- * mitschicken, und der Content-Endpunkt verlangt einen. Also holt der Hook die
- * Bytes per fetch und reicht eine blob:-URL weiter, die das Bild-Element
- * anzeigen kann.
+ * Why this detour is needed: `<img src>` cannot send an Authorization header,
+ * and the content endpoint requires one. So the hook fetches the
+ * bytes via fetch and passes on a blob: URL that the image element
+ * can display.
  *
- * Lag frueher lokal in FilePreview.tsx; beim Bau der Chat-Anhang-Kacheln
- * (19.08.2026) wurde daraus ein geteilter Hook, statt die 35 Zeilen ein
- * zweites Mal zu schreiben. Die Objekt-URL wird beim Aufraeumen freigegeben —
- * ohne das leckt jede Vorschau Speicher, solange der Tab offen ist.
+ * It used to live locally in FilePreview.tsx; when building the chat attachment tiles
+ * (19.08.2026) it became a shared hook, instead of writing the 35 lines a
+ * second time. The object URL is released on cleanup —
+ * without that every preview leaks memory for as long as the tab is open.
  */
 import { useEffect, useState } from "react";
 import { getToken } from "@/lib/api";

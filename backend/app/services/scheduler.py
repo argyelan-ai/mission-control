@@ -21,6 +21,7 @@ from app.config import settings
 from app.database import engine
 from app.models.scheduled_job import ScheduledJob
 from app.services.activity import emit_event
+from app.services.operator_time import operator_tz
 
 logger = logging.getLogger("mc.scheduler")
 
@@ -47,40 +48,40 @@ LOCK_TTL_SECONDS = 120
 LOCK_REFRESH_INTERVAL_SECONDS = 60
 LOCK_ACQUIRE_MAX_ATTEMPTS = 10
 LOCK_ACQUIRE_RETRY_DELAY_SECONDS = 15
-# W4 (11.09.2026 — Restposten aus #506, live-gemessen: Absturzfall brauchte
-# 18s statt der geforderten 10s).
+# W4 (2026-09-11 — leftover from #506, measured live: the crash case took
+# 18s instead of the required 10s).
 #
-# v1 dieses Fixes (Rex-Review PR #509, Blocker B2) verkuerzte NUR den
-# ersten Retry auf 3s. Falsch: der Heartbeat (TTL 15s, alle
-# LOCK_HEARTBEAT_INTERVAL_SECONDS=5s aufgefrischt) hat im Absturzmoment
-# so gut wie immer 10-15s Restlaufzeit (nur in einem schmalen 3s-Fenster
-# direkt vor Ablauf ist die erste 3s-Wartezeit ueberhaupt lang genug).
-# Ausserhalb dieses Fensters war Versuch 2 (bei t=3s) IMMER noch "held by
-# another" und fiel zurueck auf die volle LOCK_ACQUIRE_RETRY_DELAY_SECONDS
-# (15s) -> Versuch 3 bei t=18s. Das 18s-Kliff blieb fast immer bestehen,
-# gemessen per Probe ueber die Heartbeat-Restlaufzeit (siehe
+# v1 of this fix (review PR #509, blocker B2) shortened ONLY the first retry
+# to 3s. Wrong: the heartbeat (TTL 15s, refreshed every
+# LOCK_HEARTBEAT_INTERVAL_SECONDS=5s) has almost always 10-15s of remaining
+# life at the moment of the crash (only in a narrow 3s window right before
+# expiry is the first 3s wait long enough at all). Outside that window
+# attempt 2 (at t=3s) was ALWAYS still "held by another" and fell back to the
+# full LOCK_ACQUIRE_RETRY_DELAY_SECONDS (15s) -> attempt 3 at t=18s. The 18s
+# cliff almost always remained, measured by a probe over the heartbeat's
+# remaining life (see
 # test_acquire_lock_crash_takeover_scales_with_heartbeat_remaining_life).
 #
-# v2: die kurze Wartezeit gilt fuer die ersten LOCK_ACQUIRE_FAST_RETRY_ATTEMPTS
-# Versuche (nicht nur den ersten). 5 * 3s = 15s deckt die maximal moegliche
-# Heartbeat-Restlaufzeit (LOCK_HEARTBEAT_TTL_SECONDS=15) vollstaendig ab —
-# der Steal-Check laeuft dadurch alle 3s, bis der Heartbeat natuerlich
-# verfaellt, statt einmal zu kurz zu pollen und dann 15s zu verpassen. Ab
-# dem 6. Versuch (t>=15s, also nur noch relevant fuer einen tatsaechlich
-# lebenden Halter) gilt wieder der langsame 15s-Takt, damit ein legitim
-# lebender Worker nicht haeufiger gepollt wird als vorher.
+# v2: the short wait applies to the first LOCK_ACQUIRE_FAST_RETRY_ATTEMPTS
+# attempts (not just the first). 5 * 3s = 15s fully covers the maximum
+# possible heartbeat remaining life (LOCK_HEARTBEAT_TTL_SECONDS=15) — the
+# steal check therefore runs every 3s until the heartbeat expires naturally,
+# instead of polling once too briefly and then missing 15s. From the 6th
+# attempt on (t>=15s, so only relevant for a holder that is actually alive)
+# the slow 15s cadence applies again, so that a legitimately living worker is
+# not polled more often than before.
 #
-# Ehrlich zur DoD (Karte 70d6b417 verlangt "Uebernahme unter 10s ab
-# Absturz"): das ist mit unveraenderter Heartbeat-TTL=15s strukturell NICHT
-# erreichbar, siehe Rex-Review B2 — ein Steal VOR Ablauf der TTL waere ein
-# Design-Bruch (koennte einem lebenden Worker den Lock stehlen). Erreichbar
-# und mit diesem Fix belegt: Uebernahme spaetestens ~3s NACH dem
-# tatsaechlichen Heartbeat-Ablauf, also im schlechtesten Fall (Absturz
-# direkt nach einem Refresh, volle 15s Restlaufzeit) rund 15-18s ab
-# Absturz statt der vorherigen festen 18s IMMER. Frage an den Karten-Autor
-# via mc ask, ob "<10s ab Heartbeat-Ablauf" statt "<10s ab Absturz" die
-# gemeinte DoD ist — NICHT im PR stillschweigend umgedeutet.
-# Die Heartbeat-TTL selbst bleibt bewusst unangetastet (Ticket-Vorgabe).
+# Honest about the DoD (card 70d6b417 demands "takeover within 10s of the
+# crash"): with an unchanged heartbeat TTL=15s that is structurally NOT
+# reachable, see review B2 — a steal BEFORE the TTL expires would be a design
+# break (it could steal the lock from a living worker). Reachable and proven
+# with this fix: takeover at the latest ~3s AFTER the actual heartbeat
+# expiry, so in the worst case (crash right after a refresh, full 15s of
+# remaining life) about 15-18s from the crash instead of the previous fixed
+# 18s ALWAYS. Question to the card author via mc ask whether "<10s from
+# heartbeat expiry" instead of "<10s from the crash" is the intended DoD —
+# NOT silently reinterpreted in the PR.
+# The heartbeat TTL itself deliberately stays untouched (ticket requirement).
 LOCK_ACQUIRE_RETRY_DELAY_FIRST_SECONDS = 3
 LOCK_ACQUIRE_FAST_RETRY_ATTEMPTS = 5
 LOCK_HEARTBEAT_TTL_SECONDS = 15
@@ -90,7 +91,7 @@ LOCK_HEARTBEAT_INTERVAL_SECONDS = 5
 class SchedulerService:
     def __init__(self):
         self._scheduler = AsyncIOScheduler(
-            timezone="Europe/Zurich",
+            timezone=operator_tz(),
             job_defaults={
                 "misfire_grace_time": 3600,  # 1h catch-up window after a missed trigger
                 "coalesce": True,            # multiple missed runs → catch up only once
@@ -399,24 +400,28 @@ class SchedulerService:
 
         if job.schedule_type == "daily" and job.schedule_time:
             hour, minute = map(int, job.schedule_time.split(":"))
-            return ("cron", {"hour": hour, "minute": minute, **date_kwargs})
+            # Explicit zone: the scheduler's default zone is fixed when the
+            # service is built (at import); the operator zone is read now.
+            return ("cron", {"hour": hour, "minute": minute,
+                             "timezone": operator_tz(), **date_kwargs})
         elif job.schedule_type == "weekdays" and job.schedule_time:
             hour, minute = map(int, job.schedule_time.split(":"))
-            return ("cron", {"hour": hour, "minute": minute, "day_of_week": "mon-fri", **date_kwargs})
+            return ("cron", {"hour": hour, "minute": minute, "day_of_week": "mon-fri",
+                             "timezone": operator_tz(), **date_kwargs})
         elif job.schedule_type == "interval" and job.schedule_interval_hours:
             return ("interval", {"hours": job.schedule_interval_hours, **date_kwargs})
         elif job.schedule_type == "cron" and job.schedule_cron:
             from apscheduler.triggers.cron import CronTrigger
             trigger = CronTrigger.from_crontab(
                 job.schedule_cron,
-                timezone="Europe/Zurich",
+                timezone=operator_tz(),
             )
             # start_date / end_date are not easily injectable into a pre-built CronTrigger,
             # so we pass them as constructor kwargs instead by building directly.
             if date_kwargs:
                 trigger = CronTrigger.from_crontab(
                     job.schedule_cron,
-                    timezone="Europe/Zurich",
+                    timezone=operator_tz(),
                     **date_kwargs,
                 )
             # Return sentinel so _register_job knows to use the trigger object directly
@@ -430,7 +435,7 @@ class SchedulerService:
                 day_of_week=days,
                 hour=int(h),
                 minute=int(m),
-                timezone="Europe/Zurich",
+                timezone=operator_tz(),
                 **date_kwargs,
             )
             return ("__trigger_object__", {"__trigger__": trigger})
@@ -782,11 +787,11 @@ class SchedulerService:
             assigned_agent_id = (
                 uuid.UUID(str(assigned_agent_id_raw)) if assigned_agent_id_raw else None
             )
-            # ADR-052: die Job-Maske teilt TaskFormFields mit der Task-Maske —
-            # project_id/repo_id aus dem Template dürfen beim Run nicht still
-            # verworfen werden (Repo bestimmt Clone + Arbeitsregeln).
-            # Das UI speichert das Template camelCase, ältere Payloads evtl.
-            # snake_case — beide lesen.
+            # ADR-052: the job form shares TaskFormFields with the task form —
+            # project_id/repo_id from the template must not be silently
+            # dropped at run time (the repo determines clone + working rules).
+            # The UI stores the template as camelCase, older payloads possibly
+            # as snake_case — read both.
             project_id_raw = payload.get("project_id") or payload.get("projectId")
             repo_id_raw = payload.get("repo_id") or payload.get("repoId")
             extra_fields = {}
@@ -826,23 +831,23 @@ class SchedulerService:
         # Tolerant camelCase/snake_case like project_id/repo_id above (ADR-052 lesson).
         loop_id_raw = payload.get("loop_id") or payload.get("loopId")
         if not loop_id_raw:
-            return False, f"Job {job.id} (start_loop) hat keine loop_id in task_payload", {}
+            return False, f"Job {job.id} (start_loop) has no loop_id in task_payload", {}
         try:
             loop_id = uuid.UUID(str(loop_id_raw))
         except (ValueError, TypeError):
-            return False, f"Ungültige loop_id: {loop_id_raw!r}", {}
+            return False, f"Invalid loop_id: {loop_id_raw!r}", {}
 
         loop = await session.get(Loop, loop_id)
         if not loop:
-            return False, f"Loop {loop_id} nicht gefunden", {}
+            return False, f"Loop {loop_id} not found", {}
 
         if loop.status == "running":
-            logger.info("Scheduler start_loop: Loop %s läuft bereits — no-op", loop.id)
+            logger.info("Scheduler start_loop: loop %s is already running — no-op", loop.id)
             return True, None, {"loop_id": str(loop.id), "action": "noop_already_running"}
         if loop.status in TERMINAL_LOOP_STATUSES:
             return False, (
-                f"Loop '{loop.name}' ist abgeschlossen ({loop.status}) — "
-                "kann nicht gestartet werden"
+                f"Loop '{loop.name}' is finished ({loop.status}) — "
+                "cannot be started"
             ), {}
 
         try:

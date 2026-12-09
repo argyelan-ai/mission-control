@@ -84,7 +84,7 @@ async def test_blocked_without_blocked_by_but_with_callback_subtask_skips_approv
     # Commenting first (block status requires a prior comment)
     await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"content": "Warte auf child", "comment_type": "blocker"},
+        json={"content": "Waiting for child", "comment_type": "blocker"},
         headers={"Authorization": f"Bearer {token}"},
     )
     resp = await client.patch(
@@ -92,7 +92,7 @@ async def test_blocked_without_blocked_by_but_with_callback_subtask_skips_approv
         json={
             "status": "blocked",
             "blocker_type": "dependency_blocked",
-            "blocker_question": "Warte auf Research-Callback",
+            "blocker_question": "Waiting for research callback",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -107,8 +107,8 @@ async def test_blocked_without_blocked_by_but_with_callback_subtask_skips_approv
             )
         )).all())
     assert len(approvals) == 0, (
-        f"Guard 2 hat nicht gegriffen — {len(approvals)} Approval(s) erstellt "
-        f"obwohl Child-Subtask {child_id} mit callback existiert."
+        f"Guard 2 did not apply — {len(approvals)} approval(s) created "
+        f"although child subtask {child_id} with callback exists."
     )
 
 
@@ -124,7 +124,7 @@ async def test_blocked_without_any_callback_creates_approval(client, fake_redis)
     # Blocker-comment first
     await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"content": "Brauche Entscheidung vom Operator", "comment_type": "blocker"},
+        json={"content": "Need a decision from the operator", "comment_type": "blocker"},
         headers={"Authorization": f"Bearer {token}"},
     )
     resp = await client.patch(
@@ -132,7 +132,7 @@ async def test_blocked_without_any_callback_creates_approval(client, fake_redis)
         json={
             "status": "blocked",
             "blocker_type": "decision_needed",
-            "blocker_question": "Welche Option soll ich waehlen?",
+            "blocker_question": "Which option should I choose?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -147,7 +147,7 @@ async def test_blocked_without_any_callback_creates_approval(client, fake_redis)
         )).all())
     # Real blocker without callback → approval should still be created
     assert len(approvals) >= 1, (
-        "Control-test fehlgeschlagen — Approval sollte existieren fuer echte Operator-Decision-Blocker"
+        "Control test failed — approval should exist for real operator-decision blockers"
     )
 
 
@@ -197,5 +197,5 @@ async def test_blocked_with_done_child_still_creates_approval(client, fake_redis
         )).all())
     # Done child — Guard 2 does NOT trigger (no active callback subtasks)
     assert len(approvals) >= 1, (
-        "Done-Child sollte nicht als orchestration-wait zaehlen — Approval muss erstellt werden"
+        "Done child should not count as orchestration-wait — approval must be created"
     )

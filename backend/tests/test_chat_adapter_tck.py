@@ -105,7 +105,7 @@ def _msg(thread, *, sender_type="agent", sender_id=None, body="fertig",
 
 @pytest.mark.parametrize("key", _REGISTERED_KEYS)
 def test_every_registered_adapter_has_a_harness(key):
-    """Registrieren ohne Harness hiesse: der Kanal laeuft ungeprueft mit."""
+    """Registering without a harness would mean: the channel runs along unchecked."""
     assert key in CHAT_HARNESS_FACTORIES, (
         f"adapter '{key}' is registered but has no TCK harness"
     )
@@ -122,8 +122,8 @@ def test_adapter_declares_its_identity_and_capabilities(key):
 
 @pytest.mark.parametrize("key", _REGISTERED_KEYS)
 def test_switch_flags_answer_without_raising(key):
-    """Die Schalter werden bei JEDER Nachricht abgefragt — sie duerfen unter
-    keiner Konfiguration werfen (sonst kippt post_message)."""
+    """The switches are queried on EVERY message — they must not raise under
+    any configuration (otherwise post_message tips over)."""
     adapter = reg.get_chat_adapter(key)
     assert isinstance(adapter.is_enabled(), bool)
     assert isinstance(adapter.is_configured(), bool)
@@ -140,10 +140,10 @@ def test_registry_keys_are_unique_and_lowercase():
 
 @pytest.mark.asyncio
 async def test_sender_identity_is_carried_or_visibly_degraded(async_session, harness):
-    """Gesetz 1: Wer spricht, geht nie verloren.
+    """Law 1: Who is speaking is never lost.
 
-    Kanal mit Identitaet -> eigenes Absenderfeld. Kanal ohne (Telegram: ein
-    einziger Bot) -> der Name MUSS sichtbar im Text stehen.
+    Channel with identity -> its own sender field. Channel without (Telegram: a
+    single bot) -> the name MUST be visible in the text.
     """
     thread = await _thread(async_session)
     await harness.bind_room(async_session, thread)
@@ -180,29 +180,29 @@ async def test_system_messages_are_attributed_too(async_session, harness):
 
 @pytest.mark.asyncio
 async def test_bot_notice_carries_no_sender(async_session, harness):
-    """``sender=None`` = der Kanal spricht selbst (Rueckfrage an den Operator).
-    Dann darf kein fremder Name drangeklebt werden."""
+    """``sender=None`` = the channel speaks itself (follow-up question to the operator).
+    Then no foreign name may be attached."""
     room = await harness.bind_room(async_session, await _thread(async_session))
 
     sent = await harness.adapter.send(
-        room, OutboundChatMessage(body="Zu welcher Aufgabe gehört das?")
+        room, OutboundChatMessage(body="Which task does this belong to?")
     )
 
     assert sent is True
-    assert harness.sent[-1].text == "Zu welcher Aufgabe gehört das?"
+    assert harness.sent[-1].text == "Which task does this belong to?"
 
 
-# ── 1b. Datei-Faehigkeit (Slack-Umbau R3) ─────────────────────────────────
+# ── 1b. File capability (Slack rework R3) ─────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_files_capable_channels_put_the_file_on_the_wire(
     async_session, harness, tmp_path
 ):
-    """Gesetz: ``capabilities.files`` ist wahr genau dann, wenn ein Attachment
-    den Transport erreicht. Die neutrale Pipeline strippt Attachments fuer
-    Kanaele ohne die Faehigkeit — der Body traegt dort die 📎-Zeile (vom
-    Endpoint), also bleibt die Degradation sichtbar."""
+    """Law: ``capabilities.files`` is true exactly when an attachment
+    reaches the transport. The neutral pipeline strips attachments for
+    channels without the capability — the body carries the 📎 line there (from the
+    endpoint), so the degradation stays visible."""
     from app.services.chat_adapter import ChatAttachment
 
     thread = await _thread(async_session)
@@ -253,18 +253,18 @@ async def test_attachment_failure_degrades_instead_of_raising(
     assert ok is False
 
 
-# ── 2. Neutrale Regeln werden benutzt, nicht nachgebaut ───────────────────
+# ── 2. Neutral rules are used, not rebuilt ───────────────────
 
 
 @pytest.mark.asyncio
 async def test_operator_messages_are_never_mirrored_back(async_session, harness):
-    """Schleifenschutz: was aus dem Chat kam (sender_type="user"), geht nie
-    zurueck in den Chat."""
+    """Loop protection: what came from the chat (sender_type="user") never goes
+    back into the chat."""
     thread = await _thread(async_session)
     await harness.bind_room(async_session, thread)
 
     ok = await harness.adapter.mirror_message(
-        async_session, _msg(thread, sender_type="user", body="mach das anders"), now=DAY
+        async_session, _msg(thread, sender_type="user", body="do it differently"), now=DAY
     )
 
     assert ok is False
@@ -278,7 +278,7 @@ async def test_operator_messages_are_never_mirrored_back(async_session, harness)
         (DAY, "plain", True),        # Alltagsnachricht: stumm
         (DAY, "question", False),    # Frage an Mark: laut
         (DAY, "mention", False),     # @Mark: laut
-        (NIGHT, "question", True),   # Nachtruhe schlaegt die Ping-Regel
+        (NIGHT, "question", True),   # night rest beats the ping rule
         (NIGHT, "critical", False),  # ausser: kritisch
     ],
 )
@@ -300,7 +300,7 @@ async def test_ping_rule_and_night_quiet_hours(async_session, harness, now, kind
     assert harness.sent[-1].silent is expect_silent
 
 
-# ── 3. Ein Chat-Ausfall darf nie Agentenarbeit kippen ─────────────────────
+# ── 3. A chat outage must never topple agent work ─────────────────────
 
 
 @pytest.mark.asyncio
@@ -324,7 +324,7 @@ async def test_mirror_degrades_instead_of_raising(async_session, harness):
 async def test_ensure_room_degrades_when_the_channel_is_not_ready(async_session, harness):
     if not harness.adapter.capabilities.rooms:
         pytest.skip(f"{harness.key}: channel has no per-thread rooms")
-    thread = await _thread(async_session)  # noch ohne Raum
+    thread = await _thread(async_session)  # still without a room
     harness.break_transport()
 
     assert await harness.adapter.ensure_room(async_session, thread) is None
@@ -350,7 +350,7 @@ async def test_handle_task_done_never_raises(async_session, harness):
     await async_session.refresh(task)
     harness.break_transport()
 
-    await harness.adapter.handle_task_done(async_session, task)  # darf nicht werfen
+    await harness.adapter.handle_task_done(async_session, task)  # must not raise
 
 
 @pytest.mark.asyncio
@@ -367,12 +367,12 @@ async def test_purge_rooms_returns_a_count_and_never_raises(async_session, harne
 
 @pytest.mark.asyncio
 async def test_unknown_room_resolves_to_none(async_session, harness):
-    """Ein Raum, den MC nicht kennt, darf NICHT auf irgendeinen Thread fallen.
+    """A room that MC does not know must NOT fall onto just any thread.
 
-    Es gibt bewusst zwei Koeder-Threads (einer davon mit Raum): eine
-    Implementierung, die „nimm halt den naechstbesten" macht, faellt hier auf —
-    ohne Koeder waere der Test in einer leeren DB trivial gruen (genau das hat
-    die Sabotage-Probe gezeigt).
+    There are deliberately two decoy threads (one of them with a room): an
+    implementation that does "just take the next best one" gets caught here —
+    without decoys the test would be trivially green in an empty DB (that is exactly what
+    the sabotage probe showed).
     """
     await harness.bind_room(async_session, await _thread(async_session))
     await _thread(async_session)
@@ -392,13 +392,13 @@ async def test_known_room_resolves_to_its_thread(async_session, harness):
     assert found is not None and found.id == thread.id
 
 
-# ── 5. Der Kanal-Schalter ─────────────────────────────────────────────────
+# ── 5. The channel switch ─────────────────────────────────────────────────
 
 
 class _DummyAdapter(BaseChatAdapter):
-    """Ein zweiter Kanal — genau das, wofuer der Kontrakt existiert.
-    Roomless und mit eigener Absender-Identitaet, also das Gegenteil von
-    Telegram: beweist, dass die neutrale Pipeline beide Formen bedient."""
+    """A second channel — exactly what the contract exists for.
+    Roomless and with its own sender identity, i.e. the opposite of
+    Telegram: proves that the neutral pipeline serves both forms."""
 
     key = "dummy"
     label = "Dummy"
@@ -432,7 +432,7 @@ class _DummyAdapter(BaseChatAdapter):
 
 @pytest.fixture
 def two_channels(monkeypatch):
-    """Telegram + ein zweiter Kanal, beide registriert."""
+    """Telegram + a second channel, both registered."""
     dummy = _DummyAdapter()
     monkeypatch.setattr(
         reg, "_ADAPTERS", {**reg._registry(), "dummy": dummy}, raising=False
@@ -444,9 +444,9 @@ def two_channels(monkeypatch):
 async def test_attachment_is_stripped_for_channels_without_the_capability(
     async_session, monkeypatch, two_channels, tmp_path
 ):
-    """Der Strip sitzt in der PIPELINE, nicht im Adapter: ein Kanal ohne
-    ``files`` bekommt das Attachment nie zu sehen — der Body (mit seiner
-    📎-Zeile) kommt trotzdem an."""
+    """The strip lives in the PIPELINE, not in the adapter: a channel without
+    ``files`` never gets to see the attachment — the body (with its
+    📎 line) still arrives."""
     from app.services.chat_adapter import ChatAttachment
     from app.services.chat_outbound import mirror_message_to_all
 
@@ -488,8 +488,8 @@ def test_switch_selects_several_channels_at_once(monkeypatch, two_channels):
 
 
 def test_switch_silences_a_channel_without_removing_it(monkeypatch, two_channels):
-    """Der Operator will Telegram ruhigstellen — der Code bleibt, der Kanal
-    schweigt."""
+    """The operator wants to silence Telegram — the code stays, the channel
+    stays quiet."""
     monkeypatch.setattr(settings, "telegram_team_chat_enabled", True, raising=False)
     monkeypatch.setattr(settings, "telegram_bot_token", "t", raising=False)
     monkeypatch.setattr(settings, "telegram_chat_id", "1", raising=False)
@@ -510,8 +510,8 @@ def test_unknown_channel_key_is_ignored_not_fatal(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_no_active_channel_is_a_silent_no_op(async_session, monkeypatch, caplog):
-    """Sauberer Aus-Zustand: nichts passiert, nichts wirft, nichts wird als
-    Fehler geloggt."""
+    """Clean off state: nothing happens, nothing raises, nothing is logged as an
+    error."""
     from app.services.chat_outbound import mirror_message_to_all
     from app.services.chat_rooms import handle_task_done, purge_rooms_tick
 
@@ -534,7 +534,7 @@ async def test_no_active_channel_is_a_silent_no_op(async_session, monkeypatch, c
 
 @pytest.mark.asyncio
 async def test_every_active_channel_gets_the_message(async_session, monkeypatch, two_channels):
-    """Mehrere Kanaele gleichzeitig: die Nachricht geht an alle."""
+    """Several channels at once: the message goes to all."""
     from app.services.chat_outbound import mirror_message_to_all
 
     monkeypatch.setattr(settings, "chat_channels", "dummy", raising=False)
@@ -542,7 +542,7 @@ async def test_every_active_channel_gets_the_message(async_session, monkeypatch,
     agent = await _agent(async_session, "Sparky")
 
     count = await mirror_message_to_all(
-        async_session, _msg(thread, sender_id=agent.id, body="läuft"), now=DAY
+        async_session, _msg(thread, sender_id=agent.id, body="running"), now=DAY
     )
 
     assert count == 1
@@ -600,8 +600,8 @@ def test_catalog_reports_every_channel(monkeypatch, two_channels):
 
 
 def test_sender_is_a_value_not_a_string():
-    """Absender-Identitaet ist ein eigenes Konzept — kein Formatierungsdetail.
-    Wer sie rendert, entscheidet der Kanal."""
+    """Sender identity is a concept of its own — not a formatting detail.
+    The channel decides who renders it."""
     sender = ChatSender(kind="agent", display_name="Rex", agent_id=uuid.uuid4())
     assert sender.display_name == "Rex"
     assert OutboundChatMessage(body="x").sender is None

@@ -13,6 +13,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, X } from "lucide-react";
 import { C, alpha } from "@/lib/colors";
@@ -36,11 +38,11 @@ interface BaseProps {
 
 function DialogShell({
   open,
-  kicker = "Confirm",
+  kicker,
   title,
   body,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel,
+  cancelLabel,
   danger = true,
   loading = false,
   onConfirm,
@@ -48,6 +50,10 @@ function DialogShell({
   children,
   confirmDisabled,
 }: BaseProps & { children?: React.ReactNode; confirmDisabled?: boolean }) {
+  const t = useTranslations("common");
+  const kickerText = kicker ?? t("confirm");
+  const confirmText = confirmLabel ?? t("confirm");
+  const cancelText = cancelLabel ?? t("cancel");
   useBodyScrollLock(open);
 
   // A parent may open this dialog from its own keydown handler (Esc on a
@@ -71,7 +77,11 @@ function DialogShell({
 
   const accent = danger ? C.error : C.accent;
 
-  return (
+  // Rendered into document.body: a caller inside a clipped or masked
+  // container (the chat list fades its bottom edge with mask-image) would
+  // otherwise cut the dialog to an invisible box.
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -113,7 +123,7 @@ function DialogShell({
                   </span>
                 )}
                 <div className="min-w-0">
-                  <div className="label-sys label-sys--dim">{kicker}</div>
+                  <div className="label-sys label-sys--dim">{kickerText}</div>
                   <div
                     className="truncate text-[15px] font-semibold"
                     style={{ color: C.textPrimary }}
@@ -127,7 +137,7 @@ function DialogShell({
                 type="button"
                 onClick={onCancel}
                 disabled={loading}
-                aria-label="Cancel"
+                aria-label={t("cancel")}
                 className="shrink-0 rounded-sm p-1 transition-colors hover:bg-[var(--color-bg-hover)] cursor-pointer disabled:opacity-40"
                 style={{ color: C.textMuted }}
               >
@@ -157,7 +167,7 @@ function DialogShell({
                   color: C.textSecondary,
                 }}
               >
-                {cancelLabel}
+                {cancelText}
               </button>
               <button
                 type="button"
@@ -176,13 +186,14 @@ function DialogShell({
                     style={{ borderColor: accent, borderTopColor: "transparent" }}
                   />
                 )}
-                {confirmLabel}
+                {confirmText}
               </button>
             </div>
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 

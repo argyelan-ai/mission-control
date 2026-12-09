@@ -387,7 +387,7 @@ def test_resolve_voice_language_auto_or_unknown_follows_ui_with_no_hint():
 
 
 def test_voice_delegates_by_default_not_general_questions():
-    """Live test 13.10.2026: "Antworte bitte nur mit dem Wort Kirsche" was
+    """Live test 13.10.2026: "Antworte bitte nur mit dem Wort Kirsche" was  # lang-de-ok: German quote as data
     answered by the voice itself instead of reaching the agent. The operator's
     rule: the chat mic talks to THIS agent (like Hermes) — the voice answers
     itself only for status, greetings/line checks and approvals."""

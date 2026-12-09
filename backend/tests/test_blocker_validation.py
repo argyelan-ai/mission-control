@@ -65,7 +65,7 @@ async def test_blocked_without_blocker_type_returns_422(client):
     board_id, _, task_id, token = await _setup()
     resp = await client.patch(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}",
-        json={"status": "blocked", "blocker_question": "Was soll ich tun?"},
+        json={"status": "blocked", "blocker_question": "What should I do?"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 422
@@ -92,7 +92,7 @@ async def test_blocked_with_invalid_blocker_type_returns_422(client):
         json={
             "status": "blocked",
             "blocker_type": "invalid_type",
-            "blocker_question": "Was soll ich tun?",
+            "blocker_question": "What should I do?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -110,7 +110,7 @@ async def test_blocked_description_trimmed_to_1000_chars(client):
             "status": "blocked",
             "blocker_type": "missing_info",
             "blocker_description": long_desc,
-            "blocker_question": "Was soll ich tun?",
+            "blocker_question": "What should I do?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -157,7 +157,7 @@ async def test_blocked_with_all_required_fields_succeeds(client):
         json={
             "status": "blocked",
             "blocker_type": "missing_info",
-            "blocker_question": "Wo liegt der Vercel Token?",
+            "blocker_question": "Where is the Vercel token?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )

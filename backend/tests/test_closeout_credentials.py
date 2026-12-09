@@ -139,7 +139,7 @@ class TestCredentialReDispatch:
         )
         child = await make_task(
             board_id,
-            title="Child ohne eigene Creds",
+            title="Child without own creds",
             parent_task_id=parent.id,
             requires_auth=True,
             assigned_agent_id=agent.id,
@@ -172,7 +172,7 @@ class TestCredentialReDispatch:
         )
         child = await make_task(
             board_id,
-            title="Kind-Task (wird geblockt und re-dispatcht)",
+            title="Child task (gets blocked and re-dispatched)",
             parent_task_id=parent.id,
             requires_auth=True,
             assigned_agent_id=agent.id,
@@ -212,13 +212,13 @@ class TestCredentialReDispatch:
         )
         parent = await make_task(
             board_id,
-            title="Root mit Parent-Creds",
+            title="Root with parent creds",
             credentials_encrypted="enc-parent",
             requires_auth=True,
         )
         child = await make_task(
             board_id,
-            title="Kind mit eigenen Creds",
+            title="Child with own creds",
             parent_task_id=parent.id,
             credentials_encrypted="enc-child-own",
             requires_auth=True,

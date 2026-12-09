@@ -1,10 +1,10 @@
 {
-  "font-free": 1032,
-  "font-inline": 163,
-  "space-offscale": 1916,
+  "font-free": 1022,
+  "font-inline": 157,
+  "space-offscale": 1890,
   "space-free": 34,
-  "space-inline": 91,
-  "color-literal": 65,
-  "tracking-free": 56,
+  "space-inline": 88,
+  "color-literal": 60,
+  "tracking-free": 53,
   "theme-font-weight": 5
 }

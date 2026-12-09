@@ -57,7 +57,7 @@ async def test_user_post_comment_respects_feedback_type(client: AsyncClient):
     assert resp.status_code == 201, resp.text
     body = resp.json()
     assert body["comment_type"] == "feedback", (
-        f"comment_type wurde silent gedroppt — body={body}"
+        f"comment_type was silently dropped — body={body}"
     )
     assert body["content"] == "feedback text"
 

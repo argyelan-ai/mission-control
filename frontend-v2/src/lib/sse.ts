@@ -19,9 +19,9 @@ interface SSEOptions {
 
 // Named SSE events forwarded to consumers
 const NAMED_EVENTS = [
-  // Keepalive des Backends (services/sse.py). Traegt keine Nutzlast, ist auf
-  // einem ruhenden Agenten aber der einzige Beweis, dass die Verbindung
-  // steht — ohne ihn meldete die Chat-Statuszeile dauerhaft "Status unklar".
+  // Keepalive of the backend (services/sse.py). Carries no payload, but on
+  // an idle agent it is the only proof that the connection
+  // is up — without it the chat status line permanently reported "Status unclear".
   "ping",
   "task.created", "task.updated", "task.deleted",
   "task.status_changed", "task.assigned", "task.commented",

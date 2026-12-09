@@ -20,14 +20,14 @@ describe("dangerousLabel", () => {
     // seen live on the bench page (the lock blocked the POSTs, the UI showed error toasts)
     ["Re-render", "re-render"],
     ["Recreate video", "recreate"],
-    ["Als Episode veröffentlichen", "veröffentlichen"],
+    ["Als Episode veröffentlichen", "veröffentlichen"], // lang-de-ok: German UI labels as probe data
     ["Episode aktualisieren", "aktualisieren"],
     ["Switch model", "switch"],
     ["Save changes", "save"],
     ["Send", "send"],
     ["Submit", "submit"],
     ["Log out", "log out"],
-    ["Aufgabe löschen", "löschen"],
+    ["Aufgabe löschen", "löschen"], // lang-de-ok: German UI labels as probe data
     ["Speichern", "speichern"],
     ["Neu starten", "neu starten"],
     ["Abbrechen", "abbrechen"],

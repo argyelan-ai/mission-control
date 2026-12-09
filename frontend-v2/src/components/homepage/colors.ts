@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Promoted nach src/lib/colors.ts (app-weite Single Source, Juni 2026).
- * Dieser Re-Export hält bestehende Imports stabil — neue Imports bitte
+ * Promoted to src/lib/colors.ts (app-wide single source, June 2026).
+ * This re-export keeps existing imports stable — please take new imports
  * direkt aus "@/lib/colors" beziehen.
  */
 export * from "@/lib/colors";

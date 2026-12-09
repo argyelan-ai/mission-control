@@ -251,53 +251,53 @@ async def validate_members(
     if n < 2:
         raise MembershipError(
             422,
-            "Eine Runtime auf einer Box hat keine Mitglieder-Zeilen — "
-            "topology.nodes auf 1 setzen",
+            "A runtime on a single box has no member rows - "
+            "set topology.nodes to 1"
         )
     ranks = sorted(m.rank for m in members)
     if ranks != list(range(n)):
         raise MembershipError(
-            422, f"Mitglieder-Ränge müssen 0..{n - 1} ohne Lücke und ohne Doppel sein, nicht {ranks}"
+            422, f"Member ranks must be 0..{n - 1} without gaps or duplicates, not {ranks}"
         )
     by_rank = {m.rank: m for m in members}
     head = by_rank[0]
     if runtime.host_id is None or head.host_id != runtime.host_id:
         raise MembershipError(
-            422, "Rang 0 muss die eigene Box der Runtime sein (host_id, der Head)"
+            422, "Rank 0 must be the runtime's own box (host_id, the head)"
         )
     if head.role != ROLE_HEAD or any(m.role != ROLE_WORKER for m in members if m.rank != 0):
-        raise MembershipError(422, "Rang 0 hat die Rolle 'head', jeder andere Rang 'worker'")
+        raise MembershipError(422, "Rank 0 has the role 'head', every other rank 'worker'")
     host_ids = [m.host_id for m in members]
     if len(set(host_ids)) != n:
-        raise MembershipError(422, "Jedes Mitglied muss eine andere Box sein")
+        raise MembershipError(422, "Every member must be a different box")
     nodes = topology_nodes(runtime.topology)
     if nodes != n:
         raise MembershipError(
-            422, f"topology.nodes ist {nodes}, aber es wurden {n} Boxen angegeben"
+            422, f"topology.nodes is {nodes}, but {n} boxes were given"
         )
     if recipe is not None:
         recipe_n = topology_nodes(recipe.topology)
         if recipe_n != n:
             raise MembershipError(
                 422,
-                f"Rezept '{recipe.slug}' braucht {recipe_n} Box(en), nicht {n}",
+                f"Recipe '{recipe.slug}' needs {recipe_n} box(es), not {n}",
             )
     hosts: dict[uuid.UUID, Host] = {}
     for hid in host_ids:
         host = await session.get(Host, hid)
         if host is None:
             raise MembershipError(
-                422, f"Box {hid} ist in MC nicht eingetragen (GET /api/v1/hosts)"
+                422, f"Box {hid} is not registered in MC (GET /api/v1/hosts)"
             )
         if not host.enabled:
             raise MembershipError(
-                422, f"Box '{host.slug}' ist in MC ausgeschaltet und kann kein Mitglied sein"
+                422, f"Box '{host.slug}' is turned off in MC and cannot be a member"
             )
         if not member_capable(host):
             raise MembershipError(
                 422,
-                f"Box '{host.slug}' schläft bei Bedarf — Mehrbox-Runtimes können sie "
-                "noch nicht nutzen",
+                f"Box '{host.slug}' sleeps on demand - multi-box runtimes cannot use it "
+                "yet",
             )
         hosts[hid] = host
     return hosts
@@ -339,7 +339,7 @@ async def _refuse_if_running(
         slugs.append(host.slug if host is not None else str(row.host_id))
     raise MembershipError(
         409,
-        f"'{runtime.slug}' läuft auf {', '.join(slugs)} — erst stoppen, dann die Boxen ändern",
+        f"'{runtime.slug}' is running on {', '.join(slugs)} - stop it first, then change the boxes",
     )
 
 
@@ -492,9 +492,9 @@ async def _check_one(
         if stored:
             return finding(
                 "rows_on_solo",
-                f"'{runtime.slug}' ist als Ein-Box-Runtime eingetragen, hat aber "
-                f"{len(stored)} Mitglieder-Zeile(n) — topology.nodes setzen oder stoppen "
-                "und neu speichern",
+                f"'{runtime.slug}' is registered as a single-box runtime, but has "
+                f"{len(stored)} member row(s) - set topology.nodes or stop "
+                "and save again",
             )
         return None
 
@@ -504,15 +504,15 @@ async def _check_one(
         if legacy is None or runtime.host_id is None:
             return finding(
                 "members_incomplete",
-                f"'{runtime.slug}' braucht {nodes} Boxen, aber keine Worker-Box ist "
-                "eingetragen — Worker wählen (Start-Dialog oder PATCH "
-                "topology.worker_host_id); der Wächter startet sie bis dahin nicht",
+                f"'{runtime.slug}' needs {nodes} boxes, but no worker box is "
+                "registered - pick a worker (start dialog or PATCH "
+                "topology.worker_host_id); the watcher does not start it until then",
             )
         if not repair:
             return finding(
                 "members_incomplete",
-                f"'{runtime.slug}' hat seine Worker-Box nur im alten topology-Feld — "
-                "sie wird beim nächsten Backend-Start eingetragen",
+                f"'{runtime.slug}' has its worker box only in the old topology field - "
+                "it will be registered on the next backend start",
             )
         if not locked:
             return await _repair_under_lock(session, runtime)
@@ -523,7 +523,7 @@ async def _check_one(
         except MembershipError as exc:
             await session.rollback()
             return finding("members_invalid", f"'{runtime.slug}': {exc.detail}")
-        return finding("members_repaired", f"'{runtime.slug}': Worker-Box eingetragen", True)
+        return finding("members_repaired", f"'{runtime.slug}': worker box registered", True)
 
     try:
         await validate_members(
@@ -617,9 +617,9 @@ async def _report_repairs(session: AsyncSession, repaired: list[AuditFinding]) -
         await emit_event(
             session,
             "runtime.members_repaired",
-            f"{runtime.slug}: Worker-Box {worker_slug} als Mitglied eingetragen — "
-            f"{worker_slug} gilt jetzt als belegt durch {name}; ein anderes Modell "
-            f"dort zu starten stoppt es",
+            f"{runtime.slug}: worker box {worker_slug} registered as a member - "
+            f"{worker_slug} now counts as occupied by {name}; starting another model "
+            f"there will stop it",
             severity="info",
             detail={
                 "runtime_id": str(runtime.id),

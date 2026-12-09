@@ -1,25 +1,25 @@
 "use client";
 
 /**
- * RecipeGroup — Cockpit-Gruppe „Recipe" (Spec §4.5). Fakten-Liste model ·
- * source · env · worker. NUR Felder, die es wirklich gibt (HONESTY RULE):
+ * RecipeGroup — cockpit group "Recipe" (spec §4.5). Fact list model ·
+ * source · env · worker. ONLY fields that really exist (HONESTY RULE):
  *
  * - `model`: `runtime.model_identifier`.
- * - `source`: aufgelöst über den Autostart-Status dieser Box
- *   (`HostAutostartStatus.recipe_slug` — dasselbe Rezept, das der Umschalter
- *   zuletzt hier gestartet hat) gegen `api.localRegistry.list()`
- *   (`LocalRecipe.source_registry`/`source_url`). Kein Commit-Hash im
- *   Vertrag — anders als das Mockup ("@ c2325b2") zeigt die Zeile nur, was
- *   wirklich da ist.
- * - `path`: ENTFÄLLT — weder `Runtime` noch `LocalRecipe` tragen einen
- *   Installationspfad. Das Mockup-Feld ("~/code/qwen38-flash-next") hat
- *   keine reale Quelle; erfinden verstösst gegen die Vorgabe im Auftrag.
- * - `env`: `LocalRecipe.env` (Auszug, erste Einträge).
- * - `worker`: die andere Box im Duo (Slug · Fabric-IP), falls vorhanden.
+ * - `source`: resolved via the autostart status of this box
+ *   (`HostAutostartStatus.recipe_slug` — the same recipe the switcher
+ *   last started here) against `api.localRegistry.list()`
+ *   (`LocalRecipe.source_registry`/`source_url`). No commit hash in the
+ *   contract — unlike the mockup ("@ c2325b2") the row shows only what is
+ *   really there.
+ * - `path`: OMITTED — neither `Runtime` nor `LocalRecipe` carries an
+ *   install path. The mockup field ("<home>/code/<recipe>") has
+ *   no real source; inventing it violates the brief.
+ * - `env`: `LocalRecipe.env` (excerpt, first entries).
+ * - `worker`: the other box in the duo (slug · fabric IP), if present.
  *
- * Zeigt nichts, wenn die Runtime kein Rezept über den Umschalter gestartet
- * hat (kein `recipe_slug`) — dann bleiben nur `model`/`worker`, was ehrlich
- * ist: MC weiss dann schlicht nicht, woher die Runtime kommt.
+ * Shows nothing if the runtime did not start a recipe via the switcher
+ * (no `recipe_slug`) — then only `model`/`worker` remain, which is honest:
+ * MC simply does not know where the runtime comes from.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -45,7 +45,7 @@ export function RecipeGroup({
 }: {
   hostId: string;
   runtime: Runtime;
-  /** Die andere Box im Duo, falls vorhanden (Spec: „worker (IP, RoCE)"). */
+  /** The other box in the duo, if any (spec: "worker (IP, RoCE)"). */
   workerHost?: Host | null;
 }) {
   const t = useTranslations("runtimes.cockpit");

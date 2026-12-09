@@ -26,7 +26,7 @@ _REFLECTION = (
     "## Was hat funktioniert\nTDD-Zyklus lief sauber durch, alle Tests "
     "auf Anhieb gruen.\n\n"
     "## Was war unklar\nNichts Nennenswertes.\n\n"
-    "## Lesson fuer Agent-Memory\nKeine neue Lesson."
+    "## Lesson fuer Agent-Memory\nKeine neue Lesson."  # lang-de-ok: reflection heading (wire format)
 )
 
 
@@ -142,7 +142,7 @@ async def test_repo_id_review_without_pr_number_is_rejected_400(client, fake_red
         )
 
     assert resp.status_code == 400, resp.text
-    assert "PR-Nummer" in resp.json().get("detail", "")
+    assert "PR number" in resp.json().get("detail", "")
     assert "mc review --pr" in resp.json().get("detail", "")
     # Status must NOT be committed — the developer's turn is still running.
     mock_handoff.assert_not_called()

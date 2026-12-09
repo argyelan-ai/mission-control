@@ -363,7 +363,7 @@ def test_restart_force_recreate_missing_agents_compose_returns_clear_error(
     from app.config import settings
 
     (tmp_path / "docker-compose.yml").write_text("services: {}\n")
-    (tmp_path / "docker").mkdir(exist_ok=True)  # Verzeichnis da, Datei nicht
+    (tmp_path / "docker").mkdir(exist_ok=True)  # directory exists, file does not
     monkeypatch.setattr(settings, "mc_repo_path", str(tmp_path))
 
     agent = Agent(name="Sparky", agent_runtime="cli-bridge")
@@ -899,3 +899,31 @@ async def test_runtime_endpoint_with_newline_rejected_during_sync(
         )
     # Result key should indicate an error.
     assert "error" in results.get(".env", "").lower() or not env_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_settings_json_status_reports_refused_plugin_part(
+    async_session, tmp_agent_dir, runtime_qwen
+):
+    """settings.json (soul/model) written, plugin part refused: the status
+    says both — written settings, plus the refusal under "plugins"."""
+    from unittest.mock import patch as _patch
+
+    from app.services.docker_agent_sync import sync_docker_agent_files
+    from app.services.plugin_manager import PluginSyncResult
+
+    long_soul = "soul " * 300
+    agent = await _make_agent(async_session, name="Refusy", runtime_id=runtime_qwen.id)
+    claude_dir = tmp_agent_dir / "refusy" / "claude-config"
+    claude_dir.mkdir(parents=True)
+    (claude_dir / "settings.json").write_text('{"model": "m", "systemPrompt": ""}')
+    fake = PluginSyncResult({"settings.json": True, "cache": False, "marketplaces": False})
+    fake.refused = "plugins is a symlink, refusing to sync"
+
+    with _patch("app.services.docker_agent_sync.render_agent_file", return_value=long_soul), \
+         _patch("app.services.plugin_manager.sync_agent_plugins_to_disk", return_value=fake):
+        results = await sync_docker_agent_files(async_session, agent)
+
+    assert "written" in results["settings.json"]
+    assert results["plugins"].startswith("error: plugin folders not synced")
+    assert "symlink" in results["plugins"]

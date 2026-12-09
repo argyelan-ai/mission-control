@@ -33,29 +33,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         python3 \
         python3-pip \
-        # procps: pgrep/ps fuer omp-recycler.sh proc_alive/bridge_rss_mb —
-        # ohne das killt der Recycler die gesunde Bridge alle 30s (Crash-Loop)
+        # procps: pgrep/ps for omp-recycler.sh proc_alive/bridge_rss_mb —
+        # without it the recycler kills the healthy bridge every 30s (crash loop)
         procps \
         bash \
         openssh-client \
         tmux \
         pandoc \
-        # ffmpeg + imagemagick: Video/Audio und Bilder bearbeiten (Thumbnails,
-        # Formatwandlung, Screenshots zuschneiden). Fehlte dem omp-Agenten am 04.10.2026
-        # ("No ffmpeg, no imagemagick") bei Medien-Aufgaben.
+        # ffmpeg + imagemagick: edit video/audio and images (thumbnails,
+        # format conversion, cropping screenshots). The omp agent lacked them on 2026-10-04
+        # ("No ffmpeg, no imagemagick") on media tasks.
         ffmpeg \
         imagemagick \
-        # poppler-utils: das `Read`-Werkzeug der CLIs rendert PDF-Seiten mit
-        # `pdftoppm`. Ohne das Paket bricht jedes mehrseitige PDF mit
-        # "pdftoppm is not installed" ab — und der naheliegende Ausweg (macOS
-        # `sips`) rendert nur Seite 1, ein mehrseitiges Dokument bleibt also
-        # unlesbar. Aufgefallen 19.08.2026, als der erste Datei-Anhang im
-        # Sessions-Chat ein PDF war: Bilder las der Agent sofort, PDFs gar nicht.
+        # poppler-utils: the CLIs' `Read` tool renders PDF pages with
+        # `pdftoppm`. Without the package every multi-page PDF fails with
+        # "pdftoppm is not installed" — and the obvious workaround (macOS
+        # `sips`) only renders page 1, so a multi-page document stays
+        # unreadable. Noticed 2026-08-19, when the first file attachment in the
+        # sessions chat was a PDF: the agent read images at once, PDFs not at all.
         poppler-utils \
-        # socat: lokales CDP-Relay (cdp-relay.sh) — omps Browser-Werkzeug haengt
-        # sich darueber an den gemeinsamen Agenten-Browser (cdp-browser), weil
-        # Chromium Dienstnamen im Host-Header ablehnt und omps eigener Chrome
-        # auf arm64 nicht existiert.
+        # socat: local CDP relay (cdp-relay.sh) — omp's browser tool attaches
+        # through it to the shared agent browser (cdp-browser), because
+        # Chromium rejects service names in the Host header and omp's own Chrome
+        # does not exist on arm64.
         socat \
     # github CLI (not in default Debian repos) via the official apt source
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
@@ -152,11 +152,11 @@ RUN chmod +x /home/agent/.mc-cli/mc \
     && ln -sf /home/agent/.mc-cli/mc /usr/local/bin/mc
 
 # The bridge driver + native-TUI hook + launcher + forked recycler + entrypoint.
-# context_detect.py (CTX-01 Nachzug Teil 2): harness-aware context%-Scraper,
+# context_detect.py (CTX-01 follow-up part 2): harness-aware context%-scraper,
 # hand-maintained duplicate of scripts/context_detect.py (byte-identity
-# geprueft von backend/tests/test_context_detect_equivalence.py) — muss NEBEN
-# bridge.py liegen, damit `import context_detect` (kein Package, kein Pfad-
-# Setup) das ausfuehrende Skriptverzeichnis findet.
+# checked by backend/tests/test_context_detect_equivalence.py) — must sit NEXT
+# TO bridge.py so that `import context_detect` (no package, no path
+# setup) finds the executing script's directory.
 COPY bridge.py            /opt/omp-bridge/bridge.py
 COPY acp_client.py        /opt/omp-bridge/acp_client.py
 COPY acp_chat_events.py   /opt/omp-bridge/acp_chat_events.py
@@ -179,12 +179,12 @@ COPY turn-end-hook.mjs    /opt/omp-bridge/turn-end-hook.mjs
 COPY guard-hook.mjs       /opt/omp-bridge/guard-hook.mjs
 COPY guards/              /opt/omp-bridge/guards/
 COPY launch-omp.sh        /opt/omp-bridge/launch-omp.sh
-# render-omp-config.sh (ADR-078): schreibt models.yml + omp.env. Der Entrypoint
-# ruft es beim Start; MC ruft es im LAUFENDEN Container per
-# `docker exec <container> render-omp-config.sh`, wenn hinter der Box-URL ein
-# anderes Modell startet — das ersetzt den Container-Neustart. Deshalb liegt es
-# ZUSÄTZLICH als Symlink in PATH: `docker exec` startet keine Login-Shell und
-# löst nur absolute Pfade oder PATH-Einträge auf.
+# render-omp-config.sh (ADR-078): writes models.yml + omp.env. The entrypoint
+# calls it at start; MC calls it in the RUNNING container via
+# `docker exec <container> render-omp-config.sh` when a different model starts
+# behind the box URL — this replaces the container restart. That is why it is
+# ALSO symlinked into PATH: `docker exec` does not start a login shell and
+# only resolves absolute paths or PATH entries.
 COPY render-omp-config.sh /opt/omp-bridge/render-omp-config.sh
 COPY cdp-relay.sh         /opt/omp-bridge/cdp-relay.sh
 # cdp_relay.py: the attributing relay cdp-relay.sh starts instead of socat

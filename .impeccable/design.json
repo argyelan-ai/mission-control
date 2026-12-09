@@ -1,30 +1,30 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-08-16",
-  "title": "Design System: Mission Control v4 „Signal\"",
+  "generatedAt": "2026-11-28",
+  "title": "Design System: Mission Control v5 „Signal · warm\"",
   "extensions": {
     "colorMeta": {
-      "accent": { "role": "primary", "displayName": "Signal-Akzent (achromatisch)", "canonical": "#EBE8DE", "tonalRamp": ["#161511", "#2E2C26", "#48453C", "#666257", "#8F8B7E", "#C1BEB2", "#EBE8DE", "#F9F7EF"] },
-      "bg-deep": { "role": "neutral", "displayName": "Off-Black", "canonical": "#0A0A0A", "tonalRamp": ["#0A0A0A", "#101010", "#171717", "#222222", "#2C2C2C", "#3A3A3A", "#666666", "#8F8F8F"] },
-      "text-primary": { "role": "neutral", "displayName": "Instrumenten-Weiss", "canonical": "#EEEEEE", "tonalRamp": ["#222222", "#3A3A3A", "#555555", "#666666", "#8F8F8F", "#BABABA", "#EEEEEE", "#FFFFFF"] },
-      "status-online": { "role": "status", "displayName": "Online-Grün", "canonical": "#55A964", "tonalRamp": ["#14261A", "#1F3F2A", "#2C593A", "#3B7A4E", "#55A964", "#77C185", "#A2D6AC", "#CFE9D5"] },
-      "status-warning": { "role": "status", "displayName": "Warn-Ocker", "canonical": "#A67F3E", "tonalRamp": ["#2A2010", "#463619", "#634C22", "#82652E", "#A67F3E", "#B98F4D", "#CFB07E", "#E4D2B0"] },
-      "status-error": { "role": "status", "displayName": "Fehler-Rot", "canonical": "#FA4942", "tonalRamp": ["#3A1210", "#5E1B18", "#842621", "#B5332C", "#FA4942", "#FB6E68", "#FD9995", "#FEC6C3"] },
-      "status-info": { "role": "status", "displayName": "Info-Blau", "canonical": "#5890CA", "tonalRamp": ["#122234", "#1D3A57", "#28527B", "#356BA1", "#5890CA", "#7CA9D8", "#A4C4E5", "#CFDFF2"] }
+      "accent": {"role": "primary", "displayName": "Clay-Akzent", "canonical": "#DF8B70", "tonalRamp": ["#2A1710", "#5A2F20", "#7F3A24", "#8F4329", "#A44E31", "#C6613F", "#DF8B70", "#E59A82", "#F0C2B0"]},
+      "bg-deep": {"role": "neutral", "displayName": "Warmer Seitengrund", "canonical": "#262624", "tonalRamp": ["#000000", "#141413", "#1F1E1D", "#262624", "#30302E", "#4A4944", "#A3A199", "#B0AEA5", "#C2C0B6"]},
+      "text-primary": {"role": "neutral", "displayName": "Warmes Weiss", "canonical": "#FAF9F5", "tonalRamp": ["#141413", "#3D3D3A", "#686762", "#9C9A92", "#C2C0B6", "#E8E6DC", "#F5F4ED", "#FAF9F5"]},
+      "status-online": {"role": "status", "displayName": "Online green", "canonical": "#66BD31", "tonalRamp": ["#004708", "#2A6911", "#459315", "#66BD31", "#8FD066", "#B7E29B", "#D6EFC6", "#E7F1DA"]},
+      "status-warning": {"role": "status", "displayName": "Warn-Ocker", "canonical": "#CCA463", "tonalRamp": ["#2A2010", "#463619", "#6F5119", "#A67F3E", "#CCA463", "#D9BB8A", "#E6D2B1", "#F2E9D8"]},
+      "status-error": {"role": "status", "displayName": "Fehler-Rot", "canonical": "#FE8484", "tonalRamp": ["#682626", "#8A2424", "#A82F2F", "#DD5353", "#FE8484", "#FEA5A5", "#FCC9C9", "#F9ECEC"]},
+      "status-info": {"role": "status", "displayName": "Info-Blau", "canonical": "#77ADE3", "tonalRamp": ["#1C3F62", "#185DA1", "#1B67B2", "#2C84DB", "#77ADE3", "#9CC3EA", "#C2DAF2", "#D3E5F8"]}
     },
     "typographyMeta": {
       "display": { "displayName": "Display", "purpose": "Seitentitel, Wordmark, grosse KPI-Werte — Clash Display 500–600, -0.02em." },
-      "title": { "displayName": "Title", "purpose": "Sektions-, Modal- und Kartentitel — General Sans 600, 16px." },
+      "title": { "displayName": "Title", "purpose": "Section, modal and card title — General Sans 600, 16px." },
       "body": { "displayName": "Body", "purpose": "Inhalte, Beschreibungen, Kommentare — General Sans 400, 14px/1.6." },
       "label": { "displayName": "Label-sys", "purpose": "Mono Micro-Labels, Meta, Sektions-Marken — JetBrains Mono 500, 10px, uppercase, +0.14em." },
       "mono": { "displayName": "Mono", "purpose": "IDs, Branches, Terminals, Einheiten, Metriken — JetBrains Mono 400, 12px." }
     },
     "shadows": [
-      { "name": "card", "value": "0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.2)", "purpose": "Leicht abhebende Flächen — sparsam; Flächen im Seitenfluss bleiben flach." },
-      { "name": "elevated", "value": "0 4px 24px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.3)", "purpose": "Modals/Dropdowns/Drawer — dunkel, diffus, nie farbig. ResponsiveModal-Panel nutzt exakt diesen Wert." }
+      { "name": "card", "value": "0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.2)", "purpose": "Slightly raised surfaces — use sparingly; surfaces in the page flow stay flat." },
+      { "name": "elevated", "value": "0 4px 24px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.3)", "purpose": "Modals/dropdowns/drawers — dark, diffuse, never colored. The ResponsiveModal panel uses exactly this value." }
     ],
     "motion": [
-      { "name": "ease-out-quint", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Standard für Reveals/Slides/Modal-Panel (sectionVariants + ResponsiveModal)." },
+      { "name": "ease-out-quint", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Default for reveals/slides/modal panel (sectionVariants + ResponsiveModal)." },
       { "name": "ease-spring", "value": "cubic-bezier(0.2, 0.8, 0.2, 1)", "purpose": "Keyframe-Utilities (fade-up/fade-in)." },
       { "name": "modal-panel", "value": "0.22s cubic-bezier(0.16,1,0.3,1)", "purpose": "Modal-Panel Slide/Scale-in (framer-motion, y 24→0)." },
       { "name": "modal-backdrop", "value": "0.15s", "purpose": "Backdrop-Fade des ResponsiveModal." },
@@ -43,15 +43,15 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Hauptaktion — achromatische Akzent-Fläche mit dunklem Text (Reverse Video), kein Gradient, kein Glow.",
+      "description": "Primary action — clay accent surface with dark text (on-accent), no gradient, no glow.",
       "html": "<button class=\"ds-btn-primary\">Auftrag erstellen</button>",
-      "css": ".ds-btn-primary { background: #EBE8DE; color: #151411; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: #F9F7EF; } .ds-btn-primary:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
+      "css": ".ds-btn-primary { background: #DF8B70; color: #141413; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: #E59A82; } .ds-btn-primary:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
     },
     {
       "name": "Ghost Button",
       "kind": "button",
       "refersTo": "button-ghost",
-      "description": "Sekundäraktion — transparent mit 1px Rahmen, hellt bei Hover eine Stufe auf.",
+      "description": "Secondary action — transparent with 1px border, lightens one step on hover.",
       "html": "<button class=\"ds-btn-ghost\">Abbrechen</button>",
       "css": ".ds-btn-ghost { background: transparent; color: #BABABA; font: 500 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 14px; border: 1px solid rgba(168,168,168,0.16); border-radius: 4px; cursor: pointer; transition: background 150ms, color 150ms; } .ds-btn-ghost:hover { background: #2C2C2C; color: #EEEEEE; } .ds-btn-ghost:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
     },
@@ -59,7 +59,7 @@
       "name": "Input",
       "kind": "input",
       "refersTo": "input",
-      "description": "Formularfeld — bg-deep Fläche, Fokus über Akzent-Rahmen + weichen Akzent-Ring (kein bunter Glow).",
+      "description": "Form field — bg-deep surface, focus via accent border + soft accent ring (no colorful glow).",
       "html": "<label class=\"ds-field\"><span class=\"ds-label-sys\">Titel</span><input class=\"ds-input\" placeholder=\"Kurzer, klarer Aufgabentitel\" /></label>",
       "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; } .ds-input { background: #0A0A0A; color: #EEEEEE; font: 400 14px 'General Sans', ui-sans-serif, sans-serif; padding: 8px 12px; border: 1px solid rgba(168,168,168,0.10); border-radius: 10px; width: 100%; outline: none; transition: border-color 150ms, box-shadow 150ms; } .ds-input::placeholder { color: #8F8F8F; } .ds-input:focus { border-color: rgba(235,232,222,0.40); box-shadow: 0 0 0 3px rgba(235,232,222,0.10); } .ds-input:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
     },
@@ -67,7 +67,7 @@
       "name": "Switch",
       "kind": "custom",
       "refersTo": "switch",
-      "description": "Toggle — 36×20 Track, an = Akzent-Fläche + Thumb in on-accent, aus = bg-elevated + text-muted Thumb.",
+      "description": "Toggle — 36×20 track, on = accent surface + thumb in on-accent, off = bg-elevated + text-muted thumb.",
       "html": "<button class=\"ds-switch\" role=\"switch\" aria-checked=\"true\" aria-label=\"Reports\"><span class=\"ds-switch-thumb\"></span></button>",
       "css": ".ds-switch { position: relative; width: 36px; height: 20px; border-radius: 9999px; background: #EBE8DE; border: 1px solid #EBE8DE; cursor: pointer; transition: background 150ms, border-color 150ms; padding: 0; } .ds-switch[aria-checked=\"false\"] { background: #222222; border-color: rgba(168,168,168,0.10); } .ds-switch-thumb { position: absolute; top: 50%; left: 18px; transform: translateY(-50%); width: 14px; height: 14px; border-radius: 9999px; background: #151411; transition: left 150ms, background 150ms; } .ds-switch[aria-checked=\"false\"] .ds-switch-thumb { left: 2px; background: #8F8F8F; } .ds-switch:focus-visible { outline: 2px solid #EBE8DE; outline-offset: 2px; }"
     },
@@ -75,7 +75,7 @@
       "name": "Status Chip",
       "kind": "chip",
       "refersTo": "chip-active",
-      "description": "Farbton-22-Muster: ${farbe}22 Fläche + ${farbe}55 Rahmen + Farbtext. Aktiv-Auswahl ohne Statusbedeutung nutzt den Akzent.",
+      "description": "Hue-22 pattern: ${color}22 surface + ${color}55 border + colored text. An active selection without status meaning uses the accent.",
       "html": "<span class=\"ds-chip ds-chip-run\">Running</span> <span class=\"ds-chip ds-chip-warn\">Waiting gate</span> <span class=\"ds-chip ds-chip-idle\">Draft</span>",
       "css": ".ds-chip { display: inline-block; font: 500 11px 'JetBrains Mono', ui-monospace, monospace; padding: 4px 10px; border-radius: 4px; border: 1px solid transparent; } .ds-chip-run { background: rgba(235,232,222,0.13); color: #EBE8DE; border-color: rgba(235,232,222,0.33); } .ds-chip-warn { background: rgba(166,127,62,0.13); color: #B98F4D; border-color: rgba(166,127,62,0.33); } .ds-chip-idle { background: transparent; color: #8F8F8F; border-color: rgba(168,168,168,0.10); }"
     },
@@ -83,7 +83,7 @@
       "name": "Label-sys (Micro-Label)",
       "kind": "custom",
       "refersTo": "label-sys",
-      "description": "Die Instrumentenstimme: Mono, uppercase, weit getrackt. Sektions-Marken, Formular-Labels, Meta.",
+      "description": "The instrument voice: mono, uppercase, wide tracking. Section marks, form labels, meta.",
       "html": "<span class=\"ds-label-sys\">System Health</span>",
       "css": ".ds-label-sys { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em; color: #8F8F8F; }"
     },
@@ -91,53 +91,53 @@
       "name": "Card / Panel",
       "kind": "card",
       "refersTo": "card",
-      "description": "Standard-Container — eine Tonstufe über dem Seitengrund, flach, 1px Rahmen; Tiefe über Flächenton.",
-      "html": "<div class=\"ds-card\"><span class=\"ds-label-sys\">Agent</span><div class=\"ds-card-value\">14 / 15</div><div class=\"ds-card-body\">Tiefe entsteht durch Flächenton, nicht durch Schatten.</div></div>",
+      "description": "Default container — one tone step above the page ground, flat, 1px border; depth through surface tone.",
+      "html": "<div class=\"ds-card\"><span class=\"ds-label-sys\">Agent</span><div class=\"ds-card-value\">14 / 15</div><div class=\"ds-card-body\">Depth comes from surface tone, not from shadows.</div></div>",
       "css": ".ds-card { background: #171717; border: 1px solid rgba(168,168,168,0.10); border-radius: 4px; padding: 16px; transition: background 200ms, border-color 200ms; } .ds-card:hover { background: #222222; border-color: rgba(168,168,168,0.16); } .ds-label-sys { font: 500 10px 'JetBrains Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.14em; color: #8F8F8F; } .ds-card-value { font: 600 30px 'Clash Display', 'General Sans', sans-serif; letter-spacing: -0.02em; color: #EEEEEE; margin-top: 12px; } .ds-card-body { font: 400 13px/1.6 'General Sans', ui-sans-serif, sans-serif; color: #BABABA; margin-top: 8px; }"
     },
     {
       "name": "Modal (ResponsiveModal)",
       "kind": "custom",
       "refersTo": "modal",
-      "description": "Overlay-Panel — bg-elevated, 1px Rahmen, elevated-Schatten, 2px Akzent-Kante oben als Gehäuse-Markierung.",
+      "description": "Overlay panel — bg-elevated, 1px border, elevated shadow, 2px accent edge on top as a housing marker.",
       "html": "<div class=\"ds-modal\"><div class=\"ds-modal-edge\"></div><div class=\"ds-modal-body\">Panel-Inhalt</div></div>",
       "css": ".ds-modal { position: relative; width: 100%; max-width: 680px; display: flex; flex-direction: column; overflow: hidden; background: #222222; border: 1px solid rgba(168,168,168,0.10); border-radius: 4px; box-shadow: 0 4px 24px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.3); } .ds-modal-edge { height: 2px; width: 100%; flex-shrink: 0; background: #EBE8DE; } .ds-modal-body { padding: 20px; color: #EEEEEE; font: 400 14px/1.6 'General Sans', ui-sans-serif, sans-serif; }"
     }
   ],
   "narrative": {
-    "northStar": "Der Leitstand — Signal",
-    "overview": "Mission Control ist ein Leitstand: der ruhige, dunkle Instrumentenraum, von dem aus der Operator seine AI-Agent-Flotte überwacht und steuert. v4 „Signal\" ist radikal achromatisch — Struktur und Interaktion sprechen über Helligkeit und Fläche, der einzige Akzent ist ein fast-weisses Off-Cream (#EBE8DE). Farbe ist allein den vier Statustönen vorbehalten: ist etwas bunt, bedeutet es etwas. Referenzen: Bloomberg Terminal, Linear.app, Stripe Dashboard. Abgelehnt wird das generische AI-Tool-Lila, Farb-Gradients, Neon-Glow, Glassmorphism als Deko und SaaS-Marketing-Ästhetik. Das v3-Cyan (#00E5FF) ist zurückgezogen — verbleibende Cyan/Teal/Lila-Werte im Code sind Regressionen.",
+    "northStar": "The Control Room — Signal",
+    "overview": "Mission Control is a control room: the calm, dark instrument room from which the operator monitors and steers their AI agent fleet. v4 \"Signal\" is radically achromatic — structure and interaction speak through lightness and surface, the only accent is a near-white off-cream (#EBE8DE). Color is reserved for the four status tones alone: if something is colorful, it means something. References: Bloomberg Terminal, Linear.app, Stripe Dashboard. Rejected are the generic AI-tool purple, color gradients, neon glow, glassmorphism as decoration and SaaS marketing aesthetics. The v3 cyan (#00E5FF) is retired — remaining cyan/teal/purple values in code are regressions.",
     "keyCharacteristics": [
-      "Neutrale Off-Black-Schichtung (#0A0A0A → #2C2C2C) statt Schatten-Tiefe",
-      "Ein Akzent, achromatisch hell (#EBE8DE) — trägt über Helligkeit + Fläche, ≤10%, Text darauf #151411",
-      "Farbe = Status: nur vier bunte Töne (Grün/Ocker/Rot/Blau), Fehler schlägt Warnung über Chroma nicht Helligkeit",
-      "Hohe Informationsdichte: 11–14px UI-Text, Mono-Micro-Label-Hierarchie",
-      "Ruhige Motion: kurze Fades/Slides mit ease-out (0.16,1,0.3,1), kein Bounce, kein Glow"
+      "Neutral off-black layering (#0A0A0A → #2C2C2C) instead of shadow depth",
+      "One accent, achromatic light (#EBE8DE) — carries through lightness + surface, ≤10%, text on it #151411",
+      "Color = status: only four colorful tones (green/ochre/red/blue), error beats warning via chroma not lightness",
+      "High information density: 11–14px UI text, mono micro-label hierarchy",
+      "Calm motion: short fades/slides with ease-out (0.16,1,0.3,1), no bounce, no glow"
     ],
     "rules": [
-      { "name": "Die Eine-Stimme-Regel", "body": "Es gibt genau einen Akzent, und er ist achromatisch: Helligkeit ist das Signal. Er belegt ≤10% jeder Fläche. Einen zweiten (bunten) Akzent einzuführen ist verboten.", "section": "colors" },
-      { "name": "Die Farbe-heisst-Status-Regel", "body": "Ist etwas bunt, muss es etwas bedeuten. Buntheit ist ausschliesslich den vier Statustönen vorbehalten — keine dekorative Farbe.", "section": "colors" },
-      { "name": "Die Vokabular-Regel", "body": "Farben kommen ausschliesslich aus colors.ts (C, STATUS, LANE, STATUS_TEXT, P2). Lokale Paletten und Inline-Hex sind Regressionen und werden entfernt.", "section": "colors" },
-      { "name": "Die Lila-Null-Regel", "body": "Kein Purple/Violett in irgendeiner Form — auch nicht „nur für diese eine Karte\".", "section": "colors" },
-      { "name": "Die Flach-Regel", "body": "Karten und Sektionen im Seitenfluss tragen keinen Schatten — Rahmen + Flächenton genügen. Wer einen Schatten setzen will, baut in Wahrheit ein Overlay.", "section": "elevation" },
-      { "name": "Die Kein-Halo-Regel", "body": "Aktive/selektierte Elemente heben sich über accent-subtle-Fläche + Akzent-Rahmen; ein Glow/box-shadow in Akzentfarbe ist verboten.", "section": "elevation" }
+      { "name": "The One-Voice Rule", "body": "There is exactly one accent, and it is achromatic: lightness is the signal. It covers ≤10% of any surface. Introducing a second (colorful) accent is forbidden.", "section": "colors" },
+      { "name": "The Color-Means-Status Rule", "body": "If something is colorful, it must mean something. Colorfulness is reserved exclusively for the four status tones — no decorative color.", "section": "colors" },
+      { "name": "The Vocabulary Rule", "body": "Colors come exclusively from colors.ts (C, STATUS, LANE, STATUS_TEXT, P2). Local palettes and inline hex are regressions and get removed.", "section": "colors" },
+      { "name": "The Zero-Purple Rule", "body": "No purple/violet in any form — not even \"just for this one card\".", "section": "colors" },
+      { "name": "The Flat Rule", "body": "Cards and sections in the page flow carry no shadow — border + surface tone are enough. Anyone who wants to set a shadow is really building an overlay.", "section": "elevation" },
+      { "name": "The No-Halo Rule", "body": "Active/selected elements stand out through a neutral veil (accent-subtle) + text/bars; a glow/box-shadow in the accent color is forbidden.", "section": "elevation" }
     ],
     "dos": [
-      "Do jede Farbe aus colors.ts beziehen (C, STATUS, LANE, STATUS_TEXT, P2) — neue Bedeutung ⇒ neues Token, erst dann verwenden.",
-      "Do Buntheit ausschliesslich für Status; Struktur/Interaktion tragen über Helligkeit (Akzent) und Fläche.",
-      "Do Tiefe über Flächenton lösen (eine Stufe heller = eine Ebene höher).",
-      "Do Kontraste prüfen: Body/Labels ≥4.5:1; auf Akzent-Flächen immer #151411-Text; text-dim (#666666) nur für Deko.",
-      "Do jeden interaktiven Zustand über Fläche+Rahmen sichtbar machen — nie über einen Glow.",
-      "Do prefers-reduced-motion respektieren; Motion = kurzes Fade/Slide mit ease-out (0.16,1,0.3,1), 100–300ms."
+      "Do take every color from colors.ts (C, STATUS, LANE, STATUS_TEXT, P2) — new meaning ⇒ new token, only then use it.",
+      "Do use colorfulness exclusively for status; structure/interaction carry through lightness (accent) and surface.",
+      "Do solve depth through surface tone (one step lighter = one level higher).",
+      "Do check contrast: body/labels ≥4.5:1; always #151411 text on accent surfaces; text-dim (#666666) only for decoration.",
+      "Do make every interactive state visible through surface+border — never through a glow.",
+      "Do respect prefers-reduced-motion; motion = short fade/slide with ease-out (0.16,1,0.3,1), 100–300ms."
     ],
     "donts": [
-      "Don't einen bunten Akzent einführen — der Akzent ist achromatisch. Cyan/Teal (#00E5FF, #0FA3A3) sind v3-Regressionen.",
-      "Don't Lila/Violett in irgendeiner Form — das „generische AI-Tool-Lila\" (#8B5CF6, #7C3AED) ist die zentrale Anti-Referenz.",
-      "Don't Neon-Glow, farbige Schatten, Akzent-box-shadow-Halos, backdrop-blur als Deko.",
-      "Don't Gradient-Text (background-clip: text) oder Farb-Verläufe als Akzent.",
-      "Don't lokale Farbpaletten oder Inline-Hex in Komponenten anlegen — auch nicht „nur temporär\".",
-      "Don't Statusfarben für Deko nutzen oder pro Seite umdeuten.",
-      "Don't identische Karten-Grids ohne Varianz, Hero-Metrik-Schablonen, Stock-/Marketing-Metaphern."
+      "Don't introduce a colorful accent — the accent is achromatic. Cyan/teal (#00E5FF, #0FA3A3) are v3 regressions.",
+      "Don't use purple/violet in any form — the \"generic AI-tool purple\" (#8B5CF6, #7C3AED) is the central anti-reference.",
+      "Don't use neon glow, colored shadows, accent box-shadow halos, backdrop-blur as decoration.",
+      "Don't use gradient text (background-clip: text) or color gradients as an accent.",
+      "Don't create local color palettes or inline hex in components — not even \"just temporarily\".",
+      "Don't use status colors for decoration or reinterpret them per page.",
+      "Don't use identical card grids without variance, hero-metric templates, stock/marketing metaphors."
     ]
   }
 }

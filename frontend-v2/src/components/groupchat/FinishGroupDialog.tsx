@@ -1,27 +1,27 @@
 "use client";
 
 /**
- * FinishGroupDialog — was passiert mit einer Gruppe, wenn sie durch ist
+ * FinishGroupDialog — what happens to a group when it is done
  * (ADR-075, Nachtrag 22.08.2026).
  *
- * Operator-Wunsch im Wortlaut: „wenn ich am Schluss die Ergebnisse abnehme
- * sollte ich in der Lage sein selber zu bestimmen ob ich es mit den Daten oder
- * ohne Daten löschen/archivieren möchte, nur den Chat. Diese Ergebnisse
- * sollten auch in unserem Memorysystem aufgenommen werden, embedded, wie die
- * Tasks."
+ * Operator request verbatim: "when I sign off the results at the end
+ * I should be able to decide myself whether I want to delete/archive it with the data or
+ * without data, only the chat. These results
+ * should also be taken into our memory system, embedded, like the
+ * tasks."
  *
- * Zwei Entscheidungen, bewusst getrennt und in dieser Reihenfolge:
+ * Two decisions, deliberately separate and in this order:
  *
- *   1. Kommt das Ergebnis ins Gedächtnis?  (unabhängig von 2)
- *   2. Was passiert mit dem Arbeitsmaterial? (archivieren / nur Chat / alles)
+ *   1. Does the result go into memory?  (independent of 2)
+ *   2. What happens to the working material? (archive / chat only / everything)
  *
- * Die Trennung ist der Kern: eine Erkenntnis darf ihr Arbeitsmaterial
- * überleben. Wäre das Merken an „archivieren" gekoppelt, müsste man Müll
- * aufheben, um Wissen zu behalten.
+ * The separation is the core: an insight may outlive its working material.
+ * If remembering were coupled to "archive", you would have to keep junk
+ * to retain knowledge.
  *
- * Handy zuerst: volle Breite, Tippziele ab 44px, die Auswahl sind grosse
- * Flächen statt Radio-Punkte — auf dem Telefon trifft man Flächen, nicht
- * 16px-Kreise.
+ * Phone first: full width, tap targets from 44px, the choices are large
+ * surfaces instead of radio dots — on a phone you hit surfaces, not
+ * 16px circles.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -39,9 +39,9 @@ interface FinishGroupDialogProps {
   group: GroupDetail;
   messageCount: number;
   onClose: () => void;
-  /** Die Gruppe ist weg (alles gelöscht) → Auswahl in der Seite räumen. */
+  /** The group is gone (everything deleted) → clear the selection in the page. */
   onGone: () => void;
-  /** Die Gruppe lebt weiter, hat sich aber geändert (archiviert/Chat weg). */
+  /** The group lives on but has changed (archived/chat gone). */
   onChanged: (group: GroupDetail) => void;
 }
 
@@ -59,8 +59,8 @@ export function FinishGroupDialog({
   const [memorize, setMemorize] = useState(true);
   const [memoryTitle, setMemoryTitle] = useState(group.name ?? "");
   const [memoryType, setMemoryType] = useState<(typeof MEMORY_TYPES)[number]>("research");
-  // Archivieren ist die reversible Stufe und darum die Vorauswahl — ein
-  // Dialog, der auf „endgültig löschen" steht, wartet nur auf einen Fehlgriff.
+  // Archive is the reversible level and therefore the pre-selection — a
+  // dialog that sits on "delete permanently" is just waiting for a slip.
   const [action, setAction] = useState<FinishAction>("archive");
   const [busy, setBusy] = useState(false);
 
@@ -74,7 +74,7 @@ export function FinishGroupDialog({
   async function submit() {
     setBusy(true);
     try {
-      // Erst merken, dann räumen: bricht das Merken ab, ist noch nichts weg.
+      // Remember first, then clean up: if remembering aborts, nothing is gone yet.
       if (memorize) {
         try {
           await api.groups.memorize(group.id, {
@@ -82,8 +82,8 @@ export function FinishGroupDialog({
             memory_type: memoryType,
           });
         } catch (err) {
-          // 422 heisst „es gibt noch kein Ergebnis" — das ist kein Grund, das
-          // Aufräumen zu verweigern, aber der Operator muss es erfahren.
+          // 422 means "there is no result yet" — that is no reason to refuse
+          // the clean-up, but the operator must find out.
           notify.error(
             String(err).includes("422") ? t("finishNoResult") : t("actionFailed"),
           );
@@ -134,7 +134,7 @@ export function FinishGroupDialog({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-2">
-          {/* ── 1. Gedächtnis ──────────────────────────────────────────── */}
+          {/* ── 1. Memory ──────────────────────────────────────────────── */}
           <button
             type="button"
             onClick={() => setMemorize((v) => !v)}
@@ -172,8 +172,8 @@ export function FinishGroupDialog({
                   value={memoryTitle}
                   onChange={(e) => setMemoryTitle(e.target.value)}
                   data-testid="finish-memory-title"
-                  // min-h-11 = 44px: die Tippziel-Untergrenze, die auf dem
-                  // Telefon den Unterschied zwischen Treffen und Danebentippen macht.
+                  // min-h-11 = 44px: the lower bound for tap targets, which on a
+                  // phone makes the difference between hitting and missing.
                   className="w-full min-h-11 px-3 rounded-lg text-[14px] outline-none"
                   style={{
                     background: C.bgElevated,
@@ -186,8 +186,8 @@ export function FinishGroupDialog({
                 <span className="block text-[11px] mb-1" style={{ color: C.textMuted }}>
                   {t("finishMemoryType")}
                 </span>
-                {/* Segmente statt Auswahlliste: drei Werte, die alle sofort
-                    sichtbar sein sollen — ein Dropdown versteckt zwei davon. */}
+                {/* Segments instead of a select: three values that should all be
+                    visible at once — a dropdown hides two of them. */}
                 <div className="flex gap-1">
                   {MEMORY_TYPES.map((kind) => {
                     const active = memoryType === kind;
@@ -228,8 +228,8 @@ export function FinishGroupDialog({
                   onClick={() => setAction(key)}
                   aria-pressed={active}
                   data-testid={`finish-action-${key}`}
-                  // Grosse Fläche statt Radio-Punkt: auf dem Telefon trifft
-                  // man Flächen, keine 16px-Kreise.
+                  // Large surface instead of radio dot: on a phone you hit
+                  // surfaces, not 16px circles.
                   className="w-full flex items-start gap-3 p-3 rounded-xl text-left cursor-pointer transition-colors"
                   style={{
                     background: active ? C.accentSubtle : C.bgElevated,
@@ -258,8 +258,8 @@ export function FinishGroupDialog({
           </div>
         </div>
 
-        {/* Fussleiste klebt: auf dem Handy scrollt der Inhalt darüber weg, der
-            Bestätigen-Knopf darf dabei nie ausser Reichweite geraten. */}
+        {/* Footer bar sticks: on a phone the content scrolls away above it, the
+            confirm button must never get out of reach. */}
         <div
           className="shrink-0 flex gap-2 px-4 py-3 border-t"
           style={{ borderColor: C.border }}

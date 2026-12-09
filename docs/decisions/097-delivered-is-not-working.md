@@ -71,7 +71,7 @@ Two things made that possible:
   runtime watcher brings models back on its own; a held inbox task is
   delivered automatically, a blocked one needs a human.
 
-## Später ändern (ADR-093)
+## Changing it later (ADR-093)
 
 Nothing new to configure: the operator changes the outcome by starting the
 model (Runtimes page) or rebinding the agent; the held task then goes out on

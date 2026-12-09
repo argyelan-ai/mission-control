@@ -1,23 +1,23 @@
-"""Buehne v2 (docs/specs/runtimes-buehne-v2.md §5/§7) PR 2 — Stop schaltet
-Box-Autostart aus + Dispatch-Gate.
+"""Stage v2 (docs/specs/runtimes-buehne-v2.md §5/§7) PR 2 — Stop switches off
+box autostart + dispatch gate.
 
-Zwei Dinge werden hier abgesichert, beide reine DB-Operationen (kein SSH,
-``runtime_manager.stop_runtime`` wird gemockt):
+Two things are covered here, both pure DB operations (no SSH,
+``runtime_manager.stop_runtime`` is mocked):
 
-1. Ein erfolgreicher Stop einer host-gebundenen Runtime schaltet
-   ``hosts.autostart_enabled`` aus, wenn es an war — sonst holt der Waechter
-   (``runtime_watcher._maybe_auto_recover``) das Modell binnen 15 Minuten
-   zurueck. War es schon aus, bleibt es aus (kein Event, keine Schreibung).
-   Ein FEHLGESCHLAGENER Stop fasst Autostart gar nicht an.
-2. Ein Agent, der gerade auf dieser Runtime (oder ihrer Slot-Zeile auf
-   derselben Box, Duo) dispatcht (``current_task_id`` gesetzt), blockt den
-   Stop mit 409 ``{code: "agent_busy", agents: [...]}`` — ausser
-   ``force=true``, was den Stop durchlaufen laesst und ein
-   ``runtime.stop_forced``-Event schreibt.
+1. A successful stop of a host-bound runtime switches
+      ``hosts.autostart_enabled`` off if it was on — otherwise the watcher
+      (``runtime_watcher._maybe_auto_recover``) brings the model back within 15 minutes.
+      If it was already off, it stays off (no event, no write).
+      A FAILED stop does not touch autostart at all.
+2. An agent that is currently dispatching on this runtime (or its slot row on the
+      same box, duo) (``current_task_id`` set) blocks the
+      stop with 409 ``{code: "agent_busy", agents: [...]}`` — except with
+      ``force=true``, which lets the stop through and writes a
+      ``runtime.stop_forced`` event.
 
-Der Waechter-Riegel selbst (nie starten wenn ``autostart_enabled=false``) ist
-bereits durch ``tests/test_recipe_switcher_p3.py::test_watcher_does_not_revive_when_the_switch_is_off``
-abgedeckt — hier nicht erneut, um Ueberlappung zu vermeiden.
+The watcher latch itself (never start if ``autostart_enabled=false``) is
+already covered by ``tests/test_recipe_switcher_p3.py::test_watcher_does_not_revive_when_the_switch_is_off``
+— not repeated here, to avoid overlap.
 """
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -221,8 +221,8 @@ async def test_an_agent_without_a_task_does_not_block(async_session, auth_client
 
 @pytest.mark.asyncio
 async def test_a_busy_agent_on_the_slot_row_of_the_same_host_also_blocks(async_session, auth_client):
-    """Duo: Agenten binden auf die Slot-Zeile der Box (ADR-078), nicht auf
-    die Rezept-Instanz selbst — das Gate muss ueber den Host-Umweg finden."""
+    """Duo: agents bind to the slot row of the box (ADR-078), not to
+    the recipe instance itself — the gate must find them via the host detour."""
     host = await _host(async_session, autostart_enabled=True)
     recipe_rt = await _runtime(async_session, "recipe-duo-head", host)
     slot_rt = await _runtime(async_session, "recipe-duo-head-slot", host, is_slot=True, runtime_type="openai_compatible")
@@ -253,15 +253,15 @@ async def test_a_busy_agent_on_an_unrelated_host_does_not_block(async_session, a
     assert resp.status_code == 200, resp.text
 
 
-# ── 3. Riegel + Rand: Slot-Zeile, Cloud-Runtime ohne Host ───────────────────
+# ── 3. Guard + edge: slot row, cloud runtime without a host ───────────────────
 
 
 @pytest.mark.asyncio
 async def test_the_slot_row_itself_cannot_be_stopped(async_session, auth_client):
-    """ADR-078: die Slot-Zeile ist nur eine Adresse (kein Startbefehl, kein
-    Anker) — ein Stop-Klick darauf waere ein No-Op, der aber faelschlich
-    Autostart der Box mit ausschalten wuerde. Muss vor jeder anderen Pruefung
-    (Dispatch-Gate, Autostart) mit 400 abgewiesen werden."""
+    """ADR-078: the slot row is only an address (no start command, no
+    anchor) — a stop click on it would be a no-op that would, however, wrongly
+    switch off the box autostart too. Must be rejected with 400 before any other
+    check (dispatch gate, autostart)."""
     host = await _host(async_session, autostart_enabled=True)
     slot_rt = await _runtime(async_session, "recipe-slot-only", host, is_slot=True, runtime_type="openai_compatible")
 
@@ -273,16 +273,16 @@ async def test_the_slot_row_itself_cannot_be_stopped(async_session, auth_client)
     assert resp.json()["detail"]["code"] == "slot_not_stoppable"
     stop_mock.assert_not_awaited()
 
-    # Autostart bleibt unangetastet — der Riegel greift vor der Kopplung.
+    # Autostart stays untouched — the latch applies before the coupling.
     await async_session.refresh(host)
     assert host.autostart_enabled is True
 
 
 @pytest.mark.asyncio
 async def test_a_cloud_runtime_without_a_host_stops_cleanly_with_no_coupling(async_session, auth_client):
-    """Cloud-/HTTP-only-Runtimes haben keinen host_id (ADR-048) — die
-    Autostart-Kopplung darf dafuer weder krachen noch faelschlich eine Box
-    anfassen. Antwort bleibt explizit false/null, nicht einfach fehlend."""
+    """Cloud/HTTP-only runtimes have no host_id (ADR-048) — the
+    autostart coupling must neither crash nor wrongly touch a box
+    for them. The answer stays explicitly false/null, not simply missing."""
     rt = await _runtime(async_session, "recipe-cloud", host=None, runtime_type="cloud")
 
     with _stop_ok():

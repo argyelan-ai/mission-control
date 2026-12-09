@@ -14,7 +14,7 @@ Contract (docs/specs/chat-over-acp.md, "Interrupted turns"):
   Set when the job is claimed; the next queued job becomes `current`.
   `text` is the whole prompt when it has at most 8000 characters, else
   `null` with `truncated: true` — the button must never send a text the
-  operator did not write (Pruefung v2, F3).
+    operator did not write (review v2, F3).
 * `start()` reads the previous mirror BEFORE anything rewrites it:
   `busy` + a `prompt` -> ONE `chat_error` `turn_interrupted` card with
   `data.retryText` (whole text only); `busy` + `new_session` -> `/new` in

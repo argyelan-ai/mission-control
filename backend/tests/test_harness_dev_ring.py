@@ -22,7 +22,7 @@ Declaration values per (harness, place, capability):
   "no"    — absent (deliberately or as a known gap). MUST carry `since`
             (ISO date) and `recheck` (how to notice it went stale). The
             guard re-derives the fact each run: if the cited recheck
-            contradicts the claim, red. Formerly "fehlt-bewusst".
+            contradicts the claim, red. Formerly "missing-on-purpose".
   "open"  — unproven. Counts as a gap; keep few. Formerly "offen".
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ from app.services.compose_renderer import HARNESS_IMAGES  # noqa: E402
 #
 # place: "container" or "host". Every (harness, place) pair the system can
 # run MUST have a statement for EVERY capability. status ∈ {yes, no, open}
-# (formerly da / fehlt-bewusst / offen). `proof` = file:line or measurement;
+# (formerly present / missing-on-purpose / open). `proof` = file:line or measurement;
 # `since`/`recheck` mandatory for "no" (stale-exception guard, direction 2).
 # Rows surfaced in the human matrix also carry checkable `evidence`
 # (test_harness_matrix.py checks the paths and line ranges).

@@ -1,15 +1,15 @@
 #!/bin/bash
-# start-all.sh — Startet Core-Services + Agent-Container in der richtigen Reihenfolge.
+# start-all.sh — starts core services + agent containers in the right order.
 #
-# Warum ein Script:
-#   docker-compose.agents.yml braucht --env-file docker/.env.agents fuer die
-#   MC_TOKEN_* Variablen. Aber --env-file ERSETZT die Standard-.env — dann
-#   fehlt REDIS_PASSWORD und Redis crasht. Deshalb: Core zuerst (mit .env),
-#   dann Agents (mit beiden env files).
+# Why a script:
+#   docker-compose.agents.yml needs --env-file docker/.env.agents for the
+#   MC_TOKEN_* variables. But --env-file REPLACES the default .env — then
+#   REDIS_PASSWORD is missing and Redis crashes. Hence: core first (with .env),
+#   then agents (with both env files).
 #
 # Usage:
-#   ./scripts/start-all.sh          # Alles starten
-#   ./scripts/start-all.sh --build  # Mit Backend-Rebuild
+#   ./scripts/start-all.sh          # start everything
+#   ./scripts/start-all.sh --build  # with backend rebuild
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,9 +17,9 @@ cd "$(dirname "$0")/.."
 BUILD_FLAG=""
 if [ "${1:-}" = "--build" ]; then
     BUILD_FLAG="--build"
-    # Preflight NUR wenn wirklich gebaut wird. Ohne --build ist das ein reiner
-    # `up -d`: es entstehen keine neuen Images, und eine Verweigerung waere
-    # eine erfundene Blockade eines Null-Baus.
+    # Preflight ONLY when something is really built. Without --build this is a pure
+    # `up -d`: no new images are created, and a refusal would be
+    # an invented block of a zero build.
     . ./docker/shared/disk-preflight.sh
     mc_disk_preflight
 fi
@@ -27,40 +27,40 @@ fi
 echo "=== MC Start ==="
 
 # 1. Core: DB, Redis, Backend, Qdrant, Caddy
-echo "  [1/2] Core-Services..."
+echo "  [1/2] Core services..."
 docker compose up -d $BUILD_FLAG 2>&1 | grep -E "Started|Healthy|Error" | sed 's/^/    /'
 
-# Cache-Aufraeumen nur, wenn oben wirklich gebaut wurde — und nur nach einem
-# erfolgreichen `up` (set -e bricht vorher ab, ein Fehlschlag erreicht diese
-# Zeile also nicht). Der Layer-Cache eines fehlgeschlagenen Baus bleibt damit
-# fuer den Wiederholungsversuch erhalten.
+# Cache cleanup only if something was really built above — and only after a
+# successful `up` (set -e aborts before that, a failure does not reach this
+# line). The layer cache of a failed build is thereby kept
+# for the retry.
 if [ -n "$BUILD_FLAG" ]; then
     mc_build_cache_cleanup
 fi
 
-# Warten bis Backend healthy ist (abhaengig von DB + Redis)
-# `timeout` existiert nicht standardmaessig auf macOS — native bash-loop:
-echo "    Warte auf Backend..."
+# Wait until the backend is healthy (depends on DB + Redis)
+# `timeout` does not exist by default on macOS — native bash loop:
+echo "    Waiting for backend..."
 DEADLINE=$(($(date +%s) + 30))
 until docker compose ps backend --format "{{.Health}}" 2>/dev/null | grep -q healthy; do
     if [ $(date +%s) -ge $DEADLINE ]; then
-        echo "    Backend nicht healthy nach 30s — Logs:"
+        echo "    Backend not healthy after 30s — logs:"
         docker compose logs backend --tail=10
         exit 1
     fi
     sleep 1
 done
 
-# 1c. Eigene Agenten-Datei sicherstellen (frischer Klon).
-# docker/docker-compose.agents.yml liegt NICHT in der Versionsverwaltung: sie
-# wird zur Laufzeit fortgeschrieben und beschreibt die eigene Flotte
-# (Agentennamen, Projektbezuege, Mount-Pfade). Ausgeliefert wird die leere
-# Vorlage; ab hier gehoert die Kopie dem Betreiber. Fehlt auch die Vorlage,
-# bricht das Skript hier ab — Schritt 3 unten wuerde sonst mit einem rohen
-# compose-Fehler sterben, der die hilfreiche Meldung ueberschreibt.
+# 1c. Make sure the own agents file exists (fresh clone).
+# docker/docker-compose.agents.yml is NOT under version control: it
+# is updated at runtime and describes the own fleet
+# (agent names, project bindings, mount paths). The empty
+# template is shipped; from here on the copy belongs to the operator. If the template is missing too,
+# the script aborts here — step 3 below would otherwise die with a raw
+# compose error that overrides the helpful message.
 bash scripts/ensure-agents-yml.sh | sed 's/^/  [1c]  /'
 
-# 2. Agent-Tokens aus Vault generieren (falls vorhanden)
+# 2. Generate agent tokens from the vault (if present)
 ENV_AGENTS="docker/.env.agents"
 GENERATED=$(docker compose exec -T -u mcuser backend python3 -c "
 import asyncio
@@ -95,24 +95,24 @@ asyncio.run(gen())
 
 if [ -n "$GENERATED" ]; then
     echo "$GENERATED" > "$ENV_AGENTS"
-    echo "  [2/3] Agent-Tokens aus Vault generiert ($(echo "$GENERATED" | wc -l | tr -d ' ') Tokens)"
+    echo "  [2/3] Agent tokens generated from the vault ($(echo "$GENERATED" | wc -l | tr -d ' ') Tokens)"
 else
-    echo "  [2/3] Keine Vault-Tokens — verwende bestehende $ENV_AGENTS"
+    echo "  [2/3] No vault tokens — using existing $ENV_AGENTS"
 fi
 
-# 2b. docker/.env.shared aus root .env regenerieren (CLAUDE_CODE_OAUTH_TOKEN,
-# GH_TOKEN). Wird via env_file: in docker-compose.agents.yml geladen — macht
-# Container-Recreate fail-safe gegen fehlende --env-file flags. Siehe SKILL
+# 2b. Regenerate docker/.env.shared from the root .env (CLAUDE_CODE_OAUTH_TOKEN,
+# GH_TOKEN). Loaded via env_file: in docker-compose.agents.yml — makes
+# container recreate fail-safe against missing --env-file flags. See skill
 # mc-container-lifecycle.
 ENV_SHARED="docker/.env.shared"
 if [ -f .env ]; then
     grep -E "^(CLAUDE_CODE_OAUTH_TOKEN|GH_TOKEN|INTERNAL_BOOTSTRAP_SECRET)=" .env > "$ENV_SHARED"
     chmod 600 "$ENV_SHARED"
-    echo "  [2b]  Shared Agent-Env regeneriert ($(wc -l < "$ENV_SHARED" | tr -d ' ') Vars)"
+    echo "  [2b]  Shared agent env regenerated ($(wc -l < "$ENV_SHARED" | tr -d ' ') Vars)"
 fi
 
-# 3. Agent-Container (braucht BEIDE env files)
-echo "  [3/3] Agent-Container..."
+# 3. Agent containers (need BOTH env files)
+echo "  [3/3] Agent containers..."
 docker compose -f docker-compose.yml -f docker/docker-compose.agents.yml \
     --env-file .env --env-file docker/.env.agents \
     up -d 2>&1 | grep -E "Started|Running|Error" | sed 's/^/    /'

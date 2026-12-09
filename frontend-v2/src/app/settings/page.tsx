@@ -53,6 +53,9 @@ import { BoardsCard } from "@/components/settings/BoardsCard";
 import { PhoneSectionList } from "@/components/settings/PhoneSectionList";
 import { MCUpdateCard, useUpdateCardGate } from "@/components/settings/MCUpdateCard";
 import { GROUP_ORDER, SECTIONS, sectionHref } from "@/components/settings/sections";
+import { SECTION_BODIES } from "@/components/settings/sectionBodies";
+import { useNavLayout } from "@/hooks/useNavLayout";
+import { moreIsEmpty } from "@/lib/navLayout";
 import { StatusDot } from "@/components/shared/StatusDot";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { CheckReason, CheckStatus, checkPhase } from "@/components/shared/CheckStatus";
@@ -1091,6 +1094,7 @@ function ApiKeysSection({
   const t = useTranslations("settings.apikeys");
   const tRoot = useTranslations("settings");
   const tProviderDesc = useTranslations("providerDescriptions");
+  const tProviderLabel = useTranslations("providerLabels");
   const queryClient = useQueryClient();
   const [addingKey, setAddingKey] = useState<string | null>(null);
   const [newValue, setNewValue] = useState("");
@@ -1213,7 +1217,7 @@ function ApiKeysSection({
                         className="text-sm font-medium"
                         style={{ color: "var(--color-text-primary)" }}
                       >
-                        {tmpl.label}
+                        {tProviderLabel.has(tmpl.key) ? tProviderLabel(tmpl.key) : tmpl.label}
                       </span>
                       {!isSet && (
                         <span
@@ -2281,8 +2285,13 @@ function SettingsContent() {
   const t = useTranslations("settings");
   const currentUser = useAppStore((s) => s.currentUser);
   const isAdmin = currentUser?.role === "admin";
+  // More with nothing to list (every other page is in the navigation or
+  // hidden) leaves the list too — no entry that leads to a blank page (K3).
+  const { layout: navLayout } = useNavLayout();
+  const moreEmpty = moreIsEmpty(navLayout);
   const visibleSections = SECTIONS.filter(
-    (s) => !PARKED_SECTIONS.has(s.id) && (!s.adminOnly || isAdmin),
+    (s) =>
+      !PARKED_SECTIONS.has(s.id) && (!s.adminOnly || isAdmin) && !(s.id === MORE_SECTION && moreEmpty),
   );
 
   // The section lives in the URL — /settings?section=github — so a reload, a
@@ -2300,6 +2309,7 @@ function SettingsContent() {
   // Desktop always shows a section; without one in the URL that is Profile.
   // On the phone "no section" means the section list.
   const activeSection = openSection ?? "profile";
+  const SectionBody = SECTION_BODIES[activeSection];
 
   const router = useRouter();
   // Desktop side nav: switch in place (replace) — the nav stays on screen, a
@@ -2348,7 +2358,7 @@ function SettingsContent() {
   return (
     // fullHeight shell. From md up only the content column scrolls, so the
     // section nav stays in view on long sections. On phones the whole page
-    // scrolls as one: the app bar and bottom tab bar already take height.
+    // scrolls as one: the app bar already takes height.
     <div
       ref={scrollerRef}
       className="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden md:-m-6"
@@ -2487,6 +2497,13 @@ function SettingsContent() {
             className={cn("min-w-0", activeSection !== "costs" && "max-w-3xl")}
           >
             <AnimatePresence mode="wait">
+              {/* New sections come from SECTION_BODIES (ADR-107 §2.8); the
+                  branches below may only shrink. */}
+              {SectionBody && (
+                <SectionMotion key={activeSection} sectionKey={activeSection}>
+                  <SectionBody isAdmin={isAdmin} />
+                </SectionMotion>
+              )}
               {activeSection === "profile" && <ProfileSection />}
               {activeSection === "security" && <SecuritySection />}
               {activeSection === "autonomy" && isAdmin && <AutonomySection />}

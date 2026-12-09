@@ -1,6 +1,6 @@
 """Respect the requires_git_workflow flag in the git commit gate.
 
-Davinci (Designer) got "Keine Git-Commits im Workspace gefunden" on his
+A designer agent got "Keine Git-Commits im Workspace gefunden" on his
 design task (no code change, deliverables only). Fix: validate_task_completion
 skips the git check when the assigned agent.requires_git_workflow=False.
 """

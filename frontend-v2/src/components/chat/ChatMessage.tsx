@@ -15,22 +15,31 @@ import { EventCard } from "./EventCard";
 import { QuoteReplyButton } from "./QuoteReplyButton";
 import type { MessageEvent } from "@/lib/chatTypes";
 
-// Weiterhin von hier importierbar (Tests, ChatView) — die Umsetzung ist
-// nach ClampedContent.tsx gezogen, damit die Ereignis-Karte sie teilen kann.
+// Still importable from here (tests, ChatView) - the implementation has
+// moved to ClampedContent.tsx so that the event card can share it.
 export { USER_CLAMP_MAX_PX };
 import type { EchoStatus } from "@/hooks/useChatStream";
 import type { Harness, HostHarness } from "@/lib/types";
 
+/** The assistant answer's row and text box. Shared with StreamingAnswer: the
+ *  running answer must sit in exactly this box, or the hand-off to the
+ *  finished message jumps. */
+export const ASSISTANT_ROW_CLASS = "w-full px-4 md:px-5 py-3 md:py-4";
+/* Reading measure, not island width: at full desktop width a line ran ~95
+   characters, well past where the eye loses its place. Capped in `ch` so it
+   stays a measure and not a magic pixel number. */
+export const ASSISTANT_TEXT_CLASS = "text-[14px] leading-[1.7] max-w-[76ch] min-w-0 break-words [&>*:last-child]:mb-0";
+
 function ClampedUserContent({ text }: { text: string }) {
   return (
-    // `break-words` ist hier tragend, nicht kosmetisch: die Blase ist ein
-    // Flex-Kind mit `max-w-[85%]`, ihre Breite kommt also aus ihrem Inhalt
-    // (shrink-to-fit). Ohne Umbruch-Regel zaehlt ein unbrechbares Wort mit
-    // seiner vollen Breite zum min-content, die Blase waechst darueber hinaus
-    // und gibt dem Transkript-Rollbalken eine waagerechte Rollstrecke — jede
-    // Zeile des Verlaufs beginnt dann ausserhalb des Bildes.
-    // `min-w-0` am selben Element hilft dagegen nicht: es deckelt die
-    // Mindestbreite, nicht die aus dem Inhalt abgeleitete Maximalbreite.
+    // `break-words` is load-bearing here, not cosmetic: the bubble is a
+    // flex child with `max-w-[85%]`, so its width comes from its content
+    // (shrink-to-fit). Without a wrap rule an unbreakable word counts with
+    // its full width toward min-content, the bubble grows beyond that
+    // and gives the transcript scrollbar a horizontal scroll range - every
+    // line of the history then starts outside the viewport.
+    // `min-w-0` on the same element does not help: it caps the
+    // minimum width, not the maximum width derived from the content.
     <ClampedContent text={text} testId="user-message-content" className="break-words [&>*:last-child]:mb-0">
       <MarkdownContent content={text} compact />
     </ClampedContent>
@@ -48,9 +57,9 @@ function ClampedUserContent({ text }: { text: string }) {
  * visible "Du" label; it stays as screen-reader text, since alignment is not
  * information a screen reader can hear.
  */
-/** Anhang-Zeilen aus dem Text holen: im Verlauf soll eine Kachel stehen, kein
- *  roher Pfad. Der Text bleibt die einzige Quelle — der Verlauf ist das
- *  Transkript der CLI, nicht unsere Datenbank (siehe attachments.ts). */
+/** Pull attachment lines out of the text: the history should show a tile, not a
+ *  raw path. The text stays the only source - the history is the
+ *  CLI's transcript, not our database (see attachments.ts). */
 /**
  * What a send mid-turn actually does, per CLI. Claude Code QUEUES it until the
  * running turn ends. omp's TUI treats Enter as a STEERING message: it lands
@@ -90,32 +99,32 @@ export function ChatMessage({
   /** The agent chats over ACP (`agent.headless_chat`): a mid-turn send is
    *  held by the chat daemon as a follow-up and can be taken back there. */
   headless?: boolean;
-  /** Nur fuer Zeilen „von aussen": der Agent arbeitet gerade an genau
-   *  diesem Ereignis (juengstes Ereignis + Zustand `working`). Bewegt das
-   *  Motiv; alles andere bleibt gleich. */
+  /** Only for rows "from outside": the agent is working on exactly
+   *  this event right now (latest event + state `working`). Moves the
+   *  motif; everything else stays the same. */
   live?: boolean;
 }) {
   const t = useTranslations("chat");
   const tv = useTranslations("voiceLive");
-  // Rueckmeldung eines Subagenten / einer anderen Sitzung. Claude Code legt
-  // die als gewoehnlichen USER-Turn ab — ohne eigene Behandlung erschiene sie
-  // als rechtsbuendige Blase, also als etwas, das der Operator selbst getippt
-  // hat (Operator-Befund 19.08.2026: "ganz komische sachen"). Sie bekommt
-  // darum eine eigene, ruhige Zeile: erkennbar fremd, ohne den Verlauf zu
-  // dominieren.
-  // Eine Stoerung des Chat-Daemons ist keine Rueckmeldung, sondern ein
-  // Zustand — sie bekommt die eigene, rote Karte statt des neutralen
-  // Streifens (Spec docs/specs/chat-over-acp.md).
+  // Feedback from a subagent / another session. Claude Code files
+  // it as an ordinary USER turn - without special handling it would appear
+  // as a right-aligned bubble, i.e. as something the operator typed
+  // themselves (operator finding 2026-08-19: "really weird stuff"). It therefore gets
+  // its own quiet line: recognisably foreign, without dominating
+  // the history.
+  // A failure of the chat daemon is not feedback but a
+  // state - it gets its own red card instead of the neutral
+  // strip (spec docs/specs/chat-over-acp.md).
   if (ev.role === "teammate" && ev.source?.kind === "error") {
     return <ChatErrorCard ev={ev} />;
   }
-  // Eine Entscheidung von MC fuer den Operator (z.B. Modell-Rueckfall nach
-  // einem Runtime-Wechsel) — sichtbar, aber kein Fehler.
+  // A decision by MC for the operator (e.g. model fallback after
+  // a runtime switch) - visible, but not an error.
   if (ev.role === "teammate" && ev.source?.kind === "notice") {
     return <ChatNoticeCard ev={ev} />;
   }
-  // Ein Wechsel des Chats auf ein anderes Paar (ADR-105) — aus MCs
-  // Aufzeichnung, nicht aus dem Transkript.
+  // A switch of the chat to another pair (ADR-105) - from MC's
+  // recording, not from the transcript.
   if (ev.role === "teammate" && ev.source?.kind === "switch" && ev.switchInfo) {
     return <SwitchCard info={ev.switchInfo} />;
   }
@@ -137,15 +146,15 @@ export function ChatMessage({
                 {ev.teammate}
               </span>
             )}
-            {/* Der Text stand hier in einem blanken <span>, und globals.css
-                hat keine globale Umbruch-Regel. In Chromium bei 390px
-                nachgemessen: ein wirklich unbrechbares Wort (122 Zeichen ohne
-                Satzzeichen) wird 947,9px breit und gibt der SEITE einen
-                waagerechten Rollbalken; mehrzeilige Nutzlasten kollabieren zu
-                einer Zeile. Das haeufigste JSON bricht Chromium an seinen
-                Kommata zwar von selbst um — Rueckmeldungen sind aber
-                beliebiger Text, und seit gebuendelte Bloecke einzeln
-                ankommen, sind mehrzeilige Nutzlasten der Normalfall. */}
+            {/* The text used to sit in a bare <span>, and globals.css
+                has no global wrap rule. Measured in Chromium at 390px:
+                a truly unbreakable word (122 characters without
+                punctuation) becomes 947.9px wide and gives the PAGE a
+                horizontal scrollbar; multi-line payloads collapse to
+                one line. The most common JSON does wrap on its
+                commas by itself in Chromium - but feedback is
+                arbitrary text, and since bundled blocks arrive
+                individually, multi-line payloads are the normal case. */}
             <ClampedContent
               text={ev.text}
               testId="teammate-text"
@@ -160,11 +169,11 @@ export function ChatMessage({
     );
   }
 
-  // `splitAttachments` steht bewusst HIER und nicht oben: gelesen wird sein
-  // Ergebnis nur in diesem Zweig. Oben lief es fuer jede Teamkollegen- und
-  // Assistenten-Zeile mit — voller `split("\n")`, Regex je Zeile, `join` — und
-  // wurde restlos weggeworfen. ChatMessage ist nicht memoisiert, das fiel also
-  // bei jedem Stream-Tick fuer jede sichtbare Zeile an.
+  // `splitAttachments` deliberately stands HERE and not above: its
+  // result is only read in this branch. Above, it ran for every teammate and
+  // assistant row - full `split("\n")`, regex per line, `join` - and
+  // was thrown away entirely. ChatMessage is not memoised, so this occurred
+  // on every stream tick for every visible row.
   if (ev.role === "user") {
     // Passed on by the live voice (voice PR 2): marker and agent note are
     // hidden, a small label says where it came from, and the operator's own
@@ -283,18 +292,20 @@ export function ChatMessage({
           data-echo-status={echoStatus}
           className="max-w-[85%] min-w-0 px-3.5 py-2.5 text-[14px] leading-[1.6] transition-opacity"
           style={{
-            background: C.bgElevated,
-            border: `1px solid ${unconfirmed ? alpha(C.warning, 0.33) : C.border}`,
+            // Filled, no line — like the reference app (operator 01.12.2026);
+            // only the unconfirmed warning still draws an edge.
+            background: C.bgBubble,
+            border: `1px solid ${unconfirmed ? alpha(C.warning, 0.33) : "transparent"}`,
             borderRadius: "var(--radius-xl)",
-            // Volle Deckkraft, auch waehrend "pending": Der Server hat die
-            // Zustellung mit 204 quittiert, die Nachricht IST unterwegs. Bis
-            // das Transkript sie zurueckspiegelt vergehen gemessen 1-3
-            // Sekunden (die CLI schreibt den User-Turn erst rund eine Sekunde
-            // spaeter, plus Poll) — genau so lange stand die eigene Zeile
-            // blass da und der Chat fuehlte sich traege an (Operator-Befund
-            // 01.09.2026). Das Dimmen sagte etwas Falsches ueber einen
-            // Vorgang, der laengst geglueckt war. Die ehrliche Warnung bleibt:
-            // ohne Bestaetigung wird die Blase nach zehn Sekunden markiert.
+            // Full opacity, even while "pending": the server acknowledged the
+            // delivery with 204, the message IS on its way. Until
+            // the transcript mirrors it back, 1-3
+            // seconds pass as measured (the CLI writes the user turn only about a second
+            // later, plus poll) - for exactly that long the own row stood
+            // pale and the chat felt sluggish (operator finding
+            // 2026-09-01). The dimming said something false about a
+            // process that had long since succeeded. The honest warning remains:
+            // without confirmation the bubble is marked after ten seconds.
             opacity: 1,
           }}
         >
@@ -338,7 +349,7 @@ export function ChatMessage({
   }
 
   return (
-    <div className="w-full px-4 md:px-5 py-3 md:py-4" data-quote-message>
+    <div className={ASSISTANT_ROW_CLASS} data-quote-message>
       {/* Only shown when the model CHANGED (see ChatView's modelBadgeUuids):
           stamping every assistant turn with the same name is noise, but a
           switch mid-session is exactly what this fleet's operator needs to
@@ -348,12 +359,7 @@ export function ChatMessage({
           {ev.model}
         </div>
       )}
-      {/* Reading measure, not island width: at full desktop width a line ran
-          ~95 characters, well past where the eye loses its place. Capped in
-          `ch` so it stays a measure and not a magic pixel number; below md the
-          viewport is narrower than the cap anyway, so this is desktop-only in
-          effect. */}
-      <div className="text-[14px] leading-[1.7] max-w-[76ch] min-w-0 break-words [&>*:last-child]:mb-0">
+      <div className={ASSISTANT_TEXT_CLASS}>
         <MarkdownContent content={ev.text} />
       </div>
       <QuoteReplyButton text={ev.text} />

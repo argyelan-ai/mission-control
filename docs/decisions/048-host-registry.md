@@ -1,99 +1,101 @@
-# ADR-048 — Host-Registry statt neuer runtime_type pro Box
+# ADR-048 — Host Registry Instead of a New runtime_type per Box
 
 **Status:** Accepted
-**Datum:** 2026-07-02
+**Date:** 2026-07-02
 **Scope:** Backend/Runtime · Backend/DB · Frontend/Runtimes · Infra/Runtime
 
-## Kontext
+_Translated from German 2026-12; content unchanged._
 
-MC ist seit v0.1.0 **public** (github.com/argyelan-ai/mission-control) — OSS-User haben
-*andere* GPU-Boxen als wir (oder gar keine). Die Control-Plane nahm aber überall
-„genau eine GPU-Box" an:
+## Context
 
-1. **`_ssh_run` hart auf `settings.dgx_ssh_host`** — jede SSH-Lifecycle-Operation
-   (docker start/stop, lms load/unload, tmux, nvidia-smi, Eviction) landete implizit
-   auf dem DGX Spark. `get_spark_metrics()` kannte genau einen Spark, die IP `.154`
-   stand in ~40 Dateien.
-2. **Jede neue Box = neuer `runtime_type` + Copy-Paste-Control-Code.** PORSCHE bekam
-   `unsloth_porsche` (ADR-042), Hermes einen eigenen Typ (ADR-029), omp ebenso
-   (ADR-045). Das Muster skaliert nicht auf N Boxen: der *Lifecycle-Mechanismus*
-   (SSH vs. Flask-WoL vs. lokal) wurde mit dem *Host* verwechselt.
+Since v0.1.0, MC is **public** (github.com/argyelan-ai/mission-control) — OSS users have
+*different* GPU boxes than we do (or none at all). The control plane, however, assumed
+"exactly one GPU box" everywhere:
 
-Gleichzeitig muss der Kern-Flow für OSS-User intakt bleiben: **Fresh-Install ohne
-GPU-Host** (nur Anthropic-Cloud-Runtimes) muss vollständig funktionieren — 0 Hosts
-ist kein Fehlerzustand.
+1. **`_ssh_run` hard-wired to `settings.dgx_ssh_host`** — every SSH lifecycle operation
+   (docker start/stop, lms load/unload, tmux, nvidia-smi, eviction) implicitly landed
+   on the DGX Spark. `get_spark_metrics()` knew exactly one Spark, the IP `.154`
+   was in ~40 files.
+2. **Every new box = a new `runtime_type` + copy-paste control code.** PORSCHE got
+   `unsloth_porsche` (ADR-042), Hermes its own type (ADR-029), omp likewise
+   (ADR-045). The pattern does not scale to N boxes: the *lifecycle mechanism*
+   (SSH vs. Flask-WoL vs. local) was confused with the *host*.
 
-Design-Spec: `docs/plans/2026-07-02-host-registry-design.md` (approved, Option B).
+At the same time, the core flow for OSS users has to stay intact: a **fresh install without
+a GPU host** (only Anthropic cloud runtimes) must work completely — 0 hosts
+is not an error state.
 
-## Entscheidung
+Design spec: `docs/plans/2026-07-02-host-registry-design.md` (approved, option B).
 
-Eine **generische Host-Registry**: neue Tabelle `hosts` (Migration `0133_host_registry`,
-Model `backend/app/models/host.py`) mit `kind` = `ssh` | `flask_wol` | `local` plus
-Verbindungsdaten (`ssh_host`/`ssh_user`/`ssh_key_path`, `control_url`,
-`wol_mac_address`, `power_managed`). `runtimes` bekommt `host_id` (FK, nullable,
+## Decision
+
+A **generic host registry**: new table `hosts` (migration `0133_host_registry`,
+model `backend/app/models/host.py`) with `kind` = `ssh` | `flask_wol` | `local` plus
+connection data (`ssh_host`/`ssh_user`/`ssh_key_path`, `control_url`,
+`wol_mac_address`, `power_managed`). `runtimes` gets `host_id` (FK, nullable,
 `ondelete=SET NULL`).
 
-Die Auflösung läuft über `backend/app/services/host_resolver.py`:
+Resolution runs via `backend/app/services/host_resolver.py`:
 
 ```
 resolve_host_for_runtime(session, runtime) -> ResolvedHost | None
-  1. runtime.host_id        → Host-Row (disabled → Warnung, kein Silent-Fallback)
-  2. runtime.host (Legacy)  → ad-hoc ResolvedHost + settings.dgx_ssh_*
-  3. settings.dgx_ssh_host  → ad-hoc ResolvedHost (heutiges Verhalten)
-  4. sonst                  → None (Lifecycle-Ops: klarer Fehler; HTTP-only-Probes laufen weiter)
+  1. runtime.host_id        → host row (disabled → warning, no silent fallback)
+  2. runtime.host (legacy)  → ad-hoc ResolvedHost + settings.dgx_ssh_*
+  3. settings.dgx_ssh_host  → ad-hoc ResolvedHost (today's behavior)
+  4. otherwise              → None (lifecycle ops: clear error; HTTP-only probes keep running)
 ```
 
-`runtime_manager` arbeitet nur noch mit `ResolvedHost` — nie mehr direkt mit
-`settings.dgx_ssh_*`. `_ssh_run` bekommt den Host als Parameter, `get_spark_metrics()`
-wird zu `get_host_metrics(host)`, Eviction ist host-scoped. Bootstrap-Seed im Lifespan
-(analog Runtime-Seed ADR-028) seeded `dgx-spark`/`porsche` idempotent aus Env/Bestand
-und verlinkt bestehende Runtimes per endpoint-IP. API: `routers/hosts.py`
-(CRUD admin-only, Metrics, Delete-Guard bei gebundenen Runtimes) +
-Back-Compat-Alias `GET /runtimes/spark/metrics`.
+`runtime_manager` now works only with `ResolvedHost` — never directly with
+`settings.dgx_ssh_*` anymore. `_ssh_run` gets the host as a parameter, `get_spark_metrics()`
+becomes `get_host_metrics(host)`, eviction is host-scoped. A bootstrap seed in the lifespan
+(analogous to the runtime seed, ADR-028) seeds `dgx-spark`/`porsche` idempotently from env/existing data
+and links existing runtimes by endpoint IP. API: `routers/hosts.py`
+(CRUD admin-only, metrics, delete guard for bound runtimes) +
+back-compat alias `GET /runtimes/spark/metrics`.
 
-**ADR-042 bleibt gültig:** die `flask_wol`-Mechanik (Flask `:5555`, Wake-on-LAN,
-Readiness-Gate) ist unverändert — sie wird nur vom Runtime-Type auf den Host
-verschoben. Ersetzt wird ausschliesslich das Muster „neue Box = neuer runtime_type".
+**ADR-042 stays valid:** the `flask_wol` mechanism (Flask `:5555`, Wake-on-LAN,
+readiness gate) is unchanged — it is only moved from the runtime type to the host.
+What is replaced is exclusively the pattern "new box = new runtime_type".
 
-## Alternativen
+## Alternatives
 
-- **Quick-Fix only** (`_ssh_run` bekommt nur einen optionalen Host-Parameter, keine
-  Tabelle): Beschreibung — minimale Entkopplung ohne Datenmodell. → Verworfen weil
-  die Host-Daten dann weiter über Settings/Runtime-Felder/Hardcodes verstreut blieben;
-  OSS-User könnten keine eigenen Boxen deklarieren, und die nächste Box hätte wieder
-  Copy-Paste-Control-Code erzeugt.
-- **Voll-Fleet + Scheduler** (Agent-Container-Placement auf Remote-Hosts,
-  VRAM-Scheduler, Kubernetes-artiges): Beschreibung — Hosts nicht nur als
-  LLM-Control-Plane, sondern als generelle Compute-Fleet. → Verworfen weil **YAGNI**:
-  kein aktueller Bedarf, grosser Komplexitätssprung. Bewusst als Welle 3 geparkt;
-  Agent-Container bleiben auf dem MC-Host.
+- **Quick fix only** (`_ssh_run` just gets an optional host parameter, no
+  table): Description — minimal decoupling without a data model. → Rejected because
+  the host data would then stay scattered across settings/runtime fields/hardcodes;
+  OSS users could not declare their own boxes, and the next box would again have
+  produced copy-paste control code.
+- **Full fleet + scheduler** (agent-container placement on remote hosts,
+  VRAM scheduler, Kubernetes-like): Description — hosts not only as the
+  LLM control plane, but as a general compute fleet. → Rejected because of **YAGNI**:
+  no current need, a large jump in complexity. Deliberately parked as wave 3;
+  agent containers stay on the MC host.
 
-## Konsequenzen
+## Consequences
 
-### Positiv
-- Neue Box = **eine DB-Row** statt neuer runtime_type + Copy-Paste-Lifecycle-Branch.
-- OSS-tauglich: Fresh-Install ohne GPU-Host läuft mit 0 Hosts fehlerfrei
-  (Cloud-Runtimes brauchen keinen Host); eigene Boxen via API/UI deklarierbar.
-- `runtime_manager` ist von `settings.dgx_ssh_*` entkoppelt; Metrics + Eviction
-  generisch pro Host statt hart auf den Spark.
-- Back-Compat-Kette: bestehende Installationen verhalten sich byte-identisch,
-  solange nur der Settings-Fallback greift.
+### Positive
+- A new box = **one DB row** instead of a new runtime_type + copy-paste lifecycle branch.
+- OSS-friendly: a fresh install without a GPU host runs error-free with 0 hosts
+  (cloud runtimes need no host); own boxes can be declared via API/UI.
+- `runtime_manager` is decoupled from `settings.dgx_ssh_*`; metrics + eviction
+  generic per host instead of hard-wired to the Spark.
+- Back-compat chain: existing installations behave byte-identically
+  as long as only the settings fallback applies.
 
-### Negativ
-- Legacy-Runtime-Felder (`host`, `control_url`, `wol_mac_address`, `power_managed`)
-  bleiben als **deprecated** Fallback erhalten — zwei Wahrheitsquellen bis zur
-  Bereinigung, Resolver-Kette muss dokumentiert bleiben.
-- Vier-stufige Resolution ist mehr Indirektion als der alte Hardcode; Fehlkonfiguration
-  (z.B. disabled Host) muss über Warnungen sichtbar bleiben.
-- Welle 3 (Placement/Scheduler) ist bewusst geparkt — wer sie braucht, muss die
-  Registry dann erweitern statt hier vorgebaute Komplexität vorzufinden.
+### Negative
+- Legacy runtime fields (`host`, `control_url`, `wol_mac_address`, `power_managed`)
+  stay as a **deprecated** fallback — two sources of truth until
+  cleanup, the resolver chain has to stay documented.
+- Four-stage resolution is more indirection than the old hardcode; misconfiguration
+  (e.g. a disabled host) has to stay visible via warnings.
+- Wave 3 (placement/scheduler) is deliberately parked — whoever needs it has to extend the
+  registry then, instead of finding pre-built complexity here.
 
-## Referenzen
+## References
 
-- Betroffene Dateien: `backend/app/models/host.py`, `backend/app/services/host_resolver.py`,
+- Affected files: `backend/app/models/host.py`, `backend/app/services/host_resolver.py`,
   `backend/app/services/runtime_manager.py`, `backend/app/routers/hosts.py`,
   `backend/alembic/versions/0133_host_registry.py`, `frontend-v2/src/lib/types.ts`,
-  `frontend-v2/src/lib/api.ts` (Hosts-Sektion `/runtimes`-Seite)
-- Design-Spec: `docs/plans/2026-07-02-host-registry-design.md`
-- Verwandte ADRs: ADR-042 (bleibt gültig — flask_wol-Mechanik), ADR-028 (Seed-Muster),
-  ADR-029, ADR-045 (Beispiele des abgelösten Musters), ADR-017 (Registry in DB)
+  `frontend-v2/src/lib/api.ts` (hosts section of the `/runtimes` page)
+- Design spec: `docs/plans/2026-07-02-host-registry-design.md`
+- Related ADRs: ADR-042 (stays valid — flask_wol mechanism), ADR-028 (seed pattern),
+  ADR-029, ADR-045 (examples of the superseded pattern), ADR-017 (registry in DB)

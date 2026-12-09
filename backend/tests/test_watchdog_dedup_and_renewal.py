@@ -1,11 +1,11 @@
-"""Watchdog: Ein Vorfall = ein Approval (Fix D) + kein stiller Approval-Tod (Fix E).
+"""Watchdog: one incident = one approval (fix D) + no silent approval death (fix E).
 
 Incident 2026-07-04:
-- `_check_dependency_zombies` behandelte `blocked` als terminal und feuerte
-  60 Sekunden nach dem Ursprungs-Blocker ein ZWEITES Approval fuer denselben
-  Vorfall (3 Approvals fuer einen Vorfall).
-- `_check_expired_approvals` setzte Blocker-Approvals nach 24h still auf
-  `expired` — der Task blieb fuer immer blocked, niemand erinnerte mehr.
+- `_check_dependency_zombies` treated `blocked` as terminal and fired
+    a SECOND approval for the same incident 60 seconds after the original blocker
+    (3 approvals for one incident).
+- `_check_expired_approvals` silently set blocker approvals to
+    `expired` after 24h — the task stayed blocked forever, nobody reminded anymore.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _naive_utcnow() -> datetime:
 
 async def _setup_chain(*, upstream_status: str, upstream_age_minutes: int,
                        with_pending_approval: bool):
-    """Dependent (in_progress) wartet auf Upstream mit gegebenem Zustand."""
+    """Dependent (in_progress) waits for an upstream in the given state."""
     from app.models.agent import Agent
 
     board_id = uuid.uuid4()
@@ -90,8 +90,8 @@ async def _zombie_approvals(task_id) -> list[Approval]:
 
 @pytest.mark.asyncio
 async def test_no_zombie_when_upstream_blocker_has_pending_approval(fake_redis):
-    """Upstream blocked + pending Approval → der Vorfall hat schon einen Fall
-    beim Operator. KEIN zweites Approval (das war der Incident-Spam)."""
+    """Upstream blocked + pending approval → the incident already has a case
+    with the operator. NO second approval (that was the incident spam)."""
     _, upstream, dependent = await _setup_chain(
         upstream_status="blocked", upstream_age_minutes=200,
         with_pending_approval=True,
@@ -102,7 +102,7 @@ async def test_no_zombie_when_upstream_blocker_has_pending_approval(fake_redis):
 
 @pytest.mark.asyncio
 async def test_no_zombie_while_lead_triage_runs(fake_redis):
-    """Upstream frisch blocked (Lead-Triage laeuft, <60min) → kein Zombie."""
+    """Upstream freshly blocked (lead triage running, <60min) → no zombie."""
     _, upstream, dependent = await _setup_chain(
         upstream_status="blocked", upstream_age_minutes=10,
         with_pending_approval=False,
@@ -113,8 +113,8 @@ async def test_no_zombie_while_lead_triage_runs(fake_redis):
 
 @pytest.mark.asyncio
 async def test_zombie_safety_net_for_dead_blocked_upstream(fake_redis):
-    """Upstream >60min blocked OHNE offenen Fall → Leiter faktisch tot,
-    Safety-Net-Approval ist korrekt."""
+    """Upstream blocked >60 min WITHOUT an open case → lead effectively dead,
+    the safety-net approval is correct."""
     _, upstream, dependent = await _setup_chain(
         upstream_status="blocked", upstream_age_minutes=120,
         with_pending_approval=False,
@@ -142,7 +142,7 @@ async def test_zombie_for_failed_upstream_unchanged(fake_redis):
     assert len(await _zombie_approvals(dependent.id)) == 1
 
 
-# ── Fix E: Approval-Renewal statt stilles Expire ────────────────────────
+# ── Fix E: approval renewal instead of a silent expire ────────────────────────
 
 
 async def _make_expired_approval(action_type: str, payload: dict | None = None) -> Approval:
@@ -179,7 +179,7 @@ async def _run_expiry_check():
 @pytest.mark.asyncio
 async def test_blocker_approval_renews_instead_of_expiring():
     """blocker_decision: Renewal (+24h, renewal_count, pending bleibt) +
-    Telegram-Reminder statt stillem Tod."""
+    Telegram reminder instead of a silent death."""
     approval = await _make_expired_approval(
         "blocker_decision",
         {"blocked_agent_name": "Sparky", "task_title": "Code game",
@@ -189,14 +189,14 @@ async def test_blocker_approval_renews_instead_of_expiring():
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         fresh = await s.get(Approval, approval.id)
-        assert fresh.status == "pending", "Renewal darf den Status nicht aendern"
+        assert fresh.status == "pending", "Renewal must not change the status"
         assert fresh.payload.get("renewal_count") == 1
         assert fresh.expires_at.replace(tzinfo=None) > _naive_utcnow() + timedelta(hours=23)
 
     tg.assert_awaited_once()
     renewed_events = [c for c in emit.call_args_list
                       if len(c.args) > 1 and c.args[1] == "approval.renewed"]
-    assert renewed_events, "approval.renewed Event muss emittiert werden"
+    assert renewed_events, "approval.renewed event must be emitted"
 
 
 @pytest.mark.asyncio
@@ -213,7 +213,7 @@ async def test_clarification_approval_renews_too():
 
 @pytest.mark.asyncio
 async def test_other_approval_types_still_expire():
-    """Nicht-renewable Typen (z.B. review_stuck) expiren wie bisher."""
+    """Non-renewable types (e.g. review_stuck) expire as before."""
     approval = await _make_expired_approval("review_stuck")
     emit, tg = await _run_expiry_check()
     async with AsyncSession(test_engine, expire_on_commit=False) as s:

@@ -6,10 +6,15 @@ code is the bug — or the rule needs a new ADR, not a quiet exception.
 
 Where the project stands on these rules: [ROADMAP.md](ROADMAP.md).
 The decision behind the current direction:
-[ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md).
+[ADR-102 — MC is the cockpit for your AI](decisions/102-cockpit-direction.md),
+with principle 2 amended by
+[ADR-106 — Everything is a chat](decisions/106-everything-is-a-chat.md).
 Still in force from earlier decisions:
 [ADR-086 — Harness and runtime freely switchable, local first](decisions/086-harness-runtime-cross-switch.md)
-and [ADR-093 — Everything the user may change is changeable in MC](decisions/093-user-configurable-and-extensible.md).
+and [ADR-093 — Everything the user may change is changeable in MC](decisions/093-user-configurable-and-extensible.md),
+carried into the UI by
+[ADR-107 — Extension points and building blocks](decisions/107-extension-points-and-building-blocks.md)
+(it also amends principle 1).
 Rule numbers stay stable because code and ADRs cite them; a rule that ADR-102
 overturned is marked in place, not deleted or renumbered.
 
@@ -26,15 +31,19 @@ The ten principles (ADR-102 §1). Parts not built yet name the ROADMAP stage
 that builds them.
 
 1. **Chat first, as simple as Claude.** MC opens in the last chat. Few
-   menus: chat, models, knowledge (stages 1–2).
+   menus: chat, models, knowledge (stages 1–2) by default; the user composes
+   the menu in Settings (ADR-107).
 2. **Chats instead of fixed agents.** No named, long-running agents. Every
    chat picks its model and harness and can switch both at any time
-   (stage 1).
+   (stage 1). An agent stays only as the starting point of a chat: who it
+   starts with, with an inbox (its main chat) and a notebook; "+ New"
+   always starts a fresh conversation (ADR-106).
 3. **Local AI and devices belong to the core.** MC sets up models on the
    operator's devices (GPU boxes, Windows PCs, later others); the speed is
    visible in the chat. Local first, the cloud as fallback (stage 3).
 4. **A slim core; everything else is a module** with a fixed interface,
-   from a marketplace (stage 4).
+   from a marketplace (stage 4). The interface for built-in parts is the
+   extension-point registry of ADR-107; foreign code needs its own ADR first.
 5. **A real product, not tinkered software.** Every feature works after a
    fresh install: one-step install (Mac, Windows, NAS), update by button
    with backup and way back, several users, and an automatic test of every
@@ -108,7 +117,11 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
 4. **The backend knows no harness details** — only job, run record and box
    status. The one exception is the existing harness layer
    (`harness_compat.py`, `harness_catalog.py`); start commands live there,
-   nowhere else (ADR-085 §6 rule 3, ADR-086).
+   nowhere else (ADR-085 §6 rule 3, ADR-086). The same holds for the
+   frontend: it never branches on a harness, runtime or agent name; it
+   renders what the backend reports as capabilities (ADR-106 §2). The ratchet
+   `backend/tests/test_harness_comparison_ratchet.py` holds today's count per
+   file as a ceiling in both trees.
 5. **Third-party components — superseded in part by ADR-102.** The limit
    "at most one new third-party component per quarter, only if it replaces
    something" (ADR-085 §6 rule 4) no longer holds: ready-made parts that fit
@@ -142,7 +155,10 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
     the installer with an explicit yes. Providers, harnesses and recipes are
     registry entries with an icon, a test and an install procedure — adding
     one is an entry plus an adapter, not a new page or special case
-    (ADR-093, operator decision 2026-10-17).
+    (ADR-093, operator decision 2026-10-17). The same holds for the UI's
+    extension points — side panels, pages, commands, settings sections,
+    cards: one registry each, built-in parts are entries in it (ADR-107;
+    catalog `docs/extension-points.md`).
 
 ## 4 · Evidence rules
 
@@ -218,6 +234,16 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
 4. **Documents are content, not UI.** Vault notes and run records keep the
    language they were written in; the UI labels around them follow the
    locale.
+5. **The repository is English** (operator rule 2026-12-04), so anyone can
+   contribute: code, comments, docstrings, log and exception messages,
+   prompts, commits, PR titles and bodies, docs, ADRs, YAML/JSON keys and
+   descriptions, test names. German is only an optional UI language — it lives
+   in `frontend-v2/messages/de.json` and in tests that check German UI text.
+   Older German text is translated batch by batch
+   ([english-sweep.md](english-sweep.md)); new German is not allowed, not even
+   to match an old German file. Guard: `backend/tests/test_english_only_ratchet.py`
+   (German line count per file may only fall). Rule 4 is about the operator's
+   own documents in the vault, not about files in this repository.
 
 ## 7 · UI principles
 
@@ -262,8 +288,9 @@ the rules every UI change is checked against. Visual rules:
 
 1. **No own control room — superseded by ADR-102.** MC gets its own, simple
    surface: the cockpit, with few menus (chat, models, knowledge). What
-   holds: no extra page or menu entry beyond them unless a ROADMAP stage
-   decides it; sheets and panels inside the chat come first.
+   holds: the default menu is these three and no default entry is added
+   unless a ROADMAP stage decides it; a user may compose their own menu from
+   registered pages (ADR-107); sheets and panels inside the chat come first.
 2. **No persistent heads; exactly one lead agent — superseded in part by
    ADR-102.** There are no fixed, named agents in the new direction; chats
    take their place (stage 1). What holds: no persistent heads. The lead
@@ -277,7 +304,9 @@ the rules every UI change is checked against. Visual rules:
    deferred by ADR-102: not extended until stage 2 decides it with the task
    page.
 4. No new task columns, statuses or "head" run type; the task core is frozen.
-   Stage 2 replaces the task page with projects.
+   Stage 2 replaces the task page with projects. Exception (ADR-109): a small
+   task list for chats lives in its own table with no link to the old task
+   core, which no old watcher can see.
 5. No model gateway or proxy in front of the coding CLI — so Claude Code on
    a local model stays unavailable until an own ADR decides otherwise; the
    local route is OpenClaude or omp (ADR-086 decision 6).

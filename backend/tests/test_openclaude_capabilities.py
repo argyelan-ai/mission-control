@@ -1,29 +1,29 @@
-"""openclaude — die Capabilities-Schicht (Modell-Katalog, Effort, Slash-Kommandos).
+"""openclaude — the capabilities layer (model catalog, effort, slash commands).
 
-openclaude ist ein Claude-Code-Fork: Transkript-Format, Eingabe-Kanal und
-Zustands-Sonde tragen unveraendert (Phase-0-Discovery 19.08.2026). Was NICHT
-traegt, ist die Capabilities-Schicht — und genau die wird hier festgenagelt.
+openclaude is a Claude Code fork: transcript format, input channel and
+state probe carry over unchanged (phase-0 discovery 2026-08-19). What does NOT
+carry over is the capabilities layer — and that is exactly what is pinned here.
 
-Alle Fixtures in dieser Datei sind ECHTE ``capture-pane``-Ausgaben von
-``mc-agent-openclaude-agent`` (openclaude 0.7.0, Modell ``qwen38-27b-unsloth-nvfp4``
-gegen den Spark), aufgenommen am 19.08.2026 in WEGWERF-tmux-Fenstern. Keine
-persoenlichen Daten — generische Picker-Chrome und Modellnamen.
+All fixtures in this file are REAL ``capture-pane`` outputs of
+``mc-agent-openclaude-agent`` (openclaude 0.7.0, model ``qwen38-27b-unsloth-nvfp4``
+against the Spark), recorded on 2026-08-19 in THROWAWAY tmux windows. No
+personal data — generic picker chrome and model names.
 
-Die vier teuer erhobenen Unterschiede zu Claude Code:
+The four expensively discovered differences from Claude Code:
 
-1. **Scroll-Marker** ``↑``/``↓`` stehen in derselben Spalte wie der Cursor
-   ``❯``. Das alte ``_MODEL_ROW_RE`` verwarf solche Zeilen STILL.
-2. **Die Liste ist laenger als der Picker** (fester 10-Zeilen-Ausschnitt,
-   unabhaengig von der Terminal-Hoehe — bei 200x60 live gegengeprueft).
-   Die Fusszeile ``and N more…`` nennt die Zahl der NICHT sichtbaren Zeilen,
-   also gilt ``total = sichtbar + N``. Die Liste laeuft beim Blaettern um.
-3. **Effort haengt am MODELL, nicht am Harness.** Der ``/model``-Picker sagt
-   es unter der Liste fuer die markierte Zeile — beide Auspraegungen live
-   gesehen: ``○ Effort not supported for qwen38-27b-unsloth-nvfp4`` und
+1. **Scroll markers** ``↑``/``↓`` sit in the same column as the cursor
+   ``❯``. The old ``_MODEL_ROW_RE`` silently dropped such lines.
+2. **The list is longer than the picker** (fixed 10-line window,
+   independent of the terminal height — verified live at 200x60).
+   The footer ``and N more…`` gives the number of NOT visible rows,
+   so ``total = visible + N``. The list wraps around when paging.
+3. **Effort depends on the MODEL, not on the harness.** The ``/model`` picker says
+   so under the list for the highlighted row — both variants seen
+   live: ``○ Effort not supported for qwen38-27b-unsloth-nvfp4`` and
    ``◐ Medium effort (default) ← → to adjust`` (gpt-5.2-codex).
-4. **Eigene Stufenliste.** ``/effort zzz`` antwortet mit dem eigenen
-   Validator: ``Invalid argument: zzz. Valid options are: low, medium, high,
-   max, xhigh, auto`` — also OHNE ``ultracode``, das Claude Code kennt.
+4. **Its own level list.** ``/effort zzz`` answers with its own
+   validator: ``Invalid argument: zzz. Valid options are: low, medium, high,
+   max, xhigh, auto`` — so WITHOUT ``ultracode``, which Claude Code knows.
 """
 from __future__ import annotations
 
@@ -42,19 +42,19 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture(autouse=True)
 def no_real_fleet_access(monkeypatch):
-    """Wachhund gegen den Real-Host-Leak — die Klasse Fehler, die diese Datei
-    schon dreimal getroffen hat.
+    """Watchdog against the real-host leak — the class of bug that has hit this
+    file three times already.
 
-    ``mc-agent-openclaude-agent`` ist ein ECHTER Container auf Marks Rechner. Wer
-    hier einen Stub vergisst, laesst die Suite ``docker exec -u agent
-    mc-agent-openclaude-agent openclaude --version`` in die laufende Flotte
-    absetzen — und merkt es nicht, weil ``resolve_cli_version`` jede Ausnahme
-    schluckt und ``None`` zurueckgibt. Genau darum wird hier gesammelt und
-    erst beim Abbau geprueft, statt zu werfen.
+    ``mc-agent-openclaude-agent`` is a REAL container on the operator's machine. Anyone
+    who forgets a stub here lets the suite send ``docker exec -u agent
+    mc-agent-openclaude-agent openclaude --version`` into the running fleet
+    — and does not notice, because ``resolve_cli_version`` swallows every exception
+    and returns ``None``. That is exactly why leaks are collected here and
+    only checked at teardown instead of raising.
 
-    Tests, die ``subprocess.run`` selbst ersetzen (Versions-Parser),
-    ueberschreiben diesen Stub — monkeypatch raeumt in umgekehrter
-    Reihenfolge ab, die sind also unberuehrt."""
+    Tests that replace ``subprocess.run`` themselves (version parser)
+    override this stub — monkeypatch undoes things in reverse
+    order, so those are untouched."""
     leaked: list[list[str]] = []
 
     def _record(argv, **kwargs):
@@ -71,8 +71,8 @@ def no_real_fleet_access(monkeypatch):
 # Echte Pane-Fixtures (mc-agent-openclaude-agent, openclaude 0.7.0, 19.08.2026)
 # ══════════════════════════════════════════════════════════════════════════
 
-# Der Picker beim OEFFNEN: der Cursor steht auf dem aktiven Modell (``✔``),
-# darum nennt die Effort-Zeile darunter genau dieses Modell.
+# The picker on OPEN: the cursor is on the active model (``✔``),
+# so the effort line below it names exactly this model.
 OPENCLAUDE_PICKER_OPEN = """\
   Select model
   Switch between Claude models. Applies to this session and future OpenClaude sessions. For other/previous model names, specify with --model.
@@ -94,10 +94,10 @@ OPENCLAUDE_PICKER_OPEN = """\
   Enter to confirm · Esc to exit
 """
 
-# Nach dem Hochblaettern: Zeilen 1–10, der ``↓``-Marker sitzt auf der letzten
-# sichtbaren Zeile. (Die Beschreibungsspalte rutscht dabei zusammen —
-# ``GPT-5.5 Minim- faster`` ist echt so aufgenommen. Uninteressant: die
-# Beschreibung wird verworfen, das Label steht in einer eigenen Spalte.)
+# After scrolling up: rows 1–10, the ``↓`` marker sits on the last
+# visible row. (The description column collapses in the process —
+# ``GPT-5.5 Minim- faster`` was really recorded like that. Uninteresting: the
+# description is discarded, the label sits in its own column.)
 OPENCLAUDE_PICKER_TOP = """\
   Select model
   Switch between Claude models. Applies to this session and future OpenClaude sessions. For other/previous model names, specify with --model.
@@ -119,8 +119,8 @@ OPENCLAUDE_PICKER_TOP = """\
   Enter to confirm · Esc to exit
 """
 
-# Cursor auf ``gpt-5.2-codex`` — ein Modell, das Effort KANN. Die zweite,
-# entscheidende Auspraegung derselben Zeile.
+# Cursor on ``gpt-5.2-codex`` — a model that CAN do effort. The second,
+# decisive variant of the same line.
 OPENCLAUDE_PICKER_EFFORT_SUPPORTED = """\
   Select model
 
@@ -134,8 +134,8 @@ OPENCLAUDE_PICKER_EFFORT_SUPPORTED = """\
   Enter to confirm · Esc to exit
 """
 
-# Claude Codes eigene Effort-Zeile (Fixture aus test_harness_catalog.py) —
-# derselbe Parser muss beide Schreibweisen lesen (``←/→`` vs. ``← →``).
+# Claude Code's own effort line (fixture from test_harness_catalog.py) —
+# the same parser must read both spellings (``←/→`` vs. ``← →``).
 CLAUDE_EFFORT_LINE = "   ● High effort (default) ←/→ to adjust\n"
 
 
@@ -149,10 +149,10 @@ def _agent(slug="openclaude-agent", harness="openclaude", runtime="cli-bridge"):
 
 
 async def test_scroll_marker_rows_are_not_silently_dropped():
-    """Der teuerste der vier Unterschiede: ``↑``/``↓`` stehen in der
-    Cursor-Spalte. Das alte Muster ``^\\s*(?:❯\\s*)?\\d+\\.`` warf solche
-    Zeilen weg, ohne sich zu beschweren — bei openclaude ist das JEDE erste
-    und letzte sichtbare Zeile."""
+    """The most expensive of the four differences: ``↑``/``↓`` sit in the
+    cursor column. The old pattern ``^\\s*(?:❯\\s*)?\\d+\\.`` dropped such
+    rows without complaint — with openclaude that is EVERY first
+    and last visible row."""
     options = hc.parse_model_picker(OPENCLAUDE_PICKER_OPEN, harness="openclaude")
     commands = [o["command"] for o in options]
 
@@ -163,23 +163,23 @@ async def test_scroll_marker_rows_are_not_silently_dropped():
 
 
 async def test_openclaude_picker_rows_parse_to_verified_commands():
-    """Jedes Kommando-Token hier wurde live gegengeprueft — in einem
-    Wegwerf-Fenster mit EIGENEM ``CLAUDE_CONFIG_DIR``, damit kein Schreiber
-    die echte ``settings.json`` des Agenten anfassen konnte:
+    """Every command token here was verified live — in a
+    throwaway window with its OWN ``CLAUDE_CONFIG_DIR``, so that no writer
+    could touch the agent's real ``settings.json``:
 
-    - ``default``  -> ``Set model to … (default)``, der ``model``-Schluessel
-      verschwindet aus der Datei (genau die Bedeutung der Zeile).
-    - ``opus``     -> das ``✔`` landet auf Zeile 14 ``Opus 4.1``.
-    - ``haiku``    -> das ``✔`` landet auf Zeile 15 ``Haiku``.
-    - ``sonnet``   -> gueltiges Modell (persistiert), siehe eigenen Test.
-    - blanke Modell-IDs (``gpt-5.2-codex``, ``qwen38-27b-unsloth-nvfp4``)
-      sind ihr eigenes Token — ``qwen38-27b-unsloth-nvfp4`` steht wortgleich
-      als ``model`` in der settings.json des Agenten.
+    - ``default``  -> ``Set model to … (default)``, the ``model`` key
+      disappears from the file (exactly the meaning of the row).
+    - ``opus``     -> the ``✔`` lands on row 14 ``Opus 4.1``.
+    - ``haiku``    -> the ``✔`` lands on row 15 ``Haiku``.
+    - ``sonnet``   -> valid model (persisted), see its own test.
+    - bare model IDs (``gpt-5.2-codex``, ``qwen38-27b-unsloth-nvfp4``)
+      are their own token — ``qwen38-27b-unsloth-nvfp4`` appears verbatim
+      as ``model`` in the agent's settings.json.
 
-    Gegenprobe, dass openclaude ueberhaupt validiert: ``/model
-    zzz-not-a-model`` -> ``Model 'zzz-not-a-model' not found``, Datei
-    unveraendert. Ein falsch geratenes Token waere also kein Schoenheits-,
-    sondern ein Ausfall-Fehler."""
+    Counter-check that openclaude validates at all: ``/model
+    zzz-not-a-model`` -> ``Model 'zzz-not-a-model' not found``, file
+    unchanged. A wrongly guessed token would therefore be an outage, not
+    a cosmetic error."""
     options = hc.parse_model_picker(OPENCLAUDE_PICKER_TOP, harness="openclaude")
 
     assert options[0] == {"command": "default", "label": "Default"}
@@ -191,21 +191,21 @@ async def test_openclaude_picker_rows_parse_to_verified_commands():
     assert by_command["opus"] == "Opus 4.1"
     assert by_command["haiku"] == "Haiku"
     assert by_command["sonnet"] == "Sonnet"
-    # Das aktive Modell: ``✔`` darf weder ins Label noch ins Kommando lecken.
+    # The active model: ``✔`` must leak neither into the label nor into the command.
     assert by_command["qwen38-27b-unsloth-nvfp4"] == "qwen38-27b-unsloth-nvfp4"
 
 
 async def test_unresolvable_label_is_dropped_not_guessed():
-    """``Sonnet (1M context)`` ist die eine Zeile, deren Token NICHT
-    ermittelt werden konnte: ``sonnet (1m context)`` und ``sonnet-1m``
-    antworten beide ``not found``; ``sonnet[1m]`` wird zwar angenommen,
-    erscheint danach aber als ``16. sonnet[1m] ✔  Custom model`` und eben
-    NICHT als die gemeinte Zeile 13 — es ist damit unbewiesen, ob es
-    dasselbe meint.
+    """``Sonnet (1M context)`` is the one row whose token could NOT
+    be determined: ``sonnet (1m context)`` and ``sonnet-1m``
+    both answer ``not found``; ``sonnet[1m]`` is accepted,
+    but then shows up as ``16. sonnet[1m] ✔  Custom model`` and NOT
+    as the intended row 13 — so it is unproven whether it
+    means the same thing.
 
-    Lieber eine Zeile weniger im Dropdown als ein Klick, der dem Agenten
-    ein Modell setzt, das keiner wollte. Verschwiegen wird sie trotzdem
-    nicht: ``_discover_via_throwaway_window`` protokolliert sie."""
+    Better one row fewer in the dropdown than a click that sets a model
+    on the agent that nobody wanted. It is still not hidden:
+    ``_discover_via_throwaway_window`` logs it."""
     commands = [o["command"] for o in hc.parse_model_picker(OPENCLAUDE_PICKER_OPEN, harness="openclaude")]
 
     assert "Sonnet (1M context)" not in commands
@@ -214,8 +214,8 @@ async def test_unresolvable_label_is_dropped_not_guessed():
 
 
 async def test_claude_picker_still_parses_unchanged():
-    """Regressionsnetz: der Claude-Code-Pfad darf sich durch die
-    Marker-Erweiterung nicht veraendern."""
+    """Regression net: the Claude Code path must not change because of the
+    marker extension."""
     from tests.test_harness_catalog import REAL_MODEL_PICKER_PANE
 
     assert hc.parse_model_picker(REAL_MODEL_PICKER_PANE) == [
@@ -228,29 +228,29 @@ async def test_claude_picker_still_parses_unchanged():
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 2 — Blaettern: der Katalog ist laenger als der Ausschnitt
+# 2 — Paging: the catalog is longer than the window
 # ══════════════════════════════════════════════════════════════════════════
 
 
 async def test_picker_page_reports_hidden_row_count():
-    """``and N more…`` = Zahl der NICHT sichtbaren Zeilen. Damit kennt der
-    Sammler seine Sollzahl, statt zu raten, wann er fertig ist: 10 sichtbar
-    + 6 versteckt = 16 (live nachgerechnet: hochblaettern zeigte 1–10 mit
-    ebenfalls ``and 6 more…``)."""
+    """``and N more…`` = number of NOT visible rows. This gives the
+    collector its target count instead of guessing when it is done: 10 visible
+    + 6 hidden = 16 (verified live: scrolling up showed 1–10 with
+    ``and 6 more…`` as well)."""
     rows, hidden, seen = hc._parse_picker_page(OPENCLAUDE_PICKER_OPEN, "openclaude")
 
     assert hidden == 6
-    assert sorted(seen) == list(range(7, 17))  # 10 sichtbare Zeilen, 7..16
-    # ``seen`` zaehlt AUCH die uebersprungene Zeile 13 ("Sonnet (1M context)").
-    # Genau deshalb: mit ``len(rows)`` waere die Sollzahl 9+6=15 statt 16 —
-    # der Sammler haette zu frueh aufgehoert und Zeilen still verschluckt.
+    assert sorted(seen) == list(range(7, 17))  # 10 visible rows, 7..16
+    # ``seen`` ALSO counts the skipped row 13 ("Sonnet (1M context)").
+    # Exactly why: with ``len(rows)`` the target would be 9+6=15 instead of 16 —
+    # the collector would have stopped too early and swallowed rows silently.
     assert 13 in seen and 13 not in rows
     assert len(seen) + hidden == 16
 
 
 async def test_picker_page_without_footer_reports_no_hidden_rows():
-    """Ein Picker, der ganz in den Ausschnitt passt (Claude Code), hat keine
-    Fusszeile — dann gibt es nichts zu blaettern."""
+    """A picker that fits entirely into the window (Claude Code) has no
+    footer — then there is nothing to page."""
     from tests.test_harness_catalog import REAL_MODEL_PICKER_PANE
 
     rows, hidden, seen = hc._parse_picker_page(REAL_MODEL_PICKER_PANE, "claude")
@@ -259,11 +259,11 @@ async def test_picker_page_without_footer_reports_no_hidden_rows():
 
 
 async def test_discovery_pages_until_the_whole_catalog_is_collected(monkeypatch):
-    """Der Sammler blaettert, bis er so viele Zeilen hat, wie die Fusszeile
-    verspricht — eine einzelne ``capture-pane`` liefert nur den Ausschnitt.
-    Die Liste laeuft dabei um (live: von Zeile 7 fuehrten 9x Down auf 16,
-    weitere 9x auf 9, weitere 9x auf 2), darum genuegt Blaettern in EINE
-    Richtung."""
+    """The collector pages until it has as many rows as the footer
+    promises — a single ``capture-pane`` only returns the window.
+    The list wraps around while paging (live: from row 7, 9x Down led to 16,
+    another 9x to 9, another 9x to 2), so paging in ONE
+    direction is enough."""
     captures = iter([OPENCLAUDE_PICKER_OPEN, OPENCLAUDE_PICKER_TOP])
     keys: list[str] = []
 
@@ -288,43 +288,43 @@ async def test_discovery_pages_until_the_whole_catalog_is_collected(monkeypatch)
     assert "gpt-5.5" in commands          # nur im oberen Ausschnitt
     assert "qwen38-27b-unsloth-nvfp4" in commands  # nur im unteren
     assert len(commands) == len(set(commands))
-    assert any("Down" in k for k in keys), "ohne Blaettern bleibt der Katalog unvollstaendig"
-    assert any("Escape" in k for k in keys), "der Picker muss abgebrochen werden"
+    assert any("Down" in k for k in keys), "without paging the catalog stays incomplete"
+    assert any("Escape" in k for k in keys), "the picker must be cancelled"
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 2b — Der Picker darf NIE ein Modell setzen
+# 2b — The picker must NEVER set a model
 #
-# Der teuerste Befund dieser Runde, vom Operator selbst gefunden und live
-# bewiesen: die Erkennung schickte eine FESTE Zahl Enter je Harness (2 fuer
-# Claude Code, 1 fuer openclaude) in der Annahme, das erste bestaetige nur
-# die Autovervollstaendigung. Falsch — nach einem Enter steht der Picker
-# offen, und seine Fusszeile lautet woertlich:
+# The most expensive finding of this round, found by the operator themselves and proven
+# live: the discovery sent a FIXED number of Enters per harness (2 for
+# Claude Code, 1 for openclaude) on the assumption that the first one only confirms
+# the autocomplete. Wrong — after one Enter the picker is
+# open, and its footer reads literally:
 #
 #     Enter to set as default · s to use this session only · Esc to cancel
 #
-# Das zweite Enter setzte also das markierte Modell ALS STANDARD. Sichtbar
-# blieb es nur deshalb nicht, weil der Cursor auf dem AKTIVEN Modell steht —
-# die "Wahl" traf meist dasselbe wieder. Im Bestand: 41 Sitzungsdateien bei
-# 8 Agenten mit "Set model to … and saved as your default".
+# So the second Enter set the highlighted model AS DEFAULT. It stayed
+# invisible only because the cursor sits on the ACTIVE model —
+# the "choice" mostly hit the same one again. In the stock: 41 session files for
+# 8 agents with "Set model to … and saved as your default".
 #
-# Die Tests hier nageln das Verhalten fest, das auch ein weiteres
-# CLI-Update ueberlebt: sehen, dann tippen — nie andersherum.
+# The tests here pin down behaviour that survives another
+# CLI update: look first, then type — never the other way round.
 # ══════════════════════════════════════════════════════════════════════════
 
 
 def _picker_probe(monkeypatch, opens_after_enters: int):
-    """Baut die CLI nach, nicht nur ihre Ausgabe: der Picker geht nach
-    ``opens_after_enters`` Enter auf, und **jedes weitere Enter setzt dann
-    das markierte Modell als Standard** — genau das, was die Fusszeile des
-    echten Pickers ankuendigt ("Enter to set as default").
+    """Imitates the CLI, not just its output: the picker opens after
+    ``opens_after_enters`` Enters, and **every further Enter then sets
+    the highlighted model as default** — exactly what the footer of the
+    real picker announces ("Enter to set as default").
 
-    Entscheidend ist, dass die CLI auf Tasten reagiert, OHNE dass jemand
-    hinsieht. Eine erste Fassung dieses Helfers merkte sich nur, was bei
-    einer Aufnahme auf dem Schirm stand — und liess die alte Fassung mit
-    fester Enter-Zahl glatt durchgehen, weil zwischen ihren beiden Enter
-    schlicht nie aufgenommen wurde. ``state["model_set"]`` ist darum die
-    eigentliche Zusicherung dieser Tests."""
+    What matters is that the CLI reacts to keys WITHOUT anyone
+    looking. A first version of this helper only remembered what was on
+    screen at a capture — and let the old version with a
+    fixed Enter count pass, because nothing was ever captured between its
+    two Enters. ``state["model_set"]`` is therefore the
+    real assertion of these tests."""
     timeline: list[str] = []
     state = {"enters": 0, "model_set": False}
 
@@ -333,8 +333,8 @@ def _picker_probe(monkeypatch, opens_after_enters: int):
         timeline.append(f"keys:{joined}")
         if joined.endswith("Enter"):
             if state["enters"] >= opens_after_enters:
-                # Der Picker stand bereits offen: dieses Enter waehlt aus und
-                # persistiert die Wahl.
+                # The picker was already open: this Enter selects and
+                # persists the choice.
                 state["model_set"] = True
                 timeline.append("cli:MODELL-ALS-STANDARD-GESETZT")
             state["enters"] += 1
@@ -357,45 +357,45 @@ def _picker_probe(monkeypatch, opens_after_enters: int):
 
 @pytest.mark.parametrize("harness", ["openclaude", "claude"])
 async def test_no_enter_reaches_an_open_picker(monkeypatch, harness):
-    """DIE Zusicherung dieser Runde: ein Erkennungslauf darf NIE ein Modell
-    setzen. Die nachgebaute CLI meldet es selbst, sobald ein Enter einen
-    bereits offenen Picker trifft.
+    """THE assertion of this round: a discovery run must NEVER set a model.
+    The imitated CLI reports it itself as soon as an Enter hits an
+    already open picker.
 
-    BEIDE Harnesses, mit demselben Verhalten des Pickers (er geht nach EINEM
-    Enter auf) — denn genau das war die falsche Annahme: fuer Claude Code
-    stand fest verdrahtet "zwei Enter", und das zweite traf den offenen
-    Picker. Ein Test nur mit openclaude (dort stand "eins") haette den
-    Fehler nie gesehen."""
+    BOTH harnesses, with the same picker behaviour (it opens after ONE
+    Enter) — because that was exactly the wrong assumption: for Claude Code
+    "two Enters" was hard-wired, and the second one hit the open
+    picker. A test with openclaude only (where it was "one") would never
+    have seen the bug."""
     timeline, state = _picker_probe(monkeypatch, opens_after_enters=1)
 
     await hc._discover_via_throwaway_window(_agent(harness=harness))
 
     assert state["model_set"] is False, (
-        "ein Enter traf den offenen Picker und setzte das Modell als Standard: "
+        "an Enter hit the open picker and set the model as default: "
         f"{timeline}"
     )
     assert state["enters"] == 1
-    assert "capture:picker" in timeline, "der Picker muss im Lauf ueberhaupt aufgehen"
+    assert "capture:picker" in timeline, "the picker must open at all during the run"
 
 
 async def test_a_second_enter_only_when_the_picker_stayed_shut(monkeypatch):
-    """Die Gegenrichtung: bleibt der Picker nach dem ersten Enter zu (Claude
-    Code faengt es mit seiner Autovervollstaendigung ab), wird sehr wohl noch
-    eines geschickt. Sonst waere der Fix eine Erkennung, die bei Claude Code
-    nie etwas findet."""
+    """The opposite direction: if the picker stays shut after the first Enter (Claude
+    Code catches it with its autocomplete), a second one is indeed
+    sent. Otherwise the fix would be a discovery that never finds anything
+    with Claude Code."""
     timeline, state = _picker_probe(monkeypatch, opens_after_enters=2)
 
     result = await hc._discover_via_throwaway_window(_agent(harness="claude"))
 
     assert state["enters"] == 2
     assert state["model_set"] is False, timeline
-    assert result["models"], "nach dem zweiten Enter muss der Katalog stehen"
+    assert result["models"], "the catalog must be there after the second Enter"
 
 
 async def test_picker_that_never_opens_stops_typing(monkeypatch):
-    """Notbremse: oeffnet sich gar nichts, wird nicht endlos in eine Eingabe
-    getippt, die uns offenbar nicht versteht — hoechstens
-    ``_PICKER_OPEN_MAX_ENTERS``, dann Abbruch mit Escape."""
+    """Emergency brake: if nothing opens at all, we do not keep typing into an input
+    that obviously does not understand us — at most
+    ``_PICKER_OPEN_MAX_ENTERS``, then abort with Escape."""
     timeline, state = _picker_probe(monkeypatch, opens_after_enters=99)
 
     result = await hc._discover_via_throwaway_window(_agent())
@@ -403,15 +403,15 @@ async def test_picker_that_never_opens_stops_typing(monkeypatch):
     assert state["enters"] == hc._PICKER_OPEN_MAX_ENTERS
     assert state["model_set"] is False
     assert result["models"] == []
-    assert any(e.endswith("Escape") for e in timeline), "der Versuch muss abgeraeumt werden"
+    assert any(e.endswith("Escape") for e in timeline), "the attempt must be cleaned up"
 
 
 async def test_discovery_window_runs_in_its_own_working_directory(monkeypatch):
-    """Zweite Haelfte desselben Befunds: die Probe legt ihre Sitzungsdatei im
-    Projektordner ihres Arbeitsverzeichnisses ab. Startet sie in
-    ``/home/agent``, landet sie genau dort, wo
-    ``transcript_chat.resolve_transcript_dir`` das Gespraech des Agenten
-    liest — und verdeckt es als neueste Datei."""
+    """Second half of the same finding: the probe puts its session file in the
+    project folder of its working directory. If it starts in
+    ``/home/agent``, it lands exactly where
+    ``transcript_chat.resolve_transcript_dir`` reads the agent's
+    conversation — and hides it as the newest file."""
     windows: list[list[str]] = []
 
     async def _tmux(slug, args):
@@ -426,17 +426,17 @@ async def test_discovery_window_runs_in_its_own_working_directory(monkeypatch):
 
     await hc._discover_via_throwaway_window(_agent())
 
-    assert windows, "ohne Fenster keine Erkennung"
+    assert windows, "no window, no discovery"
     args = windows[0]
-    assert "-c" in args, "ohne -c startet das Fenster im Heimatverzeichnis des Agenten"
+    assert "-c" in args, "without -c the window starts in the agent's home directory"
     assert args[args.index("-c") + 1] == "/workspace"
     assert args[args.index("-c") + 1] != "/home/agent"
 
 
 async def test_discovery_starts_the_openclaude_binary_not_claude(monkeypatch):
-    """Ein ``claude``-Aufruf im openclaude-Container startet die falsche (oder
-    gar keine) CLI — das Fenster wuerde nie bereit und der Katalog bliebe
-    fuer immer leer."""
+    """A ``claude`` call in the openclaude container starts the wrong (or
+    no) CLI — the window would never become ready and the catalog would stay
+    empty forever."""
     started: list[str] = []
 
     async def _tmux(slug, args):
@@ -478,24 +478,24 @@ async def test_parse_effort_line_reads_the_supported_case():
 
 
 async def test_parse_effort_line_reads_claude_arrow_spelling():
-    """Claude Code schreibt ``←/→``, openclaude ``← →`` — derselbe Parser."""
+    """Claude Code writes ``←/→``, openclaude ``← →`` — same parser."""
     assert hc.parse_effort_line(CLAUDE_EFFORT_LINE) == {
         "supported": True, "model": None, "level": "high",
     }
 
 
 async def test_parse_effort_line_unknown_when_nothing_says_so():
-    """``unknown`` ist ein erstklassiger Zustand (Adapter-Kontrakt): lieber
-    nichts behaupten als raten."""
-    assert hc.parse_effort_line("irgendein Pane ohne Picker") == {
+    """``unknown`` is a first-class state (adapter contract): better to
+    claim nothing than to guess."""
+    assert hc.parse_effort_line("some pane without a picker") == {
         "supported": None, "model": None, "level": None,
     }
 
 
 async def test_discovery_harvests_effort_support_from_the_same_probe(monkeypatch):
-    """Kein zweiter Wegwerf-Lauf fuer den Effort: der Picker steht beim
-    OEFFNEN auf dem aktiven Modell des Agenten, also beantwortet genau die
-    erste Aufnahme die Frage 'kann DIESES Modell Effort?'."""
+    """No second throwaway run for the effort: on OPEN the picker sits
+    on the agent's active model, so the very
+    first capture answers the question 'can THIS model do effort?'."""
     async def _capture(slug, window):
         return OPENCLAUDE_PICKER_OPEN
 
@@ -533,16 +533,16 @@ async def test_harness_for_accepts_openclaude():
 
 
 async def test_harness_for_still_refuses_foreign_clis():
-    """kimi/omp bleiben draussen: ein ``/model``-Probe in eine fremde TUI ist
-    kein defekter Claude, sondern ein anderes Geraet."""
+    """kimi/omp stay out: a ``/model`` probe into a foreign TUI is
+    not a broken Claude but a different device."""
     for harness in ("kimi", "omp", None):
         assert hc.harness_for(_agent(harness=harness)) is None
 
 
 async def test_resolve_cli_version_uses_the_openclaude_binary(monkeypatch):
-    """``openclaude --version`` -> ``0.7.0 (OpenClaude)`` (live geprueft).
-    Wichtig, weil das Transkript-Feld ``version`` bei openclaude
-    ``"unknown"`` sagt und als Cache-Schluessel damit unbrauchbar ist."""
+    """``openclaude --version`` -> ``0.7.0 (OpenClaude)`` (verified live).
+    Important, because the transcript field ``version`` says
+    ``"unknown"`` for openclaude and is therefore useless as a cache key."""
     seen = {}
 
     def _fake_run(argv, **kwargs):
@@ -556,10 +556,10 @@ async def test_resolve_cli_version_uses_the_openclaude_binary(monkeypatch):
 
 
 async def test_resolve_cli_version_none_for_foreign_harness(monkeypatch):
-    """Ohne bekanntes Binary wird gar nichts ausgefuehrt — nicht ``claude``
-    auf gut Glueck in einen kimi-Container."""
+    """Without a known binary nothing is executed at all — not ``claude``
+    on a hunch into a kimi container."""
     def _boom(argv, **kwargs):
-        raise AssertionError(f"kein Aufruf erwartet: {argv}")
+        raise AssertionError(f"no call expected: {argv}")
 
     monkeypatch.setattr(subprocess, "run", _boom)
     assert await hc.resolve_cli_version(_agent(harness="kimi")) is None
@@ -577,8 +577,8 @@ async def redis_env(fake_redis, monkeypatch):
 
 
 async def test_catalog_cache_does_not_leak_between_harnesses(monkeypatch, redis_env):
-    """Beide Harnesses koennen dieselbe Versionsnummer tragen — der
-    Harness-Name gehoert darum in den Schluessel (und tut es bereits)."""
+    """Both harnesses can carry the same version number — the
+    harness name therefore belongs in the key (and already does)."""
     async def _version(a):
         return "0.7.0"
 
@@ -601,11 +601,11 @@ async def test_catalog_cache_does_not_leak_between_harnesses(monkeypatch, redis_
 
 
 async def test_effort_answer_is_not_cached_across_models(monkeypatch, redis_env):
-    """BEFUND 2: der Cache-Schluessel trug 24h lang KEIN Modell, die Antwort
-    haengt aber am Modell. Nach ``/model gpt-5.2-codex`` meldete der Chip
-    darum weiter ``canSwitchEffort=false`` fuer ein Modell, das Stufen kennt
-    — und umgekehrt blieb der Regler nach dem Wechsel auf ein Modell OHNE
-    Effort aktiv und schrieb eine Stufe, die dieses Modell ignoriert."""
+    """FINDING 2: for 24h the cache key carried NO model, but the answer
+    depends on the model. After ``/model gpt-5.2-codex`` the chip
+    therefore kept reporting ``canSwitchEffort=false`` for a model that knows levels
+    — and conversely the control stayed active after switching to a model WITHOUT
+    effort and wrote a level that this model ignores."""
     async def _version(a):
         return "0.7.0"
 
@@ -628,12 +628,12 @@ async def test_effort_answer_is_not_cached_across_models(monkeypatch, redis_env)
     first = await hc.discover_effort_support(agent, current["model"])
     assert first["supported"] is False
 
-    # Zweiter Aufruf mit DEMSELBEN Modell: der Cache greift, kein zweites
-    # Wegwerf-Fenster.
+    # Second call with the SAME model: the cache hits, no second
+    # throwaway window.
     assert (await hc.discover_effort_support(agent, current["model"]))["supported"] is False
     assert runs == ["qwen38-27b-unsloth-nvfp4"]
 
-    # Modellwechsel — die alte Antwort darf jetzt NICHT mehr gelten.
+    # Model change — the old answer must NOT apply any more.
     current["model"] = "gpt-5.2-codex"
     after = await hc.discover_effort_support(agent, current["model"])
 
@@ -642,9 +642,9 @@ async def test_effort_answer_is_not_cached_across_models(monkeypatch, redis_env)
 
 
 async def test_cache_key_carries_the_model(redis_env):
-    """Die Sperre bleibt bewusst OHNE Modell (sie schuetzt das eine
-    Wegwerf-Fenster je Container), der Eintrag traegt es — und kein
-    Modellname kann je den Sperr-Schluessel treffen."""
+    """The lock deliberately stays WITHOUT a model (it protects the one
+    throwaway window per container), the entry carries it — and no
+    model name can ever hit the lock key."""
     a = hc.RedisKeys.model_catalog("openclaude", "0.7.0", "openclaude-agent", "gpt-5.2-codex")
     b = hc.RedisKeys.model_catalog("openclaude", "0.7.0", "openclaude-agent", "qwen38-27b")
     lock = hc.RedisKeys.model_catalog_discovery_lock("openclaude", "0.7.0", "openclaude-agent")
@@ -654,9 +654,9 @@ async def test_cache_key_carries_the_model(redis_env):
 
 
 async def test_legacy_cached_list_is_still_readable(monkeypatch, redis_env):
-    """Vor dieser Runde lag eine blanke Liste im Cache. Nach dem Deploy darf
-    ein solcher Eintrag nicht als Fehler enden — er hat nur keine
-    Effort-Aussage."""
+    """Before this round a bare list sat in the cache. After the deploy
+    such an entry must not end in an error — it just has no
+    effort statement."""
     async def _version(a):
         return "2.1.234"
 
@@ -677,29 +677,29 @@ async def test_legacy_cached_list_is_still_readable(monkeypatch, redis_env):
 
 
 async def test_openclaude_effort_levels_exclude_ultracode():
-    """Live erhoben mit dem persistenzfreien Trick aus dem Adapter-Skill:
+    """Collected live with the persistence-free trick from the adapter skill:
     ``/effort zzz`` -> ``Invalid argument: zzz. Valid options are: low,
-    medium, high, max, xhigh, auto``. Claude Codes ``ultracode`` fehlt —
-    wer die Claude-Liste weiterreicht, bietet einen Regler mit einer Stufe
-    an, die diese CLI zurueckweist."""
+    medium, high, max, xhigh, auto``. Claude Code's ``ultracode`` is missing —
+    anyone who passes on the Claude list offers a control with a level
+    that this CLI rejects."""
     levels = agent_chat_input.effort_levels_for("openclaude")
 
     assert "ultracode" not in levels
     assert set(levels) == {"low", "medium", "high", "xhigh", "max"}
-    assert "auto" not in levels  # loescht den Override, ist keine Stufe
+    assert "auto" not in levels  # deletes the override, is not a level
     assert "ultracode" in agent_chat_input.effort_levels_for("claude")
 
 
 def _stub_effort_support(monkeypatch, tmp_path, **support):
-    """Stubbt ALLE drei Wege in die echte Flotte, die ``effort_capabilities``
-    sonst nimmt.
+    """Stubs ALL three paths into the real fleet that ``effort_capabilities``
+    would otherwise take.
 
-    Ohne den dritten (``resolve_cli_version``) fuehrte diese Testdatei auf
-    Marks Rechner ``docker exec -u agent mc-agent-openclaude-agent openclaude
-    --version`` aus: der Container existiert dort, die Suite griff also in
-    die laufende Flotte. ``_check_effort_levels_version_drift`` laeuft VOR
-    dem Effort-Stub und geht an ihm vorbei — genau der "Real-Host-Leak",
-    gegen den ``test_agent_chat_router.py`` bereits stubbt."""
+    Without the third one (``resolve_cli_version``) this test file ran
+    ``docker exec -u agent mc-agent-openclaude-agent openclaude
+    --version`` on the operator's machine: the container exists there, so the suite reached into
+    the running fleet. ``_check_effort_levels_version_drift`` runs BEFORE
+    the effort stub and bypasses it — exactly the "real-host leak"
+    that ``test_agent_chat_router.py`` already stubs against."""
     async def _support(agent, model=None):
         return {"supported": None, "model": None, "level": None, **support}
 
@@ -712,10 +712,10 @@ def _stub_effort_support(monkeypatch, tmp_path, **support):
 
 
 async def test_effort_capabilities_openclaude_model_without_effort_explains_why(monkeypatch, tmp_path):
-    """Der Kern der Aufgabe: NICHT nur ausblenden. Der Agent bekommt keinen
-    Regler (sein Modell kennt keine Stufen), aber einen GRUND, den das UI
-    vorlesen kann. Die Stufenleiter kommt trotzdem mit — sie beschreibt den
-    Harness, nicht das Schaltrecht (bestehende Semantik des read-only-Chips)."""
+    """The core of the task: NOT just hiding. The agent gets no
+    control (its model knows no levels), but a REASON that the UI can
+    read out. The level ladder still comes along — it describes the
+    harness, not the right to switch (existing semantics of the read-only chip)."""
     _stub_effort_support(
         monkeypatch, tmp_path, supported=False, model="qwen38-27b-unsloth-nvfp4"
     )
@@ -725,19 +725,19 @@ async def test_effort_capabilities_openclaude_model_without_effort_explains_why(
     assert caps["canSwitchEffort"] is False
     assert caps["effortReason"] == "model_no_effort"
     assert caps["effortLevels"] == ["low", "medium", "high", "xhigh", "max"]
-    # Das Modell, ueber das die CLI die Aussage gemacht hat, faehrt mit —
-    # sonst setzt der Erklaertext im Frontend das GERADE angezeigte Modell
-    # ein und behauptet ueber es etwas, das nur fuers alte gemessen wurde.
+    # The model the CLI made the statement about travels along —
+    # otherwise the explanation text in the frontend applies to the model that is JUST shown
+    # and claims something about it that was only measured for the old one.
     assert caps["effortModel"] == "qwen38-27b-unsloth-nvfp4"
 
 
 async def test_model_without_effort_reports_no_level_at_all(monkeypatch, tmp_path):
-    """BEFUND 4: die persistierte Stufe darf hier NICHT mitkommen. Das
-    Frontend fuellt daraus die Saeule des Chips — ein Agent mit
-    ``effortLevel: "xhigh"`` in der settings.json zeigte auf einem Modell
-    ohne Effort eine zu 100 % gefuellte Saeule und ``data-level="xhigh"``.
-    Der Chip behauptete damit eine Stufe, die das Modell ignoriert; genau
-    die luegende Anzeige, gegen die das Tor gebaut wurde."""
+    """FINDING 4: the persisted level must NOT come along here. The
+    frontend fills the chip's bar from it — an agent with
+    ``effortLevel: "xhigh"`` in settings.json showed a 100 % filled
+    bar and ``data-level="xhigh"`` on a model without effort.
+    The chip thus claimed a level that the model ignores; exactly
+    the lying display the gate was built against."""
     _stub_effort_support(monkeypatch, tmp_path, supported=False, model="qwen38-27b")
     cfg = tmp_path / ".mc" / "agents" / "openclaude-agent" / "claude-config"
     cfg.mkdir(parents=True)
@@ -745,7 +745,7 @@ async def test_model_without_effort_reports_no_level_at_all(monkeypatch, tmp_pat
 
     caps = await agent_chat_input.effort_capabilities(_agent())
 
-    assert caps["effort"] is None, "eine wirkungslose Stufe darf die Saeule nicht fuellen"
+    assert caps["effort"] is None, "an ineffective level must not fill the bar"
     assert caps["effortReason"] == "model_no_effort"
 
 
@@ -761,10 +761,10 @@ async def test_effort_capabilities_openclaude_model_with_effort_can_switch(monke
 
 
 async def test_effort_capabilities_reads_persisted_level_for_openclaude(monkeypatch, tmp_path):
-    """openclaude nutzt denselben Config-Mount
-    (``~/.mc/agents/<slug>/claude-config`` -> ``/home/agent/.claude``) — live
-    gegengeprueft, indem ``/effort low`` im Container die Datei schrieb
-    (danach zurueckgesetzt)."""
+    """openclaude uses the same config mount
+    (``~/.mc/agents/<slug>/claude-config`` -> ``/home/agent/.claude``) —
+    cross-checked live by ``/effort low`` writing the file inside the container
+    (reset afterwards)."""
     _stub_effort_support(monkeypatch, tmp_path, supported=True, model="gpt-5.2-codex")
 
     cfg = tmp_path / ".mc" / "agents" / "openclaude-agent" / "claude-config"
@@ -772,34 +772,34 @@ async def test_effort_capabilities_reads_persisted_level_for_openclaude(monkeypa
     (cfg / "settings.json").write_text(json.dumps({"effortLevel": "xhigh"}))
     assert (await agent_chat_input.effort_capabilities(_agent()))["effort"] == "xhigh"
 
-    # ultracode kennt openclaude NICHT — ein solcher Wert in der Datei darf
-    # nicht als gueltige Stufe durchgereicht werden.
+    # openclaude does NOT know ultracode — such a value in the file must
+    # not be passed on as a valid level.
     (cfg / "settings.json").write_text(json.dumps({"effortLevel": "ultracode"}))
     assert (await agent_chat_input.effort_capabilities(_agent()))["effort"] is None
 
 
 async def test_set_effort_accepts_openclaude_and_its_levels(monkeypatch):
-    """Das harte Gate liess frueher NUR ``claude`` durch. Live bewiesen, dass
-    openclaude die Argumentform kennt: ``/effort low`` ->
+    """The hard gate used to let ONLY ``claude`` through. Proven live that
+    openclaude knows the argument form: ``/effort low`` ->
     ``Set effort level to low: Quick, straightforward implementation with
-    minimal overhead`` und ``effortLevel: "low"`` in der settings.json
-    (danach zurueckgesetzt). Der Bestaetigungs-Marker
-    (``effort level to <stufe>``) traegt also unveraendert."""
+    minimal overhead`` and ``effortLevel: "low"`` in settings.json
+    (reset afterwards). The confirmation marker
+    (``effort level to <level>``) therefore carries over unchanged."""
     sent = _stub_set_effort(monkeypatch, supported=True, model="gpt-5.2-codex")
 
     await agent_chat_input.set_effort(_agent(), "low")
     assert any("/effort low" in a for a in sent[0])
 
-    # ultracode ist Claude-Vokabular — openclaude wuerde es zurueckweisen,
-    # also gar nicht erst tippen.
+    # ultracode is Claude vocabulary — openclaude would reject it,
+    # so do not even type it.
     with pytest.raises(ValueError):
         await agent_chat_input.set_effort(_agent(), "ultracode")
 
 
 def _stub_set_effort(monkeypatch, **support):
-    """Alle I/O-Wege von ``set_effort`` abgefangen — inklusive des
-    Modell-Tors, das sonst ein echtes Wegwerf-Fenster im Container von
-    der openclaude-Agent oeffnen wuerde."""
+    """All I/O paths of ``set_effort`` intercepted — including the
+    model gate, which would otherwise open a real throwaway window in the
+    openclaude agent's container."""
     sent: list[list[str]] = []
 
     async def _run(argv):
@@ -826,25 +826,25 @@ def _stub_set_effort(monkeypatch, **support):
 
 
 async def test_set_effort_refuses_a_model_without_effort_levels(monkeypatch):
-    """BEFUND 3: der Docstring nannte sich "Spiegel des Capabilities-Gates",
-    das MODELL-Tor fehlte dort aber. Ein direkter
-    ``POST /chat/effort {"level":"high"}`` kam bei einem Agenten auf einem
-    Modell ohne Effort-Stufen durch beide bisherigen Pruefungen und tippte
-    ``/effort high`` in den Live-Pane: die Stufe landet in der settings.json,
-    das Modell ignoriert sie."""
+    """FINDING 3: the docstring called itself "mirror of the capabilities gate",
+    but the MODEL gate was missing there. A direct
+    ``POST /chat/effort {"level":"high"}`` got through both previous checks for an
+    agent on a model without effort levels and typed
+    ``/effort high`` into the live pane: the level lands in settings.json,
+    the model ignores it."""
     sent = _stub_set_effort(monkeypatch, supported=False, model="qwen38-27b-unsloth-nvfp4")
 
     with pytest.raises(agent_chat_input.InputNotSupportedError):
         await agent_chat_input.set_effort(_agent(), "high")
 
-    assert sent == [], "es darf KEIN Tastendruck in den Live-Pane gegangen sein"
+    assert sent == [], "NO keystroke may have gone into the live pane"
 
 
 async def test_set_effort_still_works_when_the_probe_is_unsure(monkeypatch):
-    """``supported=None`` (kalter Cache, Sperre, Probe gescheitert) bleibt
-    schaltbar — identisch zum Capabilities-Gate. "Noch nicht ermittelt" ist
-    kein Grund, einen funktionierenden Wechsel abzulehnen; das war der
-    Zustand der ganzen Flotte vor dieser Runde."""
+    """``supported=None`` (cold cache, lock, probe failed) stays
+    switchable — identical to the capabilities gate. "Not determined yet" is
+    no reason to refuse a working switch; that was the
+    state of the whole fleet before this round."""
     sent = _stub_set_effort(monkeypatch, supported=None)
 
     await agent_chat_input.set_effort(_agent(), "low")
@@ -853,25 +853,25 @@ async def test_set_effort_still_works_when_the_probe_is_unsure(monkeypatch):
 
 
 async def test_slash_commands_openclaude_has_its_own_builtins():
-    """openclaude bringt eine eigene Builtin-Liste mit (live durchgeblaettert)
-    — Claude Codes acht Kommandos sind hier zu wenig UND teils falsch."""
+    """openclaude ships its own builtin list (paged through live)
+    — Claude Code's eight commands are too few here AND partly wrong."""
     caps = await agent_chat_input.slash_command_capabilities(_agent())
     names = {c["name"] for c in caps["slashCommands"]}
 
     for own in ("btw", "buddy", "provider", "rewind", "wiki", "insights"):
-        assert own in names, f"/{own} fehlt — openclaude-eigenes Builtin"
+        assert own in names, f"/{own} missing — openclaude-own builtin"
     for shared in ("model", "effort", "clear", "compact", "context", "status", "help", "resume"):
         assert shared in names
-    # Installierte Skills kommen ueber die Skill-Erkennung, nicht ueber die
-    # statische Liste — sonst behaupten wir Skills, die dieser Agent nicht hat.
+    # Installed skills come via skill discovery, not via the
+    # static list — otherwise we claim skills this agent does not have.
     for skill in ("pdf", "xlsx", "brand-guidelines", "webapp-testing"):
         assert skill not in names
 
 
 async def test_model_options_openclaude_cold_cache_offers_nothing(monkeypatch, tmp_path):
-    """Der statische Rueckfall (``settings.model_aliases``) ist
-    Claude-Vokabular. Bei openclaude waere er geraten — dann lieber ein
-    leeres Dropdown als eine Auswahl, die den Agenten kaputtschaltet."""
+    """The static fallback (``settings.model_aliases``) is
+    Claude vocabulary. For openclaude it would be a guess — better an
+    empty dropdown than a choice that breaks the agent."""
     async def _empty(agent, model=None):
         return []
 
@@ -887,11 +887,11 @@ async def test_model_options_openclaude_cold_cache_offers_nothing(monkeypatch, t
 
 
 async def test_send_text_gates_on_readiness_for_openclaude(monkeypatch):
-    """Die Bereitschafts-Marker sind bei openclaude identisch — live
-    gegengeprueft am ECHTEN Pane eines openclaude-Agenten (nur gelesen, nichts
-    getippt): ``parse_pane_state`` liefert dort ``idle``. Damit schuetzt das
-    Gate auch hier vor einem Send in eine noch bootende TUI, statt wie bei
-    fremden CLIs jede Nachricht mit 409 abzuweisen."""
+    """The readiness markers are identical for openclaude — verified live
+    on the REAL pane of an openclaude agent (only read, nothing
+    typed): ``parse_pane_state`` returns ``idle`` there. So the
+    gate protects here too against a send into a still-booting TUI, instead of
+    rejecting every message with 409 as for foreign CLIs."""
     gated = {"n": 0}
 
     async def _gate(agent):
@@ -910,22 +910,22 @@ async def test_send_text_gates_on_readiness_for_openclaude(monkeypatch):
     await agent_chat_input.send_text(_agent(), "hallo")
     assert gated["n"] == 1
 
-    # omp bekommt das Tor seit der Zusammenfuehrung EBENFALLS — nicht weil
-    # seine TUI Claude-Marker zeigt, sondern weil es einen eigenen Adapter
-    # mit eigener Sonde hat; das Tor liest mit DESSEN Regeln. Vorher stand
-    # hier das Gegenteil, und das stimmte auch: solange omp keine Sonde
-    # hatte, waere jede Aussage ``unknown`` und damit eine Ablehnung ohne
-    # Erkenntnis gewesen. Seit ADR-084 faehrt omp per Default kopflos (ACP,
-    # ohne Pane); dieser Leg testet den nativen Pfad, also Rollback-Knopf.
+    # omp gets the gate since the merge TOO — not because
+    # its TUI shows Claude markers, but because it has its own adapter
+    # with its own probe; the gate reads with ITS rules. Before, the
+    # opposite stood here, and that was right too: as long as omp had no probe,
+    # every statement would be ``unknown`` and thus a rejection without
+    # insight. Since ADR-084 omp runs headless by default (ACP,
+    # without a pane); this leg tests the native path, i.e. the rollback button.
     from app import config
 
     monkeypatch.setattr(config.settings, "omp_driver_default", "native")
     await agent_chat_input.send_text(_agent(harness="omp"), "hallo")
     assert gated["n"] == 2
 
-    # Kimi hat weiterhin KEINEN Adapter — und bekommt darum kein Tor.
-    # Das ist die Absicherung gegen eine handgepflegte Liste: waere das Tor
-    # nicht aus der Registrierung abgeleitet, wuerde hier still gegen
-    # Claude-Regeln geprueft, die Kimis TUI nie erfuellt.
+    # Kimi still has NO adapter — and therefore gets no gate.
+    # This is the safeguard against a hand-maintained list: if the gate were
+    # not derived from the registration, it would silently be checked here against
+    # Claude rules that Kimi's TUI never meets.
     await agent_chat_input.send_text(_agent(harness="kimi"), "hallo")
     assert gated["n"] == 2

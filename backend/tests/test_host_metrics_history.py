@@ -1,4 +1,4 @@
-"""Telemetrie-Verlauf 1h je Host (Bühne v2 §6/§7 PR 3).
+"""Telemetry history 1h per host (stage v2 §6/§7 PR 3).
 
 Only RFC 5737 placeholder IPs (192.0.2.x) — public repo, no real addresses.
 """
@@ -102,10 +102,10 @@ async def test_unreachable_metrics_not_recorded(auth_client):
 
 @pytest.mark.asyncio
 async def test_redis_write_failure_does_not_break_metrics_endpoint(auth_client):
-    """Review-Fund rev-437: record_metrics_point_safe schluckt Fehler beim
-    Ring-Schreiben (Redis down, Serializer kaputt, egal was) — der
-    5s-Metrics-Poll der ganzen Bühne darf davon nichts merken, die Metriken
-    kommen unverändert durch."""
+    """Review finding rev-437: record_metrics_point_safe swallows errors in the
+    ring write (Redis down, serializer broken, whatever) — the
+    5s metrics poll of the whole stage must not notice, the metrics
+    come through unchanged."""
     created = (await auth_client.post("/api/v1/hosts", json=_ssh_host_body("gpu-box-redis-down"))).json()
     with (
         patch(
@@ -126,10 +126,10 @@ async def test_redis_write_failure_does_not_break_metrics_endpoint(auth_client):
 
 @pytest.mark.asyncio
 async def test_get_redis_failure_before_write_does_not_break_metrics_endpoint(auth_client):
-    """Auch wenn schon get_redis() selbst wirft (bevor record_metrics_point
-    überhaupt aufgerufen wird), muss der Metrics-Poll durchgehen — der
-    Router umschliesst den ganzen Ring-Schreibversuch, nicht nur den Aufruf
-    innerhalb des Service."""
+    """Even if get_redis() itself throws (before record_metrics_point
+    is called at all), the metrics poll must go through — the
+    router wraps the whole ring write attempt, not only the call
+    inside the service."""
     created = (await auth_client.post("/api/v1/hosts", json=_ssh_host_body("gpu-box-get-redis-fails"))).json()
     with (
         patch(
@@ -148,10 +148,10 @@ async def test_get_redis_failure_before_write_does_not_break_metrics_endpoint(au
 
 @pytest.mark.asyncio
 async def test_redis_read_failure_returns_empty_points_not_5xx(auth_client):
-    """Review-Fund rev-437: ein Redis-Fehler beim LESEN des Rings (nicht nur
-    beim Schreiben) darf GET /metrics/history nie in einen 5xx umwandeln —
-    read_history_safe schluckt den Fehler, der Endpoint antwortet mit
-    points: [] und HTTP 200."""
+    """Review finding rev-437: a Redis error when READING the ring (not only
+    when writing) must never turn GET /metrics/history into a 5xx —
+    read_history_safe swallows the error, the endpoint answers with
+    points: [] and HTTP 200."""
     created = (await auth_client.post("/api/v1/hosts", json=_ssh_host_body("gpu-box-read-fails"))).json()
     with patch(
         "app.services.host_metrics_history.read_history",
@@ -168,9 +168,9 @@ async def test_redis_read_failure_returns_empty_points_not_5xx(auth_client):
 
 @pytest.mark.asyncio
 async def test_get_redis_failure_before_read_does_not_break_history_endpoint(auth_client):
-    """Wie oben, aber der Fehler passiert schon beim get_redis()-Aufruf
-    selbst, bevor read_history_safe überhaupt läuft — auch das darf kein
-    5xx auslösen (der Router umschliesst den ganzen Lesezugriff)."""
+    """As above, but the error already happens at the get_redis() call
+    itself, before read_history_safe even runs — that must not trigger a
+    5xx either (the router wraps the whole read access)."""
     created = (await auth_client.post("/api/v1/hosts", json=_ssh_host_body("gpu-box-get-redis-read-fails"))).json()
     with patch(
         "app.routers.hosts.get_redis",
@@ -274,13 +274,13 @@ async def test_record_metrics_point_dedupe_service_level(fake_redis):
 
 @pytest.mark.asyncio
 async def test_record_metrics_point_concurrent_calls_write_exactly_once(fake_redis):
-    """Review-Fund rev-437: Dedupe muss atomar sein. Die alte Version las den
-    letzten Zeitstempel und schrieb dann erst — zwei gleichzeitige Aufrufe
-    (mehrere offene Tabs pollen denselben Host) konnten beide den Read VOR
-    dem jeweils anderen Write sehen und beide schreiben. Mit dem
-    ``SET NX EX``-Marker gewinnt garantiert genau einer, egal wie die beiden
-    Coroutinen interleaven (asyncio.gather zwingt hier keine bestimmte
-    Reihenfolge, das ist der Punkt)."""
+    """Review finding rev-437: dedupe must be atomic. The old version read the
+    last timestamp and only then wrote — two simultaneous calls
+    (several open tabs polling the same host) could both see the read BEFORE
+    the respective other write and both write. With the
+    ``SET NX EX`` marker exactly one is guaranteed to win, no matter how the two
+    coroutines interleave (asyncio.gather forces no particular
+    order here, that is the point)."""
     host_id = "concurrent-dedupe-host"
     metrics = {"reachable": True, "gpu_util_pct": 42, "ram_used_mb": 1, "ram_total_mb": 2, "gpu_temp_c": 3}
 

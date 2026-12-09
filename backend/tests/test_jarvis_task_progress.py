@@ -1,17 +1,17 @@
-"""task_progress beantwortet 'wie weit ist X?' ohne dass Mark ins UI muss.
+"""task_progress answers 'how far is X?' without the operator having to go into the UI.
 
-Die Fixtures kommen in ZWEI Formen vor, weil die realen Endpoints anders
-antworten als der Plan annahm (verifiziert 25.07.):
+The fixtures come in TWO forms, because the real endpoints answer differently
+than the plan assumed (verified 25.07.):
 
-- ``GET /api/v1/agent/boards/{bid}/tasks/{tid}/checklist`` liefert eine nackte
-  Liste von ``TaskChecklistItem`` mit ``title`` + ``status``
-  (pending|in_progress|done|blocked|skipped) — KEIN ``text``/``done``.
-- ``GET /api/v1/agent/boards/{bid}/tasks/{tid}/events`` liefert eine nackte
-  Liste von ``TaskEvent`` mit ``from_status``/``to_status``/``changed_by``/
-  ``reason`` — KEIN ``message``/``event_type``.
+- ``GET /api/v1/agent/boards/{bid}/tasks/{tid}/checklist`` returns a bare
+    list of ``TaskChecklistItem`` with ``title`` + ``status``
+    (pending|in_progress|done|blocked|skipped) — NO ``text``/``done``.
+- ``GET /api/v1/agent/boards/{bid}/tasks/{tid}/events`` returns a bare
+    list of ``TaskEvent`` with ``from_status``/``to_status``/``changed_by``/
+    ``reason`` — NO ``message``/``event_type``.
 
-Der Handler muss beide Formen tragen: die reale (title/status) und die
-tolerante (text/done), damit ein Formwechsel im Backend das Tool nicht killt.
+The handler must support both forms: the real one (title/status) and the
+tolerant one (text/done), so that a format change in the backend does not kill the tool.
 """
 import importlib.util
 import pathlib
@@ -63,7 +63,7 @@ async def test_reports_checklist_progress():
 
 @pytest.mark.asyncio
 async def test_reports_checklist_progress_real_shape():
-    """Reale Form: `title` + `status` statt `text` + `done`."""
+    """Real shape: `title` + `status` instead of `text` + `done`."""
     client = _Client(checklist=[
         {"title": "Tests schreiben", "status": "done"},
         {"title": "Implementieren", "status": "skipped"},
@@ -72,7 +72,7 @@ async def test_reports_checklist_progress_real_shape():
     ])
     result = await jtools._task_progress(client, VOICE, query="Refactor")
     assert result["ok"] is True
-    # done + skipped zaehlen als abgehakt (skip ist ein bewusster Abschluss)
+    # done + skipped count as ticked off (skip is a deliberate closure)
     assert result["checklist"]["done"] == 2
     assert result["checklist"]["total"] == 4
     assert result["checklist"]["open_items"] == ["Review", "Deploy"]
@@ -96,7 +96,7 @@ async def test_events_use_real_field_names():
 
 @pytest.mark.asyncio
 async def test_survives_missing_checklist():
-    """Kein Checklist-Endpoint-Ergebnis darf das ganze Tool killen."""
+    """No checklist endpoint result may kill the whole tool."""
     class _Broken(_Client):
         async def get_task_checklist(self, task_id):
             raise RuntimeError("boom")
@@ -108,7 +108,7 @@ async def test_survives_missing_checklist():
 
 @pytest.mark.asyncio
 async def test_survives_missing_events():
-    """Faellt die Event-Quelle aus, kommt die Checkliste trotzdem durch."""
+    """If the event source fails, the checklist still comes through."""
     class _Broken(_Client):
         async def get_task_events(self, task_id, limit=10):
             raise RuntimeError("boom")
@@ -126,7 +126,7 @@ async def test_unknown_task_is_structured():
         async def list_tasks(self, status=None, limit=10):
             return {"ok": True, "tasks": []}
 
-    result = await jtools._task_progress(_Empty(), VOICE, query="Gibt es nicht")
+    result = await jtools._task_progress(_Empty(), VOICE, query="Gibt es nicht")  # lang-de-ok
     assert result["ok"] is False
     assert result["reason"] == "nothing_found"
 
@@ -134,5 +134,5 @@ async def test_unknown_task_is_structured():
 @pytest.mark.asyncio
 async def test_tool_is_registered():
     spec = jtools.BY_NAME.get("task_progress")
-    assert spec is not None, "task_progress fehlt in ALL_TOOLS"
+    assert spec is not None, "task_progress missing from ALL_TOOLS"
     assert spec.parameters["required"] == ["query"]

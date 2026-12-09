@@ -78,7 +78,7 @@ async def test_provision_starts_container(monkeypatch, _patched_engine, _happy_s
 
     await provisioning.provision_agent_background(agent.id)
 
-    assert calls == [agent.id], "Container-Autostart muss genau einmal laufen"
+    assert calls == [agent.id], "container autostart must run exactly once"
     reloaded = await _reload(agent.id)
     assert reloaded.provision_status == "provisioned"
     assert reloaded.provisioned_at is not None
@@ -125,7 +125,7 @@ async def test_container_start_error_marks_error(monkeypatch, _patched_engine, _
 
     reloaded = await _reload(agent.id)
     assert reloaded.provision_status == "error", (
-        "Files ok aber kein Container → ehrlicher error-Status statt 'provisioned'"
+        "Files ok but no container → honest error status instead of 'provisioned'"
     )
     event_type, message, severity = _happy_sync[0]
     assert event_type == "agent.provision_failed"
@@ -167,7 +167,7 @@ async def test_sync_error_skips_autostart(monkeypatch, _patched_engine):
 
     await provisioning.provision_agent_background(agent.id)
 
-    assert calls == [], "Ohne Files kein Container-Start"
+    assert calls == [], "without files no container start"
     reloaded = await _reload(agent.id)
     assert reloaded.provision_status == "local"
 

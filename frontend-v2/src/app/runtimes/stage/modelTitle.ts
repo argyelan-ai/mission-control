@@ -1,24 +1,24 @@
 /**
- * Kurzname-Regeln für die Bühne v2 (Live-Sichtprüfung 06.09.2026): der volle
- * `runtime.display_name` trägt Engine/Quant/Topologie
- * ("Qwen3.8 Flash Next NVFP4 MTP3 — vLLM (2× Spark)") — auf der Karte reicht
- * der Modellname, der Rest gehört ins Cockpit (PR 5). Der volle Name bleibt
- * als `title`-Attribut erreichbar, nichts geht verloren.
+ * Short-name rules for stage v2 (live visual check 2026-09-06): the full
+ * `runtime.display_name` carries engine/quant/topology
+ * ("Qwen3.8 Flash Next NVFP4 MTP3 — vLLM (2× Spark)") — on the card the
+ * model name is enough, the rest belongs in the cockpit (PR 5). The full name remains
+ * reachable as the `title` attribute, nothing is lost.
  */
 
-// Quant-/Engine-/Topologie-Tokens, die am ENDE des Kurznamens abgeschnitten
-// werden, iterativ (mehrere Tokens hintereinander, z.B. "NVFP4 MTP3").
-// Reihenfolge egal — jede Runde entfernt genau ein Token vom Ende.
+// Quant/engine/topology tokens that are cut off the END of the short name,
+// iteratively (several tokens in a row, e.g. "NVFP4 MTP3").
+// Order does not matter — each round removes exactly one token from the end.
 const TRAILING_TOKEN = /\s+(NVFP4|NVFP8|MTP\d*|EXL\d+|\d+bpw|AWQ|FP\d+|BF16|GGUF|INT\d+|Q\d+(_[A-Z0-9]+)?)$/i;
 
-// „(2× Spark)"/„(1× Spark)"/„(Duo)" — Boxen-Anzahl gehört zur Mitglieder-Zone,
-// nicht in den Titel.
+// "(2× Spark)"/"(1× Spark)"/"(Duo)" — box count belongs to the members zone,
+// not in the title.
 const TRAILING_PAREN = /\s*\([^()]*\)\s*$/;
 
 /**
- * Kurzname für Zone 1 (Spec §2 Lebenszeichen). Nimmt alles vor dem ersten
- * Gedankenstrich („ — "), entfernt einen trailing Klammer-Zusatz und
- * schneidet iterativ bekannte Quant-/Engine-Suffixe vom Ende.
+ * Short name for zone 1 (spec §2 sign of life). Takes everything before the first
+ * dash (" — "), removes a trailing parenthetical suffix and
+ * iteratively cuts known quant/engine suffixes from the end.
  */
 export function shortModelTitle(fullName: string): string {
   let name = fullName.split(" — ")[0].trim();
@@ -33,10 +33,10 @@ export function shortModelTitle(fullName: string): string {
 }
 
 /**
- * Kurzname für Zone 3 „Mitglieder" (Live-Sichtprüfung 06.09.2026): der
- * Backend-Anzeigename kann den technischen Hostnamen als Klammer-Zusatz
- * tragen ("GX10 (gx10-dd72)") — die Karte zeigt nur den Namen, der Rest ist
- * Cockpit-Detail (Connection/Recipe-Gruppe, PR 5).
+ * Short name for zone 3 "members" (live visual check 2026-09-06): the
+ * backend display name may carry the technical hostname as a parenthetical suffix
+ * ("GX10 (gx10-dd72)") — the card shows only the name, the rest is
+ * cockpit detail (connection/recipe group, PR 5).
  */
 export function shortHostName(displayName: string): string {
   const idx = displayName.indexOf(" (");

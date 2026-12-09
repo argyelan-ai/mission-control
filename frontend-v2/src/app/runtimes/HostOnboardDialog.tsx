@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * HostOnboardDialog — "Gerät automatisch einrichten" (Fleet & Rezepte v2, Phase 2).
+ * HostOnboardDialog — "Set up device automatically" (Fleet & recipes v2, phase 2).
  *
- * Marks Zielbild: IP + Username + Passwort (oder Key/vorhandenes Credential)
- * rein, MC macht den Rest selbst (services/host_onboarding.py) — verbinden,
- * eigenen Key hinterlassen, Vault, optional Bootstrap + node-agent. Nie
- * SSH von Hand.
+ * The operator's target picture: enter IP + username + password (or key/existing credential),
+ * MC does the rest itself (services/host_onboarding.py) — connect,
+ * leave its own key, vault, optionally bootstrap + node-agent. Never
+ * SSH by hand.
  *
- * Zwei Phasen wie SshProcessDeployDialog: Formular → Klick "Starten" →
- * job_id → Live-Log-Stream (cursor-basiertes Polling, gleiches Muster).
- * Modal-Chrome ist ResponsiveModal (review finding #10, 30.08.2026 — 9
- * andere Dialoge nutzen es bereits, kein Grund für eine zehnte
- * handgebaute Variante) — bewusst funktional schlicht, das
- * Geschmacks-Feintuning ist Marks Abnahme.
+ * Two phases like SshProcessDeployDialog: form → click "Start" →
+ * job_id → live log stream (cursor-based polling, same pattern).
+ * Modal chrome is ResponsiveModal (review finding #10, 30.08.2026 — 9
+ * other dialogs already use it, no reason for a tenth
+ * hand-built variant) — deliberately plain and functional, the
+ * taste fine-tuning is the operator's sign-off.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -60,7 +60,7 @@ export function HostOnboardDialog({ open, onClose }: { open: boolean; onClose: (
   const [displayName, setDisplayName] = useState("");
   const [bootstrap, setBootstrap] = useState(true);
   const [installAgent, setInstallAgent] = useState(true);
-  // Rolle (P2): Vorschlag aus dem Bestand — erste Box Head, weitere Worker.
+  // Role (P2): suggestion from the inventory — first box head, further ones worker.
   const [role, setRole] = useState<HostRole | null>(null);
   const [roleSuggested, setRoleSuggested] = useState(true);
 
@@ -73,7 +73,7 @@ export function HostOnboardDialog({ open, onClose }: { open: boolean; onClose: (
   const cursor = useRef(0);
   const logEnd = useRef<HTMLDivElement | null>(null);
 
-  // Bestand für den Rollen-Vorschlag; Handklick (roleSuggested=false) gewinnt.
+  // Inventory for the role suggestion; a manual click (roleSuggested=false) wins.
   const { data: existingHosts } = useQuery<Host[]>({ queryKey: ["hosts"], queryFn: api.hosts.list, enabled: open });
   useEffect(() => {
     if (existingHosts === undefined || !roleSuggested) return;
@@ -164,7 +164,7 @@ export function HostOnboardDialog({ open, onClose }: { open: boolean; onClose: (
         display_name: displayName.trim() || null,
         bootstrap,
         install_agent: installAgent,
-        // null = Bestand unbekannt / nichts gewählt — kein stilles „head".
+        // null = inventory unknown / nothing chosen — no silent "head".
         role,
       });
       setJobId(res.job_id);

@@ -1,17 +1,17 @@
-"""Der erste Agent in einer LEEREN Vorlage (19.08.2026).
+"""The first agent in an EMPTY template (19.08.2026).
 
-Warum es diese Vorlage gibt: `docker/docker-compose.agents.yml` wird zur
-Laufzeit fortgeschrieben. Solange sie in der Versionsverwaltung lag, hat jeder
-Commit die Flotte ihres Autors mitveroeffentlicht — Agentennamen, Kunden- und
-Projektbezuege. Ausgeliefert wird darum `docker-compose.agents.example.yml`
-OHNE Agenten; `setup.sh` legt daraus die eigene Kopie an (`start-all.sh`
-springt ein, falls sie doch fehlt).
+Why this template exists: `docker/docker-compose.agents.yml` is extended at
+runtime. As long as it was under version control, every
+commit also published its author's fleet — agent names, customer and
+project references. So what ships is `docker-compose.agents.example.yml`
+WITHOUT agents; `setup.sh` creates the own copy from it (`start-all.sh`
+steps in if it is missing after all).
 
-Der Haken: Ein blankes `services:` ist ungueltiges Compose ("services must be
-a mapping", live geprueft), also steht dort die leere Abbildung `services: {}`.
-Genau die fand der Renderer vorher NICHT — er haengte den ersten Agenten ans
-Dateiende, hinter `networks:`/`volumes:`, wo er als top-level Schluessel landet
-und die Datei zerstoert.
+The catch: a bare `services:` is invalid Compose ("services must be
+a mapping", verified live), so the empty mapping `services: {}` stands there.
+That is exactly what the renderer did NOT find before — it appended the first agent to the
+end of the file, behind `networks:`/`volumes:`, where it ends up as a top-level key
+and destroys the file.
 """
 import re
 from pathlib import Path
@@ -24,10 +24,10 @@ from app.services.compose_renderer import (
 )
 
 
-# Geprueft wird die ECHTE ausgelieferte Vorlage, keine Handkopie. Eine Kopie
-# im Test driftet ab (sie tat es bereits: ohne Kommentarblock, ohne die
-# kimi-/omp-/openclaude-Anker) und beweist dann nichts mehr ueber das, was
-# Leute tatsaechlich herunterladen.
+# The REAL shipped template is checked, not a hand copy. A copy
+# in the test drifts (it already did: without the comment block, without the
+# kimi/omp/openclaude anchors) and then proves nothing about what
+# people actually download.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_TEMPLATE_PATH = _REPO_ROOT / "docker" / "docker-compose.agents.example.yml"
 EMPTY_TEMPLATE = EXAMPLE_TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -42,13 +42,13 @@ def test_first_agent_lands_inside_services_not_at_file_end():
 
     data = yaml.safe_load(out)
     assert "mc-agent-alpha" in data["services"], out
-    # Die Geschwister duerfen dabei nicht verloren gehen oder verrutschen.
+    # The siblings must not get lost or shifted along the way.
     assert "networks" in data and "volumes" in data
 
 
 def test_empty_map_marker_is_removed():
-    """`services: {}` darf nicht ueber echten Eintraegen stehen bleiben — YAML
-    naehme dann die leere Abbildung und ignorierte alles darunter."""
+    """`services: {}` must not stay above real entries — YAML
+    would then take the empty mapping and ignore everything below it."""
     out = _render(EMPTY_TEMPLATE, [("alpha", None)])
 
     assert "services: {}" not in out
@@ -65,7 +65,7 @@ def test_second_agent_joins_the_first():
 
 def test_result_stays_valid_yaml():
     out = _render(EMPTY_TEMPLATE, [("alpha", None), ("beta", None)])
-    yaml.safe_load(out)  # wirft, wenn die Struktur kaputt ist
+    yaml.safe_load(out)  # raises if the structure is broken
 
 
 def test_plain_services_header_still_works():
@@ -73,31 +73,31 @@ def test_plain_services_header_still_works():
     filled = EMPTY_TEMPLATE.replace(
         "services: {}",
         "services:\n"
-        "  mc-agent-vorhanden:\n"
+        "  mc-agent-existing:\n"
         "    <<: *claude-agent-base\n"
-        "    container_name: mc-agent-vorhanden\n",
+        "    container_name: mc-agent-existing\n",
     )
-    out = _insert_new_agent_blocks(filled, [("neu", None)], vault_writers=set())
+    out = _insert_new_agent_blocks(filled, [("new", None)], vault_writers=set())
 
     services = yaml.safe_load(out)["services"]
-    assert "mc-agent-vorhanden" in services and "mc-agent-neu" in services
+    assert "mc-agent-existing" in services and "mc-agent-new" in services
 
 
 def test_example_template_shipped_in_the_repo_is_agent_free():
-    """Die ausgelieferte Vorlage darf KEINE Agenten enthalten — das ist der
-    ganze Zweck der Trennung."""
-    assert EXAMPLE_TEMPLATE_PATH.exists(), f"Vorlage fehlt: {EXAMPLE_TEMPLATE_PATH}"
+    """The shipped template must contain NO agents — that is the whole
+    purpose of the separation."""
+    assert EXAMPLE_TEMPLATE_PATH.exists(), f"Template missing: {EXAMPLE_TEMPLATE_PATH}"
 
     text = EXAMPLE_TEMPLATE_PATH.read_text(encoding="utf-8")
     data = yaml.safe_load(text)
     assert data.get("services") in ({}, None), (
-        f"Die ausgelieferte Vorlage enthaelt Agenten: {list((data.get('services') or {}))}"
+        f"The shipped template contains agents: {list((data.get('services') or {}))}"
     )
 
-    # Ein leeres ``services`` allein reicht nicht: ein ``container_name`` in
-    # einem der ``x-``-Anker taucht dort nicht auf, benennt aber trotzdem einen
-    # Agenten. (Ein AUSKOMMENTIERTER Block entkommt beiden Pruefungen — den
-    # faengt scripts/privacy-scan.py ueber den Namen selbst.)
+    # An empty ``services`` alone is not enough: a ``container_name`` in
+    # one of the ``x-`` anchors does not show up there, but still names an
+    # agent. (A COMMENTED-OUT block escapes both checks — that
+    # one is caught by scripts/privacy-scan.py via the name itself.))
     container_names = re.findall(r"^\s*container_name:\s*(\S+)", text, re.M)
     assert not container_names, f"container_name in der Vorlage: {container_names}"
 
@@ -105,42 +105,42 @@ def test_example_template_shipped_in_the_repo_is_agent_free():
 
 
 def test_full_cycle_empty_to_agent_and_back_stays_valid_compose():
-    """Der Rueckweg: leer → ein Agent → geloescht → wieder gueltiges Compose.
+    """The way back: empty → one agent → deleted → valid Compose again.
 
-    ``_insert_new_agent_blocks`` ersetzt die leere Abbildung beim ersten
-    Agenten durch ein blankes ``services:``. Wird danach der letzte Agent
-    geloescht (``prune_compose_agent_block``, aufgerufen beim Loeschen und
-    Archivieren), bleibt genau dieses blanke ``services:`` uebrig — und das
-    ist ungueltiges Compose ("services must be a mapping"). Danach scheitert
-    JEDES compose-Kommando: start-all.sh Schritt 3, der Container-Recreate,
-    der Runtime-Switch.
+    ``_insert_new_agent_blocks`` replaces the empty mapping at the first
+    agent with a bare ``services:``. If the last agent is deleted afterwards
+    (``prune_compose_agent_block``, called on delete and
+    archive), exactly this bare ``services:`` remains — and that
+    is invalid Compose ("services must be a mapping"). After that EVERY compose command
+    fails: start-all.sh step 3, the container recreate,
+    the runtime switch.
     """
     with_agent = _render(EMPTY_TEMPLATE, [("alpha", None)])
     pruned, removed = prune_compose_agent_block(with_agent, "alpha")
 
-    assert removed, "der Block wurde gar nicht gefunden"
+    assert removed, "the block was not found at all"
     data = yaml.safe_load(pruned)
     assert isinstance(data.get("services"), dict), (
-        "services muss eine Abbildung bleiben, sonst lehnt docker compose die "
-        f"Datei ab. Ergebnis:\n{pruned}"
+        "services must stay a mapping, otherwise docker compose rejects the "
+        f"file. Result:\n{pruned}"
     )
     assert data["services"] == {}, data["services"]
-    # Die Geschwister muessen den Rueckweg ueberleben.
+    # The siblings must survive the way back.
     assert "networks" in data and "volumes" in data
 
 
 def test_the_explainer_comment_does_not_outlive_its_own_truth():
-    """Der Kommentar erklaert, warum dort eine leere Abbildung steht.
+    """The comment explains why an empty mapping stands there.
 
-    Stand er UNTER `services: {}`, blieb er nach dem ersten Agenten fuer immer
-    ueber den echten Bloecken stehen und beschrieb einen Zustand, den es dann
-    nicht mehr gibt. Er gehoert darum ueber die Zeile — ausserhalb des
-    Bereichs, den der Splice anfasst.
+    If it stood BELOW `services: {}`, after the first agent it would stay forever
+    above the real blocks and describe a state that no longer
+    exists. So it belongs above the line — outside the
+    area the splice touches.
     """
-    marker = "Hier stehen nach dem ersten Agenten"
+    marker = "After the first agent your own blocks go here"
     services_line = "services: {}"
     assert EMPTY_TEMPLATE.index(marker) < EMPTY_TEMPLATE.index(services_line), (
-        "der Erklaer-Kommentar steht unter `services: {}`"
+        "the explainer comment stands below `services: {}`"
     )
 
     out = _render(EMPTY_TEMPLATE, [("alpha", None)])
@@ -150,6 +150,6 @@ def test_the_explainer_comment_does_not_outlive_its_own_truth():
     agent_at = next(i for i, l in enumerate(lines) if l.strip() == "mc-agent-alpha:")
 
     assert comment_at < services_at < agent_at, (
-        "nach dem ersten Agenten steht der Kommentar mitten in der "
+        "after the first agent the comment stands in the middle of the "
         f"services-Sektion:\n{out}"
     )

@@ -16,7 +16,7 @@ Everyone participating is expected to follow the
    bump one package, `make lock UPGRADE=<package>`. Commit the changed
    `requirements.lock` in the same PR — image and CI install only from it.
 4. Frontend tests: `cd frontend-v2 && npm run test:run` (or `make test-frontend`)
-4. Building an optional feature bundle? Start with
+5. Building an optional feature bundle? Start with
    [Build a vertical](docs/setup/build-a-vertical.md).
 
 ## Workflow
@@ -38,8 +38,8 @@ Everyone participating is expected to follow the
 - Backend: Python 3.12, SQLModel `AsyncSession` everywhere, routers stay
   thin — logic lives in `backend/app/services/`.
 - Frontend: TypeScript strict; colors ONLY via the token maps in
-  `frontend-v2/src/lib/colors.ts` (see `DESIGN.md` — one achromatic
-  off-cream accent, colour means status, no purple). UI changes follow
+  `frontend-v2/src/lib/colors.ts` (see `DESIGN.md` — one accent, clay,
+  used sparingly; every other colour means status; no purple). UI changes follow
   [`docs/design/ui-craft.md`](docs/design/ui-craft.md).
 - FastAPI route ordering: static path segments before parameterized routes.
 - No secrets, tokens, personal data, or machine-specific absolute paths in
@@ -60,14 +60,22 @@ maintainers run. (Early releases were published as squashed snapshots from a
 private repo; since 2026-07-03 this repo is the single source of truth. The
 pre-launch history remains private because it contained credentials.)
 
-- Code comments, docstrings and ADRs may be **German or English**. This
-  codebase grew in a German-speaking home lab and most of it — including the
-  ADRs in `docs/decisions/` — is German. **Match the file you are editing:** a
-  file that switches language halfway through is worse than either choice. See
-  the language note in the README.
-- **User-facing strings are the exception** and always go through `t()`
-  (`docs/i18n.md`) — never hardcode UI text in either language. A German label
-  in the English default UI is a bug, not a style preference.
+- **Everything in this repository is English**, so that anyone can
+  contribute: code, comments, docstrings, log and exception messages, commit
+  messages, PR titles and bodies, docs, ADRs, YAML/JSON keys and descriptions,
+  test names. German is only an optional **UI language** of MC: it lives in
+  `frontend-v2/messages/de.json` (and in tests that check that German UI text).
+- The codebase grew in a German-speaking home lab, so older files still
+  contain German. They are being translated batch by batch
+  ([docs/english-sweep.md](docs/english-sweep.md)). **Write new text in English
+  even inside a German file** — do not match the old language. CI enforces
+  this: `backend/tests/test_english_only_ratchet.py` fails when a file gains
+  German lines (check locally with `python3 scripts/german_text_scan.py`).
+  Translating a file? Lower its number with
+  `python3 scripts/german_text_scan.py --update` in the same PR.
+- **User-facing strings** always go through `t()` (`docs/i18n.md`) — never
+  hardcode UI text in either language. A German label in the English default
+  UI is a bug, not a style preference.
 - CI runs a **leak gate** (gitleaks + forbidden-file check) on every push and
   PR in addition to tests.
 - Maintainer-private modules (e.g. a personal publishing pipeline) live in private

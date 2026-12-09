@@ -125,13 +125,13 @@ def test_a_value_that_could_break_out_of_the_printf_is_rejected(value):
     """Sabotage: every one of these would either terminate the format string,
     act as a printf directive, or corrupt the YAML. Rejecting loudly beats
     discovering a mangled override on the box."""
-    with pytest.raises(ValueError, match="unzulässige Zeichen"):
+    with pytest.raises(ValueError, match="disallowed characters"):
         lt.render_compose_env({"KEY": value})
 
 
 @pytest.mark.parametrize("key", ["2FAST", "MY-KEY", "MY KEY", ""])
 def test_an_invalid_env_key_is_rejected(key):
-    with pytest.raises(ValueError, match="env-Schlüssel"):
+    with pytest.raises(ValueError, match="env key"):
         lt.render_compose_env({key: "1"})
 
 
@@ -139,7 +139,7 @@ def test_env_yaml_is_optional_while_every_other_placeholder_is_not():
     """``{env_yaml}`` may render to nothing; a missing port may not. A
     half-rendered docker command is not something to find out about remotely."""
     assert lt.render_launch_template("a {env_yaml}b", {"env_yaml": ""}) == "a b"
-    with pytest.raises(ValueError, match="Kein Wert für Platzhalter: port"):
+    with pytest.raises(ValueError, match="No value for placeholder: port"):
         lt.render_launch_template("serve --port {port}", {"port": None})
 
 

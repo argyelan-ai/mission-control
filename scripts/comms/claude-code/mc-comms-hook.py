@@ -78,10 +78,15 @@ def _read(path: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+# What `mc inbox` prints when nothing waits: current English wording, plus the
+# old German sentence for agents still on older images.
+_EMPTY_INBOX = ("No new messages.", "Keine neuen Nachrichten.")  # lang-de-ok: old mc-cli wording
+
+
 def _inbox(session_file: str, *, peek: bool = False) -> str:
     code, out = _mc(["inbox", "--peek"] if peek else ["inbox"], session_file)
     out = (out or "").strip()
-    if code != 0 or not out or out == "Keine neuen Nachrichten.":
+    if code != 0 or not out or out in _EMPTY_INBOX:
         return ""
     return out
 

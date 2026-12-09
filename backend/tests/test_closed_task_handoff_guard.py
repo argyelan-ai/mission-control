@@ -69,7 +69,7 @@ async def _fixture(lead_has_task=True, lead=True):
     return board_id, lead_id, worker_id, task_id, lead_raw
 
 
-async def _open_lead_card(board_id, lead_id, title="Karte des Leads"):
+async def _open_lead_card(board_id, lead_id, title="Lead's card"):
     """An open card the delegating lead can name as --parent.
 
     The fixture's only card is `done`, and a closed parent is refused by the
@@ -113,7 +113,7 @@ async def test_delivered_comment_on_closed_task_is_refused(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 409, resp.text
-    assert "neuen task" in resp.json()["detail"].lower()
+    assert "new task" in resp.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
@@ -122,7 +122,7 @@ async def test_handoff_on_open_task_still_works(client: AsyncClient):
     await _set_task_status(task_id, "in_progress")
     resp = await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"comment_type": "handoff", "content": "Briefing: bitte zuerst prüfen"},
+        json={"comment_type": "handoff", "content": "Briefing: please check first"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code in (200, 201), resp.text
@@ -135,7 +135,7 @@ async def test_feedback_on_review_task_still_works(client: AsyncClient):
     await _set_task_status(task_id, "review")
     resp = await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"comment_type": "feedback", "content": "Bitte Test ergänzen."},
+        json={"comment_type": "feedback", "content": "Please add a test."},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code in (200, 201), resp.text
@@ -148,7 +148,7 @@ async def test_plain_message_on_closed_task_stays_allowed(client: AsyncClient):
     board_id, _, _, task_id, token = await _fixture()
     resp = await client.post(
         f"/api/v1/agent/boards/{board_id}/tasks/{task_id}/comments",
-        json={"comment_type": "message", "content": "Nachtrag fürs Protokoll."},
+        json={"comment_type": "message", "content": "Addendum for the record."},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code in (200, 201), resp.text
@@ -187,7 +187,7 @@ async def test_board_lead_without_task_delegates_under_named_parent(client: Asyn
             f"/api/v1/agent/boards/{board_id}/delegate",
             json={
                 "title": "Folgeauftrag Film X",
-                "description": "Bitte Film X in Deutsch besorgen und verifizieren.",
+                "description": "Please get film X in German and verify it.",
                 "assigned_agent_id": str(worker_id),
                 "parent_task_id": str(parent_id),
             },
@@ -200,8 +200,8 @@ async def test_board_lead_without_task_delegates_under_named_parent(client: Asyn
             await s.exec(select(Task).where(Task.title == "Folgeauftrag Film X"))
         ).one()
         assert created.parent_task_id == parent_id, (
-            "Der Folgeauftrag muss unter der genannten Karte haengen — eine "
-            "Karte ohne Parent ist die Waise, die der Task verbietet"
+            "The follow-up job must hang under the named card — a "
+            "card without a parent is the orphan the task forbids"
         )
         # Superseded by #312: this used to assert `callback_agent_id is None`.
         # #284 read "no parent to resume" as "no callback at all" — and that is
@@ -218,9 +218,9 @@ async def test_board_lead_without_task_delegates_under_named_parent(client: Asyn
         from app.models.agent import Agent
         lead = await s.get(Agent, lead_id)
         assert lead.current_task_id is None, (
-            "Der explizit benannte Parent darf den Lead nicht blockieren — wir "
-            "haben kein bestaetigtes Besitzverhaeltnis, auf dem ein spaeteres "
-            "Auto-Resume sicher waere (#284-Garantie bleibt)"
+            "The explicitly named parent must not block the lead — we "
+            "have no confirmed ownership relation on which a later "
+            "auto-resume would be safe (#284 guarantee stays)"
         )
 
 
@@ -239,18 +239,18 @@ async def test_board_lead_without_task_and_without_parent_gets_409(client: Async
         resp = await client.post(
             f"/api/v1/agent/boards/{board_id}/delegate",
             json={
-                "title": "Waise ohne Parent",
-                "description": "Darf gar nicht erst entstehen.",
+                "title": "Orphan without a parent",
+                "description": "Must not come into existence in the first place.",
                 "assigned_agent_id": str(worker_id),
             },
             headers={"Authorization": f"Bearer {token}"},
         )
     assert resp.status_code == 409, resp.text
-    assert "keine stillschweigende Waisenkarte" in resp.json()["detail"]
+    assert "no silent orphan card" in resp.json()["detail"]
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         after = (await s.exec(select(Task))).all()
-    assert len(after) == len(before), "409 darf keine Karte angelegt haben"
+    assert len(after) == len(before), "409 must not have created a card"
 
 
 @pytest.mark.asyncio
@@ -275,8 +275,8 @@ async def test_worker_without_task_still_gets_409(client: AsyncClient):
     resp = await client.post(
         f"/api/v1/agent/boards/{board_id}/delegate",
         json={
-            "title": "Sollte scheitern",
-            "description": "Worker ohne aktiven Task darf nicht delegieren.",
+            "title": "Should fail",
+            "description": "A worker without an active task must not delegate.",
             "assigned_agent_id": str(worker_id),
         },
         headers={"Authorization": f"Bearer {raw}"},
@@ -307,7 +307,7 @@ async def test_delegation_carries_an_explicit_origin_thread(
             f"/api/v1/agent/boards/{board_id}/delegate",
             json={
                 "title": "Auftrag mit Herkunft",
-                "description": "Auftrag aus dem Chat, Herkunft verlinkt.",
+                "description": "Job from the chat, origin is linked here.",
                 "assigned_agent_id": str(worker_id),
                 "parent_task_id": str(parent_id),
                 "origin_thread_id": str(origin_id),

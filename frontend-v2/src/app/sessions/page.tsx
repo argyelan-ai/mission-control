@@ -5,20 +5,32 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
-import { api, type RecordChat } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
-import { BrowserLiveView } from "@/components/shared/BrowserLiveView";
 import { SessionSidebar } from "@/components/chat/SessionSidebar";
 import { ChatView, type CenterView, type DetailLevel, CENTER_VIEWS, DETAIL_LEVELS } from "@/components/chat/ChatView";
-import { DiffPanel } from "@/components/chat/DiffPanel";
-import { furtherChatHref, isRecordOff } from "@/components/chat/useRecordChat";
+import { furtherChatHref, sendToChat } from "@/components/chat/useRecordChat";
+import { carryJumpParams, withoutJumpParams } from "@/components/chat/messageJump";
+import { AgentChip } from "@/components/chat/AgentChip";
+import { defaultNewChatAgent, handOverFirstMessage, newChatChoices } from "@/lib/chatList";
+import { isAgentStartingError } from "@/lib/chatTypes";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { RECORD_CHATS_QUERY_KEY } from "@/hooks/useChatSwitch";
-import type { PanelKind } from "@/components/chat/PanelButtons";
+import {
+  chatPanels,
+  GROUP_RESULT_PANEL,
+  panelFits,
+  type ChatPanelChatKind,
+  type ChatPanelContext,
+  type ChatPanelEntry,
+  type PanelId,
+} from "@/extensionPoints/chatPanels";
+import { useLabel } from "@/extensionPoints/useLabel";
+import { BuildingBlockBoundary } from "@/components/shared/BuildingBlockBoundary";
 import { agentIsRunning, type AgentWithState } from "@/components/chat/TerminalPanel";
 import { GroupChatView } from "@/components/groupchat/GroupChatView";
 import { CreateGroupModal } from "@/components/groupchat/CreateGroupModal";
-import { ResultDocPanel } from "@/components/groupchat/ResultDocPanel";
 import type { GroupDetail } from "@/lib/groupTypes";
 import type { StateEvent } from "@/lib/chatTypes";
 import AppShell from "@/components/layout/AppShell";
@@ -57,11 +69,7 @@ function saveLastAgentId(id: string) {
 const PANEL_STORAGE_KEY = "mc.chat.panel";
 const DETAIL_STORAGE_KEY = "mc.chat.detail";
 const VIEW_STORAGE_KEY = "mc.chat.view";
-// Diff + Browser only — Terminal moved from the side panel to ChatView's own
-// center-view toggle (mc.chat.view). A stale "terminal" value from before
-// that change simply falls back to `null` here (not in this allow-list).
-const VALID_PANELS: PanelKind[] = ["diff", "browser", "doc"];
-// Gruppen merken sich wie Agenten, was zuletzt offen war (ADR-075).
+// Groups remember what was last open, like agents (ADR-075).
 const LAST_GROUP_STORAGE_KEY = "mc-sessions-last-group";
 
 function loadLastGroupId(): string | null {
@@ -79,14 +87,16 @@ function saveLastGroupId(id: string | null) {
 const VALID_DETAIL_LEVELS = DETAIL_LEVELS.map((d) => d.key);
 const VALID_CENTER_VIEWS = CENTER_VIEWS.map((v) => v.key);
 
-function loadActivePanel(): PanelKind | null {
+// Any registered `chat.panel` entry (ADR-107). A stale or unknown value (for
+// example "terminal" from before the center-view toggle) falls back to null.
+function loadActivePanel(): PanelId | null {
   try {
     const v = localStorage.getItem(PANEL_STORAGE_KEY);
-    return (VALID_PANELS as string[]).includes(v ?? "") ? (v as PanelKind) : null;
+    return v && chatPanels.has(v) ? v : null;
   } catch { return null; }
 }
 
-function saveActivePanel(panel: PanelKind | null) {
+function saveActivePanel(panel: PanelId | null) {
   try {
     if (panel) localStorage.setItem(PANEL_STORAGE_KEY, panel);
     else localStorage.removeItem(PANEL_STORAGE_KEY);
@@ -147,76 +157,77 @@ const BOSS_SLUGS = new Set(["boss", "boss-host"]);
 
 function agentHasTranscript(agent: AgentWithState | null | undefined): boolean {
   if (!agent) return false;
-  // ACP-Agenten (`headless_chat`) schreiben in dieselbe omp-Ablage, auch auf
-  // dem Host — der Chat ist dort die einzige Oberflaeche. Das Merkmal kommt
-  // vom Backend, das denselben Pfad aufloest; hier nichts nachrechnen.
+  // ACP agents (`headless_chat`) write to the same omp store, also on
+  // the host — chat is the only surface there. The attribute comes
+  // from the backend, which resolves the same path; do not recompute it here.
   if (agent.headless_chat) return true;
   if (agent.agent_runtime === "cli-bridge") return true;
   return agent.agent_runtime === "host" && !!agent.slug && BOSS_SLUGS.has(agent.slug);
 }
 
-// ── New chat (chats slice S2) ───────────────────────────────────────────────
-// Can this agent hold a further chat? The backend says so on the agent row
-// (`can_start_chat`, the send path's own routing rule). Any other agent
-// (host agents, omp without ACP) would get a chat it cannot answer in —
-// the record creates it, the first message then fails with 409
-// `chat_harness_unsupported`. So the picker opens their own chat instead.
-function agentCanStartNewChat(agent: AgentWithState | null | undefined): boolean {
-  return agent?.can_start_chat === true;
-}
+// ── New chat = an empty draft (concept "Neuer Chat", P1 + P4) ───────────────
+// "New chat" opens `?new=1`: an empty chat that does not exist yet, the agent
+// chosen in a chip above the composer. The chat is made on the first send —
+// `POST /chat-record/chats`, then the send with its `chatId` — and the URL
+// becomes the real chat's. No empty rows: nothing is made before a send.
+// `?pick=1` (the old picker's address) opens the draft too.
 
-/** Why a new chat could not be had, as the toast that says so: the record
- *  is switched off (404 `chat_record_disabled`), only admins may (403), or
- *  it failed (any other answer, the agent gone, no answer in time). */
-function newChatRefusal(err: unknown): "newChatOff" | "newChatNotAllowed" | "newChatFailed" {
-  if (isRecordOff(err)) return "newChatOff";
-  if (err instanceof Error && /^API 403\b/.test(err.message)) return "newChatNotAllowed";
-  return "newChatFailed";
-}
-
-/** How long a pick waits for the record before it gives up and opens the
- *  agent's own chat — a hanging request must never lock the picker. */
+/** How long the first send waits for the record to make the chat before it
+ *  gives the text back — a hanging request must never lock the draft. */
 const NEW_CHAT_TIMEOUT_MS = 15_000;
+/** An agent that is still starting gets the first line once more after this. */
+const NEW_CHAT_START_RETRY_MS = 3_000;
 
-/** The newest further chat of this agent that nobody has written in yet:
- *  "New chat" opens it again instead of piling up empty rows, one per tap
- *  that went nowhere. Same harness only — after a harness switch the old
- *  empty chat belongs to the other harness. */
-function untouchedNewChat(
-  chats: readonly RecordChat[],
-  agentId: string,
-  harness: string,
-): RecordChat | null {
-  const empty = chats.filter(
-    (c) =>
-      !c.agentDefault &&
-      !c.archived &&
-      !c.lastActivityAt &&
-      c.legacyAgentId === agentId &&
-      (c.harness ?? "") === harness,
-  );
-  empty.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
-  return empty[0] ?? null;
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("new chat: no answer in time")), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** Is the chat record on? Its list says `enabled: false` while it is off;
+ *  a list that could not be read cannot make a chat either. */
+function recordOnOf(list: unknown, failed: boolean): boolean {
+  if (failed || list === undefined) return false;
+  return (list as { enabled?: boolean }).enabled !== false;
+}
+
+/** Send once more if the agent is still booting (409 `agent_starting`). */
+async function sendRetryingStart(send: () => Promise<unknown>): Promise<void> {
+  try {
+    await send();
+  } catch (err) {
+    if (!isAgentStartingError(err)) throw err;
+    await new Promise((r) => setTimeout(r, NEW_CHAT_START_RETRY_MS));
+    await send();
+  }
 }
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 function SessionsPageContent() {
   const t = useTranslations("sessions");
+  const labelOf = useLabel();
   const tCockpit = useTranslations("cockpit");
   const qc = useQueryClient();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "/sessions";
   const { activeBoardId } = useAppStore();
-  // "New chat" (drawer and desktop column) opens this page as a picker: the
-  // list of who to talk to, plus groups and heads. Until chats stop being
-  // bound to agents (ADR-102 stage 1) a new chat starts by picking one.
-  const picking = searchParams.get("pick") === "1";
+  // "New chat" (drawer and desktop column) opens an empty draft (P4).
+  const drafting = searchParams.get("new") === "1" || searchParams.get("pick") === "1";
+  // "All chats" (the quiet link under the shell's chat list): the full list
+  // — agents by project, head runs with their archive, groups and the group
+  // archive — in place of the chat, on the desktop too.
+  const allChats = searchParams.get("all") === "1" && !drafting;
+  const isAdmin = useIsAdmin();
   const [selected, setSelected] = useState<AgentWithState | null>(null);
-  // Gruppen-Auswahl liegt bewusst NEBEN der Agenten-Auswahl statt in einer
-  // Union: wer aus einer Gruppe zurück zu seinem Agenten springt, landet
-  // wieder in derselben Session statt in einer leeren Seite.
+  // The group selection deliberately sits NEXT TO the agent selection instead of in a
+  // union: whoever jumps from a group back to their agent lands
+  // in the same session again instead of an empty page.
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   // Heads in Chats (heads-sichtbar PR 2) — a third, mutually-exclusive
   // selection NEXT TO `selected`/`selectedGroupId`, same pattern groups
@@ -225,14 +236,19 @@ function SessionsPageContent() {
   // the selection back the instant `selected` became null).
   const [selectedHeadId, setSelectedHeadId] = useState<string | null>(null);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
-  // "New chat" → a pick is asking the record for a new chat: the agent's
-  // name while the request runs. The ref is the double-tap guard (state
-  // lands a render too late for two taps in one frame).
-  const [startingChatFor, setStartingChatFor] = useState<string | null>(null);
-  const startingChat = useRef(false);
-  // Is the operator still where the pick was made? A new chat that arrives
-  // after they left the page or the picker (back swipe, a tab tap, a slow
-  // phone network) must not pull them into it.
+  // The draft's agent as chosen in the chip; null = the default.
+  const [draftAgentId, setDraftAgentId] = useState<string | null>(null);
+  // The chat a draft's first send makes — kept as the PROMISE, set before
+  // anything is awaited: a second send while the first is still on its way
+  // (a quick second Enter on a slow phone network) goes into the same chat,
+  // and a retry after a failed send reuses it too. A fresh draft forgets it.
+  const draftChat = useRef<{ agentId: string; chatId: Promise<string> } | null>(null);
+  // The draft's sends, one after the other: the lines reach the chat in the
+  // order they were typed.
+  const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // Is the operator still in the draft? A new chat that arrives after they
+  // left the page or the draft (back swipe, a tab tap, a slow phone network)
+  // must not pull them into it.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -240,16 +256,17 @@ function SessionsPageContent() {
       mounted.current = false;
     };
   }, []);
-  const pickingNow = useRef(picking);
+  const draftingNow = useRef(drafting);
   useEffect(() => {
-    pickingNow.current = picking;
-  }, [picking]);
+    draftingNow.current = drafting;
+    if (drafting) draftChat.current = null;
+  }, [drafting]);
   // Mobile (<md) stack navigation: which pane is visible. Desktop (≥md) ignores
   // this and always shows the split. Kept separate from `selected` so a
   // return-to-list action doesn't null `selected` (which would immediately
   // re-trigger the auto-select effect below and snap back).
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
-  const [activePanel, setActivePanelState] = useState<PanelKind | null>(null);
+  const [activePanel, setActivePanelState] = useState<PanelId | null>(null);
   // Chat stream status, mirrored up from ChatView's own useChatStream
   // subscription (ChatView.onStatusChange) — drives DiffPanel's refreshHot
   // without opening a second SSE connection just to read one field.
@@ -265,8 +282,6 @@ function SessionsPageContent() {
   const [islandRef, islandWidth] = useElementWidth<HTMLDivElement>();
   const panelWidth = clampPanelWidth(panelWidthChoice ?? defaultPanelWidth(islandWidth), islandWidth);
   const panelOverlay = panelOverlays(islandWidth);
-  // Overlay mode: panel and veil stop above the composer (send stays free).
-  const composerInset = useComposerInset(panelOverlay && activePanel !== null, selected?.id);
 
   // Persisted state is read from localStorage after mount (SSR has no
   // window) — same pattern as loadLastAgentId's restore effect below.
@@ -278,27 +293,37 @@ function SessionsPageContent() {
     setPanelWidthChoice(loadPanelWidth());
   }, []);
 
-  // Nie drei Inhaltsspalten gleichzeitig (Operator-Befund 22.08.2026).
-  // Gemessen bei 1440px mit offenem Panel: Liste 258 · Chat 265 · Panel 497.
-  // 265px sind rund 30 Zeichen je Zeile — angenehm liest man ab 45. Eine
-  // einzelne URL brach dort über vier Zeilen. Kein Feintuning rettet das, die
-  // Spalte ist zu schmal; also weicht die Liste, sobald ein Panel aufgeht.
+  // Never three content columns at the same time (operator finding 22.08.2026).
+  // Measured at 1440px with the panel open: list 258 · chat 265 · panel 497.
+  // 265px is about 30 characters per line — reading is comfortable from 45. A
+  // single URL broke across four lines there. No fine-tuning saves that, the
+  // column is too narrow; so the list yields as soon as a panel opens.
   //
-  // Der vorherige Zustand wird gemerkt und beim Schliessen zurückgegeben: wer
-  // die Liste bewusst offen hatte, bekommt sie wieder — die Regel greift ein,
-  // sie übernimmt nicht.
+  // The previous state is remembered and handed back on closing: whoever
+  // deliberately had the list open gets it back — the rule steps in,
+  // it does not take over.
   const sidebarBeforePanel = useRef<boolean | null>(null);
 
-  function setActivePanel(panel: PanelKind | null) {
-    if (panel && !activePanel) {
+  function setActivePanel(next: PanelId | null) {
+    if (next && !panel) {
       sidebarBeforePanel.current = sidebarCollapsed;
       if (!sidebarCollapsed) setSidebarCollapsed(true);
-    } else if (!panel && activePanel) {
+    } else if (!next && panel) {
       if (sidebarBeforePanel.current === false) setSidebarCollapsed(false);
       sidebarBeforePanel.current = null;
     }
-    setActivePanelState(panel);
-    saveActivePanel(panel);
+    setActivePanelState(next);
+    saveActivePanel(next);
+  }
+
+  /** One rule for every chat switch: a panel that does not belong to the
+   *  next chat's kind closes (a group's result next to an agent, changes
+   *  next to a group, any panel next to a head). */
+  function closePanelUnlessFits(nextKind: ChatPanelChatKind) {
+    // Measured against what is on screen: a stored panel that is hidden in
+    // this chat (`panel` null) is dropped too, so it cannot pop up again in
+    // the next chat the operator did not open it for.
+    if (activePanel && (panel === null || !panelFits(activePanel, nextKind))) setActivePanel(null);
   }
 
   function setDetailLevel(level: DetailLevel) {
@@ -325,17 +350,17 @@ function SessionsPageContent() {
     refetchInterval: 30_000,
   });
 
-  const { data: hostAgents = [] } = useQuery({
+  const { data: hostAgents = [], isLoading: hostLoading } = useQuery({
     queryKey: ["agents", "host-sessions"],
     queryFn: () => api.agents.listHostSessions(),
     refetchInterval: 15_000,
   });
 
-  // Gruppen (ADR-075). Eigene Abfrage neben den Agenten — eine Gruppe hängt
-  // an keinem Board und keinem Agenten, sie ist ein eigener Raum.
-  // include_archived, damit EINE Abfrage die aktive Liste UND die
-  // Archiv-Sektion speist — und eine geöffnete archivierte Gruppe nicht vom
-  // „Gruppe verschwunden"-Aufräumer unten abgewählt wird.
+  // Groups (ADR-075). Own query next to the agents — a group hangs
+  // on no board and no agent, it is a room of its own.
+  // include_archived, so that ONE query feeds the active list AND the
+  // archive section — and an open archived group is not deselected by the
+  // "group vanished" cleanup below.
   const { data: groups = [] } = useQuery({
     queryKey: ["groups"],
     queryFn: () => api.groups.list({ includeArchived: true }),
@@ -348,10 +373,29 @@ function SessionsPageContent() {
     queryKey: ["group", selectedGroupId],
     queryFn: () => api.groups.get(selectedGroupId!),
     enabled: !!selectedGroupId,
-    // Der Verlauf kommt live über SSE; diese Abfrage hält nur Kopfdaten
-    // (Status, Mitglieder, Budget) frisch, falls ein Ereignis verloren geht.
+    // The history arrives live via SSE; this query only keeps header data
+    // (status, members, budget) fresh in case an event is lost.
     refetchInterval: 15_000,
   });
+
+  // Which kind of chat the column actually renders — the same order and the
+  // same conditions as the chat column below (draft, head, a LOADED group,
+  // else the agent chat). While a group still loads, the agent chat is on
+  // screen, so the kind is "agent".
+  const chatKind: ChatPanelChatKind = drafting
+    ? "agent"
+    : selectedHeadId
+      ? "head"
+      : selectedGroupId && selectedGroup
+        ? "group"
+        : "agent";
+  // The panel actually shown: the stored choice only while it belongs to this
+  // kind of chat. Every reader below uses this one value (render, composer
+  // inset, header state, sidebar memory) — a stored group panel next to an
+  // agent chat draws nothing and reserves nothing.
+  const panel: PanelId | null = panelFits(activePanel, chatKind) ? activePanel : null;
+  // Overlay mode: panel and veil stop above the composer (send stays free).
+  const composerInset = useComposerInset(panelOverlay && panel !== null, selected?.id);
 
   // Only the tasks the listed agents are bound to — not the board's whole
   // list (about 1 MB on a busy board) to look up one task per agent.
@@ -466,9 +510,9 @@ function SessionsPageContent() {
     const paramAgent = paramId ? agents.find((a) => a.id === paramId) : undefined;
     // MC opens in the last chat (ADR-102, operator decision 2026-11-18): a
     // deep link and a remembered selection alike go straight to the chat
-    // screen on the phone. The list is one tap away in the drawer. Only the
-    // picker ("New chat", ?pick=1) stays on the list.
-    const open = searchParams.get("pick") !== "1";
+    // screen on the phone. The list is one tap away in the drawer. (The
+    // draft is a chat screen too.)
+    const open = true;
     if (paramAgent) { setSelected(paramAgent); setMobileView("chat"); return; }
 
     // ONE source for "the last chat": lib/recentChats (written on every
@@ -488,14 +532,14 @@ function SessionsPageContent() {
     if (!last || last.kind === "agent") rememberChat({ kind: "agent", id: fallback.id });
   }, [agents, selected, searchParams]);
 
-  // The picker opens and closes through the URL: "New chat" adds ?pick=1,
-  // the Chat tab (plain /sessions) takes it away and returns to the chat.
-  const wasPicking = useRef(picking);
+  // The draft is a chat screen: opening it shows the chat column on the phone.
   useEffect(() => {
-    if (picking === wasPicking.current) return;
-    wasPicking.current = picking;
-    setMobileView(picking ? "list" : "chat");
-  }, [picking]);
+    if (drafting) setMobileView("chat");
+  }, [drafting]);
+  // "All chats" is the list screen (on the phone the list it already has).
+  useEffect(() => {
+    if (allChats) setMobileView("list");
+  }, [allChats]);
 
   // Remember the selection for the next visit.
   useEffect(() => {
@@ -564,7 +608,8 @@ function SessionsPageContent() {
       setSelectedHeadId(null);
       setMobileView("chat");
       rememberChat({ kind: "agent", id: agent.id });
-      url = chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id);
+      // A search hit's message (`&msg=…`) rides along: ChatView jumps to it.
+      url = carryJumpParams(chatParam ? furtherChatHref(agent.id, chatParam) : chatUrl("agent", agent.id), searchParams);
     } else if (groupParam) {
       if (!groups.some((g) => g.id === groupParam)) return;
       handledParam.current = key;
@@ -627,10 +672,10 @@ function SessionsPageContent() {
     // A pick from the list settles how the page was entered — even if the
     // linked chat never loaded (deleted), its list must not go in later.
     arrival.current = "none";
-    // A pick from the "New chat" picker replaces it: the picker is a step,
-    // not a place back goes to — and on the desktop the URL must lose
-    // ?pick=1, or the picker would stay over the chat.
-    if (picking) {
+    // Leaving the draft for a chat replaces it: the draft is a step, not a
+    // place back goes to — and the URL must lose ?new=1, or the draft
+    // would stay over the chat.
+    if (drafting || allChats) {
       router.replace(chatUrl(kind, id), { scroll: false });
       return;
     }
@@ -659,6 +704,14 @@ function SessionsPageContent() {
     router.replace(chatUrl("agent", selectedLive.id), { scroll: false });
   }, [router, selectedLive]);
 
+  // ChatView jumped to `&msg=…` (or said why it could not): the one-shot
+  // parameters leave the URL (replace), so a reload does not jump again and
+  // the next tap on the same hit is a new URL — a new jump.
+  const dropJumpParams = useCallback(() => {
+    const rest = withoutJumpParams(searchParams.toString());
+    router.replace(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
+  }, [router, pathname, searchParams]);
+
   // Phase 15 T3.7: re-mount the terminal when the backend switches the
   // selected agent's runtime (incl. cross-image recreate). Without this
   // the WebSocket still points at the killed container's tmux PTY and
@@ -675,21 +728,12 @@ function SessionsPageContent() {
   });
 
   function handleSelect(agentId: string) {
-    if (startingChat.current) return;
     const agent = agents.find((a) => a.id === agentId);
     if (!agent) return;
-    // "New chat" means a new chat: in the picker a pick starts one.
-    if (picking) {
-      if (agentCanStartNewChat(agent)) {
-        void startNewChat(agent);
-        return;
-      }
-      notify.info(tCockpit("newChatUnsupported", { name: agent.name }));
-    }
     openAgentChat(agent);
   }
 
-  /** The agent's own chat — a pick outside the picker, and every fallback. */
+  /** The agent's own chat — a pick in the list, and the draft's dimmed rows. */
   function openAgentChat(agent: AgentWithState) {
     setSelected(agent);
     setSelectedGroupId(null);
@@ -698,77 +742,112 @@ function SessionsPageContent() {
     setMobileView("chat");
     rememberChat({ kind: "agent", id: agent.id });
     putChatInHistory("agent", agent.id);
-    // Das Ergebnis-Panel gehört zur Gruppe; beim Wechsel auf einen Agenten
-    // stünde es sonst leer daneben.
-    if (activePanel === "doc") setActivePanel(null);
+    // A group's result panel would otherwise stand empty next to the agent.
+    closePanelUnlessFits("agent");
   }
 
-  /** Picker → agent: a new, empty chat of that agent, opened in place of the
-   *  picker (replace — back returns to where "New chat" was pressed). When
-   *  the record will not make one, say so and open the agent's own chat;
-   *  never open the old chat silently as if it were new. */
-  async function startNewChat(agent: AgentWithState) {
-    startingChat.current = true;
-    setStartingChatFor(agent.name);
-    const stillHere = () => mounted.current && pickingNow.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+  // ── The draft's agent chip (P4) ──
+  // New chats need the record on (its list says `enabled: false` otherwise)
+  // and an admin (only admins may create chats). Shared query with the chat
+  // list — one request serves both.
+  const recordQuery = {
+    queryKey: RECORD_CHATS_QUERY_KEY,
+    queryFn: () => api.chatRecord.listChats(),
+    retry: false,
+  } as const;
+  const { data: recordList, isError: recordError } = useQuery({ ...recordQuery, enabled: drafting });
+  // Not answered yet = unknown: the chip claims nothing and a send waits
+  // for the answer (never "With X" first and "off" a moment later). An
+  // unreachable record cannot make a chat: off.
+  const recordKnown = recordList !== undefined || recordError;
+  // While unknown the chip's menu is drawn as if on (so the default agent
+  // does not jump once the answer comes); the send checks the real answer.
+  const newChatsOn = isAdmin && (recordKnown ? recordOnOf(recordList, recordError) : true);
+  // Only chat partners: an agent without a chat transcript (Hermes, Jarvis)
+  // opens a terminal, not a chat — the chip leaves it out.
+  const chatAgents = useMemo(() => agents.filter((a) => agentHasTranscript(a)), [agents]);
+  const choices = useMemo(() => newChatChoices(chatAgents, { newChatsOn }), [chatAgents, newChatsOn]);
+  const draftAgent: AgentWithState | null = useMemo(() => {
+    const offered = [...choices.canStart, ...choices.onlyOne];
+    const picked = draftAgentId ? offered.find((a) => a.id === draftAgentId) : undefined;
+    if (picked) return picked;
+    const recent = loadRecentChats().filter((c) => c.kind === "agent").map((c) => c.id);
+    const last = loadLastAgentId();
+    return defaultNewChatAgent(choices, last ? [...recent, last] : recent);
+  }, [choices, draftAgentId]);
+
+  /** The draft's first send: make the chat, send into it, then open it in
+   *  place of the draft. An agent without a further chat (or new chats
+   *  off) gets the line in its own chat, which then opens. Rejects — with a
+   *  toast — to hand the text back to the composer. */
+  function sendDraft(text: string): Promise<void> {
+    const agent = draftAgent;
+    if (!agent) return Promise.reject(new Error("new chat: no agent"));
+    const run = draftQueue.current.then(() => sendDraftNow(agent, text));
+    draftQueue.current = run.catch(() => {});
+    return run;
+  }
+
+  async function sendDraftNow(agent: AgentWithState, text: string): Promise<void> {
+    const stillDrafting = () => mounted.current && draftingNow.current;
+    // The record's answer decides where the line goes — wait for it if the
+    // chip is still waiting too.
+    let canMake = newChatsOn;
+    if (!recordKnown && isAdmin) {
+      try {
+        canMake = recordOnOf(await qc.fetchQuery(recordQuery), false);
+      } catch {
+        canMake = false;
+      }
+    }
+    const intoNewChat = canMake && choices.canStart.some((a) => a.id === agent.id);
+    if (!intoNewChat) {
+      try {
+        await sendRetryingStart(() => api.chat.sendText(agent.id, text));
+      } catch (err) {
+        notify.error(t("sendFailed"));
+        throw err;
+      }
+      handOverFirstMessage(`agent:${agent.id}`, text);
+      if (stillDrafting()) router.replace(chatUrl("agent", agent.id), { scroll: false });
+      return;
+    }
     try {
-      const chat = await Promise.race([
-        reuseOrCreateChat(agent),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("new chat: no answer in time")), NEW_CHAT_TIMEOUT_MS);
-        }),
-      ]);
+      if (draftChat.current?.agentId !== agent.id) {
+        const made = withTimeout(api.chatRecord.createChat(agent.id), NEW_CHAT_TIMEOUT_MS).then((c) => c.id);
+        const entry = { agentId: agent.id, chatId: made };
+        draftChat.current = entry;
+        // A chat that could not be made is not kept: the next try asks again.
+        made.catch(() => {
+          if (draftChat.current === entry) draftChat.current = null;
+        });
+      }
+      const id = await draftChat.current!.chatId;
+      await sendRetryingStart(() => sendToChat(agent.id, id, text));
+      handOverFirstMessage(id, text);
       // The list asks the record again now: the new row stands there (and
-      // is marked) the moment the chat opens — or, if the operator left
-      // meanwhile, it simply shows up in the list.
+      // is marked) the moment the chat opens.
       void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
-      if (!stillHere()) return;
-      arrival.current = "none";
-      router.replace(furtherChatHref(agent.id, chat.id), { scroll: false });
+      if (!stillDrafting()) return;
+      rememberChat({ kind: "agent", id: agent.id });
+      router.replace(furtherChatHref(agent.id, id), { scroll: false });
     } catch (err) {
-      if (!stillHere()) return;
-      notify.info(tCockpit(newChatRefusal(err), { name: agent.name }));
-      openAgentChat(agent);
-    } finally {
-      clearTimeout(timer);
-      startingChat.current = false;
-      if (mounted.current) setStartingChatFor(null);
+      // Whatever it was (record switched off meanwhile, 403, no answer in
+      // time): the list is read again, so the chip says the truth next.
+      void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY });
+      if (stillDrafting()) notify.error(tCockpit("newChatFailed"));
+      throw err;
     }
-  }
-
-  /** An untouched new chat of this agent if there is one, else a new one.
-   *  A list that cannot be read is no reason not to make the chat. */
-  async function reuseOrCreateChat(agent: AgentWithState): Promise<RecordChat> {
-    try {
-      const { chats } = await qc.fetchQuery({
-        queryKey: RECORD_CHATS_QUERY_KEY,
-        queryFn: () => api.chatRecord.listChats(),
-        staleTime: 0,
-      });
-      const reuse = untouchedNewChat(chats ?? [], agent.id, agent.harness ?? "claude");
-      if (reuse) return reuse;
-    } catch {
-      // fall through: make one
-    }
-    const created = api.chatRecord.createChat(agent.id);
-    // A chat that is made after the pick gave up still lands in the list.
-    created.then(
-      () => void qc.invalidateQueries({ queryKey: RECORD_CHATS_QUERY_KEY }),
-      () => {},
-    );
-    return created;
   }
 
   function handleSelectGroup(groupId: string) {
-    if (startingChat.current) return;
     setSelectedGroupId(groupId);
     setSelectedHeadId(null);
     saveLastGroupId(groupId);
     setMobileView("chat");
     rememberChat({ kind: "group", id: groupId });
     putChatInHistory("group", groupId);
-    if (activePanel === "diff" || activePanel === "browser") setActivePanel(null);
+    closePanelUnlessFits("group");
   }
 
   // Heads in Chats (heads-sichtbar PR 2) — `selected`/`selectedGroupId`
@@ -778,15 +857,14 @@ function SessionsPageContent() {
   // head run is not "the last chat" the way an agent/group is, it comes
   // and goes within the 7-day window on its own.
   function handleSelectHead(runId: string, replace = false) {
-    if (startingChat.current) return;
     setSelectedHeadId(runId);
     setMobileView("chat");
     putChatInHistory("head", runId, replace);
-    if (activePanel) setActivePanel(null);
+    closePanelUnlessFits("head");
   }
 
-  // Gruppen-Deep-Link (?group=<id>) und zuletzt geöffnete Gruppe. Der
-  // Deep-Link gewinnt — dieselbe Rangfolge wie bei ?agent=.
+  // Group deep link (?group=<id>) and last opened group. The
+  // deep link wins — same precedence as for ?agent=.
   useEffect(() => {
     if (groups.length === 0 || selectedGroupId) return;
     const paramId = searchParams.get("group");
@@ -800,11 +878,11 @@ function SessionsPageContent() {
     const storedId = last ? (last.kind === "group" ? last.id : null) : loadLastGroupId();
     if (storedId && groups.some((g) => g.id === storedId)) {
       setSelectedGroupId(storedId);
-      if (searchParams.get("pick") !== "1") setMobileView("chat");
+      setMobileView("chat");
     }
   }, [groups, selectedGroupId, searchParams]);
 
-  // Eine gelöschte oder verschwundene Gruppe darf die Seite nicht leer lassen.
+  // A deleted or vanished group must not leave the page empty.
   useEffect(() => {
     if (selectedGroupId && groups.length > 0 && !groups.some((g) => g.id === selectedGroupId)) {
       setSelectedGroupId(null);
@@ -817,8 +895,8 @@ function SessionsPageContent() {
     qc.invalidateQueries({ queryKey: ["groups"] });
   }
 
-  // Zurückholen wählt bewusst NICHT aus: wer aufräumt, will in seiner Liste
-  // bleiben — die Gruppe taucht einfach wieder bei den aktiven auf.
+  // Restoring deliberately does NOT select: whoever tidies up wants to stay in their list
+  // — the group simply reappears among the active ones.
   async function handleUnarchiveGroup(groupId: string) {
     try {
       const updated = await api.groups.unarchive(groupId);
@@ -830,20 +908,14 @@ function SessionsPageContent() {
     }
   }
 
-  const panelTitle =
-    activePanel === "diff"
-      ? t("panels.diff")
-      : activePanel === "browser"
-        ? t("panels.browser")
-        : activePanel === "doc"
-          ? t("groups.resultPanel")
-          : "";
+  const panelEntry = panel ? chatPanels.get(panel) ?? null : null;
+  const panelTitle = panelEntry ? labelOf(panelEntry.label) : "";
 
   // Mobile stack navigation. Desktop (≥md) ignores all three: it always shows
   // list + chat side by side, so every branch below resolves via `md:` classes.
-  // Auch eine Gruppe ist ein „Chat-Bildschirm" im Handy-Stapel — sonst
-  // tippt man eine Gruppe an und landet wieder in der Liste.
-  const onChatScreen = mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId);
+  // A group is also a "chat screen" in the phone stack — otherwise
+  // you tap a group and land back in the list.
+  const onChatScreen = !allChats && (drafting || (mobileView === "chat" && (!!selectedLive || !!selectedGroupId || !!selectedHeadId)));
   // On the phone the list screen keeps the last chat mounted but hidden; a
   // live voice call must float there, not dock into the invisible chat.
   const phone = usePhoneViewport();
@@ -856,31 +928,30 @@ function SessionsPageContent() {
     : null;
 
   return (
-    // On the chat screen the chat header replaces the app bar; the tab bar
-    // stays under the composer (variant C, operator decision 2026-11-18).
+    // On the chat screen the chat header replaces the app bar; there is no
+    // bottom dock (operator decision 04.12.2026) — the composer is the floor.
     <AppShell fullHeight mobileHideAppBar={onChatScreen} skipToComposer>
       {/* Full-bleed on mobile: AppShell's <main> pads the content column so
           ordinary pages breathe (px-4, 1rem bottom, and a top inset of
           safe-area + 5.5rem against a fixed header that is only safe-area +
           4rem tall). A chat must not — phone width and height are the scarce
-          resources, and the composer belongs on the floor directly above the
-          app's bottom tab bar. These negative margins reclaim that padding
+          resources, and the composer belongs on the floor at the bottom edge. These negative margins reclaim that padding
           below md (leaving 0.5rem above the header) and nothing above it. */}
-      {/* Kein eigener Seiten-Grund mehr (Operator-Befund 18.08.2026): ein
-          deckendes bgDeep hier malte den App-Hintergrund zu — inklusive des
-          AmbientBackground-Verlaufs, der jede andere Seite oben leicht aufhellt.
-          Sichtbar wurde das als harte, komplett schwarze Flaeche rund um die
-          Inseln, die nicht zum Rest der App passte. Ohne die Uebermalung liegen
-          die Inseln (bg-surface) auf genau demselben Grund wie ueberall sonst;
-          der Tonschritt Insel-zu-Grund bleibt unveraendert erhalten. */}
+      {/* No page ground of its own any more (operator finding 18.08.2026): an
+          opaque bgDeep here painted over the app background — including the
+          AmbientBackground gradient, which lightens every other page slightly at the top.
+          That showed up as a hard, completely black surface around the
+          islands that did not match the rest of the app. Without the overpainting the
+          islands (bg-surface) lie on exactly the same ground as everywhere else;
+          the tone step island-to-ground stays unchanged. */}
       <div
         className={`flex flex-col flex-1 overflow-hidden -mx-4 -mb-4 md:mx-0 md:mb-0 md:mt-0 ${
-          // Auf dem Chat-Schirm ist die Polsterung oben schon weg (AppShell,
-          // `mobileChromeless`) — ein zusaetzliches -mt-4 wuerde den Chat-Kopf
-          // unter die Statusleiste des Telefons ziehen.
-          // Kein "mt-0" im Gegenzweig: Tailwinds Preflight setzt margin
-          // ohnehin auf 0, die Klasse waere reine Deko. (`md:mt-0` oben wird
-          // dagegen gebraucht — es hebt `-mt-4` ab md wieder auf.)
+          // On the chat screen the padding at the top is already gone (AppShell,
+          // `mobileChromeless`) — an additional -mt-4 would pull the chat header
+          // under the phone's status bar.
+          // No "mt-0" in the other branch: Tailwind's preflight sets margin
+          // to 0 anyway, the class would be pure decoration. (`md:mt-0` above is
+          // needed, though — it cancels `-mt-4` again from md up.)
           onChatScreen ? "" : "-mt-4"
         }`}
       >
@@ -903,31 +974,23 @@ function SessionsPageContent() {
               area of its own and left the page blank whenever a restored
               selection kept `mobileView` on "list". */}
           {/* Desktop: the shell's left column lists the chats, so this list
-              shows only as the "New chat" picker, in place of the chat. */}
+              shows there only as "All chats" (?all=1), in place of the chat —
+              the one place for head runs, their archive and the group
+              archive. ("New chat" is a draft now, not a picker over this
+              list — concept P4.) */}
           <div
-            className={`${onChatScreen ? "hidden" : "flex"} ${picking ? "md:flex md:rounded-xl md:border md:border-[var(--color-border)]" : "md:hidden"} ${startingChatFor ? "pointer-events-none" : ""} flex-col flex-1 min-h-0 overflow-hidden`}
+            className={`${onChatScreen ? "hidden" : "flex"} ${allChats ? "md:flex md:rounded-xl md:border md:border-[var(--color-border)]" : "md:hidden"} flex-col flex-1 min-h-0 overflow-hidden`}
             data-testid="session-list-mobile"
-            aria-busy={startingChatFor ? true : undefined}
-            style={picking ? { background: C.bgSurface } : undefined}
+            style={allChats ? { background: C.bgSurface } : undefined}
           >
-            {picking && (
+            {allChats && (
               <h1
-                data-testid="chat-picker-title"
+                data-testid="all-chats-title"
                 className="shrink-0 px-4 pt-4 pb-2 text-base font-semibold"
                 style={{ color: C.textPrimary }}
               >
-                {tCockpit("pickTitle")}
+                {tCockpit("allChats")}
               </h1>
-            )}
-            {picking && startingChatFor && (
-              <p
-                role="status"
-                data-testid="chat-picker-starting"
-                className="shrink-0 px-4 pb-2 text-sm"
-                style={{ color: C.textMuted }}
-              >
-                {tCockpit("pickStarting", { name: startingChatFor })}
-              </p>
             )}
             <SessionSidebar
               agents={agents}
@@ -951,31 +1014,57 @@ function SessionsPageContent() {
           </div>
           {/* The desktop rail of this page (SessionSidebar "rail") left with
               the new shell: its chats stand in the shell's left column
-              (ChatSidebar), the rest — groups, heads, archive — in the
-              "New chat" picker above. */}
+              (ChatSidebar). */}
           {/* Mobile stack, screen 2 (and the desktop island): the chat itself.
               ChatView paints no background of its own, so this wrapper supplies
               the island tone — on mobile it IS the whole screen, edge to edge,
               and it carries the same tone as the list screen so switching
               between them is not a colour jump. */}
-          {/* Chat, Schiene und Panel bilden EINE Insel (Operator-Befund
-              22.08.2026: „vier gerahmte Kästen nebeneinander"). Vier gleich
-              starke Rahmen geben dem Auge keinen Hauptdarsteller — innen
-              trennen jetzt Linien, aussen umfasst ein Rahmen das Ganze.
-              Der Tonschritt zum Grund bleibt: die Insel ist bg-surface, nicht
-              der Seitengrund (bewusst so entschieden, langes Lesen auf
-              Fast-Schwarz war anstrengend). */}
+          {/* Chat, rail and panel are one area with no frame (operator
+              01.12.2026, Claude desktop reference): the transcript sits
+              straight on the dark ground, only the composer keeps a box.
+              Inner lines still separate rail and panel. */}
           <div
             ref={islandRef}
-            className={`${onChatScreen || activePanel ? "flex" : "hidden"} ${picking ? "md:hidden" : "md:flex"} flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex-row md:relative md:rounded-xl md:border md:border-[var(--color-border)]`}
+            className={`${onChatScreen || panel ? "flex" : "hidden"} ${allChats ? "md:hidden" : "md:flex"} flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex-row md:relative`}
             data-testid="chat-island"
           >
           <div
-            className={`${onChatScreen ? "flex" : "hidden"} md:flex flex-1 min-w-0 min-h-0 overflow-hidden flex-col`}
-            style={{ background: C.bgSurface }}
+            // Phone: the island tone (same as the list screen). Desktop: no
+            // ground of its own — the text sits on the page (01.12.2026).
+            className={`${onChatScreen ? "flex" : "hidden"} md:flex flex-1 min-w-0 min-h-0 overflow-hidden flex-col bg-[var(--color-bg-surface)] md:bg-transparent`}
             data-testid="chat-column"
           >
-            {selectedHeadId ? (
+            {drafting ? (
+              // "New chat": an empty draft; the chat is made on the first send.
+              isLoading || hostLoading ? null : (
+                <ChatView
+                  key="draft"
+                  agent={draftAgent}
+                  hasTranscript
+                  voiceOnScreen={chatOnScreen}
+                  detailLevel={detailLevel}
+                  onDetailLevelChange={setDetailLevel}
+                  centerView="chat"
+                  onCenterViewChange={() => {}}
+                  onBack={backToList}
+                  draft={{
+                    onSend: sendDraft,
+                    chip: (
+                      <AgentChip
+                        agent={draftAgent}
+                        choices={choices}
+                        newChatsOn={newChatsOn}
+                        known={recordKnown || !isAdmin}
+                        onPick={setDraftAgentId}
+                        onOpenOwnChat={(id) => router.replace(chatUrl("agent", id), { scroll: false })}
+                        onNewGroup={() => setCreateGroupOpen(true)}
+                      />
+                    ),
+                  }}
+                />
+              )
+            ) : selectedHeadId ? (
               headStillResolving ? (
                 <HeadChatPlaceholder key={selectedHeadId} variant="loading" onBack={backToList} />
               ) : headNotFound ? (
@@ -995,23 +1084,28 @@ function SessionsPageContent() {
                   centerView="chat"
                   onCenterViewChange={() => {}}
                   onBack={backToList}
+                  onOpenPanel={setActivePanel}
+                  activePanel={panel}
+                  onTogglePanel={setActivePanel}
                   newerHeadRunId={newerHeadRunId}
                   onSelectHeadRun={(runId) => handleSelectHead(runId, true)}
                 />
               )
             ) : selectedGroupId && selectedGroup ? (
-              // Gruppenraum statt 1:1-Chat — gleiche Insel, andere Ansicht.
-              // `key` auf der Gruppen-id, damit ein Wechsel den Strom sauber
-              // neu aufbaut (gleiche Begründung wie beim Agenten unten).
+              // Group room instead of 1:1 chat — same island, different view.
+              // `key` on the group id so that a switch rebuilds the stream
+              // cleanly (same reasoning as for the agent below).
               <GroupChatView
                 key={selectedGroup.id}
                 group={selectedGroup}
                 onBack={backToList}
                 onGroupChanged={handleGroupChanged}
-                onOpenResult={() => setActivePanel(activePanel === "doc" ? null : "doc")}
+                onOpenResult={() => setActivePanel(panel === GROUP_RESULT_PANEL ? null : GROUP_RESULT_PANEL)}
+                activePanel={panel}
+                onTogglePanel={setActivePanel}
                 onGroupGone={() => {
-                  // Erst die Auswahl raeumen, dann neu laden: sonst rendert die
-                  // Seite fuer einen Frame den Raum einer geloeschten Gruppe.
+                  // Clear the selection first, then reload: otherwise the
+                  // page renders the room of a deleted group for one frame.
                   setSelectedGroupId(null);
                   setActivePanel(null);
                   qc.invalidateQueries({ queryKey: ["groups"] });
@@ -1037,19 +1131,20 @@ function SessionsPageContent() {
                 onBack={backToList}
                 workingOn={selectedWorkingOn}
                 onOpenPanel={setActivePanel}
-                activePanel={activePanel}
+                activePanel={panel}
                 onTogglePanel={setActivePanel}
                 onOpenChat={openFurtherChat}
                 onChatMissing={dropMissingChat}
+                onJumpDone={dropJumpParams}
               />
             )}
           </div>
 
-          {/* Die Panel-Schiene rechts vom Chat ist weg (ADR-099, Operator
-              01.11.2026): Änderungen und Browser sind Knöpfe im Chat-Kopf
-              (`onTogglePanel` oben). Gruppen öffnen ihr Ergebnis-Dokument über
-              den eigenen Kopf-Knopf (`onOpenResult`), Heads haben kein Panel
-              (ADR-085 Nachtrag §4) — beide bekommen keine Panel-Knöpfe. */}
+          {/* The panel rail to the right of the chat is gone (ADR-099, operator
+              01.11.2026): changes and browser are buttons in the chat header
+              (`onTogglePanel` above). Groups open their result document via
+              their own header button (`onOpenResult`), heads have no panel
+              (ADR-085 addendum §4) — neither gets panel buttons. */}
 
           {/* Panel content — desktop: its own island column; mobile: full-
               screen overlay with its own close button (single markup block,
@@ -1062,7 +1157,7 @@ function SessionsPageContent() {
           {/* Overlay mode (desktop, chat + panel do not fit): a veil dims the
               chat — a click on it closes the panel — and ends above the
               composer like the panel itself. */}
-          {activePanel && panelOverlay && (
+          {panel && panelOverlay && (
             <div
               data-testid="side-panel-backdrop"
               aria-hidden="true"
@@ -1071,25 +1166,25 @@ function SessionsPageContent() {
               style={{ background: alpha(C.scrim, 0.4), ["--panel-bottom" as string]: `${composerInset}px` }}
             />
           )}
-          {activePanel && (
+          {panelEntry && (
             <div
               // Mobile: a sheet filling everything below whichever bar is
-              // actually up there. Auf dem Chat-Bildschirm ist das der
-              // Chat-Kopf (die App-Leiste tritt dort zurueck, AppShell
-              // `mobileChromeless`), sonst die App-Leiste. Mit einem festen
-              // Bezug auf die App-Leiste bliebe im Chat ein Streifen frei,
-              // der zu keiner Leiste mehr gehoert.
+              // actually up there. On the chat screen that is the
+              // chat header (the app bar steps back there, AppShell
+              // `mobileChromeless`), otherwise the app bar. With a fixed
+              // reference to the app bar a strip would stay free in chat
+              // that no longer belongs to any bar.
               //
-              // Desktop: innerhalb der gemeinsamen Insel trennt eine LINIE
-              // statt eines zweiten Rahmens — der äussere Rahmen umfasst Chat
-              // und Panel zusammen (sonst stünden vier gerahmte Kästen
-              // nebeneinander, Operator-Befund 22.08.2026).
+              // Desktop: inside the shared island a LINE separates
+              // instead of a second frame — the outer frame encloses chat
+              // and panel together (otherwise four framed boxes would stand
+              // side by side, operator finding 22.08.2026).
               //
-              // Breite (ADR-099): ziehbar ueber den Griff an der linken Kante,
-              // als CSS-Variable, die nur die md-Klasse liest — das Handy-Blatt
-              // bleibt randlos. Passen Chat (400) und Panel (320) nicht
-              // nebeneinander, legt sich das Panel ueber den Chat statt ihn
-              // zusammenzudruecken (heute unter ~1100 px Fensterbreite).
+              // Width (ADR-099): draggable via the handle on the left edge,
+              // as a CSS variable that only the md class reads — the phone sheet
+              // stays edge-to-edge. If chat (400) and panel (320) do not fit
+              // side by side, the panel lays over the chat instead of
+              // squeezing it (today below ~1100 px window width).
               data-testid="side-panel"
               data-overlay={panelOverlay || undefined}
               className={`fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden md:inset-auto md:w-(--panel-w) md:shrink-0 ${
@@ -1141,19 +1236,28 @@ function SessionsPageContent() {
                 </button>
               </div>
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {activePanel === "diff" && selectedLive && (
-                  <DiffPanel agentId={selectedLive.id} refreshHot={chatStatus === "working"} compact={panelOverlay} />
-                )}
-                {activePanel === "browser" && (
-                  <BrowserLiveView agentId={selectedLive?.id} agentName={selectedLive?.name} />
-                )}
-                {activePanel === "doc" && selectedGroup && (
-                  <ResultDocPanel
-                    groupId={selectedGroup.id}
-                    latestVersion={selectedGroup.rounds_completed || null}
-                    updating={selectedGroup.status === "running"}
+                {/* The entry draws itself (ADR-107); a crash stays inside
+                    this column. Keyed by panel and chat, so a fast chat
+                    switch rebuilds the panel instead of reusing the last one. */}
+                <BuildingBlockBoundary
+                  key={`${panelEntry.id}:${selectedHeadId ?? selectedGroupId ?? selectedLive?.id ?? "none"}`}
+                  entryId={panelEntry.id}
+                  message={t("panels.crashed")}
+                  retryLabel={t("panels.reload")}
+                >
+                  <PanelBody
+                    entry={panelEntry}
+                    ctx={{
+                      chatKind,
+                      agent: selectedLive ? { id: selectedLive.id, name: selectedLive.name } : null,
+                      group: selectedGroup
+                        ? { id: selectedGroup.id, roundsCompleted: selectedGroup.rounds_completed, status: selectedGroup.status }
+                        : null,
+                      working: chatStatus === "working",
+                      compact: panelOverlay,
+                    }}
                   />
-                )}
+                </BuildingBlockBoundary>
               </div>
             </div>
           )}
@@ -1161,8 +1265,8 @@ function SessionsPageContent() {
         </div>
       </div>
 
-      {/* Gruppe anlegen. Nichts startet dabei automatisch — die frische Gruppe
-          wird nur ausgewählt; die erste Runde löst Mark selbst aus. */}
+      {/* Create a group. Nothing starts automatically — the fresh group
+          is only selected; the operator triggers the first round themselves. */}
       <CreateGroupModal
         open={createGroupOpen}
         onClose={() => setCreateGroupOpen(false)}
@@ -1174,6 +1278,13 @@ function SessionsPageContent() {
       />
     </AppShell>
   );
+}
+
+/** Calls the entry's `render` inside its own component, so an error thrown
+ *  by `render` itself (not only by the element it returns) happens below
+ *  the BuildingBlockBoundary and is caught there. */
+function PanelBody({ entry, ctx }: { entry: ChatPanelEntry; ctx: ChatPanelContext }) {
+  return <>{entry.render(ctx)}</>;
 }
 
 // useSearchParams requires a Suspense boundary in the app router (same

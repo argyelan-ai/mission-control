@@ -1,9 +1,9 @@
-"""tasks.repo_id — Registry-Repo-Auswahl für Ad-hoc-Tasks (ADR-052).
+"""tasks.repo_id — registry repo choice for ad-hoc tasks (ADR-052).
 
-Die Task-Maske wählt Repos jetzt einheitlich aus der Repos-Registry
-(ADR-050) statt über den binären use_separate_repo-Toggle. Bei Tasks ohne
-Projekt bestimmt repo_id, welches Repo geklont wird und wessen
-Arbeitsregeln in die Dispatch-Directive fliessen.
+The task form now picks repos uniformly from the repo registry (ADR-050)
+instead of the binary use_separate_repo toggle. For tasks without a
+project, repo_id decides which repo is cloned and whose working rules
+flow into the dispatch directive.
 
 Revision ID: 0139
 Revises: 0138

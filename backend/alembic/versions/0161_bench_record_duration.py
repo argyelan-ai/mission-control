@@ -1,7 +1,7 @@
 """bench_challenges.record_duration_s — per-challenge video length (Bench #18)
 
 NULL = legacy RECORD_DURATION_S fallback (10s, orchestrator.py). Set by
-create_challenge from the NewChallengeDialog's "Video-Länge (s)" field
+create_challenge from the NewChallengeDialog's "video length (s)" field
 (validated 5..60 at the router, mirrored by /record's own bound on the
 mc-playwright sidecar).
 

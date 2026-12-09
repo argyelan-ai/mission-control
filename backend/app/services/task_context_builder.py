@@ -59,18 +59,18 @@ logger = logging.getLogger(__name__)
 #     with the Phase-C non-code workspace.
 #
 # ── Review-Workspace (task dd4bf92c, 2026-09-13) ──────────────────────────
-# Vorbereiteter Arbeitsordner fuer Review-Karten: statt main+neuer-Branch
-# (was der allgemeine Pfad unten macht) wird der tatsaechliche PR-Stand
-# ausgecheckt. Getrennt von den Entwickler-Zweigen unten, damit die dort
-# dokumentierten Verhaltensvertraege unangetastet bleiben.
+# Prepared working directory for review cards: instead of main + a new branch
+# (what the general path below does), the actual PR state is
+# checked out. Kept separate from the developer branches below so that the
+# behavior contracts documented there stay untouched.
 async def _resolve_repo_for_review(
     task: "Task", session: AsyncSession,
 ) -> tuple[str, str] | None:
     """Resolve (repo_url, repo_slug) for a review workspace.
 
-    Registry-Repo (task.repo_id, ADR-052) hat Vorrang vor dem Projekt-Pfad —
-    gleiche Praezedenz wie in den Entwickler-Zweigen unten. Gibt None zurueck
-    wenn die Karte keinen Code-Bezug hat (Phase-Review o.ae.) — kein Fehler.
+    Registry repo (task.repo_id, ADR-052) takes precedence over the project path —
+    same precedence as in the developer branches below. Returns None
+    if the card has no code reference (phase review or similar) — not an error.
     """
     if task.repo_id:
         from app.models.repo import Repo as _Repo
@@ -148,7 +148,7 @@ async def _setup_review_workspace_for_dispatch(
 
     repo_info = await _resolve_repo_for_review(task, session)
     if repo_info is None:
-        return True  # kein Code-Bezug auf der Karte (z.B. Phase-Review)
+        return True  # no code reference on the card (e.g. phase review)
 
     repo_url, repo_slug = repo_info
 
@@ -197,10 +197,10 @@ async def setup_git_workspace_for_dispatch(
     Returns True if dispatch should continue, False if the task was blocked
     (TaskComment + terminal-unassign already committed; caller MUST `return`).
     """
-    # Review-Karten (task.dispatch_intent == "review_handoff") brauchen den
-    # PR-Stand, nicht einen neuen Branch von main — eigener, fruehzeitiger
-    # Zweig, damit die Entwickler-Pfade unten unveraendert bleiben (Incident
-    # 2026-09-12: Reviewer bekam einen von PR-Aenderungen leeren Ordner).
+    # Review cards (task.dispatch_intent == "review_handoff") need the
+    # PR state, not a new branch from main — separate, early
+    # branch so the developer paths below stay unchanged (incident
+    # 2026-09-12: reviewer got a folder empty of the PR changes).
     if task.dispatch_intent == "review_handoff":
         return await _setup_review_workspace_for_dispatch(task, agent, session)
 
@@ -222,10 +222,10 @@ async def setup_git_workspace_for_dispatch(
     git_branch = None
     git_project_dir = None
 
-    # ── ADR-052: explizit gewähltes Registry-Repo hat Vorrang ──────────
-    # Die Maske setzt task.repo_id für Ad-hoc-Aufträge; ein explizites Repo
-    # gewinnt auch gegen ein Board-Default-Projekt. Fehler blockt den Task
-    # (gleiche Härte wie beim Projekt-Repo — kein stilles mc-workspace).
+    # ── ADR-052: explicitly chosen registry repo takes precedence ──────
+    # The form sets task.repo_id for ad-hoc tasks; an explicit repo
+    # also wins over a board default project. A failure blocks the task
+    # (same strictness as for the project repo — no silent mc-workspace).
     if task.repo_id and agent.workspace_path:
         from app.models.repo import Repo as _Repo
         registry_repo = await session.get(_Repo, task.repo_id)
@@ -269,7 +269,7 @@ async def setup_git_workspace_for_dispatch(
                 return True
             except Exception as e:
                 logger.error(
-                    "Registry-Repo-Workspace-Setup fehlgeschlagen (Task %s, Repo %s): %s",
+                    "Registry repo workspace setup failed (task %s, repo %s): %s",
                     task.id, registry_repo.full_name, e,
                 )
                 from app.models.task import TaskComment
@@ -290,7 +290,7 @@ async def setup_git_workspace_for_dispatch(
                 return False
         else:
             logger.warning(
-                "Task %s: repo_id %s nicht in Registry — fahre mit Standard-Pfad fort",
+                "Task %s: repo_id %s not in registry — continuing with default path",
                 task.id, task.repo_id,
             )
 
@@ -328,10 +328,10 @@ async def setup_git_workspace_for_dispatch(
                     )
                     git_project_dir = worktree_path
                     task.workspace_path = worktree_path
-                    logger.info("Task %s: Worktree erstellt: %s", task.id, worktree_path)
+                    logger.info("Task %s: worktree created: %s", task.id, worktree_path)
                 except Exception as wt_err:
                     # Fallback: branch in the main repo (as before)
-                    logger.warning("Worktree fehlgeschlagen, Fallback auf Branch: %s", wt_err)
+                    logger.warning("Worktree failed, falling back to branch: %s", wt_err)
                     git_project_dir = main_repo
                     git_branch = await git_service.create_task_branch(
                         main_repo, task_slug,
@@ -408,8 +408,8 @@ async def setup_git_workspace_for_dispatch(
             return False
     elif agent.workspace_path and getattr(agent, "requires_git_workflow", True):
         # Ad-hoc task without a project, git-requiring agent → prepared
-        # clone (task af914128, "Ad-hoc-Karten ohne Projekt bekommen kein
-        # Repo"). Gated on requires_git_workflow — already the
+        # clone (task af914128, "ad-hoc cards without a project get no
+        # repo"). Gated on requires_git_workflow — already the
         # authoritative per-agent "does this agent's output belong in git"
         # flag (see dispatch_message_builder.py's git_section selection) —
         # rather than a new opt-in tag an operator would have to remember
@@ -420,12 +420,12 @@ async def setup_git_workspace_for_dispatch(
             from app.services.github_config import require_github_owner
 
             if task.use_separate_repo:
-                # Dedicated repo for this task (deprecated Pfad, ADR-052 —
-                # die Maske wählt jetzt Registry-Repos; API-Kompat bleibt).
+                # Dedicated repo for this task (deprecated path, ADR-052 —
+                # the form now picks registry repos; API compat stays).
                 repo_url = await git_service.ensure_task_repo(task.title, str(task.id))
                 repo_slug = repo_url.rstrip(".git").split("/")[-1]
-                # Keine Schatten-Repos: in der Registry mitführen, damit es
-                # auf /repos sichtbar ist und Regeln bekommen kann.
+                # No shadow repos: track it in the registry so it is visible
+                # on /repos and can get rules.
                 try:
                     from app.services.repo_registry import upsert_repo
                     created = await upsert_repo(
@@ -438,7 +438,7 @@ async def setup_git_workspace_for_dispatch(
                     task.repo_id = created.id
                     await session.commit()
                 except Exception:
-                    logger.warning("Task-Repo-Registrierung fehlgeschlagen", exc_info=True)
+                    logger.warning("Task repo registration failed", exc_info=True)
             else:
                 # Precedence: task.repo_id (Maske) → board.default_project_id
                 # → shared mc-workspace scratch repo. Never "no repo" — see
@@ -539,7 +539,7 @@ async def _ensure_task_workspace(
         os.makedirs(output_dir, exist_ok=True)
     except (PermissionError, OSError) as exc:
         logger.warning(
-            "Workspace-Erstellung fehlgeschlagen für Task %s (%s) — Dispatch läuft ohne lokales Workspace weiter: %s",
+            "Workspace creation failed for task %s (%s) — dispatch continues without a local workspace: %s",
             task_id, base, exc,
         )
         return None
@@ -636,7 +636,7 @@ async def prepare_agent_workspace_for_task(
     return True
 
 
-MAX_REFERENCE_FILES_IN_BRIEF = 15  # Directive-Grösse schützen (ADR-053)
+MAX_REFERENCE_FILES_IN_BRIEF = 15  # protect directive size (ADR-053)
 
 
 # ── DispatchContext ─────────────────────────────────────────────────────
@@ -1010,8 +1010,8 @@ async def _load_dispatch_context(
         pass
     ctx.semantic_memory_context = await _load_semantic_memory()
 
-    # Per-repo working rules (ADR-050/052) — Task-Repo hat Vorrang vor dem
-    # Projekt-Repo. Läuft nach dem gather (braucht ctx.project). Best-effort.
+    # Per-repo working rules (ADR-050/052) — task repo takes precedence over the
+    # project repo. Runs after the gather (needs ctx.project). Best-effort.
     if ctx.project is not None or getattr(task, "repo_id", None):
         try:
             from app.services.repo_registry import get_repo_rules_for_task
@@ -1021,8 +1021,8 @@ async def _load_dispatch_context(
         except Exception:
             pass
 
-    # Referenz-Dateien (ADR-053): eigene + vom Projekt geerbte. Agenten lesen
-    # die Pfade direkt (1:1 ~/.mc-Mount). Best-effort.
+    # Reference files (ADR-053): own + inherited from the project. Agents read
+    # the paths directly (1:1 ~/.mc mount). Best-effort.
     try:
         import os as _os
         from app.models.reference_file import ReferenceFile
@@ -1094,47 +1094,47 @@ WAITING_RESUME_RECAP_MAX_CHARS = 1500  # keep the resume briefing bounded (Task 
 
 # W0.3: bounds for the Operator-/Lead-Anweisungen block in build_recovery_context.
 OPERATOR_LEAD_COMMENT_LIMIT = 3
-# Nacharbeit-2 PR #489 (Operator-Review, 2026-09-10): 250/900 waren zu knapp
-# bemessen — der Vorfall, der W0.3 ausgeloest hat, war eine sechsteilige
-# Nacharbeits-Anweisung von rund 2000 Zeichen; bei 250 Zeichen pro Kommentar
-# kam davon nur Schritt 1 und die Haelfte von Schritt 2 an. Der Cap loeste das
-# Problem "Anweisung kommt nicht an" also nicht, er verschob es nur. Der Platz
-# dafuer kommt aus PROGRESS_COMMENT_LIMIT (5 -> 3) und CHECKLIST_OPEN_ITEM_LIMIT
-# (unbegrenzt -> max 10 offene Items) — siehe Messung in `docs/` bzw. PR-Text.
+# Follow-up 2 PR #489 (operator review, 2026-09-10): 250/900 were too tight —
+# the incident that triggered W0.3 was a six-part
+# rework instruction of about 2000 characters; at 250 characters per comment
+# only step 1 and half of step 2 arrived. So the cap did not solve the
+# problem "instruction does not arrive", it only moved it. The room
+# for it comes from PROGRESS_COMMENT_LIMIT (5 -> 3) and CHECKLIST_OPEN_ITEM_LIMIT
+# (unlimited -> max 10 open items) — see measurement in `docs/` or the PR text.
 OPERATOR_LEAD_MAX_CHARS = 1800
-# Nacharbeit-3 PR #489 (Operator-Review, 2026-09-10): der gleiche Pro-Kommentar-
-# Cap fuer alle drei Kommentare war der eigentliche Fehler, nicht der
-# Gesamt-Cap. 3 x 800 = 2400 Rohzeichen gegen 1800 Gesamt-Cap kann rechnerisch
-# nie aufgehen — der Gesamt-Cap griff dadurch strukturell immer statt als
-# Notnetz (siehe der jetzt veraltete Messwert in
-# test_recovery_context_heavy_scenario_measured_for_pr_text). Die drei
-# Anweisungen sind aber nicht gleich wichtig: die juengste ist fast immer die,
-# auf die es ankommt, die beiden aelteren sind nur Kontext. Deshalb ungleiche
-# Verteilung statt eines gleichen Caps:
-OPERATOR_LEAD_LATEST_MAX_CHARS = 1200  # juengster Operator-/Lead-Kommentar
-OPERATOR_LEAD_OLDER_MAX_CHARS = 250  # die beiden aelteren Kommentare
-# 1200 + 250 + 250 = 1700 Rohtext + Kopfzeilen bleibt unter dem 1800er
-# Gesamt-Cap — der Block traegt damit den Fall, fuer den er gebaut wurde,
-# ohne dass der Gesamt-Cap den Cap-Loop ueberschreibt.
+# Follow-up 3 PR #489 (operator review, 2026-09-10): the same per-comment
+# cap for all three comments was the actual mistake, not the
+# total cap. 3 x 800 = 2400 raw characters against a 1800 total cap can never
+# add up — so the total cap always kicked in structurally instead of acting as a
+# safety net (see the now outdated measurement in
+# test_recovery_context_heavy_scenario_measured_for_pr_text). The three
+# instructions are not equally important: the newest is almost always the one
+# that matters, the two older ones are only context. Hence an unequal
+# distribution instead of an equal cap:
+OPERATOR_LEAD_LATEST_MAX_CHARS = 1200  # newest operator/lead comment
+OPERATOR_LEAD_OLDER_MAX_CHARS = 250  # the two older comments
+# 1200 + 250 + 250 = 1700 raw text + header lines stays under the 1800
+# total cap — so the block carries the case it was built for,
+# without the total cap overriding the cap loop.
 #
-# Bekannte Grenze (Nacharbeit-4 PR #489, Nit): "juengster" heisst hier strikt
-# `created_at`, nicht Wichtigkeit. Schreibt der Operator erst eine lange
-# Anweisung und danach ein kurzes "danke", wird das "danke" zur juengsten
-# und die lange Anweisung faellt auf den 250er-Cap. Realer Ablauf, kein
-# Kunstfall. Keine Aenderung hier — jede Alternative braeuchte Semantik
-# (Wichtigkeit, Anweisung vs. Bestaetigung), die dieser Kontext-Bauer nicht
-# hat. Bewusst als bekannte Grenze dokumentiert, damit sie nicht neu entdeckt
-# werden muss.
+# Known limit (follow-up 4 PR #489, nit): "newest" strictly means
+# `created_at`, not importance. If the operator first writes a long
+# instruction and then a short "thanks", the "thanks" becomes the newest
+# and the long instruction falls under the 250 cap. A real flow, not a
+# contrived case. No change here — any alternative would need semantics
+# (importance, instruction vs. acknowledgement) that this context builder
+# does not have. Deliberately documented as a known limit so it does not
+# have to be rediscovered.
 
-# Nacharbeit-2 PR #489: Fortschritts-Block von 5 auf 3 Kommentare, um Platz
-# fuer den hoeheren Anweisungs-Cap oben freizumachen.
+# Follow-up 2 PR #489: progress block from 5 to 3 comments, to make room
+# for the higher instruction cap above.
 PROGRESS_COMMENT_LIMIT = 3
 
-# Nacharbeit-2 PR #489: die Checkliste war im Recovery-Kontext unbegrenzt —
-# bei 40 Eintraegen (erledigte eingeschlossen) sprengte sie den Kontext, ohne
-# dass ein Cap das je gebremst haette. Erledigte Eintraege gehoeren nicht in
-# einen Recovery-Prompt (der Agent soll nicht neu anfangen, nicht die
-# Historie lesen); nur offene Items zaehlen, davon maximal so viele.
+# Follow-up 2 PR #489: the checklist was unlimited in the recovery context —
+# with 40 entries (done ones included) it blew up the context without
+# any cap ever having limited it. Done entries do not belong in a
+# recovery prompt (the agent should not start over, nor read the
+# history); only open items count, and at most this many of them.
 CHECKLIST_OPEN_ITEM_LIMIT = 10
 
 
@@ -1219,25 +1219,25 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
     comments = list(result.all())
     comments.sort(key=lambda c: c.created_at)
 
-    # W0.3: Operator-/Lead-Anweisungen — eigener Bucket, andere Semantik als
-    # relevant_types oben (das sind Worker-Fortschrittsmeldungen). `message`
-    # ist der Kanal, den der Operator fuer freien Text benutzt; `handoff` ist
-    # der Wake-Kanal, den ein Lead nutzt, um einem bereits zugewiesenen
-    # Worker eine Anweisung zu geben (comment_types.py:33). Beide fielen
-    # bisher komplett aus dem Recovery-Kontext, weil relevant_types sie nicht
-    # kannte — Incident 2026-09-09: eine Nacharbeits-Anweisung erreichte einen
-    # Kollegen deswegen dreimal nicht.
+    # W0.3: operator/lead instructions — own bucket, different semantics than
+    # relevant_types above (those are worker progress reports). `message`
+    # is the channel the operator uses for free text; `handoff` is
+    # the wake channel a lead uses to give an already assigned
+    # worker an instruction (comment_types.py:33). Both were previously
+    # missing entirely from the recovery context because relevant_types did not
+    # know them — incident 2026-09-09: a rework instruction therefore failed
+    # to reach a colleague three times.
     #
-    # author_type=="system" ist bewusst ausgeschlossen: das sind keine von
-    # Mensch oder Lead geschriebenen Anweisungen, sondern automatische Notizen
-    # die zufaellig denselben comment_type tragen — z.B. der System-`handoff`
-    # beim Human-Review-Uebergang (task_lifecycle.py, request_human_review)
-    # oder der System-`message`-Callback bei Subtask-Abschluss
-    # (agent_task_status.py). `message` ist zusaetzlich auf author_type=="user"
-    # eingeschraenkt (nicht nur "!= system"), weil Worker-Agents "message" als
-    # formlosen Peer-Kommentar benutzen koennen, der keine Anweisung ist;
-    # `handoff` dagegen ist per Definition immer ein Wake-Signal von Operator
-    # oder Lead, deshalb reicht dort "!= system".
+    # author_type=="system" is deliberately excluded: those are not instructions
+    # written by a human or lead, but automatic notes
+    # that happen to carry the same comment_type — e.g. the system `handoff`
+    # on the human-review transition (task_lifecycle.py, request_human_review)
+    # or the system `message` callback on subtask completion
+    # (agent_task_status.py). `message` is additionally restricted to author_type=="user"
+    # (not just "!= system"), because worker agents may use "message" as an
+    # informal peer comment that is not an instruction;
+    # `handoff`, by contrast, is by definition always a wake signal from the operator
+    # or a lead, so "!= system" is enough there.
     operator_lead_filter = or_(
         and_(
             TaskComment.comment_type == "message",  # type: ignore[union-attr]
@@ -1257,25 +1257,25 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
     operator_comments = list(ol_result.all())
     operator_comments.sort(key=lambda c: c.created_at)
 
-    # Operator-/Lead-Block vorab zusammenbauen (Per-Kommentar-Cap, siehe unten)
-    # — `rendered_operator_comments` ist die Menge, die tatsaechlich im Prompt
-    # landet. Anders als die alte Alles-oder-nichts-Schleife wird hier kein
-    # Kommentar mehr komplett fallengelassen (nur der Text pro Kommentar
-    # gekuerzt), deshalb bleibt das immer == operator_comments. Trotzdem wird
-    # shown_count explizit aus dieser Menge gebildet statt aus der Rohliste —
-    # M2 (Nacharbeit PR #489): der alte Code zaehlte `operator_comments` VOR
-    # dem Cap-Loop, der Loop selbst droppte danach noch welche -> Postfach-
-    # Zeile und tatsaechlich gezeigte Kommentare liefen auseinander (6
-    # Kommentare -> 2 gezeigt, aber "3 weitere" gemeldet, einer verschwand
-    # spurlos). Damit das nicht wieder passieren kann, falls hier jemals
-    # wieder eine Drop-Logik einzieht, ist die Zaehlung strikt an das
-    # gebunden, was tatsaechlich gerendert wird.
+    # Build the operator/lead block up front (per-comment cap, see below)
+    # — `rendered_operator_comments` is the set that actually
+    # lands in the prompt. Unlike the old all-or-nothing loop, no comment is
+    # dropped completely here any more (only the text per comment is
+    # truncated), so this always stays == operator_comments. Still,
+    # shown_count is built explicitly from this set instead of the raw list —
+    # M2 (follow-up PR #489): the old code counted `operator_comments` BEFORE
+    # the cap loop, and the loop itself then dropped some -> mailbox
+    # line and actually shown comments diverged (6
+    # comments -> 2 shown, but "3 more" reported, one vanished
+    # without a trace). So that this cannot happen again if a drop logic
+    # ever moves in here again, the count is strictly bound to
+    # what is actually rendered.
     rendered_operator_comments = operator_comments
 
-    # Postfach-Hinweis: wie viele relevante Kommentare (beide Buckets
-    # zusammen) es insgesamt gibt vs. was hier tatsaechlich gezeigt wird —
-    # der Agent soll wissen, dass es mehr gibt, auch wenn es nicht ungekuerzt
-    # in den Prompt passt.
+    # Mailbox hint: how many relevant comments (both buckets
+    # together) exist in total vs. what is actually shown here —
+    # the agent should know there is more, even if it does not fit untruncated
+    # into the prompt.
     count_result = await session.exec(
         select(func.count()).where(  # type: ignore[arg-type]
             TaskComment.task_id == task.id,
@@ -1289,11 +1289,11 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
     shown_count = len(comments) + len(rendered_operator_comments)
     unread_count = max(0, total_relevant_count - shown_count)
 
-    # Checklist items — ordered, nur offene (Nacharbeit-2 PR #489: erledigte
-    # Eintraege gehoeren nicht in einen Recovery-Prompt, der Rest war
-    # unbegrenzt und sprengte bei grossen Checklisten den Kontext). Die erste
-    # offene Position bekommt weiterhin den HIER-WEITERMACHEN-Marker — da nur
-    # offene Items uebrig bleiben, ist das automatisch die erste der Liste.
+    # Checklist items — ordered, open ones only (follow-up 2 PR #489: done
+    # entries do not belong in a recovery prompt, the rest was
+    # unlimited and blew up the context on large checklists). The first
+    # open position still gets the CONTINUE-HERE marker — since only
+    # open items remain, that is automatically the first in the list.
     items_result = await session.exec(
         select(TaskChecklistItem)
         .where(TaskChecklistItem.task_id == task.id)
@@ -1303,12 +1303,12 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
     open_items = [i for i in all_items if i.status in ("pending", "in_progress")]
     shown_items = open_items[:CHECKLIST_OPEN_ITEM_LIMIT]
     hidden_open_count = len(open_items) - len(shown_items)
-    # B6 (Nacharbeit-4 PR #489): erledigte (bzw. blocked/skipped) Items werden
-    # oben komplett aus `open_items` herausgefiltert und tauchten bisher in
-    # keiner Zaehlung mehr auf — bei 28 erledigten/12 offenen stand ueber die
-    # 28 kein Wort. `done_count` erfasst alles, was nicht offen ist, und wird
-    # unten in der Hinweiszeile genannt, damit der Agent weiss, dass es sie
-    # gibt, auch wenn sie hier nicht einzeln aufgelistet werden.
+    # B6 (follow-up 4 PR #489): done (or blocked/skipped) items are
+    # filtered out of `open_items` entirely above and previously appeared in
+    # no count — with 28 done/12 open there was not a word about the
+    # 28. `done_count` captures everything that is not open and is mentioned
+    # in the hint line below so the agent knows they
+    # exist, even if they are not listed individually here.
     done_count = len(all_items) - len(open_items)
 
     if not comments and not open_items and not operator_comments and not done_count:
@@ -1322,41 +1322,41 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
     ]
 
     if unread_count > 0:
-        # M3 (Nacharbeit PR #489): der Text versprach "N weitere Kommentare",
-        # gezaehlt wird aber nur relevant_types + operator_lead_filter — bei
-        # Kommentaren wie `reflection`/`report_back`/`escalate_to_operator`/
-        # `checkpoint` bleibt unread_count 0, obwohl welche existieren, und es
-        # erscheint gar keine Zeile. Die Zaehlung ist bewusst so (siehe oben),
-        # nur der Wortlaut hat mehr versprochen als er hielt — praezisiert auf
-        # genau das, was gezaehlt wird.
+        # M3 (follow-up PR #489): the text promised "N more comments",
+        # but only relevant_types + operator_lead_filter are counted — for
+        # comments like `reflection`/`report_back`/`escalate_to_operator`/
+        # `checkpoint` unread_count stays 0 even though some exist, and no
+        # line appears at all. The count is deliberately so (see above),
+        # only the wording promised more than it delivered — made precise to
+        # exactly what is counted.
         parts.append(
             f"\n**Postfach:** {unread_count} weitere Anweisungen/"
             f"Fortschrittseintraege nicht in diesem Kontext -> "
             f"`mc task-get {task.id}`"
         )
 
-    # Nacharbeit-2 PR #489: Anweisungen zuerst — was der Agent tun soll, steht
-    # oben, nicht hinter Checkliste und Fortschritt begraben.
+    # Follow-up 2 PR #489: instructions first — what the agent should do is
+    # at the top, not buried behind the checklist and progress.
     if rendered_operator_comments:
-        # B1-Fix (Nacharbeit PR #489): kein Kommentar wird mehr komplett
-        # fallengelassen (das alte Alles-oder-nichts liess bei genau einem
-        # uebrigen Kommentar den Gesamt-Cap gaenzlich ins Leere laufen — ein
-        # einzelner 20000-Zeichen-Kommentar ergab 20423 Zeichen Kontext).
-        # Stattdessen: jeder Kommentar wird einzeln gekuerzt, mit sichtbarem
-        # Marker (gleiches Idiom wie _load_feedback() oben).
+        # B1 fix (follow-up PR #489): no comment is dropped completely any more
+        # (the old all-or-nothing let the total cap run completely into the void with exactly one
+        # remaining comment — a single 20000-character comment gave
+        # 20423 characters of context).
+        # Instead: each comment is truncated individually, with a visible
+        # marker (same idiom as _load_feedback() above).
         #
-        # Nacharbeit-3 PR #489: der Cap ist nicht mehr fuer alle Kommentare
-        # gleich. `rendered_operator_comments` ist aufsteigend nach
-        # created_at sortiert (oldest -> newest), der letzte Eintrag ist also
-        # immer der juengste — der bekommt OPERATOR_LEAD_LATEST_MAX_CHARS
-        # (1200), die aelteren nur OPERATOR_LEAD_OLDER_MAX_CHARS (250). Der
-        # Block ist damit hart durch OPERATOR_LEAD_LATEST_MAX_CHARS +
-        # (OPERATOR_LEAD_COMMENT_LIMIT - 1) * OPERATOR_LEAD_OLDER_MAX_CHARS
-        # begrenzt.
+        # Follow-up 3 PR #489: the cap is no longer the same for all comments.
+        # `rendered_operator_comments` is sorted ascending by
+        # created_at (oldest -> newest), so the last entry is always
+        # the newest — it gets OPERATOR_LEAD_LATEST_MAX_CHARS
+        # (1200), the older ones only OPERATOR_LEAD_OLDER_MAX_CHARS (250). The
+        # block is thus hard-bounded by OPERATOR_LEAD_LATEST_MAX_CHARS +
+        # (OPERATOR_LEAD_COMMENT_LIMIT - 1) * OPERATOR_LEAD_OLDER_MAX_CHARS.
+        # bounded.
         #
-        # Gekuerzt ist in Ordnung, stillschweigend gekuerzt nicht (Korrektur
-        # der DoD) — der Marker traegt deshalb zusaetzlich zum sichtbaren
-        # `[...gekuerzt]` einen ausdruecklichen Verweis, wo der Rest steht.
+        # Truncated is fine, silently truncated is not (DoD correction)
+        # — so besides the visible
+        # `[...gekuerzt]` the marker carries an explicit pointer to where the rest lives.
         block_lines = []
         any_truncated = False
         last_idx = len(rendered_operator_comments) - 1
@@ -1377,9 +1377,9 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
             block_lines.append(f"[{who}/{c.comment_type} @ {ts}]\n{content}")
         block_text = "\n\n".join(block_lines)
 
-        # Sicherheitsnetz falls OPERATOR_LEAD_COMMENT_LIMIT jemals erhoeht
-        # wird: haerter Gesamt-Cap, kuerzt aber nur das Blockende, droppt
-        # keinen einzelnen Kommentar.
+        # Safety net in case OPERATOR_LEAD_COMMENT_LIMIT is ever raised:
+        # hard total cap, but it only truncates the end of the block, drops
+        # no single comment.
         if len(block_text) > OPERATOR_LEAD_MAX_CHARS:
             block_text = (
                 block_text[:OPERATOR_LEAD_MAX_CHARS]
@@ -1398,11 +1398,11 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
             hint = " ← **HIER WEITERMACHEN**" if i == 0 else ""
             parts.append(f"- [ ] {item.title}{hint}")
         if hidden_open_count > 0 or done_count > 0:
-            # B6 (Nacharbeit-4 PR #489): vorher nur "N weitere" fuer verdeckte
-            # OFFENE Items — erledigte kamen in keiner Zaehlung vor. Jetzt
-            # werden beide genannt, auch wenn nur eine der beiden Zahlen > 0
-            # ist (z.B. alle offenen Items passen rein, aber es gibt
-            # erledigte, die trotzdem sichtbar bleiben muessen).
+            # B6 (follow-up 4 PR #489): previously only "N more" for hidden
+            # OPEN items — done ones appeared in no count. Now
+            # both are mentioned, even if only one of the two numbers is > 0
+            # (e.g. all open items fit, but there are
+            # done ones that must still stay visible).
             note_parts = []
             if hidden_open_count > 0:
                 note_parts.append(f"{hidden_open_count} weitere offene")
@@ -1423,11 +1423,11 @@ async def build_recovery_context(session: AsyncSession, task: Task) -> str | Non
             # Truncate long comments in the recap — agent can fetch full via
             # `mc comment list` if needed.
             #
-            # B7 (Nacharbeit-4 PR #489): genau der Ursprungsbug dieses PRs
-            # (erste Zeile, 180 Zeichen, ohne Marker) — nur hier im
-            # Fortschritts- statt im Anweisungs-Block. 180 Zeichen sind fuer
-            # einen Statuseintrag in Ordnung, aber gekuerzt muss sichtbar
-            # sein — gleicher Marker/Verweis wie im Anweisungs-Block oben.
+            # B7 (follow-up 4 PR #489): exactly the original bug of this PR
+            # (first line, 180 characters, no marker) — only here in the
+            # progress block instead of the instruction block. 180 characters are fine for
+            # a status entry, but truncation must be visible
+            # — same marker/pointer as in the instruction block above.
             full_content = c.content.strip()
             content_lines = full_content.splitlines()
             first_line = content_lines[0] if content_lines else ""
