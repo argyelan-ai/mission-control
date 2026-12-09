@@ -867,15 +867,11 @@ async def _call_mcp_uninstall(name: str) -> None:
 
 # ───────────────────── Per-runtime apply registry ─────────────────────
 #
-# Which agent field a kind of item lives in, and which harness capability
-# (harness_compat.HARNESS_CAPABILITIES) says the harness actually reads it.
-# MCP rides on the same Claude-Code config consumer as plugins (.mcp.json next
-# to settings.json); the matrix has no separate MCP column yet.
-_KIND_CAPABILITY: dict[str, str] = {
-    "skill": "cli_skills",
-    "plugin": "cli_plugins",
-    "mcp": "cli_plugins",
-}
+# Which harness capability (harness_compat.HARNESS_CAPABILITIES) says the
+# harness actually reads a kind, and whether host agents get it written, is
+# declared once per kind in the capability registry (services/capabilities.py).
+# ``effect_reason`` below is the one static rule; the appliers and the
+# capabilities read API (GET /api/v1/capabilities) both use it.
 
 NEEDS_RESTART_NOTE = "takes effect at next chat start"
 
@@ -920,7 +916,6 @@ async def _apply_docker(session: Any, agent: Agent, kind: str) -> dict[str, Any]
     container restart — a restart kills every running chat turn of the agent;
     the files are read when the next chat starts."""
     from app.services.docker_agent_sync import sync_docker_agent_files
-    from app.services.harness_compat import capabilities_for
 
     harness = _harness_of(agent)
     results = await sync_docker_agent_files(session, agent)
@@ -937,8 +932,7 @@ async def _apply_docker(session: Any, agent: Agent, kind: str) -> dict[str, Any]
             return {"runtime": "cli-bridge", "harness": harness,
                     "status": "not_applied", "note": f"MCP config sync failed: {e}"}
 
-    caps = capabilities_for(harness)
-    if not getattr(caps, _KIND_CAPABILITY[kind]):
+    if _docker_effect(agent, kind) is not None:
         return {"runtime": "cli-bridge", "harness": harness, "status": "not_applied",
                 "note": f"harness {harness} does not read MC-managed {kind} files"}
     return {"runtime": "cli-bridge", "harness": harness, "status": "needs_restart",
@@ -957,16 +951,13 @@ async def _apply_host(session: Any, agent: Agent, kind: str) -> dict[str, Any]:
     Honest ``not_applied`` for everything that writer does not cover: other
     host harnesses (no MC skills folder) and plugins / MCP (no settings.json
     or .mcp.json step for host agents)."""
-    from app.services.harness_compat import capabilities_for
-
     harness = getattr(agent, "harness", None)
-    # The skills folder is loaded by the native host launcher (--add-dir);
-    # only harnesses with that launcher get one (claude today).
-    if not capabilities_for(harness).host_native_launcher:
+    reason = _host_effect(agent, kind)
+    if reason == "host_harness_no_mc_config":
         return {"runtime": "host", "harness": harness, "status": "not_applied",
                 "note": f"host harness {harness!r} has no MC-managed {kind} "
                         "folder; install it in that harness's own config"}
-    if kind != "skill":
+    if reason == "host_kind_not_written":
         return {"runtime": "host", "harness": harness, "status": "not_applied",
                 "note": f"host claude agents get no MC-managed {kind} config; "
                         "only skills are written for host agents"}
@@ -997,6 +988,58 @@ async def _apply_host(session: Any, agent: Agent, kind: str) -> dict[str, Any]:
                 "note": gap}
     return {"runtime": "host", "harness": harness, "status": "needs_restart",
             "note": NEEDS_RESTART_NOTE}
+
+
+def _docker_effect(agent: Agent, kind: str) -> str | None:
+    """Container agents: the harness capability declared for the kind."""
+    from app.services import capabilities
+    from app.services.harness_compat import capabilities_for
+
+    entry = capabilities.get(kind)
+    if entry is None:
+        return "unknown_kind"
+    if not getattr(capabilities_for(_harness_of(agent)), entry.harness_capability):
+        return "harness_does_not_load"
+    return None
+
+
+def _host_effect(agent: Agent, kind: str) -> str | None:
+    """Host agents: the skills folder is loaded by the native host launcher
+    (--add-dir); only harnesses with that launcher get one, and the host
+    config writer writes only the kinds declared ``host_written``."""
+    from app.services import capabilities
+    from app.services.harness_compat import capabilities_for
+
+    entry = capabilities.get(kind)
+    if entry is None:
+        return "unknown_kind"
+    if not capabilities_for(getattr(agent, "harness", None)).host_native_launcher:
+        return "host_harness_no_mc_config"
+    if not entry.host_written:
+        return "host_kind_not_written"
+    return None
+
+
+#: agent_runtime -> static "does the harness load this kind" rule, the
+#: counterpart of RUNTIME_APPLIERS (same keys).
+_RUNTIME_EFFECT: dict[str, Callable[[Agent, str], str | None]] = {
+    "cli-bridge": _docker_effect,
+    "host": _host_effect,
+}
+
+
+def effect_reason(agent: Agent, kind: str) -> str | None:
+    """Whether an item of ``kind`` takes effect on ``agent`` once assigned.
+
+    ``None`` = its harness loads it (from the next chat start). Otherwise a
+    reason code: ``harness_does_not_load`` · ``host_harness_no_mc_config`` ·
+    ``host_kind_not_written`` · ``runtime_not_supported`` · ``unknown_kind``.
+    Pure: reads no file and writes nothing.
+    """
+    rule = _RUNTIME_EFFECT.get(getattr(agent, "agent_runtime", None) or "")
+    if rule is None:
+        return "runtime_not_supported"
+    return rule(agent, kind)
 
 
 #: agent_runtime -> applier. A runtime without an entry gets "not_applied".

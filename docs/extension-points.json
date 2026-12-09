@@ -1791,6 +1791,32 @@
       "note": "These are the \"plugins\" of the UI — not building blocks."
     },
     {
+      "id": "reg.capability.kind",
+      "group": "registries",
+      "title": "A kind of capability (skill, CLI plugin, MCP server)",
+      "kind": "tool",
+      "status": "registry",
+      "prio": "P2",
+      "phone": "- (read API only; the capabilities page follows)",
+      "where": [
+        {
+          "path": "backend/app/services/capabilities.py",
+          "symbol": "def register"
+        },
+        {
+          "path": "backend/app/routers/capabilities.py",
+          "symbol": "list_capabilities"
+        },
+        {
+          "path": "backend/app/services/install_executor.py",
+          "symbol": "effect_reason"
+        }
+      ],
+      "example": "Persona building blocks as a fourth kind",
+      "registry": "backend/app/services/capabilities.py",
+      "note": "One entry per kind: how to list its installed items, the agent allowlist field it lives in, and the harness capability that says whether it takes effect. GET /api/v1/capabilities reads every kind through it; a duplicate id or an unknown harness capability is refused."
+    },
+    {
       "id": "reg.bundle",
       "group": "registries",
       "title": "`.mcext` package (text only)",

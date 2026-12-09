@@ -73,6 +73,7 @@ from app.routers import (
     boards,
     channels,
     clawhub,
+    capabilities as capabilities_router,
     cli_plugins,
     cli_tools,
     browser_live,
@@ -510,6 +511,7 @@ app.include_router(skill_lab.router)
 app.include_router(settings_router.router)
 app.include_router(deploy.router)
 app.include_router(cli_plugins.router)
+app.include_router(capabilities_router.router)  # /api/v1/capabilities — skills, CLI plugins, MCP servers in one shape
 app.include_router(cli_tools.router)  # /api/v1/cli-tools — CLI update cockpit (Task 7)
 app.include_router(browser_live.router)
 app.include_router(browser_sessions.router)  # /api/v1/browser-sessions — one browser area per agent session / head run (ADR-088)
