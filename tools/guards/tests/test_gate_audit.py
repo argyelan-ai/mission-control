@@ -1,5 +1,6 @@
 """Sabotage probes for tools/guards/gate_audit.py: each rule must turn the
 audit red on a minimal repo, and the real repository must be green."""
+import re
 import shutil
 import subprocess
 import sys
@@ -174,7 +175,7 @@ def test_helper_rows_need_no_red_case_but_must_say_what(tree):
     assert findings(tree) == []
     p = tree / "tools/guards/GATES.md"
     p.write_text(p.read_text().replace("| Helfer | does x |", "| Helfer | — |"))
-    assert any("Helfer row must say" in x for x in findings(tree))
+    assert any("Helper row must say" in x for x in findings(tree))
 
 
 def test_cli_exit_codes(tree):
@@ -324,3 +325,79 @@ def test_fixture_of_another_guard_does_not_count(tree):
     p.write_text(p.read_text().replace(FIXTURE_CELL, "`tools/guards/fixtures/other*.bad`"))
     (tree / "tools/guards/fixtures/other.bad").write_text("x\n")
     assert any(x.startswith("R10") and "lint-y.sh" in x for x in findings(tree))
+
+
+# --- English register vocabulary (GATES.md is English; German kept for now) --
+
+GERMAN_KINDS = {"gate (nicht pflicht)", "hinweis", "helfer"}
+
+
+def test_real_register_uses_english_vocabulary():
+    rows = [r for r in gate_audit.parse_register(REPO / "tools/guards/GATES.md") if "error" not in r]
+    assert rows
+    assert not [r["id"] for r in rows if r["kind"] in GERMAN_KINDS]
+    assert not [r["id"] for r in rows if r["required"].lower().startswith(("ja", "nein"))]
+    assert not [r["id"] for r in rows if "Rot-Lauf" in r["probe"] or re.search(r"\bLauf\s+\d", r["probe"])]
+
+
+@pytest.mark.parametrize("kind", ["Hint", "Helper"])
+def test_english_hint_and_helper_kinds_are_accepted(tree, kind):
+    (tree / "tools/hooks/notify.sh").write_text("#!/bin/bash\nexit 0\n")
+    add_rows(tree, row("script:tools/hooks/notify.sh", kind=kind, what="only reports",
+                       blocks="report" if kind == "Hint" else "—",
+                       probe=PROBE_CELL if kind == "Hint" else "—", req="—"))
+    assert findings(tree) == []
+    _, stats = gate_audit.audit(tree)
+    assert stats["hints"] == (1 if kind == "Hint" else 0)
+
+
+def test_english_helper_row_must_say_what(tree):
+    (tree / "tools/hooks/notify.sh").write_text("#!/bin/bash\nexit 0\n")
+    add_rows(tree, row("script:tools/hooks/notify.sh", kind="Helper", what="—", blocks="—", probe="—", req="—"))
+    assert any("Helper row must say" in x for x in findings(tree))
+
+
+def test_english_gate_not_required_kind(tree):
+    p = tree / "tools/guards/GATES.md"
+    base = p.read_text()
+    old = "| `ci:ci.yml#tests` | Gate | does x | test red | run 123 | ja |"
+    p.write_text(base.replace(old, "| `ci:ci.yml#tests` | Gate | does x | test red | run 123 | no |"))
+    assert any(x.startswith("R8") for x in findings(tree))
+    p.write_text(base.replace(old, "| `ci:ci.yml#tests` | Gate (not required) | does x | test red | run 123 | no |"))
+    assert findings(tree) == []
+    _, stats = gate_audit.audit(tree)
+    assert stats["optional"] == 1
+    p.write_text(base.replace(old, "| `ci:ci.yml#tests` | Gate (not required) | does x | test red | run 123 | yes |"))
+    assert any(x.startswith("R8") for x in findings(tree))
+
+
+def test_continue_on_error_job_registered_as_english_hint_is_green(tree):
+    wf = tree / ".github/workflows/ci.yml"
+    wf.write_text(WORKFLOW.replace("    runs-on:", "    # gate-audit: soft - hint\n    continue-on-error: true\n    runs-on:"))
+    p = tree / "tools/guards/GATES.md"
+    p.write_text(p.read_text().replace("`ci:ci.yml#tests` | Gate", "`ci:ci.yml#tests` | Hint"))
+    assert findings(tree) == []
+
+
+@pytest.mark.parametrize("probe", ["open", "open - later", "none", "pending"])
+def test_english_missing_probe_words_are_red(tree, probe):
+    p = tree / "tools/guards/GATES.md"
+    p.write_text(p.read_text().replace("| test red | run 123 | ja |\n", f"| test red | {probe} | ja |\n", 1))
+    assert any("no sabotage probe" in x for x in findings(tree))
+
+
+def test_english_red_run_evidence_is_verified(tree):
+    _rows(tree, "Red run 5550001")
+    ok = fake_fetch({5550001: {"conclusion": "failure", "path": ".github/workflows/ci.yml"}},
+                    {5550001: [{"name": "Tests", "conclusion": "failure"}]})
+    assert gate_audit.verify_runs(tree, ok) == []
+    green = fake_fetch({5550001: {"conclusion": "success", "path": ".github/workflows/ci.yml"}}, {})
+    assert any(x.startswith("R9") and "success" in x for x in gate_audit.verify_runs(tree, green))
+    assert any(x.startswith("R9") and "404" in x for x in gate_audit.verify_runs(tree, fake_fetch({}, {})))
+
+
+def test_english_plain_run_evidence_must_exist_but_need_not_be_red(tree):
+    _rows(tree, "Run 5550002 (hint, green by design)")
+    green = fake_fetch({5550002: {"conclusion": "success", "path": ".github/workflows/ci.yml"}}, {})
+    assert gate_audit.verify_runs(tree, green) == []
+    assert any(x.startswith("R9") and "404" in x for x in gate_audit.verify_runs(tree, fake_fetch({}, {})))

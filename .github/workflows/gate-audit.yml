@@ -1,11 +1,11 @@
 name: gate-audit
 
-# Gate-Ehrlichkeit: every gate (CI job, Claude Code hook, guard script) must be
+# Gate honesty: every gate (CI job, Claude Code hook, guard script) must be
 # in tools/guards/GATES.md with the case it turns red on and a sabotage probe
 # or a recorded red run. Red on: unregistered gate, gate without red case or
 # probe, stale row, script that can only `exit 0`, `if: false` job, soft-fail
 # without a `# gate-audit: soft - <reason>` comment, non-required Gate not
-# marked as such, cited "Rot-Lauf" id that does not exist or was not red, a
+# marked as such, cited "Red run" id that does not exist or was not red, a
 # Gate whose probe column names no test file that really mentions the script
 # (R10). Rules: tools/guards/gate_audit.py.
 # Also runs the hook tests - one sabotage case per way around the hooks

@@ -10,7 +10,7 @@ Red (exit 1) when:
   R1  a workflow job (.github/workflows/*.yml) is not in GATES.md
   R2  a hook / guard script (tools/hooks/*.sh|*.py, tools/guards/*.py|*.sh)
       is not in GATES.md
-  R3  a row of kind Gate or Hinweis has no red case ("blockt bei") or no
+  R3  a row of kind Gate or Hint has no red case ("Blocks when") or no
       sabotage probe / red-run evidence
   R4  a row points at a file or workflow job that does not exist (stale row)
   R5  a script registered as Gate has no path that can exit non-zero
@@ -19,10 +19,10 @@ Red (exit 1) when:
       `|| :`, `exit 0` in a run block) has no `# gate-audit: soft - <reason>`
       marker on the same line or in the comment block directly above it
   R7  a job with `continue-on-error: true` is registered as Gate (it can never
-      block - register it as Hinweis and say why)
+      block - register it as Hint and say why)
   R5  also: a job with `if: false` / `if: ${{ false }}` registered as Gate
-  R8  a CI job of kind Gate whose Merge-Pflicht is "nein" (the merge queue
-      ignores it - say so: kind "Gate (nicht Pflicht)"), or the reverse
+  R8  a CI job of kind Gate whose "Required for merge" is "no" (the merge
+      queue ignores it - say so: kind "Gate (not required)"), or the reverse
   R10 a script registered as Gate names no existing test file in its probe
       column that really mentions the script (a probe that is only words, or
       a test file that never runs this script, proves nothing). For a guard
@@ -30,7 +30,7 @@ Red (exit 1) when:
       <guard>*.bad`): run-all.sh runs them, sabotage-probe.sh proves the logic
   R9  (only with --verify-runs, needs the GitHub API) a run id in the
       evidence column does not exist, belongs to another workflow, or is
-      called "Rot-Lauf" but did not fail (run, or the row's own job)
+      called "Red run" but did not fail (run, or the row's own job)
 
 Honest limits: this is a static read of the tree. A script that hides its
 exit code (`exit "$?"` after a command that cannot fail) passes R5, and so does
@@ -46,10 +46,20 @@ import re
 import sys
 from pathlib import Path
 
-GATE_KINDS = {"gate", "gate (nicht pflicht)"}
-KINDS = GATE_KINDS | {"hinweis", "helfer"}
+# GATES.md is English. The German spellings the register used before (the
+# second entry in each kind set, the German words in MISSING_PREFIXES, NO,
+# YES and RUN_REF) stay accepted for one transition window: open branches
+# and copies of the register may still carry them. Drop the German entries
+# once no branch older than the English register is open.
+OPTIONAL_KINDS = {"gate (not required)", "gate (nicht pflicht)"}
+HINT_KINDS = {"hint", "hinweis"}
+HELPER_KINDS = {"helper", "helfer"}
+GATE_KINDS = {"gate"} | OPTIONAL_KINDS
+KINDS = GATE_KINDS | HINT_KINDS | HELPER_KINDS
 EMPTY = {"", "-", "—", "–", "?", "nie", "never", "n/a"}
-MISSING_PREFIXES = ("offen", "keine", "fehlt", "todo", "none", "missing")
+MISSING_PREFIXES = ("open", "pending", "offen", "keine", "fehlt", "todo", "none", "missing")
+NO = ("no", "nein")
+YES = ("yes", "ja")
 SOFT_MARKER = re.compile(r"#\s*gate-audit:\s*soft\s*[-—–:]+\s*\S")
 
 SH_RED = re.compile(r"\bexit\s+(\$|\"\$|[1-9])|\bset\s+-[a-z]*e|\breturn\s+[1-9]|\bfalse\s*$")
@@ -256,7 +266,7 @@ def audit(root):
             continue
         if r["kind"] not in KINDS:
             findings.append(
-                f"R3 GATES.md:{r['line']}: kind '{r['kind']}' is not Gate / Gate (nicht Pflicht) / Hinweis / Helfer")
+                f"R3 GATES.md:{r['line']}: kind '{r['kind']}' is not Gate / Gate (not required) / Hint / Helper")
         if r["id"] in by_id:
             findings.append(f"R3 GATES.md:{r['line']}: duplicate id {r['id']}")
         by_id[r["id"]] = r
@@ -275,7 +285,7 @@ def audit(root):
             elif info["continue_on_error"] and row["kind"] in GATE_KINDS:
                 findings.append(
                     f"R7 GATES.md:{row['line']}: {gid} has continue-on-error and can never block - "
-                    "register it as Hinweis"
+                    "register it as Hint"
                 )
             elif info["disabled"] and row["kind"] in GATE_KINDS:
                 findings.append(
@@ -315,26 +325,26 @@ def audit(root):
             findings.append(f"R3 {where}: id must start with ci:, script:, test: or privat:")
         if gid.startswith("ci:"):
             req = r["required"].strip().lower()
-            if r["kind"] == "gate" and req.startswith(("nein", "no")):
+            if r["kind"] == "gate" and req.startswith(NO):
                 findings.append(
                     f"R8 {where}: Gate without merge duty is invisible to the merge queue - "
-                    "register it as 'Gate (nicht Pflicht)' or make it a required check"
+                    "register it as 'Gate (not required)' or make it a required check"
                 )
-            elif r["kind"] == "gate (nicht pflicht)" and req.startswith(("ja", "yes")):
-                findings.append(f"R8 {where}: 'Gate (nicht Pflicht)' but Merge-Pflicht says ja")
-        if r["kind"] in GATE_KINDS | {"hinweis"}:
+            elif r["kind"] in OPTIONAL_KINDS and req.startswith(YES):
+                findings.append(f"R8 {where}: 'Gate (not required)' but 'Required for merge' says yes")
+        if r["kind"] in GATE_KINDS | HINT_KINDS:
             if missing(r["blocks"]):
-                findings.append(f"R3 {where}: no red case in 'blockt bei'")
+                findings.append(f"R3 {where}: no red case in 'Blocks when'")
             if missing(r["probe"]):
                 findings.append(f"R3 {where}: no sabotage probe / red-run evidence")
         elif missing(r["what"]):
-            findings.append(f"R3 {where}: Helfer row must say what it does and why it is no gate")
+            findings.append(f"R3 {where}: Helper row must say what it does and why it is no gate")
 
     stats = {
         "rows": len(by_id),
         "gates": sum(1 for r in by_id.values() if r["kind"] == "gate"),
-        "optional": sum(1 for r in by_id.values() if r["kind"] == "gate (nicht pflicht)"),
-        "hints": sum(1 for r in by_id.values() if r["kind"] == "hinweis"),
+        "optional": sum(1 for r in by_id.values() if r["kind"] in OPTIONAL_KINDS),
+        "hints": sum(1 for r in by_id.values() if r["kind"] in HINT_KINDS),
         "no_red_case": sum(1 for f in findings if f.startswith(("R5", "R7")) or "no red case" in f),
         "not_required": sum(1 for f in findings if f.startswith("R8")),
         "no_probe": sum(1 for f in findings if "no sabotage probe" in f or f.startswith("R10 ")),
@@ -344,7 +354,10 @@ def audit(root):
     return findings, stats
 
 
-RUN_REF = re.compile(r"\b(Rot-Lauf|Lauf)\s+(\d{6,})")
+# "Red run <id>" / "Run <id>"; the German "Rot-Lauf" / "Lauf" stay accepted
+# for the transition window (see GATE_KINDS above).
+RUN_REF = re.compile(r"\b(Red run|Rot-Lauf|[Rr]un|Lauf)\s+(\d{6,})")
+RED_RUN = {"Red run", "Rot-Lauf"}
 
 
 def gh_fetch(path):
@@ -358,10 +371,10 @@ def gh_fetch(path):
 
 
 def verify_runs(root, fetch, repo="argyelan-ai/mission-control"):
-    """R9: every run id in the evidence column must exist. 'Rot-Lauf <id>'
+    """R9: every run id in the evidence column must exist. 'Red run <id>'
     must be a FAILED run of the row's own workflow, and if that job ran in
-    it under its display name, the job itself must have failed. 'Lauf <id>'
-    (no 'Rot-') only has to exist in that workflow (for Hinweis rows that
+    it under its display name, the job itself must have failed. 'Run <id>'
+    (not 'Red run') only has to exist in that workflow (for Hint rows that
     are red-but-green by design, or a job that was skipped)."""
     root = Path(root)
     rows = [r for r in parse_register(root / "tools/guards/GATES.md") if "error" not in r]
@@ -384,10 +397,10 @@ def verify_runs(root, fetch, repo="argyelan-ai/mission-control"):
             if wf_name and not path.endswith(f"/{wf_name}"):
                 out.append(f"R9 {where}: belongs to {path or '?'}, not {wf_name}")
                 continue
-            if kind != "Rot-Lauf":
+            if kind not in RED_RUN:
                 continue
             if run.get("conclusion") != "failure":
-                out.append(f"R9 {where}: 'Rot-Lauf' but the run ended '{run.get('conclusion')}'")
+                out.append(f"R9 {where}: 'Red run' but the run ended '{run.get('conclusion')}'")
                 continue
             display = names.get(gid, "")
             if not display or "${{" in display:
@@ -416,8 +429,8 @@ def main(argv=None):
         print(f"RED  {f}")
     if stats:
         print(
-            f"gate-audit: {stats['rows']} rows ({stats['gates']} Gate, {stats['optional']} Gate nicht Pflicht, "
-            f"{stats['hints']} Hinweis) | without red case: {stats['no_red_case']} | "
+            f"gate-audit: {stats['rows']} rows ({stats['gates']} Gate, {stats['optional']} Gate not required, "
+            f"{stats['hints']} Hint) | without red case: {stats['no_red_case']} | "
             f"without probe: {stats['no_probe']} | unregistered: {stats['unregistered']} | "
             f"unjustified soft-fails: {stats['unjustified_soft']} | Gate not required: {stats['not_required']}"
             + (f" | unverified runs: {sum(1 for f in findings if f.startswith('R9'))}" if args.verify_runs else "")

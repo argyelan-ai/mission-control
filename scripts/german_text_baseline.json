@@ -104,6 +104,5 @@
   "scripts/mc-cli/tests/test_task_get_board_fallback.py": 1,
   "scripts/node-agent/mc-node-agent.py": 11,
   "skills/web-search/SKILL.md": 1,
-  "tools/guards/GATES.md": 93,
   "voice_worker/main.py": 29
 }
