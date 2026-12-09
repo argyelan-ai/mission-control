@@ -134,11 +134,19 @@
   --text-2xl: 32px;
   --text-3xl: 40px;
 
-  /* ---- Font weights ---- */
-  --font-body: 400;
-  --font-medium: 500;
-  --font-semibold: 600;
-  --font-bold: 700;
+  /* ---- Font weights ----
+     Lesson learned the hard way: in Tailwind v4 `--font-*` is the namespace
+     for font FAMILIES, not for weights. While these values were named
+     `--font-medium` etc., Tailwind generated
+     `.font-medium{font-family:var(--font-medium)}`, i.e. `font-family: 500`,
+     an invalid value the browser drops. Result: `font-medium`,
+     `font-semibold` and `font-bold` had no effect anywhere in the app, and
+     nothing looked broken; text simply stayed regular. The namespace for
+     weights is `--font-weight-*` (the design ratchet guards this). */
+  --font-weight-body: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 
   /* ---- Easing (Task-Spezifikation) ---- */
   --ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -502,7 +510,7 @@ body {
   background-color: var(--color-bg-dark);
   color: var(--color-text-primary);
   font-size: var(--text-base);
-  font-weight: var(--font-body);
+  font-weight: var(--font-weight-body);
   line-height: 1.6;
 }
 
