@@ -1098,7 +1098,7 @@
       "where": [
         {
           "path": "frontend-v2/src/app/skills/page.tsx",
-          "symbol": "installer"
+          "symbol": "activeTab"
         }
       ],
       "example": "A building-blocks tab"

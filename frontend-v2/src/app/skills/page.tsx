@@ -7,7 +7,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import {
-  Search, RefreshCw, Terminal, Package, Server, Plus,
+  Search, RefreshCw, Package, Server, Plus,
   ChevronDown, Zap, Globe, Code2, Database, GitBranch,
   Cpu, Box, LayoutGrid, FileText, X, Pencil, Eye,
   Save, Check,
@@ -17,7 +17,6 @@ import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import type { MCPServer, Agent } from "@/lib/types";
 import { PluginMatrix } from "@/components/shared/PluginMatrix";
 import { SkillMatrix } from "@/components/shared/SkillMatrix";
-import { PluginsShellTab } from "@/components/plugins/PluginsShellTab";
 import { MCPServerMatrix } from "@/components/mcp/MCPServerMatrix";
 import { MCPAddServerModal } from "@/components/mcp/MCPAddServerModal";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -321,7 +320,7 @@ function CategoryGroup({ category, skills, index }: { category: string; skills: 
 // ── Page ───────────────────────────────────────────────────────────────────
 export default function SkillsPage() {
   const t = useTranslations("skills");
-  const [activeTab, setActiveTab] = useState<"local" | "plugins" | "mcp" | "installer">("local");
+  const [activeTab, setActiveTab] = useState<"local" | "plugins" | "mcp">("local");
   const [search, setSearch] = useState("");
   const [showAddMcpModal, setShowAddMcpModal] = useState(false);
   const [mcpDeleteTarget, setMcpDeleteTarget] = useState<string | null>(null);
@@ -414,7 +413,6 @@ export default function SkillsPage() {
             { id: "local",     labelKey: "tabLocal",     icon: Zap,      count: installedSkills.length },
             { id: "plugins",   labelKey: "tabPlugins",   icon: Package,  count: 0 },
             { id: "mcp",       labelKey: "tabMcp",       icon: Server,   count: mcpServers?.length ?? 0 },
-            { id: "installer", labelKey: "tabInstaller", icon: Terminal,  count: 0 },
           ] as const).map(({ id, labelKey, icon: Icon, count }) => (
             <button key={id}
               onClick={() => { setActiveTab(id); setSearch(""); }}
@@ -484,9 +482,6 @@ export default function SkillsPage() {
             )}
           </>
         )}
-
-        {/* ── Content: Installer ── */}
-        {activeTab === "installer" && <PluginsShellTab />}
 
         {/* ── Content: Plugins ── */}
         {activeTab === "plugins" && (
