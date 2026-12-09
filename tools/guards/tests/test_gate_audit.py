@@ -340,7 +340,11 @@ def test_real_register_uses_english_vocabulary():
     assert not [r["id"] for r in rows if "Rot-Lauf" in r["probe"] or re.search(r"\bLauf\s+\d", r["probe"])]
 
 
-@pytest.mark.parametrize("kind", ["Hint", "Helper"])
+@pytest.fixture(params=["Hint", "Helper"])
+def kind(request):
+    return request.param
+
+
 def test_english_hint_and_helper_kinds_are_accepted(tree, kind):
     (tree / "tools/hooks/notify.sh").write_text("#!/bin/bash\nexit 0\n")
     add_rows(tree, row("script:tools/hooks/notify.sh", kind=kind, what="only reports",
@@ -379,8 +383,13 @@ def test_continue_on_error_job_registered_as_english_hint_is_green(tree):
     assert findings(tree) == []
 
 
-@pytest.mark.parametrize("probe", ["open", "open - later", "none", "pending"])
-def test_english_missing_probe_words_are_red(tree, probe):
+@pytest.fixture(params=["open", "open - later", "none", "pending"])
+def missing_probe(request):
+    return request.param
+
+
+def test_english_missing_probe_words_are_red(tree, missing_probe):
+    probe = missing_probe
     p = tree / "tools/guards/GATES.md"
     p.write_text(p.read_text().replace("| test red | run 123 | ja |\n", f"| test red | {probe} | ja |\n", 1))
     assert any("no sabotage probe" in x for x in findings(tree))
