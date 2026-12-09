@@ -706,6 +706,11 @@ features:
       - "* /api/v1/plugins/shell"
       - "* /api/v1/mcp-servers"
       - "* /api/v1/mcp-servers/*"
+      # Capabilities read registry: skills, CLI plugins and MCP servers in
+      # one shape with per-agent enabled / takes-effect (registry in
+      # services/capabilities.py). Read by the capabilities page that
+      # replaces this one; no UI caller yet.
+      - "GET /api/v1/capabilities"
   - id: F-skill-lab
     name: "Skill lab, ClawHub and plugin management"
     status: frozen
