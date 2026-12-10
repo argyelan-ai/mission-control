@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select
 
-from app.auth import require_user
+from app.auth import Role, require_role, require_user
 from app.config import settings
 from app.database import get_session
 from app.models.approval import Approval
@@ -349,7 +349,9 @@ async def resolve_approval(
     approval_id: uuid.UUID,
     payload: ApprovalResolve,
     session: AsyncSession = Depends(get_session),
-    current_user = Depends(require_user),
+    # Resolving a card is the operator's decision: viewers may read cards but
+    # not resolve them; agent tokens never pass require_user at all.
+    current_user = Depends(require_role(Role.OPERATOR)),
 ):
     if payload.status not in ("approved", "rejected"):
         raise HTTPException(status_code=400, detail="Status must be 'approved' or 'rejected'")
