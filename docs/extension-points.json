@@ -1814,7 +1814,7 @@
       ],
       "example": "Persona building blocks as a fourth kind",
       "registry": "backend/app/services/capabilities.py",
-      "note": "One entry per kind: how to list its installed items, the agent allowlist field it lives in, and the harness capability that says whether it takes effect. GET /api/v1/capabilities reads every kind through it; a duplicate id or an unknown harness capability is refused."
+      "note": "One entry per kind: how to list its installed items, the agent allowlist field it lives in, the harness capability that says whether it takes effect, and runs_code (whether an item runs code on the agent's machine: a skill no, a plugin or MCP server yes). GET /api/v1/capabilities reads every kind through it; a duplicate id or an unknown harness capability is refused."
     },
     {
       "id": "reg.bundle",

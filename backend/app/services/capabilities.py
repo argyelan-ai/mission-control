@@ -15,7 +15,10 @@ Every kind answers the same questions:
   (``None`` = all, ``[]`` = none, ``[...]`` = only these);
 * ``harness_capability`` / ``host_written`` — what the per-runtime apply
   rules in ``install_executor`` check to say whether the agent's harness
-  actually loads it (``install_executor.effect_reason``).
+  actually loads it (``install_executor.effect_reason``, one of
+  :data:`REASON_CODES`);
+* ``runs_code`` — whether an item of the kind executes code on the agent's
+  machine (a skill is text; a plugin or MCP server runs a program).
 
 The built-in kinds register at the bottom of this file.
 """
@@ -24,20 +27,44 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal, get_args
 
 logger = logging.getLogger(__name__)
 
-#: What the registry knows about an installed item. ``ok`` = its file /
-#: manifest was read. ``update_available`` and ``fails_to_start`` are the
-#: states a kind may report once it has a source for them; no built-in kind
-#: has one yet (no update check for skills or MCP, plugin updates run only on
-#: request, a failed MCP smoke test rolls the install back).
-STATES: tuple[str, ...] = ("ok", "update_available", "fails_to_start")
+#: What the registry knows about an item. ``ok`` = its file / manifest was
+#: read. ``missing`` = an agent's allowlist names it, but it is not installed
+#: (any more). Further states (an update is available, it fails to start) are
+#: added once a kind has a real source for them; none has one yet.
+State = Literal["ok", "missing"]
+STATES: tuple[str, ...] = get_args(State)
+
+#: Why an item does not take effect on an agent — the closed list
+#: ``install_executor.effect_reason`` returns from (``None`` = it does). The
+#: frontend maps every code to a text; a new code is added here first.
+Reason = Literal[
+    "harness_does_not_load",
+    "host_harness_no_mc_config",
+    "host_kind_not_written",
+    "runtime_not_supported",
+    "unknown_kind",
+]
+REASON_CODES: tuple[str, ...] = get_args(Reason)
+
+#: Why a whole kind has no items in an answer (its listing raised). Kept apart
+#: from :data:`REASON_CODES`: it is about the kind, not about one agent.
+KindError = Literal["list_failed"]
+KIND_ERRORS: tuple[str, ...] = get_args(KindError)
 
 
 @dataclass(frozen=True)
 class CapabilityItem:
-    """One installed capability, the same shape for every kind."""
+    """One installed capability, the same shape for every kind.
+
+    Skills have no ``version`` and ``source`` is always ``"library"`` in this
+    stage — on purpose: the skill folder carries no origin record yet. Both
+    are filled once skills record where they came from; nothing should build
+    on a skill version before that.
+    """
 
     #: The id stored in the agent's allowlist field (folder name, plugin key,
     #: MCP server name).
@@ -46,7 +73,7 @@ class CapabilityItem:
     description: str | None = None
     source: str | None = None
     version: str | None = None
-    state: str = "ok"
+    state: State = "ok"
 
 
 @dataclass(frozen=True)
@@ -61,6 +88,8 @@ class CapabilityKind:
     harness_capability: str
     #: Whether the host config writer writes this kind for host agents.
     host_written: bool
+    #: Whether an item of this kind runs code on the agent's machine.
+    runs_code: bool
     list_items: Callable[[], list[CapabilityItem]]
 
 
@@ -98,6 +127,19 @@ def get(kind_id: str) -> CapabilityKind | None:
 def enabled_for(selection: list[str] | None, name: str) -> bool:
     """Allowlist semantics shared by all three agent fields."""
     return selection is None or name in selection
+
+
+def with_missing(
+    items: list[CapabilityItem], selections: list[list[str] | None],
+) -> list[CapabilityItem]:
+    """``items`` plus one ``missing`` item per name that an allowlist in
+    ``selections`` names but that is not installed — so "what does this agent
+    have" is complete. Order: installed first, then missing names sorted."""
+    installed = {i.name for i in items}
+    names = {n for sel in selections if sel for n in sel if n not in installed}
+    return items + [
+        CapabilityItem(name=n, display_name=n, state="missing") for n in sorted(names)
+    ]
 
 
 # ── Built-in kinds ────────────────────────────────────────────────────────
@@ -156,6 +198,7 @@ register(CapabilityKind(
     agent_field="cli_skills",
     harness_capability="cli_skills",
     host_written=True,
+    runs_code=False,
     list_items=_list_skills,
 ))
 register(CapabilityKind(
@@ -163,15 +206,14 @@ register(CapabilityKind(
     agent_field="cli_plugins",
     harness_capability="cli_plugins",
     host_written=False,
+    runs_code=True,
     list_items=_list_plugins,
 ))
-# MCP rides on the same Claude-Code config consumer as plugins
-# (claude-config/.claude.json next to settings.json); the harness matrix has
-# no separate MCP column yet.
 register(CapabilityKind(
     id="mcp",
     agent_field="mcp_servers",
-    harness_capability="cli_plugins",
+    harness_capability="mcp_servers",
     host_written=False,
+    runs_code=True,
     list_items=_list_mcp_servers,
 ))

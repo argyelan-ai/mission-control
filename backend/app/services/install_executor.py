@@ -918,6 +918,11 @@ async def _apply_docker(session: Any, agent: Agent, kind: str) -> dict[str, Any]
     from app.services.docker_agent_sync import sync_docker_agent_files
 
     harness = _harness_of(agent)
+    if _docker_effect(agent, kind) == "unknown_kind":
+        # Nothing is written for a kind the registry does not know; never
+        # say "the harness does not read it", which reads as "files written".
+        return {"runtime": "cli-bridge", "harness": harness, "status": "not_applied",
+                "note": _unknown_kind_note(kind)}
     results = await sync_docker_agent_files(session, agent)
     not_written = _sync_failure(results, kind)
     if not_written:
@@ -961,6 +966,12 @@ async def _apply_host(session: Any, agent: Agent, kind: str) -> dict[str, Any]:
         return {"runtime": "host", "harness": harness, "status": "not_applied",
                 "note": f"host claude agents get no MC-managed {kind} config; "
                         "only skills are written for host agents"}
+    if reason is not None:
+        # Fail closed: any other reason (unknown_kind today) writes nothing.
+        note = (_unknown_kind_note(kind) if reason == "unknown_kind"
+                else f"{kind} does not take effect on this agent ({reason})")
+        return {"runtime": "host", "harness": harness, "status": "not_applied",
+                "note": note}
 
     from app.services.docker_agent_sync import sync_host_agent_files
 
@@ -988,6 +999,10 @@ async def _apply_host(session: Any, agent: Agent, kind: str) -> dict[str, Any]:
                 "note": gap}
     return {"runtime": "host", "harness": harness, "status": "needs_restart",
             "note": NEEDS_RESTART_NOTE}
+
+
+def _unknown_kind_note(kind: str) -> str:
+    return f"unknown capability kind {kind!r}; nothing was written"
 
 
 def _docker_effect(agent: Agent, kind: str) -> str | None:
@@ -1031,9 +1046,10 @@ _RUNTIME_EFFECT: dict[str, Callable[[Agent, str], str | None]] = {
 def effect_reason(agent: Agent, kind: str) -> str | None:
     """Whether an item of ``kind`` takes effect on ``agent`` once assigned.
 
-    ``None`` = its harness loads it (from the next chat start). Otherwise a
-    reason code: ``harness_does_not_load`` · ``host_harness_no_mc_config`` ·
-    ``host_kind_not_written`` · ``runtime_not_supported`` · ``unknown_kind``.
+    ``None`` = its harness loads it (from the next chat start). Otherwise one
+    of ``capabilities.REASON_CODES``: ``harness_does_not_load`` ·
+    ``host_harness_no_mc_config`` · ``host_kind_not_written`` ·
+    ``runtime_not_supported`` · ``unknown_kind``.
     Pure: reads no file and writes nothing.
     """
     rule = _RUNTIME_EFFECT.get(getattr(agent, "agent_runtime", None) or "")
