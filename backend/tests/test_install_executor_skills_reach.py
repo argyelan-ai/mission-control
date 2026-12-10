@@ -599,3 +599,112 @@ async def test_plugin_matrix_missing_library_says_so_and_skips_restart(
     assert body["cli_synced"] is False
     assert "plugin library missing or empty" in body["cli_note"]
     assert calls == []
+
+
+# ─────────── install notes stay as they were (capability registry) ───────────
+#
+# The capability registry (services/capabilities.py) now decides "does this
+# harness load the kind" for both the install executor and the read API. The
+# notes the installer reports must not drift with that move: these are the
+# exact strings the executor reported before the registry existed.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["skill", "plugin", "mcp"])
+@pytest.mark.parametrize("harness", ["hermes", None])
+async def test_host_without_native_launcher_keeps_its_exact_note(
+    async_session: AsyncSession, tmp_path: Path, kind: str, harness,
+):
+    agent = await _agent(async_session, name=f"HostNote-{harness}-{kind}",
+                         agent_runtime="host", harness=harness,
+                         workspace_path=str(tmp_path / "ws"))
+    from app.services.install_executor import _trigger_sync_config
+
+    with patch("app.services.docker_agent_sync.sync_host_agent_files",
+               new_callable=AsyncMock) as mock_sync:
+        report = await _trigger_sync_config(agent.id, kind)
+
+    mock_sync.assert_not_awaited()
+    assert report == {
+        "runtime": "host", "harness": harness, "status": "not_applied",
+        "note": f"host harness {harness!r} has no MC-managed {kind} folder; "
+                "install it in that harness's own config",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["plugin", "mcp"])
+async def test_host_claude_plugin_and_mcp_keep_their_exact_note(
+    async_session: AsyncSession, tmp_path: Path, kind: str,
+):
+    agent = await _agent(async_session, name=f"HostExact-{kind}", agent_runtime="host",
+                         harness="claude", workspace_path=str(tmp_path / "ws"))
+    from app.services.install_executor import _trigger_sync_config
+
+    with patch("app.services.docker_agent_sync.sync_host_agent_files",
+               new_callable=AsyncMock) as mock_sync:
+        report = await _trigger_sync_config(agent.id, kind)
+
+    mock_sync.assert_not_awaited()
+    assert report == {
+        "runtime": "host", "harness": "claude", "status": "not_applied",
+        "note": f"host claude agents get no MC-managed {kind} config; "
+                "only skills are written for host agents",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("harness,kind", [("omp", "plugin"), ("omp", "mcp"),
+                                          ("kimi", "skill"), ("kimi", "plugin")])
+async def test_container_harness_that_does_not_load_keeps_its_exact_note(
+    async_session: AsyncSession, harness: str, kind: str,
+):
+    agent = await _agent(async_session, name=f"DockNote-{harness}-{kind}",
+                         agent_runtime="cli-bridge", harness=harness)
+    from app.services.install_executor import _trigger_sync_config
+
+    p_sync, p_restart, p_mcp = _docker_patches()
+    with p_sync, p_restart as mock_restart, p_mcp:
+        report = await _trigger_sync_config(agent.id, kind)
+
+    mock_restart.assert_not_called()
+    assert report == {
+        "runtime": "cli-bridge", "harness": harness, "status": "not_applied",
+        "note": f"harness {harness} does not read MC-managed {kind} files",
+    }
+
+
+@pytest.mark.asyncio
+async def test_host_unknown_kind_fails_closed(async_session: AsyncSession, tmp_path: Path):
+    """Any reason other than None is not_applied — an unknown kind must not
+    slip into the skill sync of a native-launcher host agent."""
+    agent = await _agent(async_session, name="HostUnknownKind", agent_runtime="host",
+                         harness="claude", workspace_path=str(tmp_path / "ws"))
+    from app.services.install_executor import _trigger_sync_config
+
+    with patch("app.services.docker_agent_sync.sync_host_agent_files",
+               new_callable=AsyncMock) as mock_sync:
+        report = await _trigger_sync_config(agent.id, "no-such-kind")
+
+    mock_sync.assert_not_awaited()
+    assert report["status"] == "not_applied"
+    assert report["runtime"] == "host"
+    assert "unknown capability kind 'no-such-kind'" in report["note"]
+
+
+@pytest.mark.asyncio
+async def test_container_unknown_kind_has_its_own_note(async_session: AsyncSession):
+    """Not "harness does not read ... files" — that reads as "files written"."""
+    agent = await _agent(async_session, name="DockUnknownKind", agent_runtime="cli-bridge",
+                         harness="claude")
+    from app.services.install_executor import _trigger_sync_config
+
+    p_sync, p_restart, p_mcp = _docker_patches()
+    with p_sync as mock_sync, p_restart as mock_restart, p_mcp:
+        report = await _trigger_sync_config(agent.id, "no-such-kind")
+
+    mock_sync.assert_not_awaited()
+    mock_restart.assert_not_called()
+    assert report["status"] == "not_applied"
+    assert "unknown capability kind 'no-such-kind'" in report["note"]
+    assert "does not read" not in report["note"]

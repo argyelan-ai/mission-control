@@ -2596,6 +2596,15 @@
         ]
       }
     },
+    "/api/v1/capabilities": {
+      "get": {
+        "operationId": "list_capabilities_api_v1_capabilities_get",
+        "summary": "List Capabilities",
+        "tags": [
+          "capabilities"
+        ]
+      }
+    },
     "/api/v1/channels/settings": {
       "get": {
         "operationId": "get_channel_settings_api_v1_channels_settings_get",

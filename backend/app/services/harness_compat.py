@@ -332,6 +332,11 @@ class HarnessCapabilities:
     #: Claude-Code plugin files take effect on this harness (settings.json
     #: consumer). omp/kimi carry their own config surfaces and ignore them.
     cli_plugins: bool
+    #: MC-managed MCP server config (``claude-config/.claude.json`` next to
+    #: settings.json) takes effect. Same consumer as ``cli_plugins`` today, so
+    #: the values match; its own column so a harness can load MCP servers
+    #: without Claude-Code plugins (capability kind ``mcp``).
+    mcp_servers: bool
     #: MC-synced skill folders (``claude-config/skills`` → the container's
     #: ``~/.claude/skills``) take effect. omp reads that folder too (live
     #: 2026-11-28: a fresh omp chat lists exactly the assigned skills); kimi
@@ -345,6 +350,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         shared_mcp_mount=True,
         host_native_launcher=True,
         cli_plugins=True,
+        mcp_servers=True,
         cli_skills=True,
     ),
     "openclaude": HarnessCapabilities(
@@ -352,6 +358,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         shared_mcp_mount=False,
         host_native_launcher=False,
         cli_plugins=True,
+        mcp_servers=True,
         cli_skills=True,
     ),
     "omp": HarnessCapabilities(
@@ -359,6 +366,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         shared_mcp_mount=False,
         host_native_launcher=False,
         cli_plugins=False,
+        mcp_servers=False,
         cli_skills=True,  # reads ~/.claude/skills (live 2026-11-28)
     ),
     "kimi": HarnessCapabilities(
@@ -366,6 +374,7 @@ HARNESS_CAPABILITIES: dict[str, HarnessCapabilities] = {
         shared_mcp_mount=False,
         host_native_launcher=False,
         cli_plugins=False,
+        mcp_servers=False,
         cli_skills=False,
     ),
 }
@@ -378,6 +387,7 @@ for _h in ("hermes", "grok"):
         shared_mcp_mount=False,
         host_native_launcher=False,
         cli_plugins=False,
+        mcp_servers=False,
         cli_skills=False,
     )
 
@@ -391,6 +401,7 @@ def capabilities_for(harness: str | None) -> HarnessCapabilities:
             shared_mcp_mount=False,
             host_native_launcher=False,
             cli_plugins=False,
+            mcp_servers=False,
             cli_skills=False,
         ),
     )
