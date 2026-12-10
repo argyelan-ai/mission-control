@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select
 
-from app.auth import require_user
+from app.auth import Role, require_role, require_user
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.mcp_registry import MCPRegistry, MCPRegistryError
@@ -81,7 +81,9 @@ async def get_mcp_server(name: str, user=Depends(require_user)) -> MCPServerOut:
 @router.post("/mcp-servers", response_model=MCPServerOut, status_code=201)
 async def create_mcp_server(
     body: MCPServerCreate,
-    user=Depends(require_user),
+    # A manifest carries an arbitrary `command` a harness later launches on
+    # the host — admin-only, like extensions and CLI plugins.
+    user=Depends(require_role(Role.ADMIN)),
 ) -> MCPServerOut:
     # T-12-01: Reject names with path-traversal characters
     if not body.name or "/" in body.name or ".." in body.name or not body.name.replace("-", "").replace("_", "").isalnum():
@@ -127,7 +129,7 @@ async def create_mcp_server(
 @router.delete("/mcp-servers/{name}")
 async def delete_mcp_server(
     name: str,
-    user=Depends(require_user),
+    user=Depends(require_role(Role.ADMIN)),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     # Apply same validation as POST to prevent path traversal
@@ -166,7 +168,8 @@ async def delete_mcp_server(
 async def update_agent_mcp_servers(
     agent_id: uuid.UUID,
     body: AgentMCPServersUpdate,
-    user=Depends(require_user),
+    # Picks among admin-installed manifests only — operator level is enough.
+    user=Depends(require_role(Role.OPERATOR)),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     result = await session.exec(select(Agent).where(Agent.id == agent_id))
