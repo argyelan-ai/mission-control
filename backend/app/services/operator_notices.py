@@ -25,7 +25,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.task import Task
 from app.redis_client import RedisKeys, get_redis
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.services.approval_cleanup import NOTICE_ONLY_ACTION_TYPES
 from app.services.operator_reports import send_report
 
@@ -44,8 +44,15 @@ async def raise_notice(
     agent_id=None,
     board_id=None,
     i18n: tuple[str, dict] | None = None,
+    body_i18n: tuple[str, dict] | None = None,
 ) -> None:
     """Emit an `operator.notice` activity event and send a plain-text report.
+
+    ``title``/``body`` are the English text of the report channels and the
+    fallback of the UI. ``i18n`` = (code, params) of the title and
+    ``body_i18n`` = (code, params) of the body let the UI render both in the
+    viewer's language (catalog ``serverText.<code>``); the body code is
+    stored as ``detail["body_i18n"]``.
 
     The event is written every call (audit trail). The report is sent at
     most once per action_type per card per NOTICE_MARKER_TTL_SECONDS window
@@ -71,7 +78,10 @@ async def raise_notice(
         board_id=resolved_board_id,
         task_id=task.id,
         agent_id=agent_id,
-        detail={"action_type": action_type, "title": title, "body": body},
+        detail={
+            "action_type": action_type, "title": title, "body": body,
+            **({"body_i18n": i18n_payload(*body_i18n)} if body_i18n is not None else {}),
+        },
         i18n=i18n,
     )
 

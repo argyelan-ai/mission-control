@@ -1079,6 +1079,10 @@ class TaskMonitorMixin:
                     body=notice_body,
                     agent_id=task.assigned_agent_id,
                     i18n=("notice_dependency_zombie", {"task": task.title, "dep": dep_task.title}),
+                    body_i18n=(
+                        "approval_dependency_zombie",
+                        {"task": task.title, "dep": dep_task.title, "status": dep_status},
+                    ),
                 )
             else:
                 # Check whether an approval already exists
@@ -1315,6 +1319,10 @@ class TaskMonitorMixin:
                         body=notice_body,
                         agent_id=task.assigned_agent_id,
                         i18n=("notice_review_stuck", {"task": task.title, "reviewer": reviewer_name}),
+                        body_i18n=(
+                            "approval_review_stuck",
+                            {"task": task.title, "minutes": int(age_minutes), "reviewer": reviewer_name},
+                        ),
                     )
                     outcome_text, outcome_code = "notice raised", "review_stuck_noticed"
                 else:
@@ -2260,6 +2268,10 @@ class TaskMonitorMixin:
                     ),
                     agent_id=lead.id,
                     i18n=("notice_lead_escalation", {"task": task.title, "lead": lead.name}),
+                    body_i18n=(
+                        "approval_lead_escalation",
+                        {"lead": lead.name, "task": task.title, "minutes": minutes_waiting},
+                    ),
                 )
             else:
                 approval = Approval(

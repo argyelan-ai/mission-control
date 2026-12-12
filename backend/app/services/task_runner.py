@@ -1260,6 +1260,13 @@ class TaskRunnerService:
                 agent_id=agent.id,
                 board_id=task.board_id,
                 i18n=("dispatch_escalation", {"task": task.title, "agent": agent.name}),
+                body_i18n=(
+                    "dispatch_escalation_body",
+                    {
+                        "task": task.title, "agent": agent.name,
+                        "minutes": int(minutes_waiting), "reason": reason,
+                    },
+                ),
             )
             return "notice"
         else:

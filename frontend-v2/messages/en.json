@@ -461,7 +461,8 @@
         "callback_received": "Callback received",
         "delegated": "Delegated",
         "clarification_created": "Question asked",
-        "clarification_resolved": "Question answered"
+        "clarification_resolved": "Question answered",
+        "operator_notice": "Notice"
       },
       "evidenceType": {
         "screenshot": "Screenshots",

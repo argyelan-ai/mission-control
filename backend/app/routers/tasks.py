@@ -2090,15 +2090,37 @@ def _truncate(text: str | None, limit: int = 300) -> str | None:
     return text[:limit].rstrip() + "…"
 
 
+_I18N_DETAIL_KEYS = {"i18n", "body_i18n"}
+
+
 def _format_detail_dict(detail: dict | None) -> str | None:
     """Compact "key: value" rendering of an ActivityEvent.detail JSON blob
     (dispatch_failed/blocked/stuck carry their reason in here — MEDIUM 2
     review fix). Truncated like comment content; the raw dict still travels
-    in full in the entry's `meta.detail` for anything that needs it."""
+    in full in the entry's `meta.detail` for anything that needs it.
+
+    The ``i18n``/``body_i18n`` keys (code + params for the UI catalog) are
+    machine context and never printed: the UI renders their words in the
+    viewer's language."""
     if not detail:
         return None
-    lines = [f"{k}: {v}" for k, v in detail.items()]
-    return _truncate("\n".join(lines))
+    lines = [f"{k}: {v}" for k, v in detail.items() if k not in _I18N_DETAIL_KEYS]
+    return _truncate("\n".join(lines)) if lines else None
+
+
+def _activity_detail_text(event_type: str, detail: dict | None) -> str | None:
+    """Display detail of an activity row in the task timeline (English
+    fallback; the UI prefers the words of ``detail["i18n"]``).
+
+    An ``operator.notice`` carries ``action_type``/``title``/``body`` for
+    the report channels; its row shows the body only — never the dict
+    (PR #1140 review: the German timeline showed the English title, body
+    and the raw ``i18n`` dict)."""
+    if _activity_detail_in_title(event_type, detail):
+        return None
+    if event_type == "operator.notice" and isinstance((detail or {}).get("body"), str):
+        return _truncate(detail["body"])
+    return _format_detail_dict(detail)
 
 
 def _has_matching_task_event(
@@ -2260,10 +2282,7 @@ async def get_task_timeline(
             # MEDIUM 2 review fix: detail dict (the dispatch_failed/blocked/
             # stuck reason lives here) is no longer discarded — compact
             # "key: value" string for display, full dict in meta.detail.
-            "detail": (
-                None if _activity_detail_in_title(e.event_type, e.detail)
-                else _format_detail_dict(e.detail)
-            ),
+            "detail": _activity_detail_text(e.event_type, e.detail),
             "actor": actor,
             "meta": {"event_type": e.event_type, "severity": e.severity, "detail": e.detail},
         })

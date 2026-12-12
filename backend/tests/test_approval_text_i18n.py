@@ -505,3 +505,139 @@ def test_persona_card_lists_skills_with_their_hash_prefix() -> None:
     skills = [SimpleNamespace(name="writer", sha256="a" * 64), SimpleNamespace(name="tester", sha256="b" * 64)]
     out = _persona_i18n("admin", "Helper", skills)
     assert out["params"]["skills"] == f"writer@{'a' * 12}, tester@{'b' * 12}"
+
+
+# ── task timeline rows of coded notices (PR #1140 review BLOCKING) ─────────
+# In notice-only mode the operator.notice row is the only visible form of a
+# dependency_zombie / lead_escalation. Its detail used to be the whole detail
+# dict as text — English title and body plus the raw ``i18n`` dict, also in
+# the German view. Now the notice carries its body as a code too
+# (``body_i18n``, the same words as the card of that type, with every fact:
+# dependency status, minutes); the row sends the English body only as the
+# fallback and never prints the dict.
+
+from app.services.activity import i18n_payload  # noqa: E402
+
+
+def _notice_body_calls() -> list[str]:
+    missing = []
+    for path in sorted(APP.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "raise_notice":
+                if not any(kw.arg == "body_i18n" and isinstance(kw.value, ast.Tuple) for kw in node.keywords):
+                    missing.append(f"{path.relative_to(APP)}:{node.lineno}")
+    return missing
+
+
+def test_every_notice_carries_its_body_as_a_code() -> None:
+    assert len(_raise_notice_calls()) >= 4
+    assert _notice_body_calls() == []
+
+
+def test_notice_timeline_detail_is_the_body_not_the_dict() -> None:
+    from app.routers.tasks import _activity_detail_text
+
+    detail = {
+        "action_type": "dependency_zombie",
+        "title": "Dependency stuck: 'A' waits on 'B'",
+        "body": "Task 'A' waits on 'B', which is in status 'failed'.",
+        "i18n": i18n_payload("notice_dependency_zombie", {"task": "A", "dep": "B"}),
+        "body_i18n": i18n_payload("approval_dependency_zombie", {"task": "A", "dep": "B", "status": "failed"}),
+    }
+    text = _activity_detail_text("operator.notice", detail)
+    assert text == detail["body"]
+
+
+def test_timeline_detail_never_prints_the_i18n_key() -> None:
+    from app.routers.tasks import _activity_detail_text
+
+    coded = {"reason": "no ack", "i18n": i18n_payload("dispatch_escalation", {"task": "A"})}
+    assert _activity_detail_text("task.dispatch_escalation", coded) == "reason: no ack"
+    only_code = {"i18n": i18n_payload("promote_manual_wait", {"task": "A"})}
+    assert _activity_detail_text("task.promote_manual_wait", only_code) is None
+
+
+async def test_notice_timeline_row_over_the_api(auth_client, make_board, make_task, fake_redis) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
+    from app.models.task import Task
+    from app.services.operator_notices import raise_notice
+    from tests.conftest import test_engine
+
+    board = await make_board(name="I18nTimeline", slug="i18n-notice-timeline")
+    task = await make_task(board.id, title="A")
+    body = "Lead lead has not reacted to the lead notice on \"A\" for 45min"
+    with patch("app.services.operator_notices.get_redis", AsyncMock(return_value=fake_redis)), \
+         patch("app.services.operator_notices.send_report", new_callable=AsyncMock):
+        async with AsyncSession(test_engine, expire_on_commit=False) as s:
+            await raise_notice(
+                s, action_type="lead_escalation", task=await s.get(Task, task.id),
+                title="Escalation stage 2: 'A' - lead lead is not responding", body=body,
+                i18n=("notice_lead_escalation", {"task": "A", "lead": "lead"}),
+                body_i18n=("approval_lead_escalation", {"lead": "lead", "task": "A", "minutes": 45}),
+            )
+    resp = await auth_client.get(f"/api/v1/boards/{board.id}/tasks/{task.id}/timeline")
+    assert resp.status_code == 200
+    row = next(e for e in resp.json()["entries"] if (e["meta"] or {}).get("event_type") == "operator.notice")
+    assert row["detail"] == body
+    assert row["meta"]["detail"]["i18n"]["code"] == "notice_lead_escalation"
+    assert row["meta"]["detail"]["body_i18n"] == {
+        "code": "approval_lead_escalation", "params": {"lead": "lead", "task": "A", "minutes": 45},
+    }
+
+
+def _catalog_text(code: str, params: dict) -> dict[str, str]:
+    import json
+
+    messages = APP.parents[1] / "frontend-v2" / "messages"
+    return {
+        locale: json.loads((messages / f"{locale}.json").read_text(encoding="utf-8"))["serverText"][code]
+        .format(**params)
+        for locale in ("en", "de")
+    }
+
+
+async def test_dependency_zombie_notice_body_code_carries_the_status(fake_redis) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from app.config import settings
+    from tests.test_watchdog_dedup_and_renewal import _run_zombie_check, _setup_chain
+
+    await _setup_chain(upstream_status="blocked", upstream_age_minutes=200, with_pending_approval=False)
+    with patch.object(settings, "notice_only_escalations_enabled", True), \
+         patch("app.services.watchdog.task_monitor.raise_notice", new_callable=AsyncMock) as notice:
+        await _run_zombie_check(fake_redis)
+    code, params = _notice_kwargs(notice)["body_i18n"]
+    assert params["status"] == "blocked"
+    for text in _catalog_text(code, params).values():
+        assert "blocked" in text
+
+
+async def test_lead_escalation_notice_body_code_carries_the_minutes(make_board, make_agent, make_task) -> None:
+    from datetime import timedelta
+    from unittest.mock import AsyncMock, patch
+
+    from app.config import settings
+    from app.utils import utcnow
+    from tests.test_lead_escalation_second_stage import _add_stage1, _run_check, _session
+
+    now = utcnow()
+    board = await make_board(name="I18nLeadMin", slug="i18n-notice-lead-min")
+    await make_agent(name="Lead", board_id=board.id, is_board_lead=True, role="lead")
+    worker = await make_agent(name="Worker", board_id=board.id, role="developer", last_seen_at=now)
+    task = await make_task(
+        board_id=board.id, title="Silent card", status="in_progress", assigned_agent_id=worker.id,
+        ack_at=now - timedelta(minutes=75), started_at=now - timedelta(minutes=75),
+        updated_at=now - timedelta(minutes=75),
+    )
+    await _add_stage1(task.id, "watchdog_notify", age_minutes=45)
+    with patch.object(settings, "notice_only_escalations_enabled", True), \
+         patch("app.services.watchdog.task_monitor.raise_notice", new_callable=AsyncMock) as notice:
+        async with _session() as s:
+            await _run_check(s)
+    code, params = _notice_kwargs(notice)["body_i18n"]
+    assert isinstance(params.get("minutes"), int) and params["minutes"] >= 45
+    for text in _catalog_text(code, params).values():
+        assert str(params["minutes"]) in text

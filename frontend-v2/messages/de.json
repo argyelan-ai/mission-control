@@ -461,7 +461,8 @@
         "callback_received": "Rückmeldung erhalten",
         "delegated": "Delegiert",
         "clarification_created": "Rückfrage gestellt",
-        "clarification_resolved": "Rückfrage beantwortet"
+        "clarification_resolved": "Rückfrage beantwortet",
+        "operator_notice": "Hinweis"
       },
       "evidenceType": {
         "screenshot": "Screenshots",
