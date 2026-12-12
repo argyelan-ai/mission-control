@@ -120,6 +120,16 @@ async def delete_template(
     await session.commit()
 
 
+def resolve_template_scopes(template: AgentTemplate) -> list[str]:
+    """The scopes an agent made from this template gets: the template's own
+    list, else the defaults for its name (a non-role name means every scope).
+    The one place this is decided, so a check before instantiating sees the
+    same list the agent will get."""
+    from app.scopes import get_default_scopes
+
+    return list(template.scopes) if template.scopes else get_default_scopes(template.name)
+
+
 async def _do_instantiate(
     template: AgentTemplate,
     board_id: uuid.UUID | None,
@@ -136,14 +146,12 @@ async def _do_instantiate(
     """
     from app.auth import generate_agent_token
     from app.routers.agents import _generate_tools_md
-    from app.scopes import get_default_scopes
 
     agent_name = name or template.name
     agent_model = model or template.default_model
     board_id_str = str(board_id) if board_id else None
 
-    # Scopes: Template > default lookup > empty
-    agent_scopes = list(template.scopes or []) if template.scopes else get_default_scopes(template.name)
+    agent_scopes = resolve_template_scopes(template)
 
     raw_token, token_hash = generate_agent_token()
     tools_md = _generate_tools_md(

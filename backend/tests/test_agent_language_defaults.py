@@ -143,7 +143,7 @@ async def test_lead_agent_create_uses_defaults(async_session):
     await async_session.commit()
     await async_session.refresh(lead)
     result = await agent_create_custom(
-        AgentCreateByAgentRequest(name="LangByLead"), BackgroundTasks(), async_session, lead,
+        AgentCreateByAgentRequest(name="LangByLead", scopes=["tasks:read"]), BackgroundTasks(), async_session, lead,
     )
     created_id = result["agent"]["id"] if isinstance(result["agent"], dict) else result["agent"].id
     created = await async_session.get(Agent, uuid.UUID(str(created_id)))

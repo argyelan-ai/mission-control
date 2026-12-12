@@ -57,11 +57,19 @@
  *      · `no-referrer` — asks that the page's requests carry no Referer
  *        header. Chromium keeps to it; in WebKit the page can turn it off
  *        again (see Known limits).
- *      · a CSP: inline code and https: libraries/fonts/images load (many
- *        landing pages use a CDN), the page's own fetch/XHR/WebSocket
+ *      · a CSP: inline code and https: libraries and fonts load (many landing
+ *        pages use a CDN), the page's own fetch/XHR/WebSocket
  *        (`connect-src`) and forms are off, and plain http: (LAN, MC itself)
  *        is never a source. This is defence in depth, not the boundary — the
  *        sandbox is.
+ *      · images: a srcdoc frame also inherits the CSP of the MC page around
+ *        it, and both must pass. Caddy sends `img-src 'self' data: blob:`
+ *        on MC pages (repo `Caddyfile`, so an image in an agent answer
+ *        cannot send data to another host). So in the srcdoc path only
+ *        `data:`/`blob:` images show; https: images stay blank even though
+ *        `HTML_PREVIEW_CSP` lists them. The folder-URL path (above) is its
+ *        own document with its own CSP header and still loads https:
+ *        images.
  *      · the preview guard script (`previewGuard.ts`, the same file the
  *        backend puts in front of every folder page): in the opaque origin
  *        reading `localStorage`, `sessionStorage` or `document.cookie` throws
@@ -97,9 +105,9 @@
  *    own later `<meta name="referrer" content="unsafe-url">` wins over the
  *    guard's no-referrer, and its requests then carry MC's origin as
  *    Referer. Chromium keeps no-referrer.
- *  - Once started, the page loads its https: images, styles, fonts and
- *    frames, so those hosts see that it was opened, when, and from which
- *    address and browser.
+ *  - Once started, the page loads its https: styles, fonts and frames (and
+ *    https: images in the folder-URL path), so those hosts see that it was
+ *    opened, when, and from which address and browser.
  *  - Data the page has can leave: through an allowed https: image, script or
  *    frame URL, or by navigating its own frame. `connect-src 'none'` only
  *    stops the page's own fetch/XHR/WebSocket. Hence the label: what the

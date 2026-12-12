@@ -77,6 +77,7 @@ async def test_spawn_request_board_lead_creates_approval(client):
             "role": "researcher",
             "reason": "Research-Task fuer neues Projekt",
             "ephemeral": True,
+            "scopes": ["knowledge:read", "chat:write"],
         },
     )
 
@@ -115,14 +116,14 @@ async def test_spawn_request_dedupe_by_name(client):
     r1 = await client.post(
         "/api/v1/agent/agents/request-spawn",
         headers={"Authorization": f"Bearer {token}"},
-        json={"name": "DupedName", "role": "developer", "reason": "erste"},
+        json={"name": "DupedName", "role": "developer", "reason": "erste", "scopes": ["tasks:read"]},
     )
     assert r1.status_code == 200
 
     r2 = await client.post(
         "/api/v1/agent/agents/request-spawn",
         headers={"Authorization": f"Bearer {token}"},
-        json={"name": "DupedName", "role": "developer", "reason": "zweite"},
+        json={"name": "DupedName", "role": "developer", "reason": "zweite", "scopes": ["tasks:read"]},
     )
     assert r2.status_code == 409
     assert "race lock" in r2.json()["detail"].lower() or "already" in r2.json()["detail"].lower()
