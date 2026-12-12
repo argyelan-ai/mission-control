@@ -232,10 +232,19 @@ def bridge_calls(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,path", SMUGGLED)
-@pytest.mark.parametrize("role", ["viewer", "admin"])
+@pytest.mark.parametrize("role", ["operator", "admin"])
 async def test_plugin_key_cannot_reach_other_bridge_paths(http, bridge_calls, method, path, role):
     r = await http.request(method, path, headers=_bearer(role))
     assert r.status_code == 400, f"{role} {method} {path} → {r.status_code} {r.text}"
+    assert bridge_calls == [], f"bridge was called: {bridge_calls}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,path", SMUGGLED)
+async def test_viewer_is_refused_before_the_key_check(http, bridge_calls, method, path):
+    """Plugin writes need the operator role: a viewer never gets as far as the key check."""
+    r = await http.request(method, path, headers=_bearer("viewer"))
+    assert r.status_code == 403, f"viewer {method} {path} → {r.status_code} {r.text}"
     assert bridge_calls == [], f"bridge was called: {bridge_calls}"
 
 

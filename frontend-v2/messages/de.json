@@ -1176,6 +1176,7 @@
     "proposedConfig": "Vorgeschlagene Konfiguration",
     "approveInstall": "Genehmigen & installieren",
     "approveUninstall": "Genehmigen & deinstallieren",
+    "installOperatorOnly": "Nur der Operator kann diese Anfrage freigeben.",
     "rejectReasonPlaceholder": "Ablehnungsgrund (optional)",
     "fromAgent": "von {name}",
     "approvePost": "Genehmigen & posten",

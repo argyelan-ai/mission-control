@@ -6,7 +6,7 @@ from pydantic import BaseModel, field_validator
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.auth import require_user
+from app.auth import Role, require_role, require_user
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.agent_language_defaults import apply_language_defaults
@@ -67,7 +67,7 @@ async def list_templates(
 async def create_template(
     payload: TemplateCreate,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     template = AgentTemplate(
         name=payload.name,
@@ -90,7 +90,7 @@ async def update_template(
     template_id: uuid.UUID,
     payload: TemplateUpdate,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     template = await session.get(AgentTemplate, template_id)
     if not template:
@@ -109,7 +109,7 @@ async def update_template(
 async def delete_template(
     template_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     template = await session.get(AgentTemplate, template_id)
     if not template:
@@ -193,7 +193,7 @@ async def instantiate_template(
     body: InstantiateRequest,
     background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """
     Creates an Agent from a Template.

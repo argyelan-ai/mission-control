@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InstallRequestCard } from "../InstallRequestCard";
 import type { Agent, Approval } from "@/lib/types";
+import { useAppStore } from "@/lib/store";
 
 const agentsList = vi.fn<() => Promise<Partial<Agent>[]>>();
 const approvalsResolve = vi.fn();
@@ -54,6 +55,7 @@ function wrap(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  useAppStore.setState({ currentUser: null });
   agentsList.mockReset();
   approvalsResolve.mockReset();
   agentsList.mockResolvedValue([
@@ -287,5 +289,38 @@ describe("InstallRequestCard", () => {
     for (const name of [/approve & install/i, /^reject$/i]) {
       expect(screen.getByRole("button", { name }).className).toContain("min-h-[44px]");
     }
+  });
+
+  describe("role-aware actions", () => {
+    const asRole = (role: string) =>
+      useAppStore.setState({ currentUser: { id: "u1", email: "u@mc.local", name: "U", role } });
+
+    it("a viewer sees no approve/reject buttons, only the operator note", () => {
+      asRole("viewer");
+      const onResolve = vi.fn();
+      wrap(<InstallRequestCard approval={mkApproval()} onResolve={onResolve} />);
+      expect(screen.queryByRole("button", { name: /approve & install/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^reject$/i })).toBeNull();
+      expect(screen.queryByPlaceholderText(/rejection reason/i)).toBeNull();
+      expect(screen.getByTestId("install-operator-only")).toHaveTextContent(
+        "Only the operator can approve this request.",
+      );
+      expect(onResolve).not.toHaveBeenCalled();
+    });
+
+    it.each(["operator", "admin"])("%s keeps both buttons and no note", (role) => {
+      asRole(role);
+      wrap(<InstallRequestCard approval={mkApproval()} onResolve={() => {}} />);
+      expect(screen.getByRole("button", { name: /approve & install/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^reject$/i })).toBeInTheDocument();
+      expect(screen.queryByTestId("install-operator-only")).toBeNull();
+    });
+
+    it("a viewer still sees the result of a decided request", () => {
+      asRole("viewer");
+      wrap(<InstallRequestCard approval={mkApproval({ status: "rejected" })} onResolve={() => {}} />);
+      expect(screen.getByTestId("install-result")).toBeInTheDocument();
+      expect(screen.queryByTestId("install-operator-only")).toBeNull();
+    });
   });
 });
