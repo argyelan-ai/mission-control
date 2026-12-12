@@ -1212,6 +1212,15 @@
     "typeCredentialRead": "Credential access",
     "typeConfigChange": "Config change",
     "typeSpawnAgent": "Create agent",
+    "typePromote": "Start approval",
+    "typeAdrGate": "Decision documents",
+    "typeDependencyZombie": "Dependency stuck",
+    "typeReviewStuck": "Review stuck",
+    "typeLeadEscalation": "Lead not responding",
+    "typeReviewEscalation": "Review escalation",
+    "typeLoopGate": "Loop paused",
+    "typeGroupGate": "Group paused",
+    "typeImportPersona": "Persona import",
     "spawnScopesTitle": "Rights the new agent gets ({count})",
     "spawnScopesMissing": "No explicit rights list. Reject it and ask for one.",
     "journeysFailedCount": "Journey tests failed ({count})",
@@ -6423,6 +6432,7 @@
     "approval_promote_missing_credentials": "Approval needed to start “{task}”: it needs a login, but no credentials were given",
     "promote_manual_wait": "“{task}” waits for you to start it by hand",
     "notice_dependency_zombie": "Dependency stuck: “{task}” waits on “{dep}”",
+    "dependency_zombie_event": "Dependency stuck: “{task}” waits on “{dep}” ({status})",
     "notice_review_stuck": "Review stuck: “{task}” ({reviewer})",
     "notice_lead_escalation": "Escalation stage 2: “{task}” — lead {lead} is not responding",
     "review_stuck_noticed": "Review stuck: “{task}” ({reviewer}) — {minutes} min — notice raised",
@@ -6438,6 +6448,7 @@
       "failed": "failed",
       "blocked": "blocked",
       "unknown": "unknown"
-    }
+    },
+    "unknown": "unknown"
   }
 }

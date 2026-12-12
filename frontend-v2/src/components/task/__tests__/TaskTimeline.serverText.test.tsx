@@ -29,9 +29,10 @@ const BODY_PARAMS = { task: "A", dep: "B", status: "blocked" };
 function words(locale: Locale, code: string, params: Record<string, string | number>): string {
   const raw = (CATALOG[locale].serverText as Record<string, string>)[code];
   const coded = CODED_PARAMS[code] ?? {};
-  const paramWords = CATALOG[locale].serverTextParam as Record<string, Record<string, string>>;
+  const at = (path: string) =>
+    path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], CATALOG[locale]) as string;
   return Object.entries(params).reduce(
-    (s, [k, v]) => s.split(`{${k}}`).join(coded[k] ? paramWords[coded[k]][String(v)] : String(v)),
+    (s, [k, v]) => s.split(`{${k}}`).join(coded[k] ? at(`${coded[k]}.${v}`) : String(v)),
     raw,
   );
 }

@@ -66,15 +66,15 @@ function mk(actionType: string, payload: Record<string, unknown> | null, taskId:
   } as unknown as Approval;
 }
 
-type ParamWords = Record<string, Record<string, string>>;
+function at(locale: Locale, path: string): string {
+  return path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], CATALOG[locale]) as string;
+}
 
 function words(locale: Locale, code: string, params: Record<string, string | number>): string {
   let s = (CATALOG[locale].serverText as Record<string, string>)[code];
   const coded = CODED_PARAMS[code] ?? {};
   for (const [k, v] of Object.entries(params)) {
-    const group = coded[k];
-    const value = group ? (CATALOG[locale].serverTextParam as ParamWords)[group][String(v)] : String(v);
-    s = s.split(`{${k}}`).join(value);
+    s = s.split(`{${k}}`).join(coded[k] ? at(locale, `${coded[k]}.${v}`) : String(v));
   }
   return s;
 }
@@ -104,6 +104,8 @@ describe("approval cards render their words in the UI language", () => {
       const text = container.textContent ?? "";
       expect(text).toContain(words(locale, code, params));
       expect(text).not.toContain(FALLBACK);
+      // The badge names the type in the UI language, never the raw action type.
+      expect(text).not.toContain(type);
     });
   });
 
@@ -190,5 +192,24 @@ describe("approval cards render their words in the UI language", () => {
       />,
     );
     expect(container.textContent).toContain(expected);
+  });
+
+  // The promote policy is a code ("on_plan"); its words are the task form's
+  // existing approval options (PR #1140 review: DE showed the raw code).
+  it.each([
+    ["en", "on_plan", "Approval needed to start “Fix login”: its approval policy is “On plan”"],
+    ["de", "on_plan", "Freigabe nötig, um „Fix login“ zu starten: Freigaberegel „Beim Plan“"], // lang-de-ok: German UI text from de.json
+    ["de", "on_sensitive_action", "Freigaberegel „Bei Risiko“"], // lang-de-ok: German UI text from de.json
+    ["de", "some_future_policy", "Freigaberegel „unbekannt“"], // lang-de-ok: German UI text from de.json
+  ] as const)("the promote card in %s renders policy %s from the catalog", (locale, policy, expected) => {
+    const { container } = renderIn(
+      locale,
+      <ApprovalCard
+        approval={mk("promote_approval", { i18n: { code: "approval_promote_policy", params: { task: "Fix login", policy } } })}
+        onResolve={() => {}}
+      />,
+    );
+    expect(container.textContent).toContain(expected);
+    expect(container.textContent).not.toContain(policy);
   });
 });

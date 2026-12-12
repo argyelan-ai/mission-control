@@ -1113,9 +1113,13 @@ class TaskMonitorMixin:
 
             await emit_event(
                 session, "task.dependency_zombie",
-                f"Zombie-Dependency: '{task.title}' wartet auf '{dep_task.title}' ({dep_status})",
+                f"Dependency stuck: '{task.title}' waits on '{dep_task.title}' ({dep_status})",
                 board_id=task.board_id, task_id=task.id,
                 severity="warning",
+                i18n=(
+                    "dependency_zombie_event",
+                    {"task": task.title, "dep": dep_task.title, "status": dep_status},
+                ),
             )
             logger.warning(
                 "Dependency zombie: '%s' waits on '%s' (status=%s)",

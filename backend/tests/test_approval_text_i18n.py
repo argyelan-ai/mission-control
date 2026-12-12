@@ -402,6 +402,34 @@ async def test_dependency_zombie_notice_is_english_with_a_code(fake_redis):
     _assert_english_notice(_notice_kwargs(notice), "notice_dependency_zombie")
 
 
+async def test_dependency_zombie_event_is_english_with_a_code(fake_redis):
+    """The activity-feed event of a dependency zombie had a German title and
+    no code (PR #1140 review); it now carries ``dependency_zombie_event``."""
+    from unittest.mock import AsyncMock, patch
+
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
+    from app.services.watchdog.core import WatchdogService
+    from tests.conftest import test_engine
+    from tests.test_watchdog_dedup_and_renewal import _naive_utcnow, _setup_chain
+
+    await _setup_chain(upstream_status="failed", upstream_age_minutes=200, with_pending_approval=False)
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        with patch("app.services.watchdog.task_monitor.get_redis", AsyncMock(return_value=fake_redis)), \
+             patch("app.services.watchdog.task_monitor.utcnow", _naive_utcnow), \
+             patch("app.services.watchdog.task_monitor.raise_notice", new_callable=AsyncMock), \
+             patch("app.services.watchdog.task_monitor.emit_event", new_callable=AsyncMock) as emit:
+            await WatchdogService()._check_dependency_zombies(s)
+    events = [c for c in emit.await_args_list if c.args[1] == "task.dependency_zombie"]
+    assert events, "the zombie check emitted no task.dependency_zombie event"
+    title = events[0].args[2]
+    assert not [w for w in _GERMAN if w in title], title
+    code, params = events[0].kwargs["i18n"]
+    assert code == "dependency_zombie_event"
+    assert params["status"] == "failed"
+    _assert_catalog_words(code, params)
+
+
 async def test_lead_escalation_notice_is_english_with_a_code(make_board, make_agent, make_task):
     from datetime import timedelta
     from unittest.mock import AsyncMock, patch

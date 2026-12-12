@@ -37,6 +37,53 @@ export const INSTALL_ACTION_TYPES = new Set([
 
 // labelKey resolves via t() at the render site (inbox.* namespace).
 const APPROVAL_TYPE_CONFIG: Record<string, { labelKey: string; color: string; icon: typeof AlertTriangle }> = {
+  // Types whose words come from a catalog code (services/approval_text.py):
+  // a label too, so the badge never shows the raw action type.
+  promote_approval: {
+    labelKey: "typePromote",
+    color: C.warning,
+    icon: PauseCircle,
+  },
+  adr_gate: {
+    labelKey: "typeAdrGate",
+    color: C.warning,
+    icon: ShieldAlert,
+  },
+  dependency_zombie: {
+    labelKey: "typeDependencyZombie",
+    color: C.warning,
+    icon: AlertTriangle,
+  },
+  review_stuck: {
+    labelKey: "typeReviewStuck",
+    color: C.warning,
+    icon: AlertTriangle,
+  },
+  lead_escalation: {
+    labelKey: "typeLeadEscalation",
+    color: C.warning,
+    icon: AlertTriangle,
+  },
+  review_escalation: {
+    labelKey: "typeReviewEscalation",
+    color: C.warning,
+    icon: AlertTriangle,
+  },
+  loop_gate: {
+    labelKey: "typeLoopGate",
+    color: C.warning,
+    icon: PauseCircle,
+  },
+  group_gate: {
+    labelKey: "typeGroupGate",
+    color: C.warning,
+    icon: PauseCircle,
+  },
+  import_persona: {
+    labelKey: "typeImportPersona",
+    color: C.accent,
+    icon: UserPlus,
+  },
   blocker_decision: {
     labelKey: "typeBlocker",
     color: C.error,
