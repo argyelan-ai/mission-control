@@ -60,7 +60,7 @@ _INSTALL_ACTION_TYPES = frozenset({
 # there (operator_approvals.send_approval callers). Every other kind — an
 # install, an agent creation, an X post, a config change — is refused on
 # those paths and must be decided in MC, where the role is checked and the
-# card shows what it does (a link "approve" on an install card would mark it
+# card shows what it does (a link "approve" on an install card would flag it
 # approved without installing anything).
 MIN_RESOLVE_ROLE = Role.OPERATOR
 CHANNEL_RESOLVABLE_ACTION_TYPES = frozenset({
