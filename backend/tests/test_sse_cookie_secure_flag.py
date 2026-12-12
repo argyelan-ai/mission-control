@@ -2,8 +2,8 @@
 session cookie (follow-up finding from PR #404).
 
 mc_sse_token is NOT an SSE detail — `require_user` (app/auth.py) falls back
-to it for EVERY route when no Bearer header is present, making it a full
-session credential. It must therefore carry `Secure` whenever the request
+to it on stream and MC file routes when no Bearer header is present, so it
+opens the operator's files. It must therefore carry `Secure` whenever the request
 arrived over TLS and must NOT carry it on plain HTTP (localhost / LAN /
 Tailscale-without-TLS), or the browser drops the cookie and locks the user
 out of their own UI.
@@ -97,11 +97,14 @@ async def test_login_over_plain_http_omits_secure_flag(client, login_user):
     cookie = _sse_cookie(resp)
     assert "secure" not in _cookie_parts(cookie), cookie
 
-    # Session stays intact over plain HTTP: the cookie authenticates a
-    # require_user route (full session credential, not SSE-only).
+    # Session stays intact over plain HTTP: the cookie authenticates an MC
+    # file route (since Jarvis plan PR V only streams and file routes accept
+    # it). The reference does not exist: 404 = authenticated, 401 = refused.
+    import uuid
+
     token = cookie.split(";")[0].split("=", 1)[1]
-    me = await client.get(
-        "/api/v1/auth/me", headers={"Cookie": f"mc_sse_token={token}"}
+    ref = await client.get(
+        f"/api/v1/references/{uuid.uuid4()}/download",
+        headers={"Cookie": f"mc_sse_token={token}"},
     )
-    assert me.status_code == 200, me.text
-    assert me.json()["email"] == login_user["email"]
+    assert ref.status_code == 404, ref.text

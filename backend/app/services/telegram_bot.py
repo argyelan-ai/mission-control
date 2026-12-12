@@ -616,6 +616,12 @@ class TelegramBotService:
                     "board first, then unblock again."
                 ),
             )
+        elif resolved == "refused":
+            # Nothing was written; the card stays open in MC.
+            await self.answer_callback_query(
+                callback_id,
+                "This request cannot be decided here. Open Mission Control to decide it.",
+            )
         else:
             await self.answer_callback_query(callback_id, "Already handled.")
 
@@ -633,7 +639,8 @@ class TelegramBotService:
         is no longer reactivatable per task_still_reactivatable —
         run_control is set, e.g. stopped/held; unlike "task_conflict" the
         status hasn't changed, so callers need a distinct message — W2,
-        PR #563 review).
+        PR #563 review), or "refused" (nothing written: this kind is not
+        decided from a chat button, see routers.approvals.resolve_refusal).
         """
         from fastapi import HTTPException
         from sqlmodel.ext.asyncio.session import AsyncSession
@@ -647,10 +654,17 @@ class TelegramBotService:
 
         status = "approved" if action == "approve" else "rejected"
 
+        from app.routers.approvals import resolve_refusal
+
         async with AsyncSession(engine, expire_on_commit=False) as session:
             approval = await session.get(Approval, approval_id)
             if not approval or approval.status != "pending":
                 return "already_resolved"
+            # Same gate as the MC route and the quick-resolve link: the
+            # button stands for the operator only for the kinds MC pushes to
+            # this chat; anything else is decided in MC (Jarvis plan PR V).
+            if resolve_refusal(approval, channel="telegram"):
+                return "refused"
 
             approval.status = status
             approval.resolved_at = utcnow()

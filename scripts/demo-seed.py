@@ -199,6 +199,9 @@ def seed() -> None:
             # auto-provisioning and greet a fresh install with four
             # provision_failed warnings (review finding 2026-08-06).
             "agent_runtime": "manual",
+            # Creating an agent needs an explicit scope list; a demo entry
+            # only ever reads.
+            "scopes": ["tasks:read"],
         })
         agent_ids[name] = agent["id"]
     created = 0

@@ -34,7 +34,9 @@ export function UrlCard({
       onClose={onClose}
       icon={
         // Favicon with link-icon fallback. img-tag is fine here — Next/image
-        // would over-engineer a 16px static asset.
+        // would over-engineer a 16px static asset. Behind MC's Caddy the
+        // page CSP (`img-src 'self' data: blob:`) blocks this external
+        // favicon, so the link icon is what shows there.
         <img
           src={favicon}
           alt=""

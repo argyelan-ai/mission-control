@@ -817,7 +817,7 @@
       ],
       "example": "\"New request: approve?\"",
       "planned_in": "PR E2",
-      "note": "Unknown types already fall back to a generic card with the raw type as label; that fallback stays."
+      "note": "Unknown types already fall back to a generic card with the raw type as label; that fallback stays. Interim: the `spawn_agent` entry in `APPROVAL_TYPE_CONFIG` and its scope-list body (`isSpawn`, approve disabled without a list) are hand-wired; they become this kind's registry entry (card body + approve precondition) when the registry lands."
     },
     {
       "id": "inbox.tab",
@@ -854,7 +854,8 @@
         }
       ],
       "example": "\"Install a building block\" (stage 2)",
-      "registry": "backend/app/verticals/hooks.py"
+      "registry": "backend/app/verticals/hooks.py",
+      "note": "Interim: which kinds a quick-resolve link or Telegram button may decide is a hand-kept set, `CHANNEL_RESOLVABLE_ACTION_TYPES` in backend/app/routers/approvals.py (the kinds MC pushes to those channels). When approval types get a registry it becomes a per-kind field (e.g. `channel_resolvable: bool`, default false) and the set goes away; a new kind pushed to a channel must be added there until then."
     },
     {
       "id": "install.action",
