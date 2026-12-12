@@ -33,19 +33,27 @@ MC_WRITERS = {
 
 
 def _event_writers() -> set[str]:
-    """Files under app/ that write chat events: a call of ``upsert_events``
-    or an ``insert`` into the ``chat_events`` table."""
+    """Files under app/ that write chat events: a call of ``upsert_events``,
+    a ``ChatEvent(...)`` built in code (``session.add``), or any ``insert``
+    in a file that mentions ``ChatEvent`` at all — also the
+    ``table = ChatEvent.__table__; insert(table)`` style, where the call
+    itself does not name the model."""
     found: set[str] = set()
     for path in APP.rglob("*.py"):
-        tree = ast.parse(path.read_text())
+        text = path.read_text()
+        tree = ast.parse(text)
         rel = path.relative_to(APP).as_posix()
+        if rel == "models/chat_record.py":
+            continue  # defines the model, writes nothing
+        names_model = "ChatEvent" in text
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-            if name == "upsert_events" or (
-                name in {"insert", "pg_insert", "sqlite_insert"} and "ChatEvent" in ast.unparse(node)
+            if (
+                name in {"upsert_events", "ChatEvent"}
+                or (name in {"insert", "pg_insert", "sqlite_insert"} and names_model)
             ):
                 found.add(rel)
     return found
@@ -127,3 +135,67 @@ async def test_omp_bridge_move_keeps_switch_and_install_request_rows(host_home, 
 async def _rows(chat_id) -> dict[str, ChatEvent]:
     async with AsyncSession(test_engine) as s:
         return {e.source_key: e for e in (await s.exec(select(ChatEvent).where(ChatEvent.chat_id == chat_id))).all()}
+
+
+async def test_merge_strays_keeps_mc_rows_of_a_stray_from_another_file(host_home, flag_on, make_agent):
+    """Pin race on omp: the default chat recorded the session from omp's own
+    file (with a switch row MC wrote there), the pinned chat holds the
+    bridge's copy. merge_strays drops the copy's transcript rows — they are
+    re-read from the chat's own file — but MC's own rows move over."""
+    from app.services import chat_switch
+
+    agent = await make_agent(name="Omp", slug="omp-m", harness="omp")
+    native = "sess-race"
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        default = await chat_record.ensure_agent_chat(s, agent)
+        second = await chat_record.create_chat(s, SimpleNamespace(id=None), agent, title="Second")
+        second.native_session_id = native
+        s.add(second)
+        common = dict(native_session_id=native, harness="omp", runtime_id=None, model=None, place="host")
+        own = await chat_record.ensure_session(s, second, transcript_path="/x/bridge.jsonl", **common)
+        stray = await chat_record.ensure_session(s, default, transcript_path="/x/native.jsonl", **common)
+        await chat_record.upsert_events(
+            s, default.id, stray.id,
+            [("n1:message:0", {"kind": "message", "role": "user", "text": "hi", "ts": "2026-11-01T10:00:00.000Z"})],
+        )
+        await s.commit()
+        await chat_switch._open_row(
+            s, default, stray,
+            {"kind": "switch", "status": "done", "ts": "2026-11-01T10:00:02.000Z", "path": "model_only"},
+        )
+        await chat_record.merge_strays(s, second)
+        await s.commit()
+        assert own.id
+
+    keys = sorted(await _rows(second.id))
+    assert not any(k.startswith("n1:") for k in keys), "the other file's transcript rows must go"
+    assert [chat_record.is_mc_key(k) for k in keys] == [True], f"MC row lost: {keys}"
+    assert not await _rows(default.id)
+
+
+async def test_transcript_rows_filter_matches_is_mc_key_exactly(host_home, flag_on, make_agent):
+    """The SQL filter and ``is_mc_key`` agree on every backend: case and
+    LIKE wildcards included (SQLite's LIKE ignores case)."""
+    from sqlalchemy import select as sa_select
+
+    agent = await make_agent(name="Omp", slug="omp-k", harness="omp")
+    keys = ["Switch:x", "SWITCH:y", "switch%x", "switch_x", "switchx:1", "switch:a", "install-request:1:ok", "card:z"]
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        chat = await chat_record.ensure_agent_chat(s, agent)
+        row = await chat_record.ensure_session(
+            s, chat, native_session_id="k", harness="omp", runtime_id=None, model=None, place="host",
+            transcript_path=None,
+        )
+        await chat_record.upsert_events(s, chat.id, row.id, [(k, {"kind": "message", "text": k}) for k in keys])
+        await s.commit()
+        table = ChatEvent.__table__
+        kept = {
+            k for (k,) in (
+                await s.execute(
+                    sa_select(table.c.source_key).where(
+                        table.c.chat_id == chat.id, chat_record.transcript_rows(table.c.source_key)
+                    )
+                )
+            ).all()
+        }
+    assert kept == {k for k in keys if not chat_record.is_mc_key(k)}
