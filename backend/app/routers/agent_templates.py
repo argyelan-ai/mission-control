@@ -67,7 +67,7 @@ async def list_templates(
 async def create_template(
     payload: TemplateCreate,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     template = AgentTemplate(
         name=payload.name,
@@ -90,7 +90,7 @@ async def update_template(
     template_id: uuid.UUID,
     payload: TemplateUpdate,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     template = await session.get(AgentTemplate, template_id)
     if not template:
@@ -109,7 +109,7 @@ async def update_template(
 async def delete_template(
     template_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     template = await session.get(AgentTemplate, template_id)
     if not template:
