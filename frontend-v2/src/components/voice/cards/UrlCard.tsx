@@ -41,6 +41,8 @@ export function UrlCard({
 }) {
   const { host, linkable } = parseCardUrl(data.url);
   const displayTitle = title || host || data.url;
+  // Without a title the host already is the headline; do not repeat it.
+  const hostLine = title ? host : null;
 
   const body = (
     <div className="min-w-0 flex-1">
@@ -50,12 +52,12 @@ export function UrlCard({
       >
         {displayTitle}
       </div>
-      {host && (
+      {hostLine && (
         <div
           className="text-[10px] mt-0.5 truncate"
           style={{ color: "var(--color-text-muted)" }}
         >
-          {host}
+          {hostLine}
         </div>
       )}
     </div>
