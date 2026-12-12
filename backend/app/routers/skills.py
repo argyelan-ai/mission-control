@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.auth import require_user
+from app.auth import Role, require_role, require_user
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.activity import emit_event
@@ -152,7 +152,7 @@ async def get_skill_content(
 async def update_skill_content(
     skill_name: str,
     request: "SkillContentUpdateRequest",
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Writes the content of a SKILL.md file (creates it if necessary)."""
     if ".." in skill_name or "/" in skill_name or "\\" in skill_name:
@@ -193,7 +193,7 @@ class SkillContentUpdateRequest(BaseModel):
 async def install_skill(
     skill_name: str,
     body: SkillInstallRequest,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Phase 29: Gateway-proxied endpoint removed."""
     raise HTTPException(status_code=status.HTTP_410_GONE, detail=_GONE_DETAIL)
@@ -203,7 +203,7 @@ async def install_skill(
 async def update_skill(
     skill_name: str,
     body: SkillUpdateRequest,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Phase 29: Gateway-proxied endpoint removed."""
     raise HTTPException(status_code=status.HTTP_410_GONE, detail=_GONE_DETAIL)
@@ -247,7 +247,7 @@ async def update_agent_skills(
     agent_id: str,
     body: AgentSkillsUpdateRequest,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Set the agent skill filter (which skills the agent may use).
 
