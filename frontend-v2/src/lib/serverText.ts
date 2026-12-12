@@ -30,13 +30,31 @@ export function readServerI18n(blob: unknown): ServerI18n | null {
   return { code, params: clean };
 }
 
+/**
+ * Params that hold a code, not words: `{ messageCode: { param: group } }`.
+ * Their words live under `serverTextParam.<group>.<value>`. A value the
+ * catalog does not know (an older row that stored free text, a code newer
+ * than this build) renders `serverTextParam.<group>.unknown` — a neutral
+ * word in the viewer's language, never the raw value.
+ */
+export const CODED_PARAMS: Record<string, Record<string, string>> = {
+  dispatch_escalation_body: { reason: "dispatch_reason" },
+  approval_dependency_zombie: { status: "task_status" },
+};
+
 /** `(blob, fallback) => text`: the catalog words for the blob's code in the
  *  viewer's language, else the backend's fallback text. */
 export function useServerText(): (blob: unknown, fallback: string) => string {
   const t = useTranslations("serverText");
+  const tp = useTranslations("serverTextParam");
   return (blob, fallback) => {
     const msg = readServerI18n(blob);
     if (!msg || !t.has(msg.code)) return fallback;
-    return t(msg.code, msg.params);
+    const params = { ...msg.params };
+    for (const [param, group] of Object.entries(CODED_PARAMS[msg.code] ?? {})) {
+      const key = `${group}.${String(params[param] ?? "")}`;
+      params[param] = tp.has(key) ? tp(key) : tp(`${group}.unknown`);
+    }
+    return t(msg.code, params);
   };
 }

@@ -6427,5 +6427,17 @@
     "notice_lead_escalation": "Eskalation Stufe 2: „{task}“ — Lead {lead} reagiert nicht",
     "review_stuck_noticed": "Prüfung hängt: „{task}“ ({reviewer}) — {minutes} Min. — Hinweis erzeugt",
     "review_stuck_approval": "Prüfung hängt: „{task}“ ({reviewer}) — {minutes} Min. — Freigabe erstellt"
+  },
+  "serverTextParam": {
+    "dispatch_reason": {
+      "no_ack": "keine Bestätigung nach der Zustellung",
+      "never_delivered": "die Aufgabe wurde nie zugestellt",
+      "unknown": "Grund unbekannt"
+    },
+    "task_status": {
+      "failed": "fehlgeschlagen",
+      "blocked": "blockiert",
+      "unknown": "unbekannt"
+    }
   }
 }

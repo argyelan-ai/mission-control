@@ -18,6 +18,7 @@ vi.mock("next-intl", async () => vi.importActual("next-intl"));
 
 const { NextIntlClientProvider } = await vi.importActual<typeof import("next-intl")>("next-intl");
 const { TaskTimeline } = await import("../TaskTimeline");
+const { CODED_PARAMS } = await import("@/lib/serverText");
 
 type Locale = "en" | "de";
 const CATALOG = { en, de } as const;
@@ -27,7 +28,12 @@ const BODY_PARAMS = { task: "A", dep: "B", status: "blocked" };
 
 function words(locale: Locale, code: string, params: Record<string, string | number>): string {
   const raw = (CATALOG[locale].serverText as Record<string, string>)[code];
-  return Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(String(v)), raw);
+  const coded = CODED_PARAMS[code] ?? {};
+  const paramWords = CATALOG[locale].serverTextParam as Record<string, Record<string, string>>;
+  return Object.entries(params).reduce(
+    (s, [k, v]) => s.split(`{${k}}`).join(coded[k] ? paramWords[coded[k]][String(v)] : String(v)),
+    raw,
+  );
 }
 
 function notice(detail: Record<string, unknown>): TaskTimelineEntry {
@@ -107,5 +113,28 @@ describe("a coded activity row without an event label", () => {
     const { container } = renderIn("de", [entry]);
     expect(container.textContent).toContain(words("de", "promote_manual_wait", { task: "A" }));
     expect(container.textContent).not.toContain(entry.title);
+  });
+
+  // A dispatch escalation notice carries its reason as a code (PR #1140
+  // review: the free-text reason put German into EN and English into DE).
+  it.each([
+    ["en", "no_ack", "(no confirmation after delivery)", /nie zugestellt|keine Bestätigung/], // lang-de-ok: German words that must not show in EN
+    ["en", "never_delivered", "(the task was never delivered)", /nie zugestellt|keine Bestätigung/], // lang-de-ok: German words that must not show in EN
+    ["de", "no_ack", "(keine Bestätigung nach der Zustellung)", /no ACK|never delivered|has not responded/], // lang-de-ok: German UI text from de.json
+    ["de", "never_delivered", "(die Aufgabe wurde nie zugestellt)", /no ACK|never delivered|has not responded/], // lang-de-ok: German UI text from de.json
+  ] as const)("%s: the dispatch escalation notice renders reason %s in one language", (locale, reason, expected, foreign) => {
+    const params = { task: "Fix login", agent: "Worker", minutes: 20, reason };
+    const entry = notice({
+      action_type: "dispatch_escalation",
+      title: "Dispatch escalation: 'Fix login' - Worker is not responding",
+      body: "'Fix login' - Worker has not responded for 20 min (no ACK after dispatch). Assign the task by hand or dispatch it again.",
+      i18n: { code: "dispatch_escalation", params: { task: "Fix login", agent: "Worker" } },
+      body_i18n: { code: "dispatch_escalation_body", params },
+    });
+    const { container } = renderIn(locale, [entry]);
+    const text = container.textContent ?? "";
+    expect(text).toContain(expected);
+    expect(text).toContain(words(locale, "dispatch_escalation_body", params));
+    expect(text).not.toMatch(foreign);
   });
 });

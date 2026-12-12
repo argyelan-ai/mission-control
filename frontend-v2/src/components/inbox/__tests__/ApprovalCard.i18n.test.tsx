@@ -17,6 +17,7 @@ vi.mock("next-intl", async () => vi.importActual("next-intl"));
 const { NextIntlClientProvider } = await vi.importActual<typeof import("next-intl")>("next-intl");
 const { ApprovalCard } = await import("../ApprovalCard");
 const { TaskApprovalCard } = await import("@/components/task/detail/TaskApprovalCard");
+const { CODED_PARAMS } = await import("@/lib/serverText");
 
 type Locale = "en" | "de";
 const CATALOG = { en, de } as const;
@@ -53,7 +54,7 @@ const CASES: [string, string, Record<string, string | number>][] = [
   ["import_persona", "approval_import_persona", { user: "admin", name: "Writer", skills: "notes@0123456789ab" }],
   ["import_persona", "approval_import_persona_no_skills", { user: "admin", name: "Writer" }],
   ["comms_continue", "comms_brake", { a: "lead", b: "worker", n: 6 }],
-  ["dispatch_escalation", "dispatch_escalation_body", { task: "Fix login", agent: "worker", minutes: 20, reason: "no ACK" }],
+  ["dispatch_escalation", "dispatch_escalation_body", { task: "Fix login", agent: "worker", minutes: 20, reason: "no_ack" }],
 ];
 
 function mk(actionType: string, payload: Record<string, unknown> | null, taskId: string | null = null): Approval {
@@ -65,9 +66,16 @@ function mk(actionType: string, payload: Record<string, unknown> | null, taskId:
   } as unknown as Approval;
 }
 
+type ParamWords = Record<string, Record<string, string>>;
+
 function words(locale: Locale, code: string, params: Record<string, string | number>): string {
   let s = (CATALOG[locale].serverText as Record<string, string>)[code];
-  for (const [k, v] of Object.entries(params)) s = s.split(`{${k}}`).join(String(v));
+  const coded = CODED_PARAMS[code] ?? {};
+  for (const [k, v] of Object.entries(params)) {
+    const group = coded[k];
+    const value = group ? (CATALOG[locale].serverTextParam as ParamWords)[group][String(v)] : String(v);
+    s = s.split(`{${k}}`).join(value);
+  }
   return s;
 }
 
@@ -130,5 +138,57 @@ describe("approval cards render their words in the UI language", () => {
   it("an old row without a code falls back to the stored description", () => {
     const { container } = renderIn("de", <ApprovalCard approval={mk("dependency_zombie", null)} onResolve={() => {}} />);
     expect(container.textContent).toContain(FALLBACK);
+  });
+
+  // The reason of a dispatch escalation travels as a code; its words come
+  // from `serverTextParam.dispatch_reason` in the viewer's language
+  // (PR #1140 review: a free-text reason showed German in EN and vice versa).
+  const DISPATCH = { task: "Fix login", agent: "Worker", minutes: 20 };
+  it.each([
+    ["en", "no_ack", "“Fix login” — Worker has not responded for 20 min (no confirmation after delivery). Assign the task by hand or send it again."],
+    ["en", "never_delivered", "“Fix login” — Worker has not responded for 20 min (the task was never delivered). Assign the task by hand or send it again."],
+    ["de", "no_ack", "„Fix login“ — Worker reagiert seit 20 Min. nicht (keine Bestätigung nach der Zustellung). Weise die Aufgabe von Hand zu oder stelle sie erneut zu."], // lang-de-ok: German UI text from de.json
+    ["de", "never_delivered", "„Fix login“ — Worker reagiert seit 20 Min. nicht (die Aufgabe wurde nie zugestellt). Weise die Aufgabe von Hand zu oder stelle sie erneut zu."], // lang-de-ok: German UI text from de.json
+  ] as const)("the dispatch escalation in %s renders reason code %s from the catalog", (locale, reason, expected) => {
+    const { container } = renderIn(
+      locale,
+      <ApprovalCard approval={mk("dispatch_escalation", { i18n: { code: "dispatch_escalation_body", params: { ...DISPATCH, reason } } })} onResolve={() => {}} />,
+    );
+    expect(container.textContent).toContain(expected);
+  });
+
+  it("every dispatch reason code has words in both catalogs", () => {
+    expect(Object.keys(de.serverTextParam.dispatch_reason).sort()).toEqual(Object.keys(en.serverTextParam.dispatch_reason).sort());
+    expect(Object.keys(en.serverTextParam.dispatch_reason).sort()).toEqual(["never_delivered", "no_ack", "unknown"]);
+  });
+
+  it.each([
+    ["en", "Dispatch nie zugestellt", "(reason unknown)"], // lang-de-ok: legacy German free text stored by old rows
+    ["en", "no ACK after dispatch", "(reason unknown)"],
+    ["de", "no ACK after dispatch", "(Grund unbekannt)"], // lang-de-ok: German UI text from de.json
+    ["de", "Dispatch nie zugestellt", "(Grund unbekannt)"], // lang-de-ok: legacy German free text stored by old rows
+    ["de", "some_future_code", "(Grund unbekannt)"], // lang-de-ok: German UI text from de.json
+  ] as const)("in %s an old free-text or unknown reason %j renders the neutral %s, never the raw text", (locale, reason, expected) => {
+    const { container } = renderIn(
+      locale,
+      <ApprovalCard approval={mk("dispatch_escalation", { i18n: { code: "dispatch_escalation_body", params: { ...DISPATCH, reason } } })} onResolve={() => {}} />,
+    );
+    expect(container.textContent).toContain(expected);
+    expect(container.textContent).not.toContain(reason);
+  });
+
+  it.each([
+    ["en", "failed", "in status “failed”"],
+    ["de", "failed", "im Status „fehlgeschlagen“"], // lang-de-ok: German UI text from de.json
+    ["de", "blocked", "im Status „blockiert“"], // lang-de-ok: German UI text from de.json
+  ] as const)("the dependency card in %s renders status %s from the catalog", (locale, status, expected) => {
+    const { container } = renderIn(
+      locale,
+      <ApprovalCard
+        approval={mk("dependency_zombie", { i18n: { code: "approval_dependency_zombie", params: { task: "Fix login", dep: "Schema", status } } })}
+        onResolve={() => {}}
+      />,
+    );
+    expect(container.textContent).toContain(expected);
   });
 });

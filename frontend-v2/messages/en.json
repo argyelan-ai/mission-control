@@ -6427,5 +6427,17 @@
     "notice_lead_escalation": "Escalation stage 2: “{task}” — lead {lead} is not responding",
     "review_stuck_noticed": "Review stuck: “{task}” ({reviewer}) — {minutes} min — notice raised",
     "review_stuck_approval": "Review stuck: “{task}” ({reviewer}) — {minutes} min — approval created"
+  },
+  "serverTextParam": {
+    "dispatch_reason": {
+      "no_ack": "no confirmation after delivery",
+      "never_delivered": "the task was never delivered",
+      "unknown": "reason unknown"
+    },
+    "task_status": {
+      "failed": "failed",
+      "blocked": "blocked",
+      "unknown": "unknown"
+    }
   }
 }
