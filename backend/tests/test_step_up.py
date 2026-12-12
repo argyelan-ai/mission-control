@@ -218,8 +218,9 @@ async def test_cookie_or_query_session_is_refused(users, monkeypatch):
     token = create_access_token(str(ADMIN_ID), "admin")
     users.cookies.set("mc_sse_token", token)
     r = await users.post("/api/v1/auth/step-up", json={"password": PASSWORD})
-    assert r.status_code == 403
-    assert _code(r) == "step_up_header_required"
+    # The cookie is no credential on this route at all (only streams and MC
+    # file routes accept it, Jarvis plan PR V).
+    assert r.status_code == 401
     users.cookies.clear()
 
     monkeypatch.setattr(app.config.settings, "allow_query_token_auth", True)

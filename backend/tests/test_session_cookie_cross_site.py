@@ -8,8 +8,9 @@ libraries and fonts), and when MC itself is served over https that includes
 MC's own origin. WebKit (Safari, every iPhone browser) sends MC's
 SameSite=Lax ``mc_sse_token`` cookie on such a sandboxed page's image, script
 and frame requests (measured in Playwright WebKit, 2026-10-21; Chromium does
-not). ``require_user`` falls back to that cookie on every route, so the page
-could call any authenticated GET route as the operator.
+not). ``require_user`` used to fall back to that cookie on every route; since
+Jarvis plan PR V it does so only on stream and MC file routes, which a page
+could still call as the operator.
 
 The browser marks those requests ``Sec-Fetch-Site: cross-site`` (the
 initiator is an opaque origin). MC's own UI is always same-origin. So a
@@ -20,10 +21,15 @@ Fetch-Metadata headers (older browsers, server-side callers) is unchanged.
 """
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from httpx import AsyncClient
 
-ROUTE = "/api/v1/auth/me"  # any require_user GET route
+# An MC file route (the cookie is accepted there). The reference does not
+# exist, so "authenticated" reads as 404 and "refused" as 401.
+ROUTE = f"/api/v1/references/{uuid.uuid4()}/download"
+AUTHENTICATED = 404
 
 
 def _fetch_meta(site: str | None, mode: str | None = None, dest: str | None = None) -> dict:
@@ -88,7 +94,7 @@ async def test_cookie_still_works_where_it_did(cookie_client, site, mode, dest):
 
     resp = await client.get(ROUTE, headers=_fetch_meta(site, mode, dest))
 
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == AUTHENTICATED, resp.text
 
 
 @pytest.mark.asyncio
@@ -111,4 +117,4 @@ async def test_bearer_header_is_unaffected(cookie_client):
         headers={"Authorization": f"Bearer {token}", **_fetch_meta("cross-site", "cors", "empty")},
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == AUTHENTICATED

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select
 
-from app.auth import Role, require_role, require_user
+from app.auth import Role, has_role, require_role, require_user
 from app.config import settings
 from app.database import get_session
 from app.models.approval import Approval
@@ -49,6 +49,60 @@ _INSTALL_ACTION_TYPES = frozenset({
     "install_plugin", "uninstall_plugin",
     "install_mcp", "uninstall_mcp",
 })
+
+
+# ── One resolve gate for all three resolvers (Jarvis plan PR V) ─────────────
+#
+# Resolving a card is the operator's decision. The MC route checks the login
+# role. The quick-resolve link (Telegram/Slack URL button) and the Telegram
+# callback button carry no MC login: they are the operator's own channel, set
+# up by an admin, and stand for the operator ONLY for the kinds MC pushes
+# there (operator_approvals.send_approval callers). Every other kind — an
+# install, an agent creation, an X post, a config change — is refused on
+# those paths and must be decided in MC, where the role is checked and the
+# card shows what it does (a link "approve" on an install card would mark it
+# approved without installing anything).
+MIN_RESOLVE_ROLE = Role.OPERATOR
+CHANNEL_RESOLVABLE_ACTION_TYPES = frozenset({
+    "blocker_decision", "clarification_question", "dispatch_escalation",
+    "lead_escalation", "loop_gate", "group_gate",
+})
+RESOLVE_CHANNELS = frozenset({"mc", "link", "telegram"})
+CHANNEL_REFUSED_DETAIL = (
+    "This request cannot be decided from a link or chat button. "
+    "Open Mission Control to decide it."
+)
+
+
+def resolve_refusal(approval, *, channel: str, user=None) -> str | None:
+    """Why this resolver may NOT resolve this approval, or ``None`` if it may.
+
+    ``channel``: ``mc`` (the MC route, ``user`` = the logged-in user),
+    ``link`` (quick-resolve link) or ``telegram`` (callback button)."""
+    if channel not in RESOLVE_CHANNELS:
+        raise ValueError(f"unknown resolve channel: {channel!r}")
+    if channel == "mc":
+        if user is None or not has_role(user, MIN_RESOLVE_ROLE):
+            return f"Requires {MIN_RESOLVE_ROLE} role or higher"
+        return None
+    if getattr(approval, "action_type", None) not in CHANNEL_RESOLVABLE_ACTION_TYPES:
+        return CHANNEL_REFUSED_DETAIL
+    return None
+
+
+def spawn_scope_problem(payload: dict | None) -> str | None:
+    """An approval that creates an agent must carry an explicit, non-empty
+    list of known scopes — the card shows exactly this list, and an empty
+    list would mean "all scopes" in the agent model."""
+    from app.scopes import ALL_SCOPES
+
+    scopes = (payload or {}).get("scopes")
+    if not isinstance(scopes, list) or not scopes:
+        return "The request has no explicit scope list; reject it and ask for one."
+    unknown = [s for s in scopes if not isinstance(s, str) or s not in ALL_SCOPES]
+    if unknown:
+        return f"The request lists unknown scopes: {', '.join(map(str, unknown))}"
+    return None
 
 
 STOPPED_BLOCKER_DETAIL = (
@@ -351,7 +405,7 @@ async def resolve_approval(
     session: AsyncSession = Depends(get_session),
     # Resolving a card is the operator's decision: viewers may read cards but
     # not resolve them; agent tokens never pass require_user at all.
-    current_user = Depends(require_role(Role.OPERATOR)),
+    current_user = Depends(require_role(MIN_RESOLVE_ROLE)),
 ):
     if payload.status not in ("approved", "rejected"):
         raise HTTPException(status_code=400, detail="Status must be 'approved' or 'rejected'")
@@ -359,11 +413,23 @@ async def resolve_approval(
     approval = await session.get(Approval, approval_id)
     if not approval:
         raise HTTPException(status_code=404, detail="Approval not found")
+    # Same gate as the link and Telegram resolvers (defense in depth: the
+    # dependency above already enforces the role).
+    refusal = resolve_refusal(approval, channel="mc", user=current_user)
+    if refusal:
+        raise HTTPException(status_code=403, detail=refusal)
     if approval.status != "pending":
         raise HTTPException(status_code=400, detail="Approval already resolved")
 
     if payload.status == "approved" and await _blocker_card_is_stopped(session, approval):
         raise HTTPException(status_code=409, detail=STOPPED_BLOCKER_DETAIL)
+
+    # An agent-creating card is approved only with the scope list it shows.
+    # Checked before any write, so a refused approve leaves the card pending.
+    if payload.status == "approved" and approval.action_type == "spawn_agent":
+        problem = spawn_scope_problem(approval.payload)
+        if problem:
+            raise HTTPException(status_code=422, detail=problem)
 
     approval.status = payload.status
     approval.resolved_at = utcnow()
@@ -903,6 +969,10 @@ async def quick_resolve_page(
     approval = await session.get(Approval, approval_id)
     if not approval:
         return _quick_html("Nicht gefunden", "<h1>Approval nicht gefunden</h1>", 404)
+    refusal = resolve_refusal(approval, channel="link")
+    if refusal:
+        return _quick_html("Open Mission Control",
+            f"<h1>Open Mission Control</h1><p>{_html_escape(refusal)}</p>", 403)
     if approval.status != "pending":
         return _quick_html("Bereits erledigt",
             f"<h1>Bereits erledigt</h1><p>Dieser Approval wurde bereits als <b>{approval.status}</b> markiert.</p>")
@@ -955,6 +1025,10 @@ async def quick_resolve_confirm(
     approval = await session.get(Approval, approval_id)
     if not approval:
         return _quick_html("Nicht gefunden", "<h1>Approval nicht gefunden</h1>", 404)
+    refusal = resolve_refusal(approval, channel="link")
+    if refusal:
+        return _quick_html("Open Mission Control",
+            f"<h1>Open Mission Control</h1><p>{_html_escape(refusal)}</p>", 403)
     if approval.status != "pending":
         return _quick_html("Bereits erledigt",
             f"<h1>Bereits erledigt</h1><p>Status: <b>{approval.status}</b></p>")

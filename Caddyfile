@@ -43,6 +43,12 @@
         # deferred (it deletes Server), so a plain line would overwrite theirs.
         # Test: caddy/test_upstream_headers.sh
         ?Referrer-Policy strict-origin-when-cross-origin
+        # Images only from MC itself (plus data:/blob: for previews): an
+        # image in a rendered agent answer must not load from — and so send
+        # data to — another host. `?` again: the HTML preview's folder view
+        # and the bench viewer set their own, stricter or wider, policy.
+        # Test: caddy/test_upstream_headers.sh
+        ?Content-Security-Policy "img-src 'self' data: blob:"
         -Server
     }
 

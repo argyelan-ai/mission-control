@@ -11,6 +11,7 @@ import {
   Image as ImageIcon, ExternalLink, HelpCircle, MessageSquare, PauseCircle,
   KeyRound,
   Settings,
+  UserPlus,
 } from "lucide-react";
 import Link from "next/link";
 import { cn, timeAgo } from "@/lib/utils";
@@ -78,7 +79,63 @@ const APPROVAL_TYPE_CONFIG: Record<string, { labelKey: string; color: string; ic
     color: C.warning,
     icon: Settings,
   },
+  // A lead asks to create a new agent; the card shows its scope list.
+  spawn_agent: {
+    labelKey: "typeSpawnAgent",
+    color: C.warning,
+    icon: UserPlus,
+  },
 };
+
+/** The explicit scope list of an agent-creating card, or null when it has
+ *  none (the backend then refuses the approve: an empty list would mean
+ *  "all scopes"). */
+export function spawnScopes(approval: Approval): string[] | null {
+  if (approval.action_type !== "spawn_agent") return null;
+  const raw = (approval.payload as { scopes?: unknown } | null)?.scopes;
+  if (!Array.isArray(raw)) return null;
+  const scopes = raw.filter((s): s is string => typeof s === "string" && s.length > 0);
+  return scopes.length > 0 ? scopes : null;
+}
+
+/** What the new agent may do — shown in full, monospace, so the operator
+ *  approves exactly this list. */
+function SpawnScopeList({ scopes }: { scopes: string[] | null }) {
+  const t = useTranslations("inbox");
+  if (!scopes) {
+    return (
+      <p
+        data-testid="spawn-scopes-missing"
+        className="mt-3 p-3 rounded-xl text-xs"
+        style={{ backgroundColor: alpha(C.warning, 0.06), border: `1px solid ${alpha(C.warning, 0.15)}`, color: C.textPrimary }}
+      >
+        {t("spawnScopesMissing")}
+      </p>
+    );
+  }
+  return (
+    <div
+      data-testid="spawn-scopes"
+      className="mt-3 p-3 rounded-xl"
+      style={{ backgroundColor: "var(--color-bg-surface)", border: "1px solid var(--color-border)" }}
+    >
+      <p className="text-xs mb-2" style={{ color: C.textMuted }}>
+        {t("spawnScopesTitle", { count: scopes.length })}
+      </p>
+      <ul className="flex flex-wrap gap-2">
+        {scopes.map((scope) => (
+          <li
+            key={scope}
+            className="font-mono text-xs px-2 py-1 rounded-md break-all"
+            style={{ backgroundColor: "var(--color-bg-elevated)", color: C.textPrimary, border: "1px solid var(--color-border)" }}
+          >
+            {scope}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** The session conversation behind a card: the message that triggered it,
  *  or — for the brake card itself — the paused conversation. */
@@ -182,6 +239,10 @@ export function ApprovalCard({ approval, onResolve, loading }: ApprovalCardProps
   }
 
   const isBlocker = approval.action_type === "blocker_decision";
+  const isSpawn = approval.action_type === "spawn_agent";
+  const scopesOfSpawn = spawnScopes(approval);
+  // An agent-creating card without an explicit scope list can only be rejected.
+  const approveBlocked = isSpawn && !scopesOfSpawn;
   const typeConfig = APPROVAL_TYPE_CONFIG[approval.action_type];
   const label = typeConfig ? t(typeConfig.labelKey) : approval.action_type;
   const badgeColor = typeConfig?.color ?? C.textDim;
@@ -249,6 +310,8 @@ export function ApprovalCard({ approval, onResolve, loading }: ApprovalCardProps
             </div>
 
             <TriggerLine approval={approval} />
+
+            {isSpawn && <SpawnScopeList scopes={scopesOfSpawn} />}
 
             {/* Blocker details */}
             {isBlocker && approval.payload && (() => {
@@ -390,7 +453,7 @@ export function ApprovalCard({ approval, onResolve, loading }: ApprovalCardProps
         >
           <button
             onClick={() => onResolve("approved", note || undefined)}
-            disabled={loading}
+            disabled={loading || approveBlocked}
             className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl cursor-pointer transition-all disabled:opacity-50"
             style={{
               backgroundColor: alpha(C.online, 0.12),

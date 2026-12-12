@@ -22,6 +22,9 @@
 #             Sabotage: drop the `?` in front of Referrer-Policy.
 #   default : a backend answer without the header still gets
 #             strict-origin-when-cross-origin. Sabotage: delete the line.
+#   csp     : a backend answer without a CSP gets
+#             `img-src 'self' data: blob:`; the folder view keeps the
+#             backend's own CSP. Sabotage: delete the line / drop the `?`.
 #   redact  : a client that hangs up mid-download (a media player after its
 #             first GET, a preview closed while loading) makes the proxy log
 #             "aborting with incomplete response" with the request URI and
@@ -68,6 +71,7 @@ cat >"$TMP/Caddyfile.backend" <<'STUB'
 :8000 {
 	@view path /api/v1/deliverable-view/*
 	header @view Referrer-Policy no-referrer
+	header @view Content-Security-Policy "default-src 'none'"
 	@big path */big.bin
 	handle @big {
 		root * /srv
@@ -114,6 +118,12 @@ start_caddy() {
 referrer() {
     curl -sk -o /dev/null -D - --resolve "mc-test.invalid:$PORT:127.0.0.1" "$SCHEME://$HOST:$PORT$1" \
         | tr -d '\r' | awk 'tolower($1)=="referrer-policy:"{print $2}' | paste -sd, -
+}
+
+# csp PATH → the Content-Security-Policy value(s), one per line
+csp() {
+    curl -sk -o /dev/null -D - --resolve "mc-test.invalid:$PORT:127.0.0.1" "$SCHEME://$HOST:$PORT$1" \
+        | tr -d '\r' | awk 'tolower($1)=="content-security-policy:"{sub(/^[^:]*: */,""); print}' | paste -sd, -
 }
 
 # Stand-ins for credentials. Each one must never show up in Caddy's log.
@@ -163,6 +173,10 @@ run_cases() {
         "$(referrer /api/v1/deliverable-view/tok/index.html)" no-referrer
     expect "default: other answers get strict-origin-when-cross-origin" \
         "$(referrer /api/v1/tasks)" strict-origin-when-cross-origin
+    expect "csp: answers without a CSP get the image allowlist" \
+        "$(csp /api/v1/tasks)" "img-src 'self' data: blob:"
+    expect "csp: the folder view keeps the backend's own CSP" \
+        "$(csp /api/v1/deliverable-view/tok/index.html)" "default-src 'none'"
     redaction
 }
 
