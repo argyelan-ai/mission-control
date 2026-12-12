@@ -27,10 +27,11 @@ import time
 import uuid
 from datetime import datetime, timezone
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from jose import jwt
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from app.auth import require_agent, require_user
 from app.models.user import User
@@ -263,6 +264,30 @@ class VoiceDisplayCard(BaseModel):
         if len(json.dumps(v)) > 4096:
             raise ValueError("data payload exceeds 4KB")
         return v
+
+    @model_validator(mode="after")
+    def _validate_url_card(self) -> "VoiceDisplayCard":
+        """A url card opens a link on the operator's device: https only.
+
+        Rejects http, javascript:, data:, protocol-relative and host-less URLs
+        with 422 before anything is published. The ``domain`` shown on the
+        card is overwritten with the host parsed from the URL, so a sender
+        cannot claim a different site than the link really opens.
+        """
+        if self.kind != "url":
+            return self
+        url = self.data.get("url")
+        if not isinstance(url, str):
+            raise ValueError("url card needs data.url as a string")
+        try:
+            parts = urlsplit(url.strip())
+            host = parts.hostname
+        except ValueError as exc:
+            raise ValueError("url card needs a valid https URL") from exc
+        if parts.scheme.lower() != "https" or not host:
+            raise ValueError("url card only accepts absolute https URLs")
+        self.data = {**self.data, "url": url.strip(), "domain": host}
+        return self
 
 
 @router.post(

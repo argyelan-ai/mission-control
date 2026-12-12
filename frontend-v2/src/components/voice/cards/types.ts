@@ -18,6 +18,7 @@ export type MemoryCardData = {
 
 export type UrlCardData = {
   url: string;
+  /** Informational only; the card always shows the host parsed from `url`. */
   domain?: string | null;
 };
 
