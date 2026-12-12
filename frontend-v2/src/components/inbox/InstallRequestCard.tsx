@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { useAppStore } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
 import type { Agent, Approval, InstallApprovalPayload as BasePayload } from "@/lib/types";
+import { mayShowAction } from "@/lib/roles";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -203,17 +204,6 @@ function InstallResult({ approval, payload }: { approval: Approval; payload: Ins
   );
 }
 
-/** Roles that may resolve an install request (backend: PATCH /approvals/{id}
- *  requires operator or higher). An unknown or missing role keeps the
- *  buttons — the backend stays the gate and answers 403 if it disagrees. */
-const RESOLVER_ROLES = new Set(["operator", "admin"]);
-const KNOWN_ROLES = new Set(["viewer", "operator", "admin"]);
-
-function canResolve(role: string | undefined): boolean {
-  if (!role || !KNOWN_ROLES.has(role)) return true;
-  return RESOLVER_ROLES.has(role);
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function InstallRequestCard({ approval, onResolve, loading }: Props) {
@@ -222,7 +212,8 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
   const payload = approval.payload as InstallApprovalPayload | null;
   const [rejectReason, setRejectReason] = useState("");
   const role = useAppStore((st) => st.currentUser?.role);
-  const mayResolve = canResolve(role);
+  // Backend: PATCH /approvals/{id} requires operator or higher.
+  const mayResolve = mayShowAction(role, "operator");
   // Same key as the other full agent lists (command palette, skills page):
   // usually a cache hit, one small fetch otherwise.
   const { data: agents } = useQuery({
