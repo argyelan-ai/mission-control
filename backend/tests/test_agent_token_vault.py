@@ -30,7 +30,7 @@ async def _vault_token(async_session, slug: str) -> str | None:
 async def test_create_agent_writes_token_to_vault(auth_client, async_session):
     resp = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "VaultBot", "agent_runtime": "cli-bridge"},
+        json={"scopes": ["tasks:read"], "name": "VaultBot", "agent_runtime": "cli-bridge"},
     )
     assert resp.status_code == 201, resp.text
     raw_token = resp.json()["token"]
@@ -44,7 +44,7 @@ async def test_bootstrap_delivers_token_after_create(auth_client, async_session)
     """End-to-end: the container bootstrap path finds the fresh token."""
     resp = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "BootBot", "agent_runtime": "cli-bridge"},
+        json={"scopes": ["tasks:read"], "name": "BootBot", "agent_runtime": "cli-bridge"},
     )
     assert resp.status_code == 201, resp.text
     raw_token = resp.json()["token"]
@@ -58,7 +58,7 @@ async def test_bootstrap_delivers_token_after_create(auth_client, async_session)
 async def test_reset_token_rotates_vault_secret(auth_client, async_session):
     created = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "RotateBot", "agent_runtime": "cli-bridge"},
+        json={"scopes": ["tasks:read"], "name": "RotateBot", "agent_runtime": "cli-bridge"},
     )
     agent_id = created.json()["id"]
     old_token = created.json()["token"]

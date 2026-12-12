@@ -97,7 +97,7 @@ async def test_endpoint_does_not_shadow_generic_user_setting(auth_client):
 @pytest.mark.asyncio
 async def test_create_agent_endpoint_uses_defaults(auth_client, async_session):
     await _set_german(async_session)
-    resp = await auth_client.post("/api/v1/agents", json={"name": "LangCreate"})
+    resp = await auth_client.post("/api/v1/agents", json={"scopes": ["tasks:read"], "name": "LangCreate"})
     assert resp.status_code == 201, resp.text
     agent_id = uuid.UUID(resp.json()["agent"]["id"] if "agent" in resp.json() else resp.json()["id"])
     async_session.expire_all()

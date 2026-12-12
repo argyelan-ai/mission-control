@@ -86,6 +86,40 @@ def _cookie_allowed(request: Request) -> bool:
     return mode == "navigate" and dest == "document"
 
 
+# Routes the HttpOnly session cookie may authenticate. A browser element
+# (<img>, <a href>, <video>) cannot send the Authorization header, so MC's
+# own file routes keep the cookie, and so do live streams (EventSource
+# normally uses a single-use ticket; the cookie is the same-origin
+# fallback). Every other route needs the bearer header: an <img> in a
+# rendered agent answer must not be able to call an operator route
+# (Jarvis plan PR V). The match is on the route TEMPLATE the router
+# resolved, never on the raw URL, and only for GET/HEAD.
+# Guard: tests/test_operator_gates_pr_v.py (every entry is a real GET route).
+COOKIE_FILE_ROUTES = frozenset({
+    "/api/v1/files/content",
+    "/api/v1/knowledge/{entry_id}/attachments/{filename}",
+    "/api/v1/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/image",
+    "/api/v1/boards/{board_id}/tasks/{task_id}/deliverables/{deliverable_id}/file",
+    "/api/v1/boards/{board_id}/tasks/{task_id}/workspace/content",
+    "/api/v1/references/{reference_id}/download",
+    "/api/v1/vault/attachment/{deliverable_id}",
+    "/api/v1/agents/{agent_id}/chat/media/{media_id}",
+})
+_COOKIE_METHODS = frozenset({"GET", "HEAD"})
+
+
+def _cookie_route_allowed(request: Request) -> bool:
+    """May the session cookie authenticate THIS route? Only a GET/HEAD on a
+    live stream (template ends in ``/stream``) or an MC file route."""
+    if (getattr(request, "method", "") or "").upper() not in _COOKIE_METHODS:
+        return False
+    scope = getattr(request, "scope", None) or {}
+    path = getattr(scope.get("route"), "path", None)
+    if not isinstance(path, str) or not path:
+        return False
+    return path in COOKIE_FILE_ROUTES or path.endswith("/stream")
+
+
 def create_access_token(
     user_id: str,
     role: str,
@@ -348,8 +382,9 @@ async def _authenticate_user(
     # Credential sources, in order: Authorization header, single-use stream
     # ticket (?ticket=, SSE/WS only), the legacy ?token= query JWT (only with
     # ALLOW_QUERY_TOKEN_AUTH — it leaks into every log that records URLs),
-    # and finally the HttpOnly SSE cookie (never for a cross-site
-    # subrequest, see _cookie_allowed).
+    # and finally the HttpOnly session cookie — only on streams and MC file
+    # routes (see _cookie_route_allowed), never for a cross-site subrequest
+    # (see _cookie_allowed).
     raw_token: str | None = None
     jwt_method = AUTH_BEARER_JWT
     if credentials:
@@ -361,7 +396,7 @@ async def _authenticate_user(
     elif token and settings.allow_query_token_auth:
         raw_token = token
         jwt_method = AUTH_QUERY_JWT
-    elif _cookie_allowed(request):
+    elif _cookie_route_allowed(request) and _cookie_allowed(request):
         raw_token = request.cookies.get("mc_sse_token")
         jwt_method = AUTH_COOKIE_JWT
 

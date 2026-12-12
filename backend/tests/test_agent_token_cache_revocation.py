@@ -125,7 +125,7 @@ async def test_reset_token_route_locks_the_old_token_out_at_once(auth_client):
     """End to end: create → use (cached) → reset → the old token gets 401."""
     created = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "ResetBot", "agent_runtime": "manual"},
+        json={"scopes": ["tasks:read"], "name": "ResetBot", "agent_runtime": "manual"},
     )
     assert created.status_code == 201, created.text
     agent_id = created.json()["id"]

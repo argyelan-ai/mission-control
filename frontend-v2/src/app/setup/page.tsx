@@ -236,6 +236,9 @@ export default function SetupWizardPage() {
           board_id: board.id,
           is_board_lead: isLead,
           agent_runtime: "manual",
+          // Creating an agent needs an explicit scope list; a demo entry
+          // only ever reads.
+          scopes: ["tasks:read"],
         });
         agentIds[name] = agent.id;
       }
