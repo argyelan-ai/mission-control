@@ -60,7 +60,7 @@ scopes=["tasks:read", "tasks:write", "heartbeat"],
             with patch("app.services.activity.broadcast", new_callable=AsyncMock):
                 async with AsyncSession(test_engine, expire_on_commit=False) as s:
                     await task_runner._create_dispatch_approval(
-                        s, await s.get(Task, task.id), agent, 20.0, "kein ACK nach Dispatch",  # lang-de-ok: German reason text as data
+                        s, await s.get(Task, task.id), agent, 20.0, "no_ack",
                     )
 
     # Approval was created
@@ -78,7 +78,7 @@ scopes=["tasks:read", "tasks:write", "heartbeat"],
     assert call["agent_name"] == "Sparky"
     assert call["task_title"] == task.title
     assert "20min" in call["blocker_comment"] or "20 min" in call["blocker_comment"].lower()
-    assert "kein ACK" in call["blocker_comment"]  # lang-de-ok: German reason text as data
+    assert "(no ACK after dispatch)" in call["blocker_comment"]
 
 
 @pytest.mark.asyncio
@@ -113,7 +113,7 @@ scopes=["tasks:read", "tasks:write"],
                 async with AsyncSession(test_engine, expire_on_commit=False) as s:
                     # MUST NOT raise
                     await task_runner._create_dispatch_approval(
-                        s, await s.get(Task, task.id), agent, 20.0, "kein ACK",  # lang-de-ok: German reason text as data
+                        s, await s.get(Task, task.id), agent, 20.0, "no_ack",
                     )
 
     async with AsyncSession(test_engine, expire_on_commit=False) as s:

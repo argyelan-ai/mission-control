@@ -35,6 +35,7 @@ from app.models.agent import Agent
 from app.models.approval import Approval
 from app.models.task import Task, TaskComment
 from app.redis_client import get_redis
+from app.services import approval_text
 from app.services.activity import emit_event
 from app.utils import utcnow
 
@@ -212,7 +213,7 @@ async def escalate_blocker_to_operator(
         blocker_payload = await _payload_from_comments(session, task)
 
     agent = await session.get(Agent, task.assigned_agent_id) if task.assigned_agent_id else None
-    agent_name = agent.name if agent else "unbekannt"
+    agent_name = agent.name if agent else "unknown"
 
     # Enrich with lead context: what did the lead comment during the triage?
     if lead_context:
@@ -240,13 +241,17 @@ async def escalate_blocker_to_operator(
     if agent:
         blocker_payload.setdefault("blocked_agent_id", str(agent.id))
         blocker_payload.setdefault("blocked_agent_name", agent.name)
+    blocker_payload["i18n"] = approval_text.blocker_decision(
+        str(blocker_payload.get("blocked_agent_name") or ""),
+        str(blocker_payload.get("task_title") or task.title),
+    )
 
     approval = Approval(
         board_id=task.board_id,
         task_id=task.id,
         agent_id=task.assigned_agent_id,
         action_type="blocker_decision",
-        description=f"{agent_name} ist blockiert bei \"{task.title}\"",
+        description=f"{agent_name} is blocked on \"{task.title}\"",
         payload=blocker_payload,
         expires_at=utcnow() + timedelta(hours=24),
     )

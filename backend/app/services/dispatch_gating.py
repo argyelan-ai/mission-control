@@ -1,15 +1,17 @@
 """Pre-Dispatch Gating + Promote Orchestrator.
 
 Phase 1: Central promote logic (promote_task_to_ready)
-Phase 4A: Systemic promote decision (evaluate_promote_decision, process_planned_tasks)
+Phase 4A: Systemic promote decision (promote_decision, process_planned_tasks)
 """
 import logging
+from typing import Any, NamedTuple
+
 from fastapi import HTTPException
 from sqlalchemy import update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.task import Task, TaskDependency
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.utils import utcnow
 
 logger = logging.getLogger("mc.dispatch_gating")
@@ -155,10 +157,36 @@ def is_executable_work_item(
     return has_parent or not creator_is_board_lead
 
 
+class PromoteReason(NamedTuple):
+    """Why ``promote_decision`` decided as it did.
+
+    ``text`` is the English sentence for logs, the approval description and
+    Telegram/Slack. ``code`` + ``params`` are the approval card's words
+    (``serverText.<code>`` in the UI catalogs); only NEEDS_APPROVAL reasons
+    reach a card, so only they carry a code."""
+
+    text: str
+    code: str | None = None
+    params: dict = {}
+
+
+def _reason(text: str, code: str | None = None, **params: Any) -> PromoteReason:
+    return PromoteReason(text, code, params)
+
+
 def evaluate_promote_decision(
     task: Task,
     parent_task: Task | None = None,
 ) -> tuple[str, str]:
+    """``promote_decision`` with the reason as its English sentence."""
+    decision, reason = promote_decision(task, parent_task)
+    return decision, reason.text
+
+
+def promote_decision(
+    task: Task,
+    parent_task: Task | None = None,
+) -> tuple[str, PromoteReason]:
     """Evaluate whether a planned child-task should be auto-promoted,
     needs approval, or should wait for manual action.
 
@@ -206,20 +234,25 @@ def evaluate_promote_decision(
 
     # 1. Explicit manual hold (highest priority)
     if autonomy in ("manual_dispatch_required", "advise_only", "draft_only"):
-        return MANUAL_WAIT, f"autonomy_level={autonomy}"
+        return MANUAL_WAIT, _reason(f"autonomy_level={autonomy}")
 
     # 2. Explicit approval policy
     if approval in ("on_plan", "on_execution", "on_sensitive_action", "always"):
-        return NEEDS_APPROVAL, f"approval_policy={approval}"
+        return NEEDS_APPROVAL, _reason(
+            f"approval_policy={approval}", "approval_promote_policy", policy=approval,
+        )
 
     # 3. High-risk tags — always approval regardless of credentials
     risky_tags = task_tags & HIGH_RISK_TAGS
     if risky_tags:
-        return NEEDS_APPROVAL, f"high-risk tags: {', '.join(sorted(risky_tags))}"
+        tags = ", ".join(sorted(risky_tags))
+        return NEEDS_APPROVAL, _reason(f"high-risk tags: {tags}", "approval_promote_risky_tags", tags=tags)
 
     # 4. Mixed request_kind from parent → conservative
     if parent_kind == "mixed":
-        return NEEDS_APPROVAL, "parent request_kind=mixed (unclear scope)"
+        return NEEDS_APPROVAL, _reason(
+            "parent request_kind=mixed (unclear scope)", "approval_promote_mixed_parent",
+        )
 
     # 5. Credential/auth check — existing credentials = operator consent
     # If credentials were deliberately stored on the task or root,
@@ -239,26 +272,34 @@ def evaluate_promote_decision(
             # Credentials present = operator has deliberately given them for this scope.
             # credential_bound tasks with deliberate credentials → direct auto-promote.
             if delegation == "credential_bound":
-                return AUTO_PROMOTE, "credential_bound + credentials present (operator consent)"
+                return AUTO_PROMOTE, _reason("credential_bound + credentials present (operator consent)")
         else:
-            return NEEDS_APPROVAL, "credentials/auth required but no credentials provided"
+            return NEEDS_APPROVAL, _reason(
+                "credentials/auth required but no credentials provided",
+                "approval_promote_missing_credentials",
+            )
 
     # 7. Explicit execute intent → auto-promote
     if autonomy == "execute_low_risk":
-        return AUTO_PROMOTE, "autonomy_level=execute_low_risk"
+        return AUTO_PROMOTE, _reason("autonomy_level=execute_low_risk")
 
     if autonomy == "execute_with_approval_on_risk":
-        return AUTO_PROMOTE, "autonomy_level=execute_with_approval_on_risk (no risk signals)"
+        return AUTO_PROMOTE, _reason("autonomy_level=execute_with_approval_on_risk (no risk signals)")
 
     # 8. Null/unset autonomy: check if delegation_type gives enough signal
     if delegation in ("code_change", "review") and not auth and not browser:
         # Simple code change or review without special requirements
         # Still conservative: only auto-promote if approval_policy is explicitly "never"
         if approval == "never":
-            return AUTO_PROMOTE, "approval_policy=never + simple delegation"
+            return AUTO_PROMOTE, _reason("approval_policy=never + simple delegation")
 
     # 9. Default: manual wait for insufficient classification
-    return MANUAL_WAIT, "insufficient classification — manual promote required"
+    return MANUAL_WAIT, _reason("insufficient classification — manual promote required")
+
+
+def _promote_i18n(task_title: str, reason: PromoteReason) -> dict:
+    """Card words for a promote approval (see services/approval_text.py)."""
+    return i18n_payload(reason.code or "approval_promote", {"task": task_title, **reason.params})
 
 
 async def process_planned_tasks(session: AsyncSession) -> dict:
@@ -332,7 +373,8 @@ async def process_planned_tasks(session: AsyncSession) -> dict:
                         task.title[:40],
                     )
 
-        decision, reason = evaluate_promote_decision(task, parent_task=parent)
+        decision, promote_reason = promote_decision(task, parent_task=parent)
+        reason = promote_reason.text
 
         if decision == AUTO_PROMOTE:
             try:
@@ -359,12 +401,14 @@ async def process_planned_tasks(session: AsyncSession) -> dict:
                 )
             )
             if not existing.first():
+                card = _promote_i18n(task.title, promote_reason)
                 approval = Approval(
                     board_id=task.board_id,
                     task_id=task.id,
                     agent_id=task.assigned_agent_id,
                     action_type="promote_approval",
-                    description=f"Freigabe noetig: '{task.title}' — {reason}",
+                    description=f"Approval needed: '{task.title}' — {reason}",
+                    payload={"reason": reason, "i18n": card},
                     status="pending",
                 )
                 session.add(approval)
@@ -372,8 +416,9 @@ async def process_planned_tasks(session: AsyncSession) -> dict:
 
                 await emit_event(
                     session, "task.promote_approval_required",
-                    f"Freigabe noetig fuer '{task.title}': {reason}",
+                    f"Approval needed for '{task.title}': {reason}",
                     severity="info",
+                    i18n=(card["code"], card["params"]),
                     task_id=task.id,
                     board_id=task.board_id,
                 )
@@ -394,8 +439,9 @@ async def process_planned_tasks(session: AsyncSession) -> dict:
                     await redis.set(dedup_key, "1", ex=3600)  # 1h TTL
                     await emit_event(
                         session, "task.promote_manual_wait",
-                        f"Task '{task.title}' wartet auf manuelle Freigabe: {reason}",
+                        f"Task '{task.title}' waits for a manual promote: {reason}",
                         severity="info",
+                        i18n=("promote_manual_wait", {"task": task.title}),
                         task_id=task.id,
                         board_id=task.board_id,
                     )

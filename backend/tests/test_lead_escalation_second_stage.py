@@ -150,7 +150,7 @@ async def test_unanswered_watchdog_notify_escalates_once(
 
     escalations = await _comments(task.id, "lead_escalated_notify")
     assert len(escalations) == 1, "exactly one escalation, no stack"
-    assert "ESKALATION STUFE 2" in escalations[0].content
+    assert "ESCALATION STAGE 2" in escalations[0].content
     assert lead.name in escalations[0].content
     approvals = await _approvals(task.id, "lead_escalation")
     assert len(approvals) == 1

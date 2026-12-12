@@ -58,12 +58,13 @@ def _trigger_id_of(card: Approval) -> str | None:
 
 # rule: R-comms-credential-brake - no credential read straight after a cross-agent message
 async def guard_credential_read(
-    session: AsyncSession, agent: Agent, *, target: str, label: str
+    session: AsyncSession, agent: Agent, *, target: str, label: str, name: str | None = None
 ) -> None:
     """Return when the read may be served; raise HTTPException otherwise.
 
     `target` is a credential id (str), ``"list"`` or ``"deploy"``; `label`
-    is what the operator reads on the card (never a secret)."""
+    is the English fallback the card shows (never a secret); `name` is the
+    credential's name, so the web card can name it in the viewer's language."""
     now = utcnow()
     message = await comms_send.trigger_message(session, agent.id, now)
     if message is None:
@@ -101,7 +102,9 @@ async def guard_credential_read(
             session.add(card)
             await session.commit()
     else:
-        card = await _raise_card(session, agent, target=target, label=label, trigger=trigger)
+        card = await _raise_card(
+            session, agent, target=target, label=label, trigger=trigger, name=name
+        )
 
     raise HTTPException(
         status_code=409,
@@ -114,8 +117,26 @@ async def guard_credential_read(
     )
 
 
+def _card_i18n(agent: Agent, *, target: str, name: str | None, sender: str) -> dict:
+    """Card words as code + params (see services/approval_text.py)."""
+    from app.services.activity import i18n_payload
+
+    params = {
+        "agent": agent.name, "sender": sender,
+        "minutes": int(GRANT_WINDOW.total_seconds() // 60),
+    }
+    if target == TARGET_LIST:
+        return i18n_payload("approval_credential_read_list", params)
+    if target == TARGET_DEPLOY:
+        return i18n_payload("approval_credential_read_deploy", params)
+    if name:
+        return i18n_payload("approval_credential_read_named", {**params, "name": name})
+    return i18n_payload("approval_credential_read", params)
+
+
 async def _raise_card(
-    session: AsyncSession, agent: Agent, *, target: str, label: str, trigger: dict
+    session: AsyncSession, agent: Agent, *, target: str, label: str, trigger: dict,
+    name: str | None = None,
 ) -> Approval:
     from app.services import activity
 
@@ -127,7 +148,10 @@ async def _raise_card(
             f"{agent.name} wants to read {label} shortly after a message from {sender}. "
             f"Allow it for {int(GRANT_WINDOW.total_seconds() // 60)} minutes?"
         ),
-        payload={"target": target, "label": label, "triggered_by": trigger},
+        payload={
+            "target": target, "label": label, "triggered_by": trigger,
+            "i18n": _card_i18n(agent, target=target, name=name, sender=trigger.get("from") or "—"),
+        },
     )
     session.add(card)
     await session.flush()

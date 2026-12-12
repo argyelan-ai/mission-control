@@ -58,6 +58,20 @@ logger = logging.getLogger("mc.task_runner")
 # Thresholds (in minutes)
 DISPATCH_PENDING_WARN_MINUTES = 5     # Dispatch not successful (no dispatched_at)
 DISPATCH_PENDING_TIMEOUT_MINUTES = 15 # Pending dispatch → re-assign
+
+# Why a dispatch escalation fired, as a code. The UI renders the reason from
+# its catalog (``serverTextParam.dispatch_reason.<code>``) in the viewer's
+# language; the English text here is the fallback for Telegram, the stored
+# description and logs. A free-text reason must never reach the card params:
+# it would show one language inside the other (PR #1140 review).
+DISPATCH_REASON_NO_ACK = "no_ack"
+DISPATCH_REASON_NEVER_DELIVERED = "never_delivered"
+DISPATCH_REASON_UNKNOWN = "unknown"
+DISPATCH_REASON_TEXT = {
+    DISPATCH_REASON_NO_ACK: "no ACK after dispatch",
+    DISPATCH_REASON_NEVER_DELIVERED: "dispatch never delivered",
+    DISPATCH_REASON_UNKNOWN: "unknown reason",
+}
 # ACK_TIMEOUT_MINUTES was replaced by per-runtime lookup (REL-05).
 # See AGENT_RUNTIME_ACK_TIMEOUTS + _get_ack_timeout_minutes further below.
 STALE_PROGRESS_MINUTES = 60          # Default when role is unknown
@@ -896,7 +910,7 @@ class TaskRunnerService:
 
         # Create an approval instead of auto-reassigning
         escalation_kind = await self._create_dispatch_approval(
-            session, task, agent, minutes_since_dispatch, "no ACK after dispatch"
+            session, task, agent, minutes_since_dispatch, DISPATCH_REASON_NO_ACK
         )
         await redis.set(ack_check_key, "1", ex=86400)  # 24h cooldown
 
@@ -1208,7 +1222,8 @@ class TaskRunnerService:
         if minutes_since_assigned >= DISPATCH_PENDING_TIMEOUT_MINUTES:
             # Pending too long → create an approval instead of auto-reassigning
             await self._create_dispatch_approval(
-                session, task, agent, minutes_since_assigned, "Dispatch nie zugestellt"
+                session, task, agent, minutes_since_assigned,
+                DISPATCH_REASON_NEVER_DELIVERED,
             )
             await redis.set(pending_key, "1", ex=86400)  # 24h cooldown
         else:
@@ -1225,9 +1240,13 @@ class TaskRunnerService:
 
     async def _create_dispatch_approval(
         self, session: AsyncSession, task: Task, agent: Agent,
-        minutes_waiting: float, reason: str,
+        minutes_waiting: float, reason_code: str,
     ) -> str:
         """Create an escalation for the operator — they decide what happens next.
+
+        ``reason_code`` is one of ``DISPATCH_REASON_TEXT`` (never free text).
+        The card params carry the code; an unknown value is stored as
+        ``"unknown"`` so no foreign prose can reach the UI.
 
         Returns which escalation kind was created: "notice" (notice-only
         path) or "approval" (classic Approval row) — callers use it for
@@ -1242,6 +1261,14 @@ class TaskRunnerService:
         Telegram is the operator's push channel with high action-required value.
         """
         from app.config import settings
+
+        if reason_code not in DISPATCH_REASON_TEXT:
+            logger.warning(
+                "dispatch escalation with unknown reason code %r — stored as 'unknown'",
+                reason_code,
+            )
+            reason_code = DISPATCH_REASON_UNKNOWN
+        reason = DISPATCH_REASON_TEXT[reason_code]
 
         if settings.notice_only_escalations_enabled:
             # Notice-only path: no Approval row, no Telegram yes/no push,
@@ -1260,6 +1287,13 @@ class TaskRunnerService:
                 agent_id=agent.id,
                 board_id=task.board_id,
                 i18n=("dispatch_escalation", {"task": task.title, "agent": agent.name}),
+                body_i18n=(
+                    "dispatch_escalation_body",
+                    {
+                        "task": task.title, "agent": agent.name,
+                        "minutes": int(minutes_waiting), "reason": reason_code,
+                    },
+                ),
             )
             return "notice"
         else:
@@ -1279,7 +1313,7 @@ class TaskRunnerService:
                             "task": task.title,
                             "agent": agent.name,
                             "minutes": int(minutes_waiting),
-                            "reason": reason,
+                            "reason": reason_code,
                         },
                     ),
                 },
@@ -2162,20 +2196,24 @@ class TaskRunnerService:
                 agent_id=agent.id,
                 action_type="blocker_decision",
                 description=(
-                    f"Silent-Abort: {agent.name} hat '{task.title[:60]}' geackt, dann "
-                    f"{int(mins_silent)}min ohne Rueckmeldung verstummt. "
-                    f"Re-dispatchen, anderem Agent zuweisen oder abbrechen?"
+                    f"Silent abort: {agent.name} acknowledged '{task.title[:60]}', then "
+                    f"went silent for {int(mins_silent)} min. "
+                    f"Dispatch again, give it to another agent or cancel?"
                 ),
                 status="pending",
                 expires_at=utcnow() + timedelta(hours=24),
                 payload={
                     "blocker_type": "technical_problem",  # same value poll.sh uses
                     "blocker_question": (
-                        f"{agent.name} verstummt seit {int(mins_silent)}min nach ACK. "
-                        f"Re-dispatchen oder abbrechen?"
+                        f"{agent.name} silent for {int(mins_silent)} min after ACK. "
+                        f"Dispatch again or cancel?"
                     )[:150],
                     "source": "lifecycle_watchdog",
                     "reason": "stuck_no_terminal_patch",
+                    "i18n": i18n_payload(
+                        "approval_silent_abort",
+                        {"agent": agent.name, "task": task.title[:60], "minutes": int(mins_silent)},
+                    ),
                 },
             )
             session.add(approval)

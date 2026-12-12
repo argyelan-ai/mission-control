@@ -461,7 +461,8 @@
         "callback_received": "Callback received",
         "delegated": "Delegated",
         "clarification_created": "Question asked",
-        "clarification_resolved": "Question answered"
+        "clarification_resolved": "Question answered",
+        "operator_notice": "Notice"
       },
       "evidenceType": {
         "screenshot": "Screenshots",
@@ -1211,6 +1212,15 @@
     "typeCredentialRead": "Credential access",
     "typeConfigChange": "Config change",
     "typeSpawnAgent": "Create agent",
+    "typePromote": "Start approval",
+    "typeAdrGate": "Decision documents",
+    "typeDependencyZombie": "Dependency stuck",
+    "typeReviewStuck": "Review stuck",
+    "typeLeadEscalation": "Lead not responding",
+    "typeReviewEscalation": "Review escalation",
+    "typeLoopGate": "Loop paused",
+    "typeGroupGate": "Group paused",
+    "typeImportPersona": "Persona import",
     "spawnScopesTitle": "Rights the new agent gets ({count})",
     "spawnScopesMissing": "No explicit rights list. Reject it and ask for one.",
     "journeysFailedCount": "Journey tests failed ({count})",
@@ -6391,6 +6401,54 @@
     "agent_config_synced_restarted": "{agent}: configuration synced ({target}), restarted",
     "dispatch_escalation": "Dispatch escalation: “{task}” — {agent} is not responding",
     "dispatch_escalation_body": "“{task}” — {agent} has not responded for {minutes} min ({reason}). Assign the task by hand or send it again.",
-    "comms_brake": "{a} and {b} exchanged {n} messages without you. Let the conversation continue?"
+    "comms_brake": "{a} and {b} exchanged {n} messages without you. Let the conversation continue?",
+    "approval_spawn_agent": "New agent requested: “{name}” ({role}) — {reason}",
+    "approval_clarification_question": "Clarification question from {agent}: {question}",
+    "approval_blocker_decision": "{agent} is blocked on “{task}”",
+    "approval_blocker_decision_no_agent": "The task “{task}” is blocked",
+    "approval_silent_abort": "{agent} accepted “{task}” and has been silent for {minutes} min since. Send it again, give it to another agent or cancel?",
+    "approval_promote": "Approval needed to start “{task}”",
+    "approval_promote_risky_tags": "Approval needed to start “{task}”: high-risk tags {tags}",
+    "approval_adr_gate": "PR #{pr} changes decision documents: {documents}. These ADR texts are not approved — the merge is locked until you approve exactly this version.",
+    "approval_dependency_zombie": "“{task}” waits on “{dep}”, which is in status “{status}”. The dependency will never be met — resolve it by hand.",
+    "approval_review_stuck": "The review of “{task}” has been stuck for {minutes} min. Reviewer: {reviewer}. Check it by hand.",
+    "approval_lead_escalation": "Lead {lead} has not reacted to the notice on “{task}” for {minutes} min",
+    "approval_review_escalation": "“{task}” was rejected in review {count} times. Check it by hand.",
+    "approval_loop_circuit_breaker": "Loop “{loop}” paused: {n} failed rounds in a row",
+    "approval_loop_scheduled_gate": "Loop “{loop}”: gate after round {round} — keep running?",
+    "approval_group_no_speakers": "Group “{group}” paused: no lead or no speakers left — check the members.",
+    "approval_group_circuit_breaker": "Group “{group}” paused: {n} failed rounds in a row.",
+    "approval_group_budget": "Group “{group}” paused: budget used up (~{usd} USD / {tokens} tokens in this run). Raise the budget or end the run.",
+    "approval_group_waiting": "Group “{group}” is waiting for you: {question}",
+    "approval_group_scheduled_gate": "Group “{group}”: gate after round {round} — keep going?",
+    "approval_credential_read": "{agent} wants to read a credential shortly after a message from {sender}. Allow it for {minutes} minutes?",
+    "approval_credential_read_named": "{agent} wants to read the credential “{name}” shortly after a message from {sender}. Allow it for {minutes} minutes?",
+    "approval_credential_read_list": "{agent} wants to read the credential list shortly after a message from {sender}. Allow it for {minutes} minutes?",
+    "approval_credential_read_deploy": "{agent} wants to read the deploy tokens shortly after a message from {sender}. Allow it for {minutes} minutes?",
+    "approval_import_persona": "{user} imported the persona “{name}” (skills: {skills}; text only, no plugins or MCP servers; developer rights without credentials)",
+    "approval_import_persona_no_skills": "{user} imported the persona “{name}” (no skills; text only, no plugins or MCP servers; developer rights without credentials)",
+    "approval_promote_policy": "Approval needed to start “{task}”: its approval policy is “{policy}”",
+    "approval_promote_mixed_parent": "Approval needed to start “{task}”: the parent request mixes several kinds of work, so the scope is unclear",
+    "approval_promote_missing_credentials": "Approval needed to start “{task}”: it needs a login, but no credentials were given",
+    "promote_manual_wait": "“{task}” waits for you to start it by hand",
+    "notice_dependency_zombie": "Dependency stuck: “{task}” waits on “{dep}”",
+    "dependency_zombie_event": "Dependency stuck: “{task}” waits on “{dep}” ({status})",
+    "notice_review_stuck": "Review stuck: “{task}” ({reviewer})",
+    "notice_lead_escalation": "Escalation stage 2: “{task}” — lead {lead} is not responding",
+    "review_stuck_noticed": "Review stuck: “{task}” ({reviewer}) — {minutes} min — notice raised",
+    "review_stuck_approval": "Review stuck: “{task}” ({reviewer}) — {minutes} min — approval created"
+  },
+  "serverTextParam": {
+    "dispatch_reason": {
+      "no_ack": "no confirmation after delivery",
+      "never_delivered": "the task was never delivered",
+      "unknown": "reason unknown"
+    },
+    "task_status": {
+      "failed": "failed",
+      "blocked": "blocked",
+      "unknown": "unknown"
+    },
+    "unknown": "unknown"
   }
 }

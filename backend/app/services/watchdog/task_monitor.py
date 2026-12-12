@@ -21,7 +21,7 @@ from app.comment_types import REVIEW_NOTE_COMMENT_TYPES, activity_comment_filter
 from app.models.agent import Agent
 from app.models.task import Task, TaskComment, TaskEvent
 from app.redis_client import RedisKeys, get_redis, try_claim_heal
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.services.operator_notices import notice_active, raise_notice, retract_notice
 from app.services.task_state import lock_and_set
 from app.utils import ensure_aware, utcnow
@@ -1065,9 +1065,9 @@ class TaskMonitorMixin:
             from app.config import settings
 
             notice_body = (
-                f"Task '{task.title}' wartet auf '{dep_task.title}' "
-                f"die im Status '{dep_status}' steht. "
-                f"Dependency wird nie erfuellt - manuelle Aufloesung noetig."
+                f"Task '{task.title}' waits on '{dep_task.title}', "
+                f"which is in status '{dep_status}'. "
+                f"The dependency will never be met - resolve it by hand."
             )
 
             if settings.notice_only_escalations_enabled:
@@ -1075,9 +1075,14 @@ class TaskMonitorMixin:
                     session,
                     action_type="dependency_zombie",
                     task=task,
-                    title=f"Zombie-Dependency: '{task.title}' wartet auf '{dep_task.title}'",
+                    title=f"Dependency stuck: '{task.title}' waits on '{dep_task.title}'",
                     body=notice_body,
                     agent_id=task.assigned_agent_id,
+                    i18n=("notice_dependency_zombie", {"task": task.title, "dep": dep_task.title}),
+                    body_i18n=(
+                        "approval_dependency_zombie",
+                        {"task": task.title, "dep": dep_task.title, "status": dep_status},
+                    ),
                 )
             else:
                 # Check whether an approval already exists
@@ -1096,6 +1101,10 @@ class TaskMonitorMixin:
                         agent_id=task.assigned_agent_id,
                         action_type="dependency_zombie",
                         description=notice_body,
+                        payload={"i18n": i18n_payload(
+                            "approval_dependency_zombie",
+                            {"task": task.title, "dep": dep_task.title, "status": dep_status},
+                        )},
                     )
                     session.add(approval)
                     await session.commit()
@@ -1104,9 +1113,13 @@ class TaskMonitorMixin:
 
             await emit_event(
                 session, "task.dependency_zombie",
-                f"Zombie-Dependency: '{task.title}' wartet auf '{dep_task.title}' ({dep_status})",
+                f"Dependency stuck: '{task.title}' waits on '{dep_task.title}' ({dep_status})",
                 board_id=task.board_id, task_id=task.id,
                 severity="warning",
+                i18n=(
+                    "dependency_zombie_event",
+                    {"task": task.title, "dep": dep_task.title, "status": dep_status},
+                ),
             )
             logger.warning(
                 "Dependency zombie: '%s' waits on '%s' (status=%s)",
@@ -1198,7 +1211,7 @@ class TaskMonitorMixin:
                 continue
 
             # Get reviewer agent
-            reviewer_name = "unbekannt"
+            reviewer_name = "-"
             reviewer_agent = None
             if task.assigned_agent_id:
                 reviewer_agent = await session.get(Agent, task.assigned_agent_id)
@@ -1297,8 +1310,8 @@ class TaskMonitorMixin:
                 from app.config import settings
 
                 notice_body = (
-                    f"Review fuer '{task.title}' haengt seit {int(age_minutes)} Min. "
-                    f"Reviewer: {reviewer_name}. Manuelle Pruefung noetig."
+                    f"Review of '{task.title}' has been stuck for {int(age_minutes)} min. "
+                    f"Reviewer: {reviewer_name}. Check it by hand."
                 )
 
                 if settings.notice_only_escalations_enabled:
@@ -1306,11 +1319,16 @@ class TaskMonitorMixin:
                         session,
                         action_type="review_stuck",
                         task=task,
-                        title=f"Review STUCK: '{task.title}' ({reviewer_name})",
+                        title=f"Review stuck: '{task.title}' ({reviewer_name})",
                         body=notice_body,
                         agent_id=task.assigned_agent_id,
+                        i18n=("notice_review_stuck", {"task": task.title, "reviewer": reviewer_name}),
+                        body_i18n=(
+                            "approval_review_stuck",
+                            {"task": task.title, "minutes": int(age_minutes), "reviewer": reviewer_name},
+                        ),
                     )
-                    outcome_text = "Notiz erzeugt"
+                    outcome_text, outcome_code = "notice raised", "review_stuck_noticed"
                 else:
                     existing = (await session.exec(
                         select(Approval).where(
@@ -1327,18 +1345,25 @@ class TaskMonitorMixin:
                             agent_id=task.assigned_agent_id,
                             action_type="review_stuck",
                             description=notice_body,
+                            payload={"i18n": i18n_payload(
+                                "approval_review_stuck",
+                                {"task": task.title, "minutes": int(age_minutes), "reviewer": reviewer_name},
+                            )},
                             expires_at=now + timedelta(hours=24),
                         )
                         session.add(approval)
                         await session.commit()
-                    outcome_text = "Approval erstellt"
+                    outcome_text, outcome_code = "approval created", "review_stuck_approval"
 
                 await redis.set(dedup_key, "1", ex=7200)
                 await emit_event(
                     session, "task.review_stuck",
-                    f"Review STUCK: '{task.title}' ({reviewer_name}) — {int(age_minutes)}min — {outcome_text}",
+                    f"Review stuck: '{task.title}' ({reviewer_name}) — {int(age_minutes)}min — {outcome_text}",
                     board_id=task.board_id, task_id=task.id,
                     severity="warning",
+                    i18n=(outcome_code, {
+                        "task": task.title, "reviewer": reviewer_name, "minutes": int(age_minutes),
+                    }),
                 )
                 logger.warning("Review stuck approval for '%s' (%dmin)", task.title, int(age_minutes))
 
@@ -2192,22 +2217,22 @@ class TaskMonitorMixin:
                 continue
 
             minutes_waiting = int(waiting_for.total_seconds() / 60)
-            assigned_name = "unzugewiesen"
+            assigned_name = "unassigned"
             if task.assigned_agent_id:
                 assigned = await session.get(Agent, task.assigned_agent_id)
                 if assigned is not None:
                     assigned_name = assigned.name
 
             msg = (
-                f"ESKALATION STUFE 2: \"{task.title}\" — Board-Lead {lead.name} "
-                f"hat seit {minutes_waiting}min nicht auf die Lead-Meldung reagiert.\n\n"
-                f"**Operator:** der Lead wurde {minutes_waiting}min zuvor auf dieser "
-                f"Karte angeschrieben und hat weder kommentiert noch den Status "
-                f"geaendert. Bitte selbst pruefen.\n\n"
-                f"Task-ID: {task.id}\n"
+                f"ESCALATION STAGE 2: \"{task.title}\" — board lead {lead.name} "
+                f"has not reacted to the lead notice for {minutes_waiting}min.\n\n"
+                f"**Operator:** the lead was told about this card {minutes_waiting}min "
+                f"ago and has neither commented nor changed the status. "
+                f"Please check it yourself.\n\n"
+                f"Task ID: {task.id}\n"
                 f"Status: {task.status}\n"
                 f"Agent: {assigned_name}\n"
-                f"Lead-Meldung vom: {stage1_at.isoformat()}"
+                f"Lead notice from: {stage1_at.isoformat()}"
             )
             from app.config import settings
 
@@ -2238,14 +2263,19 @@ class TaskMonitorMixin:
                     action_type="lead_escalation",
                     task=task,
                     title=(
-                        f"ESKALATION STUFE 2: '{task.title}' - Lead {lead.name} "
-                        f"reagiert nicht"
+                        f"Escalation stage 2: '{task.title}' - lead {lead.name} "
+                        f"is not responding"
                     ),
                     body=(
                         f"Lead {lead.name} has not reacted to the "
                         f"lead notice on \"{task.title}\" for {minutes_waiting}min"
                     ),
                     agent_id=lead.id,
+                    i18n=("notice_lead_escalation", {"task": task.title, "lead": lead.name}),
+                    body_i18n=(
+                        "approval_lead_escalation",
+                        {"lead": lead.name, "task": task.title, "minutes": minutes_waiting},
+                    ),
                 )
             else:
                 approval = Approval(
@@ -2263,6 +2293,10 @@ class TaskMonitorMixin:
                         "minutes_waiting": minutes_waiting,
                         "lead_id": str(lead.id),
                         "task_status": task.status,
+                        "i18n": i18n_payload(
+                            "approval_lead_escalation",
+                            {"lead": lead.name, "task": task.title, "minutes": minutes_waiting},
+                        ),
                     },
                     status="pending",
                     expires_at=now + timedelta(hours=24),

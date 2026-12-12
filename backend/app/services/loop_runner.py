@@ -28,7 +28,7 @@ from app.models.loop import ACTIVE_LOOP_STATUSES, Loop, LoopRound, TERMINAL_LOOP
 from app.models.tag import Tag, TagAssignment
 from app.models.task import Task, TaskComment
 from app.redis_client import get_redis
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.utils import utcnow
 
 logger = logging.getLogger("mc.loop_runner")
@@ -395,6 +395,10 @@ class LoopRunnerService:
                     f"Loop '{loop.name}' paused: "
                     f"{loop.consecutive_failed_rounds} failed rounds in a row"
                 ),
+                i18n=i18n_payload(
+                    "approval_loop_circuit_breaker",
+                    {"loop": loop.name, "n": loop.consecutive_failed_rounds},
+                ),
             )
             return
 
@@ -527,6 +531,7 @@ class LoopRunnerService:
 
     async def _create_gate_approval(
         self, session: AsyncSession, loop: Loop, *, reason: str, description: str,
+        i18n: dict,
     ) -> Approval:
         approval = Approval(
             board_id=loop.board_id,
@@ -542,6 +547,7 @@ class LoopRunnerService:
                 "max_rounds": loop.max_rounds,
                 "reason": reason,
                 "consecutive_failed_rounds": loop.consecutive_failed_rounds,
+                "i18n": i18n,
             },
             expires_at=utcnow() + timedelta(hours=24),
         )
@@ -562,13 +568,14 @@ class LoopRunnerService:
 
     async def _pause_with_gate(
         self, session: AsyncSession, loop: Loop, *, reason: str, description: str,
+        i18n: dict,
     ) -> None:
         loop.status = "paused"
         loop.updated_at = utcnow()
         session.add(loop)
         await session.commit()
         await self._create_gate_approval(
-            session, loop, reason=reason, description=description,
+            session, loop, reason=reason, description=description, i18n=i18n,
         )
         await emit_event(
             session, "loop.paused", description,
@@ -587,6 +594,10 @@ class LoopRunnerService:
             description=(
                 f"Loop '{loop.name}': gate after round {loop.rounds_completed} — "
                 "keep running?"
+            ),
+            i18n=i18n_payload(
+                "approval_loop_scheduled_gate",
+                {"loop": loop.name, "round": loop.rounds_completed},
             ),
         )
         await emit_event(

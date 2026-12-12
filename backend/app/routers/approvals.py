@@ -390,7 +390,13 @@ async def list_approvals(
     # message's sender ("triggered by a message from X").
     from app.services.comms_send import approval_triggers
     triggers = await approval_triggers(session, approvals)
-    return [{**a.model_dump(), "triggered_by": triggers.get(a.id)} for a in approvals]
+    # Rows written before their creator stamped the card's words as a code
+    # get one from their structured payload (services/approval_text.py).
+    from app.services.approval_text import with_legacy_i18n
+    return [
+        with_legacy_i18n({**a.model_dump(), "triggered_by": triggers.get(a.id)})
+        for a in approvals
+    ]
 
 
 @router.get("/approvals/stream")
@@ -654,12 +660,12 @@ async def resolve_approval(
             if not _name or not _NAME_RE.match(_name):
                 raise HTTPException(
                     status_code=400,
-                    detail="Spawn-Payload ungueltig: name fehlt oder passt nicht auf ^[A-Za-z0-9 _-]{2,40}$",
+                    detail="Invalid spawn payload: name is missing or does not match ^[A-Za-z0-9 _-]{2,40}$",
                 )
             if not _role or not _ROLE_RE.match(_role):
                 raise HTTPException(
                     status_code=400,
-                    detail="Spawn-Payload ungueltig: role fehlt oder passt nicht auf ^[a-z_]{2,30}$",
+                    detail="Invalid spawn payload: role is missing or does not match ^[a-z_]{2,30}$",
                 )
 
             try:
@@ -673,7 +679,7 @@ async def resolve_approval(
                     if not template:
                         raise HTTPException(
                             status_code=404,
-                            detail=f"Spawn-Template {template_id} nicht gefunden",
+                            detail=f"Spawn template {template_id} not found",
                         )
                     new_agent, raw_token = await _do_instantiate(
                         template=template,

@@ -42,6 +42,7 @@ import {
 } from "@/lib/taskDetail/timelineGroups";
 import { eventLabel, hasEventLabel, statusReasonText } from "@/lib/taskDetail/eventLabel";
 import { timelineTitle } from "@/lib/taskDetail/timelineTitle";
+import { readServerI18n, useServerText } from "@/lib/serverText";
 import { C } from "@/lib/colors";
 import type { TaskTimelineEntry } from "@/lib/types";
 
@@ -117,23 +118,49 @@ function Node({ color }: { color: string }) {
   );
 }
 
+// Server text of an activity row: the backend sends English title/detail
+// as the fallback and the words as codes in `meta.detail` — `i18n` for the
+// title, `body_i18n` for the body (operator notices). See lib/serverText.
+function activityCodes(entry: TaskTimelineEntry): { eventType: string | null; blob: unknown; body: unknown } {
+  if (entry.source !== "activity_event") return { eventType: null, blob: null, body: null };
+  const meta = entry.meta ?? {};
+  const blob = meta.detail ?? null;
+  const bodyCode = blob && typeof blob === "object" ? (blob as { body_i18n?: unknown }).body_i18n : null;
+  return {
+    eventType: typeof meta.event_type === "string" ? meta.event_type : null,
+    blob,
+    body: bodyCode ? { i18n: bodyCode } : null,
+  };
+}
+
 function TimelineRow({ entry, isLast }: { entry: TaskTimelineEntry; isLast: boolean }) {
   const t = useTranslations("tasks");
+  const serverText = useServerText();
   const locale = useLocale();
   const { icon: Icon, color, titleKey } = getKindMeta(entry.kind);
   // An instruction to the agent: one plain line, not its API commands.
   const agentReminder = isAgentReminder(entry);
   const ownTitle = entry.source === "comment" ? titleKey : undefined;
+  const codes = activityCodes(entry);
+  // A coded activity without a catalog event label: the code's words, not
+  // the English backend title.
+  const codedTitle =
+    codes.eventType && entry.kind !== "status_change" && !hasEventLabel(t, codes.eventType)
+    && readServerI18n(codes.blob)
+      ? serverText(codes.blob, entry.title)
+      : null;
   const title = agentReminder
     ? eventLabel(t, AGENT_REMINDER_KEY)
     : ownTitle
       ? t(`${ownTitle}.label`)
-      : timelineTitle(t, entry);
+      : codedTitle ?? timelineTitle(t, entry);
   const detail = agentReminder
     ? null
     : entry.source === "task_event" && entry.detail
       ? statusReasonText(t, entry.detail)
-      : entry.detail;
+      : codes.body && entry.detail
+        ? serverText(codes.body, entry.detail)
+        : entry.detail;
 
   return (
     <div className="relative pl-5" style={{ paddingBottom: isLast ? 0 : 14 }}>
