@@ -4,10 +4,11 @@ import { useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
-import { Check, X, Package, Puzzle, Server, CircleCheck, CircleAlert, CircleX, Clock } from "lucide-react";
+import { Check, X, Package, Puzzle, Server, CircleCheck, CircleAlert, CircleX, Clock, Lock } from "lucide-react";
 import { timeAgo } from "@/lib/utils";
 import { GlassCard } from "@/components/shared/GlassCard";
 import { api } from "@/lib/api";
+import { useAppStore } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
 import type { Agent, Approval, InstallApprovalPayload as BasePayload } from "@/lib/types";
 
@@ -202,6 +203,17 @@ function InstallResult({ approval, payload }: { approval: Approval; payload: Ins
   );
 }
 
+/** Roles that may resolve an install request (backend: PATCH /approvals/{id}
+ *  requires operator or higher). An unknown or missing role keeps the
+ *  buttons — the backend stays the gate and answers 403 if it disagrees. */
+const RESOLVER_ROLES = new Set(["operator", "admin"]);
+const KNOWN_ROLES = new Set(["viewer", "operator", "admin"]);
+
+function canResolve(role: string | undefined): boolean {
+  if (!role || !KNOWN_ROLES.has(role)) return true;
+  return RESOLVER_ROLES.has(role);
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function InstallRequestCard({ approval, onResolve, loading }: Props) {
@@ -209,6 +221,8 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
   const locale = useLocale();
   const payload = approval.payload as InstallApprovalPayload | null;
   const [rejectReason, setRejectReason] = useState("");
+  const role = useAppStore((st) => st.currentUser?.role);
+  const mayResolve = canResolve(role);
   // Same key as the other full agent lists (command palette, skills page):
   // usually a cache hit, one small fetch otherwise.
   const { data: agents } = useQuery({
@@ -324,7 +338,16 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
           </div>
         )}
 
-        {pending ? (
+        {pending && !mayResolve ? (
+          <div
+            data-testid="install-operator-only"
+            className="flex items-center gap-2 mt-3 pt-3 border-t text-[12px] text-[var(--color-text-muted)]"
+            style={{ borderColor: "var(--color-border)" }}
+          >
+            <Lock size={13} aria-hidden className="shrink-0" />
+            <span>{t("installOperatorOnly")}</span>
+          </div>
+        ) : pending ? (
           /* Actions */
           <div
             className="flex items-center gap-2 mt-3 pt-3 border-t flex-wrap"

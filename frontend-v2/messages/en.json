@@ -1176,6 +1176,7 @@
     "proposedConfig": "Proposed Config",
     "approveInstall": "Approve & install",
     "approveUninstall": "Approve & uninstall",
+    "installOperatorOnly": "Only the operator can approve this request.",
     "rejectReasonPlaceholder": "Rejection reason (optional)",
     "fromAgent": "from {name}",
     "approvePost": "Approve & post",
