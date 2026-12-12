@@ -4,12 +4,14 @@ import { useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
-import { Check, X, Package, Puzzle, Server, CircleCheck, CircleAlert, CircleX, Clock } from "lucide-react";
+import { Check, X, Package, Puzzle, Server, CircleCheck, CircleAlert, CircleX, Clock, Lock } from "lucide-react";
 import { timeAgo } from "@/lib/utils";
 import { GlassCard } from "@/components/shared/GlassCard";
 import { api } from "@/lib/api";
+import { useAppStore } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
 import type { Agent, Approval, InstallApprovalPayload as BasePayload } from "@/lib/types";
+import { mayShowAction } from "@/lib/roles";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -209,6 +211,9 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
   const locale = useLocale();
   const payload = approval.payload as InstallApprovalPayload | null;
   const [rejectReason, setRejectReason] = useState("");
+  const role = useAppStore((st) => st.currentUser?.role);
+  // Backend: PATCH /approvals/{id} requires operator or higher.
+  const mayResolve = mayShowAction(role, "operator");
   // Same key as the other full agent lists (command palette, skills page):
   // usually a cache hit, one small fetch otherwise.
   const { data: agents } = useQuery({
@@ -324,7 +329,16 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
           </div>
         )}
 
-        {pending ? (
+        {pending && !mayResolve ? (
+          <div
+            data-testid="install-operator-only"
+            className="flex items-center gap-2 mt-3 pt-3 border-t text-xs text-[var(--color-text-muted)]"
+            style={{ borderColor: "var(--color-border)" }}
+          >
+            <Lock size={13} aria-hidden className="shrink-0" />
+            <span>{t("installOperatorOnly")}</span>
+          </div>
+        ) : pending ? (
           /* Actions */
           <div
             className="flex items-center gap-2 mt-3 pt-3 border-t flex-wrap"

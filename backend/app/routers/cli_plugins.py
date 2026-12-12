@@ -81,7 +81,7 @@ async def get_github_skills(current_user=Depends(require_user)):
 @router.post("/plugins/install")
 async def install_plugin(
     body: PluginInstallRequest,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Install a plugin in the shared cache via the CLI bridge."""
     _checked_plugin_key(body.plugin_key)
@@ -95,7 +95,7 @@ async def install_plugin(
 @router.post("/plugins/{plugin_key:path}/update")
 async def update_plugin(
     plugin_key: str,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Update a plugin in the shared cache via the CLI bridge."""
     _checked_plugin_key(plugin_key)
@@ -131,7 +131,7 @@ async def stop_plugins_shell(current_user=Depends(require_role(Role.ADMIN))):
 async def remove_plugin(
     plugin_key: str,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
     """Uninstall a plugin and remove it from all agents' cli_plugins."""
     _checked_plugin_key(plugin_key)

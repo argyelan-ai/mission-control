@@ -15,7 +15,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app.auth import require_user
+from app.auth import Role, require_role, require_user
 
 logger = logging.getLogger(__name__)
 
@@ -249,9 +249,12 @@ async def get_skill_readme(
 @router.post("/install")
 async def install_skill(
     body: InstallRequest,
-    current_user=Depends(require_user),
+    current_user=Depends(require_role(Role.OPERATOR)),
 ):
-    """Download a skill from ClawHub and install it into ~/.mc/skills/."""
+    """Download a skill from ClawHub and install it into ~/.mc/skills/.
+
+    Operator only: the skill lands in the folder every agent reads from.
+    """
     import pathlib
     slug = body.slug
 
