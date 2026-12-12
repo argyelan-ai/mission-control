@@ -62,6 +62,29 @@ MAX_SEARCH_CHARS = 8 * 1024
 
 _UPSERT_CHUNK = 500
 
+#: ``source_key`` prefixes of the rows MC itself writes into a chat — rows
+#: that come from no transcript and that no re-import can bring back. The
+#: one list: every MC writer builds its key from one of these, and code that
+#: replaces a session's imported rows (the omp bridge move) keeps them
+#: (``test_chat_record_mc_rows.py`` ratchets both). Transcript keys never
+#: carry them (``KeyCounter``: ``tool:<id>`` / ``<entry id>:<kind>:<n>``).
+MC_KEY_SWITCH = "switch:"
+MC_KEY_INSTALL_REQUEST = "install-request:"
+#: Reserved for chat cards (concept "chat cards", not written yet).
+MC_KEY_CARD = "card:"
+MC_KEY_PREFIXES: tuple[str, ...] = (MC_KEY_SWITCH, MC_KEY_INSTALL_REQUEST, MC_KEY_CARD)
+
+
+def is_mc_key(key: str | None) -> bool:
+    """True for the ``source_key`` of a row MC wrote itself."""
+    return bool(key) and key.startswith(MC_KEY_PREFIXES)
+
+
+def transcript_rows(column: Any) -> Any:
+    """SQL condition on a ``source_key`` column: only rows that came from a
+    transcript (import or live tailer), never a row MC wrote itself."""
+    return and_(*(~column.startswith(p, autoescape=True) for p in MC_KEY_PREFIXES))
+
 
 def enabled() -> bool:
     return bool(getattr(settings, "chat_record_enabled", False))
