@@ -62,6 +62,31 @@ MAX_SEARCH_CHARS = 8 * 1024
 
 _UPSERT_CHUNK = 500
 
+#: ``source_key`` prefixes of the rows MC itself writes into a chat — rows
+#: that come from no transcript and that no re-import can bring back. The
+#: one list: every MC writer builds its key from one of these, and code that
+#: replaces a session's imported rows (the omp bridge move) keeps them
+#: (``test_chat_record_mc_rows.py`` ratchets both). Transcript keys never
+#: carry them (``KeyCounter``: ``tool:<id>`` / ``<entry id>:<kind>:<n>``).
+MC_KEY_SWITCH = "switch:"
+MC_KEY_INSTALL_REQUEST = "install-request:"
+#: Reserved for chat cards (concept "chat cards", not written yet).
+MC_KEY_CARD = "card:"
+MC_KEY_PREFIXES: tuple[str, ...] = (MC_KEY_SWITCH, MC_KEY_INSTALL_REQUEST, MC_KEY_CARD)
+
+
+def is_mc_key(key: str | None) -> bool:
+    """True for the ``source_key`` of a row MC wrote itself."""
+    return bool(key) and key.startswith(MC_KEY_PREFIXES)
+
+
+def transcript_rows(column: Any) -> Any:
+    """SQL condition on a ``source_key`` column: only rows that came from a
+    transcript (import or live tailer), never a row MC wrote itself.
+    Compares the prefix as a substring, not with ``LIKE``: SQLite's ``LIKE``
+    ignores case, so it would disagree with :func:`is_mc_key`."""
+    return and_(*(func.substr(column, 1, len(p)) != p for p in MC_KEY_PREFIXES))
+
 
 def enabled() -> bool:
     return bool(getattr(settings, "chat_record_enabled", False))
@@ -852,10 +877,13 @@ async def merge_strays(session: AsyncSession, chat: Chat) -> tuple[int, int]:
         if row.transcript_path and own.transcript_path and row.transcript_path != own.transcript_path:
             # Another file of the same session (omp's own file vs the
             # bridge's copy): its entry ids differ, merging would double
-            # every turn. Drop the copy, re-read the chat's own file.
-            await session.execute(delete(table).where(table.c.session_id == row.id))
-        else:
-            moved += await _move_events(session, row.id, chat, own.id)
+            # every turn. Drop the copy's transcript rows, re-read the
+            # chat's own file; the rows MC wrote itself are in no file and
+            # move over below.
+            await session.execute(
+                delete(table).where(table.c.session_id == row.id, transcript_rows(table.c.source_key))
+            )
+        moved += await _move_events(session, row.id, chat, own.id)
         # Anything left under the stray row is a key the chat already has.
         await session.execute(delete(table).where(table.c.session_id == row.id))
         await session.execute(delete(ChatSession.__table__).where(ChatSession.__table__.c.id == row.id))

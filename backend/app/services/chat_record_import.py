@@ -276,7 +276,13 @@ async def import_session_file(
     if await asyncio.to_thread(_omp_moves_to_bridge, adapter, row.transcript_path, path):
         from app.models.chat_record import ChatEvent
 
-        await db.execute(delete(ChatEvent.__table__).where(ChatEvent.__table__.c.session_id == row.id))
+        # Only the rows read from omp's own file go; the rows MC wrote into
+        # this session itself (switch, install request, card) are in no
+        # transcript and would be lost for good.
+        table = ChatEvent.__table__
+        await db.execute(
+            delete(table).where(table.c.session_id == row.id, chat_record.transcript_rows(table.c.source_key))
+        )
         row.transcript_path = str(path)
         row.imported_bytes = 0
         force = True

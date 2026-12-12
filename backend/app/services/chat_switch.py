@@ -509,7 +509,7 @@ async def _open_row(session: AsyncSession, chat: Chat, current: ChatSession, pay
     """Writes the new pending switch row. Every guard has passed by now, so
     this is where a pending model-only switch gets superseded — in the same
     commit as the new row."""
-    key = f"switch:{uuid.uuid4()}"
+    key = f"{chat_record.MC_KEY_SWITCH}{uuid.uuid4()}"
     await _supersede_model_switches(session, chat)
     try:
         await _write(session, chat.id, current.id, key, payload)

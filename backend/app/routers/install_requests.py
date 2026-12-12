@@ -430,7 +430,7 @@ async def notify_requester_chat(
         if not chat_ids or not chat_record.enabled():
             return False
         outcome, error = _outcome_of(status_, install_result, install_exception)
-        key = f"{CHAT_LINE_TITLE}:{approval.id}:{outcome}"
+        key = f"{chat_record.MC_KEY_INSTALL_REQUEST}{approval.id}:{outcome}"
         written = False
         for chat_id_str in chat_ids:
             chat = await session.get(Chat, uuid.UUID(chat_id_str))
