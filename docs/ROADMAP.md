@@ -107,7 +107,8 @@ ADR-109, next to stages 1–2 and after the projects slice (ADR-108).
 **Capabilities page ([ADR-111](decisions/111-capabilities-page.md), operator decision 2026-12-12):**
 the frozen skills page is unfrozen and rebuilt as "Capabilities" (one registry, one writer, no "all"),
 in small PRs next to stages 1–2 (read registry #1133 and operator-only writes #1134 done); adding
-programs waits for the operator-only approval gate of the right-hand ADR (ADR-110).
+skills and programs waits for the operator minimum on all approval resolvers (MC, quick-resolve link,
+chat-channel buttons), the first small PR of the right-hand build.
 
 ---
 

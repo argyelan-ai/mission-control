@@ -14,11 +14,13 @@ than confusion:
 
 1. **Anyone logged in could approve and write.** Resolving an approval and
    creating an MCP server with any command needed only a login, also as
-   viewer. Since #1134 resolving needs the operator role, creating or
-   deleting an MCP server needs admin, and the per-agent MCP list needs the
-   operator role; the other direct writes (plugin install/update/remove,
-   skill content and install, the per-agent skill and plugin lists) still
-   need only a login.
+   viewer. Since #1134 resolving in MC (`PATCH /approvals/{id}`) needs the
+   operator role, creating or deleting an MCP server needs admin, and the
+   per-agent MCP list needs the operator role. Still open: the quick-resolve
+   link and the chat-channel buttons resolve an approval without any role
+   check, and the other direct writes (plugin install/update/remove, skill
+   content and install, the per-agent skill and plugin lists) still need
+   only a login.
 2. **"All" spreads new things silently.** The three per-agent fields
    `cli_skills`, `cli_plugins` and `mcp_servers` use `null` = all
    (ADR-016 key decision 5). Every agent left on `null` — and every newly
@@ -90,7 +92,10 @@ writers of `cli_skills`, `cli_plugins` and `mcp_servers` on existing agents.
   appliers **without restarting the agent** (effect from the next chat
   start; the restart stays a button on the agent page), and writes one
   `install_log` row with the old list, the new list and the actor
-  (`user:<id>` or `agent:<id>`).
+  (`user:<id>` or `agent:<id>`). `install_log` has no actor column:
+  the actor, and for a batch ("same as agent X") a shared `batch_id`, are
+  stored inside `previous_state`; `requester_agent_id` stays the agent FK
+  for agent actors.
 - The install executor calls the writer instead of assigning fields; the
   old user PATCH routes become thin wrappers until their callers are gone.
 - The lead-agent route that sets other agents' plugins without an approval
@@ -147,7 +152,9 @@ compat, all available") no longer holds:
 - `null` is read as "all" only as a **legacy state until pinned**; it is not
   a value anyone writes. The writer refuses `null` except when undoing a pin.
 - Every persisted agent-creation path writes explicit lists (payload list,
-  the template's lists, or `[]`); an AST test makes every `Agent(...)`
+  the template's lists, or `[]`). A template field that is `null` (the
+  default of `agent_templates.cli_skills`, `cli_plugins` and `mcp_servers`)
+  is written as `[]` on creation, never carried forward as "all"; an AST test makes every `Agent(...)`
   constructor in `backend/app` pass the three fields (named non-persisted
   exceptions only).
 - The read API reports how many agents are still on "all"
@@ -217,8 +224,10 @@ approving in the inbox. Now:
   user, no agent id), for one or more target agents as **one** approval with
   one log row per agent. Adding always names at least one agent, never
   "nobody".
-- **Code kinds are operator-only** (§6, F2). The agent route keeps accepting
-  text skills only.
+- **Code kinds are operator-only** (§6, F2). On the agent route, installs
+  stay limited to text skills; uninstall requests of any kind (skill, plugin,
+  MCP server) stay allowed, because they remove code and still go through
+  the card.
 - **Update = a request that names what it replaces** (commit, version or
   URL), operator route only; it must equal what is installed, else 409. The
   plain-install guard "never overwrite" stays for everything else.
@@ -234,11 +243,16 @@ Small PRs, each with its own tests and sabotage probe: P0 this ADR → P1 read
 registry (#1133, done) → F operator role on the direct write routes (partly
 done in #1134) → P3a one writer → P3b pin "all" and explicit lists on
 creation → P4a page "By agent" → P4b "All capabilities" + detail, `/skills`
-redirects → P6a add text skills → P6b add MCP servers → P7a–c update,
+redirects → P6a add text skills → P6b add MCP servers (P6a and P6b also
+wait for the operator minimum on **all** resolvers — MC, quick-resolve link,
+chat-channel buttons — which the right-hand build ships as its small first
+PR; until then a non-operator can still resolve a card outside MC, so no
+add flow ships) → P7a–c update,
 remove + history, import/export → P8 expert table → P9 clean-up of old
 routes and matrices. The card in the requesting agent's chat (P5) waits for
-the right-hand build. No schema migration is planned; pinning (P3b) is a
-logged, undoable data change.
+the right-hand build. No schema migration is planned: the actor and batch
+id live in `install_log.previous_state` (§3); pinning (P3b) is a logged,
+undoable data change.
 
 ## Alternatives
 
