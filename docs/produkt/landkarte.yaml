@@ -39,9 +39,10 @@ journeys:
 
   - id: J-setup
     job: "When I prepare or reconfigure MC, I want one page for AI providers, secrets and credentials, users, autonomy, model prices, channels and the night-shift window."
-    source: "operator decision 2026-09-29; ADR-033 (secrets/credentials); ROADMAP E2 (night-shift window)"
+    source: "operator decision 2026-09-29; ADR-033 (secrets/credentials); ROADMAP E2 (night-shift window); ADR-111 (capabilities per agent)"
     steps:
       - {feature: F-settings}  # AI providers, secrets, credentials, users, autonomy, model prices, channels, night-shift window
+      - {feature: F-skills}  # capabilities page (ADR-111): which skills, CLI plugins and MCP servers each agent has; new ones only via one approval card
     end_state: "MC is configured for the way the operator wants to run it"
     test: e2e/journeys/J-setup.spec.ts
 
@@ -681,12 +682,14 @@ features:
       # Repos registry rows (routers/repos.py).
       - repos
   - id: F-skills
-    name: "Skills"
+    name: "Capabilities: skills, CLI plugins and MCP servers"
     ui: {route: /skills}
-    status: frozen
-    source: "operator decision 2026-09-29; PRINCIPLES section 3 rule 2 (procedures are files now, SKILL.md / AGENTS.md)"
-    # Frozen, not removed: the skills/registry page stays usable, but
-    # procedures now live as files, not as page-managed state.
+    status: active
+    source: "ADR-111 (operator decision 2026-12-12: capabilities page, unfreezes this page)"
+    # Was frozen (operator decision 2026-09-29). ADR-111 unfreezes it and
+    # rebuilds it as the capabilities page: /capabilities is added next to
+    # /skills, which redirects once the detail page edits skill text; the
+    # nav entry id stays `skills`.
     api:
       # Skills page tabs: skills (skill list, per-agent matrix), skill
       # content editor (GET/PUT content). The agent detail page also installs

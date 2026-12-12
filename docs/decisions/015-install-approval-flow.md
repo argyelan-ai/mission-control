@@ -1,10 +1,21 @@
 # ADR-015 — Install-Approval Flow for Boss
 
-**Status:** Accepted
+**Status:** Accepted · widened by ADR-111 (2026-12-12)
 **Date:** 2026-04-18
 **Scope:** Backend/Dispatch | Backend/DB | Frontend/State
 
 _Translated from German 2026-12; content unchanged._
+
+> **Note (2026-12-12): widened by [ADR-111](111-capabilities-page.md).** A
+> human (the operator) may now request an install from the capabilities
+> page, for one or more target agents as one approval; code kinds (plugins,
+> MCP servers) are operator-only, and round 1 adds MCP servers only, as an
+> `https` URL or an npm package at an exact version, staged before the card
+> and never started inside the backend; GitHub sources and build steps for
+> programs are refused. Updates name what they replace. The operator's own
+> switch on an existing capability needs no card. The approval contract
+> itself moves to the right-hand ADR (ADR-110, pending). Point 7 ("always
+> through the inbox") stays for everything new. This text is unchanged.
 
 ## Context
 

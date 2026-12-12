@@ -1,9 +1,17 @@
 # ADR-016: MCP Registry + Per-Agent Allowlist (Hybrid Method 1)
 
 ## Status
-Accepted · 2026-04-18
+Accepted · 2026-04-18 · key decision 5 replaced and key decision 4 narrowed by ADR-111 (2026-12-12)
 
 _Translated from German 2026-12; content unchanged._
+
+> **Note (2026-12-12): [ADR-111](111-capabilities-page.md) replaces key
+> decision 5.** `null` no longer means "all": the per-agent fields
+> `cli_skills`, `cli_plugins` and `mcp_servers` hold explicit lists, agents
+> still on `null` are pinned to what they have today, and new agents start
+> with their template's lists. Key decision 4 (smoke test) no longer starts
+> a new code-kind server inside the backend. The registry, the `.mcp.json`
+> render and the shared mount stay. This text is unchanged.
 
 ## Context
 
