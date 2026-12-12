@@ -341,7 +341,7 @@ export function InstallRequestCard({ approval, onResolve, loading }: Props) {
         {pending && !mayResolve ? (
           <div
             data-testid="install-operator-only"
-            className="flex items-center gap-2 mt-3 pt-3 border-t text-[12px] text-[var(--color-text-muted)]"
+            className="flex items-center gap-2 mt-3 pt-3 border-t text-xs text-[var(--color-text-muted)]"
             style={{ borderColor: "var(--color-border)" }}
           >
             <Lock size={13} aria-hidden className="shrink-0" />
