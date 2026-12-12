@@ -67,26 +67,51 @@ def _action_type(call: ast.Call, constants: dict[str, str]) -> str:
     return "<expr>"
 
 
-def _stamps_i18n(func: ast.AST) -> bool:
-    """True when the function puts a code next to the text: an ``i18n_payload``
-    / ``approval_text`` call, or an ``"i18n"`` payload key fed by a parameter."""
+def _dict_has_i18n(node: ast.AST | None) -> bool:
+    """A dict literal with an ``"i18n"`` key whose value is not a literal None."""
+    if not isinstance(node, ast.Dict):
+        return False
+    return any(
+        isinstance(k, ast.Constant) and k.value == "i18n"
+        and not (isinstance(v, ast.Constant) and v.value is None)
+        for k, v in zip(node.keys, node.values)
+    )
+
+
+def _name_gets_i18n(func: ast.AST, name: str) -> bool:
+    """``name`` is given an ``"i18n"`` key in ``func``: ``name["i18n"] = …`` or
+    ``name = {…, "i18n": …}``."""
     for node in ast.walk(func):
-        if isinstance(node, ast.Call):
-            name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
-            if name == "i18n_payload":
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in node.targets:
+            if (
+                isinstance(target, ast.Subscript)
+                and isinstance(target.value, ast.Name) and target.value.id == name
+                and isinstance(target.slice, ast.Constant) and target.slice.value == "i18n"
+            ):
                 return True
-            if isinstance(node.func, ast.Attribute) and getattr(node.func.value, "id", None) == "approval_text":
+            if isinstance(target, ast.Name) and target.id == name and _dict_has_i18n(node.value):
                 return True
-        if isinstance(node, ast.Constant) and node.value == "i18n":
-            return True
     return False
 
 
-def creation_sites() -> list[tuple[str, str, str, bool]]:
+def _stamps_i18n(call: ast.Call, func: ast.AST) -> bool:
+    """True when THIS call's ``payload=`` carries the code: a dict literal with
+    an ``"i18n"`` key, or a local name that gets one in the same function.
+    Checked per call, not per function, so a second card next to a stamped
+    one is still caught."""
+    payload = next((kw.value for kw in call.keywords if kw.arg == "payload"), None)
+    if _dict_has_i18n(payload):
+        return True
+    return isinstance(payload, ast.Name) and _name_gets_i18n(func, payload.id)
+
+
+def creation_sites(root: Path = APP) -> list[tuple[str, str, str, bool]]:
     """(file, function, action_type, stamps_i18n) for every ``Approval(...)``
-    and every ``enforce_autonomy(...)`` call in the backend."""
+    and every ``enforce_autonomy(...)`` call under ``root``."""
     sites: list[tuple[str, str, str, bool]] = []
-    for path in sorted(APP.rglob("*.py")):
+    for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         constants = _module_constants(tree)
         for func in ast.walk(tree):
@@ -101,10 +126,56 @@ def creation_sites() -> list[tuple[str, str, str, bool]]:
                 if name == "Approval" and not node.keywords:
                     continue
                 sites.append((
-                    str(path.relative_to(APP)), func.name,
-                    _action_type(node, constants), _stamps_i18n(func),
+                    str(path.relative_to(root)), func.name,
+                    _action_type(node, constants), _stamps_i18n(node, func),
                 ))
     return sites
+
+
+_SCANNER_PROBE = '''
+from app.services.activity import i18n_payload
+
+
+async def stamped_and_new(session, task, row):
+    session.add(Approval(action_type="review_stuck", description="d",
+                         payload={"i18n": i18n_payload("approval_review_stuck", {})}))
+    session.add(Approval(action_type="brand_new_type", description=f"Neue Karte {task}"))
+
+
+async def only_reads_i18n(session, row):
+    if row.payload.get("i18n"):
+        return
+    session.add(Approval(action_type="another_new_type", description="Hallo Welt"))
+
+
+async def none_stamp(session, code):
+    session.add(Approval(action_type="none_type", description="d", payload={"i18n": None}))
+
+
+async def unstamped_name(session, task):
+    data = {"task": task}
+    session.add(Approval(action_type="name_type", description="d", payload=data))
+
+
+async def stamped_name(session, task):
+    data = {"task": task}
+    data["i18n"] = i18n_payload("approval_review_stuck", {})
+    session.add(Approval(action_type="name_ok", description="d", payload=data))
+    await enforce_autonomy(session, action_type="gate_ok", description="d",
+                           payload={"i18n": i18n_payload("approval_adr_gate", {})})
+'''
+
+
+def test_scanner_checks_each_card_not_each_function(tmp_path) -> None:
+    """Self-test of the guard: a new card beside a stamped one, a function that
+    only reads ``i18n``, a literal None stamp and an unstamped local payload
+    are all reported; real stamps are not."""
+    (tmp_path / "probe.py").write_text(_SCANNER_PROBE, encoding="utf-8")
+    stamps = {t: s for _f, _fn, t, s in creation_sites(tmp_path)}
+    assert stamps == {
+        "review_stuck": True, "brand_new_type": False, "another_new_type": False,
+        "none_type": False, "name_type": False, "name_ok": True, "gate_ok": True,
+    }
 
 
 def test_scan_finds_the_creation_sites() -> None:
@@ -232,3 +303,199 @@ async def test_list_gives_an_old_row_its_code(auth_client):
     assert rows[str(old_id)]["payload"]["i18n"]["code"] == "approval_spawn_agent"
     assert rows[str(old_id)]["description"] == "gate probe"
     assert "i18n" not in (rows[str(bare_id)]["payload"] or {})
+
+
+# ── creation-site builders always return a code ───────────────────────────
+
+
+def test_creation_builders_never_return_none() -> None:
+    """A creation site stores what the builder returns under ``"i18n"``; a None
+    there would let the card fall back to the English sentence in a German UI."""
+    assert approval_text.spawn_agent("", "", "")["code"] == "approval_spawn_agent"
+    assert approval_text.clarification_question("", "")["code"] == "approval_clarification_question"
+    assert approval_text.blocker_decision("", "")["code"] == "approval_blocker_decision_no_agent"
+    assert approval_text.blocker_decision("worker", "Fix login") == {
+        "code": "approval_blocker_decision", "params": {"agent": "worker", "task": "Fix login"},
+    }
+
+
+# ── watchdog notices (the default path for these escalations) ─────────────
+# With notice_only_escalations_enabled (default True) dependency_zombie,
+# review_stuck and lead_escalation raise an operator.notice instead of a card.
+# Its title is the visible text: English fallback plus a catalog code.
+
+_GERMAN = ("wartet", "reagiert", "ESKALATION", "STUFE", "haengt", "noetig", "Pruefung", "Notiz", "erstellt")
+
+
+def _raise_notice_calls() -> list[tuple[str, int, bool]]:
+    out = []
+    for path in sorted(APP.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "raise_notice":
+                has = any(kw.arg == "i18n" and isinstance(kw.value, ast.Tuple) for kw in node.keywords)
+                out.append((str(path.relative_to(APP)), node.lineno, has))
+    return out
+
+
+def test_every_notice_carries_catalog_words() -> None:
+    calls = _raise_notice_calls()
+    assert len(calls) >= 4
+    assert [f"{f}:{line}" for f, line, has in calls if not has] == []
+
+
+def _notice_kwargs(mock) -> dict:
+    mock.assert_awaited()
+    return mock.await_args.kwargs
+
+
+def _assert_english_notice(kwargs: dict, code: str) -> None:
+    import json
+
+    title, body = kwargs["title"], kwargs["body"]
+    assert not [w for w in _GERMAN if w in title or w in body], (title, body)
+    assert kwargs["i18n"][0] == code
+    messages = APP.parents[1] / "frontend-v2" / "messages"
+    for locale in ("en", "de"):
+        words = json.loads((messages / f"{locale}.json").read_text(encoding="utf-8"))["serverText"]
+        assert code in words, (locale, code)
+        words[code].format(**kwargs["i18n"][1])  # every placeholder has a param
+
+
+async def test_review_stuck_notice_is_english_with_a_code(fake_redis, make_board, make_task):
+    from unittest.mock import AsyncMock, patch
+
+    from app.config import settings
+    from app.services.watchdog.core import WatchdogService
+    from tests.test_notice_only_escalations import _age_task, _session
+
+    board = await make_board(name="I18nNotice", slug="i18n-notice-review")
+    task = await make_task(board_id=board.id, title="Stuck review", status="review")
+    await _age_task(task.id, 200)
+    with patch.object(settings, "notice_only_escalations_enabled", True), \
+         patch("app.services.watchdog.task_monitor.get_redis", AsyncMock(return_value=fake_redis)), \
+         patch("app.services.watchdog.task_monitor.raise_notice", new_callable=AsyncMock) as notice, \
+         patch("app.services.watchdog.task_monitor.emit_event", new_callable=AsyncMock) as emit:
+        async with _session() as s:
+            await WatchdogService()._check_review_tasks(s)
+    _assert_english_notice(_notice_kwargs(notice), "notice_review_stuck")
+    stuck = [c for c in emit.await_args_list if c.args[1] == "task.review_stuck"]
+    assert stuck and not [w for w in _GERMAN if w in stuck[0].args[2]]
+    assert stuck[0].kwargs["i18n"][0] == "review_stuck_noticed"
+
+
+async def test_dependency_zombie_notice_is_english_with_a_code(fake_redis):
+    from unittest.mock import AsyncMock, patch
+
+    from app.config import settings
+    from tests.test_watchdog_dedup_and_renewal import _run_zombie_check, _setup_chain
+
+    await _setup_chain(upstream_status="blocked", upstream_age_minutes=200, with_pending_approval=False)
+    with patch.object(settings, "notice_only_escalations_enabled", True), \
+         patch("app.services.watchdog.task_monitor.raise_notice", new_callable=AsyncMock) as notice:
+        await _run_zombie_check(fake_redis)
+    _assert_english_notice(_notice_kwargs(notice), "notice_dependency_zombie")
+
+
+async def test_lead_escalation_notice_is_english_with_a_code(make_board, make_agent, make_task):
+    from datetime import timedelta
+    from unittest.mock import AsyncMock, patch
+
+    from app.config import settings
+    from app.utils import utcnow
+    from tests.test_lead_escalation_second_stage import _add_stage1, _comments, _run_check, _session
+
+    now = utcnow()
+    board = await make_board(name="I18nLead", slug="i18n-notice-lead")
+    await make_agent(name="Lead", board_id=board.id, is_board_lead=True, role="lead")
+    worker = await make_agent(name="Worker", board_id=board.id, role="developer", last_seen_at=now)
+    task = await make_task(
+        board_id=board.id, title="Silent card", status="in_progress", assigned_agent_id=worker.id,
+        ack_at=now - timedelta(minutes=75), started_at=now - timedelta(minutes=75),
+        updated_at=now - timedelta(minutes=75),
+    )
+    await _add_stage1(task.id, "watchdog_notify", age_minutes=45)
+    with patch.object(settings, "notice_only_escalations_enabled", True), \
+         patch("app.services.watchdog.task_monitor.raise_notice", new_callable=AsyncMock) as notice:
+        async with _session() as s:
+            await _run_check(s)
+    _assert_english_notice(_notice_kwargs(notice), "notice_lead_escalation")
+    comment = (await _comments(task.id, "lead_escalated_notify"))[0].content
+    assert not [w for w in _GERMAN if w in comment], comment
+
+
+# ── promote approval: a reason code, not an English sentence as a param ────
+
+
+def _promote_task(**fields):
+    from types import SimpleNamespace
+
+    base = {"autonomy_level": None, "approval_policy": None, "requires_auth": False,
+            "needs_browser": False, "delegation_type": None, "tags": None,
+            "credentials_encrypted": None, "credential_consent": None, "request_kind": None}
+    return SimpleNamespace(**{**base, **fields})
+
+
+@pytest.mark.parametrize(
+    ("task", "parent", "code", "params"),
+    [
+        (_promote_task(approval_policy="always"), None, "approval_promote_policy", {"policy": "always"}),
+        (_promote_task(tags=["deploy", "prod"]), None, "approval_promote_risky_tags", {"tags": "deploy, prod"}),
+        (_promote_task(), _promote_task(request_kind="mixed"), "approval_promote_mixed_parent", {}),
+        (_promote_task(requires_auth=True), None, "approval_promote_missing_credentials", {}),
+    ],
+)
+def test_promote_card_words_come_from_a_reason_code(task, parent, code, params) -> None:
+    import json
+
+    from app.services.dispatch_gating import NEEDS_APPROVAL, HIGH_RISK_TAGS, promote_decision
+
+    if code == "approval_promote_risky_tags":
+        tags = sorted(HIGH_RISK_TAGS)[:2]
+        task = _promote_task(tags=tags)
+        params = {"tags": ", ".join(tags)}
+    decision, reason = promote_decision(task, parent_task=parent)
+    assert decision == NEEDS_APPROVAL
+    assert (reason.code, reason.params) == (code, params)
+    messages = APP.parents[1] / "frontend-v2" / "messages"
+    for locale in ("en", "de"):
+        words = json.loads((messages / f"{locale}.json").read_text(encoding="utf-8"))["serverText"]
+        words[code].format(task="T", **params)
+
+
+def test_every_needs_approval_branch_has_a_card_code() -> None:
+    """A new NEEDS_APPROVAL branch in promote_decision must name its catalog code."""
+    from app.services import dispatch_gating
+
+    tree = ast.parse(Path(dispatch_gating.__file__).read_text(encoding="utf-8"))
+    func = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "promote_decision")
+    returns = [
+        r for r in ast.walk(func)
+        if isinstance(r, ast.Return) and isinstance(r.value, ast.Tuple)
+        and getattr(r.value.elts[0], "id", None) == "NEEDS_APPROVAL"
+    ]
+    assert len(returns) >= 4
+    for r in returns:
+        reason = r.value.elts[1]
+        assert isinstance(reason, ast.Call) and len(reason.args) >= 2, ast.unparse(r)
+        assert isinstance(reason.args[1], ast.Constant) and reason.args[1].value, ast.unparse(r)
+
+
+def test_evaluate_promote_decision_keeps_its_shape() -> None:
+    from app.services.dispatch_gating import NEEDS_APPROVAL, evaluate_promote_decision
+
+    assert evaluate_promote_decision(_promote_task(requires_auth=True)) == (
+        NEEDS_APPROVAL, "credentials/auth required but no credentials provided",
+    )
+
+
+# ── persona import card: the same skill list the English sentence shows ───
+
+
+def test_persona_card_lists_skills_with_their_hash_prefix() -> None:
+    from types import SimpleNamespace
+
+    from app.services.extension_bundle import _persona_i18n
+
+    skills = [SimpleNamespace(name="writer", sha256="a" * 64), SimpleNamespace(name="tester", sha256="b" * 64)]
+    out = _persona_i18n("admin", "Helper", skills)
+    assert out["params"]["skills"] == f"writer@{'a' * 12}, tester@{'b' * 12}"

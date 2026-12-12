@@ -6397,7 +6397,7 @@
     "approval_blocker_decision": "{agent} is blocked on “{task}”",
     "approval_blocker_decision_no_agent": "The task “{task}” is blocked",
     "approval_silent_abort": "{agent} accepted “{task}” and has been silent for {minutes} min since. Send it again, give it to another agent or cancel?",
-    "approval_promote": "Approval needed to start “{task}” ({reason})",
+    "approval_promote": "Approval needed to start “{task}”",
     "approval_promote_risky_tags": "Approval needed to start “{task}”: high-risk tags {tags}",
     "approval_adr_gate": "PR #{pr} changes decision documents: {documents}. These ADR texts are not approved — the merge is locked until you approve exactly this version.",
     "approval_dependency_zombie": "“{task}” waits on “{dep}”, which is in status “{status}”. The dependency will never be met — resolve it by hand.",
@@ -6416,6 +6416,15 @@
     "approval_credential_read_list": "{agent} wants to read the credential list shortly after a message from {sender}. Allow it for {minutes} minutes?",
     "approval_credential_read_deploy": "{agent} wants to read the deploy tokens shortly after a message from {sender}. Allow it for {minutes} minutes?",
     "approval_import_persona": "{user} imported the persona “{name}” (skills: {skills}; text only, no plugins or MCP servers; developer rights without credentials)",
-    "approval_import_persona_no_skills": "{user} imported the persona “{name}” (no skills; text only, no plugins or MCP servers; developer rights without credentials)"
+    "approval_import_persona_no_skills": "{user} imported the persona “{name}” (no skills; text only, no plugins or MCP servers; developer rights without credentials)",
+    "approval_promote_policy": "Approval needed to start “{task}”: its approval policy is “{policy}”",
+    "approval_promote_mixed_parent": "Approval needed to start “{task}”: the parent request mixes several kinds of work, so the scope is unclear",
+    "approval_promote_missing_credentials": "Approval needed to start “{task}”: it needs a login, but no credentials were given",
+    "promote_manual_wait": "“{task}” waits for you to start it by hand",
+    "notice_dependency_zombie": "Dependency stuck: “{task}” waits on “{dep}”",
+    "notice_review_stuck": "Review stuck: “{task}” ({reviewer})",
+    "notice_lead_escalation": "Escalation stage 2: “{task}” — lead {lead} is not responding",
+    "review_stuck_noticed": "Review stuck: “{task}” ({reviewer}) — {minutes} min — notice raised",
+    "review_stuck_approval": "Review stuck: “{task}” ({reviewer}) — {minutes} min — approval created"
   }
 }

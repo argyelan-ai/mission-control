@@ -1541,9 +1541,7 @@ async def agent_clarification(
             "task_title": current_task.title,
             "project_name": project_name,
             "agent_name": agent.name,
-            "i18n": approval_text.clarification_question(
-                {"agent_name": agent.name, "question": payload.question}
-            ),
+            "i18n": approval_text.clarification_question(agent.name, payload.question),
         },
         status="pending",
         expires_at=utcnow() + _timedelta(hours=24),
@@ -3244,7 +3242,7 @@ async def agent_request_spawn(
         ),
         payload={
             **payload.model_dump(mode="json"),
-            "i18n": approval_text.spawn_agent(payload.model_dump(mode="json")),
+            "i18n": approval_text.spawn_agent(payload.name, payload.role, payload.reason),
         },
         status="pending",
     )

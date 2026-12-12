@@ -6,10 +6,10 @@ logs, API clients). The web card renders ``payload["i18n"]`` (code + params,
 the viewer's language, so a German UI never shows an English sentence and the
 other way round.
 
-The builders here read the same structured fields the card already carries.
-Creation sites use them to stamp the code; ``with_legacy_i18n`` uses them to
-give rows written before the code existed one at read time. A row without the
-fields keeps its stored description.
+Creation sites stamp the code with the builders here; they always return one,
+so a card never stores ``"i18n": None``. ``with_legacy_i18n`` gives rows
+written before the code existed one at read time, from the same structured
+fields the card carries; a row without those fields keeps its description.
 """
 
 from __future__ import annotations
@@ -24,35 +24,43 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def spawn_agent(payload: dict[str, Any]) -> dict | None:
-    name, role, reason = (_text(payload.get(k)) for k in ("name", "role", "reason"))
-    if not (name and role):
-        return None
+def spawn_agent(name: str, role: str, reason: str) -> dict:
     return i18n_payload("approval_spawn_agent", {"name": name, "role": role, "reason": reason[:120]})
 
 
-def clarification_question(payload: dict[str, Any]) -> dict | None:
-    agent, question = _text(payload.get("agent_name")), _text(payload.get("question"))
-    if not (agent and question):
-        return None
+def clarification_question(agent: str, question: str) -> dict:
     return i18n_payload("approval_clarification_question", {"agent": agent, "question": question[:300]})
 
 
-def blocker_decision(payload: dict[str, Any]) -> dict | None:
-    task = _text(payload.get("task_title"))
-    if not task:
-        return None
-    agent = _text(payload.get("blocked_agent_name"))
+def blocker_decision(agent: str, task: str) -> dict:
     if agent:
         return i18n_payload("approval_blocker_decision", {"agent": agent, "task": task})
     return i18n_payload("approval_blocker_decision_no_agent", {"task": task})
 
 
+# Older rows: a code only when the payload has the fields that name the card.
+
+
+def _legacy_spawn_agent(payload: dict[str, Any]) -> dict | None:
+    name, role, reason = (_text(payload.get(k)) for k in ("name", "role", "reason"))
+    return spawn_agent(name, role, reason) if name and role else None
+
+
+def _legacy_clarification_question(payload: dict[str, Any]) -> dict | None:
+    agent, question = _text(payload.get("agent_name")), _text(payload.get("question"))
+    return clarification_question(agent, question) if agent and question else None
+
+
+def _legacy_blocker_decision(payload: dict[str, Any]) -> dict | None:
+    task = _text(payload.get("task_title"))
+    return blocker_decision(_text(payload.get("blocked_agent_name")), task) if task else None
+
+
 # Approval types whose older rows carry enough structured fields to name them.
 _FROM_PAYLOAD: dict[str, Callable[[dict[str, Any]], dict | None]] = {
-    "spawn_agent": spawn_agent,
-    "clarification_question": clarification_question,
-    "blocker_decision": blocker_decision,
+    "spawn_agent": _legacy_spawn_agent,
+    "clarification_question": _legacy_clarification_question,
+    "blocker_decision": _legacy_blocker_decision,
 }
 
 

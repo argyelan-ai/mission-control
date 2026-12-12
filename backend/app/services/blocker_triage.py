@@ -241,7 +241,10 @@ async def escalate_blocker_to_operator(
     if agent:
         blocker_payload.setdefault("blocked_agent_id", str(agent.id))
         blocker_payload.setdefault("blocked_agent_name", agent.name)
-    blocker_payload["i18n"] = approval_text.blocker_decision(blocker_payload)
+    blocker_payload["i18n"] = approval_text.blocker_decision(
+        str(blocker_payload.get("blocked_agent_name") or ""),
+        str(blocker_payload.get("task_title") or task.title),
+    )
 
     approval = Approval(
         board_id=task.board_id,

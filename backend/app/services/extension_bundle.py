@@ -758,7 +758,7 @@ def _persona_i18n(user_label: str, name: str, skills: list) -> dict:
         return i18n_payload("approval_import_persona_no_skills", {"user": user_label, "name": name})
     return i18n_payload(
         "approval_import_persona",
-        {"user": user_label, "name": name, "skills": ", ".join(s.name for s in skills)},
+        {"user": user_label, "name": name, "skills": ", ".join(f"{s.name}@{s.sha256[:12]}" for s in skills)},
     )
 
 
