@@ -349,16 +349,20 @@ def _notice_kwargs(mock) -> dict:
 
 
 def _assert_english_notice(kwargs: dict, code: str) -> None:
-    import json
-
     title, body = kwargs["title"], kwargs["body"]
     assert not [w for w in _GERMAN if w in title or w in body], (title, body)
     assert kwargs["i18n"][0] == code
+    _assert_catalog_words(code, kwargs["i18n"][1])
+
+
+def _assert_catalog_words(code: str, params: dict) -> None:
+    import json
+
     messages = APP.parents[1] / "frontend-v2" / "messages"
     for locale in ("en", "de"):
         words = json.loads((messages / f"{locale}.json").read_text(encoding="utf-8"))["serverText"]
         assert code in words, (locale, code)
-        words[code].format(**kwargs["i18n"][1])  # every placeholder has a param
+        words[code].format(**params)  # every placeholder has a param
 
 
 async def test_review_stuck_notice_is_english_with_a_code(fake_redis, make_board, make_task):
@@ -381,6 +385,8 @@ async def test_review_stuck_notice_is_english_with_a_code(fake_redis, make_board
     stuck = [c for c in emit.await_args_list if c.args[1] == "task.review_stuck"]
     assert stuck and not [w for w in _GERMAN if w in stuck[0].args[2]]
     assert stuck[0].kwargs["i18n"][0] == "review_stuck_noticed"
+    _assert_catalog_words("review_stuck_noticed", stuck[0].kwargs["i18n"][1])
+    _assert_catalog_words("review_stuck_approval", stuck[0].kwargs["i18n"][1])
 
 
 async def test_dependency_zombie_notice_is_english_with_a_code(fake_redis):
