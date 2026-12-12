@@ -112,8 +112,10 @@ def _user_dict(user: User) -> dict:
 
 def _set_session_cookie(response: JSONResponse, request: Request, token: str) -> None:
     """Set the mc_sse_token session cookie (HttpOnly — no JS access, no token
-    in URL logs). require_user falls back to it on every route, so it must be
-    renewed whenever a fresh token is issued (login, password change)."""
+    in URL logs). require_user accepts it only for GET/HEAD on live streams and
+    MC file routes (app.auth.COOKIE_FILE_ROUTES); every other route needs the
+    bearer header. It must be renewed whenever a fresh token is issued (login,
+    password change)."""
     response.set_cookie(
         key="mc_sse_token",
         value=token,

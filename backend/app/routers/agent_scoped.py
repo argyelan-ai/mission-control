@@ -3182,6 +3182,19 @@ async def agent_request_spawn(
     if agent.board_id is None:
         raise HTTPException(status_code=400, detail="Requester has no board_id")
 
+    # The card must show the exact rights the new agent gets, and the
+    # requester must hear now if its request is malformed — not get a card
+    # the operator can only reject. A template request without its own list
+    # carries the template's list.
+    if payload.template_id is not None and payload.scopes is None:
+        from app.routers.agent_templates import resolve_template_scopes
+        template = await session.get(AgentTemplate, payload.template_id)
+        if template is None:
+            raise HTTPException(status_code=404, detail="Template not found")
+        payload.scopes = resolve_template_scopes(template)
+    from app.routers.agents import _explicit_scopes_or_422
+    payload.scopes = _explicit_scopes_or_422(payload.scopes or [])
+
     # Race-safe Duplicate-Check via Redis SET NX Lock (60s TTL).
     # Prevents two parallel POST requests from both getting through. The
     # existing SELECT+INSERT path below remains as defense-in-depth.
@@ -3810,6 +3823,9 @@ class AgentCreateByAgentRequest(BaseModel):
     skills: list[str] = []
     soul_md: str | None = None
     board_id: uuid.UUID | None = None  # Default: current_agent.board_id
+    # Required, explicit and within the caller's own scopes. An empty list
+    # would mean "all scopes" in the agent model.
+    scopes: list[str] = []
 
     @field_validator("role", mode="before")
     @classmethod
@@ -3823,6 +3839,20 @@ class AgentCreateByAgentRequest(BaseModel):
             valid = ", ".join(r.value for r in AgentRole)
             raise ValueError(f"Invalid role: '{v}'. Valid: {valid}")
         return v
+
+
+def _within_caller_scopes_or_403(scopes: list[str], caller: Agent) -> None:
+    """An agent may only hand out scopes it holds itself: creating an agent
+    must never be a way to gain rights."""
+    from app.scopes import get_agent_effective_scopes
+
+    held = set(get_agent_effective_scopes(caller))
+    beyond = [s for s in scopes if s not in held]
+    if beyond:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cannot grant scopes the requesting agent does not hold: {', '.join(beyond)}",
+        )
 
 
 @router.get("/templates")
@@ -3857,6 +3887,8 @@ async def agent_instantiate_template(
     template = await session.get(AgentTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+    from app.routers.agent_templates import resolve_template_scopes
+    _within_caller_scopes_or_403(resolve_template_scopes(template), agent)
 
     effective_board_id = body.board_id or agent.board_id
 
@@ -3901,14 +3933,19 @@ async def agent_create_custom(
     from app.routers.agents import _generate_tools_md
     from app.services.provisioning import provision_agent_background as _provision_agent_background
 
+    from app.routers.agents import _explicit_scopes_or_422
+
     if not agent.is_board_lead:
         raise HTTPException(status_code=403, detail="Only board leads may create new agents")
+
+    scopes = _explicit_scopes_or_422(body.scopes)
+    _within_caller_scopes_or_403(scopes, agent)
 
     effective_board_id = body.board_id or agent.board_id
     board_id_str = str(effective_board_id) if effective_board_id else None
 
     raw_token, token_hash = generate_agent_token()
-    tools_md = _generate_tools_md(body.name, body.emoji, raw_token, board_id_str, scopes=[])
+    tools_md = _generate_tools_md(body.name, body.emoji, raw_token, board_id_str, scopes=scopes)
 
     new_agent = Agent(
         name=body.name,
@@ -3917,7 +3954,7 @@ async def agent_create_custom(
         model=body.model,
         soul_md=body.soul_md,
         skills=body.skills,
-        scopes=[],  # Custom Agents: alle Scopes (backward compat)
+        scopes=scopes,
         board_id=effective_board_id,
         tools_md=tools_md,
         agent_token_hash=token_hash,

@@ -272,6 +272,133 @@ async def test_spawn_card_with_scope_list_creates_agent_with_exactly_those(auth_
     assert agent.scopes == ["tasks:read", "chat:write"]
 
 
+# ── 2b. Agent-made agents: explicit list, never more than the caller holds ──
+
+async def _board_lead(scopes: list[str]) -> tuple[uuid.UUID, str]:
+    from app.auth import generate_agent_token
+    from app.models.agent import Agent
+    from app.models.board import Board
+
+    raw, token_hash = generate_agent_token()
+    board_id, agent_id = uuid.uuid4(), uuid.uuid4()
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        s.add(Board(id=board_id, name=f"Board {board_id.hex[:6]}", slug=f"b-{board_id.hex[:8]}"))
+        await s.commit()
+        s.add(Agent(id=agent_id, board_id=board_id, name=f"lead-{agent_id.hex[:6]}",
+                    role="orchestrator", is_board_lead=True, scopes=scopes,
+                    agent_token_hash=token_hash, agent_runtime="host"))
+        await s.commit()
+    return agent_id, raw
+
+
+async def _template(name: str, scopes: list[str]) -> uuid.UUID:
+    from app.models.agent_template import AgentTemplate
+
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        template = AgentTemplate(name=name, role="developer", scopes=scopes)
+        s.add(template)
+        await s.commit()
+        return template.id
+
+
+@pytest.fixture
+def _no_agent_provision(monkeypatch):
+    async def _noop(*_a, **_k):
+        return None
+
+    monkeypatch.setattr("app.services.provisioning.provision_agent_background", _noop)
+
+
+LEAD_SCOPES = ["agents:manage", "tasks:read"]
+
+
+@pytest.mark.parametrize("scopes", [None, [], ["tasks:read", "root:everything"]])
+async def test_lead_cannot_create_an_agent_without_an_explicit_valid_list(
+    client, _no_agent_provision, scopes,
+):
+    _, token = await _board_lead(LEAD_SCOPES)
+    body: dict = {"name": f"Lead Made {uuid.uuid4().hex[:4]}", "role": "developer"}
+    if scopes is not None:
+        body["scopes"] = scopes
+    resp = await client.post("/api/v1/agent/agents", json=body,
+                             headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 422, resp.text
+
+
+async def test_lead_cannot_grant_a_scope_it_does_not_hold(client, _no_agent_provision):
+    _, token = await _board_lead(LEAD_SCOPES)
+    resp = await client.post("/api/v1/agent/agents", json={
+        "name": "Escalated", "role": "developer",
+        "scopes": ["tasks:read", "credentials:read"],
+    }, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 403, resp.text
+    assert "credentials:read" in resp.json()["detail"]
+
+
+async def test_lead_creates_agent_with_exactly_a_subset_of_its_scopes(client, _no_agent_provision):
+    _, token = await _board_lead(LEAD_SCOPES)
+    resp = await client.post("/api/v1/agent/agents", json={
+        "name": "Lead Scoped", "role": "developer", "scopes": ["tasks:read"],
+    }, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["agent"]["scopes"] == ["tasks:read"]
+
+
+async def test_lead_cannot_instantiate_a_template_wider_than_itself(client, _no_agent_provision):
+    _, token = await _board_lead(LEAD_SCOPES)
+    # No scopes and a non-role name: the template resolves to every scope.
+    template_id = await _template(f"Wide {uuid.uuid4().hex[:4]}", [])
+    resp = await client.post(f"/api/v1/agent/templates/{template_id}/instantiate",
+                             json={"name": "From Wide"},
+                             headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 403, resp.text
+
+
+async def test_lead_instantiates_a_template_within_its_scopes(client, _no_agent_provision):
+    _, token = await _board_lead(LEAD_SCOPES)
+    template_id = await _template(f"Narrow {uuid.uuid4().hex[:4]}", ["tasks:read"])
+    resp = await client.post(f"/api/v1/agent/templates/{template_id}/instantiate",
+                             json={"name": "From Narrow"},
+                             headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["agent"]["scopes"] == ["tasks:read"]
+
+
+@pytest.mark.parametrize("scopes", [None, [], ["tasks:read", "root:everything"]])
+async def test_spawn_request_needs_an_explicit_valid_list(client, scopes):
+    _, token = await _board_lead(LEAD_SCOPES)
+    body: dict = {"name": f"Spawn {uuid.uuid4().hex[:6]}", "role": "developer", "reason": "probe"}
+    if scopes is not None:
+        body["scopes"] = scopes
+    resp = await client.post("/api/v1/agent/agents/request-spawn", json=body,
+                             headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 422, resp.text
+
+
+async def test_template_spawn_request_carries_the_template_list(client):
+    from app.models.approval import Approval
+
+    _, token = await _board_lead(LEAD_SCOPES)
+    template_id = await _template(f"Tpl {uuid.uuid4().hex[:4]}", ["tasks:read", "chat:write"])
+    resp = await client.post("/api/v1/agent/agents/request-spawn", json={
+        "name": f"Spawn {uuid.uuid4().hex[:6]}", "role": "developer", "reason": "probe",
+        "template_id": str(template_id),
+    }, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200, resp.text
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        approval = await s.get(Approval, uuid.UUID(resp.json()["approval_id"]))
+    assert approval.payload["scopes"] == ["tasks:read", "chat:write"]
+
+
+async def test_template_spawn_request_for_a_missing_template_is_404(client):
+    _, token = await _board_lead(LEAD_SCOPES)
+    resp = await client.post("/api/v1/agent/agents/request-spawn", json={
+        "name": f"Spawn {uuid.uuid4().hex[:6]}", "role": "developer", "reason": "probe",
+        "template_id": str(uuid.uuid4()),
+    }, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 404, resp.text
+
+
 # ── 3. Agent reset with an agent token needs agents:manage ──────────────────
 
 async def test_agent_token_without_agents_manage_cannot_reset(client):
