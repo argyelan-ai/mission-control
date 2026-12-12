@@ -589,8 +589,12 @@ Procedure:
       "role": "Description of the role",
       "model": null,
       "skills": [],
+      "scopes": ["<least privilege: only scopes you hold yourself>"],
       "board_id": "{board_id_placeholder}"
     }}
+
+"scopes" is required and must not be empty. Both routes refuse (403) to
+hand out a scope you do not hold yourself — for a template, its scope list.
 
 Response of both endpoints: {{ "agent": {{...}}, "token": "..." }}
 → the agent is provisioned automatically (ready to use in ~10 seconds)

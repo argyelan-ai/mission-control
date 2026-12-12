@@ -39,9 +39,10 @@ curl -s -X POST "$MC_API_URL/api/v1/agents" \
   }'
 ```
 
-- **`scopes` must be an explicit list.** An empty list means *all* scopes.
-  The four above are what the flow needs; add more only when the job needs
-  them.
+- **`scopes` must be an explicit, non-empty list of known scopes.** MC
+  answers 422 otherwise (in the agent model an empty list would mean *all*
+  scopes). The four above are what the flow needs; add more only when the job
+  needs them.
 - **`agent_runtime: host`** — MC starts nothing; the worker's own poll
   fetches the cards assigned to it.
 - **`runtime_id`** names the model runtime the worker uses. MC uses it for its

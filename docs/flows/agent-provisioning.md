@@ -36,6 +36,8 @@ routers/agents.py:instantiate_specialized()
 routers/agent_scoped.py:agent_create_agent()
   → POST /agent/agents
   → Only the board lead may create agents
+  → Explicit, non-empty scope list, never wider than the lead's own scopes
+    (template route: the template's resolved list; 403 otherwise)
   → _do_instantiate() or custom creation
   → Optional: _provision_agent_background()
 ```

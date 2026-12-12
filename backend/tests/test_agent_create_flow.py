@@ -30,7 +30,7 @@ async def test_create_agent_without_runtime_yields_cli_bridge(auth_client, monke
         return None
 
     monkeypatch.setattr(agents_module, "_auto_provision_cli_bridge", _noop)
-    resp = await auth_client.post("/api/v1/agents", json={"name": "Fresh Default"})
+    resp = await auth_client.post("/api/v1/agents", json={"scopes": ["tasks:read"], "name": "Fresh Default"})
     assert resp.status_code == 201
     assert resp.json()["agent_runtime"] == "cli-bridge"
 
@@ -65,7 +65,7 @@ async def test_create_agent_with_runtime_slug_binds_runtime(
 
     resp = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "Bound At Birth", "runtime_id": "create-flow-rt"},
+        json={"scopes": ["tasks:read"], "name": "Bound At Birth", "runtime_id": "create-flow-rt"},
     )
     assert resp.status_code == 201
     assert resp.json()["runtime_id"] == str(rt.id)
@@ -79,7 +79,7 @@ async def test_create_agent_with_unknown_runtime_404s(auth_client, monkeypatch):
     monkeypatch.setattr(agents_module, "_auto_provision_cli_bridge", _noop)
     resp = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "Bad Binding", "runtime_id": "does-not-exist"},
+        json={"scopes": ["tasks:read"], "name": "Bad Binding", "runtime_id": "does-not-exist"},
     )
     assert resp.status_code == 404
 
@@ -96,7 +96,7 @@ async def test_create_cli_bridge_agent_schedules_auto_provision(auth_client, mon
     monkeypatch.setattr(agents_module, "_auto_provision_cli_bridge", _recorder)
 
     resp = await auth_client.post(
-        "/api/v1/agents", json={"name": "AutoProv", "agent_runtime": "cli-bridge"}
+        "/api/v1/agents", json={"scopes": ["tasks:read"], "name": "AutoProv", "agent_runtime": "cli-bridge"}
     )
     assert resp.status_code == 201
     body = resp.json()
@@ -117,7 +117,7 @@ async def test_create_manual_agent_does_not_auto_provision(auth_client, monkeypa
     monkeypatch.setattr(agents_module, "_auto_provision_cli_bridge", _recorder)
 
     resp = await auth_client.post(
-        "/api/v1/agents", json={"name": "Manual Guy", "agent_runtime": "manual"}
+        "/api/v1/agents", json={"scopes": ["tasks:read"], "name": "Manual Guy", "agent_runtime": "manual"}
     )
     assert resp.status_code == 201
     assert calls == []
@@ -156,7 +156,7 @@ async def test_create_host_agent_does_not_schedule_background_provisioning(
 
     resp = await auth_client.post(
         "/api/v1/agents",
-        json={"name": "Host Hopeful", "agent_runtime": "host", "runtime_id": "host-hopeful-rt"},
+        json={"scopes": ["tasks:read"], "name": "Host Hopeful", "agent_runtime": "host", "runtime_id": "host-hopeful-rt"},
     )
     assert resp.status_code == 201
     assert calls == []

@@ -97,7 +97,7 @@ async def test_endpoint_does_not_shadow_generic_user_setting(auth_client):
 @pytest.mark.asyncio
 async def test_create_agent_endpoint_uses_defaults(auth_client, async_session):
     await _set_german(async_session)
-    resp = await auth_client.post("/api/v1/agents", json={"name": "LangCreate"})
+    resp = await auth_client.post("/api/v1/agents", json={"scopes": ["tasks:read"], "name": "LangCreate"})
     assert resp.status_code == 201, resp.text
     agent_id = uuid.UUID(resp.json()["agent"]["id"] if "agent" in resp.json() else resp.json()["id"])
     async_session.expire_all()
@@ -143,7 +143,7 @@ async def test_lead_agent_create_uses_defaults(async_session):
     await async_session.commit()
     await async_session.refresh(lead)
     result = await agent_create_custom(
-        AgentCreateByAgentRequest(name="LangByLead"), BackgroundTasks(), async_session, lead,
+        AgentCreateByAgentRequest(name="LangByLead", scopes=["tasks:read"]), BackgroundTasks(), async_session, lead,
     )
     created_id = result["agent"]["id"] if isinstance(result["agent"], dict) else result["agent"].id
     created = await async_session.get(Agent, uuid.UUID(str(created_id)))

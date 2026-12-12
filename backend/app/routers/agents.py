@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select
 
-from app.auth import require_agent, require_control_plane, require_user, require_user_or_control_plane
+from app.auth import Role, require_agent, require_control_plane, require_role, require_user, require_user_or_control_plane
 from app.database import get_session
 from app.models.agent import Agent, AgentMetrics
 from app.services.agent_language_defaults import apply_language_defaults
@@ -58,9 +58,9 @@ class AgentCreate(BaseModel):
     # this ONE create call, so create must carry the full agent config.
     # ADR-056 harness axis. None = derive from the runtime's protocol.
     harness: str | None = None
-    # Explicit scope list. Empty [] means ALL 16 scopes (backward-compat), so
-    # the wizard always sends a concrete list — a new agent is never silently
-    # all-powerful.
+    # Explicit scope list. In the agent model an empty [] means ALL scopes
+    # (backward-compat), so create_agent refuses an empty or unknown list —
+    # a new agent is never silently all-powerful (Jarvis plan PR V).
     scopes: list[str] = []
     # SOUL/persona markdown (from a template or a duplicated agent). None =
     # the default SOUL.md.j2 render at provision time.
@@ -194,14 +194,32 @@ class ConfigFileUpdate(BaseModel):
     content: str
 
 
+def _explicit_scopes_or_422(scopes: list[str]) -> list[str]:
+    """The create call must name the agent's scopes: non-empty, all known.
+    Duplicates are dropped, order kept."""
+    from app.scopes import ALL_SCOPES
+
+    if not scopes:
+        raise HTTPException(
+            status_code=422,
+            detail="scopes must be an explicit, non-empty list (an empty list would grant every scope)",
+        )
+    unknown = [s for s in scopes if s not in ALL_SCOPES]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown scopes: {', '.join(unknown)}")
+    return list(dict.fromkeys(scopes))
+
+
 @router.post("/agents", status_code=status.HTTP_201_CREATED)
 async def create_agent(
     payload: AgentCreate,
     background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
-    current_user = Depends(require_user),
+    # Creating an agent hands out a token with real rights: operator only.
+    current_user = Depends(require_role(Role.OPERATOR)),
 ):
     from app.auth import generate_agent_token
+    payload.scopes = _explicit_scopes_or_422(payload.scopes)
     raw_token, token_hash = generate_agent_token()
 
     # Auto-generated TOOLS.md with the correct token (will never be available in plaintext again)
@@ -1640,6 +1658,13 @@ async def reset_agent(
     session: AsyncSession = Depends(get_session),
     current_user = Depends(require_user_or_control_plane),
 ):
+    # An agent token may restart another agent only with agents:manage
+    # (a login user passed require_user already).
+    if current_user.get("type") == "agent":
+        from app.scopes import Scope, get_agent_effective_scopes
+
+        if Scope.AGENTS_MANAGE.value not in get_agent_effective_scopes(current_user["agent"]):
+            raise HTTPException(status_code=403, detail="Missing scope: agents:manage")
     agent = await session.get(Agent, agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
