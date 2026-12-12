@@ -67,7 +67,10 @@ from app.services.decision_docs import (
 # +1 on 2026-12-07: ADR-109 (tasks, profiles and agents that learn) —
 #   Accepted, operator decision of 2026-12-07. 108 is reserved for the
 #   projects-for-chats ADR, so the count skips it until that one lands.
-EXPECTED_DECISION_DOCS = 107
+# +1 on 2026-12-12: ADR-111 (capabilities page) — Accepted, operator
+#   decisions F1–F3 of 2026-12-12. 110 is reserved for the right-hand ADR,
+#   so the count skips it until that one lands.
+EXPECTED_DECISION_DOCS = 108
 
 
 def _repo_root() -> Path:
