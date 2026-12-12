@@ -21,7 +21,7 @@ from app.comment_types import REVIEW_NOTE_COMMENT_TYPES, activity_comment_filter
 from app.models.agent import Agent
 from app.models.task import Task, TaskComment, TaskEvent
 from app.redis_client import RedisKeys, get_redis, try_claim_heal
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.services.operator_notices import notice_active, raise_notice, retract_notice
 from app.services.task_state import lock_and_set
 from app.utils import ensure_aware, utcnow
@@ -1065,9 +1065,9 @@ class TaskMonitorMixin:
             from app.config import settings
 
             notice_body = (
-                f"Task '{task.title}' wartet auf '{dep_task.title}' "
-                f"die im Status '{dep_status}' steht. "
-                f"Dependency wird nie erfuellt - manuelle Aufloesung noetig."
+                f"Task '{task.title}' waits on '{dep_task.title}', "
+                f"which is in status '{dep_status}'. "
+                f"The dependency will never be met - resolve it by hand."
             )
 
             if settings.notice_only_escalations_enabled:
@@ -1096,6 +1096,10 @@ class TaskMonitorMixin:
                         agent_id=task.assigned_agent_id,
                         action_type="dependency_zombie",
                         description=notice_body,
+                        payload={"i18n": i18n_payload(
+                            "approval_dependency_zombie",
+                            {"task": task.title, "dep": dep_task.title, "status": dep_status},
+                        )},
                     )
                     session.add(approval)
                     await session.commit()
@@ -1198,7 +1202,7 @@ class TaskMonitorMixin:
                 continue
 
             # Get reviewer agent
-            reviewer_name = "unbekannt"
+            reviewer_name = "-"
             reviewer_agent = None
             if task.assigned_agent_id:
                 reviewer_agent = await session.get(Agent, task.assigned_agent_id)
@@ -1297,8 +1301,8 @@ class TaskMonitorMixin:
                 from app.config import settings
 
                 notice_body = (
-                    f"Review fuer '{task.title}' haengt seit {int(age_minutes)} Min. "
-                    f"Reviewer: {reviewer_name}. Manuelle Pruefung noetig."
+                    f"Review of '{task.title}' has been stuck for {int(age_minutes)} min. "
+                    f"Reviewer: {reviewer_name}. Check it by hand."
                 )
 
                 if settings.notice_only_escalations_enabled:
@@ -1327,6 +1331,10 @@ class TaskMonitorMixin:
                             agent_id=task.assigned_agent_id,
                             action_type="review_stuck",
                             description=notice_body,
+                            payload={"i18n": i18n_payload(
+                                "approval_review_stuck",
+                                {"task": task.title, "minutes": int(age_minutes), "reviewer": reviewer_name},
+                            )},
                             expires_at=now + timedelta(hours=24),
                         )
                         session.add(approval)
@@ -2263,6 +2271,10 @@ class TaskMonitorMixin:
                         "minutes_waiting": minutes_waiting,
                         "lead_id": str(lead.id),
                         "task_status": task.status,
+                        "i18n": i18n_payload(
+                            "approval_lead_escalation",
+                            {"lead": lead.name, "task": task.title, "minutes": minutes_waiting},
+                        ),
                     },
                     status="pending",
                     expires_at=now + timedelta(hours=24),

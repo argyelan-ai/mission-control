@@ -738,6 +738,7 @@ async def create_import_approvals(
             "skills": [{"name": s.name, "sha256": s.sha256} for s in parsed.skills],
             "bundle_sha256": parsed.bundle_sha256,
             "reason": f"Imported from a .mcext bundle by {user_label}",
+            "i18n": _persona_i18n(user_label, persona["name"], parsed.skills),
         },
         autonomy_level="L2", expires_at=expires, status="pending",
     )
@@ -747,6 +748,18 @@ async def create_import_approvals(
     await _publish_created(approval)
     return ImportOutcome([_ref(approval, persona["name"], parsed.bundle_sha256)],
                          created=True)
+
+
+def _persona_i18n(user_label: str, name: str, skills: list) -> dict:
+    """Card words as code + params (see services/approval_text.py)."""
+    from app.services.activity import i18n_payload
+
+    if not skills:
+        return i18n_payload("approval_import_persona_no_skills", {"user": user_label, "name": name})
+    return i18n_payload(
+        "approval_import_persona",
+        {"user": user_label, "name": name, "skills": ", ".join(s.name for s in skills)},
+    )
 
 
 def _ref(approval: Any, name: str, sha: str) -> dict[str, Any]:

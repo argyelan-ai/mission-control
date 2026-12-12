@@ -2162,20 +2162,24 @@ class TaskRunnerService:
                 agent_id=agent.id,
                 action_type="blocker_decision",
                 description=(
-                    f"Silent-Abort: {agent.name} hat '{task.title[:60]}' geackt, dann "
-                    f"{int(mins_silent)}min ohne Rueckmeldung verstummt. "
-                    f"Re-dispatchen, anderem Agent zuweisen oder abbrechen?"
+                    f"Silent abort: {agent.name} acknowledged '{task.title[:60]}', then "
+                    f"went silent for {int(mins_silent)} min. "
+                    f"Dispatch again, give it to another agent or cancel?"
                 ),
                 status="pending",
                 expires_at=utcnow() + timedelta(hours=24),
                 payload={
                     "blocker_type": "technical_problem",  # same value poll.sh uses
                     "blocker_question": (
-                        f"{agent.name} verstummt seit {int(mins_silent)}min nach ACK. "
-                        f"Re-dispatchen oder abbrechen?"
+                        f"{agent.name} silent for {int(mins_silent)} min after ACK. "
+                        f"Dispatch again or cancel?"
                     )[:150],
                     "source": "lifecycle_watchdog",
                     "reason": "stuck_no_terminal_patch",
+                    "i18n": i18n_payload(
+                        "approval_silent_abort",
+                        {"agent": agent.name, "task": task.title[:60], "minutes": int(mins_silent)},
+                    ),
                 },
             )
             session.add(approval)

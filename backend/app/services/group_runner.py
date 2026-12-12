@@ -48,7 +48,7 @@ from app.models.group import (
 from app.models.thread import Message
 from app.redis_client import RedisKeys, get_redis
 from app.services import group_service, reference_ingest
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.services.messaging import post_message
 from app.utils import ensure_aware, utcnow
 
@@ -208,6 +208,7 @@ class GroupRunnerService:
                     f"Group '{group.name}' paused: no lead or no "
                     "speakers left — check the members."
                 ),
+                i18n=i18n_payload("approval_group_no_speakers", {"group": group.name}),
             )
             return
 
@@ -746,6 +747,10 @@ class GroupRunnerService:
                     f"Group '{group.name}' paused: "
                     f"{group.consecutive_failed_rounds} failed rounds in a row."
                 ),
+                i18n=i18n_payload(
+                    "approval_group_circuit_breaker",
+                    {"group": group.name, "n": group.consecutive_failed_rounds},
+                ),
             )
             return
 
@@ -800,6 +805,10 @@ class GroupRunnerService:
                         f"(~{run_cost:.2f} USD / {run_tokens} tokens in this run). "
                         "Raise the budget or end the run."
                     ),
+                    i18n=i18n_payload(
+                        "approval_group_budget",
+                        {"group": group.name, "usd": f"{run_cost:.2f}", "tokens": run_tokens},
+                    ),
                 )
                 return
 
@@ -811,6 +820,10 @@ class GroupRunnerService:
                 session, group,
                 question=f"Gate after round {group.current_round_no} — keep going?",
                 reason="scheduled_gate",
+                i18n=i18n_payload(
+                    "approval_group_scheduled_gate",
+                    {"group": group.name, "round": group.current_round_no},
+                ),
             )
             return
 
@@ -964,7 +977,7 @@ class GroupRunnerService:
 
     async def _create_gate_approval(
         self, session: AsyncSession, group: AgentGroup, *,
-        reason: str, description: str, question: str = "",
+        reason: str, description: str, i18n: dict, question: str = "",
     ) -> Approval:
         approval = Approval(
             board_id=None,
@@ -980,6 +993,7 @@ class GroupRunnerService:
                 "max_rounds": group.max_rounds,
                 "reason": reason,
                 "question": question,
+                "i18n": i18n,
             },
             expires_at=utcnow() + timedelta(hours=24),
         )
@@ -998,14 +1012,14 @@ class GroupRunnerService:
 
     async def _pause_with_gate(
         self, session: AsyncSession, group: AgentGroup, *,
-        reason: str, description: str,
+        reason: str, description: str, i18n: dict,
     ) -> None:
         group.status = "paused"
         group.updated_at = utcnow()
         session.add(group)
         await session.commit()
         await self._create_gate_approval(
-            session, group, reason=reason, description=description,
+            session, group, reason=reason, description=description, i18n=i18n,
         )
         await emit_event(
             session, "group.paused", description, severity="warning",
@@ -1017,7 +1031,7 @@ class GroupRunnerService:
 
     async def _wait_for_gate(
         self, session: AsyncSession, group: AgentGroup, *,
-        question: str, reason: str = "ask_operator",
+        question: str, reason: str = "ask_operator", i18n: dict | None = None,
     ) -> None:
         group.status = "waiting_gate"
         group.updated_at = utcnow()
@@ -1026,6 +1040,9 @@ class GroupRunnerService:
         await self._create_gate_approval(
             session, group, reason=reason,
             description=f"Group '{group.name}' is waiting for you: {_short(question, 200)}",
+            i18n=i18n or i18n_payload(
+                "approval_group_waiting", {"group": group.name, "question": _short(question, 200)},
+            ),
             question=question,
         )
         await emit_event(

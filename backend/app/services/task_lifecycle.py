@@ -31,7 +31,7 @@ from app.models.board import Project
 from app.models.task import Task, TaskComment, TaskEvent
 from app.redis_client import get_redis
 from app.utils import utcnow
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.services.task_state import lock_and_set
 from app.services.telegram_reports import telegram_reports
 
@@ -1967,6 +1967,10 @@ async def handle_review_rejection(
                         f"Task '{task.title}' was rejected in review {rejection_count}x. "
                         f"Manual check required."
                     ),
+                    payload={"i18n": i18n_payload(
+                        "approval_review_escalation",
+                        {"task": task.title, "count": rejection_count},
+                    )},
                 )
                 session.add(approval)
                 await emit_event(

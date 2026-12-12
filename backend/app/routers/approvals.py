@@ -390,7 +390,13 @@ async def list_approvals(
     # message's sender ("triggered by a message from X").
     from app.services.comms_send import approval_triggers
     triggers = await approval_triggers(session, approvals)
-    return [{**a.model_dump(), "triggered_by": triggers.get(a.id)} for a in approvals]
+    # Rows written before their creator stamped the card's words as a code
+    # get one from their structured payload (services/approval_text.py).
+    from app.services.approval_text import with_legacy_i18n
+    return [
+        with_legacy_i18n({**a.model_dump(), "triggered_by": triggers.get(a.id)})
+        for a in approvals
+    ]
 
 
 @router.get("/approvals/stream")

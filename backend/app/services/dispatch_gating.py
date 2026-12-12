@@ -9,7 +9,7 @@ from sqlalchemy import update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.task import Task, TaskDependency
-from app.services.activity import emit_event
+from app.services.activity import emit_event, i18n_payload
 from app.utils import utcnow
 
 logger = logging.getLogger("mc.dispatch_gating")
@@ -215,7 +215,7 @@ def evaluate_promote_decision(
     # 3. High-risk tags — always approval regardless of credentials
     risky_tags = task_tags & HIGH_RISK_TAGS
     if risky_tags:
-        return NEEDS_APPROVAL, f"high-risk tags: {', '.join(sorted(risky_tags))}"
+        return NEEDS_APPROVAL, f"{_RISKY_TAGS_PREFIX}{', '.join(sorted(risky_tags))}"
 
     # 4. Mixed request_kind from parent → conservative
     if parent_kind == "mixed":
@@ -259,6 +259,19 @@ def evaluate_promote_decision(
 
     # 9. Default: manual wait for insufficient classification
     return MANUAL_WAIT, "insufficient classification — manual promote required"
+
+
+_RISKY_TAGS_PREFIX = "high-risk tags: "
+
+
+def _promote_i18n(task_title: str, reason: str) -> dict:
+    """Card words for a promote approval (see services/approval_text.py)."""
+    if reason.startswith(_RISKY_TAGS_PREFIX):
+        return i18n_payload(
+            "approval_promote_risky_tags",
+            {"task": task_title, "tags": reason[len(_RISKY_TAGS_PREFIX):]},
+        )
+    return i18n_payload("approval_promote", {"task": task_title, "reason": reason})
 
 
 async def process_planned_tasks(session: AsyncSession) -> dict:
@@ -364,7 +377,8 @@ async def process_planned_tasks(session: AsyncSession) -> dict:
                     task_id=task.id,
                     agent_id=task.assigned_agent_id,
                     action_type="promote_approval",
-                    description=f"Freigabe noetig: '{task.title}' — {reason}",
+                    description=f"Approval needed: '{task.title}' — {reason}",
+                    payload={"reason": reason, "i18n": _promote_i18n(task.title, reason)},
                     status="pending",
                 )
                 session.add(approval)

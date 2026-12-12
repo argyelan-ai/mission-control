@@ -88,6 +88,7 @@ from app.models.memory import BoardMemory
 from app.services.board_memory_gate import board_memory_write_skipped, require_board_memory_writes
 from app.models.task import Task, TaskComment
 from app.services.harness_compat import is_voice_harness
+from app.services import approval_text
 from app.services.activity import emit_event
 from app.services.chat_session_guard import is_chat_session, refuse_chat_task_write
 from app.services.task_state import lock_and_set
@@ -1533,13 +1534,16 @@ async def agent_clarification(
         task_id=current_task.id,
         agent_id=agent.id,
         action_type="clarification_question",
-        description=f"Klaerungsfrage von {agent.name}: {payload.question[:300]}",
+        description=f"Clarification question from {agent.name}: {payload.question[:300]}",
         payload={
             "question": payload.question,
             "options": payload.options,
             "task_title": current_task.title,
             "project_name": project_name,
             "agent_name": agent.name,
+            "i18n": approval_text.clarification_question(
+                {"agent_name": agent.name, "question": payload.question}
+            ),
         },
         status="pending",
         expires_at=utcnow() + _timedelta(hours=24),
@@ -3234,8 +3238,14 @@ async def agent_request_spawn(
         task_id=agent.current_task_id,
         agent_id=agent.id,
         action_type="spawn_agent",
-        description=f"Boss will neuen Agent '{payload.name}' ({payload.role}) spawnen: {payload.reason[:120]}",
-        payload=payload.model_dump(mode="json"),
+        description=(
+            f"{agent.name} requests a new agent '{payload.name}' ({payload.role}): "
+            f"{payload.reason[:120]}"
+        ),
+        payload={
+            **payload.model_dump(mode="json"),
+            "i18n": approval_text.spawn_agent(payload.model_dump(mode="json")),
+        },
         status="pending",
     )
     session.add(approval)
@@ -4556,7 +4566,8 @@ async def agent_visual_verify(
         from app.services.comms_credential_brake import guard_credential_read
 
         await guard_credential_read(
-            session, agent, target=str(cred.id), label=f"the credential '{cred.name}' (visual-verify login)"
+            session, agent, target=str(cred.id), label=f"the credential '{cred.name}' (visual-verify login)",
+            name=cred.name,
         )
         decrypted = safe_decrypt(cred.encrypted_data)
         data = _json.loads(decrypted) if decrypted else {}
@@ -5193,7 +5204,8 @@ async def agent_get_credential(
     from app.services.comms_credential_brake import guard_credential_read
 
     await guard_credential_read(
-        session, agent, target=str(credential.id), label=f"the credential '{credential.name}'"
+        session, agent, target=str(credential.id), label=f"the credential '{credential.name}'",
+        name=credential.name,
     )
     decrypted = safe_decrypt(credential.encrypted_data)
     data = json.loads(decrypted) if decrypted else {}

@@ -311,15 +311,16 @@ async def evaluate_adr_gate(
 
     described = describe_entries(entries)
     detail = (
-        f"PR #{pr_number} aendert Entscheidungsdokumente: {described}. "
-        "Die ADR-Texte sind nicht freigegeben — der Merge ist gesperrt, bis der "
-        "Operator genau diese Fassung freigibt."
+        f"PR #{pr_number} changes decision documents: {described}. "
+        "The ADR texts are not approved — the merge is locked until the "
+        "operator approves exactly this version."
     )
 
     pending = await find_pending_adr_gate(session, digest=digest, task_id=task_id)
     if pending is not None:
         approval_id = pending.id
     else:
+        from app.services.activity import i18n_payload
         from app.services.autonomy import enforce_autonomy
 
         # Unknown action_type ⇒ L3 ⇒ an Approval is created and `approval.created`
@@ -342,6 +343,9 @@ async def evaluate_adr_gate(
                     "pr_number": pr_number,
                     "repo": repo_full_name,
                     "documents": [path for path, _ in entries],
+                    "i18n": i18n_payload(
+                        "approval_adr_gate", {"pr": pr_number, "documents": described},
+                    ),
                 },
             )
         except Exception:  # noqa: BLE001
