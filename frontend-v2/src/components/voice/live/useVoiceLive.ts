@@ -93,6 +93,9 @@ export interface VoiceLiveSessionResponse {
   call_ref: string;
   /** The brakes MC wants for this call (voice PR 6). */
   limits?: VoiceLiveLimits;
+  /** The chat the call belongs to (ADR-113 PR C); null while the chat
+   *  record is off. */
+  chat_id?: string | null;
 }
 
 export interface VoiceUsageRequest {
@@ -147,7 +150,9 @@ export interface VoiceLiveEnv {
   getUserMedia: (c: MediaStreamConstraints) => Promise<MediaStream>;
   createPeerConnection: () => RTCPeerConnection;
   createAudioElement: () => HTMLAudioElement;
-  mintSession: (agentId: string, lang: "de" | "en") => Promise<VoiceLiveSessionResponse>;
+  /** `chatId`: a further chat of the agent the call belongs to; omitted =
+   *  the agent's own chat. */
+  mintSession: (agentId: string, lang: "de" | "en", chatId?: string) => Promise<VoiceLiveSessionResponse>;
   postOffer: (url: string, secret: string, sdp: string) => Promise<Response>;
   runTool: (body: VoiceToolRequest) => Promise<VoiceToolResponse>;
   progress: (body: { call_ref: string; agent_id: string } & ProgressRequest) => Promise<VoiceProgressResponse>;
@@ -175,7 +180,7 @@ export const browserVoiceLiveEnv: VoiceLiveEnv = {
     el.autoplay = true;
     return el;
   },
-  mintSession: (agentId, lang) => api.voiceLive.session(agentId, lang),
+  mintSession: (agentId, lang, chatId) => api.voiceLive.session(agentId, lang, chatId),
   postOffer: (url, secret, sdp) =>
     fetch(url, {
       method: "POST",
@@ -227,9 +232,12 @@ export interface VoiceLiveCall extends VoiceLiveState {
   /** Opens a call. `agentId` overrides the hook's agent for this one call
    *  (voice PR 5: the app-wide call picks its agent per tap — the chat's
    *  agent, or the lead agent from the navigation mic). */
-  start: (agentId?: string) => Promise<void>;
+  start: (agentId?: string, chatId?: string) => Promise<void>;
   /** The agent the open (or last) call talks to. */
   agentId: string;
+  /** The chat the open call belongs to, as MC bound it (ADR-113 PR C):
+   *  null until MC answered, and while the chat record is off. */
+  chatId: string | null;
   hangUp: () => void;
   /** Leave the error state without calling again. */
   dismiss: () => void;
@@ -326,6 +334,7 @@ export function useVoiceLive(
 ): VoiceLiveCall {
   const [state, dispatch] = useReducer(voiceLiveReducer, INITIAL_VOICE_STATE);
   const [callAgent, setCallAgent] = useState(agentId);
+  const [callChat, setCallChat] = useState<string | null>(null);
   const liveRef = useRef<Live | null>(null);
   const onForwardedRef = useRef(options.onForwarded);
   onForwardedRef.current = options.onForwarded;
@@ -697,10 +706,11 @@ export function useVoiceLive(
   );
 
 
-  const start = useCallback(async (override?: string) => {
+  const start = useCallback(async (override?: string, chatId?: string) => {
     const target = override || agentId;
     const attempt = ++attemptRef.current;
     setCallAgent(target);
+    setCallChat(null);
     teardown();
     dispatch({ type: "start" });
     if (!env.isSecureContext()) {
@@ -742,7 +752,7 @@ export function useVoiceLive(
 
     let session: VoiceLiveSessionResponse;
     try {
-      session = await env.mintSession(target, lang);
+      session = chatId ? await env.mintSession(target, lang, chatId) : await env.mintSession(target, lang);
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
       tone?.close();
@@ -750,6 +760,7 @@ export function useVoiceLive(
       return;
     }
     if (stale()) return;
+    setCallChat(session.chat_id ?? null);
 
     let pc: RTCPeerConnection;
     let dc: RTCDataChannel;
@@ -942,5 +953,5 @@ export function useVoiceLive(
     };
   }, [agentId, teardown]);
 
-  return { ...state, start, hangUp, dismiss, toggleMute, agentId: callAgent, now: env.now };
+  return { ...state, start, hangUp, dismiss, toggleMute, agentId: callAgent, chatId: callChat, now: env.now };
 }

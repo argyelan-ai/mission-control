@@ -34,6 +34,14 @@
  * 14.10.). The config is fetched again after each call and at the reset
  * time, so the mics learn both without a reload. Both bars show the call's
  * elapsed time and the idle warning.
+ *
+ * The call knows its chat (ADR-113 PR C): MC binds every call to a chat —
+ * the agent's own, or a further chat the target names — and answers its id
+ * (`call.chatId`). The compact bar shows "N cards" in place of "Open chat"
+ * when that chat holds cards (same link, no extra element; concept §4). The
+ * count is a number from MC, read again on the chat's content-free signal
+ * (`chat_card`, ids only). Nothing writes cards before PR W, so the bar
+ * reads "Open chat" as before.
  */
 
 import {
@@ -50,10 +58,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { PhoneOff, RotateCcw, X } from "lucide-react";
-import { api, getToken } from "@/lib/api";
+import { api, getToken, sseUrls } from "@/lib/api";
+import { useSSE } from "@/lib/sse";
 import { useAppStore } from "@/lib/store";
 import { C, STATUS_TEXT } from "@/lib/colors";
-import { chatEntryHref } from "@/lib/chatHistory";
+import { CHAT_ENTRY_PARAM, chatEntryHref, chatUrl } from "@/lib/chatHistory";
 import { useChatStream } from "@/hooks/useChatStream";
 import {
   ERROR_MESSAGE_KEY,
@@ -71,6 +80,50 @@ import { setVoiceLiveActive } from "./voiceLiveActivity";
 export interface VoiceTarget {
   agentId: string;
   agentName: string;
+  /** A further chat of the agent the call belongs to; omitted = the
+   *  agent's own chat (ADR-113 PR C). */
+  chatId?: string;
+}
+
+/** Where the compact bar's link goes: the target's further chat, or the
+ *  agent's own chat. */
+function targetHref(target: VoiceTarget): string {
+  if (!target.chatId) return chatEntryHref("agent", target.agentId);
+  return `${chatUrl("agent", target.agentId)}&chat=${encodeURIComponent(target.chatId)}&${CHAT_ENTRY_PARAM}=1`;
+}
+
+/** Start (or retry) a call for `target`, with its chat when it names one. */
+function startFor(start: VoiceLiveCall["start"], target: VoiceTarget): Promise<void> {
+  return target.chatId ? start(target.agentId, target.chatId) : start(target.agentId);
+}
+
+/**
+ * How many cards `chatId` shows (ADR-113 PR C) — null = not asked or not
+ * known. Read from MC, read again on the chat's signal (ids only) and after
+ * a reconnect; a missed signal is found by the next read. `null` chat id =
+ * nothing read, no stream.
+ */
+export function useChatCardCount(chatId: string | null): number | null {
+  const [count, setCount] = useState<{ chatId: string; n: number } | null>(null);
+  const read = useCallback(() => {
+    if (!chatId) return;
+    api.voiceLive
+      .chatCards(chatId)
+      .then((r) => setCount({ chatId, n: Math.max(0, Number(r?.count) || 0) }))
+      .catch(() => setCount(null));
+  }, [chatId]);
+  useEffect(() => {
+    setCount(null);
+    read();
+  }, [read]);
+  const onEvent = useCallback(
+    (name: string, data: Record<string, unknown>) => {
+      if (name === "chat_card" && data.chat_id === chatId) read();
+    },
+    [chatId, read],
+  );
+  useSSE(chatId ? sseUrls.chatCards(chatId) : "", { enabled: !!chatId, onEvent, onReconnect: read });
+  return count && count.chatId === chatId ? count.n : null;
 }
 
 type ForwardFn = (text: string, midTurn: boolean) => void;
@@ -266,7 +319,7 @@ export function VoiceLiveCallProvider({
       setTarget(t);
       setProgress(undefined);
       // Straight from the tap: iOS only lets audio play that a gesture began.
-      void startFn(t.agentId);
+      void startFor(startFn, t);
     },
     [startFn],
   );
@@ -406,8 +459,11 @@ export function VoiceCallCompact({
 }) {
   const t = useTranslations("voiceLive");
   const resetTime = useBudgetResetTime();
-  if (call.status === "idle") return null;
   const isError = call.status === "error" && call.error !== null;
+  // "N cards" lives on the open link: no link, no count, no stream.
+  const countChat = showOpen && !isError && call.status !== "idle" ? call.chatId : null;
+  const cards = useChatCardCount(countChat);
+  if (call.status === "idle") return null;
   // Short form: the compact row is narrow on a phone, the seconds must show.
   const stateKey =
     call.idleWarning && call.status !== "error"
@@ -436,7 +492,7 @@ export function VoiceCallCompact({
           {isRetryable(call.error!) && (
             <button
               type="button"
-              onClick={() => void call.start(target.agentId)}
+              onClick={() => void startFor(call.start, target)}
               aria-label={t("retry")}
               title={t("retry")}
               className="shrink-0 inline-flex items-center justify-center w-11 h-11 md:w-8 md:h-8 rounded-full cursor-pointer hover:bg-[var(--color-bg-hover)]"
@@ -477,12 +533,13 @@ export function VoiceCallCompact({
           <CallClock call={call} />
           {showOpen && (
             <Link
-              href={chatEntryHref("agent", target.agentId)}
+              href={targetHref(target)}
               data-testid="voice-compact-open"
+              aria-label={cards ? t("openChatCards", { count: cards }) : undefined}
               className="shrink-0 inline-flex items-center h-11 md:h-8 px-2 rounded-lg text-sm cursor-pointer hover:bg-[var(--color-bg-hover)]"
               style={{ color: C.textSecondary }}
             >
-              {t("openChat")}
+              {cards ? t("cardsCount", { count: cards }) : t("openChat")}
             </Link>
           )}
           <button

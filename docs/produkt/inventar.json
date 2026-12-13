@@ -355,6 +355,8 @@
     "GET /api/v1/vault/related/{task_id}",
     "GET /api/v1/vault/search",
     "GET /api/v1/vault/topics",
+    "GET /api/v1/voice/live/chats/{chat_id}/cards",
+    "GET /api/v1/voice/live/chats/{chat_id}/cards/stream",
     "GET /api/v1/voice/live/config",
     "GET /api/v1/voice/live/default-target",
     "GET /api/v1/voice/live/usage/summary",

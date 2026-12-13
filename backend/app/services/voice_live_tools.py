@@ -111,6 +111,9 @@ class VoiceToolError(Exception):
 class _Call:
     agent_id: uuid.UUID
     expires_at: float
+    #: The chat the call belongs to (ADR-113 PR C): the agent's own chat or
+    #: a further chat of it; ``None`` while the chat record is off.
+    chat_id: uuid.UUID | None = None
     hits: dict[str, deque] = field(default_factory=dict)
     last_send: tuple[str, float] | None = None
 
@@ -125,14 +128,21 @@ def _now() -> float:
     return time.monotonic()
 
 
-def open_call(agent_id: uuid.UUID) -> str:
-    """Registers a new call for ``agent_id`` and returns its reference."""
+def open_call(agent_id: uuid.UUID, chat_id: uuid.UUID | None = None) -> str:
+    """Registers a new call for ``agent_id`` (in chat ``chat_id``) and
+    returns its reference."""
     now = _now()
     for ref in [r for r, c in _CALLS.items() if c.expires_at + _FORGET_AFTER_S <= now]:
         _CALLS.pop(ref, None)
     ref = secrets.token_urlsafe(24)
-    _CALLS[ref] = _Call(agent_id=agent_id, expires_at=now + call_ttl_s())
+    _CALLS[ref] = _Call(agent_id=agent_id, expires_at=now + call_ttl_s(), chat_id=chat_id)
     return ref
+
+
+def call_chat(ref: str) -> uuid.UUID | None:
+    """The chat a known call belongs to (``None``: unknown call, or no chat)."""
+    call = _CALLS.get(ref or "")
+    return call.chat_id if call is not None else None
 
 
 def check_call(ref: str, agent_id: uuid.UUID) -> _Call:

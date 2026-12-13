@@ -5697,6 +5697,24 @@
         ]
       }
     },
+    "/api/v1/voice/live/chats/{chat_id}/cards": {
+      "get": {
+        "operationId": "chat_card_count_api_v1_voice_live_chats__chat_id__cards_get",
+        "summary": "Chat Card Count",
+        "tags": [
+          "voice-live"
+        ]
+      }
+    },
+    "/api/v1/voice/live/chats/{chat_id}/cards/stream": {
+      "get": {
+        "operationId": "chat_card_stream_api_v1_voice_live_chats__chat_id__cards_stream_get",
+        "summary": "Chat Card Stream",
+        "tags": [
+          "voice-live"
+        ]
+      }
+    },
     "/api/v1/voice/live/config": {
       "get": {
         "operationId": "get_config_api_v1_voice_live_config_get",

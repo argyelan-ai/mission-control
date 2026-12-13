@@ -5771,6 +5771,8 @@
     "navMic": "Sprache ({name})",
     "navMicActive": "Gespräch mit {name} öffnen",
     "openChat": "Zum Chat",
+    "cardsCount": "{count, plural, one {# Karte} other {# Karten}}",
+    "openChatCards": "{count, plural, one {Zum Chat, # Karte} other {Zum Chat, # Karten}}",
     "hangUpWith": "Gespräch mit {name} beenden",
     "jarvisClassic": "Jarvis (klassische Stimme)",
     "jarvisClassicHint": "Der bisherige Sprachassistent",

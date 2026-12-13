@@ -44,6 +44,8 @@ const NAMED_EVENTS = [
   "system.rpc_disconnected", "system.rpc_reconnected", "system.slow_response", "system.component_down",
   // /agents/{id}/terminal-events/stream (useTerminalRemountSignal)
   "terminal_remount",
+  // /voice/live/chats/{id}/cards/stream: a card row landed (ids only, ADR-113)
+  "chat_card",
 ] as const;
 
 // Backoff constants for reconnect (M14 — iOS kills SSE on app/tab switch)

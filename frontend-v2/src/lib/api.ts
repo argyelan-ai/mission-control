@@ -2654,6 +2654,9 @@ export const api = {
     session: (
       agentId: string,
       lang: "de" | "en",
+      /** A further chat of the agent the call belongs to (ADR-113 PR C);
+       *  omitted = the agent's own chat. */
+      chatId?: string,
     ): Promise<{
       client_secret: string;
       expires_at: number;
@@ -2663,11 +2666,16 @@ export const api = {
       agent_name: string;
       call_ref: string;
       limits?: VoiceLiveLimitsResponse;
+      chat_id?: string | null;
     }> =>
       request("/api/v1/voice/live/session", {
         method: "POST",
-        body: JSON.stringify({ agent_id: agentId, lang }),
+        body: JSON.stringify(chatId ? { agent_id: agentId, lang, chat_id: chatId } : { agent_id: agentId, lang }),
       }),
+    /** How many cards the call's chat shows (ADR-113 PR C): a number, never
+     *  a card. 404 = record or voice off, or not this operator's chat. */
+    chatCards: (chatId: string): Promise<{ chat_id: string; count: number }> =>
+      request(`/api/v1/voice/live/chats/${encodeURIComponent(chatId)}/cards`),
     /** One tool call of a live voice call (voice PR 2). MC runs it for the
      *  agent the call was opened for; the browser only relays. */
     tool: (body: {
@@ -2952,4 +2960,6 @@ export const sseUrls = {
   chat: (agentId: string) => `${BASE_URL}/api/v1/agents/${agentId}/chat/stream`,
   /** A further chat's live answer (preview / tool output), ADR-106. */
   recordChat: (chatId: string) => `${BASE_URL}/api/v1/chat-record/chats/${encodeURIComponent(chatId)}/stream`,
+  /** A chat's content-free card signal (`chat_card`, ADR-113 PR C). */
+  chatCards: (chatId: string) => `${BASE_URL}/api/v1/voice/live/chats/${encodeURIComponent(chatId)}/cards/stream`,
 };

@@ -156,6 +156,8 @@ async def test_session_mints_client_secret_with_server_owned_config(
         "voice": "marin",
         "calls_url": "https://api.openai.com/v1/realtime/calls",
         "agent_name": "Boss",
+        # ADR-113 PR C: the call's chat; none while the chat record is off.
+        "chat_id": None,
     }
 
     assert len(seen) == 1

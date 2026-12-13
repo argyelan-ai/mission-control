@@ -8,7 +8,13 @@
 - ``POST /api/v1/voice/live/session`` — mint a short-lived client secret for
   one call with the given chat agent. The browser uses it once to open WebRTC
   to OpenAI; the long-lived key stays here. Also returns ``call_ref``: the
-  call's handle for the tool endpoint below (voice PR 2).
+  call's handle for the tool endpoint below (voice PR 2), and ``chat_id``:
+  the chat the call belongs to (ADR-113 PR C) — the agent's own chat, or a
+  further chat of it the browser named.
+- ``GET  /api/v1/voice/live/chats/{id}/cards`` — how many card rows the
+  call's chat holds (the compact call bar's "N cards"); ``…/cards/stream``
+  — that chat's content-free card signal (``services/chat_card_signal.py``).
+  The chat's owner only (an agent's own chat has none); agent tokens never.
 - ``POST /api/v1/voice/live/tool`` — runs one tool call the realtime model
   emitted (``send_to_agent`` / ``get_agent_status`` / ``stop_agent``) for
   the agent the call was opened for. See ``services/voice_live_tools.py``.
@@ -33,17 +39,26 @@ import logging
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import Role, require_role
-from app.database import get_session
+from app.database import get_session, release_session
 from app.models.agent import Agent
+from app.models.chat_record import Chat
 from app.config import settings
-from app.services import voice_live, voice_live_tools, voice_live_usage, voice_progress
+from app.services import (
+    chat_card_signal,
+    chat_record,
+    sse,
+    voice_live,
+    voice_live_tools,
+    voice_live_usage,
+    voice_progress,
+)
 from app.services.voice_live_tools import VoiceToolError
 
 logger = logging.getLogger("mc.voice_live")
@@ -85,6 +100,9 @@ async def _budget(session: AsyncSession) -> VoiceLiveBudget:
 class VoiceLiveSessionBody(BaseModel):
     agent_id: uuid.UUID
     lang: Literal["de", "en"] = "en"
+    #: A further chat of this agent the call belongs to; omitted = the
+    #: agent's own chat (ADR-113 PR C).
+    chat_id: uuid.UUID | None = None
 
 
 class VoiceLiveSession(BaseModel):
@@ -96,11 +114,53 @@ class VoiceLiveSession(BaseModel):
     agent_name: str
     call_ref: str
     limits: VoiceLiveLimits
+    #: The chat the call belongs to; ``None`` while the chat record is off
+    #: or the agent has no chat in it yet.
+    chat_id: uuid.UUID | None = None
 
 
 async def _require_enabled() -> None:
     if not await voice_live.is_enabled():
         raise HTTPException(status_code=404, detail="voice_live_disabled")
+
+
+def _chat_not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail={"reason": "chat_not_found"})
+
+
+def _owner_may_see(chat: Chat, user: Any) -> bool:
+    """A chat with an owner is that user's alone — even for another admin;
+    an agent's own (ownerless) chat belongs to the operator."""
+    return chat.owner_user_id is None or chat.owner_user_id == getattr(user, "id", None)
+
+
+async def _call_chat_id(
+    session: AsyncSession, user: Any, agent: Agent, chat_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The chat a new call belongs to (ADR-113 PR C). Named: a live, visible
+    further chat of THIS agent, else 404. Not named: the agent's own chat
+    when the record has one. Reads only — a call never creates a chat."""
+    if chat_id is None:
+        if not chat_record.enabled():
+            return None
+        own = (
+            await session.exec(
+                select(Chat).where(Chat.legacy_agent_id == agent.id, Chat.agent_default.is_(True))
+            )
+        ).first()
+        return own.id if own is not None and own.deleted_at is None else None
+    if not chat_record.enabled():
+        raise _chat_not_found()
+    chat = await session.get(Chat, chat_id)
+    if (
+        chat is None
+        or chat.deleted_at is not None
+        or chat.archived_at is not None
+        or chat.legacy_agent_id != agent.id
+        or not _owner_may_see(chat, user)
+    ):
+        raise _chat_not_found()
+    return chat.id
 
 
 @router.get("/config", response_model=VoiceLiveConfig)
@@ -162,6 +222,9 @@ async def create_session(
     agent = await session.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
+    # The call's chat before anything is spent: a chat MC refuses never
+    # reaches OpenAI either.
+    chat_id = await _call_chat_id(session, _user, agent, body.chat_id)
     # Daily budget first: a call over budget never reaches OpenAI.
     if (await voice_live_usage.budget_state(session)).reached:
         logger.info("voice_live session refused: daily budget reached")
@@ -177,7 +240,7 @@ async def create_session(
         minted = await voice_live.mint_client_secret(agent.name, lang, transcription_lang)
     except voice_live.VoiceLiveError as exc:
         return JSONResponse(status_code=exc.status, content={"detail": {"reason": exc.reason}})
-    call_ref = voice_live_tools.open_call(agent.id)
+    call_ref = voice_live_tools.open_call(agent.id, chat_id)
     await voice_live_usage.open_row(session, call_ref, agent.id, agent.name, minted.model)
     return VoiceLiveSession(
         client_secret=minted.client_secret,
@@ -188,7 +251,61 @@ async def create_session(
         agent_name=agent.name,
         call_ref=call_ref,
         limits=VoiceLiveLimits(**voice_live_usage.limits()),
+        chat_id=chat_id,
     )
+
+
+# ── the call's chat: "N cards" and the card signal (ADR-113 PR C) ────────
+
+#: The stream generator (a seam for tests; the real one subscribes forever).
+_signal_stream = sse._sse_generator
+
+
+async def _signal_chat(session: AsyncSession, user: Any, chat_id: uuid.UUID) -> Chat:
+    """The chat whose cards the operator may count and be signalled about:
+    voice on, record on, the chat there (not deleted) and theirs."""
+    await _require_enabled()
+    if not chat_record.enabled():
+        raise HTTPException(status_code=404, detail={"reason": "chat_record_disabled"})
+    chat = await session.get(Chat, chat_id)
+    if chat is None or chat.deleted_at is not None or not _owner_may_see(chat, user):
+        raise _chat_not_found()
+    return chat
+
+
+class ChatCardCount(BaseModel):
+    chat_id: uuid.UUID
+    count: int
+
+
+@router.get("/chats/{chat_id}/cards", response_model=ChatCardCount)
+async def chat_card_count(
+    chat_id: uuid.UUID,
+    _user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+) -> ChatCardCount:
+    """How many cards the chat shows (the compact call bar's "N cards").
+    A number, never a card: the content is read by ``/cards/resolve``."""
+    chat = await _signal_chat(session, _user, chat_id)
+    return ChatCardCount(chat_id=chat.id, count=await chat_card_signal.count_cards(session, chat))
+
+
+@router.get("/chats/{chat_id}/cards/stream")
+async def chat_card_stream(
+    chat_id: uuid.UUID,
+    request: Request,
+    _user=Depends(require_role(Role.ADMIN)),
+    session: AsyncSession = Depends(get_session),
+):
+    """SSE of the chat's card signal: ``chat_card`` events with ids only.
+    Subscribes to the chat's own channel and passes nothing else from it
+    (``chat_card_signal.signal_filter``)."""
+    chat = await _signal_chat(session, _user, chat_id)
+    channel = chat_card_signal.signal_channel(chat)
+    keep = chat_card_signal.signal_filter(chat.id)
+    # No DB connection held for the stream's lifetime (pool incident 2026-09-14).
+    await release_session(session, route=request.url.path)
+    return sse.sse_response(_signal_stream([channel], transform=keep))
 
 
 # ── tools (voice PR 2) ───────────────────────────────────────────────────
