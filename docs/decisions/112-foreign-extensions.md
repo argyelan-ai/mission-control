@@ -80,9 +80,9 @@ amendment of this ADR.
   most 200.
 - **Characters:** no control or bidi characters.
 - **Reserved names are refused** (case-insensitive, in EN and DE): "MC",
-  "Mission Control", "Settings"/"Einstellungen", "System", "Admin",
-  "Inbox"/"Eingang", "Capabilities"/"Fähigkeiten", and the names of built-in
-  pages.
+  "Mission Control", "Settings", "System", "Admin", "Inbox",
+  "Capabilities", the German UI labels of these names, and the names of
+  built-in pages.
 - **Prefix outside the extension's own page:** wherever such a string
   appears in navigation, Cmd-K, the inbox or the settings, MC prefixes it
   with "Extension ·" (DE "Erweiterung ·").
