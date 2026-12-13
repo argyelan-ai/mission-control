@@ -21,6 +21,13 @@ pytest's process handling: every script terminates on its own.
 CPU measurement is inherently load-sensitive, so the assertions assert
 DIRECTION (busy-child delta >= threshold vs sleeping-child delta = 0), with
 generous windows, never exact counts.
+
+Timing rule (CI flake, Dec 2026): no probe may depend on a process outliving
+a wall-clock budget. The busy probe polls with a deadline instead of one
+fixed 1.5 s window, its burner is killed explicitly (the ``timeout`` is only
+a leak guard), and the reaped-child probes burn a fixed amount of CPU TIME
+(``ulimit -t 1``) instead of a wall-clock span — so a starved CI runner can
+make them slower, but not wrong.
 """
 from __future__ import annotations
 
@@ -36,6 +43,13 @@ pytestmark = pytest.mark.skipif(not LIB.exists(), reason="recycler-lib.sh not fo
 
 BURNER = "timeout 6 bash -c 'while :; do :; done'"
 SLEEPER = "timeout 6 bash -c 'sleep 5'"
+# Long-lived variants for the delta probes: the test kills them itself, the
+# timeout only guards against a leak if the test dies first.
+LONG_BURNER = "timeout 60 bash -c 'while :; do :; done'"
+LONG_SLEEPER = "timeout 60 sleep 60"
+# Burns exactly ~1 s of CPU TIME (RLIMIT_CPU -> SIGXCPU), however long that
+# takes in wall time on a loaded runner, then exits.
+ONE_CPU_SECOND = '(ulimit -t 1; exec bash -c "while :; do :; done")'
 
 
 @pytest.fixture()
@@ -49,7 +63,7 @@ def lib_env(tmp_path: Path, monkeypatch):
 def _run(lib_env, body: str) -> subprocess.CompletedProcess:
     script = f'source "{LIB}"\n' + body
     return subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, timeout=45,
+        ["bash", "-c", script], capture_output=True, text=True, timeout=90,
         env={**os.environ, "TMPDIR": lib_env},
     )
 
@@ -66,17 +80,28 @@ def test_proc_cpu_jiffies_empty_for_missing_pid(lib_env):
 
 
 def test_subtree_busy_true_for_active_process(lib_env):
-    """PROBE (red without the fix): a burner over two ticks = BUSY."""
+    """PROBE (red without the fix): a burner over two ticks = BUSY.
+
+    The first call primes, then the probe polls one tick per second until a
+    tick reports busy (deadline 30 s). A fixed single 1.5 s window was flaky
+    on loaded CI runners: the burner lived only 6 s of wall time, and once
+    the sampling itself slowed down it had exited before the second tick —
+    a vanished tree reads as idle. Here the burner outlives the deadline and
+    is killed by the test, so only "never busy" fails the probe."""
     res = _run(
         lib_env,
         "BIN &\npid=$!\n"
         "sleep 0.5\n"
         'subtree_busy "$pid" && r1=busy || r1=idle\n'
-        "sleep 1.5\n"
-        'subtree_busy "$pid" && r2=busy || r2=idle\n'
+        "r2=idle\n"
+        "end=$((SECONDS + 30))\n"
+        'while [ "$SECONDS" -lt "$end" ]; do\n'
+        "  sleep 1\n"
+        '  if subtree_busy "$pid"; then r2=busy; break; fi\n'
+        "done\n"
         'echo "$r1 $r2"\n'
-        'wait "$pid" 2>/dev/null || true\n'
-        .replace("BIN", BURNER),
+        'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true\n'
+        .replace("BIN", LONG_BURNER),
     )
     assert res.returncode == 0, res.stderr
     r1, r2 = res.stdout.split()
@@ -86,39 +111,75 @@ def test_subtree_busy_true_for_active_process(lib_env):
 
 def test_subtree_busy_false_without_cpu_progress(lib_env):
     """COUNTER-PROBE: a sleeping process (zero jiffies delta) stays NOT busy —
-    the recycler's purpose (memory hygiene / dead-session cleanup) survives."""
+    the recycler's purpose (memory hygiene / dead-session cleanup) survives.
+    Every tick over the same kind of window as the busy probe must be idle,
+    and the sleeper must still be alive at the end, so "idle" cannot come
+    from a vanished tree."""
     res = _run(
         lib_env,
         "BIN &\npid=$!\n"
         "sleep 0.5\n"
-        'subtree_busy "$pid" && r1=busy || r1=idle\n'
-        "sleep 1.5\n"
-        'subtree_busy "$pid" && r2=busy || r2=idle\n'
-        'echo "$r1 $r2"\n'
-        'wait "$pid" 2>/dev/null || true\n'
-        .replace("BIN", SLEEPER),
+        'subtree_busy "$pid" && out=busy || out=idle\n'
+        "for i in 1 2 3; do\n"
+        "  sleep 1\n"
+        '  subtree_busy "$pid" && out="$out busy" || out="$out idle"\n'
+        "done\n"
+        'kill -0 "$pid" 2>/dev/null && out="$out alive" || out="$out gone"\n'
+        'echo "$out"\n'
+        'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true\n'
+        .replace("BIN", LONG_SLEEPER),
     )
     assert res.returncode == 0, res.stderr
-    r1, r2 = res.stdout.split()
-    assert r1 == "idle" and r2 == "idle", "a process with no cpu delta is not work"
+    assert res.stdout.split() == ["idle"] * 4 + ["alive"], (
+        "a process with no cpu delta is not work"
+    )
 
 
-def test_subtree_pids_enumerates_children(lib_env):
-    """Tree traversal: the burner runs as a CHILD of a wrapper — subtree_pids
-    must list wrapper AND child (enumeration is deterministic; CPU timing is
-    covered by the single-process probes above)."""
+def test_subtree_busy_counts_reaped_children(lib_env):
+    """PROBE (product bug): CPU burned by a child that EXITED between two
+    ticks is still work. A build or test run spends its CPU in short-lived
+    children; summing only the live processes lost every exited child's
+    jiffies, so a tree at 100% CPU read as idle (or negative) on many ticks.
+    Deterministic: the child burns exactly ~1 s of CPU time, is reaped by
+    the wrapper, and only then is the second tick taken."""
     res = _run(
         lib_env,
-        "bash -c 'BIN; exit 0' &\npid=$!\n"
-        "sleep 0.5\n"
-        'echo "pids: $(subtree_pids "$pid" | wc -l)"\n'
-        'wait "$pid" 2>/dev/null || true\n'
-        .replace("BIN", BURNER),
+        "bash -c 'while [ ! -e \"$TMPDIR/go\" ]; do sleep 0.05; done; "
+        + ONE_CPU_SECOND
+        + "; touch \"$TMPDIR/done\"; exec sleep 60' &\npid=$!\n"
+        "sleep 0.3\n"
+        'subtree_busy "$pid" && r1=busy || r1=idle\n'
+        'touch "$TMPDIR/go"\n'
+        "end=$((SECONDS + 30))\n"
+        'while [ ! -e "$TMPDIR/done" ] && [ "$SECONDS" -lt "$end" ]; do sleep 0.1; done\n'
+        '[ -e "$TMPDIR/done" ] && d=done || d=timeout\n'
+        'subtree_busy "$pid" && r2=busy || r2=idle\n'
+        'echo "$r1 $d $r2"\n'
+        'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true\n',
     )
     assert res.returncode == 0, res.stderr
-    line = next(l for l in res.stdout.splitlines() if l.startswith("pids:"))
-    count = int(line.split(":")[1])
-    assert count >= 2, f"subtree_pids must include the child (got {count})"
+    r1, d, r2 = res.stdout.split()
+    assert r1 == "idle", "first call only primes the baseline"
+    assert d == "done", "the one-cpu-second child never finished"
+    assert r2 == "busy", "CPU of a reaped child is work done since the last tick"
+
+
+def test_subtree_pids_handles_comm_with_spaces_and_parens(lib_env):
+    """Tree traversal must parse the ppid AFTER the last ')' of
+    /proc/<pid>/stat: a child whose comm is "a b) c" shifted the fields of a
+    naive whitespace split and dropped out of the subtree."""
+    res = _run(
+        lib_env,
+        'cp "$(command -v sleep)" "$TMPDIR/a b) c"\n'
+        '"$TMPDIR/a b) c" 30 &\nchild=$!\n'
+        "sleep 0.3\n"
+        'echo "comm=$(cat /proc/$child/comm)"\n'
+        'subtree_pids "$$" | grep -qx "$child" && echo found || echo missing\n'
+        'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null || true\n',
+    )
+    assert res.returncode == 0, res.stderr
+    assert "comm=a b) c" in res.stdout, res.stdout
+    assert "found" in res.stdout.split(), "child with a ') ' in its comm is lost"
 
 
 def test_subtree_busy_missing_pid_is_never_busy(lib_env):
@@ -165,21 +226,29 @@ def test_subtree_pids_enumerates_children(lib_env):
 
 
 def test_subtree_busy_delta_not_cumulative(lib_env):
-    """A process that burned CPU BEFORE priming (cumulative jiffies high) but
-    is now asleep must NOT be busy — the delta, not the total, is the signal.
-    Deterministic: the burner has fully exited before the first call."""
+    """A tree that burned CPU BEFORE priming (cumulative jiffies high — here
+    in a child it has already reaped, so the work sits in cutime) but is now
+    asleep must NOT be busy — the delta, not the total, is the signal.
+    Deterministic: the child burns ~1 s of CPU time and is reaped before the
+    first call; the wrapper is still alive for both calls."""
     res = _run(
         lib_env,
-        "BIN &\npid=$!\n"
-        'wait "$pid" 2>/dev/null || true\n'   # burner done — jiffies frozen high
+        "bash -c '"
+        + ONE_CPU_SECOND
+        + "; touch \"$TMPDIR/done\"; exec sleep 60' &\npid=$!\n"
+        "end=$((SECONDS + 30))\n"
+        'while [ ! -e "$TMPDIR/done" ] && [ "$SECONDS" -lt "$end" ]; do sleep 0.1; done\n'
+        "sleep 0.2\n"
         'subtree_busy "$pid" && r1=busy || r1=idle\n'  # primes with the HIGH total
-        "sleep 0.3\n"
+        "sleep 1\n"
         'subtree_busy "$pid" && r2=busy || r2=idle\n'  # zero delta — must stay idle
-        'echo "$r2"\n'
-        .replace("BIN", BURNER),
+        'echo "high=$(subtree_cpu_jiffies "$pid") $r2"\n'
+        'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true\n',
     )
     assert res.returncode == 0, res.stderr
-    assert res.stdout.strip() == "idle", "past work must not block today's recycle"
+    high, r2 = res.stdout.split()
+    assert int(high.split("=")[1]) >= 50, f"reaped child's CPU not in the total ({high})"
+    assert r2 == "idle", "past work must not block today's recycle"
 
 
 def test_both_recyclers_source_the_shared_lib():
