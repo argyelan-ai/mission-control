@@ -20,6 +20,14 @@
  *   exactly as before. A 404 for a chat that is not there (archived, deleted,
  *   not visible) is `missing` instead — the caller drops `&chat=` so the URL
  *   never names a chat the screen does not show.
+ * - The composer's effort chip reads the chat's own thinking level and
+ *   levels from `GET /agents/{agent}/chat/effort?chatId=` (the agent is the
+ *   chat's `legacyAgentId` in the record list) — the agent's own chat gets
+ *   the same block inside its history's `capabilities`. Read again when the
+ *   chat's turn ends (its session may have opened or switched model).
+ * - Taking back a queued message drops its local row at once
+ *   (`withdrawQueued`), the same as in the agent's own chat; the caller
+ *   empties the daemon's queue for this chat (`queue/clear` with `chatId`).
  * - No live state frame exists for a further chat, so "Sent" ends on the
  *   first sign the agent took the turn (any non-user row after the send),
  *   with a hard ceiling; echoes age to "unconfirmed" like in the agent's
@@ -33,7 +41,7 @@ import { request, sseUrls, type RecordChat } from "@/lib/api";
 import { useSSE } from "@/lib/sse";
 import { chatUrl } from "@/lib/chatHistory";
 import { buildChatList } from "@/lib/chatList";
-import type { ChatEvent, StateEvent } from "@/lib/chatTypes";
+import type { ChatCapabilities, ChatEvent, StateEvent } from "@/lib/chatTypes";
 import {
   chatReducer,
   createInitialChatState,
@@ -43,6 +51,7 @@ import {
   markUnconfirmedEchoes,
   reconcilePendingEchoes,
   sendAwaitsAnswer,
+  takeQueuedEchoes,
   withdrawPendingEcho,
   type ChatReducerState,
   type PendingEcho,
@@ -117,6 +126,13 @@ export function sendToChat(agentId: string, chatId: string, text: string): Promi
     method: "POST",
     body: JSON.stringify({ text: text.replace(/\r\n/g, "\n").replace(/\r/g, "\n"), chatId }),
   });
+}
+
+/** The effort block of one further chat (its own levels and level). */
+export function fetchChatEffort(agentId: string, chatId: string): Promise<ChatCapabilities> {
+  return request<ChatCapabilities>(
+    `/api/v1/agents/${encodeURIComponent(agentId)}/chat/effort?chatId=${encodeURIComponent(chatId)}`,
+  );
 }
 
 export function fetchRecordHistory(chatId: string, limit = RECORD_CHAT_PAGE): Promise<RecordHistoryPage> {
@@ -201,7 +217,6 @@ export function furtherChatLabel(
   return entry.ordinal ? format(entry.title, entry.ordinal) : entry.title;
 }
 
-const NO_OP_WITHDRAW = (): string[] => [];
 const NO_EVENTS: UseChatStreamResult["events"] = [];
 const NO_OUTPUTS: UseChatStreamResult["toolOutputs"] = {};
 const NO_RESULTS: UseChatStreamResult["elicitationResults"] = {};
@@ -263,6 +278,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
   // Bumped on every send: restarts the "Sent" ceiling.
   const [sendSeq, setSendSeq] = useState(0);
   const [recordChats, setRecordChats] = useState<RecordChat[]>([]);
+  const [capabilities, setCapabilities] = useState<ChatCapabilities | null>(null);
   // Every row shown, by event id, with its payload as last dispatched.
   const seen = useRef<Map<string, string>>(new Map());
   const seeded = useRef(false);
@@ -283,6 +299,7 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     liveShown.current = false;
     idleBefore.current = false;
     echoesRef.current = [];
+    setCapabilities(null);
     // Loading from the first render on: a reader that waits for the rows
     // (the search jump) must not take "not loading, empty" for the answer.
     setLoading(readKey != null);
@@ -416,6 +433,23 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     };
   }, [chatId, read]);
 
+  // The effort chip: this chat's own levels, from its agent. Not for an
+  // earlier session (read only). A refusal or an older backend leaves it
+  // null — no chip, never one guessed from the agent's own chat.
+  const ownerId = chatId && !sessionId ? recordChats.find((c) => c.id === chatId)?.legacyAgentId ?? null : null;
+  useEffect(() => {
+    if (!chatId || !ownerId || turnBusy) return;
+    let gone = false;
+    fetchChatEffort(ownerId, chatId)
+      .then((caps) => {
+        if (!gone && caps && typeof caps === "object") setCapabilities(caps);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [chatId, ownerId, turnBusy]);
+
   const disabled = chatId != null && isRecordOff(error);
   const missing = chatId != null && isChatMissing(error);
 
@@ -481,6 +515,14 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     setEchoes((prev) => withdrawPendingEcho(prev, text));
     setAwaiting(false);
   }, [setEchoes]);
+  // The texts are needed NOW (to refill the composer), so the ref is read
+  // synchronously — the same contract as the agent's own chat.
+  const withdrawQueued = useCallback((): string[] => {
+    const { remaining, taken } = takeQueuedEchoes(echoesRef.current);
+    if (taken.length === 0) return taken;
+    setEchoes(() => remaining);
+    return taken;
+  }, [setEchoes]);
   const echoAgentStarting = useCallback((text: string, retry: () => void) => {
     let retried = false;
     setEchoes((prev) => {
@@ -505,12 +547,12 @@ export function useRecordChat(chatId: string | null, active = true, options: Rec
     connected: !error,
     loading,
     error,
-    capabilities: null,
+    capabilities,
     pendingEchoes: echoes,
     echoSent,
     echoFailed,
     echoAgentStarting,
-    withdrawQueued: NO_OP_WITHDRAW,
+    withdrawQueued,
     awaitingResponse: awaiting,
     preview: chatState?.preview ?? null,
     todos: chatState?.todos ?? null,

@@ -213,6 +213,44 @@ describe("useRecordChat", () => {
     expect(result.current.pendingEchoes[0]?.status).toBe("queued");
   });
 
+  it("taking back a queued message drops its row at once and hands its text back (live 13.12.2026)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answer(() => ({ ...page([msg("a", "user", "build it"), tool("t1", "done")]), chat: { id: "chat-2", title: "x", harness: "omp", model: "m", turnState: "busy", turnStateAt: "2026-11-19T10:00:05Z" } }));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.state?.status).toBe("working"));
+    act(() => result.current.echoSent("also add foam", true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ECHO_CONFIRM_TIMEOUT_MS + 2_000);
+    });
+    expect(result.current.pendingEchoes[0]?.status).toBe("queued");
+    let taken: string[] = [];
+    act(() => {
+      taken = result.current.withdrawQueued();
+    });
+    expect(taken).toEqual(["also add foam"]);
+    // The row is gone without a reload — before, it stood until one.
+    expect(result.current.pendingEchoes).toEqual([]);
+    // Nothing queued left: a second take-back hands nothing back.
+    let again: string[] = ["x"];
+    act(() => {
+      again = result.current.withdrawQueued();
+    });
+    expect(again).toEqual([]);
+  });
+
+  it("taking back leaves a message that is still on its way", async () => {
+    answer(() => page([msg("a", "user", "old")]));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.echoSent("on its way"));
+    let taken: string[] = ["x"];
+    act(() => {
+      taken = result.current.withdrawQueued();
+    });
+    expect(taken).toEqual([]);
+    expect(result.current.pendingEchoes.map((e) => e.text)).toEqual(["on its way"]);
+  });
+
   it("a send from rest ends 'Sent' as soon as the record says the turn runs", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let turnState = "idle";
@@ -438,5 +476,64 @@ describe("further chat helpers", () => {
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(sseMock.calls.some((c) => c.enabled)).toBe(false);
     });
+  });
+});
+
+describe("useRecordChat — the further chat's effort chip", () => {
+  const OWN: RecordChat = {
+    id: "chat-own", title: "Cody", harness: "omp", model: null, legacyAgentId: "agent-1", agentDefault: true,
+    nativeSessionId: null, pinned: false, archived: false, lastActivityAt: null, createdAt: "2026-11-01T00:00:00Z",
+  };
+  const TWO: RecordChat = { ...OWN, id: "chat-2", agentDefault: false, createdAt: "2026-11-19T08:00:00Z" };
+  const LEVELS = {
+    effortLevels: ["minimal", "low", "medium", "high"], canSwitchEffort: true, effort: "medium",
+    effortShared: false, effortReason: null, effortLive: true, effortScope: "session",
+  };
+  const effortCalls = () =>
+    requestMock.mock.calls.map((c) => c[0] as string).filter((p) => p.includes("/chat/effort"));
+
+  function answerWithEffort(chats: RecordChat[]) {
+    requestMock.mockImplementation(async (path: string) => {
+      if (path === "/api/v1/chat-record/chats") return { chats };
+      if (path.includes("/history")) return page([msg("a", "user", "hi")]);
+      if (path.includes("/chat/effort")) return LEVELS;
+      return undefined;
+    });
+  }
+
+  it("reads the chat's own levels and level from its agent, naming the chat", async () => {
+    answerWithEffort([OWN, TWO]);
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.capabilities).not.toBeNull());
+    expect(effortCalls()).toEqual(["/api/v1/agents/agent-1/chat/effort?chatId=chat-2"]);
+    expect(result.current.capabilities?.effortLevels).toEqual(["minimal", "low", "medium", "high"]);
+    expect(result.current.capabilities?.effort).toBe("medium");
+  });
+
+  it("asks nothing for an earlier session (read only) or without a chat", async () => {
+    answerWithEffort([OWN, TWO]);
+    const { result } = renderHook(() => useRecordChat("chat-2", false, { sessionId: "s-old" }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    renderHook(() => useRecordChat(null));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(effortCalls()).toEqual([]);
+    expect(result.current.capabilities).toBeNull();
+  });
+
+  it("a refused read leaves no chip (null), never a guessed one", async () => {
+    requestMock.mockImplementation(async (path: string) => {
+      if (path === "/api/v1/chat-record/chats") return { chats: [OWN, TWO] };
+      if (path.includes("/history")) return page([msg("a", "user", "hi")]);
+      if (path.includes("/chat/effort")) throw new Error("API 409: input_not_supported");
+      return undefined;
+    });
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(effortCalls()).toHaveLength(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.capabilities).toBeNull();
   });
 });

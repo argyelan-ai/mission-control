@@ -153,6 +153,7 @@ from app.redis_client import RedisKeys, get_redis
 from app.services.acp_chat_transport import (
     headless_chat_kind,
     read_acp_chat_state,
+    read_further_chat_state,
     transport_for,
 )
 from app.services.chat_reset_audit import (
@@ -1344,6 +1345,14 @@ async def set_effort(agent, level: str, *, chat_id: str | None = None) -> None:
         raise EffortSwitchFailedError()
 
 
+async def _acp_state(agent, chat_id: str | None = None) -> dict | None:
+    """The daemon state of one chat: ``chat_id`` = that further chat's own
+    file, None = the agent's own chat (exactly the read it always was)."""
+    if chat_id:
+        return await asyncio.to_thread(read_further_chat_state, agent, chat_id)
+    return await asyncio.to_thread(read_acp_chat_state, agent)
+
+
 async def _set_effort_acp(agent, level: str, chat_id: str | None = None) -> None:
     """Thinking level of a headless agent: ``config id=<thinking-level row>``
     (omp ``thinking``, Hermes ``reasoning_effort`` — ``_acp_thinking_option``).
@@ -1359,8 +1368,11 @@ async def _set_effort_acp(agent, level: str, chat_id: str | None = None) -> None
       there at all, so a direct POST must not switch anything either
       (``InputNotSupportedError`` -> 409).
     - a level this agent does not offer -> ``ValueError`` (422),
-      the same convention as the allowlist of the TUI paths."""
-    state = await asyncio.to_thread(read_acp_chat_state, agent)
+      the same convention as the allowlist of the TUI paths.
+
+    ``chat_id``: both gates read THAT chat's state — a further chat may run
+    another model with other levels than the agent's own chat."""
+    state = await _acp_state(agent, chat_id)
     option_id, options, _current = _acp_thinking_option(state)
     levels = [o["value"] for o in options]
     if option_id is None or not levels:
@@ -1871,7 +1883,7 @@ async def _check_effort_levels_version_drift(agent) -> None:
     )
 
 
-async def effort_capabilities(agent) -> dict[str, object]:
+async def effort_capabilities(agent, chat_id: str | None = None) -> dict[str, object]:
     """Effort-switching capability for the composer chip: ``{"effortLevels":
     [...], "canSwitchEffort": bool, "effortReason": str|None}`` — consumed by
     ``routers/agent_chat.get_chat_history`` to let the frontend build the
@@ -1899,6 +1911,14 @@ async def effort_capabilities(agent) -> dict[str, object]:
     answer is empty with reason ``acp_state_missing``; if it is there but without
     a thinking level, with ``harness_no_effort`` — never an exception.
 
+    ``chat_id``: a further chat (chats slice S2). A headless agent answers
+    from that chat's own state file (``read_further_chat_state``), the same
+    shape as for its own chat; a chat whose daemon has not written one yet
+    is ``acp_state_missing`` (no levels guessed from the agent's chat). Any
+    other agent cannot switch a further chat's level (``set_effort``
+    refuses it): no levels, no reason — the composer then shows no chip, as
+    before.
+
     Never raises: an unsupported runtime is a normal, expected answer here
     (unlike ``set_effort``, where it's a request the caller made in error),
     so it's handled as data, not an exception."""
@@ -1907,13 +1927,16 @@ async def effort_capabilities(agent) -> dict[str, object]:
     except InputNotSupportedError:
         kind = None
 
+    if chat_id and kind not in _ACP_KINDS:
+        return _no_effort(None)
+
     if kind in _ACP_KINDS:
         # The source is the chat daemon's state file, not the pane: there is
         # no pane here. If the file is missing (daemon still starting, has
         # never written), the honest answer is "nothing known yet" —
         # with a reason, so the UI can explain it instead of letting the chip
         # disappear without a word.
-        state = await asyncio.to_thread(read_acp_chat_state, agent)
+        state = await _acp_state(agent, chat_id)
         if state is None:
             return _no_effort("acp_state_missing")
         _option_id, options, current = _acp_thinking_option(state)
@@ -2086,7 +2109,7 @@ async def effort_capabilities(agent) -> dict[str, object]:
     return _no_effort("no_pane" if kind is None else "foreign_harness")
 
 
-def _no_effort(reason: str) -> dict[str, object]:
+def _no_effort(reason: str | None) -> dict[str, object]:
     """The "no effort" answer WITH a reason. The reason is the whole
     difference between "the control is missing" and "the control is
     missing, BECAUSE …" — the UI can explain it instead of just hiding it.

@@ -467,6 +467,29 @@ def read_acp_chat_state(agent) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def read_further_chat_state(agent, chat_id: str) -> dict | None:
+    """The state file of ONE further chat of this agent (chats slice S2),
+    or ``None``. The daemon mirrors each pinned chat's session into its own
+    ``acp-chat-state.json`` (``docker/omp-bridge/acp_chat_pool.py``), next
+    to that chat's files — never into the agent's own state file, which
+    :func:`read_acp_chat_state` reads. A chat whose session never opened
+    has none yet. Blocking I/O; never raises."""
+    from app.services.omp_chat import further_chat_state_file, resolve_transcript_dir
+
+    root = resolve_transcript_dir(agent)
+    if root is None:
+        return None
+    path = further_chat_state_file(root, chat_id)
+    if path is None:
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        logger.warning("acp chat: chat state file unreadable: %s", path, exc_info=True)
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 #: The omp bridge's task phase file (docker/omp-bridge/bridge.py::
 #: TaskStateFile), at the ROOT of the sessions tree (task runs use many cwds).
 _TASK_STATE_FILENAME = "acp-task-state.json"

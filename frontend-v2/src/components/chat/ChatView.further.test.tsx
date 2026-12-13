@@ -8,7 +8,7 @@
  * covered by useChatStream.test.ts and useRecordChat.test.tsx.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChatView } from "./ChatView";
 import { useChatStream, type UseChatStreamResult } from "@/hooks/useChatStream";
@@ -402,6 +402,25 @@ describe("ChatView — the controls of a further chat name it", () => {
         "agent-1", "el-0123456789ab", "accept", { value: "SQLite" }, "chat-2",
       ),
     );
+  });
+
+  it("shows the further chat's own effort chip and switches that chat only (live 13.12.2026)", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({
+      capabilities: {
+        effortLevels: ["minimal", "low", "medium", "high"], canSwitchEffort: true, effort: "medium",
+        effortLive: true, effortScope: "session",
+      },
+    }));
+    renderView();
+    const chip = screen.getByTestId("effort-chip");
+    expect(chip).toHaveAttribute("data-level", "medium");
+    await userEvent.setup().click(chip);
+    const slider = screen.getByTestId("effort-slider");
+    expect(slider).toHaveAttribute("max", "3");
+    fireEvent.change(slider, { target: { value: "3" } });
+    fireEvent.keyUp(slider, { key: "Enter" });
+    await waitFor(() => expect(api.chat.setEffort).toHaveBeenCalledWith("agent-1", "high", "chat-2"));
   });
 
   it("the agent's own chat: the same controls without a chat id, as before", async () => {
