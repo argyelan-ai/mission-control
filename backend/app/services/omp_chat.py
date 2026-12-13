@@ -94,6 +94,7 @@ import logging
 import re
 import stat
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
@@ -222,6 +223,42 @@ def chat_state_file(tdir: Path) -> Path | None:
     newest: Path | None = None
     newest_mtime = -1.0
     for pattern in (CHAT_STATE_FILENAME, f"*/{CHAT_STATE_FILENAME}"):
+        try:
+            candidates = list(tdir.glob(pattern))
+        except OSError:
+            continue
+        for candidate in candidates:
+            try:
+                mtime = candidate.stat().st_mtime
+            except OSError:
+                continue
+            if mtime > newest_mtime:
+                newest_mtime = mtime
+                newest = candidate
+    return newest
+
+
+#: Folder below MC's copy folder that holds one folder per further chat of
+#: the agent (chats slice S2). Must equal
+#: ``docker/omp-bridge/acp_chat_pool.CHATS_DIRNAME`` (contract test).
+_FURTHER_CHATS_DIRNAME = "chats"
+
+
+def further_chat_state_file(tdir: Path, chat_id: str) -> Path | None:
+    """The ``acp-chat-state.json`` the chat daemon writes for ONE further
+    chat (``<session folder>/.mc/chats/<chat id>/``, root or one level
+    deep like :func:`chat_state_file`), or ``None``. The newest wins.
+
+    ``chat_id`` must be a UUID: it becomes part of a glob, so anything
+    else (``*``, ``..``) never reaches the file system."""
+    try:
+        canonical = str(uuid.UUID(str(chat_id)))
+    except (TypeError, ValueError):
+        return None
+    rel = f"{_MC_SINK_DIRNAME}/{_FURTHER_CHATS_DIRNAME}/{canonical}/{CHAT_STATE_FILENAME}"
+    newest: Path | None = None
+    newest_mtime = -1.0
+    for pattern in (rel, f"*/{rel}"):
         try:
             candidates = list(tdir.glob(pattern))
         except OSError:

@@ -1600,6 +1600,29 @@ async def post_chat_keys(
         return _boss_delivery_failed(e)
 
 
+@router.get("/agents/{agent_id}/chat/effort")
+async def get_chat_effort(
+    agent_id: uuid.UUID,
+    chat_id: uuid.UUID | None = Query(None, alias="chatId"),
+    current_user=Depends(require_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """The effort block of one chat (``effortLevels``, ``canSwitchEffort``,
+    ``effort`` …, ``agent_chat_input.effort_capabilities``) — the same block
+    the agent's own chat gets inside ``GET /chat/history``'s
+    ``capabilities``. A further chat (chat record S2) has no such history
+    route, so its composer reads its chip here: ``chatId`` = that chat's
+    own level and levels, never the agent's. Without ``chatId`` (or with
+    the agent's default chat id) = the agent's own chat. Refusals as every
+    chat control: 404 ``chat_record_disabled`` / ``chat_not_found``, 409
+    ``chat_harness_unsupported``."""
+    agent = await _load_agent_or_404(agent_id, session)
+    resolved, refused = await _resolve_control_chat(session, current_user, agent, chat_id)
+    if refused is not None:
+        return refused
+    return await effort_capabilities(agent, **_chat_kw(resolved))
+
+
 @router.post("/agents/{agent_id}/chat/effort", status_code=204)
 async def post_chat_effort(
     agent_id: uuid.UUID,

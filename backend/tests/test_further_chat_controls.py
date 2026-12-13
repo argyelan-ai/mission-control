@@ -94,6 +94,8 @@ def wire(monkeypatch):
 
     monkeypatch.setattr(agent_chat_input, "transport_for", _for)
     monkeypatch.setattr(agent_chat_input, "read_acp_chat_state", lambda agent: _STATE)
+    # A further chat's thinking level is checked against its own state file.
+    monkeypatch.setattr(agent_chat_input, "read_further_chat_state", lambda agent, chat_id: _STATE)
 
     class _Wire:
         pass

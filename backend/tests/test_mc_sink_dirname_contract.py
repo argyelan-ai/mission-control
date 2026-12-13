@@ -38,6 +38,15 @@ def test_backend_and_bridge_use_the_same_copy_folder():
     assert bridge == backend == ".mc", (bridge, backend)
 
 
+def test_backend_and_bridge_use_the_same_further_chats_folder():
+    """Each further chat's state file lies in ``.mc/chats/<chat id>/``
+    (``acp_chat_pool.CHATS_DIRNAME``); the backend reads a further chat's
+    thinking level from there (``omp_chat.further_chat_state_file``)."""
+    bridge = _constant(REPO_ROOT / "docker" / "omp-bridge" / "acp_chat_pool.py", "CHATS_DIRNAME")
+    backend = _constant(BACKEND_FILE, "_FURTHER_CHATS_DIRNAME")
+    assert bridge == backend == "chats", (bridge, backend)
+
+
 def test_the_reader_finds_the_constant_it_claims(tmp_path):
     """Guard for the guard: the regex reads plain and annotated assignments
     and refuses a second definition."""
