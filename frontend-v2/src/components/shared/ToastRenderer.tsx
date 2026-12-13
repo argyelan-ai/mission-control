@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle, AlertTriangle, Info, X } from "lucide-react";
 import { useNotificationStore, type AppNotification, type NotificationType } from "@/lib/store";
 import { C, alpha } from "@/lib/colors";
+import { useApiErrorText } from "@/lib/apiErrorText";
 
 // Errors stay up longer — they're the ones the operator actually needs to read.
 const AUTO_DISMISS_MS: Record<NotificationType, number> = {
@@ -35,6 +36,8 @@ function ToastItem({ notification }: { notification: AppNotification }) {
   const t = useTranslations("common");
   const dismissNotification = useNotificationStore((s) => s.dismissNotification);
   const { id, type, message } = notification;
+  // A raw "API 403: …" from an error path reads as a sentence in the UI language.
+  const text = useApiErrorText()(message);
 
   useEffect(() => {
     const timer = setTimeout(() => dismissNotification(id), AUTO_DISMISS_MS[type]);
@@ -63,7 +66,7 @@ function ToastItem({ notification }: { notification: AppNotification }) {
         className="flex-1 min-w-0 text-[13px] leading-snug break-words"
         style={{ color: C.textPrimary }}
       >
-        {message}
+        {text}
       </p>
       <button
         type="button"

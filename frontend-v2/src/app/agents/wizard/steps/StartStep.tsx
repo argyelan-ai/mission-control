@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useAgentRoleLabel } from "@/lib/agentRole";
 import { Sparkles, LayoutTemplate, Copy } from "lucide-react";
 import { api } from "@/lib/api";
 import { C } from "@/lib/colors";
@@ -22,6 +23,7 @@ const RESET_PREFILL = initialWizardState(null);
 
 export function StartStep({ state, update }: WizardStepProps) {
   const t = useTranslations("agents.wizard.start");
+  const roleLabel = useAgentRoleLabel();
   const { data: templates } = useQuery({
     queryKey: ["agent-templates"],
     queryFn: () => api.agentTemplates.list(),
@@ -142,7 +144,7 @@ export function StartStep({ state, update }: WizardStepProps) {
                   <span className="flex-1">
                     <span className="block text-sm text-[var(--color-text-primary)]">{tpl.name}</span>
                     <span className="block text-[10px] text-[var(--color-text-muted)]">
-                      {tpl.role ?? "—"}
+                      {tpl.role ? roleLabel(tpl.role) : "—"}
                     </span>
                   </span>
                 </button>
@@ -174,7 +176,7 @@ export function StartStep({ state, update }: WizardStepProps) {
                   <span className="flex-1">
                     <span className="block text-sm text-[var(--color-text-primary)]">{a.name}</span>
                     <span className="block text-[10px] text-[var(--color-text-muted)]">
-                      {a.role ?? "—"} · {a.agent_runtime}
+                      {a.role ? roleLabel(a.role) : "—"} · {a.agent_runtime}
                     </span>
                   </span>
                 </button>

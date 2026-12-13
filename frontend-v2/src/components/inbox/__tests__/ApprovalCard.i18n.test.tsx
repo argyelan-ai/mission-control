@@ -17,7 +17,7 @@ vi.mock("next-intl", async () => vi.importActual("next-intl"));
 const { NextIntlClientProvider } = await vi.importActual<typeof import("next-intl")>("next-intl");
 const { ApprovalCard } = await import("../ApprovalCard");
 const { TaskApprovalCard } = await import("@/components/task/detail/TaskApprovalCard");
-const { CODED_PARAMS } = await import("@/lib/serverText");
+const { CODED_PARAMS, ROLE_PARAMS } = await import("@/lib/serverText");
 
 type Locale = "en" | "de";
 const CATALOG = { en, de } as const;
@@ -73,8 +73,10 @@ function at(locale: Locale, path: string): string {
 function words(locale: Locale, code: string, params: Record<string, string | number>): string {
   let s = (CATALOG[locale].serverText as Record<string, string>)[code];
   const coded = CODED_PARAMS[code] ?? {};
+  const roles = ROLE_PARAMS[code] ?? [];
   for (const [k, v] of Object.entries(params)) {
-    s = s.split(`{${k}}`).join(coded[k] ? at(locale, `${coded[k]}.${v}`) : String(v));
+    const word = coded[k] ? at(locale, `${coded[k]}.${v}`) : roles.includes(k) ? at(locale, `agentRole.${v}`) : String(v);
+    s = s.split(`{${k}}`).join(word);
   }
   return s;
 }
@@ -110,10 +112,12 @@ describe("approval cards render their words in the UI language", () => {
   });
 
   it.each([
-    ["en", "New agent requested: “Scout” (researcher) — needs web research"],
-    ["de", "Neuer Agent angefragt: „Scout“ (researcher) — needs web research"], // lang-de-ok: German UI text from de.json
-  ] as const)("the spawn card in %s reads as one language", (locale, expected) => {
-    const params = { name: "Scout", role: "researcher", reason: "needs web research" };
+    ["en", "researcher", "New agent requested: “Scout” (Researcher) — needs web research"],
+    ["de", "researcher", "Neuer Agent angefragt: „Scout“ (Recherche) — needs web research"], // lang-de-ok: German UI text from de.json
+    ["de", "Developer", "Neuer Agent angefragt: „Scout“ (Entwicklung) — needs web research"], // lang-de-ok: German UI text from de.json
+    ["de", "web scout", "Neuer Agent angefragt: „Scout“ (web scout) — needs web research"], // lang-de-ok: free-text role stays as written
+  ] as const)("the spawn card in %s with role %j reads as one language", (locale, role, expected) => {
+    const params = { name: "Scout", role, reason: "needs web research" };
     const { container } = renderIn(
       locale,
       <ApprovalCard approval={mk("spawn_agent", { ...params, scopes: ["chat:write"], i18n: { code: "approval_spawn_agent", params } })} onResolve={() => {}} />,

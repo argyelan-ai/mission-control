@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useLocale, useTranslations } from "next-intl";
+import { useAgentRoleLabel } from "@/lib/agentRole";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen } from "lucide-react";
 import { cn, contextPercent, contextColor, timeAgo } from "@/lib/utils";
@@ -135,6 +136,7 @@ interface AgentCardProps {
 
 export function AgentCard({ agent, className }: AgentCardProps) {
   const t = useTranslations("agents");
+  const roleLabel = useAgentRoleLabel();
   const locale = useLocale();
   const pct = contextPercent(agent.context_tokens, agent.context_max);
   const barColor = contextColor(pct);
@@ -166,7 +168,7 @@ export function AgentCard({ agent, className }: AgentCardProps) {
                   </h3>
                   {agent.role && (
                     <p className="text-[11px] text-[var(--color-text-muted)] truncate mt-0.5">
-                      {agent.role}
+                      {roleLabel(agent.role)}
                     </p>
                   )}
                 </div>

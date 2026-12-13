@@ -4878,7 +4878,8 @@
     "confirm": "Confirm",
     "dismissNotification": "Dismiss notification",
     "noActivity": "No activity",
-    "sessionExpired": "Session expired"
+    "sessionExpired": "Session expired",
+    "forbidden": "You do not have the rights for this action."
   },
   "chat": {
     "showMore": "Show more",
@@ -6437,6 +6438,18 @@
     "notice_lead_escalation": "Escalation stage 2: “{task}” — lead {lead} is not responding",
     "review_stuck_noticed": "Review stuck: “{task}” ({reviewer}) — {minutes} min — notice raised",
     "review_stuck_approval": "Review stuck: “{task}” ({reviewer}) — {minutes} min — approval created"
+  },
+  "agentRole": {
+    "lead": "Lead",
+    "developer": "Developer",
+    "reviewer": "Reviewer",
+    "tester": "Tester",
+    "planner": "Planner",
+    "researcher": "Researcher",
+    "deployer": "Deployer",
+    "writer": "Writer",
+    "orchestrator": "Orchestrator",
+    "relay": "Relay"
   },
   "serverTextParam": {
     "dispatch_reason": {

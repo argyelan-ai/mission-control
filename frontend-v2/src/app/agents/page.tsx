@@ -6,6 +6,7 @@ import AppShell from "@/components/layout/AppShell";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocale, useTranslations } from "next-intl";
+import { useAgentRoleLabel } from "@/lib/agentRole";
 import {
   Plus, X, Loader2, Bot, Users, RotateCcw, Settings,
   Layout, ChevronDown, Archive, MoreVertical, Terminal,
@@ -163,6 +164,7 @@ function TemplatesTab({
   onUseTemplate: (templateId: string) => void;
 }) {
   const t = useTranslations("agents");
+  const roleLabel = useAgentRoleLabel();
   const { data: templates, isLoading } = useQuery({
     queryKey: ["agent-templates"],
     queryFn: api.agentTemplates.list,
@@ -207,7 +209,7 @@ function TemplatesTab({
                   </div>
                   {tmpl.role && (
                     <p className="text-[11px] text-[var(--color-text-muted)] mt-1 ml-[calc(1.25rem+0.5rem)]">
-                      {tmpl.role}
+                      {roleLabel(tmpl.role)}
                     </p>
                   )}
                 </div>
@@ -325,6 +327,7 @@ function AgentRosterRow({
   onMenu: (a: Agent) => void;
 }) {
   const t = useTranslations("agents");
+  const roleLabel = useAgentRoleLabel();
   const locale = useLocale();
   const pct = contextPercent(agent.context_tokens, agent.context_max);
   const prov = PROVISION_MAP[agent.provision_status] ?? PROVISION_MAP.local;
@@ -399,7 +402,7 @@ function AgentRosterRow({
                 {t(prov.labelKey)}
               </Pill>
             )}
-            {agent.role && <span className="truncate min-w-0">{agent.role}</span>}
+            {agent.role && <span className="truncate min-w-0">{roleLabel(agent.role)}</span>}
             {statusView.paused && (
               // Muted on purpose: the ocker dot already carries the colour
               // (DESIGN K6 — one signal, not dot AND word in ocker).

@@ -4878,7 +4878,8 @@
     "confirm": "Bestätigen",
     "dismissNotification": "Meldung schliessen",
     "noActivity": "Keine Aktivität",
-    "sessionExpired": "Sitzung abgelaufen"
+    "sessionExpired": "Sitzung abgelaufen",
+    "forbidden": "Für diese Aktion fehlen dir die Rechte."
   },
   "chat": {
     "showMore": "Mehr anzeigen",
@@ -6437,6 +6438,18 @@
     "notice_lead_escalation": "Eskalation Stufe 2: „{task}“ — Lead {lead} reagiert nicht",
     "review_stuck_noticed": "Prüfung hängt: „{task}“ ({reviewer}) — {minutes} Min. — Hinweis erzeugt",
     "review_stuck_approval": "Prüfung hängt: „{task}“ ({reviewer}) — {minutes} Min. — Freigabe erstellt"
+  },
+  "agentRole": {
+    "lead": "Leitung",
+    "developer": "Entwicklung",
+    "reviewer": "Prüfung",
+    "tester": "Test",
+    "planner": "Planung",
+    "researcher": "Recherche",
+    "deployer": "Auslieferung",
+    "writer": "Texte",
+    "orchestrator": "Koordination",
+    "relay": "Weiterleitung"
   },
   "serverTextParam": {
     "dispatch_reason": {
