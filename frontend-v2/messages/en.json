@@ -4986,6 +4986,15 @@
       "needsYou": "{agent} needs your approval",
       "needsYouAnon": "The agent needs your approval",
       "answered": "Answered"
+    },
+    "cards": {
+      "error": "Error",
+      "notice": "Notice from MC",
+      "switch": "Runtime switch",
+      "event": "Message from outside",
+      "text": "Text",
+      "crashed": "This row could not be shown",
+      "reload": "Reload"
     }
   },
   "benchResult": {
@@ -6288,7 +6297,8 @@
     "points": {
       "chatPanel": "Side panels next to the chat",
       "navPage": "Pages with a menu entry",
-      "paletteCommand": "Commands in the search (Cmd-K)"
+      "paletteCommand": "Commands in the search (Cmd-K)",
+      "chatCard": "Special rows in the chat"
     }
   },
   "runtimeSwitch": {

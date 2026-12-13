@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Clock, Mic, Pencil, Users, X } from "lucide-react";
+import { AlertTriangle, Clock, Mic, Pencil, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { C, STATUS_TEXT, alpha } from "@/lib/colors";
 import { MarkdownContent } from "@/components/chat/MarkdownContent";
@@ -8,10 +8,8 @@ import { splitAttachments } from "./attachments";
 import { parseVoiceMessage } from "@/components/voice/live/voiceMessage";
 import { ChatAttachmentTile } from "./ChatAttachmentTile";
 import { ClampedContent, USER_CLAMP_MAX_PX } from "./ClampedContent";
-import { ChatErrorCard } from "./ChatErrorCard";
-import { ChatNoticeCard } from "./ChatNoticeCard";
-import { SwitchCard } from "./SwitchCard";
-import { EventCard } from "./EventCard";
+import { BuildingBlockBoundary } from "@/components/shared/BuildingBlockBoundary";
+import { chatCardFor, teammateCardKind, type ChatCardContext, type ChatCardEntry } from "@/extensionPoints/chatCards";
 import { QuoteReplyButton } from "./QuoteReplyButton";
 import type { MessageEvent } from "@/lib/chatTypes";
 
@@ -72,6 +70,12 @@ function isSteer(harness: Harness | HostHarness | null | undefined, headless: bo
   return harness === "omp" && !headless;
 }
 
+/** Draws the entry as its own component, so a render error is thrown inside
+ *  the boundary around it, not in ChatMessage. */
+function ChatCardBody({ entry, ctx }: { entry: ChatCardEntry; ctx: ChatCardContext }) {
+  return <>{entry.render(ctx)}</>;
+}
+
 export function ChatMessage({
   ev,
   showModel = false,
@@ -106,66 +110,23 @@ export function ChatMessage({
 }) {
   const t = useTranslations("chat");
   const tv = useTranslations("voiceLive");
-  // Feedback from a subagent / another session. Claude Code files
-  // it as an ordinary USER turn - without special handling it would appear
-  // as a right-aligned bubble, i.e. as something the operator typed
-  // themselves (operator finding 2026-08-19: "really weird stuff"). It therefore gets
-  // its own quiet line: recognisably foreign, without dominating
-  // the history.
-  // A failure of the chat daemon is not feedback but a
-  // state - it gets its own red card instead of the neutral
-  // strip (spec docs/specs/chat-over-acp.md).
-  if (ev.role === "teammate" && ev.source?.kind === "error") {
-    return <ChatErrorCard ev={ev} />;
-  }
-  // A decision by MC for the operator (e.g. model fallback after
-  // a runtime switch) - visible, but not an error.
-  if (ev.role === "teammate" && ev.source?.kind === "notice") {
-    return <ChatNoticeCard ev={ev} />;
-  }
-  // A switch of the chat to another pair (ADR-105) - from MC's
-  // recording, not from the transcript.
-  if (ev.role === "teammate" && ev.source?.kind === "switch" && ev.switchInfo) {
-    return <SwitchCard info={ev.switchInfo} />;
-  }
-  if (ev.role === "teammate" && ev.source) {
-    return <EventCard ev={ev} source={ev.source} live={live} />;
-  }
+  // Every row "from outside" — feedback from a subagent or another session
+  // (Claude Code files it as an ordinary USER turn; without its own shape it
+  // would read as something the operator typed, operator finding
+  // 2026-08-19), a chat daemon failure, an MC notice, a runtime switch — is
+  // drawn by the `chat.card` registry (ADR-113). A crash stays in its row.
   if (ev.role === "teammate") {
+    const entry = chatCardFor("teammate", teammateCardKind(ev), ev);
+    if (!entry) return null;
     return (
-      <div className="w-full px-4 md:px-5 py-1.5">
-        <div
-          data-testid="teammate-row"
-          className="flex items-start gap-2 px-3 py-2 rounded-lg text-[13px] leading-[1.5]"
-          style={{ background: C.bgHover, border: `1px solid ${C.borderSubtle}` }}
-        >
-          <Users size={13} className="mt-0.5 shrink-0" style={{ color: C.textMuted }} aria-hidden="true" />
-          <div className="min-w-0">
-            {ev.teammate && (
-              <span className="font-mono text-[11px] mr-2" style={{ color: C.textMuted }}>
-                {ev.teammate}
-              </span>
-            )}
-            {/* The text used to sit in a bare <span>, and globals.css
-                has no global wrap rule. Measured in Chromium at 390px:
-                a truly unbreakable word (122 characters without
-                punctuation) becomes 947.9px wide and gives the PAGE a
-                horizontal scrollbar; multi-line payloads collapse to
-                one line. The most common JSON does wrap on its
-                commas by itself in Chromium - but feedback is
-                arbitrary text, and since bundled blocks arrive
-                individually, multi-line payloads are the normal case. */}
-            <ClampedContent
-              text={ev.text}
-              testId="teammate-text"
-              className="break-words whitespace-pre-wrap"
-              style={{ color: C.textSecondary }}
-            >
-              {ev.text}
-            </ClampedContent>
-          </div>
-        </div>
-      </div>
+      <BuildingBlockBoundary
+        key={`${entry.id}:${ev.uuid}`}
+        entryId={entry.id}
+        message={t("cards.crashed")}
+        retryLabel={t("cards.reload")}
+      >
+        <ChatCardBody entry={entry} ctx={{ ev, live }} />
+      </BuildingBlockBoundary>
     );
   }
 

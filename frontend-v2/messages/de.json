@@ -4986,6 +4986,15 @@
       "needsYou": "{agent} braucht deine Freigabe",
       "needsYouAnon": "Der Agent braucht deine Freigabe",
       "answered": "Beantwortet"
+    },
+    "cards": {
+      "error": "Fehler",
+      "notice": "Hinweis von MC",
+      "switch": "Laufzeit-Wechsel",
+      "event": "Nachricht von aussen",
+      "text": "Textzeile",
+      "crashed": "Diese Zeile konnte nicht angezeigt werden",
+      "reload": "Neu laden"
     }
   },
   "benchResult": {
@@ -6288,7 +6297,8 @@
     "points": {
       "chatPanel": "Seitenpanels neben dem Chat",
       "navPage": "Seiten mit Menüeintrag",
-      "paletteCommand": "Befehle in der Suche (Cmd-K)"
+      "paletteCommand": "Befehle in der Suche (Cmd-K)",
+      "chatCard": "Besondere Zeilen im Chat"
     }
   },
   "runtimeSwitch": {
