@@ -70,8 +70,8 @@ opens exactly three:
 other ADRs can leave the field out or set it to `false` with no schema
 conflict ([ADR-113](113-chat-cards.md) keeps `chat.card` closed this way). The field is optional; this ADR adds it to the
 catalog and to the guard in `backend/tests/test_extension_points_catalog.py`,
-which pins the open set to the three ids above. Opening a fourth needs an
-amendment of this ADR.
+which pins the open set to the three ids above and `chat.card` as
+explicitly closed. Opening a fourth needs an amendment of this ADR.
 
 **Manifest strings** (names, labels, command titles, card titles):
 

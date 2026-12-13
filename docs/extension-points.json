@@ -603,7 +603,8 @@
       "registry": "frontend-v2/src/extensionPoints/chatCards.tsx",
       "built_in": "PR R",
       "example": "Error, notice, runtime switch, event and text rows (built in); a run card later (ADR-113)",
-      "note": "Was `chat.teammate` (hardwired). Built in PR R (ADR-113): one registry draws teammate rows (by `source.kind`) and later `kind = card` rows. Entries are `inline` (drawn from the event) or `resolved` (drawn from a backend resolver; twin in `backend/app/cards/registry.py`, parity test over `resolved` entries). The fallback is data: `{teammate: \"event\", card: \"text\"}`. Closed to foreign building blocks (`open_to_extensions = false`) until its own ADR."
+      "note": "Was `chat.teammate` (hardwired). Built in PR R (ADR-113): one registry draws teammate rows (by `source.kind`) and later `kind = card` rows. Entries are `inline` (drawn from the event) or `resolved` (drawn from a backend resolver; twin in `backend/app/cards/registry.py`, parity test over `resolved` entries). The fallback is data: `{teammate: \"event\", card: \"text\"}`. Closed to foreign building blocks (`open_to_extensions = false`) until its own ADR.",
+      "open_to_extensions": false
     },
     {
       "id": "chat.mcpapp",

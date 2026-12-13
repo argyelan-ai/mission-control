@@ -188,8 +188,10 @@ def _status(row: dict) -> str:
     text = f"**{row['status']}**"
     if row.get("planned_in"):
         text += f" → registry in {row['planned_in']}"
-    if row.get("open_to_extensions"):
+    if row.get("open_to_extensions") is True:
         text += " · open to extensions"
+    elif row.get("open_to_extensions") is False:
+        text += " · closed to extensions (decided)"
     if row.get("exception"):
         text += f" · exception ({row['exception']})"
     if row.get("review_by"):
