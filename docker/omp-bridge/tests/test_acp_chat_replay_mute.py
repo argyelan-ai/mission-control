@@ -312,9 +312,11 @@ def test_1_child_restart_writes_only_the_process_exit_card(tmp_path, caplog):
         assert tool_and_thought_lines(added) == [], (
             f"{len(tool_and_thought_lines(added))} replayed tool/thought lines "
             "landed in the chat")
-        # The dying turn's own user line, then its card — nothing else.
+        # The dying turn's own user line, the line that ends it (no
+        # bubble), then its card — nothing else.
         assert [line.get("customType") or (line.get("message") or {}).get("role")
-                for line in added] == ["user", acp_chat_events.CHAT_ERROR_CUSTOM_TYPE]
+                for line in added] == ["user", "assistant", acp_chat_events.CHAT_ERROR_CUSTOM_TYPE]
+        assert added[1]["message"]["content"] == [] and added[1]["message"]["stopReason"] == "error"
         assert card_codes(added) == ["process_exit"]
         after = snapshot_previews(tmp_path)
         for name, body in previews_before.items():

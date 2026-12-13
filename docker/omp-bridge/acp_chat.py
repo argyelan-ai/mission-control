@@ -1529,13 +1529,16 @@ class ChatSession:
             # the verdict then only cuts omp's line off that rest's end.
             self._emit_transcript(self._mapper.map_final_assistant_message(
                 final_text if verdict.reply is None else verdict.reply,
-                stop_reason="stop" if stop_reason == "end_turn" else "",
+                stop_reason=_turn_end_reason(stop_reason),
                 cut_forms=verdict.cut_forms,
             ))
         else:
             # No reply (the prompt failed, the child died): the open thought
-            # and text segment land before the card below (N11).
+            # and text segment land before the card below (N11) — then the
+            # line that ends the turn, so the chat stops reading as working.
             self._emit_transcript(self._mapper.flush_on_abort())
+            self._emit_transcript(self._mapper.map_final_assistant_message(
+                "", stop_reason="error"))
 
         usage = getattr(result, "usage", None) if result is not None else None
         outcome: dict = {"code": None, "detail": "", "usage": usage}
@@ -2305,6 +2308,20 @@ def _model_missing_text(selector: str) -> str:
     return (f"The last conversation ran on {model}, which is not set up for "
             "this agent right now — a new conversation started. The old one "
             "is kept.")
+
+
+def _turn_end_reason(stop_reason: str) -> str:
+    """The transcript's `stopReason` for a turn the daemon has finished.
+
+    The worker goes idle after every turn, so every turn ends in the file
+    too: ACP `end_turn` is omp's `stop`, `cancelled` (Stop, or a child that
+    answered on its way out after SIGTERM) is omp's `aborted`, anything
+    else is `error`. The backend reads it to leave the working state."""
+    if stop_reason == "end_turn":
+        return "stop"
+    if stop_reason == "cancelled":
+        return "aborted"
+    return "error"
 
 
 def _classify_turn(stop_reason: str, final_text: str, error_text: str,
