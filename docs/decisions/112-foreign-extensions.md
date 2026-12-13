@@ -518,7 +518,7 @@ same PR.
         ]}
       },
       "reads": {
-        "recent":  { "url": "https://api.x.com/2/users/me/tweets", "role": "reconcile" },
+        "recent":  { "url": "https://api.x.com/2/…/tweets", "role": "reconcile" },
         "metrics": { "url": "https://api.x.com/2/tweets?ids={ids}&tweet.fields=public_metrics",
                      "params": { "ids": "ownId[]" }, "maxIdsPerCall": 100, "minIntervalHours": 24 }
       }
@@ -527,8 +527,9 @@ same PR.
 }
 ```
 
-X paths, scopes and prices are illustrative and are verified in the X
-extension's acceptance test (plan step 13).
+X paths (the own-timeline path of `recent` is elided), scopes and prices
+are illustrative and are verified in the X extension's acceptance test
+(plan step 13).
 
 ## Exception and review (ADR-107 §4)
 
