@@ -78,43 +78,79 @@ proc_cpu_jiffies() {
     stat=$(cat "/proc/$pid/stat" 2>/dev/null || true)
     [ -z "$stat" ] && return 0
     after=${stat##*\) }
-    # shellcheck disable=SC2086 — word splitting IS the field parser here.
+    # shellcheck disable=SC2086 # word splitting IS the field parser here.
     set -- $after
     echo $(( ${12:-0} + ${13:-0} ))
 }
 
-# subtree_pids <pid> — the pid itself plus all descendants (BFS over
-# /proc/*/stat ppid). Empty output on unreadable entries is fine — a vanished
-# child between listing and reading just contributes 0.
+# proc_cpu_jiffies_incl_reaped <pid> — utime+stime PLUS cutime+cstime (stat
+# fields 14..17): the process's own CPU time and that of every child it has
+# already reaped. Without the reaped part, a child that EXITS between two
+# recycler ticks takes its jiffies out of the subtree sum — a build loop
+# burning 100% CPU in short-lived children then shows a zero or NEGATIVE
+# delta and reads as idle. When a child is reaped its total moves into the
+# parent's cutime/cstime at the same moment it leaves /proc, so the subtree
+# sum stays monotonic and nothing is counted twice.
+proc_cpu_jiffies_incl_reaped() {
+    local pid="$1"
+    [ -n "$pid" ] || return 1
+    local stat after
+    stat=$(cat "/proc/$pid/stat" 2>/dev/null || true)
+    [ -z "$stat" ] && return 0
+    after=${stat##*\) }
+    # shellcheck disable=SC2086 # word splitting IS the field parser here.
+    set -- $after
+    echo $(( ${12:-0} + ${13:-0} + ${14:-0} + ${15:-0} ))
+}
+
+# subtree_pids <pid> — the pid itself plus all descendants, breadth first
+# (shallowest first — window_cli_pid relies on that order). ONE pass over
+# /proc builds the pid->ppid map with shell builtins only (no fork per
+# entry), then one awk does the BFS. The previous version forked an awk per
+# /proc entry per tree level; on a loaded host with a few hundred processes
+# one call took seconds, long enough for the tree to change under it.
+# The ppid is parsed after the LAST ")" so a comm with spaces or parens
+# ("tmux: server") cannot shift the fields. Entries that vanish mid-scan are
+# skipped — a vanished child just contributes 0.
 subtree_pids() {
     local root="$1"
     [ -n "$root" ] || return 0
-    local frontier="$root"
-    printf '%s\n' "$root"
-    while [ -n "$frontier" ]; do
-        local next="" p pp
-        for p in $frontier; do
-            for dir in /proc/[0-9]*; do
-                [ -r "$dir/stat" ] || continue
-                pp=$(awk '{print $4}' "$dir/stat" 2>/dev/null || true)
-                [ "$pp" = "$p" ] || continue
-                local c
-                c=${dir#/proc/}
-                case " $next " in *" $c "*) continue ;; esac
-                case " $(printf '%s\n' $frontier) " in *" $c "*) continue ;; esac
-                next="$next $c"
-                printf '%s\n' "$c"
-            done
+    local dir line after
+    {
+        for dir in /proc/[0-9]*; do
+            line=""
+            read -r line 2>/dev/null < "$dir/stat" || [ -n "$line" ] || continue
+            after=${line##*\) }
+            # after = "<state> <ppid> ..."; strip the state, keep the ppid.
+            after=${after#* }
+            printf '%s %s\n' "${dir#/proc/}" "${after%% *}"
         done
-        frontier="$next"
-    done
+    } | awk -v root="$root" '
+        { kids[$2] = kids[$2] " " $1 }
+        END {
+            print root
+            seen[root] = 1
+            q[1] = root; head = 1; tail = 1
+            while (head <= tail) {
+                cur = q[head]; head++
+                n = split(kids[cur], arr, " ")
+                for (i = 1; i <= n; i++) {
+                    c = arr[i]
+                    if (c in seen) continue
+                    seen[c] = 1
+                    tail++; q[tail] = c
+                    print c
+                }
+            }
+        }'
 }
 
-# subtree_cpu_jiffies <pid> — summed utime+stime over the whole subtree.
+# subtree_cpu_jiffies <pid> — summed CPU jiffies over the whole subtree,
+# reaped children included (see proc_cpu_jiffies_incl_reaped).
 subtree_cpu_jiffies() {
     local root="$1" total=0 p j
     for p in $(subtree_pids "$root" 2>/dev/null); do
-        j=$(proc_cpu_jiffies "$p")
+        j=$(proc_cpu_jiffies_incl_reaped "$p")
         [ -n "$j" ] && total=$(( total + j ))
     done
     echo "$total"
