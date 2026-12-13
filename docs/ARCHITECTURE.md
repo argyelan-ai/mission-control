@@ -1045,8 +1045,9 @@ one or more extension points; built-in features are building blocks too.
   `chat_adapter`, recipes) are extension points already.
 - **Catalog and status:** [`docs/extension-points.md`](extension-points.md),
   generated from `docs/extension-points.json` (guard
-  `backend/tests/test_extension_points_catalog.py`). Foreign code (stage 2) is
-  not decided; it needs its own ADR.
+  `backend/tests/test_extension_points_catalog.py`). Foreign extensions
+  (stage 2) follow ADR-112: only rows with `open_to_extensions: true` accept
+  them; known extensions are listed in `docs/extensions-known.json`.
 
 ---
 

@@ -42,10 +42,11 @@ are decided in [ADR-107](decisions/107-extension-points-and-building-blocks.md).
 | **Extension point** | A fixed, named place in MC where entries register. Id in dotted English, e.g. `chat.panel`. |
 | **Building block** | A named set of entries in one or more extension points, e.g. "Changes" = the `diff` entry in `chat.panel`. Built-in features are building blocks too. |
 
+| **Extension** | A building block that does not come from this repository: an installable `.mcext` package (ADR-112). Text-only bundles are extensions too. |
+
 Not used for this, because the words are taken: *plugin* (coding-CLI plugins
-per agent), *extension* (the `.mcext` bundle), *module* (a backend vertical,
-ADR-044). A module in the sense of ADR-102 principle 4 is a package of one or
-more building blocks.
+per agent), *module* (a backend vertical, ADR-044). A module in the sense of
+ADR-102 principle 4 is a package of one or more building blocks.
 
 ## Rules (stage 1: built-in building blocks only)
 
@@ -73,8 +74,9 @@ more building blocks.
 9. **Two real users.** A new extension point needs two real users in the repo
    (built-in entries count) and a row in `docs/extension-points.json` in the
    same PR.
-10. **Foreign code is not part of stage 1.** Stage 2 needs its own ADR and a
-    second operator yes; until then ADR-093's "rejected for now" holds.
+10. **Foreign code is not part of stage 1.** Stage 2 is decided in ADR-112
+    (see the last section): no server code, a sandboxed frame, only open
+    extension points and the core services.
 
 ## A building block in five steps
 
@@ -156,11 +158,16 @@ registry entry.
 """
 
 STAGE_TWO = """\
-## Stage 2 (not decided)
+## Stage 2: foreign extensions (ADR-112)
 
-Foreign building blocks — code that does not come from this repository — are not
-possible. Allowing them needs its own ADR and a second operator yes
-(ADR-107 §7). Until then ADR-093's "rejected for now" holds unchanged.
+An extension carries no server code: a manifest, static UI in a sandboxed
+frame, text skills and connection descriptions. It may contribute only to a
+row with `open_to_extensions: true`; **a row without the field is closed**.
+Server work is one of the core services in the group "Foreign extensions".
+Rows marked as an ADR-112 exception (one real user so far, ADR-107 §4) carry
+a `review_by` date once built; the guard fails after it. Known extensions,
+which count as second users, are listed in
+[`extensions-known.json`](extensions-known.json).
 """
 
 
@@ -181,6 +188,12 @@ def _status(row: dict) -> str:
     text = f"**{row['status']}**"
     if row.get("planned_in"):
         text += f" → registry in {row['planned_in']}"
+    if row.get("open_to_extensions"):
+        text += " · open to extensions"
+    if row.get("exception"):
+        text += f" · exception ({row['exception']})"
+    if row.get("review_by"):
+        text += f" · review by {row['review_by']}"
     return text
 
 
@@ -244,6 +257,8 @@ def render(data: dict) -> str:
             w(f"- `{r['id']}` — {_esc(r['title'])}: {_esc(r.get('note') or r['example'])}")
     w("")
     w(STAGE_TWO.rstrip("\n"))
+    w("")
+    w("Open to extensions: " + ", ".join(f"`{r['id']}`" for r in rows if r.get("open_to_extensions")) + ".")
     w("")
     return "\n".join(out)
 

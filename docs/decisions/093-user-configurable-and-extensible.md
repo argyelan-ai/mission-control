@@ -1,6 +1,6 @@
 # ADR-093 — Everything the user may change is changeable in MC, and built to be extended
 
-**Status:** Accepted
+**Status:** Accepted · the rejected alternative "a plugin system with third-party code loaded into MC" is superseded by [ADR-112](112-foreign-extensions.md) (2026-12-12: foreign extensions without server code, in a sandboxed frame, calling out only through declared core services); the rest stands
 **Datum:** 2026-10-17
 **Scope:** Architecture · Frontend/Settings · Backend/Config · Install
 

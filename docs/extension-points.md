@@ -15,10 +15,11 @@ are decided in [ADR-107](decisions/107-extension-points-and-building-blocks.md).
 | **Extension point** | A fixed, named place in MC where entries register. Id in dotted English, e.g. `chat.panel`. |
 | **Building block** | A named set of entries in one or more extension points, e.g. "Changes" = the `diff` entry in `chat.panel`. Built-in features are building blocks too. |
 
+| **Extension** | A building block that does not come from this repository: an installable `.mcext` package (ADR-112). Text-only bundles are extensions too. |
+
 Not used for this, because the words are taken: *plugin* (coding-CLI plugins
-per agent), *extension* (the `.mcext` bundle), *module* (a backend vertical,
-ADR-044). A module in the sense of ADR-102 principle 4 is a package of one or
-more building blocks.
+per agent), *module* (a backend vertical, ADR-044). A module in the sense of
+ADR-102 principle 4 is a package of one or more building blocks.
 
 ## Rules (stage 1: built-in building blocks only)
 
@@ -46,8 +47,9 @@ more building blocks.
 9. **Two real users.** A new extension point needs two real users in the repo
    (built-in entries count) and a row in `docs/extension-points.json` in the
    same PR.
-10. **Foreign code is not part of stage 1.** Stage 2 needs its own ADR and a
-    second operator yes; until then ADR-093's "rejected for now" holds.
+10. **Foreign code is not part of stage 1.** Stage 2 is decided in ADR-112
+    (see the last section): no server code, a sandboxed frame, only open
+    extension points and the core services.
 
 ## A building block in five steps
 
@@ -128,7 +130,7 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 ## Catalog
 
-102 extension points: 30 registry · 11 hook · 49 hardwired · 7 missing · 5 locked.
+109 extension points: 30 registry · 11 hook · 49 hardwired · 14 missing · 5 locked.
 
 **Status words**
 
@@ -144,10 +146,10 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 | Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
-| `nav.page` | A page with a menu entry | **registry** | P1 | yes, via More or the main navigation | [`frontend-v2/src/extensionPoints/navPages.ts`](../frontend-v2/src/extensionPoints/navPages.ts) `navPages`<br>[`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `resolveLayout`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `activeMainId` | A device status page with temperature and fans | Built in PR C1: one registry feeds the main rows (desktop column and phone drawer, through `resolveLayout`), the More page (`morePages`) and the pages group in Cmd-K. Settings stays a chrome item (`CHROME_ITEMS`), the frozen pages stay `FROZEN_ITEMS`. Since PR C2 the legacy sidebar, its `NAV_TREE` grouping and the pinned-routes store are gone: a new page is one `register()` call. |
+| `nav.page` | A page with a menu entry | **registry** · open to extensions | P1 | yes, via More or the main navigation | [`frontend-v2/src/extensionPoints/navPages.ts`](../frontend-v2/src/extensionPoints/navPages.ts) `navPages`<br>[`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `resolveLayout`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `activeMainId` | A device status page with temperature and fans | Built in PR C1: one registry feeds the main rows (desktop column and phone drawer, through `resolveLayout`), the More page (`morePages`) and the pages group in Cmd-K. Settings stays a chrome item (`CHROME_ITEMS`), the frozen pages stay `FROZEN_ITEMS`. Since PR C2 the legacy sidebar, its `NAV_TREE` grouping and the pinned-routes store are gone: a new page is one `register()` call. Open to extensions (ADR-112 §3): one page per extension, served at `/ext/<id>` in a sandboxed frame. |
 | `nav.more` | An entry on the More page | **registry** | P1 | yes | [`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `morePages`<br>[`frontend-v2/src/app/more/page.tsx`](../frontend-v2/src/app/more/page.tsx) `MorePagesSection` | Pages outside the main navigation land here | Derived from `nav.page` (`morePages`): the pages the user placed under More (default: every page outside Chat · Models · Knowledge), minus those linked on the landing of a main row. Empty → no More row, no Settings entry, and `/more` shows one line with a link to Settings › Navigation. |
 | `nav.main` | Rows of the main navigation (desktop column and phone drawer) | **registry** | P1 | yes, the drawer is the phone's only menu | [`frontend-v2/src/lib/navLayout.ts`](../frontend-v2/src/lib/navLayout.ts) `resolveLayout`<br>[`frontend-v2/src/hooks/useNavLayout.ts`](../frontend-v2/src/hooks/useNavLayout.ts) `NAV_LAYOUT_SETTING_KEY`<br>[`frontend-v2/src/components/settings/NavigationSection.tsx`](../frontend-v2/src/components/settings/NavigationSection.tsx) `NavigationSection`<br>[`frontend-v2/src/components/layout/MainNavRows.tsx`](../frontend-v2/src/components/layout/MainNavRows.tsx) `useNavLayout` | Default Chat · Models · Knowledge; the user composes their own | Built in PR C2: each user places every `nav.page` entry in Settings › Navigation — in the navigation (at most six rows, ordered), under More, or hidden. Stored per user in `user_settings` under `nav.layout` (`{v:1, main, more, off}`) through `GET/PUT /api/v1/settings/{key}`; repaired by `resolveLayout` on read. One order for the desktop column and the phone drawer. Chat is required, Inbox cannot be hidden, Cmd-K finds every page. |
-| `palette.command` | A command in Cmd-K | **registry** | P1 | yes, via search | [`frontend-v2/src/extensionPoints/paletteCommands.ts`](../frontend-v2/src/extensionPoints/paletteCommands.ts) `paletteCommands`<br>[`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `paletteCommands` | A status check over all devices | Built in PR C1: New chat and All chats are entries; an entry gets `navigate` and `close` in `run(ctx)`. PR C2 added Customise navigation (→ Settings › Navigation). The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2). |
+| `palette.command` | A command in Cmd-K | **registry** · open to extensions | P1 | yes, via search | [`frontend-v2/src/extensionPoints/paletteCommands.ts`](../frontend-v2/src/extensionPoints/paletteCommands.ts) `paletteCommands`<br>[`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `paletteCommands` | A status check over all devices | Built in PR C1: New chat and All chats are entries; an entry gets `navigate` and `close` in `run(ctx)`. PR C2 added Customise navigation (→ Settings › Navigation). The voice assistant item stays hand-wired until the separate voice assistant goes (ROADMAP stage 2). Open to extensions (ADR-112 §3): an extension command can only navigate to its own page; it has no `run(ctx)`. |
 | `palette.page` | Pages in Cmd-K | **registry** | P1 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `navPages` | Comes from `nav.page` by itself | Read from `nav.page` since PR C1: every registered page, whatever the user's layout (also hidden ones). Since PR C2 it shows the menu name (`menu.label`, e.g. Models, Chat) and is ranked by the menu name, the page name, its English names and its `keywords`. |
 | `palette.group` | A result group in Cmd-K | **hardwired** | P3 | yes | [`frontend-v2/src/components/shared/CommandPalette.tsx`](../frontend-v2/src/components/shared/CommandPalette.tsx) `rankByName` | A group of notes with its own search source |  |
 | `home.tile` | A tile or section on Home | **hardwired** | P3 | yes | [`frontend-v2/src/app/home/page.tsx`](../frontend-v2/src/app/home/page.tsx) `LastNightCard` | Today: runs and cost |  |
@@ -194,7 +196,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 
 | Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
-| `inbox.card` | A card per approval type | **hardwired** → registry in PR E2 | P2 | yes | [`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `INSTALL_ACTION_TYPES`<br>[`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `APPROVAL_TYPE_CONFIG` | "New request: approve?" | Unknown types already fall back to a generic card with the raw type as label; that fallback stays. Interim: the `spawn_agent` entry in `APPROVAL_TYPE_CONFIG` and its scope-list body (`isSpawn`, approve disabled without a list) are hand-wired; they become this kind's registry entry (card body + approve precondition) when the registry lands. |
+| `inbox.card` | A card per approval type | **hardwired** → registry in PR E2 | P2 | yes | [`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `INSTALL_ACTION_TYPES`<br>[`frontend-v2/src/components/inbox/ApprovalCard.tsx`](../frontend-v2/src/components/inbox/ApprovalCard.tsx) `APPROVAL_TYPE_CONFIG` | "New request: approve?" | Unknown types already fall back to a generic card with the raw type as label; that fallback stays. Interim: the `spawn_agent` entry in `APPROVAL_TYPE_CONFIG` and its scope-list body (`isSpawn`, approve disabled without a list) are hand-wired; they become this kind's registry entry (card body + approve precondition) when the registry lands. Not open to extensions (ADR-112 §3): extension approvals are one core entry drawn by MC; ADR-110 owns the approval contract. |
 | `inbox.tab` | A tab of the inbox | **hardwired** | P3 | yes | [`frontend-v2/src/app/inbox/page.tsx`](../frontend-v2/src/app/inbox/page.tsx) `InboxTab` | A tab for building blocks |  |
 | `approval.type` | A new approval type with its execution | **hook** | P2 | - | [`backend/app/verticals/hooks.py`](../backend/app/verticals/hooks.py) `approval_resolved_hooks`<br>[`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `PERSONA_ACTION` | "Install a building block" (stage 2) | Interim: which kinds a quick-resolve link or Telegram button may decide is a hand-kept set, `CHANNEL_RESOLVABLE_ACTION_TYPES` in backend/app/routers/approvals.py (the kinds MC pushes to those channels). When approval types get a registry it becomes a per-kind field (e.g. `channel_resolvable: bool`, default false) and the set goes away; a new kind pushed to a channel must be added there until then. |
 | `install.action` | Execution per install type | **hardwired** | P3 | - | [`backend/app/services/install_executor.py`](../backend/app/services/install_executor.py) `_HANDLERS` | An install type for building blocks |  |
@@ -266,7 +268,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | `reg.cliplugin` | Coding-CLI plugin per agent | **registry** | - | yes | [`backend/app/routers/cli_plugins.py`](../backend/app/routers/cli_plugins.py) `router`<br>[`backend/app/services/plugin_manager.py`](../backend/app/services/plugin_manager.py) `def` | - | These are the "plugins" of the UI — not building blocks. |
 | `reg.capability.kind` | A kind of capability (skill, CLI plugin, MCP server) | **registry** | P2 | - (read API only; the capabilities page follows) | [`backend/app/services/capabilities.py`](../backend/app/services/capabilities.py) `def register`<br>[`backend/app/routers/capabilities.py`](../backend/app/routers/capabilities.py) `list_capabilities`<br>[`backend/app/services/install_executor.py`](../backend/app/services/install_executor.py) `effect_reason` | Persona building blocks as a fourth kind | One entry per kind: how to list its installed items, the agent allowlist field it lives in, the harness capability that says whether it takes effect, and runs_code (whether an item runs code on the agent's machine: a skill no, a plugin or MCP server yes). GET /api/v1/capabilities reads every kind through it; a duplicate id or an unknown harness capability is refused. |
 | `reg.bundle` | `.mcext` package (text only) | **registry** | P2 | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `PERSONA_ACTION`<br>[`backend/app/routers/extensions.py`](../backend/app/routers/extensions.py) `import` | Hand on a skill or persona package | Import creates pending approvals only. No UI yet. |
-| `reg.bundle.code` | Code inside a package | **locked** | - | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `contains_code` | Locked until a stage-2 ADR | `contains_code` refuses scripts, hooks, allowed-tools and inline shell. |
+| `reg.bundle.code` | Code inside a package | **locked** | - | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `contains_code` | Locked until a stage-2 ADR | `contains_code` refuses scripts, hooks, allowed-tools and inline shell. ADR-112 keeps it locked: an extension carries no server code. |
 | `reg.vertical.backend` | Load a backend vertical | **registry** | P3 | - | [`backend/app/verticals/__init__.py`](../backend/app/verticals/__init__.py) `register_all` | An own feature as a folder with `register(app)` | ADR-044. An import error skips only that vertical. |
 | `reg.vertical.frontend` | A vertical in the frontend | **hardwired** | P3 | - | [`frontend-v2/src/lib/verticals.ts`](../frontend-v2/src/lib/verticals.ts) `benchStudio` | - | A new vertical needs edits in `nav.ts` and a new route. |
 
@@ -275,7 +277,19 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
 |---|---|---|---|---|---|---|---|
 | `x.route_beacon` | Page view counter | **hardwired** | P2 | - | [`frontend-v2/src/lib/pageBeacon.ts`](../frontend-v2/src/lib/pageBeacon.ts) `export` | "Keep or remove" with numbers | Whether pages of building blocks are counted was not checked. |
-| `x.kv_store` | Key/value storage per building block | **missing** | P3 | - | [`backend/app/models/user.py`](../backend/app/models/user.py) `UserSettings` | Settings of a building block | Per-user values live in `user_settings` today; a store per building block is stage 2. |
+| `x.kv_store` | Key/value storage per building block | **missing** | P3 | - | [`backend/app/models/user.py`](../backend/app/models/user.py) `UserSettings` | Settings of a building block | Per-user values live in `user_settings` today. ADR-112 S1 decides the store for extensions: 5 MB and 1,000 keys per extension (table `extension_kv`, plan step 5). |
+
+### Foreign extensions: core services (ADR-112)
+
+| Extension point | What | Status | Prio | Phone | Where (path · symbol) | Example | Note |
+|---|---|---|---|---|---|---|---|
+| `extensions.settings` | An extension's settings slot inside Settings › Extensions | **missing** · open to extensions · exception (ADR-112) | P2 | yes | [`frontend-v2/src/components/settings/sections.ts`](../frontend-v2/src/components/settings/sections.ts) `SECTIONS` | Connect the X account and set the monthly cap | ADR-112 §3, plan step 8: MC draws the connection part, the extension's own settings frame sits below it. `settings.section` itself stays closed. |
+| `ext.files` | S2 file area per extension | **missing** · exception (ADR-112) | P2 | - | [`backend/app/services/x_publisher.py`](../backend/app/services/x_publisher.py) `validate_media` | Images and a video for a scheduled post | ADR-112 S2, plan step 11: PNG, JPEG, GIF, MP4 decided by magic bytes (today `validate_media` checks only the suffix); image 5 MB, GIF 15 MB, video 512 MB, 1 GB per extension. |
+| `ext.connection` | S3 connection broker with the egress guard | **missing** | P2 | - | [`backend/app/services/address_classify.py`](../backend/app/services/address_classify.py) `classify_address` | OAuth login and declared calls to one service | ADR-112 S3 and §7a, plan step 9: https/443, declared public pinned addresses, no redirects, tokens only to `tokenHosts`. The guard `egress_guard.py` is shared with chat-card link previews; whoever lands first builds it. |
+| `ext.send_queue` | S4 send queue at a set time | **missing** · exception (ADR-112) | P2 | - | [`backend/app/services/scheduler.py`](../backend/app/services/scheduler.py) `LOCK_TTL_SECONDS` | A post at 08:00 tomorrow | ADR-112 S4 and §9, plan step 10: runs in the mc-worker singleton; lease, reconcile, at most 24 sends a day, a gap of at least 5 minutes. |
+| `ext.media` | S5 media block (upload, wait, metadata) | **missing** · exception (ADR-112) | P2 | - | [`backend/app/services/x_publisher.py`](../backend/app/services/x_publisher.py) `post_media` | Chunked video upload with a processing wait | ADR-112 S5 and §7, plan step 11: core-owned, once per file; at most 4 images, or 1 GIF, or 1 video per action. |
+| `ext.read` | S6 periodic read | **missing** · exception (ADR-112) | P2 | - | [`backend/app/services/scheduler.py`](../backend/app/services/scheduler.py) `LOCK_TTL_SECONDS` | Fetch the metrics of own posts once a day | ADR-112 S6, plan step 12: at least 1 hour apart, at most 24 runs a day, at most 5 calls a run; only `ownId` or fixed parameters. |
+| `ext.proposal` | S7 agent proposal to an extension | **missing** · exception (ADR-112) | P2 | - | [`backend/app/routers/x_posts.py`](../backend/app/routers/x_posts.py) `media_paths` | An agent drafts a post with four images | ADR-112 S7, plan step 12: `POST /api/v1/agent/extensions/{id}/proposals`, closed schema, 64 KB, 20 open, never sends; file references checked like `validate_media` and copied into S2. Replaces the core agent route at parity (ADR-112 §14). |
 
 ## Locked on purpose
 
@@ -286,10 +300,17 @@ registry entry.
 - `chat.header` — The chat header: Operator choice 2026-12-01: no state in the head. Replaces the old `chat.header.indicator` row.
 - `composer.action` — A button next to Send: DESIGN K4: one action (microphone).
 - `install.source` — Allowed install sources: ADR-015.
-- `reg.bundle.code` — Code inside a package: `contains_code` refuses scripts, hooks, allowed-tools and inline shell.
+- `reg.bundle.code` — Code inside a package: `contains_code` refuses scripts, hooks, allowed-tools and inline shell. ADR-112 keeps it locked: an extension carries no server code.
 
-## Stage 2 (not decided)
+## Stage 2: foreign extensions (ADR-112)
 
-Foreign building blocks — code that does not come from this repository — are not
-possible. Allowing them needs its own ADR and a second operator yes
-(ADR-107 §7). Until then ADR-093's "rejected for now" holds unchanged.
+An extension carries no server code: a manifest, static UI in a sandboxed
+frame, text skills and connection descriptions. It may contribute only to a
+row with `open_to_extensions: true`; **a row without the field is closed**.
+Server work is one of the core services in the group "Foreign extensions".
+Rows marked as an ADR-112 exception (one real user so far, ADR-107 §4) carry
+a `review_by` date once built; the guard fails after it. Known extensions,
+which count as second users, are listed in
+[`extensions-known.json`](extensions-known.json).
+
+Open to extensions: `nav.page`, `palette.command`, `extensions.settings`.
