@@ -1,7 +1,7 @@
 /**
  * Composer — Task B4 vitest.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer, effortReasonText } from "./Composer";
@@ -2286,6 +2286,116 @@ describe("Composer — attachments", () => {
     });
 
     await waitFor(() => expect(screen.getAllByTestId("attachment-tile").length).toBe(2));
+  });
+});
+
+// Operator finding 13.12.2026: "you can't simply copy-paste files into the
+// chat". The textarea took `clipboardData.files` only, and only while it had
+// the focus; a file dropped beside the small pill made the browser open the
+// file and leave the app. All routes below end in the same upload as the
+// paperclip (`api.chat.uploadAttachment`) — there is no second path.
+describe("Composer — paste and drop files anywhere in the chat", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUpload.mockResolvedValue(mkAttachment());
+  });
+  afterEach(() => {
+    document.body.querySelectorAll("[data-test-outside]").forEach((el) => el.remove());
+  });
+
+  /** A real DataTransfer-like object: `files` and `items` as the browser has them. */
+  function clip({ files = [] as File[], items = [] as File[], text = "" } = {}) {
+    return {
+      files,
+      items: items.map((f) => ({ kind: "file", type: f.type, getAsFile: () => f })),
+      types: [...(files.length || items.length ? ["Files"] : []), ...(text ? ["text/plain"] : [])],
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+    };
+  }
+
+  it("takes a file the browser exposes only as a clipboard item of kind 'file'", async () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const notPrevented = fireEvent.paste(screen.getByRole("textbox"), { clipboardData: clip({ items: [mkFile("shot.png")] }) });
+    expect(notPrevented).toBe(false);
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledWith("a1", expect.any(File)));
+    expect((mockUpload.mock.calls[0][1] as File).name).toBe("shot.png");
+    await waitFor(() => expect(screen.getByTestId("attachment-tile")).toBeTruthy());
+  });
+
+  it("does not upload a file twice when it is in both files and items", async () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const f = mkFile();
+    fireEvent.paste(screen.getByRole("textbox"), { clipboardData: clip({ files: [f], items: [f] }) });
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+  });
+
+  it("takes a file pasted while the focus is not in the composer (Cmd+V after clicking the chat)", async () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const notPrevented = fireEvent.paste(document.body, { clipboardData: clip({ files: [mkFile()] }) });
+    expect(notPrevented).toBe(false);
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves a plain-text paste outside the composer alone", () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const notPrevented = fireEvent.paste(document.body, { clipboardData: clip({ text: "hello" }) });
+    expect(notPrevented).toBe(true);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("leaves a paste into another field alone, even with a file", () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const other = document.createElement("input");
+    other.setAttribute("data-test-outside", "");
+    document.body.appendChild(other);
+    const notPrevented = fireEvent.paste(other, { clipboardData: clip({ files: [mkFile()] }) });
+    expect(notPrevented).toBe(true);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps a short plain-text paste into the composer untouched", () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const notPrevented = fireEvent.paste(screen.getByRole("textbox"), { clipboardData: clip({ text: "hello" }) });
+    expect(notPrevented).toBe(true);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("a hidden composer (the off-screen pane) does not take a paste", () => {
+    render(
+      <div style={{ display: "none" }}>
+        <Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />
+      </div>,
+    );
+    const notPrevented = fireEvent.paste(document.body, { clipboardData: clip({ files: [mkFile()] }) });
+    expect(notPrevented).toBe(true);
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("takes a file dropped anywhere on the page instead of letting the browser open it", async () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const transfer = clip({ files: [mkFile()] });
+    const overNotPrevented = fireEvent.dragOver(document.body, { dataTransfer: transfer });
+    expect(overNotPrevented).toBe(false);
+    // The pill says where the file lands while it is dragged over the page.
+    expect(screen.getByTestId("composer-dropzone").getAttribute("data-dragging")).toBe("true");
+    const dropNotPrevented = fireEvent.drop(document.body, { dataTransfer: transfer });
+    expect(dropNotPrevented).toBe(false);
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("composer-dropzone").getAttribute("data-dragging")).toBe("false");
+  });
+
+  it("uploads a file dropped on the pill exactly once", async () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    fireEvent.drop(screen.getByTestId("composer-dropzone"), { dataTransfer: clip({ files: [mkFile()] }) });
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not touch a drag of plain text", () => {
+    render(<Composer agentId="a1" usage={null} state={mkState("idle")} onSend={vi.fn()} onStop={vi.fn()} />);
+    const notPrevented = fireEvent.dragOver(document.body, { dataTransfer: clip({ text: "x" }) });
+    expect(notPrevented).toBe(true);
   });
 });
 
