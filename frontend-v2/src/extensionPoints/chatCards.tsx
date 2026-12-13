@@ -5,7 +5,8 @@
  * Two inputs ask this one registry:
  * - `teammate`: a row "from outside" (`role: "teammate"`), keyed by its
  *   `source.kind`; a row without an origin is plain text (`text`);
- * - `card`: a `kind = "card"` chat event (ADR-113 §1; written from PR W on).
+ * - `card`: a `kind = "card"` chat event (ADR-113 §1; written from PR W on),
+ *   handed over by the `chat.event` entry `card` (`ChatCardRow`).
  *
  * Two kinds of entries (`data`): `inline` draws from the event itself;
  * `resolved` draws what the backend resolver returns and has a backend twin
@@ -27,7 +28,7 @@ import { ChatNoticeCard } from "@/components/chat/ChatNoticeCard";
 import { EventCard } from "@/components/chat/EventCard";
 import { SwitchCard } from "@/components/chat/SwitchCard";
 import { TeammateTextRow } from "@/components/chat/TeammateTextRow";
-import type { MessageEvent } from "@/lib/chatTypes";
+import type { CardEvent, MessageEvent } from "@/lib/chatTypes";
 import { createRegistry } from "./registry";
 import type { EntryBase } from "./types";
 
@@ -35,6 +36,9 @@ export interface ChatCardContext {
   ev: MessageEvent;
   /** The agent is working on exactly this row right now. */
   live: boolean;
+  /** Only for the `card` input: the card row itself (its `ref`, `origin`,
+   *  `snapshot`). `ev` is then the row as plain text (`cardMessageView`). */
+  card?: CardEvent;
 }
 
 /** Fields of the event an entry draws from. */

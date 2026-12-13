@@ -529,22 +529,32 @@
       "group": "chat",
       "title": "How a chat event is drawn",
       "kind": "card",
-      "status": "hardwired",
+      "status": "registry",
       "prio": "P2",
       "phone": "yes",
       "where": [
         {
-          "path": "frontend-v2/src/components/chat/ChatView.tsx",
-          "symbol": "renderTimelineEvent"
+          "path": "frontend-v2/src/extensionPoints/chatEvents.tsx",
+          "symbol": "chatEvents"
         },
         {
           "path": "frontend-v2/src/hooks/useChatStream.ts",
-          "symbol": "default:"
+          "symbol": "isTimelineKind"
+        },
+        {
+          "path": "frontend-v2/src/components/chat/ChatView.tsx",
+          "symbol": "renderChatEvent"
+        },
+        {
+          "path": "frontend-v2/src/components/chat/detailLevelFilter.ts",
+          "symbol": "shownAtEveryLevel"
         }
       ],
-      "example": "A tool result drawn as a chart card",
-      "planned_in": "PR E1",
-      "note": "Unknown kinds never reach the renderer: the stream reducer drops them."
+      "registry": "frontend-v2/src/extensionPoints/chatEvents.tsx",
+      "built_in": "PR E1",
+      "example": "Message, tool, thinking, command, notification and question rows (built in); `card` hands a `kind = card` row to `chat.card` (ADR-113)",
+      "note": "Built in PR E1 (ADR-107 §3, ADR-113 §2). One entry per kind that is a timeline row: the stream reducer keeps a kind with an entry and drops any other (unchanged; the quiet row for unknown kinds from ADR-107 §3 is not built), `renderChatEvent` draws it inside an error boundary, `everyLevel` keeps it at every detail level. Side slots (state, usage, preview, tool output, todos, mode, question results, session change) stay reducer state. The one new entry `card` hands the row to `chat.card`, keyed by `cardKind`, fallback `text`. Closed to foreign building blocks (`open_to_extensions = false`) until its own ADR.",
+      "open_to_extensions": false
     },
     {
       "id": "chat.timeline.group",
@@ -634,7 +644,7 @@
       "where": [
         {
           "path": "frontend-v2/src/components/chat/ChatView.tsx",
-          "symbol": "renderTimelineEvent"
+          "symbol": "chat-empty"
         }
       ],
       "example": "\"Ask about last night's run\""

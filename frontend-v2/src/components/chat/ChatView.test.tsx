@@ -543,6 +543,16 @@ describe("ChatView", () => {
     expect(screen.getByTestId("todo-current")).toHaveTextContent("Write the test");
   });
 
+  it("draws a card row through chat.event → chat.card (fallback text; fixture, ADR-113 PR E1)", () => {
+    const CARD = {
+      kind: "card" as const, uuid: "card-1", ts: "2026-10-13T10:00:00Z",
+      cardKind: "no-such-card", ref: "chat-9", origin: { by: "mc" }, v: 1,
+    };
+    mockUseChatStream.mockReturnValue(mkStream({ events: [MSG, CARD] }));
+    renderChatView();
+    expect(screen.getByTestId("teammate-text")).toHaveTextContent("no-such-card");
+  });
+
   describe("question cards and plan mode (P3)", () => {
     const QUESTION = {
       kind: "elicitation" as const,

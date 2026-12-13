@@ -7,6 +7,7 @@
  */
 import { BUILDING_BLOCKS } from "./buildingBlocks";
 import { chatCards } from "./chatCards";
+import { chatEvents } from "./chatEvents";
 import { chatPanels } from "./chatPanels";
 import { navPages } from "./navPages";
 import { paletteCommands } from "./paletteCommands";
@@ -34,6 +35,12 @@ export const EXTENSION_POINTS: readonly ExtensionPointInfo[] = [
     label: { key: "buildingBlocks.points.chatCard", fallback: "Special rows in the chat" },
     registry: chatCards,
     file: "chatCards.tsx",
+  },
+  {
+    id: chatEvents.id,
+    label: { key: "buildingBlocks.points.chatEvent", fallback: "How a chat row is drawn" },
+    registry: chatEvents,
+    file: "chatEvents.tsx",
   },
   {
     id: navPages.id,

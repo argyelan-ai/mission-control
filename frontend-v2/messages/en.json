@@ -4995,6 +4995,15 @@
       "text": "Text",
       "crashed": "This row could not be shown",
       "reload": "Reload"
+    },
+    "events": {
+      "message": "Message",
+      "tool": "Tool call",
+      "thinking": "Thinking",
+      "command": "Command",
+      "notification": "Notification",
+      "elicitation": "Question",
+      "card": "Card"
     }
   },
   "benchResult": {
@@ -6298,7 +6307,8 @@
       "chatPanel": "Side panels next to the chat",
       "navPage": "Pages with a menu entry",
       "paletteCommand": "Commands in the search (Cmd-K)",
-      "chatCard": "Special rows in the chat"
+      "chatCard": "Special rows in the chat",
+      "chatEvent": "How a chat row is drawn"
     }
   },
   "runtimeSwitch": {

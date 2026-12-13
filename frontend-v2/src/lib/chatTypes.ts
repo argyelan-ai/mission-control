@@ -657,8 +657,30 @@ export interface ModeEvent {
   modeId: string;
 }
 
+/** A card in the chat (ADR-113 §1): a `chat_events` row of `kind = "card"`
+ *  that stores a reference, never the data shown. Written only by
+ *  `write_card()` (PR W); read from the record like a switch row, and like
+ *  every MC-written row it carries its own `uuid` and `ts`. The stream draws
+ *  it through the `chat.event` entry `card`, which hands it to `chat.card`
+ *  keyed by `cardKind` (`kind` is taken by the event kind itself). */
+export interface CardEvent {
+  kind: "card";
+  uuid: string;
+  ts: string;
+  /** The card kind, an entry id of `chat.card` (e.g. `run`). Missing or
+   *  unknown → the `card` fallback of `CHAT_CARD_FALLBACK`. */
+  cardKind?: string | null;
+  /** An MC identifier (a chat id, a file id …); for `link` the address. */
+  ref?: string | null;
+  origin?: { by: string; at?: string | null } | null;
+  v?: number;
+  /** Only where the past value matters: `metric`, `text`, `link`. */
+  snapshot?: Record<string, unknown> | null;
+}
+
 export type ChatEvent =
   | MessageEvent
+  | CardEvent
   | ToolEvent
   | ThinkingEvent
   | CommandEvent
@@ -678,6 +700,7 @@ export type ChatEvent =
  *  `session_changed` (a reset signal, never rendered itself). */
 export type TimelineChatEvent =
   | MessageEvent
+  | CardEvent
   | ToolEvent
   | ThinkingEvent
   | CommandEvent
