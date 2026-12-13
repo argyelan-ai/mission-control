@@ -67,8 +67,8 @@ opens exactly three:
 ("extension action"), drawn by MC (§8). Any other id is rejected at install.
 
 **Absent = closed.** A catalog row without `open_to_extensions` is closed, so
-other ADRs (for example the chat cards ADR, pending) can leave the field out
-with no schema conflict. The field is optional; this ADR adds it to the
+other ADRs can leave the field out or set it to `false` with no schema
+conflict ([ADR-113](113-chat-cards.md) keeps `chat.card` closed this way). The field is optional; this ADR adds it to the
 catalog and to the guard in `backend/tests/test_extension_points_catalog.py`,
 which pins the open set to the three ids above. Opening a fourth needs an
 amendment of this ADR.
@@ -245,11 +245,12 @@ fixed sequence of steps.
      adds the checks the classifier leaves out: multicast, reserved,
      unspecified, IPv4-mapped and `is_global`. Address knowledge still lives
      in one place.
-   - **One guard for MC.** The link previews of the chat cards ADR (pending)
-     use the same `egress_guard` and the same test-vector list. **Whoever
-     lands first builds it**; the other only adds its policy. The policies may
-     differ: here no redirects; there at most 3 redirects, re-checked after
-     each one. There is one implementation.
+   - **One guard for MC.** The website preview of
+     [ADR-113](113-chat-cards.md) (chat cards; the preview itself waits for
+     its own operator yes, K-E8) uses the same `egress_guard` and the same
+     test-vector list. **Whoever lands first builds it**; the other only adds
+     its policy. The policies may differ: here no redirects; there at most 3
+     redirects, re-checked after each one. There is one implementation.
 3. **No redirects.** A 3xx answer is a failed call; it is not re-checked or
    followed.
 4. **Token binding:**
@@ -655,7 +656,8 @@ steps 5–14 are re-planned before any is built.
 - No foreign code runs on the server; every outbound call is declared, shown
   before install and checked against the egress rule.
 - Later integrations reuse the same services instead of new core code.
-- The core gains one SSRF guard that other features (chat cards) share.
+- The core gains one SSRF guard that other features (the ADR-113 website
+  preview) share.
 
 ### Negative
 
@@ -693,8 +695,9 @@ unaffected.
   superseded at step 14: ADR-065.
 - Related ADRs: ADR-022 (data home), ADR-033 (secrets), ADR-044 (verticals),
   ADR-090 (phone), ADR-107, ADR-110 (right-hand ADR, pending; owns the
-  approval contract), ADR-111 (capabilities page), the chat cards ADR
-  (pending; shares `egress_guard`).
+  approval contract), ADR-111 (capabilities page),
+  [ADR-113](113-chat-cards.md) (chat cards; `chat.card` stays closed to
+  extensions; its website preview shares `egress_guard`).
 - PRs: #1137 (narrow session cookie, `img-src` CSP).
 - Catalog: `docs/extension-points.json` (fields `open_to_extensions`,
   `exception`, `review_by`), `docs/extensions-known.json`; guard

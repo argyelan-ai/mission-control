@@ -1994,7 +1994,7 @@
         }
       ],
       "example": "OAuth login and declared calls to one service",
-      "note": "ADR-112 S3 and §7a, plan step 9: https/443, declared public pinned addresses, no redirects, tokens only to `tokenHosts`. The guard `egress_guard.py` is shared with chat-card link previews; whoever lands first builds it."
+      "note": "ADR-112 S3 and §7a, plan step 9: https/443, declared public pinned addresses, no redirects, tokens only to `tokenHosts`. The guard `egress_guard.py` is shared with the ADR-113 website preview; whoever lands first builds it."
     },
     {
       "id": "ext.send_queue",
