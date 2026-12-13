@@ -1226,6 +1226,13 @@
       }
     },
     "/api/v1/agents/{agent_id}/chat/effort": {
+      "get": {
+        "operationId": "get_chat_effort_api_v1_agents__agent_id__chat_effort_get",
+        "summary": "Get Chat Effort",
+        "tags": [
+          "agent-chat"
+        ]
+      },
       "post": {
         "operationId": "post_chat_effort_api_v1_agents__agent_id__chat_effort_post",
         "summary": "Post Chat Effort",
