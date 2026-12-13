@@ -42,8 +42,10 @@ that builds them.
    operator's devices (GPU boxes, Windows PCs, later others); the speed is
    visible in the chat. Local first, the cloud as fallback (stage 3).
 4. **A slim core; everything else is a module** with a fixed interface,
-   from a marketplace (stage 4). The interface for built-in parts is the
-   extension-point registry of ADR-107; foreign code needs its own ADR first.
+   installed from a file or a pinned URL — no marketplace in round 1
+   (stage 4). The interface for built-in parts is the extension-point
+   registry of ADR-107; foreign extensions follow ADR-112: no server code, a
+   sandboxed frame, only the core services and declared calls it allows.
 5. **A real product, not tinkered software.** Every feature works after a
    fresh install: one-step install (Mac, Windows, NAS), update by button
    with backup and way back, several users, and an automatic test of every
@@ -125,8 +127,8 @@ Rules 3–5 are cited by code and ADRs and keep their numbers.
 5. **Third-party components — superseded in part by ADR-102.** The limit
    "at most one new third-party component per quarter, only if it replaces
    something" (ADR-085 §6 rule 4) no longer holds: ready-made parts that fit
-   are adopted instead of rebuilt, and modules come from a marketplace
-   (§1 principles 4 and 9). What holds: versions pinned, and each adopted
+   are adopted instead of rebuilt, and modules come from a file or a pinned
+   URL — no marketplace in round 1 (§1 principles 4 and 9, ADR-112). What holds: versions pinned, and each adopted
    part replaces own code or fills a measured gap.
 6. **Crutches carry an expiry.** Every workaround names the metric that ends
    it and is reviewed every three months (ADR-085 §6 rule 5).

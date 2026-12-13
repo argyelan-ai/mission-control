@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "about": "Foreign extensions known to this repository (ADR-112, Exception and review). A second entry beside the first, or a built-in user, counts as the second real user of an ADR-112 core service. Extensions that live only on someone's installation do not count. Guard: backend/tests/test_extension_points_catalog.py.",
+  "extensions": [
+    {
+      "id": "x-posts",
+      "name": "X posts",
+      "status": "planned",
+      "source": null,
+      "contributes": ["nav.page", "palette.command", "extensions.settings"],
+      "services": ["x.kv_store", "ext.files", "ext.connection", "ext.send_queue", "ext.media", "ext.read", "ext.proposal"],
+      "note": "The first extension (ADR-112 §14). Its public repository is created in plan step 13; the https source URL is filled in and the status becomes shipped then."
+    }
+  ]
+}
