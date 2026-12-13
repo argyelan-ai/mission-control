@@ -70,7 +70,10 @@ from app.services.decision_docs import (
 # +1 on 2026-12-12: ADR-111 (capabilities page) — Accepted, operator
 #   decisions F1–F3 of 2026-12-12. 110 is reserved for the right-hand ADR,
 #   so the count skips it until that one lands.
-EXPECTED_DECISION_DOCS = 108
+# +1 on 2026-12-13: ADR-113 (chat cards) — Accepted, operator decisions
+#   K-E1–K-E12 of 2026-12-12. 112 is reserved for the plugins stage-2 ADR,
+#   so the count skips it until that one lands.
+EXPECTED_DECISION_DOCS = 109
 
 
 def _repo_root() -> Path:
