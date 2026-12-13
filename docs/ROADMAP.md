@@ -110,6 +110,11 @@ in small PRs next to stages 1–2 (read registry #1133 and operator-only writes 
 skills and programs waits for the operator minimum on all approval resolvers (MC, quick-resolve link,
 chat-channel buttons), the first small PR of the right-hand build.
 
+**Chat cards ([ADR-113](decisions/113-chat-cards.md), operator decision 2026-12-12):**
+cards under chat answers (first kind: a run), stored as a reference in the chat and resolved when
+shown; order F → 0 → ADR → R → E1 → C → W → K1 → four weeks of measurement → K1s (Jarvis),
+next to stages 1–2 (F #1138 and 0 #1139 done); new kinds only after the measurement.
+
 ---
 
 ## How to update this file

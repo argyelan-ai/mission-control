@@ -283,6 +283,11 @@ the rules every UI change is checked against. Visual rules:
     consistent icons — all model providers (cloud and local) on one page,
     all harnesses on one, all devices on one; settings link there instead of
     repeating them (ADR-093).
+14. **Show, don't only tell.** Every tool the voice or an agent can read
+    ships its card in the chat — one entry in the `chat.card` registry, data
+    resolved when shown with the viewer's rights, strings as plain text — or
+    declares `noCard` with a one-line reason. Part of done, not a follow-up
+    ([ADR-113](decisions/113-chat-cards.md)).
 
 ## 8 · What MC deliberately does NOT do
 

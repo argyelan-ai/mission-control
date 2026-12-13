@@ -1,6 +1,6 @@
 # ADR-107 — Extension points and building blocks: one registry per place, built-in parts are entries (stage 1)
 
-**Status:** Accepted (2026-12-04, operator decisions 2026-12-01 and 2026-12-04) · carries ADR-093 §4 into the UI · stage 1 of ADR-102 principle 4 · amends ADR-102 principle 1 (the default menu stays chat, models, knowledge; the user may compose their own) · does not change ADR-093's rejection of third-party code
+**Status:** Accepted (2026-12-04, operator decisions 2026-12-01 and 2026-12-04) · carries ADR-093 §4 into the UI · stage 1 of ADR-102 principle 4 · amends ADR-102 principle 1 (the default menu stays chat, models, knowledge; the user may compose their own) · does not change ADR-093's rejection of third-party code · §3 amended by ADR-113 (the hardwired place `chat.teammate` becomes the registry `chat.card`)
 **Date:** 2026-12-04
 **Scope:** Architecture/Direction · Frontend/Shell · Frontend/Chat · Frontend/Settings · Docs
 
