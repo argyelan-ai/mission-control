@@ -44,6 +44,7 @@ vi.mock("@/lib/api", () => ({
       sendKeys: vi.fn().mockResolvedValue(undefined),
       setEffort: vi.fn().mockResolvedValue(undefined),
       clearQueue: vi.fn().mockResolvedValue({ dropped: [] }),
+      answerElicitation: vi.fn().mockResolvedValue({ status: "answered" }),
     },
   },
 }));
@@ -357,3 +358,57 @@ describe("ChatView — a new, empty further chat (New chat → pick)", () => {
   });
 });
 
+// Every control of a further chat acts on THAT chat (live 13.12.2026: the
+// answer to a question card in a further chat went to the agent's default
+// chat and came back "no longer open" while the turn waited on it).
+describe("ChatView — the controls of a further chat name it", () => {
+  const working = { kind: "state" as const, status: "working" as const, prompt: null };
+  const queued = [{ id: "echo-1", text: "then also do X", sentAt: Date.now(), status: "queued" as const }];
+
+  it("Stop takes back that chat's queue and cancels that chat's turn", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({ state: working, pendingEchoes: queued }));
+    renderView();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(api.chat.sendKeys).toHaveBeenCalledWith("agent-1", ["Escape"], "chat-2"));
+    expect(api.chat.clearQueue).toHaveBeenCalledWith("agent-1", "chat-2");
+  });
+
+  it("taking back or editing a queued message empties that chat's queue", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({ state: working, pendingEchoes: queued }));
+    renderView();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Edit queued message" }));
+    await waitFor(() => expect(api.chat.clearQueue).toHaveBeenCalledWith("agent-1", "chat-2"));
+    await user.click(screen.getByRole("button", { name: "Take back queued message" }));
+    await waitFor(() => expect(api.chat.clearQueue).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.chat.clearQueue).mock.calls.every((c) => c[1] === "chat-2")).toBe(true);
+  });
+
+  it("a question card in that chat is answered in that chat", async () => {
+    navMock.params = new URLSearchParams("agent=agent-1&chat=chat-2");
+    mockRecord.mockReturnValue(mkRecord({
+      events: [{
+        kind: "elicitation", uuid: "el-card", ts: "2026-11-19T10:00:00Z", elicitationId: "el-0123456789ab",
+        message: "Which database?",
+        schema: { type: "object", properties: { value: { type: "string", enum: ["Postgres", "SQLite"] } }, required: ["value"] },
+      }],
+    }));
+    renderView();
+    await userEvent.setup().click(screen.getByRole("button", { name: "SQLite" }));
+    await waitFor(() =>
+      expect(api.chat.answerElicitation).toHaveBeenCalledWith(
+        "agent-1", "el-0123456789ab", "accept", { value: "SQLite" }, "chat-2",
+      ),
+    );
+  });
+
+  it("the agent's own chat: the same controls without a chat id, as before", async () => {
+    mockChatStream.mockReturnValue(mkStream({ state: working, pendingEchoes: queued }));
+    renderView();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(api.chat.sendKeys).toHaveBeenCalledWith("agent-1", ["Escape"]));
+    expect(api.chat.clearQueue).toHaveBeenCalledWith("agent-1");
+  });
+});

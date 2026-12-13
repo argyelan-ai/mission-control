@@ -158,10 +158,19 @@ class ChatInputBody(BaseModel):
 
 class ChatKeysBody(BaseModel):
     keys: list[str]
+    #: The chat the keys act on, as ``ChatInputBody.chatId``.
+    chatId: uuid.UUID | None = None
+
+
+class ChatQueueClearBody(BaseModel):
+    #: The chat whose held messages come back, as ``ChatInputBody.chatId``.
+    chatId: uuid.UUID | None = None
 
 
 class ChatEffortBody(BaseModel):
     level: str
+    #: The chat whose thinking level switches, as ``ChatInputBody.chatId``.
+    chatId: uuid.UUID | None = None
 
 
 class ChatElicitationAnswerBody(BaseModel):
@@ -171,10 +180,14 @@ class ChatElicitationAnswerBody(BaseModel):
 
     action: str
     content: dict[str, Any] | None = None
+    #: The chat the card belongs to, as ``ChatInputBody.chatId``.
+    chatId: uuid.UUID | None = None
 
 
 class ChatModeBody(BaseModel):
     mode: str
+    #: The chat whose mode switches, as ``ChatInputBody.chatId``.
+    chatId: uuid.UUID | None = None
 
 
 #: A card id as the chat daemon mints it (``el-`` + 12 hex). Checked before
@@ -1302,6 +1315,32 @@ async def _run_context_for(agent: Agent, session: AsyncSession) -> str | None:
         return None
 
 
+async def _resolve_control_chat(
+    session: AsyncSession, user: Any, agent: Agent, chat_id: uuid.UUID | None
+) -> tuple[str | None, JSONResponse | None]:
+    """The chat a chat control acts on (``acp_chat_chats.resolve_chat``):
+    ``(chat id or None for the agent's own chat, None)``, or ``(None, the
+    refusal)`` — the one error mapping every chat route shares: 404
+    ``chat_record_disabled``, 404 ``chat_not_found``, 409
+    ``chat_harness_unsupported``. A control without a chat id acts on the
+    agent's own chat, as before the chats slice."""
+    try:
+        return await acp_chat_chats.resolve_chat(session, user, agent, chat_id), None
+    except acp_chat_chats.ChatRecordDisabledError:
+        return None, JSONResponse(status_code=404, content={"reason": "chat_record_disabled"})
+    except acp_chat_chats.ChatNotFoundError:
+        return None, JSONResponse(status_code=404, content={"reason": "chat_not_found"})
+    except acp_chat_chats.ChatHarnessUnsupportedError as e:
+        return None, JSONResponse(status_code=409, content={"reason": "chat_harness_unsupported",
+                                                            "harness": e.harness})
+
+
+def _chat_kw(chat_id: str | None) -> dict[str, str]:
+    """``chat_id`` for the service call only when a further chat is named:
+    without one the call stays exactly what it was."""
+    return {"chat_id": chat_id} if chat_id else {}
+
+
 @router.post("/agents/{agent_id}/chat/input", status_code=204)
 async def post_chat_input(
     agent_id: uuid.UUID,
@@ -1354,15 +1393,9 @@ async def post_chat_input(
     # Chats slice S2 (``acp_chat_chats``): which chat the text goes to, and
     # ``/new`` as a further chat instead of a reset — both only while the
     # chat record is on; without it nothing below changes.
-    try:
-        chat_id = await acp_chat_chats.resolve_chat(session, current_user, agent, body.chatId)
-    except acp_chat_chats.ChatRecordDisabledError:
-        return JSONResponse(status_code=404, content={"reason": "chat_record_disabled"})
-    except acp_chat_chats.ChatNotFoundError:
-        return JSONResponse(status_code=404, content={"reason": "chat_not_found"})
-    except acp_chat_chats.ChatHarnessUnsupportedError as e:
-        return JSONResponse(status_code=409, content={"reason": "chat_harness_unsupported",
-                                                      "harness": e.harness})
+    chat_id, refused = await _resolve_control_chat(session, current_user, agent, body.chatId)
+    if refused is not None:
+        return refused
     made = await acp_chat_chats.new_chat_for_reset(session, current_user, agent, body.text)
     if made is not None:
         # The conversation it was typed in stays as it is — its own chat.
@@ -1383,10 +1416,9 @@ async def post_chat_input(
     try:
         # The composer: the operator's own text — the only one a chat card
         # may offer to send again (headless agents; ignored elsewhere).
-        extra = {"chat_id": chat_id} if chat_id else {}
         reset = await send_text(
             agent, body.text, origin=ORIGIN_OPERATOR,
-            context=await _run_context_for(agent, session), **extra,
+            context=await _run_context_for(agent, session), **_chat_kw(chat_id),
         )
     except InstallCommandBlockedError as e:
         return JSONResponse(
@@ -1430,6 +1462,7 @@ async def post_chat_input(
 @router.post("/agents/{agent_id}/chat/queue/clear")
 async def post_chat_queue_clear(
     agent_id: uuid.UUID,
+    body: ChatQueueClearBody | None = None,
     current_user=Depends(require_role(Role.ADMIN)),
     session: AsyncSession = Depends(get_session),
 ):
@@ -1439,10 +1472,16 @@ async def post_chat_queue_clear(
     input (withdraw, edit, Stop). 409 ``{"reason":"input_not_supported"}``
     for TUI agents (their CLI keeps its own queue, see ``/chat/keys``) and for
     an agent image without the op; 502 ``acp_unreachable`` when the daemon
-    does not answer."""
+    does not answer. ``chatId`` (optional body): a further chat's held
+    messages, same routing and refusals as ``/chat/input``."""
     agent = await _load_agent_or_404(agent_id, session)
+    chat_id, refused = await _resolve_control_chat(
+        session, current_user, agent, body.chatId if body else None
+    )
+    if refused is not None:
+        return refused
     try:
-        dropped = await clear_queue(agent)
+        dropped = await clear_queue(agent, **_chat_kw(chat_id))
     except InputNotSupportedError:
         return JSONResponse(status_code=409, content=_INPUT_NOT_SUPPORTED)
     except AcpChatUnreachableError as e:
@@ -1536,7 +1575,8 @@ async def post_chat_keys(
     """Sends a sequence of allowlisted control keys (Escape/Enter/Up/Down/
     digits/y/n) to the agent's live session. 422 on any non-allowlisted key;
     409 ``{"reason":"input_not_supported"}`` for host agents other than
-    Boss."""
+    Boss. ``chatId``: a further chat (headless: its own ``cancel``; Claude:
+    its own window), same routing and refusals as ``/chat/input``."""
     agent = await _load_agent_or_404(agent_id, session)
 
     if len(body.keys) > _MAX_KEYS_LEN:
@@ -1545,8 +1585,11 @@ async def post_chat_keys(
             detail=f"too many keys (max {_MAX_KEYS_LEN} per request)",
         )
 
+    chat_id, refused = await _resolve_control_chat(session, current_user, agent, body.chatId)
+    if refused is not None:
+        return refused
     try:
-        await send_keys(agent, body.keys)
+        await send_keys(agent, body.keys, **_chat_kw(chat_id))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except InputNotSupportedError:
@@ -1586,11 +1629,18 @@ async def post_chat_effort(
     ``/model`` picker's "s" option (which does correctly scope a MODEL
     choice to the session, just not effort). Every chat-triggered effort
     switch is a durable change to what a fresh session for this agent starts
-    at, until switched again."""
+    at, until switched again.
+
+    ``chatId``: a further chat — headless agents switch that chat's own
+    session; any other agent answers 409 ``input_not_supported``. Same
+    routing and refusals as ``/chat/input``."""
     agent = await _load_agent_or_404(agent_id, session)
 
+    chat_id, refused = await _resolve_control_chat(session, current_user, agent, body.chatId)
+    if refused is not None:
+        return refused
     try:
-        await set_effort(agent, body.level)
+        await set_effort(agent, body.level, **_chat_kw(chat_id))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except InputNotSupportedError:
@@ -1629,7 +1679,9 @@ async def post_chat_elicitation_answer(
     (answered elsewhere, its turn ended, the chat daemon restarted); 409
     ``input_not_supported`` for agents without an ACP chat (or an image
     without the op); 502 ``acp_unreachable`` when the daemon does not
-    answer."""
+    answer. ``chatId``: the further chat the card belongs to — its own
+    session holds the question; same routing and refusals as
+    ``/chat/input``."""
     agent = await _load_agent_or_404(agent_id, session)
     if not _ELICITATION_ID_RE.match(elicitation_id):
         raise HTTPException(status_code=422, detail="malformed elicitation id")
@@ -1638,8 +1690,13 @@ async def post_chat_elicitation_answer(
     ) > _MAX_ELICITATION_CONTENT_BYTES:
         raise HTTPException(status_code=422, detail="answer too large")
 
+    chat_id, refused = await _resolve_control_chat(session, current_user, agent, body.chatId)
+    if refused is not None:
+        return refused
     try:
-        outcome = await answer_elicitation(agent, elicitation_id, body.action, body.content)
+        outcome = await answer_elicitation(
+            agent, elicitation_id, body.action, body.content, **_chat_kw(chat_id)
+        )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except ElicitationNotPendingError:
@@ -1672,10 +1729,14 @@ async def post_chat_mode(
     while a turn runs (switching then left an open plan question
     unanswered — live 13.10.2026), 409 ``acp_refused`` when the agent
     declined (the chat shows its own error card), 502 ``acp_unreachable``
-    when the daemon does not answer."""
+    when the daemon does not answer. ``chatId``: a further chat's own
+    session, same routing and refusals as ``/chat/input``."""
     agent = await _load_agent_or_404(agent_id, session)
+    chat_id, refused = await _resolve_control_chat(session, current_user, agent, body.chatId)
+    if refused is not None:
+        return refused
     try:
-        await set_mode(agent, body.mode)
+        await set_mode(agent, body.mode, **_chat_kw(chat_id))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except QuestionOpenError:

@@ -472,6 +472,13 @@ export function ChatView({
   // The chat's own record read stays the last call of the hook (tests pin it).
   const recordStream = useRecordChat(chatParam);
   const furtherChat = chatParam != null && !recordStream.disabled && !recordStream.missing;
+  // The chat every control of this view acts on (stop, queue, question
+  // cards, effort): the open further chat, or undefined = the agent's own
+  // chat — the same rule as `deliver` uses for the text itself.
+  const controlChatId = furtherChat && chatParam ? chatParam : undefined;
+  // Appended to a control call only when there is a further chat: the agent's
+  // own chat keeps the exact call it always made.
+  const chatArg: [] | [string] = controlChatId ? [controlChatId] : [];
   const chatMissing = chatParam != null && recordStream.missing;
   useEffect(() => {
     if (chatMissing) onChatMissing?.();
@@ -1019,6 +1026,7 @@ export function ChatView({
       <Composer
         voiceSlot={voiceSlot}
         agentId={agent.id}
+        chatId={controlChatId}
         usage={stream.usage}
         state={stream.state}
         onSend={handleSend}
@@ -1137,7 +1145,7 @@ export function ChatView({
         setComposerPrefill({ text: dropped.join("\n\n"), at: Date.now() });
       }
     }
-    api.chat.sendKeys(agent.id, ["Escape"]).catch(() => notify.error(t("stopActionFailed")));
+    api.chat.sendKeys(agent.id, ["Escape"], ...chatArg).catch(() => notify.error(t("stopActionFailed")));
   }
 
   /** The voice stopped the turn (voice PR 4). MC already took the queue
@@ -1157,7 +1165,7 @@ export function ChatView({
     if (!agent) return null;
     let dropped: string[];
     try {
-      dropped = (await api.chat.clearQueue(agent.id)).dropped ?? [];
+      dropped = (await api.chat.clearQueue(agent.id, ...chatArg)).dropped ?? [];
     } catch {
       if (!quiet) notify.error(t("queueTakeBackFailed"));
       return null;
@@ -1185,14 +1193,14 @@ export function ChatView({
     }
     const taken = stream.withdrawQueued();
     if (taken.length === 0) return;
-    api.chat.sendKeys(agent.id, ["Up", "C-u"]).catch(() => notify.error(t("stopActionFailed")));
+    api.chat.sendKeys(agent.id, ["Up", "C-u"], ...chatArg).catch(() => notify.error(t("stopActionFailed")));
     if (edit) setComposerPrefill({ text: taken.join("\n\n"), at: Date.now() });
   }
 
   function handleAnswer(key: string) {
     if (!agent) return;
     // Digit alone, no trailing Enter — numbered pickers accept the bare key.
-    api.chat.sendKeys(agent.id, [key]).catch(() => notify.error(t("answerFailed")));
+    api.chat.sendKeys(agent.id, [key], ...chatArg).catch(() => notify.error(t("answerFailed")));
   }
 
   /* Once per history, not per card: the assignment runs over ALL
@@ -1566,6 +1574,7 @@ export function ChatView({
                       // Read-only for a head's transcript and for a non-admin
                       // (the answer endpoint is operator-only, like the composer).
                       agentId={head || !isAdmin ? null : agent?.id ?? null}
+                      chatId={controlChatId}
                     />
                   );
                 }
