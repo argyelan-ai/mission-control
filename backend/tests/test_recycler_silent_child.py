@@ -166,20 +166,45 @@ def test_subtree_busy_counts_reaped_children(lib_env):
 
 def test_subtree_pids_handles_comm_with_spaces_and_parens(lib_env):
     """Tree traversal must parse the ppid AFTER the last ')' of
-    /proc/<pid>/stat: a child whose comm is "a b) c" shifted the fields of a
-    naive whitespace split and dropped out of the subtree."""
+    /proc/<pid>/stat: a process whose comm is "a b) c" shifted the fields of
+    a naive whitespace split and dropped out of the subtree — together with
+    everything below it.
+
+    The odd comm comes from a SHELL SCRIPT with that file name (the kernel
+    sets comm to the basename of the executed file), not from a copied
+    binary: on multicall coreutils/busybox a renamed copy of `sleep` exits
+    with "unknown program". The script keeps a `sleep` child, so the probe
+    also proves the BFS walks THROUGH the odd process. The test waits for the
+    exec to land (comm switches from the forking shell's name) instead of a
+    fixed sleep."""
     res = _run(
         lib_env,
-        'cp "$(command -v sleep)" "$TMPDIR/a b) c"\n'
-        '"$TMPDIR/a b) c" 30 &\nchild=$!\n'
-        "sleep 0.3\n"
-        'echo "comm=$(cat /proc/$child/comm)"\n'
-        'subtree_pids "$$" | grep -qx "$child" && echo found || echo missing\n'
-        'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null || true\n',
+        'odd="$TMPDIR/a b) c"\n'
+        "printf '#!/bin/sh\\nsleep 30\\n' > \"$odd\"\n"
+        'chmod +x "$odd"\n'
+        '"$odd" &\nwrapped=$!\n'
+        "end=$((SECONDS + 30)); grandchild=\n"
+        'while [ "$SECONDS" -lt "$end" ]; do\n'
+        '  if [ "$(cat /proc/$wrapped/comm 2>/dev/null)" = "a b) c" ]; then\n'
+        "    grandchild=$(awk -v p=\"$wrapped\" '{ s=$0; sub(/.*\\) /, \"\", s); split(s, f, \" \");"
+        " if (f[2] == p) print FILENAME }' /proc/[0-9]*/stat 2>/dev/null | head -1)\n"
+        '    grandchild=${grandchild#/proc/}; grandchild=${grandchild%/stat}\n'
+        '    [ -n "$grandchild" ] && break\n'
+        "  fi\n"
+        "  sleep 0.05\n"
+        "done\n"
+        'echo "comm=$(cat /proc/$wrapped/comm 2>/dev/null)"\n'
+        'tree=$(subtree_pids "$$")\n'
+        'printf "%s\\n" "$tree" | grep -qx "$wrapped" && echo odd=found || echo odd=missing\n'
+        '[ -n "$grandchild" ] && printf "%s\\n" "$tree" | grep -qx "$grandchild" '
+        "&& echo below=found || echo below=missing\n"
+        'kill "$grandchild" "$wrapped" 2>/dev/null; wait "$wrapped" 2>/dev/null || true\n',
     )
     assert res.returncode == 0, res.stderr
-    assert "comm=a b) c" in res.stdout, res.stdout
-    assert "found" in res.stdout.split(), "child with a ') ' in its comm is lost"
+    assert "comm=a b) c" in res.stdout, (res.stdout, res.stderr)
+    out = res.stdout.split()
+    assert "odd=found" in out, "a process with ') ' in its comm is lost"
+    assert "below=found" in out, "the subtree below an odd comm is lost"
 
 
 def test_subtree_busy_missing_pid_is_never_busy(lib_env):
