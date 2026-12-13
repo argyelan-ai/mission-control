@@ -5762,6 +5762,8 @@
     "navMic": "Voice ({name})",
     "navMicActive": "Open call with {name}",
     "openChat": "Open chat",
+    "cardsCount": "{count, plural, one {# card} other {# cards}}",
+    "openChatCards": "{count, plural, one {Open chat, # card} other {Open chat, # cards}}",
     "hangUpWith": "End call with {name}",
     "jarvisClassic": "Jarvis (classic voice)",
     "jarvisClassicHint": "The previous voice assistant",

@@ -378,6 +378,7 @@ describe("compact bar (voice PR 6)", () => {
     dismiss: () => undefined,
     toggleMute: () => undefined,
     agentId: "lead-1",
+    chatId: null,
     now: () => 1_000 + 125_000,
     ...over,
   });
