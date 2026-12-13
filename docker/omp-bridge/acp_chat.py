@@ -360,6 +360,11 @@ class ChatSession:
         self._idle = threading.Event()
         self._idle.set()
         self._busy = False
+        # Set by `cancel` while a turn runs: when that job ends, the queue
+        # does not move on (see `_work`). Stop ends the run, not only the
+        # turn — live 13.12.2026 a queued message started 3 ms after the
+        # cancelled turn and ran on for minutes, so Stop looked ignored.
+        self._stop_requested = False
         self._turn = 0
         self._config_options: list[dict] = []
         # Counts every option list the agent hands over on its own (session
@@ -942,6 +947,18 @@ class ChatSession:
                 return {"ok": False, "error": "busy"}
             if self._closed or self._client is None:
                 return {"ok": False, "error": "not_started"}
+            if self._queue:
+                # Idle with messages still held (a Stop ended the run before
+                # they ran): they were typed first, so they run first, and
+                # this one waits behind them.
+                answer = self._enqueue_locked("prompt", text, origin, context=context)
+                if not answer.get("ok"):
+                    return answer
+                job = self._claim_locked(self._queue.pop(0))
+                answer["position"] = len(self._queue)
+                self._write_state()
+                self._spawn(job)
+                return answer
             job = self._claim_locked(_job("prompt", text, origin, context=context))
         self._write_state()
         self._spawn(job)
@@ -1020,9 +1037,15 @@ class ChatSession:
         return {"ok": True, "dropped": [dict(job) for job in dropped]}
 
     def cancel(self) -> dict:
-        """`session/cancel` — a no-op when idle, never an error."""
+        """`session/cancel` — a no-op when idle, never an error.
+
+        Stop ends the run: the queue is held when the cancelled job ends
+        (`_stop_requested`, read in `_work`). Held messages stay in the
+        state mirror and run, oldest first, with the next message sent."""
         with self._lock:
             client, sid, busy = self._client, self._session_id, self._busy
+            if busy:
+                self._stop_requested = True
         if client is not None and sid and busy:
             try:
                 client.cancel(sid)
@@ -1299,7 +1322,8 @@ class ChatSession:
                 closed = self._closed
                 # The job is over; the next queued one (if any) is current.
                 self._current = None
-                if closed or not self._queue or self._hold_queue_locked():
+                stopped, self._stop_requested = self._stop_requested, False
+                if closed or not self._queue or self._hold_queue_locked() or stopped:
                     self._busy = False
                     job = None
                 else:
@@ -1505,13 +1529,16 @@ class ChatSession:
             # the verdict then only cuts omp's line off that rest's end.
             self._emit_transcript(self._mapper.map_final_assistant_message(
                 final_text if verdict.reply is None else verdict.reply,
-                stop_reason="stop" if stop_reason == "end_turn" else "",
+                stop_reason=_turn_end_reason(stop_reason),
                 cut_forms=verdict.cut_forms,
             ))
         else:
             # No reply (the prompt failed, the child died): the open thought
-            # and text segment land before the card below (N11).
+            # and text segment land before the card below (N11) — then the
+            # line that ends the turn, so the chat stops reading as working.
             self._emit_transcript(self._mapper.flush_on_abort())
+            self._emit_transcript(self._mapper.map_final_assistant_message(
+                "", stop_reason="error"))
 
         usage = getattr(result, "usage", None) if result is not None else None
         outcome: dict = {"code": None, "detail": "", "usage": usage}
@@ -2281,6 +2308,20 @@ def _model_missing_text(selector: str) -> str:
     return (f"The last conversation ran on {model}, which is not set up for "
             "this agent right now — a new conversation started. The old one "
             "is kept.")
+
+
+def _turn_end_reason(stop_reason: str) -> str:
+    """The transcript's `stopReason` for a turn the daemon has finished.
+
+    The worker goes idle after every turn, so every turn ends in the file
+    too: ACP `end_turn` is omp's `stop`, `cancelled` (Stop, or a child that
+    answered on its way out after SIGTERM) is omp's `aborted`, anything
+    else is `error`. The backend reads it to leave the working state."""
+    if stop_reason == "end_turn":
+        return "stop"
+    if stop_reason == "cancelled":
+        return "aborted"
+    return "error"
 
 
 def _classify_turn(stop_reason: str, final_text: str, error_text: str,

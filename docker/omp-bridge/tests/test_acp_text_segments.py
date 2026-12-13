@@ -533,7 +533,9 @@ def test_11c_chat_daemon_abort_net_keeps_the_open_text_when_no_card_comes(tmp_pa
     assert sess.wait_idle(timeout=5)
     lines = read_lines(sess.transcript_path)
     sess.close()
-    assert shape(lines) == ["text:Before.", "toolCall", "text:Open words"], shape(lines)
+    # The open words, then the line that ends the turn (no bubble).
+    assert shape(lines) == ["text:Before.", "toolCall", "text:Open words", "empty"], shape(lines)
+    assert assistant_lines(lines)[-1]["message"]["stopReason"] == "error"
 
 
 # ── 8. S1: the verdict cuts only the END of the mapper's own rest ──────────

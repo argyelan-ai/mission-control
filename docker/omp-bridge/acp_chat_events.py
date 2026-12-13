@@ -723,6 +723,12 @@ def _cut_rest(text: str, cut_forms: tuple) -> str:
     return model_errors.reply_without_omp_line(text, cut_forms)
 
 
+#: Stop reasons other than `stop` that end a turn for certain: omp's words
+#: for a stopped turn and a failed one (both terminal for the backend's
+#: turn-ended probe, ``omp_chat._TERMINAL_STOP_REASONS``).
+TURN_END_REASONS = ("aborted", "error")
+
+
 @dataclass
 class ACPEventMapper:
     """Accumulates one ACP run's events into omp-format transcript line dicts.
@@ -1441,10 +1447,15 @@ class ACPEventMapper:
 
         ``stop_reason`` stamps `message.stopReason` — the backend's
         ``omp_chat.transcript_suggests_turn_ended`` probe reads it to decide
-        working vs idle; ACP's `end_turn` maps to omp's `stop`. Only the
-        terminal reasons land here: a cancelled/error turn keeps the probe
-        conservative via the non-terminal default the caller passes.
+        working vs idle; ACP's `end_turn` maps to omp's `stop`. A caller
+        that knows the turn is over another way passes omp's own word for
+        it: ``aborted`` (Stop, a killed child) or ``error``. Those always
+        write the line, also when the turn wrote nothing else (``content:
+        []``, no bubble): without it the file ends on the operator's message
+        and the chat reads as working for good (live 13.12.2026). Any other
+        value stays non-terminal (the task bridge's conservative default).
         """
+        ends = stop_reason in TURN_END_REASONS
         with self._lock:
             thought = self._flush_thought()
             # The turn's open text ends here either way: nothing of it may
@@ -1456,7 +1467,7 @@ class ACPEventMapper:
                 text = str(final_text or "")
             if text.strip():
                 content: list[dict[str, Any]] = [{"type": "text", "text": text}]
-            elif self._turn_flushed_any or self._turn_thought_any:
+            elif self._turn_flushed_any or self._turn_thought_any or ends:
                 content = []
             else:
                 return thought
@@ -1469,7 +1480,7 @@ class ACPEventMapper:
                 "role": "assistant",
                 "content": content,
                 "model": None,
-                "stopReason": stop_reason if stop_reason == "stop" else None,
+                "stopReason": stop_reason if stop_reason == "stop" or ends else None,
             },
         }
         usage = self._usage_block()

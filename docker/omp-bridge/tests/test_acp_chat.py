@@ -501,7 +501,13 @@ def test_cancel_before_any_text_is_still_not_an_error(tmp_path):
     sess.close()
     lines = read_lines(sess.transcript_path)
     assert entries_of_type(lines, "custom_message", "chat_error") == []
-    assert assistant_texts(lines) == []
+    # No bubble — only the line that ends the turn, so the chat leaves the
+    # working state (live 13.12.2026: without it the file ended on the
+    # operator's message and read as "working").
+    ends = [l["message"] for l in entries_of_type(lines, "message")
+            if l["message"].get("role") == "assistant"]
+    assert ends == [{"role": "assistant", "content": [], "model": None,
+                     "stopReason": "aborted"}]
     print("PASS test_cancel_before_any_text_is_still_not_an_error")
 
 
