@@ -86,9 +86,10 @@ async def get_setting(
         )
     )
     setting = result.first()
-    if not setting:
-        raise HTTPException(status_code=404, detail="Setting not found")
-    return {"key": key, "value": setting.value}
+    # Nothing stored is the normal state of every new user (nav.layout,
+    # ui.language, voice_language fall back to a default), not an error: a
+    # 404 here would put a red line in the browser console on every page load.
+    return {"key": key, "value": setting.value if setting else None}
 
 
 @router.put("/settings/{key}")

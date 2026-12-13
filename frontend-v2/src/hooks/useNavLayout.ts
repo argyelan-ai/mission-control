@@ -5,8 +5,9 @@
  *
  * Stored per user in `user_settings` under the key `nav.layout` through the
  * existing `GET/PUT /api/v1/settings/{key}` routes — value
- * `{ v: 1, main: [ids], more: [ids], off: [ids] }`. Nothing stored (404)
- * means the default (Chat · Models · Knowledge). Whatever is stored is
+ * `{ v: 1, main: [ids], more: [ids], off: [ids] }`. Nothing stored
+ * (`value: null`; a 404 from an older backend) means the default
+ * (Chat · Models · Knowledge). Whatever is stored is
  * repaired by `resolveLayout` on read, never trusted.
  *
  * A copy per user id sits in `localStorage` (`mc.nav.layout.<user id>`) and
@@ -53,7 +54,8 @@ function writeCache(userId: string | null, value: unknown) {
   }
 }
 
-/** `null` = nothing stored (404). Other errors throw, so the cached copy stays. */
+/** `null` = nothing stored (`value: null`, or 404 from an older backend).
+ *  Other errors throw, so the cached copy stays. */
 async function fetchLayout(): Promise<unknown> {
   try {
     const res = await api.settings.get(NAV_LAYOUT_SETTING_KEY);
