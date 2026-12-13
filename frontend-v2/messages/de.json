@@ -4995,6 +4995,15 @@
       "text": "Textzeile",
       "crashed": "Diese Zeile konnte nicht angezeigt werden",
       "reload": "Neu laden"
+    },
+    "events": {
+      "message": "Nachricht",
+      "tool": "Werkzeugaufruf",
+      "thinking": "Denken",
+      "command": "Befehl",
+      "notification": "Hinweis",
+      "elicitation": "Frage",
+      "card": "Karte"
     }
   },
   "benchResult": {
@@ -6298,7 +6307,8 @@
       "chatPanel": "Seitenpanels neben dem Chat",
       "navPage": "Seiten mit Menüeintrag",
       "paletteCommand": "Befehle in der Suche (Cmd-K)",
-      "chatCard": "Besondere Zeilen im Chat"
+      "chatCard": "Besondere Zeilen im Chat",
+      "chatEvent": "Wie eine Chat-Zeile gezeichnet wird"
     }
   },
   "runtimeSwitch": {

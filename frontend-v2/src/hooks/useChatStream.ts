@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { mergeSwitchEvents, useChatSwitch } from "./useChatSwitch";
 import { useSSE } from "@/lib/sse";
+import { isTimelineKind } from "@/extensionPoints/chatEvents";
 import type {
   SubagentRun,
   ChatCapabilities,
@@ -511,10 +512,6 @@ export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatRedu
       /* The finished thought now lives in the history - the live line has
          served its purpose (otherwise it would show up twice). */
       return pushOrReplace(withoutThought(state), event);
-    case "command":
-    case "notification":
-    case "elicitation":
-      return pushOrReplace(state, event);
     case "elicitation_result":
       /* First result wins: a question is answered once. A later line for the
          same card (an `expired` written by a restart after the answer) must
@@ -528,7 +525,10 @@ export function chatReducer(state: ChatReducerState, event: ChatEvent): ChatRedu
       if (state.mode && event.ts < state.mode.ts) return state;
       return { ...state, mode: event };
     default:
-      return state;
+      /* Every other row kind (command, notification, question, card …) is
+         a timeline row exactly when the `chat.event` registry has an entry
+         for it (ADR-107 §3); anything else is dropped, as before. */
+      return isTimelineKind(event.kind) ? pushOrReplace(state, event as TimelineChatEvent) : state;
   }
 }
 

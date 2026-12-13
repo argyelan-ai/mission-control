@@ -113,9 +113,11 @@ def test_built_in_only_on_rows_with_a_registry():
 # amendment of ADR-112, so this set changes only together with that ADR.
 OPEN_IN_ROUND_1 = {"nav.page", "palette.command", "extensions.settings"}
 # Closed on purpose by a decision, so the row says `false` explicitly instead of
-# relying on "absent = closed": ADR-113 §2 (`chat.card`). Opening one needs its
-# own ADR.
-EXPLICITLY_CLOSED = {"chat.card"}
+# relying on "absent = closed": ADR-113 §2 (`chat.card`); ADR-107 §3 with
+# ADR-113 §2 (`chat.event`, PR E1: an event renderer sees every chat row,
+# sealed chats included, and its `card` entry hands rows to the closed
+# `chat.card`). Opening one needs its own ADR.
+EXPLICITLY_CLOSED = {"chat.card", "chat.event"}
 # Declared exceptions to ADR-107 §4 ("two real users"), each with a review date.
 KNOWN_EXCEPTIONS = {"ADR-112"}
 KNOWN_EXTENSIONS = REPO_ROOT / "docs" / "extensions-known.json"

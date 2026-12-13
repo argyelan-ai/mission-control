@@ -99,6 +99,19 @@ describe("useRecordChat", () => {
     expect(result.current.state?.status).toBe("idle");
   });
 
+  it("a card row of the record reaches the timeline; a switch row still does not (chat.event, ADR-113 PR E1)", async () => {
+    // Fixtures only: nothing writes `kind = card` rows before PR W.
+    const cardRow = {
+      kind: "card", uuid: "c", ts: "2026-11-19T10:00:02Z", cardKind: "run", ref: "chat-9",
+      origin: { by: "mc", at: "2026-11-19T10:00:02Z" }, v: 1,
+    } as unknown as ChatEvent;
+    const switchRow = { kind: "switch", uuid: "s", ts: "2026-11-19T10:00:03Z", status: "done" } as unknown as ChatEvent;
+    answer(() => page([msg("a", "user", "hi"), cardRow, switchRow, msg("b", "assistant", "hello back")]));
+    const { result } = renderHook(() => useRecordChat("chat-2"));
+    await waitFor(() => expect(result.current.events).toHaveLength(3));
+    expect(result.current.events.map((e) => e.kind)).toEqual(["message", "card", "message"]);
+  });
+
   it("404 chat_record_disabled (record off) → disabled", async () => {
     answer(() => new Error('API 404: {"detail":{"reason":"chat_record_disabled"}}'));
     const { result } = renderHook(() => useRecordChat("chat-2"));

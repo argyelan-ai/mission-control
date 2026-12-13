@@ -43,15 +43,12 @@ import { HeadRunRecordCard } from "@/components/heads/HeadRunRecordCard";
 import { HeadNoTranscriptFallback } from "@/components/heads/HeadNoTranscriptFallback";
 import { HelperLine } from "./HelperLine";
 import { helperReports, isHelperSpawn } from "./helpers";
-import { NotificationRow } from "./NotificationRow";
 import { WorkingOnRow, type WorkingOn } from "./WorkingOnRow";
 import { matchRuns } from "./agentRuns";
 import type { TimelineItem } from "./buildTimelineItems";
 import { ChatMessage } from "./ChatMessage";
 import { StreamingAnswer } from "./StreamingAnswer";
 import { TodoPanel } from "./TodoPanel";
-import { ToolRow } from "./ToolRow";
-import { ThinkingRow } from "./ThinkingRow";
 import { LiveThinkingRow } from "./LiveThinkingRow";
 import { SubagentGroup } from "./SubagentGroup";
 import { ToolGroup } from "./ToolGroup";
@@ -59,11 +56,9 @@ import { ToolOutputContext, createToolOutputStore, type ToolOutputStore } from "
 import { ChatMediaContext } from "./chatMedia";
 import { ChatResendContext, useResendableErrorUuid, type ChatResend } from "./chatResend";
 import { ChatQuoteContext } from "./chatQuote";
-import { CommandRow } from "./CommandRow";
 import { ApprovalCard } from "./ApprovalCard";
 import { filterByDetailLevel } from "./detailLevelFilter";
 import { ChatChangesInline } from "./ChatChangesInline";
-import { ElicitationCard } from "./ElicitationCard";
 import { ModeChip } from "./ModeChip";
 import { StatusLine } from "./StatusLine";
 import { Composer } from "./Composer";
@@ -86,6 +81,7 @@ import { useVoiceLiveActive } from "@/components/voice/live/voiceLiveActivity";
 import { CENTER_VIEWS, DETAIL_LEVELS, type CenterView, type DetailLevel } from "./chatOptions";
 import { HeaderPanelButtons } from "./PanelButtons";
 import { CHANGES_PANEL, type PanelId } from "@/extensionPoints/chatPanels";
+import { renderChatEvent } from "@/extensionPoints/chatEvents";
 import { RunningToolContext, toolKey } from "./runningTool";
 import { PopoverPortal, anchoredBoxStyle, useAnchoredPosition } from "@/lib/anchoredPopover";
 import { useChatTasks } from "@/hooks/useChatTasks";
@@ -265,37 +261,6 @@ export function liveEventUuid(events: TimelineChatEvent[], status: StateEvent["s
     return ev.role === "teammate" && ev.source ? ev.uuid : null;
   }
   return null;
-}
-
-function renderTimelineEvent(
-  ev: TimelineChatEvent,
-  detailLevel: DetailLevel,
-  showModel = false,
-  live = false,
-  flash = false,
-) {
-  switch (ev.kind) {
-    case "notification":
-      return <NotificationRow key={ev.uuid} ev={ev} />;
-    case "message":
-      // `data-msg-uuid`: the search palette's jump finds the row by it
-      // (messageJump.ts); `data-jump-flash` marks it for a moment.
-      return (
-        <div key={ev.uuid} data-msg-uuid={ev.uuid} data-jump-flash={flash ? "true" : undefined} className="chat-jump-target">
-          <ChatMessage ev={ev} showModel={showModel} live={live} />
-        </div>
-      );
-    case "tool":
-      // toolUseId ?? uuid: parallel tool calls in one assistant turn share
-      // the turn's uuid but carry distinct toolUseIds (useChatStream.ts).
-      return <ToolRow key={ev.toolUseId ?? ev.uuid} ev={ev} detailLevel={detailLevel} />;
-    case "thinking":
-      return <ThinkingRow key={ev.uuid} ev={ev} detailLevel={detailLevel} />;
-    case "command":
-      return <CommandRow key={ev.uuid} ev={ev} detailLevel={detailLevel} />;
-    default:
-      return null;
-  }
 }
 
 interface ChatViewProps {
@@ -1565,26 +1530,19 @@ export function ChatView({
                     />
                   );
                 }
-                if (item.event.kind === "elicitation") {
-                  return (
-                    <ElicitationCard
-                      key={item.event.uuid}
-                      ev={item.event}
-                      result={stream.elicitationResults[item.event.elicitationId] ?? null}
-                      // Read-only for a head's transcript and for a non-admin
-                      // (the answer endpoint is operator-only, like the composer).
-                      agentId={head || !isAdmin ? null : agent?.id ?? null}
-                      chatId={controlChatId}
-                    />
-                  );
-                }
-                const row = renderTimelineEvent(
-                  item.event,
+                // How the row is drawn is the `chat.event` registry's (ADR-107 §3).
+                const row = renderChatEvent({
+                  ev: item.event,
                   detailLevel,
-                  modelBadges.has(item.event.uuid),
-                  item.event.uuid === liveUuid,
-                  item.event.uuid === flashUuid,
-                );
+                  showModel: modelBadges.has(item.event.uuid),
+                  live: item.event.uuid === liveUuid,
+                  flash: item.event.uuid === flashUuid,
+                  elicitationResults: stream.elicitationResults,
+                  // Read-only for a head's transcript and for a non-admin
+                  // (the answer endpoint is operator-only, like the composer).
+                  answerAgentId: head || !isAdmin ? null : agent?.id ?? null,
+                  chatId: controlChatId,
+                });
                 if (item.event.uuid !== latestAnswerUuid || !agent || !onOpenPanel) return row;
                 return (
                   <Fragment key={item.event.uuid}>

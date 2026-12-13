@@ -3,11 +3,12 @@
  * list-wide level "answer" (it needs to know which reply is a turn's LAST)
  * has a seam of its own to test.
  *
- * Always visible, in every level: a question to the operator (elicitation
- * card) and an error card. The approval prompt is not a timeline event — it
+ * Always visible, in every level: the kinds whose `chat.event` entry says
+ * `everyLevel` (a question to the operator, a card) and an error card. The approval prompt is not a timeline event — it
  * stands below the conversation and no level filters it.
  */
 import { isAgentSpawn } from "./agentRuns";
+import { shownAtEveryLevel } from "@/extensionPoints/chatEvents";
 import type { DetailLevel } from "./chatOptions";
 import type { MessageEvent, TimelineChatEvent } from "@/lib/chatTypes";
 
@@ -46,7 +47,7 @@ function isVisibleAtLevel(ev: TimelineChatEvent, level: DetailLevel): boolean {
   // rather than collapse (that's what Normal is for). Since no tool/thinking
   // event survives this filter, `Kompakt` also produces no activity groups —
   // the level's semantics are unchanged by the grouping layer.
-  return ev.kind === "message" || ev.kind === "command" || ev.kind === "elicitation";
+  return ev.kind === "message" || ev.kind === "command" || shownAtEveryLevel(ev);
 }
 
 /** "Answer only": per turn the operator's input and the agent's last reply.
@@ -64,7 +65,7 @@ function answerOnly(events: TimelineChatEvent[]): TimelineChatEvent[] {
   }
   if (candidate) lastReply.add(candidate);
   return events.filter(
-    (ev) => startsTurn(ev) || lastReply.has(ev) || ev.kind === "elicitation" || isErrorCard(ev),
+    (ev) => startsTurn(ev) || lastReply.has(ev) || shownAtEveryLevel(ev) || isErrorCard(ev),
   );
 }
 
