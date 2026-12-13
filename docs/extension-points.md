@@ -123,11 +123,12 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 | `settings.section` — A section in Settings | [`frontend-v2/src/components/settings/sections.ts`](../frontend-v2/src/components/settings/sections.ts) | PR C2 (built) |
 | `chat.panel` — A side panel next to the chat, with its header button and phone sheet row | [`frontend-v2/src/extensionPoints/chatPanels.tsx`](../frontend-v2/src/extensionPoints/chatPanels.tsx) | PR B (built) |
 | `chat.event` — How a chat event is drawn | hardwired today | PR E1 |
+| `chat.card` — A special row in the chat: a card from a teammate, from MC, or a chat card | [`frontend-v2/src/extensionPoints/chatCards.tsx`](../frontend-v2/src/extensionPoints/chatCards.tsx) | PR R (built) |
 | `inbox.card` — A card per approval type | hardwired today | PR E2 |
 
 ## Catalog
 
-102 extension points: 29 registry · 11 hook · 50 hardwired · 7 missing · 5 locked.
+102 extension points: 30 registry · 11 hook · 49 hardwired · 7 missing · 5 locked.
 
 **Status words**
 
@@ -176,7 +177,7 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | `chat.event` | How a chat event is drawn | **hardwired** → registry in PR E1 | P2 | yes | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `renderTimelineEvent`<br>[`frontend-v2/src/hooks/useChatStream.ts`](../frontend-v2/src/hooks/useChatStream.ts) `default:` | A tool result drawn as a chart card | Unknown kinds never reach the renderer: the stream reducer drops them. |
 | `chat.timeline.group` | Grouping in the chat history | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/buildTimelineItems.ts`](../frontend-v2/src/components/chat/buildTimelineItems.ts) `sidechain` | An own group for measurement steps |  |
 | `chat.tool` | How a tool call is drawn | **hardwired** | P2 | yes | [`frontend-v2/src/components/chat/ToolRow.tsx`](../frontend-v2/src/components/chat/ToolRow.tsx) `ToolDiffView` | A container list as a table |  |
-| `chat.teammate` | Special cards from teammates or MC | **hardwired** | P3 | yes | [`frontend-v2/src/components/chat/ChatMessage.tsx`](../frontend-v2/src/components/chat/ChatMessage.tsx) `SwitchCard` | A "runtime switched" card from a building block |  |
+| `chat.card` | A special row in the chat: a card from a teammate, from MC, or a chat card | **registry** | P3 | yes | [`frontend-v2/src/extensionPoints/chatCards.tsx`](../frontend-v2/src/extensionPoints/chatCards.tsx) `chatCards`<br>[`frontend-v2/src/components/chat/ChatMessage.tsx`](../frontend-v2/src/components/chat/ChatMessage.tsx) `chatCardFor`<br>[`backend/app/cards/registry.py`](../backend/app/cards/registry.py) `REGISTRY` | Error, notice, runtime switch, event and text rows (built in); a run card later (ADR-113) | Was `chat.teammate` (hardwired). Built in PR R (ADR-113): one registry draws teammate rows (by `source.kind`) and later `kind = card` rows. Entries are `inline` (drawn from the event) or `resolved` (drawn from a backend resolver; twin in `backend/app/cards/registry.py`, parity test over `resolved` entries). The fallback is data: `{teammate: "event", card: "text"}`. Closed to foreign building blocks (`open_to_extensions = false`) until its own ADR. |
 | `chat.mcpapp` | A UI from an MCP tool (MCP Apps) | **missing** | P2 | yes | [`frontend-v2/src/components/task/HtmlPreview.tsx`](../frontend-v2/src/components/task/HtmlPreview.tsx) `sandbox` | An MCP server returns a clickable form | Stage 2 only (its own ADR). The sandbox pattern exists in `HtmlPreview.tsx`. |
 | `chat.empty` | Starter suggestions in an empty chat | **missing** | P3 | yes | [`frontend-v2/src/components/chat/ChatView.tsx`](../frontend-v2/src/components/chat/ChatView.tsx) `renderTimelineEvent` | "Ask about last night's run" |  |
 | `chat.model` | Model choice in the composer | **registry** | P3 | yes | [`frontend-v2/src/components/chat/Composer.tsx`](../frontend-v2/src/components/chat/Composer.tsx) `modelOptions`<br>[`backend/app/services/agent_chat_input.py`](../backend/app/services/agent_chat_input.py) `model_options_capabilities` | A new model appears without a frontend change |  |

@@ -6,6 +6,7 @@
  * directory calls `createRegistry(` and its registry is not listed here.
  */
 import { BUILDING_BLOCKS } from "./buildingBlocks";
+import { chatCards } from "./chatCards";
 import { chatPanels } from "./chatPanels";
 import { navPages } from "./navPages";
 import { paletteCommands } from "./paletteCommands";
@@ -27,6 +28,12 @@ export const EXTENSION_POINTS: readonly ExtensionPointInfo[] = [
     label: { key: "buildingBlocks.points.chatPanel", fallback: "Side panels next to the chat" },
     registry: chatPanels,
     file: "chatPanels.tsx",
+  },
+  {
+    id: chatCards.id,
+    label: { key: "buildingBlocks.points.chatCard", fallback: "Special rows in the chat" },
+    registry: chatCards,
+    file: "chatCards.tsx",
   },
   {
     id: navPages.id,

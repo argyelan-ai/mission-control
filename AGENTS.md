@@ -125,6 +125,10 @@ reviewer questions**, with evidence:
 
 Plus, for every new feature or component (ADR-093): **how does the user change
 it later?** — view, test, replace, remove in the MC UI.
+And for every tool the voice or an agent can read (ADR-113 §10): **which card
+does this tool show, or why none?** — one entry in the `chat.card` registry
+(`frontend-v2/src/extensionPoints/chatCards.tsx`), or `noCard` with a
+one-line reason.
 
 Then: the effect is proven, not only the test (PRINCIPLES §4.1) · **CI is green
 on the PR's head commit** before you ask the operator for a merge or a visual
