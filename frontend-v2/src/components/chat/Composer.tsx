@@ -52,6 +52,42 @@ export function isLongPaste(text: string): boolean {
   return new TextEncoder().encode(text).length >= LONG_PASTE_BYTES;
 }
 
+/** The files a paste or a drop carries. Browsers do not agree on where a
+ *  file shows up: some fill `files`, some (images from other apps, some
+ *  WebKit builds) expose it only as an item of kind "file". `files` wins
+ *  when it is filled, so nothing is uploaded twice. */
+export function transferFiles(data: Pick<DataTransfer, "files" | "items"> | null | undefined): File[] {
+  if (!data) return [];
+  const files = Array.from(data.files ?? []);
+  if (files.length > 0) return files;
+  return Array.from(data.items ?? [])
+    .filter((item) => item.kind === "file")
+    .map((item) => item.getAsFile())
+    .filter((f): f is File => f != null);
+}
+
+/** Whether a drag carries files (and not only text or a link). */
+function draggingFiles(data: DataTransfer | null | undefined): boolean {
+  return Array.from(data?.types ?? []).includes("Files");
+}
+
+/** A field that handles its own paste: another input, a textarea, an editor. */
+function isEditable(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  return el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
+}
+
+/** The composer is on screen — not the one in an off-screen pane the phone
+ *  stack keeps mounted with `display: none`. */
+function isShown(el: HTMLElement | null): boolean {
+  if (!el || !el.isConnected) return false;
+  if (typeof el.checkVisibility === "function") return el.checkVisibility();
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === "none") return false;
+  }
+  return true;
+}
+
 function pastedTextFile(text: string): File {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
   return new File([text], `pasted-text-${stamp}.txt`, { type: "text/plain;charset=utf-8" });
@@ -687,7 +723,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
     // The operator's real flow: Cmd+Shift+4, then Cmd+V into the field. Only when files
     // are actually in the clipboard — otherwise normal text
     // pasting would be left by the wayside.
-    const files = Array.from(e.clipboardData?.files ?? []);
+    const files = transferFiles(e.clipboardData);
     if (files.length > 0) {
       e.preventDefault();
       void addFiles(files);
@@ -704,7 +740,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
   }
 
   function handleDrop(e: React.DragEvent) {
-    const files = Array.from(e.dataTransfer?.files ?? []);
+    const files = transferFiles(e.dataTransfer);
     setDragging(false);
     if (files.length === 0) return;
     e.preventDefault();
@@ -712,10 +748,53 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
   }
 
   function handleDragOver(e: React.DragEvent) {
-    if (!Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
+    if (!draggingFiles(e.dataTransfer)) return;
     e.preventDefault();
     setDragging(true);
   }
+
+  // The whole chat is the target, not only the pill. A file pasted while the
+  // focus sits elsewhere (Cmd+V after clicking or selecting in the chat) did
+  // nothing, and a file dropped beside the small pill made the browser open
+  // it — the PWA left the app. Both now land in the same `addFiles` as the
+  // paperclip. Whatever another field or drop target already handled
+  // (`defaultPrevented`) or a plain-text paste stays untouched.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || isEditable(e.target) || !isShown(pillRef.current)) return;
+      const files = transferFiles(e.clipboardData);
+      if (files.length === 0) return;
+      e.preventDefault();
+      void addFiles(files);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (e.defaultPrevented || !draggingFiles(e.dataTransfer) || !isShown(pillRef.current)) return;
+      e.preventDefault();
+      setDragging(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+      // Left the window (no element to enter): the frame goes back to rest.
+      if (e.relatedTarget == null) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      setDragging(false);
+      if (e.defaultPrevented || !isShown(pillRef.current)) return;
+      const files = transferFiles(e.dataTransfer);
+      if (files.length === 0) return;
+      e.preventDefault();
+      void addFiles(files);
+    };
+    document.addEventListener("paste", onPaste);
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("dragleave", onDragLeave);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("paste", onPaste);
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("dragleave", onDragLeave);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [addFiles]);
 
   function removeAttachment(path: string) {
     // Only remove from the composer — the file on disk stays put.
@@ -1060,6 +1139,7 @@ export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessio
       <div
         ref={pillRef}
         data-testid="composer-dropzone"
+        data-dragging={dragging}
         onDragOver={handleDragOver}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
