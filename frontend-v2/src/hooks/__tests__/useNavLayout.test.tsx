@@ -43,12 +43,21 @@ beforeEach(() => {
 afterEach(() => useAppStore.setState({ currentUser: null }));
 
 describe("useNavLayout", () => {
-  it("nothing stored (404) → the default Chat · Models · Knowledge", async () => {
+  it("nothing stored (404, an older backend) → the default Chat · Models · Knowledge", async () => {
     api.get.mockImplementation(NOT_FOUND);
     const { result } = setup();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(NAV_LAYOUT_SETTING_KEY));
     await waitFor(() => expect(result.current.stored).toBeNull());
     expect(mainIds(result)).toEqual(["chat", "models", "knowledge"]);
+  });
+
+  it("nothing stored (200 with value null, the current backend) → the default, stale copy dropped", async () => {
+    localStorage.setItem(navLayoutCacheKey("u1"), JSON.stringify(mine));
+    api.get.mockResolvedValue({ key: NAV_LAYOUT_SETTING_KEY, value: null });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.stored).toBeNull());
+    expect(mainIds(result)).toEqual(["chat", "models", "knowledge"]);
+    await waitFor(() => expect(localStorage.getItem(navLayoutCacheKey("u1"))).toBeNull());
   });
 
   it("a stored layout is read and repaired; the browser copy follows the server", async () => {

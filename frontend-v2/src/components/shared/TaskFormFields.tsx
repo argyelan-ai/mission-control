@@ -23,6 +23,7 @@ import {
   CircleAlert, Wand2, Paperclip, X, MousePointerClick, UserCheck, BellRing, FastForward } from "lucide-react";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useAgentRoleLabel } from "@/lib/agentRole";
 import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -316,7 +317,8 @@ function AgentCard({
     C.textMuted;
 
   const t = useTranslations("taskForm");
-  const role = agent.role ?? t("agent");
+  const roleLabel = useAgentRoleLabel();
+  const role = agent.role ? roleLabel(agent.role) : t("agent");
   const stateLabel = agent.run_state === "idle" || agent.run_state === "running" || agent.run_state === "blocked"
     ? t(`agentState.${agent.run_state}`)
     : agent.run_state;
@@ -420,6 +422,7 @@ export function TaskFormFields({
   const qc = useQueryClient();
   const fieldId = useId();
   const t = useTranslations("taskForm");
+  const roleLabel = useAgentRoleLabel();
 
   // ── Reference files (ADR-053) — local-only, reported upward via callback ──
   const [stagedReferenceFiles, setStagedReferenceFiles] = useState<StagedReferenceFile[]>([]);
@@ -845,7 +848,7 @@ export function TaskFormFields({
                   {selectedAgent && <span className="w-2 h-2 rounded-full shrink-0" style={{ background: C.online }} />}
                   <select id={`${fieldId}-agent`} aria-label={t("agent")} value={value.selectedAgentId ?? ""} onChange={(e) => patch({ selectedAgentId: e.target.value || null })} className={selCls} style={selStyle(!!selectedAgent)}>
                     <option value="">{t("agentAuto")}</option>
-                    {availableAgents.map((a) => (<option key={a.id} value={a.id}>{a.name} — {a.role ?? t("agent")}</option>))}
+                    {availableAgents.map((a) => (<option key={a.id} value={a.id}>{a.name} — {a.role ? roleLabel(a.role) : t("agent")}</option>))}
                   </select>
                 </div>
               </div>

@@ -3,6 +3,7 @@
 import { Suspense, useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { isForbiddenError, useApiErrorText } from "@/lib/apiErrorText";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -282,7 +283,16 @@ function SaveButton({
   );
 }
 
+/** The server's error for an inline banner: a 403 stays whole so the banner
+ *  words it in the UI language (`useApiErrorText`); otherwise the detail
+ *  without the "API <status>:" prefix and quotes. */
+function serverErrorText(err: Error): string {
+  if (isForbiddenError(err)) return err.message;
+  return err.message.replace(/^.*?:\s*/, "").replace(/^"/, "").replace(/"$/, "");
+}
+
 function ErrorBanner({ message }: { message: string }) {
+  const errorText = useApiErrorText();
   return (
     <div
       className="flex items-center gap-2 text-xs rounded-lg px-3 py-2 mb-4"
@@ -293,7 +303,16 @@ function ErrorBanner({ message }: { message: string }) {
       }}
     >
       <AlertCircle size={14} />
-      {message}
+      {errorText(message)}
+    </div>
+  );
+}
+
+function InlineError({ message }: { message: string }) {
+  const errorText = useApiErrorText();
+  return (
+    <div className="text-xs" style={{ color: C.error }}>
+      {errorText(message)}
     </div>
   );
 }
@@ -356,7 +375,7 @@ function ProfileSection() {
       }
     },
     onError: (err: Error) => {
-      setError(err.message.replace(/^.*?:\s*/, "").replace(/^"/, "").replace(/"$/, ""));
+      setError(serverErrorText(err));
     },
   });
 
@@ -496,7 +515,7 @@ function SecuritySection() {
       setError("");
     },
     onError: (err: Error) => {
-      setError(err.message.replace(/^.*?:\s*/, "").replace(/^"/, "").replace(/"$/, ""));
+      setError(serverErrorText(err));
     },
   });
 
@@ -1825,7 +1844,7 @@ function CreateUserForm({ onCreated }: { onCreated: () => void }) {
       setError("");
     },
     onError: (err: Error) => {
-      setError(err.message.replace(/^.*?:\s*/, "").replace(/^"/, "").replace(/"$/, ""));
+      setError(serverErrorText(err));
     },
   });
 
@@ -1921,7 +1940,7 @@ function UserRow({
       setError("");
     },
     onError: (err: Error) => {
-      setError(err.message.replace(/^.*?:\s*/, "").replace(/^"/, "").replace(/"$/, ""));
+      setError(serverErrorText(err));
     },
   });
 
@@ -2073,11 +2092,7 @@ function UserRow({
       )}
 
       {/* Error */}
-      {error && (
-        <div className="text-xs" style={{ color: C.error }}>
-          {error}
-        </div>
-      )}
+      {error && <InlineError message={error} />}
 
       <ConfirmDialog
         open={confirmDeactivate}

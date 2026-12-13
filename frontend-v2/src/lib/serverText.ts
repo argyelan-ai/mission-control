@@ -8,6 +8,7 @@
  * and for rows written before the code existed.
  */
 import { useTranslations } from "next-intl";
+import { useAgentRoleLabel } from "@/lib/agentRole";
 
 export interface ServerI18n {
   code: string;
@@ -46,11 +47,22 @@ export const CODED_PARAMS: Record<string, Record<string, string>> = {
   approval_promote_policy: { policy: "taskForm.approvalOption" },
 };
 
+/**
+ * Params that hold an agent role (`AgentRole` code, `lib/agentRole.ts`):
+ * `{ messageCode: [param, …] }`. A known code renders `agentRole.<code>` in
+ * the viewer's language; anything else is free text the agent wrote (like the
+ * name and the reason next to it) and stays as written.
+ */
+export const ROLE_PARAMS: Record<string, string[]> = {
+  approval_spawn_agent: ["role"],
+};
+
 /** `(blob, fallback) => text`: the catalog words for the blob's code in the
  *  viewer's language, else the backend's fallback text. */
 export function useServerText(): (blob: unknown, fallback: string) => string {
   const t = useTranslations("serverText");
   const root = useTranslations();
+  const roleLabel = useAgentRoleLabel();
   return (blob, fallback) => {
     const msg = readServerI18n(blob);
     if (!msg || !t.has(msg.code)) return fallback;
@@ -59,6 +71,9 @@ export function useServerText(): (blob: unknown, fallback: string) => string {
       const key = `${path}.${String(params[param] ?? "")}`;
       const unknown = root.has(`${path}.unknown`) ? `${path}.unknown` : "serverTextParam.unknown";
       params[param] = root.has(key) ? root(key) : root(unknown);
+    }
+    for (const param of ROLE_PARAMS[msg.code] ?? []) {
+      if (param in params) params[param] = roleLabel(String(params[param]));
     }
     return t(msg.code, params);
   };

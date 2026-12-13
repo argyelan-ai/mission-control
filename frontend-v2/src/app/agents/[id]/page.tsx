@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { useAgentRoleLabel } from "@/lib/agentRole";
 import { AgentLanguageSheet, languageName, languageSummary } from "@/components/agents/AgentLanguageSheet";
 import AppShell from "@/components/layout/AppShell";
 import { NotFoundState } from "@/components/shared/NotFoundState";
@@ -1429,6 +1430,7 @@ function ActionButton({
 
 export default function AgentDetailPage() {
   const t = useTranslations("agents");
+  const roleLabel = useAgentRoleLabel();
   const locale = useLocale();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -1658,7 +1660,7 @@ export default function AgentDetailPage() {
                     {agent.name}
                   </h1>
                   {agent.role && (
-                    <span className="text-sm text-[var(--color-text-secondary)]">-- {agent.role}</span>
+                    <span className="text-sm text-[var(--color-text-secondary)]">-- {roleLabel(agent.role)}</span>
                   )}
                   {/* ONE state (round-2 user test t4 S5/S-neu-2: "LIVE · PAUSED ·
                       Working" at once). The provisioning chip only when it

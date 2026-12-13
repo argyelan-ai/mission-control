@@ -8,7 +8,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     agentTemplates: {
       list: vi.fn(async () => [
-        { id: "t1", name: "Planner", emoji: "🧠", role: "planner", default_model: "m", soul_md: "s", skills: [], skill_filter: null, cli_plugins: null, scopes: ["tasks:read"], is_builtin: true, created_at: "", updated_at: "" },
+        { id: "t1", name: "Strategist", emoji: "🧠", role: "planner", default_model: "m", soul_md: "s", skills: [], skill_filter: null, cli_plugins: null, scopes: ["tasks:read"], is_builtin: true, created_at: "", updated_at: "" },
       ]),
     },
     agents: { list: vi.fn(async () => []), get: vi.fn() },
@@ -26,10 +26,13 @@ describe("StartStep", () => {
     const state = { ...initialWizardState(null), startMode: "template" as const };
     wrap(<StartStep state={state} update={update} boards={[]} goNext={() => {}} goBack={() => {}} />);
     fireEvent.click(screen.getByText("Template"));
-    await waitFor(() => expect(screen.getByText("Planner")).toBeTruthy());
-    fireEvent.click(screen.getByText("Planner"));
+    await waitFor(() => expect(screen.getByText("Strategist")).toBeTruthy());
+    // The role code renders as its catalog label, never the raw code.
+    expect(screen.getByText("Planner")).toBeTruthy();
+    expect(screen.queryByText("planner")).toBeNull();
+    fireEvent.click(screen.getByText("Strategist"));
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ templateId: "t1", name: "Planner", scopes: ["tasks:read"] })
+      expect.objectContaining({ templateId: "t1", name: "Strategist", scopes: ["tasks:read"] })
     );
   });
 
@@ -46,7 +49,7 @@ describe("StartStep", () => {
       ...initialWizardState(null),
       startMode: "template" as const,
       templateId: "t1",
-      name: "Planner",
+      name: "Strategist",
       emoji: "🧠",
       role: "planner",
       soulMd: "s",
