@@ -46,6 +46,8 @@ interface ElicitationCardProps {
   result: ElicitationResultEvent | null;
   /** `null` = read-only view (a head's transcript): outcome only, no buttons. */
   agentId: string | null;
+  /** The further chat the card belongs to; undefined = the agent's own chat. */
+  chatId?: string;
 }
 
 type Answers = Record<string, string | boolean | string[]>;
@@ -106,7 +108,7 @@ function hasValue(v: unknown): boolean {
   return typeof v === "string" && v.trim().length > 0;
 }
 
-export function ElicitationCard({ ev, result, agentId }: ElicitationCardProps) {
+export function ElicitationCard({ ev, result, agentId, chatId }: ElicitationCardProps) {
   const t = useTranslations("chat.question");
   const fields = useMemo(() => fieldsOf(ev), [ev]);
   const oneTap = isOneTap(fields);
@@ -126,7 +128,9 @@ export function ElicitationCard({ ev, result, agentId }: ElicitationCardProps) {
     if (!agentId || sending) return;
     setSending(true);
     try {
-      const res = await api.chat.answerElicitation(agentId, ev.elicitationId, action, content);
+      // The chat id only for a further chat: the agent's own chat keeps its call.
+      const chatArg: [] | [string] = chatId ? [chatId] : [];
+      const res = await api.chat.answerElicitation(agentId, ev.elicitationId, action, content, ...chatArg);
       setSent({ status: res.status, content });
     } catch (err) {
       if (isElicitationNotPendingError(err)) {

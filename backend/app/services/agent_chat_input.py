@@ -900,6 +900,20 @@ async def _wait_for_send_readiness(agent, chat_id: str | None = None) -> None:
     raise AgentStartingError()
 
 
+def _require_further_claude_chat(agent) -> None:
+    """A further chat outside the chat daemon runs only as a Claude
+    container agent's own window (``claude_chat_runner``), and only while
+    the record flag is on. Anything else refuses the chat id
+    (``InputNotSupportedError``) instead of acting on the agent's own
+    chat."""
+    if (
+        not getattr(settings, "chat_record_enabled", False)
+        or _target_kind(agent) != "docker"
+        or (getattr(agent, "harness", None) or "claude") != "claude"
+    ):
+        raise InputNotSupportedError()
+
+
 async def send_text(agent, text: str, *, origin: str | None = None,
                     context: str | None = None, chat_id: str | None = None) -> ChatReset | None:
     """Types ``text`` into the agent's live session.
@@ -962,12 +976,7 @@ async def send_text(agent, text: str, *, origin: str | None = None,
     slug = agent.slug
     chat_target: str | None = None
     if chat_id and kind not in _ACP_KINDS:
-        if (
-            not getattr(settings, "chat_record_enabled", False)
-            or kind != "docker"
-            or (getattr(agent, "harness", None) or "claude") != "claude"
-        ):
-            raise InputNotSupportedError()
+        _require_further_claude_chat(agent)
         switch = claude_chat_runner.session_switch_command(text)
         if switch:
             # Typed into the chat's claude, ``/clear`` (and ``/reset``,
@@ -1128,7 +1137,21 @@ def pop_last_sent(agent_id: str) -> str | None:
     return _LAST_SENT.pop(agent_id, None)
 
 
-async def clear_queue(agent) -> list[str]:
+def _control_transport(agent, chat_id: str | None):
+    """The control channel for one chat: ``chat_id`` = a further chat of the
+    agent (resolved by ``acp_chat_chats.resolve_chat``), None = the agent's
+    own chat — the one-argument call, exactly as before the chats slice."""
+    return transport_for(agent, chat_id=chat_id) if chat_id else transport_for(agent)
+
+
+def _further_claude_chat_target(agent, chat_id: str) -> str:
+    """The tmux window of a further Claude chat (``claude_chat_runner``),
+    behind the same gate as ``send_text``."""
+    _require_further_claude_chat(agent)
+    return claude_chat_runner.chat_target(agent.slug, chat_id)
+
+
+async def clear_queue(agent, *, chat_id: str | None = None) -> list[str]:
     """Fetches back the held follow-up messages of a headless agent
     (daemon op ``queue_clear``) and returns their texts, oldest
     first — the composer puts them back into the input field (withdraw,
@@ -1137,10 +1160,13 @@ async def clear_queue(agent) -> list[str]:
 
     ``InputNotSupportedError`` for TUI agents (there ``Up`` fetches the
     CLI's queue back, ``send_keys``) and for a daemon that
-    does not know the op yet."""
+    does not know the op yet.
+
+    ``chat_id``: a further chat (its own held messages); None = the agent's
+    own chat."""
     if _target_kind(agent) not in _ACP_KINDS:
         raise InputNotSupportedError()
-    answer = await transport_for(agent).queue_clear()
+    answer = await _control_transport(agent, chat_id).queue_clear()
     if not answer.get("ok"):
         if answer.get("error") == "unknown_op":
             raise InputNotSupportedError()
@@ -1160,11 +1186,14 @@ async def clear_queue(agent) -> list[str]:
     return texts
 
 
-async def send_keys(agent, keys: list[str]) -> None:
+async def send_keys(agent, keys: list[str], *, chat_id: str | None = None) -> None:
     """Sends a sequence of allowlisted control keys. Validates every key
     against ``ALLOWED_KEYS`` before delivering any of them (raises
     ``ValueError`` on the first non-allowlisted key) — a partially-applied
-    keystroke sequence would be worse than rejecting the whole request."""
+    keystroke sequence would be worse than rejecting the whole request.
+
+    ``chat_id``: a further chat — headless: that chat's ``cancel``; a
+    further Claude chat: its own window. None = the agent's own chat."""
     for key in keys:
         if key not in ALLOWED_KEYS:
             raise ValueError(f"key not allowlisted: {key!r}")
@@ -1178,23 +1207,27 @@ async def send_keys(agent, keys: list[str]) -> None:
         # belongs to a TUI that does not exist here: an honest 409 instead of
         # a keystroke into nothing.
         if keys == ["Escape"]:
-            await transport_for(agent).cancel()
+            await _control_transport(agent, chat_id).cancel()
             return
         raise InputNotSupportedError()
+
+    target = _further_claude_chat_target(agent, chat_id) if chat_id else None
 
     if kind == "docker":
         for key in keys:
             if key in _TMUX_NAMED_KEYS:
-                await _run_docker_exec(_docker_argv(slug, key))
+                await _run_docker_exec(_docker_argv(slug, key, target=target))
             else:
-                await _run_docker_exec(_docker_argv(slug, "-l", "--", ALLOWED_KEYS[key]))
+                await _run_docker_exec(
+                    _docker_argv(slug, "-l", "--", ALLOWED_KEYS[key], target=target)
+                )
         return
 
     # kind == "boss" — one acknowledged send_keys batch (see _send_boss_keys).
     await _send_boss_keys([_boss_key_item(key) for key in keys])
 
 
-async def set_effort(agent, level: str) -> None:
+async def set_effort(agent, level: str, *, chat_id: str | None = None) -> None:
     """Switches a cli-bridge agent's effort level via ``/effort <level>``
     (direct CLI argument — see module docstring for why the ``/model``
     picker's Left/Right/``s`` sequence was NOT used despite that being
@@ -1238,13 +1271,20 @@ async def set_effort(agent, level: str) -> None:
       captured at all (container/window gone), Escape is sent regardless —
       there's no live process left to interrupt, matching
       ``_run_docker_exec``'s own fail-silent contract for a target that no
-      longer exists."""
+      longer exists.
+
+    ``chat_id``: a further chat — only headless agents switch one (its own
+    session's ``config``); every typing path refuses it
+    (``InputNotSupportedError``) instead of switching the agent's own
+    chat."""
     if headless_chat_kind(agent) is not None:
         # Headless: the level ladder comes from the state of THIS agent
         # (thinking-level row of ``configOptions``), not from a harness table —
         # the same source the chip in the composer is built from.
-        await _set_effort_acp(agent, level)
+        await _set_effort_acp(agent, level, chat_id=chat_id)
         return
+    if chat_id:
+        raise InputNotSupportedError()
 
     harness = getattr(agent, "harness", None)
     # Against the ladder of THIS harness, not blanket against the one of Claude
@@ -1304,7 +1344,7 @@ async def set_effort(agent, level: str) -> None:
         raise EffortSwitchFailedError()
 
 
-async def _set_effort_acp(agent, level: str) -> None:
+async def _set_effort_acp(agent, level: str, chat_id: str | None = None) -> None:
     """Thinking level of a headless agent: ``config id=<thinking-level row>``
     (omp ``thinking``, Hermes ``reasoning_effort`` — ``_acp_thinking_option``).
 
@@ -1328,7 +1368,7 @@ async def _set_effort_acp(agent, level: str) -> None:
     if level not in levels:
         raise ValueError(f"effort level not allowlisted: {level!r}")
 
-    answer = await transport_for(agent).config(option_id, level)
+    answer = await _control_transport(agent, chat_id).config(option_id, level)
     if not answer.get("ok"):
         raise EffortSwitchRejectedError(
             str(answer.get("detail") or answer.get("error") or "rejected")
@@ -1383,7 +1423,8 @@ ELICITATION_ACTIONS = ("accept", "decline", "cancel")
 
 
 async def answer_elicitation(
-    agent, elicitation_id: str, action: str, content: dict | None = None
+    agent, elicitation_id: str, action: str, content: dict | None = None,
+    *, chat_id: str | None = None,
 ) -> dict:
     """The operator's answer to a question card (P3) -> ``answer`` op
     of the chat daemon -> JSON-RPC answer to omp. Returns the status
@@ -1394,7 +1435,10 @@ async def answer_elicitation(
     schema before omp sees it. ``ElicitationNotPendingError`` (409) when
     the card is no longer open. Returns ``{"status", "stopped"}`` —
     ``stopped`` is true when ``cancel`` on the plan approval stopped the
-    turn."""
+    turn. ``chat_id``: the further chat the card belongs to (its own
+    session holds the question); None = the agent's own chat. A further
+    chat whose session is not open (``chat_not_open``) holds no open card
+    either — the same ``ElicitationNotPendingError``."""
     if headless_chat_kind(agent) is None:
         raise InputNotSupportedError()
     if action not in ELICITATION_ACTIONS:
@@ -1402,7 +1446,7 @@ async def answer_elicitation(
     if action == "accept" and not isinstance(content, dict):
         raise ValueError("accept needs content")
 
-    answer = await transport_for(agent).answer(
+    answer = await _control_transport(agent, chat_id).answer(
         elicitation_id, action, content if action == "accept" else None
     )
     if answer.get("ok"):
@@ -1411,7 +1455,7 @@ async def answer_elicitation(
             "stopped": bool(answer.get("stopped")),
         }
     error = answer.get("error")
-    if error == "not_pending":
+    if error in ("not_pending", "chat_not_open"):
         raise ElicitationNotPendingError()
     if error in ("bad_content", "bad_action"):
         raise ValueError(str(answer.get("detail") or error))
@@ -1419,7 +1463,7 @@ async def answer_elicitation(
     raise AcpChatRefusedError(str(error or "unknown"))  # _raise_for_acp_refusal only returns for card refusals
 
 
-async def set_mode(agent, mode: str) -> None:
+async def set_mode(agent, mode: str, *, chat_id: str | None = None) -> None:
     """Plan mode on/off (P3): ``config id=mode``. Only values the agent
     reports itself in ``configOptions[id=mode]`` (omp: ``default`` and — when
     plan mode is on in its settings — ``plan``). Without a reported
@@ -1433,7 +1477,7 @@ async def set_mode(agent, mode: str) -> None:
         raise InputNotSupportedError()
     if mode not in values:
         raise ValueError(f"mode not offered by this agent: {mode!r}")
-    answer = await transport_for(agent).config("mode", mode)
+    answer = await _control_transport(agent, chat_id).config("mode", mode)
     if not answer.get("ok"):
         error = answer.get("error")
         # Mid-turn or with an open question the daemon refuses —

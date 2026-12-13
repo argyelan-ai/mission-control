@@ -242,6 +242,8 @@ function ringColor(threshold: RingThreshold): string {
 
 interface ComposerProps {
   agentId: string;
+  /** The further chat this composer belongs to; undefined = the agent's own chat. */
+  chatId?: string;
   /** Transcript truth — never an optimistic guess of what model is active. */
   usage: UsageEvent | null;
   state: StateEvent | null;
@@ -335,7 +337,7 @@ const HIT_44 =
 const SLOT_HIT_44 =
   "contents [&>button]:relative [&>button]:before:absolute [&>button]:before:left-1/2 [&>button]:before:top-1/2 [&>button]:before:-translate-x-1/2 [&>button]:before:-translate-y-1/2 [&>button]:before:w-full [&>button]:before:h-full [&>button]:before:min-w-11 [&>button]:before:min-h-11 [&>button]:before:content-['']";
 
-export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false }: ComposerProps) {
+export function Composer({ agentId, chatId, usage, state, onSend, onStop, sessionLive = true, capabilities = null, prefill = null, quote = null, voiceSlot = null, modeSlot = null, chipSlot = null, noEffort = false, placeholder, boundModel = null, boxName = null, modelReadOnly = false }: ComposerProps) {
   const t = useTranslations("sessions");
   // One word per effort level, the same as the bench (round-2 Q2):
   // "High" / "Hoch" instead of the raw "high" the harness reports.
@@ -837,7 +839,9 @@ export function Composer({ agentId, usage, state, onSend, onStop, sessionLive = 
     if (level === currentEffort) return;
     setPendingEffort(level);
     try {
-      await api.chat.setEffort(agentId, level);
+      // The chat id only for a further chat: the agent's own chat keeps its call.
+      const chatArg: [] | [string] = chatId ? [chatId] : [];
+      await api.chat.setEffort(agentId, level, ...chatArg);
       // No optimistic renaming — but a CONFIRMED one is not a
       // claim: the backend only answers 204 after it has read the CLI's own
       // confirmation line. Until a newer

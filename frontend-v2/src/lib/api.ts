@@ -1213,18 +1213,22 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ text: text.replace(/\r\n/g, "\n").replace(/\r/g, "\n") }),
       }),
-    sendKeys: (agentId: string, keys: string[]) =>
+    // `chatId` on every chat control: a further chat of the agent (chat
+    // record S2) — its own session, queue, cards and settings. Left out = the
+    // agent's own chat, the request exactly as before.
+    sendKeys: (agentId: string, keys: string[], chatId?: string) =>
       request<void>(`/api/v1/agents/${agentId}/chat/keys`, {
         method: "POST",
-        body: JSON.stringify({ keys }),
+        body: JSON.stringify(chatId ? { keys, chatId } : { keys }),
       }),
     /** Headless (ACP) agents only: takes back the follow-ups the chat daemon
      *  is holding behind the running reply. `dropped` comes from the daemon,
      *  oldest first — a message that already started as a turn is not in it.
      *  409 `input_not_supported` for TUI agents (their CLI keeps the queue). */
-    clearQueue: (agentId: string) =>
+    clearQueue: (agentId: string, chatId?: string) =>
       request<{ dropped: string[] }>(`/api/v1/agents/${agentId}/chat/queue/clear`, {
         method: "POST",
+        ...(chatId ? { body: JSON.stringify({ chatId }) } : {}),
       }),
     // 204 on success. Two distinct 409s the caller must tell apart:
     // `input_not_supported` (host agents — no pane to drive, the control is
@@ -1234,10 +1238,10 @@ export const api = {
     // backend (`GET /chat/history` -> `capabilities.effortLevels`), and a union
     // pinned here would have to be edited every time a harness gains one. The
     // backend is the allowlist — it 422s on anything it doesn't accept.
-    setEffort: (agentId: string, level: string) =>
+    setEffort: (agentId: string, level: string, chatId?: string) =>
       request<void>(`/api/v1/agents/${agentId}/chat/effort`, {
         method: "POST",
-        body: JSON.stringify({ level }),
+        body: JSON.stringify(chatId ? { level, chatId } : { level }),
       }),
     /** Answer to a follow-up question card (P3). `content` only on `accept`.
      *  409 `elicitation_not_pending` = the card is no longer open. */
@@ -1246,19 +1250,23 @@ export const api = {
       elicitationId: string,
       action: "accept" | "decline" | "cancel",
       content?: Record<string, unknown>,
+      chatId?: string,
     ) =>
       request<{ status: string; stopped?: boolean }>(
         `/api/v1/agents/${agentId}/chat/elicitation/${encodeURIComponent(elicitationId)}`,
         {
           method: "POST",
-          body: JSON.stringify(action === "accept" ? { action, content } : { action }),
+          body: JSON.stringify({
+            ...(action === "accept" ? { action, content } : { action }),
+            ...(chatId ? { chatId } : {}),
+          }),
         },
       ),
     /** Plan mode on/off (P3) — only values from `capabilities.modeOptions`. */
-    setMode: (agentId: string, mode: string) =>
+    setMode: (agentId: string, mode: string, chatId?: string) =>
       request<void>(`/api/v1/agents/${agentId}/chat/mode`, {
         method: "POST",
-        body: JSON.stringify({ mode }),
+        body: JSON.stringify(chatId ? { mode, chatId } : { mode }),
       }),
     /** Uploads a file and returns the path under which the agent can
      *  read it. FormData sets its own multipart boundary, so it bypasses

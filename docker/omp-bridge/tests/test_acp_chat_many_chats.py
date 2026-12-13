@@ -353,6 +353,9 @@ def test_state_of_a_chat_that_is_not_open_starts_nothing(tmp_path):
         assert h.send({"op": "state", "chatId": A}) == {"ok": True, "chatId": A, "open": False}
         assert h.send({"op": "cancel", "chatId": A}) == {"ok": True}
         assert h.send({"op": "queue_clear", "chatId": A})["ok"] is True
+        # a card answer for it: no open card there, and no chat opened for it
+        assert h.send({"op": "answer", "id": "el-0123456789ab", "action": "decline",
+                       "chatId": A}) == {"ok": False, "error": "chat_not_open"}
         assert h.clients == [] and mc.calls == []
     finally:
         h.close()

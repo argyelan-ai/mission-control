@@ -141,6 +141,15 @@ describe("ElicitationCard", () => {
     expect(await screen.findByTestId("elicitation-outcome")).toHaveTextContent("Skipped");
   });
 
+  it("a card of a further chat is answered in that chat", async () => {
+    mockAnswer.mockResolvedValue({ status: "answered" });
+    render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" chatId="chat-2" />);
+    fireEvent.click(screen.getByRole("button", { name: "SQLite" }));
+    await waitFor(() =>
+      expect(mockAnswer).toHaveBeenCalledWith("a1", "el-0123456789ab", "accept", { value: "SQLite" }, "chat-2"),
+    );
+  });
+
   it("a card that is no longer open says so instead of failing", async () => {
     mockAnswer.mockRejectedValue(new Error('API 409: {"reason":"elicitation_not_pending"}'));
     render(<ElicitationCard ev={card(SELECT)} result={null} agentId="a1" />);
