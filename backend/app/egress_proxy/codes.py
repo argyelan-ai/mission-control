@@ -64,6 +64,9 @@ CLIENT_DISCONNECTED = "egress_client_disconnected"
 # The sealed side's request could not be read: the HTTP library refused it
 # (malformed request line or header block), or it did not arrive in time.
 REQUEST_MALFORMED = "egress_request_malformed"
+# Only HTTP/1.1: HTTP/1.0 answers are close-delimited (a cut stream would look
+# complete), and anything else is not what the forwarder speaks.
+HTTP_VERSION_REFUSED = "egress_http_version_refused"
 CLIENT_TIMEOUT = "egress_client_timeout"
 # Completion reason of a request still running when the guard stops.
 GUARD_SHUTDOWN = "egress_guard_shutdown"
@@ -116,6 +119,7 @@ REFUSAL_STATUS: dict[str, int] = {
     CONCURRENCY_LIMIT: 429,
     AUDIT_UNAVAILABLE: 503,
     REQUEST_MALFORMED: 400,
+    HTTP_VERSION_REFUSED: 400,
     CLIENT_TIMEOUT: 408,
     INTERNAL_ERROR: 500,
 }

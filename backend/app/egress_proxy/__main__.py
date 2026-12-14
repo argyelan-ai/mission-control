@@ -10,9 +10,14 @@ Environment (paths are the guard container's; PR D renders them):
 - ``MC_TOKEN_<SLUG>`` / ``MC_MODEL_KEY_<SLUG>``  the credentials the bindings name
 
 Audit lines go to the file and to stdout; operational lines (fixed codes
-only) to stderr. Exit codes: 0 after SIGTERM/SIGINT, 2 bindings file
-unusable, 3 a socket or the audit file could not be opened, 4 no binding
-could be served.
+only) to stderr. stdout is written by its own thread through a bounded
+queue: a stalled or closed log consumer makes the guard refuse new requests
+(503 ``egress_audit_unavailable``, recorded in the file), never freeze it.
+
+Exit codes: 0 after SIGTERM/SIGINT (also when stdout broke meanwhile), 2
+bindings file unusable, 3 the audit file or socket root could not be
+opened, 4 no binding could be served (none valid, or no socket path usable),
+5 another guard already holds the socket root.
 """
 from __future__ import annotations
 
@@ -32,10 +37,20 @@ DEFAULT_SOCKET_ROOT = "/run/mc-egress"
 DEFAULT_AUDIT_FILE = "/var/log/mc-egress/audit.jsonl"
 SHUTDOWN_GRACE_S = 5.0
 
+# Large bodies are checked in worker threads (``ProxyConfig.check_threads``).
+# With the default 5 ms switch interval a busy checker thread holds the
+# interpreter lock long enough to add hundreds of milliseconds to every other
+# workload's request; at 0.2 ms the event loop gets it back quickly (measured:
+# p95 of an idle workload while another floods 16 MiB bodies, ~430 ms → ~30 ms).
+GIL_SWITCH_INTERVAL_S = 0.0002
+
 EXIT_OK = 0
 EXIT_BINDINGS = 2
 EXIT_START = 3
 EXIT_NO_WORKLOAD = 4
+EXIT_ALREADY_RUNNING = 5
+
+_START_EXIT = {"no_workload": EXIT_NO_WORKLOAD, "guard_already_running": EXIT_ALREADY_RUNNING}
 
 
 async def run(env: Mapping[str, str]) -> int:
@@ -52,14 +67,17 @@ async def run(env: Mapping[str, str]) -> int:
         oplog(log, "guard_exit", code="no_workload")
         return EXIT_NO_WORKLOAD
 
-    audit = AuditLog(Path(env.get("MC_EGRESS_AUDIT_FILE", DEFAULT_AUDIT_FILE)), stream=sys.stdout.buffer)
+    # stdout through its own descriptor: the writer thread never shares a
+    # lock with the interpreter's sys.stdout (shutdown flush stays safe)
+    stdout = open(os.dup(sys.stdout.fileno()), "wb", buffering=0)  # noqa: SIM115 - lives as long as the guard
+    audit = AuditLog(Path(env.get("MC_EGRESS_AUDIT_FILE", DEFAULT_AUDIT_FILE)), stream=stdout)
     guard = Guard(loaded.workloads, Path(env.get("MC_EGRESS_SOCKET_ROOT", DEFAULT_SOCKET_ROOT)), audit, log=log)
     try:
         await guard.start()
     except GuardStartError as exc:
         await guard.stop(grace=0)
         oplog(log, "guard_exit", code=exc.code)
-        return EXIT_START
+        return _START_EXIT.get(exc.code, EXIT_START)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -72,6 +90,7 @@ async def run(env: Mapping[str, str]) -> int:
 
 
 def main() -> None:
+    sys.setswitchinterval(GIL_SWITCH_INTERVAL_S)
     sys.exit(asyncio.run(run(os.environ)))
 
 

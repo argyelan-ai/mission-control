@@ -355,6 +355,7 @@ class World:
         return [json.loads(line) for line in self.audit_path.read_text().splitlines()]
 
     def all_output(self) -> list[bytes]:
+        self.guard.audit.flush(2)
         out = list(self.client_bytes)
         for p in self.audit_path.parent.glob("*"):
             out.append(p.read_bytes())
@@ -389,6 +390,8 @@ async def world(
     model: Handler | None = None,
     tokens: dict[str, str] | None = None,
     audit_fail_on: Callable[[bytes], bool] | None = None,
+    audit_kwargs: dict | None = None,
+    stdout_stream=None,
 ):
     root = short_tmp()
     events: list = []
@@ -417,7 +420,8 @@ async def world(
 
     stdout, log = io.BytesIO(), io.BytesIO()
     audit_path = root / "audit" / "audit.jsonl"
-    audit = RecordingAudit(audit_path, stream=stdout, events=events, fail_on=audit_fail_on)
+    audit = RecordingAudit(audit_path, stream=stdout_stream if stdout_stream is not None else stdout,
+                           events=events, fail_on=audit_fail_on, **(audit_kwargs or {}))
     guard = Guard(workloads, root / "run", audit, config=config or ProxyConfig(), connector=connector, log=log)
     await guard.start()
     w = World(root=root, guard=guard, mc=mc_stub, model=model_stub, audit_path=audit_path,

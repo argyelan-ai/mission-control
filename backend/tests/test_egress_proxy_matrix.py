@@ -47,13 +47,12 @@ REFUSED_BY_HTTP_LIBRARY = {
     "query_value_newline_refused": (400, codes.REQUEST_MALFORMED),
 }
 # On the wire these bytes are a different, valid request: a CRLF inside a
-# value starts a new header line, and a newline at the end of a value is the
-# line ending. The guard rebuilds the request, so the upstream sees only the
-# clean allow-listed header — pinned below.
+# value starts a new header line. The guard rebuilds the request, so the
+# upstream sees only the clean allow-listed header — pinned below. (A bare
+# newline at the end of a value is a bare-LF line ending: refused above.)
 WIRE_IS_ANOTHER_REQUEST = {
     "header_value_crlf_refused": lambda headers: "x-injected" not in dict(headers)
     and dict(headers).get("accept") == "a",
-    "header_value_trailing_newline_refused": lambda headers: dict(headers).get("accept") == "text/event-stream",
 }
 
 MC_RESPONSE = b'{"ok":true}'

@@ -5,6 +5,10 @@
   decision, reason``;
 - the **completion line**, written after: ``ts, id, status, bytes_in,
   bytes_out, ms, reason``.
+- the **aggregate line** (socket proxy): a workload that refuses faster than
+  its refusal budget gets one line per interval instead of one per refusal —
+  ``ts, workload, event, count, reasons`` (code → count). Allow lines are
+  never aggregated.
 
 Never bodies, headers, query values or a token. ``path`` is the request path
 without its query, cut at ``PATH_CAP`` characters; ``reason`` is a fixed
@@ -84,4 +88,21 @@ def completion_line(
         "bytes_out": _count(bytes_out),
         "ms": _count(ms),
         "reason": reason,
+    })
+
+
+AGGREGATE_EVENT = "refusals_aggregated"
+
+
+def aggregate_line(*, workload: str, count: int, reasons: dict[str, int], ts: str) -> bytes:
+    if not reasons or any(code not in codes.ALL_CODES for code in reasons):
+        raise ValueError("audit reason must be a fixed code")
+    if sum(_count(n) for n in reasons.values()) != _count(count):
+        raise ValueError("aggregate count must equal the sum of its reasons")
+    return _line({
+        "ts": _short(ts, TS_CAP),
+        "workload": _short(workload, ID_CAP),
+        "event": AGGREGATE_EVENT,
+        "count": count,
+        "reasons": dict(sorted(reasons.items())),
     })

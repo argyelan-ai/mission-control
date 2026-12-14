@@ -395,7 +395,8 @@ async def test_decision_line_is_written_before_the_upstream_is_contacted():
         assert set(completion) == {"ts", "id", "status", "bytes_in", "bytes_out", "ms", "reason"}
         assert decision["id"] == completion["id"]
         assert completion["bytes_out"] == len(b'{"ok":true}')
-        # stdout carries the same lines
+        # stdout carries the same lines (written by its own thread)
+        assert w.guard.audit.flush(2)
         assert w.stdout.getvalue() == w.audit_path.read_bytes()
 
 

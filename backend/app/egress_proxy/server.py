@@ -40,11 +40,16 @@ connections, decode content and know how to follow redirects.
 from __future__ import annotations
 
 import asyncio
+import collections
+import concurrent.futures
+import fcntl
 import json
 import os
 import select
+import socket
 import stat
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -58,7 +63,7 @@ from typing import Any, BinaryIO
 import h11
 
 from app.egress_proxy import codes
-from app.egress_proxy.audit import completion_line, decision_line
+from app.egress_proxy.audit import aggregate_line, completion_line, decision_line
 from app.egress_proxy.binding import TARGET_RE, WorkloadPolicy
 from app.egress_proxy.headers import filter_response
 from app.egress_proxy.policy import (
@@ -76,11 +81,13 @@ from app.egress_proxy.policy import (
 from app.egress_proxy.profile import Limits
 
 SOCKET_NAME = "egress.sock"
+LOCK_NAME = ".egress-guard.lock"  # one guard per socket root (flock)
 SOCKET_MODE = 0o666  # the mount is the boundary on the sealed side (§3)
 DIRECTORY_MODE = 0o755
 READ_SIZE = 64 * 1024
 MAX_UPSTREAM_HEAD = 64 * 1024
 BODY_REASON_PREFIX = "egress_body_"
+NO_BODY_STATUSES = frozenset({204, 304})
 
 Connector = Callable[[str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
@@ -104,6 +111,18 @@ class ProxyConfig:
     linger_bytes: int = 32 * 1024 * 1024
     discard_bytes: int = 64 * 1024  # bytes after the request before the connection is cut
     hangup_poll_s: float = 0.5
+    # refusal/local audit lines per workload: burst, then rate; the rest is
+    # aggregated into one line per interval
+    refusal_burst: int = 200
+    refusal_rate_per_s: float = 20.0
+    summary_interval_s: float = 10.0
+    # requests per workload whose body is being read and checked at once
+    # (bounds memory and CPU one workload can take from the others)
+    body_slots: int = 2
+    max_body_chunks: int = 4096  # a chunked body in more pieces is refused
+    yield_every_events: int = 64  # let other connections run while parsing
+    offload_body_bytes: int = 64 * 1024  # larger bodies are checked in a thread
+    check_threads: int = 2
 
 
 class AuditUnavailable(Exception):
@@ -131,10 +150,26 @@ def oplog(stream: BinaryIO | None, event: str, **fields: Any) -> None:
         pass
 
 
+class StdoutUnavailable(AuditUnavailable):
+    """The stdout copy cannot take the line (consumer stalled or gone). The
+    file is still writable; nothing was written."""
+
+
 class AuditLog:
     """Append-only JSON lines: the file on the guard's audit volume, plus
-    the same line on ``stream`` (stdout). ``write()`` raises
-    ``AuditUnavailable`` when either fails; the caller then refuses.
+    the same line on ``stream`` (stdout).
+
+    Order, so that **the file is always the truthful record**:
+
+    1. stdout must have room (its queue is bounded and it is not broken) —
+       else ``StdoutUnavailable`` and nothing is written anywhere;
+    2. the line is appended to the file — else ``AuditUnavailable``;
+    3. the line is queued for stdout. A dedicated thread writes the queue;
+       a stalled log consumer blocks that thread, never the event loop. The
+       queue then fills and new requests are refused (fail closed) until the
+       consumer catches up. A stdout that fails (closed pipe) stays broken:
+       every later request is refused, and its refusal still lands in the
+       file (``write_file_only``).
 
     The file is opened per line (``O_APPEND``), so a rotated or replaced file
     is picked up without a restart. Rotation is by size: ``audit.jsonl`` →
@@ -142,11 +177,19 @@ class AuditLog:
     """
 
     def __init__(self, path: Path, *, stream: BinaryIO | None = None,
-                 max_bytes: int = 64 * 1024 * 1024, backups: int = 4) -> None:
+                 max_bytes: int = 64 * 1024 * 1024, backups: int = 4,
+                 stdout_queue_lines: int = 4096) -> None:
         self.path = Path(path)
         self.stream = stream
         self.max_bytes = max_bytes
         self.backups = backups
+        self.stdout_queue_lines = stdout_queue_lines
+        self._queue: collections.deque[bytes] = collections.deque()
+        self._cond = threading.Condition()
+        self._pending = 0  # queued + being written
+        self._broken = False
+        self._closed = False
+        self._thread: threading.Thread | None = None
 
     def prepare(self) -> None:
         try:
@@ -154,6 +197,59 @@ class AuditLog:
             os.close(os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o640))
         except OSError:
             raise AuditUnavailable() from None
+        if self.stream is not None and self._thread is None:
+            self._closed = False
+            self._thread = threading.Thread(target=self._stdout_loop, name="egress-audit-stdout", daemon=True)
+            self._thread.start()
+
+    # -- stdout -------------------------------------------------------------
+
+    def _stdout_loop(self) -> None:
+        while True:
+            with self._cond:
+                while not self._queue and not self._closed:
+                    self._cond.wait()
+                if not self._queue and self._closed:
+                    return
+                line = self._queue.popleft()
+            try:
+                if not self._broken:
+                    self.stream.write(line)
+                    self.stream.flush()
+            except Exception:  # noqa: BLE001 - the consumer is gone
+                self._broken = True
+            with self._cond:
+                self._pending -= 1
+                self._cond.notify_all()
+
+    @property
+    def stdout_broken(self) -> bool:
+        return self._broken
+
+    def stdout_ok(self) -> bool:
+        return self.stream is None or (not self._broken and self._pending < self.stdout_queue_lines)
+
+    def flush(self, timeout: float) -> bool:
+        """Wait until stdout has every queued line (tests, shutdown)."""
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            while self._pending and not self._broken:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return False
+                self._cond.wait(left)
+        return True
+
+    def close(self, timeout: float = 2.0) -> None:
+        self.flush(timeout)
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout)
+        self._thread = None
+
+    # -- the file -----------------------------------------------------------
 
     def _rotate(self, incoming: int) -> None:
         try:
@@ -168,7 +264,7 @@ class AuditLog:
                 os.replace(older, f"{self.path}.{i + 1}")
         os.replace(self.path, f"{self.path}.1")
 
-    def write(self, line: bytes) -> None:
+    def write_file_only(self, line: bytes) -> None:
         try:
             self._rotate(len(line))
             fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o640)
@@ -178,11 +274,41 @@ class AuditLog:
                     view = view[os.write(fd, view):]
             finally:
                 os.close(fd)
-            if self.stream is not None:
-                self.stream.write(line)
-                self.stream.flush()
         except Exception:  # noqa: BLE001 - any failure means "not on record"
             raise AuditUnavailable() from None
+
+    def write(self, line: bytes) -> None:
+        if not self.stdout_ok():
+            raise StdoutUnavailable()
+        self.write_file_only(line)
+        if self.stream is not None:
+            with self._cond:
+                self._queue.append(line)
+                self._pending += 1
+                self._cond.notify_all()
+
+
+class _RefusalBudget:
+    """Token bucket for refusal and local lines of one workload (allow lines
+    are never limited). Past the budget, refusals are counted and written as
+    one aggregate line per interval, so a flood of refused connections
+    cannot rotate the allow lines out of the retained audit."""
+
+    def __init__(self, burst: int, rate: float) -> None:
+        self.burst = burst
+        self.rate = rate
+        self.tokens = float(burst)
+        self.at = time.monotonic()
+        self.suppressed: collections.Counter[str] = collections.Counter()
+
+    def take(self) -> bool:
+        now = time.monotonic()
+        self.tokens = min(self.burst, self.tokens + (now - self.at) * self.rate)
+        self.at = now
+        if self.tokens >= 1:
+            self.tokens -= 1
+            return True
+        return False
 
 
 def _now() -> str:
@@ -196,23 +322,39 @@ def _address(target: str) -> tuple[str, int]:
     return m.group("host").strip("[]"), int(m.group("port") or 80)
 
 
-def _framing_lines(head: bytes) -> tuple[int, int]:
-    """Count ``Content-Length`` and ``Transfer-Encoding`` lines in the raw
-    head. ``h11`` merges identical duplicate ``Content-Length`` headers into
-    one; the guard refuses them (ADR-114 §5), so it counts them itself. Only
-    ever adds a refusal."""
+def _head_refusal(head: bytes) -> str | None:
+    """Checks on the raw head that ``h11`` is lenient about. Only ever adds a
+    refusal:
+
+    - bare-LF line ends and folded (continuation) header lines;
+    - a duplicate ``Content-Length`` line, or one that is not plain digits
+      (``h11`` merges identical duplicates and comma lists like ``5, 5``);
+    - more than one ``Transfer-Encoding`` line, or one that is not exactly
+      ``chunked``.
+    """
+    raw = bytes(head)
+    while raw.startswith(b"\r\n"):
+        raw = raw[2:]
+    end = raw.find(b"\r\n\r\n")
+    if end < 0 or b"\n" in raw[:end].replace(b"\r\n", b""):
+        return codes.REQUEST_MALFORMED
     cl = te = 0
-    lines = bytes(head).lstrip(b"\r\n").split(b"\n")
-    for line in lines[1:]:
-        line = line.rstrip(b"\r")
-        if not line:
-            break
-        name = line.split(b":", 1)[0].strip().lower()
+    for line in raw[:end].split(b"\r\n")[1:]:
+        if line[:1] in (b" ", b"\t"):
+            return codes.REQUEST_MALFORMED
+        name, _, value = line.partition(b":")
+        name, value = name.strip().lower(), value.strip()
         if name == b"content-length":
             cl += 1
+            if not value.isdigit():
+                return codes.FRAMING_INVALID
         elif name == b"transfer-encoding":
             te += 1
-    return cl, te
+            if value.lower() != b"chunked":
+                return codes.FRAMING_INVALID
+    if cl > 1 or te > 1:
+        return codes.FRAMING_INVALID
+    return None
 
 
 def _fixed_response(status: int, body: bytes) -> bytes:
@@ -292,6 +434,7 @@ class _Exchange:
     bytes_in: int = 0
     bytes_out: int = 0
     reason: str = codes.OK
+    body_slot: bool = False
 
 
 @dataclass
@@ -300,9 +443,15 @@ class _Listener:
     path: Path
     addresses: dict[str, tuple[str, int]]
     in_flight: dict[str, int]
+    budget: _RefusalBudget
     open: int = 0
+    bodies: int = 0  # requests whose body is being read or checked
     server: asyncio.AbstractServer | None = None
     inode: int | None = None
+
+
+class _PathInvalid(Exception):
+    pass
 
 
 @dataclass
@@ -339,9 +488,13 @@ class Guard:
                 path=self.socket_root / w.workload / SOCKET_NAME,
                 addresses={name: _address(b.target) for name, b in w.binding.upstreams.items()},
                 in_flight={name: 0 for name in w.profile.upstreams},
+                budget=_RefusalBudget(self.config.refusal_burst, self.config.refusal_rate_per_s),
             )
         self._tasks: set[asyncio.Task] = set()
         self._stopping = False
+        self._lock_fd: int | None = None
+        self._summary: asyncio.Task | None = None
+        self._executor: concurrent.futures.ThreadPoolExecutor | None = None
 
     # -- introspection (health of the guard itself, tests) -----------------
 
@@ -354,41 +507,101 @@ class Guard:
     def in_flight(self, workload: str, upstream: str) -> int:
         return self._listeners[workload].in_flight[upstream]
 
+    def serving(self) -> list[str]:
+        return sorted(slug for slug, listener in self._listeners.items() if listener.server is not None)
+
     # -- start / stop -------------------------------------------------------
 
     async def start(self) -> None:
-        """Bind every listener. Any failure raises ``GuardStartError``: the
-        guard exits at start when it cannot bind (ADR-114 §7)."""
+        """Take the socket root's lock, then bind every listener it can.
+
+        A workload whose socket path is not safe (its directory is a symlink
+        or not owned by the guard, a directory sits where the socket
+        belongs) or cannot be bound is skipped with one log line and a fixed
+        code; the others run (ADR-114 §7). ``GuardStartError`` when another
+        guard holds the root, the audit file cannot be opened, or no
+        workload can be served."""
         self._stopping = False
+        try:
+            self.socket_root.mkdir(mode=DIRECTORY_MODE, parents=True, exist_ok=True)
+            fd = os.open(self.socket_root / LOCK_NAME,
+                         os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        except OSError:
+            raise GuardStartError("socket_root_invalid") from None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            oplog(self.log, "guard_already_running")
+            raise GuardStartError("guard_already_running") from None
+        self._lock_fd = fd
         try:
             self.audit.prepare()
         except AuditUnavailable:
             raise GuardStartError("audit_unavailable") from None
+        self._executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=self.config.check_threads, thread_name_prefix="egress-check")
         for slug, listener in self._listeners.items():
             try:
-                listener.path.parent.mkdir(mode=DIRECTORY_MODE, parents=True, exist_ok=True)
-                self._remove_stale(listener.path)
-                listener.server = await asyncio.start_unix_server(
-                    partial(self._handle, listener), path=str(listener.path))
-                os.chmod(listener.path, SOCKET_MODE)
-                listener.inode = os.lstat(listener.path).st_ino
+                await self._bind(listener)
+            except _PathInvalid:
+                oplog(self.log, "socket_path_invalid", workload=slug)
+                continue
             except OSError:
                 oplog(self.log, "socket_bind_failed", workload=slug)
-                raise GuardStartError("socket_bind_failed") from None
+                continue
             oplog(self.log, "listening", workload=slug, profile=listener.workload.profile.id,
                   profile_hash=listener.workload.profile.hash)
+        if not self.serving():
+            raise GuardStartError("no_workload")
+        self._summary = asyncio.ensure_future(self._summary_loop())
 
-    @staticmethod
-    def _remove_stale(path: Path) -> None:
-        """A crashed guard leaves its socket file behind: unlink and re-bind
-        (ADR-114 §7). A directory there is not ours to remove."""
+    async def _bind(self, listener: _Listener) -> None:
+        """Bind one workload's socket without ever following a symlink.
+
+        The workload directory must be a real directory owned by the guard
+        (``lstat``, opened ``O_NOFOLLOW``); its mode is set on the open
+        descriptor, so the umask does not matter. A stale entry where the
+        socket belongs (a crashed guard's socket, or anything else but a
+        directory) is unlinked relative to that descriptor. The socket is
+        bound under a umask that yields ``0666`` — no ``chmod`` on a path."""
+        directory = listener.path.parent
         try:
-            st = os.lstat(path)
-        except FileNotFoundError:
-            return
-        if stat.S_ISDIR(st.st_mode):
-            raise IsADirectoryError
-        os.unlink(path)
+            os.mkdir(directory, DIRECTORY_MODE)
+        except FileExistsError:
+            pass
+        st = os.lstat(directory)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+            raise _PathInvalid
+        dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            os.fchmod(dfd, DIRECTORY_MODE)
+            try:
+                entry = os.stat(SOCKET_NAME, dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError:
+                entry = None
+            if entry is not None:
+                if stat.S_ISDIR(entry.st_mode):
+                    raise _PathInvalid
+                os.unlink(SOCKET_NAME, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            old = os.umask(0o777 & ~SOCKET_MODE)
+            try:
+                sock.bind(str(listener.path))
+            finally:
+                os.umask(old)
+            sock.listen(128)
+            st = os.lstat(listener.path)
+            if not stat.S_ISSOCK(st.st_mode) or stat.S_IMODE(st.st_mode) != SOCKET_MODE:
+                raise _PathInvalid
+            listener.inode = st.st_ino
+            listener.server = await asyncio.start_unix_server(partial(self._handle, listener), sock=sock)
+        except BaseException:
+            sock.close()
+            raise
 
     async def stop(self, grace: float = 5.0) -> None:
         """Stop accepting, remove the socket files, let running requests
@@ -417,6 +630,18 @@ class Guard:
                 except TimeoutError:
                     pass
                 listener.server = None
+        if self._summary is not None:
+            self._summary.cancel()
+            await asyncio.gather(self._summary, return_exceptions=True)
+            self._summary = None
+        self._write_aggregates()
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor = None
+        self.audit.close()
+        if self._lock_fd is not None:
+            os.close(self._lock_fd)  # releases the flock
+            self._lock_fd = None
 
     # -- one connection -----------------------------------------------------
 
@@ -456,6 +681,7 @@ class Guard:
                 self._audit_completion(ex)
             if counted:
                 listener.open -= 1
+            self._release_body(listener, ex)
             try:
                 writer.close()
             except Exception:  # noqa: BLE001
@@ -465,10 +691,11 @@ class Guard:
 
     async def _serve(self, listener: _Listener, reader: asyncio.StreamReader,
                      writer: asyncio.StreamWriter, ex: _Exchange) -> None:
-        parsed = await self._read_request(listener, reader)
+        parsed = await self._read_request(listener, reader, ex)
         if parsed is None:
             return
         if isinstance(parsed, Decision):
+            self._release_body(listener, ex)
             # refused before the body was read: answer, then drop what is
             # still arriving so the sealed side reads the answer, not a reset
             await self._answer(listener, ex, writer, parsed)
@@ -476,7 +703,14 @@ class Guard:
             return
 
         request = parsed.request
-        decision = decide(request, listener.workload)
+        if len(request.body) > self.config.offload_body_bytes and self._executor is not None:
+            # strict JSON of a large body in a thread: the event loop keeps
+            # serving the other workloads meanwhile
+            decision = await asyncio.get_running_loop().run_in_executor(
+                self._executor, decide, request, listener.workload)
+        else:
+            decision = decide(request, listener.workload)
+        self._release_body(listener, ex)
         if decision.decision == ALLOW and decision.plan is not None:
             upstream = decision.plan.upstream
             limits = listener.workload.profile.upstreams[upstream].limits
@@ -513,8 +747,8 @@ class Guard:
 
     # -- reading the request ------------------------------------------------
 
-    async def _read_request(self, listener: _Listener,
-                            reader: asyncio.StreamReader) -> _Parsed | Decision | None:
+    async def _read_request(self, listener: _Listener, reader: asyncio.StreamReader,
+                            ex: _Exchange) -> _Parsed | Decision | None:
         cfg = self.config
         workload = listener.workload
         conn = h11.Connection(h11.SERVER, max_incomplete_event_size=cfg.max_head_bytes)
@@ -545,8 +779,12 @@ class Guard:
         headers = [(n.decode("latin-1"), v.decode("latin-1")) for n, v in event.headers.raw_items()]
         names = [n.lower() for n, _ in headers]
 
-        cl_lines, te_lines = _framing_lines(head)
-        if cl_lines > 1 or te_lines > 1 or ("content-length" in names and "transfer-encoding" in names):
+        if event.http_version != b"1.1":
+            return refusal(codes.HTTP_VERSION_REFUSED, workload, method, target)
+        refused = _head_refusal(head)
+        if refused is not None:
+            return refusal(refused, workload, method, target)
+        if "content-length" in names and "transfer-encoding" in names:
             return refusal(codes.FRAMING_INVALID, workload, method, target)
         if "expect" in names:
             return refusal(codes.EXPECT_REFUSED, workload, method, target)
@@ -563,8 +801,16 @@ class Guard:
         declared = next((v for n, v in headers if n.lower() == "content-length"), None)
         if declared is not None and int(declared) > limit:
             return refusal(codes.BODY_TOO_LARGE, workload, method, target)
+        if "transfer-encoding" in names or (declared is not None and int(declared) > 0):
+            # bodies being read and checked at once, per workload: one
+            # workload's uploads cannot take the memory and CPU of all
+            if listener.bodies >= cfg.body_slots:
+                return refusal(codes.CONCURRENCY_LIMIT, workload, method, target)
+            listener.bodies += 1
+            ex.body_slot = True
 
         body = bytearray()
+        chunks = events = 0
         try:
             async with asyncio.timeout(cfg.body_timeout_s):
                 while True:
@@ -572,12 +818,21 @@ class Guard:
                     if event is h11.NEED_DATA:
                         conn.receive_data(await reader.read(READ_SIZE))
                         continue
+                    events += 1
+                    if events % cfg.yield_every_events == 0:
+                        await asyncio.sleep(0)  # buffered data: let other connections run
                     if isinstance(event, h11.Data):
+                        if event.chunk_start:
+                            chunks += 1
+                            if chunks > cfg.max_body_chunks:
+                                return refusal(codes.FRAMING_INVALID, workload, method, target)
                         body += event.data
                         if len(body) > limit:
                             return refusal(codes.BODY_TOO_LARGE, workload, method, target)
                         continue
                     if isinstance(event, h11.EndOfMessage):
+                        if event.headers:  # trailers would be headers nobody checked
+                            return refusal(codes.FRAMING_INVALID, workload, method, target)
                         break
                     return refusal(codes.REQUEST_MALFORMED, workload, method, target)
         except TimeoutError:
@@ -684,7 +939,18 @@ class Guard:
                     ex.reason = codes.RESPONSE_CREDENTIAL_ECHO
                     await self._send_fixed(writer, ex, 502, codes.error_body(codes.RESPONSE_CREDENTIAL_ECHO))
                     return
-                headers = [(n, v) for n, v in answer.headers if n != "transfer-encoding"]
+                upstream_names = {n.lower() for n, _ in answer.headers}
+                no_body = answer.status in NO_BODY_STATUSES or plan.method == "HEAD"
+                if event.http_version != b"1.1" or (
+                        not no_body and not upstream_names & {"content-length", "transfer-encoding"}):
+                    # a close-delimited answer: a cut stream would look complete
+                    raise _UpstreamProtocol
+                if answer.status in NO_BODY_STATUSES:
+                    # nothing follows the head: no length or chunking may claim otherwise
+                    headers = [(n, v) for n, v in answer.headers
+                               if n not in ("transfer-encoding", "content-length")]
+                else:
+                    headers = [(n, v) for n, v in answer.headers if n != "transfer-encoding"]
                 length = next((int(v) for n, v in headers if n == "content-length"), None)
                 cap = limits.max_response_body
                 if cap is not None and length is not None and length > cap:
@@ -781,9 +1047,30 @@ class Guard:
 
     # -- audit ----------------------------------------------------------------
 
+    @staticmethod
+    def _release_body(listener: _Listener, ex: _Exchange) -> None:
+        if ex.body_slot:
+            ex.body_slot = False
+            listener.bodies -= 1
+
     def _audit_decision(self, listener: _Listener, ex: _Exchange, decision: Decision) -> bool:
+        """Put the decision on record. ``False`` means "not forwarded, not
+        answered as decided": the caller answers 503 audit_unavailable.
+
+        Allow lines are always written. Refusal and local lines past the
+        workload's budget are counted instead (one aggregate line per
+        interval). When stdout cannot take the line, the file gets the
+        truthful record: this request refused as audit_unavailable."""
+        if decision.decision != ALLOW and not listener.budget.take():
+            listener.budget.suppressed[decision.reason] += 1
+            ex.reason = decision.reason
+            return True
         try:
             self.audit.write(decision_line(decision, listener.workload, request_id=ex.id, ts=_now()))
+        except StdoutUnavailable:
+            oplog(self.log, "audit_unavailable", workload=listener.workload.workload, code="stdout")
+            self._record_unavailable(listener, ex, decision)
+            return False
         except Exception:  # noqa: BLE001 - not on record → refuse
             oplog(self.log, "audit_unavailable", workload=listener.workload.workload)
             return False
@@ -791,9 +1078,45 @@ class Guard:
         ex.reason = decision.reason
         return True
 
+    def _record_unavailable(self, listener: _Listener, ex: _Exchange, decision: Decision) -> None:
+        refused = refusal(codes.AUDIT_UNAVAILABLE, listener.workload, decision.method, decision.path)
+        if not listener.budget.take():
+            listener.budget.suppressed[refused.reason] += 1
+            return
+        try:
+            self.audit.write_file_only(decision_line(refused, listener.workload, request_id=ex.id, ts=_now()))
+        except Exception:  # noqa: BLE001 - nothing more can be recorded
+            return
+        ex.audited = True
+        ex.reason = refused.reason
+
+    def _write_line(self, line: bytes) -> None:
+        try:
+            self.audit.write(line)
+        except StdoutUnavailable:
+            self.audit.write_file_only(line)
+
+    def _write_aggregates(self) -> None:
+        for slug, listener in self._listeners.items():
+            suppressed = listener.budget.suppressed
+            if not suppressed:
+                continue
+            try:
+                self._write_line(aggregate_line(workload=slug, count=sum(suppressed.values()),
+                                                reasons=dict(suppressed), ts=_now()))
+            except Exception:  # noqa: BLE001 - kept, tried again next interval
+                oplog(self.log, "audit_unavailable", workload=slug)
+                continue
+            listener.budget.suppressed = collections.Counter()
+
+    async def _summary_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self.config.summary_interval_s)
+            self._write_aggregates()
+
     def _audit_completion(self, ex: _Exchange) -> None:
         try:
-            self.audit.write(completion_line(
+            self._write_line(completion_line(
                 request_id=ex.id, status=ex.status, bytes_in=ex.bytes_in, bytes_out=ex.bytes_out,
                 ms=int((time.monotonic() - ex.t0) * 1000), ts=_now(), reason=ex.reason))
         except Exception:  # noqa: BLE001
