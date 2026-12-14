@@ -130,7 +130,7 @@ async def run_some_hooks(session, ...): ...              # the only caller; erro
 
 ## Catalog
 
-109 extension points: 31 registry · 11 hook · 48 hardwired · 14 missing · 5 locked.
+111 extension points: 31 registry · 11 hook · 48 hardwired · 16 missing · 5 locked.
 
 **Status words**
 
@@ -271,6 +271,8 @@ Prio: `P1` first build slice · `P2` after it · `P3` later or an idea · `-` no
 | `reg.bundle.code` | Code inside a package | **locked** | - | - | [`backend/app/services/extension_bundle.py`](../backend/app/services/extension_bundle.py) `contains_code` | Locked until a stage-2 ADR | `contains_code` refuses scripts, hooks, allowed-tools and inline shell. ADR-112 keeps it locked: an extension carries no server code. |
 | `reg.vertical.backend` | Load a backend vertical | **registry** | P3 | - | [`backend/app/verticals/__init__.py`](../backend/app/verticals/__init__.py) `register_all` | An own feature as a folder with `register(app)` | ADR-044. An import error skips only that vertical. |
 | `reg.vertical.frontend` | A vertical in the frontend | **hardwired** | P3 | - | [`frontend-v2/src/lib/verticals.ts`](../frontend-v2/src/lib/verticals.ts) `benchStudio` | - | A new vertical needs edits in `nav.ts` and a new route. |
+| `reg.egress.upstream` | A kind of target a guarded call may reach | **missing** | P2 | - | [`backend/app/services/address_classify.py`](../backend/app/services/address_classify.py) `classify_address` | The MC API, the bound model runtime, a declared public host | ADR-114 §5: an entry says how the target is derived and which address classes it may resolve to (`mc.api`, `runtime.model`, `public.host`). Lives in the core `egress_guard.py`, shared by sealed workloads (ADR-114), the extension broker (ADR-112 §7a) and the website preview (ADR-113). |
+| `reg.egress.profile` | An egress policy: what one caller may reach | **missing** | P2 | - | [`backend/app/services/compose_renderer.py`](../backend/app/services/compose_renderer.py) `render_compose_agents` | `sealed.reader`: MC read routes and the chat endpoint of the local model | ADR-114 §5: one reviewed file per profile under `backend/app/egress/profiles/`, default deny, rules = method + exact path, limits and named body filters as data. A sealed workload is bound to a profile by the rendered bindings file; a new target is one entry. |
 
 ### Cross-cutting
 

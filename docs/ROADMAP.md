@@ -115,6 +115,13 @@ cards under chat answers (first kind: a run), stored as a reference in the chat 
 shown; order F → 0 → ADR → R → E1 → C → W → K1 → four weeks of measurement → K1s (Jarvis),
 next to stages 1–2 (F #1138 and 0 #1139 done); new kinds only after the measurement.
 
+**Sealed workloads ([ADR-114](decisions/114-sealed-egress.md), operator decision 2026-12-14):**
+a sealed container gets no network at all; one Unix socket leads to one egress guard with an
+allow-list, credential injection and an audit line per request (fail closed). Seven small PRs,
+invisible first, then the by-hand pre-trial is repeated as the gate before the right-hand build
+(ADR-110, pending) continues. The same core serves the extension broker (ADR-112) and the website
+preview (ADR-113).
+
 ---
 
 ## How to update this file

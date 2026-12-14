@@ -75,7 +75,10 @@ from app.services.decision_docs import (
 #   so the count skips it until that one lands.
 # +1 on 2026-12-13: ADR-112 (foreign extensions, ADR-107 stage 2) — Accepted,
 #   operator decisions E0–E12 of 2026-12-12 (the number reserved above).
-EXPECTED_DECISION_DOCS = 110
+# +1 on 2026-12-14: ADR-114 (sealed workloads: no network, one socket, one
+#   egress guard) — Accepted, operator decision of 2026-12-14 on the S1
+#   pre-trial finding. 110 stays reserved for the right-hand ADR.
+EXPECTED_DECISION_DOCS = 111
 
 
 def _repo_root() -> Path:

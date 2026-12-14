@@ -1920,6 +1920,40 @@
       "note": "A new vertical needs edits in `nav.ts` and a new route."
     },
     {
+      "id": "reg.egress.upstream",
+      "group": "registries",
+      "title": "A kind of target a guarded call may reach",
+      "kind": "adapter",
+      "status": "missing",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/address_classify.py",
+          "symbol": "classify_address"
+        }
+      ],
+      "example": "The MC API, the bound model runtime, a declared public host",
+      "note": "ADR-114 §5: an entry says how the target is derived and which address classes it may resolve to (`mc.api`, `runtime.model`, `public.host`). Lives in the core `egress_guard.py`, shared by sealed workloads (ADR-114), the extension broker (ADR-112 §7a) and the website preview (ADR-113)."
+    },
+    {
+      "id": "reg.egress.profile",
+      "group": "registries",
+      "title": "An egress policy: what one caller may reach",
+      "kind": "data",
+      "status": "missing",
+      "prio": "P2",
+      "phone": "-",
+      "where": [
+        {
+          "path": "backend/app/services/compose_renderer.py",
+          "symbol": "render_compose_agents"
+        }
+      ],
+      "example": "`sealed.reader`: MC read routes and the chat endpoint of the local model",
+      "note": "ADR-114 §5: one reviewed file per profile under `backend/app/egress/profiles/`, default deny, rules = method + exact path, limits and named body filters as data. A sealed workload is bound to a profile by the rendered bindings file; a new target is one entry."
+    },
+    {
       "id": "x.route_beacon",
       "group": "cross",
       "title": "Page view counter",
