@@ -131,9 +131,13 @@ async def test_declared_oversize_body_is_refused_before_it_is_read():
 
 async def test_chunked_body_over_the_limit_is_refused_without_upstream_contact():
     async with world() as w:
-        data = (b"GET /mc/health HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n"
-                b"5\r\nhello\r\n0\r\n\r\n")
-        resp = await w.send(data)
+        reader, writer = await w.open()
+        # the first chunk is already over the MC limit (0); the body never ends
+        writer.write(b"GET /mc/health HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n"
+                     b"5\r\nhello\r\n")
+        await writer.drain()
+        resp = parse_response(await read_all(reader, 5))
+        writer.close()
         assert resp.status == 413 and resp.json() == {"error": codes.BODY_TOO_LARGE}
         assert w.mc.connections == 0
 
