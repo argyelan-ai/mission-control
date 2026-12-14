@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1
+# The sealed probe image (ADR-114 PR D): a small public base + socat + the
+# seal check, nothing of MC's own images. The CI job "Sealed egress (Linux,
+# real containers)" builds it; a harness image becomes sealed the same way
+# (forwarder, seal-check, label, manifest — see the lines marked "sealed").
+#
+#   docker build -f docker/mc-sealed/Dockerfile.probe \
+#     --build-context egress=backend/app/egress_proxy docker/mc-sealed
+#
+# The profile and the shared vectors come from the guard's own package, so
+# the matrix the check runs is generated from the profile the guard loads;
+# the check refuses to run when the rendered profile hash differs (16).
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends socat \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin sealed
+
+# sealed: matrix source, manifest, check, forwarder entrypoint, label
+COPY --from=egress profiles/sealed.reader.json /opt/mc-seal/profile.json
+COPY --from=egress vectors/sealed.reader.json /opt/mc-seal/vectors.json
+COPY manifest.json /etc/mc-seal/manifest.json
+COPY --chmod=755 seal_check.py /usr/local/bin/seal-check
+COPY --chmod=755 seal-entrypoint.sh /usr/local/bin/seal-entrypoint
+LABEL mc.seal="1"
+
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/seal-entrypoint"]
+CMD ["sleep", "infinity"]

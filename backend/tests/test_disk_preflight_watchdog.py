@@ -482,10 +482,12 @@ _EXPECTED_BUILD_SITES = {
 _EXPECTED_WORKFLOW_BUILD_SITES_PENDING = {
     ".github/workflows/ci.yml": (4, 0),
     ".github/workflows/release.yml": (1, 0),
+    ".github/workflows/sealed-egress.yml": (2, 2),  # ADR-114 PR D, guarded from the start
 }
 _EXPECTED_WORKFLOW_BUILD_SITES_APPLIED = {
     ".github/workflows/ci.yml": (4, 4),
     ".github/workflows/release.yml": (1, 1),
+    ".github/workflows/sealed-egress.yml": (2, 2),
 }
 
 

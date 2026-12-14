@@ -117,6 +117,11 @@ docker compose -f docker-compose.yml -f docker/docker-compose.agents.yml \
     --env-file .env --env-file docker/.env.agents \
     up -d 2>&1 | grep -E "Started|Running|Error" | sed 's/^/    /'
 
+# 3b. Egress guard drift (ADR-114 §2): recreate it when its image differs
+# from the backend's. A no-op while no sealed workload exists.
+bash scripts/egress-guard-sync.sh 2>&1 | sed 's/^/  [3b]  /' \
+    || echo "  [3b]  egress guard sync failed — the profile-hash check still decides"
+
 # 3. Status
 echo ""
 echo "=== Status ==="

@@ -1,0 +1,9 @@
+{
+ "comment": "What this sealed image may hold open and mount (ADR-114 §4, §8 a). The seal check compares the kernel's and the mount table's view with this file, exactly. A harness image that becomes sealed ships its own copy: its forwarder listener, its own socket files, its tmpfs and session-volume targets, and its harness read-back command.",
+ "v": 1,
+ "forwarder": {"binary": "/usr/bin/socat", "port": 18080, "max_children": 16, "stream_timeout_s": 3600},
+ "sockets": {"tcp": ["127.0.0.1:18080"], "tcp6": [], "udp": [], "udp6": [], "unix": []},
+ "socket_files": [],
+ "mounts": {"tmpfs": ["/tmp", "/work"], "volumes": []},
+ "harness_check": null
+}
