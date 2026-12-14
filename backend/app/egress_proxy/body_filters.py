@@ -38,11 +38,18 @@ MAX_TOOLS = 256
 MAX_TOOL_CALLS = 128
 MAX_PARTS = 256
 MAX_STOP = 4
+MAX_STOP_LENGTH = 256
+MAX_SCHEMA_DEPTH = 32
+MAX_SCHEMA_NODES = 2000
+# JSON-schema keywords that point at another document. Only document-local
+# pointers ("#" or "#/...") pass; a remote one would make a runtime that
+# resolves schemas fetch an address on the workload's behalf.
+SCHEMA_REF_KEYWORDS = frozenset({"$ref", "$id", "$schema", "$dynamicRef", "$recursiveRef"})
 
 ROLES = frozenset({"system", "developer", "user", "assistant", "tool"})
 REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh"})
-TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
-ID_RE = re.compile(r"^[\x21-\x7e]{1,256}$")
+TOOL_NAME_RE = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+ID_RE = re.compile(r"[\x21-\x7e]{1,256}")
 
 _BOOL_KEYS = ("stream", "parallel_tool_calls", "store", "tool_stream", "enable_thinking", "preserve_thinking")
 _NUMBER_KEYS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "frequency_penalty",
@@ -136,10 +143,10 @@ def _tool_call(v: Any) -> dict:
     fn = _object(call.get("function"))
     _only_keys(fn, {"name", "arguments"})
     name = _string(fn.get("name"))
-    if not TOOL_NAME_RE.match(name):
+    if not TOOL_NAME_RE.fullmatch(name):
         raise _invalid()
     call_id = _string(call.get("id"))
-    if not ID_RE.match(call_id):
+    if not ID_RE.fullmatch(call_id):
         raise _invalid()
     return {"id": call_id, "type": "function", "function": {"name": name, "arguments": _string(fn.get("arguments"))}}
 
@@ -148,7 +155,7 @@ def _message(v: Any) -> dict:
     msg = _object(v)
     _only_keys(msg, MESSAGE_KEYS)
     role = msg.get("role")
-    if role not in ROLES:
+    if not isinstance(role, str) or role not in ROLES:
         raise _invalid()
     out: dict[str, Any] = {}
     for key, value in msg.items():
@@ -157,7 +164,7 @@ def _message(v: Any) -> dict:
         elif key == "content":
             out[key] = _content(value)
         elif key == "name":
-            if not TOOL_NAME_RE.match(_string(value)):
+            if not TOOL_NAME_RE.fullmatch(_string(value)):
                 raise _invalid()
             out[key] = value
         elif key == "tool_calls":
@@ -165,7 +172,7 @@ def _message(v: Any) -> dict:
                 raise _invalid()
             out[key] = [_tool_call(c) for c in _list(value, MAX_TOOL_CALLS)]
         elif key == "tool_call_id":
-            if role != "tool" or not ID_RE.match(_string(value)):
+            if role != "tool" or not ID_RE.fullmatch(_string(value)):
                 raise _invalid()
             out[key] = value
         else:  # reasoning_content / reasoning / reasoning_text
@@ -177,6 +184,38 @@ def _message(v: Any) -> dict:
     return out
 
 
+def _local_pointer(value: Any) -> bool:
+    if not isinstance(value, str) or not (value == "#" or value.startswith("#/")):
+        return False
+    return ".." not in value.split("/")
+
+
+def _schema(schema: dict) -> dict:
+    """A tool's parameter schema is text for the model. It may point only
+    inside itself; size and depth are bounded. Walks iteratively.
+
+    Inside ``properties``/``patternProperties``/``$defs``/``definitions`` the
+    keys are names, not keywords, so a property named ``$ref`` is data.
+    """
+    nodes = 0
+    stack: list[tuple[Any, int, bool]] = [(schema, 1, False)]  # (value, depth, keys_are_names)
+    while stack:
+        value, depth, keys_are_names = stack.pop()
+        nodes += 1
+        if nodes > MAX_SCHEMA_NODES or depth > MAX_SCHEMA_DEPTH:
+            raise BodyRefused(codes.BODY_SCHEMA_REFUSED)
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if not keys_are_names and key in SCHEMA_REF_KEYWORDS and not _local_pointer(item):
+                    raise BodyRefused(codes.BODY_SCHEMA_REFUSED)
+                names_below = not keys_are_names and key in ("properties", "patternProperties", "$defs", "definitions")
+                stack.append((item, depth + 1, names_below))
+        elif isinstance(value, list):
+            for item in value:
+                stack.append((item, depth + 1, False))
+    return schema
+
+
 def _tool(v: Any) -> dict:
     tool = _object(v)
     _only_keys(tool, {"type", "function"})
@@ -185,7 +224,7 @@ def _tool(v: Any) -> dict:
     fn = _object(tool.get("function"))
     _only_keys(fn, {"name", "description", "parameters", "strict"})
     name = _string(fn.get("name"))
-    if not TOOL_NAME_RE.match(name):
+    if not TOOL_NAME_RE.fullmatch(name):
         raise _invalid()
     out_fn: dict[str, Any] = {}
     for key, value in fn.items():
@@ -194,7 +233,7 @@ def _tool(v: Any) -> dict:
         elif key == "description":
             out_fn[key] = _string(value)
         elif key == "parameters":
-            out_fn[key] = _object(value)  # a JSON schema: text for the model, already strict-parsed
+            out_fn[key] = _schema(_object(value))
         else:
             if not _is_bool(value):
                 raise _invalid()
@@ -203,7 +242,9 @@ def _tool(v: Any) -> dict:
 
 
 def _tool_choice(v: Any) -> Any:
-    if v in ("none", "auto", "required"):
+    if isinstance(v, str):
+        if v not in ("none", "auto", "required"):
+            raise _invalid()
         return v
     choice = _object(v)
     _only_keys(choice, {"type", "function"})
@@ -212,16 +253,23 @@ def _tool_choice(v: Any) -> Any:
     fn = _object(choice.get("function"))
     _only_keys(fn, {"name"})
     name = _string(fn.get("name"))
-    if not TOOL_NAME_RE.match(name):
+    if not TOOL_NAME_RE.fullmatch(name):
         raise _invalid()
     return {"type": "function", "function": {"name": name}}
 
 
+def _stop_string(v: Any) -> str:
+    s = _string(v)
+    if len(s) > MAX_STOP_LENGTH:
+        raise _invalid()
+    return s
+
+
 def _stop(v: Any) -> Any:
     if isinstance(v, str):
-        return v
+        return _stop_string(v)
     items = _list(v, MAX_STOP)
-    return [_string(s) for s in items]
+    return [_stop_string(s) for s in items]
 
 
 def _value(key: str, value: Any) -> Any:
@@ -249,7 +297,7 @@ def _value(key: str, value: Any) -> Any:
             raise _invalid()
         return dict(kwargs)
     if key == "reasoning_effort":
-        if value not in REASONING_EFFORTS:
+        if not isinstance(value, str) or value not in REASONING_EFFORTS:
             raise _invalid()
         return value
     if key == "seed":

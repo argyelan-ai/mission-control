@@ -15,6 +15,7 @@ to one variable name (§2).
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -34,15 +35,20 @@ BINDING_PROFILE_HASH_MISMATCH = "binding_profile_hash_mismatch"
 BINDING_CREDENTIAL_MISSING = "binding_credential_missing"
 BINDING_CREDENTIAL_INVALID = "binding_credential_invalid"
 
-WORKLOAD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
-ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
-HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+WORKLOAD_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
+# A credential variable carries its upstream in its name, so a binding cannot
+# point the guard at an unrelated variable of its own environment (PATH, …).
+ENV_NAME_RE = {
+    "mc": re.compile(r"MC_TOKEN_[A-Z0-9_]{1,100}"),
+    "model": re.compile(r"MC_MODEL_KEY_[A-Z0-9_]{1,100}"),
+}
+HASH_RE = re.compile(r"[0-9a-f]{64}")
 TARGET_RE = re.compile(
-    r"^http://(?P<host>[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\])"
-    r"(?::(?P<port>[0-9]{1,5}))?$"
+    r"http://(?P<host>[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\])"
+    r"(?::(?P<port>[0-9]{1,5}))?"
 )
-MODEL_ID_RE = re.compile(r"^[\x21-\x7e]{1,256}$")
-CREDENTIAL_RE = re.compile(r"^[\x21-\x7e]{1,4096}$")
+MODEL_ID_RE = re.compile(r"[\x21-\x7e]{1,256}")
+CREDENTIAL_RE = re.compile(r"[\x21-\x7e]{1,4096}")
 
 
 class BindingError(ValueError):
@@ -141,7 +147,7 @@ def _obj(value: Any, required: set[str], optional: set[str]) -> dict:
 
 
 def _str(value: Any, pattern: re.Pattern[str]) -> str:
-    if not isinstance(value, str) or not pattern.match(value):
+    if not isinstance(value, str) or not pattern.fullmatch(value):
         raise BindingError(BINDING_INVALID)
     return value
 
@@ -149,11 +155,21 @@ def _str(value: Any, pattern: re.Pattern[str]) -> str:
 def _target(value: Any) -> tuple[str, str]:
     if not isinstance(value, str):
         raise BindingError(BINDING_INVALID)
-    m = TARGET_RE.match(value)
+    m = TARGET_RE.fullmatch(value)
     if not m:
         raise BindingError(BINDING_INVALID)
     port = m.group("port")
     if port is not None and not 1 <= int(port) <= 65535:
+        raise BindingError(BINDING_INVALID)
+    literal = m.group("host").strip("[]")
+    try:
+        ip = ipaddress.ip_address(literal)
+    except ValueError:
+        ip = None  # a service name; the backend validated it at render time
+    if ip is not None and (ip.is_loopback or ip.is_link_local or ip.is_multicast
+                           or ip.is_unspecified or ip.is_reserved):
+        # Defence in depth next to the render-time check (ADR-114 §2): the
+        # guard never dials its own loopback or a metadata address.
         raise BindingError(BINDING_INVALID)
     host = m.group("host") + (f":{port}" if port else "")
     return value, host
@@ -163,6 +179,8 @@ def parse_binding(obj: Any) -> Binding:
     doc = _obj(obj, {"workload", "profile", "profile_hash", "upstreams"}, set())
     ups = _obj(doc["upstreams"], set(UPSTREAMS), set())
     mc = _obj(ups["mc"], {"target", "credential_env"}, set())
+    if mc["credential_env"] is None:
+        raise BindingError(BINDING_INVALID)  # MC is never called without a credential
     model = _obj(ups["model"], {"target", "model"}, {"credential_env"})
     upstreams: dict[str, UpstreamBinding] = {}
     for name, entry in (("mc", mc), ("model", model)):
@@ -171,12 +189,15 @@ def parse_binding(obj: Any) -> Binding:
         upstreams[name] = UpstreamBinding(
             target=target,
             host_header=host,
-            credential_env=None if env is None else _str(env, ENV_NAME_RE),
+            credential_env=None if env is None else _str(env, ENV_NAME_RE[name]),
             model=_str(entry["model"], MODEL_ID_RE) if name == "model" else None,
         )
+    envs = [u.credential_env for u in upstreams.values() if u.credential_env is not None]
+    if len(envs) != len(set(envs)):
+        raise BindingError(BINDING_INVALID)  # one credential per upstream, never shared
     return Binding(
         workload=_str(doc["workload"], WORKLOAD_RE),
-        profile=_str(doc["profile"], re.compile(r"^[a-z0-9_.]{1,64}$")),
+        profile=_str(doc["profile"], re.compile(r"[a-z0-9_.]{1,64}")),
         profile_hash=_str(doc["profile_hash"], HASH_RE),
         upstreams=upstreams,
     )
@@ -208,7 +229,7 @@ def build_workload(
         value = env.get(up.credential_env)
         if not value:
             raise BindingError(BINDING_CREDENTIAL_MISSING)
-        if not CREDENTIAL_RE.match(value):
+        if not CREDENTIAL_RE.fullmatch(value):
             raise BindingError(BINDING_CREDENTIAL_INVALID)
         credentials[name] = Credential(f"Bearer {value}")
     return WorkloadPolicy(workload=binding.workload, binding=binding, profile=profile, credentials=credentials)

@@ -154,8 +154,8 @@ def test_mc_upstream_requires_a_credential():
 
 def test_model_credential_is_optional_and_injected_when_named():
     b = copy.deepcopy(VECTORS.binding)
-    b["upstreams"]["model"]["credential_env"] = "MODEL_KEY_VECTOR"
-    w = build_workload(b, {**ENV, "MODEL_KEY_VECTOR": "model-key-1"})
+    b["upstreams"]["model"]["credential_env"] = "MC_MODEL_KEY_VECTOR"
+    w = build_workload(b, {**ENV, "MC_MODEL_KEY_VECTOR": "model-key-1"})
     d = decide(Request("GET", "/model/v1/models", [("host", "x")], b""), w)
     assert d.plan.auth.value() == "Bearer model-key-1"
 
@@ -190,7 +190,8 @@ def test_upstream_auth_failure_body_replaced(status):
                                     ("www-authenticate", "Bearer x")])
     assert plan.status == status
     assert plan.reason == codes.UPSTREAM_AUTH_FAILED
-    assert plan.replace_body == codes.error_body(codes.UPSTREAM_AUTH_FAILED)
+    assert plan.replace_body == codes.error_body(codes.UPSTREAM_AUTH_FAILED, status)
+    assert json.loads(plan.replace_body) == {"error": codes.UPSTREAM_AUTH_FAILED, "status": status}
     assert plan.headers == [("content-type", "application/json"),
                             ("content-length", str(len(plan.replace_body)))]
 

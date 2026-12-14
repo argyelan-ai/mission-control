@@ -33,19 +33,25 @@ PROFILES_DIR = Path(__file__).resolve().parent / "profiles"
 UPSTREAMS: tuple[str, ...] = ("mc", "model")
 RULE_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
-# Query parameters that carry a credential somewhere in MC or a runtime
-# (``?token=`` and ``?ticket=``: backend/app/auth.py). A profile that allows
-# one of them is refused at load, whatever the rule says.
+# Query parameters that carry a credential somewhere in MC, a runtime or a
+# common auth flow (``?token=`` and ``?ticket=``: backend/app/auth.py). A
+# profile that allows one of them is refused at load, whatever the rule says.
+# Compared case-insensitively.
 FORBIDDEN_QUERY_PARAMS = frozenset({
-    "token", "ticket", "access_token", "api_key", "apikey", "key",
-    "auth", "authorization", "password", "secret", "session", "jwt",
+    "token", "ticket", "access_token", "id_token", "refresh_token", "api_key",
+    "apikey", "key", "code", "sig", "signature", "auth", "authorization",
+    "bearer", "password", "secret", "session", "jwt", "credential", "credentials",
 })
 
-PROFILE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30})?$")
-LITERAL_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-PARAM_SEGMENT_RE = re.compile(r"^\{([a-z][a-z0-9_]{0,31})\}$")
-PARAM_VALUE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-QUERY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+def is_forbidden_query_name(name: str) -> bool:
+    return name.lower() in FORBIDDEN_QUERY_PARAMS
+
+PROFILE_ID_RE = re.compile(r"[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30})?")
+LITERAL_SEGMENT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+PARAM_SEGMENT_RE = re.compile(r"\{([a-z][a-z0-9_]{0,31})\}")
+PARAM_VALUE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+QUERY_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 MAX_RULES_PER_UPSTREAM = 64
 
 
@@ -72,7 +78,7 @@ class Rule:
             return False
         for want, got in zip(self.segments, segments):
             if want.startswith("{"):
-                if not PARAM_VALUE_RE.match(got):
+                if not PARAM_VALUE_RE.fullmatch(got):
                     return False
             elif want != got:
                 return False
@@ -126,9 +132,9 @@ def _parse_path(path: Any) -> tuple[str, ...]:
         raise ProfileError("rule path must be an absolute path")
     segments = tuple(path[1:].split("/"))
     for seg in segments:
-        if PARAM_SEGMENT_RE.match(seg):
+        if PARAM_SEGMENT_RE.fullmatch(seg):
             continue
-        if not LITERAL_SEGMENT_RE.match(seg):
+        if not LITERAL_SEGMENT_RE.fullmatch(seg):
             raise ProfileError("rule path segment is not a literal or a {name} parameter")
     return segments
 
@@ -136,22 +142,22 @@ def _parse_path(path: Any) -> tuple[str, ...]:
 def _parse_rule(obj: Any) -> Rule:
     _keys(obj, {"method", "path"}, {"query", "stream", "body"}, "rule")
     method = obj["method"]
-    if method not in RULE_METHODS:
+    if not isinstance(method, str) or method not in RULE_METHODS:
         raise ProfileError("rule method is not allowed")
     segments = _parse_path(obj["path"])
     query = obj.get("query", [])
-    if not isinstance(query, list) or not all(isinstance(q, str) and QUERY_NAME_RE.match(q) for q in query):
+    if not isinstance(query, list) or not all(isinstance(q, str) and QUERY_NAME_RE.fullmatch(q) for q in query):
         raise ProfileError("rule query must be a list of parameter names")
     if len(set(query)) != len(query):
         raise ProfileError("rule query lists a parameter twice")
-    if set(query) & FORBIDDEN_QUERY_PARAMS:
+    if any(is_forbidden_query_name(q) for q in query):
         raise ProfileError("rule query allows a credential parameter")
     stream = obj.get("stream", False)
     if not isinstance(stream, bool):
         raise ProfileError("rule stream must be a boolean")
     body = obj.get("body")
     if body is not None:
-        if body not in BODY_FILTERS:
+        if not isinstance(body, str) or body not in BODY_FILTERS:
             raise ProfileError("rule names an unknown body rule")
     return Rule(method=method, path=obj["path"], segments=segments,
                 query=frozenset(query), stream=stream, body=body)
@@ -183,14 +189,24 @@ def _parse_limits(obj: Any) -> Limits:
 
 
 def parse_profile(raw: bytes) -> Profile:
+    """Strictly parse a profile. Any malformed shape is a ``ProfileError``."""
+    try:
+        return _parse_profile(raw)
+    except ProfileError:
+        raise
+    except (TypeError, KeyError, AttributeError, ValueError):
+        raise ProfileError("profile has a malformed shape") from None
+
+
+def _parse_profile(raw: bytes) -> Profile:
     try:
         doc = loads_strict(raw)
     except StrictJsonError:
         raise ProfileError("profile is not strict JSON") from None
     _keys(doc, {"id", "v", "upstreams"}, set(), "profile")
-    if not isinstance(doc["id"], str) or not PROFILE_ID_RE.match(doc["id"]):
+    if not isinstance(doc["id"], str) or not PROFILE_ID_RE.fullmatch(doc["id"]):
         raise ProfileError("profile id is invalid")
-    if doc["v"] != 1 or isinstance(doc["v"], bool):
+    if type(doc["v"]) is not int or doc["v"] != 1:
         raise ProfileError("profile version is not supported")
     ups = _keys(doc["upstreams"], set(UPSTREAMS), set(), "upstreams")
     upstreams: dict[str, UpstreamPolicy] = {}
@@ -213,7 +229,7 @@ def available_profiles() -> list[str]:
 
 def load_profile(profile_id: str) -> Profile:
     """Load ``profiles/<profile_id>.json``; the id inside must match."""
-    if not isinstance(profile_id, str) or not PROFILE_ID_RE.match(profile_id):
+    if not isinstance(profile_id, str) or not PROFILE_ID_RE.fullmatch(profile_id):
         raise ProfileError("profile id is invalid")
     path = PROFILES_DIR / f"{profile_id}.json"
     if not path.is_file():

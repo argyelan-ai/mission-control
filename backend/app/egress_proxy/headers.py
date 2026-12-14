@@ -35,24 +35,31 @@ RESPONSE_HEADER_ALLOW = frozenset({"content-type", "content-length", "transfer-e
 # Refused from the sealed side (the request is answered 400).
 REQUEST_HEADER_REFUSE = frozenset({
     "proxy-authorization", "cookie", "forwarded", "x-real-ip", "x-client-ip",
-    "true-client-ip", "x-api-key", "api-key", "x-auth-token", "x-mc-token",
+    "true-client-ip", "x-api-key", "api-key", "x-auth-token", "x-mc-token", "x-forwarded",
 })
 REQUEST_HEADER_REFUSE_PREFIXES = ("x-forwarded-",)
 
-TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$")
-VALUE_RE = re.compile(r"^[\x20-\x7e]{0,1024}$")
-MEDIA_TYPE_JSON_RE = re.compile(r"^application/json(\s*;\s*charset=(utf-8|UTF-8))?$")
+TOKEN_RE = re.compile(r"[!#$%&'*+.^_`|~0-9a-z-]{1,64}")
+VALUE_RE = re.compile(r"[\x20-\x7e]{0,1024}")
+MEDIA_TYPE_JSON_RE = re.compile(r"application/json(\s*;\s*charset=(utf-8|UTF-8))?")
+CONTENT_LENGTH_RE = re.compile(r"[0-9]{1,15}")
+MAX_ACCEPT_LENGTH = 128
 
 
 def normalise_request_headers(headers: Sequence[tuple[str, str]]) -> list[tuple[str, str]]:
     """Lower-case names; refuse names that are not tokens and values with
     control or non-ASCII characters."""
+    if not isinstance(headers, (list, tuple)):
+        raise Refusal(codes.HEADER_INVALID)
     out: list[tuple[str, str]] = []
-    for name, value in headers:
+    for item in headers:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise Refusal(codes.HEADER_INVALID)
+        name, value = item
         if not isinstance(name, str) or not isinstance(value, str):
             raise Refusal(codes.HEADER_INVALID)
         lname = name.lower()
-        if not TOKEN_RE.match(lname) or not VALUE_RE.match(value):
+        if not TOKEN_RE.fullmatch(lname) or not VALUE_RE.fullmatch(value):
             raise Refusal(codes.HEADER_INVALID)
         out.append((lname, value))
     return out
@@ -76,12 +83,14 @@ def check_request_headers(headers: Sequence[tuple[str, str]]) -> dict[str, str]:
         if name in REQUEST_HEADER_ALLOW:
             if name in kept:
                 raise Refusal(codes.HEADER_INVALID)
+            if name == "accept" and len(value) > MAX_ACCEPT_LENGTH:
+                raise Refusal(codes.HEADER_INVALID)
             kept[name] = value.strip()
     return kept
 
 
 def is_json_content_type(value: str | None) -> bool:
-    return value is not None and bool(MEDIA_TYPE_JSON_RE.match(value))
+    return value is not None and bool(MEDIA_TYPE_JSON_RE.fullmatch(value))
 
 
 def upstream_request_headers(
@@ -115,8 +124,8 @@ class ResponsePlan:
     reason: str = codes.OK
 
 
-def _fixed(status: int, reason: str) -> ResponsePlan:
-    body = codes.error_body(reason)
+def _fixed(status: int, reason: str, *, with_status: bool = False) -> ResponsePlan:
+    body = codes.error_body(reason, status if with_status else None)
     return ResponsePlan(
         status=status,
         headers=[("content-type", "application/json"), ("content-length", str(len(body)))],
@@ -126,20 +135,37 @@ def _fixed(status: int, reason: str) -> ResponsePlan:
 
 
 def filter_response(status: int, headers: Sequence[tuple[str, str]]) -> ResponsePlan:
-    if not isinstance(status, int) or status < 200 or status > 599:
+    """Upstream status + headers → what the sealed side gets.
+
+    Only 2xx bodies pass. Every other answer keeps its status but gets a
+    fixed body (code + status): an upstream error page may echo request
+    headers, and the request carried the injected credential.
+    """
+    if not isinstance(status, int) or isinstance(status, bool) or status < 200 or status > 599:
         return _fixed(502, codes.UPSTREAM_PROTOCOL)
     if 300 <= status < 400:
         return _fixed(502, codes.REDIRECT_REFUSED)
     if status in (401, 403):
-        return _fixed(status, codes.UPSTREAM_AUTH_FAILED)
+        return _fixed(status, codes.UPSTREAM_AUTH_FAILED, with_status=True)
+    if status >= 400:
+        return _fixed(status, codes.UPSTREAM_ERROR, with_status=True)
+    if not isinstance(headers, (list, tuple)):
+        return _fixed(502, codes.UPSTREAM_PROTOCOL)
     kept: list[tuple[str, str]] = []
-    for name, value in headers:
+    for item in headers:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            return _fixed(502, codes.UPSTREAM_PROTOCOL)
+        name, value = item
+        if not isinstance(name, str) or not isinstance(value, str):
+            return _fixed(502, codes.UPSTREAM_PROTOCOL)
         lname = name.lower()
         if lname not in RESPONSE_HEADER_ALLOW:
             continue
-        if not VALUE_RE.match(value):
+        if not VALUE_RE.fullmatch(value):
             return _fixed(502, codes.UPSTREAM_PROTOCOL)
-        if lname == "transfer-encoding" and value.strip().lower() != "chunked":
+        if lname == "transfer-encoding" and value.lower() != "chunked":
+            return _fixed(502, codes.UPSTREAM_PROTOCOL)
+        if lname == "content-length" and not CONTENT_LENGTH_RE.fullmatch(value):
             return _fixed(502, codes.UPSTREAM_PROTOCOL)
         if any(n == lname for n, _ in kept):
             return _fixed(502, codes.UPSTREAM_PROTOCOL)

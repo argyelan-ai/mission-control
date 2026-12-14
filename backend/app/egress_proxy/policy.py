@@ -122,7 +122,29 @@ def _match(rules: Sequence[Rule], segments: tuple[str, ...], method: str) -> tup
 
 
 def decide(request: Request, workload: WorkloadPolicy) -> Decision:
-    """Never raises for request input; every refusal carries a fixed code."""
+    """Never raises; every refusal carries a fixed code.
+
+    An unexpected exception (a bug in the guard) is a refusal with
+    ``egress_internal_error`` (500): fail closed, and the caller still writes
+    the decision line. The exception text is not kept.
+    """
+    try:
+        return _decide(request, workload)
+    except Exception:  # noqa: BLE001 - fail closed on any bug, never forward
+        method = request.method if isinstance(request.method, str) else ""
+        audit_method = method if method.isascii() and method.isalpha() and len(method) <= 16 else "?"
+        return _refuse(codes.INTERNAL_ERROR, workload, audit_method, _audit_path(request.target))
+
+
+def _body_bytes(body: object) -> bytes:
+    if isinstance(body, bytes):
+        return body
+    if isinstance(body, (bytearray, memoryview)):
+        return bytes(body)
+    raise Refusal(codes.FRAMING_INVALID)
+
+
+def _decide(request: Request, workload: WorkloadPolicy) -> Decision:
     method = request.method if isinstance(request.method, str) else ""
     audit_method = method if method.isascii() and method.isalpha() and len(method) <= 16 else "?"
     path = _audit_path(request.target)
@@ -131,11 +153,14 @@ def decide(request: Request, workload: WorkloadPolicy) -> Decision:
     try:
         check_method(method)
         headers = normalise_request_headers(request.headers)
-        body = request.body if isinstance(request.body, bytes) else b""
+        body = _body_bytes(request.body)
         check_framing(headers, body)
         segments, raw_query = split_target(request.target)
 
         if segments[0] == GUARD_SEGMENT:
+            # The guard's own path runs the same header policy: a client
+            # credential is refused here too.
+            check_request_headers(headers)
             if "/" + "/".join(segments) == HEALTH_PATH and method == "GET" and raw_query is None and not body:
                 return Decision(decision=LOCAL, status=200, reason=codes.OK, workload=workload.workload,
                                 method=method, path=HEALTH_PATH)

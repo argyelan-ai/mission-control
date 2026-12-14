@@ -32,10 +32,10 @@ MAX_SEGMENTS = 32
 MAX_QUERY_PARAMS = 16
 MAX_QUERY_VALUE_LENGTH = 256
 
-METHOD_RE = re.compile(r"^[A-Z]{1,16}$")
-SEGMENT_RE = re.compile(r"^[A-Za-z0-9._~-]+$")
-QUERY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-QUERY_VALUE_RAW_RE = re.compile(r"^(?:[A-Za-z0-9._~\-!$'()*,;:@/?]|%[0-9A-Fa-f]{2})+$")
+METHOD_RE = re.compile(r"[A-Z]{1,16}")
+SEGMENT_RE = re.compile(r"[A-Za-z0-9._~-]+")
+QUERY_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+QUERY_VALUE_RAW_RE = re.compile(r"(?:[A-Za-z0-9._~\-!$'()*,;:@/?]|%[0-9A-Fa-f]{2})+")
 
 
 class Refusal(Exception):
@@ -47,7 +47,7 @@ class Refusal(Exception):
 
 
 def check_method(method: str) -> None:
-    if not isinstance(method, str) or not METHOD_RE.match(method):
+    if not isinstance(method, str) or not METHOD_RE.fullmatch(method):
         raise Refusal(codes.METHOD_INVALID)
     if method == "CONNECT":
         raise Refusal(codes.CONNECT_REFUSED)
@@ -69,7 +69,7 @@ def check_framing(headers: Sequence[tuple[str, str]], body: bytes) -> None:
         value = lengths[0]
         if not value.isascii() or not value.isdigit() or len(value) > 12 or int(value) != len(body):
             raise Refusal(codes.FRAMING_INVALID)
-    if encodings and encodings[0].strip().lower() != "chunked":
+    if encodings and encodings[0].lower() != "chunked":
         raise Refusal(codes.FRAMING_INVALID)
 
 
@@ -91,13 +91,13 @@ def split_target(target: str) -> tuple[tuple[str, ...], str | None]:
     for seg in segments:
         if seg == "":
             raise Refusal(codes.PATH_EMPTY_SEGMENT)
-        if not SEGMENT_RE.match(seg):
+        if not SEGMENT_RE.fullmatch(seg):
             raise Refusal(codes.PATH_INVALID)
     return segments, (query if sep else None)
 
 
 def _decode_value(raw: str) -> str:
-    if not QUERY_VALUE_RAW_RE.match(raw):
+    if not QUERY_VALUE_RAW_RE.fullmatch(raw):
         raise Refusal(codes.QUERY_INVALID)
     out = bytearray()
     i = 0
@@ -126,7 +126,7 @@ def parse_query(raw: str) -> list[tuple[str, str]]:
     seen: set[str] = set()
     for part in raw.split("&"):
         name, sep, value = part.partition("=")
-        if not sep or not QUERY_NAME_RE.match(name) or value == "":
+        if not sep or not QUERY_NAME_RE.fullmatch(name) or value == "":
             raise Refusal(codes.QUERY_INVALID)
         if name in seen:
             raise Refusal(codes.QUERY_INVALID)
