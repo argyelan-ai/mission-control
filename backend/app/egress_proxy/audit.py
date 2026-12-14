@@ -4,7 +4,8 @@
   ``ts, id, workload, profile, profile_hash, upstream, rule, method, path,
   decision, reason``;
 - the **completion line**, written after: ``ts, id, status, bytes_in,
-  bytes_out, ms, reason``.
+  bytes_out, ms, reason`` (+ ``framing: "close"`` when the upstream answer
+  ended by closing the connection).
 - the **aggregate line** (socket proxy): a workload that refuses faster than
   its refusal budget gets one line per interval instead of one per refusal —
   ``ts, workload, event, count, reasons`` (code → count). Allow lines are
@@ -68,6 +69,12 @@ def decision_line(decision: Decision, workload: WorkloadPolicy, *, request_id: s
     })
 
 
+# ``framing: "close"`` on a completion line: the upstream answer had no length
+# and no chunking and ended when the upstream closed — a stream cut by the
+# upstream looks the same as a finished one. Absent for framed answers.
+COMPLETION_FRAMINGS = (None, "close")
+
+
 def completion_line(
     *,
     request_id: str,
@@ -77,10 +84,13 @@ def completion_line(
     ms: int,
     ts: str,
     reason: str | None = None,
+    framing: str | None = None,
 ) -> bytes:
     if reason is not None and reason not in codes.ALL_CODES:
         raise ValueError("audit reason must be a fixed code")
-    return _line({
+    if framing not in COMPLETION_FRAMINGS:
+        raise ValueError("audit framing must be a fixed value")
+    record = {
         "ts": _short(ts, TS_CAP),
         "id": _short(request_id, ID_CAP),
         "status": _count(status),
@@ -88,7 +98,10 @@ def completion_line(
         "bytes_out": _count(bytes_out),
         "ms": _count(ms),
         "reason": reason,
-    })
+    }
+    if framing is not None:
+        record["framing"] = framing
+    return _line(record)
 
 
 AGGREGATE_EVENT = "refusals_aggregated"

@@ -88,6 +88,13 @@ READ_SIZE = 64 * 1024
 MAX_UPSTREAM_HEAD = 64 * 1024
 BODY_REASON_PREFIX = "egress_body_"
 NO_BODY_STATUSES = frozenset({204, 304})
+# Upstreams whose HTTP/1.1 answer may end by closing the connection (no length,
+# no chunking — RFC 9112 §6.3 rule 8). Model servers stream SSE that way
+# (e.g. a BaseHTTP server: ``Connection: close`` and nothing else). MC's
+# backend always frames its answers, so a close-delimited MC answer stays a
+# protocol error: there a cut stream would only look complete.
+CLOSE_DELIMITED_UPSTREAMS = frozenset({"model"})
+CLOSE_FRAMING = "close"
 
 Connector = Callable[[str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
@@ -435,6 +442,7 @@ class _Exchange:
     bytes_out: int = 0
     reason: str = codes.OK
     body_slot: bool = False
+    framing: str | None = None  # "close": the upstream ended the body by closing
 
 
 @dataclass
@@ -939,12 +947,17 @@ class Guard:
                     ex.reason = codes.RESPONSE_CREDENTIAL_ECHO
                     await self._send_fixed(writer, ex, 502, codes.error_body(codes.RESPONSE_CREDENTIAL_ECHO))
                     return
-                upstream_names = {n.lower() for n, _ in answer.headers}
+                if event.http_version != b"1.1":
+                    raise _UpstreamProtocol  # an HTTP/1.0 answer
+                upstream_names = {n.lower() for n, _ in event.headers.raw_items()}
+                framed = bool(upstream_names & {b"content-length", b"transfer-encoding"})
                 no_body = answer.status in NO_BODY_STATUSES or plan.method == "HEAD"
-                if event.http_version != b"1.1" or (
-                        not no_body and not upstream_names & {"content-length", "transfer-encoding"}):
-                    # a close-delimited answer: a cut stream would look complete
-                    raise _UpstreamProtocol
+                if not framed and not no_body:
+                    # the body ends when the upstream closes: a cut stream looks
+                    # complete on the wire, so the completion line says so
+                    if plan.upstream not in CLOSE_DELIMITED_UPSTREAMS:
+                        raise _UpstreamProtocol
+                    ex.framing = CLOSE_FRAMING
                 if answer.status in NO_BODY_STATUSES:
                     # nothing follows the head: no length or chunking may claim otherwise
                     headers = [(n, v) for n, v in answer.headers
@@ -1118,6 +1131,6 @@ class Guard:
         try:
             self._write_line(completion_line(
                 request_id=ex.id, status=ex.status, bytes_in=ex.bytes_in, bytes_out=ex.bytes_out,
-                ms=int((time.monotonic() - ex.t0) * 1000), ts=_now(), reason=ex.reason))
+                ms=int((time.monotonic() - ex.t0) * 1000), ts=_now(), reason=ex.reason, framing=ex.framing))
         except Exception:  # noqa: BLE001
             oplog(self.log, "audit_unavailable")

@@ -39,7 +39,10 @@ from tests.egress_proxy_harness import (
     HOST,
     env_name,
     http_request,
+    parse_response,
+    profile_with,
     raw_answer,
+    read_all,
     short_tmp,
     world,
 )
@@ -548,7 +551,137 @@ def test_second_guard_process_exits_with_its_code(root, upstream_port):
     b"HTTP/1.0 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":",  # close-delimited, cut
     b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":",  # no framing at all
 ])
-async def test_close_delimited_upstream_answers_are_refused(answer):
+async def test_close_delimited_mc_answers_are_refused(answer):
     async with world(mc=raw_answer(lambda req: answer)) as w:
         resp = await w.get("/mc/health")
+        assert resp.status == 502 and resp.json() == {"error": codes.UPSTREAM_PROTOCOL}
+
+
+# A model server's streamed answer as it is on the wire (BaseHTTP-style SSE):
+# HTTP/1.1, ``Connection: close``, neither length nor chunking — the body ends
+# when the server closes (RFC 9112 §6.3 rule 8).
+BASEHTTP_SSE_HEAD = (b"HTTP/1.1 200 OK\r\nServer: BaseHTTP/0.6 Python/3.12.3\r\n"
+                     b"Date: Mon, 14 Dec 2026 10:00:00 GMT\r\nContent-Type: text/event-stream\r\n"
+                     b"Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
+
+
+def close_delimited(chunks, *, head=BASEHTTP_SSE_HEAD, gates=(), delay=0.0, stall_after=None):
+    async def h(req, r):
+        await r.raw(head)
+        for i, chunk in enumerate(chunks):
+            if stall_after is not None and i >= stall_after:
+                await asyncio.Event().wait()
+            await r.raw(chunk)
+            if i < len(gates):
+                await gates[i].wait()
+            elif delay:
+                await asyncio.sleep(delay)
+        req.finished = True  # then the stub closes: the end of the body
+    return h
+
+
+def _chat() -> bytes:
+    body = json.dumps({"messages": [{"role": "user", "content": "hi"}], "stream": True}).encode()
+    return http_request("POST", "/model/v1/chat/completions", [HOST, ("content-type", "application/json")], body)
+
+
+async def _completions(w) -> list[dict]:
+    await _eventually(lambda: any("status" in x for x in w.audit_lines()))
+    return [x for x in w.audit_lines() if "status" in x]
+
+
+async def test_close_delimited_model_stream_reaches_the_client_chunked_and_incrementally():
+    gates = [asyncio.Event(), asyncio.Event()]
+    chunks = [b"data: {\"choices\":[]}\n\n", b"data: two\n\n", b"data: [DONE]\n\n"]
+    async with world(model=close_delimited(chunks, gates=gates)) as w:
+        reader, writer = await w.open()
+        writer.write(_chat())
+        await writer.drain()
+        received = bytearray()
+        for i, chunk in enumerate(chunks):
+            async with asyncio.timeout(3):
+                while chunk not in received:
+                    data = await reader.read(65536)
+                    assert data, "connection closed early"
+                    received += data
+            if i < len(gates):
+                assert not w.model.requests[0].finished
+                gates[i].set()
+        received += await read_all(reader, 3)
+        writer.close()
+        resp = parse_response(bytes(received), "POST")
+        assert resp.status == 200 and resp.complete
+        assert resp.body == b"".join(chunks)
+        headers = dict(resp.headers)
+        assert headers["transfer-encoding"] == "chunked" and "content-length" not in headers
+        assert headers["content-type"] == "text/event-stream"
+        (done,) = await _completions(w)
+        assert done["reason"] == codes.OK and done["framing"] == "close"
+        assert done["bytes_out"] == len(b"".join(chunks))
+
+
+async def test_framed_answers_carry_no_framing_field():
+    async with world() as w:
+        assert (await w.get("/mc/health")).status == 200
+        (done,) = await _completions(w)
+        assert "framing" not in done
+
+
+async def test_close_delimited_stream_cut_midway_is_visible_in_the_audit():
+    # the server dies after one event: on the wire that looks like the end
+    async with world(model=close_delimited([b"data: {\"choices\":[]}\n\n"])) as w:
+        resp = await w.send(_chat(), method="POST")
+        assert resp.status == 200 and resp.body == b"data: {\"choices\":[]}\n\n"
+        (done,) = await _completions(w)
+        assert done["framing"] == "close"  # the record says: ended by close, may be cut
+
+
+@pytest.mark.parametrize("split", [3, 7, 12])
+async def test_token_split_across_the_close_boundary_is_cut(split):
+    token = "tok-vector-workload"
+    chunks = [b"data: x\n\n", b"data: " + token[:split].encode(), token[split:].encode()]
+    async with world(model=close_delimited(chunks, delay=0.05)) as w:
+        resp = await w.send(_chat(), method="POST")
+        assert w.tokens["vector-workload"] == token
+        assert resp.status == 200 and not resp.complete
+        assert token.encode() not in resp.raw
+        (done,) = await _completions(w)
+        assert done["reason"] == codes.RESPONSE_CREDENTIAL_ECHO
+
+
+async def test_a_token_prefix_at_the_close_is_released_intact():
+    chunks = [b"data: x\n\n", b"data: tok-vector"]
+    async with world(model=close_delimited(chunks, delay=0.05)) as w:
+        resp = await w.send(_chat(), method="POST")
+        assert resp.status == 200 and resp.complete and resp.body == b"".join(chunks)
+
+
+async def test_close_delimited_stream_keeps_the_size_cap():
+    loader = profile_with(lambda doc: doc["upstreams"]["model"]["limits"].update(max_response_body=1000))
+    async with world(profile_loader=loader, model=close_delimited([b"y" * 400] * 5)) as w:
+        resp = await w.send(_chat(), method="POST")
+        assert resp.status == 200 and not resp.complete and len(resp.body) <= 1000
+        (done,) = await _completions(w)
+        assert done["reason"] == codes.RESPONSE_TOO_LARGE
+
+
+async def test_close_delimited_stream_keeps_the_idle_timeout():
+    loader = profile_with(lambda doc: doc["upstreams"]["model"]["limits"].update(idle_timeout_s=1))
+    async with world(profile_loader=loader, model=close_delimited([b"data: a\n\n", b"data: b\n\n"],
+                                                                  stall_after=1)) as w:
+        start = asyncio.get_running_loop().time()
+        resp = await w.send(_chat(), method="POST")
+        assert asyncio.get_running_loop().time() - start < 3
+        assert resp.status == 200 and not resp.complete
+        (done,) = await _completions(w)
+        assert done["reason"] == codes.UPSTREAM_TIMEOUT
+
+
+@pytest.mark.parametrize("head", [
+    BASEHTTP_SSE_HEAD.replace(b"HTTP/1.1", b"HTTP/1.0"),
+    b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: gzip\r\n\r\n",
+])
+async def test_model_answers_with_other_framing_are_still_refused(head):
+    async with world(model=close_delimited([b"data: a\n\n"], head=head)) as w:
+        resp = await w.send(_chat(), method="POST")
         assert resp.status == 502 and resp.json() == {"error": codes.UPSTREAM_PROTOCOL}
