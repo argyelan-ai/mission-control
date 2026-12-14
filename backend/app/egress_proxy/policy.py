@@ -104,6 +104,12 @@ def _audit_path(target: str) -> str:
     return target.split("?", 1)[0].split("#", 1)[0]
 
 
+def _audit_method(method: object) -> str:
+    """The method as the audit line may show it; ``?`` for anything odd."""
+    m = method if isinstance(method, str) else ""
+    return m if m.isascii() and m.isalpha() and len(m) <= 16 else "?"
+
+
 def _refuse(code: str, workload: WorkloadPolicy, method: str, path: str,
             upstream: str | None = None, rule: str | None = None) -> Decision:
     return Decision(decision=REFUSE, status=codes.REFUSAL_STATUS[code], reason=code,
@@ -131,9 +137,7 @@ def decide(request: Request, workload: WorkloadPolicy) -> Decision:
     try:
         return _decide(request, workload)
     except Exception:  # noqa: BLE001 - fail closed on any bug, never forward
-        method = request.method if isinstance(request.method, str) else ""
-        audit_method = method if method.isascii() and method.isalpha() and len(method) <= 16 else "?"
-        return _refuse(codes.INTERNAL_ERROR, workload, audit_method, _audit_path(request.target))
+        return _refuse(codes.INTERNAL_ERROR, workload, _audit_method(request.method), _audit_path(request.target))
 
 
 def _body_bytes(body: object) -> bytes:
@@ -146,7 +150,7 @@ def _body_bytes(body: object) -> bytes:
 
 def _decide(request: Request, workload: WorkloadPolicy) -> Decision:
     method = request.method if isinstance(request.method, str) else ""
-    audit_method = method if method.isascii() and method.isalpha() and len(method) <= 16 else "?"
+    audit_method = _audit_method(method)
     path = _audit_path(request.target)
     upstream: str | None = None
     rule: Rule | None = None
@@ -217,6 +221,17 @@ def _decide(request: Request, workload: WorkloadPolicy) -> Decision:
     except Refusal as exc:
         return _refuse(exc.code, workload, audit_method, path, upstream,
                        rule.rule_id if rule is not None else None)
+
+
+def refusal(code: str, workload: WorkloadPolicy, method: object = "", target: object = "", *,
+            upstream: str | None = None, rule: str | None = None) -> Decision:
+    """A refusal the socket proxy decides itself, around ``decide()``: a
+    request the HTTP library could not read, a body over the limit before it
+    is read, a full concurrency slot. Same audit form as a ``decide()``
+    refusal: fixed code, sanitised method, path without query."""
+    if code not in codes.REFUSAL_STATUS:
+        raise ValueError("not a refusal code")
+    return _refuse(code, workload, _audit_method(method), _audit_path(target), upstream, rule)
 
 
 def request_body_limit(target: str, workload: WorkloadPolicy) -> int:

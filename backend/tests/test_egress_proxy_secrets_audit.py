@@ -260,6 +260,14 @@ def test_completion_line_shape():
     assert rec["reason"] == codes.RESPONSE_TOO_LARGE
 
 
+def test_completion_line_framing_is_a_fixed_value_or_absent():
+    rec = json.loads(completion_line(request_id="r", status=200, bytes_in=1, bytes_out=2, ms=3, ts="t",
+                                     framing="close"))
+    assert rec["framing"] == "close"
+    with pytest.raises(ValueError):
+        completion_line(request_id="r", status=200, bytes_in=1, bytes_out=1, ms=1, ts="t", framing="chunked")
+
+
 def test_completion_line_refuses_free_text_reason_and_bad_numbers():
     with pytest.raises(ValueError):
         completion_line(request_id="r", status=200, bytes_in=1, bytes_out=1, ms=1, ts="t", reason="free text")
