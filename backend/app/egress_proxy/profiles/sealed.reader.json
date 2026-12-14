@@ -1,0 +1,33 @@
+{
+  "id": "sealed.reader",
+  "v": 1,
+  "upstreams": {
+    "mc": {
+      "rules": [
+        {"method": "GET", "path": "/health"},
+        {"method": "GET", "path": "/api/v1/agent/me"},
+        {"method": "GET", "path": "/api/v1/agent/boards/{id}/tasks", "query": ["status"]}
+      ],
+      "limits": {
+        "concurrent": 8,
+        "max_request_body": 0,
+        "max_response_body": 8388608,
+        "idle_timeout_s": 30,
+        "total_timeout_s": 30
+      }
+    },
+    "model": {
+      "rules": [
+        {"method": "POST", "path": "/v1/chat/completions", "stream": true, "body": "openai.text_only"},
+        {"method": "GET", "path": "/v1/models"}
+      ],
+      "limits": {
+        "concurrent": 2,
+        "max_request_body": 16777216,
+        "max_response_body": null,
+        "idle_timeout_s": 3600,
+        "total_timeout_s": 3600
+      }
+    }
+  }
+}

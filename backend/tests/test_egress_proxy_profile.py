@@ -1,0 +1,250 @@
+"""ADR-114 PR B — profiles are reviewed data with a content hash.
+
+- the loader refuses anything that is not plain method + exact path (+ a
+  ``{name}`` segment), so a wildcard, a prefix or a regular expression
+  cannot be written into a profile;
+- ``sealed.reader`` is pinned route by route: MC is GET-only without the
+  heartbeat, the model side is chat completions (text rule) and the model
+  list;
+- parity: every MC route of the profile is in the sealed route allowlist and
+  exists as a GET route of the backend.
+"""
+from __future__ import annotations
+
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from app.egress_proxy.profile import (
+    FORBIDDEN_QUERY_PARAMS,
+    PROFILES_DIR,
+    ProfileError,
+    available_profiles,
+    load_profile,
+    parse_profile,
+    profile_hash,
+)
+
+BACKEND = Path(__file__).resolve().parents[1]
+RAW = (PROFILES_DIR / "sealed.reader.json").read_bytes()
+BASE = json.loads(RAW)
+
+
+def _with(mutate) -> bytes:
+    doc = copy.deepcopy(BASE)
+    mutate(doc)
+    return json.dumps(doc).encode()
+
+
+def _mc_rules(doc):
+    return doc["upstreams"]["mc"]["rules"]
+
+
+# ── hash ───────────────────────────────────────────────────────────────
+
+
+def test_hash_is_sha256_of_the_file_bytes():
+    profile = load_profile("sealed.reader")
+    assert profile.hash == hashlib.sha256(RAW).hexdigest() == profile_hash(RAW)
+
+
+def test_one_changed_byte_changes_the_hash():
+    assert profile_hash(RAW + b" ") != profile_hash(RAW)
+
+
+def test_profile_id_must_match_the_file_name(tmp_path, monkeypatch):
+    import app.egress_proxy.profile as prof
+
+    (tmp_path / "other.json").write_bytes(RAW)
+    monkeypatch.setattr(prof, "PROFILES_DIR", tmp_path)
+    with pytest.raises(ProfileError):
+        prof.load_profile("other")
+
+
+@pytest.mark.parametrize("bad_id", ["../sealed.reader", "sealed/reader", "", "Sealed.Reader", "x" * 65])
+def test_unknown_or_odd_profile_ids_refused(bad_id):
+    with pytest.raises(ProfileError):
+        load_profile(bad_id)
+
+
+def test_available_profiles_is_exactly_sealed_reader():
+    assert available_profiles() == ["sealed.reader"]
+
+
+# ── sealed.reader pinned ───────────────────────────────────────────────
+
+
+def test_sealed_reader_routes_are_exactly_the_reviewed_ones():
+    profile = load_profile("sealed.reader")
+    got = {
+        upstream: [(r.method, r.path, sorted(r.query), r.stream, r.body) for r in pol.rules]
+        for upstream, pol in profile.upstreams.items()
+    }
+    assert got == {
+        "mc": [
+            ("GET", "/health", [], False, None),
+            ("GET", "/api/v1/agent/me", [], False, None),
+            ("GET", "/api/v1/agent/boards/{id}/tasks", ["status"], False, None),
+        ],
+        "model": [
+            ("POST", "/v1/chat/completions", [], True, "openai.text_only"),
+            ("GET", "/v1/models", [], False, None),
+        ],
+    }
+
+
+def test_sealed_reader_mc_side_is_read_only_and_has_no_heartbeat():
+    profile = load_profile("sealed.reader")
+    for rule in profile.upstreams["mc"].rules:
+        assert rule.method == "GET"
+        assert "heartbeat" not in rule.path
+    assert profile.upstreams["mc"].limits.max_request_body == 0
+
+
+def test_sealed_reader_limits():
+    profile = load_profile("sealed.reader")
+    mc, model = profile.upstreams["mc"].limits, profile.upstreams["model"].limits
+    assert (mc.concurrent, mc.max_request_body, mc.max_response_body, mc.idle_timeout_s, mc.total_timeout_s) == (
+        8, 0, 8 * 1024 * 1024, 30, 30)
+    assert (model.concurrent, model.max_request_body, model.max_response_body) == (2, 16 * 1024 * 1024, None)
+
+
+def test_model_idle_timeout_equals_the_harness_stream_idle_limit():
+    """ADR-114 §5: a shorter guard timeout would cut long prompts the harness
+    still waits for. Read from harness_compat's source text (no import: the
+    guard must not depend on it, and this keeps the test light)."""
+    src = (BACKEND / "app" / "services" / "harness_compat.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    value = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if isinstance(k, ast.Constant) and k.value == "PI_STREAM_IDLE_TIMEOUT_MS":
+                    value = v.value
+    assert value is not None
+    assert load_profile("sealed.reader").upstreams["model"].limits.idle_timeout_s * 1000 == int(value)
+
+
+# ── the loader refuses what is not plain data ─────────────────────────
+
+
+@pytest.mark.parametrize("path", [
+    "*", "/api/*", "/api/v1/agent/**", "/api/v1/agent/.*", "/api/v1/agent/(me|boards)",
+    "/api/v1/agent/me/", "api/v1/agent/me", "/api//me", "/api/../me", "/api/./me",
+    "/api/%2e%2e/me", "/api/v1/agent/me?x=1", "/api/{}", "/api/{id", "/api/{a b}",
+    "/api/{id}{x}", "/api/x{id}", "/api/v1/agent/me#x", "/",
+])
+def test_wildcards_patterns_and_prefixes_refused(path):
+    raw = _with(lambda d: _mc_rules(d).append({"method": "GET", "path": path}))
+    with pytest.raises(ProfileError):
+        parse_profile(raw)
+
+
+@pytest.mark.parametrize("param", sorted(FORBIDDEN_QUERY_PARAMS))
+def test_credential_query_params_cannot_be_allowed(param):
+    raw = _with(lambda d: _mc_rules(d)[1].update({"query": [param]}))
+    with pytest.raises(ProfileError):
+        parse_profile(raw)
+
+
+def test_forbidden_query_params_include_token_and_ticket():
+    assert {"token", "ticket"} <= FORBIDDEN_QUERY_PARAMS
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: d.update({"extra": 1}),
+    lambda d: d.update({"v": 2}),
+    lambda d: d.update({"v": True}),
+    lambda d: d["upstreams"].update({"web": d["upstreams"]["mc"]}),
+    lambda d: d["upstreams"].pop("mc"),
+    lambda d: _mc_rules(d).append({"method": "CONNECT", "path": "/x"}),
+    lambda d: _mc_rules(d).append({"method": "get", "path": "/x"}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/health"}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/api/v1/agent/{x}"}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/x", "body": "nope"}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/x", "extra": 1}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/x", "query": ["a", "a"]}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/x", "query": ["a-b"]}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/x", "query": "status"}),
+    lambda d: _mc_rules(d).append({"method": "GET", "path": "/x", "stream": "yes"}),
+    lambda d: d["upstreams"]["mc"]["limits"].pop("concurrent"),
+    lambda d: d["upstreams"]["mc"]["limits"].update({"requests_per_minute": 10}),
+    lambda d: d["upstreams"]["mc"]["limits"].update({"concurrent": 0}),
+    lambda d: d["upstreams"]["mc"]["limits"].update({"max_request_body": -1}),
+    lambda d: d["upstreams"]["mc"]["limits"].update({"idle_timeout_s": True}),
+    lambda d: d["upstreams"]["mc"].update({"host": "203.0.113.9"}),
+])
+def test_malformed_profiles_refused(mutate):
+    with pytest.raises(ProfileError):
+        parse_profile(_with(mutate))
+
+
+def test_profile_with_duplicate_keys_refused():
+    raw = RAW.replace(b'"v": 1,', b'"v": 1, "v": 1,', 1)
+    assert raw != RAW
+    with pytest.raises(ProfileError):
+        parse_profile(raw)
+
+
+def test_profile_error_carries_no_profile_text():
+    raw = _with(lambda d: _mc_rules(d).append({"method": "GET", "path": "/secret-looking-path*"}))
+    with pytest.raises(ProfileError) as exc:
+        parse_profile(raw)
+    assert "secret-looking-path" not in str(exc.value)
+
+
+# ── parity with the sealed route allowlist and the backend ─────────────
+
+# Placeholder until ADR-110 lands its checked-in sealed route allowlist; then
+# this list is replaced by an import of that allowlist (ADR-114 §5: the MC
+# rule list is not a second truth).
+SEALED_ROUTE_ALLOWLIST_PLACEHOLDER = frozenset({
+    ("GET", "/health"),
+    ("GET", "/api/v1/agent/me"),
+    ("GET", "/api/v1/agent/boards/{id}/tasks"),
+})
+
+
+def _norm(path: str) -> str:
+    return "/".join("{}" if s.startswith("{") else s for s in path.split("/"))
+
+
+def test_profile_mc_routes_are_within_the_sealed_route_allowlist():
+    allowed = {(m, _norm(p)) for m, p in SEALED_ROUTE_ALLOWLIST_PLACEHOLDER}
+    for rule in load_profile("sealed.reader").upstreams["mc"].rules:
+        assert (rule.method, _norm(rule.path)) in allowed, rule.rule_id
+
+
+def _backend_get_routes() -> set[str]:
+    """Every ``@router.get(...)`` path joined with its router prefix, read
+    from the router sources (no app import: no database needed)."""
+    routes: set[str] = set()
+    for path in sorted((BACKEND / "app" / "routers").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        prefix = ""
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                    and getattr(node.value.func, "id", None) == "APIRouter"
+                    and any(getattr(t, "id", None) == "router" for t in node.targets)):
+                for kw in node.value.keywords:
+                    if kw.arg == "prefix" and isinstance(kw.value, ast.Constant):
+                        prefix = kw.value.value
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in node.decorator_list:
+                    if (isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute)
+                            and dec.func.attr == "get" and getattr(dec.func.value, "id", None) == "router"
+                            and dec.args and isinstance(dec.args[0], ast.Constant)):
+                        routes.add(_norm(prefix + dec.args[0].value))
+    return routes
+
+
+def test_profile_mc_routes_exist_as_backend_get_routes():
+    routes = _backend_get_routes()
+    assert "/api/v1/agent/me" in routes  # the scan itself works
+    for rule in load_profile("sealed.reader").upstreams["mc"].rules:
+        assert _norm(rule.path) in routes, rule.rule_id
