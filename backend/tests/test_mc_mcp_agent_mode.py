@@ -36,7 +36,36 @@ OPERATOR_ONLY = {
     "mc_restart_worker",
     "mc_logs",
     "mc_system_status",
+    "mc_bridge_status",  # ADR-114 §9: host queue view, not for agents
 }
+
+# ADR-114 §9/§10 PR A: the exact tool list a plain agent (no worker flag, no
+# guest session) sees. Enumerate, do not list: a new tool — or an operator
+# tool that loses its gate — changes this set and fails the test, so every
+# addition to what an agent can call is a deliberate edit here.
+AGENT_TOOLS = frozenset({
+    "ext_request",
+    "ext_status",
+    "mc_agents",
+    "mc_box_status",
+    "mc_checklist",
+    "mc_checklist_add",
+    "mc_checklist_done",
+    "mc_get_deliverables",
+    "mc_get_project",
+    "mc_inbox",
+    "mc_msg",
+    "mc_patch_task",
+    "mc_register_deliverable",
+    "mc_send",
+    "mc_task_detail",
+    "mc_tasks",
+    "mc_vault_read",
+    "mc_vault_search",
+    "mc_vault_write",
+    "mc_who",
+    "web_search",
+})
 
 
 def _load(tmp_path: Path):
@@ -219,6 +248,33 @@ def test_agent_mode_via_env_file_hides_operator_only_tools(agent_mod_via_env_fil
 
 def test_operator_mode_offers_every_tool(operator_mod):
     assert OPERATOR_ONLY <= _tool_names(operator_mod)
+
+
+@pytest.fixture
+def plain_agent_mod(monkeypatch, tmp_path):
+    """Agent mode with no worker flag and no guest session file — the base
+    tool list every agent gets."""
+    monkeypatch.setenv("MC_AGENT_TOKEN", AGENT_TOKEN)
+    for var in ("MC_AGENT_ENV_FILE", "MC_MCP_WORKER", "MC_COMMS_SESSION_FILE"):
+        monkeypatch.delenv(var, raising=False)
+    return _load(tmp_path)
+
+
+def test_agent_mode_tool_list_is_exactly_the_agent_set(plain_agent_mod):
+    names = _tool_names(plain_agent_mod)
+    assert names == AGENT_TOOLS, (
+        f"agent tool list changed — unexpected: {sorted(names - AGENT_TOOLS)}, "
+        f"missing: {sorted(AGENT_TOOLS - names)}"
+    )
+    assert not (names & OPERATOR_ONLY)
+
+
+def test_agent_mode_hides_mc_bridge_status(plain_agent_mod):
+    assert "mc_bridge_status" not in _tool_names(plain_agent_mod)
+
+
+def test_operator_mode_keeps_mc_bridge_status(operator_mod):
+    assert "mc_bridge_status" in _tool_names(operator_mod)
 
 
 def _assert_no_operator_secret(mod):
