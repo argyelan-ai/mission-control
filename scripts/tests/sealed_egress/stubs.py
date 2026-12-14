@@ -1,7 +1,9 @@
 """Stub upstreams for the sealed-egress CI job (ADR-114 PR D).
 
-Port 8000 — a stub MC backend: ``/health`` and ``/api/v1/agent/me`` (which
-reports the place as sealed), framed with Content-Length like the backend.
+Port 8000 — a stub MC backend: ``/health``, ``/api/v1/agent/me`` (which
+reports the place as sealed) and the other parameter-free GET routes of the
+profile that the seal check calls (box status, install requests), framed
+with Content-Length like the backend.
 
 Port 8001 — a stub model server shaped like the real one: a BaseHTTP
 server answering ``HTTP/1.1`` with ``Connection: close`` and **no**
@@ -63,6 +65,10 @@ class MC(_Base):
             self._json(200, {"status": "ok"})
         elif self.path == "/api/v1/agent/me":
             self._json(200, {"name": "probe", "sealed": True})
+        elif self.path == "/api/v1/agent/boxes/status":
+            self._json(200, {"boxes": [], "generated_at": "2026-12-15T00:00:00Z"})
+        elif self.path == "/api/v1/agent/install-requests":
+            self._json(200, {"requests": []})
         else:
             self._json(404, {"detail": "not found"})
 
