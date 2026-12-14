@@ -268,7 +268,9 @@ def _value(key: str, value: Any) -> Any:
         if not _is_int(value) or value < 1:
             raise _invalid()
         return value
-    raise BodyRefused(codes.BODY_UNKNOWN_KEY)  # pragma: no cover - guarded by the allow-list
+    # Unreachable: every key of TOP_LEVEL_KEYS has a branch above, and the
+    # caller refuses keys outside it (the one allow-list check).
+    raise AssertionError("TOP_LEVEL_KEYS and the validators disagree")
 
 
 def openai_text_only(body: bytes, *, model: str) -> bytes:
@@ -283,7 +285,6 @@ def _openai_text_only(body: bytes, *, model: str) -> FilteredBody:
         raise BodyRefused(exc.code) from None
     if not isinstance(doc, dict):
         raise _invalid()
-    _only_keys(doc, TOP_LEVEL_KEYS)
     if "model" in doc and not isinstance(doc["model"], str):
         raise _invalid()
     if "messages" not in doc:
@@ -292,6 +293,8 @@ def _openai_text_only(body: bytes, *, model: str) -> FilteredBody:
     for key, value in doc.items():
         if key == "model":
             continue
+        if key not in TOP_LEVEL_KEYS:
+            raise BodyRefused(codes.BODY_UNKNOWN_KEY)
         out[key] = _value(key, value)
     return FilteredBody(body=dumps_canonical(out), stream=out.get("stream") is True)
 
