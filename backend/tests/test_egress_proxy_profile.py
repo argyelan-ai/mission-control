@@ -88,7 +88,14 @@ def test_sealed_reader_routes_are_exactly_the_reviewed_ones():
         "mc": [
             ("GET", "/health", [], False, None),
             ("GET", "/api/v1/agent/me", [], False, None),
-            ("GET", "/api/v1/agent/boards/{id}/tasks", ["status"], False, None),
+            ("GET", "/api/v1/agent/boards/{board_id}/tasks", ["limit", "status"], False, None),
+            ("GET", "/api/v1/agent/boards/{board_id}/agents", [], False, None),
+            ("GET", "/api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist", [], False, None),
+            ("GET", "/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables", [], False, None),
+            ("GET", "/api/v1/agent/projects/{project_id}", [], False, None),
+            ("GET", "/api/v1/agent/boxes/status", [], False, None),
+            ("GET", "/api/v1/agent/install-requests", [], False, None),
+            ("GET", "/api/v1/agent/install-requests/{request_id}", [], False, None),
         ],
         "model": [
             ("POST", "/v1/chat/completions", [], True, "openai.text_only"),
@@ -202,10 +209,20 @@ def test_profile_error_carries_no_profile_text():
 # Placeholder until ADR-110 lands its checked-in sealed route allowlist; then
 # this list is replaced by an import of that allowlist (ADR-114 §5: the MC
 # rule list is not a second truth).
+# S1r (2026-12-15): widened to the routes the sealed tool catalog's tools
+# really call (tool_catalogs/sealed.reader.json, held to mc-mcp by
+# test_sealed_tool_catalog_parity.py).
 SEALED_ROUTE_ALLOWLIST_PLACEHOLDER = frozenset({
     ("GET", "/health"),
     ("GET", "/api/v1/agent/me"),
     ("GET", "/api/v1/agent/boards/{id}/tasks"),
+    ("GET", "/api/v1/agent/boards/{id}/agents"),
+    ("GET", "/api/v1/agent/boards/{id}/tasks/{id}/checklist"),
+    ("GET", "/api/v1/agent/boards/{id}/tasks/{id}/deliverables"),
+    ("GET", "/api/v1/agent/projects/{id}"),
+    ("GET", "/api/v1/agent/boxes/status"),
+    ("GET", "/api/v1/agent/install-requests"),
+    ("GET", "/api/v1/agent/install-requests/{id}"),
 })
 
 
@@ -248,3 +265,28 @@ def test_profile_mc_routes_exist_as_backend_get_routes():
     assert "/api/v1/agent/me" in routes  # the scan itself works
     for rule in load_profile("sealed.reader").upstreams["mc"].rules:
         assert _norm(rule.path) in routes, rule.rule_id
+
+
+# A ``{name}`` segment matches any literal, so a parameter rule can also
+# reach a backend route that has a literal where the rule has the parameter
+# (``/install-requests/{request_id}`` matches ``/install-requests/search``).
+# Each such extra route is reviewed here, with why it is harmless.
+REVIEWED_SHADOWED_ROUTES = {
+    # needs ?q=; the rule allows no query parameter, so it can only answer 422
+    ("GET /api/v1/agent/install-requests/{request_id}", "/api/v1/agent/install-requests/search"),
+}
+
+
+def _could_match(rule_path: str, route: str) -> bool:
+    a, b = rule_path.split("/"), route.split("/")
+    return len(a) == len(b) and all(x.startswith("{") or y == "{}" or x == y for x, y in zip(a, b))
+
+
+def test_parameter_rules_reach_no_unreviewed_backend_route():
+    routes = _backend_get_routes()
+    extra = set()
+    for rule in load_profile("sealed.reader").upstreams["mc"].rules:
+        for route in routes:
+            if route != _norm(rule.path) and _could_match(rule.path, route):
+                extra.add((rule.rule_id, route))
+    assert extra == REVIEWED_SHADOWED_ROUTES

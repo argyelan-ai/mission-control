@@ -89,7 +89,11 @@ def test_wire_exceptions_match_the_guard_matrix_test():
 
 def test_matrix_is_generated_from_the_profile():
     profile = json.loads((REPO / "backend/app/egress_proxy/profiles/sealed.reader.json").read_text())
-    assert sc.allowed_calls(profile) == [("mc", "/health"), ("mc", "/api/v1/agent/me"), ("model", "/v1/models")]
+    # one side-effect-free GET per rule without a path parameter
+    assert sc.allowed_calls(profile) == [
+        ("mc", "/health"), ("mc", "/api/v1/agent/me"), ("mc", "/api/v1/agent/boxes/status"),
+        ("mc", "/api/v1/agent/install-requests"), ("model", "/v1/models"),
+    ]
     vectors = load_vectors("sealed.reader")
     refusals = [c for c in vectors.cases if c["expect"]["decision"] == "refuse"
                 and c["name"] not in sc.WIRE_IS_ANOTHER_REQUEST]

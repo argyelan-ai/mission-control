@@ -109,13 +109,45 @@ END_SERVICES = "  # <<< mc-sealed services <<<"
 BEGIN_VOLUMES = "  # >>> mc-sealed volumes (generated, ADR-114) — do not edit >>>"
 END_VOLUMES = "  # <<< mc-sealed volumes <<<"
 
-# Environment names that would carry a credential into a sealed container
-# (MC tokens, provider keys, OAuth, passwords). Image-own names such as a base
-# image's ``GPG_KEY`` (a public signing key id) do not match.
-_CREDENTIAL_NAME_RE = re.compile(
-    r"TOKEN|API_?KEY|ACCESS_?KEY|SECRET|PASSW|CREDENTIAL|OAUTH|AUTHORIZATION|COOKIE|^MC_MODEL_KEY",
+# Environment names that would carry a credential into a sealed container.
+# Precise, not a substring search (S1r 2026-12-15: ``TOKEN`` anywhere in the
+# name refused ``OMP_MAX_TOKENS``, a token *count*, so a sealed omp place could
+# not set its output limit):
+# - the guard's reserved prefixes ``MC_TOKEN_`` / ``MC_MODEL_KEY_`` (and
+#   ``MC_TOKEN`` itself);
+# - known secret names that do not follow the word rule below;
+# - a credential word as a whole ``_``-separated part of the name: ``TOKEN``
+#   (``GH_TOKEN``, ``CLAUDE_CODE_OAUTH_TOKEN``), ``SECRET``, ``PASSWORD``,
+#   ``APIKEY``/``API_KEY``, ``ACCESS_KEY``, ``PRIVATE_KEY``, ``CREDENTIAL``,
+#   ``OAUTH``, ``AUTHORIZATION``, ``COOKIE``, ... ``TOKENS`` (a count, as in
+#   ``OMP_MAX_TOKENS``) is not ``TOKEN``. Image-own names such as a base
+#   image's ``GPG_KEY`` (a public signing key id) do not match.
+_RESERVED_CREDENTIAL_PREFIXES = ("MC_TOKEN_", "MC_MODEL_KEY_")
+_KNOWN_CREDENTIAL_NAMES = frozenset({
+    "MC_TOKEN", "MC_MODEL_KEY", "MC_AGENT_TOKEN", "MC_AGENT_ENV_FILE", "MC_COMMS_SESSION_FILE",
+    "CLI_BRIDGE_TOKEN", "CLI_BRIDGE_TOKEN_FILE", "LOCAL_AUTH_TOKEN",
+    "JWT_SECRET_KEY", "SECRETS_ENCRYPTION_KEY", "INTERNAL_BOOTSTRAP_SECRET",
+    "DB_PASSWORD", "DATABASE_URL", "REDIS_URL", "DOCKER_HOST", "SSH_AUTH_SOCK",
+    "GH_TOKEN", "GITHUB_TOKEN", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN",
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+    "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "NPM_TOKEN", "PYPI_TOKEN",
+})
+_CREDENTIAL_WORD_RE = re.compile(
+    r"(?:^|_)(?:TOKEN|SECRETS?|PASSWORDS?|PASSWD|PASSPHRASE|APIKEYS?|API_KEYS?|ACCESS_KEYS?|ACCESSKEY"
+    r"|PRIVATE_KEY|SECRET_KEY|CREDENTIALS?|OAUTH|AUTHORIZATION|COOKIES?|BEARER|PAT)(?:_|$)",
     re.I,
 )
+
+
+def is_credential_name(name: str) -> bool:
+    """True when an environment variable name carries a credential."""
+    upper = name.upper()
+    return (
+        upper.startswith(_RESERVED_CREDENTIAL_PREFIXES)
+        or upper in _KNOWN_CREDENTIAL_NAMES
+        or _CREDENTIAL_WORD_RE.search(upper) is not None
+    )
+
 _ENV_NAME_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 _IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/:@${}+-]{0,254}", re.I)
 _USER_RE = re.compile(r"(?P<uid>[0-9]{1,10})(?::(?P<gid>[0-9]{1,10}))?")
@@ -228,7 +260,7 @@ def _validate(w: SealedWorkload) -> None:
     for key, value in w.environment.items():
         if not _ENV_NAME_RE.fullmatch(key) or not isinstance(value, str) or "\n" in value:
             raise SealedRenderError("environment_invalid")
-        if key in _fixed_environment(w.slug, "0" * 64) or _CREDENTIAL_NAME_RE.search(key):
+        if key in _fixed_environment(w.slug, "0" * 64) or is_credential_name(key):
             raise SealedRenderError("environment_credential_refused")
         if "${" in value or "$" in value:
             raise SealedRenderError("environment_interpolation_refused")
@@ -267,6 +299,9 @@ def _fixed_environment(slug: str, profile_hash: str) -> dict[str, str]:
         # Tools that insist on a token get the placeholder; the guard drops it
         # and attaches the real credential (§5).
         "MC_TOKEN": PLACEHOLDER_TOKEN,
+        # mc-mcp's agent mode reads MC_AGENT_TOKEN (scripts/mc-mcp.py); without
+        # it the tools would not run as an agent at all (S1r).
+        "MC_AGENT_TOKEN": PLACEHOLDER_TOKEN,
         "OPENAI_API_KEY": PLACEHOLDER_TOKEN,
         "MC_SEAL_WORKLOAD": slug,
         "MC_SEAL_PROFILE": PROFILE_ID,
@@ -596,7 +631,7 @@ def check_sealed_service_config(name: str, svc: Mapping[str, Any]) -> list[str]:
         elif e["source"].startswith(EGRESS_VOLUME_PREFIX) and e["source"] != egress_volume(slug):
             v.append(f"{name}: foreign_egress_volume")
     for key, value in _env_dict(svc).items():
-        if _CREDENTIAL_NAME_RE.search(key) and value != PLACEHOLDER_TOKEN and key != "MC_SEAL_PROFILE_HASH":
+        if is_credential_name(key) and value != PLACEHOLDER_TOKEN:
             v.append(f"{name}: credential_in_environment:{key}")
     labels = svc.get("labels") or {}
     if isinstance(labels, list):
@@ -703,7 +738,7 @@ def check_sealed_inspect(inspect: Mapping[str, Any], slug: str) -> list[str]:
         v.append("seal_label_missing")
     for entry in config.get("Env") or []:
         key, _, value = entry.partition("=")
-        if _CREDENTIAL_NAME_RE.search(key) and value != PLACEHOLDER_TOKEN and key != "MC_SEAL_PROFILE_HASH":
+        if is_credential_name(key) and value != PLACEHOLDER_TOKEN:
             v.append(f"credential_in_environment:{key}")
     return sorted(set(v))
 

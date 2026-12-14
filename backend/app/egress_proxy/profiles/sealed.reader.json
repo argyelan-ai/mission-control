@@ -6,7 +6,14 @@
       "rules": [
         {"method": "GET", "path": "/health"},
         {"method": "GET", "path": "/api/v1/agent/me"},
-        {"method": "GET", "path": "/api/v1/agent/boards/{id}/tasks", "query": ["status"]}
+        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/tasks", "query": ["limit", "status"]},
+        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/agents"},
+        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist"},
+        {"method": "GET", "path": "/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables"},
+        {"method": "GET", "path": "/api/v1/agent/projects/{project_id}"},
+        {"method": "GET", "path": "/api/v1/agent/boxes/status"},
+        {"method": "GET", "path": "/api/v1/agent/install-requests"},
+        {"method": "GET", "path": "/api/v1/agent/install-requests/{request_id}"}
       ],
       "limits": {
         "concurrent": 8,
