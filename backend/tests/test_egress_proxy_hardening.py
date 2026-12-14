@@ -86,7 +86,7 @@ def test_binding_hash_with_trailing_newline_refused():
         build_workload(b, {ENV_NAME: "tok"})
 
 
-@pytest.mark.parametrize("value", ["tok\n", "tok\r\n", "tok x", "tök"])
+@pytest.mark.parametrize("value", ["tok\n", "tok\r\n", "tok x", "t\u00e9k"])
 def test_credential_must_be_one_printable_token(value):
     with pytest.raises(BindingError) as exc:
         build_workload(VECTORS.binding, {ENV_NAME: value})
