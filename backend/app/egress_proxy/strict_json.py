@@ -6,7 +6,7 @@ strictly and never forwards the client's bytes — it forwards
 ``dumps_canonical()`` of the object it checked (ADR-114 §5).
 
 Refused:
-- bytes that are not UTF-8, and a byte-order mark;
+- bytes that are not UTF-8, and a leading BOM;
 - a duplicate key in any object at any depth (Python's ``json`` keeps the
   last one silently, other parsers keep the first);
 - ``NaN``, ``Infinity``, ``-Infinity`` and numbers that overflow to infinity
