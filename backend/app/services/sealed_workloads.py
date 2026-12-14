@@ -619,6 +619,8 @@ def check_guard_service_config(svc: Mapping[str, Any]) -> list[str]:
         v.append(f"{name}: security_opt_not_exactly_no_new_privileges")
     if svc.get("read_only") is not True:
         v.append(f"{name}: root_not_read_only")
+    if svc.get("ipc") != "private":
+        v.append(f"{name}: ipc_not_private")
     for e in _volume_entries(svc):
         if e["type"] == "bind" and not (e["target"] == GUARD_BINDINGS_DIR and e["read_only"]):
             v.append(f"{name}: bind_not_allowed")

@@ -147,6 +147,48 @@ def test_sealed_container_profile():
     assert not any("${" in str(v) for v in env.values())
 
 
+def test_guard_service_hardening_is_pinned():
+    """ADR-114 §2: uid 0 only for the fresh-volume bind, everything else shut."""
+    g = _services(apply(TEMPLATE, [wl(), wl(slug="writer")]))["egress-guard"]
+    assert g["user"] == "0"
+    assert g["ipc"] == "private"
+    assert g["cap_drop"] == ["ALL"] and "cap_add" not in g
+    assert g["security_opt"] == ["no-new-privileges:true"]
+    assert g["read_only"] is True
+    assert "privileged" not in g and "network_mode" not in g
+    assert "env_file" not in g and "pid" not in g
+    host_binds = [v for v in g["volumes"] if v.split(":", 1)[0].startswith((".", "/", "~", "$"))]
+    assert host_binds == ["./docker/egress:/etc/mc-egress:ro"]
+    named = [v for v in g["volumes"] if v not in host_binds]
+    assert sorted(named) == sorted([
+        "mc-egress-audit:/var/log/mc-egress:rw",
+        "mc-egress-reader:/run/mc-egress/reader:rw",
+        "mc-egress-writer:/run/mc-egress/writer:rw",
+    ])
+    # and the merged-config check holds the same line
+    assert sw.check_guard_service_config(g) == []
+
+
+@pytest.mark.parametrize("change, violation", [
+    ({"ipc": "shareable"}, "ipc"),
+    ({"user": "1000"}, "user"),
+    ({"cap_drop": []}, "cap_drop"),
+    ({"security_opt": []}, "no_new_privileges"),
+    ({"read_only": False}, "read_only"),
+])
+def test_guard_config_check_refuses_weakening(change, violation):
+    g = _services(apply(TEMPLATE, [wl()]))["egress-guard"]
+    g.update(change)
+    problems = sw.check_guard_service_config(g)
+    assert any(violation in p for p in problems), problems
+
+
+def test_guard_config_check_refuses_a_host_bind():
+    g = _services(apply(TEMPLATE, [wl()]))["egress-guard"]
+    g["volumes"] = g["volumes"] + ["/var/run/docker.sock:/var/run/docker.sock"]
+    assert sw.check_guard_service_config(g)
+
+
 def test_guard_service_profile():
     svc = _services(apply(TEMPLATE, [wl(), wl("second", model_needs_key=True)]))["egress-guard"]
     assert svc["image"] == BACKEND_IMAGE

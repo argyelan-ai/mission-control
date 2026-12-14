@@ -14,12 +14,16 @@ set -eu
 
 GUARD_CONTAINER=mc-egress-guard
 GUARD_SERVICE=egress-guard
+# The live stack is compose project "mission-control" and is operated from a
+# deploy worktree whose directory name differs: without -p compose would
+# derive the project from the directory and look at the wrong one.
+PROJECT=${MC_COMPOSE_PROJECT:-mission-control}
 
 guard_image=$(docker inspect -f '{{.Image}}' "$GUARD_CONTAINER" 2>/dev/null) || {
     echo "egress guard: none (no sealed workload) — nothing to do"
     exit 0
 }
-backend_id=$(docker compose ps -q backend 2>/dev/null | head -n 1)
+backend_id=$(docker compose -p "$PROJECT" ps -q backend 2>/dev/null | head -n 1)
 if [ -z "$backend_id" ]; then
     echo "egress guard: backend not running — left as it is"
     exit 0
@@ -32,6 +36,6 @@ if [ "$guard_image" = "$backend_image" ]; then
 fi
 
 echo "egress guard: image differs from the backend's — recreating"
-docker compose -f docker-compose.yml -f docker/docker-compose.agents.yml \
+docker compose -p "$PROJECT" -f docker-compose.yml -f docker/docker-compose.agents.yml \
     --env-file .env --env-file docker/.env.agents \
     up -d --no-deps --force-recreate "$GUARD_SERVICE"
