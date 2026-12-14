@@ -194,6 +194,19 @@ def decide(request: Request, workload: WorkloadPolicy) -> Decision:
                        rule.rule_id if rule is not None else None)
 
 
+def request_body_limit(target: str, workload: WorkloadPolicy) -> int:
+    """How many body bytes the socket proxy may read for this target before
+    it answers 413 — decided from the first path segment alone, so a large
+    body is refused before it is buffered. 0 for anything that is not an
+    upstream (the guard's own paths, unknown upstreams, odd targets)."""
+    if not isinstance(target, str) or not target.startswith("/"):
+        return 0
+    first = target[1:].split("/", 1)[0].split("?", 1)[0]
+    if first not in UPSTREAMS:
+        return 0
+    return workload.profile.upstreams[first].limits.max_request_body
+
+
 def health_body(workloads: Sequence[WorkloadPolicy]) -> bytes:
     """``GET /_egress/health``: the id and hash of each loaded profile."""
     return json.dumps(

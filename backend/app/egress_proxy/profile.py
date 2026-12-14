@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.egress_proxy.body_filters import BODY_FILTERS
 from app.egress_proxy.strict_json import StrictJsonError, loads_strict
 
 PROFILES_DIR = Path(__file__).resolve().parent / "profiles"
@@ -150,10 +151,6 @@ def _parse_rule(obj: Any) -> Rule:
         raise ProfileError("rule stream must be a boolean")
     body = obj.get("body")
     if body is not None:
-        # Imported here: body_filters imports nothing from this module, but
-        # keeping the registry lookup local makes the dependency one-way.
-        from app.egress_proxy.body_filters import BODY_FILTERS
-
         if body not in BODY_FILTERS:
             raise ProfileError("rule names an unknown body rule")
     return Rule(method=method, path=obj["path"], segments=segments,

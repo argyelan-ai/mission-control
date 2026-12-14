@@ -14,7 +14,7 @@ import pytest
 
 from app.egress_proxy import codes
 from app.egress_proxy.binding import PLACEHOLDER_TOKEN, build_workload
-from app.egress_proxy.policy import HEALTH_PATH, Request, decide, health_body
+from app.egress_proxy.policy import HEALTH_PATH, Request, decide, health_body, request_body_limit
 from app.egress_proxy.profile import load_profile
 from app.egress_proxy.vectors import case_request, load_vectors
 
@@ -230,3 +230,16 @@ def test_health_body_reports_profile_id_and_hash_only():
         "profile_hash": load_profile("sealed.reader").hash,
     }]}
     assert HEALTH_PATH == "/_egress/health"
+
+
+@pytest.mark.parametrize("target,limit", [
+    ("/model/v1/chat/completions", 16 * 1024 * 1024),
+    ("/model?x", 16 * 1024 * 1024),
+    ("/mc/api/v1/agent/me", 0),
+    ("/_egress/health", 0),
+    ("/web/x", 0),
+    ("http://backend:8000/x", 0),
+    ("", 0),
+])
+def test_request_body_limit_is_known_before_the_body_is_read(target, limit):
+    assert request_body_limit(target, WORKLOAD) == limit
