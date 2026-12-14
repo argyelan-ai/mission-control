@@ -1,0 +1,83 @@
+name: Sealed egress
+
+# ADR-114 §8 c / PR D: the guard and a sealed probe container on a Linux
+# runner, with real Docker. Renders the fleet block through the real
+# renderer, checks the merged `docker compose config`, starts the egress
+# guard from the backend image (uid 0, no capabilities, fresh volume) and the
+# sealed probe (public base + socat + seal-check), runs the seal check, the
+# outside check, the allow/refuse matrix end to end through forwarder →
+# socket → guard → stub upstreams, and the cheap sabotage cases.
+#
+# Optional job (not in the required-check set). Runs only when the sealed
+# path changes; no merge_group trigger, so it never holds the merge queue.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/egress_proxy/**"
+      - "backend/app/services/sealed_workloads.py"
+      - "backend/app/services/compose_renderer.py"
+      - "backend/app/services/address_classify.py"
+      - "backend/Dockerfile"
+      - "backend/requirements.lock"
+      - "docker/mc-sealed/**"
+      - "docker/docker-compose.agents.example.yml"
+      - "scripts/tests/sealed_egress/**"
+      - ".github/workflows/sealed-egress.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/egress_proxy/**"
+      - "backend/app/services/sealed_workloads.py"
+      - "backend/app/services/compose_renderer.py"
+      - "docker/mc-sealed/**"
+      - "scripts/tests/sealed_egress/**"
+      - ".github/workflows/sealed-egress.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sealed-egress:
+    name: Sealed egress (Linux, real containers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # The renderer and the checks need only PyYAML (same pin as the backend)
+      - name: Install PyYAML
+        run: pip install pyyaml==6.0.3
+
+      - name: Docker and Compose versions
+        run: docker version --format 'engine {{.Server.Version}}' && docker compose version
+
+      # Disk preflight before every build, as in ci.yml (hosted runners have
+      # ~14 GB free, hence 5 GB instead of the local 15 GB threshold).
+      - name: Build the backend image (the guard runs from it)
+        env:
+          BUILD_MIN_FREE_GB: "5"
+        run: |
+          . ./docker/shared/disk-preflight.sh
+          mc_disk_preflight
+          docker build -q -t adr114-backend:ci --label mc.adr114.test=1 backend
+
+      - name: Build the sealed probe image (public base + socat + seal-check)
+        env:
+          BUILD_MIN_FREE_GB: "5"
+        run: |
+          . ./docker/shared/disk-preflight.sh
+          mc_disk_preflight
+          docker build -q -t adr114-sealed-probe:ci --label mc.adr114.test=1 \
+            -f docker/mc-sealed/Dockerfile.probe \
+            --build-context egress=backend/app/egress_proxy docker/mc-sealed
+
+      - name: Guard + sealed probe end to end, with sabotage
+        run: >
+          python3 scripts/tests/sealed_egress/e2e.py
+          --backend-image adr114-backend:ci --probe-image adr114-sealed-probe:ci

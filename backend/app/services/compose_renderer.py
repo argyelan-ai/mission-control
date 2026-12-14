@@ -38,6 +38,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 import yaml
@@ -45,6 +46,14 @@ import yaml
 from app import config as app_config
 from app.config import settings
 from app.services.harness_compat import OMP_STREAM_IDLE_TIMEOUT_ENV, omp_driver_for
+from app.services.sealed_workloads import (
+    BINDINGS_DIRNAME,
+    SealedWorkload,
+    apply_sealed_section,
+    backend_image_ref,
+    sealed_service_names,
+    write_bindings_file,
+)
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -1223,6 +1232,8 @@ def _build_new_agent_block(
 async def render_compose_agents(
     session: AsyncSession,
     compose_path: Path | None = None,
+    *,
+    sealed_workloads: Sequence[SealedWorkload] | None = None,
 ) -> str:
     """Generate compose YAML by overlaying DB-driven image overrides on the
     existing static file, then appending full service blocks for any new
@@ -1234,6 +1245,12 @@ async def render_compose_agents(
     - For agents whose ``mc-agent-<slug>:`` service is NOT already in the
       rendered content, appends a full service block at the end of the file.
     - Returns the rendered string (does not write).
+
+    ``sealed_workloads`` (ADR-114): ``None`` — every caller today — leaves
+    the sealed block exactly as it is (none exists unless declared). A list
+    is authoritative: the guard service, one sealed service per workload and
+    their volumes are rendered as one generated block; an empty list removes
+    it.
     """
     path = compose_path or DEFAULT_COMPOSE_PATH
     static = _read_compose_or_template(path)
@@ -1289,7 +1306,20 @@ async def render_compose_agents(
 
     # Self-healing: a file left behind by the older code with a bare
     # ``services:`` and no agents becomes valid again on the next render.
-    return _restore_empty_services_map(rendered)
+    rendered = _restore_empty_services_map(rendered)
+    if not sealed_workloads:
+        return apply_sealed_section(rendered, sealed_workloads)
+    return apply_sealed_section(rendered, sealed_workloads, guard_image=_main_compose_backend_image())
+
+
+def _main_compose_backend_image() -> str:
+    """The backend image of the main compose file (repository root), which
+    the egress guard runs from (ADR-114 §2)."""
+    for main in (Path(settings.mc_repo_path) / "docker-compose.yml",
+                 Path(__file__).resolve().parents[3] / "docker-compose.yml"):
+        if main.is_file():
+            return backend_image_ref(main)
+    return backend_image_ref(Path(settings.mc_repo_path) / "docker-compose.yml")  # raises
 
 
 def _insert_new_agent_blocks(
@@ -1383,6 +1413,8 @@ def _insert_new_agent_blocks(
 async def write_compose_agents(
     session: AsyncSession,
     compose_path: Path | None = None,
+    *,
+    sealed_workloads: Sequence[SealedWorkload] | None = None,
 ) -> dict[str, str]:
     """Render and atomically replace the compose file.
 
@@ -1402,6 +1434,13 @@ async def write_compose_agents(
     The lock is acquired here, INSIDE any per-agent runtime-switch lock held
     by the caller — never the other way around (see lock-hierarchy comment at
     the top of this module).
+
+    ``sealed_workloads`` (ADR-114 §2): ``None`` leaves the sealed block and
+    the bindings file alone. A list also writes the bindings file
+    (``docker/egress/bindings.json`` next to the fleet file, no secret) on
+    this same path, before the fleet file; the sealed block's own services
+    (guard, ``mc-sealed-*``) may then disappear — every other lost service
+    is still refused.
 
     Returns: {"path": str, "backup": str, "bytes": str, "changed": "true|false"}.
     """
@@ -1428,7 +1467,12 @@ async def write_compose_agents(
         # Render INSIDE the lock so we read DB state after the lock is held,
         # preventing a TOCTOU where another writer commits a DB change between
         # our DB read and our file write.
-        rendered = await render_compose_agents(session, compose_path=path)
+        if sealed_workloads is None:
+            rendered = await render_compose_agents(session, compose_path=path)
+        else:
+            rendered = await render_compose_agents(
+                session, compose_path=path, sealed_workloads=sealed_workloads
+            )
         target = Path(path)
         tmp = target.with_suffix(target.suffix + ".tmp")
         bak = target.with_suffix(target.suffix + ".bak")
@@ -1438,6 +1482,8 @@ async def write_compose_agents(
             # Unchanged file, but a folder may have gone missing — this
             # render is the step right before a recreate.
             _ensure_live_omp_host_dirs(target, rendered)
+            if sealed_workloads is not None:
+                write_bindings_file(target.parent / BINDINGS_DIRNAME, sealed_workloads)
             return {
                 "path": str(target),
                 "backup": str(bak),
@@ -1456,11 +1502,17 @@ async def write_compose_agents(
             old_services = None  # already broken on disk — a valid render heals it
         if old_services is not None:
             lost = set(old_services) - set(new_services)
+            if sealed_workloads is not None:
+                lost -= sealed_service_names(lost)
             if lost:  # rendering is additive; losing a service is a bug
                 _refuse_compose_write(
                     target, rendered, f"render dropped services {sorted(lost)}"
                 )
 
+        if sealed_workloads is not None:
+            # Same path as the fleet file, after its validation, before it
+            # goes live (ADR-114 §2).
+            write_bindings_file(target.parent / BINDINGS_DIRNAME, sealed_workloads)
         if target.exists():
             bak.write_text(previous, encoding="utf-8")
             os.chmod(bak, COMPOSE_FILE_MODE)  # same fleet, same mode

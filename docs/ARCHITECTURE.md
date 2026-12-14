@@ -1682,6 +1682,22 @@ All ADRs in `docs/decisions/`:
 
 ## Change history (high-level)
 
+- **2026-12-14** — **Sealed workloads: rendering, image side, seal check, Linux CI (ADR-114, PR D).**
+  `backend/app/services/sealed_workloads.py` renders, from one `SealedWorkload` declaration per place,
+  the sealed container profile (`network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges`, read-only
+  root, tmpfs, non-root, `ipc: private`, only named volumes — its `mc-egress-<slug>` volume read-only —,
+  no `env_file`, placeholder tokens only), the `egress-guard` service (backend image, `python -m
+  app.egress_proxy`, uid 0 without capabilities, read-only root, MC network only) and the bindings file
+  `docker/egress/bindings.json` (no secret, gitignored). `compose_renderer.render/write_compose_agents`
+  take `sealed_workloads=`; `None` (every caller today) leaves the fleet file byte-identical. Checks:
+  merged `docker compose config`, the outside `docker inspect` check
+  (`keys(NetworkSettings.Networks) == {"none"}`, `enforce_sealed_container()` stops on a mismatch) and
+  the inside `seal-check` (`docker/mc-sealed/`: socat forwarder entrypoint, `/proc/net` vs. the image
+  manifest, socket files, mounts, canaries, guard health, the vector matrix through the real socket;
+  fixed exit codes 10–20). Drift: `scripts/egress-guard-sync.sh` (from `start-all.sh`) recreates the
+  guard when its image differs from the backend's. CI: workflow `sealed-egress.yml` (optional) runs guard +
+  sealed probe on Linux with stubs and sabotage. No sealed workload is declared yet (ADR-110).
+
 - **2026-12-04** — **Settings › Navigation (ADR-107, PR C2).** Each user places every page in the
   navigation (at most six rows, ordered; desktop drag, phone ↑/↓), under More, or hidden; stored
   per user as `nav.layout` in `user_settings` through the existing settings routes, repaired by
