@@ -243,3 +243,26 @@ def test_health_body_reports_profile_id_and_hash_only():
 ])
 def test_request_body_limit_is_known_before_the_body_is_read(target, limit):
     assert request_body_limit(target, WORKLOAD) == limit
+
+
+# ── refusals the socket proxy decides itself (ADR-114 PR C) ────────────
+
+
+def test_proxy_refusal_has_the_audit_form_of_a_decide_refusal():
+    from app.egress_proxy.policy import refusal
+    d = refusal(codes.BODY_TOO_LARGE, WORKLOAD, "POST", "/model/v1/chat/completions?x=1")
+    assert (d.decision, d.status, d.reason, d.method, d.path, d.plan) == (
+        "refuse", 413, codes.BODY_TOO_LARGE, "POST", "/model/v1/chat/completions", None)
+    odd = refusal(codes.REQUEST_MALFORMED, WORKLOAD, b"GET", None)
+    assert (odd.method, odd.path, odd.status) == ("?", "", 400)
+    assert refusal(codes.CLIENT_TIMEOUT, WORKLOAD).status == 408
+    capped = refusal(codes.CONCURRENCY_LIMIT, WORKLOAD, "GET", "/model/v1/models", upstream="model",
+                     rule="GET /v1/models")
+    assert (capped.status, capped.upstream, capped.rule) == (429, "model", "GET /v1/models")
+
+
+@pytest.mark.parametrize("code", [codes.OK, codes.UPSTREAM_ERROR, codes.GUARD_SHUTDOWN, "made_up"])
+def test_proxy_refusal_takes_refusal_codes_only(code):
+    from app.egress_proxy.policy import refusal
+    with pytest.raises(ValueError):
+        refusal(code, WORKLOAD)

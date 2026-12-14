@@ -5,8 +5,15 @@ is one Unix socket to the egress guard, which forwards only what the
 workload's policy allows, rebuilds every request itself, attaches the
 credentials and writes an audit line before it forwards.
 
-This package is the **policy core** (ADR-114 PR B): pure functions, no
-sockets, no network, no caller yet.
+The **policy core** (ADR-114 PR B) is pure functions, no sockets, no
+network. The **socket proxy** (PR C) is its one caller:
+
+- ``server``               — one Unix-socket listener per workload, request
+  reading, the guard's own upstream request, streaming, the audit log
+- ``bindings_file``        — the rendered bindings file → the served workloads
+- ``__main__``             — ``python -m app.egress_proxy``, the guard process
+
+The core:
 
 - ``policy.decide()``      — request in, decision (and the rebuilt request) out
 - ``request_hygiene``      — method, framing, target, path and query rules

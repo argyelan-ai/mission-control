@@ -55,9 +55,18 @@ UPSTREAM_UNREACHABLE = "egress_upstream_unreachable"
 UPSTREAM_TIMEOUT = "egress_upstream_timeout"
 UPSTREAM_PROTOCOL = "egress_upstream_protocol"
 RESPONSE_TOO_LARGE = "egress_response_too_large"
+# A 2xx answer that carries the credential the guard attached (echoed in a
+# header or the body) is cut, not passed on.
+RESPONSE_CREDENTIAL_ECHO = "egress_response_credential_echo"
 CONCURRENCY_LIMIT = "egress_concurrency_limit"
 AUDIT_UNAVAILABLE = "egress_audit_unavailable"
 CLIENT_DISCONNECTED = "egress_client_disconnected"
+# The sealed side's request could not be read: the HTTP library refused it
+# (malformed request line or header block), or it did not arrive in time.
+REQUEST_MALFORMED = "egress_request_malformed"
+CLIENT_TIMEOUT = "egress_client_timeout"
+# Completion reason of a request still running when the guard stops.
+GUARD_SHUTDOWN = "egress_guard_shutdown"
 
 # A bug in the guard itself: the request is refused (fail closed) with this
 # fixed code instead of an exception escaping ``decide()``.
@@ -66,7 +75,8 @@ INTERNAL_ERROR = "egress_internal_error"
 # Status code a refusal with this code is answered with. Codes that are not
 # refusals of a request (``ok``; ``egress_upstream_auth_failed`` and
 # ``egress_upstream_error`` keep the upstream's status;
-# ``egress_client_disconnected`` has no answer) are not in this map.
+# ``egress_client_disconnected`` and ``egress_guard_shutdown`` have no
+# answer) are not in this map.
 REFUSAL_STATUS: dict[str, int] = {
     METHOD_INVALID: 400,
     CONNECT_REFUSED: 400,
@@ -102,13 +112,16 @@ REFUSAL_STATUS: dict[str, int] = {
     UPSTREAM_TIMEOUT: 504,
     UPSTREAM_PROTOCOL: 502,
     RESPONSE_TOO_LARGE: 502,
+    RESPONSE_CREDENTIAL_ECHO: 502,
     CONCURRENCY_LIMIT: 429,
     AUDIT_UNAVAILABLE: 503,
+    REQUEST_MALFORMED: 400,
+    CLIENT_TIMEOUT: 408,
     INTERNAL_ERROR: 500,
 }
 
 ALL_CODES: frozenset[str] = frozenset(
-    {OK, UPSTREAM_AUTH_FAILED, UPSTREAM_ERROR, CLIENT_DISCONNECTED, *REFUSAL_STATUS}
+    {OK, UPSTREAM_AUTH_FAILED, UPSTREAM_ERROR, CLIENT_DISCONNECTED, GUARD_SHUTDOWN, *REFUSAL_STATUS}
 )
 
 
