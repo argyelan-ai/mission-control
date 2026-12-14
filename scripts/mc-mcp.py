@@ -657,9 +657,10 @@ def mc_checklist_done(task_id: str, item_id: str, status: str = "done", board_id
     return f"Item {str(item_id)[:8]} → {status}"
 
 
-@mcp.tool()
+@_operator_tool
 def mc_bridge_status() -> str:
-    """CLI-Bridge Status + Queue-Status aller Agents."""
+    """CLI-Bridge Status + Queue-Status aller Agents (operator only — it reads
+    every agent's host queue; ADR-114 §9)."""
     status = _bridge("GET", "/ping")  # liveness only, no token needed
     if "error" in status:
         return f"Bridge not reachable: {status['error']}"
