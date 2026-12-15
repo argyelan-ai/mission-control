@@ -36,6 +36,10 @@ VECTORS = [
     ("![p](//probe.example/x.png)", "[image from probe.example — not loaded]"),
     ("![q](/api/v1/runtimes/lmstudio/catalog/search?q=leak)", "[image from MC — not loaded]"),
     ("![q](/api/v1/files/content?path=/etc/passwd)", "[image from MC — not loaded]"),
+    # an MC route without a query that is no file route (a GET with a side
+    # effect would be called by the browser)
+    ("![t](/api/v1/agents/abc/terminal)", "[image from MC — not loaded]"),
+    ("[t](/api/v1/agents/abc/start)", "t (MC)"),
     ("[click](https://evil.example/a?b=1)", "click (evil.example)"),
     ("[api](/api/v1/agents?x=1)", "api (MC)"),
     ("[js](javascript:alert(1))", "js (javascript address)"),
