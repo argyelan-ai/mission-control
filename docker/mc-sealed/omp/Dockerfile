@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1
+# The sealed omp place (ADR-110 PR 5): the fleet's omp image made sealed the
+# way docker/mc-sealed/Dockerfile.probe prescribes (forwarder, seal check,
+# profile + vectors, manifest, entrypoint, label), plus
+#   - the place check as the manifest's harness_check (place_check.py: omp
+#     version, offline model settings, one MCP server, pins, provider lock
+#     read-back, gate self-test),
+#   - the tool gate (seal-gate.mjs) with its generated allow list,
+#   - mc-mcp with the tool catalog beside it,
+#   - the bridge files a sealed place needs, taken from this checkout so the
+#     fleet image does not have to be rebuilt first (acp_client.py carries the
+#     sealed hook branch, acp_chat.py the tmpfs socket),
+#   - uid/gid 10001 for the agent user (never root, never the fleet's uid).
+#
+# Build it with scripts/build-agent-images.sh sealed-omp (it passes the named
+# contexts); by hand:
+#
+#   docker build -f docker/mc-sealed/omp/Dockerfile \
+#     --build-context sealed=docker/mc-sealed \
+#     --build-context egress=backend/app/egress_proxy \
+#     --build-context bridge=docker/omp-bridge \
+#     --build-context scripts=scripts \
+#     -t mc-sealed-omp:latest docker/mc-sealed/omp
+ARG OMP_BASE_IMAGE=mc-omp-agent:latest
+FROM ${OMP_BASE_IMAGE}
+
+USER root
+RUN pip3 install --no-cache-dir --break-system-packages "fastmcp>=3.0.0,<4" "httpx>=0.27,<1" \
+    && groupmod -g 10001 agent \
+    && usermod -u 10001 -g 10001 agent \
+    && mkdir -p /home/agent/.omp/profiles/mc-agent/agent /work \
+    && chown -R 10001:10001 /home/agent /work \
+    && mkdir -m 0755 -p /opt/mc-seal/omp/tool_catalogs /etc/mc-seal
+
+# sealed: matrix source, manifest, check, forwarder entrypoint, label
+COPY --from=egress profiles/sealed.reader.json /opt/mc-seal/profile.json
+COPY --from=egress vectors/sealed.reader.json /opt/mc-seal/vectors.json
+COPY manifest.json /etc/mc-seal/manifest.json
+COPY --from=sealed --chmod=755 seal_check.py /usr/local/bin/seal-check
+COPY --from=sealed --chmod=755 seal-entrypoint.sh /usr/local/bin/seal-entrypoint
+
+# the place: check, pins, gate, mc-mcp + catalog, heartbeat, run script
+COPY --chmod=444 pins.json gate-names.json seal-gate.mjs gate-selftest.mjs /opt/mc-seal/omp/
+COPY --chmod=755 harness_check.py place_check.py sealed_heartbeat.py sealed-run.sh /opt/mc-seal/omp/
+COPY --from=scripts --chmod=444 mc-mcp.py /opt/mc-seal/omp/mc-mcp.py
+COPY --from=egress --chmod=444 tool_catalogs/sealed.reader.json /opt/mc-seal/omp/tool_catalogs/sealed.reader.json
+COPY --from=bridge --chmod=644 acp_client.py acp_chat.py /opt/omp-bridge/
+
+# The pins were measured on one omp version: refuse to build on another.
+RUN python3 -c "import json,subprocess,sys; pin=json.load(open('/opt/mc-seal/omp/pins.json'))['omp_version']; p=subprocess.run(['omp','--version'],capture_output=True,text=True); sys.exit(0 if pin in (p.stdout+p.stderr).split() else 'omp version differs from pins.json: '+(p.stdout+p.stderr).strip()[:80])"
+
+LABEL mc.seal="1" mc.seal.harness="omp"
+ENV HOME=/home/agent \
+    OMP_HOME=/home/agent/.omp \
+    OMP_PROFILE=mc-agent \
+    OMP_DEFAULT_CWD=/work \
+    OMP_ACP_CHAT_SOCKET=/tmp/acp-chat.sock \
+    OMP_SEAL_GATE_HOOK=/opt/mc-seal/omp/seal-gate.mjs \
+    OMP_BROWSER_CDP_TARGET=off
+USER 10001:10001
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/seal-entrypoint"]
+CMD ["/opt/mc-seal/omp/sealed-run.sh"]

@@ -504,6 +504,16 @@ def runtime_switch_availability(agent: Agent) -> tuple[bool, str | None]:
     """
     agent_runtime = getattr(agent, "agent_runtime", None)
 
+    if getattr(agent, "sealed", False) is True:
+        # ADR-110 PR 5: a sealed place's model is part of its rendered seal
+        # (the guard binding pins the model id and target). It changes only
+        # by removing and provisioning the place again, never by a switch —
+        # whatever its harness can do.
+        return False, (
+            "A sealed place does not switch its runtime: remove it, set the "
+            "new runtime, then provision it again (docs/setup/sealed-place.md)."
+        )
+
     if agent_runtime == "cli-bridge":
         return True, None
 
