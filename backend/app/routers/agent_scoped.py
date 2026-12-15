@@ -76,7 +76,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
-from app.scopes import Scope, require_scope
+from app.scopes import Scope, require_agent_on_board, require_scope
 from app.database import get_session
 from app.models.agent import Agent
 from app.services.agent_language_defaults import apply_language_defaults
@@ -979,6 +979,8 @@ async def agent_help_request(
     """Agent asks another agent for help. Creates a subtask, blocks the requester."""
     from app.services.dispatch import auto_dispatch_task
 
+    require_agent_on_board(agent, board_id)
+
     # 1. Find the agent's current task
     current_task_id = agent.current_task_id
     if not current_task_id:
@@ -1092,6 +1094,8 @@ async def agent_delegate_task(
     """
     from app.services.dispatch import auto_dispatch_task
     from app.services.operations import check_dispatch_allowed
+
+    require_agent_on_board(agent, board_id)
 
     current_task_id = agent.current_task_id
     current_task: Task | None = None
@@ -1500,6 +1504,7 @@ async def agent_clarification(
     agent: Agent = Depends(require_scope(Scope.TASKS_HELP)),
 ):
     """Agent asks the operator a clarifying question. Task is blocked until the operator answers."""
+    require_agent_on_board(agent, board_id)
 
     # 1. Check the agent's current task
     current_task_id = agent.current_task_id
@@ -3044,6 +3049,8 @@ async def agent_list_deliverables(
     from app.models.deliverable import TaskDeliverable
     from sqlmodel import col as _col
 
+    require_agent_on_board(agent, board_id)
+
     # Depth clamp (server-side safety)
     effective_depth = max(1, min(int(depth or 2), 5))
 
@@ -3130,6 +3137,8 @@ async def agent_get_deliverable(
     broken phase_rewrite_requests.
     """
     from app.models.deliverable import TaskDeliverable
+
+    require_agent_on_board(agent, board_id)
 
     deliverable = await session.get(TaskDeliverable, deliverable_id)
     if not deliverable:
@@ -3668,6 +3677,8 @@ async def agent_request_approval(
     from datetime import timedelta
     from app.services.autonomy import resolve_autonomy
 
+    require_agent_on_board(agent, board_id)
+
     # Theme 3: autonomy check — L1/L2 need no approval
     autonomy_level = await resolve_autonomy(payload.action_type)
 
@@ -3713,6 +3724,7 @@ async def agent_post_chat(
     session: AsyncSession = Depends(get_session),
     agent: Agent = Depends(require_scope(Scope.CHAT_WRITE)),
 ):
+    require_agent_on_board(agent, board_id)
     msg = ChatMessage(
         channel_type="board",
         board_id=board_id,

@@ -260,7 +260,8 @@ async def test_agent_events_endpoint_does_not_leak_actor(client, auth_client, ma
     )
     assert resp.status_code == 200
 
-    agent = await make_agent(name="LeakCheck Agent", scopes=["tasks:read"])
+    # The agent must sit on the board it reads (agent routes refuse other boards).
+    agent = await make_agent(name="LeakCheck Agent", scopes=["tasks:read"], board_id=board.id)
     raw_token, token_hash = generate_agent_token()
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         result = await s.exec(select(Agent).where(Agent.id == agent.id))
