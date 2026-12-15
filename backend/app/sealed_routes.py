@@ -48,6 +48,10 @@ SEALED_ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
         "task list of the place's own board (tasks:read, own board only); "
         "catalog tools mc_tasks, mc_checklist, mc_get_deliverables"
     ),
+    ("GET", "/api/v1/agent/boards/{board_id}/task-counts"): (
+        "task counts of the place's own board, total and per status, no text "
+        "(tasks:read, own board only); catalog tool mc_tasks states \"N of M\" from it"
+    ),
     ("GET", "/api/v1/agent/boards/{board_id}/agents"): (
         "agents of the place's own board (tasks:read, own board only); catalog tool mc_agents"
     ),

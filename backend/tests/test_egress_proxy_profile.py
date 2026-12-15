@@ -90,6 +90,7 @@ def test_sealed_reader_routes_are_exactly_the_reviewed_ones():
             ("GET", "/health", [], False, None),
             ("GET", "/api/v1/agent/me", [], False, None),
             ("GET", "/api/v1/agent/boards/{board_id}/tasks", ["limit", "status"], False, None),
+            ("GET", "/api/v1/agent/boards/{board_id}/task-counts", [], False, None),
             ("GET", "/api/v1/agent/boards/{board_id}/agents", [], False, None),
             ("GET", "/api/v1/agent/boards/{board_id}/tasks/{task_id}/checklist", [], False, None),
             ("GET", "/api/v1/agent/boards/{board_id}/tasks/{task_id}/deliverables", [], False, None),
