@@ -173,7 +173,11 @@ class Task(SQLModel, table=True):
     requester_id: str | None = None        # Chat ID, user ID, or agent UUID
 
     # Encrypted credentials (Fernet ciphertext, decrypted only for authorized agents)
-    credentials_encrypted: str | None = None
+    # exclude=True: the ciphertext never serialises - not in model_dump(), not
+    # in a raw Task a route returns, not in a nested dict. Backend code reads
+    # the attribute directly; API payloads say has_credentials instead.
+    # Guard: tests/test_agent_task_view_no_credentials.py.
+    credentials_encrypted: str | None = Field(default=None, exclude=True)
     credential_id: uuid.UUID | None = Field(
         default=None,
         sa_column=Column(Uuid, ForeignKey("credentials.id", ondelete="SET NULL"), nullable=True),
