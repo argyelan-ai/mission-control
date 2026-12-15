@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { NavVoiceButton } from "@/components/voice/live/NavVoiceButton";
 import { DrawerButton } from "./ChatDrawer";
@@ -10,6 +10,8 @@ import { C, P2 } from "@/lib/colors";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { BRAND, wordmarkParts } from "@/lib/brand";
+import { useChatDrawerStore } from "@/lib/chatDrawerStore";
+import { useEdgeSwipeToOpen } from "@/hooks/useDrawerSwipe";
 
 // Wordmark — one rule for the desktop column and the phone app bar
 // (lib/brand.ts: a domain ending like ".ai" is dropped).
@@ -36,6 +38,10 @@ type MobileNavState = {
    *  sidebar icon in the chat header and in the app bar. */
   drawerOpen: boolean;
   setDrawerOpen: (v: boolean) => void;
+  /** Close the drawer without a pick (scrim, Esc, swipe to the left). Where
+   *  the drawer stood in for the chats list behind a chat (the phone's back
+   *  swipe), this goes forward to that chat again. */
+  dismissDrawer: () => void;
 };
 
 const MobileNavContext = createContext<MobileNavState | null>(null);
@@ -43,8 +49,28 @@ const MobileNavContext = createContext<MobileNavState | null>(null);
 export function MobileNavProvider({ children }: { children: React.ReactNode }) {
   const [quickOpen, setQuickOpenRaw] = useState(false);
   const [quickLevel, setQuickLevel] = useState<QuickLevel>("root");
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // The drawer's state lives in lib/chatDrawerStore.ts — one source the
+  // sessions page can reach too (it renders this shell itself).
+  const drawerOpen = useChatDrawerStore((s) => s.open);
+  const setDrawerOpen = useChatDrawerStore((s) => s.setOpen);
   const pathname = usePathname();
+  const router = useRouter();
+
+  const dismissDrawer = useCallback(() => {
+    const returnTo = useChatDrawerStore.getState().dismiss();
+    if (returnTo) router.push(returnTo, { scroll: false });
+  }, [router]);
+
+  // Every shell starts and leaves with the drawer closed (the store
+  // outlives it).
+  useEffect(() => {
+    useChatDrawerStore.getState().reset();
+    return () => useChatDrawerStore.getState().reset();
+  }, []);
+
+  // A swipe from the left edge opens the drawer — where the page shows its
+  // sidebar icon (lib/drawerGesture.ts).
+  useEdgeSwipeToOpen();
 
   // Opening always lands on level 1; closing forgets level 2.
   const setQuickOpen = useCallback((v: boolean) => {
@@ -57,7 +83,7 @@ export function MobileNavProvider({ children }: { children: React.ReactNode }) {
     setQuickOpenRaw(false);
     setQuickLevel("root");
     setDrawerOpen(false);
-  }, [pathname]);
+  }, [pathname, setDrawerOpen]);
 
   // Prevent body scroll while the sheet is up — iOS-fest via Fixed-Position-Technik (MOBILE-SPEC M4)
   // The drawer exists only below md. Widening the window with it open would
@@ -71,10 +97,10 @@ export function MobileNavProvider({ children }: { children: React.ReactNode }) {
     onChange();
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
-  }, [drawerOpen]);
+  }, [drawerOpen, setDrawerOpen]);
 
   useBodyScrollLock(quickOpen || drawerOpen);
-  useEscapeKey(() => setDrawerOpen(false), drawerOpen);
+  useEscapeKey(dismissDrawer, drawerOpen);
 
   // Esc = one step back: level 2 → level 1, level 1 → closed (panel register rule 4).
   useEscapeKey(() => {
@@ -83,8 +109,8 @@ export function MobileNavProvider({ children }: { children: React.ReactNode }) {
   }, quickOpen);
 
   const value = useMemo(
-    () => ({ quickOpen, setQuickOpen, quickLevel, setQuickLevel, drawerOpen, setDrawerOpen }),
-    [quickOpen, setQuickOpen, quickLevel, drawerOpen],
+    () => ({ quickOpen, setQuickOpen, quickLevel, setQuickLevel, drawerOpen, setDrawerOpen, dismissDrawer }),
+    [quickOpen, setQuickOpen, quickLevel, drawerOpen, setDrawerOpen, dismissDrawer],
   );
 
   return <MobileNavContext.Provider value={value}>{children}</MobileNavContext.Provider>;

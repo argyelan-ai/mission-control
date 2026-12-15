@@ -235,6 +235,7 @@ vi.mock("@/components/chat/ChatView", () => ({
 }));
 
 import SessionsPage from "../page";
+import { useChatDrawerStore } from "@/lib/chatDrawerStore";
 import { C } from "@/lib/colors";
 
 // Tokens are CSS variables (ADR-087): jsdom keeps the specified inline value,
@@ -1871,6 +1872,7 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
 
   beforeEach(() => {
     phone = true;
+    useChatDrawerStore.getState().reset();
     nav.searchParamsString = "";
     nav.replaced = [];
     nav.pushed = [];
@@ -2014,28 +2016,70 @@ describe("SessionsPage — phone history puts the list behind every chat", () =>
     expect(nav.replaced).toEqual([]);
   });
 
-  it("when back takes the chat out of the URL, the list shows", async () => {
+  // Operator report 15.12.2026: the edge swipe (the browser's back) brought
+  // back the old full-screen list. The list entry behind a chat is now the
+  // chat drawer — the same one the header's sidebar icon opens — over the
+  // chat, which stays on screen.
+  it("when back takes the chat out of the URL, the chat drawer opens over the chat — not the old list", async () => {
     nav.searchParamsString = "agent=agent-2";
     const view = renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
+    expect(useChatDrawerStore.getState().open).toBe(false);
 
     nav.searchParamsString = ""; // the browser went back to the list entry
     rerenderWith(view);
+    await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
+    expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2");
+    expect(isHidden(list())).toBe(true);
+    expect(isHidden(chat())).toBe(false);
+  });
+
+  it("back from a further chat remembers that chat (with ?chat=) for the way forward", async () => {
+    nav.searchParamsString = "agent=agent-2&chat=c-2";
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    nav.searchParamsString = "";
+    rerenderWith(view);
+    await waitFor(() => expect(useChatDrawerStore.getState().returnTo).toBe("/sessions?agent=agent-2&chat=c-2"));
+  });
+
+  it("a chat named in the URL again (pick, forward, drawer dismissed) closes the drawer that stood in for the list", async () => {
+    nav.searchParamsString = "agent=agent-2";
+    const view = renderPage();
+    await waitFor(() => expect(isHidden(chat())).toBe(false));
+    nav.searchParamsString = "";
+    rerenderWith(view);
+    await waitFor(() => expect(useChatDrawerStore.getState().open).toBe(true));
+
+    nav.searchParamsString = "agent=agent-1";
+    rerenderWith(view);
+    await waitFor(() => expect(screen.getByText("Chat: Agent One")).toBeInTheDocument());
+    expect(useChatDrawerStore.getState().open).toBe(false);
+    expect(useChatDrawerStore.getState().returnTo).toBeNull();
+  });
+
+  it("on the desktop back still shows the list (no drawer there)", async () => {
+    phone = false;
+    nav.searchParamsString = "agent=agent-2";
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByText("Chat: Agent Two")).toBeInTheDocument());
+    nav.searchParamsString = "";
+    rerenderWith(view);
     await waitFor(() => expect(isHidden(list())).toBe(false));
-    expect(isHidden(chat())).toBe(true);
+    expect(useChatDrawerStore.getState().open).toBe(false);
   });
 
   // Live voice (live finding 13.10.2026): back on the list the last chat
   // stays mounted, just hidden. A running call must float there, so the
-  // hidden chat must not claim it.
+  // hidden chat must not claim it. (The list screen is still reached by the
+  // header chevron of a chat the URL does not name.)
   it("the chat hidden behind the phone list is not 'on screen' for the live voice", async () => {
-    nav.searchParamsString = "agent=agent-2";
-    const view = renderPage();
+    const user = userEvent.setup();
+    renderPage();
     await waitFor(() => expect(isHidden(chat())).toBe(false));
     expect(screen.getByTestId("chat-view-stub")).toHaveAttribute("data-voice-on-screen", "true");
 
-    nav.searchParamsString = "";
-    rerenderWith(view);
+    await user.click(screen.getByRole("button", { name: "Stub Back" }));
     await waitFor(() => expect(isHidden(list())).toBe(false));
     expect(isHidden(chat())).toBe(true);
     expect(screen.getByTestId("chat-view-stub")).toHaveAttribute("data-voice-on-screen", "false");
