@@ -242,3 +242,18 @@ def require_scope(*scopes: Scope):
             )
         return agent
     return _check
+
+
+def require_agent_on_board(agent, board_id) -> None:
+    """403 unless the calling agent belongs to the board named in the URL.
+
+    Every agent-scoped route with ``{board_id}`` in its path calls this
+    before touching board data; checking only that a task belongs to the
+    URL's board is not enough, because the caller chooses the URL. An agent
+    without a board (``board_id`` NULL) belongs to no board and is refused.
+    """
+    if agent.board_id is None or agent.board_id != board_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Agent not assigned to this board",
+        )

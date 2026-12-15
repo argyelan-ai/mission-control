@@ -37,7 +37,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import select, or_, and_
 
 from app.auth import require_agent
-from app.scopes import Scope, require_scope
+from app.scopes import Scope, require_agent_on_board, require_scope
 from app.database import get_session
 from app.comment_types import activity_comment_filter
 from app.models.agent import Agent
@@ -3431,6 +3431,7 @@ async def agent_get_task_events(
     """Task event history for agents — shows status changes chronologically."""
     from app.models.task import TaskEvent
 
+    require_agent_on_board(agent, board_id)
     task = await session.get(Task, task_id)
     if not task or task.board_id != board_id:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -3636,6 +3637,11 @@ async def agent_get_latest_checkpoint(
 ):
     """Read the latest checkpoint for a task."""
     from app.models.checkpoint import TaskCheckpoint
+
+    require_agent_on_board(agent, board_id)
+    task = await session.get(Task, task_id)
+    if not task or task.board_id != board_id:
+        raise HTTPException(status_code=404, detail="Task not found")
 
     result = await session.exec(
         select(TaskCheckpoint)
