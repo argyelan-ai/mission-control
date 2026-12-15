@@ -531,8 +531,10 @@ def check_config(slug: str, *, run: Runner | None = None) -> list[str]:
 def guard_sees_bindings(*, run: Runner | None = None, bindings_path: Path | None = None,
                         sleep: Callable[[float], None] = time.sleep) -> bool:
     """The guard reads the very bindings file MC wrote — not a file of
-    another checkout (``MC_REPO_PATH`` must be the stack's checkout: the
-    guard mounts ``./docker/egress`` of the compose project)."""
+    another checkout. The guard mounts ``./docker/egress`` of the compose
+    project, or ``<MC_REPO_HOST_PATH>/docker/egress`` when that is set
+    (``sealed_workloads.bindings_host_dir``): it must name the host folder
+    behind ``MC_REPO_PATH/docker``."""
     run = _run(run)
     try:
         mine = (bindings_path or bindings_file_path()).read_text(encoding="utf-8")

@@ -51,6 +51,7 @@ from app.services.sealed_workloads import (
     SealedWorkload,
     apply_sealed_section,
     backend_image_ref,
+    bindings_host_dir,
     sealed_service_names,
     write_bindings_file,
 )
@@ -1313,7 +1314,12 @@ async def render_compose_agents(
     rendered = _restore_empty_services_map(rendered)
     if not sealed_workloads:
         return apply_sealed_section(rendered, sealed_workloads)
-    return apply_sealed_section(rendered, sealed_workloads, guard_image=_main_compose_backend_image())
+    # The guard's bind source names the host folder this backend writes the
+    # bindings file to (MC_REPO_HOST_PATH, see bindings_host_dir).
+    return apply_sealed_section(
+        rendered, sealed_workloads, guard_image=_main_compose_backend_image(),
+        bindings_dir=bindings_host_dir(settings.mc_repo_host_path),
+    )
 
 
 def _main_compose_backend_image() -> str:
